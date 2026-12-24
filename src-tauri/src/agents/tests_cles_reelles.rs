@@ -31,7 +31,15 @@ async fn the_agent_uses_a_key_it_never_sees(provider: &'static str) {
             ("skill", format!("return await api.skills.telegram([\"envoyer\", \"bonjour\"], {secrets});"), format!("RECU {} bonjour {}", KEY.len(), crate::clients::MASK)),
             ("api.run", format!("return await api.run(\"python3\", [\"-c\", \"print(1)\"], {secrets});"), "ne la reçoivent pas".into()),
         ] {
-            let (tool, input) = session.shell(&format!("alfred run - <<'FIN'\n{script}\nFIN"));
+            // Dans le bac à sable de Codex et d’OpenCode, zsh n’écrit pas dans /tmp : pas de document en ligne, un fichier.
+            let command = if mode == "workspace" {
+                let file = desk.root.join("projet/essai.ts");
+                std::fs::write(&file, &script).unwrap();
+                format!("alfred run '{}'", file.display())
+            } else {
+                format!("alfred run - <<'FIN'\n{script}\nFIN")
+            };
+            let (tool, input) = session.shell(&command);
             let (reply, cards) = session.tool(tool, input).await;
             if !cards.is_empty() || !reply.contains(&expected) {
                 problems.push(format!("{mode}, {what} : cartes {cards:?}, réponse {reply}"));

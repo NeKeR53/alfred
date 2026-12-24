@@ -77,7 +77,7 @@ Alfred est une application de bureau livrée vide, que l’utilisateur construit
 - Un agent fait le travail seul → un **skill** avec ses scripts, un script gardé au-dessus, une automatisation si cela part seul (`alfred guide agent`). Pas de module.
 - L’utilisateur veut une page → un **module**. C’est la seule raison ordinaire d’en créer un.
 - Un agent fait déjà ce travail et il veut une page → ne refais rien : le module s’appuie sur le même skill ; l’agent et l’automatisation passent par le module (`alfred guide page-skill`). Un seul code, un seul historique.
-- Seule exception sans page : un script a besoin d’un secret du coffre d’Alfred (`alfred guide module-skill`). Un module existant reste valable.
+- Un script a besoin d’une clé → pas de module : elle appartient au skill, et le script la nomme sans la voir (`alfred guide lire`). Un module existant reste valable.
 
 **La méthode, pour chaque demande.**
 1. Lance `alfred guide <intention>` : étapes, commandes exactes, exemple entier. Une demande qui en couvre deux (une page qui lit un service) : la marche principale (`page`), qui renvoie à l’autre.
