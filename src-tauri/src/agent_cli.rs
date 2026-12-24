@@ -831,9 +831,29 @@ pub fn is_alfred_command(command: &str) -> bool {
 }
 
 /// Comme `is_alfred_command`, pour PowerShell : en plus, ni sous-expression (`(…)`, `@(…)`), ni bloc, ni variable, qui
-/// y exécutent ou lisent autre chose, même entre guillemets doubles.
+/// y exécutent ou lisent autre chose, même entre guillemets doubles. `--json "@fichier"` passe : cité, `@` est un texte.
 pub fn is_alfred_powershell(command: &str) -> bool {
-    !command.contains("<<") && !command.contains(['(', ')', '{', '}', '$', '@', '\n', '\r']) && is_alfred_command(command)
+    !command.contains("<<") && !command.contains(['(', ')', '{', '}', '$', '\n', '\r']) && at_signs_are_quoted(command) && is_alfred_command(command)
+}
+
+/// Chaque `@` est entre guillemets fermés. Nu, PowerShell y lit une variable étalée (`@args`), un tableau ou un document en
+/// ligne (`@"`). Il prend aussi les guillemets courbes pour des guillemets : une apostrophe de texte ferme `'…'`.
+fn at_signs_are_quoted(command: &str) -> bool {
+    let quote = |c: char| match c {
+        '"' | '“' | '”' | '„' => Some('"'),
+        '\'' | '‘' | '’' | '‚' | '‛' => Some('\''),
+        _ => None,
+    };
+    let mut open = None;
+    for c in command.chars() {
+        match (open, quote(c)) {
+            (None, Some(kind)) => open = Some(kind),
+            (Some(kind), Some(found)) if kind == found => open = None,
+            (None, None) if c == '@' => return false,
+            _ => {}
+        }
+    }
+    open.is_none() || !command.contains('@')
 }
 
 #[cfg(test)]
@@ -899,6 +919,48 @@ mod tests {
             "alfred api | Out-File x",
             "alfred api\nRemove-Item x",
             "Remove-Item x",
+        ] {
+            assert!(!is_alfred_powershell(command), "{command}");
+        }
+    }
+
+    /// La forme des guides, `"@fichier"` : acceptée citée, sur une seule commande ; rien d’autre avec un `@`.
+    #[test]
+    fn powershell_lets_a_quoted_file_through() {
+        for command in [
+            "alfred create_automation --json \"@.alfred/tmp/colis-livres.json\"",
+            "alfred create_automation --json '@.alfred/tmp/colis-livres.json'",
+            "alfred create_automation --json \"@C:\\Espace de Léa\\tmp\\a.json\"",
+            "alfred mockup \"Builds de l’équipe\" --code \"@.alfred/tmp/builds.tsx\"",
+            "alfred mockup --code=\"@.alfred/tmp/builds.tsx\"",
+            "alfred ask_user \"Mail de paul@exemple.fr\" --show '@mail.txt'",
+            "alfred theme save --json \"@a.json\" ",
+        ] {
+            assert!(is_alfred_powershell(command), "{command}");
+            assert!(is_alfred_command(command), "sh : {command}");
+        }
+        for command in [
+            "alfred propose_agent --json @a.json",
+            "alfred propose_agent @args",
+            "alfred propose_agent --json @(Remove-Item x)",
+            "alfred propose_agent --json @{a=1}",
+            "alfred propose_agent --json @\"\nRemove-Item x\n\"@",
+            "alfred propose_agent --json @'\nRemove-Item x\n'@",
+            "alfred propose_agent --json @\"a.json\"",
+            "alfred propose_agent --json @'a.json'",
+            "alfred propose_agent --json \"@a.json",
+            "alfred propose_agent --json '@a.json",
+            "alfred propose_agent --json \"@$env:SECRET\"",
+            "alfred propose_agent --json \"@$(Remove-Item x)\"",
+            "alfred propose_agent --json \"@a`$x\"",
+            "alfred propose_agent --json \"@a.json\"; Remove-Item x",
+            "alfred propose_agent --json \"@a.json\" | Out-File x",
+            "alfred propose_agent --json \"@a.json\" > x",
+            "alfred propose_agent --json \"@a.json\" && Remove-Item x",
+            "alfred propose_agent --json \"@a.json\"\nRemove-Item x",
+            "alfred propose_agent --json 'l’@args '",
+            "alfred propose_agent --json \"“ @args \"",
+            "Get-Content \"@a.json\"",
         ] {
             assert!(!is_alfred_powershell(command), "{command}");
         }

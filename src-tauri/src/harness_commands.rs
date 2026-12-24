@@ -606,6 +606,18 @@ mod tests {
         assert!(!is_alfred_command(&power("alfred memory_read; Remove-Item x"), Shell::Posix));
         assert!(!is_alfred_command(&power("alfred call a/b $env:SECRET"), Shell::Posix));
         assert!(is_alfred_command("/bin/zsh -lc 'alfred memory_search \"budget\"'", Shell::Posix));
+        // `--json "@fichier"`, la forme des guides, telle que Codex et Claude Code l’envoient dans chaque shell.
+        let file = "alfred create_automation --json \"@.alfred/tmp/colis.json\"";
+        assert!(is_alfred_command(&power(file), Shell::Posix));
+        assert!(is_alfred_command(&power(&format!("[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;\n{file}")), Shell::Posix));
+        assert!(is_alfred_command(r#"'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' -Command "alfred create_automation --json '@.alfred/tmp/colis.json'""#, Shell::Posix));
+        assert!(!is_alfred_command(&power("alfred create_automation --json @args"), Shell::Posix));
+        for shell in [Shell::Posix, Shell::PowerShell] {
+            assert!(is_alfred_command(file, shell), "{shell:?}");
+        }
+        for wrapped in ["/bin/zsh -lc", "bash -lc", "sh -c"] {
+            assert!(is_alfred_command(&format!("{wrapped} '{file}'"), Shell::Posix), "{wrapped}");
+        }
         assert!(is_alfred_command("alfred memory_read", Shell::PowerShell));
         assert!(is_alfred_command("bash -lc \"alfred run - <<'EOF'\nconst x = 1;\nEOF\"", Shell::Posix));
     }
