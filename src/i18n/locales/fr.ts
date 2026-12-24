@@ -136,7 +136,7 @@ export const fr = {
       "Les modules ajoutent des pages toutes faites : suivi de projets, tickets, déploiements… Ils viennent d’une source que votre équipe partage.",
     memoryTitle: "Votre mémoire",
     memoryIntro:
-      "Je peux garder une trace de ce que vous faites ici : réunions, comptes rendus, documents. Tout reste dans un dossier à vous, et rien n’est noté sans votre accord.",
+      "Je garde une trace de ce que vous faites ici : réunions, comptes rendus, documents. Tout est rangé dans un dossier à vous. Gardez ce choix, ou changez-le maintenant.",
     basicsTitle: "Quelques réglages",
     readyTitle: "C’est prêt",
     readySpace: "Espace",
@@ -218,7 +218,8 @@ export const fr = {
     memoryOff: "Pas de mémoire",
     memoryOffDescription: "Rien n’est noté. Vous pourrez l’activer plus tard.",
     memoryAll: "Activée partout",
-    memoryAllDescription: "Je note ce que font tous les modules : réunions, comptes rendus, documents.",
+    memoryAllDescription:
+      "Je note ce que font tous les modules (réunions, comptes rendus, documents) et les faits durables que vous me dites. Jamais un module secret.",
     memorySome: "Seulement certains modules",
     memorySomeDescription: "Seulement les modules que vous cochez.",
     memoryModules: "Modules à mémoriser",
@@ -502,7 +503,17 @@ export const fr = {
         "Hugging Face",
         "source des modèles",
       ],
-      memory: ["mémoire", "journal", "souvenir", "consolidation", "synthèse", "oublier", "pause"],
+      memory: [
+        "mémoire",
+        "journal",
+        "souvenir",
+        "consolidation",
+        "synthèse",
+        "oublier",
+        "pause",
+        "couper",
+        "désactiver",
+      ],
       automations: ["activité", "tâches", "planification", "échec", "webhook"],
       modules: [
         "extensions",

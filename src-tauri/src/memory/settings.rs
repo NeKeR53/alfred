@@ -1,9 +1,9 @@
 //! Réglages de la mémoire : un interrupteur global, un réglage par module (hérite, toujours, jamais), une pause qui
 //! coupe tout, le dossier et la durée de conservation des textes bruts. Rangés dans la base d’Alfred (`memory.settings`),
-//! comme les autres préférences du poste.
+//! comme les autres préférences du poste. Rien de rangé : la mémoire est activée partout (AP-131).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -12,6 +12,8 @@ use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
 const SETTING: &str = "memory.settings";
+/// Version des réglages. 1 : la mémoire est activée d’office (AP-131). Des réglages plus anciens se reprennent une fois.
+const REVISION: u32 = 1;
 
 /// Conservation des textes bruts (transcriptions, textes lus par l’OCR) par défaut, en jours.
 pub const DEFAULT_RAW_DAYS: u32 = 90;
@@ -34,8 +36,8 @@ pub enum ModuleMode {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
-    /// Valeur d’un module sans réglage à lui, installé plus tard compris. Désactivée par défaut : rien n’est écrit tant
-    /// que l’utilisateur ne l’a pas demandé. Sans `general`, c’est aussi l’interrupteur global.
+    /// Valeur d’un module sans réglage à lui, installé plus tard compris. Activée d’office (AP-131). Sans `general`,
+    /// c’est aussi l’interrupteur global.
     pub enabled: bool,
     /// Interrupteur général, séparé de `enabled` : éteint, il coupe aussi les modules en « toujours ». Absent (version
     /// d’avant, écran d’avant) : la mémoire marche dès qu’un module au moins est noté.
@@ -56,11 +58,31 @@ pub struct Settings {
     pub files: BTreeSet<String>,
     /// Jours de conservation des textes bruts.
     pub raw_days: u32,
+    /// Les services d’IA en ligne réglés dans Alfred servent-ils à la mémoire ? Faux d’office : la mémoire activée sans
+    /// l’avoir demandé n’appelle aucun service payant. Vrai dès que l’utilisateur choisit le modèle qui range.
+    pub online: bool,
+    /// L’utilisateur sait que la mémoire est activée : le message est passé, ou il l’a réglée lui-même.
+    pub announced: bool,
+    /// Absente des réglages d’avant AP-131 : 0, et pas la valeur d’office.
+    #[serde(default)]
+    pub revision: u32,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { enabled: false, general: None, paused: false, folder: None, modules: BTreeMap::new(), kept: BTreeSet::new(), files: BTreeSet::new(), raw_days: DEFAULT_RAW_DAYS }
+        Self {
+            enabled: true,
+            general: None,
+            paused: false,
+            folder: None,
+            modules: BTreeMap::new(),
+            kept: BTreeSet::new(),
+            files: BTreeSet::new(),
+            raw_days: DEFAULT_RAW_DAYS,
+            online: false,
+            announced: false,
+            revision: REVISION,
+        }
     }
 }
 
@@ -124,41 +146,95 @@ impl Settings {
     }
 }
 
-pub fn load(state: &AppState) -> AppResult<Settings> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    Ok(crate::app_db::get_setting(&db, SETTING)?.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default())
+/// Reprise des réglages d’avant AP-131 : la valeur commune passe à « noté ». La mémoire qui marchait marche toujours, et
+/// un module sans choix à lui la suit. Celle qui ne notait rien reste coupée : rien ne distingue une coupure d’un autre
+/// réglage (dossier, durée). La pause et les « jamais » ne bougent pas.
+fn upgraded(old: Settings) -> Settings {
+    if old.revision >= REVISION {
+        return old;
+    }
+    let general = old.general();
+    let noting = general && old.notes_something();
+    Settings {
+        // Coupée, ou déjà notée partout : rien de neuf à dire.
+        announced: !general || old.enabled,
+        // Le modèle qui rangeait déjà continue.
+        online: noting,
+        general: Some(general),
+        enabled: true,
+        revision: REVISION,
+        ..old
+    }
 }
 
+/// Réglages illisibles : la mémoire reste coupée, car l’utilisateur l’avait peut-être coupée.
+fn closed(error: &serde_json::Error) -> Settings {
+    log::warn!("réglages de la mémoire illisibles, mémoire coupée : {error}");
+    Settings { general: Some(false), announced: true, ..Default::default() }
+}
+
+fn read(value: Value) -> Settings {
+    serde_json::from_value(value).map_or_else(|error| closed(&error), upgraded)
+}
+
+pub fn load(state: &AppState) -> AppResult<Settings> {
+    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    Ok(crate::app_db::get_setting(&db, SETTING)?.map(read).unwrap_or_default())
+}
+
+#[cfg(test)]
 pub fn save(state: &AppState, settings: &Settings) -> AppResult<()> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
     crate::app_db::set_setting(&db, SETTING, &serde_json::to_value(settings)?)
 }
 
-/// Reprise des réglages d’avant : mémoire coupée, mais un module en « toujours » — l’interrupteur général s’écrit
-/// allumé, et les autres modules restent non notés (`enabled` faux). Rien d’autre à écrire : chaque module garde son
-/// comportement. Les autres ne passent pas en « jamais » : ce réglage efface aussi leurs synthèses passées. Sans effet
-/// une seconde fois.
-pub fn upgrade(state: &AppState) -> AppResult<bool> {
+/// Change les réglages rangés, sans qu’un autre changement se glisse entre la lecture et l’écriture. Rend les réglages
+/// d’avant et d’après.
+pub fn change(state: &AppState, work: impl FnOnce(&mut Settings) -> AppResult<()>) -> AppResult<(Settings, Settings)> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    let Some(mut settings) = crate::app_db::get_setting(&db, SETTING)?.and_then(|value| serde_json::from_value::<Settings>(value).ok()) else {
-        return Ok(false);
+    let before = crate::app_db::get_setting(&db, SETTING)?.map(read).unwrap_or_default();
+    let mut after = before.clone();
+    work(&mut after)?;
+    crate::app_db::set_setting(&db, SETTING, &serde_json::to_value(&after)?)?;
+    Ok((before, after))
+}
+
+/// Écrit la reprise au démarrage ([`upgraded`]) : elle vaut dès la première lecture, et une seule fois. `true` : des
+/// réglages d’avant ont été repris.
+pub fn upgrade(state: &AppState) -> AppResult<bool> {
+    let stored = {
+        let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+        crate::app_db::get_setting(&db, SETTING)?
     };
-    if settings.general.is_some() || settings.enabled || !settings.general() {
-        return Ok(false);
+    let old = stored.and_then(|value| serde_json::from_value::<Settings>(value).ok()).is_some_and(|settings| settings.revision < REVISION);
+    if old {
+        change(state, |_| Ok(()))?;
     }
-    settings.general = Some(true);
-    crate::app_db::set_setting(&db, SETTING, &serde_json::to_value(settings)?)?;
-    Ok(true)
+    Ok(old)
+}
+
+/// L’utilisateur a choisi le modèle qui range : les services en ligne réglés dans Alfred servent à la mémoire.
+pub fn allow_online(state: &AppState) -> AppResult<()> {
+    change(state, |settings| {
+        settings.online = true;
+        Ok(())
+    })?;
+    Ok(())
 }
 
 /// Dossier par défaut : `Documents/Alfred/Memoire` dans le dossier de l’utilisateur ; à défaut, à côté des données
-/// d’Alfred.
+/// d’Alfred. À côté des données aussi pour un essai ou une copie : la mémoire est activée d’office, et seul le vrai
+/// Alfred, reconnu au nom du dossier de ses données, écrit dans les documents de l’utilisateur.
 pub fn default_folder(state: &AppState) -> PathBuf {
-    // Un test ne lit jamais la vraie mémoire du poste.
-    match crate::dispatch::home_dir().filter(|_| !cfg!(test)) {
+    let real = !cfg!(test) && is_real_data_dir(&state.data_dir);
+    match crate::dispatch::home_dir().filter(|_| real) {
         Some(home) if home.is_dir() => home.join("Documents").join("Alfred").join("Memoire"),
         _ => state.data_dir.join("Memoire"),
     }
+}
+
+fn is_real_data_dir(data_dir: &Path) -> bool {
+    data_dir.file_name().is_some_and(|name| name == crate::vault::SERVICE)
 }
 
 pub fn folder(state: &AppState, settings: &Settings) -> PathBuf {
@@ -166,8 +242,10 @@ pub fn folder(state: &AppState, settings: &Settings) -> PathBuf {
 }
 
 /// Applique les champs présents de `patch` (`general`, `enabled`, `paused`, `folder`, `rawDays`, `module` + `noted`,
-/// `mode` ou `files`). `enabled` seul est l’interrupteur unique d’avant : il redevient aussi l’interrupteur général.
+/// `mode` ou `files`, `announced`). `enabled` seul est l’interrupteur unique d’avant : il redevient aussi l’interrupteur
+/// général. Qui règle ce qui est noté sait que la mémoire marche : le message d’activation n’a plus à passer.
 pub fn apply(settings: &mut Settings, patch: &Value) -> AppResult<()> {
+    settings.announced |= ["announced", "enabled", "general", "paused", "noted", "mode"].iter().any(|key| patch.get(key).is_some());
     if let Some(enabled) = patch.get("enabled").and_then(Value::as_bool) {
         settings.enabled = enabled;
         settings.general = None;
@@ -185,7 +263,7 @@ pub fn apply(settings: &mut Settings, patch: &Value) -> AppResult<()> {
     if let Some(folder) = patch.get("folder") {
         settings.folder = folder.as_str().map(str::trim).filter(|path| !path.is_empty()).map(str::to_string);
         if let Some(path) = &settings.folder {
-            if !std::path::Path::new(path).is_absolute() {
+            if !Path::new(path).is_absolute() {
                 return Err(AppError::new("Choisissez un dossier complet pour la mémoire."));
             }
         }
@@ -251,39 +329,103 @@ mod tests {
         assert!(except.active("reunions") && !except.active("finances"));
     }
 
-    /// Reprise : chaque combinaison garde le comportement de chaque module, présent ou installé plus tard, et deux
-    /// démarrages valent un seul.
+    /// Réglages tels qu’une version d’avant AP-131 les a rangés.
+    fn store_old(state: &AppState, old: Value) {
+        let db = state.app_db.lock().unwrap();
+        crate::app_db::set_setting(&db, SETTING, &old).unwrap();
+    }
+
     #[test]
-    fn the_upgrade_keeps_the_behaviour_of_every_module() {
-        let mut general_on = 0;
-        for enabled in [false, true] {
-            for paused in [false, true] {
-                for modules in [&[][..], &[("a", ModuleMode::Always)], &[("b", ModuleMode::Never)], &[("a", ModuleMode::Always), ("b", ModuleMode::Never)]] {
-                    let (state, _dir) = crate::clients::testing::test_state();
-                    let before = Settings { paused, ..with(enabled, modules) };
-                    save(&state, &before).unwrap();
-                    let expected = |module: &str| {
-                        !paused && match before.mode(module) {
-                            ModuleMode::Always => true,
-                            ModuleMode::Never => false,
-                            ModuleMode::Inherit => enabled,
-                        }
-                    };
-                    let written = upgrade(&state).unwrap();
-                    general_on += u32::from(written);
-                    assert_eq!(written, !enabled && before.modules.values().any(|mode| *mode == ModuleMode::Always));
-                    let after = load(&state).unwrap();
-                    for module in ["a", "b", "installe-apres"] {
-                        assert_eq!(after.active(module), expected(module), "{before:?} : {module}");
-                    }
-                    // Le réglage d’un module ne change pas : aucune synthèse passée n’est effacée.
-                    assert_eq!((&after.modules, after.enabled), (&before.modules, before.enabled));
-                    assert!(!upgrade(&state).unwrap());
-                    assert_eq!(load(&state).unwrap(), after);
-                }
+    fn a_new_installation_notes_everything_later_modules_included() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        assert!(!upgrade(&state).unwrap(), "rien de rangé : rien à reprendre");
+        let settings = load(&state).unwrap();
+        assert!(settings.active("reunions") && settings.active("agent") && settings.active("agent:cree-demain"));
+        assert!(!settings.announced && !settings.online && settings.files.is_empty());
+        // Coupée ensuite : elle le reste, démarrage après démarrage.
+        for patch in [json!({ "general": false }), json!({ "general": true, "paused": true }), json!({ "paused": false, "enabled": false })] {
+            change(&state, |settings| apply(settings, &patch)).unwrap();
+            let cut = load(&state).unwrap();
+            for _ in 0..2 {
+                assert!(!upgrade(&state).unwrap());
+                assert_eq!(load(&state).unwrap(), cut);
+                assert!(!cut.active("reunions") && !cut.any_active(), "{patch}");
             }
         }
-        assert_eq!(general_on, 4);
+    }
+
+    /// Chaque réglage d’avant : ce qui marchait marche, ce qui était coupé le reste, et le reste suit la valeur commune.
+    #[test]
+    fn the_upgrade_turns_memory_on_and_respects_every_cut() {
+        // (réglages d’avant, « a » noté, « b » noté, module ajouté plus tard noté, message à montrer)
+        let cases = [
+            // Des sources en « toujours » : la valeur commune suit (13 sources chez Alexandre).
+            (json!({ "enabled": false, "modules": { "a": "toujours" } }), true, true, true, true),
+            // La première reprise est déjà passée : même suite.
+            (json!({ "enabled": false, "general": true, "modules": { "a": "toujours", "b": "jamais" } }), true, false, true, true),
+            (json!({ "enabled": false, "general": true, "modules": { "a": "toujours" } }), true, true, true, true),
+            // Déjà activée partout : rien ne change, rien à dire.
+            (json!({ "enabled": true, "modules": { "b": "jamais" } }), true, false, true, false),
+            // Coupée par l’utilisateur.
+            (json!({ "enabled": true, "general": false }), false, false, false, false),
+            (json!({ "enabled": false, "general": false, "modules": { "a": "toujours" } }), false, false, false, false),
+            // Rangée, mais rien n’était noté : ambigu, elle reste coupée.
+            (json!({ "enabled": false }), false, false, false, false),
+            (json!({ "enabled": false, "folder": "/tmp/x", "rawDays": 30, "files": ["a"] }), false, false, false, false),
+            (json!({ "enabled": false, "modules": { "b": "jamais" } }), false, false, false, false),
+        ];
+        for (old, a, b, later, told) in cases {
+            for paused in [false, true] {
+                let (state, _dir) = crate::clients::testing::test_state();
+                let mut old = old.clone();
+                old["paused"] = json!(paused);
+                store_old(&state, old.clone());
+                // Avant même l’écriture de la reprise, la première lecture répond juste.
+                let first = load(&state).unwrap();
+                assert!(upgrade(&state).unwrap(), "{old}");
+                let after = load(&state).unwrap();
+                assert_eq!(first, after);
+                for (module, expected) in [("a", a), ("b", b), ("installe-apres", later)] {
+                    assert_eq!(after.active(module), expected && !paused, "{old} : {module}");
+                }
+                assert_eq!((after.paused, after.enabled, !after.announced), (paused, true, told), "{old}");
+                assert_eq!(serde_json::to_value(&after.modules).unwrap(), old.get("modules").cloned().unwrap_or(json!({})), "aucun choix par module ne bouge");
+                // Une seule fois : coupée ensuite, elle le reste.
+                assert!(!upgrade(&state).unwrap());
+                change(&state, |settings| apply(settings, &json!({ "enabled": false }))).unwrap();
+                assert!(!upgrade(&state).unwrap() && !load(&state).unwrap().enabled, "{old}");
+            }
+        }
+    }
+
+    /// Le modèle qui rangeait déjà continue ; une mémoire activée d’office n’appelle aucun service en ligne.
+    #[test]
+    fn online_services_wait_for_the_user_unless_they_already_worked() {
+        for (old, online) in [(json!({ "enabled": true }), true), (json!({ "enabled": false, "modules": { "a": "toujours" } }), true), (json!({ "enabled": false }), false)] {
+            let (state, _dir) = crate::clients::testing::test_state();
+            store_old(&state, old);
+            assert_eq!(load(&state).unwrap().online, online);
+            allow_online(&state).unwrap();
+            assert!(load(&state).unwrap().online);
+        }
+    }
+
+    #[test]
+    fn unreadable_settings_keep_memory_off_until_the_user_turns_it_on() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        store_old(&state, json!({ "enabled": "peut-être" }));
+        assert!(!load(&state).unwrap().any_active() && !upgrade(&state).unwrap());
+        change(&state, |settings| apply(settings, &json!({ "general": true }))).unwrap();
+        assert!(load(&state).unwrap().active("reunions"));
+    }
+
+    /// Un essai, une copie : leur mémoire reste à côté de leurs données.
+    #[test]
+    fn only_the_real_alfred_writes_in_the_documents_of_the_user() {
+        assert!(is_real_data_dir(Path::new("/Users/lea/Library/Application Support/app.alfred.desktop")));
+        assert!(!is_real_data_dir(Path::new("/tmp/essai/data")) && !is_real_data_dir(Path::new("/tmp/app.alfred.desktop-copie")));
+        let (state, _dir) = crate::clients::testing::test_state();
+        assert!(default_folder(&state).starts_with(&state.data_dir));
     }
 
     #[test]
@@ -297,8 +439,8 @@ mod tests {
         apply(&mut settings, &json!({ "general": false })).unwrap();
         apply(&mut settings, &json!({ "enabled": true })).unwrap();
         assert!(settings.active("ocr") && settings.general.is_none());
-        // Première mise en marche : tout est noté.
-        let mut fresh = Settings::default();
+        // Rien n’était noté : la remettre en marche note tout.
+        let mut fresh = with(false, &[]);
         apply(&mut fresh, &json!({ "general": true })).unwrap();
         assert!(fresh.active("ocr"));
     }

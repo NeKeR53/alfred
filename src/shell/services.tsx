@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Button, Modal } from "socle-ui";
 import { isAgentsWindow } from "../features/agent/agentsWindow";
 import { answerViewRequest, bindConversationViews, type ViewRequest } from "../features/agent/conversationViews";
+import { watchMemoryAnnounce } from "../features/memory/announce";
 import { SecretRevealHost } from "../features/vault/SecretReveal";
 import { watchMeetingMic } from "../features/voice/meetingMic";
 import { messages, useT } from "../i18n";
@@ -252,6 +253,8 @@ function bind() {
   });
   // Micro de réunion en panne (AP-13) : la réunion n’entend plus l’utilisateur ; dit une fois, par la fenêtre principale.
   if (!pageWindowReference() && !isAgentsWindow()) watchMeetingMic();
+  // La mémoire est activée d’office (AP-131) : dit une fois, par la fenêtre principale.
+  if (!pageWindowReference() && !isAgentsWindow()) watchMemoryAnnounce();
   // Toutes les fenêtres reçoivent ces nouvelles. La surimpression paraît dans la fenêtre que l’utilisateur regarde ; la
   // cloche et le système reviennent à la fenêtre principale, une seule fois.
   const isMain = () => !pageWindowReference() && !isAgentsWindow();

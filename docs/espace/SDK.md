@@ -1679,7 +1679,7 @@ export default async function ({ payload }: ModuleEvent<{ id: number; titre: str
 
 ### La mémoire de l’utilisateur : `memory.note`
 
-Si l’utilisateur a activé sa mémoire pour le module (Réglages › Modules, page du module), chaque événement publié y entre de lui-même :
+La mémoire est activée d’office pour chaque module ; l’utilisateur la coupe s’il le veut (Réglages › Mémoire, ou page du module). Un module secret n’y entre jamais. Chaque événement publié y entre de lui-même :
 une ligne au journal du jour et, s’il a un contenu, une note. Les champs usuels du contenu sont repris : `titre` ou
 `title`, `resume`, `compteRendu` ou `texte` (le corps), `participants` ou `personnes`, `projet`, `transcription` ou
 `brut` (texte brut, effacé après la durée de conservation). Pour noter sans publier d’événement :
@@ -1692,7 +1692,7 @@ await memory.note({
   kind: "reunion",
   people: ["Marie Dupont"],
   raw: transcription,
-}); // → { saved: false, reason } si la mémoire n’est pas activée pour ce module : ce n’est pas une erreur.
+}); // → { saved: false, reason } si l’utilisateur l’a coupée pour ce module, ou si le module est secret : ce n’est pas une erreur.
 ```
 
 ### Envoyer un fichier dans la mémoire : `memory.addFile`
@@ -1722,7 +1722,7 @@ En Python : `alfred.call("memory.addFile", name="vocal-12.txt", text=texte)`.
 | --- | --- |
 | `saved`, `unchanged` | Le fichier est dans la mémoire (`saved: true`, `path`). `unchanged` : il y était déjà, identique. |
 | `module-off` | « Envoyer dans la mémoire » est éteint dans les réglages du module. |
-| `memory-off`, `paused` | La mémoire n’est pas activée pour ce module, ou elle est en pause. |
+| `memory-off`, `paused` | L’utilisateur a coupé la mémoire pour ce module, ou elle est en pause. |
 | `secret`, `examples` | Module aux données secrètes, ou données d’exemple : rien ne part. |
 
 - Un refus n’est pas une erreur : le travail du module continue. `reason` se montre tel quel, seulement si l’utilisateur a demandé l’envoi lui-même.

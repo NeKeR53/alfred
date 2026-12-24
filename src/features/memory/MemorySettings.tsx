@@ -212,7 +212,13 @@ export function useMemoryRubric(): RubricView {
   const tiles: CheckTile[] = overview.sources.map((source) => {
     const isAlfred = source.id === "agent";
     if (!isAlfred && !source.agent)
-      return { id: source.id, label: source.name, ...moduleTile(source.id, shellSections) };
+      // Un module secret n’est jamais noté.
+      return {
+        id: source.id,
+        label: source.name,
+        ...moduleTile(source.id, shellSections),
+        ...(source.secret ? { isDisabled: true } : {}),
+      };
     const id = isAlfred ? ALFRED_AGENT : source.id.replace(/^agent:/, "");
     const agent = agents.find((known) => known.id === id);
     return {
@@ -303,8 +309,9 @@ export function useMemoryRubric(): RubricView {
   });
 
   const isWorking = status.consolidating || asked === overview;
-  // La mémoire note, mais son dossier n’est plus là : un disque débranché, un partage muet.
-  const isLost = general && !settings.paused && !folderExists;
+  // La mémoire note, mais le dossier choisi n’est plus là : un disque débranché, un partage muet. Celui d’office se crée à
+  // la première note.
+  const isLost = general && !settings.paused && !folderExists && settings.folder !== null;
   const problem = isLost
     ? { title: m.folderLost, text: folder, retry: () => void reload() }
     : weeksError

@@ -559,21 +559,20 @@ struct Memory {
 /// Temps laissé à la lecture des souvenirs : au-delà (dossier sur un partage), le message part sans eux et le suivant
 /// réessaie.
 const MEMORY_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
-const MEMORY_OFF: &str = "La mémoire est coupée : ne retiens plus rien de toi-même, et ne te sers plus des souvenirs donnés plus haut.";
 
 impl Memory {
     /// Le texte du message, avec les souvenirs s’ils ont changé depuis le dernier envoi. Une commande du harnais
     /// (`/compact`) reste seule.
     async fn with<F>(&self, text: String, read: F) -> String
     where
-        F: FnOnce(&str) -> AppResult<Option<String>> + Send + 'static,
+        F: FnOnce(&str) -> AppResult<String> + Send + 'static,
     {
         if text.starts_with('/') {
             return text;
         }
         let source = self.source.clone();
-        let current = match tokio::time::timeout(MEMORY_WAIT, tokio::task::spawn_blocking(move || read(&source))).await {
-            Ok(Ok(Ok(current))) => current,
+        let news = match tokio::time::timeout(MEMORY_WAIT, tokio::task::spawn_blocking(move || read(&source))).await {
+            Ok(Ok(Ok(news))) => news,
             Ok(Ok(Err(error))) => {
                 log::warn!("souvenirs non donnés à l’agent : {}", error.message);
                 return text;
@@ -584,7 +583,6 @@ impl Memory {
             }
         };
         let Ok(mut given) = self.given.lock() else { return text };
-        let Some(news) = current.or_else(|| given.as_ref().map(|_| MEMORY_OFF.to_string())) else { return text };
         if given.as_ref() == Some(&news) {
             return text;
         }
@@ -598,10 +596,10 @@ impl Memory {
 pub fn memory_fact(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     use crate::memory::facts;
     let source = crate::agent_roster::memory_source(&crate::agent_roster::agent_of(state, conversation));
-    let before = facts::context(state, &source).ok().flatten();
+    let before = facts::context(state, &source).ok();
     let answer = facts::agent_tool(state, &source, args)?;
     let live: Vec<Arc<Entry>> = sessions().lock().map(|all| all.values().cloned().collect()).unwrap_or_default();
-    if let Some(after) = facts::context(state, &source).ok().flatten() {
+    if let Ok(after) = facts::context(state, &source) {
         for memory in live.iter().filter_map(|entry| entry.memory.as_ref()).filter(|memory| memory.conversation == conversation) {
             if let Ok(mut given) = memory.given.lock() {
                 if given.is_some() && *given == before {
@@ -1397,24 +1395,21 @@ mod tests {
     #[tokio::test]
     async fn what_alfred_remembers_goes_with_a_message_only_when_it_changes() {
         let memory = Memory { conversation: "c".into(), source: "agent".into(), given: Mutex::new(None) };
-        let says = |facts: Option<&'static str>| move |_: &str| Ok(facts.map(str::to_string));
-        assert_eq!(memory.with("Un".into(), says(None)).await, "Un", "mémoire coupée depuis le début : rien");
-        assert_eq!(memory.with("/compact".into(), says(Some("A"))).await, "/compact");
-        let first = memory.with("Deux".into(), says(Some("A"))).await;
+        let says = |facts: &'static str| move |_: &str| Ok(facts.to_string());
+        assert_eq!(memory.with("/compact".into(), says("A")).await, "/compact");
+        let first = memory.with("Deux".into(), says("A")).await;
         assert!(first.starts_with("Deux\n\n<contexte titre=") && first.contains("\nA\n</contexte>"), "{first}");
-        assert_eq!(memory.with("Trois".into(), says(Some("A"))).await, "Trois");
-        assert!(memory.with("Quatre".into(), says(Some("B"))).await.contains("\nB\n"));
+        assert_eq!(memory.with("Trois".into(), says("A")).await, "Trois");
+        assert!(memory.with("Quatre".into(), says("B")).await.contains("\nB\n"));
 
         let started = std::time::Instant::now();
         let slow = |_: &str| {
             std::thread::sleep(std::time::Duration::from_secs(3));
-            Ok(Some("C".to_string()))
+            Ok("C".to_string())
         };
         assert_eq!(memory.with("Cinq".into(), slow).await, "Cinq");
         assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
         assert_eq!(memory.with("Six".into(), |_: &str| Err(AppError::new("illisible"))).await, "Six");
-        assert!(memory.with("Sept".into(), says(None)).await.contains(MEMORY_OFF));
-        assert_eq!(memory.with("Huit".into(), says(None)).await, "Huit");
     }
 
     /// Une session reprise apprend ses nouveaux dossiers une fois ; une session neuve les a dans ses consignes.

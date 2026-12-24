@@ -38,14 +38,15 @@ function resolve(next: MemoryOverview): MemoryOverview {
 beforeEach(() => {
   calls = [];
   overview = resolve({
-    settings: { enabled: false, paused: false, folder: null, modules: {}, files: [], rawDays: 90 },
-    general: false,
+    settings: { enabled: true, paused: false, folder: null, modules: {}, files: [], rawDays: 90, announced: false },
+    general: true,
     folder: "/Users/alex/Documents/Alfred/Memoire",
     defaultFolder: "/Users/alex/Documents/Alfred/Memoire",
     folderExists: false,
     sources: [
       { id: "reunions", name: "Réunions", mode: "herite", noted: false, active: false },
       { id: "finances", name: "Finances", mode: "herite", noted: false, active: false },
+      { id: "coffre", name: "Coffre", mode: "herite", noted: false, active: false, secret: true },
       { id: "agent", name: "Notes de l’agent", mode: "herite", noted: false, active: false },
     ],
     status: {
@@ -80,6 +81,7 @@ beforeEach(() => {
       const settings = { ...overview.settings, modules: { ...overview.settings.modules } };
       if (patch.enabled !== undefined) settings.enabled = patch.enabled;
       if (patch.paused !== undefined) settings.paused = patch.paused;
+      if (patch.announced !== undefined) settings.announced = patch.announced;
       if (patch.rawDays !== undefined) settings.rawDays = patch.rawDays;
       if (patch.module && patch.mode) {
         if (patch.mode === "herite") delete settings.modules[patch.module];
@@ -108,20 +110,29 @@ beforeEach(() => {
   });
 });
 
-it("garde la mémoire désactivée par défaut, puis l’active seulement pour les modules cochés", async () => {
+it("montre la mémoire activée partout, puis la limite aux modules cochés, ou la coupe", async () => {
   const user = userEvent.setup();
+  const updates = () => calls.filter((call) => call.command === "memory.update").map((call) => call.args);
   renderWithSocle(<MemoryStep footer={null} />);
-  const off = await screen.findByRole("radio", { name: /Pas de mémoire/ });
-  await waitFor(() => expect(off).toBeChecked());
+  const all = await screen.findByRole("radio", { name: /Activée partout/ });
+  await waitFor(() => expect(all).toBeChecked());
+  // L’étape le dit : le message d’activation ne passera pas après l’accueil.
+  await waitFor(() => expect(updates()).toEqual([{ announced: true }]));
+
   await user.click(screen.getByRole("radio", { name: /Seulement certains modules/ }));
   await user.click(await screen.findByRole("checkbox", { name: "Réunions" }));
   await waitFor(() =>
-    expect(calls.filter((call) => call.command === "memory.update").map((call) => call.args)).toEqual([
+    expect(updates().slice(1)).toEqual([
       { enabled: false, paused: false },
       { module: "reunions", mode: "toujours" },
     ]),
   );
   expect(screen.getByRole("radio", { name: /Seulement certains modules/ })).toBeChecked();
-  await user.click(screen.getByRole("radio", { name: /Activée partout/ }));
+  // Un module secret n’est jamais noté : rien à cocher.
+  expect(screen.queryByRole("checkbox", { name: "Coffre" })).toBeNull();
+
+  await user.click(screen.getByRole("radio", { name: /Pas de mémoire/ }));
+  await waitFor(() => expect(overview.general).toBe(false));
+  await user.click(all);
   await waitFor(() => expect(overview.settings.enabled).toBe(true));
 });

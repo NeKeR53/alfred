@@ -30,7 +30,7 @@ beforeEach(() => {
   forgetLastKnown();
   vi.mocked(openSettings).mockClear();
   overview = {
-    settings: { enabled: false, paused: false, folder: null, modules: {}, files: [], rawDays: 90 },
+    settings: { enabled: false, paused: false, folder: null, modules: {}, files: [], rawDays: 90, announced: true },
     general: false,
     folder: "/m",
     defaultFolder: "/m",

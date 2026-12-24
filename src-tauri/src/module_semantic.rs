@@ -735,10 +735,11 @@ pub fn focus(state: Option<&Arc<AppState>>, window: &str, focused: bool) {
     }
 }
 
-/// Une recherche par le sens est-elle possible : un module a un index, ou la mémoire sert ?
+/// Une recherche par le sens est-elle possible : un module a un index, ou la mémoire a des vecteurs ? Activée d’office,
+/// une mémoire encore vide ne charge pas le modèle.
 fn searchable(state: &AppState) -> bool {
     let module = state.try_space().is_some_and(|space| space.module_ids().iter().any(|id| space.module(id).is_ok_and(|manifest| !manifest.semantic.is_empty())));
-    module || crate::memory::settings::load(state).is_ok_and(|settings| settings.any_active())
+    module || crate::memory::has_vectors(state)
 }
 
 /// Charge le modèle en arrière-plan, s’il peut servir : la première question ne l’attendra pas.
@@ -816,6 +817,11 @@ pub(crate) fn embedder(state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>>
     if let Some(remote) = crate::ai_providers::resolve_blocking(state, crate::ai_providers::Capability::Embeddings)?.remote() {
         return Ok(Some(Arc::new(ServiceEmbedder::new(remote.clone(), former_models(state)))));
     }
+    local_embedder(state)
+}
+
+/// Le modèle de cet ordinateur, s’il est installé, même quand un service est réglé.
+pub(crate) fn local_embedder(state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>> {
     if let Some(loaded) = model_state().lock().map_err(|_| model_error("indisponible"))?.loaded.clone() {
         return Ok(Some(loaded));
     }

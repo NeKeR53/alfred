@@ -69,7 +69,19 @@ async fn facts_reach_the_model(provider: &str) {
     let last = ask("Troisième message").await;
     let after = last.rsplit("Ta mémoire de l’utilisateur").next().unwrap();
     assert!(after.contains("- rien encore") && !after.contains("Quimper"), "{provider} : {after}");
-    println!("## {provider} : donné une fois, mis à jour après une suppression");
+    // Mémoire coupée : le modèle le sait, avec l’endroit où l’activer. Rallumée : la consigne de retenir revient.
+    crate::memory::handle(&state, "memory.update", &json!({ "general": false })).await.unwrap().unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let off = ask("Quatrième message : retiens que je préfère le thé").await;
+    let after = off.rsplit("La mémoire est coupée.").next().unwrap();
+    assert!(after.len() < off.len() && after.contains("Réglages › Mémoire") && !after.contains("- rien encore"), "{provider} : {after}");
+    let refused = crate::memory::facts::agent_tool(&state, "agent", &json!({ "text": "Je préfère le thé" })).unwrap();
+    assert_eq!(refused["saved"], false, "{provider}");
+    crate::memory::handle(&state, "memory.update", &json!({ "general": true })).await.unwrap().unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let on = ask("Cinquième message").await;
+    assert!(on.rsplit("La mémoire est coupée.").next().unwrap().contains("alfred memory_fact"), "{provider}");
+    println!("## {provider} : donné une fois, mis à jour après une suppression, une coupure et un retour");
     let _ = session::handle(&state, "agents.close", &json!({ "handle": handle })).await;
     super::shutdown();
 }

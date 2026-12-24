@@ -3771,6 +3771,21 @@ Remplace la bulle d’AP-103, « Plus tard » d’AP-104, l’anneau plein de l�
 - **Chemin de chargement.** Les cartes arrivent avec l’état de la pastille, sans requête. Seules les images se lisent ensuite, pour la
   carte de devant ou la liste ouverte. Lente ou illisible, une image ne retient pas sa carte.
 
+### AP-131. La mémoire est activée pour tout le monde
+
+Demande d’Alexandre du 2026-12-24 : « Oui, la mémoire de base doit être activée pour tout le monde. » Remplace « à la demande » et
+« désactivé » par défaut de la mémoire. Détail, reprises et mesures : `docs/memoire.md`, « Activation ».
+
+- **Activée d’office** pour tous les modules et tous les agents, ceux ajoutés plus tard compris.
+- **Une coupure reste une coupure** : pause, interrupteur général éteint, module en « jamais ». La reprise des anciens réglages se
+  fait une seule fois.
+- **Le privé reste dehors** : module secret, modèle réservé aux modules secrets, coffre, données d’exemple. Les accords des réunions,
+  des voix et « Envoyer dans la mémoire » ne changent pas.
+- **Dit une fois**, par une notification qui reste : ce qui est noté, le dossier, où couper. Pas de bandeau.
+- **« Retiens que… » avec la mémoire coupée** : l’agent dit qu’elle est coupée et où l’activer, jamais « c’est noté ». Même consigne
+  pour Claude Code, Codex et OpenCode. Rien n’est refusé à l’agent : `saved: false` est une réponse, avec un `hint`.
+- **Aucune dépense cachée** : ni téléchargement, ni service en ligne tant que l’utilisateur n’a pas choisi le modèle de la mémoire.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -3864,6 +3879,7 @@ Remplace la bulle d’AP-103, « Plus tard » d’AP-104, l’anneau plein de l�
 89. AP-128 : le système décide pour le dossier d’un autre utilisateur.
 90. AP-129 : Alfred raconte ce qu’il montre.
 91. AP-130 : les notifications sont une pile, avec un seul compte.
+92. AP-131 : la mémoire est activée pour tout le monde.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

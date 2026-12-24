@@ -5,7 +5,8 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 
 export const memory: typeof reference = {
   describe: {
-    noModel: "Nessun modello linguistico: le sintesi sono semplici elenchi (eventi, decisioni e azioni).",
+    noModel:
+      "Nessun modello scelto per riordinare: le sintesi sono semplici elenchi (eventi, decisioni e azioni). Nessun servizio online viene chiamato.",
     ownApi: (host: string, model: string) => `La tua API: ${host}, modello ${model}.`,
     service: (service: string, model: string) => `${service}, modello ${model}.`,
     alfredModel: (host: string, model: string) => `Il modello di linguaggio di Alfred: ${host}, modello ${model}.`,
@@ -18,6 +19,12 @@ export const memory: typeof reference = {
   status: {
     files: (count: number) => `${count} ${plural(count, "file", "file")}`,
     consolidatedAt: (date: string) => `ultimo riordino il ${date}`,
+  },
+  announce: {
+    title: "La mia memoria è attiva",
+    description: (folder: string) =>
+      `Annoto l’attività dei tuoi moduli, i fatti duraturi che mi dici e le nostre vecchie conversazioni. Cartella: ${folder}. Per disattivarla: Impostazioni › Memoria.`,
+    adjust: "Regola",
   },
   modelSettingUnreadable: "Impossibile leggere l’impostazione del riordino.",
   modelNotChanged: "Il modello del riordino non è stato cambiato",

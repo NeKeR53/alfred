@@ -1,11 +1,11 @@
 /**
- * Étape « Mémoire » de l’accueil : pas de mémoire (le défaut), activée partout, ou seulement pour certains modules ;
+ * Étape « Mémoire » de l’accueil : activée partout (le défaut, AP-131), seulement pour certains modules, ou coupée ;
  * puis le dossier et le modèle de la consolidation. Chaque choix s’applique tout de suite, comme dans Réglages ›
  * Mémoire, où tout se change ensuite (exclure un module, mettre en pause, oublier).
  */
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Alert, Button, Checkbox, CheckboxGroup, Code, PageSection, RadioButtonGroup, Separator } from "socle-ui";
-import { describeMemoryModel } from "../../features/memory/api";
+import { describeMemoryModel, markMemoryAnnounced } from "../../features/memory/api";
 import { useEditMemoryModel, useMemory } from "../../features/memory/MemorySettings";
 import { useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
@@ -20,7 +20,8 @@ export function MemoryStep({ footer }: { footer: ReactNode }) {
   const { overview, model, setModel, error, update } = useMemory();
   const editModel = useEditMemoryModel(model, setModel);
   const settings = overview?.settings;
-  const sources = overview?.sources ?? [];
+  // Un module secret n’est jamais noté : il n’y a rien à choisir.
+  const sources = (overview?.sources ?? []).filter((source) => !source.secret);
   const chosen = sources.filter((source) => source.mode === "toujours").map((source) => source.id);
   const stored: Choice | null = !settings
     ? null
@@ -34,6 +35,12 @@ export function MemoryStep({ footer }: { footer: ReactNode }) {
   // « Seulement certains modules » reste choisi tant qu’aucun module n’est coché.
   const [picked, setPicked] = useState<Choice | null>(null);
   const choice = picked === "some" && stored === "off" ? "some" : stored;
+
+  // L’étape montre que la mémoire est activée, où elle range, et comment la couper : le message n’a plus à passer.
+  const isNews = settings?.announced === false;
+  useEffect(() => {
+    if (isNews) markMemoryAnnounced();
+  }, [isNews]);
 
   const apply = async (patches: Parameters<typeof update>[0][]) => {
     const attempt = async () => {
@@ -78,14 +85,14 @@ export function MemoryStep({ footer }: { footer: ReactNode }) {
           isDisabled={!settings}
           onChange={(value) => value && choose(value as Choice)}
         >
-          <RadioButtonGroup.Option value="off" description={t.welcome.memoryOffDescription}>
-            {t.welcome.memoryOff}
-          </RadioButtonGroup.Option>
           <RadioButtonGroup.Option value="all" description={t.welcome.memoryAllDescription}>
             {t.welcome.memoryAll}
           </RadioButtonGroup.Option>
           <RadioButtonGroup.Option value="some" description={t.welcome.memorySomeDescription}>
             {t.welcome.memorySome}
+          </RadioButtonGroup.Option>
+          <RadioButtonGroup.Option value="off" description={t.welcome.memoryOffDescription}>
+            {t.welcome.memoryOff}
           </RadioButtonGroup.Option>
         </RadioButtonGroup>
         {choice === "some" ? (

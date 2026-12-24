@@ -255,10 +255,19 @@ fn note_all(state: &AppState, space: &str) -> AppResult<()> {
         let rows = statement.query_map([space], |row| Ok((row.get(0)?, row.get(1)?)))?;
         rows.collect::<Result<_, _>>()?
     };
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let has_secret_module = !crate::ai_secret::secret_modules(state).is_empty();
     for (id, header) in pending {
-        let (agent, source, place) = note_place(&serde_json::from_str(&header)?);
+        let header: Value = serde_json::from_str(&header)?;
+        let (agent, source, place) = note_place(&header);
         // Mémoire éteinte : la note s’écrira le jour où l’utilisateur l’active.
         if !crate::memory::notes(state, &source)? {
+            continue;
+        }
+        // Un fil sur un modèle secret a pu lire un module secret ; la mémoire, elle, se lit par tout agent.
+        if has_secret_module && crate::ai_secret::harness_secret(state, header["provider"].as_str().unwrap_or_default(), header["model"].as_str()) {
             continue;
         }
         let Some(text) = read(&*db(state)?, &id)? else { continue };

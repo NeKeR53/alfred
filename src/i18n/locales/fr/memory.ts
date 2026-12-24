@@ -3,7 +3,8 @@ const plural = (count: number, one: string, many: string) => (count > 1 ? many :
 
 export const memory = {
   describe: {
-    noModel: "Aucun modèle de langage : les synthèses sont de simples listes (événements, décisions et actions).",
+    noModel:
+      "Aucun modèle choisi pour ranger : les synthèses sont de simples listes (événements, décisions et actions). Aucun service en ligne n’est appelé.",
     ownApi: (host: string, model: string) => `Votre API : ${host}, modèle ${model}.`,
     service: (service: string, model: string) => `${service}, modèle ${model}.`,
     alfredModel: (host: string, model: string) => `Le modèle de langage d’Alfred : ${host}, modèle ${model}.`,
@@ -16,6 +17,12 @@ export const memory = {
   status: {
     files: (count: number) => `${count} ${plural(count, "fichier", "fichiers")}`,
     consolidatedAt: (date: string) => `dernier rangement le ${date}`,
+  },
+  announce: {
+    title: "Ma mémoire est activée",
+    description: (folder: string) =>
+      `Je note l’activité de vos modules, ce que vous me dites de durable et nos anciens échanges. Dossier : ${folder}. Pour couper : Réglages › Mémoire.`,
+    adjust: "Régler",
   },
   modelSettingUnreadable: "Le réglage du rangement n’a pas pu être lu.",
   modelNotChanged: "Le modèle du rangement n’a pas été changé",

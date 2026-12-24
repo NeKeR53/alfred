@@ -380,8 +380,11 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             let payload = args.get("payload").unwrap_or(&Value::Null);
             let result = publish(&space, &subject.module, &id, payload)?;
             kick();
-            // La mémoire garde l’événement si elle est active pour ce module (sans jamais faire échouer la publication).
-            crate::memory::capture_event(state, &subject.module, &id, payload);
+            // La mémoire garde l’événement si elle est active pour ce module (sans jamais faire échouer la publication),
+            // sauf des données d’exemple.
+            if !subject.examples {
+                crate::memory::capture_event(state, &subject.module, &id, payload);
+            }
             Ok(result)
         })(),
         "events.deliveries" => (|| {

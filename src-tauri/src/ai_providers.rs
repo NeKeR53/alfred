@@ -791,6 +791,10 @@ fn decide_for_module(state: &AppState, module: &str, capability: Capability) -> 
             return Ok((Some(Provider::Local), "recommended"));
         }
     }
+    // La mémoire est activée d’office (AP-131) : elle ne prend le modèle d’Alfred qu’une fois permis par l’utilisateur.
+    if module == MEMORY_SCOPE && chosen.mode() != "capability" && !crate::memory::settings::load(state)?.online {
+        return Ok((None, "none"));
+    }
     let (general, via) = decide_global(state, capability)?;
     if let Some(decided) = found(general, via) {
         return Ok(decided);
@@ -855,6 +859,7 @@ pub fn memory_model(state: &AppState) -> AppResult<Value> {
 /// Enregistre le modèle de la consolidation : `auto` (le modèle de langage d’Alfred), `remote` (adresse, modèle, clé).
 pub fn set_memory_model(state: &AppState, args: &Value) -> AppResult<Value> {
     save_choice(state, &Scope::Module(MEMORY_SCOPE.to_string(), Capability::Llm), args)?;
+    crate::memory::settings::allow_online(state)?;
     state.emit("ai:providers", json!({ "capability": Capability::Llm.id() }));
     memory_model(state)
 }
@@ -1316,6 +1321,9 @@ async fn set_module_provider(state: &Arc<AppState>, args: &Value) -> AppResult<V
     let (worker, args) = (state.clone(), args.clone());
     let steps = crate::vault::blocking(move || {
         save_choice(&worker, &Scope::Module(module.clone(), capability), &args)?;
+        if module == MEMORY_SCOPE {
+            crate::memory::settings::allow_online(&worker)?;
+        }
         if args["mode"] == "auto" {
             agree(&worker, &module, capability)?;
         }

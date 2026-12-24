@@ -240,7 +240,7 @@ pub fn agent_tool(state: &AppState, source: &str, args: &Value) -> AppResult<Val
     }
     let text: String = arg(args, "text")?;
     if !settings.active(source) {
-        return Ok(json!({ "saved": false, "reason": super::why_not(&settings) }));
+        return Ok(super::not_saved(&settings));
     }
     let replaces: Option<String> = opt_arg(args, "replaces")?;
     let done = remember(&folder, &text, replaces.as_deref(), Local::now().date_naive())?;
@@ -254,12 +254,22 @@ pub fn agent_tool(state: &AppState, source: &str, args: &Value) -> AppResult<Val
     Ok(answer)
 }
 
-/// Ce qu’un agent reçoit avec un message : quand retenir, et les souvenirs actuels. `None` : mémoire non activée pour
-/// lui.
-pub fn context(state: &AppState, source: &str) -> AppResult<Option<String>> {
+/// Mémoire coupée : l’agent le sait avant qu’on lui demande de retenir. La même consigne pour tous les harnais.
+fn off(settings: &super::Settings) -> String {
+    format!(
+        "{} Ne retiens rien de toi-même, et ne te sers d’aucun souvenir donné plus haut. Si l’utilisateur te demande de retenir ou \
+de noter quelque chose : dis-lui en une phrase que la mémoire est coupée, que ce n’est donc pas noté, et où l’activer ({}). Ne \
+réponds jamais que c’est noté, et ne le garde pas ailleurs à la place (mémoire du harnais, fichier, carnet).",
+        super::why_not(settings),
+        super::where_to_turn_on(settings)
+    )
+}
+
+/// Ce qu’un agent reçoit avec un message : quand retenir, et les souvenirs actuels ; ou que la mémoire est coupée.
+pub fn context(state: &AppState, source: &str) -> AppResult<String> {
     let (settings, folder) = super::folder_of(state)?;
     if !settings.active(source) {
-        return Ok(None);
+        return Ok(off(&settings));
     }
     let current: Vec<String> = list(&folder)?.into_iter().filter(|fact| !fact.old).map(|fact| format!("- {}", fact.text)).collect();
     let (mut shown, mut room) = (Vec::new(), MAX_CONTEXT);
@@ -276,7 +286,7 @@ pub fn context(state: &AppState, source: &str) -> AppResult<Option<String>> {
     if shown.len() < current.len() {
         text.push_str(&format!("\n- et {} autres, plus anciens : `alfred memory_read {FILE}`", current.len() - shown.len()));
     }
-    Ok(Some(text))
+    Ok(text)
 }
 
 #[cfg(test)]
@@ -396,18 +406,26 @@ mod tests {
         let (state, dir) = test_state();
         let folder = dir.path().join("memoire");
         turn_on(&state, &folder);
-        assert!(context(&state, "agent").unwrap().unwrap().contains("- rien encore"));
+        assert!(context(&state, "agent").unwrap().contains("- rien encore"));
         agent_tool(&state, "agent", &json!({ "text": "J’habite à Paris" })).unwrap();
         agent_tool(&state, "agent", &json!({ "text": "J’habite à Lyon", "replaces": "J’habite à Paris" })).unwrap();
-        let given = context(&state, "agent").unwrap().unwrap();
+        let given = context(&state, "agent").unwrap();
         assert!(given.contains("- J’habite à Lyon") && !given.contains("Paris"), "un souvenir ancien ne part pas : {given}");
 
-        for patch in [json!({ "paused": true }), json!({ "paused": false, "enabled": false }), json!({ "enabled": true, "module": "agent", "mode": "jamais" })] {
+        for (patch, why) in [
+            (json!({ "paused": true }), "La mémoire est en pause."),
+            (json!({ "paused": false, "enabled": false }), "La mémoire est coupée."),
+            (json!({ "enabled": true, "module": "agent", "mode": "jamais" }), "La mémoire est coupée pour cette source."),
+        ] {
             let mut settings = super::super::settings::load(&state).unwrap();
             super::super::settings::apply(&mut settings, &patch).unwrap();
             super::super::settings::save(&state, &settings).unwrap();
-            assert_eq!(context(&state, "agent").unwrap(), None, "{patch}");
-            assert_eq!(agent_tool(&state, "agent", &json!({ "text": "Je pars" })).unwrap()["saved"], false);
+            // L’agent l’apprend avec le message, sans aucun souvenir ; l’outil le redit, et dit où l’activer.
+            let told = context(&state, "agent").unwrap();
+            assert!(told.starts_with(why) && told.contains("Réglages › Mémoire") && told.contains("jamais que c’est noté") && !told.contains("Lyon"), "{patch} : {told}");
+            let refused = agent_tool(&state, "agent", &json!({ "text": "Je pars" })).unwrap();
+            assert_eq!((refused["saved"].as_bool(), refused["reason"].as_str()), (Some(false), Some(why)));
+            assert!(refused["hint"].as_str().unwrap().contains("Réglages › Mémoire"), "{refused}");
         }
         assert_eq!(texts(&folder).len(), 2);
         // Oublier reste possible, mémoire coupée comprise.
@@ -423,7 +441,7 @@ mod tests {
         for number in 0..400 {
             remember(&folder, &format!("Fait numéro {number}, assez long pour peser dans un message"), None, day(1)).unwrap();
         }
-        let given = context(&state, "agent").unwrap().unwrap();
+        let given = context(&state, "agent").unwrap();
         assert!(given.chars().count() < MAX_CONTEXT + RULE.chars().count() + 300);
         assert!(given.contains("Fait numéro 399") && given.contains("plus anciens"));
     }

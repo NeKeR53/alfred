@@ -5,7 +5,8 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 
 export const memory: typeof reference = {
   describe: {
-    noModel: "No language model: summaries are plain lists (events, decisions and actions).",
+    noModel:
+      "No model chosen for tidying: summaries are plain lists (events, decisions and actions). No online service is called.",
     ownApi: (host: string, model: string) => `Your API: ${host}, model ${model}.`,
     service: (service: string, model: string) => `${service}, model ${model}.`,
     alfredModel: (host: string, model: string) => `Alfred’s language model: ${host}, model ${model}.`,
@@ -18,6 +19,12 @@ export const memory: typeof reference = {
   status: {
     files: (count: number) => `${count} ${plural(count, "file", "files")}`,
     consolidatedAt: (date: string) => `last tidied on ${date}`,
+  },
+  announce: {
+    title: "My memory is on",
+    description: (folder: string) =>
+      `I record what your modules do, the lasting facts you tell me and our old conversations. Folder: ${folder}. To turn it off: Settings › Memory.`,
+    adjust: "Adjust",
   },
   modelSettingUnreadable: "The tidying setting could not be read.",
   modelNotChanged: "The tidying model was not changed",

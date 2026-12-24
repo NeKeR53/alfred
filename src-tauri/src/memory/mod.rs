@@ -1,9 +1,10 @@
-//! Mémoire d’Alfred : ce que fait l’utilisateur dans l’application, gardé dans un dossier de fichiers Markdown, à la
-//! demande. Désactivée par défaut ; activée partout, par module, ou partout sauf certains modules (`settings.rs`).
+//! Mémoire d’Alfred : ce que fait l’utilisateur dans l’application, gardé dans un dossier de fichiers Markdown.
+//! Activée d’office, partout (AP-131) ; l’utilisateur la coupe, la met en pause, ou choisit ses modules (`settings.rs`).
 //!
 //! - Capture (`record`) : un événement publié par un module (`frame.events.publish`), une note d’un module
 //!   (`frame.memory.note`), de l’agent (outil `memory_note`) ou de l’utilisateur (`memory.note`). Un seul point de
-//!   contrôle : la règle de résolution est appliquée ici, et rien n’est écrit pour un module qui n’est pas actif.
+//!   contrôle : la règle de résolution est appliquée ici, et rien n’est écrit pour un module qui n’est pas actif, ni
+//!   jamais pour un module aux données secrètes.
 //! - Envoi (`add_file`) : un fichier texte d’un module (`frame.memory.addFile`), si le module le déclare (`memory` de
 //!   `module.json`) et si l’utilisateur a activé « Envoyer dans la mémoire » dans ses réglages.
 //! - Faits durables sur l’utilisateur (`facts.rs`) : `vous.md`, retenus par les agents au fil des conversations.
@@ -51,6 +52,8 @@ const MAX_FILE: usize = 2 * 1024 * 1024;
 const READ_PART: usize = 60_000;
 
 pub const CHANGED: &str = "memory:changed";
+/// La mémoire note, et l’utilisateur ne le sait pas encore : la coquille le lui dit, puis répond `announced`.
+const ANNOUNCE: &str = "memory:announce";
 
 /// Ce que fait la boucle de fond, pour la page Mémoire.
 #[derive(Debug, Clone, Default)]
@@ -110,7 +113,8 @@ fn folder_of(state: &AppState) -> AppResult<(Settings, PathBuf)> {
 /// Mémorise `entry` si la mémoire est active pour sa source. Rend le fichier écrit, ou `None` (rien d’écrit).
 pub fn record(state: &AppState, entry: &Entry) -> AppResult<Option<PathBuf>> {
     let (settings, folder) = folder_of(state)?;
-    if !settings.active(&entry.module) {
+    // La mémoire se lit par tout agent, modèles publics compris : les données d’un module secret n’y vont pas.
+    if !settings.active(&entry.module) || crate::ai_secret::module_secret(state, &entry.module) {
         return Ok(None);
     }
     let written = files::write_entry(&folder, entry)?;
@@ -219,6 +223,9 @@ pub fn capture_event(state: &AppState, module: &str, event: &str, payload: &Valu
         .unwrap_or_default();
     if let Err(error) = record(state, &entry_from_event(module, event, &description, payload)) {
         log::error!("mémoire : événement {module}/{event} non noté : {}", error.message);
+        // Le dossier refuse l’écriture : la page Mémoire le dit, l’utilisateur ne croit pas que tout est noté.
+        set_status(|status| status.error = Some(error.message));
+        state.emit(CHANGED, Value::Null);
     }
 }
 
@@ -451,8 +458,11 @@ pub fn purge_raw(folder: &Path, days: u32, today: chrono::NaiveDate) -> AppResul
 // Boucle de fond
 // ---------------------------------------------------------------------------------------------------------------
 
-fn embedder(state: &AppState) -> Option<Arc<dyn crate::module_semantic::Embedder>> {
-    match crate::module_semantic::embedder(state) {
+/// Le modèle des vecteurs : celui d’Alfred, service en ligne compris si l’utilisateur l’a permis à la mémoire ; sinon
+/// seulement un modèle déjà installé sur cet ordinateur. Aucun téléchargement.
+fn embedder(state: &AppState, settings: &Settings) -> Option<Arc<dyn crate::module_semantic::Embedder>> {
+    let found = if settings.online { crate::module_semantic::embedder(state) } else { crate::module_semantic::local_embedder(state) };
+    match found {
         Ok(found) => found,
         Err(error) => {
             set_status(|status| status.semantic_error = Some(error.message));
@@ -473,7 +483,7 @@ fn tick(state: &AppState, catch_up: bool) {
         return;
     }
     set_status(|status| status.indexing = true);
-    let model = embedder(state);
+    let model = embedder(state, &settings);
     let indexed = index::update(&folder, model.as_deref());
     set_status(|status| {
         status.indexing = false;
@@ -514,6 +524,23 @@ fn tick(state: &AppState, catch_up: bool) {
     state.emit(CHANGED, Value::Null);
 }
 
+/// Dit une fois à l’utilisateur que la mémoire est activée. Redit à chaque passage de la boucle, tant qu’aucune fenêtre
+/// ne l’a montré (Alfred caché au démarrage, accueil en cours).
+fn announce(state: &AppState) {
+    if state.try_space().is_none() {
+        return;
+    }
+    let Ok((settings, folder)) = folder_of(state) else { return };
+    if !settings.announced && settings.any_active() {
+        state.emit(ANNOUNCE, json!({ "folder": folder.to_string_lossy() }));
+    }
+}
+
+/// Une recherche dans la mémoire a-t-elle des vecteurs à lire ? Sinon, le modèle ne se prépare pas pour elle.
+pub fn has_vectors(state: &AppState) -> bool {
+    folder_of(state).is_ok_and(|(settings, folder)| settings.any_active() && index::vector_model(&folder).is_ok_and(|model| model.is_some()))
+}
+
 pub fn start(state: Arc<AppState>) {
     crate::blocking::spawn(async move {
         let worker = state.clone();
@@ -537,7 +564,11 @@ pub fn start(state: Arc<AppState>) {
                 last_catch_up = Some(Instant::now());
             }
             let worker = state.clone();
-            let _ = tokio::task::spawn_blocking(move || tick(&worker, due)).await;
+            let _ = tokio::task::spawn_blocking(move || {
+                announce(&worker);
+                tick(&worker, due);
+            })
+            .await;
         }
     });
 }
@@ -553,7 +584,8 @@ fn sources(state: &AppState, settings: &Settings) -> Vec<Value> {
     if let Some(space) = state.try_space() {
         for id in space.module_ids() {
             let name = space.module(&id).map(|manifest| manifest.name).ok().filter(|name| !name.is_empty()).unwrap_or_else(|| id.clone());
-            list.push(json!({ "id": id, "name": name, "mode": settings.mode(&id), "noted": settings.noted(&id), "active": settings.active(&id), "secret": secret.contains(&id) }));
+            let secret = secret.contains(&id);
+            list.push(json!({ "id": id, "name": name, "mode": settings.mode(&id), "noted": settings.noted(&id) && !secret, "active": settings.active(&id) && !secret, "secret": secret }));
         }
     }
     list.push(json!({ "id": AGENT_SOURCE, "name": "Notes de l’agent", "mode": settings.mode(AGENT_SOURCE), "noted": settings.noted(AGENT_SOURCE), "active": settings.active(AGENT_SOURCE) }));
@@ -600,14 +632,14 @@ pub fn vector_model(state: &AppState) -> AppResult<Option<String>> {
 
 /// Recherche, lecture et note : aussi les outils de l’agent (`agent_tools.rs`).
 pub fn search(state: &AppState, args: &Value) -> AppResult<Value> {
-    let (_, folder) = folder_of(state)?;
+    let (settings, folder) = folder_of(state)?;
     let query: String = opt_arg::<String>(args, "query")?.unwrap_or_default();
     let filters: index::Filters = serde_json::from_value(args.clone()).unwrap_or_default();
     let limit: usize = opt_arg(args, "limit")?.unwrap_or(20);
     if !folder.is_dir() {
         return Ok(json!({ "hits": [], "semanticError": null }));
     }
-    let model = if query.trim().is_empty() { None } else { embedder(state) };
+    let model = if query.trim().is_empty() { None } else { embedder(state, &settings) };
     index::search(&folder, &query, &filters, limit, model.as_deref())
 }
 
@@ -629,16 +661,36 @@ pub fn note(state: &AppState, module: &str, source: &str, args: &Value) -> AppRe
     let (settings, folder) = folder_of(state)?;
     match record(state, &entry)? {
         Some(path) => Ok(json!({ "saved": true, "path": files::relative(&folder, &path) })),
-        None => Ok(json!({
-            "saved": false,
-            "reason": why_not(&settings),
-        })),
+        None if crate::ai_secret::module_secret(state, module) => {
+            Ok(json!({ "saved": false, "reason": crate::i18n::tr("Les données de ce module sont secrètes : elles ne vont pas dans la mémoire.") }))
+        }
+        None => Ok(not_saved(&settings)),
     }
 }
 
 /// Pourquoi une source n’est pas notée.
 fn why_not(settings: &Settings) -> &'static str {
-    if settings.paused { "La mémoire est en pause." } else { "La mémoire n’est pas activée pour cette source." }
+    if settings.paused {
+        "La mémoire est en pause."
+    } else if !settings.general() {
+        "La mémoire est coupée."
+    } else {
+        "La mémoire est coupée pour cette source."
+    }
+}
+
+/// Où l’utilisateur la rallume.
+fn where_to_turn_on(settings: &Settings) -> &'static str {
+    if settings.paused { "Réglages › Mémoire, « Reprendre »" } else { "Réglages › Mémoire" }
+}
+
+/// Rien n’est noté : la réponse dit pourquoi, et à l’agent quoi dire. Jamais une erreur.
+fn not_saved(settings: &Settings) -> Value {
+    json!({
+        "saved": false,
+        "reason": why_not(settings),
+        "hint": format!("Rien n’est noté. Dis-le à l’utilisateur en une phrase, et où l’activer : {}. Ne lui dis pas que c’est noté.", where_to_turn_on(settings)),
+    })
 }
 
 const COMMANDS: [&str; 15] = [
@@ -673,10 +725,7 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
         "memory.overview" => overview(state),
         "memory.weeks" => Ok(serde_json::to_value(index::weeks(&folder_of(state)?.1, Local::now().date_naive()))?),
         "memory.update" => (|| {
-            let mut current = settings::load(state)?;
-            let before = current.clone();
-            settings::apply(&mut current, args)?;
-            settings::save(state, &current)?;
+            let (before, current) = settings::change(state, |settings| settings::apply(settings, args))?;
             // Un module exclu, ou la mémoire qui s’active : les synthèses suivent au prochain passage.
             if current.modules != before.modules || (current.any_active() && !before.any_active()) || current.folder != before.folder {
                 background().consolidate.store(current.any_active(), Ordering::SeqCst);
@@ -708,6 +757,9 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
         // Une page ou une fonction d’un module : la note est rangée sous ce module, quoi qu’il indique.
         "frame.memory.note" => (|| {
             let subject: Subject = arg(args, "subject")?;
+            if subject.examples {
+                return Ok(json!({ "saved": false, "reason": crate::i18n::tr("Les données d’exemple ne vont pas dans la mémoire.") }));
+            }
             note(state, &subject.module, "module", args)
         })(),
         "frame.memory.addFile" => (|| add_file(state, &arg(args, "subject")?, args))(),
@@ -727,20 +779,22 @@ mod tests {
     use super::*;
     use crate::clients::testing::test_state;
 
+    /// La mémoire coupée, puis `patch`.
     fn use_folder(state: &AppState, folder: &Path, patch: Value) {
-        let mut current = Settings { folder: Some(folder.to_string_lossy().to_string()), ..Default::default() };
+        let mut current = Settings { enabled: false, folder: Some(folder.to_string_lossy().to_string()), ..Default::default() };
         settings::apply(&mut current, &patch).unwrap();
         settings::save(state, &current).unwrap();
     }
 
     #[tokio::test]
-    async fn nothing_is_written_until_memory_is_turned_on() {
+    async fn nothing_is_written_while_memory_is_off() {
         let (state, dir) = test_state();
         let folder = dir.path().join("memoire");
         use_folder(&state, &folder, json!({}));
         capture_event(&state, "reunions", "terminee", &json!({ "titre": "Point budget" }));
         let saved = handle(&state, "memory.note", &json!({ "text": "Retiens ceci" })).await.unwrap().unwrap();
-        assert_eq!(saved["saved"], false);
+        assert_eq!((saved["saved"].as_bool(), saved["reason"].as_str()), (Some(false), Some("La mémoire est coupée.")));
+        assert!(saved["hint"].as_str().unwrap().contains("Réglages › Mémoire"), "{saved}");
         assert!(!folder.exists());
 
         use_folder(&state, &folder, json!({ "enabled": true, "module": "finances", "mode": "jamais" }));
@@ -803,6 +857,157 @@ mod tests {
         let agent = view["sources"].as_array().unwrap().iter().find(|source| source["id"] == AGENT_SOURCE).unwrap();
         assert_eq!((agent["mode"].as_str(), agent["active"].as_bool()), (Some("jamais"), Some(false)));
         assert_eq!(view["folderExists"], true);
+    }
+
+    fn stored_settings(state: &AppState) -> Vec<(String, String)> {
+        let db = state.app_db.lock().unwrap();
+        let mut statement = db.prepare("SELECT key, value FROM settings UNION ALL SELECT 'accord', CAST(count(*) AS TEXT) FROM grants ORDER BY 1").unwrap();
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap();
+        rows.map(Result::unwrap).collect()
+    }
+
+    /// Activée d’office (AP-131), sans aucun réglage : elle note, et n’ouvre rien de ce qui est protégé.
+    #[tokio::test]
+    async fn memory_on_by_default_opens_nothing_private() {
+        let (state, _dir) = test_state();
+        let folder = settings::default_folder(&state);
+        let space = state.space().unwrap();
+        for (id, confidentiality) in [("coffre", "secret"), ("prive", ""), ("vocal", "")] {
+            let manifest = crate::space::ModuleManifest { id: id.into(), confidentiality: confidentiality.into(), memory: Some(Default::default()), ..Default::default() };
+            space.write_module(&manifest).unwrap();
+        }
+        // Rendu secret par l’utilisateur, chez lui.
+        crate::clients::testing::invoke(&state, "ai.secret.setModule", json!({ "module": "prive", "secret": true })).await.unwrap();
+        let before = stored_settings(&state);
+
+        // Module secret : ni événement, ni note, ni fichier, même avec un réglage « toujours ».
+        settings::change(&state, |settings| settings::apply(settings, &json!({ "module": "coffre", "mode": "toujours" }))).unwrap();
+        for module in ["coffre", "prive"] {
+            capture_event(&state, module, "ajout", &json!({ "titre": "Salaire de Léa", "texte": "4 200 €" }));
+            let subject = crate::clients::testing::page_subject(module);
+            let noted = handle(&state, "frame.memory.note", &json!({ "subject": subject, "text": "Salaire de Léa" })).await.unwrap().unwrap();
+            assert_eq!(noted["saved"], false);
+            assert!(noted["reason"].as_str().unwrap().contains("secrètes"), "{noted}");
+            assert_eq!(send(&state, module, json!({ "name": "a.txt", "text": "x" })).await.unwrap()["status"], "secret");
+        }
+        // Une transcription ne part pas seule : « Envoyer dans la mémoire » reste éteint.
+        assert_eq!(send(&state, "vocal", json!({ "name": "a.txt", "text": "x" })).await.unwrap()["status"], "module-off");
+        // Données d’exemple.
+        let examples = Subject { examples: true, ..crate::clients::testing::page_subject("vocal") };
+        assert_eq!(handle(&state, "frame.memory.note", &json!({ "subject": examples, "text": "Faux" })).await.unwrap().unwrap()["saved"], false);
+        assert!(!folder.exists(), "rien n’est écrit");
+        let shown = overview(&state).unwrap()["sources"].clone();
+        for source in shown.as_array().unwrap() {
+            let secret = ["coffre", "prive"].contains(&source["id"].as_str().unwrap());
+            assert_eq!((source["noted"].as_bool(), source["active"].as_bool()), (Some(!secret), Some(!secret)), "{source}");
+        }
+
+        // Un module ouvert est noté ; mots de passe et cartes sont masqués.
+        capture_event(&state, "vocal", "fin", &json!({ "titre": "Point", "texte": "Mot de passe : azerty42\nCarte 4111 1111 1111 1111" }));
+        let all: String = files::markdown_files(&folder).iter().map(|file| std::fs::read_to_string(folder.join(file)).unwrap()).collect();
+        assert!(all.contains("Point") && !all.contains("azerty42") && !all.contains("4111 1111") && !all.contains("Léa"), "{all}");
+        // Aucun autre réglage ni accord n’a bougé : réunions, micro, voix.
+        let after: Vec<_> = stored_settings(&state).into_iter().filter(|(key, _)| key != "memory.settings").collect();
+        assert_eq!(after, before);
+    }
+
+    /// Le modèle de langage réglé dans Alfred ne range pas la mémoire tant que l’utilisateur ne l’a pas choisi pour elle.
+    #[tokio::test]
+    async fn no_online_model_works_for_the_memory_until_the_user_chooses_it() {
+        let (state, _dir) = test_state();
+        let invoke = |command: &'static str, args: Value| {
+            let state = state.clone();
+            async move { crate::clients::testing::invoke(&state, command, args).await.unwrap() }
+        };
+        let service = |model: &str| json!({ "baseUrl": "https://ia.exemple.invalid/v1", "model": model });
+        invoke("ai.setProvider", json!({ "capability": "llm", "mode": "remote", "remote": service("payant") })).await;
+        invoke("ai.setProvider", json!({ "capability": "embeddings", "mode": "remote", "remote": service("vecteurs") })).await;
+        let at_work = |state: &Arc<AppState>| {
+            let state = state.clone();
+            crate::vault::blocking(move || {
+                let settings = settings::load(&state)?;
+                let writer = crate::ai_providers::memory_writer(&state)?.map(|remote| remote.model);
+                Ok((writer, embedder(&state, &settings).map(|embedder| embedder.model().to_string())))
+            })
+        };
+        // Un modèle déjà installé sur ce poste peut servir ; le service en ligne, non.
+        let (writer, vectors) = at_work(&state).await.unwrap();
+        assert_eq!(writer, None);
+        assert!(vectors.is_none_or(|model| !model.contains("vecteurs")));
+        assert_eq!(invoke("memory.model", json!({})).await["ready"], false);
+        // « Comme Alfred », choisi pour la mémoire : le sien sert.
+        invoke("ai.setModuleProvider", json!({ "module": "_memoire", "capability": "llm", "mode": "auto" })).await;
+        let (writer, vectors) = at_work(&state).await.unwrap();
+        assert_eq!(writer.as_deref(), Some("payant"));
+        assert!(vectors.is_some_and(|model| model.contains("vecteurs")));
+        assert_eq!(invoke("memory.model", json!({})).await["ready"], true);
+    }
+
+    /// Le message d’activation : tant qu’il n’est pas passé, puis plus jamais.
+    #[tokio::test]
+    async fn the_user_is_told_once_that_memory_is_on() {
+        let (state, _dir) = test_state();
+        let mut events = state.events.subscribe();
+        let told = |events: &mut tokio::sync::broadcast::Receiver<crate::events::AppEvent>| {
+            let mut found = Vec::new();
+            while let Ok(event) = events.try_recv() {
+                if event.name == ANNOUNCE {
+                    found.push(event.payload["folder"].as_str().unwrap().to_string());
+                }
+            }
+            found
+        };
+        announce(&state);
+        announce(&state);
+        let folder = settings::default_folder(&state).to_string_lossy().to_string();
+        assert_eq!(told(&mut events), [folder.clone(), folder], "redit tant qu’aucune fenêtre ne l’a montré");
+        assert!(!settings::default_folder(&state).exists(), "le dire ne crée rien");
+        handle(&state, "memory.update", &json!({ "announced": true })).await.unwrap().unwrap();
+        announce(&state);
+        assert!(told(&mut events).is_empty());
+        assert!(settings::load(&state).unwrap().active("agent"), "le lire ne coupe rien");
+    }
+
+    /// Une mémoire vide, activée d’office, ne prépare aucun modèle.
+    #[test]
+    fn an_empty_memory_loads_no_model() {
+        let (state, _dir) = test_state();
+        assert!(settings::load(&state).unwrap().any_active() && !has_vectors(&state));
+    }
+
+    /// Ce que coûte la mémoire activée d’office, sur des notes inventées.
+    /// `ESSAI_NOTES=2000 cargo test --lib memory::tests::what_memory_costs -- --ignored --nocapture --exact`.
+    #[test]
+    #[ignore = "mesure : écrit deux mille notes inventées dans un dossier temporaire"]
+    fn what_memory_costs() {
+        let count: usize = std::env::var("ESSAI_NOTES").ok().and_then(|text| text.parse().ok()).unwrap_or(2000);
+        let (state, _dir) = test_state();
+        let settings = settings::load(&state).unwrap();
+        let timed = |what: &str, work: &mut dyn FnMut()| {
+            let started = Instant::now();
+            work();
+            println!("## {what} : {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
+        };
+        timed("premier passage, mémoire vide", &mut || tick(&state, true));
+        let folder = settings::default_folder(&state);
+        println!("## dossier créé par ce passage : {}", folder.exists());
+        let today = Local::now();
+        timed(&format!("écrire {count} notes"), &mut || {
+            for n in 0..count {
+                let at = today - chrono::Duration::days((n % 90) as i64 + 1);
+                let body = format!("Compte rendu inventé numéro {n}. Le lot {} avance, la livraison {} attend une réponse du fournisseur. ", n % 17, n % 31).repeat(8);
+                files::write_entry(&folder, &Entry { at, ..entry_from_event("reunions", "fin", "", &json!({ "titre": format!("Point {n}"), "texte": body })) }).unwrap();
+            }
+        });
+        timed("premier index, sans vecteurs", &mut || drop(index::update(&folder, None).unwrap()));
+        timed("passage sans rien de nouveau", &mut || drop(index::update(&folder, None).unwrap()));
+        timed("synthèses de 90 jours, sans modèle", &mut || drop(consolidate::run(&folder, &settings, None, today.date_naive(), &|| false).unwrap()));
+        timed("index après les synthèses", &mut || drop(index::update(&folder, None).unwrap()));
+        timed("synthèses, rien de nouveau", &mut || drop(consolidate::run(&folder, &settings, None, today.date_naive(), &|| false).unwrap()));
+        files::write_entry(&folder, &Entry { at: today, ..entry_from_event("reunions", "fin", "", &json!({ "titre": "Une de plus", "texte": "ok" })) }).unwrap();
+        timed("une note de plus", &mut || drop(index::update(&folder, None).unwrap()));
+        timed("une recherche", &mut || drop(index::search(&folder, "fournisseur livraison", &Default::default(), 10, None).unwrap()));
+        println!("## consigne d’un agent : {} caractères", facts::context(&state, "agent").unwrap().chars().count());
     }
 
     #[test]

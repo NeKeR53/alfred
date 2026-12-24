@@ -1,6 +1,6 @@
 /**
  * Mémoire d’Alfred (`src-tauri/src/memory/`) : ce que fait l’utilisateur dans l’application, gardé dans un dossier de
- * fichiers Markdown, à la demande. Désactivée par défaut ; activée partout, par module, ou partout sauf certains.
+ * fichiers Markdown. Activée d’office, partout ; l’utilisateur la coupe, ou choisit ses modules.
  */
 import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
@@ -16,6 +16,8 @@ interface MemorySettings {
   /** Modules dont « Envoyer dans la mémoire » est activé. */
   files: string[];
   rawDays: number;
+  /** L’utilisateur sait que la mémoire est activée. */
+  announced: boolean;
 }
 
 /** Une source réglable : un module de l’espace, ou l’agent. */
@@ -84,7 +86,7 @@ export const readMemory = () => invoke<MemoryOverview>("memory.overview");
 
 export const readMemoryWeeks = () => invoke<MemoryWeeks>("memory.weeks");
 
-export type MemoryPatch = Partial<Pick<MemorySettings, "enabled" | "paused" | "rawDays">> & {
+export type MemoryPatch = Partial<Pick<MemorySettings, "enabled" | "paused" | "rawDays" | "announced">> & {
   general?: boolean;
   folder?: string | null;
   module?: string;
@@ -96,6 +98,10 @@ export type MemoryPatch = Partial<Pick<MemorySettings, "enabled" | "paused" | "r
 };
 
 export const updateMemory = (patch: MemoryPatch) => invoke<MemoryOverview>("memory.update", patch);
+
+/** L’utilisateur vient d’apprendre que la mémoire est activée. Un échec n’est pas à montrer : le cœur redemandera. */
+export const markMemoryAnnounced = () =>
+  void updateMemory({ announced: true }).catch((error) => console.warn("memory.update", error));
 
 export const readMemoryModel = () => invoke<MemoryModel>("memory.model");
 

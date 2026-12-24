@@ -5,7 +5,8 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 
 export const memory: typeof reference = {
   describe: {
-    noModel: "Kein Sprachmodell: Zusammenfassungen sind einfache Listen (Ereignisse, Entscheidungen und Aufgaben).",
+    noModel:
+      "Kein Modell zum Ordnen gewählt: Zusammenfassungen sind einfache Listen (Ereignisse, Entscheidungen und Aufgaben). Kein Onlinedienst wird aufgerufen.",
     ownApi: (host: string, model: string) => `Ihre API: ${host}, Modell ${model}.`,
     service: (service: string, model: string) => `${service}, Modell ${model}.`,
     alfredModel: (host: string, model: string) => `Das Sprachmodell von Alfred: ${host}, Modell ${model}.`,
@@ -18,6 +19,12 @@ export const memory: typeof reference = {
   status: {
     files: (count: number) => `${count} ${plural(count, "Datei", "Dateien")}`,
     consolidatedAt: (date: string) => `zuletzt aufgeräumt am ${date}`,
+  },
+  announce: {
+    title: "Mein Gedächtnis ist eingeschaltet",
+    description: (folder: string) =>
+      `Ich notiere, was Ihre Module tun, dauerhafte Fakten, die Sie mir sagen, und unsere alten Unterhaltungen. Ordner: ${folder}. Zum Ausschalten: Einstellungen › Gedächtnis.`,
+    adjust: "Einstellen",
   },
   modelSettingUnreadable: "Die Einstellung des Aufräumens konnte nicht gelesen werden.",
   modelNotChanged: "Das Modell zum Aufräumen wurde nicht geändert",

@@ -53,7 +53,7 @@ beforeEach(() => {
   raw = Array(52).fill(0);
   weeks = async () => ({ notes: Array.from({ length: 52 }, (_, week) => week), raw });
   overview = {
-    settings: { enabled: true, paused: false, folder: null, modules: {}, files: [], rawDays: 90 },
+    settings: { enabled: true, paused: false, folder: null, modules: {}, files: [], rawDays: 90, announced: true },
     general: true,
     folder: "/Users/alex/Documents/Alfred/Memoire",
     defaultFolder: "/Users/alex/Documents/Alfred/Memoire",
@@ -181,13 +181,33 @@ it("range tout de suite : le bouton attend la fin du travail", async () => {
 });
 
 it("dit un dossier injoignable à la place des barres ; le reste se règle", async () => {
-  overview = { ...overview, folderExists: false };
+  overview = {
+    ...overview,
+    settings: { ...overview.settings, folder: "/Volumes/Cle/Memoire" },
+    folder: "/Volumes/Cle/Memoire",
+    folderExists: false,
+  };
   renderSections(useMemoryRubric);
   expect(await screen.findByText("Le dossier de la mémoire ne répond pas")).toBeInTheDocument();
   expect(screen.queryByRole("slider")).toBeNull();
   expect(screen.getByRole("checkbox", { name: "Finances" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Ouvrir le dossier" })).toBeDisabled();
   expect(calls.some((call) => call.command === "memory.weeks")).toBe(false);
+});
+
+it("ne s’alarme pas du dossier d’office avant la première note ; un module secret ne se coche pas", async () => {
+  overview = {
+    ...overview,
+    folderExists: false,
+    sources: overview.sources.map((source) =>
+      source.id === "finances" ? { ...source, secret: true, noted: false, active: false } : source,
+    ),
+  };
+  renderSections(useMemoryRubric);
+  expect(await screen.findByRole("checkbox", { name: "Finances" })).toBeDisabled();
+  expect(screen.getByRole("checkbox", { name: "Finances" })).not.toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Réunions" })).toBeEnabled();
+  expect(screen.queryByText("Le dossier de la mémoire ne répond pas")).toBeNull();
 });
 
 it("des barres qui n’arrivent jamais ne retiennent rien ; en échec, elles se relisent", async () => {
@@ -222,7 +242,9 @@ it("range le choix du dossier sous « Avancé »", async () => {
   expect(screen.queryByText("/Users/alex/Documents/Alfred/Memoire")).toBeNull();
   await user.click(advanced);
   expect(await screen.findByText("/Users/alex/Documents/Alfred/Memoire")).toBeInTheDocument();
-  expect(screen.getByText(/Aucun modèle de langage : les synthèses sont de simples listes/)).toBeInTheDocument();
+  expect(
+    screen.getByText(/Aucun modèle choisi pour ranger : les synthèses sont de simples listes/),
+  ).toBeInTheDocument();
 });
 
 it("résume l’état de la mémoire en une phrase", () => {

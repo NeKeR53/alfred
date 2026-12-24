@@ -131,7 +131,7 @@ export const en: AlfredMessages = {
       "Modules add ready-made pages: project tracking, tickets, deployments… They come from a source your team shares.",
     memoryTitle: "Your memory",
     memoryIntro:
-      "I can keep track of what you do here: meetings, minutes, documents. Everything stays in a folder of your own, and nothing is recorded without your consent.",
+      "I keep track of what you do here: meetings, minutes, documents. Everything is stored in a folder of your own. Keep this choice, or change it now.",
     basicsTitle: "A few settings",
     readyTitle: "All set",
     readySpace: "Workspace",
@@ -209,7 +209,8 @@ export const en: AlfredMessages = {
     memoryOff: "No memory",
     memoryOffDescription: "Nothing is recorded. You can turn it on later.",
     memoryAll: "On everywhere",
-    memoryAllDescription: "I record what every module does: meetings, minutes, documents.",
+    memoryAllDescription:
+      "I record what every module does (meetings, minutes, documents) and the lasting facts you tell me. Never a secret module.",
     memorySome: "Only some modules",
     memorySomeDescription: "Only the modules you check.",
     memoryModules: "Modules to remember",
@@ -480,7 +481,7 @@ export const en: AlfredMessages = {
         "Hugging Face",
         "model source",
       ],
-      memory: ["memory", "journal", "recall", "consolidation", "summary", "forget", "pause"],
+      memory: ["memory", "journal", "recall", "consolidation", "summary", "forget", "pause", "turn off", "disable"],
       automations: ["activity", "tasks", "schedule", "failure", "webhook"],
       modules: [
         "extensions",

@@ -1,28 +1,76 @@
 # Mémoire d’Alfred
 
-Alfred garde, à la demande, une trace de ce que fait l’utilisateur dans l’application : réunions, comptes rendus,
+Alfred garde, d’office (AP-131), une trace de ce que fait l’utilisateur dans l’application : réunions, comptes rendus,
 documents lus, notes. Tout est rangé dans un dossier de fichiers Markdown à lui ; les index se reconstruisent à partir
 de ces fichiers. Le code est dans `src-tauri/src/memory/` ; l’écran dans Réglages › Mémoire
 (`src/features/memory/MemorySettings.tsx`) et l’étape « Mémoire » de l’accueil (`src/shell/welcome/MemoryStep.tsx`).
 
 ## Activation
 
-| Ce que veut l’utilisateur | Global | Modules |
-| --- | --- | --- |
-| Pas de mémoire du tout (défaut) | désactivé | tous « comme partout » |
-| Mémoire partout | activé | tous « comme partout » |
-| Quelques modules seulement | désactivé | ces modules sur « toujours » |
-| Partout sauf certains modules | activé | ces modules sur « jamais » |
+La mémoire est activée pour tout le monde, modules et agents ajoutés plus tard compris (AP-131, demande d’Alexandre du
+2026-12-24).
 
-Règle de résolution (`settings.rs`, `Settings::active`) : la pause coupe tout ; sinon le réglage du module gagne s’il
-est « toujours » ou « jamais » ; sinon l’interrupteur global. L’agent est une source réglable comme un module
-(`agent`). Les réglages sont rangés dans la base d’Alfred (`memory.settings`).
+| Ce que veut l’utilisateur | `general` | `enabled` | Modules |
+| --- | --- | --- | --- |
+| Mémoire partout (défaut) | allumé ou absent | vrai | tous « comme partout » |
+| Partout sauf certains modules | allumé ou absent | vrai | ces modules sur « jamais » |
+| Quelques modules seulement (accueil) | allumé ou absent | faux | ces modules sur « toujours » |
+| Pas de mémoire du tout | éteint | peu importe | peu importe |
 
-Pour les nouveaux Réglages, un interrupteur général à part (`general`) coupe tout, modules sur « toujours » compris ;
-`enabled` n’est alors que la valeur d’un module sans réglage, installé plus tard compris. Absent, la mémoire marche dès
-qu’un module est noté, comme ci-dessus. La reprise (`settings::upgrade`, au démarrage) l’écrit allumé quand la mémoire
-était coupée avec un module sur « toujours » : chaque module garde son comportement. Elle n’écrit jamais « jamais » : ce
-réglage efface aussi les synthèses passées d’un module. `memory.overview` rend `general` et, par source, `noted`.
+Règle de résolution (`settings.rs`, `Settings::active`) : la pause et l’interrupteur général (`general`) coupent tout ;
+sinon le réglage du module gagne s’il est « toujours » ou « jamais » ; sinon la valeur commune (`enabled`), celle d’un
+module sans réglage, installé plus tard compris. L’agent est une source réglable comme un module (`agent`). Un module
+secret n’est jamais noté, quel que soit le réglage : `memory::record` le refuse. Les réglages sont rangés dans la base
+d’Alfred (`memory.settings`) ; illisibles, la mémoire reste coupée et le journal le dit. `memory.overview` rend `general`
+et, par source, `noted` et `secret`.
+
+### Reprise des installations existantes
+
+`settings::upgraded` s’applique dès la lecture, et `settings::upgrade` l’écrit une fois au démarrage (`revision`). Une
+coupure faite ensuite reste coupée après un redémarrage.
+
+| Réglages d’avant | Après |
+| --- | --- |
+| Aucun réglage écrit | activée partout, avec le message |
+| Des sources en « toujours », `enabled: false` | elle marchait : la valeur commune passe à activée, avec le message |
+| `enabled: true` | rien ne change, pas de message |
+| Pause, module en « jamais » | respectés |
+| `general: false` | reste coupée ; la rallumer note tout |
+| `enabled: false`, sans source en « toujours » ni `general` | reste coupée, sans message : une coupure et un simple choix de dossier s’y ressemblent |
+
+« Seulement certains modules », choisi à l’accueil d’avant, s’écrivait comme la deuxième ligne : ce choix devient donc
+« partout », et le message le dit.
+
+### Le message
+
+Une notification qui reste jusqu’à sa fermeture, une seule fois (`announced`, `src/features/memory/announce.ts`) : ce qui
+est noté, le dossier, où couper, avec « Régler la mémoire ». Le cœur la demande (`memory:announce`) à chaque passage de sa
+boucle tant qu’aucune fenêtre ne l’a montrée. L’étape « Mémoire » de l’accueil et un premier réglage en tiennent lieu.
+
+### Mémoire coupée : « retiens que… »
+
+L’agent reçoit avec le message une consigne : la mémoire est coupée, ce n’est donc pas noté, voici où l’activer. Ses
+outils `memory_note` et `memory_fact` rendent `saved: false`, la raison et un `hint`. Même contenu pour Claude Code, Codex
+et OpenCode (`agents/tests_souvenirs.rs`).
+
+### Ce que ça coûte
+
+- Au démarrage : rien avant 45 s. Une mémoire vide ne crée pas son dossier et ne charge aucun modèle.
+- Aucun téléchargement. Les vecteurs viennent d’un modèle local, seulement s’il est déjà installé.
+- Aucun modèle en ligne, ni pour ranger ni pour les vecteurs, avant que l’utilisateur en choisisse un (`online`) : choix du
+  modèle de la mémoire, ou du service de `_memoire`. Une mémoire qui marchait déjà avant la reprise garde les siens.
+- Les agents reçoivent une courte consigne et les souvenirs, 4 000 caractères au plus, une fois par session.
+- Mesuré le 2026-12-24 sur un Mac, version non optimisée, 2 000 notes inventées sur 90 jours, sans vecteurs
+  (`memory::tests::what_memory_costs`) :
+
+| Travail | Durée |
+| --- | --- |
+| Premier passage, mémoire vide | moins de 0,1 ms |
+| Premier index des 2 000 notes | 371 ms |
+| Passage sans rien de nouveau | 78 ms |
+| Synthèses de 90 jours, sans modèle | 161 ms |
+| Une note de plus | 186 ms |
+| Une recherche | 17 ms |
 
 « Noté » par module (`memory.update` avec `module` et `noted`) : éteint, Alfred ne note plus rien de nouveau pour ce
 module, et ce qui est déjà noté reste, synthèses comprises (`kept`). Effacer passe seulement par « Oublier »
@@ -39,6 +87,8 @@ Un seul point de contrôle, `memory::record`, applique la règle avant toute éc
 - un module note explicitement par `memory.note` du SDK (`frame.memory.note`), rangé sous son propre module ;
 - un module envoie un fichier texte par `memory.addFile` (`frame.memory.addFile`), voir « Fichiers des modules » ;
 - l’agent, par l’outil `memory_note`, seulement quand l’utilisateur le demande ;
+- un module secret et des données d’exemple ne notent rien, par aucun de ces chemins ; les anciens échanges d’un modèle
+  réservé aux modules secrets restent dehors aussi (`conversations/archives.rs`) ;
 - numéros de carte et mots de passe sont masqués avant l’écriture (`files::redact`).
 
 ## Ce qu’Alfred retient de l’utilisateur
@@ -80,6 +130,9 @@ sont pas des textes bruts : ils ne s’effacent pas avec le temps, seulement par
 
 ## Fichiers
 
+Le dossier d’office est `Documents/Alfred/Memoire`. Il se crée à la première note, pas avant. Si iCloud ou OneDrive
+synchronise `Documents`, il synchronise aussi la mémoire ; le dossier se change dans Réglages › Mémoire › Avancé.
+
 ```
 Memoire/
   MEMOIRE.md                          index court, lu en premier par l’agent
@@ -119,7 +172,8 @@ fiches, synthèses des semaines et des mois terminés, `MEMOIRE.md`.
   le retard 45 s après le démarrage, puis toutes les heures, ou à la demande (« Consolider maintenant »). Le travail
   se fait jour par jour : une fermeture d’Alfred ne perd rien. Une journée complétée après coup est refaite.
 - Modèle propre à la consolidation, séparé du chat : réglage `ai.module._memoire.llm` (`ai_providers::MEMORY_SCOPE`),
-  « Automatique » (le modèle de langage d’Alfred) ou « Mon propre service » (adresse, modèle, clé au trousseau).
+  « Automatique » (le modèle de langage d’Alfred) ou « Mon propre service » (adresse, modèle, clé au trousseau). Tant que
+  l’utilisateur n’a rien choisi ici, aucun modèle ne sert.
 - Sans modèle de langage, la consolidation se fait sans rédaction : listes des événements, décisions et actions notées.
   Un modèle en échec donne la même synthèse, refaite au passage suivant.
 - Un fait contredit n’est jamais effacé : il devient `[ancien] … _(vrai jusqu’au …)_`.
@@ -136,7 +190,7 @@ fiches, synthèses des semaines et des mois terminés, `MEMOIRE.md`.
 | Commande | Rôle |
 | --- | --- |
 | `memory.overview` | Réglages, dossier, sources et leur état résolu, état de la boucle |
-| `memory.update` | `general`, `enabled`, `paused`, `folder`, `rawDays`, ou `module` + `noted`, `mode` ou `files` |
+| `memory.update` | `general`, `enabled`, `paused`, `announced`, `folder`, `rawDays`, ou `module` + `noted`, `mode` ou `files` |
 | `memory.weeks` | Fiches et textes complets par semaine, sur 52 semaines, sans les synthèses (barres des Réglages) |
 | `memory.model`, `memory.setModel` | Modèle de la consolidation (essai : `ai.testProvider` avec `module: "_memoire"`) |
 | `memory.consolidate` | Consolidation tout de suite, en arrière-plan |

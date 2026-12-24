@@ -132,7 +132,7 @@ export const de: AlfredMessages = {
       "Module fügen fertige Seiten hinzu: Projektverfolgung, Tickets, Deployments… Sie stammen aus einer Quelle, die Ihr Team teilt.",
     memoryTitle: "Ihr Gedächtnis",
     memoryIntro:
-      "Ich kann festhalten, was Sie hier tun: Besprechungen, Protokolle, Dokumente. Alles bleibt in einem eigenen Ordner, und nichts wird ohne Ihre Zustimmung notiert.",
+      "Ich halte fest, was Sie hier tun: Besprechungen, Protokolle, Dokumente. Alles liegt in einem eigenen Ordner. Behalten Sie diese Wahl oder ändern Sie sie jetzt.",
     basicsTitle: "Einige Einstellungen",
     readyTitle: "Fertig",
     readySpace: "Arbeitsbereich",
@@ -212,7 +212,8 @@ export const de: AlfredMessages = {
     memoryOff: "Kein Gedächtnis",
     memoryOffDescription: "Nichts wird notiert. Sie können es später einschalten.",
     memoryAll: "Überall eingeschaltet",
-    memoryAllDescription: "Ich notiere, was alle Module tun: Besprechungen, Protokolle, Dokumente.",
+    memoryAllDescription:
+      "Ich notiere, was alle Module tun (Besprechungen, Protokolle, Dokumente), und dauerhafte Fakten, die Sie mir sagen. Nie ein geheimes Modul.",
     memorySome: "Nur bestimmte Module",
     memorySomeDescription: "Nur die Module, die Sie ankreuzen.",
     memoryModules: "Zu merkende Module",
@@ -509,7 +510,17 @@ export const de: AlfredMessages = {
         "Hugging Face",
         "Modellquelle",
       ],
-      memory: ["Gedächtnis", "Journal", "Erinnerung", "Konsolidierung", "Zusammenfassung", "vergessen", "Pause"],
+      memory: [
+        "Gedächtnis",
+        "Journal",
+        "Erinnerung",
+        "Konsolidierung",
+        "Zusammenfassung",
+        "vergessen",
+        "Pause",
+        "ausschalten",
+        "deaktivieren",
+      ],
       automations: ["Aktivität", "Aufgaben", "Planung", "Fehler", "Webhook"],
       modules: [
         "Erweiterungen",

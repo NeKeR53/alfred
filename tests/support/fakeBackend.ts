@@ -770,17 +770,17 @@ export class FakeBackend {
     "folders.listAll": () => [],
     "backups.list": () => [],
     "jobs.list": () => [],
-    // Mémoire désactivée, comme au premier démarrage : chaque module de l’espace et l’agent suivent l’interrupteur.
+    // Mémoire activée d’office, encore vide, comme au premier démarrage : chaque module de l’espace et l’agent la suivent.
     "memory.overview": (): MemoryOverview => ({
-      settings: { enabled: false, paused: false, folder: null, modules: {}, files: [], rawDays: 90 },
-      general: false,
+      settings: { enabled: true, paused: false, folder: null, modules: {}, files: [], rawDays: 90, announced: true },
+      general: true,
       folder: "/Users/lea/Documents/Alfred/Memoire",
       defaultFolder: "/Users/lea/Documents/Alfred/Memoire",
       folderExists: false,
       sources: [
         ...(this.space?.modules ?? []).map((module) => ({ id: module.id, name: module.name })),
         { id: "agent", name: "Notes de l’agent" },
-      ].map((source) => ({ ...source, mode: "herite" as const, noted: false, active: false })),
+      ].map((source) => ({ ...source, mode: "herite" as const, noted: true, active: true })),
       status: {
         indexing: false,
         consolidating: false,

@@ -131,7 +131,7 @@ export const es: AlfredMessages = {
       "Los módulos añaden páginas listas: seguimiento de proyectos, tickets, despliegues… Vienen de una fuente que comparte su equipo.",
     memoryTitle: "Su memoria",
     memoryIntro:
-      "Puedo guardar un registro de lo que hace aquí: reuniones, actas, documentos. Todo queda en una carpeta suya, y nada se anota sin su permiso.",
+      "Guardo un registro de lo que hace aquí: reuniones, actas, documentos. Todo queda en una carpeta suya. Mantenga esta opción o cámbiela ahora.",
     basicsTitle: "Algunos ajustes",
     readyTitle: "Todo listo",
     readySpace: "Espacio",
@@ -210,7 +210,8 @@ export const es: AlfredMessages = {
     memoryOff: "Sin memoria",
     memoryOffDescription: "No se anota nada. Podrá activarla más tarde.",
     memoryAll: "Activada en todo",
-    memoryAllDescription: "Anoto lo que hacen todos los módulos: reuniones, actas, documentos.",
+    memoryAllDescription:
+      "Anoto lo que hacen todos los módulos (reuniones, actas, documentos) y los datos duraderos que me diga. Nunca un módulo secreto.",
     memorySome: "Solo algunos módulos",
     memorySomeDescription: "Solo los módulos que marque.",
     memoryModules: "Módulos que recordar",
@@ -492,7 +493,7 @@ export const es: AlfredMessages = {
         "Hugging Face",
         "origen de los modelos",
       ],
-      memory: ["memoria", "diario", "recuerdo", "consolidación", "resumen", "olvidar", "pausa"],
+      memory: ["memoria", "diario", "recuerdo", "consolidación", "resumen", "olvidar", "pausa", "desactivar", "apagar"],
       automations: ["actividad", "tareas", "planificación", "error", "webhook"],
       modules: [
         "extensiones",

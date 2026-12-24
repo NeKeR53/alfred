@@ -239,6 +239,27 @@ async fn a_deleted_archive_leaves_the_memory_too() {
     assert!(!note.exists());
 }
 
+/// Un fil sur un modèle secret a pu lire un module secret : ses vieux échanges ne vont pas dans la mémoire, que tout agent
+/// lit. Sans module secret dans l’espace, ou sur un modèle public, ils y vont, mémoire activée d’office.
+#[tokio::test]
+async fn the_exchanges_of_a_secret_model_stay_out_of_the_memory() {
+    let (state, _dir) = crate::clients::testing::test_state();
+    let folder = crate::memory::settings::default_folder(&state);
+    crate::clients::testing::invoke(&state, "ai.secret.setModel", json!({ "kind": "harness", "provider": "codex", "model": "*", "secret": true })).await.unwrap();
+    let manifest = crate::space::ModuleManifest { id: "rh".into(), confidentiality: "secret".into(), ..Default::default() };
+    state.space().unwrap().write_module(&manifest).unwrap();
+    let now = chrono::Utc::now().timestamp_millis();
+    let mut secret = thread("fil-secret", 600, 1, now);
+    secret["provider"] = json!("codex");
+    keep(&state, &secret);
+    tidied(&state, &[]).await;
+    assert!(!archives(&state, "fil-secret").is_empty() && !folder.exists(), "rangé, mais pas noté");
+    keep(&state, &thread("fil", 600, 1, now));
+    tidied(&state, &[]).await;
+    let noted = crate::memory::files::markdown_files(&folder);
+    assert!(!noted.is_empty() && noted.iter().all(|path| !path.contains("fil-secret")), "{noted:?}");
+}
+
 fn files_dir() -> &'static str {
     crate::memory::EXCHANGES_DIR
 }

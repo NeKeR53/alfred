@@ -5,7 +5,8 @@ const plural = (count: number, one: string, many: string) => (count === 1 ? one 
 
 export const memory: typeof reference = {
   describe: {
-    noModel: "Sin modelo de lenguaje: los resúmenes son listas simples (eventos, decisiones y acciones).",
+    noModel:
+      "Ningún modelo elegido para ordenar: los resúmenes son listas simples (eventos, decisiones y acciones). No se llama a ningún servicio en línea.",
     ownApi: (host: string, model: string) => `Su API: ${host}, modelo ${model}.`,
     service: (service: string, model: string) => `${service}, modelo ${model}.`,
     alfredModel: (host: string, model: string) => `El modelo de lenguaje de Alfred: ${host}, modelo ${model}.`,
@@ -18,6 +19,12 @@ export const memory: typeof reference = {
   status: {
     files: (count: number) => `${count} ${plural(count, "archivo", "archivos")}`,
     consolidatedAt: (date: string) => `último orden el ${date}`,
+  },
+  announce: {
+    title: "Mi memoria está activada",
+    description: (folder: string) =>
+      `Anoto la actividad de sus módulos, los datos duraderos que me dice y nuestras antiguas conversaciones. Carpeta: ${folder}. Para desactivarla: Ajustes › Memoria.`,
+    adjust: "Ajustar",
   },
   modelSettingUnreadable: "No se pudo leer el ajuste del orden.",
   modelNotChanged: "El modelo del orden no se ha cambiado",
