@@ -300,6 +300,14 @@ pub fn is_plain(text: &str) -> bool {
     !reserved(text, "") && !holds(&plain(&spelled(text)), &[MOVES])
 }
 
+/// Un oui qui ne dit rien d’autre : une phrase de `yes`, sans réserve, et chaque mot est connu (les oui, les politesses,
+/// `around`). « Vas-y, montre la réunion » demande autre chose.
+pub(super) fn only_agrees(text: &str, yes: &[&str], around: &[String]) -> bool {
+    let words = plain(&spelled(text));
+    let known = |word: &String| around.contains(word) || [yes, WITH, POLITE].iter().flat_map(|list| list.iter()).any(|phrase| phrase.split(' ').any(|part| part == word));
+    !reserved(text, "") && holds(&words, &[yes]) && words.iter().filter(|word| !word.is_empty()).all(known)
+}
+
 /// Les mots des accords connus, pour [`may_agree`].
 pub fn vocabulary<'a>(agreements: impl Iterator<Item = &'a str>) -> std::collections::HashSet<String> {
     agreements.flat_map(plain).collect()

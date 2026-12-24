@@ -171,6 +171,13 @@ const KEEPS: &[&str] = &[
     "keep the voice", "keep his voice", "keep her voice", "remember it", "behalten", "behalte sie", "behalte die stimme", "guardala", "guarda su voz", "conservala",
     "tienila", "tieni la voce", "conserva la voce",
 ];
+/// Des oui moins courts, que Laya ou l’agent lit.
+const WILLING: &[&str] = &[
+    "bien sur", "bien entendu", "evidemment", "absolument", "volontiers", "avec plaisir", "je veux bien", "of course", "sure", "absolutely", "certainly", "gerne",
+    "naturlich", "por supuesto", "desde luego", "con gusto", "certamente", "volentieri", "con piacere",
+];
+/// Mots de liaison d’un oui : « bah oui, alors garde-la ».
+const EASY: &[&str] = &["alors", "bah", "ben", "donc", "super", "then", "also", "dann", "entonces", "allora"];
 /// « Ne la garde pas » : la négation porte sur la voix.
 const HOLDS_VOICE: &[&str] = &["garde", "gardes", "gardez", "garder", "keep", "behalte", "behalten", "guardes", "guarda", "guardala", "conserves", "tenere", "tenerla"];
 const LATER: &[&str] = &[
@@ -281,9 +288,11 @@ fn denies(text: &str, guess: Option<&Guess>) -> bool {
     words.iter().any(|word| NEGATES.contains(&word.as_str())) && words.iter().all(|word| NEGATES.contains(&word.as_str()) || AROUND.contains(&word.as_str()) || theirs.contains(word))
 }
 
-/// Un oui sans question, sans réserve et sans condition.
-fn clear(words: &str) -> bool {
-    consent::is_plain(words)
+/// Un vrai oui pour garder une voix : une phrase exacte, ou des mots qui disent oui et rien d’autre. Laya et l’agent
+/// peuvent se tromper : une demande sans rapport, lue comme un accord, ne garde rien.
+fn clear(words: &str, question: &Question) -> bool {
+    let around: Vec<String> = plain(&question.question).into_iter().chain(EASY.iter().map(|word| word.to_string())).collect();
+    ruled(words, question) == Some(press(KEEP)) || consent::only_agrees(words, &[AGREES, KEEPS, WILLING].concat(), &around)
 }
 
 fn press(id: &str) -> Act {
@@ -363,7 +372,7 @@ pub(super) fn read_by_laya(gesture: Gesture, text: &str, question: &Question) ->
     let agrees = !consent::reserved(text, "");
     match (gesture, own) {
         (Gesture::Agree, Own::Name { guess: Some(_), .. }) => agrees.then(|| press(YES)),
-        (Gesture::Agree, Own::Keep { .. }) => clear(text).then(|| press(KEEP)),
+        (Gesture::Agree, Own::Keep { .. }) => clear(text, question).then(|| press(KEEP)),
         (Gesture::Refuse, Own::Name { guess: Some(_), .. }) => Some(press(OTHER)),
         (Gesture::Refuse, Own::Keep { .. }) => Some(press(NO)),
         (Gesture::Close, _) => Some(Act::Close),
@@ -474,7 +483,7 @@ impl Pill {
             }
             (Some(Own::Keep { meeting, at, name }), KEEP) => {
                 // Un doute ne garde rien : la question reste à l’écran.
-                if words.is_some_and(|words| !clear(words)) {
+                if words.is_some_and(|words| !clear(words, &question)) {
                     return Effect::None;
                 }
                 self.forget(&id);
@@ -952,6 +961,25 @@ mod tests {
         assert_eq!(pill.shown().map(|question| question.id.clone()), Some(id.clone()), "la question reste");
         // Le bouton est un oui clair.
         assert!(kept(&pill.answer(&id, Answer::Action { id: KEEP.into(), item: None })));
+    }
+
+    /// Laya et l’agent peuvent se tromper : une demande sans rapport, lue comme un accord, ne garde aucune voix.
+    #[test]
+    fn a_request_misread_as_a_yes_keeps_no_voice() {
+        for said in ["Montre la réunion en grand", "Vas-y, montre la réunion", "alfred meeting_show center", "Garde la réunion", "Très bien", "La voix", "Show the meeting", "Mach weiter"] {
+            let (mut pill, id) = keeps();
+            assert_eq!(read_by_laya(Gesture::Agree, said, pill.shown().unwrap()), None, "{said}");
+            let heard = Heard::of(Gesture::Agree, press(KEEP), &id, None);
+            assert_eq!(pill.route_heard(said, Some(&heard)), Effect::None, "{said}");
+            assert_eq!(pill.shown().map(|question| question.id.clone()), Some(id), "la question reste : {said}");
+        }
+        // Un oui dit autrement passe toujours.
+        for said in ["Oui, reconnais Paul la prochaine fois", "Bien sûr, garde sa voix", "Je veux bien, merci", "Yes please, of course", "Ja, gerne", "Claro, guarda su voz", "Certo, volentieri"] {
+            let (mut pill, id) = keeps();
+            assert_eq!(read_by_laya(Gesture::Agree, said, pill.shown().unwrap()), Some(press(KEEP)), "{said}");
+            let heard = Heard::of(Gesture::Agree, press(KEEP), &id, None);
+            assert!(kept(&pill.route_heard(said, Some(&heard))), "{said}");
+        }
     }
 
     /// Laya lit le geste ; ni la phrase ni le nom ne deviennent un exemple, même corrigés.

@@ -3205,6 +3205,7 @@ Demande d’Alexandre (2026-12-23) : voir que la réunion est écoutée, lire ce
   le nom d’une personne n’est jamais un exemple.
 - **« Reconnaître Paul la prochaine fois ? »** suit chaque nouveau nom, une fois par personne et par réunion. Seul un oui clair
   garde la voix : « ok », « mouais » ou « oui, si elle veut bien » ne gardent rien.
+  Une demande sans rapport, que Laya ou l’agent lit comme un accord, ne garde rien non plus : il faut un oui dans les mots.
 - **Garder une voix demande un oui explicite.** Rien n’est gardé par défaut, ni sur un doute. Sans ce oui, l’empreinte de la
   réunion s’efface à la fin du traitement ; elle se recalcule depuis le son si l’utilisateur garde la voix plus tard.
 - **« Oublier Paul »** efface la voix gardée, son extrait et ses empreintes dans toutes les réunions. Les noms écrits restent.
