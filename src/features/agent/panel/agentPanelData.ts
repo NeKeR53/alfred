@@ -6,7 +6,7 @@
  *   viennent de stores déjà lus (fiches `rosterStore`, conversations) ; la session, du fil chargé.
  * - Une seule commande groupée pour ce que le cœur seul connaît (`roster.panel`) : missions et échanges, carnet,
  *   activité sur 7 jours. Chaque partie revient avec sa valeur ou sa panne : une panne se dit dans sa section.
- * - États partagés existants, jamais doublés : questions en attente (`pillWaitingStore`), activités en cours
+ * - États partagés existants, jamais doublés : questions en attente (`pillViewStore`), activités en cours
  *   (`useActivities`, AP-10), déclencheurs (`automationsStore`).
  * - Lecture qui peut traîner, isolée : les dossiers accordés (`roster.folders.list`), un partage lent ne retient que
  *   leur ligne.

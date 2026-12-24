@@ -26,6 +26,7 @@ import { notify, useNotifications } from "../../shell/notifications";
 import { notifications } from "../../shell/socle";
 import { CLOSED_VIEW, type PillNotice, type PillQuestion } from "./api";
 import { bindBell, bindBellCount, readInPill } from "./bell";
+import { pillViewStore } from "./waiting";
 
 bindBellCount();
 bindBell();
@@ -62,6 +63,19 @@ it("la cloche porte le nombre de cartes du cœur, pas celui de ses lignes", () =
   show(ask("q1"), newsOf(), newsOf({ id: "news:2" }));
   expect(notifications.getWaiting()).toBe(3);
   show();
+  expect(notifications.getWaiting()).toBe(0);
+});
+
+it("sans événement, ou après des événements perdus, le nombre vient de la lecture partagée ; ensuite, l’événement prime", () => {
+  for (const lagged of mocks.handlers.get("events:lagged") ?? []) lagged(null);
+  pillViewStore.set({ ...CLOSED_VIEW, cards: [newsOf(), newsOf({ id: "news:2" })] });
+  expect(notifications.getWaiting()).toBe(2);
+  show(newsOf());
+  pillViewStore.set({ ...CLOSED_VIEW, cards: [] });
+  expect(notifications.getWaiting()).toBe(1);
+  // Un événement sans vue ne casse rien : la lecture qui suit la donne.
+  for (const changed of mocks.handlers.get("pill:state") ?? []) changed(null);
+  pillViewStore.set({ ...CLOSED_VIEW });
   expect(notifications.getWaiting()).toBe(0);
 });
 

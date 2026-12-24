@@ -329,7 +329,7 @@ Raison : un assistant personnel ne doit pas faire redire les mêmes faits à cha
   repliables. Le « + » (au survol ou au focus) démarre une conversation avec l’agent ; Alfred garde « Trier » dès
   qu’il a des conversations. Les entrées voisines partagent un arbre et défilent ensemble (D-693).
 - Questions en attente : la vue de la pastille donne la conversation de chaque question (`pill.state`, champ
-  `waiting`) ; `pillWaitingStore` (`src/features/pill/waiting.ts`) la relit à chaque `pill:state`, regroupé. Les
+  `waiting`) ; `pillViewStore` (`src/features/pill/waiting.ts`) la relit à chaque `pill:state`, regroupé. Les
   entrées s’affichent sans attendre : Alfred et Builder sont connus sans le cœur, les fiches arrivent avec
   `roster.list`, le compte avec `pill.state`. Un service muet laisse les entrées et la page en place.
 - Budgets de rendu : deux entrées de plus coûtaient près de 100 composants par page. socle-ui 3.16.0 (D-693) monte

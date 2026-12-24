@@ -4,7 +4,7 @@
  * même niveau : pas de sous-pages. Plus aucune conversation dans le menu : un clic sur un agent ouvre son fil
  * (`threadActions.ts`).
  *
- * À droite de chaque entrée : le nombre de questions qui attendent l’utilisateur (`ask_user`, `pillWaitingStore`) et
+ * À droite de chaque entrée : le nombre de questions qui attendent l’utilisateur (`ask_user`, `pillViewStore`) et
  * d’échecs pas encore vus des automatisations dont il est responsable (A-32, `alerts` de `roster.list`), sinon le
  * point « En cours » tant qu’une conversation de l’agent (son fil, une tâche) travaille ; Alfred ne l’a pas quand seul un
  * autre agent travaille, même à sa demande (AP-115). Ouvrir l’agent vaut avoir vu
@@ -20,7 +20,7 @@ import { useAgents } from "../features/agent/store";
 import { type ConversationState, conversationState } from "../features/agent/summary";
 import { openThread } from "../features/agent/threadActions";
 import { markFailuresSeen } from "../features/automations/supervision";
-import { pillWaitingStore, threadTarget, type WaitingQuestion } from "../features/pill/waiting";
+import { pillViewStore, threadTarget, type WaitingQuestion } from "../features/pill/waiting";
 import { openAgentCard } from "../features/roster/editRequest";
 import {
   ALFRED_AGENT,
@@ -82,8 +82,8 @@ export function useAgentZone(): AgentZone {
   useRetain(spaceKnown ? rosterStore : undefined);
   const roster = rosterStore.useStore((state) => state.data);
   // Questions qui attendent l’utilisateur : lues avec l’espace, comme la liste des agents.
-  useRetain(spaceKnown ? pillWaitingStore : undefined);
-  const waiting = pillWaitingStore.useStore((state) => state.data);
+  useRetain(spaceKnown ? pillViewStore : undefined);
+  const waiting = pillViewStore.useStore((state) => state.data?.waiting);
   // Avant `working` : un hook placé après empêcherait le compilateur de garder la liste, et la bande se redessinerait à
   // chaque morceau de réponse.
   const profileOpen = useAgentProfileOpen();

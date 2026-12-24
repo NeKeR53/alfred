@@ -6,14 +6,17 @@
  * - Ouvrir la cloche lit les nouvelles simples. Un contenu, une panne ou une question attend encore son geste.
  * - Retirer une ligne ferme sa carte ; « Tout effacer » vaut « Tout fermer », qui s’annule dans la pastille.
  *
- * Chemin de chargement : la cloche s’affiche sans attendre, avec ses lignes. Le nombre arrive avec l’état de la pastille ;
- * une lecture en panne garde le dernier connu.
+ * Chemin de chargement : la cloche s’affiche sans attendre, avec ses lignes. Le nombre arrive avec l’état de la pastille,
+ * lu une seule fois pour toute la fenêtre (`pillViewStore`), une fois l’espace connu ; ensuite, chaque événement le donne
+ * tout de suite. Une lecture en panne garde le dernier connu.
  */
 import { messages } from "../../i18n";
 import { notify, useNotifications } from "../../shell/notifications";
 import { notifications } from "../../shell/socle";
-import { closeAllCards, closeCard, onPillState, type PillView, readNews, readPill, revealQuestion } from "./api";
+import { useShell } from "../../shell/store";
+import { closeAllCards, closeCard, onPillLag, onPillState, type PillView, readNews, revealQuestion } from "./api";
 import { noticeId } from "./notices";
+import { pillViewStore } from "./waiting";
 
 const quietly = (command: Promise<unknown>, what: string) =>
   void command.catch((error: unknown) => console.warn(`${what} :`, error));
@@ -21,16 +24,35 @@ const quietly = (command: Promise<unknown>, what: string) =>
 /** Suit la vue de la pastille ; un événement arrivé pendant la première lecture est plus récent. */
 function follow(apply: (view: PillView) => void) {
   let fresh = false;
-  onPillState((view) => {
-    fresh = true;
-    apply(view);
+  // Un événement sans vue dit seulement qu’elle a changé : la lecture qui suit la donne.
+  onPillState((view: PillView | null) => {
+    fresh = Boolean(view);
+    if (view) apply(view);
   });
-  quietly(
-    readPill().then((view) => {
-      if (!fresh && view) apply(view);
-    }),
-    "Pastille non lue par la cloche",
-  );
+  onPillLag(() => {
+    fresh = false;
+  });
+  pillViewStore.useStore.subscribe(({ data }, { data: before }) => {
+    if (data && data !== before && !fresh) apply(data);
+  });
+  readOnce();
+}
+
+let reads = false;
+
+/** Lue une fois l’espace connu : une lecture d’avant serait aussitôt refaite. */
+function readOnce() {
+  if (reads) return;
+  if (useShell.getState().snapshot?.path) {
+    reads = true;
+    pillViewStore.retain();
+    return;
+  }
+  const stop = useShell.subscribe(({ snapshot }) => {
+    if (!snapshot?.path) return;
+    stop();
+    readOnce();
+  });
 }
 
 let counted = false;

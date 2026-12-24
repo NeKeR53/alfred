@@ -25,7 +25,7 @@ import { fromSpace } from "../../automations/model";
 import { automationsStore } from "../../automations/store";
 import { type ActivitiesView, stopActivity, stopTask } from "../../pill/activities";
 import { forgetQuestion, revealQuestion } from "../../pill/api";
-import { pillWaitingStore } from "../../pill/waiting";
+import { pillViewStore } from "../../pill/waiting";
 import { AgentMark } from "../../roster/AgentMark";
 import { automationsOf } from "../../roster/automationsOf";
 import { ALFRED_AGENT, BUILDER_AGENT } from "../../roster/store";
@@ -128,7 +128,7 @@ export function AgentActivity() {
   const { rows, modal } = useConversationTasks(activeId, listedConversations(headers), open);
   const files = useProducedFiles(activeId);
   const questions = useWaitingQuestions(agent).filter((asked) => isAlfred || asked.agent === card.id);
-  const questionsError = pillWaitingStore.useStore((state) => (state.data ? undefined : state.error));
+  const questionsError = pillViewStore.useStore((state) => (state.data ? undefined : state.error));
 
   useRetain(automationsStore);
   const items = automationsStore.useStore(
@@ -267,7 +267,7 @@ export function AgentActivity() {
         ]
       : []),
     ...(questionsError
-      ? [{ title: p.notRead.questions, reason: questionsError, onRetry: () => void pillWaitingStore.refresh() }]
+      ? [{ title: p.notRead.questions, reason: questionsError, onRetry: () => void pillViewStore.refresh() }]
       : []),
   ];
   const reading = !data || (automated && !automationsRead);

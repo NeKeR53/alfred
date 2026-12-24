@@ -11,7 +11,7 @@ import { useRetain } from "../../../shell/domainStore";
 import { isCreator, useShell } from "../../../shell/store";
 import { type ActivitiesView, asView, NO_ACTIVITIES } from "../../pill/activities";
 import { WORKER_AGENT } from "../../pill/team";
-import { pillWaitingStore, threadTarget } from "../../pill/waiting";
+import { pillViewStore, threadTarget } from "../../pill/waiting";
 import {
   ALFRED_AGENT,
   agentOfConversation,
@@ -80,8 +80,8 @@ export function useAgentPanel(agent: string, threadId: string | undefined) {
 
 /** Questions qui attendent l’utilisateur dans la pastille, avec l’agent qui les pose. */
 export function useWaitingQuestions({ ownerOf }: Pick<OpenAgent, "ownerOf">) {
-  useRetain(pillWaitingStore);
-  const waiting = pillWaitingStore.useStore(useShallow((state) => state.data ?? []));
+  useRetain(pillViewStore);
+  const waiting = pillViewStore.useStore(useShallow((state) => state.data?.waiting ?? []));
   return waiting.map((question) => ({
     ...question,
     agent: threadTarget(question.conversation) ?? ownerOf(question.conversation),
