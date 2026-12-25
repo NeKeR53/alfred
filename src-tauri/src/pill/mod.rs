@@ -50,6 +50,7 @@ pub mod meeting;
 #[cfg(windows)]
 mod promotion;
 mod news;
+pub(crate) mod opening;
 pub mod questions;
 pub mod shortcut;
 mod stack;
@@ -279,6 +280,8 @@ pub struct Pill {
     pub card_hidden: bool,
     /// Contenu montré par le calque : question et élément.
     pub preview: Option<(String, String)>,
+    /// Le contenu ouvert que la page n’a pas encore dessiné (`opening.rs`).
+    opening: Option<opening::Opening>,
     /// Les pages du seul document montré, dites par la fenêtre une fois qu’il est ouvert.
     pages: Option<Pages>,
     /// Alfred raconte ce que montre le calque (AP-129, `tale.rs`).
@@ -521,6 +524,10 @@ fn now_ms() -> i64 {
 impl Pill {
     /// La question affichée : la première qui n’est pas en train de partir.
     pub fn shown(&self) -> Option<&Question> {
+        // Un contenu ouvert en grand passe devant tout, même ouvert depuis la pile : la page le dessine avec cette question.
+        if let Some(question) = self.preview.as_ref().and_then(|(id, _)| self.question(id).ok()) {
+            return Some(question);
+        }
         if self.stack.open {
             return self.stacked_question();
         }
@@ -1696,6 +1703,7 @@ fn publish(state: &AppState, focus: bool) {
         let (view, (pill_window, overlay), kept, passing) = {
             let mut pill = pill();
             pill.follow_tale();
+            pill.follow_opening();
             pill.settle_stack();
             pill.hover &= !pill.speaks() && !pill.stack.open && pill.agents == Agents::Closed;
             (pill.view(&shortcut_text(&pill)), pill.windows(), pill.persisted(), pill.passing())
@@ -3470,6 +3478,15 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             if let Some(app) = APP.get().cloned() {
                 background(async move { veil::drawn(&app, dark).await });
             }
+            if let Some(content) = opt_arg::<String>(args, "content")? {
+                opening::seen(state, &content)?;
+            }
+            return Ok(Value::Null);
+        }
+        // Elle n’a rien pu montrer : elle se ferme, et le contenu attend.
+        "pill.undrawn" => {
+            let cause = veil::cause(&arg::<String>(args, "cause")?);
+            opening::failed(cause, &opt_arg::<String>(args, "place")?.unwrap_or_default());
             return Ok(Value::Null);
         }
         "pill.accent" => {

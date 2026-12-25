@@ -242,8 +242,13 @@ export const onPointer = (handler: (away: boolean) => void) =>
 export const setAreas = (areas: readonly CompanionArea[]) => invoke<void>("pill.areas", { areas });
 /** La pastille s’est repliée : le cœur cache la fenêtre. */
 export const pillRests = () => invoke<void>("pill.rest");
-/** La grande vue a son contenu : le fond flou de la fenêtre monte, clair ou sombre. */
-export const sayDrawn = (dark: boolean) => invoke<void>("pill.drawn", { dark });
+/** La grande vue a dessiné `content` : le fond flou de la fenêtre monte, clair ou sombre, et ce contenu est lu. */
+export const sayDrawn = (dark: boolean, content?: string) =>
+  invoke<void>("pill.drawn", { dark, ...(content ? { content } : {}) });
+/** Pourquoi la grande vue ne montre rien : erreur de rendu, contenu absent de la vue du cœur, état illisible. */
+export type Undrawn = "render" | "empty" | "state";
+/** Rien à montrer : le cœur ferme la vue et le dit. `place` : des lieux du code, jamais un texte. */
+export const sayUndrawn = (cause: Undrawn, place = "") => invoke<void>("pill.undrawn", { cause, place });
 /** L’accent de l’espace, pour l’anneau de l’icône. */
 export const setIconAccent = (color: string | undefined) => invoke<void>("pill.accent", color ? { color } : {});
 /** Clic sur Alfred : comme sur l’icône près de l’heure. */

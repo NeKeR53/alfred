@@ -391,8 +391,21 @@ fn open(app: &tauri::AppHandle, data_dir: &std::path::Path) -> Result<(), Box<dy
     Ok(())
 }
 
+/// macOS peut arrêter la page d’une fenêtre (mémoire) : la grande vue resterait un fond flou vide.
+fn builder() -> tauri::Builder<tauri::Wry> {
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_web_content_process_terminate(|webview| {
+        log::error!("Page de la fenêtre « {} » arrêtée par le système", webview.label());
+        if webview.label() == pill::windows::OVERLAY {
+            pill::background(async { pill::opening::failed("le système a arrêté la page", "") });
+        }
+    });
+    builder
+}
+
 pub fn run() {
-    tauri::Builder::default()
+    builder()
         // Un second lancement montre la fenêtre de celui qui tourne déjà, même cachée (AP-1) ; un second démarrage
         // à l’ouverture de session (`--hidden`) ne la montre pas.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {

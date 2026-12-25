@@ -18,6 +18,7 @@ import { closePreview } from "./api";
 import { followMode } from "./mode";
 import { OverlayWindow } from "./OverlayWindow";
 import { PillWindow } from "./PillWindow";
+import { giveUp } from "./reading/veil";
 import { escapePill } from "./store";
 
 declare global {
@@ -67,7 +68,14 @@ window.addEventListener("keydown", (event) => {
 
 const root = document.getElementById("root");
 if (root) {
-  createRoot(root, rootErrorOptions).render(
+  createRoot(root, {
+    ...rootErrorOptions,
+    // React a tout retiré de la page : dans la grande vue, il ne resterait que le fond flou.
+    onUncaughtError: (error, info) => {
+      rootErrorOptions.onUncaughtError?.(error, info);
+      if (role === "overlay") giveUp("render", error);
+    },
+  }).render(
     <StrictMode>
       <Root role={role} />
     </StrictMode>,

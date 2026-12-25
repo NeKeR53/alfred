@@ -35,6 +35,7 @@ import { invoke } from "../../lib/native";
 import { CLOSED_VIEW, type PillFile, type PillQuestion, type PillTale, type PillView } from "./api";
 import { OverlayWindow } from "./OverlayWindow";
 import { PillWindow } from "./PillWindow";
+import { placeOf } from "./reading/veil";
 import { levelOf, usePill } from "./store";
 
 let view: PillView;
@@ -86,6 +87,7 @@ const READS = new Set([
   "pill.rest",
   "pill.accent",
   "pill.drawn",
+  "pill.undrawn",
   "pill.home",
   "pill.activities.state",
   "roster.list",
@@ -769,7 +771,7 @@ it("le fond monte avec le contenu, et le contenu reste le temps de la fermeture 
   const shown = view;
   act(() => native.emit("pill:state", shown));
   const letter = await screen.findByRole("article", { name: "Réunion de jeudi" });
-  await waitFor(() => expect(drawn()).toEqual([{ dark: false }]));
+  await waitFor(() => expect(drawn()).toEqual([{ dark: false, content: "q1" }]));
   // La fenêtre se ferme : la feuille s’efface sur place, au lieu de disparaître avant le fond.
   act(() => native.emit("pill:state", CLOSED_VIEW));
   expect(letter).toBeInTheDocument();
@@ -778,6 +780,27 @@ it("le fond monte avec le contenu, et le contenu reste le temps de la fermeture 
   act(() => native.emit("pill:state", shown));
   expect(letter.closest("[data-leaving]")).toBeNull();
   await waitFor(() => expect(drawn()).toHaveLength(2));
+});
+
+it("un contenu demandé mais absent de la vue : la page le dit, au lieu d’un fond flou vide (AP-133)", async () => {
+  const undrawn = () => calls.filter((call) => call.command === "pill.undrawn").map((call) => call.args);
+  render(<OverlayWindow />);
+  await waitFor(() => expect(calls.some((call) => call.command === "pill.state")).toBe(true));
+  showContents([LETTER]);
+  act(() => native.emit("pill:state", { ...view, question: null }));
+  await waitFor(() => expect(undrawn()).toEqual([{ cause: "empty", place: "" }]));
+  expect(calls.some((call) => call.command === "pill.drawn")).toBe(false);
+  // La vue suivante le porte : il se dessine, et il est lu.
+  act(() => native.emit("pill:state", view));
+  await waitFor(() => expect(calls.at(-1)?.args).toEqual({ dark: false, content: "q1" }));
+});
+
+it("la raison d’un échec ne cite que des lieux du code (AP-133)", () => {
+  const error = new TypeError("Bonjour Paul");
+  error.stack =
+    "TypeError: Bonjour Paul\n at Fe (tauri://localhost/assets/pill-Dk_3.js:12:345)\nx@tauri://localhost/a.js:1:2";
+  expect(placeOf(error)).toBe("TypeError pill-Dk_3.js:12:345 a.js:1:2");
+  expect(placeOf("Bonjour Paul")).toBe("");
 });
 
 it("sans contenu à montrer, le calque ne montre rien", async () => {

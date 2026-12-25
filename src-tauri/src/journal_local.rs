@@ -5,8 +5,9 @@
 //! écrit donc jamais le texte, seulement son lieu dans le code (`alfred_lib::marketplace:927`, fixé à la compilation,
 //! relu avec la version d’Alfred) et le numéro d’erreur du système. Il reste sur l’ordinateur.
 //!
-//! Une seule ligne porte des mots : la place d’Alfred dans la barre des tâches (`bar_place`), faite de nombres et de mots
-//! écrits dans `pill/home.rs`.
+//! Deux lignes portent des mots : la place d’Alfred dans la barre des tâches (`bar_place`), faite de nombres et de mots
+//! écrits dans `pill/home.rs`, et la raison d’une grande vue restée vide (`view_failed`), faite de mots de `pill/veil.rs`
+//! et d’un lieu du code de la page, relu signe par signe.
 //!
 //! Borné : deux fichiers de 512 Ko au plus, et une même ligne du code au plus une fois par minute, avec son compte.
 
@@ -57,7 +58,32 @@ pub fn bar_place(line: &str) {
     }
 }
 
+/// Pourquoi la grande vue est restée vide (AP-133). `place` vient de la page : le genre de l’erreur et ses lignes de code.
+pub fn view_failed(cause: &'static str, place: &str) {
+    if let Some(journal) = JOURNAL.get() {
+        journal.view_failed(cause, place);
+    }
+}
+
+/// Le genre d’une erreur et des lieux du code (`TypeError pill-Dk3.js:12:345`). Tout autre mot est retiré : un texte ne
+/// passe pas.
+fn code_places(said: &str) -> String {
+    let is_place = |word: &str| {
+        let mut parts = word.rsplitn(3, ':');
+        let numbers = [parts.next(), parts.next()].into_iter().all(|part| part.is_some_and(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())));
+        numbers && parts.next().is_some_and(|file| file.ends_with(".js") && file.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte)))
+    };
+    let is_kind = |word: &str| word.len() <= 40 && word.ends_with("Error") && word.bytes().all(|byte| byte.is_ascii_alphabetic());
+    said.split_whitespace().filter(|word| word.len() <= 120 && (is_place(word) || is_kind(word))).take(8).collect::<Vec<_>>().join(" ")
+}
+
 impl Journal {
+    fn view_failed(&self, cause: &str, place: &str) {
+        let place = code_places(place);
+        let place = if place.is_empty() { place } else { format!(" ({place})") };
+        self.write(&format!("erreur grande vue vide : {cause}{place}"));
+    }
+
     fn new(log_dir: &Path, max: u64) -> Self {
         Self { path: log_dir.join(FILE), max, seen: Mutex::default() }
     }
@@ -172,6 +198,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         Journal::new(dir.path(), MAX_BYTES).bar_place("Alfred vit près de l’heure. Choix : pas assez de place.");
         assert!(read(dir.path()).ends_with(" info Alfred vit près de l’heure. Choix : pas assez de place.\n"));
+    }
+
+    #[test]
+    fn an_empty_view_is_noted_with_its_cause_and_never_a_text() {
+        let dir = tempfile::tempdir().unwrap();
+        Journal::new(dir.path(), MAX_BYTES).view_failed("la page a échoué", "TypeError pill-Dk_3.js:12:345 Bonjour Paul, voici /Users/alice/a.js:1:2 paul@exemple.js:1:2");
+        assert!(read(dir.path()).ends_with(" erreur grande vue vide : la page a échoué (TypeError pill-Dk_3.js:12:345)\n"));
+        Journal::new(dir.path(), MAX_BYTES).view_failed("la page n’a rien dessiné", "");
+        assert!(read(dir.path()).ends_with(" erreur grande vue vide : la page n’a rien dessiné\n"));
     }
 
     /// Une boucle en panne ne chasse pas le reste du journal, et il ne grossit jamais sans fin.
