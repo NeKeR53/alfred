@@ -578,19 +578,23 @@ describe("messages entre agents", () => {
             provider: "codex",
           },
         ];
+      if (command === "roster.lateral.delivered") return null;
       throw new Error(`Commande inattendue : ${command}`);
     });
     const create = vi.fn(() => ({ id: "conv-echanges" }) as never);
-    const send = vi.fn(async () => undefined);
+    const send = vi.fn(async (id: string, _message: unknown, options?: { messageId?: string }) => {
+      useAgents.setState({ loaded: { [id]: { id, turns: [{ id: options?.messageId }] } } } as never);
+    });
     const ensureLoaded = vi.fn(async () => undefined);
     // Aucune conversation de Veille : son fil est créé (AP-15), plus de conversation « Échanges avec … ».
-    useAgents.setState({ create, send, ensureLoaded, ready: true, headers: [] } as never);
+    useAgents.setState({ create, send, ensureLoaded, persist: async () => true, ready: true, headers: [] } as never);
     await deliverPending();
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({ agent: "veille", thread: true, title: "Veille", provider: "codex" }),
     );
     // Le fil n’est jamais noté comme une conversation d’échanges (AP-83) : l’utilisateur y parle aussi.
-    expect(calls.map((call) => call.command)).toEqual(["roster.lateral.claim"]);
+    expect(calls.map((call) => call.command)).toEqual(["roster.lateral.claim", "roster.lateral.delivered"]);
+    expect(calls[1].args).toEqual({ id: "m1" });
     expect(send).toHaveBeenCalledWith(
       "conv-echanges",
       expect.objectContaining({ text: expect.stringContaining("Le client X") }),
@@ -615,6 +619,7 @@ describe("messages entre agents", () => {
       const { deliverPending } = await import("./lateral");
       let claims = 0;
       vi.mocked(invoke).mockImplementation(async (command) => {
+        if (command === "roster.lateral.delivered") return null;
         if (command !== "roster.lateral.claim") throw new Error(`Commande inattendue : ${command}`);
         const batch = batches[claims++] ?? [];
         if (batch instanceof Error) throw batch;
@@ -625,15 +630,21 @@ describe("messages entre agents", () => {
         release = resolve;
       });
       const delivered: string[] = [];
-      const send = vi.fn(async (_id: string, { text }: { text: string }) => {
+      const turns: Array<{ id?: string }> = [];
+      const send = vi.fn(async (_id: string, { text }: { text: string }, options?: { messageId?: string }) => {
         if (text === "A") await held;
         if (failing.includes(text)) throw new Error("dépôt refusé");
+        turns.push({ id: options?.messageId });
         delivered.push(text);
       });
       useAgents.setState({
         send,
         ensureLoaded: async () => undefined,
-        loaded: { c1: { id: "c1" } },
+        persist: async () => true,
+        ready: true,
+        headers: [],
+        runtime: {},
+        loaded: { c1: { id: "c1", turns } },
       } as never);
       return { deliverPending, send, delivered, release: () => release(), claims: () => claims };
     }

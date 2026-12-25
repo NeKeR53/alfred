@@ -8,6 +8,11 @@
  *
  * Le message attend son tour si la conversation travaille (file de la conversation). Seule la fenêtre principale
  * dépose : deux fenêtres déposeraient deux fois.
+ *
+ * Un message reste en attente dans le cœur jusqu’à sa confirmation, donnée une fois écrit dans la conversation : un
+ * dépôt refusé, ou Alfred fermé entre-temps, le fait repartir. Déjà présent dans une conversation, il est seulement
+ * confirmé. La file d’une conversation est bornée : pleine, le message attend dans le cœur, et repart quand une place
+ * se libère.
  */
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
@@ -15,9 +20,10 @@ import { invoke, onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
 import type { Provider } from "../agent/harness";
-import { LATERAL_TURN } from "../agent/model";
+import { LATERAL_TURN, MAX_QUEUED_MESSAGES } from "../agent/model";
 import { useAgents } from "../agent/store";
 import { ensureThread } from "../agent/threadActions";
+import { ALFRED_AGENT } from "./ids";
 
 export interface LateralMessage {
   id: string;
@@ -46,8 +52,40 @@ async function usable(id: string | null): Promise<string | undefined> {
   return conversation && !conversation.archived ? id : undefined;
 }
 
-/** Dépose un message : une réponse dans la conversation qui a demandé si elle est encore là, sinon le fil de l’agent. */
-export async function deliver(message: LateralMessage): Promise<void> {
+const queueFull = (id: string) => (useAgents.getState().runtime[id]?.queued.length ?? 0) >= MAX_QUEUED_MESSAGES;
+
+/** La file de la conversation visée est pleine : le message attend, ce n’est pas une panne. */
+class Waiting {
+  constructor(readonly conversation: string) {}
+}
+
+/** La conversation a ce message, dans un tour ou dans sa file. */
+async function holds(id: string, messageId: string): Promise<boolean> {
+  await useAgents.getState().ensureLoaded(id);
+  const { loaded, runtime } = useAgents.getState();
+  return Boolean(
+    loaded[id]?.turns.some((turn) => turn.id === messageId) ||
+      runtime[id]?.queued.some((item) => item.id === messageId),
+  );
+}
+
+/**
+ * La conversation qui a déjà reçu ce message, quand sa confirmation a manqué : celle de la question, ou un fil de
+ * l’agent. La cible a pu changer depuis (conversation archivée, fil remplacé).
+ */
+async function received(message: LateralMessage, messageId: string): Promise<string | undefined> {
+  if (!useAgents.getState().ready) await useAgents.getState().load();
+  const threads = useAgents
+    .getState()
+    .headers.filter((header) => header.thread && (header.agent ?? ALFRED_AGENT) === message.agent)
+    .map((header) => header.id);
+  for (const id of message.conversation ? [message.conversation, ...threads] : threads)
+    if (await holds(id, messageId)) return id;
+  return undefined;
+}
+
+/** Envoie un message : une réponse dans la conversation qui a demandé si elle est encore là, sinon le fil de l’agent. */
+async function send(message: LateralMessage, messageId: string): Promise<string> {
   let target = message.reply ? await usable(message.conversation) : undefined;
   if (!target) {
     target = await ensureThread(message.agent, {
@@ -58,33 +96,89 @@ export async function deliver(message: LateralMessage): Promise<void> {
     });
     await useAgents.getState().ensureLoaded(target);
   }
-  await useAgents
-    .getState()
-    .send(target, { text: message.text, attachments: [], contexts: [] }, { messageId: `${LATERAL_TURN}${message.id}` });
+  if (queueFull(target)) throw new Waiting(target);
+  await useAgents.getState().send(target, { text: message.text, attachments: [], contexts: [] }, { messageId });
+  return target;
 }
+
+/** Dépose un message et l’écrit sur le disque ; une erreur le laisse en attente dans le cœur. */
+export async function deliver(message: LateralMessage): Promise<void> {
+  const messageId = `${LATERAL_TURN}${message.id}`;
+  const target = (await received(message, messageId)) ?? (await send(message, messageId));
+  // `send` ne dit rien d’une conversation qui ne se charge pas : le message doit y être, et être écrit.
+  if (!(await holds(target, messageId)) || !(await useAgents.getState().persist(target))) {
+    const { loadError, saveError } = useAgents.getState();
+    throw new Error(loadError ?? saveError ?? messages().roster.notDelivered);
+  }
+}
+
+/** Taille d’une lecture de la file (`agent_roster.rs`, `LATERAL_PAGE`). */
+const PAGE = 50;
 
 let running: Promise<void> | undefined;
 /** Un signal est arrivé depuis la dernière lecture : la file est à relire. */
 let again = false;
+/** Pannes déjà dites depuis le lancement : la même panne du même message ne se notifie qu’une fois. */
+const reported = new Set<string>();
+
+const notDelivered = (error: unknown) =>
+  notify({ title: messages().roster.notDelivered, description: errorMessage(error), tone: "error" });
+
+/** Conversations à la file pleine, dont on attend une place. */
+const watched = new Set<string>();
+
+/** Reprend la livraison dès que la file de `conversation` a une place, après la passe en cours. */
+function resumeWhenFree(conversation: string) {
+  if (watched.has(conversation)) return;
+  watched.add(conversation);
+  const stop = useAgents.subscribe(() => {
+    if (queueFull(conversation)) return;
+    stop();
+    watched.delete(conversation);
+    void (running ?? Promise.resolve()).then(deliverPending);
+  });
+}
 
 /**
  * Lit les messages en attente et les dépose, un à la fois, dans l’ordre ; un échec se notifie, jamais rejeté. Appelé
- * pendant un dépôt, la file est relue ensuite : la lecture en cours a pu précéder le nouveau message.
+ * pendant un dépôt, la file est relue ensuite : la lecture en cours a pu précéder le nouveau message. Un message n’est
+ * essayé qu’une fois par passe : raté, il repart au signal suivant ou au prochain lancement.
  */
 export function deliverPending(): Promise<void> {
   again = true;
   running ??= (async () => {
-    const failed = (error: unknown) =>
-      notify({ title: messages().roster.notDelivered, description: errorMessage(error), tone: "error" });
+    const tried = new Set<string>();
+    // Agents à la file pleine : leurs messages suivants attendent aussi, pour garder l’ordre.
+    const full = new Set<string>();
+    let more = false;
     try {
-      while (again) {
+      while (again || more) {
         again = false;
-        const pending = (await invoke<LateralMessage[] | null>("roster.lateral.claim")) ?? [];
-        for (const message of pending) await deliver(message).catch(failed);
+        const pending = (await invoke<LateralMessage[] | null>("roster.lateral.claim", { skip: [...tried] })) ?? [];
+        const fresh = pending.filter((message) => !tried.has(message.id));
+        // Page pleine : d’autres attendent. Sans rien de neuf, on s’arrête.
+        more = pending.length >= PAGE && fresh.length > 0;
+        for (const message of fresh) {
+          tried.add(message.id);
+          if (full.has(message.agent)) continue;
+          try {
+            await deliver(message);
+            await invoke("roster.lateral.delivered", { id: message.id });
+          } catch (error) {
+            if (error instanceof Waiting) {
+              full.add(message.agent);
+              resumeWhenFree(error.conversation);
+              continue;
+            }
+            const failure = `${message.id}:${errorMessage(error)}`;
+            if (!reported.has(failure)) notDelivered(error);
+            reported.add(failure);
+          }
+        }
       }
     } catch (error) {
       // Lecture en panne : on s’arrête, le prochain signal relit.
-      failed(error);
+      notDelivered(error);
     } finally {
       running = undefined;
     }

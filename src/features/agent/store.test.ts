@@ -3173,3 +3173,170 @@ describe("maximum du fil (AP-122)", () => {
     expect(sessions.at(-1)!.session.close).not.toHaveBeenCalled();
   });
 });
+
+describe("messages entre agents : confirmation (le cœur les garde jusque-là)", () => {
+  interface Waiting {
+    id: string;
+    text: string;
+  }
+  /** La file du cœur : lire ne retire rien, confirmer retire. */
+  let queue: Waiting[];
+  /** Le cœur ne reçoit pas la confirmation (Alfred fermé juste après le dépôt). */
+  let closing: boolean;
+  let saved: Map<string, unknown>;
+
+  beforeEach(() => {
+    queue = [];
+    closing = false;
+    saved = new Map();
+    useNotifications.setState({ items: [] } as never);
+    const core = native.invoke.getMockImplementation() as (c: string, a?: Record<string, unknown>) => Promise<unknown>;
+    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (command === "roster.lateral.claim") {
+        const skip = (args?.skip ?? []) as string[];
+        return queue
+          .filter((item) => !skip.includes(item.id))
+          .slice(0, 50)
+          .map((item) => ({
+            ...item,
+            agent: "alfred",
+            agentName: "Alfred",
+            peer: "veille",
+            peerName: "Veille",
+            conversation: null,
+            reply: false,
+          }));
+      }
+      if (command === "roster.lateral.delivered") {
+        if (closing) throw new Error("fermé");
+        queue = queue.filter((item) => item.id !== args?.id);
+        return null;
+      }
+      if (command === "conversations.save") {
+        const kept = structuredClone(args?.conversation) as Conversation;
+        saved.set(kept.id, kept);
+      }
+      if (command === "conversations.get") return saved.get(String(args?.id)) ?? null;
+      return core(command, args);
+    });
+    useAgents.setState({ ready: true });
+  });
+
+  const pending = async () => (await import("../roster/lateral")).deliverPending();
+  const thread = () => {
+    const id = start();
+    useAgents.getState().update(id, { thread: true });
+    return id;
+  };
+  /** Alfred redémarre : seules restent les conversations écrites sur le disque. */
+  const restart = () => {
+    const headers = useAgents.getState().headers;
+    resetAgentEngine();
+    useAgents.setState({ loaded: {}, runtime: {}, headers, ready: true });
+  };
+  const sent = () => sessions.reduce((total, fake) => total + fake.session.send.mock.calls.length, 0);
+
+  it("arrêt entre le dépôt et la confirmation : confirmé au lancement suivant, jamais redonné à l’agent", async () => {
+    const id = thread();
+    queue = [{ id: "m1", text: "Le client a payé." }];
+    closing = true;
+    await pending();
+    await vi.waitFor(() => expect(sent()).toBe(1));
+    expect(queue).toHaveLength(1);
+    restart();
+    closing = false;
+    await pending();
+    expect(queue).toEqual([]);
+    expect(conversation(id).turns.map((turn) => turn.id)).toEqual(["lateral:m1"]);
+    expect(sent()).toBe(1);
+  });
+
+  it("un message resté dans la file d’un fil occupé n’est pas mis une seconde fois", async () => {
+    const id = thread();
+    await useAgents.getState().send(id, message("Un"));
+    queue = [{ id: "m1", text: "Le client a payé." }];
+    closing = true;
+    await pending();
+    restart();
+    closing = false;
+    await pending();
+    expect(queue).toEqual([]);
+    expect(runtime(id).queued.map((item) => item.id)).toEqual(["lateral:m1"]);
+    expect(conversation(id).turns).toHaveLength(1);
+  });
+
+  it("une réponse reçue dans le fil ne repart pas quand sa conversation d’origine redevient lisible", async () => {
+    const origin = start();
+    useAgents.getState().update(origin, { archived: true });
+    const id = thread();
+    queue = [{ id: "m1", text: "Oui, le 12." }];
+    const core = native.invoke.getMockImplementation() as (c: string, a?: Record<string, unknown>) => Promise<unknown>;
+    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      const result = await core(command, args);
+      if (command !== "roster.lateral.claim") return result;
+      return (result as object[]).map((item) => ({ ...item, reply: true, conversation: origin }));
+    });
+    closing = true;
+    await pending();
+    expect(conversation(id).turns.map((turn) => turn.id)).toEqual(["lateral:m1"]);
+    useAgents.getState().update(origin, { archived: false });
+    closing = false;
+    await pending();
+    expect(queue).toEqual([]);
+    expect(conversation(origin).turns).toEqual([]);
+  });
+
+  it("une conversation qui ne s’écrit pas : le message reste en attente, puis part une fois", async () => {
+    const id = thread();
+    let refused = true;
+    const core = native.invoke.getMockImplementation() as (c: string, a?: Record<string, unknown>) => Promise<unknown>;
+    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (command === "conversations.save" && refused) throw new Error("disque plein");
+      return core(command, args);
+    });
+    queue = [{ id: "m1", text: "Le client a payé." }];
+    await pending();
+    expect(queue).toHaveLength(1);
+    refused = false;
+    await pending();
+    expect(queue).toEqual([]);
+    expect(conversation(id).turns.map((turn) => turn.id)).toEqual(["lateral:m1"]);
+    expect(sent()).toBe(1);
+  });
+
+  it("120 messages sont tous livrés dans l’ordre ; la file pleine fait attendre, sans erreur", async () => {
+    const id = thread();
+    await useAgents.getState().send(id, message("Un"));
+    queue = Array.from({ length: 120 }, (_, index) => ({ id: `m${index}`, text: `info ${index}` }));
+    const expected = queue.map((item) => `lateral:${item.id}`);
+    await pending();
+    const delivered: string[] = [];
+    // Les tours qui finissent vident la file : la livraison reprend seule, sans signal ni minuterie.
+    for (const left of [70, 20, 0]) {
+      expect(queue).toHaveLength(left);
+      delivered.push(...runtime(id).queued.map((item) => item.id));
+      useAgents.setState((state) => ({ runtime: { ...state.runtime, [id]: { ...state.runtime[id], queued: [] } } }));
+      await vi.waitFor(() => expect(runtime(id).queued).toHaveLength(Math.min(left, 50)));
+      await vi.waitFor(() => expect(queue).toHaveLength(Math.max(left - 50, 0)));
+    }
+    expect(delivered).toEqual(expected);
+    expect(useNotifications.getState().items).toEqual([]);
+  });
+
+  it("un message qui échoue toujours n’empêche pas les autres, ne boucle pas et ne se dit qu’une fois", async () => {
+    thread();
+    const real = useAgents.getState().send;
+    const send = vi.fn(async (...args: Parameters<typeof real>) => {
+      if (args[2]?.messageId === "lateral:bad") throw new Error("dépôt refusé");
+      return real(...args);
+    });
+    useAgents.setState({ send });
+    queue = [{ id: "bad", text: "A" }, ...Array.from({ length: 40 }, (_, index) => ({ id: `ok${index}`, text: "B" }))];
+    await pending();
+    expect(queue.map((item) => item.id)).toEqual(["bad"]);
+    await pending();
+    expect(send.mock.calls.filter((args) => args[2]?.messageId === "lateral:bad")).toHaveLength(2);
+    expect(useNotifications.getState().items.filter((item) => item.description === "dépôt refusé")).toHaveLength(1);
+    useAgents.setState({ send: real });
+  });
+});

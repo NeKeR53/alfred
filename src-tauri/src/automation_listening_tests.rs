@@ -353,7 +353,7 @@ async fn a_kept_script_hands_over_and_listens_again() {
     for expected in ["skill:curl", "alfred tell_agent", "alfred run", "ecouter"] {
         assert!(subjects.iter().any(|subject| subject == expected), "{expected} : {subjects:?}");
     }
-    let told = crate::agent_roster::claim_lateral(&desk.state).unwrap();
+    let told = crate::agent_roster::deliver_lateral_for_test(&desk.state);
     assert!(told.to_string().contains("salut"), "{told}");
     let polls = desk.service.polls();
     until("l’écoute repart", || desk.service.polls() > polls).await;

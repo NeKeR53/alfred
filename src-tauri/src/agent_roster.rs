@@ -16,7 +16,7 @@
 //!   le compte rendu revient dans la conversation d’origine). Entre agents, seulement des questions et des informations
 //!   (`ask_agent`, `tell_agent`), avec un plafond de messages par paire sur une fenêtre de temps. Ces messages sont
 //!   gardés dans la base de l’espace ; la coquille les dépose dans le fil de l’agent visé, une réponse
-//!   dans la conversation qui a demandé (`roster.lateral.claim`).
+//!   dans la conversation qui a demandé (`roster.lateral.claim`, puis `roster.lateral.delivered` une fois déposé).
 //! - **Mémoire** (AP-9) : la mémoire est commune ; une note porte le nom de l’agent qui l’écrit (source `agent` pour
 //!   Alfred, `agent:<id>` pour les autres), et chaque agent est une source réglable dans Réglages › Mémoire. Chaque agent
 //!   a aussi un carnet privé, un dossier Markdown local à l’espace (`.alfred/agents/<id>/carnet/`, jamais versionné).
@@ -1323,17 +1323,23 @@ fn send_lateral(state: &AppState, conversation: &str, kind: &str, args: &Value) 
     }))
 }
 
+/// Messages rendus par une lecture de la file ; la coquille relit tant que la page est pleine.
+const LATERAL_PAGE: i64 = 50;
+
 /// `roster.lateral.claim` : messages en attente, prêts à être déposés par la coquille. Chacun dit la conversation où
-/// il va : la conversation d’origine d’une question pour sa réponse ; absente, le fil de l’agent visé (AP-15).
-pub fn claim_lateral(state: &AppState) -> AppResult<Value> {
+/// il va : la conversation d’origine d’une question pour sa réponse ; absente, le fil de l’agent visé (AP-15). La
+/// lecture ne change rien : un message reste en attente jusqu’à `roster.lateral.delivered`. `skip` : ceux que la
+/// coquille a déjà essayés, pour avoir les suivants.
+pub fn claim_lateral(state: &AppState, skip: &[String]) -> AppResult<Value> {
     let Some(space) = state.try_space() else { return Ok(json!([])) };
     let db = lateral_db(&space)?;
     let pending: Vec<(String, String, String, String, String, Option<String>)> = {
         let mut statement = db.prepare(
             "SELECT id, from_agent, to_agent, kind, text, reply_to FROM _alfred_agent_lateral
-             WHERE status = 'pending' ORDER BY created_at LIMIT 50",
+             WHERE status = 'pending' AND id NOT IN (SELECT value FROM json_each(?1))
+             ORDER BY created_at, rowid LIMIT ?2",
         )?;
-        let rows = statement.query_map([], |row| {
+        let rows = statement.query_map(params![json!(skip).to_string(), LATERAL_PAGE], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?))
         })?;
         rows.collect::<Result<_, _>>()?
@@ -1343,7 +1349,6 @@ pub fn claim_lateral(state: &AppState) -> AppResult<Value> {
     let name = |id: &str| agents.get(id).map(|definition| definition.name.clone()).unwrap_or_else(|| id.to_string());
     let mut claimed = Vec::new();
     for (id, from, to, kind, text, reply_to) in pending {
-        db.execute("UPDATE _alfred_agent_lateral SET status = 'delivered' WHERE id = ?1", [&id])?;
         // Demande de mission (AP-16) : elle va à Alfred, qui décide, dans son fil.
         let to = if kind == "mission" { ALFRED.to_string() } else { to };
         let origin: Option<String> = match &reply_to {
@@ -1377,6 +1382,24 @@ pub fn claim_lateral(state: &AppState) -> AppResult<Value> {
         }));
     }
     Ok(Value::from(claimed))
+}
+
+/// `roster.lateral.delivered` : la coquille a déposé ce message, il ne repart plus. Rejouable.
+fn lateral_delivered(state: &AppState, id: &str) -> AppResult<Value> {
+    let Some(space) = state.try_space() else { return Ok(Value::Null) };
+    lateral_db(&space)?
+        .execute("UPDATE _alfred_agent_lateral SET status = 'delivered' WHERE id = ?1 AND status = 'pending'", [id])?;
+    Ok(Value::Null)
+}
+
+/// Pour les tests : lit la file et confirme chaque message, comme une coquille qui dépose tout.
+#[cfg(test)]
+pub fn deliver_lateral_for_test(state: &AppState) -> Value {
+    let claimed = claim_lateral(state, &[]).unwrap();
+    for message in claimed.as_array().unwrap() {
+        lateral_delivered(state, message["id"].as_str().unwrap()).unwrap();
+    }
+    claimed
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1648,13 +1671,14 @@ pub fn call(state: &AppState, conversation: &str, name: &str, args: &Value) -> O
 // Commandes de la coquille
 // ---------------------------------------------------------------------------------------------------------------
 
-const COMMANDS: [&str; 6] = [
+const COMMANDS: [&str; 7] = [
     "roster.list",
     "roster.setLook",
     "roster.save",
     "roster.remove",
     "roster.bind",
     "roster.lateral.claim",
+    "roster.lateral.delivered",
 ];
 
 /// Toutes touchent la base ou le disque : elles passent hors des fils d’exécution.
@@ -1705,7 +1729,8 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
         "roster.save" => save_by_user(state, args),
         "roster.remove" => remove(state, &arg::<String>(args, "id")?),
         "roster.bind" => bind(state, &arg::<String>(args, "conversation")?, &arg::<String>(args, "agent")?),
-        "roster.lateral.claim" => claim_lateral(state),
+        "roster.lateral.claim" => claim_lateral(state, &opt_arg::<Vec<String>>(args, "skip")?.unwrap_or_default()),
+        "roster.lateral.delivered" => lateral_delivered(state, &arg::<String>(args, "id")?),
         _ => Err(AppError::new(format!("Commande inconnue : {command}"))),
     }
 }
@@ -1979,6 +2004,36 @@ mod tests {
     }
 
     #[test]
+    fn a_message_waits_until_the_shell_confirms_it() {
+        let (state, _dir) = test_state();
+        let veille = new_agent(&state, "Veille");
+        bind(&state, "c-veille", &veille).unwrap();
+        for index in 0..120 {
+            send_lateral(&state, "c-alfred", "information", &json!({ "agent": veille, "text": format!("info {index}") })).unwrap();
+        }
+        let ids = |page: &Value| -> Vec<String> {
+            page.as_array().unwrap().iter().map(|message| message["id"].as_str().unwrap().to_string()).collect()
+        };
+        // Lire ne livre rien : la même page revient.
+        let first = claim_lateral(&state, &[]).unwrap();
+        assert_eq!(ids(&first).len(), 50);
+        assert_eq!(ids(&claim_lateral(&state, &[]).unwrap()), ids(&first));
+        // Les messages déjà essayés laissent la place aux suivants, dans l’ordre.
+        let second = claim_lateral(&state, &ids(&first)).unwrap();
+        assert!(second[0]["text"].as_str().unwrap().contains("info 50"), "{second}");
+        let tried = [ids(&first), ids(&second)].concat();
+        assert_eq!(ids(&claim_lateral(&state, &tried).unwrap()).len(), 20);
+        // Confirmer retire ce seul message ; rejoué ou inconnu, sans erreur.
+        for _ in 0..2 {
+            run(&state, "roster.lateral.delivered", &json!({ "id": ids(&first)[0] })).unwrap();
+        }
+        run(&state, "roster.lateral.delivered", &json!({ "id": "inconnu" })).unwrap();
+        let after = run(&state, "roster.lateral.claim", &json!({})).unwrap();
+        assert_eq!(ids(&after)[..49], ids(&first)[1..]);
+        assert_eq!(run(&state, "roster.lateral.claim", &json!({ "skip": tried })).unwrap().as_array().unwrap().len(), 20);
+    }
+
+    #[test]
     fn agents_exchange_questions_and_information_without_a_cap() {
         let (state, _dir) = test_state();
         let veille = new_agent(&state, "Veille");
@@ -1988,11 +2043,11 @@ mod tests {
         // Alfred questionne un agent, un agent questionne Alfred.
         send_lateral(&state, "c-alfred", "question", &json!({ "agent": veille, "question": "?" })).unwrap();
         send_lateral(&state, "c-veille", "question", &json!({ "agent": ALFRED, "question": "?" })).unwrap();
-        let both = claim_lateral(&state).unwrap();
+        let both = deliver_lateral_for_test(&state);
         assert_eq!(both.as_array().unwrap().iter().map(|sent| sent["agent"].clone()).collect::<Vec<_>>(), [json!(veille), json!(ALFRED)]);
         let asked = send_lateral(&state, "c-veille", "question", &json!({ "agent": compta, "question": "Facture Durand payée ?" })).unwrap();
         let question = asked["id"].as_str().unwrap().to_string();
-        let claimed = claim_lateral(&state).unwrap();
+        let claimed = deliver_lateral_for_test(&state);
         assert_eq!(claimed.as_array().unwrap().len(), 1);
         assert_eq!(claimed[0]["agent"], compta);
         assert!(claimed[0]["conversation"].is_null(), "une question va dans le fil de l’agent visé (AP-15)");
@@ -2002,12 +2057,12 @@ mod tests {
         let wrong = send_lateral(&state, "c-echanges", "information", &json!({ "agent": veille, "text": "Oui.", "replyTo": "inconnue" }));
         assert!(wrong.is_err());
         send_lateral(&state, "c-echanges", "information", &json!({ "agent": veille, "text": "Oui, le 12.", "replyTo": question })).unwrap();
-        let reply = claim_lateral(&state).unwrap();
+        let reply = deliver_lateral_for_test(&state);
         assert_eq!(reply[0]["conversation"], "c-veille");
         assert_eq!(reply[0]["reply"], true);
         // Une information suivante va aussi dans le fil.
         send_lateral(&state, "c-veille", "information", &json!({ "agent": compta, "text": "Durand a déménagé." })).unwrap();
-        assert!(claim_lateral(&state).unwrap()[0]["conversation"].is_null());
+        assert!(deliver_lateral_for_test(&state)[0]["conversation"].is_null());
         // Aucun plafond (AP-101) : au-delà de 20 messages par paire en 10 minutes, la réponse le signale, le message part.
         for index in 3..LATERAL_BUSY {
             let sent = send_lateral(&state, "c-veille", "information", &json!({ "agent": compta, "text": format!("info {index}") })).unwrap();

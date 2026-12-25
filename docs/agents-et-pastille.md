@@ -296,11 +296,16 @@ Raison : un assistant personnel ne doit pas faire redire les mêmes faits à cha
   `send_to_agent` (Alfred seulement), `ask_agent` et `tell_agent` (agents de l’espace et Builder, pas un délégué).
 - `send_to_agent` passe par la délégation (`agents/delegation.rs`, colonne `agent` des tâches) : la conversation du
   délégué est celle de l’agent, avec son harnais ; le rapport revient comme un message dans la conversation d’Alfred.
-- `ask_agent` et `tell_agent` : questions et informations seulement, 4 000 caractères, plafond de 20 messages par
-  paire en 10 minutes (`_alfred_agent_lateral` dans la base de l’espace). La coquille dépose le message
-  (`src/features/roster/lateral.ts`) : une réponse dans la conversation qui a posé la question, le reste dans une
-  conversation « Échanges avec … » de l’agent visé, créée au premier message. Un signal reçu pendant un dépôt fait relire
-  la file à la fin de la passe : un seul dépôt à la fois, dans l’ordre (les suivis font de même, `watches.tsx`).
+- `ask_agent` et `tell_agent` : questions et informations seulement, 4 000 caractères. Aucun plafond (AP-101) :
+  au-delà de 20 messages par paire en 10 minutes, la réponse le signale (`hint`) et le message part. La file est dans
+  `_alfred_agent_lateral`, dans la base de l’espace. La coquille dépose le message (`src/features/roster/lateral.ts`) :
+  une réponse dans la conversation qui a posé la question, le reste dans le fil de l’agent visé (AP-15).
+- Livraison : `roster.lateral.claim` lit les messages en attente par pages de 50, sans rien changer.
+  `roster.lateral.delivered` retire un message, une fois écrit dans la conversation. Un dépôt raté reste en attente, se
+  notifie une fois et repart au signal ou au lancement suivant. Un message déjà dans la conversation (Alfred fermé
+  avant la confirmation) est confirmé sans être redonné. Fil à la file pleine : le message attend, puis part dès qu’une
+  place se libère. Un signal reçu pendant un dépôt fait relire la file : un seul dépôt à la fois, dans l’ordre (les
+  suivis font de même, `watches.tsx`).
 - Souvenirs : `memory_fact` retient un fait durable que l’utilisateur dit lui-même (`docs/memoire.md`).
 - Mémoire : `memory_note` signe avec la source de l’agent (`agent` pour Alfred, `agent:<id>` sinon) ; chaque agent
   est une source réglable dans Réglages › Mémoire. Carnet privé : `<espace>/.alfred/agents/<id>/carnet/*.md` (local,

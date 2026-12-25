@@ -1046,7 +1046,12 @@ export class FakeBackend {
       return { id: args.id };
     },
     "roster.bind": () => ({ instructions: "", provider: null, model: null, effort: null, autonomy: null }),
-    "roster.lateral.claim": () => this.lateral.splice(0),
+    "roster.lateral.claim": ({ skip }) =>
+      this.lateral.filter((message) => !(skip as Json[] | undefined)?.includes(message.id as Json)).slice(0, 50),
+    "roster.lateral.delivered": ({ id }) => {
+      this.lateral = this.lateral.filter((message) => message.id !== id);
+      return null;
+    },
     "roster.lateral.attach": () => null,
     "roster.folders.list": (args) => {
       if (this.agentFoldersHang) return new Promise(() => undefined);

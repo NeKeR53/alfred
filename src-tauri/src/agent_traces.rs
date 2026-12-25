@@ -178,14 +178,14 @@ mod tests {
         };
         let asked = run("c-veille", "ask_agent", json!({ "agent": compta, "question": "Quel est le montant du devis X ?" })).await.unwrap();
         let question = asked["id"].as_str().unwrap().to_string();
-        let claimed = crate::agent_roster::claim_lateral(&state).unwrap();
+        let claimed = crate::agent_roster::deliver_lateral_for_test(&state);
         run("c-compta", "tell_agent", json!({ "agent": veille, "text": "1 200 €.", "replyTo": question })).await.unwrap();
         run("c-compta", "tell_agent", json!({ "agent": veille, "text": "Le client a déménagé." })).await.unwrap();
         run("c-veille", "request_mission", json!({ "agent": compta, "mission": "Relancer le devis X.", "reason": "Impayé." })).await.unwrap();
         // Aucun des messages déposés (question, réponse, information) ne va à Alfred ; seule la demande de mission, qui
         // attend sa décision, va dans son fil.
         let mut delivered = claimed.as_array().unwrap().clone();
-        delivered.extend(crate::agent_roster::claim_lateral(&state).unwrap().as_array().unwrap().iter().cloned());
+        delivered.extend(crate::agent_roster::deliver_lateral_for_test(&state).as_array().unwrap().iter().cloned());
         let to_alfred: Vec<&Value> = delivered.iter().filter(|message| message["agent"] == "alfred").collect();
         assert_eq!(to_alfred.len(), 1, "{delivered:?}");
         assert!(to_alfred[0]["text"].as_str().unwrap().starts_with("[Demande de mission"));

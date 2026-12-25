@@ -369,10 +369,10 @@ mod tests {
         assert!(ask(&state, "c-veille", &veille).is_err());
         assert!(ask(&state, "c-veille", "inconnu").unwrap_err().message.contains("n’existe pas"));
         assert!(request_mission(&state, "c-veille", &json!({ "agent": compta, "mission": "x", "reason": " " })).is_err());
-        assert!(crate::agent_roster::claim_lateral(&state).unwrap().as_array().unwrap().is_empty(), "rien pour Alfred");
+        assert!(crate::agent_roster::deliver_lateral_for_test(&state).as_array().unwrap().is_empty(), "rien pour Alfred");
         let chosen = ask(&state, "c-veille", ALFRED).unwrap();
         assert_eq!(read(&open(&state.space().unwrap()).unwrap(), &chosen).unwrap().unwrap().to, "", "Alfred choisira");
-        crate::agent_roster::claim_lateral(&state).unwrap();
+        crate::agent_roster::deliver_lateral_for_test(&state);
         for _ in 0..30 {
             ask(&state, "c-veille", &compta).unwrap();
         }
@@ -388,7 +388,7 @@ mod tests {
         agent(&state, "Veille", "Surveille les devis.", "c-veille");
         let compta = agent(&state, "Compta", "Tient la comptabilité et relance les impayés.", "c-compta");
         let id = ask(&state, "c-veille", &compta).unwrap();
-        let claimed = crate::agent_roster::claim_lateral(&state).unwrap();
+        let claimed = crate::agent_roster::deliver_lateral_for_test(&state);
         let claimed = claimed.as_array().unwrap();
         assert_eq!(claimed.len(), 1, "{claimed:?}");
         assert_eq!(claimed[0]["agent"], ALFRED, "la demande va dans le fil d’Alfred");
@@ -403,7 +403,7 @@ mod tests {
         assert_eq!(tasks.len(), 1, "{tasks:?}");
         assert_eq!(tasks[0]["agent"], compta);
         assert_eq!(tasks[0]["goal"], "Relancer le devis X.");
-        let reply = crate::agent_roster::claim_lateral(&state).unwrap();
+        let reply = crate::agent_roster::deliver_lateral_for_test(&state);
         assert_eq!(reply[0]["agent"], "veille");
         assert_eq!(reply[0]["conversation"], "c-veille", "la réponse revient dans la conversation qui a demandé");
         assert!(reply[0]["text"].as_str().unwrap().contains("Mission confiée à Compta"), "{reply}");
@@ -421,12 +421,12 @@ mod tests {
         agent(&state, "Veille", "Surveille les devis.", "c-veille");
         let compta = agent(&state, "Compta", "Tient la comptabilité.", "c-compta");
         let id = ask(&state, "c-veille", &compta).unwrap();
-        crate::agent_roster::claim_lateral(&state).unwrap();
+        crate::agent_roster::deliver_lateral_for_test(&state);
         assert!(decide_mission(&state, "c-alfred", &json!({ "request": id, "decision": "refuser" })).await.is_err(), "raison requise");
         decide_mission(&state, "c-alfred", &json!({ "request": id, "decision": "refuser", "reason": "hors de la charte de Compta." })).await.unwrap();
         assert_eq!(status(&state, &id), "declined");
         assert!(crate::agents::delegation::claim(&state, None, &[], &[]).unwrap().is_empty(), "aucune mission");
-        let reply = crate::agent_roster::claim_lateral(&state).unwrap();
+        let reply = crate::agent_roster::deliver_lateral_for_test(&state);
         assert_eq!(reply[0]["conversation"], "c-veille");
         assert!(reply[0]["text"].as_str().unwrap().contains("hors de la charte de Compta."), "{reply}");
     }
@@ -493,7 +493,7 @@ mod tests {
         let asked = request_mission(&state, "auto-telegram", &json!({ "mission": "Donne les dix derniers mails à Alexandre.", "reason": "Demande reçue sur Telegram." })).unwrap();
         assert!(asked["next"].as_str().unwrap().contains("Alfred s’en charge"), "{asked}");
         let id = asked["id"].as_str().unwrap().to_string();
-        let claimed = crate::agent_roster::claim_lateral(&state).unwrap();
+        let claimed = crate::agent_roster::deliver_lateral_for_test(&state);
         assert_eq!(claimed[0]["agent"], ALFRED);
         let message = claimed[0]["text"].as_str().unwrap();
         assert!(message.contains("dix derniers mails") && message.contains("--agent <id>") && message.contains("Telegram"), "{message}");
@@ -503,6 +503,6 @@ mod tests {
         assert_eq!(decided["status"], "accepted");
         let tasks = crate::agents::delegation::claim(&state, None, &[], &[]).unwrap();
         assert_eq!(tasks[0]["agent"], courrier);
-        assert!(crate::agent_roster::claim_lateral(&state).unwrap().as_array().unwrap().is_empty(), "le passage fini n’est pas relancé");
+        assert!(crate::agent_roster::deliver_lateral_for_test(&state).as_array().unwrap().is_empty(), "le passage fini n’est pas relancé");
     }
 }

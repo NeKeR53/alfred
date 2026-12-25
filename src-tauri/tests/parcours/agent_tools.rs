@@ -305,6 +305,10 @@ async fn un_passage_transmet_une_demande_a_alfred_qui_la_confie_dans_les_trois_h
             .unwrap_or_else(|| panic!("{provider} : rien pour Alfred : {claimed}"))
             .clone();
         assert_eq!(message["agent"], json!("alfred"), "{provider} : {message}");
+        // La coquille confirme chaque message déposé : il ne repart plus.
+        for sent in claimed.as_array().unwrap() {
+            desk.invoke("roster.lateral.delivered", json!({ "id": sent["id"] })).await;
+        }
         assert!(message["text"].as_str().unwrap().contains("dix derniers mails"), "{provider} : {message}");
 
         // Alfred choisit Courrier et lui confie la mission, sans carte ni refus.

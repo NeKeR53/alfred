@@ -205,6 +205,8 @@ interface AgentState {
   retrySave: () => Promise<void>;
   /** Enregistre tout de suite ce qui attend de l’être ; rejette si un enregistrement échoue (fermeture de la fenêtre). */
   flush: () => Promise<void>;
+  /** Écrit cette conversation tout de suite ; faux si le cœur refuse, ou si l’historique n’est pas lu. */
+  persist: (id: string) => Promise<boolean>;
   setDefaults: (defaults: AgentDefaults) => Promise<void>;
   open: (id: string | null) => Promise<void>;
   /** Affiche une conversation sur la page Agent depuis l’extérieur : notification, lien, palette de commandes. */
@@ -2258,6 +2260,11 @@ export const useAgents = create<AgentState>((set, get) => {
       await get()
         .flush()
         .catch(() => undefined);
+    },
+
+    async persist(id) {
+      flushStream();
+      return save(id);
     },
 
     async flush() {
