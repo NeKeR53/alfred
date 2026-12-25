@@ -27,33 +27,43 @@ export interface AgentWatch {
 
 let bound = false;
 let delivering: Promise<void> | undefined;
+/** Un suivi s’est déclenché depuis la dernière lecture : la liste est à relire. */
+let again = false;
 
 /** Relance les conversations dont un suivi s’est déclenché, chacune une fois (`watch:<id>`). */
 function deliverWatches(): Promise<void> {
+  again = true;
   delivering ??= (async () => {
     try {
-      const pending = await invoke<AgentWatch[] | null>("agents.watches.pending");
-      for (const watch of pending ?? []) {
-        await useAgents.getState().ensureLoaded(watch.conversation);
-        const conversation = useAgents.getState().loaded[watch.conversation];
-        if (!conversation || conversation.archived) {
-          await invoke("agents.watches.cancelConversation", { conversation: watch.conversation });
-          continue;
-        }
-        await useAgents
-          .getState()
-          .send(
-            watch.conversation,
-            { text: watch.message ?? "", attachments: [], contexts: [] },
-            { messageId: `${WATCH_TURN}${watch.id}` },
-          );
-        await invoke("agents.watches.delivered", { id: watch.id });
+      while (again) {
+        again = false;
+        await deliverFired();
       }
     } finally {
       delivering = undefined;
     }
   })();
   return delivering;
+}
+
+async function deliverFired() {
+  const pending = await invoke<AgentWatch[] | null>("agents.watches.pending");
+  for (const watch of pending ?? []) {
+    await useAgents.getState().ensureLoaded(watch.conversation);
+    const conversation = useAgents.getState().loaded[watch.conversation];
+    if (!conversation || conversation.archived) {
+      await invoke("agents.watches.cancelConversation", { conversation: watch.conversation });
+      continue;
+    }
+    await useAgents
+      .getState()
+      .send(
+        watch.conversation,
+        { text: watch.message ?? "", attachments: [], contexts: [] },
+        { messageId: `${WATCH_TURN}${watch.id}` },
+      );
+    await invoke("agents.watches.delivered", { id: watch.id });
+  }
 }
 
 /** À appeler une fois, quand les conversations sont chargées : relance ce qui s’est déclenché, puis écoute. */

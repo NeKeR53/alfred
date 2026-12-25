@@ -64,17 +64,26 @@ export async function deliver(message: LateralMessage): Promise<void> {
 }
 
 let running: Promise<void> | undefined;
+/** Un signal est arrivé depuis la dernière lecture : la file est à relire. */
+let again = false;
 
-/** Lit les messages en attente et les dépose, un à la fois, dans l’ordre ; un échec se notifie, jamais rejeté. */
-export async function deliverPending(): Promise<void> {
-  if (running) return running;
-  const failed = (error: unknown) =>
-    notify({ title: messages().roster.notDelivered, description: errorMessage(error), tone: "error" });
-  running = (async () => {
+/**
+ * Lit les messages en attente et les dépose, un à la fois, dans l’ordre ; un échec se notifie, jamais rejeté. Appelé
+ * pendant un dépôt, la file est relue ensuite : la lecture en cours a pu précéder le nouveau message.
+ */
+export function deliverPending(): Promise<void> {
+  again = true;
+  running ??= (async () => {
+    const failed = (error: unknown) =>
+      notify({ title: messages().roster.notDelivered, description: errorMessage(error), tone: "error" });
     try {
-      const pending = (await invoke<LateralMessage[] | null>("roster.lateral.claim")) ?? [];
-      for (const message of pending) await deliver(message).catch(failed);
+      while (again) {
+        again = false;
+        const pending = (await invoke<LateralMessage[] | null>("roster.lateral.claim")) ?? [];
+        for (const message of pending) await deliver(message).catch(failed);
+      }
     } catch (error) {
+      // Lecture en panne : on s’arrête, le prochain signal relit.
       failed(error);
     } finally {
       running = undefined;

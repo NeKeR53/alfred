@@ -299,7 +299,8 @@ Raison : un assistant personnel ne doit pas faire redire les mêmes faits à cha
 - `ask_agent` et `tell_agent` : questions et informations seulement, 4 000 caractères, plafond de 20 messages par
   paire en 10 minutes (`_alfred_agent_lateral` dans la base de l’espace). La coquille dépose le message
   (`src/features/roster/lateral.ts`) : une réponse dans la conversation qui a posé la question, le reste dans une
-  conversation « Échanges avec … » de l’agent visé, créée au premier message.
+  conversation « Échanges avec … » de l’agent visé, créée au premier message. Un signal reçu pendant un dépôt fait relire
+  la file à la fin de la passe : un seul dépôt à la fois, dans l’ordre (les suivis font de même, `watches.tsx`).
 - Souvenirs : `memory_fact` retient un fait durable que l’utilisateur dit lui-même (`docs/memoire.md`).
 - Mémoire : `memory_note` signe avec la source de l’agent (`agent` pour Alfred, `agent:<id>` sinon) ; chaque agent
   est une source réglable dans Réglages › Mémoire. Carnet privé : `<espace>/.alfred/agents/<id>/carnet/*.md` (local,

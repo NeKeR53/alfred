@@ -597,4 +597,92 @@ describe("messages entre agents", () => {
       { messageId: "lateral:m1" },
     );
   });
+
+  describe("signal reçu pendant un dépôt", () => {
+    const message = (id: string) => ({
+      id,
+      agent: "veille",
+      agentName: "Veille",
+      peer: "compta",
+      peerName: "Compta",
+      conversation: "c1",
+      reply: true,
+      text: id,
+    });
+    /** Chaque lecture rend le lot suivant ; le dépôt de A reste en cours jusqu’à `release`. */
+    async function setup(batches: Array<string[] | Error>, failing: string[] = []) {
+      const { useAgents } = await import("../agent/store");
+      const { deliverPending } = await import("./lateral");
+      let claims = 0;
+      vi.mocked(invoke).mockImplementation(async (command) => {
+        if (command !== "roster.lateral.claim") throw new Error(`Commande inattendue : ${command}`);
+        const batch = batches[claims++] ?? [];
+        if (batch instanceof Error) throw batch;
+        return batch.map(message);
+      });
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const delivered: string[] = [];
+      const send = vi.fn(async (_id: string, { text }: { text: string }) => {
+        if (text === "A") await held;
+        if (failing.includes(text)) throw new Error("dépôt refusé");
+        delivered.push(text);
+      });
+      useAgents.setState({
+        send,
+        ensureLoaded: async () => undefined,
+        loaded: { c1: { id: "c1" } },
+      } as never);
+      return { deliverPending, send, delivered, release: () => release(), claims: () => claims };
+    }
+
+    it("la file est relue : B arrivé pendant le dépôt de A est déposé, une fois, après A", async () => {
+      const { deliverPending, send, delivered, release, claims } = await setup([["A"], ["B"]]);
+      const first = deliverPending();
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      let served = false;
+      const second = deliverPending().then(() => {
+        served = true;
+      });
+      expect(served).toBe(false);
+      expect(send).toHaveBeenCalledTimes(1);
+      release();
+      await Promise.all([first, second]);
+      expect(delivered).toEqual(["A", "B"]);
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(claims()).toBe(2);
+    });
+
+    it("trois signaux pendant un dépôt donnent une seule relecture de plus", async () => {
+      const { deliverPending, send, delivered, release, claims } = await setup([["A"], ["B", "C", "D"]]);
+      const first = deliverPending();
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      const others = [deliverPending(), deliverPending(), deliverPending()];
+      release();
+      await Promise.all([first, ...others]);
+      expect(delivered).toEqual(["A", "B", "C", "D"]);
+      expect(claims()).toBe(2);
+    });
+
+    it("un dépôt de A refusé n’empêche pas B", async () => {
+      const { deliverPending, send, delivered, release } = await setup([["A"], ["B"]], ["A"]);
+      const first = deliverPending();
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      const second = deliverPending();
+      release();
+      await Promise.all([first, second]);
+      expect(delivered).toEqual(["B"]);
+    });
+
+    it("une lecture en panne s’arrête là, jusqu’au prochain signal", async () => {
+      const { deliverPending, delivered, claims } = await setup([new Error("cœur muet"), ["B"]]);
+      await Promise.all([deliverPending(), deliverPending()]);
+      expect(claims()).toBe(1);
+      await deliverPending();
+      expect(delivered).toEqual(["B"]);
+      expect(claims()).toBe(2);
+    });
+  });
 });
