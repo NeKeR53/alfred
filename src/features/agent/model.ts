@@ -461,6 +461,9 @@ export function lastAssistantText(turn: Turn | undefined): string {
 /** Début de l’identifiant des tours que l’utilisateur n’a pas écrits, selon ce qui les a envoyés. */
 export const TASK_TURN = "task:";
 export const AUTOMATION_TURN = "automation-";
+/** Message d’un autre agent (`roster/lateral.ts`), et suivi qui finit (`watches.tsx`). */
+export const LATERAL_TURN = "lateral:";
+export const WATCH_TURN = "watch:";
 export const PILL_TURN = "pill-";
 /** Mission confiée par un autre agent, menée dans le fil (AP-46). */
 export const MISSION_TURN = "mission-";
@@ -471,13 +474,15 @@ export const VERIFY_CONTEXT = "verify-";
 
 /**
  * Le tour qui porte la demande à laquelle l’agent travaille : ni une relance « verify obligatoire », ni le rapport d’un
- * travail confié, ni la réponse à un sous-agent qui finit, qui ne font que la prolonger.
+ * travail confié, ni la réponse à un sous-agent qui finit, qui ne font que la prolonger. `at` : la demande en cours à ce
+ * moment-là, pas celle qui l’a suivie.
  */
-export function requestTurn(turns: readonly Turn[]): Turn | undefined {
+export function requestTurn(turns: readonly Turn[], at?: number): Turn | undefined {
   return [...turns]
     .reverse()
     .find(
       (turn) =>
+        (at === undefined || turn.startedAt <= at) &&
         !turn.id.startsWith(TASK_TURN) &&
         !turn.id.startsWith(WORKER_TURN) &&
         !turn.user.contexts.some((context) => context.id.startsWith(VERIFY_CONTEXT)),

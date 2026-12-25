@@ -34,7 +34,6 @@ export const pill = {
     call: "I'm quiet: a call is in progress",
     mic: "I'm quiet: another app is using the mic",
     sound: "I'm quiet: sound is playing",
-    quiet: "I only speak when spoken to: Do Not Disturb is on",
   },
   cards: {
     now: "now",

@@ -131,13 +131,16 @@ describe("conversation d’un délégué", () => {
 });
 
 /** Tâche à reprendre ou à rendre, telle que `agents.tasks.claim` la rend, et les appels faits à Rust. */
-const resume = async (task: Record<string, unknown>) => {
+const resume = async (
+  task: Record<string, unknown>,
+  answer: Record<string, unknown> = { coordinator: "coord", message: "Rapport" },
+) => {
   const reports: Record<string, unknown>[] = [];
   mocks.invoke.mockImplementation(async (command: string, args: Record<string, unknown>) => {
     if (command === "agents.tasks.claim") return [{ ...claimed({}), conversation: "d1", launch: "resume", ...task }];
     if (command === "agents.tasks.report") {
       reports.push(args);
-      return { coordinator: "coord", message: "Rapport" };
+      return answer;
     }
     return null;
   });
@@ -231,6 +234,31 @@ describe("tâche interrompue (session du délégué fermée avant son rapport)",
     ];
     await resume({ launch: "report", message: "Rapport" });
     expect(mocks.agents.send.mock.calls.at(-1)?.[1]).toEqual({ text: "Rapport", attachments: [], contexts: [] });
+  });
+
+  it("Alfred ne rend pas compte à voix haute d’un travail demandé au clavier (AP-134)", async () => {
+    mocks.agents.loaded.coord.archived = false;
+    Object.assign(mocks.agents.loaded.coord, { thread: true, agent: "alfred", turns: [turn("done")] });
+    await resume({ launch: "report", message: "Rapport" });
+    expect(mocks.agents.send.mock.calls.at(-1)?.[1]).toEqual({ text: "Rapport", attachments: [], contexts: [] });
+  });
+
+  it("un rapport suit la demande qui a confié la tâche, pas celle qui l’a suivie (AP-134)", async () => {
+    const typed = { text: "", attachments: [], contexts: [] };
+    mocks.agents.loaded.coord.archived = false;
+    mocks.agents.loaded.coord.turns = [
+      { ...turn("done"), id: "voix", startedAt: 10, user: { ...typed, spoken: true } },
+      { ...turn("done"), id: "ecrit", startedAt: 30, user: typed },
+    ];
+    for (const [since, spoken] of [
+      [20, true],
+      [40, undefined],
+    ] as const) {
+      mocks.agents.loaded.d1 = { id: "d1", provider: "claude", archived: true, turns: [turn("cancelled")] };
+      await resume({}, { coordinator: "coord", message: "Rapport", since });
+      expect(mocks.agents.send.mock.calls.at(-1)?.[1]).toHaveProperty("text", "Rapport");
+      expect((mocks.agents.send.mock.calls.at(-1)?.[1] as { spoken?: boolean } | undefined)?.spoken).toBe(spoken);
+    }
   });
 });
 

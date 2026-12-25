@@ -34,7 +34,6 @@ export const pill = {
     call: "Me callo: hay una llamada en curso",
     mic: "Me callo: otra app usa el micro",
     sound: "Me callo: sale sonido por los altavoces",
-    quiet: "Solo hablo si me hablas: «No molestar» está activo",
   },
   cards: {
     now: "ahora",

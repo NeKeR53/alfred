@@ -20,12 +20,13 @@ Ces commandes appellent les services d’Alfred que le SDK donne aux modules. Ri
 | Décrire une image, répondre sur une image | `alfred look_at_image /chemin/plan.png --question "Combien de pièces ?"` |
 | Chercher des mots dans les données des modules | `alfred search "facture acme"` (`--module`, `--index`) |
 | Chercher par le sens | `alfred semantic_search "clients mécontents"` |
-| Dire une phrase à voix haute | `alfred say "C’est fait."` |
+| Dire le résultat d’une demande faite à la voix | `alfred say "C’est fait."` |
+| Dire une phrase que l’utilisateur a demandé à entendre | `alfred say "C’est fait." --aloud` |
 | Présenter à voix haute : la vue avance seule, tes mots se lisent et se disent | `alfred ask_user "Revue" --show revue.pptx --say "Page 1…" --say "Page 2…"`, deux ou trois phrases par page |
 | Montrer un texte mis en forme : titres, tableaux, cases, images | `alfred ask_user "Bilan" --show bilan.md`, un fichier Markdown |
 | Montrer un mail, un ticket, un document | `alfred ask_user "Mail de Paul" --show @mail.txt` l’annonce ; il l’ouvre en grand quand il veut |
 | Prévenir l’utilisateur | `alfred notify "Import terminé" --body "42 factures" --tone success` |
-| Dans un passage : faire dire un retour par Alfred | `alfred notify "Paul attend une réponse" --body "Devis du portail" --say "Paul attend votre réponse sur le devis."` |
+| Dans un passage : montrer un retour | `alfred notify "Paul attend une réponse" --body "Devis du portail"` ; `--say "…"` seulement si l’utilisateur a demandé à l’entendre |
 | Dans un passage : dire que le travail n’a pas pu se faire | `alfred notify "Connexion à la messagerie refusée" --failed` |
 | Lancer une fonction en tâche de fond | `alfred job_start factures/importer --input '{"mois":"2026-12"}'` |
 | Enchaîner ces commandes dans un script, le garder, le lancer seul | `alfred guide script` |

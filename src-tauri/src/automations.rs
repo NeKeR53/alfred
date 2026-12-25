@@ -1875,7 +1875,7 @@ async fn call_capability(
             if !["info", "success", "warning", "error"].contains(&tone.as_str()) {
                 return Err(AppError::new("Ton inconnu : info, success, warning ou error."));
             }
-            // AP-51 : la nouvelle d’une automatisation, Alfred la dit et la montre, au nom de son responsable.
+            // AP-51 : la nouvelle d’une automatisation, Alfred la montre, au nom de son responsable, sans voix (AP-134).
             let owner = supervision::owner_of(automation, &supervision::trigger_owners(state));
             let shows = args.get("show").is_some_and(|show| !show.is_null());
             let target = format!("{}{owner}", crate::pill::tell::AGENT_TARGET);

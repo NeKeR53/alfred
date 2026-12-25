@@ -36,6 +36,7 @@ export async function finishTurn(user: User) {
   await waitFor(() => expect(screen.queryByRole("button", { name: "Arrêter" })).toBeNull());
 }
 
+/** Fins de tour données au cœur, avec l’origine de la demande : lui seul choisit ce qui se dit. */
 export const replies = (backend: FakeBackend) => backend.calls.filter((call) => call.command === "voice.reply.speak");
 export const userMessages = (backend: FakeBackend) =>
   backend.agent.written.filter((message) => message.type === "user");

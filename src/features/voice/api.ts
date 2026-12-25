@@ -34,7 +34,7 @@ export interface VoiceConfig {
   enabled: boolean;
   /** Dictée permise ; bloquée, le micro ne s’ouvre pour personne, même si l’on parle. */
   dictation: boolean;
-  /** Lire à voix haute les notifications des pages et des fonctions de l’espace. */
+  /** Gardé pour les réglages : les notifications ne se lisent plus à voix haute (AP-134). */
   readNotifications: boolean;
   /** Dictée : un silence de cette durée après avoir parlé envoie le message (0 : jamais). */
   pauseSendMs: number;
@@ -106,7 +106,7 @@ export interface VoicePreferences {
   readPillTyped?: boolean;
 }
 
-/** Bloque ou permet la dictée, lit ou non les notifications, sans recharger la voix ; rend le nouvel état. */
+/** Bloque ou permet la dictée et règle ce qui se lit, sans recharger la voix ; rend le nouvel état. */
 export const setVoicePreferences = (preferences: VoicePreferences) =>
   invoke<VoiceStatus>("voice.preferences.set", { ...preferences });
 
@@ -115,18 +115,28 @@ export const stopListening = () => invoke<{ text: string }>("voice.listen.stop")
 export const cancelListening = () => invoke<void>("voice.listen.cancel");
 /** Lit `text` (une nouvelle lecture coupe la précédente) ; se résout à la fin de la lecture. */
 export const speak = (text: string) => invoke<{ interrupted: boolean }>("voice.speak", { text });
-/** Lit une notification ; le cœur la tait si Alfred parle déjà, si le micro est ouvert ou pendant une réunion. */
-export const speakNotification = (text: string) =>
-  invoke<{ interrupted: boolean }>("voice.speak", { text, notification: true });
 export const stopSpeaking = () => invoke<void>("voice.speak.stop");
 /** Alfred est arrêté (AP-80) : la voix se coupe, et ce qu’il allait dire ne se dit plus. */
 export const hush = () => invoke<void>("voice.hush");
+/** Fin d’un tour, pour la voix. */
+export interface EndedTurn {
+  conversation: string;
+  text: string;
+  /** Début du tour. */
+  since: number;
+  /** Qui attend la réponse : l’utilisateur a parlé, il a écrit, ou personne (automatisation, autre agent). */
+  origin: "voice" | "typed" | "background";
+  /** Question qui finit la réponse écrite. */
+  question?: string;
+  /** Un sous-agent du harnais travaille encore : la suite viendra. */
+  working?: boolean;
+}
 /**
- * Réponse à une demande dictée (AP-11) : le cœur dit seulement l’utile, la phrase donnée par l’agent (`alfred say`) ou
- * un résumé sûr de `text`, jamais un brouillon ni du code. `since` : début du tour. Se résout à la fin de la lecture.
+ * Le cœur dit la fin du tour seulement si c’est nécessaire (AP-134) : le résultat d’une demande faite à la voix, une
+ * question qui bloque, ce que l’utilisateur a demandé à entendre. Se résout à la fin de la lecture.
  */
-export const speakReply = (conversation: string, text: string, since: number) =>
-  invoke<{ phrase: string | null; spoken: boolean }>("voice.reply.speak", { conversation, text, since });
+export const speakReply = (turn: EndedTurn) =>
+  invoke<{ phrase: string | null; spoken: boolean }>("voice.reply.speak", { ...turn });
 
 export function onVoiceEvent(handler: (event: VoiceEvent) => void): () => void {
   return onNativeEvent("voice:event", (payload) => handler(payload as VoiceEvent));

@@ -128,6 +128,9 @@ const listening = new Map<string, string>();
 /** Tâches arrêtées par l’utilisateur (AP-80) : leur compte rendu en route ne relance pas la coordinatrice. */
 const stopped = new Set<string>();
 
+/** Tâches relancées, et quand : la demande qui les a relancées compte, pas celle qui les avait créées. */
+const relaunched = new Map<string, number>();
+
 /** Contrat de retour d’un tour fini du délégué. */
 function contractOf(turn: Turn) {
   const message = lastAssistantText(turn);
@@ -139,17 +142,17 @@ function contractOf(turn: Turn) {
 }
 
 /**
- * Dépose le rapport dans la coordinatrice, si elle n’est pas archivée. Dans le fil d’Alfred, ou demandé à la voix, le
- * travail a sa réponse à voix haute : le rapport porte la demande vocale, et la coquille dit la réponse de la
- * coordinatrice à la fin de ce tour.
+ * Dépose le rapport dans la coordinatrice, si elle n’est pas archivée. Demandé à la voix, le travail a sa réponse à voix
+ * haute (AP-134) : le rapport porte la demande vocale, et la coquille dit la réponse de la coordinatrice à la fin de ce
+ * tour. Demandé au clavier, il se lit. `since` : quand la tâche a été confiée ; l’utilisateur a pu dire ou écrire autre
+ * chose depuis.
  */
-async function notifyCoordinator(coordinator: string, message: string, taskId: string) {
+async function notifyCoordinator(coordinator: string, message: string, taskId: string, since?: number) {
   await useAgents.getState().ensureLoaded(coordinator);
   const conversation = useAgents.getState().loaded[coordinator];
   if (conversation?.archived !== false || stopped.has(taskId)) return;
-  // Alfred rend compte de vive voix de ce qu’il a confié, même demandé au clavier (AP-51).
-  const alfred = conversation.thread === true && (conversation.agent ?? ALFRED_AGENT) === ALFRED_AGENT;
-  const spoken = alfred || isSpokenRequest(requestTurn(conversation.turns)?.user);
+  const spoken = isSpokenRequest(requestTurn(conversation.turns, relaunched.get(taskId) ?? since)?.user);
+  relaunched.delete(taskId);
   await useAgents.getState().send(
     coordinator,
     {
@@ -164,14 +167,19 @@ async function notifyCoordinator(coordinator: string, message: string, taskId: s
 
 /** Rend le contrat à Rust et relance la coordinatrice avec le rapport. */
 async function reportTask(task: ClaimedTask, contract: Record<string, unknown>, text: string) {
-  const reported = await invoke<{ coordinator: string; message?: string; ignored?: boolean }>("agents.tasks.report", {
+  const reported = await invoke<{
+    coordinator: string;
+    message?: string;
+    ignored?: boolean;
+    since?: number;
+  }>("agents.tasks.report", {
     id: task.id,
     contract,
     text,
   });
   // Tâche arrêtée par la coordinatrice : elle n’attend pas ce rapport.
   if (reported.ignored || !reported.message) return;
-  await notifyCoordinator(reported.coordinator, reported.message, task.id);
+  await notifyCoordinator(reported.coordinator, reported.message, task.id, reported.since);
 }
 
 /**
@@ -546,6 +554,7 @@ async function runTask(task: ClaimedTask) {
   running.add(task.id);
   // Relancée, elle compte de nouveau.
   if (task.launch !== "report") stopped.delete(task.id);
+  if (task.launch === "continue") relaunched.set(task.id, Date.now());
   try {
     if (task.launch === "report") await notifyCoordinator(task.coordinator, task.message ?? "", task.id);
     else if (task.launch === "resume") await resumeTask(task);

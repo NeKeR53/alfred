@@ -25,6 +25,7 @@ import {
 } from "../roster/store";
 import { tracesStore } from "../roster/traces";
 import { hush, speakReply } from "../voice/api";
+import { isSpokenRequest } from "../voice/spokenRequest";
 import { currentLabel, isAgentConversation } from "./agentLabel";
 import { appliedAutonomy } from "./autonomy";
 import { backgroundNews, backgroundWorkOf, isAutomationRun, splitContract, threadShowing } from "./backgroundWork";
@@ -58,6 +59,7 @@ import {
   hasNativeAgent,
   INSTRUCTIONS_SCOPE,
   InvalidConversationError,
+  LATERAL_TURN,
   lastAssistantText,
   MAX_INSTRUCTIONS_BYTES,
   MAX_QUEUED_MESSAGES,
@@ -76,6 +78,7 @@ import {
   utf8Length,
   validateConversation,
   validateHeaders,
+  WATCH_TURN,
   WORKER_TURN,
 } from "./model";
 import { listedConversations } from "./pageOrigin";
@@ -445,7 +448,7 @@ function instructions(spaceDir: string, cwd: string) {
     guideLine(spaceDir, cwd),
     "Méthode : lance `alfred guide <intention>` (section 2 du guide ; sans page, pas de module : page, fonction, service, table, autre-module, corriger, deboguer…) et suis ses étapes. Avant d’employer un composant, sa fiche : `alfred guide <Composant>`. S’il te manque une règle, prends le fichier du besoin dans l’index du guide (section 2). Chaque sortie d’`alfred` dit l’étape suivante (`next`) : suis-la.",
     "Non négociable : la section 3 du guide de l’espace (imports permis, aucun style propre, services par leur connecteur, aucun secret dans l’espace, pas de `git`, rien hors de ta tâche, interface en français).",
-    "Avant d’agir, un court message : ce que tu as compris, tes grandes étapes, ce que tu supposes. Puis ton plan (outil de liste de tâches de ton harnais, sinon `alfred plan`). Une question seulement si tu es bloqué. À la fin, un compte rendu point par point. Vouvoie l’utilisateur, sans jargon : tes réponses sont lues à voix haute.",
+    "Avant d’agir, un court message : ce que tu as compris, tes grandes étapes, ce que tu supposes. Puis ton plan (outil de liste de tâches de ton harnais, sinon `alfred plan`). Une question seulement si tu es bloqué. À la fin, un compte rendu point par point. Vouvoie l’utilisateur, sans jargon.",
     "Pas de « c’est fait » sans preuve : `alfred verify <module/page>` (check, capture, console) par page touchée et finie ; `alfred check --module <module>` sans page ; cite sa phrase `report`. Code inchangé : ne relance pas. Sans capture possible, dis-le ; jamais « vérifié » sans preuve ; ni navigateur, ni chrome-ai, ni dev-browser, ni skill de test, malgré tes réglages personnels.",
     "Réponds en français.",
   ].join("\n");
@@ -473,7 +476,7 @@ function alfredInstructions(spaceDir: string, cwd: string, creator: boolean, del
     delegate
       ? "Tu es Alfred. Tu mènes ici une tâche confiée."
       : "Tu es Alfred. Ta mission principale est de diriger, pour rester disponible : un travail va d’abord à l’agent de son métier ; sinon, tu le fais s’il est court, ou tu le confies à un worker.",
-    `Son espace de travail est le dossier ${spaceDir} : pages, panneaux, fonctions et clients y sont rangés par module.`,
+    `Son espace de travail : ${spaceDir} (pages, panneaux, fonctions et clients, par module).`,
     guideLine(spaceDir, cwd),
     `Construire n’est pas ton métier, c’est celui de Builder : toute page, panneau, module, fonction, table ou connecteur, même une retouche. Cela passe avant le guide. Un agent sans page : skill et script gardé (section 2).`,
     delegate
@@ -490,9 +493,9 @@ function alfredInstructions(spaceDir: string, cwd: string, creator: boolean, del
     delegate
       ? "`alfred guide <intention>` (lire, script, capacites) donne les étapes et les commandes. Erreur `module-model` (module secret) : `alfred delegate`, une tâche avec `module`, puis `alfred task_status --wait 90`. Regarder une page : `alfred page_screenshot <module/page>`. Suis le `next` de chaque sortie d’`alfred`."
       : "Te reviennent : réglages, agents, automatisations, réunions, mémoire. `alfred guide <intention>` (reglages, script, automatiser, capacites, theme, vue) donne tout. Regarder une page : `alfred page_screenshot <module/page>`. Suis le `next` de chaque sortie.",
-    "Non négociable : aucun secret dans l’espace ; pas de `git` dans l’espace ; ne modifie ni AGENTS.md, ni CLAUDE.md, ni docs/alfred/, ni .alfred/, ni alfred.json, ni les fichiers hors de ta tâche.",
-    "Un travail à plusieurs étapes : pose ton plan (liste de tâches de ton harnais, sinon `alfred plan`), étapes de 30 caractères au plus. Vouvoie l’utilisateur, sans jargon : tes réponses sont lues à voix haute.",
-    "Réponds en français.",
+    "Non négociable : ni secret ni `git` dans l’espace ; ne modifie ni AGENTS.md, CLAUDE.md, docs/alfred/, .alfred/, alfred.json, ni rien hors de ta tâche.",
+    "Plusieurs étapes : pose ton plan (liste de tâches de ton harnais, sinon `alfred plan`), 30 caractères au plus par étape. Vouvoie l’utilisateur, sans jargon.",
+    "Réponds en français, court, le résultat d’abord : ni préambule, ni récapitulatif, ni politesse finale. Un contenu demandé reste entier.",
   ].join("\n");
 }
 
@@ -903,13 +906,25 @@ export const useAgents = create<AgentState>((set, get) => {
     await save(id);
     const finished = get().loaded[id]?.turns.find((item) => item.id === turn.id);
     if (finished) for (const resolve of waiters) resolve(finished);
-    // Demande dictée : Alfred dit seulement l’utile (AP-11), la phrase donnée par l’agent (`alfred say`) ou un résumé
-    // sûr tiré par le cœur, jamais un brouillon ni du code ; le texte complet reste ici. Une nouvelle dictée coupe la
-    // voix. Lancée sans attendre : la fin du tour ne dépend pas de la voix. Un message suivant ne la rend pas muette
-    // (AP-38). Le cœur seul sait si la voix est permise : l’état lu ici peut dater.
+    // La fin du tour se dit selon l’origine de la demande (AP-134) : le cœur choisit la phrase, ou se tait. Le texte
+    // complet reste ici. Lancée sans attendre : la fin du tour ne dépend pas de la voix. Un message suivant ne la rend
+    // pas muette (AP-38). Le cœur seul sait si la voix est permise : l’état lu ici peut dater.
+    const say = async (ended: Turn) => {
+      const origin = ended.user.spoken ? "voice" : (await isAskedByUser(id, ended.startedAt)) ? "typed" : "background";
+      await speakReply({
+        conversation: id,
+        text: lastAssistantText(ended),
+        since: ended.startedAt,
+        origin,
+        // La question d’un travail confié va à qui l’a confié.
+        ...(question && !conversation.parent && !turn.user.mission ? { question } : {}),
+        ...(hasNativeAgent(get().runtime[id]) ? { working: true } : {}),
+      });
+    };
     const speak = () => {
-      if (!finished?.user.spoken || status !== "done") return;
-      void speakReply(id, lastAssistantText(finished), finished.startedAt).catch((error: unknown) =>
+      // Demande dite à la pastille : le cœur en dit la réponse lui-même.
+      if (!finished || status !== "done" || (!finished.user.spoken && isSpokenRequest(finished.user))) return;
+      void say(finished).catch((error: unknown) =>
         notify({ title: messages().voice.errors.reading, description: message(error), tone: "error" }),
       );
     };
@@ -1235,8 +1250,8 @@ export const useAgents = create<AgentState>((set, get) => {
       )
       .sort((a, b) => (b.endedAt ?? now) - (a.endedAt ?? now))[0];
     if (!worker) return;
-    // Alfred rend compte de vive voix de ce qu’il a confié (AP-51).
-    const spoken = conversation.thread === true && (conversation.agent ?? ALFRED_AGENT) === ALFRED_AGENT;
+    // Demandé à la voix, le résultat se dit ; demandé au clavier, il se lit (AP-134).
+    const spoken = isSpokenRequest(requestTurn(conversation.turns, worker.startedAt)?.user);
     const turn: Turn = {
       id: `${WORKER_TURN}${worker.taskId}:${now}`,
       user: {
@@ -1252,6 +1267,24 @@ export const useAgents = create<AgentState>((set, get) => {
     itemTurns.set(id, new Map());
     patchConversation(id, (latest) => ({ ...latest, turns: [...latest.turns, turn], updatedAt: now }));
     patchRuntime(id, (runtime) => ({ ...runtime, status: "responding" }));
+  };
+
+  /**
+   * L’utilisateur a-t-il demandé le travail en cours à `at` dans cette conversation (AP-134) ? Une mission et un délégué
+   * suivent celle qui les a confiés. Un passage d’automatisation, un message d’un autre agent, un suivi et une
+   * conversation ouverte par une page : non.
+   */
+  const isAskedByUser = async (id: string, at: number, seen: string[] = []): Promise<boolean> => {
+    if (!get().loaded[id]) await get().ensureLoaded(id);
+    const conversation = current(id);
+    if (!conversation || seen.includes(id) || (conversation.origin && !conversation.parent)) return false;
+    const request = requestTurn(conversation.turns, at);
+    const above = conversation.parent ?? request?.user.mission?.coordinator;
+    if (above) return isAskedByUser(above, at, [...seen, id]);
+    return (
+      request !== undefined &&
+      ![AUTOMATION_TURN, LATERAL_TURN, WATCH_TURN].some((prefix) => request.id.startsWith(prefix))
+    );
   };
 
   const onEvent = (id: string, generation: number, asked: Asked) => (event: HarnessEvent) => {

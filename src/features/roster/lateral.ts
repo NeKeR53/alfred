@@ -15,6 +15,7 @@ import { invoke, onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
 import type { Provider } from "../agent/harness";
+import { LATERAL_TURN } from "../agent/model";
 import { useAgents } from "../agent/store";
 import { ensureThread } from "../agent/threadActions";
 
@@ -59,7 +60,7 @@ export async function deliver(message: LateralMessage): Promise<void> {
   }
   await useAgents
     .getState()
-    .send(target, { text: message.text, attachments: [], contexts: [] }, { messageId: `lateral:${message.id}` });
+    .send(target, { text: message.text, attachments: [], contexts: [] }, { messageId: `${LATERAL_TURN}${message.id}` });
 }
 
 let running: Promise<void> | undefined;

@@ -6,7 +6,15 @@ import { useShell } from "../../shell/store";
 import { builtInAgents, type RosterAgent, rosterStore } from "../roster/store";
 import { tracesStore } from "../roster/traces";
 import { createSession, type HarnessEvent, type HarnessSession, type SessionOptions } from "./harness";
-import { MAX_INSTRUCTIONS_BYTES, outgoingText, requestTurn, type UserMessage, utf8Length, WORKER_TURN } from "./model";
+import {
+  type Conversation,
+  MAX_INSTRUCTIONS_BYTES,
+  outgoingText,
+  requestTurn,
+  type UserMessage,
+  utf8Length,
+  WORKER_TURN,
+} from "./model";
 import {
   checkAgentSilence,
   flushAgentUpdates,
@@ -608,14 +616,50 @@ describe("conversation d’agent · un tour", () => {
     sessions[0].emit({ type: "status", status: "idle" });
     await vi.waitFor(() => expect(conversation(id).turns).toHaveLength(2));
     expect(called("voice.reply.speak")).toMatchObject([
-      { conversation: id, text: "Il est midi.", since: expect.any(Number) },
+      { conversation: id, text: "Il est midi.", since: expect.any(Number), origin: "voice" },
     ]);
-    // Le message suivant est tapé : il ne se dit pas.
+    // Le message suivant est tapé : le cœur le sait, et se tait (AP-134).
     sessions[0].emit({ type: "message", itemId: "m2", content: "Fait.", replace: true });
     sessions[0].emit({ type: "status", status: "idle" });
     await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(called("voice.reply.speak")).toHaveLength(1);
+    await vi.waitFor(() => expect(called("voice.reply.speak")).toHaveLength(2));
+    expect(called("voice.reply.speak")[1]).toMatchObject({ text: "Fait.", origin: "typed" });
+  });
+
+  it("dit au cœur d’où vient la demande : voix, clavier ou fond, et la question qui bloque (AP-134)", async () => {
+    const block = '\n```alfred-question\n{ "question": "Lequel ?" }\n```';
+    const ended = async (
+      user: Partial<UserMessage>,
+      options?: { messageId?: string },
+      content = "Fait.",
+      of: Partial<Conversation> = {},
+    ) => {
+      const id = start();
+      useAgents.setState((state) => ({ loaded: { ...state.loaded, [id]: { ...state.loaded[id], ...of } } }));
+      await useAgents.getState().send(id, { ...message("Trouve un créneau"), ...user }, options);
+      const session = sessions.at(-1);
+      session?.emit({ type: "message", itemId: "m", content, replace: true });
+      session?.emit({ type: "status", status: "idle" });
+      await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return { id, said: called("voice.reply.speak").filter((args) => args?.conversation === id) };
+    };
+    expect((await ended({ spoken: true })).said).toMatchObject([{ origin: "voice" }]);
+    const typed = await ended({}, undefined, `Deux créneaux.${block}`);
+    expect(typed.said).toMatchObject([{ origin: "typed", question: "Lequel ?" }]);
+    // Un passage, le message d’un autre agent, un suivi, une page : l’utilisateur n’attend rien.
+    for (const messageId of ["automation-1", "lateral:1", "watch:1"])
+      expect((await ended({}, { messageId })).said).toMatchObject([{ origin: "background" }]);
+    const origin = { reference: "automation:releve", title: "Relevé" };
+    expect((await ended({}, undefined, "Fait.", { origin })).said).toMatchObject([{ origin: "background" }]);
+    // Une mission suit la demande de qui l’a confiée ; sa question va à lui.
+    const mission = { task: "t1", coordinator: typed.id, from: "Alfred", to: "Mails" };
+    const [entrusted] = (await ended({ mission }, { messageId: "mission-t1:1" }, `Deux.${block}`)).said;
+    expect(entrusted).toMatchObject({ origin: "typed" });
+    expect(entrusted).not.toHaveProperty("question");
+    // Demande dite à la pastille : le cœur en dit la réponse lui-même.
+    const contexts = [{ id: "v", title: "Demande vocale", text: "…" }];
+    expect((await ended({ contexts }, { messageId: "pill-1" })).said).toEqual([]);
   });
 
   it("un message tapé glissé dans une réponse dictée ne la rend pas muette (AP-38)", async () => {
@@ -2242,12 +2286,41 @@ describe("lot 3 · sessions", () => {
     flushAgentUpdates();
     const turns = useAgents.getState().loaded[id].turns;
     expect(turns).toHaveLength(2);
+    // Demandé au clavier : le résultat se lit.
+    expect(turns[1].user.spoken).toBeUndefined();
     expect(turns[1].id.startsWith(WORKER_TURN)).toBe(true);
     expect(turns[1].user.text).toContain("Recherche");
     expect(turns[1].items).toMatchObject([{ kind: "message", content: "Le sous-agent a trouvé : girafe." }]);
     first.emit({ type: "status", status: "idle" });
     await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
     expect(requestTurn(useAgents.getState().loaded[id].turns)?.user.text).toBe("Un");
+  });
+
+  it("le résultat d’un sous-agent demandé à la voix se dit, même après une demande tapée (AP-134)", async () => {
+    const id = start();
+    await useAgents.getState().send(id, { ...message("Cherche l’animal"), spoken: true });
+    const { emit } = sessions[0];
+    const task = { type: "task", taskId: "a1", kind: "agent", title: "Recherche", background: true };
+    emit({ ...task, status: "running", startedAt: Date.now() } as HarnessEvent);
+    emit({ type: "message", itemId: "m1", content: "Je cherche.", replace: true });
+    emit({ type: "status", status: "idle" });
+    // « Je cherche » : le cœur sait que la suite viendra.
+    await vi.waitFor(() => expect(called("voice.reply.speak")).toMatchObject([{ origin: "voice", working: true }]));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await useAgents.getState().send(id, message("Merci"));
+    emit({ type: "message", itemId: "m2", content: "Je vous en prie.", replace: true });
+    emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+    emit({
+      ...task,
+      status: "completed",
+      startedAt: conversation(id).turns[0].startedAt + 1,
+      endedAt: Date.now(),
+    } as HarnessEvent);
+    emit({ type: "message", itemId: "fin", content: "C’est une girafe." });
+    flushAgentUpdates();
+    expect(lastTurn(id).id.startsWith(WORKER_TURN)).toBe(true);
+    expect(lastTurn(id).user.spoken).toBe(true);
   });
 
   it("garde la session dont un sous-agent natif travaille encore", async () => {

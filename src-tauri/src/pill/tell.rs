@@ -1,12 +1,13 @@
-//! Alfred vient dire et montrer ce qu’un travail de fond a trouvé (AP-51, `docs/agents-et-pastille.md`).
+//! Alfred montre ce qu’un travail de fond a trouvé (AP-51, AP-134, `docs/agents-et-pastille.md`).
 //!
 //! Un agent qui travaille sans l’utilisateur (passage d’automatisation) ne lui parle pas : il le confie à Alfred par
-//! `alfred notify`. Alfred le dit à voix haute, à son tour (jamais par-dessus une réunion ou une dictée), le montre
-//! dans une carte de la pastille avec « Ouvrir », et en garde une trace dans son fil : il sait de quoi il a parlé.
-//! Rien à signaler : personne ne dit rien.
+//! `alfred notify`. Alfred le montre dans une carte de la pastille avec « Ouvrir », et en garde une trace dans son fil : il
+//! sait de quoi il a parlé. Rien à signaler : personne ne dit rien.
 //!
-//! L’utilisateur est en appel, ou écoute autre chose : Alfred montre sans parler (AP-62). Un agent qui n’a pas pu faire
-//! son travail le déclare (`alfred notify --failed`) : le passage échoue, Alfred montre une erreur sans la dire (AP-63).
+//! Sans voix : l’utilisateur n’attend rien. Il a demandé à cette automatisation de lui parler : l’agent donne la phrase
+//! (`--say`), et Alfred la dit à son tour, jamais par-dessus une réunion, une dictée, un appel ou un autre son (AP-62). Un
+//! agent qui n’a pas pu faire son travail le déclare (`alfred notify --failed`) : le passage échoue, Alfred montre une
+//! erreur sans la dire (AP-63).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -28,16 +29,16 @@ pub const MEETING_TARGET: &str = "meeting:";
 /// Événement : une nouvelle dite par la pastille, à garder dans la cloche de l’app, sans surimpression.
 pub const TOLD_EVENT: &str = "pill:told";
 
-/// Ce qu’un travail de fond a à dire.
+/// Ce qu’un travail de fond a trouvé.
 #[derive(Debug, Default)]
 pub struct Told<'a> {
     /// Agent qui l’a trouvé (identifiant).
     pub agent: &'a str,
     pub title: &'a str,
     pub body: Option<&'a str>,
-    /// Phrase à dire, déjà vérifiée (`reply::check`) ; sans elle, le titre et le texte s’ils sont courts.
+    /// Phrase à dire, déjà vérifiée (`reply::check`) : l’utilisateur a demandé à l’entendre. Sans elle, rien ne se dit.
     pub say: Option<&'a str>,
-    /// Automatisation ou conversation du passage : elle a parlé, l’alerte de fin ne le redit pas.
+    /// Automatisation ou conversation du passage : elle a donné sa nouvelle, l’alerte de fin ne la redit pas.
     pub run: Option<&'a str>,
     /// Une panne : montrée comme une erreur, jamais dite (AP-63).
     pub failed: bool,
@@ -69,7 +70,7 @@ fn told() -> std::sync::MutexGuard<'static, HashSet<String>> {
     TOLD.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Ce passage a-t-il déjà parlé à l’utilisateur ? La réponse n’est donnée qu’une fois.
+/// Ce passage a-t-il déjà donné sa nouvelle à l’utilisateur ? La réponse n’est donnée qu’une fois.
 pub fn take_told(run: &str) -> bool {
     told().remove(run)
 }
@@ -87,17 +88,12 @@ pub fn passage_ended(automation: &str) {
     super::pill().work_ended(automation);
 }
 
-/// Un travail de fond montre une action à valider (AP-53) : Alfred dit la question, et s’en souvient. La carte est déjà
-/// dans la file de la pastille.
-pub fn asked(state: &AppState, agent: &str, name: &str, run: &str, question: &str) {
+/// Un travail de fond montre une action à valider (AP-53) : Alfred s’en souvient. La carte est déjà dans la file de la
+/// pastille ; elle attend sans voix (AP-134).
+pub fn asked(state: &AppState, agent: &str, run: &str, question: &str) {
     told().insert(run.to_string());
-    let source = source_of(state, run);
     if agent != ALFRED {
-        crate::agent_traces::record_from(state, Kind::Information, agent, ALFRED, question, source.as_deref());
-    }
-    let Some(state) = super::shared() else { return };
-    if let Some(phrase) = phrase((agent != ALFRED).then_some(name), question, None, None) {
-        say_later(state, phrase, reply::Speaker { agent: agent.to_string(), source, shown: None });
+        crate::agent_traces::record_from(state, Kind::Information, agent, ALFRED, question, source_of(state, run).as_deref());
     }
 }
 
@@ -107,6 +103,8 @@ fn source_of(state: &AppState, run: &str) -> Option<String> {
     Some(crate::i18n::tr(&crate::i18n::fr(format!("Automatisation « {name} »"))))
 }
 
+/// Dit la phrase que l’utilisateur a demandé à entendre, à son tour.
+#[cfg(not(test))]
 fn say_later(state: Arc<AppState>, phrase: String, speaker: reply::Speaker) {
     super::background(async move {
         if let Err(error) = reply::say_in_turn(&state, &phrase, false, &speaker).await {
@@ -115,11 +113,10 @@ fn say_later(state: Arc<AppState>, phrase: String, speaker: reply::Speaker) {
     });
 }
 
-/// Le texte commence-t-il par le nom de l’agent ? « Mailsoft » n’est pas « Mails », comme à l’écran (`words.tsx`).
-fn starts_with_name(text: &str, name: &str) -> bool {
-    text.to_lowercase()
-        .strip_prefix(&name.to_lowercase())
-        .is_some_and(|rest| !rest.starts_with(|next: char| next.is_alphanumeric() || "_’'-".contains(next)))
+/// Les tests n’ont pas de voix : ce qu’elle dirait.
+#[cfg(test)]
+fn say_later(_: Arc<AppState>, phrase: String, _: reply::Speaker) {
+    tests::HEARD.lock().unwrap().push(phrase);
 }
 
 /// La phrase avec le nom de l’agent devant, s’il n’y est pas déjà (AP-64). Trop longue avec lui, elle se dit sans.
@@ -127,23 +124,6 @@ pub fn named(name: Option<&str>, phrase: &str) -> String {
     name.filter(|name| !phrase.to_lowercase().contains(&name.to_lowercase()))
         .and_then(|name| reply::check(&format!("{name} : {phrase}")).ok())
         .unwrap_or_else(|| phrase.to_string())
-}
-
-/// La phrase à dire : celle de l’agent, sinon le titre et le texte s’ils tiennent, sinon le titre. Le nom de l’agent
-/// vient d’abord : l’utilisateur sait d’où vient la nouvelle.
-pub fn phrase(name: Option<&str>, title: &str, body: Option<&str>, say: Option<&str>) -> Option<String> {
-    if let Some(say) = say {
-        return Some(named(name, say));
-    }
-    let title = title.trim().trim_end_matches(['.', ' ']);
-    let from = name.filter(|name| !starts_with_name(title, name)).map(|name| format!("{name} : ")).unwrap_or_default();
-    let end = if title.ends_with(['!', '?', '…']) { "" } else { "." };
-    let whole = body.map(|body| format!("{from}{title}{end} {}", body.trim()));
-    whole
-        .into_iter()
-        .chain([format!("{from}{title}{end}")])
-        .find_map(|candidate| reply::check(&candidate).ok())
-        .or_else(|| reply::fallback(title))
 }
 
 /// La cloche de l’app en garde une ligne, qui ouvre `content`, sinon `target`. `toast` : la pastille se tait, l’app le montre
@@ -230,7 +210,7 @@ pub fn show(state: &AppState, conversation: &str, agent: &str, passage: Option<&
     let (title, source) = (question.question.clone(), question.agent.clone());
     let report = super::Report { title: Some(title.clone()), agent: worker(state, agent), ..super::Report::of(&question.conversation, "") };
     let run = passage.map_or_else(|| work_of(state, conversation), str::to_string);
-    let (id, joins) = put(state, &run, question, report, true, &source);
+    let (id, _) = put(state, &run, question, report, true, &source);
     super::publish(state, false);
     if let Some(passage) = passage {
         told().insert(passage.to_string());
@@ -238,32 +218,11 @@ pub fn show(state: &AppState, conversation: &str, agent: &str, passage: Option<&
         if agent != ALFRED {
             crate::agent_traces::record_from(state, Kind::Information, agent, ALFRED, &title, from.as_deref());
         }
-        if !joins {
-            say_content(&id, title, (agent != ALFRED).then_some(source), None, reply::Speaker { agent: agent.to_string(), source: from, shown: None });
-        }
     }
     id
 }
 
-/// Dit la nouvelle d’un contenu, un instant après : un script qui en montre trois à la suite se dit une fois,
-/// « 3 mails ».
-fn say_content(id: &str, first: String, name: Option<String>, say: Option<String>, speaker: reply::Speaker) {
-    const TOGETHER: std::time::Duration = std::time::Duration::from_millis(1_500);
-    // Sans fenêtre (tests), Alfred n’a pas de voix.
-    let Some(state) = super::APP.get().and_then(|_| super::shared()) else { return };
-    let id = id.to_string();
-    super::background(async move {
-        tokio::time::sleep(TOGETHER).await;
-        let Some(title) = super::pill().contents.iter().find(|known| known.question.id == id).map(|known| known.question.question.clone()) else { return };
-        // La phrase de l’agent parle de son premier contenu seulement.
-        let say = say.filter(|_| title == first);
-        if let Some(phrase) = phrase(name.as_deref(), &title, None, say.as_deref()) {
-            say_later(state, phrase, speaker);
-        }
-    });
-}
-
-/// Alfred le dit, le montre et s’en souvient. Rend le contenu annoncé, s’il y en a un.
+/// Alfred le montre et s’en souvient ; il le dit seulement avec `say`. Rend le contenu annoncé, s’il y en a un.
 pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
     let Told { agent, title, body, say, run, failed, open, bell, show } = told_by;
     if let Some(run) = run {
@@ -286,37 +245,38 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
     let question = if page { None } else { content_of(open.as_deref().filter(|open| !open.starts_with(PAGE_TARGET)).unwrap_or(&thread), shown_by, title, body, show) };
     let target = open.unwrap_or(thread);
     let report = super::Report { title: Some(title.to_string()), agent: worker, failed, ..super::Report::of(&target, &super::shown_text(body.unwrap_or_default())) };
-    let speaker = reply::Speaker { agent: agent.to_string(), source, shown: None };
+    // Une panne se lit, elle ne se dit pas.
+    let aloud = say.filter(|_| !failed).map(|say| named(name.as_deref(), say));
+    let speak = || {
+        if let Some(phrase) = aloud {
+            say_later(state.clone(), phrase, reply::Speaker { agent: agent.to_string(), source, shown: None });
+        }
+    };
     let Some(question) = question else {
         if bell {
             ring(state, &target, None, Some(&report.stamp.id), title, body, failed, shown_by, false);
         }
         super::pill().told(report);
         super::publish(state, false);
-        // Sans fenêtre (tests), Alfred n’a pas de voix ; une panne se lit, elle ne se dit pas.
-        if !failed && super::APP.get().is_some() {
-            if let Some(phrase) = phrase(name.as_deref(), title, body, say) {
-                say_later(state.clone(), phrase, speaker);
-            }
-        }
+        speak();
         return None;
     };
     let work = run.map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_string);
     let (id, joins) = put(state, &work, question, report, bell, shown_by);
     super::publish(state, false);
-    if !failed && !joins {
-        let say = say.map(str::to_string).or_else(|| phrase(name.as_deref(), title, body, None));
-        say_content(&id, title.to_string(), name, say, speaker);
+    // Un script qui en montre trois à la suite se dit une fois.
+    if !joins {
+        speak();
     }
     Some(id)
 }
 
 /// Laquelle prendre, partout où un agent apprend à parler à l’utilisateur : l’aide de `notify` et de `ask_user`, les
 /// chartes, un passage, la pastille.
-pub const WHICH: &str = "Annoncer un fait : `alfred notify \"<titre>\"`, une carte courte. Montrer un contenu (mail, ticket, document, image), ou répondre à « montre », « affiche », « ouvre », « lis-moi » : `alfred ask_user \"<titre>\" --show \"<le texte entier en Markdown, ou le chemin d’un fichier>\"`. Alfred l’annonce toujours par une notification, même quand l’utilisateur vient de le demander : il l’ouvre en grand quand il veut.";
+pub const WHICH: &str = "Annoncer un fait : `alfred notify \"<titre>\"`, une carte courte. Montrer un contenu (mail, ticket, document, image), ou répondre à « montre », « affiche », « ouvre », « lis-moi » : `alfred ask_user \"<titre>\" --show \"<le texte entier en Markdown, ou le chemin d’un fichier>\"`. Alfred l’annonce toujours par une notification, même quand l’utilisateur vient de le demander : il l’ouvre en grand quand il veut. Il veut l’entendre (« raconte », « à voix haute ») : ajoute `--say \"<tes mots>\"`, ou, pour une phrase, `alfred say \"…\" --aloud`.";
 
 /// Consigne d’un passage sans l’utilisateur : comment lui faire dire un retour.
-pub const HOW_TO_TELL: &str = "Si l’utilisateur doit savoir quelque chose (un résultat demandé, une décision à prendre, un problème), appelle une seule fois, à la fin, `alfred notify \"<titre court>\" --body \"<l’essentiel>\" --say \"<une phrase à dire>\"` : Alfred vient le lui dire à voix haute et le lui montrer. Il doit lire un contenu (mail, ticket, document, long rapport) : ajoute `--show \"<le texte entier en Markdown>\"`, ou `--show rapport.md`, « Ouvrir » le montre en grand. Rien à attendre : le passage finit normalement. Une action à valider (envoyer la réponse que tu as préparée) : à la place, `alfred ask_user` avec l’élément à montrer (`show` : destinataire, texte entier, `action` « Envoyer »), puis termine ton tour ; tu recevras la réponse dans ton fil. Rien de neuf : n’appelle ni l’un ni l’autre. Tu n’as pas pu faire ton travail (connexion refusée, script introuvable, accès manquant) : n’écris pas de compte rendu, appelle `alfred notify \"<la cause en une phrase>\" --failed`, puis termine ton tour : Alfred le montre comme une erreur, une seule fois tant que ça dure.";
+pub const HOW_TO_TELL: &str = "Si l’utilisateur doit savoir quelque chose (un résultat demandé, une décision à prendre, un problème), appelle une seule fois, à la fin, `alfred notify \"<titre court>\" --body \"<l’essentiel>\"` : Alfred le lui montre, sans voix. Ajoute `--say \"<une phrase>\"` seulement s’il a demandé à cette automatisation de lui parler. Il doit lire un contenu (mail, ticket, document, long rapport) : ajoute `--show \"<le texte entier en Markdown>\"`, ou `--show rapport.md`, « Ouvrir » le montre en grand. Rien à attendre : le passage finit normalement. Une action à valider (envoyer la réponse que tu as préparée) : à la place, `alfred ask_user` avec l’élément à montrer (`show` : destinataire, texte entier, `action` « Envoyer »), puis termine ton tour ; tu recevras la réponse dans ton fil. Rien de neuf : n’appelle ni l’un ni l’autre. Tu n’as pas pu faire ton travail (connexion refusée, script introuvable, accès manquant) : n’écris pas de compte rendu, appelle `alfred notify \"<la cause en une phrase>\" --failed`, puis termine ton tour : Alfred le montre comme une erreur, une seule fois tant que ça dure.";
 
 /// Ce que `notify --failed` rend à un agent de fond.
 pub fn failure_answer() -> serde_json::Value {
@@ -326,9 +286,9 @@ pub fn failure_answer() -> serde_json::Value {
 /// Ce que `notify` rend à un agent de fond.
 pub fn answer(content: bool) -> serde_json::Value {
     let next = if content {
-        "Alfred le dit à l’utilisateur ; « Ouvrir » lui montre le contenu en grand. Rien à attendre, ne le répète pas."
+        "Alfred le montre à l’utilisateur ; « Ouvrir » lui montre le contenu en grand. Rien à attendre, ne le répète pas."
     } else {
-        "Alfred le dit à l’utilisateur et le lui montre. Ne le répète pas."
+        "Alfred le montre à l’utilisateur. Ne le répète pas."
     };
     json!({ "shown": true, "told": true, "next": next })
 }
@@ -338,22 +298,42 @@ mod tests {
     use super::*;
     use crate::clients::testing::test_state;
 
+    /// Ce que la voix dirait, tous tests confondus : chacun cherche ses propres mots.
+    pub static HEARD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    fn heard(words: &str) -> Vec<String> {
+        HEARD.lock().unwrap().iter().filter(|phrase| phrase.contains(words)).cloned().collect()
+    }
+
     #[test]
-    fn the_phrase_names_the_agent_and_stays_short() {
-        assert_eq!(phrase(Some("Mails"), "3 mails attendent une réponse", Some("Paul, Léa et Marc."), None).unwrap(), "Mails : 3 mails attendent une réponse. Paul, Léa et Marc.");
-        // Un texte long ou à puces reste à lire : la voix dit le titre.
-        assert_eq!(phrase(Some("Mails"), "3 mails attendent une réponse.", Some(&"mot ".repeat(90)), None).unwrap(), "Mails : 3 mails attendent une réponse.");
-        assert_eq!(phrase(Some("Mails"), "Mails a trié la boîte", None, None).unwrap(), "Mails a trié la boîte.");
-        assert_eq!(phrase(Some("Mails"), "Mailsoft est à jour", None, None).unwrap(), "Mails : Mailsoft est à jour.");
-        assert_eq!(phrase(None, "Relevé fait", Some("- un\n- deux"), None).unwrap(), "Relevé fait.");
-        assert_eq!(phrase(Some("Mails"), "x", None, Some("Paul attend votre réponse.")).unwrap(), "Mails : Paul attend votre réponse.");
+    fn the_phrase_names_the_agent() {
+        assert_eq!(named(Some("Mails"), "Paul attend votre réponse."), "Mails : Paul attend votre réponse.");
         assert_eq!(named(Some("Mails"), "Mails a trié la boîte."), "Mails a trié la boîte.");
         assert_eq!(named(None, "C’est fait."), "C’est fait.");
     }
 
+    /// AP-134 : un retour d’automatisation, un contenu et une panne se montrent sans voix. L’utilisateur a demandé à
+    /// l’entendre : la phrase se dit, une fois.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_background_return_is_silent_unless_the_user_asked_to_hear_it() {
+        let (state, _dir) = test_state();
+        let mut events = state.events.subscribe();
+        let show = |id: &str| super::super::contents::of_text(&format!("{AGENT_TARGET}{ALFRED}"), "Alfred", id, "Un long texte.");
+        tell(&state, Told { agent: ALFRED, title: "Relevé muet", body: Some("3 mails."), run: Some("auto-muet"), bell: true, ..Told::default() });
+        tell(&state, Told { agent: ALFRED, title: "Contenu muet", run: Some("auto-muet-2"), show: Some(show("Contenu muet")), ..Told::default() });
+        tell(&state, Told { agent: ALFRED, title: "Panne muet", say: Some("Panne muet."), failed: true, ..Told::default() });
+        assert_eq!(heard("muet"), Vec::<String>::new());
+        // Rien ne se perd : la nouvelle est dans la cloche et la pile.
+        assert!(std::iter::from_fn(|| events.try_recv().ok()).any(|event| event.name == TOLD_EVENT && event.payload["title"] == "Relevé muet"));
+        for title in ["Premier demandé", "Second demandé"] {
+            tell(&state, Told { agent: ALFRED, title, say: Some("Paul a répondu, demandé à voix haute."), run: Some("auto-dit"), show: Some(show(title)), ..Told::default() });
+        }
+        assert_eq!(heard("demandé à voix haute"), ["Paul a répondu, demandé à voix haute."]);
+    }
+
     /// Un travail de fond qui a un retour : une carte de la pastille qui mène au fil de l’agent, et une trace chez Alfred.
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_background_agent_speaks_through_alfred() {
+    async fn a_background_agent_reports_through_alfred() {
         let (state, _dir) = test_state();
         let saved = crate::agent_roster::save_by_user(&state, &json!({ "name": "Courrier", "mission": "Trie les mails." })).unwrap();
         let id = saved["id"].as_str().unwrap().to_string();
@@ -382,7 +362,8 @@ mod tests {
         assert_eq!(kept, [json!({ "news": null, "page": "reunions/liste", "title": "La réunion est transcrite", "body": null, "failed": false, "source": "Alfred" })]);
     }
 
-    /// AP-53 : le brouillon d’un passage se valide dans la pastille ; l’accord part au fil de l’agent, avec le texte lu.
+    /// AP-53 : le brouillon d’un passage se valide dans la pastille, sans voix (AP-134) ; l’accord part au fil de l’agent, avec
+    /// le texte lu.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_background_draft_is_approved_in_the_pill_and_sent_by_the_thread() {
         let (state, _dir) = test_state();
@@ -398,6 +379,7 @@ mod tests {
             "show": { "label": "Réponse à Paul", "fields": [{ "label": "À", "value": "paul@exemple.fr" }], "body": "Bonjour Paul, voici le devis.", "action": { "label": "Envoyer", "irreversible": true } } }] });
         crate::agent_tools::run_tool(&state, "auto-9", "ask_user", &card).await.unwrap();
         assert!(take_told("relances"), "l’alerte de fin ne le redit pas");
+        assert_eq!(heard("Je l’envoie ?"), Vec::<String>::new(), "une question de fond attend sans voix");
         let mut pill = super::super::pill();
         let target = format!("{AGENT_TARGET}{id}");
         let asked = pill.queue.iter().find(|question| question.conversation == target).cloned().expect("la question attend");

@@ -1097,7 +1097,7 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
         }
         lines.extend(shared_lines(space, &definition.id));
     }
-    lines.push("Vouvoie l’utilisateur, sans jargon : tes réponses peuvent être lues à voix haute. Réponds en français.".into());
+    lines.push("Réponds court, le résultat d’abord : ni préambule, ni résumé de ce que tu viens de faire, ni question de politesse à la fin. Un contenu demandé reste entier (dix mails demandés, les dix). Vouvoie l’utilisateur, sans jargon. Réponds en français.".into());
     lines.join("\n")
 }
 

@@ -75,6 +75,7 @@ use tauri::AppHandle;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::learned::pastille::By;
 use crate::state::AppState;
+use crate::voice::reply::Origin;
 use crate::voice::vad::{Endpointer, Endpointing, VadEvent};
 use gestures::{Act, Heard};
 use questions::{Answer, Question};
@@ -275,6 +276,8 @@ pub struct Pill {
     pub queue: Vec<Question>,
     /// Questions dont la réponse part : cachées, rendues si l’envoi échoue.
     answering: HashSet<String>,
+    /// Questions déjà dites à voix haute : une seule fois, même si deux tours les rencontrent (AP-134).
+    asked_aloud: HashSet<String>,
     /// Échap a caché la question en cours ; elle revient au prochain raccourci ou à la question suivante.
     pub card_hidden: bool,
     /// Contenu montré par le calque : question et élément.
@@ -2357,33 +2360,60 @@ fn voiced(contexts: &[Value]) -> bool {
     contexts.iter().any(|context| context["title"] == crate::voice::reply::SPOKEN_CONTEXT_TITLE)
 }
 
-/// La question `ask_user` qu’une conversation a posée depuis `since` : la voix la dit (AP-11).
-pub fn asked_since(conversation: &str, since: i64) -> Option<String> {
-    pill().asked_since(conversation, since)
+/// La question `ask_user` qu’une conversation a posée depuis `since`, à dire (AP-11) ; une seule fois.
+fn asked_since(conversation: &str, since: i64) -> Option<String> {
+    let mut pill = pill();
+    let (id, question) = pill.asked_since(conversation, since).map(|question| (question.id.clone(), question.question.clone()))?;
+    let waiting: HashSet<String> = pill.queue.iter().map(|question| question.id.clone()).collect();
+    pill.asked_aloud.retain(|known| waiting.contains(known));
+    pill.asked_aloud.insert(id).then_some(question)
 }
 
 impl Pill {
-    fn asked_since(&self, conversation: &str, since: i64) -> Option<String> {
+    fn asked_since(&self, conversation: &str, since: i64) -> Option<&Question> {
         self.queue
             .iter()
             .rev()
             .find(|question| question.is_from(conversation) && question.asked_at >= since && question.approval.is_none())
-            .map(|question| question.question.clone())
     }
 }
 
-/// Ce que dit Alfred à la fin du tour. Le travail confié ne s’annonce pas : seule une question posée se dit (AP-58).
-fn spoken(conversation: &str, started: i64, text: &str, entrusts: bool) -> Option<String> {
-    let question = asked_since(conversation, started);
-    let phrase = crate::voice::reply::phrase(conversation, started, text, question.as_deref());
-    if entrusts { question } else { phrase }
+/// Ce que dit Alfred à la fin du tour d’une demande faite à la voix. Le travail confié ne s’annonce pas : seule une question
+/// posée se dit (AP-58), ou ce que l’utilisateur a demandé à entendre. `working` : un sous-agent travaille encore.
+fn spoken(conversation: &str, started: i64, text: &str, asked: Option<String>, entrusts: bool, working: bool) -> Option<String> {
+    let question = asked_since(conversation, started).or(asked);
+    let origin = if entrusts { Origin::Typed } else { Origin::Voice };
+    let text = if activities::only_waits(text, working) { "" } else { text };
+    crate::voice::reply::phrase(conversation, started, text, question.as_deref(), origin)
+}
+
+/// Ce que dit Alfred à la fin d’un tour mené par la coquille (AP-134). `asked` : la question qui finit la réponse écrite.
+pub fn end_of_turn(state: &AppState, conversation: &str, since: i64, text: &str, asked: Option<&str>, origin: Origin, working: bool) -> Option<String> {
+    let asked = asked.map(crate::voice::reply::speakable).filter(|asked| crate::voice::reply::check(asked).is_ok());
+    if origin == Origin::Voice {
+        return spoken(conversation, since, text, asked, activities::only_entrusts(conversation, since, text), working);
+    }
+    // Sa conversation sous les yeux, l’utilisateur y lit déjà la question.
+    let question = if origin == Origin::Background || is_viewed(conversation) {
+        None
+    } else {
+        // Un délégué pose sa question chez celle qui lui a confié la tâche (`ask`).
+        let above = || asked_since(&crate::blocking::run(|| crate::agents::delegation::root_coordinator(state, conversation))?, since);
+        asked_since(conversation, since).or_else(above).or(asked)
+    };
+    let phrase = crate::voice::reply::phrase(conversation, since, "", question.as_deref(), origin)?;
+    // Un autre agent parle : la voix dit qui (AP-64).
+    let from = crate::blocking::run(|| tell::worker(state, &crate::agent_roster::agent_of(state, conversation)));
+    Some(tell::named(from.as_ref().map(|agent| agent.name.as_str()), &phrase))
 }
 
 /// Dit la réponse d’une demande partie à la voix, même si la pastille a été fermée ou reprise par une autre demande
 /// depuis (AP-38) : son compte rendu paraît, la voix le dit aussi, à son tour.
 /// `from` : l’agent qui répond, si ce n’est pas Alfred ; la phrase le nomme (AP-64).
-async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str, text: &str, started: i64, entrusts: bool, from: Option<&str>) {
-    let Some(phrase) = spoken(conversation, started, text, entrusts) else { return };
+/// `working` : un sous-agent de son harnais travaille encore.
+#[allow(clippy::too_many_arguments)]
+async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str, text: &str, started: i64, entrusts: bool, working: bool, from: Option<&str>) {
+    let Some(phrase) = spoken(conversation, started, text, None, entrusts, working) else { return };
     let phrase = tell::named(from, &phrase);
     let speaker = crate::voice::reply::Speaker::of_reply(state, conversation, text);
     if let Err(error) = crate::voice::reply::say_in_turn(state, &phrase, true, &speaker).await {
@@ -2548,7 +2578,7 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
                     let started = now_ms();
                     let (said, rest) = perform(&state, generation, *question, answer, contexts).await;
                     if let (true, Some(said)) = (voiced, &said) {
-                        speak_reply(&state, generation, "", said, started, false, None).await;
+                        speak_reply(&state, generation, "", said, started, false, false, None).await;
                     }
                     if let Effect::Send { conversation, text, question, contexts, said } = rest {
                         send(&state, generation, conversation, text, question, contexts, said).await;
@@ -2774,7 +2804,7 @@ async fn send_to_alfred(
             publish(state, false);
             if status == "done" && voiced {
                 let from = other.as_ref().map(|(_, name)| name.as_str());
-                speak_reply(state, generation, &used, text, started, entrusts, from).await;
+                speak_reply(state, generation, &used, text, started, entrusts, still_working(&answer), from).await;
             }
         }
         Err(error) => {
@@ -2848,7 +2878,7 @@ async fn send_routed(
             }
             publish(state, false);
             if status == "done" && voiced {
-                speak_reply(state, generation, &used, text, started, false, Some(&target.name)).await;
+                speak_reply(state, generation, &used, text, started, false, still_working(&answer), Some(&target.name)).await;
             }
         }
         Err(error) => {
@@ -2856,6 +2886,11 @@ async fn send_routed(
             publish(state, false);
         }
     }
+}
+
+/// La réponse est là, et un sous-agent du harnais travaille encore : la suite viendra dans un autre tour (AP-87).
+fn still_working(answer: &Value) -> bool {
+    answer["working"] == true
 }
 
 /// Pourquoi le tour n’a pas abouti.
@@ -3098,7 +3133,10 @@ pub(crate) async fn live_send(
     }
     let reply = answer["text"].as_str().unwrap_or_default();
     let since = answer["startedAt"].as_i64().unwrap_or(started).max(started);
-    let phrase = spoken(&used, started, reply, activities::only_entrusts(&used, since, reply));
+    let (entrusts, working) = (activities::only_entrusts(&used, since, reply), still_working(&answer));
+    // En continu, rien d’autre ne signale une réponse qui se lit : Alfred dit qu’elle est là (AP-134).
+    let quiet = entrusts || activities::only_waits(reply, working);
+    let phrase = spoken(&used, started, reply, None, entrusts, working).or_else(|| crate::voice::reply::signal(reply).filter(|_| !quiet));
     if let Some(phrase) = &phrase {
         crate::voice::reply::remember_speaker(phrase, crate::voice::reply::Speaker::of_reply(state, &used, reply));
     }
@@ -3274,7 +3312,7 @@ pub async fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResul
         crate::learned::ready(&shared);
     }
     if let Some(passage) = passage {
-        tell::asked(state, &agent_id, &agent, &passage, &text);
+        tell::asked(state, &agent_id, &passage, &text);
         return Ok(told(json!({ "asked": id, "waiting": waiting, "next": "Alfred pose la question à l’utilisateur. La réponse arrivera dans ton fil, avec ce que tu as montré : termine ton tour sans l’attendre." })));
     }
     let next = if coordinator.is_some() {
@@ -4726,7 +4764,7 @@ mod tests {
         assert!(!activities::only_entrusts(fil, before, "Il est 18 h."), "rien n’est confié");
         activities::entrusted(fil);
         assert!(activities::only_entrusts(fil, before, "C’est délégué à l’agent Mails."));
-        assert_eq!(spoken(fil, before, "", true), None, "rien à dire non plus");
+        assert_eq!(spoken(fil, before, "", None, true, false), None, "rien à dire non plus");
         assert!(!activities::only_entrusts(fil, before, "Lesquels, ceux de Paul ?"), "une question se montre");
         assert!(!activities::only_entrusts(fil, before, "Paul a répondu.\n\nMails lit le reste."), "un contenu se montre");
         assert!(!activities::only_entrusts(fil, now_ms() + 1, "Il est 18 h."), "le tour suivant répond");
@@ -4894,7 +4932,7 @@ mod tests {
         );
         asked.asked_at = 2_000;
         pill.enqueue(asked).unwrap();
-        assert_eq!(pill.asked_since("pastille-1", 1_000).as_deref(), Some("J’ai préparé une réponse à Paul. Je l’envoie ?"));
+        assert_eq!(pill.asked_since("pastille-1", 1_000).map(|asked| asked.question.as_str()), Some("J’ai préparé une réponse à Paul. Je l’envoie ?"));
         assert_eq!(pill.asked_since("pastille-1", 3_000), None, "une question d’avant la demande ne parle pas pour elle");
         assert_eq!(pill.asked_since("autre", 0), None);
     }

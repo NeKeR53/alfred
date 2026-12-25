@@ -355,8 +355,6 @@ export const frameServices: {
     shown: boolean,
     onAction: (action: { open?: string; document?: string; create?: true }) => void,
   ) => ReactNode;
-  /** Lit une notification à voix haute, si l’utilisateur l’a permis (Réglages › Voix). */
-  announce?: (text: string) => void;
 } = {};
 
 type PeerFrame = { kind: FrameIdentity["kind"]; deliver: (message: unknown) => void };
@@ -603,7 +601,6 @@ export async function handleFrameRequest(
         ...(actions.length ? { actions } : {}),
         ...(params.persistent ? { persistent: true } : {}),
       });
-      frameServices.announce?.(description ? `${title}. ${description}` : title);
       // Alfred en arrière-plan : la notification part aussi au système (Rust vérifie le focus des fenêtres).
       await notifySystem(title, description).catch(() => false);
       return null;

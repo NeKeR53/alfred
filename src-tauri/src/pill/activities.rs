@@ -898,9 +898,18 @@ pub fn entrusted(coordinator: &str) {
 /// « C’est confié à Mails » : la fin courte d’un tour commencé à `since` qui a confié le travail. L’utilisateur attend le
 /// résultat, pas cette annonce (AP-58) : elle ne se montre ni ne se dit. Une vraie réponse, longue, se garde.
 pub fn only_entrusts(conversation: &str, since: i64, text: &str) -> bool {
+    is_brief(text) && entrusted_at().lock().is_ok_and(|entrusted| entrusted.get(conversation).is_some_and(|at| *at >= since))
+}
+
+/// « Je cherche, je vous réponds dès que c’est prêt » : la fin courte d’un tour pendant qu’un sous-agent travaille encore
+/// (`working`). Elle se montre ; la voix attend le résultat (AP-134).
+pub fn only_waits(text: &str, working: bool) -> bool {
+    working && is_brief(text)
+}
+
+fn is_brief(text: &str) -> bool {
     let text = text.trim();
-    let short = text.chars().count() <= super::SHORT_REPLY && !text.contains('\n') && !text.ends_with('?');
-    short && entrusted_at().lock().is_ok_and(|entrusted| entrusted.get(conversation).is_some_and(|at| *at >= since))
+    text.chars().count() <= super::SHORT_REPLY && !text.contains('\n') && !text.ends_with('?')
 }
 
 /// Tâches déléguées en cours, par coordinatrice : (coordinatrice, finies, en tout).

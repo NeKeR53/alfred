@@ -35,7 +35,6 @@ export const pill = {
     call: "Je me tais : un appel est en cours",
     mic: "Je me tais : une autre app utilise le micro",
     sound: "Je me tais : du son sort des haut-parleurs",
-    quiet: "Je ne parle que si vous me parlez : « Ne pas déranger » est actif",
   },
   /** Les cartes de la pile (AP-130). */
   cards: {

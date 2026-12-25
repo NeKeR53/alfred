@@ -6,7 +6,6 @@
 import { create } from "zustand";
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { frameServices } from "../../shell/frameBridge";
 import { notify } from "../../shell/notifications";
 import {
   cancelListening,
@@ -15,7 +14,6 @@ import {
   setVoiceEnabled,
   setVoicePreferences,
   speak,
-  speakNotification,
   startListening,
   stopListening,
   stopSpeaking,
@@ -58,11 +56,6 @@ interface VoiceState {
   setEnabled: (enabled: boolean) => Promise<void>;
   /** Bloque ou permet la dictée, lit ou non les notifications ; une erreur est signalée. */
   setPreferences: (preferences: VoicePreferences) => Promise<void>;
-  /**
-   * Lit une notification si l’utilisateur l’a demandé (voix active, lecture des notifications permise), sans
-   * couper une lecture ni une dictée en cours.
-   */
-  announce: (text: string) => Promise<void>;
 }
 
 function message(error: unknown): string {
@@ -202,20 +195,4 @@ export const useVoice = create<VoiceState>((set, get) => ({
       notify({ title: messages().voice.errors.notChanged, description: message(error), tone: "error" });
     }
   },
-
-  async announce(text) {
-    if (!text.trim()) return;
-    // Le réglage peut n’avoir jamais été lu (page Agent pas encore ouverte).
-    const status = get().status ?? (await get().refresh());
-    const { speaking, dictation } = get();
-    if (!status?.enabled || !status.readNotifications || speaking || dictation !== "idle") return;
-    bindVoiceEvents();
-    try {
-      await speakNotification(text);
-    } catch (error) {
-      notify({ title: messages().voice.errors.reading, description: message(error), tone: "error" });
-    }
-  },
 }));
-
-frameServices.announce = (text) => void useVoice.getState().announce(text);

@@ -1313,10 +1313,10 @@ fn answer_of(full: &str) -> (String, bool) {
 /// son statut : le rapport est ignoré (`ignored`) et la coordinatrice n’est pas relancée.
 pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppResult<Value> {
     let db = open(&state.space()?)?;
-    type Row = (String, String, String, String, Option<String>, Option<String>, Option<String>);
-    let (coordinator, key, cwd, current, module, agent, passage): Row = db
-        .query_row("SELECT coordinator, key, cwd, status, module, agent, passage FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?))
+    type Row = (String, String, String, String, Option<String>, Option<String>, Option<String>, i64);
+    let (coordinator, key, cwd, current, module, agent, passage, since): Row = db
+        .query_row("SELECT coordinator, key, cwd, status, module, agent, passage, created_at FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?))
         })
         .optional()?
         .ok_or_else(|| AppError::new("Cette tâche n’existe pas."))?;
@@ -1383,7 +1383,8 @@ pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppRe
     if passage.is_some() {
         return Ok(json!({ "coordinator": coordinator, "status": status }));
     }
-    Ok(json!({ "coordinator": coordinator, "message": message, "status": status }))
+    // `since` : la coquille retrouve la demande qui a confié la tâche, dite ou écrite (AP-134).
+    Ok(json!({ "coordinator": coordinator, "message": message, "status": status, "since": since }))
 }
 
 /// Les tâches en attente d’une coordinatrice : prêtes quand toutes leurs dépendances ont réussi, annulées dès que

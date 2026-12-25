@@ -20,7 +20,7 @@ import { windowOwned } from "../../lib/windowOwned";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
 import { stopEntrusted } from "../agent/delegation";
-import { lastAssistantText, PILL_TURN } from "../agent/model";
+import { hasNativeAgent, lastAssistantText, PILL_TURN } from "../agent/model";
 import { useAgents, waitForTurn } from "../agent/store";
 import { ensureThread, openThread } from "../agent/threadActions";
 import { noteUserWords } from "../agent/userWords";
@@ -49,6 +49,8 @@ export interface PillAgentAnswer {
   text: string;
   /** Début du tour qui a répondu : le cœur sait si ce tour n’a fait que confier le travail (AP-58). */
   startedAt?: number;
+  /** Un sous-agent du harnais travaille encore : la voix attend le résultat (AP-134). */
+  working?: boolean;
   error?: string;
 }
 
@@ -124,6 +126,7 @@ export async function runPillRequest(request: PillAgentRequest): Promise<PillAge
     status,
     text: lastAssistantText(turn),
     startedAt: turn.startedAt,
+    ...(hasNativeAgent(useAgents.getState().runtime[id]) ? { working: true } : {}),
     ...(turn.error ? { error: turn.error } : {}),
   };
 }

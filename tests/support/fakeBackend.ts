@@ -569,8 +569,8 @@ export class FakeBackend {
     },
     "voice.speak.stop": () => null,
     "voice.hush": () => null,
-    // Réponse à une demande dictée (AP-11, `voice/reply.rs`) : la phrase de `say`, ou un filet simplifié — le premier
-    // paragraphe en prose courte, sinon « J’ai répondu dans la conversation. ». Le vrai filet est testé côté Rust.
+    // Fin d’un tour (AP-134, `voice/reply.rs`). Demande dite : la phrase de `say`, ou un filet simplifié, le premier
+    // paragraphe en prose courte. Demande écrite : la question seulement. Le vrai choix est testé côté Rust.
     "voice.reply.speak": (args) => {
       if (this.voice.replyHang) return new Promise(() => undefined);
       const first =
@@ -579,8 +579,11 @@ export class FakeBackend {
           .split(/\n\s*\n/)[0]
           ?.trim() ?? "";
       const prose = first.length > 0 && first.length <= 200 && !/^[`|>#*-]/.test(first) && !first.endsWith(":");
-      const phrase = this.voice.said ?? (prose ? first.replaceAll("**", "") : "J’ai répondu dans la conversation.");
+      const answer = this.voice.said ?? (prose ? first.replaceAll("**", "") : null);
+      const question = args.origin === "background" ? null : ((args.question as string | undefined) ?? null);
+      const phrase = args.origin === "voice" ? (question ?? answer) : question;
       this.voice.said = null;
+      if (!phrase) return { phrase: null, spoken: false };
       if (this.voice.readReplies) this.voice.spoken.push(phrase);
       return { phrase, spoken: this.voice.readReplies };
     },

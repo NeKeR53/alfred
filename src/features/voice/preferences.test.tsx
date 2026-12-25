@@ -14,16 +14,15 @@ vi.hoisted(() => {
   HTMLElement.prototype.hidePopover ??= () => {};
 });
 
-import { invoke, onNativeEvent } from "../../lib/native";
-import { frameServices } from "../../shell/frameBridge";
+import { invoke, notifySystem, onNativeEvent } from "../../lib/native";
+import { type FrameIdentity, handleFrameRequest } from "../../shell/frameBridge";
+import { useNotifications } from "../../shell/notifications";
 import { renderSections, renderWithSocle } from "../space/sections.test-helper";
 import { DictationButton } from "./DictationButton";
 import { useListensTab } from "./ListensTab";
-import { useSpeaksTab } from "./SpeaksTab";
 import { useVoice } from "./store";
 
 let preferences: { dictation: boolean; readNotifications: boolean };
-const spoken: string[] = [];
 const status = () => ({
   configured: true,
   listenError: null,
@@ -37,9 +36,9 @@ const status = () => ({
 
 beforeEach(() => {
   preferences = { dictation: true, readNotifications: false };
-  spoken.length = 0;
   useVoice.setState({ status: undefined, dictation: "idle", partial: "", speaking: false });
   vi.mocked(onNativeEvent).mockReturnValue(() => undefined);
+  vi.mocked(notifySystem).mockResolvedValue(true);
   vi.mocked(invoke).mockImplementation(async (command, args = {}) => {
     if (command === "voice.status") return status();
     if (command === "voice.settings.get") return { ...status(), language: "fr", ttsBackend: "qwen", voice: "" };
@@ -50,10 +49,6 @@ beforeEach(() => {
     if (command === "voice.preferences.set") {
       preferences = { ...preferences, ...(args as Partial<typeof preferences>) };
       return status();
-    }
-    if (command === "voice.speak") {
-      spoken.push(String((args as { text: string }).text));
-      return { interrupted: false };
     }
     throw new Error(`Commande inattendue : ${command}`);
   });
@@ -71,20 +66,12 @@ it("bloquer la dictée retire le micro, sans couper la voix", async () => {
   expect(screen.getByRole("switch", { name: "Dictée" })).not.toBeChecked();
 });
 
-it("les notifications ne sont lues que si l’utilisateur l’a permis", async () => {
-  await frameServices.announce?.("Essai. Bonjour");
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(spoken).toEqual([]);
-
-  const user = userEvent.setup();
-  renderSections(useSpeaksTab, "Voix");
-  await user.click(await screen.findByRole("switch", { name: "quand une notification arrive" }));
-  expect(invoke).toHaveBeenCalledWith("voice.preferences.set", { readNotifications: true });
-  await useVoice.getState().announce("Essai. Bonjour");
-  expect(spoken).toEqual(["Essai. Bonjour"]);
-
-  // Pendant une autre lecture, la notification n’est pas lue.
-  useVoice.setState({ speaking: true });
-  await useVoice.getState().announce("Autre");
-  expect(spoken).toEqual(["Essai. Bonjour"]);
+it("une notification se montre et ne se lit pas, même avec l’ancien réglage allumé (AP-134)", async () => {
+  preferences = { ...preferences, readNotifications: true };
+  await useVoice.getState().refresh();
+  useNotifications.setState({ items: [], toasts: [] });
+  const page = { module: "essai", kind: "page", reference: "essai/page", instance: "p1" } as FrameIdentity;
+  await handleFrameRequest(page, "shell.notify", { title: "Essai", description: "Bonjour" });
+  expect(useNotifications.getState().items).toMatchObject([{ title: "Essai", description: "Bonjour" }]);
+  expect(vi.mocked(invoke).mock.calls.filter(([command]) => command.startsWith("voice.speak"))).toEqual([]);
 });

@@ -27,12 +27,13 @@ it("Alfred ne dit que l’utile d’une réponse à une demande dictée, jamais 
   expect(replies(backend)[0]?.args).toMatchObject({
     text: "La page **recettes/recettes** est prête.",
     since: expect.any(Number),
+    origin: "voice",
   });
 
   // Une demande tapée n’est pas lue, et ne part pas avec la consigne vocale.
   await type(backend, user, "Et une page pour les courses");
   expect(JSON.stringify(userMessages(backend)[1])).not.toContain("Demande vocale");
   await finishTurn(user);
-  expect(replies(backend)).toHaveLength(1);
+  await waitFor(() => expect(replies(backend).map((call) => call.args?.origin)).toEqual(["voice", "typed"]));
   expect(backend.voice.spoken).toHaveLength(1);
 });

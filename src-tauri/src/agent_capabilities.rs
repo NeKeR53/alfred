@@ -175,13 +175,13 @@ fn own_tools() -> Vec<Value> {
         ),
         tool(
             "notify",
-            &format!("Prévient l’utilisateur d’un fait (une tâche finie, une alerte) par une carte courte, et par le système quand Alfred est caché. {} Une annonce qui a un contenu à lire le joint dans `show` : « Ouvrir » le montre en grand. Dans un passage d’automatisation, Alfred vient le dire à voix haute et le montrer. Une question passe par `ask_user`. Dans un script : `await api.alfred.notify({{ title, body, show }})`.", crate::pill::tell::WHICH),
+            &format!("Prévient l’utilisateur d’un fait (une tâche finie, une alerte) par une carte courte, et par le système quand Alfred est caché. {} Une annonce qui a un contenu à lire le joint dans `show` : « Ouvrir » le montre en grand. Sans voix, sauf avec `say`. Une question passe par `ask_user`. Dans un script : `await api.alfred.notify({{ title, body, show }})`.", crate::pill::tell::WHICH),
             json!({
                 "title": { "type": "string", "description": "Titre court (120 caractères au plus)." },
                 "body": { "type": "string", "description": "Détail en une ou deux phrases. Trop long pour une carte, il se lit en grand par « Ouvrir »." },
                 "show": { "oneOf": [{ "type": "string" }, { "type": "object" }, { "type": "array" }], "description": "Le contenu que « Ouvrir » montre en grand, comme `show` de `ask_user` : le texte entier en Markdown, le chemin d’un fichier `.md` ou d’une image, ou `{ label, caption, fields, body, image }` ; une liste en montre plusieurs." },
                 "openNow": { "type": "boolean", "description": "Sans effet : une annonce ne couvre jamais l’écran, « Ouvrir » montre `show` en grand." },
-                "say": { "type": "string", "maxLength": crate::voice::reply::MAX_SPOKEN, "description": "Dans un passage : la phrase qu’Alfred dit, sans lien ni liste. Omise : le titre et le détail, s’ils sont courts." },
+                "say": { "type": "string", "maxLength": crate::voice::reply::MAX_SPOKEN, "description": "Seulement si l’utilisateur a demandé à l’entendre à voix haute : la phrase qu’Alfred dit, sans lien ni liste. Omise : Alfred montre sans parler." },
                 "tone": { "enum": ["info", "success", "warning", "error"], "description": "`info` par défaut." },
                 "failed": { "type": "boolean", "description": "Tu n’as pas pu faire ton travail ; `title` dit la cause. Dans un passage, il est noté en échec et montré comme une erreur, sans voix. Jamais pour une mauvaise nouvelle trouvée en travaillant." },
             }),
@@ -680,7 +680,7 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
     let target = if passage.is_some() { format!("{}{agent}", crate::pill::tell::AGENT_TARGET) } else { conversation.to_string() };
     let show = if shows { Some(crate::pill::contents::of_shows(state, &target, &source, &title, args)?) } else { None };
     let say = opt_arg::<String>(args, "say")?.map(|say| crate::voice::reply::check(&say)).transpose()?;
-    // Un travail de fond ne parle pas à l’utilisateur : Alfred vient le dire et le montrer (AP-51).
+    // Un travail de fond ne parle pas à l’utilisateur : Alfred vient le montrer (AP-51), et le dit s’il l’a demandé (AP-134).
     if let Some(passage) = passage {
         // Le travail n’a pas pu se faire : le passage échoue avec cette cause, et l’alerte d’échec la montre (AP-63).
         if failed {
@@ -703,6 +703,10 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
             },
         );
         return Ok(crate::pill::tell::answer(content.is_some()));
+    }
+    // « Préviens-moi à voix haute » : la phrase se dit à la fin du tour.
+    if let Some(say) = say.filter(|_| !failed) {
+        crate::voice::reply::say_at_the_end(conversation, say);
     }
     // Un contenu : « Ouvrir » le montre en grand (AP-113).
     let content = crate::pill::tell::announce(state, conversation, &source, &title, body.as_deref(), show);

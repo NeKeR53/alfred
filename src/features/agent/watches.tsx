@@ -11,6 +11,7 @@ import { intlLocale } from "../../i18n/format";
 import { Stack } from "../../kit";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
+import { WATCH_TURN } from "./model";
 import { useAgents } from "./store";
 
 export interface AgentWatch {
@@ -44,7 +45,7 @@ function deliverWatches(): Promise<void> {
           .send(
             watch.conversation,
             { text: watch.message ?? "", attachments: [], contexts: [] },
-            { messageId: `watch:${watch.id}` },
+            { messageId: `${WATCH_TURN}${watch.id}` },
           );
         await invoke("agents.watches.delivered", { id: watch.id });
       }

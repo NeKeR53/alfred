@@ -557,6 +557,8 @@ pas lire toute la réponse oralement. »
 Avant : la page Agent lisait toute la réponse d’une demande dictée, au fil de l’eau (`liveReading.ts`), brouillons et
 listes compris ; la pastille ne parlait pas.
 
+*Modifié par AP-134 : « J’ai répondu dans la conversation. » ne se dit plus que dans la conversation à la voix.*
+
 - On parle à Alfred (pastille ou dictée de la page Agent) : il répond à voix haute. On tape : il ne parle pas
   (réglable pour la pastille).
 - La phrase dite est distincte du texte affiché. L’agent la donne par l’outil `say` : une ou deux phrases, 200
@@ -1636,7 +1638,7 @@ Causes trouvées dans le code, et corrections :
 - **Page Agent, message suivant dans la file ou glissé dans la réponse** : la réponse dictée n’était pas dite. Elle
   l’est, et la suite d’une réponse dictée garde la voix.
 - **Pastille, message glissé dans sa réponse** : la pastille attendait un tour déjà clos, jusqu’à une heure.
-- **Notification lue à voix haute** : elle pouvait couper la réponse. Le cœur la tait si Alfred parle, si le micro est
+- **Notification lue à voix haute** (retirée par AP-134) : elle pouvait couper la réponse. Le cœur la tait si Alfred parle, si le micro est
   ouvert, pendant une conversation vocale ou une réunion.
 - Deux réponses ne se coupent plus : elles se suivent (`reply::say_in_turn`), après la fin d’une dictée ou d’une réunion.
 
@@ -1835,16 +1837,18 @@ clic. Maquette A choisie. Modifie AP-36 et AP-39. Composants de socle-ui 7.1.1 (
 ### AP-51. Alfred vient dire et montrer les retours de fond
 
 Demande (2026-12-21) : « il a fait le relevé de mails, mais Alfred n’en rend pas compte ; j’ai juste une notification
-Windows » ; « je veux qu’Alfred me parle pour me rendre compte ». Modifie AP-21 et A-32.
+Windows » ; « je veux qu’Alfred me parle pour me rendre compte ». Modifie AP-21 et A-32. Modifié par AP-134 : ces retours
+se montrent, et ne se disent que si l’utilisateur l’a demandé.
 
-- **Un travail de fond ne parle pas à l’utilisateur.** Il appelle `alfred notify` une fois, à la fin, avec une phrase à
-  dire (`--say`). Rien de neuf : il ne dit rien.
-- **Alfred** le dit à voix haute, à son tour : jamais par-dessus une réunion ou une dictée. Il le montre dans une carte de
-  la pastille, en nommant l’agent ; « Ouvrir » mène au fil. Une trace reste dans le fil d’Alfred (`pill/tell.rs`).
+- **Un travail de fond ne parle pas à l’utilisateur.** Il appelle `alfred notify` une fois, à la fin. Rien de neuf : il
+  n’appelle rien.
+- **Alfred** le montre dans une carte de la pastille, en nommant l’agent ; « Ouvrir » mène au fil. Une trace reste dans le
+  fil d’Alfred (`pill/tell.rs`). Il le dit seulement si l’utilisateur a demandé à l’entendre (`--say`), à son tour :
+  jamais par-dessus une réunion ou une dictée.
 - **Automatisation sans agent.** `shell.notify` suit le même chemin, au nom de son responsable.
-- **Échec.** Alfred dit le premier échec, pas les suivants tant qu’il n’est pas vu. « Me prévenir quand elle agit » : dit
-  aussi, sauf si le passage a déjà parlé.
-- **Tâche confiée par Alfred.** Son retour est dit à voix haute, même demandée au clavier.
+- **Échec.** Alfred montre le premier échec, pas les suivants tant qu’il n’est pas vu. « Me prévenir quand elle agit » :
+  montré aussi, sauf si le passage a déjà prévenu.
+- **Tâche confiée par Alfred.** Son retour se dit si elle a été demandée à la voix. Demandée au clavier, il se lit.
 - **Plus de notification du système** pour ces retours. La notification d’Alfred reste dans la cloche.
 
 ### AP-52. L’icône du métier
@@ -1868,7 +1872,7 @@ conversation, AP-3 à AP-5 le faisaient déjà. Pendant une automatisation, l’
 
 - **Pendant un passage**, `alfred ask_user` est permis pour une action à valider. L’élément porte le contenu entier
   (`show`) et son action. Le passage finit sans attendre.
-- **Alfred** dit la question à voix haute et montre la carte, au nom de l’agent. « Montre-moi » affiche le brouillon :
+- **Alfred** montre la carte, au nom de l’agent, sans la dire (AP-134). « Montre-moi » affiche le brouillon :
   Envoyer (annulable 5 s), Modifier, Annuler ; ou à la voix.
 - **La réponse** va dans le fil de l’agent (`agent:<id>`), avec le contenu montré : le fil envoie exactement ce que
   l’utilisateur a lu. « Modifier » lui fait préparer une nouvelle version, puis reposer la question.
@@ -2047,7 +2051,7 @@ s’écrit dans le fil d’Alfred, dépliée : qui parle, « vous, à voix haute
 mails » », « Page « Ventes » », « Notification », « Réponse dite en réunion »).
 
 - Tous les chemins passent par là : réponse de la pastille, retour d’un travail de fond, page Agent, conversation vocale,
-  réunion, notification lue, page ou fonction d’un module. Les commandes `voice.stream.*`, sans appelant, sont retirées.
+  réunion, page ou fonction d’un module. Les commandes `voice.stream.*`, sans appelant, sont retirées.
 - Seule exception : la phrase déjà lisible dans la réponse écrite d’Alfred, dans son fil, ne s’y répète pas.
 - Une phrase préparée mais non dite (appel en cours, voix éteinte) ne laisse pas de trace de voix.
 - L’information d’un agent à Alfred dit aussi l’automatisation d’où elle vient (colonne `source` des traces).
@@ -2182,7 +2186,8 @@ demandée à la voix. Modifie AP-62.
 ### AP-89. La pastille montre pourquoi Alfred se tait
 
 Demande (2026-12-22) : une petite icône dans la barre de la pastille montre que la voix d’Alfred est coupée. Au survol ou
-au clic, une phrase courte dit la raison. L’icône disparaît avec la raison. Complète AP-72.
+au clic, une phrase courte dit la raison. L’icône disparaît avec la raison. Complète AP-72. Le silence normal d’AP-134 ne la
+montre pas : elle parle d’une réponse attendue à la voix et retenue.
 
 - **Trois raisons**, dans cet ordre : un appel (une même autre application prend le micro et joue du son), le micro ouvert
   par une autre application, du son qui sort des haut-parleurs. Phrases : « Je me tais : un appel est en cours », « Je me
@@ -2374,7 +2379,8 @@ en acceptant de perdre le choix du modèle par tâche. Remplace le worker d’AP
   session, qui tue ses sous-agents. Une session n’est plus fermée après dix minutes de repos tant qu’un sous-agent travaille.
 - **Résultat tardif.** Claude Code et OpenCode relancent la conversation quand un sous-agent finit après la réponse. Codex
   ne le fait pas : le cœur ouvre ce tour, avec les résultats marqués comme des données (`wake`). L’interface montre cette
-  réponse dans un tour à elle (`WORKER_TURN`), à voix haute dans le fil d’Alfred. Avant, elle la jetait.
+  réponse dans un tour à elle (`WORKER_TURN`). Elle se dit seulement si le travail a été demandé à la voix (AP-134). Avant,
+  elle la jetait.
 - **Petite tâche d’Alfred.** Ses six appels ne comptent pas pendant qu’un sous-agent travaille (`workers_of`) : le sous-agent
   porte le jeton de la conversation, le cœur ne sait pas qui appelle.
 - **Voir les tâches de fond.** Le panneau de droite les montre, sous-agents compris, avec ce que fait chacun
@@ -3786,6 +3792,45 @@ Demande d’Alexandre du 2026-12-24 : « Oui, la mémoire de base doit être act
   pour Claude Code, Codex et OpenCode. Rien n’est refusé à l’agent : `saved: false` est une réponse, avec un `hint`.
 - **Aucune dépense cachée** : ni téléchargement, ni service en ligne tant que l’utilisateur n’a pas choisi le modèle de la mémoire.
 
+### AP-134. Alfred parle seulement si c’est nécessaire
+
+Demande d’Alexandre du 2026-12-25 : « il est un peu trop bavard... j’aimerais qu’il me parle que si nécessaire ». Modifie AP-11,
+AP-51, AP-53, AP-66 et AP-89.
+
+- **Trois cas où il parle.** L’utilisateur lui a parlé : le résultat, une fois, même s’il vient plus tard. Une question bloque un
+  travail que l’utilisateur a demandé. L’utilisateur a demandé à entendre quelque chose (« lis-moi », « préviens-moi à voix haute »).
+- **Le reste se voit** : la barre, la pile (AP-130), le fil. Rien ne se perd. Ce silence ne montre pas l’icône d’AP-89.
+- **Une seule décision**, à la fin de chaque tour (`voice/reply.rs`, `phrase`), selon l’origine de la demande : `voice`, `typed` ou
+  `background`. Elle vient de ce qui existait : la consigne « Demande vocale » jointe à une demande dite. Un travail confié, un
+  worker et leurs retours suivent la demande qui les a lancés, pas la dernière écrite.
+
+| Prise de parole | Sort |
+| --- | --- |
+| Réponse à une demande dite (pastille, page Agent) | Dite : la phrase de `alfred say`, sinon le premier paragraphe court |
+| Retour d’une mission ou d’un worker demandé à la voix | Dit une fois |
+| Question qui bloque un travail demandé (voix ou clavier) | Dite une fois ; au clavier, muette si la conversation est à l’écran |
+| `alfred say --aloud`, `alfred notify --say` | Dits : l’utilisateur a demandé à entendre |
+| Récit (AP-129), conversation à la voix, « Dire » en réunion, essai d’une voix | Dits, sans changement |
+| `voice.speak` d’une page ou d’une fonction | Dit : appel explicite du module |
+| Demande tapée dans la pastille | Muette, sauf « Et quand j’écris dans la pastille » |
+| Demande tapée dans la page Agent, et ses retours | Muets |
+| Retour d’une automatisation, contenu de fond, « Me prévenir quand elle agit » | Muets, montrés |
+| Question d’un passage d’automatisation | Muette, la carte se montre |
+| Échec d’un travail de fond | Muet, montré |
+| Notification d’un module (`shell.notify`) | Muette, même avec « Lire les notifications » allumé |
+| Telegram, messages entre agents, suivis | Muets |
+| « Je m’en occupe », « je confie à… », attente d’un worker | Muets |
+| « J’ai répondu dans la conversation. », « J’ai préparé une réponse… » | Muets, sauf dans la conversation à la voix, où rien d’autre ne signale la réponse |
+
+- **Deux phrases pour la même chose** : la question seule se dit si elle contient déjà la phrase de `say`.
+- **Les textes aussi.** Consigne d’Alfred et des agents : court, le résultat d’abord, ni préambule, ni récapitulatif, ni politesse
+  finale. Un contenu demandé reste entier. Même consigne pour Claude Code, Codex et OpenCode. Rien n’est refusé ni coupé.
+- **Aucun réglage à toucher.** « Lire les notifications » reste enregistré et n’a plus d’effet : à retirer de l’écran, si Alexandre
+  l’accepte.
+- **Limites.** Une question de plus de 200 caractères ne se dit pas. Une automatisation dont la consigne porte déjà `--say` parle
+  encore.
+- **Non vérifié** : la vraie voix, un vrai harnais, Windows.
+
 ### AP-132. Une clé du coffre appartient à un skill
 
 Demande d’Alexandre du 2026-12-24 : « Dans la partie code mode on pourrait utiliser le coffre pour injecter des clés, mais
@@ -3914,6 +3959,7 @@ Limites, à dire telles quelles :
 91. AP-130 : les notifications sont une pile, avec un seul compte.
 92. AP-131 : la mémoire est activée pour tout le monde.
 93. AP-132 : une clé du coffre appartient à un skill, et n’entre que dans ses commandes.
+95. AP-134 : Alfred parle seulement si c’est nécessaire.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

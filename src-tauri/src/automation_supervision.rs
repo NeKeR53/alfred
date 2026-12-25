@@ -411,7 +411,7 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
     }
     let key = space_key(space);
     let alert = |kind: &str, error: Option<&str>| alert(state, automation, &report, kind, error);
-    // Alfred dit une action (AP-51), sauf si le passage a déjà parlé. Il montre un échec sans le dire, une fois tant qu’il
+    // Alfred montre une action, sauf si le passage a déjà donné sa nouvelle ; et un échec, une fois tant qu’il
     // dure (AP-63) : le compteur de l’agent et l’Historique gardent les suivants.
     let spoke = [Some(automation.id.as_str()), report.value["conversation"].as_str()]
         .into_iter()

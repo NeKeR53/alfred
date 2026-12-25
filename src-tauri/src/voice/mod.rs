@@ -963,15 +963,6 @@ pub async fn handle(
         "voice.listen.start" => listen_start(state, AGENT_OWNER).await,
         "voice.listen.stop" => listen_stop(state, AGENT_OWNER).await,
         "voice.listen.cancel" => listen_cancel(state, AGENT_OWNER).await,
-        // Notification lue à voix haute : jamais par-dessus une réponse d’Alfred (AP-38), ni pendant un appel (AP-62).
-        "voice.speak" if args["notification"] == true && (reply::yields_notification() || reply::silenced(false).await) => Ok(json!({ "interrupted": false })),
-        "voice.speak" if args["notification"] == true => match arg::<String>(args, "text") {
-            Ok(text) => {
-                let speaker = reply::Speaker { source: Some(crate::i18n::tr("Notification")), ..Default::default() };
-                reply::until_a_call(speak(state, &text, &speaker)).await.unwrap_or_else(|| Ok(json!({ "interrupted": true })))
-            }
-            Err(error) => Err(error),
-        },
         // L’essai d’une voix, lancé par l’utilisateur dans les Réglages : il se fait toujours entendre.
         "voice.speak" => match arg::<String>(args, "text") {
             Ok(text) => speak(state, &text, &reply::Speaker::default()).await,
@@ -983,7 +974,7 @@ pub async fn handle(
             reply::hush().await;
             Ok(Value::Null)
         }
-        // Réponse à une demande dictée : seulement l’utile (AP-11, `reply.rs`).
+        // Fin d’un tour : ce qui se dit, ou rien (AP-134, `reply.rs`).
         "voice.reply.speak" => reply::speak_turn(state, args).await,
         "frame.voice.listen.start" => match page_owner(state, args, true).await {
             Ok(who) => listen_start(state, &who).await,

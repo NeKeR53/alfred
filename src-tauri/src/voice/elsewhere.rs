@@ -36,7 +36,8 @@ pub struct Elsewhere {
     pub quiet: bool,
 }
 
-/// Pourquoi la voix d’Alfred est coupée, pour l’écran (AP-89).
+/// Pourquoi une réponse attendue à la voix ne se dirait pas, pour l’écran (AP-89). « Ne pas déranger » n’en est pas une :
+/// elle se dit quand même (AP-134).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Hush {
@@ -46,8 +47,6 @@ pub enum Hush {
     Mic,
     /// Du son sort des haut-parleurs.
     Sound,
-    /// « Ne pas déranger » : Alfred ne parle que si on lui parle.
-    Quiet,
 }
 
 impl Elsewhere {
@@ -64,8 +63,6 @@ impl Elsewhere {
             Some(Hush::Mic)
         } else if self.sound {
             Some(Hush::Sound)
-        } else if self.quiet {
-            Some(Hush::Quiet)
         } else {
             None
         }
