@@ -3272,7 +3272,10 @@ pub(crate) fn shown_bytes(query: &str, range: Option<&str>) -> tauri::http::Resp
 pub async fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     // `show` seul devient un élément, avant toute lecture : son `action.run` se prépare comme les autres.
     let cwd = crate::agents::session::cwd_of(state, conversation).map(std::path::PathBuf::from);
-    let args = &questions::spread(&crate::blocking::run(|| files::opened(args, cwd.as_deref())));
+    let given = crate::blocking::run(|| files::opened(args, cwd.as_deref()));
+    let args = &questions::spread(&given);
+    // Des éléments et des choix : `spread` a fait des choix des boutons.
+    let buttons = given["choices"].as_array().is_some_and(|choices| !choices.is_empty()) && args["choices"].is_null();
     let ignored = questions::unknown(args);
     let agent_id = crate::agent_roster::agent_of(state, conversation);
     let agent = crate::agent_roster::find(state, &agent_id)
@@ -3295,6 +3298,9 @@ pub async fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResul
             answer["prepared"] = json!("Alfred lancera l’action dès l’accord, une seule fois ; ton fil en gardera la trace. Ne la fais pas toi-même.");
         }
         let mut hints = Vec::new();
+        if buttons {
+            hints.push("Avec des éléments, les choix sont montrés en boutons ; la `description` d’un choix n’est pas affichée sur un bouton.".to_string());
+        }
         if !unready.is_empty() {
             hints.push(format!("Action non préparée : {} La question est posée quand même ; après la réponse « Accord : … », fais-le toi-même.", unready.join(" ")));
         }

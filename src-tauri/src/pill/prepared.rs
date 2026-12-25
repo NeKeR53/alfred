@@ -525,6 +525,23 @@ const note = () => fs.appendFileSync(path.join(__dirname, "log"), JSON.stringify
         assert!(!state.data_dir.join("cache").join(format!("envoi-{}.txt", question.id)).exists(), "le corps ne reste pas sur le disque");
     }
 
+    /// Des éléments et des choix : le choix devient un bouton, garde son action, et l’appui la lance une fois.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_choice_next_to_an_item_runs_once_as_a_button() {
+        let (state, _dir, bin) = mailer("mailchoix", "note();");
+        let mut args = draft(Value::Null, false);
+        args["items"][0]["show"].as_object_mut().unwrap().remove("action");
+        args["choices"] = json!([{ "label": "Envoyer", "run": mail("mailchoix") }, "Plus tard"]);
+        let (question, told) = asked(&state, "mailchoix", &args).await;
+        assert!(told["prepared"].is_string() && told["hint"].as_str().unwrap().contains("en boutons"), "{told}");
+        let press = Answer::Action { id: "1".into(), item: None };
+        let ((_, rest), seen) = with_shell(&state, perform(&state, 0, question.clone(), press.clone(), vec![])).await;
+        assert_eq!(rest, Effect::None);
+        assert!(seen[0]["text"].as_str().unwrap().contains("« Envoyer »"), "{}", seen[0]);
+        assert_eq!(run(&state, &question, &press).await, Outcome::Already);
+        assert_eq!(sent(&bin).len(), 1);
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn two_yeses_at_once_send_one_mail() {
         let (state, _dir, bin) = mailer("mailduo", "setTimeout(note, 300);");

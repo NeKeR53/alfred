@@ -222,6 +222,13 @@ async fn refuses_nothing(conversation: &'static str) {
         }
     }
 
+    // Des éléments et des choix ensemble : la question est posée, les choix en boutons.
+    let both = json!({ "question": "Envoyer ?", "items": [{ "title": "Mail de Paul" }], "choices": ["Oui", "Non"] });
+    match crate::agent_tools::run_tool(&state, conversation, "ask_user", &both).await {
+        Ok(told) => drop(crate::pill::queued(told["asked"].as_str().unwrap())),
+        Err(error) => problems.push(format!("ask_user avec {both} : {}", error.message)),
+    }
+
     // Un dossier donné, son sous-dossier et l’espace : ni carte (personne ne répond ici), ni refus (AP-118).
     let given = dir.path().join("Donné");
     std::fs::create_dir_all(given.join("2026")).unwrap();
