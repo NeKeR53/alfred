@@ -105,7 +105,7 @@ fn source_of(state: &AppState, run: &str) -> Option<String> {
 
 /// Dit la phrase que l’utilisateur a demandé à entendre, à son tour.
 #[cfg(not(test))]
-fn say_later(state: Arc<AppState>, phrase: String, speaker: reply::Speaker) {
+pub(super) fn say_later(state: Arc<AppState>, phrase: String, speaker: reply::Speaker) {
     super::background(async move {
         if let Err(error) = reply::say_in_turn(&state, &phrase, false, &speaker).await {
             log::warn!("Retour d’un travail de fond non dit : {}", error.message);
@@ -115,7 +115,7 @@ fn say_later(state: Arc<AppState>, phrase: String, speaker: reply::Speaker) {
 
 /// Les tests n’ont pas de voix : ce qu’elle dirait.
 #[cfg(test)]
-fn say_later(_: Arc<AppState>, phrase: String, _: reply::Speaker) {
+pub(super) fn say_later(_: Arc<AppState>, phrase: String, _: reply::Speaker) {
     tests::HEARD.lock().unwrap().push(phrase);
 }
 

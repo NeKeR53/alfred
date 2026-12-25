@@ -17,8 +17,10 @@ use super::windows::OVERLAY;
 /// La durée du fondu des feuilles (`--dur-base` de socle-ui).
 const FADE: Duration = Duration::from_millis(200);
 const FRAME: Duration = Duration::from_millis(16);
-/// La page n’a rien dit : le fond monte quand même. Une fenêtre qui prend les clics sans se voir serait pire.
+/// La page tarde : sa fenêtre, encore invisible, laisse passer les clics.
 const PATIENCE: Duration = Duration::from_millis(1500);
+/// Elle ne dessinera plus rien : la vue se ferme et Alfred le dit. Le fond ne monte jamais sans elle.
+const GIVE_UP: Duration = Duration::from_secs(5);
 
 /// Ce que le système dessine derrière les feuilles.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -53,6 +55,8 @@ static LEVEL: AtomicU32 = AtomicU32::new(0);
 static DARK: AtomicBool = AtomicBool::new(false);
 /// Un seul fondu à la fois : le dernier demandé.
 static RUN: AtomicU64 = AtomicU64::new(0);
+/// La fenêtre laisse passer les clics : sa page tardait.
+static LATE: AtomicBool = AtomicBool::new(false);
 
 /// Les étapes d’une ouverture ou d’une fermeture, avec leur temps depuis le début.
 struct Steps {
@@ -92,25 +96,53 @@ fn told(seen: &[(&'static str, u128)]) -> String {
 pub fn reset() {
     RUN.fetch_add(1, Ordering::Relaxed);
     LEVEL.store(0f32.to_bits(), Ordering::Relaxed);
+    LATE.store(false, Ordering::Relaxed);
 }
 
 /// La page a son contenu : le fond monte. Redit quand le mode clair ou sombre change.
 pub async fn drawn(app: &AppHandle, dark: bool) {
     DARK.store(dark, Ordering::Relaxed);
     mark("page dessinée");
+    if LATE.swap(false, Ordering::Relaxed) {
+        let_through(app, false);
+    }
     if fade(app, 1.0).await {
         mark(if plain() { "voile uni" } else { "flou en place" });
         end("ouverture");
     }
 }
 
-/// La page tarde : le fond monte sans elle.
+/// Pourquoi la vue est restée vide, en mots d’Alfred : seuls ceux-là vont au journal.
+pub fn cause(said: &str) -> &'static str {
+    match said {
+        "render" => "la page a échoué en dessinant",
+        "empty" => "la page n’a pas reçu le contenu à montrer",
+        "state" => "la page n’a pas pu lire l’état de la pastille",
+        _ => "cause inconnue",
+    }
+}
+
+/// Attend la page. Elle tarde : les clics passent au travers. Elle ne vient pas : la vue se ferme.
 pub async fn watch(app: &AppHandle) {
     let run = RUN.load(Ordering::Relaxed);
+    let waits = || RUN.load(Ordering::Relaxed) == run && app.get_webview_window(OVERLAY).is_some();
     tokio::time::sleep(PATIENCE).await;
-    if RUN.load(Ordering::Relaxed) == run && app.get_webview_window(OVERLAY).is_some() {
-        log::warn!("Grande vue : la page n’a rien dessiné en {} ms", PATIENCE.as_millis());
-        fade(app, 1.0).await;
+    if !waits() {
+        return;
+    }
+    log::warn!("Grande vue : la page n’a encore rien dessiné en {} ms", PATIENCE.as_millis());
+    LATE.store(true, Ordering::Relaxed);
+    let_through(app, true);
+    tokio::time::sleep(GIVE_UP - PATIENCE).await;
+    if waits() {
+        super::opening::failed("la page n’a rien dessiné en 5 s", "");
+    }
+}
+
+fn let_through(app: &AppHandle, through: bool) {
+    let Some(window) = app.get_webview_window(OVERLAY) else { return };
+    if let Err(error) = window.set_ignore_cursor_events(through) {
+        log::warn!("Clics de la grande vue inchangés : {error}");
     }
 }
 

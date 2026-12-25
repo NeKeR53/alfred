@@ -50,6 +50,7 @@ pub mod meeting;
 #[cfg(windows)]
 mod promotion;
 mod news;
+pub(crate) mod opening;
 pub mod questions;
 pub mod shortcut;
 mod stack;
@@ -282,6 +283,10 @@ pub struct Pill {
     pub card_hidden: bool,
     /// Contenu montré par le calque : question et élément.
     pub preview: Option<(String, String)>,
+    /// Le contenu ouvert que la page n’a pas encore dessiné (`opening.rs`).
+    opening: Option<opening::Opening>,
+    /// La question ou le contenu ouvert en grand par des mots dits : son échec se dit aussi (AP-134).
+    opened_aloud: Option<String>,
     /// Les pages du seul document montré, dites par la fenêtre une fois qu’il est ouvert.
     pages: Option<Pages>,
     /// Alfred raconte ce que montre le calque (AP-129, `tale.rs`).
@@ -524,6 +529,10 @@ fn now_ms() -> i64 {
 impl Pill {
     /// La question affichée : la première qui n’est pas en train de partir.
     pub fn shown(&self) -> Option<&Question> {
+        // Un contenu ouvert en grand passe devant tout, même ouvert depuis la pile : la page le dessine avec cette question.
+        if let Some(question) = self.preview.as_ref().and_then(|(id, _)| self.question(id).ok()) {
+            return Some(question);
+        }
         if self.stack.open {
             return self.stacked_question();
         }
@@ -1247,13 +1256,13 @@ impl Pill {
     fn route_said(&mut self, text: &str, heard: Option<&Heard>, generation: u64) -> (Effect, bool) {
         self.transcribing = false;
         if self.generation == generation {
-            return (self.route_heard(text, heard), false);
+            return (self.route_aloud(text, heard), false);
         }
         let (phase, current) = (self.phase.clone(), self.generation);
         if text.trim().is_empty() {
             return (Effect::None, true);
         }
-        let effect = self.route_heard(text, heard);
+        let effect = self.route_aloud(text, heard);
         self.phase = phase;
         self.generation = current;
         self.sent = None;
@@ -1699,6 +1708,7 @@ fn publish(state: &AppState, focus: bool) {
         let (view, (pill_window, overlay), kept, passing) = {
             let mut pill = pill();
             pill.follow_tale();
+            pill.follow_opening();
             pill.settle_stack();
             pill.hover &= !pill.speaks() && !pill.stack.open && pill.agents == Agents::Closed;
             (pill.view(&shortcut_text(&pill)), pill.windows(), pill.persisted(), pill.passing())
@@ -3016,7 +3026,7 @@ async fn live_request(state: &Arc<AppState>, text: &str) -> AppResult<Option<Str
     let effect = {
         let mut pill = pill();
         let kept = pill.phase.clone();
-        let effect = pill.route_heard(text, heard.as_ref());
+        let effect = pill.route_aloud(text, heard.as_ref());
         let said = match &pill.phase {
             Phase::Reply { text } => Some(text.clone()),
             _ => None,
@@ -3508,6 +3518,15 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             if let Some(app) = APP.get().cloned() {
                 background(async move { veil::drawn(&app, dark).await });
             }
+            if let Some(content) = opt_arg::<String>(args, "content")? {
+                opening::seen(state, &content)?;
+            }
+            return Ok(Value::Null);
+        }
+        // Elle n’a rien pu montrer : elle se ferme, et le contenu attend.
+        "pill.undrawn" => {
+            let cause = veil::cause(&arg::<String>(args, "cause")?);
+            opening::failed(cause, &opt_arg::<String>(args, "place")?.unwrap_or_default());
             return Ok(Value::Null);
         }
         "pill.accent" => {

@@ -56,6 +56,11 @@ impl Announced {
         (self.saved, self.read) = (false, false);
     }
 
+    #[cfg(test)]
+    pub(super) fn is_read(&self) -> bool {
+        self.read
+    }
+
     /// `true` : il ne l’était pas encore. La base l’apprendra.
     pub(super) fn mark_read(&mut self) -> bool {
         let new = !std::mem::replace(&mut self.read, true);
@@ -194,8 +199,13 @@ fn write(db: &rusqlite::Connection, known: &Announced) -> AppResult<()> {
 fn stored(state: &AppState, id: &str) -> AppResult<Option<Question>> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
     let data: Option<String> = db.query_row("SELECT data FROM pill_contents WHERE id = ?1", params![id], |row| row.get(0)).optional()?;
-    db.execute("UPDATE pill_contents SET read = 1 WHERE id = ?1", params![id])?;
     data.map(|data| serde_json::from_str(&data).map_err(AppError::from)).transpose()
+}
+
+pub(super) fn read_in_base(state: &AppState, id: &str) -> AppResult<()> {
+    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    db.execute("UPDATE pill_contents SET read = 1 WHERE id = ?1", params![id])?;
+    Ok(())
 }
 
 /// « Ouvrir » : le contenu `id` se montre en grand. `false` : il n’est plus gardé, le fil le remplace.
@@ -215,14 +225,7 @@ pub(super) fn open(state: &AppState, id: &str) -> AppResult<bool> {
 /// La même chose dans la pile, au lancement : l’icône et la cloche comptent pareil.
 pub(super) fn restore(db: &rusqlite::Connection, pill: &mut Pill) -> AppResult<()> {
     for question in waiting(db)?.into_iter().rev() {
-        let agent = (question.agent != "Alfred").then(|| {
-            let id = question.conversation.strip_prefix(super::tell::AGENT_TARGET).unwrap_or(&question.agent);
-            super::activities::Worker { id: id.to_string(), name: question.agent.clone(), icon: None }
-        });
-        let body = question.items.first().and_then(|item| item.show.as_ref()).map(|show| super::shown_text(&show.body)).unwrap_or_default();
-        let mut report = super::Report { title: Some(question.question.clone()), agent, content: Some(question.id.clone()), ..super::Report::of(&question.conversation, &body) };
-        report.stamp.at = question.asked_at;
-        pill.unread.push_back(report);
+        pill.unread.push_back(super::opening::report_of(&question));
         pill.remember(Announced { saved: true, ..Announced::new(question, true) });
     }
     Ok(())
@@ -294,10 +297,18 @@ impl Pill {
 
     /// Le contenu est lu : ses annonces s’en vont.
     pub(super) fn content_read(&mut self, id: &str) {
-        let held: Vec<String> = self.contents.iter().filter(|known| known.question.id == id).flat_map(|known| known.held.clone()).collect();
-        for known in self.contents.iter_mut().filter(|known| known.question.id == id || held.contains(&known.question.id)) {
-            known.mark_read();
-        }
+        let news = self.take_announcements(id);
+        self.announcements_read(id, news);
+    }
+
+    /// Les contenus que celui-ci réunit.
+    fn held(&self, id: &str) -> Vec<String> {
+        self.contents.iter().filter(|known| known.question.id == id).flat_map(|known| known.held.clone()).collect()
+    }
+
+    /// Les annonces de ce contenu quittent la pile, sans être lues.
+    pub(super) fn take_announcements(&mut self, id: &str) -> Vec<super::Report> {
+        let held = self.held(id);
         // Annoncé avec d’autres (« 3 nouvelles »), il part seul.
         let among = |report: &super::Report| report.members.iter().any(|one| one.content.as_deref() == Some(id));
         if matches!(&self.phase, super::Phase::Report { report } if among(report) && report.content.as_deref() != Some(id)) {
@@ -307,14 +318,29 @@ impl Pill {
         if self.reports.iter().any(among) {
             self.shelve();
         }
-        let other = |report: &super::Report| report.content.as_deref().is_none_or(|known| known != id && !held.iter().any(|one| one == known));
-        self.unread.retain(other);
-        self.reports.retain(other);
+        let its = |report: &super::Report| report.content.as_deref().is_some_and(|known| known == id || held.iter().any(|one| one == known));
+        let mut taken = Vec::new();
+        for waiting in [&mut self.unread, &mut self.reports] {
+            let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(waiting).into_iter().partition(&its);
+            taken.extend(gone);
+            waiting.extend(kept);
+        }
         if self.phase.content() == Some(id) {
             if let super::Phase::Report { report } = std::mem::take(&mut self.phase) {
-                self.stack.gone.extend(report.members.into_iter().filter(|one| one.content.is_none()).map(|one| one.stamp.id));
+                taken.push(report);
             }
         }
+        taken
+    }
+
+    /// Ces annonces, déjà sorties de la pile, sont lues : la base et la cloche l’apprendront.
+    pub(super) fn announcements_read(&mut self, id: &str, news: Vec<super::Report>) {
+        let held = self.held(id);
+        for known in self.contents.iter_mut().filter(|known| known.question.id == id || held.contains(&known.question.id)) {
+            known.mark_read();
+        }
+        let plain = news.into_iter().flat_map(|report| report.members).filter(|one| one.content.is_none());
+        self.stack.gone.extend(plain.map(|one| one.stamp.id));
     }
 
     /// Le contenu s’ouvre au centre de l’écran, devant ce qui attend. Une dictée, une saisie ou une conversation vocale
@@ -322,7 +348,8 @@ impl Pill {
     pub(super) fn open_content(&mut self, question: Question) {
         let Some(first) = question.front() else { return };
         let id = question.id.clone();
-        self.content_read(&id);
+        // Lu une fois dessiné (`opening.rs`).
+        self.begins(&id);
         self.close_preview();
         self.set_news_aside();
         if matches!(self.phase, super::Phase::Reply { .. } | super::Phase::Report { .. } | super::Phase::Failed { .. }) {
@@ -479,6 +506,27 @@ mod tests {
         // Fermé, il n’attend rien : ni carte, ni nouvelle.
         pill.close_preview();
         assert!(pill.queue.is_empty() && pill.unread.is_empty() && pill.view("").question.is_none());
+    }
+
+    /// « Voir ici » dans la pile : la page reçoit le contenu montré, pas la carte qui reste dessous ni rien du tout. Sans
+    /// lui, elle ne dessine rien et le fond flou monte seul.
+    #[test]
+    fn a_content_opened_from_the_stack_reaches_the_page() {
+        for others in 0..3 {
+            let mut pill = Pill::default();
+            for other in 0..others {
+                news(&mut pill, &format!("Mail {other}"));
+            }
+            let id = news(&mut pill, "Mail de Paul");
+            pill.press();
+            let question = pill.contents.iter().find(|known| known.question.id == id).unwrap().question.clone();
+            pill.open_content(question);
+            // Ce que fait chaque publication.
+            pill.settle_stack();
+            let view = pill.view("");
+            assert_eq!(view.preview.map(|preview| preview.question), Some(id.clone()));
+            assert_eq!(view.question.map(|question| question.id), Some(id), "{others} autres cartes");
+        }
     }
 
     /// Fermé d’un ×, un contenu est lu : la cloche ne le reprend pas au démarrage. Échap, un clic sur l’icône ou une dictée
@@ -686,7 +734,9 @@ mod tests {
         assert_eq!((lines[0]["title"].as_str(), lines[0]["agent"].as_str(), lines[0]["content"].as_str()), (Some("Mail de Paul"), Some("mails"), Some(question.id.as_str())));
         assert_eq!(lines.len(), 1, "une réponse n’a pas de ligne dans la cloche");
         assert_eq!(stored(&state, &question.id).unwrap().unwrap().items[0].show.as_ref().unwrap().body, MAIL);
-        assert!(unread(&state).unwrap().is_empty(), "ouvert, il ne revient pas");
+        assert_eq!(unread(&state).unwrap().len(), 1, "ouvert, il n’est pas encore vu (AP-133)");
+        read_in_base(&state, &question.id).unwrap();
+        assert!(unread(&state).unwrap().is_empty(), "dessiné, il ne revient pas");
         assert_eq!(stored(&state, "content:inconnu").unwrap(), None);
     }
 

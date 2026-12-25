@@ -13,11 +13,11 @@ import { PreviewOverlay, type PreviewSheet } from "socle-ui";
 import { loadConversationImage } from "../agent/lib/chatImages";
 import { useLoadedImages } from "../agent/transcript/LoadedImage";
 import { useMeetingSheets } from "../meetings/bigMeeting";
-import { closePreview, type PillView, reduceMeeting, showInFront } from "./api";
+import { CLOSED_VIEW, closePreview, type PillView, reduceMeeting, showInFront } from "./api";
 import { arrangementOf, isFile } from "./reading/arrange";
 import { useFiles } from "./reading/useFiles";
 import { type Content, useSheets } from "./reading/useSheets";
-import { useVeil } from "./reading/veil";
+import { giveUp, useVeil } from "./reading/veil";
 import { usePill } from "./store";
 
 /** Une image se cite par son chemin complet : aucun dossier de départ. */
@@ -87,7 +87,16 @@ export function OverlayWindow() {
       .flatMap(({ show }) => (show.image ? [show.image] : [])),
     loadImage,
   );
-  useVeil(isShowing && (contents.length > 0 || Boolean(view.meeting)));
+  useVeil(isShowing && (contents.length > 0 || Boolean(view.meeting)), preview?.question);
+  // Le cœur demande un contenu sans le donner : la vue ne reste pas vide devant l’utilisateur.
+  const isEmpty = isShowing && Boolean(preview) && contents.length === 0;
+  useEffect(() => {
+    if (isEmpty) giveUp("empty");
+  }, [isEmpty]);
+  const isUnread = usePill((state) => state.error !== null && state.view === CLOSED_VIEW);
+  useEffect(() => {
+    if (isUnread) giveUp("state");
+  }, [isUnread]);
   const { arrangement, mainId } = arrangementOf(contents, question?.together === true);
   const read = useSheets(contents, (id) => arrangement === "row" || arrangement === "recall" || id === preview?.item);
   const withFile = useFiles(preview, contents);

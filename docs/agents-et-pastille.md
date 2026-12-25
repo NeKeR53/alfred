@@ -3593,7 +3593,7 @@ clignote, ça fait mal aux yeux », « Windows c’est gris, c’est pas très f
 
 | Défaut | Cause | Correction |
 |---|---|---|
-| Éclair à l’ouverture, sous Windows | Le fond se montrait dès la création de la fenêtre, avant la page | La fenêtre s’ouvre transparente et vide. La page dit quand elle a son contenu (`pill.drawn`) ; le fond monte alors avec les feuilles, en 200 ms. Sans nouvelles de la page, il monte après 1,5 s |
+| Éclair à l’ouverture, sous Windows | Le fond se montrait dès la création de la fenêtre, avant la page | La fenêtre s’ouvre transparente et vide. La page dit quand elle a son contenu (`pill.drawn`) ; le fond monte alors avec les feuilles, en 200 ms. Il ne monte jamais sans la page (AP-133) |
 | Éclair à la fermeture | Le contenu partait d’abord, le fond restait seul | Les feuilles restent et s’effacent (`isLeaving`, socle-ui 9.8.2) pendant que le fond baisse ; puis la fenêtre est détruite. Rouverte entre-temps, elle remonte |
 | Gris uni, sous Windows | L’acrylique de Windows 11 devient un aplat gris quand la fenêtre n’est pas active | Flou de `SetWindowCompositionAttribute`, qui ne dépend pas du clavier. Mica ne montre que le fond d’écran : écarté |
 | Trop de flou, sur le Mac | `HudWindow` n’a qu’un flou, fort | Flou de la fenêtre, réglé à 32, avec un voile de 22 % (clair) ou 35 % (sombre) : les formes se devinent, le texte ne se lit pas |
@@ -3817,6 +3817,7 @@ AP-51, AP-53, AP-66 et AP-89.
 | Retour d’une automatisation, contenu de fond, « Me prévenir quand elle agit » | Muets, montrés |
 | Question d’un passage d’automatisation | Muette, la carte se montre |
 | Échec d’un travail de fond | Muet, montré |
+| Grande vue qui ne s’affiche pas (AP-133) | Montré ; dit seulement si l’ouverture a été demandée à la voix |
 | Notification d’un module (`shell.notify`) | Muette, même avec « Lire les notifications » allumé |
 | Telegram, messages entre agents, suivis | Muets |
 | « Je m’en occupe », « je confie à… », attente d’un worker | Muets |
@@ -3863,6 +3864,20 @@ Limites, à dire telles quelles :
 - Une clé de moins de 4 caractères n’est pas masquée.
 - Un skill recréé ou déplacé à la main se relie à nouveau. Un skill à fonctions décrites (`alfred.skill.json`) ne reçoit pas de clé
   par son module, seulement en Code Mode.
+
+### AP-133. Jamais de fond flou sans contenu
+
+Défaut vu par Alexandre le 2026-12-25 : « Il essaye de me montrer des choses, le fond se floute mais rien ne s’affiche. »
+
+- **La cause.** Un contenu ouvert depuis la pile laisse la pile ouverte dessous. Le cœur donnait alors à la page la question de la
+  pile, pas celle du contenu, ou aucune. La page n’avait rien à dessiner, et le fond montait seul après 1,5 s.
+- **La correction** : un contenu ouvert en grand passe devant tout (`Pill::shown`).
+- **Le filet** (`pill/opening.rs`, `pill/veil.rs`) : le fond ne monte que si la page a dessiné. Elle tarde plus de 1,5 s : sa fenêtre,
+  invisible, laisse passer les clics. Au bout de 5 s, si son rendu échoue ou si macOS arrête la page, la vue se ferme. Le contenu
+  attend dans la pile, et Alfred montre pourquoi (à la voix : AP-134). Une mise en forme en échec laisse le texte brut.
+- **Lu une fois dessiné** : ouvrir ne suffit plus. Fermé avant le dessin, un contenu reste non lu, dans la pile et dans la cloche.
+- **Le journal** dit la cause en mots fixes, avec le genre de l’erreur et ses lignes de code. Jamais le contenu ni le message.
+- **Non vérifié** : Windows. La page arrêtée par le système n’y est pas signalée par Tauri.
 
 ## Ordre de réalisation
 
@@ -3959,6 +3974,7 @@ Limites, à dire telles quelles :
 91. AP-130 : les notifications sont une pile, avec un seul compte.
 92. AP-131 : la mémoire est activée pour tout le monde.
 93. AP-132 : une clé du coffre appartient à un skill, et n’entre que dans ses commandes.
+94. AP-133 : jamais de fond flou sans contenu ; un contenu est lu une fois dessiné.
 95. AP-134 : Alfred parle seulement si c’est nécessaire.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
