@@ -19,6 +19,7 @@ import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
+import { useShell } from "../../shell/store";
 import type { Provider } from "../agent/harness";
 import { LATERAL_TURN, MAX_QUEUED_MESSAGES } from "../agent/model";
 import { useAgents } from "../agent/store";
@@ -71,7 +72,8 @@ async function holds(id: string, messageId: string): Promise<boolean> {
 
 /**
  * La conversation qui a déjà reçu ce message, quand sa confirmation a manqué : celle de la question, ou un fil de
- * l’agent. La cible a pu changer depuis (conversation archivée, fil remplacé).
+ * l’agent. La cible a pu changer depuis (conversation archivée, fil remplacé). Charger d’anciens fils coûte : pas pour
+ * un message neuf.
  */
 async function received(message: LateralMessage, messageId: string): Promise<string | undefined> {
   if (!useAgents.getState().ready) await useAgents.getState().load();
@@ -101,10 +103,14 @@ async function send(message: LateralMessage, messageId: string): Promise<string>
   return target;
 }
 
-/** Dépose un message et l’écrit sur le disque ; une erreur le laisse en attente dans le cœur. */
-export async function deliver(message: LateralMessage): Promise<void> {
+/**
+ * Dépose un message et l’écrit sur le disque ; une erreur le laisse en attente dans le cœur. `missed` : sa confirmation
+ * a pu manquer. Sinon sa cible suffit, et `send` y écarte le doublon.
+ */
+async function deliver(message: LateralMessage, missed: boolean): Promise<void> {
   const messageId = `${LATERAL_TURN}${message.id}`;
-  const target = (await received(message, messageId)) ?? (await send(message, messageId));
+  const earlier = missed ? await received(message, messageId) : undefined;
+  const target = earlier ?? (await send(message, messageId));
   // `send` ne dit rien d’une conversation qui ne se charge pas : le message doit y être, et être écrit.
   if (!(await holds(target, messageId)) || !(await useAgents.getState().persist(target))) {
     const { loadError, saveError } = useAgents.getState();
@@ -118,6 +124,10 @@ const PAGE = 50;
 let running: Promise<void> | undefined;
 /** Un signal est arrivé depuis la dernière lecture : la file est à relire. */
 let again = false;
+/** Messages essayés depuis le lancement : leur confirmation a pu manquer. */
+const attempted = new Set<string>();
+/** Espace dont la file a été lue en entier depuis le lancement : un message qu’elle rend ensuite est neuf. */
+let readSpace: string | null | undefined;
 /** Pannes déjà dites depuis le lancement : la même panne du même message ne se notifie qu’une fois. */
 const reported = new Set<string>();
 
@@ -151,6 +161,9 @@ export function deliverPending(): Promise<void> {
     // Agents à la file pleine : leurs messages suivants attendent aussi, pour garder l’ordre.
     const full = new Set<string>();
     let more = false;
+    const space = useShell.getState().snapshot?.path ?? null;
+    // Première lecture : ces messages ont pu être déposés par un lancement précédent.
+    const first = space !== readSpace;
     try {
       while (again || more) {
         again = false;
@@ -161,8 +174,10 @@ export function deliverPending(): Promise<void> {
         for (const message of fresh) {
           tried.add(message.id);
           if (full.has(message.agent)) continue;
+          const missed = first || attempted.has(message.id);
+          attempted.add(message.id);
           try {
-            await deliver(message);
+            await deliver(message, missed);
             await invoke("roster.lateral.delivered", { id: message.id });
           } catch (error) {
             if (error instanceof Waiting) {
@@ -176,6 +191,7 @@ export function deliverPending(): Promise<void> {
           }
         }
       }
+      readSpace = space;
     } catch (error) {
       // Lecture en panne : on s’arrête, le prochain signal relit.
       notDelivered(error);
@@ -184,6 +200,13 @@ export function deliverPending(): Promise<void> {
     }
   })();
   return running;
+}
+
+/** Comme un lancement : rien n’a été lu ni essayé (tests). */
+export function resetLateral() {
+  attempted.clear();
+  reported.clear();
+  readSpace = undefined;
 }
 
 let bound = false;

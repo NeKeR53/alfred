@@ -3185,7 +3185,7 @@ describe("messages entre agents : confirmation (le cœur les garde jusque-là)",
   let closing: boolean;
   let saved: Map<string, unknown>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     queue = [];
     closing = false;
     saved = new Map();
@@ -3220,6 +3220,7 @@ describe("messages entre agents : confirmation (le cœur les garde jusque-là)",
       return core(command, args);
     });
     useAgents.setState({ ready: true });
+    (await import("../roster/lateral")).resetLateral();
   });
 
   const pending = async () => (await import("../roster/lateral")).deliverPending();
@@ -3229,7 +3230,8 @@ describe("messages entre agents : confirmation (le cœur les garde jusque-là)",
     return id;
   };
   /** Alfred redémarre : seules restent les conversations écrites sur le disque. */
-  const restart = () => {
+  const restart = async () => {
+    (await import("../roster/lateral")).resetLateral();
     const headers = useAgents.getState().headers;
     resetAgentEngine();
     useAgents.setState({ loaded: {}, runtime: {}, headers, ready: true });
@@ -3243,7 +3245,7 @@ describe("messages entre agents : confirmation (le cœur les garde jusque-là)",
     await pending();
     await vi.waitFor(() => expect(sent()).toBe(1));
     expect(queue).toHaveLength(1);
-    restart();
+    await restart();
     closing = false;
     await pending();
     expect(queue).toEqual([]);
@@ -3257,7 +3259,7 @@ describe("messages entre agents : confirmation (le cœur les garde jusque-là)",
     queue = [{ id: "m1", text: "Le client a payé." }];
     closing = true;
     await pending();
-    restart();
+    await restart();
     closing = false;
     await pending();
     expect(queue).toEqual([]);
@@ -3302,6 +3304,48 @@ describe("messages entre agents : confirmation (le cœur les garde jusque-là)",
     expect(queue).toEqual([]);
     expect(conversation(id).turns.map((turn) => turn.id)).toEqual(["lateral:m1"]);
     expect(sent()).toBe(1);
+  });
+
+  /** Un ancien fil de l’agent, archivé, qui a déjà reçu `messageId`, puis le fil courant. */
+  const replaced = async (messageId?: string) => {
+    const old = thread();
+    await useAgents.getState().send(old, message("Ancien"), messageId ? { messageId } : undefined);
+    useAgents.getState().update(old, { archived: true });
+    await useAgents.getState().persist(old);
+    const now = thread();
+    await useAgents.getState().persist(now);
+    return { old, now };
+  };
+  const reads = () => {
+    const ids: string[] = [];
+    const core = native.invoke.getMockImplementation() as (c: string, a?: Record<string, unknown>) => Promise<unknown>;
+    native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (command === "conversations.get") ids.push(String(args?.id));
+      return core(command, args);
+    });
+    return ids;
+  };
+
+  it("un message neuf ne charge que sa cible, pas les anciens fils", async () => {
+    const { now } = await replaced();
+    await restart();
+    await pending();
+    const loaded = reads();
+    queue = [{ id: "neuf", text: "Le client a payé." }];
+    await pending();
+    expect(queue).toEqual([]);
+    expect(loaded).toEqual([now]);
+  });
+
+  it("au lancement, un message déjà déposé dans un ancien fil est seulement confirmé", async () => {
+    const { now } = await replaced("lateral:m1");
+    await restart();
+    queue = [{ id: "m1", text: "Le client a payé." }];
+    const before = sent();
+    await pending();
+    expect(queue).toEqual([]);
+    expect(sent()).toBe(before);
+    expect(useAgents.getState().loaded[now]?.turns ?? []).toEqual([]);
   });
 
   it("120 messages sont tous livrés dans l’ordre ; la file pleine fait attendre, sans erreur", async () => {

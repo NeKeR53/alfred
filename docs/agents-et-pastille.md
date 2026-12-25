@@ -303,7 +303,8 @@ Raison : un assistant personnel ne doit pas faire redire les mêmes faits à cha
 - Livraison : `roster.lateral.claim` lit les messages en attente par pages de 50, sans rien changer.
   `roster.lateral.delivered` retire un message, une fois écrit dans la conversation. Un dépôt raté reste en attente, se
   notifie une fois et repart au signal ou au lancement suivant. Un message déjà dans la conversation (Alfred fermé
-  avant la confirmation) est confirmé sans être redonné. Fil à la file pleine : le message attend, puis part dès qu’une
+  avant la confirmation) est confirmé sans être redonné. Les anciens fils de l’agent ne sont relus que si cette
+  confirmation a pu manquer : première lecture après le lancement, ou message déjà essayé. Fil à la file pleine : le message attend, puis part dès qu’une
   place se libère. Un signal reçu pendant un dépôt fait relire la file : un seul dépôt à la fois, dans l’ordre (les
   suivis font de même, `watches.tsx`).
 - Souvenirs : `memory_fact` retient un fait durable que l’utilisateur dit lui-même (`docs/memoire.md`).
