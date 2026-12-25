@@ -859,7 +859,7 @@ export async function handleFrameRequest(
       });
     case "clients.download":
       return invoke("frame.clients.download", {
-        ...pick(params, [...CLIENT_CALL, "name", "temporary", "maxSize", "prefix"]),
+        ...pick(params, [...CLIENT_CALL, "name", "temporary", "maxSize"]),
         subject,
       });
     case "clients.stream":
