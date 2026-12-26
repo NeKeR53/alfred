@@ -60,8 +60,6 @@ pub struct VoiceConfig {
     /// La dictée est permise. Bloquée, le micro ne s'ouvre pour personne (page Agent ou page de l'espace),
     /// même si l'on parle ; la lecture à voix haute reste possible.
     pub dictation: bool,
-    /// Lire à voix haute les notifications des pages et des fonctions de l'espace (`shell.notify`).
-    pub read_notifications: bool,
     /// Dictée dans la page Agent : un silence de cette durée après avoir parlé termine la dictée et envoie
     /// le message, comme un clic sur le bouton. 0 : jamais, la dictée se termine au clic.
     pub pause_send_ms: u64,
@@ -91,7 +89,6 @@ impl Default for VoiceConfig {
             read_pill_typed: false,
             enabled: true,
             dictation: true,
-            read_notifications: false,
             pause_send_ms: 2000,
         }
     }
@@ -227,6 +224,33 @@ mod tests {
         assert_eq!(config.language, "en");
         assert_eq!(config.tts_backend, TTS_QWEN);
         assert_eq!(config.partial_interval_ms, 700);
+    }
+
+    /// Un réglage enregistré avant le retrait de « Lire les notifications » se lit encore, sans rien perdre.
+    #[test]
+    fn settings_saved_with_the_removed_notification_switch_keep_the_other_values() {
+        let config: VoiceConfig = serde_json::from_value(serde_json::json!({
+            "language": "en",
+            "readReplies": false,
+            "readPillTyped": true,
+            "readNotifications": true,
+            "enabled": false,
+            "dictation": false,
+            "pauseSendMs": 4000,
+        }))
+        .unwrap();
+        assert_eq!(
+            config,
+            VoiceConfig {
+                language: "en".into(),
+                read_replies: false,
+                read_pill_typed: true,
+                enabled: false,
+                dictation: false,
+                pause_send_ms: 4000,
+                ..VoiceConfig::default()
+            }
+        );
     }
 
     #[test]
