@@ -20,6 +20,8 @@ pub async fn alfred_open_agents_window(app: AppHandle) -> Result<(), AppError> {
         .title("Agent — Alfred")
         .inner_size(1000.0, 760.0)
         .min_inner_size(480.0, 360.0)
+        // Elle peut exécuter un script du cœur même cachée.
+        .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
         // La coquille lit son rôle au démarrage, avant tout script de l’application.
         .initialization_script("window.__ALFRED_AGENTS_WINDOW__ = true;");
     // Mêmes réglages que la fenêtre principale : sous Windows, toutes les vues partagent un environnement WebView2.

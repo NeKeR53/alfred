@@ -174,11 +174,12 @@ fn stage_onnxruntime(_: &std::path::Path) {}
 
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
-        for source in ["src/pill/float_panel.m", "src/pill/mac_bar.m"] {
+        for source in ["src/pill/float_panel.m", "src/pill/mac_bar.m", "src/busy.m"] {
             println!("cargo:rerun-if-changed={source}");
         }
-        cc::Build::new().file("src/pill/float_panel.m").file("src/pill/mac_bar.m").compile("alfred_float_panel");
+        cc::Build::new().file("src/pill/float_panel.m").file("src/pill/mac_bar.m").file("src/busy.m").compile("alfred_float_panel");
         println!("cargo:rustc-link-lib=framework=AppKit");
+        println!("cargo:rustc-link-lib=framework=WebKit");
     }
     // Service IA d’Alfred fourni au build (voir `ai_providers.rs`, docs/capacites-ia.md) : jamais dans le dépôt.
     for name in ["URL", "KEY", "MODELS", "NAME", "AUTH", "VOICE"] {

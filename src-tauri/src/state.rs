@@ -197,6 +197,8 @@ impl AppState {
 
     /// [`Self::ask_ui`], sous un identifiant déjà connu de l’appelant.
     pub async fn ask_ui_as(&self, id: String, name: &str, mut payload: Value, timeout: std::time::Duration) -> AppResult<Value> {
+        // La page travaille pour le cœur : elle reste au premier plan jusqu’à sa réponse (AP-148).
+        let _busy = crate::busy::hold();
         let (sender, receiver) = oneshot::channel();
         if let Ok(mut pending) = self.pending.lock() {
             pending.insert(id.clone(), sender);

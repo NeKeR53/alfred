@@ -2226,6 +2226,9 @@ async fn hand_over(
 async fn perform(state: &Arc<AppState>, opened: &Space, automation: &Automation, event: Value, passage: &Passage) -> Ended {
     let started = Instant::now();
     let mut trace = Trace::default();
+    // Un passage tient Alfred éveillé (AP-148). Une écoute « En continu » passe la journée à attendre : elle ne le tient
+    // que le temps de ce qu’elle demande à la page (`ask_ui`), pas pendant qu’un programme attend seul.
+    let _busy = (automation.trigger != Trigger::Continuous).then(crate::busy::hold);
     let work = async {
         let result = match &automation.action {
             Action::Steps { steps } => run_steps(state, opened, automation, steps, event, &mut trace).await,

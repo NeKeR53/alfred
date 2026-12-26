@@ -417,7 +417,7 @@ export function cancelAgentCode(payload: unknown) {
 }
 
 /** Requêtes que le code d’un agent peut faire : appeler une fonction, lire un état. Le cœur vérifie chacune. */
-const AGENT_CODE_METHODS = new Set(["agentCode.call", "agentCode.state"]);
+const AGENT_CODE_METHODS = new Set(["agentCode.started", "agentCode.call", "agentCode.state"]);
 
 /**
  * Code Mode (`alfred run`) : un cadre neuf, isolé comme celui des fonctions, charge le code de l’exécution `run` et

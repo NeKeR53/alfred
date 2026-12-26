@@ -78,6 +78,8 @@ struct Listening {
     sink: CaptureSink,
     turn: Arc<Turn>,
     partials: JoinHandle<()>,
+    /// Micro ouvert, Alfred reste éveillé (AP-148).
+    _busy: crate::busy::Busy,
 }
 
 impl VoiceEngine {
@@ -184,6 +186,7 @@ impl VoiceEngine {
             sink,
             turn,
             partials,
+            _busy: crate::busy::hold(),
         });
         Ok(())
     }
