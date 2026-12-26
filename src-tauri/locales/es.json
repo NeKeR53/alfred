@@ -2028,5 +2028,15 @@
   "Tout effacer": "Borrar todo",
   "une autre personne": "otra persona",
   "Une réunion s’enregistre déjà.": "Ya se está grabando una reunión.",
-  "Demandé par {from}": "Pedido por {from}"
+  "Demandé par {from}": "Pedido por {from}",
+  "Conversation gardée. La suite n’a pas pu être préparée.": "Conversación guardada. No se pudo preparar lo que sigue.",
+  "Réunion gardée. La suite n’a pas pu être préparée.": "Reunión guardada. No se pudo preparar lo que sigue.",
+  "Conversation gardée en mémoire.": "Conversación guardada en la memoria.",
+  "Réunion gardée en mémoire.": "Reunión guardada en la memoria.",
+  "Conversation gardée.": "Conversación guardada.",
+  "Réunion gardée.": "Reunión guardada.",
+  "C’est lancé.": "En marcha.",
+  "{list} : c’est lancé.": "{list}: en marcha.",
+  "{count} actions lancées.": "{count} acciones en marcha.",
+  "et": "y"
 }

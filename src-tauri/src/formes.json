@@ -1224,6 +1224,12 @@
     ],
     "r": 1
    },
+   "meetings.followup": {
+    "a": [
+     37
+    ],
+    "r": 1
+   },
    "meetings.diarize": {
     "a": [
      37
@@ -1857,6 +1863,7 @@
    "import",
    "rename",
    "remove",
+   "followup",
    "diarize",
    "setParticipants",
    "setPeople",

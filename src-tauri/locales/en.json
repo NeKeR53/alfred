@@ -2028,5 +2028,15 @@
   "Tout effacer": "Erase everything",
   "une autre personne": "someone else",
   "Une réunion s’enregistre déjà.": "A meeting is already being recorded.",
-  "Demandé par {from}": "Asked by {from}"
+  "Demandé par {from}": "Asked by {from}",
+  "Conversation gardée. La suite n’a pas pu être préparée.": "Conversation saved. The next steps could not be prepared.",
+  "Réunion gardée. La suite n’a pas pu être préparée.": "Meeting saved. The next steps could not be prepared.",
+  "Conversation gardée en mémoire.": "Conversation saved to memory.",
+  "Réunion gardée en mémoire.": "Meeting saved to memory.",
+  "Conversation gardée.": "Conversation saved.",
+  "Réunion gardée.": "Meeting saved.",
+  "C’est lancé.": "On it.",
+  "{list} : c’est lancé.": "{list}: on it.",
+  "{count} actions lancées.": "{count} actions started.",
+  "et": "and"
 }

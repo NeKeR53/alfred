@@ -2028,5 +2028,15 @@
   "Tout effacer": "Cancella tutto",
   "une autre personne": "un’altra persona",
   "Une réunion s’enregistre déjà.": "Si sta già registrando una riunione.",
-  "Demandé par {from}": "Richiesto da {from}"
+  "Demandé par {from}": "Richiesto da {from}",
+  "Conversation gardée. La suite n’a pas pu être préparée.": "Conversazione salvata. Non è stato possibile preparare il seguito.",
+  "Réunion gardée. La suite n’a pas pu être préparée.": "Riunione salvata. Non è stato possibile preparare il seguito.",
+  "Conversation gardée en mémoire.": "Conversazione salvata in memoria.",
+  "Réunion gardée en mémoire.": "Riunione salvata in memoria.",
+  "Conversation gardée.": "Conversazione salvata.",
+  "Réunion gardée.": "Riunione salvata.",
+  "C’est lancé.": "Avviato.",
+  "{list} : c’est lancé.": "{list}: avviato.",
+  "{count} actions lancées.": "{count} azioni avviate.",
+  "et": "e"
 }

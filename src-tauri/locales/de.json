@@ -2028,5 +2028,15 @@
   "Tout effacer": "Alles löschen",
   "une autre personne": "eine andere Person",
   "Une réunion s’enregistre déjà.": "Es wird bereits eine Besprechung aufgenommen.",
-  "Demandé par {from}": "Gebeten von {from}"
+  "Demandé par {from}": "Gebeten von {from}",
+  "Conversation gardée. La suite n’a pas pu être préparée.": "Unterhaltung gespeichert. Die nächsten Schritte konnten nicht vorbereitet werden.",
+  "Réunion gardée. La suite n’a pas pu être préparée.": "Besprechung gespeichert. Die nächsten Schritte konnten nicht vorbereitet werden.",
+  "Conversation gardée en mémoire.": "Unterhaltung im Gedächtnis gespeichert.",
+  "Réunion gardée en mémoire.": "Besprechung im Gedächtnis gespeichert.",
+  "Conversation gardée.": "Unterhaltung gespeichert.",
+  "Réunion gardée.": "Besprechung gespeichert.",
+  "C’est lancé.": "Läuft.",
+  "{list} : c’est lancé.": "{list}: läuft.",
+  "{count} actions lancées.": "{count} Aktionen gestartet.",
+  "et": "und"
 }

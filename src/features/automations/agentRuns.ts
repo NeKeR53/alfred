@@ -420,6 +420,21 @@ async function handleOneShot(request: OneShotRunRequest) {
   });
 }
 
+/** La suite d’une réunion finie (AP-147) : l’appel unique, au modèle d’Alfred. */
+interface MeetingAnalysisRequest {
+  requestId: string;
+  module: string;
+  request: OneShotRunRequest["request"];
+}
+
+async function handleMeetingAnalysis(request: MeetingAnalysisRequest) {
+  if (!firstTime(request.requestId)) return;
+  await answer(request.requestId, async () => {
+    const { oneShot } = await import("../agent/oneShot");
+    return oneShot(request.request, "meetings", request.module, true);
+  });
+}
+
 /** Écoute les demandes `name` du cœur, et reprend celles faites avant l’ouverture de cette interface. */
 function listen<T>(name: string, handler: (request: T) => Promise<void>) {
   onNativeEvent(name, (payload) => void handler(payload as T));
@@ -440,6 +455,7 @@ export function bindAutomationAgents() {
   reportRunning();
   listen("automation:agent", handle);
   listen("automation:oneShot", handleOneShot);
+  listen("meetings:analyze", handleMeetingAnalysis);
   onNativeEvent("automation:stop", (payload) => haltPassage((payload as { conversation: string }).conversation));
 }
 

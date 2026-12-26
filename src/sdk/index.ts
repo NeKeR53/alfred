@@ -803,6 +803,26 @@ export interface MeetingDetail extends Omit<MeetingInfo, "segments" | "speakers"
   summary: { summary: string; decisions: string[]; actions: { owner: string; task: string; due: string }[] } | null;
   /** Une ligne par passage : `[mm:ss] Locuteur : texte`. */
   transcript: string;
+  /** La suite, préparée par Alfred à la fin : en cours, prête ou en panne. Absent : réunion d’avant. */
+  followup?: "pending" | "ready" | "failed";
+  /** Les actions qu’Alfred propose à l’utilisateur, cinq au plus. */
+  proposals?: MeetingProposal[];
+}
+
+/** Une action proposée à la fin d’une réunion. */
+export interface MeetingProposal {
+  id: string;
+  /** Ce qu’Alfred ferait. */
+  text: string;
+  detail: string;
+  tag: string;
+  /** Instant du passage d’où elle vient, en millisecondes. */
+  at: number | null;
+  /** L’utilisateur l’a clairement voulue. */
+  sure: boolean;
+  /** Elle envoie, réserve, achète, publie ou supprime. */
+  outward: boolean;
+  state: "proposed" | "accepted" | "done" | "failed" | "dismissed";
 }
 
 export interface MeetingHit {
@@ -986,6 +1006,13 @@ export const meetings = {
   /** Supprime la réunion ; son dossier part à la corbeille. */
   remove(id: string): Promise<void> {
     return request<void>("meetings.remove", { id });
+  },
+  /**
+   * Prépare de nouveau la suite (compte rendu, actions proposées, entrée de la mémoire), après une panne par exemple.
+   * Rend tout de suite la réunion, `followup` à `pending` ; `meetings.watch` annonce la fin.
+   */
+  followup(id: string): Promise<MeetingDetail> {
+    return request("meetings.followup", { id });
   },
   /** Relance la séparation des voix. */
   diarize(id: string): Promise<MeetingInfo> {

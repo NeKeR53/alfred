@@ -33,6 +33,7 @@ pub(crate) mod contents;
 mod exchange;
 mod face;
 pub mod files;
+pub(crate) mod followup;
 mod gestures;
 pub mod hearing;
 mod home;
@@ -2687,11 +2688,12 @@ pub(crate) async fn send(
         let routed = route_free(state, &text).await;
         let by = routed.by();
         if let Some(target) = routed.target {
-            return send_routed(state, generation, routed.request, text, contexts, said, target, by).await;
+            send_routed(state, generation, routed.request, text, contexts, said, target, by).await;
+            return;
         }
         request = Some(FreeRequest { id: routed.request, rerouted: None });
     }
-    send_to_alfred(state, generation, conversation, text, question, contexts, said, request).await
+    send_to_alfred(state, generation, conversation, text, question, contexts, said, request).await;
 }
 
 /// L’aiguilleur lit une demande libre, en sachant quel agent vient de parler. Une suite garde l’échange ; une nouvelle
@@ -2754,7 +2756,7 @@ async fn send_to_alfred(
     mut contexts: Vec<Value>,
     said: questions::Said,
     request: Option<FreeRequest>,
-) {
+) -> bool {
     let pastille = conversation.is_none();
     let conversation = match conversation {
         Some(conversation) => conversation,
@@ -2762,7 +2764,8 @@ async fn send_to_alfred(
             Ok(id) => id,
             Err(error) => {
                 pill().failed(generation, None, &error.message, None);
-                return publish(state, false);
+                publish(state, false);
+                return false;
             }
         },
     };
@@ -2828,10 +2831,12 @@ async fn send_to_alfred(
                 let from = other.as_ref().map(|(_, name)| name.as_str());
                 speak_reply(state, generation, &used, text, started, entrusts, still_working(&answer), from).await;
             }
+            status == "done"
         }
         Err(error) => {
             not_done(generation, question.as_deref(), &error.message, None);
             publish(state, false);
+            false
         }
     }
 }
@@ -2851,7 +2856,7 @@ async fn send_routed(
     said: questions::Said,
     target: crate::learned::pastille::Target,
     by: By,
-) {
+) -> bool {
     handed_to(state, generation, &text, &target);
     let asked = text.clone();
     let kept_contexts = contexts.clone();
@@ -2905,10 +2910,12 @@ async fn send_routed(
             if status == "done" && voiced {
                 speak_reply(state, generation, &used, text, started, false, still_working(&answer), Some(&target.name)).await;
             }
+            status == "done"
         }
         Err(error) => {
             not_done(generation, None, &error.message, None);
             publish(state, false);
+            false
         }
     }
 }
