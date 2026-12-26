@@ -4,7 +4,8 @@
  * (`AgentProfile.tsx`), le plan de la réponse sur la saisie.
  *
  * Chaque agent ne montre que son travail, Alfred compris (AP-115) : une mission se suit chez l’agent qui la mène. Alfred
- * garde ce qui demande l’utilisateur : les questions et les automatisations en échec de tous, avec le nom de leur agent.
+ * garde les questions de tous, avec le nom de leur agent. L’échec d’une automatisation d’un autre agent se dit par une
+ * notification (`supervision.ts`) et se lit chez cet agent : il n’entre pas dans cette liste.
  * Les fichiers sont ceux de la dernière demande. Aucune différence Git, pour aucun agent (demande d’Alexandre, 2026-12-22).
  *
  * Chemin de chargement : la conversation, ses tâches et ses fichiers sont déjà en mémoire et s’affichent sans attendre ;
@@ -27,7 +28,6 @@ import { automationsStore } from "../../automations/store";
 import { type ActivitiesView, stopActivity, stopTask } from "../../pill/activities";
 import { forgetQuestion, revealQuestion } from "../../pill/api";
 import { pillViewStore } from "../../pill/waiting";
-import { AgentMark } from "../../roster/AgentMark";
 import { automationsOf } from "../../roster/automationsOf";
 import { ALFRED_AGENT, BUILDER_AGENT } from "../../roster/store";
 import { useConversationTasks } from "../ConversationList";
@@ -132,24 +132,12 @@ export function AgentActivity() {
   const questionsError = pillViewStore.useStore((state) => (state.data ? undefined : state.error));
 
   useRetain(automationsStore);
-  const items = automationsStore.useStore(
-    useShallow((state) => {
-      const all = state.data?.automations ?? [];
-      const own = automationsOf(card, agents, all);
-      // Alfred montre aussi l’échec d’une automatisation d’un autre agent, jamais son passage ni son heure.
-      return isAlfred ? all.filter((item) => own.includes(item) || automationError(fromSpace(item))) : own;
-    }),
-  );
-  const own = automationsOf(card, agents, items);
+  const items = automationsStore.useStore(useShallow((state) => automationsOf(card.id, state.data?.automations ?? [])));
   const automationsRead = automationsStore.useStore((state) => Boolean(state.data));
   const automationsError = automationsStore.useStore((state) => (state.data ? undefined : state.error));
   const automated = card.id !== BUILDER_AGENT;
 
   const nameOf = (id: string | undefined) => agents.find((known) => known.id === id)?.name;
-  // Toutes les lignes ont le carré de leur agent, ou aucune : seul l’échec d’un autre agent les demande.
-  const isMixed = items.some((item) => !own.includes(item) && !fromSpace(item).running);
-  const markOf = (id?: string | null) =>
-    isMixed ? { icon: <AgentMark agent={agents.find((known) => known.id === id) ?? card} /> } : {};
 
   // Activités de cet agent, puis ses autres conversations au travail. La réponse en cours de cette conversation n’y est
   // pas : elle se lit et s’arrête à gauche. Une écoute sans conversation est à Alfred.
@@ -173,7 +161,7 @@ export function AgentActivity() {
   const busy = [...listed, ...others.map((task) => task.conversation)];
   const passages = automated
     ? passagesOf(
-        own,
+        items,
         undefined,
         busy.map((id) => ({ id, lastStatus: "running" as const })),
       )
@@ -221,7 +209,7 @@ export function AgentActivity() {
       step: exchangeKindLabel(line),
       startedAt: line.at,
     })),
-  ].map((task) => ({ ...task, ...markOf(card.id) }));
+  ];
 
   // Ce qui arrive. En pause, une automatisation n’arrive pas : elle est sur la fiche, sauf si elle est à corriger.
   const upcoming: UpcomingRun[] = [
@@ -231,7 +219,6 @@ export function AgentActivity() {
         id: `mission:${line.id}`,
         title: line.text,
         meta: exchangeStatusLabel(line) ?? "",
-        ...markOf(card.id),
       })),
     ...(automated ? items : [])
       .map((item) => fromSpace(item))
@@ -240,14 +227,12 @@ export function AgentActivity() {
         const paused = automation.status === "paused";
         if (automation.running || (paused && !broken)) return [];
         const next = automation.nextRunAt && !paused ? Date.parse(automation.nextRunAt) : undefined;
-        const by = own.some(({ id }) => id === automation.id) ? undefined : nameOf(automation.owner ?? undefined);
         return [
           {
             id: automation.key,
             title: automation.name,
             ...(next ? { at: next } : { meta: paused ? p.paused : rhythmLabel(automation) }),
-            ...markOf(automation.owner),
-            ...(broken ? { error: by ? `${by} · ${broken}` : broken } : {}),
+            ...(broken ? { error: broken } : {}),
             // À l’écoute, elle tourne déjà ; arrêtée (A-36), elle ne part plus.
             ...(automation.can.run && !automation.listeningSince ? { onRun: () => runAutomation(automation) } : {}),
             onOpen: () => openRuns(automation),

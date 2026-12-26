@@ -3246,8 +3246,8 @@ donne un truc à faire, on ne le voit pas. » ; « Et les assets type photo ne d
 - **En cours, chez Alfred** : ce qu’il fait lui-même, c’est-à-dire ses activités, ses tâches de fond, ses sous-agents et ses
   workers sans fiche. Une mission confiée à un agent se suit dans le panneau de cet agent.
 - **Automatisations, chez Alfred** : les siennes. Celles d’un agent sont chez lui.
-- **Ce qui demande l’utilisateur reste chez Alfred**, de quelque agent que ce soit : une question en attente, une automatisation en
-  échec. La ligne porte le nom de l’agent.
+- **Une question en attente reste chez Alfred**, de quelque agent que ce soit, avec le nom de l’agent. Une automatisation en échec y
+  restait aussi : retiré par AP-140.
 - **Alfred au repos.** Il a fini son tour et seul un autre agent travaille : ni animation, ni anneau, ni durée, ni « réfléchit ».
   C’est l’agent qui s’anime. L’agent rend compte et Alfred parle : il s’anime à nouveau.
 
@@ -4157,3 +4157,15 @@ toujours le fond blanc des logos. Une icône de la liste prend la teinte de l’
   (« devin »), ni « repas » seul (« repasse »), ni « sport » sans espace (« transport »), ni « plante » au singulier
   (« le serveur plante »).
 - « sport » passe de `heart-pulse` à `dumbbell`.
+
+### AP-140. Alfred ne liste que ses automatisations, sans exception
+
+Demande d’Alexandre (2026-12-26) : « J’ai dit que je ne voulais pas voir les automatisations des autres pages sur ta page Alfred à
+toi. » Il l’avait demandé le 2026-12-23. AP-115 gardait une exception : l’échec d’une automatisation d’un autre agent. La 0.1.12
+a arrêté trois automatisations d’autres agents (A-36). Elles comptaient comme des échecs : elles sont toutes venues chez Alfred.
+
+- **Une seule règle** (`roster/automationsOf.ts`) : un agent, Alfred compris, montre les automatisations dont il est responsable. Le
+  responsable vient du cœur (`owner`, A-27). Ni l’état, ni une ancienne étape sans agent nommé n’en ajoute.
+- **L’échec se dit** par une notification et dans la pastille, avec le nom de l’agent et « Reprendre avec » (`supervision.ts`). Il se
+  lit chez cet agent. La page Activité garde la liste complète.
+- Les questions qui attendent l’utilisateur restent chez Alfred (AP-115).

@@ -25,10 +25,11 @@ import type { ConversationHeader } from "../agent/model";
 import { openThread } from "../agent/threadActions";
 import { renderSections, renderWithSocle } from "../space/sections.test-helper";
 import { AgentForm } from "./AgentForm";
-import { AgentMark, markHue } from "./AgentMark";
 import { AGENT_ICONS } from "./agentIcon";
 import choices from "./agentIcons.json";
+import { AgentLogoIcon } from "./agentLogo";
 import { guessIcon } from "./iconGuess";
+import { markHue } from "./markHue";
 import { useRosterRubric } from "./RosterSettings";
 import { agentOfConversation, builtInAgents, type RosterAgent, workingAgents } from "./store";
 
@@ -388,9 +389,9 @@ describe("Réglages › Agent : vos agents", () => {
   it("une icône de la liste n’est pas un logo : elle prend la teinte de l’agent", () => {
     const cave = { id: "cave", name: "Cave", icon: "bottle-wine", hue: "red" as const };
     expect(markHue(cave)).toBe("red");
-    const { container } = renderWithSocle(<AgentMark agent={cave} />);
+    const { container } = renderWithSocle(<AgentLogoIcon id={cave.id} icon={cave.icon} size={14} />);
     expect(container.querySelector("svg.lucide-bottle-wine")).toBeTruthy();
-    expect(container.querySelector("[data-logo]")).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
   });
 
   it("la fiche ne porte ni phrase d’accueil ni texte d’explication (AP-42)", () => {

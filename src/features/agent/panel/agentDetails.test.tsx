@@ -334,22 +334,32 @@ describe("suivi d’un agent (AP-108)", () => {
     for (const other of ["tickets", "réunion", "Recherche"]) expect(panel()).not.toHaveTextContent(other);
   });
 
-  it("Alfred n’a que ses automatisations ; celle d’un autre agent n’y est qu’en échec, avec son nom (AP-115)", async () => {
+  it("Alfred n’a que ses automatisations : celle d’un autre agent est chez lui, même en échec ou arrêtée (AP-140)", async () => {
+    const problem = "Elle lance un agent directement. Elle doit passer par un script.";
+    const stopped = { status: "invalid", stopped: true, problem };
     automations = [
-      automation("matin", "Point du matin"),
+      automation("matin", "Point du matin", { owner: "alfred" }),
       automation("tri", "Tri des mails", { owner: "veille", nextRunAt: inMinutes(5) }),
       automation("releve", "Relève", { owner: "veille", lastStatus: "error", lastError: "Jeton expiré" }),
+      // Une ancienne étape sans agent nommé ne la rend pas à Alfred : seul le responsable compte.
+      automation("disque", "Disque", {
+        ...stopped,
+        owner: "veille",
+        action: { kind: "steps", steps: [{ agent: { instruction: "Regarde.", maxMinutes: 5 }, input: {} }] },
+      }),
+      automation("pause", "Bilan", { owner: "veille", status: "paused", enabled: false, problem: "module absent" }),
     ];
     render(<Page />);
     await findConversationTitle("Alfred");
-    await waitFor(() => expect(lines()).toHaveLength(2));
-    expect(lines().join()).toContain("Point du matin");
-    expect(await line(/^Relève/)).toHaveTextContent("Veille · Jeton expiré");
-    expect(panel()).not.toHaveTextContent("Tri des mails");
-    // Chez Veille, son nom ne se répète pas.
+    await waitFor(() => expect(lines()).toHaveLength(1));
+    expect(lines()[0]).toContain("Point du matin");
+    const others = ["Tri des mails", "Relève", "Disque", "Bilan"];
+    for (const other of others) expect(panel()).not.toHaveTextContent(other);
+    // Rien n’est perdu : tout est chez Veille, avec la raison.
     await openAgent("veille-fil", "Veille");
-    await waitFor(() => expect(panel()).toHaveTextContent("Tri des mails"));
-    expect(panel()).not.toHaveTextContent("Veille · Jeton expiré");
+    for (const other of others) await waitFor(() => expect(panel()).toHaveTextContent(other));
+    for (const reason of ["Jeton expiré", problem, "Module absent"]) expect(panel()).toHaveTextContent(reason);
+    expect(panel()).not.toHaveTextContent("Point du matin");
   });
 
   it("Alfred montre trois automatisations, et toujours celles en échec, même en pause ; le reste est dans Activité", async () => {
@@ -380,7 +390,7 @@ describe("suivi d’un agent (AP-108)", () => {
     expect(inPanel().queryByRole("button", { name: /Lancer maintenant/ })).toBeNull();
   });
 
-  it("un autre agent ne suit que son travail ; l’étape agent qui le vise compte (A-21, A-27)", async () => {
+  it("un autre agent ne suit que son travail (A-27)", async () => {
     const steps = (agent: object) => ({
       action: {
         kind: "steps",
@@ -391,7 +401,7 @@ describe("suivi d’un agent (AP-108)", () => {
       },
     });
     automations = [
-      automation("mails", "Mails importants", steps({ id: "veille" })),
+      automation("mails", "Mails importants", { ...steps({ id: "veille" }), owner: "veille" }),
       automation("tri", "Tri du soir", steps({})),
       automation("tickets", "Tickets", { owner: "veille", trigger: { kind: "webhook" }, nextRunAt: null }),
       automation("releve", "Relève", {

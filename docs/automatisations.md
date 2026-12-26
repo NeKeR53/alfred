@@ -249,7 +249,7 @@ Règle des modèles secrets (`ai_secret.rs`) : les données d’un module secret
 
 ### A-25. Une étape agent compte parmi les déclencheurs de son agent
 
-> **Remplacé par A-36 (2026-12-26).** Une automatisation ne lance plus un agent d’elle-même : son script le demande par `launch`. Le panneau d’un agent le reconnaît comme responsable, comme auteur du script gardé, ou par sa fiche.
+> **Remplacé par A-36 (2026-12-26).** Une automatisation ne lance plus un agent d’elle-même : son script le demande par `launch`. Le panneau d’un agent montre celles dont il est responsable, rien d’autre (AP-140).
 
 - Le panneau de droite d’un agent (AP-108) montre les automatisations de sa fiche (AP-6) **et** celles dont l’étape agent le vise. Pour Alfred : les actions agentiques qu’aucune fiche ne réclame, et les étapes agent sans `id`.
 - La fiche n’est pas modifiée : son champ `triggers` reste la liste des actions agentiques qui la lancent (A-14). Une étape agent nomme son agent elle-même ; l’écrire aussi dans la fiche créerait deux sources pour le même lien. La liste des déclencheurs du formulaire de la fiche ne propose donc pas les automatisations à étape agent.

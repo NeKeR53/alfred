@@ -25,11 +25,11 @@ import { rhythmLabel } from "../../activity/track";
 import { fromSpace } from "../../automations/model";
 import { automationsStore } from "../../automations/store";
 import { type FolderDraft, folderLabel, folderNote, useAgentFolders } from "../../roster/AgentFolders";
-import { markHue } from "../../roster/AgentMark";
 import { AgentLogoIcon } from "../../roster/agentLogo";
 import { automationsOf } from "../../roster/automationsOf";
 import { AUTONOMIES, readSkills, useList } from "../../roster/cardChoices";
 import { openAgentCard } from "../../roster/editRequest";
+import { markHue } from "../../roster/markHue";
 import type { RosterAgent } from "../../roster/store";
 import { appliedAutonomy } from "../autonomy";
 import { ALL_PROVIDERS, type Autonomy, PROVIDER_LABEL, type Provider, usableProvider } from "../harness";
@@ -68,13 +68,11 @@ const DEFAULT = "default";
 type Panel = ReturnType<typeof useAgentPanel>;
 
 /** Heures des automatisations de l’agent, réglées sur l’échelle ; son titre ouvre le formulaire. */
-function Automations({ card, agents }: Pick<OpenAgent, "card" | "agents">) {
+function Automations({ card }: Pick<OpenAgent, "card">) {
   const t = useT();
   const p = t.agentPanel;
   useRetain(automationsStore);
-  const items = automationsStore.useStore(
-    useShallow((state) => automationsOf(card, agents, state.data?.automations ?? [])),
-  );
+  const items = automationsStore.useStore(useShallow((state) => automationsOf(card.id, state.data?.automations ?? [])));
   const error = automationsStore.useStore((state) => (state.data ? undefined : state.error));
   const chosen = useChosenTimes();
   if (error)
@@ -424,7 +422,7 @@ function useSessionGauge(threadId: string | undefined) {
 
 function Profile({ agent }: { agent: OpenAgent }) {
   const p = useT().agentPanel;
-  const { agents, card, thread, ownerOf } = agent;
+  const { card, thread, ownerOf } = agent;
   const panel = useAgentPanel(card.id, thread?.id);
   const work = useRunningWork(panel.data);
   const asked = useWaitingQuestions(agent).some((question) => question.agent === card.id);
@@ -456,7 +454,7 @@ function Profile({ agent }: { agent: OpenAgent }) {
         : {})}
       {...(gauge ? { gauge } : {})}
     >
-      <Automations card={card} agents={agents} />
+      <Automations card={card} />
       {editable ? <Tools card={card} /> : null}
       <Access card={card} thread={thread} />
       {editable ? (

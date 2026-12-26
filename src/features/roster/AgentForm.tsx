@@ -202,9 +202,7 @@ export function AgentForm({
   const read = automations.status === "ready" ? automations.value : [];
   // Les siennes sans passer par sa fiche (responsable) : montrées cochées, comme dans son panneau.
   // Elles se changent dans Activité.
-  const linked = initial
-    ? automationsOf({ id: initial.id, triggers: [] }, [], read).filter((item) => !initial.triggers.includes(item.id))
-    : [];
+  const linked = initial ? automationsOf(initial.id, read).filter((item) => !initial.triggers.includes(item.id)) : [];
   const linkedIds = linked.map((item) => item.id);
   const automationChoices = withChecked(
     [...linked, ...read.filter((item) => !linkedIds.includes(item.id))].map((item) => ({
