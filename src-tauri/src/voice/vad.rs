@@ -97,6 +97,7 @@ impl Endpointer {
         self.speech.is_some()
     }
 
+    #[cfg(test)]
     /// Repart d’un silence : phrase en cours oubliée, compteur d’inactivité remis à zéro. Le bruit appris reste.
     pub fn reset(&mut self) {
         self.frame.clear();

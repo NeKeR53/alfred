@@ -454,12 +454,12 @@ impl<W: World> Conversation<W> {
                 }
                 let from = (speaker == Speaker::Other).then(|| name.unwrap_or_else(|| crate::i18n::tr("une autre personne")));
                 let conversation = self.clone();
-                tokio::spawn(async move { conversation.proposed(request, from, own).await });
+                crate::blocking::spawn(async move { conversation.proposed(request, from, own).await });
             }
             Action::Help => {
                 if !self.helping.swap(true, Ordering::SeqCst) {
                     let conversation = self.clone();
-                    tokio::spawn(async move {
+                    crate::blocking::spawn(async move {
                         conversation.helped(request, own).await;
                         conversation.helping.store(false, Ordering::SeqCst);
                     });
@@ -472,7 +472,7 @@ impl<W: World> Conversation<W> {
     fn send(self: &Arc<Self>, request: Request, state: &'static str) {
         self.world.mark(request.start_ms, state);
         let conversation = self.clone();
-        tokio::spawn(async move { conversation.world.direct(request).await });
+        crate::blocking::spawn(async move { conversation.world.direct(request).await });
     }
 
     async fn proposed(self: Arc<Self>, mut request: Request, from: Option<String>, own: Option<String>) {

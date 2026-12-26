@@ -2441,7 +2441,10 @@ fn about_turn(state: &AppState, args: &Value) -> AppResult<Option<subject::Remin
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_arguments)]
 async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str, text: &str, started: i64, entrusts: bool, working: bool, from: Option<&str>) {
-    let Some(phrase) = spoken(conversation, started, text, None, entrusts, working) else { return };
+    // Pendant la conversation continue, rien d’autre ne signale une réponse qui se lit : Alfred dit qu’elle est là (AP-134).
+    let quiet = entrusts || activities::only_waits(text, working);
+    let here = || crate::voice::reply::signal(text).filter(|_| live::active() && !quiet);
+    let Some(phrase) = spoken(conversation, started, text, None, entrusts, working).or_else(here) else { return };
     let phrase = tell::named(from, &phrase);
     let speaker = crate::voice::reply::Speaker::of_reply(state, conversation, text);
     if let Err(error) = crate::voice::reply::say_in_turn(state, &phrase, true, &speaker).await {
