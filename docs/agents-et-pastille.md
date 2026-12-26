@@ -4063,6 +4063,7 @@ doit partir directement. Remplace, pour ses messages, la règle de OneApp « arr
 96. AP-135 : le fil d’un agent suit sa fiche.
 97. AP-137 : ce que l’utilisateur écrit part pendant le tour.
 98. AP-138 : Alfred confie avant d’enquêter, et reste disponible.
+99. AP-143 : la pastille rappelle de quoi elle parle.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -4211,6 +4212,23 @@ Demande d’Alexandre (2026-12-26). Maquette validée : `output/travail-au-centr
   déroulé se lit à l’ouverture.
 - **La saisie écrit à l’agent**, jamais au sous-agent. Le message porte le travail et la consigne de le lui transmettre par
   l’outil du harnais, s’il en a un. Alfred ne refuse rien.
+
+### AP-143. La pastille rappelle de quoi elle parle
+
+Demande d’Alexandre (2026-12-26) : « Quand tu m’envoies des notifications, tu réponds à tellement de questions en parallèle que
+j’ai du mal à suivre. » Maquette validée : `output/rappel-demande/maquette.html`.
+
+- **La ligne cachée.** L’agent commence sa réponse finale par `<!-- sujet : Icônes des agents -->` : 2 à 5 mots, le même pour la
+  suite et pour le retour d’une mission. Une seule consigne (`pill/subject.rs`), donnée à la pastille et dans la charte d’un
+  agent, hors délégué et passage d’automatisation. La ligne ne se voit nulle part.
+- **Sans ligne**, dans l’ordre : le nom de l’automatisation (toujours prioritaire), le titre court de la mission, les premiers
+  mots de la demande. Rien de sûr : pas de sujet. Jamais une erreur.
+- **À l’écran.** Barre : le sujet en gras à la place du nom de l’agent. Carte : « T3 Code · Icônes des agents ». Liste : le sujet
+  en gras et l’heure, la réponse dessous. Le sujet ne se répète pas dans le titre (socle-ui, D-882).
+- **Un compte rendu n’en remplace un autre du même fil que s’ils ont le même sujet.** « 3 nouvelles » donne une ligne par
+  nouvelle, avec son sujet.
+- **À voix haute**, rien ne change : lot suivant.
+- **Non vérifié** : un vrai Codex, un vrai OpenCode, la vraie application, Windows.
 
 ### AP-144. Fermer une carte n’ouvre plus Alfred (macOS)
 
