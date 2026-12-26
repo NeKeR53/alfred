@@ -797,11 +797,18 @@ pub fn propose(state: &AppState, conversation: &str, args: &Value) -> AppResult<
     let hint = (existing.is_none() && args.get("modules").is_none_or(Value::is_null))
         .then_some("Aucun module sur sa fiche : si sa mission en utilise un, attache-le (`alfred attach_module`).");
     let hint = asks.or(hint);
+    // Le fil déjà ouvert suit la fiche (AP-135) : l’appelant sait quand, et peut le dire.
+    let runs_on = |definition: &Definition| (definition.provider.clone(), definition.model.clone(), definition.effort.clone());
+    let follows = if previous.is_some_and(|(old, _)| runs_on(old) != runs_on(&definition)) {
+        " Son fil prend ce modèle à la prochaine demande ; un travail en cours finit sur l’ancien."
+    } else {
+        ""
+    };
     Ok(json!({
         "id": definition.id,
         "status": "active",
         "hint": hint,
-        "next": format!("C’est fait : l’agent « {} » travaille avec cette fiche. Dis-le en une phrase, avec ce qu’il fera et quand ; rien ne tourne quand Alfred est fermé.", definition.name),
+        "next": format!("C’est fait : l’agent « {} » travaille avec cette fiche. Dis-le en une phrase, avec ce qu’il fera et quand ; rien ne tourne quand Alfred est fermé.{follows}", definition.name),
     }))
 }
 
@@ -1783,6 +1790,19 @@ mod tests {
         assert!(save_by_user(&state, &json!({ "name": "Autre", "mission": "x", "removedTools": ["bash"] })).is_err());
         propose(&state, "conv-1", &json!({ "id": id, "removedTools": [], "removedServers": [] })).unwrap();
         assert!(!std::fs::read_to_string(&file).unwrap().contains("removed"));
+    }
+
+    /// Modèle changé sur un agent existant (AP-135) : la réponse dit quand son fil le prend.
+    #[test]
+    fn a_new_model_says_when_the_thread_takes_it() {
+        let (state, _dir) = test_state();
+        let next = |args: Value| propose(&state, "conv-1", &args).unwrap()["next"].as_str().unwrap().to_string();
+        let said = "prend ce modèle à la prochaine demande ; un travail en cours finit sur l’ancien";
+        let card = json!({ "id": "shopping", "name": "Shopping", "mission": "Achète.", "instructions": "", "skills": [], "modules": [] });
+        assert!(!next(card).contains(said), "un nouvel agent n’a pas encore de fil");
+        assert!(next(json!({ "id": "shopping", "provider": "claude", "model": "haiku" })).contains(said));
+        assert!(next(json!({ "id": "shopping", "effort": "low" })).contains(said));
+        assert!(!next(json!({ "id": "shopping", "mission": "Achète et compare." })).contains(said));
     }
 
     /// Aucune validation d’agent (2026-12-22) : la fiche proposée par un agent travaille tout de suite, sa modification
