@@ -37,6 +37,7 @@ pub struct Damaged {
 fn ready(path: &Path) -> AppResult<Connection> {
     let db = Connection::open(path)?;
     migrate(&db)?;
+    crate::agents::task_course::interrupt(&db)?;
     let mut settings = db.prepare("SELECT value FROM settings")?;
     settings.query_map([], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
     drop(settings);
@@ -100,6 +101,7 @@ pub fn migrate(db: &Connection) -> AppResult<()> {
     }
     crate::meetings::store::migrate(db)?;
     crate::pill::contents::migrate(db)?;
+    crate::agents::task_course::migrate(db)?;
     Ok(())
 }
 

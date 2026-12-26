@@ -502,6 +502,44 @@ fn user_message(text: &str, client_id: Option<&str>) -> Value {
     message
 }
 
+/// Outils et texte d’un sous-agent, montrés dans sa tâche (AP-142). Son analyse et ses listes de tâches restent à lui ;
+/// son compte rendu arrive avec la fin de la tâche (`task_notification`).
+fn child_events(state: &mut State, message: &Value) -> Vec<HarnessEvent> {
+    let mut out = Vec::new();
+    let owner = message["parent_tool_use_id"].as_str().and_then(|id| state.owners.get(id).cloned());
+    let Some(task_id) = owner else { return out };
+    for (index, block) in message["message"]["content"].as_array().into_iter().flatten().enumerate() {
+        match block["type"].as_str() {
+            // Claude Code écrit un message par bloc, sous le même `message.id` : le `uuid` de la ligne les sépare.
+            Some("text") if message["type"] == "assistant" => {
+                let text = block["text"].as_str().unwrap_or_default();
+                let id = message["uuid"].as_str().or_else(|| message["message"]["id"].as_str()).unwrap_or_default();
+                if !text.trim().is_empty() {
+                    out.push(HarnessEvent::task_text(task_id.clone(), format!("{id}-{index}"), text, true));
+                }
+            }
+            Some("tool_use") => {
+                let Some(id) = block["id"].as_str() else { continue };
+                let name = block["name"].as_str().unwrap_or("outil");
+                if let ToolUse::Activity(activity) = tool_use(id, name, &block["input"]) {
+                    state.child_activities.insert(id.to_owned(), (task_id.clone(), activity.clone()));
+                    out.push(HarnessEvent::TaskActivity { task_id: task_id.clone(), activity });
+                }
+            }
+            Some("tool_result") => {
+                let Some(id) = block["tool_use_id"].as_str() else { continue };
+                let Some((task_id, mut activity)) = state.child_activities.remove(id) else { continue };
+                activity.content = result_text(&block["content"]).or(activity.content);
+                activity.status =
+                    if block["is_error"] == true { ActivityStatus::Failed } else { ActivityStatus::Completed };
+                out.push(HarnessEvent::TaskActivity { task_id, activity });
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 pub struct Claude {
     process: Arc<LineProcess>,
     inner: Arc<Inner>,
@@ -627,35 +665,8 @@ impl Inner {
         }
     }
 
-    /// Outils d’un sous-agent, montrés dans sa tâche. Son texte et ses listes de tâches restent à lui ; son compte rendu
-    /// arrive avec la fin de la tâche (`task_notification`).
     fn handle_child(&self, message: &Value) {
-        let mut out = Vec::new();
-        if let Ok(mut state) = self.state.lock() {
-            let owner = message["parent_tool_use_id"].as_str().and_then(|id| state.owners.get(id).cloned());
-            let Some(task_id) = owner else { return };
-            for block in message["message"]["content"].as_array().into_iter().flatten() {
-                match block["type"].as_str() {
-                    Some("tool_use") => {
-                        let Some(id) = block["id"].as_str() else { continue };
-                        let name = block["name"].as_str().unwrap_or("outil");
-                        if let ToolUse::Activity(activity) = tool_use(id, name, &block["input"]) {
-                            state.child_activities.insert(id.to_owned(), (task_id.clone(), activity.clone()));
-                            out.push(HarnessEvent::TaskActivity { task_id: task_id.clone(), activity });
-                        }
-                    }
-                    Some("tool_result") => {
-                        let Some(id) = block["tool_use_id"].as_str() else { continue };
-                        let Some((task_id, mut activity)) = state.child_activities.remove(id) else { continue };
-                        activity.content = result_text(&block["content"]).or(activity.content);
-                        activity.status =
-                            if block["is_error"] == true { ActivityStatus::Failed } else { ActivityStatus::Completed };
-                        out.push(HarnessEvent::TaskActivity { task_id, activity });
-                    }
-                    _ => {}
-                }
-            }
-        }
+        let out = self.state.lock().map(|mut state| child_events(&mut state, message)).unwrap_or_default();
         for event in out {
             self.emit(event);
         }
@@ -1044,6 +1055,9 @@ impl Claude {
             // Claude Code 2.1 ne donne sa liste de tâches (`TodoWrite`) qu’aux anciens modèles : Alfred la demande pour
             // tous, sous sa forme d’une seule liste, plutôt que les outils `TaskCreate`/`TaskUpdate`.
             command.env("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1").env("CLAUDE_CODE_ENABLE_TASKS", "0");
+            // Le texte des sous-agents (AP-142), comme `--forward-subagent-text` : une version qui ne connaît pas la
+            // variable l’ignore, alors qu’une option inconnue ferait échouer le lancement.
+            command.env("CLAUDE_CODE_FORWARD_SUBAGENT_TEXT", "1");
         }
         let inner = Arc::new(Inner {
             sink: launch.sink.clone(),
@@ -1699,6 +1713,28 @@ mod tests {
         assert!(!track_task(&mut tasks, &foreground).unwrap().background);
         let moved = track_task(&mut tasks, &json!({ "subtype": "task_updated", "task_id": "f1", "patch": { "is_backgrounded": true } })).unwrap();
         assert!(moved.background && moved.status == TaskStatus::Running);
+    }
+
+    /// Le texte et les outils d’un sous-agent vont dans sa tâche, dans l’ordre ; son analyse et ce qu’on lui écrit restent
+    /// dehors (AP-142).
+    #[test]
+    fn a_sub_agent_gives_its_text_and_tools_in_order() {
+        let mut state = State::default();
+        state.owners.insert("toolu_agent".into(), "a1".into());
+        let line = |kind: &str, uuid: &str, content: Value| {
+            json!({ "type": kind, "uuid": uuid, "parent_tool_use_id": "toolu_agent", "message": { "id": "msg_1", "content": content } })
+        };
+        let mut seen = child_events(&mut state, &line("user", "u0", json!([{ "type": "text", "text": "Ta mission" }])));
+        assert!(seen.is_empty(), "{seen:?}");
+        seen.extend(child_events(&mut state, &line("assistant", "u1", json!([{ "type": "thinking", "thinking": "hum" }]))));
+        seen.extend(child_events(&mut state, &line("assistant", "u2", json!([{ "type": "text", "text": "Je lis." }]))));
+        seen.extend(child_events(&mut state, &line("assistant", "u3", json!([{ "type": "tool_use", "id": "t1", "name": "Read", "input": { "file_path": "a.txt" } }]))));
+        seen.extend(child_events(&mut state, &line("assistant", "u4", json!([{ "type": "text", "text": "Fini." }]))));
+        assert!(matches!(&seen[..], [
+            HarnessEvent::TaskText { task_id, item_id: first, content, replace: Some(true) },
+            HarnessEvent::TaskActivity { .. },
+            HarnessEvent::TaskText { item_id: second, .. },
+        ] if task_id == "a1" && content == "Je lis." && first != second), "{seen:?}");
     }
 
     /// Jetons du tour (AP-17) : l’usage du message `result`, cache compris ; sans usage lisible, rien.

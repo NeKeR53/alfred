@@ -12,6 +12,7 @@ import { isOwnWork } from "./backgroundWork";
 import { type ConversationNode, conversationTree, delegatesActive, familyState } from "./conversationTree";
 import type { AgentTask } from "./harness";
 import type { Conversation, ConversationHeader } from "./model";
+import { openWork } from "./openedWork";
 import { TaskModal } from "./panel/TaskModal";
 import { delegateTasks, type TaskRows, taskRows, tasksSection, useTaskClock } from "./panel/TasksSection";
 import { useAgents } from "./store";
@@ -204,12 +205,17 @@ export function useConversationTasks(
     ) : null;
   const rows = taskRows(activeTasks, taskClock, {
     onStop: stop,
-    onOpen: (taskId) => active && setOpened({ conversation: active, taskId }),
+    // Un sous-agent s’ouvre au centre (AP-142) ; une commande ou un délégué, dans la modale.
+    onOpen: (taskId) => {
+      if (!active) return;
+      if (own?.[taskId]?.kind === "agent") openWork(active, taskId);
+      else setOpened({ conversation: active, taskId });
+    },
   });
   return { rows, modal };
 }
 
-/** Modale d’une tâche : elle seule suit la conversation et les outils du sous-agent. */
+/** Modale d’une tâche : elle seule suit la conversation. */
 function OpenedTask({
   conversationId,
   task,
@@ -222,10 +228,7 @@ function OpenedTask({
   onClose: () => void;
 }) {
   const conversation = useAgents((state) => state.loaded[conversationId]);
-  const activities = useAgents((state) => state.runtime[conversationId]?.taskActivities?.[task.taskId]);
-  return conversation ? (
-    <TaskModal conversation={conversation} task={task} activities={activities} {...actions} />
-  ) : null;
+  return conversation ? <TaskModal conversation={conversation} task={task} {...actions} /> : null;
 }
 
 /**

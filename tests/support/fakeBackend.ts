@@ -743,6 +743,8 @@ export class FakeBackend {
       this.agent.kill(String(args.handle));
       return null;
     },
+    // Travaux des sous-agents gardés sur le disque (AP-142) : le faux n’en a aucun.
+    "agents.taskCourse": () => ({ items: [], cut: false }),
     "agents.watches.list": () => [],
     "agents.watches.pending": () => [],
     "agents.watches.cancel": () => null,

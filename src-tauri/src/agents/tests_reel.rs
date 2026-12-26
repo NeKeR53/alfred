@@ -377,6 +377,41 @@ async fn stopped_in_a_tool(provider: &str) {
     assert!(!dir.path().join("apres.txt").exists());
 }
 
+/// Texte des sous-agents et leurs comptes rendus, tels que la page les reçoit.
+fn print_course(provider: &str, events: &[Value]) {
+    for event in events {
+        if event["type"] == "taskText" {
+            println!("--- {provider} : texte du sous-agent {} : {}", event["itemId"], event["content"]);
+        } else if event["type"] == "task" && event["kind"] == "agent" {
+            println!("--- {provider} : tâche {} {} ; compte rendu : {}", event["taskId"], event["status"], event["result"]);
+        }
+    }
+}
+
+/// Un message passé à l’agent principal à propos d’un travail en cours atteint-il le sous-agent ? (AP-142) Le résultat
+/// se lit dans la sortie ; rien n’est exigé, le harnais décide.
+async fn worker_message(provider: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut extra = model(provider);
+    extra["autonomy"] = json!("auto");
+    let mut run = start(provider, dir.path().to_str().unwrap(), extra).await;
+    run.send("Lance un sous-agent en arrière-plan (background: true). Sa mission : lancer au premier plan la commande `sleep 45; echo fini`, attendre sa fin, puis répondre en une phrase. Ne l’attends pas : réponds « lancé » et termine ton tour tout de suite.").await;
+    let first = run.until(idle).await;
+    let task = first.iter().find(|event| event["type"] == "task" && event["kind"] == "agent").expect("aucun sous-agent");
+    let id = task["taskId"].as_str().unwrap().to_owned();
+    run.send(&format!("Termine ta réponse par le mot « baobab ».\n\n<contexte titre=\"Travail d’arrière-plan\">\nTitre : {}\nIdentifiant : {id}\nÉtat : en cours\nL’utilisateur écrit à propos de ce travail. S’il change ce qui est en cours, transmets-lui ses mots par l’outil de ton harnais qui écrit à un sous-agent, s’il en a un. Sinon, traite la demande toi-même et dis-le.\n</contexte>", task["title"].as_str().unwrap_or_default())).await;
+    let mut later = Vec::new();
+    while let Ok(event) = tokio::time::timeout(Duration::from_secs(75), run.events.recv()).await {
+        later.push(event.unwrap().payload);
+    }
+    for event in later.iter().filter(|event| event["type"] == "activity" || event["type"] == "taskActivity") {
+        println!("--- {provider} : {event}");
+    }
+    print_course(provider, &later);
+    println!("--- {provider} : réponse de l’agent principal : {:?}", answer(&later));
+    run.close().await;
+}
+
 /// Sous-agent natif encore au travail quand la réponse est finie : ce que devient son résultat, puis « Arrêter » (AP-87).
 async fn native_worker(provider: &str) {
     let dir = tempfile::tempdir().unwrap();
@@ -393,6 +428,10 @@ async fn native_worker(provider: &str) {
     }
     let kinds: Vec<&Value> = later.iter().map(|event| &event["type"]).collect();
     println!("--- {provider} : après le tour {}, réponse seule : {:?}", json!(kinds), answer(&later));
+    // AP-142 : le texte du sous-agent arrive dans sa tâche, jamais dans le fil.
+    let seen: Vec<Value> = first.iter().chain(&later).cloned().collect();
+    print_course(provider, &seen);
+    assert!(seen.iter().any(|event| event["type"] == "taskText"), "{provider} : aucun texte du sous-agent");
 
     let sleep = format!("sleep {}", 1000 + rand::random::<u16>() % 900);
     run.send(&launch(&sleep)).await;
@@ -737,6 +776,7 @@ reel!(codex_skill_confie, "codex", entrusted_skill);
 reel!(opencode_skill_confie, "opencode", entrusted_skill);
 reel!(claude_sous_agent_natif, "claude", native_worker);
 reel!(opencode_sous_agent_natif, "opencode", native_worker);
+reel!(opencode_message_au_sous_agent, "opencode", worker_message);
 reel!(claude_arret_outil, "claude", stopped_in_a_tool);
 reel!(codex_arret_outil, "codex", stopped_in_a_tool);
 reel!(opencode_arret_outil, "opencode", stopped_in_a_tool);

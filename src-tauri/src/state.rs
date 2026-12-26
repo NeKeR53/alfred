@@ -32,6 +32,8 @@ pub struct AppState {
     pub app_db: crate::held::Mutex<Connection>,
     /// Où est gardée la base du poste trouvée abîmée à ce lancement : l’utilisateur en est prévenu.
     pub damaged_db: Option<crate::app_db::Damaged>,
+    /// Déroulés des sous-agents en attente d’écriture (AP-142).
+    pub task_courses: crate::agents::task_course::Courses,
     pub server: OnceLock<ServerInfo>,
     pub pending: Mutex<HashMap<String, Pending>>,
     /// Demandes déjà prises en charge par une interface (`ui.claim`) : chacune ne s’exécute qu’une fois, même si
@@ -135,6 +137,7 @@ impl AppState {
             delegate_closers: Mutex::new(HashMap::new()),
             running: Mutex::new(HashMap::new()),
             voice_undo: Mutex::new(None),
+            task_courses: Default::default(),
             creator: Default::default(),
             frame_secret: random_secret(),
             listening: Default::default(),

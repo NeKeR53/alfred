@@ -373,17 +373,21 @@ describe("page Agent", () => {
           c1: {
             ...(state.runtime.c1 ?? { status: "idle", approvals: [], questions: [], queued: [] }),
             tasks,
-            taskActivities: {
-              "Relire le module": [
-                {
-                  itemId: "t1",
-                  kind: "command",
-                  title: "Commande",
-                  detail: "cat a.txt",
-                  content: "girafe",
-                  status: "running",
-                },
-              ],
+            courses: {
+              "Relire le module": {
+                cut: false,
+                items: [
+                  {
+                    type: "activity",
+                    itemId: "t1",
+                    kind: "command",
+                    title: "Commande",
+                    detail: "cat a.txt",
+                    content: "girafe",
+                    status: "running",
+                  },
+                ],
+              },
             },
           },
         },
@@ -397,13 +401,13 @@ describe("page Agent", () => {
       // Une ligne par tâche : ni étape dessous, ni icône (D-719).
       "Relire le module",
     ]);
-    // La ligne ouvre une modale : le déroulé n’est jamais dans le panneau.
+    // La ligne ouvre le travail au centre (AP-142) : ni modale, ni déroulé dans le panneau.
     fireEvent.click(within(section).getByRole("button", { name: "Relire le module" }));
-    const dialog = screen.getByRole("dialog", { name: "Relire le module" });
-    expect(within(dialog).getByRole("button", { name: "Mission" })).toBeInTheDocument();
-    expect(dialog).toHaveTextContent("cat a.txt");
-    fireEvent.click(within(dialog).getAllByRole("button", { name: "Fermer" })[0] as HTMLElement);
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByRole("button", { name: "Mission" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(section).not.toHaveTextContent("cat a.txt");
+    fireEvent.click(screen.getByRole("button", { name: "Alfred : revenir au fil" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Mission" })).toBeNull());
     // Sans arrêt possible (Codex), pas de bouton.
     expect(within(section).queryByRole("button", { name: "Arrêter sleep 60" })).toBeNull();
     fireEvent.click(within(section).getByRole("button", { name: "Arrêter npm run dev" }));
