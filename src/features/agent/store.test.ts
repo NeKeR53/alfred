@@ -11,6 +11,7 @@ import {
   MAX_INSTRUCTIONS_BYTES,
   outgoingText,
   requestTurn,
+  type Turn,
   type UserMessage,
   utf8Length,
   WORKER_TURN,
@@ -735,24 +736,48 @@ describe("conversation d’agent · un tour", () => {
     expect(conversation(id).turns.map((turn) => turn.status)).toEqual(["done", "running"]);
   });
 
-  it("interrompt la réponse puis envoie le message quand l’agent ne sait pas l’orienter", async () => {
+  it("un envoi que le harnais n’a pas confirmé n’arrête rien et ne part pas deux fois", async () => {
     const id = start();
     await useAgents.getState().send(id, message("Un"));
     sessions[0].emit({ type: "status", status: "responding" });
-    sessions[0].session.steer.mockRejectedValueOnce(new Error("non"));
+    sessions[0].session.steer.mockRejectedValueOnce(new Error("délai dépassé"));
     await useAgents.getState().send(id, message("Autre chose"), { now: true });
-    // Comme OneApp : le tour s’arrête tout de suite, la session est fermée et le message part dans une neuve.
-    await vi.waitFor(() => expect(lastTurn(id)).toMatchObject({ status: "running", user: { text: "Autre chose" } }));
-    expect(sessions[0].session.cancel).toHaveBeenCalled();
-    expect(sessions[0].session.close).toHaveBeenCalled();
-    expect(conversation(id).turns[0].status).toBe("cancelled");
+    const [queued] = runtime(id).queued;
+    expect(queued).toMatchObject({ sending: true, immediate: true, unsure: true });
+    // Une étape plus loin, il n’est pas renvoyé : seul l’accusé ou la fin du tour décide.
+    sessions[0].emit({ type: "activity", itemId: "a", kind: "command", title: "Commande", status: "running" });
+    await Promise.resolve();
+    expect(sessions[0].session.steer).toHaveBeenCalledTimes(1);
+    sessions[0].emit({ type: "delivery", clientId: queued.id, state: "received" });
+    await vi.waitFor(() => expect(lastTurn(id).user.text).toBe("Autre chose"));
     expect(runtime(id).queued).toEqual([]);
-    await vi.waitFor(() =>
-      expect(sessions[1]?.session.send).toHaveBeenCalledWith("Autre chose", [], expect.any(String)),
-    );
-    // Les derniers événements de la session fermée ne touchent plus la conversation.
+    expect(sessions[0].session.send).toHaveBeenCalledTimes(1);
+    expect(sessions[0].session.cancel).not.toHaveBeenCalled();
+    expect(sessions[0].session.close).not.toHaveBeenCalled();
+  });
+
+  it("sans accusé, le message douteux part à la fin du tour, une seule fois", async () => {
+    const id = start();
+    await useAgents.getState().send(id, message("Un"));
+    sessions[0].emit({ type: "status", status: "responding" });
+    sessions[0].session.steer.mockRejectedValueOnce(new Error("délai dépassé"));
+    await useAgents.getState().send(id, message("Autre chose"), { now: true });
     sessions[0].emit({ type: "status", status: "idle" });
-    expect(lastTurn(id).status).toBe("running");
+    await vi.waitFor(() => expect(sessions[0].session.send).toHaveBeenCalledTimes(2));
+    expect(conversation(id).turns.map((turn) => turn.user.text)).toEqual(["Un", "Autre chose"]);
+    expect(runtime(id).queued).toEqual([]);
+  });
+
+  it("un refus net fait attendre l’étape suivante, sans arrêter le travail", async () => {
+    const id = start();
+    await useAgents.getState().send(id, message("Un"));
+    sessions[0].emit({ type: "status", status: "responding" });
+    sessions[0].session.steer.mockRejectedValueOnce(new Error("Codex ne prépare plus de réponse à orienter."));
+    await useAgents.getState().send(id, message("Deux"), { now: true });
+    await useAgents.getState().send(id, message("Trois"), { now: true });
+    await vi.waitFor(() => expect(lastTurn(id).user.text).toBe("Trois"));
+    expect(conversation(id).turns.map((turn) => turn.user.text)).toEqual(["Un", "Deux", "Trois"]);
+    expect(sessions[0].session.cancel).not.toHaveBeenCalled();
   });
 
   it("après une erreur, ferme la session et garde la file, comme OneApp", async () => {
@@ -922,7 +947,7 @@ describe("conversation d’agent · remise d’un message", () => {
     await useAgents.getState().send(id, message("Deux"));
     const [queued] = runtime(id).queued;
     const steering = useAgents.getState().sendQueuedNow(id, queued.id);
-    await vi.waitFor(() => expect(runtime(id).queued[0]?.sending).toBe(true));
+    await vi.waitFor(() => expect(sessions[0].session.steer).toHaveBeenCalled());
     accept();
     await steering;
     expect(runtime(id).queued).toEqual([]);
@@ -943,25 +968,62 @@ describe("conversation d’agent · courses pendant l’orientation", () => {
     return (ok: boolean) => settle(ok);
   }
 
-  it("la fin du tour pendant l’orientation ne renvoie pas le message en train de partir", async () => {
-    const id = start({ provider: "opencode", model: "opencode/nemotron" });
+  for (const provider of ["opencode", "claude"] as const) {
+    it(`${provider} : la fin qui arrive pendant l’envoi ne finit pas trop tôt, et rien n’est renvoyé`, async () => {
+      const id = start({ provider });
+      await useAgents.getState().send(id, message("Un"));
+      sessions[0].emit({ type: "status", status: "responding" });
+      const settle = pendingSteer(sessions[0]);
+      let ended: Turn | undefined;
+      void waitForTurn(id).then((turn) => (ended = turn));
+      const sending = useAgents.getState().send(id, message("Deux"), { now: true });
+      await vi.waitFor(() => expect(sessions[0].session.steer).toHaveBeenCalled());
+      sessions[0].emit({ type: "status", status: "idle" });
+      settle(true);
+      await sending;
+      expect(conversation(id).turns.map((turn) => turn.status)).toEqual(["done", "running"]);
+      expect(runtime(id).status).toBe("responding");
+      expect(ended).toBeUndefined();
+      // Le harnais ouvre lui-même la suite.
+      sessions[0].emit({ type: "message", itemId: "m2", content: "Deux fait.", replace: true });
+      sessions[0].emit({ type: "status", status: "idle" });
+      await vi.waitFor(() => expect(ended?.user.text).toBe("Deux"));
+      expect(sessions[0].session.send).toHaveBeenCalledTimes(1);
+      expect(runtime(id).queued).toEqual([]);
+    });
+
+    it(`${provider} : écrit juste avant la fin, la première fin n’est pas la sienne`, async () => {
+      const id = start({ provider });
+      await useAgents.getState().send(id, message("Un"));
+      sessions[0].emit({ type: "status", status: "responding" });
+      await useAgents.getState().send(id, message("Deux"), { now: true });
+      sessions[0].emit({ type: "status", status: "idle" });
+      expect(lastTurn(id)).toMatchObject({ status: "running", user: { text: "Deux" } });
+      sessions[0].emit({ type: "message", itemId: "m2", content: "Deux fait.", replace: true });
+      sessions[0].emit({ type: "status", status: "idle" });
+      await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+    });
+  }
+
+  it("codex : pris avant la fin, la réponse couvre le message et passe sous lui", async () => {
+    const id = start();
     await useAgents.getState().send(id, message("Un"));
     sessions[0].emit({ type: "status", status: "responding" });
     const settle = pendingSteer(sessions[0]);
-    await useAgents.getState().send(id, message("Deux"));
-    const [queued] = runtime(id).queued;
-    const steering = useAgents.getState().sendQueuedNow(id, queued.id);
-    await vi.waitFor(() => expect(runtime(id).queued[0]?.sending).toBe(true));
-    // Le tour finit avant que le harnais rende la main : la file n’avance pas sur un message qui part déjà.
+    let ended: Turn | undefined;
+    void waitForTurn(id).then((turn) => (ended = turn));
+    const sending = useAgents.getState().send(id, message("Deux"), { now: true });
+    await vi.waitFor(() => expect(sessions[0].session.steer).toHaveBeenCalled());
+    sessions[0].emit({ type: "message", itemId: "m1", content: "Un et deux.", replace: true });
     sessions[0].emit({ type: "status", status: "idle" });
-    await vi.waitFor(() => expect(conversation(id).turns[0].status).toBe("done"));
-    expect(sessions[0].session.send).toHaveBeenCalledTimes(1);
     settle(true);
-    await steering;
-    // Reçu par le harnais : il devient le tour suivant, une seule fois.
-    expect(conversation(id).turns.map((turn) => turn.user.text)).toEqual(["Un", "Deux"]);
-    expect(sessions[0].session.send).toHaveBeenCalledTimes(1);
-    expect(runtime(id).queued).toEqual([]);
+    await sending;
+    await vi.waitFor(() => expect(ended?.user.text).toBe("Deux"));
+    expect(ended?.items).toMatchObject([{ content: "Un et deux." }]);
+    expect(conversation(id).turns.map((turn) => [turn.status, turn.items.length])).toEqual([
+      ["done", 0],
+      ["done", 1],
+    ]);
   });
 
   it("une erreur pendant l’orientation rend le message à la file, prêt à repartir", async () => {
@@ -1025,49 +1087,70 @@ describe("conversation d’agent · Entrée n’utilise jamais la file", () => {
     });
   }
 
-  it("l’agent refuse d’orienter : la réponse s’arrête et le message part, sans passer par la file", async () => {
+  it("pendant un accord, il attend la réponse à l’accord puis part, sans rien arrêter", async () => {
     const id = start({ provider: "opencode" });
     await useAgents.getState().send(id, message("Un"));
     sessions[0].emit({ type: "status", status: "responding" });
-    sessions[0].session.steer.mockRejectedValueOnce(new Error("non"));
+    sessions[0].emit({ type: "approval", request: { id: "a1", title: "Commande", options: [] } });
     const watch = watchQueue(id);
     await useAgents.getState().send(id, message("Deux"), { now: true });
-    await vi.waitFor(() => expect(lastTurn(id)).toMatchObject({ status: "running", user: { text: "Deux" } }));
-    watch.stop();
-    expect(watch.shown.size).toBe(0);
-  });
-
-  it("pendant une demande d’accord ou au démarrage de la session, Entrée ne met pas en file", async () => {
-    const id = start({ provider: "opencode" });
-    await useAgents.getState().send(id, message("Un"));
-    // Session encore en ouverture (« connecting ») : pas d’orientation possible.
-    const watch = watchQueue(id);
-    await useAgents.getState().send(id, message("Deux"), { now: true });
-    await vi.waitFor(() => expect(lastTurn(id).user.text).toBe("Deux"));
-    sessions.at(-1)!.emit({ type: "status", status: "responding" });
-    sessions.at(-1)!.emit({ type: "approval", request: { id: "a1", title: "Commande", options: [] } });
     await useAgents.getState().send(id, message("Trois"), { now: true });
+    expect(sessions[0].session.steer).not.toHaveBeenCalled();
+    expect(runtime(id).queued.map((item) => [item.message.text, item.sending])).toEqual([
+      ["Deux", true],
+      ["Trois", true],
+    ]);
+    await useAgents.getState().answerApproval(id, "a1", "allow");
     await vi.waitFor(() => expect(lastTurn(id).user.text).toBe("Trois"));
     watch.stop();
     expect(watch.shown.size).toBe(0);
+    expect(conversation(id).turns.map((turn) => turn.user.text)).toEqual(["Un", "Deux", "Trois"]);
+    expect(sessions[0].session.cancel).not.toHaveBeenCalled();
   });
 
-  it("la session se ferme pendant l’orientation : le message part dans son propre tour", async () => {
+  it("pendant l’ouverture de la session, il part dès qu’elle répond", async () => {
+    const id = start({ provider: "opencode" });
+    await useAgents.getState().send(id, message("Un"));
+    await useAgents.getState().send(id, message("Deux"), { now: true });
+    expect(sessions[0].session.steer).not.toHaveBeenCalled();
+    sessions[0].emit({ type: "status", status: "responding" });
+    await vi.waitFor(() => expect(lastTurn(id).user.text).toBe("Deux"));
+    expect(sessions[0].session.cancel).not.toHaveBeenCalled();
+  });
+
+  it("un compte rendu attend la fin, le message de l’utilisateur passe devant lui", async () => {
+    const id = start({ provider: "opencode" });
+    await useAgents.getState().send(id, message("Un"));
+    await useAgents.getState().send(id, message("Compte rendu"), { messageId: "tache-1" });
+    await useAgents.getState().send(id, message("Deux"), { now: true });
+    expect(runtime(id).queued.map((item) => item.message.text)).toEqual(["Deux", "Compte rendu"]);
+    sessions[0].emit({ type: "status", status: "responding" });
+    await vi.waitFor(() => expect(lastTurn(id).user.text).toBe("Deux"));
+    expect(runtime(id).queued.map((item) => item.message.text)).toEqual(["Compte rendu"]);
+  });
+
+  it("après « Arrêter », un message pas encore remis reste dans la file, sans partir seul", async () => {
+    const id = start({ provider: "opencode" });
+    await useAgents.getState().send(id, message("Un"));
+    await useAgents.getState().send(id, message("Deux"), { now: true });
+    await useAgents.getState().cancel(id);
+    expect(runtime(id).queued).toEqual([{ id: expect.any(String), message: message("Deux") }]);
+    expect(conversation(id).turns).toHaveLength(1);
+  });
+
+  it("la session se ferme pendant l’orientation : le message suit la règle de la file", async () => {
     const id = start({ provider: "opencode" });
     await useAgents.getState().send(id, message("Un"));
     sessions[0].emit({ type: "status", status: "responding" });
     const settle = pendingSteer(sessions[0]);
-    const watch = watchQueue(id);
     const sending = useAgents.getState().send(id, message("Deux"), { now: true });
     await vi.waitFor(() => expect(sessions[0].session.steer).toHaveBeenCalled());
     sessions[0].emit({ type: "error", message: "Free usage limit reached." });
     await vi.waitFor(() => expect(conversation(id).turns[0].status).toBe("error"));
     settle(true);
     await sending;
-    await vi.waitFor(() => expect(lastTurn(id)).toMatchObject({ status: "running", user: { text: "Deux" } }));
-    watch.stop();
-    expect(watch.shown.size).toBe(0);
-    expect(runtime(id).queued).toEqual([]);
+    expect(runtime(id).queued).toEqual([{ id: expect.any(String), message: message("Deux") }]);
+    expect(conversation(id).turns).toHaveLength(1);
   });
 
   it("la réponse finit pendant l’orientation : le message part avant la file, qui reprend ensuite", async () => {
@@ -1079,8 +1162,7 @@ describe("conversation d’agent · Entrée n’utilise jamais la file", () => {
     const sending = useAgents.getState().send(id, message("Tout de suite"), { now: true });
     await vi.waitFor(() => expect(sessions[0].session.steer).toHaveBeenCalled());
     sessions[0].emit({ type: "status", status: "idle" });
-    await vi.waitFor(() => expect(conversation(id).turns[0].status).toBe("done"));
-    // La file n’avance pas devant un message envoyé par Entrée.
+    // La fin attend de savoir à qui elle revient, et la file n’avance pas devant les mots de l’utilisateur.
     expect(conversation(id).turns).toHaveLength(1);
     settle(true);
     await sending;
@@ -1118,19 +1200,6 @@ describe("conversation d’agent · Entrée n’utilise jamais la file", () => {
     expect(lastTurn(id)).toMatchObject({ status: "running", user: { text: "Nouveau" } });
     expect([...watch.shown]).toEqual(["En file"]);
     expect(runtime(id).queued.map((item) => item.message.text)).toEqual(["En file"]);
-  });
-
-  it("un envoi immédiat qui échoue quitte la file : la saisie reprend le message", async () => {
-    const id = start({ provider: "opencode" });
-    await useAgents.getState().send(id, message("Un"));
-    sessions[0].emit({ type: "status", status: "responding" });
-    sessions[0].session.steer.mockRejectedValueOnce(new Error("non"));
-    vi.mocked(createSession).mockRejectedValueOnce(new Error("OpenCode n’a pas démarré."));
-    await useAgents
-      .getState()
-      .send(id, message("Deux"), { now: true })
-      .catch(() => undefined);
-    await vi.waitFor(() => expect(runtime(id).queued).toEqual([]));
   });
 
   it("Ctrl+Entrée met en file : le message s’y montre et part à la fin de la réponse", async () => {
@@ -2476,22 +2545,6 @@ describe("lot 3 · titres, archives, notifications", () => {
     }
   });
 
-  it("n’annonce pas l’arrêt décidé pour envoyer un nouveau message, comme OneApp", async () => {
-    const { useNotifications } = await import("../../shell/notifications");
-    useNotifications.setState({ items: [], toasts: [] });
-    const id = start();
-    useShell.setState({ view: { kind: "settings" } });
-    await useAgents.getState().send(id, message("Long travail"));
-    sessions[0].emit({ type: "status", status: "responding" });
-    sessions[0].session.steer.mockRejectedValueOnce(new Error("non"));
-    await useAgents.getState().send(id, message("Autre chose"), { now: true });
-    await vi.waitFor(() => expect(lastTurn(id)).toMatchObject({ status: "running", user: { text: "Autre chose" } }));
-    expect(conversation(id).turns[0].status).toBe("cancelled");
-    expect(useNotifications.getState().items.map((item) => item.title)).not.toContainEqual(
-      expect.stringContaining("s’est arrêté"),
-    );
-  });
-
   it("ne notifie pas une conversation ouverte dans le panneau d’agent de la page affichée", async () => {
     const { useNotifications } = await import("../../shell/notifications");
     useNotifications.setState({ items: [], toasts: [] });
@@ -2597,16 +2650,6 @@ describe("passe moteur · comportements de OneApp", () => {
     expect(conversation(id).turns.map((turn) => turn.user.text)).toEqual(["Un", "Regarde"]);
     expect(lastTurn(id)).toMatchObject({ id: clientId, status: "running", user: full });
     expect(runtime(id).queued).toEqual([]);
-  });
-
-  it("ne glisse pas un message pendant une demande d’accord", async () => {
-    const id = start();
-    await useAgents.getState().send(id, message("Un"));
-    sessions[0].emit({ type: "status", status: "responding" });
-    sessions[0].emit({ type: "approval", request: { id: "a1", title: "Commande", options: [] } });
-    await useAgents.getState().send(id, message("Plutôt ceci"), { now: true });
-    expect(sessions[0].session.steer).not.toHaveBeenCalled();
-    expect(sessions[0].session.cancel).toHaveBeenCalled();
   });
 
   it("après une orientation, la suite d’une activité commencée reste dans son tour", async () => {

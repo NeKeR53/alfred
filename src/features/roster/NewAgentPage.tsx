@@ -7,14 +7,15 @@
  * Chemin de chargement : la page ne lit rien. Le fil d’Alfred se cherche à l’envoi ; un fil qui ne s’ouvre pas garde la
  * demande à l’écran et le dit au-dessus de la saisie.
  */
+
 import { CalendarDays, Mail, Newspaper, Radar, Receipt, SquarePen } from "lucide-react";
 import { useState } from "react";
 import { Alert, Button, ChatComposer, ChatPage, ChatTranscript, Stack, StartPrompt } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
-import { useAgents } from "../agent/store";
 import { ensureThread, openThread } from "../agent/threadActions";
+import { sendUserMessage } from "../agent/userWords";
 import { openNewAgentCard } from "./editRequest";
 import { ALFRED_AGENT } from "./ids";
 
@@ -41,10 +42,9 @@ export default function NewAgentPage() {
       const thread = await ensureThread(ALFRED_AGENT);
       await openThread(ALFRED_AGENT);
       // Le fil est à l’écran : son relevé montre la demande, et l’échec d’un envoi. Une réponse en cours la met en file.
-      useAgents
-        .getState()
-        .send(thread, { text: t.request(wish), attachments: [], contexts: [] })
-        .catch((failure: unknown) => notify({ title: t.failed, description: errorMessage(failure), tone: "error" }));
+      sendUserMessage(thread, { text: t.request(wish), attachments: [], contexts: [] }).catch((failure: unknown) =>
+        notify({ title: t.failed, description: errorMessage(failure), tone: "error" }),
+      );
     } catch (failure) {
       setError(errorMessage(failure));
       setPending(false);

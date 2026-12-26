@@ -9,7 +9,7 @@
  *   réponse est refusée avec la raison, rien n’est envoyé ailleurs. Une question posée pendant une automatisation nomme
  *   son agent (`agent:<id>`) : la réponse va dans son fil (AP-53).
  *
- * Le message attend son tour dans la file si l’agent travaille ; la coquille rend le dernier message de son tour.
+ * Le message est glissé dans la réponse si l’agent travaille (AP-137) ; la coquille rend le dernier message de son tour.
  * Un message glissé dans la réponse clôt le tour de la pastille : la fin de cette réponse vaut pour les deux (AP-38).
  * La durée maximale est tenue par le cœur (`ask_ui`).
  */
@@ -20,12 +20,13 @@ import { windowOwned } from "../../lib/windowOwned";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
 import { stopEntrusted } from "../agent/delegation";
-import { hasNativeAgent, lastAssistantText, PILL_TURN } from "../agent/model";
+import { hasNativeAgent, lastAssistantText, PILL_TURN, type Turn } from "../agent/model";
 import { useAgents, waitForTurn } from "../agent/store";
 import { ensureThread, openThread } from "../agent/threadActions";
-import { noteUserWords } from "../agent/userWords";
+import { noteUserWords, sendUserMessage } from "../agent/userWords";
 import { letOwnerClaimFirst, openConversation, runsHere } from "../automations/agentRuns";
 import { hush } from "../voice/api";
+import { isSpokenRequest } from "../voice/spokenRequest";
 import { threadTarget } from "./waiting";
 import { bindWork } from "./work";
 
@@ -82,6 +83,15 @@ async function target(request: PillAgentRequest): Promise<string | PillAgentAnsw
   };
 }
 
+/** La dire reste à celle-ci si elle seule a été faite à la voix. */
+function answeredByLater(id: string, messageId: string, turn: Turn): boolean {
+  if (turn.status !== "done" || turn.id === messageId || !turn.id.startsWith(PILL_TURN)) return false;
+  const turns = useAgents.getState().loaded[id]?.turns ?? [];
+  const own = turns.findIndex((item) => item.id === messageId);
+  if (own < 0 || turns.findIndex((item) => item.id === turn.id) < own) return false;
+  return !isSpokenRequest(turns[own].user) || isSpokenRequest(turn.user);
+}
+
 /** Envoie le message, attend la fin de son tour et rend la réponse de l’agent. */
 export async function runPillRequest(request: PillAgentRequest): Promise<PillAgentAnswer> {
   const found = await target(request);
@@ -110,16 +120,19 @@ export async function runPillRequest(request: PillAgentRequest): Promise<PillAge
           .catch((error: unknown) => console.warn("Message de la pastille non relancé :", error));
     }
   })();
-  await useAgents.getState().send(
+  await sendUserMessage(
     id,
     {
       text: request.text,
       attachments: [],
       contexts: request.contexts.map((context) => ({ id: crypto.randomUUID(), ...context })),
     },
-    { messageId },
+    messageId,
   );
   const turn = await ours;
+  // Une demande de la pastille plus récente s’est glissée dans cette réponse : elle la montre et la dit, une fois.
+  if (answeredByLater(id, messageId, turn))
+    return { conversation: id, status: "done", text: "", startedAt: Date.now() };
   const status = turn.status === "error" ? "error" : turn.status === "cancelled" ? "cancelled" : "done";
   return {
     conversation: id,

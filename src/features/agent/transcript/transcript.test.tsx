@@ -401,7 +401,11 @@ describe("relevé", () => {
     expect(screen.queryByText(/alfred-question/)).not.toBeInTheDocument();
     const card = screen.getByRole("region", { name: "Quel format ?" });
     fireEvent.click(within(card).getByRole("button", { name: "Word" }));
-    expect(useAgents.getState().send).toHaveBeenCalledWith("c1", { text: "Word", attachments: [], contexts: [] });
+    expect(useAgents.getState().send).toHaveBeenCalledWith(
+      "c1",
+      { text: "Word", attachments: [], contexts: [] },
+      { now: true },
+    );
     // Le cœur l’apprend : un choix de l’utilisateur accepte une maquette (`mockup_gate.rs`).
     expect(native.invoke).toHaveBeenCalledWith("agents.mockupGate.said", { conversation: "c1", text: "Word" });
   });
@@ -947,7 +951,11 @@ describe("parité avec OneApp", () => {
     const field = within(card).getByRole("textbox");
     fireEvent.change(field, { target: { value: "Markdown" } });
     fireEvent.keyDown(field, { key: "Enter" });
-    expect(useAgents.getState().send).toHaveBeenCalledWith("c1", { text: "Markdown", attachments: [], contexts: [] });
+    expect(useAgents.getState().send).toHaveBeenCalledWith(
+      "c1",
+      { text: "Markdown", attachments: [], contexts: [] },
+      { now: true },
+    );
   });
 
   it("rend le Markdown d’un agent comme OneApp : intertitres, fichiers, liens web seuls, sans HTML", async () => {

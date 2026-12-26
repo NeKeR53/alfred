@@ -386,6 +386,18 @@ const steering = new Set<string>();
  * harnais peut accuser réception avant de rendre la main ; le tour créé ensuite reprend cet état.
  */
 const earlyDeliveries = new Map<string, "received" | "processing">();
+/** Réponse finie pendant qu’un message s’y glissait : sa fin attend de savoir à qui elle revient. */
+const heldIdle = new Set<string>();
+/**
+ * Message glissé que l’agent n’a peut-être pas pris avant de finir (son tour, par conversation) : le harnais l’ouvre
+ * alors lui-même, et cette première fin n’est pas la sienne.
+ */
+const awaited = new Map<string, string>();
+/** Événements où un message qui attend peut partir : une étape du harnais, un accord réglé, un accusé. */
+const DELIVERY_STEPS = new Set<HarnessEvent["type"]>(["status", "activity", "approvalClosed", "delivery"]);
+/** Refus qui disent que le harnais n’a rien reçu. Tout autre échec laisse le doute : l’accusé tranche. */
+const NOT_RECEIVED =
+  /ne prépare plus de réponse|est fermée|prépare déjà une réponse|not ?steerable|no active turn|expected (active )?turn/i;
 
 /** Durée de repos après laquelle la session CLI d’une conversation est fermée pour libérer son processus. */
 export const IDLE_SESSION_MS = 10 * 60_000;
@@ -593,6 +605,7 @@ interface Engine {
   isViewed: (id: string) => boolean;
   announce: (kind: "attention" | "done" | "error", id: string, message?: string) => void;
   reset: () => void;
+  poke: (id: string) => void;
 }
 let engine: Engine;
 
@@ -760,11 +773,6 @@ export const useAgents = create<AgentState>((set, get) => {
     if (page && shell.pageConversation[page] === id) return true;
     return Boolean(page) && shell.agentPanel[page] === id && !shell.panelHidden[page];
   };
-  /**
-   * Arrêts décidés par Alfred pour envoyer aussitôt un nouveau message : comme dans OneApp, l’agent repart au travail
-   * sans qu’on annonce qu’il s’est arrêté.
-   */
-  const silentStops = new Set<string>();
 
   /**
    * Notification d’un agent qui n’est pas affiché, reprise de `useAgentNotifications` de OneApp : « attend votre
@@ -869,10 +877,14 @@ export const useAgents = create<AgentState>((set, get) => {
     if (!conversation || !turn || turn.status !== "running") return;
     resuming.delete(id);
     lastEventAt.delete(id);
-    const silent = silentStops.delete(id);
-    const viewed = silent || isViewed(id);
+    const viewed = isViewed(id);
     const waiters = turnWaiters.get(id) ?? [];
     turnWaiters.delete(id);
+    awaited.delete(id);
+    heldIdle.delete(id);
+    // Après un arrêt ou une erreur, un message pas encore remis suit la règle de la file : visible, il attend.
+    if (status !== "done" && get().runtime[id]?.queued.some((item) => item.sending))
+      setQueue(id, (items) => items.map(({ id: queuedId, message: queued }) => ({ id: queuedId, message: queued })));
     let question: string | undefined;
     // Le tour est fini dès que le harnais le dit. La photo de l’espace vient après et le complète : pendant ce temps,
     // un nouveau message commence son propre tour, au lieu de prendre celui-ci pour une réponse en cours.
@@ -954,8 +966,8 @@ export const useAgents = create<AgentState>((set, get) => {
     // Le message suivant de la file part aussitôt : seule la fin du dernier tour est annoncée. Comme OneApp, la file
     // n’enchaîne qu’après un tour mené à son terme : après une erreur ou un arrêt, elle attend l’utilisateur.
     // Un message déjà en train de partir (glissé dans la réponse) n’est pas renvoyé : il deviendra son propre tour.
-    // Un message envoyé par Entrée passe avant la file : son envoi immédiat (`deliverNow`) le fait partir, la file
-    // reprend à la fin de son tour.
+    // Les mots de l’utilisateur pas encore remis passent avant la file : ils partent maintenant (`poke`), la file
+    // reprend à la fin de leur tour.
     const pendingNow = get().runtime[id]?.queued.some((item) => item.immediate);
     const next = get().runtime[id]?.queued.find((item) => !item.sending);
     if (next && !pendingNow && status === "done" && (get().runtime[id]?.status ?? "idle") === "idle") {
@@ -965,6 +977,7 @@ export const useAgents = create<AgentState>((set, get) => {
       return;
     }
     speak();
+    if (pendingNow) poke(id);
     // Un travail de fond ne s’annonce pas lui-même : Alfred en rend compte (AP-51). Une question sans coordinatrice
     // pour y répondre attend l’utilisateur.
     const entrusted = Boolean(conversation.parent || turn.user.mission);
@@ -1305,7 +1318,18 @@ export const useAgents = create<AgentState>((set, get) => {
     );
   };
 
-  const onEvent = (id: string, generation: number, asked: Asked) => (event: HarnessEvent) => {
+  const onEvent = (id: string, generation: number, asked: Asked) => {
+    const handle = handleEvent(id, generation, asked);
+    return (event: HarnessEvent) => {
+      const resumed = resuming.has(id);
+      handle(event);
+      // Reprise confirmée : la session peut enfin prendre ce qui attendait.
+      if (generations.get(id) === generation && (DELIVERY_STEPS.has(event.type) || (resumed && !resuming.has(id))))
+        poke(id);
+    };
+  };
+
+  const handleEvent = (id: string, generation: number, asked: Asked) => (event: HarnessEvent) => {
     if (generations.get(id) !== generation) return;
     const interrupted = interrupts.get(id);
     if (interrupted) {
@@ -1376,6 +1400,15 @@ export const useAgents = create<AgentState>((set, get) => {
           }));
         else if (event.status === "idle") {
           const turn = current(id)?.turns.at(-1);
+          if (turn?.status === "running" && !turn.error) {
+            if (steering.has(id)) {
+              heldIdle.add(id);
+              return;
+            }
+            const slid = awaited.get(id);
+            awaited.delete(id);
+            if (slid === turn.id && !turn.items.some((item) => item.kind === "message")) return;
+          }
           void finishTurn(id, turn?.error ? "error" : "done");
         } else if (event.status === "closed") {
           settleTasks(id);
@@ -1505,117 +1538,191 @@ export const useAgents = create<AgentState>((set, get) => {
 
   const deliveries = new Map<string, Promise<void>>();
 
+  /** Un envoi à la fois par conversation : les messages partent dans l’ordre où l’utilisateur les a envoyés. */
+  const inTurn = (id: string, work: () => Promise<unknown>): Promise<void> => {
+    const previous = deliveries.get(id) ?? Promise.resolve();
+    const delivery = previous
+      .catch(() => undefined)
+      .then(work)
+      .then(() => undefined);
+    deliveries.set(id, delivery);
+    const forget = () => {
+      if (deliveries.get(id) === delivery) deliveries.delete(id);
+    };
+    void delivery.then(forget, forget);
+    return delivery;
+  };
+
+  /** Remet les mots qui attendent, du plus ancien au plus récent, tant que le harnais les prend. */
+  const pump = async (id: string) => {
+    for (;;) {
+      const item = get().runtime[id]?.queued.find((queued) => queued.immediate);
+      if (!item || !(await deliverNow(id, item.id))) return;
+    }
+  };
+
+  /** Une occasion de remettre un message qui attend : par événement, sans minuterie. */
+  const poke = (id: string) => {
+    if (!get().runtime[id]?.queued.some((item) => item.immediate)) return;
+    void inTurn(id, () => pump(id)).catch((error: unknown) => console.warn("Message non remis :", error));
+  };
+
+  /** Place des mots de l’utilisateur dans la file : devant tout le reste, derrière les siens déjà en route. */
+  const ahead = (queued: QueuedMessage[], item: QueuedMessage) => {
+    const at = queued.filter((other) => other.immediate).length;
+    return [...queued.slice(0, at), item, ...queued.slice(at)];
+  };
+
   /**
-   * « Envoyer maintenant », comme dans OneApp : glissé dans la réponse en cours quand l’agent sait le faire (Codex),
-   * sinon la réponse est interrompue et le message part en tête de file, aussitôt après.
+   * Le harnais a le message : la réponse en cours continue sous lui. `ended` : elle s’est finie pendant l’envoi.
+   * Déjà lu avant cette fin (Codex, ou accusé « traité »), il est couvert par la réponse, qui passe sous lui.
    */
-  const deliverNow = async (id: string, queuedId: string, keepReply = false) => {
-    const queued = get().runtime[id]?.queued.find((item) => item.id === queuedId);
-    if (!queued) return;
-    // Un message envoyé par Entrée ne revient jamais dans la file : il reste « en cours d’envoi » jusqu’à son départ.
-    const release = (items: QueuedMessage[]) =>
-      items.map((item) => (item.id === queuedId && !item.immediate ? { id: item.id, message: item.message } : item));
-    const running = current(id)?.turns.at(-1)?.status === "running";
-    const live = sessions.get(id)?.session;
-    if (!running && (get().runtime[id]?.status ?? "idle") === "idle") {
-      setQueue(id, (items) => items.filter((item) => item.id !== queuedId));
-      await startTurn(id, queued.message, queued.id);
+  const slideIn = async (
+    id: string,
+    queued: QueuedMessage,
+    ack: "received" | "processing" | undefined,
+    ended: boolean,
+  ) => {
+    const conversation = current(id);
+    const previous = conversation?.turns.at(-1);
+    if (!conversation || !previous) return;
+    const running = previous.status === "running";
+    const covered = (ended || !running) && (conversation.provider === "codex" || ack === "processing");
+    const answer = covered && previous.items.at(-1)?.kind === "message" ? previous.items.slice(-1) : [];
+    const turn: Turn = {
+      id: queued.id,
+      user: queued.message,
+      items: answer,
+      status: "running",
+      startedAt: Date.now(),
+      ...(ack === "processing" || covered ? {} : { delivery: ack ?? "sending" }),
+    };
+    setQueue(id, (items) => items.filter((item) => item.id !== queued.id));
+    patchConversation(id, (latest) => {
+      // La photo de début passe au nouveau tour : la fin de la réponse dira tout ce qui a changé depuis.
+      const last = latest.turns.at(-1);
+      const carried =
+        last?.status === "running" ? { snapshot: last.snapshot, undoUnavailable: last.undoUnavailable } : {};
+      // La suite répond aussi à la demande dictée qu’elle prolonge : elle se dit (AP-38). Une demande de la pastille
+      // est dite par le cœur : la marque l’en ferait dire deux fois.
+      const user =
+        last?.status === "running" && last.user.spoken && !isSpokenRequest(turn.user)
+          ? { ...turn.user, spoken: true }
+          : turn.user;
+      return {
+        ...latest,
+        turns: [
+          ...latest.turns.map((item, index) => {
+            if (index !== latest.turns.length - 1) return item;
+            const items = answer.length ? item.items.slice(0, -1) : item.items;
+            return item.status === "running"
+              ? {
+                  ...item,
+                  items,
+                  status: "done" as const,
+                  endedAt: Math.max(item.startedAt, Date.now()),
+                  snapshot: undefined,
+                  undoUnavailable: undefined,
+                }
+              : { ...item, items };
+          }),
+          { ...turn, user, ...carried },
+        ],
+        updatedAt: Date.now(),
+      };
+    });
+    if (covered) {
+      await finishTurn(id, "done");
       return;
     }
+    patchRuntime(id, (runtime) => ({ ...runtime, status: "responding" }));
+    if (running && !ended && conversation.provider !== "codex") awaited.set(id, turn.id);
+    // Le harnais a le message : une fenêtre rechargée ne doit plus le trouver dans la file.
+    void save(id);
+  };
+
+  /**
+   * Remet un message de la file : au repos, dans son propre tour ; pendant une réponse, glissé dedans, sans jamais
+   * l’arrêter. Rend `false` s’il ne peut pas partir à cet instant : il attend l’occasion suivante.
+   */
+  const deliverNow = async (id: string, queuedId: string): Promise<boolean> => {
+    const queued = get().runtime[id]?.queued.find((item) => item.id === queuedId);
+    if (!queued) return true;
+    const waits = () => get().runtime[id]?.queued.some((item) => item.id === queuedId);
+    // Un message de l’utilisateur reste « en cours d’envoi » jusqu’à son départ ; un autre retourne dans la file.
+    const release = (unsure?: boolean) =>
+      setQueue(id, (items) =>
+        items.map((item) => {
+          if (item.id !== queuedId) return item;
+          const { sending: _sending, unsure: _unsure, ...rest } = item;
+          return item.immediate ? { ...rest, sending: true, ...(unsure ? { unsure } : {}) } : rest;
+        }),
+      );
+    // Envoi douteux dont l’accusé est arrivé : il n’est pas renvoyé.
+    const late = queued.unsure ? earlyDeliveries.get(queuedId) : undefined;
+    if (late) {
+      earlyDeliveries.delete(queuedId);
+      await slideIn(id, queued, late, false);
+      return true;
+    }
+    const running = current(id)?.turns.at(-1)?.status === "running";
     const state = get().runtime[id];
-    let refused = false;
+    if (!running && (state?.status ?? "idle") === "idle") {
+      setQueue(id, (items) => items.filter((item) => item.id !== queuedId));
+      await startTurn(id, queued.message, queued.id);
+      return true;
+    }
+    const live = sessions.get(id)?.session;
     // Comme OneApp : tout message se glisse dans une réponse qui s’écrit. Ses collages et ses références partent dans
     // son texte, ses pièces jointes à côté, comme dans un envoi, quel que soit le harnais.
     if (
-      running &&
-      live?.steer &&
-      state?.status === "responding" &&
-      !state.approvals.length &&
-      !state.questions.length &&
-      !steering.has(id)
-    ) {
-      steering.add(id);
-      // Le message quitte la file à l’accusé du harnais ; d’ici là, il se montre « en cours d’envoi ».
-      setQueue(id, (items) => items.map((item) => (item.id === queuedId ? { ...item, sending: true } : item)));
-      try {
-        await live.steer(withTeam(id, queued.message), queued.message.attachments, queued.id);
-        if (!get().runtime[id]?.queued.some((item) => item.id === queuedId)) return;
-        if (sessions.get(id)?.session !== live) {
-          // La session s’est fermée pendant l’envoi (erreur, arrêt) : le message reste dans la file, prêt à repartir,
-          // au lieu de rester « en cours d’envoi ».
-          // Envoyé par Entrée, il part dans son propre tour : la suite est celle d’un refus d’orienter.
-          earlyDeliveries.delete(queuedId);
-          setQueue(id, release);
-          if (!queued.immediate) return;
-          throw new Error("session fermée pendant l’envoi");
-        }
-        const ack = earlyDeliveries.get(queuedId);
-        earlyDeliveries.delete(queuedId);
-        const turn: Turn = {
-          id: queued.id,
-          user: queued.message,
-          items: [],
-          status: "running",
-          startedAt: Date.now(),
-          ...(ack === "processing" ? {} : { delivery: ack ?? "sending" }),
-        };
-        // Le tour orienté se termine ici ; la suite de la réponse appartient au nouveau message.
-        setQueue(id, (items) => items.filter((item) => item.id !== queuedId));
-        patchConversation(id, (latest) => {
-          // La photo de début passe au nouveau tour : la fin de la réponse dira tout ce qui a changé depuis.
-          const previous = latest.turns.at(-1);
-          const carried =
-            previous?.status === "running"
-              ? { snapshot: previous.snapshot, undoUnavailable: previous.undoUnavailable }
-              : {};
-          // La suite répond aussi à la demande dictée qu’elle prolonge : elle se dit (AP-38).
-          const user =
-            previous?.status === "running" && previous.user.spoken ? { ...turn.user, spoken: true } : turn.user;
-          return {
-            ...latest,
-            turns: [
-              ...latest.turns.map((item, index) =>
-                index === latest.turns.length - 1 && item.status === "running"
-                  ? {
-                      ...item,
-                      status: "done" as const,
-                      endedAt: Math.max(item.startedAt, Date.now()),
-                      snapshot: undefined,
-                      undoUnavailable: undefined,
-                    }
-                  : item,
-              ),
-              { ...turn, user, ...carried },
-            ],
-            updatedAt: Date.now(),
-          };
-        });
-        // Le harnais a le message : une fenêtre rechargée ne doit plus le trouver dans la file.
-        void save(id);
-        return;
-      } catch {
-        // L’agent refuse d’orienter sa réponse : elle est interrompue, puis le message part. Si la session s’est fermée
-        // entre-temps, un message de la file y attend ; un message envoyé par Entrée part dans son propre tour.
-        refused = true;
-        earlyDeliveries.delete(queuedId);
-        setQueue(id, release);
-        if (sessions.get(id)?.session !== live && !queued.immediate) return;
-      } finally {
-        steering.delete(id);
-      }
+      queued.unsure ||
+      !running ||
+      !live?.steer ||
+      state?.status !== "responding" ||
+      state.approvals.length ||
+      state.questions.length ||
+      steering.has(id) ||
+      resuming.has(id) ||
+      interrupts.has(id)
+    )
+      return false;
+    steering.add(id);
+    // Le message quitte la file à l’accusé du harnais ; d’ici là, il se montre « en cours d’envoi ».
+    setQueue(id, (items) => items.map((item) => (item.id === queuedId ? { ...item, sending: true } : item)));
+    let failure: { error: unknown } | undefined;
+    try {
+      await live.steer(withTeam(id, queued.message), queued.message.attachments, queued.id);
+    } catch (error) {
+      failure = { error };
     }
-    if (!get().runtime[id]?.queued.some((item) => item.id === queuedId)) return;
-    // La réponse en cours est gardée : le message attend son tour dans la file.
-    if (keepReply) return;
-    // Comme OneApp : la réponse est arrêtée, puis ce message part aussitôt.
-    if (current(id)?.turns.at(-1)?.status === "running") silentStops.add(id);
-    // Après une orientation refusée, rien ne dit ce que le CLI a gardé du message : il repart dans une session neuve.
-    if (refused) stopSession(id);
-    await get().cancel(id);
-    silentStops.delete(id);
-    if (!get().runtime[id]?.queued.some((item) => item.id === queuedId)) return;
-    setQueue(id, (items) => items.filter((item) => item.id !== queuedId));
-    await startTurn(id, queued.message, queued.id);
+    steering.delete(id);
+    const ended = heldIdle.delete(id);
+    const ack = earlyDeliveries.get(queuedId);
+    const settle = async () => {
+      if (ended) await finishTurn(id, "done");
+    };
+    if (!waits()) {
+      await settle();
+      return true;
+    }
+    if (sessions.get(id)?.session !== live) {
+      // La session s’est fermée pendant l’envoi (erreur, arrêt) : le message suit la règle de la file.
+      earlyDeliveries.delete(queuedId);
+      release();
+      return false;
+    }
+    if (failure && !ack) {
+      // Ni arrêt, ni session fermée. Refus net : il attend l’étape suivante. Doute : il attend l’accusé, sinon la fin
+      // du tour, pour ne pas partir deux fois.
+      console.warn("Message non pris par l’agent :", failure.error);
+      release(!NOT_RECEIVED.test(message(failure.error)));
+      await settle();
+      return false;
+    }
+    earlyDeliveries.delete(queuedId);
+    await slideIn(id, queued, ack, ended);
+    return true;
   };
 
   /**
@@ -2256,6 +2363,7 @@ export const useAgents = create<AgentState>((set, get) => {
 
   engine = {
     flushStream,
+    poke,
     tidyThreads,
     releaseIdleSessions,
     checkSilence: () => silenceWatch.check(),
@@ -2265,6 +2373,8 @@ export const useAgents = create<AgentState>((set, get) => {
       itemTurns.clear();
       steering.clear();
       earlyDeliveries.clear();
+      heldIdle.clear();
+      awaited.clear();
       pendingStream.clear();
       shownAt.clear();
       movedTurns.clear();
@@ -2512,30 +2622,31 @@ export const useAgents = create<AgentState>((set, get) => {
       const busy = runtime.status !== "idle" || conversation.turns.at(-1)?.status === "running";
       // Le relevé se recolle en bas pour montrer le message envoyé.
       set((state) => ({ follow: { ...state.follow, [id]: (state.follow[id] ?? 0) + 1 } }));
-      // Entrée (`now`) envoie toujours tout de suite, jamais par la file : au repos, avant une file restée en attente.
-      if (!busy && (options?.now || !runtime.queued.length)) {
+      // Les mots de l’utilisateur (`now`) partent tout de suite, jamais derrière la file, et ne coupent jamais un travail.
+      const pending = runtime.queued.some((item) => item.immediate);
+      if (!busy && !pending && (options?.now || !runtime.queued.length)) {
         await startTurn(id, prepared, messageId);
         return;
       }
       const queuedId = messageId ?? newId();
-      // Pendant une réponse, un message envoyé tout de suite ne se montre pas dans la file : il est « en cours
-      // d’envoi » dès maintenant, en pointillés dans le relevé. Seule une précision qui garde la réponse peut y attendre.
-      const immediate = busy && options?.now && !options.keepReply;
-      setQueue(id, (queued) => [
-        ...queued,
-        { id: queuedId, message: prepared, ...(immediate ? { sending: true, immediate: true } : {}) },
-      ]);
-      if (busy) {
-        if (!options?.now) return;
+      if (options?.now && !options.keepReply) {
+        // Il ne se montre pas dans la file : « en cours d’envoi » dès maintenant, en pointillés dans le relevé.
+        setQueue(id, (queued) => ahead(queued, { id: queuedId, message: prepared, sending: true, immediate: true }));
         try {
-          await get().sendQueuedNow(id, queuedId, { keepReply: options.keepReply });
+          await inTurn(id, () => pump(id));
         } catch (error) {
           // L’envoi a échoué : le message quitte la file, la saisie le reprend.
-          if (immediate) setQueue(id, (queued) => queued.filter((item) => item.id !== queuedId));
+          setQueue(id, (queued) => queued.filter((item) => item.id !== queuedId));
           throw error;
         }
         return;
       }
+      setQueue(id, (queued) => [...queued, { id: queuedId, message: prepared }]);
+      if (busy) {
+        if (options?.now) await get().sendQueuedNow(id, queuedId, { keepReply: true });
+        return;
+      }
+      if (pending) return;
       // Comme OneApp, une file restée en attente (après une erreur ou un arrêt) part dans l’ordre : le message le plus
       // ancien d’abord, celui-ci à son tour.
       const next = get().runtime[id]?.queued.find((item) => !item.sending);
@@ -2578,7 +2689,7 @@ export const useAgents = create<AgentState>((set, get) => {
     async resend(id, turnId) {
       const turn = current(id)?.turns.find((candidate) => candidate.id === turnId);
       if (!turn) throw new Error(messages().agent.store.messageGone);
-      await get().send(id, structuredClone(turn.user));
+      await get().send(id, structuredClone(turn.user), { now: true });
     },
 
     async fork(id, turnId, from = "reply") {
@@ -2650,14 +2761,15 @@ export const useAgents = create<AgentState>((set, get) => {
     },
 
     sendQueuedNow(id, queuedId, options) {
-      // Un envoi immédiat à la fois par conversation : deux envois rapides partent dans l’ordre.
-      const previous = deliveries.get(id) ?? Promise.resolve();
-      const delivery = previous.catch(() => undefined).then(() => deliverNow(id, queuedId, options?.keepReply));
-      deliveries.set(id, delivery);
-      void delivery.finally(() => {
-        if (deliveries.get(id) === delivery) deliveries.delete(id);
+      // Une précision qui garde la réponse essaie une fois ; sinon elle reste un message ordinaire de la file.
+      if (options?.keepReply) return inTurn(id, () => deliverNow(id, queuedId));
+      setQueue(id, (queued) => {
+        const found = queued.find((item) => item.id === queuedId);
+        if (!found || found.immediate) return queued;
+        const rest = queued.filter((item) => item !== found);
+        return ahead(rest, { ...found, sending: true, immediate: true });
       });
-      return delivery;
+      return inTurn(id, () => pump(id));
     },
 
     editQueued(id, queuedId, text) {
@@ -2717,6 +2829,7 @@ export const useAgents = create<AgentState>((set, get) => {
         approvals: runtime.approvals.filter((approval) => approval.id !== approvalId),
       }));
       await sessions.get(id)?.session.answer(approvalId, optionId);
+      poke(id);
     },
 
     async answerQuestion(id, requestId, result, error) {
@@ -2725,6 +2838,7 @@ export const useAgents = create<AgentState>((set, get) => {
         questions: runtime.questions.filter((question) => question.requestId !== requestId),
       }));
       await invoke("ui.resolve", error ? { requestId, error } : { requestId, result });
+      poke(id);
     },
 
     async remove(id) {
@@ -2908,6 +3022,7 @@ export function bindAgentQuestions() {
       );
       return { runtime };
     });
+    for (const id of Object.keys(useAgents.getState().runtime)) engine.poke(id);
   });
 }
 

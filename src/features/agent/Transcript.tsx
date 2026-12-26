@@ -66,7 +66,7 @@ import { MeetingCards } from "./transcript/MeetingCards";
 import { PageCaptures } from "./transcript/PageCaptures";
 import { type ConversationResources, ConversationResourcesContext } from "./transcript/resources";
 import { producedFiles, producedImages, uniqueFiles } from "./transcript/turnFiles";
-import { sendUserWords } from "./userWords";
+import { sendUserMessage, sendUserWords } from "./userWords";
 
 /*
  * Relevé d’une conversation, repris de `ChatTranscript` de OneApp : le message de l’utilisateur en bulle à droite,
@@ -610,7 +610,6 @@ export function ConversationQuestion({
   conversation: Conversation;
   runtime: ConversationRuntime;
 }) {
-  const send = useAgents((state) => state.send);
   const t = useT();
   const answerApproval = useAgents((state) => state.answerApproval);
   const question = agentQuestion(conversation, runtime);
@@ -624,7 +623,7 @@ export function ConversationQuestion({
       permission={permission as ApprovalRequest | undefined}
       disabled={!permission && runtime.status !== "idle"}
       onAnswer={(text) => {
-        void sendUserWords(id, text, () => send(id, { text, attachments: [], contexts: [] })).catch(
+        void sendUserWords(id, text, () => sendUserMessage(id, { text, attachments: [], contexts: [] })).catch(
           report(t.agent.transcript.notSent),
         );
       }}
@@ -862,7 +861,6 @@ export function Transcript({
   const retry = useAgents((state) => state.retry);
   const resend = useAgents((state) => state.resend);
   const fork = useAgents((state) => state.fork);
-  const send = useAgents((state) => state.send);
   const sent = useAgents((state) => state.follow?.[conversation.id] ?? 0);
   const { id: conversationId, cwd, turns } = conversation;
   const label = useConversationLabel(conversation) ?? conversation.title;
@@ -890,7 +888,7 @@ export function Transcript({
     files: conversationFileActions(cwd),
     openFile: (reference: string) => openFileTab(conversationId, reference),
     quote: onQuote,
-    ask: (text: string) => send(conversationId, { text, attachments: [], contexts: [] }),
+    ask: (text: string) => sendUserMessage(conversationId, { text, attachments: [], contexts: [] }),
     openView: (href: string) => void followViewLink(conversationId, href),
   };
   const working = lastTurn?.status === "running" && runtime.status !== "idle" ? runtime : undefined;

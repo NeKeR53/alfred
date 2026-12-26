@@ -100,7 +100,11 @@ vi.mock("../agent/model", async (original) => ({
   lastAssistantText: (turn: { text: string }) => turn.text,
 }));
 const noted = vi.hoisted(() => [] as unknown[][]);
-vi.mock("../agent/userWords", () => ({ noteUserWords: (...args: unknown[]) => noted.push(args) }));
+vi.mock("../agent/userWords", () => ({
+  noteUserWords: (...args: unknown[]) => noted.push(args),
+  sendUserMessage: async (id: string, message: never, messageId?: string) =>
+    (await import("../agent/store")).useAgents.getState().send(id, message, { now: true, messageId }),
+}));
 vi.mock("./work", () => ({ bindWork: () => () => undefined }));
 
 import { invoke } from "../../lib/native";
@@ -322,4 +326,20 @@ it("une demande prise par une autre fenêtre lui reste : le rechargement de cell
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(heart.resolved).toEqual([]);
   expect(store.sent).toEqual([]);
+});
+
+it("deux demandes dans la même réponse : la dernière seule la montre et la dit (AP-137)", async () => {
+  store.silent = true;
+  store.loaded["fil-alfred"] = {
+    id: "fil-alfred",
+    archived: false,
+    turns: [
+      { id: "pill-premier", status: "done", user: { text: "a", attachments: [], contexts: [] } },
+      { id: "pill-second", status: "running", user: { text: "b", attachments: [], contexts: [] } },
+    ],
+  } as never;
+  const first = runPillRequest({ ...request, requestId: "premier", conversation: "pastille-1", pastille: true });
+  await vi.waitFor(() => expect(store.sent).toHaveLength(1));
+  store.finish?.({ id: "pill-second", status: "done", text: "Les deux sont faits." });
+  expect(await first).toMatchObject({ status: "done", text: "" });
 });

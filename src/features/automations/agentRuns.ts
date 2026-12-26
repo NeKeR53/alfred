@@ -148,6 +148,9 @@ async function runInExisting(request: AgentRunRequest, wait: Wait): Promise<Agen
     for (;;) {
       const turn = await waitForTurn(id);
       if (turn.id === messageId) return turn;
+      // Un message de l’utilisateur glissé dans le passage le prolonge : la fin de cette réponse est la sienne.
+      const own = useAgents.getState().loaded[id]?.turns.find((item) => item.id === messageId);
+      if (own && own.status !== "running") return turn;
     }
   })();
   try {

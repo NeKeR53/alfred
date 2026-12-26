@@ -24,7 +24,7 @@ import { useAgentPreferences } from "./panel/agentPreferences";
 import { bindAgentQuestions, useAgents } from "./store";
 import { conversationState } from "./summary";
 import { useRenameConversation } from "./useRenameConversation";
-import { sendUserWords } from "./userWords";
+import { sendUserMessage, sendUserWords } from "./userWords";
 
 /** Page (ou page hôte d’un panneau) à qui appartiennent les conversations. */
 const slotPage = (identity: FrameIdentity) => identity.host ?? identity.reference;
@@ -184,7 +184,6 @@ function SlotConversation({
   const ensureLoaded = useAgents((state) => state.ensureLoaded);
   const show = useAgents((state) => state.show);
   const update = useAgents((state) => state.update);
-  const send = useAgents((state) => state.send);
   const showEmbedded = useShell((state) => state.showEmbedded);
   const archive = useArchiveConversation();
   const owned = useOwned(identity, slot.conversation);
@@ -357,8 +356,9 @@ function SlotConversation({
               id: String(index),
               label: text,
               onPress: () => {
-                void sendUserWords(id, text, () => send(id, { text, attachments: [], contexts: [] })).catch((error) =>
-                  notify({ title: t.agent.transcript.notSent, description: errorMessage(error), tone: "error" }),
+                void sendUserWords(id, text, () => sendUserMessage(id, { text, attachments: [], contexts: [] })).catch(
+                  (error) =>
+                    notify({ title: t.agent.transcript.notSent, description: errorMessage(error), tone: "error" }),
                 );
               },
             }))}

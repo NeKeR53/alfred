@@ -5,6 +5,7 @@ import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { useAgents } from "../agent/store";
 import { ensureThread } from "../agent/threadActions";
+import { sendUserMessage } from "../agent/userWords";
 
 export async function askAlfred(text: string): Promise<void> {
   // La page d’Alfred s’affiche tout de suite ; son fil se trouve ensuite.
@@ -12,7 +13,7 @@ export async function askAlfred(text: string): Promise<void> {
   try {
     const thread = await ensureThread();
     await useAgents.getState().open(thread);
-    await useAgents.getState().send(thread, { text, attachments: [], contexts: [] });
+    await sendUserMessage(thread, { text, attachments: [], contexts: [] });
   } catch (failure) {
     notify({ title: messages().rubrics.askFailed, description: errorMessage(failure), tone: "error" });
   }

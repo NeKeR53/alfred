@@ -29,7 +29,7 @@ import { declaredModel, type ModuleRule, pageAgentModelOf, sameModel } from "./p
 import { type ModelChoice, useAgentPreferences, usePreferences } from "./panel/agentPreferences";
 import { type AgentDefaults, bindAgentQuestions, useAgents } from "./store";
 import { useRenameConversation } from "./useRenameConversation";
-import { sendUserWords } from "./userWords";
+import { sendUserMessage, sendUserWords } from "./userWords";
 
 const reportLoad = (error: unknown) => {
   if (!useAgents.getState().loadError)
@@ -100,7 +100,6 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
   const ensureLoaded = useAgents((state) => state.ensureLoaded);
   const create = useAgents((state) => state.create);
   const update = useAgents((state) => state.update);
-  const send = useAgents((state) => state.send);
   const show = useAgents((state) => state.show);
   const showPageConversation = useShell((state) => state.showPageConversation);
   const { id, conversation } = useCurrent(reference);
@@ -256,7 +255,7 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
   const ask = (text: string) => {
     if (!draft || asking.current) return;
     asking.current = true;
-    void sendUserWords(draft.id, text, () => send(draft.id, { text, attachments: [], contexts: [] }))
+    void sendUserWords(draft.id, text, () => sendUserMessage(draft.id, { text, attachments: [], contexts: [] }))
       .catch((error) => notify({ title: t.agent.transcript.notSent, description: errorMessage(error), tone: "error" }))
       .finally(() => {
         asking.current = false;

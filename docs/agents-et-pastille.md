@@ -3914,6 +3914,27 @@ bouton pour agrandir et tout voir ». Maquette validée le 2026-12-26, propositi
 - La fenêtre de la pastille fait 460 px à gauche de l’icône et 240 à droite (`pill/stage.rs`). Avec une icône à moins de 124 px
   du bord droit de l’écran, la carte agrandie a moins de 560 px.
 
+### AP-137. Ce que l’utilisateur écrit part pendant le tour
+
+Demande d’Alexandre du 2026-12-26 : « quand j’envoie un message pendant qu’Alfred travaille, il est mis en attente ». Il
+doit partir directement. Remplace, pour ses messages, la règle de OneApp « arrêter la réponse puis envoyer ».
+
+- Écrit ou dicté, depuis la pastille, une page, une réponse proposée ou une vue : le message est remis dans le tour en
+  cours (`sendUserMessage`, `userWords.ts`). L’agent le lit à sa prochaine étape. Il paraît aussitôt dans le fil.
+- **Il n’arrête jamais le travail.** « Arrêter » reste une action à part.
+- S’il ne peut pas partir à cet instant (accord, question, session qui s’ouvre ou reprend, envoi précédent en cours), il
+  reste « Envoi en cours » et part à la première occasion, par événement. Un seul à la fois, dans l’ordre d’envoi.
+- **Le harnais refuse** : refus net, il attend l’étape suivante. Échec sans réponse claire, il attend l’accusé
+  (`clientId`). Sans accusé à la fin du tour, il part dans son propre tour.
+- **Fin du tour.** La fin qui arrive pendant l’envoi attend de savoir à qui elle revient. Claude Code et OpenCode ouvrent
+  eux-mêmes la suite : la première fin n’est pas la sienne. Déjà lu (Codex, accusé « traité »), la réponse le couvre et
+  passe sous lui. Missions, automatisations, pastille et voix prennent la fin de cette réponse.
+- Deux demandes de la pastille dans la même réponse : la dernière seule la montre et la dit.
+- **Après « Arrêter » ou une erreur**, un message pas encore remis reste dans la file, visible.
+- ⌘/Ctrl + Entrée met toujours en file. Comptes rendus, messages entre agents, suivis, missions et passages attendent la
+  fin du tour, dans leur ordre ; un message de l’utilisateur passe devant eux. La précision d’une coordinatrice ne change
+  pas.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -4013,6 +4034,7 @@ bouton pour agrandir et tout voir ». Maquette validée le 2026-12-26, propositi
 95. AP-134 : Alfred parle seulement si c’est nécessaire.
 96. AP-136 : « Tout voir » agrandit une carte coupée.
 96. AP-135 : le fil d’un agent suit sa fiche.
+97. AP-137 : ce que l’utilisateur écrit part pendant le tour.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

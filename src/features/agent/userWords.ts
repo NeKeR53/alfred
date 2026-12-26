@@ -1,5 +1,6 @@
 import { invoke } from "../../lib/native";
 import { workAgent } from "./backgroundWork";
+import type { UserMessage } from "./model";
 import { useAgents } from "./store";
 
 /**
@@ -45,4 +46,12 @@ export async function sendAnswer(conversation: string, text: string, send: () =>
 export function sendUserWords(conversation: string, text: string, send: () => Promise<void>): Promise<void> {
   noteUserWords(conversation, text);
   return sendAnswer(conversation, text, send);
+}
+
+/**
+ * Le seul chemin des mots de l’utilisateur (saisie, pastille, réponse proposée, vue) : remis tout de suite, dans le tour
+ * en cours, sans l’arrêter (AP-137). Ce qui vient d’Alfred ou d’un agent passe par `send` et attend son tour.
+ */
+export function sendUserMessage(conversation: string, message: UserMessage, messageId?: string): Promise<void> {
+  return useAgents.getState().send(conversation, message, { now: true, ...(messageId ? { messageId } : {}) });
 }
