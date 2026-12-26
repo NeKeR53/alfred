@@ -273,29 +273,46 @@ async fn un_passage_transmet_une_demande_a_alfred_qui_la_confie_dans_les_trois_h
     let space = desk.space.to_string_lossy().to_string();
     desk.invoke("roster.save", json!({ "id": "telegram", "name": "Telegram", "mission": "Répond aux messages Telegram de l’utilisateur." })).await;
     desk.invoke("roster.save", json!({ "id": "courrier", "name": "Courrier", "mission": "Lit, trie et résume les mails." })).await;
+    // A-36 : le script de l’automatisation trouve le message, puis demande Telegram.
+    desk.invoke("space.placePage", json!({ "title": "Messages", "target": { "kind": "menu", "label": "Telegram" } })).await;
+    desk.invoke("functions.declare", json!({ "module": "telegram", "id": "relever", "description": "Relève les messages." })).await;
+    desk.write("modules/telegram/functions/relever.ts", "export default async function relever() {\n  return { why: \"1 message.\" };\n}\n");
+    desk.ui.define("telegram/relever", |_frame: Frame, _input: Value| async move {
+        Ok(json!({ "why": "1 message.", "launch": { "agent": "telegram", "instruction": "Réponds au message Telegram reçu." } }))
+    });
     for provider in ["claude", "codex", "opencode"] {
-        // Le passage tourne dans le fil de Telegram, avec le périmètre d’une automatisation (A-15).
-        let passage = format!("telegram-{provider}");
         let saved = desk
             .invoke("automations.save", json!({
                 "name": format!("Répondre aux messages Telegram ({provider})"), "owner": "telegram", "trigger": { "kind": "script" },
-                "action": { "kind": "agent", "instruction": "Réponds au message Telegram reçu.", "conversation": passage },
+                "action": { "kind": "script", "function": "telegram/relever" },
             }))
             .await;
         let automation = saved["id"].as_str().unwrap().to_string();
+        let run = tokio::spawn(alfred_lib::testing::dispatch(desk.state.clone(), "automations.runNow", json!({ "id": automation })));
+        // Le passage tourne dans une conversation de Telegram, avec le périmètre d’une automatisation (A-15).
+        let launched = || {
+            let events = desk.ui.events.lock().unwrap();
+            events.iter().find(|event| event.name == "automation:agent" && event.payload["automation"] == json!(automation)).map(|event| event.payload.clone())
+        };
+        eventually("l’agent est lancé par le script", || async { launched().is_some() }).await;
+        let asked = launched().unwrap();
+        assert_eq!(asked["agent"], json!("telegram"), "{provider} : {asked}");
+        let passage = asked["conversation"].as_str().unwrap().to_string();
         desk.invoke("roster.bind", json!({ "conversation": passage, "agent": "telegram" })).await;
-        desk.invoke("automations.agentScope", json!({ "conversation": passage, "on": true, "automation": automation })).await;
 
         let telegram = Agent::new(&desk, &passage);
         let help = telegram.cli(&["help", "request_mission"]).await.unwrap_or_else(|error| panic!("{provider} : request_mission absent du passage : {error}"));
         assert!(help.to_string().contains("request_mission"), "{provider} : {help}");
-        let asked = telegram
+        let sent = telegram
             .cli(&["request_mission", "--mission", "Alexandre demande sur Telegram : « donne les dix derniers mails ».", "--reason", "Demande reçue sur Telegram ; les mails ne sont pas mon métier."])
             .await
             .unwrap_or_else(|error| panic!("{provider} : demande refusée au passage : {error}"));
-        let request = asked["id"].as_str().unwrap().to_string();
-        assert!(asked["next"].as_str().unwrap_or_default().contains("Alfred"), "{provider} : {asked}");
-        desk.invoke("automations.agentScope", json!({ "conversation": passage, "on": false })).await;
+        let request = sent["id"].as_str().unwrap().to_string();
+        assert!(sent["next"].as_str().unwrap_or_default().contains("Alfred"), "{provider} : {sent}");
+        // Le tour finit, le passage aussi.
+        desk.invoke("ui.resolve", json!({ "requestId": asked["requestId"], "result": { "status": "done", "text": "Demande transmise." } })).await;
+        let ran = run.await.unwrap().unwrap_or_else(|error| panic!("{provider} : passage en échec : {error:?}"));
+        assert_eq!(ran["ok"], json!(true), "{provider} : {ran}");
 
         // La demande arrive dans le fil d’Alfred.
         let claimed = desk.invoke("roster.lateral.claim", json!({})).await;
