@@ -778,7 +778,7 @@ fn closed(question: Question) -> Effect {
 mod tests {
     use serde_json::{json, Value};
 
-    use super::super::{pill_context, questions, Answer, Passing};
+    use super::super::{pill_context, questions, Answer};
     use super::*;
 
     fn asked(pill: &mut Pill, title: &str, conversation: &str) -> String {

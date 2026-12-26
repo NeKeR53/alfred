@@ -135,6 +135,8 @@ fn question(id: Option<String>, own: Own, conversation: &str) -> Question {
         automation: None,
         plan: None,
         own: Some(own),
+        from_reply: false,
+        full: None,
         asked_at: super::now_ms(),
         subject: None,
         request: None,

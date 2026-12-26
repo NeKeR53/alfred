@@ -251,6 +251,12 @@ pub struct Question {
     /// Posée par Alfred lui-même, sur une voix de la réunion (AP-114, `voices.rs`). Ni gardée, ni envoyée à la fenêtre.
     #[serde(skip)]
     pub own: Option<voices::Own>,
+    /// Écrite à la fin d’une réponse, sans `ask_user` (AP-150, `written.rs`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_reply: bool,
+    /// Cette réponse entière, quand elle dit plus que la question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full: Option<String>,
     pub asked_at: i64,
 }
 
@@ -844,6 +850,8 @@ pub fn parse(args: &Value, conversation: &str, agent: &str, now: i64) -> AppResu
         automation: None,
         plan: None,
         own: None,
+        from_reply: false,
+        full: None,
         asked_at: now,
     };
     if question.sheet.is_none() {

@@ -48,6 +48,6 @@ export function contentsOf(question: PillQuestion): Content[] {
     ...question.items.map(({ title, detail }) => line(title, detail)),
     ...question.choices.map(({ label, description }) => line(label, description)),
   ];
-  const body = [question.question, question.context, lines.join("\n")].filter(Boolean).join("\n\n");
+  const body = [question.full ?? question.question, question.context, lines.join("\n")].filter(Boolean).join("\n\n");
   return [{ id: "", show: { label: question.subject ?? question.agent, body } }];
 }

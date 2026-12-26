@@ -860,3 +860,17 @@ it("la grande vue d’une question sans contenu montre son texte et ses réponse
   expect(await within(sheet).findByText("Quel ticket traiter d’abord ?", { selector: "p" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Demain" })).toBeInTheDocument();
 });
+
+it("une question écrite dans une réponse montre la réponse entière et un champ (AP-150)", async () => {
+  const written = question({
+    question: "Je les archive ?",
+    full: "Quarante mails rangés. Je les archive ?",
+    items: [],
+    actions: [],
+  });
+  view = { ...view, ...asked(written) };
+  render(<PillWindow />);
+  const card = await findCard(/Je les archive/);
+  expect(await within(card).findByText("Quarante mails rangés. Je les archive ?")).toBeInTheDocument();
+  expect(within(card).getByRole("button", { name: "Répondre…" })).toBeInTheDocument();
+});

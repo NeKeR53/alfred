@@ -66,6 +66,7 @@ pub mod veil;
 mod veil_windows;
 pub mod viewer;
 pub mod voices;
+mod written;
 pub mod windows;
 
 use std::collections::{HashMap, HashSet};
@@ -553,7 +554,6 @@ pub enum Effect {
     Reveal,
     /// L’utilisateur a fermé la question sans répondre : l’agent l’apprend, sans rien montrer (AP-130).
     Closed { conversation: String, text: String },
-    Several(Vec<Effect>),
 }
 
 fn now_ms() -> i64 {
@@ -1538,8 +1538,8 @@ impl Pill {
         if !self.waits_for(generation) {
             // Fermée ou occupée depuis : la réponse n’est pas perdue, elle paraît dès que la pastille est libre. Le contenu
             // que ce travail a montré, s’il attend encore, parle déjà pour elle.
-            if text.trim_end().ends_with('?') || !self.already_told(conversation, started, text) {
-                self.report_by(conversation, text, false, None, reminder);
+            if written::final_question(text).is_some() || !self.already_told(conversation, started, text) {
+                self.report_by(conversation, text, false, false, None, reminder);
             }
             return;
         }
@@ -1549,8 +1549,10 @@ impl Pill {
         if !asked && !text.is_empty() {
             // Alfred vient de parler : la suite est pour lui.
             self.exchange = None;
+            self.supersede_written(conversation);
         }
-        if asked || text.is_empty() {
+        // Finie par une question, sa carte la pose : la barre ne la répète pas (AP-150).
+        if asked || text.is_empty() || self.ask_written(conversation, text, false, None, reminder.as_ref()) {
             if self.phase == Phase::Thinking {
                 self.phase = Phase::Closed;
             }
@@ -1582,10 +1584,14 @@ impl Pill {
         if text.is_empty() || self.queue.iter().any(|question| question.is_from(conversation) && question.asked_at >= started) {
             return;
         }
+        let agent = activities::Worker { id: agent.to_string(), name: name.to_string(), icon: None };
+        self.supersede_written(conversation);
+        if self.ask_written(conversation, whole, false, Some(&agent), reminder.as_ref()) {
+            return;
+        }
         let title = reminder.as_ref().map_or_else(|| crate::i18n::tr("Compte rendu"), |reminder| reminder.subject.clone());
         let content = self.announce_text(conversation, Some(name), &title, whole);
         let say = say.or_else(|| content.as_ref().and_then(|_| crate::voice::reply::fallback(whole)));
-        let agent = activities::Worker { id: agent.to_string(), name: name.to_string(), icon: None };
         self.told(Report { agent: Some(agent), reminder, content, say, wanted: true, ..Report::of(conversation, &text) });
     }
 
@@ -1604,15 +1610,16 @@ impl Pill {
     /// `asks` : il finit par une question. Rend `false` si la pastille n’a rien à montrer : l’app prévient autrement.
     #[cfg(test)]
     pub fn report(&mut self, conversation: &str, text: &str, asks: bool) -> bool {
-        self.report_by(conversation, text, asks, None, None)
+        self.report_by(conversation, text, asks, false, None, None)
     }
 
     /// Comme [`Pill::report`], au nom de l’agent qui a travaillé (AP-121) ; `None` : Alfred.
-    pub fn report_by(&mut self, conversation: &str, text: &str, asks: bool, agent: Option<activities::Worker>, reminder: Option<subject::Reminder>) -> bool {
+    /// `failed` : `text` est une panne, jamais une question.
+    pub fn report_by(&mut self, conversation: &str, text: &str, asks: bool, failed: bool, agent: Option<activities::Worker>, reminder: Option<subject::Reminder>) -> bool {
         let say = subject::said(text);
         let (text, found) = subject::strip(text);
         let (text, reminder) = (text.as_str(), about(reminder, found));
-        if self.queue.iter().any(|question| question.is_from(conversation)) {
+        if self.queue.iter().any(|question| question.is_from(conversation) && !question.from_reply) {
             self.recall(conversation, reminder.as_ref());
             return true;
         }
@@ -1620,6 +1627,10 @@ impl Pill {
         if shown.is_empty() {
             return false;
         }
+        if !failed && self.ask_written(conversation, text, asks, agent.as_ref(), reminder.as_ref()) {
+            return true;
+        }
+        self.supersede_written(conversation);
         // Le dernier compte rendu d’un sujet remplace celui qui n’a pas encore été montré : le fil d’Alfred est unique, la
         // réponse à une autre demande reste (AP-143).
         self.reports.retain(|known| known.conversation != conversation || known.title.is_some() || known.reminder != reminder);
@@ -2518,7 +2529,8 @@ impl Pill {
         self.queue
             .iter()
             .rev()
-            .find(|question| question.is_from(conversation) && question.asked_at >= since && question.approval.is_none())
+            // Écrite dans la réponse, la voix dit déjà la réponse entière (AP-150).
+            .find(|question| question.is_from(conversation) && question.asked_at >= since && question.approval.is_none() && !question.from_reply)
     }
 }
 
@@ -2725,11 +2737,6 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
                         log::warn!("Question fermée, sans trace chez l’agent : {}", error.message);
                     }
                 });
-            }
-            Effect::Several(effects) => {
-                for effect in effects {
-                    run(state, effect).await;
-                }
             }
             Effect::Delay { id } => {
                 publish(state, false);
@@ -3436,6 +3443,8 @@ pub fn mirror_approval(
         automation: None,
         plan: None,
         own: None,
+        from_reply: false,
+        full: None,
         asked_at: now_ms(),
         subject: None,
         request: request_of(state, conversation),
@@ -3851,8 +3860,8 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             let agent = crate::blocking::run(|| tell::worker(state, &crate::agent_roster::agent_of(state, &conversation)));
             let about = about_turn(state, args)?;
             // Une question et une panne se disent toujours.
-            let shown = !asks && !failed && pill().already_told(&conversation, since, &text);
-            let told = (shown || pill().report_by(&conversation, &text, asks, agent, about)) && APP.get().is_some();
+            let shown = !asks && !failed && written::final_question(&text).is_none() && pill().already_told(&conversation, since, &text);
+            let told = (shown || pill().report_by(&conversation, &text, asks, failed, agent, about)) && APP.get().is_some();
             let news = (!entrusted).then(|| news_of(&conversation)).flatten();
             publish(state, false);
             // `news` : la ligne de la cloche et la carte de la pile sont la même nouvelle.
@@ -4150,7 +4159,7 @@ mod tests {
     fn news_waits_in_the_icon_until_it_is_read() {
         let mut pill = Pill::default();
         for (conversation, text) in [("c1", "Le rapport part ?"), ("c2", "Je trie les mails ?")] {
-            pill.report(conversation, text, true);
+            pill.told(Report { asks: true, ..Report::of(conversation, text) });
             pill.next_report();
             assert!(matches!(&pill.phase, Phase::Report { report } if report.text == text), "chacune se dit");
             assert_eq!(pill.passing(), Some((Passing::News, news::NEWS_MS)));
@@ -4190,11 +4199,12 @@ mod tests {
         assert_eq!((pill.phase.clone(), pill.shows_agents()), (Phase::Closed, true), "rien à dire : ses agents");
     }
 
-    /// AP-130 : une question se dit cinq secondes, comme une nouvelle ; puis elle attend dans la pile, comptée.
+    /// AP-130 : une nouvelle qui attend se dit cinq secondes ; puis elle attend dans la pile, comptée. Une question (AP-150),
+    /// elle, s’ouvre et reste.
     #[test]
     fn what_asks_is_said_then_counted() {
         let mut pill = Pill::default();
-        assert!(pill.report("c1", "Je publie la page ?", true));
+        pill.told(Report { asks: true, ..Report::of("c1", "Je publie la page ?") });
         assert!(pill.report("c2", "Trois mails triés.", false));
         pill.next_report();
         assert!(matches!(&pill.phase, Phase::Report { report } if report.asks && report.conversation == "c1"), "dite seule");
@@ -4232,7 +4242,7 @@ mod tests {
     fn a_report_carries_the_name_of_its_agent() {
         let mut pill = Pill::default();
         let courrier = activities::Worker { id: "courrier".into(), name: "Courrier".into(), icon: None };
-        assert!(pill.report_by("fil-courrier", "Trois mails triés.", false, Some(courrier), None));
+        assert!(pill.report_by("fil-courrier", "Trois mails triés.", false, false, Some(courrier), None));
         assert!(pill.next_report());
         let Phase::Report { report } = &pill.phase else { panic!("un compte rendu") };
         assert_eq!(report.agent.as_ref().map(|agent| agent.name.as_str()), Some("Courrier"));
@@ -4253,7 +4263,7 @@ mod tests {
     fn one_answer_replaces_only_its_own_subject() {
         let mut pill = Pill::default();
         for (subject, text) in [("Icônes", "Une image."), ("Chargeur", "Dans le panier."), ("Icônes", "Trois images.")] {
-            assert!(pill.report_by("fil", text, false, None, Some(about(subject))));
+            assert!(pill.report_by("fil", text, false, false, None, Some(about(subject))));
         }
         let kept: Vec<_> = pill.reports.iter().map(|report| (subject_of(report), report.text.as_str())).collect();
         assert_eq!(kept, [(Some("Chargeur"), "Dans le panier."), (Some("Icônes"), "Trois images.")]);

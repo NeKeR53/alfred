@@ -61,6 +61,8 @@ export interface PillItem {
 }
 
 export interface PillQuestion {
+  /** La réponse entière qui finit par cette question, quand elle en dit plus (AP-150). */
+  full?: string;
   id: string;
   conversation: string;
   agent: string;

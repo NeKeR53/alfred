@@ -244,6 +244,7 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
     ...(problem ? { problem } : {}),
     time: agedFrom(question.askedAt, cards.now),
     title: question.question,
+    ...(question.full ? written(question.full) : {}),
     field: { label: cards.replyTo(question.question), placeholder: cards.replyHint, ...(note ? { value: note } : {}) },
   };
   if (question.approval) {

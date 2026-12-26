@@ -111,6 +111,8 @@ fn announced(conversation: &str, agent: &str, title: &str, items: Vec<Item>, tog
         automation: None,
         plan: None,
         own: None,
+        from_reply: false,
+        full: None,
         asked_at: super::now_ms(),
     }
 }
@@ -675,7 +677,7 @@ mod tests {
             pill.start_listening();
             pill.replied(generation, "agent:mails", text, at, None);
             pill.phase = Phase::Closed;
-            assert_eq!(pill.news().len(), cards, "{text}");
+            assert_eq!(pill.news().len() + pill.queue.len(), cards, "{text}");
         }
     }
 
