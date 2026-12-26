@@ -166,7 +166,7 @@ void alfred_follow_pointer(void *handle) {
     }
 }
 
-/// Donne le clavier à la pastille sans activer Alfred : cachée, elle le rend à l’app en cours.
+/// Montre un panneau et lui donne le clavier sans activer Alfred (pastille, grande vue) : caché, il le rend à l’app en cours.
 void alfred_take_keyboard(void *handle) {
     @autoreleasepool {
         @try {

@@ -31,6 +31,8 @@ int alfred_float_panel(void *handle, bool panel, NSInteger level, NSUInteger (*b
                 alfred_never_activates(window);
                 // Un panneau se cache d’office quand son app perd la main : la pastille reste.
                 window.hidesOnDeactivate = NO;
+                // Alfred masqué (⌘H), la pastille et la grande vue se montrent encore, sans le démasquer (AP-149).
+                window.canHide = NO;
                 window.collectionBehavior = behavior(window.collectionBehavior);
             } else if (panel) {
                 done = AlfredFloatOrdinary;

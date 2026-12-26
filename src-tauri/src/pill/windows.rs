@@ -192,7 +192,7 @@ fn builder<'a>(app: &'a AppHandle, spec: &Spec) -> WebviewWindowBuilder<'a, taur
         .decorations(spec.decorations)
         .always_on_top(spec.always_on_top)
         .skip_taskbar(spec.skip_taskbar)
-        .focused(spec.focused)
+        .focused(takes_focus_at_birth(spec))
         .focusable(spec.focusable)
         .resizable(spec.resizable)
         .shadow(spec.shadow)
@@ -208,6 +208,12 @@ fn builder<'a>(app: &'a AppHandle, spec: &Spec) -> WebviewWindowBuilder<'a, taur
         builder = builder.additional_browser_args(&arguments);
     }
     builder
+}
+
+/// macOS : une page née avec le focus active toute l’application, même dans une fenêtre cachée (wry), et la grande
+/// fenêtre passait devant (AP-149). Le clavier se prend ensuite, sans activer (`show_focused`).
+fn takes_focus_at_birth(spec: &Spec) -> bool {
+    spec.focused && !cfg!(target_os = "macos")
 }
 
 /// Crée la fenêtre, cachée, à cette place et à cette taille logiques.
@@ -542,13 +548,26 @@ pub fn show_overlay(app: &AppHandle) {
             }
             veil::mark("fenêtre créée");
             // Transparente et vide, elle ne se voit pas encore.
-            let _ = window.show();
-            let _ = window.set_focus();
+            show_focused(&window);
             veil::mark("fenêtre montrée");
             let app = app.clone();
             super::background(async move { veil::watch(&app).await });
         }
         Err(error) => log::error!("Calque impossible à ouvrir : {error}"),
+    }
+}
+
+/// Montre la fenêtre et lui donne le clavier. macOS : sans activer Alfred (AP-149). `set_focus` active toute
+/// l’application (tao : `activateIgnoringOtherApps`), et la grande fenêtre passait devant. Le panneau non activant prend
+/// le clavier seul ; détruit, il le rend à l’app en cours. Windows : prendre le clavier active le processus, pas la
+/// fenêtre principale.
+fn show_focused(window: &tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    on_panel(window, |handle| unsafe { alfred_take_keyboard(handle) });
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window.show();
+        let _ = window.set_focus();
     }
 }
 
@@ -594,6 +613,7 @@ mod tests {
         assert_eq!(overlay.label, "calque");
         assert!(overlay.transparent && !overlay.decorations && overlay.always_on_top && overlay.skip_taskbar);
         assert!(overlay.focused);
+        assert_eq!(takes_focus_at_birth(&overlay), cfg!(not(target_os = "macos")), "sur Mac, rien n’active Alfred");
         assert!(overlay.above_full_screen, "« Montre-moi » se voit aussi par-dessus une app en plein écran");
     }
 
@@ -710,7 +730,9 @@ mod tests {
             for name in [sel!(setStyleMask:), sel!(setCollectionBehavior:), sel!(setAnimationBehavior:), sel!(setLevel:)] {
                 builder.add_method(name, write as extern "C-unwind" fn(_, _, _));
             }
-            builder.add_method(sel!(setHidesOnDeactivate:), hides as extern "C-unwind" fn(_, _, _));
+            for name in [sel!(setHidesOnDeactivate:), sel!(setCanHide:)] {
+                builder.add_method(name, hides as extern "C-unwind" fn(_, _, _));
+            }
         }
         let class = builder.register();
         // SAFETY : allouée sans `init`, aucune fenêtre ne s’ouvre ; l’objet répond à tous les messages envoyés.
