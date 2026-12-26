@@ -7,20 +7,12 @@ use serde_json::{json, Value};
 
 use super::{pill, pill_context, publish, questions, send_routed, send_to_alfred, tell, FreeRequest, Report};
 use crate::error::{AppError, AppResult};
+use crate::learned::pastille::Routed;
 use crate::meetings::followup::{self, Proposal, Ready};
 use crate::state::AppState;
 
 /// Au-delà, la phrase ne nomme plus les actions : elle les compte.
 const MAX_NAMED: usize = 40;
-
-/// Ce que l’enregistrement laisse à dire à la fin de l’analyse.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Ended {
-    /// La page d’où la réunion a été lancée.
-    pub open: Option<String>,
-    /// La phrase de fin d’une conversation (AP-146), déjà traduite.
-    pub kept: Option<String>,
-}
 
 /// Une information : une phrase, et un clic ouvre la réunion.
 fn inform(state: &AppState, id: &str, phrase: &str) {
@@ -30,41 +22,122 @@ fn inform(state: &AppState, id: &str, phrase: &str) {
     publish(state, false);
 }
 
-/// La phrase de la fin ; `None` : la réunion a une suite à proposer, et c’est elle qui se montre.
-fn ready_text(ready: &Ready, kept: Option<String>) -> Option<String> {
-    let phrase = match (ready.failed, ready.remembered, ready.conversation) {
-        (true, _, true) => crate::i18n::fr("Conversation gardée. La suite n’a pas pu être préparée."),
-        (true, _, false) => crate::i18n::fr("Réunion gardée. La suite n’a pas pu être préparée."),
-        // La carte de la suite n’existe pas encore : d’ici là, la conversation garde sa phrase.
-        (false, _, true) if kept.is_some() => return kept,
-        _ if ready.proposals > 0 => return None,
-        (false, true, true) => crate::i18n::fr("Conversation gardée en mémoire."),
-        (false, true, false) => crate::i18n::fr("Réunion gardée en mémoire."),
-        (false, false, true) => crate::i18n::fr("Conversation gardée."),
-        (false, false, false) => crate::i18n::fr("Réunion gardée."),
-    };
-    Some(crate::i18n::tr(phrase))
+/// À la fin de l’enregistrement : ce qui est gardé, avant toute analyse.
+pub(crate) fn kept(state: &AppState, id: &str, phrase: &str) {
+    inform(state, id, phrase);
 }
 
-/// La suite est prête.
-pub(crate) fn ready(state: &Arc<AppState>, id: &str, ready: Ready, ended: Ended) {
-    match ready_text(&ready, ended.kept) {
-        Some(phrase) => inform(state, id, &phrase),
-        None if !ready.conversation => tell_ready(state, id, ended.open),
-        None => {}
+/// La suite est prête : la carte s’il y a un choix à faire, une phrase en cas de panne, rien sinon.
+pub(crate) fn ready(state: &Arc<AppState>, id: &str, ready: Ready) {
+    if ready.failed {
+        inform(state, id, &crate::i18n::tr("La suite n’a pas pu être préparée."));
+    } else if ready.proposals > 0 {
+        offer(state, id);
+    } else {
+        withdraw(state, id);
     }
 }
 
-/// La réunion a une suite à proposer : la pastille le dit une fois, et la cloche le garde.
-fn tell_ready(state: &Arc<AppState>, id: &str, open: Option<String>) {
-    let meeting = state.app_db.lock().ok().and_then(|db| crate::meetings::store::get(&db, id).ok());
-    let Some(meeting) = meeting else { return };
-    let name = meeting["title"].as_str().unwrap_or_default();
-    let title = crate::i18n::fr(format!("La réunion « {name} » est transcrite"));
-    tell::tell(
-        state,
-        tell::Told { agent: crate::agent_roster::ALFRED, title: &crate::i18n::translate(&title), body: meeting["notice"].as_str(), open, bell: true, ..Default::default() },
-    );
+fn card_of(state: &AppState, id: &str) -> Option<Report> {
+    let view = followup::card(state, id)?;
+    let target = format!("{}{id}", tell::MEETING_TARGET);
+    let title = Some(view.title.clone());
+    Some(Report { title, suite: Some(Box::new(view)), ..Report::of(&target, &crate::i18n::tr("Je m’en occupe ?")) })
+}
+
+/// La carte attend son tour : ni appel, ni écoute, ni dictée.
+fn offer(state: &AppState, id: &str) {
+    let card = crate::blocking::run(|| card_of(state, id));
+    pill().drop_suite(id);
+    if let Some(card) = card {
+        pill().told(card);
+    }
+    publish(state, false);
+}
+
+/// Au lancement : la carte est de nouveau dans la pile, comptée, sans s’ouvrir.
+pub(crate) fn restore(state: &AppState, id: &str) {
+    let Some(card) = card_of(state, id) else { return };
+    {
+        let mut pill = pill();
+        pill.drop_suite(id);
+        pill.unread.push_back(Report { said: true, ..card });
+    }
+    publish(state, false);
+}
+
+/// Plus rien à choisir pour cette réunion.
+fn withdraw(state: &AppState, id: &str) {
+    if pill().drop_suite(id) {
+        publish(state, false);
+    }
+}
+
+/// Les cartes fermées depuis le dernier affichage : leurs propositions sont écartées pour de bon.
+pub(super) fn dismiss_later(state: &AppState) {
+    let closed = std::mem::take(&mut pill().stack.dismissed);
+    if closed.is_empty() {
+        return;
+    }
+    let Some(state) = super::shared() else {
+        closed.iter().for_each(|id| dismiss(state, id));
+        return;
+    };
+    drop(tauri::async_runtime::spawn_blocking(move || closed.iter().for_each(|id| dismiss(&state, id))));
+}
+
+fn dismiss(state: &AppState, id: &str) {
+    if let Err(error) = followup::take(state, id, &[]) {
+        log::warn!("Réunion {id} : carte fermée non notée ({})", error.message);
+    }
+}
+
+impl super::Pill {
+    /// Retire la carte « suite » de cette réunion, où qu’elle attende.
+    fn drop_suite(&mut self, meeting: &str) -> bool {
+        let of = |report: &Report| report.suite.as_ref().is_some_and(|suite| suite.meeting == meeting);
+        let before = self.unread.len() + self.reports.len();
+        self.unread.retain(|report| !of(report));
+        self.reports.retain(|report| !of(report));
+        let said = matches!(&self.phase, super::Phase::Report { report } if of(report));
+        if said {
+            self.phase = super::Phase::Closed;
+        }
+        let dropped = said || before != self.unread.len() + self.reports.len();
+        if dropped {
+            self.settle_stack();
+        }
+        dropped
+    }
+}
+
+/// « Envoyer à Camille » : un mail préparé par l’agent du métier, comme une demande de l’utilisateur.
+pub(crate) async fn mail(state: &Arc<AppState>, id: String) -> AppResult<Value> {
+    let view = {
+        let (state, id) = (state.clone(), id.clone());
+        tokio::task::spawn_blocking(move || followup::card(&state, &id)).await.map_err(|_| AppError::new("Réunions indisponibles."))?
+    };
+    let Some(view) = view else { return Ok(json!({ "launched": 0 })) };
+    let Some(person) = view.people.first() else { return Ok(json!({ "launched": 0 })) };
+    let text = crate::i18n::tr(&format!("Prépare un mail à {person} avec le compte rendu de « {} ».", view.title));
+    inform(state, &id, &crate::i18n::tr("C’est lancé."));
+    let contexts = vec![pill_context(), followup::report_context(&view)];
+    let state = state.clone();
+    super::background(async move {
+        let routed = crate::learned::pastille::route(&state, &text, None).await;
+        let by = routed.by();
+        let generation = pill().generation.wrapping_sub(1);
+        match routed.target {
+            Some(target) => {
+                send_routed(&state, generation, routed.request, text.clone(), contexts, said(&text), target, by).await;
+            }
+            None => {
+                let request = Some(FreeRequest { id: routed.request, rerouted: None });
+                send_to_alfred(&state, generation, None, text.clone(), None, contexts, said(&text), request).await;
+            }
+        }
+    });
+    Ok(json!({ "launched": 1 }))
 }
 
 /// « Train, devis et notaire : c’est lancé. »
@@ -92,10 +165,12 @@ pub(crate) async fn accept(state: &Arc<AppState>, id: String, checked: Vec<Strin
         let (state, id) = (state.clone(), id.clone());
         tokio::task::spawn_blocking(move || followup::take(&state, &id, &checked)).await.map_err(|_| AppError::new("Réunions indisponibles."))??
     };
+    withdraw(state, &id);
     let count = picked.len();
     if count > 0 {
         inform(state, &id, &launched(&picked));
-        super::background(dispatch(state.clone(), id, picked));
+        let router = |state: Arc<AppState>, text: String| async move { crate::learned::pastille::route(&state, &text, None).await };
+        super::background(dispatch(state.clone(), id, picked, router));
     }
     Ok(json!({ "launched": count }))
 }
@@ -120,11 +195,12 @@ fn contexts(state: &AppState, id: &str, proposals: &[Proposal]) -> Vec<Value> {
 }
 
 /// Chaque action part par l’aiguilleur à l’agent dont il est sûr ; les autres vont à Alfred en un seul message.
-async fn dispatch(state: Arc<AppState>, id: String, picked: Vec<Proposal>) {
+/// `route` : l’aiguilleur, qu’un essai remplace.
+pub(crate) async fn dispatch<Choice: std::future::Future<Output = Routed>>(state: Arc<AppState>, id: String, picked: Vec<Proposal>, route: impl Fn(Arc<AppState>, String) -> Choice) {
     let mut others = Vec::new();
     for proposal in picked {
         let text = asked(&proposal);
-        let routed = crate::learned::pastille::route(&state, &text, None).await;
+        let routed = route(state.clone(), text.clone()).await;
         let by = routed.by();
         let Some(target) = routed.target else {
             others.push((proposal, routed.request));
@@ -161,18 +237,30 @@ async fn dispatch(state: Arc<AppState>, id: String, picked: Vec<Proposal>) {
 mod tests {
     use super::*;
 
-    fn ready(proposals: usize, failed: bool, remembered: bool, conversation: bool, kept: Option<&str>) -> Option<String> {
-        ready_text(&Ready { conversation, proposals, failed, remembered }, kept.map(str::to_string))
-    }
-
+    /// Elle attend la fin d’un appel, ne se dit pas dans la barre, compte 1, et la croix la note écartée.
     #[test]
-    fn one_phrase_tells_the_truth_and_none_when_there_is_a_choice() {
-        let said = |text: &str| Some(text.to_string());
-        assert_eq!(ready(0, false, true, true, Some("Conversation gardée : 24 min.")), said("Conversation gardée : 24 min."));
-        assert_eq!(ready(0, false, true, true, None), said("Conversation gardée en mémoire."));
-        assert_eq!(ready(0, false, false, false, None), said("Réunion gardée."));
-        assert_eq!(ready(0, true, true, true, Some("Conversation gardée : 24 min.")), said("Conversation gardée. La suite n’a pas pu être préparée."));
-        assert_eq!(ready(2, false, true, false, None), None);
+    fn the_card_waits_for_the_call_counts_once_and_closing_dismisses() {
+        let row = |id: &str| followup::Row { id: id.into(), text: "Faire".into(), detail: String::new(), time: None, lines: Vec::new(), checked: true };
+        let view = followup::View {
+            meeting: "m1".into(),
+            title: "Point".into(),
+            created_at: None,
+            duration_ms: 0,
+            people: Vec::new(),
+            summary: String::new(),
+            decisions: Vec::new(),
+            actions: Vec::new(),
+            rows: vec![row("p1"), row("p2"), row("p3")],
+        };
+        let mut pill = crate::pill::Pill::default();
+        pill.told(Report { suite: Some(Box::new(view)), ..Report::of("meeting:m1", "Je m’en occupe ?") });
+        let now = std::time::Instant::now();
+        assert!(!pill.let_news(false, false, now, &mut None) && pill.view("").stack.is_none());
+        assert!(pill.let_news(true, false, now, &mut None));
+        assert_eq!((pill.count(), pill.view("").stack.is_some(), pill.phase.clone()), (1, true, crate::pill::Phase::Closed));
+        let id = pill.cards()[0].id().to_string();
+        pill.close_card(&id);
+        assert_eq!((pill.count(), pill.stack.dismissed.clone()), (0, vec!["m1".to_string()]));
     }
 
     #[test]

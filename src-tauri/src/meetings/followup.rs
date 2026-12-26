@@ -16,7 +16,6 @@ use serde_json::{json, Value};
 use super::{alfred, changed, clock, db, providers::MODULE, store, valid_id};
 use crate::error::{AppError, AppResult};
 use crate::memory::files::Entry;
-use crate::pill::followup::Ended;
 use crate::state::AppState;
 
 /// Événement : la coquille fait l’appel unique (`agentRuns.ts`), le même que pour une étape `ai.oneShot`.
@@ -69,8 +68,7 @@ pub struct Proposal {
 }
 
 impl Proposal {
-    /// Cochée au départ. La carte (AP-147, § 5) la lira.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Cochée au départ.
     pub fn checked(&self) -> bool {
         self.sure && !self.outward
     }
@@ -183,6 +181,152 @@ pub(crate) fn context(state: &AppState, id: &str, proposals: &[Proposal]) -> App
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// La carte
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Les répliques montrées sous l’heure d’une proposition.
+const EXCERPT: usize = 6;
+
+/// Ce que la carte « suite » de la pastille montre : la liste à cocher, et le compte rendu.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct View {
+    pub meeting: String,
+    pub title: String,
+    pub created_at: Option<i64>,
+    pub duration_ms: i64,
+    /// Les personnes nommées, sans l’utilisateur ni Alfred.
+    pub people: Vec<String>,
+    pub summary: String,
+    pub decisions: Vec<String>,
+    pub actions: Vec<Task>,
+    pub rows: Vec<Row>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub(crate) struct Task {
+    pub owner: String,
+    pub task: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub(crate) struct Row {
+    pub id: String,
+    pub text: String,
+    pub detail: String,
+    pub time: Option<String>,
+    pub lines: Vec<Said>,
+    pub checked: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub(crate) struct Said {
+    pub by: String,
+    pub text: String,
+}
+
+/// Les noms des voix, celle de l’utilisateur écrite « Vous ».
+fn voices(meeting: &Value) -> std::collections::HashMap<i64, (String, bool)> {
+    let user = crate::pill::live::user_name();
+    let speakers = meeting["speakers"].as_array().into_iter().flatten();
+    speakers
+        .filter_map(|speaker| {
+            let name = speaker["name"].as_str()?;
+            let other = speaker["named"] == true && speaker["speaker"].as_i64() != Some(alfred::ALFRED_SPEAKER) && !crate::pill::live::is_user(name, &user);
+            let name = if crate::pill::live::is_user(name, &user) { crate::i18n::tr("Vous") } else { name.to_string() };
+            Some((speaker["speaker"].as_i64()?, (name, other)))
+        })
+        .collect()
+}
+
+/// De deux à six répliques autour de l’instant `at`.
+fn excerpt(meeting: &Value, voices: &std::collections::HashMap<i64, (String, bool)>, at: i64) -> Vec<Said> {
+    let Some(segments) = meeting["segments"].as_array() else { return Vec::new() };
+    let start = |index: usize| segments[index]["startMs"].as_i64().unwrap_or(0);
+    let Some(found) = (0..segments.len()).find(|index| start(*index) >= at) else { return Vec::new() };
+    let mut first = found.saturating_sub(1);
+    if start(first) < at - AROUND_MS {
+        first = found;
+    }
+    let mut end = (first + EXCERPT).min(segments.len());
+    while end > first + 2 && start(end - 1) > at + AROUND_MS {
+        end -= 1;
+    }
+    let first = first.min(end.saturating_sub(2));
+    segments[first..end]
+        .iter()
+        .map(|segment| Said {
+            by: segment["speaker"].as_i64().and_then(|speaker| voices.get(&speaker)).map(|(name, _)| name.clone()).unwrap_or_default(),
+            text: segment["text"].as_str().unwrap_or_default().to_string(),
+        })
+        .collect()
+}
+
+/// `None` : plus rien à choisir.
+pub(crate) fn card(state: &AppState, id: &str) -> Option<View> {
+    let meeting = super::get(state, id).ok()?;
+    let followup = load(&*db(state).ok()?, id).ok()??;
+    let voices = voices(&meeting);
+    let rows: Vec<Row> = followup
+        .proposals
+        .iter()
+        .filter(|proposal| proposal.state == Step::Proposed)
+        .map(|proposal| Row {
+            id: proposal.id.clone(),
+            text: proposal.text.clone(),
+            detail: proposal.detail.clone(),
+            time: proposal.at.map(clock),
+            lines: proposal.at.map(|at| excerpt(&meeting, &voices, at)).unwrap_or_default(),
+            checked: proposal.checked(),
+        })
+        .collect();
+    if rows.is_empty() {
+        return None;
+    }
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
+    let summary = &meeting["summary"];
+    let mut ids: Vec<i64> = voices.iter().filter(|(_, (_, other))| *other).map(|(id, _)| *id).collect();
+    ids.sort_unstable();
+    Some(View {
+        meeting: id.to_string(),
+        title: text(&meeting["title"]),
+        created_at: meeting["createdAt"].as_str().and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok()).map(|at| at.timestamp_millis()),
+        duration_ms: meeting["durationMs"].as_i64().unwrap_or(0),
+        people: ids.iter().filter_map(|id| voices.get(id).map(|(name, _)| name.clone())).collect(),
+        summary: text(&summary["summary"]),
+        decisions: summary["decisions"].as_array().into_iter().flatten().map(text).collect(),
+        actions: summary["actions"].as_array().into_iter().flatten().map(|action| Task { owner: text(&action["owner"]), task: text(&action["task"]) }).collect(),
+        rows,
+    })
+}
+
+/// Les réunions dont des propositions attendent le choix de l’utilisateur, la plus ancienne d’abord.
+fn waiting(state: &AppState) -> Vec<String> {
+    ids_where(state, "%\"state\":\"proposed\"%")
+}
+
+fn ids_where(state: &AppState, like: &str) -> Vec<String> {
+    let found = db(state).and_then(|db| {
+        let mut statement = db.prepare("SELECT id FROM meetings WHERE followup LIKE ?1 ORDER BY created_at")?;
+        let ids = statement.query_map(params![like], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+        Ok(ids)
+    });
+    found.unwrap_or_default()
+}
+
+/// Le compte rendu, joint à la demande d’un mail.
+pub(crate) fn report_context(view: &View) -> Value {
+    let mut text = view.summary.clone();
+    for decision in &view.decisions {
+        text.push_str(&format!("\n- Décidé : {decision}"));
+    }
+    for action in &view.actions {
+        text.push_str(&format!("\n- À faire ({}) : {}", action.owner, action.task));
+    }
+    json!({ "title": "Compte rendu d’une réunion", "text": text })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // L’analyse
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -201,17 +345,15 @@ pub(super) fn mark_pending(state: &AppState, id: &str) {
 
 pub(super) fn start(state: &Arc<AppState>, id: &str) {
     let (state, id) = (state.clone(), id.to_string());
-    crate::blocking::spawn(async move { run(state, id, Ended::default()).await });
+    crate::blocking::spawn(async move { run(state, id).await });
 }
 
-/// Au lancement : les analyses qu’une fermeture a coupées.
+/// Au lancement : les cartes restées sans réponse reviennent, et les analyses qu’une fermeture a coupées reprennent.
 pub(super) fn resume(state: &Arc<AppState>) {
-    let pending = db(state).and_then(|db| {
-        let mut statement = db.prepare("SELECT id FROM meetings WHERE followup LIKE '%\"status\":\"pending\"%' ORDER BY created_at")?;
-        let ids = statement.query_map([], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
-        Ok(ids)
-    });
-    for id in pending.unwrap_or_default() {
+    for id in waiting(state) {
+        crate::pill::followup::restore(state, &id);
+    }
+    for id in ids_where(state, "%\"status\":\"pending\"%") {
         start(state, &id);
     }
 }
@@ -258,7 +400,7 @@ fn begin(state: &AppState, id: &str) -> Option<Result<Loaded, Loaded>> {
     Some(Ok(Loaded { meeting, followup }))
 }
 
-pub(super) async fn run(state: Arc<AppState>, id: String, ended: Ended) {
+pub(super) async fn run(state: Arc<AppState>, id: String) {
     let _turn = turn().lock().await;
     let loaded = {
         let (state, id) = (state.clone(), id.clone());
@@ -277,18 +419,15 @@ pub(super) async fn run(state: Arc<AppState>, id: String, ended: Ended) {
         tokio::task::spawn_blocking(move || apply(&state, &id, found, analysis)).await
     };
     if let Ok(Some(told)) = applied {
-        crate::pill::followup::ready(&state, &id, told, ended);
+        crate::pill::followup::ready(&state, &id, told);
     }
 }
 
 /// Ce que la pastille a à dire à la fin.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Ready {
-    pub conversation: bool,
     pub proposals: usize,
     pub failed: bool,
-    /// La mémoire a gardé la réunion.
-    pub remembered: bool,
 }
 
 /// Range le résultat : titre, compte rendu, propositions, mémoire. `None` : la réunion a été supprimée entre-temps.
@@ -322,17 +461,17 @@ fn apply(state: &AppState, id: &str, found: Loaded, analysis: AppResult<Option<A
         return None;
     }
     let meeting = super::get(state, id).ok()?;
-    let remembered = remember(state, id, &meeting, &mut followup);
+    remember(state, id, &meeting, &mut followup);
     if let Err(error) = db(state).and_then(|db| save(&db, id, &followup)) {
         log::warn!("Réunion {id} : suite non gardée ({})", error.message);
     }
     changed(state, id);
     let open = followup.proposals.iter().filter(|proposal| proposal.state == Step::Proposed).count();
-    Some(Ready { conversation: meeting["kind"] == "conversation", proposals: open, failed, remembered })
+    Some(Ready { proposals: open, failed })
 }
 
-/// L’entrée de la mémoire : mise à jour sans doublon. `false` : la mémoire est coupée pour les réunions, ou en panne.
-fn remember(state: &AppState, id: &str, meeting: &Value, followup: &mut Followup) -> bool {
+/// L’entrée de la mémoire : mise à jour sans doublon.
+fn remember(state: &AppState, id: &str, meeting: &Value, followup: &mut Followup) {
     let kept = (|| -> AppResult<Option<String>> {
         if !crate::memory::notes(state, MODULE)? {
             return Ok(None);
@@ -343,15 +482,9 @@ fn remember(state: &AppState, id: &str, meeting: &Value, followup: &mut Followup
         crate::memory::remember(state, &entry(id, meeting))
     })();
     match kept {
-        Ok(Some(path)) => {
-            followup.memory = Some(path);
-            true
-        }
-        Ok(None) => false,
-        Err(error) => {
-            log::warn!("Réunion {id} : non gardée en mémoire ({})", error.message);
-            false
-        }
+        Ok(Some(path)) => followup.memory = Some(path),
+        Ok(None) => {}
+        Err(error) => log::warn!("Réunion {id} : non gardée en mémoire ({})", error.message),
     }
 }
 

@@ -1095,8 +1095,9 @@ fn after_recording(
     activity().recording.take_if(|(current, _)| *current == id);
     alfred::ended(&id);
     keep_sound_until(&state, &id, chrono::Utc::now() + chrono::Duration::days(SOUND_KEPT_DAYS));
-    let kept = crate::pill::live::recorded(&id);
-    let open = crate::pill::activities::meeting_target(&id);
+    // Dite tout de suite : l’analyse d’une heure peut durer.
+    let kept = crate::pill::live::recorded(&id).unwrap_or_else(|| crate::i18n::tr("Réunion gardée."));
+    crate::pill::followup::kept(&state, &id, &kept);
     followup::mark_pending(&state, &id);
     crate::pill::activities::meeting_ended(&state, &id);
     set_status(&state, &id, "transcribing", None);
@@ -1104,7 +1105,7 @@ fn after_recording(
     crate::blocking::spawn(async move {
         let _ = transcription.await;
         finish(state.clone(), id.clone(), voices).await;
-        followup::run(state, id, crate::pill::followup::Ended { open, kept }).await;
+        followup::run(state, id).await;
     })
 }
 
@@ -1969,6 +1970,11 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "meetings.followup.accept" => match (arg::<String>(&args, "id"), opt_arg::<Vec<String>>(&args, "proposals")) {
             (Ok(id), Ok(checked)) => crate::pill::followup::accept(state, id, checked.unwrap_or_default()).await,
             (Err(error), _) | (_, Err(error)) => Err(error),
+        },
+        // « Envoyer à <personne> », depuis le compte rendu de la carte.
+        "meetings.followup.mail" => match arg::<String>(&args, "id") {
+            Ok(id) => crate::pill::followup::mail(state, id).await,
+            Err(error) => Err(error),
         },
         "meetings.diarize" => match arg::<String>(&args, "id") {
             Ok(id) => rediarize(state, &id),

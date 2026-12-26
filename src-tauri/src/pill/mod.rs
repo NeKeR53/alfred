@@ -220,12 +220,15 @@ pub struct Report {
     /// Les nouvelles qu’il réunit (« 3 nouvelles », `news.rs`).
     #[serde(skip)]
     pub members: Vec<Report>,
+    /// La suite d’une réunion à choisir (AP-147) : sa carte.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suite: Option<Box<crate::meetings::followup::View>>,
 }
 
 impl Report {
     /// Un texte à dire pour cette conversation.
     pub fn of(conversation: &str, text: &str) -> Self {
-        Self { stamp: stack::Stamp::new(), conversation: conversation.into(), text: text.into(), reminder: None, title: None, agent: None, failed: false, asks: false, content: None, say: None, asked_to_see: false, wanted: false, said: false, members: Vec::new() }
+        Self { stamp: stack::Stamp::new(), conversation: conversation.into(), text: text.into(), reminder: None, title: None, agent: None, failed: false, asks: false, content: None, say: None, asked_to_see: false, wanted: false, said: false, members: Vec::new(), suite: None }
     }
 }
 
@@ -234,6 +237,7 @@ impl Report {
         match self {
             Report { failed: true, .. } => triage::Kind::Broken,
             Report { asks: true, .. } => triage::Kind::Question,
+            Report { suite: Some(_), .. } => triage::Kind::Question,
             Report { asked_to_see: true, .. } => triage::Kind::Asked,
             _ => triage::Kind::News,
         }
@@ -1849,6 +1853,7 @@ fn publish(state: &AppState, focus: bool) {
     sync_escape(view.hands_free);
     persist_questions(serde_json::to_value(&kept).unwrap_or(Value::Null));
     contents::save_later();
+    followup::dismiss_later(state);
 }
 
 /// L’icône dit où en est Alfred, sans la page.

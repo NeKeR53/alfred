@@ -52,6 +52,7 @@ import {
 import { agentCard, cardOf, picturesOf } from "./cards";
 import { noticeId } from "./notices";
 import { escapePill, usePill } from "./store";
+import { checkRow, useSuite } from "./suite";
 import { teamOf, WORKER_AGENT } from "./team";
 import { usePictures } from "./usePictures";
 import { agentsOf, type Said, TOOL, wordsOf, worksNow } from "./words";
@@ -112,6 +113,7 @@ export function PillWindow() {
   }, [count]);
 
   const { cards, stack } = view;
+  const suite = useSuite();
   // Les images de la carte de devant, ou de toutes dans la liste.
   const looked = stack?.list ? cards : cards.filter((notice) => noticeId(notice) === stack?.front);
   const pictures = usePictures(stack ? looked.flatMap(picturesOf) : []);
@@ -122,6 +124,7 @@ export function PillWindow() {
     copied: stack?.copied,
     pictures,
     putAway: view.putAway,
+    suite,
   };
   const plan = stack?.agent ? agentCard(stack.agent, drawn) : null;
 
@@ -200,6 +203,7 @@ export function PillWindow() {
         onAnswer: answerCard,
         onOpen: openCard,
         onItem: pickItem,
+        onCheck: checkRow,
         onReply: (card, answer, words) => replyTo(card, answer, words, team.agents),
         onTool: (card, tool, file) => pressTool(card, tool, file, team.agents),
         onField,

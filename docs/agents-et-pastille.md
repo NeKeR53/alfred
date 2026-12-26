@@ -705,13 +705,21 @@ un compte rendu possible, et garder la conversation en mémoire d’office. Maqu
   après), pas la transcription. Une proposition ne part qu’une fois.
 - **Mémoire.** Une entrée par réunion (titre, durée, personnes nommées, résumé, décisions, tâches), sans la
   transcription. Refaite, elle remplace ; la réunion effacée, elle part. La coupure choisie pour les réunions reste.
-- **Une seule phrase** quand il n’y a rien à choisir ; une conversation garde celle d’AP-146.
+- **Dite tout de suite.** À l’arrêt, la barre dit « Conversation gardée : … » (AP-146) ou « Réunion gardée. », sans
+  attendre l’analyse. Ensuite : la carte s’il y a une action, rien sinon, « La suite n’a pas pu être préparée. » en panne.
+- **La carte** (socle-ui 9.19.0, D-886). Comptée 1, sans voix, elle attend la fin d’un appel, d’une écoute ou d’une
+  dictée, puis s’ouvre. Elle remplace l’annonce « La réunion … est transcrite » et sa ligne dans la cloche. Cases, heure
+  qui ouvre le passage (2 à 6 répliques), « Faire les N », « Compte rendu » (Copier, Envoyer à la première personne
+  nommée, Voir le texte entier, Retour). La croix écarte tout. Sans geste, elle revient après un redémarrage, dans la
+  pile, sans s’ouvrir. Les cases changées ne se gardent pas. Clavier : Tab, Espace, Entrée sur une case, Échap.
+- **Envoyer** demande un mail à l’agent du métier (`meetings.followup.mail`), avec le compte rendu. La demande dit
+  « Prépare un mail » ; Alfred n’envoie rien de lui-même.
 
 Pour la page Réunions : `meetings.get` rend `followup` (`pending`, `ready`, `failed`) et `proposals` (`text`, `detail`,
 `at` en millisecondes ou `null`, `state` : `proposed`, `accepted`, `done`, `failed`, `dismissed`) ;
 `meetings.followup(id)` la redemande.
 
-Code : `meetings/followup.rs`, `pill/followup.rs`.
+Code : `meetings/followup.rs`, `pill/followup.rs`, `src/features/pill/suite.ts`.
 
 ### AP-13. Alfred répond en réunion
 

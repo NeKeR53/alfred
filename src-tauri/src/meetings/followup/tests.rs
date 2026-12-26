@@ -83,7 +83,7 @@ fn trip() -> Value {
 
 async fn analysed(state: &Arc<AppState>) -> Value {
     mark_pending(state, ID);
-    run(state.clone(), ID.into(), Ended::default()).await;
+    run(state.clone(), ID.into()).await;
     super::super::get(state, ID).unwrap()
 }
 
@@ -173,11 +173,11 @@ async fn an_interrupted_analysis_resumes_once() {
         save(&db, ID, &Followup { tries, ..Followup::default() }).unwrap();
     };
     cut(1);
-    run(state.clone(), ID.into(), Ended::default()).await;
-    run(state.clone(), ID.into(), Ended::default()).await;
+    run(state.clone(), ID.into()).await;
+    run(state.clone(), ID.into()).await;
     assert_eq!(shell.asked().len(), 1);
     cut(TRIES);
-    run(state.clone(), ID.into(), Ended::default()).await;
+    run(state.clone(), ID.into()).await;
     assert_eq!(shell.asked().len(), 1);
     assert_eq!(super::super::get(&state, ID).unwrap()["followup"], "failed");
 }
@@ -246,4 +246,52 @@ async fn three_checked_actions_reach_alfred_in_one_message() {
     assert!(text.contains("Mettre le train") && text.contains("appeler le notaire") && !text.contains("Envoyer le devis"), "{text}");
     let contexts = asked[0]["contexts"].to_string();
     assert!(contexts.contains("train de huit heures"), "{contexts}");
+}
+
+/// La carte : comptée une fois, gardée au redémarrage ; la croix écarte tout, pour de bon.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_card_waits_comes_back_and_closes_for_good() {
+    let (_dir, state) = state();
+    meeting(&state, ID, "Point", &TRIP);
+    let _model = Shell::new(&state, ANALYZE, |_| Ok(trip()));
+    analysed(&state).await;
+    let view = card(&state, ID).unwrap();
+    assert_eq!(view.rows.iter().map(|row| row.checked).collect::<Vec<_>>(), [true, true, true, false]);
+    assert!(view.rows.iter().filter(|row| row.time.is_some()).all(|row| (2..=6).contains(&row.lines.len())));
+    assert_eq!(waiting(&state), [ID]);
+    crate::pill::followup::accept(&state, ID.into(), Vec::new()).await.unwrap();
+    assert!(card(&state, ID).is_none() && waiting(&state).is_empty());
+    let got = super::super::get(&state, ID).unwrap();
+    let proposals: Vec<Proposal> = serde_json::from_value(got["proposals"].clone()).unwrap();
+    assert!(proposals.iter().all(|p| p.state == Step::Dismissed));
+}
+
+/// Deux agents sûrs et une action sans : chacun reçoit la sienne, Alfred la dernière, une fois chacun.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_sure_agents_and_alfred_each_get_their_own_actions() {
+    let (_dir, state) = state();
+    meeting(&state, ID, "Point", &TRIP);
+    let _model = Shell::new(&state, ANALYZE, |_| Ok(trip()));
+    analysed(&state).await;
+    let shell = Shell::new(&state, crate::pill::AGENT_REQUEST, |asked| Ok(json!({ "status": "done", "text": "", "conversation": asked["conversation"] })));
+    let picked = take(&state, ID, &["p1", "p2", "p3"].map(String::from)).unwrap();
+    let router = |_: Arc<AppState>, text: String| async move {
+        let to = |id: &str| Some(crate::learned::pastille::Target { id: id.into(), name: id.into() });
+        let target = if text.contains("agenda") { to("agenda") } else if text.contains("devis") { to("devis") } else { None };
+        crate::learned::pastille::Routed { request: uuid::Uuid::new_v4().to_string(), target, follows: false }
+    };
+    crate::pill::followup::dispatch(state.clone(), ID.into(), picked, router).await;
+    for _ in 0..500 {
+        if shell.asked().len() == 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let asked = shell.asked();
+    let got: Vec<(String, String)> = asked.iter().map(|a| (a["conversation"].as_str().unwrap_or_default().to_string(), a["text"].as_str().unwrap_or_default().to_string())).collect();
+    assert_eq!(got.len(), 3, "{got:?}");
+    let of = |needle: &str| got.iter().filter(|(_, text)| text.contains(needle)).map(|(to, _)| to.as_str()).collect::<Vec<_>>();
+    assert_eq!(of("agenda"), ["agent:agenda"], "{got:?}");
+    assert_eq!(of("devis"), ["agent:devis"], "{got:?}");
+    assert!(matches!(of("notaire").as_slice(), [to] if !to.starts_with("agent:")), "{got:?}");
 }
