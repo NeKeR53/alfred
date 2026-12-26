@@ -2,7 +2,7 @@
  * Réglages › Voix › Alfred parle : l’écouter, choisir sa voix, sa vitesse, et quand il parle. La liste des voix de
  * l’ordinateur se lit seulement quand cette voix est choisie : illisible, elle seule le dit.
  */
-import { Bell, FileAudio, Keyboard, Mic, Monitor } from "lucide-react";
+import { FileAudio, Keyboard, Mic, Monitor } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import {
   Alert,
@@ -297,14 +297,6 @@ export function useSpeaksTab(): RubricView {
           icon: <Keyboard aria-hidden="true" />,
           value: status?.readPillTyped ?? config.readPillTyped ?? false,
           onChange: (readPillTyped) => useVoice.getState().setPreferences({ readPillTyped }),
-        },
-        {
-          id: "read-notifications",
-          type: "switch",
-          label: v.news,
-          icon: <Bell aria-hidden="true" />,
-          value: status?.readNotifications ?? config.readNotifications ?? false,
-          onChange: (readNotifications) => useVoice.getState().setPreferences({ readNotifications }),
         },
       ],
     },

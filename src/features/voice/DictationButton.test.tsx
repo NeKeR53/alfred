@@ -164,7 +164,7 @@ it("un état de la voix jamais lu : le micro reste, inactif, et dit la panne", a
 });
 
 it("une relecture en échec garde le dernier état connu : le micro reste utilisable", async () => {
-  useVoice.setState({ status: { ...status(), dictation: true, readNotifications: false }, statusError: undefined });
+  useVoice.setState({ status: { ...status(), dictation: true }, statusError: undefined });
   vi.mocked(invoke).mockImplementation(async (command) => {
     if (command === "voice.status") throw new Error("Le cœur ne répond pas.");
     throw new Error(`Commande inattendue : ${command}`);

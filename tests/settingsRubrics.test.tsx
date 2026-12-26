@@ -34,7 +34,7 @@ const voiceConfig = {
   ...{ whisperLevel: null, whisperModel: "/m/ggml.bin", language: "fr", voice: "", rate: 165, ttsBackend: "qwen" },
   ...{ kokoroPython: null, kokoroModel: null, kokoroVoices: null, kokoroVoice: "ff_siwis", qwenReference: null },
   ...{ qwenReferenceText: "Bonsoir.", partialIntervalMs: 700, readReplies: true, readPillTyped: false },
-  ...{ enabled: true, dictation: true, readNotifications: false, pauseSendMs: 0 },
+  ...{ enabled: true, dictation: true, pauseSendMs: 0 },
 };
 
 /** Chaque vue du menu : une rubrique, ou l’un de ses onglets. */

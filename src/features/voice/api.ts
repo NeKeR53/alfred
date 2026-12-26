@@ -34,8 +34,6 @@ export interface VoiceConfig {
   enabled: boolean;
   /** Dictée permise ; bloquée, le micro ne s’ouvre pour personne, même si l’on parle. */
   dictation: boolean;
-  /** Gardé pour les réglages : les notifications ne se lisent plus à voix haute (AP-134). */
-  readNotifications: boolean;
   /** Dictée : un silence de cette durée après avoir parlé envoie le message (0 : jamais). */
   pauseSendMs: number;
 }
@@ -52,7 +50,6 @@ export interface VoiceStatus {
   readPillTyped?: boolean;
   enabled: boolean;
   dictation: boolean;
-  readNotifications: boolean;
   /** Dictée : un silence de cette durée après avoir parlé envoie le message (0 : jamais). */
   pauseSendMs: number;
   /** Ce qui passe par un service en ligne. */
@@ -101,7 +98,6 @@ export const setVoiceEnabled = (enabled: boolean) => invoke<VoiceStatus>("voice.
 
 export interface VoicePreferences {
   dictation?: boolean;
-  readNotifications?: boolean;
   pauseSendMs?: number;
   readPillTyped?: boolean;
 }

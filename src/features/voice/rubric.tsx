@@ -50,7 +50,6 @@ export function useVoiceRubric() {
         ? {
             enabled: live.enabled ?? config.enabled,
             dictation: live.dictation ?? config.dictation,
-            readNotifications: live.readNotifications ?? config.readNotifications,
             pauseSendMs: live.pauseSendMs ?? config.pauseSendMs,
             readPillTyped: live.readPillTyped ?? config.readPillTyped,
             readReplies: live.readReplies ?? config.readReplies,
