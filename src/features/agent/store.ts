@@ -29,6 +29,7 @@ import { isSpokenRequest } from "../voice/spokenRequest";
 import { currentLabel, isAgentConversation } from "./agentLabel";
 import { appliedAutonomy } from "./autonomy";
 import { backgroundNews, backgroundWorkOf, isAutomationRun, splitContract, threadShowing } from "./backgroundWork";
+import { followedCard } from "./cardSettings";
 import {
   type AgentTask,
   type ApprovalRequest,
@@ -49,6 +50,7 @@ import {
   type AgentQuestion,
   AUTOMATION_TURN,
   boundedActivityContent,
+  type CardSettings,
   type Conversation,
   type ConversationHeader,
   type ConversationRuntime,
@@ -157,6 +159,8 @@ export interface NewConversation {
   agent?: string;
   /** Fil de son agent (AP-15, `thread.ts`). */
   thread?: boolean;
+  /** Réglages de la fiche que ce fil vient de recevoir (AP-135). */
+  card?: CardSettings | undefined;
 }
 
 export interface SendOptions {
@@ -234,6 +238,8 @@ interface AgentState {
   record: (id: string, messageId: string, text: string, done: string) => Promise<void>;
   /** Relance le dernier message après une erreur ou une interruption, comme « Relancer l’exécution » dans OneApp. */
   retry: (id: string) => Promise<void>;
+  /** Donne au fil de `agent` les réglages de sa fiche, si elle a changé (AP-135). */
+  followCard: (agent: string) => Promise<void>;
   /**
    * Renvoie tel quel le message de l’utilisateur du tour `turnId`, pièces jointes et références comprises, à la suite
    * du fil (« Relancer le message ») ; pendant une réponse, il rejoint la file.
@@ -410,6 +416,16 @@ const modeOf = (conversation: Conversation) =>
  * a pas ; elle reprend avec eux au message suivant.
  */
 const cardChanges = new Map<string, number>();
+
+/** Borne de l’attente de la liste des agents avant un envoi : elle ne retient pas le message. */
+const CARD_WAIT_MS = 2_000;
+
+/** Fiche lue de l’agent d’un fil ; Alfred et Builder n’en ont pas de modifiable. */
+function cardOfThread(conversation: ConversationHeader) {
+  if (!conversation.thread) return undefined;
+  const agents = rosterStore.useStore.getState().data?.agents;
+  return agents?.find((card) => card.id === conversation.agent && !card.builtIn && !card.error);
+}
 
 /** Harnais et modèle demandés à l’ouverture d’une session. */
 type Asked = Pick<Conversation, "provider" | "model">;
@@ -1334,7 +1350,12 @@ export const useAgents = create<AgentState>((set, get) => {
         acknowledge(id, event.clientId, event.state);
         return;
       case "session":
-        patchConversation(id, (conversation) => ({ ...conversation, sessionId: event.sessionId }));
+        // Fil passé à un autre harnais, ou au modèle par défaut, pendant la réponse : la session qui finit n’y revient pas.
+        patchConversation(id, (conversation) =>
+          conversation.provider !== asked.provider || (asked.model && !conversation.model)
+            ? conversation
+            : { ...conversation, sessionId: event.sessionId },
+        );
         return;
       case "model": {
         const launched = {
@@ -1653,8 +1674,16 @@ export const useAgents = create<AgentState>((set, get) => {
     currentTurnId?: string,
     refusal?: string,
   ): Promise<HarnessSession> => {
-    let conversation = requested;
-    await closings.get(conversation.id);
+    await closings.get(requested.id);
+    // Fil d’un agent : une fiche changée juste avant l’envoi est relue d’abord (AP-135).
+    const reading = requested.thread ? rosterStore.pending(CARD_WAIT_MS) : undefined;
+    if (reading) {
+      const before = generations.get(requested.id);
+      await reading;
+      if (generations.get(requested.id) !== before) throw new Error(messages().agent.store.sendStopped);
+    }
+    applyCard(requested.id);
+    let conversation = current(requested.id) ?? requested;
     const live = sessions.get(conversation.id);
     let wanted = signature(conversation);
     if (live && live.signature === wanted) return live.session;
@@ -1913,6 +1942,15 @@ export const useAgents = create<AgentState>((set, get) => {
     }).catch((error: unknown) => console.warn("Relevé de session non écrit dans le carnet :", error));
   };
 
+  /** Le fil d’un agent suit sa fiche (AP-135). Un tour en cours finit sur la session déjà ouverte. */
+  const applyCard = (id: string) => {
+    const conversation = current(id);
+    const card = conversation && cardOfThread(conversation);
+    if (!conversation || !card) return;
+    const next = followedCard(conversation, card, () => usableProvider(get().defaults.provider));
+    if (next) get().update(id, next);
+  };
+
   const startTurn = async (id: string, userMessage: UserMessage, turnId = newId(), retryOf?: string) => {
     const conversation = current(id);
     if (!conversation) return;
@@ -2002,9 +2040,25 @@ export const useAgents = create<AgentState>((set, get) => {
     }, MINUTE_MS);
     // Péremption des sessions du fil (AP-15) : lue une fois, sans retenir le démarrage.
     if (useAgentPreferences.getState().status === "idle") void useAgentPreferences.getState().load();
+    // Les fils des agents suivent leur fiche dès qu’elle est relue, page Agent ouverte ou non (AP-135).
+    if (!isSecondaryWindow()) {
+      const follow = () => {
+        for (const card of rosterStore.useStore.getState().data?.agents ?? [])
+          if (!card.builtIn)
+            void get()
+              .followCard(card.id)
+              .catch(() => undefined);
+      };
+      rosterStore.useStore.subscribe((state, previous) => {
+        if (state.updatedAt !== previous.updatedAt) follow();
+      });
+      follow();
+    }
     onNativeEvent("roster:changed", (payload) => {
       const { agent, harness } = (payload ?? {}) as { agent?: string; harness?: boolean };
       if (agent && harness) cardChanges.set(agent, (cardChanges.get(agent) ?? 0) + 1);
+      // La liste est relue même sans écran qui la montre : le fil de l’agent suit sa fiche (AP-135).
+      if (!isSecondaryWindow()) rosterStore.outdate();
     });
     // `fresh_start` (AP-15) : l’agent veut une session neuve ; seule la fenêtre qui fait tourner sa session la note.
     onNativeEvent("agent:fresh-start", (payload) => {
@@ -2357,6 +2411,7 @@ export const useAgents = create<AgentState>((set, get) => {
         ...(options.module ? { module: options.module } : {}),
         ...(options.agent && options.agent !== ALFRED_AGENT ? { agent: options.agent } : {}),
         ...(options.thread ? { thread: true } : {}),
+        ...(options.card ? { card: options.card } : {}),
         turns: [],
       };
       set((state) => ({
@@ -2373,6 +2428,17 @@ export const useAgents = create<AgentState>((set, get) => {
         ...patch,
         ...(patch.provider && patch.provider !== conversation.provider ? { sessionId: undefined } : {}),
       }));
+    },
+
+    async followCard(agent) {
+      // Sans fil, ou sans fiche modifiable : rien à lire.
+      if (agent === ALFRED_AGENT || agent === BUILDER_AGENT || !threadOf(get().headers, agent).thread) return;
+      await rosterStore.pending(CARD_WAIT_MS);
+      const thread = threadOf(get().headers, agent).thread;
+      const card = thread && cardOfThread(thread);
+      if (!thread || !card || !followedCard(thread, card, () => thread.provider)) return;
+      await get().ensureLoaded(thread.id);
+      applyCard(thread.id);
     },
 
     async rename(id, title) {

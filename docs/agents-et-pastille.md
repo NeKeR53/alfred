@@ -3057,6 +3057,7 @@ Maquette validée par Alexandre le 2026-12-22. Le socle porte le dessin (`Activi
   mission, teinte, heures, modules, skills, dossiers, autonomie, harnais, modèle, consignes. Chaque réglage part seul. Refusé, il
   revient et le dit. « Tous ses réglages » ouvre le formulaire. Alfred et Builder n’ont pas de fiche : la leur se lit, sauf les heures.
 - **Harnais et modèle.** Choisis sur la fiche, ils changent aussi le fil de l’agent. Un autre harnais ne reprend pas la session.
+  Étendu par AP-135 à tout changement de la fiche.
 - **Échanges passés.** En bas de la fiche. Les échecs sont en rouge.
 - **Fichiers.** *Dans le suivi, seulement ceux de la dernière demande, 24 h au plus (AP-115).* En vignettes, dans le suivi et dans le fil : à droite d’un message court, sinon dessous. Un clic ouvre le fichier dans
   son onglet, à droite. Là où ce panneau n’est pas (page d’un module, fenêtre détachée), il s’ouvre dans une modale.
@@ -3886,6 +3887,20 @@ Défaut vu par Alexandre le 2026-12-25 : « Il essaye de me montrer des choses, 
 - **Le journal** dit la cause en mots fixes, avec le genre de l’erreur et ses lignes de code. Jamais le contenu ni le message.
 - **Non vérifié** : Windows. La page arrêtée par le système n’y est pas signalée par Tauri.
 
+### AP-135. Le fil suit la fiche, quel que soit le chemin
+
+Défaut du 2026-12-26 : la fiche d’un agent disait Haiku après `propose_agent`, son fil restait sur Opus. Le fil ne copiait la
+fiche qu’à sa création et au choix fait dans le panneau. Étend AP-115.
+
+- Un changement de harnais, de modèle ou d’effort sur la fiche (`propose_agent`, formulaire, panneau) vaut à la demande
+  suivante. L’écran le montre tout de suite. Un tour en cours, et un message glissé dans sa réponse, finissent sur l’ancien.
+- **Le dernier choix explicite gagne.** Un modèle choisi sous la saisie tient tant que la fiche ne change pas ensuite
+  (`Conversation.card`, `cardSettings.ts`).
+- Un fil d’avant cette règle prend la fiche une fois, si elle nomme un harnais. Une fiche qui perd son harnais rend le
+  réglage par défaut.
+- Un autre harnais, ou le retour au modèle par défaut, ouvre une session neuve qui rejoue l’historique. Un autre modèle du
+  même harnais reprend la session.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -3983,6 +3998,7 @@ Défaut vu par Alexandre le 2026-12-25 : « Il essaye de me montrer des choses, 
 93. AP-132 : une clé du coffre appartient à un skill, et n’entre que dans ses commandes.
 94. AP-133 : jamais de fond flou sans contenu ; un contenu est lu une fois dessiné.
 95. AP-134 : Alfred parle seulement si c’est nécessaire.
+96. AP-135 : le fil d’un agent suit sa fiche.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

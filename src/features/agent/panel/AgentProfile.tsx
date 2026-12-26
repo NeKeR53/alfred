@@ -293,7 +293,7 @@ function Access({ card, thread }: Pick<OpenAgent, "card" | "thread">) {
         ),
         provider: choice(
           card.provider ?? DEFAULT,
-          (id) => void chooseHarness(card.id, id === DEFAULT ? null : (id as Provider), null, thread?.id),
+          (id) => void chooseHarness(card.id, id === DEFAULT ? null : (id as Provider), null),
           [
             { id: DEFAULT, label: f.sameAsAlfred },
             ...ALL_PROVIDERS.map((harness) => ({ id: harness, label: PROVIDER_LABEL[harness] })),
@@ -302,7 +302,7 @@ function Access({ card, thread }: Pick<OpenAgent, "card" | "thread">) {
         model: choice(
           card.model ?? DEFAULT,
           // Un modèle appartient à son harnais : le choisir fixe les deux.
-          (id) => void chooseHarness(card.id, provider, id === DEFAULT ? null : id, thread?.id),
+          (id) => void chooseHarness(card.id, provider, id === DEFAULT ? null : id),
           [
             { id: DEFAULT, label: f.providerDefault },
             ...shownModelsOf(models, visible, card.model ?? undefined).map((known) => ({

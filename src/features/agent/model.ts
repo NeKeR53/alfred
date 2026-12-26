@@ -168,12 +168,21 @@ export interface ConversationView {
 /** Onglet « Suivi » du panneau de droite : ce qui tourne, ce qui arrive, ce qui a été produit. */
 export const DETAILS_TAB = "details";
 
+/** Harnais, modèle et effort nommés par la fiche d’un agent. */
+export interface CardSettings {
+  provider?: Provider;
+  model?: string;
+  effort?: string;
+}
+
 export interface Conversation {
   id: string;
   title: string;
   provider: Provider;
   model?: string;
   effort?: string;
+  /** Derniers réglages de la fiche reçus par le fil d’un agent (AP-135, `cardSettings.ts`). */
+  card?: CardSettings;
   /** Dossier de travail de la conversation. */
   cwd: string;
   autonomy: Autonomy;
@@ -691,6 +700,7 @@ function validHeader(value: unknown): boolean {
     optional(value.autonomyOwn, (flag) => typeof flag === "boolean") &&
     optional(value.model, isString) &&
     optional(value.effort, isString) &&
+    optional(value.card, isObject) &&
     optional(value.sessionId, isString) &&
     optional(
       value.launched,

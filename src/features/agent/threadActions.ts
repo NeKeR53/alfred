@@ -1,11 +1,13 @@
 /**
  * Ouvrir le fil d’un agent (AP-15) : le menu, la palette, la page Agent, la pastille, les messages entre agents et les
  * automatisations d’un agent y écrivent tous. Le fil est trouvé (`thread`), sinon adopté (la conversation la plus
- * récente de l’agent), sinon créé avec le harnais de sa fiche et le mode d’Alfred (AP-68). Rien n’est supprimé ni archivé.
+ * récente de l’agent), sinon créé avec le harnais de sa fiche et le mode d’Alfred (AP-68). Il suit ensuite sa
+ * fiche (AP-135). Rien n’est supprimé ni archivé.
  */
 import { useShell } from "../../shell/store";
 import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, rosterStore } from "../roster/store";
 import { cardAutonomy } from "./autonomy";
+import { cardSettingsOf } from "./cardSettings";
 import type { Autonomy, Provider } from "./harness";
 import { useAgents } from "./store";
 import { threadOf } from "./thread";
@@ -60,6 +62,7 @@ function createThread(agent: string, hint: ThreadHint): string {
     ...(harness?.provider
       ? { provider: harness.provider, model: harness.model ?? undefined, effort: harness.effort ?? undefined }
       : {}),
+    ...(card && !card.builtIn ? { card: cardSettingsOf(card) } : {}),
     autonomy: agent === ALFRED_AGENT ? undefined : alfredAutonomy(),
   }).id;
 }
@@ -94,7 +97,13 @@ async function findOrCreate(agent: string, hint: ThreadHint): Promise<string> {
 export function ensureThread(agent: string = ALFRED_AGENT, hint: ThreadHint = {}): Promise<string> {
   const known = pending.get(agent);
   if (known) return known;
-  const search = findOrCreate(agent, hint).finally(() => pending.delete(agent));
+  // La fiche appliquée avant de rendre le fil : une mission le déclare avec son modèle (AP-135).
+  const search = findOrCreate(agent, hint)
+    .then(async (id) => {
+      await useAgents.getState().followCard(agent);
+      return id;
+    })
+    .finally(() => pending.delete(agent));
   pending.set(agent, search);
   return search;
 }

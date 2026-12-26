@@ -50,6 +50,13 @@ export interface DomainStore<T> {
   retain: () => () => void;
   /** Relecture demandée (« Actualiser », « Réessayer ») : `refreshing` tant qu’elle dure. */
   refresh: () => Promise<void>;
+  /** La valeur n’est plus à jour, même sans abonnée : relecture regroupée, comme pour un événement du domaine. */
+  outdate: () => void;
+  /**
+   * La lecture à attendre pour avoir la valeur à jour : celle demandée, lancée sans attendre son regroupement, celle
+   * en cours, ou la première. `undefined` : la valeur gardée vaut. Au-delà de `maxWait`, l’appelant passe.
+   */
+  pending: (maxWait: number) => Promise<unknown> | undefined;
   /** Mise à jour optimiste de la valeur ; rend le retour arrière (sans effet si une lecture l’a remplacée). */
   patch: (update: (data: T) => T) => () => void;
   /** Remplace la valeur par celle rendue par une action (pas une relecture). */
@@ -99,6 +106,8 @@ export function createDomainStore<T>(options: DomainOptions<T>): DomainStore<T> 
   let reading: { id: number; since: number } | undefined;
   /** Événement reçu pendant une lecture : elle a pu lire avant lui. */
   let again = false;
+  /** Dernière lecture lancée. */
+  let latest: Promise<void> | undefined;
   let space = currentSpace();
 
   /** Oublie ce qui est en cours : aucune réponse d’avant ne s’affiche plus. */
@@ -108,7 +117,12 @@ export function createDomainStore<T>(options: DomainOptions<T>): DomainStore<T> 
     again = false;
   };
 
-  const read = async () => {
+  const read = () => {
+    latest = load();
+    return latest;
+  };
+
+  const load = async () => {
     const current = ++request;
     reading = { id: current, since: Date.now() };
     try {
@@ -209,6 +223,25 @@ export function createDomainStore<T>(options: DomainOptions<T>): DomainStore<T> 
       } finally {
         useStore.setState({ refreshing: false });
       }
+    },
+    outdate: () => schedule(),
+    pending(maxWait) {
+      const bounded = (done: Promise<void> | undefined) =>
+        Promise.race([
+          done,
+          // Une échéance, pas une minuterie de relecture : rien n’est à défaire.
+          new Promise((resolve) => AbortSignal.timeout(maxWait).addEventListener("abort", resolve)),
+        ]);
+      const moved = forgetIfMoved();
+      if (timer === undefined && !again && !moved) {
+        if (reading) return bounded(latest);
+        if (useStore.getState().data !== undefined) return undefined;
+      }
+      clearTimeout(timer);
+      timer = undefined;
+      waitingSince = undefined;
+      again = false;
+      return bounded(read());
     },
     patch(update) {
       const before = useStore.getState().data;

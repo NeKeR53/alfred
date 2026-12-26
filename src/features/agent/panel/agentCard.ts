@@ -13,7 +13,7 @@ import { type AutomationItem, saveAutomation } from "../../automations/api";
 import { automationsStore } from "../../automations/store";
 import type { FolderDraft } from "../../roster/AgentFolders";
 import { type RosterAgent, rosterStore } from "../../roster/store";
-import { type Provider, usableProvider } from "../harness";
+import type { Provider } from "../harness";
 import { useAgents } from "../store";
 
 export type CardPatch = Partial<
@@ -67,21 +67,11 @@ export async function saveFolders(id: string, folders: readonly FolderDraft[]): 
 }
 
 /**
- * Harnais et modèle de l’agent. Son fil les prend aussi : c’est sa seule conversation, et l’utilisateur verrait sinon un
- * réglage sans effet. Comme sous la saisie, un autre harnais ne peut pas reprendre la session.
+ * Harnais et modèle de l’agent. Son fil les prend aussi (AP-135) : c’est sa seule conversation, et l’utilisateur verrait
+ * sinon un réglage sans effet.
  */
-export async function chooseHarness(id: string, provider: Provider | null, model: string | null, threadId?: string) {
-  if (!(await writeCard(id, { provider, model, effort: null }))) return;
-  const { headers, loaded, defaults, update } = useAgents.getState();
-  const thread = threadId ? (loaded[threadId] ?? headers.find((header) => header.id === threadId)) : undefined;
-  if (!thread) return;
-  const next = provider ?? usableProvider(defaults.provider);
-  update(thread.id, {
-    provider: next,
-    model: model ?? undefined,
-    effort: undefined,
-    ...(next !== thread.provider ? { sessionId: undefined } : {}),
-  });
+export async function chooseHarness(id: string, provider: Provider | null, model: string | null) {
+  if (await writeCard(id, { provider, model, effort: null })) await useAgents.getState().followCard(id);
 }
 
 /**
