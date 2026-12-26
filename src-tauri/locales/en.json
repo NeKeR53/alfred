@@ -2043,5 +2043,7 @@
   "C’est lancé.": "On it.",
   "{list} : c’est lancé.": "{list}: on it.",
   "{count} actions lancées.": "{count} actions started.",
-  "et": "and"
+  "et": "and",
+  "Alfred a été fermé deux fois pendant l’analyse.": "Alfred was closed twice during the analysis.",
+  "La réponse du modèle est illisible.": "The model’s answer cannot be read."
 }

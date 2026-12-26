@@ -692,7 +692,7 @@ un compte rendu possible, et garder la conversation en mémoire d’office. Maqu
 `output/conversation-reunion/fin.html`.
 
 - **Analyse.** Une seule, après la transcription et la séparation des voix : un appel unique, sans outil, au modèle
-  d’Alfred (`meetings:analyze`, chemin de `ai.oneShot`), jamais dans son fil. Elle rend titre, résumé, décisions,
+  d’Alfred (le chemin de `ai.oneShot`), jamais dans son fil. Elle rend titre, résumé, décisions,
   tâches et cinq propositions au plus. Au-delà de 90 000 caractères : par parties, puis une fusion. Moins de 20 mots :
   pas d’analyse. Une à la fois. Fermé pendant elle, Alfred la reprend une fois. En panne, la page la redemande
   (`meetings.followup`).

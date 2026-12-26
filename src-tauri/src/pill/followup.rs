@@ -33,15 +33,15 @@ fn inform(state: &AppState, id: &str, phrase: &str) {
 /// La phrase de la fin ; `None` : la réunion a une suite à proposer, et c’est elle qui se montre.
 fn ready_text(ready: &Ready, kept: Option<String>) -> Option<String> {
     let phrase = match (ready.failed, ready.remembered, ready.conversation) {
-        (true, _, true) => "Conversation gardée. La suite n’a pas pu être préparée.",
-        (true, _, false) => "Réunion gardée. La suite n’a pas pu être préparée.",
+        (true, _, true) => crate::i18n::fr("Conversation gardée. La suite n’a pas pu être préparée."),
+        (true, _, false) => crate::i18n::fr("Réunion gardée. La suite n’a pas pu être préparée."),
         // La carte de la suite n’existe pas encore : d’ici là, la conversation garde sa phrase.
         (false, _, true) if kept.is_some() => return kept,
         _ if ready.proposals > 0 => return None,
-        (false, true, true) => "Conversation gardée en mémoire.",
-        (false, true, false) => "Réunion gardée en mémoire.",
-        (false, false, true) => "Conversation gardée.",
-        (false, false, false) => "Réunion gardée.",
+        (false, true, true) => crate::i18n::fr("Conversation gardée en mémoire."),
+        (false, true, false) => crate::i18n::fr("Réunion gardée en mémoire."),
+        (false, false, true) => crate::i18n::fr("Conversation gardée."),
+        (false, false, false) => crate::i18n::fr("Réunion gardée."),
     };
     Some(crate::i18n::tr(phrase))
 }

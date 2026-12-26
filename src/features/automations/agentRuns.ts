@@ -405,6 +405,8 @@ export interface OneShotRunRequest {
   request: { instruction: string; context?: unknown; schema: Record<string, unknown> };
   /** Module secret dont une étape d’avant a tourné : l’appel unique suit sa règle (modèle secret seulement, A-24). */
   module?: string | null;
+  /** La suite d’une réunion finie (AP-147) : au modèle d’Alfred, sans automatisation. */
+  alfred?: boolean;
 }
 
 /**
@@ -415,23 +417,8 @@ async function handleOneShot(request: OneShotRunRequest) {
   if (!firstTime(request.requestId)) return;
   await answer(request.requestId, async () => {
     const { oneShot } = await import("../agent/oneShot");
-    const caller = `automation:${request.automation}`;
-    return oneShot(request.request, caller, request.module ?? caller);
-  });
-}
-
-/** La suite d’une réunion finie (AP-147) : l’appel unique, au modèle d’Alfred. */
-interface MeetingAnalysisRequest {
-  requestId: string;
-  module: string;
-  request: OneShotRunRequest["request"];
-}
-
-async function handleMeetingAnalysis(request: MeetingAnalysisRequest) {
-  if (!firstTime(request.requestId)) return;
-  await answer(request.requestId, async () => {
-    const { oneShot } = await import("../agent/oneShot");
-    return oneShot(request.request, "meetings", request.module, true);
+    const caller = request.alfred ? "meetings" : `automation:${request.automation}`;
+    return oneShot(request.request, caller, request.module ?? caller, request.alfred);
   });
 }
 
@@ -455,7 +442,6 @@ export function bindAutomationAgents() {
   reportRunning();
   listen("automation:agent", handle);
   listen("automation:oneShot", handleOneShot);
-  listen("meetings:analyze", handleMeetingAnalysis);
   onNativeEvent("automation:stop", (payload) => haltPassage((payload as { conversation: string }).conversation));
 }
 

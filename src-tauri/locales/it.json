@@ -2043,5 +2043,7 @@
   "C’est lancé.": "Avviato.",
   "{list} : c’est lancé.": "{list}: avviato.",
   "{count} actions lancées.": "{count} azioni avviate.",
-  "et": "e"
+  "et": "e",
+  "Alfred a été fermé deux fois pendant l’analyse.": "Alfred è stato chiuso due volte durante l’analisi.",
+  "La réponse du modèle est illisible.": "La risposta del modello non è leggibile."
 }

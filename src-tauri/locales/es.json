@@ -2043,5 +2043,7 @@
   "C’est lancé.": "En marcha.",
   "{list} : c’est lancé.": "{list}: en marcha.",
   "{count} actions lancées.": "{count} acciones en marcha.",
-  "et": "y"
+  "et": "y",
+  "Alfred a été fermé deux fois pendant l’analyse.": "Alfred se cerró dos veces durante el análisis.",
+  "La réponse du modèle est illisible.": "La respuesta del modelo no se puede leer."
 }

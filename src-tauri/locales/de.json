@@ -2043,5 +2043,7 @@
   "C’est lancé.": "Läuft.",
   "{list} : c’est lancé.": "{list}: läuft.",
   "{count} actions lancées.": "{count} Aktionen gestartet.",
-  "et": "und"
+  "et": "und",
+  "Alfred a été fermé deux fois pendant l’analyse.": "Alfred wurde während der Analyse zweimal geschlossen.",
+  "La réponse du modèle est illisible.": "Die Antwort des Modells ist nicht lesbar."
 }

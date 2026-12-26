@@ -19,8 +19,8 @@ use crate::memory::files::Entry;
 use crate::pill::followup::Ended;
 use crate::state::AppState;
 
-/// Événement : la coquille fait l’appel unique (`agentRuns.ts`).
-pub const ANALYZE: &str = "meetings:analyze";
+/// Événement : la coquille fait l’appel unique (`agentRuns.ts`), le même que pour une étape `ai.oneShot`.
+pub const ANALYZE: &str = "automation:oneShot";
 /// En dessous, il n’y a rien à analyser.
 const MIN_WORDS: usize = 20;
 /// Au-delà, la transcription s’analyse par parties, puis se fusionne.
@@ -519,7 +519,7 @@ fn schema() -> Value {
 }
 
 async fn ask(state: &AppState, instruction: String, context: String) -> AppResult<Analysis> {
-    let payload = json!({ "module": MODULE, "request": { "instruction": instruction, "context": context, "schema": schema() } });
+    let payload = json!({ "alfred": true, "module": MODULE, "request": { "instruction": instruction, "context": context, "schema": schema() } });
     let answer = state.ask_ui(ANALYZE, payload, ANSWER_WAIT).await?;
     let complete = ["title", "summary", "decisions", "actions", "proposals"].iter().all(|key| !answer[key].is_null());
     serde_json::from_value(answer).ok().filter(|_| complete).ok_or_else(|| AppError::new("La réponse du modèle est illisible."))
