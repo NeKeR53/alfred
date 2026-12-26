@@ -546,8 +546,10 @@ pub enum Effect {
     Own(voices::Step),
     /// Laisser courir le délai d’« Annuler ».
     Delay { id: String },
-    /// Ouvrir une conversation dans la fenêtre principale.
+    /// Ouvrir une conversation dans la fenêtre principale. Vide : celle de la pastille.
     Open { conversation: String },
+    /// « Ouvre Alfred » : la fenêtre principale vient devant, sur sa page.
+    Reveal,
     /// L’utilisateur a fermé la question sans répondre : l’agent l’apprend, sans rien montrer (AP-130).
     Closed { conversation: String, text: String },
     Several(Vec<Effect>),
@@ -911,6 +913,20 @@ impl Pill {
         }
     }
 
+    /// La conversation dont il est question : la nouvelle dite, sinon la question montrée ; vide : celle de la pastille.
+    fn current_conversation(&self) -> String {
+        let told = self.news().first().map(|report| report.conversation.clone());
+        told.or_else(|| self.shown().map(|question| question.conversation.clone())).unwrap_or_default()
+    }
+
+    /// Le contenu de cette carte n’est plus gardé : son texte, entier, s’il dépasse la carte.
+    fn open_gone(&mut self, content: &str) {
+        let report = self.news().into_iter().find(|report| report.content.as_deref() == Some(content)).cloned();
+        if let Some(report) = report {
+            self.open_text(Report { content: None, ..report });
+        }
+    }
+
     fn open_text(&mut self, report: Report) {
         let title = report.reminder.as_ref().map(|reminder| reminder.subject.clone()).or_else(|| report.title.clone()).unwrap_or_else(|| crate::i18n::tr("Réponse"));
         let agent = report.agent.as_ref().map(|agent| agent.name.as_str());
@@ -1149,6 +1165,14 @@ impl Pill {
         self.asked = None;
         self.sent = None;
         self.took = false;
+        // Demandée en toutes lettres, l’application s’ouvre ; « montre » reste dans la grande vue (AP-149).
+        if let Some(asked) = contents::asks_app(&text) {
+            self.phase = Phase::Closed;
+            return match asked {
+                contents::AppAsk::Window => Effect::Reveal,
+                contents::AppAsk::Conversation => Effect::Open { conversation: self.current_conversation() },
+            };
+        }
         if let Some(effect) = self.corrects_name(&text) {
             return effect;
         }
@@ -2630,6 +2654,21 @@ pub fn talk_live() {
     }
 }
 
+/// Un clic sur une notification du système : la pile s’ouvre sur sa carte la plus récente, sinon les agents (AP-149).
+#[cfg(target_os = "macos")]
+pub fn show_news() {
+    let Some(state) = shared() else { return };
+    {
+        let mut pill = pill();
+        if !pill.stack.open && pill.count() > 0 {
+            pill.open_stack(None);
+        } else if !pill.stack.open {
+            pill.agents = Agents::Pointed;
+        }
+    }
+    publish(&state, false);
+}
+
 /// « Parler à Alfred » (menu de l’icône) : la pastille s’ouvre en saisie au clavier.
 pub fn talk() {
     let Some(state) = shared() else { return };
@@ -2662,11 +2701,17 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
                     hearing::enlarge(state, Some(meeting), Some(view));
                     return publish(state, false);
                 }
+                let conversation = match conversation {
+                    empty if empty.is_empty() => pill_conversation(state).unwrap_or(empty),
+                    known => known,
+                };
                 state.emit(OPEN_EVENT, open_target(&conversation));
-                if let Some(app) = APP.get() {
-                    crate::background::reveal_main(app);
-                }
+                crate::background::open(crate::background::Reason::Conversation);
                 publish(state, false);
+            }
+            Effect::Reveal => {
+                publish(state, false);
+                crate::background::open(crate::background::Reason::Voice);
             }
             Effect::Closed { conversation, text } => {
                 publish(state, false);
@@ -3490,7 +3535,7 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         "pill.icon" => {
             if home_life::pressed_twice() {
                 icon_left();
-                crate::background::open();
+                crate::background::open(crate::background::Reason::DoubleClick);
             } else {
                 icon_pressed();
             }
@@ -3740,6 +3785,14 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
                     false
                 })
             });
+            // « Voir » d’une carte, sans conversation : un contenu qui n’est plus gardé se lit dans le texte de la carte,
+            // jamais dans l’application (AP-149).
+            let conversation = opt_arg::<String>(args, "conversation")?;
+            if let (false, Some(content), None) = (shown, &content, &conversation) {
+                pill().open_gone(content);
+                run(state, Effect::None).await;
+                return Ok(view_value());
+            }
             if shown {
                 // « Voir ici » d’un fichier parmi cinq : lui devant, les autres à sa suite.
                 if let (Some(content), Some(item)) = (&content, &item) {
@@ -3750,12 +3803,8 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
                 run(state, Effect::None).await;
                 return Ok(view_value());
             }
-            let conversation = match opt_arg::<String>(args, "conversation")? {
-                Some(conversation) => conversation,
-                None => pill_conversation(state)?,
-            };
             pill().dismiss();
-            Effect::Open { conversation }
+            Effect::Open { conversation: conversation.unwrap_or_default() }
         }
         // Un agent au travail, suivi par la coquille : la demande de la pastille, un fil, ou une tâche confiée.
         "pill.work" => {

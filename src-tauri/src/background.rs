@@ -90,8 +90,29 @@ where
     args.into_iter().skip(1).any(|arg| arg.as_ref() == HIDDEN_FLAG)
 }
 
-/// Montre la fenêtre principale et la met au premier plan.
-pub fn reveal_main<R: Runtime>(app: &AppHandle<R>) {
+/// Pourquoi la grande fenêtre vient devant : un geste, jamais de soi-même (AP-149). Écrit au journal, sans donnée privée.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    /// L’icône du Dock, ou `open`.
+    Dock,
+    /// « Ouvrir Alfred », au menu de l’icône.
+    Menu,
+    SecondLaunch,
+    /// Double clic sur Alfred.
+    DoubleClick,
+    /// « Ouvrir la conversation », ou la page d’une carte.
+    Conversation,
+    /// « Ouvre Alfred », dit ou écrit.
+    Voice,
+    /// Une activité, au menu de l’icône ou sur sa carte.
+    Activity,
+    /// Une conversation choisie dans la fenêtre Agent détachée.
+    DetachedWindow,
+}
+
+/// Montre la fenêtre principale et la met au premier plan. La seule porte.
+pub fn reveal_main<R: Runtime>(app: &AppHandle<R>, reason: Reason) {
+    crate::journal_local::main_window(&format!("ouverte, {reason:?}"), None);
     if let Some(window) = app.get_webview_window(MAIN) {
         let _ = window.unminimize();
         let _ = window.show();
@@ -132,9 +153,53 @@ fn tray_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 }
 
 /// Montre la fenêtre principale, depuis la pastille.
-pub fn open() {
+pub fn open(reason: Reason) {
     if let Some(app) = APP.get() {
-        reveal_main(app);
+        reveal_main(app, reason);
+    }
+}
+
+/// Les processus qui parlent pour une notification cliquée.
+const NOTIFIERS: [&str; 3] = ["NotificationCenter", "UserNotificationCenter", "usernoted"];
+
+/// macOS redemande Alfred. `sender` : le processus qui le demande, s’il est connu. Une notification montre la pile, pas la
+/// grande fenêtre ; tout le reste, inconnu compris, ouvre comme avant.
+pub fn from_a_notification(sender: Option<&str>) -> bool {
+    sender.is_some_and(|sender| NOTIFIERS.contains(&sender))
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn alfred_event_sender(name: *mut std::ffi::c_char, size: usize);
+    fn alfred_watch_front();
+    fn alfred_give_front_back();
+}
+
+/// Retient, en mémoire seulement, l’application devant : un clic sur une notification active Alfred avant de le lui dire.
+pub fn watch_front() {
+    // SAFETY : appelée au démarrage, sur le fil principal.
+    #[cfg(target_os = "macos")]
+    unsafe {
+        alfred_watch_front();
+    }
+}
+
+/// Clic sur l’icône du Dock, `open`, ou clic sur une notification (AP-149).
+#[cfg(target_os = "macos")]
+pub fn reopen<R: Runtime>(app: &AppHandle<R>) {
+    let mut name = [0 as std::ffi::c_char; 256];
+    // SAFETY : sur le fil principal, pendant la demande ; `name` a la taille annoncée et finit par un zéro.
+    unsafe { alfred_event_sender(name.as_mut_ptr(), name.len()) };
+    // SAFETY : la fonction écrit toujours son zéro final.
+    let sender = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) }.to_string_lossy().into_owned();
+    if from_a_notification(Some(&sender)) {
+        crate::journal_local::main_window("fermée, clic sur une notification", Some(&sender));
+        // SAFETY : sur le fil principal.
+        unsafe { alfred_give_front_back() };
+        crate::pill::show_news();
+    } else {
+        crate::journal_local::main_window("redemandée par le système", Some(&sender));
+        reveal_main(app, Reason::Dock);
     }
 }
 
@@ -156,6 +221,7 @@ pub fn show_menu(label: &'static str) {
 /// Pose l’icône et garde l’application pour les réglages. Appelée une fois, au démarrage.
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let _ = APP.set(app.clone());
+    watch_front();
     let builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip(TOOLTIP)
         .icon(crate::pill::icon::first())
@@ -164,7 +230,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         // Le clic gauche est à Alfred ; le menu s’ouvre au clic droit.
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            OPEN_ITEM => reveal_main(app),
+            OPEN_ITEM => reveal_main(app, Reason::Menu),
             TALK_ITEM => talk(app),
             LIVE_ITEM => crate::pill::talk_live(),
             QUIT_ITEM => app.exit(0),
@@ -178,7 +244,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => crate::pill::icon_pressed(),
             TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => {
                 crate::pill::icon_left();
-                reveal_main(tray.app_handle());
+                reveal_main(tray.app_handle(), Reason::DoubleClick);
             }
             TrayIconEvent::Enter { rect, .. } => crate::pill::icon_pointed(icon_rect(rect)),
             _ => {}
@@ -314,6 +380,58 @@ pub async fn alfred_close_hides() -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// Seul le centre de notifications est détourné : un expéditeur inconnu ouvre la grande fenêtre, comme avant.
+    #[test]
+    fn only_a_notification_keeps_the_main_window_closed() {
+        for sender in super::NOTIFIERS {
+            assert!(super::from_a_notification(Some(sender)), "{sender}");
+        }
+        for sender in [None, Some(""), Some("Dock"), Some("open"), Some("launchservicesd"), Some("Finder")] {
+            assert!(!super::from_a_notification(sender), "{sender:?}");
+        }
+    }
+
+    /// Une seule porte pour la grande fenêtre (AP-149) : `set_focus` et `reveal_main` ne servent qu’ici, chacun pour sa
+    /// raison. Un nouvel appel fait venir Alfred devant : il demande un geste de l’utilisateur.
+    #[test]
+    fn nothing_else_brings_alfred_to_the_front() {
+        let allowed: &[(&str, &str, usize, &str)] = &[
+            ("background.rs", "reveal_main(", 4, "`open`, le Dock, le menu et le double clic sur l’icône"),
+            ("background.rs", ".set_focus()", 1, "la porte elle-même"),
+            ("lib.rs", "reveal_main(", 1, "second lancement"),
+            ("pill/activities.rs", "reveal_main(", 1, "une activité choisie"),
+            ("agents/window.rs", "reveal_main(", 1, "une conversation choisie dans la fenêtre Agent"),
+            ("agents/window.rs", ".set_focus()", 1, "la fenêtre Agent, demandée"),
+            ("page_windows.rs", ".set_focus()", 1, "une fenêtre de page, demandée"),
+            ("pill/windows.rs", ".set_focus()", 2, "hors macOS : saisie dans la pastille et grande vue, jamais la grande fenêtre"),
+        ];
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let (mut found, mut folders) = (std::collections::BTreeMap::new(), vec![root.clone()]);
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.extension().is_some_and(|extension| extension == "rs") {
+                    let name = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+                    let source = std::fs::read_to_string(&path).unwrap();
+                    let code = source.split("#[cfg(test)]\nmod tests").next().unwrap();
+                    for line in code.lines().map(str::trim_start).filter(|line| !line.starts_with("//")) {
+                        for call in ["reveal_main(", ".set_focus()"] {
+                            let count = line.matches(call).count();
+                            if count > 0 {
+                                *found.entry((name.clone(), call)).or_insert(0) += count;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let expected: std::collections::BTreeMap<_, _> = allowed.iter().map(|(file, call, count, _)| ((file.to_string(), *call), *count)).collect();
+        // `pub fn reveal_main<R: Runtime>(` ne compte pas : le nom y est suivi de ses paramètres de type.
+        assert_eq!(found, expected, "un appel de plus fait venir Alfred devant : quel geste le demande ?");
+    }
+
     use super::*;
 
     #[test]

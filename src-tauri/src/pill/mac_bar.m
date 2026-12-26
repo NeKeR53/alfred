@@ -4,6 +4,7 @@
 // points, depuis le coin haut gauche de l’écran principal. Tout s’appelle sur le fil principal, sauf `alfred_pointer`.
 #import <AppKit/AppKit.h>
 #import <dlfcn.h>
+#import <libproc.h>
 
 typedef struct {
     /// Écran du pointeur : Alfred se montre là où l’on travaille.
@@ -222,6 +223,50 @@ void alfred_veil(void *handle, int blur, double alpha, double white) {
             if (connection && setBlur) setBlur(connection(), (int)window.windowNumber, blur);
         } @catch (NSException *exception) {
             NSLog(@"Alfred, fond de la grande vue : %@", exception);
+        }
+    }
+}
+
+/// Le nom du processus qui envoie l’événement Apple en cours (Dock, centre de notifications, `open`…) ; vide : inconnu.
+void alfred_event_sender(char *name, size_t size) {
+    name[0] = 0;
+    @autoreleasepool {
+        @try {
+            NSAppleEventDescriptor *event = NSAppleEventManager.sharedAppleEventManager.currentAppleEvent;
+            pid_t pid = [event attributeDescriptorForKeyword:keySenderPIDAttr].int32Value;
+            if (pid > 0) proc_name(pid, name, (uint32_t)size);
+        } @catch (NSException *exception) {
+            NSLog(@"Alfred, expéditeur : %@", exception);
+        }
+    }
+}
+
+/// La dernière application devant qui n’est pas Alfred, en mémoire seulement.
+static pid_t alfred_front;
+
+static void alfred_note_front(NSRunningApplication *app) {
+    if (app && app.processIdentifier != getpid()) alfred_front = app.processIdentifier;
+}
+
+void alfred_watch_front(void) {
+    NSNotificationCenter *center = NSWorkspace.sharedWorkspace.notificationCenter;
+    [center addObserverForName:NSWorkspaceDidActivateApplicationNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+        alfred_note_front(note.userInfo[NSWorkspaceApplicationKey]);
+    }];
+    alfred_note_front(NSWorkspace.sharedWorkspace.frontmostApplication);
+}
+
+/// Rend le devant à l’application d’avant : le système a activé Alfred pour une notification.
+void alfred_give_front_back(void) {
+    @autoreleasepool {
+        @try {
+            NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:alfred_front];
+            if (!app) return;
+            // Depuis macOS 14, l’activation se cède avant de se demander.
+            if (@available(macOS 14.0, *)) [NSApp yieldActivationToApplication:app];
+            [app activateWithOptions:0];
+        } @catch (NSException *exception) {
+            NSLog(@"Alfred, application d’avant : %@", exception);
         }
     }
 }

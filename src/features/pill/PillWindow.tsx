@@ -21,7 +21,7 @@ import {
   closeAllCards,
   closeSurface,
   listStack,
-  openAnnounced,
+  openConversation,
   openPillMenu,
   pillRests,
   pressIcon,
@@ -65,7 +65,7 @@ function onTool(id: string) {
   else if (id === TOOL.send) run(sendDictation());
   else if (id === TOOL.write) run(writeInstead());
   else if (id === TOOL.silence) hushVoice();
-  else if (id === TOOL.open) run(openAnnounced(undefined, "conversation" in phase ? phase.conversation : undefined));
+  else if (id === TOOL.open) run(openConversation("conversation" in phase ? phase.conversation : undefined));
   else if (phase.kind === "meeting") run(cancelMeetingReply());
   else run(closeSurface("message"));
 }

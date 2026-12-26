@@ -144,7 +144,7 @@ it("un micro de réunion absent ou une voix en panne laisse la réponse lisible,
   expect(calls).toContain("pill.meeting.say");
 });
 
-it("rien à proposer : la raison, « Ouvrir » la conversation d’Alfred, « Fermer »", async () => {
+it("rien à proposer : la raison, « Ouvrir la conversation » d’Alfred, « Fermer »", async () => {
   const user = userEvent.setup();
   render(<PillWindow />);
   act(() =>
@@ -159,7 +159,7 @@ it("rien à proposer : la raison, « Ouvrir » la conversation d’Alfred, « Fe
   expect(
     await screen.findByText("Alfred n’a pas trouvé de question à laquelle répondre dans la réunion."),
   ).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Ouvrir" }));
+  await user.click(screen.getByRole("button", { name: "Ouvrir la conversation" }));
   expect(vi.mocked(invoke)).toHaveBeenCalledWith("pill.open", { conversation: "pastille-1" });
   await user.click(screen.getByRole("button", { name: "Fermer" }));
   expect(calls).toContain("pill.meeting.cancel");
