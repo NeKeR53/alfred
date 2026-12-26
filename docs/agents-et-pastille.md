@@ -4359,4 +4359,8 @@ deux cas, je ne reviens pas sur Alfred. » Remplace la phrase d’une question (
   conversation, moins de 2 min. La vue centrale s’ouvre, sans prendre le clavier. Pendant une dictée, un appel, une réunion écoutée
   ou un plein écran, le contenu s’annonce. Pareil pour Claude Code, Codex et OpenCode.
 - **Non ouvert seul** : une réunion montrée par `meeting_show --where center`. Elle s’annonce, comme avant.
+- **La grande vue n’a pas de croix** (composant du socle) : Échap après un clic dedans, ou un clic sur le fond, la ferme.
+- **Essayé sur une copie isolée** (macOS, build debug), une autre application devant où l’on écrit : question courte, longue,
+  avec contenu joint, trois à la suite, d’un agent, d’une automatisation, écrite dans une réponse, contenu demandé et non
+  demandé, trois questions rangées puis retrouvées après un redémarrage.
 - **Non vérifié** : la vraie voix, un vrai modèle, la vraie application, Windows.
