@@ -169,7 +169,13 @@ async function structuredAnswer(
   return value;
 }
 
-export async function oneShot(request: OneShotRequest, caller: string, module = moduleOf(caller)): Promise<unknown> {
+/** `alfred` : le modèle de l’agent Alfred, et non celui des pages (la suite d’une réunion, AP-147). */
+export async function oneShot(
+  request: OneShotRequest,
+  caller: string,
+  module = moduleOf(caller),
+  alfred = false,
+): Promise<unknown> {
   if (typeof request.instruction !== "string" || !request.instruction.trim())
     throw new AlfredError({ message: "L’appel unique demande une consigne (`instruction`)." });
   if (!request.schema || typeof request.schema !== "object")
@@ -178,7 +184,11 @@ export async function oneShot(request: OneShotRequest, caller: string, module = 
   const { agent } = await resolvePageModel();
   // Le modèle réglé pour le module de l’appelant, sinon celui des pages ; un module secret n’a que des modèles secrets.
   const rule = await moduleRule(module);
-  const page = moduleModelOf(useAgents.getState().defaults, useAgentPreferences.getState().values.pageModel, rule);
+  // Un module secret n’a que des modèles secrets : celui d’Alfred ne sert que s’il en est un.
+  const page: PageModel =
+    alfred && (!rule.allow || rule.allow(agent))
+      ? agent
+      : moduleModelOf(useAgents.getState().defaults, useAgentPreferences.getState().values.pageModel, rule);
   let used: PageModel = page;
   let fallback = page.fallback;
   const cwd = useShell.getState().snapshot?.path ?? "";

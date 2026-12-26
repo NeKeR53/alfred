@@ -123,6 +123,25 @@ pub fn record(state: &AppState, entry: &Entry) -> AppResult<Option<PathBuf>> {
     Ok(Some(written))
 }
 
+/// Comme [`record`] ; rend le fichier relatif au dossier de la mémoire, pour le remplacer ou l’oublier plus tard.
+pub fn remember(state: &AppState, entry: &Entry) -> AppResult<Option<String>> {
+    let Some(written) = record(state, entry)? else { return Ok(None) };
+    Ok(Some(files::relative(&folder_of(state)?.1, &written)))
+}
+
+/// Oublie une entrée écrite par [`remember`] ; déjà retirée, rien à faire.
+pub fn forget_entry(state: &AppState, relative: &str) -> AppResult<()> {
+    let folder = folder_of(state)?.1;
+    // Seulement le dossier d’un événement : un journal entier ne s’efface pas par ici.
+    if !relative.starts_with(&format!("{}/", files::EVENTS_DIR)) || !files::inside(&folder, relative)?.is_file() {
+        return Ok(());
+    }
+    forget(&folder, &json!({ "path": relative }))?;
+    kick();
+    state.emit(CHANGED, Value::Null);
+    Ok(())
+}
+
 /// La mémoire garde-t-elle ce qui vient de cette source ?
 pub fn notes(state: &AppState, source: &str) -> AppResult<bool> {
     Ok(settings::load(state)?.active(source))

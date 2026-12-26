@@ -107,6 +107,8 @@ pub struct Stack {
     closing: Option<Closing>,
     /// Nouvelles lues ici : leurs lignes dans la cloche le deviennent (`contents::save_later`).
     pub(super) gone: Vec<String>,
+    /// Réunions dont la carte « suite » vient d’être fermée : leurs propositions sont écartées (AP-147).
+    pub(super) dismissed: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -467,6 +469,10 @@ impl Pill {
     }
 
     pub(super) fn told_read(&mut self, report: Report) {
+        if let Some(suite) = report.suite {
+            self.stack.dismissed.push(suite.meeting);
+            return;
+        }
         match &report.content {
             Some(content) => self.content_read(content),
             None => self.stack.gone.push(report.stamp.id),

@@ -87,6 +87,27 @@ export interface PillQuestion {
   problem?: string;
 }
 
+/** La suite d’une réunion à choisir (AP-147). */
+export interface PillSuite {
+  meeting: string;
+  title: string;
+  createdAt?: number;
+  durationMs: number;
+  /** Les personnes nommées, sans l’utilisateur. */
+  people: string[];
+  summary: string;
+  decisions: string[];
+  actions: { owner: string; task: string }[];
+  rows: {
+    id: string;
+    text: string;
+    detail: string;
+    time?: string;
+    lines: { by: string; text: string }[];
+    checked: boolean;
+  }[];
+}
+
 /** Une nouvelle : un compte rendu, une réponse longue ou une panne. */
 export interface PillReport {
   /** Son numéro (« news:12 ») : la cloche et la pile parlent de la même. */
@@ -107,6 +128,8 @@ export interface PillReport {
   content?: string;
   /** La phrase dite, sinon celle que la barre montre (AP-145). */
   say?: string;
+  /** Sa carte est celle de la suite d’une réunion (AP-147). */
+  suite?: PillSuite;
 }
 
 /** Ce que porte le contenu d’une nouvelle : un mail, une image, un fichier. */
@@ -338,6 +361,10 @@ export const tellAgent = (target: string, text: string) => stack("tell", { id: t
  */
 export const copyText = (text: string, what: string) => invoke<void>("pill.copy", { text, what });
 export const copyFiles = (paths: readonly string[], what: string) => invoke<void>("pill.copy", { paths, what });
+/** « Faire les 3 » : les lignes cochées partent, les autres sont écartées. */
+export const followupAccept = (id: string, proposals: readonly string[]) =>
+  invoke<void>("meetings.followup.accept", { id, proposals });
+export const followupMail = (id: string) => invoke<void>("meetings.followup.mail", { id });
 /** Dans l’application du système. */
 export const openFile = (path: string) => invoke<void>("files.open", { path });
 export const revealFile = (path: string) => invoke<void>("files.reveal", { path });

@@ -96,10 +96,20 @@ impl Pill {
             Phase::Report { report } => self.reports.push_front(report),
             other => self.phase = other,
         }
-        let report = if self.reports.front().is_some_and(|report| report.asks) {
+        // La suite d’une réunion ne se dit pas dans la barre : sa carte s’ouvre (AP-147).
+        if self.reports.front().is_some_and(|report| report.suite.is_some()) {
+            if let Some(report) = self.reports.pop_front() {
+                let id = report.stamp.id.clone();
+                self.keep(Phase::Report { report: Report { said: true, ..report } });
+                self.open_stack(Some(id));
+            }
+            return;
+        }
+        let alone = |report: &Report| report.asks || report.suite.is_some();
+        let report = if self.reports.front().is_some_and(alone) {
             self.reports.pop_front()
         } else {
-            let (asks, told): (Vec<_>, Vec<_>) = std::mem::take(&mut self.reports).into_iter().partition(|report| report.asks);
+            let (asks, told): (Vec<_>, Vec<_>) = std::mem::take(&mut self.reports).into_iter().partition(alone);
             self.reports = asks.into();
             self.together(told)
         };

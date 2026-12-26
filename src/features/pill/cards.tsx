@@ -5,7 +5,7 @@
  *
  * Chemin de chargement : une carte s’affiche avec ce que le cœur a déjà dit. Une image arrive après, sans la retenir.
  */
-import { Copy, ExternalLink, Eye, FolderOpen, MessageSquare, Square } from "lucide-react";
+import { ChevronLeft, Copy, ExternalLink, Eye, FolderOpen, MessageSquare, Square } from "lucide-react";
 import type {
   CompanionCard,
   CompanionCardAnswer,
@@ -24,6 +24,7 @@ import type { PillFile, PillItem, PillLine, PillNotice, PillQuestion, PillReport
 import { FormattedText } from "./FormattedText";
 import { excerptOf } from "./reading/arrange";
 import { isHtml } from "./reading/html";
+import { type SuiteChoices, suiteCard } from "./suite";
 import type { PillAgent, PillTeam } from "./team";
 import { afterName, doingOf, headline, isShort, OWN_WORK } from "./words";
 
@@ -73,6 +74,8 @@ export interface Drawn {
   copied?: string | undefined;
   /** Les accords fermés d’une croix (AP-145). */
   putAway?: readonly PillQuestion[] | undefined;
+  /** Ce que l’utilisateur a coché sur les cartes « suite ». */
+  suite: SuiteChoices;
   /** Images lues, par chemin. */
   pictures: Readonly<Record<string, string>>;
 }
@@ -394,6 +397,16 @@ function companionFile(card: string, file: PillFile, main: string | null, drawn:
 const isTalk = (conversation: string) => !conversation.startsWith(PAGE) && !conversation.startsWith(MEETING);
 
 function newsCard(report: PillReport & { lines?: PillLine[] }, drawn: Drawn): CompanionCard {
+  if (report.suite) {
+    const card = suiteCard(report, report.suite, drawn.suite, drawn.copied === report.id);
+    return {
+      ...card,
+      icon: <Tuxedo />,
+      ...(card.tools
+        ? { tools: card.tools.map((tool) => ({ ...tool, icon: <ChevronLeft aria-hidden="true" /> })) }
+        : {}),
+    };
+  }
   const p = drawn.labels;
   const { cards } = p;
   const { agent, conversation, failed, subject, title, text, lines = [] } = report;

@@ -57,6 +57,11 @@ pub fn migrate(db: &Connection) -> AppResult<()> {
     if !has_ask {
         db.execute_batch("ALTER TABLE meeting_segments ADD COLUMN ask TEXT")?;
     }
+    // La suite d’une réunion finie (AP-147, `followup.rs`), en JSON ; `titled` : le titre vient de l’utilisateur.
+    let has_followup: bool = db.query_row("SELECT COUNT(*) FROM pragma_table_info('meetings') WHERE name = 'followup'", [], |row| row.get::<_, i64>(0))? > 0;
+    if !has_followup {
+        db.execute_batch("ALTER TABLE meetings ADD COLUMN followup TEXT; ALTER TABLE meetings ADD COLUMN titled INTEGER NOT NULL DEFAULT 0;")?;
+    }
     super::identity::migrate(db)
 }
 
