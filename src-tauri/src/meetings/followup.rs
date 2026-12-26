@@ -69,7 +69,8 @@ pub struct Proposal {
 }
 
 impl Proposal {
-    /// Cochée au départ.
+    /// Cochée au départ. La carte (AP-147, § 5) la lira.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn checked(&self) -> bool {
         self.sure && !self.outward
     }
