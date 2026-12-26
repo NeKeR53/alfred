@@ -20,22 +20,6 @@ export const automations: typeof reference = {
   pageDocument: "Dokument der Seite",
   pageDocumentText: (title: string, id: string) =>
     `Diese Unterhaltung betrifft das Dokument „${title}“ der Seite (Kennung: ${id}).`,
-  agentOf: "Welcher Agent",
-  spaceAgentOption: "Der Agent von Alfred",
-  spaceAgentDescription: "Er ruft die Funktionen des Bereichs auf und schreibt in den Ordner der Automatisierung.",
-  pageAgentOption: "Der Agent einer Seite",
-  pageAgentDescription:
-    "Der Agent der gewählten Seite, wie sie eingestellt: ihr Modell, ihre Funktionen, ihr Ordner und die Skills ihres Moduls.",
-  page: "Seite",
-  pageSelectDescription:
-    "Seiten mit einem Agenten. Eine Seite, die ihre Unterhaltungen selbst platziert, erscheint nach dem ersten Öffnen.",
-  noAgentPage: "Keine Seite mit Agent im Bereich.",
-  document: "Dokument",
-  noDocument: "Kein Dokument",
-  documentDescription:
-    "Die Dokumente der Seite, die schon eine Unterhaltung haben. Jeder Durchlauf betrifft es und wird mit ihm in der Seite abgelegt.",
-  newPageConversationDescription: "Jeder Durchlauf öffnet eine Unterhaltung der Seite, die in ihrer Liste erscheint.",
-  targetPageDescription: "Eine Unterhaltung dieser Seite im Modus „Nur in seinem Ordner“.",
   actionAgent: (existing: boolean, minutes: number) =>
     `Agent${existing ? " in einer bestehenden Unterhaltung" : ""}, höchstens ${minutes} min`,
 
@@ -68,11 +52,9 @@ export const automations: typeof reference = {
   action: "Aktion",
   stepsOption: "Schritte, der Reihe nach",
   stepsDescription:
-    "Funktionen und Fähigkeiten von Alfred, danach bei Bedarf ein Agent. Die Ausgabe eines Schritts speist den nächsten, mit einfachen Bedingungen.",
+    "Funktionen und Fähigkeiten von Alfred. Ein Agent startet nur, wenn ein Skript ihn mit „launch“ anfordert.",
   scriptOption: "Skript",
   scriptDescription: "Eine Funktion, die die anderen mit eigener Logik verkettet (Python oder TypeScript).",
-  agentOption: "Agent",
-  agentDescription: "Eine unbeaufsichtigte Unterhaltung mit dem Agenten von Alfred oder dem einer Seite.",
   step: (index: number) => `Schritt ${index}`,
   function: "Funktion",
   noFunction: "Keine Funktion im Arbeitsbereich: Bitten Sie den Agenten um eine.",
@@ -102,26 +84,18 @@ export const automations: typeof reference = {
   scriptNotOpened: "Das Skript hat sich nicht geöffnet",
   openScript: "Skript öffnen",
   instruction: "Anweisung",
-  instructionPlaceholder:
-    "Lies die seit mehr als 30 Tagen offenen Rechnungen und mahne jeden Kunden über seine Versandfunktion.",
-  instructionDescription:
-    "Der Agent erhält auch die Daten des Auslösers. Niemand schaut zu: Er ruft die Funktionen des Arbeitsbereichs auf und schreibt in seinen Ordner, sonst nichts, und stellt keine Fragen.",
-  maxDuration: "Höchstdauer",
+  convertDraft: (name: string, id: string) =>
+    `Die Automatisierung „${name}“ (id: ${id}) startet direkt einen Agenten. Wandle sie in ein Skript um, ohne ihre id zu ändern.`,
+  askAlfred: "Alfred fragen",
+  alfredNotOpened: "Alfred wurde nicht geöffnet",
   minutesUnit: "Minuten",
   maxDurationExisting:
     "Einschließlich der Wartezeit auf seinen Zug. Danach verlässt die Nachricht die Warteschlange oder der Zug wird angehalten, und die Ausführung zählt als Fehlschlag.",
   maxDurationNew: "Danach wird die Unterhaltung angehalten und die Ausführung zählt als Fehlschlag.",
-  conversation: "Unterhaltung",
   newConversationOption: "Eine neue Unterhaltung bei jeder Ausführung",
-  newConversationDescription: "Jede Ausführung öffnet ihre eigene Unterhaltung, im Ordner der Automatisierung.",
   existingConversationOption: "Eine bestehende Unterhaltung",
-  existingConversationDescription:
-    "Jede Ausführung fügt ihr die Anweisung hinzu, markiert mit „Aus der Automatisierung“. Arbeitet der Agent dort, wartet die Nachricht, bis sie an der Reihe ist.",
-  targetConversation: "Ziel-Unterhaltung",
   choose: "Auswählen…",
   loading: "Wird geladen…",
-  notOnlyFolder: (title: string) => `${title} (Modus: nicht nur sein Ordner)`,
-  asksEachAction: (title: string) => `${title} (Modus: immer fragen)`,
   targetDescription:
     "Eine bestehende Unterhaltung: Der Durchlauf nutzt ihren Modus. „Immer fragen“ passt nicht, weil niemand antwortet.",
   trigger: "Auslöser",
@@ -156,8 +130,6 @@ export const automations: typeof reference = {
   stepKind: "Was der Schritt startet",
   stepKindFunction: "Eine Funktion",
   stepKindCapability: "Eine Fähigkeit von Alfred",
-  stepKindAgent: "Ein Agent",
-  stepKindAgentLast: "Ein Agent startet nur im letzten Schritt.",
   capability: "Fähigkeit",
   capabilityDescription: "Ein Dienst von Alfred, ohne ein Skript zu schreiben.",
   capabilities: {
@@ -179,18 +151,8 @@ export const automations: typeof reference = {
       example: `{\n  "title": "Wichtige E-Mail",\n  "description": "$prev.sujet",\n  "tone": "info"\n}`,
     },
   },
-  stepAgent: "Agent",
   stepAgentDescription:
     "Alfred, einer Ihrer Agenten oder der Agent einer Seite. Niemand schaut zu: dieselben Grenzen wie bei einer Agent-Aktion.",
-  stepPageAgentOption: (page: string) => `Agent der Seite ${page}`,
-  stepInstructionPlaceholder: "Lies diese E-Mail und entwirf eine Antwort.",
-  stepInstructionDescription:
-    "Der Agent erhält auch die Daten des Schritts. Er ruft die Funktionen des Arbeitsbereichs auf und schreibt in seinen Ordner, sonst nichts, und stellt keine Fragen.",
-  stepConversationDescription:
-    "Bei jedem Durchlauf eine neue Unterhaltung, oder eine bestehende Unterhaltung dieses Agenten in ihrem Modus.",
-  stepAgentData: "Daten für den Agenten (JSON)",
-  stepAgentDataDescription:
-    'Sie gehen als Kontext mit. "$prev.mail" oder "$steps.1.items" wird durch den gelesenen Wert ersetzt. Leer: die Ausgabe des vorigen Schritts.',
   stepAskLabel: "Frage an den Benutzer",
   stepKindAsk: "Eine Frage an den Benutzer",
   askQuestion: "Frage",
@@ -209,7 +171,7 @@ export const automations: typeof reference = {
   supervisionLegend: "Verantwortlicher Agent",
   owner: "Verantwortlich",
   ownerDescription:
-    "Er erhält den Bericht jedes Laufs, ohne gestartet zu werden. Die Automatisierung erscheint in seinem Bereich. Standard: der Agent des Agentenschritts, sonst Alfred.",
+    "Startet diese Automatisierung neu und korrigiert sie. Standard: der Autor ihres Skripts, sonst Alfred.",
   agentsLoading: "Agenten werden geladen…",
   exceptions: (agent: string) => `Ausnahmen an ${agent} übergeben`,
   exceptionsDescription:
@@ -225,6 +187,14 @@ export const automations: typeof reference = {
   notifyWhenActingDescription:
     "Eine Benachrichtigung bei jedem Lauf, der bis zum Ende geht. Ein Fehler benachrichtigt immer.",
   supervision: {
+    stoppedTitle: (n: number) => (n === 1 ? "1 Automatisierung angehalten" : `${n} Automatisierungen angehalten`),
+    stoppedDescription: (names: string, n: number) =>
+      n === 1
+        ? `Sie hat direkt einen Agenten gestartet: ${names}. Nichts wird gelöscht. Alfred kann sie in ein Skript umwandeln.`
+        : `Sie haben direkt einen Agenten gestartet: ${names}. Nichts wird gelöscht. Alfred kann sie in Skripte umwandeln.`,
+    handToAlfred: "Alfred übergeben",
+    handDraft: (names: string) =>
+      `Diese Automatisierungen starten direkt einen Agenten: ${names}. Wandle sie in Skripte um, ohne ihre id zu ändern.`,
     reportTitle: (name: string) => `Lauf von „${name}“`,
     resumeFailed: "Dieser Lauf konnte nicht fortgesetzt werden",
     resumeWith: (agent: string) => `Mit ${agent} fortsetzen`,

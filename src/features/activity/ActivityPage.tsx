@@ -442,7 +442,6 @@ function Track() {
         <AutomationForm
           initial={editing === "new" ? undefined : editing}
           functions={automations.functions}
-          maxMinutes={automations.maxAgentMinutes ?? 1440}
           onClose={() => useActivityView.getState().set({ editing: undefined })}
         />
       ) : null}

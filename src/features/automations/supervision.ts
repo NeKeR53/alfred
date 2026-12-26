@@ -94,6 +94,40 @@ export function showAlert(alert: AutomationAlert) {
   });
 }
 
+/**
+ * A-36 : les automatisations qui lancent un agent directement sont arrêtées à la mise à jour. Le cœur les nomme une
+ * seule fois par espace ; elles se confient à Alfred, qui les convertit en scripts.
+ */
+export async function sayStopped(): Promise<void> {
+  const t = messages().automations.supervision;
+  try {
+    // Sans espace ouvert, la commande attend sa réouverture (`holdUntilSpaceReopened`).
+    const stopped = await invoke<{ names: string[] } | null>("automations.stoppedNotice");
+    if (!stopped) return;
+    notify({
+      title: t.stoppedTitle(stopped.names.length),
+      description: t.stoppedDescription(stopped.names.join(", "), stopped.names.length),
+      tone: "error",
+      // La pastille le dit déjà (comme une alerte d’échec) : la cloche en garde la trace.
+      quiet: true,
+      action: { label: t.handToAlfred, run: () => void handToAlfred(stopped.names) },
+    });
+  } catch (failure) {
+    console.warn("Automatisations arrêtées non dites :", errorMessage(failure));
+  }
+}
+
+async function handToAlfred(names: string[]): Promise<void> {
+  const t = messages().automations;
+  try {
+    const thread = await ensureThread();
+    setComposerDraft(thread, { text: t.supervision.handDraft(names.join(", ")) });
+    await openThread();
+  } catch (failure) {
+    notify({ title: t.alfredNotOpened, description: errorMessage(failure), tone: "error" });
+  }
+}
+
 let bound = false;
 
 /** À appeler une fois, dans la fenêtre principale. */
@@ -101,4 +135,6 @@ export function bindAutomationAlerts() {
   if (bound) return;
   bound = true;
   onNativeEvent("automation:alert", (payload) => showAlert(payload as AutomationAlert));
+  void sayStopped();
+  onNativeEvent("space:changed", () => void sayStopped());
 }

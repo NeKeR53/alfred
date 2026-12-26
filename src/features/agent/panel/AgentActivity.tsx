@@ -248,8 +248,8 @@ export function AgentActivity() {
             ...(next ? { at: next } : { meta: paused ? p.paused : rhythmLabel(automation) }),
             ...markOf(automation.owner),
             ...(broken ? { error: by ? `${by} · ${broken}` : broken } : {}),
-            // À l’écoute, elle tourne déjà.
-            ...(automation.listeningSince ? {} : { onRun: () => runAutomation(automation) }),
+            // À l’écoute, elle tourne déjà ; arrêtée (A-36), elle ne part plus.
+            ...(automation.can.run && !automation.listeningSince ? { onRun: () => runAutomation(automation) } : {}),
             onOpen: () => openRuns(automation),
           },
         ];

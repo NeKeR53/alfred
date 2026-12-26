@@ -371,6 +371,15 @@ describe("suivi d’un agent (AP-108)", () => {
     expect(useShell.getState().view).toEqual({ kind: "activity" });
   });
 
+  it("une automatisation arrêtée dit pourquoi et ne propose pas de la lancer (A-36)", async () => {
+    const problem = "Elle lance un agent directement. Elle doit passer par un script.";
+    automations = [automation("tri", "Tri du soir", { status: "invalid", stopped: true, problem })];
+    render(<Page />);
+    await findConversationTitle("Alfred");
+    await waitFor(() => expect(panel()).toHaveTextContent(problem));
+    expect(inPanel().queryByRole("button", { name: /Lancer maintenant/ })).toBeNull();
+  });
+
   it("un autre agent ne suit que son travail ; l’étape agent qui le vise compte (A-21, A-27)", async () => {
     const steps = (agent: object) => ({
       action: {

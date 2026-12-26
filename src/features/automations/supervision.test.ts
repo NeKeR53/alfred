@@ -22,7 +22,7 @@ vi.mock("../agent/drafts", () => ({ setComposerDraft: mocks.setComposerDraft }))
 vi.mock("../activity/open", () => ({ openActivity: mocks.openActivity }));
 
 import { useNotifications } from "../../shell/notifications";
-import { resumeWithAgent, showAlert } from "./supervision";
+import { resumeWithAgent, sayStopped, showAlert } from "./supervision";
 
 const report = {
   automation: "tickets",
@@ -111,4 +111,30 @@ it("une écoute qui reprend : une notification d’information, qui mène à son
   expect(shown).toMatchObject({ title: "« Écouter » a repris", tone: "info" });
   shown?.action?.run();
   expect(mocks.openActivity).toHaveBeenCalledWith({ history: { kind: "automation", subject: "ecouter" } });
+});
+
+it("les automatisations arrêtées se disent avec leurs noms, et se confient à Alfred (A-36)", async () => {
+  mocks.invoke.mockResolvedValue({ names: ["Mails", "Disque"] });
+  await sayStopped();
+  expect(mocks.invoke).toHaveBeenCalledWith("automations.stoppedNotice");
+  const [told] = useNotifications.getState().items;
+  expect(told).toMatchObject({
+    title: "2 automatisations arrêtées",
+    description:
+      "Elles lançaient un agent directement : Mails, Disque. Rien n’est effacé. Alfred peut les convertir en scripts.",
+  });
+  expect(mocks.openThread).not.toHaveBeenCalled();
+  told?.action?.run();
+  await vi.waitFor(() => expect(mocks.openThread).toHaveBeenCalled());
+  expect(mocks.setComposerDraft).toHaveBeenCalledWith(expect.any(String), {
+    text: "Ces automatisations lancent un agent directement : Mails, Disque. Convertis-les en scripts, sans changer leurs id.",
+  });
+});
+
+it("rien d’arrêté, ou un cœur qui refuse : aucune notification", async () => {
+  mocks.invoke.mockResolvedValue(null);
+  await sayStopped();
+  mocks.invoke.mockRejectedValue(new Error("Aucun espace ouvert."));
+  await sayStopped();
+  expect(useNotifications.getState().items).toHaveLength(0);
 });
