@@ -1442,7 +1442,9 @@ impl Pill {
     /// « Montre-moi » : le calque s’ouvre sur le contenu de l’élément.
     pub fn show(&mut self, question: &str, item: &str) -> AppResult<Effect> {
         let found = self.question(question)?;
-        let has = found.item(item).is_some_and(|(_, item)| item.show.is_some());
+        // Sans élément et sans aucun contenu : « Voir en grand » montre le texte de la question (AP-150).
+        let text = item.is_empty() && found.items.iter().all(|item| item.show.is_none());
+        let has = text || found.item(item).is_some_and(|(_, item)| item.show.is_some());
         if !has {
             return Err(AppError::new("Cet élément n’a rien à montrer."));
         }
@@ -4724,6 +4726,18 @@ mod tests {
         assert!(matches!(pill.route("montre-moi ma journée de demain"), Effect::Send { conversation: Some(c), .. } if c == "c1"));
         pill.settle_stack();
         assert_eq!(pill.windows(), (false, false));
+    }
+
+    /// « Voir en grand » sur une question en texte seul : la grande vue s’ouvre ; fermée, la question attend (AP-150).
+    #[test]
+    fn a_text_only_question_opens_large_and_stays() {
+        let mut pill = Pill::default();
+        let asked = question(json!({ "question": "Demain ou vendredi ?", "choices": ["Demain", "Vendredi"] }), "c1");
+        pill.enqueue(asked.clone()).unwrap();
+        pill.show(&asked.id, "").unwrap();
+        assert_eq!((pill.windows().1, pill.shown().map(|shown| shown.id.clone())), (true, Some(asked.id.clone())));
+        assert_eq!(pill.route("ferme"), Effect::None);
+        assert!(pill.preview.is_none() && pill.queue.len() == 1);
     }
 
     /// Deux contenus montrés de suite par le même agent : le second attend dans sa carte, aucun ne se perd (AP-113).

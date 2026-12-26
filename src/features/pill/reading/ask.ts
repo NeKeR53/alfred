@@ -7,6 +7,7 @@ import { messages } from "../../../i18n";
 import { answerAction, answerChoice, answerText, approveItem, type PillQuestion } from "../api";
 import { run } from "../cardActions";
 import { proposalOf } from "../cards";
+import type { Content } from "./useSheets";
 
 export function askOf(question: PillQuestion | null | undefined): SheetAsk | undefined {
   if (!question || question.approval) return undefined;
@@ -36,4 +37,17 @@ export function askOf(question: PillQuestion | null | undefined): SheetAsk | und
       ),
     onNote: (text) => run(answerText(question.id, text, proposal?.item)),
   };
+}
+
+/** Les contenus d’une question. Sans aucun, « Voir en grand » montre son texte : la question, ses lignes, ses choix (AP-150). */
+export function contentsOf(question: PillQuestion): Content[] {
+  const shown = question.items.flatMap(({ id, show }) => (show ? [{ id, show }] : []));
+  if (shown.length > 0) return shown;
+  const line = (title: string, detail?: string) => `- ${[title, detail].filter(Boolean).join(" : ")}`;
+  const lines = [
+    ...question.items.map(({ title, detail }) => line(title, detail)),
+    ...question.choices.map(({ label, description }) => line(label, description)),
+  ];
+  const body = [question.question, question.context, lines.join("\n")].filter(Boolean).join("\n\n");
+  return [{ id: "", show: { label: question.subject ?? question.agent, body } }];
 }
