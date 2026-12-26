@@ -3931,6 +3931,10 @@ métier, pages, modules et passages gardent leurs consignes.
 6. Après avoir confié : une phrase au plus, fin du tour, sans attendre.
 7. Plan seulement pour son propre travail.
 
+Le résultat d’un sous-agent fini pendant une autre demande est rendu après elle. Codex : le cœur le garde tant qu’un
+`wait_agent` ne l’a pas lu, et réveille la conversation 1,5 s après la réponse ; « Arrêter » ne réveille pas. OpenCode :
+l’exécution qu’il lance lui-même est suivie jusqu’à sa fin.
+
 ### AP-137. Ce que l’utilisateur écrit part pendant le tour
 
 Demande d’Alexandre du 2026-12-26 : « quand j’envoie un message pendant qu’Alfred travaille, il est mis en attente ». Il

@@ -2569,6 +2569,18 @@ describe("lot 3 · sessions", () => {
     expect(requestTurn(useAgents.getState().loaded[id].turns)?.user.text).toBe("Un");
   });
 
+  it("un réveil annoncé par le harnais a son tour, même longtemps après la fin du sous-agent (AP-138)", async () => {
+    const id = start();
+    const first = await answeredTurn(id, "Un", "Lancé.");
+    const task = { type: "task", taskId: "a1", kind: "agent", title: "Recherche", background: true, startedAt: 1 };
+    first.emit({ ...task, status: "completed", endedAt: Date.now() - 10 * 60_000, result: "girafe" } as HarnessEvent);
+    first.emit({ type: "status", status: "responding" });
+    first.emit({ type: "message", itemId: "fin", content: "Le sous-agent a trouvé : girafe." });
+    flushAgentUpdates();
+    expect(lastTurn(id).id.startsWith(WORKER_TURN)).toBe(true);
+    expect(lastTurn(id).items).toMatchObject([{ kind: "message", content: "Le sous-agent a trouvé : girafe." }]);
+  });
+
   it("le résultat d’un sous-agent demandé à la voix se dit, même après une demande tapée (AP-134)", async () => {
     const id = start();
     await useAgents.getState().send(id, { ...message("Cherche l’animal"), spoken: true });

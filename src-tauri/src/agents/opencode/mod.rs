@@ -291,6 +291,14 @@ impl OpenCode {
                 state.mapper.map(event)
             }
         };
+        // Exécution qu’OpenCode lance lui-même, au retour d’un sous-agent : sans cela, `finish` ignorait sa fin et la
+        // réponse restait « en cours » (AP-138).
+        if event.kind == "session.execution.started" && !self.running.send_replace(true) {
+            if let Ok(mut state) = self.state.lock() {
+                state.user_message_id = None;
+            }
+            self.emit(HarnessEvent::status(SessionStatus::Responding));
+        }
         for mapped in mapped {
             self.emit(mapped);
         }

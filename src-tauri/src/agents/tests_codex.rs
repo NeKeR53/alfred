@@ -42,6 +42,23 @@ fn last_input(body: &Value) -> Value {
     body["input"].as_array().and_then(|input| input.last()).cloned().unwrap_or_default()
 }
 
+/// Arguments de `wait_agent`, d’après le schéma que Codex donne au modèle : sa liste, sinon `id`.
+fn wait_arguments(tools: &Value, id: &str) -> Value {
+    fn find(value: &Value) -> Option<&Value> {
+        match value {
+            Value::Object(map) if map.get("name").and_then(Value::as_str) == Some("wait_agent") => Some(value),
+            Value::Object(map) => map.values().find_map(find),
+            Value::Array(items) => items.iter().find_map(find),
+            _ => None,
+        }
+    }
+    let list = find(tools).and_then(|tool| tool["parameters"]["properties"].as_object()?.iter().find(|(_, schema)| schema["type"] == "array"));
+    match list {
+        Some((name, _)) => Value::Object([(name.clone(), json!([id]))].into_iter().collect()),
+        None => json!({ "id": id }),
+    }
+}
+
 /// Réponse du faux modèle : le mot clé du dernier message choisit l’outil.
 async fn responses(axum::Json(body): axum::Json<Value>) -> impl IntoResponse {
     let call = CALLS.fetch_add(1, Ordering::SeqCst);
@@ -73,7 +90,19 @@ async fn responses(axum::Json(body): axum::Json<Value>) -> impl IntoResponse {
     let said = last["content"].as_array().and_then(|content| content.last()).and_then(|part| part["text"].as_str()).unwrap_or_default();
     // Alfred peut écrire après l’appel (les dossiers d’une session reprise) : seule la première valeur compte.
     let scripted = said.split_once("APPEL ").and_then(|(_, call)| serde_json::Deserializer::from_str(call.trim()).into_iter::<Value>().next()?.ok());
-    let (mut parts, pause) = if let (true, Some(wanted)) = (asked, &scripted) {
+    // Le sous-agent lancé par une demande `PUIS-ATTENDS` est attendu (`wait_agent`) dans la même réponse.
+    let spawned = last["output"].as_str().and_then(|output| serde_json::from_str::<Value>(output).ok()?["agent_id"].as_str().map(str::to_owned));
+    let awaited = spawned.filter(|_| body["input"].to_string().contains("PUIS-ATTENDS"));
+    let (mut parts, pause) = if asked && said.contains("Tes sous-agents ont fini") {
+        // Le réveil cite la mission des sous-agents : elle n’est pas rejouée.
+        (vec![message(format!("msg_{call}"), "pong".into()), completed(call)], 0)
+    } else if let Some(id) = awaited {
+        let item = json!({
+            "type": "function_call", "name": "wait_agent", "namespace": "multi_agent_v1",
+            "arguments": wait_arguments(&body["tools"], &id).to_string(), "call_id": format!("call_{call}"),
+        });
+        (vec![event("response.output_item.done", json!({ "item": item })), completed(call)], 0)
+    } else if let (true, Some(wanted)) = (asked, &scripted) {
         let item = json!({
             "type": "function_call", "name": wanted["tool"], "namespace": wanted["namespace"], "arguments": wanted["input"].to_string(),
             "call_id": format!("call_{call}"),
@@ -408,4 +437,96 @@ async fn the_agent_keeps_a_rule_through_codex() {
     let sent = ASKED.lock().unwrap()[calls..].iter().map(Value::to_string).collect::<String>();
     assert!(sent.contains("Un ticket fini passe toujours à Done."), "la règle n’est pas dans les consignes envoyées au modèle");
     again.call("agents.close", json!({})).await;
+}
+
+/// Réveils demandés à Codex qui citent `tag`.
+fn wakes(tag: &str) -> Vec<String> {
+    let asked = ASKED.lock().unwrap();
+    let inputs = asked.iter().map(last_input).filter(|input| input["role"] == "user").map(|input| input.to_string());
+    inputs.filter(|input| input.contains("Tes sous-agents ont fini") && input.contains(tag)).collect()
+}
+
+async fn woken(tag: &str) {
+    let before = Instant::now();
+    while wakes(tag).is_empty() {
+        assert!(before.elapsed() < Duration::from_secs(20), "{tag} : le résultat du sous-agent est perdu");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// Lance un sous-agent qui finit après `seconds` en disant `tag`, et attend la fin de la réponse.
+async fn spawn_child(chat: &mut Chat, seconds: u32, tag: &str, then: &str) {
+    let input = json!({ "message": format!("ENFANT COMMANDE sleep {seconds}; echo {tag}") });
+    let call = json!({ "tool": "spawn_agent", "namespace": "multi_agent_v1", "input": input });
+    chat.call("agents.send", json!({ "text": format!("APPEL {call} {then}") })).await;
+    chat.until(|event| event["status"] == "idle").await;
+}
+
+/// Un sous-agent fini pendant une réponse n’est ni perdu, ni rendu deux fois ; « Arrêter » ne réveille pas (AP-138).
+/// Le vrai `codex`, un faux modèle : `cargo test --lib agents::tests_codex::a_sub_agent_result -- --ignored --nocapture`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai codex du poste"]
+async fn a_sub_agent_result_is_told_once_and_never_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let _servers = Servers;
+    let root = dir.path().canonicalize().unwrap();
+    scripted_codex(&root).await;
+    let state = AppState::new(&root.join("data")).unwrap();
+    let _ = state.server.set(ServerInfo { port: 9 });
+    let work = root.join("travail");
+    std::fs::create_dir_all(&work).unwrap();
+    let tag = |name: &str| format!("fini-{name}-{}", std::process::id());
+
+    // Au repos : rendu tout de suite.
+    let mut chat = Chat::open(&state, "reveil-repos", &work, None).await;
+    let rest = tag("repos");
+    spawn_child(&mut chat, 3, &rest, "").await;
+    woken(&rest).await;
+    chat.until_quiet().await;
+    assert_eq!(wakes(&rest).len(), 1);
+
+    // Deux sous-agents finis pendant une autre demande : rien pendant elle, un seul réveil après.
+    let mut chat = Chat::open(&state, "reveil-occupe", &work, None).await;
+    let (first, second) = (tag("premier"), tag("second"));
+    spawn_child(&mut chat, 6, &first, "").await;
+    spawn_child(&mut chat, 6, &second, "").await;
+    chat.call("agents.send", json!({ "text": "LENT" })).await;
+    chat.until(|event| event["status"] == "idle").await;
+    assert!(wakes(&first).is_empty() && wakes(&second).is_empty());
+    woken(&first).await;
+    chat.until_quiet().await;
+    assert_eq!(wakes(&first).len(), 1);
+    assert_eq!(wakes(&first), wakes(&second));
+
+    // Un message envoyé dès la fin de la réponse passe avant le réveil, sans erreur de second tour.
+    let mut chat = Chat::open(&state, "reveil-message", &work, None).await;
+    let queued = tag("message");
+    spawn_child(&mut chat, 3, &queued, "").await;
+    chat.call("agents.send", json!({ "text": "LENT" })).await;
+    chat.until(|event| event["status"] == "idle").await;
+    let calls = ASKED.lock().unwrap().len();
+    chat.ask("encore").await;
+    assert!(last_input(&ASKED.lock().unwrap()[calls]).to_string().contains("encore"), "le réveil est passé devant");
+    woken(&queued).await;
+    chat.until_quiet().await;
+    assert_eq!(wakes(&queued).len(), 1);
+
+    // Lu par `wait_agent` : pas de second compte rendu.
+    let mut chat = Chat::open(&state, "reveil-attendu", &work, None).await;
+    let read = tag("attendu");
+    spawn_child(&mut chat, 2, &read, "PUIS-ATTENDS").await;
+    chat.until_quiet().await;
+    chat.until_quiet().await;
+    assert!(wakes(&read).is_empty(), "le résultat déjà lu est rendu une seconde fois");
+
+    // « Arrêter » après la fin du sous-agent : aucun réveil.
+    let mut chat = Chat::open(&state, "reveil-arret", &work, None).await;
+    let stopped = tag("arret");
+    spawn_child(&mut chat, 2, &stopped, "").await;
+    chat.call("agents.send", json!({ "text": "LENT" })).await;
+    chat.until(|event| event["type"] == "message").await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    chat.call("agents.cancel", json!({})).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert!(wakes(&stopped).is_empty(), "un tour arrêté a été réveillé");
 }

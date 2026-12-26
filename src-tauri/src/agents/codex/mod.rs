@@ -534,10 +534,46 @@ struct State {
     file_changes: HashMap<String, Vec<String>>,
     /// Jetons du tour en cours (AP-17) : somme des `last` de `thread/tokenUsage/updated`, un par appel du modèle.
     usage: Option<(u64, u64)>,
-    /// Sous-agents finis pendant que la conversation se reposait, et dont le résultat n’est pas encore rendu (AP-87).
+    /// Sous-agents finis dont la conversation n’a pas reçu le résultat (AP-87, AP-138).
     unreported: Vec<AgentTask>,
+    /// Sous-agents dont rien ne sera rendu : lus par un `wait_agent`, ou coupés par « Arrêter ».
+    settled: HashSet<String>,
     /// Alfred relance la conversation avec ces résultats : un tour part.
     waking: bool,
+    /// Un message part : son tour n’est pas encore ouvert.
+    sending: bool,
+    /// Dernier tour ouvert par le réveil : un message parti au même instant s’y glisse.
+    woken: Option<String>,
+    /// Une réponse vient de finir : le réveil attend `WAKE_GRACE`. `rest` compte ces fins.
+    settling: bool,
+    rest: u64,
+}
+
+/// Délai entre la fin d’une réponse et le réveil : le message que l’utilisateur a en attente passe avant (AP-138).
+const WAKE_GRACE: Duration = Duration::from_millis(1_500);
+
+/// Fil d’un sous-agent dont le tour vient de finir : son résultat reste à rendre tant que la conversation ne l’a pas
+/// reçu, même pendant une réponse, qui peut servir une autre demande (AP-138).
+fn keep_result(state: &mut State, thread: &str) -> bool {
+    let finished = state.tasks.get(thread).filter(|task| task.kind == TaskKind::Agent && task.status.finished()).cloned();
+    let Some(task) = finished.filter(|_| !state.settled.contains(thread)) else { return false };
+    state.unreported.retain(|known| known.task_id != task.task_id);
+    state.unreported.push(task);
+    true
+}
+
+/// Un `wait_agent` fini de la conversation qui cite un sous-agent fini lui a donné son résultat : rien à rendre.
+fn note_read(state: &mut State, item: &g::ThreadItem, completed: bool) {
+    let g::ThreadItem::CollabAgentToolCallThreadItem { tool, agents_states, .. } = item else { return };
+    if !completed || status_text(tool) != "wait" {
+        return;
+    }
+    for (thread, agent) in agents_states {
+        if matches!(agent.status, g::CollabAgentStatus::Completed | g::CollabAgentStatus::Errored) {
+            state.settled.insert(thread.clone());
+            state.unreported.retain(|task| &task.task_id != thread);
+        }
+    }
 }
 
 /// Suite d’un sous-agent (fil `thread`, autre que celui de la conversation) : ses outils vont dans sa tâche, sa réponse
@@ -548,6 +584,8 @@ fn track_child(state: &mut State, thread: &str, method: &str, params: &Value) ->
     let mut out = Vec::new();
     match method {
         "turn/started" => {
+            // Relancé, il aura un résultat neuf.
+            state.settled.remove(thread);
             if let Some(turn) = params["turn"]["id"].as_str() {
                 state.child_turns.insert(thread.to_owned(), turn.to_owned());
             }
@@ -675,22 +713,11 @@ impl Inner {
                 Some(_) => None,
             });
             if let Some(events) = child {
-                let mut ended = Vec::new();
                 for event in events {
-                    if let HarnessEvent::Task(task) = &event {
-                        if method == "turn/completed" && task.kind == TaskKind::Agent && task.status.finished() {
-                            ended.push(task.clone());
-                        }
-                    }
                     self.emit(event);
                 }
-                if !ended.is_empty() {
-                    if let Ok(mut state) = self.state.lock() {
-                        // Pendant une réponse, la conversation attend ses sous-agents elle-même (`wait_agent`).
-                        if state.turn_id.is_none() {
-                            state.unreported.extend(ended);
-                        }
-                    }
+                // La fin se lit dans l’état : un autre élément a pu déjà noter le sous-agent fini.
+                if method == "turn/completed" && self.state.lock().is_ok_and(|mut state| keep_result(&mut state, thread)) {
                     self.wake(rpc);
                 }
                 return;
@@ -731,7 +758,14 @@ impl Inner {
                 if let (false, g::ThreadItem::UserMessageThreadItem { client_id: Some(client), .. }) = (completed, &item) {
                     self.emit(HarnessEvent::delivery(client, DeliveryState::Processing));
                 }
-                let tasks = self.state.lock().map(|mut state| track_tasks(&mut state.tasks, &item, completed)).unwrap_or_default();
+                let tasks = self
+                    .state
+                    .lock()
+                    .map(|mut state| {
+                        note_read(&mut state, &item, completed);
+                        track_tasks(&mut state.tasks, &item, completed)
+                    })
+                    .unwrap_or_default();
                 for task in tasks {
                     self.emit(HarnessEvent::Task(task));
                 }
@@ -779,11 +813,13 @@ impl Inner {
     }
 
     /// Codex ne relance pas la conversation quand un sous-agent finit après la réponse (vérifié avec 0.178) : Alfred le
-    /// fait, avec son résultat, comme Claude Code et OpenCode le font d’eux-mêmes (AP-87).
+    /// fait, avec son résultat, comme Claude Code et OpenCode le font d’eux-mêmes (AP-87). Un sous-agent fini pendant une
+    /// réponse est rendu après elle (AP-138).
     fn wake(self: &Arc<Self>, rpc: &Arc<Rpc>) {
         let (thread, ended) = {
             let Ok(mut state) = self.state.lock() else { return };
-            if state.closed || state.turn_id.is_some() || state.waking || state.unreported.is_empty() {
+            let busy = state.turn_id.is_some() || state.waking || state.sending || state.settling;
+            if state.closed || busy || state.unreported.is_empty() {
                 return;
             }
             let Some(thread) = state.thread_id.clone() else { return };
@@ -795,7 +831,7 @@ impl Inner {
             .map(|task| format!("- « {} » ({:?}) : {}", task.title, task.status, task.result.as_deref().unwrap_or("aucun résultat")))
             .collect();
         let text = format!(
-            "[Alfred] Tes sous-agents ont fini. Leurs résultats :\n{}\nRends-les à l’utilisateur.",
+            "[Alfred] Tes sous-agents ont fini. Leurs résultats :\n{}\nRends à l’utilisateur ceux que tu ne lui as pas encore dits. Ne répète pas un résultat déjà dit : s’ils le sont tous, réponds en une phrase courte.",
             results.join("\n")
         );
         let (approval, _, sandbox_policy) = self.policy();
@@ -819,6 +855,10 @@ impl Inner {
                 if turn.is_some() {
                     state.turn_commands.clear();
                     state.turn_id = turn.clone();
+                    state.woken = turn.clone();
+                } else {
+                    // Non remis : ils repartiront à la prochaine fin de réponse.
+                    state.unreported.splice(0..0, ended);
                 }
             }
             if turn.is_none() {
@@ -829,10 +869,27 @@ impl Inner {
         drop(tauri::async_runtime::spawn(crate::blocking::off_workers(woken)));
     }
 
+    /// Réveil différé après la réponse `rest`, si aucune autre n’a fini depuis.
+    fn wake_after_grace(self: &Arc<Self>, rpc: &Arc<Rpc>, rest: u64) {
+        let (inner, rpc) = (self.clone(), rpc.clone());
+        let later = async move {
+            tokio::time::sleep(WAKE_GRACE).await;
+            if let Ok(mut state) = inner.state.lock() {
+                if state.rest != rest {
+                    return;
+                }
+                state.settling = false;
+            }
+            inner.wake(&rpc);
+        };
+        drop(tauri::async_runtime::spawn(crate::blocking::off_workers(later)));
+    }
+
     /// Fin d’un tour ; `failure` porte le motif d’un échec (vide s’il n’est pas connu).
-    fn finish_turn(&self, rpc: &Arc<Rpc>, turn: Option<&str>, failure: Option<String>) {
+    fn finish_turn(self: &Arc<Self>, rpc: &Arc<Rpc>, turn: Option<&str>, failure: Option<String>) {
         let mut stopped = Vec::new();
         let usage;
+        let rest;
         let last_error = {
             let Ok(mut state) = self.state.lock() else { return };
             if let Some(turn) = turn {
@@ -842,6 +899,13 @@ impl Inner {
             }
             state.turn_id = None;
             usage = state.usage.take();
+            // Posé avec la fin du tour : un sous-agent qui finit à cet instant ne passe pas devant.
+            let agents = !state.unreported.is_empty() || state.tasks.values().any(|task| task.kind == TaskKind::Agent);
+            rest = agents.then(|| {
+                state.rest += 1;
+                state.settling = true;
+                state.rest
+            });
             // Une commande sans fin annoncée ne survit pas au tour ; un sous-agent, si.
             let ended: Vec<String> =
                 state.tasks.iter().filter(|(_, task)| !task.background).map(|(id, _)| id.clone()).collect();
@@ -872,6 +936,9 @@ impl Inner {
             self.emit(HarnessEvent::Usage { input, output });
         }
         self.emit(HarnessEvent::status(SessionStatus::Idle));
+        if let Some(rest) = rest {
+            self.wake_after_grace(rpc, rest);
+        }
     }
 
     /// Réponse du cœur à une demande d’accord dans un passage d’automatisation ; `None` : quelqu’un peut répondre.
@@ -1332,20 +1399,31 @@ impl Codex {
     }
 
     pub async fn send(&self, text: &str, files: &[InputFile], client_id: Option<&str>) -> AppResult<()> {
+        let written = text;
         let text = message_text(text, files);
         if text.is_empty() {
             return Ok(());
         }
+        // Un réveil est en train d’ouvrir son tour : attendre, puis s’y glisser, au lieu d’en ouvrir un second.
+        while self.inner.state.lock().is_ok_and(|state| state.waking) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
         let thread = {
-            let state = self.inner.state.lock().map_err(|_| unavailable())?;
+            let mut state = self.inner.state.lock().map_err(|_| unavailable())?;
             if state.closed {
                 return Err(AppError::new("La discussion Codex est fermée."));
             }
-            if state.turn_id.is_some() || state.waking {
+            if state.turn_id.is_some() && state.turn_id == state.woken {
+                None
+            } else if state.turn_id.is_some() || state.waking || state.sending {
                 return Err(AppError::new("Codex prépare déjà une réponse."));
+            } else {
+                let thread = state.thread_id.clone().ok_or_else(|| AppError::new("La discussion Codex est fermée."))?;
+                state.sending = true;
+                Some(thread)
             }
-            state.thread_id.clone().ok_or_else(|| AppError::new("La discussion Codex est fermée."))?
         };
+        let Some(thread) = thread else { return self.steer(written, files, client_id).await };
         self.inner.emit(HarnessEvent::status(SessionStatus::Responding));
         let (approval, _, sandbox_policy) = self.inner.policy();
         let options = &self.inner.options;
@@ -1372,10 +1450,19 @@ impl Codex {
             state.turn_commands.clear();
         }
         // L’échec remonte à l’appelant, qui termine le tour en erreur : aucune fin de tour n’est annoncée ici.
-        let turn = self.rpc().request("turn/start", typed::<g::TurnStartParams>(params)?).await?;
-        let turn = turn["turn"]["id"].as_str().map(str::to_owned).ok_or_else(|| protocol_error("démarrer la réponse"))?;
+        let started = match typed::<g::TurnStartParams>(params) {
+            Ok(params) => self.rpc().request("turn/start", params).await,
+            Err(error) => Err(error),
+        };
+        let turn = started
+            .and_then(|turn| turn["turn"]["id"].as_str().map(str::to_owned).ok_or_else(|| protocol_error("démarrer la réponse")));
         if let Ok(mut state) = self.inner.state.lock() {
-            state.turn_id = Some(turn);
+            state.sending = false;
+            state.turn_id = turn.as_ref().ok().cloned();
+        }
+        if let Err(error) = turn {
+            self.inner.wake(self.rpc());
+            return Err(error);
         }
         // La réponse à `turn/start` est l’accusé de réception de Codex.
         if let Some(client) = client_id {
@@ -1435,6 +1522,11 @@ impl Codex {
             match (state.thread_id.clone(), state.turn_id.take(), state.closed) {
                 (Some(thread), Some(turn), false) => {
                     state.interrupted.insert(turn.clone());
+                    // « Arrêter » coupe tout : aucun sous-agent de la conversation ne la réveillera.
+                    let running = state.tasks.iter().filter(|(_, task)| task.kind == TaskKind::Agent && !task.status.finished());
+                    let silenced: Vec<String> = running.map(|(id, _)| id).chain(state.child_turns.keys()).cloned().collect();
+                    state.settled.extend(silenced);
+                    state.unreported.clear();
                     let children: Vec<(String, String)> = state.child_turns.iter().map(|(thread, turn)| (thread.clone(), turn.clone())).collect();
                     (thread, turn, children, std::mem::take(&mut state.turn_commands))
                 }
@@ -1994,6 +2086,27 @@ mod tests {
         let ended = track_child(&mut state, "t1", "turn/completed", &json!({ "turn": { "id": "u1", "status": "completed" } }));
         assert!(matches!(&ended[..], [HarnessEvent::Task(task)] if task.status == TaskStatus::Completed));
         assert!(state.child_turns.is_empty());
+    }
+
+    /// Fini pendant une réponse, le résultat reste à rendre ; un `wait` qui le cite l’a donné (AP-138).
+    #[test]
+    fn a_result_stays_until_a_wait_reads_it() {
+        let mut state = State { thread_id: Some("main".into()), turn_id: Some("autre".into()), ..State::default() };
+        let mut task = AgentTask::new("t1", TaskKind::Agent, "Relire");
+        task.finish(TaskStatus::Completed, None);
+        state.tasks.insert("t1".into(), task);
+        let item = |value: Value| serde_json::from_value::<g::ThreadItem>(value).unwrap();
+        assert!(keep_result(&mut state, "t1"));
+        assert_eq!(state.unreported.len(), 1);
+        let wait = item(json!({ "type": "collabAgentToolCall", "id": "w1", "tool": "wait", "status": "completed",
+            "senderThreadId": "main", "receiverThreadIds": ["t1"], "agentsStates": { "t1": { "status": "completed" } } }));
+        note_read(&mut state, &wait, true);
+        assert!(state.unreported.is_empty());
+        // La fin du sous-agent, arrivée après le `wait`, ne le remet pas ; relancé, il rendra de nouveau.
+        assert!(!keep_result(&mut state, "t1"));
+        track_child(&mut state, "t1", "turn/started", &json!({ "turn": { "id": "u2" } }));
+        track_child(&mut state, "t1", "turn/completed", &json!({ "turn": { "id": "u2", "status": "completed" } }));
+        assert!(keep_result(&mut state, "t1"));
     }
 
     /// Jetons d’un appel du modèle (AP-17) : `tokenUsage.last` ; un champ manquant, rien.

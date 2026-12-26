@@ -1400,16 +1400,20 @@ export const useAgents = create<AgentState>((set, get) => {
 
   /**
    * Un sous-agent natif a fini après la réponse qui l’a lancé (AP-87) : Claude Code et OpenCode relancent la conversation
-   * d’eux-mêmes, et le cœur le fait pour Codex. Cette réponse a son tour, au lieu d’être perdue. Seulement si un
-   * sous-agent tourne ou vient de finir : un reste d’une réponse terminée n’ouvre rien.
+   * d’eux-mêmes, et le cœur le fait pour Codex. Cette réponse a son tour, au lieu d’être perdue. Seulement si le harnais
+   * annonce qu’il répond, ou si un sous-agent tourne ou vient de finir : un reste d’une réponse terminée n’ouvre rien.
    */
   const openWorkerTurn = (id: string) => {
     const conversation = current(id);
     if (!conversation || conversation.archived || conversation.turns.at(-1)?.status === "running") return;
     const now = Date.now();
+    // Réveil après une longue réponse (AP-138) : le sous-agent a pu finir bien avant, le harnais l’annonce.
+    const announced = get().runtime[id]?.status === "responding";
     const worker = Object.values(get().runtime[id]?.tasks ?? {})
       .filter(
-        (task) => task.kind === "agent" && (task.status === "running" || now - (task.endedAt ?? 0) < WORKER_WAKE_MS),
+        (task) =>
+          task.kind === "agent" &&
+          (announced || task.status === "running" || now - (task.endedAt ?? 0) < WORKER_WAKE_MS),
       )
       .sort((a, b) => (b.endedAt ?? now) - (a.endedAt ?? now))[0];
     if (!worker) return;
