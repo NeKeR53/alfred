@@ -449,7 +449,9 @@ function Profile({ agent }: { agent: OpenAgent }) {
             // La mission tient en une phrase, sur une ligne.
             onDescriptionChange: (mission: string) =>
               saveCard(card.id, { mission: mission.replace(/\s+/g, " ").trim() }),
-            ...(hue ? { onHueChange: (next: RosterAgent["hue"]) => chooseOnCard(card.id, { hue: next }) } : {}),
+            ...(card.iconUrl
+              ? {}
+              : { onHueChange: (next: RosterAgent["hue"]) => chooseOnCard(card.id, { hue: next }) }),
           }
         : {})}
       {...(gauge ? { gauge } : {})}

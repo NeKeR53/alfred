@@ -342,6 +342,7 @@ export function AgentForm({
       {/* Aperçu : l’agent tel que la pastille le montre. Un logo de marque pas encore cherché garde celui d’avant. */}
       <Stack direction="row" gap={12} align="center">
         <Avatar
+          isAgent
           name={shownName}
           size="lg"
           icon={<AgentIcon id="" icon={icon ?? listIcon} size={20} />}
