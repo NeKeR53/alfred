@@ -118,7 +118,7 @@ export const pill = {
   settings: {
     live: "Conversation à la voix",
     liveDescription:
-      "Appuyez sur le raccourci « Parler en continu », ou choisissez-le dans le menu de l’icône : parlez, Alfred répond à voix haute puis vous réécoute. « C’est bon », Échap ou le raccourci finissent.",
+      "Appuyez sur le raccourci « Parler en continu » : la conversation s’enregistre et se transcrit comme une réunion, et Alfred répond à ce qui lui est dit. « Merci Alfred », « Alfred, arrête » ou le raccourci la finissent. Le son s’efface après 7 jours.",
     liveIdle: "Elle s’arrête si personne ne parle",
     liveBargeIn: "Couper Alfred en parlant, avec un casque",
     liveNotRead: "Les réglages de la conversation à la voix n’ont pas pu être lus",

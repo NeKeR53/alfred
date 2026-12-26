@@ -29,7 +29,7 @@ pub(super) async fn fake_core(state: &Shared, command: &str, args: &Value) -> Op
                 return Some(crate::meetings::start_recording(state, Some(title), None, Vec::new(), open).await);
             }
             CALLS.lock().unwrap().push((command.to_string(), json!({ "title": args["title"], "state": space_of(state) })));
-            crate::pill::activities::meeting_started(state, &id, &title);
+            crate::pill::activities::meeting_started(state, &id, &title, false);
             Some(Ok(json!({ "id": id, "title": title, "status": "recording", "segments": [] })))
         }
         "meetings.record.stop" => {

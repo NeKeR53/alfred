@@ -369,8 +369,8 @@ fn bench_ten_orders() {
     println!("à tort, sur dix ordres : {mistakes:?}");
 }
 
-/// Des mots écrits à la demande reçue par la coquille (`pill:agent`), avec le vrai lecteur : dictée et conversation en
-/// continu, lues d’avance ou non, puis sans Laya (AP-120). Ni micro, ni transcription, ni démarrage de l’agent. À la main,
+/// Des mots écrits à la demande reçue par la coquille (`pill:agent`), avec le vrai lecteur : dictée, avec puis sans Laya
+/// (AP-120). Ni micro, ni transcription, ni démarrage de l’agent. À la main,
 /// en optimisé : `CARGO_PROFILE_TEST_OPT_LEVEL=3`, `--ignored --nocapture`.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
@@ -380,27 +380,17 @@ async fn bench_words_to_agent() {
     let (without, _without) = crate::clients::testing::test_state();
     fit(&with, pastille::ID).unwrap();
     let texts: Vec<String> = wanted(&fixture["test"]).into_iter().filter(|(_, wanted)| wanted != pastille::ALFRED).map(|(text, _)| text).collect();
-    for (name, state, live, ahead) in
-        [("dictée, sans Laya", &without, false, false), ("dictée", &with, false, false), ("en continu", &with, true, false), ("en continu, lue d’avance", &with, true, true)]
-    {
+    for (name, state) in [("dictée, sans Laya", &without), ("dictée", &with)] {
         let (mut times, mut alone) = (Vec::new(), 0);
         for (index, text) in texts.iter().enumerate() {
             // Un mot de plus par passage : la lecture de l’essai d’avant ne sert pas.
-            let text = format!("{text} {}", ["", "stp", "merci", "là"][usize::from(live) + 2 * usize::from(ahead)]).trim().to_string();
-            if ahead {
-                let (state, text) = (state.clone(), text.clone());
-                tokio::task::spawn_blocking(move || read_ahead(&state, pastille::ID, &text).unwrap()).await.unwrap();
-            }
+            let text = text.clone();
             let started = std::time::Instant::now();
             let sending = {
                 let (state, text) = (state.clone(), text.clone());
                 tokio::spawn(async move {
                     let said = Said { words: Some(text.clone()), mockup: None };
-                    if live {
-                        crate::pill::live_send(&state, None, text, None, vec![], said).await.unwrap();
-                    } else {
-                        crate::pill::send(&state, index as u64, None, text, None, vec![], said).await;
-                    }
+                    crate::pill::send(&state, index as u64, None, text, None, vec![], said).await;
                 })
             };
             let request = loop {
@@ -479,4 +469,106 @@ fn laya_reads_the_gestures() {
     assert!(!wrong.iter().any(|line| line.contains("vieille question")), "{wrong:?}");
     assert!(!wrong.iter().any(|line| line.contains(": accord")), "{wrong:?}");
     assert!(done * 10 >= wanted * 7, "{done} sur {wanted}");
+}
+
+/// La décision d’adresse de la conversation (`adresse.rs`) avec le vrai modèle : apprise sur les exemples de départ,
+/// mesurée sur le jeu d’essai, ou sur le fichier `ALFRED_ADRESSE_ESSAI`. Aucun piège ne doit partir seul. Les lectures se
+/// gardent dans `ALFRED_LAYA_CACHE` : une deuxième mesure ne lit que ce qui a changé. À la main (`--ignored`).
+#[test]
+#[ignore]
+fn laya_reads_who_is_spoken_to() {
+    let env = |name: &str| std::path::PathBuf::from(std::env::var(name).unwrap_or_else(|_| panic!("{name} manque")));
+    let asked = adresse::definition().asked();
+    let labels = asked.labels.clone();
+    let cache = std::env::var("ALFRED_LAYA_CACHE").ok().map(std::path::PathBuf::from);
+    let mut kept: HashMap<String, Vec<f32>> =
+        cache.as_ref().and_then(|path| std::fs::read(path).ok()).and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+    let test: Value = match std::env::var("ALFRED_ADRESSE_ESSAI") {
+        Ok(path) => serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap(),
+        Err(_) => serde_json::from_str(include_str!("essai_adresse.json")).unwrap(),
+    };
+    // (choix attendu, langue, phrase)
+    let tried: Vec<(String, String, String)> = test
+        .as_object()
+        .unwrap()
+        .iter()
+        .flat_map(|(choice, languages)| {
+            languages.as_object().unwrap().iter().flat_map(move |(language, texts)| {
+                texts.as_array().unwrap().iter().map(move |text| (choice.clone(), language.clone(), text.as_str().unwrap().to_string()))
+            })
+        })
+        .collect();
+    let starts = adresse::starts();
+    let mut missing: Vec<String> =
+        starts.iter().map(|example| example.text.clone()).chain(tried.iter().map(|(_, _, text)| adresse::as_read(text))).filter(|text| !kept.contains_key(text)).collect();
+    missing.sort();
+    missing.dedup();
+    if !missing.is_empty() {
+        let started = std::time::Instant::now();
+        let mut laya = model::Laya::load(&env("ALFRED_LAYA_GGUF"), &env("ALFRED_LAYA_ENGINE"), std::env::var("ALFRED_LAYA_CPU").is_ok()).unwrap();
+        println!("chargé en {} ms", started.elapsed().as_millis());
+        for text in &missing {
+            // La limite de temps de l’essai : deux minutes de lectures au plus.
+            assert!(started.elapsed() < std::time::Duration::from_secs(100), "trop long : {} phrases à lire", missing.len());
+            kept.insert(text.clone(), laya.read(text, &asked.question()).unwrap().features);
+        }
+        println!("{} lectures en {} ms", missing.len(), started.elapsed().as_millis());
+        if let Some(path) = &cache {
+            std::fs::write(path, serde_json::to_vec(&kept).unwrap()).unwrap();
+        }
+    }
+    let x: Vec<Vec<f32>> = starts.iter().map(|example| kept[&example.text].clone()).collect();
+    let y: Vec<usize> = starts.iter().map(|example| labels.iter().position(|label| *label == example.label).unwrap()).collect();
+    let rest = labels.iter().position(|label| label == "rien");
+    let taught = teach::teach(&labels, &x, &y, &vec![0.3; y.len()], rest).unwrap();
+    println!("validation croisée {:?}", taught.accuracy);
+    let answers: Vec<(usize, f64)> = tried
+        .iter()
+        .map(|(_, _, text)| {
+            let answer = calibrate::route(taught.head.predict(&kept[&adresse::as_read(text)]).unwrap(), None, None, taught.calibration.as_ref());
+            (answer.choice, answer.confidence)
+        })
+        .collect();
+    for threshold in [0.0, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9] {
+        // Par groupe (choix, ou langue) : justes, total, demandes manquées, propositions à tort, départs à tort.
+        let mut groups: std::collections::BTreeMap<String, [usize; 5]> = Default::default();
+        let mut mistakes = Vec::new();
+        for ((wanted, language, text), (choice, confidence)) in tried.iter().zip(&answers) {
+            let choice = (*confidence >= threshold).then(|| adresse::Choice::from_id(&labels[*choice]).unwrap());
+            let said = text.rsplit('\n').next().unwrap();
+            let speaker = if said.starts_with("Autre") { adresse::Speaker::Other } else { adresse::Speaker::User };
+            let said = said.trim_start_matches("Vous : ").trim_start_matches("Autre : ");
+            let action = adresse::act(choice, adresse::calls_alfred(said), speaker, false);
+            use adresse::Action::*;
+            // Une demande de l’utilisateur en direct ou proposée ; une aide en aide ; le reste en rien.
+            let right = match wanted.as_str() {
+                "demande" => matches!(action, Direct | Propose),
+                "aide" => matches!(action, Help),
+                _ => matches!(action, Nothing),
+            };
+            let missed = wanted == "demande" && action == Nothing;
+            let wrong_proposal = wanted != "demande" && action == Propose;
+            let wrong_direct = wanted != "demande" && action == Direct;
+            for key in [format!("choix {wanted}"), format!("langue {language}"), "tout".into()] {
+                let group = groups.entry(key).or_default();
+                group[0] += usize::from(right);
+                group[1] += 1;
+                group[2] += usize::from(missed);
+                group[3] += usize::from(wrong_proposal);
+                group[4] += usize::from(wrong_direct);
+            }
+            if !right {
+                mistakes.push(format!("{text} : {wanted} → {action:?} ({confidence:.2})"));
+            }
+        }
+        println!("seuil {threshold}");
+        for (key, [right, total, missed, proposals, direct]) in &groups {
+            println!("  {key} : {right}/{total} justes, {missed} demandes manquées, {proposals} propositions à tort, {direct} départs à tort");
+        }
+        if threshold == adresse::SURE {
+            for line in mistakes {
+                println!("  · {}", line.replace('\n', " // "));
+            }
+        }
+    }
 }

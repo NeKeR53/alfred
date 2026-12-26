@@ -294,6 +294,7 @@ async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppRes
                 });
                 if let Ok(idx) = added {
                     live::emit(&state, SEGMENT, json!({ "id": id, "segment": { "idx": idx, "startMs": start_ms, "endMs": end_ms, "text": text, "speaker": null } }));
+                    crate::pill::live::heard(&id, start_ms, end_ms, chunk.track.unwrap_or(0), &text);
                 }
             }
             Err(error) => {
@@ -866,11 +867,35 @@ pub(crate) static ONE_RECORDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::co
 
 /// Une réunion qui commence.
 struct NewRecording {
+    kind: Kind,
     id: String,
     title: String,
     model: String,
     participants: Option<u32>,
     people: Vec<String>,
+}
+
+/// Ce qu’on enregistre : une réunion, ou la conversation continue avec Alfred (AP-146).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Meeting,
+    /// Des morceaux courts (la phrase part à son silence, en ms) et un son qui s’efface.
+    Conversation { silence_ms: u32 },
+}
+
+/// Le son d’une conversation finie reste ce temps ; son texte, toujours.
+pub(crate) const SOUND_KEPT_DAYS: i64 = 7;
+
+fn conversation_title() -> String {
+    use chrono::Datelike;
+    const MONTHS: [&str; 12] = [
+        crate::i18n::fr("janvier"), crate::i18n::fr("février"), crate::i18n::fr("mars"), crate::i18n::fr("avril"), crate::i18n::fr("mai"), crate::i18n::fr("juin"),
+        crate::i18n::fr("juillet"), crate::i18n::fr("août"), crate::i18n::fr("septembre"), crate::i18n::fr("octobre"), crate::i18n::fr("novembre"), crate::i18n::fr("décembre"),
+    ];
+    let now = chrono::Local::now();
+    let (day, month, time) = (now.day(), crate::i18n::tr(MONTHS[now.month0() as usize]), now.format("%H:%M"));
+    // Titre gardé tel quel, dans la langue du moment.
+    crate::i18n::tr(&format!("Conversation du {day} {month}, {time}"))
 }
 
 /// Au-delà, le micro ne s’est pas ouvert. Le micro lui-même a 8 s ([`capture`]) ; le reste couvre l’attente d’un autre
@@ -931,6 +956,18 @@ pub(crate) async fn start_recording(
     people: Vec<String>,
     open: impl FnOnce(bool) -> Result<capture::Opened, String> + Send + 'static,
 ) -> AppResult<Value> {
+    start_recording_of(state, Kind::Meeting, title, participants, people, open).await
+}
+
+/// Comme [`start_recording`], pour ce genre d’enregistrement.
+pub(crate) async fn start_recording_of(
+    state: &Arc<AppState>,
+    kind: Kind,
+    title: Option<String>,
+    participants: Option<u32>,
+    people: Vec<String>,
+    open: impl FnOnce(bool) -> Result<capture::Opened, String> + Send + 'static,
+) -> AppResult<Value> {
     // Deux démarrages à la fois (la page et un agent) ouvriraient deux fois le micro.
     static STARTING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let free = || match activity().recording.clone() {
@@ -939,7 +976,10 @@ pub(crate) async fn start_recording(
     };
     check_participants(participants)?;
     free()?;
-    let title = title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| default_title(&crate::i18n::tr("Réunion")));
+    let title = title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| match kind {
+        Kind::Meeting => default_title(&crate::i18n::tr("Réunion")),
+        Kind::Conversation { .. } => conversation_title(),
+    });
     let opening = Opening::new(state, title.trim());
     let prepared = async {
         let starting = STARTING.lock().await;
@@ -967,7 +1007,7 @@ pub(crate) async fn start_recording(
         let state = state.clone();
         async move { local_diarization(&state).await }
     };
-    let new = NewRecording { id: opening.id.clone(), title: title.trim().to_string(), model, participants, people };
+    let new = NewRecording { kind, id: opening.id.clone(), title: title.trim().to_string(), model, participants, people };
     record_opened(state, &settings.language, new, opened, transcriber, voices).await
 }
 
@@ -986,6 +1026,9 @@ async fn record_opened(
     {
         let db = db(state)?;
         store::create(&db, &store::NewMeeting { id: &id, title: &new.title, source: "record", status: "recording", language, model: &new.model })?;
+        if matches!(new.kind, Kind::Conversation { .. }) {
+            store::set_kind(&db, &id, "conversation")?;
+        }
         store::set_participants(&db, &id, new.participants)?;
         store::set_people(&db, &id, &new.people)?;
     }
@@ -1018,8 +1061,12 @@ async fn record_opened(
     let runtime = tokio::runtime::Handle::current();
     let recorder_state = state.clone();
     let recorder_id = id.clone();
+    let cutter = match new.kind {
+        Kind::Meeting => cutter::Cutter::default(),
+        Kind::Conversation { silence_ms } => cutter::Cutter::cutting(chunker::Cutting::conversation(silence_ms)),
+    };
     let recorder = std::thread::Builder::new().name("alfred-meeting-recorder".into()).spawn(move || {
-        let result = record(&recorder_state, &recorder_id, opened, &stop, &sender, &control, settled);
+        let result = record(&recorder_state, &recorder_id, opened, cutter, &stop, &sender, &control, settled);
         drop(sender);
         after_recording(&runtime, recorder_state, recorder_id, result, transcription, Some(voices));
     });
@@ -1033,7 +1080,7 @@ async fn record_opened(
     }
     changed(state, &id);
     // AP-10 : l’enregistrement se voit dans la pastille, avec les niveaux du son, jusqu’à son arrêt.
-    crate::pill::activities::meeting_started(state, &id, &new.title);
+    crate::pill::activities::meeting_started(state, &id, &new.title, new.kind != Kind::Meeting);
     let _ = tokio::time::timeout(KNOWN_WAIT, async { tokio::join!(transcriber_known, system_known) }).await;
     store::get(&*db(state)?, &id)
 }
@@ -1058,6 +1105,8 @@ fn after_recording(
     }
     activity().recording.take_if(|(current, _)| *current == id);
     alfred::ended(&id);
+    keep_sound_until(&state, &id, chrono::Utc::now() + chrono::Duration::days(SOUND_KEPT_DAYS));
+    let conversation = crate::pill::live::recorded(&state, &id);
     let open = crate::pill::activities::meeting_target(&id);
     crate::pill::activities::meeting_ended(&state, &id);
     set_status(&state, &id, "transcribing", None);
@@ -1065,8 +1114,43 @@ fn after_recording(
     crate::blocking::spawn(async move {
         let _ = transcription.await;
         finish(state.clone(), id.clone(), voices).await;
-        tell_ready(&state, &id, open);
+        // La conversation a déjà sa carte de fin.
+        if !conversation {
+            tell_ready(&state, &id, open);
+        }
     })
+}
+
+/// Une conversation : son son s’efface à `until`. Une réunion n’est pas touchée (la requête ne lit que les conversations).
+fn keep_sound_until(state: &AppState, id: &str, until: chrono::DateTime<chrono::Utc>) {
+    if let Ok(db) = db(state) {
+        let _ = store::set_audio_until(&db, id, &until.to_rfc3339());
+    }
+}
+
+/// Efface le son des conversations finies depuis plus de [`SOUND_KEPT_DAYS`] jours à `now`. Le texte et les voix gardées
+/// restent. Rend leur nombre.
+pub(crate) fn erase_old_sound(state: &AppState, now: chrono::DateTime<chrono::Utc>) -> AppResult<usize> {
+    let conversations = store::conversations_with_sound(&*db(state)?)?;
+    let mut erased = 0;
+    for (id, created, duration_ms, until) in conversations {
+        // Fermé pendant l’enregistrement : la date se compte depuis la fin, lue dans la base.
+        let until = until.and_then(|text| chrono::DateTime::parse_from_rfc3339(&text).ok()).map(|at| at.with_timezone(&chrono::Utc)).or_else(|| {
+            let started = chrono::DateTime::parse_from_rfc3339(&created).ok()?.with_timezone(&chrono::Utc);
+            Some(started + chrono::Duration::milliseconds(duration_ms) + chrono::Duration::days(SOUND_KEPT_DAYS))
+        });
+        if !until.is_some_and(|until| until <= now) || activity().busy.contains_key(&id) {
+            continue;
+        }
+        let folder = dir(state, &id);
+        let files = [folder.join("audio.wav"), folder.join("tracks.wav")];
+        if files.iter().any(|file| file.exists()) {
+            files.iter().for_each(|file| crate::best_effort::remove_file(file));
+            erased += 1;
+            changed(state, &id);
+        }
+    }
+    Ok(erased)
 }
 
 /// Les deux pistes, entrelacées : micro à gauche, son du système à droite.
@@ -1079,6 +1163,7 @@ fn record(
     state: &AppState,
     id: &str,
     mut opened: capture::Opened,
+    mut cutter: cutter::Cutter,
     stop: &AtomicBool,
     chunks: &mpsc::UnboundedSender<Item>,
     control: &alfred::Control,
@@ -1089,7 +1174,6 @@ fn record(
     // Le micro sans l’écho des haut-parleurs, et le son du système au même instant, un peu en retard sur le mélange.
     let mut echo = echo::Echo::default();
     let (mut clean, mut far) = (Vec::new(), Vec::new());
-    let mut cutter = cutter::Cutter::default();
     let mut total = 0u64;
     let mut last_flush = Instant::now();
     let mut last_reported_error = 0;
@@ -1412,7 +1496,7 @@ fn list(state: &AppState) -> AppResult<Value> {
         .collect::<Vec<_>>()))
 }
 
-fn delete(state: &AppState, id: &str) -> AppResult<Value> {
+pub(crate) fn delete(state: &AppState, id: &str) -> AppResult<Value> {
     valid_id(id)?;
     if activity().recording.as_ref().is_some_and(|(current, _)| current == id) {
         return Err(AppError::new("Arrêtez l’enregistrement avant de supprimer la réunion."));
@@ -2089,6 +2173,16 @@ pub fn start(state: Arc<AppState>) {
         })
         .await;
         tokio::time::sleep(PRINTS_AFTER_START).await;
+        let sounds = state.clone();
+        crate::blocking::spawn(async move {
+            loop {
+                let state = sounds.clone();
+                if let Ok(Err(error)) = tokio::task::spawn_blocking(move || erase_old_sound(&state, chrono::Utc::now())).await {
+                    log::warn!("Son des conversations non effacé, nouvel essai demain ({})", error.message);
+                }
+                tokio::time::sleep(Duration::from_secs(24 * 3600)).await;
+            }
+        });
         let state3 = state.clone();
         let erased = tokio::task::spawn_blocking(move || identity::erase_old_prints(&*db(&state3)?)).await;
         match erased {

@@ -115,7 +115,7 @@ export const pill = {
   settings: {
     live: "Voice conversation",
     liveDescription:
-      "Press the “Talk continuously” shortcut, or choose it in the icon menu: speak, Alfred answers aloud then listens again. “That’s all”, Esc or the shortcut end it.",
+      "Press the “Talk continuously” shortcut: the conversation is recorded and transcribed like a meeting, and Alfred answers what is said to him. “Thank you Alfred”, “Alfred, stop” or the shortcut end it. The sound is erased after 7 days.",
     liveIdle: "It stops if nobody speaks",
     liveBargeIn: "Interrupt Alfred by speaking, with headphones",
     liveNotRead: "The voice conversation settings could not be read",

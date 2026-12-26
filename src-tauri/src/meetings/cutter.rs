@@ -7,7 +7,7 @@
 use tokio::sync::oneshot;
 
 use super::alfred::Item;
-use super::chunker::{Chunk, Chunker};
+use super::chunker::{Chunk, Chunker, Cutting};
 
 /// Une coupe demandée : l’instant (échantillons), et qui prévenir quand ce qui précède est transcrit.
 struct Cut {
@@ -26,6 +26,11 @@ pub struct Cutter {
 }
 
 impl Cutter {
+    /// Les deux pistes découpées ainsi.
+    pub fn cutting(cutting: Cutting) -> Self {
+        Self { tracks: [Chunker::cutting(cutting), Chunker::cutting(cutting)], ..Self::default() }
+    }
+
     /// Coupe les deux pistes dès qu’elles ont reçu `at` échantillons ; `done` est prévenu après leur transcription.
     pub fn cut_at(&mut self, at: u64, done: Option<oneshot::Sender<()>>) {
         self.cuts.push(Cut { at, done });

@@ -631,73 +631,44 @@ fait perdre du temps et peut dire à voix haute ce qui ne devait que se montrer.
 
 ### AP-12. Conversation vocale continue
 
-Demande (2026-12-20) : parler à Alfred comme à quelqu’un, sans tenir de touche. On lance la conversation, on parle,
-Alfred répond à voix haute, puis il réécoute, jusqu’à ce qu’on dise que c’est fini.
+Demande (2026-12-20) : parler à Alfred sans tenir de touche. **Remplacée par AP-146 (2026-12-26).** La boucle « on
+parle, Alfred répond, il réécoute » n’existe plus : la conversation s’enregistre comme une réunion. Restent d’AP-12 le
+raccourci (Alt+Maj+C), « Parler en continu » dans le menu de l’icône, les commandes `pill.live.*` et ses réglages.
 
-Avant : une demande dite partait seulement pendant que le raccourci restait enfoncé. Après la réponse, il fallait
-appuyer de nouveau.
+### AP-146. La conversation continue, comme une réunion
 
-- Lancement : son raccourci (Alt+Maj+C, AP-71), ou « Parler en continu » dans le menu de l’icône.
-- Fin de phrase : un silence de 900 ms par défaut, détecté par le cœur. La phrase part sans touche, par l’aiguilleur
-  (AP-120) : à l’agent dont il est sûr, sinon à Alfred, dans la conversation « Pastille ».
-- Alfred répond à voix haute, en disant seulement l’utile (AP-11), puis la pastille réécoute.
-- Couper Alfred en parlant : seulement quand la sortie est un casque (voir les limites).
-- Fin : « c’est bon », « merci Alfred », « that’s all », « thank you »… (fr, en, de, es, it, cinq mots au plus),
-  Échap, le raccourci, « Terminer » dans la pastille, ou 30 s sans parole.
-- L’état reste visible dans la pastille : écoute (niveaux du micro), réflexion (la phrase entendue), voix (la phrase
-  dite, avec « Arrêter la voix »). « Terminer » reste présent à chaque étape. La conversation est une activité du
-  registre (AP-10), « Conversation à la voix ».
-- Rien n’est enregistré hors de la conversation : le son reste en mémoire, le temps de la transcription.
-- Réglages › Voix › Vous parlez, « Conversation à la voix » : fin d’une phrase (600 à 1 600 ms), arrêt sans parole
-  (15 s à 2 min, ou jamais), couper Alfred en parlant.
+Demande (2026-12-26) : en conversation continue, enregistrer et transcrire comme une réunion. Un Laya pré-entraîné dit
+si chaque phrase est pour Alfred. « Alfred fait ça » est pour lui. Parfois Alfred aide de lui-même.
 
-Raison : la dictée maintenue convient à une demande. Un échange de plusieurs tours demande les mains libres, et
-chaque tour doit repartir seul.
+Règles :
 
-**Réalisé (2026-12-20).**
+- La conversation est une réunion de genre `conversation`. Le découpeur coupe après 700 ms de silence (dès 600 ms de
+  voix). Le son s’efface 7 jours après la fin ; le texte et les voix gardées restent. « Tout effacer » efface tout.
+- Fin : « merci Alfred » ou « Alfred, arrête » dit seul (cinq langues), le raccourci ou « Terminer ». « Merci »,
+  « stop », « c’est bon » ne finissent rien. Échap reste à l’application active.
+- Décision `conversation/adresse` : `demande`, `aide`, `rien`. Une demande de l’utilisateur avec « Alfred », ou dans les
+  20 s après une réponse, part comme une dictée. Sans le nom, ou d’une autre personne : Oui / Non. Une aide possible :
+  une recherche à la fois (`alfred conversation_help`), rien vers l’extérieur sans Oui.
+- Sans modèle sûr (absent, froid, lent, en panne) : seul « Alfred, … » en tête, dit par l’utilisateur, part.
+- Qui parle : en visio, le micro est l’utilisateur et le son du système les autres. Dans une pièce, chaque phrase de plus
+  d’une seconde se compare à la voix gardée au nom de la session (ou « moi »).
+- Seul, Alfred répond à voix haute. À plusieurs, tout se montre.
+- Apprentissage : un Oui / Non, ou « je ne te parlais pas » juste après. Seulement les phrases de l’utilisateur.
 
-- socle-ui 3.17.0 (D-694, `/design propose`) : état `speaking` de `FloatingPill` (barres d’accent, « Réponse à voix
-  haute »), et actions possibles pendant `listening` et `thinking`.
-- Fin de phrase : `src-tauri/src/voice/vad.rs`. Énergie par trames de 20 ms et bruit de fond appris (10 trames de
-  calibration). Trois trames au-dessus du seuil ouvrent une phrase. 300 ms sont gardées avant et 200 ms après. Une
-  phrase dure au moins 250 ms et au plus 30 s. Le silence de fin et le délai d’arrêt viennent des réglages.
-- Écoute continue : `VoiceEngine::open_stream` (`voice/engine.rs`) ouvre le micro sans couper la voix. Il coupe une
-  dictée en cours. `voice::stream_open` reprend la règle du propriétaire du micro de la dictée.
-- Boucle : `src-tauri/src/pill/live.rs`, `converse` (écoute, transcription, agent, voix, réécoute), testée en temps
-  virtuel par un faux `Io`. L’agent reçoit la phrase par `pill::live_request` : la route de la pastille, puis
-  `ask_agent` (extrait de `send`) avec la consigne de la demande vocale (AP-11). La voix passe par
-  `reply::say_live`, qui prévient au début de la voix.
-- Latence mesurée à chaque tour (`Latency` : transcription, réponse, début de la voix après la fin de la phrase),
-  écrite au journal et rendue par `pill.live.state`.
-- Raccourci (`pill/shortcut.rs`) : un second appui la termine (AP-71). Échap est pris en raccourci global pendant la conversation, puis rendu.
-- Sortie casque (`voice/output.rs`) : sous macOS, transport Bluetooth ou source « casque » (CoreAudio). Partout ailleurs,
-  le nom et le type donnés par cpal.
-- Menu de l’icône (`background.rs`) : « Parler en continu ». Activité `Owner::Live` : son arrêt termine la
-  conversation.
-- Coquille : phase `live` de la pastille (`src/features/pill/PillWindow.tsx`, `api.ts`, `store.ts`), commandes
-  `pill.live.start|stop|silence|state|settings|setSettings`. Réglages dans `BackgroundSettings.tsx`, avec la dernière
-  valeur connue et un encart en cas de panne. Textes dans les cinq langues (coquille et cœur).
-- Tests Rust (`pill::live`, `voice::vad`, `voice::output`, `voice::engine`, `pill::shortcut`) : tour complet avec la
-  latence (≈ 300, 1 500 et 1 750 ms dans le scénario), coupure au casque, pas d’auto-coupure sans casque, coupure
-  éteinte, arrêt après 30 s, 15 s ou jamais, arrêt à chaque étape, micro muet, agent en panne, transcription vide,
-  réponse sans voix, formules de fin, bornes des réglages, détection de la fin de phrase, double appui. Vitest :
-  pastille (étapes, « Arrêter la voix », « Terminer », Échap, cœur qui ne répond jamais, arrêt refusé), réglages
-  (lecture, écriture, panne, cœur muet).
-- Essai dans Chrome AI avec le faux cœur : écoute, réflexion, voix, réécoute, « Arrêter la voix », « Terminer », Échap,
-  cœur muet. Chaque étape s’affiche 5 à 15 ms après l’événement du cœur, processeur ralenti 4 fois compris. Avec les
-  délais simulés (transcription 300 ms, agent 1,2 s), la voix s’affiche 1 513 ms après la fin de la phrase, et
-  1 515 ms avec le processeur ralenti : la pastille ajoute moins de 15 ms.
+Pour la page Réunions : `meetings.get` et `meetings.list` rendent `kind` (`reunion` ou `conversation`) et `audioUntil`
+(date d’effacement du son). Chaque passage peut porter `ask` : `{ "agent": "Alfred", "state": … }`, avec `entrusted`
+(confié), `accepted` (proposition acceptée), `ignored` (proposition ignorée) ou `answered` (répondu).
 
-**Limites (AP-12).**
+Code : `pill/live.rs` (logique derrière le trait `World`), `learned/adresse.rs`, `meetings/` (genre, découpe, effacement).
 
-- Pas d’annulation d’écho : cpal n’offre pas le traitement de la voix, et la voix sort par un autre chemin. Couper
-  Alfred en parlant ne marche donc qu’au casque. Une enceinte Bluetooth passe aussi pour un casque.
-- Échap est pris pour tout le système pendant la conversation.
-- Le menu de l’icône ne montre pas que la conversation est en cours.
-- La phrase est dite à la fin du tour de l’agent (AP-11). Le réglage « Lire les réponses aux demandes dictées » ne
-  s’applique pas : la conversation parle toujours, si la voix est active.
-- Pas de transcription en direct pendant l’écoute. L’aperçu et l’annulation de la dictée ne sont pas montrés.
-- Non vérifié : un vrai micro, un vrai écho, la vraie voix, la vraie application, Windows.
+Mesures Laya : MESURES_LAYA
+
+Limites :
+
+- Sans modèle d’empreinte installé, tout compte pour une seule voix dans une pièce : Alfred parle à voix haute.
+- La voix de l’utilisateur se reconnaît seulement si elle est gardée sous son nom de session ou « moi ».
+- Couper Alfred en parlant ne marche qu’au casque.
+- Non vérifié : un vrai micro, la vraie voix, la vraie application, Windows.
 
 ### AP-13. Alfred répond en réunion
 

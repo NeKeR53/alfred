@@ -115,7 +115,7 @@ export const pill = {
   settings: {
     live: "Sprachgespräch",
     liveDescription:
-      "Drücken Sie das Tastenkürzel „Fortlaufend sprechen“ oder wählen Sie es im Symbolmenü: Sprechen Sie, Alfred antwortet laut und hört dann wieder zu. „Das ist alles“, Esc oder das Tastenkürzel beenden.",
+      "Drücken Sie das Tastenkürzel „Fortlaufend sprechen“: Das Gespräch wird wie eine Besprechung aufgenommen und transkribiert, und Alfred antwortet auf das, was an ihn gerichtet ist. „Danke Alfred“, „Alfred, stopp“ oder das Tastenkürzel beenden es. Der Ton wird nach 7 Tagen gelöscht.",
     liveIdle: "Es endet, wenn niemand spricht",
     liveBargeIn: "Alfred durch Sprechen unterbrechen, mit Kopfhörer",
     liveNotRead: "Die Einstellungen des Sprachgesprächs konnten nicht gelesen werden",

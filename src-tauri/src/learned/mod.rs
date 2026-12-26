@@ -19,6 +19,7 @@
 //!   décision s’abstient (`review`).
 //! - **Plus tard** : une décision déclarée par un module ou créée par un agent (`Owner`), structure seulement.
 
+pub mod adresse;
 pub mod calibrate;
 pub mod depart;
 pub mod gestes;
@@ -34,8 +35,7 @@ mod tests_pastille;
 #[cfg(test)]
 mod tests_golden;
 
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -89,7 +89,7 @@ impl Definition {
 
 /// Toutes les décisions apprises de l’espace.
 pub fn definitions(state: &AppState) -> AppResult<Vec<Definition>> {
-    Ok(vec![pastille::definition(state)?, gestes::definition()])
+    Ok(vec![pastille::definition(state)?, gestes::definition(), adresse::definition()])
 }
 
 pub fn definition(state: &AppState, id: &str) -> AppResult<Definition> {
@@ -99,6 +99,9 @@ pub fn definition(state: &AppState, id: &str) -> AppResult<Definition> {
     if id == gestes::ID {
         return Ok(gestes::definition());
     }
+    if id == adresse::ID {
+        return Ok(adresse::definition());
+    }
     Err(AppError::new(format!("Aucune décision apprise « {id} » : `alfred learned_decisions` les liste.")))
 }
 
@@ -106,10 +109,13 @@ pub(crate) fn store(state: &AppState, id: &str) -> AppResult<Store> {
     Store::open(&state.space()?.root, id)
 }
 
-/// Les exemples de départ d’une décision : ceux de l’aiguilleur (`depart.rs`), ceux des gestes de la voix (`gestes.rs`).
+/// Les exemples de départ d’une décision : ceux de l’aiguilleur (`depart.rs`), ceux des gestes de la voix (`gestes.rs`) et de la conversation (`adresse.rs`).
 fn starts(state: &AppState, id: &str) -> AppResult<Vec<Example>> {
     if id == gestes::ID {
         return Ok(gestes::starts());
+    }
+    if id == adresse::ID {
+        return Ok(adresse::starts());
     }
     if id != pastille::ID {
         return Ok(Vec::new());
@@ -278,7 +284,7 @@ pub fn refresh_all(state: &Arc<AppState>) {
     let state = state.clone();
     crate::blocking::spawn(async move {
         let _ = tokio::task::spawn_blocking(move || {
-            for id in [pastille::ID, gestes::ID] {
+            for id in [pastille::ID, gestes::ID, adresse::ID] {
                 let _ = refresh(&state, id);
             }
         })
@@ -292,68 +298,6 @@ pub fn ready(state: &Arc<AppState>) {
     model::ensure(state);
     model::preload(state);
     refresh_all(state);
-}
-
-/// Lectures faites d’avance, par décision : (clé de lecture, traits, durée). Le verrou tient pendant une lecture : qui
-/// demande les mêmes mots pendant qu’ils se lisent reçoit ce résultat, au lieu de les relire.
-type Ahead = Arc<Mutex<VecDeque<(String, Kept, u64)>>>;
-
-/// Lectures d’avance gardées par décision.
-const AHEAD: usize = 4;
-
-fn ahead_of(memory_key: String) -> Ahead {
-    static READ: OnceLock<Mutex<HashMap<String, Ahead>>> = OnceLock::new();
-    READ.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(memory_key).or_default().clone()
-}
-
-/// Lit `text`, ou rend sa lecture d’avance. `keep` : garde la lecture pour la demande qui vient.
-fn read_once(state: &AppState, id: &str, asked: &Asked, key: &str, text: &str, keep: bool) -> AppResult<(Kept, u64)> {
-    let ahead = ahead_of(memory_key(state, id)?);
-    let mut ahead = ahead.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some((_, kept, ms)) = ahead.iter().find(|(known, ..)| known == key) {
-        return Ok((kept.clone(), *ms));
-    }
-    let read = model::read(state, text, &asked.question())?;
-    let kept = Kept { features: read.features, engine: read.engine };
-    if keep {
-        ahead.push_back((key.to_string(), kept.clone(), read.ms));
-        if ahead.len() > AHEAD {
-            ahead.pop_front();
-        }
-    }
-    Ok((kept, read.ms))
-}
-
-/// La question que lit le modèle pour `id` : celle de la tête apprise si les choix n’ont pas changé, sinon celle du moment.
-fn asked_now(state: &AppState, id: &str) -> AppResult<Asked> {
-    let current = definition(state, id)?.asked();
-    Ok(trained(state, id)?.filter(|trained| trained.asked.labels == current.labels).map_or(current, |trained| trained.asked.clone()))
-}
-
-/// Lit `text` d’avance pour la décision `id`. Bloquant. Ne décide, ne compte et n’apprend rien.
-fn read_ahead(state: &AppState, id: &str, text: &str) -> AppResult<()> {
-    let text = text.trim();
-    let asked = asked_now(state, id)?;
-    let key = store::read_key(&asked, text);
-    if kept_read(state, id, &key)?.is_none() {
-        read_once(state, id, &asked, &key, text, true)?;
-    }
-    Ok(())
-}
-
-/// L’utilisateur se tait : ses mots sont sans doute complets. Ils se lisent pendant que la fin de la phrase se confirme ;
-/// si ce sont eux qui partent, la décision est déjà prête. Une lecture d’avance à la fois, jamais sur un modèle froid.
-pub fn ahead(state: &Arc<AppState>, ids: &'static [&'static str], text: &str) {
-    static READING: AtomicBool = AtomicBool::new(false);
-    if text.trim().is_empty() || text.chars().count() > MAX_TEXT || !model::warm() || READING.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    let (state, text) = (state.clone(), text.to_string());
-    crate::blocking::spawn(async move {
-        // Une panne se dira à la vraie lecture.
-        let _ = tokio::task::spawn_blocking(move || ids.iter().try_for_each(|id| read_ahead(&state, id, &text))).await;
-        READING.store(false, Ordering::Release);
-    });
 }
 
 /// Attente maximale de la pastille pour une décision. Un tour d’agent prend plusieurs secondes : un ordinateur sans carte
@@ -457,7 +401,8 @@ pub fn decide(state: &AppState, id: &str, text: &str) -> AppResult<Decided> {
     let kept = match kept_read(state, id, &key)? {
         Some(kept) => kept,
         None => {
-            let (kept, ms) = read_once(state, id, &asked, &key, text, false)?;
+            let read = model::read(state, text, &asked.question())?;
+            let (kept, ms) = (Kept { features: read.features, engine: read.engine }, read.ms);
             if asked == current {
                 // Gardée pour l’apprentissage : la même demande ne sera pas relue.
                 keep_read(state, id, key, kept.clone())?;

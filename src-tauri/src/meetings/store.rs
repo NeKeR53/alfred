@@ -47,6 +47,16 @@ pub fn migrate(db: &Connection) -> AppResult<()> {
     if !has_source {
         db.execute_batch("ALTER TABLE meeting_voices ADD COLUMN source_meeting TEXT; ALTER TABLE meeting_voices ADD COLUMN source_speaker INTEGER;")?;
     }
+    // Une conversation continue (AP-146) est une réunion d’un genre à part ; son son s’efface après `audio_until`.
+    let has_kind: bool = db.query_row("SELECT COUNT(*) FROM pragma_table_info('meetings') WHERE name = 'kind'", [], |row| row.get::<_, i64>(0))? > 0;
+    if !has_kind {
+        db.execute_batch("ALTER TABLE meetings ADD COLUMN kind TEXT NOT NULL DEFAULT 'reunion'; ALTER TABLE meetings ADD COLUMN audio_until TEXT;")?;
+    }
+    // Ce qu’un passage a demandé à Alfred, en JSON (`{agent, state}`).
+    let has_ask: bool = db.query_row("SELECT COUNT(*) FROM pragma_table_info('meeting_segments') WHERE name = 'ask'", [], |row| row.get::<_, i64>(0))? > 0;
+    if !has_ask {
+        db.execute_batch("ALTER TABLE meeting_segments ADD COLUMN ask TEXT")?;
+    }
     super::identity::migrate(db)
 }
 
@@ -98,6 +108,31 @@ pub struct NewMeeting<'a> {
     pub status: &'a str,
     pub language: &'a str,
     pub model: &'a str,
+}
+
+/// Le genre d’une réunion : `reunion` ou `conversation`.
+pub fn set_kind(db: &Connection, id: &str, kind: &str) -> AppResult<()> {
+    db.execute("UPDATE meetings SET kind = ?2 WHERE id = ?1", params![id, kind])?;
+    Ok(())
+}
+
+pub fn set_audio_until(db: &Connection, id: &str, until: &str) -> AppResult<()> {
+    db.execute("UPDATE meetings SET audio_until = ?2 WHERE id = ?1", params![id, until])?;
+    Ok(())
+}
+
+/// Les conversations finies : (identifiant, début, durée en ms, date d’effacement du son).
+pub fn conversations_with_sound(db: &Connection) -> AppResult<Vec<(String, String, i64, Option<String>)>> {
+    let mut statement = db.prepare("SELECT id, created_at, duration_ms, audio_until FROM meetings WHERE kind = 'conversation' AND status != 'recording'")?;
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?.collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+/// Note ce qu’un passage a demandé à Alfred : le passage qui commence là.
+pub fn set_ask(db: &Connection, meeting: &str, start_ms: u64, agent: &str, state: &str) -> AppResult<()> {
+    let ask = json!({ "agent": agent, "state": state }).to_string();
+    db.execute("UPDATE meeting_segments SET ask = ?3 WHERE meeting = ?1 AND start_ms = ?2 AND (speaker IS NULL OR speaker >= 0)", params![meeting, start_ms as i64, ask])?;
+    Ok(())
 }
 
 pub fn create(db: &Connection, meeting: &NewMeeting<'_>) -> AppResult<()> {
@@ -175,14 +210,18 @@ pub fn add_alfred_segment(db: &Connection, meeting: &str, start_ms: u64, end_ms:
 
 pub fn segments(db: &Connection, meeting: &str) -> AppResult<Vec<Value>> {
     let mut statement = db.prepare(
-        "SELECT idx, start_ms, end_ms, text, speaker FROM meeting_segments WHERE meeting = ?1 ORDER BY idx",
+        "SELECT idx, start_ms, end_ms, text, speaker, ask FROM meeting_segments WHERE meeting = ?1 ORDER BY idx",
     )?;
     let rows = statement
         .query_map(params![meeting], |row| {
-            Ok(json!({
+            let mut segment = json!({
                 "idx": row.get::<_, i64>(0)?, "startMs": row.get::<_, i64>(1)?, "endMs": row.get::<_, i64>(2)?,
                 "text": row.get::<_, String>(3)?, "speaker": row.get::<_, Option<i64>>(4)?,
-            }))
+            });
+            if let Some(ask) = row.get::<_, Option<String>>(5)?.and_then(|text| serde_json::from_str::<Value>(&text).ok()) {
+                segment["ask"] = ask;
+            }
+            Ok(segment)
         })?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
@@ -248,10 +287,10 @@ pub fn split_segment(db: &mut Connection, meeting: &str, idx: i64, parts: &[(u64
     }
     let shift = parts.len() as i64 - 1;
     let tx = db.transaction()?;
-    let kept: Option<(Option<i64>, Option<i64>)> = tx
-        .query_row("SELECT speaker, track FROM meeting_segments WHERE meeting = ?1 AND idx = ?2", params![meeting, idx], |row| Ok((row.get(0)?, row.get(1)?)))
+    let kept: Option<(Option<i64>, Option<i64>, Option<String>)> = tx
+        .query_row("SELECT speaker, track, ask FROM meeting_segments WHERE meeting = ?1 AND idx = ?2", params![meeting, idx], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
         .optional()?;
-    let Some((speaker, track)) = kept else { return Err(AppError::new("Ce passage n’existe plus.")) };
+    let Some((speaker, track, ask)) = kept else { return Err(AppError::new("Ce passage n’existe plus.")) };
     // En deux temps, par des numéros négatifs : la clé (réunion, numéro) reste unique à chaque ligne modifiée.
     tx.execute("UPDATE meeting_segments SET idx = -(idx + ?3) - 1 WHERE meeting = ?1 AND idx > ?2", params![meeting, idx, shift])?;
     tx.execute("UPDATE meeting_segments SET idx = -idx - 1 WHERE meeting = ?1 AND idx < 0", params![meeting])?;
@@ -264,8 +303,8 @@ pub fn split_segment(db: &mut Connection, meeting: &str, idx: i64, parts: &[(u64
     for (i, (start, end, text)) in parts.iter().enumerate() {
         let at = idx + i as i64;
         tx.execute(
-            "INSERT INTO meeting_segments (meeting, idx, start_ms, end_ms, text, speaker, track) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![meeting, at, *start as i64, *end as i64, text, speaker, track],
+            "INSERT INTO meeting_segments (meeting, idx, start_ms, end_ms, text, speaker, track, ask) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![meeting, at, *start as i64, *end as i64, text, speaker, track, ask.as_ref().filter(|_| i == 0)],
         )?;
         tx.execute("INSERT INTO meeting_search (meeting, kind, ref, text) VALUES (?1, 'segment', ?2, ?3)", params![meeting, at, text])?;
     }
@@ -416,12 +455,13 @@ fn meeting_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
         "segments": row.get::<_, i64>(11)?, "speakers": row.get::<_, i64>(12)?,
         "participants": row.get::<_, Option<i64>>(13)?,
         "people": people_of(row.get::<_, Option<String>>(14)?),
+        "kind": row.get::<_, String>(15)?, "audioUntil": row.get::<_, Option<String>>(16)?,
     }))
 }
 
 const SELECT: &str = "SELECT id, title, created_at, source, status, error, notice, duration_ms, language, diarized, summary,
     (SELECT COUNT(*) FROM meeting_segments s WHERE s.meeting = m.id),
-    (SELECT COUNT(*) FROM meeting_speakers p WHERE p.meeting = m.id), participants, people FROM meetings m";
+    (SELECT COUNT(*) FROM meeting_speakers p WHERE p.meeting = m.id), participants, people, kind, audio_until FROM meetings m";
 
 pub fn list(db: &Connection) -> AppResult<Vec<Value>> {
     let mut statement = db.prepare(&format!("{SELECT} ORDER BY created_at DESC, rowid DESC"))?;

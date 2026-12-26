@@ -1189,6 +1189,8 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         list.push(crate::voice::reply::tool());
         // Réponse préparée pour une question posée en réunion (AP-13).
         list.push(crate::pill::meeting::tool());
+        // Aide trouvée pendant la conversation continue (AP-146).
+        list.push(crate::pill::live::tool());
         // Activités en arrière-plan dans la pastille (AP-10), créées à la volée par l’agent.
         list.extend(crate::pill::activities::tools());
     }
@@ -1746,6 +1748,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         "pill_gesture" => crate::pill::lessons::agent_tool(state, conversation, args).await,
         "say" => crate::voice::reply::agent_tool(conversation, args),
         "meeting_reply" => crate::pill::meeting::agent_tool(conversation, args),
+        "conversation_help" => crate::pill::live::agent_tool(conversation, args),
         "activity_start" | "activity_update" | "activity_end" => {
             let agent_id = crate::agent_roster::agent_of(state, conversation);
             let source = crate::agent_roster::find(state, &agent_id)

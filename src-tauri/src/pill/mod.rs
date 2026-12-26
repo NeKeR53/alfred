@@ -157,8 +157,9 @@ pub enum Phase {
         #[serde(skip_serializing_if = "Option::is_none")]
         conversation: Option<String>,
     },
-    /// Conversation vocale continue (AP-12) : écoute, réflexion (avec ce qui a été entendu) ou voix (avec ce qui est
-    /// dit).
+    /// La carte de la conversation vocale d’avant AP-146. La conversation est désormais un enregistrement : la phase
+    /// ne se pose plus, et reste le temps que les cartes de la pastille la lisent.
+    #[allow(dead_code)]
     Live {
         stage: live::Stage,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -630,10 +631,9 @@ impl Pill {
         self.took && self.thinks()
     }
 
-    /// Alfred prend la demande, que Laya n’a confiée à personne. `live` : dite dans la conversation en continu. `true` :
-    /// ce que montre la pastille change.
-    fn takes(&mut self, generation: u64, live: bool) -> bool {
-        let current = if live { matches!(self.phase, Phase::Live { .. }) } else { self.phase == Phase::Thinking };
+    /// Alfred prend la demande, que Laya n’a confiée à personne. `true` : ce que montre la pastille change.
+    fn takes(&mut self, generation: u64) -> bool {
+        let current = self.phase == Phase::Thinking;
         if !current || !self.waits_for(generation) || self.took {
             return false;
         }
@@ -1675,8 +1675,8 @@ fn shortcut_text(pill: &Pill) -> String {
     shortcut::wanted(pill.dictated_by)
 }
 
-/// Pendant la dictée mains libres (AP-34), Échap est pris pour tout le système ; la conversation vocale et la réponse
-/// en réunion le tiennent elles-mêmes.
+/// Pendant la dictée mains libres (AP-34), Échap est pris pour tout le système ; la réponse en réunion le tient
+/// elle-même. La conversation continue ne le prend jamais : il reste à l’application active.
 fn sync_escape(hands_free: bool) {
     static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if HELD.swap(hands_free, std::sync::atomic::Ordering::Relaxed) == hands_free {
@@ -1684,15 +1684,15 @@ fn sync_escape(hands_free: bool) {
     }
     if hands_free {
         shortcut::escape(true);
-    } else if !live::active() && !meeting::active() {
+    } else if !meeting::active() {
         shortcut::escape(false);
     }
 }
 
-/// La conversation vocale ou la réponse en réunion est finie : Échap revient au système, sauf si l’autre, ou une dictée
-/// mains libres commencée entre-temps, le tient.
+/// La réponse en réunion est finie : Échap revient au système, sauf si une dictée mains libres commencée entre-temps
+/// le tient.
 fn free_escape() {
-    if !pill().is_hands_free() && !live::active() && !meeting::active() {
+    if !pill().is_hands_free() && !meeting::active() {
         shortcut::escape(false);
     }
 }
@@ -2120,9 +2120,10 @@ pub fn on_shortcut(slot: shortcut::Slot, pressed: bool) {
     }
 }
 
-/// Finit la réponse en réunion (AP-13) ou la conversation vocale (AP-12), si l’une tourne.
+/// Finit la réponse en réunion (AP-13), si elle tourne. La conversation continue est un enregistrement : dicter ou
+/// écrire ne la finit pas.
 fn stop_running() -> bool {
-    meeting::stop() || live::stop()
+    meeting::stop()
 }
 
 /// Les raccourcis qui dictent (AP-2, AP-34, AP-71) : maintenu, relâcher envoie ; un appui court ouvre le micro, un second
@@ -2172,10 +2173,10 @@ fn on_talk(state: &Arc<AppState>, slot: shortcut::Slot, pressed: bool) {
     }
 }
 
-/// La conversation vocale et la réponse en réunion rendent le micro et la voix en quelques instants.
+/// La réponse en réunion rend le micro et la voix en quelques instants.
 async fn wait_until_free() {
     let asked = std::time::Instant::now();
-    while (live::active() || meeting::active()) && asked.elapsed() < FREE_AFTER {
+    while meeting::active() && asked.elapsed() < FREE_AFTER {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
@@ -2310,21 +2311,6 @@ fn prepare_to_hear(state: &Arc<AppState>) {
     crate::module_semantic::warm(state);
 }
 
-/// L’utilisateur vient de se taire : Laya lit ses mots avant même que la phrase soit finie, pour les décisions qu’ils
-/// demanderont (AP-120).
-fn read_ahead(state: &Arc<AppState>, text: &str) {
-    use crate::learned::{gestes, pastille};
-    let ids: &'static [&'static str] = {
-        let pill = pill();
-        match pill.screen().filter(|_| gestures::is_short(text)) {
-            Some(screen) if pill.is_old(&screen) => &[gestes::ID, pastille::ID],
-            Some(_) => &[gestes::ID],
-            None => &[pastille::ID],
-        }
-    };
-    crate::learned::ahead(state, ids, text);
-}
-
 /// La pastille s’ouvre en saisie au clavier ; la voix d’Alfred et le micro se ferment.
 fn write(state: &Arc<AppState>) {
     prepare_to_hear(state);
@@ -2442,10 +2428,8 @@ async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str,
     }
 }
 
-/// Échap pris pour tout le système (AP-12, AP-13, AP-34) : la conversation vocale, la réponse en réunion ou la dictée
-/// mains libres s’arrête.
+/// Échap pris pour tout le système (AP-13, AP-34) : la réponse en réunion ou la dictée mains libres s’arrête.
 pub fn on_escape() {
-    live::stop();
     meeting::stop();
     let Some(state) = shared() else { return };
     let dictating = {
@@ -2505,7 +2489,7 @@ fn meeting_close(state: &AppState) {
     publish(state, false);
 }
 
-/// « Parler en continu » (menu de l’icône, AP-12) : la conversation vocale commence.
+/// « Parler en continu » (menu de l’icône, AP-146) : la conversation commence.
 pub fn talk_live() {
     if let Some(state) = shared() {
         live::start(&state);
@@ -2718,20 +2702,8 @@ impl FreeRequest {
     }
 }
 
-/// La demande n’a pas abouti. Pendant la conversation vocale, Alfred le dit entre deux phrases et l’écoute reste
-/// montrée ; sinon la pastille le montre.
-fn not_done(generation: u64, question: Option<&str>, agent: Option<&str>, message: &str, conversation: Option<String>) {
-    let failed = crate::i18n::tr("Je n’ai pas pu répondre. Vous pouvez réessayer.");
-    if live::announce(&tell::named(agent, &failed)) {
-        log::warn!("Conversation vocale, demande sans réponse : {message}");
-        if let Some(question) = question {
-            let mut pill = pill();
-            if !pill.taken_back.remove(question) {
-                pill.release(question);
-            }
-        }
-        return;
-    }
+/// La demande n’a pas abouti : la pastille le montre.
+fn not_done(generation: u64, question: Option<&str>, message: &str, conversation: Option<String>) {
     pill().failed(generation, question, message, conversation);
 }
 
@@ -2769,7 +2741,7 @@ async fn send_to_alfred(
         }
     }
     // Un autre agent avait posé la question : c’est lui qui tourne, pas Alfred (AP-120).
-    if (pastille || crate::blocking::run(|| other_leader(state, &conversation)).is_none()) && pill().takes(generation, false) {
+    if (pastille || crate::blocking::run(|| other_leader(state, &conversation)).is_none()) && pill().takes(generation) {
         publish(state, false);
     }
     let asked = text.clone();
@@ -2808,8 +2780,7 @@ async fn send_to_alfred(
                 }
             }
             if status != "done" {
-                let from = other.as_ref().map(|(_, name)| name.as_str());
-                not_done(generation, None, from, &unfinished(&answer), Some(used.clone()));
+                not_done(generation, None, &unfinished(&answer), Some(used.clone()));
             }
             publish(state, false);
             if status == "done" && voiced {
@@ -2818,7 +2789,7 @@ async fn send_to_alfred(
             }
         }
         Err(error) => {
-            not_done(generation, question.as_deref(), None, &error.message, None);
+            not_done(generation, question.as_deref(), &error.message, None);
             publish(state, false);
         }
     }
@@ -2884,7 +2855,7 @@ async fn send_routed(
             if status == "done" {
                 pill().reported(&used, &target.id, &target.name, text, started);
             } else {
-                not_done(generation, None, Some(&target.name), &unfinished(&answer), Some(used.clone()));
+                not_done(generation, None, &unfinished(&answer), Some(used.clone()));
             }
             publish(state, false);
             if status == "done" && voiced {
@@ -2892,7 +2863,7 @@ async fn send_routed(
             }
         }
         Err(error) => {
-            not_done(generation, None, Some(&target.name), &error.message, None);
+            not_done(generation, None, &error.message, None);
             publish(state, false);
         }
     }
@@ -3017,190 +2988,6 @@ async fn ask_agent(
         });
     }
     Ok(answer)
-}
-
-/// Une phrase de la conversation vocale (AP-12) : pour le contenu montré, la question affichée ou la conversation
-/// « Pastille », comme une dictée. Rend la phrase utile à dire (AP-11), ou rien.
-async fn live_request(state: &Arc<AppState>, text: &str) -> AppResult<Option<String>> {
-    let heard = gestures::understand(state, text).await;
-    let effect = {
-        let mut pill = pill();
-        let kept = pill.phase.clone();
-        let effect = pill.route_aloud(text, heard.as_ref());
-        let said = match &pill.phase {
-            Phase::Reply { text } => Some(text.clone()),
-            _ => None,
-        };
-        pill.phase = kept;
-        if said.is_some() {
-            // « Dites « Autoriser » ou « Refuser ». », « C’était le dernier. » : dit, puis la pastille réécoute.
-            return Ok(said);
-        }
-        effect
-    };
-    lessons::learn_later(state);
-    let (conversation, text, question, mut contexts, said) = match effect {
-        Effect::Send { conversation, text, question, contexts, said } => (conversation, text, question, contexts, said),
-        // L’action préparée est faite, ou ne l’est pas : Alfred le dit, et l’agent reprend la main s’il le faut.
-        Effect::Run { question, answer, contexts } => {
-            let generation = pill().generation;
-            let (said, mut rest) = perform(state, generation, *question, answer, contexts).await;
-            voice_request(&mut rest);
-            run(state, rest).await;
-            return Ok(said);
-        }
-        effect => {
-            run(state, effect).await;
-            return Ok(None);
-        }
-    };
-    contexts.push(voice_context());
-    live_send(state, conversation, text, question, contexts, said).await
-}
-
-/// La phrase part à son agent. Rend ce qu’Alfred dit, ou rien quand un autre agent travaille : sa réponse sera annoncée.
-pub(crate) async fn live_send(
-    state: &Arc<AppState>,
-    conversation: Option<String>,
-    text: String,
-    question: Option<String>,
-    mut contexts: Vec<Value>,
-    said: questions::Said,
-) -> AppResult<Option<String>> {
-    let pastille = conversation.is_none();
-    let generation = pill().generation;
-    // Une demande libre passe par l’aiguilleur, comme une dictée (AP-120). Confiée seule, le micro se rouvre tout de suite ;
-    // la réponse de l’agent sera dite entre deux phrases.
-    let mut request = None;
-    if pastille && question.is_none() {
-        let routed = route_free(state, &text).await;
-        let by = routed.by();
-        if let Some(target) = routed.target {
-            let state = state.clone();
-            background(async move { send_routed(&state, generation, routed.request, text, contexts, said, target, by).await });
-            return Ok(None);
-        }
-        request = Some(FreeRequest { id: routed.request, rerouted: None });
-    }
-    let conversation = match conversation {
-        Some(conversation) => conversation,
-        None => {
-            let state = state.clone();
-            crate::blocking::run(move || pill_conversation(&state))?
-        }
-    };
-    if crate::blocking::run(|| other_leader(state, &conversation)).is_some() {
-        // Un autre agent travaille : le micro se rouvre tout de suite, sa réponse sera annoncée entre deux phrases (AP-64).
-        let state = state.clone();
-        let conversation = Some(conversation).filter(|_| !pastille);
-        background(async move { send_to_alfred(&state, generation, conversation, text, question, contexts, said, request).await });
-        return Ok(None);
-    }
-    let started = now_ms();
-    let turn = uuid::Uuid::new_v4().to_string();
-    if let Some(request) = &request {
-        contexts.extend(request.taken(state, &turn, &conversation, &text, started));
-    }
-    if pill().takes(generation, true) {
-        publish(state, false);
-    }
-    // À part : la conversation vocale peut finir avant ce tour, et le choix d’Alfred s’apprend quand même.
-    let (answered, answer) = tokio::sync::oneshot::channel();
-    {
-        let (state, conversation) = (state.clone(), conversation.clone());
-        background(async move {
-            let asked = text.clone();
-            let answer = ask_agent(&state, turn, &conversation, pastille, text, contexts, said, None).await;
-            if let Some(request) = &request {
-                request.finished(&state, generation, &conversation, &asked, &answer);
-            }
-            let _ = answered.send(answer);
-        });
-    }
-    let answer = answer.await.unwrap_or_else(|_| Err(AppError::new("La demande a été interrompue.")));
-    let answer = match answer {
-        Ok(answer) => answer,
-        Err(error) => {
-            if let Some(question) = &question {
-                let mut pill = pill();
-                if !pill.taken_back.remove(question) {
-                    pill.release(question);
-                }
-            }
-            publish(state, false);
-            return Err(error);
-        }
-    };
-    if let Some(question) = &question {
-        pill().delivered(question, answer["status"].as_str().unwrap_or("done") == "done");
-    }
-    // Alfred vient de répondre : la suite est pour lui.
-    pill().exchange = None;
-    publish(state, false);
-    let used = answer["conversation"].as_str().unwrap_or(&conversation).to_string();
-    if answer["status"].as_str().unwrap_or("done") != "done" {
-        return Err(AppError::new(unfinished(&answer)));
-    }
-    let reply = answer["text"].as_str().unwrap_or_default();
-    let since = answer["startedAt"].as_i64().unwrap_or(started).max(started);
-    let (entrusts, working) = (activities::only_entrusts(&used, since, reply), still_working(&answer));
-    // En continu, rien d’autre ne signale une réponse qui se lit : Alfred dit qu’elle est là (AP-134).
-    let quiet = entrusts || activities::only_waits(reply, working);
-    let phrase = spoken(&used, started, reply, None, entrusts, working).or_else(|| crate::voice::reply::signal(reply).filter(|_| !quiet));
-    if let Some(phrase) = &phrase {
-        crate::voice::reply::remember_speaker(phrase, crate::voice::reply::Speaker::of_reply(state, &used, reply));
-    }
-    Ok(phrase)
-}
-
-/// La pastille montre l’étape de la conversation vocale.
-fn live_show(state: &AppState, stage: live::Stage, text: Option<&str>) {
-    {
-        let mut pill = pill();
-        if !matches!(pill.phase, Phase::Live { .. }) {
-            pill.set_news_aside();
-            pill.generation += 1;
-            pill.dismissed = None;
-            pill.card_hidden = false;
-            pill.agents = Agents::Closed;
-        }
-        // Une phrase finit : Laya la lit d’abord, Alfred ne réfléchit pas encore (AP-120).
-        if stage == live::Stage::Thinking {
-            pill.took = false;
-        }
-        pill.phase = Phase::Live { stage, text: text.map(str::to_string) };
-    }
-    publish(state, false);
-}
-
-/// L’utilisateur a lu la réponse que la voix n’a pas pu dire (AP-72) : elle s’en va, l’écoute continue.
-fn live_read(state: &AppState) {
-    let read = {
-        let mut pill = pill();
-        match &mut pill.phase {
-            Phase::Live { stage: live::Stage::Listening, text } => text.take().is_some(),
-            _ => false,
-        }
-    };
-    if read {
-        publish(state, false);
-    }
-}
-
-/// La conversation vocale est finie : la pastille se ferme, ou dit la panne.
-fn live_ended(state: &AppState, end: live::End) {
-    {
-        let mut pill = pill();
-        pill.live_since = None;
-        if !matches!(pill.phase, Phase::Live { .. }) {
-            return;
-        }
-        pill.phase = match end {
-            live::End::Failed(message) => Phase::Failed { message, conversation: None },
-            live::End::Stopped | live::End::Idle | live::End::Phrase => Phase::Closed,
-        };
-    }
-    publish(state, false);
 }
 
 /// Le numéro de la dernière nouvelle de cette conversation : sa ligne dans la cloche est la même (AP-130).
@@ -3491,10 +3278,10 @@ fn view_value() -> Value {
     serde_json::to_value(pill.view(&shortcut_text(&pill))).unwrap_or(Value::Null)
 }
 
-/// Finit ce qui tourne dans la pastille : conversation vocale (AP-12), réponse en réunion (AP-13), dictée. La voix se
+/// Finit ce qui tourne dans la pastille : réponse en réunion (AP-13), dictée. La voix se
 /// tait dans tous les cas (AP-11). `true` : l’étape finie a déjà changé l’état.
 async fn stop_what_runs(state: &Arc<AppState>) -> bool {
-    let stopped = live::stop() || meeting::stop();
+    let stopped = meeting::stop();
     let listening = pill().phase == Phase::Listening;
     crate::voice::reply::stop().await;
     if listening && !stopped {
@@ -4298,20 +4085,20 @@ mod tests {
         let mut pill = asked();
         let generation = pill.generation;
         assert!(!turns(&pill));
-        assert!(pill.takes(generation, false) && turns(&pill));
-        assert!(!pill.takes(generation, false), "rien à redessiner");
+        assert!(pill.takes(generation) && turns(&pill));
+        assert!(!pill.takes(generation), "rien à redessiner");
         assert!(pill.entrusts() && !turns(&pill));
         // Laya confie : jamais un tour d’anneau. L’agent la rend : Alfred la prend.
         let mut pill = asked();
         pill.hand_to(generation, "Trie mes tickets", "mails", "Mails");
-        assert!(!pill.takes(generation, false) && !turns(&pill));
+        assert!(!pill.takes(generation) && !turns(&pill));
         pill.give_back(generation, "Trie mes tickets");
         assert!(turns(&pill));
         // Une autre demande est partie depuis : l’ancienne n’allume rien.
         pill.start_listening();
         assert!(!turns(&pill));
         pill.route("Et mes mails ?");
-        assert!(!pill.takes(generation, false) && !turns(&pill));
+        assert!(!pill.takes(generation) && !turns(&pill));
 
         // Un geste : la réponse part à l’agent qui demandait, Alfred ne bouge pas.
         let mut pill = Pill::default();
@@ -4319,19 +4106,6 @@ mod tests {
         pill.enqueue(asked.clone()).unwrap();
         pill.answer(&asked.id, Answer::Choice(asked.choices[1].id.clone()));
         assert_eq!((pill.phase.clone(), turns(&pill)), (Phase::Thinking, false));
-
-        // En continu : Laya lit chaque phrase d’abord.
-        let mut pill = Pill::default();
-        let thinking = || Phase::Live { stage: live::Stage::Thinking, text: Some("Lis mes mails".into()) };
-        pill.phase = thinking();
-        assert!(!turns(&pill));
-        assert!(!pill.takes(pill.generation, false), "une demande d’avant ne prend pas la conversation");
-        assert!(pill.takes(pill.generation, true) && turns(&pill));
-        pill.phase = Phase::Live { stage: live::Stage::Speaking, text: None };
-        assert!(!turns(&pill));
-        pill.phase = thinking();
-        assert!(pill.entrusts() && !turns(&pill), "confié : la conversation attend, sans réfléchir");
-        assert_eq!(pill.phase, thinking());
     }
 
     #[test]
@@ -4822,7 +4596,7 @@ mod tests {
         assert_eq!(pill.view("").plan, None);
         pill.phase = Phase::Thinking;
         assert_eq!(pill.view("").plan, None, "Laya lit, ou un autre agent l’a : ce n’est pas son plan (AP-120)");
-        assert!(pill.takes(generation, false));
+        assert!(pill.takes(generation));
         assert_eq!(pill.view("").plan.as_deref(), Some("1/2 · Chercher"));
         // Une réponse d’une demande plus ancienne ne remplace rien ; fermée par Échap, la pastille ne se rouvre pas.
         pill.start_listening();
