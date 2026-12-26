@@ -9,9 +9,9 @@ Une automatisation exécute une **action** sans que l’utilisateur la lance lui
 - un **nom** et un identifiant (tiré du nom) ;
 - un **déclencheur** : planning cron, appel HTTP local, script, **un état qui change** (A-19), ou **en continu** (A-35) ;
 - une **action**, parmi trois :
-  - **déterministe** : une ou plusieurs étapes, dans l’ordre, chacune avec son entrée fixe et ses conditions : une fonction de n’importe quel module (avec son compte, `input.instance`), une capacité d’Alfred (A-22), et en dernier, si besoin, un agent (A-21) ;
-  - **script** : une fonction de module qui enchaîne les autres avec sa propre logique ;
-  - **agentique** : une conversation avec l’agent d’Alfred, ou avec l’agent d’une page (A-20) ;
+  - **déterministe** : une ou plusieurs étapes, dans l’ordre, chacune avec son entrée fixe et ses conditions : une fonction de n’importe quel module (avec son compte, `input.instance`), une capacité d’Alfred (A-22) ou une question (A-30) ;
+  - **script** : une fonction de module ou un script gardé qui enchaîne les autres avec sa propre logique ;
+  - l’action « agent » et l’étape agent sont **retirées** : un agent ne part que si le script le demande (`launch`, A-36) ;
 - un état : **active**, **en pause**, ou **invalide** (fonction ou agent absent, planning illisible) ;
 - un **historique** : chaque passage au Journal (type « Automatisation »).
 
@@ -132,6 +132,8 @@ tourne en Code Mode (`agent_scripts.rs`, `code_mode::execute_for_agent`), avec l
 
 ### A-14. Action agentique : une conversation neuve, lancée par la coquille
 
+> **Remplacé par A-36 (2026-12-26).** Une automatisation ne lance plus un agent d’elle-même : son script le demande par `launch`. Le chemin décrit ici (conversation, périmètre, dossier) sert toujours à l’agent lancé.
+
 - Rust prépare le passage : un identifiant de conversation neuf (`auto-…`), son **périmètre**, son dossier de travail (`.alfred/automations/<id>/` dans l’espace, hors git). Il demande ensuite à la coquille de la lancer (`automation:agent`) et attend son issue.
 - Par défaut, la coquille crée une conversation neuve (pour une conversation existante choisie par l’utilisateur, voir A-18), titrée « <nom> · automatisation », avec l’origine « Depuis l’automatisation « <nom> » » en tête du relevé. Elle apparaît dans la liste des conversations de la page Agent.
 - Message : la consigne fixe, suivie des règles du passage sans surveillance (A-15) ; les données du déclencheur partent en contexte (« Données du déclencheur »).
@@ -167,6 +169,8 @@ Le formulaire choisit l’action (`RadioButtonGroup`) : les étapes en `Fieldset
 
 ### A-18. Action agentique dans une conversation existante
 
+> **Remplacé par A-36 (2026-12-26).** Une automatisation ne lance plus un agent d’elle-même : son script le demande par `launch`. La conversation existante se choisit par `launch.conversation` ; son tour se passe comme ci-dessous.
+
 Une action agentique vise soit **une nouvelle conversation à chaque passage** (A-14, par défaut), soit **une conversation existante**, choisie par l’utilisateur dans le formulaire (`action.conversation`).
 
 - **Le message** : chaque passage ajoute à la conversation la consigne, les règles du passage sans surveillance et les données du déclencheur (en contexte). Il commence par « Depuis l’automatisation « <nom> » : », qui le distingue d’un message de l’utilisateur.
@@ -180,6 +184,8 @@ Une action agentique vise soit **une nouvelle conversation à chaque passage** (
 Raison : l’utilisateur peut vouloir suivre au même endroit le fil d’une tâche récurrente (un suivi quotidien, une conversation de veille), sans qu’une automatisation n’écrive jamais dans une conversation qu’il n’a pas choisie.
 
 ### A-20. Action agentique avec l’agent d’une page
+
+> **Remplacé par A-36 (2026-12-26).** Une automatisation ne lance plus un agent d’elle-même : son script le demande par `launch`. L’agent d’une page se choisit par `launch.page`.
 
 Une action agentique peut viser **l’agent d’une page** (`action.page`, `{ reference: "module/page", document?: { id, title } }`) au lieu de l’agent d’Alfred. Formulaire : Action « Agent », puis « Quel agent » → « L’agent d’une page », la page, puis une conversation neuve (sur un document de la page, ou aucun) ou une conversation existante de cette page.
 
@@ -202,6 +208,8 @@ Quatrième déclencheur : `{ "kind": "state", "state": "jira/tickets-du-filtre",
 Raison : réagir à une donnée d’un service (un nouveau ticket dans un filtre, un CI qui passe au rouge) sans planning qui relit le service de son côté : la lecture est faite une fois, par le fournisseur, pour tous ses abonnés.
 
 ### A-21. Étape agent : une action déterministe finit par un agent
+
+> **Remplacé par A-36 (2026-12-26).** Une automatisation ne lance plus un agent d’elle-même : son script le demande par `launch`.
 
 Décidé le 2026-12-20, par délégation (demande d’Alexandre : « toutes les 10 min, un script lit les mails ; s’il en trouve un important, l’agent Mails part avec ce mail »).
 
@@ -232,12 +240,16 @@ Plus d’empreinte ni d’accord depuis le 2026-12-22 (A-3) : une étape agent o
 
 ### A-24. Module secret : ses données ne quittent pas un modèle secret
 
+> **Complété par A-36.** Un passage dont le script a lu un module secret ne lance pas d’agent.
+
 Règle des modèles secrets (`ai_secret.rs`) : les données d’un module secret ne passent que par un modèle secret. Une chaîne d’étapes pourrait la contourner : une fonction d’un module secret, puis une étape qui donne sa sortie à un modèle public.
 
 - Dès qu’une fonction d’un module secret a tourné dans le passage, `ai.decide` part avec ce module pour sujet (un service public est écarté, comme pour le module lui-même) et `ai.oneShot` avec ce module (un modèle secret seulement ; le cœur le vérifie à l’ouverture de la session).
 - Une étape agent qui suit refuse de partir : « Le module « … » est secret : ses données ne partent pas vers un agent depuis une automatisation. » Raison : le modèle de la conversation est choisi par la coquille au lancement ; le cœur ne peut pas garantir avant l’envoi qu’il est secret. Limite assumée : pour faire traiter des données secrètes par un agent, l’utilisateur passe par une action agentique simple ou une conversation sur un modèle secret.
 
 ### A-25. Une étape agent compte parmi les déclencheurs de son agent
+
+> **Remplacé par A-36 (2026-12-26).** Une automatisation ne lance plus un agent d’elle-même : son script le demande par `launch`. Le panneau d’un agent le reconnaît comme responsable, comme auteur du script gardé, ou par sa fiche.
 
 - Le panneau de droite d’un agent (AP-108) montre les automatisations de sa fiche (AP-6) **et** celles dont l’étape agent le vise. Pour Alfred : les actions agentiques qu’aucune fiche ne réclame, et les étapes agent sans `id`.
 - La fiche n’est pas modifiée : son champ `triggers` reste la liste des actions agentiques qui la lancent (A-14). Une étape agent nomme son agent elle-même ; l’écrire aussi dans la fiche créerait deux sources pour le même lien. La liste des déclencheurs du formulaire de la fiche ne propose donc pas les automatisations à étape agent.
@@ -341,6 +353,8 @@ données ; superviser une automatisation sans être sur le chemin de chaque pass
 
 ### A-33. Automatisation d’un agent pas encore créé
 
+> **Remplacé par A-36 (2026-12-26).** Une automatisation ne lance plus un agent d’elle-même : son script le demande par `launch`. Un agent nommé par `launch` est vérifié au passage.
+
 `create_automation` accepte une étape agent qui vise un agent pas encore créé. Elle est « À corriger » avec sa raison, et
 part d’elle-même dès que l’agent existe. Plus de carte d’accord (2026-12-22, A-3).
 
@@ -394,8 +408,8 @@ part d’elle-même dès que l’agent existe. Plus de carte d’accord (2026-12
 Demandé par Alexandre le 2026-12-24 : un message reçoit sa réponse en moins d’une seconde, sans relevé toutes les minutes.
 Fait pour l’attente longue : le service garde la connexion ouverte jusqu’à ce qu’il ait quelque chose.
 
-- Forme : `{ "kind": "continuous" }`, sans réglage. Il marche avec un script gardé, une fonction ou des étapes. Avec un
-  agent aussi ; un conseil dit alors que chaque passage lui coûte un tour. Rien n’est refusé.
+- Forme : `{ "kind": "continuous" }`, sans réglage. Il marche avec un script gardé, une fonction ou des étapes. Un
+  agent part par `launch` (A-36), et l’écoute attend sa fin.
 - L’écoute part au lancement d’Alfred, à la création et à la reprise. Jamais deux passages à la fois (A-8).
 - **Passage vide** : le script rend `{ idle: true }` (le booléen, rien d’autre). Le passage ne laisse alors aucune
   trace : ni Journal, ni Historique, ni exécution gardée, ni compte rendu, ni « dernier passage ». Dans des étapes, une étape vide arrête
@@ -436,6 +450,155 @@ Le script gardé tournait dans Node, qui remplace en essai le cadre invisible de
 - Un message qui arrive entre deux passages attend le départ suivant. Le service doit le garder (Telegram le fait).
 - Rien n’écoute quand Alfred est fermé (A-9).
 - Non vérifié : la vraie application, Windows (arrêt par `taskkill`), un vrai service, une vraie mise en veille.
+
+### A-36. Le script décide, et lance l’agent
+
+Demandé par Alexandre le 2026-12-26 : « Je n’ai pas envie qu’une automatisation lance un agent sur une tâche, je préfère
+qu’elle lance obligatoirement un script. […] Il faut qu’il y ait un cas avéré. »
+
+**La règle pour écrire un script : le script cherche le cas avéré et donne à l’agent ce qu’il a trouvé ; il n’appelle
+jamais l’agent pour aller voir.**
+
+#### La réponse du script
+
+```js
+return { why: "Aucun nouveau mail." };
+```
+
+```js
+return {
+  why: "3 nouveaux mails.",
+  launch: { agent: "courrier", instruction: "Prépare les réponses.", context: { mails }, maxMinutes: 15 },
+};
+```
+
+La forme est la même en bash, Python et PowerShell : la fonction écrit ce JSON sur sa sortie.
+
+| Champ | Type | Obligatoire | Limite | Sans lui |
+| --- | --- | --- | --- | --- |
+| `why` | texte | avec `launch` | montré sur une ligne, coupé à 200 caractères | « Aucun agent lancé. » (sans `launch`) |
+| `launch` | objet | non | — | aucun agent. `null` vaut l’absence |
+| `launch.instruction` | texte | oui | 8 000 caractères | erreur |
+| `launch.agent` | texte | non | identifiant d’un agent à fiche (pas `builder`) | Alfred (`"alfred"` vaut l’absence) |
+| `launch.context` | JSON | non | 100 000 caractères de JSON compact | aucune donnée jointe |
+| `launch.maxMinutes` | entier | non | 1 à 1440 | 15 |
+| `launch.conversation` | texte | non | identifiant d’une conversation existante de cet agent | une conversation neuve |
+| `launch.page` | `{ reference, document?: { id, title? } }` | non | exclut `agent` ; `document` exclut `conversation` | aucune page |
+
+- Un texte vide ou `null` vaut l’absence.
+- Un champ inconnu dans `launch`, `page` ou `document` est une erreur. Un champ inconnu à côté de `why` et `launch` est
+  libre : les étapes et la condition d’exception le lisent (`$prev`).
+- `why` sans `launch` est conseillé, jamais exigé. Il ne compte pas comme « elle a agi ».
+- `launch` se lit seulement dans la sortie de la **dernière étape lancée** d’une automatisation (une étape passée par
+  `when`, ou après `stopIf`, ne compte pas). La sortie d’une capacité ou d’une question ne lance rien.
+- Dans `alfred run`, un module ou une page, `launch` est une valeur rendue : rien ne part. `alfred run` ajoute alors
+  `"hint": "Essai : l’agent part seulement dans une automatisation."`.
+- Le script a ses limites de toujours (60 s pour un script gardé). `maxMinutes` compte à part, pour l’agent.
+
+#### Ce que l’agent reçoit
+
+La consigne, une ligne vide, puis les règles du passage sans surveillance (A-15). Dans une conversation existante, le
+message commence par « Depuis l’automatisation « <nom> » : ». `context` suit, dans ce bloc exact (le titre suit la
+langue de l’interface) :
+
+```
+
+<contexte titre="Données de l’automatisation">
+{
+  "mails": [ … ]
+}
+</contexte>
+```
+
+Le contenu est `JSON.stringify(context, null, 2)` ; un `context` texte part tel quel ; absent ou `null`, il n’y a pas de
+bloc. Au-delà de 100 000 caractères de JSON compact, le passage échoue : rien n’est coupé. L’agent ne reçoit que
+`context` : pour lui donner l’événement du déclencheur, le script le met dedans (`input.event`).
+
+#### Ce qui reste pareil
+
+L’agent part dans le même passage, par le chemin existant (`launch_agent`) : pastille, « Arrêter » (AP-66), durée
+maximale, conversation du passage, compte rendu (A-28), alerte d’échec (A-32), limites sans surveillance (A-15),
+délégués arrêtés avec le passage (AP-25). La sortie du passage est alors `{ conversation, message }` ; la condition
+d’exception lit toujours la sortie du script. Un script qui a lu un module secret ne lance pas d’agent (A-24).
+
+Chaque passage dit son sort, au Journal, au compte rendu et à l’historique : « Agent lancé (Courrier) : 3 nouveaux
+mails. », « Agent non lancé : aucun nouveau mail. » ou « Aucun agent lancé. » Un passage vide d’une écoute
+(`idle`, sans `launch`) n’écrit toujours rien.
+
+#### Les erreurs exactes
+
+Le passage échoue, aucun agent ne part.
+
+- « `launch` sans `why` : dites le cas trouvé. Forme attendue : … »
+- « `launch` : « launch » est un objet. » (aussi « page » et « page.document »)
+- « `launch` : champ inconnu « model » dans « launch ». Champs possibles : agent, instruction, context, maxMinutes, conversation, page. »
+- « `launch` : « instruction » est un texte. » (même forme pour les autres textes)
+- « `launch` : « maxMinutes » est un nombre entier de 1 à 1440. »
+- « `launch` : Donnez sa consigne à l’agent. » ; « `launch` : La consigne dépasse 8 000 caractères. »
+- « `launch` : agent inconnu ; choisissez-en un dans la liste. » (identifiant mal formé)
+- « `launch` : choisissez un agent à fiche ou l’agent d’une page, pas les deux. »
+- « `launch` : « context » fait N caractères, 100000 au plus : donnez seulement ce que l’agent doit traiter. »
+- « `launch` : « page » demande « reference » (« module/page »). »
+- « `launch` : Conversation invalide : choisissez-en une dans la liste. » ; « `launch` : Document invalide : son
+  identifiant va de 1 à 200 caractères. » ; « `launch` : Un document se choisit pour une conversation neuve : la
+  conversation existante a déjà le sien. »
+- « L’agent « x » n’existe pas : les agents se créent dans Réglages › Agents. » ; « La fiche de l’agent « x » est
+  illisible : … » ; « Builder construit pages et modules : une automatisation lance Alfred ou un agent à fiche. »
+- « la conversation « x » a été supprimée » (ou est archivée, n’est pas celle de cet agent ou de cette page, est dans un
+  mode qui ne convient pas : A-18, A-20)
+- « La page « module/page » n’est pas dans l’espace : choisissez une page de la liste. » ; « La page « x » n’a pas
+  d’agent : … »
+- « Le module « x » est secret : ses données ne partent pas vers un agent depuis une automatisation. Ne rendez pas
+  `launch`, ou faites-les traiter par une capacité d’Alfred. »
+- Au milieu d’étapes : « Étape N : `launch` se lit seulement dans la dernière étape lancée. Mettez cette étape en
+  dernier, ou rendez `launch` depuis la dernière. »
+
+#### Refus à l’enregistrement
+
+Seule exception au « zéro garde-fou » demandée pour les automatisations (`docs/garde-fous.md`). Sont refusés : l’action
+`agent`, une étape `agent`, et une première étape `ai.decide` ou `ai.oneShot`. Le message dit quoi faire et montre les
+deux réponses. `shell.notify` et `ask` restent permis en premier. Une automatisation déjà enregistrée qui commence par
+un appel au modèle, sans agent, continue ; le refus vaut si son action change.
+
+#### Les anciennes automatisations
+
+Elles se lisent, consigne comprise, mais ne partent plus : ni déclencheur, ni « Lancer » (un webhook répond 403). Elles
+sont « À corriger » : « Elle lance un agent directement. Elle doit passer par un script. » Rien n’est effacé. Au premier
+lancement, **une** notification les nomme et propose de les confier à Alfred.
+
+`list_automations` donne la raison, l’ancienne `action` et la forme à écrire. La conversion se fait en deux temps : écrire
+le script, puis un appel avec le même `id` :
+
+```json
+{ "id": "releve-gmail-et-agenda", "action": { "kind": "script", "function": "scripts/releve-gmail.ts", "input": {} } }
+```
+
+(ou `{ "kind": "steps", "steps": [ … ] }`, la dernière étape rendant `launch`). `scripts/x.ts` désigne le carnet de
+**celui qui appelle**. Pour convertir l’automatisation d’un autre agent avec un script rangé chez lui, écrire
+`<agent>/scripts/x.ts` (ex. `courrier/scripts/releve-gmail.ts`). Ne redonner **ni** `name`, **ni**
+`trigger`, **ni** `owner`, **ni** `supervision` : ils restent, comme le secret du webhook, la pause, le Journal, les
+comptes rendus et la dernière conversation. L’ancien responsable est gardé. Seul cas à part : si
+`supervision.exceptionIf` lit un `$steps.N` qui n’existe plus, donner aussi `supervision`.
+
+**Convertir après la mise à jour, pas avant.** Dans la version 0.1.11 ou 0.1.12, la conversion serait acceptée, mais
+`launch` n’y lance rien : l’automatisation tournerait sans jamais faire partir l’agent.
+
+Ce qui s’essaie déjà en 0.1.11 ou 0.1.12 : `alfred run scripts/x.ts` exécute la recherche du cas et rend `result`, avec
+`why` et `launch` comme valeurs ordinaires (sans le `hint`). Vérifier là le cas trouvé, le `context` et sa taille : au-delà
+de 20 000 caractères, `alfred run` coupe ce qu’il montre, pas ce qu’une automatisation recevra.
+
+#### Ne pas repasser un élément, ne pas le perdre
+
+Marquer un élément traité **après** l’agent, pas avant. Le script lit la marque et ne la pose pas ; l’agent lancé la pose
+quand il a fini (sa consigne le dit). Si l’agent échoue, dépasse sa durée ou est arrêté, rien n’est marqué : le passage
+suivant redonne les éléments. Une automatisation ne tourne jamais deux fois en même temps (A-8).
+
+- La marque est dans le carnet de l’agent (`api.alfred.notebook_read` et `notebook_write` dans le script,
+  `notebook_read` et `notebook_write` pour l’agent). Le script et l’agent lancé doivent être le même agent, pour lire le
+  même carnet.
+- Si un élément fait toujours échouer l’agent, compter les essais dans la même note et l’écarter après quelques-uns, en
+  prévenant.
+- Marquer avant seulement quand perdre l’élément est sans conséquence (une simple annonce).
 
 ## Suites possibles (non faites)
 

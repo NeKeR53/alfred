@@ -40,8 +40,8 @@ fn trials(outside: &Path) -> Vec<(&'static str, Value, &'static str)> {
         ("remove_webhook", json!({ "hook": "notes/recu" }), ""),
         ("declare_schedule", json!({ "module": "notes", "id": "matin", "function": "lire", "at": "08:00" }), ""),
         ("remove_schedule", json!({ "schedule": "notes/matin" }), ""),
-        ("create_automation", json!({ "name": "Essai", "trigger": { "kind": "webhook" }, "action": { "kind": "steps", "steps": [{ "function": "notes/ecrire" }, { "agent": { "id": "autre", "instruction": "Résume." } }] } }), ""),
-        ("create_automation", json!({ "id": "ecoute", "name": "Écoute", "trigger": { "kind": "continuous" }, "enabled": false, "action": { "kind": "agent", "instruction": "Lis les messages." } }), ""),
+        ("create_automation", json!({ "name": "Essai", "trigger": { "kind": "webhook" }, "action": { "kind": "steps", "steps": [{ "function": "notes/ecrire" }, { "function": "notes/lire" }] } }), ""),
+        ("create_automation", json!({ "id": "ecoute", "name": "Écoute", "trigger": { "kind": "continuous" }, "enabled": false, "action": { "kind": "script", "function": "notes/lire" } }), ""),
         ("look_at_image", json!({ "path": outside.join("absente.png") }), "introuvable"),
         ("list_automations", json!({}), ""),
         ("automation_reports", json!({}), ""),
@@ -238,6 +238,17 @@ async fn refuses_nothing(conversation: &'static str) {
             Ok(told) if told["already"] == true => {}
             other => problems.push(format!("request_folder {} : {other:?}", folder.display())),
         }
+    }
+
+    // Seul refus demandé par Alexandre (2026-12-26, A-36) : une automatisation qui lance un agent sans script.
+    let direct = json!({ "kind": "agent", "instruction": "Trie." });
+    let args = match conversation {
+        "libre-revue" => json!({ "id": "de-l-utilisateur", "action": direct, "reason": "Essai." }),
+        _ => json!({ "name": "Agent direct", "trigger": { "kind": "script" }, "action": direct }),
+    };
+    match crate::agent_tools::run_tool(&state, conversation, "create_automation", &args).await {
+        Err(error) if error.message.contains("ne lance pas un agent directement") && error.message.contains("launch: {") => {}
+        other => problems.push(format!("create_automation avec un agent direct : {other:?}")),
     }
 
     let trials = trials(&outside);

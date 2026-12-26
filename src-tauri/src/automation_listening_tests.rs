@@ -219,7 +219,7 @@ async fn an_empty_pass_leaves_no_trace_and_a_message_is_written() {
     desk.service.send("bonjour");
     until("le passage écrit", || desk.of_kind("automation").len() == 1).await;
     let written = desk.of_kind("automation").remove(0);
-    assert_eq!(written["summary"], "en continu → script boite/ecouter", "{written}");
+    assert_eq!(written["summary"], "en continu → script boite/ecouter — Aucun agent lancé.", "{written}");
     assert_eq!(written["detail"]["output"]["recus"], json!(["bonjour"]));
     assert_eq!((desk.of_kind("function").len(), desk.reports()), (1, 1));
     let polls = desk.service.polls();
@@ -227,6 +227,33 @@ async fn an_empty_pass_leaves_no_trace_and_a_message_is_written() {
     let line = desk.line().await;
     assert!(line["lastStatus"] == "ok" && line["lastRunAt"].is_string() && line["listeningSince"].is_string(), "{line}");
     assert_eq!(desk.service.peak.load(Ordering::SeqCst), 1, "jamais deux passages à la fois");
+}
+
+/// A-36 : en continu aussi, `launch` fait partir l’agent, et l’écoute attend sa fin.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_listening_script_launches_an_agent_and_waits_for_it() {
+    let desk = Desk::new(300).await;
+    let listen = format!(
+        "cat >/dev/null\nrecu=$(curl -sf http://127.0.0.1:{}/attendre/300) || exit 7\n\
+         if [ \"$recu\" = '{{\"recus\":[]}}' ]; then echo '{{\"idle\":true}}'; else \
+         printf '{{\"why\":\"Un message.\",\"launch\":{{\"instruction\":\"Réponds.\",\"context\":%s}}}}' \"$recu\"; fi\n",
+        desk.port
+    );
+    std::fs::write(desk.space.module_dir("boite").join("functions/ecouter.sh"), listen).unwrap();
+    desk.listen(script("boite/ecouter")).await;
+    desk.service.send("bonjour");
+    let asked = || locked(&desk.seen).iter().find(|(name, _)| name == "automation:agent").map(|(_, payload)| payload.clone());
+    until("l’agent demandé", || asked().is_some()).await;
+    let request = asked().unwrap();
+    assert_eq!(request["context"], json!({ "recus": ["bonjour"] }));
+    let polls = desk.service.polls();
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    assert_eq!(desk.service.polls(), polls, "l’écoute attend la fin de l’agent");
+    desk.state.resolve_ui(request["requestId"].as_str().unwrap(), Ok(json!({ "status": "done", "text": "Répondu." }))).unwrap();
+    until("l’écoute repart", || desk.service.polls() > polls).await;
+    let written = desk.of_kind("automation").remove(0);
+    assert_eq!(written["detail"]["agent"], "Agent lancé (Alfred) : Un message.", "{written}");
 }
 
 /// Une panne s’écrit une fois, se montre si elle dure, et la reprise s’écrit une fois.
@@ -394,8 +421,6 @@ async fn a_typescript_function_follows_its_pass() {
 async fn an_agent_creates_it_freely_and_is_told_what_matters() {
     let desk = Desk::new(300).await;
     let create = |name: &str, action: Value| save_from(&desk.state, "alfred", &json!({ "name": name, "trigger": { "kind": "continuous" }, "action": action })).unwrap();
-    let agent = create("Agent", json!({ "kind": "agent", "instruction": "Regarde." }));
-    assert!(agent["status"] == "active" && agent["hint"].as_str().unwrap().contains("cron"), "{agent}");
     let noisy = create("Bavarde", script("boite/noter"));
     assert!(noisy["status"] == "active" && noisy["hint"].as_str().unwrap().contains("idle: true"), "{noisy}");
     assert!(create("Muette", script("boite/ecouter"))["hint"].is_null());

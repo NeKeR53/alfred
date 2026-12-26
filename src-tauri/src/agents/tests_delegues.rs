@@ -353,8 +353,15 @@ async fn the_delegates_of_a_run_stop_when_it_reaches_its_maximum_duration() {
         let state = state.clone();
         async move { crate::automations::handle(&state, command, &args).await.unwrap() }
     };
+    let space = state.space().unwrap();
+    let mut manifest = crate::space::ModuleManifest { id: "outils".into(), name: "Outils".into(), ..Default::default() };
+    manifest.functions.push(crate::space::FunctionDecl { id: "cas".into(), runtime: crate::scripts::Runtime::Bash, ..Default::default() });
+    space.write_module(&manifest).unwrap();
+    std::fs::create_dir_all(space.module_dir("outils").join("functions")).unwrap();
+    let found = json!({ "why": "Un.", "launch": { "instruction": "Trie les mails.", "maxMinutes": 1 } });
+    std::fs::write(space.module_dir("outils").join("functions/cas.sh"), format!("cat >/dev/null\necho '{found}'\n")).unwrap();
     let created = invoke("automations.save", json!({
-        "name": "Tri", "trigger": { "kind": "script" }, "action": { "kind": "agent", "instruction": "Trie les mails.", "maxMinutes": 1 },
+        "name": "Tri", "trigger": { "kind": "script" }, "action": { "kind": "script", "function": "outils/cas" },
     }))
     .await
     .unwrap();

@@ -100,5 +100,7 @@ Règle d’Alexandre (2026-12-22) : « Zéro garde-fou ! C’est le harnais qui 
 - Seules exceptions : les cartes d’« Accord à chaque action », la carte de `request_folder`, la case « Accès au micro » pour le
   micro. Ce qui protège autre chose que l’agent (coffre, secrets, module secret, isolation d’une page) est listé dans
   `docs/garde-fous.md`. N’en ajouter aucune sans demande d’Alexandre.
+  Une de plus, demandée le 2026-12-26 (A-36) : une automatisation lance un script, jamais un agent directement ni un
+  modèle en première étape. L’enregistrement la refuse.
 - `src-tauri/src/agents/tests_sans_garde_fou.rs` essaie chaque outil, la CLI et un script gardé en « Ne jamais demander »,
   dans un fil, un délégué, un passage et une revue. Un nouvel outil y ajoute son essai ; il échoue si Alfred refuse.

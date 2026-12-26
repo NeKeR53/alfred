@@ -258,6 +258,14 @@ Sur Mac et Linux, Alfred refusait un dossier qui appartient à un autre utilisat
 droits du système suffisent : ils valent pour Alfred, donc pour ses agents. Le dossier se donne, et sa ligne dit ce que le
 système refuse. Sous Windows, il n’arrête plus l’ouverture d’OpenCode en « Seulement dans son dossier ».
 
+## Demandé le 2026-12-26 : une automatisation lance un script, jamais un agent (A-36)
+
+Alexandre : « Je n’ai pas envie qu’une automatisation lance un agent sur une tâche, je préfère qu’elle lance
+obligatoirement un script. […] Il faut qu’il y ait un cas avéré. » C’est une exception à « zéro garde-fou », demandée par
+lui. À l’enregistrement, Alfred refuse l’action `agent`, l’étape `agent` et une première étape `ai.decide` ou
+`ai.oneShot`, avec la forme à écrire. Les anciennes automatisations se lisent mais ne partent plus. Elle vise la forme de
+l’automatisation, jamais un droit : le script lance l’agent qu’il veut, quand il veut.
+
 ## Rythme demandé : automatisation « En continu » (A-35)
 
 Alexandre a demandé le 2026-12-24 qu’une écoute ne tourne pas à vide. Alfred laisse 1 s au moins entre deux départs et espace

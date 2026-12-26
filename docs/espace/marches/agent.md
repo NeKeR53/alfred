@@ -1,7 +1,7 @@
 # Créer un agent
 Quand : « crée un agent qui… », « un assistant pour mes mails », confier un métier à un agent.
 
-Un agent a un nom, une mission, des consignes et des skills. Il est actif dès sa création. S’il doit partir seul (chaque matin, à chaque mail) : `alfred guide automatiser`.
+Un agent a un nom, une mission, des consignes et des skills. Il est actif dès sa création. S’il doit partir seul (chaque matin, à chaque mail) : un script cherche le cas et le lance (`alfred guide automatiser`).
 
 ## Étapes
 

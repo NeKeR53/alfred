@@ -128,6 +128,52 @@ async fn the_script_of_the_guide_shows_each_mail_once() {
     assert!(failed["ok"] == false && failed["error"].as_str().unwrap().contains("boîte fermée"), "{failed}");
 }
 
+/// L’exemple complet de la marche (A-36), copié mot pour mot à l’agent près : rien de neuf, aucun agent ; sinon l’agent
+/// reçoit les mails ; ce qu’il marque ne revient pas, ce qu’il n’a pas marqué revient.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_mail_relay_of_the_guide_never_takes_a_mail_twice() {
+    let (state, _dir) = desk("releve-guide");
+    let guide = include_str!("../../../docs/espace/marches/automatiser.md").replace("\r\n", "\n");
+    let code = guide.split("```js\n").nth(1).and_then(|rest| rest.split("```").next()).expect("l’exemple des mails");
+    keep(&state, "releve-guide", "nouveaux-mails", &code.replace("agent: \"mails\"", "agent: \"outlook\"")).await;
+    let id = automate(&state, "releve-guide", "Brouillons", "nouveaux-mails", json!({})).await;
+
+    // Le faux agent : il marque les mails de `handled`, puis finit comme dit `status`.
+    let plan = Arc::new(std::sync::Mutex::new((Vec::<&str>::new(), "done")));
+    let asked = Arc::new(std::sync::Mutex::new(Vec::<Vec<String>>::new()));
+    let mut events = state.events.subscribe();
+    tokio::spawn({
+        let (state, plan, asked) = (state.clone(), plan.clone(), asked.clone());
+        async move {
+            while let Ok(event) = events.recv().await {
+                if event.name != "automation:agent" {
+                    continue;
+                }
+                let given = event.payload["context"]["mails"].as_array().unwrap();
+                asked.lock().unwrap().push(given.iter().map(|mail| mail["id"].as_str().unwrap().to_string()).collect());
+                let (handled, status) = plan.lock().unwrap().clone();
+                let conversation = event.payload["conversation"].as_str().unwrap();
+                // Comme la coquille : la conversation du passage est celle de l’agent demandé.
+                crate::agent_roster::bind(&state, conversation, event.payload["agent"].as_str().unwrap()).unwrap();
+                for mail in handled {
+                    let note = json!({ "path": "mails-traites.md", "text": mail, "append": true });
+                    crate::agent_tools::run_tool(&state, conversation, "notebook_write", &note).await.unwrap();
+                }
+                let request = event.payload["requestId"].as_str().unwrap();
+                let _ = state.resolve_ui(request, Ok(json!({ "status": status, "text": "Fait." })));
+            }
+        }
+    });
+    let mail = |id: &str| json!({ "id": id, "subject": "Devis", "from": "Paul", "date": "hier", "body": "Bonjour" });
+    mails(&state, json!([mail("a"), mail("b")]));
+    for (handled, status, ok) in [(vec![], "timeout", false), (vec!["a"], "done", true), (vec!["b"], "done", true), (vec![], "done", true)] {
+        *plan.lock().unwrap() = (handled, status);
+        let done = pass(&state, &id).await;
+        assert_eq!(done["ok"], ok, "{done}");
+    }
+    assert_eq!(*asked.lock().unwrap(), [vec!["a", "b"], vec!["a", "b"], vec!["b"]], "puis plus aucun agent");
+}
+
 /// Un contenu ne s’ouvre jamais seul (AP-125) : ni pour la demande de l’instant, ni en arrière-plan, ni avec `openNow`. Il
 /// s’annonce, entier, et l’agent n’a pas d’erreur.
 #[tokio::test(flavor = "multi_thread")]

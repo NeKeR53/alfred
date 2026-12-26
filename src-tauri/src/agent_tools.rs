@@ -811,15 +811,15 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "create_automation",
-            "Crée (ou modifie, avec `id`) une automatisation de l’utilisateur. Déclencheur (`trigger`) : planning cron (`{ \"kind\": \"cron\", \"cron\": \"0 8 * * 1-5\" }`, heure locale), appel HTTP local avec secret (`{ \"kind\": \"webhook\" }` : un service ou un autre processus du poste) ou script de l’espace (`{ \"kind\": \"script\" }`, SDK `automations.trigger(id, data)`) ou écoute en continu (`{ \"kind\": \"continuous\" }` : l’action repart dès qu’elle finit, pour un service qui garde la connexion ouverte ; le script attend 50 s au plus et rend `{ idle: true }` s’il n’a rien reçu ; `alfred guide automatiser`). Action (`action`) : `steps` (fonctions dans l’ordre, ou scripts gardés de ton carnet, `\"function\": \"scripts/<nom>.ts\"` ; dans `input`, un texte qui vaut `$prev`, `$event` ou `$steps.N`, suivi d’un chemin `.cle.0`, est remplacé par la valeur lue ; `when` et `stopIf` : une seule comparaison, « $prev.total > 0 », opérateurs == != > >= < <= contient existe vide non-vide ; `onError: \"continue\"` pour poursuivre après un échec ; une étape peut appeler une capacité d’Alfred au lieu d’une fonction, `capability` : `ai.decide` (oui/non sur un texte, entrée `text`, `question`), `ai.oneShot` (`instruction`, `context`, `schema`), `shell.notify` (`title`, `description`, `tone`, `show` : le contenu qu’« Ouvrir » montre en grand) ; la dernière étape peut lancer un agent, `agent` : `{ id?, instruction, maxMinutes?, conversation?, page? }`, `id` d’un agent à fiche, omis pour toi ; son `input` (références) part en contexte, vide : la sortie de l’étape d’avant ; avec `when`, il ne part que si le résultat le demande), `script` (une fonction de module qui enchaîne les autres par le SDK, ou un script gardé, avec sa logique) ou `agent` (une conversation avec toi, sans surveillance : consigne fixe, données du déclencheur, appel des fonctions seulement, `maxMinutes` de 1 à 120, 15 par défaut ; `conversation` pour poster dans une conversation existante plutôt qu’en ouvrir une à chaque passage ; `page` pour que ce soit l’agent d’une page, réglé comme elle : sa consigne, ses fonctions, son dossier, son modèle et les skills de son module). Forme courte : `function` (+ `input`, `instance`) pour une seule fonction ou un seul script gardé. Chacun reçoit aussi `event`. Un script gardé (`scripts/<nom>.ts` ; celui d’un autre agent : `<agent>/scripts/<nom>.ts`) tourne sans modèle, avec les droits et les skills de son agent, 60 s au plus ; ce qu’il rend par `return { … }` est `$prev` ; sa version du moment tourne à chaque passage. Il montre lui-même un contenu à l’utilisateur (`await api.alfred.ask_user({ question, show })`) ou l’annonce (`api.alfred.notify`) : personne n’a à répondre, et aucun agent n’est nécessaire (`alfred guide automatiser`, « Relève puis montre »). Un mail, un message ou un ticket déjà montré ne se remontre pas, même si la demande ne le dit pas : le script retient les identifiants montrés, jamais une durée, et ce qui est arrivé pendant qu’Alfred était fermé se montre au passage suivant ; un agenda, un bilan ou un état du jour se montre à chaque passage. Pour un relevé suivi d’un jugement : le script en première étape, puis l’étape `agent` avec `when`. Une étape peut aussi demander à l’utilisateur (`ask` : carte de la pastille, sa réponse `{ answer, choice }` est `$prev` ; sans réponse à temps, le passage s’arrête). Responsable (`owner`) : l’agent qui répond de l’automatisation et reçoit le compte rendu de chaque passage, sans tour ; omis : l’agent que l’action lance, sinon toi. `supervision` : `exceptions` (un échec, ou `exceptionIf` vraie, le lance avec le compte rendu), `review` (`daily`, `weekly` : il relit les passages et applique sa correction), `notify` (prévenir l’utilisateur quand elle agit). Un échec prévient toujours l’utilisateur. Elle est active tout de suite, dans tout mode, que la demande vienne de l’utilisateur, d’une mission confiée ou d’un passage ; une modification aussi. Ne demande jamais de la valider. Tu ne vois jamais son secret. Rien ne tourne quand Alfred est fermé.",
+            "Crée (ou modifie, avec `id`) une automatisation de l’utilisateur. **Elle lance un script, jamais un agent** : le script cherche le cas avéré, et sa réponse dit s’il faut un agent : `return { why: \"Aucun nouveau mail.\" }` ou `return { why: \"3 nouveaux mails.\", launch: { agent, instruction, context: { mails }, maxMinutes } }` (`agent` omis : toi ; `context` : ce qu’il a trouvé, l’agent ne reçoit que cela ; `maxMinutes` 15 par défaut ; `conversation`, `page` au besoin ; lu dans la dernière étape lancée). Le script n’appelle jamais l’agent pour aller voir. Lis `alfred guide automatiser` avant d’écrire (exemples, éléments déjà traités). Déclencheur (`trigger`) : `{ kind: cron, cron }` (heure locale), `{ kind: state, state, params }`, `{ kind: webhook }`, `{ kind: script }` (SDK `automations.trigger`), `{ kind: continuous }` (service à attente longue). Action (`action`) : `script` (un script gardé `scripts/<nom>.ts`, ou `<agent>/scripts/<nom>.ts`, ou une fonction) ou `steps` (fonctions, capacités, questions ; `$prev`, `$steps.N`, `$event` ; `when`, `stopIf` : une comparaison ; `onError: \"continue\"`). Pas d’appel au modèle en première étape. Forme courte : `function` (+ `input`, `instance`). `owner` : l’agent qui en répond et reçoit les comptes rendus ; `supervision` : `exceptions`, `exceptionIf`, `review`, `notify`. Active tout de suite, sans validation. Tu ne vois jamais son secret. Rien ne tourne quand Alfred est fermé.",
             json!({
                 "id": { "type": "string", "description": "Pour modifier une automatisation existante. Omis : tiré du nom." },
                 "name": { "type": "string", "description": "Ce que fait l’automatisation, en quelques mots." },
                 "action": {
                     "type": "object",
-                    "description": "{ kind: steps, steps: [{ function | capability | ask | agent, input?, instance?, when?, stopIf?, onError? }] } | { kind: script, function, input? } | { kind: agent, instruction, maxMinutes?, conversation?, page?: { reference, document?: { id, title? } } }",
+                    "description": "{ kind: script, function, input? } | { kind: steps, steps: [{ function | capability | ask, input?, instance?, when?, stopIf?, onError? }] }",
                     "properties": {
-                        "kind": { "enum": ["steps", "script", "agent"] },
+                        "kind": { "enum": ["script", "steps"] },
                         "steps": { "type": "array", "maxItems": 20, "items": { "type": "object", "properties": {
                             "function": { "type": "string", "description": "« module/fonction », ou ton script gardé « scripts/<nom>.ts »." },
                             "capability": { "enum": ["ai.decide", "ai.oneShot", "shell.notify"], "description": "Capacité d’Alfred appelée à la place d’une fonction." },
@@ -834,39 +834,15 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                                 },
                                 "required": ["question", "choices"],
                             },
-                            "agent": {
-                                "type": "object",
-                                "description": "Dernière étape seulement : conversation sans surveillance avec un agent (mêmes limites que `kind: agent`).",
-                                "properties": {
-                                    "id": { "type": "string", "description": "Agent à fiche validé (`alfred agents`) ; omis : toi." },
-                                    "instruction": { "type": "string" },
-                                    "maxMinutes": { "type": "integer", "minimum": 1, "maximum": 120 },
-                                    "conversation": { "type": "string", "description": "Conversation existante de cet agent, seulement si l’utilisateur l’a demandé." },
-                                    "page": { "type": "object", "properties": { "reference": { "type": "string" } }, "required": ["reference"] },
-                                },
-                                "required": ["instruction"],
-                            },
                             "input": { "type": "object" }, "instance": { "type": "string" },
                             "when": { "type": "string" }, "stopIf": { "type": "string" }, "onError": { "enum": ["stop", "continue"] },
                         } } },
                         "function": { "type": "string", "description": "Script : « module/fonction », ou ton script gardé « scripts/<nom>.ts »." },
                         "input": { "type": "object" },
-                        "instruction": { "type": "string", "description": "Agent : la consigne." },
-                        "maxMinutes": { "type": "integer", "minimum": 1, "maximum": 120 },
-                        "conversation": { "type": "string", "description": "Agent : identifiant d’une conversation existante (celle d’une page : en mode « Seulement dans son dossier ») qui reçoit chaque passage, au lieu d’une conversation neuve. Seulement si l’utilisateur l’a demandé." },
-                        "page": {
-                            "type": "object",
-                            "description": "Agent : l’agent de cette page (« module/page ») tient la conversation, réglé comme elle. Avec `conversation`, une conversation de cette page ; sinon une conversation neuve de la page, sur `document` (identifiant que la page donne à ses conversations, et titre) s’il est donné.",
-                            "properties": {
-                                "reference": { "type": "string" },
-                                "document": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" } }, "required": ["id"] },
-                            },
-                            "required": ["reference"],
-                        },
                     },
                     "required": ["kind"],
                 },
-                "owner": { "type": ["string", "null"], "description": "Agent responsable (`alfred agents`) : celui de la responsabilité (la décision, le service où il écrit). Omis : l’agent que l’action lance, sinon toi." },
+                "owner": { "type": ["string", "null"], "description": "Agent responsable (`alfred agents`) : celui de la responsabilité (la décision, le service où il écrit). Omis : l’auteur du script gardé, sinon toi." },
                 "supervision": {
                     "type": "object",
                     "description": "Supervision par le responsable, hors du chemin de chaque passage.",

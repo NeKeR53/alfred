@@ -57,24 +57,25 @@ pub fn trigger_owners(state: &AppState) -> Owners {
     crate::agent_roster::all(state).map(|roster| Owners::from_roster(&roster)).unwrap_or_default()
 }
 
-/// Responsable en vigueur : celui choisi, sinon l’agent que l’action lance, sinon la fiche qui la prend pour
-/// déclencheur, sinon l’agent dont elle lance un script gardé (AP-97), sinon Alfred. Un agent qui n’existe plus rend la main à Alfred.
+/// Responsable en vigueur : celui choisi, sinon (ancienne forme) l’agent que nommait son étape, sinon l’agent dont elle
+/// lance un script gardé (AP-97), sinon la fiche qui la nomme, sinon Alfred. Un agent qui n’existe plus rend la main à
+/// Alfred. L’agent qu’un script lance (A-36) se lit dans le compte rendu : il n’est connu qu’au passage.
 pub fn owner_of(automation: &Automation, owners: &Owners) -> String {
-    let launched = automation.action.agent_run().and_then(|run| run.agent);
+    let launched = automation.action.legacy_agent();
     let chosen = automation
         .owner
         .as_deref()
         .or(launched)
         .map(str::to_string)
-        .or_else(|| owners.triggers.get(&automation.id).cloned())
-        .or_else(|| automation.action.script_agent().map(str::to_string));
+        .or_else(|| automation.action.script_agent().map(str::to_string))
+        .or_else(|| owners.triggers.get(&automation.id).cloned());
     match chosen {
         Some(owner) if owners.known.contains(&owner) => owner,
         _ => crate::agent_roster::ALFRED.to_string(),
     }
 }
 
-fn owner_name(state: &AppState, owner: &str) -> String {
+pub(super) fn owner_name(state: &AppState, owner: &str) -> String {
     crate::agent_roster::find(state, owner).ok().flatten().map(|agent| agent.definition.name).unwrap_or_else(|| owner.to_string())
 }
 
@@ -165,6 +166,9 @@ fn text_of(report: &Value) -> String {
     };
     lines.push(format!("Passage de l’automatisation « {name} » ({}), le {} : {outcome}.", report["automation"].as_str().unwrap_or_default(), report["at"].as_str().unwrap_or_default()));
     lines.push(format!("Déclencheur : {trigger}."));
+    if let Some(said) = report["agent"].as_str() {
+        lines.push(said.to_string());
+    }
     for step in report["steps"].as_array().into_iter().flatten() {
         let label = step["label"].as_str().unwrap_or_default();
         let n = &step["step"];
@@ -241,6 +245,7 @@ pub(super) fn report(
         "decisions": decisions(&trace.steps),
         "created": created(&trace.steps),
         "conversation": conversation,
+        "agent": trace.said,
     });
     match result {
         Ok(output) if !matches!(automation.action, Action::Steps { .. }) => value["output"] = short(output),
@@ -523,7 +528,6 @@ Si l’automatisation elle-même est à corriger, dis-le dans ton compte rendu :
         };
         let run = AgentRun {
             agent: (owner != crate::agent_roster::ALFRED).then_some(owner.as_str()),
-            from_step: true,
             instruction: &instruction,
             max_minutes: SUPERVISION_MINUTES,
             conversation: None,
@@ -573,7 +577,7 @@ fn review_due(automation: &Automation, minute: NaiveDateTime) -> bool {
 /// tourné depuis la dernière. Une revue ne part qu’une fois par minute prévue, même après un redémarrage.
 pub(super) fn reviews(state: &Arc<AppState>, space: &Space, all: &[Automation], minute: NaiveDateTime) {
     let key = space_key(space);
-    for automation in all.iter().filter(|automation| automation.is_active(space) && review_due(automation, minute)) {
+    for automation in all.iter().filter(|automation| automation.is_active() && review_due(automation, minute)) {
         let fired_key = format!("{key}\u{0}{}\u{0}revue", automation.id);
         let already = fired().lock().ok().and_then(|map| map.get(&fired_key).copied()) == Some(minute)
             || automation.last_review.as_deref().and_then(to_local).map(minute_of) == Some(minute);
