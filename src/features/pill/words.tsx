@@ -127,7 +127,7 @@ function meets(phase: Extract<PillPhase, { kind: "meeting" }>, { labels: p, on }
       id: "meeting:failed",
       text: phase.message ?? p.meeting.failed,
       tools: [
-        ...(phase.conversation ? [{ id: TOOL.open, label: p.open, icon: icon.open }] : []),
+        ...(phase.conversation ? [{ id: TOOL.open, label: p.cards.conversation, icon: icon.open }] : []),
         { id: TOOL.close, label: p.close, icon: icon.close },
       ],
     };
@@ -336,7 +336,7 @@ export function wordsOf(said: Said): CompanionState {
       ...saidBy(phase.subject, phase.text),
       tools: [
         ...(speaking ? [{ id: TOOL.silence, label: stopVoice, icon: icon.stop }] : []),
-        ...(view.opened ? [{ id: TOOL.open, label: p.open, icon: icon.open }, close] : []),
+        ...(view.opened ? [{ id: TOOL.open, label: p.cards.conversation, icon: icon.open }, close] : []),
       ],
       ...(view.opened ? {} : { onPress: on.read }),
     };

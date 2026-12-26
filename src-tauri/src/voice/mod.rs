@@ -374,10 +374,8 @@ async fn reset() {
     if let Some(engine) = engine {
         engine.shutdown().await;
     }
-    *voice()
-        .owner
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    // La réunion en cours l’apprend aussi : sinon, la voix de l’utilisateur y reste coupée.
+    set_owner(None);
 }
 
 fn owner() -> Option<String> {
@@ -919,6 +917,16 @@ pub async fn handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Qui prend ou rend le micro le dit à la réunion en cours : `listen_start` le prend, `set_owner` le rend. `reset`
+    /// l’oubliait : changer un réglage de voix pendant une dictée laissait l’utilisateur muet dans l’enregistrement.
+    #[test]
+    fn whoever_frees_the_microphone_tells_the_meeting() {
+        let code = include_str!("mod.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
+        let code: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+        assert_eq!(code.matches("voice().owner.lock()").count(), 3, "`owner` lit, `set_owner` et `listen_start` écrivent : personne d’autre");
+        assert_eq!(code.matches("alfred::dictation(").count(), 2, "chaque écriture le dit à la réunion");
+    }
 
     #[test]
     fn voice_errors_read_as_sentences() {

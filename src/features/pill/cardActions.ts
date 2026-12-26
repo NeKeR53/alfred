@@ -61,7 +61,9 @@ function isAgentCard(id: string): boolean {
 function see(notice: PillNotice, path?: string) {
   if (notice.card === "question") return run(showItem(notice.question.id));
   const line = path ? notice.lines?.find(({ file }) => file?.path === path) : undefined;
-  run(openAnnounced(notice.content, notice.conversation, line?.id));
+  // Sans la conversation : une carte n’ouvre jamais l’application, même quand son contenu n’est plus gardé (AP-149).
+  // Une réunion est nommée par sa conversation, et le cœur la montre en grand.
+  run(notice.content ? openAnnounced(notice.content, undefined, line?.id) : openConversation(notice.conversation));
 }
 
 /** Ouvert dans son application, le fichier est vu : sa carte se range. */

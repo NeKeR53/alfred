@@ -1148,7 +1148,7 @@ fn open(state: &AppState, id: &str) -> AppResult<Value> {
         None => {}
     }
     if let Some(app) = super::APP.get() {
-        crate::background::reveal_main(app);
+        crate::background::reveal_main(app, crate::background::Reason::Activity);
     }
     Ok(view_value())
 }

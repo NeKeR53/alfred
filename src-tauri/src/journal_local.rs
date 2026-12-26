@@ -5,9 +5,10 @@
 //! écrit donc jamais le texte, seulement son lieu dans le code (`alfred_lib::marketplace:927`, fixé à la compilation,
 //! relu avec la version d’Alfred) et le numéro d’erreur du système. Il reste sur l’ordinateur.
 //!
-//! Deux lignes portent des mots : la place d’Alfred dans la barre des tâches (`bar_place`), faite de nombres et de mots
-//! écrits dans `pill/home.rs`, et la raison d’une grande vue restée vide (`view_failed`), faite de mots de `pill/veil.rs`
-//! et d’un lieu du code de la page, relu signe par signe.
+//! Trois lignes portent des mots : la place d’Alfred dans la barre des tâches (`bar_place`), faite de nombres et de mots
+//! écrits dans `pill/home.rs`, la raison d’une grande vue restée vide (`view_failed`), faite de mots de `pill/veil.rs`
+//! et d’un lieu du code de la page, relu signe par signe, et ce qui a fait venir la grande fenêtre (`main_window`), fait
+//! de mots de `background.rs` et du nom d’un processus, relu de même.
 //!
 //! Borné : deux fichiers de 512 Ko au plus, et une même ligne du code au plus une fois par minute, avec son compte.
 
@@ -65,6 +66,13 @@ pub fn view_failed(cause: &'static str, place: &str) {
     }
 }
 
+/// Ce qui a fait venir la grande fenêtre, ou l’a laissée fermée (AP-149). `asker` : le nom du processus qui l’a demandée.
+pub fn main_window(what: &str, asker: Option<&str>) {
+    if let Some(journal) = JOURNAL.get() {
+        journal.main_window(what, asker);
+    }
+}
+
 /// Le genre d’une erreur et des lieux du code (`TypeError pill-Dk3.js:12:345`). Tout autre mot est retiré : un texte ne
 /// passe pas.
 fn code_places(said: &str) -> String {
@@ -82,6 +90,12 @@ impl Journal {
         let place = code_places(place);
         let place = if place.is_empty() { place } else { format!(" ({place})") };
         self.write(&format!("erreur grande vue vide : {cause}{place}"));
+    }
+
+    fn main_window(&self, what: &str, asker: Option<&str>) {
+        let name = |asker: &str| asker.chars().filter(|c| c.is_alphanumeric() || " ._-".contains(*c)).take(40).collect::<String>();
+        let asker = asker.map(|asker| format!(" (demandée par « {} »)", name(asker))).unwrap_or_default();
+        self.write(&format!("info grande fenêtre : {what}{asker}"));
     }
 
     fn new(log_dir: &Path, max: u64) -> Self {
@@ -178,6 +192,19 @@ mod tests {
 
     fn read(dir: &Path) -> String {
         std::fs::read_to_string(dir.join(FILE)).unwrap()
+    }
+
+    /// AP-149 : la raison et le demandeur se lisent ; un nom de processus ne peut rien ajouter au journal.
+    #[test]
+    fn the_main_window_says_why_it_came() {
+        let dir = tempfile::tempdir().unwrap();
+        let journal = Journal::new(dir.path(), MAX_BYTES);
+        journal.main_window("ouverte, Dock", None);
+        journal.main_window("redemandée par le système", Some("Dock\n2026 erreur « faux » /Users/x"));
+        let written = read(dir.path());
+        assert!(written.contains("info grande fenêtre : ouverte, Dock\n"), "{written}");
+        assert!(written.contains("redemandée par le système (demandée par « Dock2026 erreur  faux  Usersx »)"), "{written}");
+        assert_eq!(written.lines().count(), 2, "{written}");
     }
 
     #[test]

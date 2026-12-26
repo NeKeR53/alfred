@@ -4016,6 +4016,31 @@ sans le maintien.
 **Non vérifié.** Écran éteint (il ne s’est pas éteint pendant le travail). La vraie application. Windows : le départ des
 60 s est le même ; rien n’empêche la mise au repos de WebView2 (`backgroundThrottling` n’y existe pas).
 
+### AP-149. La grande fenêtre ne s’ouvre que si on la demande (macOS)
+
+Demande d’Alexandre (2026-12-26, dite deux fois) : « À chaque fois que tu me fais voir quelque chose ou je clique sur une
+notif, ça ouvre Alfred alors que j’ai pas envie. » Le contenu s’ouvre seul, par-dessus l’application en cours. Complète AP-144.
+
+- **Deux causes dans la grande vue.** `set_focus` active toute l’application (tao). Une page née `focused(true)` aussi, même
+  dans une fenêtre cachée (wry). La grande vue naît sans focus, puis prend le clavier par `alfred_take_keyboard`. Fermée, le
+  clavier revient à l’application en cours. Windows garde `set_focus` : il ne remonte pas la grande fenêtre.
+- **⌘H.** La pastille et la grande vue ont `canHide = NO` : elles se montrent sans démasquer Alfred.
+- **Une carte n’ouvre jamais l’application.** « Voir » n’envoie plus la conversation. Un contenu qui n’est plus gardé : le
+  texte de la carte s’ouvre en grand. Sur la phrase d’une réponse et une panne d’écoute, « Ouvrir » devient « Ouvrir la
+  conversation ».
+- **Voix et texte.** « Montre » reste dans la grande vue. « Ouvre Alfred » ou « ouvre la conversation » ouvre l’application.
+- **Notification.** macOS redemande Alfred : si le centre de notifications le demande, la pile s’ouvre et Alfred rend le
+  devant à l’application d’avant. Tout autre expéditeur ouvre la fenêtre, et son nom va au journal. La pile s’ouvre sur sa carte
+  la plus récente : la bibliothèque ne dit quelle notification a été cliquée qu’avec un fil bloqué par notification.
+- **Une seule porte.** `background::reveal_main` reçoit sa raison. `journal_local` l’écrit en toutes lettres. Un essai Rust échoue pour tout autre
+  `set_focus` ou `reveal_main`.
+- **Mesuré** en copie isolée, une autre application devant, « Lire ici » puis Échap, grande fenêtre derrière, fermée, réduite et
+  masquée : 0.1.14, 49/72 ; après, 72/72. Les boutons sont pressés par l’accessibilité, sans vraie souris. Derrière,
+  fermée et réduite : note avec ⌘A et ⌘C 72/72, choix, « Ouvrir » et croix 69/69, carte « suite » 60/60 ; `open` et un second
+  lancement ouvrent la fenêtre. Masquée n’est mesuré que pour « Lire ici ».
+- **Vu, non lié, non changé.** Dans la grande vue, Échap ne ferme pas tant que le curseur est dans la note (déjà en 0.1.14).
+- **Non vérifié** : un vrai clic sur une notification (qui envoie `rapp`, et s’il l’envoie), Windows.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -4119,6 +4144,7 @@ sans le maintien.
 98. AP-138 : Alfred confie avant d’enquêter, et reste disponible.
 99. AP-143 : la pastille rappelle de quoi elle parle.
 100. AP-145 : une carte seulement quand il doit agir ; la voix dit une phrase écrite.
+101. AP-149 : la grande fenêtre ne s’ouvre que si on la demande.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

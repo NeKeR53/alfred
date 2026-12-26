@@ -445,6 +445,38 @@ const WITH: &[&str] = &[
     "per", "favore", "voglio", "puoi", "messaggio", "rapporto", "documento",
 ];
 
+/// Ce que « ouvre Alfred » ou « ouvre la conversation » demande à voir : l’application, pas la grande vue.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum AppAsk {
+    Window,
+    Conversation,
+}
+
+/// « Ouvre », dans les cinq langues, sans accents.
+const OPEN_APP: &[&str] = &["ouvre", "ouvrez", "ouvrir", "open", "offne", "offnen", "abre", "abra", "abrir", "apri", "apra", "aprire"];
+const APP_WORDS: &[&str] = &["application", "appli", "app", "aplicacion", "applicazione", "anwendung"];
+const CONVERSATION_WORDS: &[&str] = &["conversation", "unterhaltung", "conversacion", "conversazione"];
+/// Articles et politesses, sans aucun mot qui désigne un contenu.
+const AROUND: &[&str] = &[
+    "le", "la", "les", "l", "moi", "me", "nous", "stp", "svp", "merci", "s", "il", "te", "plait", "donc", "alors",
+    "the", "please", "bitte", "die", "das", "mir", "el", "por", "favor", "lo", "per", "favore",
+];
+
+/// L’application ou sa conversation, demandée en toutes lettres et rien d’autre (AP-149).
+pub(super) fn asks_app(text: &str) -> Option<AppAsk> {
+    let said = consent::plain(text);
+    let any = |words: &[&str]| said.iter().any(|word| words.contains(&word.as_str()));
+    let known = [OPEN_APP, APP_WORDS, CONVERSATION_WORDS, AROUND, &["alfred"]];
+    if !any(OPEN_APP) || !said.iter().all(|word| known.iter().any(|words| words.contains(&word.as_str()))) {
+        return None;
+    }
+    if any(CONVERSATION_WORDS) {
+        Some(AppAsk::Conversation)
+    } else {
+        (any(APP_WORDS) || any(&["alfred"])).then_some(AppAsk::Window)
+    }
+}
+
 /// Ces mots demandent-ils à voir `item`, et rien d’autre ? Un mot qui ne le désigne pas (« montre mes tickets »), un refus
 /// (« ne l’ouvre pas ») : non.
 fn wants(text: &str, item: &Item) -> bool {
@@ -496,6 +528,36 @@ mod tests {
     use crate::clients::testing::test_state;
 
     const MAIL: &str = "Bonjour,\n\nLe devis du portail est prêt : 12 400 €. Pouvez-vous le valider avant vendredi ?\n\nPaul";
+
+    /// AP-149 : « montre » reste dans la grande vue ; seule une demande en toutes lettres ouvre l’application.
+    #[test]
+    fn only_the_words_for_the_app_open_it() {
+        use super::{asks_app, AppAsk};
+        for said in ["ouvre Alfred", "Ouvre l’application.", "Alfred, ouvre l’appli s’il te plaît", "open the app", "öffne Alfred", "abre la aplicación"] {
+            assert_eq!(asks_app(said), Some(AppAsk::Window), "{said}");
+        }
+        for said in ["ouvre la conversation", "Alfred ouvre la conversation", "open the conversation", "öffne die Unterhaltung", "apri la conversazione"] {
+            assert_eq!(asks_app(said), Some(AppAsk::Conversation), "{said}");
+        }
+        for said in ["montre", "ouvre", "montre Alfred", "ouvre le mail", "ouvre la conversation avec Paul", "ouvre l’application Photos", "n’ouvre pas Alfred", "Alfred"] {
+            assert_eq!(asks_app(said), None, "{said}");
+        }
+        let mut pill = Pill::default();
+        news(&mut pill, "Mail de Paul");
+        assert!(matches!(pill.route("ouvre Alfred"), Effect::Reveal));
+        assert!(matches!(pill.route("ouvre la conversation"), Effect::Open { conversation } if conversation == "agent:mails"));
+        assert!(pill.preview.is_none(), "rien ne s’ouvre en grand à la place");
+    }
+
+    /// AP-149 : « Voir » d’une carte dont le contenu n’est plus gardé montre son texte, sans ouvrir l’application.
+    #[test]
+    fn a_card_whose_content_is_gone_shows_its_own_text() {
+        let mut pill = Pill::default();
+        pill.told(Report { content: Some("content:parti".into()), asked_to_see: true, ..Report::of("agent:mails", MAIL) });
+        pill.open_gone("content:parti");
+        assert!(pill.preview.is_some());
+        assert!(pill.shown().and_then(|question| question.items[0].show.as_ref()).is_some_and(|show| show.body == MAIL.trim()));
+    }
 
     fn news(pill: &mut Pill, title: &str) -> String {
         let id = pill.announce_text("agent:mails", Some("Mails"), title, MAIL).unwrap();

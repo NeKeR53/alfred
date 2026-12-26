@@ -411,7 +411,7 @@ pub fn run() {
         // à l’ouverture de session (`--hidden`) ne la montre pas.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if !background::starts_hidden(&args) {
-                background::reveal_main(app);
+                background::reveal_main(app, background::Reason::SecondLaunch);
             }
         }))
         // Les décorations ne sont ni gardées ni remises : la configuration en décide (sans barre native sous Windows,
@@ -552,9 +552,9 @@ pub fn run() {
                 python::kernel::kernels().stop_all("Alfred se ferme.");
                 journal_local::closed();
             }
-            // Clic sur l’icône du Dock : la fenêtre principale revient, même cachée (AP-1).
+            // Clic sur l’icône du Dock : la fenêtre principale revient, même cachée (AP-1). Une notification, non (AP-149).
             #[cfg(target_os = "macos")]
-            tauri::RunEvent::Reopen { .. } => background::reveal_main(app),
+            tauri::RunEvent::Reopen { .. } => background::reopen(app),
             _ => {
                 let _ = app;
             }

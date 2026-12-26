@@ -113,10 +113,10 @@ it("un compte rendu tient en une ligne, sans bouton ; un clic ouvre sa carte, av
 it("« Lire ici » montre ce qui est annoncé, d’une nouvelle comme d’une question à lire (AP-113)", async () => {
   const user = userEvent.setup();
   render(<PillWindow />);
-  const mail = { title: "Mail de Paul", text: "Il attend une réponse.", content: "content:1", conversation: "c9" };
+  const mail = { title: "Mail de Paul", text: "Il attend une réponse.", content: "content:1" };
   const news = await card(mail, "Alfred. Mail de Paul");
   await user.click(within(news).getByRole("button", { name: "Lire ici" }));
-  expect(sent("pill.open")).toEqual([{ content: "content:1", conversation: "c9" }]);
+  expect(sent("pill.open")).toEqual([{ content: "content:1" }]);
 
   const question = {
     id: "q1",
@@ -162,7 +162,7 @@ it("un document que la grande vue connaît se voit ici ; un autre s’ouvre dans
   expect(within(news).getByText("Contrat.pdf")).toBeInTheDocument();
   expect(within(news).getByText(/^PDF · 240/)).toBeInTheDocument();
   await user.click(within(news).getByRole("button", { name: "Voir ici" }));
-  expect(sent("pill.open")).toEqual([{ content: "content:1", conversation: "c9" }]);
+  expect(sent("pill.open")).toEqual([{ content: "content:1" }]);
   await user.click(within(news).getByRole("button", { name: "Copier le fichier" }));
   expect(sent("pill.copy")).toEqual([{ paths: [pdf.path], what: `news:1\n${pdf.path}` }]);
   // Copier laisse la carte, et se lit sur l’icône : le cœur le dit, puis l’efface.
@@ -205,7 +205,7 @@ it("cinq documents ont chacun leurs gestes ; « Copier les 5 » les prend tous",
   await user.click(within(second as HTMLElement).getByRole("button", { name: /Montrer dans/ }));
   // « Voir ici » d’une ligne met ce document devant, dans la grande vue.
   await user.click(within(second as HTMLElement).getByRole("button", { name: "Voir ici" }));
-  expect(sent("pill.open")).toEqual([{ content: "content:1", conversation: "c9", item: "1" }]);
+  expect(sent("pill.open")).toEqual([{ content: "content:1", item: "1" }]);
   expect(sent("pill.copy")).toEqual([{ paths: files.map(({ path }) => path), what: "news:1" }]);
   expect(sent("files.reveal")).toEqual([{ path: "/docs/b.docx" }]);
 });
@@ -313,7 +313,7 @@ it("au clavier : ← →, un chiffre, Suppr, Maj + Suppr et Échap (AP-130)", as
     { action: "close", id: "news:1" },
     { action: "closeAll" },
   ]);
-  expect(sent("pill.open")).toEqual([{ content: "content:1", conversation: "c9" }]);
+  expect(sent("pill.open")).toEqual([{ content: "content:1" }]);
   expect(sent("pill.dismiss")).toHaveLength(1);
 });
 
