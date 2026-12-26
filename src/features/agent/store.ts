@@ -395,6 +395,16 @@ const heldIdle = new Set<string>();
 const awaited = new Map<string, string>();
 /** Cette première fin, mise de côté (son tour, par conversation) : sans suite du harnais, c’est la bonne. */
 const heldEnds = new Map<string, string>();
+/**
+ * Tour fini faute de suite (par conversation) : une suite tardive le rouvre. Gardé jusqu’au tour suivant ; le temps que
+ * Claude Code accuse réception de celui-ci, ce qui arrive est encore à lui (`fed` : il en est arrivé).
+ */
+const unended = new Map<string, { turnId: string; snapshot: Turn["snapshot"]; fed?: boolean }>();
+/** Tours rouverts, ou complétés après coup : leur vraie fin se dit, la première n’ayant rien dit. */
+const revived = new Set<string>();
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** Événements qui écrivent une réponse : ils rouvrent un tour fini faute de suite. */
+const ANSWERING = new Set<HarnessEvent["type"]>(["message", "activity", "activityDelta", "approval"]);
 /** Événements qui prouvent qu’une suite s’écrit : la fin mise de côté n’est plus celle du tour. */
 const RESUMED = new Set<HarnessEvent["type"]>([
   "message",
@@ -863,12 +873,14 @@ export const useAgents = create<AgentState>((set, get) => {
    * passage d’automatisation (il a son journal et ses alertes). `told` quand la pastille le dit : l’app et le
    * système ne le répètent pas. `entrusted` : le travail est confié à un autre, rien n’est fini.
    */
-  const reportToPill = async (id: string, turn: Turn, question?: string): Promise<InPill> => {
+  const reportToPill = async (id: string, turn: Turn, question?: string, late?: boolean): Promise<InPill> => {
     const conversation = current(id);
     if (!conversation || conversation.parent || conversation.archived || turn.status === "cancelled") return UNTOLD;
     // Une mission : Alfred en reçoit le compte rendu et le dit.
     if (turn.user.mission) return UNTOLD;
-    if (turn.id.startsWith(PILL_TURN) || requestTurn(conversation.turns)?.id.startsWith(AUTOMATION_TURN)) return UNTOLD;
+    // Demande de la pastille : le cœur en a la réponse, sauf une suite venue après la fin qu’il a reçue.
+    if ((!late && turn.id.startsWith(PILL_TURN)) || requestTurn(conversation.turns)?.id.startsWith(AUTOMATION_TURN))
+      return UNTOLD;
     if (isViewed(id) && document.hasFocus()) return UNTOLD;
     const text = question || lastAssistantText(turn) || turn.error;
     if (!text) return UNTOLD;
@@ -912,7 +924,79 @@ export const useAgents = create<AgentState>((set, get) => {
     else announce(failed ? "error" : "done", id, turn.error, inPill);
   };
 
-  const finishTurn = async (id: string, status: Turn["status"]) => {
+  /**
+   * La fin du tour se dit selon l’origine de la demande (AP-134) : le cœur choisit la phrase, ou se tait. Le texte
+   * complet reste ici. Lancée sans attendre : la fin du tour ne dépend pas de la voix. Un message suivant ne la rend
+   * pas muette (AP-38). Le cœur seul sait si la voix est permise : l’état lu ici peut dater.
+   */
+  const sayEnd = (id: string, ended: Turn, question: string | undefined, late?: boolean) => {
+    // Demande dite à la pastille : le cœur en dit la réponse lui-même, sauf une suite venue après la fin qu’il a reçue.
+    if (!late && !ended.user.spoken && isSpokenRequest(ended.user)) return;
+    const say = async () => {
+      const spoken = ended.user.spoken || isSpokenRequest(ended.user);
+      const origin = spoken ? "voice" : (await isAskedByUser(id, ended.startedAt)) ? "typed" : "background";
+      await speakReply({
+        conversation: id,
+        text: lastAssistantText(ended),
+        since: ended.startedAt,
+        origin,
+        // La question d’un travail confié va à qui l’a confié.
+        ...(question && !current(id)?.parent && !ended.user.mission ? { question } : {}),
+        ...(hasNativeAgent(get().runtime[id]) ? { working: true } : {}),
+      });
+    };
+    void say().catch((error: unknown) =>
+      notify({ title: messages().voice.errors.reading, description: message(error), tone: "error" }),
+    );
+  };
+
+  /** La suite d’un tour fini faute de suite est arrivée après le message suivant : sa fin se dit à sa place. */
+  const tellLate = (id: string, turnId: string) => {
+    const conversation = current(id);
+    const turn = conversation?.turns.find((item) => item.id === turnId);
+    if (!turn) return;
+    const viewed = isViewed(id);
+    const question = finalQuestion(lastAssistantText(turn));
+    patchConversation(id, (latest) => ({
+      ...latest,
+      turns: latest.turns.map((item) => (item.id === turnId ? { ...item, endedAt: Date.now() } : item)),
+      unread: latest.unread || !viewed,
+    }));
+    void save(id);
+    sayEnd(id, turn, question, true);
+    void reportToPill(id, turn, question, true).then((inPill) => announceEnd(id, turn, question, viewed, inPill));
+  };
+
+  /** La suite arrive après la fin prise faute de suite : le même tour reprend (AP-137). */
+  const reopen = (id: string) => {
+    const held = unended.get(id);
+    const turn = current(id)?.turns.at(-1);
+    if (!held || current(id)?.archived || turn?.id !== held.turnId || turn.status === "running") return;
+    unended.delete(id);
+    revived.add(turn.id);
+    patchConversation(id, (latest) => ({
+      ...latest,
+      turns: latest.turns.map((item) => {
+        if (item.id !== held.turnId) return item;
+        const { endedAt: _endedAt, ...open } = item;
+        return { ...open, status: "running" as const, snapshot: held.snapshot };
+      }),
+      updatedAt: Date.now(),
+    }));
+    patchRuntime(id, (runtime) => ({ ...runtime, status: "responding" }));
+    lastEventAt.set(id, Date.now());
+    silenceWatch.start();
+  };
+
+  /** Rien n’a suivi la fin retenue : elle vaut, sans rien annoncer, et le tour reste à rouvrir. */
+  const giveUp = (id: string) => {
+    const turn = current(id)?.turns.at(-1);
+    if (turn?.status !== "running") return;
+    unended.set(id, { turnId: turn.id, snapshot: turn.snapshot });
+    void finishTurn(id, "done", true);
+  };
+
+  const finishTurn = async (id: string, status: Turn["status"], silent = false) => {
     flushStream();
     const conversation = current(id);
     const turn = conversation?.turns.at(-1);
@@ -920,6 +1004,7 @@ export const useAgents = create<AgentState>((set, get) => {
     resuming.delete(id);
     lastEventAt.delete(id);
     const viewed = isViewed(id);
+    const late = revived.delete(turn.id);
     const waiters = turnWaiters.get(id) ?? [];
     turnWaiters.delete(id);
     awaited.delete(id);
@@ -954,7 +1039,7 @@ export const useAgents = create<AgentState>((set, get) => {
         ...latest,
         turns: [...latest.turns.slice(0, -1), finished],
         updatedAt: Date.now(),
-        unread: !viewed,
+        unread: silent ? latest.unread : !viewed,
         preview: plainText(splitContract(lastAssistantText(finished)).text).slice(0, 200) || latest.preview,
         pendingQuestion: question,
       };
@@ -982,24 +1067,8 @@ export const useAgents = create<AgentState>((set, get) => {
     // La fin du tour se dit selon l’origine de la demande (AP-134) : le cœur choisit la phrase, ou se tait. Le texte
     // complet reste ici. Lancée sans attendre : la fin du tour ne dépend pas de la voix. Un message suivant ne la rend
     // pas muette (AP-38). Le cœur seul sait si la voix est permise : l’état lu ici peut dater.
-    const say = async (ended: Turn) => {
-      const origin = ended.user.spoken ? "voice" : (await isAskedByUser(id, ended.startedAt)) ? "typed" : "background";
-      await speakReply({
-        conversation: id,
-        text: lastAssistantText(ended),
-        since: ended.startedAt,
-        origin,
-        // La question d’un travail confié va à qui l’a confié.
-        ...(question && !conversation.parent && !turn.user.mission ? { question } : {}),
-        ...(hasNativeAgent(get().runtime[id]) ? { working: true } : {}),
-      });
-    };
     const speak = () => {
-      // Demande dite à la pastille : le cœur en dit la réponse lui-même.
-      if (!finished || status !== "done" || (!finished.user.spoken && isSpokenRequest(finished.user))) return;
-      void say(finished).catch((error: unknown) =>
-        notify({ title: messages().voice.errors.reading, description: message(error), tone: "error" }),
-      );
+      if (!silent && finished && status === "done") sayEnd(id, finished, question, late);
     };
     // Un nouveau message est déjà parti : la suite (file, vérification, annonces) revient à la fin de son tour.
     if (current(id)?.turns.at(-1)?.id !== turn.id) {
@@ -1021,6 +1090,8 @@ export const useAgents = create<AgentState>((set, get) => {
     }
     speak();
     if (pendingNow) poke(id);
+    // La fin prise faute de suite n’annonce rien : la vraie, si elle vient, le fera.
+    if (silent) return;
     // Un travail de fond ne s’annonce pas lui-même : Alfred en rend compte (AP-51). Une question sans coordinatrice
     // pour y répondre attend l’utilisateur.
     const entrusted = Boolean(conversation.parent || turn.user.mission);
@@ -1028,7 +1099,9 @@ export const useAgents = create<AgentState>((set, get) => {
     if (!finished) return;
     // Une seule fois, au bon endroit : la pastille le dit et la cloche le garde ; sans elle, la surimpression et le
     // système. Sans attendre : la fin du tour ne dépend pas de la pastille.
-    void reportToPill(id, finished, question).then((inPill) => announceEnd(id, finished, question, viewed, inPill));
+    void reportToPill(id, finished, question, late).then((inPill) =>
+      announceEnd(id, finished, question, viewed, inPill),
+    );
   };
 
   /**
@@ -1061,6 +1134,7 @@ export const useAgents = create<AgentState>((set, get) => {
    * neuve qui reprend la conversation.
    */
   const stopSession = (id: string) => {
+    unended.delete(id);
     settleTasks(id);
     interrupts.get(id)?.(false);
     const live = sessions.get(id);
@@ -1119,6 +1193,7 @@ export const useAgents = create<AgentState>((set, get) => {
 
   /** Ferme la session d’une conversation : ses derniers événements sont ignorés, le prochain message en rouvre une. */
   const dropSession = async (id: string) => {
+    unended.delete(id);
     settleTasks(id);
     interrupts.get(id)?.(false);
     const live = sessions.get(id);
@@ -1160,7 +1235,7 @@ export const useAgents = create<AgentState>((set, get) => {
         ];
       }),
     fail: failSilent,
-    end: (id) => void finishTurn(id, "done"),
+    end: (id) => giveUp(id),
   });
 
   /** Règle de délégation que connaît la session ouverte de chaque conversation d’Alfred. */
@@ -1265,6 +1340,12 @@ export const useAgents = create<AgentState>((set, get) => {
         earlyDeliveries.set(clientId, state);
       return;
     }
+    const held = unended.get(id);
+    if (held && held.turnId !== clientId) {
+      // Une suite tardive en cours finit avant ce message : sa fin n’est pas la sienne.
+      if (held.fed) awaited.set(id, clientId);
+      else unended.delete(id);
+    }
     // Lu par le modèle : la prochaine fin est la sienne (le tour est déjà ouvert).
     if (state === "processing") {
       if (awaited.get(id) === clientId) awaited.delete(id);
@@ -1293,7 +1374,11 @@ export const useAgents = create<AgentState>((set, get) => {
     if (last?.status !== "running") return;
     const turns = itemTurns.get(id) ?? new Map<string, string>();
     itemTurns.set(id, turns);
-    const turnId = turns.get(itemId) ?? last.id;
+    // La suite d’un tour fini faute de suite arrive avant que Claude Code ait pris le message suivant.
+    const held = unended.get(id);
+    const before = held && held.turnId !== last.id && last.delivery === "sending" && !turns.has(itemId);
+    if (held && before) held.fed = true;
+    const turnId = turns.get(itemId) ?? (held && before ? held.turnId : last.id);
     turns.set(itemId, turnId);
     patchConversation(
       id,
@@ -1340,6 +1425,7 @@ export const useAgents = create<AgentState>((set, get) => {
       startedAt: now,
     };
     itemTurns.set(id, new Map());
+    unended.delete(id);
     patchConversation(id, (latest) => ({ ...latest, turns: [...latest.turns, turn], updatedAt: now }));
     patchRuntime(id, (runtime) => ({ ...runtime, status: "responding" }));
   };
@@ -1414,6 +1500,8 @@ export const useAgents = create<AgentState>((set, get) => {
     }
     if ((event.type === "message" || event.type === "activity" || event.type === "activityDelta") && !resuming.has(id))
       openWorkerTurn(id);
+    // Après le worker, qui explique mieux sa propre reprise : un même événement n’ouvre qu’un tour.
+    if (ANSWERING.has(event.type) || (event.type === "status" && event.status === "responding")) reopen(id);
     switch (event.type) {
       case "delivery":
         acknowledge(id, event.clientId, event.state);
@@ -1445,6 +1533,15 @@ export const useAgents = create<AgentState>((set, get) => {
           }));
         else if (event.status === "idle") {
           const turn = current(id)?.turns.at(-1);
+          const held = unended.get(id);
+          if (held && turn && held.turnId !== turn.id) {
+            unended.delete(id);
+            if (held.fed) {
+              tellLate(id, held.turnId);
+              // Cette fin est celle de la suite tardive, pas du message suivant.
+              if (turn.delivery === "sending") return;
+            }
+          }
           if (turn?.status === "running" && !turn.error) {
             if (steering.has(id)) {
               heldIdle.add(id);
@@ -1462,6 +1559,7 @@ export const useAgents = create<AgentState>((set, get) => {
         } else if (event.status === "closed") {
           settleTasks(id);
           sessions.delete(id);
+          unended.delete(id);
           void finishTurn(id, "error");
           patchRuntime(id, (runtime) => ({ ...runtime, status: "idle" }));
         }
@@ -2155,6 +2253,8 @@ export const useAgents = create<AgentState>((set, get) => {
     if (rotation) rotate(id, conversation, turn.id, rotation);
     const live = sessions.get(id);
     const launching = live?.signature !== signature(current(id) ?? conversation);
+    // Seule la même session de Claude Code peut encore finir le tour d’avant : son accusé départage les deux.
+    if (launching || conversation.provider !== "claude" || !UUID.test(turn.id)) unended.delete(id);
     patchRuntime(id, (runtime) => ({ ...runtime, status: "connecting", launching, planLive: false }));
     lastEventAt.set(id, Date.now());
     silenceWatch.start();
@@ -2434,6 +2534,8 @@ export const useAgents = create<AgentState>((set, get) => {
       heldIdle.clear();
       awaited.clear();
       heldEnds.clear();
+      unended.clear();
+      revived.clear();
       pendingStream.clear();
       shownAt.clear();
       movedTurns.clear();

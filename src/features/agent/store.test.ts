@@ -1066,6 +1066,77 @@ describe("conversation d’agent · courses pendant l’orientation", () => {
     return id;
   }
 
+  /** Fin retenue puis prise faute de suite : la surveillance l’a jugée sans suite. */
+  async function gaveUp() {
+    const id = await absorbed();
+    later(21_000);
+    await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+    await vi.waitFor(() => expect(runtime(id).status).toBe("idle"));
+    return id;
+  }
+  const reported = () => called("pill.report").map((args) => args?.text);
+  const spokenTexts = () => called("voice.reply.speak").map((args) => args?.text);
+  const texts = (turn: Turn) => turn.items.flatMap((item) => (item.kind === "message" ? [item.content] : []));
+
+  it("une suite à 40 s rouvre le tour, s’affiche en entier et se dit une fois", async () => {
+    useShell.setState({ view: { kind: "settings" } });
+    const id = await gaveUp();
+    expect(reported()).toEqual([]);
+    expect(spokenTexts()).toEqual([]);
+    expect(conversation(id).unread).toBeFalsy();
+    later(40_000);
+    sessions[0].emit({ type: "activity", itemId: "b", kind: "command", title: "Commande", status: "running" });
+    expect(lastTurn(id)).toMatchObject({ status: "running", user: { text: "Deux" } });
+    expect(lastTurn(id).endedAt).toBeUndefined();
+    expect(runtime(id).status).toBe("responding");
+    sessions[0].emit({ type: "message", itemId: "m2", content: "Deux fait.", replace: true });
+    sessions[0].emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(spokenTexts()).toEqual(["Deux fait."]));
+    await vi.waitFor(() => expect(reported()).toEqual(["Deux fait."]));
+    expect(lastTurn(id).status).toBe("done");
+    expect(texts(lastTurn(id))).toEqual(["Deux fait."]);
+    expect(conversation(id).turns).toHaveLength(2);
+  });
+
+  it("une suite à 40 s après un nouveau message reste à sa place, sans se mélanger", async () => {
+    useShell.setState({ view: { kind: "settings" } });
+    const id = await gaveUp();
+    await useAgents.getState().send(id, message("Trois"), { now: true });
+    const third = lastTurn(id).id;
+    sessions[0].emit({ type: "message", itemId: "m2", content: "Deux fait.", replace: true });
+    sessions[0].emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(reported()).toEqual(["Deux fait."]));
+    expect(lastTurn(id)).toMatchObject({ id: third, status: "running", items: [] });
+    sessions[0].emit({ type: "delivery", clientId: third, state: "received" });
+    sessions[0].emit({ type: "message", itemId: "m3", content: "Trois fait.", replace: true });
+    sessions[0].emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+    expect(conversation(id).turns.map((turn) => [turn.user.text, texts(turn)])).toEqual([
+      ["Un", []],
+      ["Deux", ["Deux fait."]],
+      ["Trois", ["Trois fait."]],
+    ]);
+  });
+
+  it("un worker qui finit après la fin retenue a son tour, et un seul", async () => {
+    const id = await gaveUp();
+    const worker = {
+      type: "task",
+      taskId: "a1",
+      kind: "agent",
+      title: "Relire",
+      background: true,
+      stoppable: true,
+    } as const;
+    sessions[0].emit({ ...worker, status: "running", startedAt: Date.now() });
+    sessions[0].emit({ ...worker, status: "completed", startedAt: Date.now(), endedAt: Date.now() });
+    sessions[0].emit({ type: "message", itemId: "w", content: "Relu.", replace: true });
+    expect(conversation(id).turns).toHaveLength(3);
+    flushAgentUpdates();
+    expect(conversation(id).turns[1].status).toBe("done");
+    expect(texts(lastTurn(id))).toEqual(["Relu."]);
+  });
+
   it("claude : absorbé sans texte, le tour finit quand rien ne suit la fin retenue", async () => {
     const id = await absorbed();
     let ended: Turn | undefined;

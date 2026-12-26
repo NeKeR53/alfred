@@ -3948,6 +3948,9 @@ doit partir directement. Remplace, pour ses messages, la règle de OneApp « arr
   passe sous lui. Missions, automatisations, pastille et voix prennent la fin de cette réponse.
 - Une fin mise de côté n’est pas perdue : absorbé sans texte, aucune suite ne vient. Sans événement du harnais pendant
   20 s, le tour finit (surveillance du silence, passée toutes les 10 s). Un accusé « traité » évite l’attente.
+- **Une suite tardive n’est jamais perdue.** Cette fin prise faute de suite n’annonce rien. Le tour se rouvre au premier
+  événement de réponse, puis finit normalement, avec annonce et voix. Après un nouveau message, la suite reste sous son
+  tour tant que Claude Code n’a pas accusé réception du suivant.
 - Deux demandes de la pastille dans la même réponse : la dernière seule la montre et la dit.
 - **Après « Arrêter » ou une erreur**, un message pas encore remis reste dans la file, visible.
 - ⌘/Ctrl + Entrée met toujours en file. Comptes rendus, messages entre agents, suivis, missions et passages attendent la
