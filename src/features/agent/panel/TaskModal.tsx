@@ -1,42 +1,16 @@
 import { useEffect, useState } from "react";
-import {
-  Accordion,
-  ActivityGroup,
-  Alert,
-  Button,
-  ChatPage,
-  Code,
-  EmptyState,
-  LogViewer,
-  Modal,
-  Skeleton,
-  WorkStatus,
-} from "socle-ui";
+import { Alert, Button, ChatPage, Code, EmptyState, LogViewer, Modal, Skeleton } from "socle-ui";
 import { messages, useT } from "../../../i18n";
 import { errorMessage } from "../../../lib/errors";
 import { formatDuration } from "../../journal/lines";
-import { type Activity, activityItems } from "../Activities";
-import type { AgentTask, TaskActivity } from "../harness";
+import type { AgentTask } from "../harness";
 import type { Conversation } from "../model";
 import { useAgents } from "../store";
 import { Transcript } from "../Transcript";
-import { AgentMarkdown } from "../transcript/AgentMarkdown";
 
 /** Conversation d’un délégué, d’après sa tâche. */
 const delegateOf = (task: AgentTask) =>
   task.taskId.startsWith("delegue:") ? task.taskId.slice("delegue:".length) : undefined;
-
-/** Outil d’un sous-agent sous la forme d’une activité du fil ; laissé ouvert par une tâche finie, il est arrêté. */
-export function turnActivity(task: AgentTask, { itemId, kind, ...activity }: TaskActivity): Activity {
-  const left = task.status !== "running" && activity.status === "running";
-  return {
-    ...activity,
-    kind: "activity",
-    id: itemId,
-    activityKind: kind,
-    status: left ? "cancelled" : activity.status,
-  };
-}
 
 /**
  * Sortie d’une commande, tant que sa modale est ouverte : chaque lecture (locale, bornée) ne répond que si la sortie
@@ -104,44 +78,6 @@ function CommandConsole({ conversation, task }: { conversation: Conversation; ta
   );
 }
 
-/** Sous-agent : sa mission, les outils qu’il appelle, son compte rendu. */
-function AgentCourse({
-  conversation,
-  task,
-  activities = [],
-}: {
-  conversation: Conversation;
-  task: AgentTask;
-  activities?: readonly TaskActivity[];
-}) {
-  const t = useT();
-  const running = task.status === "running";
-  return (
-    <>
-      {task.detail ? (
-        <Accordion title={t.agent.tasks.mission} defaultExpanded={!activities.length && !task.result}>
-          <AgentMarkdown text={task.detail} cwd={conversation.cwd} />
-        </Accordion>
-      ) : null}
-      {activities.length ? (
-        <ActivityGroup
-          items={activities.flatMap((activity) => activityItems(turnActivity(task, activity)))}
-          isRunning={running}
-          startedAt={task.startedAt}
-          {...(task.endedAt ? { durationMs: task.endedAt - task.startedAt } : {})}
-          defaultExpanded
-        />
-      ) : null}
-      {task.result ? (
-        <AgentMarkdown text={task.result} cwd={conversation.cwd} />
-      ) : running || activities.length ? null : (
-        <EmptyState title={t.agent.tasks.noCourse} description={t.agent.tasks.noCourseDescription} />
-      )}
-      {running && !activities.length ? <WorkStatus startedAt={task.startedAt} /> : null}
-    </>
-  );
-}
-
 /** Délégué : sa conversation, telle qu’elle avance, en lecture. */
 function DelegateConversation({ id }: { id: string }) {
   const t = useT();
@@ -177,18 +113,16 @@ function taskState(task: AgentTask): string {
   return `${kind} · ${label} · ${formatDuration((task.endedAt ?? task.startedAt) - task.startedAt)}`;
 }
 
-/** Modale d’une tâche : la console d’une commande, le déroulé d’un sous-agent, la conversation d’un délégué. */
+/** Modale d’une tâche : la console d’une commande ou la conversation d’un délégué. Un sous-agent s’ouvre au centre. */
 export function TaskModal({
   conversation,
   task,
-  activities,
   onStop,
   onOpenConversation,
   onClose,
 }: {
   conversation: Conversation;
   task: AgentTask;
-  activities?: readonly TaskActivity[];
   onStop: () => Promise<void>;
   onOpenConversation: (id: string) => void;
   onClose: () => void;
@@ -235,13 +169,7 @@ export function TaskModal({
         </>
       }
     >
-      {delegate ? (
-        <DelegateConversation id={delegate} />
-      ) : task.kind === "agent" ? (
-        <AgentCourse conversation={conversation} task={task} activities={activities} />
-      ) : (
-        <CommandConsole conversation={conversation} task={task} />
-      )}
+      {delegate ? <DelegateConversation id={delegate} /> : <CommandConsole conversation={conversation} task={task} />}
     </Modal>
   );
 }

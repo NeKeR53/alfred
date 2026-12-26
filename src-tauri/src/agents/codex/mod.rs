@@ -332,7 +332,7 @@ pub(super) fn track_tasks(tasks: &mut HashMap<String, AgentTask>, item: &g::Thre
             }
             changed.push(task.clone());
         }
-        T::CollabAgentToolCallThreadItem { tool, prompt, receiver_thread_ids, agents_states, started_at_ms, .. } => {
+        T::CollabAgentToolCallThreadItem { id, tool, prompt, receiver_thread_ids, agents_states, started_at_ms, .. } => {
             if completed && status_text(tool) == "spawnAgent" {
                 let title = prompt.as_deref().and_then(|prompt| prompt.lines().next()).map(str::trim).filter(|line| !line.is_empty());
                 for thread in receiver_thread_ids {
@@ -343,6 +343,8 @@ pub(super) fn track_tasks(tasks: &mut HashMap<String, AgentTask>, item: &g::Thre
                     task.background = true;
                     task.started_at = started_at_ms.map(|at| at as u64).unwrap_or(task.started_at);
                     task.detail = prompt.clone();
+                    // La ligne de ce lancement dans le fil ouvre le travail (AP-142).
+                    task.item_id = Some(id.clone());
                     tasks.insert(thread.clone(), task.clone());
                     changed.push(task);
                 }
@@ -605,8 +607,9 @@ fn track_child(state: &mut State, thread: &str, method: &str, params: &Value) ->
         "item/started" | "item/completed" => {
             let completed = method == "item/completed";
             let item = serde_json::from_value::<g::ThreadItem>(params["item"].clone()).ok();
-            if let Some(g::ThreadItem::AgentMessageThreadItem { text, .. }) = &item {
+            if let Some(g::ThreadItem::AgentMessageThreadItem { id, text, .. }) = &item {
                 if completed && !text.trim().is_empty() {
+                    out.push(HarnessEvent::task_text(thread, id.clone(), text.clone(), true));
                     task.result = Some(text.clone());
                 }
             } else if let Some(activity) = item.and_then(|item| activity_from_item(&item, completed)) {
@@ -2081,8 +2084,9 @@ mod tests {
         assert!(matches!(&events[..], [HarnessEvent::TaskActivity { task_id, activity }]
             if task_id == "t1" && activity.content.as_deref() == Some("bonjour")));
         let said = json!({ "item": { "type": "agentMessage", "id": "m1", "text": "bonjour" } });
-        assert!(matches!(&track_child(&mut state, "t1", "item/completed", &said)[..], [HarnessEvent::Task(task)]
-            if task.result.as_deref() == Some("bonjour")));
+        // Son texte va dans sa tâche, après ses outils ; c’est aussi son compte rendu.
+        assert!(matches!(&track_child(&mut state, "t1", "item/completed", &said)[..], [HarnessEvent::TaskText { task_id, item_id, content, replace: Some(true) }, HarnessEvent::Task(task)]
+            if task_id == "t1" && item_id == "m1" && content == "bonjour" && task.result.as_deref() == Some("bonjour")));
         let ended = track_child(&mut state, "t1", "turn/completed", &json!({ "turn": { "id": "u1", "status": "completed" } }));
         assert!(matches!(&ended[..], [HarnessEvent::Task(task)] if task.status == TaskStatus::Completed));
         assert!(state.child_turns.is_empty());

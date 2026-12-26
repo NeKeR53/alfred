@@ -2391,9 +2391,9 @@ en acceptant de perdre le choix du modèle par tâche. Remplace le worker d’AP
 - **Petite tâche d’Alfred.** Ses six appels ne comptent pas pendant qu’un sous-agent travaille (`workers_of`) : le sous-agent
   porte le jeton de la conversation, le cœur ne sait pas qui appelle.
 - **Voir les tâches de fond.** Le panneau de droite les montre, sous-agents compris, avec ce que fait chacun
-  (`useConversationTasks`, `ConversationList.tsx`). Elles ne sont pas enregistrées : elles vivent avec la session.
-- **Ce qui se perd.** Le choix du modèle par tâche. La reprise d’un worker après un redémarrage d’Alfred. Sa conversation, à
-  relire après coup. Une relance par Alfred (`relaunch_task`).
+  (`useConversationTasks`, `ConversationList.tsx`). Les commandes vivent avec la session. Les sous-agents se relisent (AP-142).
+- **Ce qui se perd.** Le choix du modèle par tâche. La reprise d’un worker après un redémarrage d’Alfred. Une relance par
+  Alfred (`relaunch_task`). Sa conversation n’existe pas : il reste son déroulé (AP-142).
 
 **Gardé en attendant une réponse d’Alexandre** (ce que chacun perdrait, et le remplacement proposé) :
 
@@ -4197,3 +4197,17 @@ tête, la calibration, la ligne et les voisins ne changent pas.
 - **Limites.** Sans identifiant passé, deux demandes du même tour n’apprennent rien. La ligne du journal d’une demande douteuse
   se lit comme « Laissé à Alfred ».
 - **Non vérifié** : un vrai harnais qui passe `--request`, le vrai modèle, la vraie app, Windows.
+
+### AP-142. Un travail de sous-agent s’ouvre au centre
+
+Demande d’Alexandre (2026-12-26). Maquette validée : `output/travail-au-centre/maquette.html`.
+
+- **Au centre.** Le travail remplace le fil, dans Alfred et dans la fenêtre Agent. Deux entrées : le suivi à droite, et
+  « Ouvrir l’agent » sur la ligne du fil. Le nom de l’agent ou Échap ramène au fil. Commande et délégué gardent leur fenêtre.
+- **Déroulé.** Texte et outils, dans l’ordre, sur les trois harnais (`HarnessEvent::TaskText`). L’analyse reste dehors. Claude
+  Code le donne par `CLAUDE_CODE_FORWARD_SUBAGENT_TEXT` : une ancienne version l’ignore. Codex donne des messages entiers.
+- **Gardé.** Table `agent_tasks` de la base d’Alfred (`task_course.rs`), pas le JSON de la conversation : 100 éléments par
+  travail, 50 travaux finis par conversation, supprimés avec elle. La liste accompagne la lecture de la conversation ; le
+  déroulé se lit à l’ouverture.
+- **La saisie écrit à l’agent**, jamais au sous-agent. Le message porte le travail et la consigne de le lui transmettre par
+  l’outil du harnais, s’il en a un. Alfred ne refuse rien.

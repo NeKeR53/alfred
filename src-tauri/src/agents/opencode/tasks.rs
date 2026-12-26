@@ -173,10 +173,14 @@ impl Tasks {
                 HarnessEvent::Activity(activity) if activity.kind != ActivityKind::Analysis => {
                     out.push(HarnessEvent::TaskActivity { task_id: root.clone(), activity });
                 }
-                // Dernier texte complet du sous-agent : son compte rendu.
-                HarnessEvent::Message { content, replace: Some(true), .. } if session == root && !content.trim().is_empty() => {
-                    if let Some(task) = self.tasks.get_mut(&root) {
-                        task.result = Some(content);
+                // Texte du sous-agent, au fil de l’eau ; complet, c’est aussi son compte rendu. Celui d’un sous-agent de ce
+                // sous-agent reste à lui.
+                HarnessEvent::Message { item_id, content, replace } if session == root && !content.is_empty() => {
+                    let complete = replace == Some(true);
+                    let report = (complete && !content.trim().is_empty()).then(|| content.clone());
+                    out.push(HarnessEvent::task_text(root.clone(), item_id, content, complete));
+                    if let (Some(report), Some(task)) = (report, self.tasks.get_mut(&root)) {
+                        task.result = Some(report);
                         out.push(HarnessEvent::Task(task.clone()));
                     }
                 }
@@ -224,7 +228,9 @@ mod tests {
         assert!(tasks.map("main", &event("session.created", json!({ "sessionID": "c2", "parentID": "c1" }))).is_empty());
         assert!(tasks.owns("c2"));
         let text = json!({ "sessionID": "c1", "assistantMessageID": "m", "ordinal": 0, "text": "bonjour" });
-        assert_eq!(task(&tasks.map("main", &event("session.text.ended", text))).result.as_deref(), Some("bonjour"));
+        let written = tasks.map("main", &event("session.text.ended", text));
+        assert!(matches!(&written[..], [HarnessEvent::TaskText { task_id, content, replace: Some(true), .. }, HarnessEvent::Task(task)]
+            if task_id == "c1" && content == "bonjour" && task.result.as_deref() == Some("bonjour")), "{written:?}");
         assert!(tasks.stoppable("c1"));
         assert!(tasks.map("main", &event("session.execution.succeeded", json!({ "sessionID": "c2" }))).is_empty());
         assert_eq!(task(&tasks.map("main", &event("session.execution.succeeded", json!({ "sessionID": "c1" })))).status, TaskStatus::Completed);
