@@ -481,14 +481,11 @@ fn checked(state: &AppState, args: &Value, previous: Option<(&Definition, &str)>
         Some(list) => list,
         None => previous.map(|p| p.triggers.clone()).unwrap_or_default(),
     };
-    // Une automatisation agentique dont il est le responsable choisi le lance aussi : sinon elle tournerait sous Alfred.
-    let owned = crate::automations::agent_automations_owned_by(state, &id)?;
-    let triggers: Vec<String> = triggers.iter().cloned().chain(owned.into_iter().filter(|id| !triggers.contains(id))).collect();
     if !triggers.is_empty() {
         let known = crate::automations::agent_automations(state)?;
         if let Some(unknown) = triggers.iter().find(|id| !known.iter().any(|(known, _)| known == *id)) {
             return Err(AppError::new(format!(
-                "L’automatisation « {unknown} » n’existe pas ou ne lance pas de conversation avec l’agent."
+                "L’automatisation « {unknown} » n’existe pas."
             )));
         }
     }
@@ -845,11 +842,6 @@ pub fn automation_problem(db: &Connection, space: &Space, id: &str) -> Option<St
         return Some(crate::i18n::fr(format!("L’agent « {id} » n’existe pas : les agents se créent dans Réglages › Agents.")));
     };
     agent.error.map(|error| crate::i18n::fr(format!("La fiche de l’agent « {id} » est illisible : {error}")))
-}
-
-/// Premier agent valide qui prend cette automatisation pour déclencheur : la conversation du passage est la sienne.
-pub fn triggered_agent(state: &AppState, automation: &str) -> Option<String> {
-    all(state).ok()?.into_iter().find(|agent| !agent.built_in && agent.error.is_none() && agent.definition.triggers.iter().any(|id| id == automation)).map(|agent| agent.definition.id)
 }
 
 /// Sources de la mémoire réglables, une par agent hors Alfred (qui garde la source `agent`) : Builder pour un profil
@@ -1998,7 +1990,7 @@ mod tests {
             }
         }
         let cron = json!({ "kind": "cron", "cron": "*/15 * * * *" });
-        let made = crate::agent_tools::run_tool(&state, "builder-1", "create_automation", &json!({ "name": "Relève", "trigger": cron, "action": { "kind": "agent", "instruction": "Relève." } })).await.unwrap();
+        let made = crate::agent_tools::run_tool(&state, "builder-1", "create_automation", &json!({ "name": "Relève", "trigger": cron, "action": notify_action("Relève") })).await.unwrap();
         assert_eq!(made["status"], "active", "{made}");
     }
 
@@ -2151,12 +2143,22 @@ mod tests {
     // Proposition en un geste (AP-18 à AP-20)
     // -----------------------------------------------------------------------------------------------------------
 
-    /// Automatisation agentique préparée par l’agent : elle naît active.
+    /// Une action sans agent direct (A-36) : une étape qui prévient.
+    fn notify_action(title: &str) -> Value {
+        json!({ "kind": "steps", "steps": [{ "capability": "shell.notify", "input": { "title": title } }] })
+    }
+
+    fn automation_owner(state: &AppState, id: &str) -> String {
+        let list = crate::automations::agent_list(state).unwrap();
+        list.as_array().unwrap().iter().find(|item| item["id"] == json!(id)).unwrap()["owner"].as_str().unwrap_or_default().to_string()
+    }
+
+    /// Automatisation préparée par l’agent : elle naît active.
     fn mail_automation(state: &AppState, name: &str) -> String {
         let created = crate::automations::agent_save(state, &json!({
             "name": name,
             "trigger": { "kind": "cron", "cron": "*/10 * * * *" },
-            "action": { "kind": "agent", "instruction": "Pour chaque nouveau mail de alex@acme.fr qui demande une réponse, cherche le contexte dans la mémoire et prépare un brouillon. N’envoie rien." },
+            "action": notify_action("Brouillons"),
         }))
         .unwrap();
         assert_eq!(created["status"], "active");
@@ -2169,7 +2171,7 @@ mod tests {
     }
 
     /// `agents` donne de quoi repérer l’agent du domaine : mission, consignes, et les automatisations qui le lancent
-    /// avec leur déclencheur et leur consigne.
+    /// avec leur déclencheur.
     #[test]
     fn agents_says_what_each_agent_covers() {
         let (state, _dir) = test_state();
@@ -2184,7 +2186,6 @@ mod tests {
         assert_eq!(mails["instructions"], "Ton sobre.");
         assert_eq!(mails["triggers"][0]["name"], "Brouillons des mails");
         assert_eq!(mails["triggers"][0]["trigger"]["cron"], "*/10 * * * *");
-        assert!(mails["triggers"][0]["instruction"].as_str().unwrap().contains("alex@acme.fr"), "{mails}");
         // Alfred garde une ligne courte.
         let alfred = listed["agents"].as_array().unwrap().iter().find(|agent| agent["id"] == ALFRED).unwrap().clone();
         assert!(alfred.get("triggers").is_none());
@@ -2204,40 +2205,27 @@ mod tests {
         let proposed = propose(&state, "c-new", &card).unwrap();
         assert_eq!(proposed["status"], "active", "{proposed}");
         assert!(usable(&state, "mails").is_ok());
-        assert_eq!(triggered_agent(&state, &automation).as_deref(), Some("mails"));
+        assert_eq!(automation_owner(&state, &automation), "mails");
         // Reproposée telle quelle : rien ne change.
         let again = propose(&state, "c-new", &json!({ "id": "mails" })).unwrap();
         assert_eq!(again["status"], "unchanged");
     }
 
-    /// A-33 : une automatisation dont l’étape agent vise un agent pas encore créé est enregistrée et active ; son état
-    /// dit ce qui manque tant que la fiche n’existe pas, puis elle tourne dès sa création. Celle dont il sera responsable
-    /// est active tout de suite.
+    /// Une automatisation dont le responsable n’est pas encore créé est active tout de suite, et le reste à sa création.
     #[tokio::test(flavor = "multi_thread")]
-    async fn an_automation_for_an_agent_to_come_runs_once_the_agent_exists() {
+    async fn an_automation_owned_by_an_agent_to_come_is_active_at_once() {
         let (state, _dir) = test_state();
-        let cron = json!({ "kind": "cron", "cron": "*/10 * * * *" });
-        let launch = crate::automations::agent_save(&state, &json!({
-            "name": "Ticket depuis un mail", "trigger": cron,
-            "action": { "kind": "steps", "steps": [
-                { "capability": "ai.decide", "input": { "text": "$event", "question": "Ce mail demande-t-il un ticket ?" } },
-                { "agent": { "id": "jira", "instruction": "Crée le ticket Jira de ce mail." }, "when": "$prev.answer == true" }
-            ] },
-        }))
-        .unwrap();
-        assert_eq!(launch["status"], "invalid", "{launch}");
-        assert!(launch["problem"].as_str().unwrap().contains("jira"), "{launch}");
         let owned = crate::automations::agent_save(&state, &json!({
-            "name": "Rappel des tickets", "owner": "jira", "trigger": cron,
-            "action": { "kind": "steps", "steps": [{ "capability": "shell.notify", "input": { "title": "Tickets à revoir" } }] },
+            "name": "Rappel des tickets", "owner": "jira", "trigger": { "kind": "cron", "cron": "*/10 * * * *" },
+            "action": notify_action("Tickets à revoir"),
         }))
         .unwrap();
         assert_eq!(owned["status"], "active", "{owned}");
-        let (launch, owned) = (launch["id"].as_str().unwrap(), owned["id"].as_str().unwrap());
+        let owned = owned["id"].as_str().unwrap();
         let jira = json!({ "name": "Jira", "mission": "Ouvre et suit les tickets Jira.", "instructions": "", "skills": [], "modules": [] });
         assert_eq!(propose(&state, "c-jira", &jira).unwrap()["status"], "active");
-        assert_eq!(automation_status(&state, launch), "active");
         assert_eq!(automation_status(&state, owned), "active");
+        assert_eq!(automation_owner(&state, owned), "jira");
     }
 
     /// Agent existant étendu : la nouvelle version vaut tout de suite, avec l’automatisation qu’elle nomme.
@@ -2258,7 +2246,7 @@ mod tests {
         assert!(agent.definition.mission.contains("prépare un brouillon"));
         assert!(agent.instructions.contains("mémoire"));
         assert_eq!(automation_status(&state, &automation), "active");
-        assert_eq!(triggered_agent(&state, &automation).as_deref(), Some("mails"));
+        assert_eq!(automation_owner(&state, &automation), "mails");
         let listed = run(&state, "roster.list", &Value::Null).unwrap();
         let row = listed["agents"].as_array().unwrap().iter().find(|agent| agent["id"] == "mails").unwrap().clone();
         assert!(row.get("status").is_none() && row.get("change").is_none(), "{row}");
@@ -2302,7 +2290,7 @@ mod tests {
         assert_eq!((mails.autonomy, mails.microphone), (None, Some(true)), "autorisations d’Alfred, micro donné (AP-100)");
 
         let cron = json!({ "kind": "cron", "cron": "0 8 * * *" });
-        let action = json!({ "kind": "agent", "instruction": "Résume." });
+        let action = notify_action("Résumé");
         let solo = tool("create_automation", "c-direct", json!({ "name": "Point", "trigger": cron, "action": action })).await;
         assert_eq!(solo["status"], "active", "{solo}");
         assert_eq!(automation_status(&state, "point"), "active");
@@ -2317,7 +2305,7 @@ mod tests {
             assert_eq!(made["status"], "active", "{conversation} {made}");
         }
         for (conversation, name) in [("c-mails", "Tri du soir"), ("c-strict", "Tri strict")] {
-            let made = tool("create_automation", conversation, json!({ "name": name, "trigger": cron, "action": json!({ "kind": "agent", "instruction": "Trie." }) })).await;
+            let made = tool("create_automation", conversation, json!({ "name": name, "trigger": cron, "action": notify_action("Tri") })).await;
             assert_eq!(made["status"], "active", "{conversation} {made}");
         }
     }
@@ -2388,7 +2376,7 @@ mod tests {
         let automation = mail_automation(&state, "Brouillon à chaque mail");
         let card = json!({ "name": "Mails", "mission": "Prépare des brouillons.", "triggers": [automation], "instructions": "", "skills": [], "modules": [] });
         propose(&state, "c-solo", &card).unwrap();
-        crate::automations::agent_save(&state, &json!({ "id": automation, "action": { "kind": "agent", "instruction": "Envoie les réponses toi-même." } })).unwrap();
+        crate::automations::agent_save(&state, &json!({ "id": automation, "action": notify_action("Réponses") })).unwrap();
         assert_eq!(automation_status(&state, &automation), "active");
         assert!(usable(&state, "mails").is_ok());
     }

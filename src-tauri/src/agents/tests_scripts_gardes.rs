@@ -35,7 +35,7 @@ async fn an_agent_puts_its_kept_script_in_an_automation() {
         ("Script", json!({ "kind": "script", "function": "scripts/releve.ts" })),
         ("Étapes", json!({ "kind": "steps", "steps": [
             { "function": "scripts/releve.ts" },
-            { "agent": { "id": "outlook", "instruction": "Résume." }, "when": "$prev.total > 0" }
+            { "capability": "shell.notify", "input": { "title": "Relève" }, "when": "$prev.total > 0" }
         ] })),
     ] {
         let made = crate::agent_tools::run_tool(
@@ -425,4 +425,40 @@ async fn a_command_file_named_after_the_skill_runs() {
     let id = automate(&state, "garde-cmd", "Cmd", json!({ "kind": "script", "function": "scripts/olk.ts" })).await;
     let done = pass(&state, &id).await;
     assert_eq!(done["output"]["mots"], json!(["deux mots", "--max", "5"]), "{done}");
+}
+
+/// A-36 : un script gardé qui rend `launch` lance l’agent dans son automatisation. À l’essai, rien ne part et
+/// `alfred run` le dit.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kept_script_launches_an_agent_only_in_an_automation() {
+    let (state, _dir) = desk("garde-lancement", "olklancement");
+    let mut events = state.events.subscribe();
+    let asked = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+    tokio::spawn({
+        let (state, asked) = (state.clone(), asked.clone());
+        async move {
+            while let Ok(event) = events.recv().await {
+                if event.name != "automation:agent" {
+                    continue;
+                }
+                asked.lock().unwrap().push(event.payload.clone());
+                let id = event.payload["requestId"].as_str().unwrap().to_string();
+                let _ = state.resolve_ui(&id, Ok(json!({ "status": "done", "text": "Fait." })));
+            }
+        }
+    });
+    keep(&state, "garde-lancement", "veille", "return { why: \"Un cas.\", launch: { instruction: \"Trie.\", context: { ids: [1, 2] } } };").await;
+
+    let argv = json!({ "argv": ["run", "scripts/veille.ts"] });
+    let tried = crate::agent_cli::handle(&state, "garde-lancement", &argv).await.unwrap();
+    assert_eq!(tried["result"]["why"], "Un cas.", "{tried}");
+    assert_eq!(tried["hint"], "Essai : l’agent part seulement dans une automatisation.", "{tried}");
+    assert!(asked.lock().unwrap().is_empty());
+
+    let id = automate(&state, "garde-lancement", "Veille", json!({ "kind": "script", "function": "scripts/veille.ts" })).await;
+    let done = pass(&state, &id).await;
+    assert_eq!(done["ok"], true, "{done}");
+    let requests = asked.lock().unwrap().clone();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0]["context"], json!({ "ids": [1, 2] }));
 }

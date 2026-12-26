@@ -975,7 +975,11 @@ fn shape(answer: Value, calls: &[String], ms: u64) -> AppResult<Value> {
     }
     let logs = logs_of(&answer);
     let result = answer.get("output").cloned().unwrap_or(Value::Null);
+    let launches = result.get("launch").is_some_and(|launch| !launch.is_null());
     let mut shown = json!({ "result": result, "logs": logs, "calls": calls.len(), "ms": ms });
+    if launches {
+        shown["hint"] = json!("Essai : l’agent part seulement dans une automatisation.");
+    }
     let size = serde_json::to_string(&shown).map(|text| text.chars().count()).unwrap_or_default();
     if size > MAX_OUTPUT {
         let text = serde_json::to_string(&result).unwrap_or_default();

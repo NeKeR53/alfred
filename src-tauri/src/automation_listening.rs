@@ -235,7 +235,7 @@ pub(super) fn sync(state: &Arc<AppState>) {
     let key = space.as_ref().map(space_key).unwrap_or_default();
     let wanted: HashMap<String, Automation> = wanted
         .into_iter()
-        .filter(|automation| automation.trigger == Trigger::Continuous && automation.enabled)
+        .filter(|automation| automation.trigger == Trigger::Continuous && automation.is_active())
         .map(|automation| (passage_key(&key, &automation.id), automation))
         .collect();
     let mut all = locked(&state.listening.all);
@@ -280,7 +280,7 @@ pub(super) fn sync(state: &Arc<AppState>) {
 fn read(state: &AppState, listener: &Listener) -> AppResult<Option<(Space, Automation)>> {
     let Some(space) = state.try_space().filter(|space| space_key(space) == listener.space) else { return Ok(None) };
     let found = load(&*lock_db(state)?, &listener.space, &listener.automation)?;
-    Ok(found.filter(|automation| automation.enabled && automation.trigger == Trigger::Continuous).map(|automation| (space, automation)))
+    Ok(found.filter(|automation| automation.is_active() && automation.trigger == Trigger::Continuous).map(|automation| (space, automation)))
 }
 
 async fn listen(state: Arc<AppState>, listener: Arc<Listener>) {
@@ -437,9 +437,6 @@ pub(super) fn pause(state: &AppState, space: &str, id: &str) -> AppResult<bool> 
 pub(super) fn hint(space: &Space, automation: &Automation) -> Option<String> {
     if automation.trigger != Trigger::Continuous {
         return None;
-    }
-    if automation.action.agent_run().is_some() {
-        return Some("« En continu » relance l’action dès qu’elle finit : un agent y travaille sans arrêt. Pour écouter un service, un script attend et confie ce qui arrive par `api.alfred.tell_agent`. Pour un agent qui passe de temps en temps, prends `cron`.".into());
     }
     let says = automation.action.sources(space).iter().any(|code| code.contains("idle"));
     (!says).then(|| "Aucun script ne rend `idle` : chaque passage, même vide, s’écrira au Journal et dans l’Historique. Quand il n’a rien reçu, le script finit par `return { idle: true }`.".to_string())
