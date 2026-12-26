@@ -403,6 +403,8 @@ const unended = new Map<string, { turnId: string; snapshot: Turn["snapshot"]; fe
 /** Tours rouverts, ou complétés après coup : leur vraie fin se dit, la première n’ayant rien dit. */
 const revived = new Set<string>();
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** Tours partis alors qu’une suite pouvait encore arriver : leur fin peut être celle d’avant, ils restent à rouvrir. */
+const doubtful = new Set<string>();
 /** Événements qui écrivent une réponse : ils rouvrent un tour fini faute de suite. */
 const ANSWERING = new Set<HarnessEvent["type"]>(["message", "activity", "activityDelta", "approval"]);
 /** Événements qui prouvent qu’une suite s’écrit : la fin mise de côté n’est plus celle du tour. */
@@ -1005,6 +1007,7 @@ export const useAgents = create<AgentState>((set, get) => {
     lastEventAt.delete(id);
     const viewed = isViewed(id);
     const late = revived.delete(turn.id);
+    if (doubtful.delete(turn.id) && status === "done") unended.set(id, { turnId: turn.id, snapshot: turn.snapshot });
     const waiters = turnWaiters.get(id) ?? [];
     turnWaiters.delete(id);
     awaited.delete(id);
@@ -2254,7 +2257,11 @@ export const useAgents = create<AgentState>((set, get) => {
     const live = sessions.get(id);
     const launching = live?.signature !== signature(current(id) ?? conversation);
     // Seule la même session de Claude Code peut encore finir le tour d’avant : son accusé départage les deux.
-    if (launching || conversation.provider !== "claude" || !UUID.test(turn.id)) unended.delete(id);
+    if (launching || conversation.provider !== "claude") unended.delete(id);
+    else if (unended.has(id)) {
+      doubtful.add(turn.id);
+      if (!UUID.test(turn.id)) unended.delete(id);
+    }
     patchRuntime(id, (runtime) => ({ ...runtime, status: "connecting", launching, planLive: false }));
     lastEventAt.set(id, Date.now());
     silenceWatch.start();
@@ -2536,6 +2543,7 @@ export const useAgents = create<AgentState>((set, get) => {
       heldEnds.clear();
       unended.clear();
       revived.clear();
+      doubtful.clear();
       pendingStream.clear();
       shownAt.clear();
       movedTurns.clear();

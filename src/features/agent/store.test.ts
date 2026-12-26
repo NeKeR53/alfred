@@ -1118,6 +1118,25 @@ describe("conversation d’agent · courses pendant l’orientation", () => {
     ]);
   });
 
+  // La pastille n’a pas d’accusé ; l’écho peut aussi arriver dès la lecture : rien ne départage alors les deux réponses.
+  for (const [name, messageId] of [
+    ["sans accusé (pastille)", "pill-trois"],
+    ["avec un accusé rendu dès la lecture", "0b0e7c1a-1111-4222-8333-444455556666"],
+  ])
+    it(`message suivant ${name} : sa réponse n’est pas perdue après la suite tardive`, async () => {
+      const id = await gaveUp();
+      await useAgents.getState().send(id, message("Trois"), { now: true, messageId });
+      if (!messageId.startsWith("pill")) sessions[0].emit({ type: "delivery", clientId: messageId, state: "received" });
+      sessions[0].emit({ type: "message", itemId: "m2", content: "Deux fait.", replace: true });
+      sessions[0].emit({ type: "status", status: "idle" });
+      await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+      sessions[0].emit({ type: "message", itemId: "m3", content: "Trois fait.", replace: true });
+      expect(lastTurn(id)).toMatchObject({ id: messageId, status: "running" });
+      sessions[0].emit({ type: "status", status: "idle" });
+      await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+      expect(texts(lastTurn(id))).toContain("Trois fait.");
+    });
+
   it("un worker qui finit après la fin retenue a son tour, et un seul", async () => {
     const id = await gaveUp();
     const worker = {
