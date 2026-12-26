@@ -393,6 +393,18 @@ const heldIdle = new Set<string>();
  * alors lui-même, et cette première fin n’est pas la sienne.
  */
 const awaited = new Map<string, string>();
+/** Cette première fin, mise de côté (son tour, par conversation) : sans suite du harnais, c’est la bonne. */
+const heldEnds = new Map<string, string>();
+/** Événements qui prouvent qu’une suite s’écrit : la fin mise de côté n’est plus celle du tour. */
+const RESUMED = new Set<HarnessEvent["type"]>([
+  "message",
+  "activity",
+  "activityDelta",
+  "approval",
+  "plan",
+  "delivery",
+  "error",
+]);
 /** Événements où un message qui attend peut partir : une étape du harnais, un accord réglé, un accusé. */
 const DELIVERY_STEPS = new Set<HarnessEvent["type"]>(["status", "activity", "approvalClosed", "delivery"]);
 /** Refus qui disent que le harnais n’a rien reçu. Tout autre échec laisse le doute : l’accusé tranche. */
@@ -881,6 +893,7 @@ export const useAgents = create<AgentState>((set, get) => {
     const waiters = turnWaiters.get(id) ?? [];
     turnWaiters.delete(id);
     awaited.delete(id);
+    heldEnds.delete(id);
     heldIdle.delete(id);
     // Après un arrêt ou une erreur, un message pas encore remis suit la règle de la file : visible, il attend.
     if (status !== "done" && get().runtime[id]?.queued.some((item) => item.sending))
@@ -1106,6 +1119,7 @@ export const useAgents = create<AgentState>((set, get) => {
             lastEventAt: lastEventAt.get(latest.id) ?? turn.startedAt,
             // Comme OneApp, seul un tour qui répond est surveillé : ni le lancement du CLI, ni une demande d’accord,
             // ni un message en train d’être glissé dans la réponse.
+            endHeld: heldEnds.get(latest.id) === turn.id,
             waitingForUser: Boolean(
               runtime?.approvals.length ||
                 runtime?.questions.length ||
@@ -1116,6 +1130,7 @@ export const useAgents = create<AgentState>((set, get) => {
         ];
       }),
     fail: failSilent,
+    end: (id) => void finishTurn(id, "done"),
   });
 
   /** Règle de délégation que connaît la session ouverte de chaque conversation d’Alfred. */
@@ -1225,6 +1240,11 @@ export const useAgents = create<AgentState>((set, get) => {
       )
         earlyDeliveries.set(clientId, state);
       return;
+    }
+    // Lu par le modèle : la prochaine fin est la sienne (le tour est déjà ouvert).
+    if (state === "processing") {
+      if (awaited.get(id) === clientId) awaited.delete(id);
+      if (heldEnds.get(id) === clientId) heldEnds.delete(id);
     }
     if (turn.status !== "running" || !turn.delivery) return;
     if (state === "received" && turn.delivery !== "sending") return;
@@ -1339,6 +1359,7 @@ export const useAgents = create<AgentState>((set, get) => {
       if (event.type !== "session" && event.type !== "model" && event.type !== "task") return;
     }
     lastEventAt.set(id, Date.now());
+    if (RESUMED.has(event.type) || (event.type === "status" && event.status !== "idle")) heldEnds.delete(id);
     const pendingResume = resuming.get(id);
     if (pendingResume) {
       if (event.type === "error") {
@@ -1407,7 +1428,11 @@ export const useAgents = create<AgentState>((set, get) => {
             }
             const slid = awaited.get(id);
             awaited.delete(id);
-            if (slid === turn.id && !turn.items.some((item) => item.kind === "message")) return;
+            // Absorbé sans texte, ou suite pas encore ouverte : la fin attend de le savoir (`silenceWatch`).
+            if (slid === turn.id && !turn.items.some((item) => item.kind === "message")) {
+              heldEnds.set(id, turn.id);
+              return;
+            }
           }
           void finishTurn(id, turn?.error ? "error" : "done");
         } else if (event.status === "closed") {
@@ -1636,7 +1661,12 @@ export const useAgents = create<AgentState>((set, get) => {
       return;
     }
     patchRuntime(id, (runtime) => ({ ...runtime, status: "responding" }));
-    if (running && !ended && conversation.provider !== "codex") awaited.set(id, turn.id);
+    heldEnds.delete(id);
+    // La fin déjà passée pendant l’envoi est mise de côté de la même façon.
+    if (ended) {
+      heldEnds.set(id, turn.id);
+      lastEventAt.set(id, Date.now());
+    } else if (running && ack !== "processing" && conversation.provider !== "codex") awaited.set(id, turn.id);
     // Le harnais a le message : une fenêtre rechargée ne doit plus le trouver dans la file.
     void save(id);
   };
@@ -2375,6 +2405,7 @@ export const useAgents = create<AgentState>((set, get) => {
       earlyDeliveries.clear();
       heldIdle.clear();
       awaited.clear();
+      heldEnds.clear();
       pendingStream.clear();
       shownAt.clear();
       movedTurns.clear();
@@ -2931,7 +2962,7 @@ export function releaseIdleAgentSessions(idleMs = IDLE_SESSION_MS, now = Date.no
   return engine.releaseIdleSessions(idleMs, now);
 }
 
-/** Passe de la surveillance du silence, faite d’elle-même toutes les 30 s pendant un tour. */
+/** Passe de la surveillance du silence, faite d’elle-même toutes les 10 s pendant un tour. */
 export function checkAgentSilence() {
   engine.checkSilence();
 }

@@ -60,13 +60,13 @@ describe("surveillance", () => {
         { id: "accord", turn: turn([text("m")]), lastEventAt: 0, waitingForUser: true },
         { id: "vif", turn: turn([text("m")]), lastEventAt: 9 * 60_000, waitingForUser: false },
       ];
-      const watch = createSilenceWatch({ running: () => running, fail, now: () => 10 * 60_000 });
+      const watch = createSilenceWatch({ running: () => running, fail, end: vi.fn(), now: () => 10 * 60_000 });
       watch.start();
-      vi.advanceTimersByTime(30_000);
+      vi.advanceTimersByTime(10_000);
       expect(fail).toHaveBeenCalledTimes(1);
       expect(fail).toHaveBeenCalledWith("muet", expect.stringContaining("10 min au milieu de sa réponse"));
       running = [];
-      vi.advanceTimersByTime(30_000);
+      vi.advanceTimersByTime(10_000);
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();

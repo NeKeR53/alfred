@@ -15,7 +15,10 @@ export interface SilenceWatch {
 
 const SETTLED = new Set<string>(["completed", "failed", "cancelled", "stopped"]);
 
-export const DEFAULT_SILENCE_WATCH: SilenceWatch = { checkMs: 30_000, streamMs: 3 * 60_000, thinkingMs: 15 * 60_000 };
+/** Après une fin retenue, le silence qui dit que le harnais n’ouvrira pas de suite (AP-137). */
+export const HELD_END_MS = 20_000;
+
+export const DEFAULT_SILENCE_WATCH: SilenceWatch = { checkMs: 10_000, streamMs: 3 * 60_000, thinkingMs: 15 * 60_000 };
 
 /**
  * Silence permis pour ce tour, comme `silenceLimit` de OneApp ; `undefined` quand un outil travaille encore après
@@ -54,6 +57,8 @@ export interface WatchedTurn {
    * est en train d’être glissé dans la réponse.
    */
   waitingForUser: boolean;
+  /** Le harnais a annoncé une fin, retenue au cas où il ouvrirait lui-même la suite. */
+  endHeld?: boolean;
 }
 
 /**
@@ -63,6 +68,8 @@ export interface WatchedTurn {
 export function createSilenceWatch(options: {
   running: () => WatchedTurn[];
   fail: (id: string, message: string) => void;
+  /** Rien n’a suivi la fin retenue : elle vaut. */
+  end: (id: string) => void;
   watch?: () => SilenceWatch;
   now?: () => number;
 }) {
@@ -75,8 +82,12 @@ export function createSilenceWatch(options: {
       stop();
       return;
     }
-    for (const { id, turn, lastEventAt, waitingForUser } of running) {
+    for (const { id, turn, lastEventAt, waitingForUser, endHeld } of running) {
       if (waitingForUser) continue;
+      if (endHeld) {
+        if (now() - lastEventAt > HELD_END_MS) options.end(id);
+        continue;
+      }
       const limit = silenceLimit(turn, settings());
       const silence = now() - lastEventAt;
       if (limit === undefined || silence <= limit) continue;

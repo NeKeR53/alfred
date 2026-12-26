@@ -1005,6 +1005,78 @@ describe("conversation d’agent · courses pendant l’orientation", () => {
     });
   }
 
+  /** La surveillance du silence, `ms` plus tard. */
+  function later(ms: number) {
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + ms);
+    checkAgentSilence();
+    now.mockRestore();
+  }
+
+  /** Message glissé, pris dans la réponse en cours : une activité, la fin, puis plus rien. */
+  async function absorbed() {
+    const id = start({ provider: "claude" });
+    await useAgents.getState().send(id, message("Un"));
+    sessions[0].emit({ type: "status", status: "responding" });
+    await useAgents.getState().send(id, message("Deux"), { now: true });
+    sessions[0].emit({ type: "delivery", clientId: lastTurn(id).id, state: "received" });
+    sessions[0].emit({ type: "activity", itemId: "a", kind: "command", title: "Commande", status: "completed" });
+    sessions[0].emit({ type: "status", status: "idle" });
+    return id;
+  }
+
+  it("claude : absorbé sans texte, le tour finit quand rien ne suit la fin retenue", async () => {
+    const id = await absorbed();
+    let ended: Turn | undefined;
+    void waitForTurn(id).then((turn) => (ended = turn));
+    later(5_000);
+    expect(lastTurn(id).status).toBe("running");
+    later(21_000);
+    await vi.waitFor(() => expect(ended?.status).toBe("done"));
+    expect(lastTurn(id)).toMatchObject({ status: "done", user: { text: "Deux" } });
+    expect(runtime(id).status).toBe("idle");
+    expect(sessions[0].session.cancel).not.toHaveBeenCalled();
+  });
+
+  it("claude : le harnais reprend après la fin retenue, la réponse va dans le bon tour", async () => {
+    const id = await absorbed();
+    sessions[0].emit({ type: "activity", itemId: "b", kind: "command", title: "Commande", status: "running" });
+    later(60_000);
+    expect(lastTurn(id).status).toBe("running");
+    sessions[0].emit({ type: "message", itemId: "m2", content: "Deux fait.", replace: true });
+    sessions[0].emit({ type: "status", status: "idle" });
+    await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+    expect(lastTurn(id).items).toContainEqual(expect.objectContaining({ content: "Deux fait." }));
+    expect(conversation(id).turns).toHaveLength(2);
+  });
+
+  it("la fin arrivée pendant l’envoi, sans suite, finit aussi le tour", async () => {
+    const id = start({ provider: "claude" });
+    await useAgents.getState().send(id, message("Un"));
+    sessions[0].emit({ type: "status", status: "responding" });
+    const settle = pendingSteer(sessions[0]);
+    const sending = useAgents.getState().send(id, message("Deux"), { now: true });
+    await vi.waitFor(() => expect(sessions[0].session.steer).toHaveBeenCalled());
+    sessions[0].emit({ type: "status", status: "idle" });
+    settle(true);
+    await sending;
+    later(21_000);
+    await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+  });
+
+  for (const late of [false, true])
+    it(`opencode : accusé « traité » ${late ? "après" : "pendant"} l’envoi, la première fin est la sienne`, async () => {
+      const id = start({ provider: "opencode" });
+      await useAgents.getState().send(id, message("Un"));
+      sessions[0].emit({ type: "status", status: "responding" });
+      sessions[0].session.steer.mockImplementationOnce(async (_text: string, _files: unknown, clientId: string) => {
+        if (!late) sessions[0].emit({ type: "delivery", clientId, state: "processing" });
+      });
+      await useAgents.getState().send(id, message("Deux"), { now: true });
+      if (late) sessions[0].emit({ type: "delivery", clientId: lastTurn(id).id, state: "processing" });
+      sessions[0].emit({ type: "status", status: "idle" });
+      await vi.waitFor(() => expect(lastTurn(id).status).toBe("done"));
+    });
+
   it("codex : pris avant la fin, la réponse couvre le message et passe sous lui", async () => {
     const id = start();
     await useAgents.getState().send(id, message("Un"));
