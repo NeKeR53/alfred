@@ -86,10 +86,6 @@ export const pill = {
       rough: "Vista simplificada, sin los gráficos",
     },
   },
-  live: {
-    listening: "Le escucho. Diga «eso es todo» para terminar.",
-    end: "Terminar",
-  },
   meeting: {
     context: "Pregunta en la reunión",
     searching: "Buscando…",
@@ -120,7 +116,7 @@ export const pill = {
   settings: {
     live: "Conversación por voz",
     liveDescription:
-      "Pulse el atajo «Hablar sin parar», o elíjalo en el menú del icono: hable, Alfred responde en voz alta y vuelve a escuchar. «Eso es todo», Esc o el atajo terminan.",
+      "Pulse el atajo «Hablar sin parar»: la conversación se graba y se transcribe como una reunión, y Alfred responde a lo que se le dice. «Gracias Alfred», «Alfred, para» o el atajo la terminan. El sonido se borra a los 7 días.",
     liveIdle: "Se detiene si nadie habla",
     liveBargeIn: "Interrumpir a Alfred hablando, con auriculares",
     liveNotRead: "No se pudieron leer los ajustes de la conversación por voz",

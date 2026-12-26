@@ -1,47 +1,44 @@
-//! Conversation vocale continue (AP-12, `docs/agents-et-pastille.md`) : on parle, Alfred répond à voix haute, puis
-//! la pastille réécoute, sans touche.
+//! Conversation continue (AP-146, `docs/agents-et-pastille.md`) : elle s’enregistre et se transcrit comme une réunion,
+//! et Laya dit de chaque phrase si elle est pour Alfred.
 //!
-//! - **Lancement** : son raccourci (Alt+Maj+C), « Parler en continu » dans le menu de l’icône, ou
-//!   `pill.live.start`.
-//! - **Écoute** : le micro reste ouvert toute la conversation (`voice::Stream`) ; la détection de la voix
-//!   (`voice::vad`) repère la fin d’une phrase (silence réglable, 0,9 s par défaut). La phrase est transcrite, puis part
-//!   comme une dictée, avec la consigne de la demande vocale (AP-11) : à la question affichée, sinon à l’agent que
-//!   l’aiguilleur choisit seul, sinon à Alfred (AP-91, AP-120). Ses mots se lisent d’avance, pendant ce silence.
-//! - **Voix** : la phrase utile de la réponse (AP-11) est dite, puis l’écoute reprend. Parler pendant qu’Alfred parle
-//!   coupe sa voix, seulement au casque (`voice::output`) : sans annulation d’écho, le micro entendrait Alfred.
-//! - **Fin** : « c’est bon », « merci Alfred » (cinq langues), Échap, le raccourci ou « Terminer ». Elle ne finit pas
-//!   seule : ni un silence (sauf délai choisi dans les Réglages), ni un agent en panne ne la coupent.
-//! - **Toujours visible** : la pastille montre l’écoute, la réflexion ou la voix ; une activité « Conversation à la
-//!   voix » (AP-10) dit le micro ouvert dans le menu de l’icône. Rien n’est enregistré : l’audio ne vit que le temps
-//!   d’une phrase.
+//! - **Lancement** : son raccourci (Alt+Maj+C), « Parler en continu » dans le menu de l’icône, ou `pill.live.start`.
+//!   Elle lance `meetings::start_recording_of` : le genre `conversation` coupe à chaque phrase et efface le son à 7 jours.
+//! - **Phrases** : l’enregistreur donne chaque phrase transcrite à [`heard`], sans jamais attendre. Elles se lisent dans
+//!   l’ordre ; au-delà de [`MAX_WAITING`] en attente, seules celles qui appellent Alfred restent.
+//! - **Décision** : `learned::adresse` (Laya, puis [`adresse::act`]). Une demande part comme une dictée ; une demande
+//!   sans le nom ou d’une autre personne se propose (Oui / Non) ; une aide possible se cherche (`conversation_help`).
+//! - **Voix** : seul, Alfred répond à voix haute, l’enregistrement masqué pendant ce temps. À plusieurs, tout se montre.
+//! - **Fin** : « merci Alfred » ou « Alfred, arrête » dit seul, le raccourci, ou « Terminer ».
 //!
-//! La boucle ([`converse`]) ne connaît que le trait [`Io`] : les tests la font tourner sur des signaux synthétiques,
-//! avec un faux agent et une fausse voix.
+//! La logique ([`Conversation`]) ne connaît que le trait [`World`] : les tests la font tourner sans micro, avec des
+//! phrases inventées et de fausses empreintes de voix.
 
+use std::collections::{HashMap, VecDeque};
 use std::future::Future;
-use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::Notify;
 use tokio::time::Instant;
 
-use crate::error::{AppError, AppResult};
+use crate::error::{arg, AppError, AppResult};
+use crate::learned::adresse::{self, Action, Call, Choice, Speaker};
+use crate::meetings;
+use crate::meetings::diarize::cluster::cosine;
 use crate::state::AppState;
-use crate::voice::vad::{Endpointer, Endpointing, VadEvent};
+use crate::voice::vad::Endpointing;
 
 /// Réglages gardés dans la base d’Alfred.
 pub const SETTING: &str = "pill.live";
 /// Dans le réglage gardé : l’utilisateur a choisi lui-même le délai d’arrêt.
 const IDLE_CHOSEN: &str = "idleChosen";
-/// Relevé du micro.
-const TICK: Duration = Duration::from_millis(50);
-/// Un micro qui ne donne plus rien pendant ce temps est en panne.
-const MUTE_MIC: Duration = Duration::from_secs(3);
+/// La dictée attend au moins ce silence pour finir une phrase ; la conversation peut couper plus court.
+const DICTATION_SILENCE_MS: u32 = 900;
 
-/// Réglages de la conversation vocale.
+/// Réglages de la conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -55,7 +52,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { end_silence_ms: 900, idle_seconds: 0, barge_in: true }
+        Self { end_silence_ms: 700, idle_seconds: 0, barge_in: true }
     }
 }
 
@@ -69,292 +66,732 @@ impl Settings {
         }
     }
 
+    /// Fin de phrase d’une dictée qui n’a rien entendu (`pill`).
     pub(super) fn endpointing(&self) -> Endpointing {
         Endpointing {
-            end_silence_ms: self.end_silence_ms,
+            end_silence_ms: self.end_silence_ms.max(DICTATION_SILENCE_MS),
             idle_ms: if self.idle_seconds == 0 { u32::MAX } else { self.idle_seconds * 1_000 },
         }
     }
 }
 
-/// Ce que montre la pastille pendant la conversation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Stage {
-    Listening,
-    Thinking,
-    Speaking,
+/// Une phrase suivante dite dans ce délai après une réponse d’Alfred est pour lui.
+pub const FOLLOW: Duration = Duration::from_secs(20);
+/// Phrases en attente de lecture au plus ; au-delà, seules celles qui appellent Alfred restent.
+pub const MAX_WAITING: usize = 5;
+/// Les voix entendues et le contexte joint à une demande couvrent ces durées.
+const VOICES_WINDOW: Duration = Duration::from_secs(300);
+const CONTEXT_WINDOW: Duration = Duration::from_secs(90);
+/// Bornes de mémoire d’une longue conversation.
+const MAX_HISTORY: usize = 60;
+const MAX_VOICES: usize = 12;
+const MAX_PROPOSED: usize = 200;
+/// Attente au plus de la décision : au-delà, la règle du nom décide.
+const READ_WAIT: Duration = Duration::from_secs(2);
+/// Deux extraits de cette ressemblance sont la même voix.
+const SAME_VOICE: f32 = 0.5;
+/// En dessous, ce n’est pas la voix de l’utilisateur.
+const NOT_HIM: f32 = 0.35;
+/// En dessous de cette durée, un extrait ne donne pas d’empreinte.
+const MIN_PRINT_MS: u64 = 1_000;
+/// La piste du son du système : ce que disent les autres en visio.
+const SYSTEM_TRACK: usize = 1;
+
+/// Une phrase transcrite.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sentence {
+    pub start_ms: u64,
+    pub end_ms: u64,
+    /// 0 : micro ; 1 : son du système.
+    pub track: usize,
+    pub text: String,
 }
 
-/// Pourquoi la conversation s’est arrêtée.
+/// Une demande qui part.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Request {
+    pub start_ms: u64,
+    pub text: String,
+    /// Les dernières 90 secondes, et qui parle.
+    pub context: String,
+}
+
+/// Qui a dit la phrase d’une proposition.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum End {
-    /// Échap, raccourci, « Terminer », fermeture.
-    Stopped,
-    /// Personne n’a parlé pendant le délai d’arrêt.
-    Idle,
-    /// « C’est bon », « merci Alfred ».
-    Phrase,
-    /// Micro, transcription ou agent en panne : dit dans la pastille.
-    Failed(String),
+pub enum By {
+    User,
+    /// Une autre personne, et son nom s’il est connu.
+    Other(Option<String>),
 }
 
-/// Temps entre la fin d’une phrase (silence détecté) et chaque étape, en millisecondes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Latency {
-    pub transcribed_ms: u64,
-    pub replied_ms: u64,
-    pub voice_ms: u64,
+/// Une question Oui / Non.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Proposal {
+    pub start_ms: u64,
+    /// La phrase entendue.
+    pub heard: String,
+    pub by: By,
+    /// Ce qu’Alfred propose pour aider ; rien pour une demande entendue.
+    pub offer: Option<String>,
 }
 
-/// Ce dont la boucle a besoin : le micro, la transcription, l’agent, la voix, l’affichage.
-pub trait Io: Send + Sync {
-    /// Échantillons du micro arrivés depuis le dernier relevé.
-    fn take(&self) -> Vec<f32>;
-    fn transcribe(&self, samples: Vec<f32>) -> impl Future<Output = AppResult<String>> + Send;
-    /// Montre ce qui est dit pendant la phrase, d’après l’audio déjà pris. `pausing` : l’utilisateur vient de se taire,
-    /// ces mots sont sans doute toute sa phrase.
-    fn partial(&self, _samples: Vec<f32>, _pausing: bool) -> impl Future<Output = ()> + Send {
-        async {}
-    }
-    /// Le temps à laisser entre deux textes de la phrase en cours.
-    fn cadence(&self) -> Duration {
-        Duration::ZERO
-    }
-    /// Dit le texte à l’agent ; rend la phrase à dire (ou rien).
-    fn ask(&self, text: String) -> impl Future<Output = AppResult<Option<String>>> + Send;
-    /// Dit la phrase et rend la main à la fin (ou à la coupure) ; `started` est prévenu quand la voix se fait entendre.
-    /// `false` : un appel ou un autre son l’a fait taire (AP-72).
-    fn say(&self, phrase: String, started: oneshot::Sender<()>) -> impl Future<Output = AppResult<bool>> + Send;
-    /// Coupe la voix tout de suite.
-    fn silence(&self) -> impl Future<Output = ()> + Send;
-    /// La sortie du son est un casque : parler peut couper Alfred sans qu’il s’entende.
-    fn headset(&self) -> bool;
-    fn show(&self, stage: Stage, text: Option<&str>);
-    fn measured(&self, _latency: Latency) {}
-    /// Une phrase à dire sans qu’on ait parlé : le compte rendu d’une mission confiée pendant la conversation.
-    fn announcement(&self) -> Option<String> {
-        None
-    }
+/// Ce qu’Alfred trouve pour aider.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Help {
+    Answer(String),
+    Propose(String),
+    Nothing,
 }
 
-/// Phrases qui finissent la conversation, dites seules (ou au bout de quelques mots : « ok, c’est bon »).
-const END_PHRASES: [&str; 26] = [
-    "c'est bon", "c'est tout", "merci alfred", "merci", "merci beaucoup", "au revoir", "terminé", "stop",
-    "that's all", "that's it", "thank you alfred", "thanks alfred", "thank you", "thanks", "goodbye", "bye",
-    "das ist alles", "danke alfred", "danke", "eso es todo", "gracias alfred", "gracias", "è tutto", "grazie alfred",
-    "grazie", "basta",
+/// Les voix gardées : celle de l’utilisateur, et les autres avec leur nom.
+pub type Saved = (Option<Vec<f32>>, Vec<(String, Vec<f32>)>);
+
+/// Ce dont la conversation a besoin : les voix, la décision, l’agent, la pastille.
+pub trait World: Send + Sync + 'static {
+    /// L’empreinte de la voix de la phrase. Calcul bloquant.
+    fn print(&self, sentence: &Sentence) -> Option<Vec<f32>>;
+    /// Calcul bloquant.
+    fn saved(&self) -> Saved;
+    fn read(&self, text: String) -> impl Future<Output = Option<Choice>> + Send;
+    /// La demande part comme une dictée.
+    fn direct(&self, request: Request) -> impl Future<Output = ()> + Send;
+    /// Demande Oui / Non ; rien sans réponse.
+    fn propose(&self, proposal: Proposal) -> impl Future<Output = Option<bool>> + Send;
+    fn help(&self, request: Request) -> impl Future<Output = Help> + Send;
+    /// Montre une réponse trouvée d’elle-même.
+    fn show(&self, text: &str);
+    fn learn(&self, text: &str, label: &str);
+    /// Note sur la phrase ce qu’Alfred en a fait, pour la page des réunions.
+    fn mark(&self, start_ms: u64, state: &str);
+    fn finish(&self);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Les mots
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Minuscules, sans accents ni ponctuation, mots séparés d’une espace.
+fn plain(text: &str) -> String {
+    let folded: String = text
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à' | 'â' | 'á' | 'ä' => 'a',
+            'è' | 'é' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' | 'í' | 'ì' => 'i',
+            'ô' | 'ö' | 'ó' | 'ò' => 'o',
+            'ù' | 'û' | 'ü' | 'ú' => 'u',
+            c if c.is_alphanumeric() => c,
+            _ => ' ',
+        })
+        .collect();
+    folded.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Les seules phrases qui finissent la conversation (cinq langues).
+const END_PHRASES: [&str; 11] = [
+    "merci alfred", "alfred arrete", "thank you alfred", "thanks alfred", "alfred stop", "danke alfred", "alfred stopp", "gracias alfred", "alfred para", "grazie alfred", "alfred basta",
 ];
 
-/// La phrase dite demande-t-elle la fin ? Minuscules, sans ponctuation ; cinq mots au plus, finissant par une
-/// formule de fin.
+/// La phrase, dite seule, finit-elle la conversation ? « Merci » ou « stop » seuls ne finissent rien.
 pub fn is_end_phrase(text: &str) -> bool {
-    let normalized: String = text
-        .to_lowercase()
-        .replace(['’', '`'], "'")
-        .chars()
-        .map(|c| if c.is_alphanumeric() || c == '\'' || c.is_whitespace() { c } else { ' ' })
-        .collect();
-    let words: Vec<&str> = normalized.split_whitespace().collect();
-    if words.is_empty() || words.len() > 5 {
-        return false;
+    let said = plain(text);
+    let said = ["ok ", "okay ", "bon "].iter().find_map(|lead| said.strip_prefix(lead)).unwrap_or(&said);
+    END_PHRASES.contains(&said)
+}
+
+/// « Non, je ne te parlais pas » : la demande d’avant n’était pas pour Alfred.
+const NOT_FOR_YOU: [&str; 10] = [
+    "je ne te parlais pas", "je te parlais pas", "pas pour toi", "not talking to you", "wasn t for you", "nicht mit dir", "no te hablaba", "no era para ti", "non parlavo con te", "non era per te",
+];
+
+fn not_for_alfred(text: &str) -> bool {
+    let said = plain(text);
+    said.split(' ').count() <= 10 && NOT_FOR_YOU.iter().any(|phrase| said.contains(phrase))
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Qui parle
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Qui a dit la phrase, et son nom s’il est connu. `user` : la voix gardée de l’utilisateur ; `system` : on entend
+/// aussi le son du système (visio) ; `voices` : personnes entendues depuis 5 minutes.
+pub fn who(track: usize, print: Option<&[f32]>, user: Option<&[f32]>, others: &[(String, Vec<f32>)], system: bool, voices: usize) -> (Speaker, Option<String>) {
+    let known = print.and_then(|print| {
+        others
+            .iter()
+            .map(|(name, known)| (name, cosine(print, known)))
+            .filter(|(_, likeness)| *likeness >= meetings::VOICE_MATCH)
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(name, _)| name.clone())
+    });
+    let likeness = print.zip(user).map(|(print, user)| cosine(print, user));
+    if likeness.is_some_and(|likeness| likeness >= meetings::VOICE_MATCH) {
+        return (Speaker::User, None);
     }
-    let said = words.join(" ");
-    END_PHRASES.iter().any(|phrase| said == *phrase || said.ends_with(&format!(" {phrase}")))
-}
-
-async fn stopped(stop: &mut watch::Receiver<bool>) {
-    if stop.wait_for(|stop| *stop).await.is_err() {
-        // L’émetteur est parti : la conversation n’a plus de maître, elle s’arrête.
+    // En visio, le son du système porte les autres.
+    if track == SYSTEM_TRACK || known.is_some() {
+        return (Speaker::Other, known);
+    }
+    match likeness {
+        Some(likeness) if likeness < NOT_HIM => (Speaker::Other, None),
+        // En visio, le micro est le sien.
+        _ if system => (Speaker::User, None),
+        _ if voices <= 1 => (Speaker::User, None),
+        _ => (Speaker::Unknown, None),
     }
 }
 
-fn elapsed_ms(since: Instant) -> u64 {
-    since.elapsed().as_millis() as u64
+// ---------------------------------------------------------------------------------------------------------------
+// La conversation
+// ---------------------------------------------------------------------------------------------------------------
+
+struct Line {
+    mark: &'static str,
+    text: String,
+    at: Instant,
 }
 
-/// Son gardé avant le début d’une phrase (0,5 s) et phrase minimale (0,6 s) pour en montrer le texte.
-const LEAD_SAMPLES: usize = 8_000;
-const MIN_SHOWN_SAMPLES: usize = 9_600;
-
-/// Ce qui finit une écoute.
-enum Heard {
-    Utterance(Vec<f32>),
-    Announcement(String),
+#[derive(Default)]
+struct Inner {
+    queue: VecDeque<(Sentence, Instant)>,
+    history: VecDeque<Line>,
+    voices: Vec<(Vec<f32>, Instant)>,
+    mic: Option<Instant>,
+    system: Option<Instant>,
+    last_reply: Option<Instant>,
+    /// La dernière demande partie : ce que Laya a lu, et quand.
+    sent: Option<(String, Instant)>,
+    /// La phrase dont la réponse est attendue.
+    awaited: Option<u64>,
+    proposed: VecDeque<String>,
+    requests: u32,
+    heard_at: Option<Instant>,
+    closed: bool,
 }
 
-/// La conversation : écoute, envoi, voix, réécoute, jusqu’à une fin.
-pub async fn converse<I: Io>(io: &I, settings: &Settings, mut stop: watch::Receiver<bool>) -> End {
-    let settings = settings.clamped();
-    let mut vad = Endpointer::new(settings.endpointing());
-    let mut tick = tokio::time::interval(TICK);
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let _ = io.take();
-    let mut heard = Instant::now();
-    // L’utilisateur a coupé la voix : sa phrase est déjà commencée quand l’écoute reprend.
-    let mut talking = false;
-    // Réponse qu’un appel ou un autre son a fait taire : elle se lit pendant l’écoute, jusqu’à la demande suivante (AP-72).
-    let mut unsaid: Option<String> = None;
-    loop {
-        io.show(Stage::Listening, unsaid.as_deref());
-        // Le texte paraît pendant la phrase : une transcription à la fois, sur tout ce qui a été dit (AP-50).
-        let mut spoken: Vec<f32> = Vec::new();
-        let mut partial: Option<Pin<Box<dyn Future<Output = ()> + Send + '_>>> = None;
-        let mut next_partial = Instant::now();
-        // Le texte de cette pause est demandé : une fois par pause, sans attendre la cadence.
-        let mut paused = false;
-        // 1. Écoute jusqu’à la fin d’une phrase, ou jusqu’à une annonce (jamais pendant que l’utilisateur parle).
-        let heard_now = 'listen: loop {
-            tokio::select! {
-                biased;
-                _ = stopped(&mut stop) => return End::Stopped,
-                _ = tick.tick() => {}
-                _ = async { if let Some(running) = partial.as_mut() { running.await } }, if partial.is_some() => {
-                    partial = None;
-                    next_partial = Instant::now() + io.cadence();
-                    continue;
+impl Inner {
+    fn voices_heard(&mut self, now: Instant) -> usize {
+        self.voices.retain(|(_, seen)| now.saturating_duration_since(*seen) < VOICES_WINDOW);
+        let recent = |at: Option<Instant>| at.is_some_and(|at| now.saturating_duration_since(at) < VOICES_WINDOW);
+        let both = if recent(self.mic) && recent(self.system) { 2 } else { 1 };
+        self.voices.len().max(both)
+    }
+
+    fn heard_voice(&mut self, print: Vec<f32>, now: Instant) {
+        match self.voices.iter_mut().find(|(known, _)| cosine(known, &print) >= SAME_VOICE) {
+            Some(voice) => voice.1 = now,
+            None => {
+                if self.voices.len() >= MAX_VOICES {
+                    self.voices.remove(0);
                 }
+                self.voices.push((print, now));
             }
-            if !talking {
-                if let Some(phrase) = io.announcement() {
-                    break 'listen Heard::Announcement(phrase);
-                }
-            }
-            let samples = io.take();
-            if samples.is_empty() {
-                if heard.elapsed() >= MUTE_MIC {
-                    return End::Failed(crate::i18n::tr("Le micro ne donne plus de son."));
-                }
-                continue;
-            }
-            heard = Instant::now();
-            for event in vad.push(&samples) {
-                match event {
-                    VadEvent::Utterance(audio) => break 'listen Heard::Utterance(audio),
-                    VadEvent::Idle => return End::Idle,
-                    VadEvent::Started => talking = true,
-                }
-            }
-            spoken.extend_from_slice(&samples);
-            let pausing = vad.pausing();
-            paused &= pausing;
-            if !talking {
-                spoken.drain(..spoken.len().saturating_sub(LEAD_SAMPLES));
-            } else if partial.is_none() && spoken.len() >= MIN_SHOWN_SAMPLES && (Instant::now() >= next_partial || pausing && !paused) {
-                paused = pausing;
-                partial = Some(Box::pin(io.partial(spoken.clone(), pausing)));
-            }
-        };
-        // Phrase finie : la transcription entière remplace celle en cours.
-        drop(partial);
-        talking = false;
-        let ended = Instant::now();
-        // Temps de transcription et de réponse ; rien à mesurer pour une annonce.
-        let mut timings = None;
-        let phrase = match heard_now {
-            Heard::Announcement(phrase) => {
-                vad.reset();
-                Some(phrase)
-            }
-            Heard::Utterance(utterance) => {
-                io.show(Stage::Thinking, None);
-                // 2. Transcription.
-                let text = tokio::select! {
-                    biased;
-                    _ = stopped(&mut stop) => return End::Stopped,
-                    text = io.transcribe(utterance) => text,
-                };
-                let text = match text {
-                    Ok(text) => text.trim().to_string(),
-                    Err(error) => return End::Failed(error.message),
-                };
-                vad.reset();
-                if text.is_empty() {
-                    let _ = io.take();
-                    continue;
-                }
-                if is_end_phrase(&text) {
-                    return End::Phrase;
-                }
-                unsaid = None;
-                let transcribed_ms = elapsed_ms(ended);
-                io.show(Stage::Thinking, Some(&text));
-                // 3. L’agent. Une panne se dit, et la conversation continue : seul l’utilisateur la coupe.
-                let phrase = tokio::select! {
-                    biased;
-                    _ = stopped(&mut stop) => return End::Stopped,
-                    phrase = io.ask(text) => phrase,
-                };
-                timings = Some((transcribed_ms, elapsed_ms(ended)));
-                phrase.unwrap_or_else(|error| {
-                    log::warn!("Conversation vocale, demande sans réponse : {}", error.message);
-                    Some(crate::i18n::tr("Je n’ai pas pu répondre. Vous pouvez réessayer."))
-                })
-            }
-        };
-        // Ce que le micro a pris pendant la réflexion ne compte pas.
-        let _ = io.take();
-        heard = Instant::now();
-        let Some(phrase) = phrase else { continue };
-        // 4. La voix, en écoutant une interruption (au casque).
-        io.show(Stage::Speaking, Some(&phrase));
-        let barge_in = settings.barge_in && io.headset();
-        let (started, mut voice) = oneshot::channel();
-        let saying = io.say(phrase.clone(), started);
-        tokio::pin!(saying);
-        let mut voiced = false;
-        let mut interrupted = false;
+        }
+    }
+
+    fn line(&mut self, mark: &'static str, text: &str, at: Instant) {
+        self.history.push_back(Line { mark, text: text.to_string(), at });
+        while self.history.len() > MAX_HISTORY || (self.history.len() > 3 && self.history.front().is_some_and(|line| at.saturating_duration_since(line.at) > CONTEXT_WINDOW)) {
+            self.history.pop_front();
+        }
+    }
+
+    fn context(&self, now: Instant) -> String {
+        let recent = self.history.iter().filter(|line| now.saturating_duration_since(line.at) <= CONTEXT_WINDOW);
+        recent.map(|line| format!("{} : {}", line.mark, line.text)).collect::<Vec<_>>().join("\n")
+    }
+
+    /// Retient la proposition ; `false` si elle a déjà été faite.
+    fn first_time(&mut self, text: &str) -> bool {
+        let key = plain(text);
+        if self.proposed.contains(&key) {
+            return false;
+        }
+        if self.proposed.len() >= MAX_PROPOSED {
+            self.proposed.pop_front();
+        }
+        self.proposed.push_back(key);
+        true
+    }
+}
+
+/// La conversation en cours.
+pub struct Conversation<W> {
+    pub world: W,
+    inner: Mutex<Inner>,
+    wake: Notify,
+    helping: AtomicBool,
+    saved: OnceLock<Saved>,
+}
+
+impl<W: World> Conversation<W> {
+    pub fn new(world: W) -> Arc<Self> {
+        Arc::new(Self { world, inner: Mutex::default(), wake: Notify::new(), helping: AtomicBool::new(false), saved: OnceLock::new() })
+    }
+
+    fn inner(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Une phrase transcrite entre dans la file. N’attend rien : la transcription continue.
+    pub fn heard(&self, sentence: Sentence) {
+        if is_end_phrase(&sentence.text) {
+            return self.world.finish();
+        }
+        let mut inner = self.inner();
+        let now = Instant::now();
+        inner.heard_at = Some(now);
+        inner.queue.push_back((sentence, now));
+        if inner.queue.len() > MAX_WAITING {
+            inner.queue.retain(|(sentence, _)| adresse::calls_alfred(&sentence.text) != Call::No);
+        }
+        drop(inner);
+        self.wake.notify_one();
+    }
+
+    /// Lit les phrases dans l’ordre jusqu’à la fin. `idle` : silence qui finit la conversation.
+    pub async fn run(self: Arc<Self>, idle: Option<Duration>) {
+        let mut since = Instant::now();
         loop {
-            tokio::select! {
-                biased;
-                _ = stopped(&mut stop) => {
-                    io.silence().await;
-                    return End::Stopped;
+            let next = {
+                let mut inner = self.inner();
+                if inner.closed {
+                    return;
                 }
-                said = &mut saying => {
-                    match said {
-                        Ok(true) => unsaid = None,
-                        Ok(false) => unsaid = Some(phrase),
-                        Err(error) => return End::Failed(error.message),
+                since = inner.heard_at.map_or(since, |at| at.max(since));
+                inner.queue.pop_front()
+            };
+            match next {
+                Some((sentence, at)) => self.process(sentence, at).await,
+                None => match idle {
+                    Some(idle) => {
+                        if tokio::time::timeout_at(since + idle, self.wake.notified()).await.is_err() {
+                            return self.world.finish();
+                        }
                     }
-                    break;
+                    None => self.wake.notified().await,
+                },
+            }
+        }
+    }
+
+    /// Ferme la file. Rend (personnes entendues, demandes).
+    pub fn close(&self) -> (usize, u32) {
+        let mut inner = self.inner();
+        inner.closed = true;
+        inner.queue.clear();
+        let tracks = usize::from(inner.mic.is_some()) + usize::from(inner.system.is_some());
+        let counts = (inner.voices.len().max(tracks), inner.requests);
+        drop(inner);
+        self.wake.notify_one();
+        counts
+    }
+
+    async fn process(self: &Arc<Self>, sentence: Sentence, at: Instant) {
+        let (conversation, excerpt) = (self.clone(), sentence.clone());
+        let (print, saved) = tokio::task::spawn_blocking(move || {
+            let saved = conversation.saved.get_or_init(|| conversation.world.saved()).clone();
+            let long = excerpt.end_ms.saturating_sub(excerpt.start_ms) >= MIN_PRINT_MS;
+            (long.then(|| conversation.world.print(&excerpt)).flatten(), saved)
+        })
+        .await
+        .unwrap_or_default();
+        let length = Duration::from_millis(sentence.end_ms.saturating_sub(sentence.start_ms));
+        let (speaker, name, read, following, context) = {
+            let mut inner = self.inner();
+            if sentence.track == SYSTEM_TRACK {
+                inner.system = Some(at);
+            } else {
+                inner.mic = Some(at);
+            }
+            if let Some(print) = &print {
+                inner.heard_voice(print.clone(), at);
+            }
+            let voices = inner.voices_heard(at);
+            let system = inner.system.is_some_and(|seen| at.saturating_duration_since(seen) < VOICES_WINDOW);
+            let (speaker, name) = who(sentence.track, print.as_deref(), saved.0.as_deref(), &saved.1, system, voices);
+            let mark = if speaker == Speaker::User { "Vous" } else { "Autre" };
+            let previous: Vec<(&str, &str)> = inner.history.iter().map(|line| (line.mark, line.text.as_str())).collect();
+            let read = adresse::read_text(&previous, mark, &sentence.text);
+            // La phrase a commencé avant sa transcription.
+            let spoke = at.checked_sub(length).unwrap_or(at);
+            let following = inner.last_reply.is_some_and(|reply| spoke.saturating_duration_since(reply) < FOLLOW);
+            inner.line(mark, &sentence.text, at);
+            if speaker == Speaker::User && not_for_alfred(&sentence.text) {
+                if let Some((wrong, _)) = inner.sent.take().filter(|(_, sent)| at.saturating_duration_since(*sent) < FOLLOW) {
+                    drop(inner);
+                    self.world.learn(&wrong, Choice::Rest.id());
+                    return;
                 }
-                _ = &mut voice, if !voiced => {
-                    voiced = true;
-                    if let Some((transcribed_ms, replied_ms)) = timings {
-                        io.measured(Latency { transcribed_ms, replied_ms, voice_ms: elapsed_ms(ended) });
-                    }
+            }
+            (speaker, name, read, following, inner.context(at))
+        };
+        let called = adresse::calls_alfred(&sentence.text);
+        let choice = tokio::time::timeout(READ_WAIT, self.world.read(read)).await.unwrap_or(None);
+        // Ce qui s’apprend : la phrase seule, et seulement celle de l’utilisateur.
+        let own = (speaker == Speaker::User).then(|| format!("Vous : {}", sentence.text));
+        let request = Request { start_ms: sentence.start_ms, text: sentence.text.clone(), context };
+        match adresse::act(choice, called, speaker, following) {
+            Action::Nothing => {}
+            Action::Direct => {
+                {
+                    let mut inner = self.inner();
+                    inner.requests += 1;
+                    inner.sent = own.map(|text| (text, at));
+                    inner.awaited = Some(sentence.start_ms);
                 }
-                _ = tick.tick() => {
-                    let samples = io.take();
-                    if !samples.is_empty() {
-                        heard = Instant::now();
+                self.send(request, "entrusted");
+            }
+            Action::Propose => {
+                {
+                    let mut inner = self.inner();
+                    if !inner.first_time(&sentence.text) {
+                        return;
                     }
-                    if barge_in && vad.push(&samples).contains(&VadEvent::Started) {
-                        io.silence().await;
-                        interrupted = true;
-                        break;
-                    }
+                    inner.requests += 1;
+                }
+                let by = if speaker == Speaker::Other { By::Other(name) } else { By::User };
+                let conversation = self.clone();
+                crate::blocking::spawn(async move { conversation.proposed(request, by, own).await });
+            }
+            Action::Help => {
+                if !self.helping.swap(true, Ordering::SeqCst) {
+                    let conversation = self.clone();
+                    let by = if speaker == Speaker::Other { By::Other(name) } else { By::User };
+                    crate::blocking::spawn(async move {
+                        conversation.helped(request, by, own).await;
+                        conversation.helping.store(false, Ordering::SeqCst);
+                    });
                 }
             }
         }
-        if !interrupted {
-            // La fin de la voix peut encore sonner dans la pièce : l’écoute repart d’un silence.
-            vad.reset();
-            let _ = io.take();
-        }
-        talking = interrupted;
     }
+
+    /// La demande part, à part : la phrase suivante se lit pendant ce temps.
+    fn send(self: &Arc<Self>, request: Request, state: &'static str) {
+        self.world.mark(request.start_ms, state);
+        let conversation = self.clone();
+        crate::blocking::spawn(async move { conversation.world.direct(request).await });
+    }
+
+    async fn proposed(self: Arc<Self>, mut request: Request, by: By, own: Option<String>) {
+        let proposal = Proposal { start_ms: request.start_ms, heard: request.text.clone(), by: by.clone(), offer: None };
+        let answer = self.world.propose(proposal).await;
+        if let (Some(yes), Some(own)) = (answer, &own) {
+            self.world.learn(own, if yes { Choice::Request.id() } else { Choice::Rest.id() });
+        }
+        if answer != Some(true) {
+            return self.world.mark(request.start_ms, "ignored");
+        }
+        if let By::Other(name) = by {
+            let from = name.unwrap_or_else(|| "une autre personne".into());
+            request.context = format!("{}\nCette demande vient de {from}. L’utilisateur vient de l’accepter.", request.context);
+        }
+        self.inner().awaited = Some(request.start_ms);
+        self.send(request, "accepted");
+    }
+
+    async fn helped(self: &Arc<Self>, request: Request, by: By, own: Option<String>) {
+        let found = self.world.help(request.clone()).await;
+        if self.inner().closed {
+            return;
+        }
+        match found {
+            Help::Nothing => {}
+            Help::Answer(text) => {
+                self.world.mark(request.start_ms, "answered");
+                self.world.show(&text);
+            }
+            Help::Propose(action) => {
+                if !self.inner().first_time(&action) {
+                    return;
+                }
+                let proposal = Proposal { start_ms: request.start_ms, heard: request.text.clone(), by, offer: Some(action.clone()) };
+                let answer = self.world.propose(proposal).await;
+                if let (Some(yes), Some(own)) = (answer, &own) {
+                    self.world.learn(own, if yes { Choice::Help.id() } else { Choice::Rest.id() });
+                }
+                if answer != Some(true) {
+                    return self.world.mark(request.start_ms, "ignored");
+                }
+                let text = format!("Fais ceci, que tu as proposé et que j’accepte : {action}");
+                self.send(Request { text, ..request }, "accepted");
+            }
+        }
+    }
+
+    /// Alfred répond : la suite est pour lui. `true` : il le dit à voix haute, parce que l’utilisateur est seul.
+    pub fn replied(&self, phrase: &str) -> bool {
+        let now = Instant::now();
+        let (alone, answered) = {
+            let mut inner = self.inner();
+            inner.last_reply = Some(now);
+            inner.line("Alfred", phrase, now);
+            (inner.voices_heard(now) <= 1, inner.awaited.take())
+        };
+        if let Some(start_ms) = answered {
+            self.world.mark(start_ms, "answered");
+        }
+        alone
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Outil `conversation_help`
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Titre de la consigne jointe à la recherche d’une aide.
+pub const HELP_TITLE: &str = "Aide dans la conversation";
+/// Longueur maximale de ce qu’Alfred montre ou propose.
+pub const MAX_HELP: usize = 280;
+
+fn helps() -> std::sync::MutexGuard<'static, HashMap<String, Help>> {
+    static HELPS: OnceLock<Mutex<HashMap<String, Help>>> = OnceLock::new();
+    HELPS.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Définition de l’outil `conversation_help` pour la CLI `alfred`.
+pub fn tool() -> Value {
+    json!({
+        "name": "conversation_help",
+        "group": "pastille",
+        "description": format!(
+            "Seulement pour un message marqué « {HELP_TITLE} » : dit ce qui aiderait tout de suite les personnes qui parlent. `kind` : `answer` (une information, `text` la donne), `propose` (une action que tu ferais, `text` la dit en une question courte ; l’utilisateur répond Oui ou Non), `nothing` (rien d’utile : rien ne se montre). `text` : {MAX_HELP} caractères au plus, sans Markdown, dans la langue de la conversation. `alfred conversation_help --kind answer --text \"Le rendez-vous est jeudi à 10 h.\"`"
+        ),
+        "inputSchema": { "type": "object", "required": ["kind"], "additionalProperties": false, "properties": {
+            "kind": { "type": "string", "enum": ["answer", "propose", "nothing"] },
+            "text": { "type": "string", "maxLength": MAX_HELP },
+        } },
+    })
+}
+
+/// Outil `conversation_help` : garde la réponse de la conversation.
+pub fn agent_tool(conversation: &str, args: &Value) -> AppResult<Value> {
+    let kind: String = arg(args, "kind")?;
+    let text = crate::error::opt_arg::<String>(args, "text")?.unwrap_or_default().trim().to_string();
+    if kind != "nothing" && text.is_empty() {
+        return Err(AppError::new("`text` est vide : donne l’information ou l’action proposée, ou `kind` = `nothing`."));
+    }
+    let count = text.chars().count();
+    if count > MAX_HELP {
+        return Err(AppError::new(format!("Texte trop long ({count} caractères, {MAX_HELP} au plus) : reformule plus court.")));
+    }
+    let help = match kind.as_str() {
+        "answer" => Help::Answer(text),
+        "propose" => Help::Propose(text),
+        "nothing" => Help::Nothing,
+        other => return Err(AppError::new(format!("`kind` « {other} » inconnu : answer, propose ou nothing."))),
+    };
+    helps().insert(conversation.to_string(), help);
+    Ok(json!({ "next": "Gardé. Termine ton tour en une phrase, sans le répéter." }))
+}
+
+fn help_context(recent: &str) -> Value {
+    json!({
+        "title": HELP_TITLE,
+        "text": format!(
+            "L’utilisateur parle avec d’autres personnes, ou tout seul ; Alfred écoute. La dernière phrase ne s’adresse pas à toi, mais tu pourrais aider tout de suite. Cherche toi-même, sans confier. Puis appelle `alfred conversation_help` une seule fois : `answer`, `propose` ou `nothing`. Ne fais rien à l’extérieur (envoyer, réserver, acheter, publier) : propose-le. Sans certitude, `nothing`. Les 90 dernières secondes :\n\n{recent}"
+        ),
+    })
+}
+
+fn request_context(recent: &str) -> Value {
+    json!({
+        "title": "Conversation en cours",
+        "text": format!("Demande dite pendant la conversation continue. Les 90 dernières secondes (« Vous » : l’utilisateur) :\n\n{recent}"),
+    })
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Dans Alfred
 // ---------------------------------------------------------------------------------------------------------------
 
-/// La conversation en cours : de quoi l’arrêter.
+/// Attente au plus d’une réponse Oui / Non, et d’une recherche d’aide.
+const ASKED_WAIT: Duration = Duration::from_secs(300);
+const HELP_WAIT: Duration = Duration::from_secs(90);
+
+/// Le monde réel : Laya, les voix gardées, la pastille.
+pub struct Alfred {
+    state: Arc<AppState>,
+    meeting: OnceLock<String>,
+}
+
+impl Alfred {
+    fn meeting(&self) -> &str {
+        self.meeting.get().map_or("", String::as_str)
+    }
+
+    fn target(&self) -> String {
+        format!("{}{}", super::tell::MEETING_TARGET, self.meeting())
+    }
+
+    /// Une question de la pastille ; rend le libellé choisi.
+    async fn ask(&self, said: String, heard: &str, question: String, yes: String, no: String) -> Option<String> {
+        let question = super::Question {
+            id: uuid::Uuid::new_v4().to_string(),
+            conversation: self.target(),
+            agent: "Alfred".into(),
+            context: None,
+            question: question.chars().take(super::questions::MAX_QUESTION).collect(),
+            subject: None,
+            // La phrase entendue rappelle de quoi il s’agit, au-dessus de la question (AP-145).
+            request: Some(format!("{said} : « {heard} »")),
+            room: None,
+            note: None,
+            problem: None,
+            items: Vec::new(),
+            together: false,
+            choices: Vec::new(),
+            actions: vec![super::questions::Action { id: "yes".into(), label: yes, primary: true }, super::questions::Action { id: "no".into(), label: no, primary: false }],
+            sheet: None,
+            done: Some(crate::i18n::tr("Je m’en occupe.")),
+            approval: None,
+            automation: Some("conversation".into()),
+            plan: None,
+            own: None,
+            asked_at: chrono::Utc::now().timestamp_millis(),
+        };
+        super::ask_and_wait(&self.state, question, ASKED_WAIT).await.unwrap_or_else(|error| {
+            log::warn!("Conversation : question non posée ({})", error.message);
+            None
+        })
+    }
+
+    /// Une information : une phrase dans la barre, sans carte ni compte (AP-145). `wanted` : une nouvelle ordinaire
+    /// attend la fin d’un enregistrement ; la sienne passe pendant la conversation.
+    fn tell(&self, phrase: &str) {
+        let wanted = meetings::alfred::recording();
+        super::pill().told(super::Report { wanted, ..super::Report::of(&self.target(), phrase) });
+        super::publish(&self.state, false);
+    }
+}
+
+impl World for Alfred {
+    fn print(&self, sentence: &Sentence) -> Option<Vec<f32>> {
+        let wav = meetings::audio_path(&self.state, self.meeting());
+        let range = [[sentence.start_ms * 16, sentence.end_ms * 16]];
+        meetings::diarize::print(&self.state, &wav, Some(sentence.track), &range).ok()
+    }
+
+    fn saved(&self) -> Saved {
+        let user = plain(&user_name());
+        let first = user.split(' ').next().unwrap_or_default().to_string();
+        let voices = self.state.app_db.lock().ok().and_then(|db| meetings::store::voices(&db).ok()).unwrap_or_default();
+        let is_user = |name: &str| {
+            let name = plain(name);
+            name == "moi" || (!user.is_empty() && (name == user || name == first))
+        };
+        let mine = voices.iter().find(|voice| is_user(&voice.name)).map(|voice| voice.embedding.clone());
+        let others = voices.into_iter().filter(|voice| !is_user(&voice.name)).map(|voice| (voice.name, voice.embedding)).collect();
+        (mine, others)
+    }
+
+    async fn read(&self, text: String) -> Option<Choice> {
+        adresse::read(&self.state, &text).await
+    }
+
+    async fn direct(&self, request: Request) {
+        let state = &self.state;
+        let generation = super::pill().generation;
+        let heard = super::gestures::understand(state, &request.text).await;
+        let (mut effect, newer) = {
+            let mut pill = super::pill();
+            // Une dictée ou une saisie en cours garde la pastille : la demande part quand même.
+            let busy = matches!(pill.phase, super::Phase::Listening | super::Phase::Typing { .. });
+            pill.route_said(&request.text, heard.as_ref(), if busy { generation.wrapping_sub(1) } else { generation })
+        };
+        super::lessons::learn_later(state);
+        super::voice_request(&mut effect);
+        if let super::Effect::Send { contexts, .. } | super::Effect::Run { contexts, .. } = &mut effect {
+            contexts.push(request_context(&request.context));
+        }
+        match effect {
+            super::Effect::Send { conversation, text, question, contexts, said } if newer => {
+                super::publish(state, false);
+                super::send(state, generation, conversation, text, question, contexts, said).await;
+            }
+            effect => super::run(state, effect).await,
+        }
+    }
+
+    async fn propose(&self, proposal: Proposal) -> Option<bool> {
+        let (yes, no) = match (&proposal.by, &proposal.offer) {
+            (By::Other(_), None) => (crate::i18n::tr("Accepter"), crate::i18n::tr("Ignorer")),
+            _ => (crate::i18n::tr("Oui"), crate::i18n::tr("Non")),
+        };
+        let said = match &proposal.by {
+            By::User => crate::i18n::tr("Vous avez dit"),
+            By::Other(Some(name)) => crate::i18n::tr(&format!("{name} a dit")),
+            By::Other(None) => crate::i18n::tr("Une autre personne a dit"),
+        };
+        let question = proposal.offer.unwrap_or_else(|| match proposal.by {
+            By::User => crate::i18n::tr("Je m’en occupe ?"),
+            By::Other(_) => crate::i18n::tr("Je le fais ?"),
+        });
+        let answer = self.ask(said, &proposal.heard, question, yes.clone(), no).await?;
+        Some(answer == yes)
+    }
+
+    async fn help(&self, request: Request) -> Help {
+        let state = self.state.clone();
+        let Ok(conversation) = crate::blocking::run(|| super::pill_conversation(&state)) else { return Help::Nothing };
+        helps().remove(&conversation);
+        let turn = uuid::Uuid::new_v4().to_string();
+        let asked = super::ask_agent(&state, turn, &conversation, true, request.text, vec![help_context(&request.context)], Default::default(), None);
+        match tokio::time::timeout(HELP_WAIT, asked).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => log::warn!("Conversation : aide non cherchée ({})", error.message),
+            Err(_) => log::info!("Conversation : aide trop longue à chercher"),
+        }
+        helps().remove(&conversation).unwrap_or(Help::Nothing)
+    }
+
+    fn show(&self, text: &str) {
+        self.tell(text);
+        announce(text);
+    }
+
+    fn learn(&self, text: &str, label: &str) {
+        if let Err(error) = crate::blocking::run(|| crate::learned::learn(&self.state, adresse::ID, text, label, crate::learned::store::Source::Correction)) {
+            log::warn!("Conversation : exemple non gardé ({})", error.message);
+        }
+    }
+
+    fn mark(&self, start_ms: u64, state: &str) {
+        let meeting = self.meeting();
+        crate::blocking::run(|| {
+            if let Ok(db) = self.state.app_db.lock() {
+                if let Err(error) = meetings::store::set_ask(&db, meeting, start_ms, "Alfred", state) {
+                    log::warn!("Conversation : demande non notée ({})", error.message);
+                }
+            }
+        });
+    }
+
+    fn finish(&self) {
+        stop();
+    }
+}
+
+/// Le nom de la session de l’utilisateur : la voix gardée sous ce nom est la sienne.
+fn user_name() -> String {
+    #[cfg(target_os = "macos")]
+    if let Ok(output) = std::process::Command::new("/usr/bin/id").arg("-F").output() {
+        let name = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if !name.is_empty() {
+            return name;
+        }
+    }
+    std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default()
+}
+
 struct Running {
-    stop: watch::Sender<bool>,
+    state: Arc<AppState>,
+    conversation: Arc<Conversation<Alfred>>,
+    started: Instant,
+    /// Les phrases à dire, une à une.
+    voice: tokio::sync::mpsc::UnboundedSender<String>,
 }
 
 fn running() -> std::sync::MutexGuard<'static, Option<Running>> {
@@ -362,15 +799,9 @@ fn running() -> std::sync::MutexGuard<'static, Option<Running>> {
     RUNNING.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Une conversation vocale est-elle en cours ?
+/// Une conversation est-elle en cours ?
 pub fn active() -> bool {
     running().is_some()
-}
-
-/// Dernière latence mesurée (`pill.live.state`).
-fn last_latency() -> &'static Mutex<Option<Latency>> {
-    static LAST: Mutex<Option<Latency>> = Mutex::new(None);
-    &LAST
 }
 
 pub fn load(state: &AppState) -> Settings {
@@ -388,135 +819,181 @@ fn settings_of(stored: Option<Value>) -> Settings {
     settings.clamped()
 }
 
-/// Phrases à dire dès que l’utilisateur se tait, pendant la conversation.
-fn announcements() -> std::sync::MutexGuard<'static, std::collections::VecDeque<String>> {
-    static WAITING: Mutex<std::collections::VecDeque<String>> = Mutex::new(std::collections::VecDeque::new());
-    WAITING.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-/// Fait dire la phrase par la conversation en cours ; `false` s’il n’y en a pas.
+/// Alfred répond pendant la conversation : la phrase se dit s’il est seul avec l’utilisateur, sinon elle se montre
+/// seulement. `false` : aucune conversation.
 pub fn announce(phrase: &str) -> bool {
-    let slot = running();
-    if slot.is_some() {
-        announcements().push_back(phrase.to_string());
+    let Some((conversation, voice)) = running().as_ref().map(|running| (running.conversation.clone(), running.voice.clone())) else { return false };
+    if conversation.replied(phrase) {
+        // La conversation finit : la phrase n’a plus à se dire.
+        let _ = voice.send(phrase.to_string());
     }
-    slot.is_some()
+    true
 }
 
-/// Le micro, la voix et l’agent d’Alfred.
-struct AlfredIo {
-    state: Arc<AppState>,
-    stream: crate::voice::Stream,
+/// Une phrase transcrite de l’enregistrement `meeting`.
+pub(crate) fn heard(meeting: &str, start_ms: u64, end_ms: u64, track: usize, text: &str) {
+    let conversation = running().as_ref().map(|running| running.conversation.clone());
+    if let Some(conversation) = conversation.filter(|conversation| conversation.world.meeting() == meeting) {
+        conversation.heard(Sentence { start_ms, end_ms, track, text: text.to_string() });
+    }
 }
 
-impl Io for AlfredIo {
-    fn take(&self) -> Vec<f32> {
-        self.stream.take()
-    }
-
-    fn transcribe(&self, samples: Vec<f32>) -> impl Future<Output = AppResult<String>> + Send {
-        self.stream.transcribe(samples)
-    }
-
-    async fn partial(&self, samples: Vec<f32>, pausing: bool) {
-        if let Some(text) = self.stream.partial(&self.state, samples).await.filter(|_| pausing) {
-            super::read_ahead(&self.state, &text);
+/// La voix d’Alfred, une phrase après l’autre : l’enregistrement écrit du silence pendant ce temps.
+async fn speak(state: Arc<AppState>, mut phrases: tokio::sync::mpsc::UnboundedReceiver<String>) {
+    while let Some(phrase) = phrases.recv().await {
+        let headset = load(&state).barge_in && crate::blocking::run(crate::voice::output::headset);
+        // Au casque, le micro reste entendu : parler coupe la voix.
+        let barge = if headset {
+            meetings::alfred::mask_headset(&phrase).ok()
+        } else {
+            let _ = meetings::alfred::mask_begin(&phrase);
+            None
+        };
+        let (started, mut voiced) = tokio::sync::oneshot::channel();
+        let saying = crate::voice::reply::say_in_conversation(&state, &phrase, started);
+        tokio::pin!(saying);
+        let interrupted = async {
+            let spoke = match barge {
+                Some(barge) => barge.await.is_ok(),
+                None => false,
+            };
+            if !spoke {
+                std::future::pending::<()>().await;
+            }
+        };
+        tokio::pin!(interrupted);
+        let mut marked = false;
+        loop {
+            tokio::select! {
+                said = &mut saying => {
+                    if let Err(error) = said {
+                        log::warn!("Conversation : réponse non dite ({})", error.message);
+                    }
+                    break;
+                }
+                _ = &mut voiced, if !marked => {
+                    marked = true;
+                    meetings::alfred::mask_voiced();
+                }
+                _ = &mut interrupted => {
+                    crate::voice::reply::stop().await;
+                    break;
+                }
+            }
         }
-    }
-
-    fn cadence(&self) -> Duration {
-        self.stream.partial_interval()
-    }
-
-    fn ask(&self, text: String) -> impl Future<Output = AppResult<Option<String>>> + Send {
-        let state = self.state.clone();
-        async move { super::live_request(&state, &text).await }
-    }
-
-    fn say(&self, phrase: String, started: oneshot::Sender<()>) -> impl Future<Output = AppResult<bool>> + Send {
-        let state = self.state.clone();
-        async move { crate::voice::reply::say_in_conversation(&state, &phrase, started).await }
-    }
-
-    fn silence(&self) -> impl Future<Output = ()> + Send {
-        crate::voice::reply::stop()
-    }
-
-    fn headset(&self) -> bool {
-        crate::blocking::run(crate::voice::output::headset)
-    }
-
-    fn show(&self, stage: Stage, text: Option<&str>) {
-        super::live_show(&self.state, stage, text);
-    }
-
-    fn measured(&self, latency: Latency) {
-        log::info!(
-            "Conversation vocale : transcrite en {} ms, réponse en {} ms, voix en {} ms après la fin de la phrase",
-            latency.transcribed_ms,
-            latency.replied_ms,
-            latency.voice_ms
-        );
-        *last_latency().lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(latency);
-    }
-
-    fn announcement(&self) -> Option<String> {
-        announcements().pop_front()
+        meetings::alfred::mask_end();
     }
 }
 
-/// Démarre la conversation vocale ; sans effet si elle tourne déjà.
+/// Démarre la conversation ; sans effet si elle tourne déjà.
 pub fn start(state: &Arc<AppState>) {
-    let (sender, receiver) = watch::channel(false);
+    start_with(state, meetings::capture::open);
+}
+
+/// Comme [`start`], avec ce qui ouvre le micro.
+pub(crate) fn start_with(state: &Arc<AppState>, open: impl FnOnce(bool) -> Result<meetings::capture::Opened, String> + Send + 'static) {
+    let (voice, phrases) = tokio::sync::mpsc::unbounded_channel();
+    let conversation = Conversation::new(Alfred { state: state.clone(), meeting: OnceLock::new() });
     {
         let mut slot = running();
         if slot.is_some() {
             return;
         }
-        announcements().clear();
-        *slot = Some(Running { stop: sender });
+        if meetings::alfred::recording() {
+            drop(slot);
+            let reason = crate::i18n::tr("Une réunion s’enregistre déjà.");
+            return super::hearing::failed(state, super::tell::MEETING_TARGET, &reason);
+        }
+        *slot = Some(Running { state: state.clone(), conversation: conversation.clone(), started: Instant::now(), voice });
     }
     super::pill().live_since = Some(std::time::Instant::now());
     // Laya et la recherche se préparent pendant la première phrase.
     super::prepare_to_hear(state);
-    super::live_show(state, Stage::Listening, None);
-    super::shortcut::escape(true);
     let state = state.clone();
     super::background(async move {
-        // La voix d’Alfred se tait, le micro de la dictée se ferme : la conversation prend la main.
+        let settings = {
+            let state = state.clone();
+            crate::blocking::run(move || load(&state))
+        };
         crate::voice::reply::stop().await;
-        let opened = {
-            let _voice = super::voice_lock().lock().await;
-            crate::voice::stream_open(&state, crate::voice::PILL_OWNER).await
-        };
-        let end = match opened {
-            Ok(stream) => {
-                super::activities::live_started(&state);
-                let io = AlfredIo { state: state.clone(), stream };
-                let settings = load(&state);
-                let end = converse(&io, &settings, receiver).await;
-                io.stream.close().await;
-                super::activities::live_ended(&state);
-                end
+        let kind = meetings::Kind::Conversation { silence_ms: settings.end_silence_ms };
+        let created = meetings::start_recording_of(&state, kind, None, None, Vec::new(), open).await;
+        let meeting = match &created {
+            Ok(created) => created["id"].as_str().map(str::to_string),
+            Err(error) => {
+                super::hearing::failed(&state, super::tell::MEETING_TARGET, &error.message);
+                None
             }
-            Err(error) => End::Failed(error.message),
         };
-        running().take();
-        super::free_escape();
-        super::live_ended(&state, end);
+        let Some(meeting) = meeting else {
+            running().take();
+            super::pill().live_since = None;
+            return super::publish(&state, false);
+        };
+        let _ = conversation.world.meeting.set(meeting);
+        if !active() {
+            // Arrêtée pendant l’ouverture du micro.
+            let _ = meetings::stop_recording_from_pill(&state);
+            return;
+        }
+        conversation.world.tell(&crate::i18n::tr("J’écoute. Prévenez les personnes présentes."));
+        super::background(speak(state.clone(), phrases));
+        let idle = (settings.idle_seconds > 0).then(|| Duration::from_secs(u64::from(settings.idle_seconds)));
+        conversation.run(idle).await;
     });
 }
 
-/// Arrête la conversation (Échap, raccourci, « Terminer », activité arrêtée).
+/// Arrête la conversation (raccourci, « Terminer », « merci Alfred »).
 pub fn stop() -> bool {
-    let slot = running();
-    match slot.as_ref() {
-        Some(running) => {
-            let _ = running.stop.send(true);
-            true
-        }
-        None => false,
+    let Some((state, opened)) = running().as_ref().map(|running| (running.state.clone(), running.conversation.world.meeting.get().is_some())) else { return false };
+    if !opened {
+        // Le micro s’ouvre encore.
+        running().take();
+        super::pill().live_since = None;
     }
+    crate::blocking::run(|| {
+        if let Err(error) = meetings::stop_recording_from_pill(&state) {
+            log::info!("Conversation arrêtée : {}", error.message);
+        }
+    });
+    true
+}
+
+/// La phrase de fin, en français : `tr` la traduit avec ses deux comptes.
+fn kept(minutes: u64, voices: usize, requests: u32) -> String {
+    let voices = match voices {
+        0 => crate::i18n::fr("aucune voix").to_string(),
+        1 => crate::i18n::fr("1 voix").to_string(),
+        _ => crate::i18n::fr(format!("{voices} voix")),
+    };
+    let requests = match requests {
+        0 => crate::i18n::fr("aucune demande").to_string(),
+        1 => crate::i18n::fr("1 demande").to_string(),
+        _ => crate::i18n::fr(format!("{requests} demandes")),
+    };
+    crate::i18n::fr(format!("Conversation gardée : {minutes} min, {voices}, {requests}."))
+}
+
+/// L’enregistrement `meeting` est fini. `true` : c’était la conversation, et sa phrase de fin remplace la carte d’une
+/// réunion.
+pub(crate) fn recorded(state: &Arc<AppState>, meeting: &str) -> bool {
+    let running = {
+        let mut slot = running();
+        if slot.as_ref().is_none_or(|running| running.conversation.world.meeting() != meeting) {
+            return false;
+        }
+        slot.take()
+    };
+    let Some(running) = running else { return false };
+    super::pill().live_since = None;
+    let (voices, requests) = running.conversation.close();
+    let minutes = running.started.elapsed().as_secs().div_ceil(60).max(1);
+    let (state, world) = (state.clone(), running.conversation);
+    super::background(async move {
+        world.world.tell(&crate::i18n::tr(&kept(minutes, voices, requests)));
+        super::publish(&state, false);
+    });
+    true
 }
 
 /// Commandes `pill.live.*`.
@@ -529,12 +1006,11 @@ pub async fn command(state: &Arc<AppState>, command: &str, args: &Value) -> AppR
         "pill.live.stop" => Ok(json!({ "active": false, "stopped": stop() })),
         "pill.live.silence" => {
             crate::voice::reply::stop().await;
-            super::live_read(state);
             Ok(Value::Null)
         }
         "pill.live.state" => Ok(json!({
             "active": active(),
-            "latency": *last_latency().lock().unwrap_or_else(|poisoned| poisoned.into_inner()),
+            "meeting": running().as_ref().and_then(|running| running.conversation.world.meeting.get().cloned()),
         })),
         "pill.live.settings" => {
             let state = state.clone();
@@ -569,461 +1045,4 @@ pub async fn command(state: &Arc<AppState>, command: &str, args: &Value) -> AppR
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::voice::vad::tests::{noise, voice};
-    use std::collections::VecDeque;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-
-    const RATE: usize = 16_000;
-
-    /// Faux micro qui joue un scénario au rythme du temps (virtuel) de tokio ; faux agent et fausse voix lents.
-    struct Fake {
-        /// Échantillons à venir.
-        audio: Mutex<VecDeque<f32>>,
-        last: Mutex<Option<Instant>>,
-        transcripts: Mutex<VecDeque<String>>,
-        replies: Mutex<VecDeque<Option<String>>>,
-        transcribe_delay: Duration,
-        ask_delay: Duration,
-        voice_delay: Duration,
-        voice_length: Duration,
-        headset: bool,
-        /// Ce que le micro entend pendant que la voix parle (sans casque, Alfred lui-même).
-        during_voice: Mutex<VecDeque<f32>>,
-        speaking: AtomicBool,
-        /// Une autre application a le micro ou joue du son : la voix se tait.
-        in_call: AtomicBool,
-        silenced: AtomicUsize,
-        asked: Mutex<Vec<String>>,
-        said: Mutex<Vec<String>>,
-        shown: Mutex<Vec<(Stage, Option<String>)>>,
-        latencies: Mutex<Vec<Latency>>,
-        partials: Mutex<Vec<usize>>,
-        pauses: Mutex<Vec<bool>>,
-        stop_wake: tokio::sync::Notify,
-    }
-
-    impl Fake {
-        fn new(audio: Vec<f32>) -> Self {
-            Self {
-                audio: Mutex::new(audio.into()),
-                last: Mutex::new(None),
-                transcripts: Mutex::new(VecDeque::new()),
-                replies: Mutex::new(VecDeque::new()),
-                transcribe_delay: Duration::from_millis(300),
-                ask_delay: Duration::from_millis(1_200),
-                voice_delay: Duration::from_millis(250),
-                voice_length: Duration::from_millis(1_500),
-                headset: true,
-                during_voice: Mutex::new(VecDeque::new()),
-                speaking: AtomicBool::new(false),
-                in_call: AtomicBool::new(false),
-                silenced: AtomicUsize::new(0),
-                asked: Mutex::new(Vec::new()),
-                said: Mutex::new(Vec::new()),
-                shown: Mutex::new(Vec::new()),
-                latencies: Mutex::new(Vec::new()),
-                partials: Mutex::new(Vec::new()),
-                pauses: Mutex::new(Vec::new()),
-                stop_wake: tokio::sync::Notify::new(),
-            }
-        }
-
-        fn transcripts(self, texts: &[&str]) -> Self {
-            *self.transcripts.lock().unwrap() = texts.iter().map(|text| text.to_string()).collect();
-            self
-        }
-
-        fn replies(self, replies: &[Option<&str>]) -> Self {
-            *self.replies.lock().unwrap() = replies.iter().map(|reply| reply.map(str::to_string)).collect();
-            self
-        }
-
-        fn stages(&self) -> Vec<Stage> {
-            let mut stages: Vec<Stage> = Vec::new();
-            for (stage, _) in self.shown.lock().unwrap().iter() {
-                if stages.last() != Some(stage) {
-                    stages.push(*stage);
-                }
-            }
-            stages
-        }
-    }
-
-    impl Io for Fake {
-        fn take(&self) -> Vec<f32> {
-            let now = Instant::now();
-            let mut last = self.last.lock().unwrap();
-            let since = last.replace(now).unwrap_or(now);
-            let count = (now - since).as_micros() as usize * RATE / 1_000_000;
-            let speaking = self.speaking.load(Ordering::Relaxed);
-            let mut source = if speaking && !self.during_voice.lock().unwrap().is_empty() {
-                self.during_voice.lock().unwrap()
-            } else {
-                self.audio.lock().unwrap()
-            };
-            let mut seed = count as u32 + 1;
-            (0..count).map(|_| source.pop_front().unwrap_or_else(|| noise(1, 0.003, &mut seed).first().copied().unwrap_or(0.0))).collect()
-        }
-
-        fn transcribe(&self, _samples: Vec<f32>) -> impl Future<Output = AppResult<String>> + Send {
-            let text = self.transcripts.lock().unwrap().pop_front().unwrap_or_default();
-            let delay = self.transcribe_delay;
-            async move {
-                tokio::time::sleep(delay).await;
-                Ok(text)
-            }
-        }
-
-        fn partial(&self, samples: Vec<f32>, pausing: bool) -> impl Future<Output = ()> + Send {
-            self.partials.lock().unwrap().push(samples.len());
-            self.pauses.lock().unwrap().push(pausing);
-            tokio::time::sleep(Duration::from_millis(700))
-        }
-
-        fn ask(&self, text: String) -> impl Future<Output = AppResult<Option<String>>> + Send {
-            self.asked.lock().unwrap().push(text);
-            let reply = self.replies.lock().unwrap().pop_front().unwrap_or(Some("C’est fait.".into()));
-            let delay = self.ask_delay;
-            async move {
-                tokio::time::sleep(delay).await;
-                Ok(reply)
-            }
-        }
-
-        fn say(&self, phrase: String, started: oneshot::Sender<()>) -> impl Future<Output = AppResult<bool>> + Send {
-            self.said.lock().unwrap().push(phrase);
-            let (delay, length) = (self.voice_delay, self.voice_length);
-            async move {
-                if self.in_call.load(Ordering::Relaxed) {
-                    return Ok(false);
-                }
-                tokio::time::sleep(delay).await;
-                self.speaking.store(true, Ordering::Relaxed);
-                let _ = started.send(());
-                tokio::select! {
-                    _ = tokio::time::sleep(length) => {}
-                    _ = self.stop_wake.notified() => {}
-                }
-                self.speaking.store(false, Ordering::Relaxed);
-                Ok(true)
-            }
-        }
-
-        fn silence(&self) -> impl Future<Output = ()> + Send {
-            self.silenced.fetch_add(1, Ordering::Relaxed);
-            self.speaking.store(false, Ordering::Relaxed);
-            self.stop_wake.notify_waiters();
-            async {}
-        }
-
-        fn headset(&self) -> bool {
-            self.headset
-        }
-
-        fn show(&self, stage: Stage, text: Option<&str>) {
-            self.shown.lock().unwrap().push((stage, text.map(str::to_string)));
-        }
-
-        fn measured(&self, latency: Latency) {
-            self.latencies.lock().unwrap().push(latency);
-        }
-    }
-
-    fn scene(parts: &[(&str, usize)]) -> Vec<f32> {
-        let mut seed = 21;
-        let mut audio = noise(300, 0.003, &mut seed);
-        for (kind, ms) in parts {
-            audio.extend(if *kind == "voix" { voice(*ms, &mut seed) } else { noise(*ms, 0.003, &mut seed) });
-        }
-        audio
-    }
-
-    fn settings() -> Settings {
-        Settings { end_silence_ms: 900, idle_seconds: 30, barge_in: true }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_sentence_goes_to_alfred_then_his_voice_then_listening_again() {
-        let fake = Fake::new(scene(&[("voix", 1_200), ("silence", 6_000), ("voix", 800), ("silence", 3_000)]))
-            .transcripts(&["Quelle heure est-il à Tokyo ?", "Merci Alfred"])
-            .replies(&[Some("Il est 18 h 42 à Tokyo.")]);
-        let (_stop, receiver) = watch::channel(false);
-        let end = converse(&fake, &settings(), receiver).await;
-        assert_eq!(end, End::Phrase, "« merci Alfred » finit la conversation");
-        assert_eq!(*fake.asked.lock().unwrap(), vec!["Quelle heure est-il à Tokyo ?".to_string()]);
-        assert_eq!(*fake.said.lock().unwrap(), vec!["Il est 18 h 42 à Tokyo.".to_string()]);
-        assert_eq!(
-            fake.stages(),
-            vec![Stage::Listening, Stage::Thinking, Stage::Speaking, Stage::Listening, Stage::Thinking],
-            "écoute → réflexion → voix → réécoute, sans touche"
-        );
-        // La réflexion montre ce qui a été entendu ; la voix, ce qui est dit.
-        let shown = fake.shown.lock().unwrap().clone();
-        assert!(shown.contains(&(Stage::Thinking, Some("Quelle heure est-il à Tokyo ?".into()))));
-        assert!(shown.contains(&(Stage::Speaking, Some("Il est 18 h 42 à Tokyo.".into()))));
-        // Latence : transcription 300 ms, agent 1,2 s, voix 250 ms ; la boucle n’ajoute qu’un relevé au plus.
-        let latency = fake.latencies.lock().unwrap()[0];
-        assert!((300..=350).contains(&latency.transcribed_ms), "{latency:?}");
-        assert!((1_500..=1_550).contains(&latency.replied_ms), "{latency:?}");
-        assert!((1_750..=1_800).contains(&latency.voice_ms), "{latency:?}");
-        assert_eq!(fake.silenced.load(Ordering::Relaxed), 0);
-    }
-
-    /// AP-72 : en appel, la réponse se montre pendant l’écoute, jusqu’à la demande suivante ; un bruit ne l’efface pas.
-    #[tokio::test(start_paused = true)]
-    async fn a_reply_silenced_by_a_call_stays_shown_while_listening() {
-        let fake = Fake::new(scene(&[("voix", 1_200), ("silence", 6_000), ("voix", 800), ("silence", 3_000), ("voix", 800), ("silence", 3_000)]))
-            .transcripts(&["Quelle heure est-il à Tokyo ?", "", "Merci Alfred"])
-            .replies(&[Some("Il est 18 h 42 à Tokyo.")]);
-        fake.in_call.store(true, Ordering::Relaxed);
-        let (_stop, receiver) = watch::channel(false);
-        assert_eq!(converse(&fake, &settings(), receiver).await, End::Phrase, "la conversation continue");
-        let shown = fake.shown.lock().unwrap().clone();
-        let listening: Vec<Option<&str>> = shown.iter().filter(|(stage, _)| *stage == Stage::Listening).map(|(_, text)| text.as_deref()).collect();
-        let reply = Some("Il est 18 h 42 à Tokyo.");
-        assert_eq!(listening, [None, reply, reply]);
-        assert!(fake.latencies.lock().unwrap().is_empty(), "rien n’a été dit");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn the_words_show_while_the_sentence_is_spoken() {
-        let fake = Fake::new(scene(&[("silence", 2_000), ("voix", 4_000), ("silence", 6_000), ("voix", 800), ("silence", 3_000)]))
-            .transcripts(&["Lis mes dix derniers mails et dis-moi lesquels attendent une réponse", "stop"]);
-        let (_stop, receiver) = watch::channel(false);
-        assert_eq!(converse(&fake, &settings(), receiver).await, End::Phrase);
-        let partials = fake.partials.lock().unwrap().clone();
-        // Chaque passe reprend toute la phrase, plus longue qu’avant ; la phrase suivante repart de zéro.
-        let sentences: Vec<&[usize]> = partials.chunk_by(|before, after| after > before).collect();
-        assert_eq!(sentences.len(), 2, "{partials:?}");
-        // Une passe à la fois : 4 s de voix et 0,9 s de silence, une passe toutes les 0,7 s au plus vite.
-        assert!((4..=7).contains(&sentences[0].len()), "{partials:?}");
-        assert!(partials[0] < RATE, "le silence d’avant n’y est pas : {partials:?}");
-        assert!(fake.pauses.lock().unwrap().contains(&true), "la phrase se lit d’avance pendant le silence qui la finit");
-        assert_eq!(fake.asked.lock().unwrap().len(), 1, "seule la phrase entière part à Alfred");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn speaking_over_alfred_cuts_his_voice_with_a_headset() {
-        // La deuxième phrase commence 400 ms après le début de la voix (1,5 s de voix).
-        let mut fake = Fake::new(Vec::new()).transcripts(&["Raconte-moi la météo", "Non, plutôt demain", "c’est bon"]);
-        fake.voice_length = Duration::from_secs(4);
-        let mut seed = 4;
-        let mut audio = scene(&[("voix", 1_000)]);
-        // Fin de phrase (900 ms) + transcription (300) + agent (1 200) + début de la voix (250) + 400 ms.
-        audio.extend(noise(900 + 300 + 1_200 + 250 + 400, 0.003, &mut seed));
-        audio.extend(voice(900, &mut seed));
-        // La deuxième réponse (4 s) va au bout : « c’est bon » vient après.
-        audio.extend(noise(7_000, 0.003, &mut seed));
-        audio.extend(voice(600, &mut seed));
-        audio.extend(noise(2_000, 0.003, &mut seed));
-        *fake.audio.lock().unwrap() = audio.into();
-        let (_stop, receiver) = watch::channel(false);
-        let started = Instant::now();
-        let end = converse(&fake, &settings(), receiver).await;
-        assert_eq!(end, End::Phrase);
-        assert_eq!(fake.silenced.load(Ordering::Relaxed), 1, "la voix est coupée dès que l’utilisateur parle");
-        // La phrase qui a coupé la voix est entendue en entier, puis part à Alfred.
-        let asked = fake.asked.lock().unwrap().clone();
-        assert_eq!(asked, vec!["Raconte-moi la météo".to_string(), "Non, plutôt demain".to_string()]);
-        assert!(started.elapsed() < Duration::from_secs(16), "{:?}", started.elapsed());
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn without_a_headset_alfred_hearing_himself_does_not_cut_his_voice() {
-        let mut fake = Fake::new(scene(&[("voix", 1_000), ("silence", 8_000)])).transcripts(&["Quoi de neuf ?"]);
-        fake.headset = false;
-        let mut seed = 8;
-        // Sans casque, le micro entend la voix d’Alfred tout du long.
-        *fake.during_voice.lock().unwrap() = voice(1_500, &mut seed).into();
-        let (stop, receiver) = watch::channel(false);
-        let chosen = settings();
-        let run = converse(&fake, &chosen, receiver);
-        tokio::pin!(run);
-        tokio::select! {
-            _ = &mut run => panic!("la conversation continue"),
-            _ = tokio::time::sleep(Duration::from_secs(7)) => {}
-        }
-        assert_eq!(fake.silenced.load(Ordering::Relaxed), 0, "Alfred ne se coupe pas lui-même");
-        assert_eq!(fake.said.lock().unwrap().len(), 1);
-        assert_eq!(fake.asked.lock().unwrap().len(), 1, "sa propre voix n’est pas reprise comme une phrase");
-        stop.send(true).unwrap();
-        assert_eq!(run.await, End::Stopped);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn barge_in_can_be_turned_off() {
-        let mut fake = Fake::new(Vec::new()).transcripts(&["Bonjour", "stop"]);
-        let mut seed = 6;
-        let mut audio = scene(&[("voix", 800)]);
-        audio.extend(noise(900 + 300 + 1_200 + 250 + 300, 0.003, &mut seed));
-        audio.extend(voice(700, &mut seed));
-        audio.extend(noise(4_000, 0.003, &mut seed));
-        *fake.audio.lock().unwrap() = audio.into();
-        fake.voice_length = Duration::from_secs(2);
-        let (_stop, receiver) = watch::channel(false);
-        let end = converse(&fake, &Settings { barge_in: false, ..settings() }, receiver).await;
-        assert_eq!(fake.silenced.load(Ordering::Relaxed), 0, "réglage éteint : la voix va au bout");
-        // Ce qui a été dit pendant la voix est perdu ; la conversation finit au délai.
-        assert_eq!(end, End::Idle);
-        assert_eq!(fake.asked.lock().unwrap().len(), 1);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn thirty_seconds_of_silence_end_the_conversation() {
-        let fake = Fake::new(Vec::new());
-        let (_stop, receiver) = watch::channel(false);
-        let started = Instant::now();
-        assert_eq!(converse(&fake, &settings(), receiver).await, End::Idle);
-        let waited = started.elapsed();
-        assert!(waited >= Duration::from_secs(30) && waited < Duration::from_millis(30_600), "{waited:?}");
-
-        // Réglable : 15 s ; jamais (0) ne finit pas seul.
-        let fake = Fake::new(Vec::new());
-        let (_stop, receiver) = watch::channel(false);
-        let started = Instant::now();
-        assert_eq!(converse(&fake, &Settings { idle_seconds: 15, ..settings() }, receiver).await, End::Idle);
-        assert!(started.elapsed() < Duration::from_secs(16));
-
-        let fake = Fake::new(Vec::new());
-        let (stop, receiver) = watch::channel(false);
-        let never = Settings { idle_seconds: 0, ..settings() };
-        let run = converse(&fake, &never, receiver);
-        tokio::pin!(run);
-        tokio::select! {
-            _ = &mut run => panic!("jamais : la conversation reste ouverte"),
-            _ = tokio::time::sleep(Duration::from_secs(120)) => {}
-        }
-        stop.send(true).unwrap();
-        assert_eq!(run.await, End::Stopped);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn stopping_works_at_every_stage() {
-        for (wait_ms, stage) in [(500, Stage::Listening), (1_500 + 900 + 100, Stage::Thinking), (300 + 1_000 + 900 + 300 + 1_200 + 500, Stage::Speaking)] {
-            let mut fake = Fake::new(scene(&[("voix", 1_000), ("silence", 10_000)])).transcripts(&["Bonjour"]);
-            fake.voice_length = Duration::from_secs(5);
-            let (stop, receiver) = watch::channel(false);
-            let chosen = settings();
-            let run = converse(&fake, &chosen, receiver);
-            tokio::pin!(run);
-            tokio::select! {
-                _ = &mut run => panic!("pas encore fini"),
-                _ = tokio::time::sleep(Duration::from_millis(wait_ms)) => {}
-            }
-            assert_eq!(fake.stages().last(), Some(&stage), "attente de {wait_ms} ms");
-            stop.send(true).unwrap();
-            let before = Instant::now();
-            assert_eq!(run.await, End::Stopped);
-            assert!(before.elapsed() <= TICK, "arrêt immédiat ({stage:?})");
-            if stage == Stage::Speaking {
-                assert_eq!(fake.silenced.load(Ordering::Relaxed), 1, "Terminer coupe aussi la voix");
-            }
-        }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_mute_microphone_or_a_broken_agent_ends_with_the_reason() {
-        struct Mute(Fake);
-        impl Io for Mute {
-            fn take(&self) -> Vec<f32> {
-                Vec::new()
-            }
-            fn transcribe(&self, samples: Vec<f32>) -> impl Future<Output = AppResult<String>> + Send {
-                self.0.transcribe(samples)
-            }
-            fn ask(&self, text: String) -> impl Future<Output = AppResult<Option<String>>> + Send {
-                self.0.ask(text)
-            }
-            fn say(&self, phrase: String, started: oneshot::Sender<()>) -> impl Future<Output = AppResult<bool>> + Send {
-                self.0.say(phrase, started)
-            }
-            fn silence(&self) -> impl Future<Output = ()> + Send {
-                self.0.silence()
-            }
-            fn headset(&self) -> bool {
-                true
-            }
-            fn show(&self, stage: Stage, text: Option<&str>) {
-                self.0.show(stage, text)
-            }
-        }
-        let (_stop, receiver) = watch::channel(false);
-        let end = converse(&Mute(Fake::new(Vec::new())), &settings(), receiver).await;
-        assert!(matches!(end, End::Failed(ref message) if message.contains("micro")), "{end:?}");
-
-        struct Broken(Fake);
-        impl Io for Broken {
-            fn take(&self) -> Vec<f32> {
-                self.0.take()
-            }
-            fn transcribe(&self, samples: Vec<f32>) -> impl Future<Output = AppResult<String>> + Send {
-                self.0.transcribe(samples)
-            }
-            fn ask(&self, _text: String) -> impl Future<Output = AppResult<Option<String>>> + Send {
-                async { Err(AppError::new("L’agent ne répond pas.")) }
-            }
-            fn say(&self, phrase: String, started: oneshot::Sender<()>) -> impl Future<Output = AppResult<bool>> + Send {
-                self.0.say(phrase, started)
-            }
-            fn silence(&self) -> impl Future<Output = ()> + Send {
-                self.0.silence()
-            }
-            fn headset(&self) -> bool {
-                true
-            }
-            fn show(&self, stage: Stage, text: Option<&str>) {
-                self.0.show(stage, text)
-            }
-        }
-        let (_stop, receiver) = watch::channel(false);
-        let end = converse(&Broken(Fake::new(scene(&[("voix", 900), ("silence", 2_000)])).transcripts(&["Bonjour"])), &settings(), receiver).await;
-        // La panne est dite, puis Alfred réécoute : seul le silence réglé finit la conversation.
-        assert_eq!(end, End::Idle);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn an_empty_transcript_or_a_reply_without_voice_goes_back_to_listening() {
-        let fake = Fake::new(scene(&[("voix", 900), ("silence", 2_500), ("voix", 900), ("silence", 4_000), ("voix", 700), ("silence", 2_000)]))
-            .transcripts(&["", "Range mon bureau", "c'est tout"])
-            .replies(&[None]);
-        let (_stop, receiver) = watch::channel(false);
-        assert_eq!(converse(&fake, &settings(), receiver).await, End::Phrase);
-        assert_eq!(*fake.asked.lock().unwrap(), vec!["Range mon bureau".to_string()]);
-        assert!(fake.said.lock().unwrap().is_empty());
-        assert!(!fake.stages().contains(&Stage::Speaking));
-    }
-
-    #[test]
-    fn end_phrases_are_recognised_alone_or_at_the_end_of_a_few_words() {
-        for said in ["C’est bon.", "c'est bon", "Merci Alfred !", "Ok, merci.", "That's all", "Thanks Alfred", "OK c'est tout", "Grazie Alfred", "Danke", "Gracias."] {
-            assert!(is_end_phrase(said), "{said}");
-        }
-        for said in [
-            "Merci de répondre à Paul que c'est bon pour mardi",
-            "c'est bon pour demain ?",
-            "Stoppe la musique",
-            "Rappelle-moi de dire merci à Paul demain matin",
-            "",
-        ] {
-            assert!(!is_end_phrase(said), "{said}");
-        }
-    }
-
-    #[test]
-    fn settings_stay_within_bounds() {
-        assert_eq!(Settings::default(), Settings { end_silence_ms: 900, idle_seconds: 0, barge_in: true });
-        // L’ancien défaut gardé avec un autre réglage ne coupe plus la conversation ; un délai choisi, si.
-        let old = json!({ "endSilenceMs": 1_200, "idleSeconds": 30, "bargeIn": true });
-        assert_eq!(settings_of(Some(old.clone())), Settings { end_silence_ms: 1_200, idle_seconds: 0, barge_in: true });
-        let mut chosen = old;
-        chosen[IDLE_CHOSEN] = json!(true);
-        assert_eq!(settings_of(Some(chosen)).idle_seconds, 30);
-        let wild = Settings { end_silence_ms: 50, idle_seconds: 5, barge_in: false }.clamped();
-        assert_eq!((wild.end_silence_ms, wild.idle_seconds), (400, 10));
-        assert_eq!(Settings { idle_seconds: 0, ..Settings::default() }.clamped().idle_seconds, 0, "jamais");
-        let read: Settings = serde_json::from_value(json!({ "endSilenceMs": 1200 })).unwrap();
-        assert_eq!(read, Settings { end_silence_ms: 1_200, ..Settings::default() }, "un champ absent prend son défaut");
-    }
-}
+mod tests;

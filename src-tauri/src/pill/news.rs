@@ -46,10 +46,6 @@ impl Pill {
     /// Ce qu’un travail de fond a à dire (AP-51) : aucune nouvelle n’en efface une autre.
     /// Dans la pile ouverte, sa carte suffit.
     pub(super) fn told(&mut self, report: Report) {
-        // Pendant la conversation vocale, elle se dit entre deux phrases, sans paraître.
-        if matches!(self.phase, Phase::Live { .. }) {
-            self.exchange = Some(Exchange::of_report(&report));
-        }
         if self.stack.open && report.keeps() {
             self.keep(Phase::Report { report });
         } else {
@@ -392,7 +388,7 @@ pub(super) fn release(state: &AppState) {
 mod tests {
     use serde_json::{json, Value};
 
-    use super::super::{live, questions, Passing};
+    use super::super::{questions, Passing};
     use super::*;
 
     /// Un mail qu’il a demandé à voir : seul un contenu de ce genre fait une carte (AP-145).
@@ -610,14 +606,13 @@ mod tests {
         assert_eq!(pill.stack_view().unwrap().front, Some(first));
     }
 
-    /// Une dictée, une saisie, une conversation ou une lecture en grand : la nouvelle attend, sans limite, puis sort.
+    /// Une dictée, une saisie, une réflexion ou une lecture en grand : la nouvelle attend, sans limite, puis sort.
     #[test]
     fn news_never_covers_what_the_user_does() {
-        let doing: [fn(&mut Pill); 5] = [
+        let doing: [fn(&mut Pill); 4] = [
             |pill| pill.start_listening(),
             |pill| pill.start_typing(),
             |pill| pill.phase = Phase::Thinking,
-            |pill| pill.phase = Phase::Live { stage: live::Stage::Listening, text: None },
             |pill| pill.preview = Some(("q1".into(), "1".into())),
         ];
         for begin in doing {

@@ -147,7 +147,6 @@ export type PillPhase =
   | ({ kind: "report" } & PillReport)
   | { kind: "failed"; message: string; conversation?: string }
   /** Conversation vocale continue (AP-12) : `text` est l’entendu (réflexion), le dit (voix), le non-dit (écoute, AP-72). */
-  | { kind: "live"; stage: LiveStage; text?: string }
   /** Répondre en réunion (AP-13) : recherche, bulle question et réponse, voix, fait ou panne. */
   | {
       kind: "meeting";
@@ -160,8 +159,6 @@ export type PillPhase =
       conversation?: string;
     }
   | { kind: "confirmed"; message?: string; undo?: { id: string; expiresAt: number; waits?: boolean } };
-
-export type LiveStage = "listening" | "thinking" | "speaking";
 
 export type MeetingStage = "searching" | "ready" | "speaking" | "done" | "failed";
 
@@ -403,7 +400,5 @@ export interface LiveSettings {
 }
 
 export const startLive = () => invoke<{ active: boolean }>("pill.live.start");
-export const stopLive = () => invoke<{ active: boolean; stopped: boolean }>("pill.live.stop");
-export const silenceLive = () => invoke<void>("pill.live.silence");
 export const readLiveSettings = () => invoke<LiveSettings>("pill.live.settings");
 export const saveLiveSettings = (patch: Partial<LiveSettings>) => invoke<LiveSettings>("pill.live.setSettings", patch);

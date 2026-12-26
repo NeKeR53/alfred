@@ -581,7 +581,6 @@ pub fn toggle(state: &Arc<AppState>) {
 /// Lance le parcours ; sans effet s’il tourne déjà.
 pub fn start(state: &Arc<AppState>) {
     // La conversation vocale (AP-12) tient le micro et Échap : elle finit d’abord.
-    super::live::stop();
     let (stop_sender, stop) = watch::channel(false);
     let (decisions_sender, decisions) = mpsc::unbounded_channel();
     {

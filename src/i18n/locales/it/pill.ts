@@ -86,10 +86,6 @@ export const pill = {
       rough: "Anteprima semplificata, senza i grafici",
     },
   },
-  live: {
-    listening: "La ascolto. Dica «è tutto» per finire.",
-    end: "Termina",
-  },
   meeting: {
     context: "Domanda in riunione",
     searching: "Sto cercando…",
@@ -120,7 +116,7 @@ export const pill = {
   settings: {
     live: "Conversazione a voce",
     liveDescription:
-      "Prema la scorciatoia «Parlare di continuo», o la scelga nel menu dell’icona: parli, Alfred risponde ad alta voce e poi riascolta. «È tutto», Esc o la scorciatoia terminano.",
+      "Prema la scorciatoia «Parlare di continuo»: la conversazione viene registrata e trascritta come una riunione, e Alfred risponde a ciò che gli viene detto. «Grazie Alfred», «Alfred, basta» o la scorciatoia la terminano. L’audio si cancella dopo 7 giorni.",
     liveIdle: "Si ferma se nessuno parla",
     liveBargeIn: "Interrompere Alfred parlando, con le cuffie",
     liveNotRead: "Non è stato possibile leggere le impostazioni della conversazione a voce",

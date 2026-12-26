@@ -88,8 +88,6 @@ pub enum Owner {
     Delegation(String),
     /// Un passage agentique d’automatisation, dans cette conversation.
     Automation { automation: String, conversation: String },
-    /// La conversation vocale continue de la pastille (AP-12) : le micro est ouvert.
-    Live,
 }
 
 impl Owner {
@@ -99,7 +97,7 @@ impl Owner {
             Owner::Turn(conversation) | Owner::Work(conversation) | Owner::Conversation { conversation, .. } => Some(conversation),
             Owner::Automation { conversation, .. } => Some(conversation),
             Owner::Delegation(coordinator) => Some(coordinator),
-            Owner::Meeting(_) | Owner::Live => None,
+            Owner::Meeting(_) => None,
         }
     }
 
@@ -520,8 +518,8 @@ impl Registry {
             activities: self
                 .sorted()
                 .into_iter()
-                // La barre d’Alfred montre déjà la conversation à la voix ; les avatars, le travail confié (AP-58).
-                .filter(|activity| !matches!(activity.owner, Owner::Live | Owner::Delegation(_)))
+                // Les avatars montrent déjà le travail confié (AP-58).
+                .filter(|activity| !matches!(activity.owner, Owner::Delegation(_)))
                 .map(|activity| ActivityView {
                     id: activity.id.clone(),
                     kind: activity.kind,
@@ -583,7 +581,7 @@ impl Registry {
     }
 
     fn running(&self) -> Running {
-        let shown = || self.list.iter().filter(|activity| activity.owner != Owner::Live);
+        let shown = || self.list.iter();
         let works = |activity: &Activity| activity.kind != Kind::Listening;
         let own = [crate::agent_roster::ALFRED, crate::agent_traces::WORKER];
         Running {
@@ -748,8 +746,10 @@ pub fn meeting_opening(state: &AppState, meeting: &str, title: &str) {
 }
 
 /// Une réunion s’enregistre : « J’écoute la réunion », avec les niveaux du son.
-pub fn meeting_started(state: &AppState, meeting: &str, title: &str) {
-    listens(state, meeting, title, crate::i18n::tr("J’écoute la réunion"), false);
+/// `conversation` : la conversation continue (AP-146), qui se dit autrement.
+pub fn meeting_started(state: &AppState, meeting: &str, title: &str, conversation: bool) {
+    let label = if conversation { crate::i18n::tr("Conversation à la voix") } else { crate::i18n::tr("J’écoute la réunion") };
+    listens(state, meeting, title, label, false);
 }
 
 /// La même activité, de l’ouverture du micro à la fin : elle change de mots sans disparaître.
@@ -832,29 +832,6 @@ pub fn meeting_target(meeting: &str) -> Option<String> {
 pub fn meeting_ended(state: &AppState, meeting: &str) {
     end_owner(state, &Owner::Meeting(meeting.to_string()));
     super::hearing::end(state, meeting);
-}
-
-/// La conversation vocale continue commence (AP-12) : « Conversation à la voix », le micro ouvert se voit dans le
-/// menu de l’icône et la liste des activités.
-pub fn live_started(state: &AppState) {
-    end_owner(state, &Owner::Live);
-    start_core(
-        state,
-        New {
-            kind: Kind::Listening,
-            label: crate::i18n::tr("Conversation à la voix"),
-            detail: None,
-            progress: None,
-            owner: Owner::Live,
-            source: crate::i18n::tr("Pastille"),
-            open: None,
-        },
-    );
-}
-
-/// La conversation vocale est finie : le micro est fermé.
-pub fn live_ended(state: &AppState) {
-    end_owner(state, &Owner::Live);
 }
 
 /// Travail d’un agent suivi par la coquille : `step` absent, il a fini. Un délégué se montre dans l’activité de sa
@@ -1108,7 +1085,6 @@ enum Stop {
     Interrupt(String),
     Meeting,
     Delegation(String),
-    Live,
 }
 
 /// « Arrêter » : arrête vraiment ce que l’activité mène. Rend `{ stopped, message? }` ; une activité qui ne peut pas
@@ -1137,7 +1113,6 @@ async fn stop(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
             }
             Owner::Meeting(_) => Stop::Meeting,
             Owner::Delegation(coordinator) => Stop::Delegation(coordinator.clone()),
-            Owner::Live => Stop::Live,
         }
     };
     let outcome: AppResult<Option<String>> = match action {
@@ -1151,11 +1126,6 @@ async fn stop(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
         // Comme l’arrêt de la coordinatrice dans la page Agent : tâches annulées, délégués au travail arrêtés.
         Stop::Delegation(coordinator) => {
             state.ask_ui(STOP_REQUEST, json!({ "coordinator": coordinator }), STOP_WAIT).await.map(|_| None)
-        }
-        // La conversation vocale s’arrête ; son activité se ferme avec elle.
-        Stop::Live => {
-            super::live::stop();
-            Ok(None)
         }
     };
     match outcome {
@@ -1324,7 +1294,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let state = AppState::new(&dir.path().join("data")).unwrap();
         let meeting = format!("m-{}", uuid::Uuid::new_v4().simple());
-        meeting_started(&state, &meeting, "Point d’équipe");
+        meeting_started(&state, &meeting, "Point d’équipe", false);
         let owner = Owner::Meeting(meeting.clone());
         let found = registry().find_owner(&owner).cloned().unwrap();
         assert_eq!((found.kind, found.detail.as_deref()), (Kind::Listening, Some("Point d’équipe")));

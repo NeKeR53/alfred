@@ -486,7 +486,7 @@ async fn recorded(
     mic.lock().unwrap().extend(tone(seconds));
     let (ready, answer) = std::sync::mpsc::channel();
     ready.send(system).unwrap();
-    let new = NewRecording { id: new_id(), title: "Essai".into(), model: "large-v3-turbo".into(), participants: None, people: Vec::new() };
+    let new = NewRecording { kind: Kind::Meeting, id: new_id(), title: "Essai".into(), model: "large-v3-turbo".into(), participants: None, people: Vec::new() };
     let asked = Instant::now();
     let started = record_opened(state, "fr", new, capture::Opened::fake(mic, answer), transcriber, async { false }).await.unwrap();
     let took = asked.elapsed();
@@ -665,7 +665,7 @@ async fn a_lost_microphone_is_told_and_reopened_while_the_system_sound_goes_on()
         std::thread::spawn(move || {
             let (sender, _receiver) = mpsc::unbounded_channel();
             let (settled, _known) = tokio::sync::oneshot::channel();
-            record(&state, id, opened, &stop, &sender, &alfred::Control::default(), settled)
+            record(&state, id, opened, cutter::Cutter::default(), &stop, &sender, &alfred::Control::default(), settled)
         })
     };
     tokio::time::sleep(MIC_LOST - Duration::from_secs(1)).await;
@@ -1067,3 +1067,74 @@ async fn the_call_written_twice_before_the_echo_is_known_is_kept_once() {
 
 mod naming_tests;
 mod scrub_tests;
+
+/// AP-146 : la conversation s’enregistre comme une réunion, puis son son s’efface à 7 jours. Le texte reste ; une réunion
+/// ordinaire n’est pas touchée ; Alfred resté fermé efface à son retour.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_loses_its_sound_after_seven_days_and_keeps_its_text() {
+    let _one = ONE_RECORDING.lock().await;
+    let (_dir, state) = state();
+    let mut ids = Vec::new();
+    for kind in [Kind::Meeting, Kind::Conversation { silence_ms: 700 }] {
+        let mic = capture::Queue::default();
+        mic.lock().unwrap().extend(tone(1.0));
+        let (ready, answer) = std::sync::mpsc::channel();
+        ready.send(Err("aucune sortie son".into())).unwrap();
+        let open = move |_| Ok(capture::Opened::fake(mic, answer));
+        let started = start_recording_of(&state, kind, None, None, Vec::new(), open).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        stop_recording(&state).unwrap();
+        let id = started["id"].as_str().unwrap().to_string();
+        for _ in 0..500 {
+            if activity().recording.is_none() && !activity().busy.contains_key(&id) && store::get(&db(&state).unwrap(), &id).unwrap()["status"] == "ready" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        std::fs::write(audio_path(&state, &id), b"son").unwrap();
+        ids.push(id);
+    }
+    let (meeting, conversation) = (ids[0].clone(), ids[1].clone());
+    let read = |id: &str| store::get(&db(&state).unwrap(), id).unwrap();
+    assert_eq!((&read(&meeting)["kind"], &read(&conversation)["kind"]), (&json!("reunion"), &json!("conversation")));
+    assert!(read(&conversation)["title"].as_str().unwrap().starts_with("Conversation du "), "{}", read(&conversation));
+    store::add_segment(&db(&state).unwrap(), &conversation, 0, 1_000, "Bonjour").unwrap();
+    store::set_ask(&db(&state).unwrap(), &conversation, 0, "Alfred", "entrusted").unwrap();
+
+    let now = chrono::Utc::now();
+    assert_eq!(erase_old_sound(&state, now + chrono::Duration::days(6)).unwrap(), 0);
+    assert!(audio_path(&state, &conversation).exists());
+    // Dix jours sans ouvrir Alfred.
+    assert_eq!(erase_old_sound(&state, now + chrono::Duration::days(10)).unwrap(), 1);
+    assert!(!audio_path(&state, &conversation).exists() && audio_path(&state, &meeting).exists());
+    let segments = store::segments(&db(&state).unwrap(), &conversation).unwrap();
+    assert_eq!(segments[0]["text"], "Bonjour");
+    assert_eq!(segments[0]["ask"]["state"], "entrusted", "{}", segments[0]);
+    assert_eq!(erase_old_sound(&state, now + chrono::Duration::days(11)).unwrap(), 0);
+}
+
+/// AP-146 : au casque, la voix d’Alfred ne vient que par le son du système. Lui se tait à l’enregistrement, le micro
+/// reste entendu et parler la coupe.
+#[tokio::test(flavor = "multi_thread")]
+async fn with_a_headset_the_user_can_cut_alfred_off() {
+    let _one = ONE_RECORDING.lock().await;
+    let control = alfred::started("essai-casque", "Conversation");
+    let mut spoke = alfred::mask_headset("Il est midi.").unwrap();
+    let mut cutter = cutter::Cutter::default();
+    let mut seed = 3;
+    // Une demi-seconde de calme d’abord : la détection apprend le bruit de la pièce.
+    let mut voice = crate::voice::vad::tests::noise(500, 0.003, &mut seed);
+    voice.extend(crate::voice::vad::tests::voice(1_500, &mut seed));
+    let (mut total, mut heard) = (0, 0.0_f32);
+    for frame in voice.chunks(800) {
+        let (mut mic, mut system) = (frame.to_vec(), frame.to_vec());
+        control.tick(&mut cutter, total, &mut mic, &mut system, &mut |_| {});
+        total += frame.len() as u64;
+        heard += mic.iter().map(|sample| sample.abs()).sum::<f32>();
+        assert!(system.iter().all(|sample| *sample == 0.0), "la voix d’Alfred n’est pas transcrite");
+    }
+    assert!(heard > 0.0);
+    assert!(spoke.try_recv().is_ok(), "parler coupe la voix");
+    alfred::mask_end();
+    alfred::ended("essai-casque");
+}

@@ -689,21 +689,6 @@ mod tests {
     }
 
     #[test]
-    fn during_a_live_conversation_the_news_opens_and_the_voice_goes_on() {
-        let mut pill = Pill { phase: Phase::Live { stage: super::super::live::Stage::Listening, text: None }, ..Pill::default() };
-        let id = news(&mut pill, "Mail de Paul");
-        pill.next_report();
-        let kept = pill.phase.clone();
-        assert_eq!(pill.route("montre"), Effect::None);
-        pill.phase = kept.clone();
-        assert_eq!(pill.preview.as_ref().map(|(question, _)| question), Some(&id));
-        // Une nouvelle ouverte d’un clic ne coupe pas non plus la conversation.
-        let question = pill.contents[0].question.clone();
-        pill.open_content(question);
-        assert_eq!(pill.phase, kept);
-    }
-
-    #[test]
     fn a_long_answer_or_report_opens_whole_and_a_short_one_leads_to_its_thread() {
         let long = "ligne\n".repeat(4_000);
         let mut pill = Pill::default();

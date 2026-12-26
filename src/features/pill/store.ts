@@ -52,7 +52,7 @@ export function levelOf(rms: number): number {
 
 /** Le micro écoute : dictée, ou écoute de la conversation vocale continue (AP-12). */
 function hearing(view: PillView): boolean {
-  return view.phase.kind === "listening" || (view.phase.kind === "live" && view.phase.stage === "listening");
+  return view.phase.kind === "listening";
 }
 
 /** Une commande refusée se dit dans la pastille, jusqu’à « Fermer », Échap ou l’état suivant du cœur. */

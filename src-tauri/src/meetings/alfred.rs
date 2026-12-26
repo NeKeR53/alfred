@@ -21,6 +21,7 @@ use super::chunker::Chunk;
 use super::cutter::Cutter;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
+use crate::voice::vad::{Endpointer, Endpointing, VadEvent};
 
 /// Locuteur réservé d’Alfred dans le compte rendu.
 pub const ALFRED_SPEAKER: i64 = -1;
@@ -65,6 +66,9 @@ pub struct Control {
     mask: Mutex<Mask>,
     /// Échantillons enregistrés.
     elapsed: std::sync::atomic::AtomicU64,
+    /// Au casque, pendant la conversation continue : le micro reste entendu, et parler coupe la voix d’Alfred.
+    hears_user: std::sync::atomic::AtomicBool,
+    barge: Mutex<Option<(Endpointer, oneshot::Sender<()>)>>,
     /// L’utilisateur parle à Alfred.
     dictation: Mutex<Dictation>,
 }
@@ -80,7 +84,14 @@ struct Dictation {
 
 impl Default for Control {
     fn default() -> Self {
-        Self { flush: Mutex::new(None), mask: Mutex::new(Mask::Off), elapsed: std::sync::atomic::AtomicU64::new(0), dictation: Mutex::default() }
+        Self {
+            flush: Mutex::new(None),
+            mask: Mutex::new(Mask::Off),
+            elapsed: std::sync::atomic::AtomicU64::new(0),
+            hears_user: std::sync::atomic::AtomicBool::new(false),
+            barge: Mutex::new(None),
+            dictation: Mutex::default(),
+        }
     }
 }
 
@@ -123,12 +134,25 @@ impl Control {
             }
         };
         if masked {
-            mic.fill(0.0);
+            if self.hears_user.load(std::sync::atomic::Ordering::SeqCst) {
+                self.watch_barge(mic);
+            } else {
+                mic.fill(0.0);
+            }
             system.fill(0.0);
         }
         let dictation = *self.dictation();
         if dictation.on || total < dictation.until {
             mic.fill(0.0);
+        }
+    }
+
+    fn watch_barge(&self, mic: &[f32]) {
+        let mut barge = self.barge.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if barge.as_mut().is_some_and(|(vad, _)| vad.push(mic).contains(&VadEvent::Started)) {
+            if let Some((_, told)) = barge.take() {
+                let _ = told.send(());
+            }
         }
     }
 
@@ -269,7 +293,23 @@ pub async fn recent(state: &Arc<AppState>, window: Duration, wait: Duration) -> 
 
 /// « Dire » : le masque s’ouvre, avec le texte qui sera écrit au nom d’Alfred.
 pub fn mask_begin(text: &str) -> AppResult<()> {
+    mask(text, false)
+}
+
+/// La conversation continue au casque : la voix d’Alfred ne vient que par le son du système, le micro reste entendu.
+/// Rend de quoi apprendre que l’utilisateur parle par-dessus.
+pub fn mask_headset(text: &str) -> AppResult<oneshot::Receiver<()>> {
     let (_, _, control) = current().ok_or_else(no_meeting)?;
+    let (told, spoke) = oneshot::channel();
+    let endpointing = Endpointing { end_silence_ms: 900, idle_ms: u32::MAX };
+    *control.barge.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((Endpointer::new(endpointing), told));
+    mask(text, true)?;
+    Ok(spoke)
+}
+
+fn mask(text: &str, hears_user: bool) -> AppResult<()> {
+    let (_, _, control) = current().ok_or_else(no_meeting)?;
+    control.hears_user.store(hears_user, std::sync::atomic::Ordering::SeqCst);
     *control.mask() = Mask::Wanted { text: text.to_string() };
     Ok(())
 }
@@ -290,6 +330,7 @@ pub fn mask_voiced() {
 /// La voix est finie (ou coupée, ou jamais partie) : le silence court encore [`TAIL_MS`], puis l’enregistreur reprend.
 pub fn mask_end() {
     let Some((_, _, control)) = current() else { return };
+    control.barge.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
     let end = control.elapsed();
     let mut mask = control.mask();
     *mask = match &*mask {

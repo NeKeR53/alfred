@@ -5,7 +5,7 @@ import { useLastKnown } from "../../shell/lastKnown";
 import { type LiveSettings, readLiveSettings, saveLiveSettings } from "./api";
 
 /** Ce que le cœur garde tant que rien n’est réglé. */
-export const LIVE_DEFAULTS: LiveSettings = { endSilenceMs: 900, idleSeconds: 0, bargeIn: true };
+export const LIVE_DEFAULTS: LiveSettings = { endSilenceMs: 700, idleSeconds: 0, bargeIn: true };
 
 /** Lus à l’ouverture de la vue ; la dernière valeur connue reste affichée pendant la relecture. */
 export function useLiveSettings() {

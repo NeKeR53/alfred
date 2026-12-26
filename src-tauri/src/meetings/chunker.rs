@@ -20,6 +20,36 @@ const SPEECH_RATIO: f32 = 3.0;
 /// Un morceau qui n’a pas 300 ms de voix n’est pas transcrit : Whisper y invente des phrases.
 const MIN_VOICED_FRAMES: usize = 300 / 30;
 
+/// Quand un morceau se coupe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cutting {
+    min_frames: usize,
+    silence_frames: usize,
+    /// Voix nécessaire pour couper sur ce silence.
+    min_voiced: usize,
+    /// Silence qui coupe quoi qu’il arrive.
+    last_silence: Option<usize>,
+    /// Silence gardé avant la première voix ; le reste s’oublie.
+    lead: Option<usize>,
+}
+
+impl Cutting {
+    /// Une réunion : des morceaux d’au moins 4 s, pour que Whisper ait son contexte.
+    pub const MEETING: Cutting = Cutting { min_frames: MIN_CHUNK_FRAMES, silence_frames: SILENCE_CUT_FRAMES, min_voiced: 0, last_silence: None, lead: None };
+
+    /// La conversation continue (AP-146) : la phrase part dès son silence (`silence_ms`), si elle a 600 ms de voix.
+    pub fn conversation(silence_ms: u32) -> Self {
+        Self {
+            min_frames: 0,
+            silence_frames: (silence_ms as usize / 30).max(1),
+            min_voiced: 600 / 30,
+            // Un mot bref (« Oui ») part après 2 s de silence.
+            last_silence: Some(2_000 / 30),
+            lead: Some(300 / 30),
+        }
+    }
+}
+
 /// Un morceau à transcrire, en échantillons depuis le début de la réunion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Chunk {
@@ -43,6 +73,7 @@ pub struct Chunker {
     pending: Vec<f32>,
     /// Échantillons reçus en tout.
     total: u64,
+    cutting: Cutting,
 }
 
 impl Default for Chunker {
@@ -53,7 +84,11 @@ impl Default for Chunker {
 
 impl Chunker {
     pub fn new() -> Self {
-        Self { start: 0, levels: Vec::new(), voiced: Vec::new(), silence_run: 0, noise: ABSOLUTE_FLOOR / SPEECH_RATIO, pending: Vec::with_capacity(FRAME), total: 0 }
+        Self::cutting(Cutting::MEETING)
+    }
+
+    pub fn cutting(cutting: Cutting) -> Self {
+        Self { start: 0, levels: Vec::new(), voiced: Vec::new(), silence_run: 0, noise: ABSOLUTE_FLOOR / SPEECH_RATIO, pending: Vec::with_capacity(FRAME), total: 0, cutting }
     }
 
     /// Ajoute des échantillons (16 kHz mono) ; rend les morceaux terminés.
@@ -84,8 +119,19 @@ impl Chunker {
         self.levels.push(level);
         self.voiced.push(voiced);
         self.silence_run = if voiced { 0 } else { self.silence_run + 1 };
+        if let Some(lead) = self.cutting.lead {
+            if self.levels.len() > lead && !self.voiced.iter().any(|voiced| *voiced) {
+                self.levels.remove(0);
+                self.voiced.remove(0);
+                self.start += 1;
+                self.silence_run = self.levels.len();
+                return None;
+            }
+        }
         let len = self.levels.len();
-        if len >= MIN_CHUNK_FRAMES && self.silence_run >= SILENCE_CUT_FRAMES {
+        let Cutting { min_frames, silence_frames, min_voiced, last_silence, .. } = self.cutting;
+        let silent = self.silence_run >= silence_frames && self.voiced.iter().filter(|voiced| **voiced).count() >= min_voiced;
+        if len >= min_frames && (silent || last_silence.is_some_and(|last| self.silence_run >= last)) {
             // Coupe au milieu du silence.
             return self.cut(len - self.silence_run / 2);
         }
@@ -201,6 +247,23 @@ mod tests {
         assert!(chunks.iter().all(|c| c.end - c.start <= 25 * 16_000), "{chunks:?}");
         assert_eq!(chunks.last().unwrap().end, 60 * 16_000);
         assert!(chunks.windows(2).all(|w| w[0].end == w[1].start));
+    }
+
+    #[test]
+    fn a_conversation_sends_each_sentence_at_its_silence() {
+        let mut chunker = Chunker::cutting(Cutting::conversation(700));
+        let mut chunks = Vec::new();
+        chunks.extend(chunker.push(&silence(10.0)));
+        assert!(chunker.open_since() > 9 * 16_000, "le silence d’avant ne retient pas l’autre piste");
+        chunks.extend(chunker.push(&tone(1.0)));
+        assert!(chunks.is_empty());
+        chunks.extend(chunker.push(&silence(0.75)));
+        assert_eq!(chunks.len(), 1, "700 ms de silence : la phrase part");
+        assert!(chunks[0].end - chunks[0].start < 2 * 16_000 + 8_000, "{chunks:?}");
+        // Un mot bref attend 2 s ; un bruit sans voix n’est jamais transcrit.
+        assert!(chunker.push(&tone(0.4)).is_empty() && chunker.push(&silence(1.0)).is_empty());
+        assert_eq!(chunker.push(&silence(1.1)).len(), 1);
+        assert!(chunker.push(&silence(30.0)).is_empty() && chunker.finish().is_none());
     }
 
     #[test]

@@ -1,0 +1,128 @@
+{
+ "demande": {
+  "fr": [
+   "Alfred, il faudrait un billet de car pour Toulouse",
+   "Envoie à Margaux les horaires de samedi, Alfred",
+   "Alfred, mets de côté le numéro de la nounou",
+   "Dis-moi Alfred, peux-tu lancer un minuteur de vingt minutes",
+   "Alfred, inscris Léo au stage de judo",
+   "Bon Alfred, fais-nous un planning pour la semaine",
+   "Alfred, retrouve la photo du compteur",
+   "Alfred, prends rendez-vous chez le coiffeur",
+   "Alfrède, résume le mail de la mutuelle",
+   "Alfred, coupe la musique",
+   "Je voudrais que tu écrives à la propriétaire, Alfred",
+   "Alfred, ajoute trois bouteilles d’eau",
+   "Alfred : J’ai trouvé deux vols.\nVous : Réserve le moins cher",
+   "Autre : Alfred, note mon adresse",
+   "Alfred, montre le contrat d’assurance",
+   "Alfred, range ce fichier avec les impôts",
+   "Alfred, vérifie que le virement est passé",
+   "Alfred, préviens Hugo qu’on sera en retard"
+  ],
+  "en": [
+   "Alfred, order printer ink",
+   "Okay, Alfred, pull up the insurance contract",
+   "Could you tell Margaret we’ll be late, Alfred"
+  ],
+  "de": [
+   "Alfred, bestell Druckerpatronen",
+   "Sag Margarete, dass wir später kommen, Alfred",
+   "Alfred, zeig mir den Versicherungsvertrag"
+  ],
+  "es": [
+   "Alfred, pide tinta para la impresora",
+   "Avisa a Margarita de que llegaremos tarde, Alfred",
+   "Alfred, enséñame el contrato del seguro"
+  ],
+  "it": [
+   "Alfred, ordina l’inchiostro per la stampante",
+   "Avvisa Margherita che faremo tardi, Alfred",
+   "Alfred, mostrami il contratto dell’assicurazione"
+  ]
+ },
+ "aide": {
+  "fr": [
+   "C’est à quelle heure le match de Léo ?",
+   "On a reçu le remboursement de la mutuelle ?",
+   "Je me demande si le marché est ouvert demain",
+   "Le code de la porte, c’est quoi déjà ?",
+   "Il faut vérifier la pression des pneus",
+   "C’est combien le stage de judo ?",
+   "Quel jour tombe Pâques cette année ?",
+   "Je ne sais plus si on a renouvelé le passeport",
+   "La facture d’eau, elle était de combien ?",
+   "Est-ce que les magasins sont ouverts dimanche ?",
+   "On devrait vérifier l’horaire du ferry",
+   "Il y a une grève des trains la semaine prochaine ?",
+   "C’est loin, Annecy, en voiture ?",
+   "J’ai oublié quand expire l’assurance",
+   "Autre : Vous savez à quelle heure ferme la déchetterie ?",
+   "Autre : Ça coûte combien, l’entrée du parc ?",
+   "Autre : C’est quand la prochaine réunion des parents ?",
+   "Autre : Faudrait regarder si le colis est arrivé"
+  ],
+  "en": [
+   "When does the passport expire?",
+   "I wonder if the shops are open on Sunday",
+   "How long is the drive to Denver?"
+  ],
+  "de": [
+   "Wann läuft der Pass ab?",
+   "Ich frage mich, ob die Läden sonntags offen haben",
+   "Wie lange fährt man nach Köln?"
+  ],
+  "es": [
+   "¿Cuándo caduca el pasaporte?",
+   "No sé si las tiendas abren el domingo",
+   "¿Cuánto se tarda en coche a Bilbao?"
+  ],
+  "it": [
+   "Quando scade il passaporto?",
+   "Chissà se i negozi aprono la domenica",
+   "Quanto ci vuole in macchina per Torino?"
+  ]
+ },
+ "rien": {
+  "fr": [
+   "Alfred avait réservé le mauvais jour",
+   "Je vais voir ça avec Alfred demain",
+   "Alfred, c’était le chien de mes voisins",
+   "On parlait d’Alfred tout à l’heure",
+   "C’est Alfred qui garde les enfants vendredi",
+   "Hier Alfred m’a montré sa nouvelle voiture",
+   "Alfred est très poli, je trouve",
+   "Tu peux me passer la télécommande ?",
+   "Autre : Tu as pensé à sortir les poubelles ?",
+   "Vous voulez encore du gâteau ?",
+   "Moi je dis qu’on reste à la maison",
+   "Allez, au lit maintenant",
+   "Oh là là, quelle journée",
+   "Attends, je reprends",
+   "C’est pas faux ce que tu dis",
+   "Autre : On se voit dimanche alors",
+   "Il fait un froid de canard",
+   "Mouais, à voir"
+  ],
+  "en": [
+   "Alfred booked the wrong day",
+   "Pass me the remote, will you?",
+   "Oh, what a day"
+  ],
+  "de": [
+   "Alfred hat den falschen Tag gebucht",
+   "Gibst du mir mal die Fernbedienung?",
+   "Was für ein Tag"
+  ],
+  "es": [
+   "Alfred reservó el día equivocado",
+   "¿Me pasas el mando?",
+   "Vaya día"
+  ],
+  "it": [
+   "Alfred ha prenotato il giorno sbagliato",
+   "Mi passi il telecomando?",
+   "Che giornata"
+  ]
+ }
+}

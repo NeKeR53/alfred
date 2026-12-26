@@ -31,8 +31,6 @@ import {
   setAreas,
   setHomeAgents,
   setIconAccent,
-  silenceLive,
-  stopLive,
   stopMeeting,
   submitText,
   undoAction,
@@ -66,8 +64,6 @@ function onTool(id: string) {
   else if (id === TOOL.meetingCancel) run(cancelMeetingReply());
   else if (id === TOOL.send) run(sendDictation());
   else if (id === TOOL.write) run(writeInstead());
-  else if (id === TOOL.endLive) run(stopLive());
-  else if (id === TOOL.silenceLive) quiet(silenceLive());
   else if (id === TOOL.silence) hushVoice();
   else if (id === TOOL.open) run(openAnnounced(undefined, "conversation" in phase ? phase.conversation : undefined));
   else if (phase.kind === "meeting") run(cancelMeetingReply());

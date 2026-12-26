@@ -19,9 +19,7 @@ export const TOOL = {
   /** « Arrêter la voix » (AP-11). */
   silence: "silence",
   /** La même, pendant la conversation vocale : la pastille réécoute (AP-12). */
-  silenceLive: "silenceLive",
   /** « Terminer » la conversation vocale. */
-  endLive: "endLive",
   /** « Envoyer » et « Écrire » pendant la dictée mains libres (AP-34, AP-41). */
   send: "send",
   write: "write",
@@ -134,39 +132,6 @@ function meets(phase: Extract<PillPhase, { kind: "meeting" }>, { labels: p, on }
       ],
     };
   return { kind: "saying", id: "meeting:searching", text: p.meeting.searching, tools: [cancel] };
-}
-
-/** Conversation vocale continue (AP-12) : « Terminer » à chaque étape. */
-function converses(phase: Extract<PillPhase, { kind: "live" }>, said: Said): CompanionState {
-  const { view, transcript, level, labels: p, stopVoice } = said;
-  const end: CompanionTool = { id: TOOL.endLive, label: p.live.end, icon: icon.close };
-  if (phase.stage === "speaking") {
-    const quiet = { id: TOOL.silenceLive, label: stopVoice, icon: icon.stop };
-    return { kind: "saying", id: "live:speaking", text: phase.text ?? "", tools: [quiet, end] };
-  }
-  if (phase.stage === "thinking")
-    return {
-      kind: "saying",
-      id: "live:thinking",
-      // Tant qu’Alfred n’a pas pris la demande, ses mots restent : rien ne dit qu’il réfléchit (AP-120).
-      text: view.plan ?? phase.text ?? (view.thinks ? p.thinking : transcript || p.live.listening),
-      tools: [end],
-    };
-  // Pendant un appel, ou quand une autre application joue du son, la réponse se lit au lieu de se dire (AP-72).
-  if (phase.text && !transcript)
-    return {
-      kind: "saying",
-      id: "live:unsaid",
-      text: phase.text,
-      tools: [{ id: TOOL.silenceLive, label: p.close, icon: icon.close }, end],
-    };
-  return {
-    kind: "listening",
-    text: transcript,
-    placeholder: p.live.listening,
-    ...(level === undefined ? {} : { level }),
-    tools: [end],
-  };
 }
 
 /** Un résultat, une nouvelle ou une panne : une phrase. Un clic ouvre la pile sur sa carte. */
@@ -320,8 +285,6 @@ export function wordsOf(said: Said): CompanionState {
         placeholder: hintOf(phase.change?.[1], p),
         label: phase.change?.[1] === VOICE_NAME ? p.namePlaceholder : p.typingLabel,
       };
-    case "live":
-      return converses(phase, said);
     case "meeting":
       return meets(phase, said);
     case "confirmed": {
@@ -392,7 +355,7 @@ export function wordsOf(said: Said): CompanionState {
 export function worksNow(view: PillView, { agents, alfred }: PillTeam): boolean {
   const { phase } = view;
   // Laya lit, ou un autre agent a la demande : Alfred ne réfléchit pas (AP-120).
-  if (phase.kind === "thinking" || phase.kind === "live") return view.thinks === true;
+  if (phase.kind === "thinking") return view.thinks === true;
   if (phase.kind === "meeting") return phase.stage === "searching";
   if (phase.kind !== "closed" || (view.question && !view.stack) || view.done) return false;
   const busy = alfred.tasks.length > 0 || agents.some((agent) => agent.id === WORKER_AGENT && agent.tasks.length > 0);

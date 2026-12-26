@@ -15,7 +15,7 @@ import { useVoice } from "./store";
 
 /** Silences proposés, en secondes (le cœur borne toute autre valeur) ; `null` : la dictée se termine au clic. */
 const DICTATION_STOPS = [1, 1.5, 2, 3] as const;
-const TALK_STOPS = [0.6, 0.8, 0.9, 1.2, 1.6] as const;
+const TALK_STOPS = [0.6, 0.7, 0.9, 1.2, 1.6] as const;
 const IDLES = ["15", "30", "60", "120", "0"] as const;
 const LANGUAGES = ["fr", "en", "auto"] as const;
 

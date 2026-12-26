@@ -56,7 +56,7 @@ pub(super) fn current(state: &AppState) -> Option<Target> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pill::{activities::Worker, live, Phase};
+    use crate::pill::{activities::Worker, Phase};
 
     fn from(id: &str, text: &str) -> Report {
         let agent = Worker { id: id.into(), name: id.into(), icon: None };
@@ -95,13 +95,6 @@ mod tests {
         let Some(old) = Instant::now().checked_sub(FRESH) else { return };
         pill.exchange.as_mut().unwrap().at = old;
         assert_eq!(pill.speaking(), None);
-    }
-
-    #[test]
-    fn in_a_live_conversation_the_news_is_said_without_being_shown() {
-        let mut pill = Pill { phase: Phase::Live { stage: live::Stage::Listening, text: None }, ..Pill::default() };
-        pill.told(from("telegram", "Nadia a répondu."));
-        assert_eq!(pill.speaking().as_deref(), Some("agent:telegram"));
     }
 
     #[test]
