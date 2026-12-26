@@ -643,7 +643,8 @@ si chaque phrase est pour Alfred. « Alfred fait ça » est pour lui. Parfois Al
 Règles :
 
 - La conversation est une réunion de genre `conversation`. Le découpeur coupe après 700 ms de silence (dès 600 ms de
-  voix). Le son s’efface 7 jours après la fin ; le texte et les voix gardées restent. « Tout effacer » efface tout.
+  voix). Le son s’efface 7 jours après la fin ; le texte et les voix gardées restent. La page Réunions efface tout
+  (`meetings.delete`).
 - Fin : « merci Alfred » ou « Alfred, arrête » dit seul (cinq langues), le raccourci ou « Terminer ». « Merci »,
   « stop », « c’est bon » ne finissent rien. Échap reste à l’application active.
 - Décision `conversation/adresse` : `demande`, `aide`, `rien`. Une demande de l’utilisateur avec « Alfred », ou dans les
@@ -654,6 +655,12 @@ Règles :
   d’une seconde se compare à la voix gardée au nom de la session (ou « moi »).
 - Seul, Alfred répond à voix haute. À plusieurs, tout se montre.
 - Apprentissage : un Oui / Non, ou « je ne te parlais pas » juste après. Seulement les phrases de l’utilisateur.
+- Une carte seulement pour un choix. Elle montre qui a dit la phrase et la phrase, puis la question : « Je m’en
+  occupe ? » (Oui / Non), « Je le fais ? » (Accepter / Ignorer, autre personne), ou la question d’Alfred (aide).
+- Le reste est une phrase dans la barre : le début (« J’écoute. Prévenez les personnes présentes. »), la réponse
+  trouvée, et la fin (« Conversation gardée : 24 min, 2 voix, 4 demandes. »). Un clic ouvre la conversation. La
+  dernière règle vient de l’utilisateur ; elle remplace les scènes 1, 6 et 8 de la maquette. AP-145 fait le tri entre
+  la barre et les cartes : sans lui, ces phrases passent encore par la pile.
 
 Pour la page Réunions : `meetings.get` et `meetings.list` rendent `kind` (`reunion` ou `conversation`) et `audioUntil`
 (date d’effacement du son). Chaque passage peut porter `ask` : `{ "agent": "Alfred", "state": … }`, avec `entrusted`
@@ -677,6 +684,34 @@ Limites :
 - La voix de l’utilisateur se reconnaît seulement si elle est gardée sous son nom de session ou « moi ».
 - Couper Alfred en parlant ne marche qu’au casque.
 - Non vérifié : un vrai micro, la vraie voix, la vraie application, Windows.
+
+### AP-147. À la fin : la suite, pas le texte
+
+Demande (2026-12-26) : à la fin d’une conversation ou d’une réunion, ne pas faire relire le texte. Proposer les actions,
+un compte rendu possible, et garder la conversation en mémoire d’office. Maquette validée :
+`output/conversation-reunion/fin.html`.
+
+- **Analyse.** Une seule, après la transcription et la séparation des voix : un appel unique, sans outil, au modèle
+  d’Alfred (`meetings:analyze`, chemin de `ai.oneShot`), jamais dans son fil. Elle rend titre, résumé, décisions,
+  tâches et cinq propositions au plus. Au-delà de 90 000 caractères : par parties, puis une fusion. Moins de 20 mots :
+  pas d’analyse. Une à la fois. Fermé pendant elle, Alfred la reprend une fois. En panne, la page la redemande
+  (`meetings.followup`).
+- **Intact** : un titre écrit par l’utilisateur, un compte rendu déjà écrit.
+- **Propositions.** Cochée au départ : l’utilisateur l’a clairement voulue et rien ne sort (envoyer, réserver, acheter,
+  publier, supprimer). Une proposition qui porte un de ces verbes n’est jamais cochée. Le texte d’une réunion est une
+  donnée ; rien ne part sans le clic.
+- **Partir.** `meetings.followup.accept` (les cochées ; les autres sont écartées, aucune = fermer). Chaque action passe
+  par l’aiguilleur ; sans agent sûr, elles vont à Alfred en un seul message. L’agent reçoit le passage (45 s avant et
+  après), pas la transcription. Une proposition ne part qu’une fois.
+- **Mémoire.** Une entrée par réunion (titre, durée, personnes nommées, résumé, décisions, tâches), sans la
+  transcription. Refaite, elle remplace ; la réunion effacée, elle part. La coupure choisie pour les réunions reste.
+- **Une seule phrase** quand il n’y a rien à choisir ; une conversation garde celle d’AP-146.
+
+Pour la page Réunions : `meetings.get` rend `followup` (`pending`, `ready`, `failed`) et `proposals` (`text`, `detail`,
+`at` en millisecondes ou `null`, `state` : `proposed`, `accepted`, `done`, `failed`, `dismissed`) ;
+`meetings.followup(id)` la redemande.
+
+Code : `meetings/followup.rs`, `pill/followup.rs`.
 
 ### AP-13. Alfred répond en réunion
 

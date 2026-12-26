@@ -1095,8 +1095,7 @@ fn after_recording(
     activity().recording.take_if(|(current, _)| *current == id);
     alfred::ended(&id);
     keep_sound_until(&state, &id, chrono::Utc::now() + chrono::Duration::days(SOUND_KEPT_DAYS));
-    // La conversation a déjà sa carte de fin.
-    crate::pill::live::recorded(&state, &id);
+    let kept = crate::pill::live::recorded(&id);
     let open = crate::pill::activities::meeting_target(&id);
     followup::mark_pending(&state, &id);
     crate::pill::activities::meeting_ended(&state, &id);
@@ -1105,7 +1104,7 @@ fn after_recording(
     crate::blocking::spawn(async move {
         let _ = transcription.await;
         finish(state.clone(), id.clone(), voices).await;
-        followup::run(state, id, open).await;
+        followup::run(state, id, crate::pill::followup::Ended { open, kept }).await;
     })
 }
 
@@ -1491,7 +1490,7 @@ fn list(state: &AppState) -> AppResult<Value> {
         .collect::<Vec<_>>()))
 }
 
-pub(crate) fn delete(state: &AppState, id: &str) -> AppResult<Value> {
+fn delete(state: &AppState, id: &str) -> AppResult<Value> {
     valid_id(id)?;
     if activity().recording.as_ref().is_some_and(|(current, _)| current == id) {
         return Err(AppError::new("Arrêtez l’enregistrement avant de supprimer la réunion."));

@@ -1,68 +1,57 @@
-//! La suite d’une réunion finie, dans la pastille (AP-147) : la phrase de la barre, et les actions cochées qui partent
+//! La suite d’une réunion finie, dans la pastille (AP-147) : la phrase dite à la fin, et les actions cochées qui partent
 //! comme des demandes de l’utilisateur.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use super::{pill, pill_context, publish, questions, send_routed, send_to_alfred, tell, FreeRequest, Phase, Pill};
+use super::{pill, pill_context, publish, questions, send_routed, send_to_alfred, tell, FreeRequest, Report};
 use crate::error::{AppError, AppResult};
 use crate::meetings::followup::{self, Proposal, Ready};
 use crate::state::AppState;
 
 /// Au-delà, la phrase ne nomme plus les actions : elle les compte.
 const MAX_NAMED: usize = 40;
-/// Une phrase attend au plus ce temps que la barre soit libre.
-const WAITS_FOR_THE_BAR: u32 = 900;
 
-impl Pill {
-    /// Une phrase seule dans la barre, sans carte. `false` : la pastille est occupée (dictée, saisie, réunion, question).
-    fn say_bar(&mut self, text: &str) -> bool {
-        let free = self.phase == Phase::Closed
-            && !self.transcribing
-            && self.live_since.is_none()
-            && self.meeting.is_none()
-            && self.preview.is_none()
-            && self.done.is_none()
-            && self.shown().is_none();
-        if free {
-            self.generation += 1;
-            self.phase = Phase::Reply { text: text.to_string(), reminder: None };
-        }
-        free
-    }
+/// Ce que l’enregistrement laisse à dire à la fin de l’analyse.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Ended {
+    /// La page d’où la réunion a été lancée.
+    pub open: Option<String>,
+    /// La phrase de fin d’une conversation (AP-146), déjà traduite.
+    pub kept: Option<String>,
 }
 
-async fn say(state: Arc<AppState>, text: String) {
-    for _ in 0..WAITS_FOR_THE_BAR {
-        if pill().say_bar(&text) {
-            return publish(&state, false);
-        }
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
+/// Une information : une phrase, et un clic ouvre la réunion.
+fn inform(state: &AppState, id: &str, phrase: &str) {
+    let wanted = crate::meetings::alfred::recording();
+    let target = format!("{}{id}", tell::MEETING_TARGET);
+    pill().told(Report { wanted, ..Report::of(&target, phrase) });
+    publish(state, false);
 }
 
-/// La phrase de la fin, quand il n’y a rien à choisir.
-fn ready_text(ready: &Ready) -> Option<&'static str> {
-    Some(match (ready.failed, ready.remembered, ready.conversation) {
+/// La phrase de la fin ; `None` : la réunion a une suite à proposer, et c’est elle qui se montre.
+fn ready_text(ready: &Ready, kept: Option<String>) -> Option<String> {
+    let phrase = match (ready.failed, ready.remembered, ready.conversation) {
         (true, _, true) => "Conversation gardée. La suite n’a pas pu être préparée.",
         (true, _, false) => "Réunion gardée. La suite n’a pas pu être préparée.",
+        // La carte de la suite n’existe pas encore : d’ici là, la conversation garde sa phrase.
+        (false, _, true) if kept.is_some() => return kept,
         _ if ready.proposals > 0 => return None,
         (false, true, true) => "Conversation gardée en mémoire.",
         (false, true, false) => "Réunion gardée en mémoire.",
         (false, false, true) => "Conversation gardée.",
         (false, false, false) => "Réunion gardée.",
-    })
+    };
+    Some(crate::i18n::tr(phrase))
 }
 
-/// La suite est prête. `open` : la page d’où la réunion a été lancée.
-pub(crate) fn ready(state: &Arc<AppState>, id: &str, ready: Ready, open: Option<String>) {
-    if let Some(text) = ready_text(&ready) {
-        return super::background(say(state.clone(), crate::i18n::tr(text)));
-    }
-    if !ready.conversation {
-        tell_ready(state, id, open);
+/// La suite est prête.
+pub(crate) fn ready(state: &Arc<AppState>, id: &str, ready: Ready, ended: Ended) {
+    match ready_text(&ready, ended.kept) {
+        Some(phrase) => inform(state, id, &phrase),
+        None if !ready.conversation => tell_ready(state, id, ended.open),
+        None => {}
     }
 }
 
@@ -105,7 +94,7 @@ pub(crate) async fn accept(state: &Arc<AppState>, id: String, checked: Vec<Strin
     };
     let count = picked.len();
     if count > 0 {
-        super::background(say(state.clone(), launched(&picked)));
+        inform(state, &id, &launched(&picked));
         super::background(dispatch(state.clone(), id, picked));
     }
     Ok(json!({ "launched": count }))
@@ -172,16 +161,18 @@ async fn dispatch(state: Arc<AppState>, id: String, picked: Vec<Proposal>) {
 mod tests {
     use super::*;
 
-    fn ready(proposals: usize, failed: bool, remembered: bool, conversation: bool) -> Option<&'static str> {
-        ready_text(&Ready { conversation, proposals, failed, remembered })
+    fn ready(proposals: usize, failed: bool, remembered: bool, conversation: bool, kept: Option<&str>) -> Option<String> {
+        ready_text(&Ready { conversation, proposals, failed, remembered }, kept.map(str::to_string))
     }
 
     #[test]
-    fn the_bar_tells_the_truth_and_stays_silent_when_there_is_a_choice() {
-        assert_eq!(ready(0, false, true, true), Some("Conversation gardée en mémoire."));
-        assert_eq!(ready(0, false, false, false), Some("Réunion gardée."));
-        assert_eq!(ready(0, true, true, true), Some("Conversation gardée. La suite n’a pas pu être préparée."));
-        assert_eq!(ready(2, false, true, true), None);
+    fn one_phrase_tells_the_truth_and_none_when_there_is_a_choice() {
+        let said = |text: &str| Some(text.to_string());
+        assert_eq!(ready(0, false, true, true, Some("Conversation gardée : 24 min.")), said("Conversation gardée : 24 min."));
+        assert_eq!(ready(0, false, true, true, None), said("Conversation gardée en mémoire."));
+        assert_eq!(ready(0, false, false, false, None), said("Réunion gardée."));
+        assert_eq!(ready(0, true, true, true, Some("Conversation gardée : 24 min.")), said("Conversation gardée. La suite n’a pas pu être préparée."));
+        assert_eq!(ready(2, false, true, false, None), None);
     }
 
     #[test]

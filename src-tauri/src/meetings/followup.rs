@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use super::{alfred, changed, clock, db, providers::MODULE, store, valid_id};
 use crate::error::{AppError, AppResult};
 use crate::memory::files::Entry;
+use crate::pill::followup::Ended;
 use crate::state::AppState;
 
 /// Événement : la coquille fait l’appel unique (`agentRuns.ts`).
@@ -199,7 +200,7 @@ pub(super) fn mark_pending(state: &AppState, id: &str) {
 
 pub(super) fn start(state: &Arc<AppState>, id: &str) {
     let (state, id) = (state.clone(), id.to_string());
-    crate::blocking::spawn(async move { run(state, id, None).await });
+    crate::blocking::spawn(async move { run(state, id, Ended::default()).await });
 }
 
 /// Au lancement : les analyses qu’une fermeture a coupées.
@@ -256,8 +257,7 @@ fn begin(state: &AppState, id: &str) -> Option<Result<Loaded, Loaded>> {
     Some(Ok(Loaded { meeting, followup }))
 }
 
-/// `open` : la page d’où la réunion a été lancée.
-pub(super) async fn run(state: Arc<AppState>, id: String, open: Option<String>) {
+pub(super) async fn run(state: Arc<AppState>, id: String, ended: Ended) {
     let _turn = turn().lock().await;
     let loaded = {
         let (state, id) = (state.clone(), id.clone());
@@ -276,7 +276,7 @@ pub(super) async fn run(state: Arc<AppState>, id: String, open: Option<String>) 
         tokio::task::spawn_blocking(move || apply(&state, &id, found, analysis)).await
     };
     if let Ok(Some(told)) = applied {
-        crate::pill::followup::ready(&state, &id, told, open);
+        crate::pill::followup::ready(&state, &id, told, ended);
     }
 }
 

@@ -83,7 +83,7 @@ fn trip() -> Value {
 
 async fn analysed(state: &Arc<AppState>) -> Value {
     mark_pending(state, ID);
-    run(state.clone(), ID.into(), None).await;
+    run(state.clone(), ID.into(), Ended::default()).await;
     super::super::get(state, ID).unwrap()
 }
 
@@ -173,11 +173,11 @@ async fn an_interrupted_analysis_resumes_once() {
         save(&db, ID, &Followup { tries, ..Followup::default() }).unwrap();
     };
     cut(1);
-    run(state.clone(), ID.into(), None).await;
-    run(state.clone(), ID.into(), None).await;
+    run(state.clone(), ID.into(), Ended::default()).await;
+    run(state.clone(), ID.into(), Ended::default()).await;
     assert_eq!(shell.asked().len(), 1);
     cut(TRIES);
-    run(state.clone(), ID.into(), None).await;
+    run(state.clone(), ID.into(), Ended::default()).await;
     assert_eq!(shell.asked().len(), 1);
     assert_eq!(super::super::get(&state, ID).unwrap()["followup"], "failed");
 }
