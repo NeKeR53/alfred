@@ -1496,7 +1496,7 @@ fn list(state: &AppState) -> AppResult<Value> {
         .collect::<Vec<_>>()))
 }
 
-pub(crate) fn delete(state: &AppState, id: &str) -> AppResult<Value> {
+fn delete(state: &AppState, id: &str) -> AppResult<Value> {
     valid_id(id)?;
     if activity().recording.as_ref().is_some_and(|(current, _)| current == id) {
         return Err(AppError::new("Arrêtez l’enregistrement avant de supprimer la réunion."));

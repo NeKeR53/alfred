@@ -643,7 +643,8 @@ si chaque phrase est pour Alfred. « Alfred fait ça » est pour lui. Parfois Al
 Règles :
 
 - La conversation est une réunion de genre `conversation`. Le découpeur coupe après 700 ms de silence (dès 600 ms de
-  voix). Le son s’efface 7 jours après la fin ; le texte et les voix gardées restent. « Tout effacer » efface tout.
+  voix). Le son s’efface 7 jours après la fin ; le texte et les voix gardées restent. La page Réunions efface tout
+  (`meetings.delete`).
 - Fin : « merci Alfred » ou « Alfred, arrête » dit seul (cinq langues), le raccourci ou « Terminer ». « Merci »,
   « stop », « c’est bon » ne finissent rien. Échap reste à l’application active.
 - Décision `conversation/adresse` : `demande`, `aide`, `rien`. Une demande de l’utilisateur avec « Alfred », ou dans les
@@ -654,6 +655,12 @@ Règles :
   d’une seconde se compare à la voix gardée au nom de la session (ou « moi »).
 - Seul, Alfred répond à voix haute. À plusieurs, tout se montre.
 - Apprentissage : un Oui / Non, ou « je ne te parlais pas » juste après. Seulement les phrases de l’utilisateur.
+- Une carte seulement pour un choix. Elle montre qui a dit la phrase et la phrase, puis la question : « Je m’en
+  occupe ? » (Oui / Non), « Je le fais ? » (Accepter / Ignorer, autre personne), ou la question d’Alfred (aide).
+- Le reste est une phrase dans la barre : le début (« J’écoute. Prévenez les personnes présentes. »), la réponse
+  trouvée, et la fin (« Conversation gardée : 24 min, 2 voix, 4 demandes. »). Un clic ouvre la conversation. La
+  dernière règle vient de l’utilisateur ; elle remplace les scènes 1, 6 et 8 de la maquette. AP-145 fait le tri entre
+  la barre et les cartes : sans lui, ces phrases passent encore par la pile.
 
 Pour la page Réunions : `meetings.get` et `meetings.list` rendent `kind` (`reunion` ou `conversation`) et `audioUntil`
 (date d’effacement du son). Chaque passage peut porter `ask` : `{ "agent": "Alfred", "state": … }`, avec `entrusted`

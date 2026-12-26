@@ -127,13 +127,23 @@ pub struct Request {
     pub context: String,
 }
 
+/// Qui a dit la phrase d’une proposition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum By {
+    User,
+    /// Une autre personne, et son nom s’il est connu.
+    Other(Option<String>),
+}
+
 /// Une question Oui / Non.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Proposal {
     pub start_ms: u64,
-    pub text: String,
-    /// La demande d’une autre personne : son nom, ou « une autre personne ».
-    pub from: Option<String>,
+    /// La phrase entendue.
+    pub heard: String,
+    pub by: By,
+    /// Ce qu’Alfred propose pour aider ; rien pour une demande entendue.
+    pub offer: Option<String>,
 }
 
 /// Ce qu’Alfred trouve pour aider.
@@ -452,15 +462,16 @@ impl<W: World> Conversation<W> {
                     }
                     inner.requests += 1;
                 }
-                let from = (speaker == Speaker::Other).then(|| name.unwrap_or_else(|| crate::i18n::tr("une autre personne")));
+                let by = if speaker == Speaker::Other { By::Other(name) } else { By::User };
                 let conversation = self.clone();
-                crate::blocking::spawn(async move { conversation.proposed(request, from, own).await });
+                crate::blocking::spawn(async move { conversation.proposed(request, by, own).await });
             }
             Action::Help => {
                 if !self.helping.swap(true, Ordering::SeqCst) {
                     let conversation = self.clone();
+                    let by = if speaker == Speaker::Other { By::Other(name) } else { By::User };
                     crate::blocking::spawn(async move {
-                        conversation.helped(request, own).await;
+                        conversation.helped(request, by, own).await;
                         conversation.helping.store(false, Ordering::SeqCst);
                     });
                 }
@@ -475,8 +486,8 @@ impl<W: World> Conversation<W> {
         crate::blocking::spawn(async move { conversation.world.direct(request).await });
     }
 
-    async fn proposed(self: Arc<Self>, mut request: Request, from: Option<String>, own: Option<String>) {
-        let proposal = Proposal { start_ms: request.start_ms, text: request.text.clone(), from: from.clone() };
+    async fn proposed(self: Arc<Self>, mut request: Request, by: By, own: Option<String>) {
+        let proposal = Proposal { start_ms: request.start_ms, heard: request.text.clone(), by: by.clone(), offer: None };
         let answer = self.world.propose(proposal).await;
         if let (Some(yes), Some(own)) = (answer, &own) {
             self.world.learn(own, if yes { Choice::Request.id() } else { Choice::Rest.id() });
@@ -484,14 +495,15 @@ impl<W: World> Conversation<W> {
         if answer != Some(true) {
             return self.world.mark(request.start_ms, "ignored");
         }
-        if let Some(from) = from {
+        if let By::Other(name) = by {
+            let from = name.unwrap_or_else(|| "une autre personne".into());
             request.context = format!("{}\nCette demande vient de {from}. L’utilisateur vient de l’accepter.", request.context);
         }
         self.inner().awaited = Some(request.start_ms);
         self.send(request, "accepted");
     }
 
-    async fn helped(self: &Arc<Self>, request: Request, own: Option<String>) {
+    async fn helped(self: &Arc<Self>, request: Request, by: By, own: Option<String>) {
         let found = self.world.help(request.clone()).await;
         if self.inner().closed {
             return;
@@ -506,7 +518,8 @@ impl<W: World> Conversation<W> {
                 if !self.inner().first_time(&action) {
                     return;
                 }
-                let answer = self.world.propose(Proposal { start_ms: request.start_ms, text: action.clone(), from: None }).await;
+                let proposal = Proposal { start_ms: request.start_ms, heard: request.text.clone(), by, offer: Some(action.clone()) };
+                let answer = self.world.propose(proposal).await;
                 if let (Some(yes), Some(own)) = (answer, &own) {
                     self.world.learn(own, if yes { Choice::Help.id() } else { Choice::Rest.id() });
                 }
@@ -625,19 +638,20 @@ impl Alfred {
     }
 
     /// Une question de la pastille ; rend le libellé choisi.
-    async fn ask(&self, context: Option<String>, question: String, yes: String, no: String) -> Option<String> {
+    async fn ask(&self, said: String, heard: &str, question: String, yes: String, no: String) -> Option<String> {
         let question = super::Question {
             id: uuid::Uuid::new_v4().to_string(),
             conversation: self.target(),
             agent: "Alfred".into(),
-            context: context.map(|text| text.chars().take(super::questions::MAX_CONTEXT).collect()),
+            context: None,
             question: question.chars().take(super::questions::MAX_QUESTION).collect(),
             items: Vec::new(),
             together: false,
             choices: Vec::new(),
             actions: vec![super::questions::Action { id: "yes".into(), label: yes, primary: true }, super::questions::Action { id: "no".into(), label: no, primary: false }],
-            sheet: None,
-            done: None,
+            // La phrase entendue se lit dans la carte : le contexte, dans l’en-tête, se couperait.
+            sheet: Some(super::questions::Sheet::Confirm { caption: format!("« {heard} »"), title: said }),
+            done: Some(crate::i18n::tr("Je m’en occupe.")),
             approval: None,
             automation: Some("conversation".into()),
             plan: None,
@@ -650,8 +664,12 @@ impl Alfred {
         })
     }
 
-    fn tell(&self, title: String, body: &str) {
-        super::pill().told(super::Report { title: Some(title), wanted: true, ..super::Report::of(&self.target(), body) });
+    /// Une information : une phrase dans la barre, et un clic ouvre la conversation. AP-145 fait le tri entre la barre et
+    /// les cartes. `wanted` : une nouvelle ordinaire attend la fin d’un enregistrement ; la sienne passe pendant la
+    /// conversation.
+    fn tell(&self, phrase: &str) {
+        let wanted = meetings::alfred::recording();
+        super::pill().told(super::Report { wanted, ..super::Report::of(&self.target(), phrase) });
         super::publish(&self.state, false);
     }
 }
@@ -705,12 +723,20 @@ impl World for Alfred {
     }
 
     async fn propose(&self, proposal: Proposal) -> Option<bool> {
-        let (yes, no) = match proposal.from {
-            Some(_) => (crate::i18n::tr("Accepter"), crate::i18n::tr("Ignorer")),
-            None => (crate::i18n::tr("Oui"), crate::i18n::tr("Non")),
+        let (yes, no) = match (&proposal.by, &proposal.offer) {
+            (By::Other(_), None) => (crate::i18n::tr("Accepter"), crate::i18n::tr("Ignorer")),
+            _ => (crate::i18n::tr("Oui"), crate::i18n::tr("Non")),
         };
-        let context = proposal.from.map(|from| crate::i18n::tr(&format!("Demandé par {from}")));
-        let answer = self.ask(context, proposal.text, yes.clone(), no).await?;
+        let said = match &proposal.by {
+            By::User => crate::i18n::tr("Vous avez dit"),
+            By::Other(Some(name)) => crate::i18n::tr(&format!("{name} a dit")),
+            By::Other(None) => crate::i18n::tr("Une autre personne a dit"),
+        };
+        let question = proposal.offer.unwrap_or_else(|| match proposal.by {
+            By::User => crate::i18n::tr("Je m’en occupe ?"),
+            By::Other(_) => crate::i18n::tr("Je le fais ?"),
+        });
+        let answer = self.ask(said, &proposal.heard, question, yes.clone(), no).await?;
         Some(answer == yes)
     }
 
@@ -729,7 +755,7 @@ impl World for Alfred {
     }
 
     fn show(&self, text: &str) {
-        self.tell(crate::i18n::tr("Alfred a trouvé"), text);
+        self.tell(text);
         announce(text);
     }
 
@@ -917,7 +943,7 @@ pub(crate) fn start_with(state: &Arc<AppState>, open: impl FnOnce(bool) -> Resul
             let _ = meetings::stop_recording_from_pill(&state);
             return;
         }
-        conversation.world.tell(crate::i18n::tr("Alfred écoute et enregistre"), &crate::i18n::tr("Prévenez les personnes présentes."));
+        conversation.world.tell(&crate::i18n::tr("J’écoute. Prévenez les personnes présentes."));
         super::background(speak(state.clone(), phrases));
         let idle = (settings.idle_seconds > 0).then(|| Duration::from_secs(u64::from(settings.idle_seconds)));
         conversation.run(idle).await;
@@ -940,7 +966,23 @@ pub fn stop() -> bool {
     true
 }
 
-/// L’enregistrement `meeting` est fini. `true` : c’était la conversation, et sa carte de fin remplace celle d’une réunion.
+/// La phrase de fin, en français : `tr` la traduit avec ses deux comptes.
+fn kept(minutes: u64, voices: usize, requests: u32) -> String {
+    let voices = match voices {
+        0 => crate::i18n::fr("aucune voix").to_string(),
+        1 => crate::i18n::fr("1 voix").to_string(),
+        _ => crate::i18n::fr(format!("{voices} voix")),
+    };
+    let requests = match requests {
+        0 => crate::i18n::fr("aucune demande").to_string(),
+        1 => crate::i18n::fr("1 demande").to_string(),
+        _ => crate::i18n::fr(format!("{requests} demandes")),
+    };
+    crate::i18n::fr(format!("Conversation gardée : {minutes} min, {voices}, {requests}."))
+}
+
+/// L’enregistrement `meeting` est fini. `true` : c’était la conversation, et sa phrase de fin remplace la carte d’une
+/// réunion.
 pub(crate) fn recorded(state: &Arc<AppState>, meeting: &str) -> bool {
     let running = {
         let mut slot = running();
@@ -953,25 +995,10 @@ pub(crate) fn recorded(state: &Arc<AppState>, meeting: &str) -> bool {
     super::pill().live_since = None;
     let (voices, requests) = running.conversation.close();
     let minutes = running.started.elapsed().as_secs().div_ceil(60).max(1);
-    let (state, meeting) = (state.clone(), meeting.to_string());
+    let (state, world) = (state.clone(), running.conversation);
     super::background(async move {
-        let question = crate::i18n::tr(&format!("{minutes} min, voix : {voices}, demandes : {requests}. Le son s’efface dans 7 jours."));
-        let (open, erase) = (crate::i18n::tr("Ouvrir"), crate::i18n::tr("Tout effacer"));
-        let answer = running.conversation.world.ask(Some(crate::i18n::tr("Conversation finie")), question, open.clone(), erase.clone()).await;
-        if answer.as_ref() == Some(&open) {
-            super::hearing::enlarge(&state, Some(&meeting), None);
-            super::publish(&state, false);
-        } else if answer == Some(erase) {
-            // La transcription peut encore tourner : la suppression l’annule d’abord, puis passe.
-            for _ in 0..60 {
-                let (state, meeting) = (state.clone(), meeting.clone());
-                if tokio::task::spawn_blocking(move || meetings::delete(&state, &meeting)).await.is_ok_and(|deleted| deleted.is_ok()) {
-                    return;
-                }
-                tokio::time::sleep(Duration::from_secs(2)).await;
-            }
-            log::warn!("Conversation {meeting} : pas effacée, son traitement ne finit pas");
-        }
+        world.world.tell(&crate::i18n::tr(&kept(minutes, voices, requests)));
+        super::publish(&state, false);
     });
     true
 }

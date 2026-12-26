@@ -163,7 +163,7 @@ async fn without_the_name_alfred_proposes_and_never_twice() {
         assert_eq!(room.sent().len(), usize::from(yes));
         let seen = room.seen();
         assert_eq!(seen.proposals.len(), 1, "la même proposition ne revient pas");
-        assert_eq!(seen.proposals[0].from, None);
+        assert_eq!((&seen.proposals[0].by, &seen.proposals[0].offer), (&By::User, &None));
         let label = if yes { "demande" } else { "rien" };
         assert_eq!(seen.learned, [("Vous : Trouve-nous un train pour Lyon".to_string(), label.to_string())]);
         assert_eq!(seen.marks.last().unwrap().1, if yes { "accepted" } else { "ignored" });
@@ -172,13 +172,13 @@ async fn without_the_name_alfred_proposes_and_never_twice() {
 
 #[tokio::test(start_paused = true)]
 async fn the_request_of_someone_else_is_proposed_and_teaches_nothing() {
-    for (named, from) in [(Vec::new(), "une autre personne"), (vec![("Paul".to_string(), PAUL.to_vec())], "Paul")] {
+    for (named, name) in [(Vec::new(), None), (vec![("Paul".to_string(), PAUL.to_vec())], Some("Paul".to_string()))] {
         let room = Room::new(Fake { named, ..Fake::default() });
         room.answer(Some(false));
         room.say(PAUL, "Alfred, envoie-moi le devis", Some(Choice::Request)).await;
         let seen = room.seen();
         assert!(seen.direct.is_empty());
-        assert_eq!(seen.proposals[0].from.as_deref(), Some(from));
+        assert_eq!(seen.proposals[0].by, By::Other(name));
         assert!(seen.learned.is_empty(), "les mots d’une autre personne ne s’apprennent pas");
     }
 }
@@ -201,7 +201,8 @@ async fn one_search_at_a_time_and_nothing_found_shows_nothing() {
     room.answer(Some(false));
     room.say(ME, "Faudrait pas l’oublier", Some(Choice::Help)).await;
     tokio::time::sleep(Duration::from_secs(10)).await;
-    assert_eq!(room.seen().proposals[0].text, "Je l’ajoute à l’agenda ?");
+    let asked = room.seen().proposals[0].clone();
+    assert_eq!((asked.offer.as_deref(), asked.heard.as_str()), (Some("Je l’ajoute à l’agenda ?"), "Faudrait pas l’oublier"));
     assert!(room.seen().direct.is_empty(), "rien ne part vers l’extérieur sans Oui");
 }
 
@@ -344,4 +345,11 @@ fn settings_stay_within_bounds() {
     assert_eq!(settings_of(Some(chosen)).idle_seconds, 30);
     let wild = Settings { end_silence_ms: 50, idle_seconds: 5, barge_in: false }.clamped();
     assert_eq!((wild.end_silence_ms, wild.idle_seconds), (400, 10));
+}
+
+#[test]
+fn the_last_phrase_counts_voices_and_requests() {
+    assert_eq!(kept(24, 2, 4), "Conversation gardée : 24 min, 2 voix, 4 demandes.");
+    assert_eq!(kept(1, 1, 1), "Conversation gardée : 1 min, 1 voix, 1 demande.");
+    assert_eq!(kept(3, 0, 0), "Conversation gardée : 3 min, aucune voix, aucune demande.");
 }
