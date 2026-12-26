@@ -60,6 +60,8 @@ pub struct Opened {
     /// Fils à attendre à la fermeture. Un son du système qui ne répond pas n’y est pas : il se ferme seul.
     threads: Vec<std::thread::JoinHandle<()>>,
     system_thread: Option<std::thread::JoinHandle<()>>,
+    /// Micro ouvert, Alfred reste éveillé (AP-148) : réunion et conversation continue.
+    _busy: crate::busy::Busy,
 }
 
 impl Opened {
@@ -125,7 +127,7 @@ impl Opened {
     /// Des flux de test : aucun appareil ne s’ouvre.
     #[cfg(test)]
     pub fn fake(mic: Queue, system: std_mpsc::Receiver<Result<Queue, String>>) -> Self {
-        Self { mic, system: Some(system), opened_at: Instant::now(), errors: Arc::default(), mic_stream: None, reopening: None, tried_at: None, next_mic: None, stops: Vec::new(), threads: Vec::new(), system_thread: None }
+        Self { mic, system: Some(system), opened_at: Instant::now(), errors: Arc::default(), mic_stream: None, reopening: None, tried_at: None, next_mic: None, stops: Vec::new(), threads: Vec::new(), system_thread: None, _busy: crate::busy::hold() }
     }
 }
 
@@ -187,6 +189,7 @@ pub fn open(system: bool) -> Result<Opened, String> {
         stops: Vec::new(),
         threads: Vec::new(),
         system_thread: None,
+        _busy: crate::busy::hold(),
     };
     let opening = if system {
         open_on_thread("alfred-meeting-system", move |queue| {

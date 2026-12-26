@@ -395,6 +395,8 @@ pub struct Sink {
     watch: Option<Arc<crate::agent_outside::Watch>>,
     /// Sous-agents natifs au travail : les workers de la conversation (AP-87).
     workers: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// Le tour en cours tient Alfred éveillé (AP-148), jusqu’au repos du harnais ou à la fin de sa session.
+    busy: Arc<Mutex<Option<crate::busy::Busy>>>,
 }
 
 impl Sink {
@@ -422,6 +424,17 @@ impl Sink {
         if let HarnessEvent::Activity(activity) = &event {
             if self.plan_calls.lock().is_ok_and(|mut calls| !calls.shows(activity)) {
                 return;
+            }
+        }
+        if let HarnessEvent::Status { status } = &event {
+            if let Ok(mut busy) = self.busy.lock() {
+                match status {
+                    SessionStatus::Responding => {
+                        busy.get_or_insert_with(crate::busy::hold);
+                    }
+                    SessionStatus::Idle | SessionStatus::Closed => *busy = None,
+                    _ => {}
+                }
             }
         }
         if let Some(conversation) = &self.conversation {
@@ -1102,6 +1115,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
         plan_calls: Default::default(),
         watch: crate::agent_outside::Watch::of(state, &options).map(Arc::new),
         workers: Default::default(),
+        busy: Default::default(),
     };
     let own_sink = sink.clone();
     let memory = options

@@ -17,6 +17,7 @@ mod app_update;
 mod automations;
 mod backups;
 mod background;
+mod busy;
 mod badges;
 mod best_effort;
 mod blocking;
@@ -467,6 +468,7 @@ pub fn run() {
             tauri::async_runtime::spawn_blocking(move || responder.respond(pill::shown_bytes(&query, range.as_deref())));
         })
         .setup(|app| {
+            busy::install(app.handle());
             // D’abord : une panique plus tard laisse une trace (en release, elle ferme Alfred sans message).
             if let Ok(log_dir) = app.path().app_log_dir() {
                 panics::install(&log_dir);

@@ -3,6 +3,7 @@
 
 
 use serde_json::{json, Value};
+use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::error::{AppError, AppResult};
@@ -125,6 +126,8 @@ fn open(
         .title(title)
         .inner_size(1100.0, 760.0)
         .min_inner_size(480.0, 360.0)
+        // Elle peut exécuter un script du cœur même cachée.
+        .background_throttling(BackgroundThrottlingPolicy::Disabled)
         .initialization_script(&init);
     // Mêmes réglages que la fenêtre principale : sous Windows, toutes les vues du processus partagent un même
     // environnement WebView2, qui refuse des arguments différents.

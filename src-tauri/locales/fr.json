@@ -1494,6 +1494,7 @@
   "Le script a été arrêté.",
   "Le script a rendu un texte ou une valeur seule, pas un objet JSON : « {field} » est illisible. Finissez-le par « return {{ … }} » avec ce champ.",
   "Le script n’a pas fini à temps.",
+  "Le script n’a pas pu démarrer.",
   "Le script n’a rien rendu : « {field} » est illisible. Finissez-le par « return {{ … }} » avec ce champ.",
   "Le secret « {account} » est incomplet dans le trousseau du système. Le saisir à nouveau.",
   "Le secret « {id} » est illisible dans le trousseau du système. Le saisir à nouveau.",

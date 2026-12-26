@@ -78,6 +78,8 @@ struct Listening {
     sink: CaptureSink,
     turn: Arc<Turn>,
     partials: JoinHandle<()>,
+    /// Micro ouvert, Alfred reste éveillé (AP-148).
+    _busy: crate::busy::Busy,
 }
 
 impl VoiceEngine {
@@ -184,6 +186,7 @@ impl VoiceEngine {
             sink,
             turn,
             partials,
+            _busy: crate::busy::hold(),
         });
         Ok(())
     }
@@ -323,6 +326,8 @@ async fn stop_listening(listening: Listening) -> Vec<f32> {
         sink,
         turn,
         partials,
+        // Lâché à la sortie : le micro est alors fermé.
+        _busy,
     } = listening;
     partials.abort();
     turn.close();

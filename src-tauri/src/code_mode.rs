@@ -15,7 +15,10 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+// L’horloge de tokio : les essais la tiennent.
+use tokio::time::Instant;
 
 use serde_json::{json, Map, Value};
 
@@ -24,8 +27,16 @@ use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::space::{Effect, ResolvedFunction};
 use crate::state::AppState;
 
-/// Durée maximale d’une exécution.
+/// Durée maximale d’une exécution, comptée depuis que la page l’a commencée.
 pub const MAX_DURATION: Duration = Duration::from_secs(60);
+/// Attente maximale de ce départ (AP-148) : la page annonce le script quand elle l’a chargé.
+const START_LIMIT: Duration = Duration::from_secs(120);
+/// Pas de la minuterie d’une exécution en cours.
+const TICK: Duration = Duration::from_secs(2);
+/// Retard de cette minuterie à partir duquel le Mac a figé : ce temps n’est pas compté au script.
+const FROZEN: Duration = Duration::from_secs(2);
+/// Temps figé rendu à une exécution, au plus.
+const FROZEN_MAX: Duration = Duration::from_secs(60);
 /// Attente maximale d’une exécution, accords compris : au-delà, le cadre s’arrête de lui-même.
 const MAX_WAIT: Duration = Duration::from_secs(15 * 60);
 /// Taille maximale de la sortie rendue à l’agent (valeur rendue et console), en caractères.
@@ -61,8 +72,12 @@ struct Run {
     owner: Option<String>,
     scope: Option<AgentScope>,
     js: String,
-    /// Échéance : repoussée du temps passé à attendre un accord.
+    /// Échéance : celle du départ, puis de l’exécution ; repoussée du temps passé à attendre un accord.
     deadline: Arc<Deadline>,
+    /// Durée laissée à l’exécution une fois commencée.
+    limit: Duration,
+    /// La page a commencé le script.
+    started: AtomicBool,
     calls: Mutex<Vec<String>>,
     /// Les fonctions rendent leurs données d’exemple, sans joindre aucun service.
     examples: bool,
@@ -79,14 +94,17 @@ struct Run {
     pass: Option<Arc<crate::listening_pass::ListeningPass>>,
 }
 
-/// L’échéance d’un script. Qui l’attend dort jusqu’à elle, et se réveille si elle bouge : aucun réveil au repos.
+/// L’échéance d’un script. Qui l’attend dort jusqu’à elle, se réveille si elle bouge, et tous les [`TICK`] pour voir si
+/// le Mac a figé : aucun réveil hors d’une exécution.
 struct Deadline {
     at: tokio::sync::watch::Sender<Instant>,
+    /// Dernier passage de la minuterie, et temps figé déjà rendu. Partagés : un même arrêt ne se rend qu’une fois.
+    clock: Mutex<(Instant, Duration)>,
 }
 
 impl Deadline {
     fn new(at: Instant) -> Arc<Self> {
-        Arc::new(Self { at: tokio::sync::watch::Sender::new(at) })
+        Arc::new(Self { at: tokio::sync::watch::Sender::new(at), clock: Mutex::new((Instant::now(), Duration::ZERO)) })
     }
 
     async fn passed(&self) {
@@ -94,11 +112,29 @@ impl Deadline {
         loop {
             let at = *moved.borrow_and_update();
             tokio::select! {
-                _ = tokio::time::sleep_until(at.into()) => return,
+                _ = tokio::time::sleep_until(at.min(Instant::now() + TICK)) => {}
                 // L’émetteur vit autant que `self` : l’attente ne finit que par un changement.
                 _ = moved.changed() => {}
             }
+            self.forgive();
+            if Instant::now() >= *self.at.borrow() {
+                return;
+            }
         }
+    }
+
+    /// La minuterie passe en retard : le Mac n’a rien fait tourner, le script non plus. L’échéance recule d’autant.
+    fn forgive(&self) {
+        let Ok(mut clock) = self.clock.lock() else { return };
+        let now = Instant::now();
+        let gap = now.saturating_duration_since(clock.0);
+        clock.0 = now;
+        if gap <= TICK + FROZEN {
+            return;
+        }
+        let lost = (gap - TICK).min(FROZEN_MAX.saturating_sub(clock.1));
+        clock.1 += lost;
+        self.at.send_modify(|at| *at += lost);
     }
 }
 
@@ -881,6 +917,8 @@ impl Who {
             scope: self.scope,
             js,
             deadline,
+            limit: time,
+            started: AtomicBool::new(false),
             calls: Mutex::new(Vec::new()),
             examples,
             thread: self.thread,
@@ -901,6 +939,10 @@ async fn execute_inner(state: &Arc<AppState>, who: Who, code: &str, input: Value
     let conversation = who.conversation.clone();
     let owner = who.owner.clone();
     let run = who.run(js, allowed_time(&conversation), examples);
+    // Seul, il a d’abord le temps de partir ; lancé par un script, il garde l’échéance de celui-ci.
+    if run.parent.is_none() {
+        run.set_deadline(Instant::now() + START_LIMIT);
+    }
     let mut registered = Registered::new(state, &id, run.clone())?;
     let started = Instant::now();
     // Le cadre attend sans limite propre : le cœur l’arrête à l’échéance, repoussée pendant l’attente d’un accord.
@@ -915,7 +957,7 @@ async fn execute_inner(state: &Arc<AppState>, who: Who, code: &str, input: Value
             registered.answered = true;
             answer
         }
-        () = run.deadline.passed() => Err(too_long()),
+        () = run.deadline.passed() => Err(run.expired()),
     };
     drop(registered);
     let ms = started.elapsed().as_millis() as u64;
@@ -1029,8 +1071,10 @@ fn active(args: &Value) -> AppResult<Arc<Run>> {
         .ok()
         .and_then(|all| all.get(&id).cloned())
         .ok_or_else(|| AppError::new("Cette exécution est terminée."))?;
+    // Après un arrêt du Mac, la demande du script peut passer avant la minuterie.
+    run.deadline.forgive();
     if Instant::now() > run.deadline_at() {
-        return Err(too_long());
+        return Err(run.expired());
     }
     Ok(run)
 }
@@ -1047,6 +1091,10 @@ fn count(run: &Run, what: String) -> AppResult<()> {
 /// Requêtes du cadre d’une exécution, relayées par la coquille.
 pub async fn handle_command(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     match command {
+        "agentCode.started" => Some(active(args).map(|run| {
+            run.begin();
+            Value::Null
+        })),
         "agentCode.call" => Some(for_run(args, call_function(state, args)).await),
         "agentCode.state" => Some(for_run(args, read_state(state, args)).await),
         _ => None,
@@ -1238,6 +1286,22 @@ impl Run {
         }
     }
 
+    /// La page commence le script : ses 60 s partent de là, une seule fois.
+    fn begin(&self) {
+        if self.parent.is_none() && !self.started.swap(true, Ordering::SeqCst) {
+            self.set_deadline(Instant::now() + self.limit);
+        }
+    }
+
+    /// Ce que dit une échéance passée : le script a trop duré, ou n’est jamais parti.
+    fn expired(&self) -> AppError {
+        if self.parent.is_some() || self.started.load(Ordering::SeqCst) {
+            too_long()
+        } else {
+            AppError::new("Le script n’a pas pu démarrer.")
+        }
+    }
+
     fn deadline_at(&self) -> Instant {
         *self.deadline.at.borrow()
     }
@@ -1426,6 +1490,7 @@ const states = { get: (name, options = {}) => ask("agentCode.state", { name, ...
 const api = new Proxy({}, { get: (_, module) => module === "then" ? undefined : module === "call" ? (reference, input) => call({ function: reference, input }) : module === "states" ? states : module === "skills" ? skills : module === "run" ? run : module === "alfred" ? alfred : new Proxy({}, { get: (__, name) => (input) => call({ module, name, input }) }) });
 try {
   const { default: code } = await import(file);
+  await ask("agentCode.started", {});
   say({ result: { output: (await code(api, input)) ?? null, logs: [] } });
 } catch (error) { say({ result: { logs: [], error: { message: error.message } } }); }
 // Sortir après que tout est écrit : un tube coupe sinon à 64 Ko.
@@ -1486,6 +1551,143 @@ process.stdout.write("", () => process.exit(0));
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// La page d’essai : reçoit la demande d’un script, rend les identifiants de la demande et de l’exécution.
+    async fn asked(events: &mut tokio::sync::broadcast::Receiver<crate::events::AppEvent>) -> (String, String) {
+        loop {
+            let event = events.recv().await.unwrap();
+            if event.name == "agent:code" {
+                let text = |name: &str| event.payload[name].as_str().unwrap().to_string();
+                return (text("requestId"), text("run"));
+            }
+        }
+    }
+
+    fn run_script(state: &Arc<AppState>) -> tokio::task::JoinHandle<AppResult<Value>> {
+        let state = state.clone();
+        tokio::spawn(async move { execute(&state, "essai", "return 1", json!({}), false).await.0 })
+    }
+
+    async fn begin(state: &Arc<AppState>, run: &str) {
+        handle_command(state, "agentCode.started", &json!({ "run": run })).await.unwrap().unwrap();
+    }
+
+    fn answer(state: &Arc<AppState>, request: &str) {
+        // Une exécution déjà arrêtée n’attend plus de réponse.
+        let _ = state.resolve_ui(request, Ok(json!({ "output": 1, "logs": [] })));
+    }
+
+    fn seconds(count: u64) -> Duration {
+        Duration::from_secs(count)
+    }
+
+    /// Joue un script : départ après `departure` secondes (`None` : jamais), un arrêt complet du Mac de `frozen`
+    /// secondes, puis `work` secondes avant la réponse. Rend l’erreur de l’exécution.
+    async fn played(departure: Option<u64>, frozen: u64, work: u64) -> Option<String> {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(&dir.path().join("data")).unwrap();
+        let mut events = state.events.subscribe();
+        let task = run_script(&state);
+        let (request, run) = asked(&mut events).await;
+        if let Some(departure) = departure {
+            tokio::time::sleep(seconds(departure)).await;
+            begin(&state, &run).await;
+        }
+        tokio::time::sleep(seconds(1)).await;
+        tokio::time::advance(seconds(frozen)).await;
+        tokio::time::sleep(seconds(work - 1)).await;
+        answer(&state, &request);
+        task.await.unwrap().err().map(|error| error.message)
+    }
+
+    /// Les 60 s partent quand la page commence le script (AP-148).
+    #[tokio::test(start_paused = true)]
+    async fn a_late_start_takes_nothing_from_the_sixty_seconds() {
+        assert_eq!(played(Some(20), 0, 40).await, None);
+        assert_eq!(played(Some(50), 0, 40).await, None);
+        assert_eq!(played(Some(1), 0, 61).await.as_deref(), Some("Durée maximale dépassée (60 s)."));
+        assert_eq!(played(None, 0, 130).await.as_deref(), Some("Le script n’a pas pu démarrer."));
+    }
+
+    /// Le temps où le Mac a figé n’est pas celui du script, jusqu’à 60 s.
+    #[tokio::test(start_paused = true)]
+    async fn a_frozen_mac_does_not_count_against_the_script() {
+        assert_eq!(played(Some(1), 30, 50).await, None);
+        assert_eq!(played(Some(1), 200, 10).await.as_deref(), Some("Durée maximale dépassée (60 s)."));
+    }
+
+    /// Au réveil, la page demande avant que la minuterie soit passée : elle n’est pas refusée.
+    #[tokio::test(start_paused = true)]
+    async fn the_first_call_after_a_freeze_is_not_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(&dir.path().join("data")).unwrap();
+        let run = Who::of(&state, "essai").run(String::new(), MAX_DURATION, false);
+        let _registered = Registered::new(&state, "reveil", run.clone()).unwrap();
+        run.begin();
+        tokio::time::advance(seconds(70)).await;
+        assert!(active(&json!({ "run": "reveil" })).is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_script_starts_once_and_a_child_keeps_the_deadline_of_its_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(&dir.path().join("data")).unwrap();
+        let parent = Who::of(&state, "essai").run(String::new(), MAX_DURATION, false);
+        parent.begin();
+        let first = parent.deadline_at();
+        tokio::time::advance(seconds(10)).await;
+        parent.begin();
+        assert_eq!(parent.deadline_at(), first, "un second départ ne rallonge rien");
+        let child = CALLER.scope(parent.clone(), async { Who::of(&state, "essai").run(String::new(), MAX_DURATION, false) }).await;
+        child.begin();
+        assert_eq!(child.deadline_at(), first);
+        assert_eq!(child.expired().message, "Durée maximale dépassée (60 s).");
+        // La carte d’un accord repousse toujours l’échéance du temps qu’elle prend.
+        CALLER
+            .scope(parent.clone(), async {
+                let waiting = pause(seconds(90));
+                tokio::time::advance(seconds(80)).await;
+                drop(waiting);
+            })
+            .await;
+        assert_eq!(parent.deadline_at(), first + seconds(80));
+    }
+
+    /// Alfred reste éveillé tant qu’un script tourne : ni plus, ni moins (AP-148).
+    #[tokio::test(start_paused = true)]
+    async fn alfred_stays_awake_as_long_as_a_script_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(&dir.path().join("data")).unwrap();
+        let mut events = state.events.subscribe();
+        let first = run_script(&state);
+        let (request, _) = asked(&mut events).await;
+        let second = run_script(&state);
+        let (other, _) = asked(&mut events).await;
+        assert_eq!(crate::busy::held(), 2);
+        answer(&state, &request);
+        first.await.unwrap().unwrap();
+        assert_eq!(crate::busy::held(), 1, "l’autre tourne encore");
+        answer(&state, &other);
+        second.await.unwrap().unwrap();
+        assert_eq!(crate::busy::held(), 0);
+        // Annulé.
+        let cancelled = run_script(&state);
+        asked(&mut events).await;
+        cancelled.abort();
+        assert!(cancelled.await.unwrap_err().is_cancelled());
+        assert_eq!(crate::busy::held(), 0);
+        // En panne.
+        let failed = run_script(&state);
+        let (request, _) = asked(&mut events).await;
+        state.resolve_ui(&request, Err("cadre perdu".into())).unwrap();
+        assert!(failed.await.unwrap().is_err());
+        assert_eq!(crate::busy::held(), 0);
+        // Page fermée : aucune réponse ne vient.
+        let lost = run_script(&state);
+        asked(&mut events).await;
+        assert_eq!(lost.await.unwrap().unwrap_err().message, "Le script n’a pas pu démarrer.");
+        assert_eq!(crate::busy::held(), 0);
+    }
 
     #[test]
     fn only_the_strict_mode_shows_a_card() {

@@ -155,6 +155,8 @@ if (codeKey) {
         const code = (await import(/* @vite-ignore */ `${base}code/${codeKey}/${run.run}`)) as {
           default: (api: unknown, input: unknown) => unknown;
         };
+        // Les 60 s du script partent d’ici : le cœur ne compte pas le temps mis à le charger.
+        await request("agentCode.started", {});
         const output = await code.default(codeApi(), run.input ?? {});
         emitToShell("result", { output: asJson(output), logs });
       } catch (error) {

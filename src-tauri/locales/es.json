@@ -1461,6 +1461,7 @@
   "Le rafraîchissement a été interrompu.": "La actualización se ha interrumpido.",
   "Le script « {path} » est introuvable dans le carnet de l’agent « {agent} » : retiré, renommé ou jamais gardé. Scripts gardés : {known}.": "El script «{path}» no se encuentra en el cuaderno del agente «{agent}»: retirado, renombrado o nunca guardado. Scripts guardados: {known}.",
   "Le script a été arrêté.": "El script se ha detenido.",
+  "Le script n’a pas pu démarrer.": "El script no pudo arrancar.",
   "Le script a rendu un texte ou une valeur seule, pas un objet JSON : « {field} » est illisible. Finissez-le par « return {{ … }} » avec ce champ.": "El script ha devuelto un texto o un valor suelto, no un objeto JSON: «{field}» no se puede leer. Termínelo con «return {{ … }}» con este campo.",
   "Le script n’a pas fini à temps.": "El script no terminó a tiempo.",
   "Le script n’a rien rendu : « {field} » est illisible. Finissez-le par « return {{ … }} » avec ce champ.": "El script no ha devuelto nada: «{field}» no se puede leer. Termínelo con «return {{ … }}» con este campo.",

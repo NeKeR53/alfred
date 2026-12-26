@@ -3984,6 +3984,38 @@ doit partir directement. Remplace, pour ses messages, la règle de OneApp « arr
   fin du tour, dans leur ordre ; un message de l’utilisateur passe devant eux. La précision d’une coordinatrice ne change
   pas.
 
+### AP-148. Écran éteint ou fenêtre cachée : un script garde son rythme (2026-12-26)
+
+**Cause, prouvée.** Page cachée, WebKit met son processus en priorité de fond (priorité 4). Il ne remonte que pendant un
+`evaluateJavaScript`, quelques millisecondes. Sur un Mac chargé, la page attend alors son tour ; le processus principal,
+lui, reste à l’heure. Sonde Swift (même page, mêmes réglages, application accessoire), 30 processus qui calculent sur 15
+cœurs, 160 s, pires valeurs en secondes :
+
+| Variante | attente de 5 s d’un cadre | attente de 5 s de la page | calcul de 0,3 s |
+| --- | --- | --- | --- |
+| sans rien | 57,4 | 60,9 | 54,3 |
+| `NSProcessInfo` (avec ou sans `latencyCritical`) | 5,9 et 59,2 | 59,6 et 64,4 | 53,5 et 58,4 |
+| préférences privées de WebKit | 5,8 | 59,6 | 54,2 |
+| appel JavaScript gardé ouvert | 5,4 | 9,5 | 3,2 |
+
+**Ce qui change.**
+
+- `busy.rs` et `busy.m` : pendant qu’Alfred travaille, chaque webview garde un `callAsyncJavaScript` en attente (WebKit la
+  tient au premier plan) et le processus une activité contre App Nap, qui laisse le Mac dormir. Compté, rendu au dernier
+  travail. Travaux : demande à la page (`ask_ui`), passage d’automatisation (hors « En continu »), tour d’agent, micro
+  ouvert (dictée, conversation, réunion).
+- Les 60 s d’un script partent quand la page le commence (`agentCode.started`). Départ jamais venu : 120 s, « Le script
+  n’a pas pu démarrer. ».
+- Une minuterie du cœur (2 s) rend au script le temps où le Mac a figé, 60 s au plus.
+- Fenêtres de page et d’agents : `backgroundThrottling` désactivé, comme la fenêtre principale (macOS 14 et plus).
+- Une écoute « En continu » qui échoue repart seule, et prévient après 60 s de panne (A-35, inchangé).
+
+**Coût.** Page qui ne fait qu’attendre, 300 s : processeur de la page et du processus, environ 0,05 s chacun, avec comme
+sans le maintien.
+
+**Non vérifié.** Écran éteint (il ne s’est pas éteint pendant le travail). La vraie application. Windows : le départ des
+60 s est le même ; rien n’empêche la mise au repos de WebView2 (`backgroundThrottling` n’y existe pas).
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
