@@ -6,6 +6,18 @@
 
 enum { AlfredFloatDone = 0, AlfredFloatOrdinary = 1, AlfredFloatException = 2 };
 
+/// AppKit ne dit au système « un clic n’active pas l’app » que pour un panneau né non activant. Posé après coup, le style
+/// change sans que le système le sache : fermer une carte activait Alfred, et macOS partait vers l’espace de sa grande
+/// fenêtre (2026-12-26). Cet appel n’est pas documenté : absent, le panneau reste comme avant.
+static void alfred_never_activates(NSWindow *window) {
+    SEL say = NSSelectorFromString(@"_setPreventsActivation:");
+    if (![window respondsToSelector:say]) {
+        NSLog(@"Alfred : un clic sur la pastille peut activer l’app, _setPreventsActivation: manque.");
+        return;
+    }
+    ((void (*)(id, SEL, BOOL))[window methodForSelector:say])(window, say, YES);
+}
+
 /// `panel` : la fenêtre doit être un panneau, réglé pour se voir par-dessus une app en plein écran. `level` :
 /// `NSIntegerMin` pour garder le sien. `behavior` calcule le comportement d’espace (côté Rust, sans appel AppKit).
 /// Une exception écrit son nom et sa raison dans `reason`.
@@ -16,6 +28,7 @@ int alfred_float_panel(void *handle, bool panel, NSInteger level, NSUInteger (*b
             int done = AlfredFloatDone;
             if (panel && [window isKindOfClass:[NSPanel class]]) {
                 window.styleMask |= NSWindowStyleMaskNonactivatingPanel;
+                alfred_never_activates(window);
                 // Un panneau se cache d’office quand son app perd la main : la pastille reste.
                 window.hidesOnDeactivate = NO;
                 window.collectionBehavior = behavior(window.collectionBehavior);

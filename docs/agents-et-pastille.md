@@ -4211,3 +4211,10 @@ Demande d’Alexandre (2026-12-26). Maquette validée : `output/travail-au-centr
   déroulé se lit à l’ouverture.
 - **La saisie écrit à l’agent**, jamais au sous-agent. Le message porte le travail et la consigne de le lui transmettre par
   l’outil du harnais, s’il en a un. Alfred ne refuse rien.
+
+### AP-144. Fermer une carte n’ouvre plus Alfred (macOS)
+
+Constat d’Alexandre (2026-12-26) : la croix d’une carte ouvrait parfois la grande fenêtre. Un panneau non activant ne l’est pour
+le système que s’il naît ainsi. La pastille le devenait après sa création : AppKit ne le disait pas au système, un clic activait
+Alfred, et macOS passait à l’espace de sa grande fenêtre. `float_panel.m` le dit maintenant (`_setPreventsActivation:`, non
+documenté ; absent, une ligne au journal). Vaut pour la pastille et la grande vue.
