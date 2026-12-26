@@ -657,7 +657,7 @@ fn short_help(state: &AppState, conversation: &str) -> String {
         "alfred <commande> [valeurs] [--option valeur]   (--json '{…}' accepté)".to_string(),
         "D’abord : `alfred guide <intention>` donne les étapes et les commandes exactes ; `alfred guide` liste les intentions.".to_string(),
         if hands_off {
-            "Un travail se confie à l’agent de son métier : `alfred send_to_agent --agent <id> \"mission\"`. Aucun ne le couvre : fais-le s’il est court (`alfred api`, puis `alfred run`), sinon lance un sous-agent de ton harnais : c’est ton worker.".to_string()
+            "Un travail se confie à l’agent de son métier : `alfred send_to_agent --agent <id> \"mission\"`. Aucun ne le couvre : un sous-agent de ton harnais, en arrière-plan, est ton worker ; ne l’attends pas.".to_string()
         } else {
             "Lire des données : `alfred api` (`--cherche \"mots\"` trouve les fonctions les plus proches), puis un seul `alfred run` pour tous les appels.".to_string()
         },
