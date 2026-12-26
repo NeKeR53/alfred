@@ -332,15 +332,10 @@ async fn receive_file(state: &Arc<AppState>, granted: &Granted, target: Target) 
 /// empreinte SHA-256, sans passer par la fonction. `{ status, ok, headers, file }` ; en échec, `file` est nul et
 /// `body` porte la réponse du service. Avec `temporary: true`, le corps va dans un fichier temporaire de l’espace
 /// (`.alfred/tmp/downloads`) : `temporary` porte `{ path, name, mime, size, sha256 }`, et le code déplace le fichier
-/// (il est retiré après un jour). `maxSize` (octets) abandonne un fichier plus gros. `prefix` : compte `secretUrl`,
-/// préfixe déclaré par `downloadPrefixes`.
+/// (il est retiré après un jour). `maxSize` (octets) abandonne un fichier plus gros.
 pub async fn download(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let target = Target::of(args)?;
-    let mut granted = clients::grant_call(state, args, None).await?;
-    // Compte à adresse secrète : fichiers servis sous un préfixe déclaré par le client (`downloadPrefixes`).
-    granted.call.prefix = opt_arg::<String>(args, "prefix")?
-        .map(|prefix| prefix.trim().trim_end_matches('/').to_string())
-        .filter(|prefix| !prefix.is_empty());
+    let granted = clients::grant_call(state, args, None).await?;
     let started = Instant::now();
     let result = receive_file(state, &granted, target).await;
     journaled(state, &granted, started, &result, "fichier");
@@ -668,7 +663,6 @@ async fn open_socket(state: &Arc<AppState>, granted: &Granted) -> AppResult<Valu
         response_type: clients::ResponseType::Auto,
         handshake: Some(key.clone()),
         sealed: Default::default(),
-        prefix: None,
     };
     let sent = clients::send(state, &granted.client, &call, Profile::Stream).await?;
     if sent.response.status() != reqwest::StatusCode::SWITCHING_PROTOCOLS {

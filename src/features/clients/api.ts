@@ -35,8 +35,6 @@ interface ClientAuth {
   authorizationUrl?: string;
   tokenUrl?: string;
   scopes?: string[];
-  /** `secretUrl` : préfixes permis devant l’adresse secrète, pour `download` seulement. */
-  downloadPrefixes?: string[];
 }
 
 /** Façon de s’authentifier proposée par un client à plusieurs instances ; chaque instance en choisit une. */

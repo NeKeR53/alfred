@@ -631,8 +631,6 @@ OpenBao userpass : `"login": { "path": "/v1/auth/userpass/login/{username}", "bo
 
 `secretUrl` : toute l’adresse du compte est secrète (agenda publié dont l’adresse porte un jeton). L’entrée du coffre est de type `token` et sa valeur est l’adresse complète ; le client n’a pas de `baseUrl`. `path` reste sous cette adresse et ses paramètres sont gardés ; l’adresse et ses morceaux sont masqués partout.
 
-`downloadPrefixes` (dans la méthode, ou dans `auth`) : un service qui sert ses fichiers sous un préfixe placé **devant** l’adresse secrète, sur le même hôte. Telegram répond sous `/bot<clé>/…` et sert ses fichiers sous `/file/bot<clé>/…` : `"downloadPrefixes": ["/file"]`, puis `client("telegram").download("/voice/file_1.oga", { prefix: "/file" })`. Seul `download` s’en sert, jamais une requête ordinaire. Un préfixe est fait de segments simples (`/file`, `/v2/media`). Sous un préfixe, une redirection vers un autre hôte n’est jamais suivie. Le préfixe fait partie de ce que l’utilisateur valide ; l’ajouter à un compte déjà validé ne coupe pas ses requêtes : seul le téléchargement attend `validate_client`.
-
 #### Secrets scellés : `sealed`, `secrets`
 
 Un service qui **rend** des secrets (valeurs d’un coffre OpenBao, secret d’un client Keycloak) déclare les champs à sceller dans son client :
@@ -694,11 +692,10 @@ interface ClientDownload {
 }
 ```
 
-`client(id).download(path, { name, query, temporary, maxSize, prefix, … })` écrit la réponse en flux dans les fichiers du module (2 Go au plus), avec son SHA-256, sans passer par la mémoire de la fonction ; le fichier n’apparaît qu’une fois complet. `name` omis : le nom donné par le service (`Content-Disposition`), sinon le dernier segment du chemin. Un statut d’erreur ne laisse aucun fichier : `file` vaut `null` et `body` porte la réponse. Une transmission muette plus de deux minutes est abandonnée. La fonction rend `file.id` à la page, qui l’affiche (`DocumentViewer`), l’ouvre (`files.open`) ou l’enregistre (`files.export`).
+`client(id).download(path, { name, query, temporary, maxSize, … })` écrit la réponse en flux dans les fichiers du module (2 Go au plus), avec son SHA-256, sans passer par la mémoire de la fonction ; le fichier n’apparaît qu’une fois complet. `name` omis : le nom donné par le service (`Content-Disposition`), sinon le dernier segment du chemin. Un statut d’erreur ne laisse aucun fichier : `file` vaut `null` et `body` porte la réponse. Une transmission muette plus de deux minutes est abandonnée. La fonction rend `file.id` à la page, qui l’affiche (`DocumentViewer`), l’ouvre (`files.open`) ou l’enregistre (`files.export`).
 
 - `temporary: true` : les octets vont dans un fichier temporaire de l’espace, pas dans les fichiers du module. `temporary.path` est son chemin absolu : un script le déplace où il en a besoin (un dossier de travail). Un fichier temporaire non déplacé est retiré après un jour.
 - `maxSize` : taille maximale en octets. Au-delà, le téléchargement échoue (« Fichier trop gros ») et ne laisse aucun fichier.
-- `prefix` : compte à adresse secrète (`secretUrl`), préfixe déclaré par `downloadPrefixes` (section 6).
 - Une redirection vers un hôte de `redirectHosts` du client est suivie, sans l’authentification (section 6). Un fichier servi par un **autre hôte** que le service (images sur un stockage, son sur un CDN) se joint par un client sans compte de cet hôte (`"auth": { "type": "none" }`), jamais par le réseau du script.
 
 ```ts
@@ -999,7 +996,7 @@ Le micro est unique et réservé aux pages et panneaux. La première fois, l’u
 import { client, files, voice } from "@alfred/sdk";
 
 export default async function lireVocal({ chemin }: { chemin: string }) {
-  const recu = await client("telegram").download(chemin, { prefix: "/file", name: "vocal.ogg", maxSize: 10_000_000 });
+  const recu = await client("messagerie").download(chemin, { name: "vocal.ogg", maxSize: 10_000_000 });
   if (!recu.file) throw new Error("Le service n’a pas rendu le vocal.");
   try {
     return await voice.transcribe(recu.file.id);

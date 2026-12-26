@@ -90,10 +90,6 @@ pub struct Auth {
     pub token_url: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub scopes: Vec<String>,
-    /// `secretUrl` : préfixes permis devant le chemin de l’adresse secrète, pour un téléchargement seulement. Telegram
-    /// répond sous `/bot<clé>` et sert ses fichiers sous `/file/bot<clé>` : `["/file"]`. L’hôte ne change jamais.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub download_prefixes: Vec<String>,
     /// `session` : requête de connexion qui rend le jeton.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub login: Option<SessionLogin>,
@@ -386,17 +382,6 @@ fn clean_headers(headers: &mut BTreeMap<String, String>) {
         .collect();
 }
 
-/// Préfixe de `downloadPrefixes` : des segments simples (`/file`, `/v2/media`), rien d’encodé ni de relatif.
-fn valid_download_prefix(prefix: &str) -> bool {
-    prefix.len() <= 200
-        && prefix.strip_prefix('/').is_some_and(|rest| {
-            rest.split('/').all(|segment| {
-                !matches!(segment, "" | "." | "..")
-                    && segment.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '~'))
-            })
-        })
-}
-
 impl Auth {
     /// Retire les espaces et les champs sans objet pour le type d’authentification : le fichier reste lisible et
     /// ne garde pas, par exemple, l’en-tête d’une ancienne clé d’API.
@@ -430,14 +415,6 @@ impl Auth {
         if self.kind == AuthKind::None {
             self.secret = None;
         }
-        let mut prefixes: Vec<String> = Vec::new();
-        for prefix in self.download_prefixes.drain(..).filter(|_| self.kind == AuthKind::SecretUrl) {
-            let prefix = prefix.trim().trim_end_matches('/').to_string();
-            if !prefix.is_empty() && !prefixes.contains(&prefix) {
-                prefixes.push(prefix);
-            }
-        }
-        self.download_prefixes = prefixes;
         if self.kind == AuthKind::Session {
             crate::sessions::normalize(self);
         } else {
@@ -474,13 +451,6 @@ impl Auth {
             }
             AuthKind::Session => crate::sessions::validate(self)?,
             _ => {}
-        }
-        for prefix in &self.download_prefixes {
-            if !valid_download_prefix(prefix) {
-                return Err(AppError::new(format!(
-                    "Préfixe de téléchargement invalide : « {prefix} ». Il commence par « / » (`/file`), sans adresse, sans paramètre ni « .. »."
-                )));
-            }
         }
         if self.kind.uses_token_endpoint() {
             let url =
@@ -1063,7 +1033,7 @@ fn resolve(space: &Space, module: &str, name: &str) -> AppResult<ClientDef> {
 
 /// Champs de l’empreinte : tout ce qui décide où part le secret et ce qu’il permet d’obtenir. Chaque valeur est un
 /// texte ou `null`, pour pouvoir montrer l’avant et l’après à l’utilisateur.
-const TRUST_FIELDS: [(&str, &str); 16] = [
+const TRUST_FIELDS: [(&str, &str); 15] = [
     ("authType", crate::i18n::fr("Authentification")),
     ("secret", crate::i18n::fr("Entrée du coffre")),
     ("baseUrl", crate::i18n::fr("Adresse de base")),
@@ -1079,11 +1049,7 @@ const TRUST_FIELDS: [(&str, &str); 16] = [
     ("login", crate::i18n::fr("Connexion")),
     ("sealed", crate::i18n::fr("Champs scellés")),
     ("redirectHosts", crate::i18n::fr("Redirections suivies vers")),
-    (DOWNLOAD_PREFIXES, crate::i18n::fr("Téléchargements permis sous")),
 ];
-
-/// Champ de l’empreinte qui porte `Auth::download_prefixes`.
-const DOWNLOAD_PREFIXES: &str = "downloadPrefixes";
 
 /// Forme canonique d’une adresse : deux écritures de la même adresse donnent la même empreinte. Pour l’adresse de
 /// base, seuls l’origine et le préfixe de chemin comptent.
@@ -1143,9 +1109,6 @@ pub fn fingerprint(client: &Client) -> Value {
     }
     if !client.redirect_hosts.is_empty() {
         print["redirectHosts"] = json!(client.redirect_hosts.join(", "));
-    }
-    if !auth.download_prefixes.is_empty() {
-        print[DOWNLOAD_PREFIXES] = json!(auth.download_prefixes.join(", "));
     }
     print
 }
@@ -1249,34 +1212,13 @@ fn forget_tests(state: &AppState, space: &Space, id: &str) -> AppResult<()> {
 
 /// Refuse d’utiliser le secret d’un client que l’utilisateur n’a pas validé dans son état actuel. À appeler avant
 /// tout envoi : requête d’une page, test, demande ou rafraîchissement de jeton, départ d’une connexion.
-///
-/// Un préfixe de téléchargement ajouté au client ne coupe pas le reste du compte : seul le téléchargement qui s’en sert
-/// attend la validation (`ensure_trusted_prefixes`).
 pub fn ensure_trusted(state: &AppState, client: &Client) -> AppResult<()> {
-    ensure_trusted_for(state, client, false)
-}
-
-/// Comme [`ensure_trusted`], préfixes de téléchargement compris.
-fn ensure_trusted_prefixes(state: &AppState, client: &Client) -> AppResult<()> {
-    ensure_trusted_for(state, client, true)
-}
-
-fn ensure_trusted_for(state: &AppState, client: &Client, prefixes: bool) -> AppResult<()> {
     // Sans secret à injecter, il n’y a rien à détourner.
     if client.auth.kind == AuthKind::None {
         return Ok(());
     }
     let space = state.space()?;
-    let compared = |mut print: Value| {
-        if !prefixes {
-            if let Some(fields) = print.as_object_mut() {
-                fields.remove(DOWNLOAD_PREFIXES);
-            }
-        }
-        print
-    };
-    let stored = trusted_fingerprint(state, &space, &client.trust_key())?.map(compared);
-    if stored == Some(compared(fingerprint(client))) {
+    if trusted_fingerprint(state, &space, &client.trust_key())?.as_ref() == Some(&fingerprint(client)) {
         return Ok(());
     }
     Err(AppError::new(format!(
@@ -1753,8 +1695,6 @@ pub(crate) struct Call {
     /// Module de la fonction et accord explicite (`sealed: true`) pour que les références de secret du corps soient
     /// remplacées par leurs valeurs (voir `secret_refs`). Par défaut : aucune référence acceptée.
     pub sealed: crate::secret_refs::SealedUse,
-    /// Préfixe de `Auth::download_prefixes` demandé par un téléchargement : l’adresse secrète est lue sous lui.
-    pub prefix: Option<String>,
 }
 
 /// Forme sous laquelle la réponse est rendue à la fonction.
@@ -2030,15 +1970,6 @@ pub(crate) async fn send(state: &Arc<AppState>, client: &Client, call: &Call, pr
     client.validate()?;
     refuse_tool_account(client)?;
     ensure_trusted(state, client)?;
-    if let Some(prefix) = &call.prefix {
-        if !client.auth.download_prefixes.contains(prefix) {
-            return Err(AppError::new(format!(
-                "Le préfixe « {prefix} » n’est pas déclaré par le client « {} » : l’ajouter à `downloadPrefixes` de sa méthode `secretUrl`.",
-                client.label
-            )));
-        }
-        ensure_trusted_prefixes(state, client)?;
-    }
     // Références de secret : jamais dans l’adresse ni les en-têtes ; un chemin scellé ne se lit que par une requête
     // ordinaire, dont `perform` scelle la réponse (un téléchargement, un flux, un WebSocket ou une réponse en base64
     // livreraient les valeurs en clair).
@@ -2098,13 +2029,7 @@ pub(crate) async fn send(state: &Arc<AppState>, client: &Client, call: &Call, pr
     let http = shared_http(client.insecure_tls, profile)?;
     let mut stale: Option<String> = None;
     loop {
-        let mut credential = credential(state, client, stale.as_deref()).await?;
-        if let (Some(prefix), Some(base)) = (&call.prefix, &credential.base) {
-            let base = crate::sessions::prefixed(base, prefix)?;
-            // L’adresse sous le préfixe porte le même secret : masquée comme l’autre.
-            credential.secrets.extend(crate::sessions::url_secrets(&base));
-            credential.base = Some(base);
-        }
+        let credential = credential(state, client, stale.as_deref()).await?;
         // `secretUrl` : l’adresse complète vient du trousseau ; le chemin y reste borné de la même façon.
         let mut target = match &credential.base {
             // La query de l’adresse secrète (souvent le jeton) est gardée devant celle de la requête.
@@ -2142,11 +2067,7 @@ pub(crate) async fn send(state: &Arc<AppState>, client: &Client, call: &Call, pr
         }
         let mut secrets = credential.secrets;
         secrets.extend(placed.iter().cloned());
-        // Un téléchargement sous un préfixe reste chez le service, même si le client suit d’autres redirections.
-        let response = match call.prefix {
-            Some(_) => response,
-            None => follow_redirects(&http, client, &call.method, response, &secrets).await?,
-        };
+        let response = follow_redirects(&http, client, &call.method, response, &secrets).await?;
         return Ok(Sent { response, secrets });
     }
 }
@@ -2310,8 +2231,7 @@ pub(crate) fn journal(
     (status, outcome): (Option<u64>, String),
 ) {
     let duration = started.elapsed().as_millis() as u64;
-    let path = format!("{}{}", call.prefix.as_deref().unwrap_or_default(), call.path.split('?').next().unwrap_or_default());
-    let path: String = path.chars().take(200).collect();
+    let path: String = call.path.split('?').next().unwrap_or_default().chars().take(200).collect();
     let path = if path.is_empty() { "/".to_string() } else { path };
     let verb = if call.handshake.is_some() { "WS" } else { call.method.as_str() };
     // À la lecture, chaque côté de « → » se traduit (`i18n`) : la requête reste telle quelle, son résultat change.
@@ -2485,7 +2405,6 @@ pub(crate) async fn grant_call(state: &Arc<AppState>, args: &Value, method: Opti
             module: subject.module.clone(),
             substitute: opt_arg::<bool>(args, "sealed")?.unwrap_or(false),
         },
-        prefix: None,
     };
     let requester = (subject.kind.as_str(), subject.reference.as_str());
     let started = Instant::now();
@@ -3318,7 +3237,6 @@ async fn test_client(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         response_type: ResponseType::Auto,
         handshake: None,
         sealed: Default::default(),
-        prefix: None,
     };
     let started = Instant::now();
     let result = perform(state, &client, &call).await;
@@ -3347,7 +3265,6 @@ pub async fn sample(state: &Arc<AppState>, id: &str, path: &str) -> AppResult<Va
         response_type: ResponseType::Auto,
         handshake: None,
         sealed: Default::default(),
-        prefix: None,
     };
     let started = Instant::now();
     let result = perform(state, &client, &call).await;

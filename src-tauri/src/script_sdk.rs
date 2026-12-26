@@ -98,7 +98,7 @@ const METHODS: &[(&str, &str, &[&str])] = &[
         "frame.clients.download",
         &[
             "client", "instance", "method", "path", "query", "headers", "body", "form", "multipart", "file", "name",
-            "temporary", "maxSize", "prefix",
+            "temporary", "maxSize",
         ],
     ),
     (

@@ -335,11 +335,10 @@ async fn set_enabled(state: &Arc<AppState>, enabled: bool) -> AppResult<Value> {
     status(state)
 }
 
-/// Bloque ou permet la dictée, et active ou non la lecture des notifications, sans recharger le moteur. Bloquer la
-/// dictée ferme le micro s’il est ouvert, sans rien transcrire.
+/// Bloque ou permet la dictée et règle ce qui se lit, sans recharger le moteur. Bloquer la dictée ferme le micro
+/// s’il est ouvert, sans rien transcrire.
 async fn set_preferences(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let dictation: Option<bool> = crate::error::opt_arg(args, "dictation")?;
-    let read_notifications: Option<bool> = crate::error::opt_arg(args, "readNotifications")?;
     let pause_send_ms: Option<u64> = crate::error::opt_arg(args, "pauseSendMs")?;
     let read_pill_typed: Option<bool> = crate::error::opt_arg(args, "readPillTyped")?;
     let mut config = load_config(state)?;
@@ -351,9 +350,6 @@ async fn set_preferences(state: &Arc<AppState>, args: &Value) -> AppResult<Value
     }
     if let Some(dictation) = dictation {
         config.dictation = dictation;
-    }
-    if let Some(read_notifications) = read_notifications {
-        config.read_notifications = read_notifications;
     }
     app_db::set_setting(&*lock_db(state)?, SETTING, &serde_json::to_value(config)?)?;
     if dictation == Some(false) && owner().is_some() {
@@ -767,7 +763,6 @@ fn status(state: &AppState) -> AppResult<Value> {
         "readPillTyped": config.read_pill_typed,
         "enabled": config.enabled,
         "dictation": config.dictation,
-        "readNotifications": config.read_notifications,
         "pauseSendMs": config.pause_send_ms,
         "qwenInstalled": config.qwen_talker.is_some(),
         "qwenDownload": speech_model::progress(),
@@ -1130,13 +1125,12 @@ mod tests {
         let status = handle(
             &state,
             "voice.preferences.set",
-            &json!({ "dictation": false, "readNotifications": true }),
+            &json!({ "dictation": false }),
         )
         .await
         .unwrap()
         .unwrap();
         assert_eq!(status["dictation"], false);
-        assert_eq!(status["readNotifications"], true);
         assert_eq!(
             status["enabled"], true,
             "la voix reste active pour la lecture"
@@ -1161,7 +1155,6 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(stored["dictation"], false);
-        assert_eq!(stored["readNotifications"], true);
     }
 
     #[tokio::test(flavor = "multi_thread")]

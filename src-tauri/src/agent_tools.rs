@@ -1509,7 +1509,6 @@ fn auth_properties(with_secret: bool) -> Value {
         "authorizationUrl": { "type": "string", "description": "oauth2 : page d’autorisation." },
         "tokenUrl": { "type": "string", "description": "oauth2, clientCredentials : serveur de jetons." },
         "scopes": { "type": "array", "items": { "type": "string" } },
-        "downloadPrefixes": { "type": "array", "items": { "type": "string" }, "description": "secretUrl : préfixes permis devant l’adresse secrète, sur le même hôte, pour `client(id).download(path, { prefix })` seulement (Telegram sert ses fichiers sous /file/bot<clé> : [\"/file\"])." },
         "login": {
             "type": "object",
             "description": "session : requête de connexion. `{username}`, `{password}` et les paramètres du compte y sont remplacés par Alfred, jamais ailleurs.",

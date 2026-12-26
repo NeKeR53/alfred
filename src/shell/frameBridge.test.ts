@@ -313,7 +313,6 @@ describe("réunions", () => {
       name: "vocal.ogg",
       temporary: true,
       maxSize: 10,
-      prefix: "/file",
       cache: 60,
       subject: forged,
     });
@@ -329,7 +328,6 @@ describe("réunions", () => {
           name: "vocal.ogg",
           temporary: true,
           maxSize: 10,
-          prefix: "/file",
         },
       ],
       ["frame.voice.transcribe", { subject: own, id: "f_1", holder: "page:notes/liste" }],

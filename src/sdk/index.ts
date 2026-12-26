@@ -1308,11 +1308,6 @@ export type ClientDownloadRequest = ClientTransferRequest & {
   temporary?: boolean;
   /** Taille au-delà de laquelle le téléchargement est abandonné, en octets (2 Go au plus). */
   maxSize?: number;
-  /**
-   * Compte à adresse secrète (`secretUrl`) : préfixe placé devant elle, sur le même hôte. Il est déclaré dans
-   * `downloadPrefixes` de la méthode du client (Telegram sert ses fichiers sous `/file/bot<clé>/…` : `"/file"`).
-   */
-  prefix?: string;
 };
 
 /** Fichier temporaire d’un téléchargement `temporary: true`. */
