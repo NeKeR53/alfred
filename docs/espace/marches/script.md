@@ -9,7 +9,7 @@ Un script TypeScript enchaîne skills, modules et commandes d’Alfred. Il n’a
 2. Écris le corps d’une fonction asynchrone : `await`, `return` et `console.log` permis ; ni `import`, ni disque, ni réseau direct. Ce qui change se lit dans `input`. Première ligne : `// ce qu’il fait, et son input`.
 3. Écris-le, avec l’outil de fichiers de ton harnais, dans ton carnet : `.alfred/agents/<toi>/carnet/scripts/<nom>.ts`. Un essai jetable : `.alfred/tmp/essai.ts`, puis `alfred run .alfred/tmp/essai.ts`.
 4. Essaie-le : `alfred run scripts/<nom>.ts --input '{"jours": 7}'` rend `result`, `logs` et `calls`. Relance-le : un élément déjà annoncé ne revient pas.
-5. Il doit partir seul : `alfred create_automation --json "@<fichier>"`, comme dans l’exemple. Autres déclencheurs : `alfred guide automatiser`.
+5. Il doit partir seul : `alfred create_automation --json "@<fichier>"`, comme dans l’exemple. S’il faut un agent pour juger ou rédiger, le script le lance par `return { why, launch }`. Autres déclencheurs : `alfred guide automatiser`.
 
 ## Ce que `api` offre
 
@@ -24,7 +24,7 @@ Un script TypeScript enchaîne skills, modules et commandes d’Alfred. Il n’a
 - `<script>` est le nom du **script** : `scripts/suivre.py` → `api.skills.suivre([…])`, ou `api.skills.<skill>(["suivre", …])`. Avec un tiret : `api.skills["lire-mails"]`. Un paquet Python ou un programme installé garde son nom : `api.skills.gog`.
 - Skill et programme ne lèvent rien : un `code` non nul est une erreur, lis `stderr`. Module et commande `alfred` lèvent leur erreur.
 - Commandes utiles : `notify({ title, body, show })` prévient ; `ask_user({ question, show: { label, fields, body } })` montre en grand ou demande, sans attendre ; `notebook_read({ path })` rend `{ content }` ; `notebook_write({ path, text })` ; `transcribe_audio({ path, textOnly: true })` rend `{ text }` ; `read_document({ path })` rend `{ text }` ; `tell_agent({ agent, text })` écrit à un autre agent.
-- Limites : 60 s en tout, 20 000 caractères rendus. Des appels indépendants partent ensemble : `Promise.all`.
+- Limites : 60 s en tout, 20 000 caractères montrés par `alfred run` (une automatisation reçoit la sortie entière). Des appels indépendants partent ensemble : `Promise.all`.
 
 **Clé d’un skill.** Le script nomme une clé du coffre, sans la voir : `await api.skills.envoyer([texte], { secrets: { TELEGRAM_TOKEN: "telegram" } })`. À gauche la variable que lit le script du skill, à droite le nom de la clé. Elle n’entre que dans les commandes de son skill : ni `api.run`, ni ton terminal, ni un autre skill. `alfred api` liste tes clés. Il en manque une : `alfred vault_store --json '{"id":"telegram","label":"Bot Telegram","kind":"token","skill":"telegram"}'`, puis l’utilisateur la colle dans Réglages › Comptes. Ne la demande jamais dans la conversation.
 

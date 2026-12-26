@@ -1,40 +1,40 @@
 # Faire tourner une action toute seule
 Quand : « tous les matins », « chaque heure », « quand X arrive », « préviens-moi si… », « lance ceci quand un service appelle ».
 
-L’action : un script gardé, une fonction qui existe, une capacité d’Alfred ou un agent. Sans page, pas de module (AGENTS.md, section 2).
+Une automatisation lance un **script**, jamais un agent. Le script cherche le cas avéré et donne à l’agent ce qu’il a trouvé ; il n’appelle jamais l’agent pour aller voir.
 
 ## Étapes
 
-1. Choisis le déclencheur, `trigger` :
-   - à heure fixe → `{"kind": "cron", "cron": "0 8 * * 1-5"}` (heure locale) ;
-   - quand un état partagé change (nouveau ticket) → `{"kind": "state", "state": "<module>/<état>"}` ;
-   - appel d’un service ou d’un programme → `{"kind": "webhook"}` ;
-   - écoute d’un service qui garde la connexion ouverte (attente longue) → `{"kind": "continuous"}` : l’action repart dès qu’elle finit. Le script attend 50 s au plus et rend `{ idle: true }` s’il n’a rien reçu : rien ne s’écrit. Il confie le reste par `tell_agent`. Un relevé ordinaire reste au `cron` ;
-   - relevé qui ne sert qu’à la page d’un module → `alfred declare_schedule`.
-2. Choisis l’action, `action` : des étapes dans l’ordre, `{"kind": "steps", "steps": […]}`. Une étape a une seule de ces clés :
-   - `"function": "scripts/<nom>.ts"` ou `"<module>/<fonction>"`, avec `input` ;
-   - `"capability"` : `shell.notify` (`title`, `description`, `show`), `ai.decide` (`text`, `question` ; rend `answer`), `ai.oneShot` (`instruction`, `context`) ;
-   - `"agent": {"id": "<agent>", "instruction": "…"}`, en dernière étape : pour juger ou rédiger.
-3. Relie les étapes : `"$prev.total"` lit la sortie de l’étape d’avant, `"$steps.1.total"` celle de la première. La référence est **tout** le texte (`"Il y a $prev.total notes"` ne marche pas) : la fonction compose le message et le rend. `"when": "$prev.total > 0"` : l’étape ne part que si.
-4. `alfred create_automation --json "@<fichier>"` : active tout de suite, rien à valider.
-5. Compte rendu : ce qui part, quand, et « quand je suis ouvert » (fermé, rien ne tourne).
+1. `trigger` : `{"kind": "cron", "cron": "0 8 * * 1-5"}` (heure locale) ; `{"kind": "state", "state": "<module>/<état>"}` ; `{"kind": "webhook"}` ; `{"kind": "continuous"}` (service à attente longue : 50 s au plus, `{ idle: true }` si rien). Pour la seule page d’un module : `alfred declare_schedule`.
+2. Écris le script (`alfred guide script`). Il répond :
+   - rien : `return { why: "Aucun nouveau mail." };`
+   - un cas à juger ou rédiger : `return { why: "3 nouveaux mails.", launch: { agent: "mails", instruction: "…", context: { mails }, maxMinutes: 15 } };`
+   `agent` omis : toi. L’agent ne reçoit que `context`. Rien à juger : pas de `launch`, le script prévient ou montre.
+3. Essaie : `alfred run scripts/<nom>.ts`. Lis `result`. À l’essai, aucun agent ne part.
+4. `alfred create_automation --json "@<fichier>"`, avec `"action": {"kind": "script", "function": "scripts/<nom>.ts"}`. `scripts/…` est ton carnet ; celui d’un autre agent : `<agent>/scripts/<nom>.ts`.
+5. Compte rendu : ce qui part, dans quel cas l’agent part, et « quand je suis ouvert » (fermé, rien ne tourne).
 
-## Exemple complet
+Ne pas repasser, ne pas perdre : le script lit les identifiants traités ; l’agent lancé les marque quand il a fini. S’il échoue, ils reviennent.
 
-« Préviens-moi chaque matin à 8 h s’il y a des notes urgentes. » La fonction `memo/resumer-urgentes` lit la base et rend `{ total, message }` : `return { total, message: total + " notes urgentes" }`.
+## Exemple complet : des mails
 
-`.alfred/tmp/rappel.json` :
+Dans `.alfred/agents/mails/carnet/scripts/nouveaux-mails.ts` :
 
-```json
-{"name": "Rappel des notes urgentes", "trigger": {"kind": "cron", "cron": "0 8 * * 1-5"},
- "action": {"kind": "steps", "steps": [
-   {"function": "memo/resumer-urgentes", "input": {}},
-   {"capability": "shell.notify", "when": "$prev.total > 0", "input": {"title": "Notes urgentes", "description": "$prev.message"}}]}}
+```js
+const suivi = "mails-traites.md";
+const { notes } = await api.alfred.notebook_read();
+const lu = notes.some((n) => n.path === suivi) ? (await api.alfred.notebook_read({ path: suivi })).content : "";
+const releve = await api.skills.outlook(["list", "--json"]);
+if (releve.code !== 0) throw new Error(releve.stderr);
+const mails = releve.json.filter((m) => !lu.split("\n").includes(m.id)).slice(0, 20);
+if (mails.length === 0) return { why: "Aucun nouveau mail." };
+const instruction = "Prépare un brouillon pour chaque mail joint qui attend une réponse. N’envoie rien. Après chacun, ajoute son id sur une ligne à ta note mails-traites.md (notebook_write, append).";
+return { why: `${mails.length} nouveaux mails.`, launch: { agent: "mails", instruction, context: { mails } } };
 ```
 
-```
-alfred create_automation --json "@.alfred/tmp/rappel.json"
-```
+`{"name": "Brouillons", "trigger": {"kind": "cron", "cron": "*/10 * * * *"}, "owner": "mails", "action": {"kind": "script", "function": "mails/scripts/nouveaux-mails.ts"}}`
+
+Disque : `return libre < input.seuil ? { why: "Disque plein.", launch: { instruction: "…", context: { libre } } } : { why: "Rien à faire." };`, avec le seuil de l’utilisateur.
 
 ## Relève puis montre
 
@@ -68,16 +68,8 @@ Essaie-le (`alfred run scripts/mails-de-paul.ts --input @entree.json`), puis : `
 
 Adresses et date : dans `fields`. Un mail, un ticket ne se montre qu’une fois : retiens les identifiants montrés, jamais une durée. Un bilan : à chaque passage.
 
-## Tâche qui juge ou rédige
-
-« À chaque mail reçu, prépare-moi un brouillon. » L’agent du service où l’on écrit en répond (ici, Mails).
-
-1. L’agent du domaine : `alfred guide agent`.
-2. Déclencheur `state` si le module publie un état, sinon `cron` toutes les 10 à 15 minutes. Dernière étape `agent` ; `owner` : cet agent.
-3. Demande seulement ce qui change le résultat (quel compte, « il envoie seul, ou il demande avant ? »).
-
 ## Pour aller plus loin
 
 - Ce qu’un script peut appeler : `alfred guide script`.
-- Conditions, question à l’utilisateur (`ask`), webhook : `docs/alfred/guides/fonction.md`, « Automatisation ».
+- Étapes, conditions, question à l’utilisateur (`ask`), webhook : `docs/alfred/guides/fonction.md`, « Automatisation ».
 - État de tes automatisations : `alfred list_automations`.

@@ -1428,7 +1428,8 @@ try {
   const { default: code } = await import(file);
   say({ result: { output: (await code(api, input)) ?? null, logs: [] } });
 } catch (error) { say({ result: { logs: [], error: { message: error.message } } }); }
-process.exit(0);
+// Sortir après que tout est écrit : un tube coupe sinon à 64 Ko.
+process.stdout.write("", () => process.exit(0));
 "#;
 
     /// Répond aux demandes « agent:code » de `state` jusqu’à la fin du test.

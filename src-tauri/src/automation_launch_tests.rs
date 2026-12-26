@@ -404,6 +404,32 @@ async fn a_conversion_keeps_the_id_the_trigger_the_owner_the_settings_and_the_hi
     assert_eq!(agent_requests(&asked).len(), 1);
 }
 
+/// Alfred convertit l’automatisation d’un autre agent avec un script gardé chez lui (`<agent>/scripts/…`). Le `context`,
+/// plus long que ce qu’`alfred run` montre (20 000 caractères), arrive entier à l’agent.
+#[tokio::test(flavor = "multi_thread")]
+async fn alfred_converts_with_the_kept_script_of_another_agent_and_a_long_context_arrives_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, _space) = setup(dir.path());
+    courrier(&state);
+    crate::code_mode::testing::host(&state);
+    let asked = simulated_ui(&state);
+    old_forms(&state);
+    crate::agent_roster::bind(&state, "c-courrier", "courrier").unwrap();
+    let code = "return { why: \"Un.\", launch: { agent: \"courrier\", instruction: \"Résume.\", context: { texte: \"é\".repeat(50000) } } };";
+    let kept = json!({ "path": "scripts/releve-gmail.ts", "text": code });
+    crate::agent_tools::run_tool(&state, "c-courrier", "notebook_write", &kept).await.unwrap();
+
+    let action = json!({ "kind": "script", "function": "courrier/scripts/releve-gmail.ts" });
+    let converted = crate::agent_tools::run_tool(&state, "c-alfred", "create_automation", &json!({ "id": "releve", "action": action })).await.unwrap();
+    assert_eq!(converted["status"], "active", "{converted}");
+    let ran = run_now(&state, "releve").await;
+    assert_eq!(ran["ok"], true, "{ran}");
+    assert_eq!(agent_requests(&asked)[0]["context"], json!({ "texte": "é".repeat(50_000) }));
+    let listed = call(&state, "automations.list", Value::Null).await.unwrap();
+    let line = listed["automations"].as_array().unwrap().iter().find(|line| line["id"] == "releve").unwrap();
+    assert_eq!(line["owner"], "courrier", "{line}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn saving_refuses_a_direct_agent_and_a_model_call_first() {
     let dir = tempfile::tempdir().unwrap();

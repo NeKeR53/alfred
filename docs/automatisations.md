@@ -573,7 +573,9 @@ le script, puis un appel avec le même `id` :
 { "id": "releve-gmail-et-agenda", "action": { "kind": "script", "function": "scripts/releve-gmail.ts", "input": {} } }
 ```
 
-(ou `{ "kind": "steps", "steps": [ … ] }`, la dernière étape rendant `launch`). Ne redonner **ni** `name`, **ni**
+(ou `{ "kind": "steps", "steps": [ … ] }`, la dernière étape rendant `launch`). `scripts/x.ts` désigne le carnet de
+**celui qui appelle**. Pour convertir l’automatisation d’un autre agent avec un script rangé chez lui, écrire
+`<agent>/scripts/x.ts` (ex. `courrier/scripts/releve-gmail.ts`). Ne redonner **ni** `name`, **ni**
 `trigger`, **ni** `owner`, **ni** `supervision` : ils restent, comme le secret du webhook, la pause, le Journal, les
 comptes rendus et la dernière conversation. L’ancien responsable est gardé. Seul cas à part : si
 `supervision.exceptionIf` lit un `$steps.N` qui n’existe plus, donner aussi `supervision`.

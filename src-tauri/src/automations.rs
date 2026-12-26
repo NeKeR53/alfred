@@ -2939,7 +2939,7 @@ pub fn agent_list(state: &AppState) -> AppResult<Value> {
             .map(|automation| {
                 let (status, problem) = status_of(state, &space, automation);
                 let hint = launch::legacy_reason(automation).map(|_| {
-                    format!("À convertir par `create_automation` avec `id` « {} » : action `script` (ou `steps` de fonctions). La consigne et l’agent de `action` passent dans `launch` : {}. Ne redonne ni `trigger`, ni `name`, ni `supervision` : ils restent.", automation.id, launch::FORM)
+                    format!("À convertir par `create_automation` avec `id` « {} » : action `script` (ou `steps` de fonctions). La consigne et l’agent de `action` passent dans `launch` : {}. Ne redonne ni `trigger`, ni `name`, ni `supervision` : ils restent. `scripts/x.ts` désigne ton carnet ; le script d’un autre agent : `<agent>/scripts/x.ts`.", automation.id, launch::FORM)
                 });
                 json!({
                     "id": automation.id,
