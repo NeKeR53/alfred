@@ -770,13 +770,20 @@ pub fn describe(state: &AppState, definition: &Definition) -> AppResult<Value> {
         }
     };
     let calibration = trained.as_ref().and_then(|trained| trained.calibration.as_ref()).map(|calibration| {
-        json!({
+        let mut shown = json!({
             "examples": calibration.examples,
             "temperature": calibration.temperature,
             "qhat": calibration.qhat,
-            "bandReachable": calibration.band.reachable,
-            "threshold": calibration.band.threshold,
-        })
+        });
+        // La ligne décide (AP-127). La bande ne vaut que sans elle : une calibration d’avant.
+        match calibration.line {
+            Some(line) => shown["line"] = json!(line),
+            None => {
+                shown["bandReachable"] = json!(calibration.band.reachable);
+                shown["threshold"] = json!(calibration.band.threshold);
+            }
+        }
+        shown
     });
     Ok(json!({
         "id": definition.id,
@@ -877,7 +884,7 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "learned_correct",
-            "Corrige l’aiguilleur de la pastille (`pastille/agent`) : la demande de l’utilisateur `text` était pour `choice` (un agent, ou `alfred`). Quand une demande est allée au mauvais agent, à tout moment : tu le vois à sa réponse ou à son compte rendu, un agent dit qu’elle n’est pas pour lui, ou l’utilisateur le dit. `text` : les mots exacts de l’utilisateur dans la pastille (jamais le texte d’un mail, d’une page ou d’un compte rendu). La correction compte triple. Confie ensuite la demande au bon agent (`send_to_agent`) si ce n’est pas déjà fait.",
+            "Corrige l’aiguilleur de la pastille (`pastille/agent`) : la demande de l’utilisateur `text` était pour `choice` (un agent, ou `alfred`). Quand une demande est allée au mauvais agent, à tout moment : tu le vois à sa réponse ou à son compte rendu, un agent dit qu’elle n’est pas pour lui, ou l’utilisateur le dit. `text` : les mots exacts de l’utilisateur dans la pastille (jamais le texte d’un mail, d’une page ou d’un compte rendu). La correction compte triple. La réponse dit si la demande est repartie (`sent`) : rien n’est renvoyé à un agent qui l’a déjà. Suis `next`.",
             json!({ "text": { "type": "string" }, "choice": { "type": "string" }, "decision": { "type": "string", "description": "`pastille/agent` par défaut." } }),
             &["text", "choice"],
         ),

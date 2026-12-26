@@ -150,9 +150,10 @@ async fn alfreds_choice_becomes_an_example_and_shadow_mode_measures_it() {
     let said = crate::pill::questions::Said { words: Some("Lis mes mails".into()), mockup: None };
     let send = crate::pill::send(&state, 1, None, "Lis mes mails".into(), None, vec![], said);
     let reply = json!({ "conversation": "c-alfred", "status": "done", "text": "C’est confié à Mails." });
-    let (_, seen) = tokio::join!(send, shell(&state, vec![reply], |request| {
+    let inside = state.clone();
+    let (_, seen) = tokio::join!(send, shell(&state, vec![reply], move |request| {
         // Pendant son tour, Alfred confie la demande à Mails (`send_to_agent`).
-        pastille::entrusted(request["conversation"].as_str().unwrap(), "mails");
+        confides(&inside, request["conversation"].as_str().unwrap(), "mails", None);
     }));
     assert_eq!(seen.len(), 1);
     let learned = examples(&state);
@@ -209,12 +210,13 @@ async fn a_sure_route_goes_straight_to_the_agent_and_a_refusal_comes_back_to_alf
         json!({ "conversation": "c-alfred", "status": "done", "text": "C’est confié à Agenda." }),
     ];
     let state_for_shell = state.clone();
+    let inside = state.clone();
     let (_, seen) = tokio::join!(send, shell(&state, replies, move |request| {
         if request["conversation"] == "agent:mails" {
             crate::agent_roster::bind(&state_for_shell, "c-mails", "mails").unwrap();
             pastille::reroute(&state_for_shell, "c-mails").unwrap();
         } else {
-            pastille::entrusted(request["conversation"].as_str().unwrap(), "agenda");
+            confides(&inside, request["conversation"].as_str().unwrap(), "agenda", None);
         }
     }));
     assert_eq!(seen.len(), 2);
@@ -285,7 +287,7 @@ async fn start_examples_route_from_the_first_day_and_alfred_writes_better_ones()
     // Alfred écrit les exemples de Mails d’après sa fiche ; sa consigne de pastille le lui demande.
     let missing = pastille::missing_examples(&state);
     assert_eq!(missing.len(), 2, "{missing:?}");
-    let asked = pastille::alfred_context(None, &missing).unwrap();
+    let asked = pastille::alfred_context(None, None, &missing).unwrap();
     assert!(asked["text"].as_str().unwrap().contains("alfred agent_examples --agent mails"), "{asked}");
     let written = json!({ "agent": "mails", "examples": ["Lis-moi mes nouveaux mails", "Réponds au mail de Claire", "Trie ma boîte mail", "Des mails de la banque ?", "Supprime les mails publicitaires", "Résume le mail de Paul", "Écris un mail à Léa", "Combien de mails non lus ?"] });
     crate::agent_roster::bind(&state, "c-agenda", "agenda").unwrap();
@@ -324,12 +326,13 @@ async fn a_returned_request_counts_as_one_correction() {
         json!({ "conversation": "c-alfred", "status": "done", "text": "C’est confié à Agenda." }),
     ];
     let shell_state = state.clone();
+    let inside = state.clone();
     tokio::join!(send, shell(&state, replies, move |request| {
         if request["conversation"] == "agent:mails" {
             crate::agent_roster::bind(&shell_state, "c-mails", "mails").unwrap();
             pastille::reroute(&shell_state, "c-mails").unwrap();
         } else {
-            pastille::entrusted(request["conversation"].as_str().unwrap(), "agenda");
+            confides(&inside, request["conversation"].as_str().unwrap(), "agenda", None);
         }
     }));
     let measures = store(&state, pastille::ID).unwrap().measures();
@@ -391,8 +394,9 @@ async fn the_journal_says_when_the_router_trains_or_has_no_model() {
         let said = crate::pill::questions::Said { words: Some(text.into()), mockup: None };
         let send = crate::pill::send(&state, 1, None, text.into(), None, vec![], said);
         let reply = json!({ "conversation": "c-alfred", "status": "done", "text": "C’est confié à Mails." });
-        let (_, seen) = tokio::join!(send, shell(&state, vec![reply], |request| {
-            pastille::entrusted(request["conversation"].as_str().unwrap(), "mails");
+        let inside = state.clone();
+        let (_, seen) = tokio::join!(send, shell(&state, vec![reply], move |request| {
+            confides(&inside, request["conversation"].as_str().unwrap(), "mails", None);
         }));
         let line = journal_of(&state).remove(0);
         assert_eq!(line["status"], status, "{line}");
@@ -532,8 +536,9 @@ async fn a_live_sentence_left_to_alfred_is_answered_and_learned() {
     let (state, _dir) = with_agents();
     let text = "Lis mes mails de jeudi";
     let reply = json!({ "conversation": "c-alfred", "status": "done", "text": "C’est confié à Mails." });
-    let (_, seen) = tokio::join!(said_live(&state, text), shell(&state, vec![reply], |request| {
-        pastille::entrusted(request["conversation"].as_str().unwrap(), "mails");
+    let inside = state.clone();
+    let (_, seen) = tokio::join!(said_live(&state, text), shell(&state, vec![reply], move |request| {
+        confides(&inside, request["conversation"].as_str().unwrap(), "mails", None);
     }));
     assert_eq!(seen[0]["pastille"], true, "{}", seen[0]);
     let line = journal_of(&state).remove(0);
@@ -551,7 +556,11 @@ async fn a_live_conversation_that_ends_early_still_learns() {
     let left = tokio::time::timeout(Duration::from_millis(600), said_live(&state, text)).await;
     assert!(left.is_err(), "personne n’a encore répondu");
     let reply = json!({ "conversation": "c-alfred", "status": "done", "text": "C’est confié à Mails." });
-    let seen = shell(&state, vec![reply], |request| pastille::entrusted(request["conversation"].as_str().unwrap(), "mails")).await;
+    let inside = state.clone();
+    let seen = shell(&state, vec![reply], move |request| {
+        confides(&inside, request["conversation"].as_str().unwrap(), "mails", None);
+    })
+    .await;
     assert_eq!(seen.len(), 1, "la demande était bien partie");
     let started = Instant::now();
     while examples(&state).is_empty() && started.elapsed() < Duration::from_secs(5) {
@@ -596,7 +605,7 @@ async fn a_live_sentence_returned_by_the_agent_goes_to_alfred() {
             crate::agent_roster::bind(&inside, "c-mails", "mails").unwrap();
             pastille::reroute(&inside, "c-mails").unwrap();
         } else {
-            pastille::entrusted(request["conversation"].as_str().unwrap(), "agenda");
+            confides(&inside, request["conversation"].as_str().unwrap(), "agenda", None);
         }
     })
     .await;
@@ -654,8 +663,8 @@ async fn a_follow_up_goes_to_the_agent_that_just_spoke_otherwise_to_alfred() {
 
     // Alfred la confie à un agent : ce choix dépend de l’échange, pas des mots. Rien ne s’en apprend.
     pastille::sent_to_alfred("c-suite", &routed.request, text, now_ms(), false);
-    pastille::entrusted("c-suite", "agenda");
-    pastille::alfred_finished(&state, "c-suite", "c-suite", true);
+    pastille::entrusted(&state, "c-suite", "agenda", None);
+    pastille::alfred_finished(&state, "c-suite", &routed.request, "c-suite", true);
     assert_eq!(examples(&state).len(), known);
 
     // Une vraie demande va à son agent, même si un autre vient de parler ; une question générale, à Alfred.
@@ -698,4 +707,224 @@ async fn the_order_of_the_examples_changes_nothing() {
     let ((head, calibration, _a), (other, same, _b)) = (taught(false), taught(true));
     assert!(head.is_some() && head == other);
     assert!(calibration.as_ref().is_some_and(|calibration| calibration.line.is_some()) && calibration == same);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// AP-141 : plusieurs demandes à la fois, corrections sans doublon, sujet en main.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Alfred confie par son vrai outil, avec ou sans l’identifiant de la demande.
+fn confides(state: &AppState, conversation: &str, agent: &str, request: Option<&str>) -> Value {
+    let mut args = json!({ "agent": agent, "mission": "Fais-le." });
+    if let Some(request) = request {
+        args["request"] = json!(request);
+    }
+    let sent = crate::agent_roster::send_to_agent(state, conversation, &args).unwrap();
+    crate::pill::activities::forget_delegation(conversation);
+    sent
+}
+
+/// Deux demandes prises par le même tour d’Alfred : `during` agit quand les deux attendent. Reçoit la conversation
+/// d’Alfred et les identifiants courts des deux demandes.
+async fn two_in_one_turn(state: &Arc<AppState>, first: &str, second: &str, during: impl Fn(&str, &[String])) {
+    let send = |text: &str| {
+        let said = crate::pill::questions::Said { words: Some(text.into()), mockup: None };
+        crate::pill::send(state, 1, None, text.into(), None, vec![], said)
+    };
+    let waiting = |count: usize| async move {
+        let started = Instant::now();
+        while state.waiting_ui(crate::pill::AGENT_REQUEST).len() < count && started.elapsed() < Duration::from_secs(10) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        state.waiting_ui(crate::pill::AGENT_REQUEST)
+    };
+    let later = async {
+        waiting(1).await;
+        send(second).await;
+    };
+    let shell = async {
+        let requests = waiting(2).await;
+        assert_eq!(requests.len(), 2, "les deux demandes sont chez Alfred");
+        let ids: Vec<String> = journal_of(state).iter().map(|line| line["id"].as_str().unwrap()[..8].to_string()).collect();
+        during(requests[0]["conversation"].as_str().unwrap(), &ids);
+        for request in &requests {
+            let reply = json!({ "conversation": request["conversation"], "status": "done", "text": "Vu." });
+            state.resolve_ui(request["requestId"].as_str().unwrap(), Ok(reply)).unwrap();
+        }
+    };
+    tokio::join!(send(first), later, shell);
+}
+
+fn learned_pairs(state: &AppState) -> Vec<(String, String)> {
+    let mut pairs: Vec<(String, String)> = examples(state).into_iter().map(|example| (example.text, example.label)).collect();
+    pairs.sort();
+    pairs
+}
+
+fn pair(text: &str, label: &str) -> (String, String) {
+    (text.to_string(), label.to_string())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_requests_in_one_turn_each_keep_their_own_choice() {
+    let (state, _dir) = with_agents();
+    two_in_one_turn(&state, "Range mes mails", "Raconte la suite du conte", |conversation, ids| {
+        confides(&state, conversation, "mails", Some(&ids[0]));
+    })
+    .await;
+    assert_eq!(learned_pairs(&state), [pair("Raconte la suite du conte", "alfred"), pair("Range mes mails", "mails")]);
+    let lines = journal_of(&state);
+    assert_eq!((lines[0]["choice"].as_str(), lines[1]["choice"].as_str()), (Some("mails"), Some("alfred")), "{lines:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mission_of_no_known_request_teaches_nothing() {
+    let (state, _dir) = with_agents();
+    two_in_one_turn(&state, "Vide la corbeille", "Raconte la suite du conte", |conversation, _| {
+        confides(&state, conversation, "mails", None);
+    })
+    .await;
+    assert_eq!(learned_pairs(&state), [], "on ne sait pas à quelle demande elle revient");
+    let lines = journal_of(&state);
+    assert_eq!((&lines[0]["choice"], &lines[1]["choice"]), (&Value::Null, &Value::Null), "{lines:?}");
+    // La mission est peut-être partie pour cette demande : une correction vers Mails ne la renvoie pas.
+    let done = pastille::correct_by_tool(&state, "c-alfred", &json!({ "text": "Vide la corbeille", "choice": "mails" })).unwrap();
+    assert_eq!((&done["learned"], &done["sent"]), (&json!(true), &json!(false)), "{done}");
+    assert!(done["next"].as_str().unwrap().contains("send_to_agent"), "{done}");
+    assert!(state.waiting_ui(crate::pill::AGENT_REQUEST).is_empty() && crate::pill::arrows::of("Vide la corbeille").is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_correction_does_not_send_again_what_alfred_already_confided() {
+    let (state, _dir) = with_agents();
+    let text = "Range mes mails de lundi";
+    let said = crate::pill::questions::Said { words: Some(text.into()), mockup: None };
+    let send = crate::pill::send(&state, 1, None, text.into(), None, vec![], said);
+    let reply = json!({ "conversation": "c-alfred", "status": "done", "text": "C’est confié à Mails." });
+    let inside = state.clone();
+    tokio::join!(send, shell(&state, vec![reply], move |request| {
+        confides(&inside, request["conversation"].as_str().unwrap(), "mails", None);
+    }));
+    assert_eq!(learned_pairs(&state), [pair(text, "mails")], "une seule demande : la mission est la sienne");
+    let done = pastille::correct_by_tool(&state, "c-alfred", &json!({ "text": text, "choice": "mails" })).unwrap();
+    assert_eq!((&done["learned"], &done["sent"]), (&json!(true), &json!(false)), "{done}");
+    assert!(done["next"].as_str().unwrap().contains("a déjà"), "{done}");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(state.waiting_ui(crate::pill::AGENT_REQUEST).is_empty(), "aucun second envoi");
+    assert!(crate::pill::arrows::of(text).is_empty(), "la flèche ne change pas");
+    assert_eq!(examples(&state)[0].source, Source::Correction, "la correction est apprise");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_correction_to_another_agent_sends_once() {
+    let (state, _dir) = with_agents();
+    teach(&state);
+    fit(&state, pastille::ID).unwrap();
+    let text = "Lis les mails de Basile";
+    sent_alone(&state, text).await;
+    let same = pastille::correct_by_tool(&state, "c-alfred", &json!({ "text": text, "choice": "mails" })).unwrap();
+    assert_eq!(same["sent"], false, "Mails l’a : {same}");
+    let done = pastille::correct_by_tool(&state, "c-alfred", &json!({ "text": text, "choice": "agenda" })).unwrap();
+    assert_eq!(done["sent"], true, "{done}");
+    let again = pastille::correct_by_tool(&state, "c-alfred", &json!({ "text": text, "choice": "agenda" })).unwrap();
+    assert_eq!((&again["learned"], &again["sent"]), (&json!(true), &json!(false)), "{again}");
+    let seen = shell(&state, vec![json!({ "conversation": "c-agenda", "status": "done", "text": "Fait." })], |_| {}).await;
+    assert_eq!(seen[0]["conversation"], "agent:agenda");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(state.waiting_ui(crate::pill::AGENT_REQUEST).is_empty(), "un seul envoi");
+    // Un renvoi note la flèche deux fois : tout de suite, puis au départ.
+    assert_eq!(crate::pill::arrows::of(text), [Some("mails".into()), Some("agenda".into()), Some("agenda".into())]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unknown_request_never_stops_the_mission() {
+    let (state, _dir) = with_agents();
+    let text = "Range mes mails de mercredi";
+    let said = crate::pill::questions::Said { words: Some(text.into()), mockup: None };
+    let send = crate::pill::send(&state, 1, None, text.into(), None, vec![], said);
+    let reply = json!({ "conversation": "c-alfred", "status": "done", "text": "C’est confié à Mails." });
+    let inside = state.clone();
+    let (_, seen) = tokio::join!(send, shell(&state, vec![reply], move |request| {
+        let sent = confides(&inside, request["conversation"].as_str().unwrap(), "mails", Some("inconnu0"));
+        assert!(sent["hint"].as_str().unwrap().contains("inconnu0"), "{sent}");
+    }));
+    let id = journal_of(&state)[0]["id"].as_str().unwrap()[..8].to_string();
+    assert!(seen[0]["contexts"].to_string().contains(&format!("--request {id}")), "Alfred reçoit l’identifiant : {}", seen[0]["contexts"]);
+    assert_eq!(learned_pairs(&state), [pair(text, "mails")]);
+}
+
+/// Une demande que Laya laisse à Alfred, et qu’il confie ou mène seul.
+async fn through_alfred(state: &Arc<AppState>, text: &str, agents: &[&str]) {
+    let said = crate::pill::questions::Said { words: Some(text.into()), mockup: None };
+    let send = crate::pill::send(state, 1, None, text.into(), None, vec![], said);
+    let reply = json!({ "conversation": "c-alfred", "status": "done", "text": "C’est confié." });
+    let (inside, agents) = (state.clone(), agents.iter().map(|agent| agent.to_string()).collect::<Vec<_>>());
+    let (_, seen) = tokio::join!(send, shell(state, vec![reply], move |request| {
+        for agent in &agents {
+            confides(&inside, request["conversation"].as_str().unwrap(), agent, None);
+        }
+    }));
+    assert_eq!(seen[0]["pastille"], true, "chez Alfred : {}", seen[0]);
+}
+
+/// Où part « Et la suivante ? », lue comme une suite sûre.
+async fn follow_up(state: &Arc<AppState>, speaking: Option<&str>) -> Option<String> {
+    let speaking = speaking.map(|id| pastille::Target { id: id.into(), name: id.into() });
+    let routed = pastille::route(state, "Et la suivante ?", speaking).await;
+    assert!(routed.follows, "une suite sûre");
+    routed.target.map(|target| target.id)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_follow_up_goes_to_the_agent_that_holds_the_subject() {
+    let (state, _dir) = with_agents();
+    teach(&state);
+    fit(&state, pastille::ID).unwrap();
+    let agenda = Some("agenda".to_string());
+    assert_eq!(follow_up(&state, None).await, None, "aucun sujet");
+
+    // Alfred confie, puis dit « c’est confié » : la suite va à l’agent.
+    through_alfred(&state, "Une blague, vite", &["agenda"]).await;
+    assert_eq!(follow_up(&state, None).await, agenda);
+    assert_eq!(follow_up(&state, Some("mails")).await, Some("mails".into()), "celui qui vient de parler garde la priorité");
+
+    // Une suite qu’Alfred traite lui-même n’efface rien.
+    let routed = pastille::route(&state, "Et la précédente ?", None).await;
+    pastille::sent_to_alfred("c-sujet", &routed.request, "Et la précédente ?", now_ms(), false);
+    pastille::alfred_finished(&state, "c-sujet", &routed.request, "c-sujet", true);
+    assert_eq!(follow_up(&state, None).await, agenda);
+    // Dix minutes au plus.
+    pastille::age_subject(&state, 11 * 60 * 1000);
+    assert_eq!(follow_up(&state, None).await, None, "trop vieux");
+
+    // Alfred répond seul à une nouvelle demande : le sujet est parti.
+    through_alfred(&state, "Une blague, vite", &["agenda"]).await;
+    through_alfred(&state, "Quelle heure est-il ?", &[]).await;
+    assert_eq!(follow_up(&state, None).await, None);
+
+    // Une demande pour plusieurs agents l’efface aussi.
+    through_alfred(&state, "Une blague, vite", &["agenda", "mails"]).await;
+    assert_eq!(follow_up(&state, None).await, None);
+
+    // La route seule et la correction prennent le sujet en main.
+    sent_alone(&state, "Lis les mails de Noé").await;
+    assert_eq!(follow_up(&state, None).await, Some("mails".into()));
+    pastille::correct_by_tool(&state, "c-alfred", &json!({ "text": "Lis les mails de Noé", "choice": "agenda" })).unwrap();
+    shell(&state, vec![json!({ "conversation": "c-agenda", "status": "done", "text": "Fait." })], |_| {}).await;
+    assert_eq!(follow_up(&state, None).await, agenda);
+
+    // L’agent n’existe plus.
+    crate::agent_roster::remove(&state, "agenda").unwrap();
+    fit(&state, pastille::ID).unwrap();
+    assert_eq!(follow_up(&state, None).await, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_shown_threshold_is_the_line_that_decides() {
+    let (state, _dir) = with_agents();
+    teach(&state);
+    fit(&state, pastille::ID).unwrap();
+    let calibration = list(&state).unwrap()["decisions"][0]["calibration"].clone();
+    assert!(calibration["line"].as_f64().is_some(), "{calibration}");
+    assert!(calibration.get("threshold").is_none() && calibration.get("bandReachable").is_none(), "{calibration}");
 }

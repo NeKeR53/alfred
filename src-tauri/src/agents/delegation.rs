@@ -826,6 +826,9 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
     state.emit("agent:tasks", json!({ "coordinator": coordinator }));
     crate::pill::activities::entrusted(coordinator);
     // Le départ se voit dans le fil d’Alfred : à qui, et quoi (AP-46).
+    // La demande de la pastille qu’Alfred confie (AP-141). Elle ne fait jamais échouer l’envoi.
+    let pill_request = args.get("request").and_then(Value::as_str);
+    let mut unknown_request = false;
     if perimeter.entrusts {
         let from = crate::agent_roster::agent_of(state, coordinator);
         for task in &tasks {
@@ -836,7 +839,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
             }
             // Le choix d’Alfred sur une demande de la pastille apprend à l’aiguilleur (AP-91).
             if let (Some(agent), true) = (entrusted, from == crate::agent_roster::ALFRED) {
-                crate::learned::pastille::entrusted(coordinator, agent);
+                unknown_request |= !crate::learned::pastille::entrusted(state, coordinator, agent, pill_request);
             }
             let to = entrusted.unwrap_or(crate::agent_traces::WORKER);
             crate::agent_traces::record(state, crate::agent_traces::Kind::Mission, &from, to, &format!("« {} »\n{}", task.key, task.goal));
@@ -852,6 +855,9 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
     });
     if native {
         answer["hint"] = json!(crate::agent_roster::WORKER_IS_NATIVE);
+    }
+    if unknown_request {
+        answer["hint"] = json!(format!("« {} » ne désigne aucune demande de la pastille : la mission est partie quand même.", pill_request.unwrap_or_default()));
     }
     Ok(answer)
 }

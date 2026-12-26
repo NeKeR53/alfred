@@ -2699,7 +2699,7 @@ impl FreeRequest {
     /// consigne à joindre.
     fn taken(&self, state: &AppState, turn: &str, conversation: &str, text: &str, started: i64) -> Option<Value> {
         let missing = crate::blocking::run(|| crate::learned::pastille::missing_examples(state));
-        let context = crate::learned::pastille::alfred_context(self.rerouted.as_deref(), &missing);
+        let context = crate::learned::pastille::alfred_context(Some(&self.id), self.rerouted.as_deref(), &missing);
         crate::learned::pastille::sent_to_alfred(conversation, &self.id, text, started, self.rerouted.is_some());
         // Le message garde cet identifiant dans le fil d’Alfred (`PILL_TURN`, `agentBridge.ts`).
         crate::blocking::run(|| crate::learned::journal::in_turn(state, &self.id, &format!("pill-{turn}")));
@@ -2714,7 +2714,7 @@ impl FreeRequest {
         lessons::learn_later(state);
         pill().alfred_done(generation);
         let used = answer.as_ref().ok().and_then(|answer| answer["conversation"].as_str()).unwrap_or(conversation);
-        crate::blocking::run(|| crate::learned::pastille::alfred_finished(state, conversation, used, done));
+        crate::blocking::run(|| crate::learned::pastille::alfred_finished(state, conversation, &self.id, used, done));
     }
 }
 

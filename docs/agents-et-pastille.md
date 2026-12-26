@@ -2551,8 +2551,8 @@ d’Alfred. Le routage n’est que le premier usage d’un mécanisme commun de 
   corrige »). Le choix final d’Alfred devient un exemple : l’agent auquel il a confié la demande, sinon « alfred ». S’il
   contredit l’aiguilleur, il compte comme une correction (poids 3). Un agent qui reçoit une demande pas pour lui appelle
   `alfred reroute` : la demande revient chez Alfred, qui la confie au bon agent, et son choix corrige l’aiguilleur.
-  `alfred learned_correct` (Alfred seul) corrige une demande récente : la tâche du mauvais agent s’arrête et la demande
-  repart. Si l’utilisateur dit « non, c’est pour Agenda », Alfred s’en sert ; ce n’est jamais nécessaire.
+  `alfred learned_correct` corrige une demande récente : la tâche du mauvais agent s’arrête et la demande repart, sauf
+  si le bon agent l’a déjà (AP-141). Si l’utilisateur dit « non, c’est pour Agenda », Alfred s’en sert ; ce n’est jamais nécessaire.
 - **Seuls les mots de l’utilisateur** deviennent de vrais exemples : le texte de sa demande, avec le choix d’Alfred.
   Jamais un compte rendu, un message d’agent, un mail ni un contenu montré. `learned_correct` exige une demande
   récente de la pastille, à tout moment (même après un compte rendu d’agent, AP-93). L’aiguilleur n’a aucun outil : sa sortie est un identifiant fermé,
@@ -4109,8 +4109,10 @@ nombre de demandes confiées.
 - Laya a un choix de plus, « suite de l’échange » (`pastille::FOLLOWS`), appris sur 25 phrases de départ (`FOLLOW_EXAMPLES`). Aucune
   liste de mots dans le code.
 - Une suite va à l’agent dont la réponse, la carte ou la question vient de s’afficher, ou de se dire en continu : 2 minutes au plus,
-  comptées depuis la fin de l’affichage si l’utilisateur dicte devant elle (`pill/exchange.rs`). Sinon, à Alfred, qui a le contexte.
-- Alfred répond, des nouvelles de plusieurs agents se réunissent, ou une autre demande part : l’échange avec l’agent est fini.
+  comptées depuis la fin de l’affichage si l’utilisateur dicte devant elle (`pill/exchange.rs`). Sinon à l’agent du sujet en main
+  (AP-141), sinon à Alfred, qui a le contexte.
+- Alfred répond, des nouvelles de plusieurs agents se réunissent, ou une autre demande part : l’échange avec l’agent est fini. Le
+  sujet en main, lui, reste.
 - Rien ne s’apprend d’une suite. « Réponds-lui que oui » va à Mails aujourd’hui et à iMessage demain. Alfred peut dire qu’une phrase
   mal lue était une suite (`learned_correct --choice alfred:suite`).
 - L’agent la rend si elle n’est pas pour lui (`alfred reroute`), comme toute demande.
@@ -4169,3 +4171,24 @@ a arrêté trois automatisations d’autres agents (A-36). Elles comptaient comm
 - **L’échec se dit** par une notification et dans la pastille, avec le nom de l’agent et « Reprendre avec » (`supervision.ts`). Il se
   lit chez cet agent. La page Activité garde la liste complète.
 - Les questions qui attendent l’utilisateur restent chez Alfred (AP-115).
+
+### AP-141. Plusieurs demandes à la fois, et le sujet en main
+
+Constat (2026-12-26) : un message envoyé pendant un tour part tout de suite, donc plusieurs demandes vivent ensemble chez Alfred. La
+dernière écrasait les autres : des demandes restaient sans choix, et une mission était apprise pour la mauvaise demande. Une
+correction renvoyait aussi une demande déjà confiée. Et une suite dite après « c’est confié » revenait à Alfred. Le modèle, la
+tête, la calibration, la ligne et les voisins ne changent pas.
+
+- **La mission et sa demande.** Alfred reçoit l’identifiant court de la demande et le passe (`alfred send_to_agent --request`).
+  Sans lui, la mission va à la seule demande en cours. S’il y en a plusieurs, elle n’est à aucune : rien ne s’apprend d’elles et
+  leur choix reste vide au journal. Un identifiant inconnu ne fait jamais échouer l’envoi.
+- **Correction sans doublon.** `learned_correct` vers un agent qui a déjà la demande apprend, sans rien renvoyer (`sent: false`).
+  Pareil après une mission partie sans demande connue vers cet agent. Un agent qui a rendu ou dû arrêter la demande ne l’a plus.
+- **Le sujet en main.** C’est l’agent à qui la dernière demande de la pastille est allée (route seule, mission, correction), dans
+  cet espace, 10 minutes au plus. Une nouvelle demande qu’Alfred garde, ou une demande pour plusieurs agents, le fait retomber.
+  Une suite qu’Alfred garde ne l’efface pas. L’agent qui vient de parler reste prioritaire.
+- **Seuil montré.** `learned_decisions` donne `line`, la ligne qui décide. La bande (`threshold`, `bandReachable`) ne se montre que
+  sans ligne.
+- **Limites.** Sans identifiant passé, deux demandes du même tour n’apprennent rien. La ligne du journal d’une demande douteuse
+  se lit comme « Laissé à Alfred ».
+- **Non vérifié** : un vrai harnais qui passe `--request`, le vrai modèle, la vraie app, Windows.
