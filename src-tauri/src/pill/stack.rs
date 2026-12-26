@@ -832,6 +832,36 @@ mod tests {
         }
     }
 
+    /// AP-145 : dix demandes à la fois, trois questions : trois cartes, chacune avec sa demande. La croix, une dictée puis
+    /// une autre nouvelle ne ramènent rien ; une réponse part une seule fois.
+    #[test]
+    fn ten_requests_three_questions_make_three_cards_and_nothing_comes_back() {
+        let mut pill = Pill::default();
+        for rank in 0..7 {
+            pill.report(&format!("i{rank}"), &format!("Nouvelle {rank}."), false);
+        }
+        let ids: Vec<String> = (0..3).map(|rank| asked(&mut pill, "Je continue ?", &format!("q{rank}"))).collect();
+        for (rank, question) in pill.queue.iter_mut().enumerate() {
+            question.request = Some(format!("Vous avez demandé {rank}."));
+        }
+        pill.next_report();
+        assert_eq!((pill.count(), pill.cards().len()), (3, 3));
+        assert!(pill.cards().iter().all(|card| matches!(card, Card::Question { question } if question.request.is_some())));
+        let answer = |pill: &mut Pill| pill.answer(&ids[1], questions::Answer::Choice(pill.queue.iter().find(|known| known.id == ids[1]).map_or_else(String::new, |known| known.choices[0].id.clone())));
+        assert!(matches!(answer(&mut pill), Effect::Send { .. }));
+        assert_eq!(answer(&mut pill), Effect::None, "une seule fois");
+        pill.delivered(&ids[1], true);
+        pill.open_stack(None);
+        pill.close_card(&ids[0]);
+        pill.close_card(&ids[2]);
+        pill.phase = Phase::Closed;
+        pill.start_listening();
+        pill.dismiss();
+        pill.report("i9", "Encore une nouvelle.", false);
+        pill.next_report();
+        assert_eq!((pill.count(), pill.cards().len(), pill.persisted().len()), (0, 0, 0));
+    }
+
     /// Un clic sur un agent montre sa carte ; un second la referme, et rend ce qui était là.
     #[test]
     fn the_card_of_an_agent_takes_the_place_of_the_stack() {
