@@ -61,7 +61,7 @@ type Labels = AlfredMessages["automations"];
 const capitalized = (text: string) => text.replace(/^./, (first) => first.toUpperCase());
 
 export function fromSpace(item: AutomationItem): Automation {
-  const problem = item.problem ?? item.target?.problem ?? null;
+  const problem = item.problem;
   return {
     key: `automation:${item.id}`,
     origin: "space",
@@ -82,7 +82,7 @@ export function fromSpace(item: AutomationItem): Automation {
     lastConversation: item.lastConversation,
     journal: { kind: "automation", subject: item.id },
     can: {
-      run: true,
+      run: !item.stopped,
       toggle: item.status === "active" || item.status === "paused",
       edit: true,
       remove: true,

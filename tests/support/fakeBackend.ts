@@ -932,6 +932,8 @@ export class FakeBackend {
     "automations.list": () => ({ automations: [], functions: [], baseUrl: null, maxAgentMinutes: 1440 }),
     // Ouvrir la page Activité marque vus les échecs des automatisations (A-32) : aucun ici.
     "automations.seen": () => ({ cleared: 0 }),
+    // Aucune automatisation d’avant A-36 à signaler au démarrage.
+    "automations.stoppedNotice": () => null,
     "journal.recentRuns": () => ({}),
     "states.freshness": () => ({ states: [] }),
     "scripts.list": () => ({ kept: [], keepDays: 7 }),

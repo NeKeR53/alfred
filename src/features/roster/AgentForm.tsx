@@ -51,7 +51,7 @@ import { moduleSecret, useSecrets } from "../aiModels/secret";
 import type { AutomationItem, AutomationsList } from "../automations/api";
 import { AgentFolders, useAgentFolders } from "./AgentFolders";
 import { AGENT_ICONS, AgentIcon } from "./agentIcon";
-import { automationsOf, isAgentRun } from "./automationsOf";
+import { automationsOf } from "./automationsOf";
 import { AUTONOMIES, type Choice, type Loadable, readSkills, useList } from "./cardChoices";
 import { guessIcon } from "./iconGuess";
 import type { HarnessTool, RosterAgent } from "./store";
@@ -200,14 +200,14 @@ export function AgentForm({
   const skillChoices = useList(readSkills);
   const automations = useList(readAutomations);
   const read = automations.status === "ready" ? automations.value : [];
-  // Les siennes sans passer par sa fiche (responsable choisi, étape agent) : montrées cochées, comme dans son panneau.
+  // Les siennes sans passer par sa fiche (responsable) : montrées cochées, comme dans son panneau.
   // Elles se changent dans Activité.
   const linked = initial
     ? automationsOf({ id: initial.id, triggers: [] }, [], read).filter((item) => !initial.triggers.includes(item.id))
     : [];
   const linkedIds = linked.map((item) => item.id);
   const automationChoices = withChecked(
-    [...linked, ...read.filter((item) => isAgentRun(item) && !linkedIds.includes(item.id))].map((item) => ({
+    [...linked, ...read.filter((item) => !linkedIds.includes(item.id))].map((item) => ({
       id: item.id,
       label: item.name,
       isDisabled: linkedIds.includes(item.id),
@@ -250,8 +250,7 @@ export function AgentForm({
       microphone,
       provider: provider === DEFAULT ? null : (provider as Provider),
       model: provider === DEFAULT || !model.trim() ? null : model.trim(),
-      // Une automatisation agentique dont il est responsable le lance : la fiche la prend, sinon elle tourne sous Alfred.
-      triggers: [...new Set([...triggers, ...linked.filter(isAgentRun).map((item) => item.id)])],
+      triggers,
       // Absent tant que la liste n’est pas lue et changée : le cœur garde alors les dossiers tels quels (AP-16).
       ...(folders.toSave ? { folders: folders.toSave } : {}),
     };

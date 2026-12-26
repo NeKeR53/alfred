@@ -20,22 +20,6 @@ export const automations: typeof reference = {
   pageDocument: "Page document",
   pageDocumentText: (title: string, id: string) =>
     `This conversation is about the page's document “${title}” (identifier: ${id}).`,
-  agentOf: "Which agent",
-  spaceAgentOption: "Alfred's agent",
-  spaceAgentDescription: "It calls the space's functions and writes in the automation's folder.",
-  pageAgentOption: "A page's agent",
-  pageAgentDescription:
-    "The chosen page's agent, set up like the page: its model, its functions, its folder and its module's skills.",
-  page: "Page",
-  pageSelectDescription:
-    "Pages that have an agent. A page that places its own conversations appears after it is first opened.",
-  noAgentPage: "No page with an agent in the space.",
-  document: "Document",
-  noDocument: "No document",
-  documentDescription:
-    "The page's documents that already have a conversation. Each run is about it and is filed with it in the page.",
-  newPageConversationDescription: "Each run opens a conversation of the page, found in its list.",
-  targetPageDescription: "A conversation of this page, in “Only in its folder” mode.",
   actionAgent: (existing: boolean, minutes: number) =>
     `agent${existing ? " in an existing conversation" : ""}, ${minutes} min at most`,
 
@@ -67,12 +51,9 @@ export const automations: typeof reference = {
   namePlaceholder: "Unpaid invoice reminders",
   action: "Action",
   stepsOption: "Steps, in order",
-  stepsDescription:
-    "Functions and Alfred capabilities, then an agent if needed. The output of a step feeds the next one, with simple conditions.",
+  stepsDescription: "Functions and Alfred capabilities. An agent only starts when a script asks for it with “launch”.",
   scriptOption: "Script",
   scriptDescription: "A function that chains the others with its own logic (Python or TypeScript).",
-  agentOption: "Agent",
-  agentDescription: "An unattended conversation, with Alfred's agent or a page's agent.",
   step: (index: number) => `Step ${index}`,
   function: "Function",
   noFunction: "No function in the workspace: ask the agent for one.",
@@ -101,26 +82,18 @@ export const automations: typeof reference = {
   scriptNotOpened: "The script did not open",
   openScript: "Open the script",
   instruction: "Instruction",
-  instructionPlaceholder:
-    "Read the invoices unpaid for more than 30 days and send each client a reminder through its sending function.",
-  instructionDescription:
-    "The agent also receives the trigger’s data. Nobody is watching: it calls the workspace’s functions and writes in its folder, nothing else, and asks no questions.",
-  maxDuration: "Maximum duration",
+  convertDraft: (name: string, id: string) =>
+    `The automation “${name}” (id: ${id}) starts an agent directly. Convert it into a script, keeping its id.`,
+  askAlfred: "Ask Alfred",
+  alfredNotOpened: "Alfred did not open",
   minutesUnit: "minutes",
   maxDurationExisting:
     "Including the wait for its turn. Beyond that, the message leaves the queue or the turn is stopped, and the run counts as a failure.",
   maxDurationNew: "Beyond that, the conversation is stopped and the run counts as a failure.",
-  conversation: "Conversation",
   newConversationOption: "A new conversation for each run",
-  newConversationDescription: "Each run opens its own conversation, in the automation’s folder.",
   existingConversationOption: "An existing conversation",
-  existingConversationDescription:
-    "Each run adds the instruction to it, marked “From the automation”. If the agent is working there, the message waits its turn.",
-  targetConversation: "Target conversation",
   choose: "Choose…",
   loading: "Loading…",
-  notOnlyFolder: (title: string) => `${title} (mode: not only its folder)`,
-  asksEachAction: (title: string) => `${title} (mode: always ask)`,
   targetDescription:
     "An existing conversation: the run uses its mode. “Always ask” does not work, since nobody answers.",
   trigger: "Trigger",
@@ -153,8 +126,6 @@ export const automations: typeof reference = {
   stepKind: "What the step runs",
   stepKindFunction: "A function",
   stepKindCapability: "An Alfred capability",
-  stepKindAgent: "An agent",
-  stepKindAgentLast: "An agent can only run at the last step.",
   capability: "Capability",
   capabilityDescription: "An Alfred service, without writing a script.",
   capabilities: {
@@ -175,18 +146,8 @@ export const automations: typeof reference = {
       example: `{\n  "title": "Important email",\n  "description": "$prev.sujet",\n  "tone": "info"\n}`,
     },
   },
-  stepAgent: "Agent",
   stepAgentDescription:
     "Alfred, one of your agents, or the agent of a page. Nobody is watching: same limits as an Agent action.",
-  stepPageAgentOption: (page: string) => `Agent of the ${page} page`,
-  stepInstructionPlaceholder: "Read this email and draft a reply.",
-  stepInstructionDescription:
-    "The agent also receives the step data. It calls the workspace functions and writes in its folder, nothing else, and asks no questions.",
-  stepConversationDescription:
-    "A new conversation on each run, or an existing conversation of this agent, in its own mode.",
-  stepAgentData: "Data for the agent (JSON)",
-  stepAgentDataDescription:
-    'Sent as context. "$prev.mail" or "$steps.1.items" is replaced by the value read. Empty: the output of the previous step.',
   stepAskLabel: "question to the user",
   stepKindAsk: "A question to the user",
   askQuestion: "Question",
@@ -204,8 +165,7 @@ export const automations: typeof reference = {
   askMinutesDescription: "With no answer within this time, the run stops and the History says so.",
   supervisionLegend: "Owner agent",
   owner: "Owner",
-  ownerDescription:
-    "It receives the report of each run, without being started. The automation shows in its panel. By default: the agent of the agent step, otherwise Alfred.",
+  ownerDescription: "Re-runs and fixes this automation. Default: the author of its script, otherwise Alfred.",
   agentsLoading: "Loading agents…",
   exceptions: (agent: string) => `Hand exceptions to ${agent}`,
   exceptionsDescription:
@@ -220,6 +180,14 @@ export const automations: typeof reference = {
   notifyWhenActing: "Notify me when it acts",
   notifyWhenActingDescription: "A notification for each run that goes all the way. A failure always notifies.",
   supervision: {
+    stoppedTitle: (n: number) => (n === 1 ? "1 automation stopped" : `${n} automations stopped`),
+    stoppedDescription: (names: string, n: number) =>
+      n === 1
+        ? `It was starting an agent directly: ${names}. Nothing is deleted. Alfred can convert it into a script.`
+        : `They were starting an agent directly: ${names}. Nothing is deleted. Alfred can convert them into scripts.`,
+    handToAlfred: "Hand to Alfred",
+    handDraft: (names: string) =>
+      `These automations start an agent directly: ${names}. Convert them into scripts, keeping their ids.`,
     reportTitle: (name: string) => `Run of “${name}”`,
     resumeFailed: "Could not resume this run",
     resumeWith: (agent: string) => `Resume with ${agent}`,

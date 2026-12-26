@@ -5,7 +5,7 @@ import type { AutomationItem } from "../automations/api";
 import { ALFRED_AGENT, BUILDER_AGENT } from "./ids";
 import type { RosterAgent } from "./store";
 
-/** Agent que lance l’étape agent d’une action déterministe (A-21) : Alfred sans `id` ; `null` sans étape agent ou pour une page. */
+/** Ancienne étape agent (avant A-36) : Alfred sans `id` ; `null` sans étape agent ou pour une page. */
 function stepAgentOf(item: AutomationItem): string | null {
   if (item.action.kind !== "steps") return null;
   const agent = item.action.steps.at(-1)?.agent;
@@ -13,8 +13,8 @@ function stepAgentOf(item: AutomationItem): string | null {
   return agent.id ?? ALFRED_AGENT;
 }
 
-/** Automatisation agentique, hors page : la seule qu’une fiche peut prendre pour déclencheur. */
-export function isAgentRun(item: AutomationItem): boolean {
+/** Ancienne action « agent » (avant A-36), hors page. */
+function isAgentRun(item: AutomationItem): boolean {
   return item.action.kind === "agent" && !item.action.page;
 }
 

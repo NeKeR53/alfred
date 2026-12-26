@@ -435,7 +435,7 @@ describe("Réglages › Agent : vos agents", () => {
     expect(field()).toHaveProperty("value", "gpt-x");
   });
 
-  it("les automatisations de l’agent sont celles de son panneau ; celle qu’il répond est prise par la fiche", async () => {
+  it("les automatisations de l’agent sont celles de son panneau ; la fiche n’en prend aucune (A-36)", async () => {
     const other = vi.mocked(invoke).getMockImplementation();
     const item = (id: string, name: string, action: unknown, owner: string) => ({ id, name, action, owner });
     const agent = { kind: "agent", instruction: "x", maxMinutes: 10 };
@@ -463,8 +463,8 @@ describe("Réglages › Agent : vos agents", () => {
     expect(screen.queryByRole("button", { name: /Point du matin/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    // Une étape agent n’est pas un déclencheur de fiche ; l’automatisation agentique, si.
-    expect(calls.find((call) => call.command === "roster.save")?.args).toMatchObject({ triggers: ["releve"] });
+    // Plus rien ne lance un agent sans son script : être responsable suffit, la fiche ne change pas.
+    expect(calls.find((call) => call.command === "roster.save")?.args).toMatchObject({ triggers: [] });
   });
 
   it("les autorisations sont celles d’Alfred d’office ; un choix part avec la fiche (AP-100)", async () => {

@@ -30,12 +30,11 @@ type AutomationStatus = "active" | "paused" | "invalid";
 /** Capacités d’Alfred qu’une étape appelle sans script (A-22, `CAPABILITIES` du cœur). */
 export const STEP_CAPABILITIES = ["ai.decide", "ai.oneShot", "shell.notify"] as const;
 
-/** Agent que lance la dernière étape (A-21) : Alfred (sans `id`), un agent à fiche, ou l’agent d’une page. */
+/** Ancienne forme (avant A-36), lue mais jamais lancée : l’étape agent. */
 export interface StepAgent {
   id?: string;
   instruction: string;
   maxMinutes: number;
-  /** Conversation existante de cet agent ; absente : une conversation neuve à chaque passage. */
   conversation?: string;
   page?: { reference: string; document?: { id: string; title?: string } };
 }
@@ -57,7 +56,7 @@ export const MAX_ASK_MINUTES = 24 * 60;
 
 /**
  * Une étape : une fonction (`function`), une capacité d’Alfred (`capability`), une question à l’utilisateur (`ask`)
- * ou un agent (`agent`, en dernier).
+ * . `agent` : ancienne forme (avant A-36), lue seulement.
  */
 export interface AutomationStep {
   /** `module/fonction`. */
@@ -77,36 +76,14 @@ export interface AutomationStep {
 export type AutomationAction =
   | { kind: "steps"; steps: AutomationStep[] }
   | { kind: "script"; function: string; input?: Record<string, unknown> }
+  /** Ancienne forme (avant A-36), lue mais jamais lancée : l’action « agent ». */
   | {
       kind: "agent";
       instruction: string;
       maxMinutes: number;
-      /** Conversation existante qui reçoit chaque passage ; absente : une conversation neuve à chaque passage. */
       conversation?: string;
-      /**
-       * Agent d’une page (`module/page`) : il tourne réglé comme la page. Avec `conversation`, une conversation de
-       * cette page ; sinon une conversation neuve de la page, sur `document` s’il est donné.
-       */
       page?: { reference: string; document?: { id: string; title?: string } };
     };
-
-/** Conversation de l’espace qu’une automatisation peut viser. */
-export interface ConversationChoice {
-  id: string;
-  title: string;
-  archived?: boolean;
-  autonomy?: string;
-  /** Agent à fiche de la conversation ; absent : Alfred. */
-  agent?: string;
-  /** Page qui tient la conversation (`agent` : avec l’agent de la page), et son document. */
-  origin?: { reference: string; title: string; agent?: boolean; document?: { id: string; title: string } };
-}
-
-/** Sans les archives des fils (AP-122) : on n’écrit pas dans une archive. */
-export const listConversations = async () =>
-  (await invoke<Array<ConversationChoice & { archive?: unknown }>>("conversations.list")).filter(
-    (choice) => !choice.archive,
-  );
 
 /** Revue régulière par l’agent responsable (A-29). */
 export type AutomationReview = "never" | "daily" | "weekly";
@@ -143,12 +120,12 @@ export interface AutomationItem {
   /** Conversation du dernier passage agentique. */
   lastConversation: string | null;
   nextRunAt: string | null;
-  /** Conversation existante visée par un agent : son titre, et pourquoi un passage échouerait. */
-  target?: { id: string; title: string; problem: string | null } | null;
+  /** Ancienne forme (A-36) : elle ne part plus, `problem` dit pourquoi. */
+  stopped?: boolean;
   /** Fichier du script, pour l’ouvrir. */
   scriptFile: string | null;
   url: string | null;
-  /** Agent responsable en vigueur (A-27) : celui choisi, sinon l’agent lancé, sinon Alfred. */
+  /** Agent responsable en vigueur (A-27) : celui choisi, sinon l’auteur du script gardé, sinon Alfred. */
   owner?: string;
   /** Responsable choisi ; `null` : aucun choix. */
   ownerSet?: string | null;
@@ -171,7 +148,6 @@ export interface AutomationsList {
   automations: AutomationItem[];
   functions: AutomationFunction[];
   baseUrl: string | null;
-  maxAgentMinutes?: number;
 }
 
 export interface AutomationDraft {

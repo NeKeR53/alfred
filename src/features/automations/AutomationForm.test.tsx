@@ -89,49 +89,53 @@ beforeEach(() => {
   });
 });
 
-it("garde l’agent d’une page, son document, et l’enregistre tel quel", async () => {
-  render(
-    <AutomationForm
-      initial={item({
-        kind: "agent",
-        instruction: "Fais le point.",
-        maxMinutes: 10,
-        page: { reference: "meteo/carte", document: { id: "nov.md", title: "Novembre" } },
-      })}
-      functions={[]}
-      maxMinutes={120}
-      onClose={() => undefined}
-    />,
-  );
-  expect(screen.getByRole("radio", { name: /L’agent d’une page/ })).toBeChecked();
-  // La page qui place ses conversations est connue par sa conversation ; son document aussi.
-  expect(await screen.findAllByText("Carte")).not.toHaveLength(0);
-  expect(await screen.findAllByText("Novembre")).not.toHaveLength(0);
-  await userEvent.click(screen.getByRole("button", { name: "Enregistrer" }));
-  expect(vi.mocked(invoke)).toHaveBeenCalledWith(
-    "automations.save",
-    expect.objectContaining({
-      action: {
-        kind: "agent",
-        instruction: "Fais le point.",
-        maxMinutes: 10,
-        page: { reference: "meteo/carte", document: { id: "nov.md", title: "Novembre" } },
-      },
-    }),
-  );
+const PROBLEM = "Elle lance un agent directement. Elle doit passer par un script.";
+const stopped = (action: AutomationItem["action"]): AutomationItem => ({
+  ...item(action),
+  problem: PROBLEM,
+  stopped: true,
 });
 
-it("garde l’agent d’Alfred quand l’action ne vise pas de page", async () => {
+it("une ancienne action agent se lit : sa raison, sa consigne, et rien à enregistrer (A-36)", () => {
+  // Cœur muet : la lecture n’attend rien.
+  vi.mocked(invoke).mockImplementation(() => new Promise(() => undefined));
   render(
     <AutomationForm
-      initial={item({ kind: "agent", instruction: "Relance.", maxMinutes: 5 })}
+      initial={stopped({ kind: "agent", instruction: "Fais le point.", maxMinutes: 10 })}
       functions={[]}
-      maxMinutes={120}
       onClose={() => undefined}
     />,
   );
-  expect(screen.getByRole("radio", { name: /L’agent d’Alfred/ })).toBeChecked();
-  expect(screen.queryByText("Page")).toBeNull();
+  expect(screen.getByText(PROBLEM)).toBeInTheDocument();
+  const instruction = screen.getByRole("textbox", { name: /^Consigne/ });
+  expect(instruction).toHaveValue("Fais le point.");
+  expect(instruction).toHaveAttribute("readonly");
+  expect(screen.queryByRole("button", { name: "Enregistrer" })).toBeNull();
+});
+
+it("« Demander à Alfred » prépare le message dans son fil, sans rien envoyer (A-36)", async () => {
+  const user = userEvent.setup({ delay: null });
+  const onClose = vi.fn();
+  const thread = { id: "c-alfred", title: "Alfred", autonomy: "workspace" };
+  vi.mocked(invoke).mockImplementation(async (command: string) =>
+    command === "conversations.list" ? [thread] : command === "conversations.create" ? thread : null,
+  );
+  render(
+    <AutomationForm
+      initial={stopped({
+        kind: "steps",
+        steps: [{ agent: { id: "mails", instruction: "Réponds.", maxMinutes: 10 }, input: {} }],
+      })}
+      functions={[]}
+      onClose={onClose}
+    />,
+  );
+  expect(screen.getByRole("textbox", { name: /^Consigne/ })).toHaveValue("Réponds.");
+  await user.click(screen.getByRole("button", { name: "Demander à Alfred" }));
+  await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
+  const commands = vi.mocked(invoke).mock.calls.map(([command]) => command);
+  expect(commands).not.toContain("agent.send");
+  expect(commands).not.toContain("automations.save");
 });
 
 const functions = [
@@ -143,20 +147,16 @@ async function choose(user: ReturnType<typeof userEvent.setup>, scope: HTMLEleme
   await user.click(await screen.findByRole("option", { name: option }));
 }
 
-/** Chaîne enregistrée : une fonction, une capacité d’Alfred, un agent à fiche en dernier. */
+/** Chaîne enregistrée : une fonction, puis une capacité d’Alfred sous condition. */
 const chain: AutomationStep[] = [
   { function: "mail/lire", input: {} },
   { capability: "ai.decide", input: { text: "$prev.sujet", question: "Ce mail est-il important ?" } },
-  {
-    agent: { id: "mails", instruction: "Réponds à ce mail.", maxMinutes: 15 },
-    input: {},
-    when: "$prev.answer == true",
-  },
+  { capability: "shell.notify", input: { title: "Mail important" }, when: "$prev.answer == true" },
 ];
 
-it("enchaîne une fonction, une capacité d’Alfred et un agent à fiche, puis enregistre la chaîne (A-21, A-22)", async () => {
+it("enchaîne une fonction, une capacité d’Alfred et une notification, sans agent possible (A-22, A-36)", async () => {
   const user = userEvent.setup({ delay: null });
-  render(<AutomationForm functions={functions} maxMinutes={120} onClose={() => undefined} />);
+  render(<AutomationForm functions={functions} onClose={() => undefined} />);
   await user.type(screen.getByRole("textbox", { name: /Nom/ }), "Mails importants");
   await choose(user, step(1), /Fonction$/, "lire");
 
@@ -169,15 +169,15 @@ it("enchaîne une fonction, une capacité d’Alfred et un agent à fiche, puis 
   );
 
   await user.click(screen.getByRole("button", { name: "Ajouter une étape" }));
-  // L’agent ne se choisit qu’à la dernière étape.
-  await user.click(within(step(2)).getByRole("button", { name: /Ce que lance l’étape$/ }));
-  expect(await screen.findByRole("option", { name: "Un agent" })).toHaveAttribute("aria-disabled", "true");
+  await user.click(within(step(3)).getByRole("button", { name: /Ce que lance l’étape$/ }));
+  await screen.findByRole("option", { name: "Une capacité d’Alfred" });
+  expect(screen.queryByRole("option", { name: "Un agent" })).toBeNull();
   await user.keyboard("{Escape}");
-  await choose(user, step(3), /Ce que lance l’étape$/, "Un agent");
-  await choose(user, step(3), /Agent$/, "Mails");
-  await user.type(within(step(3)).getByRole("textbox", { name: /Consigne/ }), "Réponds à ce mail.");
+  await choose(user, step(3), /Ce que lance l’étape$/, "Une capacité d’Alfred");
+  await choose(user, step(3), /Capacité$/, "Notifier (shell.notify)");
+  await user.clear(within(step(3)).getByRole("textbox", { name: /Entrée/ }));
+  await user.type(within(step(3)).getByRole("textbox", { name: /Entrée/ }), '{{"title":"Mail important"}');
   await user.type(within(step(3)).getByRole("textbox", { name: /Lancer seulement si/ }), "$prev.answer == true");
-  expect(within(step(3)).queryByRole("checkbox", { name: "Continuer si elle échoue" })).toBeNull();
 
   await user.click(screen.getByRole("button", { name: "Enregistrer" }));
   expect(vi.mocked(invoke)).toHaveBeenCalledWith(
@@ -192,57 +192,21 @@ it("enchaîne une fonction, une capacité d’Alfred et un agent à fiche, puis 
   );
 });
 
-it("une étape ajoutée ou retirée après coup laisse l’agent en dernier (A-21)", async () => {
+it("ne propose ni action agent ni appel au modèle en première étape (A-36)", async () => {
   const user = userEvent.setup({ delay: null });
-  render(
-    <AutomationForm
-      initial={item({ kind: "steps", steps: chain })}
-      functions={functions}
-      maxMinutes={120}
-      onClose={() => undefined}
-    />,
+  render(<AutomationForm functions={functions} onClose={() => undefined} />);
+  expect(screen.queryByRole("radio", { name: /^(Un agent|L’agent)/ })).toBeNull();
+  await choose(user, step(1), /Ce que lance l’étape$/, "Une capacité d’Alfred");
+  await user.click(within(step(1)).getByRole("button", { name: /Capacité$/ }));
+  expect(await screen.findByRole("option", { name: "Décider oui ou non (ai.decide)" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
   );
-  // Une étape ajoutée après coup vient avant l’agent, qui reste le dernier.
-  await user.click(screen.getByRole("button", { name: "Ajouter une étape" }));
-  expect(within(step(4)).getByRole("textbox", { name: /Consigne/ })).toHaveValue("Réponds à ce mail.");
-  await user.click(screen.getByRole("button", { name: "Retirer l’étape 3" }));
-
-  await user.click(screen.getByRole("button", { name: "Enregistrer" }));
-  expect(vi.mocked(invoke)).toHaveBeenCalledWith(
-    "automations.save",
-    expect.objectContaining({ action: { kind: "steps", steps: chain } }),
-  );
-});
-
-it("un cœur muet : le formulaire d’une étape agent s’affiche quand même et reste enregistrable", async () => {
-  vi.mocked(invoke).mockImplementation(() => new Promise(() => undefined));
-  render(
-    <AutomationForm
-      initial={item({
-        kind: "steps",
-        steps: [
-          { function: "mail/lire", input: {} },
-          { agent: { id: "mails", instruction: "Réponds.", maxMinutes: 10, conversation: "c-9" }, input: {} },
-        ],
-      })}
-      functions={functions}
-      maxMinutes={120}
-      onClose={() => undefined}
-    />,
-  );
-  const agent = step(2);
-  expect(within(agent).getByRole("textbox", { name: /Consigne/ })).toHaveValue("Réponds.");
-  // Agents et conversations pas encore lus : l’agent enregistré reste visible par son identifiant.
-  expect(within(agent).getByRole("button", { name: /Agent$/ })).toHaveTextContent("mails");
-  expect(within(agent).getByRole("button", { name: /Conversation$/ })).toHaveTextContent("Chargement…");
-  // La liste des agents n’a pas répondu : les choix d’agent le disent, au lieu de ne montrer qu’Alfred.
-  expect(screen.getAllByText("Chargement des agents…")).toHaveLength(2);
-  expect(screen.getByRole("button", { name: "Enregistrer" })).toBeEnabled();
 });
 
 it("choisit le responsable, lui confie les exceptions et la revue, et pose une question (A-27 à A-30)", async () => {
   const user = userEvent.setup({ delay: null });
-  render(<AutomationForm functions={functions} maxMinutes={120} onClose={() => undefined} />);
+  render(<AutomationForm functions={functions} onClose={() => undefined} />);
   await user.type(screen.getByRole("textbox", { name: /Nom/ }), "Ticket depuis un mail");
   await choose(user, step(1), /Ce que lance l’étape$/, "Une question à l’utilisateur");
   await user.type(within(step(1)).getByRole("textbox", { name: /Question/ }), "Je crée le ticket ?");
@@ -274,7 +238,7 @@ it("choisit le responsable, lui confie les exceptions et la revue, et pose une q
 
 it("sans choix, le responsable montré est Alfred, aucun n’est envoyé et rien n’est confié", async () => {
   const user = userEvent.setup({ delay: null });
-  render(<AutomationForm functions={functions} maxMinutes={120} onClose={() => undefined} />);
+  render(<AutomationForm functions={functions} onClose={() => undefined} />);
   await user.type(screen.getByRole("textbox", { name: /Nom/ }), "Relevé");
   await choose(user, step(1), /Fonction$/, "lire");
   await user.click(screen.getByRole("button", { name: "Enregistrer" }));
@@ -290,7 +254,6 @@ it("« En continu » se choisit comme les autres et s’enregistre sans réglage
     <AutomationForm
       initial={item({ kind: "steps", steps: [chain[0] as AutomationStep] })}
       functions={functions as never}
-      maxMinutes={120}
       onClose={() => undefined}
     />,
   );
@@ -307,7 +270,6 @@ it("une automatisation « En continu » rouvre sur ce choix", () => {
     <AutomationForm
       initial={{ ...item({ kind: "steps", steps: [chain[0] as AutomationStep] }), trigger: { kind: "continuous" } }}
       functions={functions as never}
-      maxMinutes={120}
       onClose={() => undefined}
     />,
   );
