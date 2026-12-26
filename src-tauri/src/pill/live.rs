@@ -675,15 +675,10 @@ impl World for Alfred {
     }
 
     fn saved(&self) -> Saved {
-        let user = plain(&user_name());
-        let first = user.split(' ').next().unwrap_or_default().to_string();
+        let user = user_name();
         let voices = self.state.app_db.lock().ok().and_then(|db| meetings::store::voices(&db).ok()).unwrap_or_default();
-        let is_user = |name: &str| {
-            let name = plain(name);
-            name == "moi" || (!user.is_empty() && (name == user || name == first))
-        };
-        let mine = voices.iter().find(|voice| is_user(&voice.name)).map(|voice| voice.embedding.clone());
-        let others = voices.into_iter().filter(|voice| !is_user(&voice.name)).map(|voice| (voice.name, voice.embedding)).collect();
+        let mine = voices.iter().find(|voice| is_user(&voice.name, &user)).map(|voice| voice.embedding.clone());
+        let others = voices.into_iter().filter(|voice| !is_user(&voice.name, &user)).map(|voice| (voice.name, voice.embedding)).collect();
         (mine, others)
     }
 
@@ -774,8 +769,14 @@ impl World for Alfred {
     }
 }
 
+/// La voix de ce nom est-elle celle de l’utilisateur ? `user` : le nom de sa session.
+pub(crate) fn is_user(name: &str, user: &str) -> bool {
+    let (name, user) = (plain(name), plain(user));
+    name == "moi" || name == "vous" || (!user.is_empty() && (name == user || Some(name.as_str()) == user.split(' ').next()))
+}
+
 /// Le nom de la session de l’utilisateur : la voix gardée sous ce nom est la sienne.
-fn user_name() -> String {
+pub(crate) fn user_name() -> String {
     #[cfg(target_os = "macos")]
     if let Ok(output) = std::process::Command::new("/usr/bin/id").arg("-F").output() {
         let name = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -974,26 +975,21 @@ fn kept(minutes: u64, voices: usize, requests: u32) -> String {
     crate::i18n::fr(format!("Conversation gardée : {minutes} min, {voices}, {requests}."))
 }
 
-/// L’enregistrement `meeting` est fini. `true` : c’était la conversation, et sa phrase de fin remplace la carte d’une
-/// réunion.
-pub(crate) fn recorded(state: &Arc<AppState>, meeting: &str) -> bool {
+/// L’enregistrement `meeting` est fini. Si c’était la conversation, rend sa phrase de fin : elle se dit après l’analyse
+/// de la suite (AP-147), sauf si une carte la remplace.
+pub(crate) fn recorded(meeting: &str) -> Option<String> {
     let running = {
         let mut slot = running();
         if slot.as_ref().is_none_or(|running| running.conversation.world.meeting() != meeting) {
-            return false;
+            return None;
         }
         slot.take()
     };
-    let Some(running) = running else { return false };
+    let running = running?;
     super::pill().live_since = None;
     let (voices, requests) = running.conversation.close();
     let minutes = running.started.elapsed().as_secs().div_ceil(60).max(1);
-    let (state, world) = (state.clone(), running.conversation);
-    super::background(async move {
-        world.world.tell(&crate::i18n::tr(&kept(minutes, voices, requests)));
-        super::publish(&state, false);
-    });
-    true
+    Some(crate::i18n::tr(&kept(minutes, voices, requests)))
 }
 
 /// Commandes `pill.live.*`.

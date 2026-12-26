@@ -405,6 +405,8 @@ export interface OneShotRunRequest {
   request: { instruction: string; context?: unknown; schema: Record<string, unknown> };
   /** Module secret dont une étape d’avant a tourné : l’appel unique suit sa règle (modèle secret seulement, A-24). */
   module?: string | null;
+  /** La suite d’une réunion finie (AP-147) : au modèle d’Alfred, sans automatisation. */
+  alfred?: boolean;
 }
 
 /**
@@ -415,8 +417,8 @@ async function handleOneShot(request: OneShotRunRequest) {
   if (!firstTime(request.requestId)) return;
   await answer(request.requestId, async () => {
     const { oneShot } = await import("../agent/oneShot");
-    const caller = `automation:${request.automation}`;
-    return oneShot(request.request, caller, request.module ?? caller);
+    const caller = request.alfred ? "meetings" : `automation:${request.automation}`;
+    return oneShot(request.request, caller, request.module ?? caller, request.alfred);
   });
 }
 

@@ -26,12 +26,14 @@ import {
 } from "./api";
 import { ANSWER, CARD_TOOL, CHOICE, pathsOf, proposalOf } from "./cards";
 import { noticeId } from "./notices";
+import { run } from "./run";
+
+export { run };
+
 import { sayError, usePill } from "./store";
+import { answerSuite, showReport } from "./suite";
 import { type PillAgent, WORKER_AGENT } from "./team";
 import { OWN_WORK } from "./words";
-
-/** Fait la commande ; un refus se dit dans la pastille. */
-export const run = (command: Promise<unknown>) => void command.catch(sayError);
 
 /** La voix se coupe, ou le cœur se tait déjà : rien à dire à l’utilisateur. */
 export const quiet = (command: Promise<unknown>) =>
@@ -71,6 +73,7 @@ async function openOut(notice: PillNotice, path: string) {
 export function answerCard(id: string, answer: string) {
   const notice = noticeOf(id);
   if (!notice) return;
+  if (notice.card === "news" && notice.suite && answerSuite(id, notice.suite, answer)) return;
   if (answer === ANSWER.see) return see(notice);
   if (notice.card === "question") {
     const { question } = notice;
@@ -148,6 +151,7 @@ export function pressTool(id: string, tool: string, file: string | undefined, ag
   }
   const notice = noticeOf(id);
   if (!notice) return;
+  if (notice.card === "news" && notice.suite) return showReport(id, false);
   if (tool === CARD_TOOL.see) return see(notice, file);
   if (notice.card === "question") return run(openConversation(notice.question.conversation));
   const paths = pathsOf(notice);

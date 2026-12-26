@@ -53,6 +53,7 @@ const METHODS: &[(&str, &str, &[&str])] = &[
     ("meetings.rename", "frame.meetings.rename", &["id", "title"]),
     ("meetings.remove", "frame.meetings.remove", &["id"]),
     ("meetings.diarize", "frame.meetings.diarize", &["id"]),
+    ("meetings.followup", "frame.meetings.followup", &["id"]),
     ("meetings.setParticipants", "frame.meetings.setParticipants", &["id", "count"]),
     ("meetings.setPeople", "frame.meetings.setPeople", &["id", "people"]),
     ("meetings.nameSpeaker", "frame.meetings.nameSpeaker", &["id", "speaker", "name", "remember"]),

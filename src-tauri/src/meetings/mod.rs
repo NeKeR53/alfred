@@ -19,6 +19,7 @@ pub mod chunker;
 pub mod cutter;
 pub mod diarize;
 pub mod echo;
+pub mod followup;
 pub mod identity;
 pub mod live;
 pub mod naming;
@@ -338,24 +339,6 @@ async fn finish(state: Arc<AppState>, id: String, live: Option<LiveVoices>) {
     }
     activity().busy.remove(&id);
     set_status(&state, &id, "ready", None);
-}
-
-/// La réunion enregistrée est prête : la pastille le dit une fois, et la cloche le garde. Supprimée entre-temps : rien.
-fn tell_ready(state: &Arc<AppState>, id: &str, open: Option<String>) {
-    let Some(meeting) = db(state).ok().and_then(|db| store::get(&db, id).ok()) else { return };
-    let name = meeting["title"].as_str().unwrap_or_default();
-    let title = crate::i18n::fr(format!("La réunion « {name} » est transcrite"));
-    crate::pill::tell::tell(
-        state,
-        crate::pill::tell::Told {
-            agent: crate::agent_roster::ALFRED,
-            title: &crate::i18n::translate(&title),
-            body: meeting["notice"].as_str(),
-            open,
-            bell: true,
-            ..Default::default()
-        },
-    );
 }
 
 async fn run_diarization(state: &Arc<AppState>, id: &str, language: &str, live: Option<diarize::Live>) -> AppResult<()> {
@@ -873,6 +856,8 @@ struct NewRecording {
     model: String,
     participants: Option<u32>,
     people: Vec<String>,
+    /// Le titre est donné par qui lance l’enregistrement.
+    titled: bool,
 }
 
 /// Ce qu’on enregistre : une réunion, ou la conversation continue avec Alfred (AP-146).
@@ -976,6 +961,7 @@ pub(crate) async fn start_recording_of(
     };
     check_participants(participants)?;
     free()?;
+    let titled = title.as_ref().is_some_and(|title| !title.trim().is_empty());
     let title = title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| match kind {
         Kind::Meeting => default_title(&crate::i18n::tr("Réunion")),
         Kind::Conversation { .. } => conversation_title(),
@@ -1007,7 +993,7 @@ pub(crate) async fn start_recording_of(
         let state = state.clone();
         async move { local_diarization(&state).await }
     };
-    let new = NewRecording { kind, id: opening.id.clone(), title: title.trim().to_string(), model, participants, people };
+    let new = NewRecording { kind, id: opening.id.clone(), title: title.trim().to_string(), model, participants, people, titled };
     record_opened(state, &settings.language, new, opened, transcriber, voices).await
 }
 
@@ -1031,6 +1017,9 @@ async fn record_opened(
         }
         store::set_participants(&db, &id, new.participants)?;
         store::set_people(&db, &id, &new.people)?;
+        if new.titled {
+            followup::set_titled(&db, &id)?;
+        }
     }
     let stop = Arc::new(AtomicBool::new(false));
     activity().recording = Some((id.clone(), stop.clone()));
@@ -1106,18 +1095,17 @@ fn after_recording(
     activity().recording.take_if(|(current, _)| *current == id);
     alfred::ended(&id);
     keep_sound_until(&state, &id, chrono::Utc::now() + chrono::Duration::days(SOUND_KEPT_DAYS));
-    let conversation = crate::pill::live::recorded(&state, &id);
-    let open = crate::pill::activities::meeting_target(&id);
+    // Dite tout de suite : l’analyse d’une heure peut durer.
+    let kept = crate::pill::live::recorded(&id).unwrap_or_else(|| crate::i18n::tr("Réunion gardée."));
+    crate::pill::followup::kept(&state, &id, &kept);
+    followup::mark_pending(&state, &id);
     crate::pill::activities::meeting_ended(&state, &id);
     set_status(&state, &id, "transcribing", None);
     let _runtime = runtime.enter();
     crate::blocking::spawn(async move {
         let _ = transcription.await;
         finish(state.clone(), id.clone(), voices).await;
-        // La conversation a déjà sa carte de fin.
-        if !conversation {
-            tell_ready(&state, &id, open);
-        }
+        followup::run(state, id).await;
     })
 }
 
@@ -1331,12 +1319,16 @@ async fn import(state: &Arc<AppState>, path: PathBuf, title: Option<String>) -> 
     let settings = settings(state)?;
     let id = new_id();
     tokio::fs::create_dir_all(dir(state, &id)).await.map_err(|error| AppError::new(format!("Dossier des réunions inaccessible : {error}")))?;
+    let titled = title.as_ref().is_some_and(|title| !title.trim().is_empty());
     let title = title
         .filter(|t| !t.trim().is_empty())
         .or_else(|| path.file_stem().map(|stem| stem.to_string_lossy().to_string()))
         .unwrap_or_else(|| default_title(&crate::i18n::tr("Import")));
     let model = transcription_model_id(state);
     store::create(&*db(state)?, &store::NewMeeting { id: &id, title: title.trim(), source: "import", status: "importing", language: &settings.language, model: &model })?;
+    if titled {
+        followup::set_titled(&*db(state)?, &id)?;
+    }
     activity().busy.insert(id.clone(), 0.0);
     let (sender, receiver) = mpsc::unbounded_channel();
     let transcriber = providers::transcriber(state, &settings.language, || local_transcriber(state, &settings)).await.map(|(t, _)| t);
@@ -1377,7 +1369,9 @@ async fn import(state: &Arc<AppState>, path: PathBuf, title: Option<String>) -> 
                 }
                 set_status(&state, &worker_id, "transcribing", None);
                 let _ = transcription.await;
-                finish(state, worker_id, None).await;
+                followup::mark_pending(&state, &worker_id);
+                finish(state.clone(), worker_id.clone(), None).await;
+                followup::start(&state, &worker_id);
             }
             Err(error) => {
                 transcription.abort();
@@ -1477,6 +1471,7 @@ fn get(state: &AppState, id: &str) -> AppResult<Value> {
     meeting["segments"] = json!(store::segments(&db, id)?);
     meeting["speakers"] = json!(store::speakers(&db, id)?);
     meeting["progress"] = json!(activity().busy.get(id).copied());
+    followup::show(&db, id, &mut meeting)?;
     Ok(meeting)
 }
 
@@ -1505,7 +1500,9 @@ fn delete(state: &AppState, id: &str) -> AppResult<Value> {
         activity().cancelled.insert(id.to_string());
         return Err(AppError::new("Cette réunion est encore en cours de traitement : réessayez quand elle sera prête."));
     }
+    let memory = followup::load(&*db(state)?, id).ok().flatten().and_then(|followup| followup.memory);
     store::delete(&*db(state)?, id)?;
+    followup::forget(state, memory);
     crate::pill::hearing::forget(state, id);
     // Le son part à la corbeille du système, jamais définitivement.
     let folder = dir(state, id);
@@ -1953,6 +1950,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             (Ok(id), Ok(title)) if !title.trim().is_empty() => blocking(state, move |state| {
                 valid_id(&id)?;
                 store::rename(&*db(state)?, &id, title.trim())?;
+                followup::set_titled(&*db(state)?, &id)?;
                 changed(state, &id);
                 get(state, &id)
             })
@@ -1962,6 +1960,20 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         },
         "meetings.delete" => match arg::<String>(&args, "id") {
             Ok(id) => blocking(state, move |state| delete(state, &id)).await,
+            Err(error) => Err(error),
+        },
+        "meetings.followup" => match arg::<String>(&args, "id") {
+            Ok(id) => followup::again(state, &id),
+            Err(error) => Err(error),
+        },
+        // Les choix de la carte : les cochées partent, les autres sont écartées ; fermer les écarte toutes.
+        "meetings.followup.accept" => match (arg::<String>(&args, "id"), opt_arg::<Vec<String>>(&args, "proposals")) {
+            (Ok(id), Ok(checked)) => crate::pill::followup::accept(state, id, checked.unwrap_or_default()).await,
+            (Err(error), _) | (_, Err(error)) => Err(error),
+        },
+        // « Envoyer à <personne> », depuis le compte rendu de la carte.
+        "meetings.followup.mail" => match arg::<String>(&args, "id") {
+            Ok(id) => crate::pill::followup::mail(state, id).await,
             Err(error) => Err(error),
         },
         "meetings.diarize" => match arg::<String>(&args, "id") {
@@ -2023,8 +2035,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 /// Méthodes du SDK (`meetings.*`) qui ne font que lire.
 const READS: [&str; 10] = ["list", "get", "search", "watch", "models", "voices", "audio", "voiceSample", "knownVoiceSample", "recording"];
 /// Méthodes qui enregistrent ou modifient.
-const WRITES: [&str; 19] = [
-    "start", "stop", "import", "importPaths", "rename", "remove", "diarize", "setParticipants", "setPeople", "nameSpeaker", "forgetVoice", "renameVoice", "setSummary", "export",
+const WRITES: [&str; 20] = [
+    "followup", "start", "stop", "import", "importPaths", "rename", "remove", "diarize", "setParticipants", "setPeople", "nameSpeaker", "forgetVoice", "renameVoice", "setSummary", "export",
     "saveSettings", "downloadModel", "downloadDiarization", "transcript", "settings",
 ];
 
@@ -2124,6 +2136,7 @@ async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Va
             Ok(meeting)
         }
         "remove" => call("meetings.delete", pick(&["id"])).await,
+        "followup" => call("meetings.followup", pick(&["id"])).await,
         "diarize" => call("meetings.diarize", pick(&["id"])).await,
         "setParticipants" => call("meetings.participants.set", pick(&["id", "count"])).await,
         "setPeople" => call("meetings.people.set", pick(&["id", "people"])).await,
@@ -2183,6 +2196,7 @@ pub fn start(state: Arc<AppState>) {
                 tokio::time::sleep(Duration::from_secs(24 * 3600)).await;
             }
         });
+        followup::resume(&state);
         let state3 = state.clone();
         let erased = tokio::task::spawn_blocking(move || identity::erase_old_prints(&*db(&state3)?)).await;
         match erased {
