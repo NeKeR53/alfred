@@ -69,7 +69,7 @@ export async function confirmLeaving(
   const options = switchConfirmation(busy, target);
   if (options && !(await confirm(options))) return false;
   const agents = useAgents.getState();
-  await Promise.all(busy.conversations.map((id) => agents.cancel(id).catch(() => undefined)));
+  await Promise.all(busy.conversations.map((id) => agents.cancel(id, { tasks: "later" }).catch(() => undefined)));
   // Les conversations s’enregistrent dans l’espace quitté avant que le suivant ne s’ouvre.
   await agents.flush().catch(() => undefined);
   return true;

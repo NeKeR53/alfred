@@ -3,15 +3,20 @@
  * quand il arrive, ou à l’échéance. Rust garde les suivis dans la base de l’espace et les déclenche
  * (`src-tauri/src/agents/watches.rs`) ; la coquille dépose le message dans la conversation, une seule fois, puis le
  * marque livré. Une ligne au-dessus de la saisie montre ce que la conversation attend, avec sa croix.
+ *
+ * Un suivi « perdu » (AP-151) est une commande de fond morte avec sa session : le message, écrit ici dans la langue de
+ * l’utilisateur, donne les commandes et leur cause d’arrêt, et laisse l’agent juger.
  */
 import { useEffect, useState } from "react";
 import { Alert } from "socle-ui";
-import { useT } from "../../i18n";
+import { messages, useT } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { Stack } from "../../kit";
+import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
-import { WATCH_TURN } from "./model";
+import { notify } from "../../shell/notifications";
+import { requestTurn, WATCH_TURN } from "./model";
 import { useAgents } from "./store";
 
 export interface AgentWatch {
@@ -21,8 +26,10 @@ export interface AgentWatch {
   label: string;
   deadline: number;
   status: "waiting" | "fired";
-  reason?: "event" | "timeout" | null;
+  reason?: "event" | "timeout" | "lost" | null;
   message?: string;
+  /** Commandes d’un suivi perdu, avec la cause de leur arrêt. */
+  commands?: { title: string; command?: string; cause: "closed" | "exited" | "restarted" }[];
 }
 
 let bound = false;
@@ -46,34 +53,71 @@ function deliverWatches(): Promise<void> {
   return delivering;
 }
 
+function lostMessage(commands: NonNullable<AgentWatch["commands"]>) {
+  const t = messages().agent.watches;
+  const lines = commands.map(({ title, command, cause }) => {
+    const run = command && command !== title ? ` : \`${command}\`` : "";
+    return `- ${title}${run} (${t.cause[cause]})`;
+  });
+  return t.lost(lines.join("\n"));
+}
+
+const failed = (title: string, error: unknown) =>
+  notify({ title, description: errorMessage(error), tone: "error", dedupeKey: `watches:${title}` });
+
+/** La relance du suivi, dans sa conversation. `false` : elle attend encore. */
+async function deliver(watch: AgentWatch) {
+  await useAgents.getState().ensureLoaded(watch.conversation);
+  const { loaded, headers } = useAgents.getState();
+  const conversation = loaded[watch.conversation];
+  // Connue mais illisible pour le moment : le suivi attend, il n’est pas perdu.
+  if (!conversation && headers?.some((header) => header.id === watch.conversation && !header.archived)) return false;
+  if (!conversation || conversation.archived) {
+    await invoke("agents.watches.cancelConversation", { conversation: watch.conversation });
+    return true;
+  }
+  // Un suivi perdu prolonge la demande : dite à la voix, sa suite se dit.
+  const spoken = watch.commands ? requestTurn(conversation.turns ?? [])?.user.spoken : false;
+  await useAgents.getState().send(
+    watch.conversation,
+    {
+      text: watch.commands ? lostMessage(watch.commands) : (watch.message ?? ""),
+      attachments: [],
+      contexts: [],
+      ...(spoken ? { spoken: true } : {}),
+    },
+    { messageId: `${WATCH_TURN}${watch.id}` },
+  );
+  return true;
+}
+
 async function deliverFired() {
-  const pending = await invoke<AgentWatch[] | null>("agents.watches.pending");
+  const pending = await invoke<AgentWatch[] | null>("agents.watches.pending").catch((error: unknown) => {
+    failed(messages().agent.watches.unread, error);
+    return null;
+  });
+  // Un envoi refusé n’arrête pas les autres : le suivi reste à livrer, et cela se dit.
   for (const watch of pending ?? []) {
-    await useAgents.getState().ensureLoaded(watch.conversation);
-    const conversation = useAgents.getState().loaded[watch.conversation];
-    if (!conversation || conversation.archived) {
-      await invoke("agents.watches.cancelConversation", { conversation: watch.conversation });
-      continue;
+    try {
+      if (await deliver(watch)) await invoke("agents.watches.delivered", { id: watch.id });
+    } catch (error) {
+      failed(messages().agent.watches.unsent, error);
     }
-    await useAgents
-      .getState()
-      .send(
-        watch.conversation,
-        { text: watch.message ?? "", attachments: [], contexts: [] },
-        { messageId: `${WATCH_TURN}${watch.id}` },
-      );
-    await invoke("agents.watches.delivered", { id: watch.id });
   }
 }
 
-/** À appeler une fois, quand les conversations sont chargées : relance ce qui s’est déclenché, puis écoute. */
+/**
+ * Appelée quand les conversations d’un espace sont chargées : relance ce qui s’est déclenché ou perdu. La première fois,
+ * écoute aussi la suite.
+ */
 export function bindAgentWatches() {
-  if (bound) return;
-  bound = true;
-  onNativeEvent("agent:watches", (payload) => {
-    if ((payload as { fired?: boolean } | null)?.fired) void deliverWatches().catch(() => undefined);
-  });
-  onCoreCatchUp(deliverWatches);
+  if (!bound) {
+    bound = true;
+    onNativeEvent("agent:watches", (payload) => {
+      if ((payload as { fired?: boolean } | null)?.fired) void deliverWatches().catch(() => undefined);
+    });
+    onCoreCatchUp(deliverWatches);
+  }
   void deliverWatches().catch(() => undefined);
 }
 

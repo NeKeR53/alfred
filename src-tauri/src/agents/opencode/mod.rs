@@ -1044,6 +1044,7 @@ async fn watch_events(session: Weak<OpenCode>, on_exit: impl FnOnce() + Send + '
             if live.server.exited() {
                 live.stopped.store(true, Ordering::SeqCst);
                 live.running.send_replace(false);
+                live.sink.exited();
                 let stopped = live.state.lock().map(|mut state| state.tasks.stop_all()).unwrap_or_default();
                 for event in stopped {
                     live.emit(event);

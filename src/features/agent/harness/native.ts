@@ -15,6 +15,7 @@ import type {
   InputFile,
   Provider,
   SessionOptions,
+  TaskFate,
   TaskOutput,
 } from "./types";
 
@@ -144,8 +145,8 @@ export async function createSession(options: NativeSessionOptions): Promise<Harn
   const queued = early.get(handle);
   early.delete(handle);
   for (const event of queued ?? []) onEvent(event);
-  const close = async () => {
-    await invoke<void>("agents.close", { handle }).catch(() => undefined);
+  const close = async (tasks?: TaskFate) => {
+    await invoke<void>("agents.close", { handle, ...(tasks ? { tasks } : {}) }).catch(() => undefined);
     listeners.delete(handle);
     owned.disown(handle);
   };
@@ -177,8 +178,9 @@ export async function createSession(options: NativeSessionOptions): Promise<Harn
     stopTask: (taskId) => invoke<void>("agents.stopTask", { handle, taskId }),
     taskOutput: (taskId, known) =>
       invoke<TaskOutput>("agents.taskOutput", { handle, taskId, ...(known === undefined ? {} : { known }) }),
-    cancel: async () =>
-      (await invoke<{ interrupted: boolean } | null>("agents.cancel", { handle }))?.interrupted ?? false,
+    cancel: async (tasks) =>
+      (await invoke<{ interrupted: boolean } | null>("agents.cancel", { handle, ...(tasks ? { tasks } : {}) }))
+        ?.interrupted ?? false,
     close,
   };
 }

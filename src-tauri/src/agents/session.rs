@@ -397,6 +397,8 @@ pub struct Sink {
     workers: Arc<Mutex<std::collections::HashSet<String>>>,
     /// Le tour en cours tient Alfred éveillé (AP-148), jusqu’au repos du harnais ou à la fin de sa session.
     busy: Arc<Mutex<Option<crate::busy::Busy>>>,
+    /// Commandes de fond de la conversation, pour relancer l’agent si elles meurent avec la session (AP-151).
+    follow: Option<Arc<super::watches::Follow>>,
 }
 
 impl Sink {
@@ -409,8 +411,22 @@ impl Sink {
         &self.state
     }
 
+    /// Le harnais s’est arrêté de lui-même : ses commandes de fond sont perdues (AP-151). Appelé avant d’annoncer leur fin.
+    pub fn exited(&self) {
+        self.end_tasks(super::watches::Fate::Lost, "exited");
+    }
+
+    fn end_tasks(&self, fate: super::watches::Fate, cause: &str) {
+        if let Some(follow) = &self.follow {
+            follow.end(&self.state, fate, cause);
+        }
+    }
+
     pub fn emit(&self, event: HarnessEvent) {
         if let HarnessEvent::Task(task) = &event {
+            if let Some(follow) = &self.follow {
+                follow.task(task);
+            }
             if task.kind == super::event::TaskKind::Agent {
                 if let Ok(mut workers) = self.workers.lock() {
                     if task.status.finished() {
@@ -985,6 +1001,9 @@ fn forget(state: &AppState, handle: &str) {
     crate::best_effort::remove_file(&prompt_file(state, handle));
     crate::best_effort::remove_file(&prompt_file(state, handle).with_extension("settings.json"));
     let removed = sessions().lock().ok().and_then(|mut sessions| sessions.remove(handle));
+    if let Some(entry) = &removed {
+        entry.sink.end_tasks(super::watches::Fate::Lost, "closed");
+    }
     let conversation = removed
         .and_then(|entry| entry.token.clone())
         .and_then(|token| state.agent_tokens.lock().ok().and_then(|mut tokens| tokens.remove(&token)));
@@ -1116,6 +1135,12 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
         watch: crate::agent_outside::Watch::of(state, &options).map(Arc::new),
         workers: Default::default(),
         busy: Default::default(),
+        follow: options
+            .conversation
+            .clone()
+            .filter(|_| !options.one_shot)
+            .zip(state.try_space())
+            .map(|(conversation, space)| Arc::new(super::watches::Follow::new(space, conversation))),
     };
     let own_sink = sink.clone();
     let memory = options
@@ -1254,7 +1279,12 @@ async fn answer(args: &Value) -> AppResult<Value> {
 /// message suivant. Un harnais muet rend faux au bout du délai.
 async fn cancel(args: &Value) -> AppResult<Value> {
     let handle: String = arg(args, "handle")?;
+    let fate: Option<super::watches::Fate> = crate::error::opt_arg(args, "tasks")?;
     let entry = entry(&handle)?;
+    // La session se ferme ensuite : un harnais qui coupe ses commandes à l’arrêt ne décide pas de leur sort.
+    if let Some(fate) = fate {
+        entry.sink.end_tasks(fate, "closed");
+    }
     let rest = entry.sink.rest.notified();
     tokio::pin!(rest);
     // Inscrit avant la demande : un repos immédiat n’est pas manqué.
@@ -1325,9 +1355,12 @@ async fn task_output(args: &Value) -> AppResult<Value> {
 async fn close(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let handle: String = arg(args, "handle")?;
     let owner: Option<String> = crate::error::opt_arg(args, "owner")?;
+    let fate: Option<super::watches::Fate> = crate::error::opt_arg(args, "tasks")?;
     let Ok(entry) = entry(&handle) else {
         return Ok(Value::Null);
     };
+    // Avant l’arrêt du CLI : ce qu’il dit en mourant ne change plus leur sort.
+    entry.sink.end_tasks(fate.unwrap_or(super::watches::Fate::Lost), "closed");
     let conversation = entry.token.as_ref().and_then(|token| state.agent_tokens.lock().ok()?.get(token).cloned());
     if let (Some(conversation), Some(owner)) = (conversation, owner) {
         super::delegation::closing(state, &conversation, &owner);

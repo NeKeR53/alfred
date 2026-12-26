@@ -77,6 +77,7 @@ export const agent: typeof reference = {
     answer: "Antworten",
     systemAwaitsApproval: (title: string) => `${title}: Ich warte auf Ihre Freigabe`,
     workerDone: (title: string) => `Der Subagent „${title}“ ist fertig.`,
+    commandDone: (title: string) => `Der Hintergrundbefehl „${title}“ ist fertig.`,
     systemError: (title: string) => `${title}: Ich habe wegen eines Fehlers angehalten`,
     analysisTitle: "Analyse / Werkzeugausgabe",
     sendStopped: "Das Senden wurde beim Öffnen der Sitzung angehalten.",
@@ -368,6 +369,15 @@ export const agent: typeof reference = {
   watches: {
     cancel: "Nachfassen abbrechen",
     line: (label: string, deadline: string) => `Nachfassen am Ende von ${label} · spätestens ${deadline}`,
+    unread: "Nachfassen nicht gelesen",
+    unsent: "Automatisches Nachfassen nicht gesendet",
+    lost: (commands: string) =>
+      `Automatisches Nachfassen: Eine Überwachung im Hintergrund wurde beendet, bevor sie ihr Ergebnis geliefert hat.\n\n${commands}\n\nWartet jemand auf das Ergebnis, prüfe den Stand der Arbeit: Berichte, wenn sie fertig ist, sonst starte die Überwachung neu. Andernfalls (zum Beispiel bei einem Entwicklungsserver) tue nichts und sage es in einem Satz.`,
+    cause: {
+      closed: "die Sitzung wurde geschlossen",
+      exited: "der Harness wurde beendet",
+      restarted: "Alfred wurde geschlossen oder hat den Arbeitsbereich gewechselt",
+    },
   },
   pageChoice: {
     notSaved: "Modellwahl nicht gespeichert",

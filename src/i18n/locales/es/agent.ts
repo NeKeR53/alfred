@@ -76,6 +76,7 @@ export const agent: typeof reference = {
     answer: "Responder",
     systemAwaitsApproval: (title: string) => `${title}: espero su autorización`,
     workerDone: (title: string) => `El subagente «${title}» ha terminado.`,
+    commandDone: (title: string) => `El comando en segundo plano «${title}» ha terminado.`,
     systemError: (title: string) => `${title}: me he detenido por un error`,
     analysisTitle: "Análisis / salida de herramienta",
     sendStopped: "El envío se detuvo mientras se abría la sesión.",
@@ -366,6 +367,15 @@ export const agent: typeof reference = {
   watches: {
     cancel: "Cancelar el seguimiento",
     line: (label: string, deadline: string) => `Seguimiento al terminar ${label} · como muy tarde ${deadline}`,
+    unread: "Seguimientos no leídos",
+    unsent: "Seguimiento automático no enviado",
+    lost: (commands: string) =>
+      `Seguimiento automático: una vigilancia en segundo plano se detuvo antes de entregar su resultado.\n\n${commands}\n\nSi alguien espera el resultado, comprueba cómo va el trabajo: informa si ha terminado; si no, vuelve a lanzar la vigilancia. En caso contrario (un servidor de desarrollo, por ejemplo), no hagas nada y dilo en una frase.`,
+    cause: {
+      closed: "su sesión se cerró",
+      exited: "el arnés se detuvo",
+      restarted: "Alfred se cerró o cambió de espacio",
+    },
   },
   pageChoice: {
     notSaved: "Elección de modelo no guardada",

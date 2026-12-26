@@ -614,6 +614,10 @@ export const PILL_TURN = "pill-";
 export const MISSION_TURN = "mission-";
 /** Réponse que le harnais donne seul quand un sous-agent natif finit après la réponse qui l’a lancé (AP-87). */
 export const WORKER_TURN = "worker-";
+/** Relance d’un suivi perdu avec sa session (AP-151) : le cœur donne à ces suivis un identifiant qui commence ainsi. */
+export const LOST_TURN = `${WATCH_TURN}lost-`;
+/** Une réponse qui prolonge un travail déjà demandé : retour d’un sous-agent ou d’une commande, suivi perdu. */
+export const isFollowUp = (turnId: string) => turnId.startsWith(WORKER_TURN) || turnId.startsWith(LOST_TURN);
 /** Début de l’identifiant du contexte joint à une relance « verify obligatoire » (retirée le 2026-12-22 ; reste pour les tours déjà gardés). */
 export const VERIFY_CONTEXT = "verify-";
 /** Les tours que l’utilisateur n’a pas écrits. */
@@ -621,7 +625,8 @@ const NOT_ASKED = [AUTOMATION_TURN, LATERAL_TURN, WATCH_TURN, MISSION_TURN];
 
 /**
  * Le tour qui porte la demande à laquelle l’agent travaille : ni une relance « verify obligatoire », ni le rapport d’un
- * travail confié, ni la réponse à un sous-agent qui finit, qui ne font que la prolonger. `at` : la demande en cours à ce
+ * travail confié, ni la réponse à un sous-agent ou une commande qui finit, ni la relance d’un suivi perdu, qui ne font
+ * que la prolonger. `at` : la demande en cours à ce
  * moment-là, pas celle qui l’a suivie.
  */
 export function requestTurn(turns: readonly Turn[], at?: number): Turn | undefined {
@@ -631,7 +636,7 @@ export function requestTurn(turns: readonly Turn[], at?: number): Turn | undefin
       (turn) =>
         (at === undefined || turn.startedAt <= at) &&
         !turn.id.startsWith(TASK_TURN) &&
-        !turn.id.startsWith(WORKER_TURN) &&
+        !isFollowUp(turn.id) &&
         !turn.user.contexts.some((context) => context.id.startsWith(VERIFY_CONTEXT)),
     );
 }
@@ -1014,3 +1019,9 @@ export function validateConversation(value: unknown): Conversation {
 /** Un sous-agent natif du harnais encore au travail, même quand la réponse qui l’a lancé est finie (AP-87). */
 export const hasNativeAgent = (runtime: Pick<ConversationRuntime, "tasks"> | undefined): boolean =>
   Object.values(runtime?.tasks ?? {}).some((task) => task.kind === "agent" && task.status === "running");
+
+/** Un sous-agent ou une commande de fond qui travaille encore : sa fin rendra un résultat à la conversation (AP-151). */
+export const hasRunningWork = (runtime: Pick<ConversationRuntime, "tasks"> | undefined): boolean =>
+  Object.values(runtime?.tasks ?? {}).some(
+    (task) => task.status === "running" && (task.kind === "agent" || task.background),
+  );

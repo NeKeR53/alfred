@@ -76,6 +76,7 @@ export const agent = {
     answer: "Répondre",
     systemAwaitsApproval: (title: string) => `${title} : j’attends votre accord`,
     workerDone: (title: string) => `Le sous-agent « ${title} » a fini.`,
+    commandDone: (title: string) => `La commande de fond « ${title} » a fini.`,
     systemError: (title: string) => `${title} : je me suis arrêté sur une erreur`,
     analysisTitle: "Analyse / sortie d’outil",
     sendStopped: "L’envoi a été arrêté pendant l’ouverture de la session.",
@@ -366,6 +367,15 @@ export const agent = {
   watches: {
     cancel: "Annuler la relance",
     line: (label: string, deadline: string) => `Relance à la fin de ${label} · au plus tard ${deadline}`,
+    unread: "Suivis non lus",
+    unsent: "Relance automatique non envoyée",
+    lost: (commands: string) =>
+      `Relance automatique : un suivi en arrière-plan s’est arrêté avant de rendre son résultat.\n\n${commands}\n\nSi quelqu’un attend son résultat, lis où en est le travail : rends le compte rendu s’il est fini, sinon repose le suivi. Sinon (serveur de développement, par exemple), ne fais rien et dis-le en une phrase.`,
+    cause: {
+      closed: "sa session a été fermée",
+      exited: "le harnais s’est arrêté",
+      restarted: "Alfred a été fermé ou a changé d’espace",
+    },
   },
   pageChoice: {
     notSaved: "Choix du modèle non gardé",

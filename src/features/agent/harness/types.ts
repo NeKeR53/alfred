@@ -130,6 +130,12 @@ export type InputFile = { path: string; name: string; mimeType?: string };
  */
 export type Autonomy = "ask" | "auto" | "strict" | "workspace";
 
+/**
+ * Sort des commandes de fond qui meurent avec la session (AP-151). `lost` : l’utilisateur n’a rien demandé, l’agent
+ * sera relancé ; `drop` : il les a arrêtées ; `later` : la relance attend la réouverture de l’espace ou d’Alfred.
+ */
+export type TaskFate = "lost" | "drop" | "later";
+
 export interface HarnessSession {
   readonly sessionId?: string;
   send(message: string, files?: readonly InputFile[], clientId?: string): Promise<void>;
@@ -145,8 +151,8 @@ export interface HarnessSession {
    * Interrompt la réponse en cours. `true` : le harnais l’arrête, puis l’annonce par un état « idle », après quoi la
    * session prend un autre message ; `false` : rien ne tournait, aucun état ne suivra.
    */
-  cancel(): Promise<boolean>;
-  close(): Promise<void>;
+  cancel(tasks?: TaskFate): Promise<boolean>;
+  close(tasks?: TaskFate): Promise<void>;
 }
 
 export interface SessionOptions {
