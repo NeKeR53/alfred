@@ -3197,10 +3197,8 @@ grande vue, et là il ouvre l’agent ». Et un script qui relève ses mails doi
 - **À la voix.** « Montre », « ouvre-le », « affiche le mail de Paul » ouvrent la dernière annonce qu’ils désignent, dictée ou
   conversation en continu, sans modèle. Laya n’en apprend rien. Tout autre mot part à Alfred : un accord ne touche jamais une
   question qui attend derrière.
-- **Toujours annoncé, jamais ouvert seul** (AP-125). Retour d’Alexandre sur la 0.1.7 : « L’agent pop directement en grand
-  écran. Ça doit passer par la notification. » Pareil pour Claude Code, Codex et OpenCode, quelle que soit l’origine : l’agent
-  à qui il vient de parler, une automatisation, un script, un délégué, une mission confiée. Une question d’envoi garde sa
-  carte ; le brouillon ne s’ouvre pas seul.
+- **Annoncé, sauf s’il vient de le demander** (AP-150, qui remplace ici AP-125). Une automatisation, un script, un délégué
+  ou une mission confiée s’annoncent toujours. Une question d’envoi garde sa carte ; le brouillon ne s’ouvre pas seul.
 - **Plusieurs contenus d’un même travail** : une seule notification (« 3 mails »), « Ouvrir » les montre en présentation. Déjà
   ouverte, elle ne change plus : la suite s’annonce à part.
 - **Laquelle prendre** (`tell::WHICH`) : annoncer un fait, `notify` ; montrer un contenu, `ask_user` avec `show`. Dit dans l’aide des
@@ -3303,9 +3301,8 @@ AP-103. Cœur : `pill/news.rs`.
 - **Un contenu à ouvrir reste** jusqu’à « Ouvrir » ou « Fermer ».
 - **Une nouvelle simple reste 12 s**, puis va dans l’icône. Le compte s’arrête sous le pointeur, pendant que la voix parle, et quand la
   souris et le clavier n’ont pas bougé depuis 12 s. Au retour de l’utilisateur, il repart de zéro.
-- **Une vieille question ne retient rien.** Cachée, elle ne compte pas. À l’écran, elle laisse la place après 20 s ; une carte
-  d’autorisation ou une longue réponse, après 2 min. Jamais sous le pointeur. Elle reste dans l’icône et revient au clic. Une
-  nouvelle question passe devant celles qui sont cachées.
+- **Une question ouverte reste** jusqu’à un geste (AP-150). Une nouvelle se dit dans la barre à côté d’elle, sans la chasser ni
+  la couvrir. La règle des 20 s ne vaut plus que pour une nouvelle à l’écran.
 - **Pendant un appel, une réunion écoutée ou un plein écran**, les nouvelles attendent. Elles sortent ensuite seules, regroupées en une
   (« 3 nouvelles »). Une réponse à ce qu’il vient de demander n’attend pas. Sur le Mac, une barre des menus toujours masquée
   n’est pas un plein écran.
@@ -3645,9 +3642,9 @@ Demande d’Alexandre du 2026-12-23 : « Le grand écran ne s’ouvre jamais tou
 un choix, je passe toujours par une notif. » Puis : « Il faut qu’il y ait vraiment une action. Là, je clique sur la notif, ça
 me l’ouvre en grand alors que je ne veux pas. »
 
-- **Rien ne couvre l’écran sans un geste.** L’exception d’AP-113 (la réponse à une demande de moins de 2 min s’ouvrait) est
-  retirée, avec `pill/request.rs`. `ask_user --show` réussit et rend `announced: true`, `opened: false` : l’agent sait qu’il ne
-  doit pas dire que c’est ouvert. Aucune erreur, aucun refus. `openNow` reste accepté, sans effet.
+- **La grande vue ne s’ouvre sans geste que dans un cas** (AP-150) : il vient de demander à voir ce contenu. Sinon
+  `ask_user --show` rend `announced: true`, `opened: false` : l’agent sait qu’il ne doit pas dire que c’est ouvert. Aucune
+  erreur, aucun refus. `openNow` reste accepté, sans effet.
 - **Trois gestes l’ouvrent** : l’élément prévu de la carte (« Ouvrir », l’icône « Voir en grand », la ligne d’un contenu), le
   clavier sur cet élément, ou la voix devant l’annonce (« montre », « ouvre »).
 - **Un clic sur le corps de la carte n’ouvre rien en grand**, ni l’application. Sur une nouvelle, il déplie le texte dans la
@@ -3760,7 +3757,7 @@ Remplace la bulle d’AP-103, « Plus tard » d’AP-104, l’anneau plein de l�
 
 - **Un nombre sur l’icône** (`pill/face.rs`) : 1 à 9, puis « 9+ », rien à zéro. Le même sur son visage dans la barre des tâches
   (AP-126) et sur la cloche (`notifications.setWaiting` de socle-ui, D-878). Il vient du cœur : `view.cards`.
-- **Une phrase, puis elle se range.** Une nouvelle ou une question se dit en une phrase dans la barre. Le compteur la garde ensuite.
+- **Une nouvelle : une phrase, puis elle se range.** Le compteur la garde ensuite. Une question s’ouvre en pop-up (AP-150).
 - **Un clic sur l’icône ouvre la pile et les agents** (`pill/stack.rs`, `Companion` de socle-ui). La carte de devant est entière.
   Répondre ou fermer amène la suivante. « 1 sur 20 » ouvre la liste, une ligne par carte.
 - **L’ordre** : ce qui retient un agent (accords, questions), les pannes, puis le plus récent.
@@ -3783,8 +3780,9 @@ Remplace la bulle d’AP-103, « Plus tard » d’AP-104, l’anneau plein de l�
   `show.file`, ou `--show devis.pdf`.
 - **Un clic sur le corps d’une carte n’ouvre rien.** Un texte coupé porte « Tout voir » (AP-136). Ni l’application ni la grande
   vue ne s’ouvrent seules.
-- **Fermer une question la traite.** Elle ne revient pas. L’agent reçoit « fermée sans réponse » au tour suivant, jamais une
-  erreur. Une automatisation qui attend reçoit la même réponse. Une carte d’accord du harnais garde sa règle : × la passe derrière.
+- **Fermer une question la range** (AP-150). Écartée depuis la liste, elle ne revient pas : l’agent reçoit « fermée sans
+  réponse » au tour suivant, jamais une erreur. Une automatisation qui attend reçoit la même réponse. Une carte d’accord du
+  harnais garde sa règle : × la passe derrière.
 - **Répondre dans un fil ferme la question** (`pill/typed.rs`), pareil pour Claude Code, Codex et OpenCode : elle quitte la pile, la
   pastille et le compteur dès l’envoi. Un envoi refusé la rend. L’agent lit à quelle question ces mots répondent ; une action
   préparée qui n’est pas partie lui revient. Un message répond à une seule question : celle qu’il nomme (« 14 h »), sinon la dernière
@@ -3793,13 +3791,13 @@ Remplace la bulle d’AP-103, « Plus tard » d’AP-104, l’anneau plein de l�
   conversation, et pour le fil d’Alfred quand la question vient d’un autre agent.
 - **Une nouvelle simple compte jusqu’à ce qu’elle soit lue** : devant dans la pile, ou vue dans la cloche. Un contenu, une panne
   ou une question attend son geste.
-- **« Tout fermer »** s’annule pendant 5 secondes. Les cartes d’accord restent.
+- **« Tout fermer »** s’annule pendant 5 secondes. Les cartes d’accord restent ; les questions sont rangées.
 - **Un agent** : un clic montre son plan et ce qu’il fait, dans la même carte, avec « Lui parler… » et « Arrêter ». Un second clic la
   referme. Un double clic ouvre l’application sur sa conversation, sur Windows et sur le Mac. Le premier clic n’attend pas le second.
 - **Des mots écrits dans une carte** partent à celui qui parle, sans passer par Alfred (`pill.stack`, action `tell`).
 - **La cloche et la pile sont la même chose** (`features/pill/bell.ts`). Retirer une ligne ferme sa carte. Traiter une carte lit sa
   ligne. Les messages propres à l’application (« Copié », « Archivé ») gardent leur ligne, mais n’entrent pas dans le nombre.
-- **Clavier.** La pile ne prend le clavier que si l’utilisateur le demande : raccourci de la barre, champ ouvert, « Voir » de la
+- **Clavier.** Ouverte seule ou non, la pile ne prend le clavier que si l’utilisateur le demande : raccourci de la barre, champ ouvert, « Voir » de la
   cloche. ← → changent de carte ; 1, 2, 3 répondent ; V voit ; C copie ; Suppr ferme ; Maj + Suppr ferme tout ; Échap range sans rien perdre.
 - **Voix.** « Montre mes notifications », « la suivante », « la précédente », « montre-le », « réponds oui », « ferme », « ferme tout ».
 - **La suite va à la carte de devant** (AP-127) : « réponds-lui que oui » part à son agent, sans le nommer.
@@ -4326,7 +4324,8 @@ Maquettes validées : `output/voix-et-notifications/carte.html` et `maquette.htm
 - **Tri** (`pill/triage.rs`). Carte et compteur : question, choix, accord, maquette ou brouillon à valider, panne. Exception :
   ce qu’il demande lui-même à voir. Tout le reste passe en une phrase dans la barre, avec son sujet, puis s’en va. Le tri porte
   sur le genre du message, jamais sur ses mots. Le système ne prévient que d’une question et d’une panne.
-- **Fermé, c’est fini.** La croix vaut pour toujours. Un accord fermé reste sur la carte de son agent et dans la conversation.
+- **Fermé, c’est fini pour une nouvelle.** Une question fermée est rangée dans l’icône (AP-150). Un accord fermé reste sur la
+  carte de son agent et dans la conversation.
 - **La demande sur la carte.** Ligne cachée `<!-- sujet : Icônes | Vous avez demandé des icônes sans fond. -->`, ou les champs
   `subject` et `request` d’`ask_user`. Sans eux : les premiers mots de la demande.
 - **Répondre dedans.** « OK », « Ajouter une note », « Ouvrir ». `view` (`card` ou `full`), sinon Alfred choisit : une ou deux
@@ -4339,3 +4338,25 @@ Maquettes validées : `output/voix-et-notifications/carte.html` et `maquette.htm
   phrase entendue (« Vous avez dit : « … » ») rappelle la demande au-dessus de la question. La phrase marquée se dit par
   `live::announce`. L’ancienne phase « live » de la pastille est retirée.
 - **Non vérifié** : la vraie voix, un vrai modèle (Claude Code, Codex, OpenCode), la vraie application, Windows.
+
+### AP-150. Une question s’affiche tout de suite, sans clic
+
+Demande d’Alexandre (2026-12-26) : « Quand tu as une question à me poser, je veux la pop-up qui s’affiche directement. […] Dans les
+deux cas, je ne reviens pas sur Alfred. » Remplace la phrase d’une question (AP-130), la règle des 20 s pour elle (AP-116) et
+« fermer la traite » (AP-145).
+
+- **Toute question** (Alfred, agent, délégué, automatisation) ouvre la pile sur sa carte, entière, sans clic. Elle ne prend
+  jamais le clavier et n’ouvre jamais la grande fenêtre. Échap marche après un clic dedans.
+- **Occupé**, il la voit juste après : pendant une dictée, une saisie ou une lecture au centre. La question qu’il lit reste devant ;
+  le compte monte.
+- **Deux gestes** : « Tout voir » agrandit sur place ; « Voir en grand » ouvre la vue centrale, texte seul compris.
+- **× ou Échap range** : comptée dans l’icône, retrouvée par le chiffre, la liste ou « montre mes notifications ». Elle ne ressort
+  jamais seule, même après un redémarrage. L’agent n’est pas prévenu. Écarter : × sur sa ligne, liste ouverte.
+- **Question écrite dans une réponse** (`pill/written.rs`) : la dernière phrase finit par « ? ». Elle entre dans la file, avec la
+  réponse entière et un champ vers sa conversation. Pas de carte s’il lit ce fil dans l’application, ni si le tour l’a déjà posée
+  par `ask_user`, ni pour une panne.
+- **Contenu demandé** (`pill/request.rs`) : « montre », « affiche », « ouvre », « lis-moi » dans sa dernière demande, même
+  conversation, moins de 2 min. La vue centrale s’ouvre, sans prendre le clavier. Pendant une dictée, un appel, une réunion écoutée
+  ou un plein écran, le contenu s’annonce. Pareil pour Claude Code, Codex et OpenCode.
+- **Non ouvert seul** : une réunion montrée par `meeting_show --where center`. Elle s’annonce, comme avant.
+- **Non vérifié** : la vraie voix, un vrai modèle, la vraie application, Windows.
