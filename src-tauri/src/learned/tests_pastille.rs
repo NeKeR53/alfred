@@ -928,3 +928,24 @@ async fn the_shown_threshold_is_the_line_that_decides() {
     assert!(calibration["line"].as_f64().is_some(), "{calibration}");
     assert!(calibration.get("threshold").is_none() && calibration.get("bandReachable").is_none(), "{calibration}");
 }
+
+/// Le poids du sujet en main passe par la vraie décision : la ligne du journal le marque, la réponse publique ne change pas.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_weighed_by_the_subject_is_marked_in_the_journal() {
+    let (state, _dir) = with_agents();
+    teach(&state);
+    fit(&state, pastille::ID).unwrap();
+    let decided = decide(&state, pastille::ID, "Une blague, vite").unwrap();
+    let read = decided.weighable.as_ref().unwrap();
+    assert_eq!((read.near.len(), read.probs.len()), (read.labels.len(), read.labels.len()), "les voisins de chaque choix");
+    assert!(serde_json::to_value(&decided).unwrap().get("weighable").is_none(), "rien de plus dans la réponse");
+
+    pastille::route(&state, "Une blague, vite", None).await;
+    assert_eq!(journal_of(&state).pop().unwrap()["subjectWeight"], false, "aucun sujet");
+    sent_alone(&state, "Lis les mails de Ferdinand").await;
+    pastille::route(&state, "Une blague, vite", None).await;
+    let line = journal_of(&state).pop().unwrap();
+    assert_eq!(line["subjectWeight"], true, "{line}");
+    let after = pastille::weigh(&decided, "mails").unwrap();
+    assert_eq!((line["confidence"].as_f64(), line["proposed"]["id"].as_str()), (Some(after.confidence), Some(after.choice.as_str())), "{line}");
+}

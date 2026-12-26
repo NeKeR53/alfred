@@ -11,6 +11,8 @@
 //!   pastille (un seul agent confié : cet agent ; aucun ou plusieurs : `alfred`), ou une correction.
 //! - **Plusieurs demandes à la fois** (AP-141) : une mission va à la demande qu’Alfred nomme, sinon à la seule en
 //!   cours. S’il y en a plusieurs, on ne sait pas : rien ne s’apprend d’elles.
+//! - **Sujet en main** (AP-141) : l’agent à qui la dernière demande est allée. Une suite lui revient, et il pèse plus
+//!   lourd dans le choix ([`weigh`]). La décision apprise, elle, ne change pas.
 //! - **Corrections** : `learned_correct` (Alfred, pendant une demande de l’utilisateur) ; le texte doit être une
 //!   demande récente de la pastille, mot pour mot. La tâche de l’agent qui l’avait reçue seule s’arrête, la demande
 //!   repart vers le bon agent, sauf s’il l’a déjà. Un agent qui reçoit une demande qui n’est pas pour lui appelle `reroute` : Alfred la reprend,
@@ -40,8 +42,14 @@ pub const FOLLOWS: &str = "alfred:suite";
 const RECENT: usize = if cfg!(test) { 500 } else { 20 };
 /// Une correction vise une demande de moins de 30 minutes.
 const RECENT_MS: i64 = 30 * 60 * 1000;
-/// Le sujet en main dure 10 minutes au plus.
+/// Le sujet en main dure 10 minutes au plus : au-delà, on a changé de sujet.
 const SUBJECT_MS: i64 = 10 * 60 * 1000;
+/// Poids de l’agent du sujet en main : une phrase dite juste après lui est bien plus souvent pour lui. Valeur mesurée et
+/// accordée par l’utilisateur.
+const SUBJECT_WEIGHT: f64 = 12.0;
+/// Un seul exemple proche suffit pour l’agent du sujet en main (les autres en demandent [`super::teach::NEAR`]) : le sujet
+/// apporte la preuve que les mots ne donnent pas. Valeur accordée par l’utilisateur.
+const SUBJECT_NEAR: usize = 1;
 /// L’identifiant court d’une demande, celui qu’Alfred passe à `send_to_agent`.
 const SHORT: usize = 8;
 
@@ -255,9 +263,10 @@ impl Routed {
 /// sinon elle va à celui du sujet en main.
 /// N’attend jamais plus de [`WAIT`] ; une lecture plus lente continue en arrière-plan et complète la ligne du journal.
 pub async fn route(state: &Arc<AppState>, text: &str, speaking: Option<Target>) -> Routed {
-    let Chosen { status, decided, error, target, reading } = choose(state, text, speaking).await;
+    // Lu à l’instant de la demande, pas après la lecture du modèle.
+    let held = subject(state);
+    let Chosen { status, decided, error, target, reading, weighted, looks } = choose(state, text, speaking, held).await;
     let request = uuid::Uuid::new_v4().to_string();
-    let looks = decided.as_ref().is_some_and(|decided| decided.choice == FOLLOWS);
     let follows = looks && matches!(status, Status::Solo | Status::Alfred);
     remember(&request, text, target.clone(), looks);
     crate::blocking::run(|| {
@@ -269,6 +278,12 @@ pub async fn route(state: &Arc<AppState>, text: &str, speaking: Option<Target>) 
             entry.proposed = Some(named(state, if follows { receives } else { &decided.choice }));
             entry.follows = follows;
             entry.confidence = Some(decided.confidence);
+            entry.subject_weight = weighted;
+        }
+        if weighted {
+            if let Some(target) = &target {
+                super::proposed(state, ID, text, &target.id);
+            }
         }
         if status == Status::Training {
             if let Some(trained) = super::trained(state, ID).ok().flatten().filter(|trained| trained.report.shadow) {
@@ -318,11 +333,15 @@ struct Chosen {
     target: Option<Target>,
     /// La lecture qui continue après le délai.
     reading: Option<Reading>,
+    /// Le poids du sujet en main a joué : la confiance est la sienne.
+    weighted: bool,
+    /// Une suite, ou ce qui y ressemble.
+    looks: bool,
 }
 
 impl Chosen {
     fn without(status: Status) -> Self {
-        Self { status, decided: None, error: None, target: None, reading: None }
+        Self { status, decided: None, error: None, target: None, reading: None, weighted: false, looks: false }
     }
 
     fn broken(error: &AppError) -> Self {
@@ -335,7 +354,7 @@ impl Chosen {
     }
 }
 
-async fn choose(state: &Arc<AppState>, text: &str, speaking: Option<Target>) -> Chosen {
+async fn choose(state: &Arc<AppState>, text: &str, speaking: Option<Target>, held: Option<Target>) -> Chosen {
     let decided = match super::decide_soon(state, ID, text).await {
         Waited::Decided(decided) => decided,
         Waited::Missing => {
@@ -350,6 +369,49 @@ async fn choose(state: &Arc<AppState>, text: &str, speaking: Option<Target>) -> 
             return Chosen { reading: Some(reading), ..Chosen::without(Status::Slow) };
         }
     };
+    settle(state, decided, speaking, held)
+}
+
+/// Rejuge une réponse servie avec l’agent du sujet en main `held` (AP-141) : sa probabilité compte [`SUBJECT_WEIGHT`] fois
+/// et reçoit celle de la suite. `None` : le poids ne joue pas (rien à rejuger, agent hors des choix, ou suite sûre, que
+/// l’échange tranche).
+pub(super) fn weigh(decided: &Decided, held: &str) -> Option<Decided> {
+    if decided.auto() && decided.choice == FOLLOWS {
+        return None;
+    }
+    let read = decided.weighable.as_ref()?;
+    let held_at = read.labels.iter().position(|label| label == held)?;
+    let follows_at = read.labels.iter().position(|label| label == FOLLOWS)?;
+    let mut q = read.probs.clone();
+    q[held_at] = q[held_at] * SUBJECT_WEIGHT + q[follows_at];
+    q[follows_at] = 0.0;
+    let total: f64 = q.iter().sum();
+    q.iter_mut().for_each(|value| *value /= total);
+    let best = super::vega::argmax(&q);
+    let choice = read.labels[best].clone();
+    let near = if best == held_at { SUBJECT_NEAR } else { super::teach::NEAR };
+    // Comme dans la décision : « Alfred » au-dessus de la ligne est sûr, sans avis des voisins, et ne part nulle part.
+    let sure = q[best] > read.line && (choice == ALFRED || read.near[best] >= near);
+    Some(Decided {
+        choice,
+        confidence: (q[best] * 1e4).round() / 1e4,
+        route: if sure { "auto" } else { "review" },
+        ..decided.clone()
+    })
+}
+
+/// Ce que l’aiguilleur fait d’une réponse lue à temps.
+fn settle(state: &Arc<AppState>, decided: Decided, speaking: Option<Target>, held: Option<Target>) -> Chosen {
+    // La réponse d’origine dit si les mots ressemblent à une suite ; rien ne s’apprend d’elles.
+    let looks = decided.choice == FOLLOWS;
+    let weighed = held.as_ref().and_then(|held| weigh(&decided, &held.id));
+    let weighted = weighed.is_some();
+    let decided = weighed.unwrap_or(decided);
+    let chosen = judged(state, decided, speaking, held);
+    Chosen { weighted, looks, ..chosen }
+}
+
+fn judged(state: &Arc<AppState>, decided: Decided, speaking: Option<Target>, held: Option<Target>) -> Chosen {
     let undecided = |status: Status, decided: Decided| Chosen { decided: Some(decided), ..Chosen::without(status) };
     if !decided.auto() {
         return undecided(if decided.shadow { Status::Training } else { Status::Doubt }, decided);
@@ -358,7 +420,7 @@ async fn choose(state: &Arc<AppState>, text: &str, speaking: Option<Target>) -> 
         return undecided(Status::Alfred, decided);
     }
     if decided.choice == FOLLOWS {
-        let Some(target) = speaking.or_else(|| subject(state)) else { return undecided(Status::Alfred, decided) };
+        let Some(target) = speaking.or(held) else { return undecided(Status::Alfred, decided) };
         log::info!("Aiguilleur de la pastille : suite de l’échange avec {} ({:.0} %, {} ms)", target.name, decided.confidence * 100.0, decided.ms);
         return Chosen { target: Some(target), ..undecided(Status::Solo, decided) };
     }
@@ -795,6 +857,110 @@ mod tests {
         let skills = vec!["outlook (lit et envoie les mails)".to_string(), "calendrier".to_string()];
         assert_eq!(option_text("Mails", "Lit et trie mes mails.", &skills), "Mails : Lit et trie mes mails. Skills : outlook (lit et envoie les mails) ; calendrier.");
         assert_eq!(option_text("Maison", "Pilote la maison", &[]), "Maison : Pilote la maison.");
+    }
+
+    /// Une réponse servie, probabilités et voisins donnés à la main. Ligne : 0,9.
+    fn read(mails: (f64, usize), agenda: (f64, usize), follows: (f64, usize), alfred: (f64, usize)) -> Decided {
+        let labels: Vec<String> = ["mails", "agenda", FOLLOWS, ALFRED].map(String::from).to_vec();
+        let (probs, near): (Vec<f64>, Vec<usize>) = [mails, agenda, follows, alfred].into_iter().unzip();
+        let best = crate::learned::vega::argmax(&probs);
+        let auto = labels[best] != ALFRED && probs[best] > 0.9 && near[best] >= super::super::teach::NEAR;
+        Decided {
+            decision: ID.into(),
+            choice: labels[best].clone(),
+            probabilities: serde_json::Map::new(),
+            confidence: probs[best],
+            route: if auto || (labels[best] == ALFRED && probs[best] > 0.9) { "auto" } else { "review" },
+            abstain: false,
+            reason: String::new(),
+            examples: 40,
+            min_examples: 35,
+            shadow: false,
+            served: true,
+            ms: 1,
+            weighable: Some(crate::learned::Weighable { labels, probs, line: 0.9, near }),
+        }
+    }
+
+    /// Des agents en qui l’aiguilleur a confiance : de vrais exemples pour chacun.
+    fn trusted_agents() -> (Arc<AppState>, tempfile::TempDir) {
+        let (state, dir) = crate::clients::testing::test_state();
+        for (id, name) in [("mails", "Mails"), ("agenda", "Agenda")] {
+            crate::agent_roster::save_by_user(&state, &json!({ "id": id, "name": name, "mission": name })).unwrap();
+            for index in 0..TRUSTED_REAL {
+                crate::learned::learn(&state, ID, &format!("{name} {index}"), id, Source::Alfred).unwrap();
+            }
+        }
+        (state, dir)
+    }
+
+    /// Agenda a le sujet en main depuis `age` millisecondes.
+    fn holding_agenda(state: &AppState, age: i64) -> Option<Target> {
+        let seq = memory().seq + 1;
+        memory().hold(space_of(state), seq, Some("agenda".into()));
+        age_subject(state, age);
+        subject(state)
+    }
+
+    fn goes(state: &Arc<AppState>, decided: Decided, held: Option<Target>) -> (Option<String>, Status, bool) {
+        let chosen = settle(state, decided, None, held);
+        (chosen.target.map(|target| target.id), chosen.status, chosen.weighted)
+    }
+
+    const AGENDA_WEAK: ((f64, usize), (f64, usize), (f64, usize), (f64, usize)) = ((0.05, 0), (0.50, 1), (0.05, 0), (0.40, 4));
+
+    fn weak() -> Decided {
+        let (mails, agenda, follows, alfred) = AGENDA_WEAK;
+        read(mails, agenda, follows, alfred)
+    }
+
+    #[test]
+    fn the_subject_weight_takes_its_agent_over_the_line() {
+        let (state, _dir) = trusted_agents();
+        let held = holding_agenda(&state, 0);
+        let chosen = settle(&state, weak(), None, held);
+        assert_eq!(chosen.target.map(|target| target.id), Some("agenda".into()));
+        assert_eq!((chosen.status, chosen.weighted, chosen.looks), (Status::Solo, true, false));
+        assert_eq!(chosen.decided.unwrap().confidence, 0.9308, "(0,5 × 12 + 0,05) / 6,5");
+        assert_eq!(goes(&state, weak(), None), (None, Status::Doubt, false), "sans sujet en main : Alfred");
+        let old = holding_agenda(&state, 11 * 60 * 1000);
+        assert_eq!(goes(&state, weak(), old), (None, Status::Doubt, false), "onze minutes : Alfred");
+    }
+
+    #[test]
+    fn the_subject_weight_lets_a_much_more_likely_agent_and_alfred_win() {
+        let (state, _dir) = trusted_agents();
+        let held = holding_agenda(&state, 0);
+        let other = read((0.98, 3), (0.001, 0), (0.009, 0), (0.01, 0));
+        assert_eq!(goes(&state, other, held.clone()), (Some("mails".into()), Status::Solo, true));
+        let few = read((0.98, 2), (0.001, 0), (0.009, 0), (0.01, 0));
+        assert_eq!(goes(&state, few, held.clone()), (None, Status::Doubt, true), "un autre agent garde ses trois voisins");
+        let alfred = read((0.005, 0), (0.01, 1), (0.005, 0), (0.98, 5));
+        assert_eq!(goes(&state, alfred, held.clone()), (None, Status::Doubt, true), "0,98 passe sous la ligne avec le poids");
+        let surely = read((0.0, 0), (0.0001, 0), (0.0, 0), (0.9999, 5));
+        assert_eq!(goes(&state, surely, held.clone()), (None, Status::Alfred, true), "sûr pour Alfred, comme avant");
+        let alone = read((0.05, 0), (0.50, 0), (0.05, 0), (0.40, 4));
+        assert_eq!(goes(&state, alone, held), (None, Status::Doubt, true), "aucun voisin : Alfred");
+    }
+
+    #[test]
+    fn a_sure_follow_up_is_left_to_the_exchange_and_a_doubtful_one_feeds_the_subject() {
+        let (state, _dir) = trusted_agents();
+        let held = holding_agenda(&state, 0);
+        let sure = read((0.01, 0), (0.02, 0), (0.95, 3), (0.02, 0));
+        let chosen = settle(&state, sure, None, held.clone());
+        assert_eq!((chosen.target.map(|target| target.id), chosen.weighted, chosen.looks), (Some("agenda".into()), false, true));
+        let doubtful = read((0.0, 0), (0.20, 1), (0.60, 3), (0.20, 0));
+        let chosen = settle(&state, doubtful, None, held);
+        assert_eq!((chosen.target.map(|target| target.id), chosen.weighted, chosen.looks), (Some("agenda".into()), true, true));
+    }
+
+    #[test]
+    fn without_a_served_answer_the_subject_changes_nothing() {
+        let (state, _dir) = trusted_agents();
+        let held = holding_agenda(&state, 0);
+        let shadow = Decided { weighable: None, route: "review", shadow: true, ..weak() };
+        assert_eq!(goes(&state, shadow, held), (None, Status::Training, false));
     }
 
     #[test]

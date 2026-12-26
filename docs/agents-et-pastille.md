@@ -4187,6 +4187,11 @@ tête, la calibration, la ligne et les voisins ne changent pas.
 - **Le sujet en main.** C’est l’agent à qui la dernière demande de la pastille est allée (route seule, mission, correction), dans
   cet espace, 10 minutes au plus. Une nouvelle demande qu’Alfred garde, ou une demande pour plusieurs agents, le fait retomber.
   Une suite qu’Alfred garde ne l’efface pas. L’agent qui vient de parler reste prioritaire.
+- **Le poids du sujet en main** (accord du 2026-12-26). La pastille rejuge la réponse servie avec sa ligne. La probabilité de
+  l’agent en main est multipliée par 12, puis reçoit celle de la suite ; on divise par la somme. Le plus probable part seul s’il
+  passe la ligne : 1 exemple proche suffit pour l’agent en main, il en faut 3 pour un autre. Sinon, Alfred. Une suite sûre reste
+  à l’échange. Sans sujet, en mode ombre ou sans ligne, rien ne change. `learned_decide`, les gestes, la tête, la calibration et
+  la ligne ne changent pas. Le journal garde la confiance après le poids et le marque (`subjectWeight`).
 - **Seuil montré.** `learned_decisions` donne `line`, la ligne qui décide. La bande (`threshold`, `bandReachable`) ne se montre que
   sans ligne.
 - **Limites.** Sans identifiant passé, deux demandes du même tour n’apprennent rien. La ligne du journal d’une demande douteuse
