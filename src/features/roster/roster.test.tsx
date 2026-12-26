@@ -25,6 +25,7 @@ import type { ConversationHeader } from "../agent/model";
 import { openThread } from "../agent/threadActions";
 import { renderSections, renderWithSocle } from "../space/sections.test-helper";
 import { AgentForm } from "./AgentForm";
+import { AgentMark, markHue } from "./AgentMark";
 import { AGENT_ICONS } from "./agentIcon";
 import choices from "./agentIcons.json";
 import { guessIcon } from "./iconGuess";
@@ -366,6 +367,30 @@ describe("Réglages › Agent : vos agents", () => {
     expect(guessIcon("Mails", "")).toBe("mail");
     expect(guessIcon("Aide", "Trie les mails et classe les factures")).toBe("mail");
     expect(guessIcon("Aide", "Rien de connu")).toBe("bot");
+  });
+
+  it("les icônes de la vie courante, sans mot trop court", () => {
+    expect(Object.keys(AGENT_ICONS)).toEqual(
+      expect.arrayContaining(["bottle-wine", "chef-hat", "sprout", "car", "dumbbell", "book-open", "paw-print"]),
+    );
+    expect(Object.keys(AGENT_ICONS).at(-1)).toBe("bot");
+    expect(guessIcon("Cave", "Gère ma cave à vin")).toBe("bottle-wine");
+    expect(guessIcon("Chef", "Planifie les repas de la semaine")).toBe("chef-hat");
+    expect(guessIcon("Coach", "Suit le sport et la musculation")).toBe("dumbbell");
+    expect(guessIcon("Aide", "Prépare la livraison")).toBe("rocket");
+    expect(guessIcon("Aide", "Automatise les relevés")).toBe("bot");
+    expect(guessIcon("Aide", "Répond sur le chat")).toBe("message-square");
+    expect(guessIcon("Aide", "Repasse sur les tickets")).toBe("ticket");
+    expect(guessIcon("Aide", "Suit les transports")).toBe("bot");
+    expect(guessIcon("Aide", "Redémarre ce qui plante sur les serveurs")).toBe("server");
+  });
+
+  it("une icône de la liste n’est pas un logo : elle prend la teinte de l’agent", () => {
+    const cave = { id: "cave", name: "Cave", icon: "bottle-wine", hue: "red" as const };
+    expect(markHue(cave)).toBe("red");
+    const { container } = renderWithSocle(<AgentMark agent={cave} />);
+    expect(container.querySelector("svg.lucide-bottle-wine")).toBeTruthy();
+    expect(container.querySelector("[data-logo]")).toBeNull();
   });
 
   it("la fiche ne porte ni phrase d’accueil ni texte d’explication (AP-42)", () => {

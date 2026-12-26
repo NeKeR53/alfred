@@ -5,13 +5,18 @@
  * toutes les icônes de Lucide. `agentIcons.json` est la source des noms, que le cœur lit aussi.
  */
 import {
+  BookOpen,
   Bot,
+  BottleWine,
   Bug,
   Calendar,
+  Car,
   ChartColumn,
+  ChefHat,
   ClipboardList,
   Code,
   Database,
+  Dumbbell,
   FileText,
   GitPullRequest,
   GraduationCap,
@@ -27,6 +32,7 @@ import {
   Mic,
   Music,
   Newspaper,
+  PawPrint,
   Plane,
   Presentation,
   Receipt,
@@ -36,6 +42,7 @@ import {
   Server,
   Shield,
   ShoppingCart,
+  Sprout,
   Ticket,
   Users,
   Wallet,
@@ -78,6 +85,13 @@ export const AGENT_ICONS: Record<string, LucideIcon> = {
   scale: Scale,
   code: Code,
   "clipboard-list": ClipboardList,
+  "bottle-wine": BottleWine,
+  "chef-hat": ChefHat,
+  sprout: Sprout,
+  car: Car,
+  dumbbell: Dumbbell,
+  "book-open": BookOpen,
+  "paw-print": PawPrint,
   bot: Bot,
 };
 

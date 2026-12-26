@@ -4146,3 +4146,14 @@ iMessage, Telegram —, les mêmes 131 exemples appris dans dix ordres). Médian
   sans gravité (« Enlève la signature » lu comme fermer), aucun accord à tort.
 - **Apprendre** prend 1,3 s pour 131 exemples déjà lus (version optimisée).
 - **Non vérifié** : les vraies phrases d’Alexandre, un vrai micro, Windows, et d’autres agents que ces trois avec les suites.
+
+### AP-139. Des icônes de la vie courante
+
+Demande d’Alexandre (2026-12-26) : une vraie bouteille de vin pour son agent « Cave ». Une image posée sur un agent reçoit
+toujours le fond blanc des logos. Une icône de la liste prend la teinte de l’agent.
+
+- Sept icônes, avant `bot` : `bottle-wine`, `chef-hat`, `sprout`, `car`, `dumbbell`, `book-open`, `paw-print`.
+- Les mots de métier se cherchent dans le texte, sans découpage. Un mot court touche d’autres métiers : ni « vin »
+  (« devin »), ni « repas » seul (« repasse »), ni « sport » sans espace (« transport »), ni « plante » au singulier
+  (« le serveur plante »).
+- « sport » passe de `heart-pulse` à `dumbbell`.
