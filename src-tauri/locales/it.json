@@ -2011,7 +2011,6 @@
   "Conversation du {day} {month}, {time}": "Conversazione del {day} {month}, {time}",
   "Conversation finie": "Conversazione finita",
   "décembre": "dicembre",
-  "Demande de {from}": "Richiesta di {from}",
   "février": "febbraio",
   "Ignorer": "Ignora",
   "janvier": "gennaio",
@@ -2028,5 +2027,6 @@
   "Texte trop long ({count} caractères, {MAX_HELP} au plus) : reformule plus court.": "Testo troppo lungo ({count} caratteri, al massimo {MAX_HELP}): riformula più breve.",
   "Tout effacer": "Cancella tutto",
   "une autre personne": "un’altra persona",
-  "Une réunion s’enregistre déjà.": "Si sta già registrando una riunione."
+  "Une réunion s’enregistre déjà.": "Si sta già registrando una riunione.",
+  "Demandé par {from}": "Richiesto da {from}"
 }

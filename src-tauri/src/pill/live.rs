@@ -709,7 +709,7 @@ impl World for Alfred {
             Some(_) => (crate::i18n::tr("Accepter"), crate::i18n::tr("Ignorer")),
             None => (crate::i18n::tr("Oui"), crate::i18n::tr("Non")),
         };
-        let context = proposal.from.map(|from| crate::i18n::tr(&format!("Demande de {from}")));
+        let context = proposal.from.map(|from| crate::i18n::tr(&format!("Demandé par {from}")));
         let answer = self.ask(context, proposal.text, yes.clone(), no).await?;
         Some(answer == yes)
     }

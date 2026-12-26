@@ -2011,7 +2011,6 @@
   "Conversation du {day} {month}, {time}": "Conversation of {month} {day}, {time}",
   "Conversation finie": "Conversation ended",
   "décembre": "December",
-  "Demande de {from}": "Request from {from}",
   "février": "February",
   "Ignorer": "Ignore",
   "janvier": "January",
@@ -2028,5 +2027,6 @@
   "Texte trop long ({count} caractères, {MAX_HELP} au plus) : reformule plus court.": "Text too long ({count} characters, {MAX_HELP} at most): make it shorter.",
   "Tout effacer": "Erase everything",
   "une autre personne": "someone else",
-  "Une réunion s’enregistre déjà.": "A meeting is already being recorded."
+  "Une réunion s’enregistre déjà.": "A meeting is already being recorded.",
+  "Demandé par {from}": "Asked by {from}"
 }
