@@ -668,7 +668,6 @@
   "Demandeur invalide : « {to} ». Attendu « module/page » ou « module/* ».": "Invalid requester: “{to}”. Expected “module/page” or “module/*”.",
   "Dépendance {0} absente de la source « {1} » (ou en version trop ancienne) : la publier d’abord.": "Dependency {0} missing from the source “{1}” (or too old a version): publish it first.",
   "Dépendances en boucle : {0} → {wanted}.": "Circular dependencies: {0} → {wanted}.",
-  "Des éléments (`items`) ou des choix (`choices`), pas les deux.": "Items (`items`) or choices (`choices`), not both.",
   "Des modifications non enregistrées seraient écrasées : faites un commit avant de tirer.": "Unsaved changes would be overwritten: commit before pulling.",
   "Des modifications non enregistrées seraient écrasées ({action}) : faites d’abord un commit.": "Unsaved changes would be overwritten ({action}): make a commit first.",
   "Des passages n’ont pas pu être transcrits : {error}.": "Some passages could not be transcribed: {error}.",

@@ -668,7 +668,6 @@
   "Demandeur invalide : « {to} ». Attendu « module/page » ou « module/* ».",
   "Dépendance {0} absente de la source « {1} » (ou en version trop ancienne) : la publier d’abord.",
   "Dépendances en boucle : {0} → {wanted}.",
-  "Des éléments (`items`) ou des choix (`choices`), pas les deux.",
   "Des modifications non enregistrées seraient écrasées : faites un commit avant de tirer.",
   "Des modifications non enregistrées seraient écrasées ({action}) : faites d’abord un commit.",
   "Des passages n’ont pas pu être transcrits : {error}.",
