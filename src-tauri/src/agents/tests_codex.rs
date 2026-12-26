@@ -109,7 +109,8 @@ async fn responses(axum::Json(body): axum::Json<Value>) -> impl IntoResponse {
         });
         (vec![event("response.output_item.done", json!({ "item": item })), completed(call)], 0)
     } else if let (true, Some((_, command))) = (asked, said.split_once("COMMANDE ")) {
-        (shell(command.trim()), 0)
+        // Alfred peut écrire après la demande : la commande tient sur sa ligne.
+        (shell(command.lines().next().unwrap_or_default().trim()), 0)
     } else if asked && text.contains("JETON") {
         (shell("echo \"JETON=$ALFRED_SDK_TOKEN CLI=$(command -v alfred)\""), 0)
     } else if asked && text.contains("LENT") {
