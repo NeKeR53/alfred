@@ -7,16 +7,17 @@
 //! - **Fond** (automatisation, autre agent) : rien.
 //! - Partout : ce que l’utilisateur a demandé à entendre (`alfred say … --aloud`).
 //!
-//! D’où vient la phrase :
+//! D’où vient la phrase (AP-145) :
 //!
-//! - **Outil `say`** : l’agent la donne, une ou deux phrases, [`MAX_SPOKEN`] caractères au plus, sans Markdown, code, lien
-//!   ni chemin. Un dépassement est refusé avec la raison : l’agent reformule, rien n’est coupé. La dernière donnée
-//!   pendant le tour est dite à la fin du tour.
-//! - **Question `ask_user`** posée pendant le tour : dite après la phrase de `say`, sauf si l’une contient déjà l’autre.
+//! - **Marque** `<say>…</say>` : l’agent entoure, dans sa réponse, la phrase à dire. Elle reste affichée, et la
+//!   conversation la montre comme dite. Ce qui est lu à voix haute est donc écrit.
+//! - **Filet** sans marque, à la voix seulement : [`fallback`] garde la première phrase courte de la réponse. Un
+//!   brouillon, un texte long, un tableau, une liste ou du code se lisent à l’écran : rien ne se dit. Seule la
+//!   conversation vocale, où rien d’autre ne signale la réponse, dit alors qu’elle est là ([`signal`]).
+//! - **Outil `say --aloud`** : seulement ce que l’utilisateur a demandé à entendre. [`MAX_SPOKEN`] caractères au plus,
+//!   sans Markdown, code, lien ni chemin. Un dépassement est refusé avec la raison : rien n’est coupé.
+//! - **Question `ask_user`** posée pendant le tour : dite après la phrase, sauf si l’une contient déjà l’autre.
 //!   Le contenu montré (« Montre-moi ») n’est jamais lu.
-//! - **Filet** sans `say`, à la voix seulement : [`fallback`] garde le premier paragraphe en prose courte. Un brouillon, un
-//!   texte long, un tableau, une liste ou du code se lisent à l’écran : rien ne se dit. Seule la conversation vocale, où
-//!   rien d’autre ne signale la réponse, dit alors qu’elle est là ([`signal`]).
 //!
 //! Le texte complet reste dans la conversation et la pastille. Échap, une nouvelle dictée ou « Arrêter la voix »
 //! coupent la lecture (`stop`).
@@ -42,7 +43,7 @@ const MAX_WAIT_FOR_SILENCE: std::time::Duration = std::time::Duration::from_secs
 pub const SPOKEN_CONTEXT_TITLE: &str = "Demande vocale";
 pub fn spoken_context_text() -> String {
     format!(
-        "Demande faite à la voix : donne le résultat à `alfred say`, qu’Alfred dira à voix haute à la fin de ton tour (une phrase courte, deux au plus, {MAX_SPOKEN} caractères au plus, à la première personne, dans la langue de l’utilisateur, sans Markdown, lien ni chemin). Dis seulement ce qu’il attend : « Paul demande le devis pour jeudi. » Pas encore de résultat : n’appelle pas `alfred say`. Jamais « je m’en occupe », « je confie à… » ni le récit de tes étapes. Jamais un brouillon (mail, message), un contenu montré par `ask_user`, du code, un tableau, une liste ou un lien : il les lit. Avec `ask_user`, la question est dite après ta phrase : ne la répète pas. Ta réponse écrite reste affichée en entier."
+        "Demande faite à la voix : dans ta réponse finale, entoure de `<say>…</say>` la seule phrase qu’Alfred dira à voix haute (une phrase courte, {MAX_SPOKEN} caractères au plus, à la première personne, dans la langue de l’utilisateur, sans Markdown, lien ni chemin) : « <say>Le chargeur est dans le panier.</say> » Elle fait partie de ta réponse : il la lit aussi, écris-la bien. Marque seulement ce qu’il attend. Pas encore de résultat : aucune marque. Jamais « je m’en occupe », « je confie à… » ni le récit de tes étapes. Jamais un brouillon (mail, message), un contenu montré, du code, un tableau, une liste ou un lien : il les lit. Avec `ask_user`, la question est dite après ta phrase : ne la répète pas. N’appelle pas `alfred say`."
     )
 }
 
@@ -123,6 +124,15 @@ pub(crate) fn sentences(text: &str) -> usize {
         }
     }
     count
+}
+
+/// Où finit la première phrase de `text`, si une autre la suit (même règle que [`sentences`]).
+fn first_sentence_end(text: &str) -> Option<usize> {
+    text.char_indices().filter(|(_, c)| matches!(c, '.' | '!' | '?' | '…')).map(|(at, c)| at + c.len_utf8()).find(|end| {
+        let rest = &text[*end..];
+        rest.starts_with(char::is_whitespace)
+            && rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '«' | '"' | '“')).starts_with(char::is_uppercase)
+    })
 }
 
 /// Vérifie la phrase de `say`. Rien n’est coupé : tout écart est refusé avec sa raison.
@@ -272,7 +282,12 @@ pub fn fallback(markdown: &str) -> Option<String> {
         prose.push(line);
     }
     more = more || lines.any(|line| !line.is_empty());
-    let phrase = speakable(&prose.join(" "));
+    let mut phrase = speakable(&prose.join(" "));
+    // La première phrase seulement : le reste se lit.
+    if let Some(end) = first_sentence_end(&phrase) {
+        phrase.truncate(end);
+        more = true;
+    }
     // Rien à dire, une annonce de ce qui suit (« Voici les tickets : »), ou trop long : la réponse est à lire.
     if phrase.is_empty() || (more && phrase.ends_with(':')) || phrase.chars().count() > MAX_SPOKEN {
         return None;
@@ -300,7 +315,11 @@ pub enum Origin {
 /// La phrase à dire à la fin d’un tour commencé à `since`, ou rien (AP-134) : celle de `say`, la question qui attend
 /// l’utilisateur, ou, pour une demande faite à la voix, le filet tiré de la réponse écrite.
 pub fn phrase(conversation: &str, since: i64, reply: &str, question: Option<&str>, origin: Origin) -> Option<String> {
-    let said = take(conversation, since).filter(|given| given.aloud || origin == Origin::Voice).map(|given| given.phrase);
+    let aloud = take(conversation, since).filter(|given| given.aloud).map(|given| given.phrase);
+    // Ce que l’utilisateur a demandé à entendre ; sinon, à la voix, la phrase marquée de la réponse.
+    let said = aloud.or_else(|| {
+        (origin == Origin::Voice).then(|| crate::pill::subject::said(reply).and_then(|marked| check(&speakable(&marked)).ok())).flatten()
+    });
     match (said, question.filter(|_| origin != Origin::Background)) {
         // Une seule phrase pour la même chose.
         (Some(said), Some(question)) if letters(question).contains(&letters(&said)) => Some(question.to_string()),
@@ -319,25 +338,25 @@ pub struct Speaker {
     pub agent: String,
     /// Ce qui l’a déclenchée : une automatisation, une page, une notification, une réunion.
     pub source: Option<String>,
-    /// Réponse écrite déjà lisible dans le fil d’Alfred : la phrase qu’elle contient ne s’y répète pas.
-    pub shown: Option<String>,
+    /// La conversation dont la réponse écrite porte la phrase : elle n’est pas réécrite ailleurs, et la conversation la
+    /// montre comme dite (AP-145).
+    pub reply: Option<String>,
 }
 
 impl Default for Speaker {
     fn default() -> Self {
-        Self { agent: crate::agent_roster::ALFRED.to_string(), source: None, shown: None }
+        Self { agent: crate::agent_roster::ALFRED.to_string(), source: None, reply: None }
     }
 }
 
 impl Speaker {
-    /// Celui qui a répondu `text` dans `conversation`.
-    pub fn of_reply(state: &AppState, conversation: &str, text: &str) -> Self {
+    /// Celui qui a répondu dans `conversation`.
+    pub fn of_reply(state: &AppState, conversation: &str) -> Self {
         let agent = conversation
             .strip_prefix(crate::pill::tell::AGENT_TARGET)
             .map(str::to_string)
             .unwrap_or_else(|| crate::agent_roster::agent_of(state, conversation));
-        let shown = (agent == crate::agent_roster::ALFRED && is_thread(state, conversation)).then(|| text.to_string());
-        Self { agent, source: None, shown }
+        Self { agent, source: None, reply: Some(conversation.to_string()) }
     }
 
     /// Une page ou une fonction fait parler Alfred.
@@ -356,25 +375,15 @@ impl Speaker {
     }
 }
 
-/// Le fil d’un agent, celui que l’utilisateur lit ; pas une ancienne conversation.
-fn is_thread(state: &AppState, conversation: &str) -> bool {
-    crate::blocking::run(|| {
-        let db = state.app_db.lock().ok()?;
-        let data: String = db.query_row("SELECT data FROM conversations WHERE id = ?1", [conversation], |row| row.get(0)).ok()?;
-        Some(serde_json::from_str::<Value>(&data).ok()?["thread"] == true)
-    })
-    .unwrap_or(false)
-}
-
 /// Lettres et chiffres seuls : la voix ôte la mise en forme du texte écrit.
 fn letters(text: &str) -> String {
     text.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect()
 }
 
-/// La phrase se fait entendre : elle s’écrit dans le fil d’Alfred, avec qui parle et pourquoi (AP-66). La voix n’attend
-/// pas la base.
+/// Une phrase qui se fait entendre sans être écrite s’écrit dans le fil d’Alfred, avec qui parle et pourquoi (AP-66).
+/// Celle d’une réponse est déjà dans son texte. La voix n’attend pas la base.
 pub(super) fn keep_spoken(state: &Arc<AppState>, phrase: &str, speaker: &Speaker) {
-    if speaker.shown.as_deref().is_some_and(|shown| letters(shown).contains(&letters(phrase))) {
+    if speaker.reply.is_some() {
         return;
     }
     let (state, phrase, speaker) = (state.clone(), phrase.trim().to_string(), speaker.clone());
@@ -382,6 +391,28 @@ pub(super) fn keep_spoken(state: &Arc<AppState>, phrase: &str, speaker: &Speaker
         use crate::agent_traces::{record_from, Kind, USER};
         record_from(&state, Kind::Spoken, &speaker.agent, USER, &phrase, speaker.source.as_deref());
     }));
+}
+
+/// Événement : la phrase d’une réponse se fait entendre, ou s’est tue. `{ "conversation", "phrase", "speaking" }`.
+pub const SAID_EVENT: &str = "voice:said";
+
+pub(super) fn show_said(state: &AppState, phrase: &str, speaker: &Speaker, speaking: bool) {
+    if let Some(conversation) = &speaker.reply {
+        state.emit(SAID_EVENT, json!({ "conversation": conversation, "phrase": phrase, "speaking": speaking }));
+    }
+}
+
+/// Commande `voice.reply.replay` : la phrase dite se réécoute depuis la conversation. Rien pendant une dictée, une
+/// réunion, la conversation vocale ou un appel.
+pub async fn replay(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
+    let (conversation, phrase): (String, String) = (arg(args, "conversation")?, arg(args, "phrase")?);
+    let busy = super::owner().is_some() || crate::pill::meeting::active() || crate::pill::live::active();
+    let spoken = if busy || silenced(true).await {
+        false
+    } else {
+        say_aloud(state, &speakable(&phrase), &Speaker::of_reply(state, &conversation)).await?
+    };
+    Ok(json!({ "spoken": spoken }))
 }
 
 /// Origine des phrases que la conversation vocale dira : elle ne garde que leur texte.
@@ -627,7 +658,7 @@ pub async fn speak_turn(state: &Arc<AppState>, args: &Value) -> AppResult<Value>
     let Some(phrase) = crate::pill::end_of_turn(state, &conversation, since, &text, question.as_deref(), origin, working) else {
         return Ok(json!({ "phrase": null, "spoken": false }));
     };
-    let speaker = Speaker::of_reply(state, &conversation, &text);
+    let speaker = Speaker::of_reply(state, &conversation);
     let spoken = say_in_turn(state, &phrase, origin == Origin::Voice, &speaker).await?;
     Ok(json!({ "phrase": phrase, "spoken": spoken }))
 }
@@ -638,7 +669,7 @@ pub fn tool() -> Value {
         "name": "say",
         "group": "pastille",
         "description": format!(
-            "Donne la phrase qu’Alfred dira à voix haute à la fin de ton tour, dans deux cas seulement : l’utilisateur a parlé (message marqué « {SPOKEN_CONTEXT_TITLE} »), ou il a demandé à l’entendre (« lis-moi à voix haute », « préviens-moi à voix haute ») : ajoute alors `--aloud`. Sinon Alfred se tait : ta réponse se lit. Une phrase courte, deux au plus, {MAX_SPOKEN} caractères au plus, à la première personne, dans la langue de l’utilisateur, sans Markdown, code, lien ni chemin. Dis le résultat (« Il est 18 h 42 à Tokyo. »), jamais ce que tu fais ou confies. Ne lis jamais un brouillon (mail, message) ni un contenu montré ; avec `ask_user`, la question est dite après ta phrase. Une phrase trop longue est refusée : reformule, ne coupe pas. Un texte plus long à entendre : `alfred ask_user \"<titre>\" --show … --say \"<tes mots>\"`. `alfred say \"Paul demande le devis pour jeudi.\"`"
+            "Dit à voix haute, à la fin de ton tour, ce que l’utilisateur a demandé à entendre (« lis-moi à voix haute », « préviens-moi à voix haute »), avec `--aloud`. Rien d’autre : pour une demande faite à la voix (message marqué « {SPOKEN_CONTEXT_TITLE} »), marque `<say>…</say>` dans ta réponse écrite. Une phrase courte, deux au plus, {MAX_SPOKEN} caractères au plus, à la première personne, dans la langue de l’utilisateur, sans Markdown, code, lien ni chemin. Une phrase trop longue est refusée : reformule, ne coupe pas. Un texte plus long à entendre : `alfred ask_user \"<titre>\" --show … --say \"<tes mots>\"`. `alfred say \"Paul demande le devis pour jeudi.\" --aloud`"
         ),
         "inputSchema": { "type": "object", "required": ["text"], "additionalProperties": false, "properties": {
             "text": { "type": "string", "maxLength": MAX_SPOKEN, "description": "La phrase à dire." },
@@ -656,7 +687,7 @@ pub fn agent_tool(conversation: &str, args: &Value) -> AppResult<Value> {
     let next = if aloud {
         "Phrase gardée : elle sera dite à la fin de ton tour. Ne la répète pas ; termine ta réponse écrite."
     } else {
-        "Phrase gardée : elle sera dite à la fin de ton tour si l’utilisateur a parlé. Ne la répète pas ; termine ta réponse écrite."
+        "Rien ne sera dit : l’utilisateur n’a pas demandé à entendre cette phrase. Pour une demande vocale, entoure-la de `<say>…</say>` dans ta réponse écrite."
     };
     Ok(json!({ "said": phrase, "next": next }))
 }
@@ -696,15 +727,16 @@ mod tests {
         }
     }
 
-    /// AP-66 : ce qui se fait entendre s’écrit dans le fil d’Alfred avec son origine, sauf ce qu’on y lit déjà.
+    /// AP-66 : ce qui se fait entendre sans être écrit s’écrit dans le fil d’Alfred avec son origine ; la phrase d’une
+    /// réponse est déjà dans son texte (AP-145).
     #[tokio::test(flavor = "multi_thread")]
     async fn what_is_spoken_is_written_with_its_source() {
         let (state, _dir) = crate::clients::testing::test_state();
         // Un espace ouvert a déjà sa base : la créer pendant l’écriture d’une trace verrouillerait l’une des deux.
         assert!(crate::agent_traces::list(&state, 1).unwrap().is_empty());
-        let shown = Speaker { shown: Some("Il est **18 h 42** à Tokyo.\n\nBonne soirée.".into()), ..Default::default() };
-        keep_spoken(&state, "Il est 18 h 42 à Tokyo.", &shown);
-        let mails = Speaker { agent: "mails".into(), source: Some("Automatisation « Relevé »".into()), shown: None };
+        let reply = Speaker { reply: Some("fil".into()), ..Default::default() };
+        keep_spoken(&state, "Il est 18 h 42 à Tokyo.", &reply);
+        let mails = Speaker { agent: "mails".into(), source: Some("Automatisation « Relevé »".into()), reply: None };
         keep_spoken(&state, "Mails : 3 mails attendent.", &mails);
         let mut traces = Vec::new();
         for _ in 0..100 {
@@ -849,23 +881,32 @@ mod tests {
         assert_eq!((fallback("   "), signal("   ")), (None, None));
     }
 
+    /// AP-145 : à la voix, la phrase marquée est dite telle qu’écrite ; sans marque, la première phrase courte.
+    #[test]
+    fn the_marked_sentence_is_said_and_without_a_mark_the_first_one() {
+        let voice = |reply: &str| phrase("c-mark", 0, reply, None, Origin::Voice);
+        assert_eq!(voice("Voici. <say>Le chargeur est prêt.</say> Détail.").unwrap(), "Le chargeur est prêt.");
+        assert_eq!(voice("Le chargeur est prêt. Il coûte 45 euros.").unwrap(), "Le chargeur est prêt.");
+        assert_eq!(phrase("c-mark", 0, "<say>Prêt.</say>", None, Origin::Background), None);
+    }
+
     #[test]
     fn the_phrase_of_say_wins_and_the_question_follows() {
         let voice = |conversation: &str, since: i64, reply: &str, question: Option<&str>| phrase(conversation, since, reply, question, Origin::Voice);
-        record("c-say", "J’ai préparé une réponse à Paul.".into(), 1_000, false);
+        record("c-say", "J’ai préparé une réponse à Paul.".into(), 1_000, true);
         assert_eq!(voice("c-say", 500, MAIL, Some("Je l’envoie ?")).unwrap(), "J’ai préparé une réponse à Paul. Je l’envoie ?");
         // Dite une fois : le tour suivant ne la redit pas.
         assert_eq!(voice("c-say", 500, "C’est fait.", None).unwrap(), "C’est fait.");
         // Une phrase d’un tour précédent ne parle pas pour ce tour.
-        record("c-old", "Vieille phrase.".into(), 100, false);
+        record("c-old", "Vieille phrase.".into(), 100, true);
         assert_eq!(voice("c-old", 500, "Nouvelle réponse.", None).unwrap(), "Nouvelle réponse.");
         // Une question posée par `ask_user`, sans `say` : seule la question est dite, jamais le contenu montré.
         let whole = "J’ai préparé une réponse à Paul. Je l’envoie ?";
         assert_eq!(voice("c-ask", 0, MAIL, Some(whole)).unwrap(), whole);
         // Une phrase de `say` qui pose déjà la question ne la répète pas ; une question qui dit déjà la phrase, non plus.
-        record("c-q", "Je l’envoie à Paul ?".into(), 1_000, false);
+        record("c-q", "Je l’envoie à Paul ?".into(), 1_000, true);
         assert_eq!(voice("c-q", 0, "", Some("Je l’envoie ?")).unwrap(), "Je l’envoie à Paul ?");
-        record("c-double", "J’ai préparé une réponse à Paul.".into(), 1_000, false);
+        record("c-double", "J’ai préparé une réponse à Paul.".into(), 1_000, true);
         assert_eq!(voice("c-double", 0, "", Some(whole)).unwrap(), whole);
     }
 

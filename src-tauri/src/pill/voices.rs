@@ -136,6 +136,11 @@ fn question(id: Option<String>, own: Own, conversation: &str) -> Question {
         plan: None,
         own: Some(own),
         asked_at: super::now_ms(),
+        subject: None,
+        request: None,
+        room: None,
+        note: None,
+        problem: None,
     }
 }
 

@@ -1388,7 +1388,7 @@ pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppRe
         message.push_str(&format!(" `read_report` lit le rapport complet (identifiant {id})."));
     }
     if answered && remaining == 0 {
-        message.push_str("\n\nRéponds maintenant à la demande de l’utilisateur, avec le contenu lui-même : s’il a demandé une liste, donne toute la liste. Ne dis pas seulement que c’est fait et ne renvoie pas au fil de l’agent. L’essentiel va dans `alfred say` si la demande est vocale.");
+        message.push_str("\n\nRéponds maintenant à la demande de l’utilisateur, avec le contenu lui-même : s’il a demandé une liste, donne toute la liste. Ne dis pas seulement que c’est fait et ne renvoie pas au fil de l’agent. Si la demande est vocale, marque ta phrase à dire `<say>…</say>`.");
     }
     // Passage d’automatisation (AP-25) ou délégué : il attend ses tâches dans son tour (`task_status` avec `wait`) ;
     // un message le relancerait après sa fin.

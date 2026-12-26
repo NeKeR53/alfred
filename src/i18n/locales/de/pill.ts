@@ -36,6 +36,12 @@ export const pill = {
     sound: "Ich schweige: Aus den Lautsprechern kommt Ton",
   },
   cards: {
+    open: "Öffnen",
+    addNote: "Notiz hinzufügen",
+    note: "Ihre Notiz",
+    sendNote: "Notiz senden",
+    okNoNote: "OK ohne Notiz",
+    otherChoice: "Andere…",
     now: "gerade eben",
     read: "Hier lesen",
     see: "Hier ansehen",
@@ -54,7 +60,6 @@ export const pill = {
     talk: "Ansprechen…",
     replyTo: (name: string) => `${name} antworten`,
     replyHint: "Ihre Antwort, dann Eingabe",
-    other: "Etwas anderes…",
     told: "Gesendet",
     retry: "Erneut versuchen",
     retried: "Neu gestartet",
@@ -80,10 +85,6 @@ export const pill = {
       copy: "Datei kopieren",
       rough: "Vereinfachte Vorschau, ohne Diagramme",
     },
-  },
-  live: {
-    listening: "Ich höre zu. Sagen Sie „das ist alles“, um zu enden.",
-    end: "Beenden",
   },
   meeting: {
     context: "Frage in der Besprechung",

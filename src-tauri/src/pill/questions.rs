@@ -212,6 +212,19 @@ pub struct Question {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context: Option<String>,
     pub question: String,
+    /// De quoi elle parle (AP-143) et la demande, en une phrase (AP-145) : écrits par l’agent, ou repris de sa demande.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
+    /// Où « Ouvrir » montre ses contenus (AP-145).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room: Option<Room>,
+    /// La note dont l’envoi a échoué, et pourquoi : la carte la garde (AP-145).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
     #[serde(default)]
     pub items: Vec<Item>,
     /// Les contenus se lisent ensemble, côte à côte ; sinon l’un après l’autre (AP-90).
@@ -239,6 +252,34 @@ pub struct Question {
     #[serde(skip)]
     pub own: Option<voices::Own>,
     pub asked_at: i64,
+}
+
+/// Où « Ouvrir » montre les contenus d’une carte : la carte grandit, ou la grande vue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Room {
+    Card,
+    Full,
+}
+
+/// Un texte qui se lit encore dans la carte agrandie.
+const CARD_TEXT: usize = 600;
+const CARD_LINES: usize = 12;
+
+/// La place qu’il faut à ces contenus : une ou deux images ou un texte court tiennent dans la carte ; plus de deux
+/// contenus, une page web, un document ou un texte long demandent la grande vue.
+pub fn room(items: &[Item]) -> Room {
+    let shows: Vec<&Show> = items.iter().filter_map(|item| item.show.as_ref()).collect();
+    let small = |show: &&Show| {
+        let image = show.image.is_some() || show.file.as_ref().is_some_and(|file| file.kind == Some(viewer::Kind::Image));
+        let text = show.body.chars().count() <= CARD_TEXT && show.body.lines().count() <= CARD_LINES && !show.body.trim_start().starts_with('<');
+        text && (image || show.file.is_none())
+    };
+    if shows.len() <= 2 && shows.iter().all(small) {
+        Room::Card
+    } else {
+        Room::Full
+    }
 }
 
 impl Question {
@@ -788,6 +829,11 @@ pub fn parse(args: &Value, conversation: &str, agent: &str, now: i64) -> AppResu
         agent: agent.to_string(),
         context,
         question,
+        subject: str_field(args, "subject").and_then(super::subject::clean),
+        request: str_field(args, "request").and_then(super::subject::clean_request),
+        room: None,
+        note: None,
+        problem: None,
         items,
         together: args.get("together").and_then(Value::as_bool).unwrap_or(false),
         choices,
@@ -803,6 +849,9 @@ pub fn parse(args: &Value, conversation: &str, agent: &str, now: i64) -> AppResu
     if question.sheet.is_none() {
         question.sheet = sheet_from(&question);
     }
+    // Son avis passe devant : il sait ce qu’il montre.
+    let said = str_field(args, "view").and_then(|view| serde_json::from_value(json!(view)).ok());
+    question.room = question.items.iter().any(|item| item.show.is_some()).then(|| said.unwrap_or_else(|| self::room(&question.items)));
     Ok(question)
 }
 
@@ -830,7 +879,7 @@ pub fn tool() -> Value {
         { "type": "object", "required": ["label"], "properties": {
             "id": { "type": "string" }, "label": { "type": "string", "maxLength": MAX_LABEL }, "primary": { "type": "boolean" }, "run": run.clone() } },
     ] });
-    json!({
+    let mut tool = json!({
         "name": "ask_user",
         // Une ligne de l’aide courte pour la pastille : `ask_user` et les activités (AP-10).
         "group": "pastille",
@@ -867,7 +916,17 @@ pub fn tool() -> Value {
                 "title": { "type": "string", "maxLength": MAX_TITLE }, "steps": { "type": "array", "maxItems": MAX_STEPS, "items": { "type": "string", "maxLength": MAX_VALUE } },
                 "done": { "type": "string", "maxLength": MAX_DONE } } },
         } },
-    })
+    });
+    // Ajoutés à part : la macro `json!` a une profondeur limitée.
+    let context = json!({
+            "subject": { "type": "string", "description": "De quoi parle la question, en 2 à 5 mots : « Icônes des agents »." },
+            "request": { "type": "string", "description": "Une phrase qui résume sa demande, en le vouvoyant : « Vous avez demandé des icônes sans fond. »" },
+            "view": { "enum": ["card", "full"], "description": "Où « Ouvrir » montre `show` : `card`, la carte grandit ; `full`, la grande vue. Omis : Alfred choisit selon le contenu." }
+    });
+    if let (Some(properties), Value::Object(context)) = (tool["inputSchema"]["properties"].as_object_mut(), context) {
+        properties.extend(context);
+    }
+    tool
 }
 
 /// Ce que l’utilisateur a répondu.
@@ -1246,6 +1305,20 @@ mod tests {
     use super::*;
 
     /// Un script montre ce qu’il a relevé : une valeur absente ne fait pas perdre le mail (AP-124).
+    /// AP-145 : un texte court tient dans la carte ; un long, une page ou plus de deux contenus ouvrent la grande vue.
+    #[test]
+    fn a_short_content_opens_in_the_card_and_the_rest_in_full() {
+        let of = |bodies: &[&str]| {
+            let items: Vec<Item> = bodies.iter().flat_map(|body| super::super::contents::of_text("c1", "Alfred", "Note", body).items).collect();
+            room(&items)
+        };
+        assert_eq!(of(&["Bonjour."]), Room::Card);
+        assert_eq!(of(&["Un.", "Deux."]), Room::Card);
+        assert_eq!(of(&["Un.", "Deux.", "Trois."]), Room::Full);
+        assert_eq!(of(&[&"mot ".repeat(200)]), Room::Full);
+        assert_eq!(of(&["<html><body>Page</body></html>"]), Room::Full);
+    }
+
     #[test]
     fn a_field_without_a_value_is_left_out() {
         let fields = json!([{ "label": "De", "value": "Paul" }, { "label": "À" }, { "label": "Cc", "value": null }, { "label": "Date", "value": " " }]);

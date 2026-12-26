@@ -36,6 +36,12 @@ export const pill = {
     sound: "I'm quiet: sound is playing",
   },
   cards: {
+    open: "Open",
+    addNote: "Add a note",
+    note: "Your note",
+    sendNote: "Send the note",
+    okNoNote: "OK without a note",
+    otherChoice: "Other…",
     now: "now",
     read: "Read here",
     see: "View here",
@@ -54,7 +60,6 @@ export const pill = {
     talk: "Talk to it…",
     replyTo: (name: string) => `Reply to ${name}`,
     replyHint: "Your reply, then Enter",
-    other: "Something else…",
     told: "Sent",
     retry: "Try again",
     retried: "Restarted",
@@ -80,10 +85,6 @@ export const pill = {
       copy: "Copy the file",
       rough: "Simplified preview, without charts",
     },
-  },
-  live: {
-    listening: "I’m listening. Say “that’s all” to finish.",
-    end: "End",
   },
   meeting: {
     context: "Meeting question",

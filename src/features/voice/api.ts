@@ -134,6 +134,17 @@ export interface EndedTurn {
 export const speakReply = (turn: EndedTurn) =>
   invoke<{ phrase: string | null; spoken: boolean }>("voice.reply.speak", { ...turn });
 
+/** Réécoute la phrase dite d’une réponse ; rien pendant une dictée ou un appel (AP-145). */
+export const replaySaid = (conversation: string, phrase: string) =>
+  invoke<{ spoken: boolean }>("voice.reply.replay", { conversation, phrase });
+
+/** La phrase d’une réponse se fait entendre. */
+export function onSaid(
+  handler: (said: { conversation: string; phrase: string; speaking: boolean }) => void,
+): () => void {
+  return onNativeEvent("voice:said", (payload) => handler(payload as Parameters<typeof handler>[0]));
+}
+
 export function onVoiceEvent(handler: (event: VoiceEvent) => void): () => void {
   return onNativeEvent("voice:event", (payload) => handler(payload as VoiceEvent));
 }

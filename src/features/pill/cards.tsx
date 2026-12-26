@@ -1,7 +1,7 @@
 /**
  * Les cartes de la pile (AP-130) : une question, une nouvelle ou un agent, dans la même forme (`CompanionCard`). Un seul
- * choix est en avant ; le reste est un lien ou une petite icône. Un clic sur le corps n’ouvre rien : « Voir ici » et
- * « Lire ici » ouvrent la grande vue, seulement pour ce qu’elle sait montrer. Leurs gestes sont dans `cardActions.ts`.
+ * choix est en avant ; le reste est un lien ou une petite icône. Un clic sur le corps n’ouvre rien : « Ouvrir » et
+ * l’aperçu agrandissent la carte ou ouvrent la grande vue, seulement pour ce qu’elle sait montrer (AP-145). Leurs gestes sont dans `cardActions.ts`.
  *
  * Chemin de chargement : une carte s’affiche avec ce que le cœur a déjà dit. Une image arrive après, sans la retenir.
  */
@@ -54,8 +54,6 @@ export const CARD_TOOL = {
   copy: "copy",
   talk: "conversation",
   stop: "stop",
-  /** « Arrêter la voix », pendant qu’Alfred lit la réponse. */
-  silence: "silence",
 } as const;
 
 /** Destinations d’une nouvelle qui ne sont pas une conversation (`tell.rs`, `hearing.rs`). */
@@ -73,10 +71,10 @@ export interface Drawn {
   isMac: boolean;
   /** Ce qui vient d’être copié : « carte », ou « carte\nfichier ». */
   copied?: string | undefined;
+  /** Les accords fermés d’une croix (AP-145). */
+  putAway?: readonly PillQuestion[] | undefined;
   /** Images lues, par chemin. */
   pictures: Readonly<Record<string, string>>;
-  /** Alfred lit à voix haute : le nom du geste qui l’arrête. */
-  stopVoice: string | null;
 }
 
 /** « 4 min », « 2 h », « 3 j » : une carte se date d’un coup d’œil. socle-ui la relit tant que la carte est là. */
@@ -220,17 +218,30 @@ const areButtons = ({ choices }: PillQuestion) =>
   choices.length <= MAX_CHOICES &&
   choices.every(({ label, description }) => !description && [...label].length <= MAX_CHOICE);
 
+/** Ce qui se juge : les deux premières images des contenus. Sa place est gardée avant que l’image arrive. */
+function previewOf(question: PillQuestion, { pictures }: Drawn) {
+  return question.items
+    .flatMap(({ show }) => (show?.image ? [{ path: show.image, label: show.label }] : []))
+    .slice(0, 2)
+    .map(({ path, label }) => ({ id: path, alt: label, ...(pictures[path] ? { src: pictures[path] } : {}) }));
+}
+
 function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
   const p = drawn.labels;
   const { cards } = p;
-  const action = question.context ?? actionIn(question.conversation, question.agent, drawn);
+  const { subject, request, note, problem, room } = question;
+  const action = subject ? undefined : (question.context ?? actionIn(question.conversation, question.agent, drawn));
+  const preview = previewOf(question, drawn);
   const base = {
     id: question.id,
     ...speaker({ name: question.agent }, drawn),
     ...(action ? { action } : {}),
+    ...(subject ? { subject, line: question.question } : {}),
+    ...(request ? { request } : {}),
+    ...(problem ? { problem } : {}),
     time: agedFrom(question.askedAt, cards.now),
     title: question.question,
-    field: { label: cards.replyTo(question.question), placeholder: cards.replyHint },
+    field: { label: cards.replyTo(question.question), placeholder: cards.replyHint, ...(note ? { value: note } : {}) },
   };
   if (question.approval) {
     const { detail, options } = question.approval;
@@ -250,7 +261,23 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
       tools: [talkTool(cards.conversation)],
     };
   }
-  const see: CompanionCardTool = { id: CARD_TOOL.see, label: cards.large, icon: icon.see, shortcut: "v" };
+  const hasShow = question.items.some((item) => item.show);
+  /** « Ouvrir » : la carte grandit sur place si le contenu s’y lit, sinon la grande vue (AP-145). */
+  const opener: CompanionCardAnswer[] = hasShow ? [{ id: ANSWER.see, label: cards.open, isOpener: true }] : [];
+  const judged = hasShow
+    ? {
+        ...(preview.length > 0 ? { preview } : {}),
+        isGrowable: room === "card",
+      }
+    : {};
+  /** La note d’un contenu à juger : un champ dans la carte, et la réponse sans note quand elle est agrandie. */
+  const noteField = (label: string) => ({
+    label,
+    placeholder: label,
+    send: cards.sendNote,
+    skip: cards.okNoNote,
+    ...(note ? { value: note } : {}),
+  });
   const proposal = proposalOf(question);
   if (proposal) {
     const { show } = proposal;
@@ -265,49 +292,55 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
     const lines = fields.length > 0 ? fields : stake;
     return {
       ...base,
-      field: { label: p.changePlaceholder, placeholder: p.changePlaceholder },
+      ...judged,
+      field: noteField(cards.note),
       ...(lines.length > 0 ? { items: lines } : {}),
-      ...(show.image ? { images: pictureOf(show.image, show.label, drawn) } : {}),
-      ...(isHtml(show.body) ? { text: excerptOf(show) } : written(show.body)),
+      ...(preview.length > 0 ? {} : isHtml(show.body) ? { text: excerptOf(show) } : written(show.body)),
       answers: [
         // « Envoyé à Paul » se dit dans la barre, avec « Annuler ».
         { id: ANSWER.approve, label: proposal.action.label, isPrimary: true },
-        { id: ANSWER.change, label: cards.other, hasField: true, done: cards.told },
+        { id: ANSWER.change, label: cards.addNote, hasField: true, done: cards.told },
+        ...opener,
       ],
-      tools: [see],
     };
   }
-  const reply: CompanionCardAnswer = { id: ANSWER.reply, label: cards.reply, hasField: true, done: cards.told };
   const actions = question.actions.map(({ id, label, primary }) => ({
     id,
     label,
     isPrimary: primary === true,
     done: p.done,
   }));
-  if (question.items.length === 0 && question.choices.length > 0 && areButtons(question))
+  const choosing = question.items.length === 0 && question.choices.length > 0;
+  const reply: CompanionCardAnswer = {
+    id: ANSWER.reply,
+    label: hasShow ? cards.addNote : choosing ? cards.otherChoice : cards.reply,
+    hasField: true,
+    done: cards.told,
+  };
+  if (choosing && areButtons(question))
     return {
       ...base,
       items: sheetLines(question.sheet),
       answers: [
         ...question.choices.map(({ id, label }) => ({ id: `${CHOICE}${id}`, label, isChoice: true, done: p.done })),
         ...actions,
+        reply,
       ],
     };
-  const lines = askedLines(question);
-  const hasShow = question.items.some((item) => item.show);
-  const image = question.items.length === 1 ? question.items[0]?.show?.image : undefined;
-  // Rien que des contenus à lire.
-  const isReading = actions.length === 0 && question.items.length > 0 && question.items.every((item) => item.show);
+  // Un seul contenu à juger : son aperçu le dit, sans ligne à choisir.
+  const isOne = question.items.length === 1 && preview.length > 0;
+  const lines = isOne ? [] : askedLines(question);
   return {
     ...base,
+    ...judged,
+    ...(hasShow ? { field: noteField(cards.note) } : {}),
     ...(lines.length > 0 ? { items: lines, hasItemChoice: true } : { items: sheetLines(question.sheet) }),
-    ...(image ? { images: pictureOf(image, question.question, drawn) } : {}),
     answers: [
-      ...(isReading ? [{ id: ANSWER.see, label: cards.read, isPrimary: true }] : actions),
+      ...actions,
       // Deux réponses déjà données suffisent : la voix et l’application restent pour le reste.
-      ...(actions.length < 2 ? [reply] : []),
+      ...(actions.length < 2 || hasShow ? [reply] : []),
+      ...opener,
     ],
-    ...(hasShow && !isReading ? { tools: [see] } : {}),
   };
 }
 
@@ -380,9 +413,7 @@ function newsCard(report: PillReport & { lines?: PillLine[] }, drawn: Drawn): Co
     ...speaker(agent ?? { name }, drawn),
     ...(action ? { action } : {}),
     // Dans la liste, sous le sujet : le titre, sinon le début de la réponse.
-    ...(subject
-      ? { subject, ...(!told || (report.whole && !title) ? { line: headline(afterName(subject, text)) } : {}) }
-      : {}),
+    ...(subject ? { subject, ...(!told ? { line: headline(afterName(subject, text)) } : {}) } : {}),
     time: agedFrom(report.at, cards.now),
     ...(told ? { title: told } : {}),
     field: { label: cards.replyTo(name), placeholder: cards.replyHint },
@@ -400,21 +431,6 @@ function newsCard(report: PillReport & { lines?: PillLine[] }, drawn: Drawn): Co
         ...(isTalk(conversation) ? [talkTool(cards.conversation)] : []),
       ],
     };
-  if (report.whole) {
-    const { title: _none, ...rest } = base;
-    return {
-      ...rest,
-      ...(title && told ? { title: told } : {}),
-      isWhole: true,
-      content: <FormattedText text={text} />,
-      answers: [reply],
-      tools: [
-        ...(drawn.stopVoice ? [{ id: CARD_TOOL.silence, label: drawn.stopVoice, icon: icon.stop }] : []),
-        ...(report.content ? [{ id: CARD_TOOL.see, label: cards.large, icon: icon.see, shortcut: "v" }] : []),
-        copyTool(report.id, cards.copyAnswer, drawn),
-      ],
-    };
-  }
   if (lines.length > 0) return { ...base, ...contentsCard(report, lines, drawn) };
   const said = { ...base, ...(isAllSaid || !text.trim() ? {} : preview) };
   if (report.content || conversation.startsWith(MEETING))
@@ -434,9 +450,7 @@ export const cardOf = (notice: PillNotice, drawn: Drawn): CompanionCard =>
 export function picturesOf(notice: PillNotice): string[] {
   const found: (string | undefined)[] =
     notice.card === "question"
-      ? notice.question.items.length === 1
-        ? notice.question.items.map((item: PillItem) => item.show?.image)
-        : []
+      ? notice.question.items.flatMap((item: PillItem) => item.show?.image ?? []).slice(0, 2)
       : (notice.lines ?? []).map(({ image }) => image);
   return found.flatMap((path) => (path ? [path] : []));
 }
@@ -447,7 +461,7 @@ export const pathsOf = (notice: PillNotice) =>
 
 /** Un agent, d’un clic : son plan et ce qu’il fait, dans la même carte. */
 export function agentCard(id: string, drawn: Drawn): CompanionCard | null {
-  const { team, labels: p } = drawn;
+  const { team, labels: p, putAway = [] } = drawn;
   const { cards } = p;
   const stop = { id: CARD_TOOL.stop, label: p.activities.stop, icon: icon.stop };
   if (id.startsWith(OWN_WORK)) {
@@ -464,7 +478,10 @@ export function agentCard(id: string, drawn: Drawn): CompanionCard | null {
     };
   }
   const agent = team.agents.find((one) => one.id === id);
-  return agent ? { id, ...speaker(agent, drawn), ...work(agent, stop, drawn) } : null;
+  if (!agent) return null;
+  // Un accord fermé d’une croix reste ici : l’agent l’attend toujours.
+  const waits = putAway.find((question) => question.agent === agent.name);
+  return waits ? questionCard(waits, drawn) : { id, ...speaker(agent, drawn), ...work(agent, stop, drawn) };
 }
 
 function work(agent: PillAgent, stop: CompanionCardTool, { labels: p }: Drawn): Partial<CompanionCard> {

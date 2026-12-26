@@ -36,6 +36,8 @@ pub struct Announced {
     pub question: Question,
     /// La cloche en a une ligne : elle la reprendra au démarrage.
     pub bell: bool,
+    /// L’utilisateur a demandé à le voir : sa carte revient dans la pile au démarrage (AP-145).
+    card: bool,
     /// Déjà dans la base.
     saved: bool,
     /// Ouvert, ou lu dans son fil.
@@ -48,7 +50,7 @@ pub struct Announced {
 
 impl Announced {
     fn new(question: Question, bell: bool) -> Self {
-        Self { question, bell, saved: false, read: false, run: None, held: Vec::new() }
+        Self { question, bell, card: false, saved: false, read: false, run: None, held: Vec::new() }
     }
 
     /// Un contenu s’y ajoute : il est de nouveau à lire. La base l’apprendra.
@@ -74,6 +76,10 @@ pub fn migrate(db: &rusqlite::Connection) -> AppResult<()> {
         "CREATE TABLE IF NOT EXISTS pill_contents (
            id TEXT PRIMARY KEY, at INTEGER NOT NULL, bell INTEGER NOT NULL, read INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL);",
     )?;
+    // Ajoutée par AP-145 : une ancienne annonce n’a pas de carte à rendre.
+    if db.prepare("SELECT card FROM pill_contents LIMIT 0").is_err() {
+        db.execute_batch("ALTER TABLE pill_contents ADD COLUMN card INTEGER NOT NULL DEFAULT 0;")?;
+    }
     Ok(())
 }
 
@@ -90,6 +96,11 @@ fn announced(conversation: &str, agent: &str, title: &str, items: Vec<Item>, tog
         agent: agent.to_string(),
         context: None,
         question: title.to_string(),
+        subject: None,
+        request: None,
+        room: None,
+        note: None,
+        problem: None,
         items,
         together,
         choices: Vec::new(),
@@ -184,10 +195,10 @@ pub(super) fn save_later() {
 }
 
 fn write(db: &rusqlite::Connection, known: &Announced) -> AppResult<()> {
-    let Announced { question, bell, read, .. } = known;
+    let Announced { question, bell, card, read, .. } = known;
     db.execute(
-        "INSERT INTO pill_contents (id, at, bell, read, data) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (id) DO UPDATE SET read = excluded.read, data = excluded.data",
-        params![question.id, question.asked_at, bell, read, serde_json::to_string(question)?],
+        "INSERT INTO pill_contents (id, at, bell, read, data, card) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (id) DO UPDATE SET read = excluded.read, data = excluded.data, card = excluded.card",
+        params![question.id, question.asked_at, bell, read, serde_json::to_string(question)?, card],
     )?;
     db.execute(
         "DELETE FROM pill_contents WHERE id NOT IN (SELECT id FROM pill_contents ORDER BY at DESC, rowid DESC LIMIT ?1)",
@@ -222,26 +233,27 @@ pub(super) fn open(state: &AppState, id: &str) -> AppResult<bool> {
     Ok(true)
 }
 
-/// La même chose dans la pile, au lancement : l’icône et la cloche comptent pareil.
+/// Ce qu’il a demandé à voir et n’a pas ouvert revient dans la pile au lancement. Le reste a été dit : la cloche seule
+/// le garde (AP-145).
 pub(super) fn restore(db: &rusqlite::Connection, pill: &mut Pill) -> AppResult<()> {
-    for question in waiting(db)?.into_iter().rev() {
+    for question in waiting(db, true)?.into_iter().rev() {
         pill.unread.push_back(super::opening::report_of(&question));
-        pill.remember(Announced { saved: true, ..Announced::new(question, true) });
+        pill.remember(Announced { saved: true, card: true, ..Announced::new(question, true) });
     }
     Ok(())
 }
 
 /// Annoncés et jamais ouverts, du plus récent au plus ancien.
-fn waiting(db: &rusqlite::Connection) -> AppResult<Vec<Question>> {
-    let mut rows = db.prepare("SELECT data FROM pill_contents WHERE bell = 1 AND read = 0 AND at > ?1 ORDER BY at DESC, rowid DESC LIMIT ?2")?;
-    let data: Vec<String> = rows.query_map(params![super::now_ms() - BACK_FOR_MS, BACK_AT_MOST as i64], |row| row.get(0))?.collect::<Result<_, _>>()?;
+fn waiting(db: &rusqlite::Connection, cards: bool) -> AppResult<Vec<Question>> {
+    let mut rows = db.prepare("SELECT data FROM pill_contents WHERE bell = 1 AND read = 0 AND at > ?1 AND card >= ?3 ORDER BY at DESC, rowid DESC LIMIT ?2")?;
+    let data: Vec<String> = rows.query_map(params![super::now_ms() - BACK_FOR_MS, BACK_AT_MOST as i64, cards], |row| row.get(0))?.collect::<Result<_, _>>()?;
     Ok(data.iter().filter_map(|data| serde_json::from_str(data).ok()).collect())
 }
 
 /// Ce que la cloche avait et que personne n’a ouvert, du plus ancien au plus récent : elle le reprend au démarrage.
 pub(crate) fn unread(state: &AppState) -> AppResult<Vec<Value>> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    let lines = waiting(&db)?
+    let lines = waiting(&db, false)?
         .into_iter()
         .rev()
         .map(|question| {
@@ -274,6 +286,13 @@ impl Pill {
     /// Le contenu que montre un travail : un autre s’y ajoutera ([`Pill::joined`]).
     pub(super) fn announce_from(&mut self, run: &str, question: Question) -> String {
         self.remember(Announced { run: Some(run.to_string()), ..Announced::new(question, true) })
+    }
+
+    /// Ce contenu, demandé par l’utilisateur, garde sa carte même après un redémarrage.
+    pub(super) fn keeps_content(&mut self, id: &str) {
+        if let Some(known) = self.contents.iter_mut().find(|known| known.question.id == id) {
+            (known.card, known.saved) = (true, false);
+        }
     }
 
     /// Un contenu qui en réunit d’autres. Chacun garde sa ligne dans la cloche.
@@ -480,7 +499,7 @@ mod tests {
 
     fn news(pill: &mut Pill, title: &str) -> String {
         let id = pill.announce_text("agent:mails", Some("Mails"), title, MAIL).unwrap();
-        pill.told(Report { title: Some(title.into()), content: Some(id.clone()), ..Report::of("agent:mails", MAIL) });
+        pill.told(Report { title: Some(title.into()), content: Some(id.clone()), asked_to_see: true, ..Report::of("agent:mails", MAIL) });
         id
     }
 
@@ -533,8 +552,7 @@ mod tests {
     /// ne le ferme pas.
     #[test]
     fn a_closed_news_is_read_for_the_bell_too() {
-        let closes: [fn(&mut Pill); 3] = [
-            |pill| pill.close(super::super::Surface::Message),
+        let closes: [fn(&mut Pill); 2] = [
             |pill| {
                 pill.press();
                 let id = pill.news()[0].stamp.id.clone();
@@ -670,19 +688,21 @@ mod tests {
         assert_eq!(pill.asked_meeting("montre la réunion"), None, "ouverte, elle n’attend plus");
     }
 
+    /// AP-145 : après un redémarrage, seul ce qu’il a demandé à voir revient ; une information, non.
     #[test]
-    fn during_a_live_conversation_the_news_opens_and_the_voice_goes_on() {
-        let mut pill = Pill { phase: Phase::Live { stage: super::super::live::Stage::Listening, text: None }, ..Pill::default() };
-        let id = news(&mut pill, "Mail de Paul");
-        pill.next_report();
-        let kept = pill.phase.clone();
-        assert_eq!(pill.route("montre"), Effect::None);
-        pill.phase = kept.clone();
-        assert_eq!(pill.preview.as_ref().map(|(question, _)| question), Some(&id));
-        // Une nouvelle ouverte d’un clic ne coupe pas non plus la conversation.
-        let question = pill.contents[0].question.clone();
-        pill.open_content(question);
-        assert_eq!(pill.phase, kept);
+    fn after_a_restart_only_what_he_asked_to_see_comes_back() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        migrate(&db).unwrap();
+        let mut pill = Pill::default();
+        let asked = pill.announce_from("run", of_text("agent:mails", "Mails", "Mail de Paul", MAIL));
+        pill.keeps_content(&asked);
+        pill.announce_from("veille", of_text("agent:mails", "Mails", "Relevé fait", MAIL));
+        for known in &pill.contents {
+            write(&db, known).unwrap();
+        }
+        let mut again = Pill::default();
+        restore(&db, &mut again).unwrap();
+        assert_eq!((again.count(), again.news()[0].content.clone()), (1, Some(asked)));
     }
 
     #[test]
@@ -704,7 +724,7 @@ mod tests {
         pill.start_typing();
         let generation = pill.generation;
         pill.replied(generation, "pastille", &long, 0, None);
-        assert!(pill.news()[0].content.is_some() && pill.news()[0].whole);
+        assert!(matches!(&pill.phase, Phase::Report { report } if report.content.is_some()));
     }
 
     #[test]

@@ -31,8 +31,6 @@ import {
   setAreas,
   setHomeAgents,
   setIconAccent,
-  silenceLive,
-  stopLive,
   stopMeeting,
   submitText,
   undoAction,
@@ -43,9 +41,9 @@ import {
   answerCard,
   hushVoice,
   openAgentThread,
+  openCard,
   pickItem,
   pressTool,
-  quiet,
   replyTo,
   run,
   shutCard,
@@ -65,8 +63,6 @@ function onTool(id: string) {
   else if (id === TOOL.meetingCancel) run(cancelMeetingReply());
   else if (id === TOOL.send) run(sendDictation());
   else if (id === TOOL.write) run(writeInstead());
-  else if (id === TOOL.endLive) run(stopLive());
-  else if (id === TOOL.silenceLive) quiet(silenceLive());
   else if (id === TOOL.silence) hushVoice();
   else if (id === TOOL.open) run(openAnnounced(undefined, "conversation" in phase ? phase.conversation : undefined));
   else if (phase.kind === "meeting") run(cancelMeetingReply());
@@ -125,7 +121,7 @@ export function PillWindow() {
     isMac,
     copied: stack?.copied,
     pictures,
-    stopVoice: speaking ? t.voice.stopVoice : null,
+    putAway: view.putAway,
   };
   const plan = stack?.agent ? agentCard(stack.agent, drawn) : null;
 
@@ -202,6 +198,7 @@ export function PillWindow() {
         onClose: shutCard,
         onCloseAll,
         onAnswer: answerCard,
+        onOpen: openCard,
         onItem: pickItem,
         onReply: (card, answer, words) => replyTo(card, answer, words, team.agents),
         onTool: (card, tool, file) => pressTool(card, tool, file, team.agents),

@@ -335,7 +335,7 @@ const letter = (irreversible = false): PillQuestion =>
     sheet: { kind: "send", caption: "À Claire Fournier", body: "Bonjour Claire" },
   });
 
-it("une lettre se lit dans sa carte ; Alfred met « Envoyer » et « Autre chose… » (AP-104, AP-130)", async () => {
+it("une lettre se lit dans sa carte ; Alfred met « Envoyer » et « Ajouter une note » (AP-104, AP-145)", async () => {
   view = { ...view, ...asked(letter()) };
   const user = userEvent.setup();
   render(<PillWindow />);
@@ -345,9 +345,9 @@ it("une lettre se lit dans sa carte ; Alfred met « Envoyer » et « Autre chose
   await user.click(within(card).getByText("Bonjour Claire"));
   await user.click(within(card).getByText("J’envoie cette réponse ?"));
   expect(answers()).toEqual([]);
-  await user.click(within(card).getByRole("button", { name: "Voir en grand" }));
+  await user.click(within(card).getByRole("button", { name: "Ouvrir" }));
   await user.click(within(card).getByRole("button", { name: "Envoyer" }));
-  await user.click(within(card).getByRole("button", { name: "Autre chose…" }));
+  await user.click(within(card).getByRole("button", { name: "Ajouter une note" }));
   await user.type(within(card).getByRole("textbox"), "Plus court{Enter}");
   await user.click(within(card).getByRole("button", { name: "Fermer" }));
   expect(answers()).toEqual([

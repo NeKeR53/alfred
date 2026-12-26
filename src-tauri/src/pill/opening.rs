@@ -23,7 +23,7 @@ pub(super) fn report_of(question: &Question) -> Report {
         super::activities::Worker { id: id.to_string(), name: question.agent.clone(), icon: None }
     });
     let body = question.items.first().and_then(|item| item.show.as_ref()).map(|show| super::shown_text(&show.body)).unwrap_or_default();
-    let mut report = Report { title: Some(question.question.clone()), agent, content: Some(question.id.clone()), ..Report::of(&question.conversation, &body) };
+    let mut report = Report { title: Some(question.question.clone()), agent, content: Some(question.id.clone()), asked_to_see: true, ..Report::of(&question.conversation, &body) };
     report.stamp.at = question.asked_at;
     report
 }
@@ -160,7 +160,7 @@ mod tests {
 
     fn told(pill: &mut Pill, title: &str) -> Question {
         let id = pill.announce_text("agent:mails", Some("Mails"), title, BODY).unwrap();
-        pill.told(Report { title: Some(title.into()), content: Some(id.clone()), ..Report::of("agent:mails", BODY) });
+        pill.told(Report { title: Some(title.into()), content: Some(id.clone()), asked_to_see: true, ..Report::of("agent:mails", BODY) });
         pill.shelve();
         pill.contents.iter().find(|known| known.question.id == id).unwrap().question.clone()
     }

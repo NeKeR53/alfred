@@ -38,6 +38,12 @@ export const pill = {
   },
   /** Les cartes de la pile (AP-130). */
   cards: {
+    open: "Ouvrir",
+    addNote: "Ajouter une note",
+    note: "Votre note",
+    sendNote: "Envoyer la note",
+    okNoNote: "OK sans note",
+    otherChoice: "Autre…",
     now: "à l’instant",
     read: "Lire ici",
     see: "Voir ici",
@@ -56,7 +62,6 @@ export const pill = {
     talk: "Lui parler…",
     replyTo: (name: string) => `Répondre à ${name}`,
     replyHint: "Votre réponse, puis Entrée",
-    other: "Autre chose…",
     told: "Envoyé",
     retry: "Réessayer",
     retried: "Relancé",
@@ -83,10 +88,6 @@ export const pill = {
       /** Une présentation que ce poste ne sait pas convertir. */
       rough: "Aperçu simplifié, sans les graphiques",
     },
-  },
-  live: {
-    listening: "Je vous écoute. Dites « c’est bon » pour finir.",
-    end: "Terminer",
   },
   meeting: {
     context: "Question en réunion",

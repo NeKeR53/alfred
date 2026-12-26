@@ -75,17 +75,6 @@ impl Settings {
     }
 }
 
-/// Étapes de la carte de conversation des versions d’avant. La conversation est désormais un enregistrement : aucune
-/// ne se pose. Le type reste le temps que les cartes de la pastille le lisent.
-#[allow(dead_code)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Stage {
-    Listening,
-    Thinking,
-    Speaking,
-}
-
 /// Une phrase suivante dite dans ce délai après une réponse d’Alfred est pour lui.
 pub const FOLLOW: Duration = Duration::from_secs(20);
 /// Phrases en attente de lecture au plus ; au-delà, seules celles qui appellent Alfred restent.
@@ -645,12 +634,17 @@ impl Alfred {
             agent: "Alfred".into(),
             context: None,
             question: question.chars().take(super::questions::MAX_QUESTION).collect(),
+            subject: None,
+            // La phrase entendue rappelle de quoi il s’agit, au-dessus de la question (AP-145).
+            request: Some(format!("{said} : « {heard} »")),
+            room: None,
+            note: None,
+            problem: None,
             items: Vec::new(),
             together: false,
             choices: Vec::new(),
             actions: vec![super::questions::Action { id: "yes".into(), label: yes, primary: true }, super::questions::Action { id: "no".into(), label: no, primary: false }],
-            // La phrase entendue se lit dans la carte : le contexte, dans l’en-tête, se couperait.
-            sheet: Some(super::questions::Sheet::Confirm { caption: format!("« {heard} »"), title: said }),
+            sheet: None,
             done: Some(crate::i18n::tr("Je m’en occupe.")),
             approval: None,
             automation: Some("conversation".into()),
@@ -664,9 +658,8 @@ impl Alfred {
         })
     }
 
-    /// Une information : une phrase dans la barre, et un clic ouvre la conversation. AP-145 fait le tri entre la barre et
-    /// les cartes. `wanted` : une nouvelle ordinaire attend la fin d’un enregistrement ; la sienne passe pendant la
-    /// conversation.
+    /// Une information : une phrase dans la barre, sans carte ni compte (AP-145). `wanted` : une nouvelle ordinaire
+    /// attend la fin d’un enregistrement ; la sienne passe pendant la conversation.
     fn tell(&self, phrase: &str) {
         let wanted = meetings::alfred::recording();
         super::pill().told(super::Report { wanted, ..super::Report::of(&self.target(), phrase) });

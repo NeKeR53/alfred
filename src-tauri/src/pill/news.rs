@@ -46,11 +46,7 @@ impl Pill {
     /// Ce qu’un travail de fond a à dire (AP-51) : aucune nouvelle n’en efface une autre.
     /// Dans la pile ouverte, sa carte suffit.
     pub(super) fn told(&mut self, report: Report) {
-        // Pendant la conversation vocale, elle se dit entre deux phrases, sans paraître.
-        if matches!(self.phase, Phase::Live { .. }) {
-            self.exchange = Some(Exchange::of_report(&report));
-        }
-        if self.stack.open {
+        if self.stack.open && report.keeps() {
             self.keep(Phase::Report { report });
         } else {
             self.reports.push_back(report);
@@ -64,7 +60,8 @@ impl Pill {
 
     /// La pastille peut-elle dire une nouvelle, tout de suite ?
     fn lets_news(&self) -> bool {
-        if self.preview.is_some() || self.done.is_some() {
+        // La pile ouverte, la barre porte son compte : une information attend qu’elle se replie.
+        if self.preview.is_some() || self.done.is_some() || self.stack.open {
             return false;
         }
         match self.phase {
@@ -94,7 +91,11 @@ impl Pill {
 
     /// Un compte rendu qui finit par une question paraît seul ; les autres, ensemble.
     fn show_news(&mut self) {
-        self.set_news_aside();
+        // Celle à l’écran n’a pas fini son temps : elle se dit avec les suivantes, aucune n’est coupée (AP-116).
+        match std::mem::take(&mut self.phase) {
+            Phase::Report { report } => self.reports.push_front(report),
+            other => self.phase = other,
+        }
         let report = if self.reports.front().is_some_and(|report| report.asks) {
             self.reports.pop_front()
         } else {
@@ -142,7 +143,7 @@ impl Pill {
         // Le même sujet partout se lit sur la carte ; sinon chaque ligne dit le sien, à la place du nom de l’agent (AP-143).
         let subject = same(|report| report.reminder.as_ref().map(|reminder| reminder.subject.as_str()));
         let text = lines(members.iter().map(|report| match (&report.reminder, &agent, &report.agent) {
-            (Some(Reminder { subject: about }), _, _) if subject.is_none() && !subject::opens_with(report.headline(), about) => format!("{about} : {}", report.headline()),
+            (Some(Reminder { subject: about, .. }), _, _) if subject.is_none() && !subject::opens_with(report.headline(), about) => format!("{about} : {}", report.headline()),
             (None, None, Some(from)) => tell::named(Some(&from.name), report.headline()),
             _ => report.headline().to_string(),
         }));
@@ -162,7 +163,8 @@ impl Pill {
         });
         let failed = members.iter().all(|report| report.failed);
         let wanted = members.iter().any(|report| report.wanted);
-        Some(Report { title: Some(title), reminder: subject.map(|subject| Reminder { subject }), agent, failed, content, wanted, members, ..Report::of(&conversation, &text) })
+        let asked_to_see = members.iter().any(|report| report.asked_to_see);
+        Some(Report { title: Some(title), reminder: subject.map(Reminder::of), agent, failed, content, wanted, asked_to_see, members, ..Report::of(&conversation, &text) })
     }
 
     /// Un travail montre un contenu de plus, et le précédent n’est pas encore ouvert : une seule nouvelle les porte.
@@ -207,13 +209,14 @@ impl Pill {
         }
     }
 
-    /// Une dictée, une question ou la ligne des agents prend la place d’une nouvelle : elle revient ensuite, seule.
+    /// Une dictée, une question ou la ligne des agents prend la place d’une nouvelle. Elle a été dite : elle ne revient
+    /// pas (AP-145). Celle qui demande un geste attend dans la pile.
     pub(super) fn set_news_aside(&mut self) {
         match std::mem::take(&mut self.phase) {
             Phase::Report { report } => {
                 // Elle était encore sous ses yeux : c’est d’elle qu’il va parler.
                 self.exchange = Some(Exchange::of_report(&report));
-                self.reports.push_front(report);
+                self.keep(Phase::Report { report });
             }
             other => self.phase = other,
         }
@@ -385,20 +388,21 @@ pub(super) fn release(state: &AppState) {
 mod tests {
     use serde_json::{json, Value};
 
-    use super::super::{live, questions, Passing};
+    use super::super::{questions, Passing};
     use super::*;
 
+    /// Un mail qu’il a demandé à voir : seul un contenu de ce genre fait une carte (AP-145).
     fn mail(pill: &mut Pill, run: &str, title: &str) -> String {
         let question = contents::of_text("agent:mails", "Mails", title, "Bonjour,\n\nLe devis est prêt.");
         pill.joined(run, &question).unwrap_or_else(|| {
             let id = pill.announce_from(run, question);
-            pill.told(Report { title: Some(title.into()), content: Some(id.clone()), ..Report::of("agent:mails", "") });
+            pill.told(Report { title: Some(title.into()), content: Some(id.clone()), asked_to_see: true, ..Report::of("agent:mails", "") });
             id
         })
     }
 
     fn fact(pill: &mut Pill, title: &str) {
-        pill.told(Report { title: Some(title.into()), ..Report::of("agent:veille", "Rien d’urgent.") });
+        pill.told(Report { title: Some(title.into()), asked_to_see: true, ..Report::of("agent:veille", "Rien d’urgent.") });
     }
 
     fn asked(args: Value) -> Question {
@@ -602,14 +606,13 @@ mod tests {
         assert_eq!(pill.stack_view().unwrap().front, Some(first));
     }
 
-    /// Une dictée, une saisie, une conversation ou une lecture en grand : la nouvelle attend, sans limite, puis sort.
+    /// Une dictée, une saisie, une réflexion ou une lecture en grand : la nouvelle attend, sans limite, puis sort.
     #[test]
     fn news_never_covers_what_the_user_does() {
-        let doing: [fn(&mut Pill); 5] = [
+        let doing: [fn(&mut Pill); 4] = [
             |pill| pill.start_listening(),
             |pill| pill.start_typing(),
             |pill| pill.phase = Phase::Thinking,
-            |pill| pill.phase = Phase::Live { stage: live::Stage::Listening, text: None },
             |pill| pill.preview = Some(("q1".into(), "1".into())),
         ];
         for begin in doing {

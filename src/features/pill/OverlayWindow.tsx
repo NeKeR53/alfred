@@ -15,6 +15,7 @@ import { useLoadedImages } from "../agent/transcript/LoadedImage";
 import { useMeetingSheets } from "../meetings/bigMeeting";
 import { CLOSED_VIEW, closePreview, type PillView, reduceMeeting, showInFront } from "./api";
 import { arrangementOf, isFile } from "./reading/arrange";
+import { askOf } from "./reading/ask";
 import { useFiles } from "./reading/useFiles";
 import { type Content, useSheets } from "./reading/useSheets";
 import { giveUp, useVeil } from "./reading/veil";
@@ -132,6 +133,7 @@ export function OverlayWindow() {
         : {})}
       {...(mainId ? { mainId } : {})}
       clearEdge={place?.side ?? "bottom"}
+      ask={tale ? undefined : askOf(question)}
       onBrowse={bringToFront}
       onDismiss={close}
       isLeaving={!isShowing}

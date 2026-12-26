@@ -1058,6 +1058,10 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
     if !agent.instructions.trim().is_empty() {
         lines.push(format!("Consignes de l’utilisateur :\n{}", agent.instructions.trim()));
     }
+    if definition.id == ALFRED {
+        // AP-145 : ce qui le sollicite est rare ; il trouve et agit avant de demander.
+        lines.push("Avant de poser une question à l’utilisateur, cherche la réponse : l’espace, la mémoire, la conversation, les agents. Quand elle est connue, agis pour lui. Ne dis « c’est fait » qu’une fois.".into());
+    }
     // Règles de travail et scripts gardés (AP-88) : relus à chaque démarrage.
     lines.extend(crate::agent_rules::charter_lines(space, &definition.id, delegate));
     lines.push(if definition.skills.is_empty() {

@@ -111,7 +111,7 @@ pub(crate) fn subject_of(state: &AppState, run: &str) -> Option<String> {
 }
 
 fn reminder_of(state: &AppState, run: &str) -> Option<Reminder> {
-    subject_of(state, run).map(|subject| Reminder { subject })
+    subject_of(state, run).map(Reminder::of)
 }
 
 /// Dit la phrase que l’utilisateur a demandé à entendre, à son tour.
@@ -168,6 +168,7 @@ fn content_of(conversation: &str, name: &str, title: &str, body: Option<&str>, s
 /// contenu, et si une nouvelle l’annonce déjà. L’utilisateur a le fil sous les yeux : la surimpression de l’app suffit.
 /// `bell` : la cloche en garde une ligne ; sinon, l’appelant l’écrit.
 fn put(state: &AppState, run: &str, question: Question, report: super::Report, bell: bool, source: &str) -> (String, bool) {
+    let asked = report.asked_to_see;
     let viewed = super::is_viewed(&report.conversation);
     let (id, joins) = {
         let mut pill = super::pill();
@@ -175,6 +176,9 @@ fn put(state: &AppState, run: &str, question: Question, report: super::Report, b
             Some(id) => (id, true),
             None => {
                 let id = pill.announce_from(run, question);
+                if asked {
+                    pill.keeps_content(&id);
+                }
                 if !viewed {
                     pill.told(super::Report { content: Some(id.clone()), ..report.clone() });
                 }
@@ -203,8 +207,8 @@ pub(super) fn worker(state: &AppState, agent: &str) -> Option<super::activities:
     Some(super::activities::Worker { id: agent.to_string(), name, icon: None })
 }
 
-/// Une annonce faite dans une conversation (`alfred notify`), qui porte un contenu : la pastille montre la carte, sans
-/// voix. Rend l’identifiant du contenu, et si la pastille le montre : sinon l’app prévient elle-même.
+/// Une annonce faite dans une conversation (`alfred notify`), qui porte un contenu : la barre la dit, sans carte et sans
+/// voix (AP-145). Rend l’identifiant du contenu, et si la pastille le montre : sinon l’app prévient elle-même.
 pub fn announce(state: &AppState, conversation: &str, name: &str, title: &str, body: Option<&str>, show: Option<Question>) -> Option<(String, bool)> {
     let question = content_of(conversation, name, title, body, show)?;
     let agent = worker(state, &crate::agent_roster::agent_of(state, conversation));
@@ -215,13 +219,14 @@ pub fn announce(state: &AppState, conversation: &str, name: &str, title: &str, b
     Some((id, super::APP.get().is_some() && !super::is_viewed(conversation)))
 }
 
-/// Un contenu montré par `ask_user`, demandé à l’instant ou non : il s’annonce, un geste l’ouvre en grand (AP-113, AP-125).
+/// Un contenu montré par `ask_user` : il s’annonce, un geste l’ouvre en grand (AP-113, AP-125). Hors d’un passage,
+/// l’utilisateur l’a demandé : sa carte attend (AP-145).
 /// Rend son identifiant.
 pub fn show(state: &AppState, conversation: &str, agent: &str, passage: Option<&str>, question: Question) -> String {
     let question = super::contents::of_question(question);
     let (title, source) = (question.question.clone(), question.agent.clone());
     let reminder = passage.and_then(|run| reminder_of(state, run));
-    let report = super::Report { title: Some(title.clone()), agent: worker(state, agent), reminder, ..super::Report::of(&question.conversation, "") };
+    let report = super::Report { title: Some(title.clone()), agent: worker(state, agent), reminder, asked_to_see: passage.is_none(), ..super::Report::of(&question.conversation, "") };
     let run = passage.map_or_else(|| work_of(state, conversation), str::to_string);
     let (id, _) = put(state, &run, question, report, true, &source);
     super::publish(state, false);
@@ -263,7 +268,7 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
     let aloud = say.filter(|_| !failed).map(|say| named(name.as_deref(), say));
     let speak = || {
         if let Some(phrase) = aloud {
-            say_later(state.clone(), phrase, reply::Speaker { agent: agent.to_string(), source, shown: None });
+            say_later(state.clone(), phrase, reply::Speaker { agent: agent.to_string(), source, reply: None });
         }
     };
     let Some(question) = question else {

@@ -65,6 +65,7 @@ import {
   lastAssistantText,
   MAX_INSTRUCTIONS_BYTES,
   MAX_QUEUED_MESSAGES,
+  markedText,
   noticeItem,
   outgoingText,
   PILL_TURN,
@@ -895,7 +896,7 @@ export const useAgents = create<AgentState>((set, get) => {
     if ((!late && turn.id.startsWith(PILL_TURN)) || requestTurn(conversation.turns)?.id.startsWith(AUTOMATION_TURN))
       return UNTOLD;
     if (isViewed(id) && document.hasFocus()) return UNTOLD;
-    const text = question || lastAssistantText(turn) || turn.error;
+    const text = question || markedText(turn) || turn.error;
     if (!text) return UNTOLD;
     try {
       const report = {
@@ -925,11 +926,9 @@ export const useAgents = create<AgentState>((set, get) => {
     const title = conversation ? currentLabel(conversation, get().headers) : "Alfred";
     const t = messages().agent.store;
     if (!told && question) announceSystem("attention", id, t.awaitsAnswer(title), question);
-    else if (!told && turn.status !== "cancelled") {
-      const failed = turn.status === "error";
-      const text = plainText(lastAssistantText(turn)) || undefined;
-      announceSystem(failed ? "error" : "done", id, failed ? t.systemError(title) : t.finished(title), text);
-    }
+    // Le système ne prévient que de ce qui attend un geste (AP-145) : un travail fini se lit dans l’app et la barre.
+    else if (!told && turn.status === "error")
+      announceSystem("error", id, t.systemError(title), plainText(lastAssistantText(turn)) || undefined);
     if (viewed) return;
     // Un tour arrêté que l’utilisateur n’a pas vu compte comme un échec, comme dans OneApp ; une question
     // bloquante attend sa réponse.
@@ -951,7 +950,7 @@ export const useAgents = create<AgentState>((set, get) => {
       const origin = spoken ? "voice" : (await isAskedByUser(id, ended.startedAt)) ? "typed" : "background";
       await speakReply({
         conversation: id,
-        text: lastAssistantText(ended),
+        text: markedText(ended),
         since: ended.startedAt,
         origin,
         // La question d’un travail confié va à qui l’a confié.

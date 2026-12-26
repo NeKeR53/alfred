@@ -30,7 +30,7 @@ vi.mock("../../lib/native", () => ({
   },
 }));
 
-import { newsOf, PLACE, stacked } from "../../../tests/support/pillPlace";
+import { PLACE } from "../../../tests/support/pillPlace";
 import { invoke } from "../../lib/native";
 import { CLOSED_VIEW, type PillView } from "./api";
 import { PillWindow } from "./PillWindow";
@@ -82,15 +82,20 @@ it("la fenêtre ne lit rien elle-même ; « Arrêter la voix » paraît pendant 
   expect(calls.filter((command) => command.startsWith("voice.speak") && command !== "voice.speak.stop")).toEqual([]);
 });
 
-it("une réponse longue se lit dans sa carte ; « Arrêter la voix » est une de ses icônes, puis part", async () => {
-  const text = Array.from({ length: 10 }, (_, index) => `${index + 1}. Paul : objet ${index + 1}`).join("\n");
+it("une réponse longue passe en une phrase dans la barre ; « Arrêter la voix » est là, puis part (AP-145)", async () => {
   render(<PillWindow />);
-  act(() => native.emit("pill:state", { ...view, ...stacked([newsOf({ text, whole: true })]) }));
+  const phase = {
+    kind: "report" as const,
+    id: "news:1",
+    at: 1,
+    conversation: "c1",
+    text: "Dix mails attendent.",
+    say: "Dix mails attendent.",
+  };
+  act(() => native.emit("pill:state", { ...view, phase }));
   act(() => native.emit("voice:event", { type: "speech_started" }));
   expect(await screen.findByRole("button", { name: "Arrêter la voix" })).toBeInTheDocument();
-  // Les dix mails se lisent sur place, en liste (AP-54).
-  expect(await screen.findAllByRole("listitem")).toHaveLength(10);
-  expect(screen.getByText(/objet 10/)).toBeInTheDocument();
+  expect(screen.getByText("Dix mails attendent.")).toBeInTheDocument();
   act(() => native.emit("voice:event", { type: "speech_finished", interrupted: false }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Arrêter la voix" })).not.toBeInTheDocument());
 });

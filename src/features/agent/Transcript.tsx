@@ -66,6 +66,7 @@ import { conversationFileActions } from "./transcript/fileActions";
 import { MeetingCards } from "./transcript/MeetingCards";
 import { PageCaptures } from "./transcript/PageCaptures";
 import { type ConversationResources, ConversationResourcesContext } from "./transcript/resources";
+import { SaidMarkdown } from "./transcript/SaidMarkdown";
 import { producedFiles, producedImages, uniqueFiles } from "./transcript/turnFiles";
 import { sendUserMessage, sendUserWords } from "./userWords";
 
@@ -170,8 +171,11 @@ const AssistantEntry = memo(function AssistantEntry({
   files = NO_FILES,
   onQuote,
   onFork,
+  conversationId,
 }: {
   content: string;
+  /** La conversation : la phrase dite de la réponse s’y voit et s’y réécoute (AP-145). */
+  conversationId?: string;
   cwd: string;
   timestamp?: number;
   /** Fichiers remis pendant le tour : avec ceux que le message cite. */
@@ -180,10 +184,15 @@ const AssistantEntry = memo(function AssistantEntry({
   onFork?: () => void;
 }) {
   const t = useT();
-  const shown = withoutAgentQuestion(splitContract(content).text);
+  const reply = splitSubject(content);
+  const shown = withoutAgentQuestion(splitContract(reply.text).text);
   const citedImages = referencedLocalImages(shown);
   const shownFiles = uniqueFiles([...referencedLocalFiles(shown), ...files]);
-  const text = <AgentMarkdown text={shown} cwd={cwd} />;
+  const text = conversationId ? (
+    <SaidMarkdown text={shown} cwd={cwd} conversation={conversationId} say={reply.say} />
+  ) : (
+    <AgentMarkdown text={shown} cwd={cwd} />
+  );
   const beside = fitsBeside(shown, shownFiles.length);
   const thumbnails = (
     <ConversationFiles
@@ -232,8 +241,10 @@ const Entries = memo(function Entries({
   onQuote,
   onFork,
   onOpenFile,
+  conversationId,
 }: {
   blocks: Block[];
+  conversationId?: string;
   cwd: string;
   /** Fichiers remis pendant le tour, montrés avec sa réponse. */
   files?: readonly string[];
@@ -256,6 +267,7 @@ const Entries = memo(function Entries({
         files={files}
         onQuote={onQuote}
         onFork={onFork}
+        {...(conversationId ? { conversationId } : {})}
       />
     ) : (
       <Activities
@@ -506,7 +518,7 @@ const TurnView = memo(function TurnView({
   const final = finalMessage(turn);
   const blocks = blocksOf(final ? turn.items.filter((item) => item !== final) : turn.items);
   const finalBlocks: Block[] = final
-    ? [{ key: final.id, message: splitSubject(final.content).text, occurredAt: final.occurredAt }]
+    ? [{ key: final.id, message: splitSubject(final.content).marked, occurredAt: final.occurredAt }]
     : [];
   const onResend = resend
     ? () => void resend(conversationId, turn.id).catch(report(t.agent.transcript.notResent))
@@ -554,7 +566,15 @@ const TurnView = memo(function TurnView({
           {/* La preuve se lit avant le compte rendu qu’elle confirme : « c’est livré » n’est jamais seul. Sans
               vérification, seul le dernier tour le dit (un tour orienté se poursuit dans le suivant). */}
           {verification && (verification.source || last) ? <VerificationNote verification={verification} /> : null}
-          {final ? <Entries blocks={finalBlocks} timestamp={turn.endedAt} files={files} {...entryProps} /> : null}
+          {final ? (
+            <Entries
+              blocks={finalBlocks}
+              timestamp={turn.endedAt}
+              files={files}
+              conversationId={conversationId}
+              {...entryProps}
+            />
+          ) : null}
           <ConversationImages images={images} label={t.agent.transcript.turnImages} />
           {final ? null : <ConversationFiles files={files} label={t.agent.transcript.turnFiles} />}
         </>
