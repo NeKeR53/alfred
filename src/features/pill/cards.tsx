@@ -366,7 +366,10 @@ function newsCard(report: PillReport & { lines?: PillLine[] }, drawn: Drawn): Co
   const { agent, conversation, failed, title, text, lines = [] } = report;
   const name = agent?.name ?? p.name;
   const action = actionIn(conversation, name, drawn);
-  const isBrief = !title && isShort(text);
+  /** Le titre le dit déjà en entier. */
+  const isAllSaid = !title && isShort(text);
+  /** Le texte en aperçu, mis en forme : socle-ui montre « Tout voir » s’il est coupé (AP-136). */
+  const preview = { content: <FormattedText text={text} />, isBrief: true };
   const reply = { id: ANSWER.reply, label: cards.reply, hasField: true, done: cards.told };
   const base: CompanionCard = {
     id: report.id,
@@ -380,7 +383,7 @@ function newsCard(report: PillReport & { lines?: PillLine[] }, drawn: Drawn): Co
     return {
       ...base,
       isFailed: true,
-      text,
+      ...preview,
       ...(isTalk(conversation)
         ? { answers: [{ id: ANSWER.retry, label: cards.retry, isPrimary: true, done: cards.retried }] }
         : {}),
@@ -405,7 +408,7 @@ function newsCard(report: PillReport & { lines?: PillLine[] }, drawn: Drawn): Co
     };
   }
   if (lines.length > 0) return { ...base, ...contentsCard(report, lines, drawn) };
-  const said = { ...base, ...(isBrief || !text.trim() ? {} : { text }) };
+  const said = { ...base, ...(isAllSaid || !text.trim() ? {} : preview) };
   if (report.content || conversation.startsWith(MEETING))
     return {
       ...said,

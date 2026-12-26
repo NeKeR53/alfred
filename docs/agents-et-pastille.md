@@ -3759,7 +3759,8 @@ Remplace la bulle d’AP-103, « Plus tard » d’AP-104, l’anneau plein de l�
 
 - **« Voir ici » suit la grande vue.** Il paraît seulement si `viewer::shown_as` connaît le format. Un agent donne un fichier avec
   `show.file`, ou `--show devis.pdf`.
-- **Un clic sur le corps d’une carte n’ouvre rien** : il déplie un texte long. Ni l’application ni la grande vue ne s’ouvrent seules.
+- **Un clic sur le corps d’une carte n’ouvre rien.** Un texte coupé porte « Tout voir » (AP-136). Ni l’application ni la grande
+  vue ne s’ouvrent seules.
 - **Fermer une question la traite.** Elle ne revient pas. L’agent reçoit « fermée sans réponse » au tour suivant, jamais une
   erreur. Une automatisation qui attend reçoit la même réponse. Une carte d’accord du harnais garde sa règle : × la passe derrière.
 - **Répondre dans un fil ferme la question** (`pill/typed.rs`), pareil pour Claude Code, Codex et OpenCode : elle quitte la pile, la
@@ -3901,6 +3902,18 @@ fiche qu’à sa création et au choix fait dans le panneau. Étend AP-115.
 - Un autre harnais, ou le retour au modèle par défaut, ouvre une session neuve qui rejoue l’historique. Un autre modèle du
   même harnais reprend la session.
 
+### AP-136. « Tout voir » agrandit une carte coupée
+
+Demande d’Alexandre du 2026-12-25 : « des fois le message est trop grand et il ne l’affiche pas en entier, il faudrait un petit
+bouton pour agrandir et tout voir ». Maquette validée le 2026-12-26, proposition A. Modifie AP-130.
+
+- « Tout voir » paraît sous un texte, un tableau ou une commande coupés, en hauteur ou en largeur. Sinon, rien.
+- La carte grandit sur place : 560 px au plus, la hauteur libre à 12 px du bord. Le reste défile. « Réduire », ou la touche T.
+- Une nouvelle, un compte rendu et une panne montrent un aperçu de 88 px, mis en forme.
+- C’est socle-ui qui mesure et dessine (D-879, 9.15.0). Alfred dit seulement ce qui commence en aperçu (`isBrief`).
+- La fenêtre de la pastille fait 460 px à gauche de l’icône et 240 à droite (`pill/stage.rs`). Avec une icône à moins de 124 px
+  du bord droit de l’écran, la carte agrandie a moins de 560 px.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -3998,6 +4011,7 @@ fiche qu’à sa création et au choix fait dans le panneau. Étend AP-115.
 93. AP-132 : une clé du coffre appartient à un skill, et n’entre que dans ses commandes.
 94. AP-133 : jamais de fond flou sans contenu ; un contenu est lu une fois dessiné.
 95. AP-134 : Alfred parle seulement si c’est nécessaire.
+96. AP-136 : « Tout voir » agrandit une carte coupée.
 96. AP-135 : le fil d’un agent suit sa fiche.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
