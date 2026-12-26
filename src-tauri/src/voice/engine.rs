@@ -326,6 +326,8 @@ async fn stop_listening(listening: Listening) -> Vec<f32> {
         sink,
         turn,
         partials,
+        // Lâché à la sortie : le micro est alors fermé.
+        _busy,
     } = listening;
     partials.abort();
     turn.close();

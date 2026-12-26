@@ -1461,6 +1461,7 @@
   "Le rafraîchissement a été interrompu.": "The refresh was interrupted.",
   "Le script « {path} » est introuvable dans le carnet de l’agent « {agent} » : retiré, renommé ou jamais gardé. Scripts gardés : {known}.": "The script “{path}” was not found in the notebook of the agent “{agent}”: removed, renamed or never kept. Kept scripts: {known}.",
   "Le script a été arrêté.": "The script was stopped.",
+  "Le script n’a pas pu démarrer.": "The script could not start.",
   "Le script a rendu un texte ou une valeur seule, pas un objet JSON : « {field} » est illisible. Finissez-le par « return {{ … }} » avec ce champ.": "The script returned a text or a single value, not a JSON object: “{field}” cannot be read. End it with “return {{ … }}” with this field.",
   "Le script n’a pas fini à temps.": "The script did not finish in time.",
   "Le script n’a rien rendu : « {field} » est illisible. Finissez-le par « return {{ … }} » avec ce champ.": "The script returned nothing: “{field}” cannot be read. End it with “return {{ … }}” with this field.",
