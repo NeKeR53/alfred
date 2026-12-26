@@ -225,7 +225,7 @@ pub async fn call(state: &Shared, conversation: &str, name: &str, args: &Value) 
         "meeting_read" => meeting_read(state, args).await,
         "transcribe_audio" => transcribe_audio(state, args).await,
         "meeting_show" | "meeting_voices" | "meeting_name" | "meeting_join" | "meeting_undo" | "meeting_play" | "meeting_people" | "meeting_summary" | "voice_rename" | "voice_forget" => {
-            meeting_tools::call(state, name, args).await
+            meeting_tools::call(state, conversation, name, args).await
         }
         "read_document" => read_document(state, args).await,
         "document_pages" => document_pages(args).await,

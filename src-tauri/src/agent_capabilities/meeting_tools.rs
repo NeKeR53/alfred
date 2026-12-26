@@ -15,7 +15,7 @@ pub(super) fn tools() -> Vec<Value> {
     let mut list = vec![
         tool(
             "meeting_show",
-            "Montre une réunion à l’utilisateur, en direct ou finie : `conversation`, une carte qui se met à jour ici ; `center`, une notification qu’il ouvre en grand quand il veut ; `closed`, ferme l’affichage en grand (l’enregistrement continue). La transcription s’affiche sans toi : ne la recopie pas.",
+            "Montre une réunion à l’utilisateur, en direct ou finie : `conversation`, une carte qui se met à jour ici ; `center`, en grand s’il vient de le demander, sinon une notification qu’il ouvre quand il veut ; `closed`, ferme l’affichage en grand (l’enregistrement continue). La transcription s’affiche sans toi : ne la recopie pas.",
             json!({
                 "where": { "enum": ["conversation", "center", "closed"], "description": "`conversation` par défaut." },
                 "view": { "enum": ["transcript", "summary"], "description": "Ce qui s’affiche en grand : la transcription (par défaut) ou le compte rendu." },
@@ -115,9 +115,9 @@ pub(super) async fn wanted(state: &Shared, args: &Value) -> AppResult<String> {
     listed[0]["id"].as_str().map(str::to_string).ok_or_else(|| AppError::new("Aucune réunion enregistrée ni importée."))
 }
 
-pub(super) async fn call(state: &Shared, name: &str, args: &Value) -> AppResult<Value> {
+pub(super) async fn call(state: &Shared, conversation: &str, name: &str, args: &Value) -> AppResult<Value> {
     match name {
-        "meeting_show" => show(state, args).await,
+        "meeting_show" => show(state, conversation, args).await,
         "meeting_voices" => voices(state, args).await,
         "meeting_name" => name_voice(state, args).await,
         "meeting_join" => {
@@ -153,7 +153,7 @@ pub(super) async fn call(state: &Shared, name: &str, args: &Value) -> AppResult<
     }
 }
 
-async fn show(state: &Shared, args: &Value) -> AppResult<Value> {
+async fn show(state: &Shared, conversation: &str, args: &Value) -> AppResult<Value> {
     let place = opt_arg::<String>(args, "where")?;
     let view = opt_arg::<Part>(args, "view")?;
     if place.as_deref() == Some("closed") {
@@ -163,8 +163,9 @@ async fn show(state: &Shared, args: &Value) -> AppResult<Value> {
     let meeting = core(state, "meetings.get", json!({ "id": wanted(state, args).await? })).await?;
     let id = meeting["id"].as_str().unwrap_or_default();
     if place.as_deref() == Some("center") {
-        // Rien ne couvre l’écran sans son geste (AP-125). Déjà en grand, elle change seulement de partie.
-        let opened = hearing::offer(state, id, meeting["title"].as_str().unwrap_or_default(), view);
+        // En grand s’il vient de le demander (AP-150) ; sinon elle s’annonce. Déjà en grand, elle change seulement de partie.
+        let direct = crate::pill::request::take(state, conversation) && hearing::open_asked(state, id, view);
+        let opened = direct || hearing::offer(state, id, meeting["title"].as_str().unwrap_or_default(), view);
         let next = if opened { "La réunion est affichée en grand et se met à jour seule." } else { "Annoncé : l’utilisateur a une notification et ouvre la réunion en grand quand il veut. Ne dis pas qu’elle est ouverte." };
         return Ok(json!({ "shown": "center", "announced": !opened, "opened": opened, "meeting": brief(&meeting), "next": format!("{next} Une phrase, puis termine ton tour.") }));
     }

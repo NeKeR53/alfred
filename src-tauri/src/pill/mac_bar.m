@@ -181,6 +181,17 @@ void alfred_take_keyboard(void *handle) {
     }
 }
 
+/// Montre un panneau devant sans lui donner le clavier : la grande vue ouverte sans geste (AP-150).
+void alfred_show_quietly(void *handle) {
+    @autoreleasepool {
+        @try {
+            [(NSWindow *)handle orderFrontRegardless];
+        } @catch (NSException *exception) {
+            NSLog(@"Alfred, grande vue : %@", exception);
+        }
+    }
+}
+
 /// Rend le clavier : la pastille reste, l’app en cours le reprend.
 void alfred_release_keyboard(void *handle) {
     @autoreleasepool {

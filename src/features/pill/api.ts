@@ -61,6 +61,8 @@ export interface PillItem {
 }
 
 export interface PillQuestion {
+  /** La réponse entière qui finit par cette question, quand elle en dit plus (AP-150). */
+  full?: string;
   id: string;
   conversation: string;
   agent: string;
@@ -348,6 +350,8 @@ export const listStack = (open: boolean) => stack("list", { open });
 export const chooseAgent = (id: string) => stack("agent", { id });
 /** × : la question est traitée, la nouvelle est lue. */
 export const closeCard = (id: string) => stack("close", { id });
+/** Écartée pour de bon : l’agent apprend que sa question est fermée. Une carte, elle, range seulement (AP-150). */
+export const discardCard = (id: string) => stack("discard", { id });
 export const closeAllCards = () => stack("closeAll");
 /** Un champ s’ouvre dans une carte : la fenêtre prend le clavier. */
 export const writeInCard = () => stack("field");

@@ -15,7 +15,7 @@ import { useLoadedImages } from "../agent/transcript/LoadedImage";
 import { useMeetingSheets } from "../meetings/bigMeeting";
 import { CLOSED_VIEW, closePreview, type PillView, reduceMeeting, showInFront } from "./api";
 import { arrangementOf, isFile } from "./reading/arrange";
-import { askOf } from "./reading/ask";
+import { askOf, contentsOf } from "./reading/ask";
 import { useFiles } from "./reading/useFiles";
 import { type Content, useSheets } from "./reading/useSheets";
 import { giveUp, useVeil } from "./reading/veil";
@@ -74,10 +74,7 @@ export function OverlayWindow() {
   useEffect(() => usePill.getState().bind(), []);
 
   const { preview, question } = view;
-  const contents =
-    preview && question?.id === preview.question
-      ? question.items.flatMap(({ id, show }) => (show ? [{ id, show }] : []))
-      : [];
+  const contents = preview && question?.id === preview.question ? contentsOf(question) : [];
   const frontIndex = Math.max(
     0,
     contents.findIndex(({ id }) => id === preview?.item),

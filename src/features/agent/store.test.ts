@@ -191,6 +191,17 @@ describe("compte rendu dans la pastille (`pill.report`)", () => {
     ]);
   });
 
+  it("une question en bloc part avec la réponse entière, où le cœur lit ses choix (AP-150)", async () => {
+    focus(false);
+    const id = start();
+    const reply =
+      'Deux versions.\n\n```alfred-question\n{"question":"Laquelle garder ?","options":["Bleue","Verte"]}\n```';
+    await turnTo(id, reply);
+    expect(called("pill.report")).toEqual([
+      expect.objectContaining({ conversation: id, text: "Laquelle garder ?", asks: true, written: reply }),
+    ]);
+  });
+
   it("rien quand la conversation est sous ses yeux ; une autre page affichée, le compte rendu part", async () => {
     focus(true);
     const id = start();

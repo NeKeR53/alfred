@@ -904,7 +904,8 @@ export const useAgents = create<AgentState>((set, get) => {
         text,
         since: turn.startedAt,
         ...aboutTurn(turn),
-        ...(question ? { asks: true } : {}),
+        // La réponse entière : le cœur y lit les choix de la question (AP-150).
+        ...(question ? { asks: true, written: markedText(turn) } : {}),
         // Une panne se dit toujours, même après un contenu déjà annoncé.
         ...(turn.status === "error" ? { failed: true } : {}),
       };

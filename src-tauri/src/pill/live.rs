@@ -650,6 +650,8 @@ impl Alfred {
             automation: Some("conversation".into()),
             plan: None,
             own: None,
+            from_reply: false,
+            full: None,
             asked_at: chrono::Utc::now().timestamp_millis(),
         };
         super::ask_and_wait(&self.state, question, ASKED_WAIT).await.unwrap_or_else(|error| {

@@ -1,12 +1,13 @@
 //! La pile des notifications (AP-130) : tout ce qui attend l’utilisateur, une carte à la fois, à côté de la barre. Leur
 //! nombre est sur l’icône.
 //!
-//! - Une question, ou une panne, se dit quelques secondes, puis se range ici. Rien ne s’ouvre seul, sauf la question
-//!   qu’il attend.
+//! - Toute question ouvre la pile tout de suite, sans clic ni clavier : c’est sa pop-up, qui reste jusqu’à un geste
+//!   (AP-150). Une panne se dit quelques secondes, puis attend ici.
 //! - Répondre ou fermer passe à la suivante. Une information n’y entre pas (AP-145, `triage.rs`).
-//! - Fermer une question la traite : elle ne revient pas, et l’agent l’apprend ([`questions::closed_text`]). Une carte
-//!   d’accord du harnais attend toujours : elle passe seulement derrière.
-//! - « Tout fermer » s’annule pendant [`super::UNDO_MS`].
+//! - × ou Échap sur une question la range : comptée, retrouvée dans l’icône, elle ne ressort jamais seule, et l’agent
+//!   n’apprend rien. L’écarter pour de bon, × sur sa ligne de la liste : il l’apprend ([`questions::closed_text`]). Une
+//!   carte d’accord du harnais attend toujours : elle passe seulement derrière.
+//! - « Tout fermer » range les questions et s’annule pendant [`super::UNDO_MS`].
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -96,6 +97,8 @@ pub struct Stack {
     agent: Option<String>,
     /// Ouverte pour cet agent seulement : sa carte refermée, elle se replie.
     alone: bool,
+    /// Sortie d’elle-même pour une question (AP-150), et non d’un geste.
+    popped: bool,
     /// Les cartes, dans l’ordre du dernier regard : la suivante de celle qui part se lit ici.
     known: Vec<String>,
     /// La carte dont l’utilisateur parle : celle de devant, ou celle d’un agent.
@@ -113,7 +116,8 @@ pub struct Stack {
 
 #[derive(Debug)]
 struct Closing {
-    questions: Vec<Question>,
+    /// Questions que « Tout fermer » vient de ranger.
+    shelved: Vec<String>,
     news: Vec<Report>,
     until: i64,
 }
@@ -232,6 +236,8 @@ impl Pill {
             "list" => self.list_stack(arg(args, "open")?),
             "agent" => self.choose_agent(&wanted()?),
             "close" => return Ok(self.close_card(&wanted()?)),
+            // Retirée de la cloche d’Alfred : écartée, comme sur sa ligne de la liste.
+            "discard" => return Ok(self.discard_card(&wanted()?)),
             "closeAll" => return Ok(self.close_all()),
             // Ces nouvelles sont lues dans la cloche d’Alfred.
             "read" => {
@@ -288,9 +294,65 @@ impl Pill {
     /// La pile s’ouvre, sur cette carte ou sur la première.
     pub(super) fn open_stack(&mut self, front: Option<String>) {
         self.make_room();
-        (self.stack.agent, self.stack.list, self.stack.alone) = (None, false, false);
+        (self.stack.agent, self.stack.list, self.stack.alone, self.stack.popped) = (None, false, false, false);
         self.stack.front = front;
         self.settle_stack();
+    }
+
+    /// La pop-up d’une question (AP-150). La barre garde ce qu’elle dit : une phrase n’est ni coupée ni perdue. Déjà
+    /// ouverte sur une question, ou un champ ouvert, la pile ne change pas sous ses yeux.
+    pub(super) fn open_popup(&mut self, id: String) {
+        if self.stack.open {
+            let cards = self.cards();
+            let front = cards.iter().find(|card| Some(card.id()) == self.stack.front.as_deref());
+            let free = match front {
+                None => true,
+                Some(Card::News { .. }) => !self.stack.list && !self.stack.keys,
+                Some(Card::Question { .. }) => false,
+            };
+            if free {
+                self.bring_front(&id);
+            } else {
+                self.settle_stack();
+            }
+            return;
+        }
+        if matches!(self.phase, Phase::Failed { .. }) {
+            let failed = std::mem::take(&mut self.phase);
+            self.keep(failed);
+        }
+        self.shelve();
+        self.heard();
+        (self.opened, self.hover) = (false, false);
+        self.agents = Agents::Closed;
+        (self.stack.open, self.stack.popped) = (true, true);
+        (self.stack.agent, self.stack.list, self.stack.alone) = (None, false, false);
+        self.stack.front = Some(id);
+        self.settle_stack();
+    }
+
+    pub(super) fn stack_popped(&self) -> bool {
+        self.stack.popped
+    }
+
+    pub(super) fn stack_shows_agent(&self) -> bool {
+        self.stack.open && self.stack.agent.is_some()
+    }
+
+    /// Les questions des cartes, hors de celles qui attendent leur pop-up : rangées (AP-150).
+    fn shelve_questions(&mut self) {
+        let asked: Vec<String> = self.queue.iter().filter(|question| !question.is_announced() && !self.due.contains(&question.id)).map(|question| question.id.clone()).collect();
+        self.shelved.extend(asked);
+    }
+
+    /// La carte qui suit `gone` : la première encore non rangée. Ouverte d’un geste, la pile se parcourt aussi parmi les
+    /// rangées.
+    fn after(&self, gone: &str, ids: &[String]) -> Option<String> {
+        let known = &self.stack.known;
+        let at = known.iter().position(|id| id == gone).unwrap_or(0);
+        // Celle qui suivait, sinon celle d’avant, sinon une arrivée depuis.
+        let around = || known.iter().skip(at).chain(known.iter().take(at).rev()).filter(|id| *id != gone && ids.contains(id)).chain(ids.iter().filter(|id| !known.contains(id)));
+        around().find(|id| !self.shelved.contains(*id)).or_else(|| around().next().filter(|_| !self.stack.popped)).cloned()
     }
 
     /// Ce que disait Alfred se range : la pile prend sa place. Une dictée, une saisie ou une conversation continue.
@@ -319,14 +381,15 @@ impl Pill {
         }
     }
 
-    /// La pile se replie. Ce qui attend un geste reste dans l’icône.
+    /// La pile se replie. Ce qui attend un geste reste dans l’icône, les questions rangées.
     pub(super) fn fold_stack(&mut self) -> bool {
         if !std::mem::take(&mut self.stack.open) {
             return false;
         }
+        self.shelve_questions();
+        self.stack.popped = false;
         (self.stack.front, self.stack.agent, self.stack.copied, self.stack.talks_of) = (None, None, None, (None, None));
         (self.stack.list, self.stack.alone, self.stack.keys) = (false, false, false);
-        self.card_hidden = true;
         true
     }
 
@@ -341,15 +404,15 @@ impl Pill {
             return;
         }
         let ids: Vec<String> = self.cards().iter().map(|card| card.id().to_string()).collect();
+        let mut left = false;
         if let Some(gone) = self.stack.front.clone().filter(|front| !ids.contains(front)) {
-            let known = &self.stack.known;
-            let at = known.iter().position(|id| *id == gone).unwrap_or(0);
-            // Celle qui suivait, sinon celle d’avant.
-            self.stack.front = known.iter().skip(at).chain(known.iter().take(at).rev()).find(|id| ids.contains(id)).cloned();
+            self.stack.front = self.after(&gone, &ids);
+            // Il ne reste que des questions rangées : la pop-up se replie.
+            left = self.stack.front.is_none() && self.stack.popped;
         }
-        self.stack.front = self.stack.front.take().or_else(|| ids.first().cloned());
+        self.stack.front = self.stack.front.take().or_else(|| ids.first().cloned().filter(|_| !left));
         self.stack.known = ids;
-        if self.stack.known.is_empty() && self.stack.agent.is_none() {
+        if (self.stack.known.is_empty() || left) && self.stack.agent.is_none() {
             self.fold_stack();
             return;
         }
@@ -444,7 +507,7 @@ impl Pill {
         }
     }
 
-    /// × sur une carte. La question est traitée ; la nouvelle est lue.
+    /// × sur une carte. La question se range (AP-150) ; dans la liste, elle est écartée. La nouvelle est lue.
     pub(super) fn close_card(&mut self, id: &str) -> Effect {
         if let Some(question) = self.queue.iter().find(|question| question.id == id).cloned() {
             if question.approval.is_some() {
@@ -453,13 +516,45 @@ impl Pill {
                 self.settle_stack();
                 return Effect::None;
             }
-            self.forget(id);
-            self.settle_stack();
-            return closed(question);
+            // « Plus tard » à une question d’Alfred : elle ne revient pas (AP-114).
+            if self.stack.list || question.own.is_some() {
+                return self.discard_card(id);
+            }
+            self.shelve_question(&question.id);
+            return Effect::None;
         }
         self.read_news(id);
         self.settle_stack();
         Effect::None
+    }
+
+    /// Écartée pour de bon : l’agent apprend que sa question est fermée.
+    pub(super) fn discard_card(&mut self, id: &str) -> Effect {
+        if let Some(question) = self.queue.iter().find(|question| question.id == id).cloned().filter(|question| question.approval.is_none()) {
+            self.forget(id);
+            self.settle_stack();
+            return closed(question);
+        }
+        self.close_card(id)
+    }
+
+    /// La question devant se range : la suivante non rangée passe devant, sinon la pile se replie.
+    fn shelve_question(&mut self, id: &str) {
+        self.shelved.insert(id.to_string());
+        self.due.retain(|due| due != id);
+        if !self.stack.open || self.front().as_deref() != Some(id) {
+            return self.settle_stack();
+        }
+        let ids: Vec<String> = self.cards().iter().map(|card| card.id().to_string()).collect();
+        let next = ids.iter().position(|known| known == id).and_then(|at| {
+            ids.iter().skip(at + 1).chain(ids.iter().take(at)).find(|next| !self.shelved.contains(*next)).cloned()
+        });
+        match next {
+            Some(next) => self.bring_front(&next),
+            None => {
+                self.fold_stack();
+            }
+        }
     }
 
     /// La nouvelle `id` s’en va, lue. Sa ligne dans la cloche aussi.
@@ -506,26 +601,32 @@ impl Pill {
         None
     }
 
-    /// « Tout fermer ». Les accords se rangent sur leur agent ; le reste s’annule encore quelques secondes.
+    /// « Tout fermer ». Les accords se rangent sur leur agent, les questions dans l’icône ; le reste s’annule encore
+    /// quelques secondes.
     pub(super) fn close_all(&mut self) -> Effect {
         match std::mem::take(&mut self.phase) {
             news @ (Phase::Report { .. } | Phase::Failed { .. }) => self.keep(news),
             other => self.phase = other,
         }
         self.shelve();
-        let (questions, kept): (Vec<_>, Vec<_>) =
-            std::mem::take(&mut self.queue).into_iter().partition(|question| question.approval.is_none() && !question.is_announced() && !self.answering.contains(&question.id));
-        self.queue = kept;
+        let asked: Vec<String> = self
+            .queue
+            .iter()
+            .filter(|question| question.approval.is_none() && !question.is_announced() && !self.answering.contains(&question.id) && !self.shelved.contains(&question.id))
+            .map(|question| question.id.clone())
+            .collect();
         let approvals: Vec<String> = self.queue.iter().filter(|question| question.approval.is_some()).map(|question| question.id.clone()).collect();
         self.put_away.extend(approvals);
         let news: Vec<Report> = std::mem::take(&mut self.unread).into();
+        self.due.clear();
+        self.shelved.extend(asked.iter().cloned());
         self.fold_stack();
-        if questions.is_empty() && news.is_empty() {
+        if asked.is_empty() && news.is_empty() {
             return Effect::None;
         }
         let until = now_ms() + super::UNDO_MS;
-        let closing = self.stack.closing.get_or_insert_with(|| Closing { questions: Vec::new(), news: Vec::new(), until });
-        closing.questions.extend(questions);
+        let closing = self.stack.closing.get_or_insert_with(|| Closing { shelved: Vec::new(), news: Vec::new(), until });
+        closing.shelved.extend(asked);
         closing.news.extend(news);
         closing.until = until;
         if !self.is_taken() {
@@ -543,7 +644,9 @@ impl Pill {
             return false;
         }
         if let Some(closing) = self.stack.closing.take() {
-            drop(self.queue.splice(0..0, closing.questions));
+            for id in &closing.shelved {
+                self.shelved.remove(id);
+            }
             self.unread.extend(closing.news);
             self.leave_closing();
             self.open_stack(None);
@@ -551,7 +654,7 @@ impl Pill {
         true
     }
 
-    /// Le délai de « Tout fermer » est passé : les agents l’apprennent, la cloche aussi.
+    /// Le délai de « Tout fermer » est passé : la cloche l’apprend. Les questions restent rangées.
     pub(super) fn closing_expired(&mut self, id: &str) -> Option<Effect> {
         if id != CLOSING {
             return None;
@@ -566,12 +669,7 @@ impl Pill {
         for report in closing.news {
             self.told_read(report);
         }
-        let effects: Vec<Effect> = closing.questions.into_iter().map(closed).filter(|effect| *effect != Effect::None).collect();
-        Some(if effects.is_empty() { Effect::None } else { Effect::Several(effects) })
-    }
-
-    pub(super) fn closing_questions(&self) -> impl Iterator<Item = &Question> {
-        self.stack.closing.iter().flat_map(|closing| &closing.questions)
+        Some(Effect::None)
     }
 
     fn leave_closing(&mut self) {
@@ -680,7 +778,7 @@ fn closed(question: Question) -> Effect {
 mod tests {
     use serde_json::{json, Value};
 
-    use super::super::{pill_context, questions, Answer, Passing};
+    use super::super::{pill_context, questions, Answer};
     use super::*;
 
     fn asked(pill: &mut Pill, title: &str, conversation: &str) -> String {
@@ -748,22 +846,24 @@ mod tests {
         assert_eq!((view["cards"][2]["text"].as_str(), view["cards"][2]["at"].as_i64()), (Some("Sauvegarde faite"), Some(1)));
     }
 
-    /// Répondre ou fermer passe à la suivante ; la dernière replie la pile.
+    /// Répondre ou ranger passe à la suivante ; écartée de la liste, l’agent l’apprend ; la dernière replie la pile.
     #[test]
     fn answering_or_closing_brings_the_next_one() {
         let mut pill = Pill::default();
         let (first, second) = (asked(&mut pill, "Un ?", "c1"), asked(&mut pill, "Deux ?", "c2"));
         let told = news(&mut pill, "Relevé fait");
-        pill.press();
-        assert_eq!(front(&pill), Some(first.clone()));
+        assert_eq!(front(&pill), Some(first.clone()), "la première reste sous ses yeux, le compte monte");
         pill.answer(&first, Answer::Choice("1".into()));
         pill.delivered(&first, true);
         pill.phase = Phase::Closed;
         pill.settle_stack();
         assert_eq!(front(&pill), Some(second.clone()));
+        assert_eq!(pill.close_card(&second), Effect::None, "× la range : l’agent n’apprend rien");
+        assert_eq!((pill.persisted().len(), pill.count(), front(&pill)), (1, 2, Some(told.clone())));
+        pill.list_stack(true);
         let effect = pill.close_card(&second);
         assert!(matches!(&effect, Effect::Closed { conversation, text } if conversation == "c2" && text.starts_with("Question fermée sans réponse.")));
-        assert!(pill.queue.is_empty() && pill.persisted().is_empty(), "elle ne revient pas, même après un redémarrage");
+        assert!(pill.queue.is_empty() && pill.persisted().is_empty(), "écartée, elle ne revient pas, même après un redémarrage");
         assert_eq!(front(&pill), Some(told.clone()));
         assert_eq!(pill.close_card(&told), Effect::None);
         assert_eq!((pill.stack.open, pill.count(), pill.windows().0), (false, 0, false));
@@ -775,23 +875,25 @@ mod tests {
         let mut pill = Pill::default();
         let id = approval(&mut pill);
         let told = news(&mut pill, "Relevé fait");
-        pill.press();
         assert_eq!((pill.close_card(&id), front(&pill), pill.count()), (Effect::None, Some(told), 1));
         assert_eq!(pill.close_all(), Effect::Delay { id: CLOSING.into() });
         assert_eq!(pill.count(), 0, "fermée, elle ne se compte plus (AP-145)");
         assert!(pill.queue.iter().any(|question| question.id == id), "l’agent attend toujours sa réponse");
     }
 
-    /// Une question d’automatisation rend sa réponse au passage qui l’attend, jamais une panne.
+    /// Une question d’automatisation écartée rend sa réponse au passage qui l’attend ; rangée, il attend encore.
     #[test]
     fn an_automation_hears_that_its_question_is_closed() {
         let mut pill = Pill::default();
         let id = asked(&mut pill, "Je continue ?", "auto-1");
         pill.queue[0].automation = Some("matin".into());
+        assert_eq!((pill.close_card(&id), pill.count()), (Effect::None, 1));
+        pill.open_stack(None);
+        pill.list_stack(true);
         assert_eq!(pill.close_card(&id), Effect::Approval { id, option: "Fermée sans réponse".into() });
     }
 
-    /// « Tout fermer » s’annule ; sinon chaque agent l’apprend.
+    /// « Tout fermer » range les questions et s’annule ; les nouvelles, elles, sont lues passé le délai.
     #[test]
     fn closing_everything_can_be_undone() {
         let filled = || {
@@ -799,10 +901,9 @@ mod tests {
             asked(&mut pill, "Un ?", "c1");
             asked(&mut pill, "Deux ?", "c2");
             news(&mut pill, "Relevé fait");
-            pill.press();
             assert_eq!(pill.close_all(), Effect::Delay { id: CLOSING.into() });
-            assert_eq!((pill.count(), pill.stack.open), (0, false));
-            assert_eq!(pill.persisted().len(), 2, "un arrêt d’Alfred ne les perd pas");
+            assert_eq!((pill.count(), pill.stack.open), (2, false), "les questions restent comptées");
+            assert_eq!(pill.persisted().len(), 2);
             pill
         };
         let mut pill = filled();
@@ -818,9 +919,8 @@ mod tests {
 
         let mut pill = filled();
         pill.stack.closing.as_mut().unwrap().until = now_ms();
-        let Effect::Several(effects) = pill.undo_expired(CLOSING) else { panic!("deux agents à prévenir") };
-        assert!(effects.len() == 2 && effects.iter().all(|effect| matches!(effect, Effect::Closed { .. })));
-        assert_eq!((pill.phase.clone(), pill.stack.gone.len(), pill.persisted().len()), (Phase::Closed, 1, 0));
+        assert_eq!(pill.undo_expired(CLOSING), Effect::None, "aucun agent à prévenir");
+        assert_eq!((pill.phase.clone(), pill.stack.gone.len(), pill.persisted().len(), pill.count()), (Phase::Closed, 1, 2, 2));
     }
 
     /// AP-145 : une information passe dans la barre, avec son sujet, sans carte ni compte.
@@ -865,6 +965,13 @@ mod tests {
         pill.dismiss();
         pill.report("i9", "Encore une nouvelle.", false);
         pill.next_report();
+        pill.pop_due();
+        // Les deux rangées restent comptées, et ne ressortent pas.
+        assert_eq!((pill.count(), pill.cards().len(), pill.persisted().len(), pill.stack.open), (2, 2, 2, false));
+        pill.open_stack(None);
+        pill.list_stack(true);
+        pill.close_card(&ids[0]);
+        pill.close_card(&ids[2]);
         assert_eq!((pill.count(), pill.cards().len(), pill.persisted().len()), (0, 0, 0));
     }
 
@@ -928,24 +1035,104 @@ mod tests {
         assert_eq!(front(&pill), Some(first.clone()));
         assert!(matches!(say(&mut pill, "Réponds demain matin plutôt"), Effect::Send { question: Some(id), said, .. } if id == first && said.words.as_deref() == Some("demain matin plutôt")));
         pill.delivered(&first, true);
-        assert!(matches!(say(&mut pill, "Ferme"), Effect::Closed { .. }));
+        assert_eq!(say(&mut pill, "Ferme"), Effect::None, "« ferme » la range");
+        assert_eq!(pill.count(), 2);
         // Devant une nouvelle, ses mots vont à Alfred, qui sait de quoi ils parlent.
         assert_eq!(front(&pill), Some(told));
         assert!(matches!(say(&mut pill, "Refais-le demain"), Effect::Send { conversation: None, contexts, .. } if contexts.iter().any(|context| context["text"].as_str().unwrap().contains("Relevé fait"))));
         assert_eq!(say(&mut pill, "Ferme tout"), Effect::Delay { id: CLOSING.into() });
-        assert_eq!(pill.count(), 0);
-        for words in ["la suivante", "ferme", "ferme tout"] {
+        assert_eq!(pill.count(), 1, "la question rangée reste comptée");
+        for words in ["la suivante", "ferme"] {
             pill.stack.closing = None;
             assert!(matches!(say(&mut pill, words), Effect::Send { conversation: None, .. }), "{words} : rien n’est ouvert");
         }
+        pill.stack.closing = None;
+        assert_eq!((say(&mut pill, "Ferme tout"), pill.count()), (Effect::None, 1), "rangée, elle l’est déjà : rien ne part");
     }
 
-    /// L’utilisateur attend une réponse : la question qu’elle pose s’ouvre devant lui. Une autre se dit seulement.
+    /// Trois questions à la suite : la première reste devant lui, le compte monte. Aucune carte ne prend le clavier.
     #[test]
-    fn only_what_he_waits_for_opens_alone() {
+    fn three_questions_in_a_row_keep_the_first_in_front() {
         let mut pill = Pill::default();
-        asked(&mut pill, "Je publie ?", "c1");
-        assert_eq!((pill.stack.open, pill.passing().map(|(what, _)| what)), (false, Some(Passing::Question)));
+        let first = asked(&mut pill, "Un ?", "c1");
+        let second = asked(&mut pill, "Deux ?", "c2");
+        asked(&mut pill, "Trois ?", "c3");
+        let view = pill.stack_view().unwrap();
+        assert_eq!((front(&pill), pill.count(), view.keys), (Some(first), 3, false));
+        // × : la suivante vient devant, l’autre reste comptée.
+        pill.phase = Phase::Closed;
+        let shown = front(&pill).unwrap();
+        assert_eq!((pill.close_card(&shown), front(&pill), pill.count()), (Effect::None, Some(second), 3));
+    }
+
+    /// Trois questions rangées puis un redémarrage : rien ne surgit, et chaque réponse part vers sa conversation.
+    #[test]
+    fn shelved_questions_survive_a_restart_and_each_answer_finds_its_conversation() {
+        let mut before = Pill::default();
+        for (question, conversation) in [("Un ?", "c1"), ("Deux ?", "c2"), ("Trois ?", "c3")] {
+            asked(&mut before, question, conversation);
+        }
+        before.dismiss();
+        let kept = serde_json::to_value(before.persisted()).unwrap();
+        let mut pill = Pill::default();
+        pill.restore_questions(serde_json::from_value(kept).unwrap());
+        pill.pop_due();
+        pill.settle_stack();
+        assert_eq!((pill.stack.open, pill.count(), pill.windows().0), (false, 3, false));
+        pill.open_stack(None);
+        for conversation in ["c1", "c2", "c3"] {
+            let id = front(&pill).unwrap();
+            let effect = pill.answer(&id, Answer::Words("oui".into()));
+            assert!(matches!(&effect, Effect::Send { conversation: Some(to), question: Some(asked), .. } if to == conversation && *asked == id), "{effect:?}");
+            pill.delivered(&id, true);
+            pill.phase = Phase::Closed;
+            pill.settle_stack();
+        }
+        assert_eq!((pill.count(), pill.stack.open), (0, false));
+    }
+
+    /// Ce qu’il dicte, tape ou lit en grand ne se couvre pas : la question s’ouvre aussitôt après.
+    #[test]
+    fn a_question_waits_for_the_end_of_what_he_does() {
+        for busy in [Phase::Listening, Phase::Typing { change: None }] {
+            let mut pill = Pill::default();
+            pill.phase = busy.clone();
+            let id = asked(&mut pill, "Je publie ?", "c1");
+            assert_eq!((front(&pill), pill.count()), (None, 1), "{busy:?}");
+            pill.pop_due();
+            assert_eq!(front(&pill), None, "{busy:?}");
+            pill.phase = Phase::Closed;
+            pill.pop_due();
+            assert_eq!(front(&pill), Some(id), "{busy:?}");
+        }
+    }
+
+    /// Rangée, elle ne ressort jamais seule : ni à la publication, ni avec la suivante répondue. L’icône la garde.
+    #[test]
+    fn a_shelved_question_never_comes_back_alone() {
+        let mut pill = Pill::default();
+        let id = asked(&mut pill, "Je publie ?", "c1");
+        pill.dismiss();
+        pill.pop_due();
+        pill.settle_stack();
+        assert_eq!((pill.stack.open, pill.count(), pill.persisted().len(), pill.windows().0), (false, 1, 1, false));
+        let next = asked(&mut pill, "Et ça ?", "c2");
+        assert_eq!(front(&pill), Some(next.clone()), "une nouvelle question, elle, s’ouvre");
+        pill.answer(&next, Answer::Words("oui".into()));
+        pill.delivered(&next, true);
+        pill.phase = Phase::Closed;
+        pill.settle_stack();
+        assert_eq!((pill.stack.open, pill.count()), (false, 1), "la rangée ne prend pas la place");
+        pill.open_stack(None);
+        assert_eq!(front(&pill), Some(id), "le chiffre la retrouve");
+    }
+
+    /// Toute question s’ouvre devant lui, attendue ou non, et reste (AP-150).
+    #[test]
+    fn every_question_opens_alone_and_stays() {
+        let mut pill = Pill::default();
+        let id = asked(&mut pill, "Je publie ?", "c1");
+        assert_eq!((front(&pill), pill.passing(), pill.stack_view().map(|stack| stack.keys)), (Some(id), None, Some(false)));
         let mut pill = Pill::default();
         pill.start_listening();
         pill.route("Trie mes tickets");

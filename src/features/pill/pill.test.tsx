@@ -840,3 +840,48 @@ it("la carte et la liste disent le sujet une seule fois, même quand le titre le
   expect(times("Veille du matin")).toBe(1);
   expect(screen.getByText("3 images sont prêtes.")).toBeInTheDocument();
 });
+
+it("une question en texte seul s’ouvre en grand depuis sa carte (AP-150)", async () => {
+  const user = userEvent.setup();
+  view = {
+    ...view,
+    ...asked(
+      question({
+        items: [],
+        choices: [
+          { id: "1", label: "Demain" },
+          { id: "2", label: "Vendredi" },
+        ],
+      }),
+    ),
+  };
+  render(<PillWindow />);
+  await user.click(await screen.findByRole("button", { name: "Voir en grand" }));
+  expect(calls.filter(({ command }) => command === "pill.show").at(-1)).toEqual({
+    command: "pill.show",
+    args: { question: "q1" },
+  });
+});
+
+it("la grande vue d’une question sans contenu montre son texte et ses réponses (AP-150)", async () => {
+  const asked = question({ items: [], actions: [], choices: [{ id: "1", label: "Demain" }] });
+  view = { ...view, question: asked, preview: { question: "q1", item: "" } };
+  render(<OverlayWindow />);
+  const sheet = await screen.findByRole("article", { name: "Alfred" });
+  expect(await within(sheet).findByText("Quel ticket traiter d’abord ?", { selector: "p" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Demain" })).toBeInTheDocument();
+});
+
+it("une question écrite dans une réponse montre la réponse entière et un champ (AP-150)", async () => {
+  const written = question({
+    question: "Je les archive ?",
+    full: "Quarante mails rangés. Je les archive ?",
+    items: [],
+    actions: [],
+  });
+  view = { ...view, ...asked(written) };
+  render(<PillWindow />);
+  const card = await findCard(/Je les archive/);
+  expect(await within(card).findByText("Quarante mails rangés. Je les archive ?")).toBeInTheDocument();
+  expect(within(card).getByRole("button", { name: "Répondre…" })).toBeInTheDocument();
+});

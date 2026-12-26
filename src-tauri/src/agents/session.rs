@@ -1208,6 +1208,9 @@ async fn send(args: &Value, steer: bool) -> AppResult<Value> {
     };
     let text = if steer { text } else { FolderNews::with(&entry.folders, message_text(&text, &files)) };
     let text = crate::pill::contents::with_hint(text);
+    if let Some(conversation) = entry.conversation() {
+        crate::pill::request::delivered(&entry.sink.state, &conversation, client_id.as_deref());
+    }
     // Ce que ces mots font des questions de la pastille : pareil pour les trois harnais (AP-130).
     let text = match entry.conversation() {
         Some(conversation) => crate::pill::typed::with_notes(&conversation, text),

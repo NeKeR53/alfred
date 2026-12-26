@@ -244,6 +244,7 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
     ...(problem ? { problem } : {}),
     time: agedFrom(question.askedAt, cards.now),
     title: question.question,
+    ...(question.full ? written(question.full) : {}),
     field: { label: cards.replyTo(question.question), placeholder: cards.replyHint, ...(note ? { value: note } : {}) },
   };
   if (question.approval) {
@@ -281,6 +282,9 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
     skip: cards.okNoNote,
     ...(note ? { value: note } : {}),
   });
+  /** « Voir en grand » (AP-150) : sur une question en texte seul aussi. Sans place sur la carte, « Ouvrir » y va déjà. */
+  const large: CompanionCardTool[] =
+    hasShow && room === "full" ? [] : [{ id: CARD_TOOL.see, label: cards.large, icon: icon.see, shortcut: "v" }];
   const proposal = proposalOf(question);
   if (proposal) {
     const { show } = proposal;
@@ -297,6 +301,7 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
       ...base,
       ...judged,
       field: noteField(cards.note),
+      tools: large,
       ...(lines.length > 0 ? { items: lines } : {}),
       ...(preview.length > 0 ? {} : isHtml(show.body) ? { text: excerptOf(show) } : written(show.body)),
       answers: [
@@ -324,6 +329,7 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
     return {
       ...base,
       items: sheetLines(question.sheet),
+      tools: large,
       answers: [
         ...question.choices.map(({ id, label }) => ({ id: `${CHOICE}${id}`, label, isChoice: true, done: p.done })),
         ...actions,
@@ -337,6 +343,7 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
     ...base,
     ...judged,
     ...(hasShow ? { field: noteField(cards.note) } : {}),
+    tools: large,
     ...(lines.length > 0 ? { items: lines, hasItemChoice: true } : { items: sheetLines(question.sheet) }),
     answers: [
       ...actions,

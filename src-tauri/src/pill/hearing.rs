@@ -86,6 +86,7 @@ impl Pill {
         let big = Big { id: id.to_string(), view: view.or(same).unwrap_or_default() };
         let changed = self.preview.is_some() || self.meeting.as_ref() != Some(&big);
         self.close_preview();
+        self.quiet_preview = false;
         if same.is_none() {
             self.leaves_meeting();
         }
@@ -182,6 +183,22 @@ pub(crate) fn offer(state: &AppState, meeting: &str, title: &str, view: Option<P
     super::pill().told(Report { title: Some(title), asked_to_see: true, ..Report::of(&target, "") });
     show(state);
     false
+}
+
+/// La réunion qu’il vient de demander à voir s’ouvre en grand, sans prendre le clavier (AP-150). `false` : il dicte, écrit ou
+/// lit déjà au centre ; elle s’annonce.
+pub(crate) fn open_asked(state: &AppState, meeting: &str, view: Option<Part>) -> bool {
+    {
+        let mut pill = super::pill();
+        if pill.transcribing || pill.is_taken() || pill.preview.is_some() || pill.meeting.is_some() {
+            return false;
+        }
+        pill.enlarge(meeting, view);
+        pill.quiet_preview = true;
+    }
+    show(state);
+    super::voices::follow(state, meeting);
+    true
 }
 
 const SUMMARY: &str = "#summary";
