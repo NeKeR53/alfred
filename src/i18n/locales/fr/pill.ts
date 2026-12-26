@@ -38,6 +38,12 @@ export const pill = {
   },
   /** Les cartes de la pile (AP-130). */
   cards: {
+    open: "Ouvrir",
+    addNote: "Ajouter une note",
+    note: "Votre note",
+    sendNote: "Envoyer la note",
+    okNoNote: "OK sans note",
+    otherChoice: "Autre…",
     now: "à l’instant",
     read: "Lire ici",
     see: "Voir ici",
@@ -56,7 +62,6 @@ export const pill = {
     talk: "Lui parler…",
     replyTo: (name: string) => `Répondre à ${name}`,
     replyHint: "Votre réponse, puis Entrée",
-    other: "Autre chose…",
     told: "Envoyé",
     retry: "Réessayer",
     retried: "Relancé",

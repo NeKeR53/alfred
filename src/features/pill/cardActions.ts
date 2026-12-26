@@ -43,8 +43,17 @@ export function hushVoice() {
   quiet(stopSpeaking());
 }
 
-const noticeOf = (id: string): PillNotice | undefined =>
-  usePill.getState().view.cards.find((notice) => noticeId(notice) === id);
+function noticeOf(id: string): PillNotice | undefined {
+  const { cards, putAway } = usePill.getState().view;
+  const question = putAway?.find((one) => one.id === id);
+  return cards.find((notice) => noticeId(notice) === id) ?? (question && { card: "question", question });
+}
+
+/** La carte d’un agent, choisie : elle-même, ou l’accord qu’elle montre encore. */
+function isAgentCard(id: string): boolean {
+  const { stack, putAway } = usePill.getState().view;
+  return stack?.agent !== undefined && (stack.agent === id || Boolean(putAway?.some((one) => one.id === id)));
+}
 
 /** Le contenu d’une carte, dans la grande vue. `path` : ce fichier-là devant. */
 function see(notice: PillNotice, path?: string) {
@@ -100,11 +109,7 @@ export function replyTo(id: string, answer: string, text: string, agents: readon
   if (target) return run(tellAgent(target, text));
   const notice = noticeOf(id);
   if (!notice) return;
-  if (notice.card === "news")
-    return run(
-      // Une réponse d’Alfred se poursuit avec lui.
-      tellAgent(notice.whole ? "agent:alfred" : notice.conversation, text).then(() => closeCard(id)),
-    );
+  if (notice.card === "news") return run(tellAgent(notice.conversation, text).then(() => closeCard(id)));
   const { question } = notice;
   run(answerText(question.id, text, answer === ANSWER.change ? question.items[0]?.id : undefined));
 }
@@ -135,14 +140,14 @@ export async function stopWork(agents: readonly PillAgent[], id: string) {
 }
 
 export function pressTool(id: string, tool: string, file: string | undefined, agents: readonly PillAgent[]) {
-  if (usePill.getState().view.stack?.agent === id) {
+  const chosen = usePill.getState().view.stack?.agent;
+  if (chosen === id) {
     if (tool === CARD_TOOL.stop) void stopWork(agents, id);
     else openAgentThread(agents, id);
     return;
   }
   const notice = noticeOf(id);
   if (!notice) return;
-  if (tool === CARD_TOOL.silence) return hushVoice();
   if (tool === CARD_TOOL.see) return see(notice, file);
   if (notice.card === "question") return run(openConversation(notice.question.conversation));
   const paths = pathsOf(notice);
@@ -160,5 +165,10 @@ export function pressTool(id: string, tool: string, file: string | undefined, ag
 }
 
 /** × : la carte d’un agent se referme, une question est traitée, une nouvelle est lue. */
-export const shutCard = (id: string) =>
-  run(usePill.getState().view.stack?.agent === id ? chooseAgent(id) : closeCard(id));
+export const shutCard = (id: string) => {
+  const chosen = usePill.getState().view.stack?.agent;
+  run(chosen && isAgentCard(id) ? chooseAgent(chosen) : closeCard(id));
+};
+
+/** « Ouvrir », ou un clic sur l’aperçu, quand la carte ne s’agrandit pas. */
+export const openCard = (id: string) => answerCard(id, ANSWER.see);

@@ -129,7 +129,7 @@ it("« Lire ici » montre ce qui est annoncé, d’une nouvelle comme d’une qu
     askedAt: 1,
   };
   await show({ kind: "closed" }, { question, ...stacked([{ card: "question", question }]) });
-  await user.click(await screen.findByRole("button", { name: "Lire ici" }));
+  await user.click(await screen.findByRole("button", { name: "Ouvrir" }));
   expect(sent("pill.show")).toEqual([{ question: "q1" }]);
   expect(sent("pill.open")).toHaveLength(1);
 });
@@ -266,29 +266,21 @@ it("une panne d’Alfred se dit en une ligne ; un clic ouvre sa carte", async ()
   expect(sent("pill.read")).toHaveLength(1);
 });
 
-it("une réponse longue se lit entière dans sa carte, avec sa mise en forme (AP-54, AP-113)", async () => {
+it("une réponse qui finit par une question garde sa mise en forme ; la réponse part dans la carte (AP-145)", async () => {
   const user = userEvent.setup();
   render(<PillWindow />);
   const text = "# Devis\n\nBonne journée,\r\nPaul Martin\n12 rue des Lilas\n\n- un\n- deux\n\n```\na\nb\n```";
-  const news = await card({ title: "Le mail de Paul", text, whole: true }, "Alfred. Le mail de Paul");
+  const news = await card({ title: "Le mail de Paul", text, asks: true }, "Alfred. Le mail de Paul");
   const signature = await within(news).findByText(/Bonne journée,/);
   expect(signature.querySelectorAll("br")).toHaveLength(2);
   expect(within(news).getByRole("heading", { name: "Devis" })).toBeInTheDocument();
-  expect(
-    within(news)
-      .getAllByRole("listitem")
-      .map((item) => item.textContent?.trim()),
-  ).toEqual(["un", "deux"]);
   expect(keepLines("```\na\nb\n```\nfin")).toBe("```\na\nb\n```\nfin  ");
-  await user.click(within(news).getByRole("button", { name: "Copier la réponse" }));
-  // La suite se demande à Alfred, dans la carte.
   await user.click(within(news).getByRole("button", { name: "Répondre…" }));
   await user.type(within(news).getByRole("textbox"), "Et hier ?{Enter}");
-  expect(sent("pill.copy")).toEqual([{ text: `Le mail de Paul\n${text}`, what: "news:1" }]);
   await waitFor(() =>
     expect(sent("pill.stack")).toEqual([
       { action: "field" },
-      { action: "tell", id: "agent:alfred", text: "Et hier ?" },
+      { action: "tell", id: "c9", text: "Et hier ?" },
       { action: "close", id: "news:1" },
     ]),
   );

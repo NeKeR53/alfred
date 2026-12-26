@@ -76,6 +76,15 @@ export interface PillQuestion {
   /** Carte d’accord d’Alfred doublée dans la pastille (AP-5). */
   approval?: { id: string; detail: string; options: { id: string; kind: "allow" | "allowAlways" | "deny" }[] };
   askedAt: number;
+  /** De quoi elle parle, et la demande en une phrase (AP-145). */
+  subject?: string;
+  request?: string;
+  /** Ce qui se juge tient dans la carte agrandie, ou demande la grande vue. */
+  room?: "card" | "full";
+  /** La note écrite, gardée tant que la réponse n’est pas arrivée. */
+  note?: string;
+  /** L’envoi de la réponse a échoué. */
+  problem?: string;
 }
 
 /** Une nouvelle : un compte rendu, une réponse longue ou une panne. */
@@ -96,8 +105,8 @@ export interface PillReport {
   asks?: boolean;
   /** Le contenu annoncé, que « Lire ici » montre en grand (AP-113). */
   content?: string;
-  /** La réponse longue à une demande : elle se lit entière dans sa carte. */
-  whole?: boolean;
+  /** La phrase dite, sinon celle que la barre montre (AP-145). */
+  say?: string;
 }
 
 /** Ce que porte le contenu d’une nouvelle : un mail, une image, un fichier. */
@@ -204,6 +213,8 @@ export interface PillView {
   done?: { id: string; text?: string };
   /** Ce qui attend l’utilisateur, une carte chacun, dans l’ordre (AP-130). Leur nombre est sur l’icône. */
   cards: PillNotice[];
+  /** Les accords fermés d’une croix : la carte de leur agent les montre encore (AP-145). */
+  putAway?: PillQuestion[];
   /** La pile est ouverte. */
   stack?: PillStack;
   /** Questions `ask_user` en attente : le menu de gauche les compte par agent, le panneau de l’agent les nomme. */

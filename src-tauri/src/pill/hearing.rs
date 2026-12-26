@@ -179,7 +179,7 @@ pub(crate) fn offer(state: &AppState, meeting: &str, title: &str, view: Option<P
         Part::Summary => format!("{}{meeting}{SUMMARY}", super::tell::MEETING_TARGET),
     };
     let title = if title.is_empty() { crate::i18n::tr("Réunion") } else { title.to_string() };
-    super::pill().told(Report { title: Some(title), ..Report::of(&target, "") });
+    super::pill().told(Report { title: Some(title), asked_to_see: true, ..Report::of(&target, "") });
     show(state);
     false
 }

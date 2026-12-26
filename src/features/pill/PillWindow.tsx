@@ -41,6 +41,7 @@ import {
 } from "./api";
 import {
   answerCard,
+  openCard,
   hushVoice,
   openAgentThread,
   pickItem,
@@ -125,7 +126,7 @@ export function PillWindow() {
     isMac,
     copied: stack?.copied,
     pictures,
-    stopVoice: speaking ? t.voice.stopVoice : null,
+    putAway: view.putAway,
   };
   const plan = stack?.agent ? agentCard(stack.agent, drawn) : null;
 
@@ -202,6 +203,7 @@ export function PillWindow() {
         onClose: shutCard,
         onCloseAll,
         onAnswer: answerCard,
+        onOpen: openCard,
         onItem: pickItem,
         onReply: (card, answer, words) => replyTo(card, answer, words, team.agents),
         onTool: (card, tool, file) => pressTool(card, tool, file, team.agents),

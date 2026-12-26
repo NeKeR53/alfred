@@ -18,6 +18,7 @@ import { arrangementOf, isFile } from "./reading/arrange";
 import { useFiles } from "./reading/useFiles";
 import { type Content, useSheets } from "./reading/useSheets";
 import { giveUp, useVeil } from "./reading/veil";
+import { askOf } from "./reading/ask";
 import { usePill } from "./store";
 
 /** Une image se cite par son chemin complet : aucun dossier de départ. */
@@ -132,6 +133,7 @@ export function OverlayWindow() {
         : {})}
       {...(mainId ? { mainId } : {})}
       clearEdge={place?.side ?? "bottom"}
+      ask={tale ? undefined : askOf(question)}
       onBrowse={bringToFront}
       onDismiss={close}
       isLeaving={!isShowing}

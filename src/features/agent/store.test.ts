@@ -295,14 +295,14 @@ describe("compte rendu dans la pastille (`pill.report`)", () => {
         });
 
     for (const absent of [false, new Error("Cœur en panne")])
-      it(`sans pastille (${absent || "rien montré"}), le système et la surimpression prennent sa place`, async () => {
+      it(`sans pastille (${absent || "rien montré"}), la surimpression prend sa place, jamais le système`, async () => {
         focus(false);
         pill(absent);
         vi.spyOn(console, "warn").mockImplementation(() => undefined);
         const id = start();
         useAgents.setState({ activeId: "autre" });
         await turnTo(id, "La page est prête.");
-        expect(system.notifySystem).toHaveBeenCalledTimes(1);
+        expect(system.notifySystem).not.toHaveBeenCalled();
         expect(bell().items).toHaveLength(1);
         expect(bell().toasts).toHaveLength(1);
       });

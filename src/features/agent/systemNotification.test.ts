@@ -68,7 +68,7 @@ async function turn(text: string, reply: string) {
 }
 
 describe("notification du système", () => {
-  it("prévient quand l’agent attend un accord puis termine, fenêtre en arrière-plan", async () => {
+  it("prévient quand l’agent attend un accord, pas quand il termine (AP-145)", async () => {
     const { finish } = await turn("Ajoute une page Factures", "Page Factures créée.");
     emit({
       type: "approval",
@@ -80,10 +80,8 @@ describe("notification du système", () => {
     });
 
     await finish();
-    await vi.waitFor(() => expect(notifications()).toHaveLength(2));
-    expect(notifications()[1]).toEqual({
-      options: { title: "Ajoute une page Factures : c’est fait", body: "Page Factures créée." },
-    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(notifications()).toHaveLength(1);
   });
 
   it("se tait quand la fenêtre est au premier plan, et en mode navigateur", async () => {
@@ -104,7 +102,10 @@ describe("notification du système", () => {
           ? "denied"
           : null,
     );
-    await (await turn("Troisième", "Fait.")).finish();
+    const { finish } = await turn("Troisième", "Fait.");
+    emit({ type: "approval", request: { id: "a3", kind: "command", title: "Exécuter", options: [] } } as HarnessEvent);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await finish();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(native.tauri).toHaveBeenCalledWith("plugin:notification|request_permission");
     expect(notifications()).toEqual([]);

@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { ImageThumbnail, Text } from "socle-ui";
-import { Markdown } from "socle-ui/markdown";
+import { Markdown, type MarkdownSpoken } from "socle-ui/markdown";
 import { mermaidRenderer } from "socle-ui/mermaid";
 import { useT } from "../../../i18n";
 import { followLink } from "../files";
@@ -16,7 +16,16 @@ import { useConversationResources } from "./resources";
  * Mermaid, images `data:`, `https` et images locales de l’espace, agrandissables. Seuls les liens web, de courriel, de
  * fichier et de vue (`vue:module/vue`) s’ouvrent ; le HTML écrit dans le message est ignoré (`Markdown` de Socle).
  */
-export const AgentMarkdown = memo(function AgentMarkdown({ text, cwd }: { text: string; cwd: string }) {
+export const AgentMarkdown = memo(function AgentMarkdown({
+  text,
+  cwd,
+  spoken,
+}: {
+  text: string;
+  cwd: string;
+  /** La phrase de ce texte dite à voix haute (AP-145). */
+  spoken?: MarkdownSpoken | undefined;
+}) {
   const t = useT();
   const { loadImage, openView } = useConversationResources();
   const onLinkPress = (href: string) => {
@@ -40,7 +49,13 @@ export const AgentMarkdown = memo(function AgentMarkdown({ text, cwd }: { text: 
   };
   const linked = linkAgentFiles(text, { views: openView !== undefined });
   return (
-    <Markdown headingLevel={3} onLinkPress={onLinkPress} renderCode={mermaidRenderer} renderImage={renderImage}>
+    <Markdown
+      headingLevel={3}
+      onLinkPress={onLinkPress}
+      renderCode={mermaidRenderer}
+      renderImage={renderImage}
+      spoken={spoken}
+    >
       {linked}
     </Markdown>
   );

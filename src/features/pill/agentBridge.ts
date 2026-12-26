@@ -20,7 +20,7 @@ import { windowOwned } from "../../lib/windowOwned";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
 import { stopEntrusted } from "../agent/delegation";
-import { hasNativeAgent, lastAssistantText, PILL_TURN, subjectOf, type Turn } from "../agent/model";
+import { aboutTurn, hasNativeAgent, markedText, PILL_TURN, type Turn } from "../agent/model";
 import { useAgents, waitForTurn } from "../agent/store";
 import { ensureThread, openThread } from "../agent/threadActions";
 import { noteUserWords, sendUserMessage } from "../agent/userWords";
@@ -139,12 +139,18 @@ export async function runPillRequest(request: PillAgentRequest): Promise<PillAge
   return {
     conversation: id,
     status,
-    text: lastAssistantText(turn),
-    ...(subjectOf(turn) ? { subject: subjectOf(turn) } : {}),
+    text: markedText(turn),
+    ...marks(turn),
     startedAt: turn.startedAt,
     ...(hasNativeAgent(useAgents.getState().runtime[id]) ? { working: true } : {}),
     ...(turn.error ? { error: turn.error } : {}),
   };
+}
+
+/** Le sujet et la demande que l’agent a écrits (AP-143, AP-145). */
+function marks(turn: Turn): { subject?: string; request?: string } {
+  const { subject, request } = aboutTurn(turn);
+  return { ...(subject ? { subject } : {}), ...(request ? { request } : {}) };
 }
 
 const handled = new Set<string>();
@@ -171,8 +177,8 @@ async function interrupted(request: PillAgentRequest): Promise<PillAgentAnswer> 
     return {
       conversation: found,
       status: "done",
-      text: lastAssistantText(last),
-      ...(subjectOf(last) ? { subject: subjectOf(last) } : {}),
+      text: markedText(last),
+      ...marks(last),
       startedAt: last.startedAt,
     };
   const waits = runtime[found]?.queued.some((item) => item.id === messageId);

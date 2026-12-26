@@ -170,7 +170,7 @@ function converses(phase: Extract<PillPhase, { kind: "live" }>, said: Said): Com
 }
 
 /** Un résultat, une nouvelle ou une panne : une phrase. Un clic ouvre la pile sur sa carte. */
-function tells(phase: Extract<PillPhase, { kind: "report" | "failed" }>, { labels: p, on }: Said): CompanionState {
+function tells(phase: Extract<PillPhase, { kind: "report" | "failed" }>, { labels: p, stopVoice, speaking, on }: Said): CompanionState {
   if (phase.kind === "failed")
     return {
       kind: "saying",
@@ -179,14 +179,16 @@ function tells(phase: Extract<PillPhase, { kind: "report" | "failed" }>, { label
       isNew: true,
       onPress: on.read,
     };
-  const { id, agent, subject, title, failed, text } = phase;
+  const { id, agent, subject, title, failed, text, say: phrase } = phase;
   return {
     kind: "saying",
     id,
     // Le sujet prend la place du nom de l’agent (AP-143).
-    ...saidBy(subject ?? agent?.name, title ?? (failed ? p.failedWork : headline(text))),
+    // La phrase de la barre est celle que la voix dit (AP-145).
+    ...saidBy(subject ?? agent?.name, phrase ?? title ?? (failed ? p.failedWork : headline(text))),
     isNew: true,
     onPress: on.read,
+    ...(speaking ? { tools: [{ id: TOOL.silence, label: stopVoice, icon: icon.stop }] } : {}),
   };
 }
 
@@ -266,7 +268,7 @@ function hovers({ view, team, hush, labels: p, on }: Said): CompanionState {
   });
   const [first] = view.cards;
   if (first?.card === "question") return say(first.question.question, byOther(first.question.agent, p));
-  if (first) return say(first.title ?? headline(first.text), first.subject ?? first.agent?.name);
+  if (first) return say(first.say ?? first.title ?? headline(first.text), first.subject ?? first.agent?.name);
   if (view.thinks && view.phase.kind === "thinking") return say(view.plan ?? p.thinking);
   const busy = team.agents.filter((agent) => agent.tasks.length > 0);
   const [only] = busy;

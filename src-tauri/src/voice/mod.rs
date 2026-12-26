@@ -681,6 +681,7 @@ pub(crate) async fn speak_with_start(
                 Ok(VoiceEvent::SpeechStarted) => {
                     if !started {
                         reply::keep_spoken(state, &text, speaker);
+                        reply::show_said(state, &text, speaker, true);
                     }
                     started = true;
                     if let Some(signal) = started_signal.take() {
@@ -971,6 +972,7 @@ pub async fn handle(
         }
         // Fin d’un tour : ce qui se dit, ou rien (AP-134, `reply.rs`).
         "voice.reply.speak" => reply::speak_turn(state, args).await,
+        "voice.reply.replay" => reply::replay(state, args).await,
         "frame.voice.listen.start" => match page_owner(state, args, true).await {
             Ok(who) => listen_start(state, &who).await,
             Err(error) => Err(error),

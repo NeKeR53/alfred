@@ -10,6 +10,7 @@ import { notify } from "../../shell/notifications";
 import {
   cancelListening,
   getVoiceStatus,
+  onSaid,
   onVoiceEvent,
   setVoiceEnabled,
   setVoicePreferences,
@@ -37,6 +38,10 @@ interface VoiceState {
    */
   heardAt: number | null;
   speaking: boolean;
+  /** La dernière phrase d’une réponse qui s’est fait entendre (AP-145). */
+  said?: { conversation: string; phrase: string; speaking: boolean };
+  /** Suit les phrases dites, et lit l’état de la voix une fois. */
+  listenSaid: () => void;
   /**
    * Dernière lecture de l’état en échec : le message du cœur. `status` garde la dernière valeur connue ; la panne se
    * montre près du micro et dans Réglages › Voix, jamais comme une voix absente.
@@ -71,6 +76,7 @@ let bound = false;
 function bindVoiceEvents() {
   if (bound) return;
   bound = true;
+  onSaid((said) => useVoice.setState({ said }));
   onVoiceEvent((event) => {
     switch (event.type) {
       case "level": {
@@ -92,9 +98,11 @@ function bindVoiceEvents() {
       case "speech_started":
         useVoice.setState({ speaking: true });
         return;
-      case "speech_finished":
-        useVoice.setState({ speaking: false });
+      case "speech_finished": {
+        const { said } = useVoice.getState();
+        useVoice.setState({ speaking: false, ...(said ? { said: { ...said, speaking: false } } : {}) });
         return;
+      }
       case "error":
         notify({ title: messages().voice.name, description: event.message, tone: "error" });
         return;
@@ -110,6 +118,11 @@ export const useVoice = create<VoiceState>((set, get) => ({
   level: 0,
   heardAt: null,
   speaking: false,
+
+  listenSaid() {
+    bindVoiceEvents();
+    if (!get().status) void get().refresh();
+  },
 
   async refresh() {
     try {

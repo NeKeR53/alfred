@@ -464,63 +464,137 @@ export function plainText(markdown: string): string {
 const SUBJECT_MARK = "<!-- sujet";
 const SUBJECT_LINE = /^\s*<!--\s*sujet\s*:/i;
 
-/**
- * Une réponse et le sujet que l’agent y écrit sans le montrer (AP-143) : `<!-- sujet : Icônes des agents -->`. Seule
- * lecture de cette ligne. Coupée ou mal formée, elle ne paraît pas non plus ; un bloc de code reste tel quel.
- */
-export function splitSubject(content: string): { text: string; subject?: string } {
-  const start = content.trimStart();
-  if (start && SUBJECT_MARK.startsWith(start.toLowerCase())) return { text: "" };
-  if (!content.includes("<!--")) return { text: content };
-  let subject: string | undefined;
+/** Une réponse telle qu’elle se lit, et ce que l’agent y marque. */
+export interface ReadReply {
+  /** Sans la ligne du sujet ni les balises de la phrase à dire. */
+  text: string;
+  /** Sans la ligne du sujet, balises gardées : ce que le cœur lit. */
+  marked: string;
+  subject?: string;
+  /** La demande en une phrase (AP-145). */
+  request?: string;
+  /** La phrase à dire à voix haute (AP-145). */
+  say?: string;
+}
+
+/** Une balise coupée en fin de texte, pendant que la réponse s’écrit. */
+const PARTIAL_SAY = /<\/?(?:s(?:a(?:y)?)?)?$/i;
+
+/** Retire les balises de la phrase à dire, hors du code, et rend la première phrase marquée. */
+function unmark(marked: string): { text: string; say?: string } {
+  if (!marked.includes("<")) return { text: marked };
   let fenced = false;
-  const kept = content.split("\n").flatMap((line) => {
+  let open: string | null = null;
+  let say: string | undefined;
+  const lines = marked.split("\n").map((line) => {
     if (line.trimStart().startsWith("```")) fenced = !fenced;
-    if (fenced || !SUBJECT_LINE.test(line)) return [line];
-    const end = line.indexOf("-->");
-    if (end < 0) return [];
-    // Une marque après une barre n’est pas le sujet.
-    subject ??= line.slice(0, end).replace(SUBJECT_LINE, "").split("|")[0]?.trim() || undefined;
-    const rest = line.slice(end + 3).trimStart();
-    return rest ? [rest] : [];
+    if (fenced) return line;
+    const kept = line.split("`").map((part, index) => {
+      // Entre deux accents graves : du code, gardé tel quel.
+      if (index % 2) {
+        if (open !== null) open += part;
+        return part;
+      }
+      return part
+        .split(/(<\/?say>)/i)
+        .filter((piece) => {
+          const tag = piece.toLowerCase();
+          if (tag === "<say>") open = "";
+          else if (tag === "</say>") {
+            say ??= open?.trim() || undefined;
+            open = null;
+          } else {
+            if (open !== null) open += piece;
+            return true;
+          }
+          return false;
+        })
+        .join("");
+    });
+    open = null;
+    return kept.join("`");
   });
-  return { text: kept.join("\n").trim(), ...(subject ? { subject } : {}) };
+  return { text: lines.join("\n").replace(PARTIAL_SAY, "").trim(), ...(say ? { say } : {}) };
 }
 
-export function lastAssistantText(turn: Turn | undefined): string {
-  if (!turn) return "";
-  for (let index = turn.items.length - 1; index >= 0; index -= 1) {
-    const item = turn.items[index];
-    if (item.kind !== "message") continue;
-    const text = splitSubject(item.content).text.trim();
-    if (text) return text;
+/**
+ * Une réponse et ce que l’agent y écrit sans le montrer : le sujet et la demande (AP-143, AP-145)
+ * `<!-- sujet : Icônes des agents | Vous avez demandé des icônes sans fond. -->`, et la phrase à dire `<say>…</say>`.
+ * Seule lecture de ces marques. Coupées ou mal formées, elles ne paraissent pas ; un bloc de code reste tel quel.
+ */
+export function splitSubject(content: string): ReadReply {
+  const start = content.trimStart();
+  if (start && SUBJECT_MARK.startsWith(start.toLowerCase())) return { text: "", marked: "" };
+  let marked = content;
+  let subject: string | undefined;
+  let request: string | undefined;
+  if (content.includes("<!--")) {
+    let fenced = false;
+    marked = content
+      .split("\n")
+      .flatMap((line) => {
+        if (line.trimStart().startsWith("```")) fenced = !fenced;
+        if (fenced || !SUBJECT_LINE.test(line)) return [line];
+        const end = line.indexOf("-->");
+        if (end < 0) return [];
+        const [name, asked] = line.slice(0, end).replace(SUBJECT_LINE, "").split("|");
+        subject ??= name?.trim() || undefined;
+        request ??= asked?.trim() || undefined;
+        const rest = line.slice(end + 3).trimStart();
+        return rest ? [rest] : [];
+      })
+      .join("\n")
+      .trim();
   }
-  return "";
+  return { ...unmark(marked), marked, ...(subject ? { subject } : {}), ...(request ? { request } : {}) };
 }
 
-/** Le sujet d’un tour : celui de sa dernière réponse, sinon le dernier écrit avant elle. */
-export function subjectOf(turn: Turn | undefined): string | undefined {
+function lastReply(turn: Turn | undefined): ReadReply | undefined {
   for (let index = (turn?.items.length ?? 0) - 1; index >= 0; index -= 1) {
     const item = turn?.items[index];
-    const subject = item?.kind === "message" ? splitSubject(item.content).subject : undefined;
-    if (subject) return subject;
+    if (item?.kind !== "message") continue;
+    const read = splitSubject(item.content);
+    if (read.text.trim()) return read;
   }
   return undefined;
 }
 
+export function lastAssistantText(turn: Turn | undefined): string {
+  return lastReply(turn)?.text.trim() ?? "";
+}
+
+/** La dernière réponse avec ses marques, pour le cœur, qui seul les lit (voix, pastille). */
+export function markedText(turn: Turn | undefined): string {
+  return lastReply(turn)?.marked.trim() ?? "";
+}
+
+/** Ce qu’une marque donne pour le tour : celle de sa dernière réponse, sinon la dernière écrite avant elle. */
+function written(turn: Turn | undefined, key: "subject" | "request"): string | undefined {
+  for (let index = (turn?.items.length ?? 0) - 1; index >= 0; index -= 1) {
+    const item = turn?.items[index];
+    const found = item?.kind === "message" ? splitSubject(item.content)[key] : undefined;
+    if (found) return found;
+  }
+  return undefined;
+}
+
+export const subjectOf = (turn: Turn | undefined) => written(turn, "subject");
+
 /**
- * Ce que le cœur apprend du sujet d’un tour (AP-143) : celui que l’agent a écrit, la mission dont il rend compte, sinon
+ * Ce que le cœur apprend du sujet d’un tour (AP-143) : ce que l’agent a écrit, la mission dont il rend compte, sinon
  * les mots de la demande de l’utilisateur.
  */
-export function aboutTurn(turn: Turn | undefined): { subject?: string; mission?: string; asked?: string } {
+export function aboutTurn(turn: Turn | undefined): { subject?: string; request?: string; mission?: string; asked?: string } {
   if (!turn) return {};
   const subject = subjectOf(turn);
+  const request = written(turn, "request");
   const mission = turn.id.startsWith(TASK_TURN) ? turn.id.split(":")[1] : undefined;
-  const written = !mission && requestTurn([turn]) === turn && !NOT_ASKED.some((start) => turn.id.startsWith(start));
+  const asked = !mission && requestTurn([turn]) === turn && !NOT_ASKED.some((start) => turn.id.startsWith(start));
   return {
     ...(subject ? { subject } : {}),
+    ...(request ? { request } : {}),
     ...(mission ? { mission } : {}),
-    ...(written && turn.user.text.trim() ? { asked: turn.user.text } : {}),
+    ...(asked && turn.user.text.trim() ? { asked: turn.user.text } : {}),
   };
 }
 

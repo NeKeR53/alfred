@@ -4064,6 +4064,7 @@ doit partir directement. Remplace, pour ses messages, la règle de OneApp « arr
 97. AP-137 : ce que l’utilisateur écrit part pendant le tour.
 98. AP-138 : Alfred confie avant d’enquêter, et reste disponible.
 99. AP-143 : la pastille rappelle de quoi elle parle.
+100. AP-145 : une carte seulement quand il doit agir ; la voix dit une phrase écrite.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -4236,3 +4237,22 @@ Constat d’Alexandre (2026-12-26) : la croix d’une carte ouvrait parfois la g
 le système que s’il naît ainsi. La pastille le devenait après sa création : AppKit ne le disait pas au système, un clic activait
 Alfred, et macOS passait à l’espace de sa grande fenêtre. `float_panel.m` le dit maintenant (`_setPreventsActivation:`, non
 documenté ; absent, une ligne au journal). Vaut pour la pastille et la grande vue.
+
+### AP-145. Une carte seulement quand il doit agir, et la voix dit une phrase écrite
+
+Demande d’Alexandre (2026-12-26) : « Ces pop-ups, ils doivent être affichés quand il y a vraiment un besoin de moi. »
+Maquettes validées : `output/voix-et-notifications/carte.html` et `maquette.html`.
+
+- **Tri** (`pill/triage.rs`). Carte et compteur : question, choix, accord, maquette ou brouillon à valider, panne. Exception :
+  ce qu’il demande lui-même à voir. Tout le reste passe en une phrase dans la barre, avec son sujet, puis s’en va. Le tri porte
+  sur le genre du message, jamais sur ses mots. Le système ne prévient que d’une question et d’une panne.
+- **Fermé, c’est fini.** La croix vaut pour toujours. Un accord fermé reste sur la carte de son agent et dans la conversation.
+- **La demande sur la carte.** Ligne cachée `<!-- sujet : Icônes | Vous avez demandé des icônes sans fond. -->`, ou les champs
+  `subject` et `request` d’`ask_user`. Sans eux : les premiers mots de la demande.
+- **Répondre dedans.** « OK », « Ajouter une note », « Ouvrir ». `view` (`card` ou `full`), sinon Alfred choisit : une ou deux
+  images ou un texte court s’ouvrent dans la carte ; le reste en grand, avec la question et la note au bas. Un envoi raté garde
+  la carte et la note.
+- **La voix dit une phrase écrite.** `<say>…</say>` dans la réponse. Sans marque, à la voix : la première phrase courte. La
+  conversation surligne la phrase et la réécoute. `alfred say` ne sert qu’à `--aloud`. La trace « Alfred → Vous » ne double
+  plus une réponse.
+- **Non vérifié** : la vraie voix, un vrai modèle (Claude Code, Codex, OpenCode), la vraie application, Windows.

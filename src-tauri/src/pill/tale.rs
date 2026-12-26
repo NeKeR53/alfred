@@ -444,7 +444,7 @@ pub(super) fn follow(state: &Arc<AppState>) {
                 let state = state.clone();
                 async move {
                     let source = crate::i18n::tr(&crate::i18n::fr(format!("Récit : {title}")));
-                    let speaker = Speaker { source: Some(source), ..Speaker::of_reply(&state, &conversation, "") };
+                    let speaker = Speaker { source: Some(source), reply: None, ..Speaker::of_reply(&state, &conversation) };
                     VOICED.store(true, Ordering::SeqCst);
                     let told = crate::voice::reply::tell(&state, &phrase, &speaker, started).await;
                     VOICED.store(false, Ordering::SeqCst);
@@ -573,7 +573,7 @@ mod tests {
     #[test]
     fn notifications_are_shown_even_during_a_tale() {
         let mut pill = album();
-        pill.keep(Phase::Report { report: super::super::Report::of("c1", "Le contrat est prêt.") });
+        pill.keep(Phase::Report { report: super::super::Report { asks: true, ..super::super::Report::of("c1", "Je signe le contrat ?") } });
         assert!(matches!(says(&mut pill, "montre mes notifications"), Effect::None));
         assert!(pill.stack_view().is_some());
     }

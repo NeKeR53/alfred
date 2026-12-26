@@ -97,8 +97,8 @@ vi.mock("../agent/store", () => ({
 
 vi.mock("../agent/model", async (original) => ({
   ...(await original<typeof import("../agent/model")>()),
-  lastAssistantText: (turn: { text: string }) => turn.text,
-  subjectOf: (turn: { subject?: string }) => turn.subject,
+  markedText: (turn: { text: string }) => turn.text,
+  aboutTurn: (turn: { subject?: string }) => (turn.subject ? { subject: turn.subject } : {}),
 }));
 const noted = vi.hoisted(() => [] as unknown[][]);
 vi.mock("../agent/userWords", () => ({
