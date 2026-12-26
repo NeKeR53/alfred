@@ -1017,8 +1017,8 @@ mod tests {
         let (mut pill, _) = asked(None);
         pill.phase = Phase::Thinking;
         pill.generation = 7;
-        pill.replied(7, "c-alfred", "C’est noté.", 0);
-        assert_eq!(pill.phase, Phase::Reply { text: "C’est noté.".into() });
+        pill.replied(7, "c-alfred", "C’est noté.", 0, None);
+        assert_eq!(pill.phase, Phase::Reply { text: "C’est noté.".into(), reminder: None });
         assert_eq!(pill.asked_since("c-alfred", 0), None);
     }
 

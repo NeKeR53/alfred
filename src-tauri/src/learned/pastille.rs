@@ -119,6 +119,8 @@ struct Request {
     maybe: Vec<String>,
     /// Une suite, ou ce qui y ressemble : le choix qui en sort dépend de l’échange, pas des mots. Rien ne s’en apprend.
     follows: bool,
+    /// Les tâches qu’Alfred a confiées pour elle : leur compte rendu parle d’elle (AP-143).
+    missions: Vec<String>,
 }
 
 /// Une demande en cours chez Alfred.
@@ -172,7 +174,7 @@ fn remember(id: &str, text: &str, routed: Option<Target>, follows: bool) {
     let mut memory = memory();
     memory.seq += 1;
     let received = routed.iter().map(|target| target.id.clone()).collect();
-    let request = Request { id: id.to_string(), seq: memory.seq, text: text.to_string(), at: now_ms(), routed, received, maybe: Vec::new(), follows };
+    let request = Request { id: id.to_string(), seq: memory.seq, text: text.to_string(), at: now_ms(), routed, received, maybe: Vec::new(), follows, missions: Vec::new() };
     memory.recent.push_back(request);
     while memory.recent.len() > RECENT {
         memory.recent.pop_front();
@@ -560,7 +562,7 @@ pub fn sent_to_alfred(conversation: &str, request: &str, text: &str, started: i6
 /// Alfred confie une mission à un agent (`send_to_agent`) depuis sa conversation. Elle va à la demande `request`
 /// (identifiant court), sinon à la seule en cours. `false` : `request` ne désigne aucune demande ; la mission part
 /// quand même.
-pub fn entrusted(state: &AppState, coordinator: &str, agent: &str, request: Option<&str>) -> bool {
+pub fn entrusted(state: &AppState, coordinator: &str, agent: &str, request: Option<&str>, mission: Option<&str>) -> bool {
     let space = space_of(state);
     let request = request.map(str::trim).filter(|request| !request.is_empty());
     let mut memory = memory();
@@ -585,6 +587,7 @@ pub fn entrusted(state: &AppState, coordinator: &str, agent: &str, request: Opti
             }
             if let Some(found) = memory.request(&id) {
                 found.received.push(agent_id.clone());
+                found.missions.extend(mission.map(str::to_string));
                 let seq = found.seq;
                 memory.hold(space, seq, Some(agent_id));
             }
@@ -613,6 +616,11 @@ pub fn entrusted(state: &AppState, coordinator: &str, agent: &str, request: Opti
         }
     }
     known
+}
+
+/// La demande pour laquelle Alfred a confié la tâche `mission`, si on le sait.
+pub fn asked_for(mission: &str) -> Option<String> {
+    memory().recent.iter().rev().find(|request| request.missions.iter().any(|known| known == mission)).map(|request| request.text.clone())
 }
 
 /// Le tour d’Alfred sur la demande `request` est fini : son choix devient un exemple. Un seul agent confié : cet agent ;
@@ -985,11 +993,11 @@ mod tests {
             pending
         };
         sent_to_alfred("c-un", "demande-un", "Lis mes mails", now_ms(), false);
-        assert!(entrusted(&state, "c-un", "mails", None));
+        assert!(entrusted(&state, "c-un", "mails", None, None));
         assert_eq!(pending("c-un"), [(vec!["mails".to_string()], false)], "la seule en cours");
         sent_to_alfred("c-un", "demande-deux", "Mon agenda", now_ms(), false);
-        assert!(entrusted(&state, "c-un", "agenda", Some("demande-deux")));
-        assert!(!entrusted(&state, "c-un", "veille", Some("inconnue")), "plusieurs en cours : à aucune");
+        assert!(entrusted(&state, "c-un", "agenda", Some("demande-deux"), None));
+        assert!(!entrusted(&state, "c-un", "veille", Some("inconnue"), None), "plusieurs en cours : à aucune");
         assert_eq!(pending("c-un"), [(vec!["mails".to_string()], true), (vec!["agenda".to_string()], true)]);
     }
 }

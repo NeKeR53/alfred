@@ -593,7 +593,7 @@ mod tests {
             news(&mut pill, "Mail de Paul");
             let at = pill.contents[0].question.asked_at;
             pill.start_listening();
-            pill.replied(generation, "agent:mails", text, at);
+            pill.replied(generation, "agent:mails", text, at, None);
             pill.phase = Phase::Closed;
             assert_eq!(pill.news().len(), cards, "{text}");
         }
@@ -703,7 +703,7 @@ mod tests {
         let mut pill = Pill::default();
         pill.start_typing();
         let generation = pill.generation;
-        pill.replied(generation, "pastille", &long, 0);
+        pill.replied(generation, "pastille", &long, 0, None);
         assert!(pill.news()[0].content.is_some() && pill.news()[0].whole);
     }
 

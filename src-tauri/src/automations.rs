@@ -3436,6 +3436,16 @@ mod tests {
         assert_eq!(http.post(&url).send().await.unwrap().status(), 404);
     }
 
+    /// AP-143 : le retour d’une automatisation porte son nom comme sujet ; un autre travail n’en invente pas.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_return_is_about_its_automation() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _space) = setup(dir.path());
+        call(&state, "automations.save", json!({ "name": "Relevé des mails", "function": "outils/echo", "trigger": { "kind": "script" } })).await.unwrap();
+        assert_eq!(crate::pill::tell::subject_of(&state, "releve-des-mails").as_deref(), Some("Relevé des mails"));
+        assert_eq!(crate::pill::tell::subject_of(&state, "auto-inconnu"), None);
+    }
+
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn the_planning_runs_each_planned_minute_once() {

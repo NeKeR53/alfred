@@ -20,7 +20,7 @@ import { windowOwned } from "../../lib/windowOwned";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
 import { stopEntrusted } from "../agent/delegation";
-import { hasNativeAgent, lastAssistantText, PILL_TURN, type Turn } from "../agent/model";
+import { hasNativeAgent, lastAssistantText, PILL_TURN, subjectOf, type Turn } from "../agent/model";
 import { useAgents, waitForTurn } from "../agent/store";
 import { ensureThread, openThread } from "../agent/threadActions";
 import { noteUserWords, sendUserMessage } from "../agent/userWords";
@@ -48,6 +48,8 @@ export interface PillAgentAnswer {
   conversation: string;
   status: "done" | "error" | "cancelled" | "gone";
   text: string;
+  /** Le sujet que l’agent a écrit (AP-143). */
+  subject?: string;
   /** Début du tour qui a répondu : le cœur sait si ce tour n’a fait que confier le travail (AP-58). */
   startedAt?: number;
   /** Un sous-agent du harnais travaille encore : la voix attend le résultat (AP-134). */
@@ -138,6 +140,7 @@ export async function runPillRequest(request: PillAgentRequest): Promise<PillAge
     conversation: id,
     status,
     text: lastAssistantText(turn),
+    ...(subjectOf(turn) ? { subject: subjectOf(turn) } : {}),
     startedAt: turn.startedAt,
     ...(hasNativeAgent(useAgents.getState().runtime[id]) ? { working: true } : {}),
     ...(turn.error ? { error: turn.error } : {}),
@@ -165,7 +168,13 @@ async function interrupted(request: PillAgentRequest): Promise<PillAgentAnswer> 
   const { loaded, runtime } = useAgents.getState();
   const last = loaded[found]?.turns.at(-1);
   if (last?.id === messageId && last.status === "done")
-    return { conversation: found, status: "done", text: lastAssistantText(last), startedAt: last.startedAt };
+    return {
+      conversation: found,
+      status: "done",
+      text: lastAssistantText(last),
+      ...(subjectOf(last) ? { subject: subjectOf(last) } : {}),
+      startedAt: last.startedAt,
+    };
   const waits = runtime[found]?.queued.some((item) => item.id === messageId);
   const p = messages().pill;
   return {

@@ -17,6 +17,7 @@ use serde_json::json;
 use crate::agent_roster::ALFRED;
 use crate::agent_traces::Kind;
 use super::questions::Question;
+use super::subject::Reminder;
 use crate::state::AppState;
 use crate::voice::reply;
 
@@ -101,6 +102,16 @@ pub fn asked(state: &AppState, agent: &str, run: &str, question: &str) {
 fn source_of(state: &AppState, run: &str) -> Option<String> {
     let name = crate::blocking::run(|| crate::automations::name_of(state, run))?;
     Some(crate::i18n::tr(&crate::i18n::fr(format!("Automatisation « {name} »"))))
+}
+
+/// Le sujet d’un retour d’automatisation (AP-143) : son nom.
+pub(crate) fn subject_of(state: &AppState, run: &str) -> Option<String> {
+    let name = crate::blocking::run(|| crate::automations::name_of(state, run))?;
+    super::subject::clean(&name)
+}
+
+fn reminder_of(state: &AppState, run: &str) -> Option<Reminder> {
+    subject_of(state, run).map(|subject| Reminder { subject })
 }
 
 /// Dit la phrase que l’utilisateur a demandé à entendre, à son tour.
@@ -197,7 +208,8 @@ pub(super) fn worker(state: &AppState, agent: &str) -> Option<super::activities:
 pub fn announce(state: &AppState, conversation: &str, name: &str, title: &str, body: Option<&str>, show: Option<Question>) -> Option<(String, bool)> {
     let question = content_of(conversation, name, title, body, show)?;
     let agent = worker(state, &crate::agent_roster::agent_of(state, conversation));
-    let report = super::Report { title: Some(title.to_string()), agent, ..super::Report::of(conversation, &super::shown_text(body.unwrap_or_default())) };
+    let reminder = passage_of(state, conversation).and_then(|run| reminder_of(state, &run));
+    let report = super::Report { title: Some(title.to_string()), agent, reminder, ..super::Report::of(conversation, &super::shown_text(body.unwrap_or_default())) };
     let (id, _) = put(state, &work_of(state, conversation), question, report, false, name);
     super::publish(state, false);
     Some((id, super::APP.get().is_some() && !super::is_viewed(conversation)))
@@ -208,7 +220,8 @@ pub fn announce(state: &AppState, conversation: &str, name: &str, title: &str, b
 pub fn show(state: &AppState, conversation: &str, agent: &str, passage: Option<&str>, question: Question) -> String {
     let question = super::contents::of_question(question);
     let (title, source) = (question.question.clone(), question.agent.clone());
-    let report = super::Report { title: Some(title.clone()), agent: worker(state, agent), ..super::Report::of(&question.conversation, "") };
+    let reminder = passage.and_then(|run| reminder_of(state, run));
+    let report = super::Report { title: Some(title.clone()), agent: worker(state, agent), reminder, ..super::Report::of(&question.conversation, "") };
     let run = passage.map_or_else(|| work_of(state, conversation), str::to_string);
     let (id, _) = put(state, &run, question, report, true, &source);
     super::publish(state, false);
@@ -244,7 +257,8 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
     let page = show.is_none() && open.as_ref().is_some_and(|open| open.starts_with(PAGE_TARGET));
     let question = if page { None } else { content_of(open.as_deref().filter(|open| !open.starts_with(PAGE_TARGET)).unwrap_or(&thread), shown_by, title, body, show) };
     let target = open.unwrap_or(thread);
-    let report = super::Report { title: Some(title.to_string()), agent: worker, failed, ..super::Report::of(&target, &super::shown_text(body.unwrap_or_default())) };
+    let reminder = run.and_then(|run| reminder_of(state, run));
+    let report = super::Report { title: Some(title.to_string()), agent: worker, reminder, failed, ..super::Report::of(&target, &super::shown_text(body.unwrap_or_default())) };
     // Une panne se lit, elle ne se dit pas.
     let aloud = say.filter(|_| !failed).map(|say| named(name.as_deref(), say));
     let speak = || {

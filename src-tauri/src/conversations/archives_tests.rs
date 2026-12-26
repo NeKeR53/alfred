@@ -290,3 +290,14 @@ async fn measures_the_cost_of_a_long_thread() {
         println!("{count} échanges, {} Ko : écrit {saved:?}, ouvert {read:?}, rangé {moved} en {:?}", long.to_string().len() / 1024, started.elapsed());
     }
 }
+
+#[test]
+fn the_hidden_subject_line_stays_out_of_memory() {
+    let turn = serde_json::json!({
+        "startedAt": 0,
+        "user": { "text": "Où en sont les icônes ?" },
+        "items": [{ "kind": "message", "content": "<!-- sujet : Icônes des agents -->\n3 images sont prêtes." }],
+    });
+    let note = super::said(&turn);
+    assert!(note.ends_with("3 images sont prêtes.\n") && !note.contains("sujet"), "{note}");
+}

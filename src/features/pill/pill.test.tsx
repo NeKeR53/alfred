@@ -30,7 +30,7 @@ vi.mock("../../lib/native", () => ({
   },
 }));
 
-import { asked, newsOf, PLACE } from "../../../tests/support/pillPlace";
+import { asked, newsOf, PLACE, reportOf, stacked } from "../../../tests/support/pillPlace";
 import { invoke } from "../../lib/native";
 import { CLOSED_VIEW, type PillFile, type PillQuestion, type PillTale, type PillView } from "./api";
 import { OverlayWindow } from "./OverlayWindow";
@@ -807,4 +807,36 @@ it("sans contenu à montrer, le calque ne montre rien", async () => {
   render(<OverlayWindow />);
   await waitFor(() => expect(calls.some((call) => call.command === "pill.state")).toBe(true));
   expect(screen.queryByRole("article")).not.toBeInTheDocument();
+});
+
+const t3 = { id: "t3", name: "T3 Code" };
+const times = (text: string) => (document.body.textContent ?? "").split(text).length - 1;
+
+it("la barre dit le sujet à la place du nom de l’agent, devant une nouvelle comme devant une réponse (AP-143)", async () => {
+  render(<PillWindow />);
+  const report = reportOf({ agent: t3, subject: "Icônes des agents", text: "3 images sont prêtes." });
+  act(() => native.emit("pill:state", { ...view, phase: { kind: "report", ...report } }));
+  // La barre écrit le sujet puis la phrase d’un seul tenant.
+  expect((await screen.findAllByText("Icônes des agents 3 images sont prêtes."))[0]).toBeInTheDocument();
+  expect(times("T3 Code")).toBe(0);
+  const reply = { kind: "reply", text: "La build est verte", subject: "Build de nuit" };
+  act(() => native.emit("pill:state", { ...view, phase: reply }));
+  expect((await screen.findAllByText("Build de nuit La build est verte"))[0]).toBeInTheDocument();
+});
+
+it("la carte et la liste disent le sujet une seule fois, même quand le titre le reprend (AP-143)", async () => {
+  const cards = [
+    newsOf({ id: "news:1", agent: t3, subject: "Icônes des agents", text: "3 images sont prêtes." }),
+    newsOf({ id: "news:2", subject: "Veille du matin", title: "Veille du matin", text: "Rien de neuf." }),
+  ];
+  view = { ...view, ...stacked(cards) };
+  render(<PillWindow />);
+  const card = await findCard(/3 images/);
+  expect(card).toHaveAccessibleName(/T3 Code · Icônes des agents/);
+  expect(times("Icônes des agents")).toBe(1);
+  act(() => native.emit("pill:state", { ...view, ...stacked(cards, { list: true }) }));
+  expect(await screen.findByText("Rien de neuf.")).toBeInTheDocument();
+  expect(times("Icônes des agents")).toBe(1);
+  expect(times("Veille du matin")).toBe(1);
+  expect(screen.getByText("3 images sont prêtes.")).toBeInTheDocument();
 });

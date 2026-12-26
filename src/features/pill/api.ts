@@ -87,6 +87,8 @@ export interface PillReport {
   conversation: string;
   text: string;
   title?: string;
+  /** De quoi elle parle (AP-143) : elle se relie ainsi à sa demande. */
+  subject?: string;
   agent?: { id: string; name: string; icon?: string };
   /** Le travail n’a pas pu se faire : `text` en est la cause (AP-63). */
   failed?: boolean;
@@ -131,7 +133,7 @@ export type PillPhase =
   | { kind: "listening" }
   | { kind: "typing"; change?: [string, string] }
   | { kind: "thinking" }
-  | { kind: "reply"; text: string }
+  | { kind: "reply"; text: string; subject?: string }
   /** Une nouvelle, dite en une phrase ; elle attend ensuite dans la pile (AP-130). */
   | ({ kind: "report" } & PillReport)
   | { kind: "failed"; message: string; conversation?: string }

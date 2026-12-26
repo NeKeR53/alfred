@@ -880,6 +880,11 @@ pub fn bind(state: &AppState, conversation: &str, agent: &str) -> AppResult<Valu
     let definition = &found.definition;
     let delegate = crate::agents::delegation::is_delegate_conversation(state, conversation);
     let mut instructions = instructions_for(&space, &found, delegate);
+    // Le sujet de sa réponse (AP-143), pour ce que l’utilisateur lit : ni un délégué, ni un passage.
+    if !delegate && crate::pill::tell::passage_of(state, conversation).is_none() {
+        instructions.push('\n');
+        instructions.push_str(crate::pill::subject::INSTRUCTION);
+    }
     if !found.built_in {
         // Dossiers accordés (AP-16), propres au poste : lus dans la base d’Alfred, pas dans la fiche.
         for line in crate::agent_folders::instruction_lines(state, &definition.id) {

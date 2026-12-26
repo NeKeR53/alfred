@@ -179,11 +179,12 @@ function tells(phase: Extract<PillPhase, { kind: "report" | "failed" }>, { label
       isNew: true,
       onPress: on.read,
     };
-  const { id, agent, title, failed, text } = phase;
+  const { id, agent, subject, title, failed, text } = phase;
   return {
     kind: "saying",
     id,
-    ...saidBy(agent?.name, title ?? (failed ? p.failedWork : headline(text))),
+    // Le sujet prend la place du nom de l’agent (AP-143).
+    ...saidBy(subject ?? agent?.name, title ?? (failed ? p.failedWork : headline(text))),
     isNew: true,
     onPress: on.read,
   };
@@ -265,7 +266,7 @@ function hovers({ view, team, hush, labels: p, on }: Said): CompanionState {
   });
   const [first] = view.cards;
   if (first?.card === "question") return say(first.question.question, byOther(first.question.agent, p));
-  if (first) return say(first.title ?? headline(first.text), first.agent?.name);
+  if (first) return say(first.title ?? headline(first.text), first.subject ?? first.agent?.name);
   if (view.thinks && view.phase.kind === "thinking") return say(view.plan ?? p.thinking);
   const busy = team.agents.filter((agent) => agent.tasks.length > 0);
   const [only] = busy;
@@ -364,7 +365,7 @@ export function wordsOf(said: Said): CompanionState {
     return {
       kind: "saying",
       id: `reply:${phase.text}`,
-      text: phase.text,
+      ...saidBy(phase.subject, phase.text),
       tools: [
         ...(speaking ? [{ id: TOOL.silence, label: stopVoice, icon: icon.stop }] : []),
         ...(view.opened ? [{ id: TOOL.open, label: p.open, icon: icon.open }, close] : []),

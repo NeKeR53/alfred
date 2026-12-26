@@ -16,7 +16,7 @@
  */
 import { ALFRED_AGENT } from "../roster/store";
 import type { Conversation, ConversationHeader, Turn } from "./model";
-import { replayedHistory, utf8Length } from "./model";
+import { replayedHistory, splitSubject, utf8Length } from "./model";
 
 /** Péremption par défaut d’une session : au-delà, le message suivant part dans une session neuve. */
 export const DEFAULT_SESSION_HOURS = 6;
@@ -102,7 +102,10 @@ export function sessionRotation(
 
 /** Texte d’un message de l’agent dans un tour : ses messages, sans activité. */
 const replyOf = (turn: Turn) =>
-  turn.items.flatMap((item) => (item.kind === "message" && item.content.trim() ? [item.content.trim()] : [])).join(" ");
+  turn.items
+    .flatMap((item) => (item.kind === "message" ? [splitSubject(item.content).text.trim()] : []))
+    .filter(Boolean)
+    .join(" ");
 
 const clip = (text: string, max: number) => {
   const flat = text.replace(/\s+/g, " ").trim();

@@ -49,6 +49,7 @@ import { MINUTE_MS, nextMinute } from "./minute";
 import {
   type AgentQuestion,
   AUTOMATION_TURN,
+  aboutTurn,
   boundedActivityContent,
   type CardSettings,
   type Conversation,
@@ -891,6 +892,7 @@ export const useAgents = create<AgentState>((set, get) => {
         conversation: id,
         text,
         since: turn.startedAt,
+        ...aboutTurn(turn),
         ...(question ? { asks: true } : {}),
         // Une panne se dit toujours, même après un contenu déjà annoncé.
         ...(turn.status === "error" ? { failed: true } : {}),

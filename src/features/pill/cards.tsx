@@ -363,9 +363,13 @@ const isTalk = (conversation: string) => !conversation.startsWith(PAGE) && !conv
 function newsCard(report: PillReport & { lines?: PillLine[] }, drawn: Drawn): CompanionCard {
   const p = drawn.labels;
   const { cards } = p;
-  const { agent, conversation, failed, title, text, lines = [] } = report;
+  const { agent, conversation, failed, subject, title, text, lines = [] } = report;
   const name = agent?.name ?? p.name;
-  const action = actionIn(conversation, name, drawn);
+  // Le sujet de la demande prend la place de ce que fait l’agent (AP-143).
+  const action = subject ? undefined : actionIn(conversation, name, drawn);
+  const heading = afterName(name, title ?? (failed ? p.failed : headline(text))) || headline(text);
+  /** Le sujet écrit devant ne se répète pas dans le titre. */
+  const told = subject ? afterName(subject, heading) : heading;
   /** Le titre le dit déjà en entier. */
   const isAllSaid = !title && isShort(text);
   /** Le texte en aperçu, mis en forme : socle-ui montre « Tout voir » s’il est coupé (AP-136). */
@@ -375,8 +379,12 @@ function newsCard(report: PillReport & { lines?: PillLine[] }, drawn: Drawn): Co
     id: report.id,
     ...speaker(agent ?? { name }, drawn),
     ...(action ? { action } : {}),
+    // Dans la liste, sous le sujet : le titre, sinon le début de la réponse.
+    ...(subject
+      ? { subject, ...(!told || (report.whole && !title) ? { line: headline(afterName(subject, text)) } : {}) }
+      : {}),
     time: agedFrom(report.at, cards.now),
-    title: afterName(name, title ?? (failed ? p.failed : headline(text))) || headline(text),
+    ...(told ? { title: told } : {}),
     field: { label: cards.replyTo(name), placeholder: cards.replyHint },
   };
   if (failed)
@@ -396,7 +404,7 @@ function newsCard(report: PillReport & { lines?: PillLine[] }, drawn: Drawn): Co
     const { title: _none, ...rest } = base;
     return {
       ...rest,
-      ...(title ? { title } : {}),
+      ...(title && told ? { title: told } : {}),
       isWhole: true,
       content: <FormattedText text={text} />,
       answers: [reply],

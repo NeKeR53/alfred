@@ -839,7 +839,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
             }
             // Le choix d’Alfred sur une demande de la pastille apprend à l’aiguilleur (AP-91).
             if let (Some(agent), true) = (entrusted, from == crate::agent_roster::ALFRED) {
-                unknown_request |= !crate::learned::pastille::entrusted(state, coordinator, agent, pill_request);
+                unknown_request |= !crate::learned::pastille::entrusted(state, coordinator, agent, pill_request, ids.get(&task.key).map(String::as_str));
             }
             let to = entrusted.unwrap_or(crate::agent_traces::WORKER);
             crate::agent_traces::record(state, crate::agent_traces::Kind::Mission, &from, to, &format!("« {} »\n{}", task.key, task.goal));
@@ -1312,6 +1312,12 @@ fn answer_of(full: &str) -> (String, bool) {
         Some((end, _)) => (answer[..end].to_string(), true),
         None => (answer.to_string(), false),
     }
+}
+
+/// Le titre d’une tâche.
+pub fn key_of(state: &AppState, id: &str) -> Option<String> {
+    let db = open(&state.space().ok()?).ok()?;
+    db.query_row("SELECT key FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| row.get(0)).ok()
 }
 
 /// Un délégué a fini son tour : son contrat est gardé, ses dépendants partent ou sont annulés. Rend le message à

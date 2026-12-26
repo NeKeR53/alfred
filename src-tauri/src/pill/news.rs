@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use super::exchange::Exchange;
 use super::questions::{Item, Question};
+use super::subject::{self, Reminder};
 use super::{activities, contents, pill, publish, stage, tell, Phase, Pill, Report};
 use crate::state::AppState;
 
@@ -138,8 +139,11 @@ impl Pill {
         let agent = same(|report| report.agent.as_ref().map(|agent| agent.id.as_str())).and_then(|_| members[0].agent.clone());
         let count = members.len();
         let title = crate::i18n::tr(&crate::i18n::fr(format!("{count} nouvelles")));
-        let text = lines(members.iter().map(|report| match (&agent, &report.agent) {
-            (None, Some(from)) => tell::named(Some(&from.name), report.headline()),
+        // Le même sujet partout se lit sur la carte ; sinon chaque ligne dit le sien, à la place du nom de l’agent (AP-143).
+        let subject = same(|report| report.reminder.as_ref().map(|reminder| reminder.subject.as_str()));
+        let text = lines(members.iter().map(|report| match (&report.reminder, &agent, &report.agent) {
+            (Some(Reminder { subject: about }), _, _) if subject.is_none() && !subject::opens_with(report.headline(), about) => format!("{about} : {}", report.headline()),
+            (None, None, Some(from)) => tell::named(Some(&from.name), report.headline()),
             _ => report.headline().to_string(),
         }));
         let content = members.iter().any(|report| report.content.is_some()).then(|| {
@@ -158,7 +162,7 @@ impl Pill {
         });
         let failed = members.iter().all(|report| report.failed);
         let wanted = members.iter().any(|report| report.wanted);
-        Some(Report { title: Some(title), agent, failed, content, wanted, members, ..Report::of(&conversation, &text) })
+        Some(Report { title: Some(title), reminder: subject.map(|subject| Reminder { subject }), agent, failed, content, wanted, members, ..Report::of(&conversation, &text) })
     }
 
     /// Un travail montre un contenu de plus, et le précédent n’est pas encore ouvert : une seule nouvelle les porte.
@@ -265,7 +269,7 @@ impl Pill {
         match std::mem::take(&mut self.phase) {
             Phase::Closed => {}
             Phase::Report { report } => self.reports.push_back(report),
-            Phase::Reply { text } => self.recent = Some((text, now)),
+            Phase::Reply { text, reminder } => self.recent = Some((text, reminder, now)),
             other => self.keep(other),
         }
         self.opened = false;
@@ -579,7 +583,7 @@ mod tests {
     /// Une réponse rappelée et laissée ouverte retient les nouvelles deux minutes au plus, et se retrouve encore.
     #[test]
     fn an_answer_left_open_gives_way_and_is_kept() {
-        let mut pill = Pill { phase: Phase::Reply { text: "Il est 18 h.".into() }, opened: true, ..Pill::default() };
+        let mut pill = Pill { phase: Phase::Reply { text: "Il est 18 h.".into(), reminder: None }, opened: true, ..Pill::default() };
         fact(&mut pill, "Relevé fait");
         assert_eq!((after(&mut pill, 600, true, false), title(&pill)), (Some(BEHIND_READING.as_secs()), Some("Relevé fait")));
         assert!(pill.recent.is_some());
