@@ -668,7 +668,6 @@
   "Demandeur invalide : « {to} ». Attendu « module/page » ou « module/* ».": "Solicitante no válido: «{to}». Se espera «module/page» o «module/*».",
   "Dépendance {0} absente de la source « {1} » (ou en version trop ancienne) : la publier d’abord.": "La dependencia {0} no está en la fuente «{1}» (o su versión es demasiado antigua): publíquela primero.",
   "Dépendances en boucle : {0} → {wanted}.": "Dependencias en bucle: {0} → {wanted}.",
-  "Des éléments (`items`) ou des choix (`choices`), pas les deux.": "Elementos (`items`) u opciones (`choices`), no ambos.",
   "Des modifications non enregistrées seraient écrasées : faites un commit avant de tirer.": "Se sobrescribirían cambios no guardados: haga un commit antes de hacer pull.",
   "Des modifications non enregistrées seraient écrasées ({action}) : faites d’abord un commit.": "Se sobrescribirían cambios sin guardar ({action}): haga primero un commit.",
   "Des passages n’ont pas pu être transcrits : {error}.": "Algunos fragmentos no se han podido transcribir: {error}.",

@@ -142,14 +142,12 @@ it("garde la dictée de l’état quand on change un autre réglage", async () =
   const replies = await screen.findByRole("switch", { name: "quand vous lui parlez" });
   await waitFor(() => expect(useVoice.getState().status).toBeDefined());
   const status = useVoice.getState().status;
-  if (status)
-    useVoice.setState({ status: { ...status, dictation: false, readNotifications: true, pauseSendMs: 2000 } });
+  if (status) useVoice.setState({ status: { ...status, dictation: false, pauseSendMs: 2000 } });
   await user.click(replies);
   await waitFor(() => expect(core.sent("voice.settings.set")).toHaveLength(1));
   expect(core.config).toMatchObject({
     readReplies: false,
     dictation: false,
-    readNotifications: true,
     pauseSendMs: 2000,
   });
 });

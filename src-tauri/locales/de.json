@@ -668,7 +668,6 @@
   "Demandeur invalide : « {to} ». Attendu « module/page » ou « module/* ».": "Ungültiger Anfragender: „{to}“. Erwartet: „module/page“ oder „module/*“.",
   "Dépendance {0} absente de la source « {1} » (ou en version trop ancienne) : la publier d’abord.": "Abhängigkeit {0} fehlt in der Quelle „{1}“ (oder ist zu alt): Veröffentlichen Sie sie zuerst.",
   "Dépendances en boucle : {0} → {wanted}.": "Zirkuläre Abhängigkeiten: {0} → {wanted}.",
-  "Des éléments (`items`) ou des choix (`choices`), pas les deux.": "Elemente (`items`) oder Auswahlen (`choices`), nicht beides.",
   "Des modifications non enregistrées seraient écrasées : faites un commit avant de tirer.": "Nicht gespeicherte Änderungen würden überschrieben: Machen Sie einen Commit, bevor Sie pullen.",
   "Des modifications non enregistrées seraient écrasées ({action}) : faites d’abord un commit.": "Nicht gespeicherte Änderungen würden überschrieben ({action}): Erstellen Sie zuerst einen Commit.",
   "Des passages n’ont pas pu être transcrits : {error}.": "Einige Abschnitte konnten nicht transkribiert werden: {error}.",

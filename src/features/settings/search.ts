@@ -44,7 +44,6 @@ export function settingsEntries(t: AlfredMessages): Record<string, SettingsSearc
         entry("voix/aloud", voice.aloud),
         entry("read-replies", `${voice.aloud} ${voice.spoken}`),
         entry("read-pill-typed", `${voice.aloud} ${voice.typed}`),
-        entry("read-notifications", `${voice.aloud} ${voice.news}`),
       ]),
       ...inTab("vous", [
         entry("allow", voice.dictation),

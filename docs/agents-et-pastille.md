@@ -3826,7 +3826,7 @@ AP-51, AP-53, AP-66 et AP-89.
 | Question d’un passage d’automatisation | Muette, la carte se montre |
 | Échec d’un travail de fond | Muet, montré |
 | Grande vue qui ne s’affiche pas (AP-133) | Montré ; dit seulement si l’ouverture a été demandée à la voix |
-| Notification d’un module (`shell.notify`) | Muette, même avec « Lire les notifications » allumé |
+| Notification d’un module (`shell.notify`) | Muette, aucun réglage ne la fait lire |
 | Telegram, messages entre agents, suivis | Muets |
 | « Je m’en occupe », « je confie à… », attente d’un worker | Muets |
 | « J’ai répondu dans la conversation. », « J’ai préparé une réponse… » | Muets, sauf dans la conversation à la voix, où rien d’autre ne signale la réponse |
@@ -3834,8 +3834,8 @@ AP-51, AP-53, AP-66 et AP-89.
 - **Deux phrases pour la même chose** : la question seule se dit si elle contient déjà la phrase de `say`.
 - **Les textes aussi.** Consigne d’Alfred et des agents : court, le résultat d’abord, ni préambule, ni récapitulatif, ni politesse
   finale. Un contenu demandé reste entier. Même consigne pour Claude Code, Codex et OpenCode. Rien n’est refusé ni coupé.
-- **Aucun réglage à toucher.** « Lire les notifications » reste enregistré et n’a plus d’effet : à retirer de l’écran, si Alexandre
-  l’accepte.
+- **Aucun réglage à toucher.** L’interrupteur « quand une notification arrive » n’avait plus d’effet : retiré le 2026-12-26, avec
+  l’accord d’Alexandre. Un ancien enregistrement qui le porte se lit toujours.
 - **Limites.** Une question de plus de 200 caractères ne se dit pas. Une automatisation dont la consigne porte déjà `--say` parle
   encore.
 - **Non vérifié** : la vraie voix, un vrai harnais, Windows.

@@ -140,7 +140,6 @@ export class FakeBackend {
     readReplies: true,
     readPillTyped: false,
     dictation: true,
-    readNotifications: false,
   };
   /** Arrière-plan (AP-1, `background.rs`) : la croix cache la fenêtre ; pas d’ouverture à l’ouverture de session. */
   background = {
@@ -543,7 +542,6 @@ export class FakeBackend {
       readReplies: this.voice.readReplies,
       readPillTyped: this.voice.readPillTyped,
       dictation: this.voice.dictation,
-      readNotifications: this.voice.readNotifications,
       enabled: true,
       qwenInstalled: false,
     }),
@@ -590,7 +588,6 @@ export class FakeBackend {
     "voice.enabled.set": (args) => this.handlers["voice.status"]?.(args),
     "voice.preferences.set": (args) => {
       if (typeof args.dictation === "boolean") this.voice.dictation = args.dictation;
-      if (typeof args.readNotifications === "boolean") this.voice.readNotifications = args.readNotifications;
       if (typeof args.readPillTyped === "boolean") this.voice.readPillTyped = args.readPillTyped;
       if (!this.voice.dictation) this.voice.listening = false;
       return this.handlers["voice.status"]?.({});

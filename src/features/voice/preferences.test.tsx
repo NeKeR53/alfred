@@ -22,7 +22,7 @@ import { DictationButton } from "./DictationButton";
 import { useListensTab } from "./ListensTab";
 import { useVoice } from "./store";
 
-let preferences: { dictation: boolean; readNotifications: boolean };
+let preferences: { dictation: boolean };
 const status = () => ({
   configured: true,
   listenError: null,
@@ -35,7 +35,7 @@ const status = () => ({
 });
 
 beforeEach(() => {
-  preferences = { dictation: true, readNotifications: false };
+  preferences = { dictation: true };
   useVoice.setState({ status: undefined, dictation: "idle", partial: "", speaking: false });
   vi.mocked(onNativeEvent).mockReturnValue(() => undefined);
   vi.mocked(notifySystem).mockResolvedValue(true);
@@ -66,8 +66,7 @@ it("bloquer la dictée retire le micro, sans couper la voix", async () => {
   expect(screen.getByRole("switch", { name: "Dictée" })).not.toBeChecked();
 });
 
-it("une notification se montre et ne se lit pas, même avec l’ancien réglage allumé (AP-134)", async () => {
-  preferences = { ...preferences, readNotifications: true };
+it("une notification se montre et ne se lit pas (AP-134)", async () => {
   await useVoice.getState().refresh();
   useNotifications.setState({ items: [], toasts: [] });
   const page = { module: "essai", kind: "page", reference: "essai/page", instance: "p1" } as FrameIdentity;

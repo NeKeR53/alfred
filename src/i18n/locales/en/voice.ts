@@ -43,7 +43,6 @@ export const voice: typeof reference = {
   aloud: "He answers aloud",
   spoken: "when you speak to him",
   typed: "when you write to him",
-  news: "when a notification arrives",
   dictation: "Dictation",
   spokenLanguage: "Spoken language",
   sends: "Your sentence is sent after",

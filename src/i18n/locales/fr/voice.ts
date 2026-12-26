@@ -42,7 +42,6 @@ export const voice = {
   aloud: "Il répond à voix haute",
   spoken: "quand vous lui parlez",
   typed: "quand vous lui écrivez",
-  news: "quand une notification arrive",
   dictation: "Dictée",
   spokenLanguage: "Langue parlée",
   sends: "Votre phrase part après",
