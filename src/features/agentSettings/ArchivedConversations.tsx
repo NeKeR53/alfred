@@ -142,6 +142,7 @@ export function useArchivedSection(): SettingsSection | null {
         label: conversationLabel(header, agents),
         icon: <AgentLogoIcon id={agent?.id ?? ""} icon={agent?.icon} iconUrl={agent?.iconUrl} size={16} />,
         ...(agent?.hue ? { hue: agent.hue } : {}),
+        isAgent: true,
         status: { text: date.format(archivedAt(header)) },
         actions: [
           { id: "restore", label: t.resume, primary: true, onPress: () => restore(header) },

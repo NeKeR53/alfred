@@ -61,13 +61,14 @@ function rhythmOf(automation: Automation, hours: number[], t: AlfredMessages): s
   return isDaily && hours.length ? t.settings.activity.hours(hours.map(clock)) : automation.trigger;
 }
 
-function tileOf(item: Tracked, { agents, sections }: JobContext): { icon: ReactNode; hue?: Hue } {
+function tileOf(item: Tracked, { agents, sections }: JobContext): { icon: ReactNode; hue?: Hue; isAgent?: boolean } {
   if (item.module) return moduleTile(item.module, sections);
   const id = item.automation?.owner ?? ALFRED_AGENT;
   const agent = agents.find((known) => known.id === id);
   return {
     icon: <AgentLogoIcon id={id} icon={agent?.icon} iconUrl={agent?.iconUrl} size={16} />,
     ...(agent?.hue ? { hue: agent.hue } : {}),
+    isAgent: true,
   };
 }
 

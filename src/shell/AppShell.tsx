@@ -524,7 +524,7 @@ const navId = {
 };
 
 /** Teintes des entrées fixes du bas (D-466). */
-const FIXED_HUES = { agent: "steel", modules: "violet", activity: "blue" } as const;
+const FIXED_HUES = { modules: "violet", activity: "blue" } as const;
 
 type Rename = (title: string, initial: string, apply: (value: string) => void) => void;
 
@@ -675,8 +675,8 @@ function agentSigns(entry: AgentEntry) {
   };
 }
 
-/** Couleur du carré d’un agent. Alfred n’en a pas : son carré est à l’encre du texte (AP-107). */
-const agentHue = (entry: AgentEntry) => (entry.id === ALFRED_AGENT ? undefined : (entry.hue ?? FIXED_HUES.agent));
+/** Couleur du trait d’un agent (D-880). Alfred, et un agent sans couleur choisie, sont à l’encre du texte. */
+const agentHue = (entry: AgentEntry) => (entry.id === ALFRED_AGENT ? undefined : entry.hue);
 
 const openPalette = () => usePalette.getState().setOpen(true);
 
@@ -894,7 +894,7 @@ export function AppShell({
         createdSectionNode(created, zones[sectionZone(created.module, created.id)], editor.rename),
       )}
       {/* Section « Agents » (AP-15) : Alfred toujours en haut, puis Builder et les fiches validées, tous au même niveau
-          (AP-15). Calée en bas, chacun dans un carré à sa couleur ou avec son logo (AP-107). Un clic ouvre son fil. */}
+          (AP-15). Calée en bas, chacun avec son icône à sa couleur ou son logo, sans fond (AP-107, D-880). Un clic ouvre son fil. */}
       {agentAvailable === true && agents.length ? (
         <Sidebar.Section
           id="agents"
@@ -940,7 +940,7 @@ export function AppShell({
     ? (agents.find((entry) => entry.id === (agentZone?.activeAgent ?? ALFRED_AGENT)) ?? agents[0])
     : undefined;
   const pageIcon = activeAgent ? (
-    // Le carré de son entrée dans le menu, anneau compris (AP-107).
+    // L’icône de son entrée dans le menu, anneau compris (AP-107).
     <Sidebar.Mark
       icon={agentEntryIcon(activeAgent.id, activeAgent.icon, activeAgent.iconUrl)}
       hue={agentHue(activeAgent)}
