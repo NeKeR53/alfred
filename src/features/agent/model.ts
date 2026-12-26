@@ -460,13 +460,68 @@ export function plainText(markdown: string): string {
     .trim();
 }
 
+/** Début d’une ligne de sujet : ce qui peut encore l’être pendant que la réponse s’écrit. */
+const SUBJECT_MARK = "<!-- sujet";
+const SUBJECT_LINE = /^\s*<!--\s*sujet\s*:/i;
+
+/**
+ * Une réponse et le sujet que l’agent y écrit sans le montrer (AP-143) : `<!-- sujet : Icônes des agents -->`. Seule
+ * lecture de cette ligne. Coupée ou mal formée, elle ne paraît pas non plus ; un bloc de code reste tel quel.
+ */
+export function splitSubject(content: string): { text: string; subject?: string } {
+  const start = content.trimStart();
+  if (start && SUBJECT_MARK.startsWith(start.toLowerCase())) return { text: "" };
+  if (!content.includes("<!--")) return { text: content };
+  let subject: string | undefined;
+  let fenced = false;
+  const kept = content.split("\n").flatMap((line) => {
+    if (line.trimStart().startsWith("```")) fenced = !fenced;
+    if (fenced || !SUBJECT_LINE.test(line)) return [line];
+    const end = line.indexOf("-->");
+    if (end < 0) return [];
+    // Une marque après une barre n’est pas le sujet.
+    subject ??= line.slice(0, end).replace(SUBJECT_LINE, "").split("|")[0]?.trim() || undefined;
+    const rest = line.slice(end + 3).trimStart();
+    return rest ? [rest] : [];
+  });
+  return { text: kept.join("\n").trim(), ...(subject ? { subject } : {}) };
+}
+
 export function lastAssistantText(turn: Turn | undefined): string {
   if (!turn) return "";
   for (let index = turn.items.length - 1; index >= 0; index -= 1) {
     const item = turn.items[index];
-    if (item.kind === "message" && item.content.trim()) return item.content.trim();
+    if (item.kind !== "message") continue;
+    const text = splitSubject(item.content).text.trim();
+    if (text) return text;
   }
   return "";
+}
+
+/** Le sujet d’un tour : celui de sa dernière réponse, sinon le dernier écrit avant elle. */
+export function subjectOf(turn: Turn | undefined): string | undefined {
+  for (let index = (turn?.items.length ?? 0) - 1; index >= 0; index -= 1) {
+    const item = turn?.items[index];
+    const subject = item?.kind === "message" ? splitSubject(item.content).subject : undefined;
+    if (subject) return subject;
+  }
+  return undefined;
+}
+
+/**
+ * Ce que le cœur apprend du sujet d’un tour (AP-143) : celui que l’agent a écrit, la mission dont il rend compte, sinon
+ * les mots de la demande de l’utilisateur.
+ */
+export function aboutTurn(turn: Turn | undefined): { subject?: string; mission?: string; asked?: string } {
+  if (!turn) return {};
+  const subject = subjectOf(turn);
+  const mission = turn.id.startsWith(TASK_TURN) ? turn.id.split(":")[1] : undefined;
+  const written = !mission && requestTurn([turn]) === turn && !NOT_ASKED.some((start) => turn.id.startsWith(start));
+  return {
+    ...(subject ? { subject } : {}),
+    ...(mission ? { mission } : {}),
+    ...(written && turn.user.text.trim() ? { asked: turn.user.text } : {}),
+  };
 }
 
 /** Début de l’identifiant des tours que l’utilisateur n’a pas écrits, selon ce qui les a envoyés. */
@@ -482,6 +537,8 @@ export const MISSION_TURN = "mission-";
 export const WORKER_TURN = "worker-";
 /** Début de l’identifiant du contexte joint à une relance « verify obligatoire » (retirée le 2026-12-22 ; reste pour les tours déjà gardés). */
 export const VERIFY_CONTEXT = "verify-";
+/** Les tours que l’utilisateur n’a pas écrits. */
+const NOT_ASKED = [AUTOMATION_TURN, LATERAL_TURN, WATCH_TURN, MISSION_TURN];
 
 /**
  * Le tour qui porte la demande à laquelle l’agent travaille : ni une relance « verify obligatoire », ni le rapport d’un
@@ -619,7 +676,9 @@ export function replayedHistory(
   for (const turn of turns) {
     if (turn.id === currentTurnId) continue;
     const replies = turn.items.flatMap((item): HistoryEntry[] =>
-      item.kind === "message" && item.content.trim() ? [{ kind: "assistant", content: item.content }] : [],
+      item.kind === "message" && splitSubject(item.content).text.trim()
+        ? [{ kind: "assistant", content: splitSubject(item.content).text }]
+        : [],
     );
     // Une relance reprend le message de son tour : il n’apparaît qu’une fois, comme dans OneApp. Elle suit ce tour et
     // reste dans le même échange, pour ne pas perdre sa demande.

@@ -187,7 +187,7 @@ describe("compte rendu dans la pastille (`pill.report`)", () => {
     const id = start();
     await turnTo(id, "La page Builds est prête.");
     expect(called("pill.report")).toEqual([
-      { conversation: id, text: "La page Builds est prête.", since: expect.any(Number) },
+      { conversation: id, text: "La page Builds est prête.", since: expect.any(Number), asked: "Fais-le" },
     ]);
   });
 
@@ -199,7 +199,9 @@ describe("compte rendu dans la pastille (`pill.report`)", () => {
     commands.length = 0;
     useAgents.setState({ activeId: "autre" });
     await turnTo(id, "Fait encore.");
-    expect(called("pill.report")).toEqual([{ conversation: id, text: "Fait encore.", since: expect.any(Number) }]);
+    expect(called("pill.report")).toEqual([
+      { conversation: id, text: "Fait encore.", since: expect.any(Number), asked: "Fais-le" },
+    ]);
   });
 
   it("rien pour un délégué, une demande de la pastille ni un passage d’automatisation", async () => {
@@ -228,7 +230,13 @@ describe("compte rendu dans la pastille (`pill.report`)", () => {
     sessions.at(-1)!.emit({ type: "error", message: "Le CLI s’est arrêté." });
     await vi.waitFor(() =>
       expect(called("pill.report")).toEqual([
-        { conversation: broken, text: "Le CLI s’est arrêté.", since: expect.any(Number), failed: true },
+        {
+          conversation: broken,
+          text: "Le CLI s’est arrêté.",
+          since: expect.any(Number),
+          failed: true,
+          asked: "Fais-le",
+        },
       ]),
     );
   });

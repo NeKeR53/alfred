@@ -601,7 +601,7 @@ impl Pill {
         if asks_for_all(&words) {
             self.phase = Phase::Closed;
             if self.count() == 0 {
-                self.phase = Phase::Reply { text: crate::i18n::tr("Aucune notification.") };
+                self.phase = Phase::Reply { text: crate::i18n::tr("Aucune notification."), reminder: None };
             } else {
                 self.open_stack(None);
             }

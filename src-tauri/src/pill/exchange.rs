@@ -82,7 +82,7 @@ mod tests {
 
         // Alfred répond : la suite est pour lui.
         pill.phase = Phase::Thinking;
-        pill.replied(pill.generation, "pastille", "Il fait beau.", 0);
+        pill.replied(pill.generation, "pastille", "Il fait beau.", 0, None);
         assert_eq!(pill.speaking(), None);
     }
 

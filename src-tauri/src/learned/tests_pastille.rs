@@ -522,7 +522,7 @@ async fn a_follow_up_goes_to_the_agent_that_just_spoke_otherwise_to_alfred() {
 
     // Alfred la confie à un agent : ce choix dépend de l’échange, pas des mots. Rien ne s’en apprend.
     pastille::sent_to_alfred("c-suite", &routed.request, text, now_ms(), false);
-    pastille::entrusted(&state, "c-suite", "agenda", None);
+    pastille::entrusted(&state, "c-suite", "agenda", None, None);
     pastille::alfred_finished(&state, "c-suite", &routed.request, "c-suite", true);
     assert_eq!(examples(&state).len(), known);
 

@@ -15,7 +15,7 @@ const store = vi.hoisted(() => ({
   sent: [] as Array<{ id: string; text: string; contexts: Array<{ id: string; title: string; text: string }> }>,
   loaded: {} as Record<
     string,
-    { id: string; archived: boolean; turns?: Array<{ id?: string; status: string; text?: string }> }
+    { id: string; archived: boolean; turns?: Array<{ id?: string; status: string; text?: string; subject?: string }> }
   >,
   headers: [] as Array<{ id: string }>,
   loadError: undefined as string | undefined,
@@ -98,6 +98,7 @@ vi.mock("../agent/store", () => ({
 vi.mock("../agent/model", async (original) => ({
   ...(await original<typeof import("../agent/model")>()),
   lastAssistantText: (turn: { text: string }) => turn.text,
+  subjectOf: (turn: { subject?: string }) => turn.subject,
 }));
 const noted = vi.hoisted(() => [] as unknown[][]);
 vi.mock("../agent/userWords", () => ({
@@ -311,10 +312,14 @@ it("après un rechargement, une réponse déjà finie revient à la pastille au 
   await heart.open();
   heart.ask({ ...spoken, requestId: "finie" });
   await vi.waitFor(() => expect(store.sent).toHaveLength(1));
-  store.loaded["fil-alfred"].turns = [{ id: "pill-finie", status: "done", text: "Ticket fermé." }];
+  store.loaded["fil-alfred"].turns = [
+    { id: "pill-finie", status: "done", text: "Ticket fermé.", subject: "Ticket des builds" },
+  ];
   await heart.open();
   await vi.waitFor(() => expect(heart.resolved).toHaveLength(1));
-  expect(heart.resolved[0]).toMatchObject({ result: { status: "done", text: "Ticket fermé." } });
+  expect(heart.resolved[0]).toMatchObject({
+    result: { status: "done", text: "Ticket fermé.", subject: "Ticket des builds" },
+  });
 });
 
 it("une demande prise par une autre fenêtre lui reste : le rechargement de celle-ci n’y touche pas", async () => {

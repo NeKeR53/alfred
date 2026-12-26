@@ -683,7 +683,7 @@ mod tests {
         assert!(pill.preview.is_some());
         assert_eq!(at(&pill), (THREE[1].into(), "paused"));
         // Il répond, puis attend.
-        pill.replied(pill.generation, "agent:documents", "Le terrain était plus dur.", 0);
+        pill.replied(pill.generation, "agent:documents", "Le terrain était plus dur.", 0, None);
         pill.follow_tale();
         assert_eq!(at(&pill).1, "paused");
         says(&mut pill, "Reprends");

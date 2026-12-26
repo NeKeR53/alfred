@@ -47,6 +47,7 @@ import {
   type ConversationRuntime,
   isNotice,
   type QueuedMessage,
+  splitSubject,
   type Turn,
   type TurnItem,
   type UserMessage,
@@ -98,7 +99,8 @@ function blocksOf(items: readonly TurnItem[]): Block[] {
   const result: Block[] = [];
   for (const item of items) {
     if (item.kind === "message") {
-      if (item.content.trim()) result.push({ key: item.id, message: item.content, occurredAt: item.occurredAt });
+      const message = splitSubject(item.content).text;
+      if (message.trim()) result.push({ key: item.id, message, occurredAt: item.occurredAt });
       continue;
     }
     // Une réflexion terminée sans contenu n’apporte rien au relevé.
@@ -123,7 +125,7 @@ export function finalMessage(turn: Turn): Extract<TurnItem, { kind: "message" }>
   if (turn.status !== "done") return undefined;
   for (let index = turn.items.length - 1; index >= 0; index -= 1) {
     const item = turn.items[index];
-    if (item.kind === "message" && item.content.trim()) return item;
+    if (item.kind === "message" && splitSubject(item.content).text.trim()) return item;
   }
   return undefined;
 }
@@ -503,7 +505,9 @@ const TurnView = memo(function TurnView({
   const completed = turn.status === "done";
   const final = finalMessage(turn);
   const blocks = blocksOf(final ? turn.items.filter((item) => item !== final) : turn.items);
-  const finalBlocks: Block[] = final ? [{ key: final.id, message: final.content, occurredAt: final.occurredAt }] : [];
+  const finalBlocks: Block[] = final
+    ? [{ key: final.id, message: splitSubject(final.content).text, occurredAt: final.occurredAt }]
+    : [];
   const onResend = resend
     ? () => void resend(conversationId, turn.id).catch(report(t.agent.transcript.notResent))
     : undefined;
@@ -673,7 +677,12 @@ function WorkDetail({ header, onOpenFile }: { header: ConversationHeader; onOpen
           <Stack key={turn.id} gap={8}>
             <WorkRequest header={header} turn={turn} />
             <TurnWork turn={turn} blocks={blocks} cwd={cwd} onQuote={() => undefined} onOpenFile={onOpenFile} />
-            {final ? <AgentMarkdown text={withoutAgentQuestion(splitContract(final.content).text)} cwd={cwd} /> : null}
+            {final ? (
+              <AgentMarkdown
+                text={withoutAgentQuestion(splitContract(splitSubject(final.content).text).text)}
+                cwd={cwd}
+              />
+            ) : null}
             {turn.error ? <Alert tone="danger">{turn.error}</Alert> : null}
           </Stack>
         );

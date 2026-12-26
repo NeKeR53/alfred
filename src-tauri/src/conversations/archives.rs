@@ -231,13 +231,14 @@ fn note_place(header: &Value) -> (String, String, String) {
 /// Les messages d’un échange, sans l’activité : ce que l’utilisateur et l’agent se sont dit.
 fn said(turn: &Value) -> String {
     let when = DateTime::from_timestamp_millis(at(turn)).unwrap_or_default().with_timezone(&Local);
-    let replies: Vec<&str> = turn["items"]
+    let replies: Vec<String> = turn["items"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|item| item["kind"] == "message")
         .filter_map(|item| item["content"].as_str())
-        .map(str::trim)
+        // La ligne du sujet, que personne ne voit, n’entre pas dans la mémoire (AP-143).
+        .map(|text| crate::pill::subject::strip(text).0.trim().to_string())
         .filter(|text| !text.is_empty())
         .collect();
     format!("## {}\n\n**Demande** : {}\n\n{}\n", when.format("%Y-%m-%d %H:%M"), turn["user"]["text"].as_str().unwrap_or_default().trim(), replies.join("\n\n"))
