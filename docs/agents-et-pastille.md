@@ -661,7 +661,15 @@ Pour la page Réunions : `meetings.get` et `meetings.list` rendent `kind` (`reun
 
 Code : `pill/live.rs` (logique derrière le trait `World`), `learned/adresse.rs`, `meetings/` (genre, découpe, effacement).
 
-Mesures Laya : MESURES_LAYA
+Mesures Laya (2026-12-26, phrases inventées, `tests_golden::laya_reads_who_is_spoken_to`, seuil 0,7) :
+
+| Jeu | Justes | Demandes manquées | Propositions à tort | Départs à tort |
+| --- | --- | --- | --- | --- |
+| Essai, 90 phrases (`essai_adresse.json`) | 87 | 0 | 0 | 0 |
+| Caché, 30 phrases écrites après le réglage, mesuré une fois | 26 | 2 | 0 | 0 |
+
+Au seuil 0,6, le jeu d’essai donnait un départ à tort (« Alfred booked the wrong day », 0,66) : d’où 0,7. Les deux
+demandes manquées du jeu caché ne nomment pas Alfred (« Tu peux me rappeler d’arroser les plantes jeudi »).
 
 Limites :
 

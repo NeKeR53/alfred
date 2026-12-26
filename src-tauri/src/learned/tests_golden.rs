@@ -507,15 +507,21 @@ fn laya_reads_who_is_spoken_to() {
         let started = std::time::Instant::now();
         let mut laya = model::Laya::load(&env("ALFRED_LAYA_GGUF"), &env("ALFRED_LAYA_ENGINE"), std::env::var("ALFRED_LAYA_CPU").is_ok()).unwrap();
         println!("chargé en {} ms", started.elapsed().as_millis());
+        // La limite de temps de l’essai (`ALFRED_LAYA_SECONDS`) : au-delà, ce qui est lu est gardé et l’essai s’arrête.
+        let limit = std::time::Duration::from_secs(std::env::var("ALFRED_LAYA_SECONDS").ok().and_then(|text| text.parse().ok()).unwrap_or(100));
+        let mut read = 0;
         for text in &missing {
-            // La limite de temps de l’essai : deux minutes de lectures au plus.
-            assert!(started.elapsed() < std::time::Duration::from_secs(100), "trop long : {} phrases à lire", missing.len());
+            if started.elapsed() >= limit {
+                break;
+            }
             kept.insert(text.clone(), laya.read(text, &asked.question()).unwrap().features);
+            read += 1;
         }
-        println!("{} lectures en {} ms", missing.len(), started.elapsed().as_millis());
+        println!("{read} lectures sur {} en {} ms", missing.len(), started.elapsed().as_millis());
         if let Some(path) = &cache {
             std::fs::write(path, serde_json::to_vec(&kept).unwrap()).unwrap();
         }
+        assert_eq!(read, missing.len(), "temps écoulé");
     }
     let x: Vec<Vec<f32>> = starts.iter().map(|example| kept[&example.text].clone()).collect();
     let y: Vec<usize> = starts.iter().map(|example| labels.iter().position(|label| *label == example.label).unwrap()).collect();

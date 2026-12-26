@@ -68,7 +68,7 @@ fn written() -> &'static BTreeMap<String, BTreeMap<String, Vec<String>>> {
 }
 
 /// Un choix est sûr si sa probabilité calibrée passe ce seuil (mesures : `docs/agents-et-pastille.md`, AP-146).
-pub const SURE: f64 = 0.6;
+pub const SURE: f64 = 0.7;
 
 /// Une phrase écrite telle que le modèle la lira : sans locuteur dit, c’est l’utilisateur.
 pub fn as_read(written: &str) -> String {
