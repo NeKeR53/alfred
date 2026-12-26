@@ -14,7 +14,7 @@ import { messages } from "../../i18n";
 import { notify, useNotifications } from "../../shell/notifications";
 import { notifications } from "../../shell/socle";
 import { useShell } from "../../shell/store";
-import { closeAllCards, closeCard, onPillLag, onPillState, type PillView, readNews, revealQuestion } from "./api";
+import { closeAllCards, discardCard, onPillLag, onPillState, type PillView, readNews, revealQuestion } from "./api";
 import { noticeId } from "./notices";
 import { pillViewStore } from "./waiting";
 
@@ -125,7 +125,7 @@ export function bindBell() {
     if (closed.length > 1 && now.length === 0) quietly(closeAllCards(), "Notifications non fermées");
     else
       for (const card of closed)
-        quietly(isQuestion(card) ? closeCard(card) : readNews([card]), "Notification non fermée");
+        quietly(isQuestion(card) ? discardCard(card) : readNews([card]), "Notification non fermée");
     const wasRead = new Set(last.flatMap(({ id, read }) => (read ? [id] : [])));
     const seen = now.filter(({ id, read }) => read && !wasRead.has(id) && lines.get(id)?.isPlain);
     const plain = seen.flatMap(({ id }) => cardOf(id) ?? []);

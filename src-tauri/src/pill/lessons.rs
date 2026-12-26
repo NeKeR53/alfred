@@ -620,6 +620,8 @@ mod tests {
     fn old(question: Question) -> Pill {
         let mut pill = facing(question, None);
         pill.posed.clear();
+        // Rangée : hors de l’écran (AP-150).
+        pill.fold_stack();
         pill
     }
 

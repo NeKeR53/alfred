@@ -376,7 +376,7 @@ impl Pill {
         }
         self.queue.retain(|known| known.id != id);
         self.queue.insert(0, question);
-        (self.card_hidden, self.opened, self.hover) = (false, false, false);
+        (self.opened, self.hover) = (false, false);
         self.agents = super::Agents::Closed;
         self.last_content = None;
         self.pages = None;

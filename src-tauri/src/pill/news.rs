@@ -6,8 +6,8 @@
 //! - Plusieurs nouvelles qui attendent leur tour se disent ensemble : « 3 nouvelles ». Celles d’un même travail ont un seul contenu :
 //!   « 3 mails ».
 //! - Elles attendent pendant une dictée, une saisie, une réflexion, une lecture en grand, un appel, un plein écran ou une
-//!   réunion écoutée, puis sortent d’elles-mêmes. Une question à laquelle il ne répond pas ne les retient que
-//!   [`BEHIND_QUESTION`] : elle revient après.
+//!   réunion écoutée, puis sortent d’elles-mêmes. La pop-up d’une question ne les retient pas : elles se disent dans la
+//!   barre, sans la chasser ni la couvrir (AP-150). Un message resté ouvert les retient [`BEHIND_NEWS`].
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -18,12 +18,12 @@ use super::subject::{self, Reminder};
 use super::{activities, contents, pill, publish, stage, tell, Phase, Pill, Report};
 use crate::state::AppState;
 
-/// La phrase d’une nouvelle ou d’une question reste ce temps sous les yeux de l’utilisateur ; puis sa carte attend.
+/// La phrase d’une nouvelle reste ce temps sous les yeux de l’utilisateur ; puis sa carte attend.
 pub(super) const NEWS_MS: u64 = 5_000;
 /// Ni souris ni clavier depuis ce temps : il n’est pas devant l’écran. Lire sans bouger ne compte pas comme une absence.
 pub(super) const AWAY: Duration = Duration::from_secs(12);
-/// Une question sans réponse, ou un message resté ouvert, laisse passer une nouvelle après ce temps.
-const BEHIND_QUESTION: Duration = Duration::from_secs(20);
+/// Une nouvelle restée à l’écran en laisse passer une autre après ce temps.
+const BEHIND_NEWS: Duration = Duration::from_secs(20);
 const BEHIND_READING: Duration = Duration::from_secs(120);
 /// Un travail qui montre plus de contenus que cela commence une autre nouvelle.
 const MAX_JOINED: usize = super::questions::MAX_SHOWS;
@@ -61,11 +61,12 @@ impl Pill {
     /// La pastille peut-elle dire une nouvelle, tout de suite ?
     fn lets_news(&self) -> bool {
         // La pile ouverte, la barre porte son compte : une information attend qu’elle se replie.
-        if self.preview.is_some() || self.done.is_some() || self.stack.open {
+        // Une pop-up sortie d’elle-même laisse la barre à ses nouvelles ; une pile qu’il parcourt les garde.
+        if self.preview.is_some() || self.done.is_some() || (self.stack.open && !self.stack_popped()) {
             return false;
         }
         match self.phase {
-            Phase::Closed => !self.reports.is_empty() && self.shown().is_none(),
+            Phase::Closed => !self.reports.is_empty(),
             _ => self.keeps_news() && self.reports.iter().any(|report| !report.asks),
         }
     }
@@ -101,7 +102,9 @@ impl Pill {
             if let Some(report) = self.reports.pop_front() {
                 let id = report.stamp.id.clone();
                 self.keep(Phase::Report { report: Report { said: true, ..report } });
-                self.open_stack(Some(id));
+                if !self.stack_popped() {
+                    self.open_stack(Some(id));
+                }
             }
             return;
         }
@@ -238,9 +241,7 @@ impl Pill {
             return None;
         }
         match &self.phase {
-            // Un accord attendu par un agent au travail passe plus longtemps devant.
-            Phase::Closed => self.shown().map(|question| (question.id.clone(), if question.approval.is_some() { BEHIND_READING } else { BEHIND_QUESTION })),
-            Phase::Report { report } if !report.asks => Some((format!("{report:?}"), BEHIND_QUESTION)),
+            Phase::Report { report } if !report.asks => Some((format!("{report:?}"), BEHIND_NEWS)),
             reading @ Phase::Report { .. } => Some((format!("{reading:?}"), BEHIND_READING)),
             reading @ Phase::Reply { .. } if self.opened => Some((format!("{reading:?}"), BEHIND_READING)),
             _ => None,
@@ -558,34 +559,35 @@ mod tests {
         assert_eq!((after(&mut pill, 1, false, false), title(&pill)), (Some(0), Some("Il est 18 h")));
     }
 
-    /// Une question du 22 décembre, gardée par la base. Après un redémarrage elle est cachée ; un raccourci la remontre.
+    /// Une question du 22 décembre, gardée par la base. Après un redémarrage elle est rangée : elle ne ressort jamais
+    /// seule, et une pop-up ouverte laisse passer les nouvelles dans la barre.
     #[test]
     fn an_old_question_never_holds_the_news() {
         let old = asked(json!({ "question": "Je publie la page ?", "choices": ["Oui", "Non"] }));
-        let mut pill = Pill { queue: vec![old.clone()], card_hidden: true, ..Pill::default() };
+        let kept = || Pill { queue: vec![old.clone()], shelved: std::iter::once(old.id.clone()).collect(), ..Pill::default() };
+        let mut pill = kept();
         mail(&mut pill, "p1", "Mail de Paul");
-        assert_eq!((after(&mut pill, 0, true, false), title(&pill)), (Some(0), Some("Mail de Paul")));
-
-        let mut pill = Pill { queue: vec![old.clone()], card_hidden: false, ..Pill::default() };
-        mail(&mut pill, "p1", "Mail de Paul");
-        assert_eq!(after(&mut pill, 60, true, true), None, "rien ne change sous la souris");
-        assert_eq!(after(&mut pill, 60, true, false), Some(BEHIND_QUESTION.as_secs()));
-        assert_eq!((title(&pill), pill.view("").question), (Some("Mail de Paul"), None));
-        // Fermée, la question revient, et la nouvelle ne repasse pas devant elle.
+        assert_eq!((after(&mut pill, 0, true, false), title(&pill), pill.view("").question), (Some(0), Some("Mail de Paul"), None));
         pill.close(super::super::Surface::Message);
-        assert_eq!(pill.shown().map(|question| question.id.as_str()), Some(old.id.as_str()));
-        assert_eq!(after(&mut pill, 600, true, false), None);
-        // Une nouvelle question passe devant les anciennes, fermées depuis longtemps.
-        let mut pill = Pill { queue: vec![old], card_hidden: true, ..Pill::default() };
+        assert!(pill.shown().is_none() && pill.view("").stack.is_none() && pill.count() == 1, "rien ne ressort, elle se compte");
+
+        // Une nouvelle question sort, elle : sa pop-up reste, l’information se dit à côté sans la chasser.
+        let mut pill = kept();
         pill.enqueue(asked(json!({ "question": "Je réponds à Paul ?", "choices": ["Oui", "Non"] }))).unwrap();
+        pill.told(Report { title: Some("Relevé fait".into()), ..Report::of("agent:veille", "Rien d’urgent.") });
+        assert_eq!((after(&mut pill, 0, true, false), title(&pill)), (Some(0), Some("Relevé fait")));
         assert_eq!(pill.shown().map(|question| question.question.as_str()), Some("Je réponds à Paul ?"));
+        assert_eq!(pill.passing(), Some((Passing::News, NEWS_MS)), "seule la nouvelle passe");
+        pill.pass(Passing::News);
+        assert_eq!(pill.view("").question.map(|question| question.question), Some("Je réponds à Paul ?".into()));
     }
 
-    /// Un « oui » dit après une nouvelle n’atteint pas la question qui attendait derrière elle.
+    /// Un « oui » dit après une nouvelle n’atteint pas une question qu’il vient de ranger.
     #[test]
     fn a_yes_said_to_a_news_does_not_answer_the_question_behind() {
         let mut pill = Pill::default();
         pill.enqueue(asked(json!({ "question": "Je l’envoie ?", "actions": [{ "id": "go", "label": "Envoie", "primary": true }] }))).unwrap();
+        pill.fold_stack();
         mail(&mut pill, "p1", "Mail de Paul");
         after(&mut pill, 60, true, false);
         assert_eq!(title(&pill), Some("Mail de Paul"));

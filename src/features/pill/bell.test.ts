@@ -102,7 +102,7 @@ it("retirer une ligne ferme sa carte ; tout effacer vaut « Tout fermer »", () 
   notifications.remove(lineOf("Question q5 ?"));
   notifications.remove(lineOf("Relevé fait"));
   expect(stacks()).toEqual([
-    { action: "close", id: "q5" },
+    { action: "discard", id: "q5" },
     { action: "read", ids: ["news:5"] },
   ]);
   mocks.invoke.mockClear();

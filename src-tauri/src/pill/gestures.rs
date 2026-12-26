@@ -403,7 +403,7 @@ impl Pill {
                 pages: self.pages().map_or(1, |pages| pages.count),
             });
         }
-        self.shown().filter(|question| question.approval.is_none()).map(|question| Screen { question: question.clone(), front: None, pages: 1 })
+        self.in_words_reach().filter(|question| question.approval.is_none()).map(|question| Screen { question: question.clone(), front: None, pages: 1 })
     }
 }
 
