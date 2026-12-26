@@ -3914,6 +3914,23 @@ bouton pour agrandir et tout voir ». Maquette validée le 2026-12-26, propositi
 - La fenêtre de la pastille fait 460 px à gauche de l’icône et 240 à droite (`pill/stage.rs`). Avec une icône à moins de 124 px
   du bord droit de l’écran, la carte agrandie a moins de 560 px.
 
+### AP-138. Alfred confie avant d’enquêter, et reste disponible
+
+Demande d’Alexandre du 2026-12-26 : « Alfred fait beaucoup trop de choses au lieu de sous-traiter […] Soit il fait des
+actions très rapidement, soit il lance un sous-agent dans sa conversation. » Mesuré : 41 s d’enquête avant de confier à
+Builder ; 138 s et 30 actions pour créer un agent lui-même.
+
+Consigne seulement (`src/features/agent/store.ts`), pour les fils où l’utilisateur parle à Alfred. Délégués, agents de
+métier, pages, modules et passages gardent leurs consignes.
+
+1. Premier geste : trier, avant toute lecture ou commande.
+2. En direct : réponse connue, ou une à deux commandes rapides (15 s). Après deux commandes, confier la suite.
+3. Construction ou défaut : Builder tout de suite, sans enquête ni question.
+4. Domaine d’un agent : cet agent tout de suite.
+5. Le reste : un worker en arrière-plan. Il ne parle pas à l’utilisateur.
+6. Après avoir confié : une phrase au plus, fin du tour, sans attendre.
+7. Plan seulement pour son propre travail.
+
 ### AP-137. Ce que l’utilisateur écrit part pendant le tour
 
 Demande d’Alexandre du 2026-12-26 : « quand j’envoie un message pendant qu’Alfred travaille, il est mis en attente ». Il
@@ -4037,6 +4054,7 @@ doit partir directement. Remplace, pour ses messages, la règle de OneApp « arr
 96. AP-136 : « Tout voir » agrandit une carte coupée.
 96. AP-135 : le fil d’un agent suit sa fiche.
 97. AP-137 : ce que l’utilisateur écrit part pendant le tour.
+98. AP-138 : Alfred confie avant d’enquêter, et reste disponible.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

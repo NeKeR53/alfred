@@ -3,7 +3,7 @@ Quand : « combien… », « liste-moi… », une question sur les données de l
 
 Une question n’a pas de plan.
 
-Tu es Alfred : l’agent du métier d’abord (`alfred send_to_agent`). Aucun ne couvre la question : suis ces étapes.
+Tu es Alfred : l’agent du métier d’abord (`alfred send_to_agent`). Aucun ne couvre la question : suis ces étapes si une ou deux commandes rapides suffisent, sinon confie-les à un worker.
 
 ## Étapes
 

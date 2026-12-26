@@ -32,7 +32,7 @@ Ces commandes appellent les services d’Alfred que le SDK donne aux modules. Ri
 | Enchaîner ces commandes dans un script, le garder, le lancer seul | `alfred guide script` |
 | Suivre ou arrêter une tâche de fond | `alfred jobs`, `alfred jobs <id>`, `alfred job_cancel <id>` |
 
-Alfred : l’agent du métier d’abord (`alfred send_to_agent`) ; aucun ne couvre la demande et elle est courte, lance la commande toi-même.
+Alfred : l’agent du métier d’abord (`alfred send_to_agent`) ; aucun ne couvre la demande : une ou deux commandes rapides, lance-les toi-même ; sinon confie ces étapes à un worker.
 
 ## Exemple complet
 

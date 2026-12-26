@@ -437,19 +437,61 @@ describe("conversation d’agent · un tour", () => {
     const able = await instructions([{ ...mails, covers: ["olk (Lit les mails Outlook et l’agenda.)"] }]);
     expect(able).toContain("Skills : olk (Lit les mails Outlook et l’agenda.).");
     expect(able).toContain("alfred widen_agent --id <id>");
-    // L’agent passe avant Alfred, qui passe avant le worker.
-    const order = [
-      "Un skill donné à un agent est à lui",
-      "Aucun ne la couvre : fais-la toi-même si elle est courte",
-      "lance un worker",
-    ];
+    // Trier, puis l’agent du domaine, puis le worker.
+    const order = ["Trie d’abord", "Un skill donné à un agent est à lui", "Tout le reste va à un worker"];
     const places = order.map((text) => covered.indexOf(text));
     expect(places.every((place, index) => place > (places[index - 1] ?? 0))).toBe(true);
     const alone = await instructions([]);
     expect(alone).toContain("Aucun agent de métier n’existe encore");
-    expect(alone).toContain("lance un worker");
-    expect(alone).toContain("fais-la toi-même si elle est courte");
+    expect(alone).toContain("Tout le reste va à un worker");
     expect(alone).toContain("`alfred propose_agent`");
+    rosterStore.useStore.setState({ data: undefined });
+  });
+
+  it("Alfred trie puis confie avant d’enquêter ; délégué et page gardent leurs consignes (AP-138)", async () => {
+    const mails = { ...builtInAgents()[0], id: "mails", name: "Mails", mission: "Lit les mails.", builtIn: false };
+    const instructions = async (conversation: Record<string, unknown> = {}) => {
+      const id = start();
+      useAgents.getState().update(id, conversation);
+      await useAgents.getState().send(id, message("Le bouton de la page Météo ne répond pas"));
+      return sessions.at(-1)!.options.instructions ?? "";
+    };
+    // Règles 1 et 2 (trier, en direct), 5 (worker), 6 (deux commandes), 7 (fin du tour), 8 (plan).
+    const common = [
+      "Trie d’abord, avant toute lecture ou commande : en direct ou confié",
+      "en une ou deux commandes rapides (15 s)",
+      "Après deux commandes, confie la suite",
+      "Tout le reste va à un worker (sous-agent de ton harnais, en arrière-plan)",
+      "ni `ask_user`, ni `say`",
+      "une phrase courte au plus, sans dire que c’est délégué, puis fin du tour, sans attendre (ni `task_status --wait`, ni le worker)",
+      "missions en parallèle",
+      "Plan pour ton propre travail seulement",
+    ];
+    for (const profile of ["creator", "user"]) {
+      for (const agents of [[mails], []]) {
+        useShell.setState({ profile, creatorAccess: null } as never);
+        rosterStore.useStore.setState({ data: { agents: [...builtInAgents(), ...agents], creator: false } });
+        const alfred = await instructions();
+        for (const rule of common) expect(alfred).toContain(rule);
+        // Règle 4 : l’agent du domaine tout de suite.
+        expect(alfred.includes("tout de suite, sans rien lire, `alfred send_to_agent")).toBe(agents.length > 0);
+        // Règle 3 : Builder tout de suite ; sans profil créateur, la phrase d’avant.
+        if (profile === "creator") {
+          expect(alfred).toContain("d’abord `alfred send_to_agent --agent builder`");
+          expect(alfred).toContain("Ni enquête (journal, base), ni question avant : Builder enquête");
+        } else expect(alfred).toContain("demande le profil créateur");
+        expect(alfred).not.toContain("demande-la d’abord");
+        expect(alfred).not.toContain("fais-la toi-même");
+      }
+    }
+    useShell.setState({ profile: "creator", creatorAccess: null } as never);
+    const delegate = await instructions({ parent: start() });
+    const page = await instructions({ origin: { reference: "meteo/accueil", title: "Météo" } });
+    for (const rule of common) {
+      expect(delegate).not.toContain(rule);
+      expect(page).not.toContain(rule);
+    }
+    expect(page).toContain("demande-la d’abord");
     rosterStore.useStore.setState({ data: undefined });
   });
 
