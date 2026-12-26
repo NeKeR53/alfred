@@ -1,12 +1,16 @@
 import { ActivityGroup, type ActivityItem, type ActivityKind, type ActivityStatus, ActivityVisual } from "socle-ui";
+import { useShallow } from "zustand/react/shallow";
 import { messages } from "../../i18n";
-import type { ActivityAction } from "./harness";
+import type { ActivityAction, AgentTask } from "./harness";
 import { numberedText, searchFindings, testChecks, webPages } from "./lib/activityOutput";
 import { isAgentFileReference } from "./lib/agentFileLinks";
 import { activityImageOutput } from "./lib/chatImages";
 import type { TurnItem } from "./model";
+import { openWork } from "./openedWork";
+import { useAgents } from "./store";
 import { ConversationFiles } from "./transcript/ConversationFiles";
 import { ConversationImages } from "./transcript/ConversationImages";
+import { useConversationResources } from "./transcript/resources";
 
 /**
  * Activités de l’agent, en un seul `ActivityGroup` de Socle (D-741, D-743) : une ligne, pour 3 appels comme pour 70.
@@ -261,6 +265,25 @@ export function activityItems(activity: Activity, onOpenFile?: (path: string) =>
   });
 }
 
+const NO_WORK: readonly string[] = [];
+
+/**
+ * Travail lancé par chaque activité, ou rien (AP-142) : par l’identifiant de l’activité quand le harnais le donne ;
+ * sinon (OpenCode), par la mission ou le titre.
+ */
+function worksOf(activities: readonly Activity[], tasks: Record<string, AgentTask> | undefined): readonly string[] {
+  const agents = Object.values(tasks ?? {}).filter((task) => task.kind === "agent");
+  if (!agents.length) return NO_WORK;
+  return activities.map((activity) => {
+    const task =
+      agents.find((known) => known.itemId === activity.id) ??
+      (activity.activityKind === "agent" && activity.detail
+        ? agents.find((known) => !known.itemId && [known.detail, known.title].includes(activity.detail))
+        : undefined);
+    return task?.taskId ?? "";
+  });
+}
+
 export function Activities({
   activities,
   live = false,
@@ -278,9 +301,19 @@ export function Activities({
   /** Ouvre un fichier lu ou modifié par l’agent ; sans lui, les chemins restent du texte. */
   onOpenFile?: (path: string) => void;
 }) {
+  const { conversation } = useConversationResources();
+  const works = useAgents(
+    useShallow((state) => (conversation ? worksOf(activities, state.runtime[conversation]?.tasks) : NO_WORK)),
+  );
+  const items = activities.flatMap((activity, index) => {
+    const lines = activityItems(activity, onOpenFile);
+    const work = works[index];
+    if (!work || !conversation) return lines;
+    return lines.map((line) => ({ ...line, onOpenAgent: () => openWork(conversation, work) }));
+  });
   return (
     <ActivityGroup
-      items={activities.flatMap((activity) => activityItems(activity, onOpenFile))}
+      items={items}
       {...(startedAt !== undefined ? { isRunning: true } : live ? {} : { isRunning: false })}
       {...(startedAt === undefined ? {} : { startedAt })}
       {...(durationMs === undefined ? {} : { durationMs })}

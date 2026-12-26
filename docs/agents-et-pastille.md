@@ -2391,9 +2391,9 @@ en acceptant de perdre le choix du modèle par tâche. Remplace le worker d’AP
 - **Petite tâche d’Alfred.** Ses six appels ne comptent pas pendant qu’un sous-agent travaille (`workers_of`) : le sous-agent
   porte le jeton de la conversation, le cœur ne sait pas qui appelle.
 - **Voir les tâches de fond.** Le panneau de droite les montre, sous-agents compris, avec ce que fait chacun
-  (`useConversationTasks`, `ConversationList.tsx`). Elles ne sont pas enregistrées : elles vivent avec la session.
-- **Ce qui se perd.** Le choix du modèle par tâche. La reprise d’un worker après un redémarrage d’Alfred. Sa conversation, à
-  relire après coup. Une relance par Alfred (`relaunch_task`).
+  (`useConversationTasks`, `ConversationList.tsx`). Les commandes vivent avec la session. Les sous-agents se relisent (AP-142).
+- **Ce qui se perd.** Le choix du modèle par tâche. La reprise d’un worker après un redémarrage d’Alfred. Une relance par
+  Alfred (`relaunch_task`). Sa conversation n’existe pas : il reste son déroulé (AP-142).
 
 **Gardé en attendant une réponse d’Alexandre** (ce que chacun perdrait, et le remplacement proposé) :
 
@@ -2551,8 +2551,8 @@ d’Alfred. Le routage n’est que le premier usage d’un mécanisme commun de 
   corrige »). Le choix final d’Alfred devient un exemple : l’agent auquel il a confié la demande, sinon « alfred ». S’il
   contredit l’aiguilleur, il compte comme une correction (poids 3). Un agent qui reçoit une demande pas pour lui appelle
   `alfred reroute` : la demande revient chez Alfred, qui la confie au bon agent, et son choix corrige l’aiguilleur.
-  `alfred learned_correct` (Alfred seul) corrige une demande récente : la tâche du mauvais agent s’arrête et la demande
-  repart. Si l’utilisateur dit « non, c’est pour Agenda », Alfred s’en sert ; ce n’est jamais nécessaire.
+  `alfred learned_correct` corrige une demande récente : la tâche du mauvais agent s’arrête et la demande repart, sauf
+  si le bon agent l’a déjà (AP-141). Si l’utilisateur dit « non, c’est pour Agenda », Alfred s’en sert ; ce n’est jamais nécessaire.
 - **Seuls les mots de l’utilisateur** deviennent de vrais exemples : le texte de sa demande, avec le choix d’Alfred.
   Jamais un compte rendu, un message d’agent, un mail ni un contenu montré. `learned_correct` exige une demande
   récente de la pastille, à tout moment (même après un compte rendu d’agent, AP-93). L’aiguilleur n’a aucun outil : sa sortie est un identifiant fermé,
@@ -4109,8 +4109,10 @@ nombre de demandes confiées.
 - Laya a un choix de plus, « suite de l’échange » (`pastille::FOLLOWS`), appris sur 25 phrases de départ (`FOLLOW_EXAMPLES`). Aucune
   liste de mots dans le code.
 - Une suite va à l’agent dont la réponse, la carte ou la question vient de s’afficher, ou de se dire en continu : 2 minutes au plus,
-  comptées depuis la fin de l’affichage si l’utilisateur dicte devant elle (`pill/exchange.rs`). Sinon, à Alfred, qui a le contexte.
-- Alfred répond, des nouvelles de plusieurs agents se réunissent, ou une autre demande part : l’échange avec l’agent est fini.
+  comptées depuis la fin de l’affichage si l’utilisateur dicte devant elle (`pill/exchange.rs`). Sinon à l’agent du sujet en main
+  (AP-141), sinon à Alfred, qui a le contexte.
+- Alfred répond, des nouvelles de plusieurs agents se réunissent, ou une autre demande part : l’échange avec l’agent est fini. Le
+  sujet en main, lui, reste.
 - Rien ne s’apprend d’une suite. « Réponds-lui que oui » va à Mails aujourd’hui et à iMessage demain. Alfred peut dire qu’une phrase
   mal lue était une suite (`learned_correct --choice alfred:suite`).
 - L’agent la rend si elle n’est pas pour lui (`alfred reroute`), comme toute demande.
@@ -4169,3 +4171,50 @@ a arrêté trois automatisations d’autres agents (A-36). Elles comptaient comm
 - **L’échec se dit** par une notification et dans la pastille, avec le nom de l’agent et « Reprendre avec » (`supervision.ts`). Il se
   lit chez cet agent. La page Activité garde la liste complète.
 - Les questions qui attendent l’utilisateur restent chez Alfred (AP-115).
+
+### AP-141. Plusieurs demandes à la fois, et le sujet en main
+
+Constat (2026-12-26) : un message envoyé pendant un tour part tout de suite, donc plusieurs demandes vivent ensemble chez Alfred. La
+dernière écrasait les autres : des demandes restaient sans choix, et une mission était apprise pour la mauvaise demande. Une
+correction renvoyait aussi une demande déjà confiée. Et une suite dite après « c’est confié » revenait à Alfred. Le modèle, la
+tête, la calibration, la ligne et les voisins ne changent pas.
+
+- **La mission et sa demande.** Alfred reçoit l’identifiant court de la demande et le passe (`alfred send_to_agent --request`).
+  Sans lui, la mission va à la seule demande en cours. S’il y en a plusieurs, elle n’est à aucune : rien ne s’apprend d’elles et
+  leur choix reste vide au journal. Un identifiant inconnu ne fait jamais échouer l’envoi.
+- **Correction sans doublon.** `learned_correct` vers un agent qui a déjà la demande apprend, sans rien renvoyer (`sent: false`).
+  Pareil après une mission partie sans demande connue vers cet agent. Un agent qui a rendu ou dû arrêter la demande ne l’a plus.
+- **Le sujet en main.** C’est l’agent à qui la dernière demande de la pastille est allée (route seule, mission, correction), dans
+  cet espace, 10 minutes au plus. Une nouvelle demande qu’Alfred garde, ou une demande pour plusieurs agents, le fait retomber.
+  Une suite qu’Alfred garde ne l’efface pas. L’agent qui vient de parler reste prioritaire.
+- **Le poids du sujet en main** (accord du 2026-12-26). La pastille rejuge la réponse servie avec sa ligne. La probabilité de
+  l’agent en main est multipliée par 12, puis reçoit celle de la suite ; on divise par la somme. Le plus probable part seul s’il
+  passe la ligne : 1 exemple proche suffit pour l’agent en main, il en faut 3 pour un autre. Sinon, Alfred. Une suite sûre reste
+  à l’échange. Sans sujet, en mode ombre ou sans ligne, rien ne change. `learned_decide`, les gestes, la tête, la calibration et
+  la ligne ne changent pas. Le journal garde la confiance après le poids et le marque (`subjectWeight`).
+- **Seuil montré.** `learned_decisions` donne `line`, la ligne qui décide. La bande (`threshold`, `bandReachable`) ne se montre que
+  sans ligne.
+- **Limites.** Sans identifiant passé, deux demandes du même tour n’apprennent rien. La ligne du journal d’une demande douteuse
+  se lit comme « Laissé à Alfred ».
+- **Non vérifié** : un vrai harnais qui passe `--request`, le vrai modèle, la vraie app, Windows.
+
+### AP-142. Un travail de sous-agent s’ouvre au centre
+
+Demande d’Alexandre (2026-12-26). Maquette validée : `output/travail-au-centre/maquette.html`.
+
+- **Au centre.** Le travail remplace le fil, dans Alfred et dans la fenêtre Agent. Deux entrées : le suivi à droite, et
+  « Ouvrir l’agent » sur la ligne du fil. Le nom de l’agent ou Échap ramène au fil. Commande et délégué gardent leur fenêtre.
+- **Déroulé.** Texte et outils, dans l’ordre, sur les trois harnais (`HarnessEvent::TaskText`). L’analyse reste dehors. Claude
+  Code le donne par `CLAUDE_CODE_FORWARD_SUBAGENT_TEXT` : une ancienne version l’ignore. Codex donne des messages entiers.
+- **Gardé.** Table `agent_tasks` de la base d’Alfred (`task_course.rs`), pas le JSON de la conversation : 100 éléments par
+  travail, 50 travaux finis par conversation, supprimés avec elle. La liste accompagne la lecture de la conversation ; le
+  déroulé se lit à l’ouverture.
+- **La saisie écrit à l’agent**, jamais au sous-agent. Le message porte le travail et la consigne de le lui transmettre par
+  l’outil du harnais, s’il en a un. Alfred ne refuse rien.
+
+### AP-144. Fermer une carte n’ouvre plus Alfred (macOS)
+
+Constat d’Alexandre (2026-12-26) : la croix d’une carte ouvrait parfois la grande fenêtre. Un panneau non activant ne l’est pour
+le système que s’il naît ainsi. La pastille le devenait après sa création : AppKit ne le disait pas au système, un clic activait
+Alfred, et macOS passait à l’espace de sa grande fenêtre. `float_panel.m` le dit maintenant (`_setPreventsActivation:`, non
+documenté ; absent, une ligne au journal). Vaut pour la pastille et la grande vue.

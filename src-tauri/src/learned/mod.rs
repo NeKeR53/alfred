@@ -229,6 +229,21 @@ pub struct Decided {
     /// La tête apprise a répondu, et sa calibration vaut.
     pub served: bool,
     pub ms: u64,
+    /// Ce que la pastille lit pour le sujet en main (AP-141). Jamais dans la réponse.
+    #[serde(skip)]
+    pub weighable: Option<Weighable>,
+}
+
+/// Une réponse servie avec sa ligne, avant tout poids : de quoi la rejuger.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Weighable {
+    pub labels: Vec<String>,
+    /// Probabilités passées par la température, dans l’ordre des choix.
+    pub probs: Vec<f64>,
+    /// La ligne de la calibration.
+    pub line: f64,
+    /// Parmi les plus proches exemples, combien donnent chaque choix.
+    pub near: Vec<usize>,
 }
 
 impl Decided {
@@ -456,13 +471,18 @@ pub fn decide(state: &AppState, id: &str, text: &str) -> AppResult<Decided> {
     };
     let examples = store(state, id)?.examples().map(|all| store::current(&all).len()).unwrap_or(0);
     let min_examples = calibrate::min_rows(labels.len());
+    let mut weighable = None;
     let answer = match usable.and_then(|trained| trained.head.as_ref().map(|head| (trained, head))) {
         Some((trained, head)) => {
             let probs = head.predict(&kept.features).map_err(AppError::new)?;
             if trained.report.served && !trained.report.shadow {
                 let mut answer = calibrate::route(probs, None, None, trained.calibration.as_ref());
+                let near = head.neighbors(&kept.features).map_err(AppError::new)?;
+                if let Some(line) = trained.calibration.as_ref().and_then(|calibration| calibration.line) {
+                    weighable = Some(Weighable { labels: labels.clone(), probs: answer.probs.clone(), line, near: near.clone() });
+                }
                 if answer.auto && labels[answer.choice] != definition.rest {
-                    let near = head.neighbors(&kept.features).map_err(AppError::new)?[answer.choice];
+                    let near = near[answer.choice];
                     if near < teach::NEAR {
                         answer.auto = false;
                         answer.reason = format!("{} ; {near} des {} exemples les plus proches seulement sont de cet avis", answer.reason, head::NEIGHBORS);
@@ -502,6 +522,7 @@ pub fn decide(state: &AppState, id: &str, text: &str) -> AppResult<Decided> {
         shadow,
         served: usable.is_some_and(|trained| trained.head.is_some() && trained.calibration.is_some() && trained.report.served && !trained.report.shadow),
         ms: started.elapsed().as_millis() as u64,
+        weighable,
     };
     predictions().insert(
         (memory_key(state, id)?, store::normal(text)),
@@ -561,6 +582,16 @@ pub fn learn(state: &AppState, id: &str, text: &str, label: &str, source: Source
     }
     schedule_fit(state, id);
     Ok(source)
+}
+
+/// La demande est partie vers `choice` et non vers le choix lu (le poids du sujet en main, AP-141) : c’est lui que la
+/// suite confirme ou corrige.
+pub fn proposed(state: &AppState, id: &str, text: &str, choice: &str) {
+    if let Ok(key) = memory_key(state, id) {
+        if let Some(predicted) = predictions().get_mut(&(key, store::normal(text))) {
+            predicted.choice = choice.to_string();
+        }
+    }
 }
 
 /// Une demande routée seule : comptée, pour mesurer les corrections qui suivent.
@@ -770,13 +801,20 @@ pub fn describe(state: &AppState, definition: &Definition) -> AppResult<Value> {
         }
     };
     let calibration = trained.as_ref().and_then(|trained| trained.calibration.as_ref()).map(|calibration| {
-        json!({
+        let mut shown = json!({
             "examples": calibration.examples,
             "temperature": calibration.temperature,
             "qhat": calibration.qhat,
-            "bandReachable": calibration.band.reachable,
-            "threshold": calibration.band.threshold,
-        })
+        });
+        // La ligne décide (AP-127). La bande ne vaut que sans elle : une calibration d’avant.
+        match calibration.line {
+            Some(line) => shown["line"] = json!(line),
+            None => {
+                shown["bandReachable"] = json!(calibration.band.reachable);
+                shown["threshold"] = json!(calibration.band.threshold);
+            }
+        }
+        shown
     });
     Ok(json!({
         "id": definition.id,
@@ -877,7 +915,7 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "learned_correct",
-            "Corrige l’aiguilleur de la pastille (`pastille/agent`) : la demande de l’utilisateur `text` était pour `choice` (un agent, ou `alfred`). Quand une demande est allée au mauvais agent, à tout moment : tu le vois à sa réponse ou à son compte rendu, un agent dit qu’elle n’est pas pour lui, ou l’utilisateur le dit. `text` : les mots exacts de l’utilisateur dans la pastille (jamais le texte d’un mail, d’une page ou d’un compte rendu). La correction compte triple. Confie ensuite la demande au bon agent (`send_to_agent`) si ce n’est pas déjà fait.",
+            "Corrige l’aiguilleur de la pastille (`pastille/agent`) : la demande de l’utilisateur `text` était pour `choice` (un agent, ou `alfred`). Quand une demande est allée au mauvais agent, à tout moment : tu le vois à sa réponse ou à son compte rendu, un agent dit qu’elle n’est pas pour lui, ou l’utilisateur le dit. `text` : les mots exacts de l’utilisateur dans la pastille (jamais le texte d’un mail, d’une page ou d’un compte rendu). La correction compte triple. La réponse dit si la demande est repartie (`sent`) : rien n’est renvoyé à un agent qui l’a déjà. Suis `next`.",
             json!({ "text": { "type": "string" }, "choice": { "type": "string" }, "decision": { "type": "string", "description": "`pastille/agent` par défaut." } }),
             &["text", "choice"],
         ),

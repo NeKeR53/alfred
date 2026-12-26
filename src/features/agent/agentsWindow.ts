@@ -255,6 +255,7 @@ const FORWARDED = new Set([
   "cancel",
   "stop",
   "stopTask",
+  "loadTasks",
   "taskOutput",
   "show",
   "answerApproval",

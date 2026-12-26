@@ -2,7 +2,9 @@
  * Une conversation en pleine page : barre d’outils, relevé, question de l’agent et saisie (`ChatPage` de socle-ui).
  * Partagée par la page Agent et par les pages agent des modules.
  */
-import { type ReactNode, useRef, useState } from "react";
+
+import { Square } from "lucide-react";
+import { lazy, type ReactNode, Suspense, useRef, useState } from "react";
 import {
   type Action,
   Alert,
@@ -27,6 +29,7 @@ import { backgroundWorkOf } from "./backgroundWork";
 import { Composer, ComposerNotices, ConversationOptions } from "./Composer";
 import { PROVIDER_LABEL } from "./harness";
 import { type Conversation, type ConversationHeader, type ConversationRuntime, MAX_TITLE_LENGTH } from "./model";
+import { closeWork, openWork, useShownWork, workContext, workDraftKey } from "./openedWork";
 import { modelChoiceLabel, useHarnessCatalog } from "./panel/agentPreferences";
 import { livePlan } from "./panel/PlanSteps";
 import { useRunningPassages } from "./passages";
@@ -35,6 +38,9 @@ import { useStopRunning } from "./stopRunning";
 import { useAgents } from "./store";
 import { ConversationQuestion, Transcript } from "./Transcript";
 import { agentQuestion } from "./transcript/agentQuestions";
+import { useWorkAgent, WorkClock, WorkTitle } from "./WorkHeader";
+
+const WorkView = lazy(() => import("./WorkView"));
 
 const NO_WORK: ConversationHeader[] = [];
 const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
@@ -109,6 +115,10 @@ export function AgentChat({
   const threadAgent = conversation?.thread ? (conversation.agent ?? ALFRED_AGENT) : undefined;
   const work = useAgents(useShallow((state) => (threadAgent ? backgroundWorkOf(state.headers, threadAgent) : NO_WORK)));
   const passages = useRunningPassages(threadAgent, work, runtime.status === "idle" ? undefined : conversation?.id);
+  // Travail d’un sous-agent ouvert à la place du fil (AP-142).
+  const task = useShownWork(conversation?.id, shown);
+  const stopTask = useAgents((state) => state.stopTask);
+  const workAgent = useWorkAgent(conversation);
   const stopRunning = useStopRunning(conversation, work, passages);
   // Le modèle ne s’affiche qu’au-dessus des messages : sans message ni modèle à nommer, la liste ne se lit pas.
   const { models } = useHarnessCatalog(
@@ -185,6 +195,17 @@ export function AgentChat({
     conversation && writable ? (
       <Composer
         conversation={conversation}
+        work={
+          task
+            ? {
+                draftKey: workDraftKey(conversation.id, task.taskId),
+                placeholder: t.agent.tasks.writeAbout(workAgent.name),
+                context: () => workContext(task),
+                onSent: closeWork,
+                onRefused: () => openWork(conversation.id, task.taskId),
+              }
+            : undefined
+        }
         responding={runtime.status !== "idle"}
         stopRunning={stopRunning}
         placeholder={placeholder}
@@ -202,7 +223,11 @@ export function AgentChat({
     conversation && writable ? <ConversationOptions conversation={conversation} responding={responding} /> : undefined;
   // Chargement, échec et conversation vide : l’emplacement vide du relevé de Socle.
   const transcript =
-    loading && !loadError ? (
+    task && conversation ? (
+      <Suspense fallback={<ChatTranscript empty={<Skeleton />} />}>
+        <WorkView key={task.taskId} conversation={conversation} task={task} />
+      </Suspense>
+    ) : loading && !loadError ? (
       <ChatTranscript
         empty={
           <SkeletonGroup label={t.agent.chat.loading}>
@@ -243,15 +268,31 @@ export function AgentChat({
       <ChatTranscript label={label === undefined ? undefined : t.agent.conversationOf(label)} empty={empty} />
     );
   const container = embedded === "container";
+  const bar = header || container;
+  const stopWork: Action[] =
+    conversation && task?.stoppable && task.status === "running"
+      ? [
+          {
+            id: "stop-work",
+            label: t.agent.tasks.stop,
+            icon: <Square size={13} fill="currentColor" />,
+            onPress: () =>
+              void stopTask(conversation.id, task.taskId).catch((error: unknown) =>
+                notify({ title: t.agent.list.taskNotStopped, description: errorMessage(error), tone: "error" }),
+              ),
+          },
+        ]
+      : [];
   return (
     <ChatPage
       rootRef={surface}
       layout={container ? "container" : "page"}
       actionsLabel={t.agent.theConversation}
       // Fenêtre principale : le nom et les actions sont dans la barre du haut ; dans un cadre, la barre est toujours là.
-      actions={header || container ? actions : undefined}
-      title={header || container ? titleEdit : undefined}
-      toolbar={header || container ? toolbar : undefined}
+      // Un travail ouvert a son en-tête, avec ou sans barre du haut.
+      actions={task ? stopWork : bar ? actions : undefined}
+      title={task && conversation ? <WorkTitle conversation={conversation} task={task} /> : bar ? titleEdit : undefined}
+      toolbar={task ? <WorkClock task={task} /> : bar ? toolbar : undefined}
       // Le dépôt de fichiers arrive par le système (Tauri) : la saisie le signale, la page montre le cadre.
       isDraggingFiles={dragging}
       alerts={notices}

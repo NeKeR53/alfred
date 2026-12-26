@@ -75,6 +75,8 @@ export type HarnessEvent =
   | ({ type: "task" } & AgentTask)
   /** Outil appelé par un sous-agent : il se montre dans sa tâche, jamais dans le fil. */
   | { type: "taskActivity"; taskId: string; activity: TaskActivity }
+  /** Texte d’un sous-agent, sans son analyse : il se montre dans sa tâche, jamais dans le fil (AP-142). */
+  | { type: "taskText"; taskId: string; itemId: string; content: string; replace?: boolean }
   /**
    * Jetons du tour (AP-17), tels que le harnais les rapporte : entrée (cache compris) et sortie. Seuls Claude Code et
    * Codex les envoient ; jamais estimés.

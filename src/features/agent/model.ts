@@ -12,10 +12,10 @@ import type {
   LaunchedModel,
   PlanStep,
   Provider,
-  TaskActivity,
 } from "./harness";
 import { type ComposerReference, type ComposerReferenceMention, referenceInstructions } from "./lib/composerReferences";
 import { VIEW_LINK } from "./lib/viewLinks";
+import type { TaskCourse } from "./taskCourse";
 
 export interface Attachment {
   path: string;
@@ -303,10 +303,10 @@ export interface ConversationRuntime {
   questions: AgentQuestion[];
   /** Messages écrits pendant une réponse : envoyés l’un après l’autre dès que l’agent a fini. Non enregistrés. */
   queued: QueuedMessage[];
-  /** Tâches de l’agent de la session (commandes de fond, sous-agents), en cours et finies. Non enregistrées. */
+  /** Tâches de l’agent : celles de la session, et les travaux de sous-agent relus du disque (`loadTasks`). */
   tasks?: Record<string, AgentTask>;
-  /** Outils appelés par chaque sous-agent de `tasks`, du plus ancien au plus récent. Non enregistrés. */
-  taskActivities?: Record<string, TaskActivity[]>;
+  /** Déroulé reçu de chaque sous-agent de `tasks` ; gardé sur le disque par le cœur, pas dans la conversation. */
+  courses?: Record<string, TaskCourse>;
   /**
    * Le plan a été posé pendant la réponse en cours : il se suit au-dessus de la saisie. Faux dès qu’un message part,
    * pour qu’un plan d’une réponse passée n’y revienne pas. Non enregistré.

@@ -127,6 +127,9 @@ pub struct Entry {
     /// La suite de l’échange avec celui qui la reçoit (AP-127).
     #[serde(default)]
     pub follows: bool,
+    /// Le poids du sujet en main a joué (AP-141) : `confidence` est la confiance après lui.
+    #[serde(default)]
+    pub subject_weight: bool,
     /// L’agent a dit que la demande n’était pas pour lui (`reroute`) ; pour un geste, l’utilisateur l’a repris.
     #[serde(default)]
     pub refused: bool,
@@ -163,6 +166,7 @@ impl Entry {
             same: None,
             gesture: None,
             follows: false,
+            subject_weight: false,
             refused: false,
             correction: None,
             by_tool: false,
@@ -507,6 +511,13 @@ mod tests {
         }
         assert_eq!((journal.entries.len(), journal.solo.count), (KEPT, (KEPT as u64 + 40) / 2));
         assert_eq!(journal.rate(), Rate { same: 45, of: VERIFIED }, "les 50 derniers");
+    }
+
+    #[test]
+    fn a_line_written_before_the_subject_weight_still_reads() {
+        let mut old = serde_json::to_value(Entry::new("a", 1, "a", Status::Doubt)).unwrap();
+        old.as_object_mut().unwrap().remove("subjectWeight");
+        assert!(!serde_json::from_value::<Entry>(old).unwrap().subject_weight);
     }
 
     #[test]

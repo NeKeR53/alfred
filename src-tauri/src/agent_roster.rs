@@ -1520,8 +1520,8 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "send_to_agent",
-            "Confie une mission à un agent, même courte : elle avance dans son fil, et son compte rendu revient ici comme un message. `agent` : l’agent du métier (`alfred agents` les liste). `mission` : l’objectif complet (il ne voit pas cette conversation). `key` : titre court montré à l’utilisateur (« Lire les mails »). Sans agent qui couvre la demande, un worker est un sous-agent de ton harnais, lancé ici ; le travail sur un module secret (erreur `module-model`) passe par `alfred delegate` avec `module`. Termine ton tour ensuite.",
-            json!({ "mission": { "type": "string" }, "agent": { "type": "string" }, "key": { "type": "string" } }),
+            "Confie une mission à un agent, même courte : elle avance dans son fil, et son compte rendu revient ici comme un message. `agent` : l’agent du métier (`alfred agents` les liste). `mission` : l’objectif complet (il ne voit pas cette conversation). `key` : titre court montré à l’utilisateur (« Lire les mails »). Sans agent qui couvre la demande, un worker est un sous-agent de ton harnais, lancé ici ; le travail sur un module secret (erreur `module-model`) passe par `alfred delegate` avec `module`. `request` : facultatif, pour une demande de la pastille : son identifiant, donné par la consigne « Aiguilleur ». Termine ton tour ensuite.",
+            json!({ "mission": { "type": "string" }, "agent": { "type": "string" }, "key": { "type": "string" }, "request": { "type": "string" } }),
             &["mission", "agent"],
         ),
         tool(
@@ -1628,7 +1628,8 @@ pub(crate) fn send_to_agent(state: &AppState, conversation: &str, args: &Value) 
         .map(|key| key.trim().to_string())
         .filter(|key| !key.is_empty())
         .unwrap_or_else(|| format!("{} · {}", agent.definition.name, crate::hex::encode(&rand::random::<[u8; 2]>())));
-    let task = json!({ "tasks": [{ "key": key, "goal": mission, "agent": target }] });
+    // La demande de la pastille confiée (AP-141) : elle traverse la délégation telle quelle, sans jamais faire échouer.
+    let task = json!({ "tasks": [{ "key": key, "goal": mission, "agent": target }], "request": args.get("request") });
     // Un passage ou un délégué attend ses tâches dans son tour : la suite de la délégation le lui dit.
     let passage = crate::agent_tools::plain_passage_of(state, conversation)
         || crate::agents::delegation::is_delegate_conversation(state, conversation);

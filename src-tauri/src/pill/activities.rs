@@ -730,6 +730,12 @@ fn start_core(state: &AppState, new: New) -> Option<String> {
     }
 }
 
+/// Le registre est commun aux tests et borné ([`MAX_TOTAL`]) : un test qui confie des missions retire la sienne.
+#[cfg(test)]
+pub(crate) fn forget_delegation(coordinator: &str) {
+    registry().end_where(|activity| activity.owner == Owner::Delegation(coordinator.to_string()));
+}
+
 fn end_owner(state: &AppState, owner: &Owner) {
     if registry().end_where(|activity| activity.owner == *owner) > 0 {
         changed(state);
