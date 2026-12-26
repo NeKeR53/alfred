@@ -226,6 +226,7 @@ export function useMemoryRubric(): RubricView {
       label: agent?.name ?? source.name,
       icon: agent ? <AgentLogoIcon id={id} icon={agent.icon} iconUrl={agent.iconUrl} size={16} /> : listIcon(Bot),
       ...(agent?.hue ? { hue: agent.hue } : {}),
+      isAgent: true,
     };
   });
   const nameOf = (id: string) => tiles.find((tile) => tile.id === id)?.label ?? id;

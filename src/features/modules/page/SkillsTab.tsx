@@ -486,6 +486,7 @@ export function useSpaceSkillsView(): RubricView {
         label: agent.name,
         icon: <AgentLogoIcon id={agent.id} icon={agent.icon} iconUrl={agent.iconUrl} size={14} />,
         ...(agent.hue ? { hue: agent.hue } : {}),
+        isAgent: true,
       })),
   ];
   const rowOf = (row: SkillRow): Setting => ({

@@ -66,6 +66,7 @@ export function useRosterRubric(): { actions: Action[]; section: SettingsSection
         detail: agent.error ? `${s.unreadable} : ${agent.error}` : agent.mission,
         icon: <AgentLogoIcon id={agent.id} icon={agent.icon} iconUrl={agent.iconUrl} size={22} />,
         ...(agent.hue ? { hue: agent.hue } : {}),
+        isAgent: true,
         // Alfred et Builder n’ont pas de fiche : leur tuile ouvre leur fil.
         onPress: () => (agent.builtIn ? void openThread(agent.id) : setEditing(agent)),
       }),
