@@ -52,6 +52,7 @@ pub mod meeting;
 mod promotion;
 mod news;
 pub(crate) mod opening;
+pub(crate) mod request;
 pub(crate) mod subject;
 mod triage;
 pub mod questions;
@@ -308,6 +309,8 @@ pub struct Pill {
     asked_aloud: HashSet<String>,
     /// Questions pas encore sorties en pop-up : il dicte, écrit ou lit au centre (AP-150).
     due: Vec<String>,
+    /// La grande vue s’est ouverte sans geste : elle ne prend pas le clavier (AP-150).
+    quiet_preview: bool,
     /// Questions rangées (AP-150) : × ou Échap, ou gardées d’avant le redémarrage. Comptées, elles se retrouvent dans
     /// l’icône et ne ressortent jamais seules.
     shelved: HashSet<String>,
@@ -1449,6 +1452,7 @@ impl Pill {
             return Err(AppError::new("Cet élément n’a rien à montrer."));
         }
         self.pages = None;
+        self.quiet_preview = false;
         self.preview = Some((question.to_string(), item.to_string()));
         if matches!(self.phase, Phase::Reply { .. } | Phase::Failed { .. }) {
             self.phase = Phase::Closed;
@@ -1858,19 +1862,19 @@ fn publish(state: &AppState, focus: bool) {
     static ORDER: Mutex<()> = Mutex::new(());
     let (view, kept, passing) = {
         let _order = ORDER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let (view, (pill_window, overlay), kept, passing) = {
+        let (view, (pill_window, overlay), kept, passing, quiet) = {
             let mut pill = pill();
             pill.follow_tale();
             pill.follow_opening();
             pill.pop_due();
             pill.settle_stack();
             pill.hover &= !pill.speaks() && !pill.stack.open && pill.agents == Agents::Closed;
-            (pill.view(&shortcut_text(&pill)), pill.windows(), pill.persisted(), pill.passing())
+            (pill.view(&shortcut_text(&pill)), pill.windows(), pill.persisted(), pill.passing(), pill.quiet_preview)
         };
         state.emit(STATE_EVENT, serde_json::to_value(&view).unwrap_or(Value::Null));
         // Alfred parle de lui-même : la notification posée dans son coin passe avant lui. Une pop-up n’attend pas (AP-150).
         let unasked = matches!(view.phase, Phase::Report { .. }) && view.stack.is_none();
-        show_windows(windows::Change { shown: Some((pill_window, overlay)), focus, patient: unasked && !focus && !stage::shown() });
+        show_windows(windows::Change { shown: Some((pill_window, overlay)), focus, patient: unasked && !focus && !stage::shown(), quiet });
         (view, kept, passing)
     };
     refresh_icon();
@@ -3315,7 +3319,13 @@ pub async fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResul
     // Rien ne couvre l’écran sans un geste de l’utilisateur, même pour répondre à sa demande : il est peut-être en cours de
     // quelque chose (AP-125). Le contenu s’annonce ; un clic, une touche ou « ouvre » le montre en grand.
     if shows && !question.awaits() {
+        // Il vient de demander à le voir : la grande vue s’ouvre, sans lui prendre le clavier (AP-150).
+        let direct = passage.is_none() && request::take(state, conversation) && news::may_come().await;
         let shown = tell::show(state, conversation, &agent_id, passage.as_deref(), question);
+        if direct && pill().open_asked(&shown) {
+            publish(state, false);
+            return Ok(told(json!({ "asked": shown, "shown": true, "opened": true, "next": "Ouvert en grand devant l’utilisateur, qui venait de le demander. Rien à attendre, ne le recopie pas : une phrase suffit." })));
+        }
         return Ok(told(json!({ "asked": shown, "shown": true, "announced": true, "opened": false, "next": "Annoncé : l’utilisateur a une notification et ouvre le contenu en grand quand il veut. Ne dis pas qu’il est ouvert. Rien à attendre, ne le recopie pas : une phrase suffit." })));
     }
     let waiting = pill().enqueue(question)?;

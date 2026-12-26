@@ -382,7 +382,20 @@ impl Pill {
         self.agents = super::Agents::Closed;
         self.last_content = None;
         self.pages = None;
+        self.quiet_preview = false;
         self.preview = Some((id, first));
+    }
+
+    /// Le contenu `id`, qu’il vient de demander, s’ouvre de lui-même, sans prendre le clavier (AP-150). `false` : il dicte,
+    /// écrit, écoute une réunion ou lit déjà au centre ; le contenu reste annoncé.
+    pub(super) fn open_asked(&mut self, id: &str) -> bool {
+        if self.transcribing || self.is_taken() || self.meeting.is_some() || self.preview.is_some() {
+            return false;
+        }
+        let Some(question) = self.contents.iter().find(|known| known.question.id == id).map(|known| known.question.clone()) else { return false };
+        self.open_content(question);
+        self.quiet_preview = self.preview.is_some();
+        self.quiet_preview
     }
 
     /// L’annonce dont ces mots demandent le contenu (« montre », « ouvre le mail de Paul ») : la plus récente qu’ils
@@ -507,6 +520,11 @@ fn asks_for(text: &str, described: &str) -> bool {
 /// Débuts de demande à voir, sans accents.
 const ASKS_TO_SEE: &[&str] = &["montre", "montrez", "affiche", "affichez", "ouvre", "ouvrez", "lis", "lisez", "show", "display", "zeig", "zeige", "muestra", "muestrame", "mostra", "mostrami"];
 
+/// Des mots qui demandent à voir.
+pub(super) fn asks_to_see(said: &str) -> bool {
+    consent::plain(said).iter().any(|word| ASKS_TO_SEE.contains(&word.as_str()))
+}
+
 /// « Montre-moi ce mail », écrit ou confié à un agent : le message dit comment le lui montrer (AP-113). Il part du cœur,
 /// donc pareil pour Claude Code, Codex et OpenCode, même dans un fil commencé avant cette règle.
 pub fn with_hint(text: String) -> String {
@@ -515,7 +533,7 @@ pub fn with_hint(text: String) -> String {
     if text.starts_with('/') || said.chars().count() > 1_000 || text.contains("<contexte titre=\"Pastille\">") {
         return text;
     }
-    if !consent::plain(said).iter().any(|word| ASKS_TO_SEE.contains(&word.as_str())) {
+    if !asks_to_see(said) {
         return text;
     }
     format!("{text}\n\n<contexte titre=\"Montrer\">\n{HINT}\n</contexte>")
@@ -679,6 +697,23 @@ mod tests {
             pill.phase = Phase::Closed;
             assert_eq!(pill.news().len() + pill.queue.len(), cards, "{text}");
         }
+    }
+
+    /// Demandé à l’instant, il s’ouvre seul et sans clavier ; occupé, il reste annoncé (AP-150).
+    #[test]
+    fn a_requested_content_opens_alone_without_the_keyboard() {
+        let mut pill = Pill::default();
+        let id = news(&mut pill, "Mail de Paul");
+        pill.start_listening();
+        assert!(!pill.open_asked(&id), "il dicte : annoncé seulement");
+        pill.step_back();
+        assert!(pill.open_asked(&id));
+        assert!(pill.preview.is_some() && pill.quiet_preview && pill.windows().1);
+        // Un geste, lui, prend le clavier.
+        pill.close_preview();
+        pill.open_content(pill.contents[0].question.clone());
+        assert!(!pill.quiet_preview);
+        assert!(!pill.open_asked(&id), "il lit déjà au centre");
     }
 
     #[test]

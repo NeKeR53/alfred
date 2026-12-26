@@ -38,16 +38,19 @@ pub struct Change {
     pub focus: bool,
     /// Alfred parle de lui-même : il attend que la notification posée dans son coin parte.
     pub patient: bool,
+    /// Le calque s’ouvre sans geste : il ne prend pas le clavier (AP-150).
+    pub quiet: bool,
 }
 
 impl Change {
-    pub const NONE: Change = Change { shown: None, focus: false, patient: false };
+    pub const NONE: Change = Change { shown: None, focus: false, patient: false, quiet: false };
 
     pub fn merge(&mut self, newer: Change) {
         if let Some(shown) = newer.shown {
             // La demande de clavier d’une pastille refermée depuis ne vaut plus.
             self.focus = shown.0 && (self.focus || newer.focus);
             self.patient = newer.patient;
+            self.quiet = newer.quiet;
             self.shown = Some(shown);
         }
     }
@@ -62,7 +65,7 @@ impl Change {
 pub async fn apply(app: &AppHandle, change: Change) {
     let Some((pill, overlay)) = change.shown else { return };
     if overlay {
-        show_overlay(app);
+        show_overlay(app, change.quiet);
     } else {
         close_overlay(app).await;
     }
@@ -506,6 +509,7 @@ unsafe extern "C" {
     fn alfred_follow_pointer(window: *mut std::ffi::c_void);
     fn alfred_take_keyboard(window: *mut std::ffi::c_void);
     fn alfred_release_keyboard(window: *mut std::ffi::c_void);
+    fn alfred_show_quietly(window: *mut std::ffi::c_void);
 }
 
 /// Un appel d’AppKit sur la fenêtre, sur le fil principal (`mac_bar.m`).
@@ -521,7 +525,7 @@ fn on_panel(window: &tauri::WebviewWindow, act: impl FnOnce(*mut std::ffi::c_voi
 
 /// Ouvre le calque plein écran sur l’écran actif. Déjà ouvert, il ne reprend pas le clavier : l’utilisateur écrit
 /// peut-être dans la pastille.
-pub fn show_overlay(app: &AppHandle) {
+pub fn show_overlay(app: &AppHandle, quiet: bool) {
     if app.get_webview_window(OVERLAY).is_some() {
         return;
     }
@@ -532,7 +536,9 @@ pub fn show_overlay(app: &AppHandle) {
         let (at, size) = (monitor.position().to_logical::<f64>(scale), monitor.size().to_logical::<f64>(scale));
         ((at.x, at.y), (size.width, size.height))
     });
-    match build(app, &overlay_spec(), screen.map(|(at, _)| at), screen.map(|(_, size)| size)) {
+    // Ouvert sans geste, il naît sans le focus (Windows) ; un clic dedans le lui donne.
+    let spec = Spec { focused: !quiet, ..overlay_spec() };
+    match build(app, &spec, screen.map(|(at, _)| at), screen.map(|(_, size)| size)) {
         Ok(window) => {
             crate::webview::harden(&window);
             float(&window, &overlay_spec(), Some(OVERLAY_LEVEL));
@@ -548,7 +554,11 @@ pub fn show_overlay(app: &AppHandle) {
             }
             veil::mark("fenêtre créée");
             // Transparente et vide, elle ne se voit pas encore.
-            show_focused(&window);
+            if quiet {
+                show_quietly(&window);
+            } else {
+                show_focused(&window);
+            }
             veil::mark("fenêtre montrée");
             let app = app.clone();
             super::background(async move { veil::watch(&app).await });
@@ -571,6 +581,22 @@ fn show_focused(window: &tauri::WebviewWindow) {
     }
 }
 
+/// Montre la fenêtre devant, sans toucher au clavier : il continue d’écrire dans son application.
+fn show_quietly(window: &tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    on_panel(window, |handle| unsafe { alfred_show_quietly(handle) });
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
+        if let Ok(handle) = window.hwnd() {
+            // SAFETY : la poignée vient de la fenêtre qui vient d’être créée.
+            unsafe { ShowWindow(handle.0 as _, SW_SHOWNOACTIVATE) };
+        }
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let _ = window.show();
+}
+
 /// Une fenêtre d’Alfred a-t-elle le focus ? Sinon, l’utilisateur est ailleurs : la pastille double les cartes
 /// d’accord (AP-5).
 pub fn alfred_focused(app: &AppHandle) -> bool {
@@ -588,10 +614,10 @@ mod tests {
     fn the_last_window_request_wins() {
         let mut wanted = Change::default();
         assert!(wanted.is_empty());
-        wanted.merge(Change { shown: Some((true, false)), focus: true, patient: false });
+        wanted.merge(Change { shown: Some((true, false)), focus: true, patient: false, quiet: false });
         // Un état redit sans focus ne retire pas le clavier demandé.
         wanted.merge(Change { shown: Some((true, true)), ..Change::default() });
-        assert_eq!(wanted, Change { shown: Some((true, true)), focus: true, patient: false });
+        assert_eq!(wanted, Change { shown: Some((true, true)), focus: true, patient: false, quiet: false });
         wanted.merge(Change { shown: Some((false, false)), ..Change::default() });
         assert_eq!((wanted.shown, wanted.focus), (Some((false, false)), false));
     }
