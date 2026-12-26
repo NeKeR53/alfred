@@ -47,7 +47,7 @@ import {
   referenceDisplayName,
   trimComposerReferences,
 } from "./lib/composerReferences";
-import type { Conversation, UserMessage } from "./model";
+import type { Conversation, PastedContext, UserMessage } from "./model";
 import { applyModuleAgent } from "./moduleAgent";
 import { rememberPageChoice } from "./pageChoices";
 import { AgentChoice } from "./panel/AgentChoice";
@@ -330,7 +330,21 @@ function samePlaces(references: readonly ComposerReferenceMention[], mentions: r
  * brouillon gardé par conversation. Entrée envoie, Maj+Entrée va à la ligne ; pendant une réponse, ⌘/Ctrl+Entrée met
  * en file et Échap arrête l’agent.
  */
+/** La saisie écrit à l’agent à propos d’un travail ouvert au centre (AP-142). */
+export interface WorkTarget {
+  /** Brouillon propre au travail : celui du fil est gardé. */
+  draftKey: string;
+  placeholder: string;
+  /** Ce que l’agent apprend du travail, joint au message. */
+  context: () => PastedContext;
+  /** Le message part : la page revient au fil. */
+  onSent: () => void;
+  /** Envoi refusé : la page rouvre le travail, le texte dans la saisie. */
+  onRefused: () => void;
+}
+
 export function Composer({
+  work,
   conversation,
   responding,
   stopRunning,
@@ -347,6 +361,7 @@ export function Composer({
   placeholder?: string;
   /** Saisie placée dans une page : elle ne prend pas le focus quand elle s’affiche. */
   quiet?: boolean;
+  work?: WorkTarget;
   /** Zone qui reçoit les fichiers déposés ; absente, toute la fenêtre. */
   dropWithin?: () => HTMLElement | null;
   /** Fichiers survolés : la page couvre sa zone de dépôt, comme celle de OneApp. */
@@ -362,9 +377,10 @@ export function Composer({
   const conversationId = conversation.id;
   const spaceDir = useShell((state) => state.snapshot?.path ?? "");
   const cwd = conversation.cwd || spaceDir;
-  const draft = useComposerDrafts((state) => state.drafts[conversationId] ?? blankDraft);
+  const draftId = work?.draftKey ?? conversationId;
+  const draft = useComposerDrafts((state) => state.drafts[draftId] ?? blankDraft);
   const { update, patch, clear, read } = draftActions();
-  const locked = useComposerLocked(conversationId, agentsReady);
+  const locked = useComposerLocked(draftId, agentsReady);
   // Le dépôt prévient toujours le dernier `onDraggingChange` reçu, sans rebrancher l’écoute.
   const setDragging = useEffectEvent((next: boolean) => onDraggingChange?.(next));
   const [pendingAttachments, setPendingAttachments] = useState(0);
@@ -400,7 +416,7 @@ export function Composer({
   }
   /** Références du brouillon pour les pastilles de la saisie : celles déjà connues gardent leur chemin. */
   const fromMentions = (mentions: readonly MentionReference[]): ComposerReferenceMention[] => {
-    const known = new Map(read(conversationId).references.map((reference) => [reference.id, reference]));
+    const known = new Map(read(draftId).references.map((reference) => [reference.id, reference]));
     return mentions.flatMap((mention) => {
       const reference = known.get(mention.key) ?? catalog.current.get(mention.id);
       return reference
@@ -420,7 +436,7 @@ export function Composer({
   const type = (text: string, mentions: MentionReference[]) => {
     flushSync(() => setLive({ text, mentions }));
     const references = fromMentions(mentions);
-    startTransition(() => patch(conversationId, { text, references }));
+    startTransition(() => patch(draftId, { text, references }));
   };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: focus voulu au changement de conversation.
@@ -438,14 +454,14 @@ export function Composer({
     void prepareAttachments(missing).then((prepared) => {
       const previews = new Map(prepared.flatMap((item) => (item.preview ? [[item.path, item.preview]] : [])));
       if (!previews.size) return;
-      update(conversationId, (current) => ({
+      update(draftId, (current) => ({
         ...current,
         attachments: current.attachments.map((item) =>
           previews.has(item.path) ? { ...item, preview: previews.get(item.path) } : item,
         ),
       }));
     });
-  }, [draft.attachments, conversationId, update]);
+  }, [draft.attachments, draftId, update]);
 
   // « Citer dans la réponse » ajoute le passage en citation Markdown à la fin de la saisie, puis lui rend le focus.
   useEffect(() => {
@@ -458,7 +474,7 @@ export function Composer({
         .split("\n")
         .map((line) => `> ${line}`)
         .join("\n")}\n\n`;
-      update(conversationId, (current) => {
+      update(draftId, (current) => {
         const before = current.text.replace(/\s*$/, "");
         return { ...current, text: before ? `${before}\n\n${block}` : block };
       });
@@ -466,11 +482,11 @@ export function Composer({
     };
     window.addEventListener(QUOTE_EVENT, quote);
     return () => window.removeEventListener(QUOTE_EVENT, quote);
-  }, [conversationId, update]);
+  }, [conversationId, draftId, update]);
 
   /** Prépare des pièces jointes (copie, vignettes) ; l’envoi attend qu’elles soient prêtes. */
   const attach = (prepare: () => Promise<PreparedAttachment[]>) => {
-    const target = conversationId;
+    const target = draftId;
     setPendingAttachments((count) => count + 1);
     void prepare()
       .then((files) =>
@@ -534,7 +550,7 @@ export function Composer({
   const cardSkills = rosterStore.useStore((state) =>
     scopedAgent ? state.data?.agents.find(({ id }) => id === scopedAgent)?.skills.join(",") : undefined,
   );
-  const offer = [conversationId, scopedAgent, cardSkills].join("\n");
+  const offer = [draftId, scopedAgent, cardSkills].join("\n");
   const label = useConversationLabel(conversation) ?? conversation.title;
   const triggers: MentionTrigger[] = TRIGGERS.map(({ char, kind }) => ({
     char,
@@ -563,7 +579,7 @@ export function Composer({
   const shownPastes = draft.pastes.filter((paste) => !paste.hidden);
   const pieces = draft.attachments.length + shownPastes.length;
   // Comme dans OneApp : après une erreur ou une interruption, envoyer sans rien écrire relance le dernier message.
-  const canResume = !responding && (lastStatus === "error" || lastStatus === "cancelled");
+  const canResume = !work && !responding && (lastStatus === "error" || lastStatus === "cancelled");
 
   /**
    * Envoie la saisie (texte et pastilles lus dans le champ, pièces jointes dans le brouillon) ; une dictée y ajoute sa
@@ -571,7 +587,7 @@ export function Composer({
    */
   const submit = async (typed?: { text: string; mentions: MentionReference[] }, dictated?: string, queue = false) => {
     if (locked || attaching || sending.current || (typed && sent.current === live)) return;
-    const current = read(conversationId);
+    const current = read(draftId);
     const text = typed ? typed.text : current.text;
     const references = typed ? fromMentions(typed.mentions) : current.references;
     if (!dictated && !text.trim() && !current.attachments.length && !current.pastes.length) return;
@@ -580,7 +596,7 @@ export function Composer({
       text: full.trim(),
       attachments: current.attachments.map(({ preview: _preview, ...attachment }) => attachment),
       // Dictée : l’agent apprend qu’il doit donner sa phrase à dire (AP-11).
-      contexts: dictated ? [...current.pastes, spokenContext()] : current.pastes,
+      contexts: [...current.pastes, ...(dictated ? [spokenContext()] : []), ...(work ? [work.context()] : [])],
       ...(references.length ? { references: trimComposerReferences(full, references) } : {}),
       ...(dictated ? { spoken: true } : {}),
     };
@@ -589,8 +605,13 @@ export function Composer({
     sent.current = live;
     const delivery = withFinally(
       () => {
-        clear(conversationId);
-        return sendUserWords(conversationId, message.text, () => send(conversationId, message, { now: !queue }));
+        clear(draftId);
+        const deliver = () =>
+          sendUserWords(conversationId, message.text, () => send(conversationId, message, { now: !queue }));
+        if (!work) return deliver();
+        // Le fil revient avant l’envoi : il défile alors jusqu’au message.
+        work.onSent();
+        return new Promise((resolve) => requestAnimationFrame(resolve)).then(deliver);
       },
       () => {
         sending.current = false;
@@ -600,19 +621,21 @@ export function Composer({
     try {
       await delivery;
     } catch (error) {
-      update(conversationId, (now) => mergeIntoDraft({ ...current, text, references }, now));
+      work?.onRefused();
+      update(draftId, (now) => mergeIntoDraft({ ...current, text, references }, now));
       failure(messages().agent.transcript.notSent, error);
     }
   };
 
   const removePaste = (id: string) =>
-    patch(conversationId, { pastes: numberPastes(draft.pastes.filter((item) => item.id !== id)) });
+    patch(draftId, { pastes: numberPastes(draft.pastes.filter((item) => item.id !== id)) });
   const removeAttachment = (path: string) =>
-    patch(conversationId, { attachments: draft.attachments.filter((item) => item.path !== path) });
+    patch(draftId, { attachments: draft.attachments.filter((item) => item.path !== path) });
   const dictating =
     dictation === "listening" ? partial || c.listening : dictation === "transcribing" ? c.transcribing : undefined;
 
-  const restingPlaceholder = dictating ?? (conversation.turns.length ? c.reply : (placeholder ?? c.placeholder));
+  const restingPlaceholder =
+    dictating ?? work?.placeholder ?? (conversation.turns.length ? c.reply : (placeholder ?? c.placeholder));
 
   return (
     <ChatComposer
@@ -625,9 +648,10 @@ export function Composer({
       onSubmit={(text, mode, mentions) => void submit({ text, mentions }, undefined, mode === "queue")}
       placeholder={restingPlaceholder}
       // Un travail de fond ne retient pas les messages : l’invite reste celle du repos.
-      runningPlaceholder={responding ? dictating : restingPlaceholder}
+      runningPlaceholder={responding && !work ? dictating : restingPlaceholder}
       triggers={triggers}
-      isRunning={responding || stopRunning !== undefined}
+      // Depuis un travail, la saisie n’arrête pas la réponse de l’agent : l’en-tête arrête le travail.
+      isRunning={!work && (responding || stopRunning !== undefined)}
       onStop={() =>
         void (responding || !stopRunning ? stop(conversationId) : stopRunning()).catch((error) =>
           failure(messages().agent.list.delegatesNotStopped, error),
@@ -640,7 +664,7 @@ export function Composer({
       hasAttachments={pieces > 0}
       onAddFiles={(files) => attach(() => saveBlobs(conversationId, files.slice(0, MAX_ATTACHMENTS)))}
       onPasteLongText={(pasted) =>
-        update(conversationId, (previous) => ({
+        update(draftId, (previous) => ({
           ...previous,
           pastes: [
             ...previous.pastes,

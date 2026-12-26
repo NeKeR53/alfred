@@ -14,6 +14,7 @@ mod own_folders;
 mod pool;
 mod process;
 pub mod session;
+pub(crate) mod task_course;
 mod task_output;
 pub mod unattended;
 pub mod watches;

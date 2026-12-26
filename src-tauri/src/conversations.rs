@@ -320,13 +320,17 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         }),
         "conversations.get" => crate::blocking::run(|| {
             let id: String = arg(args, "id")?;
-            let db = db(state)?;
-            let text: Option<String> =
-                db.query_row("SELECT data FROM conversations WHERE id = ?1", params![id], |row| row.get(0)).optional()?;
+            let text: Option<String> = db(state)?
+                .query_row("SELECT data FROM conversations WHERE id = ?1", params![id], |row| row.get(0))
+                .optional()?;
             // Absente : `null`. Illisible : une erreur, sinon la coquille la croirait vide et l’écraserait.
             match text {
-                Some(text) => serde_json::from_str(&text)
-                    .map_err(|error| AppError::new(format!("Cette conversation est illisible : {error}"))),
+                Some(text) => {
+                    let mut conversation: Value = serde_json::from_str(&text)
+                        .map_err(|error| AppError::new(format!("Cette conversation est illisible : {error}")))?;
+                    crate::agents::task_course::join(state, &id, &mut conversation);
+                    Ok(conversation)
+                }
                 None => Ok(Value::Null),
             }
         }),
@@ -362,6 +366,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 db.execute("DELETE FROM conversations WHERE id = ?1", params![id])?;
                 crate::mockup_gate::forget(&db, &id)?;
             }
+            crate::agents::task_course::forget(state, &id)?;
             if let Ok(dir) = exchange_path(state, &id) {
                 crate::best_effort::remove_dir_all(&dir);
             }

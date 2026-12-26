@@ -679,6 +679,49 @@ mod tests {
         assert_eq!(ANIMATION.load(Ordering::SeqCst), 2, "NSWindowAnimationBehaviorNone");
     }
 
+    /// macOS : fermer une carte ouvrait la grande fenêtre. Le style non activant posé après la création ne suffit pas : le
+    /// système doit l’apprendre par `_setPreventsActivation:`. Un faux panneau note l’appel : un vrai ne se crée que sur
+    /// le fil principal.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_click_on_a_floating_panel_never_activates_alfred() {
+        use objc2::runtime::{AnyObject, Bool, ClassBuilder, Sel};
+        use objc2::{class, msg_send, sel};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static PREVENTED: AtomicBool = AtomicBool::new(false);
+        extern "C-unwind" fn prevents(_: &AnyObject, _: Sel, value: Bool) {
+            PREVENTED.store(value.as_bool(), Ordering::SeqCst);
+        }
+        extern "C-unwind" fn read(_: &AnyObject, _: Sel) -> usize {
+            0
+        }
+        extern "C-unwind" fn write(_: &AnyObject, _: Sel, _: usize) {}
+        extern "C-unwind" fn hides(_: &AnyObject, _: Sel, _: Bool) {}
+        // Le vrai panneau d’AppKit connaît l’appel : s’il disparaît d’un macOS, cet essai le dit.
+        let known: bool = unsafe { msg_send![class!(NSPanel), instancesRespondToSelector: sel!(_setPreventsActivation:)] };
+        assert!(known, "AppKit n’a plus _setPreventsActivation:");
+        let mut builder = ClassBuilder::new(c"AlfredTestPanel", class!(NSPanel)).unwrap();
+        // SAFETY : les signatures sont celles de `NSPanel`.
+        unsafe {
+            builder.add_method(sel!(_setPreventsActivation:), prevents as extern "C-unwind" fn(_, _, _));
+            for name in [sel!(styleMask), sel!(collectionBehavior)] {
+                builder.add_method(name, read as extern "C-unwind" fn(_, _) -> _);
+            }
+            for name in [sel!(setStyleMask:), sel!(setCollectionBehavior:), sel!(setAnimationBehavior:), sel!(setLevel:)] {
+                builder.add_method(name, write as extern "C-unwind" fn(_, _, _));
+            }
+            builder.add_method(sel!(setHidesOnDeactivate:), hides as extern "C-unwind" fn(_, _, _));
+        }
+        let class = builder.register();
+        // SAFETY : allouée sans `init`, aucune fenêtre ne s’ouvre ; l’objet répond à tous les messages envoyés.
+        let done = unsafe {
+            let window: *mut AnyObject = msg_send![class, alloc];
+            set_floating(window.cast(), true, Some(PILL_LEVEL))
+        };
+        assert_eq!(done, Ok(true));
+        assert!(PREVENTED.load(Ordering::SeqCst), "un clic sur la pastille activerait Alfred");
+    }
+
     /// Comme les fenêtres de page : les arguments de WebView2 de la fenêtre principale (GPU, WebRTC), dans les deux
     /// configurations.
     #[test]

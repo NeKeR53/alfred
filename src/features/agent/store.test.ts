@@ -2273,9 +2273,17 @@ describe("lot 3 · enregistrement et chargement", () => {
       taskId: "a1",
       activity: { ...tool, detail: undefined, content: "ok", status: "completed" },
     });
-    expect(runtime(id)?.taskActivities?.a1).toEqual([
-      { ...tool, actions: undefined, content: "ok", status: "completed" },
+    expect(runtime(id)?.courses?.a1?.items).toEqual([
+      { ...tool, type: "activity", actions: undefined, content: "ok", status: "completed" },
     ]);
+    // Son texte, arrivé par morceaux, se range à sa place parmi ses outils, puis le texte entier le remplace.
+    live.emit({ type: "taskText", taskId: "a1", itemId: "x1", content: "J’ai " });
+    live.emit({ type: "taskText", taskId: "a1", itemId: "x1", content: "lu." });
+    const texts = () =>
+      runtime(id)?.courses?.a1?.items.map((item) => (item.type === "text" ? item.content : item.itemId));
+    await vi.waitFor(() => expect(texts()).toEqual(["t1", "J’ai lu."]));
+    live.emit({ type: "taskText", taskId: "a1", itemId: "x1", content: "J’ai tout lu.", replace: true });
+    expect(texts()).toEqual(["t1", "J’ai tout lu."]);
     expect(lastTurn(id).items).toEqual([]);
     live.emit({
       type: "task",

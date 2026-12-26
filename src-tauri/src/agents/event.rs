@@ -374,6 +374,17 @@ pub enum HarnessEvent {
         task_id: String,
         activity: Activity,
     },
+    /// Texte d’un sous-agent, sans son analyse : il se montre dans sa tâche, jamais dans le fil (AP-142).
+    TaskText {
+        #[serde(rename = "taskId")]
+        task_id: String,
+        #[serde(rename = "itemId")]
+        item_id: String,
+        content: String,
+        /// Texte complet : il remplace les fragments reçus ; absent, il s’ajoute.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        replace: Option<bool>,
+    },
     /// Résultat structuré d’un appel unique (réponse contrainte par un schéma).
     Structured {
         value: Value,
@@ -397,6 +408,10 @@ impl HarnessEvent {
 
     pub fn delta(item_id: impl Into<String>, content: impl Into<String>) -> Self {
         Self::ActivityDelta { item_id: item_id.into(), content: content.into() }
+    }
+
+    pub fn task_text(task_id: impl Into<String>, item_id: impl Into<String>, content: impl Into<String>, replace: bool) -> Self {
+        Self::TaskText { task_id: task_id.into(), item_id: item_id.into(), content: content.into(), replace: replace.then_some(true) }
     }
 
     pub fn delivery(client_id: impl Into<String>, state: DeliveryState) -> Self {

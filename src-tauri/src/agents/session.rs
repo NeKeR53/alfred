@@ -386,6 +386,9 @@ pub struct Sink {
     /// Réveillé à chaque retour au repos du harnais : `agents.cancel` s’en sert de confirmation.
     rest: Arc<tokio::sync::Notify>,
     handle: String,
+    /// Conversation de la session : les travaux de ses sous-agents sont gardés avec elle (AP-142). `None` pour un appel
+    /// unique.
+    conversation: Option<String>,
     /// Appels à `alfred plan`, dont seul le plan se montre.
     plan_calls: Arc<Mutex<PlanCalls>>,
     /// Ce que le cœur sait des commandes de skill de la session.
@@ -420,6 +423,9 @@ impl Sink {
             if self.plan_calls.lock().is_ok_and(|mut calls| !calls.shows(activity)) {
                 return;
             }
+        }
+        if let Some(conversation) = &self.conversation {
+            super::task_course::record(&self.state, conversation, &event);
         }
         let Ok(mut payload) = serde_json::to_value(&event) else {
             return;
@@ -1092,6 +1098,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
         output,
         rest: Default::default(),
         handle: handle.clone(),
+        conversation: options.conversation.clone().filter(|_| !options.one_shot),
         plan_calls: Default::default(),
         watch: crate::agent_outside::Watch::of(state, &options).map(Arc::new),
         workers: Default::default(),
@@ -1380,6 +1387,11 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "agents.cancel" => cancel(args).await,
         "agents.stopTask" => stop_task(args).await,
         "agents.taskOutput" => task_output(args).await,
+        // Travaux des sous-agents gardés (AP-142) : la liste sans déroulé, puis le déroulé d’un travail ouvert.
+        "agents.taskList" => crate::blocking::run(|| super::task_course::list(state, &arg::<String>(args, "conversation")?)),
+        "agents.taskCourse" => crate::blocking::run(|| {
+            super::task_course::course(state, &arg::<String>(args, "conversation")?, &arg::<String>(args, "taskId")?)
+        }),
         "agents.close" => close(state, args).await,
         "agents.models" => models(args).await,
         "agents.servers" => servers(args).await,

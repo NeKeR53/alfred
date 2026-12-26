@@ -74,20 +74,30 @@ export function shownTasks(tasks: readonly AgentTask[], now: number) {
  * Heure du panneau des tâches : elle avance chaque seconde tant qu’une commande en cours n’a pas encore atteint
  * `LONG_COMMAND_MS`, pour qu’elle apparaisse dès qu’elle dure. Les durées affichées avancent seules (`BackgroundTasks`).
  */
-export function useTaskClock(tasks: readonly AgentTask[]) {
+export function useSeconds(ticking: (now: number) => boolean) {
   // L’heure est un état, relevé à chaque seconde : lue pendant l’affichage, `Date.now()` y serait figée par React
-  // Compiler. Une commande arrivée depuis le dernier relevé compte comme en attente, et relance aussitôt les relevés.
+  // Compiler.
   const [now, setNow] = useState(() => Date.now());
-  const waiting = tasks.some(
-    (task) =>
-      task.status === "running" && !task.background && task.kind !== "agent" && now - task.startedAt < LONG_COMMAND_MS,
-  );
+  const live = ticking(now);
   useEffect(() => {
-    if (!waiting) return;
+    if (!live) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [waiting]);
+  }, [live]);
   return now;
+}
+
+export function useTaskClock(tasks: readonly AgentTask[]) {
+  // Une commande arrivée depuis le dernier relevé compte comme en attente, et relance aussitôt les relevés.
+  return useSeconds((now) =>
+    tasks.some(
+      (task) =>
+        task.status === "running" &&
+        !task.background &&
+        task.kind !== "agent" &&
+        now - task.startedAt < LONG_COMMAND_MS,
+    ),
+  );
 }
 
 /** Tâches finies listées : les plus récentes ; le compte les dit toutes. */

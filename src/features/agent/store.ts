@@ -41,7 +41,6 @@ import {
   noteLaunched,
   PROVIDER_LABEL,
   type Provider,
-  type TaskActivity,
   type TaskOutput,
   usableProvider,
 } from "./harness";
@@ -88,6 +87,7 @@ import { listedConversations } from "./pageOrigin";
 import { useAgentPreferences } from "./panel/agentPreferences";
 import { finishedPart, sameDisplay } from "./streamText";
 import { notifySystem } from "./systemNotification";
+import { addToCourse, type CourseItem } from "./taskCourse";
 import {
   freshSessionText,
   lastExchange,
@@ -124,24 +124,6 @@ function keepTasks(tasks: Record<string, AgentTask>): Record<string, AgentTask> 
   const finished = all.filter((task) => task.status !== "running").sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0));
   const kept = [...all.filter((task) => task.status === "running"), ...finished].slice(0, MAX_KEPT_TASKS);
   return Object.fromEntries(kept.map((task) => [task.taskId, task]));
-}
-
-/** Outils gardés par sous-agent : les plus récents. */
-export const MAX_TASK_ACTIVITIES = 100;
-
-/** Outil d’un sous-agent, ajouté ou mis à jour : le détail reçu au début reste si la suite ne le redonne pas. */
-function keepTaskActivity(known: readonly TaskActivity[], activity: TaskActivity): TaskActivity[] {
-  const previous = known.find((item) => item.itemId === activity.itemId);
-  const content = activity.content ?? previous?.content;
-  const next: TaskActivity = {
-    ...activity,
-    detail: activity.detail ?? previous?.detail,
-    actions: activity.actions ?? previous?.actions,
-    ...(content === undefined ? {} : { content: boundedActivityContent(content, activity.kind) }),
-  };
-  return previous
-    ? known.map((item) => (item === previous ? next : item))
-    : [...known, next].slice(-MAX_TASK_ACTIVITIES);
 }
 
 export interface NewConversation {
@@ -272,6 +254,8 @@ interface AgentState {
   stop: (id: string) => Promise<void>;
   /** Arrête une seule tâche de l’agent (commande de fond, sous-agent) ; rejette si le harnais ne sait pas le faire. */
   stopTask: (id: string, taskId: string) => Promise<void>;
+  /** Ajoute aux tâches de la conversation les travaux de sous-agent gardés sur le disque (AP-142). */
+  loadTasks: (id: string) => Promise<void>;
   /** Fin de la sortie d’une commande de fond, tant que la session de la conversation est ouverte. */
   taskOutput: (id: string, taskId: string, known?: number) => Promise<TaskOutput>;
   answerApproval: (id: string, approvalId: string, optionId: string) => Promise<void>;
@@ -697,8 +681,34 @@ export const useAgents = create<AgentState>((set, get) => {
     commit(pending);
   };
 
+  /** Déroulés reçus pas encore affichés, dans l’ordre : un texte qui arrive par morceaux se montre par lots. */
+  const courseParts: { id: string; taskId: string; item: CourseItem; append: boolean }[] = [];
+
+  const flushCourses = () => {
+    const parts = courseParts.splice(0);
+    for (const id of new Set(parts.map((part) => part.id)))
+      patchRuntime(id, (runtime) => {
+        const courses = { ...runtime.courses };
+        for (const part of parts)
+          if (part.id === id) courses[part.taskId] = addToCourse(courses[part.taskId], part.item, part.append);
+        return { ...runtime, courses };
+      });
+  };
+
+  const armStream = () => {
+    streamTimer = setTimeout(settleStream, STREAM_INTERVAL_MS);
+  };
+
+  const addCourse = (id: string, taskId: string, item: CourseItem, append = false) => {
+    courseParts.push({ id, taskId, item, append });
+    // Un morceau de texte attend le prochain lot du flux ; tout le reste se montre tout de suite.
+    if (append && !streamTimer) armStream();
+    if (!append) flushCourses();
+  };
+
   const settleStream = () => {
     streamTimer = undefined;
+    flushCourses();
     if (!pendingStream.size) return;
     const now = Date.now();
     const changed: Conversation[] = [];
@@ -712,7 +722,7 @@ export const useAgents = create<AgentState>((set, get) => {
       changed.push(part);
     }
     commit(changed);
-    streamTimer = setTimeout(settleStream, STREAM_INTERVAL_MS);
+    armStream();
   };
 
   const patchConversation = (
@@ -729,7 +739,7 @@ export const useAgents = create<AgentState>((set, get) => {
       pendingStream.delete(id);
       flushStream();
       commit([next]);
-      if (options.stream) streamTimer = setTimeout(settleStream, STREAM_INTERVAL_MS);
+      if (options.stream) armStream();
     }
     scheduleSave(id);
   };
@@ -1127,6 +1137,37 @@ export const useAgents = create<AgentState>((set, get) => {
       ),
     }));
   };
+
+  /** Ajoute aux tâches de la conversation les travaux gardés sur le disque (AP-142). La session fait foi. */
+  const restoreTasks = (id: string, saved: readonly AgentTask[]) =>
+    patchRuntime(id, (runtime) => {
+      const tasks = { ...runtime.tasks };
+      // Une tâche gardée « en cours » que la session ne connaît pas est partie avec la sienne.
+      for (const task of saved)
+        tasks[task.taskId] ??=
+          task.status === "running"
+            ? { ...task, status: "stopped", stoppable: false, endedAt: task.endedAt ?? task.startedAt }
+            : task;
+      return { ...runtime, tasks: keepTasks(tasks) };
+    });
+
+  const tasksUnread = (id: string, description: string) =>
+    notify({
+      title: messages().agent.tasks.pastUnreadable,
+      description,
+      tone: "error",
+      action: {
+        label: messages().common.retry,
+        run: () =>
+          void get()
+            .loadTasks(id)
+            ?.catch((error: unknown) => tasksUnread(id, errorMessage(error))),
+      },
+      dedupeKey: `travaux:${id}`,
+    });
+
+  /** Relectures des travaux gardés, une à la fois par conversation. */
+  const taskLoads = new Map<string, Promise<void>>();
 
   /** Sessions en cours de fermeture : la suivante de la même conversation attend que le CLI soit arrêté. */
   const closings = new Map<string, Promise<void>>();
@@ -1648,22 +1689,20 @@ export const useAgents = create<AgentState>((set, get) => {
         return;
       case "task": {
         const { type: _type, ...task } = event;
+        flushCourses();
         patchRuntime(id, (runtime) => {
           const tasks = keepTasks({ ...runtime.tasks, [task.taskId]: task });
-          const activities = Object.entries(runtime.taskActivities ?? {}).filter(([key]) => tasks[key]);
-          return { ...runtime, tasks, taskActivities: Object.fromEntries(activities) };
+          const courses = Object.entries(runtime.courses ?? {}).filter(([key]) => tasks[key]);
+          return { ...runtime, tasks, courses: Object.fromEntries(courses) };
         });
         return;
       }
-      case "taskActivity": {
-        const { taskId, activity } = event;
-        patchRuntime(id, (runtime) => ({
-          ...runtime,
-          taskActivities: {
-            ...runtime.taskActivities,
-            [taskId]: keepTaskActivity(runtime.taskActivities?.[taskId] ?? [], activity),
-          },
-        }));
+      case "taskActivity":
+        addCourse(id, event.taskId, { ...event.activity, type: "activity" });
+        return;
+      case "taskText": {
+        const { taskId, itemId, content, replace } = event;
+        addCourse(id, taskId, { type: "text", itemId, content }, !replace);
         return;
       }
       case "approval": {
@@ -2638,10 +2677,14 @@ export const useAgents = create<AgentState>((set, get) => {
     async ensureLoaded(id) {
       if (current(id)) return;
       let conversation: Conversation;
+      let works: { tasks?: readonly AgentTask[]; error?: string };
       try {
         const saved = await invoke<unknown>("conversations.get", { id });
         if (saved === null || saved === undefined) return;
-        conversation = validateConversation(saved);
+        // Les travaux gardés accompagnent la lecture ; ils ne font pas partie de la conversation.
+        const { savedTasks, savedTasksError, ...data } = saved as Record<string, unknown>;
+        works = { tasks: savedTasks as AgentTask[] | undefined, error: savedTasksError as string | undefined };
+        conversation = validateConversation(data);
       } catch (error) {
         set({ loadError: error instanceof InvalidConversationError ? error.message : loadError() });
         return;
@@ -2658,6 +2701,8 @@ export const useAgents = create<AgentState>((set, get) => {
             }
           : turn,
       );
+      if (works.tasks?.length) restoreTasks(id, works.tasks);
+      if (works.error) tasksUnread(id, works.error);
       const { queued, ...saved } = conversation;
       const restored = { ...saved, turns, lastStatus: turns.at(-1)?.status };
       set((state) => {
@@ -2990,6 +3035,19 @@ export const useAgents = create<AgentState>((set, get) => {
       const session = sessions.get(id)?.session;
       if (!session?.stopTask) throw new Error(messages().agent.store.cannotStopTask);
       await session.stopTask(taskId);
+    },
+
+    loadTasks(id) {
+      let pending = taskLoads.get(id);
+      if (!pending) {
+        pending = invoke<AgentTask[] | null>("agents.taskList", { conversation: id })
+          .then((saved) => {
+            if (saved?.length) restoreTasks(id, saved);
+          })
+          .finally(() => taskLoads.delete(id));
+        taskLoads.set(id, pending);
+      }
+      return pending;
     },
 
     async taskOutput(id, taskId, known) {
