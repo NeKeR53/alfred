@@ -5,8 +5,8 @@
 import type { SheetAsk } from "socle-ui";
 import { messages } from "../../../i18n";
 import { answerAction, answerChoice, answerText, approveItem, type PillQuestion } from "../api";
-import { proposalOf } from "../cards";
 import { run } from "../cardActions";
+import { proposalOf } from "../cards";
 
 export function askOf(question: PillQuestion | null | undefined): SheetAsk | undefined {
   if (!question || question.approval) return undefined;

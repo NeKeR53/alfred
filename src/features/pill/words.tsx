@@ -135,7 +135,10 @@ function meets(phase: Extract<PillPhase, { kind: "meeting" }>, { labels: p, on }
 }
 
 /** Un résultat, une nouvelle ou une panne : une phrase. Un clic ouvre la pile sur sa carte. */
-function tells(phase: Extract<PillPhase, { kind: "report" | "failed" }>, { labels: p, stopVoice, speaking, on }: Said): CompanionState {
+function tells(
+  phase: Extract<PillPhase, { kind: "report" | "failed" }>,
+  { labels: p, stopVoice, speaking, on }: Said,
+): CompanionState {
   if (phase.kind === "failed")
     return {
       kind: "saying",

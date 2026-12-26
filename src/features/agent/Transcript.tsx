@@ -57,7 +57,6 @@ import type { RunningPassage } from "./passages";
 import { stopPassage, stopWork } from "./stopWork";
 import { useAgents } from "./store";
 import { AgentMarkdown } from "./transcript/AgentMarkdown";
-import { SaidMarkdown } from "./transcript/SaidMarkdown";
 import { AgentQuestionCard } from "./transcript/AgentQuestionCard";
 import { agentQuestion, withoutAgentQuestion } from "./transcript/agentQuestions";
 import { ChatAttachments } from "./transcript/ChatAttachments";
@@ -67,6 +66,7 @@ import { conversationFileActions } from "./transcript/fileActions";
 import { MeetingCards } from "./transcript/MeetingCards";
 import { PageCaptures } from "./transcript/PageCaptures";
 import { type ConversationResources, ConversationResourcesContext } from "./transcript/resources";
+import { SaidMarkdown } from "./transcript/SaidMarkdown";
 import { producedFiles, producedImages, uniqueFiles } from "./transcript/turnFiles";
 import { sendUserMessage, sendUserWords } from "./userWords";
 
@@ -567,7 +567,13 @@ const TurnView = memo(function TurnView({
               vérification, seul le dernier tour le dit (un tour orienté se poursuit dans le suivant). */}
           {verification && (verification.source || last) ? <VerificationNote verification={verification} /> : null}
           {final ? (
-            <Entries blocks={finalBlocks} timestamp={turn.endedAt} files={files} conversationId={conversationId} {...entryProps} />
+            <Entries
+              blocks={finalBlocks}
+              timestamp={turn.endedAt}
+              files={files}
+              conversationId={conversationId}
+              {...entryProps}
+            />
           ) : null}
           <ConversationImages images={images} label={t.agent.transcript.turnImages} />
           {final ? null : <ConversationFiles files={files} label={t.agent.transcript.turnFiles} />}

@@ -688,6 +688,23 @@ mod tests {
         assert_eq!(pill.asked_meeting("montre la réunion"), None, "ouverte, elle n’attend plus");
     }
 
+    /// AP-145 : après un redémarrage, seul ce qu’il a demandé à voir revient ; une information, non.
+    #[test]
+    fn after_a_restart_only_what_he_asked_to_see_comes_back() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        migrate(&db).unwrap();
+        let mut pill = Pill::default();
+        let asked = pill.announce_from("run", of_text("agent:mails", "Mails", "Mail de Paul", MAIL));
+        pill.keeps_content(&asked);
+        pill.announce_from("veille", of_text("agent:mails", "Mails", "Relevé fait", MAIL));
+        for known in &pill.contents {
+            write(&db, known).unwrap();
+        }
+        let mut again = Pill::default();
+        restore(&db, &mut again).unwrap();
+        assert_eq!((again.count(), again.news()[0].content.clone()), (1, Some(asked)));
+    }
+
     #[test]
     fn a_long_answer_or_report_opens_whole_and_a_short_one_leads_to_its_thread() {
         let long = "ligne\n".repeat(4_000);

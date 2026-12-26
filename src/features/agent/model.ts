@@ -584,7 +584,12 @@ export const subjectOf = (turn: Turn | undefined) => written(turn, "subject");
  * Ce que le cœur apprend du sujet d’un tour (AP-143) : ce que l’agent a écrit, la mission dont il rend compte, sinon
  * les mots de la demande de l’utilisateur.
  */
-export function aboutTurn(turn: Turn | undefined): { subject?: string; request?: string; mission?: string; asked?: string } {
+export function aboutTurn(turn: Turn | undefined): {
+  subject?: string;
+  request?: string;
+  mission?: string;
+  asked?: string;
+} {
   if (!turn) return {};
   const subject = subjectOf(turn);
   const request = written(turn, "request");

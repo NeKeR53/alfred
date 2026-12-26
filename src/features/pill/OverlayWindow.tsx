@@ -15,10 +15,10 @@ import { useLoadedImages } from "../agent/transcript/LoadedImage";
 import { useMeetingSheets } from "../meetings/bigMeeting";
 import { CLOSED_VIEW, closePreview, type PillView, reduceMeeting, showInFront } from "./api";
 import { arrangementOf, isFile } from "./reading/arrange";
+import { askOf } from "./reading/ask";
 import { useFiles } from "./reading/useFiles";
 import { type Content, useSheets } from "./reading/useSheets";
 import { giveUp, useVeil } from "./reading/veil";
-import { askOf } from "./reading/ask";
 import { usePill } from "./store";
 
 /** Une image se cite par son chemin complet : aucun dossier de départ. */

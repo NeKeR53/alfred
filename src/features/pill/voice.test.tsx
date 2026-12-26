@@ -30,7 +30,7 @@ vi.mock("../../lib/native", () => ({
   },
 }));
 
-import { newsOf, PLACE, stacked } from "../../../tests/support/pillPlace";
+import { PLACE } from "../../../tests/support/pillPlace";
 import { invoke } from "../../lib/native";
 import { CLOSED_VIEW, type PillView } from "./api";
 import { PillWindow } from "./PillWindow";
@@ -84,7 +84,14 @@ it("la fenêtre ne lit rien elle-même ; « Arrêter la voix » paraît pendant 
 
 it("une réponse longue passe en une phrase dans la barre ; « Arrêter la voix » est là, puis part (AP-145)", async () => {
   render(<PillWindow />);
-  const phase = { kind: "report" as const, id: "news:1", at: 1, conversation: "c1", text: "Dix mails attendent.", say: "Dix mails attendent." };
+  const phase = {
+    kind: "report" as const,
+    id: "news:1",
+    at: 1,
+    conversation: "c1",
+    text: "Dix mails attendent.",
+    say: "Dix mails attendent.",
+  };
   act(() => native.emit("pill:state", { ...view, phase }));
   act(() => native.emit("voice:event", { type: "speech_started" }));
   expect(await screen.findByRole("button", { name: "Arrêter la voix" })).toBeInTheDocument();

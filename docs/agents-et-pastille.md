@@ -4241,4 +4241,7 @@ Maquettes validées : `output/voix-et-notifications/carte.html` et `maquette.htm
 - **La voix dit une phrase écrite.** `<say>…</say>` dans la réponse. Sans marque, à la voix : la première phrase courte. La
   conversation surligne la phrase et la réécoute. `alfred say` ne sert qu’à `--aloud`. La trace « Alfred → Vous » ne double
   plus une réponse.
+- **Conversation continue (AP-146).** Ses informations passent en phrase dans la barre. Une proposition est une carte : la
+  phrase entendue (« Vous avez dit : « … » ») rappelle la demande au-dessus de la question. La phrase marquée se dit par
+  `live::announce`. L’ancienne phase « live » de la pastille est retirée.
 - **Non vérifié** : la vraie voix, un vrai modèle (Claude Code, Codex, OpenCode), la vraie application, Windows.

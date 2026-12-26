@@ -4453,6 +4453,21 @@ mod tests {
         assert!(matches!(&pill.phase, Phase::Failed { message, .. } if message.contains("n’a pas répondu")));
     }
 
+    /// AP-145 : un envoi raté garde la carte, le dit, et la note écrite reste.
+    #[test]
+    fn a_failed_send_keeps_the_card_and_the_note() {
+        let mut pill = Pill::default();
+        let asked = tickets();
+        pill.enqueue(asked.clone()).unwrap();
+        pill.queue[0].note = Some("Plus petites.".into());
+        pill.answer(&asked.id, Answer::Action { id: "go".into(), item: None });
+        pill.release(&asked.id);
+        let shown = pill.shown().unwrap();
+        assert_eq!(shown.note.as_deref(), Some("Plus petites."));
+        assert!(shown.problem.as_deref().is_some_and(|problem| problem.contains("pas partie")));
+        assert_eq!(pill.count(), 1);
+    }
+
     #[test]
     fn the_queue_has_no_cap() {
         let mut pill = Pill::default();

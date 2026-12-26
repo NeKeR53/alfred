@@ -881,6 +881,15 @@ mod tests {
         assert_eq!((fallback("   "), signal("   ")), (None, None));
     }
 
+    /// AP-145 : à la voix, la phrase marquée est dite telle qu’écrite ; sans marque, la première phrase courte.
+    #[test]
+    fn the_marked_sentence_is_said_and_without_a_mark_the_first_one() {
+        let voice = |reply: &str| phrase("c-mark", 0, reply, None, Origin::Voice);
+        assert_eq!(voice("Voici. <say>Le chargeur est prêt.</say> Détail.").unwrap(), "Le chargeur est prêt.");
+        assert_eq!(voice("Le chargeur est prêt. Il coûte 45 euros.").unwrap(), "Le chargeur est prêt.");
+        assert_eq!(phrase("c-mark", 0, "<say>Prêt.</say>", None, Origin::Background), None);
+    }
+
     #[test]
     fn the_phrase_of_say_wins_and_the_question_follows() {
         let voice = |conversation: &str, since: i64, reply: &str, question: Option<&str>| phrase(conversation, since, reply, question, Origin::Voice);

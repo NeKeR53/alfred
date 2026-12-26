@@ -139,7 +139,9 @@ export const replaySaid = (conversation: string, phrase: string) =>
   invoke<{ spoken: boolean }>("voice.reply.replay", { conversation, phrase });
 
 /** La phrase d’une réponse se fait entendre. */
-export function onSaid(handler: (said: { conversation: string; phrase: string; speaking: boolean }) => void): () => void {
+export function onSaid(
+  handler: (said: { conversation: string; phrase: string; speaking: boolean }) => void,
+): () => void {
   return onNativeEvent("voice:said", (payload) => handler(payload as Parameters<typeof handler>[0]));
 }
 

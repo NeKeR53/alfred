@@ -1305,6 +1305,20 @@ mod tests {
     use super::*;
 
     /// Un script montre ce qu’il a relevé : une valeur absente ne fait pas perdre le mail (AP-124).
+    /// AP-145 : un texte court tient dans la carte ; un long, une page ou plus de deux contenus ouvrent la grande vue.
+    #[test]
+    fn a_short_content_opens_in_the_card_and_the_rest_in_full() {
+        let of = |bodies: &[&str]| {
+            let items: Vec<Item> = bodies.iter().flat_map(|body| super::super::contents::of_text("c1", "Alfred", "Note", body).items).collect();
+            room(&items)
+        };
+        assert_eq!(of(&["Bonjour."]), Room::Card);
+        assert_eq!(of(&["Un.", "Deux."]), Room::Card);
+        assert_eq!(of(&["Un.", "Deux.", "Trois."]), Room::Full);
+        assert_eq!(of(&[&"mot ".repeat(200)]), Room::Full);
+        assert_eq!(of(&["<html><body>Page</body></html>"]), Room::Full);
+    }
+
     #[test]
     fn a_field_without_a_value_is_left_out() {
         let fields = json!([{ "label": "De", "value": "Paul" }, { "label": "À" }, { "label": "Cc", "value": null }, { "label": "Date", "value": " " }]);

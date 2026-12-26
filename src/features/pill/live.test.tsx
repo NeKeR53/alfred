@@ -33,7 +33,16 @@ import { levelOf, usePill } from "./store";
 
 beforeEach(() => {
   native.handlers.clear();
-  usePill.setState({ view: CLOSED_VIEW, place: PLACE, error: null, level: undefined, transcript: "", speaking: false, muted: null, sheet: null });
+  usePill.setState({
+    view: CLOSED_VIEW,
+    place: PLACE,
+    error: null,
+    level: undefined,
+    transcript: "",
+    speaking: false,
+    muted: null,
+    sheet: null,
+  });
   vi.mocked(invoke).mockImplementation((command) =>
     Promise.resolve(command === "pill.state" ? { ...CLOSED_VIEW, shortcut: "Alt+Space" } : null),
   );
