@@ -4191,7 +4191,8 @@ Complète AP-90, AP-150 et AP-155. Cœur seulement : `pill/stack.rs` (`stack_see
 108. AP-157 : une information part après 30 secondes au plus.
 109. AP-158 : une question répondue quitte le Mac.
 110. AP-160 : un seul rangement des agents, au choix.
-111.É2. AP-163 : un contenu à voir est un lien dans le texte.
+111. AP-162 : agrandir une pop-up la ferme.
+112. AP-163 : un contenu à voir est un lien dans le texte.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
