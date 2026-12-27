@@ -1819,8 +1819,10 @@ mod tests {
     #[test]
     fn a_heredoc_of_zsh_stays_in_a_writable_folder() {
         let options = |autonomy, work_dirs: &[&str]| StartOptions { autonomy, cwd: "/espace".into(), work_dirs: work_dirs.iter().map(|dir| dir.to_string()).collect(), ..StartOptions::default() };
-        assert_eq!(heredoc_prefix(&options(Autonomy::Workspace, &[]), false).as_deref(), Some("/espace/.zsh"));
-        assert_eq!(heredoc_prefix(&options(Autonomy::Strict, &["/rapports"]), false).as_deref(), Some("/rapports/.zsh"));
+        // Comparés comme des chemins : lancé sous Windows, l’essai y lit `\` à la place de `/`.
+        let prefix = |options: &StartOptions| heredoc_prefix(options, false).map(std::path::PathBuf::from);
+        assert_eq!(prefix(&options(Autonomy::Workspace, &[])), Some("/espace/.zsh".into()));
+        assert_eq!(prefix(&options(Autonomy::Strict, &["/rapports"])), Some("/rapports/.zsh".into()));
         for (free, windows) in [(options(Autonomy::Ask, &[]), false), (options(Autonomy::Auto, &[]), false), (options(Autonomy::Workspace, &[]), true)] {
             assert_eq!(heredoc_prefix(&free, windows), None);
         }
