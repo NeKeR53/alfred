@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
-  // jsdom n’a pas `matchMedia`, que le magasin de la coque lit à sa création.
-  window.matchMedia ??= ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia;
   const conversation = { id: "conv-1", provider: "claude" };
   const agents = {
     ready: true,

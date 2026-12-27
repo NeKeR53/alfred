@@ -3,14 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../../../lib/native");
-vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  })) as unknown as typeof window.matchMedia;
-});
 
 import { invoke, onNativeEvent, pickFile, pickFolder } from "../../../lib/native";
 import type { ModuleSummary, ResolvedFunction, Snapshot } from "../../../lib/types";

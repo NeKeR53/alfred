@@ -3,12 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
 const core = vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  })) as unknown as typeof window.matchMedia;
   const core = {
     /** Flux d’événements du pont : ce que le cœur réussit à remettre à cette interface. */
     deliver: (_name: string, _payload?: unknown) => {},

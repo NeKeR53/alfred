@@ -2,15 +2,6 @@ import { expect, it, vi } from "vitest";
 
 vi.mock("../lib/native");
 
-vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  })) as unknown as typeof window.matchMedia;
-});
-
 import { invoke, onNativeEvent } from "../lib/native";
 import type { Snapshot } from "../lib/types";
 import { BACKEND_WAIT, useShell } from "./store";

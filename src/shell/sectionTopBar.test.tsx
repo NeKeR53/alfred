@@ -8,15 +8,6 @@ import { setAgentPageBar } from "./agentPageBar";
 import { useShell } from "./store";
 import type { PageToolsRenderer } from "./types";
 
-vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  })) as unknown as typeof window.matchMedia;
-});
-
 const native = vi.hoisted(() => ({ inTauri: false }));
 vi.mock("../lib/native", () => ({
   invoke: vi.fn(),

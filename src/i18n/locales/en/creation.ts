@@ -1,7 +1,5 @@
 import type { creation as reference } from "../fr/creation";
 
-const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
-
 /** Libellés de la rubrique `creation` en anglais. Mêmes clés et arguments que `../fr/creation.ts`. */
 export const creation: typeof reference = {
   list: {

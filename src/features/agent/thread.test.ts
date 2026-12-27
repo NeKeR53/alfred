@@ -1,12 +1,7 @@
 /**
  * Règles du fil d’un agent (AP-15) : quel fil ouvrir, quand changer de session, et ce qu’une session neuve reçoit.
  */
-import { describe, expect, it, vi } from "vitest";
-
-vi.hoisted(() => {
-  // jsdom n’a pas `matchMedia`, que le magasin de la coquille lit à sa création.
-  window.matchMedia ??= ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia;
-});
+import { describe, expect, it } from "vitest";
 
 import type { Conversation, ConversationHeader, Turn } from "./model";
 import {

@@ -27,14 +27,6 @@ import type {
  * Un compte s’ajoute, se connecte, se relit et se change depuis Réglages › Comptes. Le service vient de son module : on
  * ne donne que son compte. Ces parcours passent par la vraie rubrique et par la vraie fenêtre.
  */
-vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  })) as unknown as typeof window.matchMedia;
-});
 
 // jsdom n’implémente pas les modales natives.
 HTMLDialogElement.prototype.showModal = function () {

@@ -4,14 +4,6 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/native");
 vi.mock("../settings/open", () => ({ openSettings: vi.fn() }));
-vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  })) as unknown as typeof window.matchMedia;
-});
 
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { ModuleSummary } from "../../lib/types";

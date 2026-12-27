@@ -9,15 +9,6 @@ import { handleFrameRequest } from "./frameBridge";
 import { useNotifications } from "./notifications";
 import { useShell } from "./store";
 
-vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  })) as unknown as typeof window.matchMedia;
-});
-
 vi.mock("../lib/native", () => ({
   invoke: vi.fn(async () => null),
   onNativeEvent: vi.fn(() => () => undefined),

@@ -5,15 +5,6 @@ import type { ResolvedPage, Snapshot } from "../lib/types";
 import { PageWindow, pageWindowReference } from "./PageWindow";
 import { useShell } from "./store";
 
-vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  })) as unknown as typeof window.matchMedia;
-});
-
 vi.mock("../lib/native", () => ({
   invoke: vi.fn(),
   onNativeEvent: vi.fn(() => () => undefined),

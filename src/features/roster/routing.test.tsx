@@ -2,12 +2,6 @@ import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-li
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const native = vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  })) as unknown as typeof window.matchMedia;
   const listeners = new Map<string, (payload: unknown) => void>();
   return {
     invoke: vi.fn(),

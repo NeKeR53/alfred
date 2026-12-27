@@ -9,8 +9,6 @@ import { useAgents } from "./store";
 import { ensureThread } from "./threadActions";
 
 const native = vi.hoisted(() => {
-  // jsdom n’a pas `matchMedia`, que le magasin de la coque lit à sa création.
-  window.matchMedia ??= ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia;
   return {
     listeners: new Map<string, Array<(payload: unknown) => void>>(),
     cards: [] as Record<string, unknown>[],

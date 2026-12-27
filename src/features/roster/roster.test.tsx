@@ -7,15 +7,6 @@ vi.mock("../agent/threadActions", async (original) => ({
   ...(await original<typeof import("../agent/threadActions")>()),
   openThread: vi.fn(),
 }));
-// Le magasin de la coquille lit le thème du système à son chargement ; jsdom n’a pas `matchMedia`.
-vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  })) as unknown as typeof window.matchMedia;
-});
 
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";

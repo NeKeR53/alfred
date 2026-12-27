@@ -12,7 +12,7 @@ import { creationBlocked } from "../../../shell/creatorAccess";
 import { listIcon } from "../../../shell/icons";
 import { useShell } from "../../../shell/store";
 import { startWelcome } from "../../../shell/welcome/store";
-import { type BackgroundPatch, useBackgroundSettings } from "../../background/settings";
+import { useBackgroundSettings } from "../../background/settings";
 import { useProfile } from "../../profile/profile";
 
 /** Deux choix dessinés pour un réglage vrai ou faux ; `null` : inconnu, rien n’est choisi. */

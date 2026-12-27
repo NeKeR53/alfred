@@ -34,14 +34,6 @@ import { closeOnboarding, OnboardingHost, type OnboardingStart, openOnboarding }
  * Parcours de configuration d’un module, de la page vers le compte, contre un faux backend qui tient le menu
  * (`space.menu.*`), les comptes de l’espace et leurs tests comme Alfred.
  */
-vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  })) as unknown as typeof window.matchMedia;
-});
 HTMLDialogElement.prototype.showModal = function () {
   this.open = true;
 };

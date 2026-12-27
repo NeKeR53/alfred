@@ -6,7 +6,6 @@ import { useAgents } from "./store";
 import { resetSystemNotification } from "./systemNotification";
 
 const native = vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia;
   return { invoke: vi.fn(), tauri: vi.fn(), inTauri: true };
 });
 vi.mock("../../lib/native", async (importOriginal) => ({

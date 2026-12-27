@@ -14,15 +14,6 @@ import { type FullLayout, project, SETTINGS_SECTION, setModuleHidden, setPageHid
 import { useNotifications } from "./notifications";
 import { useShell } from "./store";
 
-vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  })) as unknown as typeof window.matchMedia;
-});
-
 vi.mock("../lib/native", () => ({
   invoke: vi.fn(),
   onNativeEvent: vi.fn(() => () => undefined),

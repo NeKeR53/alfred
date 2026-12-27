@@ -10,8 +10,6 @@ vi.mock("../lib/native", async (original) => ({
   }),
 }));
 
-window.matchMedia ??= ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia;
-
 const { claimCapture, HIDDEN_WINDOW, subjectLabel, toResource, withinHidden } = await import("./services");
 const { useShell } = await import("./store");
 

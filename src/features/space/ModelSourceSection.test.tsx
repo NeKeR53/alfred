@@ -5,12 +5,6 @@ import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("../../lib/native");
 vi.mock("../../shell/notifications", () => ({ notify: vi.fn() }));
 vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  })) as unknown as typeof window.matchMedia;
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
     this.setAttribute("open", "");
   };

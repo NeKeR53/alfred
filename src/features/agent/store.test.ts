@@ -30,8 +30,6 @@ import {
 import { runningLabel } from "./Transcript";
 
 const native = vi.hoisted(() => {
-  // jsdom n’a pas `matchMedia`, que le magasin de la coque lit à sa création.
-  window.matchMedia ??= ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia;
   return { invoke: vi.fn(), onNativeEvent: vi.fn() };
 });
 vi.mock("../../lib/native", async (importOriginal) => ({

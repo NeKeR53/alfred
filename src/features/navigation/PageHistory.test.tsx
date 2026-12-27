@@ -9,15 +9,6 @@ import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { renderWithSocle as render } from "../space/sections.test-helper";
 
-vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  })) as unknown as typeof window.matchMedia;
-});
-
 vi.mock("../../lib/native", () => ({
   invoke: vi.fn(),
   onNativeEvent: vi.fn(() => () => undefined),

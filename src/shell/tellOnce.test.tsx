@@ -18,7 +18,6 @@ vi.mock("../lib/native", async (original) => ({
     return () => undefined;
   },
 }));
-window.matchMedia ??= ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia;
 
 type Page = { __ALFRED_PAGE_WINDOW__?: { reference: string } };
 
