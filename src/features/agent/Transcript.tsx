@@ -30,7 +30,7 @@ import { useHeard } from "../voice/heard";
 import { Activities, type Activity, activityItems, hasActivityOutput, isRunning } from "./Activities";
 import { conversationLabel, useConversationLabel } from "./agentLabel";
 import { isAutomationRun, OPEN_REPORTS, splitContract, workAgent, workOutcome } from "./backgroundWork";
-import { restoreMessageDraft } from "./Composer";
+import { isPasteTitle, restoreMessageDraft } from "./Composer";
 import { followViewLink, openFileTab } from "./conversationViews";
 import { followLink } from "./files";
 import type { ApprovalRequest } from "./harness";
@@ -390,18 +390,23 @@ function UserBubble({
 }) {
   const t = useT();
   const { attachments, text, references } = message;
-  // Un contexte caché (pour l’agent seul) ne s’affiche pas dans le relevé.
+  // Un contexte caché (pour l’agent seul) ne s’affiche pas dans le relevé. Un texte collé par l’utilisateur reste
+  // visible ; ce qu’Alfred a joint tient dans le petit « i » de la bulle (AP-154).
   const contexts = message.contexts.filter((context) => !context.hidden);
+  const pastes = contexts.filter((context) => isPasteTitle(context.title));
+  const added = contexts.filter((context) => !isPasteTitle(context.title)).map(({ title, text }) => ({ title, text }));
   const mentions = mentionReferences(references ?? []);
   const pieces =
-    attachments.length || contexts.length ? (
+    attachments.length || pastes.length ? (
       <>
         {attachments.length ? <ChatAttachments attachments={attachments} /> : null}
-        <AttachmentList>
-          {contexts.map((context) => (
-            <AttachmentChip key={context.id} kind="text" name={context.title} text={context.text} />
-          ))}
-        </AttachmentList>
+        {pastes.length ? (
+          <AttachmentList>
+            {pastes.map((paste) => (
+              <AttachmentChip key={paste.id} kind="text" name={paste.title} text={paste.text} />
+            ))}
+          </AttachmentList>
+        ) : null}
       </>
     ) : null;
   const body = !text ? null : mentions.length ? (
@@ -417,6 +422,7 @@ function UserBubble({
       // Sans texte, pas de bulle : les pièces jointes forment le message et passent seules des pointillés au plein
       // (D-615 de Socle).
       attachments={pieces}
+      context={added}
       actions={actions}
       meta={meta}
       {...(delivery ? { delivery } : {})}

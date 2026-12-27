@@ -4146,6 +4146,7 @@ notif, ça ouvre Alfred alors que j’ai pas envie. » Le contenu s’ouvre seul
 102. AP-151 : un suivi en arrière-plan rend toujours son retour.
 103. AP-152 : un choix de question n’est jamais coupé.
 104. AP-153 : toute phrase dite est écrite, avec son haut-parleur.
+105. AP-154 : les ajouts d’Alfred à un message tiennent sous un petit « i ».
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -4425,3 +4426,15 @@ texte. Sans marque, une phrase en gras ou avec un lien ne se retrouvait pas, et 
   redémarrage. Une lecture en panne ne retire rien.
 - **Réponse d’un agent** : sa ligne ne montre plus `<say>`, la ligne de sujet ni le bloc `alfred-report`.
 - **Non vérifié** : la vraie voix, un vrai modèle, la vraie application, Windows.
+
+### AP-154. Les ajouts d’Alfred à un message tiennent sous un petit « i »
+
+Demande (2026-12-27) : « Les pastilles, demandes vocales, aiguilleurs, ça prend beaucoup d’espace et c’est à chaque fois.
+[…] Donc peut-être juste un petit […] rond i pour voir les éléments, plutôt que de les voir systématiquement. »
+
+- **Un seul « i »** à gauche de la bulle (socle-ui 9.20.0, `ChatMessage context`, D-888). Il ne prend aucune hauteur. Le
+  survol, le focus ou un clic ouvrent le volet : un titre et un texte par ajout.
+- **Ce qui reste visible** : un texte collé par l’utilisateur (« Texte collé N », toutes langues) et les pièces jointes.
+- **Ce qui ne change pas** : un contexte caché reste caché, et l’agent reçoit le même message.
+- Le volet n’est pas modal : il se ferme quand le relevé défile, aussi quand il suit une réponse qui s’écrit.
+- **Non vérifié** : la vraie application, Windows.

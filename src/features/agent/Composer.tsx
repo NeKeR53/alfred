@@ -242,7 +242,7 @@ export function numberPastes(pastes: ComposerDraft["pastes"]): ComposerDraft["pa
 const pasteTitle = (index: number) => `${messages().agent.composer.pasted} ${index}`;
 
 /** Collage numéroté, quelle que soit la langue où il a été nommé. */
-const isPasteTitle = (title: string) =>
+export const isPasteTitle = (title: string) =>
   ALFRED_LOCALES.some((locale) => title.startsWith(alfredMessages(locale.id).agent.composer.pasted));
 
 function isMention(reference: ComposerReference): reference is ComposerReferenceMention {
