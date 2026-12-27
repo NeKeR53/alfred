@@ -208,4 +208,19 @@ mod tests {
         pill.replied(generation, "pastille-1", "C’est trié. J’archive le reste ?", now_ms(), None);
         assert_eq!((pill.phase.clone(), pill.shown().map(|shown| shown.question.as_str())), (Phase::Closed, Some("J’archive le reste ?")));
     }
+
+    /// Vu dans la version de production (0.1.16) : des réponses longues sont des lignes, et l’icône d’ouverture disait
+    /// « Cet élément n’a rien à montrer » au lieu de montrer le texte plié.
+    #[test]
+    fn a_question_with_long_answers_opens_at_the_center() {
+        for options in [r#"["Publier la nouvelle grille et prévenir tous les magasins","Garder l’ancienne grille jusqu’à la fin du mois"]"#, r#"[{"label":"Le premier","why":"Moins cher"},{"label":"Le second","why":"Plus rapide"}]"#, r#"["Oui","Non"]"#] {
+            let mut pill = Pill::default();
+            let reply = format!("La grille est prête. Trois magasins manquent.\n\n```alfred-question\n{{\"question\":\"Comment avancer ?\",\"options\":{options}}}\n```");
+            assert!(pill.ask_written("c1", &reply, false, None, None));
+            let id = pill.queue[0].id.clone();
+            let item = pill.queue[0].front().unwrap_or_default();
+            pill.show(&id, &item).unwrap();
+            assert_eq!(pill.preview, Some((id, String::new())), "{options}");
+        }
+    }
 }

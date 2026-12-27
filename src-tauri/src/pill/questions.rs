@@ -313,12 +313,12 @@ impl Question {
     }
 
     /// Le contenu mis devant à l’ouverture : le premier. Un mail et sa réponse à envoyer, lus ensemble : la réponse, le mail
-    /// reste à côté.
+    /// reste à côté. `None` : aucun contenu, des lignes à choisir par exemple. C’est alors le texte de la question qui se lit.
     pub fn front(&self) -> Option<String> {
         let acts = |item: &&Item| item.show.as_ref().is_some_and(|show| show.action.is_some());
         let mut ready = self.items.iter().filter(acts);
         let only = ready.next().filter(|_| self.together && ready.next().is_none());
-        only.or_else(|| self.items.iter().find(|item| item.show.is_some())).or(self.items.first()).map(|item| item.id.clone())
+        only.or_else(|| self.items.iter().find(|item| item.show.is_some())).map(|item| item.id.clone())
     }
 
     /// Le seul contenu, s’il propose une action : la bulle le montre comme son objet, et ses réponses portent l’action.
