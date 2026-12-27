@@ -315,13 +315,10 @@ export function wordsOf(said: Said): CompanionState {
       text: phase.kind === "reply" ? phase.text : (done.text ?? p.done),
       ...(view.stack ? {} : gesture(done.id)),
     };
-  // Ses contenus sont au centre de l’écran (AP-90) : seule sa demande se lit ici.
-  if (question && view.preview?.question === question.id)
-    return { kind: "saying", id: question.id, text: question.question };
   // Une panne se dit avant la question qui revient : elle en est la raison.
   if (phase.kind === "report" || phase.kind === "failed") return tells(phase, said);
-  // Dans la pile ouverte, sa carte est là.
-  if (question && !view.stack)
+  // Dans la pile ouverte, sa carte est là. Au centre de l’écran, la vue la dit : elle ne se répète pas ici (AP-156).
+  if (question && !view.stack && view.preview?.question !== question.id)
     return {
       kind: "saying",
       id: question.id,

@@ -4142,6 +4142,7 @@ notif, ça ouvre Alfred alors que j’ai pas envie. » Le contenu s’ouvre seul
 104. AP-153 : toute phrase dite est écrite, avec son haut-parleur.
 105. AP-154 : les ajouts d’Alfred à un message tiennent sous un petit « i ».
 106. AP-155 : une pop-up courte, un seul moyen d’ouvrir.
+107. AP-156 : tout au centre dans une seule fenêtre.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -4447,3 +4448,12 @@ AP-145 et AP-150. Dessin : socle-ui 9.21.0 (D-889 et suivantes).
   zone de suivi remet la souris à WebKit, et lui seul entend que le panneau a le clavier (`pill/mac_bar.m`). Cela tient à deux
   détails privés de WebKit : à revérifier à chaque version de macOS.
 - **Non vérifié** : la vraie application, Windows.
+
+### AP-156. Tout au centre dans une seule fenêtre
+
+- La vue centrale est **un seul cadre** : le titre, le contenu qui défile, puis la barre d’actions. La question y est écrite une
+  fois, et la pastille ne la redit pas près de l’icône.
+- **Un accord** ouvert au centre a « Autoriser » et « Refuser », et montre sa commande.
+- **La vue se ferme au geste.** S’il échoue (envoi refusé), elle revient, avec la note et l’erreur. Une action préparée qui échoue
+  après l’accord ne la rouvre pas : elle se dit comme une panne.
+- **Non vérifié** : la vraie application, un vrai service, Windows.

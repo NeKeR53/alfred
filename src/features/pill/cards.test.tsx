@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { messages } from "../../i18n";
 import type { PillNotice, PillQuestion } from "./api";
 import { cardOf, type Drawn } from "./cards";
+import { askOf, contentsOf } from "./reading/ask";
 
 const drawn = (): Drawn => ({
   team: { agents: [], own: [] } as unknown as Drawn["team"],
@@ -67,6 +68,19 @@ describe("les cartes de la pastille", () => {
     expect(gestures.filter(({ id }) => id === "__see" || id === "see")).toEqual([]);
     for (const gesture of gestures) expect((gesture as { hint?: string }).hint, gesture.label).toBeTruthy();
     expect(card).not.toHaveProperty("preview");
+  });
+
+  it("un accord ouvert au centre a ses deux boutons, et montre ce qu’il autorise", () => {
+    const waiting = question({ approval, question: "Lancer cette commande ?" });
+    const ask = askOf(waiting);
+    expect(ask?.answers.map(({ label, hint }) => [label, Boolean(hint)])).toEqual([
+      [messages().pill.approval.allow, true],
+      [messages().pill.approval.deny, true],
+    ]);
+    const [content] = contentsOf(waiting);
+    expect(content?.show.body).toContain("rm -r build");
+    // La question est le titre de la fenêtre : le contenu ne la redit pas.
+    expect(content?.show.body).not.toContain("Lancer cette commande ?");
   });
 
   it("une image à juger ne se montre pas sur la carte : une ligne dit ce qu’il y a à voir", () => {

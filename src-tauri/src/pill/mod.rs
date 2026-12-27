@@ -311,6 +311,8 @@ pub struct Pill {
     due: Vec<String>,
     /// La grande vue s’est ouverte sans geste : elle ne prend pas le clavier (AP-150).
     quiet_preview: bool,
+    /// Réponse donnée au centre : la vue qu’elle avait, rouverte si elle ne part pas (AP-156).
+    answered_at_center: Option<(String, String)>,
     /// Questions rangées (AP-150) : × ou Échap, ou gardées d’avant le redémarrage. Comptées, elles se retrouvent dans
     /// l’icône et ne ressortent jamais seules.
     shelved: HashSet<String>,
@@ -1383,7 +1385,7 @@ impl Pill {
         };
         // Répondu depuis la grande vue : elle se ferme.
         if self.preview.as_ref().is_some_and(|(shown, _)| shown == id) {
-            self.preview = None;
+            self.answered_at_center = self.preview.take();
         }
         if question.own.is_some() && !matches!(answer, Answer::Words(_)) {
             return self.act_own(question, Act::Answer(answer), None);
@@ -1479,7 +1481,9 @@ impl Pill {
         else {
             return Effect::None;
         };
-        self.preview = None;
+        if let Some(view) = self.preview.take().filter(|(shown, _)| shown == question_id) {
+            self.answered_at_center = Some(view);
+        }
         if action.irreversible {
             self.awaited = Some((question.id.clone(), action.done.clone()));
             return self.answer(question_id, Answer::Approve(item_id.to_string()));
@@ -1717,6 +1721,16 @@ impl Pill {
     pub fn release(&mut self, question: &str) {
         self.answering.remove(question);
         self.unsent(question);
+        self.back_to_center(question);
+    }
+
+    /// La réponse donnée au centre n’est pas partie : la vue revient, avec la note et l’erreur (AP-156), sans prendre le
+    /// clavier. Occupé ailleurs (dictée, réunion, autre contenu), sa carte seule le dit.
+    fn back_to_center(&mut self, question: &str) {
+        let Some(view) = self.answered_at_center.take_if(|(known, _)| known == question) else { return };
+        if !self.transcribing && !self.is_taken() && self.preview.is_none() && self.meeting.is_none() && self.question(question).is_ok() {
+            (self.preview, self.quiet_preview, self.pages) = (Some(view), true, None);
+        }
     }
 
     /// La réponse n’est pas partie : la carte revient, le dit, et garde la note écrite.
@@ -1731,6 +1745,7 @@ impl Pill {
     /// La réponse est arrivée chez l’agent : la question part. `finished` : il a fini ; le geste d’une action irréversible,
     /// accordée et faite, se joue maintenant.
     pub fn delivered(&mut self, question: &str, finished: bool) {
+        self.answered_at_center.take_if(|(known, _)| known == question);
         if self.taken_back.remove(question) {
             return;
         }
@@ -4630,6 +4645,25 @@ mod tests {
         assert_eq!(pill.route("envoie"), Effect::Delay { id: asked.id.clone() });
         assert!(pill.preview.is_none());
         assert!(matches!(&pill.phase, Phase::Confirmed { message: Some(m), undo: Some(_) } if m == "Envoyé à Paul"));
+    }
+
+    /// AP-156 : une réponse donnée au centre ferme la vue ; si elle ne part pas, la vue revient avec l’erreur, sans le
+    /// clavier. Arrivée chez l’agent, rien ne revient.
+    #[test]
+    fn a_reply_from_the_center_that_fails_brings_the_view_back() {
+        let asked = tickets();
+        let mut pill = Pill::default();
+        pill.enqueue(asked.clone()).unwrap();
+        pill.show(&asked.id, "2").unwrap();
+        assert!(matches!(pill.answer(&asked.id, Answer::Words("Plus court".into())), Effect::Send { .. }));
+        assert!(pill.preview.is_none(), "le geste se voit tout de suite");
+        pill.release(&asked.id);
+        assert_eq!(pill.preview, Some((asked.id.clone(), "2".into())));
+        assert!(pill.quiet_preview && pill.question(&asked.id).unwrap().problem.is_some());
+        pill.answer(&asked.id, Answer::Words("Plus court".into()));
+        pill.delivered(&asked.id, false);
+        pill.release(&asked.id);
+        assert!(pill.preview.is_none());
     }
 
     /// AP-155 : le texte plié d’une carte s’ouvre au centre, même court ; jamais la grande fenêtre.

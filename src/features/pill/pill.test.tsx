@@ -695,10 +695,12 @@ it("trois contenus à lire ensemble restent côte à côte ; quatre passent en l
   expect(screen.getByRole("article", { name: "Mail 1" })).toBeInTheDocument();
 });
 
-it("les contenus sont au centre : la pastille ne garde que la demande (AP-90)", async () => {
+// AP-156 : la question est écrite dans la fenêtre du centre ; près de l’icône, elle ne se répète pas.
+it("les contenus sont au centre : la pastille ne répète pas la question (AP-90, AP-156)", async () => {
   showContents([LETTER, REPLY], { together: true, question: "Je l’envoie ?" });
   render(<PillWindow />);
-  expect(await screen.findByText("Je l’envoie ?")).toBeInTheDocument();
+  await waitFor(() => expect(usePill.getState().view.question).toBeTruthy());
+  expect(screen.queryByText("Je l’envoie ?")).not.toBeInTheDocument();
   expect(screen.queryByRole("article")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Envoyer|Autre chose/ })).not.toBeInTheDocument();
 });
@@ -879,8 +881,9 @@ it("la grande vue d’une question sans contenu montre son texte et ses réponse
   const asked = question({ items: [], actions: [], choices: [{ id: "1", label: "Demain" }] });
   view = { ...view, question: asked, preview: { question: "q1", item: "" } };
   render(<OverlayWindow />);
-  const sheet = await screen.findByRole("article", { name: "Alfred" });
-  expect(await within(sheet).findByText("Quel ticket traiter d’abord ?", { selector: "p" })).toBeInTheDocument();
+  // La question est le titre de la fenêtre, écrite une fois (AP-156).
+  expect(await screen.findByRole("heading", { name: "Quel ticket traiter d’abord ?" })).toBeInTheDocument();
+  expect(screen.getAllByText("Quel ticket traiter d’abord ?")).toHaveLength(1);
   expect(screen.getByRole("button", { name: "Demain" })).toBeInTheDocument();
 });
 
