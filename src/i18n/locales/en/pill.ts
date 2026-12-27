@@ -69,6 +69,7 @@ export const pill = {
     retry: "Try again",
     retried: "Restarted",
     retryWords: "Try again.",
+    opened: "already opened",
     allowed: "Allowed",
     denied: "Denied",
     rests: "Nothing in progress",

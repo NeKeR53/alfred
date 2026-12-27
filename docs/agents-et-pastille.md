@@ -3222,6 +3222,8 @@ grande vue, et là il ouvre l’agent ». Et un script qui relève ses mails doi
 
 ### AP-114. La réunion se voit et se nomme en direct
 
+*Modifié par AP-167 : « Plus tard » et × rangent une question d’Alfred comme les autres. Elle reste comptée ; seul le × de la liste l’écarte.*
+
 Demande d’Alexandre (2026-12-23) : voir que la réunion est écoutée, lire ce qui se dit, savoir qui parle.
 
 - **Un signe permanent près de l’heure** tant qu’une réunion est écoutée : arrêter, durée, onde du micro, Alfred. Micro
@@ -3752,6 +3754,8 @@ Demande du 2026-12-23, même règle qu’AP-123 : quand Alexandre choisit un dos
 **Non vérifié.** Windows. « Écriture refusée » ne s’y montre pas : Windows ne le dit pas sans essayer d’écrire.
 ### AP-130. Les notifications sont une pile
 
+*Modifié par AP-167 : fermer une carte ne jette plus rien : la pile a une part « à retrouver », et les cartes reviennent après un redémarrage.*
+
 Demande d’Alexandre du 2026-12-23 : « Peut-être faire juste un compteur de notifs dans l’icône, et l’incrémenter. Et quand je clique,
 j’ai les notifs empilées les unes sur les autres, et au fur et à mesure que je réponds, voilà. » Maquette validée, direction A.
 Remplace la bulle d’AP-103, « Plus tard » d’AP-104, l’anneau plein de l’icône et la bulle dépliée d’AP-125.
@@ -4070,6 +4074,8 @@ information. Aucun chemin ne retirait la question, et aucun outil ne le permetta
 
 ### AP-159. La phrase dite et la question sont dans la conversation
 
+*Modifié par AP-167 : un contenu montré hors passage laisse aussi une ligne « À voir » dans le fil.*
+
 Demande (2026-12-27) : « Je veux que ça soit comme dans une conversation normale, sauf qu’il y a un encadré spécifique pour
 la phrase que tu dis et c’est dans la conversation. […] ce n’est pas un appel à un outil. » Remplace la forme écrite d’AP-66
 et d’AP-153, et l’outil de parole d’AP-11.
@@ -4097,6 +4103,8 @@ Cause : la question d’`ask_user` n’existait que dans l’appel d’outil. La
 - **Non vérifié** : la vraie voix, un vrai modèle, la vraie application, Windows.
 
 ### AP-162. Agrandir une pop-up la ferme
+
+*Modifié par AP-167 : fermer le centre ne jette plus le contenu : il reste près de l’icône.*
 
 « On voit le bouton agrandir […] ça serait bien que le pop-up se ferme du coup, vu qu’on passe sur un truc plus grand. »
 Complète AP-90, AP-150 et AP-155. Cœur seulement : `pill/stack.rs` (`stack_seen`).
@@ -4131,6 +4139,8 @@ supprimé ? » : aucun outil ne retirait un agent.
 
 ### AP-166. Un lien suivi prend la place de la vue
 
+*Modifié par AP-167 : après un lien suivi, ce qui montrait le contenu se retrouve près de l’icône.*
+
 « Je clique dessus, c’est dommage que ça ne termine pas le truc en ouvrant Prime Video. » (27/12). Complète AP-162.
 
 - **Fermer.** Un lien du web ou de courriel, au centre, dans la pop-up ou dans la barre, s’ouvre au premier plan. Puis ce qui
@@ -4142,6 +4152,40 @@ supprimé ? » : aucun outil ne retirait un agent.
   navigateur : il faut lui demander l’application (`requiresUniversalLinks`). Sans application, l’application par défaut
   s’ouvre. Aucune liste de sites. Le fil d’une conversation fait de même (`links.open`). La connexion à un service reste
   dans le navigateur (`openExternal`). Windows : inchangé, le système choisit.
+
+### AP-167. Tout ce qui attend se retrouve près de l’icône
+
+Demande (2026-12-27) : « Si je clique sur le lien, du coup, le panneau disparaît, mais je n’ai pas moyen de le retrouver. » Puis
+« il faut que j’arrive à retrouver, quand je n’ai pas donné de décision ». Cœur : `pill/kept.rs`.
+
+**Règle.** Ce qui attend se rouvre d’un clic sur l’icône, même après un lien, une fermeture ou un redémarrage. Seule une
+décision ou un « écarter » le retire.
+
+- **Fermer une vue ne jette rien** (×, Échap, icône, « ferme », lien). Ce qui attend quelque chose de l’utilisateur reste
+  compté. Le reste est « à retrouver », marqué « déjà ouvert ». Après un lien, ce qu’il avait demandé à voir reste compté,
+  et son contenu redevient non lu. Jamais deux cartes pour un même contenu.
+- **Une information sans action** part de l’écran comme avant (30 s au plus) et passe « à retrouver » : les 5 dernières,
+  24 heures. Lue dans son fil, elle part, sauf si elle a un contenu.
+- **Deux parts.** Le compte (icône, cloche : `View.awaiting`) ne compte que ce qui attend. La pile ouverte montre d’abord ce
+  qui attend, puis « à retrouver ». Une pop-up sortie d’elle-même ne montre pas « à retrouver ».
+- **L’icône.** Sans rien d’attendu, un clic ouvre la pile : une carte seule, ou la liste. Une réponse plus récente que la
+  dernière carte fermée passe devant. Les agents restent visibles.
+- **Retirer** : ×, Suppr, « ferme », × de la liste, « Tout fermer » (« Annuler » rend chaque carte à sa part), retrait dans
+  la cloche.
+- **Redémarrage.** Le réglage `pill.cards` garde les deux parts, écrit en arrière-plan à chaque changement. Rien ne surgit.
+  Réglage absent : la reprise d’avant. Illisible : un avertissement au journal, puis la reprise d’avant. Le contenu d’une
+  carte n’est ni évincé ni purgé tant que la carte existe.
+- **Un contenu montré** hors passage laisse dans le fil « À voir : titre ». Le lien le rouvre (`#contenu:<id>`). Contenu
+  disparu : un message le dit.
+- **Un tour coupé par le redémarrage** donne une carte de panne, « Travail arrêté par le redémarrage », avec la demande et
+  « Réessayer ». Une par conversation, une seule fois. Ni automatisation, ni délégué repris, ni tour arrêté par
+  l’utilisateur. Alfred ne relance rien.
+- **Limites.** Une question d’Alfred sur la réunion ne survit pas au redémarrage (elle meurt avec la réunion). « Tout
+  fermer » depuis une pop-up ne retire pas les cartes « à retrouver » qu’elle cache. Les cartes déjà ouvertes n’ont pas de
+  limite de nombre.
+- **Mesures** (build de test) : 200 cartes de 12 000 caractères, vue et réglage en moins de 1 ms chacun, réglage de 2,4 Mo.
+  Chercher les tours coupés dans 2 000 conversations de 100 Ko : 35 ms.
+- **Non vérifié** : la vraie application, la vraie voix, la coupure d’un tour sur de vraies données, Windows.
 
 ## Ordre de réalisation
 
@@ -4263,6 +4307,7 @@ supprimé ? » : aucun outil ne retirait un agent.
 115. AP-164 : l’icône d’un agent se choisit, s’importe ou se crée.
 116. AP-165 : Alfred crée, modifie et supprime les agents.
 117. AP-166 : un lien suivi prend la place de la vue.
+118. AP-167 : tout ce qui attend se retrouve près de l’icône.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -4487,6 +4532,8 @@ documenté ; absent, une ligne au journal). Vaut pour la pastille et la grande v
 
 ### AP-145. Une carte seulement quand il doit agir, et la voix dit une phrase écrite
 
+*Modifié par AP-167 : une information sans action ne fait toujours pas de carte comptée ; elle reste « à retrouver ».*
+
 Demande d’Alexandre (2026-12-26) : « Ces pop-ups, ils doivent être affichés quand il y a vraiment un besoin de moi. »
 Maquettes validées : `output/voix-et-notifications/carte.html` et `maquette.html`.
 
@@ -4627,6 +4674,8 @@ AP-145 et AP-150. Dessin : socle-ui 9.21.1 (D-889 à D-897).
 - **Non vérifié** : la vraie application, un vrai service, Windows.
 
 ### AP-157. Une information part après 30 secondes au plus
+
+*Modifié par AP-167 : l’information part de l’écran au même moment, puis reste « à retrouver » 24 heures.*
 
 Demande (2026-12-27) : « 30 secondes max […] si je ne les vois pas, c’est pas grave, c’est de l’information. » Modifie AP-116 et
 AP-145. Cœur : `pill/news.rs` (`leaves`, `counted`, `LONGEST`).

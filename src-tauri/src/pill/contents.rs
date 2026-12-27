@@ -36,7 +36,7 @@ pub struct Announced {
     pub question: Question,
     /// La cloche en a une ligne : elle la reprendra au démarrage.
     pub bell: bool,
-    /// L’utilisateur a demandé à le voir : sa carte revient dans la pile au démarrage (AP-145).
+    /// Une carte le tient (AP-167) : il ne sort ni de la mémoire ni de la base.
     card: bool,
     /// Déjà dans la base.
     saved: bool,
@@ -176,6 +176,7 @@ pub(super) fn save_later() {
     let Some(state) = super::shared() else { return };
     let (changed, gone): (Vec<Announced>, Vec<String>) = {
         let mut pill = super::pill();
+        pill.mark_carded();
         let changed = pill.contents.iter_mut().filter_map(|known| (!std::mem::replace(&mut known.saved, true)).then(|| known.clone())).collect();
         (changed, std::mem::take(&mut pill.stack.gone))
     };
@@ -197,14 +198,14 @@ pub(super) fn save_later() {
     }));
 }
 
-fn write(db: &rusqlite::Connection, known: &Announced) -> AppResult<()> {
+pub(super) fn write(db: &rusqlite::Connection, known: &Announced) -> AppResult<()> {
     let Announced { question, bell, card, read, .. } = known;
     db.execute(
         "INSERT INTO pill_contents (id, at, bell, read, data, card) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (id) DO UPDATE SET read = excluded.read, data = excluded.data, card = excluded.card",
         params![question.id, question.asked_at, bell, read, serde_json::to_string(question)?, card],
     )?;
     db.execute(
-        "DELETE FROM pill_contents WHERE id NOT IN (SELECT id FROM pill_contents ORDER BY at DESC, rowid DESC LIMIT ?1)",
+        "DELETE FROM pill_contents WHERE card = 0 AND id NOT IN (SELECT id FROM pill_contents ORDER BY at DESC, rowid DESC LIMIT ?1)",
         params![KEPT as i64],
     )?;
     Ok(())
@@ -214,6 +215,12 @@ fn stored(state: &AppState, id: &str) -> AppResult<Option<Question>> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
     let data: Option<String> = db.query_row("SELECT data FROM pill_contents WHERE id = ?1", params![id], |row| row.get(0)).optional()?;
     data.map(|data| serde_json::from_str(&data).map_err(AppError::from)).transpose()
+}
+
+/// Le contenu `id` de la base, et s’il est lu.
+pub(super) fn stored_in(db: &rusqlite::Connection, id: &str) -> AppResult<Option<(Question, bool)>> {
+    let found: Option<(String, bool)> = db.query_row("SELECT data, read FROM pill_contents WHERE id = ?1", params![id], |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
+    Ok(found.and_then(|(data, read)| serde_json::from_str(&data).ok().map(|question| (question, read))))
 }
 
 pub(super) fn read_in_base(state: &AppState, id: &str) -> AppResult<()> {
@@ -291,11 +298,24 @@ impl Pill {
         self.remember(Announced { run: Some(run.to_string()), ..Announced::new(question, true) })
     }
 
-    /// Ce contenu, demandé par l’utilisateur, garde sa carte même après un redémarrage.
-    pub(super) fn keeps_content(&mut self, id: &str) {
-        if let Some(known) = self.contents.iter_mut().find(|known| known.question.id == id) {
-            (known.card, known.saved) = (true, false);
+    /// Ce que les cartes tiennent, pour la base.
+    pub(super) fn mark_carded(&mut self) {
+        let carded = self.carded();
+        for known in &mut self.contents {
+            let card = carded.contains(&known.question.id);
+            if known.card != card {
+                (known.card, known.saved) = (card, false);
+            }
         }
+    }
+
+    pub(super) fn holds_content(&self, id: &str) -> bool {
+        self.contents.iter().any(|known| known.question.id == id)
+    }
+
+    /// Un contenu relu de la base, qu’une carte tient ou qu’il ouvre.
+    pub(super) fn hold_stored(&mut self, question: Question, read: bool) {
+        self.remember(Announced { saved: true, card: true, read, ..Announced::new(question, true) });
     }
 
     /// Un contenu qui en réunit d’autres. Chacun garde sa ligne dans la cloche.
@@ -306,8 +326,10 @@ impl Pill {
     fn remember(&mut self, announced: Announced) -> String {
         let id = announced.question.id.clone();
         self.contents.push_back(announced);
-        while self.contents.len() > AT_HAND && self.contents.front().is_some_and(|known| known.saved) {
-            self.contents.pop_front();
+        while self.contents.len() > AT_HAND {
+            let carded = self.carded();
+            let Some(at) = self.contents.iter().position(|known| known.saved && !carded.contains(&known.question.id)) else { break };
+            self.contents.remove(at);
         }
         id
     }
@@ -324,7 +346,7 @@ impl Pill {
     }
 
     /// Les contenus que celui-ci réunit.
-    fn held(&self, id: &str) -> Vec<String> {
+    pub(super) fn held(&self, id: &str) -> Vec<String> {
         self.contents.iter().filter(|known| known.question.id == id).flat_map(|known| known.held.clone()).collect()
     }
 
@@ -370,8 +392,12 @@ impl Pill {
     pub(super) fn open_content(&mut self, question: Question) {
         let Some(first) = question.front() else { return };
         let id = question.id.clone();
+        // Rouvert depuis la cloche après un redémarrage, il n’est que dans la base : sa carte le gardera.
+        if !self.holds_content(&id) {
+            self.hold_stored(question.clone(), true);
+        }
         // Lu une fois dessiné (`opening.rs`).
-        self.begins(&id);
+        self.begins(&question);
         self.close_preview();
         self.set_news_aside();
         if matches!(self.phase, super::Phase::Reply { .. } | super::Phase::Report { .. } | super::Phase::Failed { .. }) {
@@ -810,8 +836,10 @@ mod tests {
         migrate(&db).unwrap();
         let mut pill = Pill::default();
         let asked = pill.announce_from("run", of_text("agent:mails", "Mails", "Mail de Paul", MAIL));
-        pill.keeps_content(&asked);
+        // AP-167 : c’est sa carte qui fait garder le contenu, plus la seule demande.
+        pill.told(Report { content: Some(asked.clone()), asked_to_see: true, ..Report::of("agent:mails", MAIL) });
         pill.announce_from("veille", of_text("agent:mails", "Mails", "Relevé fait", MAIL));
+        pill.mark_carded();
         for known in &pill.contents {
             write(&db, known).unwrap();
         }

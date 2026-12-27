@@ -4,16 +4,20 @@
 //! La page n’a rien pu montrer (`pill.undrawn`, silence, page arrêtée par le système) : la vue se ferme, le contenu attend
 //! dans la pile et Alfred dit pourquoi. Un fond flou vide ne reste jamais à l’écran.
 
+use super::kept::{Exit, Seen};
 use super::{contents, Phase, Pill, Question, Report};
 use crate::error::AppResult;
 use crate::state::AppState;
 
-/// Un contenu ouvert, pas encore dessiné.
+/// Un contenu ouvert, et ses cartes tant que la vue reste.
 #[derive(Debug)]
 pub(super) struct Opening {
-    content: String,
+    pub(super) question: Question,
     /// Ses annonces, sorties de la pile à l’ouverture.
-    news: Vec<Report>,
+    pub(super) news: Vec<Report>,
+    /// Ses cartes sorties d’« à retrouver » (AP-167).
+    pub(super) kept: Vec<Seen>,
+    pub(super) drawn: bool,
 }
 
 /// La carte d’un contenu qui attend.
@@ -33,35 +37,39 @@ fn unshown_text() -> String {
 }
 
 impl Pill {
-    /// Le contenu s’ouvre : ses annonces quittent la pile, sans être lues.
-    pub(super) fn begins(&mut self, content: &str) {
-        let mut news = Vec::new();
+    /// Le contenu s’ouvre : ses cartes quittent la pile, sans être lues.
+    pub(super) fn begins(&mut self, question: &Question) {
+        let (mut news, mut kept, mut drawn) = (Vec::new(), Vec::new(), false);
         match self.opening.take() {
-            Some(same) if same.content == content => news = same.news,
+            Some(same) if same.question.id == question.id => (news, kept, drawn) = (same.news, same.kept, same.drawn),
             other => {
                 self.opening = other;
-                self.give_back_news();
+                self.leave_view(Exit::Closed);
             }
         }
-        news.extend(self.take_announcements(content));
-        self.opening = Some(Opening { content: content.to_string(), news });
+        news.extend(self.take_announcements(&question.id));
+        kept.extend(self.take_later_content(&question.id));
+        self.opening = Some(Opening { question: question.clone(), news, kept, drawn });
     }
 
-    /// La page a dessiné ce contenu : il est lu. `true` : il ne l’était pas encore.
+    /// La page a dessiné ce contenu : il est lu. `true` : il ne l’était pas encore. Ses cartes restent jusqu’à la
+    /// fermeture.
     pub(super) fn drawn(&mut self, content: &str) -> bool {
-        let Some(opening) = self.opening.take_if(|opening| opening.content == content) else { return false };
-        self.announcements_read(content, opening.news);
+        let Some(opening) = self.opening.as_mut().filter(|opening| opening.question.id == content && !opening.drawn) else { return false };
+        opening.drawn = true;
+        let news = opening.news.clone();
+        self.announcements_read(content, news);
         true
     }
 
-    /// Après chaque changement : une vue fermée avant d’être dessinée rend ses annonces.
+    /// Après chaque changement : une vue fermée rend ses cartes (AP-167).
     pub(super) fn follow_opening(&mut self) {
         let shown = self.preview.as_ref().map(|(question, _)| question.as_str());
         if self.opened_aloud.as_deref() != shown {
             self.opened_aloud = None;
         }
-        if self.opening.as_ref().is_some_and(|opening| Some(opening.content.as_str()) != shown) {
-            self.give_back_news();
+        if self.opening.as_ref().is_some_and(|opening| Some(opening.question.id.as_str()) != shown) {
+            self.leave_view(Exit::Closed);
         }
     }
 
@@ -81,12 +89,6 @@ impl Pill {
         (self.opened_aloud.as_ref() == Some(shown)).then(unshown_text)
     }
 
-    fn give_back_news(&mut self) {
-        for report in self.opening.take().into_iter().flat_map(|opening| opening.news) {
-            self.keep(Phase::Report { report });
-        }
-    }
-
     /// La page n’a rien pu montrer : la vue se ferme et Alfred le dit. Le contenu attend dans la pile, même s’il était déjà
     /// lu. `false` : la vue était déjà fermée.
     pub(super) fn unshown(&mut self) -> bool {
@@ -101,6 +103,8 @@ impl Pill {
         };
         self.fold_stack();
         self.close_preview();
+        // Déjà lu ou non, le contenu attend dans la pile.
+        self.leave_view(Exit::Waits);
         if self.meeting.take().is_some() {
             self.leaves_meeting();
         }

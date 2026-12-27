@@ -31,8 +31,14 @@ import { pillViewStore } from "./waiting";
 bindBellCount();
 bindBell();
 
+// AP-167 : le nombre vient du cœur (`awaiting`), pas des cartes, qui portent aussi ce qui se retrouve.
+const viewOf = (cards: PillNotice[]) => ({
+  ...CLOSED_VIEW,
+  cards,
+  awaiting: cards.filter((notice) => notice.card === "question" || !notice.seen).length,
+});
 const show = (...cards: PillNotice[]) => {
-  for (const handler of mocks.handlers.get("pill:state") ?? []) handler({ ...CLOSED_VIEW, cards });
+  for (const handler of mocks.handlers.get("pill:state") ?? []) handler(viewOf(cards));
 };
 const ask = (id: string, patch: Partial<PillQuestion> = {}): PillNotice => ({
   card: "question",
@@ -60,7 +66,7 @@ beforeEach(() => {
 
 it("la cloche porte le nombre de cartes du cœur, pas celui de ses lignes", () => {
   notify({ title: "Message de l’application", quiet: true });
-  show(ask("q1"), newsOf(), newsOf({ id: "news:2" }));
+  show(ask("q1"), newsOf(), newsOf({ id: "news:2" }), { ...newsOf({ id: "news:3" }), seen: true } as PillNotice);
   expect(notifications.getWaiting()).toBe(3);
   show();
   expect(notifications.getWaiting()).toBe(0);
@@ -68,7 +74,7 @@ it("la cloche porte le nombre de cartes du cœur, pas celui de ses lignes", () =
 
 it("sans événement, ou après des événements perdus, le nombre vient de la lecture partagée ; ensuite, l’événement prime", () => {
   for (const lagged of mocks.handlers.get("events:lagged") ?? []) lagged(null);
-  pillViewStore.set({ ...CLOSED_VIEW, cards: [newsOf(), newsOf({ id: "news:2" })] });
+  pillViewStore.set(viewOf([newsOf(), newsOf({ id: "news:2" })]));
   expect(notifications.getWaiting()).toBe(2);
   show(newsOf());
   pillViewStore.set({ ...CLOSED_VIEW, cards: [] });
@@ -101,9 +107,10 @@ it("retirer une ligne ferme sa carte ; tout effacer vaut « Tout fermer »", () 
   notify({ title: "Relevé fait", quiet: true, card: "news:5", isPlain: true });
   notifications.remove(lineOf("Question q5 ?"));
   notifications.remove(lineOf("Relevé fait"));
+  // AP-167 : retirer écarte la carte ; la lire seulement la garderait « à retrouver ».
   expect(stacks()).toEqual([
     { action: "discard", id: "q5" },
-    { action: "read", ids: ["news:5"] },
+    { action: "discard", id: "news:5" },
   ]);
   mocks.invoke.mockClear();
   notifications.clear();

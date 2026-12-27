@@ -6,6 +6,7 @@ import { useT } from "../../../i18n";
 import { followLink } from "../files";
 import { fileFromLink, imageFromLink, linkAgentFiles } from "../lib/agentFileLinks";
 import { chatImageUrl, isLocalImageReference } from "../lib/chatImages";
+import { contentFromLink, openContent } from "../lib/contentLinks";
 import { markdownUrl } from "../lib/markdown";
 import { isViewLink } from "../lib/viewLinks";
 import { LoadedImage } from "./LoadedImage";
@@ -14,7 +15,7 @@ import { useConversationResources } from "./resources";
 /**
  * Texte d’un message de la conversation, repris de `MarkdownText` de OneApp : chemins de fichiers cliquables, schémas
  * Mermaid, images `data:`, `https` et images locales de l’espace, agrandissables. Seuls les liens web, de courriel, de
- * fichier et de vue (`vue:module/vue`) s’ouvrent ; le HTML écrit dans le message est ignoré (`Markdown` de Socle).
+ * fichier, de vue (`vue:module/vue`) et de contenu montré (`#contenu:`) s’ouvrent ; le HTML écrit dans le message est ignoré (`Markdown` de Socle).
  */
 export const AgentMarkdown = memo(function AgentMarkdown({
   text,
@@ -30,6 +31,8 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   const { loadImage, openView } = useConversationResources();
   const onLinkPress = (href: string) => {
     if (openView && isViewLink(href)) return openView(href);
+    const content = contentFromLink(href);
+    if (content) return void openContent(content);
     const file = fileFromLink(href);
     if (file) return void followLink(file, cwd);
     const url = markdownUrl(href);

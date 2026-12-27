@@ -59,7 +59,8 @@ impl Pill {
                 Phase::Report { report } => Some(report),
                 _ => None,
             };
-            for report in shown.into_iter().chain(&mut self.reports).chain(&mut self.unread) {
+            let later = self.later.iter_mut().map(|seen| &mut seen.report);
+            for report in shown.into_iter().chain(&mut self.reports).chain(&mut self.unread).chain(later) {
                 complete(report, conversation, turn, answering.is_some(), reminder.as_ref());
             }
             self.recall(conversation, reminder.as_ref());
@@ -111,8 +112,7 @@ impl Pill {
     /// La nouvelle de ce tour ; sans tour annoncé, la dernière de la conversation. La cloche garde ainsi une ligne.
     pub(super) fn news_line(&self, conversation: &str, turn: Option<&str>) -> Option<String> {
         let turn = turn.filter(|turn| holds(&self.turns.told, conversation, turn));
-        self.news()
-            .into_iter()
+        self.all_news()
             .filter(|report| report.conversation == conversation && turn.is_none_or(|turn| report.turn.as_deref() == Some(turn)))
             .max_by_key(|report| report.stamp.at)
             .map(|report| report.stamp.id.clone())

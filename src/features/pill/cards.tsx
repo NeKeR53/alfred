@@ -489,7 +489,7 @@ function companionFile(card: string, file: PillFile, main: string | null, drawn:
 
 const isTalk = (conversation: string) => !conversation.startsWith(PAGE) && !conversation.startsWith(MEETING);
 
-function newsCard(report: PillReport & { lines?: PillLine[] }, drawn: Drawn): CompanionCard {
+function newsCard(report: PillReport & { lines?: PillLine[]; opened?: boolean }, drawn: Drawn): CompanionCard {
   if (report.suite) {
     const card = suiteCard(report, report.suite, drawn.suite, drawn.copied === report.id);
     return {
@@ -519,6 +519,8 @@ function newsCard(report: PillReport & { lines?: PillLine[] }, drawn: Drawn): Co
   const base: CompanionCard = {
     id: report.id,
     ...speaker(agent ?? { name }, drawn),
+    // `meta` prend la place du sujet ou de l’action dans l’en-tête : le sujet y reste écrit devant.
+    ...(report.opened ? { meta: subject ? `${subject}, ${cards.opened}` : cards.opened } : {}),
     ...(action ? { action } : {}),
     // Dans la liste, sous le sujet : le titre, sinon le début de la réponse.
     ...(subject ? { subject, ...(!told ? { line: headline(afterName(subject, text)) } : {}) } : {}),

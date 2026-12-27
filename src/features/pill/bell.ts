@@ -1,6 +1,6 @@
 /**
  * La cloche d’Alfred et la pile de la pastille sont la même chose, vue de deux endroits (AP-130) : un seul nombre, celui
- * du cœur (`cards`). Lire ou retirer d’un côté le fait de l’autre.
+ * du cœur (`awaiting`). Lire ou retirer d’un côté le fait de l’autre.
  *
  * - Une nouvelle a déjà sa ligne (`pill:told`) ; une question reçoit la sienne ici, et « Voir » l’ouvre dans la pile.
  * - Ouvrir la cloche lit les nouvelles simples. Un contenu, une panne ou une question attend encore son geste.
@@ -61,7 +61,7 @@ let counted = false;
 export function bindBellCount() {
   if (counted) return;
   counted = true;
-  follow((view) => notifications.setWaiting(view.cards?.length ?? null));
+  follow((view) => notifications.setWaiting(view.awaiting ?? null));
 }
 
 /** Les cartes que le cœur vient de nous dire lues : la cloche n’a pas à les lui redire. */
@@ -123,9 +123,8 @@ export function bindBell() {
     const removed = now.length < last.length ? last.filter(({ id }) => !kept.has(id)) : [];
     const closed = removed.flatMap(({ id }) => cardOf(id) ?? []);
     if (closed.length > 1 && now.length === 0) quietly(closeAllCards(), "Notifications non fermées");
-    else
-      for (const card of closed)
-        quietly(isQuestion(card) ? discardCard(card) : readNews([card]), "Notification non fermée");
+    // Retirer est sa décision ; lire ne fait rien perdre (AP-167).
+    else for (const card of closed) quietly(discardCard(card), "Notification non fermée");
     const wasRead = new Set(last.flatMap(({ id, read }) => (read ? [id] : [])));
     const seen = now.filter(({ id, read }) => read && !wasRead.has(id) && lines.get(id)?.isPlain);
     const plain = seen.flatMap(({ id }) => cardOf(id) ?? []);

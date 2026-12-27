@@ -400,7 +400,7 @@ describe("la carte d’un agent (AP-130)", () => {
     const cards = Array.from({ length: 12 }, (_, index) => newsOf({ id: `news:${index}` }));
     act(() => {
       native.emit("pill:place", { ...PLACE, x: 527, room: 369, width: 1920, home: { step: 39 } });
-      native.emit("pill:state", { ...pill, cards });
+      native.emit("pill:state", { ...pill, cards, awaiting: cards.length });
     });
     expect(await screen.findByText("9+")).toBeInTheDocument();
   });

@@ -1010,9 +1010,9 @@ mod tests {
         assert!(!pill.ask_name("m1", unknown(None), "c-alfred"), "la réunion n’est plus en grand");
         pill.enlarge("m1", None);
         assert!(pill.ask_name("m1", unknown(None), "c-alfred"));
-        // Fermée par sa croix : elle ne revient pas.
+        // AP-167 : fermée par sa croix, elle se range : comptée, elle ne ressort pas seule.
         pill.close(super::super::Surface::Question);
-        assert!(pill.queue.is_empty() && pill.asked_voices.len() == 1);
+        assert!(pill.shown().is_none() && pill.count() == 1 && pill.asked_voices.len() == 1);
         // « Garder sa voix ? » : une fois par personne, réunion en grand ou non.
         assert!(pill.ask_keep("m1", AT, "Paul", "c-alfred") && !pill.ask_keep("m1", AT, "paul ", "c-alfred"));
         pill.reduce(None);

@@ -148,7 +148,14 @@ export interface PillLine {
 /** Une carte de la pile (AP-130) : une question, ou une nouvelle. */
 export type PillNotice =
   | { card: "question"; question: PillQuestion }
-  | ({ card: "news"; lines?: PillLine[] } & PillReport);
+  | ({
+      card: "news";
+      lines?: PillLine[];
+      /** « À retrouver » (AP-167) : elle n’attend rien, l’icône ne la compte pas. */
+      seen?: boolean;
+      /** Son contenu a déjà été montré. */
+      opened?: boolean;
+    } & PillReport);
 
 /** La pile ouverte. */
 export interface PillStack {
@@ -235,8 +242,10 @@ export interface PillView {
   opened?: boolean;
   /** Le oui à cette question a pris effet : son geste se joue (AP-104). */
   done?: { id: string; text?: string };
-  /** Ce qui attend l’utilisateur, une carte chacun, dans l’ordre (AP-130). Leur nombre est sur l’icône. */
+  /** Les cartes de la pile (AP-130) : ce qui attend, puis ce qui se retrouve (AP-167). */
   cards: PillNotice[];
+  /** Combien attendent : le nombre sur l’icône. */
+  awaiting: number;
   /** Les accords fermés d’une croix : la carte de leur agent les montre encore (AP-145). */
   putAway?: PillQuestion[];
   /** La pile est ouverte. */
@@ -252,6 +261,7 @@ export const CLOSED_VIEW: PillView = {
   preview: null,
   shortcut: "",
   cards: [],
+  awaiting: 0,
 };
 
 export const readPill = () => invoke<PillView>("pill.state");

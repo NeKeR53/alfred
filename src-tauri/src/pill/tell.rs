@@ -165,7 +165,6 @@ fn content_of(conversation: &str, name: &str, title: &str, body: Option<&str>, s
 /// contenu, et si une nouvelle l’annonce déjà. L’utilisateur a le fil sous les yeux : la surimpression de l’app suffit.
 /// `bell` : la cloche en garde une ligne ; sinon, l’appelant l’écrit.
 fn put(state: &AppState, run: &str, question: Question, report: super::Report, bell: bool, source: &str) -> (String, bool) {
-    let asked = report.asked_to_see;
     let viewed = super::is_viewed(&report.conversation);
     let (id, joins) = {
         let mut pill = super::pill();
@@ -173,9 +172,6 @@ fn put(state: &AppState, run: &str, question: Question, report: super::Report, b
             Some(id) => (id, true),
             None => {
                 let id = pill.announce_from(run, question);
-                if asked {
-                    pill.keeps_content(&id);
-                }
                 if !viewed {
                     pill.told(super::Report { content: Some(id.clone()), ..report.clone() });
                 }
@@ -216,6 +212,18 @@ pub fn announce(state: &AppState, conversation: &str, name: &str, title: &str, b
     Some((id, super::APP.get().is_some() && !super::is_viewed(conversation)))
 }
 
+/// Le lien Markdown qui rouvre un contenu depuis le fil (`lib/contentLinks.ts`).
+fn content_link(title: &str, id: &str) -> String {
+    let mut label = String::with_capacity(title.len());
+    for sign in title.chars().map(|sign| if sign.is_whitespace() { ' ' } else { sign }) {
+        if "\\[]*_`<".contains(sign) {
+            label.push('\\');
+        }
+        label.push(sign);
+    }
+    format!("[{label}](#contenu:{id})")
+}
+
 /// Un contenu montré par `ask_user` : il s’annonce, un geste l’ouvre en grand (AP-113, AP-125). Hors d’un passage,
 /// l’utilisateur l’a demandé : sa carte attend (AP-145).
 /// Rend son identifiant.
@@ -225,8 +233,13 @@ pub fn show(state: &AppState, conversation: &str, agent: &str, passage: Option<&
     let reminder = passage.and_then(|run| reminder_of(state, run));
     let report = super::Report { title: Some(title.clone()), agent: worker(state, agent), reminder, asked_to_see: passage.is_none(), ..super::Report::of(&question.conversation, "") };
     let run = passage.map_or_else(|| work_of(state, conversation), str::to_string);
-    let (id, _) = put(state, &run, question, report, true, &source);
+    let (id, joins) = put(state, &run, question, report, true, &source);
     super::publish(state, false);
+    // Le fil garde une ligne qui le rouvre, comme pour une question (AP-167).
+    if passage.is_none() && !joins {
+        let line = crate::i18n::tr(&crate::i18n::fr(format!("À voir : {}", content_link(&title, &id))));
+        crate::blocking::run(|| crate::agent_traces::record_asked(state, agent, conversation, &line, None));
+    }
     if let Some(passage) = passage {
         told().insert(passage.to_string());
         let from = source_of(state, passage);
@@ -345,6 +358,19 @@ mod tests {
             tell(&state, Told { agent: ALFRED, title, say: Some("Paul a répondu, demandé à voix haute."), run: Some("auto-dit"), show: Some(show(title)), ..Told::default() });
         }
         assert_eq!(heard("demandé à voix haute"), ["Paul a répondu, demandé à voix haute."]);
+    }
+
+    /// AP-167 : un contenu montré hors d’un passage laisse au fil une ligne qui le rouvre ; pas dans un passage.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_shown_content_leaves_a_line_that_reopens_it() {
+        let (state, _dir) = test_state();
+        let asked = |title: &str| super::super::contents::of_text("ap167-fil", "Alfred", title, "Un long texte.");
+        let id = show(&state, "ap167-fil", ALFRED, None, asked("Devis [v2] de *Paul*"));
+        show(&state, "ap167-passage", ALFRED, Some("auto-167"), asked("Relevé"));
+        let lines: Vec<String> = crate::agent_traces::list(&state, 10).unwrap().iter().filter(|trace| trace["kind"] == "asked").filter_map(|trace| trace["text"].as_str().map(str::to_string)).collect();
+        assert_eq!(lines, [format!("À voir : [Devis \\[v2\\] de \\*Paul\\*](#contenu:{id})")]);
+        // La voix lit les mots, jamais l’adresse.
+        assert_eq!(crate::voice::reply::speakable("À voir : [Devis de Paul](#contenu:content:abc)"), "À voir : Devis de Paul");
     }
 
     /// Un travail de fond qui a un retour : une carte de la pastille qui mène au fil de l’agent, et une trace chez Alfred.

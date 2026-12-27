@@ -189,7 +189,7 @@ export function PillWindow() {
       {...(livesInBar
         ? {
             team: { agents, onAgent: on.agent, onAgentOpen: on.openAgent, onAgentTool: on.stop },
-            count: cards.length,
+            count: view.awaiting,
             onFaceMenu: onMenu,
           }
         : {})}

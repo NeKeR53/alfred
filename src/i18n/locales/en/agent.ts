@@ -392,6 +392,7 @@ export const agent: typeof reference = {
     attachedImages: "Attached images",
     image: "Image",
     imageUnavailable: "Image unavailable",
+    contentGone: "This content is no longer kept.",
     saveAs: "Save…",
     previewOf: (name: string) => `Preview of ${name}`,
     noPreview: "No preview for this file",

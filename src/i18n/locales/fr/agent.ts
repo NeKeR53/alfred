@@ -395,6 +395,7 @@ export const agent = {
     attachedImages: "Images jointes",
     image: "Image",
     imageUnavailable: "Image indisponible",
+    contentGone: "Ce contenu n’est plus gardé.",
     saveAs: "Enregistrer…",
     previewOf: (name: string) => `Aperçu de ${name}`,
     noPreview: "Aucun aperçu pour ce fichier",

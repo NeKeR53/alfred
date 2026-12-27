@@ -234,7 +234,8 @@ function hovers({ view, team, hush, labels: p, on }: Said): CompanionState {
     ...saidBy(by, text),
     onPress: on.press,
   });
-  const [first] = view.cards;
+  // Ce qui se retrouve n’est plus à dire.
+  const first = view.cards.find((notice) => notice.card === "question" || !notice.seen);
   if (first?.card === "question") return say(first.question.question, byOther(first.question.agent, p));
   if (first) return say(first.say ?? first.title ?? headline(first.text), first.subject ?? first.agent?.name);
   if (view.thinks && view.phase.kind === "thinking") return say(view.plan ?? p.thinking);

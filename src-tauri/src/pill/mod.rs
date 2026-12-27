@@ -47,6 +47,7 @@ mod tests_envoi_reel;
 #[cfg(all(test, unix))]
 mod tests_montre_reel;
 pub mod icon;
+mod kept;
 pub mod live;
 pub mod meeting;
 #[cfg(windows)]
@@ -97,6 +98,8 @@ pub const OPEN_EVENT: &str = "pill:open";
 
 const CONVERSATION_SETTING: &str = "pill.conversation";
 const QUESTIONS_SETTING: &str = "pill.questions";
+/// Les tours que l’utilisateur n’a pas écrits (`model.ts`).
+const NOT_ASKED: [&str; 6] = ["task:", "automation-", "lateral:", "watch:", "mission-", "worker-"];
 /// Windows a déjà reçu la demande de montrer l’icône près de l’heure : une seule fois, son choix compte ensuite.
 #[cfg(windows)]
 const PROMOTED_SETTING: &str = "pill.trayPromoted";
@@ -351,6 +354,10 @@ pub struct Pill {
     appeared: HashMap<String, std::time::Instant>,
     /// Ce qui s’est dit et n’a pas été lu, une nouvelle par carte (AP-130).
     unread: std::collections::VecDeque<Report>,
+    /// « À retrouver » (AP-167, `kept.rs`) : derrière ce qui attend, jamais compté.
+    later: std::collections::VecDeque<kept::Seen>,
+    /// Quand une carte vue est rentrée là par la dernière fermeture.
+    returned: Option<std::time::Instant>,
     /// La pile des notifications, ouverte ou non.
     stack: stack::Stack,
     /// La dernière réponse courte, rentrée d’elle-même.
@@ -506,8 +513,10 @@ pub struct View {
     /// Le geste à jouer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub done: Option<Done>,
-    /// Ce qui attend l’utilisateur, une carte chacun (AP-130). Leur nombre est sur l’icône.
+    /// Les cartes de la pile (AP-130) : ce qui attend, puis ce qui se retrouve (AP-167).
     pub cards: Vec<stack::Card>,
+    /// Combien attendent : le nombre sur l’icône.
+    pub awaiting: usize,
     /// La pile est ouverte.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stack: Option<stack::StackView>,
@@ -658,6 +667,7 @@ impl Pill {
             opened: self.opened,
             done: self.done.clone(),
             cards: self.cards(),
+            awaiting: self.count(),
             stack: self.stack_view(),
             put_away: self.queue.iter().filter(|question| self.put_away.contains(&question.id)).map(|question| Question { plan: None, ..question.clone() }).collect(),
             waiting: self
@@ -885,14 +895,16 @@ impl Pill {
         }
     }
 
-    /// Ce qui demande un geste attend dans la pile, sans limite. Le reste a été dit : il s’en va (AP-145). Celles dites
-    /// ensemble se séparent : une carte chacune.
+    /// Ce qui demande un geste attend dans la pile, sans limite. Le reste a été dit : il s’en va de l’écran (AP-145) et se
+    /// retrouve dans la pile (AP-167). Celles dites ensemble se séparent : une carte chacune.
     fn keep(&mut self, news: Phase) {
         match news {
-            Phase::Report { report } if report.members.is_empty() => self.unread.extend(Some(report).filter(Report::keeps)),
+            Phase::Report { report } if report.members.is_empty() => self.file(report),
             Phase::Report { report } => {
                 self.contents.retain(|known| Some(&known.question.id) != report.content.as_ref());
-                self.unread.extend(report.members.into_iter().filter(Report::keeps));
+                for one in report.members {
+                    self.file(one);
+                }
             }
             Phase::Failed { message, conversation } => {
                 self.unread.push_back(Report { failed: true, ..Report::of(&conversation.unwrap_or_default(), &message) });
@@ -901,7 +913,8 @@ impl Pill {
         }
     }
 
-    /// Clic sur l’icône. Il replie ce qui est ouvert ; sinon il ouvre la pile et les agents ; sans notification, les agents.
+    /// Clic sur l’icône. Il replie ce qui est ouvert ; sinon il ouvre la pile et les agents. Sans rien qui attende, la
+    /// réponse récente, sauf si une carte est rentrée depuis ; sinon ce qui se retrouve ; sinon les agents.
     fn press(&mut self) {
         self.hover = false;
         if self.stack_seen() && !self.is_taken() {
@@ -912,11 +925,19 @@ impl Pill {
             self.dismiss();
         } else if self.count() > 0 {
             self.open_stack(None);
-        } else if let Some((text, reminder, _)) = self.recent.take().filter(|(_, _, at)| at.elapsed() < RECENT) {
-            self.phase = Phase::Reply { text, reminder };
-            self.opened = true;
         } else {
-            self.agents = Agents::Pointed;
+            self.prune_later();
+            let fresh = self.recent.as_ref().filter(|(_, _, at)| at.elapsed() < RECENT).map(|(_, _, at)| *at);
+            if fresh.is_some_and(|at| self.returned.is_none_or(|back| at > back)) || (fresh.is_some() && self.later.is_empty()) {
+                if let Some((text, reminder, _)) = self.recent.take() {
+                    self.phase = Phase::Reply { text, reminder };
+                    self.opened = true;
+                }
+            } else if !self.later.is_empty() {
+                self.open_kept();
+            } else {
+                self.agents = Agents::Pointed;
+            }
         }
     }
 
@@ -928,13 +949,28 @@ impl Pill {
     /// qui dit déjà tout s’efface.
     fn open_said(&mut self) {
         match std::mem::take(&mut self.phase) {
-            Phase::Report { report } if !report.keeps() => self.open_text(report),
+            Phase::Report { report } if !report.keeps() => self.open_said_text(report),
             news => {
                 self.keep(news);
                 let front = self.unread.back().map(|report| report.stamp.id.clone());
                 self.open_stack(front);
                 self.uncover_stack();
             }
+        }
+    }
+
+    /// Le texte d’une information en grand : sa carte suit la vue, et se retrouve à la fermeture.
+    fn open_said_text(&mut self, report: Report) {
+        self.open_text(report.clone());
+        let opened = self.preview.as_ref().map(|(question, _)| question.clone());
+        match self.opening.as_mut().filter(|opening| Some(&opening.question.id) == opened.as_ref()) {
+            Some(opening) => {
+                if opening.news.is_empty() && opening.kept.is_empty() {
+                    opening.news.push(Report { content: opened, ..report });
+                }
+            }
+            // La phrase disait déjà tout.
+            None => self.keep(Phase::Report { report }),
         }
     }
 
@@ -946,7 +982,7 @@ impl Pill {
 
     /// Le contenu de cette carte n’est plus gardé : son texte, entier, s’il dépasse la carte.
     fn open_gone(&mut self, content: &str) {
-        let report = self.news().into_iter().find(|report| report.content.as_deref() == Some(content)).cloned();
+        let report = self.all_news().find(|report| report.content.as_deref() == Some(content)).cloned();
         if let Some(report) = report {
             self.open_text(Report { content: None, ..report });
         }
@@ -954,7 +990,7 @@ impl Pill {
 
     /// Le texte entier d’une nouvelle, au centre, même court : sa carte n’en montre que trois lignes (AP-155).
     fn open_news(&mut self, id: &str) {
-        let Some(report) = self.news().into_iter().find(|report| report.stamp.id == id).cloned() else { return };
+        let Some(report) = self.all_news().find(|report| report.stamp.id == id).cloned() else { return };
         if report.content.is_some() || contents::is_long(&report.text) {
             return self.open_text(report);
         }
@@ -979,7 +1015,9 @@ impl Pill {
             Phase::Report { report } => Some(report),
             _ => None,
         };
-        for report in shown.into_iter().chain(&mut self.unread).chain(&mut self.reports) {
+        let later = self.later.iter_mut().map(|seen| &mut seen.report);
+        let opening = self.opening.iter_mut().flat_map(|opening| &mut opening.news);
+        for report in shown.into_iter().chain(&mut self.unread).chain(&mut self.reports).chain(later).chain(opening) {
             if report.stamp.id == news {
                 report.content = Some(content.to_string());
             }
@@ -1003,7 +1041,10 @@ impl Pill {
         for id in &read {
             self.read_news(id);
         }
-        !read.is_empty()
+        // Lue dans son fil, une carte sans contenu ne se retrouve plus.
+        let before = self.later.len();
+        self.later.retain(|kept| kept.report.content.is_some() || !(kept.report.conversation == conversation || (agent.is_some() && kept.report.conversation.strip_prefix(tell::AGENT_TARGET) == agent)));
+        !read.is_empty() || before != self.later.len()
     }
 
     /// Les contenus se ferment. L’agent ne demandait rien : c’est fini. Il attend une réponse : la question reste.
@@ -1036,7 +1077,16 @@ impl Pill {
             return;
         }
         match from {
-            Showing::Content(_) => self.close_preview(),
+            Showing::Content(id) => {
+                self.close_preview();
+                // Un contenu annoncé attend de nouveau, compté : c’est le chemin pour le retrouver (AP-167).
+                if self.opening.as_ref().is_some_and(|opening| opening.question.id == *id) {
+                    self.leave_view(kept::Exit::Waits);
+                    if let Some(known) = self.contents.iter_mut().find(|known| known.question.id == *id) {
+                        known.changed();
+                    }
+                }
+            }
             Showing::Card(_) => {
                 self.fold_stack();
             }
@@ -1230,15 +1280,10 @@ impl Pill {
                     self.close_news();
                 }
             }
-            // « Plus tard » à une question d’Alfred : elle ne revient pas.
-            Surface::Question => match self.shown().filter(|question| question.own.is_some()).map(|question| question.id.clone()) {
-                Some(own) => {
-                    self.forget(&own);
-                }
-                None => {
-                    self.fold_stack();
-                }
-            },
+            // Une question d’Alfred se range comme les autres : elle ne ressort pas seule, l’icône la compte (AP-167).
+            Surface::Question => {
+                self.fold_stack();
+            }
         }
     }
 
@@ -1325,9 +1370,7 @@ impl Pill {
             return Effect::None;
         }
         if let Some(conversation) = self.asked_meeting(&text) {
-            let other = |report: &Report| report.conversation != conversation;
-            self.reports.retain(other);
-            self.unread.retain(other);
+            self.open_elsewhere(&conversation);
             self.phase = Phase::Closed;
             return Effect::Open { conversation };
         }
@@ -1763,7 +1806,9 @@ impl Pill {
         let before = self.unread.len() + self.reports.len();
         self.unread.retain(|report| !gone(report));
         self.reports.retain(|report| !gone(report));
-        let mut changed = before != self.unread.len() + self.reports.len();
+        let kept = self.later.len();
+        self.later.retain(|seen| !gone(&seen.report));
+        let mut changed = before != self.unread.len() + self.reports.len() || kept != self.later.len();
         if said {
             (self.phase, self.opened) = (Phase::Closed, false);
             changed = true;
@@ -1908,8 +1953,6 @@ fn leaves(question: Question, answer: Answer) -> Effect {
 
 /// Les premiers mots de la demande à laquelle la question répond, quand l’agent ne l’a pas résumée (AP-145).
 fn request_of(state: &AppState, conversation: &str) -> Option<String> {
-    /// Les tours que l’utilisateur n’a pas écrits (`model.ts`).
-    const NOT_ASKED: [&str; 6] = ["task:", "automation-", "lateral:", "watch:", "mission-", "worker-"];
     let data: Value = crate::blocking::run(|| {
         let db = state.app_db.lock().ok()?;
         let data: String = db.query_row("SELECT data FROM conversations WHERE id = ?1", [conversation], |row| row.get(0)).ok()?;
@@ -1969,22 +2012,23 @@ fn free_escape() {
 /// ancien état après le nouveau, et la barre disait « Alfred réfléchit… » pendant qu’elle écoutait (AP-64).
 fn publish(state: &AppState, focus: bool) {
     static ORDER: Mutex<()> = Mutex::new(());
-    let (view, kept, passing) = {
+    let (view, kept, cards, passing) = {
         let _order = ORDER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let (view, (pill_window, overlay), kept, passing, quiet) = {
+        let (view, (pill_window, overlay), kept, cards, passing, quiet) = {
             let mut pill = pill();
             pill.follow_tale();
             pill.follow_opening();
             pill.pop_due();
+            pill.prune_later();
             pill.settle_stack();
             pill.hover &= !pill.speaks() && !pill.stack_seen() && pill.agents == Agents::Closed;
-            (pill.view(&shortcut_text(&pill)), pill.windows(), pill.persisted(), pill.passing(), pill.quiet_preview)
+            (pill.view(&shortcut_text(&pill)), pill.windows(), pill.persisted(), pill.saved_cards(), pill.passing(), pill.quiet_preview)
         };
         state.emit(STATE_EVENT, serde_json::to_value(&view).unwrap_or(Value::Null));
         // Alfred parle de lui-même : la notification posée dans son coin passe avant lui. Une pop-up n’attend pas (AP-150).
         let unasked = matches!(view.phase, Phase::Report { .. }) && view.stack.is_none();
         show_windows(windows::Change { shown: Some((pill_window, overlay)), focus, patient: unasked && !focus && !stage::shown(), quiet });
-        (view, kept, passing)
+        (view, kept, cards, passing)
     };
     refresh_icon();
     if !matches!(view.phase, Phase::Typing { .. }) && view.question.is_none() && view.stack.is_none() {
@@ -1999,7 +2043,8 @@ fn publish(state: &AppState, focus: bool) {
         tale::follow(&state);
     }
     sync_escape(view.hands_free);
-    persist_questions(serde_json::to_value(&kept).unwrap_or(Value::Null));
+    persist(&KEPT_QUESTIONS, serde_json::to_value(&kept).unwrap_or(Value::Null));
+    persist(&KEPT_CARDS, cards);
     contents::save_later();
     followup::dismiss_later(state);
 }
@@ -2181,12 +2226,20 @@ fn hovered(over: bool) {
     });
 }
 
-/// Garde les questions en attente, seulement quand elles changent : un appui sur le raccourci (fil des événements)
-/// ne touche pas la base. L’écriture part en arrière-plan : une base occupée n’arrête ni le fil principal ni l’icône.
-fn persist_questions(kept: Value) {
-    static LAST: Mutex<Option<Value>> = Mutex::new(None);
+/// Un réglage que la pastille garde d’un lancement à l’autre.
+struct Stored {
+    key: &'static str,
+    last: Mutex<Option<Value>>,
+}
+
+static KEPT_QUESTIONS: Stored = Stored { key: QUESTIONS_SETTING, last: Mutex::new(None) };
+static KEPT_CARDS: Stored = Stored { key: kept::CARDS_SETTING, last: Mutex::new(None) };
+
+/// Garde une valeur, seulement quand elle change : un appui sur le raccourci (fil des événements) ne touche pas la base.
+/// L’écriture part en arrière-plan : une base occupée n’arrête ni le fil principal ni l’icône.
+fn persist(stored: &'static Stored, kept: Value) {
     {
-        let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut last = stored.last.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if last.as_ref() == Some(&kept) {
             return;
         }
@@ -2196,9 +2249,9 @@ fn persist_questions(kept: Value) {
     drop(tauri::async_runtime::spawn_blocking(move || {
         let Ok(db) = state.app_db.lock() else { return };
         // La dernière valeur, relue une fois la base libre : deux écritures croisées gardent la plus récente.
-        let last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-        if let Err(error) = crate::app_db::set_setting(&db, QUESTIONS_SETTING, &last.unwrap_or(Value::Null)) {
-            log::warn!("Questions de la pastille non gardées : {}", error.message);
+        let last = stored.last.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        if let Err(error) = crate::app_db::set_setting(&db, stored.key, &last.unwrap_or(Value::Null)) {
+            log::warn!("Réglage « {} » de la pastille non gardé : {}", stored.key, error.message);
         }
     }));
 }
@@ -2246,9 +2299,9 @@ fn toggle_agents(state: &Arc<AppState>) {
         } else if pill.shows_agents() {
             pill.agents = Agents::Closed;
             false
-        } else if !pill.is_taken() && pill.count() > 0 {
+        } else if !pill.is_taken() && !pill.holds_nothing() {
             // Demandée au clavier, la pile se parcourt au clavier (AP-130).
-            pill.open_stack(None);
+            pill.open_kept();
             pill.uncover_stack();
             pill.give_keys()
         } else if !pill.is_taken() {
@@ -2326,6 +2379,7 @@ impl Pill {
 pub fn install(app: &AppHandle, state: &Arc<AppState>) {
     let _ = APP.set(app.clone());
     let _ = STATE.set(Arc::downgrade(state));
+    let mut cut = Vec::new();
     let stored_questions = match state.app_db.lock() {
         Ok(db) => {
             let read = |key: &str| crate::app_db::get_setting(&db, key).ok().flatten();
@@ -2333,8 +2387,13 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
             for slot in shortcut::Slot::ALL {
                 shortcut::remember(slot, &wanted[slot as usize]);
             }
-            if let Err(error) = contents::restore(&db, &mut pill()) {
-                log::warn!("Contenus annoncés non repris dans la pile : {}", error.message);
+            if let Err(error) = kept::restore(&db, &mut pill()) {
+                log::warn!("Cartes de la pile non reprises : {}", error.message);
+            }
+            // Avant que la fenêtre ne relance un tour : ce qui est « en cours » vient de l’arrêt.
+            match kept::cut_turns(&db) {
+                Ok(found) => cut = found,
+                Err(error) => log::warn!("Tours coupés par l’arrêt non relus : {}", error.message),
             }
             crate::app_db::get_setting(&db, QUESTIONS_SETTING).ok().flatten()
         }
@@ -2342,6 +2401,11 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
     };
     if let Some(kept) = stored_questions.and_then(|value| serde_json::from_value::<Vec<Question>>(value).ok()) {
         pill().restore_questions(kept);
+    }
+    // L’agent se lit hors du verrou de la base.
+    for report in cut {
+        let agent = tell::worker(state, &crate::agent_roster::agent_of(state, &report.conversation));
+        pill().file(Report { agent, ..report });
     }
     shortcut::apply(app);
     activities::install(state);
@@ -2805,8 +2869,8 @@ pub fn show_news() {
     let Some(state) = shared() else { return };
     {
         let mut pill = pill();
-        if !pill.stack_seen() && pill.count() > 0 {
-            pill.open_stack(None);
+        if !pill.stack_seen() && !pill.holds_nothing() {
+            pill.open_kept();
             pill.uncover_stack();
         } else if !pill.stack.open {
             pill.agents = Agents::Pointed;
