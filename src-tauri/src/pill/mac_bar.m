@@ -5,6 +5,7 @@
 #import <AppKit/AppKit.h>
 #import <dlfcn.h>
 #import <libproc.h>
+#import <objc/runtime.h>
 
 typedef struct {
     /// Écran du pointeur : Alfred se montre là où l’on travaille.
@@ -167,6 +168,47 @@ void alfred_follow_pointer(void *handle) {
     }
 }
 
+/// Posé sur le panneau tant que la souris est sur ce qu’il montre.
+static char alfred_hovered;
+/// L’`isKeyWindow` d’AppKit, gardé avant d’être remplacé.
+static IMP alfred_is_key;
+
+static BOOL alfred_says_key(id window, SEL name) {
+    return objc_getAssociatedObject(window, &alfred_hovered) != nil || ((BOOL (*)(id, SEL))alfred_is_key)(window, name);
+}
+
+/// Le panneau a-t-il vraiment le clavier ?
+static BOOL alfred_has_keyboard(NSWindow *window) {
+    return alfred_is_key ? ((BOOL (*)(id, SEL))alfred_is_key)(window, @selector(isKeyWindow)) : window.keyWindow;
+}
+
+/// WebKit ne donne aucun survol à la page d’une fenêtre qui n’a pas le clavier : ni `:hover`, ni événement de souris. La
+/// pastille ne le prend pas, et ses info-bulles ne paraissaient jamais (2026-12-27). Tant que la souris est sur ce qu’elle
+/// montre, son panneau répond donc à WebKit qu’il l’a, et le lui annonce. Le clavier reste à l’application en cours.
+void alfred_hover_panel(void *handle, bool over) {
+    @autoreleasepool {
+        @try {
+            NSWindow *window = (NSWindow *)handle;
+            static dispatch_once_t once;
+            dispatch_once(&once, ^{
+                Class panel = [window class];
+                SEL name = @selector(isKeyWindow);
+                Method known = class_getInstanceMethod(panel, name);
+                alfred_is_key = method_getImplementation(known);
+                class_replaceMethod(panel, name, (IMP)alfred_says_key, method_getTypeEncoding(known));
+            });
+            if (over == (objc_getAssociatedObject(window, &alfred_hovered) != nil)) return;
+            objc_setAssociatedObject(window, &alfred_hovered, over ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            // Il l’a vraiment (la saisie) : rien ne change pour WebKit.
+            if (alfred_has_keyboard(window)) return;
+            NSString *said = over ? NSWindowDidBecomeKeyNotification : NSWindowDidResignKeyNotification;
+            [NSNotificationCenter.defaultCenter postNotificationName:said object:window];
+        } @catch (NSException *exception) {
+            NSLog(@"Alfred, survol de la pastille : %@", exception);
+        }
+    }
+}
+
 /// Montre un panneau et lui donne le clavier sans activer Alfred (pastille, grande vue) : caché, il le rend à l’app en cours.
 void alfred_take_keyboard(void *handle) {
     @autoreleasepool {
@@ -197,7 +239,7 @@ void alfred_release_keyboard(void *handle) {
     @autoreleasepool {
         @try {
             NSWindow *window = (NSWindow *)handle;
-            if (!window.keyWindow) return;
+            if (!alfred_has_keyboard(window)) return;
             // AppKit n’a pas d’appel pour « ne plus être la fenêtre active » : la retirer puis la remettre le fait.
             [window orderOut:nil];
             [window orderFrontRegardless];

@@ -383,6 +383,9 @@ pub fn idle() -> Duration {
 }
 
 /// Un clic sur la barre la met devant la pastille : elle repasse devant, sans prendre le clavier.
+/// WebView2 suit le survol sans le clavier.
+pub fn hover(_window: &tauri::WebviewWindow, _over: bool) {}
+
 pub fn keep_in_front(_window: &tauri::WebviewWindow) {
     let ours = WINDOW.load(Ordering::Relaxed) as HWND;
     if ours.is_null() {

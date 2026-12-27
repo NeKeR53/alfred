@@ -21,6 +21,7 @@ struct AlfredBar {
 
 unsafe extern "C" {
     fn alfred_read_bar(item: *mut c_void, out: *mut AlfredBar) -> bool;
+    fn alfred_hover_panel(window: *mut c_void, over: bool);
     fn alfred_place_window(window: *mut c_void, x: f64, y: f64, width: f64, height: f64, shown: bool);
     fn alfred_pointer(x: *mut f64, y: *mut f64) -> bool;
     fn alfred_idle() -> f64;
@@ -80,6 +81,19 @@ pub fn pointer() -> ((f64, f64), bool) {
     // SAFETY : ces lectures d’AppKit se font de n’importe quel fil.
     let pressed = unsafe { alfred_pointer(&mut x, &mut y) };
     ((x, y), pressed)
+}
+
+/// La souris arrive sur ce que la pastille montre, ou le quitte : WebKit doit suivre le survol sans le clavier.
+pub fn hover(window: &tauri::WebviewWindow, over: bool) {
+    let held = window.clone();
+    let _ = window.run_on_main_thread(move || {
+        if let Ok(handle) = held.ns_window() {
+            if !handle.is_null() {
+                // SAFETY : fenêtre AppKit vivante (tenue par `held`), sur le fil principal.
+                unsafe { alfred_hover_panel(handle, over) };
+            }
+        }
+    });
 }
 
 /// Le niveau du panneau suffit : il est au-dessus de la barre des menus.

@@ -368,6 +368,7 @@ async fn watch(app: AppHandle) {
         if catching != Some(over) && !(catching == Some(true) && native::pointer().1) {
             catching = Some(over);
             let _ = window.set_ignore_cursor_events(!over);
+            native::hover(&window, over);
             if let Some(state) = super::shared() {
                 state.emit(POINTER_EVENT, serde_json::json!({ "away": !over }));
             }
@@ -389,6 +390,10 @@ async fn watch(app: AppHandle) {
                 put(&window, &bar, false);
             }
         }
+    }
+    // Cachée, elle n’a plus de souris sur elle.
+    if let Some(window) = app.get_webview_window(PILL) {
+        native::hover(&window, false);
     }
     WATCHED.store(false, Ordering::Relaxed);
     // Remontrée pendant que la ronde finissait.
@@ -426,6 +431,7 @@ mod native {
         ((0.0, 0.0), false)
     }
     pub fn keep_in_front(_window: &tauri::WebviewWindow) {}
+    pub fn hover(_window: &tauri::WebviewWindow, _over: bool) {}
     pub fn glance() -> Option<Glance> {
         None
     }
