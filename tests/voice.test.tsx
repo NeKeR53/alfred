@@ -18,7 +18,9 @@ it("Alfred ne dit que l’utile d’une réponse à une demande dictée, jamais 
   expect(text.startsWith("Ajoute une page pour les recettes")).toBe(true);
   // L’agent apprend que la demande est vocale : il donnera sa phrase à dire par `alfred say`.
   expect(text).toContain("Demande vocale");
-  expect(text).toContain("alfred say");
+  expect(text).toContain("<say>…</say>");
+  // … dans sa réponse, sans appeler d’outil (AP-159).
+  expect(text).not.toContain("alfred say");
   // Rien n’est lu pendant que l’agent écrit.
   expect(backend.voice.spoken).toEqual([]);
   await finishTurn(user);
