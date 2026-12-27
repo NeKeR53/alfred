@@ -318,12 +318,16 @@ pub(super) fn retire(state: &AppState, id: &str, heir: Option<&str>) -> AppResul
             Some(agent) => crate::skill_keys::skills_with_keys(state, &agent.definition.skills)?,
             None => Vec::new(),
         };
+        // Écrit avant de rien déplacer : une panne au milieu laisse un agent que `restore_agent` retrouve.
+        let list = |manifest: &Manifest| -> AppResult<()> { Ok(std::fs::write(kept.join(MANIFEST), serde_json::to_string_pretty(manifest)?)?) };
+        list(&manifest)?;
         shift(&card, &kept.join("card"))?;
         shift(&notebook, &kept.join("notebook"))?;
         let mut left = Vec::new();
         let mut renames = HashMap::new();
         if let Some(heir) = heir {
             (renames, left) = hand_notes(&space, &kept.join("notebook").join("carnet"), id, heir, &mut manifest)?;
+            list(&manifest)?;
             if let Some(agent) = &agent {
                 if !depending.is_empty() || !renames.is_empty() {
                     equip(state, &space, agent, heir, &mut manifest)?;
@@ -331,7 +335,7 @@ pub(super) fn retire(state: &AppState, id: &str, heir: Option<&str>) -> AppResul
             }
         }
         manifest.automations = handover::hand_over(state, &space, id, heir, &ids, &renames)?;
-        std::fs::write(kept.join(MANIFEST), serde_json::to_string_pretty(&manifest)?)?;
+        list(&manifest)?;
         if let Some(heir) = heir {
             let db = lock_db(state)?;
             db.execute_batch(HEIRS)?;
