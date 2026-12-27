@@ -678,6 +678,10 @@ pub async fn speak_turn(state: &Arc<AppState>, args: &Value) -> AppResult<Value>
     let Some(phrase) = crate::pill::end_of_turn(state, &conversation, since, &text, question.as_deref(), origin, working) else {
         return Ok(json!({ "phrase": null, "spoken": false }));
     };
+    // La demande de la pastille qu’il porte a pu le dire (AP-161).
+    if !crate::pill::first_aloud(&conversation, opt_arg::<String>(args, "turn")?.as_deref()) {
+        return Ok(json!({ "phrase": null, "spoken": false }));
+    }
     let speaker = Speaker::of_reply(state, &conversation).written_in(state, &phrase, &text);
     let spoken = say_in_turn(state, &phrase, origin == Origin::Voice, &speaker).await?;
     Ok(json!({ "phrase": phrase, "spoken": spoken }))

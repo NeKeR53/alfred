@@ -185,7 +185,13 @@ describe("compte rendu dans la pastille (`pill.report`)", () => {
     const id = start();
     await turnTo(id, "La page Builds est prête.");
     expect(called("pill.report")).toEqual([
-      { conversation: id, text: "La page Builds est prête.", since: expect.any(Number), asked: "Fais-le" },
+      {
+        conversation: id,
+        turn: lastTurn(id).id,
+        text: "La page Builds est prête.",
+        since: expect.any(Number),
+        asked: "Fais-le",
+      },
     ]);
   });
 
@@ -209,7 +215,7 @@ describe("compte rendu dans la pastille (`pill.report`)", () => {
     useAgents.setState({ activeId: "autre" });
     await turnTo(id, "Fait encore.");
     expect(called("pill.report")).toEqual([
-      { conversation: id, text: "Fait encore.", since: expect.any(Number), asked: "Fais-le" },
+      { conversation: id, turn: lastTurn(id).id, text: "Fait encore.", since: expect.any(Number), asked: "Fais-le" },
     ]);
   });
 
@@ -241,6 +247,7 @@ describe("compte rendu dans la pastille (`pill.report`)", () => {
       expect(called("pill.report")).toEqual([
         {
           conversation: broken,
+          turn: lastTurn(broken).id,
           text: "Le CLI s’est arrêté.",
           since: expect.any(Number),
           failed: true,
@@ -686,7 +693,13 @@ describe("conversation d’agent · un tour", () => {
     sessions[0].emit({ type: "status", status: "idle" });
     await vi.waitFor(() => expect(conversation(id).turns).toHaveLength(2));
     expect(called("voice.reply.speak")).toMatchObject([
-      { conversation: id, text: "Il est midi.", since: expect.any(Number), origin: "voice" },
+      {
+        conversation: id,
+        turn: conversation(id).turns[0].id,
+        text: "Il est midi.",
+        since: expect.any(Number),
+        origin: "voice",
+      },
     ]);
     // Le message suivant est tapé : le cœur le sait, et se tait (AP-134).
     sessions[0].emit({ type: "message", itemId: "m2", content: "Fait.", replace: true });
@@ -1143,6 +1156,8 @@ describe("conversation d’agent · courses pendant l’orientation", () => {
     sessions[0].emit({ type: "status", status: "idle" });
     await vi.waitFor(() => expect(spokenTexts()).toEqual(["Deux fait."]));
     await vi.waitFor(() => expect(reported()).toEqual(["Deux fait."]));
+    // La suite d’une fin déjà reçue est un texte neuf : sans identifiant, le cœur l’annonce (AP-161).
+    expect(called("pill.report")[0]).not.toHaveProperty("turn");
     expect(lastTurn(id).status).toBe("done");
     expect(texts(lastTurn(id))).toEqual(["Deux fait."]);
     expect(conversation(id).turns).toHaveLength(2);

@@ -49,8 +49,8 @@ async fn a_routed_agent_answer_is_written_as_it_is_heard() {
     let conversation = "agent:t3";
     let reply = "<!-- sujet : Fichiers | Vous avez demandé de ranger. -->\nVoici.\n\n<say>J’ai rangé les deux fichiers.</say>\n\n```alfred-report\n{\"status\":\"done\"}\n```";
     // La première demande a été reprise par la seconde : elle revient sans texte et ne dit rien.
-    speak_reply(&state, 0, conversation, "", now(), false, false, Some("T3 Code")).await;
-    speak_reply(&state, 0, conversation, reply, now(), false, false, Some("T3 Code")).await;
+    speak_reply(&state, 0, conversation, "", now(), false, false, Some("T3 Code"), None).await;
+    speak_reply(&state, 0, conversation, reply, now(), false, false, Some("T3 Code"), None).await;
     let lines = journal(&state, conversation, 1).await;
     crate::voice::drop_voice().await;
 
@@ -99,7 +99,7 @@ async fn a_broken_journal_never_mutes_the_voice() {
     assert!(traces(&state).is_empty());
     state.app_db.lock().unwrap().execute_batch("DROP TABLE voice_said;").unwrap();
     let heard = crate::voice::use_mute_voice().await;
-    speak_reply(&state, 0, "agent:t3", "<say>C’est fait.</say>", now(), false, false, None).await;
+    speak_reply(&state, 0, "agent:t3", "<say>C’est fait.</say>", now(), false, false, None, None).await;
     for _ in 0..200 {
         if !traces(&state).is_empty() {
             break;

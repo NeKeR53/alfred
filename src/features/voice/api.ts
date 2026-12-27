@@ -120,6 +120,8 @@ export interface EndedTurn {
   text: string;
   /** Début du tour. */
   since: number;
+  /** Son identifiant : sa réponse ne se dit qu’une fois (AP-161). Absent pour la suite d’une fin déjà reçue. */
+  turn?: string;
   /** Qui attend la réponse : l’utilisateur a parlé, il a écrit, ou personne (automatisation, autre agent). */
   origin: "voice" | "typed" | "background";
   /** Question qui finit la réponse écrite. */

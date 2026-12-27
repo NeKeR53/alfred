@@ -912,6 +912,9 @@ export const useAgents = create<AgentState>((set, get) => {
         text,
         since: turn.startedAt,
         ...aboutTurn(turn),
+        // Le cœur a pu recevoir ce tour d’une demande de la pastille : il ne l’annonce qu’une fois (AP-161). La suite
+        // d’une fin déjà reçue est un texte neuf.
+        ...(late ? {} : { turn: turn.id }),
         // La réponse entière : le cœur y lit les choix de la question (AP-150).
         ...(question ? { asks: true, written: markedText(turn) } : {}),
         // Une panne se dit toujours, même après un contenu déjà annoncé.
@@ -961,6 +964,7 @@ export const useAgents = create<AgentState>((set, get) => {
         conversation: id,
         text: markedText(ended),
         since: ended.startedAt,
+        ...(late ? {} : { turn: ended.id }),
         origin,
         // La question d’un travail confié va à qui l’a confié.
         ...(question && !current(id)?.parent && !ended.user.mission ? { question } : {}),

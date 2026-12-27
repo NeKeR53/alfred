@@ -4505,3 +4505,29 @@ AP-145. Cœur : `pill/news.rs` (`leaves`, `counted`, `LONGEST`).
 - **Une pop-up sortie d’elle-même** ne passe plus sur une information après une réponse : elle se replie. Une panne, une question
   et un accord restent.
 - **Non vérifié** : la vraie application, la vraie voix, Windows.
+
+### AP-161. Un même tour s’annonce une seule fois
+
+Demande (2026-12-27) : « pk j’ai deux fois la même nortifs ?? » Deux cartes identiques pour un seul message de l’agent, puis
+« 2 nouvelles ». Cœur : `pill/once.rs`.
+
+**Cause** (version 0.1.16). La demande de la pastille attendait un tour fini vide ; l’utilisateur avait tapé un message en plein
+tour. La réponse était donc dans le tour du message tapé.
+
+1. `runPillRequest` (`src/features/pill/agentBridge.ts`, lignes 120 à 143) rendait le texte de ce tour. `answeredByLater`
+   (ligne 90) n’écarte que les tours qui viennent aussi de la pastille (`pill-…`).
+2. Le cœur l’annonçait (`send_to_alfred`, puis `Pill::replied` ou `reported`, `src-tauri/src/pill/mod.rs`, ligne 3020).
+3. La coquille annonçait le même tour (`reportToPill`, `src/features/agent/store.ts`, ligne 897, puis `pill.report`, puis
+   `report_by`). `already_told` (`pill/mod.rs`, ligne 1674) ne l’arrêtait pas : un long texte se dit toujours.
+
+**Règle.**
+
+- La clé est le tour (conversation, identifiant), jamais le texte ni le sujet. La réponse de la demande (`PillAgentAnswer`) et
+  `pill.report` le donnent (`turn`). Le cœur retient les 256 derniers, en mémoire.
+- Le premier chemin annonce. Le second n’ajoute ni contenu, ni compte rendu, ni ligne de cloche : il complète (attendu par
+  l’utilisateur, sujet, demande). La cloche reçoit la même nouvelle.
+- Il en va de même d’une panne, d’une question et de la voix (`voice.reply.speak` et la réponse de la pastille).
+- La suite d’une fin déjà reçue (AP-137) est un texte neuf : la coquille ne donne pas son identifiant, elle s’annonce.
+- Sans identifiant, rien ne change.
+- **Non changé** : deux comptes rendus du même sujet et de la même conversation, pas encore montrés, n’en font qu’un (AP-143).
+- **Non vérifié** : la vraie application, un vrai harnais (message tapé en plein tour), la vraie voix, Windows.
