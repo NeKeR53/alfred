@@ -2971,8 +2971,8 @@ d’AP-58, AP-60, AP-69 et AP-98. Dessin : `Companion` et `Tuxedo` de socle-ui (
   pas la page.
 - **Le texte sort de l’icône**, dans la barre du système. Sans place, il va au-dessus de l’icône, au-dessous sur Mac : barre pleine ou
   masquée, icône rangée dans « ^ », menu Démarrer ouvert, second écran sans icône. Le choix est automatique (`pill/stage.rs`).
-- **Ce qui passe s’en va seul.** Une réponse reste 6 s, et tant que la voix parle. Une nouvelle ou une panne reste 12 s devant lui, et
-  un contenu à ouvrir reste (AP-116), puis l’anneau reste plein. Le pointeur dessus la retient. Le cœur tient ces délais, pas la page.
+- **Ce qui passe s’en va seul.** Une réponse reste 6 s, et tant que la voix parle. Une nouvelle ou une panne reste 5 s devant lui,
+  30 s au plus (AP-157). Le pointeur dessus la retient dans cette limite. Le cœur tient ces délais, pas la page.
 - **Clic sur l’icône** : la nouvelle ou la question qui attend, sinon les agents. Survol : ce que fait Alfred. Clic droit : le menu.
 - **Les agents** sont sur une ligne, à gauche d’Alfred ; le contour serre leurs avatars. Sans place, un arc autour de l’icône. À
   l’ouverture, aucun n’est choisi. Son étiquette paraît quand la souris bouge sur lui, ou au clavier par Tab : son nom, ce qu’il fait
@@ -3298,9 +3298,8 @@ Causes : une nouvelle rentrait dans l’icône après 4,5 s, même sans personne
 toutes les suivantes derrière elle ; une fenêtre d’Alfred au premier plan ne laissait qu’une ligne dans la cloche. Modifie AP-62 et
 AP-103. Cœur : `pill/news.rs`.
 
-- **Un contenu à ouvrir reste** jusqu’à « Ouvrir » ou « Fermer ».
-- **Une nouvelle simple reste 12 s**, puis va dans l’icône. Le compte s’arrête sous le pointeur, pendant que la voix parle, et quand la
-  souris et le clavier n’ont pas bougé depuis 12 s. Au retour de l’utilisateur, il repart de zéro.
+- **Une nouvelle part seule** après 5 s sous ses yeux, 30 s au plus après son apparition (AP-157, qui remplace ici la règle des
+  12 s et le contenu qui restait). Celle qui demande un geste, ou qu’il a demandé à voir, attend dans la pile.
 - **Une question ouverte reste** jusqu’à un geste (AP-150). Une nouvelle se dit dans la barre à côté d’elle, sans la chasser ni
   la couvrir. La règle des 20 s ne vaut plus que pour une nouvelle à l’écran.
 - **Pendant un appel, une réunion écoutée ou un plein écran**, les nouvelles attendent. Elles sortent ensuite seules, regroupées en une
@@ -3645,10 +3644,9 @@ me l’ouvre en grand alors que je ne veux pas. »
 - **La grande vue ne s’ouvre sans geste que dans un cas** (AP-150) : il vient de demander à voir ce contenu. Sinon
   `ask_user --show` rend `announced: true`, `opened: false` : l’agent sait qu’il ne doit pas dire que c’est ouvert. Aucune
   erreur, aucun refus. `openNow` reste accepté, sans effet.
-- **Trois gestes l’ouvrent** : l’élément prévu de la carte (« Ouvrir », l’icône « Voir en grand », la ligne d’un contenu), le
+- **Trois gestes l’ouvrent** : l’élément prévu de la carte (l’icône « Ouvrir au centre de l’écran » de la carte (AP-155), la ligne d’un contenu), le
   clavier sur cet élément, ou la voix devant l’annonce (« montre », « ouvre »).
-- **Un clic sur le corps de la carte n’ouvre rien en grand**, ni l’application. Sur une nouvelle, il déplie le texte dans la
-  bulle. Sur une demande, l’objet et la bulle ne se cliquent plus (D-871 de socle-ui).
+- **Un clic sur le corps de la carte n’ouvre rien**, ni en grand, ni l’application (AP-155). Sur une demande, l’objet et la bulle ne se cliquent plus (D-871 de socle-ui).
 - **Une réunion montrée par un agent** (`meeting_show --where center`) s’annonce aussi : une nouvelle `meeting:<id>`, que
   « Ouvrir » ou « montre la réunion » met en grand sans ouvrir l’application. Déjà en grand, elle change seulement de partie.
 - **Ce qui passe devant** : dans une question dont les contenus se lisent ensemble, celui qui a l’action, s’il est le seul ;
@@ -3758,28 +3756,29 @@ Remplace la bulle d’AP-103, « Plus tard » d’AP-104, l’anneau plein de l�
 - **Un nombre sur l’icône** (`pill/face.rs`) : 1 à 9, puis « 9+ », rien à zéro. Le même sur son visage dans la barre des tâches
   (AP-126) et sur la cloche (`notifications.setWaiting` de socle-ui, D-878). Il vient du cœur : `view.cards`.
 - **Une nouvelle : une phrase, puis elle se range.** Le compteur la garde ensuite. Une question s’ouvre en pop-up (AP-150).
-- **Un clic sur l’icône ouvre la pile et les agents** (`pill/stack.rs`, `Companion` de socle-ui). La carte de devant est entière.
+- **Un clic sur l’icône ouvre la pile et les agents** (`pill/stack.rs`, `Companion` de socle-ui). La carte de devant est un résumé
+  court (AP-155).
   Répondre ou fermer amène la suivante. « 1 sur 20 » ouvre la liste, une ligne par carte.
 - **L’ordre** : ce qui retient un agent (accords, questions), les pannes, puis le plus récent.
-- **Une forme par genre** (`features/pill/cards.tsx`), un seul choix en avant, le reste en liens ou en petites icônes :
+- **Une forme par genre** (`features/pill/cards.tsx`), un seul choix en avant, chaque geste avec son info-bulle (AP-155) :
 
   | Carte | En avant | Discret |
   |---|---|---|
   | Accord | Autoriser | Refuser, conversation |
   | Question | l’action de l’agent, ou des réponses égales | Répondre… |
-  | Lettre à valider | son action (« Envoyer ») | Autre chose…, voir en grand |
-  | Réponse longue, entière | aucun | Répondre…, voir en grand, copier, arrêter la voix |
-  | Mails, contenus | Lire ici | |
-  | Images | Voir ici | ouvrir, dossier, copier |
-  | Un document | Voir ici, ou Ouvrir dans l’application | ouvrir, dossier, copier |
-  | Plusieurs documents | Voir ici, tous à la suite | Copier les 5 ; les mêmes icônes par ligne |
+  | Lettre à valider | son action (« Envoyer ») | Autre chose… |
+  | Réponse longue, entière | aucun | Répondre…, copier, arrêter la voix |
+  | Mails, contenus | aucun | copier |
+  | Images | aucun | ouvrir, dossier, copier |
+  | Un document | Ouvrir dans l’application, si le format ne se montre pas | ouvrir, dossier, copier |
+  | Plusieurs documents | Copier les 5 | les mêmes icônes par ligne |
   | Panne | Réessayer | copier l’erreur, conversation |
   | Nouvelle simple | aucun | conversation |
 
-- **« Voir ici » suit la grande vue.** Il paraît seulement si `viewer::shown_as` connaît le format. Un agent donne un fichier avec
-  `show.file`, ou `--show devis.pdf`.
-- **Un clic sur le corps d’une carte n’ouvre rien.** Un texte coupé porte « Tout voir » (AP-136). Ni l’application ni la grande
-  vue ne s’ouvrent seules.
+- **Au centre, un seul moyen** : la petite icône « Ouvrir au centre de l’écran », à côté de la croix (AP-155). Elle paraît quand le
+  centre montre plus que la carte. Un fichier s’y ouvre seulement si `viewer::shown_as` connaît son format. Un agent donne un
+  fichier avec `show.file`, ou `--show devis.pdf`.
+- **Un clic sur le corps d’une carte n’ouvre rien.** Ni l’application ni la grande vue ne s’ouvrent seules.
 - **Fermer une question la range** (AP-150). Écartée depuis la liste, elle ne revient pas : l’agent reçoit « fermée sans
   réponse » au tour suivant, jamais une erreur. Une automatisation qui attend reçoit la même réponse. Une carte d’accord du
   harnais garde sa règle : × la passe derrière.
@@ -3924,15 +3923,10 @@ fiche qu’à sa création et au choix fait dans le panneau. Étend AP-115.
 
 ### AP-136. « Tout voir » agrandit une carte coupée
 
-Demande d’Alexandre du 2026-12-25 : « des fois le message est trop grand et il ne l’affiche pas en entier, il faudrait un petit
-bouton pour agrandir et tout voir ». Maquette validée le 2026-12-26, proposition A. Modifie AP-130.
+*Remplacé par AP-155 (2026-12-27) : une carte ne s’agrandit plus sur place. Elle reste courte, et la petite icône ouvre tout au
+centre de l’écran.*
 
-- « Tout voir » paraît sous un texte, un tableau ou une commande coupés, en hauteur ou en largeur. Sinon, rien.
-- La carte grandit sur place : 560 px au plus, la hauteur libre à 12 px du bord. Le reste défile. « Réduire », ou la touche T.
-- Une nouvelle, un compte rendu et une panne montrent un aperçu de 88 px, mis en forme.
-- C’est socle-ui qui mesure et dessine (D-879, 9.15.0). Alfred dit seulement ce qui commence en aperçu (`isBrief`).
-- La fenêtre de la pastille fait 460 px à gauche de l’icône et 240 à droite (`pill/stage.rs`). Avec une icône à moins de 124 px
-  du bord droit de l’écran, la carte agrandie a moins de 560 px.
+- La fenêtre de la pastille fait 460 px à gauche de l’icône et 240 à droite (`pill/stage.rs`).
 
 ### AP-138. Alfred confie avant d’enquêter, et reste disponible
 
@@ -4136,7 +4130,7 @@ notif, ça ouvre Alfred alors que j’ai pas envie. » Le contenu s’ouvre seul
 93. AP-132 : une clé du coffre appartient à un skill, et n’entre que dans ses commandes.
 94. AP-133 : jamais de fond flou sans contenu ; un contenu est lu une fois dessiné.
 95. AP-134 : Alfred parle seulement si c’est nécessaire.
-96. AP-136 : « Tout voir » agrandit une carte coupée.
+96. AP-136 : « Tout voir » agrandit une carte coupée (remplacé par AP-155).
 96. AP-135 : le fil d’un agent suit sa fiche.
 97. AP-137 : ce que l’utilisateur écrit part pendant le tour.
 98. AP-138 : Alfred confie avant d’enquêter, et reste disponible.
@@ -4147,6 +4141,7 @@ notif, ça ouvre Alfred alors que j’ai pas envie. » Le contenu s’ouvre seul
 103. AP-152 : un choix de question n’est jamais coupé.
 104. AP-153 : toute phrase dite est écrite, avec son haut-parleur.
 105. AP-154 : les ajouts d’Alfred à un message tiennent sous un petit « i ».
+106. AP-155 : une pop-up courte, un seul moyen d’ouvrir.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -4332,9 +4327,8 @@ Maquettes validées : `output/voix-et-notifications/carte.html` et `maquette.htm
   carte de son agent et dans la conversation.
 - **La demande sur la carte.** Ligne cachée `<!-- sujet : Icônes | Vous avez demandé des icônes sans fond. -->`, ou les champs
   `subject` et `request` d’`ask_user`. Sans eux : les premiers mots de la demande.
-- **Répondre dedans.** « OK », « Ajouter une note », « Ouvrir ». `view` (`card` ou `full`), sinon Alfred choisit : une ou deux
-  images ou un texte court s’ouvrent dans la carte ; le reste en grand, avec la question et la note au bas. Un envoi raté garde
-  la carte et la note.
+- **Répondre dedans.** « OK », « Ajouter une note ». Le reste se lit au centre, avec la question et la note (AP-155, AP-156). Un
+  envoi raté garde la carte et la note. Le champ `view` d’`ask_user` reste accepté ; la pastille ne s’en sert plus.
 - **La voix dit une phrase écrite.** `<say>…</say>` dans la réponse. Sans marque, à la voix : la première phrase courte. La
   conversation surligne la phrase et la réécoute. `alfred say` ne sert qu’à `--aloud`. La trace « Alfred → Vous » ne double
   plus une réponse du fil d’Alfred (règle exacte : AP-153).
@@ -4353,7 +4347,7 @@ deux cas, je ne reviens pas sur Alfred. » Remplace la phrase d’une question (
   jamais le clavier et n’ouvre jamais la grande fenêtre. Échap marche après un clic dedans.
 - **Occupé**, il la voit juste après : pendant une dictée, une saisie ou une lecture au centre. La question qu’il lit reste devant ;
   le compte monte.
-- **Deux gestes** : « Tout voir » agrandit sur place ; « Voir en grand » ouvre la vue centrale, texte seul compris.
+- **Un geste** : la petite icône ouvre la vue centrale, texte seul compris (AP-155).
 - **× ou Échap range** : comptée dans l’icône, retrouvée par le chiffre, la liste ou « montre mes notifications ». Elle ne ressort
   jamais seule, même après un redémarrage. L’agent n’est pas prévenu. Écarter : × sur sa ligne, liste ouverte.
 - **Question écrite dans une réponse** (`pill/written.rs`) : la dernière phrase finit par « ? », ou un bloc `alfred-question` la
@@ -4437,4 +4431,19 @@ Demande (2026-12-27) : « Les pastilles, demandes vocales, aiguilleurs, ça pren
 - **Ce qui reste visible** : un texte collé par l’utilisateur (« Texte collé N », toutes langues) et les pièces jointes.
 - **Ce qui ne change pas** : un contexte caché reste caché, et l’agent reçoit le même message.
 - Le volet n’est pas modal : il se ferme quand le relevé défile, aussi quand il suit une réponse qui s’écrit.
+- **Non vérifié** : la vraie application, Windows.
+
+### AP-155. Une pop-up courte, un seul moyen d’ouvrir
+
+Demande (2026-12-27) : « Les boutons, je ne vois rien. […] Et le truc ouvrir, c’est une petite icône. » Modifie AP-130, AP-136,
+AP-145 et AP-150. Dessin : socle-ui 9.21.0 (D-889 et suivantes).
+
+- **Résumé court** : qui parle, la demande, la question ou le titre, trois lignes de texte au plus. Une image à juger ne se montre
+  pas dans la carte : une ligne dit ce qu’il y a à voir (« 2 images »).
+- **Un seul moyen d’ouvrir** : la petite icône à côté de la croix, ou V. Aucun bouton « Voir » ou « Lire » ne fait qu’ouvrir.
+- **Boutons entiers**, sur une ligne ou empilés. **Une info-bulle sur chaque bouton** : la description du choix, sinon une phrase
+  de l’application, dans les cinq langues. Elle dit l’effet.
+- **Survol sur Mac** : la pastille et la grande vue ne prennent pas le clavier. WebKit n’y donnait ni survol ni info-bulle. La
+  zone de suivi remet la souris à WebKit, et lui seul entend que le panneau a le clavier (`pill/mac_bar.m`). Cela tient à deux
+  détails privés de WebKit : à revérifier à chaque version de macOS.
 - **Non vérifié** : la vraie application, Windows.

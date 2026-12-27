@@ -392,6 +392,9 @@ export const openAnnounced = (content: string | undefined, conversation?: string
       })
     : openConversation(conversation);
 
+/** Le texte entier d’une nouvelle, au centre : jamais la grande fenêtre (AP-155). */
+export const openNews = (news: string) => invoke<PillView>("pill.open", { news });
+
 /** Ouvre le fil d’un agent dans la fenêtre d’Alfred (AP-50) ; même destination qu’un compte rendu d’agent. */
 export const openAgent = (agent: string) => openConversation(`agent:${agent}`);
 export interface ShortcutStatus {

@@ -188,7 +188,8 @@ it("en écoute, la pastille montre la transcription en direct et la force de la 
     native.emit("voice:event", { type: "level", rms: 0.05 });
     native.emit("voice:event", { type: "partial", text: "Ferme le ticket" });
   });
-  expect(await screen.findByText("Ferme le ticket")).toBeInTheDocument();
+  // Deux fois dans la page : à l’écran, et pour le lecteur d’écran, qui ne lit que les mots nouveaux (D-893).
+  expect((await screen.findAllByText("Ferme le ticket")).length).toBeGreaterThan(0);
   expect(usePill.getState().level).toBe(levelOf(0.05));
   // Une voix hors dictée (la page Agent) ne touche pas la pastille.
   act(() => native.emit("pill:state", { ...view, phase: { kind: "thinking" } }));
@@ -300,7 +301,8 @@ it("« Répondre… » ouvre un champ dans la carte : ses mots partent à l’ag
   ]);
 });
 
-it("un élément qui a un contenu se montre en grand au lieu de répondre", async () => {
+// AP-155 : une ligne qui a un contenu ne se clique plus ; la seule façon d’ouvrir est l’icône de la carte.
+it("un élément qui a un contenu s’ouvre par l’icône de la carte, pas par sa ligne", async () => {
   const show = { label: "Courriel à Léa", body: "Bonjour Léa", action: { label: "Envoyer" } };
   view = {
     ...view,
@@ -317,7 +319,9 @@ it("un élément qui a un contenu se montre en grand au lieu de répondre", asyn
   const user = userEvent.setup();
   render(<PillWindow />);
   await user.click(await screen.findByText("Réponse à Marc"));
-  expect(answers()).toEqual([{ command: "pill.show", args: { question: "q1", item: "2" } }]);
+  expect(answers()).toEqual([]);
+  await user.click(screen.getByRole("button", { name: /^Ouvrir au centre/ }));
+  expect(answers()).toEqual([{ command: "pill.show", args: { question: "q1" } }]);
 });
 
 /** Une lettre à envoyer : l’objet dépasse de la bulle (AP-104). */
@@ -345,7 +349,7 @@ it("une lettre se lit dans sa carte ; Alfred met « Envoyer » et « Ajouter une
   await user.click(within(card).getByText("Bonjour Claire"));
   await user.click(within(card).getByText("J’envoie cette réponse ?"));
   expect(answers()).toEqual([]);
-  await user.click(within(card).getByRole("button", { name: "Ouvrir" }));
+  await user.click(within(card).getByRole("button", { name: /^Ouvrir au centre/ }));
   await user.click(within(card).getByRole("button", { name: "Envoyer" }));
   await user.click(within(card).getByRole("button", { name: "Ajouter une note" }));
   await user.type(within(card).getByRole("textbox"), "Plus court{Enter}");
@@ -841,26 +845,34 @@ it("la carte et la liste disent le sujet une seule fois, même quand le titre le
   expect(screen.getByText("3 images sont prêtes.")).toBeInTheDocument();
 });
 
-it("une question en texte seul s’ouvre en grand depuis sa carte (AP-150)", async () => {
+// AP-155 : l’icône d’ouverture ne paraît que si le centre a plus à montrer ; ici, des lignes que la carte plie.
+it("une question en texte seul s’ouvre au centre depuis sa carte quand elle en plie (AP-150, AP-155)", async () => {
   const user = userEvent.setup();
+  // jsdom ne met rien en page : le texte de la carte est dit plus haut que sa place, donc plié.
+  const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(200);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private readonly tell: () => void) {}
+      observe = () => queueMicrotask(this.tell);
+      unobserve = () => undefined;
+      disconnect = () => undefined;
+    },
+  );
   view = {
     ...view,
     ...asked(
-      question({
-        items: [],
-        choices: [
-          { id: "1", label: "Demain" },
-          { id: "2", label: "Vendredi" },
-        ],
-      }),
+      question({ items: [], full: "Une suite qui ne tient pas. ".repeat(30), choices: [{ id: "1", label: "Demain" }] }),
     ),
   };
   render(<PillWindow />);
-  await user.click(await screen.findByRole("button", { name: "Voir en grand" }));
+  await user.click(await screen.findByRole("button", { name: /^Ouvrir au centre/ }));
   expect(calls.filter(({ command }) => command === "pill.show").at(-1)).toEqual({
     command: "pill.show",
     args: { question: "q1" },
   });
+  tall.mockRestore();
+  vi.unstubAllGlobals();
 });
 
 it("la grande vue d’une question sans contenu montre son texte et ses réponses (AP-150)", async () => {

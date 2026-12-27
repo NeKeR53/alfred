@@ -19,6 +19,7 @@ import {
   openAnnounced,
   openConversation,
   openFile,
+  openNews,
   type PillNotice,
   revealFile,
   showItem,
@@ -57,13 +58,12 @@ function isAgentCard(id: string): boolean {
   return stack?.agent !== undefined && (stack.agent === id || Boolean(putAway?.some((one) => one.id === id)));
 }
 
-/** Le contenu d’une carte, dans la grande vue. `path` : ce fichier-là devant. */
-function see(notice: PillNotice, path?: string) {
+/** Le contenu d’une carte, au centre : jamais la grande fenêtre (AP-149, AP-155). */
+function see(notice: PillNotice) {
   if (notice.card === "question") return run(showItem(notice.question.id));
-  const line = path ? notice.lines?.find(({ file }) => file?.path === path) : undefined;
-  // Sans la conversation : une carte n’ouvre jamais l’application, même quand son contenu n’est plus gardé (AP-149).
-  // Une réunion est nommée par sa conversation, et le cœur la montre en grand.
-  run(notice.content ? openAnnounced(notice.content, undefined, line?.id) : openConversation(notice.conversation));
+  if (notice.content) return run(openAnnounced(notice.content));
+  // Une réunion est nommée par sa conversation, et le cœur la montre en grand. Sinon, le texte de la carte, entier.
+  run(notice.conversation.startsWith("meeting:") ? openConversation(notice.conversation) : openNews(noticeId(notice)));
 }
 
 /** Ouvert dans son application, le fichier est vu : sa carte se range. */
@@ -154,7 +154,6 @@ export function pressTool(id: string, tool: string, file: string | undefined, ag
   const notice = noticeOf(id);
   if (!notice) return;
   if (notice.card === "news" && notice.suite) return showReport(id, false);
-  if (tool === CARD_TOOL.see) return see(notice, file);
   if (notice.card === "question") return run(openConversation(notice.question.conversation));
   const paths = pathsOf(notice);
   const path = file ?? paths[0];
@@ -176,5 +175,5 @@ export const shutCard = (id: string) => {
   run(chosen && isAgentCard(id) ? chooseAgent(chosen) : closeCard(id));
 };
 
-/** « Ouvrir », ou un clic sur l’aperçu, quand la carte ne s’agrandit pas. */
+/** L’icône d’ouverture d’une carte, ou la touche V. */
 export const openCard = (id: string) => answerCard(id, ANSWER.see);

@@ -1,11 +1,12 @@
 /**
  * Les cartes de la pile (AP-130) : une question, une nouvelle ou un agent, dans la même forme (`CompanionCard`). Un seul
- * choix est en avant ; le reste est un lien ou une petite icône. Un clic sur le corps n’ouvre rien : « Ouvrir » et
- * l’aperçu agrandissent la carte ou ouvrent la grande vue, seulement pour ce qu’elle sait montrer (AP-145). Leurs gestes sont dans `cardActions.ts`.
+ * choix est en avant ; chaque bouton et icône dit ce qu’il fait dans son info-bulle. La carte est un résumé court : un clic
+ * sur le corps n’ouvre rien. Une seule façon d’ouvrir au centre : l’icône en haut à droite (`canOpen`), seulement quand le
+ * centre a plus à montrer (AP-155). Leurs gestes sont dans `cardActions.ts`.
  *
  * Chemin de chargement : une carte s’affiche avec ce que le cœur a déjà dit. Une image arrive après, sans la retenir.
  */
-import { ChevronLeft, Copy, ExternalLink, Eye, FolderOpen, MessageSquare, Square } from "lucide-react";
+import { ChevronLeft, Copy, ExternalLink, FolderOpen, MessageSquare, Square } from "lucide-react";
 import type {
   CompanionCard,
   CompanionCardAnswer,
@@ -20,7 +21,7 @@ import type { AlfredMessages } from "../../i18n";
 import { formatNumber } from "../../i18n/format";
 import { formatSize } from "../../lib/formatSize";
 import { AgentIcon } from "../roster/agentIcon";
-import type { PillFile, PillItem, PillLine, PillNotice, PillQuestion, PillReport } from "./api";
+import type { PillFile, PillLine, PillNotice, PillQuestion, PillReport } from "./api";
 import { FormattedText } from "./FormattedText";
 import { excerptOf } from "./reading/arrange";
 import { isHtml } from "./reading/html";
@@ -36,7 +37,7 @@ export const ANSWER = {
   /** « Répondre… », « Lui parler… » : des mots pour celui qui parle. */
   reply: "__reply",
   retry: "__retry",
-  /** Le contenu, en grand. */
+  /** Le contenu, au centre : l’icône d’ouverture de la carte, jamais un bouton. */
   see: "__see",
   /** Le fichier, dans son application. */
   open: "__open",
@@ -49,7 +50,6 @@ export const ANSWER = {
 export const CHOICE = "choice:";
 
 export const CARD_TOOL = {
-  see: "see",
   open: "open",
   folder: "folder",
   copy: "copy",
@@ -118,7 +118,6 @@ function aboutOf({ path, size }: PillFile): string {
 }
 
 const icon = {
-  see: <Eye aria-hidden="true" />,
   open: <ExternalLink aria-hidden="true" />,
   folder: <FolderOpen aria-hidden="true" />,
   copy: <Copy aria-hidden="true" />,
@@ -129,25 +128,35 @@ const icon = {
 const copyTool = (key: string, label: string, { copied, labels }: Drawn): CompanionCardTool => ({
   id: CARD_TOOL.copy,
   label: copied === key ? labels.cards.copied : label,
+  hint: labels.cards.hints.copy,
   icon: icon.copy,
   shortcut: "c",
   isDone: copied === key,
 });
 
 /** Les gestes d’un fichier. Celui déjà en avant, dans les réponses, ne se répète pas. */
-function fileTools(key: string, isShownHere: boolean, main: string | null, drawn: Drawn): CompanionCardTool[] {
+function fileTools(key: string, main: string | null, drawn: Drawn): CompanionCardTool[] {
   const { cards } = drawn.labels;
   return [
-    ...(isShownHere && main !== ANSWER.see
-      ? [{ id: CARD_TOOL.see, label: cards.see, icon: icon.see, shortcut: "v" }]
+    ...(main !== ANSWER.open
+      ? [{ id: CARD_TOOL.open, label: cards.openFile, hint: cards.hints.openFile, icon: icon.open }]
       : []),
-    ...(main !== ANSWER.open ? [{ id: CARD_TOOL.open, label: cards.openFile, icon: icon.open }] : []),
-    { id: CARD_TOOL.folder, label: drawn.isMac ? cards.finder : cards.explorer, icon: icon.folder },
+    {
+      id: CARD_TOOL.folder,
+      label: drawn.isMac ? cards.finder : cards.explorer,
+      hint: cards.hints.folder,
+      icon: icon.folder,
+    },
     copyTool(key, cards.copyFile, drawn),
   ];
 }
 
-const talkTool = (label: string): CompanionCardTool => ({ id: CARD_TOOL.talk, label, icon: icon.talk });
+const talkTool = ({ cards }: Labels): CompanionCardTool => ({
+  id: CARD_TOOL.talk,
+  label: cards.conversation,
+  hint: cards.hints.conversation,
+  icon: icon.talk,
+});
 
 /** Celui qui parle : son avatar est le même que dans la ligne des agents. */
 function speaker(who: { id?: string; name: string; icon?: string | null }, { team, labels }: Drawn) {
@@ -199,11 +208,13 @@ export function proposalOf(question: PillQuestion) {
 const pictureOf = (path: string, title: string, { pictures }: Drawn) =>
   pictures[path] ? [{ id: path, src: pictures[path], alt: title }] : [];
 
-function askedLines(question: PillQuestion): CompanionItem[] {
+function askedLines(question: PillQuestion, { labels }: Drawn): CompanionItem[] {
+  const { hints } = labels.cards;
   if (question.items.length > 0)
     return question.items.map(({ id, title, detail, status }, index) => ({
       id,
       title,
+      hint: hints.action,
       ...(detail ? { detail } : {}),
       ...(status ? { status: status.label } : {}),
       ...(question.items.length > 1 ? { number: index + 1 } : {}),
@@ -211,6 +222,7 @@ function askedLines(question: PillQuestion): CompanionItem[] {
   return question.choices.map(({ id, label, description }, index) => ({
     id,
     title: label,
+    hint: description ?? hints.choice,
     number: index + 1,
     ...(description ? { detail: description } : {}),
   }));
@@ -221,20 +233,23 @@ const areButtons = ({ choices }: PillQuestion) =>
   choices.length <= MAX_CHOICES &&
   choices.every(({ label, description }) => !description && [...label].length <= MAX_CHOICE);
 
-/** Ce qui se juge : les deux premières images des contenus. Sa place est gardée avant que l’image arrive. */
-function previewOf(question: PillQuestion, { pictures }: Drawn) {
-  return question.items
-    .flatMap(({ show }) => (show?.image ? [{ path: show.image, label: show.label }] : []))
-    .slice(0, 2)
-    .map(({ path, label }) => ({ id: path, alt: label, ...(pictures[path] ? { src: pictures[path] } : {}) }));
+/** Ce qu’il y a à voir au centre, en quelques mots : la carte ne le montre pas (AP-155). */
+function toSeeOf({ items, sheet }: PillQuestion, { labels }: Drawn): string | undefined {
+  const shown = items.flatMap(({ show }) => (show ? [show] : []));
+  if (shown.length === 0) return undefined;
+  const { toSee } = labels.cards;
+  if (shown.every((show) => show.image)) return toSee.images(shown.length);
+  if (shown.every((show) => show.file)) return toSee.files(shown.length);
+  return sheet?.kind === "send" ? toSee.mails(shown.length) : toSee.items(shown.length);
 }
 
 function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
   const p = drawn.labels;
   const { cards } = p;
-  const { subject, request, note, problem, room } = question;
+  const { hints } = cards;
+  const { subject, request, note, problem } = question;
   const action = subject ? undefined : (question.context ?? actionIn(question.conversation, question.agent, drawn));
-  const preview = previewOf(question, drawn);
+  const toSee = toSeeOf(question, drawn);
   const base = {
     id: question.id,
     ...speaker({ name: question.agent }, drawn),
@@ -242,6 +257,8 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
     ...(subject ? { subject, line: question.question } : {}),
     ...(request ? { request } : {}),
     ...(problem ? { problem } : {}),
+    // Sans contenu, l’icône d’ouverture paraît d’elle-même dès qu’un texte est plié (socle-ui).
+    ...(toSee ? { canOpen: true, toSee } : {}),
     time: agedFrom(question.askedAt, cards.now),
     title: question.question,
     ...(question.full ? written(question.full) : {}),
@@ -259,32 +276,15 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
         .map(({ id, kind }) => ({
           id,
           label: said[kind],
+          hint: kind === "allow" ? hints.allow : hints.deny,
           isPrimary: kind === "allow",
           done: kind === "allow" ? cards.allowed : cards.denied,
         })),
-      tools: [talkTool(cards.conversation)],
+      tools: [talkTool(p)],
     };
   }
-  const hasShow = question.items.some((item) => item.show);
-  /** « Ouvrir » : la carte grandit sur place si le contenu s’y lit, sinon la grande vue (AP-145). */
-  const opener: CompanionCardAnswer[] = hasShow ? [{ id: ANSWER.see, label: cards.open, isOpener: true }] : [];
-  const judged = hasShow
-    ? {
-        ...(preview.length > 0 ? { preview } : {}),
-        isGrowable: room === "card",
-      }
-    : {};
-  /** La note d’un contenu à juger : un champ dans la carte, et la réponse sans note quand elle est agrandie. */
-  const noteField = (label: string) => ({
-    label,
-    placeholder: label,
-    send: cards.sendNote,
-    skip: cards.okNoNote,
-    ...(note ? { value: note } : {}),
-  });
-  /** « Voir en grand » (AP-150) : sur une question en texte seul aussi. Sans place sur la carte, « Ouvrir » y va déjà. */
-  const large: CompanionCardTool[] =
-    hasShow && room === "full" ? [] : [{ id: CARD_TOOL.see, label: cards.large, icon: icon.see, shortcut: "v" }];
+  /** La note d’un contenu à juger : un champ dans la carte, envoyé par Entrée. */
+  const noteField = { field: { label: cards.note, placeholder: cards.note, ...(note ? { value: note } : {}) } };
   const proposal = proposalOf(question);
   if (proposal) {
     const { show } = proposal;
@@ -299,29 +299,28 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
     const lines = fields.length > 0 ? fields : stake;
     return {
       ...base,
-      ...judged,
-      field: noteField(cards.note),
-      tools: large,
+      ...noteField,
       ...(lines.length > 0 ? { items: lines } : {}),
-      ...(preview.length > 0 ? {} : isHtml(show.body) ? { text: excerptOf(show) } : written(show.body)),
+      ...(show.image ? {} : isHtml(show.body) ? { text: excerptOf(show) } : written(show.body)),
       answers: [
         // « Envoyé à Paul » se dit dans la barre, avec « Annuler ».
-        { id: ANSWER.approve, label: proposal.action.label, isPrimary: true },
-        { id: ANSWER.change, label: cards.addNote, hasField: true, done: cards.told },
-        ...opener,
+        { id: ANSWER.approve, label: proposal.action.label, hint: hints.approve, isPrimary: true },
+        { id: ANSWER.change, label: cards.addNote, hint: hints.change, hasField: true, done: cards.told },
       ],
     };
   }
   const actions = question.actions.map(({ id, label, primary }) => ({
     id,
     label,
+    hint: hints.action,
     isPrimary: primary === true,
     done: p.done,
   }));
   const choosing = question.items.length === 0 && question.choices.length > 0;
   const reply: CompanionCardAnswer = {
     id: ANSWER.reply,
-    label: hasShow ? cards.addNote : choosing ? cards.otherChoice : cards.reply,
+    label: toSee ? cards.addNote : choosing ? cards.otherChoice : cards.reply,
+    hint: toSee ? hints.change : hints.reply,
     hasField: true,
     done: cards.told,
   };
@@ -329,27 +328,33 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
     return {
       ...base,
       items: sheetLines(question.sheet),
-      tools: large,
       answers: [
-        ...question.choices.map(({ id, label }) => ({ id: `${CHOICE}${id}`, label, isChoice: true, done: p.done })),
+        ...question.choices.map(({ id, label }) => ({
+          id: `${CHOICE}${id}`,
+          label,
+          hint: hints.choice,
+          isChoice: true,
+          done: p.done,
+        })),
         ...actions,
         reply,
       ],
     };
-  // Un seul contenu à juger : son aperçu le dit, sans ligne à choisir.
-  const isOne = question.items.length === 1 && preview.length > 0;
-  const lines = isOne ? [] : askedLines(question);
+  // Un seul contenu à juger, une image : « 1 image » le dit, sans ligne.
+  const isOne = question.items.length === 1 && Boolean(question.items[0]?.show?.image);
+  const lines = isOne ? [] : askedLines(question, drawn);
+  // Une ligne ne se clique que si la prendre est une réponse : un contenu s’ouvre par l’icône.
+  const isPicked = question.items.length === 0 || question.items.some((item) => !item.show);
   return {
     ...base,
-    ...judged,
-    ...(hasShow ? { field: noteField(cards.note) } : {}),
-    tools: large,
-    ...(lines.length > 0 ? { items: lines, hasItemChoice: true } : { items: sheetLines(question.sheet) }),
+    ...(toSee ? noteField : {}),
+    ...(lines.length > 0
+      ? { items: lines, ...(isPicked ? { hasItemChoice: true } : {}) }
+      : { items: sheetLines(question.sheet) }),
     answers: [
       ...actions,
       // Deux réponses déjà données suffisent : la voix et l’application restent pour le reste.
-      ...(actions.length < 2 || hasShow ? [reply] : []),
-      ...opener,
+      ...(actions.length < 2 || toSee ? [reply] : []),
     ],
   };
 }
@@ -360,34 +365,43 @@ function contentsCard(report: PillReport, lines: readonly PillLine[], drawn: Dra
   const files = lines.flatMap(({ file }) => (file ? [file] : []));
   const [first] = files;
   if (first && files.length === 1 && lines.length === 1) {
-    const main = first.kind ? ANSWER.see : ANSWER.open;
+    const main = first.kind ? null : ANSWER.open;
     return {
       files: [companionFile(report.id, first, main, drawn)],
-      answers: [{ id: main, label: main === ANSWER.see ? cards.see : cards.openFile, isPrimary: true }],
+      // Un fichier que le centre ne sait pas montrer : pas d’icône d’ouverture.
+      canOpen: Boolean(first.kind),
+      ...(first.kind
+        ? {}
+        : { answers: [{ id: ANSWER.open, label: cards.openFile, hint: cards.hints.openFile, isPrimary: true }] }),
     };
   }
   if (files.length === lines.length)
     return {
       files: files.map((file) => companionFile(report.id, file, null, drawn)),
+      // Un document, un tableur et une vidéo se parcourent ensemble au centre.
+      ...(files.some(({ kind }) => kind) ? { canOpen: true } : {}),
       answers: [
-        // Un document, un tableur et une vidéo se parcourent ensemble dans la grande vue.
-        ...(files.some(({ kind }) => kind) ? [{ id: ANSWER.see, label: cards.see, isPrimary: true }] : []),
-        { id: ANSWER.copyAll, label: drawn.copied === report.id ? cards.copied : cards.copyAll(files.length) },
+        {
+          id: ANSWER.copyAll,
+          label: drawn.copied === report.id ? cards.copied : cards.copyAll(files.length),
+          hint: cards.hints.copyAll(files.length),
+          isPrimary: true,
+        },
       ],
     };
   const images = lines.flatMap(({ image }) => (image ? [image] : []));
   if (images.length === lines.length)
     return {
       images: lines.flatMap(({ image, title }) => (image ? pictureOf(image, title, drawn) : [])),
-      answers: [{ id: ANSWER.see, label: cards.see, isPrimary: true }],
+      canOpen: true,
       tools:
         images.length === 1
-          ? fileTools(report.id, true, ANSWER.see, drawn)
+          ? fileTools(report.id, null, drawn)
           : [copyTool(report.id, cards.copyAll(images.length), drawn)],
     };
   return {
     items: lines.map(({ id, title, detail }) => ({ id, title, ...(detail ? { detail } : {}) })),
-    answers: [{ id: ANSWER.see, label: cards.read, isPrimary: true }],
+    canOpen: true,
   };
 }
 
@@ -397,7 +411,7 @@ function companionFile(card: string, file: PillFile, main: string | null, drawn:
     name: nameOf(file.path),
     detail: aboutOf(file),
     kind: (file.kind && KINDS[file.kind]) ?? "other",
-    tools: fileTools(`${card}\n${file.path}`, file.kind !== undefined, main, drawn),
+    tools: fileTools(`${card}\n${file.path}`, main, drawn),
   };
 }
 
@@ -408,6 +422,8 @@ function newsCard(report: PillReport & { lines?: PillLine[] }, drawn: Drawn): Co
     const card = suiteCard(report, report.suite, drawn.suite, drawn.copied === report.id);
     return {
       ...card,
+      // Le texte entier de la réunion, au centre.
+      ...(report.content || report.conversation.startsWith(MEETING) ? { canOpen: true } : {}),
       icon: <Tuxedo />,
       ...(card.tools
         ? { tools: card.tools.map((tool) => ({ ...tool, icon: <ChevronLeft aria-hidden="true" /> })) }
@@ -425,9 +441,9 @@ function newsCard(report: PillReport & { lines?: PillLine[] }, drawn: Drawn): Co
   const told = subject ? afterName(subject, heading) : heading;
   /** Le titre le dit déjà en entier. */
   const isAllSaid = !title && isShort(text);
-  /** Le texte en aperçu, mis en forme : socle-ui montre « Tout voir » s’il est coupé (AP-136). */
-  const preview = { content: <FormattedText text={text} />, isBrief: true };
-  const reply = { id: ANSWER.reply, label: cards.reply, hasField: true, done: cards.told };
+  /** Le texte, mis en forme : la carte en montre trois lignes, le centre le reste (AP-155). */
+  const preview = { content: <FormattedText text={text} /> };
+  const reply = { id: ANSWER.reply, label: cards.reply, hint: cards.hints.reply, hasField: true, done: cards.told };
   const base: CompanionCard = {
     id: report.id,
     ...speaker(agent ?? { name }, drawn),
@@ -437,6 +453,8 @@ function newsCard(report: PillReport & { lines?: PillLine[] }, drawn: Drawn): Co
     time: agedFrom(report.at, cards.now),
     ...(told ? { title: told } : {}),
     field: { label: cards.replyTo(name), placeholder: cards.replyHint },
+    // Un contenu gardé ou une réunion : le centre a plus que la carte. Sinon, seul un texte plié le dit (socle-ui).
+    ...(report.content || conversation.startsWith(MEETING) ? { canOpen: true } : {}),
   };
   if (failed)
     return {
@@ -444,23 +462,24 @@ function newsCard(report: PillReport & { lines?: PillLine[] }, drawn: Drawn): Co
       isFailed: true,
       ...preview,
       ...(isTalk(conversation)
-        ? { answers: [{ id: ANSWER.retry, label: cards.retry, isPrimary: true, done: cards.retried }] }
+        ? {
+            answers: [
+              { id: ANSWER.retry, label: cards.retry, hint: cards.hints.retry, isPrimary: true, done: cards.retried },
+            ],
+          }
         : {}),
-      tools: [
-        copyTool(report.id, cards.copyError, drawn),
-        ...(isTalk(conversation) ? [talkTool(cards.conversation)] : []),
-      ],
+      tools: [copyTool(report.id, cards.copyError, drawn), ...(isTalk(conversation) ? [talkTool(p)] : [])],
     };
   if (lines.length > 0) return { ...base, ...contentsCard(report, lines, drawn) };
   const said = { ...base, ...(isAllSaid || !text.trim() ? {} : preview) };
   if (report.content || conversation.startsWith(MEETING))
+    return { ...said, ...(report.asks ? { answers: [reply] } : {}) };
+  if (conversation.startsWith(PAGE))
     return {
       ...said,
-      answers: [{ id: ANSWER.see, label: report.content ? cards.read : cards.see, isPrimary: true }],
+      answers: [{ id: ANSWER.go, label: cards.openPage, hint: cards.hints.openPage, isPrimary: true }],
     };
-  if (conversation.startsWith(PAGE))
-    return { ...said, answers: [{ id: ANSWER.go, label: cards.openPage, isPrimary: true }] };
-  return { ...said, ...(report.asks ? { answers: [reply] } : {}), tools: [talkTool(cards.conversation)] };
+  return { ...said, ...(report.asks ? { answers: [reply] } : {}), tools: [talkTool(p)] };
 }
 
 export const cardOf = (notice: PillNotice, drawn: Drawn): CompanionCard =>
@@ -468,10 +487,9 @@ export const cardOf = (notice: PillNotice, drawn: Drawn): CompanionCard =>
 
 /** Les images d’une carte, à lire sur le disque. */
 export function picturesOf(notice: PillNotice): string[] {
+  // Une image à juger ne se montre qu’au centre.
   const found: (string | undefined)[] =
-    notice.card === "question"
-      ? notice.question.items.flatMap((item: PillItem) => item.show?.image ?? []).slice(0, 2)
-      : (notice.lines ?? []).map(({ image }) => image);
+    notice.card === "question" ? [] : (notice.lines ?? []).map(({ image }) => image);
   return found.flatMap((path) => (path ? [path] : []));
 }
 
@@ -483,7 +501,7 @@ export const pathsOf = (notice: PillNotice) =>
 export function agentCard(id: string, drawn: Drawn): CompanionCard | null {
   const { team, labels: p, putAway = [] } = drawn;
   const { cards } = p;
-  const stop = { id: CARD_TOOL.stop, label: p.activities.stop, icon: icon.stop };
+  const stop = { id: CARD_TOOL.stop, label: p.activities.stop, hint: cards.hints.stop, icon: icon.stop };
   if (id.startsWith(OWN_WORK)) {
     const activity = team.own.find((one) => `${OWN_WORK}${one.id}` === id);
     if (!activity) return null;
@@ -494,7 +512,7 @@ export function agentCard(id: string, drawn: Drawn): CompanionCard | null {
       time: agedFrom(activity.startedAt, cards.now),
       title: activity.label,
       ...(activity.detail ? { text: activity.detail } : {}),
-      tools: [stop, ...(activity.open ? [talkTool(p.open)] : [])],
+      tools: [stop, ...(activity.open ? [{ ...talkTool(p), label: p.open }] : [])],
     };
   }
   const agent = team.agents.find((one) => one.id === id);
@@ -507,12 +525,12 @@ export function agentCard(id: string, drawn: Drawn): CompanionCard | null {
 function work(agent: PillAgent, stop: CompanionCardTool, { labels: p }: Drawn): Partial<CompanionCard> {
   const { cards } = p;
   const [task, ...others] = agent.tasks;
-  const talk = { id: ANSWER.reply, label: cards.talk, hasField: true, done: cards.told };
+  const talk = { id: ANSWER.reply, label: cards.talk, hint: cards.hints.talk, hasField: true, done: cards.told };
   const common = {
     isFailed: agent.failed === true,
     field: { label: cards.replyTo(agent.name), placeholder: cards.replyHint },
     answers: [talk],
-    tools: [...(task ? [stop] : []), talkTool(cards.conversation)],
+    tools: [...(task ? [stop] : []), talkTool(p)],
   };
   if (!task) return { ...common, text: agent.failed ? p.agents.failed : cards.rests };
   const time = agedFrom(task.startedAt, cards.now);

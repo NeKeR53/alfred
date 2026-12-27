@@ -108,7 +108,8 @@ it("« Compte rendu » : copier, envoyer une seule fois, voir le texte, revenir"
   await user.click(shown.getByRole("button", { name: "Copier" }));
   await user.click(shown.getByRole("button", { name: "Envoyer à Camille" }));
   expect(shown.getByRole("button", { name: "Envoyer à Camille" })).toBeDisabled();
-  await user.click(shown.getByRole("button", { name: "Voir le texte entier" }));
+  // AP-155 : le texte entier s’ouvre par l’icône de la carte, plus par une réponse.
+  await user.click(shown.getByRole("button", { name: /^Ouvrir au centre/ }));
   await user.click(shown.getByRole("button", { name: "Retour" }));
   expect(within(await card()).getByRole("button", { name: "Faire" })).toBeInTheDocument();
   const [copy, mail, open] = sent();

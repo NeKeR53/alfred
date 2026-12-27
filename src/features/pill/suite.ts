@@ -20,7 +20,6 @@ export interface SuiteChoices {
 
 export const useSuite = create<SuiteChoices>(() => ({ checked: {}, report: {}, mailed: {} }));
 
-const SEE = "__see";
 const key = (card: string, row: string) => `${card}\n${row}`;
 
 const picked = (card: string, suite: PillSuite, { checked }: SuiteChoices) =>
@@ -97,13 +96,20 @@ export function suiteCard(
       ...base,
       columns,
       answers: [
-        { id: "copy", label: isCopied ? cards.copied : cards.copy, isPrimary: true },
+        { id: "copy", label: isCopied ? cards.copied : cards.copy, hint: cards.hints.copy, isPrimary: true },
         ...(person
-          ? [{ id: "mail", label: cards.sendTo(person), isChoice: true, isDisabled: choices.mailed[id] === true }]
+          ? [
+              {
+                id: "mail",
+                label: cards.sendTo(person),
+                hint: cards.hints.mail(person),
+                isChoice: true,
+                isDisabled: choices.mailed[id] === true,
+              },
+            ]
           : []),
-        { id: SEE, label: cards.fullText, isOpener: true },
       ],
-      tools: [{ id: "back", label: cards.back, icon: null, shortcut: "escape" }],
+      tools: [{ id: "back", label: cards.back, hint: cards.hints.back, icon: null, shortcut: "escape" }],
     };
   }
   const count = picked(id, suite, choices).length;
@@ -121,8 +127,14 @@ export function suiteCard(
       })),
     },
     answers: [
-      { id: "do", label: count > 1 ? cards.doAll(count) : cards.doOne, isPrimary: true, isDisabled: count === 0 },
-      { id: "report", label: cards.report, isChoice: true },
+      {
+        id: "do",
+        label: count > 1 ? cards.doAll(count) : cards.doOne,
+        hint: cards.hints.doAll,
+        isPrimary: true,
+        isDisabled: count === 0,
+      },
+      { id: "report", label: cards.report, hint: cards.hints.report, isChoice: true },
     ],
   };
 }
@@ -135,7 +147,7 @@ export function showReport(card: string, isShown: boolean) {
   useSuite.setState(({ report }) => ({ report: { ...report, [card]: isShown } }));
 }
 
-/** Les réponses de la carte « suite ». `false` : la réponse est celle de toutes les cartes (« Voir le texte entier »). */
+/** Les réponses de la carte « suite ». `false` : ce n’en est pas une. */
 export function answerSuite(card: string, suite: PillSuite, answer: string): boolean {
   if (answer === "do") run(followupAccept(suite.meeting, picked(card, suite, useSuite.getState())));
   else if (answer === "report") showReport(card, true);

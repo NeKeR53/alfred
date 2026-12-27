@@ -204,7 +204,7 @@ static BOOL alfred_has_keyboard(NSWindow *window) {
 
 /// Seul WebKit s’entend dire que le panneau survolé a le clavier. AppKit, tao (« la fenêtre a le focus ») et Alfred
 /// reçoivent la vérité : `makeKeyAndOrderFront` donne encore le clavier, les notifications du système partent encore.
-static BOOL alfred_says_key(id window, SEL name) {
+static BOOL alfred_says_key(id window, __unused SEL name) {
     if (alfred_has_keyboard(window)) return YES;
     if (!objc_getAssociatedObject(window, &alfred_hovered)) return NO;
     Dl_info caller;

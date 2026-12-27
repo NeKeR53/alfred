@@ -927,6 +927,18 @@ impl Pill {
         }
     }
 
+    /// Le texte entier d’une nouvelle, au centre, même court : sa carte n’en montre que trois lignes (AP-155).
+    fn open_news(&mut self, id: &str) {
+        let Some(report) = self.news().into_iter().find(|report| report.stamp.id == id).cloned() else { return };
+        if report.content.is_some() || contents::is_long(&report.text) {
+            return self.open_text(report);
+        }
+        let agent = report.agent.as_ref().map_or("Alfred", |agent| agent.name.as_str());
+        let title = report.reminder.as_ref().map(|reminder| reminder.subject.clone()).or_else(|| report.title.clone()).unwrap_or_else(|| crate::i18n::tr("Réponse"));
+        let content = Some(self.announce(contents::of_text(&report.conversation, agent, &title, &report.text), false));
+        self.open_text(Report { content, ..report });
+    }
+
     fn open_text(&mut self, report: Report) {
         let title = report.reminder.as_ref().map(|reminder| reminder.subject.clone()).or_else(|| report.title.clone()).unwrap_or_else(|| crate::i18n::tr("Réponse"));
         let agent = report.agent.as_ref().map(|agent| agent.name.as_str());
@@ -3807,6 +3819,12 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         }
         // « Ouvrir » : ce qui est annoncé, en grand (AP-113) ; sans contenu gardé, la conversation.
         "pill.open" => {
+            // Le texte plié d’une carte (AP-155).
+            if let Some(news) = opt_arg::<String>(args, "news")? {
+                pill().open_news(&news);
+                run(state, Effect::None).await;
+                return Ok(view_value());
+            }
             let (content, item) = (opt_arg::<String>(args, "content")?, opt_arg::<String>(args, "item")?);
             let shown = content.as_ref().is_some_and(|id| {
                 contents::open(state, id).unwrap_or_else(|error| {
@@ -4612,6 +4630,18 @@ mod tests {
         assert_eq!(pill.route("envoie"), Effect::Delay { id: asked.id.clone() });
         assert!(pill.preview.is_none());
         assert!(matches!(&pill.phase, Phase::Confirmed { message: Some(m), undo: Some(_) } if m == "Envoyé à Paul"));
+    }
+
+    /// AP-155 : le texte plié d’une carte s’ouvre au centre, même court ; jamais la grande fenêtre.
+    #[test]
+    fn a_short_news_opens_whole_at_the_center() {
+        let mut pill = Pill::default();
+        let report = Report::of("agent:mails", "Une réponse courte, que sa carte plie sur une quatrième ligne.");
+        let id = report.stamp.id.clone();
+        pill.told(report);
+        pill.open_news(&id);
+        let (shown, _) = pill.preview.clone().expect("la vue centrale");
+        assert_eq!(pill.question(&shown).unwrap().conversation, "agent:mails");
     }
 
     /// AP-110 : le geste lu par Laya se fait, mais seulement devant l’écran qu’elle a lu, et jamais contre les mots exacts.
