@@ -1,5 +1,8 @@
 //! L’écoute « En continu » (A-35) contre un faux service qui garde la connexion ouverte, comme un vrai.
 
+// Une partie du banc ne sert qu’aux essais en bash et `curl`, sous macOS et Linux.
+#![cfg_attr(not(unix), allow(dead_code))]
+
 use std::sync::atomic::AtomicUsize;
 
 use axum::routing::get;
