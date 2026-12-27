@@ -6,13 +6,20 @@
 //! fermeture d’Alfred, et un événement publié pendant la fermeture est vu au retour (la file des livraisons le
 //! garde). Quand l’événement arrive, ou à l’échéance, le suivi passe à « déclenché » ; l’interface dépose alors un
 //! message dans la conversation, qui la relance, puis le marque « livré ». Une seule relance par suivi.
+//!
+//! Une commande lancée en arrière-plan par un agent y laisse aussi une trace (AP-151) : « en cours » tant que sa session
+//! vit, effacée quand elle finit. Morte avec sa session sans que l’utilisateur l’ait demandé (session fermée, harnais
+//! arrêté, Alfred fermé ou tué, autre espace), elle se déclenche avec la raison « perdu » : l’agent est relancé. La
+//! trace « en cours » ne se montre nulle part. Voir `docs/agents-et-pastille.md`, AP-151.
 
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
+use super::event::{AgentTask, TaskKind};
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::space::Space;
 use crate::state::AppState;
@@ -126,11 +133,207 @@ pub fn cancel(state: &AppState, id: &str, conversation: Option<&str>) -> AppResu
     Ok(())
 }
 
+/// Événement des traces de commandes de fond : aucun module ne le publie.
+const COMMAND: &str = "alfred/commande";
+/// Début des identifiants de ces traces : l’interface reconnaît la relance d’un suivi perdu (`LOST_TURN`).
+const LOST_PREFIX: &str = "lost-";
+/// Commande gardée dans une trace : ses premiers caractères.
+const MAX_COMMAND: usize = 500;
+
+/// Traces dont la commande vit dans une session de cette instance.
+static HELD: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+/// Cette exécution d’Alfred, notée dans chaque trace.
+fn instance() -> &'static str {
+    static INSTANCE: LazyLock<String> = LazyLock::new(|| uuid::Uuid::new_v4().simple().to_string());
+    &INSTANCE
+}
+
+fn held(change: impl FnOnce(&mut HashSet<String>)) {
+    if let Ok(mut held) = HELD.lock() {
+        change(&mut held);
+    }
+}
+
+/// Sort des commandes de fond d’une session qui se ferme.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Fate {
+    /// L’utilisateur n’a rien demandé : l’agent est relancé.
+    Lost,
+    /// Arrêtées par lui (« Arrêter », archivage, suppression) : rien ne relance.
+    Drop,
+    /// Alfred se ferme ou change d’espace : la relance attend la réouverture.
+    Later,
+}
+
+#[derive(Default)]
+struct Traces {
+    /// Tâche du harnais → sa trace.
+    running: HashMap<String, String>,
+    /// La session se ferme : ce que ses tâches disent encore ne compte plus.
+    ended: bool,
+}
+
+/// Commandes de fond d’une session, dans l’espace où elle a été ouverte.
+pub struct Follow {
+    space: Space,
+    conversation: String,
+    traces: Mutex<Traces>,
+}
+
+impl Follow {
+    pub fn new(space: Space, conversation: String) -> Self {
+        Self { space, conversation, traces: Default::default() }
+    }
+
+    /// Une tâche du harnais a changé : une commande de fond qui commence laisse une trace, sa fin l’efface.
+    pub fn task(&self, task: &AgentTask) {
+        if task.kind != TaskKind::Command {
+            return;
+        }
+        let Ok(mut traces) = self.traces.lock() else { return };
+        if traces.ended {
+            return;
+        }
+        let result = if task.status.finished() {
+            match traces.running.remove(&task.task_id) {
+                Some(id) => forget_traces(&self.space, &[id]),
+                None => Ok(()),
+            }
+        } else if task.background && !traces.running.contains_key(&task.task_id) {
+            let id = format!("{LOST_PREFIX}{}", uuid::Uuid::new_v4().simple());
+            traces.running.insert(task.task_id.clone(), id.clone());
+            track(&self.space, &id, &self.conversation, task)
+        } else {
+            Ok(())
+        };
+        if let Err(error) = result {
+            log::error!("suivi d’une commande de fond non enregistré : {error}");
+        }
+    }
+
+    /// La session se ferme, `cause` : `closed` (fermée) ou `exited` (le harnais s’est arrêté).
+    pub fn end(&self, state: &AppState, fate: Fate, cause: &str) {
+        let Ok(mut traces) = self.traces.lock() else { return };
+        traces.ended = true;
+        let ids: Vec<String> = traces.running.drain().map(|(_, id)| id).collect();
+        if ids.is_empty() {
+            return;
+        }
+        let result = match fate {
+            Fate::Drop => forget_traces(&self.space, &ids),
+            Fate::Later => {
+                held(|held| ids.iter().for_each(|id| {
+                    held.remove(id);
+                }));
+                Ok(())
+            }
+            Fate::Lost => lose(&self.space, &ids, cause).map(|()| state.emit("agent:watches", json!({ "fired": true }))),
+        };
+        if let Err(error) = result {
+            log::error!("suivis d’une session fermée non mis à jour : {error}");
+        }
+    }
+}
+
+fn track(space: &Space, id: &str, conversation: &str, task: &AgentTask) -> AppResult<()> {
+    held(|held| {
+        held.insert(id.to_owned());
+    });
+    let command: Option<String> = task.detail.as_deref().map(|command| command.chars().take(MAX_COMMAND).collect());
+    let payload = json!({ "instance": instance(), "commands": [{ "title": task.title, "command": command }] });
+    let now = now_ms();
+    open(space)?.execute(
+        "INSERT INTO _alfred_agent_watches (id, conversation, event, filter, label, deadline, status, payload, created_at)
+         VALUES (?1, ?2, ?3, 'null', ?4, ?5, 'running', ?6, ?7)",
+        params![id, conversation, COMMAND, task.title, i64::MAX, payload.to_string(), now],
+    )?;
+    Ok(())
+}
+
+/// Commande finie, ou arrêtée par l’utilisateur : sa trace s’efface.
+fn forget_traces(space: &Space, ids: &[String]) -> AppResult<()> {
+    let db = open(space)?;
+    for id in ids {
+        db.execute("DELETE FROM _alfred_agent_watches WHERE id = ?1 AND status = 'running'", [id])?;
+        held(|held| {
+            held.remove(id);
+        });
+    }
+    Ok(())
+}
+
+/// La commande est morte avec sa session : la trace se déclenche, raison « perdu », avec sa cause.
+fn lose(space: &Space, ids: &[String], cause: &str) -> AppResult<()> {
+    let db = open(space)?;
+    for id in ids {
+        db.execute(
+            "UPDATE _alfred_agent_watches SET status = 'fired', reason = 'lost', fired_at = ?3,
+               payload = json_set(payload, '$.commands[0].cause', ?2)
+             WHERE id = ?1 AND status = 'running'",
+            params![id, cause, now_ms()],
+        )?;
+        held(|held| {
+            held.remove(id);
+        });
+    }
+    Ok(())
+}
+
+/// Traces d’une exécution d’avant, ou d’un espace quitté : plus aucune session ne porte leur commande.
+fn sweep(space: &Space) -> AppResult<()> {
+    let ids: Vec<String> = {
+        let db = open(space)?;
+        let mut statement = db.prepare("SELECT id FROM _alfred_agent_watches WHERE status = 'running'")?;
+        let ids: Vec<String> = statement.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
+        ids
+    };
+    let orphans: Vec<String> = match HELD.lock() {
+        Ok(held) => ids.into_iter().filter(|id| !held.contains(id)).collect(),
+        Err(_) => Vec::new(),
+    };
+    lose(space, &orphans, "restarted")
+}
+
+/// Ce qui attend d’être livré. Les commandes perdues d’une même conversation font un seul message : elles sont réunies
+/// dans le premier suivi.
+pub fn pending(state: &AppState) -> AppResult<Vec<Value>> {
+    let space = state.space()?;
+    sweep(&space)?;
+    let db = open(&space)?;
+    let mut pending: Vec<Value> = Vec::new();
+    for mut watch in list(state, None)?.into_iter().filter(|watch| watch["status"] == "fired") {
+        if watch["reason"] != "lost" {
+            watch["message"] = Value::String(wake_message(&watch));
+            pending.push(watch);
+            continue;
+        }
+        let commands = watch["payload"]["commands"].as_array().cloned().unwrap_or_default();
+        let first = pending.iter_mut().find(|known| known["reason"] == "lost" && known["conversation"] == watch["conversation"]);
+        let Some(first) = first else {
+            watch["commands"] = Value::Array(commands);
+            pending.push(watch);
+            continue;
+        };
+        if let Some(known) = first["commands"].as_array_mut() {
+            known.extend(commands);
+        }
+        first["payload"]["commands"] = first["commands"].clone();
+        db.execute(
+            "UPDATE _alfred_agent_watches SET payload = ?2 WHERE id = ?1",
+            params![first["id"].as_str(), first["payload"].to_string()],
+        )?;
+        db.execute("DELETE FROM _alfred_agent_watches WHERE id = ?1", [watch["id"].as_str()])?;
+    }
+    Ok(pending)
+}
+
 /// Arrête tous les suivis d’une conversation (archivée, supprimée).
 pub fn cancel_conversation(state: &AppState, conversation: &str) -> AppResult<()> {
     let db = open(&state.space()?)?;
     db.execute(
-        "UPDATE _alfred_agent_watches SET status = 'cancelled' WHERE conversation = ?1 AND status IN ('waiting', 'fired')",
+        "UPDATE _alfred_agent_watches SET status = 'cancelled' WHERE conversation = ?1 AND status IN ('running', 'waiting', 'fired')",
         [conversation],
     )?;
     state.emit("agent:watches", json!({ "conversation": conversation }));
@@ -278,18 +481,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "agents.watches.list" => {
             opt_arg::<String>(args, "conversation").and_then(|conversation| list(state, conversation.as_deref()).map(Value::from))
         }
-        "agents.watches.pending" => list(state, None).map(|watches| {
-            Value::Array(
-                watches
-                    .into_iter()
-                    .filter(|watch| watch["status"] == "fired")
-                    .map(|mut watch| {
-                        watch["message"] = Value::String(wake_message(&watch));
-                        watch
-                    })
-                    .collect(),
-            )
-        }),
+        "agents.watches.pending" => pending(state).map(Value::from),
         "agents.watches.delivered" => arg::<String>(args, "id").and_then(|id| delivered(state, &id)).map(|_| Value::Null),
         "agents.watches.cancel" => arg::<String>(args, "id").and_then(|id| cancel(state, &id, None)).map(|_| Value::Null),
         "agents.watches.cancelConversation" => {
@@ -354,5 +546,126 @@ mod tests {
         assert!(create(&state, "conv", &json!({ "event": "ci/fin", "match": [1] })).is_err());
         assert!(matches(&json!({ "a": 1 }), &json!({ "a": 1, "b": 2 })));
         assert!(!matches(&json!({ "a": 1 }), &json!({ "b": 2 })));
+    }
+
+    fn command(id: &str, title: &str, background: bool) -> AgentTask {
+        let mut task = AgentTask::new(id, TaskKind::Command, title);
+        task.background = background;
+        task.detail = Some(format!("sh {title}"));
+        task
+    }
+
+    /// Ce que la base garde des commandes de fond d’une conversation : (état, raison).
+    fn traces(state: &AppState, conversation: &str) -> Vec<(String, Option<String>)> {
+        let db = open(&state.space().unwrap()).unwrap();
+        let mut statement = db
+            .prepare("SELECT status, reason FROM _alfred_agent_watches WHERE conversation = ?1 ORDER BY created_at, id")
+            .unwrap();
+        let rows = statement.query_map([conversation], |row| Ok((row.get(0)?, row.get(1)?))).unwrap();
+        rows.collect::<Result<_, _>>().unwrap()
+    }
+
+    fn follow(state: &AppState, conversation: &str) -> Follow {
+        Follow::new(state.space().unwrap(), conversation.into())
+    }
+
+    #[test]
+    fn a_background_command_leaves_a_trace_until_it_ends() {
+        let (state, _dir) = state();
+        let session = follow(&state, "conv");
+        // Au premier plan, et un sous-agent : rien.
+        session.task(&command("p", "ls", false));
+        session.task(&AgentTask::new("a", TaskKind::Agent, "Relire"));
+        assert!(traces(&state, "conv").is_empty());
+        let mut waiting = command("b", "attendre", true);
+        session.task(&waiting);
+        session.task(&waiting);
+        assert_eq!(traces(&state, "conv"), [("running".to_string(), None)]);
+        // Invisible : ni « Relance à la fin de… », ni message.
+        assert!(list(&state, Some("conv")).unwrap().is_empty());
+        assert!(pending(&state).unwrap().is_empty());
+        waiting.finish(super::super::event::TaskStatus::Failed, None);
+        session.task(&waiting);
+        assert!(traces(&state, "conv").is_empty());
+    }
+
+    #[test]
+    fn a_closed_session_loses_its_commands_once_and_tells_them_together() {
+        let (state, _dir) = state();
+        let session = follow(&state, "conv");
+        session.task(&command("b", "attendre", true));
+        session.task(&command("s", "serveur", true));
+        session.end(&state, Fate::Lost, "closed");
+        // Ce que le harnais dit en mourant ne change plus rien.
+        let mut late = command("b", "attendre", true);
+        late.finish(super::super::event::TaskStatus::Stopped, None);
+        session.task(&late);
+        session.end(&state, Fate::Lost, "exited");
+        let told = pending(&state).unwrap();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0]["reason"], "lost");
+        assert!(told[0]["id"].as_str().unwrap().starts_with(LOST_PREFIX));
+        let commands = told[0]["commands"].as_array().unwrap();
+        assert_eq!(commands.len(), 2);
+        assert!(commands.iter().all(|command| command["cause"] == "closed"), "{commands:?}");
+        assert!(commands.iter().any(|command| command["command"] == "sh serveur"));
+        // Pas livré : il reste à livrer, avec les deux commandes.
+        assert_eq!(pending(&state).unwrap()[0]["commands"].as_array().unwrap().len(), 2);
+        delivered(&state, told[0]["id"].as_str().unwrap()).unwrap();
+        assert!(pending(&state).unwrap().is_empty());
+    }
+
+    #[test]
+    fn stop_and_archive_relaunch_nothing_and_a_closing_alfred_relaunches_at_the_next_start() {
+        let (state, _dir) = state();
+        let stopped = follow(&state, "arret");
+        stopped.task(&command("b", "attendre", true));
+        stopped.end(&state, Fate::Drop, "closed");
+        assert!(traces(&state, "arret").is_empty());
+
+        let archived = follow(&state, "archive");
+        archived.task(&command("b", "attendre", true));
+        cancel_conversation(&state, "archive").unwrap();
+        archived.end(&state, Fate::Lost, "closed");
+        assert!(pending(&state).unwrap().is_empty());
+
+        // Fermé normalement : la trace attend. Tué (`kill -9`) : elle reste « en cours » sans session qui la porte.
+        let closing = follow(&state, "ferme");
+        closing.task(&command("b", "attendre", true));
+        closing.end(&state, Fate::Later, "closed");
+        let killed = follow(&state, "tue");
+        killed.task(&command("b", "attendre", true));
+        let id = killed.traces.lock().unwrap().running["b"].clone();
+        held(|held| {
+            held.remove(&id);
+        });
+        let told = pending(&state).unwrap();
+        assert_eq!(told.len(), 2, "{told:?}");
+        assert!(told.iter().all(|watch| watch["commands"][0]["cause"] == "restarted"));
+        // Un second démarrage ne relance pas deux fois.
+        for watch in &told {
+            delivered(&state, watch["id"].as_str().unwrap()).unwrap();
+        }
+        assert!(pending(&state).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_session_keeps_its_commands_in_the_space_it_was_opened_in() {
+        let (state, dir) = state();
+        let first = state.space().unwrap();
+        let session = follow(&state, "conv");
+        session.task(&command("b", "attendre", true));
+        state.set_space(Some(Space::open_or_create(&dir.path().join("autre"), Some("Autre")).unwrap()));
+        session.end(&state, Fate::Later, "closed");
+        assert!(pending(&state).unwrap().is_empty());
+        state.set_space(Some(first));
+        assert_eq!(pending(&state).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_base_that_cannot_be_read_is_an_error() {
+        let (state, _dir) = state();
+        state.set_space(None);
+        assert!(pending(&state).is_err());
     }
 }

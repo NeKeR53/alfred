@@ -165,6 +165,18 @@ async function notifyCoordinator(coordinator: string, message: string, taskId: s
   );
 }
 
+/**
+ * La suite d’une mission déjà rendue (AP-151) : le cœur écrit le message, en retenant ce qu’un module secret ne doit pas
+ * dire à la coordinatrice.
+ */
+export async function reportFollowUp(taskId: string, turn: Turn) {
+  const followed = await invoke<{ coordinator: string; message: string; since?: number } | null>(
+    "agents.tasks.followUp",
+    { id: taskId, text: splitReport(lastAssistantText(turn)).text || (turn.error ?? "") },
+  );
+  if (followed) await notifyCoordinator(followed.coordinator, followed.message, taskId, followed.since);
+}
+
 /** Rend le contrat à Rust et relance la coordinatrice avec le rapport. */
 async function reportTask(task: ClaimedTask, contract: Record<string, unknown>, text: string) {
   const reported = await invoke<{

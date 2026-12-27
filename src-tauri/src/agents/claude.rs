@@ -949,6 +949,8 @@ impl Inner {
                 return;
             }
             state.closed = true;
+            // Avant d’annoncer leur fin : mortes avec le CLI, elles relanceront l’agent.
+            self.sink.exited();
             let mut out = Self::settle(&mut state);
             // Les tâches de fond meurent avec le CLI.
             out.extend(state.tasks.drain().filter(|(_, task)| !task.status.finished()).map(|(_, mut task)| {

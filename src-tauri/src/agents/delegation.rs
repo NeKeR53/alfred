@@ -1399,6 +1399,26 @@ pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppRe
     Ok(json!({ "coordinator": coordinator, "message": message, "status": status, "since": since }))
 }
 
+/// Une mission déjà rendue a une suite (retour d’un sous-agent ou d’une commande de fond, suivi perdu, AP-151) : le
+/// message à déposer dans la coordinatrice, avec ce qu’un module secret n’y laisse pas entrer.
+pub fn follow_up(state: &AppState, id: &str, text: &str) -> AppResult<Value> {
+    let db = open(&state.space()?)?;
+    let (coordinator, key, module, since): (String, String, Option<String>, i64) = db
+        .query_row("SELECT coordinator, key, module, created_at FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .optional()?
+        .ok_or_else(|| AppError::new("Cette tâche n’existe pas."))?;
+    let answer = match kept_result(state, &coordinator, module.as_deref()) {
+        Some(kept) => kept,
+        None => format!("<reponse>\n{}\n</reponse>", answer_of(text).0),
+    };
+    let message = format!(
+        "Suite de la mission « {key} », après son premier rapport :\n\n{answer}\n\nDis à l’utilisateur ce qui est nouveau, avec le contenu lui-même. Si la demande est vocale, marque ta phrase à dire `<say>…</say>`."
+    );
+    Ok(json!({ "coordinator": coordinator, "message": message, "since": since }))
+}
+
 /// Les tâches en attente d’une coordinatrice : prêtes quand toutes leurs dépendances ont réussi, annulées dès que
 /// l’une a fini sans succès. Rend les clés des tâches annulées.
 fn settle_dependents(db: &Connection, coordinator: &str) -> AppResult<Vec<String>> {
@@ -2026,6 +2046,7 @@ fn commands(state: &AppState, command: &str, args: &Value) -> Option<AppResult<V
             }
             .map(|_| Value::Null)
         })(),
+        "agents.tasks.followUp" => arg::<String>(args, "id").and_then(|id| follow_up(state, &id, &arg::<String>(args, "text")?)),
         "agents.tasks.report" => (|| {
             let full: String = opt_arg(args, "text")?.unwrap_or_default();
             report(state, &arg::<String>(args, "id")?, &args["contract"], &full)

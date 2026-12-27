@@ -41,6 +41,7 @@ import {
   noteLaunched,
   PROVIDER_LABEL,
   type Provider,
+  type TaskFate,
   type TaskOutput,
   usableProvider,
 } from "./harness";
@@ -58,9 +59,10 @@ import {
   compactForStorage,
   conversationTitle,
   finalQuestion,
-  hasNativeAgent,
+  hasRunningWork,
   INSTRUCTIONS_SCOPE,
   InvalidConversationError,
+  isFollowUp,
   LATERAL_TURN,
   lastAssistantText,
   MAX_INSTRUCTIONS_BYTES,
@@ -246,8 +248,11 @@ interface AgentState {
   unqueue: (id: string, queuedId: string) => UserMessage | undefined;
   /** Change le texte d’un message de la file, modifié en place dans le relevé ; vide, il est refusé. */
   editQueued: (id: string, queuedId: string, text: string) => void;
-  /** Coupe la réponse en cours, et elle seule. Le bouton « Arrêter » appelle `stop`. */
-  cancel: (id: string) => Promise<void>;
+  /**
+   * Coupe la réponse en cours, et elle seule. Le bouton « Arrêter » appelle `stop`. `tasks` : le sort des commandes de
+   * fond ; `drop` sans précision.
+   */
+  cancel: (id: string, options?: { tasks?: TaskFate }) => Promise<void>;
   /**
    * « Arrêter » de l’utilisateur (AP-80) : la réponse, la voix, et tout ce que l’agent a confié pour elle. Rejette si
    * une partie n’a pas pu s’arrêter ; la réponse, elle, est déjà coupée.
@@ -413,6 +418,8 @@ const NOT_RECEIVED =
 export const IDLE_SESSION_MS = 10 * 60_000;
 /** Après la fin d’un sous-agent natif, le temps où une réponse du harnais est la sienne (AP-87). */
 const WORKER_WAKE_MS = 2 * 60_000;
+/** Commandes de fond arrêtées par l’utilisateur, par `conversation:tâche` (AP-151). */
+const userStopped = new Set<string>();
 /** Annonces regroupées pendant une réponse : au plus une mise à jour toutes les 120 ms (8 rendus par seconde). */
 const STREAM_INTERVAL_MS = 120;
 const SELECTED_KEY = "alfred.agents.selected";
@@ -956,7 +963,7 @@ export const useAgents = create<AgentState>((set, get) => {
         origin,
         // La question d’un travail confié va à qui l’a confié.
         ...(question && !current(id)?.parent && !ended.user.mission ? { question } : {}),
-        ...(hasNativeAgent(get().runtime[id]) ? { working: true } : {}),
+        ...(hasRunningWork(get().runtime[id]) ? { working: true } : {}),
       });
     };
     void say().catch((error: unknown) =>
@@ -1082,8 +1089,10 @@ export const useAgents = create<AgentState>((set, get) => {
     // La fin du tour se dit selon l’origine de la demande (AP-134) : le cœur choisit la phrase, ou se tait. Le texte
     // complet reste ici. Lancée sans attendre : la fin du tour ne dépend pas de la voix. Un message suivant ne la rend
     // pas muette (AP-38). Le cœur seul sait si la voix est permise : l’état lu ici peut dater.
+    // La suite d’une mission (retour d’un sous-agent ou d’une commande, suivi perdu) revient à Alfred (AP-151).
+    const followed = isFollowUp(turn.id) ? requestTurn(conversation.turns)?.user.mission : undefined;
     const speak = () => {
-      if (!silent && finished && status === "done") sayEnd(id, finished, question, late);
+      if (!silent && !followed && finished && status === "done") sayEnd(id, finished, question, late);
     };
     // Un nouveau message est déjà parti : la suite (file, vérification, annonces) revient à la fin de son tour.
     if (current(id)?.turns.at(-1)?.id !== turn.id) {
@@ -1107,6 +1116,12 @@ export const useAgents = create<AgentState>((set, get) => {
     if (pendingNow) poke(id);
     // La fin prise faute de suite n’annonce rien : la vraie, si elle vient, le fera.
     if (silent) return;
+    if (followed && finished && status !== "cancelled") {
+      void import("./delegation")
+        .then(({ reportFollowUp }) => reportFollowUp(followed.task, finished))
+        .catch((error: unknown) => console.warn("Suite de la mission non rendue à Alfred :", error));
+      return;
+    }
     // Un travail de fond ne s’annonce pas lui-même : Alfred en rend compte (AP-51). Une question sans coordinatrice
     // pour y répondre attend l’utilisateur.
     const entrusted = Boolean(conversation.parent || turn.user.mission);
@@ -1173,13 +1188,13 @@ export const useAgents = create<AgentState>((set, get) => {
   const closings = new Map<string, Promise<void>>();
 
   /** Ferme le CLI d’une session abandonnée ; un échec dit qu’il est déjà arrêté. */
-  const shut = (live: Live) => live.session.close().catch(() => undefined);
+  const shut = (live: Live, tasks?: TaskFate) => live.session.close(tasks).catch(() => undefined);
 
   /**
    * Interrompt et ferme la session : ses derniers événements sont ignorés et le message suivant ouvre une session
-   * neuve qui reprend la conversation.
+   * neuve qui reprend la conversation. `tasks` : le sort de ses commandes de fond (AP-151).
    */
-  const stopSession = (id: string) => {
+  const stopSession = (id: string, tasks: TaskFate = "lost") => {
     unended.delete(id);
     settleTasks(id);
     interrupts.get(id)?.(false);
@@ -1189,8 +1204,8 @@ export const useAgents = create<AgentState>((set, get) => {
     nextGeneration(id);
     if (!live) return;
     const closing = (async () => {
-      await live.session.cancel().catch(() => undefined);
-      await shut(live);
+      await live.session.cancel(tasks).catch(() => undefined);
+      await shut(live, tasks);
     })();
     closings.set(id, closing);
     void closing.finally(() => {
@@ -1204,14 +1219,14 @@ export const useAgents = create<AgentState>((set, get) => {
    * confirmation, la session est fermée. Elle l’est aussi d’emblée quand un reste pourrait atteindre le tour suivant :
    * message pas encore pris par le modèle, reprise non confirmée, tâche de fond (« Arrêter » arrête tout).
    */
-  const interruptSession = (id: string) => {
+  const interruptSession = (id: string, tasks: TaskFate) => {
     const live = sessions.get(id);
     const turn = current(id)?.turns.at(-1);
     const background = Object.values(get().runtime[id]?.tasks ?? {}).some(
       (task) => task.background && task.status === "running",
     );
     if (!live || turn?.status !== "running" || turn.delivery || resuming.has(id) || interrupts.has(id) || background) {
-      stopSession(id);
+      stopSession(id, tasks);
       return;
     }
     settleTasks(id);
@@ -1229,7 +1244,7 @@ export const useAgents = create<AgentState>((set, get) => {
       if (confirmed || sessions.get(id) !== live) return;
       sessions.delete(id);
       nextGeneration(id);
-      await shut(live);
+      await shut(live, tasks);
     })();
     closings.set(id, closing);
     void closing.finally(() => {
@@ -1238,7 +1253,7 @@ export const useAgents = create<AgentState>((set, get) => {
   };
 
   /** Ferme la session d’une conversation : ses derniers événements sont ignorés, le prochain message en rouvre une. */
-  const dropSession = async (id: string) => {
+  const dropSession = async (id: string, tasks?: TaskFate) => {
     unended.delete(id);
     settleTasks(id);
     interrupts.get(id)?.(false);
@@ -1246,7 +1261,7 @@ export const useAgents = create<AgentState>((set, get) => {
     sessions.delete(id);
     resuming.delete(id);
     nextGeneration(id);
-    if (live) await shut(live);
+    if (live) await shut(live, tasks);
   };
 
   /** Arrêt d’un tour par la surveillance du silence : le CLI muet est fermé, le tour finit en erreur. */
@@ -1442,9 +1457,10 @@ export const useAgents = create<AgentState>((set, get) => {
   };
 
   /**
-   * Un sous-agent natif a fini après la réponse qui l’a lancé (AP-87) : Claude Code et OpenCode relancent la conversation
-   * d’eux-mêmes, et le cœur le fait pour Codex. Cette réponse a son tour, au lieu d’être perdue. Seulement si le harnais
-   * annonce qu’il répond, ou si un sous-agent tourne ou vient de finir : un reste d’une réponse terminée n’ouvre rien.
+   * Un sous-agent natif (AP-87) ou une commande de fond (AP-151) a fini après la réponse qui l’a lancé : Claude Code et
+   * OpenCode relancent la conversation d’eux-mêmes, et le cœur le fait pour Codex. Cette réponse a son tour, au lieu
+   * d’être perdue. Seulement si un sous-agent tourne ou vient de finir, ou une commande de fond vient de finir sans que
+   * l’utilisateur l’ait arrêtée, ou si le harnais annonce qu’il répond : un reste d’une réponse terminée n’ouvre rien.
    */
   const openWorkerTurn = (id: string) => {
     const conversation = current(id);
@@ -1453,11 +1469,12 @@ export const useAgents = create<AgentState>((set, get) => {
     // Réveil après une longue réponse (AP-138) : le sous-agent a pu finir bien avant, le harnais l’annonce.
     const announced = get().runtime[id]?.status === "responding";
     const worker = Object.values(get().runtime[id]?.tasks ?? {})
-      .filter(
-        (task) =>
-          task.kind === "agent" &&
-          (announced || task.status === "running" || now - (task.endedAt ?? 0) < WORKER_WAKE_MS),
-      )
+      .filter((task) => {
+        const recent = now - (task.endedAt ?? 0) < WORKER_WAKE_MS;
+        if (task.kind === "agent") return announced || task.status === "running" || recent;
+        const ended = task.background && task.status !== "running" && !userStopped.has(`${id}:${task.taskId}`);
+        return ended && recent;
+      })
       .sort((a, b) => (b.endedAt ?? now) - (a.endedAt ?? now))[0];
     if (!worker) return;
     // Demandé à la voix, le résultat se dit ; demandé au clavier, il se lit (AP-134).
@@ -1465,7 +1482,7 @@ export const useAgents = create<AgentState>((set, get) => {
     const turn: Turn = {
       id: `${WORKER_TURN}${worker.taskId}:${now}`,
       user: {
-        text: messages().agent.store.workerDone(worker.title),
+        text: messages().agent.store[worker.kind === "agent" ? "workerDone" : "commandDone"](worker.title),
         attachments: [],
         contexts: [],
         ...(spoken ? { spoken: true } : {}),
@@ -1548,7 +1565,12 @@ export const useAgents = create<AgentState>((set, get) => {
         if (error) patchTurn(id, (turn) => ({ ...turn, error }));
       }
     }
-    if ((event.type === "message" || event.type === "activity" || event.type === "activityDelta") && !resuming.has(id))
+    // La fin tardive d’un élément déjà montré (commande restée après son tour) n’est pas une nouvelle réponse.
+    if (
+      (event.type === "message" || event.type === "activity" || event.type === "activityDelta") &&
+      !resuming.has(id) &&
+      !itemTurns.get(id)?.has(event.itemId)
+    )
       openWorkerTurn(id);
     // Après le worker, qui explique mieux sa propre reprise : un même événement n’ouvre qu’un tour.
     if (ANSWERING.has(event.type) || (event.type === "status" && event.status === "responding")) reopen(id);
@@ -2340,8 +2362,11 @@ export const useAgents = create<AgentState>((set, get) => {
   /** Espace dont les conversations sont en mémoire ; `undefined` avant le premier chargement. */
   let loadedSpace: string | null | undefined;
   let loading: { space: string | null; promise: Promise<void> } | undefined;
-  /** Ferme les CLI de toutes les conversations (fermeture de la fenêtre, passage à un autre espace). */
-  const closeAllSessions = () => Promise.all([...sessions.keys()].map((id) => dropSession(id)));
+  /**
+   * Ferme les CLI de toutes les conversations (fermeture de la fenêtre, passage à un autre espace). Un suivi perdu ainsi
+   * relance son agent à la réouverture, pas pendant qu’on quitte.
+   */
+  const closeAllSessions = () => Promise.all([...sessions.keys()].map((id) => dropSession(id, "later")));
 
   /** Tâches de fond, lancées au premier chargement : libération des CLI au repos, nommage, fermeture de la fenêtre. */
   const startBackground = () => {
@@ -2395,8 +2420,6 @@ export const useAgents = create<AgentState>((set, get) => {
     if (!isSecondaryWindow()) {
       // Résultats que les agents passent à Alfred : il les connaît même si son fil n’a jamais été ouvert (AP-56).
       tracesStore.retain();
-      // Suivis : une conversation qui attendait un événement de module est relancée quand il arrive.
-      void import("./watches").then(({ bindAgentWatches }) => bindAgentWatches());
       // Délégation : les tâches prêtes des coordinatrices partent dans leurs propres conversations.
       void import("./delegation").then(({ bindDelegation }) => bindDelegation());
       // Entre agents (AP-8) : les questions et informations partent dans la conversation de l’agent visé.
@@ -2437,7 +2460,7 @@ export const useAgents = create<AgentState>((set, get) => {
         !runtime.approvals.length &&
         !runtime.questions.length &&
         !runtime.queued.length &&
-        !hasNativeAgent(runtime) &&
+        !hasRunningWork(runtime) &&
         conversation.turns.at(-1)?.status !== "running" &&
         now - conversation.updatedAt >= idleMs
       );
@@ -2455,7 +2478,7 @@ export const useAgents = create<AgentState>((set, get) => {
         state !== undefined &&
         (state.status !== "idle" ||
           state.approvals.length + state.questions.length + state.queued.length > 0 ||
-          hasNativeAgent(state))
+          hasRunningWork(state))
       );
     };
     return (
@@ -2565,6 +2588,9 @@ export const useAgents = create<AgentState>((set, get) => {
       };
     });
     startBackground();
+    // Suivis : une conversation qui attendait un événement de module est relancée quand il arrive ; à chaque espace
+    // ouvert, les suivis perdus avec leur session relancent aussi leur agent (AP-151).
+    if (!isSecondaryWindow()) void import("./watches").then(({ bindAgentWatches }) => bindAgentWatches());
     if (selected) await get().open(selected);
     // L’adoption n’écrit que dans la fenêtre principale : une fenêtre détachée ne marque pas le fil en même temps.
     if (selected && adopted && !isSecondaryWindow() && get().loaded[selected] && !get().loaded[selected]?.thread)
@@ -2580,6 +2606,7 @@ export const useAgents = create<AgentState>((set, get) => {
     isViewed,
     announce,
     reset: () => {
+      userStopped.clear();
       itemTurns.clear();
       steering.clear();
       earlyDeliveries.clear();
@@ -2795,7 +2822,7 @@ export const useAgents = create<AgentState>((set, get) => {
         unread: false,
       }));
       if (busy) await get().cancel(id);
-      void dropSession(id);
+      void dropSession(id, "drop");
       if (get().activeId === id) {
         set({ activeId: null });
         rememberSelected(null);
@@ -3007,7 +3034,7 @@ export const useAgents = create<AgentState>((set, get) => {
       return found?.message;
     },
 
-    async cancel(id) {
+    async cancel(id, options) {
       // Le tour est arrêté tout de suite à l’écran, sans attendre la confirmation du CLI.
       const turn = current(id)?.turns.at(-1);
       const running = turn?.status === "running";
@@ -3016,7 +3043,7 @@ export const useAgents = create<AgentState>((set, get) => {
         void invoke("pill.withdraw", { conversation: id, since: turn.startedAt }).catch((error: unknown) =>
           console.warn("Questions de la réponse arrêtée non retirées :", error),
         );
-      interruptSession(id);
+      interruptSession(id, options?.tasks ?? "drop");
       if (running) await finishTurn(id, "cancelled");
     },
 
@@ -3034,7 +3061,14 @@ export const useAgents = create<AgentState>((set, get) => {
     async stopTask(id, taskId) {
       const session = sessions.get(id)?.session;
       if (!session?.stopTask) throw new Error(messages().agent.store.cannotStopTask);
-      await session.stopTask(taskId);
+      // Arrêtée par l’utilisateur, sa fin ne réveille pas l’agent (AP-151) : marquée avant, l’annonce précède la réponse.
+      userStopped.add(`${id}:${taskId}`);
+      try {
+        await session.stopTask(taskId);
+      } catch (error) {
+        userStopped.delete(`${id}:${taskId}`);
+        throw error;
+      }
     },
 
     loadTasks(id) {
@@ -3077,7 +3111,7 @@ export const useAgents = create<AgentState>((set, get) => {
     async remove(id) {
       void invoke("agents.watches.cancelConversation", { conversation: id }).catch(() => undefined);
       patchRuntime(id, (runtime) => ({ ...runtime, queued: [] }));
-      await dropSession(id);
+      await dropSession(id, "drop");
       pendingStream.delete(id);
       shownAt.delete(id);
       clearTimeout(saveTimers.get(id));

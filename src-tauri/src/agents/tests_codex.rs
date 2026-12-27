@@ -531,3 +531,54 @@ async fn a_sub_agent_result_is_told_once_and_never_lost() {
     tokio::time::sleep(Duration::from_secs(4)).await;
     assert!(wakes(&stopped).is_empty(), "un tour arrêté a été réveillé");
 }
+
+/// Une commande encore en cours à la fin du tour reste vivante : sa trace est gardée, sa fin réveille l’agent avec sa
+/// sortie, et « Arrêter » ne relance rien (AP-151). Le vrai `codex`, un faux modèle :
+/// `cargo test --lib agents::tests_codex::a_background_command -- --ignored --nocapture`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai codex du poste"]
+async fn a_background_command_outlives_its_turn_and_wakes_the_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let _servers = Servers;
+    let root = dir.path().canonicalize().unwrap();
+    scripted_codex(&root).await;
+    let state = AppState::new(&root.join("data")).unwrap();
+    let _ = state.server.set(ServerInfo { port: 9 });
+    let space = crate::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+    state.set_space(Some(space.clone()));
+    let work = root.join("travail");
+    std::fs::create_dir_all(&work).unwrap();
+    let traces = || -> Vec<String> {
+        let db = crate::space_db::open(&space).unwrap();
+        let mut statement = db.prepare("SELECT status FROM _alfred_agent_watches").unwrap();
+        let rows = statement.query_map([], |row| row.get(0)).unwrap();
+        rows.collect::<Result<_, _>>().unwrap()
+    };
+    let follow = |seconds: u32, tag: &str| {
+        let input = json!({ "cmd": format!("sleep {seconds}; echo {tag}"), "yield_time_ms": 500 });
+        format!("APPEL {}", json!({ "tool": "exec_command", "input": input }))
+    };
+
+    let mut chat = Chat::open(&state, "suivi", &work, None).await;
+    let tag = format!("fini-suivi-{}", std::process::id());
+    chat.call("agents.send", json!({ "text": follow(6, &tag) })).await;
+    chat.until(|event| event["type"] == "task" && event["background"] == true && event["status"] == "running").await;
+    chat.until(|event| event["status"] == "idle").await;
+    assert_eq!(traces(), ["running"]);
+    chat.until(|event| event["type"] == "task" && event["status"] == "completed").await;
+    chat.until(|event| event["status"] == "idle").await;
+    let woken = ASKED.lock().unwrap().iter().map(last_input).filter(|input| input["role"] == "user").map(|input| input.to_string())
+        .filter(|input| input.contains("Tes commandes de fond ont fini") && input.contains(&tag)).count();
+    assert_eq!(woken, 1, "la fin de la commande ne revient pas à la conversation");
+    assert!(traces().is_empty());
+
+    // « Arrêter » : la commande meurt avec la session, rien ne relance. Une fermeture sans geste : « perdu ».
+    for (conversation, fate, left) in [("arrete", "drop", vec![]), ("perdu", "lost", vec!["fired".to_string()])] {
+        let mut chat = Chat::open(&state, conversation, &work, None).await;
+        chat.call("agents.send", json!({ "text": follow(30, conversation) })).await;
+        chat.until(|event| event["status"] == "idle").await;
+        assert_eq!(traces(), ["running"]);
+        chat.call("agents.close", json!({ "tasks": fate })).await;
+        assert_eq!(traces(), left);
+    }
+}

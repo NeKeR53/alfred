@@ -76,6 +76,7 @@ export const agent: typeof reference = {
     answer: "Rispondi",
     systemAwaitsApproval: (title: string) => `${title}: attendo il tuo consenso`,
     workerDone: (title: string) => `Il sottoagente «${title}» ha finito.`,
+    commandDone: (title: string) => `Il comando in background «${title}» ha finito.`,
     systemError: (title: string) => `${title}: mi sono fermato su un errore`,
     analysisTitle: "Analisi / output dello strumento",
     sendStopped: "L’invio è stato fermato durante l’apertura della sessione.",
@@ -366,6 +367,15 @@ export const agent: typeof reference = {
   watches: {
     cancel: "Annulla il rilancio",
     line: (label: string, deadline: string) => `Rilancio alla fine di ${label} · al più tardi ${deadline}`,
+    unread: "Rilanci non letti",
+    unsent: "Rilancio automatico non inviato",
+    lost: (commands: string) =>
+      `Rilancio automatico: un monitoraggio in background si è fermato prima di restituire il risultato.\n\n${commands}\n\nSe qualcuno aspetta il risultato, controlla a che punto è il lavoro: fai il resoconto se è finito, altrimenti riavvia il monitoraggio. Altrimenti (un server di sviluppo, per esempio), non fare nulla e dillo in una frase.`,
+    cause: {
+      closed: "la sua sessione è stata chiusa",
+      exited: "l’harness si è fermato",
+      restarted: "Alfred è stato chiuso o ha cambiato spazio",
+    },
   },
   pageChoice: {
     notSaved: "Scelta del modello non salvata",

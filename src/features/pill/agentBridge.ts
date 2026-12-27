@@ -20,7 +20,7 @@ import { windowOwned } from "../../lib/windowOwned";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
 import { stopEntrusted } from "../agent/delegation";
-import { aboutTurn, hasNativeAgent, markedText, PILL_TURN, type Turn } from "../agent/model";
+import { aboutTurn, hasRunningWork, markedText, PILL_TURN, type Turn } from "../agent/model";
 import { useAgents, waitForTurn } from "../agent/store";
 import { ensureThread, openThread } from "../agent/threadActions";
 import { noteUserWords, sendUserMessage } from "../agent/userWords";
@@ -142,7 +142,7 @@ export async function runPillRequest(request: PillAgentRequest): Promise<PillAge
     text: markedText(turn),
     ...marks(turn),
     startedAt: turn.startedAt,
-    ...(hasNativeAgent(useAgents.getState().runtime[id]) ? { working: true } : {}),
+    ...(hasRunningWork(useAgents.getState().runtime[id]) ? { working: true } : {}),
     ...(turn.error ? { error: turn.error } : {}),
   };
 }

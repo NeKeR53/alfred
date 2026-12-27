@@ -74,6 +74,7 @@ export const agent: typeof reference = {
     answer: "Answer",
     systemAwaitsApproval: (title: string) => `${title}: I am waiting for your approval`,
     workerDone: (title: string) => `The sub-agent “${title}” has finished.`,
+    commandDone: (title: string) => `The background command “${title}” has finished.`,
     systemError: (title: string) => `${title}: I stopped on an error`,
     analysisTitle: "Analysis / tool output",
     sendStopped: "Sending was stopped while the session was opening.",
@@ -363,6 +364,15 @@ export const agent: typeof reference = {
   watches: {
     cancel: "Cancel the follow-up",
     line: (label: string, deadline: string) => `Follow-up when ${label} ends · at the latest ${deadline}`,
+    unread: "Follow-ups not read",
+    unsent: "Automatic follow-up not sent",
+    lost: (commands: string) =>
+      `Automatic follow-up: a background follow-up stopped before returning its result.\n\n${commands}\n\nIf someone is waiting for its result, check where the work stands: report if it is finished, otherwise start the follow-up again. If not (a development server, for example), do nothing and say so in one sentence.`,
+    cause: {
+      closed: "its session was closed",
+      exited: "the harness stopped",
+      restarted: "Alfred was closed or changed workspace",
+    },
   },
   pageChoice: {
     notSaved: "Model choice not kept",
