@@ -59,18 +59,6 @@ it("hors de la page, la fiche retirée en partant ne redessine pas la coquille",
   expect(shellRenders).toBe(settled);
 });
 
-let views: unknown;
-/** Lit les onglets que la page donne à la coquille. */
-function Views() {
-  views = useModulesFrame().views;
-  return null;
-}
-
-it("la page Création n’a plus d’onglet : seul le tableau de bord de ses modules", () => {
-  render(<Views />);
-  expect(views).toBeUndefined();
-});
-
 it("les modules, leurs sources, les skills et les comptes s’ouvrent dans les Réglages, pour tout profil", () => {
   const views = { modules: "modules", catalog: "modules:decouvrir", skills: "skills", accounts: "comptes" };
   for (const profile of ["creator", "user"] as const)

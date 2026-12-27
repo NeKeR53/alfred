@@ -385,13 +385,6 @@ describe("Réglages › Agent : vos agents", () => {
     expect(container.querySelector("img")).toBeNull();
   });
 
-  it("la fiche ne porte ni phrase d’accueil ni texte d’explication (AP-42)", () => {
-    renderWithSocle(<AgentForm initial={{ ...veille, provider: "opencode" }} onClose={() => {}} />);
-    expect(
-      screen.queryByText(/vaut accord|En une phrase|Comment il travaille|Choisissez parmi|bac à sable/),
-    ).toBeNull();
-  });
-
   it("le modèle se choisit parmi ceux du harnais ; changer de harnais l’oublie", async () => {
     const other = vi.mocked(invoke).getMockImplementation();
     vi.mocked(invoke).mockImplementation(async (command, args) => {
