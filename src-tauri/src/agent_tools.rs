@@ -422,8 +422,13 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
     })
 }
 
-/// Page de l’espace par sa référence : onglet, panneau de droite ou page des Réglages.
-/// Vrai si un fichier `.ts` ou `.tsx` du module publie une sélection pour le panneau (`shell.publish(`).
+/// Ce texte publie-t-il une sélection ? `shell.publish`, appelé ou passé tel quel, ou `publish` tiré de `shell`. Un
+/// événement, un état ou un canal du module se publie aussi, sans rien choisir.
+fn publishes_selection(text: &str) -> bool {
+    text.contains("shell.publish") || (text.contains("} = shell") && text.contains("publish"))
+}
+
+/// Vrai si un fichier `.ts` ou `.tsx` du module publie une sélection pour le panneau.
 fn module_publishes(dir: &std::path::Path) -> bool {
     fn walk(dir: &std::path::Path, depth: usize) -> bool {
         let Ok(entries) = std::fs::read_dir(dir) else { return false };
@@ -433,7 +438,7 @@ fn module_publishes(dir: &std::path::Path) -> bool {
                 return depth < 4 && path.file_name().is_some_and(|name| name != "node_modules") && walk(&path, depth + 1);
             }
             path.extension().is_some_and(|ext| ext == "ts" || ext == "tsx")
-                && std::fs::read_to_string(&path).is_ok_and(|text| text.contains("shell.publish(") || text.contains("publish("))
+                && std::fs::read_to_string(&path).is_ok_and(|text| publishes_selection(&text))
         })
     }
     walk(dir, 0)
@@ -447,6 +452,7 @@ fn with_selection(mut request: Value, args: &Value) -> Value {
     request
 }
 
+/// Page de l’espace par sa référence : onglet, panneau de droite ou page des Réglages.
 pub(crate) fn find_page<'a>(snapshot: &'a Snapshot, reference: &str) -> Option<&'a crate::space::ResolvedPage> {
     snapshot
         .sections
@@ -3646,6 +3652,10 @@ mod tests {
         .await
         .unwrap();
         std::fs::write(panel["file"].as_str().unwrap(), "import { Drawer } from \"socle-ui\";\nexport default function P() {\n  return <Drawer header={{ title: \"Encaissement\" }} sections={[]} />;\n}\n").unwrap();
+        let checked = call(&state, "check", json!({})).await.unwrap();
+        assert!(checked["pages"].to_string().contains("Panneau de détail sans sélection : refusé"), "{checked:#}");
+        // Publier un événement n’est pas publier une sélection.
+        std::fs::write(placed["file"].as_str().unwrap(), "// Recette : ListDetail\nimport { events } from \"@alfred/sdk\";\nexport default function Page() {\n  void events.publish(\"paye\", {});\n  return null;\n}\n").unwrap();
         let checked = call(&state, "check", json!({})).await.unwrap();
         assert!(checked["pages"].to_string().contains("Panneau de détail sans sélection : refusé"), "{checked:#}");
         std::fs::write(placed["file"].as_str().unwrap(), "// Recette : ListDetail\nimport { shell } from \"@alfred/sdk\";\nexport default function Page() {\n  shell.publish(null);\n  return null;\n}\n").unwrap();

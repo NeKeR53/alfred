@@ -219,6 +219,24 @@ it("des barres qui n’arrivent jamais ne retiennent rien ; en échec, elles se 
   expect(await screen.findByRole("slider", { name: "Textes complets gardés" })).toBeInTheDocument();
 });
 
+it("dit une relecture en échec, garde la dernière valeur connue, puis se relit", async () => {
+  const user = userEvent.setup();
+  renderSections(useMemoryRubric);
+  await screen.findByRole("checkbox", { name: "Finances" });
+  const core = vi.mocked(invoke).getMockImplementation() as typeof invoke;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === "memory.overview") throw new Error("Base occupée");
+    return core(command, args);
+  });
+  act(() => announce());
+  expect(await screen.findByText("La mémoire n’a pas pu être lue")).toBeInTheDocument();
+  expect(screen.getByText("Base occupée")).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: "Finances" })).toBeInTheDocument();
+  vi.mocked(invoke).mockImplementation(core);
+  await user.click(screen.getByRole("button", { name: "Réessayer" }));
+  await waitFor(() => expect(screen.queryByText("La mémoire n’a pas pu être lue")).toBeNull());
+});
+
 it("montre le modèle qui range et ce qu’il a manqué", async () => {
   model = { ...model, via: "module", ready: true, host: "ia.example", effectiveModel: "mistral-medium" };
   overview = { ...overview, status: { ...overview.status, writerError: "Quota dépassé." } };

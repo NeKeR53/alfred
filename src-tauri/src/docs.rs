@@ -367,13 +367,6 @@ pub fn materialize(space: &Space) -> AppResult<()> {
     }
     let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
     remove_stale(&components, &components, &names);
-    let components = space.root.join("docs/alfred/composants");
-    let files = crate::composants::files();
-    for (name, content) in &files {
-        write_if_changed(&components.join(name), content)?;
-    }
-    let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
-    remove_stale(&components, &components, &names);
     let socle = space.root.join("docs/alfred/socle");
     for (relative, content) in crate::socle_ui::DOCS {
         write_if_changed(&socle.join(relative), content)?;

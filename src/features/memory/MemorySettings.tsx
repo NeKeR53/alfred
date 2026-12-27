@@ -315,9 +315,12 @@ export function useMemoryRubric(): RubricView {
   const isLost = general && !settings.paused && !folderExists && settings.folder !== null;
   const problem = isLost
     ? { title: m.folderLost, text: folder, retry: () => void reload() }
-    : weeksError
-      ? { title: m.weeksFailed, text: weeksError, retry }
-      : undefined;
+    : error
+      ? // La dernière valeur connue reste affichée ; l’échec de sa relecture se dit.
+        { title: m.readFailed, text: error, retry: () => void reload() }
+      : weeksError
+        ? { title: m.weeksFailed, text: weeksError, retry }
+        : undefined;
   const alerts = [
     ...(status.error ? [{ id: "error", tone: "danger" as const, title: m.stateFailed, text: status.error }] : []),
     ...(status.writerError
