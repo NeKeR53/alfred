@@ -507,6 +507,7 @@ pub fn release_keyboard(app: &AppHandle) {
 #[cfg(target_os = "macos")]
 unsafe extern "C" {
     fn alfred_follow_pointer(window: *mut std::ffi::c_void);
+    fn alfred_hover_panel(window: *mut std::ffi::c_void, over: bool);
     fn alfred_take_keyboard(window: *mut std::ffi::c_void);
     fn alfred_release_keyboard(window: *mut std::ffi::c_void);
     fn alfred_show_quietly(window: *mut std::ffi::c_void);
@@ -559,6 +560,13 @@ pub fn show_overlay(app: &AppHandle, quiet: bool) {
             } else {
                 show_focused(&window);
             }
+            // La grande vue couvre l’écran : la souris est toujours sur elle. Ouverte sans geste (AP-150), elle n’a pas
+            // le clavier, et WebKit ne lui donnerait ni survol ni info-bulle.
+            #[cfg(target_os = "macos")]
+            on_panel(&window, |handle| unsafe {
+                alfred_follow_pointer(handle);
+                alfred_hover_panel(handle, true);
+            });
             veil::mark("fenêtre montrée");
             let app = app.clone();
             super::background(async move { veil::watch(&app).await });

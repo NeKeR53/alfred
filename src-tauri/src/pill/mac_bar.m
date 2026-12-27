@@ -152,6 +152,17 @@ static NSView *alfred_web_view(NSView *view) {
     return nil;
 }
 
+/// Qui remet le pointeur à WebKit : le propriétaire de ses propres zones de suivi. `WKWebView` n’a pas de `mouseMoved:` à
+/// elle : une zone dont elle est propriétaire ne donne rien à la page (2026-12-27).
+static id alfred_mouse_owner(NSView *web) {
+    IMP nothing = class_getMethodImplementation([NSResponder class], @selector(mouseMoved:));
+    for (NSTrackingArea *area in web.trackingAreas) {
+        id owner = area.owner;
+        if (owner != web && [owner respondsToSelector:@selector(mouseMoved:)] && class_getMethodImplementation([owner class], @selector(mouseMoved:)) != nothing) return owner;
+    }
+    return nil;
+}
+
 /// WebKit ne suit le pointeur que dans la fenêtre qui a le clavier. La pastille ne le prend pas : cette zone lui dit
 /// quand même où est la souris, et le survol d’un agent montre ce qu’il fait.
 void alfred_follow_pointer(void *handle) {
@@ -159,8 +170,13 @@ void alfred_follow_pointer(void *handle) {
         @try {
             NSView *web = alfred_web_view(((NSWindow *)handle).contentView);
             if (!web) return;
+            id owner = alfred_mouse_owner(web);
+            if (!owner) {
+                NSLog(@"Alfred : WebKit n’a plus de zone de suivi connue, la pastille n’a pas de survol.");
+                return;
+            }
             NSTrackingAreaOptions options = NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingInVisibleRect | NSTrackingActiveAlways;
-            [web addTrackingArea:[[[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:web userInfo:nil] autorelease]];
+            [web addTrackingArea:[[[NSTrackingArea alloc] initWithRect:NSZeroRect options:options owner:owner userInfo:nil] autorelease]];
             ((NSWindow *)handle).acceptsMouseMovedEvents = YES;
         } @catch (NSException *exception) {
             NSLog(@"Alfred, survol de la pastille : %@", exception);
@@ -170,39 +186,58 @@ void alfred_follow_pointer(void *handle) {
 
 /// Posé sur le panneau tant que la souris est sur ce qu’il montre.
 static char alfred_hovered;
-/// L’`isKeyWindow` d’AppKit, gardé avant d’être remplacé.
-static IMP alfred_is_key;
+/// Posé sur la classe dont `isKeyWindow` est déjà remplacé, avec la méthode d’AppKit.
+static char alfred_is_key;
 
-static BOOL alfred_says_key(id window, SEL name) {
-    return objc_getAssociatedObject(window, &alfred_hovered) != nil || ((BOOL (*)(id, SEL))alfred_is_key)(window, name);
+static IMP alfred_real_is_key(id window) {
+    for (Class kind = [window class]; kind; kind = class_getSuperclass(kind)) {
+        NSValue *known = objc_getAssociatedObject(kind, &alfred_is_key);
+        if (known) return (IMP)known.pointerValue;
+    }
+    return NULL;
 }
 
-/// Le panneau a-t-il vraiment le clavier ?
 static BOOL alfred_has_keyboard(NSWindow *window) {
-    return alfred_is_key ? ((BOOL (*)(id, SEL))alfred_is_key)(window, @selector(isKeyWindow)) : window.keyWindow;
+    IMP real = alfred_real_is_key(window);
+    return real ? ((BOOL (*)(id, SEL))real)(window, @selector(isKeyWindow)) : window.keyWindow;
+}
+
+/// Seul WebKit s’entend dire que le panneau survolé a le clavier. AppKit, tao (« la fenêtre a le focus ») et Alfred
+/// reçoivent la vérité : `makeKeyAndOrderFront` donne encore le clavier, les notifications du système partent encore.
+static BOOL alfred_says_key(id window, SEL name) {
+    if (alfred_has_keyboard(window)) return YES;
+    if (!objc_getAssociatedObject(window, &alfred_hovered)) return NO;
+    Dl_info caller;
+    return dladdr(__builtin_return_address(0), &caller) && caller.dli_fname && strstr(caller.dli_fname, "/WebKit.framework/");
 }
 
 /// WebKit ne donne aucun survol à la page d’une fenêtre qui n’a pas le clavier : ni `:hover`, ni événement de souris. La
-/// pastille ne le prend pas, et ses info-bulles ne paraissaient jamais (2026-12-27). Tant que la souris est sur ce qu’elle
+/// pastille ne le prend pas, et ses info-bulles ne paraissaient jamais (2026-12-27). Tant que la souris est sur ce qu’il
 /// montre, son panneau répond donc à WebKit qu’il l’a, et le lui annonce. Le clavier reste à l’application en cours.
+/// Le délégué de la fenêtre n’entend pas cette annonce : pour tao, elle n’a pas le focus.
 void alfred_hover_panel(void *handle, bool over) {
     @autoreleasepool {
         @try {
             NSWindow *window = (NSWindow *)handle;
-            static dispatch_once_t once;
-            dispatch_once(&once, ^{
+            if (!alfred_real_is_key(window)) {
                 Class panel = [window class];
                 SEL name = @selector(isKeyWindow);
                 Method known = class_getInstanceMethod(panel, name);
-                alfred_is_key = method_getImplementation(known);
+                objc_setAssociatedObject(panel, &alfred_is_key, [NSValue valueWithPointer:(void *)method_getImplementation(known)], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 class_replaceMethod(panel, name, (IMP)alfred_says_key, method_getTypeEncoding(known));
-            });
+            }
             if (over == (objc_getAssociatedObject(window, &alfred_hovered) != nil)) return;
             objc_setAssociatedObject(window, &alfred_hovered, over ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             // Il l’a vraiment (la saisie) : rien ne change pour WebKit.
             if (alfred_has_keyboard(window)) return;
-            NSString *said = over ? NSWindowDidBecomeKeyNotification : NSWindowDidResignKeyNotification;
-            [NSNotificationCenter.defaultCenter postNotificationName:said object:window];
+            id<NSWindowDelegate> delegate = window.delegate;
+            window.delegate = nil;
+            @try {
+                NSString *said = over ? NSWindowDidBecomeKeyNotification : NSWindowDidResignKeyNotification;
+                [NSNotificationCenter.defaultCenter postNotificationName:said object:window];
+            } @finally {
+                window.delegate = delegate;
+            }
         } @catch (NSException *exception) {
             NSLog(@"Alfred, survol de la pastille : %@", exception);
         }
@@ -214,9 +249,13 @@ void alfred_take_keyboard(void *handle) {
     @autoreleasepool {
         @try {
             NSWindow *window = (NSWindow *)handle;
+            // La marque du survol se retire le temps de prendre le clavier : AppKit part d’une fenêtre ordinaire.
+            id hovered = objc_getAssociatedObject(window, &alfred_hovered);
+            objc_setAssociatedObject(window, &alfred_hovered, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             [window makeKeyAndOrderFront:nil];
             NSView *web = alfred_web_view(window.contentView);
             if (web) [window makeFirstResponder:web];
+            objc_setAssociatedObject(window, &alfred_hovered, hovered, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         } @catch (NSException *exception) {
             NSLog(@"Alfred, clavier de la pastille : %@", exception);
         }
