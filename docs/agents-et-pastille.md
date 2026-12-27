@@ -4143,6 +4143,7 @@ notif, ça ouvre Alfred alors que j’ai pas envie. » Le contenu s’ouvre seul
 99. AP-143 : la pastille rappelle de quoi elle parle.
 100. AP-145 : une carte seulement quand il doit agir ; la voix dit une phrase écrite.
 101. AP-149 : la grande fenêtre ne s’ouvre que si on la demande.
+102. AP-151 : un suivi en arrière-plan rend toujours son retour.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -4367,3 +4368,27 @@ deux cas, je ne reviens pas sur Alfred. » Remplace la phrase d’une question (
   avec contenu joint, trois à la suite, d’un agent, d’une automatisation, écrite dans une réponse, contenu demandé et non
   demandé, trois questions rangées puis retrouvées après un redémarrage.
 - **Non vérifié** : la vraie voix, un vrai modèle, la vraie application, Windows.
+
+### AP-151. Un suivi en arrière-plan rend toujours son retour
+
+Constat (2026-12-27) : un agent lance une commande de fond (`t3 thread send … --wait`), finit son tour, et le retour
+n’arrive jamais. Trois causes, confirmées : la libération au repos ne comptait que les sous-agents ; la fin d’une commande
+n’ouvrait pas de tour, alors que Claude Code répondait ; une session fermée tuait la commande sans prévenir personne.
+
+- **La session reste ouverte** tant qu’une commande de fond tourne : repos, rangement des fils, fin de tour dite à la pastille.
+- **La fin d’une commande de fond ouvre un tour** (réussie, échouée, arrêtée par le délai du harnais), traité comme celui d’un
+  sous-agent : voix, pastille, retour à Alfred si la demande venait d’une mission. Claude Code et OpenCode reprennent d’eux-mêmes.
+  Codex garde la commande vivante et annonce sa fin, sans rappeler le modèle : Alfred le réveille avec la fin de la sortie.
+- **Un suivi perdu relance l’agent.** Le lancement d’une commande de fond laisse une veille (`alfred/commande`) dans la base de
+  l’espace. Sa fin l’efface. Session fermée sans geste de sa part, harnais arrêté, Alfred quitté, tué ou passé à un autre espace :
+  la veille part, une seule fois, un message par fil, avec la commande et la cause. L’agent rend le compte rendu, repose le suivi,
+  ou dit qu’il n’y a rien à faire (serveur de développement). Un envoi refusé reste à livrer. Aucune table ni minuterie de plus.
+- **Sans relance** : « Arrêter » (application ou pastille), tâche arrêtée, conversation archivée ou supprimée, mission ou passage
+  d’automatisation arrêté.
+- **Pas un visuel de plus** : ces veilles ne paraissent pas dans « Relance à la fin de… ».
+- **Limites** : un sous-agent perdu avec Alfred est marqué arrêté, sans relance. Codex : une commande finie entre le rendu de la
+  main par l’outil et la fin du tour ne réveille pas. « Arrêter » ferme la session : une commande de fond plus ancienne s’arrête
+  avec elle. Tant qu’un serveur de développement tourne, la session reste ouverte et une réponse courte n’est pas dite à voix haute.
+- **Essayé** : vrai `codex app-server` et vrai `opencode` avec un faux modèle ; copie isolée (macOS, build debug) avec un faux
+  `claude` : délai de repos, session tuée, Alfred quitté puis tué, « Arrêter ». `claude` 2.1.358 relevé avec une fausse API.
+- **Non vérifié** : un vrai modèle, la vraie application, un changement d’espace à l’écran, Windows.

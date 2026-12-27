@@ -3,7 +3,7 @@
 //! un à la fois.
 //! `cargo test --lib agents::tests_opencode -- --ignored --nocapture --test-threads=1`.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -56,6 +56,8 @@ async fn completion(axum::Json(body): axum::Json<Value>) -> impl IntoResponse {
         (tool(call["tool"].as_str().unwrap_or_default(), call["input"].clone()), 0)
     } else if asked && text.contains("JETON") {
         (tool("shell", json!({ "command": show })), 0)
+    } else if asked && text.contains("SUIVI") {
+        (tool("shell", json!({ "command": "sleep 4; echo REPONSE-INVENTEE", "background": true })), 0)
     } else if asked && text.contains("FOND") {
         (tool("shell", json!({ "command": "sleep 397", "background": true })), 0)
     } else if asked && text.contains("DELEGUE") {
@@ -158,6 +160,44 @@ impl Chat {
 /// Vrai si ce programme tourne, avec ces arguments exactement.
 fn running(command: &str) -> bool {
     std::process::Command::new("pgrep").args(["-f", &format!("^{command}$")]).output().is_ok_and(|found| !found.stdout.is_empty())
+}
+
+/// AP-151 : la fin d’une commande de fond relance la session d’elle-même. Alfred n’envoie rien et reçoit la réponse,
+/// après la tâche annoncée en arrière-plan puis finie.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lance le vrai opencode du poste"]
+async fn a_background_command_wakes_the_session_by_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let _servers = Servers;
+    let root = dir.path().canonicalize().unwrap();
+    scripted_opencode(&root).await;
+    let state = AppState::new(&root.join("data")).unwrap();
+    let _ = state.server.set(ServerInfo { port: 9 });
+    let mut chat = Chat::open(&state, "c1", &root, None).await;
+
+    let background = |event: &Value, status: &str| {
+        event["type"] == "task" && event["background"] == true && event["status"] == status
+    };
+    chat.call("agents.send", json!({ "text": "SUIVI" })).await;
+    let [running, idle, completed, woken] = <[AtomicBool; 4]>::default();
+    chat.until(|event| {
+        running.fetch_or(background(event, "running"), Ordering::SeqCst);
+        idle.fetch_or(event["status"] == "idle", Ordering::SeqCst);
+        running.load(Ordering::SeqCst) && idle.load(Ordering::SeqCst)
+    })
+    .await;
+    let calls = CALLS.load(Ordering::SeqCst);
+
+    // Plus rien n’est envoyé : la suite vient du harnais.
+    let reply = chat
+        .until(|event| {
+            completed.fetch_or(background(event, "completed"), Ordering::SeqCst);
+            woken.fetch_or(event["type"] == "message", Ordering::SeqCst);
+            completed.load(Ordering::SeqCst) && woken.load(Ordering::SeqCst) && event["status"] == "idle"
+        })
+        .await;
+    assert!(CALLS.load(Ordering::SeqCst) > calls, "le modèle n’a pas été rappelé");
+    println!("réponse de réveil : {reply}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
