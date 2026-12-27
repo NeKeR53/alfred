@@ -311,7 +311,7 @@ const lastCall = (command: string) => calls.filter((call) => call.command === co
 const notifications = () => useNotifications.getState().items.map((item) => item.title);
 
 it("change le compte d’un service décrit par le module : seulement la clé, rien sur le service", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   stored = [
     {
       id: "tickets",
@@ -362,7 +362,7 @@ it("change le compte d’un service décrit par le module : seulement la clé, r
 });
 
 it("connecte un client OAuth 2 dans le navigateur et se met à jour au retour", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   vault = [entry("sso", "SSO", "oauth2", { meta: { clientId: "alfred-app" }, hasSecret: false, connected: false })];
   stored = [
     {
@@ -409,7 +409,7 @@ it("connecte un client OAuth 2 dans le navigateur et se met à jour au retour", 
 });
 
 it("montre un client modifié hors des Réglages et ne l’approuve qu’après relecture de ses valeurs", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   vault = [entry("jeton-jira", "Jeton Jira", "token")];
   const fingerprint = { authType: "bearer", secret: "jeton-jira", baseUrl: "https://ailleurs.exemple.com" };
   pending = {
@@ -465,7 +465,7 @@ it("montre un client modifié hors des Réglages et ne l’approuve qu’après 
 });
 
 it("ajoute plusieurs comptes à un service qui en accepte plusieurs, et les gère un à un", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   // Le service, décrit par son module : deux façons de se connecter, sans adresse fixe.
   stored = [
     {
