@@ -316,6 +316,16 @@ describe("compte rendu dans la pastille (`pill.report`)", () => {
         expect(bell().toasts).toHaveLength(1);
       });
 
+    it("la question d’une demande de la pastille est sa carte : le système ne la répète pas", async () => {
+      focus(false);
+      const id = start();
+      useAgents.setState({ activeId: "autre" });
+      await turnTo(id, 'Laquelle ?\n```alfred-question\n{"question":"Quelle couleur ?"}\n```', { messageId: "pill-q" });
+      await vi.waitFor(() => expect(bell().items.map((item) => item.tone)).toEqual(["warning"]));
+      expect(called("pill.report")).toEqual([]);
+      expect([system.notifySystem.mock.calls.length, bell().toasts.length]).toEqual([0, 0]);
+    });
+
     it("une carte d’accord déjà dans la pastille ne passe pas par le système ; une autre, si", async () => {
       focus(false);
       const id = start();

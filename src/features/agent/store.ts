@@ -900,8 +900,9 @@ export const useAgents = create<AgentState>((set, get) => {
     // Une mission : Alfred en reçoit le compte rendu et le dit.
     if (turn.user.mission) return UNTOLD;
     // Demande de la pastille : le cœur en a la réponse, sauf une suite venue après la fin qu’il a reçue.
-    if ((!late && turn.id.startsWith(PILL_TURN)) || requestTurn(conversation.turns)?.id.startsWith(AUTOMATION_TURN))
-      return UNTOLD;
+    // Sa question est déjà une carte, qui part avec la réponse ; une notification du système, elle, resterait (AP-158).
+    if (!late && turn.id.startsWith(PILL_TURN)) return question ? { told: true } : UNTOLD;
+    if (requestTurn(conversation.turns)?.id.startsWith(AUTOMATION_TURN)) return UNTOLD;
     if (isViewed(id) && document.hasFocus()) return UNTOLD;
     const text = question || markedText(turn) || turn.error;
     if (!text) return UNTOLD;

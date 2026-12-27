@@ -4061,9 +4061,9 @@ information. Aucun chemin ne retirait la question, et aucun outil ne le permetta
 - **Périmée.** Conversation supprimée ou archivée, agent supprimé, automatisation supprimée, passage arrêté : ses questions
   partent. Aucune limite de temps.
 - **Ne change pas.** Des mots dits devant une question rangée vont à Alfred avec elle (AP-117).
-- **Notification du système.** Le module de notifications ne sait pas en retirer une sur macOS ni sur Windows. La fenêtre en
-  envoie une pour une question quand la pastille ne lui dit pas qu’elle la porte (demande née dans la pastille ou dans une
-  mission, fenêtre pas au premier plan). Elle reste dans le Centre de notifications. Non changé.
+- **Notification du système.** Le module de notifications ne sait pas en retirer une sur macOS ni sur Windows. La question
+  d’une demande née dans la pastille est déjà une carte : la fenêtre n’envoie plus de notification du système en double. Elle
+  en envoie encore une quand la pastille ne porte pas la question.
 
 ## Ordre de réalisation
 
