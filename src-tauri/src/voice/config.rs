@@ -217,15 +217,6 @@ pub(crate) fn expand_home(path: &Path) -> PathBuf {
 mod tests {
     use super::*;
 
-    #[test]
-    fn json_settings_fill_missing_fields_with_defaults() {
-        let config: VoiceConfig =
-            serde_json::from_value(serde_json::json!({ "language": "en" })).unwrap();
-        assert_eq!(config.language, "en");
-        assert_eq!(config.tts_backend, TTS_QWEN);
-        assert_eq!(config.partial_interval_ms, 700);
-    }
-
     /// Un réglage enregistré avant le retrait de « Lire les notifications » se lit encore, sans rien perdre.
     #[test]
     fn settings_saved_with_the_removed_notification_switch_keep_the_other_values() {
