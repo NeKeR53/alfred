@@ -8,6 +8,7 @@ import { icons } from "lucide-react";
 import { useState } from "react";
 import { SearchInput, IconPicker as SocleIconPicker, Stack, Text } from "socle-ui";
 import { useT } from "../i18n";
+import { searchIcons } from "./iconSearch";
 import { NamedIcon, SectionIcon } from "./icons";
 
 /** Icônes proposées d’office : celles qui disent le sujet d’une page de travail. */
@@ -95,11 +96,9 @@ const LIMIT = 60;
 
 /** Icônes proposées pour une recherche : les courantes sans recherche, sinon les premières qui la contiennent. */
 function shownIcons(query: string): string[] {
-  const words = query.trim().toLowerCase().replace(/\s+/g, "-");
   const known = new Set(everyIcon());
-  if (!words) return COMMON.filter((name) => known.has(name));
-  const found = everyIcon().filter((name) => name.includes(words));
-  return found.slice(0, LIMIT);
+  if (!query.trim()) return COMMON.filter((name) => known.has(name));
+  return searchIcons(query, everyIcon()).slice(0, LIMIT);
 }
 
 export function IconPicker({
@@ -119,8 +118,7 @@ export function IconPicker({
   const text = t.shell.icons;
   const [query, setQuery] = useState("");
   const shown = shownIcons(query);
-  const more =
-    query.trim() !== "" && everyIcon().filter((name) => name.includes(query.trim().toLowerCase())).length > LIMIT;
+  const more = query.trim() !== "" && searchIcons(query, everyIcon()).length > LIMIT;
   // « Par défaut » en tête : l’icône du modèle ou le logo du service (valeur vide).
   const options = [
     {

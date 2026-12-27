@@ -60,6 +60,7 @@ async function turn(
   text: string,
   timeoutMs = TIMEOUT_MS,
   module?: string,
+  signal?: AbortSignal,
 ): Promise<{ answer: string; structured: unknown }> {
   let answer = "";
   let structured: unknown;
@@ -80,6 +81,7 @@ async function turn(
   let session: HarnessSession | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    signal?.throwIfAborted();
     session = await createSession({
       ...common,
       provider,
@@ -91,9 +93,15 @@ async function turn(
         structured = value;
       },
     });
-    await session.send(text);
+    signal?.throwIfAborted();
+    // Annulé par l’appelant : le tour s’arrête et la session se ferme.
+    const cancelled = new Promise<never>((_, reject) =>
+      signal?.addEventListener("abort", () => reject(signal.reason), { once: true }),
+    );
+    await Promise.race([session.send(text), cancelled]);
     await Promise.race([
       done,
+      cancelled,
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new AlfredError({ message: "Le modèle n’a pas répondu à temps." })), timeoutMs);
       }),
@@ -114,8 +122,10 @@ async function ask(
   request: OneShotRequest,
   text: string,
   module: string,
+  signal?: AbortSignal,
 ) {
-  const { answer, structured } = await turn(provider, model, effort, cwd, request.schema, text, TIMEOUT_MS, module);
+  const schema = request.schema;
+  const { answer, structured } = await turn(provider, model, effort, cwd, schema, text, TIMEOUT_MS, module, signal);
   return structured !== undefined ? structured : extractJson(answer);
 }
 
@@ -147,12 +157,13 @@ async function structuredAnswer(
   cwd: string,
   request: OneShotRequest,
   module: string,
+  signal?: AbortSignal,
 ): Promise<unknown> {
   const { provider, model, effort } = selection;
   // Une réponse sans JSON lisible est un écart comme un autre : elle a droit à la même relance.
   const attempt = async (text: string): Promise<{ value: unknown; errors: string[] }> => {
     try {
-      const answer = await ask(provider, model, effort, cwd, request, text, module);
+      const answer = await ask(provider, model, effort, cwd, request, text, module, signal);
       return { value: answer, errors: validateSchema(answer, request.schema) };
     } catch (error) {
       if (error instanceof Error && /JSON lisible/.test(error.message))
@@ -175,6 +186,7 @@ export async function oneShot(
   caller: string,
   module = moduleOf(caller),
   alfred = false,
+  signal?: AbortSignal,
 ): Promise<unknown> {
   if (typeof request.instruction !== "string" || !request.instruction.trim())
     throw new AlfredError({ message: "L’appel unique demande une consigne (`instruction`)." });
@@ -214,8 +226,9 @@ export async function oneShot(
       throw secretRefused(module, `${modelSummary(page)} n’est pas un modèle secret.`);
     let value: unknown;
     try {
-      value = await structuredAnswer(page, cwd, request, module);
+      value = await structuredAnswer(page, cwd, request, module, signal);
     } catch (error) {
+      signal?.throwIfAborted();
       // Le modèle réglé pour les pages ne répond pas (CLI en échec, délai dépassé) : celui de l’agent prend le relais.
       // Une réponse hors schéma n’est pas un silence : elle ne change pas de modèle.
       const silent = !(error instanceof Error && error.message === SCHEMA_ERROR);
@@ -223,11 +236,13 @@ export async function oneShot(
       if (!silent || page.fallback || sameModel(page, agent) || (rule.allow && !rule.allow(agent))) throw error;
       fallback = messages().agent.journal.pageModelSilent(modelSummary(page), errorMessage(error), modelSummary(agent));
       used = agent;
-      value = await structuredAnswer(agent, cwd, request, module);
+      value = await structuredAnswer(agent, cwd, request, module, signal);
     }
     void record(true, messages().agent.journal.oneShot(modelSummary(used)));
     return value;
   } catch (error) {
+    // Annulé : ce n’est pas une panne.
+    signal?.throwIfAborted();
     void record(false, messages().agent.journal.oneShotFailed(modelSummary(used), errorMessage(error)));
     throw error;
   }

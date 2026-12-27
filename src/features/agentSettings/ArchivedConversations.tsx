@@ -140,7 +140,15 @@ export function useArchivedSection(): SettingsSection | null {
         id: `archived-${header.id}`,
         type: "item",
         label: conversationLabel(header, agents),
-        icon: <AgentLogoIcon id={agent?.id ?? ""} icon={agent?.icon} iconUrl={agent?.iconUrl} size={16} />,
+        icon: (
+          <AgentLogoIcon
+            id={agent?.id ?? ""}
+            icon={agent?.icon}
+            iconUrl={agent?.iconUrl}
+            glyph={agent?.glyph}
+            size={16}
+          />
+        ),
         ...(agent?.hue ? { hue: agent.hue } : {}),
         isAgent: true,
         status: { text: date.format(archivedAt(header)) },

@@ -1888,7 +1888,7 @@ se montrent, et ne se disent que si l’utilisateur l’a demandé.
 - Elle se montre partout : menu, fil, panneau, Réglages, pastille.
 - **Logo et couleur** (D-722, maquette validée par Alexandre le 2026-12-22). `alfred set_agent_icon --agent <id>` :
   `--brand Telegram` (Simple Icons, en couleur de marque), `--url`, `--path` (image donnée, dans les dossiers de
-  l’agent), `--icon` (la liste) ou `--hue` (une teinte de socle-ui). Alfred ou tout agent, à la demande, sans carte ;
+  l’agent), `--svg` ou tout nom Lucide dans `--icon` (AP-164), ou `--hue` (une teinte de socle-ui). Alfred ou tout agent, à la demande, sans carte ;
   dans la fiche aussi. L’image est vérifiée et nettoyée comme le logo d’une section, puis rangée dans
   `agents/<id>/icon.svg` ; un échec ne change rien. Alfred et Builder gardent la leur. Un logo porte ses couleurs :
   la couleur ne vaut que pour une icône de la liste.
@@ -4226,6 +4226,7 @@ Complète AP-90, AP-150 et AP-155. Cœur seulement : `pill/stack.rs` (`stack_see
 112. AP-161 : un même tour s’annonce une seule fois.
 113. AP-162 : agrandir une pop-up la ferme.
 114. AP-163 : un contenu à voir est un lien dans le texte.
+115. AP-164 : l’icône d’un agent se choisit, s’importe ou se crée.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -4265,6 +4266,25 @@ plutôt un lien dans le texte ». Remplace la ligne « 2 images » d’AP-155.
   textes, et le centre montre alors ce texte (`pill.show` avec `item` vide), même quand la question a des contenus.
 - La touche V ouvre l’icône si elle est là, sinon le premier lien. Tab et Entrée marchent sur chaque lien.
 - La carte se ferme derrière le contenu, et la question attend toujours (AP-162).
+
+### AP-164. L’icône d’un agent se choisit, s’importe ou se crée
+
+Demande du 2026-12-27 (maquette A, « un seul champ ») : « L’option A, mais du coup le building [Builder] m’a fait une belle icône,
+je vais garder celle-ci. »
+
+- **Dans la fiche**, l’icône est un bouton. Il ouvre un volet : recherche, grille, « Importer », « Créer « mot » », « Logo d’une
+  marque », puis la couleur. Rien n’est écrit avant « Enregistrer ».
+- **Recherche** : toutes les icônes Lucide (1634) et le volant `shuttlecock` de Lucide 1.x (ISC), en français et en anglais, sans
+  tenir compte des accents ni des majuscules. Sans résultat exact, « Proche : … » montre un thème. Les mots sont chargés avec le
+  volet (`iconWords.json`, produit par `scripts/icon-library.mjs`).
+- **Un dessin d’une seule couleur** se lit comme une icône : il suit la couleur du texte, en clair comme en sombre, partout. Le
+  cœur le calcule à la lecture (`agent_glyph.rs`, `glyph {viewBox, nodes}` dans `roster.list`). Le fichier n’est pas modifié.
+  Liste fermée d’éléments et d’attributs ; tout le reste (script, style, `href`, transformation, deux couleurs) laisse l’image
+  telle quelle. Limite : 300 formes et 32 Ko.
+- **Créer** : le harnais rend un SVG, sans outil (`oneShot`). Le cœur le vérifie (`roster.previewLook`). Un essai de plus s’il
+  n’est pas un dessin, puis une erreur. « Garder » ou « Refaire ». Le volet se ferme pendant l’attente : la création est annulée.
+- **Agents** : `alfred set_agent_icon` accepte tout nom Lucide (`--icon`) et un dessin écrit (`--svg`). La pastille reçoit le
+  dessin tout fait : elle ne charge pas la bibliothèque.
 
 ### AP-129. Alfred raconte ce qu’il montre
 

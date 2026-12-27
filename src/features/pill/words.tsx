@@ -198,7 +198,7 @@ export function agentsOf({ agents, own }: PillTeam, p: Labels, sentTo?: string):
       // Celui qui vient de recevoir la demande tourne tout de suite, sans attendre sa première étape (AP-120).
       isWorking: agent.tasks.length > 0 || agent.name === sentTo,
       isFailed: agent.failed === true,
-      icon: <AgentIcon id={agent.id} {...(agent.icon ? { icon: agent.icon } : {})} size={14} />,
+      icon: <AgentIcon id={agent.id} icon={agent.icon} glyph={agent.glyph} size={14} />,
       // Logo ou couleur de l’agent (D-722) : socle-ui les dessine dans l’avatar.
       ...(agent.iconUrl ? { logo: agent.iconUrl } : {}),
       ...(agent.hue ? { hue: agent.hue } : {}),

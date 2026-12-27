@@ -38,6 +38,8 @@ use crate::state::AppState;
 mod widen;
 #[path = "agent_look.rs"]
 pub mod look;
+#[path = "agent_glyph.rs"]
+mod glyph;
 #[path = "agent_old_limits.rs"]
 mod old_limits;
 
@@ -1695,8 +1697,9 @@ pub fn call(state: &AppState, conversation: &str, name: &str, args: &Value) -> O
 // Commandes de la coquille
 // ---------------------------------------------------------------------------------------------------------------
 
-const COMMANDS: [&str; 7] = [
+const COMMANDS: [&str; 8] = [
     "roster.list",
+    "roster.previewLook",
     "roster.setLook",
     "roster.save",
     "roster.remove",
@@ -1709,6 +1712,10 @@ const COMMANDS: [&str; 7] = [
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     if !COMMANDS.contains(&command) {
         return None;
+    }
+    // Aperçu d’une image avant de l’enregistrer (AP-164) : rien n’est écrit.
+    if command == "roster.previewLook" {
+        return Some(look::preview(args, true).await);
     }
     // Apparence d’un agent depuis sa fiche (D-722) : le logo se télécharge d’abord, la fiche s’écrit ensuite.
     if command == "roster.setLook" {
@@ -1740,6 +1747,9 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
                     // Logo ou image de l’agent (D-722), prêt à afficher : la coquille ne lit jamais d’image distante.
                     if let Some(url) = space.as_ref().and_then(|space| look::image_url(space, &agent.definition)) {
                         view["iconUrl"] = json!(url);
+                    }
+                    if let Some(glyph) = space.as_ref().and_then(|space| look::glyph(space, &agent.definition)) {
+                        view["glyph"] = glyph;
                     }
                     view["covers"] = json!(covers.get(&agent.definition.id).cloned().unwrap_or_default());
                     if let Some(count) = alerts.get(&agent.definition.id) {

@@ -43,7 +43,7 @@ import { useActivityAttention } from "../features/activity/useTracked";
 import { ModulesView, useModulesFrame } from "../features/modules/page/ModulesPage";
 import { usePalette } from "../features/palette/store";
 import { useIsCreator } from "../features/profile/profile";
-import { agentIconOf } from "../features/roster/agentIcon";
+import { type AgentGlyph, agentIconOf } from "../features/roster/agentIcon";
 import { ALFRED_AGENT } from "../features/roster/store";
 import { openModuleSettings, openSettings } from "../features/settings/open";
 import { SetupGate } from "../features/setup/SetupGate";
@@ -653,13 +653,14 @@ function createdSectionNode(created: CreatedSection, zone: MenuZone | undefined,
  * Icônes des agents de la section Agents : un seul élément par icône, pour que leurs entrées (mémorisées) ne se
  * redessinent pas. Alfred a son smoking, Builder son marteau, chaque fiche l’icône de son métier (AP-52).
  */
-const entryIcons = new Map<string, ReactElement>();
-function agentEntryIcon(id: string, icon?: string, iconUrl?: string): ReactElement {
+const entryIcons = new Map<AgentGlyph, ReactElement>();
+function agentEntryIcon({ id, icon, iconUrl, glyph }: AgentEntry): ReactElement {
   // Un logo (D-722) : celui d’une entrée de page, qui retombe sur l’icône par défaut s’il ne se lit pas.
   if (iconUrl) return <SectionIcon section={{ iconUrl, icon: null }} size={16} />;
-  const key = `${id}:${icon ?? ""}`;
-  const known = entryIcons.get(key) ?? listIcon(agentIconOf(id, icon));
-  entryIcons.set(key, known);
+  // Un composant par icône, dessins compris : c’est la clé.
+  const Glyph = agentIconOf(id, icon, glyph);
+  const known = entryIcons.get(Glyph) ?? listIcon(Glyph);
+  entryIcons.set(Glyph, known);
   return known;
 }
 
@@ -906,7 +907,7 @@ export function AppShell({
             <Sidebar.Item
               key={entry.id}
               id={navId.agent(entry.id)}
-              icon={agentEntryIcon(entry.id, entry.icon, entry.iconUrl)}
+              icon={agentEntryIcon(entry)}
               tile={entry.iconUrl ? "logo" : "hue"}
               hue={agentHue(entry)}
               label={entry.name}
@@ -942,7 +943,7 @@ export function AppShell({
   const pageIcon = activeAgent ? (
     // L’icône de son entrée dans le menu, anneau compris (AP-107).
     <Sidebar.Mark
-      icon={agentEntryIcon(activeAgent.id, activeAgent.icon, activeAgent.iconUrl)}
+      icon={agentEntryIcon(activeAgent)}
       hue={agentHue(activeAgent)}
       logo={Boolean(activeAgent.iconUrl)}
       indicator={agentSigns(activeAgent).indicator}

@@ -6,7 +6,7 @@
 
 use serde_json::{json, Value};
 
-use super::{agent_dir, find, fingerprint, icon_names, lock_db, set_approval, write_files, Definition, ALFRED, BUILDER, CHANGED};
+use super::{agent_dir, glyph, find, fingerprint, icon_names, lock_db, set_approval, write_files, Definition, ALFRED, BUILDER, CHANGED};
 use crate::error::{AppError, AppResult};
 use crate::section_icons::{self, Format};
 use crate::space::Space;
@@ -28,7 +28,7 @@ pub fn checked_icon(space: &Space, id: &str, icon: &str) -> AppResult<()> {
         return Ok(());
     }
     Err(AppError::new(format!(
-        "Icône inconnue : choisis parmi {}, ou pose un logo avec `set_agent_icon` (`url` ou `brand`).",
+        "Icône inconnue : choisis parmi {}, ou pose tout nom Lucide, un SVG ou un logo avec `set_agent_icon` (`icon`, `svg`, `url` ou `brand`).",
         icon_names().join(", ")
     )))
 }
@@ -44,6 +44,27 @@ pub fn checked_hue(hue: &str) -> AppResult<()> {
 pub fn image_url(space: &Space, definition: &Definition) -> Option<String> {
     let icon = definition.icon.as_deref().filter(|icon| is_image(icon))?;
     section_icons::data_url(&agent_dir(space, &definition.id), icon).ok()
+}
+
+/// Le dessin de l’image d’un agent (AP-164) : un SVG d’une seule couleur, montré comme une icône de la liste.
+pub fn glyph(space: &Space, definition: &Definition) -> Option<Value> {
+    let icon = definition.icon.as_deref().filter(|icon| is_image(icon) && icon.ends_with(".svg"))?;
+    let path = agent_dir(space, &definition.id).join(icon);
+    if std::fs::metadata(&path).ok()?.len() > section_icons::MAX_BYTES as u64 {
+        return None;
+    }
+    glyph::glyph_of(&std::fs::read(path).ok()?)
+}
+
+/// Ce que donnerait une image sans l’enregistrer : son adresse `data:` nettoyée et son dessin (la fiche l’aperçoit).
+pub async fn preview(args: &Value, https_only: bool) -> AppResult<Value> {
+    let Some((content, format)) = image_from(args, https_only).await? else {
+        return Err(AppError::new("Rien à montrer : donne `svg`, `data`, `path`, `url` ou `brand`."));
+    };
+    use base64::Engine;
+    let data = base64::engine::general_purpose::STANDARD.encode(&content);
+    let glyph = (format == Format::Svg).then(|| glyph::glyph_of(&content)).flatten();
+    Ok(json!({ "data": format!("data:{};base64,{data}", format.mime()), "glyph": glyph }))
 }
 
 /// Adresse du logo d’une marque chez Simple Icons, en couleur de marque : « Google Drive » → `googledrive`.
@@ -66,7 +87,8 @@ pub struct Change {
     pub hue: Option<Option<String>>,
 }
 
-/// Image d’une adresse https:// (`url`), d’une marque (`brand`) ou d’un fichier local (`path`), vérifiée et nettoyée.
+/// Image d’une adresse https:// (`url`), d’une marque (`brand`), d’un fichier local (`path`) ou d’un SVG écrit
+/// (`svg`), vérifiée et nettoyée.
 async fn image_from(args: &Value, https_only: bool) -> AppResult<Option<(Vec<u8>, Format)>> {
     let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty()).map(str::to_string);
     let failed = |error: AppError| AppError::new(format!("Icône inchangée. {}", error.message));
@@ -77,6 +99,8 @@ async fn image_from(args: &Value, https_only: bool) -> AppResult<Option<(Vec<u8>
         section_icons::download(&url, https_only)
             .await
             .map_err(|_| AppError::new(format!("Icône inchangée. Pas de logo « {brand} » chez Simple Icons : donne l’adresse https:// du logo officiel (`url`).")))?
+    } else if let Some(svg) = text("svg") {
+        svg.into_bytes()
     } else if let Some(data) = text("data") {
         use base64::Engine;
         let data = data.split_once("base64,").map_or(data.as_str(), |(_, rest)| rest);
@@ -93,8 +117,8 @@ async fn image_from(args: &Value, https_only: bool) -> AppResult<Option<(Vec<u8>
     Ok(Some(section_icons::prepare(&bytes).map_err(failed)?))
 }
 
-/// Lit un changement d’apparence : `url`, `brand`, `data` ou `path` pour une image ; `icon` pour une icône de la liste
-/// (`null` : celle de son métier) ; `hue` pour la couleur (`null` : celle de l’app).
+/// Lit un changement d’apparence : `url`, `brand`, `data`, `svg` ou `path` pour une image ; `icon` pour une icône de la
+/// liste ou tout nom Lucide (`null` : celle de son métier) ; `hue` pour la couleur (`null` : celle de l’app).
 pub async fn change_from(args: &Value, https_only: bool) -> AppResult<Change> {
     let optional = |key: &str| -> AppResult<Option<Option<String>>> {
         Ok(match args.get(key) {
@@ -105,9 +129,18 @@ pub async fn change_from(args: &Value, https_only: bool) -> AppResult<Change> {
             Some(_) => return Err(AppError::new(format!("« {key} » doit être un texte."))),
         })
     };
-    let change = Change { image: image_from(args, https_only).await?, icon: optional("icon")?, hue: optional("hue")? };
+    let mut change = Change { image: image_from(args, https_only).await?, icon: optional("icon")?, hue: optional("hue")? };
+    // Une icône Lucide hors de la liste se range comme un dessin : la pastille la montre sans charger tout Lucide.
+    if change.image.is_none() {
+        if let Some(Some(name)) = &change.icon {
+            if let Some(svg) = (!icon_names().contains(&name.as_str())).then(|| glyph::library_svg(name)).flatten() {
+                change.image = Some((svg.into_bytes(), Format::Svg));
+                change.icon = None;
+            }
+        }
+    }
     if change.image.is_none() && change.icon.is_none() && change.hue.is_none() {
-        return Err(AppError::new("Rien à changer : donne `brand`, `url` ou `path` pour un logo, `icon` pour une icône, `hue` pour une couleur."));
+        return Err(AppError::new("Rien à changer : donne `brand`, `url` ou `path` pour un logo, `svg` pour un dessin, `icon` pour une icône, `hue` pour une couleur."));
     }
     Ok(change)
 }
@@ -187,13 +220,14 @@ pub async fn set_agent_icon(state: &std::sync::Arc<AppState>, args: &Value, http
 pub fn tool() -> Value {
     super::tool(
         "set_agent_icon",
-        "Change l’icône ou la couleur d’un agent, à la demande (« mets le logo de Telegram sur l’agent Telegram ») : sans carte. Logo d’une marque : `brand` (« Telegram », « Gmail », « Jira » : Alfred prend le logo officiel chez Simple Icons, en couleur de marque) ; sinon `url`, l’adresse https:// du logo officiel (site ou kit presse de la marque, jamais une image d’origine douteuse) ; ou `path`, une image donnée par l’utilisateur (SVG, PNG, WebP ou ICO, 256 Ko au plus). Alfred vérifie le format, nettoie un SVG et range l’image dans le dossier de l’agent ; en cas d’échec, rien ne change. `icon` : une icône de la liste à la place (vide : celle de son métier). `hue` : sa couleur (vide : celle de l’app) ; un logo garde ses couleurs. Alfred et Builder gardent la leur.",
+        "Change l’icône ou la couleur d’un agent, à la demande (« mets le logo de Telegram sur l’agent Telegram ») : sans carte. Logo d’une marque : `brand` (« Telegram », « Gmail », « Jira » : Alfred prend le logo officiel chez Simple Icons, en couleur de marque) ; sinon `url`, l’adresse https:// du logo officiel (site ou kit presse de la marque, jamais une image d’origine douteuse) ; ou `path`, une image donnée par l’utilisateur (SVG, PNG, WebP ou ICO, 256 Ko au plus). `svg` : le texte d’un SVG que tu dessines (24×24, trait 2, bouts ronds, `currentColor`, sans texte) ; un SVG d’une seule couleur prend la couleur du texte, en clair comme en sombre. Alfred vérifie le format, nettoie un SVG et range l’image dans le dossier de l’agent ; en cas d’échec, rien ne change. `icon` : à la place, une icône de la liste ou tout autre nom Lucide (« bike », « shuttlecock ») (vide : celle de son métier). `hue` : sa couleur (vide : celle de l’app) ; un logo garde ses couleurs. Alfred et Builder gardent la leur.",
         json!({
             "agent": { "type": "string", "description": "Identifiant de l’agent (`alfred agents`)." },
             "brand": { "type": "string", "description": "Nom de la marque dont poser le logo." },
             "url": { "type": "string", "description": "Adresse https:// du fichier image du logo lui-même." },
             "path": { "type": "string", "description": "Chemin absolu d’une image sur le poste." },
-            "icon": { "type": "string", "description": format!("Icône de la liste : {}.", icon_names().join(", ")) },
+            "svg": { "type": "string", "description": "Texte d’un SVG à poser comme icône." },
+            "icon": { "type": "string", "description": format!("Nom d’une icône Lucide (en anglais), par exemple : {}.", icon_names().join(", ")) },
             "hue": { "enum": HUES, "description": "Couleur de l’agent, montrée derrière son icône." },
         }),
         &["agent"],
@@ -263,6 +297,39 @@ mod tests {
         assert!(!agent_dir(&space, "telegram").join("icon.svg").exists());
         assert!(set_agent_icon(&state, &json!({ "agent": "alfred", "icon": "plane" }), false).await.is_err(), "Alfred garde sa clochette");
         assert!(set_agent_icon(&state, &json!({ "agent": "telegram" }), false).await.is_err(), "rien à changer");
+    }
+
+    /// AP-164 : un nom Lucide hors de la liste ou un SVG écrit deviennent le dessin de l’agent ; `roster.list` le
+    /// donne avec l’image, et le fichier reste tel qu’il a été posé.
+    #[tokio::test]
+    async fn an_agent_gets_any_lucide_icon_or_a_written_drawing() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = std::sync::Arc::new(AppState::new(&dir.path().join("data")).unwrap());
+        let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        state.set_space(Some(space.clone()));
+        let card = json!({ "name": "Badminton", "mission": "Suit l’équipe.", "instructions": "Réponds.", "skills": [] });
+        super::super::save_by_user(&state, &card).unwrap();
+        let shown = || async {
+            let listed = crate::agent_roster::handle(&state, "roster.list", &Value::Null).await.unwrap().unwrap();
+            listed["agents"].as_array().unwrap().iter().find(|agent| agent["id"] == "badminton").unwrap().clone()
+        };
+
+        set_agent_icon(&state, &json!({ "agent": "badminton", "icon": "shuttlecock" }), true).await.unwrap();
+        assert_eq!(shown().await["glyph"]["nodes"].as_array().unwrap().len(), 2);
+
+        let drawing = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#000000"><path d="M0 0h24v24z"/></svg>"##;
+        set_agent_icon(&state, &json!({ "agent": "badminton", "svg": drawing }), true).await.unwrap();
+        let file = agent_dir(&space, "badminton").join("icon.svg");
+        let written = std::fs::read(&file).unwrap();
+        assert_eq!(shown().await["glyph"]["nodes"][0][1]["fill"], "currentColor");
+        assert_eq!(std::fs::read(&file).unwrap(), written, "la lecture ne récrit rien");
+
+        // La fiche l’aperçoit sans rien enregistrer.
+        let preview = preview(&json!({ "svg": drawing.replace("#000000", "#26A5E4") }), true).await.unwrap();
+        assert!(preview["data"].as_str().unwrap().starts_with("data:image/svg+xml;base64,"));
+        assert_eq!(preview["glyph"], Value::Null);
+        assert_eq!(std::fs::read(&file).unwrap(), written);
+        assert!(set_agent_icon(&state, &json!({ "agent": "badminton", "icon": "licorne-absente" }), true).await.is_err());
     }
 
     /// Le vrai service : `cargo test --lib -- --ignored real_brand_logo` (réseau).

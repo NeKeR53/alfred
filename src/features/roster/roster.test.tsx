@@ -141,6 +141,12 @@ describe("Réglages › Agent : vos agents", () => {
     });
   });
 
+  /** Ouvre le volet d’icône de la fiche ; il se charge à l’ouverture. */
+  const openIcons = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("button", { name: "Changer l’icône" }));
+    return within(await screen.findByRole("dialog", { name: "Icône" }));
+  };
+
   const renderRoster = () =>
     renderSections(() => {
       const { actions, section } = useRosterRubric();
@@ -263,7 +269,9 @@ describe("Réglages › Agent : vos agents", () => {
     expect(screen.queryByText("Mémoire")).toBeNull();
     await user.type(screen.getByRole("textbox", { name: /Nom/ }), "Scribe");
     await user.type(screen.getByRole("textbox", { name: /Mission/ }), "Prend les notes des réunions.");
-    expect(screen.getByRole("radio", { name: "Micro" })).toHaveProperty("checked", true);
+    const panel = await openIcons(user);
+    expect(await panel.findByRole("radio", { name: "Micro" })).toHaveProperty("checked", true);
+    await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     const saved = calls.find((call) => call.command === "roster.save")?.args;
@@ -280,8 +288,10 @@ describe("Réglages › Agent : vos agents", () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     renderWithSocle(<AgentForm initial={{ ...veille, icon: "newspaper" }} onClose={onClose} />);
-    expect(screen.getByRole("radio", { name: "Actualités" })).toHaveProperty("checked", true);
-    await user.click(screen.getByRole("radio", { name: "Personnes" }));
+    const panel = await openIcons(user);
+    expect(await panel.findByRole("radio", { name: "Actualités" })).toHaveProperty("checked", true);
+    await user.click(panel.getByRole("radio", { name: "Personnes" }));
+    await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(calls.find((call) => call.command === "roster.save")?.args).toMatchObject({ icon: "users" });
@@ -301,19 +311,19 @@ describe("Réglages › Agent : vos agents", () => {
     renderWithSocle(<AgentForm onClose={onClose} />);
     await user.type(screen.getByRole("textbox", { name: /Nom/ }), "Telegram");
     await user.type(screen.getByRole("textbox", { name: /Mission/ }), "Répond dans Telegram.");
-    await user.click(screen.getByRole("radio", { name: "Logo de marque" }));
-    // Un logo porte ses couleurs : ni liste d’icônes, ni couleur.
-    expect(screen.queryByRole("radiogroup", { name: "Couleur" })).toBeNull();
+    const choose = async (name: string) => {
+      const panel = await openIcons(user);
+      await user.click(await panel.findByRole("button", { name: "Logo d’une marque" }));
+      await user.type(panel.getByRole("textbox", { name: /Marque/ }), `${name}{Enter}`);
+    };
+    await choose("Telegrame");
+    expect(screen.getByText("Logo « Telegrame » : cherché à l’enregistrement.")).toBeTruthy();
     const save = () => screen.getByRole("button", { name: "Enregistrer" });
-    expect(save().hasAttribute("disabled") || save().getAttribute("aria-disabled") === "true").toBe(true);
-    const brand = screen.getByRole("textbox", { name: /Marque/ });
-    await user.type(brand, "Telegrame");
     await user.click(save());
     expect((await screen.findAllByText(/Pas de logo « Telegrame »/)).length).toBeGreaterThan(0);
     expect(onClose).not.toHaveBeenCalled();
     refused = false;
-    await user.clear(brand);
-    await user.type(brand, "Telegram");
+    await choose("Telegram");
     await user.click(save());
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     const saves = calls.filter((call) => call.command === "roster.save").map((call) => call.args);
@@ -342,8 +352,10 @@ describe("Réglages › Agent : vos agents", () => {
     first.unmount();
     calls.length = 0;
     renderWithSocle(<AgentForm initial={logo} onClose={() => {}} />);
-    await user.click(screen.getByRole("radio", { name: "Icône" }));
-    await user.click(screen.getByRole("radio", { name: "Vert" }));
+    const panel = await openIcons(user);
+    await user.click(await panel.findByRole("radio", { name: "Actualités" }));
+    await user.click(panel.getByRole("radio", { name: "Vert" }));
+    await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Enregistrer" }));
     await waitFor(() =>
       expect(calls.find((call) => call.command === "roster.setLook")?.args).toEqual({

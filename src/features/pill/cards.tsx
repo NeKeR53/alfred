@@ -162,7 +162,7 @@ function speaker(who: { id?: string; name: string; icon?: string | null }, { tea
   const known = agent?.icon ?? who.icon;
   return {
     by: agent?.name ?? who.name,
-    icon: <AgentIcon id={agent?.id ?? who.id ?? ""} {...(known ? { icon: known } : {})} size={14} />,
+    icon: <AgentIcon id={agent?.id ?? who.id ?? ""} icon={known} glyph={agent?.glyph} size={14} />,
     ...(agent?.iconUrl ? { logo: agent.iconUrl } : {}),
     ...(agent?.hue ? { hue: agent.hue } : {}),
   };

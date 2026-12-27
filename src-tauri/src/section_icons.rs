@@ -44,7 +44,7 @@ impl Format {
         }
     }
 
-    fn mime(self) -> &'static str {
+    pub fn mime(self) -> &'static str {
         match self {
             Format::Svg => "image/svg+xml",
             Format::Png => "image/png",
