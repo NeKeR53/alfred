@@ -565,6 +565,7 @@ Avant : la page Agent lisait toute la réponse d’une demande dictée, au fil d
 listes compris ; la pastille ne parlait pas.
 
 *Modifié par AP-134 : « J’ai répondu dans la conversation. » ne se dit plus que dans la conversation à la voix.*
+*Modifié par AP-159 : l’agent ne parle plus par un outil, il marque sa phrase (`<say>`, `<say aloud>`).*
 
 - On parle à Alfred (pastille ou dictée de la page Agent) : il répond à voix haute. On tape : il ne parle pas
   (réglable pour la pastille).
@@ -2074,6 +2075,8 @@ Demande (2026-12-21) : « l’icône en mode erreur », puis « Agent seulement 
 - Il ne fait pas paraître la pastille à lui seul : la carte d’échec le fait.
 
 ### AP-66. Tout ce qui se dit s’écrit, tout ce qui tourne s’arrête
+
+*La forme écrite est remplacée par AP-159 : plus de ligne « vous, à voix haute », des messages d’Alfred.*
 
 **La voix.** Une seule fonction fait parler Alfred (`voice::speak_with_start`). Quand la voix se fait entendre, la phrase
 s’écrit dans le fil d’Alfred, dépliée : qui parle, « vous, à voix haute », et l’origine (« Automatisation « Relevé des
@@ -4065,6 +4068,34 @@ information. Aucun chemin ne retirait la question, et aucun outil ne le permetta
   d’une demande née dans la pastille est déjà une carte : la fenêtre n’envoie plus de notification du système en double. Elle
   en envoie encore une quand la pastille ne porte pas la question.
 
+### AP-159. La phrase dite et la question sont dans la conversation
+
+Demande (2026-12-27) : « Je veux que ça soit comme dans une conversation normale, sauf qu’il y a un encadré spécifique pour
+la phrase que tu dis et c’est dans la conversation. […] ce n’est pas un appel à un outil. » Remplace la forme écrite d’AP-66
+et d’AP-153, et l’outil de parole d’AP-11.
+
+Cause : la question d’`ask_user` n’existait que dans l’appel d’outil. La voix l’ajoutait à la phrase dite, et le fil
+écrivait cette phrase dans une carte d’échange entre agents, « Alfred → vous, à voix haute ».
+
+- **La question est un message.** `ask_user` l’écrit dans le fil (trace `asked`, `questions::written`) : contexte,
+  question, éléments, choix et boutons, avec les lettres quand la carte les liste. Aucun contenu entier. Un autre agent
+  l’ouvre par son nom. Rien pour un accord, un contenu montré sans question, une question écrite dans la réponse, la
+  réunion et l’étape « Demander à l’utilisateur ».
+- **Où elle se lit.** Le fil d’Alfred les montre toutes, sauf une question d’Alfred posée hors de son fil. Un autre fil
+  montre les siennes (`roster.traces` avec `conversation`). La question d’un délégué est chez sa coordinatrice. Celle
+  d’un passage n’écrit plus de ligne « Information » en plus.
+- **Dite, elle est surlignée** dans ce message, avec « Réécouter », même après un redémarrage (colonne `say`).
+- **Une phrase écrite nulle part** devient un message d’Alfred, surligné, anciennes traces comprises. La comparaison se
+  fait phrase par phrase, par mots entiers, avec la réponse du tour et les questions du tour. Seules les phrases absentes
+  s’écrivent. L’origine (« Automatisation « X » ») est à côté de l’heure.
+- **Parler sans outil.** L’agent marque sa réponse : `<say>` se dit pour une demande vocale, `<say aloud>` pour toute
+  demande (« lis-moi à voix haute »). Les marques ne se voient jamais. `say` sort de l’aide ; `alfred say` marche encore
+  et répond avec la marque en `hint`. Claude Code, Codex et OpenCode font pareil. `notify --say` et `ask_user --say` ne
+  changent pas.
+- **Limite** : la carte décide à l’écran si des boutons courts tiennent sur une ligne. Le cœur l’estime à 40 caractères
+  pour mettre les lettres.
+- **Non vérifié** : la vraie voix, un vrai modèle, la vraie application, Windows.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -4177,6 +4208,7 @@ information. Aucun chemin ne retirait la question, et aucun outil ne le permetta
 107. AP-156 : tout au centre dans une seule fenêtre.
 108. AP-157 : une information part après 30 secondes au plus.
 109. AP-158 : une question répondue quitte le Mac.
+110. AP-159 : la phrase dite et la question sont dans la conversation.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -4443,11 +4475,10 @@ Cause : une demande vocale confiée à un autre agent (AP-91) se disait « T3 Co
 rien ne s’écrivait dans le fil d’Alfred. Ce fil ne montrait qu’une réponse repliée, avec ses marques en clair, puis un autre
 texte. Sans marque, une phrase en gras ou avec un lien ne se retrouvait pas, et le haut-parleur partait à la phrase suivante.
 
-- **Écrite là où il lit.** Le fil d’Alfred écrit « … → vous, à voix haute », mot pour mot, nom compris, sauf si sa propre
-  réponse dans ce fil porte déjà la phrase. Autre agent, délégué, question ajoutée, « J’ai répondu dans la conversation. » :
-  la ligne est écrite. Les mots d’un récit (AP-129) se lisent à l’écran : aucune ligne par étape.
-- **La ligne a son haut-parleur** « Réécouter » (voix permise), et son contour pendant la lecture. La réécoute redit la
-  phrase telle quelle, et n’écrit rien.
+- **Écrite là où il lit.** *Remplacé par AP-159* (message d’Alfred, phrase par phrase). Les mots d’un récit (AP-129) se
+  lisent à l’écran : aucune ligne par étape.
+- **Le haut-parleur** « Réécouter » (voix permise), et le contour pendant la lecture. La réécoute redit la phrase telle
+  quelle, et n’écrit rien.
 - **Journal local** (`alfred.sqlite`, `voice_said`, `voice/said.rs`) : heure, conversation qui répond, agent, phrase entendue.
   500 lignes au plus. Écrit quand la voix se fait entendre, à part d’elle : une panne du journal ne la coupe pas.
 - **La conversation le relit** (`voice.reply.said`, les 50 dernières) après son affichage, une fois par conversation, puis à

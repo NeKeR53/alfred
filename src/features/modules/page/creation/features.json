@@ -152,9 +152,7 @@
         "voice.cancelListening("
       ],
       "manifest": ["ai[capability=speech]", "ai[capability=transcription]"],
-      "agent": {
-        "tools": ["say"]
-      }
+      "agentExcluded": "Un agent n’appelle aucun outil pour parler : il marque sa phrase dans sa réponse (`<say>`, `<say aloud>`), et Alfred la dit (AP-159)."
     },
     {
       "id": "transcribe",

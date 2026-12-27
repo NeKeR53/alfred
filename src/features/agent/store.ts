@@ -1318,7 +1318,13 @@ export const useAgents = create<AgentState>((set, get) => {
     const told =
       agent === ALFRED_AGENT
         ? (tracesStore.useStore.getState().data ?? [])
-            .filter((trace) => trace.kind === "information" && trace.to === ALFRED_AGENT && trace.at > since)
+            // La question d’un passage d’automatisation est une nouvelle d’un autre agent (AP-159).
+            .filter(
+              (trace) =>
+                (trace.kind === "information"
+                  ? trace.to === ALFRED_AGENT
+                  : trace.kind === "asked" && Boolean(trace.conversation?.startsWith("agent:"))) && trace.at > since,
+            )
             .slice(-5)
             .map((trace) => `- ${trace.fromName} : ${trace.text.slice(0, 4000)}`)
             .join("\n")

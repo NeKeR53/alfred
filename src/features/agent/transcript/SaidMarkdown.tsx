@@ -17,7 +17,7 @@ interface Props {
   say?: string | undefined;
   /** Sans marque : la phrase du journal qui revient à ce texte (`useHeard`). */
   heard?: string | undefined;
-  /** La phrase se dit quelle que soit la conversation qui répond (ligne « à voix haute » du fil d’Alfred). */
+  /** La phrase se dit quelle que soit la conversation qui répond (question ou phrase dite du fil). */
   anywhere?: boolean;
 }
 
@@ -25,7 +25,10 @@ export function SaidMarkdown({ text, cwd, conversation, say, heard, anywhere }: 
   const phrase = say ?? heard;
   const now = useVoice((state) => {
     const said = state.said;
-    return said && (anywhere ? said.phrase === phrase : said.conversation === conversation) ? said : undefined;
+    // Ce qui se dit peut contenir plus que ce passage (AP-159).
+    return said && (anywhere ? Boolean(phrase && said.phrase.includes(phrase)) : said.conversation === conversation)
+      ? said
+      : undefined;
   });
   const speaks = useVoice((state) => state.status?.enabled === true && state.status.readReplies);
   useEffect(() => useVoice.getState().listenSaid(), []);

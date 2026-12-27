@@ -478,7 +478,7 @@ export interface ReadReply {
 }
 
 /** Une balise coupée en fin de texte, pendant que la réponse s’écrit. */
-const PARTIAL_SAY = /<\/?(?:s(?:a(?:y)?)?)?$/i;
+const PARTIAL_SAY = /<\/?(?:s(?:a(?:y(?: (?:a(?:l(?:o(?:u(?:d)?)?)?)?)?)?)?)?)?$/i;
 
 /** Retire les balises de la phrase à dire, hors du code, et rend la première phrase marquée. */
 function unmark(marked: string): { text: string; say?: string } {
@@ -496,10 +496,10 @@ function unmark(marked: string): { text: string; say?: string } {
         return part;
       }
       return part
-        .split(/(<\/?say>)/i)
+        .split(/(<say aloud>|<\/?say>)/i)
         .filter((piece) => {
           const tag = piece.toLowerCase();
-          if (tag === "<say>") open = "";
+          if (tag === "<say>" || tag === "<say aloud>") open = "";
           else if (tag === "</say>") {
             say ??= open?.trim() || undefined;
             open = null;
@@ -519,7 +519,8 @@ function unmark(marked: string): { text: string; say?: string } {
 
 /**
  * Une réponse et ce que l’agent y écrit sans le montrer : le sujet et la demande (AP-143, AP-145)
- * `<!-- sujet : Icônes des agents | Vous avez demandé des icônes sans fond. -->`, et la phrase à dire `<say>…</say>`.
+ * `<!-- sujet : Icônes des agents | Vous avez demandé des icônes sans fond. -->`, et la phrase à dire `<say>…</say>`
+ * (`<say aloud>` quand l’utilisateur a demandé à l’entendre, AP-159).
  * Seule lecture de ces marques. Coupées ou mal formées, elles ne paraissent pas ; un bloc de code reste tel quel.
  */
 export function splitSubject(content: string): ReadReply {

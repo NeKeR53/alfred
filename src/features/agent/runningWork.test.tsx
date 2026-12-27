@@ -113,11 +113,15 @@ it("une phrase dite à voix haute se lit dans le fil d’Alfred, avec son origin
     from: "mails",
     fromName: "Mails",
     to: "user",
-    toName: "vous, à voix haute",
+    toName: "user",
     text: "Mails : 3 mails attendent une réponse.",
     source: "Automatisation « Relevé des mails »",
   };
   render(<Transcript conversation={{ ...thread, agent: "alfred" }} runtime={idle} traces={[trace]} />);
   expect(screen.getByText("Mails : 3 mails attendent une réponse.")).toBeTruthy();
-  expect(screen.getByText("Automatisation « Relevé des mails »")).toBeTruthy();
+  // Un message d’Alfred, pas une carte : l’origine à côté de l’heure (AP-159).
+  expect(screen.getByRole("article", { name: "Alfred" }).textContent).toContain(
+    "Automatisation « Relevé des mails » · ",
+  );
+  expect(screen.queryByRole("button", { name: /→/ })).toBeNull();
 });

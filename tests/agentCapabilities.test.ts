@@ -93,19 +93,12 @@ describe("capacités d’Alfred pour les agents", () => {
     ).toEqual([]);
   });
 
-  it("offre les réunions, la voix, la vision, les documents, la recherche, les notifications et les tâches de fond", () => {
+  it("offre les réunions, la vision, les documents, la recherche, les notifications et les tâches de fond", () => {
     const offered = catalog.features.filter((feature) => feature.agent).map((feature) => feature.id);
     expect(offered).toEqual(
-      expect.arrayContaining([
-        "meetings",
-        "voice",
-        "vision",
-        "documents",
-        "search",
-        "semantic",
-        "notifications",
-        "jobs",
-      ]),
+      expect.arrayContaining(["meetings", "vision", "documents", "search", "semantic", "notifications", "jobs"]),
     );
+    // AP-159 : parler ne demande aucun outil, l’agent marque sa phrase dans sa réponse.
+    expect(catalog.features.find((feature) => feature.id === "voice")?.agentExcluded).toContain("<say aloud>");
   });
 });
