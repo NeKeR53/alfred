@@ -648,6 +648,7 @@ impl Alfred {
             done: Some(crate::i18n::tr("Je m’en occupe.")),
             approval: None,
             automation: Some("conversation".into()),
+            passage: None,
             plan: None,
             own: None,
             from_reply: false,

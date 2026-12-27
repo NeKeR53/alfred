@@ -333,9 +333,12 @@ fn required(tool: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Ordre des arguments sans nom : les propriétés obligatoires, ou la seule propriété texte d’une commande qui n’en
-/// a qu’une.
+/// Ordre des arguments sans nom : ceux que l’outil nomme (`positional`), sinon les propriétés obligatoires, ou la
+/// seule propriété d’une commande qui n’en a qu’une.
 fn positional_order(tool: &Value) -> Vec<String> {
+    if let Some(named) = tool["positional"].as_array() {
+        return named.iter().filter_map(Value::as_str).map(str::to_string).collect();
+    }
     let required = required(tool);
     if !required.is_empty() {
         return required;

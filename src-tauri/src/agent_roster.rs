@@ -824,6 +824,8 @@ pub fn remove(state: &AppState, id: &str) -> AppResult<Value> {
     widen::forget(&db, &space, id)?;
     drop(db);
     crate::agent_folders::forget_agent(state, id)?;
+    // Ses questions n’ont plus personne pour lire la réponse (AP-158).
+    crate::pill::closing::agent_removed(state, id);
     state.emit(CHANGED, Value::Null);
     Ok(json!({ "id": id }))
 }
@@ -1390,6 +1392,19 @@ pub fn claim_lateral(state: &AppState, skip: &[String]) -> AppResult<Value> {
         }));
     }
     Ok(Value::from(claimed))
+}
+
+/// Ce message entre agents informe son destinataire ou lui rend une réponse : il peut dire que l’utilisateur a déjà
+/// répondu à une question (AP-158).
+pub fn lateral_informs(state: &AppState, id: &str) -> bool {
+    let Some(space) = state.try_space() else { return false };
+    let read = lateral_db(&space).and_then(|db| {
+        Ok(db.query_row("SELECT kind = 'information' OR reply_to IS NOT NULL FROM _alfred_agent_lateral WHERE id = ?1", [id], |row| row.get::<_, bool>(0)).optional()?)
+    });
+    read.unwrap_or_else(|error| {
+        log::warn!("Message entre agents illisible : {}", error.message);
+        None
+    }) == Some(true)
 }
 
 /// `roster.lateral.delivered` : la coquille a déposé ce message, il ne repart plus. Rejouable.

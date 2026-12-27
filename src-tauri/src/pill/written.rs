@@ -104,6 +104,7 @@ impl Pill {
             done: None,
             approval: None,
             automation: None,
+            passage: None,
             plan: None,
             own: None,
             from_reply: true,

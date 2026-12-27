@@ -349,6 +349,10 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             // Calculé avant de prendre la base : les autres commandes ne l’attendent pas.
             let header = header_of(&conversation);
             save(&*db(state)?, &id, &space, &text, &header)?;
+            // Archivée, elle n’attend plus rien : ses questions partent (AP-158).
+            if conversation["archived"] == json!(true) {
+                crate::pill::closing::drop_questions(state, |question| question.conversation == id);
+            }
             Ok(Value::Null)
         }),
         "conversations.tidy" => crate::blocking::run(|| archives::tidy(state, args)),

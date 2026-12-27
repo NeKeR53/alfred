@@ -166,7 +166,7 @@ impl Pill {
 
     /// L’agent qui traite la demande y lit une réponse à la vieille question ; `None` : une réponse libre. `mine` : il l’a
     /// posée lui-même, dans ce fil. Rend le reste à faire, et ce que l’agent lit.
-    fn answered_behind(&mut self, unclear: &Unclear, gesture: Option<Gesture>, target: Option<&str>, mine: bool) -> AppResult<(Effect, String)> {
+    pub(super) fn answered_behind(&mut self, unclear: &Unclear, gesture: Option<Gesture>, target: Option<&str>, mine: bool) -> AppResult<(Effect, String)> {
         let Unclear { screen, text, .. } = unclear;
         let question = &screen.question;
         let id = &question.id;
@@ -179,6 +179,7 @@ impl Pill {
         if mine || question.own.is_some() {
             // Comme des mots dits devant une question fraîche : ce tour y répond.
             self.answering.insert(id.clone());
+            self.drop_twin(question);
             let done = match gesture {
                 Some(gesture) => self.gestured(unclear, gesture, target),
                 None => Ok((Effect::None, "L’utilisateur répond à ta question avec ses mots. Continue avec cette réponse.".into())),

@@ -28,6 +28,7 @@
 
 pub mod activities;
 mod clipboard;
+pub mod closing;
 pub(crate) mod consent;
 pub(crate) mod contents;
 mod exchange;
@@ -1433,6 +1434,7 @@ impl Pill {
             return Effect::Approval { id: approval.id.clone(), option };
         }
         self.answering.insert(question.id.clone());
+        self.drop_twin(&question);
         self.took = false;
         self.phase = Phase::Thinking;
         leaves(question, answer)
@@ -3309,7 +3311,7 @@ pub(crate) fn shown_bytes(query: &str, range: Option<&str>) -> tauri::http::Resp
 }
 
 /// Outil `ask_user` : la question entre dans la file de la pastille ; la réponse reviendra comme un message.
-pub async fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
+pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> AppResult<Value> {
     // `show` seul devient un élément, avant toute lecture : son `action.run` se prépare comme les autres.
     let cwd = crate::agents::session::cwd_of(state, conversation).map(std::path::PathBuf::from);
     let given = crate::blocking::run(|| files::opened(args, cwd.as_deref()));
@@ -3355,6 +3357,9 @@ pub async fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResul
         }
         answer
     };
+    question.passage.clone_from(&passage);
+    let replaced = args["replaces"].as_str().map(str::trim).filter(|old| !old.is_empty());
+    let asked_in = question.conversation.clone();
     let id = question.id.clone();
     let text = question.question.clone();
     let shows = question.only_shows() && question.proposal().is_none();
@@ -3364,13 +3369,29 @@ pub async fn ask(state: &AppState, conversation: &str, args: &Value) -> AppResul
         // Il vient de demander à le voir : la grande vue s’ouvre, sans lui prendre le clavier (AP-150).
         let direct = passage.is_none() && request::take(state, conversation) && news::may_come().await;
         let shown = tell::show(state, conversation, &agent_id, passage.as_deref(), question);
+        if let Some(old) = replaced {
+            closing::replace(state, conversation, old).await;
+        }
         if direct && pill().open_asked(&shown) {
             publish(state, false);
             return Ok(told(json!({ "asked": shown, "shown": true, "opened": true, "next": "Ouvert en grand devant l’utilisateur, qui venait de le demander. Rien à attendre, ne le recopie pas : une phrase suffit." })));
         }
         return Ok(told(json!({ "asked": shown, "shown": true, "announced": true, "opened": false, "next": "Annoncé : l’utilisateur a une notification et ouvre le contenu en grand quand il veut (il dictait, écoutait une réunion, lisait en plein écran, ou ne l’avait pas demandé à l’instant). Ne dis pas qu’il est ouvert. Rien à attendre, ne le recopie pas : une phrase suffit." })));
     }
-    let waiting = pill().enqueue(question)?;
+    pill().enqueue(question)?;
+    // La nouvelle est entrée : l’ancienne peut partir (AP-158).
+    if let Some(old) = replaced.filter(|old| *old != id) {
+        closing::replace(state, conversation, old).await;
+    }
+    let still = closing::others(&asked_in, &id);
+    let told = |mut answer: Value| {
+        if !still.is_empty() {
+            answer["stillWaiting"] = json!(still);
+            answer["waitingHint"] = json!("Ces questions attendent encore ici : retire celles qui ne tiennent plus (`alfred close_question <id>`).");
+        }
+        told(answer)
+    };
+    let waiting = pill().waiting();
     publish(state, false);
     // La réponse sera peut-être dite : Laya se tient prêt à la lire (AP-110).
     if let Some(shared) = shared() {
@@ -3493,6 +3514,7 @@ pub fn mirror_approval(
             options: options.iter().map(|option| questions::ApprovalOption { id: option.id.clone(), kind: kind(option.kind).into() }).collect(),
         }),
         automation: None,
+        passage: None,
         plan: None,
         own: None,
         from_reply: false,

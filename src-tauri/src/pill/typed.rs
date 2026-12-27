@@ -71,6 +71,7 @@ impl Pill {
             .cloned();
         if let Some(question) = answered {
             self.answering.insert(question.id.clone());
+            self.drop_twin(&question);
             self.unclear.retain(|known| !known.is_for(&question.id));
             self.preview.take_if(|(shown, _)| *shown == question.id);
             let contexts = answered_contexts(&question, text);

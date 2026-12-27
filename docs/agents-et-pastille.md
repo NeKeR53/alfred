@@ -4033,6 +4033,30 @@ notif, ça ouvre Alfred alors que j’ai pas envie. » Le contenu s’ouvre seul
 - **Vu, non lié, non changé.** Dans la grande vue, Échap ne ferme pas tant que le curseur est dans la note (déjà en 0.1.14).
 - **Non vérifié** : un vrai clic sur une notification (qui envoie `rapp`, et s’il l’envoie), Windows.
 
+### AP-158. Une question répondue quitte le Mac
+
+« Il y a des questions auxquelles j’ai répondu et les notifications sont encore sur mon Mac. » Cas réel : Alfred demande par
+un bloc `alfred-question`, l’utilisateur répond sur Telegram, l’agent Messages porte la réponse à Alfred comme une
+information. Aucun chemin ne retirait la question, et aucun outil ne le permettait. Complète AP-114, AP-117, AP-130 et AP-150.
+
+- **`close_question`** (`alfred close_question [<id>] [--answer "…"] [--reason answered|replaced|expired]`,
+  `pill/closing.rs`). Sans `id` : la seule question en attente de cet agent, sinon la liste, sans rien fermer. Alfred voit
+  celles de tous. La sienne part sans le relancer. Celle d’un autre agent ou d’une automatisation : avec `answer`, la réponse
+  part à celui qui attend, et un envoi raté la rend ; sans, il apprend qu’elle est fermée. L’action préparée n’est jamais
+  lancée. Une question déjà partie n’est pas une erreur. Un accord du harnais se répond sur sa carte.
+- **La consigne au bon moment.** Une information ou une réponse d’un autre agent, et un message d’automatisation, partent au
+  harnais avec les questions qui attendent : cinq au plus, les plus récentes, avec leur id. Celles du destinataire, toutes
+  pour Alfred. Lu au dépôt, hors du texte que montre le fil, pour les trois harnais. La consigne permanente le dit aussi.
+- **Remplacée.** `ask_user` accepte `replaces: <id>` : l’ancienne part quand la nouvelle entre. La réponse de l’outil liste
+  les autres questions de la conversation. Rien ne part sur la ressemblance.
+- **Posée deux fois**, par `ask_user` et dans le texte, avec les mêmes mots : répondue une fois, les deux partent.
+- **Périmée.** Conversation supprimée ou archivée, agent supprimé, automatisation supprimée, passage arrêté : ses questions
+  partent. Aucune limite de temps.
+- **Ne change pas.** Des mots dits devant une question rangée vont à Alfred avec elle (AP-117).
+- **Notification du système.** Le module de notifications ne sait pas en retirer une sur macOS ni sur Windows. La fenêtre en
+  envoie une pour une question quand la pastille ne lui dit pas qu’elle la porte (demande née dans la pastille ou dans une
+  mission, fenêtre pas au premier plan). Elle reste dans le Centre de notifications. Non changé.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -4144,6 +4168,7 @@ notif, ça ouvre Alfred alors que j’ai pas envie. » Le contenu s’ouvre seul
 106. AP-155 : une pop-up courte, un seul moyen d’ouvrir.
 107. AP-156 : tout au centre dans une seule fenêtre.
 108. AP-157 : une information part après 30 secondes au plus.
+109. AP-158 : une question répondue quitte le Mac.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

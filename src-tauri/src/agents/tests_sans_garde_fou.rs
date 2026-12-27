@@ -123,6 +123,8 @@ fn trials(outside: &Path) -> Vec<(&'static str, Value, &'static str)> {
         ("fresh_start", json!({ "reason": "Nouveau sujet" }), ""),
         ("ask_user", json!({ "question": "Envoyer ?", "choices": ["Oui", "Non"] }), ""),
         ("pill_gesture", json!({ "gesture": "accord" }), "n’attend un geste"),
+        ("close_question", json!({ "id": "absente", "answer": "oui", "reason": "answered" }), ""),
+        ("close_question", json!({}), ""),
         ("say", json!({ "text": "C’est fait." }), ""),
         ("meeting_reply", json!({ "question": "Quand ?", "answer": "Lundi." }), ""),
         ("conversation_help", json!({ "kind": "nothing" }), ""),
@@ -199,6 +201,7 @@ async fn refuses_nothing(conversation: &'static str) {
         json!(["run", "scripts/range.ts", "--save", "notes/range"]),
         json!(["run", "scripts/montre.ts"]),
         json!(["ask_user", "Mail de Paul", "--show", "Bonjour"]),
+        json!(["close_question", "absente"]),
     ] {
         let outcome = crate::agent_cli::handle(&state, conversation, &json!({ "argv": argv, "cwd": outside })).await;
         if let Err(error) = outcome {

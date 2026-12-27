@@ -1238,7 +1238,11 @@ async fn send(args: &Value, steer: bool) -> AppResult<Value> {
     }
     // Ce que ces mots font des questions de la pastille : pareil pour les trois harnais (AP-130).
     let text = match entry.conversation() {
-        Some(conversation) => crate::pill::typed::with_notes(&conversation, text),
+        Some(conversation) => {
+            // AP-158 : un message venu d’un autre agent ou d’une automatisation rappelle les questions en attente.
+            let text = crate::pill::closing::with_open(&entry.sink.state, &conversation, client_id.as_deref(), text);
+            crate::pill::typed::with_notes(&conversation, text)
+        }
         None => text,
     };
     match (&entry.driver, steer) {

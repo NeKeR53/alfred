@@ -133,6 +133,7 @@ fn question(id: Option<String>, own: Own, conversation: &str) -> Question {
         done: None,
         approval: None,
         automation: None,
+        passage: None,
         plan: None,
         own: Some(own),
         from_reply: false,

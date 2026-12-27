@@ -1397,6 +1397,8 @@ async fn stop_passage(state: &Arc<AppState>, space: &str, id: &str, aimed: Optio
         passage.cut.notify_one();
         wait(STOP_GRACE).await;
     }
+    // Ce que ce passage demandait n’a plus d’objet (AP-158).
+    crate::pill::closing::automation_gone(state, id);
     true
 }
 
@@ -3144,6 +3146,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     crate::blocking::run(|| -> AppResult<usize> {
                         Ok(lock_db(&state)?.execute("DELETE FROM automations WHERE space = ?1 AND id = ?2", params![key, id])?)
                     })?;
+                    crate::pill::closing::automation_gone(&state, &id);
                     state.listening.changed();
                     state.emit("automations:changed", Value::Null);
                     Ok(Value::Null)
