@@ -179,6 +179,7 @@ pub struct JournalFilter<'a> {
     pub module: Option<&'a str>,
 }
 
+#[cfg(test)]
 pub fn read_journal(db: &Connection, space: &str, kind: Option<&str>, limit: u32) -> AppResult<Vec<Value>> {
     read_journal_filtered(db, space, &JournalFilter { kind, ..JournalFilter::default() }, limit)
 }

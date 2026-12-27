@@ -353,18 +353,6 @@ async fn deliver_all(state: &Arc<AppState>, space: &Space, subscriber: &str) -> 
     }
 }
 
-/// Relivre une livraison en échec ou refusée.
-pub fn retry(space: &Space, id: i64) -> AppResult<()> {
-    let changed = open(space)?.execute(
-        "UPDATE _alfred_event_deliveries SET status = 'pending', attempts = 0, error = NULL WHERE id = ?1 AND status IN ('failed', 'refused')",
-        [id],
-    )?;
-    if changed == 0 {
-        return Err(AppError::new("Seule une livraison en échec ou refusée se relance."));
-    }
-    Ok(())
-}
-
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     let result = match command {
         "frame.events.publish" => (|| {
@@ -390,11 +378,6 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "events.deliveries" => (|| {
             let limit: Option<usize> = opt_arg(args, "limit")?;
             Ok(Value::Array(list(&state.space()?, limit.unwrap_or(200).min(1000))?))
-        })(),
-        "events.retry" => (|| {
-            retry(&state.space()?, arg(args, "id")?)?;
-            kick();
-            Ok(Value::Null)
         })(),
         _ => return None,
     };
@@ -470,8 +453,6 @@ mod tests {
         let failed: Vec<&Value> = rows.iter().filter(|row| row["subscriber"] == "echecs/casser").collect();
         assert!(failed.iter().all(|row| row["status"] == "failed" && row["attempts"] == 3), "{failed:?}");
         assert!(failed[0]["error"].as_str().unwrap().contains("refus"));
-        retry(&space, failed[0]["id"].as_i64().unwrap()).unwrap();
-        assert!(retry(&space, rows.iter().find(|row| row["status"] == "done").unwrap()["id"].as_i64().unwrap()).is_err());
     }
 
     #[test]

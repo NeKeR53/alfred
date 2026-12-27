@@ -2966,21 +2966,6 @@ pub fn agent_list(state: &AppState) -> AppResult<Value> {
     ))
 }
 
-fn history(state: &AppState, args: &Value) -> AppResult<Value> {
-    let space = state.space()?;
-    let id: Option<String> = opt_arg(args, "id")?;
-    let limit: u32 = opt_arg::<u32>(args, "limit")?.unwrap_or(200).min(1000);
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    let entries = crate::app_db::read_journal(&db, &space_key(&space), Some("automation"), 1000)?;
-    Ok(Value::Array(
-        entries
-            .into_iter()
-            .filter(|entry| id.as_deref().is_none_or(|id| entry["subject"] == json!(id)))
-            .take(limit as usize)
-            .collect(),
-    ))
-}
-
 /// Ancienne forme (A-36) : à l’arrivée de cette version, une seule notification par espace dit lesquelles sont
 /// arrêtées. Demandée par l’interface quand elle peut la montrer ; rendue une fois, puis plus jamais.
 fn stopped_notice(state: &Arc<AppState>) -> AppResult<Value> {
@@ -3199,7 +3184,6 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     store(&db, &key, &automation)?;
                     Ok(json!({ "secret": secret }))
                 }),
-                "automations.history" => history(&state, args),
                 "automations.stoppedNotice" => crate::blocking::run(|| stopped_notice(&state)),
                 "automations.report" => crate::blocking::run(|| supervision::report_for_user(&state, &space, &id()?, opt_arg(args, "report")?)),
                 "automations.seen" => crate::blocking::run(|| supervision::seen(&state, &space, opt_arg::<String>(args, "owner")?.as_deref())),
@@ -3423,8 +3407,6 @@ mod tests {
         assert!(entries.iter().any(|entry| entry["summary"].as_str().unwrap().contains("refusé : elle est en pause")));
         assert!(entries.iter().any(|entry| entry["summary"].as_str().unwrap().contains("refusé : preuve du secret")));
         assert!(!serde_json::to_string(&entries).unwrap().contains(&secret));
-        let history = call(&state, "automations.history", json!({ "id": id, "limit": 3 })).await.unwrap();
-        assert_eq!(history.as_array().unwrap().len(), 3);
 
         // Une automatisation d’un autre déclencheur ne répond pas par HTTP.
         call(&state, "automations.save", json!({ "name": "Rapport", "function": "outils/echo", "trigger": { "kind": "script" } })).await.unwrap();
