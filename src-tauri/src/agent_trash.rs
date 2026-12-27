@@ -313,7 +313,6 @@ pub(super) fn retire(state: &AppState, id: &str, heir: Option<&str>) -> AppResul
         std::fs::create_dir_all(&kept)?;
         let triggers = agent.as_ref().map(|agent| agent.definition.triggers.clone()).unwrap_or_default();
         let depending: Vec<Dependency> = handover::dependencies(state, &space, id, &triggers)?;
-        let ids: Vec<String> = depending.iter().map(|item| item.id.clone()).collect();
         let secrets = match &agent {
             Some(agent) => crate::skill_keys::skills_with_keys(state, &agent.definition.skills)?,
             None => Vec::new(),
@@ -334,7 +333,7 @@ pub(super) fn retire(state: &AppState, id: &str, heir: Option<&str>) -> AppResul
                 }
             }
         }
-        manifest.automations = handover::hand_over(state, &space, id, heir, &ids, &renames)?;
+        manifest.automations = handover::hand_over(state, &space, heir, &depending, &renames)?;
         list(&manifest)?;
         if let Some(heir) = heir {
             let db = lock_db(state)?;
@@ -361,6 +360,7 @@ pub(super) fn retire(state: &AppState, id: &str, heir: Option<&str>) -> AppResul
         next.push_str(" Dis-le en une phrase.");
         report = json!({
             "id": id,
+            "name": name,
             "status": "removed",
             "heir": heir,
             "moved": moved.iter().map(|item| &item.id).collect::<Vec<_>>(),
@@ -380,7 +380,6 @@ pub(super) fn retire(state: &AppState, id: &str, heir: Option<&str>) -> AppResul
         }
         let title = crate::i18n::fr(format!("Agent « {name} » retiré"));
         crate::functions::journal(state, "agent", &format!("agent:{id}"), true, None, &title, Some(&report));
-        state.emit("agent:notice", json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("Récupérable pendant 30 jours.") }));
     }
     {
         let db = lock_db(state)?;
@@ -532,7 +531,13 @@ pub async fn remove_agent(state: &Arc<AppState>, conversation: &str, args: &Valu
     if dry {
         return Ok(looked);
     }
-    remove(state, conversation, &id, heir).await
+    let report = remove(state, conversation, &id, heir).await?;
+    // Retiré depuis sa fiche, les Réglages le disent déjà, avec « Annuler ».
+    if let Some(name) = report["name"].as_str() {
+        let title = crate::i18n::fr(format!("Agent « {name} » retiré"));
+        state.emit("agent:notice", json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("Récupérable pendant 30 jours.") }));
+    }
+    Ok(report)
 }
 
 /// Outil `restore_agent`.

@@ -11,6 +11,7 @@ vi.mock("../agent/threadActions", async (original) => ({
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
 import { agentEntries } from "../../shell/agentZone";
+import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import type { ConversationHeader } from "../agent/model";
 import { openThread } from "../agent/threadActions";
@@ -136,7 +137,8 @@ describe("Réglages › Agent : vos agents", () => {
           : { agents: [...builtInAgents(), ...roster], creator: useShell.getState().profile === "creator" };
       if (command === "skills.list" || command === "automations.list") return new Promise(() => {});
       if (command === "roster.save") return { id: "veille" };
-      if (command === "roster.remove") return null;
+      if (command === "roster.remove") return { paused: ["releve"] };
+      if (command === "roster.restore") return { id: "veille" };
       throw new Error(`Commande inattendue : ${command}`);
     });
   });
@@ -194,6 +196,15 @@ describe("Réglages › Agent : vos agents", () => {
     await user.click(confirm.getByRole("button", { name: "Supprimer" }));
     await waitFor(() => expect(calls.find((call) => call.command === "roster.remove")?.args).toEqual({ id: "veille" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // AP-165 : une seule annonce, qui dit la pause et sait rendre l’agent.
+    const told = useNotifications.getState().items.filter((entry) => entry.title === "Veille est retiré");
+    expect(told).toHaveLength(1);
+    expect(told[0]?.description).toBe("1 automatisation en pause");
+    expect(told[0]?.action?.label).toBe("Annuler");
+    told[0]?.action?.run();
+    await waitFor(() =>
+      expect(calls.find((call) => call.command === "roster.restore")?.args).toEqual({ id: "veille" }),
+    );
   });
 
   it("la fiche se remplit et s’enregistre alors que skills et automatisations ne répondent jamais", async () => {

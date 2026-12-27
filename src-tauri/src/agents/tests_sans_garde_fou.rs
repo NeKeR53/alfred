@@ -262,21 +262,23 @@ async fn refuses_nothing(conversation: &'static str) {
     let trials = trials(&outside);
     for tool in crate::agent_tools::tools(&state, conversation) {
         let name = tool["name"].as_str().unwrap();
-        let Some((_, args, expected)) = trials.iter().find(|(tried, ..)| *tried == name) else {
+        let tries: Vec<_> = trials.iter().filter(|(tried, ..)| *tried == name).collect();
+        if tries.is_empty() {
             problems.push(format!("{name} : aucun essai. Ajoute-le à `trials`."));
-            continue;
-        };
+        }
         // Un autre test enregistre peut-être une réunion : elle serait « la réunion en cours » de celui-ci.
         let _alone = if name.starts_with("meeting") { Some(crate::meetings::ONE_RECORDING.lock().await) } else { None };
-        let wait = Duration::from_millis(if *expected == INTERFACE { 300 } else { 10_000 });
-        let said = match tokio::time::timeout(wait, crate::agent_tools::run_tool(&state, conversation, name, args)).await {
-            Ok(Ok(_)) => String::new(),
-            Ok(Err(error)) => error.message,
-            Err(_) => INTERFACE.into(),
-        };
-        let fine = if said.is_empty() { expected.is_empty() || *expected == INTERFACE } else { !expected.is_empty() && expected.split('|').any(|cause| said.contains(cause)) };
-        if !fine {
-            problems.push(format!("{name} : attendu « {expected} », reçu « {said} »"));
+        for (_, args, expected) in tries {
+            let wait = Duration::from_millis(if *expected == INTERFACE { 300 } else { 10_000 });
+            let said = match tokio::time::timeout(wait, crate::agent_tools::run_tool(&state, conversation, name, args)).await {
+                Ok(Ok(_)) => String::new(),
+                Ok(Err(error)) => error.message,
+                Err(_) => INTERFACE.into(),
+            };
+            let fine = if said.is_empty() { expected.is_empty() || *expected == INTERFACE } else { !expected.is_empty() && expected.split('|').any(|cause| said.contains(cause)) };
+            if !fine {
+                problems.push(format!("{name} : attendu « {expected} », reçu « {said} »"));
+            }
         }
     }
 

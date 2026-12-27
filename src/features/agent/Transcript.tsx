@@ -67,7 +67,7 @@ import { conversationFileActions } from "./transcript/fileActions";
 import { MeetingCards } from "./transcript/MeetingCards";
 import { PageCaptures } from "./transcript/PageCaptures";
 import { type ConversationResources, ConversationResourcesContext } from "./transcript/resources";
-import { producedFiles, producedImages, uniqueFiles } from "./transcript/turnFiles";
+import { producedFiles, producedImages } from "./transcript/turnFiles";
 import { sendUserMessage, sendUserWords } from "./userWords";
 
 /*

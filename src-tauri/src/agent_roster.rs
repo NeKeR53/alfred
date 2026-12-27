@@ -784,7 +784,7 @@ pub fn propose(state: &AppState, conversation: &str, args: &Value) -> AppResult<
     let name_of = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
     let mut lines = change_lines(previous, (&definition, &instructions), &name_of);
     lines.extend(folders.iter().flat_map(|folders| folders.lines.clone()));
-    lines.extend(memory.map(|noted| crate::i18n::fr(if noted { "Ses notes entrent dans la mémoire" } else { "Ses notes n’entrent plus dans la mémoire" })));
+    lines.extend(memory.map(|noted| crate::i18n::fr(if noted { "Ses notes entrent dans la mémoire" } else { "Ses notes n’entrent plus dans la mémoire" }).to_string()));
     let before = undo::snapshot(state, &definition.id)?;
     write_files(&space, &definition, &instructions)?;
     {
@@ -831,6 +831,7 @@ pub fn propose(state: &AppState, conversation: &str, args: &Value) -> AppResult<
 }
 
 /// Retire une fiche : elle part à la corbeille, ses automatisations en pause (`agent_trash.rs`).
+#[cfg(test)]
 pub fn remove(state: &AppState, id: &str) -> AppResult<Value> {
     trash::retire(state, id, None)
 }

@@ -153,6 +153,8 @@ export class FakeBackend {
   readonly conversations = new Map<string, Json>();
   /** Fiches d’agents de l’espace (`agent_roster.rs`), sans Alfred ni Builder ; `rosterHang` laisse la liste sans réponse. */
   roster: Json[] = [];
+  /** Agents retirés, à rendre (`agent_trash.rs`). */
+  removedAgents: Json[] = [];
   rosterHang = false;
   /** Conversations des questions `ask_user` en attente (`pill.state`) ; `pillHang` laisse la vue sans réponse. */
   pillWaiting: string[] = [];
@@ -1042,7 +1044,17 @@ export class FakeBackend {
       return { id };
     },
     "roster.remove": (args) => {
-      this.roster = this.roster.filter((agent) => (agent as { id: string }).id !== args.id);
+      const its = (agent: Json) => (agent as { id: string }).id === args.id;
+      this.removedAgents = [...this.roster.filter(its), ...this.removedAgents];
+      this.roster = this.roster.filter((agent) => !its(agent));
+      this.emit("roster:changed", null);
+      return { id: args.id, paused: [] };
+    },
+    "roster.restore": (args) => {
+      const back = this.removedAgents.find((agent) => (agent as { id: string }).id === args.id);
+      if (!back) throw new Error("Rien à restaurer.");
+      this.removedAgents = this.removedAgents.filter((agent) => agent !== back);
+      this.roster = [...this.roster, back];
       this.emit("roster:changed", null);
       return { id: args.id };
     },

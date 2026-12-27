@@ -78,18 +78,18 @@ pub fn dependencies(state: &AppState, space: &Space, agent: &str, card: &[String
 }
 
 /// Passe les automatisations `ids` au repreneur (scripts renommés selon `renames`), ou les met en pause sans lui.
-pub fn hand_over(state: &AppState, space: &Space, agent: &str, heir: Option<&str>, ids: &[String], renames: &HashMap<String, String>) -> AppResult<Vec<Moved>> {
+/// `depending` se lit avant que la fiche parte : après, l’agent n’est plus connu et n’aurait plus d’automatisation à lui.
+pub fn hand_over(state: &AppState, space: &Space, heir: Option<&str>, depending: &[Dependency], renames: &HashMap<String, String>) -> AppResult<Vec<Moved>> {
     let key = space_key(space);
-    let owners = supervision::trigger_owners(state);
     let mut moved = Vec::new();
     {
         let db = lock_db(state)?;
-        for id in ids {
-            let Some(mut automation) = load(&db, &key, id)? else { continue };
+        for item in depending {
+            let Some(mut automation) = load(&db, &key, &item.id)? else { continue };
             let before = row(&automation);
             match heir {
                 Some(heir) => {
-                    if supervision::owner_of(&automation, &owners) == agent {
+                    if item.because.contains(&"owner") {
                         automation.owner = Some(heir.to_string());
                     }
                     let rename = |reference: &mut String| {
