@@ -4,14 +4,6 @@ import { useEffect, useState } from "react";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/native");
-vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  })) as unknown as typeof window.matchMedia;
-});
 
 import { en } from "../../i18n/locales/en";
 import { invoke, onNativeEvent } from "../../lib/native";

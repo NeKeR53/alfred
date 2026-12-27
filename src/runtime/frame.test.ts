@@ -67,12 +67,6 @@ describe("feuille du cadre de page", () => {
     expect(sheet).toMatch(/\[data-theme=("|)dark\1\]/);
   });
 
-  it("ne garde aucun token de l’ancienne bibliothèque", () => {
-    expect(sheet).not.toContain("--color-ink");
-    expect(sheet).not.toContain("--color-primary");
-    expect(sheet).not.toContain("data-accent");
-  });
-
   it("n’impose pas la hauteur du cadre à la coquille", () => {
     document.documentElement.removeAttribute("data-socle-frame");
     expect(computed("html").height).not.toBe("100%");

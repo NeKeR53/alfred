@@ -1,9 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
-
-vi.hoisted(() => {
-  // jsdom n’a pas `matchMedia`, que le magasin de la coque lit à sa création.
-  window.matchMedia ??= ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia;
-});
+import { describe, expect, it } from "vitest";
 
 import type { ConversationRuntime } from "./model";
 import { conversationState } from "./summary";

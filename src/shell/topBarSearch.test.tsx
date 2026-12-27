@@ -1,14 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  })) as unknown as typeof window.matchMedia;
-});
-
 vi.mock("../lib/native", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/native")>()),
   invoke: vi.fn().mockResolvedValue(null),

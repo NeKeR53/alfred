@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.hoisted(() => {
-  // jsdom n’a pas `matchMedia`, que le magasin de la coque lit à sa création.
-  window.matchMedia ??= ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia;
-});
 vi.mock("../../lib/native", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/native")>()),
   invoke: vi.fn(async () => null),

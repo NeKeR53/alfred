@@ -21,12 +21,6 @@ import {
 import { useAgents } from "./store";
 
 const native = vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  })) as unknown as typeof window.matchMedia;
   return { invoke: vi.fn() };
 });
 vi.mock("../../lib/native", async (importOriginal) => ({

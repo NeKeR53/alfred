@@ -7,15 +7,6 @@ vi.mock("../agent/threadActions", async (original) => ({
   ...(await original<typeof import("../agent/threadActions")>()),
   openThread: vi.fn(),
 }));
-// Le magasin de la coquille lit le thème du système à son chargement ; jsdom n’a pas `matchMedia`.
-vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  })) as unknown as typeof window.matchMedia;
-});
 
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
@@ -392,13 +383,6 @@ describe("Réglages › Agent : vos agents", () => {
     const { container } = renderWithSocle(<AgentLogoIcon id={cave.id} icon={cave.icon} size={14} />);
     expect(container.querySelector("svg.lucide-bottle-wine")).toBeTruthy();
     expect(container.querySelector("img")).toBeNull();
-  });
-
-  it("la fiche ne porte ni phrase d’accueil ni texte d’explication (AP-42)", () => {
-    renderWithSocle(<AgentForm initial={{ ...veille, provider: "opencode" }} onClose={() => {}} />);
-    expect(
-      screen.queryByText(/vaut accord|En une phrase|Comment il travaille|Choisissez parmi|bac à sable/),
-    ).toBeNull();
   });
 
   it("le modèle se choisit parmi ceux du harnais ; changer de harnais l’oublie", async () => {

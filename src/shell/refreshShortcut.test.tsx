@@ -2,15 +2,6 @@ import { act, render, renderHook, screen, waitFor } from "@testing-library/react
 import { ActionBar, SocleProvider } from "socle-ui";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  })) as unknown as typeof window.matchMedia;
-});
-
 import { declareTopBarActions, refreshPage, useAsync } from "../sdk";
 import { pressRefresh } from "../sdk/refreshKey";
 import { bindRefreshShortcut, registerRefreshTarget } from "./refreshShortcut";

@@ -7,8 +7,6 @@ import type { UserMessage } from "./model";
 import { useAgents } from "./store";
 
 const native = vi.hoisted(() => {
-  // jsdom n’a pas `matchMedia`, que le magasin de la coque lit à sa création.
-  window.matchMedia ??= ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia;
   return { listeners: new Map<string, (payload: unknown) => void>() };
 });
 vi.mock("../../lib/native", async (importOriginal) => ({

@@ -3,15 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/native");
-// Le magasin de la coquille lit le thème du système à son chargement ; jsdom n’a pas `matchMedia`.
-vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  })) as unknown as typeof window.matchMedia;
-});
 
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { Commit, Snapshot } from "../../lib/types";

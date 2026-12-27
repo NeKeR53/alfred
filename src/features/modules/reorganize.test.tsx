@@ -10,15 +10,6 @@ import { useModulePage } from "./page/ModuleSettings";
 import type { SplitPlan } from "./reorganize";
 import { resetModules, useModules } from "./store";
 
-vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  })) as unknown as typeof window.matchMedia;
-});
-
 vi.mock("../../lib/native", () => ({
   invoke: vi.fn(),
   onNativeEvent: vi.fn(() => () => undefined),

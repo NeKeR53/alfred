@@ -20,14 +20,6 @@ import { pageNeeds, SetupGate } from "./SetupGate";
  * Parcours de configuration d’un module, par l’écran réel des Réglages → Modules, contre un faux backend qui
  * calcule l’état des étapes comme `src-tauri/src/setup.rs`.
  */
-vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => undefined,
-    removeEventListener: () => undefined,
-  })) as unknown as typeof window.matchMedia;
-});
 
 HTMLDialogElement.prototype.showModal = function () {
   this.open = true;

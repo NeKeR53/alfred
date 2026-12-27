@@ -4,8 +4,6 @@ import { describe, expect, it, vi } from "vitest";
 import { describePage } from "../runtime/describePage";
 import type { FrameMessage } from "../sdk/protocol";
 
-window.matchMedia ??= ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia;
-
 /**
  * Cadre simulé : il s’inscrit comme le vrai PageFrame, se déclare prêt et répond à `describe` avec la description
  * d’un document de test, comme le fait l’hôte d’une page, et à `review` avec des mesures démesurées.

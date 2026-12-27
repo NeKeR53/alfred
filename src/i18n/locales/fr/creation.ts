@@ -1,6 +1,4 @@
 /** Page Création : les modules faits ici, et la page de création d’un module. */
-const plural = (count: number, one: string, many: string) => (count > 1 ? many : one);
-
 export const creation = {
   list: {
     title: "Modules développés ici",

@@ -19,8 +19,6 @@ vi.mock("../lib/native", async (original) => ({
   }),
 }));
 
-window.matchMedia ??= ((query: string) => ({ matches: false, media: query })) as unknown as typeof window.matchMedia;
-
 const { answerThemeRequest, checkTheme } = await import("./agentThemes");
 const { useAppearanceStore } = await import("./appearance");
 const { SOCLE_THEMES, serializeTheme, themeEditorIssues } = await import("socle-ui");

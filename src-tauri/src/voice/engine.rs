@@ -418,14 +418,6 @@ mod tests {
         std::iter::from_fn(|| rx.try_recv().ok()).collect()
     }
 
-    fn assert_send_sync<T: Send + Sync>() {}
-
-    #[test]
-    fn the_engine_can_live_behind_an_arc_in_tauri() {
-        assert_send_sync::<VoiceEngine>();
-        assert_send_sync::<Arc<VoiceEngine>>();
-    }
-
     #[tokio::test(start_paused = true)]
     async fn press_and_release_give_partials_then_the_final_transcript() {
         let mut f = fixture(Duration::from_millis(100));

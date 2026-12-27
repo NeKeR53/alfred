@@ -31,14 +31,6 @@ vi.mock("../../lib/native", () => ({
       );
   },
 }));
-vi.hoisted(() => {
-  window.matchMedia ??= ((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  })) as unknown as typeof window.matchMedia;
-});
 
 import { invoke, notifySystem, openExternal } from "../../lib/native";
 import { forgetLastKnown } from "../../shell/lastKnown";
