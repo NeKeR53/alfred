@@ -4144,6 +4144,7 @@ notif, ça ouvre Alfred alors que j’ai pas envie. » Le contenu s’ouvre seul
 100. AP-145 : une carte seulement quand il doit agir ; la voix dit une phrase écrite.
 101. AP-149 : la grande fenêtre ne s’ouvre que si on la demande.
 102. AP-151 : un suivi en arrière-plan rend toujours son retour.
+103. AP-152 : un choix de question n’est jamais coupé.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -4392,3 +4393,12 @@ n’ouvrait pas de tour, alors que Claude Code répondait ; une session fermée 
 - **Essayé** : vrai `codex app-server` et vrai `opencode` avec un faux modèle ; copie isolée (macOS, build debug) avec un faux
   `claude` : délai de repos, session tuée, Alfred quitté puis tué, « Arrêter ». `claude` 2.1.358 relevé avec une fausse API.
 - **Non vérifié** : un vrai modèle, la vraie application, un changement d’espace à l’écran, Windows.
+
+### AP-152. Un choix de question n’est jamais coupé
+
+Constat (2026-12-27) : « Fusionner et pousser » et « Fusionner seulement » étaient coupés dans la carte, donc semblables.
+Corrigé dans socle-ui 9.19.1 (D-887), sans code dans Alfred : dans la carte, au centre et dans la grande vue, les choix
+passent à la ligne ; un choix plus large que la carte passe sur deux lignes, dans son bouton. Les stories
+`PileReponsesEntieres`, `ReponsesEntieres` et `AJugerReponsesEntieres` échouent si un libellé est coupé.
+
+- **Non vérifié** : la vraie application, WebKit, Windows.
