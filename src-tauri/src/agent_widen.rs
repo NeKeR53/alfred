@@ -3,25 +3,24 @@
 //! Alfred choisit un agent par ce que ses skills savent faire, pas par son nom. Quand la mission est trop étroite (« Mails »,
 //! dont le skill lit aussi l’agenda), il l’élargit et renomme la fiche au lieu de créer un doublon. Seuls le nom, la mission
 //! et l’icône changent : identifiant, fil, mémoire, automatisations, skills, capacités, dossiers, accords et consignes
-//! restent. Aucun droit n’est donné, donc aucune carte ; le dernier changement s’annule.
+//! restent. Aucun droit n’est donné, donc aucune carte. `undo` annule la dernière modification de la fiche, quelle
+//! qu’elle soit (`agent_undo.rs`).
 //!
 //! Pendant une demande comme pendant une mission confiée (garde-fou retiré le 2026-12-22, `docs/garde-fous.md`), sauf
 //! en « Accord à chaque action ».
 
-use rusqlite::{params, OptionalExtension};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 
 use super::{
-    built_in, checked_mission, checked_name, icon_names, lock_db, set_approval, space_key, usable, write_files,
+    built_in, checked_mission, checked_name, icon_names, lock_db, set_approval, undo, usable, write_files,
     fingerprint, all, Definition, ALFRED, CHANGED,
 };
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::Space;
 use crate::state::AppState;
 
 /// Ce qu’un élargissement change, et rien d’autre.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 struct Face {
     name: String,
     mission: String,
@@ -40,27 +39,19 @@ impl Face {
     }
 }
 
-const TABLE: &str = "CREATE TABLE IF NOT EXISTS agent_widened (
-    space TEXT NOT NULL, id TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL, PRIMARY KEY (space, id));";
-
-/// La fiche est retirée : un agent du même nom, créé plus tard, ne reprend pas son ancien visage.
-pub(super) fn forget(db: &rusqlite::Connection, space: &Space, id: &str) -> AppResult<()> {
-    db.execute_batch(TABLE)?;
-    db.execute("DELETE FROM agent_widened WHERE space = ?1 AND id = ?2", params![space_key(space), id])?;
-    Ok(())
-}
-
-/// `widen_agent` : élargit, renomme, ou annule le dernier changement (`undo`).
+/// `widen_agent` : élargit ou renomme ; `undo` annule la dernière modification de la fiche.
 pub fn widen(state: &AppState, _conversation: &str, args: &Value) -> AppResult<Value> {
     let id: String = arg(args, "id")?;
     if built_in(&id).is_some() {
         return Err(AppError::new("Alfred et Builder sont fournis d’office : leur fiche ne se modifie pas."));
     }
+    if opt_arg::<bool>(args, "undo")?.unwrap_or(false) {
+        return undo::undo(state, &id);
+    }
     let agent = usable(state, &id)?;
     let space = state.space()?;
     let now = Face::of(&agent.definition);
-    let undo = opt_arg::<bool>(args, "undo")?.unwrap_or(false);
-    let next = if undo { previous(state, &space, &id, &now)? } else { asked(&agent.definition, args)? };
+    let next = asked(&agent.definition, args)?;
     if next == now {
         return Ok(json!({ "id": id, "status": "unchanged", "next": "Rien à changer dans la fiche : confie la mission." }));
     }
@@ -72,20 +63,13 @@ pub fn widen(state: &AppState, _conversation: &str, args: &Value) -> AppResult<V
     next.put(&mut definition);
     // Relues du disque avec leur dernier saut de ligne, que l’écriture remet.
     let instructions = agent.instructions.trim_end();
+    let before = undo::snapshot(state, &id)?;
     {
         let db = lock_db(state)?;
         write_files(&space, &definition, instructions)?;
         set_approval(&db, &space, &id, Some(&fingerprint(&definition, instructions)), &agent.created_by)?;
-        if undo {
-            forget(&db, &space, &id)?;
-        } else {
-            db.execute_batch(TABLE)?;
-            db.execute(
-                "INSERT OR REPLACE INTO agent_widened (space, id, before, after) VALUES (?1, ?2, ?3, ?4)",
-                params![space_key(&space), id, serde_json::to_string(&now)?, serde_json::to_string(&next)?],
-            )?;
-        }
     }
+    undo::record(state, &id, before)?;
     let title = if now.name == next.name {
         crate::i18n::fr(format!("Mission de « {} » changée", next.name))
     } else {
@@ -96,14 +80,10 @@ pub fn widen(state: &AppState, _conversation: &str, args: &Value) -> AppResult<V
     state.emit("agent:notice", json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("Ses droits, son fil et ses automatisations ne changent pas.") }));
     Ok(json!({
         "id": id,
-        "status": if undo { "undone" } else { "widened" },
+        "status": "widened",
         "name": next.name,
         "mission": next.mission,
-        "next": if undo {
-            format!("L’agent a retrouvé son nom et sa mission : « {} ». Dis-le en une phrase.", next.name)
-        } else {
-            format!("Confie maintenant la demande : `alfred send_to_agent --agent {id} \"mission complète\"`. Dans ta réponse, dis ce changement en une phrase, et qu’il s’annule sur demande (`alfred widen_agent --id {id} --undo`).")
-        },
+        "next": format!("Confie maintenant la demande : `alfred send_to_agent --agent {id} \"mission complète\"`. Dans ta réponse, dis ce changement en une phrase, et qu’il s’annule sur demande (`alfred widen_agent --id {id} --undo`)."),
     }))
 }
 
@@ -122,22 +102,6 @@ fn asked(definition: &Definition, args: &Value) -> AppResult<Face> {
         icon = (named.icon() == "bot").then(|| definition.icon().to_string()).filter(|before| before != "bot");
     }
     Ok(Face { name, mission, icon })
-}
-
-/// Le visage d’avant, si la fiche n’a pas changé depuis l’élargissement.
-fn previous(state: &AppState, space: &Space, id: &str, now: &Face) -> AppResult<Face> {
-    let db = lock_db(state)?;
-    db.execute_batch(TABLE)?;
-    let kept: Option<(String, String)> = db
-        .query_row("SELECT before, after FROM agent_widened WHERE space = ?1 AND id = ?2", params![space_key(space), id], |row| Ok((row.get(0)?, row.get(1)?)))
-        .optional()?;
-    let Some((before, after)) = kept else {
-        return Err(AppError::new("Aucun élargissement à annuler pour cet agent."));
-    };
-    if serde_json::from_str::<Face>(&after)? != *now {
-        return Err(AppError::new("La fiche a changé depuis cet élargissement : elle se corrige dans Réglages › Agents."));
-    }
-    Ok(serde_json::from_str(&before)?)
 }
 
 #[cfg(test)]

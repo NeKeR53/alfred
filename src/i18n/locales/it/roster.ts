@@ -14,9 +14,12 @@ export const roster = {
     remove: "Rimuovi",
     removed: (name: string) => `${name} è stato rimosso`,
     notRemoved: "Impossibile rimuovere l’agente",
+    undo: "Annulla",
+    paused: (count: number) => (count > 1 ? `${count} automazioni in pausa` : "1 automazione in pausa"),
+    notRestored: "Impossibile ripristinare l’agente",
     removeTitle: (name: string) => `Rimuovere ${name}?`,
     removeMessage:
-      "La sua scheda e le sue istruzioni vengono tolte dallo spazio. Il suo quaderno resta, e le sue conversazioni passano sotto Alfred.",
+      "La sua scheda e il suo quaderno vanno nel cestino per 30 giorni. Le sue automazioni vengono messe in pausa, e le sue conversazioni passano sotto Alfred.",
   },
   /** « Nouvel agent » (AP-105) : la création par la conversation. */
   start: {

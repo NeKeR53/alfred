@@ -1682,6 +1682,13 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         if name == "set_agent_icon" {
             return crate::agent_roster::look::set_agent_icon(state, args, true).await;
         }
+        // Retirer ou rendre un agent (AP-165) : le travail en cours s’arrête d’abord.
+        if name == "remove_agent" {
+            return crate::agent_roster::trash::remove_agent(state, conversation, args).await;
+        }
+        if name == "restore_agent" {
+            return crate::agent_roster::trash::restore_agent(state, args).await;
+        }
         if let Some(result) = crate::agent_roster::call(state, conversation, name, args) {
             return result;
         }

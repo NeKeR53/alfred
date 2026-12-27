@@ -131,6 +131,10 @@ fn trials(outside: &Path) -> Vec<(&'static str, Value, &'static str)> {
         ("activity_start", json!({ "label": "Je range", "kind": "working" }), ""),
         ("activity_update", json!({ "activity": "absente" }), "Aucune activité"),
         ("activity_end", json!({ "activity": "absente" }), "Aucune activité"),
+        // En dernier : « autre » s’en va puis revient (AP-165).
+        ("remove_agent", json!({ "agent": "autre", "check": true }), ""),
+        ("remove_agent", json!({ "agent": "autre" }), ""),
+        ("restore_agent", json!({ "agent": "autre" }), ""),
     ]
 }
 

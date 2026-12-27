@@ -4065,6 +4065,26 @@ information. Aucun chemin ne retirait la question, et aucun outil ne le permetta
   d’une demande née dans la pastille est déjà une carte : la fenêtre n’envoie plus de notification du système en double. Elle
   en envoie encore une quand la pastille ne porte pas la question.
 
+### AP-165. Alfred crée, modifie et supprime les agents
+
+« Faut que tu puisses modifier, supprimer, mettre à jour, créer. » (27/12). « Pourquoi l’agent Telegramme n’est toujours pas
+supprimé ? » : aucun outil ne retirait un agent.
+
+- **Modifier.** `propose_agent --id <id>` change les seuls champs donnés, couleur (`hue`) et mémoire (`memory`) comprises.
+  Règles : `agent_rules`. Image et logo : `set_agent_icon`.
+- **Annuler** (`agent_undo.rs`). Un seul mécanisme : toute écriture d’une fiche (outils, `request_folder`, Réglages) garde la
+  fiche d’avant, et `widen_agent --id <id> --undo` la rend entière, image, dossiers et mémoire compris. Un seul niveau.
+- **Retirer** (`agent_trash.rs`). `remove_agent --agent <id> --check` rend ce qui dépend de lui sans rien changer. Sans
+  `--check`, le travail en cours s’arrête et la fiche part. `--heir <id>` : automatisations et scripts continuent chez le
+  repreneur, qui reçoit les skills, modules et dossiers qui lui manquent, et les notes du carnet. Un script qui lance encore
+  l’ancien nom arrive chez lui. Sans repreneur : automatisations en pause, jamais effacées. Aucun refus : seules erreurs,
+  agent ou repreneur inconnu, Alfred et Builder sans fiche.
+- **Rendre.** 30 jours dans `trash/agents/` des données d’Alfred, `restore_agent --agent <id>`. Réglages › Agents passe par
+  le même chemin, avec « Annuler ».
+- **Secrets.** Les clés restent dans le coffre. La réponse nomme les skills à qui des clés sont reliées, rien d’autre.
+- **Consignes, pas contrôles.** À la demande de l’utilisateur seulement. S’il a nommé l’agent et dit « supprime », pas de
+  seconde question. Un agent n’étend pas ses propres accès.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.

@@ -47,11 +47,25 @@ export function useRosterRubric(): { actions: Action[]; section: SettingsSection
   const t = useT();
   const s = t.roster.settings;
 
+  const restore = async (agent: RosterAgent) => {
+    try {
+      await invoke("roster.restore", { id: agent.id });
+    } catch (failure) {
+      notify({ title: s.notRestored, description: errorMessage(failure), tone: "error" });
+    }
+  };
+
   const remove = async (agent: RosterAgent) => {
     try {
-      await invoke("roster.remove", { id: agent.id });
+      const report = await invoke<{ paused?: string[] } | null>("roster.remove", { id: agent.id });
       setEditing(undefined);
-      notify({ title: s.removed(agent.name), tone: "success" });
+      const paused = report?.paused?.length ?? 0;
+      notify({
+        title: s.removed(agent.name),
+        ...(paused ? { description: s.paused(paused) } : {}),
+        tone: "success",
+        action: { label: s.undo, run: () => void restore(agent) },
+      });
     } catch (failure) {
       notify({ title: s.notRemoved, description: errorMessage(failure), tone: "error" });
     }

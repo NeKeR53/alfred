@@ -1649,6 +1649,17 @@ fn stop_one(db: &Connection, coordinator: &str, id: &str) -> AppResult<Option<Ve
     Ok(Some(settle_dependents(db, coordinator)?))
 }
 
+/// Tâches en cours que mène `agent` (AP-165) : coordinatrice, identifiant, titre.
+pub(crate) fn working_for(state: &AppState, agent: &str) -> AppResult<Vec<(String, String, String)>> {
+    let db = open(&state.space()?)?;
+    let mut statement = db.prepare("SELECT coordinator, id, key, status FROM _alfred_agent_tasks WHERE agent = ?1 ORDER BY created_at")?;
+    let rows = statement.query_map([agent], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?))
+    })?;
+    let rows = rows.collect::<Result<Vec<_>, _>>()?;
+    Ok(rows.into_iter().filter(|row| WORKING.contains(&row.3.as_str())).map(|row| (row.0, row.1, row.2)).collect())
+}
+
 pub fn stop_task(state: &AppState, coordinator: &str, id: &str) -> AppResult<Value> {
     let db = open(&state.space()?)?;
     owned_task(state, &db, coordinator, id)?;

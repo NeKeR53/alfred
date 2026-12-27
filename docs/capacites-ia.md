@@ -354,6 +354,9 @@ Hors module, la capacité se résout sans module : `ocr::reader_any` (service ch
 `vision::describer_any` (moteur réglé pour Alfred). Un agent à fiche n’a que les capacités cochées sur sa fiche ; le
 guide de l’agent est `alfred guide capacites` (`docs/espace/marches/capacites.md`).
 
+Les fiches se gèrent avec les mêmes outils pour Claude Code, Codex et OpenCode : `propose_agent` (créer, modifier),
+`widen_agent --undo` (annuler), `remove_agent` et `restore_agent` (AP-165, `docs/agents-et-pastille.md`).
+
 ## Commandes
 
 | Commande | Rôle |
