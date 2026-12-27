@@ -66,7 +66,7 @@ function tileOf(item: Tracked, { agents, sections }: JobContext): { icon: ReactN
   const id = item.automation?.owner ?? ALFRED_AGENT;
   const agent = agents.find((known) => known.id === id);
   return {
-    icon: <AgentLogoIcon id={id} icon={agent?.icon} iconUrl={agent?.iconUrl} size={16} />,
+    icon: <AgentLogoIcon id={id} icon={agent?.icon} iconUrl={agent?.iconUrl} glyph={agent?.glyph} size={16} />,
     ...(agent?.hue ? { hue: agent.hue } : {}),
     isAgent: true,
   };

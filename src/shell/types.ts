@@ -1,5 +1,6 @@
 import type { ReactNode, RefObject } from "react";
 import type { Action, Hue, SettingsMainSwitch, SettingsSearchEntry, SettingsSection } from "socle-ui";
+import type { AgentDrawing } from "../features/roster/agentDrawing";
 import type { ResolvedPage } from "../lib/types";
 
 /** Affiche une conversation d’agent dans le panneau de droite ; `close` rend la place au panneau de la page. */
@@ -83,6 +84,8 @@ export interface AgentEntry {
   icon?: string;
   /** Son logo ou son image (D-722), en adresse `data:`. */
   iconUrl?: string;
+  /** Le dessin de son icône (AP-164). */
+  glyph?: AgentDrawing;
   /** Sa couleur (D-722) ; absente : celle des agents. */
   hue?: Hue;
   /** Questions de ses conversations qui attendent l’utilisateur (`ask_user`). */

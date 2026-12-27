@@ -224,7 +224,11 @@ export function useMemoryRubric(): RubricView {
     return {
       id: source.id,
       label: agent?.name ?? source.name,
-      icon: agent ? <AgentLogoIcon id={id} icon={agent.icon} iconUrl={agent.iconUrl} size={16} /> : listIcon(Bot),
+      icon: agent ? (
+        <AgentLogoIcon id={id} icon={agent.icon} iconUrl={agent.iconUrl} glyph={agent.glyph} size={16} />
+      ) : (
+        listIcon(Bot)
+      ),
       ...(agent?.hue ? { hue: agent.hue } : {}),
       isAgent: true,
     };

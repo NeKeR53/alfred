@@ -3,9 +3,11 @@
  * l’utilisateur. Le cœur tient la liste (`src-tauri/src/pill/activities.rs`) et fait tourner l’icône ; la pastille dit ce
  * qui avance au survol et dans la ligne des agents (`pill.activities.state`, événement `pill:activities`).
  */
+
 import type { Hue } from "socle-ui";
 import { create } from "zustand";
 import { invoke, onNativeEvent } from "../../lib/native";
+import { type AgentDrawing, withDrawing } from "../roster/agentDrawing";
 
 export interface PillActivity {
   id: string;
@@ -45,6 +47,8 @@ export interface PillCard {
   icon?: string | null;
   /** Son logo ou son image (D-722), en adresse `data:` (`roster.list`). */
   iconUrl?: string | null;
+  /** Le dessin de son icône (AP-164). */
+  glyph?: AgentDrawing | null;
   /** Sa couleur (D-722), une teinte d’identité de socle-ui. */
   hue?: Hue | null;
   /** Automatisations en échec que l’utilisateur n’a pas encore vues (`roster.list`, A-32). */
@@ -101,7 +105,8 @@ export const useActivities = create<ActivitiesStore>((set) => ({
     const readRoster = () =>
       void invoke<{ agents?: (PillCard & { available?: boolean })[] } | null>("roster.list").then(
         (list) => {
-          if (Array.isArray(list?.agents)) set({ roster: list.agents.filter((agent) => agent.available !== false) });
+          if (Array.isArray(list?.agents))
+            set({ roster: list.agents.filter((agent) => agent.available !== false).map(withDrawing) });
         },
         (error: unknown) => console.warn("Agents non lus par la pastille :", error),
       );

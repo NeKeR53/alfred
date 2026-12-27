@@ -6,7 +6,9 @@
  * la liste des agents (`roster.list`) la met à jour. Lente, en panne ou incomplète, elle ne retient rien et n’efface pas
  * cette icône.
  */
+
 import type { Hue } from "socle-ui";
+import type { AgentDrawing } from "../roster/agentDrawing";
 import { ALFRED_AGENT } from "../roster/ids";
 import type { ActivitiesView, PillActivity, PillCard, PillTask } from "./activities";
 
@@ -27,6 +29,8 @@ export interface PillAgent {
   icon?: string | null;
   /** Son logo (D-722), en adresse `data:`. */
   iconUrl?: string | null;
+  /** Le dessin de son icône (AP-164). */
+  glyph?: AgentDrawing | null;
   /** Sa couleur (D-722). */
   hue?: Hue | null;
   /** Son travail a échoué, et l’utilisateur ne l’a pas encore vu : anneau rouge (AP-65). */
@@ -85,6 +89,7 @@ export function teamOf(view: ActivitiesView, roster: readonly PillCard[], alfred
       name,
       icon: known?.icon ?? icon ?? null,
       ...(known?.iconUrl ? { iconUrl: known.iconUrl } : {}),
+      ...(known?.glyph ? { glyph: known.glyph } : {}),
       ...(known?.hue ? { hue: known.hue } : {}),
       ...(known?.alerts ? { failed: true } : {}),
       tasks,

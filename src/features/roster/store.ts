@@ -7,11 +7,13 @@
  * d’abord) ; la réponse ajoute les fiches de l’espace. Une panne garde la dernière liste lue et se dit dans les
  * Réglages, jamais comme une liste vide.
  */
+
 import type { Hue } from "socle-ui";
 import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 import { createDomainStore } from "../../shell/domainStore";
 import type { Autonomy, Provider } from "../agent/harness";
+import { type AgentDrawing, withDrawing } from "./agentDrawing";
 import { ALFRED_AGENT, BUILDER_AGENT } from "./ids";
 
 export { ALFRED_AGENT, BUILDER_AGENT };
@@ -27,6 +29,8 @@ export interface RosterAgent {
   icon?: string | null;
   /** Son logo ou son image (D-722), en adresse `data:` ; absente : l’icône `icon`. */
   iconUrl?: string | null;
+  /** Le dessin de son image d’une seule couleur (AP-164), qui la remplace : le magasin retire alors `iconUrl`. */
+  glyph?: AgentDrawing | null;
   /** Sa couleur (D-722), une teinte d’identité de socle-ui ; absente : celle de l’app. */
   hue?: Hue | null;
   instructions: string;
@@ -91,7 +95,7 @@ export const rosterStore = createDomainStore<RosterList>({
   name: "agents",
   read: async () => {
     const list = await invoke<RosterList | null>("roster.list");
-    return { agents: list?.agents ?? builtInAgents(), creator: Boolean(list?.creator) };
+    return { agents: list?.agents.map(withDrawing) ?? builtInAgents(), creator: Boolean(list?.creator) };
   },
   events: ["roster:changed", "space:changed"],
 });

@@ -484,7 +484,7 @@ export function useSpaceSkillsView(): RubricView {
       .map((agent) => ({
         id: `agent:${agent.id}`,
         label: agent.name,
-        icon: <AgentLogoIcon id={agent.id} icon={agent.icon} iconUrl={agent.iconUrl} size={14} />,
+        icon: <AgentLogoIcon id={agent.id} icon={agent.icon} iconUrl={agent.iconUrl} glyph={agent.glyph} size={14} />,
         ...(agent.hue ? { hue: agent.hue } : {}),
         isAgent: true,
       })),

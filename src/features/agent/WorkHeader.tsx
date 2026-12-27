@@ -12,7 +12,8 @@ import { useSeconds } from "./panel/TasksSection";
 export function useWorkAgent(conversation: Conversation | undefined) {
   const id = conversation?.agent ?? ALFRED_AGENT;
   const agents = knownAgents(rosterStore.useStore((state) => state.data));
-  return { id, name: agentName(id, agents), icon: agents.find((agent) => agent.id === id)?.icon };
+  const card = agents.find((agent) => agent.id === id);
+  return { id, name: agentName(id, agents), icon: card?.icon, glyph: card?.glyph };
 }
 
 export function WorkTitle({ conversation, task }: { conversation: Conversation; task: AgentTask }) {
@@ -23,7 +24,7 @@ export function WorkTitle({ conversation, task }: { conversation: Conversation; 
       <Button
         variant="subtle"
         size="sm"
-        icon={<AgentIcon id={agent.id} icon={agent.icon} size={16} />}
+        icon={<AgentIcon id={agent.id} icon={agent.icon} glyph={agent.glyph} size={16} />}
         aria-label={t.agent.tasks.back(agent.name)}
         onPress={closeWork}
       >

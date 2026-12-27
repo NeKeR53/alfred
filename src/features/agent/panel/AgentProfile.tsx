@@ -439,7 +439,7 @@ function Profile({ agent }: { agent: OpenAgent }) {
   return (
     <ProfilePanel
       name={card.name}
-      icon={<AgentLogoIcon id={card.id} icon={card.icon} iconUrl={card.iconUrl} size={24} />}
+      icon={<AgentLogoIcon id={card.id} icon={card.icon} iconUrl={card.iconUrl} glyph={card.glyph} size={24} />}
       status={asked || state === "attention" ? p.states.waiting : working ? p.states.working : p.states.idle}
       {...(card.mission ? { description: card.mission } : {})}
       {...(hue ? { hue } : {})}
