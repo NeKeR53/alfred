@@ -83,6 +83,51 @@ describe("les cartes de la pastille", () => {
     expect(content?.show.body).not.toContain("Lancer cette commande ?");
   });
 
+  it("au centre, les lignes à choisir sont les réponses de la carte, dans le même ordre, et ne s’écrivent qu’une fois", () => {
+    const waiting = question({
+      items: [
+        { id: "1", title: "Publier", detail: "Tous les magasins" },
+        { id: "2", title: "Garder", status: { label: "Urgent", tone: "danger" } },
+      ],
+      actions: [{ id: "later", label: "Plus tard" }],
+    });
+    const ask = askOf(waiting);
+    expect(ask?.answers.map(({ id, label, detail }) => [id, label, detail])).toEqual([
+      ["1", "Publier", "Tous les magasins"],
+      ["2", "Garder", "Urgent"],
+      ["later", "Plus tard", undefined],
+    ]);
+    const card = cardOf({ card: "question", question: waiting }, drawn());
+    expect(card.items?.map(({ title }) => title)).toEqual(["Publier", "Garder"]);
+    expect(card.hasItemChoice).toBe(true);
+    const [content] = contentsOf(waiting);
+    expect(content?.show.body).not.toContain("Publier");
+  });
+
+  it("des choix sans détail sont des boutons, même quatre : socle-ui les liste s’ils ne tiennent pas", () => {
+    const choices = ["Oui", "Non", "Plus tard", "Jamais"].map((label) => ({ id: label, label }));
+    const card = cardOf(asked({ choices }), drawn());
+    expect(card.items).toEqual([]);
+    expect(card.answers?.map(({ label }) => label).slice(0, 4)).toEqual(["Oui", "Non", "Plus tard", "Jamais"]);
+    const explained = choices.map((choice) => ({ ...choice, description: "Pourquoi" }));
+    expect(cardOf(asked({ choices: explained }), drawn()).hasItemChoice).toBe(true);
+    expect(askOf(question({ choices: explained }))?.answers.map(({ detail }) => detail)).toEqual(
+      Array(4).fill("Pourquoi"),
+    );
+  });
+
+  it("« 1 contenu » ne s’écrit pas quand une ligne ou le début du texte le montre déjà", () => {
+    const show = { label: "Comparatif", body: "42 prix changés" };
+    const lined = cardOf(asked({ items: [{ id: "a", title: "Comparatif", show }] }), drawn());
+    expect([lined.toSee, lined.canOpen]).toEqual([undefined, true]);
+    const action = { label: "Envoyer", irreversible: false };
+    const mail = cardOf(asked({ items: [{ id: "m", title: "Mail", show: { ...show, action } }] }), drawn());
+    expect([mail.toSee, mail.canOpen]).toEqual([undefined, true]);
+    // Au-delà des lignes affichées, il se compte.
+    const four = ["a", "b", "c", "d"].map((id) => ({ id, title: id, show }));
+    expect(cardOf(asked({ items: four }), drawn()).toSee).toBe("4 contenus");
+  });
+
   it("une image à juger ne se montre pas sur la carte : une ligne dit ce qu’il y a à voir", () => {
     const items = ["a", "b"].map((id) => ({ id, title: id, show: { label: id, body: "", image: `/${id}.png` } }));
     const card = cardOf(asked({ items }), drawn());

@@ -896,7 +896,7 @@ pub fn tool() -> Value {
         // Une ligne de l’aide courte pour la pastille : `ask_user` et les activités (AP-10).
         "group": "pastille",
         "description": format!(
-            "Montre un contenu, ou pose à l’utilisateur une question courte, dans la pastille d’Alfred, près de l’heure, sans qu’il ouvre la fenêtre. Un contenu qu’il vient de demander à voir s’ouvre en grand (`opened: true`) ; sinon il est annoncé et il l’ouvre quand il veut. Une question s’affiche aussitôt devant lui : elle a toujours ses choix, ou finit par « ? ». Pas de question de politesse (« Autre chose ? », « Ça vous va ? ») : une réponse dont la dernière phrase finit par « ? » devient une question à laquelle il doit répondre. {} Le plus simple : un titre et du Markdown, rien d’autre à remplir, `alfred ask_user \"Bilan\" --show bilan.md`, avec un fichier comme `# Bilan`, `| Lot | Coût |`, `- [x] Fait`, `![Plan](plan.png)`. Le fichier évite les guillemets et les retours à la ligne abîmés par le terminal ; un script donne aussi son chemin (`show: \"/chemin/bilan.md\"`) ou le texte. `fields` sert seulement à un mail, un ticket ou un envoi. Le texte entier d’un mail dans un fichier : `--show @mail.txt`. Montrer n’attend rien : dans un script ou une automatisation, `await api.alfred.ask_user({{ question: \"<titre>\", show: {{ label, caption, body }} }})`, une liste de `show` pour plusieurs contenus ; le script continue, et une notification garde « Ouvrir ». Une question : la réponse arrive plus tard dans cette conversation, comme un message : termine ton tour juste après. En ligne de commande, les choix se répètent, sans JSON : `alfred ask_user \"Question ?\" --choices \"Oui\" --choices \"Non\"` ; avec `items`, `actions` ou `show`, écris l’objet dans un fichier et passe `--json @fichier`. Une question à la fois ; les suivantes attendent. Celle qui en remplace une autre le dit par `replaces`. Des éléments avec des choix : les choix deviennent des boutons, après les `actions`. Des éléments numérotés (`items`, {MAX_ITEMS} au plus : titre ≤ {MAX_TITLE}, détail ≤ {MAX_DETAIL}, étiquette d’état ≤ {MAX_LABEL}) ou des choix courts (`choices`, {MAX_CHOICES} au plus, ≤ {MAX_LABEL} caractères), et des boutons (`actions`, {MAX_ACTIONS} au plus, ≤ {MAX_LABEL} caractères, des verbes : « Lance le 1 », « Plus tard »). Question ≤ {MAX_QUESTION} caractères, sans répéter ton nom. Un texte trop long est refusé : reformule, ne coupe pas. Le détail d’un élément va dans `show` : un contenu montré en grand (« Montre-moi ») avec `label` (son titre), `fields` (pour un mail : « De », « À », « Cc », « Date », « Pièces jointes »), `caption` (une précision, facultative), `body`, `marks` (passages du corps repris de la mémoire, avec leur source), `sources`, et `action` (`label` « Envoyer », `irreversible`, `done` « Envoyé à Paul »). Pour montrer un mail, un ticket ou un document, même sans rien à valider, pose une question sans `actions`, avec un élément et son `show` par contenu : il se lit au centre de l’écran, sur fond flouté, sans bouton ; l’utilisateur dit ou écrit la suite. Un contenu par élément : un mail et ta réponse en sont deux. `together` les lit ensemble : une réponse à valider est au centre, le mail d’origine sur une ligne au-dessus ; sinon côte à côte (un mail et l’agenda ; 3 au plus). Un document entier (PDF, présentation, classeur, vidéo) : son chemin suffit, `--show rapport.pdf`, sans le découper en images ; ses diapositives se parcourent une à une. Présenter, raconter, expliquer un document ou une suite : lis-le d’abord, puis donne tes mots, `--say \"<page 1>\" --say \"<page 2>\"` (ou `say`, une liste, dans `show` ou à côté) ; la vue avance seule, Alfred les dit, et l’utilisateur l’arrête ou te pose une question au milieu. Une suite (des mails, des photos, des documents de tout type) : un élément par mail, photo ou fichier, {MAX_SHOWS} au plus, sans `together` ; des textes ont leur liste à gauche, des images et des fichiers se montrent un à un, et l’utilisateur dit « suivant », « le 4 », « celui de Paul ». L’utilisateur demande un contenu de plus : redonne aussi ceux qu’il regardait. Rien à demander : une phrase sans « ? ». Une maquette ou une capture se montre en grand par `show.image`, son chemin complet ; pour une maquette (`alfred mockup`), omets `action` : Alfred met « Valider », et l’accord permet `place_page`. `object` montre la chose en jeu, qui dépasse de la question, et choisit le geste joué au oui (le bouton `primary`, ou l’`action` du contenu) : `send` (une lettre : `caption` « À Claire Fournier », `body`), `change` (`caption`, `before`, `after` : « 14 200 € », « 12 400 € »), `place` (un rendez-vous : `caption` « Février », `days` 1 à {MAX_DAYS} cases « L 15 », `at` le rang de la case, `slot` « 9 h », `busy` les cases prises), `file` (ranger un document : `title`), `launch` (`caption`, `steps` {MAX_STEPS} au plus), `confirm` pour tout le reste (`caption`, `title`) ; `done` est ce qu’Alfred dit alors. Un envoi proposé par `show.action` a sa lettre sans `object`. Tout envoi ou changement chez un service (mail, ticket, message) se propose ainsi et attend l’accord : n’agis qu’après la réponse « Accord : … ». Prépare-le : `run`, dans l’`action` du contenu, un bouton ou un choix, dit la commande ou le script gardé qui le fait (`\"run\": {{\"command\": [\"gog\", \"gmail\", \"send\", \"--to\", \"{{{{À}}}}\", \"--subject\", \"{{{{Objet}}}}\", \"--body-file\", \"{{{{bodyFile}}}}\"]}}`). Chaque destinataire, copie, objet, pièce jointe (son nom) et numéro de la commande est dans `show.fields`, et chaque champ montré est dans la commande ; sinon rien n’est préparé, et tu agis après l’accord. Un identifiant (message, fil) s’écrit tel quel dans la commande, sans le montrer. Alfred le lance dès l’accord, une seule fois, avec tes droits, et avec ce qui est montré ; ton fil en garde la trace. S’il échoue, tu reçois l’erreur et tu reprends la main.",
+            "Montre un contenu, ou pose à l’utilisateur une question courte, dans la pastille d’Alfred, près de l’heure, sans qu’il ouvre la fenêtre. Un contenu qu’il vient de demander à voir s’ouvre en grand (`opened: true`) ; sinon il est annoncé et il l’ouvre quand il veut. Une question s’affiche aussitôt devant lui : elle a toujours ses choix, ou finit par « ? ». Pas de question de politesse (« Autre chose ? », « Ça vous va ? ») : une réponse dont la dernière phrase finit par « ? » devient une question à laquelle il doit répondre. {} Le plus simple : un titre et du Markdown, rien d’autre à remplir, `alfred ask_user \"Bilan\" --show bilan.md`, avec un fichier comme `# Bilan`, `| Lot | Coût |`, `- [x] Fait`, `![Plan](plan.png)`. Le fichier évite les guillemets et les retours à la ligne abîmés par le terminal ; un script donne aussi son chemin (`show: \"/chemin/bilan.md\"`) ou le texte. `fields` sert seulement à un mail, un ticket ou un envoi. Le texte entier d’un mail dans un fichier : `--show @mail.txt`. Montrer n’attend rien : dans un script ou une automatisation, `await api.alfred.ask_user({{ question: \"<titre>\", show: {{ label, caption, body }} }})`, une liste de `show` pour plusieurs contenus ; le script continue, et une notification garde « Ouvrir ». Une question : la réponse arrive plus tard dans cette conversation, comme un message : termine ton tour juste après. En ligne de commande, les choix se répètent, sans JSON : `alfred ask_user \"Question ?\" --choices \"Oui\" --choices \"Non\"` ; avec `items`, `actions` ou `show`, écris l’objet dans un fichier et passe `--json @fichier`. Une question à la fois ; les suivantes attendent. Celle qui en remplace une autre le dit par `replaces`. Une question à laquelle il a répondu ailleurs (Telegram, mail, message), ou dépassée, se retire par `close_question`. Des éléments avec des choix : les choix deviennent des boutons, après les `actions`. Des éléments numérotés (`items`, {MAX_ITEMS} au plus : titre ≤ {MAX_TITLE}, détail ≤ {MAX_DETAIL}, étiquette d’état ≤ {MAX_LABEL}) ou des choix courts (`choices`, {MAX_CHOICES} au plus, ≤ {MAX_LABEL} caractères), et des boutons (`actions`, {MAX_ACTIONS} au plus, ≤ {MAX_LABEL} caractères, des verbes : « Lance le 1 », « Plus tard »). Question ≤ {MAX_QUESTION} caractères, sans répéter ton nom. Des libellés de 4 mots au plus, le détail à part (`description` d’un choix, `detail` d’un élément) : ils se lisent d’un coup d’œil, et l’utilisateur répond aussi par la lettre de la ligne. Un texte trop long est refusé : reformule, ne coupe pas. Le détail d’un élément va dans `show` : un contenu montré en grand (« Montre-moi ») avec `label` (son titre), `fields` (pour un mail : « De », « À », « Cc », « Date », « Pièces jointes »), `caption` (une précision, facultative), `body`, `marks` (passages du corps repris de la mémoire, avec leur source), `sources`, et `action` (`label` « Envoyer », `irreversible`, `done` « Envoyé à Paul »). Pour montrer un mail, un ticket ou un document, même sans rien à valider, pose une question sans `actions`, avec un élément et son `show` par contenu : il se lit au centre de l’écran, sur fond flouté, sans bouton ; l’utilisateur dit ou écrit la suite. Un contenu par élément : un mail et ta réponse en sont deux. `together` les lit ensemble : une réponse à valider est au centre, le mail d’origine sur une ligne au-dessus ; sinon côte à côte (un mail et l’agenda ; 3 au plus). Un document entier (PDF, présentation, classeur, vidéo) : son chemin suffit, `--show rapport.pdf`, sans le découper en images ; ses diapositives se parcourent une à une. Présenter, raconter, expliquer un document ou une suite : lis-le d’abord, puis donne tes mots, `--say \"<page 1>\" --say \"<page 2>\"` (ou `say`, une liste, dans `show` ou à côté) ; la vue avance seule, Alfred les dit, et l’utilisateur l’arrête ou te pose une question au milieu. Une suite (des mails, des photos, des documents de tout type) : un élément par mail, photo ou fichier, {MAX_SHOWS} au plus, sans `together` ; des textes ont leur liste à gauche, des images et des fichiers se montrent un à un, et l’utilisateur dit « suivant », « le 4 », « celui de Paul ». L’utilisateur demande un contenu de plus : redonne aussi ceux qu’il regardait. Rien à demander : une phrase sans « ? ». Une maquette ou une capture se montre en grand par `show.image`, son chemin complet ; pour une maquette (`alfred mockup`), omets `action` : Alfred met « Valider », et l’accord permet `place_page`. `object` montre la chose en jeu, qui dépasse de la question, et choisit le geste joué au oui (le bouton `primary`, ou l’`action` du contenu) : `send` (une lettre : `caption` « À Claire Fournier », `body`), `change` (`caption`, `before`, `after` : « 14 200 € », « 12 400 € »), `place` (un rendez-vous : `caption` « Février », `days` 1 à {MAX_DAYS} cases « L 15 », `at` le rang de la case, `slot` « 9 h », `busy` les cases prises), `file` (ranger un document : `title`), `launch` (`caption`, `steps` {MAX_STEPS} au plus), `confirm` pour tout le reste (`caption`, `title`) ; `done` est ce qu’Alfred dit alors. Un envoi proposé par `show.action` a sa lettre sans `object`. Tout envoi ou changement chez un service (mail, ticket, message) se propose ainsi et attend l’accord : n’agis qu’après la réponse « Accord : … ». Prépare-le : `run`, dans l’`action` du contenu, un bouton ou un choix, dit la commande ou le script gardé qui le fait (`\"run\": {{\"command\": [\"gog\", \"gmail\", \"send\", \"--to\", \"{{{{À}}}}\", \"--subject\", \"{{{{Objet}}}}\", \"--body-file\", \"{{{{bodyFile}}}}\"]}}`). Chaque destinataire, copie, objet, pièce jointe (son nom) et numéro de la commande est dans `show.fields`, et chaque champ montré est dans la commande ; sinon rien n’est préparé, et tu agis après l’accord. Un identifiant (message, fil) s’écrit tel quel dans la commande, sans le montrer. Alfred le lance dès l’accord, une seule fois, avec tes droits, et avec ce qui est montré ; ton fil en garde la trace. S’il échoue, tu reçois l’erreur et tu reprends la main.",
             super::tell::WHICH,
         ),
         "inputSchema": { "type": "object", "required": ["question"], "additionalProperties": false, "properties": {
@@ -1117,20 +1117,30 @@ pub enum Spoken {
     Free,
 }
 
-/// Rang dit par un mot : « 1 », « un », « premier », « first », « two »…
+/// Rang dit par un mot : « 1 », « un », « premier », « first », « zweite », « primero », « terzo »…
 fn rank_of(word: &str) -> Option<usize> {
     const WORDS: [(&[&str], usize); 9] = [
-        (&["1", "un", "une", "premier", "première", "premiere", "one", "first", "1er", "1re"], 1),
-        (&["2", "deux", "deuxième", "deuxieme", "second", "seconde", "two"], 2),
-        (&["3", "trois", "troisième", "troisieme", "three", "third"], 3),
-        (&["4", "quatre", "quatrième", "quatrieme", "four", "fourth"], 4),
-        (&["5", "cinq", "cinquième", "cinquieme", "five", "fifth"], 5),
-        (&["6", "six", "sixième", "sixieme", "sixth"], 6),
+        (&["1", "un", "une", "premier", "première", "premiere", "one", "first", "1er", "1re", "erste", "ersten", "erstes", "primero", "primera", "primo", "prima"], 1),
+        (&["2", "deux", "deuxième", "deuxieme", "second", "seconde", "two", "zweite", "zweiten", "zweites", "segundo", "segunda", "secondo", "seconda"], 2),
+        (&["3", "trois", "troisième", "troisieme", "three", "third", "dritte", "dritten", "drittes", "tercero", "tercera", "terzo", "terza"], 3),
+        (&["4", "quatre", "quatrième", "quatrieme", "four", "fourth", "vierte", "vierten", "viertes", "cuarto", "cuarta", "quarto", "quarta"], 4),
+        (&["5", "cinq", "cinquième", "cinquieme", "five", "fifth", "fünfte", "fünften", "quinto", "quinta"], 5),
+        (&["6", "six", "sixième", "sixieme", "sixth", "sechste", "sechsten", "sexto", "sexta", "sesto", "sesta"], 6),
         (&["7", "sept", "septième", "septieme", "seven", "seventh"], 7),
         (&["8", "huit", "huitième", "huitieme", "eight", "eighth"], 8),
         (&["9", "neuf", "neuvième", "neuvieme", "nine", "ninth"], 9),
     ];
     WORDS.iter().find(|(words, _)| words.contains(&word)).map(|(_, rank)| *rank)
+}
+
+/// La lettre d’un choix dit seul (AP-155) : « A », « option B », « la réponse C ». Une lettre dans une phrase n’en est
+/// pas une : « il a raison ».
+fn letter_of(said: &[String]) -> Option<usize> {
+    const BEFORE: [&str; 18] =
+        ["option", "opción", "opcion", "opzione", "choix", "choice", "réponse", "reponse", "lettre", "letter", "letra", "lettera", "buchstabe", "la", "le", "l", "the", "die"];
+    let (letter, before) = said.split_last()?;
+    let [letter @ b'a'..=b'z'] = letter.as_bytes() else { return None };
+    before.iter().all(|word| BEFORE.contains(&word.as_str())).then(|| usize::from(letter - b'a') + 1)
 }
 
 pub(super) fn words(text: &str) -> Vec<String> {
@@ -1161,13 +1171,24 @@ pub fn interpret(text: &str, question: &Question) -> Spoken {
     if let Some(index) = question.choices.iter().position(|choice| normalized(&choice.label) == phrase) {
         return Spoken::Pick(index + 1);
     }
+    // Les lignes à choisir de la carte, dans son ordre : les éléments quand l’un d’eux se prend, sinon les choix ; puis les
+    // boutons. La lettre et le rang désignent la même ligne.
+    let picks = if question.items.is_empty() || question.items.iter().any(|item| item.show.is_none()) { count } else { 0 };
+    let listed = |rank: usize| match rank.checked_sub(picks + 1) {
+        None => Some(Spoken::Pick(rank)),
+        Some(at) => question.actions.get(at).map(|action| Spoken::Action(action.id.clone())),
+    };
+    if let Some(spoken) = letter_of(&said).and_then(listed) {
+        return spoken;
+    }
     let showing = said.iter().any(|word| matches!(word.as_str(), "montre" | "montrez" | "affiche" | "voir" | "show"));
     let filler = |word: &str| {
         matches!(
             word,
             "le" | "la" | "l" | "les" | "moi" | "numéro" | "numero" | "n" | "the" | "number" | "me" | "et" | "c" | "est"
                 | "prends" | "choisis" | "ok" | "alors" | "plutôt" | "plutot" | "montre" | "montrez" | "affiche" | "voir"
-                | "show" | "pick" | "take" | "élément" | "element" | "item" | "choix" | "option"
+                | "show" | "pick" | "take" | "élément" | "element" | "item" | "choix" | "option" | "opción" | "opcion"
+                | "opzione" | "el" | "il" | "die" | "der" | "das"
         )
     };
     let ranks: Vec<usize> = said.iter().filter(|word| !filler(word)).filter_map(|word| rank_of(word)).collect();
@@ -1183,6 +1204,8 @@ pub fn interpret(text: &str, question: &Question) -> Spoken {
             }
             Spoken::Pick(*rank)
         }
+        // Au-delà des lignes, ou sans aucune : le rang d’un bouton de la liste.
+        ([rank], 0) if !showing && picks == count => listed(*rank).unwrap_or(Spoken::Free),
         _ => Spoken::Free,
     }
 }
@@ -1537,6 +1560,38 @@ mod tests {
         assert_eq!(interpret_preview("Annule", Some("Envoyer")), SpokenPreview::Decline);
         assert_eq!(interpret_preview("Modifie : mets mardi 24", Some("Envoyer")), SpokenPreview::Change("mets mardi 24".into()));
         assert_eq!(interpret_preview("envoie-le plutôt à Marie demain", Some("Envoyer")), SpokenPreview::Free);
+    }
+
+    #[test]
+    fn a_listed_answer_is_taken_by_its_letter() {
+        let question = ask(json!({
+            "question": "Comment avancer ?",
+            "choices": ["Publier", "Garder l’ancienne"],
+        }))
+        .unwrap();
+        // La lettre seule, ou annoncée, dans les cinq langues ; le rang aussi.
+        for said in ["B", "b.", "option B", "la B", "la réponse B", "lettre b", "letter B", "choice B", "opción B", "opzione B", "Option B", "la deuxième", "2", "die zweite", "la segunda", "la seconda"] {
+            assert_eq!(interpret(said, &question), Spoken::Pick(2), "{said}");
+        }
+        // « c » est aussi un mot vide, et au-delà de la liste ; une lettre dans une phrase n’est pas un choix.
+        for said in ["C", "il a raison", "y a b", "a ou b"] {
+            assert_eq!(interpret(said, &question), Spoken::Free, "{said}");
+        }
+        // Après les lignes viennent les boutons, avec la suite des lettres.
+        let mixed = ask(json!({
+            "question": "Lequel ?",
+            "items": [{ "title": "Un" }, { "title": "Deux" }],
+            "actions": [{ "id": "later", "label": "Plus tard" }],
+        }))
+        .unwrap();
+        assert_eq!(interpret("A", &mixed), Spoken::Pick(1));
+        assert_eq!(interpret("C", &mixed), Spoken::Action("later".into()));
+        assert_eq!(interpret("la troisième", &mixed), Spoken::Action("later".into()));
+        // Que des boutons : la première lettre est le premier.
+        let buttons = ask(json!({ "question": "Publier ?", "actions": [{ "id": "go", "label": "Publier" }, { "id": "no", "label": "Attendre" }] })).unwrap();
+        assert_eq!(interpret("option A", &buttons), Spoken::Action("go".into()));
+        assert_eq!(interpret("le deuxième", &buttons), Spoken::Action("no".into()));
+        assert_eq!(interpret("C", &buttons), Spoken::Free);
     }
 
     /// Cinq mails montrés, comme dans le jeu d’essai de la décision rapide (annexe A) : expéditeur dans la petite ligne.

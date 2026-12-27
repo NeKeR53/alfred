@@ -1,10 +1,11 @@
 /**
- * La question et ses réponses dans la fenêtre du centre (AP-156) : la question en titre, la note et les boutons en bas.
+ * La question et ses réponses dans la fenêtre du centre (AP-156) : la question en titre, la note et les réponses en bas.
+ * Les réponses sont celles de la carte, dans le même ordre : la lettre d’un choix y est la même (AP-155).
  * Seulement pour une question qui attend un geste : un contenu à lire n’a rien à répondre.
  */
 import type { SheetAsk } from "socle-ui";
 import { messages } from "../../../i18n";
-import { answerAction, answerChoice, answerText, approveItem, type PillQuestion } from "../api";
+import { answerAction, answerChoice, answerItem, answerText, approveItem, type PillQuestion, showItem } from "../api";
 import { run } from "../cardActions";
 import { proposalOf } from "../cards";
 import type { Content } from "./useSheets";
@@ -34,16 +35,34 @@ export function askOf(question: PillQuestion | null | undefined): SheetAsk | und
       onAnswer: (id) => run(answerAction(question.id, id)),
     };
   const proposal = proposalOf(question);
+  // Les lignes à choisir de la carte : les éléments quand l’un d’eux se prend, sinon les choix.
+  const items =
+    question.items.some((item) => !item.show) && !proposal
+      ? question.items.map(({ id, title, detail, status, show }) => ({
+          id,
+          label: title,
+          detail: [detail, status?.label].filter(Boolean).join(" · "),
+          take: () => (show ? showItem(question.id, id) : answerItem(question.id, id)),
+        }))
+      : [];
   const answers = proposal
     ? [{ id: proposal.item, label: proposal.action.label, hint: hints.approve, isPrimary: true }]
     : [
+        ...items.map(({ id, label, detail }) => ({ id, label, hint: hints.action, ...(detail ? { detail } : {}) })),
+        ...(items.length > 0
+          ? []
+          : question.choices.map(({ id, label, description }) => ({
+              id,
+              label,
+              hint: description ?? hints.choice,
+              ...(description ? { detail: description } : {}),
+            }))),
         ...question.actions.map(({ id, label, primary }) => ({
           id,
           label,
           hint: hints.action,
           isPrimary: primary === true,
         })),
-        ...question.choices.map(({ id, label, description }) => ({ id, label, hint: description ?? hints.choice })),
       ];
   // Des contenus sans bouton ni choix se regardent : la réponse se dit ou s’écrit près de l’icône (AP-90).
   if (answers.length === 0 && question.items.some((item) => item.show)) return undefined;
@@ -58,31 +77,25 @@ export function askOf(question: PillQuestion | null | undefined): SheetAsk | und
           ? approveItem(question.id, proposal.item)
           : chosen.has(id)
             ? answerAction(question.id, id)
-            : answerChoice(question.id, id),
+            : (items.find((item) => item.id === id)?.take() ?? answerChoice(question.id, id)),
       ),
     onNote: (text) => run(answerText(question.id, text, proposal?.item)),
   };
 }
 
 /**
- * Les contenus d’une question. Sans aucun, le centre montre ce que la carte plie (AP-150, AP-155) : sa suite, le détail
- * d’un accord, ses lignes. La question est le titre de la fenêtre et les choix sont ses boutons : ni l’un ni l’autre ne
- * s’écrit deux fois.
+ * Les contenus d’une question. Sans aucun, le centre montre ce que la carte plie (AP-150, AP-155) : sa suite et le détail
+ * d’un accord. La question est le titre de la fenêtre, les choix et les lignes sont ses réponses : rien ne s’écrit deux
+ * fois.
  */
 export function contentsOf(question: PillQuestion): Content[] {
   const shown = question.items.flatMap(({ id, show }) => (show ? [{ id, show }] : []));
   if (shown.length > 0) return shown;
-  const line = (title: string, detail?: string) => `- ${[title, detail].filter(Boolean).join(" : ")}`;
-  const lines = [
-    ...question.items.map(({ title, detail }) => line(title, detail)),
-    ...question.choices.flatMap(({ label, description }) => (description ? [line(label, description)] : [])),
-  ];
   const detail = question.approval?.detail.trim();
   const body = [
     question.full === question.question ? "" : question.full,
     detail && ["```", detail, "```"].join("\n"),
     question.context,
-    lines.join("\n"),
   ]
     .filter(Boolean)
     .join("\n\n");

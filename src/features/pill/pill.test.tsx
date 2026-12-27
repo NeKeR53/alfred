@@ -256,7 +256,8 @@ it("la pile dit son rang ; prendre un élément est la réponse, un bouton aussi
   const card = await findCard(/Quel ticket traiter d’abord/);
   expect(within(card).getByText("Urgent")).toBeInTheDocument();
   await user.click(within(card).getByText("PROJ-15 Mise à jour du site"));
-  await user.click(within(card).getByRole("button", { name: "Lance-le" }));
+  // Avec des lignes à choisir, le bouton est la ligne suivante de la même liste : il a sa lettre (AP-155).
+  await user.click(within(card).getByRole("button", { name: "Option C : Lance-le" }));
   await user.click(screen.getByRole("button", { name: "Suivante" }));
   await user.click(screen.getByRole("button", { name: "1 sur 3, Voir la liste" }));
   await user.click(screen.getByRole("button", { name: "Tout fermer" }));

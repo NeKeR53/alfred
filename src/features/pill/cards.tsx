@@ -60,9 +60,6 @@ export const CARD_TOOL = {
 /** Destinations d’une nouvelle qui ne sont pas une conversation (`tell.rs`, `hearing.rs`). */
 const PAGE = "page:";
 const MEETING = "meeting:";
-/** Une réponse courte tient dans un bouton. */
-const MAX_CHOICE = 24;
-const MAX_CHOICES = 3;
 
 type Labels = AlfredMessages["pill"];
 
@@ -228,15 +225,28 @@ function askedLines(question: PillQuestion, { labels }: Drawn): CompanionItem[] 
   }));
 }
 
-/** Des réponses courtes et égales tiennent sur la ligne des gestes. */
-const areButtons = ({ choices }: PillQuestion) =>
-  choices.length <= MAX_CHOICES &&
-  choices.every(({ label, description }) => !description && [...label].length <= MAX_CHOICE);
+/**
+ * Des choix sans détail sont des boutons : socle-ui les liste, une ligne par choix, s’ils ne tiennent pas sur une ligne
+ * (AP-155). Un choix expliqué est toujours une ligne.
+ */
+const areButtons = ({ choices }: PillQuestion) => choices.every(({ description }) => !description);
 
-/** Ce qu’il y a à voir au centre, en quelques mots : la carte ne le montre pas (AP-155). */
-function toSeeOf({ items, sheet }: PillQuestion, { labels }: Drawn): string | undefined {
+/** Lignes qu’une carte de la pile montre ; au-delà, elle les compte (socle-ui, Companion). */
+const CARD_LINES = 3;
+
+/**
+ * Ce qu’il y a à voir au centre, en quelques mots, quand la carte n’en montre rien (AP-155) : une image, un fichier sans
+ * texte, un contenu au-delà des lignes affichées. Une ligne ou le début du texte qui le montre suffit.
+ */
+function toSeeOf(question: PillQuestion, { labels }: Drawn): string | undefined {
+  const { items, sheet } = question;
   const shown = items.flatMap(({ show }) => (show ? [show] : []));
-  if (shown.length === 0) return undefined;
+  const proposal = proposalOf(question);
+  const isPicked = items.some((item) => !item.show);
+  const isUnseen = proposal
+    ? Boolean(proposal.show.image) || !proposal.show.body.trim()
+    : items.some(({ show }, at) => show && (show.image || (!isPicked && at >= CARD_LINES)));
+  if (shown.length === 0 || !isUnseen) return undefined;
   const { toSee } = labels.cards;
   if (shown.every((show) => show.image)) return toSee.images(shown.length);
   if (shown.every((show) => show.file)) return toSee.files(shown.length);
@@ -250,6 +260,8 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
   const { subject, request, note, problem } = question;
   const action = subject ? undefined : (question.context ?? actionIn(question.conversation, question.agent, drawn));
   const toSee = toSeeOf(question, drawn);
+  // Un contenu à juger : il s’ouvre au centre, et la réponse libre est une note sur lui.
+  const isJudged = question.items.some((item) => item.show);
   const base = {
     id: question.id,
     ...speaker({ name: question.agent }, drawn),
@@ -258,7 +270,8 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
     ...(request ? { request } : {}),
     ...(problem ? { problem } : {}),
     // Sans contenu, l’icône d’ouverture paraît d’elle-même dès qu’un texte est plié (socle-ui).
-    ...(toSee ? { canOpen: true, toSee } : {}),
+    ...(isJudged ? { canOpen: true } : {}),
+    ...(toSee ? { toSee } : {}),
     time: agedFrom(question.askedAt, cards.now),
     title: question.question,
     ...(question.full ? written(question.full) : {}),
@@ -319,8 +332,8 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
   const choosing = question.items.length === 0 && question.choices.length > 0;
   const reply: CompanionCardAnswer = {
     id: ANSWER.reply,
-    label: toSee ? cards.addNote : choosing ? cards.otherChoice : cards.reply,
-    hint: toSee ? hints.change : hints.reply,
+    label: isJudged ? cards.addNote : choosing ? cards.otherChoice : cards.reply,
+    hint: isJudged ? hints.change : hints.reply,
     hasField: true,
     done: cards.told,
   };
@@ -347,14 +360,14 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
   const isPicked = question.items.length === 0 || question.items.some((item) => !item.show);
   return {
     ...base,
-    ...(toSee ? noteField : {}),
+    ...(isJudged ? noteField : {}),
     ...(lines.length > 0
       ? { items: lines, ...(isPicked ? { hasItemChoice: true } : {}) }
       : { items: sheetLines(question.sheet) }),
     answers: [
       ...actions,
       // Deux réponses déjà données suffisent : la voix et l’application restent pour le reste.
-      ...(actions.length < 2 || toSee ? [reply] : []),
+      ...(actions.length < 2 || isJudged ? [reply] : []),
     ],
   };
 }

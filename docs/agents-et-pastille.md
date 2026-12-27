@@ -3765,7 +3765,7 @@ Remplace la bulle d’AP-103, « Plus tard » d’AP-104, l’anneau plein de l�
   | Carte | En avant | Discret |
   |---|---|---|
   | Accord | Autoriser | Refuser, conversation |
-  | Question | l’action de l’agent, ou des réponses égales | Répondre… |
+  | Question | l’action de l’agent, des réponses égales, ou une ligne par choix | Répondre… |
   | Lettre à valider | son action (« Envoyer ») | Autre chose… |
   | Réponse longue, entière | aucun | Répondre…, copier, arrêter la voix |
   | Mails, contenus | aucun | copier |
@@ -3775,6 +3775,14 @@ Remplace la bulle d’AP-103, « Plus tard » d’AP-104, l’anneau plein de l�
   | Panne | Réessayer | copier l’erreur, conversation |
   | Nouvelle simple | aucun | conversation |
 
+- **Des réponses longues : chaque ligne est le bouton** (D-897 de socle-ui, choisi sur maquette le 2026-12-27). Des réponses
+  courtes qui tiennent sur une ligne restent des boutons. Sinon, ou avec un détail, ou pour des éléments à prendre : une
+  ligne par choix, avec sa lettre, son texte entier et son détail. Rien n’est répété dessous ; « Ajouter une note » reste un
+  bouton. La liste défile avec le texte. La carte et le centre ont le même dessin et le même ordre : les éléments ou les
+  choix, puis les boutons.
+  - « A », « option A », « la première », 1 et la touche A prennent le même choix, à la voix (`questions::interpret`, cinq
+    langues) comme au clavier. « Il a raison » n’est pas un choix. Pendant une saisie, la touche écrit sa lettre.
+  - L’agent reçoit le texte du choix, jamais la lettre. `ask_user` lui demande des libellés de 4 mots au plus, le détail à part.
 - **Au centre, un seul moyen** : la petite icône « Ouvrir au centre de l’écran », à côté de la croix (AP-155). Elle paraît quand le
   centre montre plus que la carte. Un fichier s’y ouvre seulement si `viewer::shown_as` connaît son format. Un agent donne un
   fichier avec `show.file`, ou `--show devis.pdf`.
@@ -3797,7 +3805,7 @@ Remplace la bulle d’AP-103, « Plus tard » d’AP-104, l’anneau plein de l�
 - **La cloche et la pile sont la même chose** (`features/pill/bell.ts`). Retirer une ligne ferme sa carte. Traiter une carte lit sa
   ligne. Les messages propres à l’application (« Copié », « Archivé ») gardent leur ligne, mais n’entrent pas dans le nombre.
 - **Clavier.** Ouverte seule ou non, la pile ne prend le clavier que si l’utilisateur le demande : raccourci de la barre, champ ouvert, « Voir » de la
-  cloche. ← → changent de carte ; 1, 2, 3 répondent ; V voit ; C copie ; Suppr ferme ; Maj + Suppr ferme tout ; Échap range sans rien perdre.
+  cloche. ← → changent de carte ; 1, 2, 3 ou la lettre d’une ligne répondent ; V voit ; C copie ; Suppr ferme ; Maj + Suppr ferme tout ; Échap range sans rien perdre.
 - **Voix.** « Montre mes notifications », « la suivante », « la précédente », « montre-le », « réponds oui », « ferme », « ferme tout ».
 - **La suite va à la carte de devant** (AP-127) : « réponds-lui que oui » part à son agent, sans le nommer.
 - **Copier** passe par le cœur (`pill/clipboard.rs`) : la fenêtre n’a pas le clavier, le navigateur refuserait. Copier laisse la
@@ -4046,7 +4054,7 @@ information. Aucun chemin ne retirait la question, et aucun outil ne le permetta
   lancée. Une question déjà partie n’est pas une erreur. Un accord du harnais se répond sur sa carte.
 - **La consigne au bon moment.** Une information ou une réponse d’un autre agent, et un message d’automatisation, partent au
   harnais avec les questions qui attendent : cinq au plus, les plus récentes, avec leur id. Celles du destinataire, toutes
-  pour Alfred. Lu au dépôt, hors du texte que montre le fil, pour les trois harnais. La consigne permanente le dit aussi.
+  pour Alfred. Lu au dépôt, hors du texte que montre le fil, pour les trois harnais. La description d’`ask_user` le dit aussi.
 - **Remplacée.** `ask_user` accepte `replaces: <id>` : l’ancienne part quand la nouvelle entre. La réponse de l’outil liste
   les autres questions de la conversation. Rien ne part sur la ressemblance.
 - **Posée deux fois**, par `ask_user` et dans le texte, avec les mêmes mots : répondue une fois, les deux partent.
@@ -4463,7 +4471,7 @@ Demande (2026-12-27) : « Les pastilles, demandes vocales, aiguilleurs, ça pren
 ### AP-155. Une pop-up courte, un seul moyen d’ouvrir
 
 Demande (2026-12-27) : « Les boutons, je ne vois rien. […] Et le truc ouvrir, c’est une petite icône. » Modifie AP-130, AP-136,
-AP-145 et AP-150. Dessin : socle-ui 9.21.0 (D-889 et suivantes).
+AP-145 et AP-150. Dessin : socle-ui 9.21.1 (D-889 à D-897).
 
 - **Résumé court** : qui parle, la demande, la question ou le titre, trois lignes de texte au plus. Une image à juger ne se montre
   pas dans la carte : une ligne dit ce qu’il y a à voir (« 2 images »).
