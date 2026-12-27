@@ -66,6 +66,7 @@ mod quiet;
 mod kept_scripts;
 mod learned;
 mod libraries;
+mod links;
 mod listening_pass;
 #[cfg(test)]
 mod loading_ratchet;

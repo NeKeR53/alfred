@@ -297,7 +297,7 @@ impl Pill {
     }
 
     /// La carte devant.
-    fn front(&self) -> Option<String> {
+    pub(super) fn front(&self) -> Option<String> {
         let cards = self.cards();
         let front = self.stack.front.as_deref().filter(|front| cards.iter().any(|card| card.id() == *front));
         front.or_else(|| cards.first().map(Card::id)).map(str::to_string)
@@ -1260,6 +1260,64 @@ mod tests {
         pill.step_back();
         settled(&mut pill);
         assert!(pill.stack_view().is_none() && !pill.stack.open && pill.count() == 1, "un second replie la pile");
+    }
+
+    #[test]
+    fn a_link_followed_at_the_center_closes_it_and_the_question_still_waits() {
+        // AP-166 : la question n’a pas de réponse, sa carte revient.
+        let (mut pill, ids) = enlarged(&["Quel film ?"]);
+        let from = pill.showing().unwrap();
+        pill.leave_for_link(&from);
+        settled(&mut pill);
+        assert_eq!((pill.preview.clone(), front(&pill), pill.count()), (None, Some(ids[0].clone()), 1));
+        // Ouverte sans pop-up, elle attend dans l’icône.
+        let (mut pill, _) = enlarged(&["Quel film ?"]);
+        pill.fold_stack();
+        let from = pill.showing().unwrap();
+        pill.leave_for_link(&from);
+        settled(&mut pill);
+        assert_eq!((pill.windows(), pill.count()), ((false, false), 1));
+    }
+
+    #[test]
+    fn a_link_followed_in_a_popup_puts_it_away_without_an_answer() {
+        let mut pill = Pill::default();
+        let id = asked(&mut pill, "Quel film ?", "c1");
+        settled(&mut pill);
+        let from = pill.showing().unwrap();
+        assert_eq!(from, crate::pill::Showing::Card(id.clone()));
+        pill.leave_for_link(&from);
+        settled(&mut pill);
+        assert_eq!((pill.stack_view(), pill.windows(), pill.count()), (None, (false, false), 1));
+        assert!(pill.question(&id).unwrap().awaits());
+        pill.press();
+        settled(&mut pill);
+        assert_eq!(front(&pill), Some(id), "un clic sur l’icône la reprend");
+    }
+
+    #[test]
+    fn a_link_that_opens_late_closes_nothing_else() {
+        let (mut pill, ids) = enlarged(&["Quel film ?", "Et la salle ?"]);
+        let from = pill.showing().unwrap();
+        // Un autre contenu a pris la place pendant l’ouverture.
+        pill.show(&ids[1], "").unwrap();
+        pill.leave_for_link(&from);
+        assert_eq!(pill.preview.as_ref().map(|(question, _)| question.clone()), Some(ids[1].clone()));
+        // Il écrit : ses mots restent.
+        let from = pill.showing().unwrap();
+        pill.start_typing();
+        pill.leave_for_link(&from);
+        assert!(pill.preview.is_some() && pill.is_taken());
+    }
+
+    #[test]
+    fn a_message_whose_link_opened_leaves_the_bar() {
+        let mut pill = Pill { phase: Phase::Reply { text: "Voici : https://exemple.fr".into(), reminder: None }, opened: true, ..Pill::default() };
+        let from = pill.showing().unwrap();
+        pill.leave_for_link(&from);
+        assert_eq!((pill.phase.clone(), pill.windows()), (Phase::Closed, (false, false)));
+        pill.press();
+        assert!(matches!(pill.phase, Phase::Reply { .. }), "un clic sur l’icône la relit");
     }
 
     #[test]

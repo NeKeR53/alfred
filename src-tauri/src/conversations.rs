@@ -426,6 +426,11 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             open_with_system(&resolve_path(&reference, base.as_deref()), command == "files.reveal")?;
             Ok(Value::Null)
         }),
+        // Un lien d’un message (AP-166).
+        "links.open" => match arg::<String>(args, "url") {
+            Ok(url) => crate::links::open(&url).await.map(|()| Value::Null),
+            Err(error) => Err(error),
+        },
         "files.readImage" => crate::blocking::run(|| {
             let reference: String = arg(args, "path")?;
             let base: Option<String> = opt_arg(args, "base")?;

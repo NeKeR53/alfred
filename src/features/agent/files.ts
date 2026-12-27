@@ -1,7 +1,7 @@
 /** Fichiers échangés avec un agent : joindre (sélecteur de fichiers, dépôt, collage) et ouvrir ce qu’il cite. */
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke, openExternal } from "../../lib/native";
+import { invoke, openLink } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { isAgentFileReference } from "./lib/agentFileLinks";
 import type { Attachment } from "./model";
@@ -115,10 +115,10 @@ export async function attachmentsFromPaths(paths: readonly string[]): Promise<Pr
   );
 }
 
-/** Suit un lien d’un message : une adresse web s’ouvre dans le navigateur, un fichier cité dans son application. */
+/** Suit un lien d’un message : une adresse web s’ouvre dans l’application qui la prend ou le navigateur, un fichier cité dans son application. */
 export async function followLink(href: string, cwd: string) {
   try {
-    if (/^https?:\/\//i.test(href) || /^mailto:/i.test(href)) await openExternal(href);
+    if (/^https?:\/\//i.test(href) || /^mailto:/i.test(href)) await openLink(href);
     else if (isAgentFileReference(href)) await invoke("files.open", { path: href, base: cwd });
   } catch (error) {
     notify({

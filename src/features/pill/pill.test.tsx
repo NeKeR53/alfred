@@ -745,6 +745,26 @@ it("une maquette se montre en grand dans le calque (AP-57)", async () => {
   expect(calls.find((call) => call.command === "files.readImage")?.args).toEqual({ path: "/captures/capture-1.png" });
 });
 
+// AP-166 : le cœur ouvre l’adresse, puis ferme la vue ; la page ne ferme rien elle-même.
+it("un lien du web dans la grande vue passe par le cœur, un lien interne ne part pas", async () => {
+  const body = "[Ouvrir dans Prime Video](https://app.primevideo.com/detail?gti=a) et [la vue](vue:films/liste)";
+  view = {
+    ...CLOSED_VIEW,
+    question: question({ items: [{ id: "1", title: "Films", show: { label: "Films", body } }], actions: [] }),
+    preview: { question: "q1", item: "1" },
+  };
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    calls.push({ command, args });
+    return view;
+  });
+  render(<OverlayWindow />);
+  await userEvent.click(await screen.findByText("Ouvrir dans Prime Video"));
+  await userEvent.click(screen.getByText(/la vue/));
+  expect(calls.filter(({ command }) => /link|open|preview$/.test(command))).toEqual([
+    { command: "pill.link", args: { url: "https://app.primevideo.com/detail?gti=a" } },
+  ]);
+});
+
 it("l’image ne répond jamais : la fenêtre du contenu s’affiche quand même", async () => {
   showMockup("/captures/capture-2.png", () => new Promise(() => undefined));
   // Son cadre et son nom se voient déjà.

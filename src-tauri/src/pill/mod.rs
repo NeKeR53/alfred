@@ -540,6 +540,18 @@ pub struct Preview {
     pub tale: Option<tale::Telling>,
 }
 
+/// Ce qui montre un lien suivi (AP-166).
+#[derive(Debug, Clone, PartialEq)]
+enum Showing {
+    /// Un contenu au centre, par sa question.
+    Content(String),
+    /// La carte de devant.
+    Card(String),
+    Meeting(String),
+    /// Le message de la barre.
+    Message,
+}
+
 /// Où en est un document qui se montre page par page.
 #[derive(Debug, Clone, PartialEq)]
 struct Pages {
@@ -999,6 +1011,43 @@ impl Pill {
         let Some((question, _)) = self.preview.take() else { return };
         if self.question(&question).is_ok_and(|question| !question.awaits()) {
             self.forget(&question);
+        }
+    }
+
+    /// Ce qui est devant l’utilisateur et peut porter un lien : le centre, sinon la pile, sinon le message de la barre.
+    fn showing(&self) -> Option<Showing> {
+        if let Some((question, _)) = &self.preview {
+            return Some(Showing::Content(question.clone()));
+        }
+        if self.stack_seen() {
+            return self.front().map(Showing::Card);
+        }
+        if let Some(big) = &self.meeting {
+            return Some(Showing::Meeting(big.id.clone()));
+        }
+        matches!(self.phase, Phase::Reply { .. } | Phase::Report { .. } | Phase::Failed { .. }).then_some(Showing::Message)
+    }
+
+    /// Le lien est ouvert, dans une autre application (AP-166) : ce qui le montrait s’en va, sans répondre à la question.
+    /// Au centre, la carte revient (AP-162) ; une pop-up se range dans l’icône. Ce qui a changé depuis le clic reste, et ce
+    /// que l’utilisateur dicte ou écrit aussi.
+    fn leave_for_link(&mut self, from: &Showing) {
+        if self.is_taken() || self.showing().as_ref() != Some(from) {
+            return;
+        }
+        match from {
+            Showing::Content(_) => self.close_preview(),
+            Showing::Card(_) => {
+                self.fold_stack();
+            }
+            Showing::Meeting(id) => {
+                self.reduce(Some(id));
+            }
+            // Déjà lu : une réponse se retrouve dans sa conversation, une panne attend dans la pile.
+            Showing::Message => {
+                self.pass(Passing::Message);
+                self.opened = false;
+            }
         }
     }
 
@@ -3745,6 +3794,21 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         "pill.close" => {
             pill().close(arg(args, "surface")?);
             crate::voice::reply::stop().await;
+            Effect::None
+        }
+        // Un lien suivi depuis la pop-up ou la grande vue (AP-166) : ouvert, il prend la place de ce qui le montrait.
+        "pill.link" => {
+            let url: String = arg(args, "url")?;
+            let from = crate::links::leaves(&url).then(|| pill().showing()).flatten();
+            let opened = crate::links::open(&url).await;
+            let mut pill = pill();
+            match (opened, from) {
+                (Ok(()), Some(from)) => pill.leave_for_link(&from),
+                (Ok(()), None) => {}
+                // Le lien n’a mené nulle part : la vue reste, et la barre dit pourquoi.
+                (Err(error), _) if pill.phase == Phase::Closed => pill.phase = Phase::Reply { text: error.message, reminder: None },
+                (Err(error), _) => return Err(error),
+            }
             Effect::None
         }
         // La réunion en grand, au centre de l’écran ; sans réunion, elle se ferme.

@@ -311,6 +311,8 @@ export const approveItem = (question: string, item: string) => invoke<PillView>(
 /** Sans élément : le cœur met devant celui qui se lit d’abord. Vide : le texte de la question, en entier (AP-163). */
 export const showItem = (question: string, item?: string) =>
   invoke<PillView>("pill.show", { question, ...(item === undefined ? {} : { item }) });
+/** Ouvre un lien de la vue ; ouvert, la vue se ferme et la question attend toujours (AP-166). */
+export const followPillLink = (url: string) => invoke<PillView>("pill.link", { url });
 /** Ferme les contenus montrés au centre ; une question qui attend encore garde sa carte. */
 export const closePreview = () => invoke<PillView>("pill.preview", { action: "close" });
 /** Montre une réunion en grand ; Échap la ferme, l’enregistrement continue. */

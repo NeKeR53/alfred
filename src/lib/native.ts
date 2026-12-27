@@ -225,6 +225,13 @@ export async function openExternal(url: string): Promise<void> {
   }
 }
 
+/**
+ * Suit un lien d’un contenu : l’application installée qui prend cette adresse (Prime Video, une réunion…), sinon le
+ * navigateur (AP-166). Une connexion à un service passe par `openExternal` : elle reste dans le navigateur.
+ */
+export const openLink = (url: string): Promise<void> =>
+  inTauri ? invoke<void>("links.open", { url }) : openExternal(url);
+
 /** Fait choisir un dossier à l’utilisateur ; `null` s’il annule. Hors de la fenêtre Tauri, aucun sélecteur natif. */
 export async function pickFolder(title: string): Promise<string | null> {
   if (!inTauri) return null;

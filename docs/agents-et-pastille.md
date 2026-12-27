@@ -4129,6 +4129,20 @@ supprimé ? » : aucun outil ne retirait un agent.
 - **Consignes, pas contrôles.** À la demande de l’utilisateur seulement. S’il a nommé l’agent et dit « supprime », pas de
   seconde question. Un agent n’étend pas ses propres accès.
 
+### AP-166. Un lien suivi prend la place de la vue
+
+« Je clique dessus, c’est dommage que ça ne termine pas le truc en ouvrant Prime Video. » (27/12). Complète AP-162.
+
+- **Fermer.** Un lien du web ou de courriel, au centre, dans la pop-up ou dans la barre, s’ouvre au premier plan. Puis ce qui
+  le montrait se ferme (`pill.link`, `leave_for_link`). La question n’a pas de réponse : au centre, sa carte revient ; dans la
+  pop-up, elle se range dans l’icône.
+- **Ne pas fermer.** Le lien ne s’ouvre pas : la barre dit pourquoi. L’utilisateur dicte ou écrit. Autre chose a pris la place
+  pendant l’ouverture. L’adresse est sur ce poste (`localhost`) : une maquette se compare à côté.
+- **La bonne application** (`links.rs`, `links.m`). Prime Video déclare `app.primevideo.com`, mais macOS envoyait l’adresse au
+  navigateur : il faut lui demander l’application (`requiresUniversalLinks`). Sans application, l’application par défaut
+  s’ouvre. Aucune liste de sites. Le fil d’une conversation fait de même (`links.open`). La connexion à un service reste
+  dans le navigateur (`openExternal`). Windows : inchangé, le système choisit.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -4248,6 +4262,7 @@ supprimé ? » : aucun outil ne retirait un agent.
 114. AP-163 : un contenu à voir est un lien dans le texte.
 115. AP-164 : l’icône d’un agent se choisit, s’importe ou se crée.
 116. AP-165 : Alfred crée, modifie et supprime les agents.
+117. AP-166 : un lien suivi prend la place de la vue.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
