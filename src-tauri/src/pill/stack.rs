@@ -18,7 +18,7 @@ use crate::error::{arg, opt_arg, AppError, AppResult};
 
 use super::exchange::Exchange;
 use super::questions::Question;
-use super::{consent, contents, now_ms, questions, tell, viewer, Agents, Effect, Phase, Pill, Report, Undo};
+use super::{consent, contents, now_ms, questions, tell, triage, viewer, Agents, Effect, Phase, Pill, Report, Undo};
 
 /// L’identifiant du délai de « Tout fermer ».
 const CLOSING: &str = "stack:closing";
@@ -352,7 +352,9 @@ impl Pill {
         let at = known.iter().position(|id| id == gone).unwrap_or(0);
         // Celle qui suivait, sinon celle d’avant, sinon une arrivée depuis.
         let around = || known.iter().skip(at).chain(known.iter().take(at).rev()).filter(|id| *id != gone && ids.contains(id)).chain(ids.iter().filter(|id| !known.contains(id)));
-        around().find(|id| !self.shelved.contains(*id)).or_else(|| around().next().filter(|_| !self.stack.popped)).cloned()
+        // Une pop-up sortie d’elle-même ne reste pas sur une information : rien n’y attend son geste (AP-157).
+        let told: Vec<&str> = self.news().into_iter().filter(|report| !triage::needs_user(report.kind())).map(|report| report.stamp.id.as_str()).collect();
+        around().find(|id| !self.shelved.contains(*id) && !(self.stack.popped && told.contains(&id.as_str()))).or_else(|| around().next().filter(|_| !self.stack.popped)).cloned()
     }
 
     /// Ce que disait Alfred se range : la pile prend sa place. Une dictée, une saisie ou une conversation continue.
@@ -826,6 +828,24 @@ mod tests {
 
     fn ids(pill: &Pill) -> Vec<String> {
         pill.cards().iter().map(|card| card.id().to_string()).collect()
+    }
+
+    /// AP-157 : sortie d’elle-même, la pop-up se replie quand il ne reste que des informations ; une panne la garde.
+    #[test]
+    fn a_popup_never_stays_on_an_information() {
+        for broken in [false, true] {
+            let mut pill = Pill::default();
+            // Demandé à voir : gardé dans la pile, sans rien à faire.
+            pill.keep(Phase::Report { report: Report { asked_to_see: true, ..Report::of("c1", "Relevé demandé") } });
+            if broken {
+                pill.keep(Phase::Failed { message: "Service injoignable".into(), conversation: None });
+            }
+            let question = asked(&mut pill, "Je publie ?", "c2");
+            pill.open_popup(question.clone());
+            pill.forget(&question);
+            pill.settle_stack();
+            assert_eq!(pill.stack.open, broken);
+        }
     }
 
     /// D’abord ce qui retient un agent, puis les pannes, puis le plus récent.

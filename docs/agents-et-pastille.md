@@ -4143,6 +4143,7 @@ notif, ça ouvre Alfred alors que j’ai pas envie. » Le contenu s’ouvre seul
 105. AP-154 : les ajouts d’Alfred à un message tiennent sous un petit « i ».
 106. AP-155 : une pop-up courte, un seul moyen d’ouvrir.
 107. AP-156 : tout au centre dans une seule fenêtre.
+108. AP-157 : une information part après 30 secondes au plus.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -4457,3 +4458,17 @@ AP-145 et AP-150. Dessin : socle-ui 9.21.0 (D-889 et suivantes).
 - **La vue se ferme au geste.** S’il échoue (envoi refusé), elle revient, avec la note et l’erreur. Une action préparée qui échoue
   après l’accord ne la rouvre pas : elle se dit comme une panne.
 - **Non vérifié** : la vraie application, un vrai service, Windows.
+
+### AP-157. Une information part après 30 secondes au plus
+
+Demande (2026-12-27) : « 30 secondes max […] si je ne les vois pas, c’est pas grave, c’est de l’information. » Modifie AP-116 et
+AP-145. Cœur : `pill/news.rs` (`leaves`, `counted`, `LONGEST`).
+
+- **5 s sous ses yeux**, comme avant. Le pointeur, la voix et une absence arrêtent le compte. L’absence ne le remet plus à zéro.
+- **30 s après son apparition elle part**, vue ou non : sous le pointeur et absent compris. Réunies (« 3 nouvelles »), chaque
+  nouvelle a ses propres 30 s : une arrivée ne prolonge pas les anciennes.
+- Même plafond pour une confirmation, « transmis », l’écoute et une réponse courte. **Exceptions** : la voix la lit (elle part à
+  la fin), ou il l’a ouverte d’un clic.
+- **Une pop-up sortie d’elle-même** ne passe plus sur une information après une réponse : elle se replie. Une panne, une question
+  et un accord restent.
+- **Non vérifié** : la vraie application, la vraie voix, Windows.

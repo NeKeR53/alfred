@@ -340,6 +340,8 @@ pub struct Pill {
     hover: bool,
     /// Une réponse courte est rappelée d’un clic : elle reste jusqu’au clic suivant.
     opened: bool,
+    /// Quand chaque nouvelle est apparue à l’écran (AP-157, `news.rs`).
+    appeared: HashMap<String, std::time::Instant>,
     /// Ce qui s’est dit et n’a pas été lu, une nouvelle par carte (AP-130).
     unread: std::collections::VecDeque<Report>,
     /// La pile des notifications, ouverte ou non.
@@ -1937,7 +1939,8 @@ pub(crate) fn refresh_icon() {
     icon::show(look, count);
 }
 
-/// Ce qui se lit d’un coup d’œil s’en va de lui-même, une fois vu. Le pointeur dessus, ou la voix, le retient.
+/// Ce qui se lit d’un coup d’œil s’en va de lui-même, une fois vu. Le pointeur dessus, ou la voix, le retient, au plus
+/// [`news::LONGEST`] après son apparition (AP-157).
 fn pass_later(view: &View, passing: Option<(Passing, u64)>) {
     /// Ce qui passe en ce moment : un état remontré sans changement ne relance pas son temps.
     static LAST: Mutex<Option<String>> = Mutex::new(None);
@@ -1958,21 +1961,24 @@ fn pass_later(view: &View, passing: Option<(Passing, u64)>) {
     let Some(state) = shared() else { return };
     background(async move {
         const STEP: u64 = 250;
-        let (mut seen, mut late, mut held) = (0, 0, 0);
-        while seen < wait {
+        let (mut seen, mut late, mut since) = (0, 0, None);
+        loop {
             tokio::time::sleep(Duration::from_millis(STEP)).await;
             if LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref() != Some(&key) {
                 return;
             }
             // Une fenêtre qui attend son tour, ou qui se charge, n’a encore rien montré.
-            if APP.get().is_some() && !stage::shown() && (passes_seen(what) || late < 60) {
+            if since.is_none() && APP.get().is_some() && !stage::shown() && (passes_seen(what) || late < 60) {
                 late += 1;
                 continue;
             }
-            let holds = stage::pointed_at() || (matches!(what, Passing::Message | Passing::News) && crate::voice::reply::speaking());
-            held = if holds { held + 1 } else { 0 };
+            let since = *since.get_or_insert_with(|| pill().appeared(std::time::Instant::now()));
+            let voiced = matches!(what, Passing::Message | Passing::News) && crate::voice::reply::speaking();
             let away = passes_seen(what) && stage::idle() >= news::AWAY;
-            seen = news::counted(seen, STEP, holds && (passes_seen(what) || held < 240), away);
+            seen = news::counted(seen, STEP, voiced || stage::pointed_at(), away);
+            if news::leaves(seen, wait, since.elapsed(), voiced) {
+                break;
+            }
         }
         {
             let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -1981,7 +1987,7 @@ fn pass_later(view: &View, passing: Option<(Passing, u64)>) {
             }
             *last = None;
         }
-        pill().pass(what);
+        pill().expire(what, std::time::Instant::now());
         publish(&state, false);
     });
 }

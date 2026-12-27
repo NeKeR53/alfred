@@ -2,7 +2,9 @@
 //! l’instant. Elles sortent seules, sans clic, et sans jamais prendre le clavier.
 //!
 //! - Une nouvelle se dit [`NEWS_MS`], comptés pendant que l’utilisateur est devant l’écran, et arrêtés sous le pointeur.
-//!   Puis elle attend dans la pile (AP-130, `stack.rs`), et l’icône la compte.
+//!   Puis elle s’en va ; celle qui demande un geste, ou qu’il a demandé à voir, attend dans la pile (AP-130, `stack.rs`).
+//! - Vue ou non, absent compris, une information part au plus tard [`LONGEST`] après son apparition (AP-157). Seule la
+//!   voix qui la lit la garde jusqu’à sa fin. Réunies, chaque nouvelle a ses propres [`LONGEST`].
 //! - Plusieurs nouvelles qui attendent leur tour se disent ensemble : « 3 nouvelles ». Celles d’un même travail ont un seul contenu :
 //!   « 3 mails ».
 //! - Elles attendent pendant une dictée, une saisie, une réflexion, une lecture en grand, un appel, un plein écran ou une
@@ -15,7 +17,7 @@ use std::time::{Duration, Instant};
 use super::exchange::Exchange;
 use super::questions::{Item, Question};
 use super::subject::{self, Reminder};
-use super::{activities, contents, pill, publish, stage, tell, Phase, Pill, Report};
+use super::{activities, contents, pill, publish, stage, tell, Passing, Phase, Pill, Report};
 use crate::state::AppState;
 
 /// La phrase d’une nouvelle reste ce temps sous les yeux de l’utilisateur ; puis sa carte attend.
@@ -32,17 +34,54 @@ const TICK: Duration = Duration::from_secs(1);
 /// Ce qui retient les nouvelles, et depuis quand.
 pub(super) type Behind = Option<(String, Instant)>;
 
-/// Le temps qu’une nouvelle a passé sous ses yeux, `step` plus tard. `held` : le pointeur est dessus, ou la voix la dit.
-/// `away` : il n’est pas là ; à son retour, elle a tout son temps.
+/// Vue ou non, une information ne reste pas affichée plus longtemps après son apparition (AP-157).
+pub(super) const LONGEST: Duration = Duration::from_secs(30);
+
+/// Le temps qu’une information a passé sous ses yeux, `step` plus tard. `held` : le pointeur est dessus, ou la voix la
+/// dit. `away` : il n’est pas là.
 pub(super) fn counted(seen: u64, step: u64, held: bool, away: bool) -> u64 {
-    match (away, held) {
-        (true, _) => 0,
-        (false, true) => seen,
-        (false, false) => seen + step,
-    }
+    if held || away { seen } else { seen + step }
+}
+
+/// L’information affichée s’en va-t-elle ? Vue `seen` sur les `wait` qu’il lui faut, là depuis `age`. La voix qui la lit
+/// (`voiced`) la garde jusqu’à sa fin.
+pub(super) fn leaves(seen: u64, wait: u64, age: Duration, voiced: bool) -> bool {
+    !voiced && (seen >= wait || age >= LONGEST)
 }
 
 impl Pill {
+    /// L’information à l’écran est apparue, à `now` si elle est nouvelle. Rend quand la plus ancienne de celles qu’elle
+    /// réunit est apparue.
+    pub(super) fn appeared(&mut self, now: Instant) -> Instant {
+        let ids: Vec<String> = match &self.phase {
+            Phase::Report { report } if report.members.is_empty() => vec![report.stamp.id.clone()],
+            Phase::Report { report } => report.members.iter().map(|one| one.stamp.id.clone()).collect(),
+            _ => Vec::new(),
+        };
+        let known: Vec<String> = self.news().into_iter().map(|report| report.stamp.id.clone()).collect();
+        self.appeared.retain(|id, _| known.contains(id));
+        ids.into_iter().map(|id| *self.appeared.entry(id).or_insert(now)).min().unwrap_or(now)
+    }
+
+    /// Son temps est passé. Réunie à de plus récentes, seule la nouvelle arrivée au bout s’en va ; les autres gardent le
+    /// reste du leur.
+    pub(super) fn expire(&mut self, what: Passing, now: Instant) {
+        let group = matches!(&self.phase, Phase::Report { report } if !report.members.is_empty());
+        let old = |id: &str| self.appeared.get(id).is_some_and(|at| now.duration_since(*at) >= LONGEST);
+        if !group || !matches!(&self.phase, Phase::Report { report } if report.members.iter().any(|one| old(&one.stamp.id))) {
+            return self.pass(what);
+        }
+        let Phase::Report { report } = std::mem::take(&mut self.phase) else { return };
+        let (gone, left): (Vec<_>, Vec<_>) = report.members.into_iter().partition(|one| self.appeared.get(&one.stamp.id).is_some_and(|at| now.duration_since(*at) >= LONGEST));
+        self.contents.retain(|known| Some(&known.question.id) != report.content.as_ref());
+        for one in gone {
+            self.keep(Phase::Report { report: one });
+        }
+        if let Some(report) = self.together(left) {
+            self.phase = Phase::Report { report: Report { said: true, ..report } };
+        }
+    }
+
     /// Ce qu’un travail de fond a à dire (AP-51) : aucune nouvelle n’en efface une autre.
     /// Dans la pile ouverte, sa carte suffit.
     pub(super) fn told(&mut self, report: Report) {
@@ -203,6 +242,7 @@ impl Pill {
         // Déjà rangée : elle se redit, avec ce qui s’ajoute. Dans la pile ouverte, sa carte change seulement.
         if let Some(mut report) = kept.filter(|_| !self.stack.open).and_then(|at| self.unread.remove(at)) {
             (report.said, report.stamp.at) = (false, super::now_ms());
+            self.appeared.remove(&report.stamp.id);
             self.reports.push_back(report);
         }
         let shown = match &mut self.phase {
@@ -399,7 +439,7 @@ pub(super) fn release(state: &AppState) {
 mod tests {
     use serde_json::{json, Value};
 
-    use super::super::{questions, Passing};
+    use super::super::questions;
     use super::*;
 
     /// Un mail qu’il a demandé à voir : seul un contenu de ce genre fait une carte (AP-145).
@@ -461,13 +501,67 @@ mod tests {
         assert_eq!((pill.reports.len(), pill.news()[0].title.as_deref()), (0, Some("3 mails")));
     }
 
-    /// Cinq secondes sous ses yeux : le pointeur arrête le compte, une absence le remet à zéro.
+    /// Cinq secondes sous ses yeux : le pointeur et une absence arrêtent le compte, sans le remettre à zéro.
     #[test]
     fn a_simple_news_counts_only_the_time_it_is_seen() {
         assert_eq!(counted(3_000, 250, false, false), 3_250);
         assert_eq!(counted(3_000, 250, true, false), 3_000);
-        assert_eq!(counted(3_000, 250, false, true), 0);
-        assert_eq!(counted(3_000, 250, true, true), 0);
+        // AP-157 : l’absence ne remet plus rien à zéro, sinon une information restait sans fin.
+        assert_eq!(counted(3_000, 250, false, true), 3_000);
+        assert_eq!(counted(3_000, 250, true, true), 3_000);
+    }
+
+    /// AP-157 : vue cinq secondes, elle part ; sous le pointeur ou en son absence, au plus tard à trente.
+    #[test]
+    fn an_information_never_outstays_thirty_seconds() {
+        // Une seconde après l’autre : quand part-elle ?
+        let goes = |held: bool, away: bool, voiced: u64| {
+            let mut seen = 0;
+            (1..=600).find(|second| {
+                let speaking = *second <= voiced;
+                seen = counted(seen, 1_000, held || speaking, away);
+                leaves(seen, NEWS_MS, Duration::from_secs(*second), speaking)
+            })
+        };
+        assert_eq!(goes(false, false, 0), Some(5), "vue");
+        assert_eq!(goes(true, false, 0), Some(30), "sous le pointeur");
+        assert_eq!(goes(false, true, 0), Some(30), "absent");
+        assert_eq!(goes(false, false, 45), Some(46), "la voix la lit : elle part à sa fin");
+    }
+
+    /// Des nouvelles toutes les quatre secondes : chacune a ses trente secondes, une arrivée n’en prolonge aucune.
+    #[test]
+    fn each_news_of_a_group_has_its_own_thirty_seconds() {
+        let (mut pill, start) = (Pill::default(), Instant::now());
+        let mut came = std::collections::HashMap::new();
+        for second in 0..=120 {
+            let now = start + Duration::from_secs(second);
+            if second % 4 == 0 {
+                mail(&mut pill, &format!("p{second}"), &format!("Nouvelle {second}"));
+                came.insert(format!("Nouvelle {second}"), second);
+                pill.next_report();
+            }
+            // Il n’est pas là : rien ne se voit, seul l’âge compte.
+            if now.duration_since(pill.appeared(now)) >= LONGEST {
+                pill.expire(Passing::News, now);
+            }
+            if let Phase::Report { report } = &pill.phase {
+                for one in if report.members.is_empty() { std::slice::from_ref(report) } else { &report.members } {
+                    assert!(second - came[one.headline()] < LONGEST.as_secs(), "{} encore dite à {second} s", one.headline());
+                }
+            }
+        }
+        // Ce qu’il a demandé à voir attend dans la pile ; rien de tout cela n’est resté à l’écran.
+        assert_eq!(pill.count(), 31);
+    }
+
+    /// Une question reste, sans limite : rien ne la fait passer.
+    #[test]
+    fn a_question_stays_ten_minutes_later() {
+        let mut pill = Pill::default();
+        pill.enqueue(asked(json!({ "question": "Je réponds à Paul ?", "choices": ["Oui", "Non"] }))).unwrap();
+        assert_eq!((after(&mut pill, 600, true, false), pill.passing()), (None, None));
+        assert_eq!(pill.view("").question.map(|question| question.question), Some("Je réponds à Paul ?".into()));
     }
 
     /// Un même passage montre trois mails : une nouvelle, et « Ouvrir » les montre à la suite.
