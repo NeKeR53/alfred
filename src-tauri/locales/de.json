@@ -1842,7 +1842,6 @@
   "Seule la décision « {ID} » se corrige ainsi.": "Nur die Entscheidung „{ID}“ wird so korrigiert.",
   "Seule une exécution réussie se garde : corriger le code, le relancer, puis le garder.": "Nur eine erfolgreiche Ausführung wird gespeichert: Den Code korrigieren, erneut ausführen und dann speichern.",
   "Seule une image s’affiche par `files.dataUrl` ; ouvrez les autres avec `files.open`.": "Nur ein Bild wird über `files.dataUrl` angezeigt; öffnen Sie die anderen mit `files.open`.",
-  "Seule une livraison en échec ou refusée se relance.": "Nur eine fehlgeschlagene oder abgelehnte Zustellung wird erneut gesendet.",
   "Seule une page ou un panneau place une conversation.": "Nur eine Seite oder ein Seitenfeld platziert eine Unterhaltung.",
   "Seule une tâche en échec ou annulée se reprend.": "Nur eine fehlgeschlagene oder abgebrochene Aufgabe wird wieder aufgenommen.",
   "Seulement dans son dossier": "Nur in seinem Ordner",

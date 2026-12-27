@@ -1842,7 +1842,6 @@
   "Seule la décision « {ID} » se corrige ainsi.": "Solo la decisión «{ID}» se corrige así.",
   "Seule une exécution réussie se garde : corriger le code, le relancer, puis le garder.": "Solo se guarda una ejecución correcta: corrija el código, vuelva a ejecutarlo y luego guárdelo.",
   "Seule une image s’affiche par `files.dataUrl` ; ouvrez les autres avec `files.open`.": "Solo una imagen se muestra con `files.dataUrl`; abra las demás con `files.open`.",
-  "Seule une livraison en échec ou refusée se relance.": "Solo se vuelve a lanzar una entrega fallida o rechazada.",
   "Seule une page ou un panneau place une conversation.": "Solo una página o un panel coloca una conversación.",
   "Seule une tâche en échec ou annulée se reprend.": "Solo se reanuda una tarea fallida o cancelada.",
   "Seulement dans son dossier": "Solo en su carpeta",

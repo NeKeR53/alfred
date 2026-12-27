@@ -1842,7 +1842,6 @@
   "Seule la décision « {ID} » se corrige ainsi.": "Only the “{ID}” decision is corrected this way.",
   "Seule une exécution réussie se garde : corriger le code, le relancer, puis le garder.": "Only a successful run can be kept: fix the code, run it again, then keep it.",
   "Seule une image s’affiche par `files.dataUrl` ; ouvrez les autres avec `files.open`.": "Only an image is displayed by `files.dataUrl`; open the others with `files.open`.",
-  "Seule une livraison en échec ou refusée se relance.": "Only a failed or refused delivery can be retried.",
   "Seule une page ou un panneau place une conversation.": "Only a page or a panel places a conversation.",
   "Seule une tâche en échec ou annulée se reprend.": "Only a failed or canceled task can be resumed.",
   "Seulement dans son dossier": "Only in its folder",
