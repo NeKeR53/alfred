@@ -23,13 +23,17 @@ pub mod adresse;
 pub mod calibrate;
 pub mod depart;
 pub mod gestes;
-pub mod head;
 pub mod journal;
 pub mod model;
 pub mod pastille;
 pub mod store;
 pub mod teach;
 pub mod vega;
+/// La tête apprise, dans sa caisse : optimisée même en développement.
+pub use laya_tete as head;
+
+#[cfg(test)]
+mod tests_head;
 #[cfg(test)]
 mod tests_pastille;
 #[cfg(test)]

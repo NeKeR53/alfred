@@ -88,6 +88,7 @@ dependencies = [
  "image",
  "include_dir",
  "keyring",
+ "laya-tete",
  "libc",
  "llamavl-sys",
  "log",
@@ -4335,6 +4336,13 @@ dependencies = [
  "euclid 0.22.14",
  "polycool",
  "smallvec",
+]
+
+[[package]]
+name = "laya-tete"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

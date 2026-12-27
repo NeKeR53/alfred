@@ -1,0 +1,9 @@
+[package]
+name = "laya-tete"
+version = "0.1.0"
+description = "Tête apprise de Laya : ACP et régression logistique"
+edition = "2021"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

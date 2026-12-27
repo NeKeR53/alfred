@@ -113,6 +113,8 @@ trash = "5"
 arboard = { version = "3.7", default-features = false }
 # Voix d'Alfred : Qwen3-TTS en C++ (crates/qwentts-sys), et lecture de l'enregistrement à cloner.
 qwentts-sys = { path = "crates/qwentts-sys" }
+# Aiguilleur : la tête apprise, dans sa caisse pour être optimisée même en développement.
+laya-tete = { path = "crates/laya-tete" }
 # Compréhension des images : Qwen-VL par llama.cpp et libmtmd (crates/llamavl-sys).
 llamavl-sys = { path = "crates/llamavl-sys" }
 hound = "3.5"
