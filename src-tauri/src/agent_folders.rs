@@ -654,8 +654,9 @@ mod tests {
     #[test]
     fn every_given_folder_is_in_the_list_and_writable() {
         let (state, dir) = test_state();
-        let root = dir.path().canonicalize().unwrap();
-        let space = state.space().unwrap().root.canonicalize().unwrap();
+        // Enregistré, un chemin de Windows perd son préfixe `\\?\`.
+        let root = crate::folders::plain(&dir.path().canonicalize().unwrap());
+        let space = crate::folders::plain(&state.space().unwrap().root.canonicalize().unwrap());
         for folder in [root.join("Factures"), root.join("Disque"), root.join("Notes"), space.join("dossiers/compta")] {
             std::fs::create_dir_all(folder).unwrap();
         }
