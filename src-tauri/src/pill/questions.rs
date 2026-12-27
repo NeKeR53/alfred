@@ -365,13 +365,14 @@ impl Question {
     /// Le contenu à mettre devant.
     pub fn browse(&self, front: &str, to: &Browse) -> Option<&str> {
         let contents: Vec<&Item> = self.contents().collect();
-        let at = contents.iter().position(|item| item.id == front).unwrap_or(0);
+        // Devant le texte de la question (AP-162), aucun contenu : « suivant » va au premier.
+        let at = contents.iter().position(|item| item.id == front);
         let count = contents.len();
         // Pas de boucle : au bout, on y reste (AP-92).
         let index = match to {
             _ if count == 0 => return None,
-            Browse::Next => (at + 1).min(count - 1),
-            Browse::Previous => at.saturating_sub(1),
+            Browse::Next => at.map_or(0, |at| (at + 1).min(count - 1)),
+            Browse::Previous => at.map_or(0, |at| at.saturating_sub(1)),
             Browse::First => 0,
             Browse::Last => count - 1,
             Browse::Item(id) => contents.iter().position(|item| item.id == *id)?,

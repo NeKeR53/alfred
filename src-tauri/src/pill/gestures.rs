@@ -96,6 +96,15 @@ impl Heard {
 
 /// Les phrases exactes.
 pub fn ruled(text: &str, screen: &Screen) -> Act {
+    // Devant le texte de la question seul (AP-162), les mots répondent comme sur sa carte ; « ferme » et « suivant »
+    // parlent de la vue.
+    if screen.front.as_deref() == Some("") {
+        return match questions::interpret_browse(text, &screen.question, screen.pages) {
+            Some(SpokenPreview::Browse(Browse::Next)) => Act::Browse(Browse::Next),
+            Some(SpokenPreview::Close) => Act::Close,
+            _ => ruled(text, &Screen { question: screen.question.clone(), front: None, pages: 1 }),
+        };
+    }
     let question = &screen.question;
     if let Some(act) = voices::ruled(text, question) {
         return act;
