@@ -52,6 +52,7 @@ pub mod meeting;
 #[cfg(windows)]
 mod promotion;
 mod news;
+mod once;
 pub(crate) mod opening;
 pub(crate) mod request;
 pub(crate) mod subject;
@@ -223,6 +224,9 @@ pub struct Report {
     /// Les nouvelles qu’il réunit (« 3 nouvelles », `news.rs`).
     #[serde(skip)]
     pub members: Vec<Report>,
+    /// Le tour qu’elle raconte (AP-161, `once.rs`).
+    #[serde(skip)]
+    pub turn: Option<String>,
     /// La suite d’une réunion à choisir (AP-147) : sa carte.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub suite: Option<Box<crate::meetings::followup::View>>,
@@ -231,7 +235,7 @@ pub struct Report {
 impl Report {
     /// Un texte à dire pour cette conversation.
     pub fn of(conversation: &str, text: &str) -> Self {
-        Self { stamp: stack::Stamp::new(), conversation: conversation.into(), text: text.into(), reminder: None, title: None, agent: None, failed: false, asks: false, content: None, say: None, asked_to_see: false, wanted: false, said: false, members: Vec::new(), suite: None }
+        Self { stamp: stack::Stamp::new(), conversation: conversation.into(), text: text.into(), reminder: None, title: None, agent: None, failed: false, asks: false, content: None, say: None, asked_to_see: false, wanted: false, said: false, members: Vec::new(), turn: None, suite: None }
     }
 }
 
@@ -299,6 +303,8 @@ enum Passing {
 /// L’état de la pastille.
 #[derive(Debug, Default)]
 pub struct Pill {
+    /// Les tours déjà annoncés et dits (AP-161).
+    turns: once::Turns,
     pub phase: Phase,
     pub queue: Vec<Question>,
     /// Questions dont la réponse part : cachées, rendues si l’envoi échoue.
@@ -1558,17 +1564,15 @@ impl Pill {
     /// La réponse de l’agent est arrivée. `started` : quand la demande est partie ; une question posée depuis par la
     /// même conversation parle pour elle.
     /// `reminder` : ce qui la relie à sa demande (AP-143). Elle se dit ou se montre une fois dans la barre (AP-145).
-    pub fn replied(&mut self, generation: u64, conversation: &str, text: &str, started: i64, reminder: Option<subject::Reminder>) {
+    /// `false` : rien n’a été annoncé.
+    pub fn replied(&mut self, generation: u64, conversation: &str, text: &str, started: i64, reminder: Option<subject::Reminder>) -> bool {
         let say = subject::said(text);
         let (text, found) = subject::strip(text);
         let (text, reminder) = (text.as_str(), about(reminder, found));
         if !self.waits_for(generation) {
             // Fermée ou occupée depuis : la réponse n’est pas perdue, elle paraît dès que la pastille est libre. Le contenu
             // que ce travail a montré, s’il attend encore, parle déjà pour elle.
-            if written::asks(text) || !self.already_told(conversation, started, text) {
-                self.report_by(conversation, text, false, false, None, reminder);
-            }
-            return;
+            return (written::asks(text) || !self.already_told(conversation, started, text)) && self.report_by(conversation, text, false, false, None, reminder);
         }
         let asked = self.queue.iter().any(|question| question.is_from(conversation) && question.asked_at >= started);
         self.recall(conversation, reminder.as_ref());
@@ -1582,7 +1586,7 @@ impl Pill {
             if self.phase == Phase::Thinking {
                 self.phase = Phase::Closed;
             }
-            return;
+            return asked || !text.is_empty();
         }
         let text = written::readable(text);
         let text = text.as_str();
@@ -1596,14 +1600,16 @@ impl Pill {
             let say = say.or_else(|| crate::voice::reply::fallback(text));
             let title = Some(title).filter(|_| reminder.is_none() && say.is_none());
             self.opened = false;
-            self.phase = Phase::Report { report: Report { title, reminder, content, say, wanted: true, said: true, ..Report::of(conversation, &shown_text(text)) } };
+            let turn = self.turns.announcing.clone();
+            self.phase = Phase::Report { report: Report { title, reminder, content, say, turn, wanted: true, said: true, ..Report::of(conversation, &shown_text(text)) } };
             self.remember_content();
         }
+        true
     }
 
     /// Un autre agent a répondu à ce que l’utilisateur lui a dit : sa réponse paraît à son nom (AP-64). Une question posée
     /// depuis parle pour elle.
-    fn reported(&mut self, conversation: &str, agent: &str, name: &str, text: &str, started: i64, reminder: Option<subject::Reminder>) {
+    fn reported(&mut self, conversation: &str, agent: &str, name: &str, text: &str, started: i64, reminder: Option<subject::Reminder>) -> bool {
         let say = subject::said(text);
         let (text, found) = subject::strip(text);
         let (text, reminder) = (text.as_str(), about(reminder, found));
@@ -1612,17 +1618,18 @@ impl Pill {
         self.hand_over();
         let (whole, text) = (text, shown_text(text));
         if text.is_empty() || self.queue.iter().any(|question| question.is_from(conversation) && question.asked_at >= started) {
-            return;
+            return !text.is_empty();
         }
         let agent = activities::Worker { id: agent.to_string(), name: name.to_string(), icon: None };
         if self.ask_written(conversation, whole, false, Some(&agent), reminder.as_ref()) {
-            return;
+            return true;
         }
         let (whole, text) = (&written::readable(whole), shown_text(&written::readable(whole)));
         let title = reminder.as_ref().map_or_else(|| crate::i18n::tr("Compte rendu"), |reminder| reminder.subject.clone());
         let content = self.announce_text(conversation, Some(name), &title, whole);
         let say = say.or_else(|| content.as_ref().and_then(|_| crate::voice::reply::fallback(whole)));
         self.told(Report { agent: Some(agent), reminder, content, say, wanted: true, ..Report::of(conversation, &text) });
+        true
     }
 
     /// Une réponse qui finit après la question qu’elle pose dit de quoi elle parle : la carte le reprend (AP-145).
@@ -2632,11 +2639,15 @@ fn about_turn(state: &AppState, args: &Value) -> AppResult<Option<subject::Remin
 /// `from` : l’agent qui répond, si ce n’est pas Alfred ; la phrase le nomme (AP-64).
 /// `working` : un sous-agent de son harnais travaille encore.
 #[allow(clippy::too_many_arguments)]
-async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str, text: &str, started: i64, entrusts: bool, working: bool, from: Option<&str>) {
+async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str, text: &str, started: i64, entrusts: bool, working: bool, from: Option<&str>, turn: Option<&str>) {
     // Pendant la conversation continue, rien d’autre ne signale une réponse qui se lit : Alfred dit qu’elle est là (AP-134).
     let quiet = entrusts || activities::only_waits(text, working);
     let here = || crate::voice::reply::signal(text).filter(|_| live::active() && !quiet);
     let Some(phrase) = spoken(conversation, started, text, None, entrusts, working).or_else(here) else { return };
+    // La coquille a pu dire ce tour (AP-161).
+    if !first_aloud(conversation, turn) {
+        return;
+    }
     let phrase = tell::named(from, &phrase);
     let speaker = crate::voice::reply::Speaker::of_reply(state, conversation).written_in(state, &phrase, text);
     if let Err(error) = crate::voice::reply::say_in_turn(state, &phrase, true, &speaker).await {
@@ -2815,7 +2826,7 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
                     let started = now_ms();
                     let (said, rest) = perform(&state, generation, *question, answer, contexts).await;
                     if let (true, Some(said)) = (voiced, &said) {
-                        speak_reply(&state, generation, "", said, started, false, false, None).await;
+                        speak_reply(&state, generation, "", said, started, false, false, None, None).await;
                     }
                     if let Effect::Send { conversation, text, question, contexts, said } = rest {
                         send(&state, generation, conversation, text, question, contexts, said).await;
@@ -3022,19 +3033,20 @@ async fn send_to_alfred(
                 if let Some(question) = &question {
                     pill.delivered(question, status == "done");
                 }
-                if let (Some((agent, name)), "done") = (&other, status) {
-                    pill.reported(&used, agent, name, text, started, about);
-                } else if status == "done" {
-                    pill.replied(generation, &used, text, started, about);
+                if status == "done" {
+                    let from = other.as_ref().map(|(agent, name)| (agent.as_str(), name.as_str()));
+                    pill.answered(generation, answer["turn"].as_str(), &used, from, text, started, about);
                 }
             }
-            if status != "done" {
+            if status == "error" {
+                pill().broke(generation, answer["turn"].as_str(), &used, &unfinished(&answer));
+            } else if status != "done" {
                 not_done(generation, None, &unfinished(&answer), Some(used.clone()));
             }
             publish(state, false);
             if status == "done" && voiced {
                 let from = other.as_ref().map(|(_, name)| name.as_str());
-                speak_reply(state, generation, &used, text, started, entrusts, still_working(&answer), from).await;
+                speak_reply(state, generation, &used, text, started, entrusts, still_working(&answer), from, answer["turn"].as_str()).await;
             }
             status == "done"
         }
@@ -3112,13 +3124,15 @@ async fn send_routed(
                 });
             }
             if status == "done" {
-                pill().reported(&used, &target.id, &target.name, text, started, about);
+                pill().answered(generation, answer["turn"].as_str(), &used, Some((&target.id, &target.name)), text, started, about);
+            } else if status == "error" {
+                pill().broke(generation, answer["turn"].as_str(), &used, &unfinished(&answer));
             } else {
                 not_done(generation, None, &unfinished(&answer), Some(used.clone()));
             }
             publish(state, false);
             if status == "done" && voiced {
-                speak_reply(state, generation, &used, text, started, false, still_working(&answer), Some(&target.name)).await;
+                speak_reply(state, generation, &used, text, started, false, still_working(&answer), Some(&target.name), answer["turn"].as_str()).await;
             }
             status == "done"
         }
@@ -3253,7 +3267,12 @@ async fn ask_agent(
 
 /// Le numéro de la dernière nouvelle de cette conversation : sa ligne dans la cloche est la même (AP-130).
 pub(crate) fn news_of(conversation: &str) -> Option<String> {
-    pill().news().into_iter().filter(|report| report.conversation == conversation).max_by_key(|report| report.stamp.at).map(|report| report.stamp.id.clone())
+    pill().news_line(conversation, None)
+}
+
+/// La fin de ce tour ne se dit à voix haute qu’une fois (AP-161).
+pub(crate) fn first_aloud(conversation: &str, turn: Option<&str>) -> bool {
+    pill().says_first(conversation, turn)
 }
 
 /// Ce que la fenêtre principale ouvre : une conversation, ou le fil d’un agent.
@@ -3946,10 +3965,11 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             // Lu avant de prendre la pastille : la fiche est sur le disque.
             let agent = crate::blocking::run(|| tell::worker(state, &crate::agent_roster::agent_of(state, &conversation)));
             let about = about_turn(state, args)?;
-            // Une question et une panne se disent toujours.
-            let shown = !asks && !failed && !written::asks(&text) && pill().already_told(&conversation, since, &text);
-            let told = (shown || pill().report_by(&conversation, &text, asks, failed, agent, about)) && APP.get().is_some();
-            let news = (!entrusted).then(|| news_of(&conversation)).flatten();
+            // Le tour qui a fini (AP-161) : la réponse d’une demande de la pastille a pu l’annoncer.
+            let turn = opt_arg::<String>(args, "turn")?;
+            let turn = turn.as_deref();
+            let told = pill().worked(turn, &conversation, &text, since, asks, failed, agent, about) && APP.get().is_some();
+            let news = (!entrusted).then(|| pill().news_line(&conversation, turn)).flatten();
             publish(state, false);
             // `news` : la ligne de la cloche et la carte de la pile sont la même nouvelle.
             return Ok(json!({ "told": told, "entrusted": entrusted, "news": news }));
@@ -4029,6 +4049,9 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
 
 #[cfg(test)]
 mod tests_dit;
+
+#[cfg(test)]
+mod tests_une_fois;
 
 #[cfg(test)]
 mod tests {

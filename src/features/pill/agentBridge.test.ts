@@ -141,7 +141,7 @@ it("envoie le message de la pastille dans le fil d’Alfred et rend la réponse,
   ]);
   expect(store.messageId).toBe("pill-r1");
   // L’identifiant du fil revient au cœur, qui le garde à la place de l’ancienne conversation « Pastille ».
-  expect(answer).toEqual({ conversation: "fil-alfred", status: "done", text: "C’est fait." });
+  expect(answer).toEqual({ conversation: "fil-alfred", status: "done", turn: "pill-r1", text: "C’est fait." });
 });
 
 it("une action déjà faite laisse sa trace dans le fil de l’agent, sans lui écrire (AP-111)", async () => {
@@ -347,4 +347,20 @@ it("deux demandes dans la même réponse : la dernière seule la montre et la di
   await vi.waitFor(() => expect(store.sent).toHaveLength(1));
   store.finish?.({ id: "pill-second", status: "done", text: "Les deux sont faits." });
   expect(await first).toMatchObject({ status: "done", text: "" });
+});
+
+it("un message tapé en plein tour porte la réponse : la demande rend ce tour, que le cœur n’annonce qu’une fois (AP-161)", async () => {
+  store.silent = true;
+  store.loaded["fil-alfred"] = {
+    id: "fil-alfred",
+    archived: false,
+    turns: [
+      { id: "pill-question", status: "done", user: { text: "a", attachments: [], contexts: [] } },
+      { id: "tape", status: "done", user: { text: "b", attachments: [], contexts: [] } },
+    ],
+  } as never;
+  const answer = runPillRequest({ ...request, requestId: "question", conversation: "pastille-1", pastille: true });
+  await vi.waitFor(() => expect(store.sent).toHaveLength(1));
+  store.finish?.({ id: "tape", status: "done", text: "Les deux sont faits." });
+  expect(await answer).toMatchObject({ status: "done", text: "Les deux sont faits.", turn: "tape" });
 });

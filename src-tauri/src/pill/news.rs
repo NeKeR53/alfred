@@ -84,7 +84,8 @@ impl Pill {
 
     /// Ce qu’un travail de fond a à dire (AP-51) : aucune nouvelle n’en efface une autre.
     /// Dans la pile ouverte, sa carte suffit.
-    pub(super) fn told(&mut self, report: Report) {
+    pub(super) fn told(&mut self, mut report: Report) {
+        report.turn = report.turn.take().or_else(|| self.turns.announcing.clone());
         if self.stack.open && report.keeps() {
             self.keep(Phase::Report { report });
         } else {

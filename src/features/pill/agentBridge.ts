@@ -50,6 +50,8 @@ export interface PillAgentAnswer {
   text: string;
   /** Le sujet que l’agent a écrit (AP-143). */
   subject?: string;
+  /** Le tour qui a répondu : le cœur n’annonce chaque tour qu’une fois (AP-161). */
+  turn?: string;
   /** Début du tour qui a répondu : le cœur sait si ce tour n’a fait que confier le travail (AP-58). */
   startedAt?: number;
   /** Un sous-agent du harnais travaille encore : la voix attend le résultat (AP-134). */
@@ -139,6 +141,7 @@ export async function runPillRequest(request: PillAgentRequest): Promise<PillAge
   return {
     conversation: id,
     status,
+    turn: turn.id,
     text: markedText(turn),
     ...marks(turn),
     startedAt: turn.startedAt,
@@ -177,6 +180,7 @@ async function interrupted(request: PillAgentRequest): Promise<PillAgentAnswer> 
     return {
       conversation: found,
       status: "done",
+      turn: messageId,
       text: markedText(last),
       ...marks(last),
       startedAt: last.startedAt,
