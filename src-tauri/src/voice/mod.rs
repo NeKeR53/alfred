@@ -371,7 +371,14 @@ pub async fn reload(state: &Arc<AppState>) {
 
 /// Arrête le moteur (micro, lecture, processus de dictée) ; le prochain usage le refait avec les réglages du moment.
 async fn reset() {
-    let engine = voice().engine.lock().await.take();
+    let mut slot = voice().engine.lock().await;
+    // Le faux moteur d’un essai reste : un essai voisin qui change les réglages de la voix ne le remplace pas par le vrai.
+    #[cfg(test)]
+    if MUTE.load(std::sync::atomic::Ordering::SeqCst) {
+        return set_owner(None);
+    }
+    let engine = slot.take();
+    drop(slot);
     if let Some(engine) = engine {
         engine.shutdown().await;
     }
@@ -518,18 +525,26 @@ fn ensure_owner(who: &str) -> AppResult<()> {
     }
 }
 
+/// Essais : le moteur est celui de [`use_mute_voice`].
+#[cfg(test)]
+static MUTE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Essais : la voix passe par un faux moteur. Rend les phrases qu’il a commencées.
 #[cfg(test)]
 pub(crate) async fn use_mute_voice() -> impl Fn() -> Vec<String> {
     let (engine, started) = engine::tests::mute_engine();
-    *voice().engine.lock().await = Some(engine);
+    let mut slot = voice().engine.lock().await;
+    MUTE.store(true, std::sync::atomic::Ordering::SeqCst);
+    *slot = Some(engine);
     started
 }
 
 /// Essais : retire le faux moteur.
 #[cfg(test)]
 pub(crate) async fn drop_voice() {
-    *voice().engine.lock().await = None;
+    let mut slot = voice().engine.lock().await;
+    MUTE.store(false, std::sync::atomic::Ordering::SeqCst);
+    *slot = None;
 }
 
 /// Le son de la dictée de `who`, à suivre sans le vider ; `None` tant que son micro n’est pas ouvert.
