@@ -268,7 +268,7 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
     let aloud = say.filter(|_| !failed).map(|say| named(name.as_deref(), say));
     let speak = || {
         if let Some(phrase) = aloud {
-            say_later(state.clone(), phrase, reply::Speaker { agent: agent.to_string(), source, reply: None });
+            say_later(state.clone(), phrase, reply::Speaker { agent: agent.to_string(), source, ..Default::default() });
         }
     };
     let Some(question) = question else {

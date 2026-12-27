@@ -336,7 +336,7 @@ async fn stop_listening(listening: Listening) -> Vec<f32> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::super::stt::tests::SlowTranscriber;
     use super::super::tts::tests::{FakeSpeaker, Spoken};
     use super::*;
@@ -382,6 +382,24 @@ mod tests {
         fn start(&self, _: CaptureSink) -> Result<Box<dyn ActiveCapture>, VoiceError> {
             Err(VoiceError::Capture("aucun périphérique d'entrée".into()))
         }
+    }
+
+    /// Moteur sans son ni micro, et les phrases que sa voix a commencées (essais d’autres modules).
+    pub(crate) fn mute_engine() -> (Arc<VoiceEngine>, impl Fn() -> Vec<String>) {
+        let speaker = Arc::new(FakeSpeaker::new(Duration::from_millis(1)));
+        let engine = VoiceEngine::with_backends(
+            Backends {
+                source: Arc::new(FakeSource::default()),
+                transcriber: Arc::new(SlowTranscriber::new(Duration::ZERO)),
+                speaker: speaker.clone(),
+            },
+            Duration::from_millis(700),
+        );
+        let started = move || {
+            let log = speaker.log();
+            log.into_iter().filter_map(|said| if let Spoken::Started(text) = said { Some(text) } else { None }).collect()
+        };
+        (Arc::new(engine), started)
     }
 
     struct Fixture {

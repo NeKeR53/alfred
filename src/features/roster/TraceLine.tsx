@@ -8,7 +8,9 @@ import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import { formatDateTimeShort } from "../agent/lib/delivery";
+import { splitReport, splitSubject } from "../agent/model";
 import { openThread } from "../agent/threadActions";
+import { SaidMarkdown } from "../agent/transcript/SaidMarkdown";
 import { ALFRED_AGENT } from "./store";
 import type { AgentTrace, TraceKind } from "./traces";
 
@@ -30,7 +32,17 @@ const open = (agent: string) =>
     notify({ title: messages().shell.agentZone.notOpened, description: errorMessage(error), tone: "error" }),
   );
 
-export function TraceLine({ trace }: { trace: AgentTrace }) {
+/**
+ * Le texte au dépli. Une phrase dite porte son haut-parleur (AP-153) ; une réponse se lit sans ce qu’elle écrit pour
+ * Alfred : sa phrase marquée, la ligne de sujet et le compte rendu de mission.
+ */
+function body(trace: AgentTrace, conversation: string, cwd: string) {
+  if (trace.kind === "spoken")
+    return <SaidMarkdown text={trace.text} say={trace.text} conversation={conversation} cwd={cwd} anywhere />;
+  return trace.kind === "answer" ? splitReport(splitSubject(trace.text).text).text : trace.text;
+}
+
+export function TraceLine({ trace, conversation, cwd }: { trace: AgentTrace; conversation: string; cwd: string }) {
   return (
     <AgentMessage
       from={trace.fromName}
@@ -38,7 +50,7 @@ export function TraceLine({ trace }: { trace: AgentTrace }) {
       // En gras : l’autre agent qu’Alfred.
       emphasis={trace.from === "alfred" && trace.kind !== "spoken" ? "to" : "from"}
       nature={NATURE[trace.kind] ?? "info"}
-      text={trace.text}
+      text={body(trace, conversation, cwd)}
       {...(trace.source ? { delivery: trace.source } : {})}
       {...(opensThread(trace.from) ? { onOpenFrom: () => open(trace.from) } : {})}
       {...(opensThread(trace.to) ? { onOpenTo: () => open(trace.to) } : {})}

@@ -1063,6 +1063,7 @@ export class FakeBackend {
       return clone(this.folderTroubles);
     },
     "roster.traces": () => clone(this.traces),
+    "voice.reply.said": () => [],
     "learned.journal": () => {
       if (this.routingHang) return new Promise(() => undefined);
       return clone({ entries: this.routing, model: this.learned });

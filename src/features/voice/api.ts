@@ -138,6 +138,18 @@ export const speakReply = (turn: EndedTurn) =>
 export const replaySaid = (conversation: string, phrase: string) =>
   invoke<{ spoken: boolean }>("voice.reply.replay", { conversation, phrase });
 
+/** Une phrase qu’Alfred a fait entendre, telle que le journal du cœur la garde (AP-153). */
+export interface HeardPhrase {
+  /** Heure, en millisecondes. */
+  at: number;
+  conversation: string;
+  agent: string;
+  phrase: string;
+}
+
+/** Les dernières phrases dites d’une conversation, de la plus ancienne à la plus récente. */
+export const saidPhrases = (conversation: string) => invoke<HeardPhrase[] | null>("voice.reply.said", { conversation });
+
 /** La phrase d’une réponse se fait entendre. */
 export function onSaid(
   handler: (said: { conversation: string; phrase: string; speaking: boolean }) => void,

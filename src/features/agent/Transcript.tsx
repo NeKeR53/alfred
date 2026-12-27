@@ -26,6 +26,7 @@ import { placeRouting, type Routing } from "../roster/routing";
 import { knownAgents, rosterStore } from "../roster/store";
 import { TraceLine } from "../roster/TraceLine";
 import { type AgentTrace, placeTraces } from "../roster/traces";
+import { useHeard } from "../voice/heard";
 import { Activities, type Activity, activityItems, hasActivityOutput, isRunning } from "./Activities";
 import { conversationLabel, useConversationLabel } from "./agentLabel";
 import { isAutomationRun, OPEN_REPORTS, splitContract, workAgent, workOutcome } from "./backgroundWork";
@@ -131,6 +132,12 @@ export function finalMessage(turn: Turn): Extract<TurnItem, { kind: "message" }>
   return undefined;
 }
 
+/** Le texte affiché de la réponse finale d’un tour. */
+const replyText = (turn: Turn) => {
+  const final = finalMessage(turn);
+  return final && splitSubject(final.content).text;
+};
+
 /**
  * Remise du message de l’utilisateur, d’après les accusés du harnais (`Turn.delivery`) : en cours d’envoi, reçu, puis
  * envoyé dès que le modèle le traite. Un tour arrêté avant toute réponse est « interrompu ».
@@ -172,8 +179,11 @@ const AssistantEntry = memo(function AssistantEntry({
   onQuote,
   onFork,
   conversationId,
+  heard,
 }: {
   content: string;
+  /** La phrase de cette réponse que le journal de la voix garde (AP-153). */
+  heard?: string | undefined;
   /** La conversation : la phrase dite de la réponse s’y voit et s’y réécoute (AP-145). */
   conversationId?: string;
   cwd: string;
@@ -189,7 +199,7 @@ const AssistantEntry = memo(function AssistantEntry({
   const citedImages = referencedLocalImages(shown);
   const shownFiles = uniqueFiles([...referencedLocalFiles(shown), ...files]);
   const text = conversationId ? (
-    <SaidMarkdown text={shown} cwd={cwd} conversation={conversationId} say={reply.say} />
+    <SaidMarkdown text={shown} cwd={cwd} conversation={conversationId} say={reply.say} heard={heard} />
   ) : (
     <AgentMarkdown text={shown} cwd={cwd} />
   );
@@ -242,9 +252,12 @@ const Entries = memo(function Entries({
   onFork,
   onOpenFile,
   conversationId,
+  heard,
 }: {
   blocks: Block[];
   conversationId?: string;
+  /** La phrase dite de la réponse finale, sans marque (AP-153). */
+  heard?: string | undefined;
   cwd: string;
   /** Fichiers remis pendant le tour, montrés avec sa réponse. */
   files?: readonly string[];
@@ -268,6 +281,7 @@ const Entries = memo(function Entries({
         onQuote={onQuote}
         onFork={onFork}
         {...(conversationId ? { conversationId } : {})}
+        heard={heard}
       />
     ) : (
       <Activities
@@ -491,6 +505,7 @@ const TurnView = memo(function TurnView({
   last,
   working,
   routing,
+  heard,
   onQuote,
   onOpenFile,
   onRetry,
@@ -505,6 +520,8 @@ const TurnView = memo(function TurnView({
   working?: ConversationRuntime;
   /** Ce que l’aiguilleur a fait de cette demande de la pastille (AP-91). */
   routing?: Routing;
+  /** La phrase de sa réponse qu’Alfred a fait entendre (AP-153). */
+  heard?: string | undefined;
   onQuote: (text: string) => void;
   onOpenFile: (path: string) => void;
   onRetry: () => void;
@@ -572,6 +589,7 @@ const TurnView = memo(function TurnView({
               timestamp={turn.endedAt}
               files={files}
               conversationId={conversationId}
+              heard={heard}
               {...entryProps}
             />
           ) : null}
@@ -892,6 +910,7 @@ export function Transcript({
   const fork = useAgents((state) => state.fork);
   const sent = useAgents((state) => state.follow?.[conversation.id] ?? 0);
   const { id: conversationId, cwd, turns } = conversation;
+  const heard = useHeard(conversationId, turns, replyText);
   const label = useConversationLabel(conversation) ?? conversation.title;
 
   // Tout le fil va au relevé, qui ne monte que l’écran et ses abords (socle-ui 4, D-697) : une longue conversation
@@ -929,7 +948,7 @@ export function Transcript({
   const entries: ReactNode[] = [];
   const pushAside = ({ id, trace, work: header, open, routed: request }: Aside) => {
     if (request) entries.push(<RoutedRequest key={id} entry={request} cwd={cwd} />);
-    if (trace) entries.push(<TraceLine key={id} trace={trace} />);
+    if (trace) entries.push(<TraceLine key={id} trace={trace} conversation={conversationId} cwd={cwd} />);
     if (header)
       entries.push(
         <BackgroundEntry key={id} header={header} open={open === true} onQuote={onQuote} onOpenFile={onOpenFile} />,
@@ -947,6 +966,7 @@ export function Transcript({
         last={last}
         working={last ? working : undefined}
         routing={routed?.byTurn.get(turn.id)}
+        heard={heard.get(turn.id)}
         onQuote={onQuote}
         onOpenFile={onOpenFile}
         onRetry={onRetry}

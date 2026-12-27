@@ -338,14 +338,17 @@ pub struct Speaker {
     pub agent: String,
     /// Ce qui l’a déclenchée : une automatisation, une page, une notification, une réunion.
     pub source: Option<String>,
-    /// La conversation dont la réponse écrite porte la phrase : elle n’est pas réécrite ailleurs, et la conversation la
-    /// montre comme dite (AP-145).
+    /// La conversation qui répond : elle montre la phrase comme dite (AP-145).
     pub reply: Option<String>,
+    /// La phrase est déjà écrite là où l’utilisateur la lit : aucune trace dans le fil d’Alfred (AP-153).
+    pub written: bool,
+    /// Une réécoute : ni trace ni ligne de journal.
+    pub replay: bool,
 }
 
 impl Default for Speaker {
     fn default() -> Self {
-        Self { agent: crate::agent_roster::ALFRED.to_string(), source: None, reply: None }
+        Self { agent: crate::agent_roster::ALFRED.to_string(), source: None, reply: None, written: false, replay: false }
     }
 }
 
@@ -356,7 +359,17 @@ impl Speaker {
             .strip_prefix(crate::pill::tell::AGENT_TARGET)
             .map(str::to_string)
             .unwrap_or_else(|| crate::agent_roster::agent_of(state, conversation));
-        Self { agent, source: None, reply: Some(conversation.to_string()) }
+        Self { agent, reply: Some(conversation.to_string()), ..Self::default() }
+    }
+
+    /// `phrase` est-elle écrite dans `reply`, le texte de la réponse ? Seul le fil d’Alfred montre sa réponse à la place
+    /// d’une trace : celle d’un autre agent, d’un délégué ou une question ajoutée s’écrivent à part (AP-153).
+    pub fn written_in(mut self, state: &AppState, phrase: &str, reply: &str) -> Self {
+        let alfred = self.reply.as_deref().is_some_and(|conversation| {
+            !conversation.is_empty() && crate::blocking::run(|| crate::pill::in_alfred_thread(state, conversation))
+        });
+        self.written = alfred && letters(&speakable(reply)).contains(&letters(phrase));
+        self
     }
 
     /// Une page ou une fonction fait parler Alfred.
@@ -380,16 +393,22 @@ fn letters(text: &str) -> String {
     text.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect()
 }
 
-/// Une phrase qui se fait entendre sans être écrite s’écrit dans le fil d’Alfred, avec qui parle et pourquoi (AP-66).
-/// Celle d’une réponse est déjà dans son texte. La voix n’attend pas la base.
+/// Ce qui se fait entendre se garde au journal (AP-153). Une phrase que le fil d’Alfred ne porte pas s’y écrit aussi,
+/// avec qui parle et pourquoi (AP-66). La voix n’attend pas la base, et une panne ne la coupe pas.
 pub(super) fn keep_spoken(state: &Arc<AppState>, phrase: &str, speaker: &Speaker) {
-    if speaker.reply.is_some() {
+    if speaker.replay {
         return;
     }
     let (state, phrase, speaker) = (state.clone(), phrase.trim().to_string(), speaker.clone());
     std::mem::drop(tokio::task::spawn_blocking(move || {
         use crate::agent_traces::{record_from, Kind, USER};
-        record_from(&state, Kind::Spoken, &speaker.agent, USER, &phrase, speaker.source.as_deref());
+        let conversation = speaker.reply.as_deref().unwrap_or_default();
+        if let Err(error) = super::said::record(&state, conversation, &speaker.agent, &phrase) {
+            log::warn!("Phrase dite non gardée au journal : {}", error.message);
+        }
+        if !speaker.written {
+            record_from(&state, Kind::Spoken, &speaker.agent, USER, &phrase, speaker.source.as_deref());
+        }
     }));
 }
 
@@ -397,9 +416,9 @@ pub(super) fn keep_spoken(state: &Arc<AppState>, phrase: &str, speaker: &Speaker
 pub const SAID_EVENT: &str = "voice:said";
 
 pub(super) fn show_said(state: &AppState, phrase: &str, speaker: &Speaker, speaking: bool) {
-    if let Some(conversation) = &speaker.reply {
-        state.emit(SAID_EVENT, json!({ "conversation": conversation, "phrase": phrase, "speaking": speaking }));
-    }
+    // Sans conversation, la ligne du fil d’Alfred montre quand même qu’elle se dit.
+    let conversation = speaker.reply.as_deref().unwrap_or_default();
+    state.emit(SAID_EVENT, json!({ "conversation": conversation, "phrase": phrase, "speaking": speaking }));
 }
 
 /// Commande `voice.reply.replay` : la phrase dite se réécoute depuis la conversation. Rien pendant une dictée, une
@@ -410,7 +429,8 @@ pub async fn replay(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let spoken = if busy || silenced(true).await {
         false
     } else {
-        say_aloud(state, &speakable(&phrase), &Speaker::of_reply(state, &conversation)).await?
+        let speaker = Speaker { replay: true, ..Speaker::of_reply(state, &conversation) };
+        say_aloud(state, &speakable(&phrase), &speaker).await?
     };
     Ok(json!({ "spoken": spoken }))
 }
@@ -658,7 +678,7 @@ pub async fn speak_turn(state: &Arc<AppState>, args: &Value) -> AppResult<Value>
     let Some(phrase) = crate::pill::end_of_turn(state, &conversation, since, &text, question.as_deref(), origin, working) else {
         return Ok(json!({ "phrase": null, "spoken": false }));
     };
-    let speaker = Speaker::of_reply(state, &conversation);
+    let speaker = Speaker::of_reply(state, &conversation).written_in(state, &phrase, &text);
     let spoken = say_in_turn(state, &phrase, origin == Origin::Voice, &speaker).await?;
     Ok(json!({ "phrase": phrase, "spoken": spoken }))
 }
@@ -734,9 +754,9 @@ mod tests {
         let (state, _dir) = crate::clients::testing::test_state();
         // Un espace ouvert a déjà sa base : la créer pendant l’écriture d’une trace verrouillerait l’une des deux.
         assert!(crate::agent_traces::list(&state, 1).unwrap().is_empty());
-        let reply = Speaker { reply: Some("fil".into()), ..Default::default() };
+        let reply = Speaker { reply: Some("fil".into()), written: true, ..Default::default() };
         keep_spoken(&state, "Il est 18 h 42 à Tokyo.", &reply);
-        let mails = Speaker { agent: "mails".into(), source: Some("Automatisation « Relevé »".into()), reply: None };
+        let mails = Speaker { agent: "mails".into(), source: Some("Automatisation « Relevé »".into()), ..Default::default() };
         keep_spoken(&state, "Mails : 3 mails attendent.", &mails);
         let mut traces = Vec::new();
         for _ in 0..100 {

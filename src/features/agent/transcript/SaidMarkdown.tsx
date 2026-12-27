@@ -1,6 +1,6 @@
 /**
- * La réponse finale d’un tour, avec sa phrase dite (AP-145) : celle que l’agent a marquée, sinon celle qu’Alfred dit en ce
- * moment de cette conversation. Voix éteinte : la phrase se voit, sans haut-parleur.
+ * Un texte avec sa phrase dite (AP-145, AP-153) : celle que l’agent a marquée, sinon celle qu’Alfred en a fait entendre.
+ * Voix éteinte : la phrase se voit, sans haut-parleur.
  *
  * Chemin de chargement : le texte s’affiche tout de suite ; l’état de la voix se lit après, sans le déplacer.
  */
@@ -15,14 +15,20 @@ interface Props {
   conversation: string;
   /** La phrase marquée dans la réponse. */
   say?: string | undefined;
+  /** Sans marque : la phrase du journal qui revient à ce texte (`useHeard`). */
+  heard?: string | undefined;
+  /** La phrase se dit quelle que soit la conversation qui répond (ligne « à voix haute » du fil d’Alfred). */
+  anywhere?: boolean;
 }
 
-export function SaidMarkdown({ text, cwd, conversation, say }: Props) {
-  const heard = useVoice((state) => (state.said?.conversation === conversation ? state.said : undefined));
+export function SaidMarkdown({ text, cwd, conversation, say, heard, anywhere }: Props) {
+  const phrase = say ?? heard;
+  const now = useVoice((state) => {
+    const said = state.said;
+    return said && (anywhere ? said.phrase === phrase : said.conversation === conversation) ? said : undefined;
+  });
   const speaks = useVoice((state) => state.status?.enabled === true && state.status.readReplies);
   useEffect(() => useVoice.getState().listenSaid(), []);
-  // Dite sans marque : la phrase entendue se retrouve dans le texte.
-  const phrase = say ?? (heard && text.includes(heard.phrase) ? heard.phrase : undefined);
   if (!phrase) return <AgentMarkdown text={text} cwd={cwd} />;
   return (
     <AgentMarkdown
@@ -30,7 +36,7 @@ export function SaidMarkdown({ text, cwd, conversation, say }: Props) {
       cwd={cwd}
       spoken={{
         text: phrase,
-        isSpeaking: Boolean(heard?.speaking && heard.phrase.includes(phrase)),
+        isSpeaking: Boolean(now?.speaking && now.phrase.includes(phrase)),
         ...(speaks ? { onReplay: () => void replaySaid(conversation, phrase).catch(console.warn) } : {}),
       }}
     />

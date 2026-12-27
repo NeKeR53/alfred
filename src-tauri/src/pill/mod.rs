@@ -2122,6 +2122,11 @@ fn other_leader(state: &AppState, conversation: &str) -> Option<(String, String)
         .then(|| (crate::agent_traces::WORKER.to_string(), crate::i18n::tr("Worker")))
 }
 
+/// La réponse de cette conversation se lit-elle dans le fil d’Alfred (ni un autre agent, ni un délégué) ?
+pub(crate) fn in_alfred_thread(state: &AppState, conversation: &str) -> bool {
+    other_leader(state, conversation).is_none()
+}
+
 /// Le raccourci « Voir les agents » : leur ligne s’ouvre à côté de l’icône, un second appui la referme.
 fn toggle_agents(state: &Arc<AppState>) {
     let keys = {
@@ -2593,7 +2598,7 @@ async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str,
     let here = || crate::voice::reply::signal(text).filter(|_| live::active() && !quiet);
     let Some(phrase) = spoken(conversation, started, text, None, entrusts, working).or_else(here) else { return };
     let phrase = tell::named(from, &phrase);
-    let speaker = crate::voice::reply::Speaker::of_reply(state, conversation);
+    let speaker = crate::voice::reply::Speaker::of_reply(state, conversation).written_in(state, &phrase, text);
     if let Err(error) = crate::voice::reply::say_in_turn(state, &phrase, true, &speaker).await {
         log::warn!("Réponse de la pastille non dite : {}", error.message);
         let failed = {
@@ -3954,6 +3959,9 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
     run(state, effect).await;
     Ok(view_value())
 }
+
+#[cfg(test)]
+mod tests_dit;
 
 #[cfg(test)]
 mod tests {

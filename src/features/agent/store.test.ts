@@ -734,6 +734,29 @@ describe("conversation d’agent · un tour", () => {
     expect(called("voice.reply.speak")[0]).toMatchObject({ text: "Deux tickets urgents." });
   });
 
+  it("une demande vocale de la pastille glissée dans une mission finit dans son propre tour, resté vocal (AP-153)", async () => {
+    const id = start();
+    const mission = { task: "t1", coordinator: "c", from: "Alfred", to: "T3 Code" };
+    await useAgents.getState().send(id, { ...message("Range le dépôt"), mission }, { messageId: "mission-t1:1" });
+    sessions[0].emit({ type: "status", status: "responding" });
+    const contexts = [{ id: "v", title: "Demande vocale", text: "…" }];
+    await useAgents
+      .getState()
+      .send(id, { ...message("Range aussi les fichiers"), contexts }, { now: true, messageId: "pill-r1" });
+    expect(sessions[0].session.steer).toHaveBeenCalled();
+    const ended = waitForTurn(id);
+    const content = "<say>J’ai rangé les deux fichiers.</say>";
+    sessions[0].emit({ type: "message", itemId: "m1", content, replace: true });
+    sessions[0].emit({ type: "status", status: "idle" });
+    const turn = await ended;
+    expect(turn.id).toBe("pill-r1");
+    expect(turn.user.contexts.map(({ title }) => title)).toContain("Demande vocale");
+    expect(turn.user.mission).toBeUndefined();
+    // La pastille la dit, avec le cœur : la coquille ne la redit pas.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(called("voice.reply.speak")).toEqual([]);
+  });
+
   it("met en file un message écrit pendant que l’agent répond et l’envoie à la fin du tour", async () => {
     const id = start();
     await useAgents.getState().send(id, message("Un"));

@@ -2081,7 +2081,7 @@ mails » », « Page « Ventes » », « Notification », « Réponse dite en r�
 
 - Tous les chemins passent par là : réponse de la pastille, retour d’un travail de fond, page Agent, conversation vocale,
   réunion, page ou fonction d’un module. Les commandes `voice.stream.*`, sans appelant, sont retirées.
-- Seule exception : la phrase déjà lisible dans la réponse écrite d’Alfred, dans son fil, ne s’y répète pas.
+- Seule exception : la phrase déjà lisible dans la réponse écrite d’Alfred, dans son fil, ne s’y répète pas (AP-153).
 - Une phrase préparée mais non dite (appel en cours, voix éteinte) ne laisse pas de trace de voix.
 - L’information d’un agent à Alfred dit aussi l’automatisation d’où elle vient (colonne `source` des traces).
 
@@ -4145,6 +4145,7 @@ notif, ça ouvre Alfred alors que j’ai pas envie. » Le contenu s’ouvre seul
 101. AP-149 : la grande fenêtre ne s’ouvre que si on la demande.
 102. AP-151 : un suivi en arrière-plan rend toujours son retour.
 103. AP-152 : un choix de question n’est jamais coupé.
+104. AP-153 : toute phrase dite est écrite, avec son haut-parleur.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -4335,7 +4336,7 @@ Maquettes validées : `output/voix-et-notifications/carte.html` et `maquette.htm
   la carte et la note.
 - **La voix dit une phrase écrite.** `<say>…</say>` dans la réponse. Sans marque, à la voix : la première phrase courte. La
   conversation surligne la phrase et la réécoute. `alfred say` ne sert qu’à `--aloud`. La trace « Alfred → Vous » ne double
-  plus une réponse.
+  plus une réponse du fil d’Alfred (règle exacte : AP-153).
 - **Conversation continue (AP-146).** Ses informations passent en phrase dans la barre. Une proposition est une carte : la
   phrase entendue (« Vous avez dit : « … » ») rappelle la demande au-dessus de la question. La phrase marquée se dit par
   `live::announce`. L’ancienne phase « live » de la pastille est retirée.
@@ -4402,3 +4403,25 @@ passent à la ligne ; un choix plus large que la carte passe sur deux lignes, da
 `PileReponsesEntieres`, `ReponsesEntieres` et `AJugerReponsesEntieres` échouent si un libellé est coupé.
 
 - **Non vérifié** : la vraie application, WebKit, Windows.
+
+### AP-153. Toute phrase dite est écrite, avec son haut-parleur
+
+Demande (2026-12-27) : « Pourquoi je vois pas le texte que tu dois me dire avec le petit haut-parleur ? […] c’est le texte
+exact que tu vas me dire vis-à-vis de la conversation. »
+
+Cause : une demande vocale confiée à un autre agent (AP-91) se disait « T3 Code : … ». La phrase venait d’une réponse, donc
+rien ne s’écrivait dans le fil d’Alfred. Ce fil ne montrait qu’une réponse repliée, avec ses marques en clair, puis un autre
+texte. Sans marque, une phrase en gras ou avec un lien ne se retrouvait pas, et le haut-parleur partait à la phrase suivante.
+
+- **Écrite là où il lit.** Le fil d’Alfred écrit « … → vous, à voix haute », mot pour mot, nom compris, sauf si sa propre
+  réponse dans ce fil porte déjà la phrase. Autre agent, délégué, question ajoutée, « J’ai répondu dans la conversation. » :
+  la ligne est écrite. Les mots d’un récit (AP-129) se lisent à l’écran : aucune ligne par étape.
+- **La ligne a son haut-parleur** « Réécouter » (voix permise), et son contour pendant la lecture. La réécoute redit la
+  phrase telle quelle, et n’écrit rien.
+- **Journal local** (`alfred.sqlite`, `voice_said`, `voice/said.rs`) : heure, conversation qui répond, agent, phrase entendue.
+  500 lignes au plus. Écrit quand la voix se fait entendre, à part d’elle : une panne du journal ne la coupe pas.
+- **La conversation le relit** (`voice.reply.said`, les 50 dernières) après son affichage, une fois par conversation, puis à
+  chaque phrase dite. Une phrase sans marque va à la dernière réponse finie avant elle qui la contient, et y reste après un
+  redémarrage. Une lecture en panne ne retire rien.
+- **Réponse d’un agent** : sa ligne ne montre plus `<say>`, la ligne de sujet ni le bloc `alfred-report`.
+- **Non vérifié** : la vraie voix, un vrai modèle, la vraie application, Windows.

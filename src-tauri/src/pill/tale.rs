@@ -444,7 +444,8 @@ pub(super) fn follow(state: &Arc<AppState>) {
                 let state = state.clone();
                 async move {
                     let source = crate::i18n::tr(&crate::i18n::fr(format!("Récit : {title}")));
-                    let speaker = Speaker { source: Some(source), reply: None, ..Speaker::of_reply(&state, &conversation) };
+                    // Les mots d’un récit se lisent à l’écran : aucune trace par étape.
+                    let speaker = Speaker { source: Some(source), written: true, ..Speaker::of_reply(&state, &conversation) };
                     VOICED.store(true, Ordering::SeqCst);
                     let told = crate::voice::reply::tell(&state, &phrase, &speaker, started).await;
                     VOICED.store(false, Ordering::SeqCst);

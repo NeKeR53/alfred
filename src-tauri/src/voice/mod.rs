@@ -17,6 +17,7 @@ pub(crate) mod names;
 pub(crate) mod meeting_mic;
 mod resample;
 pub(crate) mod reply;
+pub(crate) mod said;
 mod service;
 mod sentences;
 pub(crate) mod speech_model;
@@ -517,6 +518,20 @@ fn ensure_owner(who: &str) -> AppResult<()> {
     }
 }
 
+/// Essais : la voix passe par un faux moteur. Rend les phrases qu’il a commencées.
+#[cfg(test)]
+pub(crate) async fn use_mute_voice() -> impl Fn() -> Vec<String> {
+    let (engine, started) = engine::tests::mute_engine();
+    *voice().engine.lock().await = Some(engine);
+    started
+}
+
+/// Essais : retire le faux moteur.
+#[cfg(test)]
+pub(crate) async fn drop_voice() {
+    *voice().engine.lock().await = None;
+}
+
 /// Le son de la dictée de `who`, à suivre sans le vider ; `None` tant que son micro n’est pas ouvert.
 pub(crate) async fn listen_sink(state: &Arc<AppState>, who: &str) -> Option<capture::CaptureSink> {
     if owner().as_deref() != Some(who) {
@@ -885,6 +900,13 @@ pub async fn handle(
         // Fin d’un tour : ce qui se dit, ou rien (AP-134, `reply.rs`).
         "voice.reply.speak" => reply::speak_turn(state, args).await,
         "voice.reply.replay" => reply::replay(state, args).await,
+        // Les phrases dites d’une conversation (AP-153), hors des fils d’exécution.
+        "voice.reply.said" => {
+            let (state, conversation) = (state.clone(), arg::<String>(args, "conversation"));
+            tokio::task::spawn_blocking(move || Ok(Value::Array(said::list(&state, &conversation?)?)))
+                .await
+                .unwrap_or_else(|error| Err(AppError::new(error.to_string())))
+        }
         "frame.voice.listen.start" => match page_owner(state, args, true).await {
             Ok(who) => listen_start(state, &who).await,
             Err(error) => Err(error),
