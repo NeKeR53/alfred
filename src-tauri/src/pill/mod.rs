@@ -956,9 +956,24 @@ impl Pill {
         let title = report.reminder.as_ref().map(|reminder| reminder.subject.clone()).or_else(|| report.title.clone()).unwrap_or_else(|| crate::i18n::tr("Réponse"));
         let agent = report.agent.as_ref().map(|agent| agent.name.as_str());
         let id = report.content.clone().or_else(|| self.announce_text(&report.conversation, agent, &title, &report.text));
-        let known = id.and_then(|id| self.contents.iter().find(|known| known.question.id == id));
-        if let Some(question) = known.map(|known| known.question.clone()) {
-            self.open_content(question);
+        let Some(question) = id.and_then(|id| self.contents.iter().find(|known| known.question.id == id)).map(|known| known.question.clone()) else { return };
+        self.link(&report.stamp.id, &question.id);
+        self.open_content(question);
+    }
+
+    /// Cette nouvelle se lit dans ce contenu : lue au centre, sa carte quitte la pile (AP-162).
+    fn link(&mut self, news: &str, content: &str) {
+        let shown = match &mut self.phase {
+            Phase::Report { report } => Some(report),
+            _ => None,
+        };
+        for report in shown.into_iter().chain(&mut self.unread).chain(&mut self.reports) {
+            if report.stamp.id == news {
+                report.content = Some(content.to_string());
+            }
+            for one in report.members.iter_mut().filter(|one| one.stamp.id == news) {
+                one.content = Some(content.to_string());
+            }
         }
     }
 
@@ -4700,7 +4715,7 @@ mod tests {
         pill.enqueue(asked.clone()).unwrap();
         assert!(matches!(pill.route("montre-moi le 2"), Effect::None));
         assert_eq!(pill.preview, Some((asked.id.clone(), "2".into())));
-        assert_eq!(pill.windows(), (true, true), "la pastille reste par-dessus le calque");
+        assert_eq!(pill.windows(), (false, true), "la pop-up se cache derrière la grande vue (AP-162)");
         // « Envoie pas » n’est pas un accord : les mots vont à l’agent, rien ne part.
         let mut refusing = Pill::default();
         refusing.enqueue(asked.clone()).unwrap();
@@ -4832,7 +4847,7 @@ mod tests {
         pill.enqueue(asked.clone()).unwrap();
         open_big(&mut pill, &asked.id);
         assert_eq!(pill.preview, Some((asked.id.clone(), "2".into())), "la réponse devant, le mail à côté");
-        assert_eq!(pill.windows(), (true, true), "la pastille reste par-dessus");
+        assert_eq!(pill.windows(), (false, true), "la pop-up se cache derrière la grande vue (AP-162)");
         let view = serde_json::to_value(pill.view("")).unwrap();
         assert_eq!(view["question"]["together"], true);
         assert_eq!(view["question"]["items"][0]["show"]["caption"], "Claire Fournier, 16:52");
@@ -4877,7 +4892,7 @@ mod tests {
         // Échap pendant la dictée n’enlève que la dictée ; ensuite, les contenus.
         pill.start_listening();
         pill.step_back();
-        assert_eq!(pill.windows(), (true, true));
+        assert_eq!(pill.windows(), (false, true));
         assert_eq!(pill.route("ferme"), Effect::None);
         pill.settle_stack();
         assert_eq!(pill.windows(), (false, false));

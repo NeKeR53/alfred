@@ -178,7 +178,8 @@ pub fn mark_said(state: &AppState, id: &str, say: &str) -> AppResult<()> {
 }
 
 /// Dernières traces du fil d’Alfred, de la plus ancienne à la plus récente, avec le nom des agents.
-pub fn list(state: &AppState, limit: usize) -> AppResult<Vec<Value>> {
+#[cfg(test)]
+pub(crate) fn list(state: &AppState, limit: usize) -> AppResult<Vec<Value>> {
     list_for(state, limit, None)
 }
 

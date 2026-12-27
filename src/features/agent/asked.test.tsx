@@ -94,7 +94,11 @@ describe("question et phrase dite dans la conversation (AP-159)", () => {
     );
     await waitFor(() => expect(speakers()).toHaveLength(2));
     expect(screen.getByText(/Demain matin/)).toBeTruthy();
-    expect(screen.getByText("Mails : 3 mails attendent.")).toBeTruthy();
+    // L’étiquette entière : son haut-parleur reste avec le premier mot, dans un morceau à part.
+    expect([...document.querySelectorAll("[data-said]")].map((said) => said.textContent)).toEqual([
+      "Je commande ?",
+      "Mails : 3 mails attendent.",
+    ]);
     expect(screen.getAllByRole("article", { name: "Alfred" })).toHaveLength(3);
     expect(screen.queryByRole("button", { name: /→|à voix haute/ })).toBeNull();
     fireEvent.click(speakers()[0] as HTMLElement);

@@ -1321,7 +1321,7 @@ mod tests {
     #[test]
     fn an_empty_item_shows_the_text_of_a_question_that_has_contents() {
         let mut pill = Pill::default();
-        let args = json!({ "question": "Envoyer ?", "items": [{ "title": "Mail", "show": { "text": "Bonjour." } }, { "title": "Note", "show": { "text": "Merci." } }] });
+        let args = json!({ "question": "Envoyer ?", "items": [{ "title": "Mail", "show": { "label": "Mail", "body": "Bonjour." } }, { "title": "Note", "show": { "label": "Note", "body": "Merci." } }] });
         let question = questions::parse(&args, "c1", "Alfred", now_ms()).unwrap();
         let id = question.id.clone();
         pill.enqueue(question).unwrap();
