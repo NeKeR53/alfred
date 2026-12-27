@@ -5,7 +5,7 @@
   "packageManager": "pnpm@12.3.4",
   "type": "module",
   "scripts": {
-    "check": "node scripts/gen-design-components.mjs --check && node scripts/gen-composants.mjs --check && node scripts/gen-formes.mjs --check && node scripts/gen-coquille.mjs --check && node scripts/rust-messages.mjs --check && biome check . && eslint src && socle-check-css \"src/{shell,features,runtime,sdk}/**/*.css\" \"src/*.css\"",
+    "check": "node scripts/gen-design-components.mjs --check && node scripts/gen-composants.mjs --check && node scripts/gen-formes.mjs --check && node scripts/gen-coquille.mjs --check && node scripts/rust-messages.mjs --check && biome check . && pnpm lint && socle-check-css \"src/{shell,features,runtime,sdk}/**/*.css\" \"src/*.css\"",
     "check:fix": "biome check --write .",
     "design:gen": "node scripts/gen-design-components.mjs && node scripts/gen-composants.mjs && node scripts/gen-formes.mjs && node scripts/gen-coquille.mjs",
     "test": "vitest run",
@@ -19,7 +19,7 @@
     "deploy:local": "sh scripts/deploy-local.sh",
     "socle:updated": "sh scripts/deploy-local.sh",
     "socle:fetch": "node scripts/socle-fetch.mjs",
-    "lint": "eslint src"
+    "lint": "eslint src --cache --cache-strategy content --cache-location .cache/eslint/"
   },
   "dependencies": {
     "@codemirror/commands": "6.11.1",

@@ -14,5 +14,8 @@ export default defineConfig({
     clearMocks: true,
     // jsdom fournit `localStorage` aux tests ; celui, expérimental, de Node ne sert pas et avertit à chaque worker.
     execArgv: ["--no-experimental-webstorage"],
+    // Les fichiers déjà compilés se relisent sur le disque. La clé tient au contenu du fichier, à cette configuration et
+    // à celle de React Compiler. La CI repart toujours de zéro.
+    experimental: { fsModuleCache: !process.env.CI, fsModuleCachePath: ".cache/vitest" },
   },
 });

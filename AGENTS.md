@@ -3,6 +3,14 @@
 Les règles du design system et de l'asynchrone sont dans CLAUDE.md. Ce fichier ajoute les règles de performance.
 Elles visent d'abord Windows (WebView2), où Alfred rame plus que sur un Mac.
 
+## Attendre un travail long
+
+- Une compilation, une suite d’essais ou une construction part en arrière-plan. Le harnais prévient à sa fin : ni `sleep`,
+  ni boucle d’attente.
+- `node_modules/.bin/eslint src --cache --cache-strategy content --cache-location .cache/eslint/`,
+  `node_modules/.bin/tsc -p tsconfig.app.json` et `node_modules/.bin/vitest run` gardent leur travail dans `.cache/`. En cas
+  de doute sur un résultat, efface ce dossier et relance.
+
 ## Performance
 
 Mesurer avant et après chaque changement de performance, avec le processeur ralenti 4 fois (CDP

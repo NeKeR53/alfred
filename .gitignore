@@ -12,6 +12,8 @@ src/runtime/generated
 .vscode
 *.log
 *.tsbuildinfo
+# Caches de Vitest, de TypeScript et d’ESLint, propres à chaque copie de travail
+.cache/
 .scratch/
 *.config.d.ts
 reactCompiler*.d.ts
