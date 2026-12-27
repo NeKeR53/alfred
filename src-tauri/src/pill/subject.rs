@@ -7,7 +7,7 @@
 //!
 //! AP-145 : après une barre, la même ligne résume la demande (« Vous avez demandé… »), montré dans la carte. La phrase à
 //! dire, elle, est marquée dans la réponse : `<say>Le chargeur est dans le panier.</say>`. Les balises ne se voient
-//! nulle part, la phrase reste.
+//! nulle part, la phrase reste. `<say aloud>` (AP-159) : l’utilisateur a demandé à l’entendre, même s’il a écrit.
 
 use serde_json::Value;
 
@@ -87,25 +87,40 @@ fn marked(line: &str) -> Option<(Option<&str>, &str)> {
     Some(inside.split_once("-->").map_or((None, ""), |(said, rest)| (Some(said), rest)))
 }
 
-/// La marque d’ouverture et de fermeture de la phrase à dire (AP-145).
+/// La marque d’ouverture et de fermeture de la phrase à dire (AP-145). `<say aloud>` : demandée à entendre (AP-159).
 const SAY: &str = "<say>";
+const SAY_ALOUD: &str = "<say aloud>";
 const SAY_END: &str = "</say>";
 
-/// La ligne sans ses balises `<say>`, et la première phrase qu’elles marquent. Dans du code entre accents graves, elles
-/// restent. Une balise sans sa pareille part aussi : la réponse s’écrit peut-être encore.
-fn untagged(line: &str) -> (String, Option<String>) {
+/// La première phrase marquée d’une réponse, et la première marquée `aloud`.
+#[derive(Debug, Default, PartialEq)]
+struct Marked {
+    say: Option<String>,
+    aloud: Option<String>,
+}
+
+/// La ligne sans ses balises `<say>`, et ce qu’elles marquent. Dans du code entre accents graves, elles restent. Une
+/// balise sans sa pareille part aussi : la réponse s’écrit peut-être encore.
+fn untagged(line: &str, marked: &mut Marked) -> String {
     let mut out = String::new();
-    let mut said = None;
     let mut open = None;
     let mut code = false;
     let mut rest = line;
+    let tagged = |rest: &str, tag: &str| rest.get(..tag.len()).is_some_and(|found| found.eq_ignore_ascii_case(tag));
     while let Some(first) = rest.chars().next() {
-        if !code && rest.get(..SAY.len()).is_some_and(|tag| tag.eq_ignore_ascii_case(SAY)) {
-            open = Some(out.len());
+        if !code && tagged(rest, SAY) {
+            open = Some((out.len(), false));
             rest = &rest[SAY.len()..];
-        } else if !code && rest.get(..SAY_END.len()).is_some_and(|tag| tag.eq_ignore_ascii_case(SAY_END)) {
-            if let Some(from) = open.take() {
-                said = said.or_else(|| Some(out[from..].trim().to_string()).filter(|said: &String| !said.is_empty()));
+        } else if !code && tagged(rest, SAY_ALOUD) {
+            open = Some((out.len(), true));
+            rest = &rest[SAY_ALOUD.len()..];
+        } else if !code && tagged(rest, SAY_END) {
+            if let Some((from, aloud)) = open.take() {
+                let said = Some(out[from..].trim().to_string()).filter(|said: &String| !said.is_empty());
+                if aloud {
+                    marked.aloud = marked.aloud.take().or_else(|| said.clone());
+                }
+                marked.say = marked.say.take().or(said);
             }
             rest = &rest[SAY_END.len()..];
         } else {
@@ -114,7 +129,7 @@ fn untagged(line: &str) -> (String, Option<String>) {
             rest = &rest[first.len_utf8()..];
         }
     }
-    (out, said)
+    out
 }
 
 /// Ce qu’une réponse porte en caché.
@@ -123,7 +138,7 @@ struct Read {
     text: String,
     subject: Option<String>,
     request: Option<String>,
-    say: Option<String>,
+    marked: Marked,
 }
 
 fn read(text: &str) -> Read {
@@ -152,8 +167,7 @@ fn read(text: &str) -> Read {
             }
             None => line,
         };
-        let (line, say) = untagged(line);
-        found.say = found.say.or(say);
+        let line = untagged(line, &mut found.marked);
         kept.push(line);
     }
     found.text = kept.join("\n").trim().to_string();
@@ -172,7 +186,12 @@ pub fn strip(text: &str) -> (String, Option<Reminder>) {
 
 /// La phrase que l’agent a marquée pour la voix.
 pub fn said(text: &str) -> Option<String> {
-    text.contains('<').then(|| read(text).say).flatten()
+    text.contains('<').then(|| read(text).marked.say).flatten()
+}
+
+/// La phrase que l’utilisateur a demandé à entendre : `<say aloud>` (AP-159).
+pub fn said_aloud(text: &str) -> Option<String> {
+    text.contains('<').then(|| read(text).marked.aloud).flatten()
 }
 
 /// Les premiers mots d’une demande.
@@ -279,6 +298,10 @@ mod tests {
             assert_eq!((strip(code).0.as_str(), said(code)), (code, None));
         }
         assert_eq!(said("Sans marque."), None);
+        // AP-159 : `aloud` se lit à part, et ne se voit pas davantage, même coupée.
+        let aloud = "<say aloud>Paul arrive jeudi.</say> Détail.";
+        assert_eq!((strip(aloud).0.as_str(), said_aloud(aloud).as_deref(), said(aloud).as_deref()), ("Paul arrive jeudi. Détail.", Some("Paul arrive jeudi."), Some("Paul arrive jeudi.")));
+        assert_eq!((said_aloud(reply), strip("<say aloud>Paul").0.as_str()), (None, "Paul"));
     }
 
     #[test]

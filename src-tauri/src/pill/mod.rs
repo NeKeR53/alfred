@@ -2617,7 +2617,9 @@ pub fn end_of_turn(state: &AppState, conversation: &str, since: i64, text: &str,
         let above = || asked_since(&crate::blocking::run(|| crate::agents::delegation::root_coordinator(state, conversation))?, since);
         asked_since(conversation, since).or_else(above).or(asked)
     };
-    let phrase = crate::voice::reply::phrase(conversation, since, "", question.as_deref(), origin)?;
+    // Une phrase marquée `<say aloud>` se dit même à qui a écrit (AP-159).
+    let text = if activities::only_waits(text, working) { "" } else { text };
+    let phrase = crate::voice::reply::phrase(conversation, since, text, question.as_deref(), origin)?;
     // Un autre agent parle : la voix dit qui (AP-64).
     let from = crate::blocking::run(|| tell::worker(state, &crate::agent_roster::agent_of(state, conversation)));
     Some(tell::named(from.as_ref().map(|agent| agent.name.as_str()), &phrase))
@@ -2649,7 +2651,7 @@ async fn speak_reply(state: &Arc<AppState>, generation: u64, conversation: &str,
         return;
     }
     let phrase = tell::named(from, &phrase);
-    let speaker = crate::voice::reply::Speaker::of_reply(state, conversation).written_in(state, &phrase, text);
+    let speaker = crate::voice::reply::Speaker::of_reply(state, conversation).written_in(state, text, started);
     if let Err(error) = crate::voice::reply::say_in_turn(state, &phrase, true, &speaker).await {
         log::warn!("Réponse de la pastille non dite : {}", error.message);
         let failed = {
@@ -3386,7 +3388,6 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
     let replaced = args["replaces"].as_str().map(str::trim).filter(|old| !old.is_empty());
     let asked_in = question.conversation.clone();
     let id = question.id.clone();
-    let text = question.question.clone();
     let shows = question.only_shows() && question.proposal().is_none();
     // Rien ne couvre l’écran sans un geste de l’utilisateur, même pour répondre à sa demande : il est peut-être en cours de
     // quelque chose (AP-125). Le contenu s’annonce ; un clic, une touche ou « ouvre » le montre en grand.
@@ -3403,6 +3404,9 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
         }
         return Ok(told(json!({ "asked": shown, "shown": true, "announced": true, "opened": false, "next": "Annoncé : l’utilisateur a une notification et ouvre le contenu en grand quand il veut (il dictait, écoutait une réunion, lisait en plein écran, ou ne l’avait pas demandé à l’instant). Ne dis pas qu’il est ouvert. Rien à attendre, ne le recopie pas : une phrase suffit." })));
     }
+    // Le fil l’écrit comme un message (AP-159).
+    let name = (agent_id != crate::agent_roster::ALFRED).then_some(agent.as_str());
+    let written = questions::written(&question, name);
     pill().enqueue(question)?;
     // La nouvelle est entrée : l’ancienne peut partir (AP-158).
     if let Some(old) = replaced.filter(|old| *old != id) {
@@ -3418,12 +3422,17 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
     };
     let waiting = pill().waiting();
     publish(state, false);
+    // Écrite avant la fin du tour : la voix saura où elle se lit.
+    crate::blocking::run(|| {
+        let source = passage.as_deref().and_then(|run| tell::source_of(state, run));
+        crate::agent_traces::record_asked(state, &agent_id, &asked_in, &written, source.as_deref());
+    });
     // La réponse sera peut-être dite : Laya se tient prêt à la lire (AP-110).
     if let Some(shared) = shared() {
         crate::learned::ready(&shared);
     }
     if let Some(passage) = passage {
-        tell::asked(state, &agent_id, &passage, &text);
+        tell::asked(&passage);
         return Ok(told(json!({ "asked": id, "waiting": waiting, "next": "Alfred pose la question à l’utilisateur. La réponse arrivera dans ton fil, avec ce que tu as montré : termine ton tour sans l’attendre." })));
     }
     let next = if coordinator.is_some() {

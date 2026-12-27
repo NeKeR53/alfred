@@ -89,17 +89,14 @@ pub fn passage_ended(automation: &str) {
     super::pill().work_ended(automation);
 }
 
-/// Un travail de fond montre une action à valider (AP-53) : Alfred s’en souvient. La carte est déjà dans la file de la
-/// pastille ; elle attend sans voix (AP-134).
-pub fn asked(state: &AppState, agent: &str, run: &str, question: &str) {
+/// Un travail de fond montre une action à valider (AP-53) : sa nouvelle est donnée. La carte est déjà dans la file de la
+/// pastille ; elle attend sans voix (AP-134). Sa question s’écrit dans le fil (AP-159).
+pub fn asked(run: &str) {
     told().insert(run.to_string());
-    if agent != ALFRED {
-        crate::agent_traces::record_from(state, Kind::Information, agent, ALFRED, question, source_of(state, run).as_deref());
-    }
 }
 
 /// D’où vient le retour d’un passage : son automatisation, par son nom (AP-66).
-fn source_of(state: &AppState, run: &str) -> Option<String> {
+pub(super) fn source_of(state: &AppState, run: &str) -> Option<String> {
     let name = crate::blocking::run(|| crate::automations::name_of(state, run))?;
     Some(crate::i18n::tr(&crate::i18n::fr(format!("Automatisation « {name} »"))))
 }
@@ -292,7 +289,7 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
 
 /// Laquelle prendre, partout où un agent apprend à parler à l’utilisateur : l’aide de `notify` et de `ask_user`, les
 /// chartes, un passage, la pastille.
-pub const WHICH: &str = "Annoncer un fait : `alfred notify \"<titre>\"`, une carte courte. Montrer un contenu (mail, ticket, document, image), ou répondre à « montre », « affiche », « ouvre », « lis-moi » : `alfred ask_user \"<titre>\" --show \"<le texte entier en Markdown, ou le chemin d’un fichier>\"`. S’il vient de demander à le voir, Alfred l’ouvre en grand tout de suite et la réponse dit `opened: true` ; sinon il l’annonce, et il l’ouvre quand il veut. Ne dis qu’il est ouvert que si `opened` est vrai. Une question s’affiche aussitôt devant lui : elle a toujours ses choix, ou finit par « ? ». Pas de question de politesse (« Autre chose ? », « Ça vous va ? ») : une réponse dont la dernière phrase finit par « ? » devient une question à laquelle il doit répondre. Il veut l’entendre (« raconte », « à voix haute ») : ajoute `--say \"<tes mots>\"`, ou, pour une phrase, `alfred say \"…\" --aloud`.";
+pub const WHICH: &str = "Annoncer un fait : `alfred notify \"<titre>\"`, une carte courte. Montrer un contenu (mail, ticket, document, image), ou répondre à « montre », « affiche », « ouvre », « lis-moi » : `alfred ask_user \"<titre>\" --show \"<le texte entier en Markdown, ou le chemin d’un fichier>\"`. S’il vient de demander à le voir, Alfred l’ouvre en grand tout de suite et la réponse dit `opened: true` ; sinon il l’annonce, et il l’ouvre quand il veut. Ne dis qu’il est ouvert que si `opened` est vrai. Une question s’affiche aussitôt devant lui : elle a toujours ses choix, ou finit par « ? ». Pas de question de politesse (« Autre chose ? », « Ça vous va ? ») : une réponse dont la dernière phrase finit par « ? » devient une question à laquelle il doit répondre. Il veut l’entendre (« raconte », « à voix haute ») : ajoute `--say \"<tes mots>\"`, ou, pour une phrase, marque-la `<say aloud>…</say>` dans ta réponse écrite.";
 
 /// Consigne d’un passage sans l’utilisateur : comment lui faire dire un retour.
 pub const HOW_TO_TELL: &str = "Si l’utilisateur doit savoir quelque chose (un résultat demandé, une décision à prendre, un problème), appelle une seule fois, à la fin, `alfred notify \"<titre court>\" --body \"<l’essentiel>\"` : Alfred le lui montre, sans voix. Ajoute `--say \"<une phrase>\"` seulement s’il a demandé à cette automatisation de lui parler. Il doit lire un contenu (mail, ticket, document, long rapport) : ajoute `--show \"<le texte entier en Markdown>\"`, ou `--show rapport.md`, « Ouvrir » le montre en grand. Rien à attendre : le passage finit normalement. Une action à valider (envoyer la réponse que tu as préparée) : à la place, `alfred ask_user` avec l’élément à montrer (`show` : destinataire, texte entier, `action` « Envoyer »), puis termine ton tour ; tu recevras la réponse dans ton fil. Rien de neuf : n’appelle ni l’un ni l’autre. Tu n’as pas pu faire ton travail (connexion refusée, script introuvable, accès manquant) : n’écris pas de compte rendu, appelle `alfred notify \"<la cause en une phrase>\" --failed`, puis termine ton tour : Alfred le montre comme une erreur, une seule fois tant que ça dure.";
@@ -398,6 +395,9 @@ mod tests {
             "show": { "label": "Réponse à Paul", "fields": [{ "label": "À", "value": "paul@exemple.fr" }], "body": "Bonjour Paul, voici le devis.", "action": { "label": "Envoyer", "irreversible": true } } }] });
         crate::agent_tools::run_tool(&state, "auto-9", "ask_user", &card).await.unwrap();
         assert!(take_told("relances"), "l’alerte de fin ne le redit pas");
+        // AP-159 : une seule ligne au fil, la question ; aucune « Information » avec elle.
+        let traces = crate::agent_traces::list(&state, 10).unwrap();
+        assert_eq!((traces.len(), traces[0]["kind"].as_str()), (1, Some("asked")), "{traces:?}");
         assert_eq!(heard("Je l’envoie ?"), Vec::<String>::new(), "une question de fond attend sans voix");
         let mut pill = super::super::pill();
         let target = format!("{AGENT_TARGET}{id}");

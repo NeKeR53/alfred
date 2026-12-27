@@ -23,7 +23,7 @@ import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { useAlfredRouting } from "../roster/routing";
 import { ALFRED_AGENT } from "../roster/store";
-import { useAlfredTraces } from "../roster/traces";
+import { useThreadTraces } from "../roster/traces";
 import { useConversationLabel } from "./agentLabel";
 import { backgroundWorkOf } from "./backgroundWork";
 import { Composer, ComposerNotices, ConversationOptions } from "./Composer";
@@ -108,7 +108,8 @@ export function AgentChat({
   const [dragging, setDragging] = useState(false);
   // Le fil d’Alfred montre, entre ses tours, les échanges entre agents (AP-16) ; ils ne le réveillent pas.
   const alfredThread = Boolean(conversation?.thread) && (conversation?.agent ?? ALFRED_AGENT) === ALFRED_AGENT;
-  const traces = useAlfredTraces(alfredThread);
+  // Et les questions posées à l’utilisateur, comme des messages (AP-159) ; un autre fil montre les siennes.
+  const traces = useThreadTraces(conversation?.id, alfredThread);
   // Ce que l’aiguilleur a fait des demandes de la pastille (AP-91) ; le fil ne l’attend pas.
   const routing = useAlfredRouting(alfredThread);
   // Ses passages d’automatisation et ses sous-agents se lisent dans son fil, à leur heure (AP-48).

@@ -1193,8 +1193,6 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         list.push(crate::pill::lessons::tool());
         // Retirer une question répondue ailleurs ou dépassée (AP-158).
         list.push(crate::pill::closing::tool());
-        // Phrase dite à voix haute quand l’utilisateur a parlé (AP-11).
-        list.push(crate::voice::reply::tool());
         // Réponse préparée pour une question posée en réunion (AP-13).
         list.push(crate::pill::meeting::tool());
         // Aide trouvée pendant la conversation continue (AP-146).

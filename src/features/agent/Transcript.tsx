@@ -34,9 +34,8 @@ import { isPasteTitle, restoreMessageDraft } from "./Composer";
 import { followViewLink, openFileTab } from "./conversationViews";
 import { followLink } from "./files";
 import type { ApprovalRequest } from "./harness";
-import { loadConversationImage, referencedLocalImages } from "./lib/chatImages";
+import { loadConversationImage } from "./lib/chatImages";
 import { mentionReferences } from "./lib/composerReferences";
-import { referencedLocalFiles } from "./lib/conversationFileKinds";
 import { type Delivery, deliveryLabel, formatDateTimeShort } from "./lib/delivery";
 import { meetingCards } from "./lib/meetingCards";
 import { pageCaptures } from "./lib/pageCaptures";
@@ -59,6 +58,7 @@ import { stopPassage, stopWork } from "./stopWork";
 import { useAgents } from "./store";
 import { AgentMarkdown } from "./transcript/AgentMarkdown";
 import { AgentQuestionCard } from "./transcript/AgentQuestionCard";
+import { AssistantEntry, Time } from "./transcript/AssistantEntry";
 import { agentQuestion, withoutAgentQuestion } from "./transcript/agentQuestions";
 import { ChatAttachments } from "./transcript/ChatAttachments";
 import { ConversationFiles } from "./transcript/ConversationFiles";
@@ -67,7 +67,6 @@ import { conversationFileActions } from "./transcript/fileActions";
 import { MeetingCards } from "./transcript/MeetingCards";
 import { PageCaptures } from "./transcript/PageCaptures";
 import { type ConversationResources, ConversationResourcesContext } from "./transcript/resources";
-import { SaidMarkdown } from "./transcript/SaidMarkdown";
 import { producedFiles, producedImages, uniqueFiles } from "./transcript/turnFiles";
 import { sendUserMessage, sendUserWords } from "./userWords";
 
@@ -159,84 +158,6 @@ function contextLine(conversation: Conversation): string {
   const origin = conversation.origin?.title ?? forkedFrom?.title;
   return `${origin ? messages().agent.transcript.from(origin) : ""}${formatDateTimeShort(conversation.createdAt)}`;
 }
-
-/** Horodatage court d’un message, au bout de sa rangée d’actions. */
-function Time({ value }: { value: number }) {
-  return <time dateTime={new Date(value).toISOString()}>{formatDateTimeShort(value)}</time>;
-}
-
-const NO_FILES: readonly string[] = [];
-
-/** Un message court garde ses vignettes à droite de son texte ; un tableau ou du code prend toute la largeur. */
-const fitsBeside = (text: string, files: number) =>
-  files > 0 && files <= 2 && text.length <= 600 && !/^\s*(?:```|~~~|\|)/m.test(text);
-
-const AssistantEntry = memo(function AssistantEntry({
-  content,
-  cwd,
-  timestamp,
-  files = NO_FILES,
-  onQuote,
-  onFork,
-  conversationId,
-  heard,
-}: {
-  content: string;
-  /** La phrase de cette réponse que le journal de la voix garde (AP-153). */
-  heard?: string | undefined;
-  /** La conversation : la phrase dite de la réponse s’y voit et s’y réécoute (AP-145). */
-  conversationId?: string;
-  cwd: string;
-  timestamp?: number;
-  /** Fichiers remis pendant le tour : avec ceux que le message cite. */
-  files?: readonly string[];
-  onQuote: (text: string) => void;
-  onFork?: () => void;
-}) {
-  const t = useT();
-  const reply = splitSubject(content);
-  const shown = withoutAgentQuestion(splitContract(reply.text).text);
-  const citedImages = referencedLocalImages(shown);
-  const shownFiles = uniqueFiles([...referencedLocalFiles(shown), ...files]);
-  const text = conversationId ? (
-    <SaidMarkdown text={shown} cwd={cwd} conversation={conversationId} say={reply.say} heard={heard} />
-  ) : (
-    <AgentMarkdown text={shown} cwd={cwd} />
-  );
-  const beside = fitsBeside(shown, shownFiles.length);
-  const thumbnails = (
-    <ConversationFiles
-      files={shownFiles}
-      label={t.agent.transcript.turnFiles}
-      {...(beside ? { direction: "column" as const } : {})}
-    />
-  );
-  return (
-    <ChatMessage
-      role="assistant"
-      author="Alfred"
-      actions={<MessageActions content={shown} onQuote={onQuote} onFork={onFork} />}
-      meta={
-        timestamp !== undefined && Number.isFinite(new Date(timestamp).getTime()) ? <Time value={timestamp} /> : null
-      }
-    >
-      {beside ? (
-        <Stack direction="row" gap={16} align="start">
-          <Stack fill>{text}</Stack>
-          {thumbnails}
-        </Stack>
-      ) : (
-        text
-      )}
-      {citedImages.length || (shownFiles.length && !beside) ? (
-        <Stack gap={16} padding={{ top: 12 }}>
-          <ConversationImages images={citedImages} label={t.agent.transcript.citedImages} />
-          {beside ? null : thumbnails}
-        </Stack>
-      ) : null}
-    </ChatMessage>
-  );
-});
 
 /**
  * Messages et activités d’un tour, mémorisés sur l’identité de leurs blocs : pendant un flux, seul le bloc qui change
@@ -954,7 +875,25 @@ export function Transcript({
   const entries: ReactNode[] = [];
   const pushAside = ({ id, trace, work: header, open, routed: request }: Aside) => {
     if (request) entries.push(<RoutedRequest key={id} entry={request} cwd={cwd} />);
-    if (trace) entries.push(<TraceLine key={id} trace={trace} conversation={conversationId} cwd={cwd} />);
+    if (trace)
+      entries.push(
+        trace.kind === "asked" || trace.kind === "spoken" ? (
+          // Une question posée et une phrase dite sont des messages, comme une réponse (AP-159).
+          <AssistantEntry
+            key={id}
+            content={trace.text}
+            cwd={cwd}
+            timestamp={trace.at}
+            conversationId={trace.conversation ?? conversationId}
+            say={(trace.kind === "spoken" ? trace.text : trace.say) ?? undefined}
+            anywhere
+            source={trace.source ?? undefined}
+            onQuote={onQuote}
+          />
+        ) : (
+          <TraceLine key={id} trace={{ ...trace, kind: trace.kind }} />
+        ),
+      );
     if (header)
       entries.push(
         <BackgroundEntry key={id} header={header} open={open === true} onQuote={onQuote} onOpenFile={onOpenFile} />,

@@ -111,7 +111,7 @@ describe("phrase dite (AP-153)", () => {
     });
   });
 
-  it("la ligne « à voix haute » a son haut-parleur ; une réponse d’agent se lit sans ses marques", async () => {
+  it("une phrase dite est un message avec son haut-parleur ; une réponse d’agent se lit sans ses marques", async () => {
     const phrase = "T3 Code : J’ai rangé les deux fichiers.";
     const trace = (id: string, patch: Partial<AgentTrace>): AgentTrace => ({
       id,
@@ -120,7 +120,7 @@ describe("phrase dite (AP-153)", () => {
       from: "t3",
       fromName: "T3 Code",
       to: "user",
-      toName: "vous, à voix haute",
+      toName: "user",
       text: phrase,
       ...patch,
     });
@@ -140,8 +140,12 @@ describe("phrase dite (AP-153)", () => {
       />,
     );
     await waitFor(() => expect(speakers()).toHaveLength(1));
-    // La phrase se dit depuis la conversation de l’agent : sa ligne l’entoure quand même.
-    act(() => native.emit("voice:said", { conversation: "agent:t3", phrase, speaking: true }));
+    // Aucune carte « vers vous » : la seule ligne repliée est la réponse entre agents.
+    expect(screen.queryByRole("button", { name: /→ user|à voix haute/ })).toBeNull();
+    // La phrase se dit depuis la conversation de l’agent, avec plus que ce message : il l’entoure quand même.
+    act(() =>
+      native.emit("voice:said", { conversation: "agent:t3", phrase: `${phrase} Je commande ?`, speaking: true }),
+    );
     await waitFor(() => expect(document.querySelector("[data-speaking]")).toBeTruthy());
     fireEvent.click(speakers()[0] as HTMLElement);
     // Redite telle quelle : le nom n’est pas ajouté une seconde fois.

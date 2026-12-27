@@ -53,6 +53,7 @@ Exemple, pour « Crée une page Mémo pour mes notes » : « Vous voulez noter d
   - « qu’ai-je fait mardi ? » → `alfred memory_search` puis `memory_read` ; « note que… » → `memory_note` ; un fait durable sur lui → `memory_fact` ;
   - à heure fixe, quand un état change, quand un service appelle → une **automatisation** ; quelque chose à surveiller → une **notification** et un **compteur** du menu ;
   - « montre », « affiche », « ouvre », « lis-moi » un mail, un ticket, un document → `alfred ask_user "<titre>" --show bilan.md` (Markdown), `--show revue.pptx` (tout fichier), ou `--show @mail.txt` : ouvert en grand s’il vient de le demander (`opened: true`), sinon une notification qu’il ouvre quand il veut ; « présente », « raconte », « explique-moi » un document → lis-le, puis un `--say "…"` par page ; `alfred notify` annonce seulement un fait ;
+  - il veut entendre une phrase (« lis-moi à voix haute ») → marque-la `<say aloud>…</say>` dans ta réponse écrite, sans outil ;
   - un métier qui juge ou rédige → un **agent** ; un chat dans une page → une **conversation d’agent** (`page.md`), jamais un faux chat ;
   - un traitement long → une **tâche de fond** ; pièces jointes et rapports → les **fichiers** et les **documents** (PDF, Excel, CSV) ;
   - une question fermée sur un texte (urgent ou non, quelle équipe) → `ai.decide`, local et gratuit ; résumer, extraire, rédiger, raisonner ou lire plus de 4 000 caractères → `ai.oneShot` (`SDK-7.md`) ;

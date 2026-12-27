@@ -273,7 +273,8 @@ pub async fn handle(state: &Arc<AppState>, conversation: &str, body: &Value) -> 
         return result;
     }
     let tools = crate::agent_tools::tools(state, conversation);
-    let Some(tool) = tools.iter().find(|tool| tool["name"] == command.as_str()) else {
+    let unlisted = unlisted(state, conversation, &command);
+    let Some(tool) = tools.iter().find(|tool| tool["name"] == command.as_str()).or(unlisted.as_ref()) else {
         let known = tools.iter().filter_map(|tool| tool["name"].as_str()).chain(["api", "run", "guide"]).collect::<Vec<_>>().join(", ");
         // Une page n’a que les commandes de son module ; un agent les a toutes, son erreur ne parle que du nom.
         return Err(AppError::new(if crate::agent_tools::tool_scope(state, conversation).is_some() {
@@ -284,6 +285,11 @@ pub async fn handle(state: &Arc<AppState>, conversation: &str, body: &Value) -> 
     };
     let args = parse_args(tool, rest, stdin, cwd.as_deref())?;
     crate::agent_tools::run_tool(state, conversation, &command, &args).await
+}
+
+/// Une commande gardée hors de l’aide : `say` (AP-159), remplacée par la marque `<say>` de la réponse.
+fn unlisted(state: &AppState, conversation: &str, command: &str) -> Option<Value> {
+    (command == "say" && crate::agent_tools::tool_scope(state, conversation).is_none()).then(crate::voice::reply::tool)
 }
 
 /// `place-page` et `place_page` désignent la même commande.
@@ -703,9 +709,11 @@ fn command_help(state: &AppState, conversation: &str, command: &str) -> AppResul
         return Ok(format!("{usage}\n\n{description}"));
     }
     let tools = crate::agent_tools::tools(state, conversation);
+    let unlisted = unlisted(state, conversation, command);
     let tool = tools
         .iter()
         .find(|tool| tool["name"] == command)
+        .or(unlisted.as_ref())
         .ok_or_else(|| AppError::new(format!("Commande inconnue : « {command} ». `alfred help` les liste.")))?;
     let properties = properties(tool);
     let order = positional_order(tool);

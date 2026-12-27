@@ -36,8 +36,9 @@ L’écran n’a plus de réglage par défaut commun à tous les travaux. Le cœ
 | Modèle de langage | `llm` | aucun pour l’instant | `chat` |
 | Décisions | `decisions` | Laya | `decisions.rs` (`POST /chat/completions`, réponse JSON) |
 
-La voix ne lit jamais toute une réponse d’agent : après une demande dite, elle dit la phrase de l’outil d’agent
-`say` ou un résumé sûr (`voice/reply.rs`, AP-11 de `docs/agents-et-pastille.md`).
+La voix ne lit jamais toute une réponse d’agent : après une demande dite, elle dit la phrase que l’agent marque dans sa
+réponse (`<say>…</say>`, ou `<say aloud>…</say>` quand l’utilisateur a demandé à l’entendre, AP-159) ou un résumé sûr
+(`voice/reply.rs`, AP-11 de `docs/agents-et-pastille.md`).
 
 ### Modèles locaux à venir : fait par la branche de la capacité
 
@@ -348,7 +349,7 @@ résolution de la capacité :
 | OCR, compréhension des images | `read_document` (`ocr: true`), `look_at_image` | `documents::extract_text`, `documents::ocr_file`, `vision.describe`, `vision.ask` |
 | Pages d’un document en images | `document_pages` | `document_pages::pages` (rendu hayro de l’OCR, `ocr::render_page_at`) |
 | Vecteurs | `semantic_search` | `module_semantic::search` |
-| Voix | `say` | `voice::reply` |
+| Voix | `<say>`, `<say aloud>` dans la réponse, sans outil | `voice::reply` |
 
 Hors module, la capacité se résout sans module : `ocr::reader_any` (service choisi pour l’OCR, sinon modèle local) et
 `vision::describer_any` (moteur réglé pour Alfred). Un agent à fiche n’a que les capacités cochées sur sa fiche ; le
