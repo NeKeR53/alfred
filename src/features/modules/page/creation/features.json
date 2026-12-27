@@ -102,6 +102,8 @@
         "tools": [
           "agents",
           "propose_agent",
+          "remove_agent",
+          "restore_agent",
           "notebook_read",
           "notebook_write",
           "run",

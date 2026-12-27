@@ -14,9 +14,12 @@ export const roster = {
     remove: "Entfernen",
     removed: (name: string) => `${name} wurde entfernt`,
     notRemoved: "Der Agent konnte nicht entfernt werden",
+    undo: "Rückgängig",
+    paused: (count: number) => (count > 1 ? `${count} Automatisierungen pausiert` : "1 Automatisierung pausiert"),
+    notRestored: "Der Agent konnte nicht wiederhergestellt werden",
     removeTitle: (name: string) => `${name} entfernen?`,
     removeMessage:
-      "Seine Karte und seine Anweisungen werden aus dem Bereich entfernt. Sein Notizbuch bleibt, und seine Unterhaltungen wandern zu Alfred.",
+      "Seine Karte und sein Notizbuch liegen 30 Tage im Papierkorb. Seine Automatisierungen werden pausiert, und seine Unterhaltungen wandern zu Alfred.",
   },
   /** « Nouvel agent » (AP-105) : la création par la conversation. */
   start: {

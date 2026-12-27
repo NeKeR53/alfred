@@ -306,6 +306,7 @@ fn label_of(path: &Path) -> String {
 /// et son origine.
 pub fn replace(state: &AppState, agent: &str, folders: &[(PathBuf, bool)]) -> AppResult<Vec<GrantedFolder>> {
     checked_agent(agent)?;
+    let before = crate::agent_roster::undo::snapshot(state, agent)?;
     let previous = list(state, agent)?;
     let space = space_key(state)?;
     {
@@ -330,6 +331,7 @@ pub fn replace(state: &AppState, agent: &str, folders: &[(PathBuf, bool)]) -> Ap
         }
         transaction.commit()?;
     }
+    crate::agent_roster::undo::record(state, agent, before)?;
     let current = list(state, agent)?;
     let levels = |folders: &[GrantedFolder]| folders.iter().map(|folder| (folder.path.clone(), folder.writable)).collect::<Vec<_>>();
     // `harness` : la session ouverte reprend avec ces dossiers au message suivant (`agent/store.ts`).
@@ -340,6 +342,7 @@ pub fn replace(state: &AppState, agent: &str, folders: &[(PathBuf, bool)]) -> Ap
 /// Ajoute un dossier à l’agent (ou relève son niveau) : accord donné à une demande de l’agent.
 pub fn grant(state: &AppState, agent: &str, path: &str, writable: bool, by: &str) -> AppResult<GrantedFolder> {
     checked_agent(agent)?;
+    let before = crate::agent_roster::undo::snapshot(state, agent)?;
     let given = path;
     let path = grantable(state, given)?;
     remember_given(state, agent, given, &path)?;
@@ -373,6 +376,7 @@ pub fn grant(state: &AppState, agent: &str, path: &str, writable: bool, by: &str
             )?;
         }
     }
+    crate::agent_roster::undo::record(state, agent, before)?;
     state.emit(crate::agent_roster::CHANGED, json!({ "agent": agent, "folders": true, "harness": true }));
     current.into_iter().find(|folder| folder.path == text).ok_or_else(|| AppError::new("Le dossier n’a pas pu être accordé."))
 }

@@ -40,6 +40,8 @@ mod launch;
 #[path = "automation_listening.rs"]
 mod listening;
 pub use listening::Listening;
+#[path = "automation_handover.rs"]
+pub mod handover;
 
 /// Réveil de la boucle du planning : un passage part au plus 15 secondes après sa minute.
 const WAKE_EVERY: Duration = Duration::from_secs(15);
@@ -2189,7 +2191,7 @@ async fn hand_over(
     state: &Arc<AppState>,
     space: &Space,
     automation: &Automation,
-    wanted: launch::Launch,
+    mut wanted: launch::Launch,
     trace: &mut Trace,
 ) -> (AppResult<Value>, Option<String>) {
     // A-24 : les données d’un module secret ne partent pas vers un agent.
@@ -2198,6 +2200,10 @@ async fn hand_over(
             "Le module « {module} » est secret : ses données ne partent pas vers un agent depuis une automatisation. Ne rendez pas `launch`, ou faites-les traiter par une capacité d’Alfred."
         );
         return (Err(AppError::new(refused)), None);
+    }
+    // Un agent retiré avec un repreneur : son script le lance encore sous l’ancien nom (AP-165).
+    if let Some(agent) = wanted.agent.take() {
+        wanted.agent = Some(crate::blocking::run(|| crate::agent_roster::trash::successor(state, &agent)));
     }
     if let Some(agent) = wanted.agent.as_deref() {
         let problem = crate::blocking::run(|| -> Option<String> {

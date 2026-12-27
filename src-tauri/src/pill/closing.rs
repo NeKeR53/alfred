@@ -186,6 +186,12 @@ pub(super) fn others(target: &str, asked: &str) -> Vec<Value> {
     listed(&waiting)
 }
 
+/// Les questions que l’agent `id` attend encore de l’utilisateur (AP-165).
+pub(crate) fn of_agent(state: &AppState, id: &str) -> Vec<Value> {
+    let open = pill().open_questions();
+    crate::blocking::run(|| listed(&open.into_iter().filter(|question| question.automation.is_none() && asker(state, question) == id).collect::<Vec<_>>()))
+}
+
 /// Ce qui les attendait n’existe plus (conversation archivée, agent ou automatisation supprimés, passage arrêté) : ces
 /// questions partent, sans message à personne.
 pub(crate) fn drop_questions(state: &AppState, gone: impl Fn(&Question) -> bool) {

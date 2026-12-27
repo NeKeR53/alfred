@@ -730,6 +730,17 @@ const COMMANDS: [&str; 15] = [
     "memory.facts.restore",
 ];
 
+/// Note, ou non, ce que dit une source (un module, un agent), comme son interrupteur des Réglages (AP-165).
+pub(crate) fn set_noted(state: &AppState, source: &str, noted: bool) -> AppResult<()> {
+    settings::change(state, |settings| {
+        settings.set_noted(source, noted);
+        Ok(())
+    })?;
+    kick();
+    state.emit(CHANGED, Value::Null);
+    Ok(())
+}
+
 /// Toutes les commandes touchent la base, le disque ou le trousseau : elles passent hors des fils d’exécution.
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     if !COMMANDS.contains(&command) {

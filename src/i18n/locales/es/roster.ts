@@ -13,9 +13,12 @@ export const roster = {
     remove: "Eliminar",
     removed: (name: string) => `${name} se ha eliminado`,
     notRemoved: "No se pudo eliminar el agente",
+    undo: "Deshacer",
+    paused: (count: number) => (count > 1 ? `${count} automatizaciones en pausa` : "1 automatización en pausa"),
+    notRestored: "No se pudo restaurar el agente",
     removeTitle: (name: string) => `¿Eliminar ${name}?`,
     removeMessage:
-      "Su ficha y sus consignas se retiran del espacio. Su cuaderno se queda, y sus conversaciones pasan a Alfred.",
+      "Su ficha y su cuaderno van a la papelera durante 30 días. Sus automatizaciones quedan en pausa, y sus conversaciones pasan a Alfred.",
   },
   /** « Nouvel agent » (AP-105) : la création par la conversation. */
   start: {

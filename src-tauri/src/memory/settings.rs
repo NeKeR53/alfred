@@ -123,7 +123,7 @@ impl Settings {
 
     /// Interrupteur d’un module : noté ou pas à partir de maintenant. Éteint, ce qui est déjà noté reste ; seul
     /// « Oublier » efface. Un « jamais » d’avant garde son état.
-    fn set_noted(&mut self, module: &str, noted: bool) {
+    pub(super) fn set_noted(&mut self, module: &str, noted: bool) {
         if noted {
             self.kept.remove(module);
             if self.enabled {

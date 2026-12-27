@@ -14,9 +14,12 @@ export const roster = {
     remove: "Remove",
     removed: (name: string) => `${name} is removed`,
     notRemoved: "The agent could not be removed",
+    undo: "Undo",
+    paused: (count: number) => (count > 1 ? `${count} automations paused` : "1 automation paused"),
+    notRestored: "The agent could not be restored",
     removeTitle: (name: string) => `Remove ${name}?`,
     removeMessage:
-      "Its card and instructions are removed from the space. Its notebook stays, and its conversations move under Alfred.",
+      "Its card and notebook go to the trash for 30 days. Its automations are paused, and its conversations move under Alfred.",
   },
   /** « Nouvel agent » (AP-105) : la création par la conversation. */
   start: {

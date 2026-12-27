@@ -123,6 +123,12 @@ fn owned(state: &AppState) -> AppResult<Vec<(String, Owner)>> {
     Ok(found)
 }
 
+/// Parmi `skills`, ceux à qui des clés du coffre sont reliées (AP-165) : leurs noms seuls, aucune clé n’est lue.
+pub(crate) fn skills_with_keys(state: &AppState, skills: &[String]) -> AppResult<Vec<String>> {
+    let found: std::collections::BTreeSet<String> = owned(state)?.into_iter().map(|(_, owner)| owner.name).filter(|name| skills.contains(name)).collect();
+    Ok(found.into_iter().collect())
+}
+
 /// Refus d’un compte qui nomme la clé d’un skill.
 pub fn refuse_account(state: &AppState, secret: &str) -> AppResult<()> {
     match owner(state, secret)? {

@@ -145,6 +145,16 @@ pub async fn change_from(args: &Value, https_only: bool) -> AppResult<Change> {
     Ok(change)
 }
 
+/// Une seule image dans le dossier : celle de la fiche.
+pub(super) fn keep_only_image(dir: &std::path::Path, kept: Option<&str>) {
+    for extension in ["svg", "png", "webp", "ico"] {
+        let name = format!("{IMAGE}.{extension}");
+        if kept != Some(name.as_str()) {
+            let _ = std::fs::remove_file(dir.join(&name));
+        }
+    }
+}
+
 /// Applique le changement à la fiche `id` : l’image est rangée, puis la fiche réécrite.
 pub fn apply(state: &AppState, id: &str, change: Change) -> AppResult<Value> {
     if id == ALFRED || id == BUILDER {
@@ -158,6 +168,7 @@ pub fn apply(state: &AppState, id: &str, change: Change) -> AppResult<Value> {
     }
     let space = state.space()?;
     let dir = agent_dir(&space, id);
+    let before = super::undo::snapshot(state, id)?;
     let mut definition = agent.definition.clone();
     if let Some(Some(icon)) = &change.icon {
         checked_icon(&space, id, icon)?;
@@ -186,13 +197,8 @@ pub fn apply(state: &AppState, id: &str, change: Change) -> AppResult<Value> {
         write_files(&space, &definition, instructions)?;
         set_approval(&db, &space, id, Some(&fingerprint(&definition, instructions)), &agent.created_by)?;
     }
-    // Une seule image dans le dossier : celle de la fiche.
-    for extension in ["svg", "png", "webp", "ico"] {
-        let name = format!("{IMAGE}.{extension}");
-        if definition.icon.as_deref() != Some(name.as_str()) {
-            let _ = std::fs::remove_file(dir.join(&name));
-        }
-    }
+    keep_only_image(&dir, definition.icon.as_deref());
+    super::undo::record(state, id, before)?;
     state.emit(CHANGED, Value::Null);
     Ok(json!({
         "agent": id,
