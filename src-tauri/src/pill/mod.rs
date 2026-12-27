@@ -576,7 +576,7 @@ impl Pill {
             return Some(question);
         }
         // Fermée, la pile ne montre aucune question : une question ne se dit jamais en phrase à côté de l’icône (AP-150).
-        self.stack.open.then(|| self.stacked_question()).flatten()
+        self.stack_seen().then(|| self.stacked_question()).flatten()
     }
 
     /// La question à laquelle des mots peuvent répondre : celle affichée, sinon, la pile fermée, la première rangée. Celle-ci
@@ -635,7 +635,7 @@ impl Pill {
             shortcut: shortcut.to_string(),
             hands_free: self.is_hands_free(),
             // Sous la pile, la ligne des agents ; une phrase prend sa place.
-            agents: self.shows_agents() || (self.stack.open && !self.speaks()),
+            agents: self.shows_agents() || (self.stack_seen() && !self.speaks()),
             hover: self.hover,
             opened: self.opened,
             done: self.done.clone(),
@@ -656,6 +656,7 @@ impl Pill {
         self.question(id)?;
         self.close_preview();
         self.open_stack(Some(id.to_string()));
+        self.uncover_stack();
         Ok(())
     }
 
@@ -811,7 +812,7 @@ impl Pill {
     /// Fenêtres voulues : (pastille, calque). La pastille reste, nette, par-dessus le calque (AP-90). Rien à montrer :
     /// il ne reste que l’icône.
     pub fn windows(&self) -> (bool, bool) {
-        (self.speaks() || self.stack.open || self.agents != Agents::Closed || self.hover || self.recording.is_some(), self.preview.is_some() || self.meeting.is_some())
+        (self.speaks() || self.stack_seen() || self.agents != Agents::Closed || self.hover || self.recording.is_some(), self.preview.is_some() || self.meeting.is_some())
     }
 
     /// Ce que l’icône montre. Pendant que Laya lit, rien ne tourne (AP-120). `works` : Alfred travaille lui-même ; `listens` : seulement une écoute de réunion. Une demande
@@ -885,7 +886,7 @@ impl Pill {
     /// Clic sur l’icône. Il replie ce qui est ouvert ; sinon il ouvre la pile et les agents ; sans notification, les agents.
     fn press(&mut self) {
         self.hover = false;
-        if self.stack.open && !self.is_taken() {
+        if self.stack_seen() && !self.is_taken() {
             self.fold_stack();
         } else if self.says_news() {
             self.open_said();
@@ -914,6 +915,7 @@ impl Pill {
                 self.keep(news);
                 let front = self.unread.back().map(|report| report.stamp.id.clone());
                 self.open_stack(front);
+                self.uncover_stack();
             }
         }
     }
@@ -956,7 +958,7 @@ impl Pill {
 
     /// Le pointeur s’arrête sur l’icône, ou s’en va. `busy` : Alfred a de quoi dire ce qu’il fait.
     fn point(&mut self, over: bool, busy: bool) -> bool {
-        let hover = over && !self.speaks() && !self.stack.open && self.agents == Agents::Closed && (busy || self.awaits_reply() || self.count() > 0);
+        let hover = over && !self.speaks() && !self.stack_seen() && self.agents == Agents::Closed && (busy || self.awaits_reply() || self.count() > 0);
         std::mem::replace(&mut self.hover, hover) != hover
     }
 
@@ -1139,6 +1141,8 @@ impl Pill {
             self.phase = Phase::Closed;
         } else if self.preview.is_some() && (self.meeting.is_some() || self.stack.open) {
             self.close_preview();
+        } else if self.meeting.is_some() && self.stack.open && !self.stack_seen() {
+            self.reduce(None);
         } else {
             self.dismiss();
         }
@@ -1280,7 +1284,7 @@ impl Pill {
     /// Une question rangée, ou une pop-up restée là depuis longtemps : ses mots ne s’y perdent pas (AP-117). Un contenu
     /// ouvert en grand, ou une carte de la pile qu’il a ouverte, est sous ses yeux.
     fn is_old(&self, screen: &gestures::Screen) -> bool {
-        screen.front.is_none() && (!self.stack.open || (self.stack_popped() && !self.is_fresh(&screen.question.id)))
+        screen.front.is_none() && (!self.stack_seen() || (self.stack_popped() && !self.is_fresh(&screen.question.id)))
     }
 
     /// « Non », « attends », « annule… » pendant le délai d’« Annuler » : l’accord est retenu et la question revient. Les
@@ -1463,9 +1467,8 @@ impl Pill {
     /// « Montre-moi » : le calque s’ouvre sur le contenu de l’élément.
     pub fn show(&mut self, question: &str, item: &str) -> AppResult<Effect> {
         let found = self.question(question)?;
-        // Sans élément et sans aucun contenu : « Voir en grand » montre le texte de la question (AP-150).
-        let text = item.is_empty() && found.items.iter().all(|item| item.show.is_none());
-        let has = text || found.item(item).is_some_and(|(_, item)| item.show.is_some());
+        // Sans élément : « Voir en grand » montre le texte de la question (AP-150), même quand elle a des contenus (AP-162).
+        let has = item.is_empty() || found.item(item).is_some_and(|(_, item)| item.show.is_some());
         if !has {
             return Err(AppError::new("Cet élément n’a rien à montrer."));
         }
@@ -1903,7 +1906,7 @@ fn publish(state: &AppState, focus: bool) {
             pill.follow_opening();
             pill.pop_due();
             pill.settle_stack();
-            pill.hover &= !pill.speaks() && !pill.stack.open && pill.agents == Agents::Closed;
+            pill.hover &= !pill.speaks() && !pill.stack_seen() && pill.agents == Agents::Closed;
             (pill.view(&shortcut_text(&pill)), pill.windows(), pill.persisted(), pill.passing(), pill.quiet_preview)
         };
         state.emit(STATE_EVENT, serde_json::to_value(&view).unwrap_or(Value::Null));
@@ -2029,7 +2032,7 @@ fn stays() -> bool {
 fn holds_still() -> bool {
     let says = {
         let pill = pill();
-        pill.speaks() || pill.stack.open || pill.agents != Agents::Closed || pill.hover
+        pill.speaks() || pill.stack_seen() || pill.agents != Agents::Closed || pill.hover
     };
     says || stage::pointed_at()
 }
@@ -2166,7 +2169,8 @@ pub(crate) fn in_alfred_thread(state: &AppState, conversation: &str) -> bool {
 fn toggle_agents(state: &Arc<AppState>) {
     let keys = {
         let mut pill = pill();
-        if pill.fold_stack() {
+        // Cachée derrière le centre (AP-162), elle ne se replie pas sans effet visible : elle repasse devant.
+        if pill.stack_seen() && pill.fold_stack() {
             false
         } else if pill.shows_agents() {
             pill.agents = Agents::Closed;
@@ -2174,6 +2178,7 @@ fn toggle_agents(state: &Arc<AppState>) {
         } else if !pill.is_taken() && pill.count() > 0 {
             // Demandée au clavier, la pile se parcourt au clavier (AP-130).
             pill.open_stack(None);
+            pill.uncover_stack();
             pill.give_keys()
         } else if !pill.is_taken() {
             // Une nouvelle reste due : elle revient quand la ligne se ferme.
@@ -2723,8 +2728,9 @@ pub fn show_news() {
     let Some(state) = shared() else { return };
     {
         let mut pill = pill();
-        if !pill.stack.open && pill.count() > 0 {
+        if !pill.stack_seen() && pill.count() > 0 {
             pill.open_stack(None);
+            pill.uncover_stack();
         } else if !pill.stack.open {
             pill.agents = Agents::Pointed;
         }

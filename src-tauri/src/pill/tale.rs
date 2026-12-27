@@ -190,7 +190,8 @@ impl Pill {
 
     /// Met le récit d’accord avec l’écran.
     pub(super) fn follow_tale(&mut self) {
-        let Some((of, item)) = self.preview.clone() else {
+        // Le texte de la question seul (AP-162) n’a pas de récit.
+        let Some((of, item)) = self.preview.clone().filter(|(_, item)| !item.is_empty()) else {
             self.tale = None;
             return;
         };

@@ -105,7 +105,7 @@ impl Pill {
 
     /// La phrase à montrer, si rien d’autre ne parle.
     pub(super) fn hearing(&self) -> Option<&Note> {
-        let free = matches!(self.phase, Phase::Closed | Phase::Thinking) && (self.stack.open || self.shown().is_none()) && self.done.is_none();
+        let free = matches!(self.phase, Phase::Closed | Phase::Thinking) && (self.stack_seen() || self.shown().is_none()) && self.done.is_none();
         self.hearing.as_ref().filter(|note| free && !note.told)
     }
 

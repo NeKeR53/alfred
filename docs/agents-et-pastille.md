@@ -4065,6 +4065,19 @@ information. Aucun chemin ne retirait la question, et aucun outil ne le permetta
   d’une demande née dans la pastille est déjà une carte : la fenêtre n’envoie plus de notification du système en double. Elle
   en envoie encore une quand la pastille ne porte pas la question.
 
+### AP-162. Agrandir une pop-up la ferme
+
+« On voit le bouton agrandir […] ça serait bien que le pop-up se ferme du coup, vu qu’on passe sur un truc plus grand. »
+Complète AP-90, AP-150 et AP-155. Cœur seulement : `pill/stack.rs` (`stack_seen`).
+
+- **Cachée, pas repliée.** Au centre de l’écran (contenu ou réunion en grand), la pile ne se voit pas. Son état reste. Fermé
+  sans répondre, sa carte revient. Une question d’Alfred sur une voix de la réunion reste devant elle (AP-114).
+- **Échap** ferme d’abord le centre, puis replie la pile. **Un clic sur l’icône** ferme tout.
+- **Répondre au centre** : la carte suivante revient, sinon rien ne reste. Envoi raté : la vue revient avec l’erreur.
+- **Un geste qui demande la pile** (clic sur un agent ou une phrase, « mes notifications », « Voir ») ferme le centre.
+- **`pill.show` avec `item: ""`** montre le texte de la question, même quand elle a des contenus. « Suivant » va au premier.
+- **Non vérifié** : la vraie application, la vraie voix, Windows.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -4178,7 +4191,7 @@ information. Aucun chemin ne retirait la question, et aucun outil ne le permetta
 108. AP-157 : une information part après 30 secondes au plus.
 109. AP-158 : une question répondue quitte le Mac.
 110. AP-160 : un seul rangement des agents, au choix.
-111. AP-163 : un contenu à voir est un lien dans le texte.
+111.É2. AP-163 : un contenu à voir est un lien dans le texte.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

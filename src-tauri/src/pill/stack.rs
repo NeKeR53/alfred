@@ -221,8 +221,26 @@ impl Pill {
             .collect()
     }
 
+    /// La pile se voit-elle ? Ouverte derrière la vue du centre ou la réunion en grand, elle est cachée, pas repliée :
+    /// elle revient à la fermeture (AP-162). Une question d’Alfred sur une voix de la réunion passe devant elle (AP-114).
+    pub(super) fn stack_seen(&self) -> bool {
+        self.stack.open
+            && self.preview.is_none()
+            && self.meeting.as_ref().is_none_or(|big| self.stacked_question().and_then(|question| question.own.as_ref()).is_some_and(|own| own.meeting() == big.id))
+    }
+
+    /// Un geste qui demande la pile ferme ce qui la cache.
+    pub(super) fn uncover_stack(&mut self) {
+        if self.stack.open {
+            self.close_preview();
+        }
+        if self.stack.open && !self.stack_seen() {
+            self.reduce(None);
+        }
+    }
+
     pub(super) fn stack_view(&self) -> Option<StackView> {
-        self.stack.open.then(|| StackView { front: self.front(), list: self.stack.list, agent: self.stack.agent.clone(), keys: self.stack.keys, copied: self.stack.copied.clone() })
+        self.stack_seen().then(|| StackView { front: self.front(), list: self.stack.list, agent: self.stack.agent.clone(), keys: self.stack.keys, copied: self.stack.copied.clone() })
     }
 
     /// Un geste de la pile, demandé par une fenêtre (`pill.stack`). `threads` : les fils de l’agent à qui l’utilisateur écrit.
@@ -230,13 +248,19 @@ impl Pill {
         let id = opt_arg::<String>(args, "id")?;
         let wanted = || id.clone().ok_or_else(|| AppError::new("Carte sans identifiant."));
         match arg::<String>(args, "action")?.as_str() {
-            "open" => self.open_stack(id),
+            "open" => {
+                self.open_stack(id);
+                self.uncover_stack();
+            }
             "fold" => {
                 self.fold_stack();
             }
             "front" => self.bring_front(&wanted()?),
             "list" => self.list_stack(arg(args, "open")?),
-            "agent" => self.choose_agent(&wanted()?),
+            "agent" => {
+                self.choose_agent(&wanted()?);
+                self.uncover_stack();
+            }
             "close" => return Ok(self.close_card(&wanted()?)),
             // Retirée de la cloche d’Alfred : écartée, comme sur sa ligne de la liste.
             "discard" => return Ok(self.discard_card(&wanted()?)),
@@ -268,7 +292,7 @@ impl Pill {
 
     /// Le clavier va à la pile ouverte.
     pub(super) fn give_keys(&mut self) -> bool {
-        self.stack.keys = self.stack.open;
+        self.stack.keys = self.stack_seen();
         self.stack.keys
     }
 
@@ -307,7 +331,8 @@ impl Pill {
         if self.stack.open {
             let cards = self.cards();
             let front = cards.iter().find(|card| Some(card.id()) == self.stack.front.as_deref());
-            let free = match front {
+            // Cachée derrière la réunion, rien n’y est sous ses yeux : la question de la réunion passe devant.
+            let free = !self.stack_seen() || match front {
                 None => true,
                 Some(Card::News { .. }) => !self.stack.list && !self.stack.keys,
                 Some(Card::Question { .. }) => false,
@@ -338,7 +363,7 @@ impl Pill {
     }
 
     pub(super) fn stack_shows_agent(&self) -> bool {
-        self.stack.open && self.stack.agent.is_some()
+        self.stack_seen() && self.stack.agent.is_some()
     }
 
     /// Les questions des cartes, hors de celles qui attendent leur pop-up : rangées (AP-150).
@@ -427,7 +452,7 @@ impl Pill {
 
     /// Devant une carte, « réponds-lui que oui » parle d’elle : la suite va à son agent (AP-127).
     pub(super) fn talk_of_card(&mut self) {
-        if !self.stack.open {
+        if !self.stack_seen() {
             return;
         }
         self.stack.talks_of = (self.stack.front.clone(), self.stack.agent.clone());
@@ -462,7 +487,7 @@ impl Pill {
 
     /// Un clic sur un agent : sa carte. Un second la referme.
     pub(super) fn choose_agent(&mut self, id: &str) {
-        if self.stack.open && self.stack.agent.as_deref() == Some(id) {
+        if self.stack_seen() && self.stack.agent.as_deref() == Some(id) {
             return self.leave_agent();
         }
         if !self.stack.open {
@@ -698,6 +723,7 @@ impl Pill {
                 self.phase = Phase::Reply { text: crate::i18n::tr("Aucune notification."), reminder: None };
             } else {
                 self.open_stack(None);
+                self.uncover_stack();
             }
             return Ok(Effect::None);
         }
@@ -749,7 +775,7 @@ impl Pill {
 
     /// Ce que l’utilisateur a devant lui quand ses mots partent à Alfred : il n’a pas à le redire.
     pub(super) fn front_context(&self) -> Option<serde_json::Value> {
-        let Some(Card::News { report, .. }) = self.front_card().filter(|_| self.stack.open && self.stack.agent.is_none()) else { return None };
+        let Some(Card::News { report, .. }) = self.front_card().filter(|_| self.stack_seen() && self.stack.agent.is_none()) else { return None };
         let from = report.agent.as_ref().map_or("Alfred", |agent| agent.name.as_str());
         let title = report.title.clone().unwrap_or_default();
         let text: String = report.text.chars().take(600).collect();
@@ -1173,5 +1199,149 @@ mod tests {
         assert!(pill.stack_view().unwrap().list);
         pill.bring_front(&first);
         assert_eq!(pill.stack_view(), Some(StackView { front: Some(first), list: false, agent: None, keys: false, copied: None }));
+    }
+
+    /// AP-162 : « agrandir », depuis la carte d’une question.
+    fn enlarged(titles: &[&str]) -> (Pill, Vec<String>) {
+        let mut pill = Pill::default();
+        let ids: Vec<String> = titles.iter().map(|title| asked(&mut pill, title, "c1")).collect();
+        pill.settle_stack();
+        pill.show(&ids[0], "").unwrap();
+        pill.settle_stack();
+        (pill, ids)
+    }
+
+    /// Ce que fait `publish` après un geste.
+    fn settled(pill: &mut Pill) {
+        pill.follow_tale();
+        pill.follow_opening();
+        pill.pop_due();
+        pill.settle_stack();
+    }
+
+    #[test]
+    fn enlarging_a_question_hides_its_popup() {
+        let (pill, ids) = enlarged(&["Quel créneau ?"]);
+        let view = pill.view("");
+        assert_eq!((view.stack, view.preview.map(|preview| preview.question)), (None, Some(ids[0].clone())));
+        assert_eq!((pill.windows(), view.agents), ((false, true), false), "la pop-up n’est plus par-dessus le calque");
+    }
+
+    #[test]
+    fn a_reply_from_the_center_closes_it_and_the_next_card_comes_back() {
+        let (mut pill, ids) = enlarged(&["Quel créneau ?", "Et la salle ?"]);
+        let _ = pill.answer(&ids[0], Answer::Words("Jeudi".into()));
+        settled(&mut pill);
+        assert!(pill.preview.is_none());
+        assert_eq!(front(&pill), Some(ids[1].clone()));
+
+        let (mut pill, ids) = enlarged(&["Quel créneau ?"]);
+        let _ = pill.answer(&ids[0], Answer::Words("Jeudi".into()));
+        settled(&mut pill);
+        assert!(pill.preview.is_none() && !pill.stack.open && pill.stack_view().is_none(), "rien ne reste ouvert");
+        // L’envoi raté : la vue revient au centre, avec le problème.
+        pill.release(&ids[0]);
+        settled(&mut pill);
+        assert!(pill.preview.is_some() && pill.stack_view().is_none());
+        assert!(pill.question(&ids[0]).unwrap().problem.is_some());
+    }
+
+    #[test]
+    fn closing_the_center_brings_the_card_back_and_escape_then_folds() {
+        let (mut pill, ids) = enlarged(&["Quel créneau ?"]);
+        pill.close_preview();
+        settled(&mut pill);
+        assert_eq!((front(&pill), pill.windows()), (Some(ids[0].clone()), (true, false)));
+
+        pill.show(&ids[0], "").unwrap();
+        pill.step_back();
+        settled(&mut pill);
+        assert_eq!((pill.preview.clone(), front(&pill)), (None, Some(ids[0].clone())), "un premier Échap ferme le centre");
+        pill.step_back();
+        settled(&mut pill);
+        assert!(pill.stack_view().is_none() && !pill.stack.open && pill.count() == 1, "un second replie la pile");
+    }
+
+    #[test]
+    fn a_click_on_the_icon_over_the_center_closes_everything() {
+        let (mut pill, _) = enlarged(&["Quel créneau ?"]);
+        pill.press();
+        settled(&mut pill);
+        assert!(pill.preview.is_none() && !pill.stack.open && pill.count() == 1);
+        assert_eq!(pill.windows(), (false, false));
+    }
+
+    #[test]
+    fn a_question_arriving_while_reading_waits_for_the_center_to_close() {
+        // Contenu ouvert, pile fermée : la nouvelle question ne sort pas par-dessus.
+        let (mut pill, ids) = enlarged(&["Quel créneau ?"]);
+        pill.fold_stack();
+        let next = asked(&mut pill, "Et la salle ?", "c2");
+        settled(&mut pill);
+        assert_eq!((pill.stack.open, pill.view("").preview.map(|preview| preview.question)), (false, Some(ids[0].clone())));
+        pill.close_preview();
+        settled(&mut pill);
+        assert_eq!(front(&pill), Some(next));
+    }
+
+    #[test]
+    fn gestures_that_ask_for_the_pile_close_what_hides_it() {
+        let (mut pill, ids) = enlarged(&["Quel créneau ?"]);
+        pill.stack_command(&json!({ "action": "open" }), &[]).unwrap();
+        assert_eq!((pill.preview.clone(), front(&pill)), (None, Some(ids[0].clone())));
+    }
+
+    #[test]
+    fn words_at_the_center_answer_its_question() {
+        let (mut pill, ids) = enlarged(&["Quel créneau ?", "Et la salle ?"]);
+        assert_eq!(pill.shown().map(|question| question.id.clone()), Some(ids[0].clone()));
+        assert!(matches!(pill.route("le premier"), crate::pill::Effect::Send { question: Some(question), .. } if question == ids[0]));
+    }
+
+    /// Une nouvelle lue au centre quitte la pile ; les autres cartes reviennent, sinon la pile se replie.
+    #[test]
+    fn a_news_opened_from_its_card_leaves_the_pile_once_read() {
+        for others in [true, false] {
+            let mut pill = Pill::default();
+            let kept = others.then(|| asked(&mut pill, "Quel créneau ?", "c1"));
+            let long = "Le contrat est prêt. ".repeat(40);
+            let id = news(&mut pill, &long);
+            pill.open_stack(Some(id.clone()));
+            pill.open_news(&id);
+            settled(&mut pill);
+            let content = pill.view("").preview.expect("au centre").question;
+            assert!(pill.stack_view().is_none());
+            assert!(pill.drawn(&content));
+            pill.close_preview();
+            settled(&mut pill);
+            assert_eq!((front(&pill), pill.stack.open), (kept, others));
+        }
+    }
+
+    #[test]
+    fn an_empty_item_shows_the_text_of_a_question_that_has_contents() {
+        let mut pill = Pill::default();
+        let args = json!({ "question": "Envoyer ?", "items": [{ "title": "Mail", "show": { "text": "Bonjour." } }, { "title": "Note", "show": { "text": "Merci." } }] });
+        let question = questions::parse(&args, "c1", "Alfred", now_ms()).unwrap();
+        let id = question.id.clone();
+        pill.enqueue(question).unwrap();
+        pill.show(&id, "").unwrap();
+        settled(&mut pill);
+        let preview = pill.view("").preview.unwrap();
+        assert_eq!((preview.item.as_str(), preview.tale, preview.page), ("", None, None));
+        assert!(pill.browse(&questions::Browse::Next));
+        assert_eq!(pill.preview, Some((id, "1".into())), "« suivant » va au premier contenu");
+    }
+
+    #[test]
+    fn the_big_meeting_hides_the_pile_too() {
+        let mut pill = Pill::default();
+        let id = asked(&mut pill, "Quel créneau ?", "c1");
+        pill.enlarge("m1", None);
+        settled(&mut pill);
+        assert_eq!((pill.stack_view(), pill.shown().is_none(), pill.windows()), (None, true, (false, true)));
+        pill.step_back();
+        settled(&mut pill);
+        assert_eq!((pill.meeting.is_none(), front(&pill)), (true, Some(id)));
     }
 }
