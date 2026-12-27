@@ -611,8 +611,8 @@ function delegationLines(front: boolean): string {
         ]
       : []),
     ...team,
-    "Module manquant chez un agent : `alfred attach_module`.",
-    "Changer un agent : `alfred propose_agent --id <id>` avec les seuls champs à changer (`widen_agent --id <id> --undo` annule). Le retirer : `alfred remove_agent --agent <id>` (`--check`, `--heir <id>`), le rendre : `alfred restore_agent`. Seulement à la demande de l’utilisateur : s’il l’a nommé et dit de le supprimer, ne redemande pas ; sinon une seule question, avec ce que dit `--check`.",
+    // Leur mode d’emploi est dans l’aide de chaque outil : ce guide part à chaque session.
+    "Fiches : `alfred propose_agent`, `remove_agent`, `attach_module`.",
     ...(front ? [] : ["Un travail long, répété ou à plusieurs étapes se confie toujours."]),
     `La mission dit tout : besoin, noms, dates, choix. ${front ? "Confié : une phrase courte au plus, sans dire que c’est délégué, puis fin du tour, sans attendre (ni `task_status --wait`, ni le worker). Plusieurs demandes : missions en parallèle." : "Puis termine ton tour, sans dire que c’est délégué."} Le compte rendu revient ici (détail : \`alfred read_report <id>\`) : rends le résultat, un brouillon en entier. Suite ou correction : \`alfred relaunch_task\`. Un échec se dit avec sa raison, sans refaire.`,
     "Ton carnet privé : `alfred notebook_read`.",

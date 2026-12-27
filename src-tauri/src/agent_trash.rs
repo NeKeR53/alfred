@@ -292,7 +292,7 @@ pub(super) fn retire(state: &AppState, id: &str, heir: Option<&str>) -> AppResul
     let space = state.space()?;
     let card = agent_dir(&space, id);
     let notebook = local_dir(&space, id);
-    let mut report = json!({ "id": id });
+    let mut report = json!({ "id": id, "paused": [] });
     if card.is_dir() || notebook.is_dir() {
         let agent = find(state, id)?;
         let name = agent.as_ref().map_or_else(|| id.to_string(), |agent| agent.definition.name.clone());
