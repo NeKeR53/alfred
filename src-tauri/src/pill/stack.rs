@@ -198,13 +198,15 @@ impl Pill {
         asked + self.news().into_iter().filter(|report| report.keeps()).count()
     }
 
-    /// Ce que porte le contenu d’une nouvelle. Un seul texte : la carte le dit déjà.
+    /// Ce que porte le contenu d’une nouvelle. Le texte même de la nouvelle : la carte le dit déjà, et l’icône l’agrandit. Un
+    /// autre texte, un mail par exemple, a son lien (AP-163).
     fn lines_of(&self, report: &Report) -> Vec<Line> {
         let Some(known) = report.content.as_ref().and_then(|id| self.contents.iter().find(|known| known.question.id == *id)) else { return Vec::new() };
         let items = &known.question.items;
         let image = |item: &questions::Item| item.show.as_ref().and_then(|show| show.image.clone());
         let file = |item: &questions::Item| item.show.as_ref().and_then(|show| show.file.clone());
-        if items.len() < 2 && items.iter().all(|item| image(item).is_none() && file(item).is_none()) {
+        let own = |item: &questions::Item| item.show.as_ref().is_none_or(|show| show.image.is_none() && show.file.is_none() && show.body.trim() == report.text.trim());
+        if items.len() < 2 && items.iter().all(own) {
             return Vec::new();
         }
         items

@@ -45,12 +45,12 @@ const approval = {
 };
 
 const KINDS: [string, PillNotice, boolean | undefined][] = [
-  // Ce que le centre a de plus n’est qu’un texte plié : socle-ui le voit à la mesure.
+  // `false` : la carte ne plie rien à elle, son contenu a son lien (AP-163). Ce que le centre a de plus n’est qu’un texte plié : socle-ui le voit à la mesure.
   ["question", asked({ choices: [{ id: "1", label: "Oui" }] }), undefined],
-  ["proposition", asked({ items: [{ id: "1", title: "Réponse", show }] }), true],
+  ["proposition", asked({ items: [{ id: "1", title: "Réponse", show }] }), false],
   ["accord", asked({ approval }), undefined],
   ["mail", news({ content: "content:1", text: "Bonjour,\nvoici le devis." }), true],
-  ["fichiers", news({ lines: [{ id: "0", title: "a.pdf", file: { path: "/d/a.pdf", kind: "pdf" } }] }), true],
+  ["fichiers", news({ lines: [{ id: "0", title: "a.pdf", file: { path: "/d/a.pdf", kind: "pdf" } }] }), false],
   ["compte rendu", news({ content: "content:2", title: "Compte rendu" }), true],
   ["panne", news({ failed: true, text: "Le service ne répond pas." }), undefined],
 ];
@@ -64,7 +64,7 @@ describe("les cartes de la pastille", () => {
       ...(card.tools ?? []),
       ...(card.files ?? []).flatMap((f) => f.tools ?? []),
     ];
-    // Aucun bouton ne fait qu’ouvrir au centre : l’icône de la carte le fait.
+    // Aucun bouton ne fait qu’ouvrir au centre : un lien ou l’icône de la carte le fait.
     expect(gestures.filter(({ id }) => id === "__see" || id === "see")).toEqual([]);
     for (const gesture of gestures) expect((gesture as { hint?: string }).hint, gesture.label).toBeTruthy();
     expect(card).not.toHaveProperty("preview");
@@ -116,24 +116,64 @@ describe("les cartes de la pastille", () => {
     );
   });
 
-  it("« 1 contenu » ne s’écrit pas quand une ligne ou le début du texte le montre déjà", () => {
-    const show = { label: "Comparatif", body: "42 prix changés" };
-    const lined = cardOf(asked({ items: [{ id: "a", title: "Comparatif", show }] }), drawn());
-    expect([lined.toSee, lined.canOpen]).toEqual([undefined, true]);
+  // AP-163 : un contenu s’ouvre par un lien dans le texte ; l’icône agrandit la carte elle-même.
+  it("un seul contenu : le mot du texte est le lien, selon son genre, et l’icône ne l’ouvre pas", () => {
+    const seen = (item: Partial<PillQuestion["items"][number]>, more: Partial<PillQuestion> = {}) => {
+      const card = cardOf(asked({ items: [{ id: "x", title: "Accueil", ...item }], ...more }), drawn());
+      return [card.toSee, card.canOpen, card.items?.map(({ title }) => title)];
+    };
+    const image = { label: "Accueil", body: "", image: "/accueil.png" };
+    const link = (label: string) => ({ id: "x", label });
+    expect(seen({ show: image })).toEqual([["Voici l’", link("image"), "."], undefined, []]);
+    expect(seen({ show: image }, { question: "Cette maquette te va ?" })[0]).toEqual([
+      "Voici la ",
+      link("maquette"),
+      ".",
+    ]);
+    const file = { path: "/devis.pdf", kind: "pdf" as const };
+    expect(seen({ title: "Devis", show: { label: "Devis", body: "", file } })).toEqual([
+      ["Voici le ", link("document"), "."],
+      undefined,
+      ["Devis"],
+    ]);
+    // Une lettre à valider : son début est sur la carte, son lien l’ouvre en entier.
     const action = { label: "Envoyer", irreversible: false };
-    const mail = cardOf(asked({ items: [{ id: "m", title: "Mail", show: { ...show, action } }] }), drawn());
-    expect([mail.toSee, mail.canOpen]).toEqual([undefined, true]);
-    // Au-delà des lignes affichées, il se compte.
-    const four = ["a", "b", "c", "d"].map((id) => ({ id, title: id, show }));
-    expect(cardOf(asked({ items: four }), drawn()).toSee).toBe("4 contenus");
+    const letter = seen(
+      { show: { label: "Devis", body: "Bonjour", action } },
+      { sheet: { kind: "send", caption: "À Paul", body: "Bonjour" }, actions: [] },
+    );
+    expect(letter.slice(0, 2)).toEqual([["Voici le ", link("mail"), "."], false]);
   });
 
-  it("une image à juger ne se montre pas sur la carte : une ligne dit ce qu’il y a à voir", () => {
-    const items = ["a", "b"].map((id) => ({ id, title: id, show: { label: id, body: "", image: `/${id}.png` } }));
-    const card = cardOf(asked({ items }), drawn());
-    expect(card.toSee).toBe("2 images");
-    expect(card.images).toBeUndefined();
-    // Des lignes qui ne sont pas des réponses ne se cliquent pas.
-    expect(card.hasItemChoice).toBeUndefined();
+  it("plusieurs contenus : un lien par nom, ou le titre de chaque ligne", () => {
+    const items = ["A · Encadré", "B · Étiquette"].map((title, at) => ({
+      id: `m${at}`,
+      title,
+      show: { label: title, body: "", image: `/${at}.png` },
+    }));
+    const card = cardOf(asked({ question: "Quelle maquette ?", items }), drawn());
+    expect(card.toSee).toEqual([
+      "Voici les maquettes : ",
+      { id: "m0", label: "A · Encadré" },
+      ", ",
+      { id: "m1", label: "B · Étiquette" },
+      ".",
+    ]);
+    expect([card.items, card.images, card.canOpen, card.hasItemChoice]).toEqual([[], undefined, undefined, undefined]);
+    // Des textes, ou des contenus décrits, gardent leurs lignes.
+    const show = { label: "Comparatif", body: "42 prix changés" };
+    const lined = cardOf(asked({ items: ["a", "b"].map((id) => ({ id, title: id, show })) }), drawn());
+    expect(lined.toSee).toBeUndefined();
+    expect(lined.items?.map(({ id, isLink }) => [id, isLink])).toEqual([
+      ["a", true],
+      ["b", true],
+    ]);
+  });
+
+  it("la carte agrandie montre son texte, pas ses contenus ; un lien montre les contenus", () => {
+    const items = [{ id: "m", title: "A", show: { label: "A", body: "", image: "/a.png" } }];
+    const long = question({ full: "Le texte entier de la carte.", items });
+    expect(contentsOf(long, "").map(({ id, show }) => [id, show.image])).toEqual([["", undefined]]);
+    expect(contentsOf(long, "m").map(({ id }) => id)).toEqual(["m"]);
   });
 });

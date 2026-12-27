@@ -302,8 +302,8 @@ it("« Répondre… » ouvre un champ dans la carte : ses mots partent à l’ag
   ]);
 });
 
-// AP-155 : une ligne qui a un contenu ne se clique plus ; la seule façon d’ouvrir est l’icône de la carte.
-it("un élément qui a un contenu s’ouvre par l’icône de la carte, pas par sa ligne", async () => {
+// AP-163 : le titre de la ligne est le lien de ce contenu ; l’icône n’ouvre jamais un contenu.
+it("un élément qui a un contenu s’ouvre par le lien de son titre", async () => {
   const show = { label: "Courriel à Léa", body: "Bonjour Léa", action: { label: "Envoyer" } };
   view = {
     ...view,
@@ -319,10 +319,9 @@ it("un élément qui a un contenu s’ouvre par l’icône de la carte, pas par 
   };
   const user = userEvent.setup();
   render(<PillWindow />);
-  await user.click(await screen.findByText("Réponse à Marc"));
-  expect(answers()).toEqual([]);
-  await user.click(screen.getByRole("button", { name: /^Ouvrir au centre/ }));
-  expect(answers()).toEqual([{ command: "pill.show", args: { question: "q1" } }]);
+  await user.click(await screen.findByRole("button", { name: "Réponse à Marc" }));
+  expect(answers()).toEqual([{ command: "pill.show", args: { question: "q1", item: "2" } }]);
+  expect(screen.queryByRole("button", { name: /^Ouvrir au centre/ })).not.toBeInTheDocument();
 });
 
 /** Une lettre à envoyer : l’objet dépasse de la bulle (AP-104). */
@@ -350,13 +349,13 @@ it("une lettre se lit dans sa carte ; Alfred met « Envoyer » et « Ajouter une
   await user.click(within(card).getByText("Bonjour Claire"));
   await user.click(within(card).getByText("J’envoie cette réponse ?"));
   expect(answers()).toEqual([]);
-  await user.click(within(card).getByRole("button", { name: /^Ouvrir au centre/ }));
+  await user.click(within(card).getByRole("button", { name: "mail" }));
   await user.click(within(card).getByRole("button", { name: "Envoyer" }));
   await user.click(within(card).getByRole("button", { name: "Ajouter une note" }));
   await user.type(within(card).getByRole("textbox"), "Plus court{Enter}");
   await user.click(within(card).getByRole("button", { name: "Fermer" }));
   expect(answers()).toEqual([
-    { command: "pill.show", args: { question: "q1" } },
+    { command: "pill.show", args: { question: "q1", item: "1" } },
     { command: "pill.approve", args: { question: "q1", item: "1" } },
     { command: "pill.stack", args: { action: "field" } },
     { command: "pill.answer", args: { question: "q1", text: "Plus court", item: "1" } },
@@ -872,7 +871,7 @@ it("une question en texte seul s’ouvre au centre depuis sa carte quand elle en
   await user.click(await screen.findByRole("button", { name: /^Ouvrir au centre/ }));
   expect(calls.filter(({ command }) => command === "pill.show").at(-1)).toEqual({
     command: "pill.show",
-    args: { question: "q1" },
+    args: { question: "q1", item: "" },
   });
   tall.mockRestore();
   vi.unstubAllGlobals();

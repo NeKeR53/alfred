@@ -31,6 +31,7 @@ export function settingsEntries(t: AlfredMessages): Record<string, SettingsSearc
       entry("density", appearance.density),
       entry("apparence/accent", appearance.accent),
       entry("text-scale", appearance.textScale),
+      entry("agents-near-clock", appearance.agentsLayout, [appearance.agentsLine, appearance.agentsArc]),
       entry("socle-theme", appearance.createTheme),
       entry("socle-theme", appearance.importTheme),
     ],

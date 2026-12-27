@@ -74,7 +74,7 @@ export function OverlayWindow() {
   useEffect(() => usePill.getState().bind(), []);
 
   const { preview, question } = view;
-  const contents = preview && question?.id === preview.question ? contentsOf(question) : [];
+  const contents = preview && question?.id === preview.question ? contentsOf(question, preview.item) : [];
   const frontIndex = Math.max(
     0,
     contents.findIndex(({ id }) => id === preview?.item),

@@ -84,13 +84,13 @@ export function askOf(question: PillQuestion | null | undefined): SheetAsk | und
 }
 
 /**
- * Les contenus d’une question. Sans aucun, le centre montre ce que la carte plie (AP-150, AP-155) : sa suite et le détail
+ * Les contenus d’une question. Sans aucun, ou si `front` est vide (la carte agrandie, AP-163), le centre montre ce que la carte plie (AP-150, AP-155) : sa suite et le détail
  * d’un accord. La question est le titre de la fenêtre, les choix et les lignes sont ses réponses : rien ne s’écrit deux
  * fois.
  */
-export function contentsOf(question: PillQuestion): Content[] {
+export function contentsOf(question: PillQuestion, front?: string): Content[] {
   const shown = question.items.flatMap(({ id, show }) => (show ? [{ id, show }] : []));
-  if (shown.length > 0) return shown;
+  if (shown.length > 0 && front !== "") return shown;
   const detail = question.approval?.detail.trim();
   const body = [
     question.full === question.question ? "" : question.full,

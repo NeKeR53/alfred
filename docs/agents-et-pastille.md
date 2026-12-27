@@ -3644,7 +3644,7 @@ me l’ouvre en grand alors que je ne veux pas. »
 - **La grande vue ne s’ouvre sans geste que dans un cas** (AP-150) : il vient de demander à voir ce contenu. Sinon
   `ask_user --show` rend `announced: true`, `opened: false` : l’agent sait qu’il ne doit pas dire que c’est ouvert. Aucune
   erreur, aucun refus. `openNow` reste accepté, sans effet.
-- **Trois gestes l’ouvrent** : l’élément prévu de la carte (l’icône « Ouvrir au centre de l’écran » de la carte (AP-155), la ligne d’un contenu), le
+- **Trois gestes l’ouvrent** : son lien dans la carte (AP-163), l’icône qui agrandit la carte (AP-155), le
   clavier sur cet élément, ou la voix devant l’annonce (« montre », « ouvre »).
 - **Un clic sur le corps de la carte n’ouvre rien**, ni en grand, ni l’application (AP-155). Sur une demande, l’objet et la bulle ne se cliquent plus (D-871 de socle-ui).
 - **Une réunion montrée par un agent** (`meeting_show --where center`) s’annonce aussi : une nouvelle `meeting:<id>`, que
@@ -3783,8 +3783,8 @@ Remplace la bulle d’AP-103, « Plus tard » d’AP-104, l’anneau plein de l�
   - « A », « option A », « la première », 1 et la touche A prennent le même choix, à la voix (`questions::interpret`, cinq
     langues) comme au clavier. « Il a raison » n’est pas un choix. Pendant une saisie, la touche écrit sa lettre.
   - L’agent reçoit le texte du choix, jamais la lettre. `ask_user` lui demande des libellés de 4 mots au plus, le détail à part.
-- **Au centre, un seul moyen** : la petite icône « Ouvrir au centre de l’écran », à côté de la croix (AP-155). Elle paraît quand le
-  centre montre plus que la carte. Un fichier s’y ouvre seulement si `viewer::shown_as` connaît son format. Un agent donne un
+- **Au centre, un seul moyen** : la petite icône « Ouvrir au centre de l’écran », à côté de la croix (AP-155). Elle paraît quand la
+  carte plie un de ses textes ; un contenu a son lien (AP-163). Un fichier s’y ouvre seulement si `viewer::shown_as` connaît son format. Un agent donne un
   fichier avec `show.file`, ou `--show devis.pdf`.
 - **Un clic sur le corps d’une carte n’ouvre rien.** Ni l’application ni la grande vue ne s’ouvrent seules.
 - **Fermer une question la range** (AP-150). Écartée depuis la liste, elle ne revient pas : l’agent reçoit « fermée sans
@@ -4177,6 +4177,8 @@ information. Aucun chemin ne retirait la question, et aucun outil ne le permetta
 107. AP-156 : tout au centre dans une seule fenêtre.
 108. AP-157 : une information part après 30 secondes au plus.
 109. AP-158 : une question répondue quitte le Mac.
+110. AP-160 : un seul rangement des agents, au choix.
+111. AP-163 : un contenu à voir est un lien dans le texte.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -4186,6 +4188,36 @@ La pastille et le calque flouté passent d’abord par socle-ui (`/design propos
 - Le raccourci global peut entrer en conflit avec une autre app (Handy, Raycast) : il est réglable.
 - L’aiguilleur (AP-91) route peu au début : il lui faut 54 exemples pour 8 choix, puis une calibration sûre. Sur
   processeur seul, une lecture prend environ 320 ms ; le délai est de 900 ms (AP-120).
+
+### AP-160. Les agents près de l’heure : un seul rangement, au choix
+
+Demande du 2026-12-27 : « j’ai deux affichages différents », puis « J’ai demandé à ce que ce soit un settings. »
+
+**Cause.** Deux règles se croisaient. D-732 mettait les agents en arcs quand la ligne ne tenait pas dans la barre (dix agents
+demandent 320 px, il en reste 237 à côté de l’encoche). D-878 les mettait sur une ligne dès qu’une pop-up était ouverte.
+
+- **Réglages › Apparence › Agents près de l’heure** : « En ligne » (par défaut) ou « En demi-cercle ». Le choix vaut avec ou
+  sans pop-up. Il se voit tout de suite, sans redémarrer (`appearance.agentsLayout`, événement `storage` de `alfred.appearance`).
+- **En ligne** : sans place dans la barre, la ligne est juste dessous. La place de « 1 à voir » est gardée : une pop-up arrive ou
+  part, aucun agent ne bouge.
+- **En demi-cercle** : la pop-up se pose après le dernier arc. Les agents restent en arcs.
+- **Windows** : dans la barre des tâches (AP-126), les agents sont toujours en ligne, et le réglage le dit. Près de l’heure, ou sur
+  un écran sans barre, le réglage vaut aussi.
+- Dans la carte, le sujet et la demande se lisent en entier. Dessin : socle-ui 9.22.0 (D-898, D-899).
+
+### AP-163. Un contenu à voir est un lien dans le texte
+
+Demande du 2026-12-27 : « au lieu d’agrandir, parce que là on n’agrandit pas, c’est qu’on t’ouvre la maquette. Donc que ce soit
+plutôt un lien dans le texte ». Remplace la ligne « 2 images » d’AP-155.
+
+- **« Voici la maquette. »** : « maquette » est le lien, il ouvre ce contenu au centre. Le mot suit le genre : maquette, image,
+  document, mail, contenu. Une image est une maquette si l’agent la nomme ainsi (`show.mockup`, ou le mot dans la question).
+- **Plusieurs contenus** : « Voici les maquettes : A · Encadré, B · … », un lien par nom. Des mails, des textes ou des contenus
+  décrits gardent leurs lignes, et le titre de chacune est le lien. Des fichiers déjà nommés sur la carte ont un seul lien.
+- **L’icône « Ouvrir au centre de l’écran »** agrandit la carte elle-même : elle paraît seulement si la carte plie un de ses
+  textes, et le centre montre alors ce texte (`pill.show` avec `item` vide), même quand la question a des contenus.
+- La touche V ouvre l’icône si elle est là, sinon le premier lien. Tab et Entrée marchent sur chaque lien.
+- La carte se ferme derrière le contenu, et la question attend toujours (AP-162).
 
 ### AP-129. Alfred raconte ce qu’il montre
 

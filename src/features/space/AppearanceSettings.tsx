@@ -4,7 +4,7 @@
  * l’utilisateur se créent, se reçoivent, s’envoient et se suppriment dans l’éditeur de thème. L’accent est celui de
  * l’espace ouvert, et passe avant celui du thème ; le reste vaut pour toute l’app (`shell/appearance.ts`).
  */
-import { MonitorCog, Moon, Pencil, Rows3, Rows4, Sun } from "lucide-react";
+import { Ellipsis, MonitorCog, Moon, Pencil, Rainbow, Rows3, Rows4, Sun } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useRef, useState } from "react";
 import {
   Alert,
@@ -35,6 +35,7 @@ import { SECTION_COLORS, type SectionColor } from "../../lib/types";
 import { accentColor } from "../../runtime/accent";
 import { BASE_THEME, useAppearanceStore } from "../../shell/appearance";
 import { notify } from "../../shell/notifications";
+import { soclePlatform } from "../../shell/socle";
 import { useShell } from "../../shell/store";
 
 // L’éditeur de thème n’est chargé qu’à l’ouverture de sa fenêtre (AGENTS.md, « Montage »).
@@ -230,7 +231,7 @@ const SAMPLE = [
   { id: "3", title: "Nora Petit", amount: 27_300 },
 ];
 
-/** Rubrique « Apparence » : mode, thème, accent, taille du texte, lignes, langue. */
+/** Rubrique « Apparence » : mode, thème, accent, taille du texte, lignes, agents près de l’heure, langue. */
 export function useAppearanceSections(): SettingsSection[] {
   const t = useT();
   const appearance = useAppearance();
@@ -239,6 +240,8 @@ export function useAppearanceSections(): SettingsSection[] {
   const setLocale = useAppearanceStore((state) => state.setLocale);
   const textScale = useAppearanceStore((state) => state.textScale);
   const setTextScale = useAppearanceStore((state) => state.setTextScale);
+  const agentsLayout = useAppearanceStore((state) => state.agentsLayout);
+  const setAgentsLayout = useAppearanceStore((state) => state.setAgentsLayout);
   const themeName = useAppearanceStore((state) => state.themeName);
   const active = useAppearanceStore((state) => state.theme);
   const setThemeName = useAppearanceStore((state) => state.setThemeName);
@@ -409,6 +412,25 @@ export function useAppearanceSections(): SettingsSection[] {
           }))}
         />
       ),
+    },
+    {
+      id: "agents-layout",
+      settings: [
+        {
+          id: "agents-near-clock",
+          type: "choice",
+          label: t.appearance.agentsLayout,
+          // Chez lui dans la barre des tâches (AP-126), les agents sont toujours en ligne.
+          ...(soclePlatform() === "windows" ? { description: t.appearance.agentsLayoutTaskbar } : {}),
+          display: "segments",
+          value: agentsLayout,
+          options: [
+            { id: "line", label: t.appearance.agentsLine, icon: <Ellipsis size={16} aria-hidden="true" /> },
+            { id: "arc", label: t.appearance.agentsArc, icon: <Rainbow size={16} aria-hidden="true" /> },
+          ],
+          onChange: (id: string) => setAgentsLayout(id === "arc" ? "arc" : "line"),
+        },
+      ],
     },
     {
       id: "locale",

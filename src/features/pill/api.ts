@@ -43,6 +43,8 @@ export interface PillShow {
   base?: string;
   /** Image à juger, par son chemin complet : une maquette, une capture (AP-57). */
   image?: string;
+  /** Titre de la maquette que montre l’image. */
+  mockup?: string;
   /** Fichier montré tel quel ; la fenêtre ne lit jamais ce chemin elle-même. */
   file?: PillFile;
   marks?: { text: string; source?: string }[];
@@ -306,9 +308,9 @@ export const answerText = (question: string, text: string, item?: string) =>
   invoke<PillView>("pill.answer", { question, text, ...(item ? { item } : {}) });
 /** L’accord pour l’action d’un contenu, donné dans sa carte (AP-104). */
 export const approveItem = (question: string, item: string) => invoke<PillView>("pill.approve", { question, item });
-/** Sans élément : le cœur met devant celui qui se lit d’abord. */
+/** Sans élément : le cœur met devant celui qui se lit d’abord. Vide : le texte de la question, en entier (AP-163). */
 export const showItem = (question: string, item?: string) =>
-  invoke<PillView>("pill.show", { question, ...(item ? { item } : {}) });
+  invoke<PillView>("pill.show", { question, ...(item === undefined ? {} : { item }) });
 /** Ferme les contenus montrés au centre ; une question qui attend encore garde sa carte. */
 export const closePreview = () => invoke<PillView>("pill.preview", { action: "close" });
 /** Montre une réunion en grand ; Échap la ferme, l’enregistrement continue. */

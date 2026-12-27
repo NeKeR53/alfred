@@ -58,9 +58,9 @@ function isAgentCard(id: string): boolean {
   return stack?.agent !== undefined && (stack.agent === id || Boolean(putAway?.some((one) => one.id === id)));
 }
 
-/** Le contenu d’une carte, au centre : jamais la grande fenêtre (AP-149, AP-155). */
+/** La carte, en plus grand, au centre : jamais la grande fenêtre (AP-149, AP-155). Ses contenus ont leur lien (AP-163). */
 function see(notice: PillNotice) {
-  if (notice.card === "question") return run(showItem(notice.question.id));
+  if (notice.card === "question") return run(showItem(notice.question.id, ""));
   if (notice.content) return run(openAnnounced(notice.content));
   // Une réunion est nommée par sa conversation, et le cœur la montre en grand. Sinon, le texte de la carte, entier.
   run(notice.conversation.startsWith("meeting:") ? openConversation(notice.conversation) : openNews(noticeId(notice)));
@@ -174,6 +174,13 @@ export const shutCard = (id: string) => {
   const chosen = usePill.getState().view.stack?.agent;
   run(chosen && isAgentCard(id) ? chooseAgent(chosen) : closeCard(id));
 };
+
+/** Un lien du texte (AP-163) : ce contenu s’ouvre au centre, et la carte se ferme derrière lui (AP-162). */
+export function seeContent(id: string, item: string) {
+  const notice = noticeOf(id);
+  if (notice?.card === "question") run(showItem(id, item));
+  else if (notice?.content) run(openAnnounced(notice.content, undefined, item));
+}
 
 /** L’icône d’ouverture d’une carte, ou la touche V. */
 export const openCard = (id: string) => answerCard(id, ANSWER.see);

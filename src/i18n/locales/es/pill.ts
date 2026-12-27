@@ -72,12 +72,23 @@ export const pill = {
     allowed: "Autorizado",
     denied: "Rechazado",
     rests: "Nada en curso",
-    /** Ce qu’il y a à voir au centre (AP-155) : « 2 images ». */
+    /** Un contenu à voir (AP-163) : le mot entre crochets est le lien qui l’ouvre au centre. */
     toSee: {
-      images: (n: number) => `${n} ${n > 1 ? "imágenes" : "imagen"}`,
-      files: (n: number) => `${n} ${n > 1 ? "archivos" : "archivo"}`,
-      mails: (n: number) => `${n} ${n > 1 ? "correos" : "correo"}`,
-      items: (n: number) => `${n} ${n > 1 ? "contenidos" : "contenido"}`,
+      one: {
+        mockup: "Aquí está la [maqueta].",
+        image: "Aquí está la [imagen].",
+        document: "Aquí está el [documento].",
+        mail: "Aquí está el [correo].",
+        content: "Aquí está el [contenido].",
+      },
+      /** Suivi d’un lien par contenu. */
+      many: {
+        mockup: "Aquí están las maquetas:",
+        image: "Aquí están las imágenes:",
+        document: "Aquí están los documentos:",
+      },
+      /** Déjà nommés sur la carte : un seul lien. */
+      documents: "Aquí están los [documentos].",
     },
     /** Ce que fait le bouton, dit dans son info-bulle (AP-155). */
     hints: {

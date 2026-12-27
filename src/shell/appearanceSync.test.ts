@@ -13,6 +13,18 @@ const themed = (accent: string): SocleTheme => ({
   light: { accent },
 });
 
+it("les agents près de l’heure : le choix d’une fenêtre se voit dans les autres, sans redémarrer (AP-160)", async () => {
+  new FakeBackend().install();
+  const layout = () => useAppearanceStore.getState().agentsLayout;
+  expect(layout()).toBe("line");
+  const cached = JSON.parse(localStorage.getItem("alfred.appearance") ?? "{}");
+  localStorage.setItem("alfred.appearance", JSON.stringify({ ...cached, agentsLayout: "arc" }));
+  window.dispatchEvent(new StorageEvent("storage", { key: "alfred.appearance" }));
+  expect(layout()).toBe("arc");
+  await useAppearanceStore.getState().setAgentsLayout("line");
+  expect(JSON.parse(localStorage.getItem("alfred.appearance") ?? "{}").agentsLayout).toBe("line");
+});
+
 it("une autre fenêtre change les couleurs du thème actif : celle-ci les prend et garde le nouveau thème", async () => {
   const backend = new FakeBackend().install();
   const accent = () => useAppearanceStore.getState().theme?.light?.accent;

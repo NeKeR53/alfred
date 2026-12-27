@@ -10,6 +10,7 @@
 import { useEffect, useState } from "react";
 import { Companion, type CompanionArea, Tuxedo } from "socle-ui";
 import { useT } from "../../i18n";
+import { useAppearanceStore } from "../../shell/appearance";
 import { soclePlatform } from "../../shell/socle";
 import { meterOf } from "../meetings/meter";
 import { useSpaceAccent } from "./accent";
@@ -46,6 +47,7 @@ import {
   pressTool,
   replyTo,
   run,
+  seeContent,
   shutCard,
   stopWork,
 } from "./cardActions";
@@ -98,6 +100,7 @@ export function PillWindow() {
   const roster = useActivities((state) => state.roster);
   const [text, setText] = useState("");
   const accent = useSpaceAccent();
+  const agentsLayout = useAppearanceStore((state) => state.agentsLayout);
 
   useEffect(() => usePill.getState().bind(), []);
   useEffect(() => useActivities.getState().bind(), []);
@@ -168,6 +171,7 @@ export function PillWindow() {
     <Companion
       name={labels.name}
       place={place}
+      agentsLayout={agentsLayout}
       state={state}
       {...(view.recording
         ? {
@@ -202,6 +206,7 @@ export function PillWindow() {
         onCloseAll,
         onAnswer: answerCard,
         onOpen: openCard,
+        onSee: seeContent,
         onItem: pickItem,
         onCheck: checkRow,
         onReply: (card, answer, words) => replyTo(card, answer, words, team.agents),

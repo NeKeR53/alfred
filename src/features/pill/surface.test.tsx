@@ -113,11 +113,13 @@ it("un compte rendu tient en une ligne, sans bouton ; un clic ouvre sa carte, av
 it("« Lire ici » montre ce qui est annoncé, d’une nouvelle comme d’une question à lire (AP-113)", async () => {
   const user = userEvent.setup();
   render(<PillWindow />);
-  const mail = { title: "Mail de Paul", text: "Il attend une réponse.", content: "content:1" };
+  const lines = [{ id: "1", title: "Mail de Paul" }];
+  const mail = { title: "Mail de Paul", text: "Il attend une réponse.", content: "content:1", lines };
   const news = await card(mail, "Alfred. Mail de Paul");
-  // AP-155 : une seule façon d’ouvrir, l’icône en haut de la carte.
-  await user.click(within(news).getByRole("button", { name: /^Ouvrir au centre/ }));
-  expect(sent("pill.open")).toEqual([{ content: "content:1" }]);
+  // AP-163 : « Voici le mail. », et « mail » est le lien.
+  expect(news).toHaveTextContent("Voici le mail.");
+  await user.click(within(news).getByRole("button", { name: "mail" }));
+  expect(sent("pill.open")).toEqual([{ content: "content:1", item: "1" }]);
 
   const question = {
     id: "q1",
@@ -130,8 +132,8 @@ it("« Lire ici » montre ce qui est annoncé, d’une nouvelle comme d’une qu
     askedAt: 1,
   };
   await show({ kind: "closed" }, { question, ...stacked([{ card: "question", question }]) });
-  await user.click(await screen.findByRole("button", { name: /^Ouvrir au centre/ }));
-  expect(sent("pill.show")).toEqual([{ question: "q1" }]);
+  await user.click(await screen.findByRole("button", { name: "mail" }));
+  expect(sent("pill.show")).toEqual([{ question: "q1", item: "1" }]);
   expect(sent("pill.open")).toHaveLength(1);
 });
 
@@ -145,7 +147,7 @@ it("trois mails sont trois lignes, sous une seule carte", async () => {
   const news = await card({ title: "3 mails", content: "content:1", lines }, "Alfred. 3 mails");
   expect(within(news).getAllByRole("listitem")).toHaveLength(3);
   expect(within(news).getByText("Objet 2")).toBeInTheDocument();
-  expect(buttons(news)).toEqual(["Ouvrir au centre de l'écran", "Fermer"]);
+  expect(buttons(news)).toEqual(["Mail de Paul", "Mail de Léa", "Mail de Claire", "Fermer"]);
 });
 
 const file = (name: string, kind?: PillFile["kind"]): PillFile => ({
@@ -162,8 +164,8 @@ it("un document que la grande vue connaît se voit ici ; un autre s’ouvre dans
   let news = await card({ title: "Le contrat", content: "content:1", lines: [lineOf(pdf)] }, "Alfred. Le contrat");
   expect(within(news).getByText("Contrat.pdf")).toBeInTheDocument();
   expect(within(news).getByText(/^PDF · 240/)).toBeInTheDocument();
-  await user.click(within(news).getByRole("button", { name: /^Ouvrir au centre/ }));
-  expect(sent("pill.open")).toEqual([{ content: "content:1" }]);
+  await user.click(within(news).getByRole("button", { name: "document" }));
+  expect(sent("pill.open")).toEqual([{ content: "content:1", item: "0" }]);
   await user.click(within(news).getByRole("button", { name: "Copier le fichier" }));
   expect(sent("pill.copy")).toEqual([{ paths: [pdf.path], what: `news:1\n${pdf.path}` }]);
   // Copier laisse la carte, et se lit sur l’icône : le cœur le dit, puis l’efface.
@@ -180,7 +182,7 @@ it("un document que la grande vue connaît se voit ici ; un autre s’ouvre dans
     { id: "news:2", title: "Le budget", content: "content:2", lines: [lineOf(sheet)] },
     "Alfred. Le budget",
   );
-  expect(within(news).queryByRole("button", { name: /^Ouvrir au centre/ })).not.toBeInTheDocument();
+  expect(within(news).queryByRole("button", { name: "document" })).not.toBeInTheDocument();
   await user.click(within(news).getByRole("button", { name: "Ouvrir dans l’application" }));
   expect(sent("files.open")).toEqual([{ path: sheet.path }]);
   // Ouvert, il est vu : sa carte se range.
@@ -204,9 +206,9 @@ it("cinq documents ont chacun leurs gestes ; « Copier les 5 » les prend tous",
   await user.click(within(news).getByRole("button", { name: "Copier les 5" }));
   const [, second] = within(news).getAllByRole("listitem");
   await user.click(within(second as HTMLElement).getByRole("button", { name: /Montrer dans/ }));
-  // AP-155 : une ligne n’ouvre plus ; l’icône de la carte montre les cinq au centre.
-  await user.click(within(news).getByRole("button", { name: /^Ouvrir au centre/ }));
-  expect(sent("pill.open")).toEqual([{ content: "content:1" }]);
+  // AP-163 : ils sont déjà nommés sur la carte ; un seul lien les montre au centre.
+  await user.click(within(news).getByRole("button", { name: "documents" }));
+  expect(sent("pill.open")).toEqual([{ content: "content:1", item: "0" }]);
   expect(sent("pill.copy")).toEqual([{ paths: files.map(({ path }) => path), what: "news:1" }]);
   expect(sent("files.reveal")).toEqual([{ path: "/docs/b.docx" }]);
 });
@@ -226,7 +228,7 @@ it("des images se voient dans la carte ; illisibles ou lentes, elles ne la retie
     );
     const again = render(<PillWindow />);
     const news = await card(photos, "Alfred. 2 photos");
-    expect(within(news).getByRole("button", { name: /^Ouvrir au centre/ })).toBeEnabled();
+    expect(within(news).getByRole("button", { name: "Photo 2" })).toBeEnabled();
     expect(screen.queryByRole("img", { name: "Photo 1" })).not.toBeInTheDocument();
     again.unmount();
   }

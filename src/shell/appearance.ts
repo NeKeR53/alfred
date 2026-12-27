@@ -1,5 +1,5 @@
 /**
- * Thème, langue et taille du texte : des préférences de l’utilisateur, communes à tous les espaces de travail.
+ * Thème, langue, taille du texte et rangement des agents près de l’heure : des préférences de l’utilisateur, communes à tous les espaces de travail.
  * Elles sont gardées par le cœur comme le mode clair ou sombre (`settings.set`, clés `appearance.*`) ; les thèmes de
  * l’utilisateur sont des fichiers JSON du dossier `themes` des données d’Alfred (`user_themes.rs`).
  *
@@ -8,6 +8,7 @@
  * par l’événement `storage` de cette même clé.
  */
 import {
+  type CompanionAgentsLayout,
   clampTextScale,
   findSocleTheme,
   isSocleLocale,
@@ -27,6 +28,7 @@ import { notify } from "./notifications";
 const APPEARANCE_KEYS = {
   locale: "appearance.locale",
   textScale: "appearance.textScale",
+  agentsLayout: "appearance.agentsLayout",
   theme: "appearance.socleTheme",
 } as const;
 
@@ -46,6 +48,8 @@ export interface UserTheme {
 interface Cached {
   locale: SocleLocale;
   textScale: number;
+  /** Les agents près de l’heure : sur une ligne, ou en demi-cercle autour de l’icône (AP-160). */
+  agentsLayout: CompanionAgentsLayout;
   themeName: string;
   /** Thème actif complet (aucun pour le rendu de base), pour l’afficher avant que les thèmes de l’utilisateur soient lus. */
   theme?: SocleTheme;
@@ -61,11 +65,14 @@ interface AppearanceState extends Cached {
   reloadThemes: () => Promise<void>;
   setLocale: (locale: SocleLocale) => Promise<void>;
   setTextScale: (scale: number) => Promise<void>;
+  setAgentsLayout: (layout: CompanionAgentsLayout) => Promise<void>;
   setThemeName: (name: string) => Promise<void>;
   /** Enregistre un thème de l’utilisateur (crée ou remplace son fichier) ; rejette en cas de refus. */
   saveTheme: (theme: SocleTheme) => Promise<void>;
   deleteTheme: (name: string) => Promise<void>;
 }
+
+const isAgentsLayout = (value: unknown): value is CompanionAgentsLayout => value === "line" || value === "arc";
 
 function readCache(): Partial<Cached> {
   try {
@@ -76,6 +83,7 @@ function readCache(): Partial<Cached> {
     return {
       locale: isSocleLocale(value.locale) ? value.locale : undefined,
       textScale: typeof value.textScale === "number" ? clampTextScale(value.textScale) : undefined,
+      agentsLayout: isAgentsLayout(value.agentsLayout) ? value.agentsLayout : undefined,
       themeName: typeof value.themeName === "string" ? value.themeName : undefined,
       theme,
     };
@@ -87,8 +95,8 @@ function readCache(): Partial<Cached> {
 
 function writeCache(state: Cached) {
   try {
-    const { locale, textScale, themeName, theme } = state;
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ locale, textScale, themeName, theme }));
+    const { locale, textScale, agentsLayout, themeName, theme } = state;
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ locale, textScale, agentsLayout, themeName, theme }));
   } catch (error) {
     console.warn("Dernière apparence connue non gardée :", error);
   }
@@ -116,6 +124,7 @@ const cached = readCache();
 const initial: Cached = {
   locale: cached.locale ?? "fr",
   textScale: cached.textScale ?? 1,
+  agentsLayout: cached.agentsLayout ?? "line",
   themeName: cached.themeName ?? BASE_THEME,
 };
 initial.theme = activeTheme({ ...initial, theme: cached.theme });
@@ -144,7 +153,7 @@ export const useAppearanceStore = create<AppearanceState>((set, get) => {
     themesFolder: null,
 
     async load() {
-      const started = { locale: get().locale, textScale: get().textScale, themeName: get().themeName };
+      const started = get();
       const themes = get().reloadThemes();
       try {
         const values = await invoke<Record<string, unknown>>("settings.getMany", {
@@ -157,6 +166,9 @@ export const useAppearanceStore = create<AppearanceState>((set, get) => {
         const scale = values[APPEARANCE_KEYS.textScale];
         if (get().textScale === started.textScale)
           changed.textScale = typeof scale === "number" ? clampTextScale(scale) : 1;
+        const layout = values[APPEARANCE_KEYS.agentsLayout];
+        if (get().agentsLayout === started.agentsLayout)
+          changed.agentsLayout = isAgentsLayout(layout) ? layout : "line";
         const name = values[APPEARANCE_KEYS.theme];
         if (get().themeName === started.themeName)
           changed.themeName = typeof name === "string" && name ? name : BASE_THEME;
@@ -192,6 +204,11 @@ export const useAppearanceStore = create<AppearanceState>((set, get) => {
       const textScale = clampTextScale(scale);
       apply({ textScale });
       await keep(APPEARANCE_KEYS.textScale, textScale, messages().appearance.notSaved);
+    },
+
+    async setAgentsLayout(agentsLayout) {
+      apply({ agentsLayout });
+      await keep(APPEARANCE_KEYS.agentsLayout, agentsLayout, messages().appearance.notSaved);
     },
 
     async setThemeName(themeName) {
@@ -235,6 +252,7 @@ if (typeof window !== "undefined") {
     const changed: Partial<Cached> = {};
     if (next.locale && next.locale !== state.locale) changed.locale = next.locale;
     if (next.textScale !== undefined && next.textScale !== state.textScale) changed.textScale = next.textScale;
+    if (next.agentsLayout && next.agentsLayout !== state.agentsLayout) changed.agentsLayout = next.agentsLayout;
     // Un thème modifié garde son nom : ses couleurs se comparent aussi, dans un ordre fixe.
     const edited = next.theme && state.theme && serializeTheme(next.theme) !== serializeTheme(state.theme);
     if (next.themeName && (next.themeName !== state.themeName || edited)) {

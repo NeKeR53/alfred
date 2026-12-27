@@ -150,3 +150,12 @@ it("le dossier des thèmes illisible se dit, avec « Réessayer » ; les thèmes
   expect(screen.getByRole("button", { name: "Réessayer" })).toBeVisible();
   expect(group("Thème").getAllByRole("radio")).toHaveLength(SOCLE_THEMES.length);
 });
+
+it("les agents près de l’heure : en ligne par défaut, en demi-cercle d’un clic (AP-160)", async () => {
+  const user = userEvent.setup();
+  render();
+  expect(group("Agents près de l’heure").getByRole("radio", { name: "En ligne" })).toBeChecked();
+  await user.click(group("Agents près de l’heure").getByRole("radio", { name: "En demi-cercle" }));
+  expect(useAppearanceStore.getState().agentsLayout).toBe("arc");
+  expect(calls.at(-1)).toEqual({ command: "settings.set", args: { key: "appearance.agentsLayout", value: "arc" } });
+});

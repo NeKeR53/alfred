@@ -1,8 +1,8 @@
 /**
  * Les cartes de la pile (AP-130) : une question, une nouvelle ou un agent, dans la même forme (`CompanionCard`). Un seul
  * choix est en avant ; chaque bouton et icône dit ce qu’il fait dans son info-bulle. La carte est un résumé court : un clic
- * sur le corps n’ouvre rien. Une seule façon d’ouvrir au centre : l’icône en haut à droite (`canOpen`), seulement quand le
- * centre a plus à montrer (AP-155). Leurs gestes sont dans `cardActions.ts`.
+ * sur le corps n’ouvre rien. L’icône en haut à droite (`canOpen`) ne paraît que si la carte plie un texte (AP-155). Leurs gestes sont dans `cardActions.ts`.
+ * Un contenu à voir est un lien dans le texte (« Voici la maquette. », AP-163) ; l’icône agrandit la carte elle-même.
  *
  * Chemin de chargement : une carte s’affiche avec ce que le cœur a déjà dit. Une image arrive après, sans la retenir.
  */
@@ -231,26 +231,78 @@ function askedLines(question: PillQuestion, { labels }: Drawn): CompanionItem[] 
  */
 const areButtons = ({ choices }: PillQuestion) => choices.every(({ description }) => !description);
 
-/** Lignes qu’une carte de la pile montre ; au-delà, elle les compte (socle-ui, Companion). */
-const CARD_LINES = 3;
+type ToSee = NonNullable<CompanionCard["toSee"]>;
+type SeenKind = keyof Labels["cards"]["toSee"]["one"];
+/** Un contenu à voir : son identifiant, et le nom que prend son lien parmi d’autres. */
+interface Seen {
+  id: string;
+  title: string;
+}
+
+/** « Voici la [maquette]. » : le mot entre crochets devient le lien. */
+function linked(phrase: string, id: string): ToSee {
+  const [before = "", label = "", after = ""] = phrase.split(/[[\]]/);
+  return [before, { id, label }, after];
+}
+
+/** « Voici les maquettes : A, B, C. », un lien par nom. */
+const listed = (phrase: string, seen: readonly Seen[]): ToSee => [
+  `${phrase} `,
+  ...seen.flatMap(({ id, title }, at) => [...(at > 0 ? [", "] : []), { id, label: title }]),
+  ".",
+];
+
+/** Une image que l’agent appelle une maquette, dans l’une des cinq langues. */
+const MOCKUP = /maquette|mock-?up|wireframe|entwurf|entwürfe|maqueta|bozzett/i;
+
+const MAIL = /\b(e-?mails?|mails?|courriels?|correos?)\b/i;
+
+/** Le mot d’un contenu : maquette, image, document, mail (AP-163). */
+function kindOf(
+  show: { image?: string; file?: PillFile; mockup?: string },
+  about: readonly (string | undefined)[],
+  isMail = false,
+): SeenKind {
+  const isImage = Boolean(show.image) || show.file?.kind === "image";
+  if (show.mockup) return "mockup";
+  if ((isImage || show.file?.kind === "html") && about.some((text) => text && MOCKUP.test(text))) return "mockup";
+  return isImage ? "image" : show.file ? "document" : isMail ? "mail" : "content";
+}
+
+/** Des contenus de même genre, nommés : images, maquettes ou documents. Le reste a ses lignes. */
+function seenTogether(seen: readonly Seen[], kinds: readonly SeenKind[], { labels }: Drawn): ToSee | undefined {
+  const { one, many } = labels.cards.toSee;
+  const [first] = seen;
+  const [kind] = kinds;
+  if (!first || !kind || !kinds.every((other) => other === kind)) return undefined;
+  if (seen.length === 1) return linked(one[kind], first.id);
+  return kind === "mail" || kind === "content" ? undefined : listed(many[kind], seen);
+}
 
 /**
- * Ce qu’il y a à voir au centre, en quelques mots, quand la carte n’en montre rien (AP-155) : une image, un fichier sans
- * texte, un contenu au-delà des lignes affichées. Une ligne ou le début du texte qui le montre suffit.
+ * Les contenus d’une question, dits dans le texte de la carte, chacun par son lien (AP-163). Des mails, des textes ou des
+ * contenus décrits gardent leurs lignes : leur titre est alors le lien.
  */
-function toSeeOf(question: PillQuestion, { labels }: Drawn): string | undefined {
+function seenIn(question: PillQuestion, drawn: Drawn): { toSee?: ToSee; items?: CompanionItem[] } {
   const { items, sheet } = question;
-  const shown = items.flatMap(({ show }) => (show ? [show] : []));
-  const proposal = proposalOf(question);
   const isPicked = items.some((item) => !item.show);
-  const isUnseen = proposal
-    ? Boolean(proposal.show.image) || !proposal.show.body.trim()
-    : items.some(({ show }, at) => show && (show.image || (!isPicked && at >= CARD_LINES)));
-  if (shown.length === 0 || !isUnseen) return undefined;
-  const { toSee } = labels.cards;
-  if (shown.every((show) => show.image)) return toSee.images(shown.length);
-  if (shown.every((show) => show.file)) return toSee.files(shown.length);
-  return sheet?.kind === "send" ? toSee.mails(shown.length) : toSee.items(shown.length);
+  if (items.length === 0 || isPicked) return {};
+  const kinds = items.map(({ title, show }) =>
+    kindOf(
+      show ?? {},
+      [title, show?.label, question.question, question.subject],
+      sheet?.kind === "send" || MAIL.test(title),
+    ),
+  );
+  const isAlone = items.length === 1;
+  const isPlain = isAlone ? kinds[0] !== "content" : items.every(({ detail, status }) => !detail && !status);
+  const toSee = isPlain || proposalOf(question) ? seenTogether(items, kinds, drawn) : undefined;
+  if (toSee)
+    return {
+      toSee,
+      items: isAlone && kinds[0] !== "image" && kinds[0] !== "mockup" ? askedLines(question, drawn) : [],
+    };
+  return { items: askedLines(question, drawn).map((line) => ({ ...line, isLink: true })) };
 }
 
 function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
@@ -259,8 +311,8 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
   const { hints } = cards;
   const { subject, request, note, problem } = question;
   const action = subject ? undefined : (question.context ?? actionIn(question.conversation, question.agent, drawn));
-  const toSee = toSeeOf(question, drawn);
-  // Un contenu à juger : il s’ouvre au centre, et la réponse libre est une note sur lui.
+  const { toSee, items: seenLines } = seenIn(question, drawn);
+  // Un contenu à juger : il s’ouvre au centre par son lien, et la réponse libre est une note sur lui.
   const isJudged = question.items.some((item) => item.show);
   const base = {
     id: question.id,
@@ -269,8 +321,7 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
     ...(subject ? { subject, line: question.question } : {}),
     ...(request ? { request } : {}),
     ...(problem ? { problem } : {}),
-    // Sans contenu, l’icône d’ouverture paraît d’elle-même dès qu’un texte est plié (socle-ui).
-    ...(isJudged ? { canOpen: true } : {}),
+    // L’icône agrandit la carte elle-même : elle paraît dès qu’un de ses textes est plié (socle-ui, AP-163).
     ...(toSee ? { toSee } : {}),
     time: agedFrom(question.askedAt, cards.now),
     title: question.question,
@@ -313,6 +364,8 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
     return {
       ...base,
       ...noteField,
+      // Ce que la carte plie est le contenu : son lien l’ouvre.
+      canOpen: false,
       ...(lines.length > 0 ? { items: lines } : {}),
       ...(show.image ? {} : isHtml(show.body) ? { text: excerptOf(show) } : written(show.body)),
       answers: [
@@ -353,10 +406,8 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
         reply,
       ],
     };
-  // Un seul contenu à juger, une image : « 1 image » le dit, sans ligne.
-  const isOne = question.items.length === 1 && Boolean(question.items[0]?.show?.image);
-  const lines = isOne ? [] : askedLines(question, drawn);
-  // Une ligne ne se clique que si la prendre est une réponse : un contenu s’ouvre par l’icône.
+  const lines = seenLines ?? askedLines(question, drawn);
+  // Une ligne ne se clique que si la prendre est une réponse : un contenu s’ouvre par son lien.
   const isPicked = question.items.length === 0 || question.items.some((item) => !item.show);
   return {
     ...base,
@@ -381,18 +432,20 @@ function contentsCard(report: PillReport, lines: readonly PillLine[], drawn: Dra
     const main = first.kind ? null : ANSWER.open;
     return {
       files: [companionFile(report.id, first, main, drawn)],
-      // Un fichier que le centre ne sait pas montrer : pas d’icône d’ouverture.
-      canOpen: Boolean(first.kind),
+      canOpen: false,
+      // Un fichier que le centre ne sait pas montrer n’a pas de lien.
       ...(first.kind
-        ? {}
+        ? { toSee: linked(cards.toSee.one.document, lines[0]?.id ?? "") }
         : { answers: [{ id: ANSWER.open, label: cards.openFile, hint: cards.hints.openFile, isPrimary: true }] }),
     };
   }
-  if (files.length === lines.length)
+  if (files.length === lines.length) {
+    const shown = lines.find(({ file }) => file?.kind);
     return {
       files: files.map((file) => companionFile(report.id, file, null, drawn)),
       // Un document, un tableur et une vidéo se parcourent ensemble au centre.
-      ...(files.some(({ kind }) => kind) ? { canOpen: true } : {}),
+      ...(shown ? { toSee: linked(cards.toSee.documents, shown.id) } : {}),
+      canOpen: false,
       answers: [
         {
           id: ANSWER.copyAll,
@@ -402,19 +455,25 @@ function contentsCard(report: PillReport, lines: readonly PillLine[], drawn: Dra
         },
       ],
     };
+  }
   const images = lines.flatMap(({ image }) => (image ? [image] : []));
   if (images.length === lines.length)
     return {
       images: lines.flatMap(({ image, title }) => (image ? pictureOf(image, title, drawn) : [])),
-      canOpen: true,
+      toSee: seenTogether(
+        lines,
+        lines.map((line) => kindOf(line, [line.title, report.title, report.subject, report.text])),
+        drawn,
+      ),
+      canOpen: false,
       tools:
         images.length === 1
           ? fileTools(report.id, null, drawn)
           : [copyTool(report.id, cards.copyAll(images.length), drawn)],
     };
   return {
-    items: lines.map(({ id, title, detail }) => ({ id, title, ...(detail ? { detail } : {}) })),
-    canOpen: true,
+    items: lines.map(({ id, title, detail }) => ({ id, title, isLink: true, ...(detail ? { detail } : {}) })),
+    canOpen: false,
   };
 }
 
@@ -483,8 +542,17 @@ function newsCard(report: PillReport & { lines?: PillLine[] }, drawn: Drawn): Co
         : {}),
       tools: [copyTool(report.id, cards.copyError, drawn), ...(isTalk(conversation) ? [talkTool(p)] : [])],
     };
-  if (lines.length > 0) return { ...base, ...contentsCard(report, lines, drawn) };
   const said = { ...base, ...(isAllSaid || !text.trim() ? {} : preview) };
+  const [only] = lines;
+  // Un mail ou un texte à part : la carte garde sa phrase, et le mot en est le lien.
+  if (only && lines.length === 1 && !only.image && !only.file)
+    return {
+      ...said,
+      canOpen: false,
+      toSee: linked(cards.toSee.one[MAIL.test(`${only.title} ${told}`) ? "mail" : "content"], only.id),
+      ...(report.asks ? { answers: [reply] } : {}),
+    };
+  if (lines.length > 0) return { ...base, ...contentsCard(report, lines, drawn) };
   if (report.content || conversation.startsWith(MEETING))
     return { ...said, ...(report.asks ? { answers: [reply] } : {}) };
   if (conversation.startsWith(PAGE))
