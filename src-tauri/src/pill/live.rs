@@ -31,6 +31,9 @@ use crate::meetings::diarize::cluster::cosine;
 use crate::state::AppState;
 use crate::voice::vad::Endpointing;
 
+#[cfg(test)]
+pub(super) use super::heard_over::over_tale as over_of;
+
 /// Réglages gardés dans la base d’Alfred.
 pub const SETTING: &str = "pill.live";
 /// Dans le réglage gardé : l’utilisateur a choisi lui-même le délai d’arrêt.
@@ -164,6 +167,10 @@ pub trait World: Send + Sync + 'static {
     /// Note sur la phrase ce qu’Alfred en a fait, pour la page des réunions.
     fn mark(&self, start_ms: u64, state: &str);
     fn finish(&self);
+    /// Une phrase entendue devant un récit (AP-171) : `true` si elle y est traitée, ou écartée comme son écho.
+    fn over_tale(&self, _sentence: &Sentence) -> bool {
+        false
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -338,6 +345,10 @@ impl<W: World> Conversation<W> {
     pub fn heard(&self, sentence: Sentence) {
         if is_end_phrase(&sentence.text) {
             return self.world.finish();
+        }
+        if self.world.over_tale(&sentence) {
+            self.inner().heard_at = Some(Instant::now());
+            return;
         }
         let mut inner = self.inner();
         let now = Instant::now();
@@ -769,6 +780,10 @@ impl World for Alfred {
 
     fn finish(&self) {
         stop();
+    }
+
+    fn over_tale(&self, sentence: &Sentence) -> bool {
+        super::heard_over::live(&self.state, self.meeting(), sentence)
     }
 }
 

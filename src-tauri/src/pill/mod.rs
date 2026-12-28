@@ -36,6 +36,7 @@ mod face;
 pub mod files;
 pub(crate) mod followup;
 mod gestures;
+pub(crate) mod heard_over;
 pub mod hearing;
 mod home;
 pub mod home_life;

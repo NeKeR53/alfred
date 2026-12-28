@@ -354,11 +354,13 @@ pub struct Speaker {
     pub replay: bool,
     /// La voix demandée pour cette phrase (`library`) ; absente : la principale.
     pub voice: Option<String>,
+    /// Il a demandé à l’entendre : un récit se dit même pendant une réunion (AP-171).
+    pub aloud: bool,
 }
 
 impl Default for Speaker {
     fn default() -> Self {
-        Self { agent: crate::agent_roster::ALFRED.to_string(), source: None, reply: None, written: false, shown: None, since: 0, replay: false, voice: None }
+        Self { agent: crate::agent_roster::ALFRED.to_string(), source: None, reply: None, written: false, shown: None, since: 0, replay: false, voice: None, aloud: false }
     }
 }
 
@@ -620,8 +622,10 @@ pub enum Told {
 pub async fn tell(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, started: tokio::sync::oneshot::Sender<()>) -> Told {
     let _turn = TURN.lock().await;
     let speaks = crate::blocking::run(|| super::load_config(state)).is_ok_and(|config| config.enabled && config.read_replies);
-    let busy = super::owner().is_some() || crate::pill::meeting::active() || crate::pill::live::active();
-    if !speaks || busy || silenced(true).await {
+    // La conversation continue s’enregistre aussi : elle n’est pas une réunion, et le récit s’y dit (AP-171).
+    let meets = || crate::pill::meeting::active() || crate::meetings::alfred::recording() && !crate::pill::live::active();
+    let busy = super::owner().is_some() || !speaker.aloud && meets();
+    if !speaks || busy || !speaker.aloud && silenced(true).await {
         return Told::Silent;
     }
     SPEAKING.store(true, Ordering::Relaxed);
@@ -737,6 +741,8 @@ async fn check_muted(state: &Arc<AppState>) {
 /// Dit la phrase de la conversation vocale continue (AP-12) : la voix active suffit, la conversation a été lancée pour
 /// être dite. Rend `false` si un appel ou un autre son l’a fait taire (AP-72) : la phrase est alors à montrer.
 pub async fn say_in_conversation(state: &Arc<AppState>, phrase: &str, started: tokio::sync::oneshot::Sender<()>) -> AppResult<bool> {
+    // Après la phrase d’un récit, jamais par-dessus.
+    let _turn = TURN.lock().await;
     if silenced(true).await {
         return Ok(false);
     }
