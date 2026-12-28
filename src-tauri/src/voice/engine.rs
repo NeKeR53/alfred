@@ -163,21 +163,21 @@ impl VoiceEngine {
     /// Ouvre le micro, après avoir coupé la parole en cours. Sans effet si l'écoute est
     /// déjà ouverte.
     pub async fn press(&self) -> Result<(), VoiceError> {
-        self.open(true).await
+        self.open(super::audio::SAMPLE_RATE, true).await
     }
 
-    /// Ouvre le micro sans rien transcrire au fil de l’eau : un enregistrement de voix.
-    pub async fn record(&self) -> Result<(), VoiceError> {
-        self.open(false).await
+    /// Ouvre le micro sans rien transcrire au fil de l’eau : un enregistrement de voix, à `rate`.
+    pub async fn record(&self, rate: u32) -> Result<(), VoiceError> {
+        self.open(rate, false).await
     }
 
-    async fn open(&self, transcribed: bool) -> Result<(), VoiceError> {
+    async fn open(&self, rate: u32, transcribed: bool) -> Result<(), VoiceError> {
         self.speech.stop();
         let mut listening = self.listening.lock().await;
         if listening.is_some() {
             return Ok(());
         }
-        let sink = CaptureSink::new(self.events.clone());
+        let sink = CaptureSink::at(self.events.clone(), rate);
         let source = Arc::clone(&self.source);
         let source_sink = sink.clone();
         // Ouvrir un périphérique audio peut prendre quelques dizaines de ms.
@@ -185,11 +185,12 @@ impl VoiceEngine {
             .await
             .map_err(|_| VoiceError::Closed)??;
         let turn = Arc::new(Turn::new(self.events.clone()));
-        let partials = if transcribed {
-            tokio::spawn(stt::run_partials(Arc::clone(&self.transcriber), sink.clone(), Arc::clone(&turn), self.partial_interval))
-        } else {
-            tokio::spawn(async {})
-        };
+        let heard = stt::run_partials(Arc::clone(&self.transcriber), sink.clone(), Arc::clone(&turn), self.partial_interval);
+        let partials = tokio::spawn(async move {
+            if transcribed {
+                heard.await;
+            }
+        });
         *listening = Some(Listening {
             capture,
             sink,

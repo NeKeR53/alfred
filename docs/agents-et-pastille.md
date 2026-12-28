@@ -4742,7 +4742,7 @@ avec ma voix, présente avec ma voix telle présentation et que du coup, tu swit
 
 - **La liste** (Réglages › Voix › Alfred parle) : Alfred, les voix ajoutées, L’ordinateur, Kokoro s’il est installé. Écouter ;
   dans « … » : Voix principale, Renommer, Refaire, Supprimer. Supprimer la principale rend Alfred principal.
-- **Une voix** : `voices/<id>.wav` (mono, 24 kHz) et son texte exact. L’ancien échantillon « Une voix à vous » devient « Ma
+- **Une voix** : `voices/<id>.wav` (mono, 24 kHz, la fréquence du modèle, du micro ou du fichier jusqu’au bout) et son texte exact. L’ancien échantillon « Une voix à vous » devient « Ma
   voix », une fois ; son fichier reste où il est.
 - **Ajouter** : un nom, puis le micro (texte à lire, arrêt seul à 30 s) ou un fichier. Un son long garde son meilleur passage
   de 20 s, coupé dans un silence. Silences retirés, niveau vers −20 dBFS. Sous 5 s : refus. Le reste (court, faible, saturé,

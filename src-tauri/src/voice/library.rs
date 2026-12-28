@@ -13,7 +13,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use super::resample::{read_wav, Upsampler};
+use super::resample::read_wav;
 use super::tts::{VoiceRef, Voicing};
 use super::{config, LibraryVoice, VoiceConfig};
 use crate::error::{arg, opt_arg, AppError, AppResult};
@@ -27,7 +27,7 @@ pub const KOKORO: &str = "kokoro";
 pub const USUAL: &str = "usual";
 
 /// Échantillons par seconde d’une voix.
-const RATE: u32 = 24_000;
+pub(super) const RATE: u32 = 24_000;
 /// Sous cette durée utile, la voix est refusée ; sous la seconde, elle est un peu courte.
 const TOO_SHORT: f32 = 5.0;
 const SHORT: f32 = 10.0;
@@ -192,14 +192,6 @@ pub fn best_passage(samples: &[f32]) -> std::ops::Range<usize> {
     best.1
 }
 
-fn resampled(samples: &[f32], from: u32) -> Vec<f32> {
-    let mut upsampler = Upsampler::new(from, RATE);
-    let mut out = Vec::new();
-    upsampler.process(samples, &mut out);
-    upsampler.finish(&mut out);
-    out
-}
-
 fn write_wav(path: &Path, samples: &[f32]) -> AppResult<()> {
     let failed = |error: hound::Error| AppError::new(format!("La voix n’a pas été écrite : {error}."));
     if let Some(parent) = path.parent() {
@@ -341,7 +333,7 @@ pub fn voicing(state: &AppState, wanted: Option<&str>) -> Voicing {
     let cloned = |id: &str| {
         let voice = config.voices.iter().find(|voice| voice.id == id)?;
         let reference = file_of(state, &voice.id);
-        reference.is_file().then(|| Voicing::Clone(VoiceRef { reference, text: voice.text.clone() }))
+        reference.is_file().then(|| Voicing::Clone(VoiceRef { reference, text: voice.text.clone(), made: voice.created_at }))
     };
     let main = || {
         let qwen = config.main_voice.is_some() && super::backend_in_use(state, &config) == config::TTS_QWEN;
@@ -520,7 +512,7 @@ fn decoded(input: &Path, scratch_dir: &Path) -> AppResult<Vec<f32>> {
     if !input.is_file() {
         return Err(AppError::new(format!("Fichier introuvable : {}.", input.display())));
     }
-    // Un WAV garde son taux d’origine ; les autres formats passent par le décodeur des réunions, à 16 kHz.
+    // Un WAV garde son taux d’origine ; les autres formats passent par le décodeur des réunions.
     let small_wav = input.extension().is_some_and(|end| end.eq_ignore_ascii_case("wav"))
         && std::fs::metadata(input).is_ok_and(|meta| meta.len() < 60_000_000);
     if small_wav {
@@ -532,9 +524,9 @@ fn decoded(input: &Path, scratch_dir: &Path) -> AppResult<Vec<f32>> {
     let scratch = scratch_dir.join(format!("{DRAFT}decode-{}.wav", uuid::Uuid::new_v4().simple()));
     let mut heard = Vec::new();
     let mut full = false;
-    let done = crate::meetings::audio_file::import(input, &scratch, |samples| {
+    let done = crate::meetings::audio_file::import_at(input, &scratch, RATE, |samples| {
         heard.extend_from_slice(samples);
-        full = heard.len() >= IMPORT_AT_MOST * 2 / 3;
+        full = heard.len() >= IMPORT_AT_MOST;
         !full
     });
     crate::best_effort::remove_file(&scratch);
@@ -543,7 +535,7 @@ fn decoded(input: &Path, scratch_dir: &Path) -> AppResult<Vec<f32>> {
             return Err(unreadable(error));
         }
     }
-    Ok(resampled(&heard, super::audio::SAMPLE_RATE))
+    Ok(heard)
 }
 
 fn import(state_dir: &Path, input: &Path) -> AppResult<Value> {
@@ -600,7 +592,7 @@ async fn watch_take(state: Arc<AppState>, take: u64) {
 async fn record_end(state: &Arc<AppState>) -> AppResult<Value> {
     let heard = super::listen_end(state, OWNER).await?;
     let dir = dir(state);
-    blocking(move || keep_draft(&dir, &resampled(heard.samples(), super::audio::SAMPLE_RATE))).await
+    blocking(move || keep_draft(&dir, heard.samples())).await
 }
 
 async fn record_stop(state: &Arc<AppState>) -> AppResult<Value> {

@@ -1,4 +1,4 @@
-//! Capture micro : la source ([`AudioSource`]) pousse du 16 kHz mono dans un
+//! Capture micro : la source ([`AudioSource`]) pousse du mono (16 kHz pour la dictée) dans un
 //! [`CaptureSink`], qui accumule le tampon de l'appui et publie le niveau sonore.
 
 use crate::voice::audio::{self, Resampler, SAMPLE_RATE};
@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::broadcast;
 
-/// Fenêtre du niveau publié : 50 ms, soit 20 mises à jour par seconde pour l'orbe.
-const LEVEL_WINDOW: usize = SAMPLE_RATE as usize / 20;
+/// Niveaux publiés par seconde, pour l'orbe : un toutes les 50 ms.
+const LEVELS_PER_SECOND: usize = 20;
 /// Hors app empaquetée, sans permission micro, CoreAudio bloque l'ouverture du flux
 /// indéfiniment (vu sur macOS 27) : on rend la main avec une erreur plutôt que de geler
 /// le push-to-talk.
@@ -38,6 +38,8 @@ pub struct CaptureSink {
 }
 
 struct SinkInner {
+    /// Fréquence des échantillons reçus : 16 kHz pour la dictée.
+    rate: u32,
     samples: Mutex<Vec<f32>>,
     level: Mutex<LevelMeter>,
     events: broadcast::Sender<VoiceEvent>,
@@ -50,9 +52,16 @@ struct LevelMeter {
 }
 
 impl CaptureSink {
+    #[cfg(test)]
     pub(crate) fn new(events: broadcast::Sender<VoiceEvent>) -> Self {
+        Self::at(events, SAMPLE_RATE)
+    }
+
+    /// Une capture à une autre fréquence que celle de la dictée : une voix à imiter (AP-169).
+    pub(crate) fn at(events: broadcast::Sender<VoiceEvent>, rate: u32) -> Self {
         Self {
             inner: Arc::new(SinkInner {
+                rate,
                 samples: Mutex::new(Vec::new()),
                 level: Mutex::new(LevelMeter::default()),
                 events,
@@ -60,8 +69,9 @@ impl CaptureSink {
         }
     }
 
-    /// Ajoute des échantillons 16 kHz mono et publie le niveau toutes les 50 ms.
+    /// Ajoute des échantillons mono, à la fréquence de la capture, et publie le niveau toutes les 50 ms.
     pub fn push(&self, samples: &[f32]) {
+        let window = self.inner.rate as usize / LEVELS_PER_SECOND;
         self.inner
             .samples
             .lock()
@@ -77,8 +87,8 @@ impl CaptureSink {
             for &sample in samples {
                 meter.sum_squares += f64::from(sample) * f64::from(sample);
                 meter.count += 1;
-                if meter.count == LEVEL_WINDOW {
-                    levels.push((meter.sum_squares / LEVEL_WINDOW as f64).sqrt() as f32);
+                if meter.count == window {
+                    levels.push((meter.sum_squares / window as f64).sqrt() as f32);
                     *meter = LevelMeter::default();
                 }
             }
@@ -236,7 +246,7 @@ where
     f32: FromSample<T>,
 {
     let channels = usize::from(config.channels);
-    let mut resampler = Resampler::new(config.sample_rate);
+    let mut resampler = Resampler::to(config.sample_rate, sink.inner.rate);
     // Tampons réutilisés d'un rappel à l'autre : pas d'allocation dans le thread audio.
     let mut converted = Vec::new();
     let mut mono = Vec::new();

@@ -53,6 +53,7 @@ export const voice = {
     removeMessage: "Son enregistrement sera effacé.",
     notRead: "Les voix n’ont pas pu être lues",
     notChanged: "La voix n’a pas été modifiée",
+    notClosed: "L’enregistrement ne s’est pas bien fermé",
     name: "Nom",
     record: "Enregistrer",
     chooseFile: "Choisir un fichier son",

@@ -474,7 +474,7 @@ async fn open_microphone(state: &Arc<AppState>, who: &str, dictating: bool) -> A
             }
         }
     }
-    let opened = if dictating { engine.press().await } else { engine.record().await };
+    let opened = if dictating { engine.press().await } else { engine.record(library::RATE).await };
     if let Err(error) = opened {
         set_owner(None);
         return Err(voice_error(error));
@@ -587,7 +587,7 @@ pub(crate) struct Heard {
 }
 
 impl Heard {
-    /// Le son lui-même, à 16 kHz.
+    /// Le son lui-même : 16 kHz pour une dictée, [`library::RATE`] pour un enregistrement de voix.
     pub(crate) fn samples(&self) -> &[f32] {
         &self.samples
     }

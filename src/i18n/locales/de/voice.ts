@@ -55,6 +55,7 @@ export const voice: typeof reference = {
     removeMessage: "Die Aufnahme wird gelöscht.",
     notRead: "Die Stimmen konnten nicht gelesen werden",
     notChanged: "Die Stimme wurde nicht geändert",
+    notClosed: "Die Aufnahme wurde nicht richtig geschlossen",
     name: "Name",
     record: "Aufnehmen",
     chooseFile: "Audiodatei wählen",

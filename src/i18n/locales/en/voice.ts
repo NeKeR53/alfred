@@ -53,6 +53,7 @@ export const voice: typeof reference = {
     removeMessage: "Its recording will be erased.",
     notRead: "The voices could not be read",
     notChanged: "The voice was not changed",
+    notClosed: "The recording did not close properly",
     name: "Name",
     record: "Record",
     chooseFile: "Choose an audio file",

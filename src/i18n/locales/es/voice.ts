@@ -53,6 +53,7 @@ export const voice: typeof reference = {
     removeMessage: "Se borrará su grabación.",
     notRead: "No se han podido leer las voces",
     notChanged: "La voz no se ha modificado",
+    notClosed: "La grabación no se cerró bien",
     name: "Nombre",
     record: "Grabar",
     chooseFile: "Elegir un archivo de audio",

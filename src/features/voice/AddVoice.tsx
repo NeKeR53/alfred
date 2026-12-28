@@ -8,6 +8,7 @@ import { Alert, BulletList, Button, Modal, SoundWave, Stack, Text, TextArea, Tex
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { pickFiles } from "../../lib/native";
+import { notify } from "../../shell/notifications";
 import { onVoiceEvent, stopSpeaking } from "./api";
 import {
   addVoice,
@@ -57,14 +58,20 @@ export default function AddVoice({
   const mic = useRef(false);
   const typed = useRef(false);
 
+  /** Fermer le micro, couper le son, retirer le brouillon : rien à attendre, mais un refus se dit. */
+  const tidy = (work: Promise<unknown>) => {
+    work.catch((error: unknown) => notify({ title: v.notClosed, description: errorMessage(error), tone: "error" }));
+  };
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: une fois, à la fermeture du panneau.
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
-      if (mic.current) void cancelRecording().catch(() => undefined);
+      if (mic.current) tidy(cancelRecording());
       mic.current = false;
-      void stopSpeaking().catch(() => undefined);
-      void discardDraft().catch(() => undefined);
+      tidy(stopSpeaking());
+      tidy(discardDraft());
     };
   }, []);
 
@@ -80,7 +87,11 @@ export default function AddVoice({
         if (!typed.current) setText(read.text);
         setHeard(read.missing ? "missing" : "read");
       })
-      .catch(() => alive.current && setHeard("read"));
+      .catch((error: unknown) => {
+        if (!alive.current) return;
+        setProblem(errorMessage(error));
+        setHeard("read");
+      });
   };
 
   const stop = async () => {
@@ -118,7 +129,7 @@ export default function AddVoice({
     setBusy("start");
     try {
       await startRecording();
-      if (!alive.current) return void cancelRecording().catch(() => undefined);
+      if (!alive.current) return tidy(cancelRecording());
       mic.current = true;
       setRecording(true);
       setSeconds(0);
@@ -136,7 +147,7 @@ export default function AddVoice({
     setBusy("file");
     try {
       const draft = await importVoice(path);
-      if (!alive.current) return void discardDraft().catch(() => undefined);
+      if (!alive.current) return tidy(discardDraft());
       review(draft, false);
     } catch (error) {
       if (alive.current) setProblem(errorMessage(error));
@@ -157,15 +168,15 @@ export default function AddVoice({
   };
 
   const play = async (draft: string) => {
-    if (isPlaying) return void stopSpeaking().catch(() => undefined);
+    if (isPlaying) return tidy(stopSpeaking());
     setPlaying(true);
     await playDraft(draft).catch((error) => alive.current && setProblem(errorMessage(error)));
     if (alive.current) setPlaying(false);
   };
 
   const redo = () => {
-    void stopSpeaking().catch(() => undefined);
-    void discardDraft().catch(() => undefined);
+    tidy(stopSpeaking());
+    tidy(discardDraft());
     setProblem(undefined);
     setSeconds(0);
     setLevels([]);

@@ -56,8 +56,13 @@ pub struct Resampler {
 
 impl Resampler {
     pub fn new(input_rate: u32) -> Self {
-        let step = f64::from(input_rate) / f64::from(SAMPLE_RATE);
-        let fir = if input_rate > SAMPLE_RATE {
+        Self::to(input_rate, SAMPLE_RATE)
+    }
+
+    /// Vers une autre fréquence que 16 kHz : une voix à imiter garde ses aigus (AP-169).
+    pub fn to(input_rate: u32, output_rate: u32) -> Self {
+        let step = f64::from(input_rate) / f64::from(output_rate);
+        let fir = if input_rate > output_rate {
             low_pass(CUTOFF_RATIO / step)
         } else {
             Vec::new()

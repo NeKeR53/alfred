@@ -19,6 +19,9 @@ use tokio::sync::{broadcast, mpsc};
 pub struct VoiceRef {
     pub reference: PathBuf,
     pub text: String,
+    /// Quand elle a été faite : refaite au même endroit avec le même texte, c’est une autre voix.
+    #[serde(default)]
+    pub made: i64,
 }
 
 /// La voix d’une phrase.

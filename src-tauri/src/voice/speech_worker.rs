@@ -740,7 +740,7 @@ mod tests {
     #[test]
     fn each_sentence_takes_its_voice_and_falls_back_to_the_first_one() {
         fn voice(name: &str) -> Option<VoiceRef> {
-            Some(VoiceRef { reference: name.into(), text: "Bonjour.".into() })
+            Some(VoiceRef { reference: name.into(), text: "Bonjour.".into(), made: 0 })
         }
         let mut cloned: Cloned<String> = Cloned::default();
         let start = "départ".to_string();
@@ -766,6 +766,8 @@ mod tests {
         }
         // « a », la moins récemment dite, est sortie.
         assert_eq!(said(voice("a")), ("a".into(), false, 7));
+        // Refaite au même endroit, avec le même texte : elle est imitée à nouveau.
+        assert_eq!(said(voice("a").map(|voice| VoiceRef { made: 1, ..voice })), ("a".into(), false, 8));
     }
 
     /// « stop » coupe la phrase en cours et celles en attente ; la suivante est dite.

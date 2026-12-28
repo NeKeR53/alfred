@@ -99,7 +99,7 @@ pub fn samples(path: &Path) -> u64 {
 }
 
 /// Option de ligne de commande : le processus décode son premier argument vers le second et écrit les échantillons
-/// (`f32`) sur sa sortie.
+/// (`f32`) sur sa sortie, à la fréquence du troisième (16 kHz sans lui).
 pub const DECODE_FLAG: &str = "--alfred-decoder-son";
 
 /// Point d’entrée du processus de décodage : rend le code de sortie.
@@ -108,9 +108,10 @@ pub fn decode_main() -> i32 {
     use std::io::Write;
     isolated::end_on_panic();
     let paths: Vec<_> = std::env::args_os().skip(2).collect();
-    let [input, output] = &paths[..] else { return 2 };
+    let [input, output, rate @ ..] = &paths[..] else { return 2 };
+    let rate = rate.first().and_then(|rate| rate.to_str()?.parse().ok()).unwrap_or(SAMPLE_RATE);
     let mut out = std::io::stdout();
-    let decoded = decode(Path::new(input), Path::new(output), |samples| {
+    let decoded = decode(Path::new(input), Path::new(output), rate, |samples| {
         let bytes: Vec<u8> = samples.iter().flat_map(|sample| sample.to_le_bytes()).collect();
         // Personne ne lit plus : import annulé, ou Alfred fermé.
         out.write_all(&bytes).is_ok()
@@ -121,11 +122,16 @@ pub fn decode_main() -> i32 {
 /// Décode `input` (audio ou vidéo) vers `output`, WAV 16 kHz mono. `each` reçoit les échantillons décodés ; il rend
 /// `false` pour arrêter. Rend la durée en échantillons. Le décodage se fait dans un processus à part : un en-tête
 /// abîmé (taux de 0) fait paniquer symphonia, ce qui fermait Alfred.
+pub fn import(input: &Path, output: &Path, each: impl FnMut(&[f32]) -> bool) -> Result<u64, String> {
+    import_at(input, output, SAMPLE_RATE, each)
+}
+
+/// Comme [`import`], à une autre fréquence : une voix à imiter garde ses aigus (AP-169).
 #[cfg(not(test))]
-pub fn import(input: &Path, output: &Path, mut each: impl FnMut(&[f32]) -> bool) -> Result<u64, String> {
+pub fn import_at(input: &Path, output: &Path, rate: u32, mut each: impl FnMut(&[f32]) -> bool) -> Result<u64, String> {
     use crate::isolated::{stream, Failure};
     let (mut total, mut pending) = (0u64, Vec::new());
-    let done = stream(&[DECODE_FLAG.as_ref(), input.as_os_str(), output.as_os_str()], |bytes| {
+    let done = stream(&[DECODE_FLAG.as_ref(), input.as_os_str(), output.as_os_str(), rate.to_string().as_ref()], |bytes| {
         pending.extend_from_slice(bytes);
         let (whole, rest) = pending.as_chunks::<4>();
         let samples: Vec<f32> = whole.iter().map(|sample| f32::from_le_bytes(*sample)).collect();
@@ -142,8 +148,8 @@ pub fn import(input: &Path, output: &Path, mut each: impl FnMut(&[f32]) -> bool)
 }
 
 #[cfg(test)]
-pub fn import(input: &Path, output: &Path, each: impl FnMut(&[f32]) -> bool) -> Result<u64, String> {
-    decode(input, output, each)
+pub fn import_at(input: &Path, output: &Path, rate: u32, each: impl FnMut(&[f32]) -> bool) -> Result<u64, String> {
+    decode(input, output, rate, each)
 }
 
 /// Les codecs de symphonia, et Opus (vocaux de Telegram et de WhatsApp, enregistrements d’un navigateur) par libopus.
@@ -157,7 +163,7 @@ fn codecs() -> &'static symphonia::core::codecs::CodecRegistry {
     })
 }
 
-fn decode(input: &Path, output: &Path, mut each: impl FnMut(&[f32]) -> bool) -> Result<u64, String> {
+fn decode(input: &Path, output: &Path, to: u32, mut each: impl FnMut(&[f32]) -> bool) -> Result<u64, String> {
     use symphonia::core::audio::SampleBuffer;
     use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
     use symphonia::core::errors::Error;
@@ -186,8 +192,9 @@ fn decode(input: &Path, output: &Path, mut each: impl FnMut(&[f32]) -> bool) -> 
     let mut decoder = codecs()
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|error| format!("codec non pris en charge : {error}"))?;
-    let mut writer = create(output, 1)?;
-    let mut resampler = Resampler::new(rate);
+    let spec = hound::WavSpec { sample_rate: to, ..spec(1) };
+    let mut writer = hound::WavWriter::create(output, spec).map_err(|error| crate::i18n::fr(format!("écriture du son impossible : {error}")))?;
+    let mut resampler = Resampler::to(rate, to);
     let (mut mono, mut resampled) = (Vec::new(), Vec::new());
     let mut buffer: Option<SampleBuffer<f32>> = None;
     let mut total = 0u64;

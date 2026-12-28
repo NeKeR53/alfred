@@ -53,6 +53,7 @@ export const voice: typeof reference = {
     removeMessage: "La registrazione sarà cancellata.",
     notRead: "Non è stato possibile leggere le voci",
     notChanged: "La voce non è stata modificata",
+    notClosed: "La registrazione non si è chiusa bene",
     name: "Nome",
     record: "Registra",
     chooseFile: "Scegli un file audio",
