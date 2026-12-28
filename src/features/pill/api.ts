@@ -252,6 +252,8 @@ export interface PillView {
   awaiting: number;
   /** Les accords fermés d’une croix : la carte de leur agent les montre encore (AP-145). */
   putAway?: PillQuestion[];
+  /** Toutes les questions qui attendent encore, montrées ou non à cet instant (AP-182). */
+  asking?: string[];
   /** La pile est ouverte. */
   stack?: PillStack;
   /** Questions `ask_user` en attente : le menu de gauche les compte par agent, le panneau de l’agent les nomme. */

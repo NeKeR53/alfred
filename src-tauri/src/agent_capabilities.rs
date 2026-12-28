@@ -719,7 +719,9 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
         crate::voice::reply::say_at_the_end(conversation, say, voice.id.as_deref());
     }
     // Un contenu : « Ouvrir » le montre en grand (AP-113).
-    let content = crate::pill::tell::announce(state, conversation, &source, &title, body.as_deref(), show);
+    // La suite d’une question répondue (AP-182) : dite comme avant, sans ligne dans la cloche.
+    let over = !failed && !shows && crate::pill::answered_already(state, conversation);
+    let content = crate::pill::tell::announce(state, conversation, &source, &title, body.as_deref(), show, over);
     let (told, content) = (content.as_ref().is_some_and(|(_, told)| *told), content.map(|(id, _)| id));
     // Il vient de demander à le voir : il s’ouvre seul (AP-171).
     let opened = match content.as_deref().filter(|_| shows) {
@@ -728,7 +730,7 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
     };
     // La coquille montre la notification (et l’envoie au système si Alfred est caché), comme `shell.notify`.
     let shown = state
-        .ask_ui("agent:notify", json!({ "title": title.trim(), "body": body, "tone": tone, "source": source, "conversation": conversation, "content": content, "told": told }), NOTIFY_WAIT)
+        .ask_ui("agent:notify", json!({ "title": title.trim(), "body": body, "tone": tone, "source": source, "conversation": conversation, "content": content, "told": told, "settled": over }), NOTIFY_WAIT)
         .await?;
     // Une panne de la notification du système garde sa raison (`systemError`), jamais un simple « non reçue ».
     let mut result = json!({ "shown": true, "system": shown["system"].as_bool().unwrap_or(false) });

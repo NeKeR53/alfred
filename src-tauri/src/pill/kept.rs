@@ -195,6 +195,10 @@ impl Pill {
 
     /// Une nouvelle quitte l’écran : elle attend si elle demande un geste ou s’il l’a demandée, sinon elle se retrouve.
     pub(super) fn file(&mut self, report: Report) {
+        // La suite d’une question répondue ne se garde pas (AP-182) : la conversation l’a.
+        if report.is_over() {
+            return;
+        }
         if !report.keeps() {
             return self.put_later(report, false);
         }
@@ -206,6 +210,9 @@ impl Pill {
     }
 
     pub(super) fn put_later(&mut self, report: Report, opened: bool) {
+        if report.is_over() {
+            return;
+        }
         // Elle attend encore : une seule carte par contenu.
         if report.content.is_some() && self.news().into_iter().any(|known| known.content == report.content) {
             return;
@@ -320,10 +327,10 @@ impl Pill {
         };
         let waiting = self.unread.iter().chain(&self.reports).chain(said).cloned().flat_map(split);
         let (opening, shown) = self.opening.as_ref().map(|opening| outcome(opening, Exit::Closed)).unwrap_or_default();
-        for report in waiting.chain(opening).filter(|report| report.suite.is_none()) {
+        for report in waiting.chain(opening).filter(|report| report.suite.is_none() && !report.is_over()) {
             saved.push(Saved::of(&report, (!report.keeps()).then_some(false)));
         }
-        saved.extend(self.later.iter().chain(&shown).map(|seen| Saved::of(&seen.report, Some(seen.opened))));
+        saved.extend(self.later.iter().chain(&shown).filter(|seen| !seen.report.is_over()).map(|seen| Saved::of(&seen.report, Some(seen.opened))));
         json!(saved)
     }
 
@@ -358,6 +365,9 @@ impl Pill {
 /// Au lancement : les cartes reviennent, sans rien faire surgir. Sans réglage (première ouverture après la mise à jour),
 /// ou illisible, la reprise d’avant : les contenus demandés et jamais ouverts.
 pub(super) fn restore(db: &rusqlite::Connection, pill: &mut Pill) -> AppResult<()> {
+    // Une suite peut arriver après le redémarrage (AP-182).
+    let marks = crate::app_db::get_setting(db, super::settled::SETTING)?.and_then(|value| serde_json::from_value(value).ok());
+    pill.restore_settled(marks.unwrap_or_default());
     let text: Option<String> = db.query_row("SELECT value FROM settings WHERE key = ?1", params![CARDS_SETTING], |row| row.get(0)).optional()?;
     match text.map(|text| serde_json::from_str::<Vec<Saved>>(&text)) {
         Some(Ok(saved)) => pill.restore_cards(db, saved),

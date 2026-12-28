@@ -257,6 +257,50 @@ describe("compte rendu dans la pastille (`pill.report`)", () => {
     );
   });
 
+  describe("la suite d’une question répondue (AP-182)", () => {
+    const bell = () => useNotifications.getState();
+    beforeEach(() => bell().clear());
+    /** Le cœur reconnaît la suite : au compte rendu, ou à la question posée pour un tour de la pastille. */
+    const settles = () => {
+      const base = native.invoke.getMockImplementation()!;
+      native.invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+        const known = await base(command, args);
+        if (command === "pill.settled") return true;
+        return command === "pill.report" ? { told: true, entrusted: false, settled: true } : known;
+      });
+    };
+
+    for (const [what, messageId] of [
+      ["un tour de mission", "task:m2:1"],
+      ["la réponse dite à la pastille", "pill-r9"],
+    ])
+      it(`${what} finit sans ligne dans la cloche, même avec un long texte`, async () => {
+        focus(false);
+        const long = "Le devis est envoyé à Mme Martin. ".repeat(40);
+        const id = start();
+        useAgents.setState({ activeId: "autre" });
+        // Le même tour, sans question avant lui, laisse sa ligne : sauf la réponse de la pastille, déjà dite.
+        if (messageId.startsWith("task:")) {
+          await turnTo(id, long, { messageId: `${messageId}0` });
+          expect(bell().items).toHaveLength(1);
+          bell().clear();
+        }
+        settles();
+        await turnTo(id, long, { messageId });
+        expect(bell().items).toEqual([]);
+      });
+
+    it("une panne garde sa ligne", async () => {
+      focus(false);
+      settles();
+      const id = start();
+      useAgents.setState({ activeId: "autre" });
+      await useAgents.getState().send(id, message("Fais-le"), { messageId: "task:m3:1" });
+      sessions.at(-1)!.emit({ type: "error", message: "Envoi refusé." });
+      await vi.waitFor(() => expect(bell().items).toHaveLength(1));
+    });
+  });
+
   describe("une nouvelle se dit une seule fois, au bon endroit", () => {
     const bell = () => useNotifications.getState();
     beforeEach(() => {

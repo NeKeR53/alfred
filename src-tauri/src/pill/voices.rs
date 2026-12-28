@@ -144,6 +144,7 @@ fn question(id: Option<String>, own: Own, conversation: &str) -> Question {
         room: None,
         note: None,
         problem: None,
+        turn: None,
     }
 }
 

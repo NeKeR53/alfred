@@ -4177,6 +4177,8 @@ Demande (2026-12-27) : « Si je clique sur le lien, du coup, le panneau dispara�
 **Règle.** Ce qui attend se rouvre d’un clic sur l’icône, même après un lien, une fermeture ou un redémarrage. Seule une
 décision ou un « écarter » le retire.
 
+*AP-182 : le résultat réussi d’une question répondue ne passe plus « à retrouver ».*
+
 - **Fermer une vue ne jette rien** (×, Échap, icône, « ferme », lien). Ce qui attend quelque chose de l’utilisateur reste
   compté. Le reste est « à retrouver », marqué « déjà ouvert ». Après un lien, ce qu’il avait demandé à voir reste compté,
   et son contenu redevient non lu. Jamais deux cartes pour un même contenu.
@@ -4959,6 +4961,8 @@ information, sans limite pour une carte ouverte). Code commun au Mac et à Windo
 
 L’écran ne change pas : une information part toujours après 30 secondes au plus.
 
+*AP-182 : la durée ne vaut pas pour le résultat d’une question répondue, qui n’entre pas dans la liste.*
+
 ### AP-180. Aucune relance dans la conversation
 Demande d’Alexandre (2026-12-28) : « avoir un carré avec les relances, ça je veux pas ».
 
@@ -5018,3 +5022,42 @@ bulle bleue « Relance automatique… », avec son JSON.
 - **La file garde son ordre** : un suivi caché ne change pas de place quand on déplace les autres messages.
 - Rien n’est effacé : le message reste dans la conversation gardée. Seul l’affichage change, donc les anciennes bulles
   disparaissent aussi.
+
+### AP-182. Une question répondue ne laisse rien dans la liste
+
+Demande (2026-12-28) : « quand j’ai répondu à la question et que ça a été bien traité, il n’y a pas dans l’historique à remettre
+cette notification-là. On met seulement les éléments qui sont encore d’actualité. » Modifie AP-167 et AP-176. Cœur :
+`pill/settled.rs`. Code commun au Mac et à Windows, et aux trois harnais.
+
+Exemple : « Envoyer le devis à Mme Martin ? », puis « Envoyer ». La carte et sa ligne partent. Alfred confie l’envoi à
+Builder. Au retour, la barre dit « Le devis est parti à Mme Martin. ». Ni la liste près de l’icône ni la cloche ne le gardent.
+
+- **La question part tout de suite**, répondue ou retirée : pop-up, voix, conversation, Telegram par un agent, passage
+  arrêté. Sa ligne de cloche est retirée, pas marquée lue. Elle garde sa place pendant que la réponse part, et revient dans
+  les deux listes si l’envoi échoue.
+- **Le résultat réussi s’annonce comme avant**, puis ne se garde pas, même long. Il reste dans la conversation.
+- **Ce qui reste** : une question sans réponse, même rangée ; une panne ; une suite qui pose une question ; la suite d’une
+  réunion ; un contenu montré exprès (`show`) ou demandé à voir.
+- **Une information sans lien** garde la règle d’AP-176.
+- **Pendant le travail**, aucune carte : l’agent se voit déjà près de l’icône (essai
+  `nothing_new_to_find_while_the_work_goes_on`).
+- **Le lien se lit dans la filiation**, jamais dans les mots ni dans une durée : le tour qui reçoit la réponse, les missions
+  confiées ou relancées dans ce tour, le tour de leur retour, et ainsi de suite. Une question posée dans un tour qui attend la
+  réponse vaut pour ce tour. Une question d’automatisation vaut pour le résultat du passage.
+- **Nouvelles groupées** : seules les réglées partent.
+- **Redémarrage** : le réglage `pill.settled` garde les 256 dernières marques.
+- **Charge** : aucune minuterie. Aucun appel réseau. La lecture de la mission est locale.
+
+Dans le doute, la carte reste. C’est le cas ici :
+
+- un retour de suivi Codex (`watch:`) ou un message latéral ;
+- une réponse glissée dans un tour déjà en cours, pour autre chose ;
+- une question fermée par un agent sans `answer` ni `reason: "answered"` ;
+- un sous-agent du harnais dont le retour arrive après un redémarrage ;
+- un `alfred notify` court, sans contenu, que la pastille n’a pas dit.
+
+Corrigé au passage : une réponse en échec dite à la pastille n’était pas marquée en panne (depuis AP-121). Elle pouvait
+quitter la liste après une heure.
+
+**Non vérifié** : la vraie application, la vraie voix, les trois vrais harnais, Telegram, Windows. Les captures viennent d’un
+faux cœur.

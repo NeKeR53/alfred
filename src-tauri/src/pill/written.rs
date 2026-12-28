@@ -96,6 +96,7 @@ impl Pill {
             room: None,
             note: None,
             problem: None,
+            turn: None,
             items,
             together: false,
             choices,

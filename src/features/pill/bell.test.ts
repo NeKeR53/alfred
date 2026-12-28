@@ -86,15 +86,56 @@ it("sans événement, ou après des événements perdus, le nombre vient de la l
   expect(notifications.getWaiting()).toBe(0);
 });
 
-it("une question a sa ligne, une fois ; « Voir » l’ouvre dans la pile ; traitée, elle est lue", () => {
+it("une question a sa ligne, une fois ; « Voir » l’ouvre dans la pile ; répondue, sa ligne part (AP-182)", () => {
   show(ask("q2"), ask("q3"));
   show(ask("q2"), ask("q3"));
   expect(unread()).toEqual(["Question q2 ?", "Question q3 ?"]);
   notifications.runAction(lineOf("Question q3 ?"));
   expect(mocks.invoke).toHaveBeenCalledWith("pill.reveal", { question: "q3" });
   show(ask("q2"));
-  expect(unread()).toEqual(["Question q2 ?"]);
+  // Retirée, pas marquée lue.
+  expect(notifications.getItems().map(({ title }) => title)).toEqual(["Question q2 ?"]);
+  expect(useNotifications.getState().items).toHaveLength(1);
   // C’est le cœur qui l’a dit : rien ne lui est redit.
+  expect(stacks()).toEqual([]);
+  expect(mocks.invoke).not.toHaveBeenCalledWith("pill.discard", expect.anything());
+});
+
+it("déjà lue, la ligne d’une question répondue part aussi (AP-182)", () => {
+  show(ask("q9"));
+  readInPill(["q9"]);
+  expect(notifications.getItems()).toHaveLength(1);
+  show();
+  expect(notifications.getItems()).toEqual([]);
+  expect(stacks()).toEqual([]);
+});
+
+it("une réponse qui part garde sa ligne et sa place ; un envoi manqué la laisse, la réussite la retire (AP-182)", () => {
+  show(ask("q10"), ask("q11"));
+  const before = notifications.getItems().map(({ id }) => id);
+  // Elle n’est plus dans les cartes, mais elle attend encore.
+  const leaving = () => {
+    for (const handler of mocks.handlers.get("pill:state") ?? [])
+      handler({ ...viewOf([ask("q11")]), asking: ["q10", "q11"] });
+  };
+  leaving();
+  expect(unread()).toHaveLength(2);
+  expect(notifications.getItems().map(({ id }) => id)).toEqual(before);
+  show(ask("q10"), ask("q11"));
+  expect(notifications.getItems().map(({ id }) => id)).toEqual(before);
+  leaving();
+  show(ask("q11"));
+  expect(notifications.getItems().map(({ title }) => title)).toEqual(["Question q11 ?"]);
+  expect(stacks()).toEqual([]);
+});
+
+it("une ligne d’accord écrite avant que la pastille la connaisse n’est pas effacée ; réglée ensuite, elle part (AP-182)", () => {
+  notify({ title: "Builder demande un accord", quiet: true, card: "q12", persistent: true });
+  show();
+  expect(useNotifications.getState().items).toHaveLength(1);
+  show(ask("q12", { approval: { id: "a12", detail: "", options: [] } }));
+  show();
+  expect(notifications.getItems()).toEqual([]);
   expect(stacks()).toEqual([]);
 });
 

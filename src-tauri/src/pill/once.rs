@@ -71,8 +71,9 @@ impl Pill {
             return true;
         }
         self.turns.announcing = Some(turn.to_string());
+        self.closing_loop = self.is_settled(turn);
         let told = announce(self, reminder);
-        self.turns.announcing = None;
+        (self.turns.announcing, self.closing_loop) = (None, false);
         if told {
             remember(&mut self.turns.told, conversation, turn);
         }
@@ -116,6 +117,12 @@ impl Pill {
             .filter(|report| report.conversation == conversation && turn.is_none_or(|turn| report.turn.as_deref() == Some(turn)))
             .max_by_key(|report| report.stamp.at)
             .map(|report| report.stamp.id.clone())
+    }
+
+    /// La question que cette conversation vient de poser dans sa réponse.
+    pub(super) fn asked_line(&self, conversation: &str) -> Option<String> {
+        let mine = self.queue.iter().filter(|question| question.from_reply && question.is_from(conversation));
+        mine.max_by_key(|question| question.asked_at).map(|question| question.id.clone())
     }
 
     /// `true` la première fois que ce tour se dit à voix haute.

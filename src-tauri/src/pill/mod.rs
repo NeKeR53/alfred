@@ -59,6 +59,7 @@ mod news;
 mod once;
 pub(crate) mod opening;
 pub(crate) mod request;
+pub(crate) mod settled;
 pub(crate) mod subject;
 mod triage;
 pub mod questions;
@@ -225,6 +226,9 @@ pub struct Report {
     /// Il répond à ce que l’utilisateur a demandé : il n’attend ni la fin d’un appel, ni celle d’un plein écran.
     #[serde(skip)]
     pub wanted: bool,
+    /// La suite d’une question répondue (AP-182) : réussie, elle s’annonce et ne se garde pas.
+    #[serde(skip)]
+    pub settled: bool,
     /// Il a déjà paru : il revient, sans passer devant une question.
     #[serde(skip)]
     pub said: bool,
@@ -242,7 +246,7 @@ pub struct Report {
 impl Report {
     /// Un texte à dire pour cette conversation.
     pub fn of(conversation: &str, text: &str) -> Self {
-        Self { stamp: stack::Stamp::new(), conversation: conversation.into(), text: text.into(), reminder: None, title: None, agent: None, failed: false, asks: false, content: None, say: None, asked_to_see: false, wanted: false, said: false, members: Vec::new(), turn: None, suite: None }
+        Self { stamp: stack::Stamp::new(), conversation: conversation.into(), text: text.into(), reminder: None, title: None, agent: None, failed: false, asks: false, content: None, say: None, asked_to_see: false, wanted: false, said: false, members: Vec::new(), turn: None, suite: None, settled: false }
     }
 }
 
@@ -310,6 +314,10 @@ enum Passing {
 /// L’état de la pastille.
 #[derive(Debug, Default)]
 pub struct Pill {
+    /// Les suites de questions répondues (AP-182).
+    settled: settled::Settled,
+    /// La nouvelle qu’on annonce en est une.
+    closing_loop: bool,
     /// Les tours déjà annoncés et dits (AP-161).
     turns: once::Turns,
     pub phase: Phase,
@@ -545,6 +553,10 @@ pub struct View {
     /// Chaque question `ask_user` qui attend une réponse (pas les doubles des cartes d’accord, qui dépendent du
     /// focus) : le menu de gauche en tire le nombre de questions de chaque agent (AP-6), le panneau de l’agent son texte.
     pub waiting: Vec<Waiting>,
+    /// Toutes les questions qui attendent encore, même celles qu’aucune carte ne montre à cet instant (réponse en route,
+    /// accord rangé) : la cloche garde leur ligne (AP-182).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub asking: Vec<String>,
 }
 
 /// Question en attente, telle que le menu et le panneau de l’agent la nomment.
@@ -690,6 +702,7 @@ impl Pill {
             cards: self.cards(),
             awaiting: self.count(),
             stack: self.stack_view(),
+            asking: self.queue.iter().filter(|question| !question.is_announced()).map(|question| question.id.clone()).collect(),
             put_away: self.queue.iter().filter(|question| self.put_away.contains(&question.id)).map(|question| Question { plan: None, ..question.clone() }).collect(),
             waiting: self
                 .queue
@@ -1567,6 +1580,7 @@ impl Pill {
                 Answer::Approve(_) | Answer::Decline(_) => None,
             };
             let Some(reply) = reply else { return Effect::None };
+            self.settle_question(&question);
             self.queue.retain(|asked| asked.id != question.id);
             self.phase = Phase::Closed;
             return Effect::Approval { id: question.id.clone(), option: reply };
@@ -1576,12 +1590,14 @@ impl Pill {
             if !approval.options.iter().any(|known| known.id == option) {
                 return Effect::None;
             }
+            self.settle_question(&question);
             self.queue.retain(|asked| asked.id != question.id);
             if !still_thinking {
                 self.phase = Phase::Closed;
             }
             return Effect::Approval { id: approval.id.clone(), option };
         }
+        self.settle_question(&question);
         self.answering.insert(question.id.clone());
         self.drop_twin(&question);
         self.took = false;
@@ -1740,7 +1756,7 @@ impl Pill {
             let title = Some(title).filter(|_| reminder.is_none() && say.is_none());
             self.opened = false;
             let turn = self.turns.announcing.clone();
-            self.phase = Phase::Report { report: Report { title, reminder, content, say, turn, wanted: true, said: true, ..Report::of(conversation, &shown_text(text)) } };
+            self.phase = Phase::Report { report: Report { title, reminder, content, say, turn, wanted: true, said: true, settled: self.closing_loop, ..Report::of(conversation, &shown_text(text)) } };
             self.remember_content();
         }
         true
@@ -1814,7 +1830,7 @@ impl Pill {
         let title = reminder.as_ref().map_or_else(|| crate::i18n::tr("Compte rendu"), |reminder| reminder.subject.clone());
         let content = self.announce_text(conversation, agent.as_ref().map(|agent| agent.name.as_str()), &title, text);
         let say = say.or_else(|| content.as_ref().and_then(|_| crate::voice::reply::fallback(text)));
-        self.told(Report { asks, content, agent, reminder, say, ..Report::of(conversation, &shown) });
+        self.told(Report { asks, failed, content, agent, reminder, say, ..Report::of(conversation, &shown) });
         true
     }
 
@@ -2044,9 +2060,9 @@ fn free_escape() {
 /// ancien état après le nouveau, et la barre disait « Alfred réfléchit… » pendant qu’elle écoutait (AP-64).
 fn publish(state: &AppState, focus: bool) {
     static ORDER: Mutex<()> = Mutex::new(());
-    let (view, kept, cards, passing) = {
+    let (view, kept, cards, marks, passing) = {
         let _order = ORDER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let (view, (pill_window, overlay), kept, cards, passing, quiet) = {
+        let (view, (pill_window, overlay), kept, cards, marks, passing, quiet) = {
             let mut pill = pill();
             pill.follow_tale();
             pill.follow_opening();
@@ -2054,13 +2070,13 @@ fn publish(state: &AppState, focus: bool) {
             pill.prune_later();
             pill.settle_stack();
             pill.hover &= !pill.speaks() && !pill.stack_seen() && pill.agents == Agents::Closed;
-            (pill.view(&shortcut_text(&pill)), pill.windows(), pill.persisted(), pill.saved_cards(), pill.passing(), pill.quiet_preview)
+            (pill.view(&shortcut_text(&pill)), pill.windows(), pill.persisted(), pill.saved_cards(), serde_json::json!(pill.saved_settled()), pill.passing(), pill.quiet_preview)
         };
         state.emit(STATE_EVENT, serde_json::to_value(&view).unwrap_or(Value::Null));
         // Alfred parle de lui-même : la notification posée dans son coin passe avant lui. Une pop-up n’attend pas (AP-150).
         let unasked = matches!(view.phase, Phase::Report { .. }) && view.stack.is_none();
         show_windows(windows::Change { shown: Some((pill_window, overlay)), focus, patient: unasked && !focus && !stage::shown(), quiet });
-        (view, kept, cards, passing)
+        (view, kept, cards, marks, passing)
     };
     refresh_icon();
     if !matches!(view.phase, Phase::Typing { .. }) && view.question.is_none() && view.stack.is_none() {
@@ -2078,6 +2094,7 @@ fn publish(state: &AppState, focus: bool) {
     sync_escape(view.hands_free);
     persist(&KEPT_QUESTIONS, serde_json::to_value(&kept).unwrap_or(Value::Null));
     persist(&KEPT_CARDS, cards);
+    persist(&KEPT_SETTLED, marks);
     contents::save_later();
     followup::dismiss_later(state);
 }
@@ -2302,6 +2319,7 @@ struct Stored {
 
 static KEPT_QUESTIONS: Stored = Stored { key: QUESTIONS_SETTING, last: Mutex::new(None) };
 static KEPT_CARDS: Stored = Stored { key: kept::CARDS_SETTING, last: Mutex::new(None) };
+static KEPT_SETTLED: Stored = Stored { key: settled::SETTING, last: Mutex::new(None) };
 
 /// Garde une valeur, seulement quand elle change : un appui sur le raccourci (fil des événements) ne touche pas la base.
 /// L’écriture part en arrière-plan : une base occupée n’arrête ni le fil principal ni l’icône.
@@ -3215,6 +3233,10 @@ async fn send_to_alfred(
     let started = now_ms();
     let voiced = voiced(&contexts);
     let turn = uuid::Uuid::new_v4().to_string();
+    // Une réponse à une question : ce que ce tour en fait n’est pas à garder (AP-182).
+    if question.is_some() {
+        pill().settle_turn(&format!("pill-{turn}"));
+    }
     if let Some(request) = &request {
         contexts.extend(request.taken(state, &turn, &conversation, &text, started));
         if request.rerouted.is_some() {
@@ -3612,6 +3634,7 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
         answer
     };
     question.passage.clone_from(&passage);
+    question.turn = crate::agents::session::turn_of(state, conversation);
     let replaced = args["replaces"].as_str().map(str::trim).filter(|old| !old.is_empty());
     let asked_in = question.conversation.clone();
     let id = question.id.clone();
@@ -3813,6 +3836,7 @@ pub fn mirror_approval(
         room: None,
         note: None,
         problem: None,
+        turn: crate::agents::session::turn_of(state, conversation),
     };
     let queued = pill().enqueue(question);
     match queued {
@@ -3823,6 +3847,16 @@ pub fn mirror_approval(
         }
     }
     true
+}
+
+/// Ce que fait cette conversation descend-il d’une question répondue (AP-182) ?
+pub(crate) fn answered_already(state: &AppState, conversation: &str) -> bool {
+    settled::working_follows_answer(state, conversation)
+}
+
+/// L’utilisateur a répondu à la carte d’accord dans sa conversation (AP-182).
+pub(crate) fn approval_answered(id: &str) {
+    pill().approval_answered(id);
 }
 
 /// La carte d’accord s’est fermée (réponse, délai) : son double quitte la pastille.
@@ -4122,6 +4156,10 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
         "pill.typed.sent" => {
             let question: String = arg(args, "question")?;
             if arg::<bool>(args, "sent")? {
+                // Le tour que son message vient d’ouvrir, s’il en a ouvert un (AP-182).
+                if let Some(turn) = opt_arg::<String>(args, "turn")? {
+                    pill().settle_turn(&turn);
+                }
                 pill().delivered(&question, false);
             } else {
                 pill().release(&question);
@@ -4261,12 +4299,26 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             // Le tour qui a fini (AP-161) : la réponse d’une demande de la pastille a pu l’annoncer.
             let turn = opt_arg::<String>(args, "turn")?;
             let turn = turn.as_deref();
+            // Ce tour, et celui qui a lancé le sous-agent dont il rend le retour : descendent-ils d’une question
+            // répondue (AP-182) ? Lu avant de prendre la pastille : la base de l’espace est sur le disque.
+            let from = opt_arg::<Vec<String>>(args, "from")?.unwrap_or_default();
+            let over = from
+                .iter()
+                .map(String::as_str)
+                .chain(turn)
+                .any(|turn| settled::follows_answer(state, turn));
+            if let Some(turn) = turn.filter(|_| over) {
+                pill().settle_turn(turn);
+            }
             let told = pill().worked(turn, &conversation, &text, since, asks, failed, agent, about) && APP.get().is_some();
-            let news = (!entrusted).then(|| pill().news_line(&conversation, turn)).flatten();
+            // Une question écrite dans la réponse n’a pas de nouvelle : la ligne de ce tour est la sienne, et part avec elle.
+            let news = (!entrusted).then(|| pill().news_line(&conversation, turn).or_else(|| asks.then(|| pill().asked_line(&conversation)).flatten())).flatten();
             publish(state, false);
             // `news` : la ligne de la cloche et la carte de la pile sont la même nouvelle.
-            return Ok(json!({ "told": told, "entrusted": entrusted, "news": news }));
+            return Ok(json!({ "told": told, "entrusted": entrusted, "news": news, "settled": over }));
         }
+        // La réponse d’une demande de la pastille : son tour est-il la suite d’une question répondue (AP-182) ?
+        "pill.settled" => return Ok(json!(pill().is_settled(&arg::<String>(args, "turn")?))),
         // « Copier », sur une carte : un texte, ou des fichiers (AP-130).
         "pill.copy" => {
             let (text, paths) = (opt_arg::<String>(args, "text")?, opt_arg::<Vec<String>>(args, "paths")?.unwrap_or_default());

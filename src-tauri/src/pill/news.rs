@@ -86,6 +86,7 @@ impl Pill {
     /// Dans la pile ouverte, sa carte suffit.
     pub(super) fn told(&mut self, mut report: Report) {
         report.turn = report.turn.take().or_else(|| self.turns.announcing.clone());
+        report.settled |= self.closing_loop;
         if self.stack.open && report.keeps() {
             self.keep(Phase::Report { report });
         } else {

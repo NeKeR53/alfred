@@ -29,10 +29,15 @@ export async function sendAnswer(conversation: string, text: string, send: () =>
     since: thread?.turns.at(-1)?.startedAt ?? 0,
     text,
   }).catch(warn);
-  const settle = (sent: boolean) =>
+  const lastTurn = () => useAgents.getState().loaded[conversation]?.turns.at(-1)?.id;
+  const before = lastTurn();
+  // `turn` : celui que ces mots viennent d’ouvrir ; glissés dans un tour en cours ou mis en file, aucun (AP-182).
+  const settle = (sent: boolean) => {
+    const turn = sent && lastTurn() !== before ? lastTurn() : undefined;
     void answered
-      .then((question) => (question ? invoke("pill.typed.sent", { question, sent }) : undefined))
+      .then((question) => (question ? invoke("pill.typed.sent", { question, sent, turn }) : undefined))
       .catch(warn);
+  };
   try {
     await send();
   } catch (error) {

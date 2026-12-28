@@ -4,6 +4,7 @@
  *
  * - Une nouvelle a déjà sa ligne (`pill:told`) ; une question reçoit la sienne ici, et « Voir » l’ouvre dans la pile.
  * - Ouvrir la cloche lit les nouvelles simples. Un contenu, une panne ou une question attend encore son geste.
+ * - Une question répondue ou retirée, où que ce soit, perd sa ligne (AP-182) : retirée, pas marquée lue.
  * - Une ligne qui n’attend rien part d’elle-même après la durée réglée (AP-176).
  * - Retirer une ligne ferme sa carte ; « Tout effacer » vaut « Tout fermer », qui s’annule dans la pastille.
  *
@@ -68,12 +69,25 @@ export function bindBellCount() {
 
 /** Ce que la dernière vue de la pastille dit attendre l’utilisateur. */
 let waitingCards: ReadonlySet<string> = new Set();
+/** Les questions vues en attente : parties, leur ligne part. Une ligne écrite avant que la pastille la connaisse reste. */
+let asked: ReadonlySet<string> = new Set();
 
 /**
  * Une ligne qui n’attend rien quitte la cloche après la durée réglée, comme sa carte (AP-176). Une question, une panne
  * ou un message qui attend une réponse reste. Sans minuterie : revu au retour dans la fenêtre, et à chaque événement de
  * la pastille ou de la cloche. Le cœur en envoie un à l’heure où une carte part.
  */
+function forget(ids: readonly string[]) {
+  if (ids.length === 0) return;
+  // Le cœur le sait : la cloche n’a rien à lui redire.
+  isTold = true;
+  try {
+    useNotifications.getState().forget(ids);
+  } finally {
+    isTold = false;
+  }
+}
+
 function leaveOnTime() {
   const keep = useAppearanceStore.getState().keepMinutes * 60_000;
   const known = new Map(useNotifications.getState().items.map((item) => [item.socleId, item]));
@@ -82,14 +96,7 @@ function leaveOnTime() {
     const item = known.get(id);
     return at <= before && !item?.persistent && !(item?.card && waitingCards.has(item.card));
   });
-  if (old.length > 0) {
-    isTold = true;
-    try {
-      useNotifications.getState().forget(old.map(({ id }) => id));
-    } finally {
-      isTold = false;
-    }
-  }
+  forget(old.map(({ id }) => id));
 }
 
 /** Les cartes que le cœur vient de nous dire lues : la cloche n’a pas à les lui redire. */
@@ -105,15 +112,15 @@ export function readInPill(cards: readonly string[]) {
   }
 }
 
-function syncQuestions({ cards = [] }: PillView) {
+function syncQuestions({ cards = [], asking = [] }: PillView) {
   const { items } = useNotifications.getState();
   const known = new Set(items.map((item) => item.card));
   // Une carte d’accord a déjà sa ligne, écrite par sa conversation.
-  const asked = cards.flatMap((notice) =>
+  const shown = cards.flatMap((notice) =>
     notice.card === "question" && !notice.question.approval ? [notice.question] : [],
   );
   // La plus ancienne d’abord : la plus récente finit en haut.
-  for (const question of asked.filter(({ id }) => !known.has(id)).reverse())
+  for (const question of shown.filter(({ id }) => !known.has(id)).reverse())
     notify({
       title: question.question,
       source: question.agent,
@@ -124,17 +131,25 @@ function syncQuestions({ cards = [] }: PillView) {
         run: () => quietly(revealQuestion(question.id), "Question non montrée"),
       },
     });
-  const waiting = new Set(cards.map(noticeId));
+  // Celle dont la réponse part, ou qu’on lit au centre, attend encore : sa ligne garde sa place.
+  const waiting = new Set([...cards.map(noticeId), ...asking]);
+  const answered = items.filter((item) => item.card && asked.has(item.card) && !waiting.has(item.card));
+  asked = new Set([...asking, ...cards.flatMap((notice) => (notice.card === "question" ? [notice.question.id] : []))]);
   // La ligne d’un contenu porte le numéro du contenu ; celle d’une autre nouvelle, le sien.
-  waitingCards = new Set(
-    cards.flatMap((notice) => {
+  waitingCards = new Set([
+    ...asking,
+    ...cards.flatMap((notice) => {
       if (notice.card === "question") return [notice.question.id];
       const needsHim = notice.failed || notice.asks || notice.suite;
       return needsHim && !notice.seen ? [notice.id, ...(notice.content ? [notice.content] : [])] : [];
     }),
-  );
+  ]);
+  forget(answered.map(({ socleId }) => socleId));
   leaveOnTime();
-  const gone = items.filter((item) => !item.read && item.card && isQuestion(item.card) && !waiting.has(item.card));
+  // Jamais vue en attente par la pastille (accord réglé dans sa conversation) : elle est seulement lue.
+  const gone = items.filter(
+    (item) => !item.read && item.card && isQuestion(item.card) && !waiting.has(item.card) && !answered.includes(item),
+  );
   if (gone.length > 0) readInPill(gone.flatMap(({ card }) => card ?? []));
 }
 

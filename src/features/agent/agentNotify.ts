@@ -28,6 +28,8 @@ export interface AgentNotifyRequest {
   /** Sa carte dans la pile de la pastille, quand elle l’a dit (AP-130). */
   news?: string | null;
   conversation?: string;
+  /** La suite d’une question répondue (AP-182). */
+  settled?: boolean;
 }
 
 const handled = new Set<string>();
@@ -47,16 +49,18 @@ async function handle(request: AgentNotifyRequest) {
   try {
     const description = request.body ?? undefined;
     const card = request.content ?? request.news;
-    notify({
-      title: request.title,
-      description,
-      tone: request.tone,
-      source: request.source,
-      ...(request.told ? { quiet: true } : {}),
-      ...(request.content ? { action: openAction(request) } : {}),
-      ...(card ? { card } : {}),
-      ...(card && !request.content && request.tone !== "error" ? { isPlain: true } : {}),
-    });
+    // La pastille le dit déjà, et la suite d’une question répondue ne laisse pas de ligne (AP-182).
+    if (!(request.told && request.settled && request.tone !== "error"))
+      notify({
+        title: request.title,
+        description,
+        tone: request.tone,
+        source: request.source,
+        ...(request.told ? { quiet: true } : {}),
+        ...(request.content ? { action: openAction(request) } : {}),
+        ...(card ? { card } : {}),
+        ...(card && !request.content && request.tone !== "error" ? { isPlain: true } : {}),
+      });
     if (request.told) {
       await invoke("ui.resolve", { requestId: request.requestId, result: { system: false } });
       return;

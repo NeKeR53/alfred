@@ -129,3 +129,12 @@ it("la demande d’un agent se montre une fois ; déjà dite, elle ne passe pas 
   emit("agent:notify", { ...ask, requestId: "r5", title: "Prix relevés", told: true, news: "news:5" });
   await vi.waitFor(() => expect(bell().items[0]).toMatchObject({ card: "news:5", isPlain: true }));
 });
+
+it("la suite d’une question répondue, déjà dite par la pastille, ne laisse pas de ligne (AP-182)", async () => {
+  const ask = { tone: "info", source: "Mails", conversation: "c1", settled: true };
+  emit("agent:notify", { ...ask, requestId: "r8", title: "Devis envoyé", told: true });
+  emit("agent:notify", { ...ask, requestId: "r9", title: "Devis non envoyé", tone: "error", told: true });
+  emit("agent:notify", { ...ask, requestId: "r10", title: "Pastille absente" });
+  await vi.waitFor(() => expect(bell().items).toHaveLength(2));
+  expect(bell().items.map((item) => item.title)).toEqual(["Pastille absente", "Devis non envoyé"]);
+});

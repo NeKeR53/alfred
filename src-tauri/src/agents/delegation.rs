@@ -247,6 +247,11 @@ pub fn coordinator_of(state: &AppState, conversation: &str) -> Option<String> {
 
 /// Pour les tests des autres domaines : `conversation` mène une tâche de `coordinator`.
 #[cfg(test)]
+pub fn test_asked_in(state: &AppState, id: &str, turn: &str) {
+    open(&state.space().unwrap()).unwrap().execute("UPDATE _alfred_agent_tasks SET asked_in = ?2 WHERE id = ?1", [id, turn]).unwrap();
+}
+
+#[cfg(test)]
 pub fn test_entrust(state: &AppState, coordinator: &str, conversation: &str) {
     open(&state.space().unwrap())
         .unwrap()
@@ -1315,6 +1320,11 @@ fn answer_of(full: &str) -> (String, bool) {
 }
 
 /// Le titre d’une tâche.
+pub(crate) fn asked_in(state: &AppState, id: &str) -> Option<String> {
+    let db = open(&state.space().ok()?).ok()?;
+    db.query_row("SELECT asked_in FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| row.get(0)).ok().flatten()
+}
+
 pub fn key_of(state: &AppState, id: &str) -> Option<String> {
     let db = open(&state.space().ok()?).ok()?;
     db.query_row("SELECT key FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| row.get(0)).ok()
@@ -1571,6 +1581,8 @@ pub fn relaunch(state: &AppState, coordinator: &str, id: &str, extra: Option<&st
          WHERE id = ?1 AND coordinator = ?2",
         params![id, coordinator, extra, in_place, now_ms()],
     )?;
+    // Elle suit désormais le tour qui la relance (AP-182).
+    crate::pill::settled::asked_again(state, coordinator, id);
     state.emit("agent:tasks", json!({ "coordinator": coordinator }));
     crate::pill::activities::entrusted(coordinator);
     Ok(json!({
@@ -1603,6 +1615,7 @@ pub fn add_to_task(state: &AppState, coordinator: &str, id: &str, text: &str, as
             params![id, coordinator, message, now_ms()],
         )?;
     }
+    crate::pill::settled::asked_again(state, coordinator, id);
     if live {
         push_action(&db, id, Action { kind: "message".into(), text: Some(message) })?;
         state.emit("agent:tasks", json!({ "coordinator": coordinator }));

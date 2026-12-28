@@ -115,6 +115,7 @@ fn announced(conversation: &str, agent: &str, title: &str, items: Vec<Item>, tog
         from_reply: false,
         full: None,
         asked_at: super::now_ms(),
+        turn: None,
     }
 }
 
@@ -297,6 +298,13 @@ impl Pill {
     /// Le contenu que montre un travail : un autre s’y ajoutera ([`Pill::joined`]).
     pub(super) fn announce_from(&mut self, run: &str, question: Question) -> String {
         self.remember(Announced { run: Some(run.to_string()), ..Announced::new(question, true) })
+    }
+
+    /// La cloche n’en garde pas de ligne, même au prochain démarrage (AP-182).
+    pub(super) fn not_in_bell(&mut self, id: &str) {
+        for known in self.contents.iter_mut().filter(|known| known.question.id == id) {
+            (known.bell, known.saved) = (false, false);
+        }
     }
 
     /// Ce que les cartes tiennent, pour la base.

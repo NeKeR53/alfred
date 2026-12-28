@@ -148,6 +148,15 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
         return kept("Sa réponse est déjà en route.");
     }
     let mut told = json!({ "closed": true, "id": id, "question": question.question });
+    // Répondue (ailleurs, ou dans ce fil) : la suite n’est pas à garder (AP-182). Remplacée ou dépassée, rien ne change.
+    if said("answer").is_some() || said("reason").as_deref() == Some("answered") {
+        let turn = crate::agents::session::turn_of(state, conversation);
+        let mut pill = pill();
+        pill.settle_question(&question);
+        if let Some(turn) = turn {
+            pill.settle_turn(&turn);
+        }
+    }
     if question.plan.is_some() {
         told["next"] = json!("L’action préparée n’est pas partie : fais-la toi-même.");
     }
@@ -240,8 +249,10 @@ fn hand_over(state: &Arc<AppState>, question: Question, answer: Answer) {
     let text = questions::answer_text(&question, &answer);
     let contexts = questions::shown_context(&question, &answer).into_iter().collect();
     let said = questions::said(&question, &answer);
+    let turn = uuid::Uuid::new_v4().to_string();
+    pill().settle_turn(&format!("pill-{turn}"));
     super::background(async move {
-        let sent = super::ask_agent(&state, uuid::Uuid::new_v4().to_string(), &question.conversation, false, text, contexts, said, None).await;
+        let sent = super::ask_agent(&state, turn, &question.conversation, false, text, contexts, said, None).await;
         match sent {
             Ok(_) => pill().delivered(&question.id, true),
             Err(error) => {

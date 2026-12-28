@@ -1276,6 +1276,8 @@ async fn answer(args: &Value) -> AppResult<Value> {
     let handle: String = arg(args, "handle")?;
     let approval: String = arg(args, "approvalId")?;
     let option: String = arg(args, "optionId")?;
+    // La suite de ce tour ne sera pas à garder (AP-182).
+    crate::pill::approval_answered(&approval);
     if approval.starts_with(OWN_APPROVAL) {
         let sender = own_approvals().lock().map_err(|_| gone())?.remove(&approval);
         if let Some(sender) = sender {

@@ -237,6 +237,9 @@ pub struct Question {
     pub note: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
+    /// Le tour qui la pose (AP-182) : répondue, ce qu’il finit d’en dire n’est pas à garder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<String>,
     #[serde(default)]
     pub items: Vec<Item>,
     /// Les contenus se lisent ensemble, côte à côte ; sinon l’un après l’autre (AP-90).
@@ -893,6 +896,7 @@ pub fn parse(args: &Value, conversation: &str, agent: &str, now: i64) -> AppResu
         own: None,
         from_reply: false,
         full: None,
+        turn: None,
         asked_at: now,
     };
     if question.sheet.is_none() {

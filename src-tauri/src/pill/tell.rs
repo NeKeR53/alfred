@@ -88,7 +88,9 @@ pub fn passage_of(state: &AppState, conversation: &str) -> Option<String> {
 /// Un passage de `automation` est fini : le suivant porte le même nom, et fait sa propre nouvelle, même si celle-ci n’est
 /// pas encore ouverte.
 pub fn passage_ended(automation: &str) {
-    super::pill().work_ended(automation);
+    let mut pill = super::pill();
+    pill.work_ended(automation);
+    pill.end_settled_run(automation);
 }
 
 /// Un travail de fond montre une action à valider (AP-53) : sa nouvelle est donnée. La carte est déjà dans la file de la
@@ -168,12 +170,16 @@ fn content_of(conversation: &str, name: &str, title: &str, body: Option<&str>, s
 /// `bell` : la cloche en garde une ligne ; sinon, l’appelant l’écrit.
 fn put(state: &AppState, run: &str, question: Question, report: super::Report, bell: bool, source: &str) -> (String, bool) {
     let viewed = super::is_viewed(&report.conversation);
+    let bell = bell && !report.is_over();
     let (id, joins) = {
         let mut pill = super::pill();
         match pill.joined(run, &question) {
             Some(id) => (id, true),
             None => {
                 let id = pill.announce_from(run, question);
+                if report.is_over() {
+                    pill.not_in_bell(&id);
+                }
                 if !viewed {
                     pill.told(super::Report { content: Some(id.clone()), ..report.clone() });
                 }
@@ -204,11 +210,12 @@ pub(super) fn worker(state: &AppState, agent: &str) -> Option<super::activities:
 
 /// Une annonce faite dans une conversation (`alfred notify`), qui porte un contenu : la barre la dit, sans carte et sans
 /// voix (AP-145). Rend l’identifiant du contenu, et si la pastille le montre : sinon l’app prévient elle-même.
-pub fn announce(state: &AppState, conversation: &str, name: &str, title: &str, body: Option<&str>, show: Option<Question>) -> Option<(String, bool)> {
+pub fn announce(state: &AppState, conversation: &str, name: &str, title: &str, body: Option<&str>, show: Option<Question>, over: bool) -> Option<(String, bool)> {
+    let over = over && show.is_none();
     let question = content_of(conversation, name, title, body, show)?;
     let agent = worker(state, &crate::agent_roster::agent_of(state, conversation));
     let reminder = passage_of(state, conversation).and_then(|run| reminder_of(state, &run));
-    let report = super::Report { title: Some(title.to_string()), agent, reminder, ..super::Report::of(conversation, &super::shown_text(body.unwrap_or_default())) };
+    let report = super::Report { title: Some(title.to_string()), agent, reminder, settled: over, ..super::Report::of(conversation, &super::shown_text(body.unwrap_or_default())) };
     let (id, _) = put(state, &work_of(state, conversation), question, report, false, name);
     super::publish(state, false);
     Some((id, super::APP.get().is_some() && !super::is_viewed(conversation)))
@@ -275,6 +282,7 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
     if let Some(run) = run {
         told().insert(run.to_string());
     }
+    let explicit = show.is_some();
     let worker = worker(state, agent);
     let name = worker.as_ref().map(|worker| worker.name.clone());
     let text = match body {
@@ -292,7 +300,9 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
     let question = if page { None } else { content_of(open.as_deref().filter(|open| !open.starts_with(PAGE_TARGET)).unwrap_or(&thread), shown_by, title, body, show) };
     let target = open.unwrap_or(thread);
     let reminder = run.and_then(|run| reminder_of(state, run));
-    let report = super::Report { title: Some(title.to_string()), agent: worker, reminder, failed, ..super::Report::of(&target, &super::shown_text(body.unwrap_or_default())) };
+    // Le passage attendait une réponse, et l’a eue : son résultat ne se garde pas. Un contenu montré exprès, si (AP-182).
+    let over = !explicit && run.is_some_and(|run| super::pill().run_is_settled(run));
+    let report = super::Report { settled: over, title: Some(title.to_string()), agent: worker, reminder, failed, ..super::Report::of(&target, &super::shown_text(body.unwrap_or_default())) };
     // Une panne se lit, elle ne se dit pas.
     let aloud = say.filter(|_| !failed).map(|say| named(name.as_deref(), say));
     let speak = || {
@@ -301,7 +311,7 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
         }
     };
     let Some(question) = question else {
-        if bell {
+        if bell && !report.is_over() {
             ring(state, &target, None, Some(&report.stamp.id), title, body, failed, shown_by, false);
         }
         super::pill().told(report);

@@ -90,6 +90,7 @@ impl Pill {
             .or_else(|| own().next().filter(|question| question.asked_at >= since || clear))
             .cloned();
         if let Some(question) = answered {
+            self.settle_question(&question);
             self.answering.insert(question.id.clone());
             self.drop_twin(&question);
             self.unclear.retain(|known| !known.is_for(&question.id));

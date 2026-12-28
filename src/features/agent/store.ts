@@ -363,6 +363,8 @@ const announced = new Set<string>();
 interface InPill {
   told: boolean;
   card?: string | undefined;
+  /** La suite d’une question répondue (AP-182) : finie, elle ne laisse aucune ligne dans la cloche. */
+  settled?: boolean;
 }
 const UNTOLD: InPill = { told: false };
 /**
@@ -420,6 +422,8 @@ export const IDLE_SESSION_MS = 10 * 60_000;
 const WORKER_WAKE_MS = 2 * 60_000;
 /** Commandes de fond arrêtées par l’utilisateur, par `conversation:tâche` (AP-151). */
 const userStopped = new Set<string>();
+/** Le tour pendant lequel le travail d’un tour `worker-` a été lancé : sa suite en descend (AP-182). */
+const launchedIn = new Map<string, string>();
 /** Annonces regroupées pendant une réponse : au plus une mise à jour toutes les 120 ms (8 rendus par seconde). */
 const STREAM_INTERVAL_MS = 120;
 const SELECTED_KEY = "alfred.agents.selected";
@@ -902,7 +906,15 @@ export const useAgents = create<AgentState>((set, get) => {
     if (turn.user.mission) return UNTOLD;
     // Demande de la pastille : le cœur en a la réponse, sauf une suite venue après la fin qu’il a reçue.
     // Sa question est déjà une carte, qui part avec la réponse ; une notification du système, elle, resterait (AP-158).
-    if (!late && turn.id.startsWith(PILL_TURN)) return question ? { told: true } : UNTOLD;
+    if (!late && turn.id.startsWith(PILL_TURN)) {
+      if (question) return { told: true };
+      try {
+        return { told: false, settled: (await invoke<boolean>("pill.settled", { turn: turn.id })) === true };
+      } catch (error) {
+        console.warn("Suite d’une question non reconnue :", error);
+        return UNTOLD;
+      }
+    }
     if (requestTurn(conversation.turns)?.id.startsWith(AUTOMATION_TURN)) return UNTOLD;
     if (isViewed(id) && document.hasFocus()) return UNTOLD;
     const text = question || markedText(turn) || turn.error;
@@ -913,6 +925,8 @@ export const useAgents = create<AgentState>((set, get) => {
         text,
         since: turn.startedAt,
         ...aboutTurn(turn),
+        // La suite d’une question répondue ne se garde pas (AP-182) : un retour de sous-agent suit le tour qui l’a lancé.
+        ...(launchedIn.has(turn.id) ? { from: [launchedIn.get(turn.id)] } : {}),
         // Le cœur a pu recevoir ce tour d’une demande de la pastille : il ne l’annonce qu’une fois (AP-161). La suite
         // d’une fin déjà reçue est un texte neuf.
         ...(late ? {} : { turn: turn.id }),
@@ -921,11 +935,17 @@ export const useAgents = create<AgentState>((set, get) => {
         // Une panne se dit toujours, même après un contenu déjà annoncé.
         ...(turn.status === "error" ? { failed: true } : {}),
       };
-      const answer = await invoke<{ told: boolean; entrusted: boolean; news?: string | null } | null>(
-        "pill.report",
-        report,
-      );
-      return { told: Boolean(answer?.told || answer?.entrusted), card: answer?.news ?? undefined };
+      const answer = await invoke<{
+        told: boolean;
+        entrusted: boolean;
+        news?: string | null;
+        settled?: boolean;
+      } | null>("pill.report", report);
+      return {
+        told: Boolean(answer?.told || answer?.entrusted),
+        card: answer?.news ?? undefined,
+        settled: answer?.settled,
+      };
     } catch (error) {
       console.warn("Compte rendu non montré dans la pastille :", error);
       return UNTOLD;
@@ -943,6 +963,8 @@ export const useAgents = create<AgentState>((set, get) => {
     else if (!told && turn.status === "error")
       announceSystem("error", id, t.systemError(title), plainText(lastAssistantText(turn)) || undefined);
     if (viewed) return;
+    // Le résultat d’une question répondue est dit et reste dans la conversation, sans ligne (AP-182).
+    if (inPill.settled && !question && turn.status === "done") return;
     // Un tour arrêté que l’utilisateur n’a pas vu compte comme un échec, comme dans OneApp ; une question
     // bloquante attend sa réponse.
     const failed = turn.status === "error" || turn.status === "cancelled";
@@ -1505,6 +1527,8 @@ export const useAgents = create<AgentState>((set, get) => {
     };
     itemTurns.set(id, new Map());
     unended.delete(id);
+    const launcher = conversation.turns.filter((item) => item.startedAt <= worker.startedAt).at(-1);
+    if (launcher) launchedIn.set(turn.id, launcher.id);
     patchConversation(id, (latest) => ({ ...latest, turns: [...latest.turns, turn], updatedAt: now }));
     patchRuntime(id, (runtime) => ({ ...runtime, status: "responding" }));
   };
