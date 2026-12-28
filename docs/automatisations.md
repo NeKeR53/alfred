@@ -649,8 +649,9 @@ nouvelle page : le moteur des automatisations est étendu.
   dernière lecture connue.
 - Un rendez-vous disparu se cherche dans l’année à venir avant de compter comme annulé. Déplacé plus loin, il compte
   comme annulé.
-- Non vérifié : un vrai agenda (la forme de `gog calendar events --json` vient de l’API Google, sans essai réel), la
-  vraie application, Windows, une vraie veille.
+- Vérifié le 2026-12-28 : un vrai agenda Google (agenda de test, sans invité), à l’heure réelle : rendez-vous fixe, déplacé,
+  annulé ; la vraie application en copie isolée, fermée de force puis relancée. Non vérifié : Windows en marche, une vraie
+  veille du Mac, un autre service qu’un agenda Google.
 
 ## Suites possibles (non faites)
 
