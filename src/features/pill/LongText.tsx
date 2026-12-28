@@ -23,6 +23,13 @@ export function keepLines(text: string): string {
     .join("\n");
 }
 
+/**
+ * Le socle retire d’un lien tout protocole inconnu, `file:` et la lettre d’un lecteur Windows compris : le chemin se
+ * réécrit pour qu’un lien vers une vidéo du disque reste un lien (AP-179).
+ */
+export const keepLocalLinks = (text: string) =>
+  text.replace(/(\]\(<?)(?:file:\/\/\/?)?([A-Za-z]:[\\/])/g, "$1./$2").replace(/(\]\(<?)file:\/\//g, "$1");
+
 export interface LongTextProps {
   text: string;
   marks?: readonly MarkdownMark[];
@@ -46,7 +53,7 @@ export default function LongText({ text, marks, imagesFrom }: LongTextProps) {
       {...(marks ? { marks } : {})}
       {...(imagesFrom === undefined ? {} : { renderImage })}
     >
-      {keepLines(text)}
+      {keepLines(keepLocalLinks(text))}
     </Markdown>
   );
 }

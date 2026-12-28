@@ -41,6 +41,8 @@ pub mod hearing;
 mod home;
 pub mod home_life;
 pub mod lessons;
+pub(crate) mod media_words;
+pub(crate) mod player;
 mod prepared;
 mod shown;
 #[cfg(all(test, unix))]
@@ -338,6 +340,9 @@ pub struct Pill {
     opened_aloud: Option<String>,
     /// Les pages du seul document montré, dites par la fenêtre une fois qu’il est ouvert.
     pages: Option<Pages>,
+    /// Le son ou la vidéo de devant (AP-179, `player.rs`), et la vidéo ouverte par un lien.
+    player: Option<player::Player>,
+    detour: Option<player::Detour>,
     /// Alfred raconte ce que montre le calque (AP-129, `tale.rs`).
     tale: Option<tale::Tale>,
     /// Numéro de la dernière demande de l’utilisateur ; une réponse d’agent plus ancienne ne remplace rien.
@@ -566,6 +571,9 @@ pub struct Preview {
     /// Ce qu’Alfred en raconte (AP-129).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tale: Option<tale::Telling>,
+    /// Un son ou une vidéo devant : ce que la vue doit en faire (AP-179).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media: Option<player::MediaView>,
 }
 
 /// Ce qui montre un lien suivi (AP-166).
@@ -663,7 +671,9 @@ impl Pill {
                 question: question.clone(),
                 item: item.clone(),
                 page: self.pages().map(|pages| pages.at),
-                tale: self.telling(),
+                // Pendant la vidéo d’une étape, ses mots sont dits : rien ne la couvre.
+                tale: self.telling().filter(|_| !self.tale_watching()),
+                media: self.media_view(),
             }),
             asked: self.asked.clone(),
             sent: self.sent().map(|sent| SentView {
@@ -1070,6 +1080,8 @@ impl Pill {
 
     /// Les contenus se ferment. L’agent ne demandait rien : c’est fini. Il attend une réponse : la question reste.
     fn close_preview(&mut self) {
+        // Fermé depuis la vidéo d’un lien, c’est la diapo du lien qui se ferme.
+        self.drop_clip();
         let Some((question, _)) = self.preview.take() else { return };
         self.closed = Some(orders::Closed::Content(question.clone()));
         if self.question(&question).is_ok_and(|question| !question.awaits()) {
@@ -1281,6 +1293,8 @@ impl Pill {
         if (self.preview.is_some() || self.meeting.is_some() || (self.stack.open && self.is_taken())) && self.phase != Phase::Closed {
             self.dismissed = Some(self.generation);
             self.phase = Phase::Closed;
+        } else if self.leave_clip() {
+            // La diapo du lien revient.
         } else if self.preview.is_some() && (self.meeting.is_some() || self.stack.open) {
             self.close_preview();
         } else if self.meeting.is_some() && self.stack.open && !self.stack_seen() {
@@ -1317,6 +1331,15 @@ impl Pill {
 
     /// `heard` : le geste que Laya a lu dans ces mots ([`gestures::understand`]). Les phrases exactes passent d’abord.
     fn route_heard(&mut self, text: &str, heard: Option<&Heard>) -> Effect {
+        let effect = self.route_words(text, heard);
+        // Une question à un agent : la vidéo l’attend, en pause (AP-179).
+        if matches!(effect, Effect::Send { .. } | Effect::Run { .. }) {
+            self.media_asked();
+        }
+        effect
+    }
+
+    fn route_words(&mut self, text: &str, heard: Option<&Heard>) -> Effect {
         let text = text.trim();
         if text.is_empty() {
             self.phase = Phase::Reply { text: crate::i18n::tr("Je n’ai rien entendu."), reminder: None };
@@ -1455,7 +1478,10 @@ impl Pill {
                 Effect::None
             }
             Act::Close => {
-                self.close_preview();
+                // Devant la vidéo d’un lien, c’est elle qui se ferme : la diapo revient.
+                if !self.leave_clip() {
+                    self.close_preview();
+                }
                 self.phase = Phase::Closed;
                 Effect::None
             }
@@ -2049,6 +2075,11 @@ fn publish(state: &AppState, focus: bool) {
         let (view, (pill_window, overlay), kept, cards, passing, quiet) = {
             let mut pill = pill();
             pill.follow_tale();
+            pill.follow_media();
+            // La vidéo part : la voix se tait avec elle (AP-179).
+            if player::mirror(&pill) {
+                crate::voice::reply::hush_now();
+            }
             pill.follow_opening();
             pill.pop_due();
             pill.prune_later();
@@ -4166,11 +4197,26 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
                     Effect::None
                 }
                 "close" => {
-                    pill.close_preview();
+                    if !pill.leave_clip() {
+                        pill.close_preview();
+                    }
                     Effect::None
                 }
                 other => return Err(AppError::new(format!("Action inconnue : « {other} »."))),
             }
+        }
+        // Où en est le lecteur (AP-179) : rien ne se redessine si rien ne change.
+        "pill.media" => {
+            let heard: player::Heard = serde_json::from_value(args.clone())?;
+            if !pill().media_heard(&heard) {
+                return Ok(Value::Null);
+            }
+            Effect::None
+        }
+        // Un lien vers une vidéo du disque, suivi dans la grande vue (AP-179).
+        "pill.video" => {
+            player::open_linked(state, Some(arg(args, "href")?)).await;
+            return Ok(view_value());
         }
         "pill.undo" => {
             let id: String = arg(args, "id")?;

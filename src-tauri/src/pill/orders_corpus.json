@@ -946,5 +946,291 @@
    "continua la migrazione",
    "riassumi la conversazione"
   ]
+ },
+ "video_orders": {
+  "fr": {
+   "video_play": [
+    "lis la vidéo",
+    "lance la vidéo",
+    "joue la vidéo",
+    "démarre la vidéo",
+    "tu peux lire",
+    "mets la lecture",
+    "ouvre la vidéo",
+    "lance le film"
+   ],
+   "pause": [
+    "pause",
+    "mets pause",
+    "mets sur pause",
+    "pause la vidéo",
+    "stop",
+    "arrête la vidéo",
+    "tu peux mettre en pause",
+    "fige l’image là"
+   ],
+   "resume": [
+    "reprends",
+    "continue",
+    "reprends la vidéo",
+    "continue la lecture",
+    "tu peux reprendre",
+    "reprends s’il te plaît",
+    "allez, continue",
+    "c’est bon tu peux relancer"
+   ],
+   "video_forward": [
+    "avance un peu",
+    "avance",
+    "avance de deux minutes",
+    "avance de trente secondes",
+    "saute quelques secondes",
+    "avance la vidéo d’une minute",
+    "passe l’introduction",
+    "va un peu plus loin"
+   ],
+   "video_back": [
+    "recule un peu",
+    "recule",
+    "recule de trente secondes",
+    "reviens un peu en arrière",
+    "reviens en arrière de dix secondes",
+    "rembobine un peu",
+    "retour arrière",
+    "remonte un chouïa"
+   ],
+   "video_seek": [
+    "va à deux minutes",
+    "mets-toi à 2 min 30",
+    "à une heure dix, va",
+    "va à 4:15",
+    "reviens au début",
+    "recommence la vidéo",
+    "place-toi à trois minutes",
+    "saute directement à la sixième minute"
+   ],
+   "video_end": [
+    "va à la fin",
+    "va tout à la fin",
+    "avance jusqu’à la fin",
+    "va à la fin de la vidéo"
+   ],
+   "video_rewatch": [
+    "remets ce passage",
+    "repasse ce moment",
+    "rejoue ce passage",
+    "remets ce passage s’il te plaît",
+    "repasse ce passage",
+    "fais-moi réentendre ce bout"
+   ],
+   "video_show": [
+    "reviens à la présentation",
+    "reprends la présentation",
+    "retourne aux diapos",
+    "reviens aux slides",
+    "assez regardé, on poursuit l’exposé",
+    "quitte le film et reviens à ce que tu disais"
+   ]
+  },
+  "en": {
+   "video_play": [
+    "play the video",
+    "play",
+    "start the video"
+   ],
+   "pause": [
+    "pause",
+    "pause the video",
+    "stop",
+    "hold it there"
+   ],
+   "resume": [
+    "resume",
+    "continue",
+    "carry on playing"
+   ],
+   "video_forward": [
+    "skip forward a bit",
+    "skip ahead a minute",
+    "forward thirty seconds",
+    "jump past this bit"
+   ],
+   "video_back": [
+    "go back 30 seconds",
+    "rewind a little",
+    "go back a bit",
+    "wind back a few seconds"
+   ],
+   "video_seek": [
+    "go to two minutes",
+    "go to 1:05",
+    "back to the beginning",
+    "jump to minute seven"
+   ],
+   "video_end": [
+    "go to the end"
+   ],
+   "video_rewatch": [
+    "play that part again",
+    "show me that bit once more"
+   ],
+   "video_show": [
+    "back to the slides",
+    "back to the presentation"
+   ]
+  },
+  "de": {
+   "video_play": [
+    "spiel das video",
+    "abspielen"
+   ],
+   "pause": [
+    "pause",
+    "pause das video",
+    "halt das mal an"
+   ],
+   "resume": [
+    "weiter",
+    "mach weiter"
+   ],
+   "video_forward": [
+    "spring 30 sekunden vor",
+    "ein bisschen vor"
+   ],
+   "video_back": [
+    "spring 20 sekunden zurück",
+    "ein bisschen zurück"
+   ],
+   "video_seek": [
+    "spring auf 3 minuten",
+    "zurück zum anfang"
+   ],
+   "video_end": [
+    "geh ans ende"
+   ],
+   "video_rewatch": [
+    "spiel die stelle noch einmal"
+   ],
+   "video_show": [
+    "zurück zur präsentation"
+   ]
+  },
+  "es": {
+   "video_play": [
+    "reproduce el vídeo",
+    "pon el vídeo"
+   ],
+   "pause": [
+    "pausa",
+    "para el vídeo"
+   ],
+   "resume": [
+    "continúa",
+    "sigue"
+   ],
+   "video_forward": [
+    "adelanta un poco",
+    "salta un poco adelante"
+   ],
+   "video_back": [
+    "retrocede quince segundos",
+    "un poco atrás"
+   ],
+   "video_seek": [
+    "ve a dos minutos",
+    "vuelve al principio"
+   ],
+   "video_end": [
+    "ve al final"
+   ],
+   "video_rewatch": [
+    "pon ese trozo otra vez"
+   ],
+   "video_show": [
+    "vuelve a la presentación"
+   ]
+  },
+  "it": {
+   "video_play": [
+    "riproduci",
+    "avvia il video"
+   ],
+   "pause": [
+    "pausa",
+    "ferma il video"
+   ],
+   "resume": [
+    "riprendi",
+    "continua"
+   ],
+   "video_forward": [
+    "vai avanti un po’",
+    "vai avanti di due minuti"
+   ],
+   "video_back": [
+    "torna indietro un po’",
+    "indietro di dieci secondi"
+   ],
+   "video_seek": [
+    "vai a due minuti",
+    "torna all’inizio"
+   ],
+   "video_end": [
+    "vai alla fine"
+   ],
+   "video_rewatch": [
+    "rimetti quel passaggio"
+   ],
+   "video_show": [
+    "torna alla presentazione"
+   ]
+  }
+ },
+ "video_traps": {
+  "fr": [
+   "avance la réunion d’une heure",
+   "recule le rendez-vous",
+   "avance le point de deux jours",
+   "reviens vers moi dans dix minutes",
+   "arrête le serveur à minuit",
+   "reprends le dossier Martin",
+   "va à la réunion de deux heures",
+   "mets le budget à zéro",
+   "lance la vidéo sur les réseaux",
+   "envoie cette vidéo à Paul",
+   "résume-moi la vidéo",
+   "qu’est-ce qu’il dit à deux minutes",
+   "combien de temps dure la vidéo ?",
+   "coupe la vidéo en deux",
+   "télécharge la vidéo",
+   "la vidéo est trop longue",
+   "il faudrait avancer sur ce sujet",
+   "on revient là-dessus demain",
+   "pause déjeuner à midi et demi",
+   "va chercher la présentation de mars"
+  ],
+  "en": [
+   "move the meeting up an hour",
+   "push the appointment back",
+   "send this video to Paul",
+   "summarize the video",
+   "we should go back to the client",
+   "play along with them for two minutes"
+  ],
+  "de": [
+   "verschieb den termin um eine stunde",
+   "schick das video an das team",
+   "fass das video zusammen"
+  ],
+  "es": [
+   "adelanta la reunión una hora",
+   "envía el vídeo al equipo",
+   "resume el vídeo"
+  ],
+  "it": [
+   "anticipa la riunione di un’ora",
+   "manda il video al gruppo",
+   "riassumi il video"
+  ]
  }
 }

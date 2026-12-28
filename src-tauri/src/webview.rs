@@ -80,6 +80,8 @@ mod tests {
                 let args = window["additionalBrowserArgs"].as_str().unwrap_or_default();
                 assert!(args.contains("--enable-gpu-rasterization"), "{name} : {args}");
                 assert!(args.contains("--ignore-gpu-blocklist"), "{name} : {args}");
+                // Sans elle, WebView2 refuse de lancer une vidéo demandée à la voix (AP-179).
+                assert!(args.contains("--autoplay-policy=no-user-gesture-required"), "{name} : {args}");
                 assert!(args.contains("--force-webrtc-ip-handling-policy=disable_non_proxied_udp"), "{name} : {args}");
             }
         }

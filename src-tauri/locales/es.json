@@ -2184,5 +2184,12 @@
   "Plusieurs travaux, dites lequel arrêter :": "Hay varios trabajos, di cuál detener:",
   "`target` manque : le nom ou l’identifiant du contenu (`state` les donne).": "Falta `target`: el nombre o identificador del contenido (`state` los da).",
   "Action inconnue : « {other} » ({0}).": "Acción desconocida: «{other}» ({0}).",
-  "Quelle action de la pastille l’utilisateur demande-t-il ?": "¿Qué acción de la pastilla pide el usuario?"
+  "Quelle action de la pastille l’utilisateur demande-t-il ?": "¿Qué acción de la pastilla pide el usuario?",
+  "`at` manque : l’instant, « 2:00 », des secondes, ou « end ».": "Falta `at`: el instante, «2:00», segundos o «end».",
+  "`at` n’est pas un instant : « 2:00 », des secondes, ou « end ».": "`at` no es un instante: «2:00», segundos o «end».",
+  "`by` manque : les secondes, négatives pour reculer.": "Falta `by`: los segundos, negativos para retroceder.",
+  "`show.{key}` n’est pas un instant : des secondes, ou « 2:30 ».": "`show.{key}` no es un instante: segundos o «2:30».",
+  "Aucune vidéo sur cette page.": "No hay ningún vídeo en esta página.",
+  "La vidéo dure {{duration}} : je suis à la fin.": "El vídeo dura {{duration}}: estoy al final.",
+  "Le son dure {{duration}} : je suis à la fin.": "El audio dura {{duration}}: estoy al final."
 }

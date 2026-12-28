@@ -5018,3 +5018,55 @@ bulle bleue « Relance automatique… », avec son JSON.
 - **La file garde son ordre** : un suivi caché ne change pas de place quand on déplace les autres messages.
 - Rien n’est effacé : le message reste dans la conversation gardée. Seul l’affichage change, donc les anciennes bulles
   disparaissent aussi.
+
+### AP-179. Des vidéos dans la grande vue, pilotées à la voix
+
+Demande (2026-12-28) : montrer une vidéo en grand, la lancer, la mettre en pause, avancer, reculer, aller à un instant ;
+passer d’une présentation à une vidéo et revenir. Même code sur Mac et Windows.
+
+**Le cœur décide, la fenêtre lit** (`pill/player.rs`)
+- La vue reçoit `preview.media` : en lecture ou non, et l’instant demandé. Elle rend où elle en est (`pill.media`), quatre
+  fois par seconde au plus. Chaque demande a un numéro : un relevé parti avant elle ne la défait pas.
+- socle-ui 9.24.0 (D-903) porte l’instant demandé, la position, la fin, l’échec et le lien vers un fichier. Aucun dessin
+  nouveau. Le volume et le son coupé ne sont pas ajoutés : « plus fort » reste celui de l’ordinateur.
+
+**Les ordres** (`pill/media_words.rs`, vocabulaire fermé, cinq langues)
+- Lire, pause, reprendre, avancer, reculer (10 s sans durée), aller à un instant, au début, à la fin, « remets ce
+  passage » (10 s en arrière), « reviens à la présentation ».
+- Ils ne valent que devant une vidéo ou un son. « Suivante » et « précédente » changent toujours de contenu. « Va à la
+  deux » est un contenu, « va à deux minutes » un instant. Après la fin : une seconde avant elle, et Alfred le dit.
+- L’agent : `alfred screen video_play|video_pause|video_seek --at 2:00|video_skip --by -30`. La réponse donne la
+  position, la durée et si elle passe.
+**Laya** (`learned/actions.rs`)
+- Deux têtes. Sans vidéo, celle d’avant (`actions_tete.bin`), inchangée à l’octet, avec la même question et les mêmes
+  phrases. Devant une vidéo ou un son, une seconde (`actions_tete_video.bin`, décision `pastille/video`), avec cinq
+  actions de plus (`video_forward`, `video_back`, `video_seek`, `video_rewatch`, `video_show`).
+- Une seule tête pour tout faisait baisser les anciens ordres (573 → 542 sur 1234 phrases de côté) : écartée.
+- Devant une vidéo, sur les phrases de côté : Laya seul lit 42 des 101 ordres vidéo, les règles et Laya 94. Pièges
+  vidéo : Laya en prend 2 sur 54 (« avance le point de deux jours »), un nombre qui n’est pas une durée l’écarte : 0.
+  Pièges d’avant redits devant une vidéo : 26 sur 1214.
+- La durée et l’instant se lisent toujours par règle.
+- Refaire la tête de la vidéo : `ALFRED_LAYA_VIDEO=1` devant l’essai `laya_learns_the_actions`.
+
+**Alfred se tait pendant la vidéo**
+- Vidéo en lecture : ni récit, ni voix, ni annonce parlée. Le message s’affiche.
+- Il parle : la vidéo se met en pause. Elle repart si rien n’en sort ou si c’est un ordre de lecture. Une question à un
+  agent la laisse en pause jusqu’à « reprends ».
+- Le son de la vidéo n’est pas sa voix : en conversation continue, la piste du système est ignorée ; au micro, une autre
+  voix que la sienne est ignorée ; une phrase trop courte pour une empreinte ne vaut que si elle est un ordre de vidéo.
+
+**De la diapo à la vidéo, puis retour**
+- Un lien vers une vidéo ou un son du disque (relatif, `file:`, chemin complet ; `#t=120`) l’ouvre dans la vue.
+  « Lance la vidéo » ouvre le premier lien de la page. Fin, « reviens à la présentation », « ferme » ou Échap : la même
+  diapo, au même mot.
+- Dans une suite, `file` avec `start` et `end` : le récit dit ses mots, joue la vidéo, attend sa fin, puis continue.
+  « Reprends la présentation » la laisse.
+- Absente, abîmée ou illisible : sa fiche avec la raison, et le récit continue.
+- Un lien YouTube ou web s’ouvre dehors, comme avant : [étude](videos-internet.md).
+
+**Limites**
+- Sans empreinte de sa voix gardée, ce que le micro entend de la vidéo passe pour lui. Un casque l’évite.
+- En visio, ce que disent les autres participants est ignoré tant qu’une vidéo passe.
+- L’enregistrement d’une réunion transcrit aussi la vidéo.
+- Un fichier `.md` montré se lit comme du code : ses liens ne se cliquent pas. « Lance la vidéo » les trouve.
+- Windows n’est pas essayé. La voix réelle sur une vraie vidéo n’est pas essayée.

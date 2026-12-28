@@ -69,34 +69,34 @@
    "SettingsPage": 747,
    "WindowFrame": 842,
    "PreviewOverlay": 843,
-   "Page": 896,
-   "Page.Section": 904,
-   "Page.Grid": 907,
-   "PageSection": 904,
-   "PageGrid": 907,
-   "ChatDock": 909,
-   "WorkSquares": 910,
-   "ActivityVisual": 912,
-   "ChatPage": 922,
-   "DetailPage": 928,
-   "DetailPage.Section": 904,
-   "TreeView": 937,
-   "Terminal": 952,
-   "LogViewer": 963,
-   "DiffView": 976,
-   "DiffStat": 979,
-   "DocumentViewer": 980,
-   "HtmlContent": 987,
-   "Accordion": 992,
-   "InlineEdit": 994,
-   "ProgressIndicator": 1001,
-   "Popover": 1006,
-   "DatePicker": 1012,
-   "DateRangePicker": 1017,
-   "Alert": 1023,
-   "ErrorBoundary": 1027,
-   "NumberField": 1029,
-   "Disclosure": 992,
+   "Page": 901,
+   "Page.Section": 909,
+   "Page.Grid": 912,
+   "PageSection": 909,
+   "PageGrid": 912,
+   "ChatDock": 914,
+   "WorkSquares": 915,
+   "ActivityVisual": 917,
+   "ChatPage": 927,
+   "DetailPage": 933,
+   "DetailPage.Section": 909,
+   "TreeView": 942,
+   "Terminal": 957,
+   "LogViewer": 968,
+   "DiffView": 981,
+   "DiffStat": 984,
+   "DocumentViewer": 985,
+   "HtmlContent": 992,
+   "Accordion": 997,
+   "InlineEdit": 999,
+   "ProgressIndicator": 1006,
+   "Popover": 1011,
+   "DatePicker": 1017,
+   "DateRangePicker": 1022,
+   "Alert": 1028,
+   "ErrorBoundary": 1032,
+   "NumberField": 1034,
+   "Disclosure": 997,
    "Switch": 639,
    "Divider": 582,
    "Dialog": 297,
@@ -106,7 +106,7 @@
    "Menu.Submenu": 330,
    "TextField": 603,
    "SearchField": 545,
-   "StepList": 1001,
+   "StepList": 1006,
    "StatusBadge": 554,
    "StatusDot": 555,
    "DetailPanel": 394,
@@ -114,139 +114,139 @@
    "DetailPanel.Row": 433,
    "RadioGroup": 635,
    "RadioGroup.Option": 638,
-   "FileUpload": 1035,
-   "FileList": 1042,
-   "SegmentedControl": 1046,
-   "Pagination": 1051,
-   "Spinner": 1053,
-   "Card": 1055,
-   "Chart": 1064,
-   "Sparkline": 1077,
-   "SplitButton": 1080,
-   "Slider": 1084,
-   "ColorPicker": 1090,
-   "Tag": 1097,
-   "TagGroup": 1098,
-   "CodeField": 1101,
-   "EventTimeline": 1105,
-   "IconPicker": 1115,
-   "HuePicker": 1120,
-   "BarList": 1125,
-   "Breakdown": 1129,
-   "DateScale": 1130,
-   "DecisionList": 1131,
-   "StartPrompt": 1137,
-   "UnitGrid": 1141,
-   "StateBar": 1143,
-   "StatusTiles": 1147,
-   "NodeDiagram": 1155,
-   "UsageRing": 1172,
-   "UsageMeter": 1176,
-   "ChatComposer": 1178,
-   "ChatOptions": 1196,
-   "ChatOptionButton": 1197,
-   "MentionInput": 1199,
-   "MentionText": 1205,
-   "MessageQueue": 1208,
-   "DragHandle": 1216,
-   "AttachmentChip": 1222,
-   "AttachmentList": 1226,
-   "ImageThumbnail": 1227,
-   "ImageGallery": 1231,
-   "ImageViewerScope": 1238,
-   "FileThumbnail": 1239,
-   "FileThumbnailGrid": 1240,
-   "ChatTranscript": 1242,
-   "ChatMessage": 1245,
-   "MessageActions": 1250,
-   "AgentActivity": 1257,
-   "ActivityGroup": 1264,
-   "AgentMessage": 1270,
-   "AgentReport": 1276,
-   "AgentReportBatch": 1287,
-   "WorkStatus": 1288,
-   "WorkSummary": 1290,
-   "BackgroundTasks": 1293,
-   "ChoicePrompt": 1295,
-   "Companion": 1301,
-   "Tuxedo": 1400,
-   "FloatingPill": 1401,
-   "FloatingAnswer": 1423,
-   "FloatingAgents": 1427,
-   "FloatingDock": 1432,
-   "FloatingTasks": 1433,
-   "FloatingCard": 1439,
-   "FloatingWindow": 1449,
-   "Mark": 1452,
-   "PlanTracker": 1453,
-   "SourceList": 1458,
-   "Stack": 1462,
-   "Text": 1472,
-   "VisuallyHidden": 1477,
-   "BulletList": 1479,
-   "DescriptionList": 1482,
-   "RegionPicker": 1485,
-   "FrameView": 1489,
-   "FrameView.Layer": 1492,
-   "FrameDocument": 1497,
-   "ArtifactPreview": 1498,
-   "OffscreenStage": 1504,
-   "OffscreenStage.Viewport": 1505,
-   "OnboardingPage": 1506,
-   "SortableList": 1508,
-   "ScheduleGrid": 1514,
-   "ScheduleGrid.Corner": 1516,
-   "ScheduleGrid.Period": 1517,
-   "ScheduleGrid.Day": 1518,
-   "ScheduleGrid.Band": 1516,
-   "ScheduleGrid.FullRow": 1520,
-   "ScheduleGrid.Label": 1521,
-   "ScheduleGrid.Track": 1523,
-   "ScheduleGrid.Slot": 1525,
-   "ScheduleGrid.Bar": 1528,
-   "ScheduleGrid.Milestones": 1530,
-   "ScheduleGrid.Milestone": 1531,
-   "ScheduleGrid.Marker": 1533,
-   "ChoiceTiles": 1535,
-   "ChoiceDrawing": 1544,
-   "ThemePreview": 1554,
-   "LevelScale": 1556,
-   "MeetingTime": 1560,
-   "MeetingTranscript": 1561,
-   "SoundWave": 1581,
-   "VoicePreview": 1583,
-   "PauseScale": 1585,
-   "LinkChain": 1591,
-   "Keyboard": 1599,
-   "KeyCaps": 1600,
-   "JobList": 1602,
-   "RetentionBars": 1613,
-   "HistoryBars": 1617,
-   "CheckTiles": 1621,
-   "CopyCommand": 1624,
-   "ProgramList": 1625,
-   "ProgramCards": 1632,
-   "FolderCards": 1638,
-   "TileGrid": 1645,
-   "AccessList": 1652,
-   "AccessChips": 1664,
-   "KeyForm": 1665
+   "FileUpload": 1040,
+   "FileList": 1047,
+   "SegmentedControl": 1051,
+   "Pagination": 1056,
+   "Spinner": 1058,
+   "Card": 1060,
+   "Chart": 1069,
+   "Sparkline": 1082,
+   "SplitButton": 1085,
+   "Slider": 1089,
+   "ColorPicker": 1095,
+   "Tag": 1102,
+   "TagGroup": 1103,
+   "CodeField": 1106,
+   "EventTimeline": 1110,
+   "IconPicker": 1120,
+   "HuePicker": 1125,
+   "BarList": 1130,
+   "Breakdown": 1134,
+   "DateScale": 1135,
+   "DecisionList": 1136,
+   "StartPrompt": 1142,
+   "UnitGrid": 1146,
+   "StateBar": 1148,
+   "StatusTiles": 1152,
+   "NodeDiagram": 1160,
+   "UsageRing": 1177,
+   "UsageMeter": 1181,
+   "ChatComposer": 1183,
+   "ChatOptions": 1201,
+   "ChatOptionButton": 1202,
+   "MentionInput": 1204,
+   "MentionText": 1210,
+   "MessageQueue": 1213,
+   "DragHandle": 1221,
+   "AttachmentChip": 1227,
+   "AttachmentList": 1231,
+   "ImageThumbnail": 1232,
+   "ImageGallery": 1236,
+   "ImageViewerScope": 1243,
+   "FileThumbnail": 1244,
+   "FileThumbnailGrid": 1245,
+   "ChatTranscript": 1247,
+   "ChatMessage": 1250,
+   "MessageActions": 1255,
+   "AgentActivity": 1262,
+   "ActivityGroup": 1269,
+   "AgentMessage": 1275,
+   "AgentReport": 1281,
+   "AgentReportBatch": 1292,
+   "WorkStatus": 1293,
+   "WorkSummary": 1295,
+   "BackgroundTasks": 1298,
+   "ChoicePrompt": 1300,
+   "Companion": 1306,
+   "Tuxedo": 1405,
+   "FloatingPill": 1406,
+   "FloatingAnswer": 1428,
+   "FloatingAgents": 1432,
+   "FloatingDock": 1437,
+   "FloatingTasks": 1438,
+   "FloatingCard": 1444,
+   "FloatingWindow": 1454,
+   "Mark": 1457,
+   "PlanTracker": 1458,
+   "SourceList": 1463,
+   "Stack": 1467,
+   "Text": 1477,
+   "VisuallyHidden": 1482,
+   "BulletList": 1484,
+   "DescriptionList": 1487,
+   "RegionPicker": 1490,
+   "FrameView": 1494,
+   "FrameView.Layer": 1497,
+   "FrameDocument": 1502,
+   "ArtifactPreview": 1503,
+   "OffscreenStage": 1509,
+   "OffscreenStage.Viewport": 1510,
+   "OnboardingPage": 1511,
+   "SortableList": 1513,
+   "ScheduleGrid": 1519,
+   "ScheduleGrid.Corner": 1521,
+   "ScheduleGrid.Period": 1522,
+   "ScheduleGrid.Day": 1523,
+   "ScheduleGrid.Band": 1521,
+   "ScheduleGrid.FullRow": 1525,
+   "ScheduleGrid.Label": 1526,
+   "ScheduleGrid.Track": 1528,
+   "ScheduleGrid.Slot": 1530,
+   "ScheduleGrid.Bar": 1533,
+   "ScheduleGrid.Milestones": 1535,
+   "ScheduleGrid.Milestone": 1536,
+   "ScheduleGrid.Marker": 1538,
+   "ChoiceTiles": 1540,
+   "ChoiceDrawing": 1549,
+   "ThemePreview": 1559,
+   "LevelScale": 1561,
+   "MeetingTime": 1565,
+   "MeetingTranscript": 1566,
+   "SoundWave": 1586,
+   "VoicePreview": 1588,
+   "PauseScale": 1590,
+   "LinkChain": 1596,
+   "Keyboard": 1604,
+   "KeyCaps": 1605,
+   "JobList": 1607,
+   "RetentionBars": 1618,
+   "HistoryBars": 1622,
+   "CheckTiles": 1626,
+   "CopyCommand": 1629,
+   "ProgramList": 1630,
+   "ProgramCards": 1637,
+   "FolderCards": 1643,
+   "TileGrid": 1650,
+   "AccessList": 1657,
+   "AccessChips": 1669,
+   "KeyForm": 1670
   },
   "socle-ui/markdown": {
-   "Markdown": 1672
+   "Markdown": 1677
   },
   "socle-ui/markdown-editor": {
-   "MarkdownEditor": 1682
+   "MarkdownEditor": 1687
   },
   "@alfred/kit": {
-   "Stack": 1689,
-   "Row": 1691,
-   "Text": 1693,
-   "Notice": 1697
+   "Stack": 1694,
+   "Row": 1696,
+   "Text": 1698,
+   "Notice": 1702
   },
   "@alfred/sdk": {
-   "AgentConversation": 1833,
-   "AgentConversationList": 1843
+   "AgentConversation": 1838,
+   "AgentConversationList": 1848
   }
  },
  "appels": {
@@ -452,7 +452,7 @@
     "a": [
      37,
      298,
-     894
+     899
     ],
     "r": 3
    },
@@ -465,7 +465,7 @@
    },
    "matchesShortcut": {
     "a": [
-     895,
+     900,
      768,
      298
     ],
@@ -473,7 +473,7 @@
    },
    "shortcutFromEvent": {
     "a": [
-     895,
+     900,
      298
     ],
     "r": 2
@@ -501,7 +501,7 @@
    },
    "defaultColors": {
     "a": [
-     1096
+     1101
     ],
     "r": 1
    },
@@ -513,20 +513,20 @@
    },
    "clipboardImages": {
     "a": [
-     1195
+     1200
     ],
     "r": 1
    },
    "trimMentionReferences": {
     "a": [
      37,
-     1207
+     1212
     ],
     "r": 2
    },
    "currentPlanStep": {
     "a": [
-     1454
+     1459
     ],
     "r": 1
    }
@@ -535,7 +535,7 @@
    "registerCodeRenderer": {
     "a": [
      37,
-     1681
+     1686
     ],
     "r": 2,
     "rend": {
@@ -564,7 +564,7 @@
    "onShellEvent": {
     "a": [
      37,
-     1699
+     1704
     ],
     "r": 2,
     "rend": {
@@ -574,33 +574,33 @@
    },
    "useFileDrop": {
     "a": [
-     1700
+     1705
     ],
     "r": 1
    },
    "playVoiceSample": {
     "a": [
-     1702
+     1707
     ],
     "r": 1
    },
    "useMeetingsLive": {
     "a": [
-     1703
+     1708
     ],
     "r": 1
    },
    "client": {
     "a": [
      37,
-     1704
+     1709
     ],
     "r": 1
    },
    "useChannel": {
     "a": [
      343,
-     1705
+     1710
     ],
     "r": 1
    },
@@ -620,62 +620,62 @@
     "a": [
      37,
      53,
-     1706
+     1711
     ],
     "r": 2
    },
    "usePythonChannel": {
     "a": [
      343,
-     1707
+     1712
     ],
     "r": 1
    },
    "declareTopBarSearch": {
     "a": [
-     1708,
-     1709,
-     1710
+     1713,
+     1714,
+     1715
     ],
     "r": 2
    },
    "describeTopBarActions": {
     "a": [
-     1711,
+     1716,
      343
     ],
     "r": 1
    },
    "setFrameConfirm": {
     "a": [
-     1717
+     1722
     ],
     "r": 1
    },
    "notifyActionError": {
     "a": [
-     1718,
+     1723,
      53
     ],
     "r": 1
    },
    "runTopBarAction": {
     "a": [
-     1712
+     1717
     ],
     "r": 1
    },
    "declareTopBarActions": {
     "a": [
-     1719,
-     1722
+     1724,
+     1727
     ],
     "r": 2
    },
    "useTopBarActions": {
     "a": [
-     1711,
-     1723
+     1716,
+     1728
     ],
     "r": 1
    },
@@ -691,19 +691,19 @@
    },
    "useTopBarSearch": {
     "a": [
-     1708
+     1713
     ],
     "r": 0
    },
    "useMenuEntryAction": {
     "a": [
-     1725
+     1730
     ],
     "r": 1
    },
    "usePeerMessage": {
     "a": [
-     1726
+     1731
     ],
     "r": 1
    },
@@ -721,8 +721,8 @@
    },
    "useAsync": {
     "a": [
-     1727,
-     1706
+     1732,
+     1711
     ],
     "r": 2
    },
@@ -736,7 +736,7 @@
    "useAlfredState": {
     "a": [
      343,
-     1728
+     1733
     ],
     "r": 1
    },
@@ -754,40 +754,40 @@
    },
    "initPageState": {
     "a": [
-     1732
+     1737
     ],
     "r": 1
    },
    "usePageState": {
     "a": [
      37,
-     1733
+     1738
     ],
     "r": 2
    },
    "db.query": {
     "a": [
      37,
-     1734
+     1739
     ],
     "r": 1
    },
    "db.execute": {
     "a": [
      37,
-     1734
+     1739
     ],
     "r": 1
    },
    "files.save": {
     "a": [
-     1736
+     1741
     ],
     "r": 1
    },
    "files.list": {
     "a": [
-     1737
+     1742
     ],
     "r": 0
    },
@@ -823,7 +823,7 @@
    },
    "files.pick": {
     "a": [
-     1738
+     1743
     ],
     "r": 0
    },
@@ -841,7 +841,7 @@
    },
    "history.list": {
     "a": [
-     1739
+     1744
     ],
     "r": 0
    },
@@ -855,19 +855,19 @@
     "a": [
      37,
      53,
-     1740
+     1745
     ],
     "r": 1
    },
    "memory.note": {
     "a": [
-     1741
+     1746
     ],
     "r": 1
    },
    "memory.addFile": {
     "a": [
-     1742
+     1747
     ],
     "r": 1
    },
@@ -875,7 +875,7 @@
     "a": [
      37,
      37,
-     1743
+     1748
     ],
     "r": 2
    },
@@ -883,13 +883,13 @@
     "a": [
      37,
      829,
-     1744
+     1749
     ],
     "r": 1
    },
    "folders.pick": {
     "a": [
-     1746
+     1751
     ],
     "r": 0
    },
@@ -913,7 +913,7 @@
     "a": [
      37,
      37,
-     1747
+     1752
     ],
     "r": 1
    },
@@ -995,14 +995,14 @@
     "a": [
      37,
      37,
-     1748
+     1753
     ],
     "r": 1
    },
    "folders.watch": {
     "a": [
      37,
-     1749
+     1754
     ],
     "r": 2
    },
@@ -1015,42 +1015,42 @@
    "git.status": {
     "a": [
      37,
-     1750
+     1755
     ],
     "r": 1
    },
    "git.branches": {
     "a": [
      37,
-     1750
+     1755
     ],
     "r": 1
    },
    "git.tags": {
     "a": [
      37,
-     1750
+     1755
     ],
     "r": 1
    },
    "git.log": {
     "a": [
      37,
-     1751
+     1756
     ],
     "r": 1
    },
    "git.compare": {
     "a": [
      37,
-     1752
+     1757
     ],
     "r": 2
    },
    "git.diff": {
     "a": [
      37,
-     1753
+     1758
     ],
     "r": 1
    },
@@ -1059,35 +1059,35 @@
      37,
      37,
      37,
-     1750
+     1755
     ],
     "r": 3
    },
    "git.fetch": {
     "a": [
      37,
-     1754
+     1759
     ],
     "r": 1
    },
    "git.pull": {
     "a": [
      37,
-     1755
+     1760
     ],
     "r": 1
    },
    "git.push": {
     "a": [
      37,
-     1756
+     1761
     ],
     "r": 1
    },
    "git.commit": {
     "a": [
      37,
-     1757
+     1762
     ],
     "r": 2
    },
@@ -1095,14 +1095,14 @@
     "a": [
      37,
      37,
-     1758
+     1763
     ],
     "r": 2
    },
    "git.createTag": {
     "a": [
      37,
-     1759
+     1764
     ],
     "r": 2
    },
@@ -1118,7 +1118,7 @@
     "a": [
      37,
      37,
-     1760
+     1765
     ],
     "r": 2
    },
@@ -1132,7 +1132,7 @@
     "a": [
      37,
      53,
-     1761
+     1766
     ],
     "r": 1
    },
@@ -1144,7 +1144,7 @@
    },
    "jobs.list": {
     "a": [
-     1762
+     1767
     ],
     "r": 0
    },
@@ -1239,7 +1239,7 @@
    "meetings.setParticipants": {
     "a": [
      37,
-     1069
+     1074
     ],
     "r": 2
    },
@@ -1300,14 +1300,14 @@
    "meetings.setSummary": {
     "a": [
      37,
-     1764
+     1769
     ],
     "r": 2
    },
    "meetings.export": {
     "a": [
      37,
-     1767
+     1772
     ],
     "r": 2
    },
@@ -1317,7 +1317,7 @@
    },
    "meetings.saveSettings": {
     "a": [
-     1768
+     1773
     ],
     "r": 1
    },
@@ -1340,31 +1340,31 @@
    },
    "documents.pdf": {
     "a": [
-     1769
+     1774
     ],
     "r": 1
    },
    "documents.csv": {
     "a": [
-     1782
+     1787
     ],
     "r": 1
    },
    "documents.xlsx": {
     "a": [
-     1783
+     1788
     ],
     "r": 1
    },
    "documents.docx": {
     "a": [
-     1786
+     1791
     ],
     "r": 1
    },
    "documents.pptx": {
     "a": [
-     1787
+     1792
     ],
     "r": 1
    },
@@ -1406,27 +1406,27 @@
    "secrets.reveal": {
     "a": [
      37,
-     1791
+     1796
     ],
     "r": 1
    },
    "secrets.writeEnvFile": {
     "a": [
-     1792
+     1797
     ],
     "r": 1
    },
    "channels.read": {
     "a": [
      37,
-     1796
+     1801
     ],
     "r": 1
    },
    "channels.write": {
     "a": [
      37,
-     1797
+     1802
     ],
     "r": 2
    },
@@ -1447,7 +1447,7 @@
     "a": [
      37,
      53,
-     1798
+     1803
     ],
     "r": 1
    },
@@ -1455,7 +1455,7 @@
     "a": [
      37,
      53,
-     1799
+     1804
     ],
     "r": 1
    },
@@ -1463,7 +1463,7 @@
     "a": [
      37,
      53,
-     1798
+     1803
     ],
     "r": 1
    },
@@ -1477,7 +1477,7 @@
    },
    "ai.oneShot": {
     "a": [
-     1800
+     1805
     ],
     "r": 1
    },
@@ -1487,7 +1487,7 @@
    },
    "ai.startAgent": {
     "a": [
-     1801
+     1806
     ],
     "r": 1
    },
@@ -1500,7 +1500,7 @@
    },
    "ai.watch": {
     "a": [
-     1808
+     1813
     ],
     "r": 1
    },
@@ -1546,20 +1546,20 @@
    },
    "views.open": {
     "a": [
-     1809
+     1814
     ],
     "r": 1
    },
    "views.close": {
     "a": [
      1,
-     1810
+     1815
     ],
     "r": 0
    },
    "shell.notify": {
     "a": [
-     1811
+     1816
     ],
     "r": 1
    },
@@ -1572,7 +1572,7 @@
    "shell.openWindow": {
     "a": [
      1,
-     1817
+     1822
     ],
     "r": 0
    },
@@ -1602,8 +1602,8 @@
    },
    "matchesSearch": {
     "a": [
-     1818,
-     1706
+     1823,
+     1711
     ],
     "r": 2
    },
@@ -1616,61 +1616,61 @@
    "badge.set": {
     "a": [
      51,
-     1819
+     1824
     ],
     "r": 1
    },
    "badge.increment": {
     "a": [
      51,
-     1819
+     1824
     ],
     "r": 0
    },
    "badge.clear": {
     "a": [
-     1819
+     1824
     ],
     "r": 0
    },
    "menu.setZone": {
     "a": [
-     1820,
-     1822
+     1825,
+     1827
     ],
     "r": 1
    },
    "menu.setEntries": {
     "a": [
-     1823,
-     1822
+     1828,
+     1827
     ],
     "r": 1
    },
    "menu.updateEntry": {
     "a": [
      37,
-     1829,
-     1822
+     1834,
+     1827
     ],
     "r": 2
    },
    "menu.removeEntry": {
     "a": [
      37,
-     1822
+     1827
     ],
     "r": 1
    },
    "menu.clear": {
     "a": [
-     1822
+     1827
     ],
     "r": 0
    },
    "menu.addSection": {
     "a": [
-     1830
+     1835
     ],
     "r": 1
    },
@@ -1687,14 +1687,14 @@
    "states.get": {
     "a": [
      37,
-     1831
+     1836
     ],
     "r": 1
    },
    "states.subscribe": {
     "a": [
      37,
-     1832
+     1837
     ],
     "r": 1
    },
@@ -1708,7 +1708,7 @@
     "a": [
      37,
      53,
-     1831
+     1836
     ],
     "r": 2
    },
@@ -1732,14 +1732,14 @@
    },
    "agents.create": {
     "a": [
-     1846,
-     1847
+     1851,
+     1852
     ],
     "r": 1
    },
    "agents.list": {
     "a": [
-     1848
+     1853
     ],
     "r": 0
    },
@@ -1751,7 +1751,7 @@
    },
    "agents.onChange": {
     "a": [
-     1849
+     1854
     ],
     "r": 1
    },
@@ -1761,8 +1761,8 @@
    },
    "useDocumentConversation": {
     "a": [
-     1839,
-     1846
+     1844,
+     1851
     ],
     "r": 2
    }
@@ -2822,7 +2822,7 @@
 {"x":1},
 {"o":[{"f":{"label":37,"href":37},"r":["label","href"]}]},
 {"o":[{"f":{"title":37,"children":49,"contentBar":49,"contentBarActions":49,"contentFrame":374},"r":["title"]}]},
-{"o":[{"f":{"label":37,"fields":844,"image":846,"children":49,"sources":847,"pill":49,"onDismiss":848},"r":["label"]},{"f":{"sheets":849,"frontId":1,"arrangement":882,"mainId":1,"clearEdge":883,"onBrowse":884,"narration":885,"onDismiss":887,"ask":888,"isLeaving":5},"r":["sheets"]}]},
+{"o":[{"f":{"label":37,"fields":844,"image":846,"children":49,"sources":847,"pill":49,"onDismiss":848},"r":["label"]},{"f":{"sheets":849,"frontId":1,"arrangement":887,"mainId":1,"clearEdge":888,"onBrowse":889,"narration":890,"onDismiss":892,"ask":893,"isLeaving":5},"r":["sheets"]}]},
 {"a":845},
 {"o":[{"f":{"label":37,"value":49},"r":["label"]}]},
 {"x":1},
@@ -2845,7 +2845,7 @@
 {"o":[{"f":{"id":37,"author":37,"date":1,"excerpt":1,"children":49},"r":["id","author"]}]},
 {"a":865},
 {"o":[{"f":{"name":37,"size":1},"r":["name"]}]},
-{"o":[{"f":{"icon":49,"gestures":867,"document":870,"media":876,"page":879,"isWide":5,"failure":1}}]},
+{"o":[{"f":{"icon":49,"gestures":867,"document":870,"media":876,"page":883,"isWide":5,"failure":1}}]},
 {"a":868},
 {"o":[{"f":{"id":37,"label":37,"icon":49,"onPress":869},"r":["id","label","onPress"]}]},
 {"x":1},
@@ -2855,27 +2855,32 @@
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"kind":877,"src":37,"isPlaying":5,"onPlayingChange":878},"r":["kind","src"]}]},
+{"o":[{"f":{"kind":877,"src":37,"isPlaying":5,"onPlayingChange":878,"position":879,"onProgress":880,"onEnded":881,"onError":882},"r":["kind","src"]}]},
 {"v":["audio","video"]},
 {"x":1},
-{"o":[{"f":{"html":37,"onLink":880,"resolveImage":881},"r":["html"]}]},
+{"o":[{"f":{"at":51,"token":51},"r":["at","token"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"html":37,"onLink":884,"onLocalLink":885,"resolveImage":886},"r":["html"]}]},
+{"x":1},
 {"x":1},
 {"x":1},
 {"v":["list","present","recall","row","stack"]},
 {"v":["bottom","top"]},
 {"x":1},
-{"o":[{"f":{"text":37,"said":12,"lasts":12,"state":886,"isMuted":5},"r":["text","state"]}]},
+{"o":[{"f":{"text":37,"said":12,"lasts":12,"state":891,"isMuted":5},"r":["text","state"]}]},
 {"v":["done","paused","speaking","waiting"]},
 {"x":1},
-{"o":[{"f":{"question":37,"answers":889,"note":891,"problem":1,"isBusy":5,"onAnswer":892,"onNote":893},"r":["question","answers","onAnswer"]}]},
-{"a":890},
+{"o":[{"f":{"question":37,"answers":894,"note":896,"problem":1,"isBusy":5,"onAnswer":897,"onNote":898},"r":["question","answers","onAnswer"]}]},
+{"a":895},
 {"o":[{"f":{"id":37,"label":37,"detail":1,"hint":1,"isPrimary":5},"r":["id","label"]}]},
 {"o":[{"f":{"label":37,"send":37,"value":1},"r":["label","send"]}]},
 {"x":1},
 {"x":1},
 {"o":[{"f":{"keyShift":37,"keyBackspace":37,"keyDelete":37,"keyEnter":37,"keyEscape":37,"keySpace":37},"r":["keyShift","keyBackspace","keyDelete","keyEnter","keyEscape","keySpace"]}]},
 {"x":1},
-{"o":[{"f":{"toolbar":49,"actions":302,"toolbarAppearance":897,"actionsLabel":1,"onActionError":898,"onActionDone":899,"footer":49,"width":900,"fill":5,"state":901,"onRetry":902,"loadingLabel":1,"isRefreshing":5,"onDropFiles":903,"isDraggingFiles":5,"dropLabel":1,"children":49}}]},
+{"o":[{"f":{"toolbar":49,"actions":302,"toolbarAppearance":902,"actionsLabel":1,"onActionError":903,"onActionDone":904,"footer":49,"width":905,"fill":5,"state":906,"onRetry":907,"loadingLabel":1,"isRefreshing":5,"onDropFiles":908,"isDraggingFiles":5,"dropLabel":1,"children":49}}]},
 {"v":["band","bar"]},
 {"x":1},
 {"x":1},
@@ -2883,32 +2888,32 @@
 {"v":["error","loading","ready"]},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"title":1,"label":1,"meta":1,"hint":1,"actions":302,"state":901,"onRetry":905,"empty":906,"framed":5,"footer":49,"isRefreshing":5,"joined":5,"children":49}}]},
+{"o":[{"f":{"title":1,"label":1,"meta":1,"hint":1,"actions":302,"state":906,"onRetry":910,"empty":911,"framed":5,"footer":49,"isRefreshing":5,"joined":5,"children":49}}]},
 {"x":1},
 {"o":[{"f":{"title":37,"description":1,"icon":49,"action":813},"r":["title"]}]},
-{"o":[{"f":{"columns":908,"dividers":5,"children":49}}]},
+{"o":[{"f":{"columns":913,"dividers":5,"children":49}}]},
 {"v":[2,3,4,"fill","main-side"]},
 {"o":[{"f":{"plan":49,"queue":49,"question":49,"children":49}}]},
-{"o":[{"f":{"move":911,"isPaused":5,"label":1}}]},
+{"o":[{"f":{"move":916,"isPaused":5,"label":1}}]},
 {"v":["columns","diagonal","fill","lines","rise","sweep","turn"]},
-{"o":[{"f":{"type":913,"items":914,"mark":1},"r":["type","items"]},{"f":{"type":916,"text":37,"from":12,"label":1},"r":["type","text"]},{"f":{"type":917,"lines":918,"label":1},"r":["type","lines"]},{"f":{"type":828,"passed":51,"failed":51,"message":1},"r":["type","passed","failed"]},{"f":{"type":921,"items":914},"r":["type","items"]}]},
+{"o":[{"f":{"type":918,"items":919,"mark":1},"r":["type","items"]},{"f":{"type":921,"text":37,"from":12,"label":1},"r":["type","text"]},{"f":{"type":922,"lines":923,"label":1},"r":["type","lines"]},{"f":{"type":828,"passed":51,"failed":51,"message":1},"r":["type","passed","failed"]},{"f":{"type":926,"items":919},"r":["type","items"]}]},
 {"v":["results"]},
-{"a":915},
+{"a":920},
 {"o":[{"f":{"title":37,"text":1},"r":["title"]}]},
 {"v":["lines"]},
 {"v":["changes"]},
-{"a":919},
-{"o":[{"f":{"kind":920,"text":37},"r":["kind","text"]}]},
+{"a":924},
+{"o":[{"f":{"kind":925,"text":37},"r":["kind","text"]}]},
 {"v":["add","remove","same"]},
 {"v":["pages"]},
-{"o":[{"f":{"children":49,"toolbar":49,"actions":302,"actionsLabel":1,"onActionError":923,"onActionDone":924,"alerts":49,"plan":49,"queue":49,"question":49,"composer":49,"options":49,"onDropFiles":925,"isDraggingFiles":5,"dropLabel":1,"title":49,"layout":926,"aside":49,"asideLabel":1,"rootRef":927}}]},
+{"o":[{"f":{"children":49,"toolbar":49,"actions":302,"actionsLabel":1,"onActionError":928,"onActionDone":929,"alerts":49,"plan":49,"queue":49,"question":49,"composer":49,"options":49,"onDropFiles":930,"isDraggingFiles":5,"dropLabel":1,"title":49,"layout":931,"aside":49,"asideLabel":1,"rootRef":932}}]},
 {"x":1},
 {"x":1},
 {"x":1},
 {"v":["container","page"]},
 {"x":1},
-{"o":[{"f":{"title":1,"back":929,"status":931,"meta":932,"actions":302,"onActionError":933,"onActionDone":934,"width":900,"state":935,"onRetry":936,"isRefreshing":5,"notFound":906,"children":49}}]},
-{"o":[{"f":{"label":37,"onPress":930,"href":1},"r":["label"]}]},
+{"o":[{"f":{"title":1,"back":934,"status":936,"meta":937,"actions":302,"onActionError":938,"onActionDone":939,"width":905,"state":940,"onRetry":941,"isRefreshing":5,"notFound":911,"children":49}}]},
+{"o":[{"f":{"label":37,"onPress":935,"href":1},"r":["label"]}]},
 {"x":1},
 {"o":[{"f":{"label":37,"tone":301},"r":["label"]}]},
 {"a":49},
@@ -2916,10 +2921,10 @@
 {"x":1},
 {"v":["error","loading","not-found","ready"]},
 {"x":1},
-{"o":[{"f":{"aria-label":37,"nodes":938,"selectionMode":485,"selectedIds":941,"defaultSelectedIds":941,"onSelectionChange":942,"expandedIds":941,"defaultExpandedIds":941,"onExpandedChange":943,"onAction":944,"actions":945,"onActionError":946,"onActionDone":947,"loadChildren":948,"onMove":949,"dropType":1,"onDropItems":950,"emptyState":951},"r":["aria-label","nodes"]}]},
-{"a":939},
-{"o":[{"f":{"id":37,"label":37,"icon":49,"openIcon":49,"meta":1,"children":940,"hasChildren":5,"isDisabled":5},"r":["id","label"]}]},
-{"a":939},
+{"o":[{"f":{"aria-label":37,"nodes":943,"selectionMode":485,"selectedIds":946,"defaultSelectedIds":946,"onSelectionChange":947,"expandedIds":946,"defaultExpandedIds":946,"onExpandedChange":948,"onAction":949,"actions":950,"onActionError":951,"onActionDone":952,"loadChildren":953,"onMove":954,"dropType":1,"onDropItems":955,"emptyState":956},"r":["aria-label","nodes"]}]},
+{"a":944},
+{"o":[{"f":{"id":37,"label":37,"icon":49,"openIcon":49,"meta":1,"children":945,"hasChildren":5,"isDisabled":5},"r":["id","label"]}]},
+{"a":944},
 {"a":37},
 {"x":1},
 {"x":1},
@@ -2931,218 +2936,218 @@
 {"x":1},
 {"x":1},
 {"o":[{"f":{"title":37,"description":1},"r":["title"]}]},
-{"o":[{"f":{"label":37,"engine":953,"connection":956,"onResize":959,"state":960,"reason":1,"readOnly":5,"fill":5,"appearance":961,"tools":49,"ref":962},"r":["label","engine"]}]},
+{"o":[{"f":{"label":37,"engine":958,"connection":961,"onResize":964,"state":965,"reason":1,"readOnly":5,"fill":5,"appearance":966,"tools":49,"ref":967},"r":["label","engine"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"send":957,"subscribe":958},"r":["send","subscribe"]}]},
+{"o":[{"f":{"send":962,"subscribe":963},"r":["send","subscribe"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
 {"v":["closed","connecting","error","open"]},
 {"v":["flat","framed"]},
 {"x":1},
-{"o":[{"f":{"label":37,"lines":964,"live":5,"levels":5,"wrap":5,"timestamps":5,"maxLines":12,"loading":5,"empty":49,"tools":49,"actions":967,"fill":5,"appearance":961,"sources":968,"defaultErrorsOpen":5,"status":49,"onFollowChange":974,"ref":975},"r":["label"]}]},
-{"a":965},
-{"p":"s","o":[{"f":{"text":37,"time":413,"level":966},"r":["text"]}]},
+{"o":[{"f":{"label":37,"lines":969,"live":5,"levels":5,"wrap":5,"timestamps":5,"maxLines":12,"loading":5,"empty":49,"tools":49,"actions":972,"fill":5,"appearance":966,"sources":973,"defaultErrorsOpen":5,"status":49,"onFollowChange":979,"ref":980},"r":["label"]}]},
+{"a":970},
+{"p":"s","o":[{"f":{"text":37,"time":413,"level":971},"r":["text"]}]},
 {"v":["error","info","warning"]},
 {"x":1},
-{"a":969},
-{"o":[{"f":{"label":37,"items":970,"selectedId":1,"onSelect":973},"r":["label","items","onSelect"]}]},
-{"a":971},
-{"o":[{"f":{"id":37,"label":37,"meta":1,"status":972},"r":["id","label"]}]},
+{"a":974},
+{"o":[{"f":{"label":37,"items":975,"selectedId":1,"onSelect":978},"r":["label","items","onSelect"]}]},
+{"a":976},
+{"o":[{"f":{"id":37,"label":37,"meta":1,"status":977},"r":["id","label"]}]},
 {"o":[{"f":{"label":37,"tone":426},"r":["label","tone"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"label":37,"before":1,"after":1,"fileName":1,"patch":1,"truncated":5,"mode":977,"defaultMode":977,"onModeChange":978,"context":12,"fill":5},"r":["label"]}]},
+{"o":[{"f":{"label":37,"before":1,"after":1,"fileName":1,"patch":1,"truncated":5,"mode":982,"defaultMode":982,"onModeChange":983,"context":12,"fill":5},"r":["label"]}]},
 {"v":["split","unified"]},
 {"x":1},
 {"o":[{"f":{"added":51,"removed":51},"r":["added","removed"]}]},
-{"o":[{"f":{"src":37,"label":37,"name":1,"type":1,"loadPdf":981,"loadOffice":982,"onDownload":983,"actions":302,"height":984,"appearance":961,"page":12,"initialZoom":985},"r":["src","label"]},{"f":{"data":986,"label":37,"name":1,"type":1,"loadPdf":981,"loadOffice":982,"onDownload":983,"actions":302,"height":984,"appearance":961,"page":12,"initialZoom":985},"r":["data","label"]}]},
+{"o":[{"f":{"src":37,"label":37,"name":1,"type":1,"loadPdf":986,"loadOffice":987,"onDownload":988,"actions":302,"height":989,"appearance":966,"page":12,"initialZoom":990},"r":["src","label"]},{"f":{"data":991,"label":37,"name":1,"type":1,"loadPdf":986,"loadOffice":987,"onDownload":988,"actions":302,"height":989,"appearance":966,"page":12,"initialZoom":990},"r":["data","label"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
 {"v":["fill","fixed"]},
 {"v":["page","width"]},
 {"x":1},
-{"o":[{"f":{"html":37,"label":37,"onLink":988,"resolveImage":989,"imagesAllowed":5,"defaultImagesAllowed":5,"onImagesAllowedChange":990,"surface":991},"r":["html","label"]}]},
+{"o":[{"f":{"html":37,"label":37,"onLink":993,"resolveImage":994,"imagesAllowed":5,"defaultImagesAllowed":5,"onImagesAllowedChange":995,"surface":996},"r":["html","label"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
 {"v":["paper","theme"]},
-{"o":[{"f":{"title":37,"children":49,"defaultExpanded":5,"isExpanded":5,"onExpandedChange":993,"id":1},"r":["title"]}]},
+{"o":[{"f":{"title":37,"children":49,"defaultExpanded":5,"isExpanded":5,"onExpandedChange":998,"id":1},"r":["title"]}]},
 {"x":1},
-{"o":[{"f":{"value":995,"label":37,"onSave":996,"mode":997,"placeholder":1,"isRequired":5,"requiredMessage":1,"validate":998,"isDisabled":5,"isEditing":5,"onEditingChange":999,"maxLength":12,"children":49,"renderEditor":1000},"r":["value","label","onSave"]}]},
+{"o":[{"f":{"value":1000,"label":37,"onSave":1001,"mode":1002,"placeholder":1,"isRequired":5,"requiredMessage":1,"validate":1003,"isDisabled":5,"isEditing":5,"onEditingChange":1004,"maxLength":12,"children":49,"renderEditor":1005},"r":["value","label","onSave"]}]},
 {"x":1},
 {"x":1},
 {"v":["line","multiline"]},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"label":37,"steps":1002,"current":37,"onSelect":1005,"orientation":583},"r":["label","steps","current"]}]},
-{"a":1003},
-{"o":[{"f":{"id":37,"title":37,"description":1,"status":1004},"r":["id","title"]}]},
+{"o":[{"f":{"label":37,"steps":1007,"current":37,"onSelect":1010,"orientation":583},"r":["label","steps","current"]}]},
+{"a":1008},
+{"o":[{"f":{"id":37,"title":37,"description":1,"status":1009},"r":["id","title"]}]},
 {"v":["current","done","error","todo"]},
 {"x":1},
-{"o":[{"f":{"children":49,"width":1007,"placement":1008,"isOpen":5,"onOpenChange":1009,"isBusy":5,"subtitle":1,"trigger":285,"title":37,"label":1},"r":["trigger","title"]},{"f":{"children":49,"width":1007,"placement":1008,"isOpen":5,"onOpenChange":1009,"isBusy":5,"subtitle":1,"trigger":285,"label":37},"r":["trigger","label"]},{"f":{"children":49,"width":1007,"placement":1008,"isOpen":298,"onOpenChange":1010,"isBusy":5,"subtitle":1,"anchorRef":1011,"title":37,"label":1},"r":["isOpen","onOpenChange","anchorRef","title"]},{"f":{"children":49,"width":1007,"placement":1008,"isOpen":298,"onOpenChange":1010,"isBusy":5,"subtitle":1,"anchorRef":1011,"label":37},"r":["isOpen","onOpenChange","anchorRef","label"]}]},
+{"o":[{"f":{"children":49,"width":1012,"placement":1013,"isOpen":5,"onOpenChange":1014,"isBusy":5,"subtitle":1,"trigger":285,"title":37,"label":1},"r":["trigger","title"]},{"f":{"children":49,"width":1012,"placement":1013,"isOpen":5,"onOpenChange":1014,"isBusy":5,"subtitle":1,"trigger":285,"label":37},"r":["trigger","label"]},{"f":{"children":49,"width":1012,"placement":1013,"isOpen":298,"onOpenChange":1015,"isBusy":5,"subtitle":1,"anchorRef":1016,"title":37,"label":1},"r":["isOpen","onOpenChange","anchorRef","title"]},{"f":{"children":49,"width":1012,"placement":1013,"isOpen":298,"onOpenChange":1015,"isBusy":5,"subtitle":1,"anchorRef":1016,"label":37},"r":["isOpen","onOpenChange","anchorRef","label"]}]},
 {"v":["lg","md","sm"]},
 {"v":["bottom end","bottom start","right start"]},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"granularity":1013,"value":343,"defaultValue":343,"onChange":1014,"labelPlacement":1015,"minValue":1,"maxValue":1,"isDateUnavailable":1016,"isReadOnly":5,"autoFocus":5,"label":37,"hideLabel":5,"description":1,"isRequired":5,"requiredMessage":1,"error":1,"isDisabled":5,"width":613,"name":1},"r":["label"]}]},
+{"o":[{"f":{"granularity":1018,"value":343,"defaultValue":343,"onChange":1019,"labelPlacement":1020,"minValue":1,"maxValue":1,"isDateUnavailable":1021,"isReadOnly":5,"autoFocus":5,"label":37,"hideLabel":5,"description":1,"isRequired":5,"requiredMessage":1,"error":1,"isDisabled":5,"width":613,"name":1},"r":["label"]}]},
 {"v":["day","minute"]},
 {"x":1},
 {"v":["side","top"]},
 {"x":1},
-{"o":[{"f":{"value":1018,"defaultValue":1018,"onChange":1019,"presets":1020,"startName":1,"endName":1,"autoFocus":5,"error":1,"label":37,"width":613,"minValue":1,"maxValue":1,"isDateUnavailable":1016,"isReadOnly":5,"hideLabel":5,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5},"r":["label"]}]},
+{"o":[{"f":{"value":1023,"defaultValue":1023,"onChange":1024,"presets":1025,"startName":1,"endName":1,"autoFocus":5,"error":1,"label":37,"width":613,"minValue":1,"maxValue":1,"isDateUnavailable":1021,"isReadOnly":5,"hideLabel":5,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5},"r":["label"]}]},
 {"o":[{"f":{"start":37,"end":37},"r":["start","end"]}]},
 {"x":1},
-{"a":1021},
-{"o":[{"f":{"label":37,"value":1022},"r":["label","value"]}]},
+{"a":1026},
+{"o":[{"f":{"label":37,"value":1027},"r":["label","value"]}]},
 {"o":[{"f":{"start":37,"end":37},"r":["start","end"]}]},
-{"o":[{"f":{"tone":600,"title":1,"children":49,"action":1024,"onDismiss":1026,"announce":5}}]},
-{"o":[{"f":{"label":37,"onPress":1025},"r":["label","onPress"]}]},
+{"o":[{"f":{"tone":600,"title":1,"children":49,"action":1029,"onDismiss":1031,"announce":5}}]},
+{"o":[{"f":{"label":37,"onPress":1030},"r":["label","onPress"]}]},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"children":49,"resetKey":1,"onError":1028}}]},
+{"o":[{"f":{"children":49,"resetKey":1,"onError":1033}}]},
 {"x":1},
-{"o":[{"f":{"value":601,"defaultValue":601,"onChange":1030,"minValue":12,"maxValue":12,"step":12,"formatOptions":1031,"unit":1,"validate":1032,"isReadOnly":5,"placeholder":1,"autoFocus":5,"id":1,"inputRef":551,"onFocus":1033,"onBlur":1034,"onKeyDown":323,"label":37,"hideLabel":5,"description":1,"isRequired":5,"requiredMessage":1,"error":1,"isDisabled":5,"width":613,"name":1},"r":["label"]}]},
-{"x":1},
-{"x":1},
+{"o":[{"f":{"value":601,"defaultValue":601,"onChange":1035,"minValue":12,"maxValue":12,"step":12,"formatOptions":1036,"unit":1,"validate":1037,"isReadOnly":5,"placeholder":1,"autoFocus":5,"id":1,"inputRef":551,"onFocus":1038,"onBlur":1039,"onKeyDown":323,"label":37,"hideLabel":5,"description":1,"isRequired":5,"requiredMessage":1,"error":1,"isDisabled":5,"width":613,"name":1},"r":["label"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"label":37,"hideLabel":5,"description":1,"isRequired":5,"error":1,"isDisabled":5,"accept":941,"acceptLabel":1,"maxSize":12,"multiple":5,"onAdd":1036,"files":1037,"onRemove":1040,"onRetry":1041},"r":["label","onAdd"]}]},
 {"x":1},
-{"a":1038},
-{"o":[{"f":{"id":37,"name":37,"size":12,"type":1,"status":1039,"progress":12,"error":1},"r":["id","name"]}]},
+{"x":1},
+{"o":[{"f":{"label":37,"hideLabel":5,"description":1,"isRequired":5,"error":1,"isDisabled":5,"accept":946,"acceptLabel":1,"maxSize":12,"multiple":5,"onAdd":1041,"files":1042,"onRemove":1045,"onRetry":1046},"r":["label","onAdd"]}]},
+{"x":1},
+{"a":1043},
+{"o":[{"f":{"id":37,"name":37,"size":12,"type":1,"status":1044,"progress":12,"error":1},"r":["id","name"]}]},
 {"v":["done","error","pending","uploading"]},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"files":1043,"onRemove":1044,"onRetry":1045,"label":1},"r":["files"]}]},
-{"a":1038},
+{"o":[{"f":{"files":1048,"onRemove":1049,"onRetry":1050,"label":1},"r":["files"]}]},
+{"a":1043},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"selectionMode":643,"value":1,"defaultValue":1,"onChange":1047,"name":1,"label":37,"options":1048,"isDisabled":5},"r":["label","options"]},{"f":{"selectionMode":655,"values":487,"defaultValues":487,"onValuesChange":1050,"label":37,"options":1048,"isDisabled":5},"r":["selectionMode","label","options"]}]},
+{"o":[{"f":{"selectionMode":643,"value":1,"defaultValue":1,"onChange":1052,"name":1,"label":37,"options":1053,"isDisabled":5},"r":["label","options"]},{"f":{"selectionMode":655,"values":487,"defaultValues":487,"onValuesChange":1055,"label":37,"options":1053,"isDisabled":5},"r":["selectionMode","label","options"]}]},
 {"x":1},
-{"a":1049},
+{"a":1054},
 {"o":[{"f":{"value":37,"label":37,"icon":49,"hideLabel":5,"isDisabled":5,"meta":325},"r":["value","label"]}]},
 {"x":1},
-{"o":[{"f":{"page":51,"pageCount":51,"onPageChange":1052,"label":1},"r":["page","pageCount","onPageChange"]}]},
+{"o":[{"f":{"page":51,"pageCount":51,"onPageChange":1057,"label":1},"r":["page","pageCount","onPageChange"]}]},
 {"x":1},
-{"o":[{"f":{"size":1054,"label":1,"decorative":5}}]},
+{"o":[{"f":{"size":1059,"label":1,"decorative":5}}]},
 {"v":["md","sm"]},
-{"o":[{"f":{"variant":1056,"title":1,"icon":49,"hue":296,"children":49,"corner":49,"meta":49,"bottomCorner":49,"headingLevel":1057,"href":1,"onPress":1058,"actions":302,"isSelected":5}},{"f":{"variant":1059,"label":37,"value":49,"delta":1060,"isLoading":5,"isRefreshing":5,"trend":1063,"trendLabel":1,"headingLevel":1057,"href":1,"onPress":1058,"actions":302,"isSelected":5},"r":["variant","label"]}]},
+{"o":[{"f":{"variant":1061,"title":1,"icon":49,"hue":296,"children":49,"corner":49,"meta":49,"bottomCorner":49,"headingLevel":1062,"href":1,"onPress":1063,"actions":302,"isSelected":5}},{"f":{"variant":1064,"label":37,"value":49,"delta":1065,"isLoading":5,"isRefreshing":5,"trend":1068,"trendLabel":1,"headingLevel":1062,"href":1,"onPress":1063,"actions":302,"isSelected":5},"r":["variant","label"]}]},
 {"v":["default"]},
 {"v":[2,3,4,5,6]},
 {"x":1},
 {"v":["metric"]},
-{"o":[{"f":{"text":37,"tone":1061,"trend":1062},"r":["text"]}]},
+{"o":[{"f":{"text":37,"tone":1066,"trend":1067},"r":["text"]}]},
 {"v":["negative","neutral","positive"]},
 {"v":["down","flat","up"]},
 {"a":51},
-{"o":[{"f":{"type":1065,"label":37,"categories":473,"series":1066,"formatValue":1070,"highlight":1071,"size":1072,"figure":1073,"reference":1076},"r":["type","label","categories","series"]}]},
+{"o":[{"f":{"type":1070,"label":37,"categories":473,"series":1071,"formatValue":1075,"highlight":1076,"size":1077,"figure":1078,"reference":1081},"r":["type","label","categories","series"]}]},
 {"v":["bar","line"]},
-{"a":1067},
-{"o":[{"f":{"id":37,"label":37,"values":1068},"r":["id","label","values"]}]},
-{"a":1069},
+{"a":1072},
+{"o":[{"f":{"id":37,"label":37,"values":1073},"r":["id","label","values"]}]},
+{"a":1074},
 {"p":"n"},
 {"x":1},
 {"v":["last","max","none"]},
 {"v":["md","sm"]},
-{"o":[{"f":{"value":37,"delta":1,"tone":1074,"better":1075},"r":["value"]}]},
+{"o":[{"f":{"value":37,"delta":1,"tone":1079,"better":1080},"r":["value"]}]},
 {"v":["negative","neutral","positive"]},
 {"v":["down","none","up"]},
-{"o":[{"f":{"label":37,"values":1068},"r":["label","values"]}]},
-{"o":[{"f":{"values":1078,"label":37,"formatValue":1079,"fromZero":5},"r":["values","label"]}]},
+{"o":[{"f":{"label":37,"values":1073},"r":["label","values"]}]},
+{"o":[{"f":{"values":1083,"label":37,"formatValue":1084,"fromZero":5},"r":["values","label"]}]},
 {"a":51},
 {"x":1},
-{"o":[{"f":{"children":37,"variant":1081,"size":288,"icon":49,"onPress":1082,"items":1083,"isPending":5,"isDisabled":5,"disabledReason":1,"type":290,"form":1},"r":["children","items"]}]},
+{"o":[{"f":{"children":37,"variant":1086,"size":288,"icon":49,"onPress":1087,"items":1088,"isPending":5,"isDisabled":5,"disabledReason":1,"type":290,"form":1},"r":["children","items"]}]},
 {"v":["primary","secondary"]},
 {"x":1},
 {"a":322},
-{"o":[{"f":{"label":37,"hideLabel":5,"description":1,"value":1085,"defaultValue":1085,"onChange":1086,"onChangeEnd":1087,"minValue":12,"maxValue":12,"step":12,"formatOptions":1031,"formatValue":1088,"showSteps":5,"layout":1089,"start":49,"end":49,"hideValue":5,"isDisabled":5,"width":613,"name":1},"r":["label"]}]},
+{"o":[{"f":{"label":37,"hideLabel":5,"description":1,"value":1090,"defaultValue":1090,"onChange":1091,"onChangeEnd":1092,"minValue":12,"maxValue":12,"step":12,"formatOptions":1036,"formatValue":1093,"showSteps":5,"layout":1094,"start":49,"end":49,"hideValue":5,"isDisabled":5,"width":613,"name":1},"r":["label"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
 {"x":1},
 {"v":["inline","stacked"]},
-{"o":[{"f":{"label":37,"hideLabel":5,"description":1,"colors":457,"value":1,"defaultValue":1,"onChange":1091,"allowsCustom":1092,"defaultOption":1093,"size":1095,"contrastWith":1,"isDisabled":5,"width":613},"r":["label"]}]},
+{"o":[{"f":{"label":37,"hideLabel":5,"description":1,"colors":457,"value":1,"defaultValue":1,"onChange":1096,"allowsCustom":1097,"defaultOption":1098,"size":1100,"contrastWith":1,"isDisabled":5,"width":613},"r":["label"]}]},
 {"x":1},
 {"p":"b","v":["swatch"]},
-{"o":[{"f":{"label":37,"isSelected":298,"onSelect":1094},"r":["label","isSelected","onSelect"]}]},
+{"o":[{"f":{"label":37,"isSelected":298,"onSelect":1099},"r":["label","isSelected","onSelect"]}]},
 {"x":1},
 {"v":["lg","md"]},
 {"o":[{"f":{"keyShift":37,"keyBackspace":37,"keyDelete":37,"keyEnter":37,"expandSidebar":37,"collapseSidebar":37,"back":37,"forward":37,"detailPanel":37,"detail":37,"closeDetail":37,"detailWidth":37,"sidebarWidth":37,"pageSettings":61,"expandDetail":37,"more":37,"showZone":62,"resizeZone":63,"newTab":37,"closeZone":64,"minimizeWindow":37,"maximizeWindow":37,"restoreWindow":37,"closeWindow":37,"search":37,"mainNavigation":37,"expandItem":65,"collapseItem":66,"childCount":67,"unreadCount":68,"unread":37,"toDo":37,"succeeded":37,"conversation":37,"showMoreCount":69,"showLess":37,"actionsOn":70,"account":37,"footerNavigation":37,"workspaces":37,"workspaceLabel":37,"workspaceSwitch":71,"settings":37,"opensInBrowser":37,"readOnly":37,"activity":37,"viewsOf":72,"closeView":73,"allViews":37,"currentView":74,"detailEmpty":37,"detailLoadErrorTitle":37,"detailLoadErrorText":37,"detailNotUpdated":37,"detailNotFoundTitle":37,"detailNotFoundText":37,"detailSectionEmpty":37,"selectAll":37,"columnWidth":75,"rowActions":37,"rowAction":76,"moreActionsFor":77,"groupCount":78,"gridCopy":37,"gridCut":37,"gridPaste":37,"gridClear":37,"gridSkipped":79,"gridNotSaved":37,"gridNumberExpected":37,"gridPasteKeyboard":37,"gridLoadingChildren":37,"gridTrue":37,"gridFalse":37,"diagramLabel":37,"copySource":37,"sourceCopied":37,"enlargeDiagram":37,"diagramError":37,"diagramLoading":37,"commandPalette":37,"commandPlaceholder":37,"recentCommands":37,"searchFailed":37,"autosaveInvalid":37,"autosaveFailed":37,"draftFound":37,"draftRestore":37,"draftDelete":37,"collapseAll":37,"expandAll":37,"filterMenu":37,"filterPlaceholder":37,"showValue":37,"hideValue":37,"showMore":37,"countOf":80,"loadingResults":37,"retry":37,"viewUnavailable":37,"viewUnavailableHint":37,"technicalDetails":37,"notUpdated":37,"lastUpdated":81,"loadErrorTitle":37,"loadErrorText":37,"noResultsFor":37,"noResultsHint":37,"clearSearch":37,"searchIn":82,"searchCriteria":37,"removeCriterion":83,"moreCriteria":84,"searching":37,"searchingRow":37,"suggestions":37,"searchFor":85,"elements":37,"suggestionsUnavailable":37,"noElements":37,"clearAll":37,"loading":37,"codeSample":37,"progressOf":86,"backTo":87,"refreshing":37,"diagramEmpty":37,"diagramActions":37,"diagramFit":37,"diagramEditNode":37,"diagramEditEdge":37,"diagramConnectHint":37,"chartDataTable":88,"chartNoData":37,"pageLoadErrorTitle":37,"pageLoadErrorText":37,"sectionLoadError":37,"notFoundTitle":37,"moreActions":37,"confirmQuestion":89,"notifications":37,"notificationsUnread":90,"notificationTimes":91,"closeNotification":37,"removeNotification":37,"noNotifications":37,"unreadNotification":37,"noNotificationsHint":37,"today":37,"yesterday":37,"toneSuccess":37,"toneInfo":37,"toneWarning":37,"toneDanger":37,"closeNotificationCenter":37,"close":37,"cancel":37,"actionFailed":37,"optional":37,"requiredField":37,"requiredChoice":37,"requiredCheckbox":37,"requiredGroup":37,"invalidEmail":37,"invalidUrl":37,"invalidValue":37,"choose":37,"charCount":92,"requiredText":93,"requiredPick":94,"requiredTick":95,"charsOver":96,"charsLeft":97,"tooLong":98,"errorSummary":99,"showChoices":37,"chosenItems":100,"removeItem":101,"addValue":102,"typeMoreChars":103,"resultsUnavailable":37,"noResults":37,"moreResults":104,"locale":37,"yes":37,"no":37,"justNow":37,"emptyValue":37,"itemCount":105,"rangeOf":106,"shownOf":107,"pagination":37,"previousPage":37,"nextPage":37,"selectedCount":108,"clearSelection":37,"unsavedChanges":37,"saving":37,"saved":37,"saveFailed":37,"fixErrors":37,"discardTitle":37,"discardMessage":37,"discard":37,"invalidNumber":37,"numberTooSmall":109,"numberTooLarge":110,"settingsSections":37,"settingsSearch":37,"settingsBack":37,"settingsToSee":111,"settingOn":37,"settingOff":37,"noSettingsFound":37,"backToSections":37,"settingsAdvanced":37,"settingNotSaved":37,"settingsProgress":112,"settingsStepDone":37,"settingsStepCurrent":37,"settingsStepTodo":37,"settingsStepOptional":37,"shortcutNone":37,"shortcutRecording":37,"shortcutHint":37,"shortcutNeedsModifier":113,"shortcutNeedsGlobalModifier":114,"shortcutUsedBy":115,"shortcutReset":116,"shortcutChange":117,"settingsLoadError":37,"settingsLoadErrorText":37,"loadingSettings":37,"childrenLoadFailed":37,"noItems":37,"expand":37,"collapse":37,"moveItem":118,"aboutItem":119,"eventTimelineLoading":120,"eventTimelineError":121,"hueName":122,"terminalDescription":37,"terminalReadOnlyDescription":37,"terminalOpening":37,"terminalConnecting":37,"terminalOpen":37,"terminalClosed":123,"terminalError":124,"terminalUnavailable":125,"terminalLeave":37,"terminalSize":37,"terminalReadOnly":37,"selectionCopied":37,"copyFailed":37,"logTools":37,"logLevel":126,"levelAll":37,"levelWarning":37,"levelError":37,"levelAllLines":37,"levelWarnings":37,"levelErrors":37,"logSearch":37,"matchOf":127,"noMatchingLine":37,"previousMatch":37,"nextMatch":37,"followEnd":37,"wrapLines":37,"showTimestamps":37,"errorList":37,"sidePanel":37,"copyLog":37,"copySelection":37,"copied":37,"lineCount":128,"droppedLines":129,"errorCount":130,"warningCount":131,"logLive":37,"logEnded":37,"followPaused":132,"backToEnd":37,"loadingLog":37,"waitingLines":37,"emptyLog":37,"noLineAtLevel":37,"logErrors":37,"errorsTitle":133,"lineNumber":134,"noErrors":37,"errorListLimit":135,"lineCut":37,"diffToolbar":37,"diffSideBySide":37,"diffShowUnchanged":37,"diffPrevious":37,"diffNext":37,"diffKeysHint":37,"diffAddedLine":37,"diffRemovedLine":37,"diffStat":136,"diffChanges":137,"diffNone":37,"diffNoneText":37,"diffBinary":37,"diffBinaryNotice":37,"diffEolNotice":138,"diffNoEol":37,"diffTruncated":37,"diffUnchanged":139,"diffShowLines":140,"diffUnchangedFrom":141,"diffChangeAt":142,"diffLines":143,"diffFile":37,"diffFileAdded":37,"diffFileDeleted":37,"diffFileRenamed":37,"documentToolbar":37,"pageOf":144,"pageNumber":145,"documentPages":146,"zoomIn":37,"zoomOut":37,"fitWidth":37,"fitPage":37,"pageTools":37,"zoomPercent":147,"download":37,"readingDocument":37,"documentUnreadable":37,"documentReadFailed":37,"pdfPassword":37,"pdfInvalid":37,"pdfUnavailable":37,"officeUnavailable":37,"officeInvalid":37,"officePassword":37,"pageTotal":148,"slideTotal":149,"sheetTotal":150,"mediaPause":37,"mediaUnreadable":37,"narrationMuted":37,"narrationPaused":37,"slideOf":151,"documentSlides":152,"sheetList":37,"sheetTruncated":153,"unsupportedFormat":37,"unsupportedFormatText":154,"unknownFormat":37,"imagesHidden":155,"showImages":37,"editValue":156,"stepDone":37,"stepError":37,"formSteps":37,"recapStep":37,"edit":37,"copyBlock":37,"blockCopied":37,"table":37,"taskDone":37,"taskTodo":37,"image":37,"formatting":37,"heading":157,"bold":37,"italic":37,"inlineCode":37,"link":37,"bulletList":37,"orderedList":37,"quote":37,"preview":37,"nothingToPreview":37,"imageUploading":158,"imageNotAdded":159,"linkTextPlaceholder":37,"linkUrlPlaceholder":37,"loginTitle":37,"loginIdentifier":37,"loginPassword":37,"loginShowPassword":37,"loginRemember":37,"loginForgot":37,"loginSubmit":37,"loginOr":37,"loginFailed":37,"loginIdentifierMissing":37,"loginPasswordMissing":37,"loginProviders":37,"selectAllMatching":160,"allSelectedCount":161,"clearAllSelection":37,"columns":37,"sort":37,"sortAscending":37,"sortDescending":37,"rowsPerPage":37,"pageOfPages":162,"modified":37,"skipToContent":37,"forbiddenList":37,"forbiddenItem":37,"forbiddenText":37,"requestAccess":37,"openCalendar":37,"previousMonth":37,"nextMonth":37,"previousYear":37,"nextYear":37,"pickMonthYear":163,"backToDays":164,"datePresets":37,"dateTooEarly":165,"dateTooLate":166,"dateUnavailable":37,"dateRangeReversed":37,"increase":37,"decrease":37,"numberRange":167,"numberMin":168,"numberMax":169,"numberStep":170,"closeAlert":37,"fileDropHere":171,"fileChoose":172,"fileHint":173,"fileKind":174,"fileTypeRejected":175,"fileTooLarge":176,"fileOnlyOne":37,"fileList":37,"filesRejected":37,"fileStatusPending":37,"fileStatusUploading":177,"fileStatusDone":37,"fileStatusError":37,"fileUploadingName":178,"fileAnnounce":179,"retryFile":180,"cardDeltaTone":181,"splitMoreOptions":182,"sliderMinimum":37,"sliderMaximum":37,"colorHex":37,"colorOther":37,"colorName":183,"colorLowContrast":184,"codeProgress":185,"codeIncomplete":186,"usageContext":37,"usagePanel":37,"usageSeeAll":37,"usageResetsAt":187,"usageLevel":188,"usageValueText":189,"usageRingName":190,"keyEscape":37,"keySpace":37,"keyCaps":37,"jobRun":191,"jobAgain":192,"jobPause":193,"jobResume":194,"jobRemove":195,"jobStopping":37,"jobPaused":37,"usedBy":196,"copyCommand":197,"programChecking":37,"programMissing":37,"programOutdated":198,"programDone":37,"programChoose":37,"programChosen":37,"programReset":37,"programAbsent":37,"programSetup":37,"programUnreachable":37,"programSite":37,"folderOpen":199,"folderCurrent":37,"folderName":37,"folderContents":200,"accessRemove":201,"voicePlay":37,"voiceStop":37,"meetingLive":37,"meetingOpening":37,"meetingListening":37,"meetingSeparating":37,"meetingStop":37,"meetingExpand":37,"meetingView":37,"meetingSummary":37,"meetingTranscript":37,"meetingPhrases":37,"meetingMissing":37,"meetingUnknownVoice":37,"meetingFresh":202,"meetingBackToLive":37,"meetingWho":203,"meetingNameVoice":204,"meetingName":37,"meetingNewName":37,"meetingKeepVoice":37,"meetingDecisions":37,"meetingActions":37,"meetingWriting":37,"meetingMuted":37,"composerMessage":37,"composerAdd":37,"composerAttachFiles":37,"composerSend":37,"composerSendNow":37,"composerResume":37,"composerStop":37,"composerQueueHint":205,"composerDropHere":37,"composerListening":37,"mentionSearching":37,"mentionEmpty":37,"mentionError":37,"mentionSuggestions":206,"queueLabel":207,"queueMoved":208,"sectionMove":209,"sectionMoved":210,"dragHandleHint":37,"dragLifted":37,"dragDropped":37,"dragCancelled":37,"renameItem":211,"renameField":212,"queueWaiting":37,"queueEdit":213,"queueRemove":214,"queueSendNow":215,"queueCardHint":37,"queueCardEditHint":37,"attachmentList":37,"attachmentPastedText":216,"attachmentTextSummary":217,"attachmentView":218,"attachmentContent":219,"attachmentPending":220,"attachmentError":221,"imageEnlarge":222,"imageLoading":223,"imageUnavailable":37,"imageRetry":224,"imagePrevious":37,"artifactPrevious":37,"artifactNext":37,"artifactPosition":225,"artifactFirst":37,"artifactLast":37,"artifactFullscreen":37,"artifactExitFullscreen":37,"artifactUpdating":37,"imageNext":37,"imagePosition":226,"imageMore":227,"imageMoreLabel":228,"transcriptLabel":37,"transcriptNewMessages":37,"transcriptMarks":37,"transcriptToBottom":37,"chatPageDropHere":37,"sourcesLabel":37,"sourceName":229,"suggestionsLabel":37,"listPageDropHere":37,"pageDropHere":37,"messageYou":37,"messageContext":37,"messageAssistant":37,"messageActions":37,"messageCopy":37,"messageCopied":37,"messageQuote":37,"messageRetry":37,"messageFork":37,"messageEdit":37,"messageEditCancel":37,"messageEditSend":37,"messageSendNow":37,"messageRemove":37,"activityRunning":37,"activityDone":37,"activityFailed":37,"activityStopped":37,"activityFailures":230,"activityOutput":37,"activityWritten":37,"activityChecks":231,"activityDetail":232,"activityToggle":233,"activityAttachments":234,"activityGroup":235,"workDuration":236,"workThinking":37,"workTool":237,"workWriting":37,"workApproval":37,"workWorking":37,"workSince":238,"workSummary":239,"agentOpen":37,"agentNatureInfo":37,"agentNatureTask":37,"agentOpenNamed":240,"agentNatureQuestion":37,"agentNatureAnswer":37,"agentNatureDecision":37,"agentMessageTo":37,"agentReplyLabel":241,"agentReplyPlaceholder":37,"agentReply":37,"agentExchange":37,"agentExchangeAnd":37,"agentExchangeCount":242,"agentExchangeStop":243,"agentReportFrom":37,"agentReportSuccess":37,"agentReportPartial":37,"agentReportFailed":37,"agentReportStopped":37,"agentReportTools":244,"agentReportQuestions":37,"agentReportDeliveries":37,"agentReportCommit":37,"agentReportPullRequest":37,"agentReportArtifacts":37,"agentReportResume":37,"agentReportBatch":245,"tasksLabel":37,"tasksEmpty":37,"taskStop":246,"taskFailed":37,"taskStopped":37,"tasksFinished":247,"tasksFailed":248,"activityRun":249,"activityEmpty":37,"activityList":37,"activityFiles":37,"activitySeeAll":37,"profileMission":37,"profileColor":37,"profileHour":250,"profileAdd":37,"profileAddRule":37,"profileRule":251,"choiceQuestion":37,"choicePermission":37,"choiceOptions":37,"choiceOther":37,"choiceReply":37,"choiceAnswer":37,"choiceSend":37,"choiceCancel":37,"floatingListening":37,"floatingBody":37,"floatingSpeaking":37,"floatingThinking":37,"floatingMessage":37,"floatingUndo":37,"floatingUndoCountdown":252,"floatingPending":253,"floatingItems":37,"floatingChoices":37,"floatingClose":37,"floatingAgents":37,"floatingAnswerTarget":254,"floatingAgentWorks":255,"floatingAgentFailed":256,"floatingTasksOf":257,"floatingTaskRunning":37,"floatingTaskWaiting":37,"floatingNoTask":37,"floatingOpenAgent":258,"floatingActivityElapsed":259,"companionOpen":37,"companionStack":37,"companionToSee":260,"companionRank":261,"companionList":37,"companionBack":37,"companionPrevious":37,"companionNext":37,"companionCloseAll":37,"companionReplyHint":37,"companionMore":262,"companionOption":263,"companionExcerpt":264,"markdownReplay":37,"markSource":265,"overlayCloseAsk":37,"overlaySources":37,"overlaySourcesLine":266,"sheetFrom":37,"sheetTo":37,"sheetCc":37,"sheetBcc":37,"sheetAddresses":37,"sheetRecipients":267,"sheetCopies":268,"sheetEarlier":37,"sheetItems":37,"planStep":269,"planSteps":37,"planPending":37,"planRunning":37,"planDone":37,"planPaused":37,"planResume":37,"languageLabel":37,"textScaleLabel":37,"themeLabel":37,"themeEditor":37,"themeStartFrom":37,"themeName":37,"themePreviewMode":37,"themeLight":37,"themeDark":37,"themeColors":37,"themeAccent":37,"themeSurface":37,"themeSurfaceSide":37,"themeSideBg":37,"themeSideFg":37,"themeShape":37,"themeFont":37,"themeFontSystem":37,"themeFontMono":37,"themeHeadingWeight":37,"themeWeightMedium":37,"themeWeightSemibold":37,"themeWeightBold":37,"themeSignature":37,"themeTabs":37,"themeTabsPill":37,"themeTabsUnderline":37,"themeNavIndicator":37,"themeNavFill":37,"themeNavBar":37,"themeTableHeader":37,"themeTablePlain":37,"themeTableTinted":37,"themeButtonSecondary":37,"themeButtonFill":37,"themeButtonOutline":37,"themeFocusRing":37,"themeFocusThin":37,"themeFocusThick":37,"themePreview":37,"themeSampleTitle":37,"themeSampleText":37,"themeSampleNav":270,"themeSampleTabs":271,"themeSampleColumns":272,"themeSampleRows":273,"themeSampleStatus":37,"themeSamplePrimary":37,"themeSampleSecondary":37,"themeSampleLink":37,"themeSavable":37,"themeNotSavable":274,"themeAccentInvalid":37,"themeAccentWhiteText":275,"themeAccentDarkText":276,"themeAccentDarkFg":277,"themeParseNotObject":37,"themeParseNoName":37,"themeParseUnknown":278,"themeParseRejected":279,"themePresetNames":280,"statusTileSuccess":37,"statusTileWarning":37,"statusTileDanger":37,"statusTileNeutral":37,"statusTileState":281,"statusTileNoEnvironment":37},"r":["keyShift","keyBackspace","keyDelete","keyEnter","expandSidebar","collapseSidebar","back","forward","detailPanel","detail","closeDetail","detailWidth","sidebarWidth","pageSettings","expandDetail","more","showZone","resizeZone","newTab","closeZone","minimizeWindow","maximizeWindow","restoreWindow","closeWindow","search","mainNavigation","expandItem","collapseItem","childCount","unreadCount","unread","toDo","succeeded","conversation","showMoreCount","showLess","actionsOn","account","footerNavigation","workspaces","workspaceLabel","workspaceSwitch","settings","opensInBrowser","readOnly","activity","viewsOf","closeView","allViews","currentView","detailEmpty","detailLoadErrorTitle","detailLoadErrorText","detailNotUpdated","detailNotFoundTitle","detailNotFoundText","detailSectionEmpty","selectAll","columnWidth","rowActions","rowAction","moreActionsFor","groupCount","gridCopy","gridCut","gridPaste","gridClear","gridSkipped","gridNotSaved","gridNumberExpected","gridPasteKeyboard","gridLoadingChildren","gridTrue","gridFalse","diagramLabel","copySource","sourceCopied","enlargeDiagram","diagramError","diagramLoading","commandPalette","commandPlaceholder","recentCommands","searchFailed","autosaveInvalid","autosaveFailed","draftFound","draftRestore","draftDelete","collapseAll","expandAll","filterMenu","filterPlaceholder","showValue","hideValue","showMore","countOf","loadingResults","retry","viewUnavailable","viewUnavailableHint","technicalDetails","notUpdated","lastUpdated","loadErrorTitle","loadErrorText","noResultsFor","noResultsHint","clearSearch","searchIn","searchCriteria","removeCriterion","moreCriteria","searching","searchingRow","suggestions","searchFor","elements","suggestionsUnavailable","noElements","clearAll","loading","codeSample","progressOf","backTo","refreshing","diagramEmpty","diagramActions","diagramFit","diagramEditNode","diagramEditEdge","diagramConnectHint","chartDataTable","chartNoData","pageLoadErrorTitle","pageLoadErrorText","sectionLoadError","notFoundTitle","moreActions","confirmQuestion","notifications","notificationsUnread","notificationTimes","closeNotification","removeNotification","noNotifications","unreadNotification","noNotificationsHint","today","yesterday","toneSuccess","toneInfo","toneWarning","toneDanger","closeNotificationCenter","close","cancel","actionFailed","optional","requiredField","requiredChoice","requiredCheckbox","requiredGroup","invalidEmail","invalidUrl","invalidValue","choose","charCount","requiredText","requiredPick","requiredTick","charsOver","charsLeft","tooLong","errorSummary","showChoices","chosenItems","removeItem","addValue","typeMoreChars","resultsUnavailable","noResults","moreResults","locale","yes","no","justNow","emptyValue","itemCount","rangeOf","shownOf","pagination","previousPage","nextPage","selectedCount","clearSelection","unsavedChanges","saving","saved","saveFailed","fixErrors","discardTitle","discardMessage","discard","invalidNumber","numberTooSmall","numberTooLarge","settingsSections","settingsSearch","settingsBack","settingsToSee","settingOn","settingOff","noSettingsFound","backToSections","settingsAdvanced","settingNotSaved","settingsProgress","settingsStepDone","settingsStepCurrent","settingsStepTodo","settingsStepOptional","shortcutNone","shortcutRecording","shortcutHint","shortcutNeedsModifier","shortcutNeedsGlobalModifier","shortcutUsedBy","shortcutReset","shortcutChange","settingsLoadError","settingsLoadErrorText","loadingSettings","childrenLoadFailed","noItems","expand","collapse","moveItem","aboutItem","eventTimelineLoading","eventTimelineError","hueName","terminalDescription","terminalReadOnlyDescription","terminalOpening","terminalConnecting","terminalOpen","terminalClosed","terminalError","terminalUnavailable","terminalLeave","terminalSize","terminalReadOnly","selectionCopied","copyFailed","logTools","logLevel","levelAll","levelWarning","levelError","levelAllLines","levelWarnings","levelErrors","logSearch","matchOf","noMatchingLine","previousMatch","nextMatch","followEnd","wrapLines","showTimestamps","errorList","sidePanel","copyLog","copySelection","copied","lineCount","droppedLines","errorCount","warningCount","logLive","logEnded","followPaused","backToEnd","loadingLog","waitingLines","emptyLog","noLineAtLevel","logErrors","errorsTitle","lineNumber","noErrors","errorListLimit","lineCut","diffToolbar","diffSideBySide","diffShowUnchanged","diffPrevious","diffNext","diffKeysHint","diffAddedLine","diffRemovedLine","diffStat","diffChanges","diffNone","diffNoneText","diffBinary","diffBinaryNotice","diffEolNotice","diffNoEol","diffTruncated","diffUnchanged","diffShowLines","diffUnchangedFrom","diffChangeAt","diffLines","diffFile","diffFileAdded","diffFileDeleted","diffFileRenamed","documentToolbar","pageOf","pageNumber","documentPages","zoomIn","zoomOut","fitWidth","fitPage","pageTools","zoomPercent","download","readingDocument","documentUnreadable","documentReadFailed","pdfPassword","pdfInvalid","pdfUnavailable","officeUnavailable","officeInvalid","officePassword","pageTotal","slideTotal","sheetTotal","mediaPause","mediaUnreadable","narrationMuted","narrationPaused","slideOf","documentSlides","sheetList","sheetTruncated","unsupportedFormat","unsupportedFormatText","unknownFormat","imagesHidden","showImages","editValue","stepDone","stepError","formSteps","recapStep","edit","copyBlock","blockCopied","table","taskDone","taskTodo","image","formatting","heading","bold","italic","inlineCode","link","bulletList","orderedList","quote","preview","nothingToPreview","imageUploading","imageNotAdded","linkTextPlaceholder","linkUrlPlaceholder","loginTitle","loginIdentifier","loginPassword","loginShowPassword","loginRemember","loginForgot","loginSubmit","loginOr","loginFailed","loginIdentifierMissing","loginPasswordMissing","loginProviders","selectAllMatching","allSelectedCount","clearAllSelection","columns","sort","sortAscending","sortDescending","rowsPerPage","pageOfPages","modified","skipToContent","forbiddenList","forbiddenItem","forbiddenText","requestAccess","openCalendar","previousMonth","nextMonth","previousYear","nextYear","pickMonthYear","backToDays","datePresets","dateTooEarly","dateTooLate","dateUnavailable","dateRangeReversed","increase","decrease","numberRange","numberMin","numberMax","numberStep","closeAlert","fileDropHere","fileChoose","fileHint","fileKind","fileTypeRejected","fileTooLarge","fileOnlyOne","fileList","filesRejected","fileStatusPending","fileStatusUploading","fileStatusDone","fileStatusError","fileUploadingName","fileAnnounce","retryFile","cardDeltaTone","splitMoreOptions","sliderMinimum","sliderMaximum","colorHex","colorOther","colorName","colorLowContrast","codeProgress","codeIncomplete","usageContext","usagePanel","usageSeeAll","usageResetsAt","usageLevel","usageValueText","usageRingName","keyEscape","keySpace","keyCaps","jobRun","jobAgain","jobPause","jobResume","jobRemove","jobStopping","jobPaused","usedBy","copyCommand","programChecking","programMissing","programOutdated","programDone","programChoose","programChosen","programReset","programAbsent","programSetup","programUnreachable","programSite","folderOpen","folderCurrent","folderName","folderContents","accessRemove","voicePlay","voiceStop","meetingLive","meetingOpening","meetingListening","meetingSeparating","meetingStop","meetingExpand","meetingView","meetingSummary","meetingTranscript","meetingPhrases","meetingMissing","meetingUnknownVoice","meetingFresh","meetingBackToLive","meetingWho","meetingNameVoice","meetingName","meetingNewName","meetingKeepVoice","meetingDecisions","meetingActions","meetingWriting","meetingMuted","composerMessage","composerAdd","composerAttachFiles","composerSend","composerSendNow","composerResume","composerStop","composerQueueHint","composerDropHere","composerListening","mentionSearching","mentionEmpty","mentionError","mentionSuggestions","queueLabel","queueMoved","sectionMove","sectionMoved","dragHandleHint","dragLifted","dragDropped","dragCancelled","renameItem","renameField","queueWaiting","queueEdit","queueRemove","queueSendNow","queueCardHint","queueCardEditHint","attachmentList","attachmentPastedText","attachmentTextSummary","attachmentView","attachmentContent","attachmentPending","attachmentError","imageEnlarge","imageLoading","imageUnavailable","imageRetry","imagePrevious","artifactPrevious","artifactNext","artifactPosition","artifactFirst","artifactLast","artifactFullscreen","artifactExitFullscreen","artifactUpdating","imageNext","imagePosition","imageMore","imageMoreLabel","transcriptLabel","transcriptNewMessages","transcriptMarks","transcriptToBottom","chatPageDropHere","sourcesLabel","sourceName","suggestionsLabel","listPageDropHere","pageDropHere","messageYou","messageContext","messageAssistant","messageActions","messageCopy","messageCopied","messageQuote","messageRetry","messageFork","messageEdit","messageEditCancel","messageEditSend","messageSendNow","messageRemove","activityRunning","activityDone","activityFailed","activityStopped","activityFailures","activityOutput","activityWritten","activityChecks","activityDetail","activityToggle","activityAttachments","activityGroup","workDuration","workThinking","workTool","workWriting","workApproval","workWorking","workSince","workSummary","agentOpen","agentNatureInfo","agentNatureTask","agentOpenNamed","agentNatureQuestion","agentNatureAnswer","agentNatureDecision","agentMessageTo","agentReplyLabel","agentReplyPlaceholder","agentReply","agentExchange","agentExchangeAnd","agentExchangeCount","agentExchangeStop","agentReportFrom","agentReportSuccess","agentReportPartial","agentReportFailed","agentReportStopped","agentReportTools","agentReportQuestions","agentReportDeliveries","agentReportCommit","agentReportPullRequest","agentReportArtifacts","agentReportResume","agentReportBatch","tasksLabel","tasksEmpty","taskStop","taskFailed","taskStopped","tasksFinished","tasksFailed","activityRun","activityEmpty","activityList","activityFiles","activitySeeAll","profileMission","profileColor","profileHour","profileAdd","profileAddRule","profileRule","choiceQuestion","choicePermission","choiceOptions","choiceOther","choiceReply","choiceAnswer","choiceSend","choiceCancel","floatingListening","floatingBody","floatingSpeaking","floatingThinking","floatingMessage","floatingUndo","floatingUndoCountdown","floatingPending","floatingItems","floatingChoices","floatingClose","floatingAgents","floatingAnswerTarget","floatingAgentWorks","floatingAgentFailed","floatingTasksOf","floatingTaskRunning","floatingTaskWaiting","floatingNoTask","floatingOpenAgent","floatingActivityElapsed","companionOpen","companionStack","companionToSee","companionRank","companionList","companionBack","companionPrevious","companionNext","companionCloseAll","companionReplyHint","companionMore","companionOption","companionExcerpt","markdownReplay","markSource","overlayCloseAsk","overlaySources","overlaySourcesLine","sheetFrom","sheetTo","sheetCc","sheetBcc","sheetAddresses","sheetRecipients","sheetCopies","sheetEarlier","sheetItems","planStep","planSteps","planPending","planRunning","planDone","planPaused","planResume","languageLabel","textScaleLabel","themeLabel","themeEditor","themeStartFrom","themeName","themePreviewMode","themeLight","themeDark","themeColors","themeAccent","themeSurface","themeSurfaceSide","themeSideBg","themeSideFg","themeShape","themeFont","themeFontSystem","themeFontMono","themeHeadingWeight","themeWeightMedium","themeWeightSemibold","themeWeightBold","themeSignature","themeTabs","themeTabsPill","themeTabsUnderline","themeNavIndicator","themeNavFill","themeNavBar","themeTableHeader","themeTablePlain","themeTableTinted","themeButtonSecondary","themeButtonFill","themeButtonOutline","themeFocusRing","themeFocusThin","themeFocusThick","themePreview","themeSampleTitle","themeSampleText","themeSampleNav","themeSampleTabs","themeSampleColumns","themeSampleRows","themeSampleStatus","themeSamplePrimary","themeSampleSecondary","themeSampleLink","themeSavable","themeNotSavable","themeAccentInvalid","themeAccentWhiteText","themeAccentDarkText","themeAccentDarkFg","themeParseNotObject","themeParseNoName","themeParseUnknown","themeParseRejected","themePresetNames","statusTileSuccess","statusTileWarning","statusTileDanger","statusTileNeutral","statusTileState","statusTileNoEnvironment"]}]},
 {"o":[{"f":{"id":37,"children":37,"isDisabled":5},"r":["id","children"]}]},
-{"o":[{"f":{"label":37,"hideLabel":5,"description":1,"children":49,"onRemove":1099,"selectionMode":485,"selectedIds":499,"defaultSelectedIds":499,"onSelectionChange":1100,"emptyText":1},"r":["label"]}]},
+{"o":[{"f":{"label":37,"hideLabel":5,"description":1,"children":49,"onRemove":1104,"selectionMode":485,"selectedIds":499,"defaultSelectedIds":499,"onSelectionChange":1105,"emptyText":1},"r":["label"]}]},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"length":12,"type":1102,"value":1,"defaultValue":1,"onChange":1103,"onComplete":1104,"clearOnError":5,"isReadOnly":5,"autoFocus":5,"error":1,"name":1,"label":37,"hideLabel":5,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5},"r":["label"]}]},
+{"o":[{"f":{"length":12,"type":1107,"value":1,"defaultValue":1,"onChange":1108,"onComplete":1109,"clearOnError":5,"isReadOnly":5,"autoFocus":5,"error":1,"name":1,"label":37,"hideLabel":5,"description":1,"isRequired":5,"requiredMessage":1,"isDisabled":5},"r":["label"]}]},
 {"v":["alphanumeric","numeric"]},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"label":37,"start":412,"end":412,"lanes":1106,"selectedId":1,"onSelect":1112,"formatDate":1113,"formatDateTime":1114},"r":["label","start","end","lanes"]}]},
-{"a":1107},
-{"o":[{"f":{"id":37,"label":37,"state":1108,"events":1109},"r":["id","label","events"]}]},
+{"o":[{"f":{"label":37,"start":412,"end":412,"lanes":1111,"selectedId":1,"onSelect":1117,"formatDate":1118,"formatDateTime":1119},"r":["label","start","end","lanes"]}]},
+{"a":1112},
+{"o":[{"f":{"id":37,"label":37,"state":1113,"events":1114},"r":["id","label","events"]}]},
 {"v":["error","loading"]},
-{"a":1110},
-{"o":[{"f":{"id":37,"at":412,"title":37,"tone":1111},"r":["id","at","title"]}]},
+{"a":1115},
+{"o":[{"f":{"id":37,"at":412,"title":37,"tone":1116},"r":["id","at","title"]}]},
 {"v":["danger","neutral","success","warning"]},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"options":1116,"value":343,"defaultValue":1,"onChange":1118,"label":37,"hideLabel":5,"size":1119,"isDisabled":5},"r":["options","label"]}]},
-{"a":1117},
+{"o":[{"f":{"options":1121,"value":343,"defaultValue":1,"onChange":1123,"label":37,"hideLabel":5,"size":1124,"isDisabled":5},"r":["options","label"]}]},
+{"a":1122},
 {"o":[{"f":{"value":37,"label":37,"icon":49,"isDisabled":5},"r":["value","label"]}]},
 {"x":1},
 {"v":["md","sm"]},
-{"o":[{"f":{"hues":1121,"value":1123,"defaultValue":296,"onChange":1124,"label":37,"hideLabel":5,"size":1119,"isDisabled":5},"r":["label"]}]},
-{"a":1122},
+{"o":[{"f":{"hues":1126,"value":1128,"defaultValue":296,"onChange":1129,"label":37,"hideLabel":5,"size":1124,"isDisabled":5},"r":["label"]}]},
+{"a":1127},
 {"v":["blue","green","orange","pink","red","steel","teal","violet"]},
 {"v":["blue","green","orange","pink","red","steel","teal","violet"]},
 {"x":1},
-{"o":[{"f":{"label":37,"items":1126,"onOpen":1128,"type":402,"statuses":403,"currency":1,"decimals":12,"durationUnit":404},"r":["label","items"]}]},
-{"a":1127},
+{"o":[{"f":{"label":37,"items":1131,"onOpen":1133,"type":402,"statuses":403,"currency":1,"decimals":12,"durationUnit":404},"r":["label","items"]}]},
+{"a":1132},
 {"o":[{"f":{"id":37,"label":37,"value":51},"r":["id","label","value"]}]},
 {"x":1},
 {"o":[{"f":{"label":37,"items":409,"type":402,"statuses":403,"currency":1,"decimals":12,"durationUnit":404},"r":["label","items"]}]},
 {"o":[{"f":{"start":412,"end":412,"value":413,"label":37,"tone":414},"r":["start","end","label"]}]},
-{"o":[{"f":{"label":37,"items":1132,"type":402,"statuses":403,"currency":1,"decimals":12,"durationUnit":404},"r":["label","items"]}]},
-{"a":1133},
-{"o":[{"f":{"id":37,"title":37,"detail":1,"tone":301,"icon":49,"value":53,"actions":1134,"done":1},"r":["id","title","actions"]}]},
-{"a":1135},
-{"o":[{"f":{"label":37,"primary":5,"onPress":1136},"r":["label","onPress"]}]},
+{"o":[{"f":{"label":37,"items":1137,"type":402,"statuses":403,"currency":1,"decimals":12,"durationUnit":404},"r":["label","items"]}]},
+{"a":1138},
+{"o":[{"f":{"id":37,"title":37,"detail":1,"tone":301,"icon":49,"value":53,"actions":1139,"done":1},"r":["id","title","actions"]}]},
+{"a":1140},
+{"o":[{"f":{"label":37,"primary":5,"onPress":1141},"r":["label","onPress"]}]},
 {"x":1},
-{"o":[{"f":{"title":37,"suggestions":1138,"onSelect":1140,"isDisabled":5},"r":["title","suggestions","onSelect"]}]},
-{"a":1139},
+{"o":[{"f":{"title":37,"suggestions":1143,"onSelect":1145,"isDisabled":5},"r":["title","suggestions","onSelect"]}]},
+{"a":1144},
 {"o":[{"f":{"id":37,"label":37,"icon":49},"r":["id","label"]}]},
 {"x":1},
-{"o":[{"f":{"value":51,"total":51,"label":37,"tone":301,"columns":1142,"children":49},"r":["value","total","label"]}]},
+{"o":[{"f":{"value":51,"total":51,"label":37,"tone":301,"columns":1147,"children":49},"r":["value","total","label"]}]},
 {"v":[10,12,15,20]},
-{"o":[{"f":{"label":37,"items":1144,"value":768,"onChange":1146},"r":["label","items","value","onChange"]}]},
-{"a":1145},
+{"o":[{"f":{"label":37,"items":1149,"value":768,"onChange":1151},"r":["label","items","value","onChange"]}]},
+{"a":1150},
 {"o":[{"f":{"id":37,"label":37,"tone":301,"icon":49,"value":51,"valueText":1},"r":["id","label","value"]}]},
 {"x":1},
-{"o":[{"f":{"tiles":1148,"segments":1151},"r":["tiles"]}]},
-{"a":1149},
-{"o":[{"f":{"id":37,"label":37,"tone":1150,"detail":1,"size":1119,"mono":5,"running":1},"r":["id","label","tone"]}]},
+{"o":[{"f":{"tiles":1153,"segments":1156},"r":["tiles"]}]},
+{"a":1154},
+{"o":[{"f":{"id":37,"label":37,"tone":1155,"detail":1,"size":1124,"mono":5,"running":1},"r":["id","label","tone"]}]},
 {"v":["danger","neutral","success","warning"]},
-{"o":[{"f":{"label":37,"items":1152},"r":["label","items"]}]},
-{"a":1153},
-{"o":[{"f":{"id":37,"name":37,"tone":1154,"label":37},"r":["id","name","tone","label"]}]},
+{"o":[{"f":{"label":37,"items":1157},"r":["label","items"]}]},
+{"a":1158},
+{"o":[{"f":{"id":37,"name":37,"tone":1159,"label":37},"r":["id","name","tone","label"]}]},
 {"v":["danger","neutral","none","success","warning"]},
-{"o":[{"f":{"label":37,"nodes":1156,"edges":1159,"boundary":1165,"nodeSize":1166,"width":51,"height":51,"fill":5,"toolbar":49,"toolbarLabel":1,"empty":1167,"onSelectNode":1168,"onSelectEdge":1169,"onConnect":1170,"onMove":1171,"grid":12},"r":["label","nodes","nodeSize","width","height"]}]},
-{"a":1157},
-{"o":[{"f":{"id":37,"title":37,"kicker":1,"detail":1,"tone":1158,"x":51,"y":51},"r":["id","title","x","y"]}]},
-{"v":["default","external","missing"]},
-{"a":1160},
-{"o":[{"f":{"id":37,"source":37,"target":37,"points":1161,"label":1,"title":1,"labelAt":1163},"r":["id","source","target","points"]}]},
+{"o":[{"f":{"label":37,"nodes":1161,"edges":1164,"boundary":1170,"nodeSize":1171,"width":51,"height":51,"fill":5,"toolbar":49,"toolbarLabel":1,"empty":1172,"onSelectNode":1173,"onSelectEdge":1174,"onConnect":1175,"onMove":1176,"grid":12},"r":["label","nodes","nodeSize","width","height"]}]},
 {"a":1162},
+{"o":[{"f":{"id":37,"title":37,"kicker":1,"detail":1,"tone":1163,"x":51,"y":51},"r":["id","title","x","y"]}]},
+{"v":["default","external","missing"]},
+{"a":1165},
+{"o":[{"f":{"id":37,"source":37,"target":37,"points":1166,"label":1,"title":1,"labelAt":1168},"r":["id","source","target","points"]}]},
+{"a":1167},
 {"o":[{"f":{"x":51,"y":51},"r":["x","y"]}]},
-{"o":[{"f":{"x":51,"y":51,"anchor":1164},"r":["x","y"]}]},
+{"o":[{"f":{"x":51,"y":51,"anchor":1169},"r":["x","y"]}]},
 {"v":["middle","start"]},
 {"o":[{"f":{"x":51,"y":51,"width":51,"height":51,"title":37,"kicker":1},"r":["x","y","width","height","title"]}]},
 {"o":[{"f":{"width":51,"height":51},"r":["width","height"]}]},
@@ -3151,214 +3156,214 @@
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"value":51,"label":1,"warnAt":12,"dangerAt":12,"children":49,"title":1,"action":1173,"isOpen":5,"onOpenChange":1175},"r":["value"]}]},
-{"o":[{"f":{"label":1,"href":1,"onPress":1174}}]},
+{"o":[{"f":{"value":51,"label":1,"warnAt":12,"dangerAt":12,"children":49,"title":1,"action":1178,"isOpen":5,"onOpenChange":1180},"r":["value"]}]},
+{"o":[{"f":{"label":1,"href":1,"onPress":1179}}]},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"label":37,"value":51,"resetsAt":1177,"warnAt":12,"dangerAt":12},"r":["label","value"]}]},
+{"o":[{"f":{"label":37,"value":51,"resetsAt":1182,"warnAt":12,"dangerAt":12},"r":["label","value"]}]},
 {"x":1},
-{"o":[{"f":{"label":1,"value":1,"references":1179,"defaultValue":1,"onChange":1181,"onSubmit":1182,"placeholder":1,"runningPlaceholder":1,"triggers":1183,"isRunning":5,"onStop":1186,"canResume":5,"onResume":1187,"isPending":5,"isDisabled":5,"hasAttachments":5,"onAddFiles":1188,"accept":1,"onPasteLongText":1189,"addMenu":1190,"attachments":49,"trailing":49,"voice":1193,"ref":1194},"r":["onSubmit"]}]},
-{"a":1180},
+{"o":[{"f":{"label":1,"value":1,"references":1184,"defaultValue":1,"onChange":1186,"onSubmit":1187,"placeholder":1,"runningPlaceholder":1,"triggers":1188,"isRunning":5,"onStop":1191,"canResume":5,"onResume":1192,"isPending":5,"isDisabled":5,"hasAttachments":5,"onAddFiles":1193,"accept":1,"onPasteLongText":1194,"addMenu":1195,"attachments":49,"trailing":49,"voice":1198,"ref":1199},"r":["onSubmit"]}]},
+{"a":1185},
 {"o":[{"f":{"key":37,"trigger":37,"id":37,"label":37,"offset":51},"r":["key","trigger","id","label","offset"]}]},
 {"x":1},
 {"x":1},
-{"a":1184},
-{"o":[{"f":{"char":37,"label":37,"load":1185},"r":["char","label","load"]}]},
+{"a":1189},
+{"o":[{"f":{"char":37,"label":37,"load":1190},"r":["char","label","load"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
 {"x":1},
 {"x":1},
-{"a":1191},
-{"o":[{"f":{"id":37,"label":37,"icon":49,"onAction":1192,"isDisabled":5},"r":["id","label","onAction"]}]},
+{"a":1196},
+{"o":[{"f":{"id":37,"label":37,"icon":49,"onAction":1197,"isDisabled":5},"r":["id","label","onAction"]}]},
 {"x":1},
 {"o":[{"f":{"level":51,"label":1},"r":["level"]}]},
 {"x":1},
 {"x":1},
 {"o":[{"f":{"start":49,"children":49,"label":1}}]},
-{"o":[{"f":{"label":37,"value":1,"icon":49,"onPress":1198,"isDisabled":5,"aria-label":1},"r":["label"]}]},
+{"o":[{"f":{"label":37,"value":1,"icon":49,"onPress":1203,"isDisabled":5,"aria-label":1},"r":["label"]}]},
 {"x":1},
-{"o":[{"f":{"label":37,"value":37,"references":1179,"onChange":1200,"triggers":1183,"placeholder":1,"isDisabled":5,"variant":1201,"onKeyDown":1202,"onPaste":1203,"ref":1204},"r":["label","value","onChange"]}]},
+{"o":[{"f":{"label":37,"value":37,"references":1184,"onChange":1205,"triggers":1188,"placeholder":1,"isDisabled":5,"variant":1206,"onKeyDown":1207,"onPaste":1208,"ref":1209},"r":["label","value","onChange"]}]},
 {"x":1},
 {"v":["field","plain"]},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"text":37,"references":1206},"r":["text"]}]},
-{"a":1180},
-{"a":1180},
-{"o":[{"f":{"items":1209,"onReorder":1211,"onEdit":1212,"onRemove":1213,"onSendNow":1214,"onChangeText":1215,"isDisabled":5},"r":["items"]}]},
-{"a":1210},
-{"o":[{"f":{"id":37,"text":37,"references":1179,"isEditable":5},"r":["id","text"]}]},
+{"o":[{"f":{"text":37,"references":1211},"r":["text"]}]},
+{"a":1185},
+{"a":1185},
+{"o":[{"f":{"items":1214,"onReorder":1216,"onEdit":1217,"onRemove":1218,"onSendNow":1219,"onChangeText":1220,"isDisabled":5},"r":["items"]}]},
+{"a":1215},
+{"o":[{"f":{"id":37,"text":37,"references":1184,"isEditable":5},"r":["id","text"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"label":37,"isLifted":5,"isDisabled":5,"onPointerDown":1217,"onLift":1218,"onMove":1219,"onDrop":1220,"onCancel":1221},"r":["label"]}]},
+{"o":[{"f":{"label":37,"isLifted":5,"isDisabled":5,"onPointerDown":1222,"onLift":1223,"onMove":1224,"onDrop":1225,"onCancel":1226},"r":["label"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"kind":1223,"name":37,"src":1,"text":1,"status":1224,"error":1,"onRemove":1225},"r":["kind","name"]}]},
+{"o":[{"f":{"kind":1228,"name":37,"src":1,"text":1,"status":1229,"error":1,"onRemove":1230},"r":["kind","name"]}]},
 {"v":["file","image","text"]},
 {"v":["error","pending","ready"]},
 {"x":1},
 {"o":[{"f":{"label":1,"children":49}}]},
-{"o":[{"f":{"shape":1228,"onDownload":1229,"src":1,"alt":37,"caption":1,"status":1108,"onRetry":1230},"r":["alt"]}]},
+{"o":[{"f":{"shape":1233,"onDownload":1234,"src":1,"alt":37,"caption":1,"status":1113,"onRetry":1235},"r":["alt"]}]},
 {"v":["page","square","wide"]},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"images":1232,"label":37,"shape":1228,"visible":12,"onDownload":1234,"onView":1235},"r":["images","label"]},{"f":{"groups":1236,"label":37,"shape":1228,"visible":12,"onDownload":1234,"onView":1235},"r":["groups","label"]}]},
-{"a":1233},
-{"o":[{"f":{"id":37,"src":1,"alt":37,"caption":1,"status":1108,"onRetry":1230},"r":["id","alt"]}]},
+{"o":[{"f":{"images":1237,"label":37,"shape":1233,"visible":12,"onDownload":1239,"onView":1240},"r":["images","label"]},{"f":{"groups":1241,"label":37,"shape":1233,"visible":12,"onDownload":1239,"onView":1240},"r":["groups","label"]}]},
+{"a":1238},
+{"o":[{"f":{"id":37,"src":1,"alt":37,"caption":1,"status":1113,"onRetry":1235},"r":["id","alt"]}]},
 {"x":1},
 {"x":1},
-{"a":1237},
-{"o":[{"f":{"id":37,"label":37,"images":1232},"r":["id","label","images"]}]},
+{"a":1242},
+{"o":[{"f":{"id":37,"label":37,"images":1237},"r":["id","label","images"]}]},
 {"o":[{"f":{"children":49}}]},
-{"o":[{"f":{"name":37,"kind":452,"src":1,"onPress":453,"isSelected":5,"size":1119},"r":["name"]}]},
-{"o":[{"f":{"label":37,"items":1241},"r":["label","items"]}]},
+{"o":[{"f":{"name":37,"kind":452,"src":1,"onPress":453,"isSelected":5,"size":1124},"r":["name"]}]},
+{"o":[{"f":{"label":37,"items":1246},"r":["label","items"]}]},
 {"a":451},
-{"o":[{"f":{"children":49,"label":1,"followKey":325,"scrollKey":1,"announce":1,"marks":1243,"isWorking":5,"empty":49,"context":1,"contextDetail":1}}]},
-{"a":1244},
+{"o":[{"f":{"children":49,"label":1,"followKey":325,"scrollKey":1,"announce":1,"marks":1248,"isWorking":5,"empty":49,"context":1,"contextDetail":1}}]},
+{"a":1249},
 {"o":[{"f":{"key":37,"label":37},"r":["key","label"]}]},
-{"o":[{"f":{"role":1246,"children":49,"attachments":49,"context":1247,"sources":49,"actions":49,"meta":49,"author":1,"delivery":1249},"r":["role"]}]},
+{"o":[{"f":{"role":1251,"children":49,"attachments":49,"context":1252,"sources":49,"actions":49,"meta":49,"author":1,"delivery":1254},"r":["role"]}]},
 {"v":["assistant","user"]},
-{"a":1248},
+{"a":1253},
 {"o":[{"f":{"title":37,"text":37},"r":["title","text"]}]},
 {"v":["failed","queued","sending"]},
-{"o":[{"f":{"content":37,"onQuote":1251,"onRetry":1252,"onFork":1253,"onEdit":1254,"onSendNow":1255,"onRemove":1256,"isDisabled":5},"r":["content"]}]},
+{"o":[{"f":{"content":37,"onQuote":1256,"onRetry":1257,"onFork":1258,"onEdit":1259,"onSendNow":1260,"onRemove":1261,"isDisabled":5},"r":["content"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"kind":1258,"verb":37,"object":1,"status":1259,"durationMs":12,"visualIcon":49,"visual":49,"detail":1,"attachments":49,"onObjectPress":1260,"facts":1261,"onOpenAgent":1263},"r":["verb"]}]},
+{"o":[{"f":{"kind":1263,"verb":37,"object":1,"status":1264,"durationMs":12,"visualIcon":49,"visual":49,"detail":1,"attachments":49,"onObjectPress":1265,"facts":1266,"onOpenAgent":1268},"r":["verb"]}]},
 {"v":["command","delegate","edit","image","list","move","other","read","search","think","web"]},
 {"v":["done","error","running","stopped"]},
 {"x":1},
-{"a":1262},
+{"a":1267},
 {"o":[{"f":{"label":37,"value":49},"r":["label"]}]},
 {"x":1},
-{"o":[{"f":{"items":1265,"isRunning":5,"startedAt":446,"durationMs":12,"defaultExpanded":5,"exchange":1267,"children":49}}]},
-{"a":1266},
-{"o":[{"f":{"id":37,"kind":1258,"verb":37,"object":1,"status":1259,"durationMs":12,"visualIcon":49,"visual":49,"detail":1,"attachments":49,"onObjectPress":1260,"facts":1261,"onOpenAgent":1263},"r":["id","verb"]}]},
-{"o":[{"f":{"agents":1268,"count":12,"onStop":1269},"r":["agents"]}]},
+{"o":[{"f":{"items":1270,"isRunning":5,"startedAt":446,"durationMs":12,"defaultExpanded":5,"exchange":1272,"children":49}}]},
+{"a":1271},
+{"o":[{"f":{"id":37,"kind":1263,"verb":37,"object":1,"status":1264,"durationMs":12,"visualIcon":49,"visual":49,"detail":1,"attachments":49,"onObjectPress":1265,"facts":1266,"onOpenAgent":1268},"r":["id","verb"]}]},
+{"o":[{"f":{"agents":1273,"count":12,"onStop":1274},"r":["agents"]}]},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"from":37,"to":37,"nature":1271,"text":49,"time":1,"dateTime":1,"emphasis":1272,"delivery":1,"receipt":1,"awaitingReply":5,"onReply":1273,"isReplyDisabled":5,"onOpenFrom":1274,"onOpenTo":1275,"defaultExpanded":5},"r":["from","to"]}]},
+{"o":[{"f":{"from":37,"to":37,"nature":1276,"text":49,"time":1,"dateTime":1,"emphasis":1277,"delivery":1,"receipt":1,"awaitingReply":5,"onReply":1278,"isReplyDisabled":5,"onOpenFrom":1279,"onOpenTo":1280,"defaultExpanded":5},"r":["from","to"]}]},
 {"v":["answer","decision","info","question","task"]},
 {"v":["from","to"]},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"agent":37,"status":1277,"durationMs":12,"toolCount":12,"summary":49,"questions":1278,"commits":1280,"pullRequests":1282,"artifacts":49,"changes":49,"onOpenAgent":1285,"onResume":1286,"resumeNote":1,"time":1,"dateTime":1,"defaultExpanded":5},"r":["agent","status"]}]},
+{"o":[{"f":{"agent":37,"status":1282,"durationMs":12,"toolCount":12,"summary":49,"questions":1283,"commits":1285,"pullRequests":1287,"artifacts":49,"changes":49,"onOpenAgent":1290,"onResume":1291,"resumeNote":1,"time":1,"dateTime":1,"defaultExpanded":5},"r":["agent","status"]}]},
 {"v":["failed","partial","stopped","success"]},
-{"a":1279},
+{"a":1284},
 {"o":[{"f":{"id":37,"text":49,"audience":1},"r":["id"]}]},
-{"a":1281},
+{"a":1286},
 {"o":[{"f":{"sha":37,"message":37},"r":["sha","message"]}]},
-{"a":1283},
-{"o":[{"f":{"id":37,"title":37,"onPress":1284},"r":["id","title"]}]},
+{"a":1288},
+{"o":[{"f":{"id":37,"title":37,"onPress":1289},"r":["id","title"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
 {"o":[{"f":{"children":49,"label":1}}]},
-{"o":[{"f":{"phase":1289,"toolName":1,"label":1,"startedAt":438},"r":["startedAt"]}]},
+{"o":[{"f":{"phase":1294,"toolName":1,"label":1,"startedAt":438},"r":["startedAt"]}]},
 {"v":["approval","thinking","tool","working","writing"]},
-{"o":[{"f":{"durationMs":51,"items":1291,"children":49,"defaultExpanded":5},"r":["durationMs","items"]}]},
-{"a":1292},
-{"o":[{"f":{"kind":1258,"status":1259}}]},
-{"o":[{"f":{"tasks":1294,"finished":12,"failed":12,"history":441,"label":1},"r":["tasks"]}]},
+{"o":[{"f":{"durationMs":51,"items":1296,"children":49,"defaultExpanded":5},"r":["durationMs","items"]}]},
+{"a":1297},
+{"o":[{"f":{"kind":1263,"status":1264}}]},
+{"o":[{"f":{"tasks":1299,"finished":12,"failed":12,"history":441,"label":1},"r":["tasks"]}]},
 {"a":436},
-{"o":[{"f":{"question":37,"kind":1296,"detail":1,"details":1297,"options":1298,"allowOther":5,"onChoose":1300,"isDisabled":5},"r":["question","options","onChoose"]}]},
+{"o":[{"f":{"question":37,"kind":1301,"detail":1,"details":1302,"options":1303,"allowOther":5,"onChoose":1305,"isDisabled":5},"r":["question","options","onChoose"]}]},
 {"v":["permission","question"]},
 {"o":[{"f":{"label":37,"content":49,"defaultExpanded":5},"r":["label"]}]},
-{"a":1299},
+{"a":1304},
 {"o":[{"f":{"id":37,"label":37,"description":1,"isPrimary":5},"r":["id","label"]}]},
 {"x":1},
-{"o":[{"f":{"name":37,"place":1302,"state":1306,"recording":1342,"face":49,"isWorking":5,"team":1348,"stack":1352,"count":12,"onFace":1392,"onFaceOpen":1393,"onFaceMenu":1394,"onTool":1395,"onDismiss":1396,"onAreas":1397,"isPointerAway":5,"agentsLayout":1398,"onRest":1399,"isStill":5},"r":["name","place","state"]}]},
-{"o":[{"f":{"layout":1303,"side":1304,"x":51,"y":51,"bar":51,"room":51,"width":51,"home":1305},"r":["layout","side","x","y","bar","room","width"]}]},
+{"o":[{"f":{"name":37,"place":1307,"state":1311,"recording":1347,"face":49,"isWorking":5,"team":1353,"stack":1357,"count":12,"onFace":1397,"onFaceOpen":1398,"onFaceMenu":1399,"onTool":1400,"onDismiss":1401,"onAreas":1402,"isPointerAway":5,"agentsLayout":1403,"onRest":1404,"isStill":5},"r":["name","place","state"]}]},
+{"o":[{"f":{"layout":1308,"side":1309,"x":51,"y":51,"bar":51,"room":51,"width":51,"home":1310},"r":["layout","side","x","y","bar","room","width"]}]},
 {"v":["inline","outside"]},
 {"v":["bottom","top"]},
 {"o":[{"f":{"step":51},"r":["step"]}]},
-{"o":[{"f":{"kind":1307},"r":["kind"]},{"f":{"kind":1308,"text":37,"placeholder":1,"level":12,"tools":1309},"r":["kind","text"]},{"f":{"kind":1311,"value":37,"onChange":1312,"onSubmit":1313,"placeholder":1,"label":1},"r":["kind","value","onChange","onSubmit"]},{"f":{"kind":1314,"id":1,"text":37,"by":1,"isNew":5,"gesture":1315,"undo":1322,"tools":1309,"onPress":1324},"r":["kind","text"]},{"f":{"kind":1325,"id":37,"lead":1,"question":1,"content":49,"sheet":1326,"onOpenSheet":1327,"items":1328,"onItem":1330,"answers":1331,"onAnswer":1333,"onClose":1334},"r":["kind","id"]},{"f":{"kind":1335,"agents":1336,"onAgent":1339,"onAgentOpen":1340,"onAgentTool":1341},"r":["kind","agents"]}]},
+{"o":[{"f":{"kind":1312},"r":["kind"]},{"f":{"kind":1313,"text":37,"placeholder":1,"level":12,"tools":1314},"r":["kind","text"]},{"f":{"kind":1316,"value":37,"onChange":1317,"onSubmit":1318,"placeholder":1,"label":1},"r":["kind","value","onChange","onSubmit"]},{"f":{"kind":1319,"id":1,"text":37,"by":1,"isNew":5,"gesture":1320,"undo":1327,"tools":1314,"onPress":1329},"r":["kind","text"]},{"f":{"kind":1330,"id":37,"lead":1,"question":1,"content":49,"sheet":1331,"onOpenSheet":1332,"items":1333,"onItem":1335,"answers":1336,"onAnswer":1338,"onClose":1339},"r":["kind","id"]},{"f":{"kind":1340,"agents":1341,"onAgent":1344,"onAgentOpen":1345,"onAgentTool":1346},"r":["kind","agents"]}]},
 {"v":["rest"]},
 {"v":["listening"]},
-{"a":1310},
+{"a":1315},
 {"o":[{"f":{"id":37,"label":37,"hint":1,"icon":49},"r":["id","label"]}]},
 {"v":["typing"]},
 {"x":1},
 {"x":1},
 {"v":["saying"]},
-{"o":[{"f":{"id":37,"sheet":1316},"r":["id","sheet"]}]},
-{"o":[{"f":{"kind":1317,"caption":37,"body":37,"icon":49},"r":["kind","caption","body"]},{"f":{"kind":1318,"caption":37,"before":1,"after":37},"r":["kind","caption","after"]},{"f":{"kind":815,"caption":37,"days":473,"at":51,"slot":37,"busy":1063},"r":["kind","caption","days","at","slot"]},{"f":{"kind":1319,"title":37},"r":["kind","title"]},{"f":{"kind":1320,"caption":37,"steps":473},"r":["kind","caption","steps"]},{"f":{"kind":1321,"caption":37,"title":37},"r":["kind","caption","title"]}]},
+{"o":[{"f":{"id":37,"sheet":1321},"r":["id","sheet"]}]},
+{"o":[{"f":{"kind":1322,"caption":37,"body":37,"icon":49},"r":["kind","caption","body"]},{"f":{"kind":1323,"caption":37,"before":1,"after":37},"r":["kind","caption","after"]},{"f":{"kind":815,"caption":37,"days":473,"at":51,"slot":37,"busy":1068},"r":["kind","caption","days","at","slot"]},{"f":{"kind":1324,"title":37},"r":["kind","title"]},{"f":{"kind":1325,"caption":37,"steps":473},"r":["kind","caption","steps"]},{"f":{"kind":1326,"caption":37,"title":37},"r":["kind","caption","title"]}]},
 {"v":["send"]},
 {"v":["change"]},
 {"v":["file"]},
 {"v":["launch"]},
 {"v":["confirm"]},
-{"o":[{"f":{"onUndo":1323,"expiresAt":51},"r":["onUndo","expiresAt"]}]},
+{"o":[{"f":{"onUndo":1328,"expiresAt":51},"r":["onUndo","expiresAt"]}]},
 {"x":1},
 {"x":1},
 {"v":["asking"]},
-{"o":[{"f":{"kind":1317,"caption":37,"body":37,"icon":49},"r":["kind","caption","body"]},{"f":{"kind":1318,"caption":37,"before":1,"after":37},"r":["kind","caption","after"]},{"f":{"kind":815,"caption":37,"days":473,"at":51,"slot":37,"busy":1063},"r":["kind","caption","days","at","slot"]},{"f":{"kind":1319,"title":37},"r":["kind","title"]},{"f":{"kind":1320,"caption":37,"steps":473},"r":["kind","caption","steps"]},{"f":{"kind":1321,"caption":37,"title":37},"r":["kind","caption","title"]}]},
+{"o":[{"f":{"kind":1322,"caption":37,"body":37,"icon":49},"r":["kind","caption","body"]},{"f":{"kind":1323,"caption":37,"before":1,"after":37},"r":["kind","caption","after"]},{"f":{"kind":815,"caption":37,"days":473,"at":51,"slot":37,"busy":1068},"r":["kind","caption","days","at","slot"]},{"f":{"kind":1324,"title":37},"r":["kind","title"]},{"f":{"kind":1325,"caption":37,"steps":473},"r":["kind","caption","steps"]},{"f":{"kind":1326,"caption":37,"title":37},"r":["kind","caption","title"]}]},
 {"x":1},
-{"a":1329},
+{"a":1334},
 {"o":[{"f":{"id":37,"title":37,"detail":1,"status":1,"number":12,"hint":1,"isLink":5},"r":["id","title"]}]},
 {"x":1},
-{"a":1332},
+{"a":1337},
 {"o":[{"f":{"id":37,"label":37,"hint":1,"isPrimary":5,"isDisabled":5},"r":["id","label"]}]},
 {"x":1},
 {"x":1},
 {"v":["agents"]},
-{"a":1337},
-{"o":[{"f":{"id":37,"name":37,"doing":1,"isWorking":5,"isFailed":5,"icon":49,"logo":1,"hue":296,"tool":1338},"r":["id","name"]}]},
+{"a":1342},
+{"o":[{"f":{"id":37,"name":37,"doing":1,"isWorking":5,"isFailed":5,"icon":49,"logo":1,"hue":296,"tool":1343},"r":["id","name"]}]},
 {"o":[{"f":{"id":37,"label":37,"hint":1,"icon":49},"r":["id","label"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"phase":1343,"meter":1344,"label":37,"onStop":1347},"r":["phase","meter","label","onStop"]}]},
+{"o":[{"f":{"phase":1348,"meter":1349,"label":37,"onStop":1352},"r":["phase","meter","label","onStop"]}]},
 {"v":["muted","on","opening"]},
-{"o":[{"f":{"subscribe":1345,"read":1346},"r":["subscribe","read"]}]},
+{"o":[{"f":{"subscribe":1350,"read":1351},"r":["subscribe","read"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"agents":1336,"onAgent":1349,"onAgentOpen":1350,"onAgentTool":1351},"r":["agents"]}]},
+{"o":[{"f":{"agents":1341,"onAgent":1354,"onAgentOpen":1355,"onAgentTool":1356},"r":["agents"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"cards":1353,"isOpen":298,"front":1,"isList":5,"agent":1379,"hasKeyboard":5,"onFront":1380,"onList":1381,"onClose":1382,"onCloseAll":1383,"onAnswer":1384,"onItem":1385,"onCheck":1386,"onReply":1387,"onTool":1388,"onField":1389,"onSee":1390,"onOpen":1391},"r":["cards","isOpen"]}]},
-{"a":1354},
-{"o":[{"f":{"id":37,"by":37,"action":1,"subject":1,"request":1,"canOpen":5,"toSee":1355,"meta":1,"isWide":5,"checklist":1357,"columns":1362,"line":1,"time":1365,"icon":49,"logo":1,"hue":296,"isFailed":5,"title":1,"text":1,"isWhole":5,"code":1,"content":49,"items":1328,"hasItemChoice":5,"images":1366,"files":1368,"steps":1373,"answers":1376,"field":1378,"problem":1,"tools":1371,"isBusy":5},"r":["id","by"]}]},
-{"p":"s","a":1356},
-{"p":"s","o":[{"f":{"id":37,"label":37},"r":["id","label"]}]},
-{"o":[{"f":{"question":1,"rows":1358},"r":["rows"]}]},
+{"o":[{"f":{"cards":1358,"isOpen":298,"front":1,"isList":5,"agent":1384,"hasKeyboard":5,"onFront":1385,"onList":1386,"onClose":1387,"onCloseAll":1388,"onAnswer":1389,"onItem":1390,"onCheck":1391,"onReply":1392,"onTool":1393,"onField":1394,"onSee":1395,"onOpen":1396},"r":["cards","isOpen"]}]},
 {"a":1359},
-{"o":[{"f":{"id":37,"title":37,"detail":1,"isChecked":298,"time":1,"excerpt":1360},"r":["id","title","isChecked"]}]},
-{"a":1361},
+{"o":[{"f":{"id":37,"by":37,"action":1,"subject":1,"request":1,"canOpen":5,"toSee":1360,"meta":1,"isWide":5,"checklist":1362,"columns":1367,"line":1,"time":1370,"icon":49,"logo":1,"hue":296,"isFailed":5,"title":1,"text":1,"isWhole":5,"code":1,"content":49,"items":1333,"hasItemChoice":5,"images":1371,"files":1373,"steps":1378,"answers":1381,"field":1383,"problem":1,"tools":1376,"isBusy":5},"r":["id","by"]}]},
+{"p":"s","a":1361},
+{"p":"s","o":[{"f":{"id":37,"label":37},"r":["id","label"]}]},
+{"o":[{"f":{"question":1,"rows":1363},"r":["rows"]}]},
+{"a":1364},
+{"o":[{"f":{"id":37,"title":37,"detail":1,"isChecked":298,"time":1,"excerpt":1365},"r":["id","title","isChecked"]}]},
+{"a":1366},
 {"o":[{"f":{"id":37,"by":1,"text":37},"r":["id","text"]}]},
-{"a":1363},
-{"o":[{"f":{"title":37,"lines":1364},"r":["title","lines"]}]},
-{"a":1361},
+{"a":1368},
+{"o":[{"f":{"title":37,"lines":1369},"r":["title","lines"]}]},
+{"a":1366},
 {"x":1},
-{"a":1367},
-{"o":[{"f":{"id":37,"src":37,"alt":37},"r":["id","src","alt"]}]},
-{"a":1369},
-{"o":[{"f":{"id":37,"name":37,"detail":1,"kind":1370,"src":1,"duration":1,"tools":1371},"r":["id","name"]}]},
-{"v":["image","other","pdf","sheet","text","video"]},
 {"a":1372},
-{"o":[{"f":{"isDone":5,"shortcut":1,"id":37,"label":37,"hint":1,"icon":49},"r":["id","label"]}]},
+{"o":[{"f":{"id":37,"src":37,"alt":37},"r":["id","src","alt"]}]},
 {"a":1374},
-{"o":[{"f":{"id":37,"title":37,"state":1375,"detail":1},"r":["id","title","state"]}]},
-{"v":["current","done","next"]},
+{"o":[{"f":{"id":37,"name":37,"detail":1,"kind":1375,"src":1,"duration":1,"tools":1376},"r":["id","name"]}]},
+{"v":["image","other","pdf","sheet","text","video"]},
 {"a":1377},
+{"o":[{"f":{"isDone":5,"shortcut":1,"id":37,"label":37,"hint":1,"icon":49},"r":["id","label"]}]},
+{"a":1379},
+{"o":[{"f":{"id":37,"title":37,"state":1380,"detail":1},"r":["id","title","state"]}]},
+{"v":["current","done","next"]},
+{"a":1382},
 {"o":[{"f":{"isChoice":5,"hasField":5,"done":1,"detail":1,"id":37,"label":37,"hint":1,"isPrimary":5,"isDisabled":5},"r":["id","label"]}]},
 {"o":[{"f":{"label":37,"placeholder":1,"value":1},"r":["label"]}]},
-{"o":[{"f":{"id":37,"card":1354},"r":["id","card"]}]},
+{"o":[{"f":{"id":37,"card":1359},"r":["id","card"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
@@ -3380,104 +3385,104 @@
 {"v":["arc","line"]},
 {"x":1},
 {"o":[{"f":{"size":12,"isBarred":5,"label":1}}]},
-{"o":[{"f":{"name":37,"avatarSrc":1,"state":1402,"isWorking":5,"background":1418,"onBackgroundAction":1419,"onFace":1420,"isFaceSelected":5,"pending":12,"muted":1,"onAction":1421,"onDismiss":1422},"r":["name","state"]}]},
-{"o":[{"f":{"icon":49,"kind":1403,"message":37},"r":["kind","message"]},{"f":{"icon":49,"kind":1308,"levels":1063,"transcript":1,"placeholder":1,"shortcut":1,"actions":1404},"r":["kind"]},{"f":{"icon":49,"kind":1311,"value":37,"onChange":1406,"onSubmit":1407,"placeholder":1,"label":1},"r":["kind","value","onChange","onSubmit"]},{"f":{"icon":49,"kind":1408,"label":1,"actions":1404},"r":["kind"]},{"f":{"icon":49,"kind":1409,"message":1,"levels":1063,"actions":1404},"r":["kind"]},{"f":{"icon":49,"kind":1410,"message":37,"undo":1411},"r":["kind","message"]},{"f":{"icon":49,"kind":1413,"message":37,"actions":1414,"hint":1},"r":["kind","message","actions"]},{"f":{"icon":49,"kind":1415,"activity":1416},"r":["kind","activity"]}]},
+{"o":[{"f":{"name":37,"avatarSrc":1,"state":1407,"isWorking":5,"background":1423,"onBackgroundAction":1424,"onFace":1425,"isFaceSelected":5,"pending":12,"muted":1,"onAction":1426,"onDismiss":1427},"r":["name","state"]}]},
+{"o":[{"f":{"icon":49,"kind":1408,"message":37},"r":["kind","message"]},{"f":{"icon":49,"kind":1313,"levels":1068,"transcript":1,"placeholder":1,"shortcut":1,"actions":1409},"r":["kind"]},{"f":{"icon":49,"kind":1316,"value":37,"onChange":1411,"onSubmit":1412,"placeholder":1,"label":1},"r":["kind","value","onChange","onSubmit"]},{"f":{"icon":49,"kind":1413,"label":1,"actions":1409},"r":["kind"]},{"f":{"icon":49,"kind":1414,"message":1,"levels":1068,"actions":1409},"r":["kind"]},{"f":{"icon":49,"kind":1415,"message":37,"undo":1416},"r":["kind","message"]},{"f":{"icon":49,"kind":1418,"message":37,"actions":1419,"hint":1},"r":["kind","message","actions"]},{"f":{"icon":49,"kind":1420,"activity":1421},"r":["kind","activity"]}]},
 {"v":["idle"]},
-{"a":1405},
+{"a":1410},
 {"o":[{"f":{"id":37,"label":37,"isPrimary":5,"isDisabled":5,"icon":49},"r":["id","label"]}]},
 {"x":1},
 {"x":1},
 {"v":["thinking"]},
 {"v":["speaking"]},
 {"v":["done"]},
-{"o":[{"f":{"onUndo":1412,"expiresAt":51,"label":1},"r":["onUndo","expiresAt"]}]},
+{"o":[{"f":{"onUndo":1417,"expiresAt":51,"label":1},"r":["onUndo","expiresAt"]}]},
 {"x":1},
 {"v":["ask"]},
-{"a":1405},
+{"a":1410},
 {"v":["activity"]},
-{"o":[{"f":{"id":37,"kind":1417,"label":37,"detail":1,"progress":12,"levels":1063,"startedAt":12,"actions":1404},"r":["id","kind","label"]}]},
+{"o":[{"f":{"id":37,"kind":1422,"label":37,"detail":1,"progress":12,"levels":1068,"startedAt":12,"actions":1409},"r":["id","kind","label"]}]},
 {"v":["listening","reading","searching","waiting","working","writing"]},
-{"o":[{"f":{"id":37,"kind":1417,"label":37,"detail":1,"progress":12,"levels":1063,"startedAt":12,"actions":1404},"r":["id","kind","label"]}]},
+{"o":[{"f":{"id":37,"kind":1422,"label":37,"detail":1,"progress":12,"levels":1068,"startedAt":12,"actions":1409},"r":["id","kind","label"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"name":37,"message":37,"isLive":5,"target":1424,"isDone":5,"undo":1411,"actions":1404,"pending":12,"onAction":1425,"onDismiss":1426},"r":["name","message"]}]},
+{"o":[{"f":{"name":37,"message":37,"isLive":5,"target":1429,"isDone":5,"undo":1416,"actions":1409,"pending":12,"onAction":1430,"onDismiss":1431},"r":["name","message"]}]},
 {"o":[{"f":{"name":37},"r":["name"]}]},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"agents":1428,"onSelect":1431,"selectedId":343},"r":["agents"]}]},
-{"a":1429},
-{"o":[{"f":{"id":37,"name":37,"isWorking":5,"isFailed":5,"avatarSrc":1,"icon":49,"logo":1,"hue":296,"sign":1430,"levels":1063},"r":["id","name"]}]},
+{"o":[{"f":{"agents":1433,"onSelect":1436,"selectedId":343},"r":["agents"]}]},
+{"a":1434},
+{"o":[{"f":{"id":37,"name":37,"isWorking":5,"isFailed":5,"avatarSrc":1,"icon":49,"logo":1,"hue":296,"sign":1435,"levels":1068},"r":["id","name"]}]},
 {"v":["listening","reading","searching","waiting","writing"]},
 {"x":1},
 {"o":[{"f":{"children":49}}]},
-{"o":[{"f":{"name":37,"tasks":1434,"onOpen":1436,"onAction":1437,"onClose":1438},"r":["name","tasks"]}]},
-{"a":1435},
-{"o":[{"f":{"id":37,"title":37,"detail":1,"isWaiting":5,"actions":1404},"r":["id","title"]}]},
+{"o":[{"f":{"name":37,"tasks":1439,"onOpen":1441,"onAction":1442,"onClose":1443},"r":["name","tasks"]}]},
+{"a":1440},
+{"o":[{"f":{"id":37,"title":37,"detail":1,"isWaiting":5,"actions":1409},"r":["id","title"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"name":37,"avatarSrc":1,"icon":49,"hasFace":5,"context":1,"question":37,"body":1,"content":49,"bodyLabel":1,"items":1440,"selectedId":343,"onSelect":1443,"choices":1444,"onChoose":1446,"actions":1404,"onAction":1447,"voiceHint":1,"pending":12,"onClose":1448,"isDisabled":5},"r":["name","question"]}]},
-{"a":1441},
-{"o":[{"f":{"id":37,"title":37,"detail":1,"status":1442,"isDisabled":5},"r":["id","title"]}]},
+{"o":[{"f":{"name":37,"avatarSrc":1,"icon":49,"hasFace":5,"context":1,"question":37,"body":1,"content":49,"bodyLabel":1,"items":1445,"selectedId":343,"onSelect":1448,"choices":1449,"onChoose":1451,"actions":1409,"onAction":1452,"voiceHint":1,"pending":12,"onClose":1453,"isDisabled":5},"r":["name","question"]}]},
+{"a":1446},
+{"o":[{"f":{"id":37,"title":37,"detail":1,"status":1447,"isDisabled":5},"r":["id","title"]}]},
 {"o":[{"f":{"label":37,"tone":301},"r":["label"]}]},
 {"x":1},
-{"a":1445},
+{"a":1450},
 {"o":[{"f":{"id":37,"label":37,"description":1},"r":["id","label"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"grows":1450,"align":1451,"width":12,"children":49,"rootRef":927,"data-test":1}}]},
+{"o":[{"f":{"grows":1455,"align":1456,"width":12,"children":49,"rootRef":932,"data-test":1}}]},
 {"v":["down","up"]},
 {"v":["center","end","start"]},
 {"o":[{"f":{"children":37,"source":1},"r":["children"]}]},
-{"o":[{"f":{"steps":1454,"label":1,"isPaused":5,"onResume":1457},"r":["steps"]}]},
-{"a":1455},
-{"o":[{"f":{"id":1,"label":37,"status":1456,"durationMs":12},"r":["label","status"]}]},
+{"o":[{"f":{"steps":1459,"label":1,"isPaused":5,"onResume":1462},"r":["steps"]}]},
+{"a":1460},
+{"o":[{"f":{"id":1,"label":37,"status":1461,"durationMs":12},"r":["label","status"]}]},
 {"v":["done","in_progress","pending"]},
 {"x":1},
-{"o":[{"f":{"sources":1459,"onOpen":1461,"currentId":343,"label":1},"r":["sources"]}]},
-{"a":1460},
+{"o":[{"f":{"sources":1464,"onOpen":1466,"currentId":343,"label":1},"r":["sources"]}]},
+{"a":1465},
 {"o":[{"f":{"id":37,"title":37,"detail":1,"excerpt":1},"r":["id","title"]}]},
 {"x":1},
-{"o":[{"f":{"children":49,"direction":1463,"gap":1464,"align":1465,"justify":1466,"wrap":5,"fill":5,"scroll":5,"padding":1467,"width":1468,"divided":5,"collapseEmpty":5,"height":1469,"as":1470,"rootRef":1471,"aria-label":1,"aria-labelledby":1,"role":1,"hidden":5,"data-test":1}}]},
+{"o":[{"f":{"children":49,"direction":1468,"gap":1469,"align":1470,"justify":1471,"wrap":5,"fill":5,"scroll":5,"padding":1472,"width":1473,"divided":5,"collapseEmpty":5,"height":1474,"as":1475,"rootRef":1476,"aria-label":1,"aria-labelledby":1,"role":1,"hidden":5,"data-test":1}}]},
 {"v":["column","row"]},
 {"v":[0,4,8,12,16,24]},
 {"v":["baseline","center","end","start","stretch"]},
 {"v":["between","center","end","start"]},
-{"v":[0,4,8,12,16,24],"o":[{"f":{"x":1464,"y":1464,"top":1464,"bottom":1464}}]},
+{"v":[0,4,8,12,16,24],"o":[{"f":{"x":1469,"y":1469,"top":1469,"bottom":1469}}]},
 {"v":["full","reading"]},
 {"p":"n","v":["window"]},
 {"v":["aside","div","footer","header","li","main","ol","section","span","ul"]},
 {"x":1},
-{"o":[{"f":{"children":49,"as":1473,"size":1474,"tone":1475,"weight":1476,"breakAnywhere":5,"truncate":5,"id":1,"data-test":1}}]},
+{"o":[{"f":{"children":49,"as":1478,"size":1479,"tone":1480,"weight":1481,"breakAnywhere":5,"truncate":5,"id":1,"data-test":1}}]},
 {"v":["div","h1","h2","h3","label","p","span","strong"]},
 {"v":["default","large","meta","title"]},
 {"v":["danger","default","muted","subtle","success","warning"]},
 {"v":["medium","normal","strong"]},
-{"o":[{"f":{"children":49,"as":1478,"live":5,"id":1}}]},
+{"o":[{"f":{"children":49,"as":1483,"live":5,"id":1}}]},
 {"v":["div","h2","legend","span"]},
-{"o":[{"f":{"items":1480,"label":1},"r":["items"]}]},
-{"a":1481},
+{"o":[{"f":{"items":1485,"label":1},"r":["items"]}]},
+{"a":1486},
 {"o":[{"f":{"key":37,"content":49},"r":["key"]}]},
-{"o":[{"f":{"items":1483,"label":1},"r":["items"]}]},
-{"a":1484},
+{"o":[{"f":{"items":1488,"label":1},"r":["items"]}]},
+{"a":1489},
 {"o":[{"f":{"label":37,"value":49},"r":["label"]}]},
-{"o":[{"f":{"src":37,"width":51,"height":51,"hint":37,"label":37,"onConfirm":1486,"onCancel":1487,"wholeLabel":1,"minSize":12,"onLayer":1488},"r":["src","width","height","hint","label","onConfirm","onCancel"]}]},
+{"o":[{"f":{"src":37,"width":51,"height":51,"hint":37,"label":37,"onConfirm":1491,"onCancel":1492,"wholeLabel":1,"minSize":12,"onLayer":1493},"r":["src","width","height","hint","label","onConfirm","onCancel"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"src":37,"title":37,"sandbox":1,"referrerPolicy":1490,"frameRef":1491,"rootRef":927,"children":49},"r":["src","title"]}]},
+{"o":[{"f":{"src":37,"title":37,"sandbox":1,"referrerPolicy":1495,"frameRef":1496,"rootRef":932,"children":49},"r":["src","title"]}]},
 {"v":["","no-referrer","no-referrer-when-downgrade","origin","origin-when-cross-origin","same-origin","strict-origin","strict-origin-when-cross-origin","unsafe-url"]},
 {"x":1},
-{"o":[{"f":{"rect":1493,"isHidden":5,"clip":1,"isInert":5,"name":1,"layerRef":927,"onPointerDownCapture":1494,"onMouseDownCapture":1495,"onClickCapture":1496,"children":49},"r":["rect"]}]},
+{"o":[{"f":{"rect":1498,"isHidden":5,"clip":1,"isInert":5,"name":1,"layerRef":932,"onPointerDownCapture":1499,"onMouseDownCapture":1500,"onClickCapture":1501,"children":49},"r":["rect"]}]},
 {"o":[{"f":{"x":51,"y":51,"width":51,"height":51},"r":["x","y","width","height"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
 {"o":[{"f":{"children":49}}]},
-{"o":[{"f":{"html":37,"title":37,"paging":1499,"marker":1,"page":12,"defaultPage":12,"onPageChange":1500,"aspect":1501,"allowScripts":5,"allowNetwork":5,"actions":302,"actionsLabel":1,"onActionError":1502,"onActionDone":1503,"isUpdating":5,"empty":49,"frameRef":1491},"r":["html","title"]}]},
+{"o":[{"f":{"html":37,"title":37,"paging":1504,"marker":1,"page":12,"defaultPage":12,"onPageChange":1505,"aspect":1506,"allowScripts":5,"allowNetwork":5,"actions":302,"actionsLabel":1,"onActionError":1507,"onActionDone":1508,"isUpdating":5,"empty":49,"frameRef":1496},"r":["html","title"]}]},
 {"v":["marker","none","sections"]},
 {"x":1},
 {"v":["4:3","16:9","fill"]},
@@ -3485,47 +3490,47 @@
 {"x":1},
 {"o":[{"f":{"children":49}}]},
 {"o":[{"f":{"width":51,"height":51,"children":49},"r":["width","height"]}]},
-{"o":[{"f":{"title":37,"intro":49,"progress":49,"onClose":1507,"closeLabel":1,"children":49,"secondaryActions":49,"primaryAction":49},"r":["title"]}]},
+{"o":[{"f":{"title":37,"intro":49,"progress":49,"onClose":1512,"closeLabel":1,"children":49,"secondaryActions":49,"primaryAction":49},"r":["title"]}]},
 {"x":1},
-{"o":[{"f":{"items":1509,"label":37,"itemLabel":1511,"renderItem":1512,"onReorder":1513,"divided":5,"isDisabled":5,"nested":5},"r":["items","label","itemLabel","renderItem"]}]},
-{"a":1510},
-{"x":1},
-{"x":1},
+{"o":[{"f":{"items":1514,"label":37,"itemLabel":1516,"renderItem":1517,"onReorder":1518,"divided":5,"isDisabled":5,"nested":5},"r":["items","label","itemLabel","renderItem"]}]},
+{"a":1515},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"aria-label":37,"days":51,"labelWidth":12,"pannable":5,"isPanning":5,"onKeyDown":1515,"rootRef":1471,"children":49},"r":["aria-label","days"],"d":1}]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"aria-label":37,"days":51,"labelWidth":12,"pannable":5,"isPanning":5,"onKeyDown":1520,"rootRef":1476,"children":49},"r":["aria-label","days"],"d":1}]},
 {"x":1},
 {"o":[{"f":{},"d":1}]},
 {"o":[{"f":{"span":51,"isMonthStart":5},"r":["span"],"d":1}]},
-{"o":[{"f":{"scale":1519,"isToday":5,"isMonthStart":5},"r":["scale"],"d":1}]},
+{"o":[{"f":{"scale":1524,"isToday":5,"isMonthStart":5},"r":["scale"],"d":1}]},
 {"v":["days","months","year"]},
 {"o":[{"f":{"children":49}}]},
-{"o":[{"f":{"isSelected":5,"onPress":1522},"d":1}]},
+{"o":[{"f":{"isSelected":5,"onPress":1527},"d":1}]},
 {"x":1},
-{"o":[{"f":{"variant":1524,"isDropTarget":5},"d":1}]},
+{"o":[{"f":{"variant":1529,"isDropTarget":5},"d":1}]},
 {"v":["default","pool"]},
-{"o":[{"f":{"column":51,"status":1526,"edge":1527,"title":1},"r":["column"]}]},
+{"o":[{"f":{"column":51,"status":1531,"edge":1532,"title":1},"r":["column"]}]},
 {"v":["absence","non-working","outside-presence","working"]},
 {"v":["month","none","week"]},
-{"o":[{"f":{"column":51,"span":51,"offset":12,"duration":12,"tone":1529,"isLate":5,"isDragging":5,"dense":5},"r":["column","span"],"d":1}]},
+{"o":[{"f":{"column":51,"span":51,"offset":12,"duration":12,"tone":1534,"isLate":5,"isDragging":5,"dense":5},"r":["column","span"],"d":1}]},
 {"v":["history","pool","remaining"]},
-{"o":[{"f":{"label":49,"trackRef":927,"children":49}}]},
-{"o":[{"f":{"day":51,"status":1532,"isSelected":5,"maxWidth":12,"compact":5},"r":["day"],"d":1}]},
+{"o":[{"f":{"label":49,"trackRef":932,"children":49}}]},
+{"o":[{"f":{"day":51,"status":1537,"isSelected":5,"maxWidth":12,"compact":5},"r":["day"],"d":1}]},
 {"v":["late","neutral","on-track"]},
-{"o":[{"f":{"day":51,"kind":1534,"status":1532,"isSelected":5,"title":1},"r":["day","kind"]}]},
+{"o":[{"f":{"day":51,"kind":1539,"status":1537,"isSelected":5,"title":1},"r":["day","kind"]}]},
 {"v":["milestone","today"]},
-{"o":[{"f":{"label":37,"hideLabel":5,"options":1536,"value":768,"onChange":1540,"look":1541,"columns":12,"create":1542,"isDisabled":5},"r":["label","options","value","onChange"]}]},
-{"a":1537},
-{"o":[{"f":{"value":37,"label":37,"description":1,"visual":49,"icon":49,"isDisabled":5,"action":1538},"r":["value","label"]}]},
-{"o":[{"f":{"label":37,"icon":49,"onPress":1539},"r":["label","onPress"]}]},
+{"o":[{"f":{"label":37,"hideLabel":5,"options":1541,"value":768,"onChange":1545,"look":1546,"columns":12,"create":1547,"isDisabled":5},"r":["label","options","value","onChange"]}]},
+{"a":1542},
+{"o":[{"f":{"value":37,"label":37,"description":1,"visual":49,"icon":49,"isDisabled":5,"action":1543},"r":["value","label"]}]},
+{"o":[{"f":{"label":37,"icon":49,"onPress":1544},"r":["label","onPress"]}]},
 {"x":1},
 {"x":1},
 {"v":["card","picture"]},
-{"o":[{"f":{"label":37,"onPress":1543},"r":["label","onPress"]}]},
+{"o":[{"f":{"label":37,"onPress":1548},"r":["label","onPress"]}]},
 {"x":1},
-{"o":[{"f":{"type":1545,"icon":49,"stops":1546},"r":["type","stops"]},{"f":{"type":1548,"window":1549,"mark":49},"r":["type","window"]},{"f":{"type":1550,"mark":49,"markAt":1551},"r":["type","markAt"]},{"f":{"type":1552,"icons":1553},"r":["type","icons"]},{"f":{"type":422,"icon":49},"r":["type"]}]},
+{"o":[{"f":{"type":1550,"icon":49,"stops":1551},"r":["type","stops"]},{"f":{"type":1553,"window":1554,"mark":49},"r":["type","window"]},{"f":{"type":1555,"mark":49,"markAt":1556},"r":["type","markAt"]},{"f":{"type":1557,"icons":1558},"r":["type","icons"]},{"f":{"type":422,"icon":49},"r":["type"]}]},
 {"v":["path"]},
-{"a":1547},
+{"a":1552},
 {"o":[{"f":{"icon":49,"isAsked":5}}]},
 {"v":["window"]},
 {"v":["closed","none","open"]},
@@ -3533,153 +3538,153 @@
 {"v":["apps","clock"]},
 {"v":["icons"]},
 {"a":49},
-{"o":[{"f":{"theme":36,"scheme":1555,"accent":1,"size":1119,"label":1},"r":["scheme"]}]},
+{"o":[{"f":{"theme":36,"scheme":1560,"accent":1,"size":1124,"label":1},"r":["scheme"]}]},
 {"v":["auto","dark","light"]},
-{"o":[{"f":{"label":37,"levels":1557,"value":768,"onChange":1558,"formatValue":1559,"isDisabled":5},"r":["label","levels","value","onChange"]}]},
+{"o":[{"f":{"label":37,"levels":1562,"value":768,"onChange":1563,"formatValue":1564,"isDisabled":5},"r":["label","levels","value","onChange"]}]},
 {"a":805},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"meter":1344,"label":1},"r":["meter"]}]},
-{"o":[{"f":{"title":37,"phase":1562,"passages":1563,"speakers":1565,"variant":1567,"meter":1568,"durationMs":12,"mic":1569,"micText":1,"otherText":1,"alert":1,"onStop":1570,"onExpand":1571,"onSummary":1572,"summary":1573,"view":1576,"onViewChange":1577,"onName":1578,"knownNames":941,"sample":1579,"onSample":1580},"r":["title","phase","passages","speakers"]}]},
+{"o":[{"f":{"meter":1349,"label":1},"r":["meter"]}]},
+{"o":[{"f":{"title":37,"phase":1567,"passages":1568,"speakers":1570,"variant":1572,"meter":1573,"durationMs":12,"mic":1574,"micText":1,"otherText":1,"alert":1,"onStop":1575,"onExpand":1576,"onSummary":1577,"summary":1578,"view":1581,"onViewChange":1582,"onName":1583,"knownNames":946,"sample":1584,"onSample":1585},"r":["title","phase","passages","speakers"]}]},
 {"v":["live","opening","ready","separating"]},
-{"a":1564},
+{"a":1569},
 {"o":[{"f":{"id":37,"startMs":51,"endMs":51,"text":37,"speaker":768,"isMissing":5},"r":["id","startMs","endMs","text","speaker"]}]},
-{"a":1566},
+{"a":1571},
 {"o":[{"f":{"id":37,"name":37,"isNamed":298},"r":["id","name","isNamed"]}]},
 {"v":["card","sheet"]},
-{"o":[{"f":{"subscribe":1345,"read":1346},"r":["subscribe","read"]}]},
+{"o":[{"f":{"subscribe":1350,"read":1351},"r":["subscribe","read"]}]},
 {"v":["muted"]},
 {"x":1},
 {"x":1},
 {"x":1},
-{"v":["writing"],"o":[{"f":{"text":37,"decisions":473,"actions":1574},"r":["text","decisions","actions"]}]},
-{"a":1575},
+{"v":["writing"],"o":[{"f":{"text":37,"decisions":473,"actions":1579},"r":["text","decisions","actions"]}]},
+{"a":1580},
 {"o":[{"f":{"task":37,"owner":1,"due":1},"r":["task"]}]},
 {"v":["summary","transcript"]},
 {"x":1},
 {"x":1},
 {"o":[{"f":{"speaker":37,"isPlaying":298,"isPending":5,"durationMs":12,"text":1},"r":["speaker","isPlaying"]}]},
 {"x":1},
-{"o":[{"f":{"levels":1063,"meter":1568,"seed":1,"bars":12,"tone":1582,"size":1119,"label":1}}]},
+{"o":[{"f":{"levels":1068,"meter":1573,"seed":1,"bars":12,"tone":1587,"size":1124,"label":1}}]},
 {"v":["accent","muted"]},
-{"o":[{"f":{"text":37,"voice":1,"isPlaying":298,"onPlayingChange":1584,"durationMs":12,"isPending":5,"levels":1063,"isDisabled":5},"r":["text","isPlaying","onPlayingChange"]}]},
+{"o":[{"f":{"text":37,"voice":1,"isPlaying":298,"onPlayingChange":1589,"durationMs":12,"isPending":5,"levels":1068,"isDisabled":5},"r":["text","isPlaying","onPlayingChange"]}]},
 {"x":1},
-{"o":[{"f":{"label":37,"rows":1586,"max":12,"manualLabel":1,"endIcon":49},"r":["label","rows"]}]},
-{"a":1587},
-{"o":[{"f":{"id":37,"label":37,"icon":49,"value":1588,"stops":1589,"onChange":1590,"isDisabled":5},"r":["id","label","value","stops","onChange"]}]},
+{"o":[{"f":{"label":37,"rows":1591,"max":12,"manualLabel":1,"endIcon":49},"r":["label","rows"]}]},
+{"a":1592},
+{"o":[{"f":{"id":37,"label":37,"icon":49,"value":1593,"stops":1594,"onChange":1595,"isDisabled":5},"r":["id","label","value","stops","onChange"]}]},
 {"p":"n"},
-{"a":1588},
-{"x":1},
-{"o":[{"f":{"label":37,"steps":1592,"isActive":5},"r":["label","steps"]}]},
 {"a":1593},
-{"a":1598,"o":[{"f":{"id":37,"label":37,"icon":49,"state":1594,"onPress":1595,"action":1596},"r":["id","label"]}]},
+{"x":1},
+{"o":[{"f":{"label":37,"steps":1597,"isActive":5},"r":["label","steps"]}]},
+{"a":1598},
+{"a":1603,"o":[{"f":{"id":37,"label":37,"icon":49,"state":1599,"onPress":1600,"action":1601},"r":["id","label"]}]},
 {"v":["error","missing","off","on"]},
 {"x":1},
-{"o":[{"f":{"label":37,"icon":49,"onPress":1597},"r":["label","onPress"]}]},
+{"o":[{"f":{"label":37,"icon":49,"onPress":1602},"r":["label","onPress"]}]},
 {"x":1},
-{"o":[{"f":{"id":37,"label":37,"icon":49,"state":1594,"onPress":1595,"action":1596},"r":["id","label"]}]},
-{"o":[{"f":{"used":941,"active":343,"layout":827}}]},
-{"o":[{"f":{"shortcut":37,"tone":1601},"r":["shortcut"]}]},
+{"o":[{"f":{"id":37,"label":37,"icon":49,"state":1599,"onPress":1600,"action":1601},"r":["id","label"]}]},
+{"o":[{"f":{"used":946,"active":343,"layout":827}}]},
+{"o":[{"f":{"shortcut":37,"tone":1606},"r":["shortcut"]}]},
 {"v":["default","quiet"]},
-{"o":[{"f":{"label":37,"jobs":1603,"now":12},"r":["label","jobs"]}]},
-{"a":1604},
-{"o":[{"f":{"id":37,"label":37,"icon":49,"hue":296,"isAgent":5,"at":1063,"when":1,"run":1605,"isPaused":5,"error":1606,"onRun":1609,"onStop":1610,"onPauseChange":1611,"onRemove":1612,"isOnce":5},"r":["id","label"]}]},
+{"o":[{"f":{"label":37,"jobs":1608,"now":12},"r":["label","jobs"]}]},
+{"a":1609},
+{"o":[{"f":{"id":37,"label":37,"icon":49,"hue":296,"isAgent":5,"at":1068,"when":1,"run":1610,"isPaused":5,"error":1611,"onRun":1614,"onStop":1615,"onPauseChange":1616,"onRemove":1617,"isOnce":5},"r":["id","label"]}]},
 {"o":[{"f":{"startedAt":438,"progress":12},"r":["startedAt"]}]},
-{"o":[{"f":{"text":37,"action":1607},"r":["text"]}]},
-{"o":[{"f":{"label":37,"icon":49,"onPress":1608},"r":["label","onPress"]}]},
+{"o":[{"f":{"text":37,"action":1612},"r":["text"]}]},
+{"o":[{"f":{"label":37,"icon":49,"onPress":1613},"r":["label","onPress"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"label":37,"values":1078,"span":51,"stops":1614,"value":51,"onChange":1616,"oldLabel":37,"recentLabel":37,"isWorking":5,"isDisabled":5},"r":["label","values","span","stops","value","onChange","oldLabel","recentLabel"]}]},
-{"a":1615},
+{"o":[{"f":{"label":37,"values":1083,"span":51,"stops":1619,"value":51,"onChange":1621,"oldLabel":37,"recentLabel":37,"isWorking":5,"isDisabled":5},"r":["label","values","span","stops","value","onChange","oldLabel","recentLabel"]}]},
+{"a":1620},
 {"o":[{"f":{"value":51,"label":37},"r":["value","label"]}]},
 {"x":1},
-{"o":[{"f":{"label":37,"items":1618,"selectedId":768,"onSelectionChange":1620,"startLabel":1,"endLabel":1,"detail":1,"actions":49},"r":["label","items","selectedId","onSelectionChange"]}]},
-{"a":1619},
+{"o":[{"f":{"label":37,"items":1623,"selectedId":768,"onSelectionChange":1625,"startLabel":1,"endLabel":1,"detail":1,"actions":49},"r":["label","items","selectedId","onSelectionChange"]}]},
+{"a":1624},
 {"o":[{"f":{"id":37,"label":37,"value":51,"mark":1},"r":["id","label","value"]}]},
 {"x":1},
-{"o":[{"f":{"label":37,"hideLabel":5,"options":1622,"value":473,"onChange":1623,"size":1119,"isDisabled":5},"r":["label","options","value","onChange"]}]},
+{"o":[{"f":{"label":37,"hideLabel":5,"options":1627,"value":473,"onChange":1628,"size":1124,"isDisabled":5},"r":["label","options","value","onChange"]}]},
 {"a":831},
 {"x":1},
 {"o":[{"f":{"command":37},"r":["command"]}]},
-{"o":[{"f":{"label":37,"programs":1626},"r":["label","programs"]}]},
-{"a":1627},
-{"o":[{"f":{"id":37,"label":37,"state":1628,"version":1,"needed":1,"command":1,"onCheck":1629,"onChoose":1630,"onReset":1631},"r":["id","label","state"]}]},
+{"o":[{"f":{"label":37,"programs":1631},"r":["label","programs"]}]},
+{"a":1632},
+{"o":[{"f":{"id":37,"label":37,"state":1633,"version":1,"needed":1,"command":1,"onCheck":1634,"onChoose":1635,"onReset":1636},"r":["id","label","state"]}]},
 {"v":["checking","missing","outdated","ready"]},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"label":37,"programs":1633},"r":["label","programs"]}]},
-{"a":1634},
-{"o":[{"f":{"id":37,"label":37,"icon":49,"hue":296,"version":1,"state":1635,"content":49,"footer":49,"command":1,"onOpenSite":1636,"onCheck":1637},"r":["id","label","state"]}]},
+{"o":[{"f":{"label":37,"programs":1638},"r":["label","programs"]}]},
+{"a":1639},
+{"o":[{"f":{"id":37,"label":37,"icon":49,"hue":296,"version":1,"state":1640,"content":49,"footer":49,"command":1,"onOpenSite":1641,"onCheck":1642},"r":["id","label","state"]}]},
 {"v":["checking","missing","ready","setup","unreachable"]},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"label":37,"folders":1639},"r":["label","folders"]}]},
-{"a":1640},
-{"o":[{"f":{"id":37,"label":37,"detail":1,"hue":296,"contents":1641,"isCurrent":5,"onOpen":1642,"onRename":1643,"isRenaming":5,"onRenamingChange":1644,"actions":49},"r":["id","label","onOpen"]}]},
+{"o":[{"f":{"label":37,"folders":1644},"r":["label","folders"]}]},
+{"a":1645},
+{"o":[{"f":{"id":37,"label":37,"detail":1,"hue":296,"contents":1646,"isCurrent":5,"onOpen":1647,"onRename":1648,"isRenaming":5,"onRenamingChange":1649,"actions":49},"r":["id","label","onOpen"]}]},
 {"a":779},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"label":37,"tiles":1646,"look":1651,"loading":12,"filterLabel":1},"r":["label","tiles"]}]},
-{"a":1647},
-{"o":[{"f":{"detail":1,"visual":49,"onPress":1648,"progress":12,"action":1649,"id":37,"label":37,"icon":49,"hue":296,"isAgent":5},"r":["id","label"]}]},
+{"o":[{"f":{"label":37,"tiles":1651,"look":1656,"loading":12,"filterLabel":1},"r":["label","tiles"]}]},
+{"a":1652},
+{"o":[{"f":{"detail":1,"visual":49,"onPress":1653,"progress":12,"action":1654,"id":37,"label":37,"icon":49,"hue":296,"isAgent":5},"r":["id","label"]}]},
 {"x":1},
-{"o":[{"f":{"label":37,"icon":49,"onPress":1650},"r":["label","onPress"]}]},
+{"o":[{"f":{"label":37,"icon":49,"onPress":1655},"r":["label","onPress"]}]},
 {"x":1},
 {"v":["cards","grid"]},
-{"o":[{"f":{"label":37,"owners":1653},"r":["label","owners"]}]},
-{"a":1654},
-{"o":[{"f":{"accesses":1655,"id":37,"label":37,"icon":49,"hue":296,"isAgent":5},"r":["accesses","id","label"]}]},
-{"a":1656},
-{"o":[{"f":{"id":37,"label":37,"icon":49,"mode":1657,"status":1659,"onPress":1662,"onRemove":1663},"r":["id","label"]}]},
-{"o":[{"f":{"label":37,"onPress":1658},"r":["label"]}]},
+{"o":[{"f":{"label":37,"owners":1658},"r":["label","owners"]}]},
+{"a":1659},
+{"o":[{"f":{"accesses":1660,"id":37,"label":37,"icon":49,"hue":296,"isAgent":5},"r":["accesses","id","label"]}]},
+{"a":1661},
+{"o":[{"f":{"id":37,"label":37,"icon":49,"mode":1662,"status":1664,"onPress":1667,"onRemove":1668},"r":["id","label"]}]},
+{"o":[{"f":{"label":37,"onPress":1663},"r":["label"]}]},
 {"x":1},
-{"o":[{"f":{"tone":1660},"r":["tone"]},{"f":{"tone":1661,"text":37},"r":["tone","text"]}]},
+{"o":[{"f":{"tone":1665},"r":["tone"]},{"f":{"tone":1666,"text":37},"r":["tone","text"]}]},
 {"v":["success"]},
 {"v":["danger"]},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"label":37,"accesses":1655,"children":49},"r":["label","accesses"]}]},
-{"o":[{"f":{"label":37,"placeholder":1,"service":1666,"submitLabel":37,"onSubmit":1670,"cancelLabel":1,"onCancel":1671,"autoFocus":5,"errorText":1},"r":["label","submitLabel","onSubmit"]}]},
-{"o":[{"f":{"label":37,"value":37,"options":1667,"onChange":1669},"r":["label","value","options","onChange"]}]},
-{"a":1668},
+{"o":[{"f":{"label":37,"accesses":1660,"children":49},"r":["label","accesses"]}]},
+{"o":[{"f":{"label":37,"placeholder":1,"service":1671,"submitLabel":37,"onSubmit":1675,"cancelLabel":1,"onCancel":1676,"autoFocus":5,"errorText":1},"r":["label","submitLabel","onSubmit"]}]},
+{"o":[{"f":{"label":37,"value":37,"options":1672,"onChange":1674},"r":["label","value","options","onChange"]}]},
+{"a":1673},
 {"o":[{"f":{"id":37,"label":37},"r":["id","label"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"children":37,"headingLevel":1673,"onLinkPress":1674,"renderImage":1675,"renderCode":1676,"marks":1677,"spoken":1679},"r":["children"]}]},
+{"o":[{"f":{"children":37,"headingLevel":1678,"onLinkPress":1679,"renderImage":1680,"renderCode":1681,"marks":1682,"spoken":1684},"r":["children"]}]},
 {"v":[1,2,3,4,5,6]},
 {"x":1},
 {"x":1},
 {"x":1},
-{"a":1678},
+{"a":1683},
 {"o":[{"f":{"text":37,"source":1,"isSaid":5},"r":["text"]}]},
-{"o":[{"f":{"text":37,"isSpeaking":5,"onReplay":1680},"r":["text"]}]},
+{"o":[{"f":{"text":37,"isSpeaking":5,"onReplay":1685},"r":["text"]}]},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"isRequired":5,"value":1,"defaultValue":1,"onChange":1683,"onBlur":1684,"isReadOnly":5,"placeholder":1,"maxLength":12,"minRows":12,"maxRows":12,"fill":5,"preview":1685,"onPasteImage":1686,"onLinkPress":1687,"renderImage":1688,"error":1,"name":1,"label":37,"width":613,"hideLabel":5,"description":1,"isDisabled":5},"r":["label"]}]},
+{"o":[{"f":{"isRequired":5,"value":1,"defaultValue":1,"onChange":1688,"onBlur":1689,"isReadOnly":5,"placeholder":1,"maxLength":12,"minRows":12,"maxRows":12,"fill":5,"preview":1690,"onPasteImage":1691,"onLinkPress":1692,"renderImage":1693,"error":1,"name":1,"label":37,"width":613,"hideLabel":5,"description":1,"isDisabled":5},"r":["label"]}]},
 {"x":1},
 {"x":1},
 {"v":["split","toggle"]},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"gap":1690,"children":49}}]},
+{"o":[{"f":{"gap":1695,"children":49}}]},
 {"v":["lg","md","none","sm","xs"]},
-{"o":[{"f":{"gap":1690,"wrap":5,"justify":1692,"children":49}}]},
+{"o":[{"f":{"gap":1695,"wrap":5,"justify":1697,"children":49}}]},
 {"v":["between","end","start"]},
-{"o":[{"f":{"as":1694,"tone":1695,"size":1696,"weight":1476,"children":49}}]},
+{"o":[{"f":{"as":1699,"tone":1700,"size":1701,"weight":1481,"children":49}}]},
 {"v":["p","span"]},
 {"v":["danger","default","muted","success","warning"]},
 {"v":["default","meta"]},
-{"o":[{"f":{"tone":1698,"title":1,"children":49,"action":49}}]},
+{"o":[{"f":{"tone":1703,"title":1,"children":49,"action":49}}]},
 {"v":["danger","info","success","warning"]},
 {"x":1},
-{"o":[{"f":{"accept":499,"onFiles":1701,"enabled":5},"r":["onFiles"]}]},
+{"o":[{"f":{"accept":499,"onFiles":1706,"enabled":5},"r":["onFiles"]}]},
 {"x":1},
 {"o":[{"f":{"startMs":51,"endMs":51,"sampleRate":51,"pcm":37},"r":["startMs","endMs","sampleRate","pcm"]}]},
 {"x":1},
@@ -3690,30 +3695,30 @@
 {"o":[{"f":{"label":1,"placeholder":1}}]},
 {"x":1},
 {"x":1},
-{"a":1712},
-{"o":[{"f":{"id":1,"label":37,"icon":53,"primary":5,"danger":5,"isDisabled":5,"isHidden":5,"group":1,"selected":5,"confirm":1713,"success":1,"kind":306,"copyValue":1714,"isRefreshing":5,"onPress":1715,"onClick":1716,"disabled":5,"hidden":5,"confirmMessage":1},"r":["label"]}]},
+{"a":1717},
+{"o":[{"f":{"id":1,"label":37,"icon":53,"primary":5,"danger":5,"isDisabled":5,"isHidden":5,"group":1,"selected":5,"confirm":1718,"success":1,"kind":306,"copyValue":1719,"isRefreshing":5,"onPress":1720,"onClick":1721,"disabled":5,"hidden":5,"confirmMessage":1},"r":["label"]}]},
 {"p":"s","v":[false],"o":[{"f":{"title":37,"message":1,"confirmLabel":1},"r":["title"]}]},
 {"x":1},
 {"x":1},
 {"x":1},
 {"x":1},
 {"o":[{"f":{"label":37},"r":["label"]}]},
-{"a":1720},
-{"o":[{"f":{"id":37,"label":37,"icon":1,"primary":5,"danger":5,"disabled":5,"running":5,"group":1,"selected":5,"kind":1721},"r":["id","label"]}]},
+{"a":1725},
+{"o":[{"f":{"id":37,"label":37,"icon":1,"primary":5,"danger":5,"disabled":5,"running":5,"group":1,"selected":5,"kind":1726},"r":["id","label"]}]},
 {"v":["openEditor","openFolder","refresh"]},
 {"x":1},
-{"o":[{"f":{"run":1724}}]},
+{"o":[{"f":{"run":1729}}]},
 {"x":1},
 {"x":1},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"params":1729,"key":1730,"instance":343,"select":1731}}]},
+{"o":[{"f":{"params":1734,"key":1735,"instance":343,"select":1736}}]},
 {"x":1},
 {"p":"ns"},
 {"x":1},
 {"x":1},
 {"x":1},
-{"a":1735},
+{"a":1740},
 {"p":"bns"},
 {"o":[{"f":{"name":37,"data":1,"text":1,"mime":1},"r":["name"]}]},
 {"o":[{"f":{"prefix":1,"limit":12}}]},
@@ -3723,7 +3728,7 @@
 {"o":[{"f":{"title":1,"text":1,"kind":1,"people":499,"project":1,"raw":1}}]},
 {"o":[{"f":{"name":1,"text":1,"file":1,"title":1,"people":499,"project":1}}]},
 {"o":[{"f":{"limit":12,"offset":12,"prefix":5,"raw":5}}]},
-{"o":[{"f":{"input":1,"timeout":12,"cwd":1745}}]},
+{"o":[{"f":{"input":1,"timeout":12,"cwd":1750}}]},
 {"o":[{"f":{"folder":37,"path":1},"r":["folder"]}]},
 {"o":[{"f":{"title":1,"label":1}}]},
 {"o":[{"f":{"recursive":5,"glob":1}}]},
@@ -3741,92 +3746,92 @@
 {"o":[{"f":{"repo":1,"name":37,"ref":1,"message":1},"r":["name"]}]},
 {"o":[{"f":{"limit":12}}]},
 {"o":[{"f":{"title":1}}]},
-{"o":[{"f":{"status":1763,"limit":12}}]},
+{"o":[{"f":{"status":1768,"limit":12}}]},
 {"v":["cancelled","done","failed","queued","running"]},
-{"o":[{"f":{"summary":37,"decisions":829,"actions":1765},"r":["summary","decisions","actions"]}]},
-{"a":1766},
+{"o":[{"f":{"summary":37,"decisions":829,"actions":1770},"r":["summary","decisions","actions"]}]},
+{"a":1771},
 {"o":[{"f":{"owner":37,"task":37,"due":37},"r":["owner","task","due"]}]},
 {"v":["docx","md","pdf"]},
 {"o":[{"f":{"model":37,"language":37,"systemAudio":298},"r":["model","language","systemAudio"]}]},
-{"o":[{"f":{"name":37,"title":1,"blocks":1770},"r":["name","blocks"]}]},
-{"a":1771},
-{"o":[{"f":{"type":1772,"text":37,"level":1773},"r":["type","text"]},{"f":{"type":1774,"text":37},"r":["type","text"]},{"f":{"type":1775,"items":829,"ordered":5},"r":["type","items"]},{"f":{"type":1776,"columns":829,"rows":1777,"widths":1780},"r":["type","columns","rows"]},{"f":{"type":1781},"r":["type"]}]},
+{"o":[{"f":{"name":37,"title":1,"blocks":1775},"r":["name","blocks"]}]},
+{"a":1776},
+{"o":[{"f":{"type":1777,"text":37,"level":1778},"r":["type","text"]},{"f":{"type":1779,"text":37},"r":["type","text"]},{"f":{"type":1780,"items":829,"ordered":5},"r":["type","items"]},{"f":{"type":1781,"columns":829,"rows":1782,"widths":1785},"r":["type","columns","rows"]},{"f":{"type":1786},"r":["type"]}]},
 {"v":["heading"]},
 {"v":[1,2,3]},
 {"v":["paragraph"]},
 {"v":["list"]},
 {"v":["table"]},
-{"a":1778},
-{"a":1779},
+{"a":1783},
+{"a":1784},
 {"p":"bns"},
 {"a":51},
 {"v":["pageBreak"]},
-{"o":[{"f":{"name":37,"columns":499,"rows":1777,"separator":1},"r":["name","rows"]}]},
-{"o":[{"f":{"name":37,"sheets":1784},"r":["name","sheets"]}]},
-{"a":1785},
-{"o":[{"f":{"name":1,"columns":499,"rows":1777},"r":["rows"]}]},
-{"o":[{"f":{"name":37,"title":1,"blocks":1770},"r":["name","blocks"]}]},
-{"o":[{"f":{"name":37,"title":1,"slides":1788},"r":["name","slides"]}]},
-{"a":1789},
-{"o":[{"f":{"title":1,"text":1,"bullets":499,"table":1790,"notes":1}}]},
-{"o":[{"f":{"columns":499,"rows":1777},"r":["rows"]}]},
-{"o":[{"f":{"label":1}}]},
-{"o":[{"f":{"name":1,"entries":1793},"r":["entries"]}]},
+{"o":[{"f":{"name":37,"columns":499,"rows":1782,"separator":1},"r":["name","rows"]}]},
+{"o":[{"f":{"name":37,"sheets":1789},"r":["name","sheets"]}]},
+{"a":1790},
+{"o":[{"f":{"name":1,"columns":499,"rows":1782},"r":["rows"]}]},
+{"o":[{"f":{"name":37,"title":1,"blocks":1775},"r":["name","blocks"]}]},
+{"o":[{"f":{"name":37,"title":1,"slides":1793},"r":["name","slides"]}]},
 {"a":1794},
-{"o":[{"f":{"name":37,"ref":37},"r":["name","ref"]},{"f":{"name":37,"value":1795},"r":["name","value"]}]},
+{"o":[{"f":{"title":1,"text":1,"bullets":499,"table":1795,"notes":1}}]},
+{"o":[{"f":{"columns":499,"rows":1782},"r":["rows"]}]},
+{"o":[{"f":{"label":1}}]},
+{"o":[{"f":{"name":1,"entries":1798},"r":["entries"]}]},
+{"a":1799},
+{"o":[{"f":{"name":37,"ref":37},"r":["name","ref"]},{"f":{"name":37,"value":1800},"r":["name","value"]}]},
 {"p":"bns"},
 {"o":[{"f":{"after":12,"wait":12}}]},
 {"p":"s","o":[{"f":{"data":37},"r":["data"]}]},
 {"x":1},
 {"o":[{"f":{"timeout":12,"channel":1}}]},
-{"o":[{"f":{"instruction":37,"context":53,"schema":1732},"r":["instruction","schema"]}]},
-{"o":[{"f":{"instruction":37,"context":53,"title":1,"functions":1802,"folder":1804,"mode":1805,"provider":1806,"model":1,"effort":1,"coordinator":5,"resultSchema":1807},"r":["instruction"]}]},
-{"a":1803},
-{"p":"s","o":[{"f":{"name":37,"input":1732},"r":["name","input"]}]},
+{"o":[{"f":{"instruction":37,"context":53,"schema":1737},"r":["instruction","schema"]}]},
+{"o":[{"f":{"instruction":37,"context":53,"title":1,"functions":1807,"folder":1809,"mode":1810,"provider":1811,"model":1,"effort":1,"coordinator":5,"resultSchema":1812},"r":["instruction"]}]},
+{"a":1808},
+{"p":"s","o":[{"f":{"name":37,"input":1737},"r":["name","input"]}]},
 {"o":[{"f":{"id":37,"path":1},"r":["id"]}]},
 {"v":["complet","espace-de-travail"]},
 {"v":["claude","codex","opencode"]},
 {"x":1},
-{"o":[{"f":{"conversationId":37,"event":37,"match":1807,"timeoutMinutes":12,"label":1},"r":["conversationId","event"]}]},
-{"o":[{"f":{"id":37,"label":37,"params":1807,"page":1},"r":["id","label"]}]},
+{"o":[{"f":{"conversationId":37,"event":37,"match":1812,"timeoutMinutes":12,"label":1},"r":["conversationId","event"]}]},
+{"o":[{"f":{"id":37,"label":37,"params":1812,"page":1},"r":["id","label"]}]},
 {"o":[{"f":{"page":1}}]},
-{"o":[{"f":{"title":37,"description":1,"tone":1812,"persistent":5,"actions":1813},"r":["title"]}]},
+{"o":[{"f":{"title":37,"description":1,"tone":1817,"persistent":5,"actions":1818},"r":["title"]}]},
 {"v":["error","info","success","warning"]},
-{"a":1814},
-{"o":[{"f":{"label":37,"navigate":1,"entry":1,"window":1815,"function":1816},"r":["label"]}]},
-{"o":[{"f":{"page":37,"params":1807,"key":1,"title":1},"r":["page"]}]},
+{"a":1819},
+{"o":[{"f":{"label":37,"navigate":1,"entry":1,"window":1820,"function":1821},"r":["label"]}]},
+{"o":[{"f":{"page":37,"params":1812,"key":1,"title":1},"r":["page"]}]},
 {"o":[{"f":{"id":37,"input":53},"r":["id"]}]},
-{"o":[{"f":{"params":1807,"key":1,"title":1}}]},
+{"o":[{"f":{"params":1812,"key":1,"title":1}}]},
 {"p":"s","a":37},
 {"o":[{"f":{"page":1}}]},
-{"o":[{"f":{"title":1,"order":1821,"visible":12}}]},
+{"o":[{"f":{"title":1,"order":1826,"visible":12}}]},
 {"v":["page","user"]},
 {"o":[{"f":{"page":1,"section":1}}]},
-{"a":1824},
-{"o":[{"f":{"id":37,"label":37,"icon":1,"color":1825,"status":1826,"badge":12,"page":1,"actions":1827},"r":["id","label"]}]},
+{"a":1829},
+{"o":[{"f":{"id":37,"label":37,"icon":1,"color":1830,"status":1831,"badge":12,"page":1,"actions":1832},"r":["id","label"]}]},
 {"v":["blue","green","orange","pink","red","steel","teal","violet"]},
 {"v":["error","ok","running","waiting","warning"]},
-{"a":1828},
+{"a":1833},
 {"o":[{"f":{"id":37,"label":37,"icon":37,"function":1},"r":["id","label","icon"]}]},
 {"x":1},
 {"o":[{"f":{"id":37,"title":37,"page":1},"r":["id","title"]}]},
-{"o":[{"f":{"params":1807,"key":325,"instance":1}}]},
-{"o":[{"f":{"params":1807,"key":325,"instance":1,"seconds":12}}]},
-{"o":[{"f":{"conversation":1,"agent":1834,"document":1839,"height":1840,"onOpen":1841,"onOpenDocument":1842}}]},
-{"o":[{"f":{"instruction":37,"functions":1835,"folder":1837,"provider":1806,"model":1,"effort":1,"mode":1838,"suggestions":499},"r":["instruction"]}]},
-{"a":1836},
-{"p":"s","o":[{"f":{"name":37,"input":1732},"r":["name","input"]}]},
+{"o":[{"f":{"params":1812,"key":325,"instance":1}}]},
+{"o":[{"f":{"params":1812,"key":325,"instance":1,"seconds":12}}]},
+{"o":[{"f":{"conversation":1,"agent":1839,"document":1844,"height":1845,"onOpen":1846,"onOpenDocument":1847}}]},
+{"o":[{"f":{"instruction":37,"functions":1840,"folder":1842,"provider":1811,"model":1,"effort":1,"mode":1843,"suggestions":499},"r":["instruction"]}]},
+{"a":1841},
+{"p":"s","o":[{"f":{"name":37,"input":1737},"r":["name","input"]}]},
 {"o":[{"f":{"id":37,"path":1},"r":["id"]}]},
 {"v":["accord","espace-de-travail"]},
 {"o":[{"f":{"id":37,"title":1},"r":["id"]}]},
 {"v":["fill","normal"]},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"selected":1,"height":1840,"document":1,"onOpen":1844,"onCreate":1845},"r":["onOpen"]}]},
+{"o":[{"f":{"selected":1,"height":1845,"document":1,"onOpen":1849,"onCreate":1850},"r":["onOpen"]}]},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"instruction":37,"functions":1835,"folder":1837,"provider":1806,"model":1,"effort":1,"mode":1838,"suggestions":499},"r":["instruction"]}]},
-{"o":[{"f":{"document":1839}}]},
+{"o":[{"f":{"instruction":37,"functions":1840,"folder":1842,"provider":1811,"model":1,"effort":1,"mode":1843,"suggestions":499},"r":["instruction"]}]},
+{"o":[{"f":{"document":1844}}]},
 {"o":[{"f":{"document":1}}]},
 {"x":1}
  ]

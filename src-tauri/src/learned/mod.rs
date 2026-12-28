@@ -110,6 +110,9 @@ pub fn definition(state: &AppState, id: &str) -> AppResult<Definition> {
     if id == actions::ID {
         return Ok(actions::definition());
     }
+    if id == actions::VIDEO_ID {
+        return Ok(actions::video_definition());
+    }
     Err(AppError::new(format!("Aucune décision apprise « {id} » : `alfred learned_decisions` les liste.")))
 }
 
@@ -127,6 +130,9 @@ fn starts(state: &AppState, id: &str) -> AppResult<Vec<Example>> {
     }
     if id == actions::ID {
         return Ok(actions::starts());
+    }
+    if id == actions::VIDEO_ID {
+        return Ok(actions::video_starts());
     }
     if id != pastille::ID {
         return Ok(Vec::new());
@@ -183,7 +189,11 @@ fn trained(state: &AppState, id: &str) -> AppResult<Option<Arc<Trained>>> {
         return Ok(found);
     }
     // Les actions à la voix arrivent apprises : rien à attendre au premier lancement.
-    let shipped = || (id == actions::ID).then(actions::shipped).flatten();
+    let shipped = || match id {
+        actions::ID => actions::shipped(),
+        actions::VIDEO_ID => actions::shipped_video(),
+        _ => None,
+    };
     let found = store(state, id)?.trained()?.or_else(shipped).map(Arc::new);
     memory().entry(key).or_default().trained = Some(found.clone());
     Ok(found)
@@ -572,7 +582,7 @@ fn fitting() -> std::sync::MutexGuard<'static, HashMap<String, bool>> {
 fn schedule_fit(state: &AppState, id: &str) {
     // Les actions à la voix ne se réapprennent pas sur le poste : relire leurs milliers de phrases prendrait un quart
     // d’heure de calcul. Ses corrections se retiennent sans réapprendre (`actions::read`).
-    if id == actions::ID {
+    if id == actions::ID || id == actions::VIDEO_ID {
         return;
     }
     // Le fil de fond tient l’état partagé d’Alfred ; les tests apprennent à la demande (`fit`).

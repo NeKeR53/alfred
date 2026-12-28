@@ -14,13 +14,14 @@ use serde_json::{json, Value};
 
 use super::consent;
 use super::questions::{self, Browse, Question, SpokenPreview};
-use super::{contents, gestures, hearing, live, tell, Effect, Phase, Pill, Surface};
+use super::{contents, gestures, hearing, live, media_words, player, tell, Effect, Phase, Pill, Surface};
 use crate::error::{AppError, AppResult};
 use crate::desk::Desk;
 use crate::learned::actions;
 use crate::state::AppState;
 use crate::voice::LibraryVoice;
 use crate::voice::library;
+use super::viewer::Kind;
 
 /// Ce que « ferme » vise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +86,21 @@ pub enum Order {
     /// Arrête le seul travail en cours.
     StopWork,
     Settings,
+    /// Lancer le son ou la vidéo de devant (AP-179).
+    Play,
+    /// « Remets ce passage » : dix secondes en arrière, et ça lit.
+    Rewatch,
+    /// Cet instant, en secondes.
+    SeekTo(u32),
+    /// Avancer ou reculer de tant de secondes.
+    Skip(i32),
+    SeekEnd,
+    /// Quitter la vidéo pour les diapos : celle du lien, ou l’étape suivante du récit.
+    BackToShow,
+    /// La vidéo liée sur la page de devant.
+    LinkedVideo,
+    /// Un fait à dire sous la barre, sans voix (la fin dépassée).
+    Notice(String),
 }
 
 /// Un ordre lu dans des mots.
@@ -99,7 +115,7 @@ pub struct Read {
 const MAX_WORDS: usize = 8;
 
 /// Politesses et tours qui ne changent pas l’ordre. Les plus longs d’abord.
-const POLITE: &[&str] = &[
+pub(super) const POLITE: &[&str] = &[
     "est ce que tu peux", "s il te plait", "s il vous plait", "tu veux bien", "vous pouvez", "tu peux", "vas y", "allez y", "du coup", "can you",
     "por favor", "per favore", "please", "thanks", "thank you", "merci", "bitte", "danke", "gracias", "grazie", "stp", "svp", "alfred", "allez",
     "okay", "ok", "juste", "alors", "donc", "maintenant", "bon", "now", "go fais le", "fais le", "fais ca", "let s",
@@ -550,6 +566,26 @@ impl Pill {
             || self.screen().is_some_and(|screen| gestures::ruled(text, &screen) != gestures::Act::Words || contents::asked_on(text, &screen).is_some())
     }
 
+    /// L’ordre de vidéo que disent ces mots devant une vidéo, un son, ou une page qui en lie une (AP-179).
+    fn media_read(&self, text: &str) -> Option<Order> {
+        let order = media_words::read(text)?;
+        match order {
+            _ if self.media_front().is_some() => Some(order),
+            // « Lance la vidéo » sur une page : les mots la nomment.
+            Order::Play if media_words::names_video(text) && self.page_front() => Some(Order::LinkedVideo),
+            _ => None,
+        }
+    }
+
+    /// Une page web ou un texte mis en forme devant : il peut lier une vidéo.
+    fn page_front(&self) -> bool {
+        let show = self.preview.as_ref().and_then(|(question, item)| self.question(question).ok()?.item(item)?.1.show.as_ref());
+        show.is_some_and(|show| match &show.file {
+            Some(file) => matches!(file.kind, Some(Kind::Html | Kind::Markdown)),
+            None => show.image.is_none() && show.body.contains("]("),
+        })
+    }
+
     /// Cet ordre fait-il quelque chose maintenant ? `speaking` : Alfred parle.
     pub(super) fn applies(&self, order: &Order, speaking: bool) -> bool {
         let preview = self.preview.is_some();
@@ -561,7 +597,13 @@ impl Pill {
         let tale = self.tale_done();
         let recording = self.recording_meeting().is_some();
         let waiting = !preview && self.latest_content().is_some();
+        let media = self.media_front().is_some();
         match order {
+            Order::Play | Order::Rewatch | Order::SeekTo(_) | Order::Skip(_) | Order::SeekEnd => media && !self.media_failed(),
+            Order::BackToShow => self.detour.is_some() || self.tale_film(),
+            Order::LinkedVideo => self.page_front(),
+            Order::Notice(_) => true,
+            Order::Pause | Order::Resume if media => !self.media_failed(),
             Order::Next | Order::Previous => several || !preview && stack && self.cards().len() > 1,
             Order::First | Order::Last | Order::Page(_) => several,
             Order::Show(name) => self.named_item(name).is_some() || self.named_content(name).is_some(),
@@ -569,9 +611,9 @@ impl Pill {
             Order::Resume => tale.is_some(),
             Order::Restart => tale.is_some() || several || !preview && self.told_content().is_some(),
             Order::Replay => tale.is_some() || self.last_said.is_some(),
-            Order::Start => tale.is_some() || waiting,
+            Order::Start => tale.is_some() || waiting || media,
             // Pendant un récit, « stop » le met en pause ; hors récit, il coupe la voix.
-            Order::Stop => tale == Some(false) || speaking,
+            Order::Stop => tale == Some(false) || speaking || self.media_playing(),
             Order::StopTale => preview,
             Order::Open => waiting,
             Order::Reopen => match &self.closed {
@@ -624,14 +666,57 @@ impl Pill {
                 }
                 self.done_order()
             }
+            // Devant une vidéo, la pause est la sienne : le récit attend sa fin.
+            Order::Pause if self.media_front().is_some() => {
+                self.media_pause();
+                self.done_order()
+            }
             Order::Pause => {
                 self.tale_pause();
                 self.done_order()
             }
             Order::Resume => {
+                if self.media_front().is_some() {
+                    self.media_play();
+                }
                 self.tale_resume();
                 self.done_order()
             }
+            Order::Play => {
+                self.media_play();
+                self.done_order()
+            }
+            Order::Rewatch => {
+                self.media_skip(-media_words::STEP);
+                self.media_play();
+                self.done_order()
+            }
+            Order::SeekTo(at) => {
+                let note = self.media_seek(f64::from(*at));
+                self.done_order();
+                note.map_or(Effect::None, |note| Effect::Order(Order::Notice(note)))
+            }
+            Order::Skip(seconds) => {
+                let note = self.media_skip(*seconds);
+                self.done_order();
+                note.map_or(Effect::None, |note| Effect::Order(Order::Notice(note)))
+            }
+            Order::SeekEnd => {
+                self.media_seek_end();
+                self.done_order()
+            }
+            Order::BackToShow => {
+                if !self.leave_clip() {
+                    self.media_pause();
+                    self.tale_leave_film();
+                }
+                self.done_order()
+            }
+            Order::LinkedVideo => {
+                self.done_order();
+                Effect::Order(Order::LinkedVideo)
+            }
+            Order::Notice(said) => Effect::Order(Order::Notice(said.clone())),
             Order::Restart => {
                 if !self.tale_restart() {
                     match self.told_content().filter(|_| self.preview.is_none()) {
@@ -644,11 +729,17 @@ impl Pill {
                 self.done_order()
             }
             Order::Start => {
-                if self.tale_done().is_some() {
+                if self.media_front().is_some() {
+                    self.media_play();
+                } else if self.tale_done().is_some() {
                     self.tale_resume();
                 } else if let Some(question) = self.latest_content() {
                     self.open_content(question);
                 }
+                self.done_order()
+            }
+            Order::Stop if self.media_playing() => {
+                self.media_pause();
                 self.done_order()
             }
             Order::Stop => {
@@ -687,6 +778,10 @@ impl Pill {
             }
             Order::Close(front) => {
                 let front = *front;
+                // Fermer la vidéo d’un lien rend sa diapo.
+                if matches!(front, Front::Any | Front::View) && self.leave_clip() {
+                    return self.done_order();
+                }
                 if front != Front::Meeting && front != Front::Card && front != Front::Message && self.preview.is_some() {
                     self.close_preview();
                 } else if matches!(front, Front::Any | Front::View | Front::Meeting) && self.meeting.is_some() {
@@ -827,6 +922,9 @@ impl Pill {
 
     /// Les mots `text` sont-ils un ordre à faire maintenant ?
     pub(super) fn takes_order(&self, text: &str, speaking: bool) -> bool {
+        if self.media_read(text).is_some_and(|order| self.applies(&order, speaking)) {
+            return true;
+        }
         let redits = |order: &Order| self.tale_done().is_some() && matches!(order, Order::First | Order::Page(_) | Order::Replay | Order::Restart);
         read(text, &self.voices).is_some_and(|read| (redits(&read.order) || !self.read_by_rules(text)) && self.applies(&read.order, speaking))
     }
@@ -836,6 +934,15 @@ impl Pill {
         #[cfg(test)]
         if OFF.with(std::cell::Cell::get) {
             return None;
+        }
+        // Devant une vidéo, ses ordres passent devant : « avance » et « recule » s’y comptent en secondes.
+        if let Some(order) = self.media_read(text).filter(|order| self.applies(order, speaking)) {
+            if matches!(self.phase, Phase::Listening | Phase::Typing { .. }) {
+                self.phase = Phase::Closed;
+            }
+            self.decided = None;
+            self.acted = true;
+            return Some(self.apply(&order));
         }
         // Devant un récit, « reviens au début » et « la 1 » le redisent : avant les règles, qui ne tournent que la vue.
         let redits = self.tale_done().is_some()
@@ -887,6 +994,7 @@ impl Pill {
             "waiting": waiting,
             "listening": self.recording_meeting(),
             "conversation": self.live_since.is_some(),
+            "video": self.media_state(),
         })
     }
 }
@@ -895,6 +1003,18 @@ impl Pill {
 pub(crate) fn of_action(action: &str, said: &str, voices: &[LibraryVoice]) -> Option<Order> {
     let words = consent::plain(said);
     Some(match action {
+        // Un nombre qui n’est pas une durée (« de deux jours ») ne vise pas la vidéo.
+        id if id.starts_with("video_") && media_words::stray_number(said) => return None,
+        "video_forward" => Order::Skip(media_words::duration_in(said).map_or(Some(media_words::STEP), |time| i32::try_from(time).ok())?),
+        "video_back" => Order::Skip(-media_words::duration_in(said).map_or(Some(media_words::STEP), |time| i32::try_from(time).ok())?),
+        "video_seek" => match media_words::duration_in(said) {
+            Some(time) => Order::SeekTo(time),
+            None if media_words::names_start(said) => Order::SeekTo(0),
+            None if media_words::names_end(said) => Order::SeekEnd,
+            None => return None,
+        },
+        "video_rewatch" => Order::Rewatch,
+        "video_show" => Order::BackToShow,
         "open" => Order::Open,
         "start" => Order::Start,
         "pause" => Order::Pause,
@@ -966,7 +1086,8 @@ impl Pill {
             None => (self.preview.is_none() && self.waiting_contents().iter().any(|question| question.is_told())).then_some("prête"),
         };
         let shown = self.preview.is_some() || self.meeting.is_some();
-        actions::situation(tale, shown, self.recording_meeting().is_some(), self.live_since.is_some())
+        let video = self.media_front().map(|_| self.media_playing());
+        actions::situation(tale, shown, video, self.recording_meeting().is_some(), self.live_since.is_some())
     }
 }
 
@@ -979,7 +1100,7 @@ pub(super) async fn decide(state: &Arc<AppState>, text: &str) -> Option<Order> {
     if NOT_THAT.split('|').any(|known| known == said) {
         let wrong = super::pill().acted_read.take();
         if let Some(wrong) = wrong {
-            if let Err(error) = crate::blocking::run(|| crate::learned::learn(state, actions::ID, &wrong, actions::AGENT, crate::learned::store::Source::Correction)) {
+            if let Err(error) = crate::blocking::run(|| crate::learned::learn(state, actions::id_of(&wrong), &wrong, actions::AGENT, crate::learned::store::Source::Correction)) {
                 log::warn!("Action à la voix : correction non gardée ({})", error.message);
             }
         }
@@ -1088,6 +1209,11 @@ pub(super) fn carry_out(state: &Arc<AppState>, order: Order) {
         }
         Order::StopWork => stop_work(state),
         Order::Settings => command(state, "app.open", json!({ "settings": "premiers" })),
+        Order::Notice(said) => tell::card(state, &said, false),
+        Order::LinkedVideo => {
+            let state = state.clone();
+            super::background(async move { player::open_linked(&state, None).await });
+        }
         _ => {}
     }
 }
@@ -1172,6 +1298,7 @@ fn stop_work(state: &Arc<AppState>) {
 const ACTIONS: &[&str] = &[
     "next", "previous", "first", "last", "page", "show", "pause", "resume", "replay", "restart", "stop_tale", "open", "reopen", "close", "close_all",
     "show_stack", "hush", "listen_start", "listen_stop", "show_meeting", "start_conversation", "stop_conversation", "open_app", "state",
+    "video_play", "video_pause", "video_seek", "video_skip",
 ];
 
 /// Outil `screen`.
@@ -1179,9 +1306,11 @@ pub fn tool() -> Value {
     json!({
         "name": "screen",
         "group": "pastille",
-        "description": "Fait tout de suite un geste à l’écran que l’utilisateur demande, comme lui : diapo ou page (`next`, `previous`, `first`, `last`, `page`), contenu par nom (`show`), récit (`pause`, `resume` là où il s’est arrêté, `replay` la diapo, `restart` tout, `stop_tale`), annonce (`open`, `reopen`), fermer (`close`, `close_all`), pile (`show_stack`), voix (`hush`), écoute de réunion (`listen_start`, `listen_stop`, `show_meeting`), conversation vocale continue (`start_conversation`, `stop_conversation` : sur sa demande seulement), application (`open_app`). `state` rend ce qui est affiché et ce qui attend. Appelle-le d’abord, sans enquête, puis au plus une phrase courte.",
+        "description": "Fait tout de suite un geste à l’écran que l’utilisateur demande, comme lui : diapo ou page (`next`, `previous`, `first`, `last`, `page`), contenu par nom (`show`), récit (`pause`, `resume` là où il s’est arrêté, `replay` la diapo, `restart` tout, `stop_tale`), annonce (`open`, `reopen`), fermer (`close`, `close_all`), pile (`show_stack`), voix (`hush`), écoute de réunion (`listen_start`, `listen_stop`, `show_meeting`), conversation vocale continue (`start_conversation`, `stop_conversation` : sur sa demande seulement), application (`open_app`), son ou vidéo affiché (`video_play`, `video_pause`, `video_seek` avec `at`, `video_skip` avec `by` ; la réponse donne `video` : position, durée, en lecture). `state` rend ce qui est affiché et ce qui attend. Appelle-le d’abord, sans enquête, puis au plus une phrase courte.",
         "inputSchema": { "type": "object", "required": ["action"], "additionalProperties": false, "properties": {
             "action": { "enum": ACTIONS, "description": "Le geste." },
+            "at": { "type": "string", "description": "`video_seek` : l’instant, « 2:00 », des secondes, ou « end »." },
+            "by": { "type": "integer", "description": "`video_skip` : secondes, négatives pour reculer." },
             "target": { "type": "string", "description": "`page` : le numéro. `show`, `open` : le nom ou l’identifiant du contenu. `restart` : le nom d’une voix de la bibliothèque, pour redire le récit avec elle." } } },
     })
 }
@@ -1222,6 +1351,20 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
         "stop_conversation" => Some(Order::StopConversation),
         "open_app" => Some(Order::OpenApp { conversation: false }),
         "state" => None,
+        "video_play" => Some(Order::Play),
+        "video_pause" => Some(Order::Pause),
+        "video_seek" => {
+            let at = args["at"].as_u64().map(|at| at.to_string()).or_else(|| args["at"].as_str().map(str::to_string)).or_else(|| target.clone());
+            let at = at.ok_or_else(|| AppError::new("`at` manque : l’instant, « 2:00 », des secondes, ou « end »."))?;
+            Some(match at.trim() {
+                "end" => Order::SeekEnd,
+                at => Order::SeekTo(media_words::instant(at).ok_or_else(|| AppError::new("`at` n’est pas un instant : « 2:00 », des secondes, ou « end »."))?),
+            })
+        }
+        "video_skip" => {
+            let by = args["by"].as_i64().or_else(|| args["by"].as_str().and_then(|by| by.trim().parse().ok())).and_then(|by| i32::try_from(by).ok());
+            Some(Order::Skip(by.ok_or_else(|| AppError::new("`by` manque : les secondes, négatives pour reculer."))?))
+        }
         other => return Err(AppError::new(format!("Action inconnue : « {other} » ({}).", ACTIONS.join(", ")))),
     };
     // La demande qu’Alfred n’avait pas lue : son geste en devient un exemple.
@@ -1230,6 +1373,8 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
         "page" => "play",
         "close_all" | "replay" | "restart" | "next" | "previous" | "pause" | "resume" | "open" | "reopen" | "hush" => action.as_str(),
         "close" | "stop_tale" => "close",
+        "video_play" => "start",
+        "video_pause" => "pause",
         "show_stack" => "stack",
         "listen_start" | "listen_stop" => action.as_str(),
         "start_conversation" => "live_start",
@@ -1237,7 +1382,7 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
         _ => "",
     };
     if let Some(text) = missed.filter(|_| !action.is_empty()) {
-        if let Err(error) = crate::blocking::run(|| crate::learned::learn(state, actions::ID, &text, action, crate::learned::store::Source::Alfred)) {
+        if let Err(error) = crate::blocking::run(|| crate::learned::learn(state, actions::id_of(&text), &text, action, crate::learned::store::Source::Alfred)) {
             log::warn!("Action à la voix : exemple non gardé ({})", error.message);
         }
     }
@@ -1253,7 +1398,11 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
                 return Ok(super::pill().screen_state(speaking));
             }
         }
-        let applies = super::pill().applies(order, speaking);
+        let applies = match order {
+            // Une vidéo en pause se « met en pause » sans erreur ; sans vidéo, c’est un fait à dire.
+            Order::Pause if action.starts_with("video_") => super::pill().media_front().is_some(),
+            _ => super::pill().applies(order, speaking),
+        };
         if applies || *order == Order::Hush {
             make(state, order).await;
         } else if !always {
@@ -1273,6 +1422,7 @@ fn missing(order: &Order) -> &'static str {
         Order::Pause | Order::Resume | Order::Replay | Order::Restart => "Aucun récit à l’écran : `state` dit ce qui est affiché.",
         Order::Stop | Order::StopTale => "Rien n’est affiché en grand : `hush` coupe la voix.",
         Order::Open | Order::Start => "Aucune annonce n’attend : `state` le confirme ; `ask_user` avec `show` en montre un nouveau.",
+        Order::Play | Order::Rewatch | Order::SeekTo(_) | Order::Skip(_) | Order::SeekEnd => "Aucun son ni vidéo lisible à l’écran : `ask_user` avec `show` en montre un.",
         Order::Reopen => "Rien n’a été fermé depuis le démarrage d’Alfred : `show_stack` montre ce qui attend.",
         Order::ListenStop => "Aucune écoute en cours.",
         Order::ShowMeeting => "Aucune réunion en cours d’enregistrement : `meeting_show` montre une réunion gardée.",

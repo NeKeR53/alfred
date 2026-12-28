@@ -3,7 +3,7 @@
  * cœur, une question et sa carte dans la pile (AP-130), le geste de son objet (AP-104), la réponse renvoyée au cœur, et
  * un cœur qui se tait.
  */
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -33,7 +33,9 @@ vi.mock("../../lib/native", () => ({
 import { asked, newsOf, PLACE, reportOf, stacked } from "../../../tests/support/pillPlace";
 import { invoke } from "../../lib/native";
 import { CLOSED_VIEW, type PillFile, type PillQuestion, type PillTale, type PillView } from "./api";
+import { keepLocalLinks } from "./LongText";
 import { OverlayWindow } from "./OverlayWindow";
+import { openLink } from "./openLink";
 import { PillWindow } from "./PillWindow";
 import { placeOf } from "./reading/veil";
 import { levelOf, usePill } from "./store";
@@ -693,6 +695,71 @@ it("un fichier HTML se montre comme une page, même si une de ses images ne rép
     path: "photos/a.png",
     base: "/Dossiers",
   });
+});
+
+it("le cœur pilote le lecteur, la fenêtre rend compte (AP-179)", async () => {
+  const played = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  const paused = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+  const media = (playing: boolean, serial: number) => ({ playing, serial });
+  showContents([fileItem("1", "Demo.mp4", "video")]);
+  view = { ...view, preview: { question: "q1", item: "1", media: media(true, 3) } };
+  serveFiles(() => ({ src: "alfred-view://demo", type: "video/mp4" }));
+  render(<OverlayWindow />);
+  await waitFor(() => expect(played).toHaveBeenCalled());
+  const video = document.querySelector("video") as HTMLVideoElement;
+  const reports = () => calls.filter((call) => call.command === "pill.media").map((call) => call.args);
+  Object.defineProperty(video, "duration", { configurable: true, value: 600 });
+  Object.defineProperty(video, "videoWidth", { configurable: true, value: 640 });
+  Object.defineProperty(video, "readyState", { configurable: true, value: 4 });
+  fireEvent.loadedMetadata(video);
+  await waitFor(() =>
+    expect(reports()).toContainEqual({ question: "q1", item: "1", serial: 3, position: 0, duration: 600 }),
+  );
+  act(() =>
+    native.emit("pill:state", {
+      ...view,
+      preview: { question: "q1", item: "1", media: { ...media(false, 4), seek: { at: 120, token: 4 } } },
+    }),
+  );
+  await waitFor(() => expect(video.currentTime).toBe(120));
+  expect(paused).toHaveBeenCalled();
+  fireEvent.ended(video);
+  expect(reports().at(-1)).toEqual({ question: "q1", item: "1", serial: 4, ended: true });
+  fireEvent.error(video);
+  expect(reports()).toContainEqual({ question: "q1", item: "1", serial: 4, failed: true });
+  played.mockRestore();
+  paused.mockRestore();
+});
+
+it("une vidéo que le cœur ne peut pas préparer a sa fiche, et le cœur le sait (AP-179)", async () => {
+  showContents([fileItem("1", "Absente.mp4", "video")]);
+  serveFiles(() => Promise.reject(new Error("Ce fichier n’est plus là.")));
+  render(<OverlayWindow />);
+  expect(await screen.findByText("Ce fichier n’est plus là.")).toBeInTheDocument();
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      command: "pill.media",
+      args: { question: "q1", item: "1", serial: 0, failed: true },
+    }),
+  );
+});
+
+it("un lien vers une vidéo du disque s’ouvre dans la grande vue, jamais un autre fichier (AP-179)", async () => {
+  openLink("demo.mp4#t=120");
+  openLink("file:///Dossiers/son.m4a");
+  openLink("notes.txt");
+  openLink("javascript:alert(1)//a.mp4");
+  openLink("https://exemple.fr/demo.mp4");
+  await waitFor(() =>
+    expect(calls.filter((call) => call.command !== "pill.state")).toEqual([
+      { command: "pill.video", args: { href: "demo.mp4#t=120" } },
+      { command: "pill.video", args: { href: "file:///Dossiers/son.m4a" } },
+      { command: "pill.link", args: { url: "https://exemple.fr/demo.mp4" } },
+    ]),
+  );
+  expect(keepLocalLinks("[a](file:///Dossiers/a.mp4) [b](C:\\Videos\\b.mp4) [c](file:///C:/c.mp4)")).toBe(
+    "[a](/Dossiers/a.mp4) [b](./C:\\Videos\\b.mp4) [c](./C:/c.mp4)",
+  );
 });
 
 it("un format inconnu ou un fichier qui ne s’ouvre pas a sa fiche, sa raison et ses gestes (AP-124)", async () => {

@@ -118,6 +118,32 @@ fn announced(conversation: &str, agent: &str, title: &str, items: Vec<Item>, tog
     }
 }
 
+/// Une vidéo ou un son suivi depuis un lien (AP-179) : un contenu à lui, que son retour retire. `conversation` : où
+/// partent les mots dits devant lui.
+pub(super) fn of_clip(conversation: &str, agent: &str, path: &std::path::Path, start: Option<u32>) -> Question {
+    let path = path.to_string_lossy().into_owned();
+    let title = super::viewer::name_of(&path).to_string();
+    let show = Show {
+        label: title.clone(),
+        caption: None,
+        fields: Vec::new(),
+        body: String::new(),
+        say: Vec::new(),
+        voice: None,
+        base: None,
+        image: None,
+        file: Some(super::viewer::ShownFile { kind: super::viewer::shown_as(&path), path, size: None }),
+        start,
+        end: None,
+        mockup: None,
+        marks: Vec::new(),
+        sources: Vec::new(),
+        action: None,
+    };
+    let item = Item { id: "1".into(), title: title.clone(), detail: None, status: None, show: Some(show) };
+    announced(conversation, agent, &title, vec![item], false)
+}
+
 /// Des contenus réunis, à parcourir l’un après l’autre.
 pub(super) fn of_items(conversation: &str, agent: &str, title: &str, mut items: Vec<Item>) -> Question {
     renumber(&mut items);
@@ -148,6 +174,8 @@ pub fn of_text(conversation: &str, agent: &str, title: &str, text: &str) -> Ques
         base: None,
         image: None,
         file: None,
+        start: None,
+        end: None,
         mockup: None,
         marks: Vec::new(),
         sources: Vec::new(),
@@ -664,7 +692,7 @@ pub fn with_hint(text: String) -> String {
     format!("{text}\n\n<contexte titre=\"Montrer\">\n{HINT}\n</contexte>")
 }
 
-const HINT: &str = "S’il demande à voir un contenu (mail, ticket, document, image, rapport), montre-le lui : `alfred ask_user \"<titre>\" --show \"<le texte entier en Markdown, ou le chemin d’un fichier : .md, image, PDF, Word, Excel, PowerPoint, son, vidéo>\"` ; un texte long ou à guillemets va dans un fichier : `--show bilan.md`, ou `--show @mail.txt` pour un mail tel quel. Plusieurs contenus : `--json @contenus.json`, avec `{\"question\": \"…\", \"show\": [{\"label\": \"…\", \"body\": \"…\"}]}`. Demandé à l’instant, il s’ouvre en grand (`opened: true`) ; sinon il est annoncé. Il demande de lancer ou relancer une présentation : ajoute `--openNow`. À une heure précise : `--openAt 14:00`. Ne dis qu’il est ouvert que si `opened` est vrai. Ensuite, une phrase courte dans ta réponse. Ni `alfred notify`, ni un résumé à la place du contenu.";
+const HINT: &str = "S’il demande à voir un contenu (mail, ticket, document, image, rapport), montre-le lui : `alfred ask_user \"<titre>\" --show \"<le texte entier en Markdown, ou le chemin d’un fichier : .md, image, PDF, Word, Excel, PowerPoint, son, vidéo>\"` ; un texte long ou à guillemets va dans un fichier : `--show bilan.md`, ou `--show @mail.txt` pour un mail tel quel. Plusieurs contenus : `--json @contenus.json`, avec `{\"question\": \"…\", \"show\": [{\"label\": \"…\", \"body\": \"…\"}]}`. Demandé à l’instant, il s’ouvre en grand (`opened: true`) ; sinon il est annoncé. Une vidéo ou un son dans une suite : `start` et `end` (« 2:00 ») si seul un extrait compte ; dans une page, un lien vers le fichier (`demo.mp4#t=120`) l’ouvre en grand. Elle se pilote par `alfred screen video_play|video_pause|video_seek --at 2:00|video_skip --by -30`. Il demande de lancer ou relancer une présentation : ajoute `--openNow`. À une heure précise : `--openAt 14:00`. Ne dis qu’il est ouvert que si `opened` est vrai. Ensuite, une phrase courte dans ta réponse. Ni `alfred notify`, ni un résumé à la place du contenu.";
 
 #[cfg(test)]
 mod tests {

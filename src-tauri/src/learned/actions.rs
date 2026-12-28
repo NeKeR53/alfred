@@ -22,6 +22,19 @@ use super::{Definition, Owner, Waited};
 use crate::state::AppState;
 
 pub const ID: &str = "pastille/action";
+/// Devant une vidéo ou un son (AP-179) : une autre tête, avec les ordres de la vidéo en plus. Celle de [`ID`] ne change
+/// pas d’un octet : sans vidéo, rien ne bouge. Elle n’est pas listée : ce n’est pas une décision de plus pour lui.
+pub const VIDEO_ID: &str = "pastille/video";
+
+/// La décision qui lit ce texte, d’après sa situation.
+pub fn id_of(text: &str) -> &'static str {
+    if text.lines().nth(1).is_some_and(|situation| situation.contains("écran : vidéo")) { VIDEO_ID } else { ID }
+}
+
+/// Une action qui n’existe que devant une vidéo.
+fn of_video(action: &str) -> bool {
+    action.starts_with("video_")
+}
 /// Au-delà, une demande : elle va à l’agent sans lecture.
 const MAX_WORDS: usize = 18;
 const INSTRUCTIONS: &str = "Alfred doit-il faire lui-même une action à l’écran, et laquelle ?";
@@ -37,7 +50,12 @@ const DONE: &str = "[présentation : finie ; écran : contenu ; écoute : non ; 
 const VIEW: &str = "[présentation : aucune ; écran : contenu ; écoute : non ; discussion : non]";
 const LISTENING: &str = "[présentation : aucune ; écran : rien ; écoute : oui ; discussion : non]";
 const LIVE: &str = "[présentation : aucune ; écran : rien ; écoute : oui ; discussion : oui]";
+/// Une vidéo ou un son devant (AP-179).
+const PLAYING: &str = "[présentation : aucune ; écran : vidéo en lecture ; écoute : non ; discussion : non]";
+const STOPPED: &str = "[présentation : aucune ; écran : vidéo en pause ; écoute : non ; discussion : non]";
+const FILM: &str = "[présentation : en cours ; écran : vidéo en lecture ; écoute : non ; discussion : non]";
 
+const VIDEO: &[&str] = &[PLAYING, STOPPED];
 const ANY: &[&str] = &[NOTHING, WAITING, VIEW, TELLING];
 const TOLD: &[&str] = &[TELLING, PAUSED, DONE];
 const SHOWN: &[&str] = &[VIEW, TELLING, PAUSED, DONE];
@@ -121,16 +139,29 @@ pub const ACTIONS: &[(&str, &str, Risk, &[&str])] = &[
     ("next_event", "Prochain rendez-vous", Light, ALL),
     ("silence", "Silence", Annoying, ALL),
     ("silence_end", "Fin du silence", Light, ALL),
+    ("video_forward", "Avancer la vidéo", Light, VIDEO),
+    ("video_back", "Reculer la vidéo", Light, VIDEO),
+    ("video_seek", "Aller à un instant", Light, VIDEO),
+    ("video_rewatch", "Revoir le passage", Light, VIDEO),
+    ("video_show", "Revenir à la présentation", Light, &[PLAYING, STOPPED, FILM]),
     (AGENT, "Agent", Strong, ALL),
 ];
 
 pub fn definition() -> Definition {
+    defined(false)
+}
+
+pub fn video_definition() -> Definition {
+    defined(true)
+}
+
+fn defined(video: bool) -> Definition {
     Definition {
-        id: ID.to_string(),
+        id: if video { VIDEO_ID } else { ID }.to_string(),
         owner: Owner::Alfred,
         title: crate::i18n::fr("Quelle action de la pastille l’utilisateur demande-t-il ?").to_string(),
         instructions: INSTRUCTIONS.to_string(),
-        choices: ACTIONS.iter().map(|(id, name, ..)| (id.to_string(), name.to_string(), String::new())).collect(),
+        choices: ACTIONS.iter().filter(|(id, ..)| video || !of_video(id)).map(|(id, name, ..)| (id.to_string(), name.to_string(), String::new())).collect(),
         rest: AGENT,
     }
 }
@@ -141,9 +172,16 @@ pub fn read_text(said: &str, situation: &str) -> String {
 }
 
 /// La situation, toujours dans la même forme. `tale` : `None` (aucune), ou « prête », « en cours », « en pause », « finie ».
-pub fn situation(tale: Option<&str>, shown: bool, listening: bool, live: bool) -> String {
+/// `video` : une vidéo ou un son est devant, en lecture ou non.
+pub fn situation(tale: Option<&str>, shown: bool, video: Option<bool>, listening: bool, live: bool) -> String {
     let yes = |on: bool| if on { "oui" } else { "non" };
-    format!("[présentation : {} ; écran : {} ; écoute : {} ; discussion : {}]", tale.unwrap_or("aucune"), if shown { "contenu" } else { "rien" }, yes(listening), yes(live))
+    let screen = match video {
+        Some(true) => "vidéo en lecture",
+        Some(false) => "vidéo en pause",
+        None if shown => "contenu",
+        None => "rien",
+    };
+    format!("[présentation : {} ; écran : {screen} ; écoute : {} ; discussion : {}]", tale.unwrap_or("aucune"), yes(listening), yes(live))
 }
 
 /// Les phrases écrites à la main : « @action », puis « langue: phrase|phrase ».
@@ -156,6 +194,26 @@ const WRITTEN: &[&str] = &[
     include_str!("actions_depart/varie.txt"),
     include_str!("actions_depart/varie_langues.txt"),
     include_str!("actions_depart/contraste.txt"),
+    include_str!("actions_depart/video.txt"),
+];
+
+/// Les demandes qui ressemblent à un ordre de la vidéo : apprises seulement devant elle (AP-179).
+const VIDEO_TRAPS: &str = include_str!("actions_depart/video_pieges.txt");
+
+/// Devant une vidéo, les ordres d’avant se disent aussi : une phrase sur `every` s’y apprend en plus, sans déplacer
+/// les siennes.
+const ALSO_BEFORE_A_VIDEO: &[(&str, usize, &[&str])] = &[
+    ("pause", 2, &[PLAYING]),
+    ("resume", 2, &[STOPPED]),
+    ("start", 4, &[STOPPED]),
+    ("next", 4, VIDEO),
+    ("previous", 4, VIDEO),
+    ("close", 4, VIDEO),
+    ("hush", 6, &[PLAYING]),
+    ("volume_up", 6, &[PLAYING]),
+    ("volume_down", 6, &[PLAYING]),
+    ("mute", 6, &[PLAYING]),
+    (AGENT, 8, VIDEO),
 ];
 
 /// Les commandes de l’ordinateur (`desk/phrases.json`), sans les formes mises de côté : (action, langue, phrase). Une forme par
@@ -252,28 +310,57 @@ pub(crate) fn phrases() -> Vec<(&'static str, &'static str, String)> {
 
 /// La situation où cette phrase s’apprend : tirée de ses mots, pour qu’ajouter des phrases n’en déplace aucune autre.
 fn situation_of(action: &str, said: &str) -> &'static str {
-    use sha2::Digest;
     let situations = ACTIONS.iter().find(|(id, ..)| *id == action).map_or(ALL, |action| action.3);
+    pick(situations, said)
+}
+
+fn pick(situations: &[&'static str], said: &str) -> &'static str {
+    use sha2::Digest;
     situations[usize::from(sha2::Sha256::digest(said.as_bytes())[0]) % situations.len()]
+}
+
+/// Les phrases apprises aussi devant une vidéo : (action, phrase, situation).
+fn before_a_video() -> Vec<(&'static str, String, &'static str)> {
+    let phrases = phrases();
+    let mut out = Vec::new();
+    for (action, every, situations) in ALSO_BEFORE_A_VIDEO {
+        let also = phrases.iter().filter(|(id, ..)| id == action).step_by(*every);
+        out.extend(also.map(|(id, _, said)| (*id, said.clone(), pick(situations, said))));
+    }
+    let traps = VIDEO_TRAPS.lines().filter_map(|line| line.split_once(':')).flat_map(|(_, said)| said.split('|'));
+    out.extend(traps.map(str::trim).map(|said| (AGENT, said.to_string(), pick(VIDEO, said))));
+    out
 }
 
 /// Les phrases de départ, chacune dans une situation où elle se dit.
 pub fn starts() -> Vec<Example> {
-    phrases()
-        .into_iter()
-        .map(|(id, _, said)| Example {
-            text: read_text(&said, situation_of(id, &said)),
-            label: id.to_string(),
-            source: Source::Depart,
-            weight: Source::Depart.weight() * if id == AGENT { AGENT_WEIGHT } else { 1.0 },
-            at: 0,
-        })
-        .collect()
+    let said = phrases().into_iter().filter(|(id, ..)| !of_video(id));
+    said.map(|(id, _, said)| start(id, situation_of(id, &said), &said)).collect()
+}
+
+/// Celles de la tête d’une vidéo : toutes, puis des phrases d’avant redites devant elle.
+pub fn video_starts() -> Vec<Example> {
+    let said = phrases().into_iter().map(|(id, _, said)| start(id, situation_of(id, &said), &said));
+    said.chain(before_a_video().into_iter().map(|(id, said, situation)| start(id, situation, &said))).collect()
+}
+
+fn start(id: &str, situation: &str, said: &str) -> Example {
+    Example {
+        text: read_text(said, situation),
+        label: id.to_string(),
+        source: Source::Depart,
+        weight: Source::Depart.weight() * if id == AGENT { AGENT_WEIGHT } else { 1.0 },
+        at: 0,
+    }
 }
 
 /// La tête livrée avec l’application : repliée, au format court de [`pack`].
 pub fn shipped() -> Option<Trained> {
     unpack(include_bytes!("actions_tete.bin"))
+}
+
+pub fn shipped_video() -> Option<Trained> {
+    unpack(include_bytes!("actions_tete_video.bin"))
 }
 
 const MAGIC: &[u8] = b"ALFT1\n";
@@ -329,13 +416,16 @@ pub fn confident(id: &str, confidence: f64) -> Option<&'static str> {
 pub fn possible(action: &str, situation: &str) -> bool {
     let holds = |part: &str| situation.contains(part);
     let told = !holds("présentation : aucune");
+    let video = holds("écran : vidéo");
+    let shown = video || holds("écran : contenu");
     match action {
-        "pause" => holds("présentation : en cours"),
-        "resume" => told && !holds("présentation : prête"),
+        "pause" => holds("présentation : en cours") || holds("vidéo en lecture"),
+        "resume" => told && !holds("présentation : prête") || holds("vidéo en pause"),
         "restart" | "voice" => told || holds("écran : contenu"),
-        "start" => told,
-        "play" => holds("écran : contenu"),
-        "open" => !holds("écran : contenu") || holds("écoute : oui"),
+        "start" => told || video,
+        "play" => shown,
+        "open" => !shown || holds("écoute : oui"),
+        id if id.starts_with("video_") => video,
         "meeting_show" | "listen_stop" => holds("écoute : oui"),
         "live_stop" => holds("discussion : oui"),
         "live_start" => holds("discussion : non"),
@@ -383,13 +473,14 @@ pub async fn read(state: &Arc<AppState>, text: &str) -> Option<&'static str> {
     if let Some(label) = crate::blocking::run(|| remembered(state, text)) {
         return confident(&label, 1.0);
     }
-    match super::decide_soon(state, ID, text).await {
+    let id = id_of(text);
+    match super::decide_soon(state, id, text).await {
         Waited::Decided(decided) => {
             let situation = text.lines().nth(1).unwrap_or_default();
             let (choice, confidence) = choose(decided.probabilities.iter().map(|(label, p)| (label.as_str(), p.as_f64().unwrap_or_default())), situation);
             log::info!("Action à la voix : « {choice} » à {:.0} % en {} ms", confidence * 100.0, decided.ms);
             let action = confident(choice, confidence).filter(|id| decided.served && (*id != "lock" || names_computer(text)))?;
-            (!crate::blocking::run(|| corrected_nearby(state, text))).then_some(action)
+            (!crate::blocking::run(|| corrected_nearby(state, id, text))).then_some(action)
         }
         Waited::Failed(error) => {
             log::warn!("Action à la voix non lue : {}", error.message);
@@ -404,15 +495,15 @@ const NEAR_WORDS: f64 = 0.85;
 
 /// Une correction « pas ça » vaut aussi pour une phrase très proche : leurs lectures, déjà faites, se ressemblent. Elle ne
 /// va que vers l’agent : rapprocher ne fait jamais agir.
-fn corrected_nearby(state: &AppState, text: &str) -> bool {
+fn corrected_nearby(state: &AppState, id: &str, text: &str) -> bool {
     let near = || -> crate::error::AppResult<bool> {
-        let Some(trained) = super::trained(state, ID)? else { return Ok(false) };
+        let Some(trained) = super::trained(state, id)? else { return Ok(false) };
         let Some(head) = trained.head.as_ref() else { return Ok(false) };
         let scaled = |text: &str| -> crate::error::AppResult<Option<Vec<f32>>> {
-            Ok(super::kept_read(state, ID, &store::read_key(&trained.asked, text))?.and_then(|kept| head.scaled(&kept.features).ok()))
+            Ok(super::kept_read(state, id, &store::read_key(&trained.asked, text))?.and_then(|kept| head.scaled(&kept.features).ok()))
         };
         let Some(said) = scaled(text)? else { return Ok(false) };
-        for example in super::store(state, ID)?.examples()? {
+        for example in super::store(state, id)?.examples()? {
             if example.source == Source::Correction && example.label == AGENT && scaled(&example.text)?.is_some_and(|other| likeness(&said, &other) >= NEAR_WORDS) {
                 return Ok(true);
             }
@@ -436,7 +527,7 @@ fn remembered(state: &AppState, text: &str) -> Option<String> {
     // Les politesses ôtées : « avance donc, s’il te plaît » est la même demande.
     let words = |text: &str| crate::pill::orders::bare(&store::normal(text.lines().next().unwrap_or_default()));
     let said = words(text);
-    let examples = super::store(state, ID).ok()?.examples().ok()?;
+    let examples: Vec<Example> = [ID, VIDEO_ID].iter().filter_map(|id| super::store(state, id).ok()?.examples().ok()).flatten().collect();
     let mine: Vec<_> = examples.into_iter().filter(|example| words(&example.text) == said).collect();
     // Le dernier l’emporte, une correction d’abord.
     mine.iter().rev().find(|example| example.source == Source::Correction).or(mine.last()).map(|example| example.label.clone())

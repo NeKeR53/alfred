@@ -17,6 +17,7 @@ use tokio::sync::oneshot;
 use super::exchange::Exchange;
 use super::gestures::{self, Act, Heard, Screen};
 use super::questions::{self, Answer, Browse, Question, SpokenPreview};
+use super::viewer::Kind;
 use super::{Effect, Phase, Pill};
 use crate::state::AppState;
 use crate::voice::reply::{Speaker, Told};
@@ -53,6 +54,8 @@ struct Step {
     /// La page d’un document montré seul.
     page: Option<usize>,
     say: String,
+    /// Un son ou une vidéo (AP-179) : après ses mots, l’étape la lit et attend sa fin.
+    film: bool,
     /// La voix demandée pour ces mots (AP-169) : la pause, la reprise et la réécoute la gardent.
     voice: Option<questions::TaleVoice>,
 }
@@ -81,6 +84,8 @@ pub(super) struct Tale {
     gaps: bool,
     /// « Raconte-la à voix haute » : elle se dit même pendant une réunion.
     aloud: bool,
+    /// Les mots de cette étape sont passés : sa vidéo se regarde (AP-179).
+    watching: bool,
 }
 
 /// Le récit, pour la grande vue.
@@ -107,15 +112,17 @@ fn new_run() -> u64 {
 
 fn steps_of(question: &Question) -> Vec<Step> {
     let shown: Vec<_> = question.items.iter().filter_map(|item| Some((item, item.show.as_ref()?))).collect();
-    if shown.iter().all(|(_, show)| show.say.iter().all(String::is_empty)) {
+    let film = |show: &questions::Show| show.file.as_ref().is_some_and(|file| matches!(file.kind, Some(Kind::Video | Kind::Audio)));
+    // Un extrait demandé (`start`, `end`) se joue comme un récit, même sans mots.
+    if shown.iter().all(|(_, show)| show.say.iter().all(String::is_empty) && (show.start.is_none() && show.end.is_none() || shown.len() == 1)) {
         return Vec::new();
     }
     match shown.as_slice() {
         // Un document seul : des mots par page.
         [(item, show)] if show.say.len() > 1 => {
-            show.say.iter().enumerate().map(|(index, say)| Step { item: item.id.clone(), page: Some(index + 1), say: say.clone(), voice: show.voice.clone() }).collect()
+            show.say.iter().enumerate().map(|(index, say)| Step { item: item.id.clone(), page: Some(index + 1), say: say.clone(), film: false, voice: show.voice.clone() }).collect()
         }
-        _ => shown.iter().map(|(item, show)| Step { item: item.id.clone(), page: None, say: show.say.join(" ").trim().to_string(), voice: show.voice.clone() }).collect(),
+        _ => shown.iter().map(|(item, show)| Step { item: item.id.clone(), page: None, say: show.say.join(" ").trim().to_string(), film: film(show), voice: show.voice.clone() }).collect(),
     }
 }
 
@@ -133,6 +140,22 @@ fn first_sentence(text: &str) -> usize {
         }
     }
     text.len()
+}
+
+/// Le début du mot où tombe le caractère `reached`, en octets.
+fn word_at(text: &str, reached: usize) -> usize {
+    let mut start = 0;
+    let mut spaced = true;
+    for (count, (at, c)) in text.char_indices().enumerate() {
+        if count > reached {
+            break;
+        }
+        if spaced && !c.is_whitespace() {
+            start = at;
+        }
+        spaced = c.is_whitespace();
+    }
+    start
 }
 
 /// Le début de la phrase où tombe le caractère `reached`, en octets.
@@ -155,7 +178,7 @@ fn sentence_at(text: &str, reached: usize) -> usize {
 impl Tale {
     fn of(question: &Question, rate: f32) -> Option<Self> {
         let steps = steps_of(question);
-        let tale = Self { of: question.id.clone(), steps, at: 0, said: 0, run: new_run(), begun: None, lasts: 0.0, spent: None, hold: None, muted: false, done: false, rate, gaps: false, aloud: false };
+        let tale = Self { of: question.id.clone(), steps, at: 0, said: 0, run: new_run(), begun: None, lasts: 0.0, spent: None, hold: None, muted: false, done: false, rate, gaps: false, aloud: false, watching: false };
         (!tale.steps.is_empty()).then_some(tale)
     }
 
@@ -176,7 +199,7 @@ impl Tale {
     /// Repart : à l’étape `at`, depuis `said`.
     fn start(&mut self, at: usize, said: usize) {
         (self.at, self.said, self.run) = (at, said, new_run());
-        (self.begun, self.spent, self.done) = (None, None, false);
+        (self.begun, self.spent, self.done, self.watching) = (None, None, false, false);
         self.lasts = 0.0;
     }
 
@@ -199,7 +222,10 @@ impl Tale {
         let part = self.spent.map_or(0.0, |spent| spent.as_secs_f32() / self.lasts.max(0.1)).clamp(0.0, 1.0);
         let reached = (self.part().chars().count() as f32 * part) as usize;
         let said = self.said + sentence_at(self.rest(), reached);
+        let watching = self.watching;
         self.start(self.at, said);
+        // La vidéo reprend où elle en est : ses mots ne se redisent pas.
+        self.watching = watching;
     }
 
     fn state(&self) -> &'static str {
@@ -272,6 +298,78 @@ impl Pill {
             voice: tale.step().voice.as_ref().and_then(|voice| voice.name.clone()),
             voice_failed: tale.step().voice.as_ref().is_some_and(|voice| crate::voice::library::failed(&voice.id)),
         })
+    }
+
+    /// La vidéo de cette étape se regarde : ses mots sont passés.
+    pub(super) fn tale_watching(&self) -> bool {
+        self.tale().is_some_and(|tale| tale.watching && !tale.done)
+    }
+
+    /// L’étape de devant est une vidéo ou un son.
+    pub(super) fn tale_film(&self) -> bool {
+        self.tale().is_some_and(|tale| !tale.done && tale.step().film)
+    }
+
+    /// Il l’a lancée lui-même pendant les mots : la voix se tait, l’étape attend sa fin.
+    pub(super) fn tale_film_taken(&mut self) {
+        if !self.tale_film() {
+            return;
+        }
+        if let Some(tale) = self.tale_mut().filter(|tale| !tale.watching) {
+            (tale.watching, tale.run, tale.hold, tale.said) = (true, new_run(), None, tale.step().say.len());
+        }
+    }
+
+    /// Les mots d’une étape filmée sont passés : la vidéo part. `false` : ce n’en est plus une.
+    fn tale_films(&mut self, run: u64) -> bool {
+        let film = self.tale_of(run).is_some_and(|tale| tale.step().film);
+        if !film || self.media_front().is_none() {
+            return false;
+        }
+        let first = self.tale.as_mut().is_some_and(|tale| {
+            tale.said = tale.step().say.len();
+            !std::mem::replace(&mut tale.watching, true)
+        });
+        if first {
+            self.media_play();
+        }
+        true
+    }
+
+    /// « Reprends la présentation » : la vidéo de l’étape est laissée, la suivante vient.
+    pub(super) fn tale_leave_film(&mut self) {
+        let Some(tale) = self.tale_mut() else { return };
+        (tale.watching, tale.hold, tale.said) = (true, None, tale.step().say.len());
+        tale.run = new_run();
+        let run = tale.run;
+        self.tale_next(run);
+    }
+
+    /// Une vidéo liée prend la place : le récit attend, à son mot. `true` : il parlait.
+    pub(super) fn tale_put_aside(&mut self) -> (Option<Tale>, bool) {
+        if self.tale().is_none() {
+            return (None, false);
+        }
+        let Some(mut tale) = self.tale.take() else { return (None, false) };
+        let talked = !tale.done && matches!(tale.hold, None | Some(Hold::Hears));
+        if talked {
+            let part = tale.begun.map_or(0.0, |begun| begun.elapsed().as_secs_f32() / tale.lasts.max(0.1)).clamp(0.0, 1.0);
+            let reached = (tale.part().chars().count() as f32 * part) as usize;
+            tale.said += word_at(tale.rest(), reached);
+            (tale.spent, tale.begun, tale.hold) = (None, None, Some(Hold::Asked));
+        }
+        (Some(tale), talked)
+    }
+
+    /// Retour à la diapo : il reprend au mot où il était.
+    pub(super) fn tale_take_back(&mut self, tale: Option<Tale>, resumes: bool) {
+        self.tale = tale;
+        if resumes {
+            if let Some(tale) = &mut self.tale {
+                tale.hold = None;
+                tale.start(tale.at, tale.said);
+            }
+        }
     }
 
     /// Le lancement que la voix doit suivre.
@@ -700,16 +798,24 @@ where
             return;
         }
     }
-    let Some((phrase, title, conversation, voice)) = ({
+    // La vidéo de l’étape se regarde déjà : ses mots sont passés.
+    if pill().tale.as_ref().is_some_and(|tale| tale.run == run && tale.watching) {
+        return watch(run, pill, show).await;
+    }
+    let Some((phrase, title, conversation, voice, film)) = ({
         let pill = pill();
         pill.tale().filter(|tale| tale.run == run).and_then(|tale| {
             let question = pill.question(&tale.of).ok()?;
             let voice = tale.step().voice.as_ref().map(|voice| voice.id.clone());
-            Some((tale.part().to_string(), question.question.clone(), question.conversation.clone(), voice))
+            Some((tale.part().to_string(), question.question.clone(), question.conversation.clone(), voice, tale.step().film))
         })
     }) else {
         return;
     };
+    // Une vidéo sans mots part tout de suite.
+    if film && phrase.is_empty() {
+        return watch(run, pill, show).await;
+    }
     let told = if phrase.is_empty() {
         Told::Silent
     } else {
@@ -746,8 +852,47 @@ where
     }
     let gaps = pill().tale.as_ref().is_some_and(|tale| tale.gaps);
     tokio::time::sleep(if gaps { HEARD_BREATH } else { BREATH }).await;
+    let films = {
+        let pill = pill();
+        // Une phrase à la fois en conversation : la vidéo attend la dernière.
+        pill.tale().is_some_and(|tale| tale.run == run && tale.step().film && tale.said + tale.part().len() >= tale.step().say.len())
+    };
+    if films {
+        return watch(run, pill, show).await;
+    }
     let moved = pill().tale_next(run);
     if moved {
+        show();
+    }
+}
+
+/// La vidéo d’une étape : le récit attend sa fin, puis passe à la suivante. Absente ou illisible, sa fiche reste le
+/// temps d’un coup d’œil.
+async fn watch<P>(run: u64, pill: P, show: impl Fn())
+where
+    P: Fn() -> crate::held::Guard<'static, Pill>,
+{
+    if pill().tale_films(run) {
+        show();
+        let since = Instant::now();
+        loop {
+            tokio::time::sleep(TICK).await;
+            let waits = {
+                let pill = pill();
+                if pill.tale_cue() != Some(run) {
+                    return;
+                }
+                !pill.media_over() && (pill.media_opened() || since.elapsed() < OPENS_WITHIN)
+            };
+            if !waits {
+                break;
+            }
+        }
+        if pill().media_failed() {
+            tokio::time::sleep(Duration::from_secs_f32(GLANCE)).await;
+        }
+    }
+    if pill().tale_next(run) {
         show();
     }
 }
@@ -757,6 +902,7 @@ mod tests {
     use super::*;
     use crate::held::{Guard, Mutex as Held};
     use serde_json::json;
+    use std::cell::Cell;
     use std::sync::OnceLock;
 
     const THREE: [&str; 3] = ["Voici le chantier. Il avance bien.", "Côté coûts, la maçonnerie dépasse. Le reste tient.", "Des questions ?"];
@@ -1208,5 +1354,59 @@ mod tests {
         pill().follow_tale();
         play(run, pill, || panic!("rien à montrer"), |_, _, _, _, started| voice(Told::Whole, true, started)).await;
         assert_eq!(at(&pill()).0, THREE[2]);
+    }
+
+    /// Une diapo, une vidéo avec ses mots, une vidéo sans mots, une dernière diapo (AP-179).
+    fn film() -> Pill {
+        let slide = |title: &str, say: &str| json!({ "label": title, "body": "Le point.", "say": say });
+        shown(json!({ "question": "Revue", "show": [slide("Début", "Voici la démo."), { "label": "A", "file": "/tmp/a.mp4", "say": "Regardons." }, { "label": "B", "file": "/tmp/b.mp4", "start": 5 }, slide("Fin", "C’est tout.")] }))
+    }
+
+    /// Ce que la vue dit de la vidéo de devant.
+    fn viewed(pill: &mut Pill, ended: bool, failed: bool) {
+        pill.follow_media();
+        let (question, item) = pill.preview.clone().unwrap();
+        let serial = pill.media_view().unwrap().serial;
+        pill.media_heard(&super::super::player::Heard { question, item, serial, duration: 60.0, ended, failed, ..Default::default() });
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_tale_says_its_words_then_waits_for_the_end_of_the_film() {
+        for failed in [false, true] {
+            let pill = stage!(film());
+            tell(&mut pill());
+            assert!(pill().tale_film() && !pill().tale_watching(), "les mots d’abord");
+            let run = pill().tale_cue().unwrap();
+            let finished = Cell::new(false);
+            let played = async {
+                play(run, pill, || pill().follow_media(), |_, _, _, _, started| voice(Told::Whole, true, started)).await;
+                finished.set(true);
+            };
+            let watched = async {
+                while !pill().tale_watching() || !pill().media_playing() {
+                    tokio::time::sleep(TICK).await;
+                }
+                tokio::time::sleep(TICK * 4).await;
+                assert!(pill().tale_watching() && !finished.get(), "le récit attend la fin");
+                viewed(&mut pill(), !failed, failed);
+            };
+            tokio::join!(played, watched);
+            pill().follow_tale();
+            assert_eq!(pill().preview.as_ref().unwrap().1, "3", "illisible : {failed}");
+        }
+    }
+
+    #[test]
+    fn resume_the_show_leaves_the_film_and_a_film_without_words_starts_where_asked() {
+        let mut pill = film();
+        tell(&mut pill);
+        pill.media_play();
+        pill.follow_media();
+        assert!(pill.tale_watching(), "lancée pendant les mots : la voix se tait");
+        assert_eq!(pill.route("reprends la présentation"), Effect::None);
+        pill.follow_tale();
+        pill.follow_media();
+        assert_eq!(pill.preview.as_ref().unwrap().1, "3");
+        assert_eq!(pill.media_view().unwrap().seek.map(|seek| seek.at), Some(5.0));
     }
 }
