@@ -309,7 +309,7 @@ fn laya_passes_the_exam() {
         let features = laya.read(&read_text(said, situation), &question).unwrap().features;
         let answer = calibrate::route(head.predict(&features).unwrap(), None, None, trained.calibration.as_ref());
         times.push(began.elapsed().as_secs_f64() * 1000.0);
-        let alone = confident(&labels[answer.choice], answer.confidence);
+        let alone = confident(&labels[answer.choice], answer.confidence).filter(|action| possible(action, situation));
         let ruled = crate::pill::orders::read(said, &[]).map(|read| read.order);
         for (path, total) in totals.iter_mut().enumerate() {
             // Règles puis Laya : la règle décide quand elle lit la phrase.
