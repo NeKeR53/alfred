@@ -2169,5 +2169,8 @@
   "Windows ne donne pas l’état de la batterie.": "Windows meldet den Akkustand nicht.",
   "Windows ne donne pas son calendrier à Alfred : demandez à Alfred de lire votre agenda en ligne.": "Windows gibt Alfred keinen Zugriff auf den Kalender: Bitten Sie Alfred, Ihren Online-Kalender zu lesen.",
   "Rien ne tourne.": "Es läuft nichts.",
-  "Plusieurs travaux, dites lequel arrêter :": "Mehrere Arbeiten laufen, sag welche stoppen:"
+  "Plusieurs travaux, dites lequel arrêter :": "Mehrere Arbeiten laufen, sag welche stoppen:",
+  "`target` manque : le nom ou l’identifiant du contenu (`state` les donne).": "`target` fehlt: Name oder Kennung des Inhalts (`state` nennt sie).",
+  "Action inconnue : « {other} » ({0}).": "Unbekannte Aktion: „{other}“ ({0}).",
+  "Quelle action de la pastille l’utilisateur demande-t-il ?": "Welche Aktion der Pille verlangt der Nutzer?"
 }

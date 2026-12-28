@@ -2169,5 +2169,8 @@
   "Windows ne donne pas l’état de la batterie.": "Windows no indica el estado de la batería.",
   "Windows ne donne pas son calendrier à Alfred : demandez à Alfred de lire votre agenda en ligne.": "Windows no da acceso a su calendario a Alfred: pida a Alfred que lea su agenda en línea.",
   "Rien ne tourne.": "No hay nada en marcha.",
-  "Plusieurs travaux, dites lequel arrêter :": "Hay varios trabajos, di cuál detener:"
+  "Plusieurs travaux, dites lequel arrêter :": "Hay varios trabajos, di cuál detener:",
+  "`target` manque : le nom ou l’identifiant du contenu (`state` les donne).": "Falta `target`: el nombre o identificador del contenido (`state` los da).",
+  "Action inconnue : « {other} » ({0}).": "Acción desconocida: «{other}» ({0}).",
+  "Quelle action de la pastille l’utilisateur demande-t-il ?": "¿Qué acción de la pastilla pide el usuario?"
 }
