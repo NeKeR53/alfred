@@ -512,8 +512,11 @@ pub async fn fetch(
         return Err(error(crate::i18n::fr("la variable HF_HUB_OFFLINE interdit les téléchargements de Hugging Face.").into()));
     }
     let source = source(state)?;
+    // Le jeton du réglage ne sert qu’à la source du réglage : sans elle, le trousseau n’est pas lu, et sa panne ne retient
+    // pas un modèle public.
+    let kept = if source.origin == Origin::Setting { setting_token().await? } else { None };
     // Ni réglage ni variable : le fichier de `huggingface-cli login`.
-    let token = resolve_token(&source, setting_token().await?, env_token()).or_else(login_token);
+    let token = resolve_token(&source, kept, env_token()).or_else(login_token);
     if source.origin == Origin::Default {
         return download_with_library(spec, &source.endpoint, token, &hub_cache(), &error, Arc::new(progress)).await;
     }
