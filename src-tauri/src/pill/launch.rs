@@ -1,6 +1,7 @@
 //! Une présentation à l’heure dite (AP-170) : « lance-la à 14 h ». `ask_user` avec `openAt` la garde ici ; à l’heure, elle
 //! s’ouvre en grand et se raconte seule, une fois.
 //!
+//! La veille sert aussi aux minuteurs, aux rappels et au silence (`desk/`, AP-175) : il n’y en a qu’une.
 //! La base la garde : un redémarrage d’Alfred ne la perd pas. Rien ne s’ouvre devant un écran verrouillé, ni pendant un
 //! appel ou une réunion : elle part dès que la place est libre, dans les [`GRACE_MS`]. Au-delà, elle s’annonce et sa carte dit
 //! pourquoi elle n’est pas partie. Jamais un échec muet.
@@ -129,9 +130,12 @@ fn claim(state: &AppState, id: &str) -> bool {
 }
 
 /// Suit les départs programmés, s’il y en a : une seule tâche, qui s’arrête avec le dernier.
-pub(super) fn watch(state: &Arc<AppState>) {
+pub(crate) fn watch(state: &Arc<AppState>) {
     static RUNNING: AtomicBool = AtomicBool::new(false);
+    // Une échéance plus proche vient d’être posée : la veille la relit sans attendre.
+    static WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
     if RUNNING.swap(true, Ordering::SeqCst) {
+        WAKE.notify_one();
         return;
     }
     let state = Arc::downgrade(state);
@@ -140,7 +144,8 @@ pub(super) fn watch(state: &Arc<AppState>) {
         loop {
             let Some(state) = state.upgrade() else { break };
             let next = match crate::blocking::run(|| all(&state)) {
-                Ok(planned) => planned.first().map(|launch| launch.at),
+                // Les minuteurs, les rappels et la fin d’un silence (AP-175) partagent cette veille.
+                Ok(planned) => planned.first().map(|launch| launch.at).into_iter().chain(crate::blocking::run(|| crate::desk::next_due(&state))).min(),
                 Err(error) => {
                     log::warn!("Départs programmés non lus : {}", error.message);
                     Some(i64::MAX)
@@ -149,17 +154,20 @@ pub(super) fn watch(state: &Arc<AppState>) {
             let Some(next) = next else {
                 RUNNING.store(false, Ordering::SeqCst);
                 // Programmé entre la lecture et l’arrêt : il est suivi quand même.
-                if crate::blocking::run(|| all(&state)).is_ok_and(|planned| planned.is_empty()) || RUNNING.swap(true, Ordering::SeqCst) {
+                let empty = crate::blocking::run(|| all(&state).is_ok_and(|planned| planned.is_empty()) && crate::desk::next_due(&state).is_none());
+                if empty || RUNNING.swap(true, Ordering::SeqCst) {
                     return;
                 }
                 continue;
             };
             let left = Duration::from_millis(next.saturating_sub(super::now_ms()).max(0) as u64);
             if left.is_zero() {
+                crate::blocking::run(|| crate::desk::due(&state, super::now_ms()));
                 look(&state, super::now_ms(), &mut held).await;
             }
             drop(state);
-            tokio::time::sleep(if left.is_zero() { RETRY } else { left.min(LOOK) }).await;
+            // Échu : seul un départ empêché reste à relire vite ; le reste vient d’être fait.
+            let _ = tokio::time::timeout(if left.is_zero() { RETRY } else { left.min(LOOK) }, WAKE.notified()).await;
         }
         RUNNING.store(false, Ordering::SeqCst);
     });
@@ -278,7 +286,7 @@ mod tests {
         let _one = ONE.lock().await;
         pretend(false, false);
         let (state, _dir) = test_state();
-        request::spoke(&state, "a170-relance", "Relance la présentation du badminton avec ma voix");
+        request::spoke(&state, "a170-relance", "Relance la présentation avec ma voix. Go, fais-le.");
         request::delivered(&state, "a170-relance", Some("pill-1"));
         let told = ask(&state, "a170-relance", json!({})).await;
         assert_eq!((&told["opened"], &told["announced"]), (&json!(true), &Value::Null), "{told}");

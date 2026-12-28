@@ -678,6 +678,13 @@ pub async fn say_in_turn(state: &Arc<AppState>, phrase: &str, asked: bool, speak
     }
 }
 
+/// Ce qu’Alfred est en train de dire s’arrête (un silence vient d’être demandé).
+pub(crate) fn hush_now() {
+    if SPEAKING.load(Ordering::Relaxed) {
+        crate::blocking::spawn(stop());
+    }
+}
+
 /// L’utilisateur est en appel, ou écoute autre chose : Alfred montre sans parler, même une réponse attendue (AP-72). Une réunion qu’Alfred enregistre
 /// fait taire aussi ce que l’utilisateur n’attend pas, même sans application d’appel.
 pub async fn silenced(asked: bool) -> bool {
@@ -686,6 +693,11 @@ pub async fn silenced(asked: bool) -> bool {
         return true;
     }
     let elsewhere = super::elsewhere::settled().await;
+    // « Silence pendant une heure » (AP-175) : comme « Ne pas déranger ».
+    if !asked && crate::desk::silence::active() {
+        log::info!("Alfred se tait : silence demandé.");
+        return true;
+    }
     // « Ne pas déranger » : Alfred n’interrompt pas ; il répond à qui lui parle.
     if elsewhere.quiet && !asked {
         log::info!("Alfred se tait : Windows est en « Ne pas déranger ».");

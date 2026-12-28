@@ -137,7 +137,7 @@ mod tests {
             delivered(&state, "c1", Some(message));
             take(&state, "c1", told, now)
         };
-        for words in ["Ouvre la présentation", "Relance la présentation avec ma voix", "Relance", "lance-la", "Démarre la présentation", "start it again", "starte die Präsentation", "lanza la presentación", "avvia la presentazione"] {
+        for words in ["Ouvre la présentation", "Relance la présentation avec ma voix", "Relance la présentation avec ma voix. Go, fais-le.", "Relance", "lance-la", "Démarre la présentation", "start it again", "starte die Präsentation", "lanza la presentación", "avvia la presentazione"] {
             assert_eq!(asked(words, "pill-1", true, false), Some(Asked::Launch), "{words}");
         }
         assert_eq!(asked("Relance le build", "pill-1", false, false), None, "le contenu ne se raconte pas");

@@ -1100,6 +1100,8 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
     }
     lines.push("Fonctions de l’espace : `alfred api` pour leurs types, puis `alfred run`.".into());
     lines.push("Toutes les capacités d’Alfred te sont ouvertes (documents, réunions, recherche, notifications, tâches de fond…) : `alfred guide capacites` dit comment t’en servir.".into());
+    // AP-172 : ce que l’utilisateur fait dans l’application.
+    lines.push("`alfred app` fait ce que l’utilisateur ferait dans l’application (automatisations, réunions, conversations, réglages, ouvrir une page). Une demande explicite se fait tout de suite, sans enquête ni question. Suppression, achat ou envoi à un tiers : seulement s’il l’a demandé pour cette chose précise ; sinon `alfred ask_user`.".into());
     if definition.microphone != Some(true) {
         lines.push("Sauf l’écoute du micro (`alfred meeting_start`) : la case « Accès au micro » de ta fiche est décochée.".into());
     }

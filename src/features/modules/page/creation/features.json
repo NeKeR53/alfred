@@ -270,7 +270,7 @@
       "setting": "activity",
       "calls": ["automations."],
       "agent": {
-        "tools": ["create_automation", "list_automations", "remove_automation"]
+        "tools": ["create_automation", "list_automations", "remove_automation", "app"]
       }
     },
     {
@@ -296,7 +296,7 @@
       "group": "automation",
       "calls": ["shell.notify(", "badge."],
       "agent": {
-        "tools": ["notify"]
+        "tools": ["notify", "desk"]
       }
     }
   ],

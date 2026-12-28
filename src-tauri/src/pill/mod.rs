@@ -2075,7 +2075,8 @@ fn publish(state: &AppState, focus: bool) {
 /// L’icône dit où en est Alfred, sans la page.
 pub(crate) fn refresh_icon() {
     let running = activities::running();
-    let muted = crate::voice::reply::muted().is_some();
+    // Barrée aussi pendant un silence demandé (AP-175).
+    let muted = crate::voice::reply::muted().is_some() || crate::desk::silence::active();
     let (look, count) = {
         let pill = pill();
         (pill.look(running.alfred, running.listens, muted), pill.count())
@@ -2433,6 +2434,7 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
     shortcut::apply(app);
     activities::install(state);
     publish(state, false);
+    crate::desk::silence::restore(state);
     // Programmé avant l’arrêt : à l’heure, ou en retard, il part ou le dit.
     launch::watch(state);
     // La page se charge cachée : le premier mot d’Alfred n’attendra pas.

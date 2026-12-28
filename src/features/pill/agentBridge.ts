@@ -25,6 +25,7 @@ import { useAgents, waitForTurn } from "../agent/store";
 import { ensureThread, openThread } from "../agent/threadActions";
 import { noteUserWords, sendUserMessage } from "../agent/userWords";
 import { letOwnerClaimFirst, openConversation, runsHere } from "../automations/agentRuns";
+import { openSettings } from "../settings/open";
 import { hush } from "../voice/api";
 import { isSpokenRequest } from "../voice/spokenRequest";
 import { threadTarget } from "./waiting";
@@ -311,7 +312,11 @@ export function bindPillAgent() {
     // Une fenêtre secondaire reçoit une copie des conversations : la fenêtre principale seule suit leur travail.
     bindWork();
     onNativeEvent("pill:open", (payload) => {
-      const { agent, conversation, page } = payload as { agent?: string; conversation?: string; page?: string };
+      const { agent, conversation, page, settings } = payload as Record<string, string | undefined>;
+      if (settings) {
+        openSettings(settings);
+        return;
+      }
       if (agent) {
         openThread(agent).catch((error: unknown) => console.warn("Fil non ouvert :", error));
         return;

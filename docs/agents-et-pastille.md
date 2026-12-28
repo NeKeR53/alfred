@@ -4340,6 +4340,7 @@ fenêtre d’Alfred. socle-ui 9.23.0 (D-902) ajoute une vraie page web. Un courr
 117. AP-166 : un lien suivi prend la place de la vue.
 118. AP-167 : tout ce qui attend se retrouve près de l’icône.
 119. AP-168 : un fichier HTML montré au centre se voit entier, avec ses images.
+120. AP-172 : un agent fait ce que l’utilisateur fait dans l’application.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -4812,3 +4813,58 @@ Demande (2026-12-28) : tout ce que l’utilisateur peut faire à l’écran, Alf
 - **`notify`** : `openNow` ouvre le contenu quand l’utilisateur vient de le demander.
 - **Corpus** (`pill/orders_corpus.json`) : ordres et pièges, joués dans huit états de l’écran, zéro faux déclenchement
   exigé, un ordre sur quatre mis de côté.
+
+### AP-172. Faire ce que l’utilisateur fait dans l’application
+
+Demande (2026-12-28) : « En fait, tout ce que moi je peux faire aussi, je veux qu’il puisse le faire. » La pastille est à AP-171.
+
+- **Un outil, `app`**, pour tous les agents (`agent_app.rs`). Sans argument : les familles. `--family <nom>` : les commandes,
+  leurs arguments, leur `effect` (`lecture`, `change`, `irreversible`, `sortant`). `--command <nom> --args '{…}'` : la faire.
+- **Aucun double** : l’outil appelle `dispatch`, comme la fenêtre. Une commande déjà portée par un autre outil s’y renvoie
+  (`CARRIED`) ; une commande écartée a sa raison (`EXCLUDED`).
+- **Complet par essai** : `every_command_is_accounted_for` lit les commandes du cœur et les appels de la fenêtre. Une commande
+  nouvelle, sans sort, le fait échouer.
+- **Secrets** : aucune commande qui rend une valeur ; les réponses sont relues (`redact`). Un module secret reste hors d’atteinte
+  d’un modèle public.
+- **Accord** : Alfred ne refuse rien. Suppression, achat ou envoi à un tiers : seulement si l’utilisateur l’a demandé pour cette
+  chose précise ; sinon `ask_user`. Avant une suppression, la réponse dit ce qui disparaît (titre, date).
+- **Fenêtre** : `app.open` ouvre la fenêtre et va à la page, la rubrique, la conversation ou le fil demandé (`pill:open`). Les
+  conversations sont changées par la fenêtre elle-même (`app:conversation`) ; une préférence changée est relue
+  (`settings:changed`).
+- **Journal** : chaque changement s’y écrit (`app:<commande>`), sans valeur sensible.
+- **Limites** : la mise à jour d’Alfred lui-même (commande native, hors `dispatch`) n’est pas offerte. `agents.defaults`, la
+  disposition des pages et le profil se relisent à la prochaine ouverture de la fenêtre.
+
+Mac et Windows : le même périmètre. Deux demandes n’existent que sous Windows, dites dans l’aide (`system`) :
+`cli.installScoop` (Scoop) et `background.set` avec `home` (la place dans la barre des tâches). Sur Mac, l’outil
+répond par une erreur qui donne la raison et ce qui est possible à la place (`agent_app.rs`, `ONLY`).
+
+### AP-175. Les commandes de l’ordinateur, sans agent
+
+Demande (2026-12-28) : piloter à la voix, par Laya, sans passer par un agent. « Ajoute tout. » Même périmètre sur Mac et
+Windows. Ce lot écrit ce que les ordres font (`src-tauri/src/desk/`) ; la couche de décision (AP-174) les branche.
+
+- **Une entrée** : `desk::make(state, Desk) -> Done` : la phrase à montrer, `aloud` pour une question, `undo` (l’ordre
+  inverse). `Desk::from_words(action, mots, sujet)` lit durée, heure, niveau et application (`slots.rs`, cinq langues).
+- **Jamais retenu** : au-delà de 250 ms, « C’est en cours. », puis une carte dit le résultat ou la panne.
+- **Agents** : outil `desk` (`action`, `value`, `target`), pour tous, avec les mêmes fonctions.
+- **Minuteurs et rappels** : table `desk_alarms`, veille unique partagée avec AP-170. Ils sonnent une fois (son du système
+  et carte qui attend d’être fermée), même après un redémarrage, alors avec l’heure prévue.
+- **Silence** : comme « Ne pas déranger » (AP-134) : Alfred ne parle plus de lui-même et n’envoie plus de notification au
+  système ; il répond à qui lui parle. Icône barrée. Fin seule, ou par un ordre.
+- **Musique** : l’application qui joue. **Applications** : les installées seulement, jamais un fichier.
+- **Phrases de Laya** : `desk/phrases.json` (25 ordres) et `desk/pieges.json` ; `cote: true` ne s’apprend jamais.
+
+| Commande | Autorisation macOS | Mac | Windows |
+|---|---|---|---|
+| Son | aucune | CoreAudio | `IAudioEndpointVolume` |
+| Minuteurs, rappels, silence | aucune | commun | commun |
+| Musique | aucune | MediaRemote (privé) | `GlobalSystemMediaTransportControls` |
+| Ouvrir une application | aucune | dossiers Applications, `NSWorkspace` | dossier `AppsFolder` |
+| Verrouiller | aucune | `login` (privé) | `LockWorkStation` |
+| Luminosité | aucune | `DisplayServices` (privé), écran intégré | WMI, puis DDC/CI |
+| Capture | Enregistrement de l’écran | `screencapture`, dossier choisi dans macOS | GDI, dossier « Captures d’écran » |
+| Heure, date, batterie | aucune | IOKit | `GetSystemPowerStatus` |
+| Prochain rendez-vous | Calendrier (et le droit `calendars` de l’application) | EventKit, lecture seule | `Appointments` ; une application hors Store peut se le voir refuser, la phrase le dit |
+
+Ni Accessibilité ni Automatisation. Une capture rangée sur le Bureau peut faire demander l’accès à ce dossier.
