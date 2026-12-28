@@ -23,7 +23,7 @@ Une automatisation va à l’agent dont c’est le métier (`owner`) : il la mon
 
 ```js
 // Source d’agenda. input : { from, to }
-const r = await api.skills.gog(["calendar", "events", "primary", "--from", input.from, "--to", input.to, "--max", "250", "--all-pages", "--json", "--no-input", "--readonly"]);
+const r = await api.skills.gog(["calendar", "events", "primary", "--account", "moi@exemple.fr", "--from", input.from, "--to", input.to, "--max", "250", "--all-pages", "--json", "--no-input", "--readonly"]);
 if (r.code !== 0) throw new Error(r.stderr);
 return {
   events: (r.json.events ?? []).map((e) => ({

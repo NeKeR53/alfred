@@ -1941,6 +1941,7 @@
   "Règles trop longues ({MAX_RULES} caractères au plus) : regroupe-les.",
   "remplit la condition d’exception « {condition} »",
   "Rendez-vous annulé : rien ne partira.",
+  "Rendez-vous introuvable dans l’année à venir : rien ne partira.",
   "Réponds à la question posée en réunion.",
   "Réponse",
   "réponse {0}",

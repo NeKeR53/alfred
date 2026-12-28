@@ -1803,6 +1803,7 @@
   "Règles trop longues ({MAX_RULES} caractères au plus) : regroupe-les.": "Rules too long (at most {MAX_RULES} characters): group them.",
   "remplit la condition d’exception « {condition} »": "meets the exception condition “{condition}”",
   "Rendez-vous annulé : rien ne partira.": "Event cancelled: nothing will run.",
+  "Rendez-vous introuvable dans l’année à venir : rien ne partira.": "Meeting not found in the coming year: nothing will run.",
   "Réponds à la question posée en réunion.": "Answer the question asked in the meeting.",
   "Réponse": "Answer",
   "réponse {0}": "response {0}",

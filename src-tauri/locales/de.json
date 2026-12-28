@@ -1803,6 +1803,7 @@
   "Règles trop longues ({MAX_RULES} caractères au plus) : regroupe-les.": "Regeln zu lang (höchstens {MAX_RULES} Zeichen): Fasse sie zusammen.",
   "remplit la condition d’exception « {condition} »": "erfüllt die Ausnahmebedingung „{condition}“",
   "Rendez-vous annulé : rien ne partira.": "Termin abgesagt: Es startet nichts.",
+  "Rendez-vous introuvable dans l’année à venir : rien ne partira.": "Termin im kommenden Jahr nicht gefunden: nichts wird gestartet.",
   "Réponds à la question posée en réunion.": "Beantworte die in der Besprechung gestellte Frage.",
   "Réponse": "Antwort",
   "réponse {0}": "Antwort {0}",

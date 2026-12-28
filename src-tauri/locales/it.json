@@ -1803,6 +1803,7 @@
   "Règles trop longues ({MAX_RULES} caractères au plus) : regroupe-les.": "Regole troppo lunghe (al massimo {MAX_RULES} caratteri): raggruppale.",
   "remplit la condition d’exception « {condition} »": "soddisfa la condizione di eccezione «{condition}»",
   "Rendez-vous annulé : rien ne partira.": "Appuntamento annullato: non partirà nulla.",
+  "Rendez-vous introuvable dans l’année à venir : rien ne partira.": "Appuntamento non trovato nel prossimo anno: non partirà nulla.",
   "Réponds à la question posée en réunion.": "Rispondi alla domanda posta nella riunione.",
   "Réponse": "Risposta",
   "réponse {0}": "risposta {0}",

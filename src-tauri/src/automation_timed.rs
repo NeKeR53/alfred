@@ -32,6 +32,8 @@ const FAILING_SHOWN: i64 = 30;
 const AFTER_END_HOURS: i64 = 12;
 /// Une ligne de départ est gardée ce temps après la fin de son rendez-vous, en jours.
 const KEPT_DAYS: i64 = 7;
+/// Fenêtre large, en jours : un rendez-vous disparu s’y cherche avant de passer pour annulé.
+const WIDE_DAYS: i64 = 366;
 /// Délai le plus long avant ou après un rendez-vous : 30 jours.
 pub const MAX_OFFSET_MINUTES: i32 = 30 * 24 * 60;
 
@@ -431,7 +433,8 @@ fn journal(state: &AppState, id: &str, summary: &str) {
     crate::functions::journal(state, "automation", id, true, None, summary, None);
 }
 
-/// La fenêtre lue : de J−1 à J+8, élargie par les délais les plus longs.
+/// La fenêtre lue : de J−1 à J+8, élargie par les délais les plus longs, et jusqu’au rendez-vous précis qu’on suit
+/// (pas encore vu : un an).
 fn window(users: &[&Automation], now: DateTime<Utc>) -> (DateTime<Utc>, DateTime<Utc>) {
     let (mut before, mut after) = (Duration::days(1), Duration::days(8));
     for automation in users {
@@ -439,8 +442,27 @@ fn window(users: &[&Automation], now: DateTime<Utc>) -> (DateTime<Utc>, DateTime
         let offset = Duration::minutes(i64::from(calendar.minutes));
         after = after.max(-offset + Duration::days(1));
         before = before.max(offset + Duration::hours(AFTER_END_HOURS));
+        if calendar.event.is_some() {
+            after = after.max(match target(automation) {
+                Some(last) => last.start - now + Duration::days(1),
+                None => Duration::days(WIDE_DAYS),
+            });
+        }
     }
     (now - before, now + after)
+}
+
+/// Le rendez-vous précis d’une automatisation, tel qu’il a été lu la dernière fois.
+fn target(automation: &Automation) -> Option<Event> {
+    automation.target.as_deref().and_then(|raw| Event::read(&serde_json::from_str(raw).ok()?).ok())
+}
+
+/// Un rendez-vous connu, à venir, manque à cette lecture : annulé, ou déplacé hors de la fenêtre.
+fn misses(before: Option<&Seen>, events: &[Event], (from, to): (DateTime<Utc>, DateTime<Utc>), now: DateTime<Utc>) -> bool {
+    let present: HashSet<&str> = events.iter().map(|event| event.id.as_str()).collect();
+    before.is_some_and(|before| {
+        before.events.iter().any(|event| !event.cancelled && event.end > now && event.start >= from && event.start < to && !present.contains(event.id.as_str()))
+    })
 }
 
 type Departed = HashSet<(String, String)>;
@@ -489,15 +511,25 @@ fn read(state: &Arc<AppState>, space: &Space, source: &str, window: (DateTime<Ut
     let (state, space, source) = (state.clone(), space.clone(), source.to_string());
     crate::blocking::spawn(async move {
         let _claim = Claim(claim);
-        let (from, to) = window;
+        let (from, mut to) = window;
         // Ses lignes de Journal sont retenues, et écrites seulement si la lecture échoue : elle part 288 fois par jour.
         let pass = crate::listening_pass::ListeningPass::open(&format!("agenda-{key}-{source}"));
         let scope = super::space_scope(&space, &format!("agenda-{}", super::slug(&source)));
-        let input = json!({ "from": iso(from), "to": iso(to) });
-        let run = crate::listening_pass::within(Some(pass.clone()), crate::agent_scripts::run(&state, &space, &source, scope, input));
-        let (outcome, modules) = Box::pin(run).await;
+        let before = crate::blocking::run(|| lock_db(&state).and_then(|db| source_row(&db, &key, &source))).ok().and_then(|row| row.seen);
+        let wide = now + Duration::days(WIDE_DAYS);
+        let (events, modules) = loop {
+            let input = json!({ "from": iso(from), "to": iso(to) });
+            let run = crate::listening_pass::within(Some(pass.clone()), crate::agent_scripts::run(&state, &space, &source, scope.clone(), input));
+            let (outcome, modules) = Box::pin(run).await;
+            let events = outcome.map_err(|error| error.message).and_then(|output| read_events(&output));
+            // Disparu : une seconde lecture, large, dit s’il est annulé ou déplacé loin. En échec, elle ne dit rien.
+            if to < wide && events.as_ref().is_ok_and(|events| misses(before.as_ref(), events, (from, to), now)) {
+                to = wide;
+                continue;
+            }
+            break (events, modules);
+        };
         let secret = crate::blocking::run(|| modules.into_iter().find(|module| crate::ai_secret::module_secret(&state, module)));
-        let events = outcome.map_err(|error| error.message).and_then(|output| read_events(&output));
         let failed = events.is_err();
         let changed = crate::blocking::run(|| {
             let db = lock_db(&state)?;
@@ -774,10 +806,8 @@ fn settle(state: &Arc<AppState>, key: &str, automation: &Automation, calendar: &
     }
     let cancelled = match found {
         Some(found) => found.cancelled,
-        // Absent d’une lecture réussie qui couvre son heure.
-        None => automation.target.as_deref().and_then(|raw| Event::read(&serde_json::from_str(raw).ok()?).ok()).is_some_and(|last| {
-            last.start >= seen.from && last.start < seen.to
-        }),
+        // Absent d’une lecture réussie qui couvre son heure ; jamais vu : absent de l’année à venir.
+        None => target(automation).map_or(seen.to - seen.at >= Duration::days(WIDE_DAYS - 1), |last| last.start >= seen.from && last.start < seen.to),
     };
     let pending: i64 = db.query_row(
         "SELECT COUNT(*) FROM automation_departures WHERE space = ?1 AND automation = ?2 AND state = 'due'",
@@ -806,7 +836,13 @@ fn settle(state: &Arc<AppState>, key: &str, automation: &Automation, calendar: &
     drop(db);
     if done == 1 {
         if cancelled {
-            journal(state, &automation.id, crate::i18n::fr("Rendez-vous annulé : rien ne partira."));
+            let known = found.is_some() || automation.target.is_some();
+            let summary = if known {
+                crate::i18n::fr("Rendez-vous annulé : rien ne partira.")
+            } else {
+                crate::i18n::fr("Rendez-vous introuvable dans l’année à venir : rien ne partira.")
+            };
+            journal(state, &automation.id, summary);
         }
         state.emit("automations:changed", Value::Null);
     }

@@ -318,13 +318,18 @@ fn event(id: &str, title: &str, start: &str, end: &str) -> Value {
 impl Desk {
     /// Agent « agenda », son skill et le cadre joué par Node.
     fn with_agenda() -> Self {
+        Self::with_skill("agd")
+    }
+
+    /// Le même agent avec un skill nommé : `gog` pour les essais lancés à la main sur un vrai agenda.
+    fn with_skill(name: &str) -> Self {
         let desk = Self::new();
-        let skill = desk.space.root.join("skills").join("agd");
+        let skill = desk.space.root.join("skills").join(name);
         std::fs::create_dir_all(&skill).unwrap();
-        std::fs::write(skill.join("SKILL.md"), "---\nname: agd\ndescription: Agenda.\n---\n`agd list`.\n").unwrap();
+        std::fs::write(skill.join("SKILL.md"), format!("---\nname: {name}\ndescription: Agenda.\n---\n`{name} list`.\n")).unwrap();
         crate::agent_roster::save_by_user(
             &desk.state,
-            &json!({ "id": "agenda", "name": "Agenda", "mission": "Tient l’agenda.", "skills": ["agd"], "capabilities": ["automations"] }),
+            &json!({ "id": "agenda", "name": "Agenda", "mission": "Tient l’agenda.", "skills": [name], "capabilities": ["automations"] }),
         )
         .unwrap();
         crate::code_mode::testing::host(&desk.state);
@@ -517,6 +522,34 @@ async fn filters_choose_and_a_precise_meeting_ends_the_automation() {
     assert_eq!((&line["status"], &line["doneStatus"]), (&json!("done"), &json!("cancelled")), "{line}");
 }
 
+/// Déplacé au-delà de la fenêtre lue : une lecture large le retrouve. Il n’est ni annulé, ni « fait », et l’action suit.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_meeting_moved_far_away_is_not_cancelled() {
+    let desk = Desk::with_agenda();
+    let place = |day: &str| {
+        desk.script(&format!(
+            "// Rend la fenêtre demandée.\nconst tous = {};\nreturn {{ events: tous.filter((e) => new Date(e.start) >= new Date(input.from) && new Date(e.start) < new Date(input.to)) }};\n",
+            json!([event("r", "Revue", &format!("{day}T10:00:00+01:00"), &format!("{day}T11:00:00+01:00"))])
+        ));
+    };
+    place("2030-01-08");
+    let precise = desk.calendar("Revue", json!({ "event": "r" }));
+    let change = desk.calendar("Ça bouge", json!({ "on": "change", "minutes": 0 }));
+    let missing = desk.calendar("Introuvable", json!({ "event": "inconnu" }));
+    desk.at("2030-01-07T09:00:00+01:00").await;
+    assert_eq!((&desk.line(&missing).await["status"], desk.said(&missing, "introuvable")), (&json!("done"), 1));
+    place("2030-03-04");
+    desk.at("2030-01-07T09:10:00+01:00").await;
+    desk.at("2030-01-07T09:20:00+01:00").await;
+    let line = desk.line(&precise).await;
+    assert_eq!((&line["status"], &line["nextRunAt"]), (&json!("active"), &json!("2030-03-04T08:50:00Z")), "{line}");
+    let changes: Vec<Value> = desk.events(&change).iter().map(|event| event["change"].clone()).collect();
+    assert_eq!(changes, vec![json!("moved")]);
+    desk.at("2030-03-04T09:50:00+01:00").await;
+    assert_eq!(desk.passages(&precise).len(), 1);
+}
+
 /// `on: change` : la première lecture est un repère ; ajout, déplacement, modification et annulation, même pendant une
 /// veille ; un rendez-vous qui entre dans la fenêtre parce que le temps passe n’est pas un ajout.
 #[cfg(unix)]
@@ -609,7 +642,7 @@ async fn a_kept_script_reads_a_test_file_end_to_end() {
 async fn the_real_calendar_source() {
     let path = std::env::var("CALENDAR_SOURCE").expect("CALENDAR_SOURCE=/chemin/agenda.ts");
     let code = std::fs::read_to_string(&path).expect("script de la source illisible");
-    let desk = Desk::with_agenda();
+    let desk = Desk::with_skill("gog");
     desk.script(&code);
     let now = Utc::now();
     let input = json!({ "from": iso(now - Duration::days(1)), "to": iso(now + Duration::days(8)) });
@@ -620,4 +653,38 @@ async fn the_real_calendar_source() {
     for event in events.iter().take(10) {
         println!("{} → {} | journée={} invités={} | {} | id={}", iso(event.start), iso(event.end), event.all_day, event.guests, event.title, event.id);
     }
+}
+
+/// Un vrai agenda de test, à l’heure réelle, avec la vraie boucle (un réveil toutes les 5 s) et le vrai `gog` :
+/// `CALENDAR_SOURCE=/chemin/agenda.ts CALENDAR_SECONDS=240 cargo test --lib a_real_calendar_in_real_time -- --ignored --nocapture`.
+/// Une « une fois » part après une minute ; chaque rendez-vous part 10 minutes avant. On déplace ou on annule un
+/// rendez-vous pendant l’essai, à la main. L’essai ne fait que lire.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "lit un vrai agenda : CALENDAR_SOURCE=<script.ts>"]
+async fn a_real_calendar_in_real_time() {
+    let path = std::env::var("CALENDAR_SOURCE").expect("CALENDAR_SOURCE=/chemin/agenda.ts");
+    let seconds: u64 = std::env::var("CALENDAR_SECONDS").ok().and_then(|text| text.parse().ok()).unwrap_or(240);
+    let desk = Desk::with_skill("gog");
+    desk.script(&std::fs::read_to_string(&path).expect("script de la source illisible"));
+    let single = desk.once("Une fois", &iso(Utc::now() + Duration::seconds(60)), None);
+    let before = desk.calendar("Avant", json!({}));
+    let changes = desk.calendar("Change", json!({ "on": "change", "minutes": 0 }));
+    let started = std::time::Instant::now();
+    let mut told = 0;
+    while started.elapsed() < Wait::from_secs(seconds) {
+        super::super::tick(&desk.state, chrono::Local::now().naive_local());
+        tokio::time::sleep(Wait::from_secs(5)).await;
+        let lines: Vec<String> = [("une fois", &single), ("avant", &before), ("change", &changes)]
+            .iter()
+            .flat_map(|(name, id)| desk.passages(id).into_iter().map(move |line| format!("{name} : {}", line["detail"]["output"]["recu"]["event"])))
+            .collect();
+        if lines.len() != told {
+            told = lines.len();
+            println!("{} — {} départ(s)\n  {}", chrono::Local::now().format("%H:%M:%S"), told, lines.join("\n  "));
+        }
+    }
+    let read: (Option<String>, Option<String>) =
+        lock_db(&desk.state).unwrap().query_row("SELECT read_at, error FROM calendar_reads", [], |row| Ok((row.get(0)?, row.get(1)?))).unwrap();
+    println!("dernière lecture {read:?} ; une fois : {}", desk.line(&single).await["status"]);
 }

@@ -647,7 +647,8 @@ nouvelle page : le moteur des automatisations est étendu.
 - Rien ne part quand Alfred est fermé (A-9).
 - La fraîcheur dépend des 5 minutes et de la relecture avant départ. Si cette relecture échoue, l’action part sur la
   dernière lecture connue.
-- Un rendez-vous déplacé hors de la fenêtre lue compte comme annulé.
+- Un rendez-vous disparu se cherche dans l’année à venir avant de compter comme annulé. Déplacé plus loin, il compte
+  comme annulé.
 - Non vérifié : un vrai agenda (la forme de `gog calendar events --json` vient de l’API Google, sans essai réel), la
   vraie application, Windows, une vraie veille.
 
