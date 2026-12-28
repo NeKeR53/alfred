@@ -285,6 +285,7 @@ impl Pill {
     }
 
     /// Il raconte, en ce moment.
+    #[cfg(test)]
     pub(super) fn tale_talks(&self) -> bool {
         self.tale_cue().is_some()
     }
@@ -333,12 +334,6 @@ impl Pill {
     /// Le récit sera relu de son contenu : sa voix a changé.
     pub(super) fn forget_tale(&mut self) {
         self.tale = None;
-    }
-
-    /// Ces mots sont ceux du récit, rendus par le micro.
-    pub(super) fn tale_says(&self, text: &str) -> bool {
-        let heard = super::consent::plain(text).join(" ");
-        !heard.is_empty() && self.tale().is_some_and(|tale| format!(" {} ", super::consent::plain(&tale.step().say).join(" ")).contains(&format!(" {heard} ")))
     }
 
     fn tale_mut(&mut self) -> Option<&mut Tale> {

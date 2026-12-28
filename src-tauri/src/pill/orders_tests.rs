@@ -396,8 +396,8 @@ fn a_slide_is_told_again_from_its_first_word() {
     }
 }
 
-/// Pendant la conversation continue : « lance la présentation » l’ouvre et la raconte ; devant le récit, un geste passe
-/// sans dire « Alfred » ; ses propres mots, rendus par le micro, ne lancent rien.
+/// Pendant la conversation continue : « lance la présentation » l’ouvre et la raconte. Ce qui s’entend devant le récit
+/// se juge dans `heard_over.rs`.
 #[test]
 fn a_tale_asked_in_the_conversation_is_told_and_driven() {
     let mut pill = state_of("rien");
@@ -410,14 +410,6 @@ fn a_tale_asked_in_the_conversation_is_told_and_driven() {
     assert_eq!(pill.route_aloud("Ok Alfred, lance la présentation", None), Effect::None);
     pill.follow_tale();
     assert!(pill.telling().is_some() && pill.tale_talks(), "ouverte, et elle se raconte");
-    let phrase = "Elle dit un point important du projet.";
-    assert!(!pill.hears_in_tale("Voici la diapo 1.", true) && !pill.hears_in_tale(phrase, true));
-    for said in ["pause", "suivant", "ferme"] {
-        assert!(pill.hears_in_tale(said, false), "{said}");
-    }
-    for said in ["on fait une pause déjeuner", "je ferme la porte", "bon, la suite demain"] {
-        assert!(!pill.hears_in_tale(said, false), "{said}");
-    }
     assert!(super::super::contents::asks_to_start("Ok Alfred, lance la présentation"));
 }
 

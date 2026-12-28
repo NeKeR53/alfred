@@ -459,7 +459,8 @@ pub const CARRIED: &[(&str, &str)] = &[
     ("learned.decide", "learned_decide"),
 ];
 
-/// Commandes écartées, avec leur raison. `prefixe.*` : toute la famille.
+/// Commandes écartées, avec leur raison. `prefixe.*` : toute la famille. Le test de couverture les lit.
+#[cfg(test)]
 pub const EXCLUDED: &[(&str, &str)] = &[
     ("frame.*", "SDK des pages et des fonctions de module : un agent passe par `alfred run` et les outils."),
     ("ui.*", "Plomberie entre la fenêtre et le cœur."),

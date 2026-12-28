@@ -869,12 +869,6 @@ impl Pill {
         }
     }
 
-    /// Devant un récit, pendant la conversation continue : ces mots entiers sont un geste, sans avoir à dire « Alfred ».
-    /// Les mots du récit, rendus par le micro, n’en sont pas.
-    pub(super) fn hears_in_tale(&self, text: &str, speaking: bool) -> bool {
-        self.tale_done().is_some() && !self.tale_says(text) && read(text, &self.voices).is_some_and(|read| self.applies(&read.order, speaking))
-    }
-
     /// Ce qui est à l’écran, pour l’agent.
     pub(super) fn screen_state(&self, speaking: bool) -> Value {
         let preview = self.preview.as_ref().and_then(|(id, item)| {
