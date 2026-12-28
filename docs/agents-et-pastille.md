@@ -5113,3 +5113,30 @@ passer d’une présentation à une vidéo et revenir. Même code sur Mac et Win
 - L’enregistrement d’une réunion transcrit aussi la vidéo.
 - Un fichier `.md` montré se lit comme du code : ses liens ne se cliquent pas. « Lance la vidéo » les trouve.
 - Windows n’est pas essayé. La voix réelle sur une vraie vidéo n’est pas essayée.
+
+### AP-183. Le gras se voit, les signes ne se lisent nulle part
+
+Demande (2026-12-28) : une information montrait « **Charge à 80 % :** » avec ses étoiles.
+
+**Cause.** La barre donnait le texte brut de l’agent à `Companion`, qui ne mettait rien en forme. D’autres endroits (cloche,
+cartes, notification du système) faisaient pareil. Trois lectures différentes retiraient une partie des signes.
+
+**Une lecture par langage**, vérifiée sur le même tableau (`src/lib/inlineText.cases.json`) :
+
+- `src/lib/inlineText.ts` : le texte propre et les marques (gras, italique, code) ;
+- `src-tauri/src/inline_text.rs` : le texte propre, pour la voix, le sujet et le système ; `cut` coupe sans signe ouvert.
+- Un signe ouvert jamais fermé disparaît. `2 * 3`, `a_b_c`, un chemin, une adresse et le contenu d’un code restent.
+
+**Où le texte se montre.**
+
+- Barre : le gras, l’italique et le code se voient (`saying.marks`, socle-ui 9.25.0, D-904).
+- Cartes, grande vue : titres, lignes et réponses sans signe. Leur contenu reste en Markdown.
+- Cloche, notification du système (Mac et Windows) : sans signe.
+- Voix : sans signe. Un numéro de liste se dit toujours.
+- Le texte gardé dans la conversation ne change pas.
+
+**Limite.** Un texte coupé au milieu d’un `_italique_` qui commence par un nom en `_` (`_outils`) peut perdre ce souligné.
+
+**À pousser.** socle-ui (branche `ap-183-gras`, 9.25.0) avant Alfred : la CI l’installe au commit `SOCLE_UI_REF`.
+
+**Non vérifié** : la vraie application, Windows, la voix à l’oreille.

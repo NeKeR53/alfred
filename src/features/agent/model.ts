@@ -1,6 +1,7 @@
 /** Modèle d’une conversation d’agent, tel qu’Alfred l’affiche et l’enregistre. */
 
 import { messages } from "../../i18n";
+import { plain } from "../../lib/inlineText";
 import type { FileLines } from "../../lib/types";
 import type {
   ActivityAction,
@@ -14,7 +15,6 @@ import type {
   Provider,
 } from "./harness";
 import { type ComposerReference, type ComposerReferenceMention, referenceInstructions } from "./lib/composerReferences";
-import { VIEW_LINK } from "./lib/viewLinks";
 import type { TaskCourse } from "./taskCourse";
 
 export interface Attachment {
@@ -448,16 +448,7 @@ export function conversationTitle(text: string): string {
  * notification) : `**Notes**` devient `Notes`, un lien garde son libellé.
  */
 export function plainText(markdown: string): string {
-  return markdown
-    .replace(/```[^\n]*\n?/g, "")
-    .replace(VIEW_LINK, "$1")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/(\*\*|__)(.+?)\1/g, "$2")
-    .replace(/(^|[^\w*])[*_](?=\S)(.+?)(?<=\S)[*_](?![\w*])/g, "$1$2")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+|\d+\.\s+)/gm, "")
-    .replace(/\s+/g, " ")
-    .trim();
+  return plain(markdown).replace(/\s+/g, " ").trim();
 }
 
 /** Début d’une ligne de sujet : ce qui peut encore l’être pendant que la réponse s’écrit. */

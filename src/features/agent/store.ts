@@ -873,8 +873,10 @@ export const useAgents = create<AgentState>((set, get) => {
     const t = messages().agent.store;
     notify({
       tone: kind === "attention" ? "warning" : kind === "done" ? "success" : "error",
-      title: kind === "attention" ? t.awaitsAnswer(label) : kind === "done" ? t.finished(label) : t.stopped(label),
-      description: kind === "done" ? scope : (message ?? scope),
+      title: plainText(
+        kind === "attention" ? t.awaitsAnswer(label) : kind === "done" ? t.finished(label) : t.stopped(label),
+      ),
+      description: kind === "done" || !message ? scope : plainText(message),
       source: scope,
       ...(kind === "attention" ? { duration: null } : {}),
       dedupeKey: key,
@@ -890,7 +892,7 @@ export const useAgents = create<AgentState>((set, get) => {
     const key = `system-${kind}:${id}:${conversation?.turns.at(-1)?.id ?? ""}`;
     if (!conversation || conversation.archived || announced.has(key)) return;
     announced.add(key);
-    void notifySystem(title, body);
+    void notifySystem(plainText(title), body === undefined ? undefined : plainText(body));
   };
 
   /**

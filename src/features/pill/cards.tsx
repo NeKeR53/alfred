@@ -20,6 +20,7 @@ import { Tuxedo } from "socle-ui";
 import type { AlfredMessages } from "../../i18n";
 import { formatNumber } from "../../i18n/format";
 import { formatSize } from "../../lib/formatSize";
+import { plain } from "../../lib/inlineText";
 import { AgentIcon } from "../roster/agentIcon";
 import type { PillFile, PillLine, PillNotice, PillQuestion, PillReport } from "./api";
 import { FormattedText } from "./FormattedText";
@@ -565,8 +566,51 @@ function newsCard(report: PillReport & { lines?: PillLine[]; opened?: boolean },
   return { ...said, ...(report.asks ? { answers: [reply] } : {}), tools: [talkTool(p)] };
 }
 
+const optional = (text: string | undefined) => (text === undefined ? undefined : plain(text));
+
+/**
+ * Une carte ne met en forme que son contenu (`content`, en Markdown) : ailleurs, les signes partent (AP-183). Une
+ * commande (`code`) et ce que l’utilisateur a écrit (`field.value`) restent tels quels.
+ */
+function unsigned(card: CompanionCard): CompanionCard {
+  const clean = { ...card };
+  for (const key of ["by", "action", "subject", "line", "request", "problem", "title", "text", "meta"] as const) {
+    const text = optional(clean[key]);
+    if (text !== undefined) clean[key] = text;
+  }
+  if (clean.field)
+    clean.field = {
+      ...clean.field,
+      label: plain(clean.field.label),
+      placeholder: optional(clean.field.placeholder) ?? "",
+    };
+  if (Array.isArray(clean.toSee))
+    clean.toSee = clean.toSee.map((part) => (typeof part === "string" ? part : { ...part, label: plain(part.label) }));
+  if (clean.items)
+    clean.items = clean.items.map((item) => ({
+      ...item,
+      title: plain(item.title),
+      ...(item.detail ? { detail: plain(item.detail) } : {}),
+      ...(item.status ? { status: plain(item.status) } : {}),
+      ...(item.hint ? { hint: plain(item.hint) } : {}),
+    }));
+  if (clean.answers)
+    clean.answers = clean.answers.map((answer) => ({
+      ...answer,
+      label: plain(answer.label),
+      ...(answer.hint ? { hint: plain(answer.hint) } : {}),
+    }));
+  if (clean.steps)
+    clean.steps = clean.steps.map((step) => ({
+      ...step,
+      title: plain(step.title),
+      ...(step.detail ? { detail: plain(step.detail) } : {}),
+    }));
+  return clean;
+}
+
 export const cardOf = (notice: PillNotice, drawn: Drawn): CompanionCard =>
-  notice.card === "question" ? questionCard(notice.question, drawn) : newsCard(notice, drawn);
+  unsigned(notice.card === "question" ? questionCard(notice.question, drawn) : newsCard(notice, drawn));
 
 /** Les images d’une carte, à lire sur le disque. */
 export function picturesOf(notice: PillNotice): string[] {
@@ -582,6 +626,11 @@ export const pathsOf = (notice: PillNotice) =>
 
 /** Un agent, d’un clic : son plan et ce qu’il fait, dans la même carte. */
 export function agentCard(id: string, drawn: Drawn): CompanionCard | null {
+  const card = cardForAgent(id, drawn);
+  return card && unsigned(card);
+}
+
+function cardForAgent(id: string, drawn: Drawn): CompanionCard | null {
   const { team, labels: p, putAway = [] } = drawn;
   const { cards } = p;
   const stop = { id: CARD_TOOL.stop, label: p.activities.stop, hint: cards.hints.stop, icon: icon.stop };

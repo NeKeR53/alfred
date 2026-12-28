@@ -1,0 +1,119 @@
+[
+  {
+    "why": "gras",
+    "from": "**Charge à 80 % :** le réglage est en cours.",
+    "text": "Charge à 80 % : le réglage est en cours.",
+    "marks": ["strong:Charge à 80 % :"]
+  },
+  { "why": "gras en soulignés", "from": "__Fait__ et bien", "text": "Fait et bien", "marks": ["strong:Fait"] },
+  {
+    "why": "italique",
+    "from": "Voici *un* mot et _un autre_.",
+    "text": "Voici un mot et un autre.",
+    "marks": ["em:un", "em:un autre"]
+  },
+  {
+    "why": "gras et italique",
+    "from": "***Urgent*** : réunion",
+    "text": "Urgent : réunion",
+    "marks": ["strong:Urgent", "em:Urgent"]
+  },
+  {
+    "why": "gras dans l’italique",
+    "from": "*très **très** tard*",
+    "text": "très très tard",
+    "marks": ["strong:très", "em:très très tard"]
+  },
+  { "why": "code", "from": "Lance `npm test` ici", "text": "Lance npm test ici", "marks": ["code:npm test"] },
+  {
+    "why": "kwargs dans du code",
+    "from": "Ajoute `**kwargs` à la fonction",
+    "text": "Ajoute **kwargs à la fonction",
+    "marks": ["code:**kwargs"]
+  },
+  {
+    "why": "gras autour de code",
+    "from": "**Le `menu` change**",
+    "text": "Le menu change",
+    "marks": ["code:menu", "strong:Le menu change"]
+  },
+  { "why": "lien", "from": "Voir [le devis](https://exemple.fr/a_b_c)", "text": "Voir le devis", "marks": [] },
+  {
+    "why": "lien en gras",
+    "from": "**[Devis](#contenu:content:abc)** prêt",
+    "text": "Devis prêt",
+    "marks": ["strong:Devis"]
+  },
+  {
+    "why": "lien vers une vue",
+    "from": "Voici [Bilan T4](<vue:module/vue#cle {\"a\": \"(b)\"}>), prêt.",
+    "text": "Voici Bilan T4, prêt.",
+    "marks": []
+  },
+  { "why": "image", "from": "![Courbe](/tmp/a_b.png)", "text": "Courbe", "marks": [] },
+  { "why": "titre", "from": "## Résumé", "text": "Résumé", "marks": [] },
+  { "why": "puces", "from": "- un\n* deux\n+ trois\n- [x] fait", "text": "un\ndeux\ntrois\nfait", "marks": [] },
+  { "why": "liste numérotée", "from": "1. un\n2) deux", "text": "un\ndeux", "marks": [] },
+  { "why": "citation", "from": "> > **Note** citée", "text": "Note citée", "marks": ["strong:Note"] },
+  {
+    "why": "séparateur et bloc de code",
+    "from": "Avant\n---\n```sh\nls *.ts\n```\nAprès",
+    "text": "Avant\nls *.ts\nAprès",
+    "marks": []
+  },
+  { "why": "barré", "from": "~~ancien~~ nouveau", "text": "ancien nouveau", "marks": [] },
+  { "why": "gras coupé", "from": "Le **réglage est en…", "text": "Le réglage est en…", "marks": [] },
+  { "why": "gras coupé net", "from": "Le réglage **", "text": "Le réglage ", "marks": [] },
+  { "why": "italique coupé", "from": "Le *réglage est…", "text": "Le réglage est…", "marks": [] },
+  { "why": "code coupé", "from": "Lance `npm run bu…", "text": "Lance npm run bu…", "marks": [] },
+  {
+    "why": "lien coupé dans l’adresse",
+    "from": "Voir [le devis](https://exem…",
+    "text": "Voir le devis…",
+    "marks": []
+  },
+  { "why": "lien coupé dans le libellé", "from": "Voir [le dev…", "text": "Voir le dev…", "marks": [] },
+  { "why": "gras sur deux lignes", "from": "**un\ndeux**", "text": "un\ndeux", "marks": [] },
+  { "why": "multiplications", "from": "2 * 3 * 4 et 2*3*4 et 2**8", "text": "2 * 3 * 4 et 2*3*4 et 2**8", "marks": [] },
+  {
+    "why": "identifiants",
+    "from": "a_b_c et notes_notes et MAX_LINE",
+    "text": "a_b_c et notes_notes et MAX_LINE",
+    "marks": []
+  },
+  {
+    "why": "chemins et adresses",
+    "from": "/Users/a/_outils/_x_.py puis https://exemple.fr/_a_ et C:\\_b\\c_",
+    "text": "/Users/a/_outils/_x_.py puis https://exemple.fr/_a_ et C:\\_b\\c_",
+    "marks": []
+  },
+  { "why": "motifs de fichiers", "from": "Les *.ts et src/**/*.rs", "text": "Les *.ts et src/**/*.rs", "marks": [] },
+  {
+    "why": "nom qui commence par un souligné",
+    "from": "Le dossier _outils reste, note 5*",
+    "text": "Le dossier _outils reste, note 5*",
+    "marks": []
+  },
+  { "why": "chemin en gras", "from": "**/Users/a** prêt", "text": "/Users/a prêt", "marks": ["strong:/Users/a"] },
+  {
+    "why": "crochets simples",
+    "from": "[brouillon] prêt, ticket #12",
+    "text": "[brouillon] prêt, ticket #12",
+    "marks": []
+  },
+  { "why": "signe échappé", "from": "Pas \\*ici\\*", "text": "Pas *ici*", "marks": [] },
+  {
+    "why": "ponctuation après le gras",
+    "from": "C’est **fait**. **Oui**, **100 %**!",
+    "text": "C’est fait. Oui, 100 %!",
+    "marks": ["strong:fait", "strong:Oui", "strong:100 %"]
+  },
+  { "why": "émoji devant", "from": "✅ **Envoyé** à Léa", "text": "✅ Envoyé à Léa", "marks": ["strong:Envoyé"] },
+  {
+    "why": "vue avec parenthèses dans ses données",
+    "from": "Voici [Bilan](<vue:a/b {\"t\": \"x) y. z\\\"}\"}>), prêt.",
+    "text": "Voici Bilan, prêt.",
+    "marks": []
+  },
+  { "why": "chemin Windows", "from": "Voir C:\\Users\\_a\\*.ts", "text": "Voir C:\\Users\\_a\\*.ts", "marks": [] }
+]

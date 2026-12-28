@@ -37,20 +37,8 @@ const MAX_REQUEST: usize = 140;
 
 /// Sans Markdown, sans espaces doublés ni ponctuation finale.
 fn plain(text: &str) -> String {
-    let mut out = String::new();
-    let mut rest = text;
-    // Un lien garde son libellé.
-    while let Some(open) = rest.find('[') {
-        let Some(close) = rest[open..].find("](").map(|at| open + at) else { break };
-        let Some(end) = rest[close..].find(')').map(|at| close + at) else { break };
-        out.push_str(&rest[..open]);
-        out.push_str(&rest[open + 1..close]);
-        rest = &rest[end + 1..];
-    }
-    out.push_str(rest);
-    let out: String = out.chars().filter(|c| !matches!(c, '*' | '`' | '#')).collect();
-    let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
-    out.trim_matches(|c: char| c.is_whitespace() || matches!(c, '_' | '>' | '-' | '«' | '»' | '"' | '“' | '”'))
+    let out = crate::inline_text::plain(text).split_whitespace().collect::<Vec<_>>().join(" ");
+    out.trim_matches(|c: char| c.is_whitespace() || matches!(c, '_' | '-' | '«' | '»' | '"' | '“' | '”'))
         .trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '.' | '!' | '?' | ':' | ';' | ',' | '…'))
         .to_string()
 }

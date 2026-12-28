@@ -2001,13 +2001,10 @@ fn about(known: Option<subject::Reminder>, found: Option<subject::Reminder>) -> 
     Some(reminder)
 }
 
-/// Le texte d’une réponse tel que la carte le montre : entier, et coupé avec « … » au-delà de `MAX_SHOWN`.
+/// Le texte d’une réponse tel que la carte le montre : entier, et coupé avec « … » au-delà de `MAX_SHOWN`, sans signe
+/// ouvert.
 fn shown_text(text: &str) -> String {
-    let text = text.trim();
-    match text.char_indices().nth(MAX_SHOWN) {
-        Some((end, _)) => format!("{}…", text[..end].trim_end()),
-        None => text.to_string(),
-    }
+    crate::inline_text::cut(text, MAX_SHOWN)
 }
 
 /// La réponse part : l’action préparée se lance, sinon l’agent s’en charge.

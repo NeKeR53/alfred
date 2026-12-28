@@ -5,8 +5,10 @@
  * se dit en une phrase ; sa carte est dans la pile (`cards.tsx`, AP-130).
  */
 import { ArrowUp, ArrowUpRight, Keyboard, Mail, Square, X } from "lucide-react";
+import { isValidElement } from "react";
 import type { CompanionAgent, CompanionSheet, CompanionState, CompanionTool } from "socle-ui";
 import type { AlfredMessages } from "../../i18n";
+import { headlineInline, type Inline, type Mark, plain, readInline, sliceInline } from "../../lib/inlineText";
 import { AgentIcon } from "../roster/agentIcon";
 import type { PillPhase, PillView } from "./api";
 import { FormattedText } from "./FormattedText";
@@ -78,21 +80,23 @@ const icon = {
 };
 
 /** La première ligne d’un texte, sans sa mise en forme ; coupée entre deux mots, « … » le dit. */
-export function headline(text: string): string {
-  const line =
-    text
-      .split("\n")
-      .map((one) =>
-        one
-          .replace(/^[\s#>*+-]+/, "")
-          .replace(/\*\*|__|`/g, "")
-          .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-          .trim(),
-      )
-      .find(Boolean) ?? "";
-  if ([...line].length <= MAX_LINE) return line;
-  const cut = [...line].slice(0, MAX_LINE).join("");
-  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 1)).trimEnd()}…`;
+export const headline = (text: string): string => headlineInline(text, MAX_LINE).text;
+
+/** Ce que la barre dit : sans signes, et ce qui est en gras, en italique ou en code (AP-183). */
+function lineOf({ text, marks }: Inline): { text: string; marks?: Mark[] } {
+  return marks.length > 0 ? { text, marks } : { text };
+}
+
+const line = (markdown: string) => lineOf(readInline(markdown));
+
+/** Un objet de geste sans signes : son genre et son icône restent tels quels. */
+function unsigned<T>(value: T): T {
+  if (typeof value === "string") return plain(value) as T;
+  if (Array.isArray(value)) return value.map(unsigned) as T;
+  if (value === null || typeof value !== "object" || isValidElement(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, one]) => [key, key === "kind" || key === "id" ? one : unsigned(one)]),
+  ) as T;
 }
 
 /** Tient sur une ligne, sans contenu dessous. */
@@ -100,7 +104,7 @@ export const isShort = (text: string) => !text.trim().includes("\n") && [...text
 
 /** L’objet, avec le timbre du service pour une lettre. */
 const stamped = (sheet: CompanionSheet): CompanionSheet =>
-  sheet.kind === "send" ? { ...sheet, icon: <Mail aria-hidden="true" /> } : sheet;
+  unsigned(sheet.kind === "send" ? { ...sheet, icon: <Mail aria-hidden="true" /> } : sheet);
 
 /** Répondre en réunion (AP-13) : « Annuler » à chaque étape ; la bulle porte la question et la réponse. */
 function meets(phase: Extract<PillPhase, { kind: "meeting" }>, { labels: p, on }: Said): CompanionState {
@@ -110,8 +114,8 @@ function meets(phase: Extract<PillPhase, { kind: "meeting" }>, { labels: p, on }
     return {
       kind: "asking",
       id: "meeting",
-      lead: phase.message ?? (speaks ? p.meeting.speaking : p.meeting.context),
-      ...(phase.question ? { question: phase.question } : {}),
+      lead: plain(phase.message ?? (speaks ? p.meeting.speaking : p.meeting.context)),
+      ...(phase.question ? { question: plain(phase.question) } : {}),
       content: <FormattedText text={phase.answer} />,
       answers: [
         ...(speaks ? [] : [{ id: TOOL.meetingSay, label: p.meeting.say, isPrimary: true }]),
@@ -125,7 +129,7 @@ function meets(phase: Extract<PillPhase, { kind: "meeting" }>, { labels: p, on }
     return {
       kind: "saying",
       id: "meeting:failed",
-      text: phase.message ?? p.meeting.failed,
+      ...line(phase.message ?? p.meeting.failed),
       tools: [
         ...(phase.conversation ? [{ id: TOOL.open, label: p.cards.conversation, icon: icon.open }] : []),
         { id: TOOL.close, label: p.close, icon: icon.close },
@@ -143,7 +147,7 @@ function tells(
     return {
       kind: "saying",
       id: `failed:${phase.message}`,
-      text: headline(phase.message),
+      ...lineOf(headlineInline(phase.message, MAX_LINE)),
       isNew: true,
       onPress: on.read,
     };
@@ -153,7 +157,7 @@ function tells(
     id,
     // Le sujet prend la place du nom de l’agent (AP-143).
     // La phrase de la barre est celle que la voix dit (AP-145).
-    ...saidBy(subject ?? agent?.name, phrase ?? title ?? (failed ? p.failedWork : headline(text))),
+    ...saidBy(subject ?? agent?.name, phrase ?? title ?? (failed ? p.failedWork : headlineInline(text, MAX_LINE))),
     isNew: true,
     onPress: on.read,
     ...(speaking ? { tools: [{ id: TOOL.silence, label: stopVoice, icon: icon.stop }] } : {}),
@@ -172,9 +176,12 @@ export function afterName(name: string, text: string): string {
 const byOther = (name: string, p: Labels) => (name === p.name ? undefined : name);
 
 /** Une phrase et l’agent qui la dit, nommé une seule fois. */
-function saidBy(by: string | undefined, text: string): { text: string; by?: string } {
-  const rest = by ? afterName(by, text) : text;
-  return by && rest ? { text: rest, by } : { text };
+function saidBy(by: string | undefined, said: string | Inline): { text: string; marks?: Mark[]; by?: string } {
+  const read = typeof said === "string" ? readInline(said) : said;
+  const name = by ? plain(by) : "";
+  const rest = name ? afterName(name, read.text) : read.text;
+  // Le reste est la fin du texte : les marques se décalent d’autant.
+  return name && rest ? { ...lineOf(sliceInline(read, read.text.length - rest.length)), by: name } : lineOf(read);
 }
 
 /** Ce que fait un agent, à la suite de son nom. Au repos, rien : son nom suffit. */
@@ -209,8 +216,8 @@ export function agentsOf({ agents, own }: PillTeam, p: Labels, sentTo?: string):
       .filter((activity) => activity.kind !== "working")
       .map((activity) => ({
         id: `${OWN_WORK}${activity.id}`,
-        name: activity.label,
-        doing: activity.detail ?? "",
+        name: plain(activity.label),
+        doing: plain(activity.detail ?? ""),
         isWorking: true,
         icon: <AgentIcon id="" icon={activity.kind === "listening" ? "mic" : "search"} size={14} />,
         tool: stop,
@@ -228,7 +235,7 @@ function rowOf({ view, team, labels: p, on }: Said): CompanionState {
 
 /** Au survol, Alfred dit ce qu’il a à dire, sinon ce qu’il fait, sinon pourquoi il se tait. */
 function hovers({ view, team, hush, labels: p, on }: Said): CompanionState {
-  const say = (text: string, by?: string): CompanionState => ({
+  const say = (text: string | Inline, by?: string): CompanionState => ({
     kind: "saying",
     id: "hover",
     ...saidBy(by, text),
@@ -237,7 +244,8 @@ function hovers({ view, team, hush, labels: p, on }: Said): CompanionState {
   // Ce qui se retrouve n’est plus à dire.
   const first = view.cards.find((notice) => notice.card === "question" || !notice.seen);
   if (first?.card === "question") return say(first.question.question, byOther(first.question.agent, p));
-  if (first) return say(first.say ?? first.title ?? headline(first.text), first.subject ?? first.agent?.name);
+  if (first)
+    return say(first.say ?? first.title ?? headlineInline(first.text, MAX_LINE), first.subject ?? first.agent?.name);
   if (view.thinks && view.phase.kind === "thinking") return say(view.plan ?? p.thinking);
   const busy = team.agents.filter((agent) => agent.tasks.length > 0);
   const [only] = busy;
@@ -263,7 +271,7 @@ export function wordsOf(said: Said): CompanionState {
   const { phase, question, done } = view;
   const close: CompanionTool = { id: TOOL.close, label: p.close, icon: icon.close };
   const gesture = (id: string) => (sheet?.question === id ? { gesture: { id, sheet: stamped(sheet.sheet) } } : {});
-  if (error) return { kind: "saying", id: `error:${error}`, text: error, tools: [close] };
+  if (error) return { kind: "saying", id: `error:${error}`, ...line(error), tools: [close] };
   switch (phase.kind) {
     case "listening":
       return {
@@ -296,7 +304,7 @@ export function wordsOf(said: Said): CompanionState {
       return {
         kind: "saying",
         id: undo?.id ?? "confirmed",
-        text: phase.message ?? p.done,
+        ...line(phase.message ?? p.done),
         ...(undo
           ? {
               ...(undo.waits || view.stack ? {} : gesture(undo.id)),
@@ -313,7 +321,7 @@ export function wordsOf(said: Said): CompanionState {
     return {
       kind: "saying",
       id: done.id,
-      text: phase.kind === "reply" ? phase.text : (done.text ?? p.done),
+      ...line(phase.kind === "reply" ? phase.text : (done.text ?? p.done)),
       ...(view.stack ? {} : gesture(done.id)),
     };
   // Une panne se dit avant la question qui revient : elle en est la raison.
@@ -338,7 +346,7 @@ export function wordsOf(said: Said): CompanionState {
       ],
       ...(view.opened ? {} : { onPress: on.read }),
     };
-  if (view.hearing) return { kind: "saying", id: `hearing:${view.hearing}`, text: view.hearing };
+  if (view.hearing) return { kind: "saying", id: `hearing:${view.hearing}`, ...line(view.hearing) };
   if (view.agents) return rowOf(said);
   if (view.sent && !view.sent.told && phase.kind === "closed")
     return view.sent.agent

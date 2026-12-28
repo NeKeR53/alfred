@@ -56,6 +56,7 @@ mod function_tests;
 mod functions;
 mod git;
 mod i18n;
+mod inline_text;
 mod isolated;
 mod git_network;
 mod harness_commands;

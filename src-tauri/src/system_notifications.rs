@@ -34,9 +34,11 @@ fn show<R: Runtime>(app: &AppHandle<R>, title: &str, body: Option<&str>) -> AppR
         // Refusée dans les réglages du système : la notification reste dans Alfred.
         return Ok(false);
     }
-    let title = clip(title, 120);
+    // Le système ne met rien en forme : les signes partent (AP-183).
+    let (title, body) = (crate::inline_text::plain(title), body.map(crate::inline_text::plain));
+    let title = clip(&title, 120);
     let mut builder = notifications.builder().title(if title.is_empty() { "Alfred" } else { &title });
-    if let Some(body) = body.filter(|body| !body.trim().is_empty()) {
+    if let Some(body) = body.as_deref().filter(|body| !body.trim().is_empty()) {
         builder = builder.body(clip(body, 400));
     }
     builder.show().map_err(failed)?;

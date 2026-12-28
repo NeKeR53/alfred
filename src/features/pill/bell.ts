@@ -13,6 +13,7 @@
  * tout de suite. Une lecture en panne garde le dernier connu.
  */
 import { messages } from "../../i18n";
+import { plain } from "../../lib/inlineText";
 import { useAppearanceStore } from "../../shell/appearance";
 import { notify, useNotifications } from "../../shell/notifications";
 import { notifications } from "../../shell/socle";
@@ -123,7 +124,7 @@ function syncQuestions({ cards = [], asking = [] }: PillView) {
   // La plus ancienne d’abord : la plus récente finit en haut.
   for (const question of shown.filter(({ id }) => !known.has(id)).reverse())
     notify({
-      title: question.question,
+      title: plain(question.question),
       source: question.agent,
       quiet: true,
       card: question.id,

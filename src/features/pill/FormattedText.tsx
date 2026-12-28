@@ -1,6 +1,7 @@
 /** Texte mis en forme (liste, titre, tableau) ; brut le temps de charger la mise en forme, ou si elle échoue. */
 import { Component, lazy, type ReactNode, Suspense } from "react";
 import { Text } from "socle-ui";
+import { plain } from "../../lib/inlineText";
 import type { LongTextProps } from "./LongText";
 
 const LongText = lazy(() => import("./LongText"));
@@ -14,14 +15,14 @@ class PlainOnFailure extends Component<{ text: string; children: ReactNode }, { 
   }
 
   override render() {
-    return this.state.failed ? <Text>{this.props.text}</Text> : this.props.children;
+    return this.state.failed ? <Text>{plain(this.props.text)}</Text> : this.props.children;
   }
 }
 
 export function FormattedText(props: LongTextProps) {
   return (
     <PlainOnFailure text={props.text}>
-      <Suspense fallback={<Text>{props.text}</Text>}>
+      <Suspense fallback={<Text>{plain(props.text)}</Text>}>
         <LongText {...props} />
       </Suspense>
     </PlainOnFailure>

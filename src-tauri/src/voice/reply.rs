@@ -235,27 +235,11 @@ fn without_fences(markdown: &str) -> String {
     kept.join("\n")
 }
 
-/// Met une ligne de prose en texte à dire : liens réduits à leur texte, adresses et chemins retirés, emphase ôtée.
+/// Met un texte écrit en texte à dire : sans ses signes (`inline_text.rs`), adresses et chemins retirés. D’un code, un
+/// mot simple reste ; une commande ou un chemin part.
 pub(crate) fn speakable(prose: &str) -> String {
-    let mut text = String::with_capacity(prose.len());
-    let mut rest = prose;
-    // [texte](adresse) → texte.
-    while let Some(open) = rest.find('[') {
-        let Some(close) = rest[open..].find("](").map(|at| open + at) else { break };
-        let Some(end) = rest[close..].find(')').map(|at| close + at) else { break };
-        text.push_str(&rest[..open]);
-        text.push_str(&rest[open + 1..close]);
-        rest = &rest[end + 1..];
-    }
-    text.push_str(rest);
-    // `code` : un mot simple reste, du code ou un chemin part.
-    let mut spoken = String::new();
-    for (index, part) in text.split('`').enumerate() {
-        if index % 2 == 0 || (!part.contains(['/', '\\', '.', '(', '=', '_', '{']) && part.split_whitespace().count() <= 2) {
-            spoken.push_str(part);
-        }
-    }
-    let spoken = spoken.replace("**", "").replace("__", "").replace("~~", "").replace('*', "");
+    let simple = |code: &str| !code.contains(['/', '\\', '.', '(', '=', '_', '{']) && code.split_whitespace().count() <= 2;
+    let spoken = crate::inline_text::plain_keeping(prose, &simple);
     let words: Vec<&str> = spoken.split_whitespace().filter(|word| !unspeakable_word(word)).collect();
     let mut joined = words.join(" ");
     for (gap, fixed) in [(" ,", ","), (" .", "."), ("( )", ""), (" )", ")")] {

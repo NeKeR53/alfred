@@ -7,6 +7,7 @@
  */
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
+import { plain } from "../../lib/inlineText";
 import { invoke, notifySystem, onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
@@ -47,12 +48,14 @@ async function handle(request: AgentNotifyRequest) {
   }
   if (!claimed) return;
   try {
-    const description = request.body ?? undefined;
+    // La cloche et le système ne mettent rien en forme (AP-183).
+    const title = plain(request.title);
+    const description = request.body ? plain(request.body) : undefined;
     const card = request.content ?? request.news;
     // La pastille le dit déjà, et la suite d’une question répondue ne laisse pas de ligne (AP-182).
     if (!(request.told && request.settled && request.tone !== "error"))
       notify({
-        title: request.title,
+        title,
         description,
         tone: request.tone,
         source: request.source,
@@ -66,7 +69,7 @@ async function handle(request: AgentNotifyRequest) {
       return;
     }
     // Une panne de la notification du système n’est pas « non reçue » : sa raison remonte à l’agent.
-    const system = await notifySystem(request.title, description).then(
+    const system = await notifySystem(title, description).then(
       (received) => ({ system: received }),
       (failure: unknown) => ({ system: false, systemError: errorMessage(failure) }),
     );
@@ -120,8 +123,8 @@ function keepTold(told: PillTold) {
   // Un contenu de plus du même travail : sa ligne dit le nouveau titre, l’ancienne est passée.
   if (card) readInPill([card]);
   notify({
-    title: told.title,
-    description: told.body ?? undefined,
+    title: plain(told.title),
+    description: told.body ? plain(told.body) : undefined,
     tone: told.failed ? "error" : "info",
     source: told.source,
     ...(told.toast ? {} : { quiet: true }),

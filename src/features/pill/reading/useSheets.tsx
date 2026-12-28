@@ -2,6 +2,7 @@
 import { lazy, Suspense } from "react";
 import { DescriptionList, Link, type PreviewSheet, Stack, Text } from "socle-ui";
 import { useT } from "../../../i18n";
+import { plain } from "../../../lib/inlineText";
 import type { PillShow } from "../api";
 import { FormattedText } from "../FormattedText";
 import { openLink } from "../openLink";
@@ -101,14 +102,15 @@ function fieldValue(value: string) {
 /** Une ligne de liste : qui, quoi, quand, les premiers mots. */
 function lightSheet({ id, show }: Content, known: ReadonlySet<string>): PreviewSheet {
   const { title, caption, message, fields, files } = headOf(show, known);
+  // La feuille ne met en forme que son corps : ailleurs, les signes partent (AP-183).
   return {
     id,
-    title,
-    ...(caption ? { caption } : {}),
+    title: plain(title),
+    ...(caption ? { caption: plain(caption) } : {}),
     ...(message ? { message: { ...message, ...(message.date ? { date: shortWhen(message.date) } : {}) } } : {}),
-    fields: fields.map(({ label, value }) => ({ label, value: fieldValue(value) })),
+    fields: fields.map(({ label, value }) => ({ label: plain(label), value: fieldValue(plain(value)) })),
     files,
-    excerpt: excerptOf(show),
+    excerpt: plain(excerptOf(show)),
   };
 }
 
