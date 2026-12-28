@@ -595,6 +595,18 @@ it("Alfred raconte : ses mots sous le contenu, l’avancée, la pause et la voix
   );
   expect(screen.getByRole("img", { name: "En pause" })).toBeInTheDocument();
   expect(screen.getByRole("img", { name: "Son coupé" })).toBeInTheDocument();
+  // La voix demandée se nomme ; si elle n’a pas pu servir, cela se lit (AP-169).
+  const voiced = (patch: object) =>
+    act(() =>
+      usePill.setState({
+        view: { ...view, preview: { ...preview, tale: tale({ voice: "Ma voix", ...patch }) as PillTale } },
+      }),
+    );
+  voiced({});
+  expect(screen.getAllByText("Avec Ma voix")).not.toHaveLength(0);
+  voiced({ voiceFailed: true });
+  expect(screen.getAllByText("« Ma voix » n’a pas pu servir : une autre voix parle")).not.toHaveLength(0);
+  expect(screen.queryAllByText("Avec Ma voix")).toHaveLength(0);
 });
 
 it("sans « ensemble », les contenus se parcourent un par un aux flèches (AP-90, AP-92)", async () => {

@@ -647,7 +647,6 @@ impl Alfred {
             sheet: None,
             done: Some(crate::i18n::tr("Je m’en occupe.")),
             approval: None,
-            voice: None,
             automation: Some("conversation".into()),
             passage: None,
             plan: None,

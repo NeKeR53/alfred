@@ -3489,7 +3489,7 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
     crate::blocking::run(|| check_files(state, &mut question))?;
     // La voix du récit (AP-169) : un nom inconnu ne bloque rien, la réponse le dit.
     let voice = crate::blocking::run(|| crate::voice::library::wanted(state, args["voice"].as_str().unwrap_or_default()));
-    question.voice = voice.id.map(|id| questions::QuestionVoice { id, name: voice.name });
+    question.told_by(&voice);
     if question.request.is_none() && passage.is_none() {
         question.request = request_of(state, conversation);
     }
@@ -3679,7 +3679,6 @@ pub fn mirror_approval(
             detail: detail.to_string(),
             options: options.iter().map(|option| questions::ApprovalOption { id: option.id.clone(), kind: kind(option.kind).into() }).collect(),
         }),
-        voice: None,
         automation: None,
         passage: None,
         plan: None,

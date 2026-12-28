@@ -304,12 +304,38 @@ pub fn wanted(state: &AppState, said: &str) -> Wanted {
     let main = config.main_voice.clone().filter(|_| backend == config::TTS_QWEN).unwrap_or_else(|| ALFRED.into());
     let found = config.voices.iter().find(|voice| voice.id == id);
     let name = (id != main).then(|| found.map_or_else(|| "Alfred".to_string(), |voice| voice.name.clone()));
-    // Sans le modèle de la voix d’Alfred, aucune voix de la bibliothèque ne se dit.
-    let ready = super::speech_model::paths().is_some() && qwentts_sys::available();
-    let hint = (found.is_some() && !ready).then(|| {
-        "Le modèle de la voix d’Alfred n’est pas téléchargé (Réglages › Voix › Alfred parle) : la voix habituelle parle.".to_string()
+    // Ce qui l’empêche de se dire : l’agent l’apprend tout de suite, une autre voix ne la remplace pas en silence.
+    let hint = found.and_then(|voice| {
+        let name = &voice.name;
+        if !config.enabled || !config.read_replies {
+            Some(format!("La voix d’Alfred est coupée (Réglages › Voix) : le récit avec « {name} » se lira sans être dit."))
+        } else if super::speech_model::paths().is_none() || !qwentts_sys::available() {
+            Some(format!("La voix « {name} » ne peut pas servir : le modèle de la voix d’Alfred n’est pas téléchargé (Réglages › Voix › Alfred parle). La voix habituelle parlera. Dis-le à l’utilisateur."))
+        } else if hound::WavReader::open(file_of(state, &voice.id)).is_err() {
+            Some(format!("La voix « {name} » ne peut pas servir : son enregistrement est absent ou illisible. Une autre voix parlera. Dis-le à l’utilisateur : il peut la refaire dans Réglages › Voix › Alfred parle."))
+        } else if failed(&voice.id) {
+            Some(format!("La voix « {name} » n’a pas pu servir la dernière fois : une autre voix a parlé. Dis-le à l’utilisateur : il peut la refaire dans Réglages › Voix › Alfred parle."))
+        } else {
+            None
+        }
     });
     Wanted { id: Some(id), name, hint }
+}
+
+/// Les voix demandées qui n’ont pas pu servir à leur dernière phrase.
+static FAILED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub fn failed(id: &str) -> bool {
+    FAILED.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|known| known == id)
+}
+
+/// Une phrase demandée avec la voix `id` vient d’être dite : `served`, avec elle.
+pub fn told_with(id: &str, served: bool) {
+    let mut failed = FAILED.lock().unwrap_or_else(PoisonError::into_inner);
+    failed.retain(|known| known != id);
+    if !served {
+        failed.push(id.to_string());
+    }
 }
 
 fn names_line(voices: &[LibraryVoice]) -> String {
@@ -344,7 +370,11 @@ pub fn voicing(state: &AppState, wanted: Option<&str>) -> Voicing {
         Some(ALFRED) => Voicing::Alfred,
         Some(COMPUTER) => Voicing::Computer,
         Some(KOKORO) => Voicing::Kokoro,
-        Some(id) => cloned(id).unwrap_or_else(main),
+        Some(id) => cloned(id).unwrap_or_else(|| {
+            log::warn!("Voix demandée absente de la bibliothèque : la principale parle.");
+            told_with(id, false);
+            main()
+        }),
         None => main(),
     }
 }
@@ -677,6 +707,8 @@ fn add(state: &AppState, draft: &str, name: &str, text: &str, id: Option<&str>) 
         }
         let name = free_name(&config.voices, name, Some(&id));
         std::fs::rename(&source, file_of(state, &id))?;
+        // Refaite : son dernier échec ne compte plus.
+        told_with(&id, true);
         let voice = LibraryVoice { id, name, text, seconds, created_at: now_ms() };
         match at {
             Some(at) => config.voices[at] = voice,
@@ -797,4 +829,4 @@ pub(super) async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -
 
 #[cfg(test)]
 #[path = "library_tests.rs"]
-mod tests;
+pub(crate) mod tests;

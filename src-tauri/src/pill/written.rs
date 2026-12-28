@@ -103,7 +103,6 @@ impl Pill {
             sheet: None,
             done: None,
             approval: None,
-            voice: None,
             automation: None,
             passage: None,
             plan: None,

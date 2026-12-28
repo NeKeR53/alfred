@@ -101,6 +101,10 @@ pub struct Show {
     /// Ce qu’Alfred raconte devant lui (AP-129, `tale.rs`) : un texte, ou un par page d’un document montré seul.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub say: Vec<String>,
+    /// La voix de la bibliothèque demandée pour ces mots (AP-169). Elle suit le contenu, comme eux : annoncé, réuni avec
+    /// d’autres, gardé dans la base, rouvert.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<TaleVoice>,
     /// Dossier du fichier montré : ses images s’y cherchent (AP-124).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
@@ -201,9 +205,9 @@ pub struct Approval {
     pub options: Vec<ApprovalOption>,
 }
 
-/// La voix d’un récit : son identifiant, et son nom quand elle n’est pas la voix principale.
+/// La voix qui raconte un contenu : son identifiant, et son nom quand elle n’est pas la voix principale.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct QuestionVoice {
+pub struct TaleVoice {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -249,9 +253,6 @@ pub struct Question {
     pub done: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval: Option<Approval>,
-    /// La voix de la bibliothèque demandée pour son récit (AP-169).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub voice: Option<QuestionVoice>,
     /// Posée par l’étape « Demander à l’utilisateur » de cette automatisation (A-30) : la réponse revient au passage
     /// qui l’attend, pas à un agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -303,6 +304,14 @@ pub fn room(items: &[Item]) -> Room {
 }
 
 impl Question {
+    /// Son récit se dira avec cette voix (AP-169).
+    pub fn told_by(&mut self, voice: &crate::voice::library::Wanted) {
+        let told = voice.id.clone().map(|id| TaleVoice { id, name: voice.name.clone() });
+        for show in self.items.iter_mut().filter_map(|item| item.show.as_mut()) {
+            show.voice.clone_from(&told);
+        }
+    }
+
     /// L’agent de cette conversation l’a posée ; pas Alfred lui-même (`voices.rs`), dont le tour de l’agent ne sait rien.
     pub fn is_from(&self, conversation: &str) -> bool {
         self.own.is_none() && self.conversation == conversation
@@ -695,7 +704,7 @@ fn show_of(value: &Value, only_read: bool) -> AppResult<Show> {
         }),
     };
     let base = str_field(value, "base").filter(|base| !base.is_empty()).map(str::to_string);
-    Ok(Show { label, caption, fields, body, say: said_of(value.get("say")), base, image, file, mockup: None, marks, sources, action })
+    Ok(Show { label, caption, fields, body, say: said_of(value.get("say")), voice: None, base, image, file, mockup: None, marks, sources, action })
 }
 
 /// L’objet de la demande (`object`), tel que l’agent le décrit.
@@ -873,7 +882,6 @@ pub fn parse(args: &Value, conversation: &str, agent: &str, now: i64) -> AppResu
         sheet: object.map(sheet_of).transpose()?,
         done: optional(object.and_then(|object| str_field(object, "done")), &i18n::fr("`object.done`"), MAX_DONE)?,
         approval: None,
-        voice: None,
         automation: None,
         passage: None,
         plan: None,

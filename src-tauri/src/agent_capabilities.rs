@@ -682,7 +682,7 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
     let voice = crate::voice::library::wanted(state, &opt_arg::<String>(args, "voice")?.unwrap_or_default());
     let mut show = if shows { Some(crate::pill::contents::of_shows(state, &target, &source, &title, args)?) } else { None };
     if let Some(show) = show.as_mut() {
-        show.voice = voice.id.clone().map(|id| crate::pill::questions::QuestionVoice { id, name: voice.name.clone() });
+        show.told_by(&voice);
     }
     let say = opt_arg::<String>(args, "say")?.map(|say| crate::voice::reply::check(&say)).transpose()?;
     // Un travail de fond ne parle pas à l’utilisateur : Alfred vient le montrer (AP-51), et le dit s’il l’a demandé (AP-134).

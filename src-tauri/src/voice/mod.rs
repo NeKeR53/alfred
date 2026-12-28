@@ -25,7 +25,7 @@ pub(crate) mod speech_model;
 mod speech_worker;
 pub(crate) mod stt;
 mod stt_worker;
-mod tts;
+pub(crate) mod tts;
 pub(crate) mod vad;
 pub(crate) mod output;
 pub(crate) mod files;

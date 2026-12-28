@@ -206,6 +206,8 @@ export interface PillTale {
   muted: boolean;
   /** Le nom de sa voix, quand ce n’est pas la voix principale (AP-169). */
   voice?: string;
+  /** Cette voix n’a pas pu servir : une autre parle. */
+  voiceFailed?: boolean;
 }
 
 export interface PillView {

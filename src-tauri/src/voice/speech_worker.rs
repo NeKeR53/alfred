@@ -10,7 +10,8 @@
 //! - `{"op": "route", "also": "BlackHole 2ch"}` : les phrases suivantes sont jouées aussi sur cette sortie (le micro
 //!   de réunion, AP-13), en plus de la sortie par défaut ; `"also": null` revient à la seule sortie par défaut.
 //!
-//! Chaque « say » reçoit une ligne : `{"id": 3, "ok": true}`, `{"id": 3, "interrupted": true}` ou
+//! Une phrase dite avec sa propre voix ajoute `"voice": true` à sa réponse ; `"warning": "…"` : sa voix n'a pas pu servir,
+//! celle du démarrage a parlé. Chaque « say » reçoit une ligne : `{"id": 3, "ok": true}`, `{"id": 3, "interrupted": true}` ou
 //! `{"id": 3, "error": "…"}`. Une seconde sortie qui ne s'ouvre pas ou se perd rend l'erreur de la phrase : la voix
 //! n'est pas entrée dans la réunion. `{"ready": true}` (ou `{"ready": false, "error": "…"}`) annonce que le modèle est chargé
 //! et préchauffé. La fin de l'entrée (Alfred arrêté) termine le processus.
@@ -275,6 +276,8 @@ fn serve(
             };
             if let Some(warning) = sentence.warning.lock().ok().and_then(|mut warning| warning.take()) {
                 answer["warning"] = json!(warning);
+            } else if sentence.voice.is_some() {
+                answer["voice"] = json!(true);
             }
             reply(answer);
         }

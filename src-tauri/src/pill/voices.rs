@@ -132,7 +132,6 @@ fn question(id: Option<String>, own: Own, conversation: &str) -> Question {
         sheet: None,
         done: None,
         approval: None,
-        voice: None,
         automation: None,
         passage: None,
         plan: None,

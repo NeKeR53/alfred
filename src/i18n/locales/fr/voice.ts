@@ -82,6 +82,7 @@ export const voice = {
       missing: "Des mots manquent : vérifiez le texte",
     },
     with: (name: string) => `Avec ${name}`,
+    failed: (name: string) => `« ${name} » n’a pas pu servir : une autre voix parle`,
   },
   speed: "Vitesse de la voix",
   slow: "Lente",

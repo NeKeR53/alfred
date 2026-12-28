@@ -82,6 +82,7 @@ export const voice: typeof reference = {
       missing: "Some words are missing: check the text",
     },
     with: (name: string) => `With ${name}`,
+    failed: (name: string) => `“${name}” could not be used: another voice is speaking`,
   },
   speed: "Speaking speed",
   slow: "Slow",

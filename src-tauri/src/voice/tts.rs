@@ -24,6 +24,13 @@ pub struct VoiceRef {
     pub made: i64,
 }
 
+impl VoiceRef {
+    /// Son identifiant dans la bibliothèque : le nom de son fichier.
+    fn id(&self) -> Option<&str> {
+        self.reference.file_stem()?.to_str()
+    }
+}
+
 /// La voix d’une phrase.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub enum Voicing {
@@ -416,9 +423,9 @@ impl Speaker for QwenSpeaker {
     }
 }
 
-type Waiting = Arc<
-    StdMutex<std::collections::HashMap<u64, tokio::sync::oneshot::Sender<Result<(), VoiceError>>>>,
->;
+/// Une phrase en attente : la voix de la bibliothèque demandée, et à qui dire qu’elle est finie.
+type Pending = (Option<VoiceRef>, tokio::sync::oneshot::Sender<Result<(), VoiceError>>);
+type Waiting = Arc<StdMutex<std::collections::HashMap<u64, Pending>>>;
 
 /// Le processus Qwen et ses tubes ; refait s'il meurt.
 struct QwenProcess {
@@ -484,15 +491,25 @@ impl QwenProcess {
                 let Some(id) = message.get("id").and_then(|id| id.as_u64()) else {
                     continue;
                 };
-                // Une voix de la bibliothèque qui n’a pas pu servir : la phrase est dite, la raison se garde.
-                if let Some(warning) = message.get("warning").and_then(|w| w.as_str()) {
-                    log::warn!("{}", qwen_message(warning));
-                }
                 let result = match message.get("error").and_then(|e| e.as_str()) {
                     Some(error) => Err(VoiceError::Speech(qwen_message(error))),
                     None => Ok(()),
                 };
-                if let Some(done) = reader_waiting.lock().unwrap_or_else(PoisonError::into_inner).remove(&id) {
+                if let Some((voice, done)) = reader_waiting.lock().unwrap_or_else(PoisonError::into_inner).remove(&id) {
+                    // Une voix de la bibliothèque qui n’a pas pu servir : la phrase est dite, la raison se garde.
+                    if let (Some(voice), true) = (voice.as_ref().and_then(VoiceRef::id), result.is_ok()) {
+                        match message.get("warning").and_then(|w| w.as_str()) {
+                            Some(warning) => {
+                                log::warn!("{}", qwen_message(warning));
+                                super::library::told_with(voice, false);
+                            }
+                            None if message["voice"] == true => {
+                                log::info!("Phrase dite avec une voix de la bibliothèque.");
+                                super::library::told_with(voice, true);
+                            }
+                            None => {}
+                        }
+                    }
                     let _ = done.send(result);
                 }
             }
@@ -502,7 +519,7 @@ impl QwenProcess {
             failed_on_gpu.store(true, Ordering::SeqCst);
             let mut reader_waiting = reader_waiting.lock().unwrap_or_else(PoisonError::into_inner);
             died.store(true, Ordering::SeqCst);
-            for (_, done) in reader_waiting.drain() {
+            for (_, (_, done)) in reader_waiting.drain() {
                 let _ = done.send(Err(VoiceError::Speech(qwen_message(&message))));
             }
         });
@@ -550,7 +567,7 @@ async fn run_qwen(settings: QwenSettings, mut commands: mpsc::UnboundedReceiver<
                 next_id += 1;
                 (
                     serde_json::json!({ "op": "say", "id": next_id, "text": text, "voice": voice }),
-                    Some((next_id, done)),
+                    Some((next_id, (voice, done))),
                 )
             }
         };
@@ -611,7 +628,7 @@ async fn run_qwen(settings: QwenSettings, mut commands: mpsc::UnboundedReceiver<
                 }
             }
         }
-        if let (Some(error), Some((_, sender))) = (failure, done) {
+        if let (Some(error), Some((_, (_, sender)))) = (failure, done) {
             let _ = sender.send(Err(error));
         }
     }
@@ -785,7 +802,20 @@ pub(crate) mod tests {
         }
     }
 
+    /// Les phrases dites par un faux parleur, et leur voix.
+    static VOICED: Mutex<Vec<(String, Voicing)>> = Mutex::new(Vec::new());
+
+    /// La voix qu’a reçue la phrase `text`.
+    pub(crate) fn voiced(text: &str) -> Option<Voicing> {
+        VOICED.lock().unwrap().iter().rev().find(|(said, _)| said == text).map(|(_, voicing)| voicing.clone())
+    }
+
     impl Speaker for FakeSpeaker {
+        fn speak_as(&self, text: String, voicing: &Voicing) -> BoxFuture<'static, Result<(), VoiceError>> {
+            VOICED.lock().unwrap().push((text.clone(), voicing.clone()));
+            self.speak(text)
+        }
+
         fn speak(&self, text: String) -> BoxFuture<'static, Result<(), VoiceError>> {
             let log = Arc::clone(&self.log);
             let duration = self.per_char * text.chars().count() as u32;
@@ -1012,6 +1042,8 @@ while read -r line; do
   case "$line" in
     *'"op":"say"'*'plante'*) exit 3 ;;
     *'"op":"say"'*'lent'*) held=$id ;;
+    *'"op":"say"'*'cassee.wav'*) echo "{{\"id\": $id, \"ok\": true, \"warning\": \"illisible\"}}" ;;
+    *'"op":"say"'*'.wav'*) echo "{{\"id\": $id, \"ok\": true, \"voice\": true}}" ;;
     *'"op":"say"'*) echo "{{\"id\": $id, \"ok\": true}}" ;;
     *'"op":"stop"'*) [ -n "$held" ] && echo "{{\"id\": $held, \"interrupted\": true}}"; held="" ;;
   esac
@@ -1080,6 +1112,22 @@ done
                 "say Après.",
             ]
         );
+    }
+
+    /// La phrase part avec sa voix ; le processus dit si elle a servi, et la bibliothèque le retient (AP-169).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_sentence_carries_its_voice_and_a_failure_is_known() {
+        let dir = tempfile::tempdir().unwrap();
+        let (settings, log) = fake_qwen(dir.path());
+        let speaker = QwenSpeaker::new(settings);
+        let of = |name: &str| Voicing::Clone(VoiceRef { reference: dir.path().join(name), text: "Bonjour.".into(), made: 1 });
+        speaker.speak_as("Avec sa voix.".into(), &of("essai-mienne.wav")).await.unwrap();
+        assert!(!super::super::library::failed("essai-mienne"));
+        assert!(std::fs::read_to_string(&log).unwrap().lines().any(|line| line.contains("Avec sa voix.") && line.contains("essai-mienne.wav")));
+        // Son fichier ne se lit pas : la phrase est dite quand même, et cela se sait.
+        speaker.speak_as("Sans elle.".into(), &of("cassee.wav")).await.unwrap();
+        assert!(super::super::library::failed("cassee"));
     }
 
     #[cfg(unix)]

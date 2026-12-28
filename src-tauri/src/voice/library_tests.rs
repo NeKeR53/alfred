@@ -128,12 +128,56 @@ fn a_draft_is_added_or_removed() {
     assert_eq!(std::fs::read_dir(&drafts).unwrap().count(), 1);
 }
 
+/// Ajoute une voix à la bibliothèque ; rend son identifiant.
+pub(crate) fn add_voice(state: &AppState, name: &str) -> String {
+    let draft = keep_draft(&dir(state), &tone(12.0, 0.3)).unwrap();
+    add(state, draft["draft"].as_str().unwrap(), name, "Bonjour.", None).unwrap();
+    super::super::load_config(state).unwrap().voices.last().unwrap().id.clone()
+}
+
+/// Une voix demandée qui ne peut pas servir se dit à l’agent ; jamais une erreur.
+#[test]
+fn a_voice_that_cannot_serve_is_told_to_the_agent() {
+    let (state, _folder) = crate::clients::testing::test_state();
+    let id = add_voice(&state, "Ma voix");
+    let hint = |state: &AppState| {
+        let wanted = wanted(state, "ma voix");
+        assert_eq!(wanted.id.as_ref(), Some(&id));
+        wanted.hint.unwrap_or_default()
+    };
+    edit(&state, |config| {
+        (config.enabled, config.read_replies) = (true, false);
+        Ok(())
+    })
+    .unwrap();
+    assert!(hint(&state).contains("coupée"));
+    edit(&state, |config| {
+        config.read_replies = true;
+        Ok(())
+    })
+    .unwrap();
+    // Le poste d’essai a ou n’a pas le modèle : sans lui, la réponse le dit déjà.
+    let model = super::super::speech_model::paths().is_some() && qwentts_sys::available();
+    if model {
+        assert_eq!(hint(&state), "");
+        told_with(&id, false);
+        assert!(failed(&id) && hint(&state).contains("dernière fois"));
+        told_with(&id, true);
+        assert_eq!(hint(&state), "");
+        std::fs::write(file_of(&state, &id), "abîmé").unwrap();
+    }
+    assert!(hint(&state).contains(if model { "enregistrement" } else { "modèle" }));
+
+    // Son fichier a disparu : la principale parle, et cela se sait.
+    std::fs::remove_file(file_of(&state, &id)).unwrap();
+    assert_eq!(voicing(&state, Some(&id)), Voicing::Usual);
+    assert!(failed(&id));
+}
+
 #[test]
 fn a_meeting_never_takes_a_library_voice() {
     let (state, _folder) = crate::clients::testing::test_state();
-    let draft = keep_draft(&dir(&state), &tone(12.0, 0.3)).unwrap();
-    add(&state, draft["draft"].as_str().unwrap(), "Ma voix", "Bonjour.", None).unwrap();
-    let id = super::super::load_config(&state).unwrap().voices[0].id.clone();
+    let id = add_voice(&state, "Ma voix");
     edit(&state, |config| {
         config.main_voice = Some(id.clone());
         Ok(())

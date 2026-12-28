@@ -51,6 +51,8 @@ struct Step {
     /// La page d’un document montré seul.
     page: Option<usize>,
     say: String,
+    /// La voix demandée pour ces mots (AP-169) : la pause, la reprise et la réécoute la gardent.
+    voice: Option<questions::TaleVoice>,
 }
 
 /// Le récit en cours.
@@ -58,8 +60,6 @@ struct Step {
 pub(super) struct Tale {
     /// La question qui porte les contenus.
     of: String,
-    /// La voix demandée pour ce récit (AP-169) : il la garde à la pause, à la reprise et à la réécoute.
-    voice: Option<questions::QuestionVoice>,
     steps: Vec<Step>,
     at: usize,
     /// Octets de l’étape déjà dits : le début d’une phrase.
@@ -89,6 +89,9 @@ pub struct Telling {
     /// Le nom de sa voix, quand ce n’est pas la voix principale.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voice: Option<String>,
+    /// Cette voix n’a pas pu servir : une autre parle.
+    #[serde(rename = "voiceFailed", skip_serializing_if = "std::ops::Not::not")]
+    pub voice_failed: bool,
 }
 
 fn new_run() -> u64 {
@@ -104,9 +107,9 @@ fn steps_of(question: &Question) -> Vec<Step> {
     match shown.as_slice() {
         // Un document seul : des mots par page.
         [(item, show)] if show.say.len() > 1 => {
-            show.say.iter().enumerate().map(|(index, say)| Step { item: item.id.clone(), page: Some(index + 1), say: say.clone() }).collect()
+            show.say.iter().enumerate().map(|(index, say)| Step { item: item.id.clone(), page: Some(index + 1), say: say.clone(), voice: show.voice.clone() }).collect()
         }
-        _ => shown.iter().map(|(item, show)| Step { item: item.id.clone(), page: None, say: show.say.join(" ").trim().to_string() }).collect(),
+        _ => shown.iter().map(|(item, show)| Step { item: item.id.clone(), page: None, say: show.say.join(" ").trim().to_string(), voice: show.voice.clone() }).collect(),
     }
 }
 
@@ -130,7 +133,7 @@ fn sentence_at(text: &str, reached: usize) -> usize {
 impl Tale {
     fn of(question: &Question, rate: f32) -> Option<Self> {
         let steps = steps_of(question);
-        let tale = Self { of: question.id.clone(), voice: question.voice.clone(), steps, at: 0, said: 0, run: new_run(), begun: None, lasts: 0.0, spent: None, hold: None, muted: false, done: false, rate };
+        let tale = Self { of: question.id.clone(), steps, at: 0, said: 0, run: new_run(), begun: None, lasts: 0.0, spent: None, hold: None, muted: false, done: false, rate };
         (!tale.steps.is_empty()).then_some(tale)
     }
 
@@ -238,7 +241,8 @@ impl Pill {
             lasts: tale.lasts,
             state: tale.state(),
             muted: tale.muted,
-            voice: tale.voice.as_ref().and_then(|voice| voice.name.clone()),
+            voice: tale.step().voice.as_ref().and_then(|voice| voice.name.clone()),
+            voice_failed: tale.step().voice.as_ref().is_some_and(|voice| crate::voice::library::failed(&voice.id)),
         })
     }
 
@@ -483,7 +487,7 @@ where
         let pill = pill();
         pill.tale().filter(|tale| tale.run == run).and_then(|tale| {
             let question = pill.question(&tale.of).ok()?;
-            let voice = tale.voice.as_ref().map(|voice| voice.id.clone());
+            let voice = tale.step().voice.as_ref().map(|voice| voice.id.clone());
             Some((tale.rest().to_string(), question.question.clone(), question.conversation.clone(), voice))
         })
     }) else {
@@ -820,6 +824,76 @@ mod tests {
         assert_eq!(heard.into_inner().unwrap(), Some((THREE[0].to_string(), "Revue de chantier".to_string())));
         assert_eq!(at(&pill()), (THREE[1].into(), "waiting"));
         assert!(!pill().telling().unwrap().muted);
+    }
+
+    /// « Raconte avec ma voix », le chemin entier : l’outil de l’agent, l’annonce, la base, l’ouverture depuis la
+    /// notification, chaque étape, puis la voix que reçoit le moteur. La voix se perdait à l’annonce.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_announced_tale_is_told_with_the_voice_it_was_asked_with() {
+        let _one = crate::voice::elsewhere::tests::ONE.lock().await;
+        crate::voice::elsewhere::tests::pretend(false, false);
+        let (state, _dir) = crate::clients::testing::test_state();
+        let mine = crate::voice::library::tests::add_voice(&state, "Ma voix");
+        let args = json!({
+            "question": "Présentation du chantier",
+            "voice": "Ma voix",
+            "items": [
+                { "id": "a", "title": "Un", "show": { "label": "Un", "body": "Le plan.", "say": "Première diapositive avec sa voix." } },
+                { "id": "b", "title": "Deux", "show": { "label": "Deux", "body": "Le budget.", "say": "Seconde diapositive avec sa voix." } },
+            ],
+        });
+        let answer = crate::agent_tools::run_tool(&state, "essai-ma-voix", "ask_user", &args).await.unwrap();
+        assert_eq!((&answer["announced"], &answer["opened"]), (&json!(true), &json!(false)), "{answer}");
+        let id = answer["asked"].as_str().unwrap();
+        let known = super::super::pill().contents.iter().find(|known| known.question.id == id).unwrap().clone();
+        // Ouvert plus tard : relu dans la base.
+        let question = {
+            let db = state.app_db.lock().unwrap();
+            super::super::contents::write(&db, &known).unwrap();
+            super::super::contents::stored_in(&db, id).unwrap().unwrap().0
+        };
+        assert_eq!(question, known.question);
+
+        let mut opened = Pill::default();
+        opened.open_content(question);
+        opened.follow_tale();
+        let pill = stage!(opened);
+        let _heard = crate::voice::use_mute_voice().await;
+        for said in ["Première diapositive avec sa voix.", "Seconde diapositive avec sa voix."] {
+            assert_eq!(pill().telling().unwrap().voice.as_deref(), Some("Ma voix"));
+            let run = pill().tale_cue().unwrap();
+            play(run, pill, || pill().follow_tale(), |phrase, _, _, voice, started| {
+                let state = state.clone();
+                async move {
+                    assert_eq!(phrase, said);
+                    crate::voice::reply::tell(&state, &phrase, &Speaker { voice, written: true, ..Speaker::of_reply(&state, "essai-ma-voix") }, started).await
+                }
+            })
+            .await;
+            match crate::voice::tts::tests::voiced(said) {
+                Some(crate::voice::tts::Voicing::Clone(voice)) => assert_eq!(voice.reference.file_stem().unwrap(), mine.as_str()),
+                other => panic!("« {said} » dite avec {other:?}"),
+            }
+        }
+        crate::voice::drop_voice().await;
+        assert_eq!(pill().telling().unwrap().state, "done");
+    }
+
+    /// Des contenus réunis gardent chacun leur voix.
+    #[test]
+    fn contents_put_together_keep_their_own_voice() {
+        let told = |voice: Option<&str>| {
+            let args = json!({ "question": "Q", "show": { "label": "Un", "body": "Texte", "say": "Bonjour." } });
+            let mut question = questions::parse(&questions::spread(&args), "c", "Alfred", 1).unwrap();
+            question.told_by(&crate::voice::library::Wanted { id: voice.map(str::to_string), name: voice.map(str::to_string), hint: None });
+            super::super::contents::of_question(question).items
+        };
+        let mut pill = Pill::default();
+        pill.open_content(super::super::contents::of_items("c", "Alfred", "2 contenus", [told(Some("camille")), told(None)].concat()));
+        pill.follow_tale();
+        assert_eq!(pill.telling().unwrap().voice.as_deref(), Some("camille"));
+        tell(&mut pill);
+        assert_eq!(pill.telling().unwrap().voice, None);
     }
 
     /// Un appel, une réunion, le silence : la voix se tait, les mots avancent quand même.

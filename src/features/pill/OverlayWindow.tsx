@@ -114,7 +114,8 @@ export function OverlayWindow() {
   });
   const { tale } = preview;
   // Un récit dit avec une autre voix que la principale la nomme, sous le titre de ce qui est devant (AP-169).
-  const told = tale?.voice ? messages().voice.library.with(tale.voice) : undefined;
+  const { with: spokenWith, failed } = messages().voice.library;
+  const told = tale?.voice ? (tale.voiceFailed ? failed : spokenWith)(tale.voice) : undefined;
   const named = told
     ? sheets.map((sheet) =>
         sheet.id === preview.item ? { ...sheet, caption: [sheet.caption, told].filter(Boolean).join(" · ") } : sheet,

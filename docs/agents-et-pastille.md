@@ -4750,6 +4750,10 @@ avec ma voix, présente avec ma voix telle présentation et que du coup, tu swit
 - **Dire avec une voix** : `voice` dans `ask_user` et `notify`, ou `<say voice="Ma voix">`. La voix ne vaut que pour ce récit
   ou cette phrase ; la pause, la reprise et la réécoute la gardent. La grande vue la nomme si ce n’est pas la principale.
   Nom inconnu : jamais une erreur, Alfred parle et un `hint` donne les noms. Les consignes d’un agent listent les noms.
+  La voix suit chaque contenu (`Show.voice`), comme ses mots : annoncé, réuni, gardé dans la base, rouvert (0.1.22 ; elle se
+  perdait à l’annonce).
+- **Une voix qui ne peut pas servir se dit** : `hint` dans la réponse (voix coupée, modèle ou enregistrement absent, dernier
+  échec), et sous le titre de la grande vue. Le journal d’Alfred note si la phrase a pris une voix de la bibliothèque.
 - **Le moteur** garde 4 voix clonées en mémoire. Changer de voix principale ne recharge pas le modèle. Une voix qui échoue
   laisse la phrase à la voix de départ. Avec un autre moteur, une voix de la bibliothèque passe par Qwen s’il est téléchargé.
 - **Jamais en réunion** : « Répondre en réunion » ne prend jamais une voix de la bibliothèque, même principale.
