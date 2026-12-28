@@ -49,6 +49,12 @@ pub struct VoiceConfig {
     pub qwen_own_reference: Option<PathBuf>,
     /// Texte exact de l'échantillon.
     pub qwen_reference_text: String,
+    /// La bibliothèque de voix (AP-169), écrite par ses seules commandes.
+    pub voices: Vec<LibraryVoice>,
+    /// La voix principale, avec Qwen ; absente : Alfred.
+    pub main_voice: Option<String>,
+    /// L’échantillon d’avant la bibliothèque y a été repris (`library::migrate`).
+    pub library_migrated: bool,
     pub partial_interval_ms: u64,
     /// Lire à voix haute la réponse de l'agent à une demande dictée.
     pub read_replies: bool,
@@ -63,6 +69,18 @@ pub struct VoiceConfig {
     /// Dictée dans la page Agent : un silence de cette durée après avoir parlé termine la dictée et envoie
     /// le message, comme un clic sur le bouton. 0 : jamais, la dictée se termine au clic.
     pub pause_send_ms: u64,
+}
+
+/// Une voix de la bibliothèque : son son est `voices/<id>.wav`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryVoice {
+    pub id: String,
+    pub name: String,
+    /// Ce que dit son enregistrement, mot pour mot.
+    pub text: String,
+    pub seconds: f32,
+    pub created_at: i64,
 }
 
 impl Default for VoiceConfig {
@@ -84,6 +102,9 @@ impl Default for VoiceConfig {
             qwen_reference: None,
             qwen_own_reference: None,
             qwen_reference_text: ALFRED_REFERENCE_TEXT.into(),
+            voices: Vec::new(),
+            main_voice: None,
+            library_migrated: false,
             partial_interval_ms: 700,
             read_replies: true,
             read_pill_typed: false,

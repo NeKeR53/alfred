@@ -4,6 +4,8 @@
 //! Lignes JSON sur l'entrée :
 //! - `{"op": "prepare", "text": "…"}` : calcule la phrase d'avance, sans la dire (aucune réponse) ;
 //! - `{"op": "say", "id": 3, "text": "…"}` : dit la phrase, calculée d'avance si elle a été préparée ;
+//! - `voice`, facultatif sur « prepare » et « say » : `{"reference": "…", "text": "…"}`, la voix de cette phrase
+//!   (AP-169). Absent : la voix du démarrage. Les voix clonées restent en mémoire, quatre au plus ;
 //! - `{"op": "stop"}` : coupe la phrase en cours, oublie celles en attente et ce qui a été préparé ;
 //! - `{"op": "route", "also": "BlackHole 2ch"}` : les phrases suivantes sont jouées aussi sur cette sortie (le micro
 //!   de réunion, AP-13), en plus de la sortie par défaut ; `"also": null` revient à la seule sortie par défaut.
@@ -29,6 +31,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::resample::Upsampler;
+use super::tts::VoiceRef;
 
 /// Premier argument ; suivent le modèle, son codec, l'enregistrement, son texte, la langue, puis `gpu` ou `cpu`.
 pub const WORKER_FLAG: &str = "--speech-worker";
@@ -38,8 +41,17 @@ const STALL: Duration = Duration::from_secs(60);
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
 enum Command {
-    Prepare { text: String },
-    Say { id: u64, text: String },
+    Prepare {
+        text: String,
+        #[serde(default)]
+        voice: Option<VoiceRef>,
+    },
+    Say {
+        id: u64,
+        text: String,
+        #[serde(default)]
+        voice: Option<VoiceRef>,
+    },
     Stop,
     Route { also: Option<String> },
 }
@@ -53,19 +65,65 @@ enum Chunk {
 /// Une phrase : son texte, et son audio au fil du calcul.
 struct Sentence {
     text: String,
+    voice: Option<VoiceRef>,
+    /// Sa voix n’a pas pu servir : pourquoi.
+    warning: Mutex<Option<String>>,
     sender: mpsc::Sender<Chunk>,
     receiver: Mutex<mpsc::Receiver<Chunk>>,
     cancelled: AtomicBool,
 }
 
 impl Sentence {
-    fn new(text: &str) -> Arc<Self> {
+    fn new(text: &str, voice: Option<VoiceRef>) -> Arc<Self> {
         let (sender, receiver) = mpsc::channel();
-        Arc::new(Self { text: text.into(), sender, receiver: Mutex::new(receiver), cancelled: AtomicBool::new(false) })
+        Arc::new(Self { text: text.into(), voice, warning: Mutex::new(None), sender, receiver: Mutex::new(receiver), cancelled: AtomicBool::new(false) })
     }
 
     fn push(&self, chunk: Chunk) {
         let _ = self.sender.send(chunk);
+    }
+}
+
+/// Les voix clonées gardées en mémoire ; au-delà, la moins récemment dite sort.
+const KEPT_VOICES: usize = 4;
+
+struct Cloned<V> {
+    kept: VecDeque<(VoiceRef, V)>,
+}
+
+impl<V> Default for Cloned<V> {
+    fn default() -> Self {
+        Self { kept: VecDeque::new() }
+    }
+}
+
+impl<V> Cloned<V> {
+    /// La voix de cette phrase : celle du démarrage, ou la sienne, clonée une fois. Une voix qui échoue laisse la
+    /// phrase à celle du démarrage, et dit pourquoi.
+    fn voice_of<'a>(&'a mut self, start: &'a V, sentence: &Sentence, clone: impl FnOnce(&VoiceRef) -> Result<V, String>) -> &'a V {
+        let Some(wanted) = &sentence.voice else { return start };
+        match self.kept.iter().position(|(known, _)| known == wanted) {
+            Some(at) => {
+                if let Some(found) = self.kept.remove(at) {
+                    self.kept.push_back(found);
+                }
+            }
+            None => match clone(wanted) {
+                Ok(voice) => {
+                    if self.kept.len() == KEPT_VOICES {
+                        self.kept.pop_front();
+                    }
+                    self.kept.push_back((wanted.clone(), voice));
+                }
+                Err(error) => {
+                    if let Ok(mut warning) = sentence.warning.lock() {
+                        *warning = Some(crate::i18n::fr(format!("voix non imitée ({error}), la voix de départ parle")));
+                    }
+                    return start;
+                }
+            },
+        }
+        self.kept.back().map_or(start, |(_, voice)| voice)
     }
 }
 
@@ -140,12 +198,18 @@ fn load(talker: &Path, codec: &Path, reference: &Path, text: &str, language: Str
         engine: qwentts_sys::Engine,
         voice: qwentts_sys::Voice,
         language: String,
+        cloned: Mutex<Cloned<qwentts_sys::Voice>>,
     }
     impl Synthesis for Qwen {
         fn speak(&self, sentence: &Sentence) -> Result<(), String> {
+            let mut cloned = self.cloned.lock().map_err(|_| crate::i18n::fr("synthèse interrompue").to_string())?;
+            let voice = cloned.voice_of(&self.voice, sentence, |wanted| {
+                let samples = super::resample::read_wav(&wanted.reference, qwentts_sys::RATE)?;
+                self.engine.clone_voice(&samples, &wanted.text)
+            });
             self.engine
                 .speak(
-                    &self.voice,
+                    voice,
                     &sentence.text,
                     &self.language,
                     |samples| {
@@ -160,9 +224,9 @@ fn load(talker: &Path, codec: &Path, reference: &Path, text: &str, language: Str
     let samples = super::resample::read_wav(reference, qwentts_sys::RATE)?;
     let engine = qwentts_sys::Engine::load(talker, codec, cpu_only)?;
     let voice = engine.clone_voice(&samples, text)?;
-    let qwen = Qwen { engine, voice, language };
+    let qwen = Qwen { engine, voice, language, cloned: Mutex::default() };
     // Préchauffage : la première génération compile le calcul de la carte graphique.
-    qwen.speak(&Sentence::new("Bonjour."))?;
+    qwen.speak(&Sentence::new("Bonjour.", None))?;
     Ok(Box::new(qwen))
 }
 
@@ -204,31 +268,36 @@ fn serve(
                 (Ok(_), Some(error)) => Err(error),
                 (said, _) => said,
             };
-            reply(match said {
+            let mut answer = match said {
                 Ok(true) => json!({ "id": id, "ok": true }),
                 Ok(false) => json!({ "id": id, "interrupted": true }),
                 Err(error) => json!({ "id": id, "error": error.replace('\n', " ") }),
-            });
+            };
+            if let Some(warning) = sentence.warning.lock().ok().and_then(|mut warning| warning.take()) {
+                answer["warning"] = json!(warning);
+            }
+            reply(answer);
         }
     });
-    let mut prepared: HashMap<String, Arc<Sentence>> = HashMap::new();
+    let mut prepared: HashMap<(String, Option<VoiceRef>), Arc<Sentence>> = HashMap::new();
     // Phrases demandées : un « stop » arrête leur calcul.
     let mut live: VecDeque<Arc<Sentence>> = VecDeque::new();
     for line in input.lines().map_while(Result::ok) {
         let Ok(command) = serde_json::from_str::<Command>(&line) else { continue };
         match command {
-            Command::Prepare { text } => {
-                let text = text.trim();
-                if !text.is_empty() && !prepared.contains_key(text) {
-                    let sentence = Sentence::new(text);
-                    prepared.insert(text.into(), Arc::clone(&sentence));
+            Command::Prepare { text, voice } => {
+                let key = (text.trim().to_string(), voice);
+                if !key.0.is_empty() && !prepared.contains_key(&key) {
+                    let sentence = Sentence::new(&key.0, key.1.clone());
+                    prepared.insert(key, Arc::clone(&sentence));
                     let _ = to_generate.send(sentence);
                 }
             }
-            Command::Say { id, text } => {
-                let text = text.trim();
-                let sentence = prepared.remove(text).unwrap_or_else(|| {
-                    let sentence = Sentence::new(text);
+            Command::Say { id, text, voice } => {
+                // Calculée d’avance, avec la même voix seulement.
+                let key = (text.trim().to_string(), voice);
+                let sentence = prepared.remove(&key).unwrap_or_else(|| {
+                    let sentence = Sentence::new(&key.0, key.1.clone());
                     let _ = to_generate.send(Arc::clone(&sentence));
                     sentence
                 });
@@ -665,6 +734,38 @@ mod tests {
             let error = qwentts_sys::Engine::load(Path::new("absent.gguf"), Path::new("absent.gguf"), cpu_only).err().unwrap();
             assert!(!error.contains("dll") && !error.contains("introuvable") && !error.contains("inattendue"), "{error}");
         }
+    }
+
+    /// AP-169 : la voix d’une phrase, clonée une fois ; quatre au plus ; un échec laisse celle du démarrage.
+    #[test]
+    fn each_sentence_takes_its_voice_and_falls_back_to_the_first_one() {
+        fn voice(name: &str) -> Option<VoiceRef> {
+            Some(VoiceRef { reference: name.into(), text: "Bonjour.".into() })
+        }
+        let mut cloned: Cloned<String> = Cloned::default();
+        let start = "départ".to_string();
+        let mut clones = 0;
+        let mut said = |wanted: Option<VoiceRef>| {
+            let sentence = Sentence::new("un", wanted);
+            let voice = cloned
+                .voice_of(&start, &sentence, |wanted| {
+                    clones += 1;
+                    let name = wanted.reference.display().to_string();
+                    if name == "cassée" { Err("illisible".into()) } else { Ok(name) }
+                })
+                .clone();
+            let warned = sentence.warning.lock().unwrap().is_some();
+            (voice, warned, clones)
+        };
+        assert_eq!(said(voice("a")), ("a".into(), false, 1));
+        assert_eq!(said(None), ("départ".into(), false, 1));
+        assert_eq!(said(voice("a")), ("a".into(), false, 1));
+        assert_eq!(said(voice("cassée")), ("départ".into(), true, 2));
+        for (name, count) in [("b", 3), ("c", 4), ("d", 5), ("e", 6)] {
+            assert_eq!(said(voice(name)), (name.into(), false, count));
+        }
+        // « a », la moins récemment dite, est sortie.
+        assert_eq!(said(voice("a")), ("a".into(), false, 7));
     }
 
     /// « stop » coupe la phrase en cours et celles en attente ; la suivante est dite.

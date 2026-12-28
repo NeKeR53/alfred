@@ -80,7 +80,10 @@ fn record(conversation: &str, phrase: String, at: i64, aloud: bool) {
 }
 
 /// Garde une phrase, déjà vérifiée, que l’utilisateur a demandé à entendre : elle se dit à la fin du tour.
-pub fn say_at_the_end(conversation: &str, phrase: String) {
+pub fn say_at_the_end(conversation: &str, phrase: String, voice: Option<&str>) {
+    if let Some(voice) = voice {
+        super::library::remember(conversation, &phrase, voice);
+    }
     record(conversation, phrase, now_ms(), true);
 }
 
@@ -349,11 +352,13 @@ pub struct Speaker {
     pub since: i64,
     /// Une réécoute : ni trace ni ligne de journal.
     pub replay: bool,
+    /// La voix demandée pour cette phrase (`library`) ; absente : la principale.
+    pub voice: Option<String>,
 }
 
 impl Default for Speaker {
     fn default() -> Self {
-        Self { agent: crate::agent_roster::ALFRED.to_string(), source: None, reply: None, written: false, shown: None, since: 0, replay: false }
+        Self { agent: crate::agent_roster::ALFRED.to_string(), source: None, reply: None, written: false, shown: None, since: 0, replay: false, voice: None }
     }
 }
 
@@ -374,6 +379,10 @@ impl Speaker {
             !conversation.is_empty() && crate::blocking::run(|| crate::pill::in_alfred_thread(state, conversation))
         });
         self.shown = alfred.then(|| speakable(&crate::pill::subject::strip(reply).0));
+        // `<say voice="…">` : la voix de cette réponse seulement (AP-169).
+        if let Some(said) = crate::pill::subject::said_voice(reply) {
+            self.voice = crate::voice::library::wanted(state, &said).id;
+        }
         self.since = since;
         self
     }
@@ -739,7 +748,9 @@ pub async fn say_in_conversation(state: &Arc<AppState>, phrase: &str, started: t
 /// n’est pas une panne.
 pub async fn say_live(state: &Arc<AppState>, phrase: &str, started: tokio::sync::oneshot::Sender<()>) -> AppResult<()> {
     SPEAKING.store(true, Ordering::Relaxed);
-    let spoken = super::speak_with_start(state, phrase, Some(started), &speaker_of(phrase)).await;
+    // Jamais une voix de la bibliothèque en réunion, même principale (AP-169).
+    let speaker = Speaker { voice: Some(super::library::USUAL.into()), ..speaker_of(phrase) };
+    let spoken = super::speak_with_start(state, phrase, Some(started), &speaker).await;
     SPEAKING.store(false, Ordering::Relaxed);
     spoken.map(|_| ())
 }

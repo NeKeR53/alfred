@@ -1,18 +1,11 @@
 /**
- * Réglages › Voix › Alfred parle : l’écouter, choisir sa voix, sa vitesse, et quand il parle. La liste des voix de
- * l’ordinateur se lit seulement quand cette voix est choisie : illisible, elle seule le dit.
+ * Réglages › Voix › Alfred parle : la bibliothèque de voix (AP-169), la vitesse de la voix de l’ordinateur, et quand il
+ * parle. La liste montre sa dernière valeur connue ; renommer, supprimer et changer la principale se voient tout de
+ * suite, puis le cœur confirme. Les voix de l’ordinateur se lisent seulement quand cette voix est la principale.
  */
-import { FileAudio, Keyboard, Mic, Monitor } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
-import {
-  Alert,
-  ChoiceDrawing,
-  ProgressBar,
-  type Setting,
-  type SettingsSection,
-  useOpenForm,
-  VoicePreview,
-} from "socle-ui";
+import { AudioLines, FileAudio, Keyboard, Mic, Monitor, Play, Plus } from "lucide-react";
+import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
+import { Alert, ProgressBar, type Setting, type SettingsSection, useOpenForm, VoicePreview } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { formatSize } from "../../lib/formatSize";
@@ -23,10 +16,20 @@ import type { RubricView } from "../../shell/types";
 import { setProvider } from "../aiModels/api";
 import { useWorks } from "../aiModels/works";
 import { openSettings } from "../settings/open";
-import { listSystemVoices, type SystemVoice, type VoiceConfig } from "./api";
-import { pathSetting } from "./PathField";
+import { listSystemVoices, type SystemVoice } from "./api";
+import {
+  chooseMainVoice,
+  type LibraryVoice,
+  listVoices,
+  previewVoice,
+  removeVoice,
+  renameVoice,
+  type VoiceList,
+} from "./library";
 import { useVoiceRubric } from "./rubric";
 import { useVoice } from "./store";
+
+const AddVoice = lazy(() => import("./AddVoice"));
 
 /** Valeur de la liste pour la voix par défaut du système : un `Select` de Socle n’a pas d’option vide. */
 const SYSTEM_DEFAULT = "__system";
@@ -34,14 +37,8 @@ const SYSTEM_DEFAULT = "__system";
 const RATE = { min: 120, max: 220, step: 5, own: 165 };
 /** Durée de la phrase d’essai à la vitesse 160 : l’onde se remplit pendant ce temps. */
 const SAMPLE_MS = 3100;
-
-type Voice = "alfred" | "computer" | "own" | "kokoro";
-
-function voiceOf(config: VoiceConfig): Voice {
-  if (config.ttsBackend === "system") return "computer";
-  if (config.ttsBackend === "kokoro") return "kokoro";
-  return config.qwenReference ? "own" : "alfred";
-}
+/** Les voix qui ne sont pas dans la bibliothèque. */
+const BUILT_IN = ["alfred", "computer", "kokoro"];
 
 /** Les voix de l’ordinateur, lues quand elles servent. */
 function useSystemVoices(needed: boolean) {
@@ -60,21 +57,53 @@ function useSystemVoices(needed: boolean) {
   return { voices, error };
 }
 
+/** La bibliothèque : la dernière valeur connue, puis la réponse du cœur. */
+function useLibrary() {
+  const [list, setList] = useLastKnown<VoiceList | undefined>("reglages/voix-bibliotheque", undefined);
+  const [error, setError] = useState<string>();
+  const read = () =>
+    listVoices()
+      .then((next) => {
+        setList(next);
+        setError(undefined);
+      })
+      .catch((failure: unknown) => setError(errorMessage(failure)));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: lue à l’ouverture ; chaque commande rend la suite.
+  useEffect(() => {
+    void read();
+  }, []);
+  /** `next` se voit tout de suite ; un refus remet la liste d’avant et le dit. */
+  const change = async (next: VoiceList, send: () => Promise<VoiceList>, failed: string) => {
+    const before = list;
+    setList(next);
+    try {
+      setList(await send());
+    } catch (failure) {
+      setList(before);
+      notify({ title: failed, description: errorMessage(failure), tone: "error", dedupeKey: "voix:bibliotheque" });
+    }
+  };
+  return { list, setList, error, read, change };
+}
+
 export function useSpeaksTab(): RubricView {
-  const { config, status, enabled, save, saveOrReport, view } = useVoiceRubric();
+  const { config, status, enabled, save, load, view } = useVoiceRubric();
   const speaking = useVoice((state) => state.speaking);
   const [isPending, setPending] = useState(false);
-  /** « Une voix à vous » choisie avant d’avoir donné son enregistrement : rien ne change encore. */
-  const [isRecordingAwaited, setRecordingAwaited] = useState(false);
+  /** Le panneau ouvert : la voix refaite, ou une nouvelle. */
+  const [adding, setAdding] = useState<{ id?: string; name: string }>();
+  const library = useLibrary();
   const works = useWorks();
   const openForm = useOpenForm();
   const t = useT();
   const v = t.voice;
+  const l = v.library;
 
   const isOnline = status?.service?.speech ?? false;
-  const current = config ? voiceOf(config) : undefined;
-  const shown: Voice | null = isRecordingAwaited ? "own" : isOnline ? null : (current ?? null);
-  const systemVoices = useSystemVoices(shown === "computer");
+  const list = library.list;
+  const main = isOnline ? null : (list?.main ?? null);
+  const isCloned = main !== null && !BUILT_IN.includes(main);
+  const systemVoices = useSystemVoices(main === "computer");
 
   if (!config)
     return view([
@@ -83,38 +112,59 @@ export function useSpeaksTab(): RubricView {
       { id: "aloud", title: v.aloud, isLoading: true },
     ]);
 
+  const sample = isCloned ? l.sample : v.sample;
   const play = (on: boolean) => {
     const voice = useVoice.getState();
     if (!on) return void voice.stopReading();
     setPending(true);
-    void voice.read(v.sample).finally(() => setPending(false));
+    void voice.read(sample).finally(() => setPending(false));
   };
 
-  const chooseVoice = async (id: string) => {
+  const listen = async (id: string) => {
+    if (speaking) await useVoice.getState().stopReading();
+    await previewVoice(id, BUILT_IN.includes(id) ? v.sample : l.sample).catch((error) =>
+      notify({ title: v.errors.reading, description: errorMessage(error), tone: "error", dedupeKey: "voix:ecoute" }),
+    );
+  };
+
+  const chooseMain = async (id: string) => {
+    if (!list) return;
     if (speaking) void useVoice.getState().stopReading();
-    if (id === "own" && !config.qwenReference && !config.qwenOwnReference) return setRecordingAwaited(true);
-    setRecordingAwaited(false);
-    // Choisir une voix d’ici reprend ce travail sur cet ordinateur.
-    if (isOnline) await setProvider({ capability: "speech", mode: "local" });
-    // L’enregistrement de l’utilisateur reste connu : il se reprend en un clic.
-    const own = config.qwenReference ?? config.qwenOwnReference ?? null;
-    if (id === "computer") return save({ ttsBackend: "system" });
-    if (id === "kokoro") return save({ ttsBackend: "kokoro" });
-    return save({ ttsBackend: "qwen", qwenReference: id === "own" ? own : null, qwenOwnReference: own });
+    await library.change(
+      { ...list, main: id },
+      async () => {
+        // Choisir une voix d’ici reprend ce travail sur cet ordinateur.
+        if (isOnline) await setProvider({ capability: "speech", mode: "local" });
+        return chooseMainVoice(id);
+      },
+      v.notSaved,
+    );
+    // Le moteur et la configuration ont pu changer : on les relit avant tout autre enregistrement.
+    await load();
   };
 
-  /** Un premier enregistrement attend son texte : celui de la voix d’Alfred ne le décrit pas. */
-  const chooseRecording = async (path: string) => {
-    const reference = path || null;
-    const known = config.qwenReference ?? config.qwenOwnReference;
-    if (reference && isOnline) await setProvider({ capability: "speech", mode: "local" });
-    await saveOrReport({
-      ttsBackend: "qwen",
-      qwenReference: reference,
-      qwenOwnReference: reference,
-      ...(known ? {} : { qwenReferenceText: "" }),
+  const rename = async (voice: LibraryVoice) => {
+    const values = await openForm({
+      title: l.rename,
+      submitLabel: v.path.save,
+      initialValues: { name: voice.name },
+      fields: [{ name: "name", label: l.name, autoComplete: "off" }],
     });
-    setRecordingAwaited(false);
+    const name = String(values?.name ?? "").trim();
+    if (!values || !list || !name || name === voice.name) return;
+    const voices = list.voices.map((one) => (one.id === voice.id ? { ...one, name } : one));
+    await library.change({ ...list, voices }, () => renameVoice(voice.id, name), l.notChanged);
+  };
+
+  const remove = async (voice: LibraryVoice) => {
+    if (!list) return;
+    const next = {
+      ...list,
+      voices: list.voices.filter((one) => one.id !== voice.id),
+      main: list.main === voice.id ? "alfred" : list.main,
+    };
+    await library.change(next, () => removeVoice(voice.id), l.notChanged);
+    await load();
   };
 
   // Les voix de la langue de la dictée d’abord ; la voix choisie reste proposée même absente de la liste.
@@ -130,7 +180,7 @@ export function useSpeaksTab(): RubricView {
   const speed = config.rate || RATE.own;
 
   const details: Setting[] =
-    shown === "computer"
+    main === "computer"
       ? [
           {
             id: "voice",
@@ -164,38 +214,13 @@ export function useSpeaksTab(): RubricView {
             onChange: (rate) => save({ rate }),
           },
         ]
-      : shown === "own"
-        ? [
-            pathSetting({
-              id: "reference",
-              label: v.cloneVoice,
-              description: v.cloneVoiceDescription,
-              value: config.qwenReference ?? config.qwenOwnReference ?? "",
-              openForm,
-              onCommit: chooseRecording,
-            }),
-            ...(config.qwenReference
-              ? [
-                  {
-                    id: "reference-text",
-                    type: "text" as const,
-                    label: v.referenceText,
-                    placeholder: v.referenceTextDescription,
-                    value: config.qwenReferenceText,
-                    width: "lg" as const,
-                    isRequired: true,
-                    onChange: (text: string) => save({ qwenReferenceText: text.trim() }),
-                  },
-                ]
-              : []),
-          ]
-        : [];
+      : [];
 
-  // La voix d’Alfred, et une voix à soi, demandent son modèle.
+  // La voix d’Alfred, et celles de la bibliothèque, demandent son modèle.
   const speech = works.local("speech");
   const download = speech?.downloading;
   const model = speech?.options.find((option) => option.id === "qwen");
-  const isMissing = (shown === "alfred" || shown === "own") && status !== undefined && !status.qwenInstalled;
+  const isMissing = (main === "alfred" || isCloned) && status !== undefined && !status.qwenInstalled;
   const notice =
     download && !isOnline ? (
       <ProgressBar
@@ -208,7 +233,7 @@ export function useSpeaksTab(): RubricView {
             : undefined
         }
       />
-    ) : isOnline && !isRecordingAwaited ? (
+    ) : isOnline ? (
       <Alert tone="info" action={{ label: v.openModels, onPress: () => openSettings("modeles:autres") }}>
         {v.online}
       </Alert>
@@ -229,25 +254,100 @@ export function useSpeaksTab(): RubricView {
       >
         {speech?.error ? t.aiModels.downloadFailed(speech.error.message) : v.qwenMissing}
       </Alert>
-    ) : status?.speakError && !isRecordingAwaited ? (
+    ) : status?.speakError ? (
       <Alert tone="warning">{status.speakError}</Alert>
     ) : undefined;
 
-  const tile = (id: Voice, icon: ReactNode, description?: string) => ({
-    id,
-    label: v.voices[id].label,
-    description: description ?? v.voices[id].description,
-    visual: <ChoiceDrawing type="icon" icon={icon} />,
+  const row = (
+    id: string,
+    label: string,
+    shown: { description: string; icon: ReactNode },
+    voice?: LibraryVoice,
+  ): Setting => ({
+    id: `voice-${id}`,
+    type: "item",
+    label,
+    status: id === main ? { text: l.main } : undefined,
+    actions: [
+      {
+        id: "listen",
+        label: l.listenTo(label),
+        icon: <Play size={16} aria-hidden="true" />,
+        isDisabled: !enabled,
+        onPress: () => listen(id),
+      },
+      { id: "main", label: l.makeMain, isHidden: id === main, onPress: () => chooseMain(id) },
+      ...(voice
+        ? [
+            { id: "rename", label: l.rename, onPress: () => rename(voice) },
+            { id: "redo", label: l.redo, onPress: () => setAdding({ id: voice.id, name: voice.name }) },
+            {
+              id: "remove",
+              label: l.remove,
+              danger: true,
+              confirm: { title: l.removeTitle(voice.name), message: l.removeMessage, confirmLabel: l.remove },
+              onPress: () => remove(voice),
+            },
+          ]
+        : []),
+    ],
+    ...shown,
   });
+  const rows: Setting[] = list
+    ? [
+        row("alfred", v.voices.alfred.label, { description: v.voices.alfred.description, icon: <AlfredIcon /> }),
+        ...list.voices.map((voice) =>
+          row(
+            voice.id,
+            voice.name,
+            { description: l.seconds(Math.round(voice.seconds)), icon: <AudioLines aria-hidden="true" /> },
+            voice,
+          ),
+        ),
+        row("computer", v.voices.computer.label, {
+          description: spokenBy ?? v.voices.computer.description,
+          icon: <Monitor aria-hidden="true" />,
+        }),
+        // Kokoro s’installe à la main : sa ligne vient avec lui.
+        ...(list.kokoro || list.main === "kokoro"
+          ? [
+              row("kokoro", v.voices.kokoro.label, {
+                description: v.voices.kokoro.description,
+                icon: <FileAudio aria-hidden="true" />,
+              }),
+            ]
+          : []),
+      ]
+    : [];
+
+  const panel = adding && (
+    <Suspense fallback={null}>
+      <AddVoice
+        id={adding.id}
+        initialName={adding.name}
+        onClose={() => setAdding(undefined)}
+        onDone={(next) => {
+          library.setList(next);
+          setAdding(undefined);
+          void load();
+        }}
+      />
+    </Suspense>
+  );
+  const failure = library.error && (
+    <Alert tone="danger" title={l.notRead} action={{ label: t.common.retry, onPress: () => void library.read() }}>
+      {library.error}
+    </Alert>
+  );
 
   const sections: SettingsSection[] = [
     {
       id: "listen",
       content: (
         <VoicePreview
-          text={v.quoted(v.sample)}
-          voice={shown ?? "online"}
-          durationMs={shown === "computer" ? (SAMPLE_MS * 160) / speed : SAMPLE_MS}
+          text={v.quoted(sample)}
+          voice={main ?? "online"}
+          durationMs={main === "computer" ? (SAMPLE_MS * 160) / speed : SAMPLE_MS}
           isPlaying={speaking}
           isPending={isPending && !speaking}
           isDisabled={!enabled}
@@ -257,26 +357,27 @@ export function useSpeaksTab(): RubricView {
     },
     {
       id: "voice",
-      settings: [
+      title: l.title,
+      isLoading: !list && !library.error,
+      actions: [
         {
-          id: "speaker",
-          type: "choice",
-          label: v.name,
-          hideLabel: true,
-          display: "tiles",
-          value: shown,
-          options: [
-            tile("alfred", <AlfredIcon />),
-            tile("computer", <Monitor />, spokenBy),
-            tile("own", <Mic />),
-            // Kokoro s’installe à la main : sa tuile vient avec lui.
-            ...(current === "kokoro" || config.kokoroModel ? [tile("kokoro", <FileAudio />)] : []),
-          ],
-          onChange: chooseVoice,
+          id: "add-voice",
+          label: l.addVoice,
+          icon: <Plus size={16} aria-hidden="true" />,
+          primary: true,
+          isDisabled: !list,
+          onPress: () => setAdding({ name: list?.voices.some((voice) => voice.name === l.mine) ? "" : l.mine }),
         },
-        ...details,
       ],
-      content: notice,
+      settings: [...rows, ...details],
+      content:
+        notice || failure || panel ? (
+          <>
+            {failure}
+            {notice}
+            {panel}
+          </>
+        ) : undefined,
     },
     {
       id: "aloud",

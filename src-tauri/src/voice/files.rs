@@ -186,7 +186,7 @@ async fn read_out(
 }
 
 /// Transcrit `input` pour `holder`. L'absence de modèle se dit tout de suite, sans lire le fichier.
-async fn transcribe(state: &Arc<AppState>, input: PathBuf, holder: &str, file: &str) -> AppResult<Value> {
+pub(super) async fn transcribe(state: &Arc<AppState>, input: PathBuf, holder: &str, file: &str) -> AppResult<Value> {
     static TURN: Mutex<()> = Mutex::const_new(());
     if !input.is_file() {
         return Err(AppError::new(format!("Fichier introuvable : {}.", input.display())));

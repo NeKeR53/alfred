@@ -10,6 +10,7 @@
  */
 import { useEffect, useState } from "react";
 import { PreviewOverlay, type PreviewSheet } from "socle-ui";
+import { messages } from "../../i18n";
 import { loadConversationImage } from "../agent/lib/chatImages";
 import { useLoadedImages } from "../agent/transcript/LoadedImage";
 import { useMeetingSheets } from "../meetings/bigMeeting";
@@ -112,9 +113,16 @@ export function OverlayWindow() {
     return { ...sheet, ...(caption ? { caption } : {}), image: { alt: label, ...image } };
   });
   const { tale } = preview;
+  // Un récit dit avec une autre voix que la principale la nomme, sous le titre de ce qui est devant (AP-169).
+  const told = tale?.voice ? messages().voice.library.with(tale.voice) : undefined;
+  const named = told
+    ? sheets.map((sheet) =>
+        sheet.id === preview.item ? { ...sheet, caption: [sheet.caption, told].filter(Boolean).join(" · ") } : sheet,
+      )
+    : sheets;
   return (
     <PreviewOverlay
-      sheets={sheets}
+      sheets={named}
       frontId={preview.item}
       arrangement={arrangement}
       {...(tale

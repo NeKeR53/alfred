@@ -39,6 +39,8 @@ pub struct Told<'a> {
     pub body: Option<&'a str>,
     /// Phrase à dire, déjà vérifiée (`reply::check`) : l’utilisateur a demandé à l’entendre. Sans elle, rien ne se dit.
     pub say: Option<&'a str>,
+    /// La voix de la bibliothèque qui le dit (AP-169).
+    pub voice: Option<&'a str>,
     /// Automatisation ou conversation du passage : elle a donné sa nouvelle, l’alerte de fin ne la redit pas.
     pub run: Option<&'a str>,
     /// Une panne : montrée comme une erreur, jamais dite (AP-63).
@@ -252,7 +254,7 @@ pub fn show(state: &AppState, conversation: &str, agent: &str, passage: Option<&
 
 /// Alfred le montre et s’en souvient ; il le dit seulement avec `say`. Rend le contenu annoncé, s’il y en a un.
 pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
-    let Told { agent, title, body, say, run, failed, open, bell, show } = told_by;
+    let Told { agent, title, body, say, voice, run, failed, open, bell, show } = told_by;
     if let Some(run) = run {
         told().insert(run.to_string());
     }
@@ -278,7 +280,7 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
     let aloud = say.filter(|_| !failed).map(|say| named(name.as_deref(), say));
     let speak = || {
         if let Some(phrase) = aloud {
-            say_later(state.clone(), phrase, reply::Speaker { agent: agent.to_string(), source, ..Default::default() });
+            say_later(state.clone(), phrase, reply::Speaker { agent: agent.to_string(), source, voice: voice.map(str::to_string), ..Default::default() });
         }
     };
     let Some(question) = question else {

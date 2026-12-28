@@ -2061,5 +2061,15 @@
   "Repreneur « {heir} » inconnu ou illisible : `alfred agents` les liste.": "Successore «{heir}» sconosciuto o illeggibile: `alfred agents` li elenca.",
   "Rien à restaurer pour « {id} » : la corbeille garde un agent {KEPT_DAYS} jours.": "Niente da ripristinare per «{id}»: il cestino conserva un agente {KEPT_DAYS} giorni.",
   "Ses notes entrent dans la mémoire": "Le sue note entrano nella memoria",
-  "Ses notes n’entrent plus dans la mémoire": "Le sue note non entrano più nella memoria"
+  "Ses notes n’entrent plus dans la mémoire": "Le sue note non entrano più nella memoria",
+  "Cet enregistrement est trop court : parlez au moins 5 secondes.": "Questa registrazione è troppo corta: parli per almeno 5 secondi.",
+  "Cet enregistrement n’existe plus : recommencez.": "Questa registrazione non esiste più: ricominci.",
+  "Cette voix n’est plus dans la bibliothèque.": "Questa voce non è più nella libreria.",
+  "Commande de voix inconnue : {other}.": "Comando vocale sconosciuto: {other}.",
+  "Écrivez ce que dit l’enregistrement, mot pour mot.": "Scriva quello che dice la registrazione, parola per parola.",
+  "La voix n’a pas été écrite : {error}.": "La voce non è stata scritta: {error}.",
+  "les Réglages de la voix": "le impostazioni della voce",
+  "Ma voix": "La mia voce",
+  "Une réunion ou une conversation écoute déjà : enregistrez votre voix après.": "Una riunione o una conversazione sta già ascoltando: registri la sua voce dopo.",
+  "voix non imitée ({error}), la voix de départ parle": "voce non imitata ({error}), parla la voce di partenza"
 }

@@ -2061,5 +2061,15 @@
   "Repreneur « {heir} » inconnu ou illisible : `alfred agents` les liste.": "Unknown or unreadable heir “{heir}”: `alfred agents` lists them.",
   "Rien à restaurer pour « {id} » : la corbeille garde un agent {KEPT_DAYS} jours.": "Nothing to restore for “{id}”: the trash keeps an agent for {KEPT_DAYS} days.",
   "Ses notes entrent dans la mémoire": "Its notes go into memory",
-  "Ses notes n’entrent plus dans la mémoire": "Its notes no longer go into memory"
+  "Ses notes n’entrent plus dans la mémoire": "Its notes no longer go into memory",
+  "Cet enregistrement est trop court : parlez au moins 5 secondes.": "This recording is too short: speak for at least 5 seconds.",
+  "Cet enregistrement n’existe plus : recommencez.": "This recording no longer exists: start again.",
+  "Cette voix n’est plus dans la bibliothèque.": "This voice is no longer in the library.",
+  "Commande de voix inconnue : {other}.": "Unknown voice command: {other}.",
+  "Écrivez ce que dit l’enregistrement, mot pour mot.": "Write what the recording says, word for word.",
+  "La voix n’a pas été écrite : {error}.": "The voice was not written: {error}.",
+  "les Réglages de la voix": "the voice settings",
+  "Ma voix": "My voice",
+  "Une réunion ou une conversation écoute déjà : enregistrez votre voix après.": "A meeting or a conversation is already listening: record your voice afterwards.",
+  "voix non imitée ({error}), la voix de départ parle": "voice not cloned ({error}), the starting voice speaks"
 }

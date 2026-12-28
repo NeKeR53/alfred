@@ -108,6 +108,7 @@ fn announced(conversation: &str, agent: &str, title: &str, items: Vec<Item>, tog
         sheet: None,
         done: None,
         approval: None,
+        voice: None,
         automation: None,
         passage: None,
         plan: None,

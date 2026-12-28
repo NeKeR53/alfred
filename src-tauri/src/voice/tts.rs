@@ -14,6 +14,26 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::{broadcast, mpsc};
 
+/// Une voix à imiter : son enregistrement et ce qu’il dit (AP-169).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct VoiceRef {
+    pub reference: PathBuf,
+    pub text: String,
+}
+
+/// La voix d’une phrase.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum Voicing {
+    /// Celle des réglages, celle du démarrage pour Qwen.
+    #[default]
+    Usual,
+    Alfred,
+    Computer,
+    Kokoro,
+    /// Une voix de la bibliothèque.
+    Clone(VoiceRef),
+}
+
 /// Un backend de synthèse : `say` en local, ou plus tard une API.
 pub trait Speaker: Send + Sync {
     /// Prononce `text` ; le futur se termine quand la phrase est dite. Lâcher le futur
@@ -23,6 +43,15 @@ pub trait Speaker: Send + Sync {
     /// Phrase qui sera dite ensuite : un moteur lent la calcule d'avance, pendant que la
     /// précédente est dite. Sans effet par défaut.
     fn prepare(&self, _text: &str) {}
+
+    /// Comme [`Self::speak`], avec la voix de cette phrase ; une synthèse qui n’en a qu’une l’ignore.
+    fn speak_as(&self, text: String, _voicing: &Voicing) -> BoxFuture<'static, Result<(), VoiceError>> {
+        self.speak(text)
+    }
+
+    fn prepare_as(&self, text: &str, _voicing: &Voicing) {
+        self.prepare(text);
+    }
 
     /// Joue aussi les phrases suivantes sur cette sortie (le micro de réunion, AP-13) ; `None` : la seule sortie par
     /// défaut. Rend `false` si la voix ne sait pas choisir sa sortie (seule la voix d'Alfred, Qwen, le sait).
@@ -290,8 +319,8 @@ pub struct QwenSpeaker {
 
 enum QwenCommand {
     Route(Option<String>),
-    Prepare(String),
-    Say(String, tokio::sync::oneshot::Sender<Result<(), VoiceError>>),
+    Prepare(String, Option<VoiceRef>),
+    Say(String, Option<VoiceRef>, tokio::sync::oneshot::Sender<Result<(), VoiceError>>),
     Stop,
 }
 
@@ -320,7 +349,31 @@ impl QwenSpeaker {
 
     /// Lance le processus et le chargement du modèle sans rien dire.
     pub fn warm_up(&self) {
-        let _ = self.commands.send(QwenCommand::Prepare(String::new()));
+        let _ = self.commands.send(QwenCommand::Prepare(String::new(), None));
+    }
+
+    fn say(&self, text: String, voice: Option<VoiceRef>) -> BoxFuture<'static, Result<(), VoiceError>> {
+        let commands = self.commands.clone();
+        Box::pin(async move {
+            let (done, result) = tokio::sync::oneshot::channel();
+            commands
+                .send(QwenCommand::Say(text, voice, done))
+                .map_err(|_| VoiceError::Closed)?;
+            let mut guard = StopOnDrop {
+                commands,
+                armed: true,
+            };
+            let outcome = result.await.unwrap_or(Err(VoiceError::Closed));
+            guard.armed = false;
+            outcome
+        })
+    }
+}
+
+fn cloned(voicing: &Voicing) -> Option<VoiceRef> {
+    match voicing {
+        Voicing::Clone(voice) => Some(voice.clone()),
+        _ => None,
     }
 }
 
@@ -340,24 +393,19 @@ impl Drop for StopOnDrop {
 
 impl Speaker for QwenSpeaker {
     fn speak(&self, text: String) -> BoxFuture<'static, Result<(), VoiceError>> {
-        let commands = self.commands.clone();
-        Box::pin(async move {
-            let (done, result) = tokio::sync::oneshot::channel();
-            commands
-                .send(QwenCommand::Say(text, done))
-                .map_err(|_| VoiceError::Closed)?;
-            let mut guard = StopOnDrop {
-                commands,
-                armed: true,
-            };
-            let outcome = result.await.unwrap_or(Err(VoiceError::Closed));
-            guard.armed = false;
-            outcome
-        })
+        self.say(text, None)
     }
 
     fn prepare(&self, text: &str) {
-        let _ = self.commands.send(QwenCommand::Prepare(text.to_string()));
+        let _ = self.commands.send(QwenCommand::Prepare(text.to_string(), None));
+    }
+
+    fn speak_as(&self, text: String, voicing: &Voicing) -> BoxFuture<'static, Result<(), VoiceError>> {
+        self.say(text, cloned(voicing))
+    }
+
+    fn prepare_as(&self, text: &str, voicing: &Voicing) {
+        let _ = self.commands.send(QwenCommand::Prepare(text.to_string(), cloned(voicing)));
     }
 
     fn route(&self, also: Option<&str>) -> bool {
@@ -433,6 +481,10 @@ impl QwenProcess {
                 let Some(id) = message.get("id").and_then(|id| id.as_u64()) else {
                     continue;
                 };
+                // Une voix de la bibliothèque qui n’a pas pu servir : la phrase est dite, la raison se garde.
+                if let Some(warning) = message.get("warning").and_then(|w| w.as_str()) {
+                    log::warn!("{}", qwen_message(warning));
+                }
                 let result = match message.get("error").and_then(|e| e.as_str()) {
                     Some(error) => Err(VoiceError::Speech(qwen_message(error))),
                     None => Ok(()),
@@ -482,8 +534,8 @@ async fn run_qwen(settings: QwenSettings, mut commands: mpsc::UnboundedReceiver<
                 }
                 (serde_json::json!({ "op": "route", "also": route }), None)
             }
-            QwenCommand::Prepare(text) => {
-                (serde_json::json!({ "op": "prepare", "text": text }), None)
+            QwenCommand::Prepare(text, voice) => {
+                (serde_json::json!({ "op": "prepare", "text": text, "voice": voice }), None)
             }
             QwenCommand::Stop => {
                 if process.is_none() {
@@ -491,10 +543,10 @@ async fn run_qwen(settings: QwenSettings, mut commands: mpsc::UnboundedReceiver<
                 }
                 (serde_json::json!({ "op": "stop" }), None)
             }
-            QwenCommand::Say(text, done) => {
+            QwenCommand::Say(text, voice, done) => {
                 next_id += 1;
                 (
-                    serde_json::json!({ "op": "say", "id": next_id, "text": text }),
+                    serde_json::json!({ "op": "say", "id": next_id, "text": text, "voice": voice }),
                     Some((next_id, done)),
                 )
             }
@@ -563,7 +615,7 @@ async fn run_qwen(settings: QwenSettings, mut commands: mpsc::UnboundedReceiver<
 }
 
 enum SpeechCommand {
-    Delta(String),
+    Delta(String, Voicing),
     Finish,
     Stop,
 }
@@ -583,8 +635,8 @@ impl SpeechQueue {
         Self { commands }
     }
 
-    pub fn delta(&self, text: &str) {
-        let _ = self.commands.send(SpeechCommand::Delta(text.to_string()));
+    pub fn delta(&self, text: &str, voicing: Voicing) {
+        let _ = self.commands.send(SpeechCommand::Delta(text.to_string(), voicing));
     }
 
     pub fn finish(&self) {
@@ -607,7 +659,9 @@ async fn run(
         let _ = events.send(event);
     };
     let mut splitter = SentenceSplitter::new();
-    let mut pending: VecDeque<String> = VecDeque::new();
+    let mut pending: VecDeque<(String, Voicing)> = VecDeque::new();
+    // La voix du dernier fragment : le reste du texte la garde.
+    let mut voice = Voicing::Usual;
     let mut current: Option<BoxFuture<'static, Result<(), VoiceError>>> = None;
     // Un discours est en cours depuis SpeechStarted, jusqu'à SpeechFinished.
     let mut speaking = false;
@@ -615,7 +669,7 @@ async fn run(
     let mut finished = false;
     loop {
         if current.is_none() {
-            if let Some(sentence) = pending.pop_front() {
+            if let Some((sentence, voicing)) = pending.pop_front() {
                 if !speaking {
                     speaking = true;
                     emit(VoiceEvent::SpeechStarted);
@@ -624,7 +678,7 @@ async fn run(
                 emit(VoiceEvent::Utterance {
                     text: sentence.clone(),
                 });
-                current = Some(speaker.speak(sentence));
+                current = Some(speaker.speak_as(sentence, &voicing));
             } else if speaking && finished {
                 speaking = false;
                 finished = false;
@@ -643,20 +697,21 @@ async fn run(
             command = commands.recv() => match command {
                 // Moteur lâché : `current` part avec la tâche, et `say` avec lui.
                 None => return,
-                Some(SpeechCommand::Delta(text)) => {
+                Some(SpeechCommand::Delta(text, voicing)) => {
                     finished = false;
+                    voice = voicing;
                     let sentences = splitter.push(&text);
                     for sentence in &sentences {
-                        speaker.prepare(sentence);
+                        speaker.prepare_as(sentence, &voice);
                     }
-                    pending.extend(sentences);
+                    pending.extend(sentences.into_iter().map(|sentence| (sentence, voice.clone())));
                 }
                 Some(SpeechCommand::Finish) => {
                     let rest = splitter.finish();
                     if let Some(sentence) = &rest {
-                        speaker.prepare(sentence);
+                        speaker.prepare_as(sentence, &voice);
                     }
-                    pending.extend(rest);
+                    pending.extend(rest.map(|sentence| (sentence, voice.clone())));
                     finished = true;
                 }
                 Some(SpeechCommand::Stop) => {
@@ -745,6 +800,12 @@ pub(crate) mod tests {
         }
     }
 
+    impl SpeechQueue {
+        fn say(&self, text: &str) {
+            self.delta(text, Voicing::Usual);
+        }
+    }
+
     fn drain(rx: &mut broadcast::Receiver<VoiceEvent>) -> Vec<VoiceEvent> {
         std::iter::from_fn(|| rx.try_recv().ok()).collect()
     }
@@ -762,14 +823,14 @@ pub(crate) mod tests {
         let speaker = Arc::new(FakeSpeaker::new(ms(10)));
         let (events, mut rx) = broadcast::channel(64);
         let queue = SpeechQueue::spawn(speaker.clone(), events);
-        queue.delta("Première phrase. Seconde ");
+        queue.say("Première phrase. Seconde ");
         tokio::time::sleep(ms(1)).await;
         // La seconde n'est pas encore lancée : son texte n'est pas encore annoncé.
         assert_eq!(
             drain(&mut rx),
             vec![VoiceEvent::SpeechStarted, utterance("Première phrase.")]
         );
-        queue.delta("phrase.");
+        queue.say("phrase.");
         queue.finish();
         tokio::time::sleep(ms(1_000)).await;
         assert_eq!(
@@ -789,8 +850,8 @@ pub(crate) mod tests {
         let (events, mut rx) = broadcast::channel(64);
         let queue = SpeechQueue::spawn(speaker.clone(), events);
 
-        queue.delta("Bonjour ");
-        queue.delta("à toi. Je");
+        queue.say("Bonjour ");
+        queue.say("à toi. Je");
         tokio::time::sleep(ms(5)).await;
         // La première phrase part avant la fin du flux.
         assert_eq!(
@@ -802,7 +863,7 @@ pub(crate) mod tests {
             vec![VoiceEvent::SpeechStarted, utterance("Bonjour à toi.")]
         );
 
-        queue.delta(" regarde tes mails");
+        queue.say(" regarde tes mails");
         queue.finish();
         tokio::time::sleep(ms(1_000)).await;
         assert_eq!(
@@ -828,14 +889,14 @@ pub(crate) mod tests {
         let speaker = Arc::new(FakeSpeaker::new(ms(1)));
         let (events, mut rx) = broadcast::channel(64);
         let queue = SpeechQueue::spawn(speaker.clone(), events);
-        queue.delta("Une phrase. ");
+        queue.say("Une phrase. ");
         tokio::time::sleep(ms(500)).await;
         // Phrase dite, mais le flux continue : le discours n'est pas fini.
         assert_eq!(
             drain(&mut rx),
             vec![VoiceEvent::SpeechStarted, utterance("Une phrase.")]
         );
-        queue.delta("Une autre.");
+        queue.say("Une autre.");
         queue.finish();
         tokio::time::sleep(ms(500)).await;
         assert_eq!(
@@ -853,7 +914,7 @@ pub(crate) mod tests {
         let speaker = Arc::new(FakeSpeaker::new(ms(50)));
         let (events, mut rx) = broadcast::channel(64);
         let queue = SpeechQueue::spawn(speaker.clone(), events);
-        queue.delta("Première phrase assez longue. Deuxième phrase. Troisième");
+        queue.say("Première phrase assez longue. Deuxième phrase. Troisième");
         tokio::time::sleep(ms(200)).await;
         queue.stop();
         tokio::time::sleep(ms(1)).await;
@@ -879,7 +940,7 @@ pub(crate) mod tests {
         assert!(drain(&mut rx).is_empty());
 
         // Un nouveau discours repart normalement après le barge-in.
-        queue.delta("Nouveau départ.");
+        queue.say("Nouveau départ.");
         queue.finish();
         tokio::time::sleep(ms(5_000)).await;
         assert_eq!(
@@ -1048,7 +1109,7 @@ done
         let speaker = Arc::new(FakeSpeaker::new(ms(100)));
         let (events, _rx) = broadcast::channel(64);
         let queue = SpeechQueue::spawn(speaker.clone(), events);
-        queue.delta("Une phrase qui ne finira pas. ");
+        queue.say("Une phrase qui ne finira pas. ");
         tokio::time::sleep(ms(10)).await;
         drop(queue);
         tokio::time::sleep(ms(10)).await;

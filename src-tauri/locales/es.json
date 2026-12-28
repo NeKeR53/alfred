@@ -2061,5 +2061,15 @@
   "Repreneur « {heir} » inconnu ou illisible : `alfred agents` les liste.": "Sucesor «{heir}» desconocido o ilegible: `alfred agents` los enumera.",
   "Rien à restaurer pour « {id} » : la corbeille garde un agent {KEPT_DAYS} jours.": "Nada que restaurar para «{id}»: la papelera guarda un agente {KEPT_DAYS} días.",
   "Ses notes entrent dans la mémoire": "Sus notas entran en la memoria",
-  "Ses notes n’entrent plus dans la mémoire": "Sus notas ya no entran en la memoria"
+  "Ses notes n’entrent plus dans la mémoire": "Sus notas ya no entran en la memoria",
+  "Cet enregistrement est trop court : parlez au moins 5 secondes.": "Esta grabación es demasiado corta: hable al menos 5 segundos.",
+  "Cet enregistrement n’existe plus : recommencez.": "Esta grabación ya no existe: vuelva a empezar.",
+  "Cette voix n’est plus dans la bibliothèque.": "Esta voz ya no está en la biblioteca.",
+  "Commande de voix inconnue : {other}.": "Orden de voz desconocida: {other}.",
+  "Écrivez ce que dit l’enregistrement, mot pour mot.": "Escriba lo que dice la grabación, palabra por palabra.",
+  "La voix n’a pas été écrite : {error}.": "No se ha escrito la voz: {error}.",
+  "les Réglages de la voix": "los ajustes de voz",
+  "Ma voix": "Mi voz",
+  "Une réunion ou une conversation écoute déjà : enregistrez votre voix après.": "Una reunión o una conversación ya está escuchando: grabe su voz después.",
+  "voix non imitée ({error}), la voix de départ parle": "voz no imitada ({error}), habla la voz de partida"
 }

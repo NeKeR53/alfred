@@ -58,6 +58,8 @@ struct Step {
 pub(super) struct Tale {
     /// La question qui porte les contenus.
     of: String,
+    /// La voix demandée pour ce récit (AP-169) : il la garde à la pause, à la reprise et à la réécoute.
+    voice: Option<questions::QuestionVoice>,
     steps: Vec<Step>,
     at: usize,
     /// Octets de l’étape déjà dits : le début d’une phrase.
@@ -84,6 +86,9 @@ pub struct Telling {
     pub lasts: f32,
     pub state: &'static str,
     pub muted: bool,
+    /// Le nom de sa voix, quand ce n’est pas la voix principale.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voice: Option<String>,
 }
 
 fn new_run() -> u64 {
@@ -125,7 +130,7 @@ fn sentence_at(text: &str, reached: usize) -> usize {
 impl Tale {
     fn of(question: &Question, rate: f32) -> Option<Self> {
         let steps = steps_of(question);
-        let tale = Self { of: question.id.clone(), steps, at: 0, said: 0, run: new_run(), begun: None, lasts: 0.0, spent: None, hold: None, muted: false, done: false, rate };
+        let tale = Self { of: question.id.clone(), voice: question.voice.clone(), steps, at: 0, said: 0, run: new_run(), begun: None, lasts: 0.0, spent: None, hold: None, muted: false, done: false, rate };
         (!tale.steps.is_empty()).then_some(tale)
     }
 
@@ -233,6 +238,7 @@ impl Pill {
             lasts: tale.lasts,
             state: tale.state(),
             muted: tale.muted,
+            voice: tale.voice.as_ref().and_then(|voice| voice.name.clone()),
         })
     }
 
@@ -441,12 +447,12 @@ pub(super) fn follow(state: &Arc<AppState>) {
             run,
             super::pill,
             || super::publish(&state, false),
-            |phrase, title, conversation, started| {
+            |phrase, title, conversation, voice, started| {
                 let state = state.clone();
                 async move {
                     let source = crate::i18n::tr(&crate::i18n::fr(format!("Récit : {title}")));
                     // Les mots d’un récit se lisent à l’écran : aucune trace par étape.
-                    let speaker = Speaker { source: Some(source), written: true, ..Speaker::of_reply(&state, &conversation) };
+                    let speaker = Speaker { source: Some(source), written: true, voice, ..Speaker::of_reply(&state, &conversation) };
                     VOICED.store(true, Ordering::SeqCst);
                     let told = crate::voice::reply::tell(&state, &phrase, &speaker, started).await;
                     VOICED.store(false, Ordering::SeqCst);
@@ -462,7 +468,7 @@ pub(super) fn follow(state: &Arc<AppState>) {
 async fn play<P, V, F>(run: u64, pill: P, show: impl Fn(), say: V)
 where
     P: Fn() -> crate::held::Guard<'static, Pill>,
-    V: FnOnce(String, String, String, oneshot::Sender<()>) -> F,
+    V: FnOnce(String, String, String, Option<String>, oneshot::Sender<()>) -> F,
     F: std::future::Future<Output = Told>,
 {
     let current = || pill().tale_cue() == Some(run);
@@ -473,11 +479,12 @@ where
             return;
         }
     }
-    let Some((phrase, title, conversation)) = ({
+    let Some((phrase, title, conversation, voice)) = ({
         let pill = pill();
         pill.tale().filter(|tale| tale.run == run).and_then(|tale| {
             let question = pill.question(&tale.of).ok()?;
-            Some((tale.rest().to_string(), question.question.clone(), question.conversation.clone()))
+            let voice = tale.voice.as_ref().map(|voice| voice.id.clone());
+            Some((tale.rest().to_string(), question.question.clone(), question.conversation.clone(), voice))
         })
     }) else {
         return;
@@ -491,7 +498,7 @@ where
                 show();
             }
         };
-        tokio::join!(say(phrase, title, conversation, heard), begins).0
+        tokio::join!(say(phrase, title, conversation, voice, heard), begins).0
     };
     match told {
         Told::Whole => pill().tale_measured(run),
@@ -805,7 +812,7 @@ mod tests {
         let pill = stage!(deck());
         let run = pill().tale_cue().unwrap();
         let heard = Mutex::new(None);
-        play(run, pill, || pill().follow_tale(), |phrase, title, _, started| {
+        play(run, pill, || pill().follow_tale(), |phrase, title, _, _, started| {
             *heard.lock().unwrap() = Some((phrase, title));
             voice(Told::Whole, true, started)
         })
@@ -823,7 +830,7 @@ mod tests {
         let run = pill().tale_cue().unwrap();
         let shown = Mutex::new(Vec::new());
         let since = Instant::now();
-        play(run, pill, || shown.lock().unwrap().push(pill().telling().unwrap()), |_, _, _, started| voice(Told::Silent, false, started)).await;
+        play(run, pill, || shown.lock().unwrap().push(pill().telling().unwrap()), |_, _, _, _, started| voice(Told::Silent, false, started)).await;
         assert!(since.elapsed().as_secs_f32() >= SHORTEST);
         let shown = shown.into_inner().unwrap();
         assert!(shown[0].muted && shown[0].state == "speaking" && shown[0].lasts >= SHORTEST, "{shown:?}");
@@ -834,14 +841,14 @@ mod tests {
     async fn stopping_the_voice_pauses_and_another_page_ends_the_old_one() {
         let pill = stage!(deck());
         let run = pill().tale_cue().unwrap();
-        play(run, pill, || pill().follow_tale(), |_, _, _, started| voice(Told::Stopped, true, started)).await;
+        play(run, pill, || pill().follow_tale(), |_, _, _, _, started| voice(Told::Stopped, true, started)).await;
         assert_eq!(at(&pill()), (THREE[0].into(), "paused"));
 
         let pill = stage!(deck());
         let run = pill().tale_cue().unwrap();
         pill().browse(&Browse::Page(3));
         pill().follow_tale();
-        play(run, pill, || panic!("rien à montrer"), |_, _, _, started| voice(Told::Whole, true, started)).await;
+        play(run, pill, || panic!("rien à montrer"), |_, _, _, _, started| voice(Told::Whole, true, started)).await;
         assert_eq!(at(&pill()).0, THREE[2]);
     }
 }

@@ -110,5 +110,5 @@ export function useVoiceRubric() {
     ],
   });
 
-  return { config, status, enabled: enabled ?? false, save, saveOrReport, view };
+  return { config, status, enabled: enabled ?? false, save, saveOrReport, load, view };
 }

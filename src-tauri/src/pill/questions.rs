@@ -201,6 +201,14 @@ pub struct Approval {
     pub options: Vec<ApprovalOption>,
 }
 
+/// La voix d’un récit : son identifiant, et son nom quand elle n’est pas la voix principale.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QuestionVoice {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
 /// Une question en attente dans la pastille.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -241,6 +249,9 @@ pub struct Question {
     pub done: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval: Option<Approval>,
+    /// La voix de la bibliothèque demandée pour son récit (AP-169).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<QuestionVoice>,
     /// Posée par l’étape « Demander à l’utilisateur » de cette automatisation (A-30) : la réponse revient au passage
     /// qui l’attend, pas à un agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -469,6 +480,17 @@ pub fn spread(args: &Value) -> Value {
             }
         }
     }
+    // `voice` dans un contenu vaut pour tout le récit (AP-169).
+    let inside: Vec<Value> = object
+        .get_mut("items")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item.get_mut("show")?.as_object_mut()?.remove("voice"))
+        .collect();
+    if let Some(voice) = inside.into_iter().find(|voice| voice.is_string()) {
+        object.entry("voice").or_insert(voice);
+    }
     let mut first = None;
     for item in object.get_mut("items").and_then(Value::as_array_mut).into_iter().flatten() {
         let Some(item) = item.as_object_mut().filter(|item| item.get("show").is_some_and(|show| !show.is_null())) else { continue };
@@ -576,7 +598,7 @@ fn array<'a>(args: &'a Value, key: &str) -> AppResult<Vec<&'a Value>> {
 
 /// Les champs de `show` qu’Alfred ne connaît pas : il les ignore, et le dit à l’agent.
 pub fn unknown(args: &Value) -> Vec<String> {
-    const KNOWN: [&str; 13] = ["say", "label", "caption", "fields", "body", "base", "image", "file", "marks", "sources", "action", "title", "id"];
+    const KNOWN: [&str; 14] = ["voice", "say", "label", "caption", "fields", "body", "base", "image", "file", "marks", "sources", "action", "title", "id"];
     let shows = args.get("items").and_then(Value::as_array).into_iter().flatten().filter_map(|item| item.get("show")?.as_object());
     let mut found: Vec<String> = shows.flat_map(|show| show.keys()).filter(|key| !KNOWN.contains(&key.as_str())).map(|key| format!("`{key}`")).collect();
     found.sort();
@@ -851,6 +873,7 @@ pub fn parse(args: &Value, conversation: &str, agent: &str, now: i64) -> AppResu
         sheet: object.map(sheet_of).transpose()?,
         done: optional(object.and_then(|object| str_field(object, "done")), &i18n::fr("`object.done`"), MAX_DONE)?,
         approval: None,
+        voice: None,
         automation: None,
         passage: None,
         plan: None,
@@ -959,6 +982,7 @@ pub fn tool() -> Value {
             "question": { "type": "string", "maxLength": MAX_QUESTION },
             "show": { "oneOf": [{ "type": "string" }, { "type": "object" }, { "type": "array" }], "description": "Le contenu à montrer, sans passer par `items` : le texte entier en Markdown, le chemin d’un fichier (`.md`, image, PDF, Word, Excel, PowerPoint, CSV, HTML, son, vidéo), `@fichier`, ou `{ label, caption, fields, body, image, file }` ; une liste en montre plusieurs. `question` en est le titre." },
             "say": { "type": "array", "items": { "type": "string" }, "description": "Avec `show` : ce qu’Alfred raconte, un texte par page du document, ou un par contenu (`show.say`)." },
+            "voice": { "type": "string", "description": "Nom d’une voix de la bibliothèque, pour ce récit seulement : « Ma voix »." },
             "openNow": { "type": "boolean", "description": "Sans effet : Alfred annonce toujours `show`, l’utilisateur l’ouvre en grand." },
             "replaces": { "type": "string", "description": "L’identifiant d’une question que celle-ci remplace : l’ancienne part quand la nouvelle entre." },
             "context": { "type": "string", "maxLength": MAX_CONTEXT, "description": "Après ton nom dans la carte : « 2 nouveaux tickets »." },

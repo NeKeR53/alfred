@@ -298,6 +298,19 @@ impl StartOptions {
         }
     }
 
+    /// Les noms des voix de la bibliothèque (AP-169), pour les trois harnais ; rien si elle est vide.
+    fn add_voices(&mut self, state: &AppState) {
+        if self.one_shot || self.conversation.is_none() || self.instructions.as_ref().is_some_and(|text| text.contains("Voix : «")) {
+            return;
+        }
+        if let Some(line) = crate::voice::library::session_line(state) {
+            self.instructions = Some(match self.instructions.take() {
+                Some(text) => format!("{text}\n\n{line}"),
+                None => line,
+            });
+        }
+    }
+
     /// Une conversation de l’espace reçoit la liste de ses skills actifs dans ses consignes, quel que soit le harnais
     /// (fichier de `--append-system-prompt-file` pour Claude Code, consignes de Codex et d’OpenCode). Ni un appel
     /// unique, ni une page agent (sans `space_dir`) ne la reçoivent.
@@ -1117,6 +1130,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     };
     // Après celles d’une session reprise, qui peut dater d’avant la règle.
     options.add_outside_rule();
+    options.add_voices(state);
     let token = options.conversation.as_ref().map(|conversation| {
         let token = uuid::Uuid::new_v4().simple().to_string();
         if let Ok(mut tokens) = state.agent_tokens.lock() {

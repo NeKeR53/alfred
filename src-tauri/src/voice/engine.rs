@@ -3,7 +3,7 @@
 
 use super::capture::{ActiveCapture, AudioSource, CaptureSink, CpalSource};
 use super::stt::{self, Transcriber, Turn};
-use super::tts::{KokoroSpeaker, QwenSettings, QwenSpeaker, Speaker, SpeechQueue, SystemSpeaker};
+use super::tts::{KokoroSpeaker, QwenSettings, QwenSpeaker, Speaker, SpeechQueue, SystemSpeaker, Voicing};
 use super::dictation::LocalDictation;
 use super::{VoiceConfig, VoiceError};
 use serde::Serialize;
@@ -92,13 +92,14 @@ impl VoiceEngine {
         transcriber: Option<Arc<dyn Transcriber>>,
         speaker_override: Option<Arc<dyn Speaker>>,
     ) -> Result<Self, VoiceError> {
-        let speaker = match speaker_override {
-            Some(speaker) => speaker,
+        let (usual, qwen) = match speaker_override {
+            Some(speaker) => (speaker, None),
             None => {
                 config.check_speech()?;
                 speaker(config)?
             }
         };
+        let speaker: Arc<dyn Speaker> = Arc::new(Router::new(config, usual, qwen));
         let (transcriber, dictation, interval): (Arc<dyn Transcriber>, _, _) = match transcriber {
             Some(remote) => (remote, None, config.partial_interval().max(Duration::from_secs(2))),
             None => {
@@ -162,6 +163,15 @@ impl VoiceEngine {
     /// Ouvre le micro, après avoir coupé la parole en cours. Sans effet si l'écoute est
     /// déjà ouverte.
     pub async fn press(&self) -> Result<(), VoiceError> {
+        self.open(true).await
+    }
+
+    /// Ouvre le micro sans rien transcrire au fil de l’eau : un enregistrement de voix.
+    pub async fn record(&self) -> Result<(), VoiceError> {
+        self.open(false).await
+    }
+
+    async fn open(&self, transcribed: bool) -> Result<(), VoiceError> {
         self.speech.stop();
         let mut listening = self.listening.lock().await;
         if listening.is_some() {
@@ -175,12 +185,11 @@ impl VoiceEngine {
             .await
             .map_err(|_| VoiceError::Closed)??;
         let turn = Arc::new(Turn::new(self.events.clone()));
-        let partials = tokio::spawn(stt::run_partials(
-            Arc::clone(&self.transcriber),
-            sink.clone(),
-            Arc::clone(&turn),
-            self.partial_interval,
-        ));
+        let partials = if transcribed {
+            tokio::spawn(stt::run_partials(Arc::clone(&self.transcriber), sink.clone(), Arc::clone(&turn), self.partial_interval))
+        } else {
+            tokio::spawn(async {})
+        };
         *listening = Some(Listening {
             capture,
             sink,
@@ -241,8 +250,14 @@ impl VoiceEngine {
     }
 
     /// Fragment de texte à prononcer ; chaque phrase part dès qu'elle est complète.
+    #[cfg(test)]
     pub fn speak_delta(&self, delta: &str) {
-        self.speech.delta(delta);
+        self.speech.delta(delta, Voicing::Usual);
+    }
+
+    /// Comme [`Self::speak_delta`], avec la voix de cette phrase (AP-169).
+    pub fn speak_delta_as(&self, delta: &str, voicing: Voicing) {
+        self.speech.delta(delta, voicing);
     }
 
     /// Fin du texte : le reste est prononcé même sans ponctuation finale.
@@ -282,41 +297,104 @@ fn qwen_language(code: &str) -> &'static str {
     }
 }
 
-/// La synthèse choisie dans les réglages.
-fn speaker(config: &VoiceConfig) -> Result<Arc<dyn Speaker>, VoiceError> {
-    if config.tts_backend == super::config::TTS_QWEN {
-        let required = |value: &Option<std::path::PathBuf>, name: &str| {
-            value
-                .clone()
-                .ok_or_else(|| VoiceError::Config(format!("{name} absent")))
-        };
-        let speaker = QwenSpeaker::new(QwenSettings {
-            program: std::env::current_exe().map_err(|error| VoiceError::Config(crate::i18n::fr(format!("exécutable d'Alfred introuvable : {error}"))))?,
-            flag: super::speech_worker::WORKER_FLAG.into(),
-            talker: required(&config.qwen_talker, crate::i18n::fr("modèle de la voix"))?,
-            codec: required(&config.qwen_codec, crate::i18n::fr("codec de la voix"))?,
-            reference: required(&config.qwen_reference, crate::i18n::fr("échantillon de voix"))?,
-            reference_text: config.qwen_reference_text.clone(),
-            language: qwen_language(&config.language).into(),
+/// Choisit la voix de chaque phrase (AP-169) : l’habituelle, celle d’Alfred, une voix de la bibliothèque (Qwen, même
+/// quand la voix habituelle est une autre), ou celle qu’on écoute dans les Réglages.
+struct Router {
+    usual: Arc<dyn Speaker>,
+    /// Absent : le modèle de la voix d’Alfred n’est pas là, la voix habituelle parle.
+    qwen: Option<QwenSpeaker>,
+    system: SystemSpeaker,
+    kokoro: Option<KokoroSpeaker>,
+}
+
+impl Router {
+    fn new(config: &VoiceConfig, usual: Arc<dyn Speaker>, qwen: Option<QwenSpeaker>) -> Self {
+        // Son processus ne démarre qu’à la première phrase d’une de ces voix.
+        let qwen = qwen.or_else(|| {
+            let there = |path: &Option<std::path::PathBuf>| path.as_ref().is_some_and(|path| path.is_file());
+            (qwentts_sys::available() && there(&config.qwen_talker) && there(&config.qwen_codec)).then(|| qwen_speaker(config).ok()).flatten()
         });
-        // Le modèle se charge tout de suite : la première phrase n'attend pas son chargement.
-        speaker.warm_up();
-        return Ok(Arc::new(speaker));
+        Self { usual, qwen, system: SystemSpeaker::new(&config.voice, config.rate), kokoro: kokoro_speaker(config).ok() }
     }
-    if config.tts_backend != "kokoro" {
-        return Ok(Arc::new(SystemSpeaker::new(&config.voice, config.rate)));
+
+    fn of(&self, voicing: &Voicing) -> &dyn Speaker {
+        match voicing {
+            Voicing::Clone(_) | Voicing::Alfred => self.qwen.as_ref().map_or(self.usual.as_ref(), |qwen| qwen),
+            Voicing::Computer => &self.system,
+            Voicing::Kokoro => self.kokoro.as_ref().map_or(self.usual.as_ref(), |kokoro| kokoro),
+            Voicing::Usual => self.usual.as_ref(),
+        }
     }
+}
+
+impl Speaker for Router {
+    fn speak(&self, text: String) -> stt::BoxFuture<'static, Result<(), VoiceError>> {
+        self.usual.speak(text)
+    }
+
+    fn speak_as(&self, text: String, voicing: &Voicing) -> stt::BoxFuture<'static, Result<(), VoiceError>> {
+        self.of(voicing).speak_as(text, voicing)
+    }
+
+    fn prepare(&self, text: &str) {
+        self.usual.prepare(text);
+    }
+
+    fn prepare_as(&self, text: &str, voicing: &Voicing) {
+        self.of(voicing).prepare_as(text, voicing);
+    }
+
+    fn route(&self, also: Option<&str>) -> bool {
+        self.usual.route(also)
+    }
+}
+
+/// Qwen3-TTS, chargé avec la voix d’Alfred : les autres voix partent avec chaque phrase.
+fn qwen_speaker(config: &VoiceConfig) -> Result<QwenSpeaker, VoiceError> {
     let required = |value: &Option<std::path::PathBuf>, name: &str| {
         value
             .clone()
             .ok_or_else(|| VoiceError::Config(format!("{name} absent")))
     };
-    Ok(Arc::new(KokoroSpeaker::new(
+    Ok(QwenSpeaker::new(QwenSettings {
+        program: std::env::current_exe().map_err(|error| VoiceError::Config(crate::i18n::fr(format!("exécutable d'Alfred introuvable : {error}"))))?,
+        flag: super::speech_worker::WORKER_FLAG.into(),
+        talker: required(&config.qwen_talker, crate::i18n::fr("modèle de la voix"))?,
+        codec: required(&config.qwen_codec, crate::i18n::fr("codec de la voix"))?,
+        reference: required(&config.qwen_reference, crate::i18n::fr("échantillon de voix"))?,
+        reference_text: config.qwen_reference_text.clone(),
+        language: qwen_language(&config.language).into(),
+    }))
+}
+
+type Built = (Arc<dyn Speaker>, Option<QwenSpeaker>);
+
+/// La synthèse choisie dans les réglages.
+fn speaker(config: &VoiceConfig) -> Result<Built, VoiceError> {
+    if config.tts_backend == super::config::TTS_QWEN {
+        let speaker = qwen_speaker(config)?;
+        // Le modèle se charge tout de suite : la première phrase n'attend pas son chargement.
+        speaker.warm_up();
+        return Ok((Arc::new(speaker.clone()), Some(speaker)));
+    }
+    if config.tts_backend != "kokoro" {
+        return Ok((Arc::new(SystemSpeaker::new(&config.voice, config.rate)), None));
+    }
+    Ok((Arc::new(kokoro_speaker(config)?), None))
+}
+
+fn kokoro_speaker(config: &VoiceConfig) -> Result<KokoroSpeaker, VoiceError> {
+    let required = |value: &Option<std::path::PathBuf>, name: &str| {
+        value
+            .clone()
+            .ok_or_else(|| VoiceError::Config(format!("{name} absent")))
+    };
+    Ok(KokoroSpeaker::new(
         required(&config.kokoro_python, crate::i18n::fr("Python de Kokoro"))?,
         required(&config.kokoro_model, crate::i18n::fr("modèle Kokoro"))?,
         required(&config.kokoro_voices, "voix Kokoro")?,
         config.kokoro_voice.clone(),
-    )))
+    ))
 }
 
 /// Ferme le micro et les partielles, et rend l'audio de l'appui.

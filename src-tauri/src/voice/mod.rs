@@ -13,6 +13,7 @@ pub(crate) mod elsewhere;
 mod engine;
 mod error;
 mod graphics;
+pub(crate) mod library;
 pub(crate) mod names;
 pub(crate) mod meeting_mic;
 mod resample;
@@ -36,7 +37,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, Mutex};
 
-pub use config::VoiceConfig;
+pub use config::{LibraryVoice, VoiceConfig};
 pub use speech_worker::{main as speech_worker_main, WORKER_FLAG as SPEECH_WORKER_FLAG};
 pub use stt_worker::{main as stt_worker_main, WORKER_FLAG as STT_WORKER_FLAG};
 pub use engine::{VoiceEngine, VoiceEvent};
@@ -152,7 +153,8 @@ fn effective_config(state: &AppState) -> AppResult<VoiceConfig> {
     if let Some((talker, codec)) = speech_model::paths() {
         (config.qwen_talker, config.qwen_codec) = (Some(talker), Some(codec));
     }
-    if config.qwen_reference.is_none() {
+    // L’échantillon repris dans la bibliothèque ne sert plus au démarrage : la voix principale part avec chaque phrase.
+    if config.library_migrated || config.qwen_reference.is_none() {
         let path = voice_dir(state).join("alfred-majordome.wav");
         let current =
             std::fs::metadata(&path).map(|meta| meta.len() == ALFRED_REFERENCE.len() as u64);
@@ -222,6 +224,11 @@ pub fn save_config(state: &AppState, config: &VoiceConfig) -> AppResult<()> {
 }
 
 pub fn load_config(state: &AppState) -> AppResult<VoiceConfig> {
+    Ok(library::migrate(state, stored_config(state)?))
+}
+
+/// Les réglages tels qu’ils sont rangés.
+fn stored_config(state: &AppState) -> AppResult<VoiceConfig> {
     let stored = app_db::get_setting(&*lock_db(state)?, SETTING)?;
     Ok(stored
         .and_then(|value| serde_json::from_value(value).ok())
@@ -304,6 +311,7 @@ async fn remote_dictation(state: &Arc<AppState>) -> bool {
 /// première dictée n’attendent pas leur chargement (≈ 10 s). Rien si la voix est coupée.
 pub fn preload(state: Arc<AppState>) {
     reply::watch_muted(&state);
+    library::startup(&state);
     tokio::spawn(async move {
         let Ok(config) = effective_config(&state) else {
             return;
@@ -410,6 +418,7 @@ fn describe(owner: &str) -> String {
     match owner.strip_prefix("page:") {
         Some(page) => crate::i18n::fr(format!("la page {page}")),
         None if owner == PILL_OWNER => crate::i18n::fr("la pastille").into(),
+        None if owner == library::OWNER => crate::i18n::fr("les Réglages de la voix").into(),
         None => crate::i18n::fr("la page Agent").into(),
     }
 }
@@ -423,6 +432,11 @@ static PRESS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0
 /// Ouvre le micro pour `who`, tout de suite : le modèle de dictée se charge pendant que l’utilisateur parle, et la
 /// transcription l’attend. Seule l’absence du modèle, connue sans rien charger, empêche l’ouverture.
 pub(crate) async fn listen_start(state: &Arc<AppState>, who: &str) -> AppResult<Value> {
+    open_microphone(state, who, true).await
+}
+
+/// Ouvre le micro pour `who`. `dictating` : ce qui se dit sera transcrit au fil de l’eau, par le modèle de dictée.
+async fn open_microphone(state: &Arc<AppState>, who: &str, dictating: bool) -> AppResult<Value> {
     if !effective_config(state)?.dictation {
         return Err(AppError::new(DICTATION_BLOCKED));
     }
@@ -437,8 +451,10 @@ pub(crate) async fn listen_start(state: &Arc<AppState>, who: &str) -> AppResult<
         None => {}
     }
     let engine = engine(state).await?;
-    engine.check_dictation().map_err(voice_error)?;
-    refresh_names(state, &engine);
+    if dictating {
+        engine.check_dictation().map_err(voice_error)?;
+        refresh_names(state, &engine);
+    }
     // Une autre écoute a pu s’ouvrir pendant la construction du moteur.
     {
         let mut slot = voice()
@@ -458,9 +474,13 @@ pub(crate) async fn listen_start(state: &Arc<AppState>, who: &str) -> AppResult<
             }
         }
     }
-    if let Err(error) = engine.press().await {
+    let opened = if dictating { engine.press().await } else { engine.record().await };
+    if let Err(error) = opened {
         set_owner(None);
         return Err(voice_error(error));
+    }
+    if !dictating {
+        return Ok(Value::Null);
     }
     let press = PRESS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     crate::blocking::spawn(watch_press(state.clone(), engine, who.to_string(), press));
@@ -567,6 +587,11 @@ pub(crate) struct Heard {
 }
 
 impl Heard {
+    /// Le son lui-même, à 16 kHz.
+    pub(crate) fn samples(&self) -> &[f32] {
+        &self.samples
+    }
+
     /// Le texte dit ; attend le chargement du modèle s’il n’est pas fini.
     pub(crate) async fn text(self) -> AppResult<String> {
         self.engine.finish(self.samples).await.map_err(voice_error)
@@ -611,9 +636,16 @@ pub(crate) async fn speak_with_start(
         return Ok(json!({ "interrupted": false }));
     }
     let engine = engine(state).await?;
+    // La voix demandée pour cette phrase, ou celle qu’elle avait ; sinon la principale.
+    let conversation = speaker.reply.as_deref().unwrap_or_default();
+    let wanted = speaker.voice.clone().or_else(|| library::remembered(conversation, &text));
+    if let Some(voice) = wanted.as_deref().filter(|_| !speaker.replay) {
+        library::remember(conversation, &text, voice);
+    }
+    let voicing = library::voicing(state, wanted.as_deref());
     let mut events = engine.subscribe();
     engine.stop_speech();
-    engine.speak_delta(&text);
+    engine.speak_delta_as(&text, voicing);
     engine.finish_speech();
     let mut started = false;
     let mut failure = None;
@@ -673,6 +705,7 @@ pub(crate) async fn route_speech(state: &Arc<AppState>, also: Option<&str>) -> A
 }
 
 async fn stop_speaking() -> AppResult<Value> {
+    library::stop_play();
     if let Some(engine) = voice().engine.lock().await.as_ref() {
         engine.stop_speech();
     }
@@ -859,11 +892,7 @@ pub async fn handle(
                     // lecture rend la voix qui sert, donc « qwen » ici est un choix.
                     let wanted = (config.tts_backend == config::TTS_QWEN).then_some(config::TTS_QWEN);
                     crate::ai_local::write_wanted(state, crate::ai_providers::Capability::Speech, wanted)?;
-                    app_db::set_setting(
-                        &*lock_db(state)?,
-                        SETTING,
-                        &serde_json::to_value(config.expanded())?,
-                    )
+                    library::keeping_library(state, config.expanded())
                 })();
                 reset().await;
                 preload(state.clone());
@@ -871,6 +900,9 @@ pub async fn handle(
             }
             Err(error) => Err(error),
         },
+        command if command.starts_with("voice.library.") => {
+            library::handle(state, &command["voice.library.".len()..], args).await
+        }
         "voice.enabled.set" => match arg::<bool>(args, "enabled") {
             Ok(enabled) => set_enabled(state, enabled).await,
             Err(error) => Err(error),

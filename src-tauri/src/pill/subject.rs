@@ -88,15 +88,57 @@ fn marked(line: &str) -> Option<(Option<&str>, &str)> {
 }
 
 /// La marque d’ouverture et de fermeture de la phrase à dire (AP-145). `<say aloud>` : demandée à entendre (AP-159).
-const SAY: &str = "<say>";
-const SAY_ALOUD: &str = "<say aloud>";
+/// `voice="…"` : la voix de la bibliothèque qui la dit (AP-169).
+const SAY: &str = "<say";
 const SAY_END: &str = "</say>";
 
-/// La première phrase marquée d’une réponse, et la première marquée `aloud`.
+/// La première phrase marquée d’une réponse, la première marquée `aloud`, et la première voix demandée.
 #[derive(Debug, Default, PartialEq)]
 struct Marked {
     say: Option<String>,
     aloud: Option<String>,
+    voice: Option<String>,
+}
+
+struct Opening {
+    /// Octets de la balise.
+    length: usize,
+    aloud: bool,
+    voice: Option<String>,
+}
+
+/// La balise ouvrante au début de `rest` : `<say>`, `<say aloud>`, avec ou sans `voice="…"`.
+fn opening(rest: &str) -> Option<Opening> {
+    let word = |rest: &str, word: &str| rest.get(..word.len()).is_some_and(|found| found.eq_ignore_ascii_case(word));
+    if !word(rest, SAY) {
+        return None;
+    }
+    let mut left = &rest[SAY.len()..];
+    let (mut aloud, mut voice) = (false, None);
+    loop {
+        let spaced = left.starts_with(' ');
+        left = left.trim_start_matches(' ');
+        if let Some(after) = left.strip_prefix('>') {
+            return Some(Opening { length: rest.len() - after.len(), aloud, voice });
+        }
+        if spaced && word(left, "aloud") {
+            (aloud, left) = (true, &left[5..]);
+        } else if spaced && word(left, "voice=") {
+            let value = &left[6..];
+            let quote = value.chars().next()?;
+            let closing = match quote {
+                '"' | '\'' => quote,
+                '“' => '”',
+                _ => return None,
+            };
+            let value = &value[quote.len_utf8()..];
+            let end = value.find(closing)?;
+            voice = Some(value[..end].trim().to_string()).filter(|voice| !voice.is_empty());
+            left = &value[end + closing.len_utf8()..];
+        } else {
+            return None;
+        }
+    }
 }
 
 /// La ligne sans ses balises `<say>`, et ce qu’elles marquent. Dans du code entre accents graves, elles restent. Une
@@ -108,12 +150,10 @@ fn untagged(line: &str, marked: &mut Marked) -> String {
     let mut rest = line;
     let tagged = |rest: &str, tag: &str| rest.get(..tag.len()).is_some_and(|found| found.eq_ignore_ascii_case(tag));
     while let Some(first) = rest.chars().next() {
-        if !code && tagged(rest, SAY) {
-            open = Some((out.len(), false));
-            rest = &rest[SAY.len()..];
-        } else if !code && tagged(rest, SAY_ALOUD) {
-            open = Some((out.len(), true));
-            rest = &rest[SAY_ALOUD.len()..];
+        if let Some(found) = (!code).then(|| opening(rest)).flatten() {
+            open = Some((out.len(), found.aloud));
+            marked.voice = marked.voice.take().or(found.voice);
+            rest = &rest[found.length..];
         } else if !code && tagged(rest, SAY_END) {
             if let Some((from, aloud)) = open.take() {
                 let said = Some(out[from..].trim().to_string()).filter(|said: &String| !said.is_empty());
@@ -192,6 +232,11 @@ pub fn said(text: &str) -> Option<String> {
 /// La phrase que l’utilisateur a demandé à entendre : `<say aloud>` (AP-159).
 pub fn said_aloud(text: &str) -> Option<String> {
     text.contains('<').then(|| read(text).marked.aloud).flatten()
+}
+
+/// La voix demandée pour la phrase : `<say voice="…">` (AP-169).
+pub fn said_voice(text: &str) -> Option<String> {
+    text.contains('<').then(|| read(text).marked.voice).flatten()
 }
 
 /// Les premiers mots d’une demande.
@@ -310,5 +355,18 @@ mod tests {
         assert_eq!(request(Some("Vous avez demandé des icônes"), Some("fais-les")).as_deref(), Some("Vous avez demandé des icônes."));
         assert_eq!(request(None, Some("Fais des icônes sans fond")).as_deref(), Some("Fais des icônes sans fond."));
         assert_eq!(request(None, None), None);
+    }
+
+    /// AP-169 : la voix demandée se lit dans la balise, qui ne se montre pas.
+    #[test]
+    fn a_say_tag_names_its_voice_without_showing_it() {
+        for tag in ["<say voice=\"Ma voix\">", "<say aloud voice='Ma voix'>", "<say voice=“Ma voix” aloud>"] {
+            let text = format!("Voici. {tag}Bonjour.</say>");
+            assert_eq!(said_voice(&text).as_deref(), Some("Ma voix"), "{tag}");
+            assert_eq!(said(&text).as_deref(), Some("Bonjour."));
+            assert_eq!(strip(&text).0, "Voici. Bonjour.");
+        }
+        assert_eq!(said_voice("<say>Bonjour.</say>"), None);
+        assert_eq!(strip("`<say voice=\"x\">` et <sayonara>").0, "`<say voice=\"x\">` et <sayonara>");
     }
 }

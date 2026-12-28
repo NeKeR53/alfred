@@ -41,7 +41,7 @@ export function settingsEntries(t: AlfredMessages): Record<string, SettingsSearc
     ],
     voix: [
       ...inTab("parle", [
-        entry("speaker", voice.name, [voice.voices.own.label, voice.voices.computer.label]),
+        entry("voice-alfred", voice.library.title, [voice.library.addVoice, voice.voices.computer.label]),
         entry("voix/aloud", voice.aloud),
         entry("read-replies", `${voice.aloud} ${voice.spoken}`),
         entry("read-pill-typed", `${voice.aloud} ${voice.typed}`),

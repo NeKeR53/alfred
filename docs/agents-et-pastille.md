@@ -4732,3 +4732,27 @@ tour. La réponse était donc dans le tour du message tapé.
 - Sans identifiant, rien ne change.
 - **Non changé** : deux comptes rendus du même sujet et de la même conversation, pas encore montrés, n’en font qu’un (AP-143).
 - **Non vérifié** : la vraie application, un vrai harnais (message tapé en plein tour), la vraie voix, Windows.
+
+### AP-169. Une bibliothèque de voix
+
+Demande (2026-12-28) : « J’aimerais bien mettre ma voix […] et potentiellement mettre d’autres voix. Et […] te dire raconte
+avec ma voix, présente avec ma voix telle présentation et que du coup, tu switches sur ma voix. » Et pour la créer :
+« importer un fichier son, soit pouvoir enregistrer et que limite tu mettes un petit texte à prononcer ». Maquette validée :
+`output/voix-bibliotheque/maquette.html`. Cœur : `voice/library.rs`.
+
+- **La liste** (Réglages › Voix › Alfred parle) : Alfred, les voix ajoutées, L’ordinateur, Kokoro s’il est installé. Écouter ;
+  dans « … » : Voix principale, Renommer, Refaire, Supprimer. Supprimer la principale rend Alfred principal.
+- **Une voix** : `voices/<id>.wav` (mono, 24 kHz) et son texte exact. L’ancien échantillon « Une voix à vous » devient « Ma
+  voix », une fois ; son fichier reste où il est.
+- **Ajouter** : un nom, puis le micro (texte à lire, arrêt seul à 30 s) ou un fichier. Un son long garde son meilleur passage
+  de 20 s, coupé dans un silence. Silences retirés, niveau vers −20 dBFS. Sous 5 s : refus. Le reste (court, faible, saturé,
+  bruit, mots manquants) est un avis. La transcription locale donne le texte, modifiable. Tout reste sur l’ordinateur.
+- **Dire avec une voix** : `voice` dans `ask_user` et `notify`, ou `<say voice="Ma voix">`. La voix ne vaut que pour ce récit
+  ou cette phrase ; la pause, la reprise et la réécoute la gardent. La grande vue la nomme si ce n’est pas la principale.
+  Nom inconnu : jamais une erreur, Alfred parle et un `hint` donne les noms. Les consignes d’un agent listent les noms.
+- **Le moteur** garde 4 voix clonées en mémoire. Changer de voix principale ne recharge pas le modèle. Une voix qui échoue
+  laisse la phrase à la voix de départ. Avec un autre moteur, une voix de la bibliothèque passe par Qwen s’il est téléchargé.
+- **Jamais en réunion** : « Répondre en réunion » ne prend jamais une voix de la bibliothèque, même principale.
+- **Choix d’interface** : « Choisir un fichier son » ouvre le sélecteur du système (`FileUpload` ne donne pas de chemin).
+- **Non vérifié** : le vrai modèle Qwen (ressemblance, temps de clonage), le vrai micro, la vraie transcription, l’import réel
+  d’un MP3 ou M4A, la migration sur les données réelles, Windows.

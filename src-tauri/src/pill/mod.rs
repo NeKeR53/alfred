@@ -3487,6 +3487,9 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
     let target = passage.as_ref().map(|_| format!("{}{agent_id}", tell::AGENT_TARGET)).or_else(|| coordinator.clone());
     let mut question = questions::parse(args, target.as_deref().unwrap_or(conversation), &agent, now_ms())?;
     crate::blocking::run(|| check_files(state, &mut question))?;
+    // La voix du récit (AP-169) : un nom inconnu ne bloque rien, la réponse le dit.
+    let voice = crate::blocking::run(|| crate::voice::library::wanted(state, args["voice"].as_str().unwrap_or_default()));
+    question.voice = voice.id.map(|id| questions::QuestionVoice { id, name: voice.name });
     if question.request.is_none() && passage.is_none() {
         question.request = request_of(state, conversation);
     }
@@ -3498,6 +3501,7 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
             answer["prepared"] = json!("Alfred lancera l’action dès l’accord, une seule fois ; ton fil en gardera la trace. Ne la fais pas toi-même.");
         }
         let mut hints = Vec::new();
+        hints.extend(voice.hint.clone());
         if buttons {
             hints.push("Avec des éléments, les choix sont montrés en boutons ; la `description` d’un choix n’est pas affichée sur un bouton.".to_string());
         }
@@ -3675,6 +3679,7 @@ pub fn mirror_approval(
             detail: detail.to_string(),
             options: options.iter().map(|option| questions::ApprovalOption { id: option.id.clone(), kind: kind(option.kind).into() }).collect(),
         }),
+        voice: None,
         automation: None,
         passage: None,
         plan: None,

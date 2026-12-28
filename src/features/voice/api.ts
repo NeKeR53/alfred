@@ -67,6 +67,8 @@ export type VoiceEvent =
   | { type: "speech_started" }
   | { type: "utterance"; text: string }
   | { type: "speech_finished"; interrupted: boolean }
+  /** Un enregistrement pour la bibliothèque de voix ; `done` : arrêté de lui-même. */
+  | { type: "recording"; seconds: number; done: boolean }
   | { type: "error"; message: string };
 
 export const getVoiceSettings = () => invoke<VoiceConfig>("voice.settings.get");

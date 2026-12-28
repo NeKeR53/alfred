@@ -204,6 +204,8 @@ export interface PillTale {
   state: "waiting" | "speaking" | "paused" | "done";
   /** La voix est coupée : les mots avancent seuls. */
   muted: boolean;
+  /** Le nom de sa voix, quand ce n’est pas la voix principale (AP-169). */
+  voice?: string;
 }
 
 export interface PillView {

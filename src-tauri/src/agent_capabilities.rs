@@ -182,6 +182,7 @@ fn own_tools() -> Vec<Value> {
                 "show": { "oneOf": [{ "type": "string" }, { "type": "object" }, { "type": "array" }], "description": "Le contenu que « Ouvrir » montre en grand, comme `show` de `ask_user` : le texte entier en Markdown, le chemin d’un fichier `.md` ou d’une image, ou `{ label, caption, fields, body, image }` ; une liste en montre plusieurs." },
                 "openNow": { "type": "boolean", "description": "Sans effet : une annonce ne couvre jamais l’écran, « Ouvrir » montre `show` en grand." },
                 "say": { "type": "string", "maxLength": crate::voice::reply::MAX_SPOKEN, "description": "Seulement si l’utilisateur a demandé à l’entendre à voix haute : la phrase qu’Alfred dit, sans lien ni liste. Omise : Alfred montre sans parler." },
+                "voice": { "type": "string", "description": "Avec `say` ou `show` : nom d’une voix de la bibliothèque, pour cette fois seulement." },
                 "tone": { "enum": ["info", "success", "warning", "error"], "description": "`info` par défaut." },
                 "failed": { "type": "boolean", "description": "Tu n’as pas pu faire ton travail ; `title` dit la cause. Dans un passage, il est noté en échec et montré comme une erreur, sans voix. Jamais pour une mauvaise nouvelle trouvée en travaillant." },
             }),
@@ -678,7 +679,11 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
     let shows = args.get("show").is_some_and(|show| !show.is_null());
     let passage = crate::pill::tell::passage_of(state, conversation);
     let target = if passage.is_some() { format!("{}{agent}", crate::pill::tell::AGENT_TARGET) } else { conversation.to_string() };
-    let show = if shows { Some(crate::pill::contents::of_shows(state, &target, &source, &title, args)?) } else { None };
+    let voice = crate::voice::library::wanted(state, &opt_arg::<String>(args, "voice")?.unwrap_or_default());
+    let mut show = if shows { Some(crate::pill::contents::of_shows(state, &target, &source, &title, args)?) } else { None };
+    if let Some(show) = show.as_mut() {
+        show.voice = voice.id.clone().map(|id| crate::pill::questions::QuestionVoice { id, name: voice.name.clone() });
+    }
     let say = opt_arg::<String>(args, "say")?.map(|say| crate::voice::reply::check(&say)).transpose()?;
     // Un travail de fond ne parle pas à l’utilisateur : Alfred vient le montrer (AP-51), et le dit s’il l’a demandé (AP-134).
     if let Some(passage) = passage {
@@ -695,6 +700,7 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
                 title: title.trim(),
                 body: body.as_deref().map(str::trim),
                 say: say.as_deref(),
+                voice: voice.id.as_deref(),
                 run: Some(&passage),
                 failed: false,
                 open: None,
@@ -702,11 +708,15 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
                 show,
             },
         );
-        return Ok(crate::pill::tell::answer(content.is_some()));
+        let mut answer = crate::pill::tell::answer(content.is_some());
+        if let Some(hint) = voice.hint {
+            answer["hint"] = json!(hint);
+        }
+        return Ok(answer);
     }
     // « Préviens-moi à voix haute » : la phrase se dit à la fin du tour.
     if let Some(say) = say.filter(|_| !failed) {
-        crate::voice::reply::say_at_the_end(conversation, say);
+        crate::voice::reply::say_at_the_end(conversation, say, voice.id.as_deref());
     }
     // Un contenu : « Ouvrir » le montre en grand (AP-113).
     let content = crate::pill::tell::announce(state, conversation, &source, &title, body.as_deref(), show);
@@ -722,6 +732,9 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
     }
     if content.is_some() {
         result["hint"] = json!("« Ouvrir » montre le contenu en grand. Il l’ouvre quand il veut : ne dis pas que c’est ouvert.");
+    }
+    if let Some(hint) = voice.hint {
+        result["hint"] = json!(result["hint"].as_str().map_or_else(|| hint.clone(), |known| format!("{known} {hint}")));
     }
     Ok(result)
 }
