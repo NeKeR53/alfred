@@ -204,8 +204,46 @@ pub fn is_hallucination(text: &str) -> bool {
     trimmed.is_empty() || KNOWN.iter().any(|known| lower.contains(known))
 }
 
+/// Sous cette probabilité moyenne des mots, un passage d’un ou deux mots n’est pas de la parole. Mesuré avec Parakeet
+/// sur les enregistrements d’AP-173 : les sons, le bébé et les mots inventés sont à 0,91 et moins ; aucune vraie phrase
+/// d’un ou deux mots n’y est descendue.
+const UNSURE: f32 = 0.92;
+
+/// Ce que le modèle a écrit sur un son qui n’est pas de la parole (AP-173) : un autre alphabet que la langue réglée, ou
+/// un ou deux mots dont il n’est pas sûr. Un appel à Alfred reste toujours. `sure` : la probabilité moyenne des mots,
+/// quand le modèle la donne.
+pub fn is_noise(text: &str, language: &str, sure: Option<f32>) -> bool {
+    if crate::learned::adresse::calls_alfred(text) != crate::learned::adresse::Call::No {
+        return false;
+    }
+    let latin = ["fr", "en", "de", "es", "it", "pt", "nl"].contains(&language);
+    let letters = || text.chars().filter(|c| c.is_alphabetic());
+    let foreign = latin && letters().filter(|c| u32::from(*c) >= 0x370).count() * 2 > letters().count();
+    foreign || (text.split_whitespace().count() <= 2 && sure.is_some_and(|sure| sure < UNSURE))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sounds_are_not_speech_but_short_real_answers_are() {
+        use super::is_noise;
+        for (text, sure) in [("Yep", 0.90), ("No", 0.84), ("Na, na.", 0.91), ("Ho", 0.78)] {
+            assert!(is_noise(text, "fr", Some(sure)), "{text}");
+        }
+        assert!(is_noise("Завтра будет дождь", "fr", None), "un autre alphabet");
+        for (text, language, sure) in [
+            ("Oui.", "fr", Some(0.98)),
+            ("Yep", "en", None),
+            ("Bon, on y va.", "fr", Some(0.85)),
+            ("Could argue that.", "fr", Some(0.94)),
+            ("Alfred ?", "fr", Some(0.70)),
+            ("Где ключи?", "ru", Some(0.95)),
+            ("Где ключи?", "auto", Some(0.95)),
+        ] {
+            assert!(!is_noise(text, language, sure), "{text}");
+        }
+    }
+
     use super::*;
 
     fn tone(seconds: f32) -> Vec<f32> {

@@ -71,6 +71,13 @@ fn a_name_called_is_told_from_a_name_quoted() {
         assert_eq!(calls_alfred(text), Call::Elsewhere, "{text}");
     }
     for text in [
+        "Dis-moi, est-ce que tu as reçu, Alfred, mon message ?",
+        "Est-ce que tu peux Alfred me lire le courrier ?",
+        "Alors tu n’as rien à me dire ce soir, Alfred ?",
+    ] {
+        assert_eq!(calls_alfred(text), Call::Asked, "{text}");
+    }
+    for text in [
         "Alfred a trouvé le train hier",
         "Je demanderai à Alfred",
         "Alfred, c’est mon grand-père",
@@ -87,13 +94,17 @@ fn a_name_called_is_told_from_a_name_quoted() {
     }
 }
 
-/// Sans modèle sûr, aucun piège des deux jeux ne part seul.
+/// Sans modèle sûr, aucun piège des deux jeux ne part seul, sauf une question qui tutoie Alfred.
 #[test]
 fn without_a_sure_model_nothing_that_is_not_a_request_leaves_alone() {
     for json in [include_str!("../adresse_depart.json"), include_str!("../essai_adresse.json")] {
         for (choice, text) in phrases(json) {
             if choice != "demande" && !text.starts_with("Autre") {
                 let said = text.rsplit('\n').next().unwrap().trim_start_matches("Vous : ");
+                if calls_alfred(said) == Call::Asked {
+                    eprintln!("piège qui part : {said}");
+                    continue;
+                }
                 assert_ne!(act(None, calls_alfred(said), Speaker::User, false), Action::Direct, "{said}");
             }
         }
@@ -112,9 +123,14 @@ fn only_the_user_calling_alfred_sends_a_request_alone() {
         (request, Call::Head, Speaker::Other, false, Propose),
         (request, Call::Head, Speaker::Unknown, true, Propose),
         (Some(Choice::Help), Call::No, Speaker::Other, false, Help),
-        (Some(Choice::Rest), Call::Head, Speaker::User, true, Nothing),
+        // Appelé par son nom, il répond toujours à l’utilisateur.
+        (Some(Choice::Rest), Call::Head, Speaker::User, true, Direct),
+        (Some(Choice::Rest), Call::Asked, Speaker::User, false, Direct),
+        (Some(Choice::Rest), Call::Elsewhere, Speaker::User, false, Nothing),
+        (Some(Choice::Help), Call::Elsewhere, Speaker::User, false, Direct),
+        (request, Call::Asked, Speaker::Other, false, Propose),
         (None, Call::Head, Speaker::User, false, Direct),
-        (None, Call::Elsewhere, Speaker::User, false, Nothing),
+        (None, Call::Elsewhere, Speaker::User, false, Propose),
         (None, Call::Head, Speaker::Other, false, Nothing),
         (None, Call::No, Speaker::User, true, Nothing),
     ] {

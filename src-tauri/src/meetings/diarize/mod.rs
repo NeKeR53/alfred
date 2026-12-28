@@ -1333,3 +1333,7 @@ mod tests {
         }
     }
 }
+
+// En fin de fichier : `rust-messages.mjs` arrête de lire au premier module de test.
+#[cfg(test)]
+mod banc;

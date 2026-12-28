@@ -8,6 +8,10 @@
 //! - **Décision** : `learned::adresse` (Laya, puis [`adresse::act`]). Une demande part comme une dictée ; une demande
 //!   sans le nom ou d’une autre personne se propose (Oui / Non) ; une aide possible se cherche (`conversation_help`).
 //! - **Voix** : seul, Alfred répond à voix haute, l’enregistrement masqué pendant ce temps. À plusieurs, tout se montre.
+//!   « Seul » compte des personnes : une voix entendue deux fois avec une vraie phrase (AP-173). Un babillage, un bruit
+//!   ou une télé n’en sont pas.
+//! - **Suite** : chaque demande partie garde sa place jusqu’à sa réponse dite. En retard, derrière une autre ou sans
+//!   réponse possible, Alfred le dit en une phrase.
 //! - **Fin** : « merci Alfred » ou « Alfred, arrête » dit seul, le raccourci, ou « Terminer ».
 //!
 //! La logique ([`Conversation`]) ne connaît que le trait [`World`] : les tests la font tourner sans micro, avec des
@@ -96,6 +100,30 @@ const NOT_HIM: f32 = 0.35;
 const MIN_PRINT_MS: u64 = 1_000;
 /// La piste du son du système : ce que disent les autres en visio.
 const SYSTEM_TRACK: usize = 1;
+/// Une phrase d’au moins ces mots est de la vraie parole : sa voix peut être celle d’une personne de plus.
+const SOLID_WORDS: usize = 3;
+/// Une voix compte pour une personne à partir de sa deuxième vraie phrase.
+const SEEN_TWICE: u32 = 2;
+/// Sans réponse après ce temps, Alfred dit qu’il travaille encore.
+const LATE: Duration = Duration::from_secs(20);
+/// Une demande partie à part (action préparée) sans réponse après ce temps : Alfred le dit et la clôt.
+const GIVE_UP: Duration = Duration::from_secs(600);
+/// Ce qu’Alfred dit d’une demande, en français : `tr` les traduit.
+pub(super) const BEHIND: &str = crate::i18n::fr("Je finis la demande d’avant, puis je prends celle-ci.");
+pub(super) const STILL: &str = crate::i18n::fr("C’est plus long que prévu, j’y travaille encore.");
+pub(super) const SHOWN: &str = crate::i18n::fr("J’ai pris la demande, la suite s’affiche.");
+pub(super) const NO_ANSWER: &str = crate::i18n::fr("Je n’ai pas eu de réponse à cette demande.");
+
+/// Ce qu’il reste d’une demande quand son envoi rend la main.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ended {
+    /// La réponse viendra d’ailleurs.
+    Running,
+    /// Le tour est fini.
+    Done,
+    /// La demande n’a pas abouti : le fait technique.
+    Failed(String),
+}
 
 /// Une phrase transcrite.
 #[derive(Debug, Clone, PartialEq)]
@@ -154,7 +182,9 @@ pub trait World: Send + Sync + 'static {
     fn saved(&self) -> Saved;
     fn read(&self, text: String) -> impl Future<Output = Option<Choice>> + Send;
     /// La demande part comme une dictée.
-    fn direct(&self, request: Request) -> impl Future<Output = ()> + Send;
+    fn direct(&self, request: Request) -> impl Future<Output = Ended> + Send;
+    /// Une phrase courte sur une demande en cours : montrée, et dite si `aloud`.
+    fn say(&self, phrase: &str, aloud: bool);
     /// Demande Oui / Non ; rien sans réponse.
     fn propose(&self, proposal: Proposal) -> impl Future<Output = Option<bool>> + Send;
     fn help(&self, request: Request) -> impl Future<Output = Help> + Send;
@@ -215,8 +245,9 @@ fn not_for_alfred(text: &str) -> bool {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Qui a dit la phrase, et son nom s’il est connu. `user` : la voix gardée de l’utilisateur ; `system` : on entend
-/// aussi le son du système (visio) ; `voices` : personnes entendues depuis 5 minutes.
-pub fn who(track: usize, print: Option<&[f32]>, user: Option<&[f32]>, others: &[(String, Vec<f32>)], system: bool, voices: usize) -> (Speaker, Option<String>) {
+/// aussi le son du système (visio) ; `voices` : personnes entendues depuis 5 minutes ; `solid` : la phrase a assez de
+/// mots pour que sa voix fasse foi (sinon, un passage court ou mêlé va à la seule personne connue).
+pub fn who(track: usize, print: Option<&[f32]>, user: Option<&[f32]>, others: &[(String, Vec<f32>)], system: bool, voices: usize, solid: bool) -> (Speaker, Option<String>) {
     let known = print.and_then(|print| {
         others
             .iter()
@@ -233,8 +264,10 @@ pub fn who(track: usize, print: Option<&[f32]>, user: Option<&[f32]>, others: &[
     if track == SYSTEM_TRACK || known.is_some() {
         return (Speaker::Other, known);
     }
+    // Seul, une phrase qui lui ressemble assez pour être rattachée à sa voix dans la page est la sienne.
+    let plausible = voices <= 1 && likeness.is_some_and(|likeness| likeness >= meetings::REJOIN);
     match likeness {
-        Some(likeness) if likeness < NOT_HIM => (Speaker::Other, None),
+        Some(likeness) if likeness < NOT_HIM && !plausible && (solid || voices > 1) => (Speaker::Other, None),
         // En visio, le micro est le sien.
         _ if system => (Speaker::User, None),
         _ if voices <= 1 => (Speaker::User, None),
@@ -246,6 +279,23 @@ pub fn who(track: usize, print: Option<&[f32]>, user: Option<&[f32]>, others: &[
 // La conversation
 // ---------------------------------------------------------------------------------------------------------------
 
+struct Voice {
+    print: Vec<f32>,
+    seen: Instant,
+    /// Vraies phrases entendues de cette voix.
+    times: u32,
+}
+
+/// Les personnes parmi ces voix : celles entendues deux fois. Avec la voix gardée de l’utilisateur, il compte pour une,
+/// et ce qui lui ressemble un peu est lui.
+fn people(voices: &[Voice], user: Option<&[f32]>) -> usize {
+    let others = voices.iter().filter(|voice| voice.times >= SEEN_TWICE && user.is_none_or(|user| cosine(&voice.print, user) < NOT_HIM)).count();
+    match user {
+        Some(_) => 1 + others,
+        None => others.max(1),
+    }
+}
+
 struct Line {
     mark: &'static str,
     text: String,
@@ -256,14 +306,14 @@ struct Line {
 struct Inner {
     queue: VecDeque<(Sentence, Instant)>,
     history: VecDeque<Line>,
-    voices: Vec<(Vec<f32>, Instant)>,
+    voices: Vec<Voice>,
     mic: Option<Instant>,
     system: Option<Instant>,
     last_reply: Option<Instant>,
     /// La dernière demande partie : ce que Laya a lu, et quand.
     sent: Option<(String, Instant)>,
-    /// La phrase dont la réponse est attendue.
-    awaited: Option<u64>,
+    /// Les demandes parties sans réponse, la plus ancienne d’abord (leur début).
+    awaited: VecDeque<u64>,
     proposed: VecDeque<String>,
     requests: u32,
     heard_at: Option<Instant>,
@@ -271,23 +321,32 @@ struct Inner {
 }
 
 impl Inner {
-    fn voices_heard(&mut self, now: Instant) -> usize {
-        self.voices.retain(|(_, seen)| now.saturating_duration_since(*seen) < VOICES_WINDOW);
+    fn voices_heard(&mut self, now: Instant, user: Option<&[f32]>) -> usize {
+        self.voices.retain(|voice| now.saturating_duration_since(voice.seen) < VOICES_WINDOW);
         let recent = |at: Option<Instant>| at.is_some_and(|at| now.saturating_duration_since(at) < VOICES_WINDOW);
         let both = if recent(self.mic) && recent(self.system) { 2 } else { 1 };
-        self.voices.len().max(both)
+        people(&self.voices, user).max(both)
     }
 
     fn heard_voice(&mut self, print: Vec<f32>, now: Instant) {
-        match self.voices.iter_mut().find(|(known, _)| cosine(known, &print) >= SAME_VOICE) {
-            Some(voice) => voice.1 = now,
+        match self.voices.iter_mut().find(|voice| cosine(&voice.print, &print) >= SAME_VOICE) {
+            Some(voice) => (voice.seen, voice.times) = (now, voice.times.saturating_add(1)),
             None => {
                 if self.voices.len() >= MAX_VOICES {
-                    self.voices.remove(0);
+                    // La moins entendue laisse sa place.
+                    let weakest = (0..self.voices.len()).min_by_key(|&i| (self.voices[i].times, self.voices[i].seen));
+                    self.voices.remove(weakest.unwrap_or(0));
                 }
-                self.voices.push((print, now));
+                self.voices.push(Voice { print, seen: now, times: 1 });
             }
         }
+    }
+
+    /// Retire la demande de la file ; `false` : elle avait déjà sa réponse.
+    fn settle(&mut self, start_ms: u64) -> bool {
+        let before = self.awaited.len();
+        self.awaited.retain(|known| *known != start_ms);
+        self.awaited.len() < before
     }
 
     fn line(&mut self, mark: &'static str, text: &str, at: Instant) {
@@ -382,7 +441,9 @@ impl<W: World> Conversation<W> {
         inner.closed = true;
         inner.queue.clear();
         let tracks = usize::from(inner.mic.is_some()) + usize::from(inner.system.is_some());
-        let counts = (inner.voices.len().max(tracks), inner.requests);
+        let user = self.saved.get().and_then(|saved| saved.0.as_deref());
+        let voices = if tracks == 0 { 0 } else { people(&inner.voices, user).max(tracks) };
+        let counts = (voices, inner.requests);
         drop(inner);
         self.wake.notify_one();
         counts
@@ -405,12 +466,13 @@ impl<W: World> Conversation<W> {
             } else {
                 inner.mic = Some(at);
             }
-            if let Some(print) = &print {
+            let solid = sentence.text.split_whitespace().count() >= SOLID_WORDS;
+            if let Some(print) = print.as_ref().filter(|_| solid) {
                 inner.heard_voice(print.clone(), at);
             }
-            let voices = inner.voices_heard(at);
+            let voices = inner.voices_heard(at, saved.0.as_deref());
             let system = inner.system.is_some_and(|seen| at.saturating_duration_since(seen) < VOICES_WINDOW);
-            let (speaker, name) = who(sentence.track, print.as_deref(), saved.0.as_deref(), &saved.1, system, voices);
+            let (speaker, name) = who(sentence.track, print.as_deref(), saved.0.as_deref(), &saved.1, system, voices, solid);
             let mark = if speaker == Speaker::User { "Vous" } else { "Autre" };
             let previous: Vec<(&str, &str)> = inner.history.iter().map(|line| (line.mark, line.text.as_str())).collect();
             let read = adresse::read_text(&previous, mark, &sentence.text);
@@ -439,7 +501,6 @@ impl<W: World> Conversation<W> {
                     let mut inner = self.inner();
                     inner.requests += 1;
                     inner.sent = own.map(|text| (text, at));
-                    inner.awaited = Some(sentence.start_ms);
                 }
                 self.send(request, "entrusted");
             }
@@ -468,11 +529,74 @@ impl<W: World> Conversation<W> {
         }
     }
 
-    /// La demande part, à part : la phrase suivante se lit pendant ce temps.
+    /// La demande part, à part : la phrase suivante se lit pendant ce temps. Elle garde sa place jusqu’à sa réponse.
     fn send(self: &Arc<Self>, request: Request, state: &'static str) {
-        self.world.mark(request.start_ms, state);
+        let start_ms = request.start_ms;
+        self.world.mark(start_ms, state);
+        let behind = {
+            let mut inner = self.inner();
+            inner.awaited.push_back(start_ms);
+            inner.awaited.len() > 1
+        };
+        if behind {
+            self.say(BEHIND);
+        }
         let conversation = self.clone();
-        crate::blocking::spawn(async move { conversation.world.direct(request).await });
+        crate::blocking::spawn(async move { conversation.follow(request).await });
+    }
+
+    /// Suit la demande : jamais sans suite. Trop longue, en échec ou finie sans un mot, Alfred le dit.
+    async fn follow(self: Arc<Self>, request: Request) {
+        let start_ms = request.start_ms;
+        let asked = self.world.direct(request);
+        tokio::pin!(asked);
+        let mut late = false;
+        let ended = loop {
+            tokio::select! {
+                ended = &mut asked => break ended,
+                _ = tokio::time::sleep(LATE), if !late => {
+                    late = true;
+                    if self.pending(start_ms) {
+                        self.say(STILL);
+                    }
+                }
+            }
+        };
+        let phrase = match ended {
+            Ended::Done => SHOWN.to_string(),
+            Ended::Failed(reason) => crate::i18n::tr(&format!("Je n’ai pas pu le faire : {reason}")),
+            Ended::Running => {
+                if !late {
+                    tokio::time::sleep(LATE).await;
+                    if self.pending(start_ms) {
+                        self.say(STILL);
+                    }
+                }
+                tokio::time::sleep(GIVE_UP).await;
+                NO_ANSWER.to_string()
+            }
+        };
+        if self.inner().settle(start_ms) {
+            self.world.mark(start_ms, "answered");
+            self.say(&phrase);
+        }
+    }
+
+    fn pending(&self, start_ms: u64) -> bool {
+        let inner = self.inner();
+        !inner.closed && inner.awaited.contains(&start_ms)
+    }
+
+    /// Dit une phrase sur une demande, sans la prendre pour sa réponse. Rien après la fin.
+    fn say(&self, phrase: &str) {
+        let alone = {
+            let mut inner = self.inner();
+            if inner.closed {
+                return;
+            }
+            inner.voices_heard(Instant::now(), self.saved.get().and_then(|saved| saved.0.as_deref())) <= 1
+        };
+        self.world.say(phrase, alone);
     }
 
     async fn proposed(self: Arc<Self>, mut request: Request, by: By, own: Option<String>) {
@@ -488,7 +612,6 @@ impl<W: World> Conversation<W> {
             let from = name.unwrap_or_else(|| "une autre personne".into());
             request.context = format!("{}\nCette demande vient de {from}. L’utilisateur vient de l’accepter.", request.context);
         }
-        self.inner().awaited = Some(request.start_ms);
         self.send(request, "accepted");
     }
 
@@ -528,7 +651,8 @@ impl<W: World> Conversation<W> {
             let mut inner = self.inner();
             inner.last_reply = Some(now);
             inner.line("Alfred", phrase, now);
-            (inner.voices_heard(now) <= 1, inner.awaited.take())
+            let user = self.saved.get().and_then(|saved| saved.0.as_deref());
+            (inner.voices_heard(now, user) <= 1, inner.awaited.pop_front())
         };
         if let Some(start_ms) = answered {
             self.world.mark(start_ms, "answered");
@@ -689,7 +813,16 @@ impl World for Alfred {
         adresse::read(&self.state, &text).await
     }
 
-    async fn direct(&self, request: Request) {
+    fn say(&self, phrase: &str, aloud: bool) {
+        let phrase = crate::i18n::tr(phrase);
+        self.tell(&phrase);
+        if let Some(voice) = running().as_ref().filter(|_| aloud).map(|running| running.voice.clone()) {
+            // La conversation finit : la phrase n’a plus à se dire.
+            let _ = voice.send(phrase);
+        }
+    }
+
+    async fn direct(&self, request: Request) -> Ended {
         let state = &self.state;
         let generation = super::pill().generation;
         let heard = super::gestures::understand(state, &request.text).await;
@@ -709,7 +842,15 @@ impl World for Alfred {
                 super::publish(state, false);
                 super::send(state, generation, conversation, text, question, contexts, said).await;
             }
+            effect @ (super::Effect::Send { .. } | super::Effect::Run { .. }) => {
+                super::run(state, effect).await;
+                return Ended::Running;
+            }
             effect => super::run(state, effect).await,
+        }
+        match &super::pill().phase {
+            super::Phase::Failed { message, .. } => Ended::Failed(message.clone()),
+            _ => Ended::Done,
         }
     }
 

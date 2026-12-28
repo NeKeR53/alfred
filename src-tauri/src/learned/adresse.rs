@@ -7,8 +7,9 @@
 //!   ([`read_text`]).
 //! - **Pré-entraînée** : exemples de départ en cinq langues (`adresse_depart.json`), jamais ceux du jeu d’essai
 //!   (`essai_adresse.json`).
-//! - **Appel par le nom** ([`calls_alfred`]) et **suite** ([`act`]) : des règles pures, testées sans modèle. Sans modèle
-//!   sûr, seul un appel en tête suivi d’une virgule, dit par l’utilisateur, part.
+//! - **Appel par le nom** ([`calls_alfred`]) et **suite** ([`act`]) : des règles pures, testées sans modèle. Quand
+//!   l’utilisateur l’appelle en tête, ou lui pose une question en le tutoyant, la demande part même si le modèle
+//!   doute (AP-173). Nommé ailleurs sans modèle sûr, elle se propose (Oui / Non).
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
@@ -156,8 +157,12 @@ pub enum Call {
     Head,
     /// Appelé en tête sans ponctuation, en incise ou à la fin.
     Elsewhere,
+    /// Une question qui le tutoie et le nomme : « Tu as bien reçu mon message, Alfred ? ».
+    Asked,
 }
 
+/// Les mots qui s’adressent à la personne à qui l’on parle.
+const SECOND_PERSON: [&str; 14] = ["tu", "te", "toi", "peux-tu", "t'es", "t'as", "you", "du", "dir", "dich", "puedes", "tienes", "puoi", "hai"];
 /// Les formes du nom, transcription fautive comprise.
 const NAMES: [&str; 5] = ["alfred", "alfrede", "alfret", "alfredo", "halfred"];
 /// Mots qui peuvent précéder le nom en tête : « Dis Alfred », « Bon, Alfred ».
@@ -195,6 +200,7 @@ fn fold(text: &str) -> String {
 /// Alfred est-il interpellé : nom en tête, en incise entre virgules, ou à la fin d’une demande, et pas seulement cité ?
 pub fn calls_alfred(text: &str) -> Call {
     let folded = fold(text);
+    let question = folded.trim_end().ends_with('?');
     // Chaque mot, et la ponctuation qui le suit.
     let mut words: Vec<(String, bool)> = Vec::new();
     for raw in folded.split_whitespace() {
@@ -229,13 +235,16 @@ pub fn calls_alfred(text: &str) -> Call {
     let comma_before = before.is_some_and(|(_, cut)| *cut);
     let after_cut = words[at].1;
     let last = words[at + 1..].iter().all(|(word, _)| POLITE.contains(&word.as_str()) || matches!(word.as_str(), "stp" | "merci" | "s'il"));
-    if comma_before && (after_cut || last) {
-        return Call::Elsewhere;
-    }
     // « Je demanderai à Alfred », « Ich frage später Alfred » : il est à qui l’on demandera, pas à qui l’on parle.
     let asked_later = words[..at].iter().any(|(word, _)| matches!(word.as_str(), "demanderai" | "demandera" | "demandons" | "frage" | "fragen"));
     let object = asked_later || before.is_some_and(|(word, _)| OBJECT.contains(&word.as_str()));
-    if last && at > 0 && !object {
+    let story = words.get(at + 1).is_some_and(|(next, _)| STORY.contains(&next.as_str()));
+    let spoken_to = words.iter().any(|(word, _)| SECOND_PERSON.contains(&word.as_str()));
+    let called = (comma_before && (after_cut || last)) || (last && at > 0 && !object);
+    if question && spoken_to && !object && (called || after_cut || !story) {
+        return Call::Asked;
+    }
+    if called {
         return Call::Elsewhere;
     }
     Call::No
@@ -269,12 +278,17 @@ pub enum Action {
 /// `choice` : le choix sûr de Laya, ou rien (pas sûr, absent, froid, lent, en panne). `following` : la phrase suit de
 /// moins de 20 s une réponse d’Alfred à l’utilisateur.
 pub fn act(choice: Option<Choice>, called: Call, speaker: Speaker, following: bool) -> Action {
+    // Il l’appelle : il attend une réponse, même si le modèle doute.
+    if speaker == Speaker::User && matches!(called, Call::Head | Call::Asked) {
+        return Action::Direct;
+    }
     match choice {
         Some(Choice::Request) if speaker == Speaker::User && (called != Call::No || following) => Action::Direct,
+        Some(Choice::Help) if speaker == Speaker::User && called != Call::No => Action::Direct,
         Some(Choice::Request) => Action::Propose,
         Some(Choice::Help) => Action::Help,
         Some(Choice::Rest) => Action::Nothing,
-        None if speaker == Speaker::User && called == Call::Head => Action::Direct,
+        None if speaker == Speaker::User && called == Call::Elsewhere => Action::Propose,
         None => Action::Nothing,
     }
 }
