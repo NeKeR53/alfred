@@ -2071,5 +2071,12 @@
   "les Réglages de la voix": "die Spracheinstellungen",
   "Ma voix": "Meine Stimme",
   "Une réunion ou une conversation écoute déjà : enregistrez votre voix après.": "Ein Meeting oder ein Gespräch hört bereits zu: Nehmen Sie Ihre Stimme danach auf.",
-  "voix non imitée ({error}), la voix de départ parle": "Stimme nicht nachgeahmt ({error}), die Ausgangsstimme spricht"
+  "voix non imitée ({error}), la voix de départ parle": "Stimme nicht nachgeahmt ({error}), die Ausgangsstimme spricht",
+  "{title} : prévu à {hour}, pas lancé, l’écran était verrouillé": "{title}: für {hour} geplant, nicht gestartet, der Bildschirm war gesperrt",
+  "{title} : prévu à {hour}, pas lancé, l’ordinateur était en veille ou Alfred fermé": "{title}: für {hour} geplant, nicht gestartet, der Computer schlief oder Alfred war geschlossen",
+  "{title} : prévu à {hour}, pas lancé, vous étiez en appel ou en réunion": "{title}: für {hour} geplant, nicht gestartet, Sie waren in einem Anruf oder einer Besprechung",
+  "{title} : prévu à {hour}, pas lancé, vous parliez ou écriviez": "{title}: für {hour} geplant, nicht gestartet, Sie haben gesprochen oder geschrieben",
+  "`openAt` est illisible : donne une heure (« 14:00 ») ou une date (« 2026-12-29T09:00 »), à l’heure de l’ordinateur.": "`openAt` ist nicht lesbar: Geben Sie eine Uhrzeit („14:00“) oder ein Datum („2026-12-29T09:00“) in der Zeit des Computers an.",
+  "Cette heure n’existe pas ce jour-là.": "Diese Uhrzeit gibt es an diesem Tag nicht.",
+  "L’heure de `openAt` est déjà passée.": "Die Uhrzeit von `openAt` ist bereits vorbei."
 }

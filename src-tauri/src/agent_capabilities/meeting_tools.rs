@@ -164,7 +164,7 @@ async fn show(state: &Shared, conversation: &str, args: &Value) -> AppResult<Val
     let id = meeting["id"].as_str().unwrap_or_default();
     if place.as_deref() == Some("center") {
         // En grand s’il vient de le demander (AP-150) ; sinon elle s’annonce. Déjà en grand, elle change seulement de partie.
-        let direct = crate::pill::request::take(state, conversation) && hearing::open_asked(state, id, view);
+        let direct = crate::pill::request::take(state, conversation, false, false).is_some() && hearing::open_asked(state, id, view);
         let opened = direct || hearing::offer(state, id, meeting["title"].as_str().unwrap_or_default(), view);
         let next = if opened { "La réunion est affichée en grand et se met à jour seule." } else { "Annoncé : l’utilisateur a une notification et ouvre la réunion en grand quand il veut. Ne dis pas qu’elle est ouverte." };
         return Ok(json!({ "shown": "center", "announced": !opened, "opened": opened, "meeting": brief(&meeting), "next": format!("{next} Une phrase, puis termine ton tour.") }));

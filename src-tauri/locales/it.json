@@ -2071,5 +2071,12 @@
   "les Réglages de la voix": "le impostazioni della voce",
   "Ma voix": "La mia voce",
   "Une réunion ou une conversation écoute déjà : enregistrez votre voix après.": "Una riunione o una conversazione sta già ascoltando: registri la sua voce dopo.",
-  "voix non imitée ({error}), la voix de départ parle": "voce non imitata ({error}), parla la voce di partenza"
+  "voix non imitée ({error}), la voix de départ parle": "voce non imitata ({error}), parla la voce di partenza",
+  "{title} : prévu à {hour}, pas lancé, l’écran était verrouillé": "{title}: previsto alle {hour}, non avviato, lo schermo era bloccato",
+  "{title} : prévu à {hour}, pas lancé, l’ordinateur était en veille ou Alfred fermé": "{title}: previsto alle {hour}, non avviato, il computer era in stop o Alfred chiuso",
+  "{title} : prévu à {hour}, pas lancé, vous étiez en appel ou en réunion": "{title}: previsto alle {hour}, non avviato, eri in chiamata o in riunione",
+  "{title} : prévu à {hour}, pas lancé, vous parliez ou écriviez": "{title}: previsto alle {hour}, non avviato, stavi parlando o scrivendo",
+  "`openAt` est illisible : donne une heure (« 14:00 ») ou une date (« 2026-12-29T09:00 »), à l’heure de l’ordinateur.": "`openAt` non è leggibile: indica un’ora («14:00») o una data («2026-12-29T09:00»), nell’ora del computer.",
+  "Cette heure n’existe pas ce jour-là.": "Quest’ora non esiste in quel giorno.",
+  "L’heure de `openAt` est déjà passée.": "L’ora di `openAt` è già passata."
 }

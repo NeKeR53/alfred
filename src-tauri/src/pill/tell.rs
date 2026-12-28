@@ -230,12 +230,21 @@ fn content_link(title: &str, id: &str) -> String {
 /// l’utilisateur l’a demandé : sa carte attend (AP-145).
 /// Rend son identifiant.
 pub fn show(state: &AppState, conversation: &str, agent: &str, passage: Option<&str>, question: Question) -> String {
+    let run = passage.map_or_else(|| work_of(state, conversation), str::to_string);
+    show_from(state, conversation, agent, passage, &run, question)
+}
+
+/// Un contenu parti à l’heure dite (AP-170) : à part, il ne rejoint aucun autre.
+pub fn show_alone(state: &AppState, conversation: &str, agent: &str, run: &str, question: Question) -> String {
+    show_from(state, conversation, agent, None, run, question)
+}
+
+fn show_from(state: &AppState, conversation: &str, agent: &str, passage: Option<&str>, run: &str, question: Question) -> String {
     let question = super::contents::of_question(question);
     let (title, source) = (question.question.clone(), question.agent.clone());
     let reminder = passage.and_then(|run| reminder_of(state, run));
     let report = super::Report { title: Some(title.clone()), agent: worker(state, agent), reminder, asked_to_see: passage.is_none(), ..super::Report::of(&question.conversation, "") };
-    let run = passage.map_or_else(|| work_of(state, conversation), str::to_string);
-    let (id, joins) = put(state, &run, question, report, true, &source);
+    let (id, joins) = put(state, run, question, report, true, &source);
     super::publish(state, false);
     // Le fil garde une ligne qui le rouvre, comme pour une question (AP-167).
     if passage.is_none() && !joins {

@@ -138,6 +138,17 @@ double alfred_idle(void) {
     return CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateHIDSystemState, kCGAnyInputEventType);
 }
 
+/// Session verrouillée ou écran éteint : personne ne verrait ce qui s’ouvre.
+bool alfred_away(void) {
+    if (CGDisplayIsAsleep(CGMainDisplayID())) return true;
+    CFDictionaryRef session = CGSessionCopyCurrentDictionary();
+    if (!session) return false;
+    CFTypeRef locked = CFDictionaryGetValue(session, CFSTR("CGSSessionScreenIsLocked"));
+    bool away = locked && CFGetTypeID(locked) == CFBooleanGetTypeID() && CFBooleanGetValue(locked);
+    CFRelease(session);
+    return away;
+}
+
 /// « Masquer automatiquement la barre des menus », pour le bureau.
 bool alfred_bar_hides_itself(void) {
     return [NSUserDefaults.standardUserDefaults boolForKey:@"_HIHideMenuBar"];

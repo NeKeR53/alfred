@@ -3207,7 +3207,7 @@ grande vue, et là il ouvre l’agent ». Et un script qui relève ses mails doi
 - **Laquelle prendre** (`tell::WHICH`) : annoncer un fait, `notify` ; montrer un contenu, `ask_user` avec `show`. Dit dans l’aide des
   deux, dans les consignes de chaque session, et avec un message qui demande à voir (`contents::with_hint`) : pareil pour Claude
   Code, Codex et OpenCode.
-- **Dans une automatisation** : une notification avec « Ouvrir », sans rien attendre. `openNow` reste accepté, sans effet : les
+- **Dans une automatisation** : une notification avec « Ouvrir », sans rien attendre. `openNow` reste accepté, sans effet dans un passage : les
   scripts déjà écrits marchent.
 - **Une fois, ou à chaque passage** : un élément de liste (mail, message, ticket) ne se remontre pas, même si la demande ne le dit pas ;
   un agenda, un bilan ou un état du jour se montre à chaque passage. Le script retient les identifiants montrés, jamais une durée :
@@ -3648,7 +3648,7 @@ me l’ouvre en grand alors que je ne veux pas. »
 
 - **La grande vue ne s’ouvre sans geste que dans un cas** (AP-150) : il vient de demander à voir ce contenu. Sinon
   `ask_user --show` rend `announced: true`, `opened: false` : l’agent sait qu’il ne doit pas dire que c’est ouvert. Aucune
-  erreur, aucun refus. `openNow` reste accepté, sans effet.
+  erreur, aucun refus. `openNow` : AP-170.
 - **Trois gestes l’ouvrent** : son lien dans la carte (AP-163), l’icône qui agrandit la carte (AP-155), le
   clavier sur cet élément, ou la voix devant l’annonce (« montre », « ouvre »).
 - **Un clic sur le corps de la carte n’ouvre rien**, ni en grand, ni l’application (AP-155). Sur une demande, l’objet et la bulle ne se cliquent plus (D-871 de socle-ui).
@@ -4760,3 +4760,24 @@ avec ma voix, présente avec ma voix telle présentation et que du coup, tu swit
 - **Choix d’interface** : « Choisir un fichier son » ouvre le sélecteur du système (`FileUpload` ne donne pas de chemin).
 - **Non vérifié** : le vrai modèle Qwen (ressemblance, temps de clonage), le vrai micro, la vraie transcription, l’import réel
   d’un MP3 ou M4A, la migration sur les données réelles, Windows.
+
+### AP-170. Lancer une présentation soi-même, tout de suite ou à l’heure dite
+
+Demande (2026-12-28) : « Quand je te demande de l’ouvrir, j’aimerais que tu sois capable de, toi, l’ouvrir, la présentation pour
+la démarrer. Pareil, si je te dis de la démarrer à une heure précise. » Le matin même, « Relance la présentation avec ma voix »
+s’annonçait : seuls « montre », « affiche », « ouvre » et « lis » valaient une demande (AP-150). Complète AP-129, AP-150 et AP-169.
+
+- **Lancer** (`pill/request.rs`) : « lance », « relance », « démarre », « joue », « présente », « raconte », et « ouvre » ou
+  « montre », pour un contenu raconté (`show.say`). « Relance le build » n’ouvre rien. D’autres mots (« vas-y ») : l’agent met
+  `openNow`, qui ne vaut que pour la demande de l’utilisateur, ou le retour d’un travail qu’elle a confié (30 min).
+- **Elle passe devant** un plein écran, une réunion ou ce qu’il lisait : il vient de le demander. Seule exception : il parle ou écrit.
+  « Montre » un mail garde la règle d’AP-150.
+- **Devant l’annonce**, « lance-la » dit dans la pastille l’ouvre aussitôt, sans modèle.
+- **Non demandé, il s’annonce** ; `why` dit à l’agent la vraie raison, une seule.
+- **À l’heure dite** (`pill/launch.rs`) : `ask_user` avec `openAt` (« 14:00 », ou une date). Gardé dans la base, il part une fois,
+  avec sa voix. L’heure se relit toutes les 15 s au plus, seulement quand un départ attend.
+- **Empêché** (session verrouillée, écran éteint, veille, Alfred fermé, appel, réunion) : il part dès que la place est libre, dans
+  les 10 minutes. Au-delà, il ne s’ouvre pas : sa carte, près de l’heure, dit l’heure prévue et pourquoi. Un plein écran seul ne
+  l’arrête pas : l’heure vient de lui.
+- **Changer** : `replaces` déplace, `alfred close_question <id>` annule ; sans `id`, il donne ce qui est programmé.
+- **Limite** : Alfred ne réveille pas un ordinateur en veille. Un départ programmé ne se voit pas encore dans la pastille.

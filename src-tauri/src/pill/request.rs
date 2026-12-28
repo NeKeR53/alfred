@@ -1,5 +1,6 @@
 //! La demande à voir (AP-150) : « montre-moi ce mail », dit ou écrit à l’instant. Le contenu que l’agent montre en réponse
-//! s’ouvre en grand ; tout autre s’annonce.
+//! s’ouvre en grand ; tout autre s’annonce. « Lance », « relance », « démarre » lancent un contenu raconté (AP-170), et
+//! `openNow` dit que l’agent a compris la même demande sous d’autres mots : il ne vaut que pour sa demande.
 //!
 //! Alfred le sait par l’origine des appels, pas par ce que dit l’agent : les mots notés par la coquille
 //! (`agents.mockupGate.said`), puis le message remis au harnais. Pareil pour Claude Code, Codex et OpenCode.
@@ -11,13 +12,29 @@ use crate::state::AppState;
 /// Au-delà, il est passé à autre chose : le contenu s’annonce.
 const STILL_THERE: Duration = Duration::from_secs(2 * 60);
 
+/// `openNow` : l’agent dit avoir compris une demande de lancer. Le travail peut être plus long.
+const STILL_WORKING: Duration = Duration::from_secs(10 * 60);
+/// « Prépare-la et lance-la », confié à un autre agent : son retour arrive bien après.
+const PREPARED: Duration = Duration::from_secs(30 * 60);
+
 /// Débuts des messages qu’Alfred envoie lui-même à un agent (`src/features/agent/model.ts`, `watches.tsx`) : retour d’une
 /// tâche, mission, passage d’automatisation, suivi, message d’un autre fil.
 const NOT_HIS: &[&str] = &["task:", "task-extra:", "mission-", "worker-", "automation-", "watch:", "lateral:"];
 
-/// Sa dernière demande, si elle demandait à voir. Toute autre la remplace.
+/// Ce que vaut sa demande.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asked {
+    /// À voir : s’ouvre si rien n’occupe l’écran.
+    See,
+    /// À lancer : passe devant un plein écran, une réunion ou ce qu’il lisait. Il vient de le demander.
+    Launch,
+}
+
+/// Sa dernière demande. Toute autre la remplace.
 #[derive(Debug, Clone)]
 pub struct Request {
+    sees: bool,
+    starts: bool,
     conversation: String,
     at: Instant,
     /// Son message est chez l’agent, qui y travaille.
@@ -27,7 +44,8 @@ pub struct Request {
 /// Il vient de dire `text` dans cette conversation.
 pub fn spoke(state: &AppState, conversation: &str, text: &str) {
     if let Ok(mut last) = state.last_request.lock() {
-        *last = super::contents::asks_to_see(text).then(|| Request { conversation: conversation.to_string(), at: Instant::now(), answered: false });
+        let (sees, starts) = (super::contents::asks_to_see(text), super::contents::asks_to_start(text));
+        *last = Some(Request { sees, starts, conversation: conversation.to_string(), at: Instant::now(), answered: false });
     }
 }
 
@@ -42,11 +60,21 @@ pub fn delivered(state: &AppState, conversation: &str, message: Option<&str>) {
     }
 }
 
-/// L’agent de cette conversation répond-il à une demande à voir ? Une seule fois par demande.
-pub fn take(state: &AppState, conversation: &str) -> bool {
-    state.last_request.lock().is_ok_and(|mut last| {
-        last.take_if(|last| last.answered && last.conversation == conversation && last.at.elapsed() < STILL_THERE).is_some()
-    })
+/// L’agent de cette conversation répond-il à une demande de voir ou de lancer ? Une seule fois par demande. `told` : le
+/// contenu se raconte ; `now` : l’agent a mis `openNow`.
+pub fn take(state: &AppState, conversation: &str, told: bool, now: bool) -> Option<Asked> {
+    let mut last = state.last_request.lock().ok()?;
+    let known = last.as_ref().filter(|last| last.conversation == conversation)?;
+    let since = known.at.elapsed();
+    // « Ouvre la présentation » la lance aussi.
+    let starts = (known.starts || known.sees) && told;
+    let asked = known.answered && since < STILL_THERE && (known.sees || starts);
+    let understood = now && (known.answered && since < STILL_WORKING || (known.sees || known.starts) && since < PREPARED);
+    if !asked && !understood {
+        return None;
+    }
+    *last = None;
+    Some(if understood || starts { Asked::Launch } else { Asked::See })
 }
 
 #[cfg(test)]
@@ -60,8 +88,9 @@ mod tests {
         let asked = |words: &str, message: &str| {
             spoke(&state, "c1", words);
             delivered(&state, "c1", Some(message));
-            take(&state, "c1")
+            take(&state, "c1", false, false).is_some()
         };
+        let take = |state: &AppState, conversation: &str| take(state, conversation, false, false).is_some();
         assert!(!take(&state, "c1"), "personne n’a rien demandé");
         assert!(asked("Montre-moi le mail de Paul", "pill-r1") && !take(&state, "c1"), "une fois");
         assert!(!asked("Range mes mails", "7f1c"), "il n’a pas demandé à voir");
@@ -79,5 +108,29 @@ mod tests {
         delivered(&state, "c1", Some("pill-r3"));
         state.last_request.lock().unwrap().as_mut().unwrap().at = Instant::now().checked_sub(STILL_THERE).unwrap();
         assert!(!take(&state, "c1"));
+    }
+
+    /// AP-170 : « Relance la présentation » l’ouvre ; « relance le build » n’ouvre rien.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_presentation_he_asks_to_start_is_launched() {
+        let (state, _dir) = test_state();
+        let asked = |words: &str, message: &str, told: bool, now: bool| {
+            spoke(&state, "c1", words);
+            delivered(&state, "c1", Some(message));
+            take(&state, "c1", told, now)
+        };
+        for words in ["Ouvre la présentation", "Relance la présentation avec ma voix", "Relance", "lance-la", "Démarre la présentation", "start it again", "starte die Präsentation", "lanza la presentación", "avvia la presentazione"] {
+            assert_eq!(asked(words, "pill-1", true, false), Some(Asked::Launch), "{words}");
+        }
+        assert_eq!(asked("Relance le build", "pill-1", false, false), None, "le contenu ne se raconte pas");
+        assert_eq!(asked("Ne la lance pas", "pill-1", true, false), None);
+        assert_eq!(asked("Montre-moi le mail", "pill-1", false, false), Some(Asked::See));
+        // D’autres mots : l’agent le dit par `openNow`, pour sa demande seulement.
+        assert_eq!(asked("Vas-y, on y va", "pill-1", true, false), None);
+        assert_eq!(asked("Vas-y, on y va", "pill-1", true, true), Some(Asked::Launch));
+        assert_eq!(asked("Range mes mails", "automation-r1", true, true), None, "un passage s’annonce toujours");
+        // « Prépare-la et lance-la », confié : le retour de la tâche la lance.
+        assert_eq!(asked("Prépare la présentation et lance-la", "task:1", true, true), Some(Asked::Launch));
+        assert_eq!(take(&state, "c1", true, true), None, "une fois");
     }
 }

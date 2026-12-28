@@ -2071,5 +2071,12 @@
   "les Réglages de la voix": "the voice settings",
   "Ma voix": "My voice",
   "Une réunion ou une conversation écoute déjà : enregistrez votre voix après.": "A meeting or a conversation is already listening: record your voice afterwards.",
-  "voix non imitée ({error}), la voix de départ parle": "voice not cloned ({error}), the starting voice speaks"
+  "voix non imitée ({error}), la voix de départ parle": "voice not cloned ({error}), the starting voice speaks",
+  "{title} : prévu à {hour}, pas lancé, l’écran était verrouillé": "{title}: planned for {hour}, not started, the screen was locked",
+  "{title} : prévu à {hour}, pas lancé, l’ordinateur était en veille ou Alfred fermé": "{title}: planned for {hour}, not started, the computer was asleep or Alfred was closed",
+  "{title} : prévu à {hour}, pas lancé, vous étiez en appel ou en réunion": "{title}: planned for {hour}, not started, you were on a call or in a meeting",
+  "{title} : prévu à {hour}, pas lancé, vous parliez ou écriviez": "{title}: planned for {hour}, not started, you were speaking or typing",
+  "`openAt` est illisible : donne une heure (« 14:00 ») ou une date (« 2026-12-29T09:00 »), à l’heure de l’ordinateur.": "`openAt` cannot be read: give a time (“14:00”) or a date (“2026-12-29T09:00”), in the computer’s time.",
+  "Cette heure n’existe pas ce jour-là.": "This time does not exist on that day.",
+  "L’heure de `openAt` est déjà passée.": "The `openAt` time has already passed."
 }

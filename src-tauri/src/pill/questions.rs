@@ -312,6 +312,11 @@ impl Question {
         }
     }
 
+    /// Elle se raconte (`show.say`).
+    pub fn is_told(&self) -> bool {
+        self.items.iter().filter_map(|item| item.show.as_ref()).any(|show| show.say.iter().any(|say| !say.is_empty()))
+    }
+
     /// L’agent de cette conversation l’a posée ; pas Alfred lui-même (`voices.rs`), dont le tour de l’agent ne sait rien.
     pub fn is_from(&self, conversation: &str) -> bool {
         self.own.is_none() && self.conversation == conversation
@@ -991,7 +996,7 @@ pub fn tool() -> Value {
             "show": { "oneOf": [{ "type": "string" }, { "type": "object" }, { "type": "array" }], "description": "Le contenu à montrer, sans passer par `items` : le texte entier en Markdown, le chemin d’un fichier (`.md`, image, PDF, Word, Excel, PowerPoint, CSV, HTML, son, vidéo), `@fichier`, ou `{ label, caption, fields, body, image, file }` ; une liste en montre plusieurs. `question` en est le titre." },
             "say": { "type": "array", "items": { "type": "string" }, "description": "Avec `show` : ce qu’Alfred raconte, un texte par page du document, ou un par contenu (`show.say`)." },
             "voice": { "type": "string", "description": "Nom d’une voix de la bibliothèque, pour ce récit seulement : « Ma voix »." },
-            "openNow": { "type": "boolean", "description": "Sans effet : Alfred annonce toujours `show`, l’utilisateur l’ouvre en grand." },
+            "openNow": { "type": "boolean", "description": "`true` quand l’utilisateur vient de demander d’ouvrir, de lancer ou de relancer ce contenu, avec ses mots à lui (« vas-y », « on la refait ») : il s’ouvre en grand et son récit démarre, sans clic. Sans effet pour ce qu’il n’a pas demandé : le contenu s’annonce." },
             "replaces": { "type": "string", "description": "L’identifiant d’une question que celle-ci remplace : l’ancienne part quand la nouvelle entre." },
             "context": { "type": "string", "maxLength": MAX_CONTEXT, "description": "Après ton nom dans la carte : « 2 nouveaux tickets »." },
             "items": { "type": "array", "maxItems": MAX_SHOWS, "description": format!("{MAX_ITEMS} au plus ; jusqu’à {MAX_SHOWS} si tous portent `show` et qu’il n’y a pas de boutons (une suite à parcourir)."), "items": { "type": "object", "required": ["title"], "properties": {
@@ -1018,6 +1023,7 @@ pub fn tool() -> Value {
                 "done": { "type": "string", "maxLength": MAX_DONE } } },
         } },
     });
+    tool["inputSchema"]["properties"]["openAt"] = json!({ "type": "string", "description": "L’heure où l’utilisateur a demandé de lancer ce contenu : « 14:00 » (demain si elle est passée), ou « 2026-12-29T09:00 ». Alfred le garde, l’ouvre et le raconte seul à cette heure, une fois, même s’il redémarre entre-temps. Ni automatisation, ni suivi, ni attente pour cela. La réponse dit quoi lui répondre." });
     // Ajoutés à part : la macro `json!` a une profondeur limitée.
     let context = json!({
             "subject": { "type": "string", "description": "De quoi parle la question, en 2 à 5 mots : « Icônes des agents »." },

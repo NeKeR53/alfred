@@ -2071,5 +2071,12 @@
   "les Réglages de la voix": "los ajustes de voz",
   "Ma voix": "Mi voz",
   "Une réunion ou une conversation écoute déjà : enregistrez votre voix après.": "Una reunión o una conversación ya está escuchando: grabe su voz después.",
-  "voix non imitée ({error}), la voix de départ parle": "voz no imitada ({error}), habla la voz de partida"
+  "voix non imitée ({error}), la voix de départ parle": "voz no imitada ({error}), habla la voz de partida",
+  "{title} : prévu à {hour}, pas lancé, l’écran était verrouillé": "{title}: previsto a las {hour}, no iniciado, la pantalla estaba bloqueada",
+  "{title} : prévu à {hour}, pas lancé, l’ordinateur était en veille ou Alfred fermé": "{title}: previsto a las {hour}, no iniciado, el ordenador estaba en reposo o Alfred cerrado",
+  "{title} : prévu à {hour}, pas lancé, vous étiez en appel ou en réunion": "{title}: previsto a las {hour}, no iniciado, estaba en una llamada o en una reunión",
+  "{title} : prévu à {hour}, pas lancé, vous parliez ou écriviez": "{title}: previsto a las {hour}, no iniciado, estaba hablando o escribiendo",
+  "`openAt` est illisible : donne une heure (« 14:00 ») ou une date (« 2026-12-29T09:00 »), à l’heure de l’ordinateur.": "`openAt` no se puede leer: indique una hora («14:00») o una fecha («2026-12-29T09:00»), en la hora del ordenador.",
+  "Cette heure n’existe pas ce jour-là.": "Esta hora no existe ese día.",
+  "L’heure de `openAt` est déjà passée.": "La hora de `openAt` ya ha pasado."
 }

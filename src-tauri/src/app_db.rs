@@ -101,6 +101,7 @@ pub fn migrate(db: &Connection) -> AppResult<()> {
     }
     crate::meetings::store::migrate(db)?;
     crate::pill::contents::migrate(db)?;
+    crate::pill::launch::migrate(db)?;
     crate::agents::task_course::migrate(db)?;
     crate::voice::said::migrate(db)?;
     Ok(())

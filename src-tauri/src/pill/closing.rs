@@ -19,7 +19,7 @@ pub fn tool() -> Value {
         "group": "pastille",
         // `alfred close_question <id>` : l’identifiant se donne sans nom.
         "positional": ["id"],
-        "description": "Retire une question qui n’a plus à attendre : l’utilisateur y a répondu ailleurs (Telegram, mail, message), elle est remplacée ou dépassée. Elle quitte aussitôt la pastille. Sans `id` : la seule en attente, sinon la liste, sans rien fermer. Pour la question d’un autre agent ou d’une automatisation, donne la réponse de l’utilisateur par `answer` : elle part à celui qui attend. L’action préparée (`run`) de la question n’est jamais lancée : fais-la toi-même s’il l’a accordée.",
+        "description": "Retire une question qui n’a plus à attendre, ou annule un contenu programmé par `openAt` : l’utilisateur y a répondu ailleurs (Telegram, mail, message), elle est remplacée ou dépassée. Elle quitte aussitôt la pastille. Sans `id` : la seule en attente, sinon la liste, sans rien fermer. Pour la question d’un autre agent ou d’une automatisation, donne la réponse de l’utilisateur par `answer` : elle part à celui qui attend. L’action préparée (`run`) de la question n’est jamais lancée : fais-la toi-même s’il l’a accordée.",
         "inputSchema": { "type": "object", "additionalProperties": false, "properties": {
             "id": { "type": "string", "description": "La question à retirer." },
             "answer": { "type": "string", "description": "Ce que l’utilisateur a répondu, avec ses mots." },
@@ -118,12 +118,24 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
         None => {
             let waiting = within_reach(state, conversation);
             match waiting.as_slice() {
-                [] => return kept("Aucune question n’attend."),
+                [] => {
+                    let planned = super::launch::listed(state);
+                    if planned.is_empty() {
+                        return kept("Aucune question n’attend.");
+                    }
+                    return Ok(json!({ "closed": false, "why": "Aucune question n’attend. Ces contenus partiront à leur heure : donne l’`id` pour en annuler un.", "planned": planned }));
+                }
                 [only] => only.id.clone(),
                 _ => return Ok(json!({ "closed": false, "why": "Plusieurs questions attendent : dis laquelle.", "questions": listed(&waiting) })),
             }
         }
     };
+    if id.starts_with(super::launch::PREFIX) {
+        return match super::launch::cancel(state, &id)? {
+            Some(title) => Ok(json!({ "closed": true, "id": id, "question": title, "next": "Annulé : il ne partira pas." })),
+            None => kept("Ce contenu n’est plus programmé : il est déjà parti, ou annulé."),
+        };
+    }
     let (question, leaving) = {
         let pill = pill();
         (pill.question(&id).ok().cloned(), pill.answering.contains(&id))
@@ -174,6 +186,12 @@ async fn retire(state: &Arc<AppState>, conversation: &str, question: Question, a
 
 /// `ask_user` avec `replaces` : l’ancienne part maintenant que la nouvelle est entrée.
 pub(super) async fn replace(state: &Arc<AppState>, conversation: &str, old: &str) {
+    if old.starts_with(super::launch::PREFIX) {
+        if let Err(error) = super::launch::cancel(state, old) {
+            log::warn!("Départ programmé non remplacé : {}", error.message);
+        }
+        return;
+    }
     let question = pill().open_questions().into_iter().find(|question| question.id == old);
     if let Some(question) = question {
         retire(state, conversation, question, None).await;

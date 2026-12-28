@@ -426,6 +426,22 @@ impl Pill {
         self.quiet_preview
     }
 
+    /// Le contenu `id`, qu’il a demandé de lancer (AP-170), s’ouvre devant ce qu’il lisait. `false` : il parle ou écrit.
+    pub(super) fn open_launched(&mut self, id: &str) -> bool {
+        if self.is_speaking_or_writing() {
+            return false;
+        }
+        let Some(question) = self.contents.iter().find(|known| known.question.id == id).map(|known| known.question.clone()) else { return false };
+        self.open_content(question);
+        self.quiet_preview = self.preview.is_some();
+        self.quiet_preview
+    }
+
+    /// Une dictée, une saisie, ou des mots en route.
+    pub(super) fn is_speaking_or_writing(&self) -> bool {
+        self.transcribing || matches!(self.phase, super::Phase::Listening | super::Phase::Typing { .. })
+    }
+
     /// L’annonce dont ces mots demandent le contenu (« montre », « ouvre le mail de Paul ») : la plus récente qu’ils
     /// peuvent désigner.
     pub(super) fn asked_content(&self, text: &str) -> Option<Question> {
@@ -533,28 +549,58 @@ pub(super) fn is_asking(word: &str) -> bool {
 
 /// Ces mots demandent-ils à voir un des éléments de `question` ?
 pub(super) fn asked_for(text: &str, question: &Question) -> bool {
-    question.items.iter().any(|item| wants(text, item))
+    // « Relance la présentation » : un contenu raconté se lance (AP-170).
+    let tells = question.is_told() && asks_to_start(text);
+    question.items.iter().any(|item| wants(text, item) || tells && asks_with(text, &format!("{} {} {TALE}", question.question, gestures::described(item)), START))
 }
 
 fn asks_for(text: &str, described: &str) -> bool {
+    asks_with(text, described, &[])
+}
+
+/// `verbs` : ceux qui valent en plus de [`SEE`].
+fn asks_with(text: &str, described: &str, verbs: &[&str]) -> bool {
     let said = consent::plain(text);
     let named: Vec<String> = consent::plain(described);
-    said.iter().any(|word| SEE.contains(&word.as_str()))
+    let asks = |word: &str| SEE.contains(&word) || verbs.contains(&word);
+    said.iter().any(|word| asks(word))
         && said.iter().all(|word| {
-            SEE.contains(&word.as_str()) || WITH.contains(&word.as_str()) || named.iter().any(|known| consent::close(known, word))
+            asks(word) || WITH.contains(&word.as_str()) || named.iter().any(|known| consent::close(known, word))
         })
 }
 
 /// Débuts de demande à voir, sans accents.
 const ASKS_TO_SEE: &[&str] = &["montre", "montrez", "affiche", "affichez", "ouvre", "ouvrez", "lis", "lisez", "show", "display", "zeig", "zeige", "muestra", "muestrame", "mostra", "mostrami"];
 
+/// Verbes qui lancent un récit, dans les cinq langues, sans accents. Seuls, ils valent pour un contenu raconté : « relance le
+/// build » n’ouvre rien.
+const START: &[&str] = &[
+    "lance", "lancer", "lancez", "relance", "relancer", "relancez", "demarre", "demarrer", "demarrez", "redemarre", "redemarrer",
+    "commence", "commencer", "commencez", "recommence", "recommencer", "joue", "jouer", "rejoue", "rejouer", "presente", "presenter", "raconte", "raconter",
+    "start", "restart", "launch", "relaunch", "play", "replay", "begin", "present",
+    "starte", "starten", "start", "spiel", "spiele", "abspielen", "beginne", "prasentiere",
+    "lanza", "lanzala", "lanzar", "inicia", "iniciar", "empieza", "reproduce", "reproducir", "presenta", "cuenta",
+    "avvia", "avviala", "avviare", "lancia", "lanciala", "riproduci", "comincia", "racconta",
+];
+/// Le nom du contenu raconté.
+const TALE: &str = "présentation diaporama diapositives diapos récit presentation slideshow slides deck Präsentation Folien presentación diapositivas presentazione diapositive again nochmal otra vez";
+
 /// Des mots qui demandent à voir. « Ne l’ouvre pas » demande le contraire.
 pub(super) fn asks_to_see(said: &str) -> bool {
+    asks_by(said, ASKS_TO_SEE)
+}
+
+/// Des mots qui demandent de lancer.
+pub(super) fn asks_to_start(said: &str) -> bool {
+    asks_by(said, START)
+}
+
+fn asks_by(said: &str, verbs: &[&str]) -> bool {
     let words = consent::plain(said);
     let is = |at: usize, known: &[&str]| words.get(at).is_some_and(|word| known.contains(&word.as_str()));
     (0..words.len()).any(|at| {
         let refused = (1..=2).any(|back| at >= back && is(at - back, &["ne", "n", "not", "don"])) || is(at + 1, &["pas", "nicht"]) || is(at + 2, &["nicht"]);
-        is(at, ASKS_TO_SEE) && !refused
+        is(at, verbs) && !refused
     })
 }
 
@@ -572,7 +618,7 @@ pub fn with_hint(text: String) -> String {
     format!("{text}\n\n<contexte titre=\"Montrer\">\n{HINT}\n</contexte>")
 }
 
-const HINT: &str = "S’il demande à voir un contenu (mail, ticket, document, image, rapport), montre-le lui : `alfred ask_user \"<titre>\" --show \"<le texte entier en Markdown, ou le chemin d’un fichier : .md, image, PDF, Word, Excel, PowerPoint, son, vidéo>\"` ; un texte long ou à guillemets va dans un fichier : `--show bilan.md`, ou `--show @mail.txt` pour un mail tel quel. Plusieurs contenus : `--json @contenus.json`, avec `{\"question\": \"…\", \"show\": [{\"label\": \"…\", \"body\": \"…\"}]}`. Demandé à l’instant, il s’ouvre en grand (`opened: true`) ; sinon il est annoncé. Ne dis qu’il est ouvert que si `opened` est vrai. Ensuite, une phrase courte dans ta réponse. Ni `alfred notify`, ni un résumé à la place du contenu.";
+const HINT: &str = "S’il demande à voir un contenu (mail, ticket, document, image, rapport), montre-le lui : `alfred ask_user \"<titre>\" --show \"<le texte entier en Markdown, ou le chemin d’un fichier : .md, image, PDF, Word, Excel, PowerPoint, son, vidéo>\"` ; un texte long ou à guillemets va dans un fichier : `--show bilan.md`, ou `--show @mail.txt` pour un mail tel quel. Plusieurs contenus : `--json @contenus.json`, avec `{\"question\": \"…\", \"show\": [{\"label\": \"…\", \"body\": \"…\"}]}`. Demandé à l’instant, il s’ouvre en grand (`opened: true`) ; sinon il est annoncé. Il demande de lancer ou relancer une présentation : ajoute `--openNow`. À une heure précise : `--openAt 14:00`. Ne dis qu’il est ouvert que si `opened` est vrai. Ensuite, une phrase courte dans ta réponse. Ni `alfred notify`, ni un résumé à la place du contenu.";
 
 #[cfg(test)]
 mod tests {
@@ -777,6 +823,22 @@ mod tests {
             pill.start_listening();
             assert_eq!(sent(pill.route(said)), Some(None), "{said} : des mots pour Alfred");
             assert!(pill.preview.is_none(), "{said}");
+        }
+    }
+
+    /// AP-170 : devant la présentation annoncée, « lance-la » suffit, sans modèle.
+    #[test]
+    fn saying_start_opens_a_told_content_only() {
+        let content = |say: &str| {
+            let args = json!({ "question": "Présentation du badminton", "show": { "label": "Le volant", "body": "Texte", "say": say } });
+            of_question(questions::parse(&questions::spread(&args), "c", "Alfred", 1).unwrap())
+        };
+        for said in ["Lance-la", "Relance la présentation", "démarre la présentation du badminton", "start the presentation", "starte die Präsentation", "avvia la presentazione"] {
+            assert!(asked_for(said, &content("Voici le volant.")), "{said}");
+            assert!(!asked_for(said, &content("")), "{said} : rien à raconter");
+        }
+        for said in ["Lance les tests", "relance la présentation avec ma voix", "ne la lance pas", "lance-la à 14 h"] {
+            assert!(!asked_for(said, &content("Voici le volant.")), "{said} : pour Alfred");
         }
     }
 

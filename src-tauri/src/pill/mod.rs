@@ -48,6 +48,7 @@ mod tests_envoi_reel;
 mod tests_montre_reel;
 pub mod icon;
 mod kept;
+pub(crate) mod launch;
 pub mod live;
 pub mod meeting;
 #[cfg(windows)]
@@ -2410,6 +2411,8 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
     shortcut::apply(app);
     activities::install(state);
     publish(state, false);
+    // Programmé avant l’arrêt : à l’heure, ou en retard, il part ou le dit.
+    launch::watch(state);
     // La page se charge cachée : le premier mot d’Alfred n’attendra pas.
     let prepared = app.clone();
     background(async move { windows::prepare(&prepared) });
@@ -3524,17 +3527,44 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
     // Rien ne couvre l’écran sans un geste de l’utilisateur, même pour répondre à sa demande : il est peut-être en cours de
     // quelque chose (AP-125). Le contenu s’annonce ; un clic, une touche ou « ouvre » le montre en grand.
     if shows && !question.awaits() {
-        // Il vient de demander à le voir : la grande vue s’ouvre, sans lui prendre le clavier (AP-150).
-        let direct = passage.is_none() && request::take(state, conversation) && news::may_come().await;
+        // À l’heure dite (AP-170) : gardé, il partira seul.
+        if let Some(at) = args["openAt"].as_str().map(str::trim).filter(|at| !at.is_empty()) {
+            let planned = launch::plan(state, &agent_id, question, at)?;
+            if let Some(old) = replaced {
+                closing::replace(state, conversation, old).await;
+            }
+            return Ok(told(planned));
+        }
+        // Il vient de demander à le voir : la grande vue s’ouvre, sans lui prendre le clavier (AP-150). Il a demandé de le
+        // lancer : devant un plein écran, une réunion ou ce qu’il lisait (AP-170).
+        let asked = if passage.is_none() { request::take(state, conversation, question.is_told(), args["openNow"] == true) } else { None };
+        let free = news::may_come().await;
         let shown = tell::show(state, conversation, &agent_id, passage.as_deref(), question);
         if let Some(old) = replaced {
             closing::replace(state, conversation, old).await;
         }
-        if direct && pill().open_asked(&shown) {
+        let (opened, busy) = {
+            let mut pill = pill();
+            let opened = match asked {
+                Some(request::Asked::Launch) => pill.open_launched(&shown),
+                Some(request::Asked::See) => free && pill.open_asked(&shown),
+                None => false,
+            };
+            (opened, pill.is_speaking_or_writing())
+        };
+        if opened {
             publish(state, false);
             return Ok(told(json!({ "asked": shown, "shown": true, "opened": true, "next": "Ouvert en grand devant l’utilisateur, qui venait de le demander. Rien à attendre, ne le recopie pas : une phrase suffit." })));
         }
-        return Ok(told(json!({ "asked": shown, "shown": true, "announced": true, "opened": false, "next": "Annoncé : l’utilisateur a une notification et ouvre le contenu en grand quand il veut (il dictait, écoutait une réunion, lisait en plein écran, ou ne l’avait pas demandé à l’instant). Ne dis pas qu’il est ouvert. Rien à attendre, ne le recopie pas : une phrase suffit." })));
+        // La vraie raison, une seule : l’agent sait quoi dire.
+        let why = match asked {
+            None if passage.is_some() => "Un passage d’automatisation s’annonce toujours.",
+            None => "Rien dans son dernier message ne demandait de l’ouvrir ou de le lancer. S’il l’avait demandé, mets `openNow` la prochaine fois ; ne le remontre pas maintenant.",
+            Some(_) if busy => "Il parlait ou écrivait à cet instant.",
+            Some(_) if !free => "Un appel, une réunion écoutée ou une application en plein écran occupait l’écran.",
+            Some(_) => "Il lisait déjà un autre contenu en grand.",
+        };
+        return Ok(told(json!({ "asked": shown, "shown": true, "announced": true, "opened": false, "next": "Annoncé : l’utilisateur a une notification et ouvre le contenu en grand quand il veut. Ne dis pas qu’il est ouvert. Rien à attendre, ne le recopie pas : une phrase suffit.", "why": why })));
     }
     // Le fil l’écrit comme un message (AP-159).
     let name = (agent_id != crate::agent_roster::ALFRED).then_some(agent.as_str());

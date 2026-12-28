@@ -25,6 +25,7 @@ unsafe extern "C" {
     fn alfred_place_window(window: *mut c_void, x: f64, y: f64, width: f64, height: f64, shown: bool);
     fn alfred_pointer(x: *mut f64, y: *mut f64) -> bool;
     fn alfred_idle() -> f64;
+    fn alfred_away() -> bool;
     fn alfred_bar_hides_itself() -> bool;
 }
 
@@ -60,6 +61,13 @@ pub fn full_screen(app: &AppHandle) -> bool {
 pub fn idle() -> Duration {
     // SAFETY : lecture sans effet, de n’importe quel fil.
     Duration::try_from_secs_f64(unsafe { alfred_idle() }).unwrap_or_default()
+}
+
+/// Session verrouillée ou écran éteint.
+#[cfg_attr(test, allow(dead_code))]
+pub fn away() -> bool {
+    // SAFETY : lecture sans effet, de n’importe quel fil.
+    unsafe { alfred_away() }
 }
 
 /// Pose et montre la fenêtre ; `None` : la cache.

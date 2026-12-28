@@ -12,6 +12,7 @@ use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows_sys::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
+use windows_sys::Win32::System::StationsAndDesktops::{CloseDesktop, OpenInputDesktop, DESKTOP_SWITCHDESKTOP};
 use windows_sys::Win32::System::SystemInformation::GetTickCount;
 use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
@@ -247,6 +248,20 @@ pub fn full_screen(_app: &AppHandle) -> bool {
         (GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &mut info) != 0).then(|| area(&info.rcMonitor))
     };
     screen.is_some_and(|screen| covered(&screen))
+}
+
+/// Session verrouillée : Windows ne donne plus son bureau.
+#[cfg_attr(test, allow(dead_code))]
+pub fn away() -> bool {
+    // SAFETY : le bureau n’est ouvert que pour savoir s’il se donne, puis refermé.
+    unsafe {
+        let desktop = OpenInputDesktop(0, 0, DESKTOP_SWITCHDESKTOP);
+        if desktop.is_null() {
+            return true;
+        }
+        CloseDesktop(desktop);
+    }
+    false
 }
 
 /// `fresh` : la pastille s’ouvre, la place libre se relit ; sinon la dernière connue suffit.

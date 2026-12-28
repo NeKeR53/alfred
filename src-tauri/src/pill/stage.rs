@@ -448,6 +448,10 @@ mod native {
     pub fn full_screen(_app: &AppHandle) -> bool {
         false
     }
+    #[cfg_attr(test, allow(dead_code))]
+    pub fn away() -> bool {
+        false
+    }
 }
 
 /// Depuis quand ni souris ni clavier n’ont bougé.
@@ -468,6 +472,26 @@ pub fn full_screen() -> bool {
 #[cfg(test)]
 pub fn full_screen() -> bool {
     FULL_SCREEN.load(Ordering::Relaxed)
+}
+
+/// Session verrouillée ou écran éteint : personne ne verrait ce qui s’ouvre.
+#[cfg(not(test))]
+pub fn away() -> bool {
+    native::away()
+}
+
+/// Dans les tests, ce que [`pretend_away`] a posé.
+#[cfg(test)]
+pub fn away() -> bool {
+    AWAY.load(Ordering::Relaxed)
+}
+
+#[cfg(test)]
+static AWAY: AtomicBool = AtomicBool::new(false);
+
+#[cfg(test)]
+pub fn pretend_away(away: bool) {
+    AWAY.store(away, Ordering::Relaxed);
 }
 
 #[cfg(test)]
