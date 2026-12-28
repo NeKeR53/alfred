@@ -898,7 +898,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "remove_automation",
-            "Supprime une automatisation que tu as créée. Celles de l’utilisateur ne se suppriment que par lui.",
+            "Supprime une automatisation. Celle de l’utilisateur : seulement s’il le demande pour celle-là, sinon `ask_user`.",
             json!({ "id": { "type": "string" } }),
             &["id"],
         ),
@@ -1182,6 +1182,8 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         list.extend(crate::agent_folders::tools());
         // Capacités d’Alfred (AP-14) : réunions, documents, recherche, notifications, tâches de fond.
         list.extend(crate::agent_capabilities::tools());
+        // Ce que l’utilisateur fait dans l’application (AP-172).
+        list.push(crate::agent_app::tool());
         // Décisions apprises (AP-91) : les lister et s’en servir ; Alfred corrige l’aiguilleur, un agent lui rend
         // une demande qui n’est pas pour lui.
         list.extend(crate::learned::tools());
@@ -1642,7 +1644,7 @@ pub(crate) async fn call_tool(state: &Shared, conversation: &str, name: &str, ar
 
 /// Module secret que visent les arguments d’un outil (`module`, ou « module/… » dans `page`, `reference`,
 /// `function`, `event`, `state`).
-fn secret_target(hidden: &std::collections::BTreeSet<String>, args: &Value) -> Option<String> {
+pub(crate) fn secret_target(hidden: &std::collections::BTreeSet<String>, args: &Value) -> Option<String> {
     if hidden.is_empty() {
         return None;
     }
@@ -1654,7 +1656,7 @@ fn secret_target(hidden: &std::collections::BTreeSet<String>, args: &Value) -> O
 }
 
 /// Retire d’un résultat en liste (`entries`, ou un tableau) les lignes d’un module secret.
-fn without_hidden(hidden: &std::collections::BTreeSet<String>, mut result: Value) -> Value {
+pub(crate) fn without_hidden(hidden: &std::collections::BTreeSet<String>, mut result: Value) -> Value {
     let secret = |entry: &Value| {
         ["module", "page", "subject", "reference"].into_iter().any(|field| {
             entry.get(field).and_then(Value::as_str).is_some_and(|text| hidden.contains(text.split('/').next().unwrap_or(text)))
@@ -1698,6 +1700,9 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         }
         if let Some(result) = crate::agent_folders::call(state, conversation, name, args).await {
             return result;
+        }
+        if name == crate::agent_app::TOOL {
+            return crate::agent_app::call(state, conversation, args).await;
         }
         if let Some(result) = crate::agent_capabilities::call(state, conversation, name, args).await {
             return result;

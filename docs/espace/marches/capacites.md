@@ -43,6 +43,16 @@ alfred meeting_read
 alfred notify "Entretien transcrit" --body "32 minutes, 2 voix" --tone success
 ```
 
+## Ce que l’utilisateur fait dans l’application
+
+`alfred app` liste les familles (automatisations, réunions, conversations, voix, réglages, comptes…). Puis :
+
+```
+alfred app --family automations
+alfred app --command automations.setEnabled --args '{"id": "…", "enabled": false}'
+alfred app --command app.open --args '{"settings": "voix"}'
+```
+
 ## Pour aller plus loin
 
 - Après `transcribe_audio`, le texte et les voix finissent en arrière-plan : `alfred meetings` montre l’état (`transcribing`, `diarizing`, `ready`).

@@ -236,6 +236,7 @@ script gardé en échec).
 | Protection | Où | Recommandation |
 | --- | --- | --- |
 | Module marqué secret fermé à un modèle public | `ai_secret.rs` | Garder : les données partiraient chez un fournisseur |
+| `app` (AP-172) n’offre aucune commande qui rend la valeur d’un secret (coffre, adresses d’automatisation et de webhook, jetons), ni la levée d’un module secret ; ses réponses sont relues | `agent_app.rs` | Garder : un secret lu par un modèle est perdu |
 | Coffre, secrets hors du texte, jetons du pont local | `secret_refs.rs`, coffre | Garder : un secret lu par un modèle est perdu |
 | Clé d’un skill : elle ne part que dans une commande de ce skill lancée par Alfred en Code Mode, jamais dans `api.run`, le terminal du harnais, un compte ou un autre skill (AP-132) | `skill_keys.rs`, `code_mode_skills.rs` | Garder : demande d’Alexandre du 2026-12-24. Le skill, lui, tourne sans clé comme avant |
 | Page tenue à son module, tables d’un module, accès d’un module à une ressource | `agent_tools.rs`, `space_db.rs`, `permissions.rs` | Garder : une page peut venir d’un marketplace |

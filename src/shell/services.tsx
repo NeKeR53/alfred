@@ -13,6 +13,7 @@ import { watchMeetingMic } from "../features/voice/meetingMic";
 import { messages, useT } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { catchUpRequests, inTauri, invoke, noteRequest, notifySystem, onNativeEvent } from "../lib/native";
+import { bindAgentApp } from "./agentApp";
 import { answerThemeRequest } from "./agentThemes";
 import { onCoreCatchUp } from "./coreLag";
 import { frameErrors } from "./frameErrors";
@@ -153,6 +154,7 @@ function bind() {
   });
   onNativeEvent("agent:codeCancel", cancelAgentCode);
   onNativeEvent("function:cancel", cancelPassage);
+  bindAgentApp();
   // Thèmes de l’agent : une seule interface lit, vérifie, enregistre ou active ; les autres fenêtres suivent.
   onNativeEvent("agent:theme", async (payload) => {
     const request = payload as Parameters<typeof answerThemeRequest>[0] & { requestId: string };
