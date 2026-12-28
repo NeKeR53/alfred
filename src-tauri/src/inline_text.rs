@@ -248,7 +248,7 @@ fn line_of(line: &str, keep_code: &dyn Fn(&str) -> bool) -> (String, Vec<Range<u
     (text, dropped)
 }
 
-/// La ligne sans ses signes de bloc : citation, titre, puce, numéro, case à cocher.
+/// La ligne sans ses signes de bloc : citation, titre, puce, case à cocher. Un numéro reste : il a un sens.
 fn without_block(line: &str) -> &str {
     let mut rest = line.trim_start();
     while let Some(after) = rest.strip_prefix('>') {
@@ -259,16 +259,9 @@ fn without_block(line: &str) -> &str {
     if (1..=6).contains(&hashes) && followed(&rest[hashes..]) {
         return rest[hashes..].trim_start();
     }
-    let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-    let marker = match rest[digits..].chars().next() {
-        Some('.' | ')') if (1..=3).contains(&digits) => digits + 1,
-        Some(c @ ('-' | '*' | '+' | '•')) if digits == 0 => c.len_utf8(),
-        _ => return rest,
-    };
-    if !followed(&rest[marker..]) {
+    let Some(item) = rest.strip_prefix(['-', '*', '+', '•']).filter(|after| followed(after)).map(str::trim_start) else {
         return rest;
-    }
-    let item = rest[marker..].trim_start();
+    };
     ["[ ]", "[x]", "[X]"].iter().find_map(|task| item.strip_prefix(task).filter(|after| after.starts_with(char::is_whitespace))).map_or(item, str::trim_start)
 }
 

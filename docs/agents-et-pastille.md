@@ -5132,7 +5132,9 @@ cartes, notification du système) faisaient pareil. Trois lectures différentes 
 - Barre : le gras, l’italique et le code se voient (`saying.marks`, socle-ui 9.25.0, D-904).
 - Cartes, grande vue : titres, lignes et réponses sans signe. Leur contenu reste en Markdown.
 - Cloche, notification du système (Mac et Windows) : sans signe.
-- Voix : sans signe. Un numéro de liste se dit toujours.
+- Voix : sans signe.
+- Un numéro de liste reste partout, à l’écran comme à la voix : il a un sens (« 1. Devis.pdf »).
+- La lettre ou la valeur à approuver se montre telle qu’elle partira, avec ses signes s’il y en a.
 - Le texte gardé dans la conversation ne change pas.
 
 **Limite.** Un texte coupé au milieu d’un `_italique_` qui commence par un nom en `_` (`_outils`) peut perdre ce souligné.

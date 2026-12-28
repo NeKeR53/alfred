@@ -220,13 +220,7 @@ fn overflow_cut(text: &str) -> Option<usize> {
 
 /// Texte prêt pour la synthèse : sans balisage Markdown, ou `None` s'il n'y a rien à dire.
 fn speakable(piece: &str) -> Option<String> {
-    // Le numéro d’une liste se dit ; la lecture des signes le retirerait.
-    let trimmed = piece.trim_start();
-    let digits = trimmed.len() - trimmed.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-    let numbered = if digits > 0 && trimmed[digits..].starts_with(". ") { digits + 2 } else { 0 };
-    let (number, rest) = trimmed.split_at(numbered);
-    let text = format!("{number}{}", crate::inline_text::plain(rest));
-    let sentence = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let sentence = crate::inline_text::plain(piece).split_whitespace().collect::<Vec<_>>().join(" ");
     sentence
         .chars()
         .any(char::is_alphanumeric)

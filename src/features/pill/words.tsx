@@ -89,13 +89,16 @@ function lineOf({ text, marks }: Inline): { text: string; marks?: Mark[] } {
 
 const line = (markdown: string) => lineOf(readInline(markdown));
 
-/** Un objet de geste sans signes : son genre et son icône restent tels quels. */
+/** Ce qui part tel quel, si l’utilisateur accepte : il le lit comme il partira. */
+const VERBATIM: ReadonlySet<string> = new Set(["kind", "id", "body", "before", "after"]);
+
+/** Un objet de geste sans signes. Son genre, son icône et ce qui part tel quel ne changent pas. */
 function unsigned<T>(value: T): T {
   if (typeof value === "string") return plain(value) as T;
   if (Array.isArray(value)) return value.map(unsigned) as T;
   if (value === null || typeof value !== "object" || isValidElement(value)) return value;
   return Object.fromEntries(
-    Object.entries(value).map(([key, one]) => [key, key === "kind" || key === "id" ? one : unsigned(one)]),
+    Object.entries(value).map(([key, one]) => [key, VERBATIM.has(key) ? one : unsigned(one)]),
   ) as T;
 }
 

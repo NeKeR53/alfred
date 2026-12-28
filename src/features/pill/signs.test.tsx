@@ -120,6 +120,16 @@ it.each<[string, PillNotice]>([
   expect(within(document.body).queryAllByText(SIGNS)).toEqual([]);
 });
 
+it("ce qui part tel quel se lit comme il partira", async () => {
+  const letter = { kind: "send" as const, caption: "À **Paul**", body: "**Bonjour** Paul,\n- le devis" };
+  render(<PillWindow />);
+  const { cards, stack } = stacked([{ card: "question", question: { ...question, choices: [], sheet: letter } }]);
+  await show({ kind: "closed" }, { cards, ...(stack ? { stack } : {}) });
+  await screen.findAllByRole("article");
+  expect(document.body).toHaveTextContent("**Bonjour** Paul, - le devis");
+  expect(document.body).not.toHaveTextContent("**Paul**");
+});
+
 it("la cloche et la notification du système : aucun signe", async () => {
   bindAgentNotify();
   act(() => native.emit("pill:told", { title: "**3 mails**", body: "De `Paul`", failed: false, source: "Mails" }));

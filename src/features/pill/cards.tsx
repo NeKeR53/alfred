@@ -182,18 +182,21 @@ const written = (text: string): Pick<CompanionCard, "text" | "content"> => {
   return isShort(said) ? { text: headline(said) } : { content: <FormattedText text={said} /> };
 };
 
+/** L’objet d’un accord, parmi les lignes d’une carte. */
+const SHEET = "sheet";
+
 /** La chose en jeu, en une ligne : la carte n’a pas d’objet qui dépasse. */
 function sheetLines(sheet: CompanionSheet | undefined): CompanionItem[] {
   if (!sheet) return [];
   if (sheet.kind === "change")
-    return [{ id: "sheet", title: sheet.caption, detail: [sheet.before, sheet.after].filter(Boolean).join(" → ") }];
+    return [{ id: SHEET, title: sheet.caption, detail: [sheet.before, sheet.after].filter(Boolean).join(" → ") }];
   if (sheet.kind === "place")
     return [
-      { id: "sheet", title: sheet.caption, detail: [sheet.days[sheet.at], sheet.slot].filter(Boolean).join(" · ") },
+      { id: SHEET, title: sheet.caption, detail: [sheet.days[sheet.at], sheet.slot].filter(Boolean).join(" · ") },
     ];
-  if (sheet.kind === "send") return [{ id: "sheet", title: sheet.caption, detail: sheet.body }];
-  if (sheet.kind === "launch") return [{ id: "sheet", title: sheet.caption, detail: sheet.steps.join(" · ") }];
-  return [{ id: "sheet", title: sheet.title, ...(sheet.kind === "confirm" ? { detail: sheet.caption } : {}) }];
+  if (sheet.kind === "send") return [{ id: SHEET, title: sheet.caption, detail: sheet.body }];
+  if (sheet.kind === "launch") return [{ id: SHEET, title: sheet.caption, detail: sheet.steps.join(" · ") }];
+  return [{ id: SHEET, title: sheet.title, ...(sheet.kind === "confirm" ? { detail: sheet.caption } : {}) }];
 }
 
 /** Le seul contenu, s’il propose une action et que l’agent n’a pas mis de boutons : Alfred met les siens. */
@@ -360,7 +363,7 @@ function questionCard(question: PillQuestion, drawn: Drawn): CompanionCard {
     }));
     // À qui part la lettre se lit toujours, même sans champs. Son texte est déjà sur la carte.
     const { sheet } = question;
-    const stake = sheet?.kind === "send" ? [{ id: "sheet", title: sheet.caption }] : sheetLines(sheet);
+    const stake = sheet?.kind === "send" ? [{ id: SHEET, title: sheet.caption }] : sheetLines(sheet);
     const lines = fields.length > 0 ? fields : stake;
     return {
       ...base,
@@ -570,7 +573,8 @@ const optional = (text: string | undefined) => (text === undefined ? undefined :
 
 /**
  * Une carte ne met en forme que son contenu (`content`, en Markdown) : ailleurs, les signes partent (AP-183). Une
- * commande (`code`) et ce que l’utilisateur a écrit (`field.value`) restent tels quels.
+ * commande (`code`), ce que l’utilisateur a écrit (`field.value`) et l’objet d’un accord (`SHEET` : la lettre, la
+ * nouvelle valeur) restent tels quels.
  */
 function unsigned(card: CompanionCard): CompanionCard {
   const clean = { ...card };
@@ -590,7 +594,7 @@ function unsigned(card: CompanionCard): CompanionCard {
     clean.items = clean.items.map((item) => ({
       ...item,
       title: plain(item.title),
-      ...(item.detail ? { detail: plain(item.detail) } : {}),
+      ...(item.detail && item.id !== SHEET ? { detail: plain(item.detail) } : {}),
       ...(item.status ? { status: plain(item.status) } : {}),
       ...(item.hint ? { hint: plain(item.hint) } : {}),
     }));

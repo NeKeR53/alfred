@@ -53,7 +53,8 @@
   { "why": "image", "from": "![Courbe](/tmp/a_b.png)", "text": "Courbe", "marks": [] },
   { "why": "titre", "from": "## Résumé", "text": "Résumé", "marks": [] },
   { "why": "puces", "from": "- un\n* deux\n+ trois\n- [x] fait", "text": "un\ndeux\ntrois\nfait", "marks": [] },
-  { "why": "liste numérotée", "from": "1. un\n2) deux", "text": "un\ndeux", "marks": [] },
+  { "why": "liste numérotée", "from": "1. **un**\n2) deux", "text": "1. un\n2) deux", "marks": ["strong:un"] },
+  { "why": "fichier numéroté", "from": "1. Devis.pdf", "text": "1. Devis.pdf", "marks": [] },
   { "why": "citation", "from": "> > **Note** citée", "text": "Note citée", "marks": ["strong:Note"] },
   {
     "why": "séparateur et bloc de code",

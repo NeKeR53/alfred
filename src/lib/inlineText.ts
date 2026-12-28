@@ -195,8 +195,8 @@ function lineOf(line: string): Inline {
   return { text, marks };
 }
 
-/** Les signes de bloc en tête de ligne : citation, titre, puce, numéro, case à cocher. */
-const BLOCK = /^\s*(?:>\s?)*\s*(?:#{1,6}(?:\s+|$)|(?:[-*+•]|\d{1,3}[.)])(?:\s+|$)(?:\[[ xX]\]\s+)?)?/;
+/** Les signes de bloc en tête de ligne : citation, titre, puce, case à cocher. Un numéro reste : il a un sens. */
+const BLOCK = /^\s*(?:>\s?)*\s*(?:#{1,6}(?:\s+|$)|[-*+•](?:\s+|$)(?:\[[ xX]\]\s+)?)?/;
 const RULE = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
 const FENCE = /^\s*(```|~~~)/;
 
