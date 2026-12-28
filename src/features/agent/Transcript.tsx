@@ -46,6 +46,7 @@ import {
   type ConversationHeader,
   type ConversationRuntime,
   isNotice,
+  isWatchMessage,
   type QueuedMessage,
   splitSubject,
   type Turn,
@@ -278,10 +279,10 @@ function TurnWork({
   );
 }
 
-/** Repère d’un message de l’utilisateur dans la marge du fil (D-747) ; une relance et une mission n’en sont pas. */
+/** Repère d’un message de l’utilisateur dans la marge du fil (D-747) ; ni une relance, ni une mission, ni un suivi. */
 function marksOf(turns: readonly Turn[]): { key: string; label: string }[] {
   return turns.flatMap(({ id, user, retryOf }) => {
-    if (retryOf || user.mission) return [];
+    if (retryOf || user.mission || isWatchMessage(id)) return [];
     const label = user.text.trim() || user.attachments[0]?.name || user.contexts.find(({ hidden }) => !hidden)?.title;
     return label ? [{ key: id, label: label.slice(0, 200) }] : [];
   });
@@ -492,8 +493,10 @@ const TurnView = memo(function TurnView({
   );
   return (
     <>
-      {/* Comme OneApp : une relance reprend le même message, sa bulle n’est pas redessinée. */}
-      {turn.retryOf ? null : <UserEntry turn={turn} cwd={cwd} onResend={onResend} onFork={onForkUser} />}
+      {/* Comme OneApp : une relance reprend le même message, sa bulle n’est pas redessinée. Un suivi n’en a jamais (AP-181). */}
+      {turn.retryOf || isWatchMessage(turn.id) ? null : (
+        <UserEntry turn={turn} cwd={cwd} onResend={onResend} onFork={onForkUser} />
+      )}
       {routing ? <RoutingLine entry={routing} /> : null}
       {!completed ? (
         <>
@@ -934,7 +937,7 @@ export function Transcript({
     );
   }
   for (const item of runtime.queued) {
-    if (item.sending) entries.push(<LeavingEntry key={item.id} cwd={cwd} item={item} />);
+    if (item.sending && !isWatchMessage(item.id)) entries.push(<LeavingEntry key={item.id} cwd={cwd} item={item} />);
   }
   for (const placement of runtime.questions) {
     entries.push(<QuestionCard key={placement.requestId} conversation={conversationId} question={placement} />);

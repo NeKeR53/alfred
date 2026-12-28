@@ -617,6 +617,8 @@ export const MISSION_TURN = "mission-";
 export const WORKER_TURN = "worker-";
 /** Relance d’un suivi perdu avec sa session (AP-151) : le cœur donne à ces suivis un identifiant qui commence ainsi. */
 export const LOST_TURN = `${WATCH_TURN}lost-`;
+/** Un message de suivi s’adresse à l’agent seul : ni le fil, ni la file au-dessus de la saisie ne le montrent (AP-181). */
+export const isWatchMessage = (id: string) => id.startsWith(WATCH_TURN);
 /** Une réponse qui prolonge un travail déjà demandé : retour d’un sous-agent ou d’une commande, suivi perdu. */
 export const isFollowUp = (turnId: string) => turnId.startsWith(WORKER_TURN) || turnId.startsWith(LOST_TURN);
 /** Début de l’identifiant du contexte joint à une relance « verify obligatoire » (retirée le 2026-12-22 ; reste pour les tours déjà gardés). */

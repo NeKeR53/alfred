@@ -117,6 +117,29 @@ describe("question de l’agent", () => {
   });
 });
 
+describe("suivi parti (AP-181)", () => {
+  const watch = (id: string) => ({ text: `Relance automatique ${id}`, attachments: [], contexts: [] });
+
+  it("montre la réponse de l’agent, sans la bulle ni le repère du suivi, même perdu", () => {
+    const turns = [turn("t1"), turn("watch:w1", { user: watch("w1") }), turn("watch:lost-w2", { user: watch("w2") })];
+    render(<Transcript conversation={conversation(turns)} runtime={idle} />);
+    expect(screen.getAllByText("Demande t1").length).toBeGreaterThan(0);
+    expect(screen.getByText("Réponse watch:w1")).toBeTruthy();
+    expect(screen.getByText("Réponse watch:lost-w2")).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain("Relance automatique");
+  });
+
+  it("ne montre pas un suivi qui part ; un message de l’utilisateur qui part se voit", () => {
+    const queued = [
+      { id: "watch:w3", message: watch("w3"), sending: true },
+      { id: "q1", message: { text: "Et la suite ?", attachments: [], contexts: [] }, sending: true },
+    ];
+    render(<Transcript conversation={conversation([turn("t1")])} runtime={{ ...idle, queued }} />);
+    expect(screen.getByText("Et la suite ?")).toBeTruthy();
+    expect(document.body.innerHTML).not.toContain("Relance automatique");
+  });
+});
+
 describe("présentation d’un tour", () => {
   it("donne la remise du message comme OneApp", () => {
     expect(turnDelivery(turn("t", { status: "running", items: [], delivery: "sending" })).status).toBe("sending");

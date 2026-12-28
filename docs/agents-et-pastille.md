@@ -5006,3 +5006,15 @@ cinq). Elles n’entrent pas dans la tête qui les juge. La tête livrée appren
 - Les contraires se confondent encore (monter et baisser, couper et remettre le son, ne plus déranger et déranger).
 - La correction proche touche peu de phrases : 5 % de celles à un mot d’écart.
 - L’examen caché n’a pas été passé ici. Windows n’est pas mesuré.
+
+### AP-181. Un suivi parti ne se lit pas dans le fil
+
+Suite d’AP-180 (accord d’Alexandre, 2026-12-28). Une relance partie s’affichait comme un message de l’utilisateur : une grande
+bulle bleue « Relance automatique… », avec son JSON.
+
+- **Le message d’un suivi va à l’agent seul** (`isWatchMessage`, identifiant `watch:`). Ni bulle, ni repère dans la marge, ni
+  message qui part, ni ligne dans la file au-dessus de la saisie. Vrai aussi pour un suivi perdu avec sa session (AP-151).
+- **La réponse de l’agent reste**, avec son travail.
+- **La file garde son ordre** : un suivi caché ne change pas de place quand on déplace les autres messages.
+- Rien n’est effacé : le message reste dans la conversation gardée. Seul l’affichage change, donc les anciennes bulles
+  disparaissent aussi.

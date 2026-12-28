@@ -10,7 +10,7 @@ import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import { useComposerLocked } from "./drafts";
 import { mentionReferences } from "./lib/composerReferences";
-import type { QueuedMessage } from "./model";
+import { isWatchMessage, type QueuedMessage } from "./model";
 import { useAgents } from "./store";
 
 /**
@@ -36,6 +36,9 @@ function queuedTextEditable(message: QueuedMessage["message"]): boolean {
   return queuedEditable(message) && !message.references?.length;
 }
 
+/** Un message que la pile montre : ni en train de partir, ni un suivi (AP-181). */
+export const isWaiting = (item: QueuedMessage) => !item.sending && !isWatchMessage(item.id);
+
 export function QueueList({
   queue,
   disabled,
@@ -51,8 +54,8 @@ export function QueueList({
   onRemove: (item: QueuedMessage) => void;
   onReorder: (ids: string[]) => Promise<void> | void;
 }) {
-  // Un message en train de partir n’est plus en attente : le relevé le montre.
-  const waiting = queue.filter((item) => !item.sending);
+  // Un message en train de partir n’est plus en attente : le relevé le montre. Un suivi ne se montre nulle part.
+  const waiting = queue.filter(isWaiting);
   const byId = new Map(waiting.map((item) => [item.id, item]));
   const run = (action: (item: QueuedMessage) => void) => (id: string) => {
     const item = byId.get(id);
@@ -68,9 +71,9 @@ export function QueueList({
         isEditable: queuedTextEditable(message),
       }))}
       onReorder={(ids) => {
-        // Les messages en train de partir gardent leur place en tête de la file du store.
-        const leaving = queue.filter((item) => item.sending).map((item) => item.id);
-        return onReorder([...leaving, ...ids]);
+        // Ce que la pile ne montre pas (message qui part, suivi) garde sa place dans la file du store.
+        const next = [...ids];
+        return onReorder(queue.map((item) => (isWaiting(item) ? (next.shift() ?? item.id) : item.id)));
       }}
       onChangeText={(id, text) => {
         const item = byId.get(id);

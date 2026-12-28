@@ -463,6 +463,26 @@ describe("file d’attente", () => {
     );
   });
 
+  it("un suivi en file ne se montre pas et garde sa place quand on déplace les autres (AP-181)", async () => {
+    const reorderQueued = vi.fn();
+    const queued = [
+      item("q1", { text: "Premier" }),
+      item("watch:w1", { text: "Relance automatique" }),
+      item("q2", { text: "Second" }),
+    ];
+    useAgents.setState({
+      reorderQueued,
+      runtime: { a: { status: "responding", approvals: [], questions: [], queued } },
+    } as never);
+    render(<Footer id="a" responding />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Envoyer le message 1 maintenant" })).toBeEnabled());
+    const cards = within(screen.getByRole("region", { name: /en file/ })).getAllByRole("listitem");
+    expect(cards).toHaveLength(2);
+    expect(document.body.innerHTML).not.toContain("Relance automatique");
+    fireEvent.keyDown(cards[0], { key: "ArrowDown", altKey: true });
+    await waitFor(() => expect(reorderQueued).toHaveBeenCalledWith("a", ["q2", "watch:w1", "q1"]));
+  });
+
   it("Alt + flèche bas sur une carte réordonne la file", async () => {
     // Le store remet sa file dans l’ordre demandé, comme le fera `reorderQueued` du moteur des conversations.
     const reorderQueued = vi.fn(async (id: string, ids: string[]) => {

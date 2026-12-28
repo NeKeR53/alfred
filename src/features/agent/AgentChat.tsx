@@ -33,7 +33,7 @@ import { closeWork, openWork, useShownWork, workContext, workDraftKey } from "./
 import { modelChoiceLabel, useHarnessCatalog } from "./panel/agentPreferences";
 import { livePlan } from "./panel/PlanSteps";
 import { useRunningPassages } from "./passages";
-import { ConversationQueue } from "./QueueList";
+import { ConversationQueue, isWaiting } from "./QueueList";
 import { useStopRunning } from "./stopRunning";
 import { useAgents } from "./store";
 import { ConversationQuestion, Transcript } from "./Transcript";
@@ -218,7 +218,7 @@ export function AgentChat({
     ) : undefined;
   const responding = runtime.status !== "idle";
   // Montée seulement quand un message attend.
-  const waiting = runtime.queued.some((item) => !item.sending);
+  const waiting = runtime.queued.some(isWaiting);
   const queue = conversation && shown && waiting ? <ConversationQueue conversationId={conversation.id} /> : undefined;
   const options =
     conversation && writable ? <ConversationOptions conversation={conversation} responding={responding} /> : undefined;
