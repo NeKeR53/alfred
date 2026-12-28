@@ -142,8 +142,11 @@ it("après une heure, une ligne qui n’attend rien quitte la cloche, lue ou non
     notify({ title: "Un agent attend", quiet: true, persistent: true });
     show(ask("q1"), newsOf({ id: "news:2", failed: true }), { ...newsOf({ id: "news:1" }), seen: true } as PillNotice);
     vi.advanceTimersByTime(59 * 60_000);
+    window.dispatchEvent(new Event("focus"));
     expect(notifications.getItems()).toHaveLength(5);
     vi.advanceTimersByTime(2 * 60_000);
+    // Il revient dans la fenêtre : aucune minuterie n’a tourné.
+    window.dispatchEvent(new Event("focus"));
     expect(notifications.getItems().map(({ title }) => title)).toEqual([
       "Question q1 ?",
       "Un agent attend",

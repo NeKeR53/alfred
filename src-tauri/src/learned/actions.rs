@@ -6,7 +6,7 @@
 //! lit (accords).
 //!
 //! **Livrée apprise** (`actions_tete.json`) : apprendre ses phrases de départ prend des minutes. La tête est faite des
-//! seules phrases de `actions_depart.json` (`tests_actions.rs`). Des exemples de l’utilisateur la font réapprendre.
+//! seules phrases de `actions_depart/` (`tests_actions.rs`). Une correction de l’utilisateur se retient pour les mêmes mots.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};

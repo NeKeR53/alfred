@@ -68,25 +68,20 @@ export function bindBellCount() {
 
 /** Ce que la dernière vue de la pastille dit attendre l’utilisateur. */
 let waitingCards: ReadonlySet<string> = new Set();
-let leaving: ReturnType<typeof setTimeout> | undefined;
-
-/** Un délai plus long que 24 jours déborde dans un navigateur : la suite se revoit au réveil. */
-const LONGEST_WAIT = 24 * 60 * 60_000;
 
 /**
  * Une ligne qui n’attend rien quitte la cloche après la durée réglée, comme sa carte (AP-176). Une question, une panne
- * ou un message qui attend une réponse reste. Un seul réveil, à l’heure de la prochaine.
+ * ou un message qui attend une réponse reste. Sans minuterie : revu au retour dans la fenêtre, et à chaque événement de
+ * la pastille ou de la cloche. Le cœur en envoie un à l’heure où une carte part.
  */
 function leaveOnTime() {
-  clearTimeout(leaving);
   const keep = useAppearanceStore.getState().keepMinutes * 60_000;
   const known = new Map(useNotifications.getState().items.map((item) => [item.socleId, item]));
-  const plain = notifications.getItems().filter(({ id }) => {
+  const before = Date.now() - keep;
+  const old = notifications.getItems().filter(({ id, at }) => {
     const item = known.get(id);
-    return !item?.persistent && !(item?.card && waitingCards.has(item.card));
+    return at <= before && !item?.persistent && !(item?.card && waitingCards.has(item.card));
   });
-  const now = Date.now();
-  const old = plain.filter(({ at }) => now - at >= keep);
   if (old.length > 0) {
     isTold = true;
     try {
@@ -95,11 +90,6 @@ function leaveOnTime() {
       isTold = false;
     }
   }
-  const next = plain.reduce(
-    (soonest, { at }) => (now - at < keep ? Math.min(soonest, at + keep - now) : soonest),
-    Infinity,
-  );
-  leaving = next === Infinity ? undefined : setTimeout(leaveOnTime, Math.min(next, LONGEST_WAIT));
 }
 
 /** Les cartes que le cœur vient de nous dire lues : la cloche n’a pas à les lui redire. */
@@ -160,6 +150,7 @@ export function bindBell() {
   useAppearanceStore.subscribe(({ keepMinutes }, { keepMinutes: last }) => {
     if (keepMinutes !== last) leaveOnTime();
   });
+  window.addEventListener("focus", leaveOnTime);
   let before = notifications.getItems();
   notifications.subscribe(() => {
     const now = notifications.getItems();

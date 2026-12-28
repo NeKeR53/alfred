@@ -4953,6 +4953,7 @@ information, sans limite pour une carte ouverte). Code commun au Mac et à Windo
 - **Cloche** : même durée, même tri. Une ligne qui attend une réponse reste.
 - **Réglage** : Réglages › Apparence, « Notifications gardées dans la liste » : 30 minutes, 1 heure, 4 heures, 1 jour. Clé
   `notifications.keepMinutes`. Une durée plus courte agit tout de suite.
-- **Charge** : aucun contrôle périodique. Un seul réveil, à l’heure de la prochaine (`leave_later`, `leaveOnTime`).
+- **Charge** : aucun contrôle périodique. Le cœur prévoit un seul réveil, à l’heure de la prochaine (`leave_later`). La cloche se
+  revoit à chaque événement et au retour dans la fenêtre (`leaveOnTime`).
 
 L’écran ne change pas : une information part toujours après 30 secondes au plus.
