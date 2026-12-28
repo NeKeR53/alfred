@@ -7,7 +7,7 @@ Décidé le 2026-11-25, sans questions à Alexandre (délégation). Chaque déci
 Une automatisation exécute une **action** sans que l’utilisateur la lance lui-même. Elle a :
 
 - un **nom** et un identifiant (tiré du nom) ;
-- un **déclencheur** : planning cron, appel HTTP local, script, **un état qui change** (A-19), ou **en continu** (A-35) ;
+- un **déclencheur** : planning cron, appel HTTP local, script, **un état qui change** (A-19), **en continu** (A-35), **une seule fois** (A-37) ou **selon l’agenda** (A-38) ;
 - une **action**, parmi trois :
   - **déterministe** : une ou plusieurs étapes, dans l’ordre, chacune avec son entrée fixe et ses conditions : une fonction de n’importe quel module (avec son compte, `input.instance`), une capacité d’Alfred (A-22) ou une question (A-30) ;
   - **script** : une fonction de module ou un script gardé qui enchaîne les autres avec sa propre logique ;
@@ -599,6 +599,57 @@ suivant redonne les éléments. Une automatisation ne tourne jamais deux fois en
 - Si un élément fait toujours échouer l’agent, compter les essais dans la même note et l’écarter après quelques-uns, en
   prévenant.
 - Marquer avant seulement quand perdre l’élément est sans conséquence (une simple annonce).
+
+### A-37. Une seule fois
+
+Demandé par Alexandre le 2026-12-28 : un suivi « 10 minutes avant ceci », rangé chez l’agent qui en répond. Pas de
+nouvelle page : le moteur des automatisations est étendu.
+
+- Forme : `{ "kind": "once", "at": "2027-01-05T09:50", "lateMinutes": 30 }`. `at` : heure locale, ou avec un décalage
+  explicite. Heure répétée (passage à l’heure d’hiver) : la première. Heure qui n’existe pas (passage à l’heure d’été) :
+  une heure plus tard. Une date passée à la création est une erreur : « Cette heure est passée : donnez une nouvelle
+  date. »
+- La boucle `tick` (15 s) la lance dès que l’heure est atteinte. Le script tourne ; un agent part par `launch` (A-36).
+- Le départ est écrit en base **avant** de lancer, en une seule écriture : ni double départ, ni départ après un
+  redémarrage. Un passage coupé par une fermeture ne repart pas seul.
+- Veille ou Alfred fermé à l’heure dite : elle part en retard. Au-delà de `lateMinutes`, elle est abandonnée, et le
+  Journal le dit. Sans `lateMinutes`, elle part toujours.
+- Ensuite elle est « Faite » (`doneAt`, avec l’issue) : jamais relancée. Une nouvelle date future la réactive. La
+  reprise d’une automatisation en pause dont l’heure est passée ne la lance pas.
+- Le rappel ponctuel d’un agent passe par là. `wait_for_event` reste pour attendre un événement.
+
+### A-38. Selon l’agenda
+
+- Forme : `{ "kind": "calendar", "source": "<agent>/scripts/agenda.ts", "minutes": -10, "anchor": "start", "on": "time",
+  "event": "…", "title": "…", "withGuests": true, "allDay": true, "lateMinutes": 5 }`. Seuls `source` et `minutes`
+  comptent pour `on: "time"` ; `on: "change"` n’a besoin que de `source`.
+- **La source est un script gardé.** Il reçoit `{ from, to }` et rend `{ events: [{ id, title, start, end, allDay?,
+  cancelled?, guests?, place?, link? }] }`. Le moteur ne connaît aucun service : Google, Outlook ou autre, Mac et Windows
+  pareils. Chaque occurrence a son `id`.
+- **Une lecture partagée** par source : toutes les 5 minutes, de J−1 à J+8 (élargi par un long délai), au réveil, à la
+  création (au passage suivant de la boucle) et avant un départ si la dernière a plus d’une minute. Aucune lecture sans
+  automatisation active. Jamais deux lectures d’une source à la fois ; aucune ne retient la boucle.
+- **Une erreur n’est jamais une absence** : la dernière lecture réussie reste. Un rendez-vous absent d’une lecture
+  réussie est annulé. Une panne de plus de 30 minutes se voit, une fois.
+- Rendez-vous déplacé : l’action suit, et repart si elle était déjà partie. Table durable (automatisation, rendez-vous,
+  instant prévu), écrite avant de lancer, gardée 7 jours après la fin. Deux départs à la même minute passent l’un après
+  l’autre.
+- Après une veille : départ tant que le rendez-vous n’est pas fini ; 12 h au plus pour un départ après la fin ;
+  `lateMinutes` resserre. Sinon, abandon écrit au Journal.
+- `on: "change"` : la première lecture sert de repère. `$event` vaut `{ change: "added|moved|updated|cancelled", before,
+  event }`. Un rendez-vous entré dans la fenêtre par le temps qui passe n’est pas un ajout.
+- Avec `event`, l’automatisation est « Faite » quand son départ a eu lieu et que le rendez-vous est fini, ou annulé.
+- **Responsable** : l’agent de la source, sauf `owner`. Chaque agent montre les siennes (AP-140).
+- Code : `automation_timed.rs`.
+
+**Limites (A-37, A-38).**
+
+- Rien ne part quand Alfred est fermé (A-9).
+- La fraîcheur dépend des 5 minutes et de la relecture avant départ. Si cette relecture échoue, l’action part sur la
+  dernière lecture connue.
+- Un rendez-vous déplacé hors de la fenêtre lue compte comme annulé.
+- Non vérifié : un vrai agenda (la forme de `gog calendar events --json` vient de l’API Google, sans essai réel), la
+  vraie application, Windows, une vraie veille.
 
 ## Suites possibles (non faites)
 

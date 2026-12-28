@@ -1,4 +1,5 @@
 import { messages } from "../../i18n";
+import { intlLocale, localDateTime } from "../../i18n/format";
 import { cronDays, cronTime } from "../../lib/cronTime";
 import { invoke } from "../../lib/native";
 import { useShell } from "../../shell/store";
@@ -11,7 +12,27 @@ export type AutomationTrigger =
   /** Un état partagé change (`docs/lectures-partagees.md`) : « module/etat », ses paramètres, son compte. */
   | { kind: "state"; state: string; params?: Record<string, unknown>; instance?: string }
   /** En continu (A-35) : l’action repart dès qu’elle finit, tant qu’Alfred est ouvert. */
-  | { kind: "continuous" };
+  | { kind: "continuous" }
+  /** Une seule fois (A-37) : `at`, l’instant rangé par le cœur. */
+  | { kind: "once"; at: string; lateMinutes?: number }
+  | CalendarTrigger;
+
+/** Selon l’agenda (A-38) : `source` est un script gardé d’un agent qui rend les rendez-vous. */
+export interface CalendarTrigger {
+  kind: "calendar";
+  source: string;
+  on?: "time" | "change";
+  minutes?: number;
+  anchor?: "start" | "end";
+  event?: string;
+  title?: string;
+  withGuests?: boolean;
+  allDay?: boolean;
+  lateMinutes?: number;
+}
+
+/** Issue d’une automatisation « Faite ». */
+export type DoneStatus = "ok" | "error" | "stopped" | "dropped" | "cancelled" | "running";
 
 /** État déclaré par un module, qu’une automatisation peut suivre (`states.catalog`). */
 export interface DeclaredState {
@@ -25,7 +46,7 @@ export async function listDeclaredStates(): Promise<DeclaredState[]> {
   return (await invoke<{ states: DeclaredState[] }>("states.catalog")).states;
 }
 
-type AutomationStatus = "active" | "paused" | "invalid";
+type AutomationStatus = "active" | "paused" | "invalid" | "done";
 
 /** Capacités d’Alfred qu’une étape appelle sans script (A-22, `CAPABILITIES` du cœur). */
 export const STEP_CAPABILITIES = ["ai.decide", "ai.oneShot", "shell.notify"] as const;
@@ -120,6 +141,13 @@ export interface AutomationItem {
   /** Conversation du dernier passage agentique. */
   lastConversation: string | null;
   nextRunAt: string | null;
+  /** Agenda (A-38) : le rendez-vous du prochain départ. */
+  nextEvent?: { title: string; start: string } | null;
+  /** Source d’agenda en panne depuis plus de 30 minutes. */
+  sourceError?: string | null;
+  /** Une fois ou rendez-vous précis : quand elle a été faite, et comment. */
+  doneAt?: string | null;
+  doneStatus?: DoneStatus | null;
   /** Ancienne forme (A-36) : elle ne part plus, `problem` dit pourquoi. */
   stopped?: boolean;
   /** Fichier du script, pour l’ouvrir. */
@@ -176,6 +204,30 @@ function cronLabel(cron: string): string {
   return days ? t.triggerDays(days, time) : t.triggerDaily(time);
 }
 
+const longDate = localDateTime({ weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
+
+/** « 10 min », « 2 h », « 1 j » dans la langue de l’interface. */
+function offsetLabel(minutes: number): string {
+  const [value, unit] =
+    minutes % 1440 === 0 ? [minutes / 1440, "day"] : minutes % 60 === 0 ? [minutes / 60, "hour"] : [minutes, "minute"];
+  return new Intl.NumberFormat(intlLocale(), { style: "unit", unit, unitDisplay: "short" }).format(value);
+}
+
+/** « 10 min avant chaque réunion », « Quand un rendez-vous change ». */
+function calendarRule(trigger: CalendarTrigger): string {
+  const t = messages().automations.timed;
+  if (trigger.on === "change") return t.onChange;
+  const minutes = trigger.minutes ?? 0;
+  const rule = t.rule(
+    minutes,
+    offsetLabel(Math.abs(minutes)),
+    trigger.anchor === "end",
+    trigger.withGuests === true,
+    Boolean(trigger.event),
+  );
+  return trigger.title ? `${rule} · « ${trigger.title} »` : rule;
+}
+
 /** Le déclencheur, en clair. */
 export function triggerLabel(trigger: AutomationTrigger): string {
   const t = messages().automations;
@@ -194,6 +246,10 @@ export function triggerLabel(trigger: AutomationTrigger): string {
         .join(", ");
       return t.triggerState(trigger.state, params);
     }
+    case "once":
+      return t.timed.once(longDate.format(new Date(trigger.at)));
+    case "calendar":
+      return calendarRule(trigger);
   }
 }
 

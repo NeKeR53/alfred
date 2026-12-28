@@ -11,6 +11,52 @@ export const automations: typeof reference = {
   /** « 14:02 », ou le jour et l’heure. */
   listeningSince: (at: string) => `Lauscht seit ${at}`,
   triggerState: (state: string, params: string) => `Wenn sich ${state} ändert${params ? ` (${params})` : ""}`,
+  timed: {
+    once: (at: string) => `Einmal, ${at}`,
+    onChange: "Wenn sich ein Termin ändert",
+    rule: (minutes: number, offset: string, end: boolean, meeting: boolean, one: boolean) => {
+      const each = meeting ? (one ? "der Besprechung" : "jeder Besprechung") : one ? "dem Termin" : "jedem Termin";
+      const of = meeting ? (one ? "der Besprechung" : "jeder Besprechung") : one ? "des Termins" : "jedes Termins";
+      if (minutes === 0) return `Zu ${end ? "Ende" : "Beginn"} ${of}`;
+      const side = minutes < 0 ? "vor" : "nach";
+      if (end) return `${offset} ${side} Ende ${of}`;
+      return minutes < 0 ? `${offset} vor ${each}` : `${offset} nach Beginn ${of}`;
+    },
+    next: (at: string, side: "before" | "after" | "at", title: string) =>
+      `Nächste: ${at}, ${side === "before" ? "vor " : side === "after" ? "nach " : ""}„${title}“`,
+    finished: {
+      ok: (at: string) => `Erledigt am ${at}`,
+      error: (at: string) => `Fehlgeschlagen am ${at}`,
+      stopped: (at: string) => `Angehalten am ${at}`,
+      dropped: (at: string) => `Verworfen am ${at}`,
+      cancelled: (at: string) => `Termin abgesagt, ${at}`,
+      running: (at: string) => `Gestartet am ${at}`,
+    },
+    done: "Erledigt",
+    group: "Erledigt",
+    upcoming: "Erinnerungen und Kalender",
+    onceOption: "Nur einmal",
+    onceDescription: "Zu einem bestimmten Datum und einer Uhrzeit.",
+    calendarOption: "Nach dem Kalender",
+    calendarDescription: "Vor oder nach einem Termin, oder wenn er sich ändert.",
+    onceAt: "Datum und Uhrzeit",
+    source: "Kalenderquelle",
+    sourceDescription:
+      "Das Skript eines Agenten, das die Termine liest. Fragen Sie den Agenten für den Kalender danach.",
+    noSource: "Kein Agentenskript. Bitten Sie den Agenten für den Kalender, eines zu schreiben.",
+    on: "Sie startet",
+    onTime: "Vor oder nach einem Termin",
+    minutes: "Minuten",
+    side: "Vor oder nach",
+    before: "Vor",
+    after: "Nach",
+    anchor: "Bezogen auf",
+    start: "Den Beginn",
+    end: "Das Ende",
+    title: "Titel enthält",
+    withGuests: "Nur mit Gästen",
+    allDay: "Auch ganztägige Termine",
+  },
   actionFunction: (name: string) => `Funktion ${name}`,
   actionSteps: (count: number, functions: string) => `${count} Schritte: ${functions}`,
   actionScript: (name: string) => `Skript ${name}`,
@@ -171,7 +217,7 @@ export const automations: typeof reference = {
   supervisionLegend: "Verantwortlicher Agent",
   owner: "Verantwortlich",
   ownerDescription:
-    "Startet diese Automatisierung neu und korrigiert sie. Standard: der Autor ihres Skripts, sonst Alfred.",
+    "Startet diese Automatisierung neu und korrigiert sie. Standard: der Agent der Kalenderquelle oder der Autor ihres Skripts, sonst Alfred.",
   agentsLoading: "Agenten werden geladen…",
   exceptions: (agent: string) => `Ausnahmen an ${agent} übergeben`,
   exceptionsDescription:

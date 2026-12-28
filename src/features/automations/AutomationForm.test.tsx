@@ -275,3 +275,52 @@ it("une automatisation « En continu » rouvre sur ce choix", () => {
   );
   expect(screen.getByRole("radio", { name: /En continu/ })).toBeChecked();
 });
+
+const agendaScripts = [
+  ...functions,
+  {
+    reference: "mails/scripts/agenda.ts",
+    module: "agent:mails",
+    moduleName: "Mails",
+    id: "scripts/agenda.ts",
+    description: "",
+    instances: [],
+  },
+];
+const saved = () => vi.mocked(invoke).mock.calls.find(([command]) => command === "automations.save")?.[1];
+
+it("enregistre « Selon l’agenda » : la source d’un agent, avant ou après, et les filtres (A-38)", async () => {
+  const user = userEvent.setup({ delay: null });
+  render(<AutomationForm functions={agendaScripts} onClose={() => undefined} />);
+  await user.type(screen.getByRole("textbox", { name: /Nom/ }), "Avant la réunion");
+  await choose(user, step(1), /Fonction$/, "lire");
+  await user.click(screen.getByRole("radio", { name: /Selon l’agenda/ }));
+  expect(screen.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: /Source d’agenda$/ }));
+  // Les scripts d’agent seulement : une fonction de module n’est pas une source.
+  expect(screen.queryByRole("option", { name: "lire" })).toBeNull();
+  await user.click(await screen.findByRole("option", { name: "scripts/agenda.ts" }));
+  await user.click(screen.getByRole("checkbox", { name: "Avec invités seulement" }));
+  await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+  expect(saved()).toMatchObject({
+    trigger: { kind: "calendar", source: "mails/scripts/agenda.ts", minutes: -10, withGuests: true },
+  });
+});
+
+it("une « Une seule fois » inchangée garde son instant exact (A-37)", async () => {
+  const user = userEvent.setup({ delay: null });
+  const at = "2027-01-05T08:50:00Z";
+  render(
+    <AutomationForm
+      initial={{
+        ...item({ kind: "steps", steps: [{ function: "mail/lire", input: {} }] }),
+        trigger: { kind: "once", at },
+      }}
+      functions={functions}
+      onClose={() => undefined}
+    />,
+  );
+  expect(screen.getByRole("radio", { name: /Une seule fois/ })).toBeChecked();
+  await user.click(screen.getByRole("button", { name: "Enregistrer" }));
+  expect(saved()).toMatchObject({ trigger: { kind: "once", at } });
+});

@@ -24,6 +24,7 @@ import { openActivity, useActivityView } from "../../activity/open";
 import { rhythmLabel } from "../../activity/track";
 import { fromSpace } from "../../automations/model";
 import { automationsStore } from "../../automations/store";
+import { isTimed } from "../../automations/timed";
 import { type FolderDraft, folderLabel, folderNote, useAgentFolders } from "../../roster/AgentFolders";
 import { AgentLogoIcon } from "../../roster/agentLogo";
 import { automationsOf } from "../../roster/automationsOf";
@@ -57,6 +58,7 @@ import {
   useRunningWork,
   useWaitingQuestions,
 } from "./openAgent";
+import { TimedAutomations } from "./TimedAutomations";
 import { Unread } from "./Unread";
 
 // Le carnet (et le rendu Markdown) ne se charge qu’à son ouverture.
@@ -78,7 +80,10 @@ function Automations({ card }: Pick<OpenAgent, "card">) {
   if (error)
     return <Unread title={p.notRead.automations} reason={error} onRetry={() => void automationsStore.refresh()} />;
   if (!items.length) return null;
-  const hours = items.map((item) => {
+  // Une fois et selon l’agenda ont leur liste (A-37, A-38) : la prochaine d’abord, les faites repliées.
+  const recurring = items.filter((item) => !isTimed(item) && item.status !== "done");
+  const timed = items.filter((item) => isTimed(item) || item.status === "done");
+  const hours = recurring.map((item) => {
     const automation = fromSpace(item);
     const cron = item.trigger.kind === "cron" ? (chosen[item.id] ?? item.trigger.cron) : undefined;
     const time = cron && cronTime(cron);
@@ -98,14 +103,19 @@ function Automations({ card }: Pick<OpenAgent, "card">) {
     };
   });
   return (
-    <ProfilePanel.Hours
-      label={p.card.automations}
-      items={hours}
-      onTimeChange={(id, time) => {
-        const item = items.find((known) => known.id === id);
-        if (item) changeAutomationTime(item, time);
-      }}
-    />
+    <>
+      {hours.length ? (
+        <ProfilePanel.Hours
+          label={p.card.automations}
+          items={hours}
+          onTimeChange={(id, time) => {
+            const item = items.find((known) => known.id === id);
+            if (item) changeAutomationTime(item, time);
+          }}
+        />
+      ) : null}
+      <TimedAutomations items={timed} />
+    </>
   );
 }
 

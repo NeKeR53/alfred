@@ -817,7 +817,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         ),
         tool(
             "create_automation",
-            "Crée (ou modifie, avec `id`) une automatisation de l’utilisateur. **Elle lance un script, jamais un agent** : le script cherche le cas avéré, et sa réponse dit s’il faut un agent : `return { why: \"Aucun nouveau mail.\" }` ou `return { why: \"3 nouveaux mails.\", launch: { agent, instruction, context: { mails }, maxMinutes } }` (`agent` omis : toi ; `context` : ce qu’il a trouvé, l’agent ne reçoit que cela ; `maxMinutes` 15 par défaut ; `conversation`, `page` au besoin ; lu dans la dernière étape lancée). Le script n’appelle jamais l’agent pour aller voir. Lis `alfred guide automatiser` avant d’écrire (exemples, éléments déjà traités). Déclencheur (`trigger`) : `{ kind: cron, cron }` (heure locale), `{ kind: state, state, params }`, `{ kind: webhook }`, `{ kind: script }` (SDK `automations.trigger`), `{ kind: continuous }` (service à attente longue). Action (`action`) : `script` (un script gardé `scripts/<nom>.ts`, ou `<agent>/scripts/<nom>.ts`, ou une fonction) ou `steps` (fonctions, capacités, questions ; `$prev`, `$steps.N`, `$event` ; `when`, `stopIf` : une comparaison ; `onError: \"continue\"`). Pas d’appel au modèle en première étape. Forme courte : `function` (+ `input`, `instance`). `owner` : l’agent qui en répond et reçoit les comptes rendus ; `supervision` : `exceptions`, `exceptionIf`, `review`, `notify`. Active tout de suite, sans validation. Tu ne vois jamais son secret. Rien ne tourne quand Alfred est fermé.",
+            "Crée (ou modifie, avec `id`) une automatisation de l’utilisateur. **Elle lance un script, jamais un agent** : le script cherche le cas avéré, et sa réponse dit s’il faut un agent : `return { why: \"Aucun nouveau mail.\" }` ou `return { why: \"3 nouveaux mails.\", launch: { agent, instruction, context: { mails }, maxMinutes } }` (`agent` omis : toi ; `context` : ce qu’il a trouvé, l’agent ne reçoit que cela ; `maxMinutes` 15 par défaut ; `conversation`, `page` au besoin ; lu dans la dernière étape lancée). Le script n’appelle jamais l’agent pour aller voir. Lis `alfred guide automatiser` avant d’écrire (exemples, éléments déjà traités). Déclencheur (`trigger`) : `{ kind: cron, cron }` (heure locale), `{ kind: state, state, params }`, `{ kind: webhook }`, `{ kind: script }` (SDK `automations.trigger`), `{ kind: continuous }` (service à attente longue), `{ kind: once, at: \"2027-01-05T09:50\" }` (une seule fois : un rappel ponctuel ; heure locale ou avec décalage), `{ kind: calendar, source: \"<agent>/scripts/agenda.ts\", minutes: -10 }` (avant ou après chaque rendez-vous, ou `on: \"change\"` quand l’agenda change ; `$event` porte le rendez-vous ; `alfred guide automatiser`). Une automatisation va à l’agent dont c’est le métier (`owner`). Action (`action`) : `script` (un script gardé `scripts/<nom>.ts`, ou `<agent>/scripts/<nom>.ts`, ou une fonction) ou `steps` (fonctions, capacités, questions ; `$prev`, `$steps.N`, `$event` ; `when`, `stopIf` : une comparaison ; `onError: \"continue\"`). Pas d’appel au modèle en première étape. Forme courte : `function` (+ `input`, `instance`). `owner` : l’agent qui en répond et reçoit les comptes rendus ; `supervision` : `exceptions`, `exceptionIf`, `review`, `notify`. Active tout de suite, sans validation. Tu ne vois jamais son secret. Rien ne tourne quand Alfred est fermé.",
             json!({
                 "id": { "type": "string", "description": "Pour modifier une automatisation existante. Omis : tiré du nom." },
                 "name": { "type": "string", "description": "Ce que fait l’automatisation, en quelques mots." },
@@ -866,7 +866,17 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
                 "trigger": {
                     "type": "object",
                     "properties": {
-                        "kind": { "enum": ["cron", "webhook", "script", "state", "continuous"] },
+                        "kind": { "enum": ["cron", "once", "calendar", "webhook", "script", "state", "continuous"] },
+                        "at": { "type": "string", "description": "`once` : « 2027-01-05T09:50 » (heure locale) ou avec un décalage explicite. Doit être à venir." },
+                        "lateMinutes": { "type": "integer", "minimum": 0, "description": "`once`, `calendar` : retard au-delà duquel le départ est abandonné. Omis : `once` part toujours ; `calendar` part tant que le rendez-vous n’est pas fini." },
+                        "source": { "type": "string", "description": "`calendar` : script gardé qui reçoit { from, to } et rend { events: [{ id, title, start, end, allDay?, cancelled?, guests?, place?, link? }] }. « scripts/agenda.ts » : le tien." },
+                        "on": { "enum": ["time", "change"], "description": "`calendar` : `time` (défaut) ou `change` (ajouté, déplacé, modifié, annulé ; `$event` = { change, before, event })." },
+                        "minutes": { "type": "integer", "description": "`calendar` : négatif avant, positif après." },
+                        "anchor": { "enum": ["start", "end"], "description": "`calendar` : début (défaut) ou fin du rendez-vous." },
+                        "event": { "type": "string", "description": "`calendar` : un seul rendez-vous, par son `id`." },
+                        "title": { "type": "string", "description": "`calendar` : le titre contient ce texte." },
+                        "withGuests": { "type": "boolean", "description": "`calendar` : avec invités seulement." },
+                        "allDay": { "type": "boolean", "description": "`calendar` : aussi les journées entières." },
                         "cron": { "type": "string", "description": "Cinq champs : minute heure jour mois jour-de-semaine." },
                         "state": { "type": "string", "description": "`state` : « module/etat » d’un état partagé ; l’automatisation part quand il change, et compte comme abonnée (le fournisseur le rafraîchit sans page ouverte)." },
                         "params": { "type": "object", "description": "`state` : paramètres de l’état ({ \"jql\": \"…\" })." },
@@ -886,7 +896,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
             }),
             &["path"],
         ),
-        tool("list_automations", "Automatisations de l’espace, avec leur état (`active`, `paused`, `invalid`), leur agent responsable (`owner`), leur supervision et leur dernier passage.", json!({}), &[]),
+        tool("list_automations", "Tes automatisations (un agent à fiche ou Alfred voit celles dont il répond ; `all: true` : toutes), avec leur état (`active`, `paused`, `invalid`, `done` : faite), leur agent responsable (`owner`), leur prochain départ (`nextRunAt`, `nextEvent`), `doneAt`, leur supervision et leur dernier passage.", json!({ "all": { "type": "boolean", "description": "Toutes les automatisations de l’espace, pas seulement les tiennes." } }), &[]),
         tool(
             "automation_reports",
             "Comptes rendus des passages des automatisations dont tu es responsable (toutes pour Alfred), du plus récent au plus ancien : déclencheur, étapes, décision et certitude, ce qui a été créé, liens. Aucun passage n’est lancé. Sert à répondre à « pourquoi ce ticket ? » ou à juger une automatisation.",
@@ -2126,7 +2136,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         "vault_store" => crate::agent_setup::store_secret(state, args).await,
         "validate_client" => crate::agent_setup::validate_client(state, args).await,
         "create_automation" => crate::automations::save_from(state, &crate::agent_roster::agent_of(state, conversation), args),
-        "list_automations" => crate::automations::agent_list(state),
+        "list_automations" => crate::automations::agent_list_of(state, conversation, args),
         "automation_reports" => crate::automations::reports_for_agent(state, conversation, args),
         "look_at_image" => {
             let command = if args.get("question").and_then(Value::as_str).is_some_and(|question| !question.trim().is_empty()) { "vision.ask" } else { "vision.describe" };

@@ -731,3 +731,55 @@ describe("bac à sable selon harnais, autonomie et système", () => {
     expect(sandboxOf("veille", "opencode", "ask", "windows")).toEqual({ state: "limited", reason: "codexWindowsAsk" });
   });
 });
+
+describe("une fois et selon l’agenda dans la fiche (A-37, A-38)", () => {
+  const meeting = (patch: object = {}) =>
+    automation("reunion", "Préparer la réunion", {
+      trigger: { kind: "calendar", source: "veille/scripts/agenda.ts", minutes: -10, withGuests: true },
+      nextRunAt: inMinutes(5),
+      nextEvent: { title: "Point projet", start: inMinutes(15) },
+      owner: "veille",
+      ...patch,
+    });
+  const later = automation("garage", "Appeler le garage", {
+    trigger: { kind: "once", at: inMinutes(3 * 24 * 60) },
+    nextRunAt: inMinutes(3 * 24 * 60),
+    owner: "veille",
+  });
+  const past = automation("colis", "Suivre le colis", {
+    trigger: { kind: "once", at: inMinutes(-60) },
+    status: "done",
+    doneAt: inMinutes(-60),
+    doneStatus: "dropped",
+    nextRunAt: null,
+    owner: "veille",
+  });
+
+  it("la prochaine d’abord, chez son agent seulement ; les faites repliées, et elles se suppriment", async () => {
+    automations = [later, meeting(), past];
+    render(<Page />);
+    await openAgent("veille-fil", "Veille");
+    const profile = within(await openProfile("Veille"));
+    const list = within(await profile.findByRole("grid", { name: "Rappels et agenda" }));
+    const rows = list.getAllByRole("row").map((row) => row.textContent ?? "");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatch(/10\smin avant chaque réunion/);
+    expect(rows[0]).toMatch(/Prochaine : .*, avant « Point projet » · Préparer la réunion/);
+    expect(rows[1]).toMatch(/^Une fois, .*Appeler le garage$/);
+    expect(profile.queryByText("Suivre le colis")).toBeNull();
+    fireEvent.click(profile.getByRole("button", { name: "Faites" }));
+    const done = within(await profile.findByRole("grid", { name: "Faites" }));
+    expect(done.getByRole("row")).toHaveTextContent(/Suivre le colis.*Abandonnée le/);
+    expect(calls("automations.list")).toHaveLength(1);
+  });
+
+  it("une source en panne se lit sur sa ligne ; Alfred ne montre rien de l’agenda d’un autre", async () => {
+    automations = [meeting({ sourceError: "Agenda illisible depuis 9:00", nextRunAt: null, nextEvent: null })];
+    render(<Page />);
+    await findConversationTitle("Alfred");
+    await openProfile("Alfred");
+    expect(inPanel().queryByRole("grid", { name: "Rappels et agenda" })).toBeNull();
+    await openAgent("veille-fil", "Veille");
+    expect(await inPanel().findByText(/Agenda illisible depuis 9:00/)).toBeInTheDocument();
+  });
+});

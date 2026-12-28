@@ -25,7 +25,7 @@ pub struct Moved {
 }
 
 fn row(automation: &Automation) -> Value {
-    json!({ "enabled": automation.enabled, "owner": automation.owner, "action": automation.action })
+    json!({ "enabled": automation.enabled, "owner": automation.owner, "action": automation.action, "trigger": automation.trigger })
 }
 
 fn references(action: &Action) -> Vec<&str> {
@@ -57,7 +57,11 @@ pub fn dependencies(state: &AppState, space: &Space, agent: &str, card: &[String
             if supervision::owner_of(&automation, &owners) == agent {
                 because.push("owner");
             }
-            if references(&automation.action).iter().any(|reference| reference.starts_with(&script)) {
+            let source = match &automation.trigger {
+                Trigger::Calendar(calendar) => Some(calendar.source.as_str()),
+                _ => None,
+            };
+            if references(&automation.action).iter().copied().chain(source).any(|reference| reference.starts_with(&script)) {
                 because.push("script");
             }
             if automation.action.sources(space).iter().any(|code| launches(code, agent)) {
@@ -101,6 +105,9 @@ pub fn hand_over(state: &AppState, space: &Space, heir: Option<&str>, depending:
                         Action::Steps { steps } => steps.iter_mut().for_each(|step| rename(&mut step.function)),
                         Action::Script { function, .. } => rename(function),
                         Action::Agent { .. } => {}
+                    }
+                    if let Trigger::Calendar(calendar) = &mut automation.trigger {
+                        rename(&mut calendar.source);
                     }
                 }
                 None => automation.enabled = false,
@@ -150,6 +157,7 @@ pub fn take_back(state: &AppState, space: &Space, moved: &[Moved]) -> AppResult<
             automation.enabled = item.before["enabled"] == json!(true);
             automation.owner = item.before["owner"].as_str().map(str::to_string);
             automation.action = serde_json::from_value(item.before["action"].clone())?;
+            automation.trigger = serde_json::from_value(item.before["trigger"].clone()).unwrap_or(automation.trigger);
             store(&db, &key, &automation)?;
         }
     }

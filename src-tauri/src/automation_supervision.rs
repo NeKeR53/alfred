@@ -66,6 +66,8 @@ pub fn owner_of(automation: &Automation, owners: &Owners) -> String {
         .owner
         .as_deref()
         .or(launched)
+        // A-38 : une automatisation d’agenda va à l’agent de sa source.
+        .or_else(|| automation.trigger.source_agent())
         .map(str::to_string)
         .or_else(|| automation.action.script_agent().map(str::to_string))
         .or_else(|| owners.triggers.get(&automation.id).cloned());

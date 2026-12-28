@@ -10,6 +10,56 @@ export const automations = {
   /** « 14:02 », ou le jour et l’heure. */
   listeningSince: (at: string) => `À l’écoute depuis ${at}`,
   triggerState: (state: string, params: string) => `Quand ${state} change${params ? ` (${params})` : ""}`,
+  // Une fois (A-37) et selon l’agenda (A-38), en clair (`timed.ts`).
+  timed: {
+    once: (at: string) => `Une fois, ${at}`,
+    onChange: "Quand un rendez-vous change",
+    rule: (minutes: number, offset: string, end: boolean, meeting: boolean, one: boolean) => {
+      const what = one
+        ? meeting
+          ? "la réunion"
+          : "le rendez-vous"
+        : meeting
+          ? "chaque réunion"
+          : "chaque rendez-vous";
+      if (minutes === 0) return end ? `À la fin de ${what}` : `Au début de ${what}`;
+      if (minutes < 0) return `${offset} avant ${end ? "la fin de " : ""}${what}`;
+      return `${offset} après ${end ? "la fin de" : "le début de"} ${what}`;
+    },
+    next: (at: string, side: "before" | "after" | "at", title: string) =>
+      `Prochaine : ${at}, ${side === "before" ? "avant " : side === "after" ? "après " : ""}« ${title} »`,
+    finished: {
+      ok: (at: string) => `Faite le ${at}`,
+      error: (at: string) => `En échec le ${at}`,
+      stopped: (at: string) => `Arrêtée le ${at}`,
+      dropped: (at: string) => `Abandonnée le ${at}`,
+      cancelled: (at: string) => `Rendez-vous annulé, le ${at}`,
+      running: (at: string) => `Partie le ${at}`,
+    },
+    done: "Faite",
+    group: "Faites",
+    upcoming: "Rappels et agenda",
+    onceOption: "Une seule fois",
+    onceDescription: "À une date et une heure précises.",
+    calendarOption: "Selon l’agenda",
+    calendarDescription: "Avant ou après un rendez-vous, ou quand il change.",
+    onceAt: "Date et heure",
+    source: "Source d’agenda",
+    sourceDescription: "Le script d’un agent qui lit les rendez-vous. Demandez-le à l’agent qui gère l’agenda.",
+    noSource: "Aucun script d’agent. Demandez à l’agent qui gère l’agenda d’en écrire un.",
+    on: "Elle part",
+    onTime: "Avant ou après un rendez-vous",
+    minutes: "Minutes",
+    side: "Avant ou après",
+    before: "Avant",
+    after: "Après",
+    anchor: "Par rapport à",
+    start: "Le début",
+    end: "La fin",
+    title: "Titre contenant",
+    withGuests: "Avec invités seulement",
+    allDay: "Journées entières aussi",
+  },
   actionFunction: (name: string) => `fonction ${name}`,
   actionSteps: (count: number, functions: string) => `${count} étapes : ${functions}`,
   actionScript: (name: string) => `script ${name}`,
@@ -170,7 +220,8 @@ export const automations = {
   // Agent responsable et supervision (A-27 à A-32).
   supervisionLegend: "Agent responsable",
   owner: "Responsable",
-  ownerDescription: "Il relance et corrige cette automatisation. Par défaut : l’auteur de son script, sinon Alfred.",
+  ownerDescription:
+    "Il relance et corrige cette automatisation. Par défaut : l’agent de la source d’agenda ou l’auteur de son script, sinon Alfred.",
   agentsLoading: "Chargement des agents…",
   exceptions: (agent: string) => `Confier les exceptions à ${agent}`,
   exceptionsDescription:

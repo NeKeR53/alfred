@@ -1045,7 +1045,7 @@ fn shared_lines(space: &Space, agent: &str) -> Vec<String> {
     ];
     if agent == BUILDER {
         // Builder n’a pas de fiche : toutes les permissions (AP-93). Ce qu’on lui demande, il le fait.
-        lines.push("Ton métier : pages et modules. Si l’utilisateur ou une mission te demande aussi l’automatisation ou l’agent qui s’en sert, fais-le toi-même (`alfred create_automation`, `alfred propose_agent`) : ne renvoie jamais vers Alfred.".into());
+        lines.push("Ton métier : pages et modules. Si l’utilisateur ou une mission te demande aussi l’automatisation ou l’agent qui s’en sert, fais-le toi-même (`alfred create_automation`, `alfred propose_agent`) : ne renvoie jamais vers Alfred. Une automatisation va à l’agent dont c’est le métier (`owner`).".into());
     }
     if inbox_has_messages(space, agent) {
         lines.push("Des informations d’autres agents t’attendent dans ton carnet (`alfred notebook_read --path inbox.md`).".into());

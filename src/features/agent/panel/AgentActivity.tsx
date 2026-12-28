@@ -225,7 +225,7 @@ export function AgentActivity() {
       .flatMap((automation) => {
         const broken = automationError(automation);
         const paused = automation.status === "paused";
-        if (automation.running || (paused && !broken)) return [];
+        if (automation.running || automation.status === "done" || (paused && !broken)) return [];
         const next = automation.nextRunAt && !paused ? Date.parse(automation.nextRunAt) : undefined;
         return [
           {

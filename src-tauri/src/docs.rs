@@ -30,7 +30,7 @@ const GUIDES: [(&str, &str); 9] = [
 /// les commandes complètes et un exemple entier. Un petit modèle (OpenCode) ne savait pas par où commencer parmi
 /// AGENTS.md, six guides et deux documents de 100 Ko : il lit d’abord la sienne, et le reste seulement si elle y
 /// renvoie. Première ligne : `# Titre` ; deuxième : `Quand : …`. L’index d’AGENTS.md en est tiré (`MARCHES_INDEX`).
-pub const MARCHES: [(&str, &str); 21] = [
+pub const MARCHES: [(&str, &str); 22] = [
     ("page", include_str!("../../docs/espace/marches/page.md")),
     ("page-skill", include_str!("../../docs/espace/marches/page-skill.md")),
     ("reglages", include_str!("../../docs/espace/marches/reglages.md")),
@@ -44,6 +44,7 @@ pub const MARCHES: [(&str, &str); 21] = [
     ("agent", include_str!("../../docs/espace/marches/agent.md")),
     ("script", include_str!("../../docs/espace/marches/script.md")),
     ("automatiser", include_str!("../../docs/espace/marches/automatiser.md")),
+    ("rappel", include_str!("../../docs/espace/marches/rappel.md")),
     ("module-importe", include_str!("../../docs/espace/marches/module-importe.md")),
     ("publier", include_str!("../../docs/espace/marches/publier.md")),
     ("supprimer", include_str!("../../docs/espace/marches/supprimer.md")),

@@ -11,6 +11,50 @@ export const automations: typeof reference = {
   /** « 14:02 », ou le jour et l’heure. */
   listeningSince: (at: string) => `A la escucha desde ${at}`,
   triggerState: (state: string, params: string) => `Cuando cambia ${state}${params ? ` (${params})` : ""}`,
+  timed: {
+    once: (at: string) => `Una vez, ${at}`,
+    onChange: "Cuando cambia una cita",
+    rule: (minutes: number, offset: string, end: boolean, meeting: boolean, one: boolean) => {
+      const what = one ? (meeting ? "la reunión" : "la cita") : meeting ? "cada reunión" : "cada cita";
+      if (minutes === 0) return `Al ${end ? "final" : "inicio"} de ${what}`;
+      const side = minutes < 0 ? "antes" : "después";
+      if (end) return `${offset} ${side} del final de ${what}`;
+      return minutes < 0 ? `${offset} antes de ${what}` : `${offset} después del inicio de ${what}`;
+    },
+    next: (at: string, side: "before" | "after" | "at", title: string) =>
+      `Próxima: ${at}, ${side === "before" ? "antes de " : side === "after" ? "después de " : ""}«${title}»`,
+    finished: {
+      ok: (at: string) => `Hecha el ${at}`,
+      error: (at: string) => `Con error el ${at}`,
+      stopped: (at: string) => `Detenida el ${at}`,
+      dropped: (at: string) => `Abandonada el ${at}`,
+      cancelled: (at: string) => `Cita anulada, el ${at}`,
+      running: (at: string) => `Iniciada el ${at}`,
+    },
+    done: "Hecha",
+    group: "Hechas",
+    upcoming: "Recordatorios y agenda",
+    onceOption: "Una sola vez",
+    onceDescription: "En una fecha y hora concretas.",
+    calendarOption: "Según la agenda",
+    calendarDescription: "Antes o después de una cita, o cuando cambia.",
+    onceAt: "Fecha y hora",
+    source: "Fuente de la agenda",
+    sourceDescription: "El script de un agente que lee las citas. Pídalo al agente que lleva la agenda.",
+    noSource: "Ningún script de agente. Pida al agente que lleva la agenda que escriba uno.",
+    on: "Se ejecuta",
+    onTime: "Antes o después de una cita",
+    minutes: "Minutos",
+    side: "Antes o después",
+    before: "Antes",
+    after: "Después",
+    anchor: "Respecto a",
+    start: "El inicio",
+    end: "El final",
+    title: "Título que contiene",
+    withGuests: "Solo con invitados",
+    allDay: "También los días completos",
+  },
   actionFunction: (name: string) => `función ${name}`,
   actionSteps: (count: number, functions: string) => `${count} pasos: ${functions}`,
   actionScript: (name: string) => `script ${name}`,
@@ -168,7 +212,8 @@ export const automations: typeof reference = {
   askMinutesDescription: "Sin respuesta en este plazo, la ejecución se detiene y el Historial lo indica.",
   supervisionLegend: "Agente responsable",
   owner: "Responsable",
-  ownerDescription: "Relanza y corrige esta automatización. Por defecto: el autor de su script; si no, Alfred.",
+  ownerDescription:
+    "Relanza y corrige esta automatización. Por defecto: el agente de la fuente de la agenda o el autor de su script; si no, Alfred.",
   agentsLoading: "Cargando agentes…",
   exceptions: (agent: string) => `Confiar las excepciones a ${agent}`,
   exceptionsDescription:

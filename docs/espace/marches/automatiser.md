@@ -1,11 +1,13 @@
 # Faire tourner une action toute seule
-Quand : « tous les matins », « chaque heure », « quand X arrive », « préviens-moi si… », « lance ceci quand un service appelle ».
+Quand : « tous les matins », « chaque heure », « quand X arrive », « préviens-moi si… », « lance ceci quand un service appelle ». Une date ou un rendez-vous : `alfred guide rappel`.
+
+Une automatisation va à l’agent dont c’est le métier (`owner`) : il la montre dans sa liste.
 
 Une automatisation lance un **script**, jamais un agent. Le script cherche le cas avéré et donne à l’agent ce qu’il a trouvé ; il n’appelle jamais l’agent pour aller voir.
 
 ## Étapes
 
-1. `trigger` : `{"kind": "cron", "cron": "0 8 * * 1-5"}` (heure locale) ; `{"kind": "state", "state": "<module>/<état>"}` ; `{"kind": "webhook"}` ; `{"kind": "continuous"}` (service à attente longue : 50 s au plus, `{ idle: true }` si rien). Pour la seule page d’un module : `alfred declare_schedule`.
+1. `trigger` : `{"kind": "cron", "cron": "0 8 * * 1-5"}` (heure locale) ; `{"kind": "state", "state": "<module>/<état>"}` ; `{"kind": "webhook"}` ; `{"kind": "continuous"}` (service à attente longue : 50 s au plus, `{ idle: true }` si rien) ; `once` et `calendar` : `alfred guide rappel`. Pour la seule page d’un module : `alfred declare_schedule`.
 2. Écris le script (`alfred guide script`). Il répond :
    - rien : `return { why: "Aucun nouveau mail." };`
    - un cas à juger ou rédiger : `return { why: "3 nouveaux mails.", launch: { agent: "mails", instruction: "…", context: { mails }, maxMinutes: 15 } };`

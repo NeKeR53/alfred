@@ -43,6 +43,9 @@ pub use listening::Listening;
 #[path = "automation_handover.rs"]
 pub mod handover;
 
+#[path = "automation_timed.rs"]
+mod timed;
+
 /// Réveil de la boucle du planning : un passage part au plus 15 secondes après sa minute.
 const WAKE_EVERY: Duration = Duration::from_secs(15);
 /// Taille maximale du corps d’un appel HTTP.
@@ -236,16 +239,60 @@ pub enum Trigger {
     /// En continu (A-35) : tant qu’Alfred est ouvert, l’action repart dès que le passage d’avant finit
     /// (`automation_listening.rs`).
     Continuous,
+    /// Une seule fois (A-37), à cet instant ; `lateMinutes` : au-delà de ce retard, elle est abandonnée.
+    Once {
+        at: String,
+        #[serde(default, rename = "lateMinutes", skip_serializing_if = "Option::is_none")]
+        late_minutes: Option<u32>,
+    },
+    /// Selon l’agenda (A-38).
+    Calendar(timed::Calendar),
 }
 
 impl Trigger {
     fn check(&self) -> AppResult<()> {
-        if let Self::Cron { cron } = self {
-            Cron::parse(cron)?;
+        match self {
+            Self::Cron { cron } => {
+                Cron::parse(cron)?;
+            }
+            Self::Once { at, .. } => {
+                timed::parse_instant(at).ok_or_else(|| unreadable_time(at))?;
+            }
+            Self::Calendar(calendar) => calendar.check()?,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Agent de la source d’agenda : il répond de l’automatisation si personne d’autre n’est choisi (A-38).
+    fn source_agent(&self) -> Option<&str> {
+        let Self::Calendar(calendar) = self else { return None };
+        crate::agent_scripts::parse(&calendar.source).map(|(agent, _)| &calendar.source[..agent.len()])
+    }
+
+    /// Écrit la forme rangée : l’instant exact d’un « une fois », la source en toutes lettres.
+    fn settle(&mut self, space: &Space, caller: Option<&str>) -> AppResult<()> {
+        match self {
+            Self::Once { at, .. } => *at = timed::iso(timed::parse_instant(at).ok_or_else(|| unreadable_time(at))?),
+            Self::Calendar(calendar) => {
+                if let Some(caller) = caller {
+                    calendar.source = crate::agent_scripts::qualify(space, caller, &calendar.source);
+                }
+                calendar.event = calendar.event.take().filter(|id| !id.trim().is_empty());
+                calendar.title = calendar.title.take().map(|word| word.trim().to_string()).filter(|word| !word.is_empty());
+            }
+            _ => {}
         }
         Ok(())
     }
 }
+
+fn unreadable_time(at: &str) -> AppError {
+    AppError::new(format!("Heure illisible : « {at} ». Écrivez « 2027-01-05T09:50 » (heure locale) ou avec un décalage, « 2027-01-05T09:50+01:00 »."))
+}
+
+/// L’heure d’un « une fois » qu’on arme doit être à venir.
+const TIME_PASSED: &str = "Cette heure est passée : donnez une nouvelle date.";
 
 /// Que faire quand une étape échoue.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -600,6 +647,13 @@ pub struct Automation {
     unseen_failure: bool,
     /// Dernière revue de l’agent responsable (A-29).
     last_review: Option<String>,
+    /// « Faite » (A-37, A-38) : quand, et son issue (`ok`, `error`, `stopped`, `dropped`, `cancelled`, `running`).
+    done_at: Option<String>,
+    done_status: Option<String>,
+    /// Depuis quand un départ d’agenda la concerne.
+    armed_at: Option<String>,
+    /// Le rendez-vous précis qu’elle vise, tel que vu en dernier.
+    target: Option<String>,
 }
 
 /// Empreinte du code d’un script : son fichier et sa déclaration. Elle dit si l’utilisateur a validé cette version-là
@@ -664,7 +718,7 @@ impl Automation {
     /// Peut-elle partir d’elle-même ? Active, et pas d’une ancienne forme (A-36). Créée, elle l’est : aucune
     /// validation ne l’attend (2026-12-22).
     fn is_active(&self) -> bool {
-        self.enabled && launch::legacy_reason(self).is_none()
+        self.enabled && self.done_at.is_none() && launch::legacy_reason(self).is_none()
     }
 }
 
@@ -687,7 +741,7 @@ fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
         [],
     )?;
     // Colonnes ajoutées avec les actions, puis la supervision (A-27 à A-32) : une table d’avant les reçoit.
-    for column in ["action", "last_conversation", "owner", "supervision", "unseen_failure", "last_review"] {
+    for column in ["action", "last_conversation", "owner", "supervision", "unseen_failure", "last_review", "done_at", "done_status", "armed_at", "target"] {
         let present: i64 = db.query_row(
             "SELECT COUNT(*) FROM pragma_table_info('automations') WHERE name = ?1",
             params![column],
@@ -697,10 +751,11 @@ fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
             db.execute(&format!("ALTER TABLE automations ADD COLUMN {column} TEXT"), [])?;
         }
     }
+    timed::tables(&db)?;
     Ok(db)
 }
 
-const COLUMNS: &str = "id, name, function, input, instance, trigger, enabled, validated, created_by, created_at, secret, last_run_at, last_status, last_error, last_trigger, action, last_conversation, owner, supervision, unseen_failure, last_review";
+const COLUMNS: &str = "id, name, function, input, instance, trigger, enabled, validated, created_by, created_at, secret, last_run_at, last_status, last_error, last_trigger, action, last_conversation, owner, supervision, unseen_failure, last_review, done_at, done_status, armed_at, target";
 
 fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Automation> {
     let input: String = row.get(3)?;
@@ -734,6 +789,10 @@ fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Automation> {
         supervision: row.get::<_, Option<String>>(18)?.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default(),
         unseen_failure: row.get::<_, Option<String>>(19)?.is_some_and(|flag| flag == "1"),
         last_review: row.get(20)?,
+        done_at: row.get(21)?,
+        done_status: row.get(22)?,
+        armed_at: row.get(23)?,
+        target: row.get(24)?,
     })
 }
 
@@ -1089,11 +1148,11 @@ fn check_input(input: &Value, step_index: usize, label: &str) -> AppResult<()> {
 /// Agent d’un script gardé : pourquoi il ne peut pas tourner (fiche inconnue ou illisible).
 fn page_problem(db: &Connection, space: &Space, automation: &Automation) -> Option<String> {
     // Script gardé (AP-97) : la fiche de son agent doit se lire, ses droits en viennent.
-    let scripts = automation.action.script_agent().filter(|agent| !crate::agent_roster::built_in_id(agent));
-    if let Some(problem) = scripts.and_then(|agent| crate::agent_roster::automation_problem(db, space, agent)) {
-        return Some(problem);
-    }
-    None
+    [automation.action.script_agent(), automation.trigger.source_agent()]
+        .into_iter()
+        .flatten()
+        .filter(|agent| !crate::agent_roster::built_in_id(agent))
+        .find_map(|agent| crate::agent_roster::automation_problem(db, space, agent))
 }
 
 /// Vérifie la définition contre l’espace ouvert.
@@ -1110,6 +1169,12 @@ fn check(space: &Space, automation: &Automation) -> AppResult<()> {
         }
         if let Some(unknown) = params.as_object().and_then(|fields| fields.keys().find(|name| !declared.param_names().contains(&name.as_str()))) {
             return Err(AppError::new(format!("L’état « {state} » n’a pas de paramètre « {unknown} ».")));
+        }
+    }
+    if let Trigger::Calendar(calendar) = &automation.trigger {
+        calendar.check()?;
+        if let Some(problem) = crate::agent_scripts::problem(space, &calendar.source) {
+            return Err(AppError::new(format!("Source d’agenda : {problem}")));
         }
     }
     if !valid_id(&automation.id) {
@@ -1302,6 +1367,10 @@ pub enum Origin {
     State(String),
     /// Le passage d’avant vient de finir.
     Continuous,
+    /// L’heure dite d’un « une fois ».
+    Once,
+    /// Un rendez-vous de la source d’agenda.
+    Calendar,
     Manual,
 }
 
@@ -1313,6 +1382,8 @@ impl Origin {
             Self::Script(by) => crate::i18n::fr(format!("script {by}")),
             Self::State(name) => crate::i18n::fr(format!("état {name}")),
             Self::Continuous => crate::i18n::fr("en continu").into(),
+            Self::Once => crate::i18n::fr("heure dite").into(),
+            Self::Calendar => crate::i18n::fr("agenda").into(),
             Self::Manual => crate::i18n::fr("exécution manuelle").into(),
         }
     }
@@ -2153,7 +2224,6 @@ pub async fn run(
     event: Option<Value>,
 ) -> AppResult<Value> {
     let id = automation.id.as_str();
-    let opened = state.space()?;
     // Ancienne forme (A-36) : aucun déclencheur ne la lance, « Lancer » non plus.
     if let Some(reason) = launch::legacy_reason(automation) {
         return Err(refuse(state, id, &origin, reason.trim_end_matches('.')));
@@ -2164,9 +2234,24 @@ pub async fn run(
     let Some(slot) = Slot::take(space, id) else {
         return Err(refuse(state, id, &origin, crate::i18n::fr("le passage précédent n’est pas fini")));
     };
+    run_held(state, space, automation, origin, event, slot, None).await
+}
+
+/// Le passage, sa place déjà prise. `secret` : un module secret dont viennent les données du déclencheur (A-24).
+async fn run_held(
+    state: &Arc<AppState>,
+    space: &str,
+    automation: &Automation,
+    origin: Origin,
+    event: Option<Value>,
+    slot: Slot,
+    secret: Option<String>,
+) -> AppResult<Value> {
+    let id = automation.id.as_str();
+    let opened = state.space()?;
     record_run(state, space, id, "running", None, Some(&origin.label()));
     state.emit("automations:changed", Value::Null);
-    let ended = perform(state, &opened, automation, event.unwrap_or(Value::Null), &slot.1).await;
+    let ended = perform(state, &opened, automation, event.unwrap_or(Value::Null), &slot.1, secret).await;
     let report = write_end(state, space, &opened, automation, &origin, &ended);
     drop(slot);
     state.emit("automations:changed", Value::Null);
@@ -2231,9 +2316,9 @@ async fn hand_over(
 }
 
 /// Fait le travail d’un passage, sans rien écrire de son issue.
-async fn perform(state: &Arc<AppState>, opened: &Space, automation: &Automation, event: Value, passage: &Passage) -> Ended {
+async fn perform(state: &Arc<AppState>, opened: &Space, automation: &Automation, event: Value, passage: &Passage, secret: Option<String>) -> Ended {
     let started = Instant::now();
-    let mut trace = Trace::default();
+    let mut trace = Trace { secret, ..Trace::default() };
     // Un passage tient Alfred éveillé (AP-148). Une écoute « En continu » passe la journée à attendre : elle ne le tient
     // que le temps de ce qu’elle demande à la page (`ask_ui`), pas pendant qu’un programme attend seul.
     let _busy = (automation.trigger != Trigger::Continuous).then(crate::busy::hold);
@@ -2247,7 +2332,7 @@ async fn perform(state: &Arc<AppState>, opened: &Space, automation: &Automation,
                     Some(problem) => Err(AppError::new(problem)),
                     None => Ok(output),
                 });
-                trace.secret = crate::blocking::run(|| modules.into_iter().find(|module| crate::ai_secret::module_secret(state, module)));
+                trace.secret = trace.secret.take().or_else(|| crate::blocking::run(|| modules.into_iter().find(|module| crate::ai_secret::module_secret(state, module))));
                 trace.context = context;
                 if let Ok(output) = &result {
                     trace.idle = automation.trigger == Trigger::Continuous && listening::is_idle(output) && !launch::wants(output);
@@ -2368,16 +2453,25 @@ fn fired() -> &'static Mutex<HashMap<String, NaiveDateTime>> {
     FIRED.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Un réveil de la boucle : lance chaque automatisation active dont le planning prévoit la minute de `now`.
-/// Une minute passée pendant qu’Alfred était fermé (ou l’ordinateur en veille) n’est pas rattrapée.
+/// `tick_at` à une heure locale : l’horloge des essais.
+#[cfg(test)]
 pub fn tick(state: &Arc<AppState>, now: NaiveDateTime) -> Vec<String> {
+    let instant = timed::instant_in(&Local, now).unwrap_or_else(Utc::now);
+    tick_at(state, now, instant)
+}
+
+/// Un réveil de la boucle : lance chaque automatisation active dont le planning prévoit la minute de `now` ; une
+/// minute passée pendant qu’Alfred était fermé (ou l’ordinateur en veille) n’est pas rattrapée. `instant` : l’instant
+/// exact, que l’heure locale seule ne dit pas à l’heure répétée d’un retour à l’heure d’hiver.
+fn tick_at(state: &Arc<AppState>, now: NaiveDateTime, instant: DateTime<Utc>) -> Vec<String> {
     let Some(space) = state.try_space() else { return Vec::new() };
     let key = space_key(&space);
     let Ok(all) = lock_db(state).and_then(|db| load_all(&db, &key)) else { return Vec::new() };
     let minute = minute_of(now);
     // A-29 : les revues par l’agent responsable partent de la même boucle, à leur heure.
     supervision::reviews(state, &space, &all, minute);
-    let mut launched = Vec::new();
+    // A-37, A-38 : les « une fois » et l’agenda, sur la même boucle.
+    let mut launched = timed::advance(state, &space, &all, instant);
     for automation in all {
         let Trigger::Cron { cron } = &automation.trigger else { continue };
         if !automation.is_active() {
@@ -2483,9 +2577,10 @@ pub fn start(state: Arc<AppState>) {
             // L’horloge a sauté : le poste sort de veille. Les écoutes en pause repartent tout de suite (A-35).
             if (now - last).to_std().is_ok_and(|since| since > WAKE_EVERY * 3) {
                 state.listening.wake();
+                timed::wake(&state);
             }
             last = now;
-            tick(&state, now.naive_local());
+            tick_at(&state, now.naive_local(), now.with_timezone(&Utc));
             // Rattrapage : une écoute finie par surprise repart.
             state.listening.changed();
             tokio::time::sleep(WAKE_EVERY).await;
@@ -2598,7 +2693,9 @@ fn status_of(state: &AppState, space: &Space, automation: &Automation) -> (&'sta
         let db = lock_db(state).ok()?;
         page_problem(&db, space, automation)
     });
-    let status = if problem.is_some() {
+    let status = if automation.done_at.is_some() {
+        "done"
+    } else if problem.is_some() {
         "invalid"
     } else if automation.enabled {
         "active"
@@ -2630,6 +2727,8 @@ fn describe(state: &AppState, space: &Space, automation: &Automation, now: Naive
         }
         _ => None,
     };
+    let ahead = ahead_of(state, &key, automation, status);
+    let next = next.or_else(|| ahead.next.map(timed::iso));
     json!({
         "id": automation.id,
         "name": automation.name,
@@ -2653,6 +2752,10 @@ fn describe(state: &AppState, space: &Space, automation: &Automation, now: Naive
         "lastTrigger": automation.last_trigger.as_deref().map(crate::i18n::translate),
         "lastConversation": automation.last_conversation,
         "nextRunAt": next,
+        "nextEvent": ahead.event,
+        "sourceError": ahead.source_error.as_deref().map(crate::i18n::translate),
+        "doneAt": automation.done_at,
+        "doneStatus": done_status(&key, automation),
         "scriptFile": script_file(space, automation),
         "url": (automation.trigger == Trigger::Webhook).then(|| url_of(state, &automation.id)).flatten(),
         // A-27 : le responsable en vigueur (donné, sinon l’agent lancé, sinon Alfred), et celui choisi s’il l’est.
@@ -2661,6 +2764,19 @@ fn describe(state: &AppState, space: &Space, automation: &Automation, now: Naive
         "supervision": automation.supervision,
         "unseenFailure": automation.unseen_failure,
     })
+}
+
+/// Le prochain départ d’un « une fois » ou d’un agenda, lu dans la base seule.
+fn ahead_of(state: &AppState, key: &str, automation: &Automation, status: &str) -> timed::Ahead {
+    if !matches!(automation.trigger, Trigger::Once { .. } | Trigger::Calendar(_)) || status == "invalid" {
+        return timed::Ahead::default();
+    }
+    lock_db(state).map(|db| timed::ahead(&db, key, automation, Utc::now())).unwrap_or_default()
+}
+
+/// L’issue d’une « faite » ; « en cours » sans passage : Alfred s’est fermé pendant qu’elle tournait.
+fn done_status<'a>(key: &str, automation: &'a Automation) -> Option<&'a str> {
+    automation.done_status.as_deref().map(|done| if done == "running" && !is_running(key, &automation.id) { "stopped" } else { done })
 }
 
 /// Fonctions que peut viser une automatisation, par module, avec les comptes des clients qu’elles utilisent.
@@ -2733,7 +2849,7 @@ fn from_args(args: &Value, previous: Option<&Automation>, created_by: &str, take
     };
     let trigger: Trigger = match args.get("trigger") {
         Some(value) if !value.is_null() => serde_json::from_value(value.clone()).map_err(|_| {
-            AppError::new("Déclencheur invalide : { \"kind\": \"cron\", \"cron\": \"0 8 * * 1-5\" }, { \"kind\": \"webhook\" }, { \"kind\": \"script\" }, { \"kind\": \"continuous\" } ou { \"kind\": \"state\", \"state\": \"module/etat\", \"params\": {} }.")
+            AppError::new("Déclencheur invalide : { \"kind\": \"cron\", \"cron\": \"0 8 * * 1-5\" }, { \"kind\": \"once\", \"at\": \"2027-01-05T09:50\" }, { \"kind\": \"calendar\", \"source\": \"<agent>/scripts/agenda.ts\", \"minutes\": -10 }, { \"kind\": \"webhook\" }, { \"kind\": \"script\" }, { \"kind\": \"continuous\" } ou { \"kind\": \"state\", \"state\": \"module/etat\", \"params\": {} }.")
         })?,
         _ => previous.map(|previous| previous.trigger.clone()).ok_or_else(|| AppError::new("Déclencheur absent."))?,
     };
@@ -2811,7 +2927,36 @@ fn from_args(args: &Value, previous: Option<&Automation>, created_by: &str, take
         supervision: Supervision { exception_if: supervision.exception_if.map(|text| text.trim().to_string()).filter(|text| !text.is_empty()), ..supervision },
         unseen_failure: previous.is_some_and(|previous| previous.unseen_failure),
         last_review: previous.and_then(|previous| previous.last_review.clone()),
+        done_at: previous.and_then(|previous| previous.done_at.clone()),
+        done_status: previous.and_then(|previous| previous.done_status.clone()),
+        armed_at: previous.and_then(|previous| previous.armed_at.clone()),
+        target: previous.and_then(|previous| previous.target.clone()),
     })
+}
+
+/// Déclencheur daté : ce qui change à l’enregistrement. Rend vrai si le déclencheur est neuf : un « une fois » passé
+/// est alors une erreur, et une « faite » redevient active.
+fn timing(automation: &mut Automation, previous: Option<&Automation>, space: &Space, caller: Option<&str>) -> AppResult<bool> {
+    automation.trigger.settle(space, caller)?;
+    let fresh = previous.is_none_or(|previous| previous.trigger != automation.trigger);
+    if let Trigger::Once { at, .. } = &automation.trigger {
+        if fresh && timed::parse_instant(at).is_some_and(|at| at <= Utc::now()) {
+            return Err(AppError::new(TIME_PASSED));
+        }
+    }
+    if fresh {
+        automation.done_at = None;
+        automation.done_status = None;
+    }
+    Ok(fresh)
+}
+
+/// « Reprendre » un « une fois » dont l’heure est passée ne le lance pas.
+fn resumable(automation: &Automation) -> AppResult<()> {
+    match &automation.trigger {
+        Trigger::Once { at, .. } if timed::parse_instant(at).is_some_and(|at| at <= Utc::now()) => Err(AppError::new(TIME_PASSED)),
+        _ => Ok(()),
+    }
 }
 
 /// Conversion d’une ancienne forme (A-36) : son responsable reste, même s’il se déduisait de l’agent qu’elle lançait.
@@ -2834,6 +2979,7 @@ fn save(state: &AppState, args: &Value) -> AppResult<Value> {
     };
     let taken: Vec<String> = load_all(&db, &key)?.into_iter().map(|automation| automation.id).collect();
     let mut automation = from_args(args, previous.as_ref(), "user", &taken)?;
+    let fresh = timing(&mut automation, previous.as_ref(), &space, None)?;
     launch::refuse_forms(&automation, previous.as_ref())?;
     keep_owner(args, previous.as_ref(), &mut automation, &owners);
     check(&space, &automation)?;
@@ -2842,7 +2988,14 @@ fn save(state: &AppState, args: &Value) -> AppResult<Value> {
     }
     automation.validated = Some(automation.fingerprint(&space));
     automation.enabled = opt_arg::<bool>(args, "enabled")?.unwrap_or(previous.is_none() || automation.enabled);
+    let resumed = automation.enabled && previous.as_ref().is_some_and(|previous| !previous.enabled);
+    if resumed && !fresh {
+        resumable(&automation)?;
+    }
     store(&db, &key, &automation)?;
+    if fresh || resumed {
+        timed::arm(&db, &key, &automation.id, Utc::now(), fresh)?;
+    }
     drop(db);
     state.listening.changed();
     state.emit("automations:changed", Value::Null);
@@ -2866,6 +3019,7 @@ pub fn save_from(state: &AppState, caller: &str, args: &Value) -> AppResult<Valu
     let taken: Vec<String> = load_all(&db, &key)?.into_iter().map(|automation| automation.id).collect();
     let mut automation = from_args(args, previous.as_ref(), "agent", &taken)?;
     automation.action.qualify_scripts(&space, caller);
+    let fresh = timing(&mut automation, previous.as_ref(), &space, Some(caller))?;
     launch::refuse_forms(&automation, previous.as_ref())?;
     keep_owner(args, previous.as_ref(), &mut automation, &owners);
     check(&space, &automation)?;
@@ -2878,6 +3032,9 @@ pub fn save_from(state: &AppState, caller: &str, args: &Value) -> AppResult<Valu
     automation.validated = Some(print);
     automation.enabled = !paused;
     store(&db, &key, &automation)?;
+    if fresh || (automation.enabled && previous.as_ref().is_some_and(|previous| !previous.enabled)) {
+        timed::arm(&db, &key, &automation.id, Utc::now(), fresh)?;
+    }
     drop(db);
     state.listening.changed();
     let (status, problem) = if unchanged { ("unchanged", None) } else { status_of(state, &space, &automation) };
@@ -2930,6 +3087,7 @@ pub fn agent_remove(state: &AppState, args: &Value) -> AppResult<Value> {
     let db = lock_db(state)?;
     let automation = existing(&db, &key, &id)?;
     db.execute("DELETE FROM automations WHERE space = ?1 AND id = ?2", params![key, id])?;
+    timed::forget(&db, &key, &id)?;
     drop(db);
     state.listening.changed();
     let title = crate::i18n::fr(format!("Automatisation « {} » supprimée par un agent", automation.name));
@@ -2937,6 +3095,18 @@ pub fn agent_remove(state: &AppState, args: &Value) -> AppResult<Value> {
     crate::functions::journal(state, "agent", &format!("automation:{id}"), true, None, &title, Some(&json!({ "before": before })));
     state.emit("automations:changed", Value::Null);
     Ok(json!({ "removed": id }))
+}
+
+/// Liste d’un agent : les automatisations dont il répond (A-38), ou toutes avec `all`. Builder ne répond d’aucune : il les
+/// voit toutes, comme une commande sans conversation d’agent.
+pub fn agent_list_of(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
+    let listed = agent_list(state)?;
+    let caller = crate::agent_roster::agent_of(state, conversation);
+    if opt_arg::<bool>(args, "all")?.unwrap_or(false) || caller == crate::agent_roster::BUILDER {
+        return Ok(listed);
+    }
+    let Value::Array(all) = listed else { return Ok(listed) };
+    Ok(Value::Array(all.into_iter().filter(|line| line["owner"] == caller.as_str()).collect()))
 }
 
 /// Liste pour l’agent : sans secret, sans adresse à appeler lui-même.
@@ -2949,6 +3119,7 @@ pub fn agent_list(state: &AppState) -> AppResult<Value> {
         all.iter()
             .map(|automation| {
                 let (status, problem) = status_of(state, &space, automation);
+                let ahead = ahead_of(state, &key, automation, status);
                 let hint = launch::legacy_reason(automation).map(|_| {
                     format!("À convertir par `create_automation` avec `id` « {} » : action `script` (ou `steps` de fonctions). La consigne et l’agent de `action` passent dans `launch` : {}. Ne redonne ni `trigger`, ni `name`, ni `supervision` : ils restent. `scripts/x.ts` désigne ton carnet ; le script d’un autre agent : `<agent>/scripts/x.ts`.", automation.id, launch::FORM)
                 });
@@ -2962,6 +3133,14 @@ pub fn agent_list(state: &AppState) -> AppResult<Value> {
                     "hint": hint,
                     "createdBy": automation.created_by,
                     "listeningSince": state.listening.of(&key, &automation.id).flatten(),
+                    "nextRunAt": ahead.next.map(timed::iso).or_else(|| match &automation.trigger {
+                        Trigger::Cron { cron } if status == "active" => Cron::parse(cron).ok().and_then(|cron| cron.next_after(Local::now().naive_local())).and_then(to_iso),
+                        _ => None,
+                    }),
+                    "nextEvent": ahead.event,
+                    "sourceError": ahead.source_error,
+                    "doneAt": automation.done_at,
+                    "doneStatus": done_status(&key, automation),
                     "lastRunAt": automation.last_run_at,
                     "lastStatus": automation.last_status,
                     "lastError": automation.last_error,
@@ -3140,8 +3319,17 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     let enabled: bool = arg(args, "enabled")?;
                     let db = lock_db(&state)?;
                     let mut automation = existing(&db, &key, &id()?)?;
+                    let resumed = enabled && !automation.enabled;
+                    if resumed {
+                        resumable(&automation)?;
+                    }
                     automation.enabled = enabled;
                     store(&db, &key, &automation)?;
+                    // En pause, rien ne reste en attente ; reprise, l’agenda repart de maintenant.
+                    if resumed || !enabled {
+                        let armed = automation.armed_at.as_deref().and_then(timed::parse_instant).filter(|_| !enabled);
+                        timed::arm(&db, &key, &automation.id, armed.unwrap_or_else(Utc::now), false)?;
+                    }
                     drop(db);
                     state.listening.changed();
                     state.emit("automations:changed", Value::Null);
@@ -3149,8 +3337,10 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 }),
                 "automations.remove" => {
                     let id = id()?;
-                    crate::blocking::run(|| -> AppResult<usize> {
-                        Ok(lock_db(&state)?.execute("DELETE FROM automations WHERE space = ?1 AND id = ?2", params![key, id])?)
+                    crate::blocking::run(|| -> AppResult<()> {
+                        let db = lock_db(&state)?;
+                        db.execute("DELETE FROM automations WHERE space = ?1 AND id = ?2", params![key, id])?;
+                        timed::forget(&db, &key, &id)
                     })?;
                     crate::pill::closing::automation_gone(&state, &id);
                     state.listening.changed();

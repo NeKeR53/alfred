@@ -11,6 +11,54 @@ export const automations: typeof reference = {
   /** « 14:02 », ou le jour et l’heure. */
   listeningSince: (at: string) => `In ascolto da ${at}`,
   triggerState: (state: string, params: string) => `Quando cambia ${state}${params ? ` (${params})` : ""}`,
+  timed: {
+    once: (at: string) => `Una volta, ${at}`,
+    onChange: "Quando un appuntamento cambia",
+    rule: (minutes: number, offset: string, end: boolean, meeting: boolean, one: boolean) => {
+      const what = one
+        ? meeting
+          ? "della riunione"
+          : "dell’appuntamento"
+        : meeting
+          ? "di ogni riunione"
+          : "di ogni appuntamento";
+      if (minutes === 0) return `${end ? "Alla fine" : "All’inizio"} ${what}`;
+      return `${offset} ${minutes < 0 ? "prima" : "dopo"} ${end ? "della fine" : "dell’inizio"} ${what}`;
+    },
+    next: (at: string, side: "before" | "after" | "at", title: string) =>
+      `Prossima: ${at}, ${side === "before" ? "prima di " : side === "after" ? "dopo " : ""}«${title}»`,
+    finished: {
+      ok: (at: string) => `Fatta il ${at}`,
+      error: (at: string) => `Non riuscita il ${at}`,
+      stopped: (at: string) => `Fermata il ${at}`,
+      dropped: (at: string) => `Abbandonata il ${at}`,
+      cancelled: (at: string) => `Appuntamento annullato, il ${at}`,
+      running: (at: string) => `Avviata il ${at}`,
+    },
+    done: "Fatta",
+    group: "Fatte",
+    upcoming: "Promemoria e agenda",
+    onceOption: "Una sola volta",
+    onceDescription: "In una data e un’ora precise.",
+    calendarOption: "Secondo l’agenda",
+    calendarDescription: "Prima o dopo un appuntamento, o quando cambia.",
+    onceAt: "Data e ora",
+    source: "Fonte dell’agenda",
+    sourceDescription: "Lo script di un agente che legge gli appuntamenti. Chiedilo all’agente che gestisce l’agenda.",
+    noSource: "Nessuno script di agente. Chiedi all’agente che gestisce l’agenda di scriverne uno.",
+    on: "Parte",
+    onTime: "Prima o dopo un appuntamento",
+    minutes: "Minuti",
+    side: "Prima o dopo",
+    before: "Prima",
+    after: "Dopo",
+    anchor: "Rispetto a",
+    start: "L’inizio",
+    end: "La fine",
+    title: "Titolo che contiene",
+    withGuests: "Solo con invitati",
+    allDay: "Anche le giornate intere",
+  },
   actionFunction: (name: string) => `funzione ${name}`,
   actionSteps: (count: number, functions: string) => `${count} passaggi: ${functions}`,
   actionScript: (name: string) => `script ${name}`,
@@ -166,7 +214,8 @@ export const automations: typeof reference = {
   askMinutesDescription: "Senza risposta entro questo tempo, l’esecuzione si ferma e la Cronologia lo indica.",
   supervisionLegend: "Agente responsabile",
   owner: "Responsabile",
-  ownerDescription: "Rilancia e corregge questa automazione. Predefinito: l’autore del suo script, altrimenti Alfred.",
+  ownerDescription:
+    "Rilancia e corregge questa automazione. Predefinito: l’agente della fonte dell’agenda o l’autore del suo script, altrimenti Alfred.",
   agentsLoading: "Caricamento degli agenti…",
   exceptions: (agent: string) => `Affida le eccezioni a ${agent}`,
   exceptionsDescription:

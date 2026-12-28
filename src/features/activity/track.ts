@@ -110,6 +110,14 @@ function automationItem(
   if (automation.status === "invalid")
     return { ...base, status: "fail", error: automation.problem ?? t.invalidDeclaration };
   if (automation.running) return { ...base, status: "run", progress: null };
+  if (automation.status === "done")
+    return {
+      ...base,
+      status: automation.source?.doneStatus === "error" ? "fail" : "idle",
+      statusLabel: messages().automations.timed.done,
+      at: time(automation.source?.doneAt),
+      ...(automation.lastError ? { error: automation.lastError } : {}),
+    };
   // À l’écoute, elle marche : l’échec d’avant est réglé.
   if (automation.listeningSince) return { ...base, status: "ok" };
   if (automation.lastStatus === "error")

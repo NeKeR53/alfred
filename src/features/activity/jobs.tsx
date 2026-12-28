@@ -3,6 +3,7 @@
  * modules, les tâches de fond, les partages, et ce qui attend un geste. Tout vient du Suivi (`track.ts`), sans rien
  * relire. En cours d’abord, puis en échec, puis par heure.
  */
+
 import { MessageSquare, Wrench } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Hue, Job } from "socle-ui";
@@ -14,6 +15,7 @@ import { openThread } from "../agent/threadActions";
 import { openConversation } from "../automations/agentRuns";
 import { type Automation, stopRun } from "../automations/model";
 import { resumeWithAgent } from "../automations/supervision";
+import { finishedLine } from "../automations/timed";
 import { actOnJob } from "../jobs/store";
 import { moduleTile } from "../modules/moduleTile";
 import { AgentLogoIcon } from "../roster/agentLogo";
@@ -94,9 +96,11 @@ function automationJob(automation: Automation, base: Job, t: AlfredMessages): Jo
     at: hours,
     when: automation.listeningSince
       ? base.when
-      : automation.lastStatus === "stopped"
-        ? t.settings.activity.stopped
-        : rhythmOf(automation, hours, t),
+      : automation.status === "done" && automation.source
+        ? finishedLine(automation.source)
+        : automation.lastStatus === "stopped"
+          ? t.settings.activity.stopped
+          : rhythmOf(automation, hours, t),
     isPaused: automation.status === "paused",
     ...(running ? { run: { startedAt: new Date(automation.lastRunAt ?? Date.now()) } } : {}),
     // À l’écoute, elle tourne déjà : la mettre en pause l’arrête.

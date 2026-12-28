@@ -11,6 +11,50 @@ export const automations: typeof reference = {
   /** « 14:02 », ou le jour et l’heure. */
   listeningSince: (at: string) => `Listening since ${at}`,
   triggerState: (state: string, params: string) => `When ${state} changes${params ? ` (${params})` : ""}`,
+  timed: {
+    once: (at: string) => `Once, ${at}`,
+    onChange: "When an event changes",
+    rule: (minutes: number, offset: string, end: boolean, meeting: boolean, one: boolean) => {
+      const what = `${one ? "the" : "each"} ${meeting ? "meeting" : "event"}`;
+      if (minutes === 0) return `At the ${end ? "end" : "start"} of ${what}`;
+      const side = minutes < 0 ? "before" : "after";
+      if (end) return `${offset} ${side} the end of ${what}`;
+      return minutes < 0 ? `${offset} before ${what}` : `${offset} after the start of ${what}`;
+    },
+    next: (at: string, side: "before" | "after" | "at", title: string) =>
+      `Next: ${at}, ${side === "before" ? "before " : side === "after" ? "after " : ""}“${title}”`,
+    finished: {
+      ok: (at: string) => `Done on ${at}`,
+      error: (at: string) => `Failed on ${at}`,
+      stopped: (at: string) => `Stopped on ${at}`,
+      dropped: (at: string) => `Dropped on ${at}`,
+      cancelled: (at: string) => `Event cancelled, ${at}`,
+      running: (at: string) => `Started on ${at}`,
+    },
+    done: "Done",
+    group: "Done",
+    upcoming: "Reminders and calendar",
+    onceOption: "Once",
+    onceDescription: "At a given date and time.",
+    calendarOption: "From the calendar",
+    calendarDescription: "Before or after an event, or when it changes.",
+    onceAt: "Date and time",
+    source: "Calendar source",
+    sourceDescription: "An agent’s script that reads the events. Ask the agent who handles the calendar for it.",
+    noSource: "No agent script. Ask the agent who handles the calendar to write one.",
+    on: "It runs",
+    onTime: "Before or after an event",
+    minutes: "Minutes",
+    side: "Before or after",
+    before: "Before",
+    after: "After",
+    anchor: "Relative to",
+    start: "The start",
+    end: "The end",
+    title: "Title containing",
+    withGuests: "Only with guests",
+    allDay: "All-day events too",
+  },
   actionFunction: (name: string) => `function ${name}`,
   actionSteps: (count: number, functions: string) => `${count} steps: ${functions}`,
   actionScript: (name: string) => `script ${name}`,
@@ -165,7 +209,8 @@ export const automations: typeof reference = {
   askMinutesDescription: "With no answer within this time, the run stops and the History says so.",
   supervisionLegend: "Owner agent",
   owner: "Owner",
-  ownerDescription: "Re-runs and fixes this automation. Default: the author of its script, otherwise Alfred.",
+  ownerDescription:
+    "Re-runs and fixes this automation. Default: the agent of the calendar source or the author of its script, otherwise Alfred.",
   agentsLoading: "Loading agents…",
   exceptions: (agent: string) => `Hand exceptions to ${agent}`,
   exceptionsDescription:

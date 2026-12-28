@@ -329,7 +329,7 @@ async fn pass(state: &Arc<AppState>, listener: &Listener, space: &Space, automat
         slot.1.stopped.store(true, Ordering::SeqCst);
         slot.1.cut.notify_one();
     }
-    let ended = crate::listening_pass::within(Some(quiet.clone()), perform(state, space, automation, Value::Null, &slot.1)).await;
+    let ended = crate::listening_pass::within(Some(quiet.clone()), perform(state, space, automation, Value::Null, &slot.1, None)).await;
     // Coupé ou en échec, il ne laisse rien derrière lui : le suivant n’attend pas à côté d’un programme d’avant.
     if ended.trace.stopped || ended.result.is_err() {
         quiet.stop();

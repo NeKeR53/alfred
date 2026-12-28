@@ -8,6 +8,7 @@ import {
   Alert,
   Button,
   Checkbox,
+  DatePicker,
   Fieldset,
   Modal,
   NumberField,
@@ -33,6 +34,7 @@ import {
   type AutomationStep,
   type AutomationSupervision,
   type AutomationTrigger,
+  type CalendarTrigger,
   type DeclaredState,
   listDeclaredStates,
   MAX_ASK_MINUTES,
@@ -338,6 +340,92 @@ function StepFields({
   );
 }
 
+/** « 2027-01-05T09:50 », l’heure locale d’un instant : la valeur du champ date et heure. */
+function localMinute(iso: string): string {
+  const date = new Date(iso);
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}T${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
+/** Selon l’agenda (A-38) : la source, avant ou après, et les filtres. */
+function CalendarFields({
+  calendar,
+  watch,
+  offset,
+  setOffset,
+  side,
+  setSide,
+  functions,
+}: {
+  calendar: CalendarTrigger;
+  watch: (patch: Partial<CalendarTrigger>) => void;
+  offset: number | null;
+  setOffset: (value: number | null) => void;
+  side: "before" | "after";
+  setSide: (value: "before" | "after") => void;
+  functions: AutomationFunction[];
+}) {
+  const t = useT().automations.timed;
+  // La source est un script gardé d’un agent : ses références seulement, plus celle déjà enregistrée.
+  const scripts = functionSections(functions.filter((fn) => fn.module.startsWith("agent:")));
+  if (calendar.source && !functions.some((fn) => fn.reference === calendar.source))
+    scripts.push({ title: t.source, options: [{ id: calendar.source, label: calendar.source }] });
+  return (
+    <>
+      <Select
+        label={t.source}
+        isRequired
+        options={scripts}
+        value={calendar.source || null}
+        onChange={(id) => watch({ source: id ?? "" })}
+        description={scripts.length === 0 ? t.noSource : t.sourceDescription}
+      />
+      <Select
+        label={t.on}
+        isRequired
+        options={[
+          { id: "time", label: t.onTime },
+          { id: "change", label: t.onChange },
+        ]}
+        value={calendar.on ?? "time"}
+        onChange={(id) => watch({ on: id === "change" ? "change" : "time" })}
+      />
+      {calendar.on === "change" ? null : (
+        <>
+          <NumberField label={t.minutes} isRequired minValue={0} maxValue={43200} value={offset} onChange={setOffset} />
+          <Select
+            label={t.side}
+            isRequired
+            options={[
+              { id: "before", label: t.before },
+              { id: "after", label: t.after },
+            ]}
+            value={side}
+            onChange={(id) => setSide(id === "after" ? "after" : "before")}
+          />
+          <Select
+            label={t.anchor}
+            isRequired
+            options={[
+              { id: "start", label: t.start },
+              { id: "end", label: t.end },
+            ]}
+            value={calendar.anchor ?? "start"}
+            onChange={(id) => watch({ anchor: id === "end" ? "end" : "start" })}
+          />
+        </>
+      )}
+      <TextInput label={t.title} value={calendar.title ?? ""} onChange={(title) => watch({ title })} />
+      <Checkbox isSelected={calendar.withGuests === true} onChange={(withGuests) => watch({ withGuests })}>
+        {t.withGuests}
+      </Checkbox>
+      <Checkbox isSelected={calendar.allDay === true} onChange={(allDay) => watch({ allDay })}>
+        {t.allDay}
+      </Checkbox>
+    </>
+  );
+}
+
 export function AutomationForm(props: {
   initial?: AutomationItem;
   preset?: { name: string; steps: AutomationStep[] };
@@ -460,6 +548,16 @@ function EditForm({
     listDeclaredStates().then(setDeclaredStates, () => setDeclaredStates([]));
   }, [kind, declaredStates]);
   const watchedState = declaredStates?.find((declared) => declared.name === watched);
+  // Une seule fois (A-37) et selon l’agenda (A-38).
+  const [onceAt, setOnceAt] = useState<string | null>(
+    initial?.trigger.kind === "once" ? localMinute(initial.trigger.at) : null,
+  );
+  const [calendar, setCalendar] = useState<CalendarTrigger>(
+    initial?.trigger.kind === "calendar" ? initial.trigger : { kind: "calendar", source: "", minutes: -10 },
+  );
+  const [offset, setOffset] = useState<number | null>(Math.abs(calendar.minutes ?? 0));
+  const [side, setSide] = useState<"before" | "after">((calendar.minutes ?? -1) > 0 ? "after" : "before");
+  const watch = (patch: Partial<CalendarTrigger>) => setCalendar((current) => ({ ...current, ...patch }));
   const [enabled, setEnabled] = useState(initial ? initial.enabled : true);
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState<"python" | "ts">();
@@ -497,19 +595,45 @@ function EditForm({
     setCreating(undefined);
   };
 
+  const timed = ((): AutomationTrigger | undefined => {
+    if (kind === "once") {
+      if (!onceAt) return undefined;
+      // Heure inchangée : l’instant rangé reste, avec son décalage.
+      const kept = initial?.trigger.kind === "once" && localMinute(initial.trigger.at) === onceAt;
+      return {
+        ...(initial?.trigger.kind === "once" ? initial.trigger : {}),
+        kind,
+        at: kept && initial?.trigger.kind === "once" ? initial.trigger.at : onceAt,
+      };
+    }
+    if (!calendar.source || (calendar.on !== "change" && offset === null)) return undefined;
+    const { title, ...rest } = calendar;
+    return {
+      ...rest,
+      minutes: side === "before" ? -(offset ?? 0) : (offset ?? 0),
+      ...(title?.trim() ? { title: title.trim() } : {}),
+    };
+  })();
+  const incomplete =
+    (kind === "cron" && !cron.trim()) ||
+    (kind === "state" && !watched) ||
+    ((kind === "once" || kind === "calendar") && !timed);
+
   const submit = async () => {
-    if (!name.trim() || !built) return;
+    if (!name.trim() || !built || incomplete) return;
     const params = Object.fromEntries(
       (watchedState?.params ?? [])
         .map((param) => [param, (watchedParams[param] ?? "").trim()] as const)
         .filter(([, value]) => value !== ""),
     );
     const trigger: AutomationTrigger =
-      kind === "cron"
-        ? { kind, cron: cron.trim() }
-        : kind === "state"
-          ? { kind, state: watched ?? "", ...(Object.keys(params).length > 0 ? { params } : {}) }
-          : { kind };
+      kind === "once" || kind === "calendar"
+        ? (timed as AutomationTrigger)
+        : kind === "cron"
+          ? { kind, cron: cron.trim() }
+          : kind === "state"
+            ? { kind, state: watched ?? "", ...(Object.keys(params).length > 0 ? { params } : {}) }
+            : { kind };
     const exceptionIf = supervision.exceptionIf?.trim();
     const draft: AutomationDraft = {
       ...(initial ? { id: initial.id } : {}),
@@ -555,7 +679,7 @@ function EditForm({
           <Button
             variant="primary"
             isPending={busy}
-            isDisabled={!name.trim() || !built || (kind === "cron" && !cron.trim()) || (kind === "state" && !watched)}
+            isDisabled={!name.trim() || !built || incomplete}
             onPress={() => void submit()}
           >
             {t.save}
@@ -657,7 +781,27 @@ function EditForm({
         <RadioButtonGroup.Option value="continuous" description={t.continuousDescription}>
           {t.continuousOption}
         </RadioButtonGroup.Option>
+        <RadioButtonGroup.Option value="once" description={t.timed.onceDescription}>
+          {t.timed.onceOption}
+        </RadioButtonGroup.Option>
+        <RadioButtonGroup.Option value="calendar" description={t.timed.calendarDescription}>
+          {t.timed.calendarOption}
+        </RadioButtonGroup.Option>
       </RadioButtonGroup>
+      {kind === "once" ? (
+        <DatePicker label={t.timed.onceAt} isRequired granularity="minute" value={onceAt} onChange={setOnceAt} />
+      ) : null}
+      {kind === "calendar" ? (
+        <CalendarFields
+          calendar={calendar}
+          watch={watch}
+          offset={offset}
+          setOffset={setOffset}
+          side={side}
+          setSide={setSide}
+          functions={functions}
+        />
+      ) : null}
       {kind === "state" ? (
         <>
           <Select

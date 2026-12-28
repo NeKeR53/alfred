@@ -15,8 +15,8 @@ import { type AutomationItem, actionLabel, type RunResult, triggerLabel } from "
 
 type AutomationOrigin = "space" | "schedule" | "webhook";
 
-/** État d’une automatisation : active, en pause, à corriger. */
-type AutomationStatus = "active" | "paused" | "invalid";
+/** État d’une automatisation : active, en pause, à corriger, faite (A-37). */
+type AutomationStatus = "active" | "paused" | "invalid" | "done";
 
 export interface Automation {
   /** Clé unique : « automation:id », « schedule:module/id », « webhook:module/id ». */
@@ -61,7 +61,7 @@ type Labels = AlfredMessages["automations"];
 const capitalized = (text: string) => text.replace(/^./, (first) => first.toUpperCase());
 
 export function fromSpace(item: AutomationItem): Automation {
-  const problem = item.problem;
+  const problem = item.problem ?? item.sourceError;
   return {
     key: `automation:${item.id}`,
     origin: "space",
