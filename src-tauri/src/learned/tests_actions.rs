@@ -13,7 +13,8 @@ use crate::learned::{calibrate, model};
 const LANGUAGES: [&str; 5] = ["fr", "en", "de", "es", "it"];
 
 /// Le corpus des ordres et des pièges : jamais vu à l’apprentissage. (langue, ordre attendu ou `None`, phrase, de côté)
-fn corpus() -> Vec<(String, Option<String>, String, bool)> {
+/// `video` : avec les cas d’une vidéo devant, pour sa tête.
+fn corpus(video: bool) -> Vec<(String, Option<String>, String, bool)> {
     let corpus: Value = serde_json::from_str(include_str!("../pill/orders_corpus.json")).unwrap();
     let mut phrases = Vec::new();
     let mut add = |lang: &str, order: Option<&str>, list: &Value| {
@@ -29,6 +30,14 @@ fn corpus() -> Vec<(String, Option<String>, String, bool)> {
     for (lang, list) in corpus["traps"].as_object().unwrap() {
         add(lang, None, list);
     }
+    for (lang, orders) in corpus["video_orders"].as_object().unwrap().iter().filter(|_| video) {
+        for (order, list) in orders.as_object().unwrap() {
+            add(lang, Some(&format!("devant:{order}")), list);
+        }
+    }
+    for (lang, list) in corpus["video_traps"].as_object().unwrap().iter().filter(|_| video) {
+        add(lang, Some("devant:piège"), list);
+    }
     let desk: Value = serde_json::from_str(include_str!("../desk/pieges.json")).unwrap();
     for (at, trap) in desk.as_array().into_iter().flatten().enumerate() {
         let text = |key: &str| trap[key].as_str().unwrap_or_default().to_string();
@@ -36,7 +45,7 @@ fn corpus() -> Vec<(String, Option<String>, String, bool)> {
     }
     // Jamais vu : une phrase qu’on apprend ne mesure rien.
     let normal = crate::learned::store::normal;
-    let learned: HashSet<String> = starts().iter().map(|example| normal(example.text.lines().next().unwrap_or_default())).collect();
+    let learned: HashSet<String> = if video { video_starts() } else { starts() }.iter().map(|example| normal(example.text.lines().next().unwrap_or_default())).collect();
     phrases.retain(|(_, _, said, _)| !learned.contains(&normal(said)));
     phrases
 }
@@ -44,6 +53,13 @@ fn corpus() -> Vec<(String, Option<String>, String, bool)> {
 /// L’action de la table et la situation d’un ordre du corpus.
 fn expected(order: &str) -> (&'static str, &'static str) {
     match order {
+        "devant:video_play" | "devant:resume" => ("resume", STOPPED),
+        "devant:pause" => ("pause", PLAYING),
+        "devant:video_forward" => ("video_forward", PLAYING),
+        "devant:video_back" => ("video_back", PLAYING),
+        "devant:video_seek" | "devant:video_end" => ("video_seek", STOPPED),
+        "devant:video_rewatch" => ("video_rewatch", PLAYING),
+        "devant:video_show" => ("video_show", PLAYING),
         "next" | "previous" => (if order == "next" { "next" } else { "previous" }, TELLING),
         "first" | "last" | "page" | "show" => ("play", TELLING),
         "pause" => ("pause", TELLING),
@@ -121,6 +137,7 @@ fn each_action_has_its_phrases_in_five_languages() {
             "volume_set" | "brightness_set" => "mets 40",
             "timer" | "reminder" => "dans dix minutes",
             "app_open" => "ouvre Safari",
+            "video_seek" => "à deux minutes",
             id if id.starts_with("music_") => "la musique",
             _ => "vas-y",
         };
@@ -139,8 +156,9 @@ fn the_embedded_phrases_hold_nothing_personal() {
     let desk = include_str!("../desk/phrases.json");
     let written = written().values().flat_map(|languages| languages.iter().flat_map(|(language, list)| list.iter().map(move |said| (language.as_str(), said.as_str()))));
     let desk_said = desk_phrases().iter().map(|(_, language, said)| (language.as_str(), said.as_str()));
+    let traps = VIDEO_TRAPS.lines().filter_map(|line| line.split_once(": ")).flat_map(|(language, list)| list.split('|').map(move |said| (language, said)));
     let mut found = Vec::new();
-    for (language, said) in written.chain(desk_said) {
+    for (language, said) in written.chain(desk_said).chain(traps) {
         let digits = said.split(|c: char| !c.is_ascii_digit()).map(str::len).max().unwrap_or(0);
         if said.contains(['@', '/', '\\']) || said.contains("http") || digits > 4 {
             found.push(said.to_string());
@@ -210,10 +228,10 @@ fn a_correction_reaches_a_very_close_reading_only() {
     keep(&said("avance donc"), reading(1, 0.0));
     keep(&said("avance donc un peu"), reading(1, 0.1));
     keep(&said("envoie le devis"), reading(5, 0.0));
-    assert!(!corrected_nearby(&state, &said("avance donc un peu")), "rien de corrigé");
+    assert!(!corrected_nearby(&state, ID, &said("avance donc un peu")), "rien de corrigé");
     crate::learned::learn(&state, ID, &said("avance donc"), AGENT, Source::Correction).unwrap();
-    assert!(corrected_nearby(&state, &said("avance donc un peu")));
-    assert!(!corrected_nearby(&state, &said("envoie le devis")));
+    assert!(corrected_nearby(&state, ID, &said("avance donc un peu")));
+    assert!(!corrected_nearby(&state, ID, &said("envoie le devis")));
 }
 
 /// La tête livrée correspond aux phrases de départ d’aujourd’hui : sinon, la refaire (`laya_learns_the_actions`).
@@ -224,6 +242,16 @@ fn the_shipped_head_is_made_of_the_start_phrases() {
     assert_eq!(shipped.report.start_key, crate::learned::start_key(&starts()), "phrases changées : refaire la tête");
     assert!(shipped.report.served && shipped.head.is_some());
     assert!(include_bytes!("actions_tete.bin").len() < 3_000_000, "tête trop lourde");
+    // Devant une vidéo (AP-179) : sa tête, ses phrases, ses choix.
+    let video = shipped_video().expect("tête de la vidéo illisible");
+    assert_eq!(video.asked, video_definition().asked());
+    assert_eq!(video.report.start_key, crate::learned::start_key(&video_starts()), "phrases de la vidéo changées : refaire sa tête (ALFRED_LAYA_VIDEO=1)");
+    assert!(video.report.served && video.head.is_some());
+    assert!(include_bytes!("actions_tete_video.bin").len() < 3_000_000, "tête trop lourde");
+    assert_eq!(id_of(&read_text("pause", PLAYING)), VIDEO_ID);
+    assert_eq!(id_of(&read_text("pause", TELLING)), ID);
+    assert!(crate::pill::orders::of_action("video_forward", "avance le point de deux jours", &[]).is_none());
+    assert!(crate::pill::orders::of_action("video_forward", "avance d’une minute", &[]).is_some());
 }
 
 /// Le réglage de la tête des actions, essayé sur les phrases mises de côté (AP-177).
@@ -253,24 +281,29 @@ impl Outcome {
 /// Apprend la tête livrée avec le vrai modèle, l’écrit, et mesure : les phrases mises de côté avec une tête qui ne les a
 /// pas vues, puis le corpus avec la tête livrée. À la main :
 /// `ALFRED_LAYA_GGUF=… ALFRED_LAYA_ENGINE=… ALFRED_LAYA_CACHE=… cargo test --lib laya_learns_the_actions -- --ignored --nocapture`
+/// Avec `ALFRED_LAYA_VIDEO=1` : la tête d’une vidéo devant (AP-179), dans son fichier.
 #[test]
 #[ignore]
 fn laya_learns_the_actions() {
     let env = |name: &str| std::path::PathBuf::from(std::env::var(name).unwrap_or_else(|_| panic!("{name} manque")));
     let mut laya = model::Laya::load(&env("ALFRED_LAYA_GGUF"), &env("ALFRED_LAYA_ENGINE"), std::env::var("ALFRED_LAYA_CPU").is_ok()).unwrap();
-    let asked = definition().asked();
+    let video = std::env::var("ALFRED_LAYA_VIDEO").is_ok();
+    let asked = if video { video_definition() } else { definition() }.asked();
     let labels = asked.labels.clone();
     let mut read = |text: &str| laya.read(text, &asked.question()).unwrap();
     // Les lectures sont gardées (`ALFRED_LAYA_CACHE`, un fichier par phrase) : un nouvel essai ne les refait pas.
     let cache = std::env::var("ALFRED_LAYA_CACHE").ok().map(std::path::PathBuf::from);
-    let starts = starts();
+    let starts = if video { video_starts() } else { starts() };
     let began = Instant::now();
     let x: Vec<Vec<f32>> = starts.iter().map(|example| cached(cache.as_deref(), &example.text, &mut read)).collect();
     println!("{} exemples lus en {:.0} s", starts.len(), began.elapsed().as_secs_f32());
     let y: Vec<usize> = starts.iter().map(|example| labels.iter().position(|label| *label == example.label).unwrap()).collect();
     let weights: Vec<f32> = starts.iter().map(|example| example.weight).collect();
-    let phrases = phrases();
-    let held: Vec<bool> = phrases.iter().map(|(action, language, said)| held_out(action, language, said)).collect();
+    let phrases: Vec<_> = phrases().into_iter().filter(|(id, ..)| video || !of_video(id)).collect();
+    let mut held: Vec<bool> = phrases.iter().map(|(action, language, said)| held_out(action, language, said)).collect();
+    // Les phrases rapprises devant une vidéo viennent après : mise de côté, une phrase l’est aussi devant elle.
+    let apart: HashSet<&str> = phrases.iter().zip(&held).filter(|(_, held)| **held).map(|((.., said), _)| said.as_str()).collect();
+    held.extend(starts[phrases.len()..].iter().map(|example| apart.contains(example.text.lines().next().unwrap_or_default())));
     let kept = |all: &[Vec<f32>]| all.iter().zip(&held).filter(|(_, held)| !**held).map(|(row, _)| row.clone()).collect::<Vec<_>>();
     let pick = |all: &[usize]| all.iter().zip(&held).filter(|(_, held)| !**held).map(|(value, _)| *value).collect::<Vec<_>>();
     let kept_weights: Vec<f32> = weights.iter().zip(&held).filter(|(_, held)| !**held).map(|(weight, _)| *weight).collect();
@@ -305,7 +338,8 @@ fn laya_learns_the_actions() {
     let trained = Trained { asked: asked.clone(), head: Some(head), calibration: Some(calibration), report };
     let packed = pack(&trained);
     println!("fichier : {} octets", packed.len());
-    std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/src/learned/actions_tete.bin"), &packed).unwrap();
+    let file = if video { "actions_tete_video.bin" } else { "actions_tete.bin" };
+    std::fs::write(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/learned").join(file), &packed).unwrap();
     let shipped = unpack(&packed).unwrap().head.unwrap();
 
     let mut outcomes = Vec::new();
@@ -318,21 +352,30 @@ fn laya_learns_the_actions() {
         let situation = situation_of(action, said);
         let (choice, confidence) = judge(&measured, &x[at], situation);
         let by_rules = crate::pill::orders::read(said, &[]).is_some();
-        outcomes.push(Outcome { set: "côté", lang: language.to_string(), want: action, said: said.clone(), situation, by_rules, choice, confidence });
+        let set = if action.starts_with("video_") { "côté vidéo" } else { "côté" };
+        outcomes.push(Outcome { set, lang: language.to_string(), want: action, said: said.clone(), situation, by_rules, choice, confidence });
     }
-    for (lang, order, said, trap_held) in corpus() {
+    for (lang, order, said, trap_held) in corpus(video) {
+        let trap = order.as_deref() == Some("devant:piège");
         let situations: Vec<&'static str> = match &order {
+            _ if trap => vec![PLAYING, STOPPED],
             Some(order) => vec![expected(order).1],
+            None if video => vec![NOTHING, TELLING, PAUSED, LISTENING, PLAYING, STOPPED],
             None => vec![NOTHING, TELLING, PAUSED, LISTENING],
         };
         let want = order.as_deref().map_or(AGENT, |order| expected(order).0);
-        let by_rules = crate::pill::orders::read(&said, &[]).is_some();
-        let set = match (&order, trap_held) {
+        let video = order.as_deref().is_some_and(|order| order.starts_with("devant:"));
+        let by_rules = crate::pill::orders::read(&said, &[]).is_some() || video && crate::pill::media_words::read(&said).is_some();
+        let named = match (&order, trap_held) {
+            _ if trap => "pièges vidéo",
+            (Some(_), _) if video => "ordres vidéo",
             (Some(_), _) => "ordres",
             (None, true) => "pièges durs",
             (None, false) => "pièges",
         };
         for situation in situations {
+            // Les pièges d’avant, rejoués devant une vidéo, se comptent à part : les autres chiffres se comparent.
+            let set = if order.is_none() && (situation == PLAYING || situation == STOPPED) { "pièges d’avant devant la vidéo" } else { named };
             let began = Instant::now();
             let features = cached(cache.as_deref(), &read_text(&said, situation), &mut read);
             let (choice, confidence) = judge(&shipped, &features, situation);
@@ -343,7 +386,7 @@ fn laya_learns_the_actions() {
     times.sort_by(f64::total_cmp);
     println!("lecture (ou relecture) et tête : médiane {:.1} ms, p95 {:.1} ms", times[times.len() / 2], times[times.len() * 95 / 100]);
     for raise in [-0.2, -0.1, -0.05, 0.0, 0.01, 0.02, 0.05] {
-        for set in ["côté", "ordres", "pièges durs", "pièges"] {
+        for set in ["côté", "ordres", "pièges durs", "pièges", "côté vidéo", "ordres vidéo", "pièges vidéo", "pièges d’avant devant la vidéo"] {
             for french in [false, true] {
                 // [ordres, bons, mauvaise action, demandes, faux déclenchements, avec les règles]
                 let mut line = [0usize; 6];
@@ -351,7 +394,7 @@ fn laya_learns_the_actions() {
                     let done = outcome.done(raise);
                     if outcome.want == AGENT {
                         line[3] += 1;
-                        line[4] += usize::from(done.is_some() && !(set != "côté" && outcome.by_rules));
+                        line[4] += usize::from(done.is_some() && !(!set.starts_with("côté") && outcome.by_rules));
                     } else {
                         line[0] += 1;
                         line[1] += usize::from(done == Some(outcome.want));
@@ -480,7 +523,7 @@ fn laya_reads_the_actions() {
         let situation = situation_of(action, &said);
         cases.push(serde_json::json!({"kind": "start", "action": action, "lang": language, "said": said, "held": held, "text": read_text(&said, situation)}));
     }
-    for (language, order, said, held) in corpus() {
+    for (language, order, said, held) in corpus(true) {
         let situations: Vec<&str> = match &order {
             Some(order) => vec![expected(order).1],
             None => vec![NOTHING, TELLING, PAUSED, LISTENING],
@@ -493,7 +536,7 @@ fn laya_reads_the_actions() {
         }
     }
     let mut laya = model::Laya::load(&env("ALFRED_LAYA_GGUF"), &env("ALFRED_LAYA_ENGINE"), std::env::var("ALFRED_LAYA_CPU").is_ok()).unwrap();
-    let question = definition().asked().question();
+    let question = video_definition().asked().question();
     let cache = env("ALFRED_LAYA_CACHE");
     let mut read = |text: &str| laya.read(text, &question).unwrap();
     let mut out = String::new();

@@ -114,6 +114,11 @@ pub struct Show {
     /// Fichier montré tel quel : un PDF, un document Office, un son, une vidéo, ou sa fiche (`viewer.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<ShownFile>,
+    /// Instant de départ d’un son ou d’une vidéo, en secondes (AP-179), et fin facultative de l’extrait.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<u32>,
     /// Titre de la maquette que montre l’image : l’accord vaut alors pour elle (`mockup_gate.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mockup: Option<String>,
@@ -651,6 +656,27 @@ fn show_of(value: &Value, only_read: bool) -> AppResult<Show> {
     let image = str_field(value, "image").map(|path| path.trim().to_string()).filter(|path| !path.is_empty());
     let file = str_field(value, "file").map(str::trim).filter(|path| !path.is_empty());
     // Une image a son propre champ : une maquette s’y juge.
+    let time = |key: &str| {
+        let written = match value.get(key) {
+            None | Some(Value::Null) => return Ok(None),
+            Some(Value::Number(number)) => number.to_string(),
+            Some(value) => value.as_str().unwrap_or_default().to_string(),
+        };
+        let said = || AppError::new(format!("`show.{key}` n’est pas un instant : des secondes, ou « 2:30 »."));
+        super::media_words::instant(&written).map(Some).ok_or_else(said)
+    };
+    let (mut start, mut end) = (time("start")?, time("end")?);
+    // `film.mp4#t=120` : le fichier, et son départ.
+    let (file, linked) = match file.and_then(|path| path.split_once("#t=")) {
+        Some((path, time)) if matches!(viewer::shown_as(path), Some(viewer::Kind::Video | viewer::Kind::Audio)) => {
+            let mut times = time.split(',');
+            let mut next = || times.next().and_then(super::media_words::instant);
+            let (from, until) = (next(), next());
+            (Some(path), (from, until))
+        }
+        _ => (file, (None, None)),
+    };
+    (start, end) = (start.or(linked.0), end.or(linked.1));
     let (image, file) = match file {
         Some(path) if image.is_none() && is_image(path) => (Some(path.to_string()), None),
         file => (image, file.map(|path| ShownFile { path: path.to_string(), kind: viewer::shown_as(path), size: None })),
@@ -712,7 +738,7 @@ fn show_of(value: &Value, only_read: bool) -> AppResult<Show> {
         }),
     };
     let base = str_field(value, "base").filter(|base| !base.is_empty()).map(str::to_string);
-    Ok(Show { label, caption, fields, body, say: said_of(value.get("say")), voice: None, base, image, file, mockup: None, marks, sources, action })
+    Ok(Show { label, caption, fields, body, say: said_of(value.get("say")), voice: None, base, image, file, start, end, mockup: None, marks, sources, action })
 }
 
 /// L’objet de la demande (`object`), tel que l’agent le décrit.

@@ -210,13 +210,20 @@ export interface PillTale {
   voiceFailed?: boolean;
 }
 
+/** Ce que le cœur veut du son ou de la vidéo de devant (AP-179). Un autre `token` rejoue la demande d’un instant. */
+export interface PillMedia {
+  playing: boolean;
+  serial: number;
+  seek?: { at: number; token: number };
+}
+
 export interface PillView {
   phase: PillPhase;
   question: PillQuestion | null;
   /** Questions qui attendent derrière celle affichée. */
   pending: number;
   /** `page` : la page de devant d’un document seul, une fois ouvert. */
-  preview: { question: string; item: string; page?: number; tale?: PillTale } | null;
+  preview: { question: string; item: string; page?: number; tale?: PillTale; media?: PillMedia } | null;
   /** La demande à laquelle Alfred répond, si elle tient dans une carte. */
   asked?: string;
   /**
@@ -329,6 +336,20 @@ export const showItem = (question: string, item?: string) =>
   invoke<PillView>("pill.show", { question, ...(item === undefined ? {} : { item }) });
 /** Ouvre un lien de la vue ; ouvert, la vue se ferme et la question attend toujours (AP-166). */
 export const followPillLink = (url: string) => invoke<PillView>("pill.link", { url });
+/** Un lien vers une vidéo ou un son du disque : il s’ouvre dans la grande vue (AP-179). */
+export const openVideo = (href: string) => invoke<PillView>("pill.video", { href });
+/** Où en est le lecteur de devant ; `serial` : la dernière demande du cœur qu’il a vue. */
+export interface MediaReport {
+  question: string;
+  item: string;
+  serial: number;
+  playing?: boolean;
+  position?: number;
+  duration?: number;
+  ended?: boolean;
+  failed?: boolean;
+}
+export const reportMedia = (report: MediaReport) => invoke<PillView | null>("pill.media", { ...report });
 /** Ferme les contenus montrés au centre ; une question qui attend encore garde sa carte. */
 export const closePreview = () => invoke<PillView>("pill.preview", { action: "close" });
 /** Montre une réunion en grand ; Échap la ferme, l’enregistrement continue. */

@@ -502,3 +502,18 @@ fn the_kept_voice_is_found_by_the_shown_name_in_any_order() {
         assert!(!is_user(name, user), "{name} / {user}");
     }
 }
+
+/// AP-179 : pendant une vidéo, son son n’est pas sa voix.
+#[test]
+fn the_sound_of_a_video_is_never_taken_for_him() {
+    // La piste du système est la vidéo.
+    assert!(of_the_video(SYSTEM_TRACK, Some(&ME), Some(&ME), true));
+    // Au micro : une autre voix que la sienne vient du haut-parleur, même avec « Alfred » ou un ordre.
+    assert!(of_the_video(0, Some(&ME), Some(&PAUL), true));
+    assert!(!of_the_video(0, Some(&ME), Some(&ME), false));
+    // Trop court pour une empreinte : un ordre de la vidéo seulement.
+    assert!(of_the_video(0, Some(&ME), None, false));
+    assert!(!of_the_video(0, Some(&ME), None, true));
+    // Sa voix n’est pas connue : rien ne les distingue.
+    assert!(!of_the_video(0, None, Some(&PAUL), false));
+}

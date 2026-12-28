@@ -436,4 +436,21 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         assert_eq!(get("question=q&item=1", None).status(), StatusCode::NOT_FOUND);
     }
+
+    /// Un film de plusieurs gigaoctets (AP-179) : chaque demande ne lit que son morceau, au début comme à la fin.
+    #[test]
+    fn a_video_of_many_gigabytes_is_read_by_parts() {
+        const SIZE: u64 = 5 * 1024 * 1024 * 1024;
+        let folder = tempfile::tempdir().unwrap();
+        let film = folder.path().join("long.mp4");
+        std::fs::File::create(&film).unwrap().set_len(SIZE).unwrap();
+        let get = |range: &str| respond_with("question=q&item=1", Some(range), |_, _| Some(film.clone()), &options(folder.path()));
+        let started = std::time::Instant::now();
+        for (range, said, bytes) in [("bytes=0-", format!("bytes 0-{}/{SIZE}", CHUNK - 1), CHUNK), ("bytes=4294967296-", format!("bytes 4294967296-{}/{SIZE}", 4_294_967_296 + CHUNK - 1), CHUNK), ("bytes=-100", format!("bytes {}-{}/{SIZE}", SIZE - 100, SIZE - 1), 100)] {
+            let part = get(range);
+            assert_eq!((part.status(), part.body().len() as u64), (StatusCode::PARTIAL_CONTENT, bytes), "{range}");
+            assert_eq!(part.headers()["Content-Range"], said.as_str());
+        }
+        println!("trois morceaux d’un film de 5 Go en {:?}", started.elapsed());
+    }
 }

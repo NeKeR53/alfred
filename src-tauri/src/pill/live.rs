@@ -209,6 +209,14 @@ pub trait World: Send + Sync + 'static {
     fn over_tale(&self, _sentence: &Sentence) -> bool {
         false
     }
+    /// Une vidéo ou un son de la grande vue passe, ou vient de passer (AP-179) : le micro peut le rendre.
+    fn video_sounds(&self) -> bool {
+        false
+    }
+    /// Ces mots sont un ordre de la vidéo de devant.
+    fn video_order(&self, _text: &str) -> bool {
+        false
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -293,6 +301,18 @@ pub fn who(track: usize, print: Option<&[f32]>, user: Option<&[f32]>, others: &[
 // ---------------------------------------------------------------------------------------------------------------
 // La conversation
 // ---------------------------------------------------------------------------------------------------------------
+
+/// Cette phrase, entendue pendant une vidéo, vient-elle d’elle ? Le son du système : oui. Le micro, sa voix gardée
+/// connue : tout ce qui ne lui ressemble pas ; une phrase trop courte pour une empreinte ne passe que si c’est un ordre
+/// de la vidéo. Sans voix gardée, le micro est le sien : ce cas n’est pas couvert.
+fn of_the_video(track: usize, user: Option<&[f32]>, print: Option<&[f32]>, ordered: bool) -> bool {
+    track == SYSTEM_TRACK
+        || match (user, print) {
+            (Some(user), Some(print)) => cosine(print, user) < NOT_HIM,
+            (Some(_), None) => !ordered,
+            (None, _) => false,
+        }
+}
 
 struct Voice {
     print: Vec<f32>,
@@ -410,10 +430,16 @@ impl<W: World> Conversation<W> {
 
     /// Une phrase transcrite entre dans la file. N’attend rien : la transcription continue.
     pub fn heard(&self, sentence: Sentence) {
-        if is_end_phrase(&sentence.text) {
+        let video = self.world.video_sounds();
+        // Le son du système est alors celui de la vidéo : il ne dit rien à Alfred.
+        if video && sentence.track == SYSTEM_TRACK {
+            return;
+        }
+        // Devant elle, la phrase de fin n’agit qu’une fois sa voix reconnue ([`Conversation::process`]).
+        if !video && is_end_phrase(&sentence.text) {
             return self.world.finish();
         }
-        if self.world.over_tale(&sentence) {
+        if !video && self.world.over_tale(&sentence) {
             self.inner().heard_at = Some(Instant::now());
             return;
         }
@@ -477,6 +503,17 @@ impl<W: World> Conversation<W> {
         })
         .await
         .unwrap_or_default();
+        // Pendant une vidéo, seule sa voix compte (AP-179).
+        let video = self.world.video_sounds();
+        let ordered = video && self.world.video_order(&sentence.text);
+        if video {
+            if of_the_video(sentence.track, saved.0.as_deref(), print.as_deref(), ordered) {
+                return;
+            }
+            if is_end_phrase(&sentence.text) {
+                return self.world.finish();
+            }
+        }
         let length = Duration::from_millis(sentence.end_ms.saturating_sub(sentence.start_ms));
         let (speaker, name, read, following, context) = {
             let mut inner = self.inner();
@@ -513,7 +550,9 @@ impl<W: World> Conversation<W> {
         // Ce qui s’apprend : la phrase seule, et seulement celle de l’utilisateur.
         let own = (speaker == Speaker::User).then(|| format!("Vous : {}", sentence.text));
         let request = Request { start_ms: sentence.start_ms, text: sentence.text.clone(), context };
-        match adresse::act(choice, called, speaker, following) {
+        // « Pause », dit par lui devant la vidéo : sans « Alfred ».
+        let action = if ordered { Action::Direct } else { adresse::act(choice, called, speaker, following) };
+        match action {
             Action::Nothing => {}
             Action::Direct => {
                 {
@@ -953,6 +992,15 @@ impl World for Alfred {
 
     fn over_tale(&self, sentence: &Sentence) -> bool {
         super::heard_over::live(&self.state, self.meeting(), sentence)
+    }
+
+    fn video_sounds(&self) -> bool {
+        super::player::sounding()
+    }
+
+    fn video_order(&self, text: &str) -> bool {
+        let pill = super::pill();
+        pill.media_front().is_some() && pill.takes_order(text, false)
     }
 }
 

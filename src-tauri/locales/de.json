@@ -2184,5 +2184,12 @@
   "Plusieurs travaux, dites lequel arrêter :": "Mehrere Arbeiten laufen, sag welche stoppen:",
   "`target` manque : le nom ou l’identifiant du contenu (`state` les donne).": "`target` fehlt: Name oder Kennung des Inhalts (`state` nennt sie).",
   "Action inconnue : « {other} » ({0}).": "Unbekannte Aktion: „{other}“ ({0}).",
-  "Quelle action de la pastille l’utilisateur demande-t-il ?": "Welche Aktion der Pille verlangt der Nutzer?"
+  "Quelle action de la pastille l’utilisateur demande-t-il ?": "Welche Aktion der Pille verlangt der Nutzer?",
+  "`at` manque : l’instant, « 2:00 », des secondes, ou « end ».": "`at` fehlt: der Zeitpunkt, „2:00“, Sekunden oder „end“.",
+  "`at` n’est pas un instant : « 2:00 », des secondes, ou « end ».": "`at` ist kein Zeitpunkt: „2:00“, Sekunden oder „end“.",
+  "`by` manque : les secondes, négatives pour reculer.": "`by` fehlt: die Sekunden, negativ zum Zurückspulen.",
+  "`show.{key}` n’est pas un instant : des secondes, ou « 2:30 ».": "`show.{key}` ist kein Zeitpunkt: Sekunden oder „2:30“.",
+  "Aucune vidéo sur cette page.": "Kein Video auf dieser Seite.",
+  "La vidéo dure {{duration}} : je suis à la fin.": "Das Video dauert {{duration}}: Ich bin am Ende.",
+  "Le son dure {{duration}} : je suis à la fin.": "Die Aufnahme dauert {{duration}}: Ich bin am Ende."
 }

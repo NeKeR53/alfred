@@ -492,6 +492,8 @@ pub const EXCLUDED: &[(&str, &str)] = &[
     ("pill.settled", "La coquille demande si un tour suit une question répondue."),
     ("pill.activities.turnEnded", "La coquille signale la fin d’un tour."),
     ("pill.seen", "Ce que l’utilisateur regarde."),
+    ("pill.media", "Plomberie de la pastille : où en est le lecteur."),
+    ("pill.video", "Lien suivi dans la pastille : `screen` pilote la vidéo."),
     ("pill.left", "Ce que l’utilisateur regarde."),
     ("pill.typed", "Saisie de l’utilisateur."),
     ("pill.typed.sent", "Saisie de l’utilisateur."),

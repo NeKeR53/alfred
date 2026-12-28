@@ -16,7 +16,7 @@ fn library() -> Vec<crate::voice::LibraryVoice> {
     ["Ma voix", "Claire"].iter().enumerate().map(|(at, name)| crate::voice::LibraryVoice { id: format!("v{at}"), name: (*name).into(), text: String::new(), seconds: 1.0, created_at: 0 }).collect()
 }
 
-const STATES: &[&str] = &["rien", "vue", "recit", "recit_pause", "reunion", "pile", "accord", "ecoute"];
+const STATES: &[&str] = &["rien", "vue", "recit", "recit_pause", "reunion", "pile", "accord", "ecoute", "video", "video_pause"];
 
 fn shows(say: bool) -> questions::Question {
     let slide = |n: usize| {
@@ -75,9 +75,52 @@ fn state_of(name: &str) -> Pill {
             pill.records("m1", "Point", super::super::hearing::Mic::On);
             pill.live_since = Some(Instant::now());
         }
+        "video" | "video_pause" => {
+            let film = json!({ "question": "Démo", "items": [{ "id": "1", "title": "Démo", "show": { "label": "Démo", "file": "/tmp/essai/demo.mp4" } }] });
+            let question = questions::parse(&film, "c1", "Mails", 1).unwrap();
+            pill.enqueue(question.clone()).unwrap();
+            pill.show(&question.id, "1").unwrap();
+            if name == "video" {
+                pill.media_play();
+            }
+        }
         _ => {}
     }
     pill
+}
+
+/// Les ordres d’une vidéo devant (AP-179), lus par les règles, en lecture et en pause ; et leurs pièges.
+#[test]
+fn a_video_is_driven_by_its_words_and_no_trap_touches_it() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let (mut read, mut all, mut wrong) = (0, 0, Vec::new());
+    for state in ["video", "video_pause"] {
+        for (_, list) in corpus["video_traps"].as_object().unwrap() {
+            for said in list.as_array().unwrap().iter().filter_map(Value::as_str) {
+                let mut pill = state_of(state);
+                let before = (pill.preview.clone(), pill.media_view());
+                if pill.ordered(said, false).is_some() || before != (pill.preview.clone(), pill.media_view()) {
+                    wrong.push(format!("{state} : « {said} »"));
+                }
+            }
+        }
+        for (_, orders) in corpus["video_orders"].as_object().unwrap() {
+            for (order, list) in orders.as_object().unwrap() {
+                for said in list.as_array().unwrap().iter().filter_map(Value::as_str) {
+                    let found = super::super::media_words::read(said).map(|order| id(&order));
+                    let found = found.map(|found| if found == "video_link" { "video_play" } else { found });
+                    all += 1;
+                    read += usize::from(found == Some(order.as_str()));
+                    if found.is_some_and(|found| found != order) {
+                        wrong.push(format!("« {said} » : {found:?} au lieu de {order}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    println!("ordres de vidéo lus par les règles : {read}/{all}");
+    assert!(read * 100 >= all * 80, "{read}/{all}");
 }
 
 /// L’identifiant d’un ordre dans le corpus.
@@ -114,6 +157,15 @@ fn id(order: &Order) -> &'static str {
         Order::Running => "running",
         Order::StopWork => "stop_work",
         Order::Settings => "settings",
+        Order::Play => "video_play",
+        Order::Rewatch => "video_rewatch",
+        Order::SeekTo(_) => "video_seek",
+        Order::Skip(by) if *by > 0 => "video_forward",
+        Order::Skip(_) => "video_back",
+        Order::SeekEnd => "video_end",
+        Order::BackToShow => "video_show",
+        Order::LinkedVideo => "video_link",
+        Order::Notice(_) => "notice",
     }
 }
 
@@ -446,5 +498,25 @@ async fn the_agent_tool_acts_like_him() {
     let told = call(json!({ "action": "open" })).await.unwrap();
     assert_eq!(told["shown"]["title"], json!("Bilan de mars"), "{told}");
     assert_eq!(call(json!({ "action": "state" })).await.unwrap()["listening"], Value::Null);
+    // Une vidéo devant (AP-179) : la réponse donne la position, la durée et si elle passe.
+    let film = questions::parse(&json!({ "question": "Démo", "items": [{ "id": "1", "title": "Démo", "show": { "label": "Démo", "file": "/tmp/essai/demo.mp4" } }] }), "c1", "Mails", 1).unwrap();
+    let mut pill = Pill::default();
+    pill.enqueue(film.clone()).unwrap();
+    pill.show(&film.id, "1").unwrap();
+    *super::super::pill() = pill;
+    for (args, position, playing) in [
+        (json!({ "action": "video_play" }), "0:00", true),
+        (json!({ "action": "video_seek", "at": "2:00" }), "2:00", true),
+        (json!({ "action": "video_skip", "by": -30 }), "1:30", true),
+        (json!({ "action": "video_pause" }), "1:30", false),
+    ] {
+        let told = call(args.clone()).await.unwrap();
+        assert_eq!((&told["video"]["position"], &told["video"]["playing"]), (&json!(position), &json!(playing)), "{args} : {told}");
+    }
+    assert!(call(json!({ "action": "video_seek", "at": "bientôt" })).await.is_err());
+    let tool = crate::pill::orders::tool();
+    let typed = |line: &str| crate::agent_cli::parse_args(&tool, &line.split(' ').map(str::to_string).collect::<Vec<_>>(), None, None).unwrap();
+    assert_eq!(typed("video_skip --by -30"), json!({ "action": "video_skip", "by": -30 }));
+    assert_eq!(typed("video_seek --at 2:00"), json!({ "action": "video_seek", "at": "2:00" }));
     *super::super::pill() = Pill::default();
 }

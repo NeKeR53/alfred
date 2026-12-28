@@ -2184,5 +2184,12 @@
   "Plusieurs travaux, dites lequel arrêter :": "Several jobs are running, say which one to stop:",
   "`target` manque : le nom ou l’identifiant du contenu (`state` les donne).": "`target` is missing: the name or id of the content (`state` lists them).",
   "Action inconnue : « {other} » ({0}).": "Unknown action: “{other}” ({0}).",
-  "Quelle action de la pastille l’utilisateur demande-t-il ?": "Which pill action is the user asking for?"
+  "Quelle action de la pastille l’utilisateur demande-t-il ?": "Which pill action is the user asking for?",
+  "`at` manque : l’instant, « 2:00 », des secondes, ou « end ».": "`at` is missing: the time, \"2:00\", seconds, or \"end\".",
+  "`at` n’est pas un instant : « 2:00 », des secondes, ou « end ».": "`at` is not a time: \"2:00\", seconds, or \"end\".",
+  "`by` manque : les secondes, négatives pour reculer.": "`by` is missing: the seconds, negative to go back.",
+  "`show.{key}` n’est pas un instant : des secondes, ou « 2:30 ».": "`show.{key}` is not a time: seconds, or \"2:30\".",
+  "Aucune vidéo sur cette page.": "No video on this page.",
+  "La vidéo dure {{duration}} : je suis à la fin.": "The video lasts {{duration}}: I am at the end.",
+  "Le son dure {{duration}} : je suis à la fin.": "The audio lasts {{duration}}: I am at the end."
 }

@@ -624,7 +624,8 @@ pub async fn tell(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, starte
     let speaks = crate::blocking::run(|| super::load_config(state)).is_ok_and(|config| config.enabled && config.read_replies);
     // La conversation continue s’enregistre aussi : elle n’est pas une réunion, et le récit s’y dit (AP-171).
     let meets = || crate::pill::meeting::active() || crate::meetings::alfred::recording() && !crate::pill::live::active();
-    let busy = super::owner().is_some() || !speaker.aloud && meets();
+    // Même un récit demandé à voix haute : la vidéo d’abord.
+    let busy = super::owner().is_some() || !speaker.aloud && meets() || crate::pill::player::playing();
     if !speaks || busy || !speaker.aloud && silenced(true).await {
         return Told::Silent;
     }
@@ -689,6 +690,11 @@ pub(crate) fn hush_now() {
 /// L’utilisateur est en appel, ou écoute autre chose : Alfred montre sans parler, même une réponse attendue (AP-72). Une réunion qu’Alfred enregistre
 /// fait taire aussi ce que l’utilisateur n’attend pas, même sans application d’appel.
 pub async fn silenced(asked: bool) -> bool {
+    // Une vidéo passe dans la grande vue (AP-179) : Alfred se tait, ce qu’il a à dire se lit.
+    if crate::pill::player::playing() {
+        log::info!("Alfred se tait : une vidéo passe.");
+        return true;
+    }
     if !asked && crate::meetings::alfred::recording() {
         log::info!("Alfred se tait : une réunion s’enregistre.");
         return true;
