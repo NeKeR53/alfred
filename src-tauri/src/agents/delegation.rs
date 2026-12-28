@@ -245,12 +245,13 @@ pub fn coordinator_of(state: &AppState, conversation: &str) -> Option<String> {
     .flatten()
 }
 
-/// Pour les tests des autres domaines : `conversation` mène une tâche de `coordinator`.
+/// Pour les tests des autres domaines : la tâche `id` a été confiée pendant `turn`.
 #[cfg(test)]
 pub fn test_asked_in(state: &AppState, id: &str, turn: &str) {
     open(&state.space().unwrap()).unwrap().execute("UPDATE _alfred_agent_tasks SET asked_in = ?2 WHERE id = ?1", [id, turn]).unwrap();
 }
 
+/// Pour les tests des autres domaines : `conversation` mène une tâche de `coordinator`.
 #[cfg(test)]
 pub fn test_entrust(state: &AppState, coordinator: &str, conversation: &str) {
     open(&state.space().unwrap())
@@ -1319,12 +1320,13 @@ fn answer_of(full: &str) -> (String, bool) {
     }
 }
 
-/// Le titre d’une tâche.
+/// Le tour qui a confié cette tâche (AP-182).
 pub(crate) fn asked_in(state: &AppState, id: &str) -> Option<String> {
     let db = open(&state.space().ok()?).ok()?;
     db.query_row("SELECT asked_in FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| row.get(0)).ok().flatten()
 }
 
+/// Le titre d’une tâche.
 pub fn key_of(state: &AppState, id: &str) -> Option<String> {
     let db = open(&state.space().ok()?).ok()?;
     db.query_row("SELECT key FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| row.get(0)).ok()

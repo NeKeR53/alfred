@@ -72,11 +72,7 @@ let waitingCards: ReadonlySet<string> = new Set();
 /** Les questions vues en attente : parties, leur ligne part. Une ligne écrite avant que la pastille la connaisse reste. */
 let asked: ReadonlySet<string> = new Set();
 
-/**
- * Une ligne qui n’attend rien quitte la cloche après la durée réglée, comme sa carte (AP-176). Une question, une panne
- * ou un message qui attend une réponse reste. Sans minuterie : revu au retour dans la fenêtre, et à chaque événement de
- * la pastille ou de la cloche. Le cœur en envoie un à l’heure où une carte part.
- */
+/** Ces lignes quittent la cloche. */
 function forget(ids: readonly string[]) {
   if (ids.length === 0) return;
   // Le cœur le sait : la cloche n’a rien à lui redire.
@@ -88,6 +84,11 @@ function forget(ids: readonly string[]) {
   }
 }
 
+/**
+ * Une ligne qui n’attend rien quitte la cloche après la durée réglée, comme sa carte (AP-176). Une question, une panne
+ * ou un message qui attend une réponse reste. Sans minuterie : revu au retour dans la fenêtre, et à chaque événement de
+ * la pastille ou de la cloche. Le cœur en envoie un à l’heure où une carte part.
+ */
 function leaveOnTime() {
   const keep = useAppearanceStore.getState().keepMinutes * 60_000;
   const known = new Map(useNotifications.getState().items.map((item) => [item.socleId, item]));
