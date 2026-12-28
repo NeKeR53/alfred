@@ -757,12 +757,7 @@ impl Pill {
         }
         if asks_for_all(&words) {
             self.phase = Phase::Closed;
-            if self.holds_nothing() {
-                self.phase = Phase::Reply { text: crate::i18n::tr("Aucune notification."), reminder: None };
-            } else {
-                self.open_kept();
-                self.uncover_stack();
-            }
+            self.show_all();
             return Ok(Effect::None);
         }
         let word = WORDS.iter().find(|(_, phrases)| phrases.contains(&said.as_str())).map(|(word, _)| *word);
@@ -772,16 +767,11 @@ impl Pill {
         }
         if let Some(word) = word {
             self.phase = Phase::Closed;
-            let front = self.stack.agent.is_none().then(|| self.front()).flatten();
-            return Ok(match (word, front) {
-                (Word::Next, _) => self.stepped(true),
-                (Word::Previous, _) => self.stepped(false),
-                (Word::Close, Some(front)) => self.close_card(&front),
-                (Word::Close, None) => {
-                    self.leave_agent();
-                    Effect::None
-                }
-                (Word::CloseAll, _) => self.close_all(),
+            return Ok(match word {
+                Word::Next => self.stepped(true),
+                Word::Previous => self.stepped(false),
+                Word::Close => self.close_front_card(),
+                Word::CloseAll => self.close_all(),
             });
         }
         // « Montre-le » : le contenu de la carte devant.
@@ -800,6 +790,32 @@ impl Pill {
             }
         }
         Err(text.to_string())
+    }
+
+    /// La carte suivante ou précédente de la pile (AP-171).
+    pub(super) fn step_stack(&mut self, forward: bool) -> Effect {
+        self.stepped(forward)
+    }
+
+    /// Ferme la carte devant, ou quitte l’agent montré (AP-171).
+    pub(super) fn close_front_card(&mut self) -> Effect {
+        match self.stack.agent.is_none().then(|| self.front()).flatten() {
+            Some(front) => self.close_card(&front),
+            None => {
+                self.leave_agent();
+                Effect::None
+            }
+        }
+    }
+
+    /// « Montre mes notifications » : tout ce qui attend, ou qu’il n’y en a aucune.
+    pub(super) fn show_all(&mut self) {
+        if self.holds_nothing() {
+            self.phase = Phase::Reply { text: crate::i18n::tr("Aucune notification."), reminder: None };
+        } else {
+            self.open_kept();
+            self.uncover_stack();
+        }
     }
 
     fn stepped(&mut self, forward: bool) -> Effect {

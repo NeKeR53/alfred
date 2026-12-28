@@ -1,0 +1,976 @@
+//! Les ordres d’affichage (AP-171) : « va à la diapo 4 », « ferme ça », « arrête le récit », « écoute la réunion ».
+//!
+//! Une seule liste ([`Order`]), une seule lecture ([`read`], pure, sans modèle) et une seule exécution
+//! ([`Pill::apply`], puis les effets). Les mots dits ou tapés à la pastille, la saisie du fil d’Alfred et l’outil
+//! `screen` passent tous par là.
+//!
+//! La lecture a un vocabulaire fermé : **chaque mot de la phrase doit être expliqué**, sinon ce n’est pas un ordre et la
+//! phrase part au modèle. Une négation, une question, une condition, une heure ou un tiers nommé sont des mots que le
+//! vocabulaire n’a pas. Les règles existantes (`gestures::ruled`, accords, noms de voix) passent d’abord.
+
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+
+use super::consent;
+use super::questions::{self, Browse, Question, SpokenPreview};
+use super::{contents, gestures, hearing, live, tell, Effect, Phase, Pill, Surface};
+use crate::error::{AppError, AppResult};
+use crate::state::AppState;
+use crate::voice::LibraryVoice;
+use crate::voice::library;
+
+/// Ce que « ferme » vise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Front {
+    /// Ce qui est devant, quoi que ce soit.
+    Any,
+    /// La vue en grand (« la fenêtre ») : contenu, réunion ou pile.
+    View,
+    Card,
+    Message,
+    Meeting,
+}
+
+/// Un ordre d’affichage.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Order {
+    Next,
+    Previous,
+    First,
+    Last,
+    /// Une page, ou le contenu de ce rang, à partir de 1.
+    Page(usize),
+    /// Le contenu de ce nom ou de cet identifiant (outil `screen`).
+    Show(String),
+    Pause,
+    /// « Reprends », « continue ».
+    Resume,
+    /// La présentation depuis sa première diapo.
+    Restart,
+    /// La diapo de devant, depuis son premier mot (« recommence », « redis ça »).
+    Replay,
+    /// « Lance » : le récit montré, ou l’annonce qui attend.
+    Start,
+    /// « Stop » : met le récit en pause, ou coupe la voix.
+    Stop,
+    /// Le récit s’arrête et la vue se ferme.
+    StopTale,
+    /// L’annonce qui attend s’ouvre.
+    Open,
+    /// Ce qui vient d’être fermé revient.
+    Reopen,
+    Close(Front),
+    CloseAll,
+    ShowStack,
+    Hush,
+    ListenStart,
+    ListenStop,
+    /// La réunion en cours, en grand.
+    ShowMeeting,
+    /// La conversation vocale continue commence, ou s’arrête.
+    StartConversation,
+    StopConversation,
+    /// Le récit repart avec cette voix de la bibliothèque (« avec ma voix »).
+    Retell(String),
+    OpenApp { conversation: bool },
+}
+
+/// Un ordre lu dans des mots.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Read {
+    pub order: Order,
+    /// Les mots nomment leur objet (« la diapo », « le récit ») : ils valent aussi sans rien à l’écran.
+    pub named: bool,
+}
+
+/// Mots au plus, politesses ôtées.
+const MAX_WORDS: usize = 8;
+
+/// Politesses et tours qui ne changent pas l’ordre. Les plus longs d’abord.
+const POLITE: &[&str] = &[
+    "est ce que tu peux", "s il te plait", "s il vous plait", "tu veux bien", "vous pouvez", "tu peux", "vas y", "allez y", "du coup", "can you",
+    "por favor", "per favore", "please", "thanks", "thank you", "merci", "bitte", "danke", "gracias", "grazie", "stp", "svp", "alfred", "allez",
+    "okay", "ok", "alors", "donc", "maintenant", "bon", "now", "go fais le", "fais le", "fais ca", "let s",
+];
+
+/// Tours de plusieurs mots, lus comme un seul.
+const IDIOMS: &[(&str, &str)] = &[
+    ("ce que tu viens de fermer", "lastclosed"),
+    ("ce que je viens de fermer", "lastclosed"),
+    ("ce que j ai ferme", "lastclosed"),
+    ("ce que tu as ferme", "lastclosed"),
+    ("what i closed", "lastclosed"),
+    ("depuis le debut", "depuis"),
+    ("from the beginning", "depuis"),
+    ("conversation continue", "conversation continu"),
+    ("discussion continue", "conversation continu"),
+    ("continuous conversation", "conversation continu"),
+    ("conversacion continua", "conversacion continu"),
+    ("conversazione continua", "conversazione continu"),
+    ("en continu", "continu"),
+    ("de continu", "continu"),
+    ("de manera continua", "continu"),
+    ("in continuo", "continu"),
+    ("conversation vocale", "conversation"),
+    ("d apres", "suivante"),
+    ("d avant", "precedente"),
+    ("en arriere", "precedente"),
+    ("vuelve atras", "precedente"),
+    ("torna indietro", "precedente"),
+    ("go back", "precedente"),
+    ("en grand", "grand"),
+    ("full screen", "grand"),
+    ("en cours", "cours"),
+    ("tais toi", "tais"),
+    ("shut up", "tais"),
+    ("be quiet", "tais"),
+    ("sei still", "tais"),
+    ("stop talking", "tais"),
+    ("de parler", "parler"),
+    ("start over", "restart"),
+    ("mach weiter", "machweiter"),
+    ("hor auf", "arrete"),
+    ("deja de", "arrete"),
+    ("smetti di", "arrete"),
+    ("show me", "show"),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Word {
+    // Verbes.
+    Go,
+    Advance,
+    Back,
+    Show,
+    Open,
+    Reopen,
+    Close,
+    Stop,
+    Cut,
+    Pause,
+    Resume,
+    /// « Recommence », « depuis le début ».
+    Restart,
+    /// « Redis », « répète ».
+    Again,
+    Start,
+    Record,
+    Put,
+    /// « Écoute », « écouter », « enregistrement » : verbe ou nom.
+    Listen,
+    Hush,
+    // Places.
+    Next,
+    Previous,
+    First,
+    Last,
+    // Objets.
+    Slide,
+    Tale,
+    Window,
+    Card,
+    Message,
+    Meeting,
+    Voice,
+    Speech,
+    Conversation,
+    /// « En continu » : la conversation vocale.
+    Continuous,
+    /// « On discute ».
+    Talk,
+    Stack,
+    Announce,
+    It,
+    All,
+    LastClosed,
+    // Liaisons.
+    Article,
+    Glue,
+}
+
+const WORDS: &[(Word, &str)] = &[
+    (Word::Go, "passe passer passes passez va aller go passa pasa"),
+    (Word::Advance, "avance avancer avancez avanti"),
+    (Word::Back, "reviens revenir revenez retour recule reculer retourne retourner"),
+    (Word::Talk, "discute discutons discuter talk parlons hablemos parliamo reden"),
+    (Word::Continuous, "continu continuous fortlaufende fortlaufend dauergesprach"),
+    (Word::Show, "montre montrer montrez affiche afficher affichez show zeig zeige muestra mostra voir"),
+    (Word::Open, "ouvre ouvrir ouvrez open offne abre apri"),
+    (Word::Reopen, "rouvre rouvrir reouvre reouvrir reopen"),
+    (Word::Close, "ferme fermer fermez cache cacher range ranger close hide schliess schliesse schliessen cierra cierrala chiudi"),
+    (Word::Stop, "arrete arreter arretez stoppe stopper stop stopp termine terminer terminez end ferma para deten"),
+    (Word::Cut, "coupe couper coupez mute"),
+    (Word::Pause, "pause pausa pose"),
+    (Word::Resume, "reprends reprend repren reprendre reprenez continue continuer continuez continua poursuis poursuivre enchaine resume riprendi sigue fortsetzen machweiter"),
+    (Word::Restart, "recommence recommencer recommencez restart depuis"),
+    (Word::Again, "redis redit redire repete repeter"),
+    (Word::Start, "lance lancer lancez demarre demarrer relance relancer commence commencer start starte inicia inicia avvia"),
+    (Word::Record, "enregistre enregistrer record"),
+    (Word::Put, "mets mettre met mettez fais faire fait pon metti mach"),
+    (Word::Listen, "ecoute ecouter enregistrement listen listening recording escucha escuchar ascolta ascoltare hor zuzuhoren"),
+    (Word::Hush, "tais silence chut silencio silenzio zitto callate ruhe"),
+    (Word::Next, "suivant suivante suivent prochain prochaine next siguiente prossima nachste weiter"),
+    (Word::Previous, "precedent precedente previous anterior zuruck vorherige"),
+    (Word::First, "premier premiere first debut"),
+    (Word::Last, "dernier derniere last fin latest"),
+    (Word::Slide, "diapo diapos diapositive diapositives diapositiva slide slides page pages planche folie"),
+    (Word::Tale, "recit presentation histoire narration expose"),
+    (Word::Window, "fenetre fenetres vue window ventana finestra"),
+    (Word::Card, "carte"),
+    (Word::Message, "message"),
+    (Word::Meeting, "reunion meeting besprechung riunione"),
+    (Word::Voice, "voix son voice"),
+    (Word::Speech, "parler talking"),
+    (Word::Conversation, "conversation discussion conversacion conversazione unterhaltung gesprach dauergesprach"),
+    (Word::Stack, "pile stack notification notifications notif notifs"),
+    (Word::Announce, "annonce announcement"),
+    (Word::It, "ca cela it das"),
+    (Word::All, "tout toutes tous all alles todo tutto everything"),
+    (Word::LastClosed, "lastclosed"),
+    (Word::Article, "le la les l un une the der die den el lo il celui celle"),
+    (Word::Glue, "de du des d a au aux en moi me m nous te t sur cette ce ces mon ma mes ta tes ton to my your that this dem zu ein eine di da in numero number cours grand current auf on una"),
+];
+
+/// Longs, ils gardent leur sens à une lettre près (`consent::close`). Jamais un verbe.
+const NEAR: &[(Word, &str)] = &[
+    (Word::Next, "suivante prochaine"),
+    (Word::Previous, "precedent precedente"),
+    (Word::Tale, "presentation"),
+    (Word::Slide, "diapositive diapositives"),
+    (Word::Stack, "notifications"),
+];
+
+fn number(word: &str) -> Option<usize> {
+    const MORE: [&str; 11] = ["dix", "onze", "douze", "treize", "quatorze", "quinze", "seize", "vingt", "ten", "eleven", "twelve"];
+    const VALUES: [usize; 11] = [10, 11, 12, 13, 14, 15, 16, 20, 10, 11, 12];
+    gestures::rank_of(word, 10_000).or_else(|| MORE.iter().position(|known| *known == word).map(|at| VALUES[at]))
+}
+
+fn kind(word: &str) -> Option<Word> {
+    let exact = WORDS.iter().find(|(_, words)| words.split(' ').any(|known| known == word)).map(|(kind, _)| *kind);
+    exact.or_else(|| {
+        (word.chars().count() >= 7)
+            .then(|| NEAR.iter().find(|(_, words)| words.split(' ').any(|known| consent::close(known, word))))
+            .flatten()
+            .map(|(kind, _)| *kind)
+    })
+}
+
+/// Les mots sans politesses, tours remplacés.
+fn bare_words(text: &str) -> Vec<String> {
+    let words = consent::plain(text);
+    let mut out: Vec<String> = Vec::new();
+    let mut at = 0;
+    let starts = |at: usize, phrase: &str| {
+        let length = phrase.split(' ').count();
+        (words.len() >= at + length && phrase.split(' ').zip(&words[at..]).all(|(expected, word)| expected == word)).then_some(length)
+    };
+    while at < words.len() {
+        if let Some((length, token)) = IDIOMS.iter().find_map(|(phrase, token)| starts(at, phrase).map(|length| (length, *token))) {
+            out.extend(token.split(' ').map(str::to_string));
+            at += length;
+        } else if let Some(length) = POLITE.iter().find_map(|phrase| starts(at, phrase)) {
+            at += length;
+        } else {
+            out.push(words[at].clone());
+            at += 1;
+        }
+    }
+    out
+}
+
+/// Les mots sans politesses, pour relire un nom (« tu peux me montrer la photo de Boris »).
+pub(super) fn bare(text: &str) -> String {
+    bare_words(text).join(" ")
+}
+
+/// Ce qui précède une voix : « avec ma voix », « mit meiner Stimme ».
+const WITH: &[&str] = &["avec", "with", "mit", "con"];
+
+/// « Avec ma voix », « avec la voix de Claire » : la voix de la bibliothèque nommée, et les mots sans elle.
+fn voiced(text: &str, voices: &[LibraryVoice]) -> Option<(String, String)> {
+    let words = consent::plain(text);
+    let at = words.iter().position(|word| WITH.contains(&word.as_str()))?;
+    let end = (at + 2..=words.len().min(at + 7)).rev().find(|end| library::named(voices, &words[at + 1..*end].join(" ")).is_some())?;
+    let rest = [&words[..at], &words[end..]].concat().join(" ");
+    Some((words[at + 1..end].join(" "), rest))
+}
+
+/// L’ordre que ces mots donnent, s’ils n’en disent pas plus. `voices` : la bibliothèque, pour « avec ma voix ». Deux
+/// membres de phrase qui disent le même ordre comptent pour un (« Reviens au début, relance la slide 1 »).
+pub fn read(text: &str, voices: &[LibraryVoice]) -> Option<Read> {
+    read_one(text, voices).or_else(|| said_twice(text, voices))
+}
+
+fn said_twice(text: &str, voices: &[LibraryVoice]) -> Option<Read> {
+    let clauses: Vec<&str> = text.split([',', '.', ';', '!']).filter(|clause| !bare_words(clause).is_empty()).collect();
+    if clauses.len() < 2 || text.contains(['?', '？', '¿']) {
+        return None;
+    }
+    let reads = clauses.iter().map(|clause| read_one(clause, voices)).collect::<Option<Vec<_>>>()?;
+    let (first, named) = (reads[0].order.clone(), reads.iter().any(|read| read.named));
+    if reads.iter().all(|read| read.order == first) {
+        return Some(Read { order: first, named });
+    }
+    // Revenir au début et redire la même diapo : un seul geste, le plus précis.
+    let mut page = None;
+    for read in &reads {
+        match read.order {
+            Order::First | Order::Replay => {}
+            Order::Page(number) if page.is_none_or(|known| known == number) => page = Some(number),
+            _ => return None,
+        }
+    }
+    let first = reads.iter().any(|read| read.order == Order::First);
+    Some(Read { order: page.map_or(if first { Order::First } else { Order::Replay }, Order::Page), named })
+}
+
+fn read_one(text: &str, voices: &[LibraryVoice]) -> Option<Read> {
+    if text.contains(['?', '？', '¿']) || text.chars().count() > 160 {
+        return None;
+    }
+    if let Some((voice, rest)) = voiced(text, voices) {
+        // Seul un récit se redit avec une autre voix.
+        let order = read_one(&rest, &[]).map(|read| read.order);
+        // Seuls, les mots nomment la voix (« avec ma voix ») : « avec Claire » répond peut-être à autre chose.
+        let alone = voice.split(' ').any(|word| kind(word) == Some(Word::Voice)) && bare_words(&rest).iter().all(|word| kind(word) == Some(Word::Article));
+        let tells = matches!(order, Some(Order::Start | Order::Restart | Order::Replay | Order::Resume)) || alone;
+        return tells.then(|| Read { order: Order::Retell(voice), named: true });
+    }
+    // « Ouvre l’application » : sa règle a ses propres mots (AP-149).
+    if let Some(app) = contents::asks_app(text) {
+        return Some(Read { order: Order::OpenApp { conversation: app == contents::AppAsk::Conversation }, named: true });
+    }
+    let words = bare_words(text);
+    if words.is_empty() || words.len() > MAX_WORDS {
+        return None;
+    }
+    let (mut said, mut numbers) = (Vec::new(), Vec::new());
+    for word in &words {
+        // « Sa » n’est que la fin de « ferme ça » mal transcrit.
+        if word == "sa" && said.contains(&Word::Close) {
+            said.push(Word::It);
+            continue;
+        }
+        match kind(word) {
+            Some(kind) => said.push(kind),
+            None => numbers.push(number(word)?),
+        }
+    }
+    if numbers.len() > 1 {
+        return None;
+    }
+    let mut order = meant(&said, numbers.first().copied())?;
+    // « Lance », « relance la présentation » : depuis son début.
+    if order == Order::Start && said.contains(&Word::Tale) {
+        order = Order::Restart;
+    }
+    const OBJECTS: &[Word] = &[Word::Slide, Word::Tale, Word::Stack, Word::Voice, Word::Listen, Word::Meeting, Word::Conversation, Word::Announce, Word::Window];
+    Some(Read { named: said.iter().any(|word| OBJECTS.contains(word)), order })
+}
+
+fn meant(said: &[Word], number: Option<usize>) -> Option<Order> {
+    use Word as W;
+    let has = |word: W| said.contains(&word);
+    let any = |words: &[W]| words.iter().any(|word| has(*word));
+    // Rien d’autre que ces mots, liaisons comprises.
+    let only = |allowed: &[W]| said.iter().all(|word| matches!(word, W::Article | W::Glue) || allowed.contains(word));
+    let article = has(W::Article);
+    if number.is_none() {
+        if has(W::Hush) && only(&[W::Hush, W::Voice]) {
+            return Some(Order::Hush);
+        }
+        if any(&[W::Cut, W::Stop]) && any(&[W::Voice, W::Speech]) && only(&[W::Cut, W::Stop, W::Voice, W::Speech]) {
+            return Some(Order::Hush);
+        }
+        // L’écoute : une forme complète et nette seulement.
+        if any(&[W::Listen, W::Record]) {
+            if has(W::Listen) && any(&[W::Stop, W::Cut]) && only(&[W::Listen, W::Stop, W::Cut, W::Meeting]) {
+                return Some(Order::ListenStop);
+            }
+            let asked = has(W::Start) && has(W::Listen) || has(W::Meeting);
+            if asked && only(&[W::Listen, W::Record, W::Start, W::Meeting]) {
+                return Some(Order::ListenStart);
+            }
+            return None;
+        }
+        if any(&[W::Conversation, W::Continuous, W::Talk]) {
+            let among = [W::Conversation, W::Continuous, W::Talk, W::Stop, W::Close, W::Start, W::Go];
+            if !only(&among) {
+                return None;
+            }
+            if any(&[W::Stop, W::Close]) {
+                return (has(W::Conversation) && !any(&[W::Start, W::Go])).then_some(Order::StopConversation);
+            }
+            // La commencer se dit en entier : « en continu ».
+            return (has(W::Continuous) && any(&[W::Start, W::Go, W::Talk])).then_some(Order::StartConversation);
+        }
+        if any(&[W::Reopen, W::LastClosed]) {
+            return only(&[W::Reopen, W::Open, W::Show, W::LastClosed, W::Window, W::Tale, W::It, W::Meeting]).then_some(Order::Reopen);
+        }
+        if has(W::Pause) {
+            return only(&[W::Pause, W::Put, W::Tale, W::It, W::Resume]).then_some(Order::Pause).filter(|_| !has(W::Resume) || said.len() < 4);
+        }
+        if any(&[W::Restart, W::Again]) || has(W::First) && any(&[W::Resume, W::Start]) {
+            let order = if has(W::Tale) { Order::Restart } else { Order::Replay };
+            return only(&[W::Restart, W::Again, W::Resume, W::Start, W::First, W::Tale, W::It, W::Slide]).then_some(order);
+        }
+        // « On » accompagne « reprend » : seul, il ne dit rien.
+        if has(W::Resume) {
+            return (only(&[W::Resume, W::Tale]) && !(said == [W::Resume] && number.is_some())).then_some(Order::Resume);
+        }
+        if has(W::All) {
+            return (has(W::Close) && only(&[W::Close, W::All, W::Window, W::Stack, W::It])).then_some(Order::CloseAll);
+        }
+        if any(&[W::Close, W::Stop]) && has(W::Tale) {
+            return only(&[W::Close, W::Stop, W::Tale]).then_some(Order::StopTale);
+        }
+        if has(W::Close) {
+            let front = if has(W::Meeting) {
+                Front::Meeting
+            } else if has(W::Card) {
+                Front::Card
+            } else if has(W::Message) {
+                Front::Message
+            } else if has(W::Window) {
+                Front::View
+            } else {
+                Front::Any
+            };
+            return only(&[W::Close, W::It, W::Window, W::Card, W::Message, W::Meeting, W::Announce]).then_some(Order::Close(front));
+        }
+        if has(W::Stop) {
+            return only(&[W::Stop, W::It]).then_some(Order::Stop);
+        }
+        if has(W::Stack) {
+            return only(&[W::Show, W::Open, W::Stack]).then_some(Order::ShowStack);
+        }
+        if any(&[W::Show, W::Open]) && has(W::Meeting) {
+            return only(&[W::Show, W::Open, W::Meeting]).then_some(Order::ShowMeeting);
+        }
+        if any(&[W::Show, W::Open]) && (has(W::Announce) || only(&[W::Show, W::Open, W::It])) {
+            return only(&[W::Show, W::Open, W::It, W::Announce, W::Last]).then_some(Order::Open);
+        }
+        if has(W::Start) {
+            return only(&[W::Start, W::It, W::Tale]).then_some(Order::Start);
+        }
+    }
+    // « Relance la 1 », « recommence la diapo 3 depuis le début » : cette diapo, depuis son premier mot.
+    let again = any(&[W::Restart, W::Again, W::Start]);
+    if let Some(number) = number {
+        let allowed = only(&[W::Go, W::Show, W::Back, W::Slide, W::Card, W::It, W::Start, W::Restart, W::Again, W::First]);
+        let placed = !again && any(&[W::First, W::Back]);
+        let pointed = has(W::Slide) || article || any(&[W::Go, W::Show]) || again;
+        return (allowed && !placed && pointed && number > 0).then_some(Order::Page(number));
+    }
+    // Les places : « la suivante », « reviens au début ».
+    if !only(&[W::Go, W::Advance, W::Back, W::Show, W::Next, W::Previous, W::First, W::Last, W::Slide, W::Card, W::It]) {
+        return None;
+    }
+    let places = [has(W::Next), has(W::Previous), has(W::First), has(W::Last)];
+    match places {
+        [true, false, false, false] if !has(W::Back) => Some(Order::Next),
+        [false, true, false, false] => Some(Order::Previous),
+        [false, false, true, false] => Some(Order::First),
+        [false, false, false, true] => Some(Order::Last),
+        [false, false, false, false] if has(W::Back) => Some(Order::Previous),
+        [false, false, false, false] if has(W::Advance) => Some(Order::Next),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// La mesure « avant » : les mêmes phrases, sans les ordres.
+    static OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Ce qui vient d’être fermé.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Closed {
+    Content(String),
+    Meeting(String),
+}
+
+impl Pill {
+    /// Les règles existantes lisent déjà ces mots : accord, choix, bouton, « suivant », nom d’une voix.
+    pub(super) fn read_by_rules(&self, text: &str) -> bool {
+        let approving = self.in_words_reach().is_some_and(|question| question.approval.is_some()) && (consent::allows(text) || consent::denies(text));
+        approving
+            || self.screen().is_some_and(|screen| gestures::ruled(text, &screen) != gestures::Act::Words || contents::asked_on(text, &screen).is_some())
+    }
+
+    /// Cet ordre fait-il quelque chose maintenant ? `speaking` : Alfred parle.
+    pub(super) fn applies(&self, order: &Order, speaking: bool) -> bool {
+        let preview = self.preview.is_some();
+        let several = self.screen().is_some_and(|screen| screen.front.is_some() && (screen.pages > 1 || screen.question.contents().count() > 1))
+            || self.tale_steps() > 1;
+        let stack = self.stack_seen();
+        let meeting = self.meeting.is_some();
+        let message = matches!(self.phase, Phase::Reply { .. } | Phase::Report { .. } | Phase::Failed { .. });
+        let tale = self.tale_done();
+        let recording = self.recording_meeting().is_some();
+        let waiting = !preview && self.latest_content().is_some();
+        match order {
+            Order::Next | Order::Previous => several || !preview && stack && self.cards().len() > 1,
+            Order::First | Order::Last | Order::Page(_) => several,
+            Order::Show(name) => self.named_item(name).is_some() || self.named_content(name).is_some(),
+            Order::Pause => tale == Some(false),
+            Order::Resume => tale.is_some(),
+            Order::Restart => tale.is_some() || several || !preview && self.told_content().is_some(),
+            Order::Replay => tale.is_some(),
+            Order::Start => tale.is_some() || waiting,
+            // Pendant un récit, « stop » le met en pause ; hors récit, il coupe la voix.
+            Order::Stop => tale == Some(false) || speaking,
+            Order::StopTale => preview,
+            Order::Open => waiting,
+            Order::Reopen => match &self.closed {
+                Some(Closed::Content(id)) => self.preview.as_ref().is_none_or(|(shown, _)| shown != id) && self.kept_content(id).is_some(),
+                Some(Closed::Meeting(_)) => !meeting,
+                None => false,
+            },
+            Order::Close(front) => match front {
+                Front::Any => preview || meeting || stack || message,
+                Front::View => preview || meeting || stack,
+                Front::Card => stack,
+                Front::Message => message,
+                Front::Meeting => meeting,
+            },
+            Order::CloseAll => preview || meeting || stack || message || !self.holds_nothing(),
+            Order::ListenStop => recording || self.live_since.is_some(),
+            Order::ShowMeeting => recording,
+            Order::StopConversation => self.live_since.is_some(),
+            Order::StartConversation => self.live_since.is_none(),
+            Order::Retell(voice) => library::named(&self.voices, voice).is_some() && self.told_content().is_some(),
+            Order::ShowStack | Order::Hush | Order::ListenStart | Order::OpenApp { .. } => true,
+        }
+    }
+
+    /// Fait cet ordre. La seule exécution : ce qui touche autre chose que la pastille repart en [`Effect::Order`].
+    pub(super) fn apply(&mut self, order: &Order) -> Effect {
+        match order {
+            Order::Next => self.step_to(Browse::Next),
+            Order::Previous => self.step_to(Browse::Previous),
+            Order::First => self.step_to(Browse::First),
+            Order::Last => self.step_to(Browse::Last),
+            Order::Page(page) => self.step_to(Browse::Page(*page)),
+            Order::Replay => {
+                self.tale_replay();
+                self.done_order()
+            }
+            Order::Show(name) => {
+                if let Some(item) = self.named_item(name) {
+                    self.browse(&Browse::Item(item));
+                } else if let Some(question) = self.named_content(name) {
+                    self.open_content(question);
+                }
+                self.done_order()
+            }
+            Order::Pause => {
+                self.tale_pause();
+                self.done_order()
+            }
+            Order::Resume => {
+                self.tale_resume();
+                self.done_order()
+            }
+            Order::Restart => {
+                if !self.tale_restart() {
+                    match self.told_content().filter(|_| self.preview.is_none()) {
+                        Some(question) => self.open_content(question),
+                        None => {
+                            self.browse(&Browse::First);
+                        }
+                    }
+                }
+                self.done_order()
+            }
+            Order::Start => {
+                if self.tale_done().is_some() {
+                    self.tale_resume();
+                } else if let Some(question) = self.latest_content() {
+                    self.open_content(question);
+                }
+                self.done_order()
+            }
+            Order::Stop => {
+                // La voix d’un récit suit sa pause ; toute autre se coupe.
+                let told = self.tale_done() == Some(false);
+                self.tale_pause();
+                self.done_order();
+                if told { Effect::None } else { Effect::Order(Order::Hush) }
+            }
+            Order::StopTale => {
+                self.close_preview();
+                self.done_order();
+                Effect::Order(Order::Hush)
+            }
+            Order::Open => {
+                if let Some(question) = self.latest_content() {
+                    self.open_content(question);
+                }
+                self.done_order()
+            }
+            Order::Reopen => {
+                match self.closed.clone() {
+                    Some(Closed::Content(id)) => {
+                        if let Some(question) = self.kept_content(&id) {
+                            self.open_content(question);
+                        }
+                    }
+                    Some(Closed::Meeting(id)) => {
+                        self.enlarge(&id, None);
+                        self.done_order();
+                        return Effect::Order(Order::ShowMeeting);
+                    }
+                    None => {}
+                }
+                self.done_order()
+            }
+            Order::Close(front) => {
+                let front = *front;
+                if front != Front::Meeting && front != Front::Card && front != Front::Message && self.preview.is_some() {
+                    self.close_preview();
+                } else if matches!(front, Front::Any | Front::View | Front::Meeting) && self.meeting.is_some() {
+                    self.reduce(None);
+                } else if front != Front::Message && self.stack_seen() {
+                    let effect = self.close_front_card();
+                    self.done_order();
+                    return effect;
+                } else {
+                    self.close(Surface::Message);
+                    return Effect::None;
+                }
+                self.done_order()
+            }
+            Order::CloseAll => {
+                if self.preview.is_some() || self.meeting.is_some() {
+                    self.close_preview();
+                    self.reduce(None);
+                    self.fold_stack();
+                } else if !self.holds_nothing() {
+                    self.done_order();
+                    return self.close_all();
+                }
+                self.close(Surface::Message);
+                self.done_order()
+            }
+            Order::ShowStack => {
+                self.done_order();
+                self.show_all();
+                Effect::None
+            }
+            Order::Hush => {
+                self.tale_pause();
+                self.done_order();
+                Effect::Order(Order::Hush)
+            }
+            Order::ShowMeeting => {
+                if let Some(meeting) = self.recording_meeting() {
+                    self.enlarge(&meeting, None);
+                }
+                self.done_order();
+                Effect::Order(Order::ShowMeeting)
+            }
+            Order::ListenStart | Order::ListenStop | Order::StartConversation | Order::StopConversation | Order::Retell(_) => {
+                self.done_order();
+                Effect::Order(order.clone())
+            }
+            Order::OpenApp { conversation } => {
+                self.done_order();
+                if *conversation { Effect::Open { conversation: self.current_conversation() } } else { Effect::Reveal }
+            }
+        }
+    }
+
+    /// Le contenu raconté dont « relance » parle : celui qui est montré, sinon l’annonce qui attend, sinon le dernier
+    /// fermé.
+    fn told_content(&self) -> Option<Question> {
+        if let Some((shown, _)) = &self.preview {
+            return self.question(shown).ok().filter(|question| question.is_told()).cloned();
+        }
+        let closed = match &self.closed {
+            Some(Closed::Content(id)) => self.kept_content(id),
+            _ => None,
+        };
+        self.waiting_contents().into_iter().find(|question| question.is_told()).cloned().or_else(|| closed.filter(Question::is_told))
+    }
+
+    /// Redit le récit avec cette voix, sur place.
+    fn retell(&mut self, wanted: &library::Wanted) {
+        let Some(mut question) = self.told_content() else { return };
+        question.told_by(wanted);
+        for known in self.queue.iter_mut().filter(|known| known.id == question.id) {
+            known.clone_from(&question);
+        }
+        for known in self.contents.iter_mut().filter(|known| known.question.id == question.id) {
+            known.question.clone_from(&question);
+        }
+        if self.preview.as_ref().is_none_or(|(shown, _)| *shown != question.id) {
+            self.open_content(question);
+        }
+        self.forget_tale();
+        self.follow_tale();
+        self.tale_restart();
+    }
+
+    /// Le geste est fait : la barre se repose. Une dictée, une saisie ou un accord en délai restent.
+    fn done_order(&mut self) -> Effect {
+        if !self.is_taken() && !matches!(self.phase, Phase::Confirmed { undo: Some(_), .. }) {
+            self.phase = Phase::Closed;
+        }
+        Effect::None
+    }
+
+    /// Une autre diapo, une autre page, un autre contenu, ou la carte suivante de la pile.
+    fn step_to(&mut self, to: Browse) -> Effect {
+        // Devant un récit, aller à une diapo la redit depuis son premier mot, même déjà devant, en pause ou finie.
+        match to {
+            Browse::First if self.tale_jump(0) => return self.done_order(),
+            Browse::Page(page) if self.tale_jump(page.saturating_sub(1)) => return self.done_order(),
+            _ => {}
+        }
+        if self.tale_turn(&to) {
+            return self.done_order();
+        }
+        match self.screen().filter(|screen| screen.front.is_some()) {
+            Some(screen) => {
+                // Sans pages à tourner, « la 4 » est le quatrième contenu.
+                let to = match to {
+                    Browse::Page(page) if self.pages().is_none() => {
+                        let nth = screen.question.contents().nth(page.saturating_sub(1));
+                        nth.map_or(to.clone(), |item| Browse::Item(item.id.clone()))
+                    }
+                    other => other,
+                };
+                self.act(&screen.question.id, gestures::Act::Browse(to), String::new())
+            }
+            None => {
+                self.done_order();
+                self.step_stack(to != Browse::Previous)
+            }
+        }
+    }
+
+    /// Les mots `text` sont-ils un ordre à faire maintenant ?
+    pub(super) fn takes_order(&self, text: &str, speaking: bool) -> bool {
+        let redits = |order: &Order| self.tale_done().is_some() && matches!(order, Order::First | Order::Page(_) | Order::Replay | Order::Restart);
+        read(text, &self.voices).is_some_and(|read| (redits(&read.order) || !self.read_by_rules(text)) && self.applies(&read.order, speaking))
+    }
+
+    /// Fait l’ordre que disent ces mots. `None` : ils se lisent comme avant.
+    pub(super) fn ordered(&mut self, text: &str, speaking: bool) -> Option<Effect> {
+        #[cfg(test)]
+        if OFF.with(std::cell::Cell::get) {
+            return None;
+        }
+        // Devant un récit, « reviens au début » et « la 1 » le redisent : avant les règles, qui ne tournent que la vue.
+        let redits = self.tale_done().is_some()
+            && read(text, &self.voices).is_some_and(|read| matches!(read.order, Order::First | Order::Page(_) | Order::Replay | Order::Restart));
+        if self.read_by_rules(text) && !redits {
+            return None;
+        }
+        if let Some(read) = read(text, &self.voices) {
+            return self.applies(&read.order, speaking).then(|| {
+                // Ces mots sont la dictée ou la saisie en cours : elle est finie.
+                if matches!(self.phase, Phase::Listening | Phase::Typing { .. }) {
+                    self.phase = Phase::Closed;
+                }
+                self.apply(&read.order)
+            });
+        }
+        // « Tu peux me montrer celui de Claire » : le nom se relit sans les politesses.
+        let screen = self.screen().filter(|screen| screen.front.is_some())?;
+        match questions::interpret_browse(&bare(text), &screen.question, screen.pages) {
+            Some(SpokenPreview::Browse(to @ Browse::Item(_))) => Some(self.act(&screen.question.id, gestures::Act::Browse(to), String::new())),
+            _ => None,
+        }
+    }
+
+    /// Devant un récit, pendant la conversation continue : ces mots entiers sont un geste, sans avoir à dire « Alfred ».
+    /// Les mots du récit, rendus par le micro, n’en sont pas.
+    pub(super) fn hears_in_tale(&self, text: &str, speaking: bool) -> bool {
+        self.tale_done().is_some() && !self.tale_says(text) && read(text, &self.voices).is_some_and(|read| self.applies(&read.order, speaking))
+    }
+
+    /// Ce qui est à l’écran, pour l’agent.
+    pub(super) fn screen_state(&self, speaking: bool) -> Value {
+        let preview = self.preview.as_ref().and_then(|(id, item)| {
+            let question = self.question(id).ok()?;
+            let front = question.item(item).map(|(_, item)| gestures::described(item).trim().to_string());
+            let pages = self.pages().map(|pages| json!({ "at": pages.at, "count": pages.count }));
+            Some(json!({ "content": id, "title": question.question, "item": front, "items": question.contents().count(), "page": pages }))
+        });
+        let waiting: Vec<Value> = self.waiting_contents().into_iter().map(|question| json!({ "content": question.id, "title": question.question, "from": question.agent })).collect();
+        json!({
+            "shown": preview,
+            "meeting": self.meeting.as_ref().map(|big| big.id.clone()),
+            "stack": self.stack_seen(),
+            "tale": self.telling().map(|telling| telling.state),
+            "speaking": speaking,
+            "waiting": waiting,
+            "listening": self.recording_meeting(),
+            "conversation": self.live_since.is_some(),
+        })
+    }
+}
+
+/// La pastille apprend les noms des voix, pour lire « avec ma voix » sans attendre.
+pub(super) fn learn_voices(state: &AppState) {
+    if let Ok(config) = crate::blocking::run(|| crate::voice::load_config(state)) {
+        super::pill().voices = config.voices;
+    }
+}
+
+/// Fait un ordre venu d’ailleurs que des mots de la pastille (outil `screen`, fil d’Alfred).
+pub(super) async fn make(state: &Arc<AppState>, order: &Order) {
+    let effect = {
+        let mut pill = super::pill();
+        let phase = pill.phase.clone();
+        let busy = pill.is_taken() || phase == Phase::Thinking;
+        let effect = pill.apply(order);
+        // La dictée, la saisie ou la réponse attendue continuent.
+        if busy {
+            pill.phase = phase;
+        }
+        effect
+    };
+    super::run(state, effect).await;
+}
+
+/// Ce qu’un ordre fait hors de la pastille.
+pub(super) fn carry_out(state: &Arc<AppState>, order: Order) {
+    match order {
+        Order::Hush => super::background(async { crate::voice::reply::hush().await }),
+        Order::StartConversation => live::start(state),
+        Order::Retell(voice) => {
+            let wanted = crate::blocking::run(|| library::wanted(state, &voice));
+            super::pill().retell(&wanted);
+            super::publish(state, false);
+        }
+        Order::ListenStart => {
+            let state = state.clone();
+            super::background(async move {
+                if let Err(error) = crate::dispatch::dispatch(state.clone(), "meetings.record.start", json!({})).await {
+                    hearing::failed(&state, tell::MEETING_TARGET, &crate::i18n::translate(&error.message));
+                }
+            });
+        }
+        Order::ListenStop | Order::StopConversation => {
+            if !live::stop() {
+                if let Err(error) = crate::blocking::run(|| crate::meetings::stop_recording_from_pill(state)) {
+                    log::info!("Écoute arrêtée : {}", error.message);
+                }
+            }
+        }
+        Order::ShowMeeting => {
+            let meeting = super::pill().meeting.as_ref().map(|big| big.id.clone());
+            if let Some(meeting) = meeting {
+                super::voices::follow(state, &meeting);
+            }
+        }
+        _ => {}
+    }
+}
+
+const ACTIONS: &[&str] = &[
+    "next", "previous", "first", "last", "page", "show", "pause", "resume", "replay", "restart", "stop_tale", "open", "reopen", "close", "close_all",
+    "show_stack", "hush", "listen_start", "listen_stop", "show_meeting", "start_conversation", "stop_conversation", "open_app", "state",
+];
+
+/// Outil `screen`.
+pub fn tool() -> Value {
+    json!({
+        "name": "screen",
+        "group": "pastille",
+        "description": "Fait tout de suite un geste à l’écran que l’utilisateur demande, comme lui : diapo ou page (`next`, `previous`, `first`, `last`, `page`), contenu par nom (`show`), récit (`pause`, `resume` là où il s’est arrêté, `replay` la diapo, `restart` tout, `stop_tale`), annonce (`open`, `reopen`), fermer (`close`, `close_all`), pile (`show_stack`), voix (`hush`), écoute de réunion (`listen_start`, `listen_stop`, `show_meeting`), conversation vocale continue (`start_conversation`, `stop_conversation` : sur sa demande seulement), application (`open_app`). `state` rend ce qui est affiché et ce qui attend. Appelle-le d’abord, sans enquête, puis au plus une phrase courte.",
+        "inputSchema": { "type": "object", "required": ["action"], "additionalProperties": false, "properties": {
+            "action": { "enum": ACTIONS, "description": "Le geste." },
+            "target": { "type": "string", "description": "`page` : le numéro. `show`, `open` : le nom ou l’identifiant du contenu. `restart` : le nom d’une voix de la bibliothèque, pour redire le récit avec elle." } } },
+    })
+}
+
+/// L’agent fait un geste. La réponse dit ce qui est à l’écran ensuite.
+pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value) -> AppResult<Value> {
+    let action: String = crate::error::arg(args, "action")?;
+    let target = match &args["target"] {
+        Value::Number(number) => Some(number.to_string()),
+        value => value.as_str().map(|target| target.trim().to_string()).filter(|target| !target.is_empty()),
+    };
+    let named = || target.clone().ok_or_else(|| AppError::new("`target` manque : le nom ou l’identifiant du contenu (`state` les donne)."));
+    let order = match action.as_str() {
+        "next" => Some(Order::Next),
+        "previous" => Some(Order::Previous),
+        "first" => Some(Order::First),
+        "last" => Some(Order::Last),
+        "page" => Some(Order::Page(
+            target.as_deref().and_then(|target| target.parse().ok()).filter(|page| *page > 0).ok_or_else(|| AppError::new("`target` manque : le numéro de la page."))?,
+        )),
+        "show" => Some(Order::Show(named()?)),
+        "open" => Some(target.clone().map_or(Order::Open, Order::Show)),
+        "pause" => Some(Order::Pause),
+        "resume" => Some(Order::Resume),
+        "replay" => Some(Order::Replay),
+        "restart" => Some(target.clone().map_or(Order::Restart, Order::Retell)),
+        "stop_tale" => Some(Order::StopTale),
+        "reopen" => Some(Order::Reopen),
+        "close" => Some(Order::Close(Front::Any)),
+        "close_all" => Some(Order::CloseAll),
+        "show_stack" => Some(Order::ShowStack),
+        "hush" => Some(Order::Hush),
+        // Par le chemin de `meeting_start` : sa case « Accès au micro » et sa carte valent ici aussi.
+        "listen_start" => return crate::agent_capabilities::call(state, conversation, "meeting_start", &json!({})).await.unwrap_or_else(|| Ok(Value::Null)),
+        "listen_stop" => Some(Order::ListenStop),
+        "show_meeting" => Some(Order::ShowMeeting),
+        "start_conversation" => Some(Order::StartConversation),
+        "stop_conversation" => Some(Order::StopConversation),
+        "open_app" => Some(Order::OpenApp { conversation: false }),
+        "state" => None,
+        other => return Err(AppError::new(format!("Action inconnue : « {other} » ({}).", ACTIONS.join(", ")))),
+    };
+    let speaking = crate::voice::reply::speaking();
+    learn_voices(state);
+    if let Some(order) = &order {
+        // Fermer et couper la voix marchent toujours : sans rien devant, il n’y a rien à faire.
+        let always = matches!(order, Order::Close(_) | Order::CloseAll | Order::Hush);
+        // Nommé par l’agent, un contenu gardé en base se relit.
+        if let Order::Show(id) = order {
+            if id.starts_with(contents::PREFIX) && contents::open(state, id)? {
+                super::run(state, Effect::None).await;
+                return Ok(super::pill().screen_state(speaking));
+            }
+        }
+        let applies = super::pill().applies(order, speaking);
+        if applies || *order == Order::Hush {
+            make(state, order).await;
+        } else if !always {
+            return Err(AppError::new(missing(order)));
+        }
+    }
+    Ok(super::pill().screen_state(crate::voice::reply::speaking()))
+}
+
+/// Le fait technique qui empêche, et quoi faire à la place.
+fn missing(order: &Order) -> &'static str {
+    match order {
+        Order::Next | Order::Previous | Order::First | Order::Last | Order::Page(_) => {
+            "Rien à tourner à l’écran : ni plusieurs contenus, ni pages. `state` dit ce qui est affiché ; `open` ouvre la dernière annonce."
+        }
+        Order::Show(_) => "Aucun contenu de ce nom à l’écran ni en attente : `state` donne leurs noms ; `ask_user` avec `show` en montre un nouveau.",
+        Order::Pause | Order::Resume | Order::Replay | Order::Restart => "Aucun récit à l’écran : `state` dit ce qui est affiché.",
+        Order::Stop | Order::StopTale => "Rien n’est affiché en grand : `hush` coupe la voix.",
+        Order::Open | Order::Start => "Aucune annonce n’attend : `state` le confirme ; `ask_user` avec `show` en montre un nouveau.",
+        Order::Reopen => "Rien n’a été fermé depuis le démarrage d’Alfred : `show_stack` montre ce qui attend.",
+        Order::ListenStop => "Aucune écoute en cours.",
+        Order::ShowMeeting => "Aucune réunion en cours d’enregistrement : `meeting_show` montre une réunion gardée.",
+        Order::StopConversation => "Aucune conversation continue en cours.",
+        Order::StartConversation => "La conversation continue tourne déjà.",
+        Order::Retell(_) => "Aucun récit à redire, ou aucune voix de ce nom dans la bibliothèque : `state` dit ce qui attend.",
+        _ => "Rien à faire à l’écran.",
+    }
+}
+
+#[cfg(test)]
+#[path = "orders_tests.rs"]
+mod tests;

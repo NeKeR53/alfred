@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 use super::gestures::{self, Screen};
 use super::questions::{self, Answer, Question};
-use super::{consent, tell, Pill};
+use super::{consent, orders, tell, Pill};
 
 /// Notes gardées pour le prochain message de leur fil, au plus.
 const MAX_NOTES: usize = 20;
@@ -53,6 +53,21 @@ impl Pill {
             self.note(&typed.conversation, context);
         }
         answered
+    }
+
+    /// Un ordre d’affichage écrit dans le fil d’Alfred (AP-171) : il se fait, et Alfred apprend qu’il est fait.
+    pub(super) fn typed_order(&mut self, typed: &Typed, speaking: bool) -> Option<orders::Order> {
+        if typed.agent != crate::agent_roster::ALFRED {
+            return None;
+        }
+        let read = orders::read(&typed.text, &self.voices)?;
+        let shown = self.preview.is_some() || self.meeting.is_some() || self.stack_seen();
+        if !(shown || read.named) || !self.applies(&read.order, speaking) {
+            return None;
+        }
+        let done = "Alfred a déjà fait à l’écran le geste que demande ce message. Ne le refais pas : une phrase courte au plus.";
+        self.note(&typed.conversation, json!({ "title": "Geste déjà fait", "text": done }));
+        Some(read.order)
     }
 
     /// Ce que ces mots, écrits à `agent`, font des questions qui attendent. `mine` : celles qu’il a posées. `since` : une
@@ -122,6 +137,11 @@ fn answered_contexts(question: &Question, text: &str) -> Vec<Value> {
     let mut contexts = vec![json!({ "title": "Réponse à ta question", "text": told })];
     contexts.extend(questions::shown_context(question, &Answer::Words(text.to_string())));
     contexts
+}
+
+#[cfg(test)]
+pub(super) fn with_notes_of(pill: &mut Pill, conversation: &str) -> String {
+    joined(String::new(), &pill.notes_for(conversation))
 }
 
 /// Le message qui part au harnais, avec ce que l’agent doit savoir de ses questions.

@@ -52,6 +52,7 @@ mod kept;
 pub(crate) mod launch;
 pub mod live;
 pub mod meeting;
+pub mod orders;
 #[cfg(windows)]
 mod promotion;
 mod news;
@@ -380,6 +381,10 @@ pub struct Pill {
     recording: Option<hearing::Recording>,
     /// La réunion montrée en grand, au centre de l’écran.
     meeting: Option<hearing::Big>,
+    /// La grande vue fermée en dernier : « rouvre » la rend (AP-171).
+    closed: Option<orders::Closed>,
+    /// La bibliothèque de voix, pour lire « avec ma voix » (AP-171).
+    voices: Vec<crate::voice::LibraryVoice>,
     /// Accord irréversible parti : son geste se joue quand l’action est faite (question, ce que dit Alfred).
     awaited: Option<(String, Option<String>)>,
     /// Accord annulable en attente de son délai : identifiant (celui de la question), réponse à envoyer.
@@ -589,6 +594,8 @@ pub enum Effect {
     Open { conversation: String },
     /// « Ouvre Alfred » : la fenêtre principale vient devant, sur sa page.
     Reveal,
+    /// Ce qu’un ordre d’affichage fait hors de la pastille (AP-171) : voix, écoute.
+    Order(orders::Order),
     /// L’utilisateur a fermé la question sans répondre : l’agent l’apprend, sans rien montrer (AP-130).
     Closed { conversation: String, text: String },
 }
@@ -1052,6 +1059,7 @@ impl Pill {
     /// Les contenus se ferment. L’agent ne demandait rien : c’est fini. Il attend une réponse : la question reste.
     fn close_preview(&mut self) {
         let Some((question, _)) = self.preview.take() else { return };
+        self.closed = Some(orders::Closed::Content(question.clone()));
         if self.question(&question).is_ok_and(|question| !question.awaits()) {
             self.forget(&question);
         }
@@ -1328,6 +1336,10 @@ impl Pill {
             Ok(effect) => return effect,
             Err(text) => text,
         };
+        // Un ordre d’affichage se fait tout de suite, sans modèle (AP-171).
+        if let Some(effect) = self.ordered(&text, crate::voice::reply::speaking()) {
+            return effect;
+        }
         if let Some(effect) = self.heard_in_tale(&text, heard) {
             return effect;
         }
@@ -1447,6 +1459,12 @@ impl Pill {
             Act::Answer(answer) => self.answer_shown(question, answer),
             // Les mots portent un nom que la question attendait : elle n’est plus là, l’agent lit.
             Act::Named { .. } | Act::Words => {
+                // Devant un contenu qui n’attend rien, la vue reste et les mots partent à l’agent (AP-171).
+                // Des mots qui demandent à voir autre chose libèrent l’écran, comme avant.
+                let stays = !contents::asks_to_see(&text);
+                if let Some(screen) = self.screen().filter(|screen| stays && screen.question.id == question && screen.front.is_some() && !screen.question.awaits()) {
+                    return self.asked_in_tale(&screen, &text);
+                }
                 let screen = self.screen().filter(|screen| screen.question.automation.is_none() && !screen.question.is_announced() && gestures::is_short(&text));
                 let asks = screen.map(|screen| self.unclear(&screen, &text));
                 let mut effect = self.answer_shown(question, Answer::Words(text));
@@ -1969,7 +1987,7 @@ fn pill_context() -> Value {
     json!({
         "title": "Pastille",
         "text": format!(
-            "Message dit dans la pastille d’Alfred, près de l’heure, sur l’écran de l’utilisateur. Réponds en une phrase courte ({SHORT_REPLY} caractères au plus), lisible d’un coup d’œil. Exception : l’utilisateur demande un contenu. Un mail, un ticket, un agenda, un document, ou ce qu’il demande de montrer : `ask_user` avec un élément et son `show` par contenu, qui s’ouvrent au centre de l’écran ; `together` s’ils se lisent ensemble. Des photos, des diapositives, plus de 3 contenus : un élément par photo ou par page, montrés en présentation. Une liste ou un résumé à lire vite : donne-le en entier, sans renvoyer à une conversation, la pastille le fait défiler. Pour une question ou un choix : `alfred ask_user`. Une question s’affiche aussitôt devant lui : elle a toujours ses choix, ou finit par « ? ». Pas de question de politesse (« Autre chose ? », « Ça vous va ? ») : une réponse dont la dernière phrase finit par « ? » devient une question à laquelle il doit répondre. Pour montrer un contenu préparé ou proposer une action chez un service (mail, ticket, message) : `ask_user` avec `show`, son `action` et le `run` qui la fait, qu’Alfred lance dès l’accord ; sans `run`, attends l’accord. {}",
+            "Message dit dans la pastille d’Alfred, près de l’heure, sur l’écran de l’utilisateur. Réponds en une phrase courte ({SHORT_REPLY} caractères au plus), lisible d’un coup d’œil. Exception : l’utilisateur demande un contenu. Un mail, un ticket, un agenda, un document, ou ce qu’il demande de montrer : `ask_user` avec un élément et son `show` par contenu, qui s’ouvrent au centre de l’écran ; `together` s’ils se lisent ensemble. Des photos, des diapositives, plus de 3 contenus : un élément par photo ou par page, montrés en présentation. Une liste ou un résumé à lire vite : donne-le en entier, sans renvoyer à une conversation, la pastille le fait défiler. Pour une question ou un choix : `alfred ask_user`. Une question s’affiche aussitôt devant lui : elle a toujours ses choix, ou finit par « ? ». Pas de question de politesse (« Autre chose ? », « Ça vous va ? ») : une réponse dont la dernière phrase finit par « ? » devient une question à laquelle il doit répondre. Pour montrer un contenu préparé ou proposer une action chez un service (mail, ticket, message) : `ask_user` avec `show`, son `action` et le `run` qui la fait, qu’Alfred lance dès l’accord ; sans `run`, attends l’accord. Un geste à l’écran (diapo, pause, ouvrir, fermer, voix, écoute) : `alfred screen <action>` d’abord, sans enquête, puis une phrase courte au plus. {}",
             subject::INSTRUCTION
         ),
     })
@@ -2688,6 +2706,20 @@ fn voice_lock() -> &'static tokio::sync::Mutex<()> {
 
 /// La demande part à la voix (ou tapée, si le réglage le veut) : l’agent apprend qu’il doit donner sa phrase à dire
 /// (`alfred say`), et sa réponse sera dite.
+/// Le contenu annoncé `id` s’ouvre s’il vient de le demander (AP-171). Sans demande, ou devant un appel, une réunion ou
+/// des mots en cours, il reste annoncé.
+pub(crate) async fn open_if_asked(state: &Arc<AppState>, conversation: &str, id: &str, told: bool, now: bool) -> bool {
+    let opened = match request::take(state, conversation, told, now) {
+        Some(request::Asked::Launch) => pill().open_launched(id),
+        Some(request::Asked::See) => news::may_come().await && pill().open_asked(id),
+        None => false,
+    };
+    if opened {
+        run(state, Effect::None).await;
+    }
+    opened
+}
+
 fn voice_request(effect: &mut Effect) {
     if let Effect::Send { contexts, .. } | Effect::Run { contexts, .. } = effect {
         contexts.push(voice_context());
@@ -2926,6 +2958,10 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
             Effect::Reveal => {
                 publish(state, false);
                 crate::background::open(crate::background::Reason::Voice);
+            }
+            Effect::Order(order) => {
+                publish(state, false);
+                orders::carry_out(state, order);
             }
             Effect::Closed { conversation, text } => {
                 publish(state, false);
@@ -4010,6 +4046,12 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             let answered = pill().typed(&typed);
             if answered.is_some() {
                 publish(state, false);
+            } else {
+                orders::learn_voices(state);
+                let order = pill().typed_order(&typed, crate::voice::reply::speaking());
+                if let Some(order) = order {
+                    orders::make(state, &order).await;
+                }
             }
             return Ok(json!(answered));
         }
@@ -5301,7 +5343,7 @@ mod tests {
     fn an_approval_shows_in_the_pill_while_the_agent_works_on_its_request() {
         let mut pill = Pill::default();
         assert!(pill.mirrors("alfred-1", false) && !pill.mirrors("alfred-1", true));
-        let Effect::Send { .. } = pill.route("écoute la réunion") else { panic!("la demande part") };
+        let Effect::Send { .. } = pill.route("résume la réunion d’hier") else { panic!("la demande part") };
         assert!(pill.mirrors("alfred-1", true));
         let mut asked = question(json!({ "question": "Je lance l’écoute de la réunion ?", "actions": ["x"] }), "c1");
         asked.actions.clear();

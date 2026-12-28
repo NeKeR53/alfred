@@ -65,7 +65,12 @@ pub enum Part {
 }
 
 impl Pill {
-    fn records(&mut self, meeting: &str, title: &str, phase: Mic) {
+    /// La réunion ou la conversation qui s’enregistre.
+    pub(super) fn recording_meeting(&self) -> Option<String> {
+        self.recording.as_ref().map(|recording| recording.meeting.clone())
+    }
+
+    pub(super) fn records(&mut self, meeting: &str, title: &str, phase: Mic) {
         self.recording = Some(Recording { meeting: meeting.to_string(), title: title.to_string(), phase });
     }
 
@@ -96,7 +101,11 @@ impl Pill {
 
     /// Ferme la réunion montrée en grand (celle-ci seulement, avec `id`). `false` : rien n’était ouvert.
     pub(super) fn reduce(&mut self, id: Option<&str>) -> bool {
-        let reduced = self.meeting.take_if(|big| id.is_none_or(|id| big.id == id)).is_some();
+        let reduced = self.meeting.take_if(|big| id.is_none_or(|id| big.id == id));
+        if let Some(big) = &reduced {
+            self.closed = Some(super::orders::Closed::Meeting(big.id.clone()));
+        }
+        let reduced = reduced.is_some();
         if reduced {
             self.leaves_meeting();
         }
@@ -272,7 +281,7 @@ mod tests {
     #[test]
     fn listening_shows_by_itself_even_while_alfred_thinks() {
         let mut pill = Pill::default();
-        pill.route("écoute la réunion");
+        pill.route("résume la réunion d’hier");
         assert_eq!(pill.windows(), (false, false), "seule l’icône tourne");
         pill.hears("m1", "J’ouvre le micro".into(), true);
         assert_eq!(text(&pill).as_deref(), Some("J’ouvre le micro"));

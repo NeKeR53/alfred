@@ -663,6 +663,20 @@ Règles :
   dernière règle vient de l’utilisateur ; elle remplace les scènes 1, 6 et 8 de la maquette. AP-145 fait le tri entre
   la barre et les cartes : sans lui, ces phrases passent encore par la pile.
 
+Présentation pendant la conversation (AP-171, `pill/heard_over.rs`) :
+
+- La présentation demandée s’ouvre et se raconte à voix haute, avec la voix demandée. Elle se dit une phrase à la fois,
+  avec 1 s entre deux phrases.
+- Devant le récit, un ordre reconnu en entier passe sans « Alfred » (« pause », « suivant », « le 4 », « depuis le
+  début », « ferme »). Une question part à celui qui raconte, et le récit attend « reprends ».
+- Au casque, un début de parole coupe la voix. Sur des haut-parleurs, rien n’est masqué : l’écho se reconnaît à ses
+  mots (ceux de la phrase dite ou de la précédente). La voix s’arrête quand la phrase de l’utilisateur est transcrite,
+  pas dès son premier son. Un mot de moins de 600 ms part après 2 s de silence (découpeur de la conversation).
+- Pendant une vraie réunion, le récit reste muet, sauf demande explicite (« raconte-la à voix haute »,
+  « présente-la ») ; l’enregistrement écrit alors du silence à la place de la voix.
+- Limites : les phrases de la voix d’Alfred entendues par le son du système restent dans la transcription gardée. Rien
+  n’est encore essayé avec un vrai micro et de vrais haut-parleurs.
+
 Pour la page Réunions : `meetings.get` et `meetings.list` rendent `kind` (`reunion` ou `conversation`) et `audioUntil`
 (date d’effacement du son). Chaque passage peut porter `ask` : `{ "agent": "Alfred", "state": … }`, avec `entrusted`
 (confié), `accepted` (proposition acceptée), `ignored` (proposition ignorée) ou `answered` (répondu).
@@ -4781,3 +4795,20 @@ s’annonçait : seuls « montre », « affiche », « ouvre » et « lis » val
   l’arrête pas : l’heure vient de lui.
 - **Changer** : `replaces` déplace, `alfred close_question <id>` annule ; sans `id`, il donne ce qui est programmé.
 - **Limite** : Alfred ne réveille pas un ordinateur en veille. Un départ programmé ne se voit pas encore dans la pastille.
+
+### AP-171. Les gestes d’affichage, tout de suite
+
+Demande (2026-12-28) : tout ce que l’utilisateur peut faire à l’écran, Alfred le fait aussi, tout de suite.
+
+- **Une liste, une exécution** (`pill/orders.rs`) : les mots dits, les mots tapés dans le fil d’Alfred et l’outil
+  `alfred screen` passent par les mêmes ordres. Code commun à Mac et Windows.
+- **Vocabulaire fermé** : chaque mot de la phrase est expliqué, sinon la phrase part au modèle. Cinq langues.
+- **L’état décide** : un ordre ne se fait que s’il change quelque chose (« stop » met un récit en pause, coupe la voix
+  sinon, et part au modèle quand rien ne tourne).
+- **La vue reste** : devant un contenu qui n’attend rien, des mots inconnus partent à l’agent sans fermer la vue, sauf
+  s’ils demandent à voir autre chose.
+- **`alfred screen <action>`** (tous les agents) : la réponse dit ce qui est à l’écran. Fermer et couper la voix
+  réussissent toujours. `listen_start` passe par `meeting_start` (case « Accès au micro »).
+- **`notify`** : `openNow` ouvre le contenu quand l’utilisateur vient de le demander.
+- **Corpus** (`pill/orders_corpus.json`) : ordres et pièges, joués dans huit états de l’écran, zéro faux déclenchement
+  exigé, un ordre sur quatre mis de côté.

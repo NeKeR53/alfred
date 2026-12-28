@@ -180,7 +180,7 @@ fn own_tools() -> Vec<Value> {
                 "title": { "type": "string", "description": "Titre court (120 caractères au plus)." },
                 "body": { "type": "string", "description": "Détail en une ou deux phrases. Trop long pour une carte, il se lit en grand par « Ouvrir »." },
                 "show": { "oneOf": [{ "type": "string" }, { "type": "object" }, { "type": "array" }], "description": "Le contenu que « Ouvrir » montre en grand, comme `show` de `ask_user` : le texte entier en Markdown, le chemin d’un fichier `.md` ou d’une image, ou `{ label, caption, fields, body, image }` ; une liste en montre plusieurs." },
-                "openNow": { "type": "boolean", "description": "Sans effet : une annonce ne couvre jamais l’écran, « Ouvrir » montre `show` en grand." },
+                "openNow": { "type": "boolean", "description": "Il vient de demander à voir `show` : il s’ouvre en grand tout de suite (`opened` le dit). Sans demande de sa part, l’annonce seule." },
                 "say": { "type": "string", "maxLength": crate::voice::reply::MAX_SPOKEN, "description": "Seulement si l’utilisateur a demandé à l’entendre à voix haute : la phrase qu’Alfred dit, sans lien ni liste. Omise : Alfred montre sans parler." },
                 "voice": { "type": "string", "description": "Avec `say` ou `show` : nom d’une voix de la bibliothèque, pour cette fois seulement." },
                 "tone": { "enum": ["info", "success", "warning", "error"], "description": "`info` par défaut." },
@@ -721,12 +721,20 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
     // Un contenu : « Ouvrir » le montre en grand (AP-113).
     let content = crate::pill::tell::announce(state, conversation, &source, &title, body.as_deref(), show);
     let (told, content) = (content.as_ref().is_some_and(|(_, told)| *told), content.map(|(id, _)| id));
+    // Il vient de demander à le voir : il s’ouvre seul (AP-171).
+    let opened = match content.as_deref().filter(|_| shows) {
+        Some(id) => crate::pill::open_if_asked(state, conversation, id, told, args["openNow"] == true).await,
+        None => false,
+    };
     // La coquille montre la notification (et l’envoie au système si Alfred est caché), comme `shell.notify`.
     let shown = state
         .ask_ui("agent:notify", json!({ "title": title.trim(), "body": body, "tone": tone, "source": source, "conversation": conversation, "content": content, "told": told }), NOTIFY_WAIT)
         .await?;
     // Une panne de la notification du système garde sa raison (`systemError`), jamais un simple « non reçue ».
     let mut result = json!({ "shown": true, "system": shown["system"].as_bool().unwrap_or(false) });
+    if shows {
+        result["opened"] = json!(opened);
+    }
     if let Some(error) = shown["systemError"].as_str() {
         result["systemError"] = json!(error);
     }

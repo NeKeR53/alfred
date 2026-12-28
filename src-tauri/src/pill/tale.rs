@@ -279,6 +279,93 @@ impl Pill {
         self.tale().filter(|tale| tale.hold.is_none() && !tale.done).map(|tale| tale.run)
     }
 
+    /// `Some(true)` : le récit montré est fini.
+    pub(super) fn tale_done(&self) -> Option<bool> {
+        self.tale().map(|tale| tale.done)
+    }
+
+    /// Il raconte, en ce moment.
+    pub(super) fn tale_talks(&self) -> bool {
+        self.tale_cue().is_some()
+    }
+
+    pub(super) fn tale_steps(&self) -> usize {
+        self.tale().map_or(0, |tale| tale.steps.len())
+    }
+
+    pub(super) fn tale_pause(&mut self) {
+        if let Some(tale) = self.tale_mut().filter(|tale| !tale.done) {
+            tale.pause(Hold::Asked);
+        }
+    }
+
+    pub(super) fn tale_resume(&mut self) {
+        if let Some(tale) = self.tale_mut() {
+            tale.resume();
+        }
+    }
+
+    /// Le récit reprend à sa première étape. `false` : pas de récit.
+    pub(super) fn tale_restart(&mut self) -> bool {
+        self.tale_jump(0)
+    }
+
+    /// L’étape de devant se redit depuis son premier mot.
+    pub(super) fn tale_replay(&mut self) -> bool {
+        self.tale().map(|tale| tale.at).is_some_and(|at| self.tale_jump(at))
+    }
+
+    /// Le récit passe à cette étape et la dit depuis son premier mot. `false` : pas de récit, ou pas cette étape.
+    pub(super) fn tale_jump(&mut self, at: usize) -> bool {
+        let Some(tale) = self.tale_mut().filter(|tale| at < tale.steps.len()) else { return false };
+        tale.hold = None;
+        tale.start(at, 0);
+        let (of, step) = (tale.of.clone(), tale.steps[at].clone());
+        match step.page {
+            Some(page) => {
+                self.turn(&Browse::Page(page));
+            }
+            None => self.preview = Some((of, step.item)),
+        }
+        true
+    }
+
+    /// Le récit sera relu de son contenu : sa voix a changé.
+    pub(super) fn forget_tale(&mut self) {
+        self.tale = None;
+    }
+
+    /// Ces mots sont ceux du récit, rendus par le micro.
+    pub(super) fn tale_says(&self, text: &str) -> bool {
+        let heard = super::consent::plain(text).join(" ");
+        !heard.is_empty() && self.tale().is_some_and(|tale| format!(" {} ", super::consent::plain(&tale.step().say).join(" ")).contains(&format!(" {heard} ")))
+    }
+
+    fn tale_mut(&mut self) -> Option<&mut Tale> {
+        self.tale()?;
+        self.tale.as_mut()
+    }
+
+    /// Un document qui défile n’a pas de pages à tourner : ses mots, si. `false` : ce n’est pas ce cas.
+    pub(super) fn tale_turn(&mut self, to: &Browse) -> bool {
+        let count = self.tale().map_or(0, |tale| tale.steps.iter().filter(|step| step.page.is_some()).count());
+        if count < 2 || self.pages().is_some() {
+            return false;
+        }
+        let Some(tale) = self.tale_mut() else { return false };
+        let at = match to {
+            Browse::Next => tale.at + 1,
+            Browse::Previous => tale.at.saturating_sub(1),
+            Browse::First => 0,
+            Browse::Last => count - 1,
+            Browse::Page(page) => page.saturating_sub(1),
+            Browse::Item(_) => tale.at,
+        };
+        tale.hold = None;
+        tale.start(at.min(count - 1), 0);
+        true
+    }
+
     fn tale_of(&mut self, run: u64) -> Option<&mut Tale> {
         self.tale_cue().filter(|cue| *cue == run)?;
         self.tale.as_mut()
@@ -366,17 +453,7 @@ impl Pill {
         let alone = self.pages().is_none().then(|| self.tale().map_or(1, |tale| tale.steps.iter().filter(|step| step.page.is_some()).count())).filter(|count| *count > 1);
         if let Some(count) = alone {
             if let Some(SpokenPreview::Browse(to)) = questions::interpret_browse(text, &screen.question, count) {
-                let tale = self.tale.as_mut()?;
-                let at = match to {
-                    Browse::Next => tale.at + 1,
-                    Browse::Previous => tale.at.saturating_sub(1),
-                    Browse::First => 0,
-                    Browse::Last => count - 1,
-                    Browse::Page(page) => page.saturating_sub(1),
-                    Browse::Item(_) => tale.at,
-                };
-                tale.hold = None;
-                tale.start(at.min(count - 1), 0);
+                self.tale_turn(&to);
                 return Some(self.back_to_tale());
             }
         }
@@ -430,8 +507,9 @@ impl Pill {
         Effect::None
     }
 
-    /// Une question au milieu : elle part à celui qui raconte, la vue reste ouverte et le récit attend.
-    fn asked_in_tale(&mut self, screen: &Screen, text: &str) -> Effect {
+    /// Une question au milieu, ou devant un contenu qui n’attend rien : elle part à celui qui le montre, la vue reste
+    /// ouverte et le récit attend.
+    pub(super) fn asked_in_tale(&mut self, screen: &Screen, text: &str) -> Effect {
         let place = self.tale.as_mut().map(|tale| {
             if !tale.done {
                 tale.pause(Hold::Asked);

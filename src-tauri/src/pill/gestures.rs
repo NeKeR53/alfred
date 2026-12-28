@@ -431,7 +431,10 @@ pub(super) async fn understand(state: &Arc<AppState>, text: &str) -> Option<Hear
         let old = pill.is_old(&screen);
         (screen, old)
     };
-    if text.is_empty() || ruled(text, &screen) != Act::Words || !old && super::contents::asked_on(text, &screen).is_some() {
+    super::orders::learn_voices(state);
+    // Un ordre d’affichage (AP-171) se fait sans attendre le modèle.
+    let ordered = super::pill().takes_order(text, crate::voice::reply::speaking());
+    if text.is_empty() || ordered || ruled(text, &screen) != Act::Words || !old && super::contents::asked_on(text, &screen).is_some() {
         return None;
     }
     let gesture = gestes::read(state, text).await?;
