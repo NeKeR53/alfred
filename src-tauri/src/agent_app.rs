@@ -205,7 +205,7 @@ pub const FAMILIES: &[(&str, &str, &[Entry])] = &[
     ("settings", "Apparence, langue, raccourcis, arrière-plan, mises à jour", &[
         read("settings.get", "Une préférence.", "key:s*"),
         read("settings.getMany", "Plusieurs préférences.", "keys:a*"),
-        change("settings.set", "Change une préférence : `appearance.locale` (fr, en, es, de, it), `appearance.theme` (light, dark, null : système), `appearance.textScale`, `appearance.socleTheme`, `appearance.agentsLayout`, `shell.shortcuts`, `shell.sidebarCollapsed`, `shell.profile`, `shell.pageLayouts`, `agents.defaults`.", "key:s* value:any"),
+        change("settings.set", "Change une préférence : `appearance.locale` (fr, en, es, de, it), `appearance.theme` (light, dark, null : système), `appearance.textScale`, `appearance.socleTheme`, `appearance.agentsLayout`, `notifications.keepMinutes` (minutes qu’une notification passe dans la liste, 60 par défaut), `shell.shortcuts`, `shell.sidebarCollapsed`, `shell.profile`, `shell.pageLayouts`, `agents.defaults`.", "key:s* value:any"),
         read("app.info", "Version d’Alfred et système.", ""),
         read("background.settings", "Arrière-plan et démarrage.", ""),
         change("background.set", "Règle l’arrière-plan.", "keepOnClose:b launchAtLogin:b home:s"),

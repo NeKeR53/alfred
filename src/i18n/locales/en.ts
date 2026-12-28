@@ -76,6 +76,10 @@ export const en: AlfredMessages = {
     agentsLine: "In a row",
     agentsArc: "In a half-circle",
     agentsLayoutTaskbar: "In the taskbar, they stay in a row.",
+    keepNotifications: "Notifications kept in the list",
+    keepNotificationsHint: "An unanswered question stays until you decide.",
+    keepFor: (minutes: number) =>
+      minutes < 60 ? `${minutes} min` : minutes < 120 ? "1 hour" : minutes < 1440 ? `${minutes / 60} hours` : "1 day",
     themesError: "The themes folder could not be read",
     createTheme: "Create a theme",
     newThemeLabel: "My theme",

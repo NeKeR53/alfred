@@ -22,6 +22,7 @@ vi.mock("../../lib/native", async (original) => ({
 }));
 
 import { newsOf } from "../../../tests/support/pillPlace";
+import { useAppearanceStore } from "../../shell/appearance";
 import { notify, useNotifications } from "../../shell/notifications";
 import { notifications } from "../../shell/socle";
 import { CLOSED_VIEW, type PillNotice, type PillQuestion } from "./api";
@@ -130,4 +131,43 @@ it("lue dans la pastille, une nouvelle l’est dans la cloche, sans retour au c�
   readInPill(["news:9", "news:inconnue"]);
   expect(unread()).toEqual([]);
   expect(stacks()).toEqual([]);
+});
+
+it("après une heure, une ligne qui n’attend rien quitte la cloche, lue ou non ; une question et une panne restent (AP-176)", () => {
+  vi.useFakeTimers();
+  try {
+    notify({ title: "C’est fait", quiet: true, card: "news:1", isPlain: true });
+    notify({ title: "Import fini", quiet: true });
+    notify({ title: "Tri des mails arrêté", quiet: true, card: "news:2" });
+    notify({ title: "Un agent attend", quiet: true, persistent: true });
+    show(ask("q1"), newsOf({ id: "news:2", failed: true }), { ...newsOf({ id: "news:1" }), seen: true } as PillNotice);
+    vi.advanceTimersByTime(59 * 60_000);
+    expect(notifications.getItems()).toHaveLength(5);
+    vi.advanceTimersByTime(2 * 60_000);
+    expect(notifications.getItems().map(({ title }) => title)).toEqual([
+      "Question q1 ?",
+      "Un agent attend",
+      "Tri des mails arrêté",
+    ]);
+    expect(useNotifications.getState().items).toHaveLength(3);
+    // Partie d’elle-même : le cœur n’a rien à écarter.
+    expect(stacks()).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("une durée plus courte retire tout de suite ce qui l’a dépassée (AP-176)", async () => {
+  vi.useFakeTimers();
+  try {
+    notify({ title: "Import fini", quiet: true });
+    vi.advanceTimersByTime(40 * 60_000);
+    notify({ title: "Export fini", quiet: true });
+    expect(notifications.getItems()).toHaveLength(2);
+    void useAppearanceStore.getState().setKeepMinutes(30);
+    expect(notifications.getItems().map(({ title }) => title)).toEqual(["Export fini"]);
+  } finally {
+    void useAppearanceStore.getState().setKeepMinutes(60);
+    vi.useRealTimers();
+  }
 });

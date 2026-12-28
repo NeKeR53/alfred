@@ -3,11 +3,14 @@
 //!
 //! - **Ce qui attend** (`unread`, questions) : comme avant, compté sur l’icône.
 //! - **À retrouver** ([`Pill::later`]) : derrière, jamais compté, jamais surgi, sans voix. Un contenu dessiné puis fermé
-//!   y va (`opened`), une information passée aussi : les [`INFOS`] dernières, [`INFO_AGE_MS`] au plus.
-//! - Un élément n’en sort que s’il décide ou l’écarte (×, Suppr, « ferme », « Tout fermer », retrait dans la cloche).
+//!   y va (`opened`), une information passée aussi : les [`INFOS`] dernières.
+//! - **Durée** (AP-176) : une notification qui n’attend rien de lui quitte la liste après [`keep_ms`] (une heure, ou son
+//!   réglage), ouverte ou non. Son contenu reste dans sa conversation. Une question, un accord, une panne ou la suite
+//!   d’une réunion restent jusqu’à son geste (×, Suppr, « ferme », « Tout fermer », retrait dans la cloche).
 //! - **Redémarrage** : le réglage [`CARDS_SETTING`] garde les cartes, et un tour direct coupé par l’arrêt donne une panne.
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Instant;
 
 use rusqlite::{params, OptionalExtension};
@@ -25,7 +28,30 @@ const CUT_SETTING: &str = "pill.cut";
 const CUT_KEPT: usize = 200;
 /// Informations jamais ouvertes gardées « à retrouver ».
 const INFOS: usize = 5;
-const INFO_AGE_MS: i64 = 24 * 60 * 60 * 1000;
+/// Minutes qu’une notification passe dans la liste (AP-176).
+pub(crate) const KEEP_SETTING: &str = "notifications.keepMinutes";
+const MINUTE_MS: i64 = 60 * 1000;
+const KEEP_MINUTES: i64 = 60;
+static KEEP_MS: AtomicI64 = AtomicI64::new(KEEP_MINUTES * MINUTE_MS);
+
+fn keep_ms() -> i64 {
+    KEEP_MS.load(Ordering::Relaxed)
+}
+
+/// La durée réglée ; illisible ou absente, une heure.
+pub(super) fn set_keep(value: Option<&Value>) {
+    let minutes = value.and_then(Value::as_i64).filter(|minutes| (1..=7 * 24 * 60).contains(minutes)).unwrap_or(KEEP_MINUTES);
+    KEEP_MS.store(minutes * MINUTE_MS, Ordering::Relaxed);
+}
+
+/// N’attend-elle rien de lui ? Dites ensemble, toutes.
+fn is_plain(report: &Report) -> bool {
+    if report.members.is_empty() {
+        !triage::needs_user(report.kind())
+    } else {
+        report.members.iter().all(is_plain)
+    }
+}
 
 /// Une carte « à retrouver ».
 #[derive(Debug, Clone, PartialEq)]
@@ -189,15 +215,25 @@ impl Pill {
         self.prune_later();
     }
 
-    /// Une information jamais ouverte s’oublie : au-delà de [`INFOS`], ou après un jour.
+    /// Ce qui n’attend rien quitte la liste après [`keep_ms`] ; une information jamais ouverte, aussi au-delà de
+    /// [`INFOS`]. La carte qu’il a sous les yeux attend qu’il la quitte.
     pub(super) fn prune_later(&mut self) {
-        let oldest = now_ms() - INFO_AGE_MS;
-        self.later.retain(|seen| seen.opened || seen.report.stamp.at > oldest);
+        let oldest = now_ms() - keep_ms();
+        let read = self.card_read();
+        let stays = |report: &Report| !is_plain(report) || report.stamp.at > oldest || read.as_ref() == Some(&report.stamp.id);
+        self.unread.retain(|report| stays(report));
+        self.later.retain(|seen| stays(&seen.report));
         while self.later.iter().filter(|seen| !seen.opened).count() > INFOS {
             let first = self.later.iter().enumerate().filter(|(_, seen)| !seen.opened).min_by_key(|(_, seen)| seen.report.stamp.at).map(|(at, _)| at);
             let Some(at) = first else { break };
             self.later.remove(at);
         }
+    }
+
+    /// Quand la prochaine notification quittera la liste.
+    pub(super) fn next_leaving(&self) -> Option<i64> {
+        let waiting = self.unread.iter().chain(self.later.iter().map(|seen| &seen.report));
+        waiting.filter(|report| is_plain(report)).map(|report| report.stamp.at + keep_ms()).min()
     }
 
     /// « À retrouver », la plus récente d’abord.

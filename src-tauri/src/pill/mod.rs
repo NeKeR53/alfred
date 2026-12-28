@@ -97,6 +97,7 @@ pub const AGENT_REQUEST: &str = "pill:agent";
 /// Demande à la coquille : ouvrir une conversation dans la page Agent.
 pub const OPEN_EVENT: &str = "pill:open";
 
+pub(crate) use kept::KEEP_SETTING;
 const CONVERSATION_SETTING: &str = "pill.conversation";
 const QUESTIONS_SETTING: &str = "pill.questions";
 /// Les tours que l’utilisateur n’a pas écrits (`model.ts`).
@@ -2038,6 +2039,7 @@ fn publish(state: &AppState, focus: bool) {
         }
     }
     pass_later(&view, passing);
+    leave_later();
     rest_later();
     news::release(state);
     if let Some(state) = shared() {
@@ -2113,6 +2115,40 @@ fn pass_later(view: &View, passing: Option<(Passing, u64)>) {
         pill().expire(what, std::time::Instant::now());
         publish(&state, false);
     });
+}
+
+/// La prochaine notification quitte la liste à son heure, même si rien ne bouge (AP-176). Un seul réveil prévu.
+fn leave_later() {
+    static NEXT: Mutex<Option<i64>> = Mutex::new(None);
+    let next = pill().next_leaving();
+    {
+        let mut known = NEXT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if *known == next {
+            return;
+        }
+        *known = next;
+    }
+    let (Some(at), Some(state)) = (next, shared()) else { return };
+    background(async move {
+        tokio::time::sleep(Duration::from_millis(u64::try_from(at - now_ms()).unwrap_or(0)) + Duration::from_secs(1)).await;
+        {
+            let mut known = NEXT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if *known != Some(at) {
+                return;
+            }
+            // Encore sous ses yeux : le changement qui la referme la retire.
+            if pill().card_read().is_none() {
+                *known = None;
+            }
+        }
+        publish(&state, false);
+    });
+}
+
+/// La durée des notifications dans la liste a changé : celles qui l’ont dépassée partent tout de suite.
+pub(crate) fn keep_changed(state: &AppState, value: &Value) {
+    kept::set_keep(Some(value));
+    publish(state, false);
 }
 
 /// Une nouvelle passe seulement si l’utilisateur a pu la voir.
@@ -2389,6 +2425,7 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
             for slot in shortcut::Slot::ALL {
                 shortcut::remember(slot, &wanted[slot as usize]);
             }
+            kept::set_keep(read(KEEP_SETTING).as_ref());
             if let Err(error) = kept::restore(&db, &mut pill()) {
                 log::warn!("Cartes de la pile non reprises : {}", error.message);
             }

@@ -90,6 +90,14 @@ impl Card {
             Card::News { report, .. } => &report.stamp.id,
         }
     }
+
+    /// Son heure, et son rang dans le même instant.
+    fn at(&self) -> (i64, u64) {
+        match self {
+            Card::Question { question } => (question.asked_at, 0),
+            Card::News { report, .. } => (report.stamp.at, report.stamp.rank),
+        }
+    }
 }
 
 /// Ce qui est ouvert.
@@ -210,7 +218,17 @@ impl Pill {
             let lines = self.lines_of(&kept.report);
             Card::News { report: Box::new(kept.report.clone()), lines, seen: true, opened: kept.opened }
         });
-        asked.chain(told).chain(later).collect()
+        let mut cards: Vec<Card> = asked.chain(told).chain(later).collect();
+        // La liste se lit de la plus récente à la plus ancienne (AP-176) ; la pile, une carte à la fois, garde son ordre.
+        if self.stack.open && self.stack.list {
+            cards.sort_by_key(|card| std::cmp::Reverse(card.at()));
+        }
+        cards
+    }
+
+    /// La carte ouverte devant lui, hors de la liste.
+    pub(super) fn card_read(&self) -> Option<String> {
+        self.stack.front.clone().filter(|_| self.stack.open && !self.stack.list)
     }
 
     /// Leur nombre, sur l’icône et dans la cloche.

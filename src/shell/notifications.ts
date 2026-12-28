@@ -70,6 +70,8 @@ interface NotificationState {
   dismissToast: (id: number) => void;
   /** Ces cartes sont lues ou fermées dans la pastille : leurs lignes le sont aussi. */
   markCardsRead: (cards: readonly string[]) => void;
+  /** Ces lignes quittent la cloche d’elles-mêmes : leur durée est passée (AP-176). */
+  forget: (socleIds: readonly string[]) => void;
   markAllRead: () => void;
   clear: () => void;
 }
@@ -156,6 +158,10 @@ export const useNotifications = create<NotificationState>((set, get) => {
         items: state.items.map((item) => (lines.includes(item) ? { ...item, read: true } : item)),
         toasts: state.toasts.filter((toast) => !lines.some((item) => item.id === toast)),
       }));
+    },
+    forget: (socleIds) => {
+      for (const id of socleIds) notifications.remove(id);
+      set((state) => ({ items: state.items.filter((item) => !socleIds.includes(item.socleId)) }));
     },
     markAllRead: () => {
       notifications.markAllRead();

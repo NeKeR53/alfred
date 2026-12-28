@@ -29,6 +29,7 @@ const APPEARANCE_KEYS = {
   locale: "appearance.locale",
   textScale: "appearance.textScale",
   agentsLayout: "appearance.agentsLayout",
+  keepMinutes: "notifications.keepMinutes",
   theme: "appearance.socleTheme",
 } as const;
 
@@ -50,6 +51,8 @@ interface Cached {
   textScale: number;
   /** Les agents près de l’heure : sur une ligne, ou en demi-cercle autour de l’icône (AP-160). */
   agentsLayout: CompanionAgentsLayout;
+  /** Minutes qu’une notification passe dans la liste quand elle n’attend rien (AP-176). */
+  keepMinutes: number;
   themeName: string;
   /** Thème actif complet (aucun pour le rendu de base), pour l’afficher avant que les thèmes de l’utilisateur soient lus. */
   theme?: SocleTheme;
@@ -66,6 +69,7 @@ interface AppearanceState extends Cached {
   setLocale: (locale: SocleLocale) => Promise<void>;
   setTextScale: (scale: number) => Promise<void>;
   setAgentsLayout: (layout: CompanionAgentsLayout) => Promise<void>;
+  setKeepMinutes: (minutes: number) => Promise<void>;
   setThemeName: (name: string) => Promise<void>;
   /** Enregistre un thème de l’utilisateur (crée ou remplace son fichier) ; rejette en cas de refus. */
   saveTheme: (theme: SocleTheme) => Promise<void>;
@@ -73,6 +77,11 @@ interface AppearanceState extends Cached {
 }
 
 const isAgentsLayout = (value: unknown): value is CompanionAgentsLayout => value === "line" || value === "arc";
+
+/** Durées proposées dans les Réglages, en minutes ; une heure par défaut. */
+export const KEEP_MINUTES = [30, 60, 240, 1440] as const;
+const DEFAULT_KEEP = 60;
+const isKeep = (value: unknown): value is number => typeof value === "number" && value >= 1 && value <= 10_080;
 
 function readCache(): Partial<Cached> {
   try {
@@ -84,6 +93,7 @@ function readCache(): Partial<Cached> {
       locale: isSocleLocale(value.locale) ? value.locale : undefined,
       textScale: typeof value.textScale === "number" ? clampTextScale(value.textScale) : undefined,
       agentsLayout: isAgentsLayout(value.agentsLayout) ? value.agentsLayout : undefined,
+      keepMinutes: isKeep(value.keepMinutes) ? value.keepMinutes : undefined,
       themeName: typeof value.themeName === "string" ? value.themeName : undefined,
       theme,
     };
@@ -95,8 +105,9 @@ function readCache(): Partial<Cached> {
 
 function writeCache(state: Cached) {
   try {
-    const { locale, textScale, agentsLayout, themeName, theme } = state;
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ locale, textScale, agentsLayout, themeName, theme }));
+    const { locale, textScale, agentsLayout, keepMinutes, themeName, theme } = state;
+    const kept = { locale, textScale, agentsLayout, keepMinutes, themeName, theme };
+    localStorage.setItem(CACHE_KEY, JSON.stringify(kept));
   } catch (error) {
     console.warn("Dernière apparence connue non gardée :", error);
   }
@@ -125,6 +136,7 @@ const initial: Cached = {
   locale: cached.locale ?? "fr",
   textScale: cached.textScale ?? 1,
   agentsLayout: cached.agentsLayout ?? "line",
+  keepMinutes: cached.keepMinutes ?? DEFAULT_KEEP,
   themeName: cached.themeName ?? BASE_THEME,
 };
 initial.theme = activeTheme({ ...initial, theme: cached.theme });
@@ -169,6 +181,8 @@ export const useAppearanceStore = create<AppearanceState>((set, get) => {
         const layout = values[APPEARANCE_KEYS.agentsLayout];
         if (get().agentsLayout === started.agentsLayout)
           changed.agentsLayout = isAgentsLayout(layout) ? layout : "line";
+        const minutes = values[APPEARANCE_KEYS.keepMinutes];
+        if (get().keepMinutes === started.keepMinutes) changed.keepMinutes = isKeep(minutes) ? minutes : DEFAULT_KEEP;
         const name = values[APPEARANCE_KEYS.theme];
         if (get().themeName === started.themeName)
           changed.themeName = typeof name === "string" && name ? name : BASE_THEME;
@@ -209,6 +223,11 @@ export const useAppearanceStore = create<AppearanceState>((set, get) => {
     async setAgentsLayout(agentsLayout) {
       apply({ agentsLayout });
       await keep(APPEARANCE_KEYS.agentsLayout, agentsLayout, messages().appearance.notSaved);
+    },
+
+    async setKeepMinutes(keepMinutes) {
+      apply({ keepMinutes });
+      await keep(APPEARANCE_KEYS.keepMinutes, keepMinutes, messages().appearance.notSaved);
     },
 
     async setThemeName(themeName) {
@@ -253,6 +272,7 @@ if (typeof window !== "undefined") {
     if (next.locale && next.locale !== state.locale) changed.locale = next.locale;
     if (next.textScale !== undefined && next.textScale !== state.textScale) changed.textScale = next.textScale;
     if (next.agentsLayout && next.agentsLayout !== state.agentsLayout) changed.agentsLayout = next.agentsLayout;
+    if (next.keepMinutes && next.keepMinutes !== state.keepMinutes) changed.keepMinutes = next.keepMinutes;
     // Un thème modifié garde son nom : ses couleurs se comparent aussi, dans un ordre fixe.
     const edited = next.theme && state.theme && serializeTheme(next.theme) !== serializeTheme(state.theme);
     if (next.themeName && (next.themeName !== state.themeName || edited)) {

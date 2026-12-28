@@ -4167,7 +4167,7 @@ décision ou un « écarter » le retire.
   compté. Le reste est « à retrouver », marqué « déjà ouvert ». Après un lien, ce qu’il avait demandé à voir reste compté,
   et son contenu redevient non lu. Jamais deux cartes pour un même contenu.
 - **Une information sans action** part de l’écran comme avant (30 s au plus) et passe « à retrouver » : les 5 dernières,
-  24 heures. Lue dans son fil, elle part, sauf si elle a un contenu.
+  24 heures (*une heure depuis AP-176*). Lue dans son fil, elle part, sauf si elle a un contenu.
 - **Deux parts.** Le compte (icône, cloche : `View.awaiting`) ne compte que ce qui attend. La pile ouverte montre d’abord ce
   qui attend, puis « à retrouver ». Une pop-up sortie d’elle-même ne montre pas « à retrouver ».
 - **L’icône.** Sans rien d’attendu, un clic ouvre la pile : une carte seule, ou la liste. Une réponse plus récente que la
@@ -4329,6 +4329,7 @@ fenêtre d’Alfred. socle-ui 9.23.0 (D-902) ajoute une vraie page web. Un courr
 118. AP-167 : tout ce qui attend se retrouve près de l’icône.
 119. AP-168 : un fichier HTML montré au centre se voit entier, avec ses images.
 120. AP-172 : un agent fait ce que l’utilisateur fait dans l’application.
+121. AP-176 : une notification quitte la liste après une heure, de la plus récente à la plus ancienne.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -4879,3 +4880,23 @@ d’écriture s’applique. Les réponses parlées soldent les demandes dans l�
 reconnaît au nom affiché du compte, prénom seul ou nom complet dans n’importe quel ordre : `id -F` sur Mac ; sous Windows
 l’annuaire (`GetUserNameExW`), puis le compte local (`NetUserGetInfo`), puis `USERNAME`. Non vérifié : vrai micro, vraie application, Windows, une vraie réunion à
 plusieurs dans une pièce. Banc : `meetings/diarize/banc.rs`, `meetings/banc.rs`, `banc_de_la_conversation`.
+
+### AP-176. Une notification quitte la liste après une heure
+
+Demande (2026-12-28) : « Tout ce qui est au-delà d’une heure, de le virer de la liste des notifications, et que ce soit ordonné
+du plus récent au plus ancien. […] Par défaut, une heure, mais tu peux le configurer. » Modifie AP-167 (24 heures pour une
+information, sans limite pour une carte ouverte). Code commun au Mac et à Windows.
+
+- **Part après une heure**, ouverte ou non : une information, un résultat, un contenu demandé, un travail fini. L’heure compte
+  depuis l’arrivée. Le contenu reste dans sa conversation. Les cartes gardées d’avant la mise à jour suivent la même règle.
+- **Reste jusqu’à sa décision** : une question, un accord, un travail arrêté par une panne, la suite d’une réunion. Un travail en
+  cours n’est pas dans cette liste : ses agents restent visibles.
+- **Sous ses yeux** : la carte ouverte devant lui ne part pas ; elle s’en va quand il la quitte.
+- **Ordre** : la liste va de la plus récente à la plus ancienne, questions comprises. La pile, une carte à la fois, montre
+  toujours d’abord ce qui l’attend.
+- **Cloche** : même durée, même tri. Une ligne qui attend une réponse reste.
+- **Réglage** : Réglages › Apparence, « Notifications gardées dans la liste » : 30 minutes, 1 heure, 4 heures, 1 jour. Clé
+  `notifications.keepMinutes`. Une durée plus courte agit tout de suite.
+- **Charge** : aucun contrôle périodique. Un seul réveil, à l’heure de la prochaine (`leave_later`, `leaveOnTime`).
+
+L’écran ne change pas : une information part toujours après 30 secondes au plus.

@@ -76,6 +76,10 @@ export const it: AlfredMessages = {
     agentsLine: "In fila",
     agentsArc: "A semicerchio",
     agentsLayoutTaskbar: "Nella barra delle applicazioni restano in fila.",
+    keepNotifications: "Notifiche tenute nell’elenco",
+    keepNotificationsHint: "Una domanda senza risposta resta fino alla sua decisione.",
+    keepFor: (minutes: number) =>
+      minutes < 60 ? `${minutes} min` : minutes < 120 ? "1 ora" : minutes < 1440 ? `${minutes / 60} ore` : "1 giorno",
     themesError: "Non è stato possibile leggere la cartella dei temi",
     createTheme: "Crea un tema",
     newThemeLabel: "Il mio tema",

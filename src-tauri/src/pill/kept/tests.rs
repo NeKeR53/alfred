@@ -330,23 +330,96 @@ fn close_all_and_undo_put_each_card_back_in_its_part() {
     assert_eq!(cards(&pill), one("Relevé fait.", true, false));
 }
 
+/// Vieillit tout ce qu’il y a dans la liste.
+fn older(pill: &mut Pill, minutes: i64) {
+    for report in pill.unread.iter_mut().chain(pill.later.iter_mut().map(|seen| &mut seen.report)) {
+        report.stamp.at -= minutes * MINUTE_MS;
+    }
+    for question in &mut pill.queue {
+        question.asked_at -= minutes * MINUTE_MS;
+    }
+}
+
 #[test]
-fn only_five_informations_and_for_a_day() {
+fn only_five_informations_stay() {
     let mut pill = Pill::default();
-    let question = asked_content(&mut pill, "Mail de Paul");
-    open_and_draw(&mut pill, question);
-    leave(&mut pill, Way::Cross);
     for rank in 0..8 {
         let report = Report::of("c1", &format!("Fait {rank}."));
         pill.put_later(Report { stamp: { let mut stamp = report.stamp.clone(); stamp.at += rank; stamp }, ..report }, false);
     }
     assert_eq!(pill.later.iter().filter(|seen| !seen.opened).count(), 5);
     assert_eq!(cards(&pill)[0].0, "Fait 7.", "la plus récente d’abord");
-    for seen in &mut pill.later {
-        seen.report.stamp.at -= 25 * 60 * 60 * 1000;
-    }
+}
+
+#[test]
+fn after_an_hour_only_what_waits_for_him_stays() {
+    let mut pill = Pill::default();
+    let question = asked_content(&mut pill, "Mail de Paul");
+    open_and_draw(&mut pill, question);
+    leave(&mut pill, Way::Cross);
+    information(&mut pill, "C’est fait.");
+    asked_content(&mut pill, "Le compte rendu");
+    broken(&mut pill, "Le tri des mails");
+    older(&mut pill, 59);
     pill.prune_later();
-    assert_eq!(cards(&pill), one("Mail de Paul", true, true), "montré, il n’a pas de limite");
+    assert_eq!((pill.cards().len(), pill.count()), (4, 2), "moins d’une heure : tout est là");
+    let leaves = pill.next_leaving().unwrap() - now_ms();
+    assert!((0..=MINUTE_MS).contains(&leaves), "la prochaine part dans la minute : {leaves}");
+    older(&mut pill, 2);
+    pill.prune_later();
+    // Ouverte ou non, une information ou un travail fini part. La panne attend sa décision.
+    assert_eq!((cards(&pill), pill.count()), (one("Le tri des mails", false, false), 1));
+    assert_eq!(pill.next_leaving(), None, "rien d’autre à retirer : aucun réveil");
+    // Les anciennes, gardées d’avant l’arrêt, suivent la même règle.
+    let mut before = Pill::default();
+    information(&mut before, "Une vieille nouvelle.");
+    older(&mut before, 90);
+    let mut again = restarted(&mut before);
+    again.prune_later();
+    assert!(again.cards().is_empty());
+}
+
+#[test]
+fn the_card_he_reads_waits_until_he_leaves_it() {
+    let mut pill = Pill::default();
+    information(&mut pill, "C’est fait.");
+    pill.open_kept();
+    pill.settle_stack();
+    older(&mut pill, 61);
+    pill.prune_later();
+    assert_eq!(pill.cards().len(), 1, "sous ses yeux");
+    pill.fold_stack();
+    pill.prune_later();
+    assert!(pill.cards().is_empty());
+}
+
+#[test]
+fn the_list_goes_from_the_newest_to_the_oldest() {
+    let mut pill = Pill::default();
+    asked_content(&mut pill, "Le premier");
+    older(&mut pill, 20);
+    broken(&mut pill, "Le deuxième");
+    older(&mut pill, 20);
+    information(&mut pill, "Le troisième");
+    pill.open_kept();
+    assert_eq!(cards(&pill)[0].0, "Le deuxième", "la pile montre d’abord ce qui bloque");
+    pill.list_stack(true);
+    let titles: Vec<String> = cards(&pill).into_iter().map(|(title, ..)| title).collect();
+    assert_eq!(titles, ["Le troisième", "Le deuxième", "Le premier"]);
+}
+
+#[test]
+fn the_duration_is_his_choice_and_an_hour_otherwise() {
+    let minutes = |value: Option<Value>| {
+        set_keep(value.as_ref());
+        let read = keep_ms() / MINUTE_MS;
+        set_keep(None);
+        read
+    };
+    assert_eq!(minutes(Some(json!(60))), 60);
+    for unreadable in [None, Some(Value::Null), Some(json!("une heure")), Some(json!(0)), Some(json!(-5)), Some(json!(1_000_000))] {
+        assert_eq!(minutes(unreadable.clone()), KEEP_MINUTES, "{unreadable:?}");
+    }
 }
 
 #[test]

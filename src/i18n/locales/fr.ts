@@ -80,6 +80,16 @@ export const fr = {
     agentsLine: "En ligne",
     agentsArc: "En demi-cercle",
     agentsLayoutTaskbar: "Dans la barre des tâches, ils restent en ligne.",
+    keepNotifications: "Notifications gardées dans la liste",
+    keepNotificationsHint: "Une question sans réponse reste jusqu’à votre décision.",
+    keepFor: (minutes: number) =>
+      minutes < 60
+        ? `${minutes} min`
+        : minutes < 120
+          ? "1 heure"
+          : minutes < 1440
+            ? `${minutes / 60} heures`
+            : "1 jour",
     themesError: "Le dossier des thèmes n’a pas pu être lu",
     createTheme: "Créer un thème",
     newThemeLabel: "Mon thème",

@@ -33,7 +33,7 @@ import { errorMessage } from "../../lib/errors";
 import { invoke, pickFiles, pickSaveFile } from "../../lib/native";
 import { SECTION_COLORS, type SectionColor } from "../../lib/types";
 import { accentColor } from "../../runtime/accent";
-import { BASE_THEME, useAppearanceStore } from "../../shell/appearance";
+import { BASE_THEME, KEEP_MINUTES, useAppearanceStore } from "../../shell/appearance";
 import { notify } from "../../shell/notifications";
 import { soclePlatform } from "../../shell/socle";
 import { useShell } from "../../shell/store";
@@ -231,7 +231,7 @@ const SAMPLE = [
   { id: "3", title: "Nora Petit", amount: 27_300 },
 ];
 
-/** Rubrique « Apparence » : mode, thème, accent, taille du texte, lignes, agents près de l’heure, langue. */
+/** Rubrique « Apparence » : mode, thème, accent, taille du texte, lignes, agents près de l’heure, durée des notifications, langue. */
 export function useAppearanceSections(): SettingsSection[] {
   const t = useT();
   const appearance = useAppearance();
@@ -242,6 +242,8 @@ export function useAppearanceSections(): SettingsSection[] {
   const setTextScale = useAppearanceStore((state) => state.setTextScale);
   const agentsLayout = useAppearanceStore((state) => state.agentsLayout);
   const setAgentsLayout = useAppearanceStore((state) => state.setAgentsLayout);
+  const keepMinutes = useAppearanceStore((state) => state.keepMinutes);
+  const setKeepMinutes = useAppearanceStore((state) => state.setKeepMinutes);
   const themeName = useAppearanceStore((state) => state.themeName);
   const active = useAppearanceStore((state) => state.theme);
   const setThemeName = useAppearanceStore((state) => state.setThemeName);
@@ -429,6 +431,16 @@ export function useAppearanceSections(): SettingsSection[] {
             { id: "arc", label: t.appearance.agentsArc, icon: <Rainbow size={16} aria-hidden="true" /> },
           ],
           onChange: (id: string) => setAgentsLayout(id === "arc" ? "arc" : "line"),
+        },
+        {
+          id: "keep-notifications",
+          type: "choice",
+          label: t.appearance.keepNotifications,
+          description: t.appearance.keepNotificationsHint,
+          display: "segments",
+          value: String(keepMinutes),
+          options: KEEP_MINUTES.map((minutes) => ({ id: String(minutes), label: t.appearance.keepFor(minutes) })),
+          onChange: (id: string) => setKeepMinutes(Number(id)),
         },
       ],
     },

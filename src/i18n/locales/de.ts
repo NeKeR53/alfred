@@ -76,6 +76,16 @@ export const de: AlfredMessages = {
     agentsLine: "In einer Reihe",
     agentsArc: "Im Halbkreis",
     agentsLayoutTaskbar: "In der Taskleiste bleiben sie in einer Reihe.",
+    keepNotifications: "Mitteilungen in der Liste",
+    keepNotificationsHint: "Eine offene Frage bleibt bis zu Ihrer Entscheidung.",
+    keepFor: (minutes: number) =>
+      minutes < 60
+        ? `${minutes} min`
+        : minutes < 120
+          ? "1 Stunde"
+          : minutes < 1440
+            ? `${minutes / 60} Stunden`
+            : "1 Tag",
     themesError: "Der Themenordner konnte nicht gelesen werden",
     createTheme: "Thema erstellen",
     newThemeLabel: "Mein Thema",

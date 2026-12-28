@@ -47,7 +47,7 @@ beforeEach(() => {
 });
 
 const render = () => renderSections(useAppearanceSections, "Apparence");
-const group = (name: string) => within(screen.getByRole("radiogroup", { name }));
+const group = (name: string | RegExp) => within(screen.getByRole("radiogroup", { name }));
 const accents = () => calls.filter((call) => call.command === "space.updateLayout").map((call) => call.args.accent);
 
 it("le mode, le thème, les lignes et la langue se choisissent d’un clic", async () => {
@@ -158,4 +158,14 @@ it("les agents près de l’heure : en ligne par défaut, en demi-cercle d’un 
   await user.click(group("Agents près de l’heure").getByRole("radio", { name: "En demi-cercle" }));
   expect(useAppearanceStore.getState().agentsLayout).toBe("arc");
   expect(calls.at(-1)).toEqual({ command: "settings.set", args: { key: "appearance.agentsLayout", value: "arc" } });
+});
+
+it("la durée des notifications dans la liste : une heure par défaut, une autre d’un clic (AP-176)", async () => {
+  const user = userEvent.setup();
+  render();
+  const keep = () => group(/Notifications gardées dans la liste/);
+  expect(keep().getByRole("radio", { name: "1 heure" })).toBeChecked();
+  await user.click(keep().getByRole("radio", { name: "4 heures" }));
+  expect(useAppearanceStore.getState().keepMinutes).toBe(240);
+  expect(calls.at(-1)).toEqual({ command: "settings.set", args: { key: "notifications.keepMinutes", value: 240 } });
 });
