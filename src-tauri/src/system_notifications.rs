@@ -10,7 +10,8 @@ use crate::error::{AppError, AppResult};
 /// Envoie la notification au système si aucune fenêtre d’Alfred n’a le focus ; dit si elle est partie.
 #[tauri::command]
 pub async fn alfred_notify_system(app: AppHandle, title: String, body: Option<String>) -> Result<bool, AppError> {
-    if any_window_focused(&app) {
+    // « Silence pendant une heure » (AP-175) : la notification reste dans Alfred.
+    if any_window_focused(&app) || crate::desk::silence::active() {
         return Ok(false);
     }
     show(&app, &title, body.as_deref())

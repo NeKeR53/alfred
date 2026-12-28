@@ -129,6 +129,7 @@ fn trials(outside: &Path) -> Vec<(&'static str, Value, &'static str)> {
         ("pill_gesture", json!({ "gesture": "accord" }), "n’attend un geste"),
         ("close_question", json!({ "id": "absente", "answer": "oui", "reason": "answered" }), ""),
         ("close_question", json!({}), ""),
+        ("desk", json!({ "action": "volume_set", "value": "40" }), ""),
         ("say", json!({ "text": "C’est fait." }), ""),
         ("meeting_reply", json!({ "question": "Quand ?", "answer": "Lundi." }), ""),
         ("conversation_help", json!({ "kind": "nothing" }), ""),

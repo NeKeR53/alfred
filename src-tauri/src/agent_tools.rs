@@ -1195,6 +1195,7 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
         list.push(crate::pill::lessons::tool());
         // Retirer une question répondue ailleurs ou dépassée (AP-158).
         list.push(crate::pill::closing::tool());
+        list.push(crate::desk::definition());
         // Réponse préparée pour une question posée en réunion (AP-13).
         list.push(crate::pill::meeting::tool());
         // Aide trouvée pendant la conversation continue (AP-146).
@@ -1765,6 +1766,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         "ask_user" => crate::pill::ask(state, conversation, args).await,
         "pill_gesture" => crate::pill::lessons::agent_tool(state, conversation, args).await,
         "close_question" => crate::pill::closing::agent_tool(state, conversation, args).await,
+        "desk" => crate::desk::agent_tool(state, args).await,
         "say" => crate::voice::reply::agent_tool(conversation, args),
         "meeting_reply" => crate::pill::meeting::agent_tool(conversation, args),
         "conversation_help" => crate::pill::live::agent_tool(conversation, args),

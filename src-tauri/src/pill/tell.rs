@@ -261,6 +261,14 @@ fn show_from(state: &AppState, conversation: &str, agent: &str, passage: Option<
     id
 }
 
+/// Une carte d’Alfred seul, qui attend d’être fermée : un minuteur qui sonne, la suite d’un geste lent (AP-175).
+pub(crate) fn card(state: &AppState, title: &str, failed: bool) {
+    let report = super::Report { title: Some(title.to_string()), failed, asked_to_see: true, wanted: true, ..super::Report::of(&format!("{AGENT_TARGET}{ALFRED}"), "") };
+    ring(state, &report.conversation, None, Some(&report.stamp.id), title, None, failed, "Alfred", false);
+    super::pill().told(report);
+    super::publish(state, false);
+}
+
 /// Alfred le montre et s’en souvient ; il le dit seulement avec `say`. Rend le contenu annoncé, s’il y en a un.
 pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
     let Told { agent, title, body, say, voice, run, failed, open, bell, show } = told_by;
