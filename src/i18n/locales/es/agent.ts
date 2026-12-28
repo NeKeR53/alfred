@@ -366,7 +366,9 @@ export const agent: typeof reference = {
   },
   watches: {
     cancel: "Cancelar el seguimiento",
-    line: (label: string, deadline: string) => `Seguimiento al terminar ${label} · como muy tarde ${deadline}`,
+    title: (label: string) => `Seguimiento al terminar ${label}`,
+    latest: (deadline: string) => `Como muy tarde ${deadline}`,
+    notCancelled: "Seguimiento no cancelado",
     unread: "Seguimientos no leídos",
     unsent: "Seguimiento automático no enviado",
     lost: (commands: string) =>

@@ -259,6 +259,49 @@ async function openProfile(name: string) {
   return inPanel().findByRole("region", { name });
 }
 
+describe("relances prévues", () => {
+  const watch = (id: string, label: string, minutes: number) => ({
+    id,
+    conversation: "alfred",
+    event: "ci/done",
+    label,
+    deadline: NOW + minutes * 60_000,
+    status: "waiting",
+  });
+  const answerWatches = (watches: () => unknown[]) => {
+    const answer = native.invoke.getMockImplementation()!;
+    native.invoke.mockImplementation(async (name: string, args: Record<string, unknown> = {}) =>
+      name === "agents.watches.list" && args.conversation === "alfred" ? watches() : answer(name, args),
+    );
+  };
+
+  it("une relance se lit à droite seulement, même après les automatisations, et s’annule d’ici", async () => {
+    let left = [watch("w1", "la compilation", 600)];
+    answerWatches(() => left);
+    automations = [1, 2, 3, 4].map((hour) =>
+      automation(`a${hour}`, `Passage ${hour}`, { nextRunAt: inMinutes(hour * 60) }),
+    );
+    render(<Page />);
+    await findConversationTitle("Alfred");
+    await waitFor(() => expect(lines().some((text) => text.includes("Relance à la fin de la compilation"))).toBe(true));
+    // Une seule fois dans la page : ni dans le fil, ni au-dessus de la saisie.
+    expect(screen.getAllByText(/Relance à la fin de/)).toHaveLength(1);
+    fireEvent.click(inPanel().getByRole("button", { name: /Relance à la fin de la compilation/ }));
+    const modal = await screen.findByRole("dialog", { name: "Relance à la fin de la compilation" });
+    expect(modal).toHaveTextContent("Au plus tard");
+    left = [];
+    fireEvent.click(within(modal).getByRole("button", { name: "Annuler la relance" }));
+    await waitFor(() => expect(calls("agents.watches.cancel")).toEqual([{ id: "w1" }]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("une lecture en panne se dit à droite", async () => {
+    refuse("agents.watches.list", "Base occupée");
+    render(<Page />);
+    await waitFor(() => expect(panel()).toHaveTextContent("Suivis non lusBase occupée"));
+  });
+});
+
 describe("suivi d’un agent (AP-108)", () => {
   it("Alfred ne montre que son travail ; ce qu’il a confié se suit chez l’agent, les questions restent (AP-115)", async () => {
     // Même quand rien ne tourne d’autre : la mission ne se dit pas sous la marque d’Alfred.

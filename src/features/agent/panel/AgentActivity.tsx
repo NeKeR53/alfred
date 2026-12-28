@@ -41,6 +41,7 @@ import { stopPassage, told } from "../stopWork";
 import { useAgents } from "../store";
 import { useLoadedImages } from "../transcript/LoadedImage";
 import { latestFiles, latestFilesUntil } from "../transcript/turnFiles";
+import { useWatches, WatchModal } from "../watches";
 import { type ExchangeKind, failed, value } from "./agentPanelData";
 import { automationError, openRuns } from "./automationLine";
 import { exchangeKindLabel, exchangeStatus, exchangeStatusLabel, isOpenMission } from "./exchanges";
@@ -131,6 +132,11 @@ export function AgentActivity() {
   const questions = useWaitingQuestions(agent).filter((asked) => isAlfred || asked.agent === card.id);
   const questionsError = pillViewStore.useStore((state) => (state.data ? undefined : state.error));
 
+  // Relances que cette conversation attend : à droite seulement, jamais au-dessus de la saisie.
+  const { watches, error: watchesError, retry: retryWatches } = useWatches(activeId ?? undefined);
+  const [watchId, setWatchId] = useState<string>();
+  const watch = watches.find(({ id }) => id === watchId);
+
   useRetain(automationsStore);
   const items = automationsStore.useStore(useShallow((state) => automationsOf(card.id, state.data?.automations ?? [])));
   const automationsRead = automationsStore.useStore((state) => Boolean(state.data));
@@ -213,6 +219,12 @@ export function AgentActivity() {
 
   // Ce qui arrive. En pause, une automatisation n’arrive pas : elle est sur la fiche, sauf si elle est à corriger.
   const upcoming: UpcomingRun[] = [
+    ...watches.map(({ id, label, deadline }) => ({
+      id: `watch:${id}`,
+      title: t.agent.watches.title(label),
+      at: deadline,
+      onOpen: () => setWatchId(id),
+    })),
     ...missions
       .filter((line) => exchangeStatus(line) !== "running")
       .map((line) => ({
@@ -241,6 +253,11 @@ export function AgentActivity() {
       }),
   ];
 
+  // Une relance n’est nulle part ailleurs : elle reste montrée, même après plusieurs automatisations.
+  const lastWatch = Math.max(0, ...watches.map(({ deadline }) => deadline));
+  const upToWatch = upcoming.filter(({ at }) => at !== undefined && Number(at) <= lastWatch).length;
+  const maxUpcoming = Math.max(isAlfred ? SHOWN_UPCOMING_OF_ALFRED : SHOWN_UPCOMING, upToWatch);
+
   const missionsError = failed(data?.exchanges) ?? (data ? undefined : error);
   const unread = [
     ...(missionsError ? [{ title: p.notRead.work, reason: missionsError, onRetry: retry }] : []),
@@ -253,6 +270,7 @@ export function AgentActivity() {
           },
         ]
       : []),
+    ...(watchesError ? [{ title: t.agent.watches.unread, reason: watchesError, onRetry: retryWatches }] : []),
     ...(questionsError
       ? [{ title: p.notRead.questions, reason: questionsError, onRetry: () => void pillViewStore.refresh() }]
       : []),
@@ -287,12 +305,13 @@ export function AgentActivity() {
         finished={rows.finished}
         failed={rows.failed}
         upcoming={upcoming}
-        maxUpcoming={isAlfred ? SHOWN_UPCOMING_OF_ALFRED : SHOWN_UPCOMING}
+        maxUpcoming={maxUpcoming}
         onSeeAllUpcoming={() => openActivity({ tab: "track" })}
         files={files}
         {...(notice ? { notice } : {})}
       />
       {modal}
+      {watch ? <WatchModal watch={watch} onClose={() => setWatchId(undefined)} /> : null}
     </>
   );
 }

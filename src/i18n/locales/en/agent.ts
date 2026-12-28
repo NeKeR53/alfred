@@ -363,7 +363,9 @@ export const agent: typeof reference = {
   },
   watches: {
     cancel: "Cancel the follow-up",
-    line: (label: string, deadline: string) => `Follow-up when ${label} ends · at the latest ${deadline}`,
+    title: (label: string) => `Follow-up when ${label} ends`,
+    latest: (deadline: string) => `At the latest ${deadline}`,
+    notCancelled: "Follow-up not cancelled",
     unread: "Follow-ups not read",
     unsent: "Automatic follow-up not sent",
     lost: (commands: string) =>

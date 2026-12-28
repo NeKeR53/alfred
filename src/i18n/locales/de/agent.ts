@@ -368,7 +368,9 @@ export const agent: typeof reference = {
   },
   watches: {
     cancel: "Nachfassen abbrechen",
-    line: (label: string, deadline: string) => `Nachfassen am Ende von ${label} · spätestens ${deadline}`,
+    title: (label: string) => `Nachfassen am Ende von ${label}`,
+    latest: (deadline: string) => `Spätestens ${deadline}`,
+    notCancelled: "Nachfassen nicht abgebrochen",
     unread: "Nachfassen nicht gelesen",
     unsent: "Automatisches Nachfassen nicht gesendet",
     lost: (commands: string) =>

@@ -603,7 +603,7 @@ describe("collages et presse-papiers", () => {
 });
 
 describe("relances prévues", () => {
-  it("chaque relance est un encart au-dessus de la saisie, qu’on peut annuler", async () => {
+  it("rien au-dessus de la saisie : une relance se lit dans le panneau de droite", async () => {
     const base = native.invoke.getMockImplementation();
     native.invoke.mockImplementation(async (command: string, args: Record<string, unknown> = {}) => {
       if (command === "agents.watches.list")
@@ -611,8 +611,8 @@ describe("relances prévues", () => {
       return base?.(command, args);
     });
     render(<Footer id="a" />);
-    expect(await screen.findByText(/^Relance à la fin de la compilation · au plus tard /)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Annuler la relance" }));
-    expect(native.invoke).toHaveBeenCalledWith("agents.watches.cancel", { id: "w1" });
+    await act(async () => undefined);
+    expect(screen.queryByText(/Relance/)).toBeNull();
+    expect(native.invoke).not.toHaveBeenCalledWith("agents.watches.list", expect.anything());
   });
 });
