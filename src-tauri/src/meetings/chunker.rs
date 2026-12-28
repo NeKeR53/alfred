@@ -204,8 +204,72 @@ pub fn is_hallucination(text: &str) -> bool {
     trimmed.is_empty() || KNOWN.iter().any(|known| lower.contains(known))
 }
 
+/// Sous cette probabilité moyenne des mots, un passage d’un ou deux mots n’est pas de la parole. Mesuré avec Parakeet
+/// sur les enregistrements d’AP-173 : les sons, les babillages et les mots inventés sont à 0,91 et moins ; aucune vraie phrase
+/// d’un ou deux mots n’y est descendue.
+const UNSURE: f32 = 0.92;
+/// Une réponse ou un ordre court connu de la langue réglée (« oui », « stop », « suivant ») reste à partir d’ici : perdre
+/// un « oui » coûte plus qu’un bruit gardé.
+const UNSURE_KNOWN: f32 = 0.60;
+
+/// Les réponses et les ordres d’un ou deux mots, par langue. « No » est une réponse en anglais, un bruit en français.
+const SHORT_ANSWERS: [(&str, &[&str]); 5] = [
+    ("fr", &["oui", "non", "ouais", "stop", "pause", "suivant", "suivante", "précédent", "précédente", "continue", "reprends", "attends", "annule", "ferme", "arrête", "merci", "vas-y", "vas y", "d'accord", "encore", "bien sûr", "la suite", "au début", "plus fort", "moins fort"]),
+    ("en", &["yes", "no", "yeah", "yep", "nope", "stop", "pause", "next", "previous", "continue", "resume", "wait", "cancel", "close", "thanks", "go on", "go ahead", "again", "louder", "quieter"]),
+    ("de", &["ja", "nein", "doch", "stopp", "stop", "pause", "weiter", "zurück", "warte", "abbrechen", "schließen", "danke", "nochmal", "lauter", "leiser"]),
+    ("es", &["sí", "no", "para", "pausa", "siguiente", "anterior", "sigue", "continúa", "espera", "cancela", "cierra", "gracias", "vale", "otra vez", "más alto", "más bajo"]),
+    ("it", &["sì", "no", "ferma", "stop", "pausa", "avanti", "successiva", "indietro", "continua", "aspetta", "annulla", "chiudi", "grazie", "va bene", "ancora", "più forte", "più piano"]),
+];
+
+fn is_short_answer(text: &str, language: &str) -> bool {
+    let said = text.to_lowercase().replace('’', "'");
+    let said = said.trim_matches(|c: char| !c.is_alphanumeric());
+    SHORT_ANSWERS.iter().any(|(known, answers)| *known == language && answers.contains(&said))
+}
+
+/// Ce que le modèle a écrit sur un son qui n’est pas de la parole (AP-173) : un autre alphabet que la langue réglée, ou
+/// un ou deux mots dont il n’est pas sûr. Un appel à Alfred reste toujours. `sure` : la probabilité moyenne des mots,
+/// quand le modèle la donne.
+pub fn is_noise(text: &str, language: &str, sure: Option<f32>) -> bool {
+    if crate::learned::adresse::calls_alfred(text) != crate::learned::adresse::Call::No {
+        return false;
+    }
+    let latin = ["fr", "en", "de", "es", "it", "pt", "nl"].contains(&language);
+    let letters = || text.chars().filter(|c| c.is_alphabetic());
+    let foreign = latin && letters().filter(|c| u32::from(*c) >= 0x370).count() * 2 > letters().count();
+    let floor = if is_short_answer(text, language) { UNSURE_KNOWN } else { UNSURE };
+    foreign || (text.split_whitespace().count() <= 2 && sure.is_some_and(|sure| sure < floor))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sounds_are_not_speech_but_short_real_answers_are() {
+        use super::is_noise;
+        for (text, sure) in [("Yep", 0.90), ("No", 0.84), ("Na, na.", 0.91), ("Ho", 0.78), ("Yeah", 0.90), ("Hey.", 0.88), ("Oui", 0.40)] {
+            assert!(is_noise(text, "fr", Some(sure)), "{text}");
+        }
+        assert!(is_noise("Завтра будет дождь", "fr", None), "un autre alphabet");
+        for (text, language, sure) in [
+            ("Oui.", "fr", Some(0.98)),
+            ("Oui.", "fr", Some(0.70)),
+            ("Non !", "fr", Some(0.80)),
+            ("D’accord.", "fr", Some(0.75)),
+            ("Vas-y", "fr", Some(0.75)),
+            ("Suivante.", "fr", Some(0.70)),
+            ("No.", "en", Some(0.80)),
+            ("Sí.", "es", Some(0.80)),
+            ("Yep", "en", None),
+            ("Bon, on y va.", "fr", Some(0.85)),
+            ("Could argue that.", "fr", Some(0.94)),
+            ("Alfred ?", "fr", Some(0.70)),
+            ("Где ключи?", "ru", Some(0.95)),
+            ("Где ключи?", "auto", Some(0.95)),
+        ] {
+            assert!(!is_noise(text, language, sure), "{text}");
+        }
+    }
+
     use super::*;
 
     fn tone(seconds: f32) -> Vec<f32> {

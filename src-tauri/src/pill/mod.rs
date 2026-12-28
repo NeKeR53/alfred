@@ -389,6 +389,10 @@ pub struct Pill {
     /// La dernière phrase dite à voix haute (« répète »).
     pub(crate) last_said: Option<String>,
     voices: Vec<crate::voice::LibraryVoice>,
+    /// Les derniers mots se sont faits tout de suite (AP-174).
+    acted: bool,
+    /// Ce que Laya a lu pour son dernier geste (« non, pas ça »).
+    acted_read: Option<String>,
     /// L’action que Laya a lue dans les mots qui arrivent, et, sinon, ce qu’elle a lu (AP-174).
     decided: Option<(String, orders::Order)>,
     unseen: Option<String>,
@@ -4062,7 +4066,16 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
                 publish(state, false);
             } else {
                 orders::learn_voices(state);
-                let order = pill().typed_order(&typed, crate::voice::reply::speaking());
+                let mut order = pill().typed_order(&typed, crate::voice::reply::speaking());
+                // Après les règles, la même couche de décision qu’à la voix (AP-174).
+                if order.is_none() && typed.agent == crate::agent_roster::ALFRED {
+                    order = orders::decide(state, &typed.text).await;
+                    if order.is_some() {
+                        let mut pill = pill();
+                        pill.decided = None;
+                        pill.done_in_thread(&typed.conversation);
+                    }
+                }
                 if let Some(order) = order {
                     orders::make(state, &order).await;
                 }

@@ -648,13 +648,15 @@ Règles :
   (`meetings.delete`).
 - Fin : « merci Alfred » ou « Alfred, arrête » dit seul (cinq langues), le raccourci ou « Terminer ». « Merci »,
   « stop », « c’est bon » ne finissent rien. Échap reste à l’application active.
-- Décision `conversation/adresse` : `demande`, `aide`, `rien`. Une demande de l’utilisateur avec « Alfred », ou dans les
-  20 s après une réponse, part comme une dictée. Sans le nom, ou d’une autre personne : Oui / Non. Une aide possible :
-  une recherche à la fois (`alfred conversation_help`), rien vers l’extérieur sans Oui.
-- Sans modèle sûr (absent, froid, lent, en panne) : seul « Alfred, … » en tête, dit par l’utilisateur, part.
+- Décision `conversation/adresse` : `demande`, `aide`, `rien`. L’utilisateur qui l’appelle en tête, ou lui pose une
+  question en le tutoyant (« … tu as reçu, Alfred, mon message ? »), a toujours sa réponse (AP-173). Une demande avec « Alfred »,
+  ou dans les 20 s après une réponse, part comme une dictée. Sans le nom, ou d’une autre personne : Oui / Non. Une aide
+  possible : une recherche à la fois (`alfred conversation_help`), rien vers l’extérieur sans Oui.
+- Sans modèle sûr (absent, froid, lent, en panne) : les deux premiers cas partent. Nommé ailleurs, Oui / Non.
 - Qui parle : en visio, le micro est l’utilisateur et le son du système les autres. Dans une pièce, chaque phrase de plus
   d’une seconde se compare à la voix gardée au nom de la session (ou « moi »).
-- Seul, Alfred répond à voix haute. À plusieurs, tout se montre.
+- Seul, Alfred répond à voix haute. À plusieurs, tout se montre. Une personne en plus est une voix entendue dans deux
+  vraies phrases (3 mots au moins) qui ne ressemble pas à la voix gardée (AP-173).
 - Apprentissage : un Oui / Non, ou « je ne te parlais pas » juste après. Seulement les phrases de l’utilisateur.
 - Une carte seulement pour un choix. Elle montre qui a dit la phrase et la phrase, puis la question : « Je m’en
   occupe ? » (Oui / Non), « Je le fais ? » (Accepter / Ignorer, autre personne), ou la question d’Alfred (aide).
@@ -4814,6 +4816,31 @@ Demande (2026-12-28) : tout ce que l’utilisateur peut faire à l’écran, Alf
 - **Corpus** (`pill/orders_corpus.json`) : ordres et pièges, joués dans huit états de l’écran, zéro faux déclenchement
   exigé, un ordre sur quatre mis de côté.
 
+### AP-174. Laya, la couche de décision entre la voix et les agents
+
+Demande (2026-12-28) : l’IA de décision choisit les actions ; il ne veut pas avoir à dire des mots clés.
+
+- Ordre : les règles écrites (`pill/orders.rs`), puis Laya (`learned/actions.rs`, décision `pastille/action`), puis
+  l’agent. La voix, la conversation continue et la saisie au fil d’Alfred passent par là. Devant une question qui
+  attend, seuls les gestes d’accord lisent.
+- 50 actions : l’écran et le récit, la voix, la conversation, l’écoute, les commandes de l’ordinateur (`desk/`),
+  « annule », « qu’est-ce qui tourne ? », « arrête ce travail », les Réglages. Laya reçoit la phrase et la situation
+  (présentation, écran, écoute, discussion). Le code lit le numéro, la durée, le niveau, l’application, la voix.
+  Ce qui manque, ou une page, une conversation, une automatisation à ouvrir : l’agent.
+- « Suivante » et « pause » seuls visent l’écran ; la musique doit être nommée. « Coupe le son » : l’ordinateur ;
+  « tais-toi » : Alfred.
+- Ajouter une action : une ligne dans `ACTIONS`, son ordre dans `of_action`, au moins 40 formes françaises et 12 par
+  autre langue dans `learned/actions_depart/`, des cas au corpus. Puis refaire la tête (`laya_learns_the_actions`).
+- La tête (`actions_tete.json`) et les phrases sont embarquées : une installation neuve les a, sur Mac et Windows.
+  Elles ne contiennent rien de personnel (`the_embedded_phrases_hold_nothing_personal`). Ce que Laya apprend de
+  chacun (corrections, « non, pas ça », gestes faits par l’agent) reste dans `.alfred/decisions/` de son espace,
+  fermé à git.
+- Cette décision ne se réapprend pas sur le poste (un quart d’heure de calcul) : une correction se retient pour les
+  mêmes mots, sur tout écran. Elle ne se généralise pas à d’autres mots.
+- Examen à part : `laya_passes_the_exam` lit `ACTIONS_EXAM`.
+- Pas fait : ouvrir par son nom une page, une conversation ou une automatisation, « note que », la vitesse de la
+  voix, « lis-moi ça », « agrandis » : l’agent le fait.
+
 ### AP-172. Faire ce que l’utilisateur fait dans l’application
 
 Demande (2026-12-28) : « En fait, tout ce que moi je peux faire aussi, je veux qu’il puisse le faire. » La pastille est à AP-171.
@@ -4868,3 +4895,43 @@ Windows. Ce lot écrit ce que les ordres font (`src-tauri/src/desk/`) ; la couch
 | Prochain rendez-vous | Calendrier (et le droit `calendars` de l’application) | EventKit, lecture seule | `Appointments` ; une application hors Store peut se le voir refuser, la phrase le dit |
 
 Ni Accessibilité ni Automatisation. Une capture rangée sur le Bureau peut faire demander l’accès à ce dossier.
+
+### AP-173. Une personne reste une personne, et chaque « Alfred… » reçoit une réponse
+
+Demande (2026-12-28) : seul à parler, avec des bruits autour, il était compté comme plusieurs personnes, et des phrases avec « Alfred » restaient
+sans réponse. Complète AP-146, AP-149 et AP-167. Code commun au Mac et à Windows. Aucun modèle ajouté, aucun seuil de Laya changé.
+
+- **Sans parole, rien** (`meetings/chunker.rs`, `is_noise`) : un passage d’une autre écriture que la langue réglée (langues
+  latines), ou de 1 à 2 mots transcrits sans certitude (moyenne des mots sous 0,92, Parakeet seul), disparaît. Jamais une
+  phrase avec « Alfred ». Une réponse ou un ordre court connu de la langue réglée (« oui », « stop », « suivant »)
+  reste à partir de 0,60 : perdre un « oui » coûte plus qu’un bruit gardé.
+- **Participant** (`meetings/people.rs`) : une voix nommée, ou au moins 5 mots transcrits et une empreinte. Les autres ne
+  sont pas comptées. Leurs paroles vont à la personne la plus proche (0,30 au moins), ou à la seule personne.
+- **Une voix découpée en deux** : un passage qui ressemble à une personne nommée (0,30 au moins, et plus qu’à sa propre
+  voix) lui revient.
+- **Seul** : la voix d’Alfred ne compte jamais. Une autre voix compte après deux vraies phrases. Seul, une phrase qui
+  ressemble à 0,30 au moins à la voix gardée est la sienne.
+- **Chaque demande a une suite** (`pill/live.rs`) : une file. Une demande derrière une autre le dit ; après 20 s, « C’est
+  plus long que prévu » ; finie sans réponse parlée, en échec ou après 10 minutes, Alfred le dit en une phrase.
+
+Mesures (copies de 8 enregistrements, modèles locaux, puis rejeu sans micro ni agent) :
+
+| Cas (218 s, une personne et des sons autour) | Avant | Après |
+| --- | --- | --- |
+| Personnes, hors Alfred | 3 | 1 |
+| Durée attribuée à des personnes qui n’existent pas | 87,9 s | 0 s |
+| Passages sans parole gardés | 13 | 2 (vides à la retranscription, donc sans certitude à lire) |
+| Demandes avec « Alfred » parties sans clic | 1 sur 3 | 3 sur 3 |
+| Cartes Oui / Non | 6 | 3 au rejeu |
+| Vraies phrases perdues | — | 0 |
+
+Sur les 7 autres enregistrements : aucune phrase retirée, mêmes personnes, sauf une voix sans aucun passage écartée (3 → 2).
+
+Seuils : vraie parole de 0,97 à 1,00 de certitude, sons sans parole de 0,78 à 0,91 (une seule vraie phrase sous 0,93, de 3
+mots) ; sa voix à 0,34 et plus de la voix gardée dans le cas, sons sans parole à 0,29 et moins.
+
+Limites : les vraies réponses courtes sont rares dans ces données. Avec Whisper ou un service distant, seul le filtre
+d’écriture s’applique. Les réponses parlées soldent les demandes dans l’ordre. La voix gardée se
+reconnaît au nom affiché du compte, prénom seul ou nom complet dans n’importe quel ordre : `id -F` sur Mac ; sous Windows
+l’annuaire (`GetUserNameExW`), puis le compte local (`NetUserGetInfo`), puis `USERNAME`. Non vérifié : vrai micro, vraie application, Windows, une vraie réunion à
+plusieurs dans une pièce. Banc : `meetings/diarize/banc.rs`, `meetings/banc.rs`, `banc_de_la_conversation`.

@@ -13,6 +13,9 @@
 use serde::{Deserialize, Serialize};
 
 pub const PCA_AXES: usize = 128;
+/// Au-delà, les axes se calculent sur autant d’exemples répartis : la matrice de Gram de milliers de lignes prendrait
+/// des heures. La logistique et les voisins gardent tous les exemples.
+const PCA_ROWS: usize = 1_200;
 const L2: f32 = 1e-2;
 const ITERATIONS: usize = 400;
 const STEP: f32 = 1.0;
@@ -146,30 +149,44 @@ impl Head {
         let c: Vec<f32> = c.iter().map(|v| (*v / n as f64) as f32).collect();
         let zc: Vec<Vec<f64>> = z.iter().map(|row| row.iter().zip(&c).map(|(v, m)| f64::from(v - m)).collect()).collect();
         // ACP par la matrice de Gram : Zc Zcᵀ = U Λ Uᵀ ; projection Zp = U √Λ ; axes P = Zcᵀ U / √Λ.
-        let mut gram = vec![vec![0f64; n]; n];
-        for i in 0..n {
+        let rows = n.min(PCA_ROWS);
+        let sample: Vec<&Vec<f64>> = (0..rows).map(|row| &zc[row * n / rows]).collect();
+        let mut gram = vec![vec![0f64; rows]; rows];
+        for i in 0..rows {
             for j in 0..=i {
-                let dot: f64 = zc[i].iter().zip(&zc[j]).map(|(a, b)| a * b).sum();
+                let dot: f64 = sample[i].iter().zip(sample[j]).map(|(a, b)| a * b).sum();
                 gram[i][j] = dot;
                 gram[j][i] = dot;
             }
         }
         let (values, vectors) = symmetric_eigen(gram);
-        let axes = PCA_AXES.min((n.min(width) - 1).max(2)).min(n);
+        let axes = PCA_AXES.min((rows.min(width) - 1).max(2)).min(rows);
         let top = values.iter().copied().fold(0.0f64, f64::max).max(1e-300);
         let mut zp = vec![0f32; n * axes];
         let mut p = vec![0f32; width * axes];
         for axis in 0..axes {
             let lambda = values[axis].max(0.0);
             let sigma = lambda.sqrt();
-            for i in 0..n {
-                zp[i * axes + axis] = (sigma * vectors[i][axis]) as f32;
+            if rows == n {
+                for i in 0..n {
+                    zp[i * axes + axis] = (sigma * vectors[i][axis]) as f32;
+                }
             }
             // Un axe sans variance ne porte rien : sa colonne reste nulle (sa logistique aussi).
             if lambda > top * 1e-12 {
                 for (dim, out) in (0..width).map(|dim| (dim, dim * axes + axis)) {
-                    let projected: f64 = (0..n).map(|i| zc[i][dim] * vectors[i][axis]).sum::<f64>() / sigma;
+                    let projected: f64 = (0..rows).map(|i| sample[i][dim] * vectors[i][axis]).sum::<f64>() / sigma;
                     p[out] = projected as f32;
+                }
+            }
+        }
+        // Échantillon : chaque exemple se projette sur les axes.
+        if rows < n {
+            for (row, out) in zc.iter().zip(zp.chunks_exact_mut(axes)) {
+                for (value, weights) in row.iter().zip(p.chunks_exact(axes)) {
+                    for (o, weight) in out.iter_mut().zip(weights) {
+                        *o += (*value as f32) * weight;
+                    }
                 }
             }
         }

@@ -41,56 +41,56 @@ const ALL: &[&str] = &[NOTHING, WAITING, VIEW, TELLING, PAUSED, DONE, LISTENING,
 /// ordre dans `of_action`, ses phrases dans `actions_depart/`, ses cas au corpus. Le modèle lit l’identifiant seul : la
 /// question reste courte avec cinquante actions.
 pub const ACTIONS: &[(&str, &str, f64, &[&str])] = &[
-    ("open", "Ouvrir", 0.6, &[WAITING, NOTHING]),
-    ("start", "Lancer", 0.6, &[WAITING, PAUSED]),
-    ("pause", "Pause", 0.6, &[TELLING]),
-    ("resume", "Continuer", 0.6, &[PAUSED]),
-    ("replay", "Redire", 0.6, TOLD),
-    ("restart", "Recommencer", 0.6, TOLD),
-    ("play", "Diapo", 0.6, SHOWN),
-    ("next", "Suivante", 0.6, SHOWN),
-    ("previous", "Précédente", 0.6, SHOWN),
-    ("close", "Fermer", 0.6, SHOWN),
-    ("reopen", "Rouvrir", 0.6, &[NOTHING]),
-    ("voice", "Voix", 0.6, TOLD),
-    ("live_start", "Discussion", 0.8, &[NOTHING, VIEW]),
-    ("live_stop", "Fin de discussion", 0.8, &[LIVE]),
-    ("listen_start", "Écouter", 0.8, &[NOTHING, VIEW]),
-    ("listen_stop", "Fin d’écoute", 0.8, &[LISTENING]),
-    ("stack", "Notifications", 0.6, ANY),
-    ("close_all", "Tout fermer", 0.6, &[VIEW, NOTHING]),
-    ("hush", "Se taire", 0.6, ANY),
-    ("meeting_show", "Réunion en grand", 0.7, &[LISTENING]),
-    ("open_app", "Application Alfred", 0.7, ANY),
-    ("undo", "Annuler", 0.7, ANY),
-    ("running", "Travaux en cours", 0.6, ALL),
-    ("stop_work", "Arrêter le travail", 0.8, ALL),
-    ("settings", "Réglages", 0.7, ANY),
-    ("volume_up", "Plus fort", 0.6, ALL),
-    ("volume_down", "Moins fort", 0.6, ALL),
-    ("volume_set", "Volume", 0.6, ALL),
-    ("mute", "Couper le son", 0.7, ALL),
-    ("unmute", "Remettre le son", 0.6, ALL),
-    ("timer", "Minuteur", 0.6, ALL),
-    ("reminder", "Rappel", 0.7, ALL),
-    ("alarms", "Minuteurs en cours", 0.6, ALL),
-    ("cancel", "Annuler un minuteur", 0.7, ALL),
-    ("music_pause", "Musique en pause", 0.6, ALL),
-    ("music_resume", "Musique", 0.6, ALL),
-    ("music_next", "Morceau suivant", 0.6, ALL),
-    ("music_previous", "Morceau précédent", 0.6, ALL),
-    ("app_open", "Ouvrir une application", 0.7, ALL),
-    ("lock", "Verrouiller", 0.8, ALL),
-    ("brightness_up", "Plus lumineux", 0.6, ALL),
-    ("brightness_down", "Moins lumineux", 0.6, ALL),
-    ("brightness_set", "Luminosité", 0.6, ALL),
-    ("capture", "Capture d’écran", 0.7, ALL),
-    ("time", "Heure", 0.6, ALL),
-    ("date", "Date", 0.6, ALL),
-    ("battery", "Batterie", 0.6, ALL),
-    ("next_event", "Prochain rendez-vous", 0.6, ALL),
-    ("silence", "Silence", 0.7, ALL),
-    ("silence_end", "Fin du silence", 0.7, ALL),
+    ("open", "Ouvrir", 0.7, &[WAITING, NOTHING]),
+    ("start", "Lancer", 0.7, &[WAITING, PAUSED]),
+    ("pause", "Pause", 0.7, &[TELLING]),
+    ("resume", "Continuer", 0.7, &[PAUSED]),
+    ("replay", "Redire", 0.7, TOLD),
+    ("restart", "Recommencer", 0.7, TOLD),
+    ("play", "Diapo", 0.7, SHOWN),
+    ("next", "Suivante", 0.7, SHOWN),
+    ("previous", "Précédente", 0.7, SHOWN),
+    ("close", "Fermer", 0.7, SHOWN),
+    ("reopen", "Rouvrir", 0.7, &[NOTHING]),
+    ("voice", "Voix", 0.7, TOLD),
+    ("live_start", "Discussion", 0.9, &[NOTHING, VIEW]),
+    ("live_stop", "Fin de discussion", 0.9, &[LIVE]),
+    ("listen_start", "Écouter", 0.9, &[NOTHING, VIEW]),
+    ("listen_stop", "Fin d’écoute", 0.9, &[LISTENING]),
+    ("stack", "Notifications", 0.7, ANY),
+    ("close_all", "Tout fermer", 0.7, &[VIEW, NOTHING]),
+    ("hush", "Se taire", 0.7, ANY),
+    ("meeting_show", "Réunion en grand", 0.8, &[LISTENING]),
+    ("open_app", "Application Alfred", 0.8, ANY),
+    ("undo", "Annuler", 0.8, ANY),
+    ("running", "Travaux en cours", 0.7, ALL),
+    ("stop_work", "Arrêter le travail", 0.9, ALL),
+    ("settings", "Réglages", 0.8, ANY),
+    ("volume_up", "Plus fort", 0.7, ALL),
+    ("volume_down", "Moins fort", 0.7, ALL),
+    ("volume_set", "Volume", 0.7, ALL),
+    ("mute", "Couper le son", 0.8, ALL),
+    ("unmute", "Remettre le son", 0.7, ALL),
+    ("timer", "Minuteur", 0.7, ALL),
+    ("reminder", "Rappel", 0.8, ALL),
+    ("alarms", "Minuteurs en cours", 0.7, ALL),
+    ("cancel", "Annuler un minuteur", 0.8, ALL),
+    ("music_pause", "Musique en pause", 0.7, ALL),
+    ("music_resume", "Musique", 0.7, ALL),
+    ("music_next", "Morceau suivant", 0.7, ALL),
+    ("music_previous", "Morceau précédent", 0.7, ALL),
+    ("app_open", "Ouvrir une application", 0.8, ALL),
+    ("lock", "Verrouiller", 0.9, ALL),
+    ("brightness_up", "Plus lumineux", 0.7, ALL),
+    ("brightness_down", "Moins lumineux", 0.7, ALL),
+    ("brightness_set", "Luminosité", 0.7, ALL),
+    ("capture", "Capture d’écran", 0.8, ALL),
+    ("time", "Heure", 0.7, ALL),
+    ("date", "Date", 0.7, ALL),
+    ("battery", "Batterie", 0.7, ALL),
+    ("next_event", "Prochain rendez-vous", 0.7, ALL),
+    ("silence", "Silence", 0.8, ALL),
+    ("silence_end", "Fin du silence", 0.8, ALL),
     (AGENT, "Agent", 1.0, ALL),
 ];
 
@@ -144,7 +144,7 @@ pub(crate) fn desk_phrases() -> &'static [(&'static str, String, String)] {
             let Some((id, ..)) = ACTIONS.iter().find(|(id, ..)| *id == action) else { continue };
             for (language, list) in languages.as_object().into_iter().flatten().filter_map(|(language, list)| Some((language, list.as_array()?))) {
                 let mut kept: BTreeMap<String, &str> = BTreeMap::new();
-                for said in list.iter().filter(|entry| entry["cote"] != true).filter_map(|entry| entry["text"].as_str()) {
+                for said in list.iter().filter(|entry| entry["cote"] != true).filter_map(|entry| entry["text"].as_str()).filter(|said| !id.starts_with("music_") || crate::pill::orders::names_music(said)) {
                     let shortest = kept.entry(crate::pill::orders::bare(said)).or_insert(said);
                     if said.len() < shortest.len() {
                         *shortest = said;
@@ -199,6 +199,10 @@ fn polite(language: &str, at: usize, said: &str) -> String {
     format!("{before}{said}{after}")
 }
 
+/// Les demandes pour l’agent sont douze fois moins nombreuses que les autres réunies : chacune pèse plus, pour qu’au
+/// doute rien ne parte.
+const AGENT_WEIGHT: f32 = 8.0;
+
 /// Les phrases de départ, chacune dans une situation où elle se dit.
 pub fn starts() -> Vec<Example> {
     ACTIONS
@@ -210,7 +214,7 @@ pub fn starts() -> Vec<Example> {
                 text: read_text(&said, situations[at % situations.len()]),
                 label: id.to_string(),
                 source: Source::Depart,
-                weight: Source::Depart.weight(),
+                weight: Source::Depart.weight() * if *id == AGENT { AGENT_WEIGHT } else { 1.0 },
                 at: 0,
             })
         })
@@ -230,6 +234,9 @@ pub fn confident(id: &str, confidence: f64) -> Option<&'static str> {
 /// L’action que Laya lit dans `text` (avec sa situation), si elle est sûre. N’attend jamais plus de [`super::WAIT`] :
 /// modèle absent, froid, lent ou en panne, l’agent lit.
 pub async fn read(state: &Arc<AppState>, text: &str) -> Option<&'static str> {
+    if let Some(label) = crate::blocking::run(|| remembered(state, text)) {
+        return confident(&label, 1.0);
+    }
     match super::decide_soon(state, ID, text).await {
         Waited::Decided(decided) => {
             log::info!("Action à la voix : « {} » à {:.0} % en {} ms", decided.choice, decided.confidence * 100.0, decided.ms);
@@ -241,6 +248,16 @@ pub async fn read(state: &Arc<AppState>, text: &str) -> Option<&'static str> {
         }
         Waited::Missing | Waited::Cold(_) | Waited::Slow(_) => None,
     }
+}
+
+/// Ce qu’une correction, ou un geste fait par l’agent, a dit de ces mêmes mots sur son poste, quel que soit l’écran.
+fn remembered(state: &AppState, text: &str) -> Option<String> {
+    let words = |text: &str| store::normal(text.lines().next().unwrap_or_default());
+    let said = words(text);
+    let examples = super::store(state, ID).ok()?.examples().ok()?;
+    let mine: Vec<_> = examples.into_iter().filter(|example| words(&example.text) == said).collect();
+    // Le dernier l’emporte, une correction d’abord.
+    mine.iter().rev().find(|example| example.source == Source::Correction).or(mine.last()).map(|example| example.label.clone())
 }
 
 /// Assez court pour une action.

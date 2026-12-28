@@ -65,9 +65,14 @@ impl Pill {
         if !(shown || read.named) || !self.applies(&read.order, speaking) {
             return None;
         }
-        let done = "Alfred a déjà fait à l’écran le geste que demande ce message. Ne le refais pas : une phrase courte au plus.";
-        self.note(&typed.conversation, json!({ "title": "Geste déjà fait", "text": done }));
+        self.done_in_thread(&typed.conversation);
         Some(read.order)
+    }
+
+    /// Alfred lit avec le message que son geste est déjà fait.
+    pub(super) fn done_in_thread(&mut self, conversation: &str) {
+        let done = "Alfred a déjà fait à l’écran le geste que demande ce message. Ne le refais pas : une phrase courte au plus.";
+        self.note(conversation, json!({ "title": "Geste déjà fait", "text": done }));
     }
 
     /// Ce que ces mots, écrits à `agent`, font des questions qui attendent. `mine` : celles qu’il a posées. `since` : une

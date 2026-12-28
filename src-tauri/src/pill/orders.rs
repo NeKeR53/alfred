@@ -102,7 +102,7 @@ const MAX_WORDS: usize = 8;
 const POLITE: &[&str] = &[
     "est ce que tu peux", "s il te plait", "s il vous plait", "tu veux bien", "vous pouvez", "tu peux", "vas y", "allez y", "du coup", "can you",
     "por favor", "per favore", "please", "thanks", "thank you", "merci", "bitte", "danke", "gracias", "grazie", "stp", "svp", "alfred", "allez",
-    "okay", "ok", "alors", "donc", "maintenant", "bon", "now", "go fais le", "fais le", "fais ca", "let s",
+    "okay", "ok", "juste", "alors", "donc", "maintenant", "bon", "now", "go fais le", "fais le", "fais ca", "let s",
 ];
 
 /// Tours de plusieurs mots, lus comme un seul.
@@ -216,7 +216,7 @@ const WORDS: &[(Word, &str)] = &[
     (Word::Resume, "reprends reprend repren reprendre reprenez continue continuer continuez continua poursuis poursuivre enchaine resume riprendi sigue fortsetzen machweiter"),
     (Word::Restart, "recommence recommencer recommencez restart depuis"),
     (Word::Again, "redis redit redire repete repeter"),
-    (Word::Start, "lance lancer lancez demarre demarrer relance relancer commence commencer start starte inicia inicia avvia"),
+    (Word::Start, "joue jouer lance lancer lancez demarre demarrer relance relancer commence commencer start starte inicia inicia avvia"),
     (Word::Record, "enregistre enregistrer record"),
     (Word::Put, "mets mettre met mettez fais faire fait pon metti mach"),
     (Word::Listen, "ecoute ecouter enregistrement listen listening recording escucha escuchar ascolta ascoltare hor zuzuhoren"),
@@ -350,7 +350,14 @@ fn said_twice(text: &str, voices: &[LibraryVoice]) -> Option<Read> {
     if clauses.len() < 2 || text.contains(['?', '？', '¿']) {
         return None;
     }
-    let reads = clauses.iter().map(|clause| read_one(clause, voices)).collect::<Option<Vec<_>>>()?;
+    let mut reads = clauses.iter().map(|clause| read_one(clause, voices)).collect::<Option<Vec<_>>>()?;
+    // « Stop, reviens au début » : le dernier état voulu l’emporte sur l’arrêt demandé d’abord.
+    let goes_on = |read: &Read| matches!(read.order, Order::First | Order::Replay | Order::Page(_));
+    if let Some(at) = reads.iter().position(goes_on) {
+        let later = reads.split_off(at);
+        reads.retain(|read| !matches!(read.order, Order::Stop | Order::Pause));
+        reads.extend(later);
+    }
     let (first, named) = (reads[0].order.clone(), reads.iter().any(|read| read.named));
     if reads.iter().all(|read| read.order == first) {
         return Some(Read { order: first, named });
@@ -841,6 +848,7 @@ impl Pill {
             if matches!(self.phase, Phase::Listening | Phase::Typing { .. }) {
                 self.phase = Phase::Closed;
             }
+            self.acted = true;
             return Some(self.apply(&order));
         }
         if let Some(read) = read(text, &self.voices) {
@@ -849,6 +857,7 @@ impl Pill {
                 if matches!(self.phase, Phase::Listening | Phase::Typing { .. }) {
                     self.phase = Phase::Closed;
                 }
+                self.acted = true;
                 self.apply(&read.order)
             });
         }
@@ -927,10 +936,15 @@ pub(crate) fn of_action(action: &str, said: &str, voices: &[LibraryVoice]) -> Op
     })
 }
 
+/// La musique est-elle nommée ? « Pause », « suivante » seuls visent l’écran.
+pub(crate) fn names_music(said: &str) -> bool {
+    const MUSIC: &str = "musique chanson chansons morceau morceaux piste titre playlist album zik spotify podcast radio disque lecture son music song songs track tracks playback musik lied titel wiedergabe musica cancion tema pista reproduccion canzone brano pezzo riproduzione";
+    consent::plain(said).iter().any(|word| MUSIC.split(' ').any(|known| known == word))
+}
+
 /// La commande de l’ordinateur d’une action. La musique doit être nommée (« suivante » seul vise l’écran) ; une page,
 /// une conversation ou une automatisation d’Alfred à ouvrir va à l’agent ; ce qui manque (durée, niveau) aussi.
 fn of_desk(action: &str, said: &str) -> Option<Desk> {
-    const MUSIC: &str = "musique chanson chansons morceau morceaux piste titre playlist album zik spotify podcast radio disque son music song track musik lied titel musica cancion tema pista canzone brano pezzo";
     const ALFRED: &str = "page pages conversation conversations automatisation automatisations reglages parametres preferences settings seite pagina";
     let words = consent::plain(said);
     let holds = |list: &str| words.iter().any(|word| list.split(' ').any(|known| known == word));
@@ -942,7 +956,7 @@ fn of_desk(action: &str, said: &str) -> Option<Desk> {
         "app_open" => "open",
         other => other,
     };
-    if !crate::desk::ACTIONS.contains(&name) || (action.starts_with("music_") && !holds(MUSIC)) || (name == "open" && holds(ALFRED)) {
+    if !crate::desk::ACTIONS.contains(&name) || (action.starts_with("music_") && !names_music(said)) || (name == "open" && holds(ALFRED)) {
         return None;
     }
     Desk::from_words(name, said, None).ok()
@@ -965,6 +979,17 @@ impl Pill {
 /// Après les règles : Laya dit-elle une action faisable ? Elle reste alors dans la pastille jusqu’au passage des mots
 /// ([`Pill::ordered`]). Devant une question qui attend, seuls les gestes lisent (accords).
 pub(super) async fn decide(state: &Arc<AppState>, text: &str) -> Option<Order> {
+    // « Non, pas ça » : ce que Laya vient de faire ne se fait plus pour ces mots.
+    const NOT_THAT: &str = "non pas ca|pas ca|c est pas ca|no not that|not that|nein nicht das|no eso no|no non quello";
+    let said = bare(text);
+    if NOT_THAT.split('|').any(|known| known == said) {
+        let wrong = super::pill().acted_read.take();
+        if let Some(wrong) = wrong {
+            if let Err(error) = crate::blocking::run(|| crate::learned::learn(state, actions::ID, &wrong, actions::AGENT, crate::learned::store::Source::Correction)) {
+                log::warn!("Action à la voix : correction non gardée ({})", error.message);
+            }
+        }
+    }
     let read_text = {
         let mut pill = super::pill();
         pill.decided = None;
@@ -979,7 +1004,10 @@ pub(super) async fn decide(state: &Arc<AppState>, text: &str) -> Option<Order> {
     let mut pill = super::pill();
     let order = action.and_then(|action| of_action(action, text, &pill.voices)).filter(|order| pill.applies(order, crate::voice::reply::speaking()));
     match &order {
-        Some(order) => pill.decided = Some((text.to_string(), order.clone())),
+        Some(order) => {
+            pill.decided = Some((text.to_string(), order.clone()));
+            pill.acted_read = Some(read_text);
+        }
         // L’agent la lit : s’il en fait un geste, ce sera un exemple.
         None => pill.unseen = Some(read_text),
     }

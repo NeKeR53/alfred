@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use serde_json::Value;
+use sha2::Digest;
 
 use super::*;
 use crate::learned::{calibrate, model, teach};
@@ -32,6 +33,10 @@ fn corpus() -> Vec<(String, Option<String>, String, bool)> {
         let text = |key: &str| trap[key].as_str().unwrap_or_default().to_string();
         phrases.push((text("lang"), None, text("text"), trap["cote"] == true || at % 4 == 3));
     }
+    // Jamais vu : une phrase qu’on apprend ne mesure rien.
+    let normal = crate::learned::store::normal;
+    let learned: HashSet<String> = starts().iter().map(|example| normal(example.text.lines().next().unwrap_or_default())).collect();
+    phrases.retain(|(_, _, said, _)| !learned.contains(&normal(said)));
     phrases
 }
 
@@ -66,9 +71,18 @@ fn expected(order: &str) -> (&'static str, &'static str) {
 
 /// Au moins quarante façons françaises différentes par action, politesses ôtées : des mots collés devant ou derrière une
 /// même phrase n’en font pas une autre.
+/// Une correction se retient pour les mêmes mots, sur tout écran, sans réapprendre.
 #[test]
-fn each_action_has_its_phrases_in_five_languages_and_never_the_corpus() {
-    let normal = crate::learned::store::normal;
+fn a_correction_is_kept_for_the_same_words() {
+    let (state, _dir) = crate::clients::testing::test_state();
+    assert_eq!(remembered(&state, &read_text("avance donc", TELLING)), None);
+    crate::learned::learn(&state, ID, &read_text("avance donc", TELLING), "next", Source::Alfred).unwrap();
+    crate::learned::learn(&state, ID, &read_text("Avance donc", PAUSED), AGENT, Source::Correction).unwrap();
+    assert_eq!(remembered(&state, &read_text("avance donc", TELLING)).as_deref(), Some(AGENT));
+}
+
+#[test]
+fn each_action_has_its_phrases_in_five_languages() {
     let bare = |said: &str| crate::pill::orders::bare(said);
     let mut short = Vec::new();
     let mut requests = 0;
@@ -87,9 +101,6 @@ fn each_action_has_its_phrases_in_five_languages_and_never_the_corpus() {
     }
     assert!(short.is_empty(), "{short:?}");
     assert!(requests >= 400, "{requests} demandes pour l’agent");
-    let seen: HashSet<String> = corpus().iter().map(|(_, _, said, _)| normal(said)).collect();
-    let copied: Vec<&String> = written().values().flat_map(|languages| languages.values().flatten()).filter(|said| seen.contains(&normal(said))).collect();
-    assert!(copied.is_empty(), "{copied:?}");
     // Chaque action a son ordre, avec un numéro, un niveau ou une durée quand il en faut.
     for (id, ..) in ACTIONS.iter().filter(|(id, ..)| *id != AGENT) {
         let said = match *id {
@@ -111,7 +122,7 @@ fn each_action_has_its_phrases_in_five_languages_and_never_the_corpus() {
 /// aucun nom propre hors des produits, lieux et jours listés ici.
 #[test]
 fn the_embedded_phrases_hold_nothing_personal() {
-    const NAMES: &str = "Alfred Alfa Alpha Amazon Aperçu Atlas Bloc Bretagne Calculette Calendrier Chrome Discord Documents Excel Factures Figma Finder Firefox GitHub Go Jira Keynote Lisbonne Lyon Mac Mail Mails Musique Notas Note Notes Noël Outlook Pages Photos Photoshop Plans PowerPoint Pérou Réglages Rome Safari Saturday Slack Spanish Spotify Teams Terminal Terminale Thursday Tokyo WhatsApp Word YouTube Zoom Visual Studio Jardinage Gardening Giardinaggio Jardinería Badminton";
+    const NAMES: &str = "Alfred Alfa Alpha Amazon Aperçu Atlas Bloc Bretagne Calculette Calendrier Chrome Discord Documents Excel Factures Figma Finder Firefox GitHub Go Jira Keynote Lisbonne Lyon Mac Mail Mails Musique Notas Note Notes Noël Outlook Pages Photos Photoshop Plans PowerPoint Pérou Réglages Rome Safari Saturday Slack Spanish Spotify Teams Terminal Terminale Thursday Tokyo WhatsApp Word YouTube Zoom Visual Studio Jardinage Gardening Giardinaggio Jardinería Badminton Montréal Pâques";
     let desk = include_str!("../desk/phrases.json");
     let written = written().values().flat_map(|languages| languages.iter().flat_map(|(language, list)| list.iter().map(move |said| (language.as_str(), said.as_str()))));
     let desk_said = desk_phrases().iter().map(|(_, language, said)| (language.as_str(), said.as_str()));
@@ -151,8 +162,20 @@ fn laya_learns_the_actions() {
     let mut read = |text: &str| laya.read(text, &asked.question()).unwrap();
     let starts = starts();
     let began = Instant::now();
-    let x: Vec<Vec<f32>> = starts.iter().map(|example| read(&example.text).features).collect();
+    // Les lectures sont gardées (`ALFRED_LAYA_CACHE`, un fichier par phrase) : un nouvel essai ne les refait pas.
+    let cache = std::env::var("ALFRED_LAYA_CACHE").ok().map(std::path::PathBuf::from);
+    let x: Vec<Vec<f32>> = starts
+        .iter()
+        .enumerate()
+        .map(|(at, example)| {
+            if at % 500 == 0 {
+                eprintln!("{at}/{} lus en {:.0} s", starts.len(), began.elapsed().as_secs_f32());
+            }
+            cached(cache.as_deref(), &example.text, &mut read)
+        })
+        .collect();
     let read_in = began.elapsed();
+    eprintln!("{} traits par phrase ; lectures finies, apprentissage", x.first().map_or(0, Vec::len));
     let y: Vec<usize> = starts.iter().map(|example| labels.iter().position(|label| *label == example.label).unwrap()).collect();
     let weights: Vec<f32> = starts.iter().map(|example| example.weight).collect();
     let rest = labels.iter().position(|label| label == AGENT);
@@ -188,10 +211,13 @@ fn laya_learns_the_actions() {
         let by_rules = crate::pill::orders::read(&said, &[]).is_some();
         for situation in situations {
             let began = Instant::now();
-            let features = read(&read_text(&said, situation)).features;
+            let text = read_text(&said, situation);
+            let features = cached(cache.as_deref(), &text, &mut read);
             let answer = calibrate::route(head.predict(&features).unwrap(), None, None, trained.calibration.as_ref());
             times.push(began.elapsed().as_secs_f64() * 1000.0);
-            outcomes.push((lang.clone(), want, said.clone(), held, by_rules, labels[answer.choice].clone(), answer.confidence));
+            // Une action impossible sur cet écran : l’agent lit.
+            let choice = if possible(&labels[answer.choice], situation) { labels[answer.choice].clone() } else { AGENT.to_string() };
+            outcomes.push((lang.clone(), want, said.clone(), held, by_rules, choice, answer.confidence));
         }
     }
     times.sort_by(f64::total_cmp);
@@ -229,8 +255,10 @@ fn laya_learns_the_actions() {
                 let [traps_count, wrong, orders, good, missed, bad] = count[key];
                 println!("seuil +{raise} {name} {key} : Laya seule {good}/{orders} ; faux {wrong}/{traps_count} ; (après règles) confiés {missed}, mauvaise action {bad}");
             }
-            if raise == 0.3 && !held {
-                println!("{}", traps.iter().take(25).cloned().collect::<Vec<_>>().join("\n"));
+            if raise == 0.0 {
+                traps.sort();
+                traps.dedup();
+                println!("{}", traps.join("\n"));
             }
         }
     }
@@ -314,6 +342,39 @@ fn laya_passes_the_exam() {
         println!("lecture et tête : médiane {:.0} ms, p95 {:.0} ms", times[times.len() / 2], times[times.len() * 95 / 100]);
     }
     println!("{}", wrong.join("\n"));
+}
+
+/// Ce que l’écran permet, comme le filtre de la pastille (`Pill::applies`) : une action impossible ne part jamais.
+fn possible(action: &str, situation: &str) -> bool {
+    let holds = |part: &str| situation.contains(part);
+    let told = !holds("présentation : aucune") && !holds("présentation : prête");
+    let shown = holds("écran : contenu");
+    match action {
+        "pause" => holds("présentation : en cours"),
+        "resume" | "replay" => told,
+        "restart" | "voice" => told || holds("présentation : prête"),
+        "start" => told || holds("présentation : prête"),
+        "play" | "next" | "previous" | "close" => shown,
+        "open" => !shown,
+        "meeting_show" | "listen_stop" => holds("écoute : oui"),
+        "live_stop" => holds("discussion : oui"),
+        "live_start" => holds("discussion : non"),
+        "undo" | "reopen" => true,
+        _ => true,
+    }
+}
+
+/// Les traits de `text`, relus du cache quand il les a.
+fn cached(cache: Option<&std::path::Path>, text: &str, read: &mut impl FnMut(&str) -> model::Read) -> Vec<f32> {
+    let kept = cache.map(|dir| dir.join(format!("{:x}", sha2::Sha256::digest(text.as_bytes()))));
+    if let Some(bytes) = kept.as_ref().and_then(|file| std::fs::read(file).ok()) {
+        return bytes.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    }
+    let features = read(text).features;
+    if let Some(file) = kept {
+        std::fs::write(file, features.iter().flat_map(|value| value.to_le_bytes()).collect::<Vec<_>>()).unwrap();
+    }
+    features
 }
 
 fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {

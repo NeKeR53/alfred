@@ -297,7 +297,7 @@ pub fn refresh_all(state: &Arc<AppState>) {
     let state = state.clone();
     crate::blocking::spawn(async move {
         let _ = tokio::task::spawn_blocking(move || {
-            for id in [pastille::ID, gestes::ID, adresse::ID, actions::ID] {
+            for id in [pastille::ID, gestes::ID, adresse::ID] {
                 let _ = refresh(&state, id);
             }
         })
@@ -569,6 +569,11 @@ fn fitting() -> std::sync::MutexGuard<'static, HashMap<String, bool>> {
 }
 
 fn schedule_fit(state: &AppState, id: &str) {
+    // Les actions à la voix ne se réapprennent pas sur le poste : relire leurs milliers de phrases prendrait un quart
+    // d’heure de calcul. Ses corrections se retiennent mot pour mot (`actions::read`).
+    if id == actions::ID {
+        return;
+    }
     // Le fil de fond tient l’état partagé d’Alfred ; les tests apprennent à la demande (`fit`).
     let Some(state) = crate::pill::shared().filter(|shared| std::ptr::eq(shared.as_ref(), state)) else {
         return;

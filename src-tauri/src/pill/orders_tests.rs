@@ -355,6 +355,28 @@ fn an_unknown_word_keeps_the_view() {
     assert_eq!(pill.preview, before);
 }
 
+/// Les phrases vraiment dites, chacune sur son écran, par les règles seules.
+#[test]
+fn the_phrases_really_said_are_done_at_once() {
+    let cases: &[(&str, &str, Order)] = &[
+        ("recit_pause", "Relance la présentation avec ma voix. Go, fais-le.", Order::Retell("ma voix".into())),
+        ("recit_pause", "Relance", Order::Start),
+        ("rien", "Ok Alfred, lance la présentation", Order::Restart),
+        ("rien", "Lance une discussion en continu", Order::StartConversation),
+        ("recit_pause", "Reviens au début, relance la slide 1 depuis le début", Order::Page(1)),
+        ("recit_pause", "Juste le stop, reviens au début, relance la slide 1 depuis le début", Order::Page(1)),
+        ("recit", "joue la slide 4", Order::Page(4)),
+        ("recit", "joue la slide 3", Order::Page(3)),
+    ];
+    for (state, said, expected) in cases {
+        let pill = state_of(state);
+        let read = read(said, &library()).map(|read| read.order);
+        assert_eq!(read.as_ref(), Some(expected), "{state} : {said}");
+        // Sans annonce en attente, « lance la présentation » passe par l’agent, qui la prépare.
+        assert!(*state == "rien" || pill.applies(expected, false), "{state} : {said}");
+    }
+}
+
 /// « Recommence » redit la diapo de devant depuis son premier mot, en pause ou non ; « reviens au début » va à la première.
 #[test]
 fn a_slide_is_told_again_from_its_first_word() {
