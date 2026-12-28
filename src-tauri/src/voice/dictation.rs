@@ -42,7 +42,7 @@ enum Failure {
     Refused(String),
 }
 
-type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<String, String>>>>>;
+type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<(String, Option<f32>), String>>>>>;
 
 /// Un processus de dictée, modèle chargé. Le lâcher l'arrête.
 struct Worker {
@@ -134,7 +134,7 @@ impl Worker {
         crate::blocking::spawn(async move {
             while let Ok(Some(text)) = stdout.next_line().await {
                 let (id, result) = match serde_json::from_str(&text) {
-                    Ok(Reply::Text { id, text }) => (id, Ok(text)),
+                    Ok(Reply::Text { id, text, sure }) => (id, Ok((text, sure))),
                     Ok(Reply::Failed { id, message }) => (id, Err(message)),
                     _ => continue,
                 };
@@ -154,7 +154,7 @@ impl Worker {
         self.alive.load(Ordering::SeqCst)
     }
 
-    async fn run(&self, samples: &[f32], language: &str, names: Vec<String>) -> Result<String, Failure> {
+    async fn run(&self, samples: &[f32], language: &str, names: Vec<String>) -> Result<(String, Option<f32>), Failure> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let (reply, answer) = oneshot::channel();
@@ -275,13 +275,17 @@ impl LocalDictation {
     }
 
     async fn transcribe_samples(&self, samples: Vec<f32>) -> Result<String, VoiceError> {
+        Ok(self.scored(samples).await?.0)
+    }
+
+    async fn scored(&self, samples: Vec<f32>) -> Result<(String, Option<f32>), VoiceError> {
         let samples = audio::pad_short(&samples);
         let names = self.names.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let mut reason = String::new();
         for _ in 0..2 {
             let worker = self.ready().await?;
             match worker.run(&samples, &self.language, names.clone()).await {
-                Ok(text) => return Ok(clean_transcript(&text)),
+                Ok((text, sure)) => return Ok((clean_transcript(&text), sure)),
                 Err(Failure::Refused(message)) => return Err(VoiceError::Transcription(message)),
                 Err(Failure::Crashed(message)) => {
                     log::warn!("Dictée : {message} ; le moteur est relancé sur le processeur seul");
@@ -316,6 +320,10 @@ impl LocalDictation {
 impl Transcriber for LocalDictation {
     fn transcribe(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<String, VoiceError>> {
         Box::pin(self.transcribe_samples(samples))
+    }
+
+    fn transcribe_scored(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<(String, Option<f32>), VoiceError>> {
+        Box::pin(self.scored(samples))
     }
 }
 

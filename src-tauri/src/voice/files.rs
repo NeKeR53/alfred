@@ -36,6 +36,10 @@ const SCRATCH: &str = "transcription-";
 struct Owned(Arc<LocalDictation>);
 
 impl Transcriber for Owned {
+    fn transcribe_scored(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<(String, Option<f32>), VoiceError>> {
+        self.0.transcribe_scored(samples)
+    }
+
     fn transcribe(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<String, VoiceError>> {
         self.0.transcribe(samples)
     }

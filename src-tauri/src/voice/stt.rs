@@ -22,6 +22,11 @@ pub(crate) const MIN_PARTIAL_SAMPLES: usize = SAMPLE_RATE as usize / 2;
 pub trait Transcriber: Send + Sync {
     /// Transcrit `samples` (16 kHz mono) et rend le texte nettoyé.
     fn transcribe(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<String, VoiceError>>;
+
+    /// Le texte et, si le modèle la donne, la probabilité moyenne de ses mots (un service distant ne la donne pas).
+    fn transcribe_scored(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<(String, Option<f32>), VoiceError>> {
+        Box::pin(async move { Ok((self.transcribe(samples).await?, None)) })
+    }
 }
 
 /// Un appui en cours, vu des hypothèses partielles. Une fois fermé (au relâchement),

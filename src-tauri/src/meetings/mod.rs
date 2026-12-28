@@ -23,6 +23,8 @@ pub mod followup;
 pub mod identity;
 pub mod live;
 pub mod naming;
+mod people;
+pub(crate) use people::REJOIN;
 pub mod replay;
 pub mod providers;
 pub mod scrub;
@@ -241,9 +243,15 @@ fn read_track(folder: &Path, track: Option<usize>, start: u64, end: u64) -> Resu
     }
 }
 
+/// La langue réglée des réunions.
+fn language_of(state: &AppState) -> String {
+    settings(state).map(|settings| settings.language).unwrap_or_else(|_| "fr".into())
+}
+
 /// Transcrit les morceaux au fur et à mesure qu’ils arrivent, dans l’ordre. Rend quand le canal se ferme.
 async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppResult<Arc<dyn Transcriber>>, mut chunks: mpsc::UnboundedReceiver<Item>) {
     let folder = dir(&state, &id);
+    let language = language_of(&state);
     let transcriber = match transcriber {
         Ok(transcriber) => Some(transcriber),
         Err(error) => {
@@ -281,9 +289,9 @@ async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppRes
             Ok(Ok(samples)) => samples,
             _ => continue,
         };
-        match transcriber.transcribe(samples).await {
-            Ok(text) if chunker::is_hallucination(&text) => {}
-            Ok(text) => {
+        match transcriber.transcribe_scored(samples).await {
+            Ok((text, sure)) if chunker::is_hallucination(&text) || chunker::is_noise(&text, &language, sure) => {}
+            Ok((text, _)) => {
                 let (start_ms, end_ms) = (chunk.start * 1000 / SAMPLE_RATE, chunk.end * 1000 / SAMPLE_RATE);
                 if replay::repeats(&id, start_ms, end_ms, &text) {
                     continue;
@@ -376,7 +384,103 @@ async fn run_diarization(state: &Arc<AppState>, id: &str, language: &str, live: 
         let settings = settings(state)?;
         providers::transcriber(state, language, || local_transcriber(state, &settings)).await.map(|(transcriber, _)| transcriber)
     };
-    split_and_apply(state, id, diarization, transcriber, Names::Inherit).await
+    split_and_apply(state, id, diarization, transcriber, Names::Inherit).await?;
+    settle_people(state, id).await
+}
+
+/// Ne garde que les personnes (voir [`people`]) : l’empreinte de chaque passage d’une voix sans nom est prise pour le
+/// rendre à qui l’a dit.
+pub(crate) async fn settle_people(state: &Arc<AppState>, id: &str) -> AppResult<()> {
+    let state = state.clone();
+    let id = id.to_string();
+    let done = tokio::task::spawn_blocking(move || {
+        let wav = audio_path(&state, &id);
+        let print = |track: Option<usize>, start: u64, end: u64| {
+            diarize::print(&state, &wav, track, &[[start * SAMPLE_RATE / 1000, end * SAMPLE_RATE / 1000]]).unwrap_or_default()
+        };
+        keep_people(&state, &id, Some(&print))
+    })
+    .await
+    .map_err(|_| AppError::new("Séparation des voix interrompue."))?;
+    diarize::release();
+    done
+}
+
+/// Sous cette durée, un passage n’a pas d’empreinte sûre.
+const PRINT_MS: u64 = 1_000;
+
+/// L’empreinte de la voix d’un passage : sa piste, son début et sa fin (ms).
+type PrintOf<'a> = &'a dyn Fn(Option<usize>, u64, u64) -> Vec<f32>;
+
+/// `print` : absent pendant l’enregistrement, où seules les voix sans parole sont écartées.
+pub(crate) fn keep_people(state: &AppState, id: &str, print: Option<PrintOf<'_>>) -> AppResult<()> {
+    let (mut rows, voices, segments, spans) = {
+        let db = db(state)?;
+        let saved = store::voices(&db)?;
+        let (mut rows, mut voices) = (Vec::new(), Vec::new());
+        for speaker in store::speakers(&db, id)? {
+            let Some(number) = speaker["speaker"].as_i64().filter(|number| *number >= 0) else { continue };
+            let named = speaker["named"] == true;
+            let voice = speaker["voice"].as_str().map(str::to_string);
+            let embedding = store::speaker_embedding(&db, id, number)?.unwrap_or_default();
+            let kept = voice.as_ref().and_then(|voice| saved.iter().find(|known| known.id == *voice)).map(|known| known.embedding.clone());
+            voices.push(people::Voice { speaker: number, named, prints: std::iter::once(embedding.clone()).chain(kept).filter(|print| !print.is_empty()).collect() });
+            rows.push(store::Speaker {
+                speaker: number,
+                name: named.then(|| speaker["name"].as_str().unwrap_or_default().to_string()),
+                voice,
+                embedding,
+                speech_ms: speaker["speechMs"].as_u64().unwrap_or(0),
+            });
+        }
+        (rows, voices, store::segments(&db, id)?, store::segment_spans(&db, id)?)
+    };
+    // Sans passage transcrit, rien ne dit qui parle : les voix restent.
+    if voices.is_empty() || segments.is_empty() {
+        return Ok(());
+    }
+    let someone = voices.iter().any(|voice| voice.named);
+    let passages: Vec<people::Passage> = segments
+        .iter()
+        .filter_map(|segment| {
+            let idx = segment["idx"].as_i64()?;
+            let speaker = segment["speaker"].as_i64();
+            if speaker.is_some_and(|speaker| speaker < 0) {
+                return None;
+            }
+            let span = spans.iter().find(|span| span.idx == idx)?;
+            let unnamed = voices.iter().any(|voice| Some(voice.speaker) == speaker && !voice.named);
+            // Le calcul se fait hors du verrou de la base.
+            let print = print
+                .filter(|_| someone && unnamed && span.end.saturating_sub(span.start) >= PRINT_MS)
+                .map_or_else(Vec::new, |print| print(span.track, span.start, span.end));
+            Some(people::Passage { idx, speaker, words: segment["text"].as_str().unwrap_or_default().split_whitespace().count(), print })
+        })
+        .collect();
+    let settled = people::settle(&voices, &passages);
+    if settled == people::Settled::default() {
+        return Ok(());
+    }
+    let mut assignments: Vec<(i64, Option<i64>)> = passages.iter().map(|passage| (passage.idx, passage.speaker)).collect();
+    for (idx, to) in &settled.moved {
+        let Some((_, from)) = assignments.iter_mut().find(|(known, _)| known == idx) else { continue };
+        let length = spans.iter().find(|span| span.idx == *idx).map_or(0, |span| span.end.saturating_sub(span.start));
+        let from = std::mem::replace(from, *to);
+        for row in &mut rows {
+            if Some(row.speaker) == *to {
+                row.speech_ms += length;
+            }
+            if Some(row.speaker) == from {
+                row.speech_ms = row.speech_ms.saturating_sub(length);
+            }
+        }
+    }
+    rows.retain(|row| !settled.dropped.contains(&row.speaker));
+    if print.is_some() {
+        diarize::journal(&dir(state, id), &format!("Personnes : {} passages rattachés, {} voix sans parole écartées", settled.moved.len(), settled.dropped.len()));
+    }
+    store::replace_speakers(&mut *db(state)?, id, &rows, &assignments, false)?;
+    Ok(())
 }
 
 /// Coupe les passages où un autre locuteur parle (voir [`split_at_speaker_changes`]), puis attribue les locuteurs.
@@ -433,6 +537,7 @@ fn split_plan(db: &rusqlite::Connection, id: &str, diarization: &Diarization) ->
 /// aucun texte n’est perdu. Un morceau qui ne rend aucun texte rejoint le morceau voisin.
 async fn split_at_speaker_changes(state: &Arc<AppState>, id: &str, plan: SplitPlan, transcriber: &dyn Transcriber) {
     let folder = dir(state, id);
+    let language = language_of(state);
     let mut split = 0;
     'passages: for (idx, track, pieces) in plan {
         let mut parts: Vec<(u64, u64, String)> = Vec::with_capacity(pieces.len());
@@ -442,10 +547,10 @@ async fn split_at_speaker_changes(state: &Arc<AppState>, id: &str, plan: SplitPl
                 Ok(Ok(samples)) => samples,
                 _ => continue 'passages,
             };
-            match transcriber.transcribe(samples).await {
-                Ok(text) => {
+            match transcriber.transcribe_scored(samples).await {
+                Ok((text, sure)) => {
                     let text = text.trim().to_string();
-                    if text.is_empty() || chunker::is_hallucination(&text) {
+                    if text.is_empty() || chunker::is_hallucination(&text) || chunker::is_noise(&text, &language, sure) {
                         // Pas de texte : le temps du morceau revient au précédent (ou au suivant, pour le premier).
                         match parts.last_mut() {
                             Some(last) => last.1 = end,
@@ -805,7 +910,11 @@ async fn diarize_live(state: Arc<AppState>, id: String, stop: Arc<AtomicBool>) -
         match result {
             Ok(Some(diarization)) => {
                 let (state2, id2) = (state.clone(), id.clone());
-                match tokio::task::spawn_blocking(move || apply_diarization(&state2, &id2, &diarization, Names::KeepNumbers, false)).await {
+                let applied = tokio::task::spawn_blocking(move || {
+                    apply_diarization(&state2, &id2, &diarization, Names::KeepNumbers, false)?;
+                    keep_people(&state2, &id2, None)
+                });
+                match applied.await {
                     Ok(Ok(())) => {
                         live::emit(&state, CHANGED, json!({ "id": id, "speakers": true }));
                         crate::pill::voices::follow(&state, &id);
@@ -2209,3 +2318,7 @@ pub fn start(state: Arc<AppState>) {
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+// En fin de fichier : `rust-messages.mjs` arrête de lire au premier module de test.
+#[cfg(test)]
+mod banc;

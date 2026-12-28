@@ -42,7 +42,13 @@ pub enum Reply {
     Ready { backend: String },
     /// Modèle illisible ou moteur indisponible : le processus se termine.
     Fatal { message: String },
-    Text { id: u64, text: String },
+    /// `sure` : la probabilité moyenne des mots (Parakeet seul : c’est sur lui qu’elle est mesurée, AP-173).
+    Text {
+        id: u64,
+        text: String,
+        #[serde(default)]
+        sure: Option<f32>,
+    },
     Failed { id: u64, message: String },
 }
 
@@ -114,7 +120,8 @@ pub fn main(args: Vec<std::ffi::OsString>) -> i32 {
     };
     let languages = model.capabilities().map(|capabilities| capabilities.languages).unwrap_or_default();
     // Parakeet seul : mesuré, vocabulaire ou texte soufflé doublent presque le temps de Whisper ; Parakeet n'en perd pas.
-    let takes_names = model.arch() == "parakeet" && model.supports(Feature::Vocabulary);
+    let parakeet = model.arch() == "parakeet";
+    let takes_names = parakeet && model.supports(Feature::Vocabulary);
     send(&Reply::Ready { backend: model.backend() });
 
     let cancels = Arc::new(Mutex::new(Cancels::default()));
@@ -140,15 +147,23 @@ pub fn main(args: Vec<std::ffi::OsString>) -> i32 {
         let result = session.run(&samples, &options);
         cancels.lock().unwrap_or_else(PoisonError::into_inner).running = None;
         match result {
-            Ok(transcript) => send(&Reply::Text { id, text: transcript.text }),
+            Ok(transcript) => {
+                let sure = mean(transcript.tokens.iter().map(|token| token.p)).filter(|_| parakeet);
+                send(&Reply::Text { id, text: transcript.text, sure })
+            }
             // Coupé par la limite du modèle ou une répétition : ce qui est dit vaut mieux que rien.
             Err(Error::OutputTruncated { partial: Some(partial), .. } | Error::OutputRepetition { partial: Some(partial), .. }) => {
-                send(&Reply::Text { id, text: partial.text })
+                send(&Reply::Text { id, text: partial.text, sure: None })
             }
             Err(error) => send(&Reply::Failed { id, message: error.to_string() }),
         }
     }
     0
+}
+
+fn mean(values: impl Iterator<Item = f32>) -> Option<f32> {
+    let (sum, count) = values.filter(|value| value.is_finite()).fold((0.0, 0u32), |(sum, count), value| (sum + value, count + 1));
+    (count > 0).then(|| sum / count as f32)
 }
 
 /// La langue à indiquer au modèle : rien en détection automatique, ou s'il ne la connaît pas sous ce nom.
