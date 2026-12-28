@@ -5,13 +5,19 @@
 //! code. Une action impossible sur cet écran ne compte jamais. Devant une question qui attend, seule `pastille/geste`
 //! lit (accords).
 //!
-//! **Livrée apprise** (`actions_tete.json`) : apprendre ses phrases de départ prend des minutes. La tête est faite des
-//! seules phrases de `actions_depart/` (`tests_actions.rs`). Une correction de l’utilisateur se retient pour les mêmes mots.
+//! **Livrée apprise** (`actions_tete.bin`, repliée) : apprendre ses phrases de départ prend des minutes. La tête est faite
+//! des seules phrases de `actions_depart/` et de `desk/` (`tests_actions.rs`). Une correction de l’utilisateur se retient
+//! pour les mêmes mots ; « pas ça » vaut aussi pour une phrase très proche.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
-use super::store::{self, Example, Source, Trained};
+use serde::{Deserialize, Serialize};
+
+use super::calibrate::Calibration;
+use super::head::Head;
+use super::model::Asked;
+use super::store::{self, Example, Report, Source, Trained};
 use super::{Definition, Owner, Waited};
 use crate::state::AppState;
 
@@ -37,61 +43,85 @@ const TOLD: &[&str] = &[TELLING, PAUSED, DONE];
 const SHOWN: &[&str] = &[VIEW, TELLING, PAUSED, DONE];
 const ALL: &[&str] = &[NOTHING, WAITING, VIEW, TELLING, PAUSED, DONE, LISTENING, LIVE];
 
-/// Une action : identifiant, nom montré, seuil, situations de ses phrases de départ. En ajouter une : une ligne ici, son
+/// Ce que coûte une action faite à tort : son seuil.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Risk {
+    /// Sans suite : la page suivante, une pause, le volume, l’heure.
+    Light,
+    /// Gênant : tout fermer, lancer une écoute, ouvrir une application.
+    Annoying,
+    /// Fort : verrouiller, arrêter un travail.
+    Strong,
+}
+
+impl Risk {
+    /// Confiance calibrée au moins, réglée sur les phrases mises de côté (`laya_learns_the_actions`).
+    pub const fn threshold(self) -> f64 {
+        match self {
+            Risk::Light => 0.79,
+            Risk::Annoying => 0.94,
+            Risk::Strong => 0.99,
+        }
+    }
+}
+
+use Risk::{Annoying, Light, Strong};
+
+/// Une action : identifiant, nom montré, risque, situations de ses phrases de départ. En ajouter une : une ligne ici, son
 /// ordre dans `of_action`, ses phrases dans `actions_depart/`, ses cas au corpus. Le modèle lit l’identifiant seul : la
 /// question reste courte avec cinquante actions.
-pub const ACTIONS: &[(&str, &str, f64, &[&str])] = &[
-    ("open", "Ouvrir", 0.7, &[WAITING, NOTHING]),
-    ("start", "Lancer", 0.7, &[WAITING, PAUSED]),
-    ("pause", "Pause", 0.7, &[TELLING]),
-    ("resume", "Continuer", 0.7, &[PAUSED]),
-    ("replay", "Redire", 0.7, TOLD),
-    ("restart", "Recommencer", 0.7, TOLD),
-    ("play", "Diapo", 0.7, SHOWN),
-    ("next", "Suivante", 0.7, SHOWN),
-    ("previous", "Précédente", 0.7, SHOWN),
-    ("close", "Fermer", 0.7, SHOWN),
-    ("reopen", "Rouvrir", 0.7, &[NOTHING]),
-    ("voice", "Voix", 0.7, TOLD),
-    ("live_start", "Discussion", 0.9, &[NOTHING, VIEW]),
-    ("live_stop", "Fin de discussion", 0.9, &[LIVE]),
-    ("listen_start", "Écouter", 0.9, &[NOTHING, VIEW]),
-    ("listen_stop", "Fin d’écoute", 0.9, &[LISTENING]),
-    ("stack", "Notifications", 0.7, ANY),
-    ("close_all", "Tout fermer", 0.7, &[VIEW, NOTHING]),
-    ("hush", "Se taire", 0.7, ANY),
-    ("meeting_show", "Réunion en grand", 0.8, &[LISTENING]),
-    ("open_app", "Application Alfred", 0.8, ANY),
-    ("undo", "Annuler", 0.8, ANY),
-    ("running", "Travaux en cours", 0.7, ALL),
-    ("stop_work", "Arrêter le travail", 0.9, ALL),
-    ("settings", "Réglages", 0.8, ANY),
-    ("volume_up", "Plus fort", 0.7, ALL),
-    ("volume_down", "Moins fort", 0.7, ALL),
-    ("volume_set", "Volume", 0.7, ALL),
-    ("mute", "Couper le son", 0.8, ALL),
-    ("unmute", "Remettre le son", 0.7, ALL),
-    ("timer", "Minuteur", 0.7, ALL),
-    ("reminder", "Rappel", 0.8, ALL),
-    ("alarms", "Minuteurs en cours", 0.7, ALL),
-    ("cancel", "Annuler un minuteur", 0.8, ALL),
-    ("music_pause", "Musique en pause", 0.7, ALL),
-    ("music_resume", "Musique", 0.7, ALL),
-    ("music_next", "Morceau suivant", 0.7, ALL),
-    ("music_previous", "Morceau précédent", 0.7, ALL),
-    ("app_open", "Ouvrir une application", 0.8, ALL),
-    ("lock", "Verrouiller", 0.9, ALL),
-    ("brightness_up", "Plus lumineux", 0.7, ALL),
-    ("brightness_down", "Moins lumineux", 0.7, ALL),
-    ("brightness_set", "Luminosité", 0.7, ALL),
-    ("capture", "Capture d’écran", 0.8, ALL),
-    ("time", "Heure", 0.7, ALL),
-    ("date", "Date", 0.7, ALL),
-    ("battery", "Batterie", 0.7, ALL),
-    ("next_event", "Prochain rendez-vous", 0.7, ALL),
-    ("silence", "Silence", 0.8, ALL),
-    ("silence_end", "Fin du silence", 0.8, ALL),
-    (AGENT, "Agent", 1.0, ALL),
+pub const ACTIONS: &[(&str, &str, Risk, &[&str])] = &[
+    ("open", "Ouvrir", Light, &[WAITING, NOTHING]),
+    ("start", "Lancer", Light, &[WAITING, PAUSED]),
+    ("pause", "Pause", Light, &[TELLING]),
+    ("resume", "Continuer", Light, &[PAUSED]),
+    ("replay", "Redire", Light, TOLD),
+    ("restart", "Recommencer", Light, TOLD),
+    ("play", "Diapo", Light, SHOWN),
+    ("next", "Suivante", Light, SHOWN),
+    ("previous", "Précédente", Light, SHOWN),
+    ("close", "Fermer", Light, SHOWN),
+    ("reopen", "Rouvrir", Light, &[NOTHING]),
+    ("voice", "Voix", Light, TOLD),
+    ("live_start", "Discussion", Annoying, &[NOTHING, VIEW]),
+    ("live_stop", "Fin de discussion", Annoying, &[LIVE]),
+    ("listen_start", "Écouter", Annoying, &[NOTHING, VIEW]),
+    ("listen_stop", "Fin d’écoute", Annoying, &[LISTENING]),
+    ("stack", "Notifications", Light, ANY),
+    ("close_all", "Tout fermer", Annoying, &[VIEW, NOTHING]),
+    ("hush", "Se taire", Light, ANY),
+    ("meeting_show", "Réunion en grand", Light, &[LISTENING]),
+    ("open_app", "Application Alfred", Annoying, ANY),
+    ("undo", "Annuler", Annoying, ANY),
+    ("running", "Travaux en cours", Light, ALL),
+    ("stop_work", "Arrêter le travail", Strong, ALL),
+    ("settings", "Réglages", Light, ANY),
+    ("volume_up", "Plus fort", Light, ALL),
+    ("volume_down", "Moins fort", Light, ALL),
+    ("volume_set", "Volume", Light, ALL),
+    ("mute", "Couper le son", Annoying, ALL),
+    ("unmute", "Remettre le son", Light, ALL),
+    ("timer", "Minuteur", Light, ALL),
+    ("reminder", "Rappel", Annoying, ALL),
+    ("alarms", "Minuteurs en cours", Light, ALL),
+    ("cancel", "Annuler un minuteur", Annoying, ALL),
+    ("music_pause", "Musique en pause", Light, ALL),
+    ("music_resume", "Musique", Light, ALL),
+    ("music_next", "Morceau suivant", Light, ALL),
+    ("music_previous", "Morceau précédent", Light, ALL),
+    ("app_open", "Ouvrir une application", Annoying, ALL),
+    ("lock", "Verrouiller", Strong, ALL),
+    ("brightness_up", "Plus lumineux", Light, ALL),
+    ("brightness_down", "Moins lumineux", Light, ALL),
+    ("brightness_set", "Luminosité", Light, ALL),
+    ("capture", "Capture d’écran", Light, ALL),
+    ("time", "Heure", Light, ALL),
+    ("date", "Date", Light, ALL),
+    ("battery", "Batterie", Light, ALL),
+    ("next_event", "Prochain rendez-vous", Light, ALL),
+    ("silence", "Silence", Annoying, ALL),
+    ("silence_end", "Fin du silence", Light, ALL),
+    (AGENT, "Agent", Strong, ALL),
 ];
 
 pub fn definition() -> Definition {
@@ -123,6 +153,9 @@ const WRITTEN: &[&str] = &[
     include_str!("actions_depart/ordinateur.txt"),
     include_str!("actions_depart/travail.txt"),
     include_str!("actions_depart/agent.txt"),
+    include_str!("actions_depart/varie.txt"),
+    include_str!("actions_depart/varie_langues.txt"),
+    include_str!("actions_depart/contraste.txt"),
 ];
 
 /// Les commandes de l’ordinateur (`desk/phrases.json`), sans les formes mises de côté : (action, langue, phrase). Une forme par
@@ -203,32 +236,134 @@ fn polite(language: &str, at: usize, said: &str) -> String {
 /// doute rien ne parte.
 const AGENT_WEIGHT: f32 = 8.0;
 
-/// Les phrases de départ, chacune dans une situation où elle se dit.
-pub fn starts() -> Vec<Example> {
+/// Les phrases de départ : (action, langue, phrase dite). À la main d’abord, puis celles des commandes de l’ordinateur.
+pub(crate) fn phrases() -> Vec<(&'static str, &'static str, String)> {
     ACTIONS
         .iter()
-        .flat_map(|(id, .., situations)| {
-            let hand = written().get(*id).into_iter().flatten().flat_map(|(language, phrases)| phrases.iter().enumerate().map(move |(at, said)| polite(language, at, said)));
-            let desk = desk_phrases().iter().filter(move |(action, ..)| action == id).map(|(.., said)| said.clone());
-            hand.chain(desk).enumerate().map(move |(at, said)| Example {
-                text: read_text(&said, situations[at % situations.len()]),
-                label: id.to_string(),
-                source: Source::Depart,
-                weight: Source::Depart.weight() * if *id == AGENT { AGENT_WEIGHT } else { 1.0 },
-                at: 0,
-            })
+        .flat_map(|(id, ..)| {
+            let hand = written().get(*id).into_iter().flatten().flat_map(move |(language, phrases)| {
+                phrases.iter().enumerate().map(move |(at, said)| (*id, language.as_str(), polite(language, at, said)))
+            });
+            let desk = desk_phrases().iter().filter(move |(action, ..)| action == id).map(move |(_, language, said)| (*id, language.as_str(), said.clone()));
+            hand.chain(desk)
         })
         .collect()
 }
 
-/// La tête livrée avec l’application.
+/// La situation où cette phrase s’apprend : tirée de ses mots, pour qu’ajouter des phrases n’en déplace aucune autre.
+fn situation_of(action: &str, said: &str) -> &'static str {
+    use sha2::Digest;
+    let situations = ACTIONS.iter().find(|(id, ..)| *id == action).map_or(ALL, |action| action.3);
+    situations[usize::from(sha2::Sha256::digest(said.as_bytes())[0]) % situations.len()]
+}
+
+/// Les phrases de départ, chacune dans une situation où elle se dit.
+pub fn starts() -> Vec<Example> {
+    phrases()
+        .into_iter()
+        .map(|(id, _, said)| Example {
+            text: read_text(&said, situation_of(id, &said)),
+            label: id.to_string(),
+            source: Source::Depart,
+            weight: Source::Depart.weight() * if id == AGENT { AGENT_WEIGHT } else { 1.0 },
+            at: 0,
+        })
+        .collect()
+}
+
+/// La tête livrée avec l’application : repliée, au format court de [`pack`].
 pub fn shipped() -> Option<Trained> {
-    store::parse_trained(include_bytes!("actions_tete.json"))
+    unpack(include_bytes!("actions_tete.bin"))
+}
+
+const MAGIC: &[u8] = b"ALFT1\n";
+
+/// Ce qui n’est pas un nombre de la tête, en JSON, devant ses nombres.
+#[derive(Serialize, Deserialize)]
+struct Packed {
+    asked: Asked,
+    calibration: Option<Calibration>,
+    report: Report,
+    labels: Vec<String>,
+    width: usize,
+}
+
+/// Une tête repliée en octets : marque, taille du JSON, JSON, puis `mu`, `sd`, `b` et `w`, en `f32` petit-boutistes.
+#[cfg(test)]
+pub(crate) fn pack(trained: &Trained) -> Vec<u8> {
+    let head = trained.head.as_ref().expect("tête").folded();
+    let meta = Packed { asked: trained.asked.clone(), calibration: trained.calibration.clone(), report: trained.report.clone(), labels: head.labels.clone(), width: head.width };
+    let meta = serde_json::to_vec(&meta).expect("JSON");
+    let mut out = MAGIC.to_vec();
+    out.extend((meta.len() as u32).to_le_bytes());
+    out.extend(meta);
+    out.extend([&head.mu, &head.sd, &head.b, &head.w].into_iter().flatten().flat_map(|value| value.to_le_bytes()));
+    out
+}
+
+/// `None` : illisible.
+fn unpack(bytes: &[u8]) -> Option<Trained> {
+    let rest = bytes.strip_prefix(MAGIC)?;
+    let (size, rest) = rest.split_first_chunk::<4>()?;
+    let (meta, numbers) = rest.split_at_checked(u32::from_le_bytes(*size) as usize)?;
+    let Packed { asked, calibration, report, labels, width } = serde_json::from_slice(meta).ok()?;
+    let classes = labels.len();
+    let values: Vec<f32> = numbers.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    if numbers.len() != 4 * values.len() || values.len() != 2 * width + classes + width * classes {
+        return None;
+    }
+    let (mu, values) = values.split_at(width);
+    let (sd, values) = values.split_at(width);
+    let (b, w) = values.split_at(classes);
+    let head = Head { labels, width, axes: 0, mu: mu.to_vec(), sd: sd.to_vec(), c: Vec::new(), p: Vec::new(), s: Vec::new(), w: w.to_vec(), b: b.to_vec(), near: Vec::new(), near_of: Vec::new() };
+    Some(Trained { asked, head: Some(head), calibration, report })
 }
 
 /// L’action d’une réponse calibrée, si sa confiance suffit. `None` : l’agent.
 pub fn confident(id: &str, confidence: f64) -> Option<&'static str> {
-    ACTIONS.iter().find(|(known, _, threshold, _)| *known == id && *known != AGENT && confidence >= *threshold).map(|(known, ..)| *known)
+    ACTIONS.iter().find(|(known, _, risk, _)| *known == id && *known != AGENT && confidence >= risk.threshold()).map(|(known, ..)| *known)
+}
+
+/// Ce que la situation permet, sans rien interdire qu’elle ne sait pas : les cartes empilées n’y sont pas. La pastille
+/// vérifie ensuite ([`Pill::applies`]).
+pub fn possible(action: &str, situation: &str) -> bool {
+    let holds = |part: &str| situation.contains(part);
+    let told = !holds("présentation : aucune");
+    match action {
+        "pause" => holds("présentation : en cours"),
+        "resume" => told && !holds("présentation : prête"),
+        "restart" | "voice" => told || holds("écran : contenu"),
+        "start" => told,
+        "play" => holds("écran : contenu"),
+        "open" => !holds("écran : contenu") || holds("écoute : oui"),
+        "meeting_show" | "listen_stop" => holds("écoute : oui"),
+        "live_stop" => holds("discussion : oui"),
+        "live_start" => holds("discussion : non"),
+        _ => true,
+    }
+}
+
+/// Part au moins sur les actions possibles : en dessous, Laya pensait à autre chose, et ce qui reste n’est que du bruit.
+const MIN_POSSIBLE: f64 = 0.2;
+
+/// Le choix sur les seules actions possibles : une action impossible n’est jamais choisie, et sa probabilité ne pèse pas
+/// sur les autres. Rend le choix et sa confiance ; [`AGENT`] au doute.
+pub fn choose<'a>(probabilities: impl IntoIterator<Item = (&'a str, f64)>, situation: &str) -> (&'static str, f64) {
+    let mut best = (AGENT, 0.0);
+    let mut total = 0.0;
+    for (label, probability) in probabilities {
+        let Some((id, ..)) = ACTIONS.iter().find(|(id, ..)| *id == label) else { continue };
+        if possible(id, situation) {
+            total += probability;
+            if probability > best.1 {
+                best = (*id, probability);
+            }
+        }
+    }
+    if total < MIN_POSSIBLE {
+        return (AGENT, 0.0);
+    }
+    (best.0, best.1 / total)
 }
 
 /// Verrouiller coupe l’utilisateur de son travail : la phrase doit parler de l’ordinateur. « Verrouille la colonne » va
@@ -250,8 +385,11 @@ pub async fn read(state: &Arc<AppState>, text: &str) -> Option<&'static str> {
     }
     match super::decide_soon(state, ID, text).await {
         Waited::Decided(decided) => {
-            log::info!("Action à la voix : « {} » à {:.0} % en {} ms", decided.choice, decided.confidence * 100.0, decided.ms);
-            confident(&decided.choice, decided.confidence).filter(|id| decided.served && (*id != "lock" || names_computer(text)))
+            let situation = text.lines().nth(1).unwrap_or_default();
+            let (choice, confidence) = choose(decided.probabilities.iter().map(|(label, p)| (label.as_str(), p.as_f64().unwrap_or_default())), situation);
+            log::info!("Action à la voix : « {choice} » à {:.0} % en {} ms", confidence * 100.0, decided.ms);
+            let action = confident(choice, confidence).filter(|id| decided.served && (*id != "lock" || names_computer(text)))?;
+            (!crate::blocking::run(|| corrected_nearby(state, text))).then_some(action)
         }
         Waited::Failed(error) => {
             log::warn!("Action à la voix non lue : {}", error.message);
@@ -261,9 +399,42 @@ pub async fn read(state: &Arc<AppState>, text: &str) -> Option<&'static str> {
     }
 }
 
+/// Ressemblance au moins entre deux lectures pour qu’une correction vaille pour l’autre (mesurée, AP-177).
+const NEAR_WORDS: f64 = 0.85;
+
+/// Une correction « pas ça » vaut aussi pour une phrase très proche : leurs lectures, déjà faites, se ressemblent. Elle ne
+/// va que vers l’agent : rapprocher ne fait jamais agir.
+fn corrected_nearby(state: &AppState, text: &str) -> bool {
+    let near = || -> crate::error::AppResult<bool> {
+        let Some(trained) = super::trained(state, ID)? else { return Ok(false) };
+        let Some(head) = trained.head.as_ref() else { return Ok(false) };
+        let scaled = |text: &str| -> crate::error::AppResult<Option<Vec<f32>>> {
+            Ok(super::kept_read(state, ID, &store::read_key(&trained.asked, text))?.and_then(|kept| head.scaled(&kept.features).ok()))
+        };
+        let Some(said) = scaled(text)? else { return Ok(false) };
+        for example in super::store(state, ID)?.examples()? {
+            if example.source == Source::Correction && example.label == AGENT && scaled(&example.text)?.is_some_and(|other| likeness(&said, &other) >= NEAR_WORDS) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    };
+    near().unwrap_or_else(|error| {
+        log::warn!("Action à la voix : corrections illisibles ({})", error.message);
+        false
+    })
+}
+
+/// Cosinus de deux lectures réduites.
+fn likeness(a: &[f32], b: &[f32]) -> f64 {
+    let dot = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| f64::from(x * y)).sum::<f64>();
+    dot(a, b) / (dot(a, a) * dot(b, b)).sqrt().max(1e-12)
+}
+
 /// Ce qu’une correction, ou un geste fait par l’agent, a dit de ces mêmes mots sur son poste, quel que soit l’écran.
 fn remembered(state: &AppState, text: &str) -> Option<String> {
-    let words = |text: &str| store::normal(text.lines().next().unwrap_or_default());
+    // Les politesses ôtées : « avance donc, s’il te plaît » est la même demande.
+    let words = |text: &str| crate::pill::orders::bare(&store::normal(text.lines().next().unwrap_or_default()));
     let said = words(text);
     let examples = super::store(state, ID).ok()?.examples().ok()?;
     let mine: Vec<_> = examples.into_iter().filter(|example| words(&example.text) == said).collect();

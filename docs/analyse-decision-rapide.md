@@ -424,16 +424,36 @@ un refus : rien ne part, et la correction s’apprend (AP-112).
   chargé. Au premier usage, apprendre prend environ 45 s sur Metal, en arrière-plan. Windows n’est pas mesuré.
 - Refaire la mesure : `cargo test --lib laya_reads_the_gestures -- --ignored`, avec les variables de l’annexe B.
 
-## 9. Les actions à la voix (AP-174, 2026-12-28)
+## 9. Les actions à la voix (AP-174 puis AP-177, 2026-12-28)
 
-50 actions et `agent`, 5 297 phrases de départ écrites à la main. Vrai modèle, Mac, corpus jamais vu (le quart de
-côté entre parenthèses n’est pas appris et ne règle rien).
+50 actions et `agent`, 6 824 phrases de départ. Vrai modèle, Mac. « Avant » : la tête d’AP-174. « Après » : AP-177.
 
-- Lecture et tête : médiane 175 ms, p95 177 ms (essai à opt-level 2 ; validation croisée 69 %).
-- Apprentissage : 920 s de lectures, 155 s de tête. La tête (8 Mo) est donc livrée apprise.
-- Les axes de la tête se calculent sur 1 200 exemples au plus : sur tous, l’apprentissage prend des heures.
-- La classe `agent` pèse huit fois : sans cela, trois fois plus de faux déclenchements.
-- Laya seule reste faible : voir le tableau du rendu. Les règles portent la plupart des ordres courts.
+| Mesure | Avant | Après |
+|---|---|---|
+| Phrases mises de côté, jamais vues par les deux têtes : ordres bons | 87/227 | 117/227 |
+| Mêmes phrases : mauvaise action | 6 | 4 |
+| Mêmes phrases : demandes pour l’agent prises pour un ordre | 1/66 | 2/66 |
+| Corpus, ordres : Laya seule | 94/236 | 142/236 |
+| Corpus, ordres : règles puis Laya (mauvaise action) | 226/236 (0) | 229/236 (0) |
+| Pièges durs (189 phrases, 4 situations) | 38/756 | 20/756 |
+| Autres pièges du corpus | 57/1680 | 69/1680 |
+| Fichier livré | 8,0 Mo | 1,3 Mo |
+
+- Ajouté au § précédent : les pièges durs ne règlent rien. Les autres pièges montent un peu : plus d’ordres compris
+  coûte là quelques faux.
+- Seuils : sans suite 0,79 ; gênant 0,94 ; fort 0,99. Choisis pour au plus 1,5 %, 0,4 % et 0,1 % de demandes prises pour
+  un ordre, en validation croisée par familles de tournures (706 demandes).
+- Essais écartés (mêmes familles de côté) : 128 axes comprennent moins à faux égal ; 768 axes n’ajoutent rien de net ;
+  lire chaque phrase dans une seconde situation non plus ; analyse discriminante et plus proches voisins sont bien moins
+  bons ; la moyenne avec une régression ridge sur les 6 144 traits gagne environ cinq points, mais demande un second
+  calcul lourd : pas retenue.
+- Correction proche : à 0,85, 40 % des mêmes mots dits autrement, 5 % des phrases à un mot d’écart, 1 % des phrases
+  d’un autre sens aux mots proches (vers l’agent, donc sans action).
+- Temps : la lecture domine (médiane 175 ms sur Metal) ; la tête repliée coûte moins d’une milliseconde.
+- Apprentissage de la tête livrée : les lectures (18 min pour tout relire), puis deux têtes, environ 8 min chacune.
+- La classe `agent` pèse huit fois.
+- Refaire la mesure : `cargo test --lib laya_learns_the_actions -- --ignored --nocapture`, avec les variables de
+  l’annexe B.
 
 ## Questions pour Alexandre
 
