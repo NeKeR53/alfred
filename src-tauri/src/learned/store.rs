@@ -158,6 +158,12 @@ struct StoredTrained {
     report: Report,
 }
 
+/// Une tête livrée avec l’application (`actions.rs`), écrite comme [`Store::save_trained`]. `None` : illisible.
+pub fn parse_trained(bytes: &[u8]) -> Option<Trained> {
+    let stored: StoredTrained = serde_json::from_slice(bytes).ok()?;
+    Some(Trained { asked: stored.asked, head: stored.head.map(head_of).transpose().ok()?, calibration: stored.calibration, report: stored.report })
+}
+
 fn stored_head(head: &Head) -> StoredHead {
     StoredHead {
         labels: head.labels.clone(),

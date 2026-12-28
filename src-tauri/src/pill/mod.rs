@@ -385,6 +385,9 @@ pub struct Pill {
     closed: Option<orders::Closed>,
     /// La bibliothèque de voix, pour lire « avec ma voix » (AP-171).
     voices: Vec<crate::voice::LibraryVoice>,
+    /// L’action que Laya a lue dans les mots qui arrivent, et, sinon, ce qu’elle a lu (AP-174).
+    decided: Option<(String, orders::Order)>,
+    unseen: Option<String>,
     /// Accord irréversible parti : son geste se joue quand l’action est faite (question, ce que dit Alfred).
     awaited: Option<(String, Option<String>)>,
     /// Accord annulable en attente de son délai : identifiant (celui de la question), réponse à envoyer.
@@ -2718,6 +2721,11 @@ pub(crate) async fn open_if_asked(state: &Arc<AppState>, conversation: &str, id:
         run(state, Effect::None).await;
     }
     opened
+}
+
+/// Une présentation est ouverte : Laya reste chaude.
+pub(crate) fn has_tale() -> bool {
+    pill().tale.is_some()
 }
 
 fn voice_request(effect: &mut Effect) {

@@ -425,13 +425,17 @@ pub fn is_short(text: &str) -> bool {
 /// compris, pas sûr, ou modèle absent, froid, lent ou en panne. Les mots vont alors à l’agent.
 pub(super) async fn understand(state: &Arc<AppState>, text: &str) -> Option<Heard> {
     let text = text.trim();
+    // La couche de décision (AP-174) : une action reconnue se fera au passage des mots, sans autre lecture.
+    super::orders::learn_voices(state);
+    if super::orders::decide(state, text).await.is_some() {
+        return None;
+    }
     let (screen, old) = {
         let pill = super::pill();
         let screen = pill.screen()?;
         let old = pill.is_old(&screen);
         (screen, old)
     };
-    super::orders::learn_voices(state);
     // Un ordre d’affichage (AP-171) se fait sans attendre le modèle.
     let ordered = super::pill().takes_order(text, crate::voice::reply::speaking());
     if text.is_empty() || ordered || ruled(text, &screen) != Act::Words || !old && super::contents::asked_on(text, &screen).is_some() {

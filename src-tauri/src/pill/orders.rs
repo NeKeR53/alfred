@@ -16,6 +16,7 @@ use super::consent;
 use super::questions::{self, Browse, Question, SpokenPreview};
 use super::{contents, gestures, hearing, live, tell, Effect, Phase, Pill, Surface};
 use crate::error::{AppError, AppResult};
+use crate::learned::actions;
 use crate::state::AppState;
 use crate::voice::LibraryVoice;
 use crate::voice::library;
@@ -542,7 +543,10 @@ impl Pill {
             Order::ShowMeeting => recording,
             Order::StopConversation => self.live_since.is_some(),
             Order::StartConversation => self.live_since.is_none(),
-            Order::Retell(voice) => library::named(&self.voices, voice).is_some() && self.told_content().is_some(),
+            Order::Retell(voice) => {
+                let known = if voice.is_empty() { !self.voices.is_empty() } else { voice == library::USUAL || library::named(&self.voices, voice).is_some() };
+                known && self.told_content().is_some()
+            }
             Order::ShowStack | Order::Hush | Order::ListenStart | Order::OpenApp { .. } => true,
         }
     }
@@ -697,6 +701,12 @@ impl Pill {
         self.waiting_contents().into_iter().find(|question| question.is_told()).cloned().or_else(|| closed.filter(Question::is_told))
     }
 
+    fn next_voice(&self) -> String {
+        let current = self.telling().and_then(|telling| telling.voice);
+        let at = current.and_then(|name| self.voices.iter().position(|voice| voice.name == name)).map_or(0, |at| at + 1);
+        self.voices.get(at).map_or_else(|| library::USUAL.to_string(), |voice| voice.name.clone())
+    }
+
     /// Redit le récit avec cette voix, sur place.
     fn retell(&mut self, wanted: &library::Wanted) {
         let Some(mut question) = self.told_content() else { return };
@@ -771,6 +781,13 @@ impl Pill {
         if self.read_by_rules(text) && !redits {
             return None;
         }
+        // Ce que Laya a lu dans ces mêmes mots ([`decide`]).
+        if let Some((_, order)) = self.decided.take().filter(|(said, order)| said == text && self.applies(order, speaking)) {
+            if matches!(self.phase, Phase::Listening | Phase::Typing { .. }) {
+                self.phase = Phase::Closed;
+            }
+            return Some(self.apply(&order));
+        }
         if let Some(read) = read(text, &self.voices) {
             return self.applies(&read.order, speaking).then(|| {
                 // Ces mots sont la dictée ou la saisie en cours : elle est finie.
@@ -816,6 +833,79 @@ impl Pill {
     }
 }
 
+/// L’ordre d’une action que Laya a lue. Le numéro et le nom de voix viennent des mots : absents, l’agent lit.
+pub(crate) fn of_action(action: &str, said: &str, voices: &[LibraryVoice]) -> Option<Order> {
+    let words = consent::plain(said);
+    Some(match action {
+        "open" => Order::Open,
+        "start" => Order::Start,
+        "pause" => Order::Pause,
+        "resume" => Order::Resume,
+        "replay" => Order::Replay,
+        "restart" => Order::Restart,
+        "play" => Order::Page(words.iter().find_map(|word| number(word)).filter(|page| *page > 0)?),
+        "next" => Order::Next,
+        "previous" => Order::Previous,
+        "close" => Order::Close(Front::Any),
+        "reopen" => Order::Reopen,
+        // Une voix nommée, la sienne pour « Alfred », sinon la suivante (nom vide).
+        "voice" => {
+            let spans = (0..words.len()).flat_map(|from| (from + 1..=words.len().min(from + 4)).rev().map(move |to| (from, to)));
+            let named = spans.map(|(from, to)| words[from..to].join(" ")).find(|name| library::named(voices, name).is_some());
+            let usual = words.iter().any(|word| word == "alfred") && words.iter().any(|word| kind(word) == Some(Word::Voice));
+            Order::Retell(named.or_else(|| usual.then(|| library::USUAL.to_string())).unwrap_or_default())
+        }
+        "live_start" => Order::StartConversation,
+        "live_stop" => Order::StopConversation,
+        "listen_start" => Order::ListenStart,
+        "listen_stop" => Order::ListenStop,
+        "stack" => Order::ShowStack,
+        "close_all" => Order::CloseAll,
+        "hush" => Order::Hush,
+        "meeting_show" => Order::ShowMeeting,
+        "open_app" => Order::OpenApp { conversation: false },
+        _ => return None,
+    })
+}
+
+impl Pill {
+    /// La situation que Laya lit avec la phrase.
+    fn situation(&self) -> String {
+        let tale = match self.telling().map(|telling| telling.state) {
+            Some("done") => Some("finie"),
+            Some("paused") => Some("en pause"),
+            Some(_) => Some("en cours"),
+            None => (self.preview.is_none() && self.waiting_contents().iter().any(|question| question.is_told())).then_some("prête"),
+        };
+        let shown = self.preview.is_some() || self.meeting.is_some();
+        actions::situation(tale, shown, self.recording_meeting().is_some(), self.live_since.is_some())
+    }
+}
+
+/// Après les règles : Laya dit-elle une action faisable ? Elle reste alors dans la pastille jusqu’au passage des mots
+/// ([`Pill::ordered`]). Devant une question qui attend, seuls les gestes lisent (accords).
+pub(super) async fn decide(state: &Arc<AppState>, text: &str) -> Option<Order> {
+    let read_text = {
+        let mut pill = super::pill();
+        pill.decided = None;
+        pill.unseen = None;
+        let awaits = pill.screen().is_some_and(|screen| screen.question.awaits());
+        if awaits || !actions::is_short(text) || pill.takes_order(text, crate::voice::reply::speaking()) || pill.read_by_rules(text) {
+            return None;
+        }
+        actions::read_text(text, &pill.situation())
+    };
+    let action = actions::read(state, &read_text).await;
+    let mut pill = super::pill();
+    let order = action.and_then(|action| of_action(action, text, &pill.voices)).filter(|order| pill.applies(order, crate::voice::reply::speaking()));
+    match &order {
+        Some(order) => pill.decided = Some((text.to_string(), order.clone())),
+        // L’agent la lit : s’il en fait un geste, ce sera un exemple.
+        None => pill.unseen = Some(read_text),
+    }
+    order
+}
+
 /// La pastille apprend les noms des voix, pour lire « avec ma voix » sans attendre.
 pub(super) fn learn_voices(state: &AppState) {
     if let Ok(config) = crate::blocking::run(|| crate::voice::load_config(state)) {
@@ -845,6 +935,8 @@ pub(super) fn carry_out(state: &Arc<AppState>, order: Order) {
         Order::Hush => super::background(async { crate::voice::reply::hush().await }),
         Order::StartConversation => live::start(state),
         Order::Retell(voice) => {
+            // Sans nom : la voix de la bibliothèque qui suit celle du récit.
+            let voice = if voice.is_empty() { super::pill().next_voice() } else { voice };
             let wanted = crate::blocking::run(|| library::wanted(state, &voice));
             super::pill().retell(&wanted);
             super::publish(state, false);
@@ -929,6 +1021,23 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
         "state" => None,
         other => return Err(AppError::new(format!("Action inconnue : « {other} » ({}).", ACTIONS.join(", ")))),
     };
+    // La demande qu’Alfred n’avait pas lue : son geste en devient un exemple.
+    let missed = super::pill().unseen.take();
+    let action = match action.as_str() {
+        "page" => "play",
+        "close_all" | "replay" | "restart" | "next" | "previous" | "pause" | "resume" | "open" | "reopen" | "hush" => action.as_str(),
+        "close" | "stop_tale" => "close",
+        "show_stack" => "stack",
+        "listen_start" | "listen_stop" => action.as_str(),
+        "start_conversation" => "live_start",
+        "stop_conversation" => "live_stop",
+        _ => "",
+    };
+    if let Some(text) = missed.filter(|_| !action.is_empty()) {
+        if let Err(error) = crate::blocking::run(|| crate::learned::learn(state, actions::ID, &text, action, crate::learned::store::Source::Alfred)) {
+            log::warn!("Action à la voix : exemple non gardé ({})", error.message);
+        }
+    }
     let speaking = crate::voice::reply::speaking();
     learn_voices(state);
     if let Some(order) = &order {

@@ -19,6 +19,7 @@
 //!   décision s’abstient (`review`).
 //! - **Plus tard** : une décision déclarée par un module ou créée par un agent (`Owner`), structure seulement.
 
+pub mod actions;
 pub mod adresse;
 pub mod calibrate;
 pub mod depart;
@@ -93,7 +94,7 @@ impl Definition {
 
 /// Toutes les décisions apprises de l’espace.
 pub fn definitions(state: &AppState) -> AppResult<Vec<Definition>> {
-    Ok(vec![pastille::definition(state)?, gestes::definition(), adresse::definition()])
+    Ok(vec![pastille::definition(state)?, gestes::definition(), adresse::definition(), actions::definition()])
 }
 
 pub fn definition(state: &AppState, id: &str) -> AppResult<Definition> {
@@ -105,6 +106,9 @@ pub fn definition(state: &AppState, id: &str) -> AppResult<Definition> {
     }
     if id == adresse::ID {
         return Ok(adresse::definition());
+    }
+    if id == actions::ID {
+        return Ok(actions::definition());
     }
     Err(AppError::new(format!("Aucune décision apprise « {id} » : `alfred learned_decisions` les liste.")))
 }
@@ -121,6 +125,9 @@ fn starts(state: &AppState, id: &str) -> AppResult<Vec<Example>> {
     if id == adresse::ID {
         return Ok(adresse::starts());
     }
+    if id == actions::ID {
+        return Ok(actions::starts());
+    }
     if id != pastille::ID {
         return Ok(Vec::new());
     }
@@ -132,7 +139,7 @@ fn starts(state: &AppState, id: &str) -> AppResult<Vec<Example>> {
 
 /// Empreinte des exemples de départ : changés (agent ajouté, fiche changée, exemples écrits par Alfred), la tête
 /// réapprend.
-fn start_key(starts: &[Example]) -> String {
+pub(crate) fn start_key(starts: &[Example]) -> String {
     use sha2::Digest;
     let mut hasher = sha2::Sha256::new();
     // La façon d’apprendre (`teach.rs`) : elle change, tout se réapprend une fois.
@@ -175,7 +182,9 @@ fn trained(state: &AppState, id: &str) -> AppResult<Option<Arc<Trained>>> {
     if let Some(found) = memory().get(&key).and_then(|loaded| loaded.trained.clone()) {
         return Ok(found);
     }
-    let found = store(state, id)?.trained()?.map(Arc::new);
+    // Les actions à la voix arrivent apprises : rien à attendre au premier lancement.
+    let shipped = || (id == actions::ID).then(actions::shipped).flatten();
+    let found = store(state, id)?.trained()?.or_else(shipped).map(Arc::new);
     memory().entry(key).or_default().trained = Some(found.clone());
     Ok(found)
 }
@@ -288,7 +297,7 @@ pub fn refresh_all(state: &Arc<AppState>) {
     let state = state.clone();
     crate::blocking::spawn(async move {
         let _ = tokio::task::spawn_blocking(move || {
-            for id in [pastille::ID, gestes::ID, adresse::ID] {
+            for id in [pastille::ID, gestes::ID, adresse::ID, actions::ID] {
                 let _ = refresh(&state, id);
             }
         })
