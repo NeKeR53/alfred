@@ -16,6 +16,7 @@ use super::consent;
 use super::questions::{self, Browse, Question, SpokenPreview};
 use super::{contents, gestures, hearing, live, tell, Effect, Phase, Pill, Surface};
 use crate::error::{AppError, AppResult};
+use crate::desk::Desk;
 use crate::learned::actions;
 use crate::state::AppState;
 use crate::voice::LibraryVoice;
@@ -75,6 +76,15 @@ pub enum Order {
     /// Le récit repart avec cette voix de la bibliothèque (« avec ma voix »).
     Retell(String),
     OpenApp { conversation: bool },
+    /// Une commande de l’ordinateur (`desk/`, AP-175).
+    Desk(Desk),
+    /// Défait la dernière commande qui se défait.
+    Undo,
+    /// « Qu’est-ce qui tourne ? »
+    Running,
+    /// Arrête le seul travail en cours.
+    StopWork,
+    Settings,
 }
 
 /// Un ordre lu dans des mots.
@@ -221,7 +231,7 @@ const WORDS: &[(Word, &str)] = &[
     (Word::Card, "carte"),
     (Word::Message, "message"),
     (Word::Meeting, "reunion meeting besprechung riunione"),
-    (Word::Voice, "voix son voice"),
+    (Word::Voice, "voix voice"),
     (Word::Speech, "parler talking"),
     (Word::Conversation, "conversation discussion conversacion conversazione unterhaltung gesprach dauergesprach"),
     (Word::Stack, "pile stack notification notifications notif notifs"),
@@ -282,7 +292,7 @@ fn bare_words(text: &str) -> Vec<String> {
 }
 
 /// Les mots sans politesses, pour relire un nom (« tu peux me montrer la photo de Boris »).
-pub(super) fn bare(text: &str) -> String {
+pub(crate) fn bare(text: &str) -> String {
     bare_words(text).join(" ")
 }
 
@@ -301,7 +311,38 @@ fn voiced(text: &str, voices: &[LibraryVoice]) -> Option<(String, String)> {
 /// L’ordre que ces mots donnent, s’ils n’en disent pas plus. `voices` : la bibliothèque, pour « avec ma voix ». Deux
 /// membres de phrase qui disent le même ordre comptent pour un (« Reviens au début, relance la slide 1 »).
 pub fn read(text: &str, voices: &[LibraryVoice]) -> Option<Read> {
-    read_one(text, voices).or_else(|| said_twice(text, voices))
+    read_one(text, voices).or_else(|| said_twice(text, voices)).or_else(|| listed(text).map(|order| Read { order, named: true }))
+}
+
+/// Les ordres hors écran qui se disent d’une façon fixe : la phrase entière, politesses ôtées, est au catalogue
+/// (`desk/phrases.json`, sans les formes mises de côté). Les chiffres sont lus dans les mots.
+const LISTED: &[(&str, &str)] = &[
+    ("undo", "annule|annule ca|defais ca|undo|undo that|ruckgangig|deshaz|annulla"),
+    ("running", "qu est ce qui tourne|what s running|was lauft|que esta en marcha|cosa sta girando"),
+    ("stop_work", "arrete ce travail|arrete la tache|stop this job|stopp diese arbeit|deten este trabajo|ferma questo lavoro"),
+    ("settings", "ouvre les reglages|ouvre les parametres|open the settings|offne die einstellungen|abre los ajustes|apri le impostazioni"),
+];
+
+fn shape(text: &str) -> String {
+    bare_words(text).iter().map(|word| if word.chars().all(|c| c.is_ascii_digit()) { "#" } else { word }).collect::<Vec<_>>().join(" ")
+}
+
+fn listed(text: &str) -> Option<Order> {
+    static TABLE: std::sync::OnceLock<std::collections::HashMap<String, &'static str>> = std::sync::OnceLock::new();
+    if text.contains(['?', '？', '¿']) && !LISTED.iter().any(|(_, phrases)| phrases.split('|').any(|known| known == shape(text))) {
+        // Une question n’agit que si la commande en est une (heure, batterie, agenda).
+        let asked = TABLE.get()?.get(&shape(text))?;
+        return ["alarms", "time", "date", "battery", "next_event"].contains(asked).then(|| of_action(asked, text, &[])).flatten();
+    }
+    let table = TABLE.get_or_init(|| {
+        let mut table: std::collections::HashMap<String, &'static str> =
+            actions::desk_phrases().iter().map(|(action, _, said)| (shape(said), *action)).collect();
+        for (action, phrases) in LISTED {
+            table.extend(phrases.split('|').map(|said| (said.to_string(), *action)));
+        }
+        table
+    });
+    of_action(table.get(&shape(text))?, text, &[])
 }
 
 fn said_twice(text: &str, voices: &[LibraryVoice]) -> Option<Read> {
@@ -520,7 +561,7 @@ impl Pill {
             Order::Pause => tale == Some(false),
             Order::Resume => tale.is_some(),
             Order::Restart => tale.is_some() || several || !preview && self.told_content().is_some(),
-            Order::Replay => tale.is_some(),
+            Order::Replay => tale.is_some() || self.last_said.is_some(),
             Order::Start => tale.is_some() || waiting,
             // Pendant un récit, « stop » le met en pause ; hors récit, il coupe la voix.
             Order::Stop => tale == Some(false) || speaking,
@@ -547,7 +588,9 @@ impl Pill {
                 let known = if voice.is_empty() { !self.voices.is_empty() } else { voice == library::USUAL || library::named(&self.voices, voice).is_some() };
                 known && self.told_content().is_some()
             }
+            Order::Undo => self.undo.is_some(),
             Order::ShowStack | Order::Hush | Order::ListenStart | Order::OpenApp { .. } => true,
+            Order::Desk(_) | Order::Running | Order::StopWork | Order::Settings => true,
         }
     }
 
@@ -560,8 +603,11 @@ impl Pill {
             Order::Last => self.step_to(Browse::Last),
             Order::Page(page) => self.step_to(Browse::Page(*page)),
             Order::Replay => {
+                // Hors récit, « répète » redit la dernière phrase dite.
+                let told = self.tale_done().is_some();
                 self.tale_replay();
-                self.done_order()
+                self.done_order();
+                if told { Effect::None } else { Effect::Order(Order::Replay) }
             }
             Order::Show(name) => {
                 if let Some(item) = self.named_item(name) {
@@ -677,7 +723,16 @@ impl Pill {
                 self.done_order();
                 Effect::Order(Order::ShowMeeting)
             }
-            Order::ListenStart | Order::ListenStop | Order::StartConversation | Order::StopConversation | Order::Retell(_) => {
+            Order::ListenStart
+            | Order::ListenStop
+            | Order::StartConversation
+            | Order::StopConversation
+            | Order::Retell(_)
+            | Order::Desk(_)
+            | Order::Undo
+            | Order::Running
+            | Order::StopWork
+            | Order::Settings => {
                 self.done_order();
                 Effect::Order(order.clone())
             }
@@ -864,8 +919,33 @@ pub(crate) fn of_action(action: &str, said: &str, voices: &[LibraryVoice]) -> Op
         "hush" => Order::Hush,
         "meeting_show" => Order::ShowMeeting,
         "open_app" => Order::OpenApp { conversation: false },
-        _ => return None,
+        "undo" => Order::Undo,
+        "running" => Order::Running,
+        "stop_work" => Order::StopWork,
+        "settings" => Order::Settings,
+        desk => Order::Desk(of_desk(desk, said)?),
     })
+}
+
+/// La commande de l’ordinateur d’une action. La musique doit être nommée (« suivante » seul vise l’écran) ; une page,
+/// une conversation ou une automatisation d’Alfred à ouvrir va à l’agent ; ce qui manque (durée, niveau) aussi.
+fn of_desk(action: &str, said: &str) -> Option<Desk> {
+    const MUSIC: &str = "musique chanson chansons morceau morceaux piste titre playlist album zik spotify podcast radio disque son music song track musik lied titel musica cancion tema pista canzone brano pezzo";
+    const ALFRED: &str = "page pages conversation conversations automatisation automatisations reglages parametres preferences settings seite pagina";
+    let words = consent::plain(said);
+    let holds = |list: &str| words.iter().any(|word| list.split(' ').any(|known| known == word));
+    let name = match action {
+        "music_pause" => "pause",
+        "music_resume" => "resume",
+        "music_next" => "next",
+        "music_previous" => "previous",
+        "app_open" => "open",
+        other => other,
+    };
+    if !crate::desk::ACTIONS.contains(&name) || (action.starts_with("music_") && !holds(MUSIC)) || (name == "open" && holds(ALFRED)) {
+        return None;
+    }
+    Desk::from_words(name, said, None).ok()
 }
 
 impl Pill {
@@ -962,7 +1042,108 @@ pub(super) fn carry_out(state: &Arc<AppState>, order: Order) {
                 super::voices::follow(state, &meeting);
             }
         }
+        Order::Desk(order) => desk(state, order),
+        Order::Undo => {
+            let undo = super::pill().undo.take();
+            if let Some(order) = undo {
+                desk(state, order);
+            }
+        }
+        Order::Replay => {
+            let said = super::pill().last_said.clone();
+            if let Some(said) = said {
+                say(state, said);
+            }
+        }
+        Order::Running => {
+            let running = activities();
+            let said = if running.is_empty() {
+                crate::i18n::tr("Rien ne tourne.")
+            } else {
+                running.iter().map(|(_, label)| label.as_str()).collect::<Vec<_>>().join(", ")
+            };
+            told(state, &said, true);
+        }
+        Order::StopWork => stop_work(state),
+        Order::Settings => command(state, "app.open", json!({ "settings": "premiers" })),
         _ => {}
+    }
+}
+
+/// Une commande du cœur, comme la fenêtre la lance.
+fn command(state: &Arc<AppState>, name: &'static str, args: Value) {
+    let state = state.clone();
+    super::background(async move {
+        if let Err(error) = crate::dispatch::dispatch(state.clone(), name, args).await {
+            tell::card(&state, &crate::i18n::translate(&error.message), true);
+        }
+    });
+}
+
+/// La commande de l’ordinateur : sa réponse se montre, et se dit si c’était une question.
+fn desk(state: &Arc<AppState>, order: Desk) {
+    let order = match order {
+        // « Rappelle-moi ça » : ce qui est devant lui.
+        Desk::Alarm { kind, when, subject: None } => {
+            let pill = super::pill();
+            let front = pill.preview.as_ref().and_then(|(id, _)| pill.question(id).ok()).map(|question| question.question.clone());
+            Desk::Alarm { kind, when, subject: front }
+        }
+        other => other,
+    };
+    let state = state.clone();
+    super::background(async move {
+        match crate::desk::make(&state, order).await {
+            Ok(done) => {
+                if done.undo.is_some() {
+                    super::pill().undo = done.undo.clone();
+                }
+                told(&state, &done.said, done.aloud);
+            }
+            Err(error) => tell::card(&state, &crate::i18n::translate(&error.message), true),
+        }
+    });
+}
+
+/// La réponse d’une commande : montrée près de l’heure, dite si `aloud`.
+pub(crate) fn told(state: &Arc<AppState>, said: &str, aloud: bool) {
+    tell::card(state, said, false);
+    if aloud {
+        say(state, said.to_string());
+    }
+}
+
+/// Gardée pour « répète ».
+pub(crate) fn said_aloud(phrase: &str) {
+    super::pill().last_said = Some(phrase.to_string());
+}
+
+fn say(state: &Arc<AppState>, phrase: String) {
+    let state = state.clone();
+    super::background(async move {
+        if let Err(error) = crate::voice::reply::say_in_turn(&state, &phrase, true, &crate::voice::reply::Speaker::default()).await {
+            log::warn!("Réponse non dite : {}", error.message);
+        }
+    });
+}
+
+/// Ce qui travaille : (identifiant, libellé).
+fn activities() -> Vec<(String, String)> {
+    let view = super::activities::view_value();
+    let text = |value: &Value, key: &str| value[key].as_str().unwrap_or_default().to_string();
+    view["activities"].as_array().map(|list| list.iter().map(|one| (text(one, "id"), text(one, "label"))).collect()).unwrap_or_default()
+}
+
+/// Un seul travail : il s’arrête. Plusieurs : leurs noms, il dit lequel.
+fn stop_work(state: &Arc<AppState>) {
+    let running = activities();
+    match running.as_slice() {
+        [] => told(state, &crate::i18n::tr("Rien ne tourne."), true),
+        [(id, _)] => command(state, "pill.activities.stop", json!({ "id": id })),
+        several => {
+            let names = several.iter().map(|(_, label)| label.as_str()).collect::<Vec<_>>().join(", ");
+            told(state, &format!("{} {names}", crate::i18n::tr("Plusieurs travaux, dites lequel arrêter :")), true);
+        }
     }
 }
 

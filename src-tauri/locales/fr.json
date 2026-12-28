@@ -2162,5 +2162,7 @@
   "Windows ne donne pas son calendrier à Alfred : demandez à Alfred de lire votre agenda en ligne.",
   "Windows refuse d’ouvrir le bureau à l’agent ({error}).",
   "Windows refuse de lancer le processus (erreur {error}).",
-  "Worker"
-]
+  "Worker",
+  "Rien ne tourne.": "Rien ne tourne.",
+  "Plusieurs travaux, dites lequel arrêter :": "Plusieurs travaux, dites lequel arrêter :"
+}

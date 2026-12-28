@@ -650,6 +650,7 @@ pub async fn tell(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, starte
 pub async fn say_in_turn(state: &Arc<AppState>, phrase: &str, asked: bool, speaker: &Speaker) -> AppResult<bool> {
     let hushed = HUSHED.load(Ordering::SeqCst);
     let _turn = TURN.lock().await;
+    crate::pill::orders::said_aloud(phrase);
     let busy = || super::owner().is_some() || crate::pill::meeting::active();
     let waiting = std::time::Instant::now();
     loop {

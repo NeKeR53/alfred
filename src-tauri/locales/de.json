@@ -2162,5 +2162,7 @@
   "vendredi": "Freitag",
   "Windows n’a pas verrouillé l’écran : faites Windows, L.": "Windows hat den Bildschirm nicht gesperrt: Drücken Sie Windows, L.",
   "Windows ne donne pas l’état de la batterie.": "Windows meldet den Akkustand nicht.",
-  "Windows ne donne pas son calendrier à Alfred : demandez à Alfred de lire votre agenda en ligne.": "Windows gibt Alfred keinen Zugriff auf den Kalender: Bitten Sie Alfred, Ihren Online-Kalender zu lesen."
+  "Windows ne donne pas son calendrier à Alfred : demandez à Alfred de lire votre agenda en ligne.": "Windows gibt Alfred keinen Zugriff auf den Kalender: Bitten Sie Alfred, Ihren Online-Kalender zu lesen.",
+  "Rien ne tourne.": "Es läuft nichts.",
+  "Plusieurs travaux, dites lequel arrêter :": "Mehrere Arbeiten laufen, sag welche stoppen:"
 }

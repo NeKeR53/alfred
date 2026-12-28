@@ -109,6 +109,11 @@ fn id(order: &Order) -> &'static str {
         Order::StopConversation => "stop_conversation",
         Order::Retell(_) => "retell",
         Order::OpenApp { .. } => "open_app",
+        Order::Desk(_) => "desk",
+        Order::Undo => "undo",
+        Order::Running => "running",
+        Order::StopWork => "stop_work",
+        Order::Settings => "settings",
     }
 }
 

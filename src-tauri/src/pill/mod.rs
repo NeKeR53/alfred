@@ -384,6 +384,10 @@ pub struct Pill {
     /// La grande vue fermée en dernier : « rouvre » la rend (AP-171).
     closed: Option<orders::Closed>,
     /// La bibliothèque de voix, pour lire « avec ma voix » (AP-171).
+    /// La commande qui défait la dernière (« annule »).
+    undo: Option<crate::desk::Desk>,
+    /// La dernière phrase dite à voix haute (« répète »).
+    pub(crate) last_said: Option<String>,
     voices: Vec<crate::voice::LibraryVoice>,
     /// L’action que Laya a lue dans les mots qui arrivent, et, sinon, ce qu’elle a lu (AP-174).
     decided: Option<(String, orders::Order)>,
