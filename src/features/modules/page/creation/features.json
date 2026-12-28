@@ -296,7 +296,7 @@
       "group": "automation",
       "calls": ["shell.notify(", "badge."],
       "agent": {
-        "tools": ["notify"]
+        "tools": ["notify", "desk"]
       }
     }
   ],

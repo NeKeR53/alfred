@@ -4781,3 +4781,33 @@ s’annonçait : seuls « montre », « affiche », « ouvre » et « lis » val
   l’arrête pas : l’heure vient de lui.
 - **Changer** : `replaces` déplace, `alfred close_question <id>` annule ; sans `id`, il donne ce qui est programmé.
 - **Limite** : Alfred ne réveille pas un ordinateur en veille. Un départ programmé ne se voit pas encore dans la pastille.
+
+### AP-175. Les commandes de l’ordinateur, sans agent
+
+Demande (2026-12-28) : piloter à la voix, par Laya, sans passer par un agent. « Ajoute tout. » Même périmètre sur Mac et
+Windows. Ce lot écrit ce que les ordres font (`src-tauri/src/desk/`) ; la couche de décision (AP-174) les branche.
+
+- **Une entrée** : `desk::make(state, Desk) -> Done` : la phrase à montrer, `aloud` pour une question, `undo` (l’ordre
+  inverse). `Desk::from_words(action, mots, sujet)` lit durée, heure, niveau et application (`slots.rs`, cinq langues).
+- **Jamais retenu** : au-delà de 250 ms, « C’est en cours. », puis une carte dit le résultat ou la panne.
+- **Agents** : outil `desk` (`action`, `value`, `target`), pour tous, avec les mêmes fonctions.
+- **Minuteurs et rappels** : table `desk_alarms`, veille unique partagée avec AP-170. Ils sonnent une fois (son du système
+  et carte qui attend d’être fermée), même après un redémarrage, alors avec l’heure prévue.
+- **Silence** : comme « Ne pas déranger » (AP-134) : Alfred ne parle plus de lui-même et n’envoie plus de notification au
+  système ; il répond à qui lui parle. Icône barrée. Fin seule, ou par un ordre.
+- **Musique** : l’application qui joue. **Applications** : les installées seulement, jamais un fichier.
+- **Phrases de Laya** : `desk/phrases.json` (25 ordres) et `desk/pieges.json` ; `cote: true` ne s’apprend jamais.
+
+| Commande | Autorisation macOS | Mac | Windows |
+|---|---|---|---|
+| Son | aucune | CoreAudio | `IAudioEndpointVolume` |
+| Minuteurs, rappels, silence | aucune | commun | commun |
+| Musique | aucune | MediaRemote (privé) | `GlobalSystemMediaTransportControls` |
+| Ouvrir une application | aucune | dossiers Applications, `NSWorkspace` | dossier `AppsFolder` |
+| Verrouiller | aucune | `login` (privé) | `LockWorkStation` |
+| Luminosité | aucune | `DisplayServices` (privé), écran intégré | WMI, puis DDC/CI |
+| Capture | Enregistrement de l’écran | `screencapture`, dossier choisi dans macOS | GDI, dossier « Captures d’écran » |
+| Heure, date, batterie | aucune | IOKit | `GetSystemPowerStatus` |
+| Prochain rendez-vous | Calendrier (et le droit `calendars` de l’application) | EventKit, lecture seule | `Appointments` ; une application hors Store peut se le voir refuser, la phrase le dit |
+
+Ni Accessibilité ni Automatisation. Une capture rangée sur le Bureau peut faire demander l’accès à ce dossier.

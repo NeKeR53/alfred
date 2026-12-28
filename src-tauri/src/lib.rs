@@ -28,6 +28,7 @@ mod clients;
 mod tool_accounts;
 mod code_mode;
 mod code_mode_skills;
+mod desk;
 mod commands;
 mod composants;
 mod composer;

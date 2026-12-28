@@ -358,6 +358,9 @@ guide de l’agent est `alfred guide capacites` (`docs/espace/marches/capacites.
 Les fiches se gèrent avec les mêmes outils pour Claude Code, Codex et OpenCode : `propose_agent` (créer, modifier),
 `widen_agent --undo` (annuler), `remove_agent` et `restore_agent` (AP-165, `docs/agents-et-pastille.md`).
 
+Les commandes de l’ordinateur (son, minuteurs, musique, écran, agenda) ne sont pas une capacité d’IA : outil `desk`
+(AP-175, `docs/agents-et-pastille.md`).
+
 ## Commandes
 
 | Commande | Rôle |

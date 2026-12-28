@@ -8,5 +8,9 @@
   <string>Alfred écoute le micro pendant une dictée ou une réunion, pour la transcrire sur cet ordinateur.</string>
   <key>NSAudioCaptureUsageDescription</key>
   <string>Alfred enregistre le son des autres participants d’une réunion en visio, pour la transcrire sur cet ordinateur.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key>
+  <string>Alfred lit votre prochain rendez-vous quand vous le lui demandez, sans rien changer.</string>
+  <key>NSCalendarsUsageDescription</key>
+  <string>Alfred lit votre prochain rendez-vous quand vous le lui demandez, sans rien changer.</string>
 </dict>
 </plist>
