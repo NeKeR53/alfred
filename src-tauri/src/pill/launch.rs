@@ -278,7 +278,7 @@ mod tests {
         let _one = ONE.lock().await;
         pretend(false, false);
         let (state, _dir) = test_state();
-        request::spoke(&state, "a170-relance", "Relance la présentation du badminton avec ma voix");
+        request::spoke(&state, "a170-relance", "Relance la présentation avec ma voix. Go, fais-le.");
         request::delivered(&state, "a170-relance", Some("pill-1"));
         let told = ask(&state, "a170-relance", json!({})).await;
         assert_eq!((&told["opened"], &told["announced"]), (&json!(true), &Value::Null), "{told}");
