@@ -4187,6 +4187,23 @@ décision ou un « écarter » le retire.
   Chercher les tours coupés dans 2 000 conversations de 100 Ko : 35 ms.
 - **Non vérifié** : la vraie application, la vraie voix, la coupure d’un tour sur de vraies données, Windows.
 
+### AP-168. Une page HTML montrée se voit comme une page
+
+Demande (2026-12-28) : cinq diapositives montrées au centre s’affichaient géantes, coupées et sans image. Cause : la grande vue
+les rendait comme un courriel (`HtmlContent`), sans `<html>` ni `<body>`. Leurs styles se perdaient, et `100vw` valait la
+fenêtre d’Alfred. socle-ui 9.23.0 (D-902) ajoute une vraie page web. Un courriel ne change pas.
+
+**Règle.**
+
+- **Une diapositive se voit entière**, en 16:9, au plus grand qui tient, avec ses images et ses animations. Une diapositive
+  aux dimensions fixes (1920 × 1080) se réduit à la place.
+- **Une page longue se lit** à la taille normale et défile : molette, haut et bas, Page préc. et suiv.
+- **Ni script, ni réseau.** La page est dans un cadre isolé. Ses images du disque se cherchent dans son dossier.
+- **Un lien suivi** prend la place de la vue, comme ailleurs (AP-166, AP-167).
+- **Le clavier reste à la vue** : Échap, flèches, Début, Fin, chiffres. La page n’a ni survol ni sélection de texte.
+- **Poids.** Un fichier HTML se lit jusqu’à 24 Mo, pour ses photos intégrées (`viewer.rs`). Les autres textes gardent 2 Mo.
+- **Non vérifié** : la vraie application, Windows.
+
 ## Ordre de réalisation
 
 1. AP-1 : arrière-plan.
@@ -4308,6 +4325,7 @@ décision ou un « écarter » le retire.
 116. AP-165 : Alfred crée, modifie et supprime les agents.
 117. AP-166 : un lien suivi prend la place de la vue.
 118. AP-167 : tout ce qui attend se retrouve près de l’icône.
+119. AP-168 : un fichier HTML montré au centre se voit entier, avec ses images.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 

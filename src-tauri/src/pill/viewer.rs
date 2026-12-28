@@ -24,8 +24,10 @@ use crate::i18n::fr;
 pub const SCHEME: &str = "alfred-view";
 /// Un document se lit d’un bloc : au-delà, sa fiche.
 const MAX_DOCUMENT: u64 = 150 * 1024 * 1024;
-/// Un texte, un code, une page web.
+/// Un texte, un code.
 const MAX_TEXT: u64 = 2 * 1024 * 1024;
+/// Une page web porte ses photos en elle (AP-168).
+const MAX_PAGE: u64 = 24 * 1024 * 1024;
 /// Un son ou une vidéo part par morceaux : la lecture commence sans attendre la fin.
 const CHUNK: u64 = 4 * 1024 * 1024;
 
@@ -157,7 +159,8 @@ fn prepare_with(question: &str, item: &str, path: &Path, options: &crate::docume
     }
     let Some(kind) = shown_as(&path.to_string_lossy()) else { return Ok(json!({})) };
     let limit = match kind {
-        Kind::Markdown | Kind::Text | Kind::Code | Kind::Html => MAX_TEXT,
+        Kind::Markdown | Kind::Text | Kind::Code => MAX_TEXT,
+        Kind::Html => MAX_PAGE,
         Kind::Audio | Kind::Video => u64::MAX,
         _ => MAX_DOCUMENT,
     };
@@ -167,7 +170,7 @@ fn prepare_with(question: &str, item: &str, path: &Path, options: &crate::docume
     if metadata.len() == 0 {
         return Err(AppError::new("Ce fichier est vide."));
     }
-    if limit == MAX_TEXT {
+    if matches!(kind, Kind::Markdown | Kind::Text | Kind::Code | Kind::Html) {
         return Ok(json!({ "text": super::files::text_of(path)? }));
     }
     if matches!(kind, Kind::Word | Kind::Sheet | Kind::Deck) && is_locked(path) {
@@ -382,6 +385,18 @@ mod tests {
         let film = folder.path().join("film.mp4");
         std::fs::File::create(&film).unwrap().set_len(MAX_DOCUMENT + 1).unwrap();
         assert_eq!(ready(&film).unwrap()["type"], "video/mp4");
+    }
+
+    /// AP-168 : une page avec ses photos intégrées dépasse la limite d’un texte.
+    #[test]
+    fn a_web_page_may_weigh_more_than_a_text() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("photos.html");
+        let ready = || prepare_with("q", "1", &path, &options(folder.path()));
+        std::fs::write(&path, vec![b'a'; MAX_TEXT as usize + 1]).unwrap();
+        assert_eq!(ready().unwrap()["text"].as_str().map(str::len), Some(MAX_TEXT as usize + 1));
+        std::fs::File::create(&path).unwrap().set_len(MAX_PAGE + 1).unwrap();
+        assert_eq!(ready().unwrap_err().message, "Ce fichier est trop lourd pour se lire ici.");
     }
 
     #[test]

@@ -663,6 +663,26 @@ it("un fichier qui ne répond jamais garde son cadre ; les autres s’ouvrent (A
   expect(await screen.findByText("Trois points à revoir")).toBeInTheDocument();
 });
 
+// AP-168 : la page est isolée et sans script ; une image du disque qui ne répond jamais ne la retient pas.
+it("un fichier HTML se montre comme une page, même si une de ses images ne répond jamais (AP-168)", async () => {
+  showContents([fileItem("1", "Diapo.html", "html")]);
+  const html = `<!doctype html><title>x</title><h1>Ma diapositive</h1><img src="photos/a.png"><script>alert(1)</script>`;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    calls.push({ command, args });
+    if (command === "files.readImage") return new Promise(() => undefined);
+    return command === "pill.file" ? { text: html } : view;
+  });
+  render(<OverlayWindow />);
+  const frame = await screen.findByTitle<HTMLIFrameElement>("Diapo.html");
+  expect(frame.getAttribute("sandbox")).toBe("allow-same-origin");
+  expect(frame.srcdoc).toContain("Ma diapositive");
+  expect(frame.srcdoc).not.toContain("<script");
+  expect(calls.find((call) => call.command === "files.readImage")?.args).toEqual({
+    path: "photos/a.png",
+    base: "/Dossiers",
+  });
+});
+
 it("un format inconnu ou un fichier qui ne s’ouvre pas a sa fiche, sa raison et ses gestes (AP-124)", async () => {
   showContents([fileItem("1", "Plan.dwg")]);
   serveFiles(() => ({}));

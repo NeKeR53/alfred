@@ -18,12 +18,13 @@ import {
   Presentation,
   Video,
 } from "lucide-react";
-import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Code, type PreviewSheet, type SheetFileView, type SheetGesture } from "socle-ui";
 import { messages, useT } from "../../../i18n";
 import { loadOffice, loadPdf } from "../../../lib/documentEngines";
 import { errorMessage } from "../../../lib/errors";
 import { formatSize } from "../../../lib/formatSize";
+import { isLocalImageReference, loadConversationImage } from "../../agent/lib/chatImages";
 import {
   type FileGesture,
   onFile,
@@ -34,9 +35,8 @@ import {
   tellPages,
   turnTo,
 } from "../api";
+import { openLink } from "../openLink";
 import type { Content } from "./useSheets";
-
-const WebPage = lazy(() => import("./WebPage"));
 
 /** Le fichier prêt, ou la raison de son échec. */
 type Read = ReadyFile | { failure: string };
@@ -78,6 +78,16 @@ function gesturesFor(question: string, item: string, onRefused: (reason: string)
   ];
 }
 
+/**
+ * Une page HTML du disque, pour la vue du socle : isolée, sans script ni réseau (AP-168). Ses images se cherchent dans
+ * son dossier ; celle d’Internet reste vide.
+ */
+const pageOf = (path: string, html: string): SheetFileView["page"] => ({
+  html,
+  onLink: openLink,
+  resolveImage: (src) => (isLocalImageReference(src) ? loadConversationImage(folderOf(path), src) : null),
+});
+
 /** Ce que le type d’un fichier ajoute à sa feuille, une fois lu. */
 function viewOf(
   { kind, path }: PillFile,
@@ -90,15 +100,7 @@ function viewOf(
   // Pas encore prêt : le cadre d’attente du socle.
   if (!read) return { view: { document: { name } } };
   if (kind === "audio" || kind === "video") return { view: { media: { kind, src: read.src ?? "" } } };
-  if (kind === "html")
-    return {
-      view: { isWide: true },
-      children: (
-        <Suspense fallback={null}>
-          <WebPage html={read.text ?? ""} label={title} folder={folderOf(path)} />
-        </Suspense>
-      ),
-    };
+  if (kind === "html") return { view: { page: pageOf(path, read.text ?? "") } };
   if (read.text !== undefined)
     return {
       view: { isWide: kind === "code" },
