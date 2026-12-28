@@ -1,7 +1,7 @@
 //! Capture micro : la source ([`AudioSource`]) pousse du mono (16 kHz pour la dictée) dans un
 //! [`CaptureSink`], qui accumule le tampon de l'appui et publie le niveau sonore.
 
-use crate::voice::audio::{self, Resampler, SAMPLE_RATE};
+use crate::voice::audio::{self, Resampler};
 use crate::voice::engine::VoiceEvent;
 use crate::voice::VoiceError;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -54,7 +54,7 @@ struct LevelMeter {
 impl CaptureSink {
     #[cfg(test)]
     pub(crate) fn new(events: broadcast::Sender<VoiceEvent>) -> Self {
-        Self::at(events, SAMPLE_RATE)
+        Self::at(events, audio::SAMPLE_RATE)
     }
 
     /// Une capture à une autre fréquence que celle de la dictée : une voix à imiter (AP-169).

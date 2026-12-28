@@ -7,7 +7,7 @@
     "folders.rs": 1,
     "functions.rs": 2,
     "permissions.rs": 1,
-    "voice/mod.rs": 8,
+    "voice/mod.rs": 7,
     "voice/tts.rs": 2
   },
   "spawn": {
