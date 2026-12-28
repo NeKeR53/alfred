@@ -328,7 +328,7 @@ impl Question {
     }
 
     /// Les éléments qui ont un contenu : une fenêtre chacun.
-    fn contents(&self) -> impl Iterator<Item = &Item> {
+    pub(super) fn contents(&self) -> impl Iterator<Item = &Item> {
         self.items.iter().filter(|item| item.show.is_some())
     }
 

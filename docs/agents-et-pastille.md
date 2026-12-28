@@ -665,6 +665,20 @@ Règles :
   dernière règle vient de l’utilisateur ; elle remplace les scènes 1, 6 et 8 de la maquette. AP-145 fait le tri entre
   la barre et les cartes : sans lui, ces phrases passent encore par la pile.
 
+Présentation pendant la conversation (AP-171, `pill/heard_over.rs`) :
+
+- La présentation demandée s’ouvre et se raconte à voix haute, avec la voix demandée. Elle se dit une phrase à la fois,
+  avec 1 s entre deux phrases.
+- Devant le récit, un ordre reconnu en entier passe sans « Alfred » (« pause », « suivant », « le 4 », « depuis le
+  début », « ferme »). Une question part à celui qui raconte, et le récit attend « reprends ».
+- Au casque, un début de parole coupe la voix. Sur des haut-parleurs, rien n’est masqué : l’écho se reconnaît à ses
+  mots (ceux de la phrase dite ou de la précédente). La voix s’arrête quand la phrase de l’utilisateur est transcrite,
+  pas dès son premier son. Un mot de moins de 600 ms part après 2 s de silence (découpeur de la conversation).
+- Pendant une vraie réunion, le récit reste muet, sauf demande explicite (« raconte-la à voix haute »,
+  « présente-la ») ; l’enregistrement écrit alors du silence à la place de la voix.
+- Limites : les phrases de la voix d’Alfred entendues par le son du système restent dans la transcription gardée. Rien
+  n’est encore essayé avec un vrai micro et de vrais haut-parleurs.
+
 Pour la page Réunions : `meetings.get` et `meetings.list` rendent `kind` (`reunion` ou `conversation`) et `audioUntil`
 (date d’effacement du son). Chaque passage peut porter `ask` : `{ "agent": "Alfred", "state": … }`, avec `entrusted`
 (confié), `accepted` (proposition acceptée), `ignored` (proposition ignorée) ou `answered` (répondu).
@@ -4785,6 +4799,48 @@ s’annonçait : seuls « montre », « affiche », « ouvre » et « lis » val
   l’arrête pas : l’heure vient de lui.
 - **Changer** : `replaces` déplace, `alfred close_question <id>` annule ; sans `id`, il donne ce qui est programmé.
 - **Limite** : Alfred ne réveille pas un ordinateur en veille. Un départ programmé ne se voit pas encore dans la pastille.
+
+### AP-171. Les gestes d’affichage, tout de suite
+
+Demande (2026-12-28) : tout ce que l’utilisateur peut faire à l’écran, Alfred le fait aussi, tout de suite.
+
+- **Une liste, une exécution** (`pill/orders.rs`) : les mots dits, les mots tapés dans le fil d’Alfred et l’outil
+  `alfred screen` passent par les mêmes ordres. Code commun à Mac et Windows.
+- **Vocabulaire fermé** : chaque mot de la phrase est expliqué, sinon la phrase part au modèle. Cinq langues.
+- **L’état décide** : un ordre ne se fait que s’il change quelque chose (« stop » met un récit en pause, coupe la voix
+  sinon, et part au modèle quand rien ne tourne).
+- **La vue reste** : devant un contenu qui n’attend rien, des mots inconnus partent à l’agent sans fermer la vue, sauf
+  s’ils demandent à voir autre chose.
+- **`alfred screen <action>`** (tous les agents) : la réponse dit ce qui est à l’écran. Fermer et couper la voix
+  réussissent toujours. `listen_start` passe par `meeting_start` (case « Accès au micro »).
+- **`notify`** : `openNow` ouvre le contenu quand l’utilisateur vient de le demander.
+- **Corpus** (`pill/orders_corpus.json`) : ordres et pièges, joués dans huit états de l’écran, zéro faux déclenchement
+  exigé, un ordre sur quatre mis de côté.
+
+### AP-174. Laya, la couche de décision entre la voix et les agents
+
+Demande (2026-12-28) : l’IA de décision choisit les actions ; il ne veut pas avoir à dire des mots clés.
+
+- Ordre : les règles écrites (`pill/orders.rs`), puis Laya (`learned/actions.rs`, décision `pastille/action`), puis
+  l’agent. La voix, la conversation continue et la saisie au fil d’Alfred passent par là. Devant une question qui
+  attend, seuls les gestes d’accord lisent.
+- 50 actions : l’écran et le récit, la voix, la conversation, l’écoute, les commandes de l’ordinateur (`desk/`),
+  « annule », « qu’est-ce qui tourne ? », « arrête ce travail », les Réglages. Laya reçoit la phrase et la situation
+  (présentation, écran, écoute, discussion). Le code lit le numéro, la durée, le niveau, l’application, la voix.
+  Ce qui manque, ou une page, une conversation, une automatisation à ouvrir : l’agent.
+- « Suivante » et « pause » seuls visent l’écran ; la musique doit être nommée. « Coupe le son » : l’ordinateur ;
+  « tais-toi » : Alfred.
+- Ajouter une action : une ligne dans `ACTIONS`, son ordre dans `of_action`, au moins 40 formes françaises et 12 par
+  autre langue dans `learned/actions_depart/`, des cas au corpus. Puis refaire la tête (`laya_learns_the_actions`).
+- La tête (`actions_tete.json`) et les phrases sont embarquées : une installation neuve les a, sur Mac et Windows.
+  Elles ne contiennent rien de personnel (`the_embedded_phrases_hold_nothing_personal`). Ce que Laya apprend de
+  chacun (corrections, « non, pas ça », gestes faits par l’agent) reste dans `.alfred/decisions/` de son espace,
+  fermé à git.
+- Cette décision ne se réapprend pas sur le poste (un quart d’heure de calcul) : une correction se retient pour les
+  mêmes mots, sur tout écran. Elle ne se généralise pas à d’autres mots.
+- Examen à part : `laya_passes_the_exam` lit `ACTIONS_EXAM`.
+- Pas fait : ouvrir par son nom une page, une conversation ou une automatisation, « note que », la vitesse de la
+  voix, « lis-moi ça », « agrandis » : l’agent le fait.
 
 ### AP-172. Faire ce que l’utilisateur fait dans l’application
 

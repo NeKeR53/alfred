@@ -172,8 +172,6 @@ fn machine() -> Arc<dyn Machine> {
     Arc::new(fake::Fake::default())
 }
 
-/// Branché par la couche de décision (AP-174).
-#[allow(dead_code)]
 /// Fait `order`. Au-delà de [`BUDGET`], rend la main : la suite se montre près de l’heure.
 pub async fn make(state: &Arc<AppState>, order: Desk) -> AppResult<Done> {
     make_within(state, machine(), order, BUDGET).await
@@ -188,7 +186,7 @@ async fn make_within(state: &Arc<AppState>, machine: Arc<dyn Machine>, order: De
             let state = state.clone();
             crate::blocking::spawn(async move {
                 match work.await {
-                    Ok(Ok(done)) => crate::pill::tell::card(&state, &done.said, false),
+                    Ok(Ok(done)) => crate::pill::orders::told(&state, &done.said, done.aloud),
                     Ok(Err(error)) => crate::pill::tell::card(&state, &crate::i18n::translate(&error.message), true),
                     Err(error) => log::warn!("Commande de l’ordinateur arrêtée : {error}"),
                 }
@@ -281,7 +279,6 @@ impl Desk {
         })
     }
 
-    #[allow(dead_code)]
     /// L’ordre de la phrase `words`, dont `action` est déjà reconnue : sa durée, son heure, son niveau ou son application
     /// sont lus dans les mots. `subject` : ce que « ça » désigne, pour un minuteur ou un rappel.
     pub fn from_words(action: &str, words: &str, subject: Option<&str>) -> AppResult<Desk> {

@@ -35,6 +35,9 @@ use crate::meetings::diarize::cluster::cosine;
 use crate::state::AppState;
 use crate::voice::vad::Endpointing;
 
+#[cfg(test)]
+pub(super) use super::heard_over::over_tale as over_of;
+
 /// Réglages gardés dans la base d’Alfred.
 pub const SETTING: &str = "pill.live";
 /// Dans le réglage gardé : l’utilisateur a choisi lui-même le délai d’arrêt.
@@ -184,6 +187,14 @@ pub trait World: Send + Sync + 'static {
     /// La demande part comme une dictée.
     fn direct(&self, request: Request) -> impl Future<Output = Ended> + Send;
     /// Une phrase courte sur une demande en cours : montrée, et dite si `aloud`.
+    /// La demande `start_ms` s’est faite tout de suite à l’écran (AP-174) : rien d’autre à en dire.
+    fn acted(&self, _start_ms: u64) -> bool {
+        false
+    }
+    /// Ces mots se font tout de suite par les règles : aucune demande d’avant à finir d’abord.
+    fn instant(&self, _text: &str) -> bool {
+        false
+    }
     fn say(&self, phrase: &str, aloud: bool);
     /// Demande Oui / Non ; rien sans réponse.
     fn propose(&self, proposal: Proposal) -> impl Future<Output = Option<bool>> + Send;
@@ -194,6 +205,10 @@ pub trait World: Send + Sync + 'static {
     /// Note sur la phrase ce qu’Alfred en a fait, pour la page des réunions.
     fn mark(&self, start_ms: u64, state: &str);
     fn finish(&self);
+    /// Une phrase entendue devant un récit (AP-171) : `true` si elle y est traitée, ou écartée comme son écho.
+    fn over_tale(&self, _sentence: &Sentence) -> bool {
+        false
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -398,6 +413,10 @@ impl<W: World> Conversation<W> {
         if is_end_phrase(&sentence.text) {
             return self.world.finish();
         }
+        if self.world.over_tale(&sentence) {
+            self.inner().heard_at = Some(Instant::now());
+            return;
+        }
         let mut inner = self.inner();
         let now = Instant::now();
         inner.heard_at = Some(now);
@@ -536,7 +555,7 @@ impl<W: World> Conversation<W> {
         let behind = {
             let mut inner = self.inner();
             inner.awaited.push_back(start_ms);
-            inner.awaited.len() > 1
+            inner.awaited.len() > 1 && !self.world.instant(&request.text)
         };
         if behind {
             self.say(BEHIND);
@@ -562,6 +581,7 @@ impl<W: World> Conversation<W> {
                 }
             }
         };
+        let ended_done = ended == Ended::Done;
         let phrase = match ended {
             Ended::Done => SHOWN.to_string(),
             Ended::Failed(reason) => crate::i18n::tr(&format!("Je n’ai pas pu le faire : {reason}")),
@@ -578,7 +598,10 @@ impl<W: World> Conversation<W> {
         };
         if self.inner().settle(start_ms) {
             self.world.mark(start_ms, "answered");
-            self.say(&phrase);
+            // Un geste fait : l’écran le montre, ou il a dit sa propre phrase.
+            if !(ended_done && self.world.acted(start_ms)) {
+                self.say(&phrase);
+            }
         }
     }
 
@@ -739,6 +762,8 @@ const HELP_WAIT: Duration = Duration::from_secs(90);
 pub struct Alfred {
     state: Arc<AppState>,
     meeting: OnceLock<String>,
+    /// Les demandes faites tout de suite à l’écran.
+    acted: Mutex<Vec<u64>>,
 }
 
 impl Alfred {
@@ -830,6 +855,7 @@ impl World for Alfred {
             let mut pill = super::pill();
             // Une dictée ou une saisie en cours garde la pastille : la demande part quand même.
             let busy = matches!(pill.phase, super::Phase::Listening | super::Phase::Typing { .. });
+            pill.acted = false;
             pill.route_said(&request.text, heard.as_ref(), if busy { generation.wrapping_sub(1) } else { generation })
         };
         super::lessons::learn_later(state);
@@ -848,7 +874,11 @@ impl World for Alfred {
             }
             effect => super::run(state, effect).await,
         }
-        match &super::pill().phase {
+        let pill = super::pill();
+        if pill.acted {
+            self.acted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(request.start_ms);
+        }
+        match &pill.phase {
             super::Phase::Failed { message, .. } => Ended::Failed(message.clone()),
             _ => Ended::Done,
         }
@@ -910,6 +940,18 @@ impl World for Alfred {
 
     fn finish(&self) {
         stop();
+    }
+
+    fn acted(&self, start_ms: u64) -> bool {
+        self.acted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&start_ms)
+    }
+
+    fn instant(&self, text: &str) -> bool {
+        super::pill().takes_order(text, crate::voice::reply::speaking())
+    }
+
+    fn over_tale(&self, sentence: &Sentence) -> bool {
+        super::heard_over::live(&self.state, self.meeting(), sentence)
     }
 }
 
@@ -1081,7 +1123,7 @@ pub fn start(state: &Arc<AppState>) {
 /// Comme [`start`], avec ce qui ouvre le micro.
 pub(crate) fn start_with(state: &Arc<AppState>, open: impl FnOnce(bool) -> Result<meetings::capture::Opened, String> + Send + 'static) {
     let (voice, phrases) = tokio::sync::mpsc::unbounded_channel();
-    let conversation = Conversation::new(Alfred { state: state.clone(), meeting: OnceLock::new() });
+    let conversation = Conversation::new(Alfred { state: state.clone(), meeting: OnceLock::new(), acted: Mutex::default() });
     {
         let mut slot = running();
         if slot.is_some() {

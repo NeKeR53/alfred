@@ -233,7 +233,7 @@ fn watch_idle() {
     std::thread::spawn(|| loop {
         std::thread::sleep(Duration::from_secs(30));
         // Pendant une conversation vocale, la phrase suivante peut venir à tout moment : il reste prêt.
-        let talking = crate::pill::live::active();
+        let talking = crate::pill::live::active() || crate::pill::has_tale();
         let mut current = lock();
         if current.loaded.is_none() {
             WATCHING.store(false, std::sync::atomic::Ordering::SeqCst);

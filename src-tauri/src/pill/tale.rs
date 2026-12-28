@@ -42,6 +42,8 @@ enum Hold {
     Hears,
     /// « Pause », une question, « Arrêter la voix » : il attend « reprends » ou « suivant ».
     Asked,
+    /// Quelqu’un a parlé par-dessus (AP-171) : sans rien à en tirer, il repart.
+    Barged,
 }
 
 /// Une étape : un contenu ou une page, et ses mots.
@@ -75,6 +77,10 @@ pub(super) struct Tale {
     muted: bool,
     done: bool,
     rate: f32,
+    /// En conversation continue (AP-171) : une phrase à la fois, pour que le micro rende ce qui se dit entre deux.
+    gaps: bool,
+    /// « Raconte-la à voix haute » : elle se dit même pendant une réunion.
+    aloud: bool,
 }
 
 /// Le récit, pour la grande vue.
@@ -113,6 +119,22 @@ fn steps_of(question: &Question) -> Vec<Step> {
     }
 }
 
+/// La longueur de la première phrase, l’espace qui suit compris, en octets.
+fn first_sentence(text: &str) -> usize {
+    let mut ended = false;
+    let mut spaced = false;
+    for (at, c) in text.char_indices() {
+        match c {
+            '.' | '!' | '?' | '…' => ended = true,
+            c if c.is_whitespace() => spaced = ended,
+            '»' | '"' | ')' => {}
+            _ if spaced => return at,
+            _ => ended = false,
+        }
+    }
+    text.len()
+}
+
 /// Le début de la phrase où tombe le caractère `reached`, en octets.
 fn sentence_at(text: &str, reached: usize) -> usize {
     let (mut start, mut ended) = (0, false);
@@ -133,7 +155,7 @@ fn sentence_at(text: &str, reached: usize) -> usize {
 impl Tale {
     fn of(question: &Question, rate: f32) -> Option<Self> {
         let steps = steps_of(question);
-        let tale = Self { of: question.id.clone(), steps, at: 0, said: 0, run: new_run(), begun: None, lasts: 0.0, spent: None, hold: None, muted: false, done: false, rate };
+        let tale = Self { of: question.id.clone(), steps, at: 0, said: 0, run: new_run(), begun: None, lasts: 0.0, spent: None, hold: None, muted: false, done: false, rate, gaps: false, aloud: false };
         (!tale.steps.is_empty()).then_some(tale)
     }
 
@@ -143,6 +165,12 @@ impl Tale {
 
     fn rest(&self) -> &str {
         &self.step().say[self.said..]
+    }
+
+    /// Ce que la voix dit d’un trait.
+    fn part(&self) -> &str {
+        let rest = self.rest();
+        if self.gaps { &rest[..first_sentence(rest)] } else { rest }
     }
 
     /// Repart : à l’étape `at`, depuis `said`.
@@ -169,7 +197,7 @@ impl Tale {
             return self.start(self.at, 0);
         }
         let part = self.spent.map_or(0.0, |spent| spent.as_secs_f32() / self.lasts.max(0.1)).clamp(0.0, 1.0);
-        let reached = (self.rest().chars().count() as f32 * part) as usize;
+        let reached = (self.part().chars().count() as f32 * part) as usize;
         let said = self.said + sentence_at(self.rest(), reached);
         self.start(self.at, said);
     }
@@ -185,7 +213,7 @@ impl Tale {
 
     /// Le temps de lecture de ce qui reste.
     fn reading(&self) -> f32 {
-        let chars = self.rest().chars().count();
+        let chars = self.part().chars().count();
         if chars == 0 { GLANCE } else { (chars as f32 / self.rate).max(SHORTEST) }
     }
 }
@@ -216,7 +244,7 @@ impl Pill {
         if !is_front(tale.step()) {
             match tale.steps.iter().position(is_front) {
                 Some(at) => {
-                    if tale.hold == Some(Hold::Asked) {
+                    if matches!(tale.hold, Some(Hold::Asked | Hold::Barged)) {
                         tale.hold = None;
                     }
                     tale.start(at, 0);
@@ -251,6 +279,93 @@ impl Pill {
         self.tale().filter(|tale| tale.hold.is_none() && !tale.done).map(|tale| tale.run)
     }
 
+    /// `Some(true)` : le récit montré est fini.
+    pub(super) fn tale_done(&self) -> Option<bool> {
+        self.tale().map(|tale| tale.done)
+    }
+
+    /// Il raconte, en ce moment.
+    pub(super) fn tale_talks(&self) -> bool {
+        self.tale_cue().is_some()
+    }
+
+    pub(super) fn tale_steps(&self) -> usize {
+        self.tale().map_or(0, |tale| tale.steps.len())
+    }
+
+    pub(super) fn tale_pause(&mut self) {
+        if let Some(tale) = self.tale_mut().filter(|tale| !tale.done) {
+            tale.pause(Hold::Asked);
+        }
+    }
+
+    pub(super) fn tale_resume(&mut self) {
+        if let Some(tale) = self.tale_mut() {
+            tale.resume();
+        }
+    }
+
+    /// Le récit reprend à sa première étape. `false` : pas de récit.
+    pub(super) fn tale_restart(&mut self) -> bool {
+        self.tale_jump(0)
+    }
+
+    /// L’étape de devant se redit depuis son premier mot.
+    pub(super) fn tale_replay(&mut self) -> bool {
+        self.tale().map(|tale| tale.at).is_some_and(|at| self.tale_jump(at))
+    }
+
+    /// Le récit passe à cette étape et la dit depuis son premier mot. `false` : pas de récit, ou pas cette étape.
+    pub(super) fn tale_jump(&mut self, at: usize) -> bool {
+        let Some(tale) = self.tale_mut().filter(|tale| at < tale.steps.len()) else { return false };
+        tale.hold = None;
+        tale.start(at, 0);
+        let (of, step) = (tale.of.clone(), tale.steps[at].clone());
+        match step.page {
+            Some(page) => {
+                self.turn(&Browse::Page(page));
+            }
+            None => self.preview = Some((of, step.item)),
+        }
+        true
+    }
+
+    /// Le récit sera relu de son contenu : sa voix a changé.
+    pub(super) fn forget_tale(&mut self) {
+        self.tale = None;
+    }
+
+    /// Ces mots sont ceux du récit, rendus par le micro.
+    pub(super) fn tale_says(&self, text: &str) -> bool {
+        let heard = super::consent::plain(text).join(" ");
+        !heard.is_empty() && self.tale().is_some_and(|tale| format!(" {} ", super::consent::plain(&tale.step().say).join(" ")).contains(&format!(" {heard} ")))
+    }
+
+    fn tale_mut(&mut self) -> Option<&mut Tale> {
+        self.tale()?;
+        self.tale.as_mut()
+    }
+
+    /// Un document qui défile n’a pas de pages à tourner : ses mots, si. `false` : ce n’est pas ce cas.
+    pub(super) fn tale_turn(&mut self, to: &Browse) -> bool {
+        let count = self.tale().map_or(0, |tale| tale.steps.iter().filter(|step| step.page.is_some()).count());
+        if count < 2 || self.pages().is_some() {
+            return false;
+        }
+        let Some(tale) = self.tale_mut() else { return false };
+        let at = match to {
+            Browse::Next => tale.at + 1,
+            Browse::Previous => tale.at.saturating_sub(1),
+            Browse::First => 0,
+            Browse::Last => count - 1,
+            Browse::Page(page) => page.saturating_sub(1),
+            Browse::Item(_) => tale.at,
+        };
+        tale.hold = None;
+        tale.start(at.min(count - 1), 0);
+        true
+    }
+
     fn tale_of(&mut self, run: u64) -> Option<&mut Tale> {
         self.tale_cue().filter(|cue| *cue == run)?;
         self.tale.as_mut()
@@ -279,7 +394,7 @@ impl Pill {
     /// La voix a tout dit : son vrai débit règle la suite.
     fn tale_measured(&mut self, run: u64) {
         let Some(tale) = self.tale_of(run) else { return };
-        let (chars, took) = (tale.rest().chars().count() as f32, tale.begun.map_or(0.0, |begun| begun.elapsed().as_secs_f32()));
+        let (chars, took) = (tale.part().chars().count() as f32, tale.begun.map_or(0.0, |begun| begun.elapsed().as_secs_f32()));
         if chars > 40.0 && took > 1.0 {
             tale.rate = ((tale.rate + chars / took) / 2.0).clamp(RATES.0, RATES.1);
         }
@@ -289,6 +404,11 @@ impl Pill {
     fn tale_next(&mut self, run: u64) -> bool {
         let count = self.pages().map(|pages| pages.count);
         let Some(tale) = self.tale_of(run) else { return false };
+        let reached = tale.said + tale.part().len();
+        if reached < tale.step().say.len() {
+            tale.start(tale.at, reached);
+            return true;
+        }
         let next = tale.at + 1;
         let there = tale.steps.get(next).filter(|step| step.page.is_none() || count.is_none_or(|count| next < count)).cloned();
         let Some(step) = there else {
@@ -311,6 +431,14 @@ impl Pill {
     pub(super) fn heard_in_tale(&mut self, text: &str, heard: Option<&Heard>) -> Option<Effect> {
         let screen = self.screen()?;
         let (done, asked) = self.tale().map(|tale| (tale.done, tale.hold == Some(Hold::Asked)))?;
+        let aloud = is_said(text, ALOUD);
+        if aloud || is_said(text, REPLAY) {
+            let tale = self.tale.as_mut()?;
+            tale.aloud |= aloud;
+            tale.hold = None;
+            tale.start(tale.at, 0);
+            return Some(self.back_to_tale());
+        }
         let resumes = is_said(text, RESUME);
         if resumes || is_said(text, PAUSE) {
             let tale = self.tale.as_mut()?;
@@ -325,17 +453,7 @@ impl Pill {
         let alone = self.pages().is_none().then(|| self.tale().map_or(1, |tale| tale.steps.iter().filter(|step| step.page.is_some()).count())).filter(|count| *count > 1);
         if let Some(count) = alone {
             if let Some(SpokenPreview::Browse(to)) = questions::interpret_browse(text, &screen.question, count) {
-                let tale = self.tale.as_mut()?;
-                let at = match to {
-                    Browse::Next => tale.at + 1,
-                    Browse::Previous => tale.at.saturating_sub(1),
-                    Browse::First => 0,
-                    Browse::Last => count - 1,
-                    Browse::Page(page) => page.saturating_sub(1),
-                    Browse::Item(_) => tale.at,
-                };
-                tale.hold = None;
-                tale.start(at.min(count - 1), 0);
+                self.tale_turn(&to);
                 return Some(self.back_to_tale());
             }
         }
@@ -355,13 +473,43 @@ impl Pill {
         Some(self.asked_in_tale(&screen, text))
     }
 
+    /// Un récit devant lui : `true` s’il parle, ou vient d’être interrompu.
+    pub(super) fn tale_in_front(&self) -> Option<bool> {
+        self.tale().map(|tale| !tale.done && matches!(tale.hold, None | Some(Hold::Barged)))
+    }
+
+    /// La phrase entière est-elle un ordre du récit ? Elle passe alors sans « Alfred » (AP-171).
+    pub(super) fn tale_order(&self, text: &str) -> bool {
+        let Some(screen) = self.screen().filter(|_| self.tale().is_some()) else { return false };
+        // « Ok » ou « merci » seuls ne sont pas des ordres.
+        if questions::words(text).iter().all(|word| POLITE.contains(&word.as_str())) {
+            return false;
+        }
+        [PAUSE, RESUME, REPLAY, ALOUD].iter().any(|known| is_said(text, known)) || matches!(gestures::ruled(text, &screen), Act::Browse(_) | Act::Close)
+    }
+
+    /// Des mots par-dessus la voix : elle s’arrête.
+    pub(super) fn tale_barged(&mut self) {
+        if let Some(tale) = self.tale.as_mut().filter(|tale| !tale.done && tale.hold.is_none()) {
+            tale.pause(Hold::Barged);
+        }
+    }
+
+    /// Ces mots n’étaient pas pour le récit : il repart.
+    pub(super) fn tale_goes_on(&mut self) {
+        if let Some(tale) = self.tale.as_mut().filter(|tale| tale.hold == Some(Hold::Barged)) {
+            tale.resume();
+        }
+    }
+
     fn back_to_tale(&mut self) -> Effect {
         self.phase = Phase::Closed;
         Effect::None
     }
 
-    /// Une question au milieu : elle part à celui qui raconte, la vue reste ouverte et le récit attend.
-    fn asked_in_tale(&mut self, screen: &Screen, text: &str) -> Effect {
+    /// Une question au milieu, ou devant un contenu qui n’attend rien : elle part à celui qui le montre, la vue reste
+    /// ouverte et le récit attend.
+    pub(super) fn asked_in_tale(&mut self, screen: &Screen, text: &str) -> Effect {
         let place = self.tale.as_mut().map(|tale| {
             if !tale.done {
                 tale.pause(Hold::Asked);
@@ -421,6 +569,13 @@ const RESUME: &[&str] = &[
     "continúa", "continua", "sigue", "reanuda", "puedes seguir", "sigue adelante",
     "riprendi", "prosegui", "vai avanti", "puoi continuare",
 ];
+/// L’étape depuis son premier mot.
+const REPLAY: &[&str] = &["depuis le début", "reprends depuis le début", "reprends du début", "recommence", "from the beginning", "start again", "von vorne", "nochmal von vorne", "desde el principio", "dall inizio", "da capo"];
+/// Il demande à l’entendre : la voix parle même pendant une réunion.
+pub(super) const ALOUD: &[&str] = &[
+    "raconte la à voix haute", "raconte à voix haute", "raconte la", "raconte le", "présente la", "présente le", "présente la à voix haute", "dis le à voix haute",
+    "read it aloud", "read it out loud", "tell it aloud", "present it", "lies es laut vor", "erzähl es laut", "cuéntalo en voz alta", "preséntala", "raccontala ad alta voce", "presentala",
+];
 /// Autour d’elles, ces mots ne changent rien.
 const POLITE: &[&str] = &["alfred", "ok", "okay", "stp", "svp", "please", "bitte", "por", "favor", "per", "favore", "merci"];
 
@@ -437,7 +592,14 @@ static VOICED: AtomicBool = AtomicBool::new(false);
 /// Après chaque affichage : la voix suit le récit, ou se tait avec lui.
 pub(super) fn follow(state: &Arc<AppState>) {
     static PLAYED: Mutex<Option<u64>> = Mutex::new(None);
-    let cue = super::pill().tale_cue();
+    let live = super::live::active();
+    let cue = {
+        let mut pill = super::pill();
+        if let Some(tale) = &mut pill.tale {
+            tale.gaps = live;
+        }
+        pill.tale_cue()
+    };
     if std::mem::replace(&mut *PLAYED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), cue) == cue {
         return;
     }
@@ -456,9 +618,12 @@ pub(super) fn follow(state: &Arc<AppState>) {
                 async move {
                     let source = crate::i18n::tr(&crate::i18n::fr(format!("Récit : {title}")));
                     // Les mots d’un récit se lisent à l’écran : aucune trace par étape.
-                    let speaker = Speaker { source: Some(source), written: true, voice, ..Speaker::of_reply(&state, &conversation) };
+                    let aloud = super::pill().tale.as_ref().is_some_and(|tale| tale.aloud) || super::request::asked_aloud(&conversation);
+                    let speaker = Speaker { source: Some(source), written: true, voice, aloud, ..Speaker::of_reply(&state, &conversation) };
                     VOICED.store(true, Ordering::SeqCst);
-                    let told = crate::voice::reply::tell(&state, &phrase, &speaker, started).await;
+                    super::heard_over::saying(&phrase);
+                    let told = say_step(&state, &phrase, &speaker, started).await;
+                    super::heard_over::said();
                     VOICED.store(false, Ordering::SeqCst);
                     told
                 }
@@ -467,6 +632,63 @@ pub(super) fn follow(state: &Arc<AppState>) {
         .await;
     });
 }
+
+/// Après une voix coupée par un bruit, sans phrase : le récit repart.
+const NOTHING_SAID: Duration = Duration::from_secs(6);
+
+/// La voix d’une étape, avec ce que l’enregistrement en cours demande. Au casque, en conversation continue, le micro
+/// reste entendu et un début de parole coupe la voix. Sur des haut-parleurs, rien n’est masqué (`heard_over`). Dans
+/// une réunion où il demande le récit, l’enregistrement écrit du silence, comme pour « Dire ».
+async fn say_step(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, started: oneshot::Sender<()>) -> Told {
+    let live = super::live::active();
+    let headset = live && super::live::load(state).barge_in && crate::blocking::run(crate::voice::output::headset);
+    let barge = headset.then(|| crate::meetings::alfred::mask_headset(phrase).ok()).flatten();
+    let masked = barge.is_some() || speaker.aloud && !live && crate::meetings::alfred::mask_begin(phrase).is_ok();
+    let (voiced, mut heard) = oneshot::channel();
+    let saying = crate::voice::reply::tell(state, phrase, speaker, voiced);
+    tokio::pin!(saying);
+    let interrupted = async {
+        if let Some(barge) = barge {
+            if barge.await.is_ok() {
+                return;
+            }
+        }
+        std::future::pending::<()>().await;
+    };
+    tokio::pin!(interrupted);
+    let mut started = Some(started);
+    let told = loop {
+        tokio::select! {
+            told = &mut saying => break told,
+            Ok(()) = &mut heard, if started.is_some() => {
+                if masked {
+                    crate::meetings::alfred::mask_voiced();
+                }
+                if let Some(started) = started.take() {
+                    let _ = started.send(());
+                }
+            }
+            _ = &mut interrupted => {
+                super::pill().tale_barged();
+                super::publish(state, false);
+                let state = state.clone();
+                super::background(async move {
+                    tokio::time::sleep(NOTHING_SAID).await;
+                    super::pill().tale_goes_on();
+                    super::publish(&state, false);
+                });
+                break Told::Stopped;
+            }
+        }
+    };
+    if masked {
+        crate::meetings::alfred::mask_end();
+    }
+    told
+}
+
+/// Entre deux phrases d’un récit écouté : assez pour que l’enregistreur coupe.
+const HEARD_BREATH: Duration = Duration::from_millis(1_000);
 
 /// Joue une étape, puis passe à la suivante. `say` : la voix ; elle prévient quand elle se fait entendre.
 async fn play<P, V, F>(run: u64, pill: P, show: impl Fn(), say: V)
@@ -488,7 +710,7 @@ where
         pill.tale().filter(|tale| tale.run == run).and_then(|tale| {
             let question = pill.question(&tale.of).ok()?;
             let voice = tale.step().voice.as_ref().map(|voice| voice.id.clone());
-            Some((tale.rest().to_string(), question.question.clone(), question.conversation.clone(), voice))
+            Some((tale.part().to_string(), question.question.clone(), question.conversation.clone(), voice))
         })
     }) else {
         return;
@@ -519,6 +741,7 @@ where
                 }
             }
         }
+        // Coupé par des mots entendus, le récit est déjà en attente : `tale_of` ne le rend plus.
         Told::Stopped => {
             if let Some(tale) = pill().tale_of(run) {
                 tale.pause(Hold::Asked);
@@ -526,7 +749,8 @@ where
             return show();
         }
     }
-    tokio::time::sleep(BREATH).await;
+    let gaps = pill().tale.as_ref().is_some_and(|tale| tale.gaps);
+    tokio::time::sleep(if gaps { HEARD_BREATH } else { BREATH }).await;
     let moved = pill().tale_next(run);
     if moved {
         show();
@@ -580,6 +804,71 @@ mod tests {
         let effect = pill.route(text);
         pill.follow_tale();
         effect
+    }
+
+    /// Sa demande dite dans une conversation continue compte comme la sienne : la présentation s’ouvre et se raconte.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn asked_in_a_conversation_it_opens_by_itself() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        let mut pill = Pill::default();
+        let (effect, _) = pill.route_said("Ok Alfred, lance la présentation", None, 0);
+        let Effect::Send { said, .. } = effect else { panic!("la demande part") };
+        assert_eq!(said.words.as_deref(), Some("Ok Alfred, lance la présentation"));
+        super::super::request::spoke(&state, "c-recit", &said.words.unwrap());
+        super::super::request::delivered(&state, "c-recit", Some("pill-1"));
+        assert_eq!(super::super::request::take(&state, "c-recit", true, false), Some(super::super::request::Asked::Launch));
+        assert!(!super::super::request::asked_aloud("c-recit"), "une réunion la garderait muette");
+        super::super::request::spoke(&state, "c-recit", "Raconte-la à voix haute");
+        assert!(super::super::request::asked_aloud("c-recit") && !super::super::request::asked_aloud("autre"));
+    }
+
+    #[test]
+    fn in_a_conversation_it_tells_one_sentence_at_a_time() {
+        let mut pill = deck();
+        pill.tale.as_mut().unwrap().gaps = true;
+        assert_eq!(pill.tale.as_ref().unwrap().part(), "Voici le chantier. ");
+        tell(&mut pill);
+        assert_eq!((pill.tale.as_ref().unwrap().part(), pill.pages().unwrap().at), ("Il avance bien.", 1));
+        tell(&mut pill);
+        assert_eq!(pill.pages().unwrap().at, 2);
+    }
+
+    /// Au milieu d’un récit écouté (AP-171) : les ordres s’appliquent, l’écho ne fait rien, un mot d’ailleurs le laisse
+    /// repartir.
+    #[test]
+    fn over_a_tale_orders_pass_and_its_own_voice_does_not() {
+        use super::super::heard_over::Over;
+        use super::super::live::{over_of, Sentence};
+        let mut pill = deck();
+        tell(&mut pill);
+        let run = pill.tale_cue().unwrap();
+        pill.tale_begins(run, false).unwrap();
+        let told = vec![THREE[0].to_string(), THREE[1].to_string()];
+        let heard = |pill: &Pill, text: &str, track: usize| over_of(pill, &Sentence { start_ms: 0, end_ms: 500, track, text: text.into() }, &told);
+        for echo in [THREE[1], THREE[0], "coté cout la maçonnerie dépasse le reste tient", "Ok Alfred, voici le chantier, il avance bien"] {
+            assert_eq!(heard(&pill, echo, 0), Some(Over::Echo), "{echo}");
+            assert_eq!(heard(&pill, echo, 1), Some(Over::Echo), "{echo}");
+        }
+        assert_eq!(heard(&pill, "côté coûts la maçonnerie dépasse le reste tient pause", 0), Some(Over::Order("pause".into())));
+        for order in ["Pause", "Suivant", "La 3", "Depuis le début", "Ferme"] {
+            assert_eq!(heard(&pill, order, 0), Some(Over::Order(order.into())), "{order}");
+        }
+        assert_eq!(heard(&pill, "Pause", 1), None, "la voix d’un autre, en visio");
+        assert_eq!(heard(&pill, "Et ça coûte combien au total ?", 0), Some(Over::Speech));
+        // Des mots par-dessus : la voix s’arrête ; à un autre, le récit repart où il en était.
+        pill.tale_barged();
+        assert_eq!((at(&pill).1, pill.tale_cue()), ("paused", None));
+        pill.tale_goes_on();
+        assert_eq!(at(&pill).1, "waiting");
+        // En pause, « depuis le début » redit l’étape devant lui.
+        pill.route("pause");
+        pill.route("Depuis le début");
+        assert_eq!((at(&pill).1, pill.tale.as_ref().unwrap().said), ("waiting", 0));
+        pill.route("suivant");
+        pill.follow_tale();
+        assert_eq!(pill.pages().unwrap().at, 3);
+        // Loin de tout récit et de toute voix, rien de tout cela.
+        assert_eq!(over_of(&Pill::default(), &Sentence { start_ms: 0, end_ms: 500, track: 0, text: "pause".into() }, &[]), None);
     }
 
     /// « Montre mes notifications » parle de la pile (AP-130), pas du contenu raconté : aucun agent ne reçoit ces mots.

@@ -41,8 +41,26 @@ pub struct Request {
     answered: bool,
 }
 
+/// Sa dernière demande disait de l’entendre.
+fn aloud() -> std::sync::MutexGuard<'static, Option<(String, Instant)>> {
+    static ALOUD: std::sync::Mutex<Option<(String, Instant)>> = std::sync::Mutex::new(None);
+    ALOUD.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// « Raconte-la à voix haute », « présente-la » : des mots au milieu d’une demande.
+fn asks_aloud(text: &str) -> bool {
+    let said = format!(" {} ", super::consent::plain(text).join(" "));
+    ["voix haute", "raconte", "presente la", "presente le", "presente moi", "out loud", "aloud", "laut vor", "voz alta", "ad alta voce"].iter().any(|asks| said.contains(&format!(" {asks} ")))
+}
+
+/// Le récit de cette conversation a été demandé à voix haute, il y a peu.
+pub(super) fn asked_aloud(conversation: &str) -> bool {
+    aloud().as_ref().is_some_and(|(asked, at)| asked == conversation && at.elapsed() < STILL_WORKING)
+}
+
 /// Il vient de dire `text` dans cette conversation.
 pub fn spoke(state: &AppState, conversation: &str, text: &str) {
+    *aloud() = asks_aloud(text).then(|| (conversation.to_string(), Instant::now()));
     if let Ok(mut last) = state.last_request.lock() {
         let (sees, starts) = (super::contents::asks_to_see(text), super::contents::asks_to_start(text));
         *last = Some(Request { sees, starts, conversation: conversation.to_string(), at: Instant::now(), answered: false });

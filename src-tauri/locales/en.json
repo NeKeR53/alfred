@@ -2167,5 +2167,10 @@
   "vendredi": "Friday",
   "Windows n’a pas verrouillé l’écran : faites Windows, L.": "Windows did not lock the screen: press Windows, L.",
   "Windows ne donne pas l’état de la batterie.": "Windows does not report the battery state.",
-  "Windows ne donne pas son calendrier à Alfred : demandez à Alfred de lire votre agenda en ligne.": "Windows does not give Alfred its calendar: ask Alfred to read your online calendar."
+  "Windows ne donne pas son calendrier à Alfred : demandez à Alfred de lire votre agenda en ligne.": "Windows does not give Alfred its calendar: ask Alfred to read your online calendar.",
+  "Rien ne tourne.": "Nothing is running.",
+  "Plusieurs travaux, dites lequel arrêter :": "Several jobs are running, say which one to stop:",
+  "`target` manque : le nom ou l’identifiant du contenu (`state` les donne).": "`target` is missing: the name or id of the content (`state` lists them).",
+  "Action inconnue : « {other} » ({0}).": "Unknown action: “{other}” ({0}).",
+  "Quelle action de la pastille l’utilisateur demande-t-il ?": "Which pill action is the user asking for?"
 }

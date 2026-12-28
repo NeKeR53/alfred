@@ -424,6 +424,17 @@ un refus : rien ne part, et la correction s’apprend (AP-112).
   chargé. Au premier usage, apprendre prend environ 45 s sur Metal, en arrière-plan. Windows n’est pas mesuré.
 - Refaire la mesure : `cargo test --lib laya_reads_the_gestures -- --ignored`, avec les variables de l’annexe B.
 
+## 9. Les actions à la voix (AP-174, 2026-12-28)
+
+50 actions et `agent`, 5 297 phrases de départ écrites à la main. Vrai modèle, Mac, corpus jamais vu (le quart de
+côté entre parenthèses n’est pas appris et ne règle rien).
+
+- Lecture et tête : médiane 175 ms, p95 177 ms (essai à opt-level 2 ; validation croisée 69 %).
+- Apprentissage : 920 s de lectures, 155 s de tête. La tête (8 Mo) est donc livrée apprise.
+- Les axes de la tête se calculent sur 1 200 exemples au plus : sur tous, l’apprentissage prend des heures.
+- La classe `agent` pèse huit fois : sans cela, trois fois plus de faux déclenchements.
+- Laya seule reste faible : voir le tableau du rendu. Les règles portent la plupart des ordres courts.
+
 ## Questions pour Alexandre
 
 1. L’aiguilleur local demande Qwen3-VL-4B (2,5 Go) et bge-m3 (2,3 Go), tous deux facultatifs aujourd’hui. Faut-il

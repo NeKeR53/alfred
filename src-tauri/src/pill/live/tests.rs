@@ -29,6 +29,8 @@ struct Fake {
     help: Mutex<Option<Help>>,
     /// Laya ne répond jamais.
     mute: bool,
+    /// Les phrases que le récit prend à son compte.
+    tale: Vec<String>,
     /// Ce que devient une demande partie, et après combien de temps.
     ends: Mutex<Option<(Duration, Ended)>>,
 }
@@ -90,6 +92,10 @@ impl World for Fake {
         self.seen.lock().unwrap().marks.push((start_ms, state.into()));
     }
 
+    fn over_tale(&self, sentence: &Sentence) -> bool {
+        self.tale.contains(&sentence.text)
+    }
+
     fn finish(&self) {
         self.seen.lock().unwrap().finished += 1;
     }
@@ -147,6 +153,14 @@ async fn two_people_talking_send_nothing_and_every_sentence_is_read() {
     assert_eq!(seen.reads.len(), 4);
     assert!(seen.direct.is_empty() && seen.proposals.is_empty() && seen.helps.is_empty() && seen.shown.is_empty());
     assert!(seen.reads[1].starts_with("Vous : Tu as vu le match hier ?\nAutre : "), "{}", seen.reads[1]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_the_tale_takes_is_neither_read_nor_sent() {
+    let room = Room::new(Fake { tale: vec!["Pause".into()], ..Fake::default() });
+    room.say(ME, "Pause", Some(Choice::Request)).await;
+    let seen = room.seen();
+    assert!(seen.reads.is_empty() && seen.direct.is_empty() && seen.proposals.is_empty());
 }
 
 #[tokio::test(start_paused = true)]

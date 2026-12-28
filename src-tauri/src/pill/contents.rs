@@ -445,18 +445,46 @@ impl Pill {
     /// L’annonce dont ces mots demandent le contenu (« montre », « ouvre le mail de Paul ») : la plus récente qu’ils
     /// peuvent désigner.
     pub(super) fn asked_content(&self, text: &str) -> Option<Question> {
+        self.waiting_contents().into_iter().find(|question| asked_for(text, question)).cloned()
+    }
+
+    /// Les annonces qui attendent, ou dites à l’instant : la plus récente d’abord.
+    pub(super) fn waiting_contents(&self) -> Vec<&Question> {
         let shown = self.last_content.as_ref().filter(|(_, at)| at.elapsed() < super::RECENT).map(|(id, _)| id.as_str());
         let waiting = self.reports.iter().rev().filter_map(|report| report.content.as_deref());
         let unread = self.unread.iter().rev().filter_map(|report| report.content.as_deref());
-        self.phase
-            .content()
-            .into_iter()
-            .chain(waiting)
-            .chain(unread)
-            .chain(shown)
-            .filter_map(|id| self.contents.iter().find(|known| known.question.id == id))
-            .find(|known| asked_for(text, &known.question))
-            .map(|known| known.question.clone())
+        let mut found: Vec<&Question> = Vec::new();
+        for id in self.phase.content().into_iter().chain(waiting).chain(unread).chain(shown) {
+            if let Some(known) = self.contents.iter().find(|known| known.question.id == id) {
+                if found.iter().all(|other| other.id != known.question.id) {
+                    found.push(&known.question);
+                }
+            }
+        }
+        found
+    }
+
+    /// Celle qu’« ouvre ça » désigne (AP-171).
+    pub(super) fn latest_content(&self) -> Option<Question> {
+        self.waiting_contents().first().map(|question| (*question).clone())
+    }
+
+    /// Le contenu gardé de ce nom ou de cet identifiant, s’il n’y en a qu’un (outil `screen`).
+    pub(super) fn named_content(&self, name: &str) -> Option<Question> {
+        only_named(name, self.contents.iter().map(|known| (known.question.id.as_str(), format!("{} {}", known.question.question, known.question.agent), &known.question))).cloned()
+    }
+
+    /// L’élément de ce nom ou de cet identifiant dans ce qui est montré.
+    pub(super) fn named_item(&self, name: &str) -> Option<String> {
+        let (question, _) = self.preview.as_ref()?;
+        let question = self.question(question).ok()?;
+        only_named(name, question.contents().map(|item| (item.id.as_str(), gestures::described(item), item))).map(|item| item.id.clone())
+    }
+
+    /// Un contenu fermé qui se rouvre : annoncé et gardé, ou question qui attend encore.
+    pub(super) fn kept_content(&self, id: &str) -> Option<Question> {
+        let kept = self.contents.iter().find(|known| known.question.id == id).map(|known| known.question.clone());
+        kept.or_else(|| self.question(id).ok().cloned())
     }
 
     /// La réunion annoncée que ces mots demandent (« montre la réunion ») : la plus récente.
@@ -472,6 +500,24 @@ impl Pill {
             .filter(|report| super::hearing::offered(&report.conversation).is_some())
             .find(|report| asks_for(text, &format!("réunion meeting besprechung reunión riunione {}", report.title.as_deref().unwrap_or_default())))
             .map(|report| report.conversation)
+    }
+}
+
+/// La seule chose dont l’identifiant est `name`, ou dont le nom porte tous ses mots.
+fn only_named<'a, T>(name: &str, among: impl Iterator<Item = (&'a str, String, &'a T)>) -> Option<&'a T> {
+    let wanted = consent::plain(name);
+    if wanted.is_empty() {
+        return None;
+    }
+    let mut found = among.filter(|(id, described, _)| {
+        *id == name || {
+            let known = consent::plain(described);
+            wanted.iter().all(|word| known.iter().any(|known| consent::close(known, word)))
+        }
+    });
+    match (found.next(), found.next()) {
+        (Some((_, _, found)), None) => Some(found),
+        _ => None,
     }
 }
 
