@@ -40,11 +40,15 @@ pub trait SecretStore: Send + Sync {
 /// Trousseau du système (Trousseau d’accès de macOS, Gestionnaire d’identification de Windows).
 struct KeyringStore;
 
-/// Les messages de `keyring` sont repris sans leurs données attachées : `BadEncoding` porte les octets du secret.
+/// Les messages de `keyring` sont repris sans leurs données attachées : `BadEncoding` porte les octets du secret. La
+/// cause donnée par le système (en anglais) va au journal technique, jamais à l’écran.
 fn keyring_error(error: keyring::Error) -> AppError {
+    if let keyring::Error::NoStorageAccess(cause) | keyring::Error::PlatformFailure(cause) = &error {
+        log::warn!("trousseau : {cause}");
+    }
     let reason = match error {
-        keyring::Error::NoStorageAccess(cause) => crate::i18n::fr(format!("accès refusé ou trousseau verrouillé ({cause})")),
-        keyring::Error::PlatformFailure(cause) => crate::i18n::fr(format!("erreur du système ({cause})")),
+        keyring::Error::NoStorageAccess(_) => crate::i18n::fr("accès refusé ou trousseau verrouillé").to_string(),
+        keyring::Error::PlatformFailure(_) => crate::i18n::fr("erreur du système").to_string(),
         keyring::Error::BadEncoding(_) => crate::i18n::fr("la valeur enregistrée est illisible").to_string(),
         keyring::Error::TooLong(_, limit) => crate::i18n::fr(format!("valeur trop longue (limite du système : {limit} caractères)")),
         keyring::Error::Ambiguous(_) => crate::i18n::fr("plusieurs entrées du trousseau portent ce nom").to_string(),

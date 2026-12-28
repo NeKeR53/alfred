@@ -379,7 +379,7 @@ const STARTUP_DELAY: Duration = Duration::from_secs(20);
 /// Télécharge le modèle s’il manque, en arrière-plan, une fois par lancement d’Alfred : au premier usage de la
 /// pastille, ou au démarrage si la pastille est active. Écart voulu au « téléchargé à la demande » des autres modèles
 /// (`docs/modeles.md`), demandé par Alexandre : l’aiguilleur doit servir sans manipulation. Un modèle installé n’est
-/// jamais mis à jour tout seul. Une panne se montre une fois et ne bloque rien : Alfred traite les demandes comme avant.
+/// jamais mis à jour tout seul. Une panne se dit une seule fois, jusqu’à la prochaine réussite, et ne bloque rien : Alfred traite les demandes comme avant.
 pub fn ensure(state: &Arc<AppState>) {
     static TRIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if cfg!(test) || installed(state).is_some() || lock().downloading.is_some() || TRIED.swap(true, std::sync::atomic::Ordering::AcqRel) {
@@ -404,6 +404,29 @@ pub fn ensure_after_startup(state: &Arc<AppState>) {
             super::refresh_all(&state);
         }
     });
+}
+
+/// Réglage : la panne du téléchargement a été dite. Effacé quand il réussit.
+const TOLD_SETTING: &str = "learned.downloadTold";
+
+/// Note l’issue du téléchargement ; vrai à la première panne depuis la dernière réussite.
+fn first_failure(state: &AppState, failed: bool) -> AppResult<bool> {
+    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    if !failed {
+        db.execute("DELETE FROM settings WHERE key = ?1", [TOLD_SETTING])?;
+        return Ok(false);
+    }
+    Ok(db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?1, 'true')", [TOLD_SETTING])? == 1)
+}
+
+/// Une information, dite une seule fois et non à chaque lancement : il n’y a rien à faire, Alfred réessaie seul. La
+/// cause est dans les Réglages (`status`) et au journal technique.
+fn tell_once(state: &Arc<AppState>) {
+    if !first_failure(state, true).unwrap_or(false) {
+        return;
+    }
+    let title = crate::i18n::tr("Le choix automatique de l’agent n’est pas encore prêt : son modèle n’a pas pu se télécharger. Alfred traite vos demandes comme avant et réessaiera seul.");
+    crate::pill::tell::tell(state, crate::pill::tell::Told { agent: crate::agent_roster::ALFRED, title: &title, bell: true, ..Default::default() });
 }
 
 /// Télécharge le lecteur puis le moteur, fichier par fichier, vérifiés par la source.
@@ -452,20 +475,14 @@ fn fetch_all(state: Arc<AppState>, automatic: bool) -> AppResult<()> {
         match result {
             Ok(_) => {
                 log::info!("Aiguilleur de la pastille : modèle téléchargé ({MODEL_SIZE_MB} Mo)");
+                let _ = first_failure(&state, false);
                 // Les exemples de départ s’apprennent tout de suite ; le processus se charge pour la première demande.
                 super::refresh_all(&state);
                 preload(&state);
             }
             Err(error) if automatic => {
-                let title = crate::i18n::fr(format!(
-                    "L’aiguilleur de la pastille n’a pas pu télécharger son modèle : {}. Alfred traite vos demandes comme avant ; nouvel essai au prochain lancement.",
-                    error.message
-                ));
-                let title = crate::i18n::tr(&title);
-                crate::pill::tell::tell(
-                    &state,
-                    crate::pill::tell::Told { agent: crate::agent_roster::ALFRED, title: &title, body: None, failed: true, bell: true, ..Default::default() },
-                );
+                log::warn!("Aiguilleur de la pastille : téléchargement impossible : {}", error.message);
+                tell_once(&state);
             }
             Err(_) => {}
         }
@@ -499,6 +516,19 @@ pub mod tests {
         let values = vec![0.0, -1.5, f32::MIN_POSITIVE, 3.25e7];
         assert_eq!(decode_f32(&encode_f32(&values)).unwrap(), values);
         assert!(decode_f32("AAA=").is_err());
+    }
+
+    #[test]
+    fn a_failed_download_is_told_once_until_it_succeeds() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(&dir.path().join("data")).unwrap();
+        assert!(first_failure(&state, true).unwrap());
+        assert!(!first_failure(&state, true).unwrap(), "au lancement suivant, rien");
+        drop(state);
+        let state = AppState::new(&dir.path().join("data")).unwrap();
+        assert!(!first_failure(&state, true).unwrap());
+        first_failure(&state, false).unwrap();
+        assert!(first_failure(&state, true).unwrap(), "réussi entre-temps : une nouvelle panne se dit");
     }
 
     #[test]
