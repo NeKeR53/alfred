@@ -95,7 +95,7 @@ fn paint(value: &str) -> Option<Paint> {
                 }
             } else {
                 let inside = value.strip_prefix("rgb(")?.strip_suffix(')')?;
-                let parts: Vec<u8> = inside.split(',').map(|part| part.trim().parse().ok()).collect::<Option<_>>()?;
+                let parts: Vec<u8> = inside.split(',').map(|part| part.trim().parse::<u8>().ok()).collect::<Option<_>>()?;
                 <[u8; 3]>::try_from(parts).ok()?
             }
         }
