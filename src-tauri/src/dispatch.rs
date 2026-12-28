@@ -57,6 +57,20 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
                 "home": home_dir().map(|path| path.to_string_lossy().to_string()),
             }))
         }
+        // Ouvre la fenêtre et va au bon endroit, par l’événement que suit déjà la pastille (AP-172).
+        "app.open" => {
+            let mut target = serde_json::Map::new();
+            for key in ["page", "settings", "conversation", "agent"] {
+                if let Some(value) = opt_arg::<String>(&args, key)? {
+                    target.insert(key.to_string(), Value::String(value));
+                }
+            }
+            if !target.is_empty() {
+                state.emit(crate::pill::OPEN_EVENT, Value::Object(target.clone()));
+            }
+            crate::background::open(crate::background::Reason::Conversation);
+            Ok(json!({ "opened": true, "target": target }))
+        }
         "ui.waiting" => {
             // Sans nom : toutes les demandes, avec le leur, pour une interface qui a perdu des événements.
             match opt_arg::<String>(&args, "name")? {

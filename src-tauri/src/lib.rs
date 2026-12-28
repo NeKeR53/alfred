@@ -1,3 +1,4 @@
+mod agent_app;
 mod agent_capabilities;
 mod agent_folders;
 mod agent_missions;

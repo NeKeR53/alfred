@@ -270,7 +270,7 @@
       "setting": "activity",
       "calls": ["automations."],
       "agent": {
-        "tools": ["create_automation", "list_automations", "remove_automation"]
+        "tools": ["create_automation", "list_automations", "remove_automation", "app"]
       }
     },
     {

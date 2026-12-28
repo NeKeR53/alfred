@@ -4326,6 +4326,7 @@ fenêtre d’Alfred. socle-ui 9.23.0 (D-902) ajoute une vraie page web. Un courr
 117. AP-166 : un lien suivi prend la place de la vue.
 118. AP-167 : tout ce qui attend se retrouve près de l’icône.
 119. AP-168 : un fichier HTML montré au centre se voit entier, avec ses images.
+120. AP-172 : un agent fait ce que l’utilisateur fait dans l’application.
 
 La pastille et le calque flouté passent d’abord par socle-ui (`/design propose`).
 
@@ -4781,3 +4782,29 @@ s’annonçait : seuls « montre », « affiche », « ouvre » et « lis » val
   l’arrête pas : l’heure vient de lui.
 - **Changer** : `replaces` déplace, `alfred close_question <id>` annule ; sans `id`, il donne ce qui est programmé.
 - **Limite** : Alfred ne réveille pas un ordinateur en veille. Un départ programmé ne se voit pas encore dans la pastille.
+
+### AP-172. Faire ce que l’utilisateur fait dans l’application
+
+Demande (2026-12-28) : « En fait, tout ce que moi je peux faire aussi, je veux qu’il puisse le faire. » La pastille est à AP-171.
+
+- **Un outil, `app`**, pour tous les agents (`agent_app.rs`). Sans argument : les familles. `--family <nom>` : les commandes,
+  leurs arguments, leur `effect` (`lecture`, `change`, `irreversible`, `sortant`). `--command <nom> --args '{…}'` : la faire.
+- **Aucun double** : l’outil appelle `dispatch`, comme la fenêtre. Une commande déjà portée par un autre outil s’y renvoie
+  (`CARRIED`) ; une commande écartée a sa raison (`EXCLUDED`).
+- **Complet par essai** : `every_command_is_accounted_for` lit les commandes du cœur et les appels de la fenêtre. Une commande
+  nouvelle, sans sort, le fait échouer.
+- **Secrets** : aucune commande qui rend une valeur ; les réponses sont relues (`redact`). Un module secret reste hors d’atteinte
+  d’un modèle public.
+- **Accord** : Alfred ne refuse rien. Suppression, achat ou envoi à un tiers : seulement si l’utilisateur l’a demandé pour cette
+  chose précise ; sinon `ask_user`. Avant une suppression, la réponse dit ce qui disparaît (titre, date).
+- **Fenêtre** : `app.open` ouvre la fenêtre et va à la page, la rubrique, la conversation ou le fil demandé (`pill:open`). Les
+  conversations sont changées par la fenêtre elle-même (`app:conversation`) ; une préférence changée est relue
+  (`settings:changed`).
+- **Journal** : chaque changement s’y écrit (`app:<commande>`), sans valeur sensible.
+- **Limites** : la mise à jour d’Alfred lui-même (commande native, hors `dispatch`) n’est pas offerte. `agents.defaults`, la
+  disposition des pages et le profil se relisent à la prochaine ouverture de la fenêtre.
+
+Mac et Windows : le même périmètre. Deux demandes n’existent que sous Windows, dites dans l’aide (`system`) :
+`cli.installScoop` (Scoop) et `background.set` avec `home` (la place dans la barre des tâches). Sur Mac, l’outil
+répond par une erreur qui donne la raison et ce qui est possible à la place (`agent_app.rs`, `ONLY`).
+
