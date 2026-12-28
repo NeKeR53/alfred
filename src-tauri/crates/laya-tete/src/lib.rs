@@ -20,7 +20,24 @@ const L2: f32 = 1e-2;
 const ITERATIONS: usize = 400;
 const STEP: f32 = 1.0;
 
-/// Une tête apprise, prête à servir.
+/// Le réglage d’un apprentissage. Par défaut, celui des têtes apprises sur le poste.
+#[derive(Clone, Copy, Debug)]
+pub struct Shape {
+    pub axes: usize,
+    /// Exemples au plus pour calculer les axes, répartis sur tous.
+    pub axes_rows: usize,
+    pub l2: f32,
+    pub iterations: usize,
+}
+
+impl Default for Shape {
+    fn default() -> Self {
+        Self { axes: PCA_AXES, axes_rows: PCA_ROWS, l2: L2, iterations: ITERATIONS }
+    }
+}
+
+/// Une tête apprise, prête à servir. **Repliée** ([`Head::folded`]) : `axes` vaut 0, `w` va droit des traits réduits
+/// (`(x − mu) / sd`) aux options, `[largeur][options]`, et les axes, les voisins et leurs champs sont vides.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Head {
     pub labels: Vec<String>,
@@ -64,14 +81,14 @@ fn softmax_rows(z: &mut [f32], columns: usize) {
 }
 
 /// Logistique multinomiale par descente de gradient, depuis zéro (`_fit`). `z` : `[n][k]`.
-fn logistic(z: &[f32], n: usize, k: usize, y: &[usize], weights: &[f32], classes: usize) -> (Vec<f32>, Vec<f32>) {
+fn logistic(z: &[f32], n: usize, k: usize, y: &[usize], weights: &[f32], classes: usize, shape: Shape) -> (Vec<f32>, Vec<f32>) {
     let mut w = vec![0f32; k * classes];
     let mut b = vec![0f32; classes];
     let mean_weight = weights.iter().sum::<f32>() / n.max(1) as f32;
     let scale: Vec<f32> = weights.iter().map(|weight| weight / mean_weight.max(1e-12) / n as f32).collect();
     let mut logits = vec![0f32; n * classes];
     let mut gradient = vec![0f32; k * classes];
-    for _ in 0..ITERATIONS {
+    for _ in 0..shape.iterations {
         for i in 0..n {
             let row = &z[i * k..(i + 1) * k];
             let out = &mut logits[i * classes..(i + 1) * classes];
@@ -102,7 +119,7 @@ fn logistic(z: &[f32], n: usize, k: usize, y: &[usize], weights: &[f32], classes
             }
         }
         for (weight, grad) in w.iter_mut().zip(&gradient) {
-            *weight -= STEP * (grad + L2 * *weight);
+            *weight -= STEP * (grad + shape.l2 * *weight);
         }
         for class in 0..classes {
             b[class] -= STEP * (0..n).map(|i| logits[i * classes + class]).sum::<f32>();
@@ -114,6 +131,11 @@ fn logistic(z: &[f32], n: usize, k: usize, y: &[usize], weights: &[f32], classes
 impl Head {
     /// Apprend une tête sur `x` (`[n][largeur]`), les indices d’option `y` et leurs poids.
     pub fn fit(labels: &[String], x: &[Vec<f32>], y: &[usize], weights: &[f32]) -> Result<Self, String> {
+        Self::fit_with(labels, x, y, weights, Shape::default())
+    }
+
+    /// [`Head::fit`] avec un autre réglage.
+    pub fn fit_with(labels: &[String], x: &[Vec<f32>], y: &[usize], weights: &[f32], shape: Shape) -> Result<Self, String> {
         let n = x.len();
         let width = x.first().map_or(0, Vec::len);
         if n < 2 || width == 0 || y.len() != n || weights.len() != n || x.iter().any(|row| row.len() != width) {
@@ -149,7 +171,7 @@ impl Head {
         let c: Vec<f32> = c.iter().map(|v| (*v / n as f64) as f32).collect();
         let zc: Vec<Vec<f64>> = z.iter().map(|row| row.iter().zip(&c).map(|(v, m)| f64::from(v - m)).collect()).collect();
         // ACP par la matrice de Gram : Zc Zcᵀ = U Λ Uᵀ ; projection Zp = U √Λ ; axes P = Zcᵀ U / √Λ.
-        let rows = n.min(PCA_ROWS);
+        let rows = n.min(shape.axes_rows);
         let sample: Vec<&Vec<f64>> = (0..rows).map(|row| &zc[row * n / rows]).collect();
         let mut gram = vec![vec![0f64; rows]; rows];
         for i in 0..rows {
@@ -160,7 +182,7 @@ impl Head {
             }
         }
         let (values, vectors) = symmetric_eigen(gram);
-        let axes = PCA_AXES.min((rows.min(width) - 1).max(2)).min(rows);
+        let axes = shape.axes.min((rows.min(width) - 1).max(2)).min(rows);
         let top = values.iter().copied().fold(0.0f64, f64::max).max(1e-300);
         let mut zp = vec![0f32; n * axes];
         let mut p = vec![0f32; width * axes];
@@ -203,8 +225,37 @@ impl Head {
                 zp[i * axes + axis] /= s[axis];
             }
         }
-        let (w, b) = logistic(&zp, n, axes, y, weights, labels.len());
+        let (w, b) = logistic(&zp, n, axes, y, weights, labels.len(), shape);
         Ok(Self { labels: labels.to_vec(), width, axes, mu, sd, c, p, s, w, b, near, near_of: y.to_vec() })
+    }
+
+    /// La même tête, en une seule matrice : mêmes probabilités, sans les axes ni les voisins, et bien plus petite.
+    pub fn folded(&self) -> Self {
+        if self.axes == 0 {
+            return self.clone();
+        }
+        let classes = self.labels.len();
+        let mut w = vec![0f32; self.width * classes];
+        for (row, out) in self.p.chunks_exact(self.axes).zip(w.chunks_exact_mut(classes)) {
+            for ((axis, s), weights) in row.iter().zip(&self.s).zip(self.w.chunks_exact(classes)) {
+                let along = axis / s;
+                out.iter_mut().zip(weights).for_each(|(o, weight)| *o += along * weight);
+            }
+        }
+        // Le second centrage (`c`) entre dans le biais.
+        let mut b = self.b.clone();
+        for (c, weights) in self.c.iter().zip(w.chunks_exact(classes)) {
+            b.iter_mut().zip(weights).for_each(|(o, weight)| *o -= c * weight);
+        }
+        Self { labels: self.labels.clone(), width: self.width, axes: 0, mu: self.mu.clone(), sd: self.sd.clone(), c: Vec::new(), p: Vec::new(), s: Vec::new(), w, b, near: Vec::new(), near_of: Vec::new() }
+    }
+
+    /// Les traits réduits : `(x − mu) / sd`. Deux lectures se comparent ainsi, sans le fond commun à toutes.
+    pub fn scaled(&self, x: &[f32]) -> Result<Vec<f32>, String> {
+        if x.len() != self.width {
+            return Err("traits de taille inattendue pour cette tête".into());
+        }
+        Ok(x.iter().zip(&self.mu).zip(&self.sd).map(|((v, m), s)| (v - m) / s).collect())
     }
 
     /// Les traits sur les axes de la tête.
@@ -225,7 +276,11 @@ impl Head {
     }
 
     /// Parmi les [`NEIGHBORS`] exemples les plus proches de `x`, combien portent chaque option.
+    /// Une tête repliée n’en a pas : aucun avis.
     pub fn neighbors(&self, x: &[f32]) -> Result<Vec<usize>, String> {
+        if self.near.is_empty() {
+            return Ok(vec![0; self.labels.len()]);
+        }
         let mut at = self.project(x)?;
         unit(&mut at);
         let mut near: Vec<(f32, usize)> =
@@ -238,11 +293,11 @@ impl Head {
 
     /// Probabilités de chaque option, dans l’ordre de `labels`.
     pub fn predict(&self, x: &[f32]) -> Result<Vec<f64>, String> {
-        let zp = self.project(x)?;
         let classes = self.labels.len();
+        let (values, scale) = if self.axes == 0 { (self.scaled(x)?, &[][..]) } else { (self.project(x)?, &self.s[..]) };
         let mut logits = self.b.clone();
-        for (axis, value) in zp.iter().enumerate() {
-            let value = value / self.s[axis];
+        for (axis, value) in values.iter().enumerate() {
+            let value = value / scale.get(axis).copied().unwrap_or(1.0);
             for (o, weight) in logits.iter_mut().zip(&self.w[axis * classes..(axis + 1) * classes]) {
                 *o += value * weight;
             }

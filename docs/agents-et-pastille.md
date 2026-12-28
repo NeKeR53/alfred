@@ -4830,14 +4830,15 @@ Demande (2026-12-28) : l’IA de décision choisit les actions ; il ne veut pas 
   Ce qui manque, ou une page, une conversation, une automatisation à ouvrir : l’agent.
 - « Suivante » et « pause » seuls visent l’écran ; la musique doit être nommée. « Coupe le son » : l’ordinateur ;
   « tais-toi » : Alfred.
-- Ajouter une action : une ligne dans `ACTIONS`, son ordre dans `of_action`, au moins 40 formes françaises et 12 par
-  autre langue dans `learned/actions_depart/`, des cas au corpus. Puis refaire la tête (`laya_learns_the_actions`).
-- La tête (`actions_tete.json`) et les phrases sont embarquées : une installation neuve les a, sur Mac et Windows.
+- Ajouter une action : une ligne dans `ACTIONS` (avec son risque), son ordre dans `of_action`, au moins 40 formes
+  françaises et 12 par autre langue dans `learned/actions_depart/`, des phrases de contraste pour `agent`, des cas au
+  corpus, et `actions::possible` si la situation la limite. Puis refaire la tête (`laya_learns_the_actions`).
+- La tête (`actions_tete.bin`) et les phrases sont embarquées : une installation neuve les a, sur Mac et Windows.
   Elles ne contiennent rien de personnel (`the_embedded_phrases_hold_nothing_personal`). Ce que Laya apprend de
   chacun (corrections, « non, pas ça », gestes faits par l’agent) reste dans `.alfred/decisions/` de son espace,
   fermé à git.
 - Cette décision ne se réapprend pas sur le poste (un quart d’heure de calcul) : une correction se retient pour les
-  mêmes mots, sur tout écran. Elle ne se généralise pas à d’autres mots.
+  mêmes mots, sur tout écran (AP-177 : « pas ça » vaut aussi pour une phrase très proche).
 - Examen à part : `laya_passes_the_exam` lit `ACTIONS_EXAM`.
 - Pas fait : ouvrir par son nom une page, une conversation ou une automatisation, « note que », la vitesse de la
   voix, « lis-moi ça », « agrandis » : l’agent le fait.
@@ -4967,3 +4968,41 @@ Demande d’Alexandre (2026-12-28) : « avoir un carré avec les relances, ça j
 - Le panneau ne s’ouvre pas pour elle. Une page de module n’a pas ce panneau : la relance ne s’y voit pas, elle part quand même.
 - Une automatisation, un rappel ou une prochaine exécution n’a jamais d’encart dans la conversation : ils se voient chez leur agent.
 - Une lecture en panne se dit à droite, avec « Réessayer ».
+
+### AP-177. Parler librement : Laya comprend plus de tournures, sans agir plus à tort
+
+Demande (2026-12-28) : parler librement à Alfred, sans mots-clés. AP-174 laissait 30 ordres sur 92 à l’agent pour rien,
+souvent juste sous le seuil. Même code et même tête sur Mac et Windows.
+
+**Causes**
+- Trop peu de tournures différentes, et des mots français restés dans les phrases des autres langues.
+- Une tête à 128 axes, trop courte pour 51 choix.
+- Des seuils posés à la main, sans lien avec le coût d’une erreur.
+- Une action impossible à l’écran prenait une part de la confiance des autres.
+
+**Ce qui change**
+- **Phrases** (`actions_depart/`) : mélange de langues corrigé. Trois fichiers de plus : des tournures variées (question,
+  envie, constat, hésitation, auto-correction, mot anglais), les autres langues, et des phrases de contraste pour
+  `agent` (mêmes mots, autre sens ; dites à quelqu’un d’autre ; rapportées ; pour plus tard ; niées).
+- **Situation d’une phrase** : tirée de ses mots. Ajouter une phrase n’en déplace plus aucune autre.
+- **Tête** (`laya-tete`, `Shape`) : 512 axes, calculés sur 3 000 exemples. Les axes étaient déjà blanchis. Les têtes
+  apprises sur le poste gardent leur réglage.
+- **Fichier** (`actions_tete.bin`) : la tête repliée en une matrice largeur × choix, 1,3 Mo au lieu de 8 Mo. Mêmes
+  probabilités à 6·10⁻⁶ près. L’avis des plus proches exemples ne servait pas aux actions : il n’est plus livré.
+- **Seuils par risque** (colonne de `ACTIONS`) : sans suite 0,79 ; gênant 0,94 ; fort 0,99 (verrouiller demande
+  toujours que la phrase parle de l’ordinateur). Ils viennent des seules phrases mises de côté.
+- **Situation** (`actions::possible`, `actions::choose`) : une action impossible n’est jamais choisie, et la confiance
+  se calcule sur les seules actions possibles. Si elles pèsent moins de 20 % en tout, l’agent lit.
+- **Correction** : « non, pas ça » vaut aussi pour une phrase dont la lecture ressemble à 0,85 au moins (cosinus des
+  traits réduits). Elle ne va que vers l’agent. Les politesses sont ignorées. Aucun réapprentissage.
+
+**Mesure** : des familles de tournures mises de côté (une action, une langue, les deux premiers mots ; une famille sur
+cinq). Elles n’entrent pas dans la tête qui les juge. La tête livrée apprend ensuite tout. Chiffres : § 9 de
+`analyse-decision-rapide.md`.
+
+**Limites**
+- Une tournure jamais apprise reste difficile : environ une sur deux.
+- Les pièges durs sont à 2,6 % de faux, au-dessus des 2 % visés.
+- Les contraires se confondent encore (monter et baisser, couper et remettre le son, ne plus déranger et déranger).
+- La correction proche touche peu de phrases : 5 % de celles à un mot d’écart.
+- L’examen caché n’a pas été passé ici. Windows n’est pas mesuré.

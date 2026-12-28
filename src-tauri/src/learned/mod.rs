@@ -439,7 +439,8 @@ pub fn decide(state: &AppState, id: &str, text: &str) -> AppResult<Decided> {
                 if let Some(line) = trained.calibration.as_ref().and_then(|calibration| calibration.line) {
                     weighable = Some(Weighable { labels: labels.clone(), probs: answer.probs.clone(), line, near: near.clone() });
                 }
-                if answer.auto && labels[answer.choice] != definition.rest {
+                // Une tête repliée (les actions à la voix) n’a pas de voisins à consulter : ses seuils sont les siens.
+                if answer.auto && labels[answer.choice] != definition.rest && !head.near.is_empty() {
                     let near = near[answer.choice];
                     if near < teach::NEAR {
                         answer.auto = false;
@@ -570,7 +571,7 @@ fn fitting() -> std::sync::MutexGuard<'static, HashMap<String, bool>> {
 
 fn schedule_fit(state: &AppState, id: &str) {
     // Les actions à la voix ne se réapprennent pas sur le poste : relire leurs milliers de phrases prendrait un quart
-    // d’heure de calcul. Ses corrections se retiennent mot pour mot (`actions::read`).
+    // d’heure de calcul. Ses corrections se retiennent sans réapprendre (`actions::read`).
     if id == actions::ID {
         return;
     }

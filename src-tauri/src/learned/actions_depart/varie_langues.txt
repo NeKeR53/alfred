@@ -1,0 +1,250 @@
+@open
+en: can you open that?|uh, yeah, put it up|I'd love to see the result
+de: kannst du das öffnen?|ähm, ja, zeig her|ich würde gern das Ergebnis sehen
+es: puedes abrirlo?|eh, sí, ponlo|me gustaría ver el resultado
+it: me lo puoi aprire?|ehm, sì, mostralo|vorrei vedere il risultato
+@start
+en: you can begin now|uh, go on, tell it|I'm all ears
+de: du kannst jetzt anfangen|ähm, na los, erzähl|ich bin ganz Ohr
+es: ya puedes empezar|eh, venga, cuenta|soy todo oídos
+it: puoi cominciare adesso|ehm, dai, racconta|sono tutto orecchie
+@pause
+en: can you pause for a minute?|uh wait wait|not so fast, stop
+de: kannst du kurz anhalten?|äh, warte warte|nicht so schnell, stopp
+es: puedes parar un minuto?|eh, espera espera|no tan rápido, para
+it: puoi fermarti un minuto?|ehm, aspetta aspetta|non così in fretta, fermo
+@resume
+en: you can carry on|okay I'm back, continue|so, what were you saying? go on
+de: du kannst weitermachen|so, ich bin zurück, weiter|also, was sagtest du? mach weiter
+es: puedes seguir|ya he vuelto, continúa|bueno, qué decías? sigue
+it: puoi andare avanti|eccomi, sono tornato, continua|allora, che dicevi? prosegui
+@replay
+en: can you say that again?|sorry, what? repeat|I missed that last bit
+de: kannst du das wiederholen?|wie bitte? nochmal|das Letzte habe ich verpasst
+es: puedes repetirlo?|perdona, qué? repite|me he perdido lo último
+it: puoi ripetere?|scusa, cosa? ridillo|mi sono perso l'ultima parte
+@restart
+en: can you start over from the beginning?|let's redo the whole talk|my colleague just arrived, from the top
+de: kannst du von vorne anfangen?|den ganzen Vortrag nochmal|mein Kollege ist gerade gekommen, alles von Anfang
+es: puedes empezar desde el principio?|repitamos toda la exposición|acaba de llegar mi compañero, desde cero
+it: puoi ricominciare dall'inizio?|rifacciamo tutta l'esposizione|è appena arrivato il mio collega, da capo
+@play
+en: can you put up slide 3?|jump to page 5|no, the third one, not that
+de: kannst du Folie 3 zeigen?|spring auf Seite 5|nein, die dritte, nicht die
+es: puedes poner la diapositiva 3?|salta a la página 5|no, la tercera, esa no
+it: puoi mettere la diapositiva 3?|salta a pagina 5|no, la terza, non quella
+@next
+en: next|next slide please|got it, move along
+de: weiter|nächste Folie bitte|gesehen, blätter weiter
+es: siguiente|siguiente diapositiva por favor|visto, avanza
+it: avanti|prossima slide per favore|visto, vai oltre
+@previous
+en: back|uh, go back one|the slide before, please
+de: zurück|äh, eins zurück|die Folie davor bitte
+es: atrás|eh, retrocede una|la diapositiva de antes, por favor
+it: indietro|ehm, torna di una|la slide di prima, per favore
+@close
+en: can you close that?|I'm done looking, take it away|get that off my screen
+de: kannst du das schließen?|hab genug gesehen, weg damit|nimm das vom Bildschirm
+es: puedes cerrar eso?|ya lo he visto, quítalo|saca eso de mi pantalla
+it: puoi chiudere?|ho visto abbastanza, toglilo|levami quella roba dallo schermo
+@reopen
+en: can you bring it back?|oops, I closed it too soon|show again what I just closed
+de: kannst du es zurückholen?|ups, zu früh geschlossen|zeig wieder, was ich gerade zugemacht habe
+es: puedes traerlo de vuelta?|uy, lo cerré demasiado pronto|vuelve a mostrar lo que acabo de cerrar
+it: puoi riportarlo?|ops, l'ho chiuso troppo presto|rimostra quello che ho appena chiuso
+@voice
+en: can you use another voice?|this voice tires me out|I want to hear it in my own voice
+de: kannst du eine andere Stimme benutzen?|diese Stimme ermüdet mich|ich will es mit meiner eigenen Stimme hören
+es: puedes usar otra voz?|esta voz me cansa|quiero oírlo con mi propia voz
+it: puoi usare un'altra voce?|questa voce mi stanca|voglio sentirlo con la mia voce
+@live_start
+en: let's just talk|can we have a hands-free chat?|keep your mic open so we can speak
+de: lass uns einfach reden|können wir freihändig plaudern?|lass dein Mikro an, damit wir sprechen
+es: hablemos sin más|podemos charlar en manos libres?|deja el micro abierto para hablar
+it: parliamo e basta|possiamo chiacchierare in vivavoce?|lascia il microfono aperto per parlare
+@live_stop
+en: we're done talking|can you end the conversation?|that's all, hang up
+de: wir sind fertig mit Reden|kannst du das Gespräch beenden?|das war's, leg auf
+es: ya hemos terminado de hablar|puedes acabar la conversación?|eso es todo, cuelga
+it: abbiamo finito di parlare|puoi chiudere la conversazione a voce?|è tutto, riattacca
+@listen_start
+en: the meeting is starting, listen|can you take notes on this call?|record what's being said
+de: die Besprechung beginnt, hör zu|kannst du bei dem Anruf mitschreiben?|zeichne auf, was gesagt wird
+es: empieza la reunión, escucha|puedes tomar notas de la llamada?|graba lo que se diga
+it: la riunione comincia, ascolta|puoi prendere appunti sulla chiamata?|registra quello che si dice
+@listen_stop
+en: the meeting's over|you can stop taking notes|stop recording the call
+de: die Besprechung ist vorbei|du kannst mit dem Mitschreiben aufhören|beende die Aufnahme des Anrufs
+es: la reunión ha terminado|ya puedes dejar de tomar notas|para de grabar la llamada
+it: la riunione è chiusa|puoi smettere di prendere appunti|basta registrare la chiamata
+@stack
+en: what did I miss?|can you show my notifications?|pull up the cards
+de: was habe ich verpasst?|zeigst du mir die Benachrichtigungen?|hol die Karten hoch
+es: qué me he perdido?|me enseñas las notificaciones?|saca las tarjetas
+it: cosa mi sono perso?|mi mostri le notifiche?|tira su le schede
+@close_all
+en: close everything|clear my whole screen|I don't want to see any of it, shut them all
+de: schließ alles|räum den ganzen Bildschirm ab|ich will nichts davon sehen, alle zu
+es: ciérralo todo|despeja toda la pantalla|no quiero ver nada, cierra todas
+it: chiudi tutto|libera tutto lo schermo|non voglio vedere niente, chiudile tutte
+@hush
+en: shush|can you stop talking?|enough, be quiet
+de: psst|kannst du aufhören zu reden?|genug, sei still
+es: chis|puedes dejar de hablar?|basta, cállate
+it: ssh|puoi smettere di parlare?|basta, taci
+@meeting_show
+en: can you show the meeting notes?|what have you written so far? show me|open the live transcript
+de: kannst du die Besprechungsnotizen zeigen?|was hast du bisher notiert? zeig|öffne die Live-Mitschrift
+es: puedes mostrar las notas de la reunión?|qué has apuntado hasta ahora? enséñalo|abre la transcripción en directo
+it: puoi mostrare gli appunti della riunione?|cosa hai scritto finora? fammi vedere|apri la trascrizione dal vivo
+@open_app
+en: open the full Alfred window|can you bring up the whole app?|switch to your main interface
+de: öffne das ganze Alfred-Fenster|kannst du die komplette App zeigen?|wechsle zu deiner Hauptansicht
+es: abre la ventana completa de Alfred|puedes sacar la aplicación entera?|pasa a tu interfaz principal
+it: apri la finestra completa di Alfred|puoi tirare su tutta l'app?|passa alla tua interfaccia principale
+@undo
+en: can you undo that?|uh no, not that, revert
+de: kannst du das rückgängig machen?|äh nein, nicht das, zurück
+es: puedes deshacerlo?|eh no, eso no, revierte
+it: puoi annullare?|ehm no, non quello, ripristina
+@running
+en: what are you busy with?|anything still going on?
+de: womit bist du beschäftigt?|ist noch was offen?
+es: con qué estás ocupado?|queda algo en curso?
+it: in cosa sei impegnato?|c'è ancora qualcosa in corso?
+@stop_work
+en: can you quit that task?|no, don't finish it, stop the agent
+de: kannst du die Aufgabe abbrechen?|nein, nicht fertig machen, Agent stoppen
+es: puedes dejar esa tarea?|no, no la termines, para al agente
+it: puoi mollare quel compito?|no, non finirlo, ferma l'agente
+@settings
+en: settings please|can you open your configuration?
+de: Einstellungen bitte|kannst du deine Konfiguration öffnen?
+es: ajustes por favor|puedes abrir tu configuración?
+it: impostazioni per favore|puoi aprire la tua configurazione?
+@volume_up
+en: we can't hear a thing|can you turn it up?|the sound is way too faint
+de: man hört gar nichts|kannst du lauter machen?|der Ton ist viel zu schwach
+es: no se oye nada|puedes subir el volumen?|el sonido está flojísimo
+it: non si sente nulla|puoi alzare il volume?|l'audio è troppo debole
+@volume_down
+en: that's way too loud|can you turn it down?|my ears hurt, less volume
+de: das ist viel zu laut|kannst du leiser machen?|mir tun die Ohren weh, weniger laut
+es: está demasiado fuerte|puedes bajar el volumen?|me duelen los oídos, menos
+it: è decisamente troppo alto|puoi abbassare il volume?|mi fanno male le orecchie, meno
+@volume_set
+en: could you set the volume at 25?|volume 15
+de: kannst du die Lautstärke auf 25 stellen?|Lautstärke 15
+es: puedes poner el volumen a 25?|volumen 15
+it: puoi mettere il volume a 25?|volume 15
+@mute
+en: mute|can you silence the machine?
+de: stumm|kannst du den Rechner stummschalten?
+es: silencio total del equipo, sin audio|puedes silenciar el ordenador?
+it: muto|puoi azzerare l'audio del computer?
+@unmute
+en: can you unmute?|sound back please
+de: kannst du den Ton wieder anmachen?|Ton wieder an bitte
+es: puedes volver a activar el sonido?|sonido otra vez por favor
+it: puoi riattivare l'audio?|di nuovo il suono per favore
+@timer
+en: can you time 5 minutes?|countdown for a quarter of an hour
+de: stoppst du mir 5 Minuten?|Countdown über eine Viertelstunde
+es: me cuentas 5 minutos?|cuenta atrás de un cuarto de hora
+it: mi conti 5 minuti?|conto alla rovescia di un quarto d'ora
+@reminder
+en: don't let me forget to water the plants at 6|can you remind me at noon about the oven?
+de: lass mich um 18 Uhr das Gießen nicht vergessen|erinnerst du mich mittags an den Ofen?
+es: que no se me olvide regar a las 6|me avisas a mediodía del horno?
+it: non farmi dimenticare di annaffiare alle 18|mi ricordi a mezzogiorno il forno?
+@alarms
+en: how long is left on the timer?|which reminders are set?
+de: wie lange läuft der Timer noch?|welche Erinnerungen sind eingestellt?
+es: cuánto le queda al temporizador?|qué recordatorios hay puestos?
+it: quanto manca al timer?|che promemoria ci sono?
+@cancel
+en: scrap the timer|can you delete that reminder?
+de: weg mit dem Timer|kannst du die Erinnerung löschen?
+es: fuera el temporizador|puedes borrar ese recordatorio?
+it: via il timer|puoi cancellare quel promemoria?
+@music_pause
+en: stop the music|can you pause the song?
+de: Musik aus|kannst du das Lied pausieren?
+es: para la música|puedes pausar la canción?
+it: ferma la musica|puoi mettere in pausa il brano?
+@music_resume
+en: put the music back on|can we have some music?
+de: mach die Musik wieder an|können wir etwas Musik haben?
+es: vuelve a poner la música|podemos tener algo de música?
+it: rimetti la musica|possiamo avere un po' di musica?
+@music_next
+en: skip this song|next track please
+de: überspring das Lied|nächster Titel bitte
+es: salta esta canción|la siguiente pista por favor
+it: salta questa canzone|prossimo brano per favore
+@music_previous
+en: previous track|play the song from before again
+de: vorheriger Titel|nochmal das Lied von eben
+es: pista anterior|pon otra vez la canción de antes
+it: brano precedente|rimetti la canzone di prima
+@app_open
+en: launch Safari|can you open the Terminal?
+de: starte Safari|kannst du das Terminal öffnen?
+es: lanza Safari|puedes abrir el Terminal?
+it: avvia Safari|puoi aprire il Terminal?
+@lock
+en: I'm stepping away, lock the computer|can you lock my screen?
+de: ich bin kurz weg, sperr den Rechner|kannst du meinen Bildschirm sperren?
+es: me voy un momento, bloquea el ordenador|puedes bloquear mi pantalla?
+it: mi allontano, blocca il computer|puoi bloccare lo schermo?
+@brightness_up
+en: the screen is too dim|can you make the display brighter?
+de: der Bildschirm ist zu dunkel|kannst du die Anzeige heller machen?
+es: la pantalla está muy oscura|puedes dar más brillo?
+it: lo schermo è troppo scuro|puoi rendere il display più luminoso?
+@brightness_down
+en: the screen is blinding me|can you dim the display?
+de: der Bildschirm blendet mich|kannst du die Anzeige dunkler machen?
+es: la pantalla me deslumbra|puedes atenuar la pantalla?
+it: lo schermo mi abbaglia|puoi attenuare il display?
+@brightness_set
+en: brightness 30|can you set the screen brightness to 70?
+de: Helligkeit 30|stell die Bildschirmhelligkeit auf 70
+es: brillo 30|puedes poner el brillo al 70?
+it: luminosità 30|puoi mettere la luminosità a 70?
+@capture
+en: take a screenshot|can you grab what's on screen?
+de: mach einen Screenshot|kannst du den Bildschirm abfotografieren?
+es: haz una captura|puedes guardar lo que hay en pantalla?
+it: fai uno screenshot|puoi salvare quello che c'è sullo schermo?
+@time
+en: got the time?|what time is it now?
+de: wie spät ist es?|hast du mal die Zeit?
+es: qué hora es?|tienes hora?
+it: che ore sono?|sai dirmi l'ora?
+@date
+en: what day is it today?|what's the date?
+de: welcher Tag ist heute?|den Wievielten haben wir?
+es: qué día es hoy?|a cuántos estamos?
+it: che giorno è oggi?|quanti ne abbiamo?
+@battery
+en: how much battery is left?|do I need to plug in?
+de: wie viel Akku ist noch da?|muss ich das Ladekabel anstecken?
+es: cuánta batería queda?|tengo que enchufarlo?
+it: quanta batteria resta?|devo attaccare il caricatore?
+@next_event
+en: what's next on my calendar?|when is my next appointment?
+de: was steht als Nächstes im Kalender?|wann ist mein nächster Termin?
+es: qué tengo ahora en la agenda?|cuándo es mi próxima cita?
+it: cosa ho dopo in agenda?|quando è il prossimo appuntamento?
+@silence
+en: don't bother me for a while|I need to focus, no alerts
+de: stör mich eine Weile nicht|ich muss mich konzentrieren, keine Meldungen
+es: no me molestes un rato|necesito concentrarme, sin avisos
+it: non disturbarmi per un po'|devo concentrarmi, niente avvisi
+@silence_end
+en: you can disturb me again|focus time is over
+de: du darfst mich wieder stören|die Konzentrationszeit ist vorbei
+es: ya puedes molestarme otra vez|se acabó el rato de concentración
+it: puoi disturbarmi di nuovo|finito il momento di concentrazione

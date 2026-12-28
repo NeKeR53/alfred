@@ -1,13 +1,14 @@
 //! La couche de décision (AP-174) : sa table, ses phrases, et sa mesure avec le vrai modèle (à la main).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::time::Instant;
 
 use serde_json::Value;
 use sha2::Digest;
 
 use super::*;
-use crate::learned::{calibrate, model, teach};
+use crate::learned::head::Shape;
+use crate::learned::{calibrate, model};
 
 const LANGUAGES: [&str; 5] = ["fr", "en", "de", "es", "it"];
 
@@ -69,9 +70,7 @@ fn expected(order: &str) -> (&'static str, &'static str) {
     }
 }
 
-/// Au moins quarante façons françaises différentes par action, politesses ôtées : des mots collés devant ou derrière une
-/// même phrase n’en font pas une autre.
-/// Une correction se retient pour les mêmes mots, sur tout écran, sans réapprendre.
+/// Verrouiller demande que la phrase parle de l’ordinateur.
 #[test]
 fn locking_needs_the_computer_in_the_sentence() {
     for said in ["je pars, verrouille l'ordi", "Bloque l’écran, je sors", "lock my computer", "sperr den Bildschirm"] {
@@ -92,26 +91,29 @@ fn a_correction_is_kept_for_the_same_words() {
     assert_eq!(remembered(&state, &read_text("avance donc", TELLING)).as_deref(), Some(AGENT));
 }
 
+/// Au moins quarante façons françaises différentes par action, politesses ôtées : des mots collés devant ou derrière une
+/// même phrase n’en font pas une autre.
 #[test]
 fn each_action_has_its_phrases_in_five_languages() {
     let bare = |said: &str| crate::pill::orders::bare(said);
     let mut short = Vec::new();
-    let mut requests = 0;
     for (id, ..) in ACTIONS {
         let languages = written().get(*id).unwrap_or_else(|| panic!("{id} sans phrases"));
         for lang in LANGUAGES {
             let mut said: HashSet<String> = languages.get(lang).into_iter().flatten().map(|said| bare(said)).collect();
             said.extend(desk_phrases().iter().filter(|(action, language, _)| action == id && language == lang).map(|(.., said)| bare(said)));
-            if said.len() < if lang == "fr" { 40 } else { 12 } {
+            if said.len() < if *id == AGENT { 0 } else if lang == "fr" { 40 } else { 12 } {
                 short.push(format!("{id} {lang} : {}", said.len()));
             }
         }
         if *id == AGENT {
-            requests = languages.values().map(Vec::len).sum();
+            for lang in LANGUAGES {
+                let count = languages.get(lang).map_or(0, |list| list.iter().map(|said| bare(said)).collect::<HashSet<_>>().len());
+                assert!(count >= if lang == "fr" { 400 } else { 60 }, "demandes pour l’agent, {lang} : {count}");
+            }
         }
     }
     assert!(short.is_empty(), "{short:?}");
-    assert!(requests >= 400, "{requests} demandes pour l’agent");
     // Chaque action a son ordre, avec un numéro, un niveau ou une durée quand il en faut.
     for (id, ..) in ACTIONS.iter().filter(|(id, ..)| *id != AGENT) {
         let said = match *id {
@@ -133,7 +135,7 @@ fn each_action_has_its_phrases_in_five_languages() {
 /// aucun nom propre hors des produits, lieux et jours listés ici.
 #[test]
 fn the_embedded_phrases_hold_nothing_personal() {
-    const NAMES: &str = "Alfred Alfa Alpha Amazon Aperçu Atlas Bloc Bretagne Calculette Calendrier Chrome Discord Documents Excel Factures Figma Finder Firefox GitHub Go Jira Keynote Lisbonne Lyon Mac Mail Mails Musique Notas Note Notes Noël Outlook Pages Photos Photoshop Plans PowerPoint Pérou Réglages Rome Safari Saturday Slack Spanish Spotify Teams Terminal Terminale Thursday Tokyo WhatsApp Word YouTube Zoom Visual Studio Jardinage Gardening Giardinaggio Jardinería Badminton Montréal Pâques";
+    const NAMES: &str = "Alfred Alfa Alpha Amazon Aperçu Atlas Bloc Bretagne Calculette Calendrier Chrome Discord Documents Excel Factures Figma Finder Firefox GitHub Go Jira Keynote Lisbonne Lyon Mac Mail Mails Musique Notas Note Notes Noël Outlook Pages Photos Photoshop Plans PowerPoint Pérou Réglages Rome Safari April German March Saturday Slack Spanish Spotify Teams Terminal Terminale Thursday Tokyo WhatsApp Word YouTube Zoom Visual Studio Jardinage Gardening Giardinaggio Jardinería Badminton Montréal Pâques";
     let desk = include_str!("../desk/phrases.json");
     let written = written().values().flat_map(|languages| languages.iter().flat_map(|(language, list)| list.iter().map(move |said| (language.as_str(), said.as_str()))));
     let desk_said = desk_phrases().iter().map(|(_, language, said)| (language.as_str(), said.as_str()));
@@ -152,6 +154,68 @@ fn the_embedded_phrases_hold_nothing_personal() {
     assert!(!desk.is_empty() && found.is_empty(), "{found:?}");
 }
 
+#[test]
+fn an_impossible_action_neither_wins_nor_weighs() {
+    // Rien n’est raconté : « reprends » vise la musique, et la confiance ne se perd pas sur le récit.
+    let (choice, confidence) = choose([("resume", 0.5), ("music_resume", 0.4), (AGENT, 0.1)], NOTHING);
+    assert_eq!(choice, "music_resume");
+    assert!((confidence - 0.8).abs() < 1e-9);
+    assert_eq!(choose([("resume", 0.5), ("music_resume", 0.4), (AGENT, 0.1)], PAUSED).0, "resume");
+    // Presque tout sur l’impossible : ce qui reste n’est que du bruit, l’agent lit.
+    assert_eq!(choose([("pause", 0.99), ("hush", 0.008), (AGENT, 0.002)], NOTHING), (AGENT, 0.0));
+}
+
+/// Chaque niveau de risque demande plus que le précédent.
+#[test]
+fn a_riskier_action_asks_for_more() {
+    assert!(Risk::Light.threshold() < Risk::Annoying.threshold() && Risk::Annoying.threshold() < Risk::Strong.threshold());
+    let risk = |wanted: &str| ACTIONS.iter().find(|(id, ..)| *id == wanted).unwrap().2;
+    assert_eq!((risk("next"), risk("close_all"), risk("lock"), risk("stop_work")), (Risk::Light, Risk::Annoying, Risk::Strong, Risk::Strong));
+}
+
+/// La tête repliée et son format court rendent les mêmes probabilités.
+#[test]
+fn a_folded_head_answers_the_same() {
+    let labels: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+    let x: Vec<Vec<f32>> = (0..60).map(|i| (0..40).map(|j| ((i * 7 + j * 3) % 11) as f32 + if j == i % 3 { 9.0 } else { 0.0 }).collect()).collect();
+    let y: Vec<usize> = (0..60).map(|i| i % 3).collect();
+    let head = Head::fit_with(&labels, &x, &y, &vec![1.0; 60], SHAPE).unwrap();
+    let trained = Trained { asked: definition().asked(), head: Some(head.clone()), calibration: None, report: Report::default() };
+    let read = unpack(&pack(&trained)).unwrap();
+    assert_eq!(read.asked, trained.asked);
+    let folded = read.head.unwrap();
+    assert_eq!(folded, head.folded());
+    for row in &x {
+        for (one, two) in head.predict(row).unwrap().iter().zip(folded.predict(row).unwrap()) {
+            assert!((one - two).abs() < 1e-3, "{one} {two}");
+        }
+    }
+}
+
+/// « Non, pas ça » vaut pour une lecture très proche, jamais pour une autre.
+#[test]
+fn a_correction_reaches_a_very_close_reading_only() {
+    let (state, _dir) = crate::clients::testing::test_state();
+    let trained = shipped().unwrap();
+    let width = trained.head.as_ref().unwrap().width;
+    let reading = |seed: usize, nudge: f32| -> Vec<f32> {
+        let head = trained.head.as_ref().unwrap();
+        (0..width).map(|at| head.mu[at] + head.sd[at] * ((((at * 31 + seed * 17) % 13) as f32 - 6.0) / 4.0 + nudge * ((at % 3) as f32 - 1.0))).collect()
+    };
+    let keep = |text: &str, features: Vec<f32>| {
+        let engine = crate::learned::vega::EngineAnswer { probs: Vec::new(), confidence: 0.0, set: None, abstain: false, unbound: false, steps: 0, energy: 0.0 };
+        crate::learned::keep_read(&state, ID, store::read_key(&trained.asked, text), store::Kept { features, engine }).unwrap();
+    };
+    let said = |words: &str| read_text(words, TELLING);
+    keep(&said("avance donc"), reading(1, 0.0));
+    keep(&said("avance donc un peu"), reading(1, 0.1));
+    keep(&said("envoie le devis"), reading(5, 0.0));
+    assert!(!corrected_nearby(&state, &said("avance donc un peu")), "rien de corrigé");
+    crate::learned::learn(&state, ID, &said("avance donc"), AGENT, Source::Correction).unwrap();
+    assert!(corrected_nearby(&state, &said("avance donc un peu")));
+    assert!(!corrected_nearby(&state, &said("envoie le devis")));
+}
+
 /// La tête livrée correspond aux phrases de départ d’aujourd’hui : sinon, la refaire (`laya_learns_the_actions`).
 #[test]
 fn the_shipped_head_is_made_of_the_start_phrases() {
@@ -159,9 +223,35 @@ fn the_shipped_head_is_made_of_the_start_phrases() {
     assert_eq!(shipped.asked, definition().asked());
     assert_eq!(shipped.report.start_key, crate::learned::start_key(&starts()), "phrases changées : refaire la tête");
     assert!(shipped.report.served && shipped.head.is_some());
+    assert!(include_bytes!("actions_tete.bin").len() < 3_000_000, "tête trop lourde");
 }
 
-/// Apprend la tête livrée avec le vrai modèle, l’écrit, et mesure sur le corpus, jamais vu. À la main :
+/// Le réglage de la tête des actions, essayé sur les phrases mises de côté (AP-177).
+const SHAPE: Shape = Shape { axes: 512, axes_rows: 3_000, l2: 1e-2, iterations: 400 };
+
+/// Un cas jugé : ce qui était attendu, ce que Laya ferait.
+struct Outcome {
+    set: &'static str,
+    lang: String,
+    want: &'static str,
+    said: String,
+    situation: &'static str,
+    by_rules: bool,
+    choice: &'static str,
+    confidence: f64,
+}
+
+impl Outcome {
+    /// Ce que la pastille ferait par Laya seule, les seuils haussés de `raise`.
+    fn done(&self, raise: f64) -> Option<&'static str> {
+        let risk = ACTIONS.iter().find(|(id, ..)| *id == self.choice)?.2;
+        let text = read_text(&self.said, self.situation);
+        (self.choice != AGENT && self.confidence >= (risk.threshold() + raise).min(0.999) && (self.choice != "lock" || names_computer(&text))).then_some(self.choice)
+    }
+}
+
+/// Apprend la tête livrée avec le vrai modèle, l’écrit, et mesure : les phrases mises de côté avec une tête qui ne les a
+/// pas vues, puis le corpus avec la tête livrée. À la main :
 /// `ALFRED_LAYA_GGUF=… ALFRED_LAYA_ENGINE=… ALFRED_LAYA_CACHE=… cargo test --lib laya_learns_the_actions -- --ignored --nocapture`
 #[test]
 #[ignore]
@@ -171,117 +261,118 @@ fn laya_learns_the_actions() {
     let asked = definition().asked();
     let labels = asked.labels.clone();
     let mut read = |text: &str| laya.read(text, &asked.question()).unwrap();
-    let starts = starts();
-    let began = Instant::now();
     // Les lectures sont gardées (`ALFRED_LAYA_CACHE`, un fichier par phrase) : un nouvel essai ne les refait pas.
     let cache = std::env::var("ALFRED_LAYA_CACHE").ok().map(std::path::PathBuf::from);
-    let x: Vec<Vec<f32>> = starts
-        .iter()
-        .enumerate()
-        .map(|(at, example)| {
-            if at % 500 == 0 {
-                eprintln!("{at}/{} lus en {:.0} s", starts.len(), began.elapsed().as_secs_f32());
-            }
-            cached(cache.as_deref(), &example.text, &mut read)
-        })
-        .collect();
-    let read_in = began.elapsed();
-    eprintln!("{} traits par phrase ; lectures finies, apprentissage", x.first().map_or(0, Vec::len));
+    let starts = starts();
+    let began = Instant::now();
+    let x: Vec<Vec<f32>> = starts.iter().map(|example| cached(cache.as_deref(), &example.text, &mut read)).collect();
+    println!("{} exemples lus en {:.0} s", starts.len(), began.elapsed().as_secs_f32());
     let y: Vec<usize> = starts.iter().map(|example| labels.iter().position(|label| *label == example.label).unwrap()).collect();
     let weights: Vec<f32> = starts.iter().map(|example| example.weight).collect();
-    let rest = labels.iter().position(|label| label == AGENT);
+    let phrases = phrases();
+    let held: Vec<bool> = phrases.iter().map(|(action, language, said)| held_out(action, language, said)).collect();
+    let kept = |all: &[Vec<f32>]| all.iter().zip(&held).filter(|(_, held)| !**held).map(|(row, _)| row.clone()).collect::<Vec<_>>();
+    let pick = |all: &[usize]| all.iter().zip(&held).filter(|(_, held)| !**held).map(|(value, _)| *value).collect::<Vec<_>>();
+    let kept_weights: Vec<f32> = weights.iter().zip(&held).filter(|(_, held)| !**held).map(|(weight, _)| *weight).collect();
+
     let began = Instant::now();
-    let teach::Taught { head, calibration, accuracy, judged } = teach::teach(&labels, &x, &y, &weights, rest).unwrap();
-    println!("{} exemples lus en {:.0} s, tête apprise en {:.1} s, validation croisée {accuracy:?}", starts.len(), read_in.as_secs_f32(), began.elapsed().as_secs_f32());
-    let report = crate::learned::store::Report {
+    let measured = Head::fit_with(&labels, &kept(&x), &pick(&y), &kept_weights, SHAPE).unwrap();
+    let rows: Vec<(Vec<f64>, usize)> = (0..x.len()).filter(|at| held[*at]).map(|at| (measured.predict(&x[at]).unwrap(), y[at])).collect();
+    let right = rows.iter().filter(|(probs, label)| crate::learned::vega::argmax(probs) == *label).count();
+    let calibration = calibrate::calibrate(&labels, &rows).unwrap();
+    println!("tête de mesure en {:.0} s : {right}/{} mises de côté justes au premier choix, température {}", began.elapsed().as_secs_f32(), rows.len(), calibration.temperature);
+
+    let began = Instant::now();
+    let head = Head::fit_with(&labels, &x, &y, &weights, SHAPE).unwrap();
+    println!("tête livrée en {:.0} s", began.elapsed().as_secs_f32());
+    let folded = head.folded();
+    let mut gap = 0.0f64;
+    for row in x.iter().step_by(17) {
+        gap = head.predict(row).unwrap().iter().zip(folded.predict(row).unwrap()).map(|(a, b)| (a - b).abs()).fold(gap, f64::max);
+    }
+    println!("tête repliée : écart au plus {gap:.2e}");
+    assert!(gap < 1e-3);
+    let report = Report {
         examples: starts.len(),
         start: starts.len(),
         start_key: crate::learned::start_key(&starts),
         fit_rows: starts.len(),
-        calibration_rows: judged,
-        cv: accuracy,
+        calibration_rows: rows.len(),
+        cv: Some(right as f64 / rows.len() as f64),
         served: true,
         ..Default::default()
     };
-    let trained = Trained { asked: asked.clone(), head: Some(head), calibration, report };
-    let out = tempfile::tempdir().unwrap();
-    crate::learned::store::Store::open(out.path(), ID).unwrap().save_trained(&trained).unwrap();
-    let written = walk(out.path()).into_iter().find(|file| file.ends_with("tete.json")).unwrap();
-    std::fs::copy(written, concat!(env!("CARGO_MANIFEST_DIR"), "/src/learned/actions_tete.json")).unwrap();
+    let trained = Trained { asked: asked.clone(), head: Some(head), calibration: Some(calibration), report };
+    let packed = pack(&trained);
+    println!("fichier : {} octets", packed.len());
+    std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/src/learned/actions_tete.bin"), &packed).unwrap();
+    let shipped = unpack(&packed).unwrap().head.unwrap();
 
-    // La mesure : chaque phrase du corpus dans la situation où elle se dit ; un piège dans toutes.
-    let head = trained.head.as_ref().unwrap();
     let mut outcomes = Vec::new();
     let mut times = Vec::new();
-    for (lang, order, said, held) in corpus() {
-        let situations: Vec<&str> = match &order {
+    let judge = |head: &Head, features: &[f32], situation: &str| {
+        let answer = calibrate::route(head.predict(features).unwrap(), None, None, trained.calibration.as_ref());
+        choose(labels.iter().map(String::as_str).zip(answer.probs), situation)
+    };
+    for (at, (action, language, said)) in phrases.iter().enumerate().filter(|(at, _)| held[*at]) {
+        let situation = situation_of(action, said);
+        let (choice, confidence) = judge(&measured, &x[at], situation);
+        let by_rules = crate::pill::orders::read(said, &[]).is_some();
+        outcomes.push(Outcome { set: "côté", lang: language.to_string(), want: action, said: said.clone(), situation, by_rules, choice, confidence });
+    }
+    for (lang, order, said, trap_held) in corpus() {
+        let situations: Vec<&'static str> = match &order {
             Some(order) => vec![expected(order).1],
             None => vec![NOTHING, TELLING, PAUSED, LISTENING],
         };
         let want = order.as_deref().map_or(AGENT, |order| expected(order).0);
         let by_rules = crate::pill::orders::read(&said, &[]).is_some();
+        let set = match (&order, trap_held) {
+            (Some(_), _) => "ordres",
+            (None, true) => "pièges durs",
+            (None, false) => "pièges",
+        };
         for situation in situations {
             let began = Instant::now();
-            let text = read_text(&said, situation);
-            let features = cached(cache.as_deref(), &text, &mut read);
-            let answer = calibrate::route(head.predict(&features).unwrap(), None, None, trained.calibration.as_ref());
+            let features = cached(cache.as_deref(), &read_text(&said, situation), &mut read);
+            let (choice, confidence) = judge(&shipped, &features, situation);
             times.push(began.elapsed().as_secs_f64() * 1000.0);
-            // Une action impossible sur cet écran : l’agent lit.
-            let choice = if possible(&labels[answer.choice], situation) { labels[answer.choice].clone() } else { AGENT.to_string() };
-            outcomes.push((lang.clone(), want, said.clone(), held, by_rules, choice, answer.confidence));
+            outcomes.push(Outcome { set, lang: lang.clone(), want, said: said.clone(), situation, by_rules, choice, confidence });
         }
     }
     times.sort_by(f64::total_cmp);
-    println!("lecture et tête : médiane {:.0} ms, p95 {:.0} ms", times[times.len() / 2], times[times.len() * 95 / 100]);
-    // Seuils essayés sur les trois quarts ; les chiffres finaux sur le quart de côté.
-    for raise in [0.0, 0.1, 0.2, 0.3, 0.35, 0.39] {
-        for held in [false, true] {
-            let mut count: HashMap<&str, [usize; 6]> = HashMap::new();
-            let mut traps = Vec::new();
-            for (lang, want, said, side, by_rules, choice, confidence) in &outcomes {
-                if *side != held {
-                    continue;
-                }
-                let threshold = ACTIONS.iter().find(|(id, ..)| id == choice).map_or(1.0, |action| (action.2 + raise).min(0.995));
-                let done = (choice != AGENT && *confidence >= threshold).then_some(choice.as_str());
-                for key in ["tout", if lang == "fr" { "fr" } else { "autres" }] {
-                    // [pièges, faux déclenchements, ordres, bons par Laya, confiés à tort, mauvaise action]
-                    let line = count.entry(key).or_default();
-                    if *want == AGENT {
-                        line[0] += 1;
-                        line[1] += usize::from(done.is_some() && !by_rules);
+    println!("lecture (ou relecture) et tête : médiane {:.1} ms, p95 {:.1} ms", times[times.len() / 2], times[times.len() * 95 / 100]);
+    for raise in [-0.2, -0.1, -0.05, 0.0, 0.01, 0.02, 0.05] {
+        for set in ["côté", "ordres", "pièges durs", "pièges"] {
+            for french in [false, true] {
+                // [ordres, bons, mauvaise action, demandes, faux déclenchements, avec les règles]
+                let mut line = [0usize; 6];
+                for outcome in outcomes.iter().filter(|outcome| outcome.set == set && (!french || outcome.lang == "fr")) {
+                    let done = outcome.done(raise);
+                    if outcome.want == AGENT {
+                        line[3] += 1;
+                        line[4] += usize::from(done.is_some() && !(set != "côté" && outcome.by_rules));
                     } else {
-                        line[2] += 1;
-                        line[3] += usize::from(done == Some(*want));
-                        line[4] += usize::from(done.is_none() && !by_rules);
-                        line[5] += usize::from(!by_rules && done.is_some_and(|done| done != *want));
+                        line[0] += 1;
+                        line[1] += usize::from(done == Some(outcome.want));
+                        line[2] += usize::from(done.is_some_and(|done| done != outcome.want));
+                        line[5] += usize::from(outcome.by_rules || done == Some(outcome.want));
                     }
                 }
-                if *want == AGENT && done.is_some() && !by_rules {
-                    traps.push(format!("{said} → {choice} {confidence:.2}"));
-                }
-            }
-            let name = if held { "côté" } else { "réglage" };
-            for key in ["fr", "tout"] {
-                let [traps_count, wrong, orders, good, missed, bad] = count[key];
-                println!("seuil +{raise} {name} {key} : Laya seule {good}/{orders} ; faux {wrong}/{traps_count} ; (après règles) confiés {missed}, mauvaise action {bad}");
-            }
-            if raise == 0.0 {
-                traps.sort();
-                traps.dedup();
-                println!("{}", traps.join("\n"));
+                let [orders, good, bad, requests, triggered, together] = line;
+                let lang = if french { "fr" } else { "tout" };
+                println!("seuils {raise:+} {set} {lang} : Laya {good}/{orders}, mauvaise action {bad}, règles+Laya {together}/{orders}, faux {triggered}/{requests}");
             }
         }
     }
-    let together = |held: bool, raise: f64| {
-        let done = outcomes.iter().filter(|o| o.3 == held && o.1 != AGENT && o.0 == "fr");
-        let all = done.clone().count();
-        let ok = done.filter(|o| o.4 || (o.5 == o.1 && o.6 >= ACTIONS.iter().find(|a| a.0 == o.5).map_or(1.0, |a| (a.2 + raise).min(0.995)))).count();
-        format!("{ok}/{all}")
-    };
-    for raise in [0.0, 0.2, 0.3, 0.39] {
-        println!("règles + Laya, français, seuil +{raise} : réglage {}, côté {}", together(false, raise), together(true, raise));
-    }
+    let mut wrong: Vec<String> = outcomes
+        .iter()
+        .filter(|outcome| outcome.done(0.0).is_some_and(|done| done != outcome.want) && !outcome.by_rules)
+        .map(|outcome| format!("{} : « {} » attendu {} → {} {:.2}", outcome.set, outcome.said, outcome.want, outcome.choice, outcome.confidence))
+        .collect();
+    wrong.sort();
+    wrong.dedup();
+    println!("{}", wrong.join("\n"));
 }
 
 /// Un examen écrit à part, jamais vu : une ligne JSON par cas, `{"said", "situation", "expect"}`. `situation` : `rien`,
@@ -319,8 +410,9 @@ fn laya_passes_the_exam() {
         let began = Instant::now();
         let features = laya.read(&read_text(said, situation), &question).unwrap().features;
         let answer = calibrate::route(head.predict(&features).unwrap(), None, None, trained.calibration.as_ref());
+        let (choice, confidence) = choose(labels.iter().map(String::as_str).zip(answer.probs), situation);
         times.push(began.elapsed().as_secs_f64() * 1000.0);
-        let alone = confident(&labels[answer.choice], answer.confidence).filter(|action| possible(action, situation));
+        let alone = confident(choice, confidence).filter(|action| *action != "lock" || names_computer(said));
         let ruled = crate::pill::orders::read(said, &[]).map(|read| read.order);
         for (path, total) in totals.iter_mut().enumerate() {
             // Règles puis Laya : la règle décide quand elle lit la phrase.
@@ -339,7 +431,7 @@ fn laya_passes_the_exam() {
             }
             let failed = if want == AGENT { done } else { !(done && right) };
             if path == 1 && failed {
-                let how = ruled.as_ref().map_or_else(|| format!("{} {:.2}", labels[answer.choice], answer.confidence), |order| format!("règle {order:?}"));
+                let how = ruled.as_ref().map_or_else(|| format!("{choice} {confidence:.2}"), |order| format!("règle {order:?}"));
                 wrong.push(format!("« {said} » [{named}] attendu {want} : {how}"));
             }
         }
@@ -355,26 +447,6 @@ fn laya_passes_the_exam() {
     println!("{}", wrong.join("\n"));
 }
 
-/// Ce que l’écran permet, comme le filtre de la pastille (`Pill::applies`) : une action impossible ne part jamais.
-fn possible(action: &str, situation: &str) -> bool {
-    let holds = |part: &str| situation.contains(part);
-    let told = !holds("présentation : aucune") && !holds("présentation : prête");
-    let shown = holds("écran : contenu");
-    match action {
-        "pause" => holds("présentation : en cours"),
-        "resume" | "replay" => told,
-        "restart" | "voice" => told || holds("présentation : prête"),
-        "start" => told || holds("présentation : prête"),
-        "play" | "next" | "previous" | "close" => shown,
-        "open" => !shown,
-        "meeting_show" | "listen_stop" => holds("écoute : oui"),
-        "live_stop" => holds("discussion : oui"),
-        "live_start" => holds("discussion : non"),
-        "undo" | "reopen" => true,
-        _ => true,
-    }
-}
-
 /// Les traits de `text`, relus du cache quand il les a.
 fn cached(cache: Option<&std::path::Path>, text: &str, read: &mut impl FnMut(&str) -> model::Read) -> Vec<f32> {
     let kept = cache.map(|dir| dir.join(format!("{:x}", sha2::Sha256::digest(text.as_bytes()))));
@@ -388,6 +460,54 @@ fn cached(cache: Option<&std::path::Path>, text: &str, read: &mut impl FnMut(&st
     features
 }
 
-fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
-    std::fs::read_dir(dir).unwrap().flatten().flat_map(|entry| if entry.path().is_dir() { walk(&entry.path()) } else { vec![entry.path()] }).collect()
+/// Une famille de tournure : les phrases d’une action, dans une langue, qui commencent par les deux mêmes mots. Une famille
+/// sur cinq est mise de côté : elle ne s’apprend pas pendant la mesure, et règle les seuils.
+fn held_out(action: &str, language: &str, said: &str) -> bool {
+    let bare = crate::pill::orders::bare(said);
+    let opening = bare.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
+    sha2::Sha256::digest(format!("{action}|{language}|{opening}").as_bytes())[0] % 5 == 0
+}
+
+/// Lit, une fois, chaque phrase de départ et chaque cas du corpus, et écrit la liste (`ACTIONS_DUMP`) pour essayer les
+/// réglages hors d’Alfred. À la main, avec les variables de `laya_learns_the_actions`.
+#[test]
+#[ignore]
+fn laya_reads_the_actions() {
+    let env = |name: &str| std::path::PathBuf::from(std::env::var(name).unwrap_or_else(|_| panic!("{name} manque")));
+    let mut cases = Vec::new();
+    for (action, language, said) in phrases() {
+        let held = held_out(action, language, &said);
+        let situation = situation_of(action, &said);
+        cases.push(serde_json::json!({"kind": "start", "action": action, "lang": language, "said": said, "held": held, "text": read_text(&said, situation)}));
+    }
+    for (language, order, said, held) in corpus() {
+        let situations: Vec<&str> = match &order {
+            Some(order) => vec![expected(order).1],
+            None => vec![NOTHING, TELLING, PAUSED, LISTENING],
+        };
+        let want = order.as_deref().map_or(AGENT, |order| expected(order).0);
+        let ruled = crate::pill::orders::read(&said, &[]).is_some();
+        for situation in situations {
+            let kind = if order.is_some() { "order" } else { "trap" };
+            cases.push(serde_json::json!({"kind": kind, "action": want, "lang": language, "said": said, "held": held, "ruled": ruled, "text": read_text(&said, situation)}));
+        }
+    }
+    let mut laya = model::Laya::load(&env("ALFRED_LAYA_GGUF"), &env("ALFRED_LAYA_ENGINE"), std::env::var("ALFRED_LAYA_CPU").is_ok()).unwrap();
+    let question = definition().asked().question();
+    let cache = env("ALFRED_LAYA_CACHE");
+    let mut read = |text: &str| laya.read(text, &question).unwrap();
+    let mut out = String::new();
+    let began = Instant::now();
+    for (at, case) in cases.iter_mut().enumerate() {
+        let text = case["text"].as_str().unwrap().to_string();
+        cached(Some(&cache), &text, &mut read);
+        case["key"] = format!("{:x}", sha2::Sha256::digest(text.as_bytes())).into();
+        out.push_str(&case.to_string());
+        out.push('\n');
+        if at % 1000 == 0 {
+            eprintln!("{at} en {:.0} s", began.elapsed().as_secs_f32());
+        }
+    }
+    std::fs::write(env("ACTIONS_DUMP"), out).unwrap();
+    eprintln!("{} cas en {:.0} s", cases.len(), began.elapsed().as_secs_f32());
 }
