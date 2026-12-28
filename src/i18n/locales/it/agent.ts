@@ -366,7 +366,9 @@ export const agent: typeof reference = {
   },
   watches: {
     cancel: "Annulla il rilancio",
-    line: (label: string, deadline: string) => `Rilancio alla fine di ${label} · al più tardi ${deadline}`,
+    title: (label: string) => `Rilancio alla fine di ${label}`,
+    latest: (deadline: string) => `Al più tardi ${deadline}`,
+    notCancelled: "Rilancio non annullato",
     unread: "Rilanci non letti",
     unsent: "Rilancio automatico non inviato",
     lost: (commands: string) =>

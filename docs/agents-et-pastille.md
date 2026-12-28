@@ -4957,3 +4957,13 @@ information, sans limite pour une carte ouverte). Code commun au Mac et à Windo
   revoit à chaque événement et au retour dans la fenêtre (`leaveOnTime`).
 
 L’écran ne change pas : une information part toujours après 30 secondes au plus.
+
+### AP-180. Aucune relance dans la conversation
+Demande d’Alexandre (2026-12-28) : « avoir un carré avec les relances, ça je veux pas ».
+
+- L’encart « Relance à la fin de … » au-dessus de la saisie est retiré, dans la page d’un agent et dans une page de module.
+- Une relance en attente (`agents.watches`) est une ligne du suivi, à droite (`panel/AgentActivity.tsx`) : ce qu’elle attend,
+  son heure limite. Un clic l’ouvre, avec « Annuler la relance ». Elle reste montrée même après plusieurs automatisations.
+- Le panneau ne s’ouvre pas pour elle. Une page de module n’a pas ce panneau : la relance ne s’y voit pas, elle part quand même.
+- Une automatisation, un rappel ou une prochaine exécution n’a jamais d’encart dans la conversation : ils se voient chez leur agent.
+- Une lecture en panne se dit à droite, avec « Réessayer ».

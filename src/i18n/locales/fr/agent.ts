@@ -366,7 +366,9 @@ export const agent = {
   },
   watches: {
     cancel: "Annuler la relance",
-    line: (label: string, deadline: string) => `Relance à la fin de ${label} · au plus tard ${deadline}`,
+    title: (label: string) => `Relance à la fin de ${label}`,
+    latest: (deadline: string) => `Au plus tard ${deadline}`,
+    notCancelled: "Relance non annulée",
     unread: "Suivis non lus",
     unsent: "Relance automatique non envoyée",
     lost: (commands: string) =>
