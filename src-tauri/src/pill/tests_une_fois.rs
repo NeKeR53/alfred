@@ -55,6 +55,20 @@ async fn one_turn_is_announced_once_in_either_order() {
     assert_eq!(news("ap161-b").len(), 1, "la coquille puis le cœur");
 }
 
+/// Un tour fini par une question n’a pas de nouvelle : sa ligne est celle de la question. L’expression prenait deux fois
+/// la pastille : Alfred s’attendait lui-même, et plus aucun agent ni passage n’avançait (29 décembre 2026, AP-184).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_ends_with_a_question_never_blocks_the_pill() {
+    let (state, _dir) = crate::clients::testing::test_state();
+    let args = json!({
+        "conversation": "ap184", "turn": "q1", "since": 0, "asks": true, "text": "Je range le dossier ?",
+        "written": "Trois fichiers sont vides.\n\nJe range le dossier ?",
+    });
+    let answer = tokio::time::timeout(Duration::from_secs(20), handle(&state, "pill.report", &args)).await.expect("Alfred s’attend lui-même").unwrap().unwrap();
+    let asked = pill().asked_line("ap184");
+    assert!(asked.is_some() && answer["news"].as_str() == asked.as_deref(), "{answer}");
+}
+
 fn about(subject: &str, request: Option<&str>) -> Option<Reminder> {
     let mut reminder = Reminder::of(subject);
     reminder.request = request.map(str::to_string);

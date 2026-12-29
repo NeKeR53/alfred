@@ -5142,3 +5142,16 @@ cartes, notification du système) faisaient pareil. Trois lectures différentes 
 **À pousser.** socle-ui (branche `ap-183-gras`, 9.25.0) avant Alfred : la CI l’installe au commit `SOCLE_UI_REF`.
 
 **Non vérifié** : la vraie application, Windows, la voix à l’oreille.
+
+### AP-184. Une question en fin de tour ne bloque plus Alfred
+
+Panne (2026-12-29) : de 10 h 07 à 14 h 10, aucun agent n’avançait et des automatisations refusaient de partir
+(« le passage précédent n’est pas fini »). Rien ne le disait.
+
+**Cause.** Dans `pill.report`, une instruction prenait deux fois le verrou de la pastille :
+`pill().news_line(…).or_else(|| … pill().asked_line(…))`. Une garde sans nom vit jusqu’à la fin de l’instruction. Quand un
+tour finit par une question, il n’a pas de nouvelle : le second appel attend le premier, pour toujours. Tout ce qui passe
+ensuite par la pastille attend aussi : la fin d’un passage, le début d’un tour. Le défaut est entré avec AP-182 (0.1.27).
+
+**Correction.** Un seul verrou pour les deux lectures. `held::tests::no_statement_takes_the_same_lock_twice` relit tout le
+code et refuse ce motif ; `a_turn_that_ends_with_a_question_never_blocks_the_pill` rejoue la panne.

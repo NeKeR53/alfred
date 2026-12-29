@@ -4355,7 +4355,12 @@ async fn command_result(state: &Arc<AppState>, command: &str, args: &Value) -> A
             }
             let told = pill().worked(turn, &conversation, &text, since, asks, failed, agent, about) && APP.get().is_some();
             // Une question écrite dans la réponse n’a pas de nouvelle : la ligne de ce tour est la sienne, et part avec elle.
-            let news = (!entrusted).then(|| pill().news_line(&conversation, turn).or_else(|| asks.then(|| pill().asked_line(&conversation)).flatten())).flatten();
+            // Un seul verrou pour les deux lectures : repris dans la même expression, Alfred s’attendrait lui-même (AP-184).
+            let news = {
+                let pill = pill();
+                let line = || pill.news_line(&conversation, turn).or_else(|| asks.then(|| pill.asked_line(&conversation)).flatten());
+                (!entrusted).then(line).flatten()
+            };
             publish(state, false);
             // `news` : la ligne de la cloche et la carte de la pile sont la même nouvelle.
             return Ok(json!({ "told": told, "entrusted": entrusted, "news": news, "settled": over }));
