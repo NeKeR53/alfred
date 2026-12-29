@@ -340,6 +340,7 @@ mod tests {
         let english = &tables()["en"];
         assert_eq!(translate_in("exécution manuelle → outils/echo", english, 0), "manual run → outils/echo");
         assert_eq!(translate_in("étape 2/6 outils/echo : réussie", english, 0), "step 2/6 outils/echo: succeeded");
+        assert_eq!(translate_in("rattrapage de 7 h 30 → outils/echo", english, 0), "catch-up of 7:30 → outils/echo");
         assert_eq!(
             translate_in("« Import » en échec à l’étape 3 : Accès au disque impossible : refusé", english, 0),
             "“Import” failed at step 3: Disk access failed: refusé"

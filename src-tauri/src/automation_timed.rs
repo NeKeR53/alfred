@@ -292,11 +292,11 @@ pub fn tables(db: &Connection) -> AppResult<()> {
     Ok(())
 }
 
-/// L’automatisation part (ou repart) sous ce déclencheur : rien de ce qui attendait ne reste. `armed` : l’instant à
+/// L’automatisation part (ou repart) sous ce déclencheur : rien de ce qui attendait ne reste (A-40 compris). `armed` : l’instant à
 /// partir duquel un départ d’agenda la concerne. `fresh` : son déclencheur a changé, elle n’est plus « faite » et son
 /// repère d’agenda repart.
 pub fn arm(db: &Connection, space: &str, id: &str, armed: DateTime<Utc>, fresh: bool) -> AppResult<()> {
-    db.execute("UPDATE automations SET armed_at = ?3 WHERE space = ?1 AND id = ?2", params![space, id, iso(armed)])?;
+    db.execute("UPDATE automations SET armed_at = ?3, missed_at = NULL WHERE space = ?1 AND id = ?2", params![space, id, iso(armed)])?;
     db.execute("DELETE FROM automation_departures WHERE space = ?1 AND automation = ?2 AND state = 'due'", params![space, id])?;
     if fresh {
         db.execute("UPDATE automations SET done_at = NULL, done_status = NULL, target = NULL WHERE space = ?1 AND id = ?2", params![space, id])?;
@@ -897,4 +897,4 @@ pub fn ahead(db: &Connection, space: &str, automation: &Automation, now: DateTim
 
 #[cfg(test)]
 #[path = "automation_timed_tests.rs"]
-mod tests;
+pub(super) mod tests;

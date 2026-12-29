@@ -1789,6 +1789,8 @@
   "Raccourci invalide : « {wanted} ».": "Invalid shortcut: “{wanted}”.",
   "racines du système exportées par Alfred": "system roots exported by Alfred",
   "Rafraîchissement de {0} en échec : {1}": "Refresh of {0} failed: {1}",
+  "rattrapage de {hour} h {minute}": "catch-up of {hour}:{minute}",
+  "rattrapage du {day}/{month} à {hour} h {minute}": "catch-up of {day}/{month} at {hour}:{minute}",
   "Recherche de références invalide.": "Invalid reference search.",
   "Recherche mal formée : {text}": "Malformed search: {text}",
   "Recherche par le sens": "Search by meaning",

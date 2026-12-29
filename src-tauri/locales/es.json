@@ -1789,6 +1789,8 @@
   "Raccourci invalide : « {wanted} ».": "Atajo no válido: «{wanted}».",
   "racines du système exportées par Alfred": "raíces del sistema exportadas por Alfred",
   "Rafraîchissement de {0} en échec : {1}": "Actualización de {0} fallida: {1}",
+  "rattrapage de {hour} h {minute}": "recuperación de las {hour}:{minute}",
+  "rattrapage du {day}/{month} à {hour} h {minute}": "recuperación del {day}/{month} a las {hour}:{minute}",
   "Recherche de références invalide.": "Búsqueda de referencias no válida.",
   "Recherche mal formée : {text}": "Búsqueda mal formada: {text}",
   "Recherche par le sens": "Búsqueda por significado",

@@ -1789,6 +1789,8 @@
   "Raccourci invalide : « {wanted} ».": "Scorciatoia non valida: «{wanted}».",
   "racines du système exportées par Alfred": "radici del sistema esportate da Alfred",
   "Rafraîchissement de {0} en échec : {1}": "Aggiornamento di {0} non riuscito: {1}",
+  "rattrapage de {hour} h {minute}": "recupero delle {hour}:{minute}",
+  "rattrapage du {day}/{month} à {hour} h {minute}": "recupero del {day}/{month} alle {hour}:{minute}",
   "Recherche de références invalide.": "Ricerca di riferimenti non valida.",
   "Recherche mal formée : {text}": "Ricerca malformata: {text}",
   "Recherche par le sens": "Ricerca per significato",

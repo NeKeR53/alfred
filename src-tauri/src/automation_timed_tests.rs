@@ -218,7 +218,7 @@ impl Desk {
 
 /// L’Europe centrale de 2027 : heure d’été du 28 mars 2 h au 31 octobre 3 h.
 #[derive(Clone, Debug)]
-struct Paris2027;
+pub(in crate::automations) struct Paris2027;
 
 impl Paris2027 {
     fn hours(hours: i32) -> FixedOffset {

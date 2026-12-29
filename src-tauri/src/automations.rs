@@ -7,7 +7,7 @@
 //! Une automatisation appartient au poste : elle est rangée dans la base d’Alfred, jamais dans le dossier de
 //! l’espace, qui est versionné et que l’agent écrit. Créée ou modifiée, par l’utilisateur ou par un agent, elle est active tout
 //! de suite, dans tout mode ; un script modifié ne la met pas en attente (validation retirée le 2026-12-22,
-//! `docs/garde-fous.md`). Rien ne tourne quand Alfred est fermé.
+//! `docs/garde-fous.md`). Rien ne tourne quand Alfred est fermé ; une heure passée en veille est rattrapée (A-40).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -19,7 +19,7 @@ use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Json;
-use chrono::{DateTime, Local, NaiveDateTime, TimeZone, Timelike, Utc};
+use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone, Timelike, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -45,6 +45,10 @@ pub mod handover;
 
 #[path = "automation_timed.rs"]
 mod timed;
+
+/// Le rattrapage d’un planning au réveil (A-40).
+#[path = "automation_catch_up.rs"]
+mod catch_up;
 
 /// Le filet des passages qui n’avancent plus (AP-185).
 #[path = "automation_net.rs"]
@@ -745,7 +749,7 @@ fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
         [],
     )?;
     // Colonnes ajoutées avec les actions, puis la supervision (A-27 à A-32) : une table d’avant les reçoit.
-    for column in ["action", "last_conversation", "owner", "supervision", "unseen_failure", "last_review", "done_at", "done_status", "armed_at", "target", "stuck"] {
+    for column in ["action", "last_conversation", "owner", "supervision", "unseen_failure", "last_review", "done_at", "done_status", "armed_at", "target", "stuck", "missed_at"] {
         let present: i64 = db.query_row(
             "SELECT COUNT(*) FROM pragma_table_info('automations') WHERE name = ?1",
             params![column],
@@ -1375,6 +1379,8 @@ pub enum Origin {
     Once,
     /// Un rendez-vous de la source d’agenda.
     Calendar,
+    /// Une heure de planning passée pendant la veille (A-40). `missed` : à l’heure locale.
+    CatchUp { missed: NaiveDateTime, today: NaiveDate },
     Manual,
 }
 
@@ -1388,6 +1394,7 @@ impl Origin {
             Self::Continuous => crate::i18n::fr("en continu").into(),
             Self::Once => crate::i18n::fr("heure dite").into(),
             Self::Calendar => crate::i18n::fr("agenda").into(),
+            Self::CatchUp { missed, today } => catch_up::label(*missed, *today),
             Self::Manual => crate::i18n::fr("exécution manuelle").into(),
         }
     }
@@ -2559,8 +2566,8 @@ pub fn tick(state: &Arc<AppState>, now: NaiveDateTime) -> Vec<String> {
     tick_at(state, now, instant)
 }
 
-/// Un réveil de la boucle : lance chaque automatisation active dont le planning prévoit la minute de `now` ; une
-/// minute passée pendant qu’Alfred était fermé (ou l’ordinateur en veille) n’est pas rattrapée. `instant` : l’instant
+/// Un réveil de la boucle : lance chaque automatisation active dont le planning prévoit la minute de `now`. Une minute
+/// sautée est l’affaire de `catch_up` (A-40) ; passée Alfred fermé, elle est perdue. `instant` : l’instant
 /// exact, que l’heure locale seule ne dit pas à l’heure répétée d’un retour à l’heure d’hiver.
 fn tick_at(state: &Arc<AppState>, now: NaiveDateTime, instant: DateTime<Utc>) -> Vec<String> {
     let Some(space) = state.try_space() else { return Vec::new() };
@@ -2681,6 +2688,7 @@ pub fn start(state: Arc<AppState>) {
     watch_listening(state.clone());
     crate::blocking::spawn(async move {
         let mut last = Local::now();
+        let mut missed = catch_up::Watch::default();
         loop {
             let now = Local::now();
             // L’horloge a sauté : le poste sort de veille. Les écoutes en pause repartent tout de suite (A-35).
@@ -2692,6 +2700,8 @@ pub fn start(state: Arc<AppState>) {
             // AP-185 : avant tout le reste, les passages qui n’avancent plus rendent leur place.
             net::reap(&state, crate::awake::now());
             tick_at(&state, now.naive_local(), now.with_timezone(&Utc));
+            // A-40 : les heures sautées pendant une veille partent une fois, après un vrai réveil.
+            missed.turn(&state, now.with_timezone(&Utc), crate::awake::now(), &Local);
             // Rattrapage : une écoute finie par surprise repart.
             state.listening.changed();
             tokio::time::sleep(WAKE_EVERY).await;

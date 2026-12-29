@@ -48,13 +48,14 @@ Elle remplace l’accord et l’empreinte d’avant, et prime sur tout « à val
 - L’agent ne lit pas le secret d’un webhook et ne supprime pas une automatisation de l’utilisateur.
 - Une automatisation restée « à valider » avant ce changement est en pause : « Reprendre » la lance.
 
-### A-4. Planning : cron à cinq champs, heure locale, sans rattrapage
+### A-4. Planning : cron à cinq champs, heure locale
 
 - Format : `minute heure jour-du-mois mois jour-de-la-semaine` ; `*`, `n`, `a-b`, `*/pas`, `a-b/pas`, listes ; 0 et 7 = dimanche ; raccourcis `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly`. Pas de noms (`MON`, `JAN`). Quand le jour du mois et le jour de la semaine sont tous deux restreints, l’un ou l’autre suffit (règle classique de cron).
 - Résolution : la minute. La boucle se réveille toutes les 15 secondes ; une minute ne part qu’une fois.
-- **Pas de rattrapage** : une minute passée Alfred fermé, ordinateur en veille ou autre espace ouvert est perdue. Le prochain passage est affiché.
+- **Veille** : une heure passée pendant la veille part une fois au réveil (A-40).
+- **Alfred fermé ou autre espace ouvert** : la minute est perdue. Le prochain passage est affiché.
 
-Raison : cron est le format que l’on connaît et que l’agent écrit sans erreur ; rattraper des passages manqués peut doubler une action (envoi, paiement). Les planifications des modules gardent leur règle (une heure fixe manquée part au réveil, le jour même).
+Raison : cron est le format que l’on connaît et que l’agent écrit sans erreur. Alfred fermé, rien n’est rattrapé : un passage manqué rejoué plus tard peut doubler une action (envoi, paiement). Les planifications des modules gardent leur règle (une heure fixe manquée part au réveil, le jour même).
 
 ### A-5. Appel HTTP local : webhook ou autre processus
 
@@ -87,7 +88,7 @@ Raison : le déclencheur ne peut jamais remplacer une valeur fixée par l’util
 
 ### A-9. Ce qui marche quand Alfred est fermé
 
-**Rien.** Ni planning, ni appel HTTP (connexion refusée), ni script. Les passages manqués ne sont pas rattrapés. Seules les automatisations de l’**espace ouvert** tournent.
+**Rien.** Ni planning, ni appel HTTP (connexion refusée), ni script. Les passages manqués Alfred fermé ne sont pas rattrapés (la veille, si : A-40 ; un « une fois » aussi : A-37). Seules les automatisations de l’**espace ouvert** tournent.
 
 Raison : Alfred n’installe aucun service système. Un service macOS (launchd) ou une tâche Windows pourrait réveiller Alfred plus tard ; ce n’est pas fait.
 
@@ -399,7 +400,7 @@ part d’elle-même dès que l’agent existe. Plus de carte d’accord (2026-12
 - Une question qui attend garde la place du passage (A-8) : un planning qui revient pendant l’attente est sauté.
 - « Ce qui a été créé » est deviné d’après les noms de champs des sorties ; une fonction qui rend autre chose
   n’apparaît que par sa sortie.
-- L’heure de la revue est fixe (8 h 30) ; une revue manquée (Alfred fermé) n’est pas rattrapée, comme un planning (A-4).
+- L’heure de la revue est fixe (8 h 30) ; une revue manquée (Alfred fermé) n’est pas rattrapée. A-40 ne concerne pas les revues.
 - Non vérifié : un vrai harnais (Claude, Codex, OpenCode) qui lit les comptes rendus, traite une exception ou propose
   une correction ; la vraie application ; Windows ; un vrai module mail ou Jira.
 
@@ -684,6 +685,42 @@ passage entreprend : la limite déjà appliquée, plus 5 minutes.
 
 **Limites (A-39).** Une fonction Python dans son noyau ne s’arrête pas avec le passage. Un fil arrêté sur un verrou
 reste là jusqu’au redémarrage (`watchman.rs`, AP-185).
+
+### A-40. Une heure de planning manquée pendant la veille part une fois
+
+Décision d’Alexandre du 2026-12-29. Avant, l’heure était perdue : le relevé, la liste de 7 h 30 ou le point de 20 h
+manquaient après une nuit de veille.
+
+**Règle.** Au réveil, chaque automatisation `cron` active dont une heure est passée pendant la veille part **une seule
+fois**, même après dix passages manqués. Code : `automation_catch_up.rs`.
+
+- **Trouver.** La boucle du planning garde l’instant de son dernier tour. Des minutes sautées : elle retient la dernière
+  minute prévue entre les deux, lue à l’heure locale de chaque instant. Une heure sautée au passage à l’heure d’été ou
+  une horloge reculée ne créent rien. Un poste figé sans dormir compte pareil.
+- **Retenir.** Une heure par automatisation (colonne `missed_at`). Une plus récente la remplace. Elle survit à un
+  redémarrage d’Alfred.
+- **Attendre.** Elle part après 2 minutes d’éveil sans coupure de la boucle. Raison : macOS réveille le Mac des dizaines
+  de fois par nuit pour son entretien (51 la nuit du 2026-12-28, 10 à 60 s), souvent sans réseau.
+- **Ne pas doubler.** L’heure est abandonnée, sans rien lancer, si : l’automatisation a tourné depuis (à la main
+  compris) ; elle est en pause, supprimée ou reprise ; son planning a changé ; son prochain passage normal est à
+  5 minutes ou moins.
+- **Une fois.** `missed_at` est effacé, en une instruction, avant de lancer. Si l’automatisation est occupée, l’heure
+  reste, sans refus au Journal.
+- **Se dire.** Le déclencheur s’appelle « rattrapage de 7 h 30 » (« rattrapage du 28/12 à 20 h 00 » pour un autre
+  jour) : Journal, historique et ligne. Aucune notification en plus.
+- **Le script reçoit** `input.event = { "missed": "2026-12-29T07:30:00+01:00" }` (étapes : `$event.missed`). Un passage
+  normal n’a pas d’`event`.
+
+**Ne change pas** : « En continu », « une fois » (A-37), agenda (A-38), planifications des modules, revues (A-29).
+
+**Limites.**
+
+- Une heure passée Alfred fermé reste perdue. Une heure déjà retenue avant la fermeture part à la réouverture, même
+  plusieurs jours après.
+- Un passage coupé par la veille n’est pas relancé : il a commencé.
+- Les heures plus anciennes que la dernière sont perdues : un script qui traite « l’heure prévue » n’en voit qu’une.
+- Un poste qui ne reste jamais éveillé 2 minutes ne rattrape rien.
+- Non vérifié : une vraie veille du Mac, ses réveils d’entretien, Windows en marche (veille connectée comprise).
 
 ## Suites possibles (non faites)
 

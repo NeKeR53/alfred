@@ -1933,6 +1933,8 @@
   "Rappel : {subject}",
   "Rappel à {hour}",
   "Rappel annulé",
+  "rattrapage de {hour} h {minute}",
+  "rattrapage du {day}/{month} à {hour} h {minute}",
   "Recherche de références invalide.",
   "Recherche mal formée : {text}",
   "Recherche par le sens",

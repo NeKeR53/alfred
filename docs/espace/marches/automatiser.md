@@ -7,7 +7,7 @@ Une automatisation lance un **script**, jamais un agent. Le script cherche le ca
 
 ## Étapes
 
-1. `trigger` : `{"kind": "cron", "cron": "0 8 * * 1-5"}` (heure locale) ; `{"kind": "state", "state": "<module>/<état>"}` ; `{"kind": "webhook"}` ; `{"kind": "continuous"}` (service à attente longue : 50 s au plus, `{ idle: true }` si rien) ; `once` et `calendar` : `alfred guide rappel`. Pour la seule page d’un module : `alfred declare_schedule`.
+1. `trigger` : `{"kind": "cron", "cron": "0 8 * * 1-5"}` (heure locale) ; `{"kind": "state", "state": "<module>/<état>"}` ; `{"kind": "webhook"}` ; `{"kind": "continuous"}` (service à attente longue : 50 s au plus, `{ idle: true }` si rien) ; `once` et `calendar` : `alfred guide rappel`. Pour la seule page d’un module : `alfred declare_schedule`. Une heure `cron` passée pendant la veille part une fois au réveil (`input.event.missed` la dit).
 2. Écris le script (`alfred guide script`). Il répond :
    - rien : `return { why: "Aucun nouveau mail." };`
    - un cas à juger ou rédiger : `return { why: "3 nouveaux mails.", launch: { agent: "mails", instruction: "…", context: { mails }, maxMinutes: 15 } };`

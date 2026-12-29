@@ -1789,6 +1789,8 @@
   "Raccourci invalide : « {wanted} ».": "Ungültiges Tastenkürzel: „{wanted}“.",
   "racines du système exportées par Alfred": "von Alfred exportierte Systemstammzertifikate",
   "Rafraîchissement de {0} en échec : {1}": "Aktualisierung von {0} fehlgeschlagen: {1}",
+  "rattrapage de {hour} h {minute}": "Nachholen von {hour}:{minute} Uhr",
+  "rattrapage du {day}/{month} à {hour} h {minute}": "Nachholen vom {day}.{month}. um {hour}:{minute} Uhr",
   "Recherche de références invalide.": "Ungültige Referenzsuche.",
   "Recherche mal formée : {text}": "Fehlerhafte Suche: {text}",
   "Recherche par le sens": "Suche nach Bedeutung",
