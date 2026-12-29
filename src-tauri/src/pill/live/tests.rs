@@ -24,6 +24,8 @@ struct Fake {
     voices: Mutex<HashMap<String, Vec<f32>>>,
     /// Le choix de Laya par phrase ; une phrase absente : pas sûr.
     choices: Mutex<HashMap<String, Choice>>,
+    /// L’empreinte de la phrase qui commence à cet instant, quand un banc la connaît.
+    printed: HashMap<u64, Vec<f32>>,
     named: Vec<(String, Vec<f32>)>,
     answer: Mutex<Option<bool>>,
     help: Mutex<Option<Help>>,
@@ -37,7 +39,7 @@ struct Fake {
 
 impl World for Fake {
     fn print(&self, sentence: &Sentence) -> Option<Vec<f32>> {
-        self.voices.lock().unwrap().get(&sentence.text).cloned()
+        self.printed.get(&sentence.start_ms).cloned().or_else(|| self.voices.lock().unwrap().get(&sentence.text).cloned())
     }
 
     fn saved(&self) -> Saved {
@@ -491,6 +493,66 @@ async fn banc_de_la_conversation() {
     }
     eprintln!("dit {:?}", seen.said);
     eprintln!("marques {:?}", seen.marks);
+}
+
+/// Banc d’AP-186 : les phrases d’un montage (sorties de `banc_du_corpus` avec `prints`) rejouées à leur rythme. La
+/// référence dit où sont les demandes « Alfred… » ; on compte les manquées, les proposées et les fausses. Laya n’est pas
+/// lancé : avec `oracle`, chaque phrase est lue juste (demande ou rien), sans lui, sans avis.
+/// `ALFRED_BANC_CONV=<liste {"result", "ref", "out"}.json> cargo test --lib banc_conversation_du_corpus -- --ignored`.
+#[tokio::test(start_paused = true)]
+#[ignore = "mesure : sur les sorties du banc du corpus"]
+async fn banc_conversation_du_corpus() {
+    let read = |path: &str| -> Value { serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap() };
+    let floats = |value: &Value| -> Vec<f32> { value.as_array().into_iter().flatten().filter_map(Value::as_f64).map(|v| v as f32).collect() };
+    let jobs = read(&std::env::var("ALFRED_BANC_CONV").expect("ALFRED_BANC_CONV"));
+    for job in jobs.as_array().unwrap() {
+        let result = read(job["result"].as_str().unwrap());
+        let reference = read(job["ref"].as_str().unwrap());
+        let requests: Vec<(u64, u64)> = reference["requests"].as_array().unwrap().iter().map(|r| ((r[0].as_f64().unwrap() * 1000.0) as u64, (r[1].as_f64().unwrap() * 1000.0) as u64)).collect();
+        // Une phrase est à une demande quand elle commence avant sa fin et finit après son début.
+        let asked = |start: u64, end: u64| requests.iter().position(|(a, b)| start < *b && end > *a);
+        let sentences = result["transcribed"].as_array().unwrap();
+        let mut out = json!({ "requests": requests.len(), "sentences": sentences.len() });
+        for oracle in [true, false] {
+            let printed: HashMap<u64, Vec<f32>> = sentences.iter().zip(result["prints"].as_array().unwrap()).map(|(s, p)| (s[1].as_u64().unwrap(), floats(p))).collect();
+            let conversation = Conversation::new(Fake { printed, ..Fake::default() });
+            let _ = conversation.saved.set((Some(floats(&result["enrolled"])), Vec::new()));
+            tokio::spawn(conversation.clone().run(None));
+            let started = Instant::now();
+            for s in sentences {
+                let (start_ms, end_ms) = (s[1].as_u64().unwrap(), s[2].as_u64().unwrap());
+                let text = s[5].as_str().unwrap().to_string();
+                if oracle {
+                    let choice = if asked(start_ms, end_ms).is_some() { Choice::Request } else { Choice::Rest };
+                    conversation.world.choices.lock().unwrap().insert(text.clone(), choice);
+                }
+                tokio::time::sleep_until(started + Duration::from_millis(end_ms)).await;
+                conversation.heard(Sentence { start_ms, end_ms, track: s[3].as_u64().unwrap_or(0) as usize, text });
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                // Chaque demande partie reçoit sa réponse : la file d’attente n’est pas ce que mesure ce banc.
+                conversation.replied("D’accord.");
+            }
+            tokio::time::sleep(Duration::from_secs(700)).await;
+            let (persons, counted) = conversation.close();
+            let seen = conversation.world.seen.lock().unwrap();
+            let span = |start_ms: u64| sentences.iter().find(|s| s[1].as_u64() == Some(start_ms)).and_then(|s| asked(start_ms, s[2].as_u64().unwrap()));
+            let direct: Vec<Option<usize>> = seen.direct.iter().map(|r| span(r.start_ms)).collect();
+            let proposed: Vec<Option<usize>> = seen.proposals.iter().map(|p| span(p.start_ms)).collect();
+            let went: std::collections::HashSet<usize> = direct.iter().flatten().copied().collect();
+            let offered: std::collections::HashSet<usize> = proposed.iter().flatten().copied().filter(|i| !went.contains(i)).collect();
+            out[if oracle { "oracle" } else { "sansLaya" }] = json!({
+                "persons": persons,
+                "counted": counted,
+                "went": went.len(),
+                "offeredOnly": offered.len(),
+                "missed": requests.len() - went.len() - offered.len(),
+                "falseDirect": direct.iter().filter(|d| d.is_none()).count(),
+                "falseProposals": proposed.iter().filter(|d| d.is_none()).count(),
+                "aloud": seen.said.iter().filter(|(_, aloud)| *aloud).count(),
+            });
+        }
+        std::fs::write(job["out"].as_str().unwrap(), out.to_string()).unwrap();
+    }
 }
 
 #[test]

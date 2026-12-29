@@ -220,6 +220,13 @@ impl LocalDictation {
         Self::with_launch(config, Launch { program, args: vec![WORKER_FLAG.into()] })
     }
 
+    /// Banc de mesure (AP-186) : le vrai processus de dictée, lancé depuis l’exécutable d’Alfred déjà construit, car
+    /// celui des essais ne sait pas l’être.
+    #[cfg(test)]
+    pub(crate) fn of_the_built_app(config: &VoiceConfig, program: PathBuf) -> Self {
+        Self::with_launch(config, Launch { program, args: vec![WORKER_FLAG.into()] })
+    }
+
     fn with_launch(config: &VoiceConfig, launch: Launch) -> Self {
         Self {
             launch,

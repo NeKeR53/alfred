@@ -128,6 +128,8 @@ fn follow(path: &Path, sounds: &mpsc::Receiver<Option<Vec<f32>>>, answers: &mpsc
     let text = |error: transcribe_cpp::Error| error.to_string();
     let model = open_model(path).map_err(|error| error.message)?;
     let threads = (std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) / 2).clamp(2, 4);
+    #[cfg(test)]
+    let threads = std::env::var("ALFRED_BANC_FILS").ok().and_then(|n| n.parse().ok()).unwrap_or(threads);
     let mut session = model.diarize_session_with(&DiarizeSessionOptions { n_threads: threads as i32, ..Default::default() }).map_err(text)?;
     let mut preset = Nemotron3DiarDiarizeOptions::default();
     // Le plus précis : il rend les tours par blocs de 27 s.
