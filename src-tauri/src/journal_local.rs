@@ -5,10 +5,11 @@
 //! écrit donc jamais le texte, seulement son lieu dans le code (`alfred_lib::marketplace:927`, fixé à la compilation,
 //! relu avec la version d’Alfred) et le numéro d’erreur du système. Il reste sur l’ordinateur.
 //!
-//! Trois lignes portent des mots : la place d’Alfred dans la barre des tâches (`bar_place`), faite de nombres et de mots
-//! écrits dans `pill/home.rs`, la raison d’une grande vue restée vide (`view_failed`), faite de mots de `pill/veil.rs`
-//! et d’un lieu du code de la page, relu signe par signe, et ce qui a fait venir la grande fenêtre (`main_window`), fait
-//! de mots de `background.rs` et du nom d’un processus, relu de même.
+//! Quatre lignes portent des mots : un verrou bloqué (`blocked`), fait de mots, de secondes et d’un lieu du code écrits
+//! par `watchman.rs` ; la place d’Alfred dans la barre des tâches (`bar_place`), faite de nombres et de mots écrits dans
+//! `pill/home.rs` ; la raison d’une grande vue restée vide (`view_failed`), faite de mots de `pill/veil.rs` et d’un lieu
+//! du code de la page, relu signe par signe ; et ce qui a fait venir la grande fenêtre (`main_window`), fait de mots de
+//! `background.rs` et du nom d’un processus, relu de même.
 //!
 //! Borné : deux fichiers de 512 Ko au plus, et une même ligne du code au plus une fois par minute, avec son compte.
 
@@ -49,6 +50,14 @@ pub fn install(log_dir: &Path) {
 pub fn closed() {
     if let Some(journal) = JOURNAL.get() {
         journal.write(CLOSED);
+    }
+}
+
+/// Un verrou tenu trop longtemps, ou ce que le gardien en fait (AP-185). `line` vient de `watchman.rs` : le nom du verrou
+/// et son lieu dans le code, écrits à la compilation, et des secondes.
+pub fn blocked(line: &str) {
+    if let Some(journal) = JOURNAL.get() {
+        journal.write(&format!("erreur {line}"));
     }
 }
 

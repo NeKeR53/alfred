@@ -183,6 +183,9 @@ impl Guard {
             history.write(&self.file).is_ok()
         };
         if self.restarted {
+            for held in stuck {
+                crate::journal_local::blocked(&format!("{} : Alfred redémarre", held.line()));
+            }
             effects.notify(&title, &crate::i18n::tr("Il redémarre pour reprendre."));
             effects.restart();
         } else if !std::mem::replace(&mut self.told, true) {
@@ -267,8 +270,27 @@ impl Effects for Desktop {
         tauri_plugin_single_instance::destroy(&app);
         let mut env = tauri::Manager::env(&app);
         hide(&mut env.args_os);
+        #[cfg(target_os = "macos")]
+        if relaunch(&env.args_os) {
+            std::process::exit(0);
+        }
         tauri::process::restart(&env);
     }
+}
+
+/// Relance par macOS, comme le fait Tauri, mais sans passer devant (`-g`) : l’utilisateur regarde peut-être une vidéo.
+#[cfg(target_os = "macos")]
+fn relaunch(args: &[std::ffi::OsString]) -> bool {
+    let Ok(program) = std::env::current_exe() else { return false };
+    let Some(bundle) = program.ancestors().find(|folder| folder.extension().is_some_and(|extension| extension == "app")) else { return false };
+    std::process::Command::new("/usr/bin/open")
+        .args(["-g", "-n"])
+        .arg(bundle)
+        .arg("--args")
+        .args(args.iter().skip(1))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|output| output.status.success())
 }
 
 /// Le fichier de gel d’essai, pour une copie d’essai seulement : jamais sous l’identifiant de l’utilisateur.
@@ -373,7 +395,7 @@ pub fn start(app: tauri::AppHandle, state: Arc<AppState>, data_dir: &Path) {
         loop {
             std::thread::sleep(EVERY);
             let now = crate::awake::now();
-            let stuck = watch.look(now, &taken(&state), |line| log::error!("{line}"));
+            let stuck = watch.look(now, &taken(&state), crate::journal_local::blocked);
             let epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
             guard.act(&stuck, now, epoch, &mut effects);
             // Au retour d’un redémarrage, une fois l’espace rouvert et la base libre.
