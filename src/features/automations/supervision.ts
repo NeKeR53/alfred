@@ -9,6 +9,7 @@ import { invoke, onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { openActivity } from "../activity/open";
 import { setComposerDraft } from "../agent/drafts";
+import { formatDateTimeShort } from "../agent/lib/delivery";
 import { ensureThread, openThread } from "../agent/threadActions";
 
 /** Compte rendu d’un passage, tel que le cœur le rend pour « Reprendre avec ». */
@@ -58,27 +59,29 @@ export async function resumeWithAgent(automation: string, report?: number): Prom
 
 /**
  * Alerte d’un passage (`automation:alert`, A-32) : un échec, toujours ; une action, si l’automatisation le demande ;
- * la fin d’une panne déjà dite, pour une écoute « En continu » (A-35).
+ * la fin d’une panne déjà dite ; et un travail qui n’est plus fait (AP-185), dit une fois.
  */
 export interface AutomationAlert {
-  kind: "failure" | "acted" | "recovered";
+  kind: "failure" | "acted" | "recovered" | "stuck";
   automation: string;
   name: string;
   owner: string;
   ownerName: string;
   error?: string | null;
-  report: number;
+  /** Sans compte rendu pour un passage encore en cours. */
+  report: number | null;
+  /** « stuck » : depuis quand rien n’a abouti. */
+  since?: string;
 }
 
 /** Montre l’alerte : une notification avec « Ouvrir » (son Historique) et « Reprendre avec <agent> ». */
 export function showAlert(alert: AutomationAlert) {
   const t = messages().automations.supervision;
-  const failed = alert.kind === "failure";
-  const title = {
-    failure: t.failedTitle,
-    acted: t.actedTitle,
-    recovered: t.recoveredTitle,
-  }[alert.kind](alert.name);
+  const failed = alert.kind === "failure" || alert.kind === "stuck";
+  const title =
+    alert.kind === "stuck"
+      ? t.stuckTitle(alert.name, formatDateTimeShort(Date.parse(alert.since ?? "")))
+      : { failure: t.failedTitle, acted: t.actedTitle, recovered: t.recoveredTitle }[alert.kind](alert.name);
   const description = alert.error ?? undefined;
   notify({
     title,
@@ -89,7 +92,10 @@ export function showAlert(alert: AutomationAlert) {
     quiet: true,
     action: { label: t.open, run: () => openActivity({ history: { kind: "automation", subject: alert.automation } }) },
     actions: [
-      { label: t.resumeWith(alert.ownerName), run: () => void resumeWithAgent(alert.automation, alert.report) },
+      {
+        label: t.resumeWith(alert.ownerName),
+        run: () => void resumeWithAgent(alert.automation, alert.report ?? undefined),
+      },
     ],
   });
 }

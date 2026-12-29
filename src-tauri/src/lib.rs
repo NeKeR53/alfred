@@ -18,6 +18,7 @@ mod app_update;
 mod automations;
 mod backups;
 mod background;
+mod awake;
 mod busy;
 mod badges;
 mod best_effort;
@@ -159,6 +160,7 @@ mod vault;
 #[cfg(feature = "verify")]
 mod verify;
 mod voice;
+mod watchman;
 mod webhooks;
 mod webview;
 #[cfg(windows)]
@@ -389,6 +391,7 @@ fn open(app: &tauri::AppHandle, data_dir: &std::path::Path) -> Result<(), Box<dy
     team_sync::start(state.clone());
     creator_access::start(state.clone());
     automations::start(state.clone());
+    watchman::start(app.clone(), state.clone(), data_dir);
     state_refresh::start(state.clone());
     app_update::start(state.clone());
     schedules::start(state);

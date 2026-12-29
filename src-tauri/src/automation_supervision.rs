@@ -211,7 +211,7 @@ pub(super) fn report(
     state: &AppState,
     space: &Space,
     automation: &Automation,
-    origin: &Origin,
+    trigger: &str,
     result: &AppResult<Value>,
     trace: &Trace,
     conversation: Option<&str>,
@@ -240,7 +240,7 @@ pub(super) fn report(
         "name": automation.name,
         "owner": owner,
         "at": crate::app_db::now(),
-        "trigger": origin.label(),
+        "trigger": trigger,
         "status": status,
         "durationMs": duration,
         "steps": steps,
@@ -409,6 +409,14 @@ pub(super) fn alert(state: &AppState, automation: &Automation, report: &Report, 
     );
 }
 
+/// Fin d’un passage libéré par le filet (AP-185) : l’alerte « n’a pas été fait » est déjà partie. Le responsable
+/// reprend le travail si l’exception lui est confiée, comme après un échec.
+pub(super) fn after_death(state: &Arc<AppState>, automation: &Automation, report: Report, error: &AppError) {
+    if automation.supervision.exceptions {
+        wake(state, automation, report, crate::i18n::fr(format!("a échoué : {}", error.message)), Purpose::Exception);
+    }
+}
+
 /// Après le passage : le premier échec d’une panne prévient toujours l’utilisateur ; « Me prévenir quand elle agit » le prévient d’une
 /// action ; une exception réveille le responsable si elle lui est confiée. Un passage normal ne lance aucun tour.
 pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Automation, result: &AppResult<Value>, trace: &Trace, report: Report) {
@@ -436,6 +444,10 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
             },
         );
     };
+    if result.is_ok() && super::net::mended(state, &key, &automation.id) {
+        tell(crate::i18n::fr(format!("« {} » a repris", automation.name)), None, false);
+        alert("recovered", None);
+    }
     match result {
         Err(error) => {
             let known = lock_db(state).ok().is_some_and(|db| {
@@ -507,6 +519,8 @@ fn wake(state: &Arc<AppState>, automation: &Automation, report: Report, why: Str
             crate::functions::journal(&state, "automation", &automation.id, true, None, &summary, None);
             return;
         };
+        // Le filet (AP-185) lui laisse le temps de son tour.
+        _slot.1.expect(Duration::from_secs(u64::from(SUPERVISION_MINUTES) * 60 + 90));
         let owner = report.owner.clone();
         if owner != crate::agent_roster::ALFRED {
             let problem = crate::blocking::run(|| -> Option<String> {

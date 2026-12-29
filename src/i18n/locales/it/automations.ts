@@ -245,6 +245,7 @@ export const automations: typeof reference = {
     failedTitle: (name: string) => `«${name}» non è riuscita`,
     actedTitle: (name: string) => `«${name}» ha agito`,
     recoveredTitle: (name: string) => `«${name}» è ripartita`,
+    stuckTitle: (name: string, since: string) => `«${name}» non è stata eseguita da ${since}`,
     open: "Apri",
   },
 };

@@ -430,3 +430,60 @@ async fn an_agent_creates_it_freely_and_is_told_what_matters() {
     let listed = agent_list(&desk.state).unwrap();
     assert_eq!(listed[0]["trigger"], json!({ "kind": "continuous" }));
 }
+
+/// AP-185 : le passage d’une écoute attend la pastille pour toujours. Il est libéré, une écoute neuve la remplace, et
+/// l’ancienne, réveillée, ne fait plus rien.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_listening_stuck_on_the_pill_is_replaced() {
+    if crate::held::ran_alone("automations::listening::tests::a_listening_stuck_on_the_pill_is_replaced") {
+        return;
+    }
+    let desk = Desk::new(300).await;
+    let listen = json!({ "kind": "steps", "steps": [
+        { "function": "boite/ecouter" },
+        { "capability": "shell.notify", "input": { "title": "Reçu" } },
+    ] });
+    let id = desk.listen(listen).await;
+    until("l’écoute attend", || desk.service.polls() >= 1).await;
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let (held, taken) = std::sync::mpsc::channel();
+    let frozen = std::thread::spawn(move || {
+        let _pill = crate::pill::hold_for_test();
+        held.send(()).unwrap();
+        let _ = released.recv();
+    });
+    taken.recv().unwrap();
+    let key = space_key(&desk.space);
+    desk.service.send("bonjour");
+    until("le passage a lu le message", || locked(&desk.service.inbox).is_empty()).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let first = locked(&desk.state.listening.all).values().next().unwrap().0.id.clone();
+    let polls = desk.service.polls();
+
+    let buried = super::super::net::reap_where(&desk.state, crate::awake::now() + seconds(3_600), |passage| passage.starts_with(&key));
+    assert_eq!(buried.len(), 1);
+    until("une écoute neuve attend le service", || desk.service.polls() > polls + 1).await;
+    let now = locked(&desk.state.listening.all).values().next().unwrap().0.id.clone();
+    assert_ne!(first, now);
+    until("dit une fois", || desk.alerts("stuck") == 1).await;
+
+    release.send(()).unwrap();
+    frozen.join().unwrap();
+    for handle in buried {
+        handle.join().unwrap();
+    }
+    assert_eq!(desk.service.peak.load(Ordering::SeqCst), 1, "jamais deux écoutes à la fois");
+    until("l’écoute a repris", || desk.alerts("recovered") == 1).await;
+    assert_eq!(desk.line().await["lastStatus"], "ok");
+    assert!(!desk.waits() || desk.line().await["listeningSince"].is_string());
+    drop(id);
+}
+
+#[test]
+fn a_script_cut_because_the_mac_slept_is_not_an_outage() {
+    let too_long = "Le code a échoué : Durée maximale dépassée (60 s).";
+    assert!(only_sleep(too_long, seconds(900), seconds(60)));
+    assert!(!only_sleep(too_long, seconds(61), seconds(60)), "sans veille, c’est une panne");
+    assert!(!only_sleep("service injoignable", seconds(900), seconds(60)), "une autre cause se dit");
+}

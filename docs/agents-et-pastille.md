@@ -5155,3 +5155,44 @@ ensuite par la pastille attend aussi : la fin d’un passage, le début d’un t
 
 **Correction.** Un seul verrou pour les deux lectures. `held::tests::no_statement_takes_the_same_lock_twice` relit tout le
 code et refuse ce motif ; `a_turn_that_ends_with_a_question_never_blocks_the_pill` rejoue la panne.
+
+### AP-185. Le filet : une panne pareille se voit et se lève seule
+
+Demandé après AP-184 (quatre heures bloqué, sans que rien le dise). La cause d’AP-184 est corrigée ; ceci est pour la
+prochaine cause, quelle qu’elle soit. Détail des échéances : A-39 de `docs/automatisations.md`.
+
+- **La place d’un passage se rend sans la pastille.** `tell::passage_ended` note la fin ; la pastille la lit quand elle
+  se prend, donc avant la nouvelle du passage suivant. `Slot::drop` ne retire que son propre passage.
+- **Échéance par passage**, en temps d’éveil (`awake.rs`). Dépassée, la boucle des plannings libère le passage : place
+  rendue, programmes arrêtés, échec au Journal, écoute remplacée. « Zéro garde-fou » reste : l’échéance est au-delà des
+  limites déjà appliquées.
+- **Alerte** « « Relevé » n’a pas été fait depuis 10:07 », une fois, puis « a repris ».
+- **Tour d’agent** : un lancement sans réponse après 60 à 70 s d’éveil dit « Ce tour n’a pas démarré », avec
+  « Réessayer ». Un tour qui a reçu un accusé, un élément, une carte ou une réponse n’a pas de délai nouveau.
+- **Gardien des verrous** (`watchman.rs`), un fil du système. Toutes les 5 s, il essaie la pastille, la base d’Alfred,
+  les activités et les réunions, sans les attendre. 30 s tenu (et 6 essais ratés de suite) : le journal technique dit
+  le fichier et la ligne. 60 s (et 12 essais) : c’est un gel. Un Mac lent, une veille ou un réveil n’en font pas un :
+  le temps se compte en éveil, et un verrou rendu entre deux essais remet le compte à zéro.
+- **Redémarrage seul** (`watchman::RESTART`, activé sur le oui de l’utilisateur). Une notification du système, envoyée
+  sans tokio, « Alfred est bloqué. Il redémarre pour reprendre. » ; les écoutes, les agents et Python s’arrêtent
+  (cinq secondes au plus) ; Alfred repart sans grande fenêtre. Deux redémarrages au plus par heure, comptés dans
+  `restarts.json` ; au-delà, « Relancez-le pour reprendre. » Jamais tant que le son d’une réunion ou d’une dictée
+  arrive : il prévient, puis redémarre quand l’enregistrement est fini et que le gel dure. Au retour, une notification
+  nomme ce qui reprend ; les cartes, les conversations et les échéances sont relues sur le disque, et un tour coupé se
+  dit comme après une fermeture.
+- **Gel d’essai**, dans une copie isolée seulement (identifiant autre que `app.alfred.desktop`). Lancer la copie avec
+  `ALFRED_TEST_FREEZE=/chemin/du/fichier`, puis écrire dans ce fichier `pastille`, `base`, `activites` ou `reunions` :
+  le verrou est pris et jamais rendu. Le fichier est effacé avant le gel.
+- **Nuit.** « Durée maximale dépassée (60 s) » toutes les 15 min venait des réveils de maintenance : le script attendait
+  une connexion coupée par la veille, et les secondes d’éveil s’additionnaient jusqu’à 60. Un passage d’écoute coupé
+  pour sa durée, pendant lequel le Mac a dormi, n’écrit plus rien et repart.
+
+**Coût.** Prise d’un verrou : une addition et deux écritures en mémoire de plus, environ 0,5 ns (6,0 contre 5,5 ns,
+`rustc -O`, 20 millions de prises). Gardien : un réveil toutes les 5 s, quatre essais de verrou.
+
+**Essais.** Rejeu avec la pastille tenue par un fil (`automation_net_tests.rs`, `automation_listening_tests.rs`, chacun
+dans son processus), gardien avec un témoin (`watchman_tests.rs`), relecture de la base sans fermeture
+(`pill/kept/tests.rs`, `automation_net_tests.rs`), lancement qui ne répond pas (`store.test.ts`).
+
+**Non prouvé.** La vraie application, une vraie veille, Windows en marche (types vérifiés seulement), le redémarrage
+réel et les notifications réelles du système.

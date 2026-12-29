@@ -80,6 +80,7 @@ export const agent = {
     systemError: (title: string) => `${title} : je me suis arrêté sur une erreur`,
     analysisTitle: "Analyse / sortie d’outil",
     sendStopped: "L’envoi a été arrêté pendant l’ouverture de la session.",
+    notStarted: "Ce tour n’a pas démarré.",
     resumeFailedTitle: "Reprise impossible",
     resumeFailed: (agent: string, reason: string) =>
       `La session ${agent} précédente n’a pas pu être reprise${reason ? ` : ${reason}` : "."}\nUne nouvelle session a été ouverte avec l’historique de cette conversation.`,

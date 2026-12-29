@@ -46,6 +46,10 @@ pub mod handover;
 #[path = "automation_timed.rs"]
 mod timed;
 
+/// Le filet des passages qui n’avancent plus (AP-185).
+#[path = "automation_net.rs"]
+mod net;
+
 /// Réveil de la boucle du planning : un passage part au plus 15 secondes après sa minute.
 const WAKE_EVERY: Duration = Duration::from_secs(15);
 /// Taille maximale du corps d’un appel HTTP.
@@ -741,7 +745,7 @@ fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
         [],
     )?;
     // Colonnes ajoutées avec les actions, puis la supervision (A-27 à A-32) : une table d’avant les reçoit.
-    for column in ["action", "last_conversation", "owner", "supervision", "unseen_failure", "last_review", "done_at", "done_status", "armed_at", "target"] {
+    for column in ["action", "last_conversation", "owner", "supervision", "unseen_failure", "last_review", "done_at", "done_status", "armed_at", "target", "stuck"] {
         let present: i64 = db.query_row(
             "SELECT COUNT(*) FROM pragma_table_info('automations') WHERE name = ?1",
             params![column],
@@ -1390,8 +1394,15 @@ impl Origin {
 }
 
 /// Un passage en cours, et de quoi l’arrêter (AP-66).
-#[derive(Default)]
 struct Passage {
+    /// Début, à l’horloge du mur : « depuis quand », pour l’utilisateur.
+    since: String,
+    /// En temps d’éveil (AP-185) : dernier progrès, et échéance.
+    beat: Mutex<(Duration, Duration)>,
+    /// Libéré par le filet : sa place est à un autre, il n’écrit plus rien.
+    dead: std::sync::atomic::AtomicBool,
+    /// Arrête les programmes qu’il a lancés.
+    halt: Arc<std::sync::atomic::AtomicBool>,
     /// Conversation de l’agent qui y travaille, si une est lancée.
     conversation: Mutex<Option<String>>,
     /// L’utilisateur a demandé l’arrêt.
@@ -1400,7 +1411,42 @@ struct Passage {
     cut: tokio::sync::Notify,
 }
 
+impl Default for Passage {
+    fn default() -> Self {
+        let now = crate::awake::now();
+        Self {
+            since: crate::app_db::now(),
+            beat: Mutex::new((now, now + net::MARGIN)),
+            dead: Default::default(),
+            halt: Default::default(),
+            conversation: Default::default(),
+            stopped: Default::default(),
+            cut: Default::default(),
+        }
+    }
+}
+
 impl Passage {
+    /// Il entreprend quelque chose qui dure `limit` au plus : son échéance recule d’autant.
+    fn expect(&self, limit: Duration) {
+        let now = crate::awake::now();
+        if let Ok(mut beat) = self.beat.lock() {
+            *beat = (now, now + limit + net::MARGIN);
+        }
+    }
+
+    fn beat(&self) -> Duration {
+        self.beat.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0
+    }
+
+    fn due(&self) -> Duration {
+        self.beat.lock().unwrap_or_else(std::sync::PoisonError::into_inner).1
+    }
+
+    fn is_dead(&self) -> bool {
+        self.dead.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     fn is_stopped(&self) -> bool {
         self.stopped.load(std::sync::atomic::Ordering::SeqCst)
     }
@@ -1421,7 +1467,8 @@ fn passage(space: &str, id: &str) -> Option<Arc<Passage>> {
 
 /// L’agent de ce passage travaille dans cette conversation : « Arrêter » sait laquelle couper.
 fn note_conversation(space: &Space, id: &str, conversation: &str) {
-    if let Some(mut known) = passage(&space_key(space), id).as_ref().and_then(|passage| passage.conversation.lock().ok()) {
+    // Le sien d’abord : un passage libéré qui se réveille n’écrit pas dans le suivant.
+    if let Some(mut known) = net::current().or_else(|| passage(&space_key(space), id)).as_ref().and_then(|passage| passage.conversation.lock().ok()) {
         *known = Some(conversation.to_string());
     }
 }
@@ -1487,18 +1534,33 @@ impl Slot {
         }
         let passage = Arc::new(Passage::default());
         running.insert(key.clone(), passage.clone());
+        net::taken(&key);
         Some(Self(key, passage))
     }
 }
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        // Avant de rendre la place : le passage suivant fait sa propre nouvelle.
+        // Libéré par le filet : la place est peut-être déjà à un autre.
+        if self.1.is_dead() {
+            return;
+        }
+        // Avant de rendre la place : le passage suivant fait sa propre nouvelle. Sans attendre la pastille (AP-185).
         crate::pill::tell::passage_ended(self.0.split('\u{0}').next_back().unwrap_or_default());
         if let Ok(mut running) = running().lock() {
-            running.remove(&self.0);
+            if running.get(&self.0).is_some_and(|held| Arc::ptr_eq(held, &self.1)) {
+                running.remove(&self.0);
+            }
         }
     }
+}
+
+/// Automatisations de l’espace en cours, pour le redémarrage du gardien (AP-185). Sans verrou de la pastille ni base.
+pub fn running_ids() -> Vec<String> {
+    running()
+        .lock()
+        .map(|running| running.keys().filter_map(|key| key.split_once('\u{0}')).map(|(_, id)| id.to_string()).filter(|id| !id.ends_with(":superviser")).collect())
+        .unwrap_or_default()
 }
 
 fn is_running(space: &str, id: &str) -> bool {
@@ -1598,6 +1660,10 @@ async fn run_steps(
             )));
         }
         trace.decider = None;
+        if net::dead() {
+            break;
+        }
+        net::expect(net::step_limit(space, step));
         let started = Instant::now();
         let result = if let Some(ask) = &step.ask {
             match ask_user(state, automation, ask, &trace.context).await {
@@ -1937,6 +2003,11 @@ async fn run_agent(
     if run.purpose == Purpose::Passage {
         note_conversation(space, &automation.id, &conversation);
     }
+    // Libéré pendant la préparation (AP-185) : aucun agent ne part d’un passage mort.
+    if net::dead() {
+        return (Err(AppError::new("Passage interrompu : il n’avançait plus.")), None);
+    }
+    net::expect(wait);
     let answer = state.ask_ui("automation:agent", payload, wait).await;
     // AP-25 : les délégués du passage s’arrêtent avec lui.
     crate::agents::delegation::passage_ended(state, &conversation);
@@ -1996,6 +2067,11 @@ async fn run_page_agent(
     // AP-10 : le passage se voit dans la pastille tant que la coquille ne rend pas la main.
     let _activity = crate::pill::activities::automation(state, &automation.id, &automation.name, &conversation);
     note_conversation(space, &automation.id, &conversation);
+    // Libéré pendant la préparation (AP-185) : aucun agent ne part d’un passage mort.
+    if net::dead() {
+        return (Err(AppError::new("Passage interrompu : il n’avançait plus.")), None);
+    }
+    net::expect(wait);
     let answer = state.ask_ui("automation:agent", payload, wait).await;
     (agent_outcome(answer, &conversation, max_minutes), Some(conversation))
 }
@@ -2141,6 +2217,11 @@ async fn run_agent_in(
     // AP-10 : le passage se voit dans la pastille tant que la coquille ne rend pas la main.
     let _activity = crate::pill::activities::automation(state, &automation.id, &automation.name, target);
     note_conversation(space, &automation.id, target);
+    // Libéré pendant la préparation (AP-185) : aucun agent ne part d’un passage mort.
+    if net::dead() {
+        return (Err(AppError::new("Passage interrompu : il n’avançait plus.")), None);
+    }
+    net::expect(wait);
     let answer = state.ask_ui("automation:agent", payload, wait).await;
     // AP-25 : les délégués du passage s’arrêtent avec lui.
     crate::agents::delegation::passage_ended(state, target);
@@ -2232,6 +2313,9 @@ pub async fn run(
         return Err(refuse(state, id, &origin, crate::i18n::fr("elle est en pause")));
     }
     let Some(slot) = Slot::take(space, id) else {
+        if !matches!(origin, Origin::Manual) {
+            net::refused(state, space, automation);
+        }
         return Err(refuse(state, id, &origin, crate::i18n::fr("le passage précédent n’est pas fini")));
     };
     run_held(state, space, automation, origin, event, slot, None).await
@@ -2252,6 +2336,10 @@ async fn run_held(
     record_run(state, space, id, "running", None, Some(&origin.label()));
     state.emit("automations:changed", Value::Null);
     let ended = perform(state, &opened, automation, event.unwrap_or(Value::Null), &slot.1, secret).await;
+    // Libéré pendant ce temps : sa fin est déjà écrite, et un autre passage a pu partir.
+    if slot.1.is_dead() {
+        return Err(AppError::new("Passage interrompu : il n’avançait plus."));
+    }
     let report = write_end(state, space, &opened, automation, &origin, &ended);
     drop(slot);
     state.emit("automations:changed", Value::Null);
@@ -2316,7 +2404,7 @@ async fn hand_over(
 }
 
 /// Fait le travail d’un passage, sans rien écrire de son issue.
-async fn perform(state: &Arc<AppState>, opened: &Space, automation: &Automation, event: Value, passage: &Passage, secret: Option<String>) -> Ended {
+async fn perform(state: &Arc<AppState>, opened: &Space, automation: &Automation, event: Value, passage: &Arc<Passage>, secret: Option<String>) -> Ended {
     let started = Instant::now();
     let mut trace = Trace { secret, ..Trace::default() };
     // Un passage tient Alfred éveillé (AP-148). Une écoute « En continu » passe la journée à attendre : elle ne le tient
@@ -2326,6 +2414,7 @@ async fn perform(state: &Arc<AppState>, opened: &Space, automation: &Automation,
         let result = match &automation.action {
             Action::Steps { steps } => run_steps(state, opened, automation, steps, event, &mut trace).await,
             Action::Script { function, input } => {
+                net::expect(net::function_limit(opened, function));
                 let context = Context { event, ..Context::default() };
                 let (result, modules) = call_step(state, opened, automation, function, input_for(&context, input, None)).await;
                 let result = result.and_then(|output| match unreadable(automation, 0, &output) {
@@ -2346,6 +2435,8 @@ async fn perform(state: &Arc<AppState>, opened: &Space, automation: &Automation,
             // Ancienne forme : `run` l’a déjà refusée.
             Action::Agent { .. } => Err(AppError::new(launch::legacy_reason(automation).unwrap_or_default())),
         };
+        // La fin s’écrit : il ne lui reste que la marge, sauf s’il lance un agent.
+        net::expect(Duration::ZERO);
         let Ok(output) = result else { return (result, None) };
         let Some((_, decided)) = trace.decider.clone() else { return (Ok(output), None) };
         trace.why = launch::why_of(&decided);
@@ -2357,6 +2448,14 @@ async fn perform(state: &Arc<AppState>, opened: &Space, automation: &Automation,
             Ok(None) => (Ok(output), None),
             Ok(Some(wanted)) => hand_over(state, opened, automation, wanted, &mut trace).await,
             Err(error) => (Err(error), None),
+        }
+    };
+    let work = net::within(passage.clone(), work);
+    // Un passage d’écoute a déjà son signal d’arrêt ; les autres reçoivent le leur, pour le filet (AP-185).
+    let work = async {
+        match crate::listening_pass::current() {
+            Some(_) => work.await,
+            None => crate::scripts::with_stop(passage.halt.clone(), work).await,
         }
     };
     // « Arrêter » coupe le passage là où il en est, si son agent n’a pas rendu la main (AP-66).
@@ -2422,7 +2521,7 @@ fn write_end(state: &AppState, space: &str, opened: &Space, automation: &Automat
         detail["conversation"] = json!(conversation);
     }
     // A-28 : le compte rendu du passage, déposé chez l’agent responsable, sans lancer de tour.
-    let report = supervision::report(state, opened, automation, origin, result, trace, conversation.as_deref(), duration);
+    let report = supervision::report(state, opened, automation, &origin.label(), result, trace, conversation.as_deref(), duration);
     if let Some(report) = &report {
         detail["report"] = json!(report.id);
     }
@@ -2559,6 +2658,16 @@ pub fn testing_tick(state: &Arc<AppState>, minute: &str) -> Vec<String> {
     tick(state, chrono::NaiveDateTime::parse_from_str(minute, "%Y-%m-%d %H:%M").unwrap())
 }
 
+/// Le filet des passages (AP-185) `after` plus tard, sur ceux de l’espace ouvert, pour les essais d’un autre fichier :
+/// combien il en libère.
+#[cfg(test)]
+pub fn testing_reap(state: &Arc<AppState>, after: Duration) -> usize {
+    let Some(space) = state.try_space() else { return 0 };
+    let key = space_key(&space);
+    let buried = net::reap_where(state, crate::awake::now() + after, |passage| passage.starts_with(&key));
+    buried.into_iter().map(std::thread::JoinHandle::join).count()
+}
+
 /// Lance la boucle du planning ; appelée une fois au démarrage d’Alfred, dans le runtime tokio.
 pub fn start(state: Arc<AppState>) {
     // Un tour d’automatisation interrompu par la fermeture d’Alfred a pu laisser le périmètre A-15 sur une
@@ -2580,6 +2689,8 @@ pub fn start(state: Arc<AppState>) {
                 timed::wake(&state);
             }
             last = now;
+            // AP-185 : avant tout le reste, les passages qui n’avancent plus rendent leur place.
+            net::reap(&state, crate::awake::now());
             tick_at(&state, now.naive_local(), now.with_timezone(&Utc));
             // Rattrapage : une écoute finie par surprise repart.
             state.listening.changed();

@@ -195,8 +195,23 @@ struct Activity {
 
 #[track_caller]
 fn activity() -> crate::held::Guard<'static, Activity> {
+    activity_lock().lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn activity_lock() -> &'static crate::held::Mutex<Activity> {
     static ACTIVITY: OnceLock<crate::held::Mutex<Activity>> = OnceLock::new();
-    ACTIVITY.get_or_init(|| crate::held::Mutex::new("réunions", Activity::default())).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    ACTIVITY.get_or_init(|| crate::held::Mutex::new("réunions", Activity::default()))
+}
+
+/// Gel d’essai (copie isolée, AP-185) : le tenir sans le rendre.
+pub(crate) fn freeze() -> ! {
+    let _activity = activity_lock().lock();
+    crate::watchman::forever()
+}
+
+/// Pris, et d’où (gardien des verrous, AP-185) ? Sans l’attendre.
+pub(crate) fn taken() -> Option<crate::held::Taken> {
+    activity_lock().taken()
 }
 
 fn changed(state: &AppState, id: &str) {
@@ -1292,6 +1307,10 @@ fn record(
             }
         }
         let (mut mic, mut other) = capture::drain(&opened.mic, system.as_ref());
+        if !mic.is_empty() || !other.is_empty() {
+            // AP-185 : le gardien des verrous ne redémarre pas pendant un enregistrement qui avance.
+            crate::watchman::recording_beat();
+        }
         // Un micro perdu n’arrête pas la réunion : le reste s’enregistre, l’utilisateur le sait, et il se rouvre seul.
         if !mic.is_empty() {
             mic_at = Instant::now();

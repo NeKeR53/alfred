@@ -3760,3 +3760,35 @@ describe("messages entre agents : confirmation (le cœur les garde jusque-là)",
     useAgents.setState({ send: real });
   });
 });
+
+describe("conversation d’agent · lancement qui ne répond pas (AP-185)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  async function hanging() {
+    vi.useFakeTimers();
+    vi.mocked(createSession).mockImplementationOnce(() => new Promise<HarnessSession>(() => undefined));
+    const id = start();
+    void useAgents.getState().send(id, message("Relève mes mails"));
+    await vi.advanceTimersByTimeAsync(55_000);
+    return id;
+  }
+
+  it("dit « Ce tour n’a pas démarré » après 60 s, et le relance", async () => {
+    const id = await hanging();
+    expect(lastTurn(id).status).toBe("running");
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(lastTurn(id)).toMatchObject({ status: "error", error: "Ce tour n’a pas démarré.", notStarted: true });
+    await useAgents.getState().retry(id);
+    expect(sessions.at(-1)?.session.send).toHaveBeenCalled();
+  });
+
+  it("un tour qui a démarré garde tout son temps, même silencieux", async () => {
+    vi.useFakeTimers();
+    const id = start();
+    await useAgents.getState().send(id, message("Long travail"));
+    sessions.at(-1)!.emit({ type: "status", status: "responding" });
+    // Bien après les 60 s du lancement (la surveillance du silence, à 15 min, reste la sienne).
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(lastTurn(id).status).toBe("running");
+  });
+});

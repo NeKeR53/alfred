@@ -80,6 +80,7 @@ export const agent: typeof reference = {
     systemError: (title: string) => `${title}: mi sono fermato su un errore`,
     analysisTitle: "Analisi / output dello strumento",
     sendStopped: "L’invio è stato fermato durante l’apertura della sessione.",
+    notStarted: "Questo turno non è partito.",
     resumeFailedTitle: "Ripresa impossibile",
     resumeFailed: (agent: string, reason: string) =>
       `Non è stato possibile riprendere la sessione ${agent} precedente${reason ? `: ${reason}` : "."}\nÈ stata aperta una nuova sessione con la cronologia di questa conversazione.`,

@@ -113,6 +113,21 @@ it("une écoute qui reprend : une notification d’information, qui mène à son
   expect(mocks.openActivity).toHaveBeenCalledWith({ history: { kind: "automation", subject: "ecouter" } });
 });
 
+it("un travail qui n’est plus fait (AP-185) : une erreur qui dit depuis quand", () => {
+  showAlert({
+    kind: "stuck",
+    automation: "releve",
+    name: "Relevé",
+    owner: "alfred",
+    ownerName: "Alfred",
+    report: null,
+    since: "2026-12-29T09:07:00Z",
+  });
+  const [shown] = useNotifications.getState().items;
+  expect(shown?.tone).toBe("error");
+  expect(shown?.title).toMatch(/^« Relevé » n’a pas été fait depuis .*\d/);
+});
+
 it("les automatisations arrêtées se disent avec leurs noms, et se confient à Alfred (A-36)", async () => {
   mocks.invoke.mockResolvedValue({ names: ["Mails", "Disque"] });
   await sayStopped();

@@ -6,7 +6,7 @@
 //! une fois, et l’écoute reprend seule. Arrêtée (pause, retrait, autre espace, fermeture), elle emporte le programme
 //! qui attend.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
@@ -31,6 +31,17 @@ const OUTAGE_SHOWN: Duration = Duration::from_millis(if cfg!(test) { 1_500 } els
 const TAKEN: Duration = Duration::from_millis(500);
 /// Attente de la fin des programmes arrêtés.
 const STOPPED: Duration = Duration::from_secs(3);
+
+/// Le poste a-t-il dormi entre deux instants ? L’horloge du mur a avancé, pas le temps d’éveil.
+fn slept(wall: Duration, awake: Duration) -> bool {
+    wall.saturating_sub(awake) >= Duration::from_secs(10)
+}
+
+/// Un script coupé pour sa durée pendant une veille : il attendait une connexion que la veille a coupée. Rien à
+/// signaler, il repart (AP-185).
+fn only_sleep(error: &str, wall: Duration, awake: Duration) -> bool {
+    error.contains(crate::code_mode::TOO_LONG) && slept(wall, awake)
+}
 
 /// Le script le dit lui-même : ce passage n’a rien reçu et n’a rien fait.
 pub(super) fn is_idle(output: &Value) -> bool {
@@ -124,6 +135,9 @@ struct Listener {
     /// Depuis quand l’écoute marche ; rien pendant une panne.
     since: Mutex<Option<String>>,
     current: Mutex<Option<Current>>,
+    /// Hors d’un passage (qui a sa propre échéance) : le temps d’éveil, en millisecondes, avant lequel son fil doit
+    /// avoir avancé (AP-185). 0 : un passage est en cours.
+    due: AtomicU64,
 }
 
 fn locked<T>(value: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -131,6 +145,10 @@ fn locked<T>(value: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl Listener {
+    fn expect(&self, limit: Duration) {
+        self.due.store((crate::awake::now() + limit + super::net::MARGIN).as_millis() as u64, Ordering::SeqCst);
+    }
+
     fn is_over(&self) -> bool {
         self.over.load(Ordering::SeqCst)
     }
@@ -153,6 +171,7 @@ impl Listener {
         if self.is_over() || pause.is_zero() {
             return;
         }
+        self.expect(pause);
         tokio::select! {
             () = tokio::time::sleep(pause) => {}
             () = self.wake.notified() => {}
@@ -199,6 +218,31 @@ impl Listening {
         for (listener, _) in locked(&self.all).values() {
             listener.awake.store(true, Ordering::SeqCst);
             listener.wake.notify_one();
+        }
+    }
+
+    /// Le fil d’une écoute ne répond plus (AP-185) : elle finit, et une neuve la remplace. L’ancienne, finie, ne fait
+    /// plus rien si elle se réveille.
+    pub(super) fn reap(&self, state: &AppState, now: Duration, dead: &[Arc<super::Passage>]) {
+        let gone: Vec<_> = {
+            let mut all = locked(&self.all);
+            let late: Vec<String> = all
+                .iter()
+                .filter(|(_, (listener, _))| {
+                    let due = listener.due.load(Ordering::SeqCst);
+                    due != 0 && u128::from(due) <= now.as_millis()
+                        || locked(&listener.current).as_ref().is_some_and(|(passage, _)| dead.iter().any(|gone| Arc::ptr_eq(gone, passage)))
+                })
+                .map(|(key, _)| key.clone())
+                .collect();
+            late.iter().filter_map(|key| all.remove(key)).collect()
+        };
+        for (listener, _) in &gone {
+            log::warn!("écoute {} : son fil ne répond plus, une neuve la remplace", listener.automation);
+            listener.end(state);
+        }
+        if !gone.is_empty() {
+            self.changed();
         }
     }
 
@@ -265,6 +309,7 @@ pub(super) fn sync(state: &Arc<AppState>) {
             awake: AtomicBool::new(false),
             since: Mutex::new(Some(crate::app_db::now())),
             current: Mutex::new(None),
+            due: AtomicU64::new(0),
         });
         let task = crate::blocking::spawn(listen(state.clone(), listener.clone()));
         all.insert(place, (listener, task));
@@ -288,6 +333,7 @@ async fn listen(state: Arc<AppState>, listener: Arc<Listener>) {
     let mut outage = None;
     let mut first = true;
     while !listener.is_over() {
+        listener.expect(Duration::ZERO);
         let (space, automation) = match read(&state, &listener) {
             Ok(Some(found)) => found,
             Ok(None) => break,
@@ -324,17 +370,24 @@ async fn pass(state: &Arc<AppState>, listener: &Listener, space: &Space, automat
     let slot = Slot::take(&listener.space, &automation.id)?;
     let quiet = ListeningPass::open(&listener.id);
     *locked(&listener.current) = Some((slot.1.clone(), quiet.clone()));
+    listener.due.store(0, Ordering::SeqCst);
     // L’arrêt a pu être demandé avant que ce passage soit connu.
     if listener.is_over() {
         slot.1.stopped.store(true, Ordering::SeqCst);
         slot.1.cut.notify_one();
     }
+    let (wall, awake) = (std::time::SystemTime::now(), crate::awake::now());
     let ended = crate::listening_pass::within(Some(quiet.clone()), perform(state, space, automation, Value::Null, &slot.1, None)).await;
     // Coupé ou en échec, il ne laisse rien derrière lui : le suivant n’attend pas à côté d’un programme d’avant.
     if ended.trace.stopped || ended.result.is_err() {
         quiet.stop();
         quiet.ended(STOPPED).await;
     }
+    // Libéré par le filet : une autre écoute a pris la suite.
+    if slot.1.is_dead() {
+        return None;
+    }
+    listener.expect(Duration::ZERO);
     *locked(&listener.current) = None;
     let origin = Origin::Continuous;
     let write = || {
@@ -356,6 +409,10 @@ async fn pass(state: &Arc<AppState>, listener: &Listener, space: &Space, automat
         return None;
     }
     if let Err(error) = &ended.result {
+        if ended.conversation.is_none() && only_sleep(&error.message, wall.elapsed().unwrap_or_default(), crate::awake::now().saturating_sub(awake)) {
+            drop(slot);
+            return Some(Outcome::Idle);
+        }
         let outage = outage.get_or_insert_with(Outage::new);
         let mut changed = listener.works(false);
         if outage.causes.insert(cause(&error.message)) {
@@ -370,7 +427,7 @@ async fn pass(state: &Arc<AppState>, listener: &Listener, space: &Space, automat
         if !outage.told && outage.since.elapsed() >= OUTAGE_SHOWN {
             outage.told = true;
             let report = outage.report.take().or_else(|| {
-                supervision::report(state, space, automation, &origin, &ended.result, &ended.trace, ended.conversation.as_deref(), ended.duration)
+                supervision::report(state, space, automation, &origin.label(), &ended.result, &ended.trace, ended.conversation.as_deref(), ended.duration)
             });
             if let Some(report) = report {
                 supervision::after_run(state, space, automation, &ended.result, &ended.trace, report);
@@ -400,12 +457,12 @@ fn recover(state: &AppState, listener: &Listener, space: &Space, automation: &Au
     record_run(state, &listener.space, &automation.id, "ok", None, None);
     if report.is_none() {
         // Sans lui, la panne suivante passerait pour la même : le dernier compte rendu dirait encore « échec ».
-        *report = supervision::report(state, space, automation, &origin, &ended.result, &ended.trace, None, ended.duration);
+        *report = supervision::report(state, space, automation, &origin.label(), &ended.result, &ended.trace, None, ended.duration);
     }
     let summary = crate::i18n::fr(format!("{} → {} : l’écoute a repris", origin.label(), automation.action.label()));
     let detail = json!({ "trigger": origin.label(), "outageMs": outage.since.elapsed().as_millis() as u64 });
     crate::functions::journal(state, "automation", &automation.id, true, None, &summary, Some(&detail));
-    if outage.told {
+    if super::net::mended(state, &listener.space, &automation.id) || outage.told {
         if let Some(report) = report {
             supervision::alert(state, automation, report, "recovered", None);
         }

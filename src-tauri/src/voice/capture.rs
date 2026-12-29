@@ -71,6 +71,7 @@ impl CaptureSink {
 
     /// Ajoute des échantillons mono, à la fréquence de la capture, et publie le niveau toutes les 50 ms.
     pub fn push(&self, samples: &[f32]) {
+        crate::watchman::recording_beat();
         let window = self.inner.rate as usize / LEVELS_PER_SECOND;
         self.inner
             .samples

@@ -81,6 +81,7 @@ export const agent: typeof reference = {
     systemError: (title: string) => `${title}: Ich habe wegen eines Fehlers angehalten`,
     analysisTitle: "Analyse / Werkzeugausgabe",
     sendStopped: "Das Senden wurde beim Öffnen der Sitzung angehalten.",
+    notStarted: "Diese Antwort ist nicht gestartet.",
     resumeFailedTitle: "Fortsetzen nicht möglich",
     resumeFailed: (agent: string, reason: string) =>
       `Die vorherige ${agent}-Sitzung konnte nicht fortgesetzt werden${reason ? `: ${reason}` : "."}\nEine neue Sitzung wurde mit dem Verlauf dieser Unterhaltung geöffnet.`,

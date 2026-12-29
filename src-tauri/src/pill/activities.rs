@@ -627,8 +627,23 @@ impl Registry {
 
 #[track_caller]
 fn registry() -> crate::held::Guard<'static, Registry> {
+    registry_lock().lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn registry_lock() -> &'static crate::held::Mutex<Registry> {
     static REGISTRY: OnceLock<crate::held::Mutex<Registry>> = OnceLock::new();
-    REGISTRY.get_or_init(|| crate::held::Mutex::new("activités", Registry::default())).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    REGISTRY.get_or_init(|| crate::held::Mutex::new("activités", Registry::default()))
+}
+
+/// Gel d’essai (copie isolée, AP-185) : le tenir sans le rendre.
+pub(crate) fn freeze() -> ! {
+    let _registry = registry_lock().lock();
+    crate::watchman::forever()
+}
+
+/// Pris, et d’où (gardien des verrous, AP-185) ? Sans l’attendre.
+pub(crate) fn taken() -> Option<crate::held::Taken> {
+    registry_lock().taken()
 }
 
 fn now_ms() -> i64 {

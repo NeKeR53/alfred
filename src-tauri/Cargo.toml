@@ -41,6 +41,8 @@ rfd = { version = "0.17", default-features = false, features = ["common-controls
 tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
 tauri-plugin-notification = "2"
+# La notification du gardien des verrous part sans tokio (AP-185) ; déjà là par le greffon.
+notify-rust = "4.18"
 # Réglage « Ouvrir Alfred à l’ouverture de session » (AP-1) : agent de lancement sous macOS, clé Run sous Windows.
 tauri-plugin-autostart = "2"
 # Raccourci global de la pastille, maintenu pour dicter (AP-2).
@@ -183,7 +185,7 @@ objc2 = { version = "0.6", features = ["exception"] }
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_Security", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_Security_Authentication_Identity", "Win32_NetworkManagement_NetManagement", "Win32_System_Pipes", "Win32_Storage_FileSystem", "Win32_System_StationsAndDesktops", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_System_Power", "Win32_System_Shutdown", "Win32_System_Diagnostics_Debug"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_Security", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_Security_Authentication_Identity", "Win32_NetworkManagement_NetManagement", "Win32_System_Pipes", "Win32_Storage_FileSystem", "Win32_System_StationsAndDesktops", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_System_Power", "Win32_System_Shutdown", "Win32_System_Diagnostics_Debug", "Win32_System_WindowsProgramming"] }
 # ONNX Runtime chargé à l’exécution (`onnx_runtime.rs`) : aucune bibliothèque C++ liée au build, qui marche ainsi avec
 # Visual Studio 2019. La DLL officielle de Microsoft est posée à côté de l’exécutable par `build.rs`.
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic"] }

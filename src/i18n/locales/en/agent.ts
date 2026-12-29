@@ -78,6 +78,7 @@ export const agent: typeof reference = {
     systemError: (title: string) => `${title}: I stopped on an error`,
     analysisTitle: "Analysis / tool output",
     sendStopped: "Sending was stopped while the session was opening.",
+    notStarted: "This turn did not start.",
     resumeFailedTitle: "Could not resume",
     resumeFailed: (agent: string, reason: string) =>
       `The previous ${agent} session could not be resumed${reason ? `: ${reason}` : "."}\nA new session was opened with the history of this conversation.`,

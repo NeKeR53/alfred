@@ -321,3 +321,38 @@ async fn alfred_refuses_nothing_in_an_automation_run() {
 async fn alfred_refuses_nothing_in_a_review() {
     refuses_nothing("libre-revue").await;
 }
+
+/// AP-185 : le filet des passages n’est pas un plafond. Un agent lancé pour vingt-quatre heures garde ses vingt-quatre
+/// heures, même sans rien dire ; il n’est libéré qu’au-delà.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_net_never_shortens_the_time_of_an_agent() {
+    let (state, _dir) = desk().await;
+    let text = "// jour\nreturn { why: 'Long.', launch: { instruction: 'Range.', maxMinutes: 1440 } };";
+    crate::agent_tools::run_tool(&state, "libre-long", "notebook_write", &json!({ "path": "scripts/jour.ts", "text": text })).await.unwrap();
+    let args = json!({ "name": "Jour", "trigger": { "kind": "script" }, "action": { "kind": "script", "function": "scripts/jour.ts" } });
+    let made = crate::agent_tools::run_tool(&state, "libre-long", "create_automation", &args).await.unwrap();
+    // Une interface qui lance le script gardé, puis ne répond jamais à la demande d’agent.
+    let mut events = state.events.subscribe();
+    let (asked, told) = tokio::sync::oneshot::channel();
+    let interface = state.clone();
+    tokio::spawn(async move {
+        let mut asked = Some(asked);
+        while let Ok(event) = events.recv().await {
+            if event.name == "agent:code" {
+                let id = event.payload["requestId"].as_str().unwrap().to_string();
+                let output = json!({ "why": "Long.", "launch": { "instruction": "Range.", "maxMinutes": 1440 } });
+                let _ = interface.resolve_ui(&id, Ok(json!({ "output": output, "logs": [] })));
+            } else if event.name == "automation:agent" {
+                if let Some(asked) = asked.take() {
+                    let _ = asked.send(());
+                }
+            }
+        }
+    });
+    let (running, id) = (state.clone(), made["id"].clone());
+    let passage = tokio::spawn(async move { crate::automations::handle(&running, "automations.runNow", &json!({ "id": id })).await });
+    tokio::time::timeout(Duration::from_secs(20), told).await.expect("l’agent est demandé").unwrap();
+    assert_eq!(crate::automations::testing_reap(&state, Duration::from_secs(1_440 * 60)), 0, "son temps entier");
+    assert_eq!(crate::automations::testing_reap(&state, Duration::from_secs(1_450 * 60)), 1);
+    passage.await.unwrap();
+}

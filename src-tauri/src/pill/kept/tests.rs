@@ -504,3 +504,43 @@ fn a_turn_cut_by_the_shutdown_gives_one_breakdown() {
     assert_eq!(cut[0].reminder.as_ref().and_then(|reminder| reminder.request.clone()).as_deref(), Some("Trie mes mails."));
     assert!(cut_turns(&db).unwrap().is_empty(), "une seule fois");
 }
+
+/// Le redémarrage du gardien (AP-185) ne ferme rien : la base est reprise telle qu’elle est sur le disque. Ce qui
+/// attendait, la conversation et sa question sont là, et le tour coupé se dit comme après une fermeture.
+#[test]
+fn a_forced_restart_finds_cards_conversations_and_the_cut_turn() {
+    let (state, dir) = test_state();
+    let mut pill = Pill::default();
+    broken(&mut pill, "Relevé en panne");
+    let db = state.app_db.lock().unwrap();
+    for known in &pill.contents {
+        contents::write(&db, known).unwrap();
+    }
+    pill.mark_carded();
+    crate::app_db::set_setting(&db, CARDS_SETTING, &pill.saved_cards()).unwrap();
+    crate::app_db::set_setting(&db, "space.last", &Value::String("/espace".into())).unwrap();
+    let data = json!({ "id": "c1", "turns": [{ "id": "t1", "status": "running", "user": { "text": "Trie mes mails" }, "questions": [{ "id": "q1" }] }] });
+    db.execute(
+        "INSERT INTO conversations (id, space, updated_at, data, header) VALUES ('c1', '/espace', 'u', ?1, ?2)",
+        params![data.to_string(), json!({ "id": "c1", "lastStatus": "running" }).to_string()],
+    )
+    .unwrap();
+
+    // La copie des fichiers pendant que la base est ouverte : ce qu’un arrêt brutal laisse.
+    let after = dir.path().join("apres");
+    std::fs::create_dir_all(&after).unwrap();
+    for entry in std::fs::read_dir(dir.path().join("alfred")).unwrap().map(Result::unwrap) {
+        if entry.file_name().to_string_lossy().starts_with("alfred.sqlite") {
+            std::fs::copy(entry.path(), after.join(entry.file_name())).unwrap();
+        }
+    }
+    let (again, _) = crate::app_db::open(&after.join("alfred.sqlite")).unwrap();
+    let mut back = Pill::default();
+    restore(&again, &mut back).unwrap();
+    assert_eq!(cards(&back), cards(&pill));
+    let kept: String = again.query_row("SELECT data FROM conversations WHERE id = 'c1'", [], |row| row.get(0)).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&kept).unwrap(), data);
+    let cut = cut_turns(&again).unwrap();
+    assert_eq!(cut.len(), 1);
+    assert_eq!(cut[0].conversation, "c1");
+}

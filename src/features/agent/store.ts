@@ -1301,6 +1301,9 @@ export const useAgents = create<AgentState>((set, get) => {
     void finishTurn(id, "error");
   };
 
+  /** Tours dont le lancement n’a encore rien rendu (AP-185). */
+  const launches = new Set<string>();
+
   const silenceWatch = createSilenceWatch({
     running: () =>
       Object.values(get().loaded).flatMap((conversation): WatchedTurn[] => {
@@ -1322,11 +1325,20 @@ export const useAgents = create<AgentState>((set, get) => {
                 runtime?.status === "connecting" ||
                 steering.has(latest.id),
             ),
+            // Un tour qui a reçu un accusé, un élément, une carte ou une réponse a démarré : il garde tout son temps.
+            launching:
+              launches.has(turn.id) &&
+              turn.delivery === "sending" &&
+              !turn.items.length &&
+              !runtime?.approvals.length &&
+              !runtime?.questions.length &&
+              runtime?.status !== "responding",
           },
         ];
       }),
     fail: failSilent,
     end: (id) => giveUp(id),
+    unstarted: (id) => failUnstarted(id),
   });
 
   /** Règle de délégation que connaît la session ouverte de chaque conversation d’Alfred. */
@@ -2384,6 +2396,7 @@ export const useAgents = create<AgentState>((set, get) => {
     const baseline = timeStep("baseline", startBaseline(id, turn.id, previousTurn));
     const start = await baseline;
     if (current(id)?.turns.at(-1)?.id === turn.id) patchTurn(id, (latest) => ({ ...latest, ...start }));
+    launches.add(turn.id);
     try {
       const session = await opening;
       await recorded;
@@ -2394,7 +2407,19 @@ export const useAgents = create<AgentState>((set, get) => {
       if (current(id)?.turns.at(-1)?.id !== turn.id || current(id)?.turns.at(-1)?.status !== "running") return;
       failDelivery(id, turn.id, error);
       await finishTurn(id, "error");
+    } finally {
+      launches.delete(turn.id);
     }
+  };
+
+  /** AP-185 : un tour dont le lancement n’a pas répondu n’est plus « en cours ». */
+  const failUnstarted = (id: string) => {
+    const turnId = current(id)?.turns.at(-1)?.id;
+    if (!turnId) return;
+    launches.delete(turnId);
+    failDelivery(id, turnId, new Error(messages().agent.store.notStarted));
+    patchTurn(id, (turn) => ({ ...turn, notStarted: true }));
+    void finishTurn(id, "error");
   };
 
   /** Espace dont les conversations sont en mémoire ; `undefined` avant le premier chargement. */

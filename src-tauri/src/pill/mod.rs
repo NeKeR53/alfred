@@ -2046,8 +2046,31 @@ fn pill_context() -> Value {
 
 #[track_caller]
 fn pill() -> crate::held::Guard<'static, Pill> {
+    let mut pill = pill_lock().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    tell::note_ended(&mut pill);
+    pill
+}
+
+fn pill_lock() -> &'static crate::held::Mutex<Pill> {
     static PILL: OnceLock<crate::held::Mutex<Pill>> = OnceLock::new();
-    PILL.get_or_init(|| crate::held::Mutex::new("pastille", Pill::default())).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    PILL.get_or_init(|| crate::held::Mutex::new("pastille", Pill::default()))
+}
+
+/// La pastille est-elle prise, et d’où (gardien des verrous, AP-185) ? Sans l’attendre.
+pub(crate) fn taken() -> Option<crate::held::Taken> {
+    pill_lock().taken()
+}
+
+/// Gel d’essai (copie isolée, AP-185) : la tenir sans la rendre.
+pub(crate) fn freeze() -> ! {
+    let _pill = pill();
+    crate::watchman::forever()
+}
+
+/// Essais : la prendre sans la rendre, comme le défaut d’AP-184.
+#[cfg(all(test, unix))]
+pub(crate) fn hold_for_test() -> crate::held::Guard<'static, Pill> {
+    pill()
 }
 
 /// Le raccourci que la pastille rappelle : celui qui a ouvert la dictée.

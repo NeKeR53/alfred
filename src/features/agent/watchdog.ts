@@ -15,6 +15,9 @@ export interface SilenceWatch {
 
 const SETTLED = new Set<string>(["completed", "failed", "cancelled", "stopped"]);
 
+/** AP-185 : temps d’éveil laissé au lancement d’un tour avant de le dire non démarré. */
+export const LAUNCH_WAIT_MS = 60_000;
+
 /** Après une fin retenue, le silence qui dit que le harnais n’ouvrira pas de suite (AP-137). */
 export const HELD_END_MS = 20_000;
 
@@ -59,6 +62,8 @@ export interface WatchedTurn {
   waitingForUser: boolean;
   /** Le harnais a annoncé une fin, retenue au cas où il ouvrirait lui-même la suite. */
   endHeld?: boolean;
+  /** Le lancement (session, envoi) n’a encore rien répondu (AP-185). */
+  launching?: boolean;
 }
 
 /**
@@ -70,19 +75,34 @@ export function createSilenceWatch(options: {
   fail: (id: string, message: string) => void;
   /** Rien n’a suivi la fin retenue : elle vaut. */
   end: (id: string) => void;
+  /** Le lancement n’a pas répondu en `LAUNCH_WAIT_MS` d’éveil (AP-185). */
+  unstarted?: (id: string) => void;
   watch?: () => SilenceWatch;
   now?: () => number;
 }) {
   let timer: ReturnType<typeof setInterval> | undefined;
   const settings = () => options.watch?.() ?? DEFAULT_SILENCE_WATCH;
   const now = options.now ?? (() => Date.now());
+  /**
+   * Attente de chaque lancement, par tour. Un passage ne compte pas plus que son pas : la veille du poste, que
+   * l’horloge compte d’un coup, ne fait rien échoir.
+   */
+  const launches = new Map<string, { seenAt: number; waited: number }>();
   const check = () => {
     const running = options.running();
     if (!running.length) {
       stop();
       return;
     }
-    for (const { id, turn, lastEventAt, waitingForUser, endHeld } of running) {
+    for (const { id, turn, lastEventAt, waitingForUser, endHeld, launching } of running) {
+      if (launching) {
+        const seen = launches.get(turn.id);
+        const waited = seen ? seen.waited + Math.min(now() - seen.seenAt, settings().checkMs) : 0;
+        launches.set(turn.id, { seenAt: now(), waited });
+        if (waited >= LAUNCH_WAIT_MS) options.unstarted?.(id);
+        continue;
+      }
+      launches.delete(turn.id);
       if (waitingForUser) continue;
       if (endHeld) {
         if (now() - lastEventAt > HELD_END_MS) options.end(id);

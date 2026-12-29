@@ -240,6 +240,7 @@ export const automations: typeof reference = {
     failedTitle: (name: string) => `“${name}” failed`,
     actedTitle: (name: string) => `“${name}” acted`,
     recoveredTitle: (name: string) => `“${name}” is working again`,
+    stuckTitle: (name: string, since: string) => `“${name}” has not been done since ${since}`,
     open: "Open",
   },
 };

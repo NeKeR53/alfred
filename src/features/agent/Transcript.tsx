@@ -533,7 +533,10 @@ const TurnView = memo(function TurnView({
           {t.agent.transcript.stopped}
         </Alert>
       ) : last && turn.error ? (
-        <Alert tone="danger" action={{ label: t.agent.transcript.retryMessage, onPress: onRetry }}>
+        <Alert
+          tone="danger"
+          action={{ label: turn.notStarted ? t.common.retry : t.agent.transcript.retryMessage, onPress: onRetry }}
+        >
           {turn.error}
         </Alert>
       ) : null}

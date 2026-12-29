@@ -80,6 +80,7 @@ export const agent: typeof reference = {
     systemError: (title: string) => `${title}: me he detenido por un error`,
     analysisTitle: "Análisis / salida de herramienta",
     sendStopped: "El envío se detuvo mientras se abría la sesión.",
+    notStarted: "Este turno no ha empezado.",
     resumeFailedTitle: "No se pudo reanudar",
     resumeFailed: (agent: string, reason: string) =>
       `No se pudo reanudar la sesión anterior de ${agent}${reason ? `: ${reason}` : "."}\nSe ha abierto una nueva sesión con el historial de esta conversación.`,

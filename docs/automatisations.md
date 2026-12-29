@@ -419,6 +419,7 @@ Fait pour l’attente longue : le service garde la connexion ouverte jusqu’à 
   échoue, ou qui rend `idle` en moins de 5 s, n’a pas attendu : les départs s’espacent (1, 2, 4… 60 s), puis reprennent leur
   rythme au premier passage normal. Plus de dix passages d’affilée qui agissent en moins d’une seconde ralentissent aussi,
   jusqu’à 5 s : un script qui oublie `idle` remplirait le Journal, et une discussion animée garde des réponses rapides. C’est un rythme, pas un refus.
+- **Libération** : un passage qui n’avance plus est libéré et l’écoute remplacée (A-39).
 - **Panne** : chaque cause s’écrit une fois au Journal et se voit sur la ligne. Après 60 s de panne, l’alerte
   habituelle part (A-32), une fois. La reprise s’écrit une fois ; elle prévient si la panne avait prévenu.
 - **Arrêt** : pause, suppression, autre espace, fermeture d’Alfred et « Arrêter » coupent l’écoute et le programme qui
@@ -652,6 +653,36 @@ nouvelle page : le moteur des automatisations est étendu.
 - Vérifié le 2026-12-28 : un vrai agenda Google (agenda de test, sans invité), à l’heure réelle : rendez-vous fixe, déplacé,
   annulé ; la vraie application en copie isolée, fermée de force puis relancée. Non vérifié : Windows en marche, une vraie
   veille du Mac, un autre service qu’un agenda Google.
+
+### A-39. Un passage qui n’avance plus est libéré (AP-185)
+
+Chaque passage a une échéance, comptée en **temps d’éveil** : la veille ne compte pas. Elle recule à chaque chose que le
+passage entreprend : la limite déjà appliquée, plus 5 minutes.
+
+| Ce que fait le passage | Limite déjà appliquée | Libéré après (sans progrès) |
+| --- | --- | --- |
+| Fonction TypeScript | 3 min | 8 min |
+| Fonction bash ou PowerShell | 2 min | 8 min |
+| Fonction Python (installation des paquets comprise) | 15 + 2 min | 22 min |
+| Script gardé (Code Mode, accords compris) | 17 min | 22 min |
+| Étape capacité (décision, modèle, notification) | 10 min au plus | 15 min |
+| Question à l’utilisateur | `maxMinutes` | `maxMinutes` + 5 min |
+| Agent, revue et exception comprises | `maxMinutes` + 90 s | `maxMinutes` + 6 min 30 |
+| Préparer le passage, écrire sa fin | aucune | 5 min |
+
+- La boucle des plannings contrôle toutes les 15 s, sans toucher à la pastille (`automation_net.rs`).
+- Libéré : `cut` et `stopped`, programmes arrêtés, agent arrêté, place rendue, « Passage interrompu : il n’avançait
+  plus depuis N min » au Journal et au compte rendu. Le suivant part. Une écoute « En continu » est remplacée.
+- Un passage libéré qui se réveille n’écrit ni état ni compte rendu, ne lance aucun agent et ne rend la place de personne.
+- Une écoute dont le fil ne répond plus hors d’un passage est remplacée de même.
+- **Alerte** (A-32) : un passage libéré, ou trois refus d’affilée « le passage précédent n’est pas fini » (un « Lancer » à
+  la main ne compte pas). Une fois, puis « a repris » au premier passage réussi. Trois refus arrivent aussi pendant un
+  agent long et sain sur un planning serré : l’alerte dit alors vrai (« pas fait depuis »), sans que rien soit coupé.
+- **Veille** : un passage d’écoute coupé pour la durée de son script, pendant lequel le poste a dormi, n’écrit rien.
+  S’il avait agi avant la coupure, ses lignes ne sont pas gardées non plus.
+
+**Limites (A-39).** Une fonction Python dans son noyau ne s’arrête pas avec le passage. Un fil arrêté sur un verrou
+reste là jusqu’au redémarrage (`watchman.rs`, AP-185).
 
 ## Suites possibles (non faites)
 

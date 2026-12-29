@@ -5,18 +5,41 @@
 //!   du 21 au 23 décembre 2026) ;
 //! - deux verrous se prennent dans un ordre ici, dans l’autre là : deux fils peuvent s’attendre l’un l’autre.
 //!
-//! Dans la version livrée, c’est le `Mutex` de la bibliothèque standard : ni contrôle, ni coût.
+//! Dans la version livrée, c’est le `Mutex` de la bibliothèque standard, sans contrôle. Il retient seulement l’endroit
+//! qui le tient, pour le gardien des verrous (AP-185, `watchman.rs`) : deux écritures en mémoire par prise.
 
 use std::ops::{Deref, DerefMut};
-use std::sync::{LockResult, MutexGuard, PoisonError};
+use std::panic::Location;
+use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
+use std::sync::{LockResult, MutexGuard, PoisonError, TryLockError};
+
+/// Un verrou pris : son nom, le numéro de sa prise (il change à chaque nouvelle) et l’endroit qui l’a prise.
+#[derive(Debug, Clone, Copy)]
+pub struct Taken {
+    pub name: &'static str,
+    pub turn: u64,
+    pub place: Option<&'static Location<'static>>,
+}
 
 pub struct Mutex<T> {
-    #[cfg(debug_assertions)]
     name: &'static str,
+    turn: AtomicU64,
+    holder: AtomicPtr<Location<'static>>,
     inner: std::sync::Mutex<T>,
 }
 
+/// Oublie l’endroit avant que le verrou ne soit rendu.
+struct Release<'a>(&'a AtomicPtr<Location<'static>>);
+
+impl Drop for Release<'_> {
+    fn drop(&mut self) {
+        self.0.store(std::ptr::null_mut(), Ordering::Release);
+    }
+}
+
 pub struct Guard<'a, T> {
+    // Avant `inner` : l’endroit s’oublie tant que le verrou est à nous.
+    _holder: Release<'a>,
     // Avant `_held` : le verrou se rend, puis s’oublie.
     inner: MutexGuard<'a, T>,
     #[cfg(debug_assertions)]
@@ -26,27 +49,45 @@ pub struct Guard<'a, T> {
 impl<T> Mutex<T> {
     /// `name` le désigne dans l’erreur, et dans l’ordre des verrous.
     pub const fn new(name: &'static str, value: T) -> Self {
-        #[cfg(not(debug_assertions))]
-        let _ = name;
         Self {
-            #[cfg(debug_assertions)]
             name,
+            turn: AtomicU64::new(0),
+            holder: AtomicPtr::new(std::ptr::null_mut()),
             inner: std::sync::Mutex::new(value),
         }
     }
 
     #[track_caller]
     pub fn lock(&self) -> LockResult<Guard<'_, T>> {
+        let here = Location::caller();
         #[cfg(debug_assertions)]
         let held = watch::Held::new(std::ptr::from_ref(&self.inner).cast::<()>() as usize, self.name);
-        let guard = |inner| Guard {
+        let guard = |inner| {
+        self.turn.fetch_add(1, Ordering::Relaxed);
+        self.holder.store(std::ptr::from_ref(here).cast_mut(), Ordering::Release);
+        Guard {
+            _holder: Release(&self.holder),
             inner,
             #[cfg(debug_assertions)]
             _held: held,
+        }
         };
         match self.inner.lock() {
             Ok(inner) => Ok(guard(inner)),
             Err(poisoned) => Err(PoisonError::new(guard(poisoned.into_inner()))),
+        }
+    }
+
+    /// Le verrou est-il pris ? Sans jamais l’attendre.
+    pub fn taken(&self) -> Option<Taken> {
+        let turn = self.turn.load(Ordering::Relaxed);
+        match self.inner.try_lock() {
+            Err(TryLockError::WouldBlock) => {
+                let place = self.holder.load(Ordering::Acquire);
+                // SAFETY : seuls des `&'static Location` y sont rangés.
+                Some(Taken { name: self.name, turn, place: unsafe { place.cast_const().as_ref() } })
+            }
+            _ => None,
         }
     }
 }
@@ -62,6 +103,24 @@ impl<T> DerefMut for Guard<'_, T> {
     fn deref_mut(&mut self) -> &mut T {
         &mut self.inner
     }
+}
+
+/// Essais qui gardent un verrou commun à tout le processus : chacun rejoue `test` (chemin complet) dans un processus à
+/// lui, pour ne pas retenir les autres. Vrai : c’est fait, l’appelant n’a plus qu’à rendre la main.
+#[cfg(all(test, unix))]
+pub fn ran_alone(test: &str) -> bool {
+    const ALONE: &str = "ALFRED_TEST_ALONE";
+    if std::env::var_os(ALONE).is_some() {
+        return false;
+    }
+    let out = std::process::Command::new(std::env::current_exe().expect("l’essai"))
+        .args(["--exact", test, "--nocapture"])
+        .env(ALONE, "1")
+        .output()
+        .expect("l’essai relancé");
+    let told = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success() && told.contains("1 passed"), "{told}");
+    true
 }
 
 #[cfg(debug_assertions)]

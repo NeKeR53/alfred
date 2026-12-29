@@ -251,6 +251,7 @@ export const automations = {
     failedTitle: (name: string) => `« ${name} » a échoué`,
     actedTitle: (name: string) => `« ${name} » a agi`,
     recoveredTitle: (name: string) => `« ${name} » a repris`,
+    stuckTitle: (name: string, since: string) => `« ${name} » n’a pas été fait depuis ${since}`,
     open: "Ouvrir",
   },
 };

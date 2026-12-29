@@ -95,6 +95,8 @@ export interface Turn {
   delivery?: "sending" | "received";
   /** Le message n’a pas pu être remis au harnais : le tour a échoué avant que l’agent le lise. */
   undelivered?: boolean;
+  /** AP-185 : le lancement n’a pas répondu à temps ; « Réessayer » le relance. */
+  notStarted?: boolean;
   startedAt: number;
   endedAt?: number;
   /**

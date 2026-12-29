@@ -45,6 +45,24 @@ fn show<R: Runtime>(app: &AppHandle<R>, title: &str, body: Option<&str>) -> AppR
     Ok(true)
 }
 
+/// Envoyée tout de suite, par le système et sur ce fil (gardien des verrous, AP-185) : la voie habituelle part sur
+/// tokio, que le blocage peut tenir entier, et un redémarrage la couperait.
+pub(crate) fn show_now(identifier: &str, title: &str, body: &str) -> AppResult<()> {
+    // Comme le greffon : en développement, l’identifiant n’est pas connu du système.
+    #[cfg(target_os = "macos")]
+    let _ = notify_rust::set_application(if tauri::is_dev() { "com.apple.Terminal" } else { identifier });
+    let (title, body) = (crate::inline_text::plain(title), crate::inline_text::plain(body));
+    let mut notification = notify_rust::Notification::new();
+    notification.summary(&clip(&title, 120)).body(&clip(&body, 400));
+    #[cfg(windows)]
+    if !tauri::is_dev() {
+        notification.app_id(identifier);
+    }
+    #[cfg(not(windows))]
+    let _ = identifier;
+    notification.show().map(drop).map_err(|error| AppError::new(format!("La notification du système n’a pas pu partir : {error}")))
+}
+
 /// Coupe un texte trop long au dernier caractère entier.
 fn clip(text: &str, max: usize) -> String {
     let text = text.trim();
