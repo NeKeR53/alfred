@@ -5182,7 +5182,8 @@ prochaine cause, quelle qu’elle soit. Détail des échéances : A-39 de `docs/
   dit comme après une fermeture.
 - **Gel d’essai**, dans une copie isolée seulement (identifiant autre que `app.alfred.desktop`). Lancer la copie avec
   `ALFRED_TEST_FREEZE=/chemin/du/fichier`, puis écrire dans ce fichier `pastille`, `base`, `activites` ou `reunions` :
-  le verrou est pris et jamais rendu. Le fichier est effacé avant le gel.
+  le verrou est pris et jamais rendu. Le fichier est effacé avant le gel. Avec `ALFRED_TEST_SOUND=1`, le micro ne
+  s’ouvre pas : une réunion enregistre un son inventé, et `dictee` lance la prise de son d’une dictée pendant 90 s.
 - **Nuit.** Une erreur toutes les 15 à 30 min (« Telegram est injoignable » après 13 s, parfois « Durée maximale
   dépassée ») venait des réveils de maintenance : le script attendait une connexion coupée par la veille. Un passage
   d’écoute qui échoue après que le Mac a dormi n’écrit plus rien et repart ; une vraie panne échoue encore au suivant.

@@ -158,6 +158,19 @@ fn open_on_thread(name: &str, open: impl FnOnce(Queue) -> Result<cpal::Stream, S
     Ok((answer, stop, thread))
 }
 
+/// Copie d’essai (AP-185) : une file remplie d’un son inventé, sans aucun appareil.
+fn invented_mic() -> Opening {
+    let queue = Queue::default();
+    let (ready, answer) = std_mpsc::channel();
+    let _ = ready.send(Ok(queue.clone()));
+    let (stop, thread) = crate::watchman::invented_sound(SAMPLE_RATE, move |samples| {
+        if let Ok(mut queue) = queue.lock() {
+            queue.extend(samples);
+        }
+    });
+    (answer, stop, thread)
+}
+
 /// Le micro par défaut du moment.
 fn open_mic(queue: Queue, errors: Arc<Mutex<Vec<String>>>) -> Result<cpal::Stream, String> {
     let device = cpal::default_host().default_input_device().ok_or_else(|| crate::i18n::fr("aucun micro").to_string())?;
@@ -170,7 +183,8 @@ fn open_mic(queue: Queue, errors: Arc<Mutex<Vec<String>>>) -> Result<cpal::Strea
 pub fn open(system: bool) -> Result<Opened, String> {
     let errors: Arc<Mutex<Vec<String>>> = Arc::default();
     let stream_errors = errors.clone();
-    let (answer, mic_stop, mic_thread) = open_on_thread("alfred-meeting-mic", move |queue| open_mic(queue, stream_errors))?;
+    let trial = crate::watchman::trial_sound();
+    let (answer, mic_stop, mic_thread) = if trial { invented_mic() } else { open_on_thread("alfred-meeting-mic", move |queue| open_mic(queue, stream_errors))? };
     let mic = match answer.recv_timeout(START_TIMEOUT) {
         Ok(Ok(mic)) => mic,
         Ok(Err(error)) => return Err(crate::i18n::fr(format!("le micro ne s’ouvre pas : {error}"))),
@@ -191,7 +205,7 @@ pub fn open(system: bool) -> Result<Opened, String> {
         system_thread: None,
         _busy: crate::busy::hold(),
     };
-    let opening = if system {
+    let opening = if system && !trial {
         open_on_thread("alfred-meeting-system", move |queue| {
             let device = cpal::default_host().default_output_device().ok_or_else(|| crate::i18n::fr("aucune sortie son").to_string())?;
             let config = device.default_output_config().map_err(|error| error.to_string())?;
