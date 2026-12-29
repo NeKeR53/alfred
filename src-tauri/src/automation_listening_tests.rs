@@ -481,9 +481,9 @@ async fn a_listening_stuck_on_the_pill_is_replaced() {
 }
 
 #[test]
-fn a_script_cut_because_the_mac_slept_is_not_an_outage() {
-    let too_long = "Le code a échoué : Durée maximale dépassée (60 s).";
-    assert!(only_sleep(too_long, seconds(900), seconds(60)));
-    assert!(!only_sleep(too_long, seconds(61), seconds(60)), "sans veille, c’est une panne");
-    assert!(!only_sleep("service injoignable", seconds(900), seconds(60)), "une autre cause se dit");
+fn a_pass_that_failed_while_the_mac_slept_is_not_an_outage() {
+    // La nuit du 28 au 29 décembre : 13 s d’éveil, un quart d’heure à l’horloge.
+    assert!(slept(seconds(750), seconds(13)));
+    assert!(!slept(seconds(14), seconds(13)), "sans veille, c’est une panne");
+    assert!(!slept(seconds(13), seconds(14)), "une horloge reculée n’est pas une veille");
 }

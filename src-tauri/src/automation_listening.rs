@@ -32,15 +32,11 @@ const TAKEN: Duration = Duration::from_millis(500);
 /// Attente de la fin des programmes arrêtés.
 const STOPPED: Duration = Duration::from_secs(3);
 
-/// Le poste a-t-il dormi entre deux instants ? L’horloge du mur a avancé, pas le temps d’éveil.
+/// Le poste a-t-il dormi entre deux instants ? L’horloge du mur a avancé, pas le temps d’éveil. Un passage d’écoute qui
+/// échoue alors attendait une connexion que la veille a coupée : rien à signaler, il repart. Une vraie panne échoue
+/// encore au passage suivant, et se dit (AP-185).
 fn slept(wall: Duration, awake: Duration) -> bool {
     wall.saturating_sub(awake) >= Duration::from_secs(10)
-}
-
-/// Un script coupé pour sa durée pendant une veille : il attendait une connexion que la veille a coupée. Rien à
-/// signaler, il repart (AP-185).
-fn only_sleep(error: &str, wall: Duration, awake: Duration) -> bool {
-    error.contains(crate::code_mode::TOO_LONG) && slept(wall, awake)
 }
 
 /// Le script le dit lui-même : ce passage n’a rien reçu et n’a rien fait.
@@ -409,7 +405,7 @@ async fn pass(state: &Arc<AppState>, listener: &Listener, space: &Space, automat
         return None;
     }
     if let Err(error) = &ended.result {
-        if ended.conversation.is_none() && only_sleep(&error.message, wall.elapsed().unwrap_or_default(), crate::awake::now().saturating_sub(awake)) {
+        if ended.conversation.is_none() && slept(wall.elapsed().unwrap_or_default(), crate::awake::now().saturating_sub(awake)) {
             drop(slot);
             return Some(Outcome::Idle);
         }

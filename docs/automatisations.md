@@ -676,10 +676,11 @@ passage entreprend : la limite déjà appliquée, plus 5 minutes.
 - Un passage libéré qui se réveille n’écrit ni état ni compte rendu, ne lance aucun agent et ne rend la place de personne.
 - Une écoute dont le fil ne répond plus hors d’un passage est remplacée de même.
 - **Alerte** (A-32) : un passage libéré, ou trois refus d’affilée « le passage précédent n’est pas fini » (un « Lancer » à
-  la main ne compte pas). Une fois, puis « a repris » au premier passage réussi. Trois refus arrivent aussi pendant un
-  agent long et sain sur un planning serré : l’alerte dit alors vrai (« pas fait depuis »), sans que rien soit coupé.
-- **Veille** : un passage d’écoute coupé pour la durée de son script, pendant lequel le poste a dormi, n’écrit rien.
-  S’il avait agi avant la coupure, ses lignes ne sont pas gardées non plus.
+  la main ne compte pas). Une fois, puis « a repris » au premier passage réussi. Les refus pendant qu’un agent
+  travaille ne comptent pas : il a sa propre durée, puis son échéance.
+- **Veille** : un passage d’écoute qui échoue après que le poste a dormi n’écrit rien, et le suivant part tout de suite :
+  la veille avait coupé sa connexion. Une vraie panne échoue encore au suivant, et se dit. S’il avait agi avant la
+  coupure, ses lignes ne sont pas gardées non plus.
 
 **Limites (A-39).** Une fonction Python dans son noyau ne s’arrête pas avec le passage. Un fil arrêté sur un verrou
 reste là jusqu’au redémarrage (`watchman.rs`, AP-185).

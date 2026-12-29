@@ -1060,9 +1060,6 @@ fn resolve<'a>(functions: &'a [ResolvedFunction], args: &Value) -> AppResult<&'a
         .ok_or_else(|| AppError::new(format!("La fonction « {module}/{name} » n’existe pas. `alfred api` liste celles que tu peux appeler.")))
 }
 
-/// Début du message d’un script coupé pour sa durée.
-pub const TOO_LONG: &str = "Durée maximale dépassée";
-
 fn too_long() -> AppError {
     AppError::new(format!("Durée maximale dépassée ({} s).", MAX_DURATION.as_secs()))
 }

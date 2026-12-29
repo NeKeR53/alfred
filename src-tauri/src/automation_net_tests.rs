@@ -213,6 +213,14 @@ async fn three_refusals_are_told_once() {
     }
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(alerts(&events, "stuck"), 0);
+    // Un agent long et sain : les refus se suivent, rien à en dire.
+    *held.1.conversation.lock().unwrap() = Some("auto-essai".into());
+    for _ in 0..4 {
+        assert!(run(&state, &key, &automation, Origin::Cron, None).await.is_err());
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(alerts(&events, "stuck"), 0);
+    *held.1.conversation.lock().unwrap() = None;
     for _ in 0..3 {
         assert!(run(&state, &key, &automation, Origin::Cron, None).await.is_err());
     }

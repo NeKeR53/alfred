@@ -79,8 +79,13 @@ pub(super) fn taken(key: &str) {
     }
 }
 
-/// La place est prise : au troisième refus d’affilée, l’utilisateur est prévenu, une fois.
+/// La place est prise : au troisième refus d’affilée, l’utilisateur est prévenu, une fois. Un agent au travail ne compte
+/// pas : il a sa propre durée, et son échéance le libère.
 pub(super) fn refused(state: &Arc<AppState>, space: &str, automation: &Automation) {
+    let holder = passage(space, &automation.id);
+    if holder.as_ref().is_some_and(|holder| holder.conversation.lock().is_ok_and(|known| known.is_some())) {
+        return;
+    }
     let key = passage_key(space, &automation.id);
     let count = refusals().lock().ok().map(|mut refusals| {
         let count = refusals.entry(key).or_default();
@@ -90,7 +95,7 @@ pub(super) fn refused(state: &Arc<AppState>, space: &str, automation: &Automatio
     if count != Some(REFUSALS_TOLD) {
         return;
     }
-    let since = passage(space, &automation.id).map_or_else(crate::app_db::now, |holder| holder.since.clone());
+    let since = holder.map_or_else(crate::app_db::now, |holder| holder.since.clone());
     let (state, space, automation) = (state.clone(), space.to_string(), automation.clone());
     // Hors du fil appelant : la pastille, que ce message touche à la fin, peut ne pas répondre.
     std::thread::spawn(move || {

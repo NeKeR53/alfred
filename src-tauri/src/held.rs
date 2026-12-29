@@ -63,14 +63,14 @@ impl<T> Mutex<T> {
         #[cfg(debug_assertions)]
         let held = watch::Held::new(std::ptr::from_ref(&self.inner).cast::<()>() as usize, self.name);
         let guard = |inner| {
-        self.turn.fetch_add(1, Ordering::Relaxed);
-        self.holder.store(std::ptr::from_ref(here).cast_mut(), Ordering::Release);
-        Guard {
-            _holder: Release(&self.holder),
-            inner,
-            #[cfg(debug_assertions)]
-            _held: held,
-        }
+            self.turn.fetch_add(1, Ordering::Relaxed);
+            self.holder.store(std::ptr::from_ref(here).cast_mut(), Ordering::Release);
+            Guard {
+                _holder: Release(&self.holder),
+                inner,
+                #[cfg(debug_assertions)]
+                _held: held,
+            }
         };
         match self.inner.lock() {
             Ok(inner) => Ok(guard(inner)),

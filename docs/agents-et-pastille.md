@@ -5183,9 +5183,9 @@ prochaine cause, quelle qu’elle soit. Détail des échéances : A-39 de `docs/
 - **Gel d’essai**, dans une copie isolée seulement (identifiant autre que `app.alfred.desktop`). Lancer la copie avec
   `ALFRED_TEST_FREEZE=/chemin/du/fichier`, puis écrire dans ce fichier `pastille`, `base`, `activites` ou `reunions` :
   le verrou est pris et jamais rendu. Le fichier est effacé avant le gel.
-- **Nuit.** « Durée maximale dépassée (60 s) » toutes les 15 min venait des réveils de maintenance : le script attendait
-  une connexion coupée par la veille, et les secondes d’éveil s’additionnaient jusqu’à 60. Un passage d’écoute coupé
-  pour sa durée, pendant lequel le Mac a dormi, n’écrit plus rien et repart.
+- **Nuit.** Une erreur toutes les 15 à 30 min (« Telegram est injoignable » après 13 s, parfois « Durée maximale
+  dépassée ») venait des réveils de maintenance : le script attendait une connexion coupée par la veille. Un passage
+  d’écoute qui échoue après que le Mac a dormi n’écrit plus rien et repart ; une vraie panne échoue encore au suivant.
 
 **Coût.** Prise d’un verrou : une addition et deux écritures en mémoire de plus, environ 0,5 ns (6,0 contre 5,5 ns,
 `rustc -O`, 20 millions de prises). Gardien : un réveil toutes les 5 s, quatre essais de verrou.
