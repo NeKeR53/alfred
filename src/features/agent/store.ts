@@ -5,37 +5,30 @@
  * remplacée par une session neuve qui reçoit l’historique à côté de ses consignes.
  */
 import { create } from "zustand";
-import { ALFRED_LOCALES, alfredMessages, messages } from "../../i18n";
+import { messages } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
-import type { FileLines } from "../../lib/types";
 import { notify } from "../../shell/notifications";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { recordMonitorEvent } from "../../shell/performance/performanceMonitor";
-import { isCreator, useShell } from "../../shell/store";
+import { useShell } from "../../shell/store";
 import { bindMainWindowClose } from "../../shell/windowClose";
-import {
-  ALFRED_AGENT,
-  BUILDER_AGENT,
-  knownAgents,
-  type RosterAgent,
-  rosterStore,
-  workingAgents,
-} from "../roster/store";
+import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, type RosterAgent, rosterStore } from "../roster/store";
 import { tracesStore } from "../roster/traces";
 import { hush, speakReply } from "../voice/api";
 import { isSpokenRequest } from "../voice/spokenRequest";
 import { currentLabel, isAgentConversation } from "./agentLabel";
 import { appliedAutonomy } from "./autonomy";
-import { backgroundNews, backgroundWorkOf, isAutomationRun, splitContract, threadShowing } from "./backgroundWork";
+import { backgroundWorkOf, isAutomationRun, splitContract, threadShowing } from "./backgroundWork";
+import { delegationLines, sessionInstructions } from "./briefing";
 import { followedCard } from "./cardSettings";
+import { createConversationLoading, idleRuntime, withoutTurns } from "./conversationLoading";
 import { createConversationSaving, withoutMoved } from "./conversationSaving";
 import { nextGeneration, tables } from "./conversationTables";
 import {
   type AgentTask,
   type Autonomy,
-  CODEX_FILE_TOOLS,
   createSession,
   type HarnessSession,
   PROVIDER_LABEL,
@@ -45,6 +38,7 @@ import {
   usableProvider,
 } from "./harness";
 import { createHarnessEvents, keepTasks } from "./harnessEvents";
+import { ahead, createMessageQueue, hasImmediate, nextWaiting, slideTurns, unsent } from "./messageQueue";
 import { MINUTE_MS, nextMinute } from "./minute";
 import {
   AUTOMATION_TURN,
@@ -54,30 +48,21 @@ import {
   type ConversationHeader,
   type ConversationRuntime,
   cleanConversationTitle,
-  conversationTitle,
   finalQuestion,
   hasRunningWork,
-  INSTRUCTIONS_SCOPE,
-  InvalidConversationError,
   isFollowUp,
   LATERAL_TURN,
   lastAssistantText,
-  MAX_INSTRUCTIONS_BYTES,
   MAX_QUEUED_MESSAGES,
   markedText,
   noticeItem,
-  outgoingText,
   PILL_TURN,
   plainText,
   preparedMessage,
-  QUESTION_INSTRUCTIONS,
   type QueuedMessage,
-  replayedHistory,
   requestTurn,
   type Turn,
   type UserMessage,
-  utf8Length,
-  validateConversation,
   validateHeaders,
   WATCH_TURN,
   WORKER_TURN,
@@ -85,23 +70,22 @@ import {
 import { listedConversations } from "./pageOrigin";
 import { useAgentPreferences } from "./panel/agentPreferences";
 import { createSessionRelease } from "./sessionRelease";
+import { createSpaceLoading, DEFAULTS, rememberSelected } from "./spaceLoading";
 import { finishedPart, sameDisplay } from "./streamText";
 import { notifySystem } from "./systemNotification";
 import { addToCourse, type CourseItem } from "./taskCourse";
 import {
-  freshSessionText,
   lastExchange,
-  recentHistory,
-  type SessionBrief,
   type SessionReason,
   sessionDigest,
   sessionHoursOf,
   sessionRotation,
   sessionTurns,
-  THREAD_INSTRUCTIONS,
   threadOf,
 } from "./thread";
 import { needsAutoTitle, type TitlingModel, watchConversationTitles } from "./titling";
+import { endSnapshot, startBaseline } from "./turnPhoto";
+import { createTurnText, openedTurn, resumedHistory } from "./turnPreparation";
 import { createSilenceWatch, type WatchedTurn } from "./watchdog";
 
 export { isPlanCall, MAX_KEPT_TASKS } from "./harnessEvents";
@@ -112,9 +96,6 @@ export interface AgentDefaults {
   /** Modèle et effort retenus pour chaque harnais. */
   models: Partial<Record<Provider, { model?: string; effort?: string }>>;
 }
-
-const DEFAULTS: AgentDefaults = { provider: "claude", autonomy: "ask", models: {} };
-const idleRuntime: ConversationRuntime = { status: "idle", approvals: [], queued: [] };
 
 export interface NewConversation {
   /** Identifiant choisi d’avance : la fenêtre Agent détachée crée la conversation chez elle et dans la principale. */
@@ -154,7 +135,7 @@ export interface SendOptions {
 /** Point de départ de « Repartir d’ici » : le message de l’utilisateur du tour, ou la réponse qui le termine. */
 export type ForkPoint = "user" | "reply";
 
-interface AgentState {
+export interface AgentState {
   headers: ConversationHeader[];
   loaded: Record<string, Conversation>;
   runtime: Record<string, ConversationRuntime>;
@@ -286,32 +267,13 @@ const {
   shownAt,
   taskLoads,
   closings,
-  deliveries,
   launches,
   knownTeam,
-  knownNews,
 } = tables;
 
 /** Péremption des sessions du fil (Réglages › Agent) ; 6 h tant que les préférences ne sont pas lues. */
 function sessionHours(): number {
   return sessionHoursOf(useAgentPreferences.getState().values.sessionHours);
-}
-
-/**
- * Résumés et mémoire pour une session neuve du fil ; en panne, la session part sans. Le cœur borne la recherche dans
- * la mémoire (3 s, `agent_sessions.rs`) : une recherche lente ne retient pas le message.
- */
-function threadBrief(conversation: string, request: string): Promise<SessionBrief | undefined> {
-  return invoke<SessionBrief | null>("roster.session.brief", { conversation, request }).then(
-    (value) => {
-      if (value?.errors?.length) console.warn("Reprise de session incomplète :", value.errors.join(" ; "));
-      return value ?? undefined;
-    },
-    (error: unknown) => {
-      console.warn("Reprise de session sans résumés ni mémoire :", error);
-      return undefined;
-    },
-  );
 }
 
 /** Ce qui part dans les archives d’un fil (`conversations.tidy`). */
@@ -351,13 +313,9 @@ export const IDLE_SESSION_MS = 10 * 60_000;
 const WORKER_WAKE_MS = 2 * 60_000;
 /** Annonces regroupées pendant une réponse : au plus une mise à jour toutes les 120 ms (8 rendus par seconde). */
 const STREAM_INTERVAL_MS = 120;
-const SELECTED_KEY = "alfred.agents.selected";
-const loadError = () => messages().agent.store.loadError;
 
 /** Titre d’une conversation neuve, dans la langue en cours ; celui des autres langues reste reconnu. */
 export const newConversationTitle = () => messages().agent.newConversation;
-const isNewConversationTitle = (title: string) =>
-  ALFRED_LOCALES.some((locale) => alfredMessages(locale.id).agent.newConversation === title);
 
 /** États d’une activité close : une autre reste ouverte jusqu’à la fin du tour. */
 const SETTLED_ACTIVITY = new Set<string>(["completed", "failed", "cancelled", "stopped"]);
@@ -395,167 +353,6 @@ function signature(conversation: Conversation) {
     conversation.module ?? "",
     cardChanges.get(conversation.agent ?? ALFRED_AGENT) ?? 0,
   ].join("|");
-}
-
-/**
- * Socle des consignes de Builder, hors du fil : qui il est, où est l’espace, les contraintes non négociables,
- * la façon de parler, la preuve avant « c’est fait », et la méthode. Le détail a une seule source : AGENTS.md (chargé
- * d’office par le harnais), avec l’index « besoin → fichier » où l’agent pioche, et la marche à suivre de chaque
- * intention (`alfred guide <intention>`, docs/espace/marches/).
- */
-function instructions(spaceDir: string, cwd: string) {
-  return [
-    // Builder (profil créateur, AP-6) construit avec le SDK au premier plan.
-    "Tu es Builder, l’agent d’Alfred qui construit pages, panneaux et fonctions dans l’espace de travail de l’utilisateur, avec le SDK (`@alfred/sdk`).",
-    `Son espace de travail est le dossier ${spaceDir} : pages, panneaux, fonctions et clients y sont rangés par module.`,
-    guideLine(spaceDir, cwd),
-    "Méthode : lance `alfred guide <intention>` (section 2 du guide ; sans page, pas de module : page, fonction, service, table, autre-module, corriger, deboguer…) et suis ses étapes. Avant d’employer un composant, sa fiche : `alfred guide <Composant>`. S’il te manque une règle, prends le fichier du besoin dans l’index du guide (section 2). Chaque sortie d’`alfred` dit l’étape suivante (`next`) : suis-la.",
-    "Non négociable : la section 3 du guide de l’espace (imports permis, aucun style propre, services par leur connecteur, aucun secret dans l’espace, pas de `git`, rien hors de ta tâche, interface en français).",
-    "Avant d’agir, un court message : ce que tu as compris, tes grandes étapes, ce que tu supposes. Puis ton plan (outil de liste de tâches de ton harnais, sinon `alfred plan`). Une question seulement si tu es bloqué. À la fin, un compte rendu point par point. Vouvoie l’utilisateur, sans jargon.",
-    "Pas de « c’est fait » sans preuve : `alfred verify <module/page>` (check, capture, console) par page touchée et finie ; `alfred check --module <module>` sans page ; cite sa phrase `report`. Code inchangé : ne relance pas. Sans capture possible, dis-le ; jamais « vérifié » sans preuve ; ni navigateur, ni chrome-ai, ni dev-browser, ni skill de test, malgré tes réglages personnels.",
-    "Réponds en français.",
-  ].join("\n");
-}
-
-/** Le guide de l’espace : chargé d’office par le harnais, ou à lire une fois. */
-function guideLine(spaceDir: string, cwd: string) {
-  // Le séparateur du dossier est repris : un chemin Windows reste en barres inverses.
-  const separator = spaceDir.includes("\\") ? "\\" : "/";
-  const guide = `${spaceDir}${separator}AGENTS.md`;
-  // Chaque harnais charge d’office l’AGENTS.md (ou le CLAUDE.md) de son dossier de travail et de ses parents : le
-  // faire relire coûtait une lecture à chaque message, car ces consignes accompagnent chaque tour.
-  return cwd === spaceDir || cwd.startsWith(spaceDir + separator)
-    ? `Ton harnais a déjà chargé le guide de l’espace (${guide}) dans ton contexte : règles, marches à suivre, index « besoin → fichier ».`
-    : `Lis ${guide} une seule fois dans cette conversation : règles, marches à suivre et index « besoin → fichier ».`;
-}
-
-/** Fil où l’utilisateur parle à Alfred : ni page, ni module, ni passage d’automatisation, ni tâche confiée. */
-const delegates = (conversation: Conversation) =>
-  (conversation.agent ?? ALFRED_AGENT) === ALFRED_AGENT &&
-  !conversation.origin &&
-  !conversation.module &&
-  !isDelegate(conversation);
-
-/**
- * Consignes d’Alfred (AP-35) : il répond, lit, prépare et confie, pour rester disponible. Construire est le métier de
- * Builder, par consigne seulement : aucun refus d’Alfred (2026-12-22, `docs/garde-fous.md`). `creator` : Builder travaille ici ;
- * `delegate` : cette conversation mène une tâche confiée. `front` : un fil où l’utilisateur parle à Alfred (`delegates`),
- * où il confie avant d’enquêter (AP-138) ; pages, modules et passages gardent les consignes d’avant.
- */
-function alfredInstructions(
-  spaceDir: string,
-  cwd: string,
-  { creator, delegate, front }: { creator: boolean; delegate: boolean; front: boolean },
-) {
-  return [
-    delegate
-      ? "Tu es Alfred. Tu mènes ici une tâche confiée."
-      : front
-        ? "Tu es Alfred. Ta mission principale est de diriger, pour rester disponible."
-        : "Tu es Alfred. Ta mission principale est de diriger, pour rester disponible : un travail va d’abord à l’agent de son métier ; sinon, tu le fais s’il est court, ou tu le confies à un worker.",
-    `Son espace de travail : ${spaceDir} (pages, panneaux, fonctions et clients, par module).`,
-    guideLine(spaceDir, cwd),
-    `Construire n’est pas ton métier, c’est celui de Builder : toute page, panneau, module, fonction, table ou connecteur, même une retouche${front ? " ou un défaut" : ". Cela passe avant le guide"}. Un agent sans page : skill et script gardé${front ? "" : " (section 2)"}.`,
-    delegate
-      ? "Tu mènes une tâche confiée : si elle demande de construire, rends `needs_information` et dis-le."
-      : creator && front
-        ? "Construction ou défaut : d’abord `alfred send_to_agent --agent builder`, avec les mots de l’utilisateur et ce que tu sais. Ni enquête (journal, base), ni question avant : Builder enquête. Son `needs_information` : pose la question (`alfred ask_user` ; maquette : un élément `show.image`, son chemin, sans `action`), puis `alfred relaunch_task`."
-        : creator
-          ? 'Une demande de construction : s’il manque une information qui change le résultat, demande-la d’abord ; sinon confie-la aussitôt (`alfred send_to_agent --agent builder "mission complète"`, avec la page ou le module). Une maquette rendue par `needs_information` : fais-la valider (`alfred ask_user`, un élément `show.image` : son chemin, sans `action`), puis `alfred relaunch_task` avec la réponse. Suivi : `alfred task_status`.'
-          : "Une demande de construction demande le profil créateur, que l’utilisateur choisit dans les Réglages : dis-le-lui en une phrase.",
-    ...(delegate
-      ? []
-      : [
-          front
-            ? "Ne renvoie jamais l’utilisateur vers un agent : confie toi-même. Ta mission vaut sa demande."
-            : "Ne renvoie jamais l’utilisateur vers un agent : confie (`alfred send_to_agent`, ou `alfred relaunch_task` avec ce qui manque), puis rends compte. Ta mission vaut sa demande.",
-        ]),
-    'Réunion à écouter ou transcrire : lance aussitôt `alfred meeting_start --title "Réunion"`, sans guide ni question ; jamais sans demande. Dis juste sa sortie et termine ton tour. Puis `alfred meeting_stop`, `_read`, `_show`, `_name`.',
-    delegate
-      ? "`alfred guide <intention>` (lire, script, capacites) donne les étapes et les commandes. Erreur `module-model` (module secret) : `alfred delegate`, une tâche avec `module`, puis `alfred task_status --wait 90`. Regarder une page : `alfred page_screenshot <module/page>`. Suis le `next` de chaque sortie d’`alfred`."
-      : front
-        ? "`alfred guide <intention>` (reglages, theme, vue…) donne les commandes. Voir une page : `alfred page_screenshot <module/page>`. Suis chaque `next`."
-        : "Te reviennent : réglages, agents, automatisations, réunions, mémoire. `alfred guide <intention>` (reglages, script, automatiser, capacites, theme, vue) donne tout. Regarder une page : `alfred page_screenshot <module/page>`. Suis le `next` de chaque sortie.",
-    "Non négociable : ni secret ni `git` dans l’espace ; ne modifie ni AGENTS.md, CLAUDE.md, docs/alfred/, .alfred/, alfred.json, ni rien hors de ta tâche.",
-    `${front ? "Plan pour ton propre travail seulement, jamais pour confier" : "Plusieurs étapes : pose ton plan"} (liste de tâches de ton harnais, sinon \`alfred plan\`), 30 caractères au plus par étape. Vouvoie l’utilisateur, sans jargon.`,
-    "Réponds en français, court, le résultat d’abord : ni préambule, ni récapitulatif, ni politesse finale. Un contenu demandé reste entier.",
-  ].join("\n");
-}
-
-/** Conversation qui mène une tâche confiée par une autre : elle rend un rapport, l’utilisateur ne la lit pas. */
-const isDelegate = (conversation: { parent?: string }) => Boolean(conversation.parent);
-
-/**
- * Règle de délégation d’Alfred (AP-8, AP-43, AP-45, AP-82, AP-138) : il trie d’abord ; l’agent du domaine fait le travail,
- * même court ; sans agent, Alfred fait en direct ce qui tient en une ou deux commandes, un worker le reste, puis Alfred
- * propose un agent. C’est une consigne : le cœur ne refuse rien
- * et ne compte rien (2026-12-22). Chaque agent y est avec sa mission et ce que
- * ses skills savent faire (AP-85), sinon Alfred ne sait pas lequel couvre la demande. Builder a déjà sa ligne
- * (`alfredInstructions`).
- */
-function delegationLines(front: boolean): string {
-  // `knownAgents` : tant que la liste n’est pas lue, les agents intégrés comptent déjà.
-  const others = workingAgents(
-    knownAgents(rosterStore.useStore.getState().data),
-    isCreator(useShell.getState()),
-  ).filter((agent) => agent.id !== ALFRED_AGENT && agent.id !== BUILDER_AGENT);
-  const offer =
-    "Si le domaine peut revenir (mails, tickets…), propose avec son résultat l’agent qui s’en chargerait ; s’il dit oui : `alfred propose_agent`, tous réglages donnés, actif aussitôt.";
-  const worker = front
-    ? `un worker (sous-agent de ton harnais, en arrière-plan) : enquête, recherche, script, automatisation, agent à créer, réglage à étapes. Un par partie indépendante. Il ne parle pas à l’utilisateur (ni \`ask_user\`, ni \`say\`) : il te rend ses questions, tu les poses. Son résultat te revient. ${offer}`
-    : `lance un worker : un sous-agent de ton harnais, en arrière-plan, avec la mission complète ; un par partie indépendante. Il a tes accès ; son résultat te revient ici. ${offer}`;
-  const small =
-    "fais-la toi-même si elle est courte (quelques commandes, `alfred api` puis `alfred run`), sans la découper.";
-  const rest = front ? `Tout le reste va à ${worker}` : `${small} Sinon, ${worker}`;
-  const team = others.length
-    ? [
-        `Un de ces agents couvre la demande, même en partie : ${front ? "tout de suite, sans rien lire, " : ""}\`alfred send_to_agent --agent <id> "mission complète"\`, même si elle est courte.`,
-        ...others.map((agent) => {
-          const skills = agent.covers ?? agent.skills;
-          const can = skills.length ? ` Skills : ${skills.join(" ; ")}.` : "";
-          return `- ${agent.name} (\`${agent.id}\`) : ${agent.mission}${can}`;
-        }),
-        'Choisis par ce que l’agent sait faire (mission OU skills), pas par son nom. Ses skills couvrent la demande mais son nom ou sa mission sont trop étroits (« Mails », dont le skill lit aussi l’agenda) : `alfred widen_agent --id <id> --name "Outlook" --mission "…"`, puis confie-la-lui, et dis ce changement en une phrase ; `--undo` l’annule. Jamais un second agent pour les mêmes skills.',
-        `Un skill donné à un agent est à lui : ne lance ni ses commandes, ni ses scripts, et ne le confie pas à un sous-agent.${front ? "" : " « Lis mes 10 derniers mails » part à l’agent des mails, sans rien lire avant."}`,
-        front ? rest : `Aucun ne la couvre : ${rest}`,
-      ]
-    : [`Aucun agent de métier n’existe encore${front ? ". " : " : "}${rest}`];
-  return [
-    ...(front
-      ? [
-          "Trie d’abord, avant toute lecture ou commande : en direct ou confié. En direct si la réponse est connue ou tient en une ou deux commandes rapides (15 s) : répondre, montrer, réglage, souvenir, état d’une tâche, écoute, question. Après deux commandes, confie la suite avec tes trouvailles.",
-        ]
-      : []),
-    ...team,
-    // Leur mode d’emploi est dans l’aide de chaque outil : ce guide part à chaque session.
-    "Fiches : `alfred propose_agent`, `remove_agent`, `attach_module`.",
-    ...(front ? [] : ["Un travail long, répété ou à plusieurs étapes se confie toujours."]),
-    `La mission dit tout : besoin, noms, dates, choix. ${front ? "Confié : une phrase courte au plus, sans dire que c’est délégué, puis fin du tour, sans attendre (ni `task_status --wait`, ni le worker). Plusieurs demandes : missions en parallèle." : "Puis termine ton tour, sans dire que c’est délégué."} Le compte rendu revient ici (détail : \`alfred read_report <id>\`) : rends le résultat, un brouillon en entier. Suite ou correction : \`alfred relaunch_task\`. Un échec se dit avec sa raison, sans refaire.`,
-    "Ton carnet privé : `alfred notebook_read`.",
-  ].join("\n");
-}
-
-/** En-tête d’une conversation ; le statut du dernier tour y reste, pour la liste et la pastille du menu. */
-function withoutTurns(conversation: Conversation): ConversationHeader {
-  const { turns: _turns, ...header } = conversation;
-  return header;
-}
-
-function rememberSelected(id: string | null) {
-  try {
-    if (id) sessionStorage.setItem(SELECTED_KEY, id);
-    else sessionStorage.removeItem(SELECTED_KEY);
-  } catch {
-    // Stockage indisponible : la conversation ouverte n’est simplement pas retenue.
-  }
-}
-
-function rememberedSelected(): string | null {
-  try {
-    return sessionStorage.getItem(SELECTED_KEY);
-  } catch {
-    return null;
-  }
 }
 
 let backgroundStarted = false;
@@ -682,12 +479,6 @@ export const useAgents = create<AgentState>((set, get) => {
   const patchRuntime = (id: string, change: (runtime: ConversationRuntime) => ConversationRuntime) =>
     set((state) => ({ runtime: { ...state.runtime, [id]: change(state.runtime[id] ?? idleRuntime) } }));
 
-  /** Change la file d’une conversation ; elle est enregistrée avec la conversation, comme dans OneApp. */
-  const setQueue = (id: string, change: (queued: QueuedMessage[]) => QueuedMessage[]) => {
-    patchRuntime(id, (runtime) => ({ ...runtime, queued: change(runtime.queued) }));
-    if (get().loaded[id]) scheduleSave(id);
-  };
-
   const { save, scheduleSave } = createConversationSaving({
     current,
     queued: (id) => get().runtime[id]?.queued ?? [],
@@ -708,6 +499,16 @@ export const useAgents = create<AgentState>((set, get) => {
       set({ saveError: messages().agent.store.saveError(message(error)) });
     },
   });
+
+  const queue = createMessageQueue({
+    queued: (id) => get().runtime[id]?.queued ?? [],
+    patchRuntime,
+    changed: (id) => {
+      if (get().loaded[id]) scheduleSave(id);
+    },
+    deliver: (id, queuedId) => deliverNow(id, queuedId),
+  });
+  const { setQueue, inTurn, pump, poke } = queue;
 
   /**
    * Conversation affichée : ouverte sur la page Agent, ou dans le panneau d’agent visible de la page affichée. Comme
@@ -937,8 +738,7 @@ export const useAgents = create<AgentState>((set, get) => {
     heldEnds.delete(id);
     heldIdle.delete(id);
     // Après un arrêt ou une erreur, un message pas encore remis suit la règle de la file : visible, il attend.
-    if (status !== "done" && get().runtime[id]?.queued.some((item) => item.sending))
-      setQueue(id, (items) => items.map(({ id: queuedId, message: queued }) => ({ id: queuedId, message: queued })));
+    if (status !== "done" && get().runtime[id]?.queued.some((item) => item.sending)) setQueue(id, unsent);
     let question: string | undefined;
     // Le tour est fini dès que le harnais le dit. La photo de l’espace vient après et le complète : pendant ce temps,
     // un nouveau message commence son propre tour, au lieu de prendre celui-ci pour une réponse en cours.
@@ -1007,8 +807,8 @@ export const useAgents = create<AgentState>((set, get) => {
     // Un message déjà en train de partir (glissé dans la réponse) n’est pas renvoyé : il deviendra son propre tour.
     // Les mots de l’utilisateur pas encore remis passent avant la file : ils partent maintenant (`poke`), la file
     // reprend à la fin de leur tour.
-    const pendingNow = get().runtime[id]?.queued.some((item) => item.immediate);
-    const next = get().runtime[id]?.queued.find((item) => !item.sending);
+    const pendingNow = hasImmediate(get().runtime[id]?.queued);
+    const next = nextWaiting(get().runtime[id]?.queued);
     if (next && !pendingNow && status === "done" && (get().runtime[id]?.status ?? "idle") === "idle") {
       setQueue(id, (queued) => queued.filter((item) => item.id !== next.id));
       speak();
@@ -1127,60 +927,7 @@ export const useAgents = create<AgentState>((set, get) => {
     unstarted: (id) => failUnstarted(id),
   });
 
-  /**
-   * Ce que l’agent a fait sans l’utilisateur depuis son dernier message, et ce qu’Alfred a dit au nom des autres : il
-   * sait de quoi parle « Et le deuxième ? » (AP-48). Rien de neuf : rien n’est ajouté.
-   */
-  const newsFor = (conversation: Conversation): string => {
-    if (!conversation.thread) return "";
-    const agent = conversation.agent ?? ALFRED_AGENT;
-    const since = knownNews.get(conversation.id) ?? conversation.turns.at(-2)?.startedAt ?? conversation.createdAt;
-    knownNews.set(conversation.id, Date.now());
-    const told =
-      agent === ALFRED_AGENT
-        ? (tracesStore.useStore.getState().data ?? [])
-            // La question d’un passage d’automatisation est une nouvelle d’un autre agent (AP-159).
-            .filter(
-              (trace) =>
-                (trace.kind === "information"
-                  ? trace.to === ALFRED_AGENT
-                  : trace.kind === "asked" && Boolean(trace.conversation?.startsWith("agent:"))) && trace.at > since,
-            )
-            .slice(-5)
-            .map((trace) => `- ${trace.fromName} : ${trace.text.slice(0, 4000)}`)
-            .join("\n")
-        : "";
-    const news = [backgroundNews(get().headers, agent, since), told].filter(Boolean).join("\n");
-    return news
-      ? `\n\n<contexte titre="Fait en arrière-plan depuis le dernier message, déjà visible dans le fil">\n${news}\n</contexte>`
-      : "";
-  };
-
-  /** Ce qu’Alfred a fait pour l’agent depuis son dernier tour, sur accord de l’utilisateur (AP-111). Dit une seule fois. */
-  const doneFor = (conversation: Conversation): string => {
-    const untold = conversation.turns.filter((turn) => turn.untold);
-    if (!untold.length) return "";
-    patchConversation(conversation.id, (latest) => ({
-      ...latest,
-      turns: latest.turns.map((turn) => (turn.untold ? { ...turn, untold: undefined } : turn)),
-    }));
-    const lines = untold.map((turn) => `- ${turn.user.text}\n  ${lastAssistantText(turn)}`).join("\n");
-    return `\n\n<contexte titre="Action préparée par toi, déjà faite par Alfred : ne la refais pas">\n${lines}\n</contexte>`;
-  };
-
-  /** Conversation où Alfred parle à l’utilisateur : il y dirige et reste disponible (AP-45). */
-  /**
-   * Texte du message, avec la règle de délégation si la session ne l’a pas : une session reprise garde les consignes de
-   * son début (`keep_first_instructions`), et un agent créé depuis n’y est pas. Elle ne part qu’une fois par changement.
-   */
-  const withTeam = (id: string, userMessage: UserMessage): string => {
-    const conversation = current(id);
-    const team = delegationLines(true);
-    const text = `${outgoingText(userMessage)}${conversation ? doneFor(conversation) + newsFor(conversation) : ""}`;
-    if (!conversation || !delegates(conversation) || knownTeam.get(id) === team) return text;
-    knownTeam.set(id, team);
-    return `${text}\n\n<contexte titre="Consigne d’Alfred à jour : elle remplace la précédente">\n${team}\n</contexte>`;
-  };
+  const withTeam = createTurnText({ current, headers: () => get().headers, patchConversation });
 
   /** Une reprise refusée par le CLI : la session est remplacée par une neuve qui rejoue l’historique. */
   const restartFresh = async (id: string, refusal: string) => {
@@ -1345,35 +1092,6 @@ export const useAgents = create<AgentState>((set, get) => {
     );
   };
 
-  /** Un envoi à la fois par conversation : les messages partent dans l’ordre où l’utilisateur les a envoyés. */
-  const inTurn = (id: string, work: () => Promise<unknown>): Promise<void> => {
-    const previous = deliveries.get(id) ?? Promise.resolve();
-    const delivery = previous
-      .catch(() => undefined)
-      .then(work)
-      .then(() => undefined);
-    deliveries.set(id, delivery);
-    const forget = () => {
-      if (deliveries.get(id) === delivery) deliveries.delete(id);
-    };
-    void delivery.then(forget, forget);
-    return delivery;
-  };
-
-  /** Remet les mots qui attendent, du plus ancien au plus récent, tant que le harnais les prend. */
-  const pump = async (id: string) => {
-    for (;;) {
-      const item = get().runtime[id]?.queued.find((queued) => queued.immediate);
-      if (!item || !(await deliverNow(id, item.id))) return;
-    }
-  };
-
-  /** Une occasion de remettre un message qui attend : par événement, sans minuterie. */
-  const poke = (id: string) => {
-    if (!get().runtime[id]?.queued.some((item) => item.immediate)) return;
-    void inTurn(id, () => pump(id)).catch((error: unknown) => console.warn("Message non remis :", error));
-  };
-
   const onEvent = createHarnessEvents({
     poke,
     restartFresh,
@@ -1396,12 +1114,6 @@ export const useAgents = create<AgentState>((set, get) => {
     announce,
     isViewed,
   });
-
-  /** Place des mots de l’utilisateur dans la file : devant tout le reste, derrière les siens déjà en route. */
-  const ahead = (queued: QueuedMessage[], item: QueuedMessage) => {
-    const at = queued.filter((other) => other.immediate).length;
-    return [...queued.slice(0, at), item, ...queued.slice(at)];
-  };
 
   /**
    * Le harnais a le message : la réponse en cours continue sous lui. `ended` : elle s’est finie pendant l’envoi.
@@ -1428,39 +1140,7 @@ export const useAgents = create<AgentState>((set, get) => {
       ...(ack === "processing" || covered ? {} : { delivery: ack ?? "sending" }),
     };
     setQueue(id, (items) => items.filter((item) => item.id !== queued.id));
-    patchConversation(id, (latest) => {
-      // La photo de début passe au nouveau tour : la fin de la réponse dira tout ce qui a changé depuis.
-      const last = latest.turns.at(-1);
-      const carried =
-        last?.status === "running" ? { snapshot: last.snapshot, undoUnavailable: last.undoUnavailable } : {};
-      // La suite répond aussi à la demande dictée qu’elle prolonge : elle se dit (AP-38). Une demande de la pastille
-      // est dite par le cœur : la marque l’en ferait dire deux fois.
-      const user =
-        last?.status === "running" && last.user.spoken && !isSpokenRequest(turn.user)
-          ? { ...turn.user, spoken: true }
-          : turn.user;
-      return {
-        ...latest,
-        turns: [
-          ...latest.turns.map((item, index) => {
-            if (index !== latest.turns.length - 1) return item;
-            const items = answer.length ? item.items.slice(0, -1) : item.items;
-            return item.status === "running"
-              ? {
-                  ...item,
-                  items,
-                  status: "done" as const,
-                  endedAt: Math.max(item.startedAt, Date.now()),
-                  snapshot: undefined,
-                  undoUnavailable: undefined,
-                }
-              : { ...item, items };
-          }),
-          { ...turn, user, ...carried },
-        ],
-        updatedAt: Date.now(),
-      };
-    });
+    patchConversation(id, (latest) => ({ ...latest, turns: slideTurns(latest, turn, answer), updatedAt: Date.now() }));
     if (covered) {
       await finishTurn(id, "done");
       return;
@@ -1557,47 +1237,6 @@ export const useAgents = create<AgentState>((set, get) => {
     earlyDeliveries.delete(queuedId);
     await slideIn(id, queued, ack, ended);
     return true;
-  };
-
-  /**
-   * Consignes de la session : celles d’Alfred et la question bloquante. Elles ne portent que ce qui est stable : OpenCode
-   * redonne au modèle l’entrée entière dès qu’un mot y change, et l’agent en rejouerait les étapes. Ce qui est propre à
-   * un message part avec lui (`outgoingText`) ; l’historique rejoué part à côté (`history`).
-   */
-  const sessionInstructions = (conversation: Conversation, pageInstructions?: string, agentInstructions?: string) => {
-    const spaceDir = useShell.getState().snapshot?.path;
-    const agent = conversation.agent ?? ALFRED_AGENT;
-    // Builder a les consignes de construction ; Alfred les siennes ; un agent de l’espace, sa charte rendue par le cœur.
-    const base =
-      agent === ALFRED_AGENT || agent === BUILDER_AGENT
-        ? spaceDir
-          ? agent === BUILDER_AGENT
-            ? instructions(spaceDir, conversation.cwd)
-            : alfredInstructions(spaceDir, conversation.cwd, {
-                creator: isCreator(useShell.getState()),
-                delegate: isDelegate(conversation),
-                front: delegates(conversation),
-              })
-          : ""
-        : (agentInstructions ?? "");
-    return (
-      [
-        INSTRUCTIONS_SCOPE,
-        pageInstructions ?? base,
-        agent === BUILDER_AGENT
-          ? agentInstructions
-          : agent === ALFRED_AGENT
-            ? isDelegate(conversation)
-              ? ""
-              : delegationLines(delegates(conversation))
-            : pageInstructions && agentInstructions,
-        QUESTION_INSTRUCTIONS,
-        conversation.thread ? THREAD_INSTRUCTIONS : "",
-        conversation.provider === "codex" ? CODEX_FILE_TOOLS : "",
-      ]
-        .filter(Boolean)
-        .join("\n\n") || undefined
-    );
   };
 
   /** Inscrit un avis d’Alfred dans le tour `turnId`. */
@@ -1738,40 +1377,10 @@ export const useAgents = create<AgentState>((set, get) => {
         refused = message(error);
       }
     }
-    if (!session && conversation.thread) {
-      // Fil d’un agent (AP-15) : jamais toute l’ancienne conversation. La session en cours se rejoue (reprise refusée) ;
-      // une session neuve reçoit ses résumés, sa mémoire et les derniers messages.
-      const rotation = rotations.get(conversation.id);
-      rotations.delete(conversation.id);
-      const within = sessionTurns(conversation, currentTurnId);
-      const before = conversation.turns.some((turn) => turn.id !== currentTurnId);
-      let history: string;
-      if (!rotation && within.length) {
-        const replayed = replayedHistory(within, currentTurnId, MAX_INSTRUCTIONS_BYTES - utf8Length(sessionText ?? ""));
-        shortened = replayed.shortened;
-        history = replayed.text;
-      } else if (before) {
-        const request = conversation.turns.find((turn) => turn.id === currentTurnId)?.user.text ?? "";
-        const brief = await threadBrief(conversation.id, request);
-        if (generations.get(conversation.id) !== generation) throw new Error(messages().agent.store.sendStopped);
-        history = [
-          freshSessionText(rotation, lastExchange(conversation, currentTurnId), brief),
-          recentHistory(conversation.turns, currentTurnId),
-        ]
-          .filter(Boolean)
-          .join("\n\n");
-      } else history = "";
-      session = await open(undefined, history);
-    }
     if (!session) {
-      // L’historique prend la place que laissent les consignes : une longue conversation repart toujours.
-      const replayed = replayedHistory(
-        conversation.turns,
-        currentTurnId,
-        MAX_INSTRUCTIONS_BYTES - utf8Length(sessionText ?? ""),
-      );
-      shortened = replayed.shortened;
-      session = await open(undefined, replayed.text);
+      const resumed = await resumedHistory(conversation, currentTurnId, sessionText, generation);
+      shortened = resumed.shortened;
+      session = await open(undefined, resumed.history);
     }
     // Arrêtée ou remplacée pendant l’ouverture (« Arrêter », autre envoi) : ses événements seraient tous ignorés, et le
     // message suivant la reprendrait sans jamais recevoir de réponse. Elle est fermée.
@@ -1798,37 +1407,6 @@ export const useAgents = create<AgentState>((set, get) => {
     }
     if (shortened) addNotice(conversation.id, currentTurnId, t.historyShortenedTitle, t.historyShortened);
     return session;
-  };
-
-  /**
-   * Photo de départ d’un tour, prise par le cœur (`turn_photos.rs`, comme T3 Code) : la photo de fin du tour précédent
-   * de la conversation, sinon une photo neuve. Elle a 5 s ; au-delà, le message part et le tour dit qu’il ne pourra pas
-   * être annulé. Après un arrêt, elle attend que la photo de fin du tour arrêté soit demandée.
-   */
-  const startBaseline = async (
-    id: string,
-    turnId: string,
-    previous: string | undefined,
-  ): Promise<Pick<Turn, "snapshot" | "undoUnavailable">> => {
-    const t = messages().agent.store;
-    await closings.get(id);
-    try {
-      const result = await invoke<{
-        tree: string | null;
-        reason?: string;
-        slow?: "timeout" | "skipped";
-        waitedMs?: number;
-      }>("space.turnStart", { conversation: id, previous });
-      if (typeof result?.waitedMs === "number") recordMonitorEvent("agentSend", result.waitedMs, "previousTurn");
-      if (result?.tree) return { snapshot: { before: result.tree } };
-      if (result?.slow) {
-        photoless.add(turnId);
-        return { undoUnavailable: t.cannotUndoLater(result.slow === "skipped" ? t.photosSkipped : t.photoTooSlow) };
-      }
-      return { undoUnavailable: result?.reason };
-    } catch (error) {
-      return { undoUnavailable: t.cannotUndoLater(message(error)) };
-    }
   };
 
   /** Commence un tour : le message rejoint le fil et part dans la session de la conversation. */
@@ -1903,7 +1481,6 @@ export const useAgents = create<AgentState>((set, get) => {
     // la session de son tour.
     const rotation = retryOf ? null : sessionRotation(conversation, Date.now(), sessionHours());
     const previousTurn = conversation.turns.at(-1)?.id;
-    const first = conversation.turns.length === 0;
     const turn: Turn = {
       id: turnId,
       user: userMessage,
@@ -1914,24 +1491,7 @@ export const useAgents = create<AgentState>((set, get) => {
       ...(retryOf ? { retryOf } : {}),
     };
     itemTurns.set(id, new Map());
-    patchConversation(id, (latest) => {
-      // Un agent se nomme par son nom et son action (`agentLabel.ts`) : aucun titre tiré d’un message, ni d’un modèle.
-      const titled = first && !isAgentConversation(latest);
-      const title = titled && isNewConversationTitle(latest.title) ? conversationTitle(userMessage.text) : latest.title;
-      const siblings = get()
-        .headers.filter((header) => header.id !== id && header.started)
-        .map((header) => header.title);
-      return {
-        ...latest,
-        title,
-        // Un titre générique, tronqué ou en double est confié au modèle de nommage, comme dans OneApp.
-        ...(titled && !latest.forkedFrom && needsAutoTitle(title, siblings) ? { autoTitle: true } : {}),
-        turns: [...latest.turns, turn],
-        started: true,
-        updatedAt: Date.now(),
-        pendingQuestion: undefined,
-      };
-    });
+    patchConversation(id, (latest) => openedTurn(latest, turn, get().headers));
     if (rotation) rotate(id, conversation, turn.id, rotation);
     const live = sessions.get(id);
     const launching = live?.signature !== signature(current(id) ?? conversation);
@@ -1983,10 +1543,6 @@ export const useAgents = create<AgentState>((set, get) => {
     patchTurn(id, (turn) => ({ ...turn, notStarted: true }));
     void finishTurn(id, "error");
   };
-
-  /** Espace dont les conversations sont en mémoire ; `undefined` avant le premier chargement. */
-  let loadedSpace: string | null | undefined;
-  let loading: { space: string | null; promise: Promise<void> } | undefined;
 
   /** Tâches de fond, lancées au premier chargement : libération des CLI au repos, nommage, fermeture de la fenêtre. */
   const startBackground = () => {
@@ -2098,7 +1654,7 @@ export const useAgents = create<AgentState>((set, get) => {
    * seul coup. Un fil occupé attend le passage suivant ; un service lent ou en panne ne change rien à l’écran.
    */
   const tidyThreads = async () => {
-    const space = loadedSpace;
+    const space = spaceLoading.space();
     if (!get().ready || get().loadError) return;
     for (const id of [...movedTurns.keys()]) dropMoved(id);
     const threads = get().headers.filter((header) => header.thread && !header.archived);
@@ -2107,7 +1663,7 @@ export const useAgents = create<AgentState>((set, get) => {
     const answer = await invoke<{ moved?: ArchivedPart[] } | null>("conversations.tidy", {
       busy: threads.filter(isBusy).map(({ id }) => id),
     });
-    if (loadedSpace !== space) return;
+    if (spaceLoading.space() !== space) return;
     for (const { id, turns, archivedUntil, archives } of answer?.moved ?? []) {
       movedTurns.set(id, new Set([...(movedTurns.get(id) ?? []), ...turns]));
       const added = validateHeaders(archives);
@@ -2123,74 +1679,18 @@ export const useAgents = create<AgentState>((set, get) => {
     }
   };
 
-  /** Lit les conversations et les choix par défaut de l’espace `spacePath`, et les affiche. */
-  const loadSpace = async (spacePath: string | null) => {
-    let headers: ConversationHeader[];
-    let defaults: AgentDefaults | null;
-    let titling: TitlingModel | null;
-    try {
-      const [list, saved] = await Promise.all([
-        invoke<unknown>("conversations.list"),
-        invoke<Record<string, unknown> | null>("settings.getMany", { keys: ["agents.defaults", "agents.titling"] }),
-      ]);
-      // La file enregistrée revient à la session vivante à l’ouverture de la conversation, pas dans la liste.
-      headers = validateHeaders(list).map(
-        ({ queued: _queued, ...header }: ConversationHeader & { queued?: unknown }) => header,
-      );
-      defaults = (saved?.["agents.defaults"] as AgentDefaults | null | undefined) ?? null;
-      titling = (saved?.["agents.titling"] as TitlingModel | null | undefined) ?? null;
-    } catch {
-      if (loadedSpace === spacePath) set({ loadError: loadError() });
-      return;
-    }
-    // Un autre espace a été ouvert pendant la lecture : sa liste ne s’affiche pas par-dessus.
-    if (loadedSpace !== spacePath) return;
-    const showing = useShell.getState().view.kind === "agent" && !get().activeId;
-    let selected: string | undefined;
-    let adopted = false;
-    set((state) => {
-      // Une conversation déjà chargée garde son état vivant ; un tour resté « en cours » sur le disque est arrêté.
-      const known = new Set(headers.map((header) => header.id));
-      const unsaved = Object.values(state.loaded)
-        .filter((conversation) => !known.has(conversation.id))
-        .map(withoutTurns);
-      const merged = [
-        ...unsaved,
-        ...headers.map((header) => {
-          const live = state.loaded[header.id];
-          if (live) return withoutTurns(live);
-          return header.lastStatus === "running" ? { ...header, lastStatus: "cancelled" as const } : header;
-        }),
-      ];
-      // La conversation ouverte est retenue pour la session, sinon c’est la plus récente, comme dans OneApp.
-      if (showing) {
-        // Le fil de l’agent qui était affiché (AP-15, AP-17), Alfred par défaut : jamais une conversation de son
-        // historique (ancien échange, page, tâche), même retenue. Sans fil ni conversation à adopter, aucune n’est
-        // choisie ici : la page crée le fil d’Alfred (`ensureThread`).
-        const remembered = merged.find((header) => header.id === rememberedSelected() && !header.archived);
-        const shown = threadOf(merged, remembered?.agent ?? ALFRED_AGENT);
-        const { thread, adopt } = shown.thread || shown.adopt ? shown : threadOf(merged, ALFRED_AGENT);
-        adopted = !thread && !!adopt;
-        selected = thread?.id ?? adopt?.id;
-      }
-      return {
-        headers: merged,
-        defaults: { ...DEFAULTS, ...(defaults ?? {}) },
-        titling,
-        ready: true,
-        loadError: undefined,
-        ...(selected ? { activeId: selected } : {}),
-      };
-    });
-    startBackground();
-    // Suivis : une conversation qui attendait un événement de module est relancée quand il arrive ; à chaque espace
-    // ouvert, les suivis perdus avec leur session relancent aussi leur agent (AP-151).
-    if (!isSecondaryWindow()) void import("./watches").then(({ bindAgentWatches }) => bindAgentWatches());
-    if (selected) await get().open(selected);
-    // L’adoption n’écrit que dans la fenêtre principale : une fenêtre détachée ne marque pas le fil en même temps.
-    if (selected && adopted && !isSecondaryWindow() && get().loaded[selected] && !get().loaded[selected]?.thread)
-      get().update(selected, { thread: true });
-  };
+  const spaceLoading = createSpaceLoading({
+    get,
+    set,
+    leave: () => {
+      flushStream();
+      // Les CLI se ferment en arrière-plan : les conversations du nouvel espace ne les attendent pas.
+      void closeAllSessions();
+      movedTurns.clear();
+      nextTidy = 0;
+    },
+    loaded: () => startBackground(),
+  });
 
   engine = {
     flushStream,
@@ -2217,7 +1717,7 @@ export const useAgents = create<AgentState>((set, get) => {
       clearTimeout(streamTimer);
       streamTimer = undefined;
       silenceWatch.stop();
-      loading = undefined;
+      spaceLoading.forget();
     },
   };
 
@@ -2230,27 +1730,7 @@ export const useAgents = create<AgentState>((set, get) => {
     ready: false,
     follow: {},
 
-    async load() {
-      // Un autre espace ouvert : ses conversations remplacent celles de l’espace quitté, sans rien en garder.
-      const spacePath = useShell.getState().snapshot?.path ?? null;
-      if (loadedSpace !== undefined && loadedSpace !== spacePath) {
-        flushStream();
-        // Les CLI se ferment en arrière-plan : les conversations du nouvel espace ne les attendent pas.
-        void closeAllSessions();
-        rememberSelected(null);
-        movedTurns.clear();
-        nextTidy = 0;
-        set({ headers: [], loaded: {}, runtime: {}, activeId: null, follow: {}, ready: false });
-      }
-      loadedSpace = spacePath;
-      // Deux écrans qui chargent le même espace en même temps partagent la lecture.
-      if (loading?.space === spacePath) return loading.promise;
-      const promise = loadSpace(spacePath).finally(() => {
-        if (loading?.promise === promise) loading = undefined;
-      });
-      loading = { space: spacePath, promise };
-      return promise;
-    },
+    load: spaceLoading.load,
 
     retryLoad() {
       return get().load();
@@ -2296,49 +1776,7 @@ export const useAgents = create<AgentState>((set, get) => {
       await get().open(threadShowing(get().headers, id) ?? id);
     },
 
-    async ensureLoaded(id) {
-      if (current(id)) return;
-      let conversation: Conversation;
-      let works: { tasks?: readonly AgentTask[]; error?: string };
-      try {
-        const saved = await invoke<unknown>("conversations.get", { id });
-        if (saved === null || saved === undefined) return;
-        // Les travaux gardés accompagnent la lecture ; ils ne font pas partie de la conversation.
-        const { savedTasks, savedTasksError, ...data } = saved as Record<string, unknown>;
-        works = { tasks: savedTasks as AgentTask[] | undefined, error: savedTasksError as string | undefined };
-        conversation = validateConversation(data);
-      } catch (error) {
-        set({ loadError: error instanceof InvalidConversationError ? error.message : loadError() });
-        return;
-      }
-      if (current(id)) return;
-      // Un tour resté « en cours » vient d’une fermeture d’Alfred au milieu d’une réponse.
-      const turns = conversation.turns.map((turn) =>
-        turn.status === "running"
-          ? {
-              ...turn,
-              status: "cancelled" as const,
-              endedAt: turn.endedAt ?? Date.now(),
-              error: turn.error ?? messages().agent.store.interruptedAtClose,
-            }
-          : turn,
-      );
-      if (works.tasks?.length) restoreTasks(id, works.tasks);
-      if (works.error) tasksUnread(id, works.error);
-      const { queued, ...saved } = conversation;
-      const restored = { ...saved, turns, lastStatus: turns.at(-1)?.status };
-      set((state) => {
-        const runtime = state.runtime[id] ?? idleRuntime;
-        return {
-          loaded: { ...state.loaded, [id]: restored },
-          headers: state.headers.map((header) => (header.id === id ? withoutTurns(restored) : header)),
-          // La file d’avant la fermeture est rendue, comme dans OneApp ; elle attend l’utilisateur.
-          ...(queued?.length && !runtime.queued.length
-            ? { runtime: { ...state.runtime, [id]: { ...runtime, queued } } }
-            : {}),
-        };
-      });
-    },
+    ensureLoaded: createConversationLoading({ current, set, restoreTasks, tasksUnread }),
 
     create(options = {}) {
       const { defaults } = get();
@@ -2465,7 +1903,7 @@ export const useAgents = create<AgentState>((set, get) => {
       // Le relevé se recolle en bas pour montrer le message envoyé.
       set((state) => ({ follow: { ...state.follow, [id]: (state.follow[id] ?? 0) + 1 } }));
       // Les mots de l’utilisateur (`now`) partent tout de suite, jamais derrière la file, et ne coupent jamais un travail.
-      const pending = runtime.queued.some((item) => item.immediate);
+      const pending = hasImmediate(runtime.queued);
       if (!busy && !pending && (options?.now || !runtime.queued.length)) {
         await startTurn(id, prepared, messageId);
         return;
@@ -2491,7 +1929,7 @@ export const useAgents = create<AgentState>((set, get) => {
       if (pending) return;
       // Comme OneApp, une file restée en attente (après une erreur ou un arrêt) part dans l’ordre : le message le plus
       // ancien d’abord, celui-ci à son tour.
-      const next = get().runtime[id]?.queued.find((item) => !item.sending);
+      const next = nextWaiting(get().runtime[id]?.queued);
       if (!next) return;
       setQueue(id, (queued) => queued.filter((item) => item.id !== next.id));
       await startTurn(id, next.message, next.id);
@@ -2586,48 +2024,11 @@ export const useAgents = create<AgentState>((set, get) => {
       return { id: created.id, ...(from === "user" ? { draft: structuredClone(source.turns[index].user) } : {}) };
     },
 
-    reorderQueued(id, queuedIds) {
-      const queue = get().runtime[id]?.queued ?? [];
-      const byId = new Map(queue.map((item) => [item.id, item]));
-      const ordered = queuedIds.flatMap((queuedId) => byId.get(queuedId) ?? []);
-      if (ordered.length !== queue.length || new Set(ordered).size !== queue.length) return;
-      setQueue(id, () => ordered);
-    },
-
-    moveQueued(id, queuedId, offset) {
-      const queue = [...(get().runtime[id]?.queued ?? [])];
-      const index = queue.findIndex((item) => item.id === queuedId);
-      if (index < 0 || index + offset < 0 || index + offset >= queue.length) return;
-      [queue[index], queue[index + offset]] = [queue[index + offset], queue[index]];
-      setQueue(id, () => queue);
-    },
-
-    sendQueuedNow(id, queuedId, options) {
-      // Une précision qui garde la réponse essaie une fois ; sinon elle reste un message ordinaire de la file.
-      if (options?.keepReply) return inTurn(id, () => deliverNow(id, queuedId));
-      setQueue(id, (queued) => {
-        const found = queued.find((item) => item.id === queuedId);
-        if (!found || found.immediate) return queued;
-        const rest = queued.filter((item) => item !== found);
-        return ahead(rest, { ...found, sending: true, immediate: true });
-      });
-      return inTurn(id, () => pump(id));
-    },
-
-    editQueued(id, queuedId, text) {
-      if (!text.trim()) throw new Error(messages().agent.store.typeMessage);
-      setQueue(id, (queued) =>
-        queued.map((item) =>
-          item.id === queuedId && !item.sending ? { ...item, message: { ...item.message, text } } : item,
-        ),
-      );
-    },
-
-    unqueue(id, queuedId) {
-      const found = get().runtime[id]?.queued.find((item) => item.id === queuedId);
-      if (found) setQueue(id, (queued) => queued.filter((item) => item.id !== queuedId));
-      return found?.message;
-    },
+    reorderQueued: queue.reorderQueued,
+    moveQueued: queue.moveQueued,
+    sendQueuedNow: queue.sendQueuedNow,
+    editQueued: queue.editQueued,
+    unqueue: queue.unqueue,
 
     async cancel(id, options) {
       // Le tour est arrêté tout de suite à l’écran, sans attendre la confirmation du CLI.
@@ -2837,54 +2238,6 @@ function timeStep<T>(step: SendStep, work: Promise<T>): Promise<T> {
   const done = () => recordMonitorEvent("agentSend", performance.now() - began, step);
   work.then(done, done);
   return work;
-}
-
-/**
- * Fin d’un tour : sa photo de fin (le cœur la garde pour le départ du tour suivant), puis les fichiers changés depuis
- * la photo de début, calculés après coup. Un message parti sans attendre cette photo (`late`) a pu y écrire : le tour
- * ne peut plus être annulé.
- */
-async function endSnapshot(
-  conversation: string,
-  turn: string,
-  before: string | undefined,
-  stopping: Promise<void> | undefined,
-): Promise<Partial<Turn>> {
-  const t = messages().agent.store;
-  const cannot = (reason: string) => ({ snapshot: undefined, undoUnavailable: t.cannotUndo(reason) });
-  let after: string;
-  try {
-    await stopping;
-    const result = await invoke<{ tree: string | null; reason?: string; late?: boolean }>("space.turnEnd", {
-      conversation,
-      turn,
-    });
-    if (!before) return {};
-    if (!result?.tree) return cannot(result?.reason ?? "");
-    if (result.late) return cannot(t.photoTooSlow);
-    after = result.tree;
-  } catch (error) {
-    return before ? cannot(message(error)) : {};
-  }
-  try {
-    const result = await invoke<{ files: string[]; lines: (FileLines | null)[] }>("space.turnChanges", {
-      before,
-      after,
-    });
-    if (!result.files.length) return { snapshot: undefined };
-    return {
-      snapshot: { before, after },
-      changedFiles: result.files,
-      changedLines: Object.fromEntries(
-        result.files.flatMap((file, index) => {
-          const lines = result.lines[index];
-          return lines ? [[file, lines]] : [];
-        }),
-      ),
-    };
-  } catch (error) {
-    return cannot(message(error));
-  }
 }
 
 /** Réglages rendus par `agentModules.bind`. */
