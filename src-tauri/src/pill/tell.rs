@@ -21,8 +21,7 @@ use super::subject::Reminder;
 use crate::state::AppState;
 use crate::voice::reply;
 
-/// Destination d’un compte rendu dans la pastille : le fil d’un agent, pas une conversation.
-pub const AGENT_TARGET: &str = "agent:";
+pub use super::api::{failure_answer, told_answer as answer, AGENT_TARGET, HOW_TO_TELL, WHICH};
 /// Destination d’un compte rendu : une page d’Alfred.
 pub const PAGE_TARGET: &str = "page:";
 /// Destination d’une nouvelle : une réunion, en grand dans la pastille.
@@ -341,28 +340,6 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
         speak();
     }
     Some(id)
-}
-
-/// Laquelle prendre, partout où un agent apprend à parler à l’utilisateur : l’aide de `notify` et de `ask_user`, les
-/// chartes, un passage, la pastille.
-pub const WHICH: &str = "Annoncer un fait : `alfred notify \"<titre>\"`, une carte courte. Montrer un contenu (mail, ticket, document, image), ou répondre à « montre », « affiche », « ouvre », « lis-moi » : `alfred ask_user \"<titre>\" --show \"<le texte entier en Markdown, ou le chemin d’un fichier>\"`. S’il vient de demander à le voir, Alfred l’ouvre en grand tout de suite et la réponse dit `opened: true` ; sinon il l’annonce, et il l’ouvre quand il veut. Ne dis qu’il est ouvert que si `opened` est vrai. Une question s’affiche aussitôt devant lui : elle a toujours ses choix, ou finit par « ? ». Pas de question de politesse (« Autre chose ? », « Ça vous va ? ») : une réponse dont la dernière phrase finit par « ? » devient une question à laquelle il doit répondre. Il veut l’entendre (« raconte », « à voix haute ») : ajoute `--say \"<tes mots>\"`, ou, pour une phrase, marque-la `<say aloud>…</say>` dans ta réponse écrite.";
-
-/// Consigne d’un passage sans l’utilisateur : comment lui faire dire un retour.
-pub const HOW_TO_TELL: &str = "Si l’utilisateur doit savoir quelque chose (un résultat demandé, une décision à prendre, un problème), appelle une seule fois, à la fin, `alfred notify \"<titre court>\" --body \"<l’essentiel>\"` : Alfred le lui montre, sans voix. Ajoute `--say \"<une phrase>\"` seulement s’il a demandé à cette automatisation de lui parler. Il doit lire un contenu (mail, ticket, document, long rapport) : ajoute `--show \"<le texte entier en Markdown>\"`, ou `--show rapport.md`, « Ouvrir » le montre en grand. Rien à attendre : le passage finit normalement. Une action à valider (envoyer la réponse que tu as préparée) : à la place, `alfred ask_user` avec l’élément à montrer (`show` : destinataire, texte entier, `action` « Envoyer »), puis termine ton tour ; tu recevras la réponse dans ton fil. Rien de neuf : n’appelle ni l’un ni l’autre. Tu n’as pas pu faire ton travail (connexion refusée, script introuvable, accès manquant) : n’écris pas de compte rendu, appelle `alfred notify \"<la cause en une phrase>\" --failed`, puis termine ton tour : Alfred le montre comme une erreur, une seule fois tant que ça dure.";
-
-/// Ce que `notify --failed` rend à un agent de fond.
-pub fn failure_answer() -> serde_json::Value {
-    json!({ "shown": true, "failed": true, "next": "Le passage est noté en échec avec cette cause. Termine ton tour, sans rien ajouter." })
-}
-
-/// Ce que `notify` rend à un agent de fond.
-pub fn answer(content: bool) -> serde_json::Value {
-    let next = if content {
-        "Alfred le montre à l’utilisateur ; « Ouvrir » lui montre le contenu en grand. Rien à attendre, ne le répète pas."
-    } else {
-        "Alfred le montre à l’utilisateur. Ne le répète pas."
-    };
-    json!({ "shown": true, "told": true, "next": next })
 }
 
 #[cfg(test)]

@@ -28,8 +28,7 @@ use crate::state::AppState;
 pub const EVENT: &str = "pill:activities";
 /// Demande à la coquille : prévenir le cœur à la fin du tour de cette conversation (`pill.activities.turnEnded`).
 pub const TURN_WATCH_EVENT: &str = "pill:turnWatch";
-/// Demande à la coquille : arrêter le tour de cette conversation, et dire s’il tournait.
-pub const STOP_REQUEST: &str = "pill:stop";
+pub use super::api::{Stage, Task, STOP_REQUEST};
 /// Attente de la coquille pour « Arrêter ».
 const STOP_WAIT: Duration = Duration::from_secs(10);
 
@@ -166,25 +165,6 @@ pub struct Busy {
     pub tasks: Vec<Task>,
 }
 
-/// Une tâche en cours : une conversation qui travaille, vue par l’utilisateur comme une tâche de son agent.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Task {
-    pub conversation: String,
-    /// L’action, montrée à la suite du nom de l’agent (AP-121) : mission, automatisation, sinon l’activité qu’il déclare.
-    /// Vide : il travaille, sans plus.
-    pub title: String,
-    /// La demande de l’utilisateur, jamais montrée : Alfred la lit pour dire ce que fait un agent.
-    #[serde(skip)]
-    pub asked: String,
-    /// L’étape en cours.
-    pub step: String,
-    /// Toutes les étapes de son plan : la carte de l’agent les montre (AP-130).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub plan: Vec<Stage>,
-    pub started_at: i64,
-}
-
 /// Travail d’un agent, dit par la coquille.
 #[derive(Debug)]
 pub struct Work {
@@ -247,13 +227,6 @@ pub struct PlanStep {
     /// Le plan entier.
     #[serde(default)]
     pub plan: Vec<Stage>,
-}
-
-/// Une étape du plan d’un agent. `status` : `completed`, `inProgress` ou `pending`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Stage {
-    pub text: String,
-    pub status: String,
 }
 
 impl PlanStep {

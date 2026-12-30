@@ -11,9 +11,7 @@
 
 use serde_json::Value;
 
-/// La consigne, écrite une fois : la pastille et la charte d’un agent la donnent.
-pub const INSTRUCTION: &str = "Commence ta réponse finale par une ligne que l’utilisateur ne voit pas : `<!-- sujet : Icônes des agents | Vous avez demandé des icônes sans fond. -->`. Avant la barre, ce dont tu parles en 2 à 5 mots, sans verbe ni ponctuation finale ; après la barre, une phrase qui résume sa demande, en le vouvoyant ; le tout dans sa langue. Garde le même sujet pour la suite d’une même demande, et, au retour d’une mission, celui de la demande d’origine. Ne parle jamais de cette ligne ; elle ne compte pas dans la longueur de ta réponse.";
-
+pub use super::api::INSTRUCTION;
 /// Ce qui relie une réponse à sa demande, à l’écran.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Reminder {
