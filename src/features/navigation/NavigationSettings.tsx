@@ -9,7 +9,6 @@ import { Button, EmptyState, IconButton, InlineEdit, type SettingsSection, Sorta
 import { useT } from "../../i18n";
 import type { ModuleSummary, ResolvedPage, ResolvedSection, Snapshot } from "../../lib/types";
 import { isImageIcon, SectionIcon } from "../../shell/icons";
-import { applyLayoutChange, IconDialog } from "../../shell/navigationEditing";
 import {
   findSection,
   isModuleHidden,
@@ -25,9 +24,9 @@ import {
   setSectionIcon,
 } from "../../shell/navigationLayout";
 import { useShell } from "../../shell/store";
-import { moduleHue } from "../modules/moduleTile";
-import { openModules } from "../modules/page/open";
-import { openSettings } from "../settings/open";
+import { moduleHue, openModules } from "../modules/api";
+import { openSettings } from "../settings/api";
+import { applyLayoutChange, IconDialog } from "./navigationEditing";
 
 /** Un nom vidé rend celui du module ; au-delà, il ne tient plus dans le menu. */
 const NAME_MAX = 120;

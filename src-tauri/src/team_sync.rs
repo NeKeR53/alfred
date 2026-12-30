@@ -27,12 +27,12 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::error::{arg, AppError, AppResult};
-use crate::marketplace::{
-    clone_into, commit_clone, explain_remote, fetch_and_align, remote_advanced, remote_branch, remote_git, remove_tree,
-};
-use crate::space::{valid_id, ModuleManifest, Space};
+use crate::atomic::remove_tree;
+use crate::git_network::{clone_into, commit_clone, explain_remote, fetch_and_align, remote_advanced, remote_branch, remote_git};
+use crate::space::types::{valid_id, Space};
+use crate::space::api::ModuleManifest;
 use crate::state::AppState;
-use crate::{app_db, git, space_db};
+use crate::{app_db, git};
 
 const SETTING: &str = "teamSync";
 /// Synchronisation automatique, tant qu’Alfred est ouvert.
@@ -155,8 +155,8 @@ pub fn problems(space: &Space, manifest: &ModuleManifest) -> Vec<String> {
     if manifest.sync.tables.is_empty() {
         return Vec::new();
     }
-    let Ok(db) = space_db::open(space) else { return Vec::new() };
-    let prefix = space_db::table_prefix(&manifest.id);
+    let Ok(db) = space.open_database() else { return Vec::new() };
+    let prefix = crate::space::types::table_prefix(&manifest.id);
     let mut found = Vec::new();
     for table in &manifest.sync.tables {
         if !table.starts_with(&prefix) {
@@ -299,7 +299,7 @@ fn settle_sent(space: &Space, module: &str, pending: &[(String, String, Option<S
     if pending.is_empty() {
         return Ok(());
     }
-    let mut db = space_db::open(space)?;
+    let mut db = space.open_database()?;
     let transaction = db.transaction()?;
     for (table, id, hash) in pending {
         settle(&transaction, module, table, id, hash.as_deref())?;
@@ -314,9 +314,9 @@ fn merge(space: &Space, manifest: &ModuleManifest, clone: &Path) -> AppResult<Ou
     // Une fusion à la fois : deux modules partagent la base de l’espace (le réseau, lui, se fait en parallèle).
     static MERGE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _turn = MERGE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let mut db = space_db::open(space)?;
+    let mut db = space.open_database()?;
     ensure_state_table(&db)?;
-    space_db::set_actor(&db, "partage")?;
+    crate::space::types::set_actor(&db, "partage")?;
     let transaction = db.transaction()?;
     let mut outcome = Outcome::default();
     for table in &manifest.sync.tables {
@@ -572,7 +572,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 }
                 let lock = running(&clone_dir(&state, &space, &module));
                 let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                crate::marketplace::remove_tree_or_log(&clone_dir(&state, &space, &module));
+                crate::atomic::remove_tree_or_log(&clone_dir(&state, &space, &module));
                 // La première synchronisation dit tout de suite si l’adresse et les accès sont bons.
                 let first = sync_module(&state, &space, &module);
                 let mut current = status(&state, &space, &module)?;
@@ -588,9 +588,9 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     all.remove(&link_key(&space, &module));
                     save_links(&state, &all)?;
                 }
-                crate::marketplace::remove_tree_or_log(&clone_dir(&state, &space, &module));
+                crate::atomic::remove_tree_or_log(&clone_dir(&state, &space, &module));
                 // Sans dépôt, l’état de référence n’a plus de sens : il repartira de zéro au prochain lien.
-                if let Ok(db) = space_db::open(&space) {
+                if let Ok(db) = space.open_database() {
                     let _ = ensure_state_table(&db);
                     let _ = db.execute("DELETE FROM _alfred_sync_rows WHERE module = ?1", [&module]);
                 }
@@ -614,6 +614,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::space_db;
     use crate::clients::testing::{invoke, test_state};
     use crate::space::SyncDecl;
 

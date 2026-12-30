@@ -8,11 +8,12 @@
  * l’événement `updatePolicy:changed` ou à l’ouverture d’un autre espace ; la dernière valeur reste affichée. Un changement s’affiche tout de suite et
  * revient en arrière, avec un message, si le cœur refuse.
  */
+
 import { create } from "zustand";
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke, onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
+import { core, coreEvents } from "./core";
 
 export type UpdatePolicy = "blocked" | "manual" | "auto";
 
@@ -47,7 +48,7 @@ export const usePolicies = create<PolicyState>((set, get) => ({
   load: async () => {
     const mine = ++request;
     try {
-      const policies = await invoke<UpdatePolicies>("updatePolicy.get");
+      const policies = await core.updatePolicyGet<UpdatePolicies>();
       if (mine === request) set({ policies, failure: undefined });
     } catch (error) {
       if (mine === request) set({ failure: errorMessage(error) });
@@ -58,7 +59,7 @@ export const usePolicies = create<PolicyState>((set, get) => ({
     if (before) set({ policies: withPolicy(before, target, policy) });
     const mine = ++request;
     try {
-      const policies = await invoke<UpdatePolicies>("updatePolicy.set", { ...target, policy });
+      const policies = await core.updatePolicySet<UpdatePolicies>({ ...target, policy });
       if (mine === request) set({ policies, failure: undefined });
       return true;
     } catch (error) {
@@ -111,7 +112,7 @@ export function startPolicies(): () => void {
   users += 1;
   if (users === 1) {
     const reload = () => void usePolicies.getState().load();
-    const unlisten = [onNativeEvent("updatePolicy:changed", reload), onNativeEvent("space:switched", reload)];
+    const unlisten = [coreEvents.updatePolicyChanged(reload), coreEvents.spaceSwitched(reload)];
     reload();
     stop = () => {
       for (const off of unlisten) off();

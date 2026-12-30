@@ -3,7 +3,7 @@
  * ou illisible ne montre rien : son nom reste.
  */
 import { useEffect, useState } from "react";
-import { readPicture } from "./api";
+import { readPicture } from "./core";
 
 /** Une image lue, ou `""` si elle ne se lit pas : elle n’est pas redemandée. */
 type Pictures = Readonly<Record<string, string>>;

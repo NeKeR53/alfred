@@ -6,13 +6,12 @@
 import { vi } from "vitest";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { AutomationItem } from "../automations/api";
-import type { JobItem } from "../jobs/store";
-import type { JournalEntry } from "../journal/lines";
-import type { RecentRuns } from "../journal/store";
+import type { JobItem } from "../jobs/api";
+import type { JournalEntry, RecentRuns } from "../journal/api";
 import type { ScheduleItem } from "../schedules/api";
 import type { KeptScript } from "../scripts/api";
-import type { Freshness, Refresher } from "../states/model";
-import type { SyncStatus } from "../teamSync/store";
+import type { Freshness, Refresher } from "../states/api";
+import type { SyncStatus } from "../teamSync/api";
 import type { WebhookItem } from "../webhooks/api";
 
 export interface FakeCore {

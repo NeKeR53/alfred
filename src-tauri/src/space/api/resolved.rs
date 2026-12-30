@@ -286,13 +286,14 @@ pub struct PlacedPage {
     pub module_dir: String,
 }
 
-/// Page de l’espace par sa référence : onglet, panneau de droite ou page des Réglages.
-pub fn find_page<'a>(snapshot: &'a Snapshot, reference: &str) -> Option<&'a ResolvedPage> {
-    snapshot
-        .sections
-        .iter()
-        .flat_map(|section| section.pages.iter())
-        .flat_map(|page| std::iter::once(page).chain(page.panel.as_deref()))
-        .chain(snapshot.settings_pages.iter())
-        .find(|page| page.reference == reference)
+impl Snapshot {
+    /// La page de cette référence, dans une section, un panneau ou les réglages.
+    pub fn find_page(&self, reference: &str) -> Option<&ResolvedPage> {
+        self.sections
+            .iter()
+            .flat_map(|section| section.pages.iter())
+            .flat_map(|page| std::iter::once(page).chain(page.panel.as_deref()))
+            .chain(self.settings_pages.iter())
+            .find(|page| page.reference == reference)
+    }
 }

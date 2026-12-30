@@ -3,6 +3,7 @@
  * exporte, duplique ou supprime ; le pied enregistre. Un thème n’est enregistré que si ses contrastes passent
  * (`isThemeSavable`) et si son nom n’est pas celui d’un thème prêt. L’aperçu ne touche jamais au reste de l’app.
  */
+
 import { Copy, Download, FolderOpen, Trash2, Upload } from "lucide-react";
 import { useState } from "react";
 import {
@@ -20,11 +21,11 @@ import {
 } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
 import { useAppearanceStore } from "../../shell/appearance";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { exportTheme, importTheme, themeCopy } from "./AppearanceSettings";
+import { core } from "./core";
 
 const icon = (Icon: typeof Copy) => <Icon size={16} aria-hidden="true" />;
 
@@ -109,9 +110,11 @@ export function ThemeEditorModal({
       icon: icon(FolderOpen),
       isHidden: !folder,
       onPress: async () => {
-        await invoke("files.reveal", { path: folder }).catch((failure: unknown) =>
-          notify({ title: t.appearance.folderNotShown, description: errorMessage(failure), tone: "error" }),
-        );
+        await core
+          .filesReveal({ path: folder })
+          .catch((failure: unknown) =>
+            notify({ title: t.appearance.folderNotShown, description: errorMessage(failure), tone: "error" }),
+          );
       },
     },
     {

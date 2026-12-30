@@ -10,9 +10,8 @@ import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { setComposerDraft } from "../agent/drafts";
-import { ensureThread, openThread } from "../agent/threadActions";
-import { knownAgents, rosterStore } from "../roster/store";
+import { ensureThread, openThread, setComposerDraft } from "../agent/api";
+import { knownAgents, rosterStore } from "../roster/api";
 import { jobsOf } from "./jobs";
 import { refreshAll, useTracked } from "./useTracked";
 

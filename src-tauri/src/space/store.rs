@@ -1,6 +1,7 @@
 //! Lire et écrire les manifestes de l’espace.
 
 use super::*;
+use crate::space::api::plugs::{ORIGINS, SKILLS};
 pub use crate::space::api::write_json;
 
 /// Manifestes déjà lus, relus dès que leur fichier change.
@@ -20,7 +21,7 @@ impl From<std::io::Error> for Unread {
 /// Un fichier de l’espace a changé, ou un autre espace s’ouvre : tout se relit.
 pub fn forget_manifests() {
     MANIFESTS.forget();
-    crate::module_lock::forget();
+    ORIGINS.get().forget();
 }
 
 impl Space {
@@ -36,7 +37,7 @@ impl Space {
             .module(module)
             .ok()
             .filter(|manifest| manifest.skill.is_some())
-            .and_then(|manifest| crate::skill_modules::function_file(&manifest, &function.id))
+            .and_then(|manifest| manifest.skill_link.as_ref()?.function_file(&function.id))
         {
             return file;
         }
@@ -111,17 +112,17 @@ impl Space {
         if manifest.origin.is_some() || !manifest.published.is_empty() {
             // Ancien format : l’origine et les publications passent dans `alfred.lock.json`. L’ouverture de l’espace
             // l’a d’ordinaire déjà fait, avec le contenu du marketplace pour référence (`marketplace::migrate_space`).
-            if let Err(error) = crate::module_lock::migrate_module(&self.root, id, &|_, _| None) {
+            if let Err(error) = ORIGINS.get().migrate_module(&self.root, id, &|_, _| None) {
                 log::warn!("module « {id} » : origin et published non migrés ({})", error.message);
             }
         }
-        if let Some(entry) = crate::module_lock::entry(&self.root, id) {
+        if let Some(entry) = ORIGINS.get().entry(&self.root, id) {
             manifest.origin = entry.origin.or(manifest.origin);
             if !entry.published.is_empty() {
                 manifest.published = entry.published;
             }
         }
-        crate::skill_modules::merge(&self.root, &mut manifest);
+        SKILLS.get().merge(&self.root, &mut manifest);
         Ok(manifest)
     }
 
@@ -132,9 +133,9 @@ impl Space {
         let dir = self.module_dir(&manifest.id);
         fs::create_dir_all(dir.join("pages"))?;
         // Ce qu’un skill ajoute en mémoire ne s’écrit pas : il reste dans `alfred.skill.json`.
-        write_json(&dir.join(MODULE_FILE), crate::skill_modules::stripped(manifest).as_ref())?;
+        write_json(&dir.join(MODULE_FILE), manifest.as_written().as_ref())?;
         if manifest.origin.is_some() || !manifest.published.is_empty() {
-            crate::module_lock::record(&self.root, &manifest.id, manifest.origin.as_ref(), &manifest.published)?;
+            ORIGINS.get().record(&self.root, &manifest.id, manifest.origin.as_ref(), &manifest.published)?;
         }
         Ok(())
     }

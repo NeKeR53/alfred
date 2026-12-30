@@ -22,10 +22,9 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use serde_json::{json, Value};
 
-use crate::ai_providers::{self, Capability, ChatMessage, ChatOptions, Provider, RemoteProvider};
+use crate::ai::api::{short_revision, unsupported, Capability, ChatMessage, ChatOptions, Engines, Inference, Installed, LocalModels, ModelSpec, Provider, RemoteProvider};
 use crate::compute_worker::{Failure, Worker};
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::model_files::{short_revision, unsupported, Installed, ModelSpec};
 use crate::state::AppState;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -187,15 +186,15 @@ fn local_backend(state: &AppState) -> Option<VisionBackend> {
 /// d’un fil asynchrone : la clé est lue au trousseau.
 pub fn backend_blocking(state: &AppState, module: Option<&str>) -> AppResult<Option<VisionBackend>> {
     let provider = match module {
-        Some(module) => Some(ai_providers::resolve_for_module_blocking(state, module, Capability::Vision)?),
-        None => Some(ai_providers::resolve_blocking(state, Capability::Vision)?),
+        Some(module) => Some(state.port::<dyn Engines>().resolve_for_module_blocking(state, module, Capability::Vision)?),
+        None => Some(state.port::<dyn Engines>().resolve_blocking(state, Capability::Vision)?),
     };
     if let Some(remote) = provider.as_ref().and_then(Provider::remote) {
         return Ok(Some(VisionBackend::Remote(remote.clone())));
     }
     match (local_backend(state), module) {
         (Some(local), _) => Ok(Some(local)),
-        (None, Some(module)) => Err(ai_providers::setup_needed(module, Capability::Vision)),
+        (None, Some(module)) => Err(crate::ai::api::setup_needed(module, Capability::Vision)),
         (None, None) => Ok(None),
     }
 }
@@ -470,7 +469,7 @@ fn ask_with(state: &AppState, backend: &VisionBackend, bytes: &[u8], system: &st
         VisionBackend::Remote(remote) => {
             let messages = remote_messages(bytes, system, question)?;
             let options = ChatOptions { max_tokens: Some(MAX_ANSWER_TOKENS as u32), ..ChatOptions::default() };
-            ai_providers::block_on(ai_providers::chat(remote, &messages, options))?.trim().to_string()
+            state.port::<dyn Inference>().chat_blocking(remote, &messages, options)?.trim().to_string()
         }
     };
     Ok(Reply { text, model: backend.label(), seconds: (start.elapsed().as_secs_f64() * 100.0).round() / 100.0 })
@@ -645,14 +644,16 @@ pub fn download(state: Arc<AppState>, level: &'static Level) -> AppResult<()> {
         let notifier = state.clone();
         let notified = std::sync::atomic::AtomicU64::new(0);
         let id = level.id;
-        let result = crate::model_files::fetch(&level.spec, &state, level.bytes, model_error, move |received, total| {
+        let models = state.port::<dyn LocalModels>();
+        let failed = |message: String| model_error(message);
+        let progress = Box::new(move |received: u64, total: u64| {
             lock().downloading = Some((id, received, total.max(received)));
             if received >= notified.load(std::sync::atomic::Ordering::Relaxed) + 32 * 1024 * 1024 {
                 notified.store(received, std::sync::atomic::Ordering::Relaxed);
                 notifier.emit("vision:changed", Value::Null);
             }
-        })
-        .await;
+        });
+        let result = models.fetch(&level.spec, &state, level.bytes, &failed, progress).await;
         {
             let mut current = lock();
             current.downloading = None;
@@ -689,7 +690,7 @@ fn remove(state: &AppState, level: &'static Level) -> AppResult<()> {
             current.damaged = None;
         }
     }
-    level.spec.remove_from_cache(&crate::model_files::hub_cache()).map_err(model_error)?;
+    level.spec.remove_from_cache(&crate::ai::api::hub_cache()).map_err(model_error)?;
     let next = LEVELS.iter().find(|other| installed_level(other, &state.data_dir, None).is_some());
     set_choice(state, next.map_or(Value::Null, |other| json!(other.id)))?;
     state.emit("vision:changed", Value::Null);
@@ -706,18 +707,32 @@ fn image_bytes(args: &Value) -> AppResult<Vec<u8>> {
 }
 
 /// Pour un module : un fichier du module, par son identifiant.
-fn module_image(state: &AppState, args: &Value) -> AppResult<(String, crate::module_files::FileInfo, Vec<u8>)> {
-    let subject: crate::permissions::Subject = arg(args, "subject")?;
-    let space = state.space()?;
-    let (info, bytes) = crate::module_files::read(&space, &subject.module, &arg::<String>(args, "id")?)?;
-    if !info.mime.starts_with("image/") {
-        return Err(AppError::new(format!("La compréhension des images lit une image, pas un fichier « {} ».", info.mime)));
-    }
-    Ok((subject.module, info, bytes))
-}
-
 /// Travail sur l’image, fait hors du fil asynchrone.
 type Work = Box<dyn FnOnce(&AppState) -> AppResult<Value> + Send>;
+
+/// La description d’un fichier image d’un module, par le moteur réglé pour lui. Bloquant.
+pub(crate) fn describe_for_module(state: &AppState, module: &str, bytes: &[u8], sha256: &str) -> AppResult<Value> {
+    let (reply, cached) = describe_blocking(state, Some(module), bytes, Some(sha256))?;
+    Ok(reply_json(&reply, Some(cached)))
+}
+
+pub(crate) fn ask_for_module(state: &AppState, module: &str, bytes: &[u8], question: &str) -> AppResult<Value> {
+    Ok(reply_json(&ask_blocking(state, Some(module), bytes, question)?, None))
+}
+
+/// Le moteur de vision d’un module : prêt, où, lequel. Un réglage à faire n’est pas une erreur.
+pub(crate) fn status_for_module(state: &AppState, module: &str) -> AppResult<Value> {
+    Ok(match backend_blocking(state, Some(module)) {
+        Ok(Some(backend)) => json!({
+            "ready": true,
+            "where": if matches!(backend, VisionBackend::Local(_)) { "local" } else { "remote" },
+            "model": backend.label(),
+        }),
+        Ok(None) => json!({ "ready": false, "where": null, "model": null }),
+        Err(error) if is_setup_needed(&error) => json!({ "ready": false, "where": null, "model": null }),
+        Err(error) => return Err(error),
+    })
+}
 
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     let blocking = |work: Work| {
@@ -782,43 +797,6 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             }))
             .await
         }
-        // Un module : un de ses fichiers.
-        "frame.vision.describe" => {
-            let args = args.clone();
-            blocking(Box::new(move |state| {
-                let (module, info, bytes) = module_image(state, &args)?;
-                let (reply, cached) = describe_blocking(state, Some(&module), &bytes, Some(&info.sha256))?;
-                Ok(reply_json(&reply, Some(cached)))
-            }))
-            .await
-        }
-        "frame.vision.ask" => {
-            let args = args.clone();
-            blocking(Box::new(move |state| {
-                let (module, _, bytes) = module_image(state, &args)?;
-                Ok(reply_json(&ask_blocking(state, Some(&module), &bytes, &arg::<String>(&args, "question")?)?, None))
-            }))
-            .await
-        }
-        "frame.vision.status" => {
-            let subject: crate::permissions::Subject = match arg(args, "subject") {
-                Ok(subject) => subject,
-                Err(error) => return Some(Err(error)),
-            };
-            blocking(Box::new(move |state| {
-                Ok(match backend_blocking(state, Some(&subject.module)) {
-                    Ok(Some(backend)) => json!({
-                        "ready": true,
-                        "where": if matches!(backend, VisionBackend::Local(_)) { "local" } else { "remote" },
-                        "model": backend.label(),
-                    }),
-                    Ok(None) => json!({ "ready": false, "where": null, "model": null }),
-                    Err(error) if is_setup_needed(&error) => json!({ "ready": false, "where": null, "model": null }),
-                    Err(error) => return Err(error),
-                })
-            }))
-            .await
-        }
         _ => return None,
     })
 }
@@ -826,6 +804,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai_providers;
 
     fn place(cache: &Path, level: &Level, revision: &str) {
         let dir = level.spec.snapshot_dir(cache, revision);

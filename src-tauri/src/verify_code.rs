@@ -7,7 +7,8 @@
 
 use std::collections::BTreeSet;
 
-use crate::space::{ResolvedPage, Snapshot, Space};
+use crate::space::api::{ResolvedPage, Snapshot};
+use crate::space::types::Space;
 
 /// Les pages de l’espace, une fois chacune (sans les copies par instance).
 fn pages(snapshot: &Snapshot) -> Vec<&ResolvedPage> {
@@ -30,5 +31,5 @@ pub fn page_code(space: &Space, snapshot: &Snapshot, page: &ResolvedPage) -> Str
         .filter(|other| other.module == page.module && other.id != page.id)
         .map(|other| space.page_file(&other.module, &other.id))
         .collect();
-    crate::space::code_fingerprint_without(&space.module_dir(&page.module), &others)
+    crate::space::api::code_fingerprint_without(&space.module_dir(&page.module), &others)
 }

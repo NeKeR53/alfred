@@ -7,7 +7,7 @@
 
 import type { MentionReference } from "socle-ui";
 import { fold } from "../../../lib/fold";
-import { invoke, onNativeEvent } from "../../../lib/native";
+import { core, onCoreEvent } from "../core";
 import type { Provider } from "../harness";
 
 export type ReferenceKind = "file" | "skill" | "command";
@@ -132,7 +132,7 @@ let listening = false;
 function forgetOnChange() {
   if (listening) return;
   listening = true;
-  for (const event of CATALOG_EVENTS) onNativeEvent(event, () => catalogs.clear());
+  for (const event of CATALOG_EVENTS) onCoreEvent(event, () => catalogs.clear());
 }
 
 function cached(key: string, load: () => Promise<ComposerReference[]>): Promise<ComposerReference[]> {
@@ -155,7 +155,7 @@ function cached(key: string, load: () => Promise<ComposerReference[]>): Promise<
  * avec les skills de son dossier et de son compte. Les skills désactivés sont écartés.
  */
 function codexSkills(cwd: string): Promise<ComposerReference[]> {
-  return invoke<ComposerReference[]>("agents.skills", { cwd });
+  return core.agentsSkills<ComposerReference[]>({ cwd });
 }
 
 /** Conversation tenue à un module (celle d’une page, ou d’Alfred sur un module choisi) ou à un agent à fiche. */
@@ -171,7 +171,7 @@ function skillCatalog(cwd: string, provider: Provider, scoped?: ReferenceScope):
   // soit le harnais.
   if (scoped)
     return cached(`skill\n${scoped.conversation}\n${scoped.module ?? ""}\n${scoped.agent ?? ""}`, () =>
-      invoke<ComposerReference[]>("composer.references", {
+      core.composerReferences<ComposerReference[]>({
         cwd,
         provider,
         kind: "skill",
@@ -184,13 +184,13 @@ function skillCatalog(cwd: string, provider: Provider, scoped?: ReferenceScope):
   return cached(`skill\n${provider}\n${cwd}`, () =>
     provider === "codex"
       ? codexSkills(cwd)
-      : invoke<ComposerReference[]>("composer.references", { cwd, provider, kind: "skill", query: "" }),
+      : core.composerReferences<ComposerReference[]>({ cwd, provider, kind: "skill", query: "" }),
   );
 }
 
 function commandCatalog(cwd: string, provider: Provider): Promise<ComposerReference[]> {
   return cached(`command\n${provider}\n${cwd}`, () =>
-    invoke<ComposerReference[]>("composer.references", { cwd, provider, kind: "command", query: "" }),
+    core.composerReferences<ComposerReference[]>({ cwd, provider, kind: "command", query: "" }),
   );
 }
 
@@ -205,7 +205,7 @@ export async function loadComposerReferences(
   query: string,
   scoped?: ReferenceScope,
 ): Promise<ComposerReference[]> {
-  if (kind === "file") return invoke<ComposerReference[]>("composer.references", { cwd, provider, kind, query });
+  if (kind === "file") return core.composerReferences<ComposerReference[]>({ cwd, provider, kind, query });
   const limit = query ? 50 : Number.POSITIVE_INFINITY;
   if (kind === "skill" || scoped)
     return filterComposerReferences(await skillCatalog(cwd, provider, scoped), query, limit);

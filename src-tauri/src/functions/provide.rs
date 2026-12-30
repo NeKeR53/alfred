@@ -11,13 +11,12 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
 use super::api::*;
-use crate::agents::api::{Autonomy, Provider};
 use crate::error::{AppError, AppResult};
 use crate::ports::Ports;
 use crate::space::types::Space;
 use crate::state::AppState;
 use crate::{
-    channels, commands, file_text, function_results, jobs, module_agent, module_cli, module_files, module_search,
+    channels, file_text, function_results, jobs, module_cli, module_files, module_search,
     module_semantic, python, scripts, states, team_sync, webhooks,
 };
 
@@ -25,8 +24,10 @@ use crate::{
 pub fn register(ports: &Ports) {
     ports.provide::<dyn Functions>(Arc::new(HeldFunctions));
     ports.provide::<dyn Programs>(Arc::new(HeldPrograms));
+    crate::space::api::plugs::PROGRAMS.plug(Arc::new(HeldPrograms));
     ports.provide::<dyn Live>(Arc::new(HeldLive));
     ports.provide::<dyn ModuleData>(Arc::new(HeldData));
+    crate::space::api::plugs::DATA.plug(Arc::new(HeldData));
     ports.provide::<dyn Embeddings>(Arc::new(HeldEmbeddings));
 }
 
@@ -92,18 +93,6 @@ impl Functions for HeldFunctions {
 }
 
 impl Programs for HeldPrograms {
-    fn resolve(&self, name: &str) -> AppResult<PathBuf> {
-        commands::resolve(name)
-    }
-
-    fn find(&self, name: &str, path: &str, windows: bool, extra: &[PathBuf]) -> Option<PathBuf> {
-        python::env::find_program(name, path, windows, extra)
-    }
-
-    fn uv(&self) -> Option<PathBuf> {
-        python::env::uv()
-    }
-
     fn interpreter(&self, runtime: Runtime) -> Option<Interpreter> {
         scripts::interpreter(runtime)
     }
@@ -120,21 +109,8 @@ impl Programs for HeldPrograms {
         space.module(module).map(|manifest| module_cli::agent_commands(state, space, &manifest)).unwrap_or_default()
     }
 
-    fn module_harness(&self, state: &AppState, module: &str) -> Option<ModuleHarness> {
-        module_agent::module_harness(state, module)
-            .map(|harness| ModuleHarness { provider: harness.provider, model: harness.model, effort: harness.effort })
-    }
-
-    fn agent_problems(&self, agent: &ModuleAgent) -> Vec<String> {
-        module_agent::agent_problems(agent)
-    }
-
-    fn session_settings(&self, state: &AppState, module: &str, args: &Value) -> AppResult<Value> {
-        module_agent::resolve(state, module, args)
-    }
-
-    fn impose(&self, state: &AppState, module: &str, provider: &mut Provider, model: &mut Option<String>, effort: &mut Option<String>, autonomy: &mut Autonomy) -> AppResult<()> {
-        module_agent::apply(state, module, provider, model, effort, autonomy)
+    fn cli_problems(&self, owner: &str, name: &str, decl: &crate::space::api::CliDecl, needs: &[crate::space::types::ClientNeed]) -> Vec<String> {
+        crate::module_cli::declaration_problems(owner, name, decl, needs)
     }
 }
 

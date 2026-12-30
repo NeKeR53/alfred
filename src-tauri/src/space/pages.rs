@@ -133,7 +133,7 @@ impl Space {
     }
 
     /// Fait d’une page une page agent (`agent_pages.rs`).
-    pub fn set_page_agent(&self, reference: &str, agent: crate::agent_pages::AgentPageDecl) -> AppResult<()> {
+    pub fn set_page_agent(&self, reference: &str, agent: AgentPageDecl) -> AppResult<()> {
         let (module_id, page_id) =
             reference.split_once('/').ok_or_else(|| AppError::new("Page désignée par « module/page » attendue."))?;
         let mut module = self.writable_module(module_id)?;

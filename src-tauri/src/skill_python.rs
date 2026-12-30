@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
 use crate::error::{AppError, AppResult};
-use crate::scripts::Runtime;
+use crate::functions::api::{interpreter_in, Runtime};
 
 /// Profondeur parcourue sous le dossier d’un skill, et dossiers lus au plus.
 const DEPTH: usize = 4;
@@ -123,22 +123,22 @@ pub fn module_of(home: &Path, script: &Path) -> Option<(PathBuf, String)> {
 
 /// Nom d’un Python : `python`, `python3`, `python3.12`, `py`.
 pub fn is_python(word: &str) -> bool {
-    let name = crate::harness_commands::program_name(word);
+    let name = crate::agents::api::shell::program_name(word);
     name == "py" || name.strip_prefix("python").is_some_and(|version| version.chars().all(|c| c.is_ascii_digit() || c == '.'))
 }
 
 /// Le Python que `word` désigne dans le shell de l’agent, sinon celui du poste.
 pub fn host(word: &str) -> AppResult<(PathBuf, Vec<String>)> {
     let shop = |path: &Path| path.to_string_lossy().to_lowercase().contains("\\windowsapps\\");
-    if let Some(found) = crate::agents::resolve_program(word).filter(|path| !shop(path)) {
+    if let Some(found) = crate::programs::resolve_program(word).filter(|path| !shop(path)) {
         return Ok((found, Vec::new()));
     }
-    if let Some(found) = crate::scripts::interpreter(Runtime::Python) {
+    if let Some(found) = interpreter_in(Runtime::Python, crate::programs::search_path()) {
         return Ok((found.program, found.args));
     }
     // Python du Microsoft Store : un alias que Windows lance, mais que `is_file` ne voit pas.
     #[cfg(windows)]
-    if let Some(alias) = crate::agents::search_path().split(';').map(|dir| Path::new(dir).join("python.exe")).find(|path| path.symlink_metadata().is_ok()) {
+    if let Some(alias) = crate::programs::search_path().split(';').map(|dir| Path::new(dir).join("python.exe")).find(|path| path.symlink_metadata().is_ok()) {
         return Ok((alias, Vec::new()));
     }
     Err(AppError::new(Runtime::Python.missing_message()))

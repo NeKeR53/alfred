@@ -17,7 +17,8 @@
 //! SDK (`import alfred`), avec les comptes du module. Un skill absent ou un `alfred.skill.json` illisible est signalé
 //! par `check` (`problems`), jamais par une panne.
 
-pub use crate::skills::api::{BUNDLE_DIR, SKILL_MANIFEST};
+pub use crate::skills::api::SKILL_MANIFEST;
+pub use crate::space::api::SkillLink;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -26,8 +27,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{AppError, AppResult};
-use crate::space::{valid_id, ClientNeed, FunctionDecl, ModuleManifest, PythonDecl, SetupDecl, Space};
-pub use crate::space::api::SkillLink;
+use crate::space::api::{FunctionDecl, ModuleManifest, PythonDecl, SetupDecl};
+use crate::space::types::{valid_id, ClientNeed, Space};
 
 
 #[derive(Debug, Default, Deserialize)]
@@ -36,7 +37,7 @@ struct SkillManifest {
     functions: Vec<SkillFunction>,
     python: PythonDecl,
     needs: Vec<SkillNeed>,
-    cli: BTreeMap<String, crate::module_cli::CliDecl>,
+    cli: BTreeMap<String, crate::space::api::CliDecl>,
     #[serde(flatten)]
     unknown: serde_json::Map<String, Value>,
 }
@@ -306,7 +307,7 @@ fn merge_skill(root: &Path, manifest: &mut ModuleManifest) {
             ));
             continue;
         };
-        if decl.kernel && decl.runtime != crate::space::Runtime::Python {
+        if decl.kernel && decl.runtime != crate::space::api::Runtime::Python {
             link.problems.push(format!(
                 "Skill « {name} », fonction « {id} » : `kernel` ne vaut que pour `runtime` python ; la fonction passe par un processus neuf."
             ));
@@ -332,7 +333,7 @@ fn merge_skill(root: &Path, manifest: &mut ModuleManifest) {
     // Après les besoins : `cli.<outil>.account` en nomme un.
     for (tool, decl) in declared.cli {
         if !manifest.cli.contains_key(&tool) {
-            link.problems.extend(crate::module_cli::declaration_problems(&format!("Skill « {name} »"), &tool, &decl, &manifest.clients));
+            link.problems.extend(crate::functions::api::declaration_problems(&format!("Skill « {name} »"), &tool, &decl, &manifest.clients));
             link.cli.push(tool.clone());
             manifest.cli.insert(tool, decl);
         }
@@ -350,27 +351,9 @@ fn merge_skill(root: &Path, manifest: &mut ModuleManifest) {
     manifest.skill_link = Some(link);
 }
 
-/// Le manifeste tel qu’il s’écrit dans `module.json` : sans ce que le skill y a ajouté en mémoire.
-pub fn stripped(manifest: &ModuleManifest) -> std::borrow::Cow<'_, ModuleManifest> {
-    let Some(link) = &manifest.skill_link else { return std::borrow::Cow::Borrowed(manifest) };
-    let mut written = manifest.clone();
-    written.functions.retain(|function| !link.files.contains_key(&function.id));
-    written.clients.retain(|client| !link.clients.contains(&client.id));
-    written.cli.retain(|tool, _| !link.cli.contains(tool));
-    if link.python {
-        written.python = PythonDecl::default();
-    }
-    written.skill_link = None;
-    std::borrow::Cow::Owned(written)
-}
-
-/// Fichier d’une fonction apportée par un skill.
-pub fn function_file(manifest: &ModuleManifest, function: &str) -> Option<PathBuf> {
-    manifest.skill_link.as_ref()?.function_file(function)
-}
-
 /// Une fonction déduite d’un script du skill : appelée avec ses arguments de ligne de commande.
-pub fn takes_args(manifest: &ModuleManifest, function: &str) -> bool {
+#[cfg(test)]
+fn takes_args(manifest: &ModuleManifest, function: &str) -> bool {
     manifest.skill_link.as_ref().is_some_and(|link| link.takes_args(function))
 }
 
@@ -438,8 +421,8 @@ fn infer_functions(name: &str, dir: &Path, manifest: &mut ModuleManifest, link: 
     }
 }
 
-fn runtime_of(script: &Path) -> Option<crate::space::Runtime> {
-    use crate::space::Runtime;
+fn runtime_of(script: &Path) -> Option<crate::space::api::Runtime> {
+    use crate::space::api::Runtime;
     match script.extension()?.to_str()? {
         "py" => Some(Runtime::Python),
         "sh" => Some(Runtime::Bash),
@@ -463,10 +446,10 @@ fn function_id(script: &Path) -> String {
 
 /// Ce que fait le script, en une ou deux phrases : la docstring du module (Python), le `description=` d’argparse,
 /// ou le commentaire de tête (bash, pwsh).
-fn script_summary(text: &str, runtime: crate::space::Runtime) -> Option<String> {
+fn script_summary(text: &str, runtime: crate::space::api::Runtime) -> Option<String> {
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
     let head = lines.iter().skip_while(|line| line.starts_with("#!") || line.starts_with("# -*-") || line.is_empty());
-    let found = if runtime == crate::space::Runtime::Python {
+    let found = if runtime == crate::space::api::Runtime::Python {
         docstring(head.cloned().collect::<Vec<_>>().join("\n").as_str()).or_else(|| quoted_after(text, "description="))
     } else {
         let comment: Vec<String> = head
@@ -516,7 +499,8 @@ fn script_options(text: &str) -> Vec<String> {
 }
 
 /// Dossier courant d’une fonction : celui du skill pour une fonction du skill, sinon celui du module.
-pub fn function_dir(space: &Space, manifest: &ModuleManifest, function: &str) -> PathBuf {
+#[cfg(test)]
+fn function_dir(space: &Space, manifest: &ModuleManifest, function: &str) -> PathBuf {
     match manifest.skill_link.as_ref().and_then(|link| link.function_dir(function)) {
         Some(dir) => dir.to_path_buf(),
         None => space.module_dir(&manifest.id),
@@ -538,6 +522,7 @@ pub fn warnings(manifest: &ModuleManifest) -> Vec<String> {
 }
 
 /// Problèmes du lien avec le skill, pour `check`.
+#[cfg(test)]
 pub fn problems(manifest: &ModuleManifest) -> Vec<String> {
     manifest.skill_link.as_ref().map(|link| link.problems.clone()).unwrap_or_default()
 }
@@ -578,14 +563,14 @@ pub fn create_module(space: &Space, skill: &str) -> AppResult<String> {
         return Err(AppError::new(format!("Le module « {existing} » s’appuie déjà sur le skill « {skill} ».")));
     }
     let head = fs::read_to_string(dir.join("SKILL.md"))?;
-    let description = crate::composer::header_description(&head).unwrap_or_default();
+    let description = crate::agents::api::skill_files::header_description(&head).unwrap_or_default();
     // Sans description du skill, ses scripts suffisent ; une description abîmée ferait oublier ses fonctions.
     let declared: SkillManifest = match crate::best_effort::read_if_exists(&dir.join(SKILL_MANIFEST))? {
         None => SkillManifest::default(),
         Some(text) => serde_json::from_str(&text)
             .map_err(|error| AppError::new(format!("Le fichier {SKILL_MANIFEST} du skill « {skill} » est abîmé : {error}")))?,
     };
-    let id = space.unique_module_id(&crate::space::slug(skill));
+    let id = space.unique_module_id(&crate::space::types::slug(skill));
     let functions: Vec<String> = declared.functions.iter().map(|function| function.decl.id.clone()).collect();
     let mut welcome = format!(
         "Ce module donne au skill « {skill} » ce qu’Alfred garde pour la sécurité : les comptes et le coffre, les accords, le journal et les tests."
@@ -617,24 +602,10 @@ pub fn create_module(space: &Space, skill: &str) -> AppResult<String> {
 
 // Distribution par un marketplace. Un skill est une dépendance du module, jamais une partie : la publication ne
 // l’emporte pas, l’installation ne le pose pas, et Alfred n’écrit jamais dans `skills/`. Sans lui, le module n’est
-// pas utilisable (`missing_skills`) : l’utilisateur l’installe lui-même (Plugins → Skills).
-
-/// Publication : retire du dossier publié (`published`, dans le clone du marketplace) une ancienne copie du skill.
-pub fn drop_bundle(published: &Path) -> AppResult<()> {
-    let old = published.join(BUNDLE_DIR);
-    if old.exists() {
-        fs::remove_dir_all(&old)?;
-    }
-    Ok(())
-}
+// pas utilisable (`missing_among`) : l’utilisateur l’installe lui-même (Plugins → Skills).
 
 /// Skills dont le module dépend (`skill`, puis `skills`) et qui manquent dans l’espace. Tant qu’il en manque un, le
 /// module n’est pas prêt et ses pages ne s’affichent pas.
-pub fn missing_skills(root: &Path, manifest: &ModuleManifest) -> Vec<String> {
-    missing_among(root, manifest.skill.as_deref(), &manifest.skills)
-}
-
-/// `missing_skills`, pour qui n’a que les noms.
 pub(crate) fn missing_among(root: &Path, skill: Option<&str>, skills: &[String]) -> Vec<String> {
     let mut missing: Vec<String> = Vec::new();
     for name in skill.into_iter().chain(skills.iter().map(String::as_str)) {

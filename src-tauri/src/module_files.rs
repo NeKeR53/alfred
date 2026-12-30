@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::permissions::Subject;
+use crate::accounts::api::Subject;
 use crate::space::types::{valid_id, Space};
 use crate::state::AppState;
 
@@ -26,7 +26,7 @@ fn module_dir(space: &Space, module: &str) -> AppResult<PathBuf> {
     if !valid_id(module) {
         return Err(AppError::new("Module inconnu."));
     }
-    Ok(crate::backups::files_root(space).join(module))
+    Ok(space.files_root().join(module))
 }
 
 fn file_dir(space: &Space, module: &str, id: &str) -> AppResult<PathBuf> {
@@ -62,7 +62,7 @@ pub fn save(space: &Space, module: &str, name: &str, mime: Option<&str>, bytes: 
             MAX_SIZE / 1024 / 1024
         )));
     }
-    let name = crate::conversations::safe_name(name);
+    let name = crate::agents::api::safe_name(name);
     let id = uuid::Uuid::new_v4().simple().to_string();
     let dir = module_dir(space, module)?.join(&id);
     std::fs::create_dir_all(&dir)?;
@@ -97,7 +97,7 @@ pub struct Incoming {
 
 /// Réserve la place d’un fichier du module, à remplir en flux.
 pub fn begin(space: &Space, module: &str, name: &str, mime: Option<&str>) -> AppResult<Incoming> {
-    let name = crate::conversations::safe_name(name);
+    let name = crate::agents::api::safe_name(name);
     let id = uuid::Uuid::new_v4().simple().to_string();
     let dir = module_dir(space, module)?.join(&id);
     std::fs::create_dir_all(&dir)?;

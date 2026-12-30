@@ -1,6 +1,7 @@
 /** Enregistrement des conversations : sans écran, ce qu’il faut montrer passe par `saved` et `refused`. */
-import { invoke } from "../../lib/native";
+
 import { tables } from "./conversationTables";
+import { core } from "./core";
 import { type Conversation, compactForStorage, type QueuedMessage } from "./model";
 
 const { saveTimers, failedSaves, movedTurns } = tables;
@@ -40,7 +41,7 @@ export function createConversationSaving({ current, queued, blocked, saved, refu
       message: queuedMessage,
     }));
     try {
-      await invoke("conversations.save", {
+      await core.conversationsSave({
         conversation: { ...compactForStorage(kept), ...(waiting.length ? { queued: waiting } : {}) },
       });
       failedSaves.delete(id);

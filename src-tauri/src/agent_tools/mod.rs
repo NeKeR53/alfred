@@ -36,8 +36,10 @@ mod pill;
 mod tests;
 
 pub use agents::handle;
-pub(crate) use crate::conversation_scope::{plain_passage, plain_passage_of, reaches, scope_of, tool_scope, with_fixed_input, without_fixed_fields};
-pub(crate) use crate::space::api::find_page;
+pub(crate) use crate::conversation_scope::{scope_of, tool_scope};
+#[cfg(test)]
+pub(crate) use crate::conversation_scope::{with_fixed_input, without_fixed_fields};
+pub(crate) use pages::find_page;
 #[cfg(test)]
 pub use pages::DESIGN_PREFERENCES;
 

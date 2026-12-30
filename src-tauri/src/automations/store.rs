@@ -153,7 +153,7 @@ pub(super) fn generate_secret() -> String {
 /// Identifiant tiré du nom : minuscules sans accents, chiffres et tirets. Ses sorties sont enregistrées : voir
 /// `space::dashed` pour ce qui le distingue des deux autres `slug`.
 pub(crate) fn slug(name: &str) -> String {
-    let out = crate::space::dashed(name.to_lowercase().chars(), |c| {
+    let out = crate::space::types::dashed(name.to_lowercase().chars(), |c| {
         let c = match c {
             'à' | 'â' | 'ä' => 'a',
             'é' | 'è' | 'ê' | 'ë' => 'e',

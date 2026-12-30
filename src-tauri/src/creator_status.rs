@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 
 use crate::error::{arg, AppResult};
 use crate::git;
-use crate::space::Space;
+use crate::space::types::Space;
 use crate::state::AppState;
 
 /// Conversation au nom de laquelle le tableau de bord lance `check` : sans périmètre, comme l’utilisateur.
@@ -34,13 +34,14 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 /// développé ici (ni installé tel quel d’un marketplace, ni lecture seule).
 pub fn status(state: &AppState) -> AppResult<Value> {
     let Some(space) = state.try_space() else { return Ok(json!({ "modules": [], "git": Value::Null })) };
-    let modules: Vec<(String, crate::space::ModuleManifest)> = space
+    let modules: Vec<(String, crate::space::api::ModuleManifest)> = space
         .module_ids()
         .into_iter()
         .filter_map(|id| space.module(&id).ok().map(|manifest| (id, manifest)))
         .filter(|(_, manifest)| !manifest.read_only())
         .collect();
     let repository = space_git(&space);
+    let shared = state.port::<dyn crate::marketplace::api::SharedModules>();
     let rows: Vec<Value> = modules
         .iter()
         .map(|(id, manifest)| {
@@ -48,7 +49,7 @@ pub fn status(state: &AppState) -> AppResult<Value> {
                 .published
                 .iter()
                 .map(|publication| {
-                    let files = crate::marketplace::changed_files_since(
+                    let files = shared.changed_files_since(
                         state,
                         &space,
                         id,
@@ -138,7 +139,8 @@ fn modules_prefix(space: &Space) -> String {
 /// `check` d’un module, résumé pour le tableau de bord : `ok`, et le nombre de problèmes par sorte.
 async fn check(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let module: String = arg(args, "module")?;
-    let report = crate::agent_tools::call_tool(state, CHECKER, "check", &json!({ "module": module })).await?;
+    let arguments = json!({ "module": module });
+    let report = state.port::<dyn crate::entry::api::Commands>().tool(state, CHECKER, "check", &arguments).await?;
     let count = |key: &str| report[key].as_array().map_or(0, Vec::len);
     let failed_tests = report["tests"]["failed"].as_array().map_or(0, Vec::len);
     let problems = ["pages", "functions", "files", "webhooks", "schedules", "events", "clients", "migrations", "structure", "runtimeErrors"]

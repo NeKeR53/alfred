@@ -1,6 +1,6 @@
 import { SETTINGS_SECTION } from "../../shell/navigationLayout";
 import { useShell } from "../../shell/store";
-import { openActivity } from "../activity/open";
+import { openActivity } from "../activity/api";
 
 /**
  * Adresse d’une vue des Réglages, gardée dans `activeTab` :

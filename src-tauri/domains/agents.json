@@ -27,7 +27,8 @@
     "consents",
     "conversation_views",
     "conversations",
-    "harness_commands"
+    "harness_commands",
+    "module_agent"
   ],
   "remaining": []
 }

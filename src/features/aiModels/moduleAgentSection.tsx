@@ -15,15 +15,19 @@ import { errorMessage } from "../../lib/errors";
 import { listIcon } from "../../shell/icons";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { effortLabel } from "../agent/effort";
-import type { Autonomy, Provider } from "../agent/harness/types";
-import { useModuleAgentConsents, widens } from "../agent/moduleAgent";
-import { useModuleModels } from "../agent/moduleModel";
-import { modelSummary, moduleModelOf } from "../agent/pageModel";
-import { type ModelChoice, usePreferences } from "../agent/panel/agentPreferences";
-import { useAgentDefaults } from "../agentSettings/defaults";
-import { modelPart, useHarnessCatalog } from "../agentSettings/modelChoice";
-import { openSettings } from "../settings/open";
+import type { Autonomy, Provider } from "../agent/api";
+import {
+  effortLabel,
+  type ModelChoice,
+  modelSummary,
+  moduleModelOf,
+  useModuleAgentConsents,
+  useModuleModels,
+  usePreferences,
+  widens,
+} from "../agent/api";
+import { modelPart, useAgentDefaults, useHarnessCatalog } from "../agentSettings/api";
+import { openSettings } from "../settings/api";
 import { harnessSecret, setModuleSecret, useSecrets } from "./secret";
 import { useSecretListing } from "./secretSettings";
 

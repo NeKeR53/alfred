@@ -11,7 +11,7 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use crate::error::{arg, AppError, AppResult};
-use crate::space::Space;
+use crate::space::types::Space;
 use crate::state::AppState;
 
 /// Au-delà, les imports suivants ne sont plus suivis : la liste dit qu’elle est tronquée.

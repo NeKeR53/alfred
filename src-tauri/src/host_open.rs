@@ -9,7 +9,7 @@ use crate::error::{AppError, AppResult};
 pub struct Opener {
     pub url: fn(&str) -> Result<(), String>,
     pub path: fn(&Path) -> Result<(), String>,
-    /// Montre le fichier dans son dossier ; hors de Windows, `open_with_system` le fait par commande.
+    /// Montre le fichier dans son dossier ; hors de Windows, [`open_with_system`] le fait par commande.
     #[cfg(windows)]
     pub reveal: fn(&Path) -> Result<(), String>,
 }
@@ -75,9 +75,9 @@ pub(crate) fn open_with_system(path: &Path, reveal: bool) -> AppResult<()> {
     #[cfg(target_os = "windows")]
     {
         let opened = if reveal {
-            crate::host_open::reveal(path)
+            self::reveal(path)
         } else {
-            crate::host_open::path(path)
+            self::path(path)
         };
         opened.map_err(|error| AppError::new(format!("Impossible d’ouvrir le fichier : {error}")))
     }

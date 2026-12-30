@@ -5,6 +5,7 @@
 //! Aucun trait ne dit comment c’est montré : un Alfred sans écran les tient autrement.
 #![allow(dead_code)]
 
+pub(crate) use crate::text::{close, plain};
 use std::any::Any;
 use std::sync::Arc;
 use std::time::Duration;
@@ -66,6 +67,10 @@ pub trait Showing: Send + Sync {
     fn follow_up_ready(&self, state: &Arc<AppState>, meeting: &str, proposals: usize, failed: bool);
     /// Au lancement : la suite encore à choisir revient, sans s’ouvrir.
     fn restore_follow_up(&self, state: &AppState, meeting: &str);
+    /// Une phrase sur cette réunion ; un clic l’ouvre.
+    fn meeting_says(&self, state: &AppState, meeting: &str, phrase: &str);
+    /// Plus rien à choisir pour cette réunion.
+    fn withdraw_follow_up(&self, state: &AppState, meeting: &str);
     /// Les propositions cochées partent, les autres sont écartées.
     fn accept_follow_up<'a>(&'a self, state: &'a Arc<AppState>, meeting: String, checked: Vec<String>) -> BoxFuture<'a, AppResult<Value>>;
     /// Le compte rendu part en mail, préparé par un agent.
@@ -157,6 +162,9 @@ pub trait Exchanges: Send + Sync {
     /// Les mots d’une demande, sans politesses.
     fn order_words(&self, text: &str) -> String;
     fn names_music(&self, said: &str) -> bool;
+    /// Envoie une demande comme si l’utilisateur l’avait faite, avec ces contextes. `routed` : ce que l’aiguilleur en a
+    /// décidé (`None` : elle va à Alfred). Rend `true` quand elle est partie jusqu’au bout.
+    fn request_for_user(&self, state: Arc<AppState>, text: String, contexts: Vec<Value>, routed: Option<crate::ai::api::Routed>) -> BoxFuture<'static, bool>;
 }
 
 /// Ce qu’un travail de fond a trouvé.
@@ -365,37 +373,90 @@ pub enum Part {
     Summary,
 }
 
-/// Mots d’une phrase, sans accents, ponctuation ni majuscules.
-pub(crate) fn plain(text: &str) -> Vec<String> {
-    let fold = |c: char| match c {
-        'à' | 'á' | 'â' | 'ä' | 'ã' => 'a',
-        'è' | 'é' | 'ê' | 'ë' => 'e',
-        'ì' | 'í' | 'î' | 'ï' => 'i',
-        'ò' | 'ó' | 'ô' | 'ö' => 'o',
-        'ù' | 'ú' | 'û' | 'ü' => 'u',
-        'ç' => 'c',
-        'ñ' => 'n',
-        other => other,
-    };
-    let text: String = text.to_lowercase().chars().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).map(fold).collect();
-    text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_string).collect()
-}
-
-/// Une lettre d’écart au plus : la transcription écrit parfois un nom de travers.
-pub(crate) fn close(a: &str, b: &str) -> bool {
-    if a == b {
-        return true;
-    }
-    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    if a.len().min(b.len()) < 5 || a.len().abs_diff(b.len()) > 1 {
-        return false;
-    }
-    let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-    let end = a[start..].iter().rev().zip(b[start..].iter().rev()).take_while(|(x, y)| x == y).count();
-    a.len().max(b.len()) - start - end <= 1
-}
-
 /// Les mots des accords connus, pour [`may_agree`].
 pub fn vocabulary<'a>(agreements: impl Iterator<Item = &'a str>) -> std::collections::HashSet<String> {
     agreements.flat_map(plain).collect()
+}
+
+/// Politesses et tours qui ne changent pas l’ordre. Les plus longs d’abord.
+pub(crate) const POLITE: &[&str] = &[
+    "est ce que tu peux", "s il te plait", "s il vous plait", "tu veux bien", "vous pouvez", "tu peux", "vas y", "allez y", "du coup", "can you",
+    "por favor", "per favore", "please", "thanks", "thank you", "merci", "bitte", "danke", "gracias", "grazie", "stp", "svp", "alfred", "allez",
+    "okay", "ok", "juste", "alors", "donc", "maintenant", "bon", "now", "go fais le", "fais le", "fais ca", "let s",
+];
+
+/// Tours de plusieurs mots, lus comme un seul.
+const IDIOMS: &[(&str, &str)] = &[
+    ("ce que tu viens de fermer", "lastclosed"),
+    ("ce que je viens de fermer", "lastclosed"),
+    ("ce que j ai ferme", "lastclosed"),
+    ("ce que tu as ferme", "lastclosed"),
+    ("what i closed", "lastclosed"),
+    ("depuis le debut", "depuis"),
+    ("from the beginning", "depuis"),
+    ("conversation continue", "conversation continu"),
+    ("discussion continue", "conversation continu"),
+    ("continuous conversation", "conversation continu"),
+    ("conversacion continua", "conversacion continu"),
+    ("conversazione continua", "conversazione continu"),
+    ("en continu", "continu"),
+    ("de continu", "continu"),
+    ("de manera continua", "continu"),
+    ("in continuo", "continu"),
+    ("conversation vocale", "conversation"),
+    ("d apres", "suivante"),
+    ("d avant", "precedente"),
+    ("en arriere", "precedente"),
+    ("vuelve atras", "precedente"),
+    ("torna indietro", "precedente"),
+    ("go back", "precedente"),
+    ("en grand", "grand"),
+    ("full screen", "grand"),
+    ("en cours", "cours"),
+    ("tais toi", "tais"),
+    ("shut up", "tais"),
+    ("be quiet", "tais"),
+    ("sei still", "tais"),
+    ("stop talking", "tais"),
+    ("de parler", "parler"),
+    ("start over", "restart"),
+    ("mach weiter", "machweiter"),
+    ("hor auf", "arrete"),
+    ("deja de", "arrete"),
+    ("smetti di", "arrete"),
+    ("show me", "show"),
+];
+
+/// Les mots sans politesses, tours remplacés.
+pub(crate) fn bare_words(text: &str) -> Vec<String> {
+    let words = plain(text);
+    let mut out: Vec<String> = Vec::new();
+    let mut at = 0;
+    let starts = |at: usize, phrase: &str| {
+        let length = phrase.split(' ').count();
+        (words.len() >= at + length && phrase.split(' ').zip(&words[at..]).all(|(expected, word)| expected == word)).then_some(length)
+    };
+    while at < words.len() {
+        if let Some((length, token)) = IDIOMS.iter().find_map(|(phrase, token)| starts(at, phrase).map(|length| (length, *token))) {
+            out.extend(token.split(' ').map(str::to_string));
+            at += length;
+        } else if let Some(length) = POLITE.iter().find_map(|phrase| starts(at, phrase)) {
+            at += length;
+        } else {
+            out.push(words[at].clone());
+            at += 1;
+        }
+    }
+    out
+}
+
+/// Les mots sans politesses, pour relire un nom (« tu peux me montrer la photo de Boris »).
+pub fn bare(text: &str) -> String {
+    bare_words(text).join(" ")
+}
+
+/// La musique est-elle nommée ? « Pause », « suivante » seuls visent l’écran.
+pub fn names_music(said: &str) -> bool {
+    const MUSIC: &str = "musique chanson chansons morceau morceaux piste titre playlist album zik spotify podcast radio disque lecture son music song songs track tracks playback musik lied titel wiedergabe musica cancion tema pista reproduccion canzone brano pezzo riproduzione";
+    plain(said).iter().any(|word| MUSIC.split(' ').any(|known| known == word))
 }

@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 
+use crate::pill::api::Attention;
 use crate::error::{AppError, AppResult};
 use crate::i18n::tr;
 use crate::state::AppState;
@@ -125,8 +126,8 @@ async fn make_within(state: &Arc<AppState>, machine: Arc<dyn Machine>, order: De
             let state = state.clone();
             crate::blocking::spawn(async move {
                 match work.await {
-                    Ok(Ok(done)) => crate::pill::orders::told(&state, &done.said, done.aloud),
-                    Ok(Err(error)) => crate::pill::tell::card(&state, &crate::i18n::translate(&error.message), true),
+                    Ok(Ok(done)) => state.port::<dyn Attention>().reply(&state, &done.said, done.aloud),
+                    Ok(Err(error)) => state.port::<dyn Attention>().alert(&state, &crate::i18n::translate(&error.message), true),
                     Err(error) => log::warn!("Commande de l’ordinateur arrêtée : {error}"),
                 }
             });

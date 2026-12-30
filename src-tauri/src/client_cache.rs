@@ -16,7 +16,7 @@ pub const MAX_TTL: u64 = 86_400;
 const MAX_SIZE: usize = 2 * 1024 * 1024;
 
 fn open(space: &Space) -> AppResult<Connection> {
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS _alfred_client_cache (
            key TEXT PRIMARY KEY, module TEXT NOT NULL, client TEXT NOT NULL,

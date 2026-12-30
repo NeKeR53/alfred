@@ -2,16 +2,16 @@
  * Annonces d’Alfred sur les conversations : ce qui est affiché, ce que la pastille, la voix, l’app et le système
  * disent. C’est le seul endroit qui décide quoi annoncer à la fin d’un tour ; le tour se finit sans lui.
  */
+
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { speakReply } from "../voice/api";
-import { isSpokenRequest } from "../voice/spokenRequest";
+import { isSpokenRequest, speakReply } from "../voice/api";
 import { currentLabel } from "./agentLabel";
 import { isAutomationRun, threadShowing } from "./backgroundWork";
 import { tables } from "./conversationTables";
+import { core } from "./core";
 import { PROVIDER_LABEL } from "./harness";
 import {
   AUTOMATION_TURN,
@@ -139,7 +139,7 @@ export function createTurnAnnouncements({ current, get }: TurnAnnouncementsDeps)
     if (!late && turn.id.startsWith(PILL_TURN)) {
       if (question) return { told: true };
       try {
-        return { told: false, settled: (await invoke<boolean>("pill.settled", { turn: turn.id })) === true };
+        return { told: false, settled: (await core.pillSettled<boolean>({ turn: turn.id })) === true };
       } catch (error) {
         console.warn("Suite d’une question non reconnue :", error);
         return UNTOLD;
@@ -165,12 +165,12 @@ export function createTurnAnnouncements({ current, get }: TurnAnnouncementsDeps)
         // Une panne se dit toujours, même après un contenu déjà annoncé.
         ...(turn.status === "error" ? { failed: true } : {}),
       };
-      const answer = await invoke<{
+      const answer = await core.pillReport<{
         told: boolean;
         entrusted: boolean;
         news?: string | null;
         settled?: boolean;
-      } | null>("pill.report", report);
+      } | null>(report);
       return {
         told: Boolean(answer?.told || answer?.entrusted),
         card: answer?.news ?? undefined,

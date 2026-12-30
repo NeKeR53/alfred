@@ -28,11 +28,19 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{json, Value};
 
+use super::api::marks::marks;
+use super::api::stop_the_rest;
+use crate::agents::api::{Kind, Roster, Traces, ALFRED, USER};
+use crate::desk::api::Silence;
+use crate::meetings::api::Recording;
+use crate::pill::api::{Activity, Exchanges, Presence, TurnEnd, TurnOrigin, AGENT_TARGET};
 use crate::error::{arg, opt_arg, AppResult};
 use crate::state::AppState;
 
-pub use super::api::spoken::{check, fallback, signal, spoken_context_text, MAX_SPOKEN, SPOKEN_CONTEXT_TITLE};
-pub(crate) use super::api::spoken::{sentences, speakable, unspeakable_word};
+pub use super::api::spoken::{check, fallback, MAX_SPOKEN, SPOKEN_CONTEXT_TITLE};
+pub(crate) use super::api::spoken::speakable;
+#[cfg(test)]
+use super::api::spoken::{sentences, signal};
 use super::api::spoken::first_sentence_end;
 #[cfg(test)]
 use super::api::spoken::{draft_phrase, long_phrase};
@@ -76,10 +84,11 @@ fn take(conversation: &str, since: i64) -> Option<Given> {
 /// l’utilisateur, ou, pour une demande faite à la voix, le filet tiré de la réponse écrite.
 pub fn phrase(conversation: &str, since: i64, reply: &str, question: Option<&str>, origin: Origin) -> Option<String> {
     let given = take(conversation, since).filter(|given| given.aloud).map(|given| given.phrase);
+    let found = marks(reply);
     let marked = |marked: Option<String>| marked.and_then(|marked| check(&speakable(&marked)).ok());
     // Ce que l’utilisateur a demandé à entendre ; sinon, à la voix, la phrase marquée de la réponse.
-    let said = given.or_else(|| marked(crate::pill::subject::said_aloud(reply))).or_else(|| {
-        (origin == Origin::Voice).then(|| marked(crate::pill::subject::said(reply))).flatten()
+    let said = given.or_else(|| marked(found.aloud)).or_else(|| {
+        (origin == Origin::Voice).then(|| marked(found.say)).flatten()
     });
     match (said, question.filter(|_| origin != Origin::Background)) {
         // Une seule phrase pour la même chose.
@@ -94,7 +103,7 @@ pub fn phrase(conversation: &str, since: i64, reply: &str, question: Option<&str
 
 impl Default for Speaker {
     fn default() -> Self {
-        Self { agent: crate::agent_roster::ALFRED.to_string(), source: None, reply: None, written: false, shown: None, since: 0, replay: false, voice: None, aloud: false }
+        Self { agent: ALFRED.to_string(), source: None, reply: None, written: false, shown: None, since: 0, replay: false, voice: None, aloud: false }
     }
 }
 
@@ -102,9 +111,9 @@ impl Speaker {
     /// Celui qui a répondu dans `conversation`.
     pub fn of_reply(state: &AppState, conversation: &str) -> Self {
         let agent = conversation
-            .strip_prefix(crate::pill::tell::AGENT_TARGET)
+            .strip_prefix(AGENT_TARGET)
             .map(str::to_string)
-            .unwrap_or_else(|| crate::agent_roster::agent_of(state, conversation));
+            .unwrap_or_else(|| state.port::<dyn Roster>().agent_of(state, conversation));
         Self { agent, reply: Some(conversation.to_string()), ..Self::default() }
     }
 
@@ -112,11 +121,11 @@ impl Speaker {
     /// celle d’un autre agent ou d’un délégué s’écrit à part (AP-153).
     pub fn written_in(mut self, state: &AppState, reply: &str, since: i64) -> Self {
         let alfred = self.reply.as_deref().is_some_and(|conversation| {
-            !conversation.is_empty() && crate::blocking::run(|| crate::pill::in_alfred_thread(state, conversation))
+            !conversation.is_empty() && crate::blocking::run(|| state.port::<dyn Exchanges>().in_alfred_thread(state, conversation))
         });
-        self.shown = alfred.then(|| speakable(&crate::pill::subject::strip(reply).0));
+        self.shown = alfred.then(|| speakable(&state.port::<dyn Exchanges>().without_marks(reply)));
         // `<say voice="…">` : la voix de cette réponse seulement (AP-169).
-        if let Some(said) = crate::pill::subject::said_voice(reply) {
+        if let Some(said) = marks(reply).voice {
             self.voice = crate::voice::library::wanted(state, &said).id;
         }
         self.since = since;
@@ -197,17 +206,17 @@ fn said_within(phrase: &str, name: Option<&str>, text: &str) -> Option<String> {
 
 /// Ce que le fil d’Alfred n’écrit pas de `phrase`. Les questions du tour qu’elle dit sont notées dites (AP-159).
 fn not_in_thread(state: &AppState, phrase: &str, speaker: &Speaker) -> Option<String> {
-    let name = (speaker.agent != crate::agent_roster::ALFRED)
-        .then(|| crate::agent_roster::find(state, &speaker.agent).ok().flatten().map(|found| found.definition.name))
+    let name = (speaker.agent != ALFRED)
+        .then(|| state.port::<dyn Roster>().find(state, &speaker.agent).ok().flatten().map(|found| found.definition.name))
         .flatten();
     let mut texts: Vec<String> = speaker.shown.iter().cloned().collect();
     if speaker.since > 0 {
-        match crate::agent_traces::asked_since(state, speaker.since) {
+        match state.port::<dyn Traces>().asked_since(state, speaker.since) {
             Ok(asked) => {
                 for (id, text) in asked {
                     let text = speakable(&text);
                     if let Some(said) = said_within(phrase, name.as_deref(), &text) {
-                        if let Err(error) = crate::agent_traces::mark_said(state, &id, &said) {
+                        if let Err(error) = state.port::<dyn Traces>().mark_said(state, &id, &said) {
                             log::warn!("Question dite non notée : {}", error.message);
                         }
                     }
@@ -228,7 +237,6 @@ pub(super) fn keep_spoken(state: &Arc<AppState>, phrase: &str, speaker: &Speaker
     }
     let (state, phrase, speaker) = (state.clone(), phrase.trim().to_string(), speaker.clone());
     std::mem::drop(tokio::task::spawn_blocking(move || {
-        use crate::agent_traces::{record_from, Kind, USER};
         let conversation = speaker.reply.as_deref().unwrap_or_default();
         if let Err(error) = super::said::record(&state, conversation, &speaker.agent, &phrase) {
             log::warn!("Phrase dite non gardée au journal : {}", error.message);
@@ -237,7 +245,7 @@ pub(super) fn keep_spoken(state: &Arc<AppState>, phrase: &str, speaker: &Speaker
             return;
         }
         if let Some(left) = not_in_thread(&state, &phrase, &speaker) {
-            record_from(&state, Kind::Spoken, &speaker.agent, USER, &left, speaker.source.as_deref());
+            state.port::<dyn Traces>().record(&state, Kind::Spoken, &speaker.agent, USER, &left, speaker.source.as_deref());
         }
     }));
 }
@@ -255,8 +263,9 @@ pub(super) fn show_said(state: &AppState, phrase: &str, speaker: &Speaker, speak
 /// réunion, la conversation vocale ou un appel.
 pub async fn replay(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let (conversation, phrase): (String, String) = (arg(args, "conversation")?, arg(args, "phrase")?);
-    let busy = super::owner().is_some() || crate::pill::meeting::active() || crate::pill::live::active();
-    let spoken = if busy || silenced(true).await {
+    let presence = state.port::<dyn Presence>();
+    let busy = super::owner().is_some() || presence.in_meeting_reply() || presence.in_live_conversation();
+    let spoken = if busy || silenced(state, true).await {
         false
     } else {
         let speaker = Speaker { replay: true, ..Speaker::of_reply(state, &conversation) };
@@ -346,10 +355,11 @@ pub async fn tell(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, starte
     let _turn = TURN.lock().await;
     let speaks = crate::blocking::run(|| super::load_config(state)).is_ok_and(|config| config.enabled && config.read_replies);
     // La conversation continue s’enregistre aussi : elle n’est pas une réunion, et le récit s’y dit (AP-171).
-    let meets = || crate::pill::meeting::active() || crate::meetings::alfred::recording() && !crate::pill::live::active();
+    let (presence, recorder) = (state.port::<dyn Presence>(), state.port::<dyn Recording>());
+    let meets = || presence.in_meeting_reply() || recorder.recording() && !presence.in_live_conversation();
     // Même un récit demandé à voix haute : la vidéo d’abord.
-    let busy = super::owner().is_some() || !speaker.aloud && meets() || crate::pill::player::playing();
-    if !speaks || busy || !speaker.aloud && silenced(true).await {
+    let busy = super::owner().is_some() || !speaker.aloud && meets() || presence.media_playing();
+    if !speaks || busy || !speaker.aloud && silenced(state, true).await {
         return Told::Silent;
     }
     SPEAKING.store(true, Ordering::Relaxed);
@@ -374,19 +384,20 @@ pub async fn tell(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, starte
 pub async fn say_in_turn(state: &Arc<AppState>, phrase: &str, asked: bool, speaker: &Speaker) -> AppResult<bool> {
     let hushed = HUSHED.load(Ordering::SeqCst);
     let _turn = TURN.lock().await;
-    crate::pill::orders::said_aloud(phrase);
-    let busy = || super::owner().is_some() || crate::pill::meeting::active();
+    state.port::<dyn Exchanges>().said_aloud(phrase);
+    let presence = state.port::<dyn Presence>();
+    let busy = || super::owner().is_some() || presence.in_meeting_reply();
     let waiting = std::time::Instant::now();
     loop {
         if HUSHED.load(Ordering::SeqCst) != hushed {
             return Ok(false);
         }
-        if crate::pill::live::announce(phrase) {
+        if presence.say_in_live(phrase) {
             remember_speaker(phrase, speaker.clone());
             return Ok(true);
         }
         if !busy() {
-            if silenced(asked).await {
+            if silenced(state, asked).await {
                 return Ok(false);
             }
             // Le micro d’Alfred a pu s’ouvrir pendant la lecture du système.
@@ -412,19 +423,19 @@ pub(crate) fn hush_now() {
 
 /// L’utilisateur est en appel, ou écoute autre chose : Alfred montre sans parler, même une réponse attendue (AP-72). Une réunion qu’Alfred enregistre
 /// fait taire aussi ce que l’utilisateur n’attend pas, même sans application d’appel.
-pub async fn silenced(asked: bool) -> bool {
+pub async fn silenced(state: &AppState, asked: bool) -> bool {
     // Une vidéo passe dans la grande vue (AP-179) : Alfred se tait, ce qu’il a à dire se lit.
-    if crate::pill::player::playing() {
+    if state.port::<dyn Presence>().media_playing() {
         log::info!("Alfred se tait : une vidéo passe.");
         return true;
     }
-    if !asked && crate::meetings::alfred::recording() {
+    if !asked && state.port::<dyn Recording>().recording() {
         log::info!("Alfred se tait : une réunion s’enregistre.");
         return true;
     }
     let elsewhere = super::elsewhere::settled().await;
     // « Silence pendant une heure » (AP-175) : comme « Ne pas déranger ».
-    if !asked && crate::desk::silence::active() {
+    if !asked && state.port::<dyn Silence>().silenced() {
         log::info!("Alfred se tait : silence demandé.");
         return true;
     }
@@ -476,7 +487,7 @@ async fn check_muted(state: &Arc<AppState>) {
     let before = std::mem::replace(&mut *MUTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), reason);
     if before != reason {
         state.emit(MUTED_EVENT, json!({ "reason": reason }));
-        crate::pill::refresh_icon();
+        state.port::<dyn Activity>().sound_changed();
     }
 }
 
@@ -485,7 +496,7 @@ async fn check_muted(state: &Arc<AppState>) {
 pub async fn say_in_conversation(state: &Arc<AppState>, phrase: &str, started: tokio::sync::oneshot::Sender<()>) -> AppResult<bool> {
     // Après la phrase d’un récit, jamais par-dessus.
     let _turn = TURN.lock().await;
-    if silenced(true).await {
+    if silenced(state, true).await {
         return Ok(false);
     }
     until_a_call(say_live(state, phrase, started)).await.transpose().map(|said| said.is_some())
@@ -506,7 +517,7 @@ pub async fn say_live(state: &Arc<AppState>, phrase: &str, started: tokio::sync:
 /// Coupe la lecture tout de suite (Échap, nouvelle dictée, « Arrêter la voix »).
 pub async fn stop() {
     SPEAKING.store(false, Ordering::Relaxed);
-    crate::meetings::replay::stop();
+    stop_the_rest();
     let _ = super::stop_speaking().await;
 }
 
@@ -519,13 +530,24 @@ pub async fn speak_turn(state: &Arc<AppState>, args: &Value) -> AppResult<Value>
     let origin: Origin = arg(args, "origin")?;
     let question: Option<String> = opt_arg(args, "question")?;
     let working = opt_arg::<bool>(args, "working")?.unwrap_or(false);
-    let Some(phrase) = crate::pill::end_of_turn(state, &conversation, since, &text, question.as_deref(), origin, working) else {
-        return Ok(json!({ "phrase": null, "spoken": false }));
+    let turn: Option<String> = opt_arg(args, "turn")?;
+    let ended = TurnEnd {
+        conversation: &conversation,
+        turn: turn.as_deref(),
+        since,
+        text: &text,
+        asked: question.as_deref(),
+        origin: match origin {
+            Origin::Voice => TurnOrigin::Voice,
+            Origin::Typed => TurnOrigin::Typed,
+            Origin::Background => TurnOrigin::Background,
+        },
+        working,
     };
     // La demande de la pastille qu’il porte a pu le dire (AP-161).
-    if !crate::pill::first_aloud(&conversation, opt_arg::<String>(args, "turn")?.as_deref()) {
+    let Some(phrase) = state.port::<dyn Exchanges>().closing_phrase(state, ended) else {
         return Ok(json!({ "phrase": null, "spoken": false }));
-    }
+    };
     let speaker = Speaker::of_reply(state, &conversation).written_in(state, &text, since);
     let spoken = say_in_turn(state, &phrase, origin == Origin::Voice, &speaker).await?;
     Ok(json!({ "phrase": phrase, "spoken": spoken }))
@@ -676,14 +698,15 @@ mod tests {
     async fn a_call_in_another_app_silences_alfred() {
         use crate::voice::elsewhere::tests::{pretend, ONE};
         let _one = ONE.lock().await;
+        let (state, _dir) = crate::clients::testing::test_state();
         pretend(false, true);
-        let music = (silenced(false).await, silenced(true).await);
+        let music = (silenced(&state, false).await, silenced(&state, true).await);
         pretend(true, false);
-        let call = (silenced(false).await, silenced(true).await);
+        let call = (silenced(&state, false).await, silenced(&state, true).await);
         pretend(false, false);
         assert_eq!(music, (true, true), "de la musique : même une réponse demandée à la voix se montre seulement");
         assert_eq!(call, (true, true), "un appel : Alfred ne parle jamais par-dessus");
-        assert!(!silenced(true).await);
+        assert!(!silenced(&state, true).await);
     }
 
     /// « Ne pas déranger » : seule une réponse demandée à la voix se dit. C’est le silence normal : aucune icône (AP-134).
@@ -693,7 +716,7 @@ mod tests {
         let _one = ONE.lock().await;
         let (state, _dir) = crate::clients::testing::test_state();
         pretend_quiet();
-        let silent = (silenced(false).await, silenced(true).await);
+        let silent = (silenced(&state, false).await, silenced(&state, true).await);
         check_muted(&state).await;
         let reason = muted();
         pretend(false, false);

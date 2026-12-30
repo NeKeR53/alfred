@@ -15,12 +15,15 @@ use serde_json::{json, Value};
 use super::consent;
 use super::questions::{self, Browse, Question, SpokenPreview};
 use super::{contents, gestures, hearing, live, media_words, player, tell, Effect, Phase, Pill, Surface};
+pub(super) use super::api::{bare_words, POLITE};
+pub(crate) use super::api::{bare, names_music};
 use crate::error::{AppError, AppResult};
-use crate::desk::Desk;
-use crate::learned::actions;
+use crate::desk::api::Desk;
+use super::ties::laya;
+use crate::ai::api::{Source, ACTION_AGENT};
 use crate::state::AppState;
-use crate::voice::LibraryVoice;
-use crate::voice::library;
+use crate::voice::api::LibraryVoice;
+use crate::voice::api as library;
 use super::viewer::Kind;
 
 /// Ce que « ferme » vise.
@@ -113,55 +116,6 @@ pub struct Read {
 
 /// Mots au plus, politesses ôtées.
 const MAX_WORDS: usize = 8;
-
-/// Politesses et tours qui ne changent pas l’ordre. Les plus longs d’abord.
-pub(super) const POLITE: &[&str] = &[
-    "est ce que tu peux", "s il te plait", "s il vous plait", "tu veux bien", "vous pouvez", "tu peux", "vas y", "allez y", "du coup", "can you",
-    "por favor", "per favore", "please", "thanks", "thank you", "merci", "bitte", "danke", "gracias", "grazie", "stp", "svp", "alfred", "allez",
-    "okay", "ok", "juste", "alors", "donc", "maintenant", "bon", "now", "go fais le", "fais le", "fais ca", "let s",
-];
-
-/// Tours de plusieurs mots, lus comme un seul.
-const IDIOMS: &[(&str, &str)] = &[
-    ("ce que tu viens de fermer", "lastclosed"),
-    ("ce que je viens de fermer", "lastclosed"),
-    ("ce que j ai ferme", "lastclosed"),
-    ("ce que tu as ferme", "lastclosed"),
-    ("what i closed", "lastclosed"),
-    ("depuis le debut", "depuis"),
-    ("from the beginning", "depuis"),
-    ("conversation continue", "conversation continu"),
-    ("discussion continue", "conversation continu"),
-    ("continuous conversation", "conversation continu"),
-    ("conversacion continua", "conversacion continu"),
-    ("conversazione continua", "conversazione continu"),
-    ("en continu", "continu"),
-    ("de continu", "continu"),
-    ("de manera continua", "continu"),
-    ("in continuo", "continu"),
-    ("conversation vocale", "conversation"),
-    ("d apres", "suivante"),
-    ("d avant", "precedente"),
-    ("en arriere", "precedente"),
-    ("vuelve atras", "precedente"),
-    ("torna indietro", "precedente"),
-    ("go back", "precedente"),
-    ("en grand", "grand"),
-    ("full screen", "grand"),
-    ("en cours", "cours"),
-    ("tais toi", "tais"),
-    ("shut up", "tais"),
-    ("be quiet", "tais"),
-    ("sei still", "tais"),
-    ("stop talking", "tais"),
-    ("de parler", "parler"),
-    ("start over", "restart"),
-    ("mach weiter", "machweiter"),
-    ("hor auf", "arrete"),
-    ("deja de", "arrete"),
-    ("smetti di", "arrete"),
-    ("show me", "show"),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Word {
@@ -284,34 +238,6 @@ fn kind(word: &str) -> Option<Word> {
     })
 }
 
-/// Les mots sans politesses, tours remplacés.
-fn bare_words(text: &str) -> Vec<String> {
-    let words = consent::plain(text);
-    let mut out: Vec<String> = Vec::new();
-    let mut at = 0;
-    let starts = |at: usize, phrase: &str| {
-        let length = phrase.split(' ').count();
-        (words.len() >= at + length && phrase.split(' ').zip(&words[at..]).all(|(expected, word)| expected == word)).then_some(length)
-    };
-    while at < words.len() {
-        if let Some((length, token)) = IDIOMS.iter().find_map(|(phrase, token)| starts(at, phrase).map(|length| (length, *token))) {
-            out.extend(token.split(' ').map(str::to_string));
-            at += length;
-        } else if let Some(length) = POLITE.iter().find_map(|phrase| starts(at, phrase)) {
-            at += length;
-        } else {
-            out.push(words[at].clone());
-            at += 1;
-        }
-    }
-    out
-}
-
-/// Les mots sans politesses, pour relire un nom (« tu peux me montrer la photo de Boris »).
-pub(crate) fn bare(text: &str) -> String {
-    bare_words(text).join(" ")
-}
-
 /// Ce qui précède une voix : « avec ma voix », « mit meiner Stimme ».
 const WITH: &[&str] = &["avec", "with", "mit", "con"];
 
@@ -352,7 +278,7 @@ fn listed(text: &str) -> Option<Order> {
     }
     let table = TABLE.get_or_init(|| {
         let mut table: std::collections::HashMap<String, &'static str> =
-            actions::desk_phrases().iter().map(|(action, _, said)| (shape(said), *action)).collect();
+            laya().desk_phrases().iter().map(|(action, _, said)| (shape(said), *action)).collect();
         for (action, phrases) in LISTED {
             table.extend(phrases.split('|').map(|said| (said.to_string(), *action)));
         }
@@ -1050,12 +976,6 @@ pub(crate) fn of_action(action: &str, said: &str, voices: &[LibraryVoice]) -> Op
     })
 }
 
-/// La musique est-elle nommée ? « Pause », « suivante » seuls visent l’écran.
-pub(crate) fn names_music(said: &str) -> bool {
-    const MUSIC: &str = "musique chanson chansons morceau morceaux piste titre playlist album zik spotify podcast radio disque lecture son music song songs track tracks playback musik lied titel wiedergabe musica cancion tema pista reproduccion canzone brano pezzo riproduzione";
-    consent::plain(said).iter().any(|word| MUSIC.split(' ').any(|known| known == word))
-}
-
 /// La commande de l’ordinateur d’une action. La musique doit être nommée (« suivante » seul vise l’écran) ; une page,
 /// une conversation ou une automatisation d’Alfred à ouvrir va à l’agent ; ce qui manque (durée, niveau) aussi.
 fn of_desk(action: &str, said: &str) -> Option<Desk> {
@@ -1070,7 +990,7 @@ fn of_desk(action: &str, said: &str) -> Option<Desk> {
         "app_open" => "open",
         other => other,
     };
-    if !crate::desk::ACTIONS.contains(&name) || (action.starts_with("music_") && !names_music(said)) || (name == "open" && holds(ALFRED)) {
+    if !crate::desk::api::ACTIONS.contains(&name) || (action.starts_with("music_") && !names_music(said)) || (name == "open" && holds(ALFRED)) {
         return None;
     }
     Desk::from_words(name, said, None).ok()
@@ -1087,7 +1007,7 @@ impl Pill {
         };
         let shown = self.preview.is_some() || self.meeting.is_some();
         let video = self.media_front().map(|_| self.media_playing());
-        actions::situation(tale, shown, video, self.recording_meeting().is_some(), self.live_since.is_some())
+        laya().action_situation(tale, shown, video, self.recording_meeting().is_some(), self.live_since.is_some())
     }
 }
 
@@ -1100,7 +1020,7 @@ pub(super) async fn decide(state: &Arc<AppState>, text: &str) -> Option<Order> {
     if NOT_THAT.split('|').any(|known| known == said) {
         let wrong = super::pill().acted_read.take();
         if let Some(wrong) = wrong {
-            if let Err(error) = crate::blocking::run(|| crate::learned::learn(state, actions::id_of(&wrong), &wrong, actions::AGENT, crate::learned::store::Source::Correction)) {
+            if let Err(error) = crate::blocking::run(|| state.port::<dyn crate::ai::api::Decisions>().learn(state, laya().action_id(&wrong), &wrong, ACTION_AGENT, Source::Correction)) {
                 log::warn!("Action à la voix : correction non gardée ({})", error.message);
             }
         }
@@ -1110,14 +1030,14 @@ pub(super) async fn decide(state: &Arc<AppState>, text: &str) -> Option<Order> {
         pill.decided = None;
         pill.unseen = None;
         let awaits = pill.screen().is_some_and(|screen| screen.question.awaits());
-        if awaits || !actions::is_short(text) || pill.takes_order(text, crate::voice::reply::speaking()) || pill.read_by_rules(text) {
+        if awaits || !laya().action_is_short(text) || pill.takes_order(text, super::ties::speaking()) || pill.read_by_rules(text) {
             return None;
         }
-        actions::read_text(text, &pill.situation())
+        laya().action_text(text, &pill.situation())
     };
-    let action = actions::read(state, &read_text).await;
+    let action = laya().read_action(state, &read_text).await;
     let mut pill = super::pill();
-    let order = action.and_then(|action| of_action(action, text, &pill.voices)).filter(|order| pill.applies(order, crate::voice::reply::speaking()));
+    let order = action.and_then(|action| of_action(action, text, &pill.voices)).filter(|order| pill.applies(order, super::ties::speaking()));
     match &order {
         Some(order) => {
             pill.decided = Some((text.to_string(), order.clone()));
@@ -1131,8 +1051,8 @@ pub(super) async fn decide(state: &Arc<AppState>, text: &str) -> Option<Order> {
 
 /// La pastille apprend les noms des voix, pour lire « avec ma voix » sans attendre.
 pub(super) fn learn_voices(state: &AppState) {
-    if let Ok(config) = crate::blocking::run(|| crate::voice::load_config(state)) {
-        super::pill().voices = config.voices;
+    if let Ok(voices) = crate::blocking::run(|| state.port::<dyn library::Voices>().library(state)) {
+        super::pill().voices = voices;
     }
 }
 
@@ -1155,26 +1075,26 @@ pub(super) async fn make(state: &Arc<AppState>, order: &Order) {
 /// Ce qu’un ordre fait hors de la pastille.
 pub(super) fn carry_out(state: &Arc<AppState>, order: Order) {
     match order {
-        Order::Hush => super::background(async { crate::voice::reply::hush().await }),
+        Order::Hush => super::background(async { super::ties::hush().await }),
         Order::StartConversation => live::start(state),
         Order::Retell(voice) => {
             // Sans nom : la voix de la bibliothèque qui suit celle du récit.
             let voice = if voice.is_empty() { super::pill().next_voice() } else { voice };
-            let wanted = crate::blocking::run(|| library::wanted(state, &voice));
+            let wanted = crate::blocking::run(|| state.port::<dyn library::Voices>().wanted(state, &voice));
             super::pill().retell(&wanted);
             super::publish(state, false);
         }
         Order::ListenStart => {
             let state = state.clone();
             super::background(async move {
-                if let Err(error) = crate::dispatch::dispatch(state.clone(), "meetings.record.start", json!({})).await {
+                if let Err(error) = state.port::<dyn crate::entry::api::Commands>().command(&state, "meetings.record.start", json!({})).await {
                     hearing::failed(&state, tell::MEETING_TARGET, &crate::i18n::translate(&error.message));
                 }
             });
         }
         Order::ListenStop | Order::StopConversation => {
             if !live::stop() {
-                if let Err(error) = crate::blocking::run(|| crate::meetings::stop_recording_from_pill(state)) {
+                if let Err(error) = crate::blocking::run(|| state.port::<dyn crate::meetings::api::Recording>().stop(state)) {
                     log::info!("Écoute arrêtée : {}", error.message);
                 }
             }
@@ -1222,7 +1142,7 @@ pub(super) fn carry_out(state: &Arc<AppState>, order: Order) {
 fn command(state: &Arc<AppState>, name: &'static str, args: Value) {
     let state = state.clone();
     super::background(async move {
-        if let Err(error) = crate::dispatch::dispatch(state.clone(), name, args).await {
+        if let Err(error) = state.port::<dyn crate::entry::api::Commands>().command(&state, name, args).await {
             tell::card(&state, &crate::i18n::translate(&error.message), true);
         }
     });
@@ -1241,7 +1161,7 @@ fn desk(state: &Arc<AppState>, order: Desk) {
     };
     let state = state.clone();
     super::background(async move {
-        match crate::desk::make(&state, order).await {
+        match state.port::<dyn crate::desk::api::Computer>().make(&state, order).await {
             Ok(done) => {
                 if done.undo.is_some() {
                     super::pill().undo = done.undo.clone();
@@ -1269,7 +1189,7 @@ pub(crate) fn said_aloud(phrase: &str) {
 fn say(state: &Arc<AppState>, phrase: String) {
     let state = state.clone();
     super::background(async move {
-        if let Err(error) = crate::voice::reply::say_in_turn(&state, &phrase, true, &crate::voice::reply::Speaker::default()).await {
+        if let Err(error) = state.port::<dyn library::Speech>().say_in_turn(&state, &phrase, true, &library::Speaker::default()).await {
             log::warn!("Réponse non dite : {}", error.message);
         }
     });
@@ -1344,7 +1264,7 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
         "show_stack" => Some(Order::ShowStack),
         "hush" => Some(Order::Hush),
         // Par le chemin de `meeting_start` : sa case « Accès au micro » et sa carte valent ici aussi.
-        "listen_start" => return crate::agent_capabilities::call(state, conversation, "meeting_start", &json!({})).await.unwrap_or_else(|| Ok(Value::Null)),
+        "listen_start" => return state.port::<dyn crate::entry::api::Commands>().tool(state, conversation, "meeting_start", &json!({})).await,
         "listen_stop" => Some(Order::ListenStop),
         "show_meeting" => Some(Order::ShowMeeting),
         "start_conversation" => Some(Order::StartConversation),
@@ -1382,11 +1302,11 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
         _ => "",
     };
     if let Some(text) = missed.filter(|_| !action.is_empty()) {
-        if let Err(error) = crate::blocking::run(|| crate::learned::learn(state, actions::id_of(&text), &text, action, crate::learned::store::Source::Alfred)) {
+        if let Err(error) = crate::blocking::run(|| state.port::<dyn crate::ai::api::Decisions>().learn(state, laya().action_id(&text), &text, action, Source::Alfred)) {
             log::warn!("Action à la voix : exemple non gardé ({})", error.message);
         }
     }
-    let speaking = crate::voice::reply::speaking();
+    let speaking = super::ties::speaking();
     learn_voices(state);
     if let Some(order) = &order {
         // Fermer et couper la voix marchent toujours : sans rien devant, il n’y a rien à faire.
@@ -1409,7 +1329,7 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
             return Err(AppError::new(missing(order)));
         }
     }
-    Ok(super::pill().screen_state(crate::voice::reply::speaking()))
+    Ok(super::pill().screen_state(super::ties::speaking()))
 }
 
 /// Le fait technique qui empêche, et quoi faire à la place.

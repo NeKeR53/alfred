@@ -581,7 +581,7 @@ pub fn open_in_editor(state: &AppState, path: &Path) -> AppResult<String> {
         }
     }
     for editor in EDITORS {
-        if let Ok(program) = crate::commands::resolve(editor) {
+        if let Ok(program) = crate::programs::resolve(editor) {
             if !cfg!(test) {
                 spawn(&program, &[path.as_os_str()], &dir)?;
             }
@@ -596,7 +596,8 @@ pub fn open_in_editor(state: &AppState, path: &Path) -> AppResult<String> {
 
 /// Ouvre un terminal du poste dans `dir` : Terminal sur Mac ; Windows Terminal, à défaut Git Bash, à défaut l’invite
 /// de commandes sous Windows ; l’émulateur par défaut sous Linux.
-pub fn open_terminal(dir: &Path) -> AppResult<()> {
+#[cfg_attr(target_os = "macos", allow(unused_variables))]
+pub fn open_terminal(state: &AppState, dir: &Path) -> AppResult<()> {
     if !dir.is_dir() {
         return Err(AppError::new(format!("« {} » n’est pas un dossier.", dir.display())));
     }
@@ -609,11 +610,11 @@ pub fn open_terminal(dir: &Path) -> AppResult<()> {
     }
     #[cfg(target_os = "windows")]
     {
-        if let Ok(wt) = crate::commands::resolve("wt") {
+        if let Ok(wt) = crate::programs::resolve("wt") {
             return spawn(&wt, &["-d".as_ref(), dir.as_os_str()], dir);
         }
         // Git Bash est à côté de `cmd\git.exe` dans le dossier de Git for Windows (jamais le git de WSL).
-        if let Ok(git) = crate::commands::resolve("git") {
+        if let Ok(git) = crate::programs::resolve("git") {
             if let Some(bash) = git.parent().and_then(Path::parent).map(|root| root.join("git-bash.exe")).filter(|bash| bash.is_file()) {
                 let cd = std::ffi::OsString::from(format!("--cd={}", dir.display()));
                 return spawn(&bash, &[cd.as_os_str()], dir);
@@ -626,7 +627,7 @@ pub fn open_terminal(dir: &Path) -> AppResult<()> {
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         for terminal in ["x-terminal-emulator", "gnome-terminal", "konsole", "xterm"] {
-            if let Ok(program) = crate::commands::resolve(terminal) {
+            if let Ok(program) = crate::programs::resolve(terminal) {
                 return spawn(&program, &[], dir);
             }
         }
@@ -737,7 +738,7 @@ async fn frame(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<
                 "editor" => Ok(json!({ "opened": open_in_editor(state, &target)? })),
                 "terminal" => {
                     let dir = if target.is_dir() { target } else { target.parent().map(Path::to_path_buf).unwrap_or(target) };
-                    open_terminal(&dir)?;
+                    open_terminal(state, &dir)?;
                     Ok(json!({ "opened": "terminal" }))
                 }
                 "explorer" => {

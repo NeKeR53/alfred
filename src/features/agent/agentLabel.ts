@@ -10,8 +10,7 @@
  */
 import { messages } from "../../i18n";
 import { localDateTime } from "../../i18n/format";
-import { ALFRED_AGENT } from "../roster/ids";
-import { knownAgents, rosterStore } from "../roster/store";
+import { ALFRED_AGENT, knownAgents, rosterStore } from "../roster/api";
 import { automationName, isAutomationRun, workAgent } from "./backgroundWork";
 import type { Conversation, ConversationHeader } from "./model";
 import { requestTurn } from "./model";

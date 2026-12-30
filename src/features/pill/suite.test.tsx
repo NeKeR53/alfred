@@ -28,7 +28,7 @@ vi.mock("../../lib/native", () => ({
 
 import { newsOf, PLACE } from "../../../tests/support/pillPlace";
 import { invoke } from "../../lib/native";
-import { CLOSED_VIEW, type PillSuite, type PillView } from "./api";
+import { CLOSED_VIEW, type PillSuite, type PillView } from "./core";
 import { PillWindow } from "./PillWindow";
 import { usePill } from "./store";
 import { useSuite } from "./suite";

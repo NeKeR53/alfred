@@ -18,8 +18,8 @@ use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
-use crate::channels::{self, Outgoing};
 use crate::clients::{self, Granted, Profile, Sent};
+use crate::functions::api::{Live, ModuleData, Outgoing};
 use crate::error::{opt_arg, AppError, AppResult};
 use crate::state::AppState;
 
@@ -272,9 +272,10 @@ async fn receive_file(state: &Arc<AppState>, granted: &Granted, target: Target) 
             Ok(())
         })?;
         let id = uuid::Uuid::new_v4().simple().to_string();
-        (None, dir.join(format!("{id}-{}", crate::conversations::safe_name(&name))))
+        (None, dir.join(format!("{id}-{}", crate::agents::api::safe_name(&name))))
     } else {
-        let incoming = crate::blocking::run(|| crate::module_files::begin(&granted.space, &granted.subject.module, &name, mime.as_deref()))?;
+        let data = state.port::<dyn ModuleData>();
+        let incoming = crate::blocking::run(|| data.receive(&granted.space, &granted.subject.module, &name, mime.as_deref()))?;
         let path = incoming.path.clone();
         (Some(incoming), path)
     };
@@ -309,7 +310,7 @@ async fn receive_file(state: &Arc<AppState>, granted: &Granted, target: Target) 
     let digest: String = crate::hex::encode(&hasher.finalize());
     match incoming {
         Some(incoming) => {
-            let info = crate::blocking::run(|| incoming.finish(size, digest))?;
+            let info = crate::blocking::run(|| (incoming.finish)(size, digest))?;
             Ok(json!({ "status": status.as_u16(), "ok": true, "headers": headers, "file": info }))
         }
         None => {
@@ -530,28 +531,28 @@ impl Decoder {
     }
 }
 
-async fn pump_stream(id: String, mut response: reqwest::Response, mut decoder: Decoder, secrets: Vec<String>) {
+async fn pump_stream(live: Arc<dyn Live>, id: String, mut response: reqwest::Response, mut decoder: Decoder, secrets: Vec<String>) {
     loop {
         match response.chunk().await {
             Ok(Some(chunk)) => {
                 for event in decoder.feed(&chunk, false) {
-                    if !channels::push(&id, event) {
+                    if !live.push(&id, event) {
                         return;
                     }
                 }
             }
             Ok(None) => {
                 for event in decoder.feed(&[], true) {
-                    channels::push(&id, event);
+                    live.push(&id, event);
                 }
-                channels::finish(&id, "fin du flux", false);
+                live.finish(&id, "fin du flux", false);
                 return;
             }
             Err(error) => {
                 for event in decoder.feed(&[], true) {
-                    channels::push(&id, event);
+                    live.push(&id, event);
                 }
-                channels::finish(&id, &clients::network_error(error, &secrets).message, true);
+                live.finish(&id, &clients::network_error(error, &secrets).message, true);
                 return;
             }
         }
@@ -569,10 +570,11 @@ async fn open_stream(state: &Arc<AppState>, granted: &Granted, format: Option<St
     let content_type = headers.get("content-type").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
     let format = Format::parse(format.as_deref(), &content_type)?;
     let space = granted.space.root.to_string_lossy().to_string();
-    let id = channels::open(&space, &granted.subject.module, &granted.client.id, "stream", None)?;
+    let live = state.port::<dyn Live>();
+    let id = live.open_channel(&space, &granted.subject.module, &granted.client.id, "stream", None)?;
     let decoder = Decoder::new(format, secrets.clone());
-    let task = tokio::spawn(pump_stream(id.clone(), response, decoder, secrets));
-    channels::attach(&id, task.abort_handle());
+    let task = tokio::spawn(pump_stream(live.clone(), id.clone(), response, decoder, secrets));
+    live.attach_channel(&id, task.abort_handle());
     Ok(json!({ "status": status.as_u16(), "ok": true, "headers": headers, "channel": id, "format": format!("{format:?}").to_lowercase() }))
 }
 
@@ -591,6 +593,7 @@ pub async fn stream(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
 // ---------------------------------------------------------------------------------------------------------------
 
 async fn pump_socket<S>(
+    live: Arc<dyn Live>,
     id: String,
     socket: tokio_tungstenite::WebSocketStream<S>,
     mut outgoing: mpsc::Receiver<Outgoing>,
@@ -604,13 +607,13 @@ async fn pump_socket<S>(
         tokio::select! {
             received = incoming.next() => match received {
                 Some(Ok(Message::Text(text))) => {
-                    if !channels::push(&id, json!({ "type": "data", "data": clients::redact(text.as_str(), &secrets) })) {
+                    if !live.push(&id, json!({ "type": "data", "data": clients::redact(text.as_str(), &secrets) })) {
                         return;
                     }
                 }
                 Some(Ok(Message::Binary(bytes))) => {
                     let data = base64::engine::general_purpose::STANDARD.encode(Redactor::all(&secrets, &bytes));
-                    if !channels::push(&id, json!({ "type": "data", "data": data, "base64": true })) {
+                    if !live.push(&id, json!({ "type": "data", "data": data, "base64": true })) {
                         return;
                     }
                 }
@@ -618,16 +621,16 @@ async fn pump_socket<S>(
                     let reason = frame
                         .map(|frame| format!("fermé par le service ({}{})", u16::from(frame.code), if frame.reason.is_empty() { String::new() } else { format!(" : {}", clients::redact(frame.reason.as_str(), &secrets)) }))
                         .unwrap_or_else(|| "fermé par le service".to_string());
-                    channels::finish(&id, &reason, false);
+                    live.finish(&id, &reason, false);
                     return;
                 }
                 Some(Ok(_)) => {}
                 Some(Err(error)) => {
-                    channels::finish(&id, &clients::redact(&format!("connexion interrompue : {error}"), &secrets), true);
+                    live.finish(&id, &clients::redact(&format!("connexion interrompue : {error}"), &secrets), true);
                     return;
                 }
                 None => {
-                    channels::finish(&id, "fermé par le service", false);
+                    live.finish(&id, "fermé par le service", false);
                     return;
                 }
             },
@@ -642,7 +645,7 @@ async fn pump_socket<S>(
                     }
                 };
                 if let Err(error) = sink.send(message).await {
-                    channels::finish(&id, &clients::redact(&format!("envoi impossible : {error}"), &secrets), true);
+                    live.finish(&id, &clients::redact(&format!("envoi impossible : {error}"), &secrets), true);
                     return;
                 }
             }
@@ -681,9 +684,10 @@ async fn open_socket(state: &Arc<AppState>, granted: &Granted) -> AppResult<Valu
     let socket = tokio_tungstenite::WebSocketStream::from_raw_socket(upgraded, Role::Client, Some(config)).await;
     let (sender, receiver) = mpsc::channel(64);
     let space = granted.space.root.to_string_lossy().to_string();
-    let id = channels::open(&space, &granted.subject.module, &granted.client.id, "socket", Some(sender))?;
-    let task = tokio::spawn(pump_socket(id.clone(), socket, receiver, secrets));
-    channels::attach(&id, task.abort_handle());
+    let live = state.port::<dyn Live>();
+    let id = live.open_channel(&space, &granted.subject.module, &granted.client.id, "socket", Some(sender))?;
+    let task = tokio::spawn(pump_socket(live.clone(), id.clone(), socket, receiver, secrets));
+    live.attach_channel(&id, task.abort_handle());
     Ok(json!({ "status": status.as_u16(), "ok": true, "headers": headers, "channel": id, "protocol": protocol }))
 }
 

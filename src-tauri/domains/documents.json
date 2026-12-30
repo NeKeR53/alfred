@@ -10,17 +10,5 @@
     "office",
     "vision"
   ],
-  "remaining": [
-    "document_pages → agents",
-    "document_pages → python",
-    "documents → module_files",
-    "documents → permissions",
-    "ocr → ai_providers",
-    "ocr → file_text",
-    "ocr → model_files",
-    "vision → ai_providers",
-    "vision → model_files",
-    "vision → module_files",
-    "vision → permissions"
-  ]
+  "remaining": []
 }

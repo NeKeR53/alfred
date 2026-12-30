@@ -11,14 +11,15 @@
  * - panne : un catalogue illisible le dit dans un encart, avec « Réessayer » ; un skill introuvable aussi, avec un
  *   lien vers les skills.
  */
+
 import { Puzzle } from "lucide-react";
 import { useEffect } from "react";
 import { Alert, List, PageSection } from "socle-ui";
 import { useT } from "../../i18n";
 import { Stack } from "../../kit";
-import { invoke } from "../../lib/native";
-import { type ApmStatus, apmApi, startApm, useApm } from "../skills/apm";
-import type { SkillSetupStep } from "./api";
+import { type ApmStatus, apmApi, startApm, useApm } from "../skills/api";
+import type { SkillSetupStep } from "./core";
+import { core } from "./core";
 
 /** Où trouver un skill manquant : la source qu’APM installe, et le marketplace qui le propose. */
 export interface SkillSource {
@@ -53,7 +54,7 @@ export function useSkillSources(names: string[], enabled: boolean) {
 export async function installSkills(names: string[], known: Map<string, SkillSource>): Promise<string[]> {
   let status: ApmStatus | undefined = useApm.getState().status;
   if (!status) {
-    status = await invoke<ApmStatus>("skillsApm.status");
+    status = await core.skillsApmStatus<ApmStatus>();
     useApm.setState({ status });
   }
   if (!status.installed) await apmApi.setup();

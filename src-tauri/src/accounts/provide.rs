@@ -19,6 +19,7 @@ use crate::{clients, folders, oauth, permissions, vault};
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
     ports.provide::<dyn Services>(Arc::new(Clients));
+    crate::space::api::plugs::SERVICES.plug(Arc::new(Clients));
     ports.provide::<dyn ServiceSetup>(Arc::new(Setup));
     ports.provide::<dyn Secrets>(Arc::new(Vault));
     ports.provide::<dyn Folders>(Arc::new(Granted));
@@ -67,7 +68,7 @@ impl Services for Clients {
     }
 
     fn exists(&self, space: &Space, id: &str) -> bool {
-        clients::client_path(space, id).is_file()
+        crate::space::types::client_path(space, id).is_file()
     }
 
     fn using_secret(&self, space: &Space, secret: &str) -> Vec<String> {

@@ -15,9 +15,9 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
-use crate::agents::api::{Autonomy, Provider};
 use crate::error::{AppError, AppResult};
-use crate::space::types::Space;
+use crate::space::api::CliDecl;
+use crate::space::types::{ClientNeed, Space};
 use crate::state::AppState;
 
 // --- Fonctions, passages et appels entrants ----------------------------------------------------------------------
@@ -77,7 +77,7 @@ pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
 
 // --- Programmes et déclarations d’un module ----------------------------------------------------------------------
 
-pub use crate::space::api::{ModuleAgent, Runtime};
+pub use crate::space::api::Runtime;
 
 /// Délai maximal d’un appel, comme pour une fonction TypeScript.
 pub const TIMEOUT: Duration = Duration::from_secs(120);
@@ -87,21 +87,8 @@ pub struct Interpreter {
     pub args: Vec<String>,
 }
 
-/// Harnais, modèle et effort propres à un module.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ModuleHarness {
-    pub provider: Option<String>,
-    pub model: Option<String>,
-    pub effort: Option<String>,
-}
-
-/// Trouver un programme du poste, et dire ce qu’un module déclare pour les siens.
+/// Les interpréteurs des scripts, et ce qu’un module déclare pour ses programmes.
 pub trait Programs: Send + Sync {
-    /// Un programme nommé, dans le PATH de connexion.
-    fn resolve(&self, name: &str) -> AppResult<PathBuf>;
-    /// Comme `resolve`, avec le PATH de l’appelant et des dossiers en plus.
-    fn find(&self, name: &str, path: &str, windows: bool, extra: &[PathBuf]) -> Option<PathBuf>;
-    fn uv(&self) -> Option<PathBuf>;
     fn interpreter(&self, runtime: Runtime) -> Option<Interpreter>;
     /// Ce que `check` dit d’un interpréteur absent.
     fn missing(&self, runtime: Runtime) -> Option<String>;
@@ -109,13 +96,118 @@ pub trait Programs: Send + Sync {
     fn python_problems(&self, requirements: &[String], version: Option<&str>, unknown: &[String]) -> Vec<String>;
     /// Préfixes de commande des outils du module trouvés sur le poste.
     fn agent_commands(&self, state: &AppState, space: &Space, module: &str) -> Vec<String>;
-    fn module_harness(&self, state: &AppState, module: &str) -> Option<ModuleHarness>;
-    /// Ce que `check` dit de `agent` dans `module.json`.
-    fn agent_problems(&self, agent: &ModuleAgent) -> Vec<String>;
-    /// Réglages que prendra une conversation liée à ce module (`agentModules.bind`).
-    fn session_settings(&self, state: &AppState, module: &str, args: &Value) -> AppResult<Value>;
-    /// Ce que le module impose à une session de sa page : harnais, modèle, effort, autorisation.
-    fn impose(&self, state: &AppState, module: &str, provider: &mut Provider, model: &mut Option<String>, effort: &mut Option<String>, autonomy: &mut Autonomy) -> AppResult<()>;
+    /// Ce que `check` dit d’un programme de `cli` déclaré par `owner`.
+    fn cli_problems(&self, owner: &str, name: &str, decl: &CliDecl, needs: &[ClientNeed]) -> Vec<String>;
+}
+
+/// Interpréteur d’un langage, cherché dans `path` puis, sous Windows, dans les dossiers de Git.
+pub fn interpreter_in(runtime: Runtime, path: &str) -> Option<Interpreter> {
+    #[allow(unused_mut)]
+    let mut extra = Vec::new();
+    #[cfg(windows)]
+    for variable in ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"] {
+        if let Ok(base) = std::env::var(variable) {
+            extra.push(PathBuf::from(&base).join("Git").join("bin"));
+            extra.push(PathBuf::from(&base).join("Programs").join("Git").join("bin"));
+        }
+    }
+    find_interpreter(runtime, path, cfg!(windows), &extra)
+}
+
+/// Un dossier que l’on n’utilise pas : le `bash.exe` de System32 lance WSL, et `WindowsApps` ne contient que des
+/// alias qui ouvrent le Microsoft Store.
+fn excluded(dir: &str, windows: bool) -> bool {
+    let lower = dir.to_ascii_lowercase().replace('/', "\\");
+    windows && (lower.ends_with("\\windows\\system32") || lower.contains("\\windowsapps"))
+}
+
+pub fn find_interpreter(runtime: Runtime, path: &str, windows: bool, extra: &[PathBuf]) -> Option<Interpreter> {
+    let separator = if windows { ';' } else { ':' };
+    let lookup = |name: &str, skip_system: bool| -> Option<PathBuf> {
+        let file = if windows { format!("{name}.exe") } else { name.to_string() };
+        path.split(separator)
+            .filter(|dir| !dir.is_empty())
+            .filter(|dir| !(skip_system && excluded(dir, windows)))
+            .map(PathBuf::from)
+            .chain(extra.iter().cloned())
+            .map(|dir| dir.join(&file))
+            .find(|candidate| candidate.is_file())
+    };
+    let found = |program: PathBuf, args: &[&str]| Interpreter {
+        program,
+        args: args.iter().map(|arg| arg.to_string()).collect(),
+    };
+    match runtime {
+        Runtime::Ts => None,
+        Runtime::Bash => lookup("bash", true).map(|program| found(program, &[])),
+        Runtime::Pwsh => {
+            let args = ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"];
+            lookup("pwsh", false)
+                .or_else(|| if windows { lookup("powershell", false) } else { None })
+                .map(|program| found(program, &args))
+        }
+        Runtime::Python => lookup("python3", true)
+            .or_else(|| lookup("python", true))
+            .map(|program| found(program, &[]))
+            .or_else(|| if windows { lookup("py", false).map(|program| found(program, &["-3"])) } else { None }),
+    }
+}
+
+// --- Outil en ligne de commande d’un module ----------------------------------------------------------------------
+
+/// Problèmes de forme d’une déclaration (`check`, `structure`).
+pub fn declaration_problems(owner: &str, name: &str, decl: &CliDecl, needs: &[ClientNeed]) -> Vec<String> {
+    let mut problems = Vec::new();
+    if !crate::space::types::valid_id(name) {
+        problems.push(format!("{owner} : `cli` « {name} » n’est pas un nom valide (lettres minuscules, chiffres, tirets)."));
+    }
+    let program = decl.program(name);
+    if program.contains(['/', '\\', ' ']) || program.starts_with('-') || program.starts_with('.') {
+        problems.push(format!(
+            "{owner} : `cli.{name}.command` doit être un nom de programme (« {program} ») ; le chemin, Alfred le trouve, ou l’utilisateur le choisit."
+        ));
+    }
+    if let Some(version) = &decl.version {
+        if requirement(version).is_none() {
+            problems.push(format!("{owner} : `cli.{name}.version` « {version} » illisible (attendu : `>=0.4`, `^1.2`, `1.2.3`)."));
+        }
+    }
+    for first in &decl.allow {
+        if first.is_empty() || first.starts_with('-') || first.chars().any(|c| c.is_whitespace() || "*\"'`$;&|<>()".contains(c)) {
+            problems.push(format!("{owner} : `cli.{name}.allow` : « {first} » n’est pas un nom de sous-commande."));
+        }
+    }
+    for key in decl.install.keys() {
+        if !["mac", "windows", "linux"].contains(&key.as_str()) {
+            problems.push(format!("{owner} : `cli.{name}.install` : système inconnu « {key} » (mac, windows, linux)."));
+        }
+    }
+    if let Some(account) = &decl.account {
+        problems.extend(crate::accounts::api::problems(owner, name, account, needs));
+    }
+    problems
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Op {
+    AtLeast,
+    Above,
+    AtMost,
+    Below,
+    Exact,
+    Caret,
+    Tilde,
+}
+
+pub fn requirement(text: &str) -> Option<(Op, Vec<u64>)> {
+    let text = text.trim();
+    let (op, rest) = [(">=", Op::AtLeast), ("<=", Op::AtMost), (">", Op::Above), ("<", Op::Below), ("=", Op::Exact), ("^", Op::Caret), ("~", Op::Tilde)]
+        .into_iter()
+        .find_map(|(prefix, op)| text.strip_prefix(prefix).map(|rest| (op, rest)))
+        .unwrap_or((Op::AtLeast, text));
+    let rest = rest.trim().trim_start_matches('v');
+    let parts: Vec<u64> = rest.split('.').map(|part| part.parse().ok()).collect::<Option<_>>()?;
+    (!parts.is_empty()).then_some((op, parts))
 }
 
 // --- États, partage et canaux ------------------------------------------------------------------------------------

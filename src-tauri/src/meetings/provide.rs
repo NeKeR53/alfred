@@ -8,8 +8,8 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio::sync::oneshot;
 
-use super::api::{AlfredInMeeting, Followups, KeptVoice, Match, Models, Moment, Proposal, Recent, Recording, Unknown, View, Voices};
-use super::{alfred, asking, audio_file, capture, db, diarize, followup, naming, replay, store};
+use super::api::{AlfredInMeeting, Cutter, Followups, KeptVoice, Match, Models, Moment, Proposal, Recent, Recording, Unknown, View, Voices};
+use super::{alfred, asking, audio_file, chunker, capture, db, diarize, followup, naming, recognize, replay, store, suite};
 use crate::error::AppResult;
 use crate::ports::Ports;
 use crate::state::AppState;
@@ -41,6 +41,21 @@ impl Recording for Listening {
     fn read_sound(&self, input: &Path, scratch: &Path, rate: u32, each: &mut dyn FnMut(&[f32]) -> bool) -> Result<u64, String> {
         audio_file::import_at(input, scratch, rate, each)
     }
+
+    fn cutter(&self) -> Cutter {
+        let mut chunker = chunker::Chunker::new();
+        Box::new(move |samples| {
+            let chunks = match samples {
+                Some(samples) => chunker.push(samples),
+                None => chunker.finish().into_iter().collect(),
+            };
+            chunks.into_iter().map(|chunk| (chunk.start, chunk.end)).collect()
+        })
+    }
+
+    fn invented(&self, text: &str) -> bool {
+        chunker::is_hallucination(text)
+    }
 }
 
 struct InMeeting;
@@ -54,8 +69,8 @@ impl AlfredInMeeting for InMeeting {
         alfred::mask_begin(text)
     }
 
-    fn speech_begins_on_headset(&self, text: &str) -> AppResult<oneshot::Receiver<()>> {
-        alfred::mask_headset(text)
+    fn speech_starts(&self, text: &str, headset: bool) -> AppResult<Option<oneshot::Receiver<()>>> {
+        if headset { alfred::mask_headset(text).map(Some) } else { alfred::mask_begin(text).map(|()| None) }
     }
 
     fn speech_heard(&self) {
@@ -79,8 +94,7 @@ impl Voices for Speakers {
     }
 
     fn print(&self, state: &AppState, meeting: &str, track: usize, start_ms: u64, end_ms: u64) -> AppResult<Vec<f32>> {
-        let range = [[start_ms * 16, end_ms * 16]];
-        diarize::print(state, &super::audio_path(state, meeting), Some(track), &range)
+        recognize::print(state, meeting, track, start_ms, end_ms)
     }
 
     fn unknown(&self, state: &AppState, meeting: &str, asked: &[Moment]) -> AppResult<Option<Unknown>> {
@@ -126,6 +140,18 @@ impl Voices for Speakers {
     fn stop_playing(&self) -> bool {
         replay::stop()
     }
+
+    fn give_instead(&self, state: &AppState, meeting: &str, at: Moment, name: &str) -> AppResult<()> {
+        recognize::give_instead(state, meeting, at, name)
+    }
+
+    fn user_and_others(&self, state: &AppState) -> (Option<Vec<f32>>, Vec<(String, Vec<f32>)>) {
+        recognize::split(state)
+    }
+
+    fn is_someone_else(&self, state: &AppState, meeting: &str, track: usize, start_ms: u64, end_ms: u64) -> bool {
+        recognize::another(state, meeting, track, start_ms, end_ms)
+    }
 }
 
 struct Suites;
@@ -139,12 +165,12 @@ impl Followups for Suites {
         followup::take(state, meeting, checked)
     }
 
-    fn finished(&self, state: &AppState, meeting: &str, proposal: &str, done: bool) {
-        followup::finished(state, meeting, proposal, done);
+    fn accept<'a>(&'a self, state: &'a Arc<AppState>, meeting: String, checked: Vec<String>) -> BoxFuture<'a, AppResult<Value>> {
+        Box::pin(suite::accept(state, meeting, checked))
     }
 
-    fn context(&self, state: &AppState, meeting: &str, proposals: &[Proposal]) -> AppResult<Value> {
-        followup::context(state, meeting, proposals)
+    fn mail<'a>(&'a self, state: &'a Arc<AppState>, meeting: String) -> BoxFuture<'a, AppResult<Value>> {
+        Box::pin(suite::mail(state, meeting))
     }
 }
 
@@ -171,6 +197,9 @@ impl Models for Computing {
 
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
+    crate::voice::api::stops_with(|| {
+        replay::stop();
+    });
     ports.provide::<dyn Recording>(Arc::new(Listening));
     ports.provide::<dyn AlfredInMeeting>(Arc::new(InMeeting));
     ports.provide::<dyn Voices>(Arc::new(Speakers));

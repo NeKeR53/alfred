@@ -5,7 +5,6 @@
  */
 
 import type { ReactNode } from "react";
-import { requestReveal } from "../features/vault/SecretReveal";
 import { messages } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import {
@@ -29,6 +28,7 @@ import { type NotificationAction, notify } from "./notifications";
 import { cleanView, closeView, type OpenedView, openView, sectionOfPage, useOpenViews, viewKey } from "./openViews";
 import { openedPageMemory, rememberPageValue } from "./pageMemory";
 import { pageWindowParams, pageWindowReference } from "./pageWindowMode";
+import { slots } from "./slots";
 import { useShell } from "./store";
 import { setTopBarActions } from "./topBarActions";
 import { declareTopBarSearch, removeTopBarSearch, setTopBarQuery, topBarQueryOf } from "./topBarSearchStore";
@@ -1171,7 +1171,7 @@ export async function handleFrameRequest(
     case "secrets.reveal": {
       if (identity.kind === "function")
         throw new AlfredError({ message: "Une fonction n’affiche pas de secret : sa page appelle secrets.reveal." });
-      const shown = await requestReveal({
+      const shown = await slots.reveal({
         subject,
         ref: String(params.ref ?? ""),
         label: typeof params.label === "string" ? params.label : undefined,

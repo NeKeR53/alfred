@@ -14,7 +14,10 @@ use serde_json::{json, Value};
 
 use crate::app_db;
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::ModuleManifest;
+use crate::ai::api::Engines;
+use crate::skills::api::ModuleSkills;
+use crate::space::api::ModuleManifest;
+use crate::space::types::{valid_id, ClientNeed};
 use crate::state::AppState;
 
 /// Traite les commandes de ce module ; `None` quand la commande ne le concerne pas.
@@ -91,26 +94,27 @@ pub fn status(state: &Arc<AppState>, only: Option<&str>) -> AppResult<Value> {
     let space = state.space()?;
     let overview = crate::clients::overview(state)?;
     let modules: Vec<ModuleManifest> = space.module_ids().iter().filter_map(|id| space.module(id).ok()).collect();
-    let items: Vec<Value> = modules
+    let (engines, module_skills) = (state.port::<dyn Engines>(), state.port::<dyn ModuleSkills>());
+    let items = modules
         .iter()
         .filter(|module| only.is_none_or(|only| only == module.id))
         .map(|module| {
             let mut item = module_status(&modules, module, &overview);
-            let ai = crate::ai_providers::module_steps(state, module);
+            let ai = engines.module_steps(state, module);
             if ai.iter().any(|step| step["optional"] != json!(true) && step["state"] != json!("ready")) {
                 item["ready"] = json!(false);
             }
             item["aiSteps"] = json!(ai);
             // Skills dont dépendent le module et ceux qu’il requiert : un skill absent le rend inutilisable.
-            let skills = skill_steps(&space.root, &modules, module);
+            let skills = skill_steps(module_skills.as_ref(), &space.root, &modules, module);
             if skills.iter().any(|step| step["state"] != json!("ready")) {
                 item["ready"] = json!(false);
             }
             item["skillSteps"] = json!(skills);
-            item["warnings"] = json!(crate::ai_providers::module_warnings(module));
-            item
+            item["warnings"] = json!(engines.module_warnings(module));
+            Ok(item)
         })
-        .collect();
+        .collect::<AppResult<Vec<Value>>>()?;
     Ok(json!({ "modules": items }))
 }
 
@@ -119,7 +123,7 @@ fn needs_of<'a>(
     modules: &'a [ModuleManifest],
     module: &'a ModuleManifest,
     seen: &mut BTreeSet<String>,
-    out: &mut Vec<(&'a ModuleManifest, &'a crate::space::ClientNeed)>,
+    out: &mut Vec<(&'a ModuleManifest, &'a ClientNeed)>,
 ) {
     if !seen.insert(module.id.clone()) {
         return;
@@ -136,7 +140,7 @@ fn needs_of<'a>(
 
 /// Skills dont `module` et ses dépendances ont besoin (`skill`, puis `skills`), chacun une fois : `ready` s’il est
 /// dans l’espace, sinon `missing`. Alfred ne les installe jamais lui-même : l’utilisateur le fait (Plugins → Skills).
-fn skill_steps(root: &std::path::Path, modules: &[ModuleManifest], module: &ModuleManifest) -> Vec<Value> {
+fn skill_steps(skill_set: &dyn ModuleSkills, root: &std::path::Path, modules: &[ModuleManifest], module: &ModuleManifest) -> Vec<Value> {
     let mut chain = Vec::new();
     let mut seen = BTreeSet::new();
     let mut queue = vec![module];
@@ -154,9 +158,9 @@ fn skill_steps(root: &std::path::Path, modules: &[ModuleManifest], module: &Modu
     let mut names = BTreeSet::new();
     let mut steps = Vec::new();
     for owner in chain {
-        let missing = crate::skill_modules::missing_skills(root, owner);
+        let missing = skill_set.missing(root, owner.skill.as_deref(), &owner.skills);
         for name in owner.skill.iter().chain(&owner.skills) {
-            if !crate::space::valid_id(name) || !names.insert(name.clone()) {
+            if !valid_id(name) || !names.insert(name.clone()) {
                 continue;
             }
             steps.push(json!({
@@ -194,7 +198,7 @@ fn module_status(modules: &[ModuleManifest], module: &ModuleManifest, overview: 
 /// - `untested` : un compte est prêt mais n’a pas encore été testé dans son état actuel ;
 /// - `failed` : les comptes prêts ont tous échoué à leur dernier test ;
 /// - `ready` : au moins un compte est prêt et son dernier test a réussi.
-fn step(owner: &ModuleManifest, need: &crate::space::ClientNeed, overview: &Value) -> Value {
+fn step(owner: &ModuleManifest, need: &ClientNeed, overview: &Value) -> Value {
     let key = format!("{}/{}", owner.id, need.id);
     let resolved = overview["needs"]
         .as_array()

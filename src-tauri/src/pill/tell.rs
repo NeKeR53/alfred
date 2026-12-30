@@ -14,14 +14,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::json;
 
-use crate::agent_roster::ALFRED;
-use crate::agent_traces::Kind;
+use crate::agents::api::ALFRED;
+use crate::agents::api::Kind;
 use super::questions::Question;
 use super::subject::Reminder;
 use crate::state::AppState;
-use crate::voice::reply;
+use crate::voice::api::Speech;
 
-pub use super::api::{AGENT_TARGET, HOW_TO_TELL, WHICH};
+pub use super::api::{AGENT_TARGET, WHICH};
 /// Destination d’un compte rendu : une page d’Alfred.
 pub const PAGE_TARGET: &str = "page:";
 /// Destination d’une nouvelle : une réunion, en grand dans la pastille.
@@ -79,7 +79,7 @@ pub fn take_told(run: &str) -> bool {
 
 /// Le passage d’automatisation que mène cette conversation : l’automatisation, sinon la conversation elle-même.
 pub fn passage_of(state: &AppState, conversation: &str) -> Option<String> {
-    crate::agent_tools::scope_of(state, conversation)
+    crate::conversation_scope::scope_of(state, conversation)
         .and_then(|scope| scope.module.strip_prefix("automatisation:").map(|rest| rest.split(':').next().unwrap_or(rest).to_string()))
         .or_else(|| conversation.starts_with("auto-").then(|| conversation.to_string()))
 }
@@ -114,13 +114,13 @@ pub fn asked(run: &str) {
 
 /// D’où vient le retour d’un passage : son automatisation, par son nom (AP-66).
 pub(super) fn source_of(state: &AppState, run: &str) -> Option<String> {
-    let name = crate::blocking::run(|| crate::automations::name_of(state, run))?;
+    let name = crate::blocking::run(|| state.port::<dyn crate::automations::api::AutomationDirectory>().name_of(state, run))?;
     Some(crate::i18n::tr(&crate::i18n::fr(format!("Automatisation « {name} »"))))
 }
 
 /// Le sujet d’un retour d’automatisation (AP-143) : son nom.
 pub(crate) fn subject_of(state: &AppState, run: &str) -> Option<String> {
-    let name = crate::blocking::run(|| crate::automations::name_of(state, run))?;
+    let name = crate::blocking::run(|| state.port::<dyn crate::automations::api::AutomationDirectory>().name_of(state, run))?;
     super::subject::clean(&name)
 }
 
@@ -130,9 +130,9 @@ fn reminder_of(state: &AppState, run: &str) -> Option<Reminder> {
 
 /// Dit la phrase que l’utilisateur a demandé à entendre, à son tour.
 #[cfg(not(test))]
-pub(super) fn say_later(state: Arc<AppState>, phrase: String, speaker: reply::Speaker) {
+pub(super) fn say_later(state: Arc<AppState>, phrase: String, speaker: crate::voice::api::Speaker) {
     super::background(async move {
-        if let Err(error) = reply::say_in_turn(&state, &phrase, false, &speaker).await {
+        if let Err(error) = state.port::<dyn Speech>().say_in_turn(&state, &phrase, false, &speaker).await {
             log::warn!("Retour d’un travail de fond non dit : {}", error.message);
         }
     });
@@ -140,14 +140,14 @@ pub(super) fn say_later(state: Arc<AppState>, phrase: String, speaker: reply::Sp
 
 /// Les tests n’ont pas de voix : ce qu’elle dirait.
 #[cfg(test)]
-pub(super) fn say_later(_: Arc<AppState>, phrase: String, _: reply::Speaker) {
+pub(super) fn say_later(_: Arc<AppState>, phrase: String, _: crate::voice::api::Speaker) {
     tests::HEARD.lock().unwrap().push(phrase);
 }
 
 /// La phrase avec le nom de l’agent devant, s’il n’y est pas déjà (AP-64). Trop longue avec lui, elle se dit sans.
 pub fn named(name: Option<&str>, phrase: &str) -> String {
     name.filter(|name| !phrase.to_lowercase().contains(&name.to_lowercase()))
-        .and_then(|name| reply::check(&format!("{name} : {phrase}")).ok())
+        .and_then(|name| crate::voice::api::spoken::check(&format!("{name} : {phrase}")).ok())
         .unwrap_or_else(|| phrase.to_string())
 }
 
@@ -211,13 +211,13 @@ fn put(state: &AppState, run: &str, question: Question, report: super::Report, b
 
 /// Ce que fait une conversation en ce moment : ses contenus vont ensemble.
 fn work_of(state: &AppState, conversation: &str) -> String {
-    let turn = crate::agents::session::turn_of(state, conversation).unwrap_or_default();
+    let turn = state.port::<dyn crate::agents::api::Sessions>().turn_of(state, conversation).unwrap_or_default();
     format!("{conversation} {turn}")
 }
 
 /// L’agent au nom de qui parle la pastille ; rien pour Alfred.
 pub(super) fn worker(state: &AppState, agent: &str) -> Option<super::activities::Worker> {
-    let name = (agent != ALFRED).then(|| crate::agent_roster::find(state, agent).ok().flatten().map(|found| found.definition.name)).flatten()?;
+    let name = (agent != ALFRED).then(|| state.port::<dyn crate::agents::api::Roster>().find(state, agent).ok().flatten().map(|found| found.definition.name)).flatten()?;
     Some(super::activities::Worker { id: agent.to_string(), name, icon: None })
 }
 
@@ -226,7 +226,7 @@ pub(super) fn worker(state: &AppState, agent: &str) -> Option<super::activities:
 pub fn announce(state: &AppState, conversation: &str, name: &str, title: &str, body: Option<&str>, show: Option<Question>, over: bool) -> Option<(String, bool)> {
     let over = over && show.is_none();
     let question = content_of(conversation, name, title, body, show)?;
-    let agent = worker(state, &crate::agent_roster::agent_of(state, conversation));
+    let agent = worker(state, &state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation));
     let reminder = passage_of(state, conversation).and_then(|run| reminder_of(state, &run));
     let report = super::Report { title: Some(title.to_string()), agent, reminder, settled: over, ..super::Report::of(conversation, &super::shown_text(body.unwrap_or_default())) };
     let (id, _) = put(state, &work_of(state, conversation), question, report, false, name);
@@ -269,13 +269,13 @@ fn show_from(state: &AppState, conversation: &str, agent: &str, passage: Option<
     // Le fil garde une ligne qui le rouvre, comme pour une question (AP-167).
     if passage.is_none() && !joins {
         let line = crate::i18n::tr(&crate::i18n::fr(format!("À voir : {}", content_link(&title, &id))));
-        crate::blocking::run(|| crate::agent_traces::record_asked(state, agent, conversation, &line, None));
+        crate::blocking::run(|| state.port::<dyn crate::agents::api::Traces>().record_asked(state, agent, conversation, &line, None));
     }
     if let Some(passage) = passage {
         told().insert(passage.to_string());
         let from = source_of(state, passage);
         if agent != ALFRED {
-            crate::agent_traces::record_from(state, Kind::Information, agent, ALFRED, &title, from.as_deref());
+            state.port::<dyn crate::agents::api::Traces>().record(state, Kind::Information, agent, ALFRED, &title, from.as_deref());
         }
     }
     id
@@ -304,7 +304,7 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
     };
     let source = run.and_then(|run| source_of(state, run));
     if agent != ALFRED {
-        crate::agent_traces::record_from(state, Kind::Information, agent, ALFRED, &text, source.as_deref());
+        state.port::<dyn crate::agents::api::Traces>().record(state, Kind::Information, agent, ALFRED, &text, source.as_deref());
     }
     let thread = format!("{AGENT_TARGET}{agent}");
     let shown_by = name.as_deref().unwrap_or("Alfred");
@@ -320,7 +320,7 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
     let aloud = say.filter(|_| !failed).map(|say| named(name.as_deref(), say));
     let speak = || {
         if let Some(phrase) = aloud {
-            say_later(state.clone(), phrase, reply::Speaker { agent: agent.to_string(), source, voice: voice.map(str::to_string), ..Default::default() });
+            say_later(state.clone(), phrase, crate::voice::api::Speaker { agent: agent.to_string(), source, voice: voice.map(str::to_string), ..Default::default() });
         }
     };
     let Some(question) = question else {

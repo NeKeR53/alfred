@@ -4,26 +4,27 @@
  * barre du haut. Chemin de chargement : le dernier état connu s’affiche, sa relecture le remplace ; les barres viennent
  * après, et un dossier injoignable se dit à leur place, sans retenir le reste.
  */
+
 import { Bot, Cpu, Eraser, FolderOpen, Pause, Play, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, type CheckTile, RetentionBars, type Setting, useConfirm, useOpenForm } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
-import { invoke, onNativeEvent, pickFolder } from "../../lib/native";
+import { pickFolder } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import type { RubricView } from "../../shell/types";
-import { readModuleProviders } from "../aiModels/api";
-import { configureModule } from "../aiModels/configure";
-import { moduleTile } from "../modules/moduleTile";
-import { AgentLogoIcon } from "../roster/agentLogo";
-import { ALFRED_AGENT, knownAgents, rosterStore } from "../roster/store";
+import { configureModule, readModuleProviders } from "../aiModels/api";
+import { moduleTile } from "../modules/api";
+import { AgentLogoIcon, ALFRED_AGENT, knownAgents, rosterStore } from "../roster/api";
 import {
   consolidateMemory,
+  core,
+  coreEvents,
   describeMemoryModel,
   forgetMemory,
   MEMORY_CHANGED,
@@ -32,11 +33,12 @@ import {
   type MemoryOverview,
   type MemoryPatch,
   type MemoryWeeks,
+  onCoreEvent,
   readMemory,
   readMemoryModel,
   readMemoryWeeks,
   updateMemory,
-} from "./api";
+} from "./core";
 import { useRememberedFacts } from "./RememberedFacts";
 
 /** Un an de barres, en jours, et les durées permises des textes complets. */
@@ -94,8 +96,8 @@ export function useMemory() {
     void load();
     void loadModel();
     const stops = [
-      onNativeEvent(MEMORY_CHANGED, () => void load()),
-      onNativeEvent("ai:providers", () => void loadModel()),
+      onCoreEvent(MEMORY_CHANGED, () => void load()),
+      coreEvents.aiProviders(() => void loadModel()),
       onCoreCatchUp(load),
     ];
     return () => {
@@ -426,7 +428,7 @@ export function useMemoryRubric(): RubricView {
             "folder",
             m.showFolder,
             FolderOpen,
-            () => run(() => invoke("files.reveal", { path: folder }), m.folderNotShown),
+            () => run(() => core.filesReveal({ path: folder }), m.folderNotShown),
             !folderExists,
           ),
           action("model", model?.effectiveModel ?? m.chooseModel, Cpu, () => void editModel()),

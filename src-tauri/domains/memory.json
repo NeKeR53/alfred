@@ -6,14 +6,5 @@
     "memory",
     "memory::api"
   ],
-  "remaining": [
-    "memory → agent_roster",
-    "memory → ai_providers",
-    "memory → ai_secret",
-    "memory → module_files",
-    "memory → module_semantic",
-    "memory → permissions",
-    "memory → space",
-    "memory → vault"
-  ]
+  "remaining": []
 }

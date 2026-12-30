@@ -3,6 +3,7 @@
  * HTTP local, script, un état qui change) lance une action (des fonctions dans l’ordre, ou un script). Un agent ne part
  * que si le script le demande (A-36). Il s’ouvre en modale depuis la page Activité.
  */
+
 import { useEffect, useState } from "react";
 import {
   Alert,
@@ -19,12 +20,10 @@ import {
 } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
 import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
-import { setComposerDraft } from "../agent/drafts";
-import { ensureThread, openThread } from "../agent/threadActions";
-import { ALFRED_AGENT, knownAgents, rosterStore } from "../roster/store";
+import { ensureThread, openThread, setComposerDraft } from "../agent/api";
+import { ALFRED_AGENT, knownAgents, rosterStore } from "../roster/api";
 import {
   type AutomationAction,
   type AutomationDraft,
@@ -35,13 +34,14 @@ import {
   type AutomationSupervision,
   type AutomationTrigger,
   type CalendarTrigger,
+  core,
   type DeclaredState,
   listDeclaredStates,
   MAX_ASK_MINUTES,
   newAutomationScript,
   STEP_CAPABILITIES,
   saveAutomation,
-} from "./api";
+} from "./core";
 
 const NONE = "__aucun__";
 
@@ -750,9 +750,11 @@ function EditForm({
               size="sm"
               variant="subtle"
               onPress={() =>
-                void invoke("files.open", { path: scriptFile }).catch((failure) =>
-                  notify({ title: t.scriptNotOpened, description: errorMessage(failure), tone: "error" }),
-                )
+                void core
+                  .filesOpen({ path: scriptFile })
+                  .catch((failure) =>
+                    notify({ title: t.scriptNotOpened, description: errorMessage(failure), tone: "error" }),
+                  )
               }
             >
               {t.openScript}

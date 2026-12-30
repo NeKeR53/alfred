@@ -2,14 +2,14 @@
  * Préparation d’un envoi : le tour ouvert, le texte et ses contextes, et la reprise de l’historique. Rien ici ne
  * touche à l’écran.
  */
+
 import { ALFRED_LOCALES, alfredMessages, messages } from "../../i18n";
-import { invoke } from "../../lib/native";
-import { ALFRED_AGENT } from "../roster/store";
-import { tracesStore } from "../roster/traces";
+import { ALFRED_AGENT, tracesStore } from "../roster/api";
 import { isAgentConversation } from "./agentLabel";
 import { backgroundNews } from "./backgroundWork";
 import { delegates, delegationLines } from "./briefing";
 import { tables } from "./conversationTables";
+import { core } from "./core";
 import {
   type Conversation,
   type ConversationHeader,
@@ -118,7 +118,7 @@ export function createTurnText({ current, headers, patchConversation }: TurnText
  * la mémoire (3 s, `agent_sessions.rs`) : une recherche lente ne retient pas le message.
  */
 function threadBrief(conversation: string, request: string): Promise<SessionBrief | undefined> {
-  return invoke<SessionBrief | null>("roster.session.brief", { conversation, request }).then(
+  return core.rosterSessionBrief<SessionBrief | null>({ conversation, request }).then(
     (value) => {
       if (value?.errors?.length) console.warn("Reprise de session incomplète :", value.errors.join(" ; "));
       return value ?? undefined;

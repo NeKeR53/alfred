@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { newsOf } from "../../../tests/support/pillPlace";
 import { messages } from "../../i18n";
-import type { PillNotice } from "./api";
 import { cardOf, type Drawn } from "./cards";
+import type { PillNotice } from "./core";
 
 const kept = (patch: object, opened?: boolean) =>
   ({ ...newsOf(patch), seen: true, ...(opened ? { opened } : {}) }) as PillNotice;

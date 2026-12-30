@@ -27,9 +27,9 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::agents::session::Harness;
+use crate::agents::api::{Harness, ModuleAgents};
 use crate::ai_providers::{Provider, RemoteProvider};
-use crate::agents::PROVIDERS;
+use crate::agents::api::{simple_value, Provider as Harnais, Roster, Sessions, PROVIDERS};
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::state::AppState;
 
@@ -97,7 +97,7 @@ fn module_setting(module: &str) -> String {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Le module déclare-t-il lui-même ses données secrètes (`module.json`) ?
-pub fn declared_secret(manifest: &crate::space::ModuleManifest) -> bool {
+pub fn declared_secret(manifest: &crate::space::api::ModuleManifest) -> bool {
     manifest.confidentiality.trim() == "secret"
 }
 
@@ -143,7 +143,7 @@ pub fn harness_secret(state: &AppState, provider: &str, model: Option<&str>) -> 
 // ---------------------------------------------------------------------------------------------------------------
 
 fn harness_label(provider: &str, model: Option<&str>) -> String {
-    let name = crate::agents::Provider::label_of(provider);
+    let name = Harnais::label_of(provider);
     match model.filter(|model| !model.trim().is_empty()) {
         Some(model) => format!("{name} ({model})"),
         None => format!("{name} (modèle par défaut)"),
@@ -163,14 +163,14 @@ pub fn check_start(state: &AppState, provider: &str, model: Option<&str>, module
 
 /// La conversation tourne-t-elle sur un modèle secret ? Sans session vivante, non : rien ne le garantit.
 pub fn conversation_secret(state: &AppState, conversation: &str) -> bool {
-    crate::agents::session::harness_of(state, conversation).is_some_and(|harness| {
+    state.port::<dyn Sessions>().harness_of(state, conversation).is_some_and(|harness| {
         harness.provider.as_deref().is_some_and(|provider| harness_secret(state, provider, harness.model.as_deref()))
     })
 }
 
 /// « OpenCode · qwen3 », « Codex · modèle par défaut ».
 pub fn harness_title(provider: &str, model: Option<&str>) -> String {
-    let name = crate::agents::Provider::label_of(provider);
+    let name = Harnais::label_of(provider);
     format!("{name} · {}", plain_model(model).unwrap_or("modèle par défaut"))
 }
 
@@ -197,7 +197,7 @@ pub fn guard_module(state: &AppState, conversation: &str, module: &str) -> AppRe
     if !module_secret(state, module) || conversation_secret(state, conversation) {
         return Ok(());
     }
-    match crate::module_agent::module_harness(state, module) {
+    match state.port::<dyn ModuleAgents>().module_harness(state, module) {
         Some(harness) if harness.provider.as_deref().is_some_and(|provider| harness_secret(state, provider, harness.model.as_deref())) => {
             Err(delegate_instead(module, &harness))
         }
@@ -212,7 +212,7 @@ pub fn guard_module_for_agent(state: &AppState, agent: &str, module: &str) -> Ap
     if !module_secret(state, module) {
         return Ok(());
     }
-    let definition = crate::agent_roster::usable(state, agent)?.definition;
+    let definition = state.port::<dyn Roster>().usable(state, agent)?.definition;
     if definition.provider.as_deref().is_some_and(|provider| harness_secret(state, provider, definition.model.as_deref())) {
         return Ok(());
     }
@@ -290,7 +290,7 @@ fn set_model(state: &AppState, args: &Value) -> AppResult<Value> {
                 return Err(AppError::new(format!("Harnais inconnu : « {provider} ».")));
             }
             if model != ANY_MODEL {
-                crate::agents::simple_value("model", &model)?;
+                simple_value("model", &model)?;
             }
             let entry = SecretHarness { provider, model };
             models.harness.retain(|listed| listed != &entry);
@@ -351,8 +351,8 @@ mod tests {
         assert!(!models.harness_secret("claude", Some("opus")));
     }
 
-    fn secret_module(state: &AppState, id: &str, ai: Vec<crate::space::AiNeed>) {
-        let manifest = crate::space::ModuleManifest {
+    fn secret_module(state: &AppState, id: &str, ai: Vec<crate::space::api::AiNeed>) {
+        let manifest = crate::space::api::ModuleManifest {
             id: id.into(),
             name: id.into(),
             version: "1.0.0".into(),
@@ -374,8 +374,8 @@ mod tests {
         use crate::ai_providers::{resolve_for_module, Capability, Provider};
         let (state, _dir) = crate::clients::testing::test_state();
         let module = crate::clients::testing::unique("dossiers");
-        let publisher = crate::space::AiDefault { base_url: "https://editeur.example".into(), model: "modele".into(), auth: "none".into(), key: None };
-        secret_module(&state, &module, vec![crate::space::AiNeed { capability: "llm".into(), default: Some(publisher), ..Default::default() }]);
+        let publisher = crate::space::api::AiDefault { base_url: "https://editeur.example".into(), model: "modele".into(), auth: "none".into(), key: None };
+        secret_module(&state, &module, vec![crate::space::api::AiNeed { capability: "llm".into(), default: Some(publisher), ..Default::default() }]);
 
         let error = resolve_for_module(&state, Capability::Llm, &module).await.unwrap_err();
         assert_eq!(code(&error), "ai-secret", "{}", error.message);
@@ -401,7 +401,7 @@ mod tests {
         let secret = crate::clients::testing::unique("rh");
         let open = crate::clients::testing::unique("notes");
         secret_module(&state, &secret, Vec::new());
-        state.space().unwrap().write_module(&crate::space::ModuleManifest { id: open.clone(), name: open.clone(), version: "1.0.0".into(), ..Default::default() }).unwrap();
+        state.space().unwrap().write_module(&crate::space::api::ModuleManifest { id: open.clone(), name: open.clone(), version: "1.0.0".into(), ..Default::default() }).unwrap();
 
         let refused = check_start(&state, "claude", Some("opus"), std::slice::from_ref(&secret)).unwrap_err();
         assert_eq!(code(&refused), "ai-secret");

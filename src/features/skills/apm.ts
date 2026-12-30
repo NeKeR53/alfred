@@ -9,10 +9,11 @@
  * - relecture à l’événement `skills:changed` ; la dernière valeur reste affichée ;
  * - panne : `failure` garde le message, jamais une liste vide à la place.
  */
+
 import { create } from "zustand";
 import { errorMessage } from "../../lib/errors";
-import { invoke, onNativeEvent } from "../../lib/native";
-import type { UpdatePolicy } from "../updates/policy";
+import type { UpdatePolicy } from "../updates/api";
+import { core, coreEvents } from "./core";
 
 export type ApmHost = "github" | "gitlab" | "ado";
 
@@ -96,7 +97,7 @@ export const useApm = create<ApmState>((set) => ({
   loadStatus: async () => {
     const mine = ++statusRequest;
     try {
-      const status = await invoke<ApmStatus>("skillsApm.status");
+      const status = await core.skillsApmStatus<ApmStatus>();
       if (mine === statusRequest) set({ status, failure: undefined });
     } catch (error) {
       if (mine === statusRequest) set({ failure: errorMessage(error) });
@@ -105,7 +106,7 @@ export const useApm = create<ApmState>((set) => ({
   loadMarketplaces: async (refresh = false) => {
     const mine = ++marketRequest;
     try {
-      const result = await invoke<{ installed: boolean; marketplaces: ApmMarketplace[] }>("skillsApm.marketplaces", {
+      const result = await core.skillsApmMarketplaces<{ installed: boolean; marketplaces: ApmMarketplace[] }>({
         refresh,
       });
       if (mine === marketRequest) set({ marketplaces: result.marketplaces, marketplacesFailure: undefined });
@@ -116,34 +117,34 @@ export const useApm = create<ApmState>((set) => ({
 }));
 
 export const apmApi = {
-  setup: () => invoke<{ installed: boolean }>("skillsApm.setup"),
+  setup: () => core.skillsApmSetup<{ installed: boolean }>(),
   /** Règle le chemin d’APM (vide : le retire) ; le cœur vérifie qu’il répond. */
-  setPath: (path: string) => invoke<{ saved: boolean }>("skillsApm.setPath", { path }),
+  setPath: (path: string) => core.skillsApmSetPath<{ saved: boolean }>({ path }),
   /** Arrête APM ou uv en cours (et ce qui attend son tour), avec leurs descendants : la demande en cours répond « Annulé ». */
-  cancel: () => invoke<{ stopped: number }>("skillsApm.cancel"),
-  install: (source: string, skills: string[] = []) => invoke<ApmInstalled>("skillsApm.install", { source, skills }),
+  cancel: () => core.skillsApmCancel<{ stopped: number }>(),
+  install: (source: string, skills: string[] = []) => core.skillsApmInstall<ApmInstalled>({ source, skills }),
   addMarketplace: async (source: string) => {
-    const result = await invoke<{ marketplaces: ApmMarketplace[] }>("skillsApm.addMarketplace", { source });
+    const result = await core.skillsApmAddMarketplace<{ marketplaces: ApmMarketplace[] }>({ source });
     useApm.setState({ marketplaces: result.marketplaces, marketplacesFailure: undefined });
     return result.marketplaces;
   },
   removeMarketplace: async (name: string) => {
-    const result = await invoke<{ marketplaces: ApmMarketplace[] }>("skillsApm.removeMarketplace", { name });
+    const result = await core.skillsApmRemoveMarketplace<{ marketplaces: ApmMarketplace[] }>({ name });
     useApm.setState({ marketplaces: result.marketplaces });
   },
-  setToken: (host: ApmHost, token: string) => invoke("skillsApm.setToken", { host, token }),
-  deleteToken: (host: ApmHost) => invoke("skillsApm.deleteToken", { host }),
+  setToken: (host: ApmHost, token: string) => core.skillsApmSetToken({ host, token }),
+  deleteToken: (host: ApmHost) => core.skillsApmDeleteToken({ host }),
   checkUpdates: async () => {
     useApm.setState({ checking: true });
     try {
-      await invoke("skillsApm.checkUpdates");
+      await core.skillsApmCheckUpdates();
     } finally {
       useApm.setState({ checking: false });
       void useApm.getState().loadStatus();
     }
   },
-  acceptUpdate: (pkg: string, major = false) => invoke("skillsApm.acceptUpdate", { package: pkg, major }),
-  rollback: () => invoke("skillsApm.rollback"),
+  acceptUpdate: (pkg: string, major = false) => core.skillsApmAcceptUpdate({ package: pkg, major }),
+  rollback: () => core.skillsApmRollback(),
 };
 
 let users = 0;
@@ -162,7 +163,7 @@ export function startApm(): () => void {
       reload();
       if (useApm.getState().marketplaces !== undefined) void useApm.getState().loadMarketplaces();
     };
-    const unlisten = [onNativeEvent("skills:changed", reload), onNativeEvent("space:switched", switched)];
+    const unlisten = [coreEvents.skillsChanged(reload), coreEvents.spaceSwitched(switched)];
     reload();
     stop = () => {
       for (const off of unlisten) off();

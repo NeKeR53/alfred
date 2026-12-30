@@ -14,10 +14,11 @@ use std::time::Duration;
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
+use crate::agents::api::Delegations;
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::permissions::Subject;
+use crate::accounts::api::Subject;
 use crate::quiet::Quiet;
-use crate::space::{valid_id, Space};
+use crate::space::types::{valid_id, Space};
 use crate::state::AppState;
 
 const ATTEMPTS: i64 = 3;
@@ -29,7 +30,7 @@ const KEEP: i64 = 2_000;
 const MAX_PAYLOAD: usize = 256 * 1024;
 
 fn open(space: &Space) -> AppResult<Connection> {
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS _alfred_event_deliveries (
            id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL, payload TEXT NOT NULL, subscriber TEXT NOT NULL,
@@ -60,7 +61,7 @@ pub fn subscribers(space: &Space, event: &str) -> Vec<String> {
 }
 
 /// Publie un événement déclaré par le module : une livraison par abonné, dans l’ordre de publication.
-pub fn publish(space: &Space, module: &str, id: &str, payload: &Value) -> AppResult<Value> {
+pub fn publish(delegations: &dyn Delegations, space: &Space, module: &str, id: &str, payload: &Value) -> AppResult<Value> {
     let manifest = space.module(module)?;
     if !manifest.events.publishes.iter().any(|event| event.id == id) {
         return Err(AppError::new(format!(
@@ -87,7 +88,7 @@ pub fn publish(space: &Space, module: &str, id: &str, payload: &Value) -> AppRes
         [KEEP],
     )?;
     // Les conversations d’agent qui attendent cet événement sont relancées (suivis, `ai.watch`).
-    crate::agents::watches::published(space, &event, payload);
+    delegations.event_published(space, &event, payload);
     Ok(json!({ "event": event, "subscribers": targets.len() }))
 }
 
@@ -283,7 +284,7 @@ async fn authorized(state: &Arc<AppState>, space: &Space, subscriber: &str, even
         ..Default::default()
     };
     let name = space.module(publisher).map(|manifest| manifest.name).unwrap_or_else(|_| publisher.to_string());
-    crate::permissions::ensure(state, &subject, &format!("event:{event}"), &format!("l’événement « {id} » du module {name}")).await
+    state.port::<dyn crate::accounts::api::Consents>().ensure(state, &subject, &format!("event:{event}"), &format!("l’événement « {id} » du module {name}")).await
 }
 
 async fn deliver_all(state: &Arc<AppState>, space: &Space, subscriber: &str) -> AppResult<()> {
@@ -368,12 +369,13 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 }
             }
             let payload = args.get("payload").unwrap_or(&Value::Null);
-            let result = publish(&space, &subject.module, &id, payload)?;
+            let delegations = state.port::<dyn Delegations>();
+            let result = publish(delegations.as_ref(), &space, &subject.module, &id, payload)?;
             kick();
             // La mémoire garde l’événement si elle est active pour ce module (sans jamais faire échouer la publication),
             // sauf des données d’exemple.
             if !subject.examples {
-                crate::memory::capture_event(state, &subject.module, &id, payload);
+                state.port::<dyn crate::memory::api::Keeping>().capture_event(state, &subject.module, &id, payload);
             }
             Ok(result)
         })(),
@@ -430,11 +432,12 @@ mod tests {
         echecs.events.subscribes.push(SubscriptionDecl { event: "support/ticket-cree".into(), function: "casser".into() });
         module(&space, echecs, &[("casser", "echo 'refus' >&2; exit 2")]);
         state.set_space(Some(space.clone()));
+        let delegations = state.port::<dyn Delegations>();
 
-        assert!(publish(&space, "support", "inconnu", &json!({})).is_err());
-        assert!(publish(&space, "taches", "ticket-cree", &json!({})).is_err(), "seul le module qui le déclare publie");
-        assert_eq!(publish(&space, "support", "ticket-cree", &json!({ "id": 1 })).unwrap()["subscribers"], 2);
-        publish(&space, "support", "ticket-cree", &json!({ "id": 2 })).unwrap();
+        assert!(publish(delegations.as_ref(), &space, "support", "inconnu", &json!({})).is_err());
+        assert!(publish(delegations.as_ref(), &space, "taches", "ticket-cree", &json!({})).is_err(), "seul le module qui le déclare publie");
+        assert_eq!(publish(delegations.as_ref(), &space, "support", "ticket-cree", &json!({ "id": 1 })).unwrap()["subscribers"], 2);
+        publish(delegations.as_ref(), &space, "support", "ticket-cree", &json!({ "id": 2 })).unwrap();
         start(state.clone());
         kick();
         for _ in 0..150 {

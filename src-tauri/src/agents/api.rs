@@ -17,6 +17,7 @@ use crate::error::{AppError, AppResult};
 use crate::space::types::{valid_id, Space};
 use crate::state::AppState;
 
+pub mod scripts;
 pub mod shell;
 pub mod skill_files;
 
@@ -36,12 +37,20 @@ pub trait Roster: Send + Sync {
     fn bind_delegate(&self, state: &AppState, conversation: &str, agent: &str) -> AppResult<()>;
     /// Sources de mémoire des agents : identifiant et nom.
     fn memory_sources(&self, state: &AppState) -> Vec<(String, String)>;
-    /// Pourquoi cet agent ne peut pas tenir une automatisation. Prend la base d’Alfred : à appeler sans la tenir.
+    /// Pourquoi cet agent ne peut pas tenir une automatisation. Lit la fiche dans l’espace, sans la base.
     fn automation_problem(&self, state: &AppState, space: &Space, id: &str) -> AppResult<Option<String>>;
     /// Qui reprend le travail d’un agent retiré.
     fn successor(&self, state: &AppState, id: &str) -> String;
     /// Mode d’autorisations appliqué à une conversation enregistrée.
     fn applied_autonomy(&self, state: &AppState, conversation: &Value) -> Option<String>;
+}
+
+/// Ce qu’un module dit de ses agents dans `module.json` et dans ses réglages (`module_agent`).
+pub trait ModuleAgents: Send + Sync {
+    /// Harnais, modèle et effort propres au module ; `None` s’il n’en a pas.
+    fn module_harness(&self, state: &AppState, module: &str) -> Option<Harness>;
+    /// Ce que `check` dit de `agent` dans `module.json`.
+    fn agent_problems(&self, agent: &crate::space::api::ModuleAgent) -> Vec<String>;
 }
 
 /// Les sessions des harnais : leur tour, leur dossier, ce que leurs commandes peuvent lancer, les fichiers qu’elles citent.

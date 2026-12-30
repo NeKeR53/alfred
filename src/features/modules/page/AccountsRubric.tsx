@@ -30,12 +30,16 @@ import { listIcon } from "../../../shell/icons";
 import { notify } from "../../../shell/notifications";
 import { useShell } from "../../../shell/store";
 import type { RubricView } from "../../../shell/types";
-import { AccountEditor, accountEditorHeading } from "../../clients/AccountEditor";
-import { accountUsers, usageSentence } from "../../clients/accountPages";
 import type { ClientInstanceItem, ClientItem } from "../../clients/api";
-import { targetKey, useClients } from "../../clients/useClients";
-import { saveVaultEntry, type VaultEntry } from "../../vault/api";
-import { VaultEntryDialog } from "../../vault/VaultEntryDialog";
+import {
+  AccountEditor,
+  accountEditorHeading,
+  accountUsers,
+  targetKey,
+  usageSentence,
+  useClients,
+} from "../../clients/api";
+import { saveVaultEntry, type VaultEntry, VaultEntryDialog } from "../../vault/api";
 import { moduleTile } from "../moduleTile";
 import { moduleActions, useModules } from "../store";
 import { type Repair, type AccountRow as Row, rowsOf, troubleOf } from "./accountRows";

@@ -26,14 +26,6 @@ impl Creation for Creating {
     fn marketplaces_changed(&self, state: &Arc<AppState>, command: &str, args: &Value) {
         crate::creator_access::follow(state, command, args);
     }
-
-    fn component_cards(&self, query: &str) -> Option<String> {
-        crate::composants::cards(query)
-    }
-
-    fn component_files(&self) -> Vec<(String, String)> {
-        crate::composants::files()
-    }
 }
 
 struct Trying;
@@ -94,5 +86,6 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn Creation>(Arc::new(Creating));
     ports.provide::<dyn Trials>(Arc::new(Trying));
     ports.provide::<dyn Code>(Arc::new(Compiling));
+    crate::space::api::plugs::CODE.plug(Arc::new(Compiling));
     ports.provide::<dyn Mockups>(Arc::new(Judging));
 }

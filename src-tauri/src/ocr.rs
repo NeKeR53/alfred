@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 
 use crate::compute_worker::{Failure, Worker};
 use crate::error::{AppError, AppResult};
-use crate::model_files::{short_revision, unsupported, Installed, ModelSpec};
+use crate::ai::api::{short_revision, unsupported, Capability, ChatMessage, ChatOptions, Engines, Inference, Installed, LocalModels, ModelSpec, RemoteProvider};
 use crate::state::AppState;
 
 pub use crate::documents::api::missing_model;
@@ -402,13 +402,12 @@ const SERVICE_PROMPT: &str = "Transcris exactement tout le texte visible de cett
 
 /// La lecture des images par un service compatible OpenAI (`ai_providers`) : chaque image part au modèle de vision
 /// du service. Les pages d’un PDF sont rendues ici, dans Alfred (hayro, Rust pur), puis envoyées une à une.
-pub struct Service(pub crate::ai_providers::RemoteProvider);
+pub struct Service(RemoteProvider, Arc<dyn Inference>);
 
 impl Service {
     fn read_png(&self, mime: &str, bytes: Vec<u8>) -> AppResult<String> {
-        use crate::ai_providers::{block_on, chat, ChatMessage, ChatOptions};
         let message = ChatMessage::user_with_image(SERVICE_PROMPT, mime, bytes);
-        let text = block_on(chat(&self.0, &[message], ChatOptions::default())).map_err(|error| model_error(error.message))?;
+        let text = self.1.chat_blocking(&self.0, &[message], ChatOptions::default()).map_err(|error| model_error(error.message))?;
         Ok(text.trim().trim_start_matches("```").trim_end_matches("```").trim().to_string())
     }
 }
@@ -452,13 +451,13 @@ impl Ocr for Service {
 /// installé. `Ok(None)` : rien d’installé, et le module ne déclare pas l’OCR (l’appelant dit où l’installer). Un
 /// module qui déclare l’OCR reçoit l’erreur « à configurer » (`ai-setup`). À appeler dans un fil bloquant.
 pub fn reader_for<'a>(state: &'a AppState, module: &str) -> AppResult<Option<Box<dyn Ocr + 'a>>> {
-    use crate::ai_providers::{declares, resolve_for_module_blocking, Capability};
-    match resolve_for_module_blocking(state, module, Capability::Ocr) {
+    let engines = state.port::<dyn Engines>();
+    match engines.resolve_for_module_blocking(state, module, Capability::Ocr) {
         Ok(provider) => Ok(match provider.remote() {
-            Some(remote) => Some(Box::new(Service(remote.clone()))),
+            Some(remote) => Some(Box::new(Service(remote.clone(), state.port::<dyn Inference>()))),
             None => reader(state).map(|local| Box::new(local) as Box<dyn Ocr>),
         }),
-        Err(error) if declares(state, module, Capability::Ocr) => Err(error),
+        Err(error) if engines.declares(state, module, Capability::Ocr) => Err(error),
         Err(_) => Ok(None),
     }
 }
@@ -466,9 +465,9 @@ pub fn reader_for<'a>(state: &'a AppState, module: &str) -> AppResult<Option<Box
 /// La lecture des images pour un agent (AP-14) : le service choisi pour l’OCR, sinon le modèle local installé ; `None`
 /// si rien ne lit les images. À appeler dans un fil bloquant.
 pub fn reader_any(state: &AppState) -> AppResult<Option<Box<dyn Ocr + '_>>> {
-    let remote = crate::ai_providers::resolve_blocking(state, crate::ai_providers::Capability::Ocr).ok().and_then(|provider| provider.remote().cloned());
+    let remote = state.port::<dyn Engines>().resolve_blocking(state, Capability::Ocr).ok().and_then(|provider| provider.remote().cloned());
     Ok(match remote {
-        Some(remote) => Some(Box::new(Service(remote))),
+        Some(remote) => Some(Box::new(Service(remote, state.port::<dyn Inference>()))),
         None => reader(state).map(|local| Box::new(local) as Box<dyn Ocr>),
     })
 }
@@ -510,18 +509,20 @@ pub fn download(state: Arc<AppState>) -> AppResult<()> {
         current.error = None;
     }
     crate::blocking::spawn(async move {
+        let models = state.port::<dyn LocalModels>();
         let mut result = Ok(String::new());
         for (spec, offset, bytes) in [(&DETECTION, 0, DETECTION_BYTES), (&RECOGNITION, DETECTION_BYTES, RECOGNITION_BYTES)] {
             let notifier = state.clone();
             let notified = std::sync::atomic::AtomicU64::new(0);
-            result = crate::model_files::fetch(spec, &state, bytes, model_error, move |received, _| {
+            let failed = |message: String| model_error(message);
+            let progress = Box::new(move |received: u64, _: u64| {
                 lock().downloading = Some((offset + received, DETECTION_BYTES + RECOGNITION_BYTES));
                 if received >= notified.load(std::sync::atomic::Ordering::Relaxed) + 4 * 1024 * 1024 {
                     notified.store(received, std::sync::atomic::Ordering::Relaxed);
                     notifier.emit("ocr:changed", Value::Null);
                 }
-            })
-            .await;
+            });
+            result = models.fetch(spec, &state, bytes, &failed, progress).await;
             if result.is_err() {
                 break;
             }
@@ -539,7 +540,7 @@ pub fn download(state: Arc<AppState>) -> AppResult<()> {
         state.emit("ocr:changed", Value::Null);
         if result.is_ok() {
             // Les fichiers des index qui attendaient l’OCR sont relus.
-            crate::file_text::kick();
+            state.port::<dyn crate::functions::api::ModuleData>().read_pending_files();
         }
     });
     Ok(())

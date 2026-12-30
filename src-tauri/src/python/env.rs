@@ -27,7 +27,8 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{AppError, AppResult};
 use crate::scripts::{self, Interpreter, Process, Runtime};
-use crate::space::{ModuleManifest, PythonDecl, Space};
+use crate::space::api::{ModuleManifest, PythonDecl};
+use crate::space::types::Space;
 
 /// Sous-dossier du dossier local de l’espace où vivent les environnements.
 const ENVS_DIR: &str = "python";
@@ -145,23 +146,7 @@ fn uv_missing_message() -> String {
     "Ce module déclare des paquets Python, qu’Alfred installe avec uv, introuvable sur cet ordinateur. Installer uv (`brew install uv` sur Mac, ou la méthode de https://docs.astral.sh/uv/getting-started/installation/), puis rouvrir Alfred.".to_string()
 }
 
-/// uv, cherché dans le PATH de connexion, puis dans les dossiers où l’installateur d’Astral le pose.
-pub fn uv() -> Option<PathBuf> {
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
-    let extra: Vec<PathBuf> =
-        home.map(|home| vec![home.join(".local").join("bin"), home.join(".cargo").join("bin")]).unwrap_or_default();
-    find_program("uv", crate::agents::search_path(), cfg!(windows), &extra)
-}
-
-pub(crate) fn find_program(name: &str, path: &str, windows: bool, extra: &[PathBuf]) -> Option<PathBuf> {
-    let file = if windows { format!("{name}.exe") } else { name.to_string() };
-    path.split(if windows { ';' } else { ':' })
-        .filter(|dir| !dir.is_empty())
-        .map(PathBuf::from)
-        .chain(extra.iter().cloned())
-        .map(|dir| dir.join(&file))
-        .find(|candidate| candidate.is_file())
-}
+pub(crate) use crate::programs::uv;
 
 /// Variables passées à uv en plus de l’environnement réduit des scripts : sa configuration, le réseau de
 /// l’entreprise (certificats, proxy, miroir), et des sorties sans couleur. `env` lit l’environnement d’Alfred.

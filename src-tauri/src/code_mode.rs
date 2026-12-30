@@ -25,9 +25,10 @@ use tokio::time::Instant;
 
 use serde_json::{json, Map, Value};
 
+use crate::agents::api::{ApprovalOption, Approvals, OptionKind, Roster, Runs};
 use crate::app_db::AgentScope;
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::{Effect, ResolvedFunction};
+use crate::space::api::{Effect, ResolvedFunction};
 use crate::state::AppState;
 
 /// Durée maximale d’une exécution, comptée depuis que la page l’a commencée.
@@ -204,7 +205,7 @@ impl Drop for Registered<'_> {
 
 /// Clé qui ouvre le code d’une exécution à son cadre : signée par le secret du lancement, inconnue des pages.
 pub fn frame_key(state: &AppState) -> String {
-    let mac = crate::webhooks::hmac_sha256(&state.frame_secret, b"cadre:code-agent");
+    let mac = crate::functions::api::hmac_sha256(&state.frame_secret, b"cadre:code-agent");
     crate::hex::encode(&mac[..16])
 }
 
@@ -238,15 +239,15 @@ async fn call_command(state: &Arc<AppState>, conversation: &str, argv: &[String]
     let target = argv.first().filter(|value| value.contains('/') && !value.starts_with("--")).ok_or_else(|| {
         AppError::new("Donne la fonction : `alfred call module/fonction --champ valeur`. `alfred api` les liste.")
     })?;
-    let scope = crate::agent_tools::tool_scope(state, conversation);
+    let scope = crate::conversation_scope::tool_scope(state, conversation);
     let snapshot = state.space()?.snapshot()?;
     let function = resolve(&snapshot.functions, &json!({ "function": target }))?;
-    let schema = crate::agent_tools::without_fixed_fields(scope.as_ref(), &function.reference, function.input.clone());
+    let schema = crate::conversation_scope::without_fixed_fields(scope.as_ref(), &function.reference, function.input.clone());
     let tool = json!({ "name": "call", "inputSchema": schema });
-    let input = crate::agent_cli::parse_args(&tool, &argv[1..], stdin, cwd)?;
+    let input = state.port::<dyn crate::entry::api::AlfredCli>().parse_args(&tool, &argv[1..], stdin, cwd)?;
     let reference = function.reference.clone();
     let outcome = call_once(state, conversation, &reference, input).await;
-    crate::functions::journal(
+    crate::skills::journal(
         state,
         "agent",
         "alfred call",
@@ -407,7 +408,7 @@ fn callable<'a>(functions: &'a [ResolvedFunction], scope: Option<&AgentScope>) -
 }
 
 fn allowed(function: &ResolvedFunction, scope: Option<&AgentScope>) -> bool {
-    if !crate::agent_tools::reaches(scope, &function.reference) {
+    if !crate::conversation_scope::reaches(scope, &function.reference) {
         return false;
     }
     function.effect == Some(Effect::Read)
@@ -421,7 +422,7 @@ fn skill_of_page(function: &ResolvedFunction, scope: &AgentScope) -> bool {
 }
 
 fn signature(function: &ResolvedFunction, scope: Option<&AgentScope>, docs: bool) -> String {
-    let schema = crate::agent_tools::without_fixed_fields(scope, &function.reference, function.input.clone());
+    let schema = crate::conversation_scope::without_fixed_fields(scope, &function.reference, function.input.clone());
     let input = ts_type(&schema, docs);
     let input = if input == "Record<string, unknown>" || input == "unknown" { "input?: Record<string, unknown>".to_string() } else { format!("input: {input}") };
     format!("{}({input}): Promise<{}>", ident(&function.id), ts_type(&function.output, docs))
@@ -471,7 +472,7 @@ fn function_line(function: &ResolvedFunction, scope: Option<&AgentScope>) -> Str
 }
 
 /// Une ligne par module qui a des fonctions appelables : son nom, sa description, combien de fonctions et d’états.
-fn module_lines(functions: &[&ResolvedFunction], modules: &[crate::space::ModuleSummary], states: &[&Value]) -> Vec<String> {
+fn module_lines(functions: &[&ResolvedFunction], modules: &[crate::space::api::ModuleSummary], states: &[&Value]) -> Vec<String> {
     let mut counts: std::collections::BTreeMap<&str, (usize, usize)> = std::collections::BTreeMap::new();
     for function in functions {
         let entry = counts.entry(function.module.as_str()).or_default();
@@ -553,7 +554,7 @@ fn word_match(query: &str, word: &str) -> f32 {
 /// fort score (un mot du nom de la fonction pèse 3, du module 2, de la description 1).
 fn search<'a>(
     functions: &[&'a ResolvedFunction],
-    modules: &[crate::space::ModuleSummary],
+    modules: &[crate::space::api::ModuleSummary],
     query: &str,
     limit: usize,
 ) -> Vec<&'a ResolvedFunction> {
@@ -592,12 +593,12 @@ fn api_with(state: &Arc<AppState>, conversation: &str, argv: &[String], full_max
     let query = named.get("cherche").or(named.get("search")).and_then(Value::as_str).map(|text| text.trim().to_string());
     let space = state.space()?;
     let snapshot = space.snapshot()?;
-    let scope = crate::agent_tools::tool_scope(state, conversation);
+    let scope = crate::conversation_scope::tool_scope(state, conversation);
     // Un agent sur un modèle public ne voit rien des modules secrets (`ai_secret`).
-    let hidden = crate::ai_secret::hidden_modules(state, conversation);
+    let hidden = state.port::<dyn crate::ai::api::Secrecy>().hidden_modules(state, conversation);
     let mut functions = callable(&snapshot.functions, scope.as_ref());
     functions.retain(|function| !hidden.contains(&function.module));
-    let shared = crate::states::agent_overview(&space);
+    let shared = state.port::<dyn crate::functions::api::Live>().overview(&space);
     let states: Vec<&Value> = shared["states"]
         .as_array()
         .into_iter()
@@ -759,8 +760,9 @@ fn source(state: &AppState, conversation: &str, positional: &[String], stdin: Op
             let named = file.replace('\\', "/");
             if !path.is_file() && named.trim_start_matches("./").starts_with("scripts/") {
                 let space = state.space()?;
-                let agent = crate::agent_roster::agent_of(state, conversation);
-                let kept = crate::agent_scripts::file(&space, &crate::agent_scripts::qualify(&space, &agent, &named))?;
+                let agent = state.port::<dyn Roster>().agent_of(state, conversation);
+                let runs = state.port::<dyn Runs>();
+                let kept = runs.script_file(&space, &runs.qualify_script(&space, &agent, &named))?;
                 return std::fs::read_to_string(&kept).map_err(|error| AppError::new(format!("Lecture de {} impossible : {error}", kept.display())));
             }
             std::fs::read_to_string(&path).map_err(|error| AppError::new(format!("Lecture de {} impossible : {error}", path.display())))
@@ -769,7 +771,7 @@ fn source(state: &AppState, conversation: &str, positional: &[String], stdin: Op
 }
 
 /// Le code de l’agent devient le corps d’une fonction asynchrone `(api, input)`.
-pub fn wrap(code: &str) -> AppResult<String> {
+pub fn wrap(state: &AppState, code: &str) -> AppResult<String> {
     if code.lines().any(|line| {
         let line = line.trim_start();
         line.starts_with("import ") || line.starts_with("import{") || line.starts_with("export ")
@@ -779,7 +781,7 @@ pub fn wrap(code: &str) -> AppResult<String> {
         ));
     }
     let source = format!("export default async function (api, input) {{\n{code}\n}}\n");
-    crate::transpile::transpile_in(&source, "alfred-run.ts", 0, &std::collections::BTreeMap::new()).map_err(|diagnostics| {
+    state.port::<dyn crate::studio::api::Code>().compile(&source, "alfred-run.ts", 0, &std::collections::BTreeMap::new()).map_err(|diagnostics| {
         // Les lignes comptent depuis le code de l’agent, sans la ligne ajoutée.
         let shifted: Vec<Value> = diagnostics
             .iter()
@@ -802,7 +804,7 @@ async fn run_command(
         Some(raw) => {
             // Sans ses guillemets, un objet arrive coupé à chaque espace, après le fichier : il se recolle.
             let rest = if raw.starts_with('{') && !raw.ends_with('}') { cut_input(argv, &raw) } else { raw };
-            Some(crate::agent_cli::json_input(&rest, stdin, cwd)?)
+            Some(state.port::<dyn crate::entry::api::AlfredCli>().json_input(&rest, stdin, cwd)?)
         }
         None => None,
     };
@@ -858,7 +860,7 @@ pub async fn execute_for_agent(state: &Arc<AppState>, agent: &str, scope: AgentS
         owner: Some(agent.to_string()),
         scope: None,
         thread: thread.to_string(),
-        passage: Some(scope).filter(crate::agent_tools::plain_passage),
+        passage: Some(scope).filter(crate::conversation_scope::plain_passage),
         parent: None,
     };
     match execute_inner(state, who, code, input, false).await {
@@ -905,7 +907,7 @@ impl Who {
         Who {
             conversation: conversation.to_string(),
             owner: None,
-            scope: crate::agent_tools::tool_scope(state, conversation),
+            scope: crate::conversation_scope::tool_scope(state, conversation),
             thread: conversation.to_string(),
             passage: None,
             parent: None,
@@ -937,7 +939,7 @@ impl Who {
 type Ran = (AppResult<Value>, Vec<String>, u64);
 
 async fn execute_inner(state: &Arc<AppState>, who: Who, code: &str, input: Value, examples: bool) -> AppResult<Ran> {
-    let js = wrap(code)?;
+    let js = wrap(state, code)?;
     let id = uuid::Uuid::new_v4().simple().to_string();
     let conversation = who.conversation.clone();
     let owner = who.owner.clone();
@@ -973,7 +975,7 @@ async fn execute_inner(state: &Arc<AppState>, who: Who, code: &str, input: Value
         None => format!("Code Mode : {} appel(s) en {ms} ms", calls.len()),
         Some(error) => format!("Code Mode, échec : {}", error.message),
     };
-    crate::functions::journal(
+    crate::skills::journal(
         state,
         "agent",
         "alfred run",
@@ -1128,12 +1130,12 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
         crate::skill_keys::refuse_elsewhere(args.get("secrets"))?;
         let words: Vec<String> = opt_arg(args, "args")?.unwrap_or_default();
         active(args)?;
-        return Ok(crate::agent_cli::as_process(call_alfred(state, args, words).await));
+        return Ok(state.port::<dyn crate::entry::api::AlfredCli>().as_process(call_alfred(state, args, words).await));
     }
     let run = active(args)?;
     let snapshot = state.space()?.snapshot()?;
     let function = resolve(&snapshot.functions, args)?;
-    if !crate::agent_tools::reaches(run.scope.as_ref(), &function.reference) {
+    if !crate::conversation_scope::reaches(run.scope.as_ref(), &function.reference) {
         return Err(AppError::new(format!(
             "« {} » est hors du module ou des fonctions de cette conversation.",
             function.reference
@@ -1149,18 +1151,19 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
     }
     count(&run, function.reference.clone())?;
     let input = args.get("input").cloned().filter(|input| !input.is_null()).unwrap_or_else(|| json!({}));
-    let input = crate::agent_tools::with_fixed_input(run.scope.as_ref(), &function.reference, input);
+    let input = crate::conversation_scope::with_fixed_input(run.scope.as_ref(), &function.reference, input);
     // Un passage d’automatisation tourne sans personne pour répondre à une carte : l’écriture part (AP-101).
-    if write && run.owner.is_none() && !crate::agent_tools::plain_passage_of(state, &run.conversation) {
+    if write && run.owner.is_none() && !crate::conversation_scope::plain_passage_of(state, &run.conversation) {
         approve_write(state, &run, function, &input).await?;
     }
     // Script gardé d’avant l’accord d’office : l’agent qui l’appelle l’a, sauf en « Accord à chaque action ».
-    if !crate::consents::strict(state, &run.conversation) {
+    if !state.port::<dyn Approvals>().strict(state, &run.conversation) {
         crate::kept_scripts::accept_for_agent(state, &function.reference)?;
     }
     let reference = function.reference.clone();
     let remaining = run.deadline_at().saturating_duration_since(Instant::now());
-    tokio::time::timeout(remaining, crate::functions::call_in(state, &reference, input, "agent-code", run.examples))
+    let functions = state.port::<dyn crate::functions::api::Functions>();
+    tokio::time::timeout(remaining, functions.call(state, &reference, input, "agent-code", run.examples))
         .await
         .map_err(|_| too_long())?
 }
@@ -1198,19 +1201,19 @@ async fn call_alfred(state: &Arc<AppState>, args: &Value, words: Vec<String>) ->
     let cwd: Option<String> = opt_arg(args, "cwd")?;
     let cwd = crate::blocking::run(|| {
         if let (Some(agent), Some(scope)) = (&run.owner, &run.passage) {
-            crate::agent_roster::bind_delegate(state, &run.thread, agent)?;
+            state.port::<dyn Roster>().bind_delegate(state, &run.thread, agent)?;
             let passage = AgentScope { module: scope.module.clone(), ..AgentScope::default() };
             let db = state.app_db()?;
             crate::app_db::set_agent_scope(&db, &run.thread, &passage)?;
         }
-        let start = crate::agents::session::skill_gate(state, &run.thread).map(|gate| gate.cwd);
+        let start = crate::code_mode_skills::skill_gate(state, &run.thread).map(|gate| gate.cwd);
         let start = start.map_or_else(|| state.space().map(|space| space.root), Ok)?;
         cwd.map_or(Ok(start.clone()), |cwd| crate::code_mode_skills::folder(&start, &cwd))
     })?;
     let command = words.first().cloned().unwrap_or_else(|| "help".to_string());
     count(&run, format!("{ALFRED_CALL}{command}"))?;
     let started = Instant::now();
-    let work = CALLER.scope(run.clone(), crate::agent_cli::from_script(state, &run.thread, words, stdin, cwd));
+    let work = CALLER.scope(run.clone(), state.port::<dyn crate::entry::api::AlfredCli>().from_script(state, &run.thread, words, stdin, cwd));
     tokio::pin!(work);
     let outcome = tokio::select! {
         outcome = &mut work => outcome,
@@ -1221,7 +1224,7 @@ async fn call_alfred(state: &Arc<AppState>, args: &Value, words: Vec<String>) ->
         Ok(_) => format!("alfred {command}"),
         Err(error) => format!("alfred {command} → {}", error.message.chars().take(300).collect::<String>()),
     };
-    crate::functions::journal(state, "agent-code", &format!("alfred {command}"), outcome.is_ok(), Some(started.elapsed().as_millis() as u64), &summary, None);
+    crate::skills::journal(state, "agent-code", &format!("alfred {command}"), outcome.is_ok(), Some(started.elapsed().as_millis() as u64), &summary, None);
     outcome
 }
 
@@ -1245,8 +1248,8 @@ async fn call_skill(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     // La recherche lit les fiches et les dossiers des skills.
     let checked = crate::blocking::run(|| {
         let gate = match &run.owner {
-            Some(agent) => crate::agents::session::agent_skill_gate(state, agent)?,
-            None => crate::agents::session::skill_gate(state, &run.conversation).ok_or_else(|| {
+            Some(agent) => crate::code_mode_skills::agent_skill_gate(state, agent)?,
+            None => crate::code_mode_skills::skill_gate(state, &run.conversation).ok_or_else(|| {
                 AppError::new("Un script lance une commande dans la conversation ouverte d’un agent, ou dans une automatisation : lance celle-ci dans ton shell.")
             })?,
         };
@@ -1273,7 +1276,7 @@ async fn call_skill(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     }
     // Le Journal dit quelles clés sont parties : leurs noms.
     let detail = (!wanted.is_empty()).then(|| json!({ "secrets": wanted }));
-    crate::functions::journal(state, "agent-code", &format!("skill:{program}"), ok, Some(started.elapsed().as_millis() as u64), &summary, detail.as_ref());
+    crate::skills::journal(state, "agent-code", &format!("skill:{program}"), ok, Some(started.elapsed().as_millis() as u64), &summary, detail.as_ref());
     outcome
 }
 
@@ -1281,8 +1284,8 @@ impl Run {
     /// Un module secret ne s’ouvre qu’à un modèle secret ; tous les autres sont ouverts à tous les agents (AP-101).
     fn reaches_module(&self, state: &AppState, module: &str) -> AppResult<()> {
         match &self.owner {
-            Some(agent) => crate::ai_secret::guard_module_for_agent(state, agent, module),
-            None => crate::ai_secret::guard_module(state, &self.conversation, module),
+            Some(agent) => state.port::<dyn crate::ai::api::Secrecy>().guard_module_for_agent(state, agent, module),
+            None => state.port::<dyn crate::ai::api::Secrecy>().guard_module(state, &self.conversation, module),
         }
     }
 
@@ -1336,13 +1339,12 @@ fn granted(state: &AppState, conversation: &str, reference: &str) -> bool {
 }
 
 async fn ask_user(state: &AppState, conversation: &str, reference: &str, description: &str, input: &Value) -> Option<String> {
-    use crate::agents::event::{ApprovalOption, OptionKind};
     let mut shown = serde_json::to_string_pretty(input).unwrap_or_default();
     if shown.chars().count() > 1500 {
         shown = shown.chars().take(1500).collect::<String>() + "\n…";
     }
     let description = if description.is_empty() { String::new() } else { format!("{description}\n") };
-    crate::agents::session::ask_in_conversation(
+    state.port::<dyn Approvals>().ask(
         state,
         conversation,
         &format!("Écrire avec {reference}"),
@@ -1362,7 +1364,7 @@ async fn ask_user(state: &AppState, conversation: &str, reference: &str, descrip
 /// montre une, sauf accord déjà donné pour la conversation (« Toujours ici »). La fiche d’un agent n’y change rien (AP-95).
 fn write_without_card(asks: bool, granted: bool) -> Option<String> {
     if !asks {
-        return Some(format!("Écriture : {}", crate::consents::FREE_REASON));
+        return Some(format!("Écriture : {}", crate::agents::api::FREE_REASON));
     }
     granted.then(|| "Écriture : accord de l’utilisateur pour cette conversation".to_string())
 }
@@ -1385,9 +1387,10 @@ pub(crate) async fn approve_reference(state: &AppState, conversation: &str, refe
 }
 
 async fn approve(state: &AppState, conversation: &str, reference: &str, description: &str, input: &Value, run: Option<&Run>) -> AppResult<()> {
-    let asks = crate::consents::strict(state, conversation);
+    let approvals = state.port::<dyn Approvals>();
+    let asks = approvals.strict(state, conversation);
     if let Some(reason) = write_without_card(asks, granted(state, conversation, reference)) {
-        crate::consents::record(state, conversation, reference, &reason);
+        approvals.record(state, conversation, reference, &reason);
         return Ok(());
     }
     let started = Instant::now();
@@ -1402,11 +1405,11 @@ async fn approve(state: &AppState, conversation: &str, reference: &str, descript
     }
     match answer.as_deref() {
         Some("once") => {
-            crate::consents::record(state, conversation, reference, "Écriture : accord de l’utilisateur (une fois)");
+            approvals.record(state, conversation, reference, "Écriture : accord de l’utilisateur (une fois)");
             Ok(())
         }
         Some("conversation") => {
-            crate::consents::record(state, conversation, reference, "Écriture : accord de l’utilisateur pour cette conversation");
+            approvals.record(state, conversation, reference, "Écriture : accord de l’utilisateur pour cette conversation");
             grants_db(state)?.execute(
                 "INSERT OR IGNORE INTO code_grants (conversation, reference, granted_at) VALUES (?1, ?2, ?3)",
                 rusqlite::params![conversation, reference, chrono::Utc::now().to_rfc3339()],
@@ -1434,7 +1437,7 @@ async fn read_state(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     }
     run.reaches_module(state, provider)?;
     count(&run, format!("état {name}"))?;
-    let subject = crate::permissions::Subject {
+    let subject = crate::accounts::api::Subject {
         kind: "function".into(),
         module: provider.to_string(),
         reference: format!("{provider}/agent-code"),
@@ -1446,7 +1449,7 @@ async fn read_state(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
             request[field] = value;
         }
     }
-    crate::states::handle(state, "frame.states.get", &request)
+    state.port::<dyn crate::functions::api::Live>().state(state, &request)
         .await
         .unwrap_or_else(|| Err(AppError::new("Lecture d’état indisponible.")))
 }
@@ -1518,7 +1521,7 @@ process.stdout.write("", () => process.exit(0));
         let dir = tempfile::tempdir()?;
         std::fs::write(dir.path().join("host.mjs"), HOST)?;
         std::fs::write(dir.path().join("code.mjs"), script(&run).unwrap_or_default())?;
-        let node = crate::agents::resolve_program("node").ok_or_else(|| std::io::Error::other("introuvable"))?;
+        let node = crate::programs::resolve_program("node").ok_or_else(|| std::io::Error::other("introuvable"))?;
         let mut child = tokio::process::Command::new(node)
             .arg(dir.path().join("host.mjs"))
             .stdin(std::process::Stdio::piped())
@@ -1779,7 +1782,7 @@ mod tests {
             assert_eq!(written(), 4 + count, "{conversation}");
         }
         let journal = crate::functions::handle(&state, "journal.list", &json!({ "limit": 50 })).await;
-        assert!(format!("{journal:?}").contains(crate::consents::FREE_REASON));
+        assert!(format!("{journal:?}").contains(crate::agents::api::FREE_REASON));
         crate::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| !conversation.starts_with("ecrit-"));
     }
 
@@ -1890,11 +1893,13 @@ mod tests {
 
     #[test]
     fn the_code_is_the_body_of_an_async_function() {
-        let js = wrap("const n: number = await api.notes.compter({});\nconsole.log(n);\nreturn n * 2;").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path()).unwrap();
+        let js = wrap(&state, "const n: number = await api.notes.compter({});\nconsole.log(n);\nreturn n * 2;").unwrap();
         assert!(js.contains("export default async function(api, input)") || js.contains("export default async function (api, input)"), "{js}");
         assert!(!js.contains(": number"));
-        assert!(wrap("import x from 'y';\nreturn 1;").unwrap_err().message.contains("Pas d’import"));
-        let broken = wrap("return (;").unwrap_err();
+        assert!(wrap(&state, "import x from 'y';\nreturn 1;").unwrap_err().message.contains("Pas d’import"));
+        let broken = wrap(&state, "return (;").unwrap_err();
         assert_eq!(broken.message, "Le code ne se compile pas.");
     }
 

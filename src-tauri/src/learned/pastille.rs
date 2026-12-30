@@ -21,19 +21,20 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
 
 use serde_json::{json, Value};
 
 use super::journal::{self, Choice, Entry, Named, Status};
 use super::store::{normal, Source};
 use super::{model, Decided, Definition, Outcome, Owner, Reading, Waited, WAIT};
+use crate::agents::api::{Roster, Routable};
+use crate::pill::api::{Activity, Exchanges};
 use crate::error::{arg, AppError, AppResult};
 use crate::state::AppState;
 
 pub use crate::ai::api::{By, Routed, Target, ROUTING_ID as ID};
 /// Le choix « Alfred s’en occupe ».
-pub const ALFRED: &str = crate::agent_roster::ALFRED;
+pub const ALFRED: &str = crate::agents::api::ALFRED;
 /// Le choix « la suite de l’échange en cours » (AP-127) : à l’agent qui vient de parler, sinon à Alfred. Le modèle lit ce
 /// nom ; aucun agent ne peut le porter (« : »).
 pub const FOLLOWS: &str = "alfred:suite";
@@ -68,7 +69,7 @@ pub fn option_text(name: &str, mission: &str, skills: &[String]) -> String {
 }
 
 pub fn definition(state: &AppState) -> AppResult<Definition> {
-    let mut choices: Vec<(String, String, String)> = crate::agent_roster::routable(state)?
+    let mut choices: Vec<(String, String, String)> = state.port::<dyn Roster>().routable(state)?
         .into_iter()
         .map(|agent| {
             let text = option_text(&agent.name, &agent.mission, &agent.skills);
@@ -204,7 +205,7 @@ fn subject(state: &AppState) -> Option<Target> {
     let since = crate::clock::now_millis() - SUBJECT_MS;
     let agent = memory().subject.get(&space).filter(|subject| subject.at > since)?.agent.clone()?;
     crate::blocking::run(|| {
-        let found = crate::agent_roster::find(state, &agent).ok().flatten()?;
+        let found = state.port::<dyn Roster>().find(state, &agent).ok().flatten()?;
         Some(Target { id: agent, name: found.definition.name })
     })
 }
@@ -408,7 +409,7 @@ fn judged(state: &Arc<AppState>, decided: Decided, speaking: Option<Target>, hel
     // La sortie est vérifiée contre les agents du moment : un agent retiré entre-temps ne reçoit rien.
     let choice = decided.choice.clone();
     let target = crate::blocking::run(|| {
-        let agents = crate::agent_roster::routable(state).ok()?;
+        let agents = state.port::<dyn Roster>().routable(state).ok()?;
         let agent = agents.iter().find(|agent| agent.id == choice)?;
         trusted(state, &agents, agent).then(|| Target { id: agent.id.clone(), name: agent.name.clone() })
     });
@@ -424,7 +425,7 @@ fn named(state: &AppState, id: &str) -> Named {
     } else if id == FOLLOWS {
         crate::i18n::tr("Suite de l’échange")
     } else {
-        crate::agent_roster::find(state, id).ok().flatten().map_or_else(|| id.to_string(), |found| found.definition.name)
+        state.port::<dyn Roster>().find(state, id).ok().flatten().map_or_else(|| id.to_string(), |found| found.definition.name)
     };
     Named { id: id.to_string(), name }
 }
@@ -436,7 +437,7 @@ const TRUSTED_REAL: usize = 5;
 /// L’aiguilleur ne confie seul une demande à un agent que s’il a appris de vraies phrases pour lui : les exemples de
 /// départ écrits par Alfred pour sa fiche du moment, ou assez de vrais exemples. Le repli tiré de la fiche sert à
 /// apprendre ce qui est à Alfred, jamais à router seul (mesuré : il confond le style de la fiche avec le sujet).
-fn trusted(state: &AppState, agents: &[crate::agent_roster::Routable], agent: &crate::agent_roster::Routable) -> bool {
+fn trusted(state: &AppState, agents: &[Routable], agent: &Routable) -> bool {
     let Ok(store) = super::store(state, ID) else { return false };
     if !super::depart::missing(&store, agents).iter().any(|missing| missing.id == agent.id) {
         return true;
@@ -463,7 +464,7 @@ pub fn routed_context(by: By) -> Value {
 /// Les agents dont Alfred n’a pas encore écrit les exemples de départ pour leur fiche du moment : (identifiant, texte
 /// de la fiche). Deux au plus par tour, pour ne pas alourdir sa consigne.
 pub fn missing_examples(state: &AppState) -> Vec<(String, String)> {
-    let Ok(agents) = crate::agent_roster::routable(state) else { return Vec::new() };
+    let Ok(agents) = state.port::<dyn Roster>().routable(state) else { return Vec::new() };
     let Ok(store) = super::store(state, ID) else { return Vec::new() };
     super::depart::missing(&store, &agents)
         .into_iter()
@@ -564,7 +565,7 @@ pub fn entrusted(state: &AppState, coordinator: &str, agent: &str, request: Opti
             drop(memory);
             // La demande qu’un agent a rendue part chez celui-ci : la flèche de la pastille suit.
             if let Some(text) = given_back {
-                crate::pill::follows(&text, agent);
+                state.port::<dyn Exchanges>().follows(&text, agent);
             }
         }
         None => {
@@ -700,7 +701,7 @@ pub fn routed_finished(state: &AppState, agent: &str, request: &str) -> bool {
 
 /// `reroute` : l’agent dit que la demande confiée par l’aiguilleur n’est pas pour lui.
 pub fn reroute(state: &AppState, conversation: &str) -> AppResult<Value> {
-    let agent = crate::agent_roster::agent_of(state, conversation);
+    let agent = state.port::<dyn Roster>().agent_of(state, conversation);
     let key = at_agent(state, &agent);
     let request = {
         let mut memory = memory();
@@ -799,13 +800,7 @@ pub fn correct_by_tool(state: &Arc<AppState>, conversation: &str, args: &Value) 
     };
     // Le même « Arrêter » que la pastille.
     if let Some(wrong) = wrong {
-        let (state, agent) = (state.clone(), wrong.id);
-        crate::pill::background(async move {
-            let target = format!("{}{agent}", crate::pill::tell::AGENT_TARGET);
-            if let Err(error) = state.ask_ui(crate::pill::activities::STOP_REQUEST, json!({ "conversation": target }), Duration::from_secs(10)).await {
-                log::info!("Aiguilleur : tâche de {agent} non arrêtée : {}", error.message);
-            }
-        });
+        state.port::<dyn Activity>().stop_agent(state, &wrong.id);
     }
     if own {
         return Ok(json!({ "learned": true, "sent": false, "next": "Correction apprise. Fais la demande toi-même maintenant." }));
@@ -816,9 +811,9 @@ pub fn correct_by_tool(state: &Arc<AppState>, conversation: &str, args: &Value) 
     if may_have {
         return Ok(json!({ "learned": true, "sent": false, "next": format!("Correction apprise, rien n’est renvoyé : une mission est partie vers {name} sans dire pour quelle demande. S’il n’a pas celle-ci, confie-la-lui par `alfred send_to_agent`.") }));
     }
-    crate::pill::send_corrected_later(state, request.id.clone(), request.text.clone(), Target { id: label, name: name.clone() });
+    state.port::<dyn Exchanges>().resend(state, request.id.clone(), request.text.clone(), label, name.clone());
     // Comme un travail confié : la phrase courte qui finit ce tour ne se montre ni ne se dit (AP-58), la flèche la dit.
-    crate::pill::activities::entrusted(conversation);
+    state.port::<dyn Activity>().entrusted(conversation);
     Ok(json!({
         "learned": true,
         "sent": true,

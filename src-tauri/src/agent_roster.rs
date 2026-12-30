@@ -21,10 +21,11 @@
 //!   Alfred, `agent:<id>` pour les autres), et chaque agent est une source réglable dans Réglages › Mémoire. Chaque agent
 //!   a aussi un carnet privé, un dossier Markdown local à l’espace (`.alfred/agents/<id>/carnet/`, jamais versionné).
 
+pub use crate::agents::api::scripts::{notebook_dir, DIR};
+pub(crate) use crate::agents::api::scripts::{agent_dir, note_path, notes_of};
 pub(crate) use crate::agents::api::built_in_id;
 pub use crate::agents::api::{Agent, Definition, Routable, ALFRED, BUILDER, CHANGED};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -50,8 +51,6 @@ mod glyph;
 #[path = "agent_old_limits.rs"]
 mod old_limits;
 
-/// Dossier des fiches dans l’espace.
-pub const DIR: &str = "agents";
 const FILE: &str = "agent.json";
 const INSTRUCTIONS: &str = "instructions.md";
 /// Ce que la coquille écoute pour déposer les messages entre agents.
@@ -173,10 +172,6 @@ pub fn memory_source(agent: &str) -> String {
 // ---------------------------------------------------------------------------------------------------------------
 // Fiches dans l’espace
 // ---------------------------------------------------------------------------------------------------------------
-
-pub(crate) fn agent_dir(space: &Space, id: &str) -> PathBuf {
-    space.root.join(DIR).join(id)
-}
 
 /// Empreinte de la fiche et de ses consignes : dit si une demande change quelque chose.
 fn fingerprint(definition: &Definition, instructions: &str) -> String {
@@ -761,20 +756,20 @@ pub fn remove(state: &AppState, id: &str) -> AppResult<Value> {
     trash::retire(state, id, None)
 }
 
-/// Pourquoi l’agent `id` ne peut pas tenir la conversation d’une étape agent (A-21), base d’Alfred déjà prise par
-/// l’appelant. Alfred : toujours ; Builder : jamais (il construit, une automatisation tourne sans personne) ; une
+/// Pourquoi l’agent `id` ne peut pas tenir la conversation d’une étape agent (A-21). Lit la fiche, sans la base.
+/// Alfred : toujours ; Builder : jamais (il construit, une automatisation tourne sans personne) ; une
 /// fiche : lisible.
-pub fn automation_problem(db: &Connection, space: &Space, id: &str) -> Option<String> {
+pub fn automation_problem(space: &Space, id: &str) -> Option<String> {
     if id == ALFRED {
         return None;
     }
     if id == BUILDER {
         return Some(crate::i18n::fr("Builder construit pages et modules : une automatisation lance Alfred ou un agent à fiche.").into());
     }
-    let Some(agent) = valid_id(id).then(|| custom(db, space, id)).flatten() else {
+    let Some((_, _, error)) = valid_id(id).then(|| read_custom(space, id)).flatten() else {
         return Some(crate::i18n::fr(format!("L’agent « {id} » n’existe pas : les agents se créent dans Réglages › Agents.")));
     };
-    agent.error.map(|error| crate::i18n::fr(format!("La fiche de l’agent « {id} » est illisible : {error}")))
+    error.map(|error| crate::i18n::fr(format!("La fiche de l’agent « {id} » est illisible : {error}")))
 }
 
 /// Sources de la mémoire réglables, une par agent hors Alfred (qui garde la source `agent`) : Builder pour un profil
@@ -1047,52 +1042,6 @@ fn instructions_for(catalog: &dyn crate::skills::api::SkillCatalog, space: &Spac
 // ---------------------------------------------------------------------------------------------------------------
 // Carnet privé
 // ---------------------------------------------------------------------------------------------------------------
-
-pub fn notebook_dir(space: &Space, agent: &str) -> PathBuf {
-    space.root.join(crate::space::types::LOCAL_DIR).join(DIR).join(agent).join("carnet")
-}
-
-/// Fichier que le carnet accepte : une note en `.md`, ou un script gardé (`scripts/<nom>.ts`, AP-84).
-fn is_note(relative: &str) -> bool {
-    relative.ends_with(".md") || (relative.starts_with("scripts/") && relative.ends_with(".ts"))
-}
-
-/// Chemin d’un fichier du carnet : relatif, sans remontée (`is_note`).
-pub(crate) fn note_path(dir: &Path, relative: &str) -> AppResult<PathBuf> {
-    let relative = relative.trim().replace('\\', "/");
-    let clean = !relative.is_empty()
-        && relative.len() <= 200
-        && is_note(&relative)
-        && relative.split('/').all(|part| !part.is_empty() && part != "." && part != ".." && !part.contains(':'))
-        && !relative.starts_with('/');
-    if !clean {
-        return Err(AppError::new("Chemin de note invalide : un fichier .md relatif au carnet (ex. clients.md), ou un script dans scripts/ (ex. scripts/derniers.ts)."));
-    }
-    Ok(dir.join(relative))
-}
-
-pub(crate) fn notes_of(dir: &Path) -> Vec<Value> {
-    fn walk(root: &Path, dir: &Path, found: &mut Vec<Value>, depth: usize) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() && depth < 4 {
-                walk(root, &path, found, depth + 1);
-            } else if found.len() < 500 {
-                let relative = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
-                if !is_note(&relative) {
-                    continue;
-                }
-                let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
-                found.push(json!({ "path": relative, "bytes": size }));
-            }
-        }
-    }
-    let mut found = Vec::new();
-    walk(dir, dir, &mut found, 0);
-    found.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
-    found
-}
 
 pub fn notebook_read(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     let space = state.space()?;

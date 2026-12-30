@@ -413,6 +413,11 @@ pub(super) fn with_selection(mut request: Value, args: &Value) -> Value {
     request
 }
 
+/// Page de l’espace par sa référence : onglet, panneau de droite ou page des Réglages.
+pub(crate) fn find_page<'a>(snapshot: &'a Snapshot, reference: &str) -> Option<&'a crate::space::ResolvedPage> {
+    snapshot.find_page(reference)
+}
+
 /// Référence de la page visée par `page` : « module/page » tel quel ; un identifiant seul avec `module`
 /// (`--module jenkins --page echecs`) ; sinon le titre d’une seule page, éventuellement suivi de son module
 /// (« Échecs de Jenkins »). OpenCode essayait trois formes avant la bonne, puis le titre pour `page_logs`.

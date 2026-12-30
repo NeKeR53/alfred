@@ -221,7 +221,7 @@ pub fn grant_access(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         }
         format!("function:{to}")
     } else {
-        if crate::space::api::find_page(&snapshot, &to).is_none() {
+        if snapshot.find_page(&to).is_none() {
             return Err(AppError::new(format!("La page « {to} » n’existe pas dans l’espace de travail.")));
         }
         format!("page:{to}")
@@ -256,7 +256,7 @@ pub fn grant_access(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         _ if agent => ("agent".to_string(), "un agent".to_string()),
         _ if command.is_some() => {
             let program = command.unwrap_or_default();
-            let path = state.port::<dyn crate::functions::api::Programs>().resolve(&program)?;
+            let path = crate::programs::resolve(&program)?;
             (format!("command:{program}"), format!("le lancement du programme « {program} » ({})", path.display()))
         }
         _ if event.is_some() => {

@@ -383,7 +383,7 @@ fn module_name(state: &AppState, module: &str) -> String {
 /// que la tâche ou la coordinatrice précisent ; `None` si le module n’en a pas. Un module secret demande un modèle
 /// secret réglé pour lui : sinon la tâche ne part pas (`ai-secret`).
 fn module_task_harness(state: &AppState, module: &str) -> AppResult<Option<Harness>> {
-    let harness = state.port::<dyn crate::functions::api::Programs>().module_harness(state, module);
+    let harness = crate::module_agent::module_harness(state, module);
     if state.port::<dyn crate::ai::api::Secrecy>().module_secret(state, module) {
         let Some(own) = &harness else {
             return Err(crate::ai::api::refused(module, crate::i18n::fr("aucun modèle n’est réglé pour lui, la tâche ne part pas.")));
@@ -394,7 +394,7 @@ fn module_task_harness(state: &AppState, module: &str) -> AppResult<Option<Harne
             return Err(crate::ai::api::refused(module, &crate::i18n::fr(format!("{title} n’est pas un modèle secret, la tâche ne part pas."))));
         }
     }
-    Ok(harness.map(|own| Harness { provider: own.provider, model: own.model, effort: own.effort }))
+    Ok(harness)
 }
 
 /// Résultat d’une tâche que la coordinatrice ne voit pas : celle d’un module secret, quand elle ne tourne pas sur un

@@ -9,6 +9,7 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 
 use super::api::*;
+use crate::space::api::ModuleManifest;
 use crate::app_db::AgentScope;
 use crate::error::AppResult;
 use crate::ports::Ports;
@@ -59,6 +60,10 @@ impl SkillCommands for Commands {
         Box::pin(code_mode_skills::execute(checked, stdin, timeout))
     }
 
+    fn gate(&self, watched: crate::agents::api::SkillWatch) -> Gate {
+        code_mode_skills::gate_of(&watched.watch, watched.homes, watched.free)
+    }
+
     fn script_commands(&self, scripts: &[String], cwd: &Path) -> Vec<String> {
         skills::script_commands(scripts, cwd)
     }
@@ -107,6 +112,10 @@ impl SkillCatalog for Catalog {
     fn space_scripts(&self, space_dir: &Path, closed: &[PathBuf]) -> Vec<String> {
         skills::space_scripts(space_dir, closed)
     }
+
+    fn retarget(&self, state: &AppState, space: &Space) -> AppResult<()> {
+        crate::skills_apm::retarget(state, space)
+    }
 }
 
 struct Modules;
@@ -140,8 +149,8 @@ impl ModuleSkills for Modules {
         skill_modules::create_module(space, skill)
     }
 
-    fn drop_bundle(&self, published: &Path) -> AppResult<()> {
-        skill_modules::drop_bundle(published)
+    fn merge(&self, root: &Path, manifest: &mut ModuleManifest) {
+        skill_modules::merge(root, manifest);
     }
 }
 
@@ -195,5 +204,6 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn SkillCommands>(Arc::new(Commands));
     ports.provide::<dyn SkillCatalog>(Arc::new(Catalog));
     ports.provide::<dyn ModuleSkills>(Arc::new(Modules));
+    crate::space::api::plugs::SKILLS.plug(Arc::new(Modules));
     ports.provide::<dyn SkillKeys>(Arc::new(VaultKeys));
 }

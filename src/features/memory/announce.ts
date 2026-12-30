@@ -3,16 +3,16 @@
  * qu’il la ferme. Le cœur la demande (`memory:announce`) tant que `announced` n’est pas écrit ; l’accueil, qui montre
  * déjà ce réglage, l’écrit lui-même.
  */
+
 import { messages } from "../../i18n";
-import { onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
-import { useWelcome } from "../../shell/welcome/store";
-import { openSettings } from "../settings/open";
-import { markMemoryAnnounced } from "./api";
+import { useWelcome } from "../../shell/welcomeStore";
+import { openSettings } from "../settings/api";
+import { coreEvents, markMemoryAnnounced } from "./core";
 
 export function watchMemoryAnnounce() {
   let isShown = false;
-  onNativeEvent("memory:announce", (payload) => {
+  coreEvents.memoryAnnounce((payload) => {
     if (useWelcome.getState().active) return;
     // Pas encore noté comme dit (base occupée) : le cœur redemande, la notification ne se répète pas.
     if (!isShown) {

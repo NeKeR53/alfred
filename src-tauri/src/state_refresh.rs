@@ -32,8 +32,9 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::permissions::Subject;
-use crate::space::{RefreshMode, Space};
+use crate::accounts::api::Subject;
+use crate::space::api::RefreshMode;
+use crate::space::types::Space;
 use crate::state::AppState;
 use crate::states::{StateTarget, CHANGED};
 
@@ -114,7 +115,7 @@ pub(crate) fn max_age(target: &StateTarget) -> Duration {
 }
 
 /// Âge maximal choisi par le fournisseur.
-pub(crate) fn provider_max_age(declared: &crate::space::StateDecl) -> Duration {
+pub(crate) fn provider_max_age(declared: &crate::space::api::StateDecl) -> Duration {
     declared
         .max_age
         .or(declared.refresh.as_ref().map(|refresh| refresh.every))
@@ -285,7 +286,7 @@ fn watched(state: &AppState, space: &Space) -> HashMap<String, Watched> {
                 .push(subscription.by.clone());
         }
     }
-    for (automation, args) in crate::automations::state_watchers(state) {
+    for (automation, args) in state.port::<dyn crate::automations::api::StateTriggers>().watched_states(state) {
         let subject = Subject { kind: "automation".into(), module: owner_of(&args), reference: format!("automatisation/{automation}"), ..Default::default() };
         if let Ok(target) = crate::states::state_target(state, space, &subject, &args) {
             found
@@ -413,7 +414,7 @@ fn feeder(target: &StateTarget) -> Option<(String, Option<String>)> {
         .manifest
         .functions
         .iter()
-        .filter(|function| function.effect == Some(crate::space::Effect::Read))
+        .filter(|function| function.effect == Some(crate::space::api::Effect::Read))
         .find(|function| match &target.entity {
             Some(entity) => function.entity.as_deref() == Some(entity.id.as_str()) && function.param.is_some(),
             None => function.state.as_deref() == Some(target.declared.id.as_str()),
@@ -710,7 +711,7 @@ pub(crate) fn drop_registry_for_tests(root: &str) {
 mod tests {
     use super::*;
     use crate::scripts::Runtime;
-    use crate::space::{EntityDecl, FunctionDecl, ModuleManifest, RefreshDecl, Requirement, StateDecl};
+    use crate::space::api::{EntityDecl, FunctionDecl, ModuleManifest, RefreshDecl, Requirement, StateDecl};
 
     /// Un module « jira » fournisseur de `tickets-du-filtre` (par `jql`), rafraîchi par une lecture incrémentale en
     /// bash qui compte ses passages ; un module « sprint » qui en dépend.
@@ -729,7 +730,7 @@ mod tests {
         jira.functions.push(FunctionDecl {
             id: "rafraichir".into(),
             runtime: Runtime::Bash,
-            effect: Some(crate::space::Effect::Read),
+            effect: Some(crate::space::api::Effect::Read),
             state: Some("tickets-du-filtre".into()),
             ..Default::default()
         });
@@ -737,7 +738,7 @@ mod tests {
         jira.functions.push(FunctionDecl {
             id: "lire-ticket".into(),
             runtime: Runtime::Bash,
-            effect: Some(crate::space::Effect::Read),
+            effect: Some(crate::space::api::Effect::Read),
             entity: Some("ticket".into()),
             param: Some("cle".into()),
             ..Default::default()
@@ -865,7 +866,7 @@ mod tests {
         let (state, space) = setup(dir.path());
         let call = |command: &'static str, args: Value| {
             let state = state.clone();
-            async move { crate::automations::handle(&state, command, &args).await.unwrap() }
+            async move { state.port::<dyn crate::entry::api::Commands>().command(&state, command, args).await }
         };
         let created = call(
             "automations.save",
@@ -912,7 +913,7 @@ mod tests {
         jira.functions.push(FunctionDecl {
             id: "lire-mes-tickets".into(),
             runtime: Runtime::Bash,
-            effect: Some(crate::space::Effect::Read),
+            effect: Some(crate::space::api::Effect::Read),
             state: Some("mes-tickets".into()),
             ..Default::default()
         });
@@ -1043,7 +1044,7 @@ mod tests {
             crate::states::publish_for_tests(&state, &json!({ "subject": page("jira", "liste"), "name": name, "value": value }));
         };
         let read = |name: &str| crate::states::read_for_tests(&state, &json!({ "subject": page("jira", "liste"), "name": name }));
-        publish("coffre", json!({ "motDePasse": format!("{}{}", crate::secret_refs::PREFIX, "a".repeat(43)) }));
+        publish("coffre", json!({ "motDePasse": format!("{}{}", crate::accounts::api::PREFIX, "a".repeat(43)) }));
         publish("jetons", json!(["t1"]));
         publish("profil", json!({ "nom": "Ada" }));
         assert_eq!(read("coffre")["empty"], json!(false), "en mémoire pendant le lancement");

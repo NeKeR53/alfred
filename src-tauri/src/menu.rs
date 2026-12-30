@@ -7,6 +7,7 @@
 //! l’entrée), les suivantes y ajoutent un suffixe (`module/page@recette`). L’état d’une page, ses compteurs et ses
 //! réglages d’affichage suivent cette référence ; la migration garde donc celles d’avant (`…@compte`).
 
+use crate::space::api::plugs::{SERVICES};
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
@@ -16,9 +17,9 @@ use crate::space::{
     account_key, slug, valid_id, Override, Problem, ResolvedPage, ResolvedSection, Space, SpaceManifest,
 };
 pub use crate::space::api::{MenuPage, MenuTab, PageTemplate, SectionTemplate, PendingMenu};
-pub use crate::space::api::{forget_module, rewrite};
-
-pub use crate::clients::compatible_clients;
+#[cfg(test)]
+pub use crate::space::api::forget_module;
+pub use crate::space::api::rewrite;
 
 /// Une écriture d’`alfred.json` à la fois, de la lecture à l’écriture, entre les gestes de l’utilisateur et le menu
 /// calculé par une relecture.
@@ -178,10 +179,10 @@ impl Space {
     /// références, leur compte et leur nom par défaut.
     fn legacy_menu(&self, legacy: &[ResolvedSection], declared: &[ResolvedSection]) -> Vec<MenuPage> {
         let label_of = |module: &str, need: &str, instance: &str| -> String {
-            crate::clients::client_for(self, module, need)
+            SERVICES.get().find(self, module, need)
                 .ok()
                 .and_then(|client| {
-                    client.instances.iter().find(|known| known.id == instance).map(|known| known.display_label().to_string())
+                    client.accounts.iter().find(|known| known.id == instance).map(|known| known.label.clone())
                 })
                 .unwrap_or_else(|| instance.to_string())
         };
@@ -360,9 +361,9 @@ impl Space {
         let mut waiting = None;
         for need in needs_of(template) {
             let follows = template.per_instance.as_deref() == Some(need.as_str());
-            match crate::clients::client_for(self, &template.module, &need) {
+            match SERVICES.get().find(self, &template.module, &need) {
                 // Sans compte à lui, sauf si l’utilisateur a choisi celui d’un autre service du même type.
-                Ok(client) if client.instances.is_empty() && !tab.accounts.get(&need).is_some_and(|value| value.contains('/')) => {
+                Ok(client) if client.accounts.is_empty() && !tab.accounts.get(&need).is_some_and(|value| value.contains('/')) => {
                     if follows && waiting.is_none() {
                         waiting = Some(crate::i18n::tr(&format!(
                             "Le service « {} » n’a encore aucun compte. En ajouter un dans Réglages › Comptes, puis le choisir pour cette page dans Réglages › Modules, page du module, « Refaire la mise en route ».",
@@ -372,13 +373,13 @@ impl Space {
                 }
                 Ok(client) => {
                     let chosen = match tab.accounts.get(&need).map(|value| (value, split_account(value))) {
-                        Some((value, (None, instance))) if client.instances.iter().any(|known| known.id == instance) => {
+                        Some((value, (None, instance))) if client.accounts.iter().any(|known| known.id == instance) => {
                             Some((client.id.clone(), value.clone(), instance.to_string()))
                         }
                         // Le compte d’un autre service du même type.
                         Some((value, (Some(other), instance)))
-                            if compatible_clients(self, &template.module, &need).iter().any(|candidate| {
-                                candidate.id == other && candidate.instances.iter().any(|known| known.id == instance)
+                            if SERVICES.get().compatible(self, &template.module, &need).iter().any(|candidate| {
+                                candidate.id == other && candidate.accounts.iter().any(|known| known.id == instance)
                             }) =>
                         {
                             Some((other.to_string(), value.clone(), instance.to_string()))
@@ -392,8 +393,8 @@ impl Space {
                             None
                         }
                         // Pas de choix : le seul compte du service ; s’il en a plusieurs, rien n’est deviné.
-                        None if follows && client.instances.len() == 1 => {
-                            let only = client.instances[0].id.clone();
+                        None if follows && client.accounts.len() == 1 => {
+                            let only = client.accounts[0].id.clone();
                             Some((client.id.clone(), only.clone(), only))
                         }
                         None if follows => {
@@ -407,7 +408,7 @@ impl Space {
                         }
                         // Ailleurs, les fonctions appellent le compte par défaut : la page s’en sert aussi.
                         None => {
-                            if let Some(first) = client.instances.first() {
+                            if let Some(first) = client.accounts.first() {
                                 usage.entry(account_key(&client.id, &first.id)).or_default().push(tab.id.clone());
                             }
                             None
@@ -475,15 +476,15 @@ impl Space {
             }
             let (other, instance) = split_account(value);
             let client = match other {
-                None => crate::clients::client_for(self, &template.module, need)?,
-                Some(other) => compatible_clients(self, &template.module, need)
+                None => SERVICES.get().find(self, &template.module, need)?,
+                Some(other) => SERVICES.get().compatible(self, &template.module, need)
                     .into_iter()
                     .find(|candidate| candidate.id == other)
                     .ok_or_else(|| {
                         AppError::new(format!("Le service « {other} » ne peut pas servir au besoin « {need} » de cette page."))
                     })?,
             };
-            if !client.instances.iter().any(|known| known.id == instance) {
+            if !client.accounts.iter().any(|known| known.id == instance) {
                 return Err(AppError::new(format!(
                     "Le service « {} » n’a pas de compte « {instance} ».",
                     client.label

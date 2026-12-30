@@ -10,7 +10,7 @@ import type { ModuleSummary } from "../../lib/types";
 import { forgetLastKnown } from "../../shell/lastKnown";
 import { renderSections } from "../modules/settingsHarness";
 import { openSettings } from "../settings/open";
-import type { MemoryOverview, MemoryPatch } from "./api";
+import type { MemoryOverview, MemoryPatch } from "./core";
 import { useModuleMemory } from "./moduleMemory";
 
 /** La mémoire, sur la page d’un module : ce qu’Alfred retient, et ses fichiers si le module sait en envoyer. */

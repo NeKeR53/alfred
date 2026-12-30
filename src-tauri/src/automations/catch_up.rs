@@ -157,7 +157,7 @@ where
             continue;
         };
         // Occupée : l’heure reste, sans refus au Journal.
-        let Some(slot) = Slot::take(key, &automation.id) else { continue };
+        let Some(slot) = Slot::take(&state, key, &automation.id) else { continue };
         // Effacée avant de lancer, en une instruction : un arrêt brutal ne donne pas deux départs.
         let claimed = lock_db(state)?.execute(
             "UPDATE automations SET missed_at = NULL WHERE space = ?1 AND id = ?2 AND missed_at = ?3 AND enabled = 1",

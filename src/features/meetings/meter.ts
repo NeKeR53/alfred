@@ -2,9 +2,10 @@
  * Le son d’une réunion et sa durée, dix fois par seconde (`meetings:level`). Rien ne passe par l’état de React : l’onde
  * lit la mesure elle-même, et le reste de l’écran ne se redessine pas.
  */
+
 import type { SoundMeter, SoundMeterReading } from "socle-ui";
-import { onNativeEvent } from "../../lib/native";
-import { levelOf } from "../pill/store";
+import { levelOf } from "../pill/light";
+import { coreEvents } from "./core";
 
 /** Ce que l’onde montre au plus. */
 const KEPT = 64;
@@ -28,7 +29,7 @@ export function meterOf(meeting: string): SoundMeter {
     subscribe: (listener) => {
       listeners.add(listener);
       idle.delete(meeting);
-      stop ??= onNativeEvent("meetings:level", (payload) => {
+      stop ??= coreEvents.meetingsLevel((payload) => {
         const event = payload as { id: string; mic?: number; system?: number; heard?: boolean; elapsedMs: number };
         if (event.id !== meeting) return;
         const level = levelOf(Math.max(event.mic ?? 0, event.system ?? 0));

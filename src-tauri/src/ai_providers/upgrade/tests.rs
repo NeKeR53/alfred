@@ -141,7 +141,7 @@ async fn the_default_api_becomes_each_choice_with_one_shared_key() {
     // Une clé changée sur une fonctionnalité sert à l’autre.
     invoke(&state, "ai.setProvider", json!({ "capability": "vision", "mode": "remote", "key": "sk-deux", "remote": { "baseUrl": base, "model": "modele-vision" } })).await.unwrap();
     assert_eq!(key(resolve(&state, Capability::Embeddings).await.unwrap()).as_deref(), Some("sk-deux"));
-    assert_eq!(key_of(&Scope::Default).unwrap().as_deref(), Some("sk-deux"));
+    assert_eq!(key_of(&state, &Scope::Default).unwrap().as_deref(), Some("sk-deux"));
     // Ici, puis de nouveau en ligne : l’adresse et la clé sont encore là.
     invoke(&state, "ai.setProvider", json!({ "capability": "vision", "mode": "local" })).await.unwrap();
     assert_eq!(resolve(&state, Capability::Vision).await.unwrap(), Provider::Local);
@@ -191,7 +191,7 @@ fn an_interrupted_upgrade_loses_nothing_and_starts_again() {
     assert!(run(&state).unwrap());
     assert_eq!(places(&state), before);
     // La clé de l’ancienne adresse n’est pas perdue.
-    assert_eq!(host_key(&api(&old)).unwrap().as_deref(), Some("sk-vieille"));
+    assert_eq!(host_key(&state, &api(&old)).unwrap().as_deref(), Some("sk-vieille"));
     assert_eq!(raw(&state, DONE_SETTING)["before"]["ai.provider.vision"]["remote"]["model"], "vieux");
 }
 

@@ -163,8 +163,9 @@ pub fn respond(state: &AppState, path: &str, prefix: &str, origin: &str) -> Page
     // `/code/<clé>/<exécution>` : le code d’une exécution de Code Mode, pour son seul cadre (`code_mode.rs`).
     if let Some(rest) = path.strip_prefix("/code/") {
         if let Some((key, run)) = rest.split_once('/') {
-            if crate::webhooks::same(key.as_bytes(), crate::code_mode::frame_key(state).as_bytes()) {
-                if let Some(js) = crate::code_mode::script(run) {
+            let code = state.port::<dyn crate::skills::api::CodeMode>();
+            if crate::functions::api::same(key.as_bytes(), code.frame_key(state).as_bytes()) {
+                if let Some(js) = code.script(run) {
                     return PageResponse::new(200, "text/javascript; charset=utf-8", js);
                 }
             }
@@ -177,7 +178,7 @@ pub fn respond(state: &AppState, path: &str, prefix: &str, origin: &str) -> Page
     if let Some(rest) = path.strip_prefix("/m/") {
         if let Some((module, rest)) = rest.split_once('/') {
             if let Some((key, file)) = rest.split_once('/') {
-                if crate::webhooks::same(key.as_bytes(), frame_key(state, module).as_bytes()) {
+                if crate::functions::api::same(key.as_bytes(), frame_key(state, module).as_bytes()) {
                     return module_script(state, module, file);
                 }
             }
@@ -188,7 +189,7 @@ pub fn respond(state: &AppState, path: &str, prefix: &str, origin: &str) -> Page
 
 /// Clé qui ouvre le code d’un module à son cadre : signée par le secret du lancement, inconnue des pages.
 pub fn frame_key(state: &AppState, module: &str) -> String {
-    let mac = crate::webhooks::hmac_sha256(&state.frame_secret, format!("cadre:{module}").as_bytes());
+    let mac = crate::functions::api::hmac_sha256(&state.frame_secret, format!("cadre:{module}").as_bytes());
     crate::hex::encode(&mac[..16])
 }
 
@@ -206,7 +207,7 @@ pub async fn handle(state: &std::sync::Arc<AppState>, command: &str, args: &serd
             return Err(crate::error::AppError::new("Module inconnu."));
         }
         if let Ok(space) = state.space() {
-            crate::decisions::warm_for_module(state, space.module_dir(&module));
+            state.port::<dyn crate::ai::api::Decisions>().warm_for_module(state, space.module_dir(&module));
         }
         Ok(serde_json::json!({ "key": frame_key(state, &module) }))
     })())

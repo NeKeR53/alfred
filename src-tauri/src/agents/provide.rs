@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use super::api::{
     Agent, Approvals, ApprovalOption, AutomationPage, Delegations, Harness, Kind, PageCheck, PendingAnswer, Roster, Routable,
-    Runs, Sessions, SkillWatch, Traces,
+    ModuleAgents, Runs, Sessions, SkillWatch, Traces,
 };
 use crate::app_db::AgentScope;
 use crate::error::AppResult;
@@ -42,8 +42,8 @@ impl Roster for Fiches {
         crate::agent_roster::memory_sources(state)
     }
     fn automation_problem(&self, state: &AppState, space: &Space, id: &str) -> AppResult<Option<String>> {
-        let db = state.app_db()?;
-        Ok(crate::agent_roster::automation_problem(&db, space, id))
+        let _ = state;
+        Ok(crate::agent_roster::automation_problem(space, id))
     }
     fn successor(&self, state: &AppState, id: &str) -> String {
         crate::agent_roster::trash::successor(state, id)
@@ -206,6 +206,17 @@ impl Runs for Unattended {
 }
 
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
+struct PerModule;
+
+impl ModuleAgents for PerModule {
+    fn module_harness(&self, state: &AppState, module: &str) -> Option<Harness> {
+        crate::module_agent::module_harness(state, module)
+    }
+    fn agent_problems(&self, agent: &crate::space::api::ModuleAgent) -> Vec<String> {
+        crate::module_agent::agent_problems(agent)
+    }
+}
+
 pub fn register(ports: &Ports) {
     ports.provide::<dyn Roster>(Arc::new(Fiches));
     ports.provide::<dyn Sessions>(Arc::new(Harnesses));
@@ -213,4 +224,7 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn Delegations>(Arc::new(Tasks));
     ports.provide::<dyn Traces>(Arc::new(Thread));
     ports.provide::<dyn Runs>(Arc::new(Unattended));
+    crate::space::api::plugs::RUNS.plug(Arc::new(Unattended));
+    ports.provide::<dyn ModuleAgents>(Arc::new(PerModule));
+    crate::space::api::plugs::MODULE_AGENTS.plug(Arc::new(PerModule));
 }

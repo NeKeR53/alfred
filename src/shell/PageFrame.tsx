@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FrameView } from "socle-ui";
-import { useReadyServicesReload } from "../features/setup/useModuleSetup";
 import { messages } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { frameBase, onNativeEvent } from "../lib/native";
@@ -26,6 +25,7 @@ import { registerEntryActions } from "./menuZones";
 import { notify } from "./notifications";
 import { registerSnapshotTarget } from "./pageSnapshot";
 import { registerRefreshTarget } from "./refreshShortcut";
+import { slots, type UsePageReloads } from "./slots";
 import { useShell } from "./store";
 import { onTopBarAction } from "./topBarActions";
 import { onTopBarQuery, topBarQueryOf } from "./topBarSearchStore";
@@ -57,6 +57,9 @@ const isChangeMessage = (message: unknown) =>
  * Affiche une page ou un panneau de l’espace dans un cadre isolé : origine opaque, aucun réseau, et pour seul
  * interlocuteur la coquille, par messages.
  */
+// Inscrit avant tout rendu : la même fonction à chaque fois.
+const usePageReloads: UsePageReloads = (module, uses, enabled) => slots.usePageReloads(module, uses, enabled);
+
 export function PageFrame({
   page,
   kind,
@@ -97,7 +100,7 @@ export function PageFrame({
     (state) => state.snapshot?.modules.find((module) => module.id === page.module)?.code ?? String(state.revision),
   );
   // Un service de la page devient prêt (compte ajouté, connecté, testé) : la page se recharge d’elle-même.
-  const ready = useReadyServicesReload(page.module, page.uses, !capture);
+  const ready = usePageReloads(page.module, page.uses, !capture);
   const theme = useShell((state) => state.theme);
   const accent = useShell((state) => state.snapshot?.accent ?? null);
   const frame = useRef<HTMLIFrameElement>(null);

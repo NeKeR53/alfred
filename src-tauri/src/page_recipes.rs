@@ -28,7 +28,7 @@ pub fn catalog() -> Vec<Recipe> {
         .filter_map(|(path, text)| {
             let name = path.strip_prefix("recipes/")?.strip_suffix(".md")?;
             // Les recettes faites de cartes sont écartées (`coquille.json`, « interdits ») : l’agent ne les voit pas.
-            if crate::coquille::forbidden_recipe(name).is_some() {
+            if crate::space::api::coquille::forbidden_recipe(name).is_some() {
                 return None;
             }
             Some(parse(name, text))
@@ -103,8 +103,8 @@ fn names() -> String {
 pub fn problem(source: &str) -> Option<String> {
     match declared(source) {
         Some(Declared::Recipe(_)) | Some(Declared::None) => None,
-        Some(Declared::Unknown(name)) if crate::coquille::forbidden_recipe(&name).is_some() => {
-            let item = crate::coquille::forbidden_recipe(&name)?;
+        Some(Declared::Unknown(name)) if crate::space::api::coquille::forbidden_recipe(&name).is_some() => {
+            let item = crate::space::api::coquille::forbidden_recipe(&name)?;
             Some(format!(
                 "Recette « {} » écartée par Alfred : refusé. {}. À la place : {} (jamais de cartes, docs/alfred/guides/regles-page.md).",
                 item.nom, item.raison, item.a_la_place
@@ -272,7 +272,7 @@ pub struct LayoutPlan {
 
 /// Usages du panneau de droite qu’un plan peut déclarer : ceux de la coquille (`place_page`, `PanelRole`), et `none`.
 pub fn panel_uses() -> Vec<&'static str> {
-    let mut uses = crate::coquille::panel_roles();
+    let mut uses = crate::space::api::coquille::panel_roles();
     uses.push("none");
     uses
 }
@@ -302,7 +302,7 @@ impl PanelPlan {
 
     /// Ce que le panneau montre et comment l’écrire, pour la composition rendue par `layout_plan`.
     pub fn composition(&self) -> String {
-        let how = match crate::coquille::panel_use(&self.role) {
+        let how = match crate::space::api::coquille::panel_use(&self.role) {
             Some(usage) => format!(
                 "Panneau `{}` : {}. Le `Drawer` rend : {}. S’affiche : {}. `place_page` avec `{{\"kind\":\"panel\",\"role\":\"{}\"}}`{}.",
                 usage.role,
@@ -330,12 +330,12 @@ impl LayoutPlan {
         if main.trim().is_empty() {
             return Err("`main` est vide : dis l’objet principal, ce que l’utilisateur regarde 80 % du temps (« la présentation, en ArtifactPreview »).".into());
         }
-        if let Some(item) = crate::coquille::forbidden_recipe(recipe.trim()) {
+        if let Some(item) = crate::space::api::coquille::forbidden_recipe(recipe.trim()) {
             return Err(format!("Recette « {} » écartée par Alfred : {}. À la place : {}.", item.nom, item.raison, item.a_la_place));
         }
         let forbidden: Vec<String> = components
             .iter()
-            .filter_map(|name| crate::coquille::forbidden_component(name.trim().trim_start_matches('<').trim_end_matches(['>', '/']).trim()))
+            .filter_map(|name| crate::space::api::coquille::forbidden_component(name.trim().trim_start_matches('<').trim_end_matches(['>', '/']).trim()))
             .map(|item| format!("`{}` ({} ; à la place : {})", item.nom, item.raison, item.a_la_place))
             .collect();
         if !forbidden.is_empty() {
