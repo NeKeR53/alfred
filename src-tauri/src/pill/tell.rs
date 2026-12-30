@@ -21,7 +21,7 @@ use super::subject::Reminder;
 use crate::state::AppState;
 use crate::voice::api::Speech;
 
-pub use super::api::{failure_answer, told_answer as answer, AGENT_TARGET, HOW_TO_TELL, WHICH};
+pub use super::api::{failure_answer, told_answer as answer, AGENT_TARGET, WHICH};
 /// Destination d’un compte rendu : une page d’Alfred.
 pub const PAGE_TARGET: &str = "page:";
 /// Destination d’une nouvelle : une réunion, en grand dans la pastille.

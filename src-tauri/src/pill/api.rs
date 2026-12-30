@@ -388,3 +388,86 @@ pub enum Part {
 pub fn vocabulary<'a>(agreements: impl Iterator<Item = &'a str>) -> std::collections::HashSet<String> {
     agreements.flat_map(plain).collect()
 }
+
+/// Politesses et tours qui ne changent pas l’ordre. Les plus longs d’abord.
+pub(crate) const POLITE: &[&str] = &[
+    "est ce que tu peux", "s il te plait", "s il vous plait", "tu veux bien", "vous pouvez", "tu peux", "vas y", "allez y", "du coup", "can you",
+    "por favor", "per favore", "please", "thanks", "thank you", "merci", "bitte", "danke", "gracias", "grazie", "stp", "svp", "alfred", "allez",
+    "okay", "ok", "juste", "alors", "donc", "maintenant", "bon", "now", "go fais le", "fais le", "fais ca", "let s",
+];
+
+/// Tours de plusieurs mots, lus comme un seul.
+const IDIOMS: &[(&str, &str)] = &[
+    ("ce que tu viens de fermer", "lastclosed"),
+    ("ce que je viens de fermer", "lastclosed"),
+    ("ce que j ai ferme", "lastclosed"),
+    ("ce que tu as ferme", "lastclosed"),
+    ("what i closed", "lastclosed"),
+    ("depuis le debut", "depuis"),
+    ("from the beginning", "depuis"),
+    ("conversation continue", "conversation continu"),
+    ("discussion continue", "conversation continu"),
+    ("continuous conversation", "conversation continu"),
+    ("conversacion continua", "conversacion continu"),
+    ("conversazione continua", "conversazione continu"),
+    ("en continu", "continu"),
+    ("de continu", "continu"),
+    ("de manera continua", "continu"),
+    ("in continuo", "continu"),
+    ("conversation vocale", "conversation"),
+    ("d apres", "suivante"),
+    ("d avant", "precedente"),
+    ("en arriere", "precedente"),
+    ("vuelve atras", "precedente"),
+    ("torna indietro", "precedente"),
+    ("go back", "precedente"),
+    ("en grand", "grand"),
+    ("full screen", "grand"),
+    ("en cours", "cours"),
+    ("tais toi", "tais"),
+    ("shut up", "tais"),
+    ("be quiet", "tais"),
+    ("sei still", "tais"),
+    ("stop talking", "tais"),
+    ("de parler", "parler"),
+    ("start over", "restart"),
+    ("mach weiter", "machweiter"),
+    ("hor auf", "arrete"),
+    ("deja de", "arrete"),
+    ("smetti di", "arrete"),
+    ("show me", "show"),
+];
+
+/// Les mots sans politesses, tours remplacés.
+pub(crate) fn bare_words(text: &str) -> Vec<String> {
+    let words = plain(text);
+    let mut out: Vec<String> = Vec::new();
+    let mut at = 0;
+    let starts = |at: usize, phrase: &str| {
+        let length = phrase.split(' ').count();
+        (words.len() >= at + length && phrase.split(' ').zip(&words[at..]).all(|(expected, word)| expected == word)).then_some(length)
+    };
+    while at < words.len() {
+        if let Some((length, token)) = IDIOMS.iter().find_map(|(phrase, token)| starts(at, phrase).map(|length| (length, *token))) {
+            out.extend(token.split(' ').map(str::to_string));
+            at += length;
+        } else if let Some(length) = POLITE.iter().find_map(|phrase| starts(at, phrase)) {
+            at += length;
+        } else {
+            out.push(words[at].clone());
+            at += 1;
+        }
+    }
+    out
+}
+
+/// Les mots sans politesses, pour relire un nom (« tu peux me montrer la photo de Boris »).
+pub fn bare(text: &str) -> String {
+    bare_words(text).join(" ")
+}
+
+/// La musique est-elle nommée ? « Pause », « suivante » seuls visent l’écran.
+pub fn names_music(said: &str) -> bool {
+    const MUSIC: &str = "musique chanson chansons morceau morceaux piste titre playlist album zik spotify podcast radio disque lecture son music song songs track tracks playback musik lied titel wiedergabe musica cancion tema pista reproduccion canzone brano pezzo riproduzione";
+    plain(said).iter().any(|word| MUSIC.split(' ').any(|known| known == word))
+}

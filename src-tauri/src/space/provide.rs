@@ -6,16 +6,8 @@ use serde_json::Value;
 
 use crate::error::AppResult;
 use crate::ports::Ports;
-use crate::space::api::{Menu, SpaceDatabase, SqlParam};
+use crate::space::api::{SpaceDatabase, SqlParam};
 use crate::space::types::{MigrationProblem, Space};
-
-struct UserMenu;
-
-impl Menu for UserMenu {
-    fn compatible_services(&self, space: &Space, module: &str, need: &str) -> Vec<String> {
-        crate::menu::compatible_clients(space, module, need).into_iter().map(|client| client.id).collect()
-    }
-}
 
 struct Database;
 
@@ -36,6 +28,5 @@ impl SpaceDatabase for Database {
 
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
-    ports.provide::<dyn Menu>(Arc::new(UserMenu));
     ports.provide::<dyn SpaceDatabase>(Arc::new(Database));
 }

@@ -6,8 +6,5 @@
     "desk",
     "desk::api"
   ],
-  "remaining": [
-    "desk → pill",
-    "desk → voice"
-  ]
+  "remaining": []
 }

@@ -415,13 +415,7 @@ pub(super) fn with_selection(mut request: Value, args: &Value) -> Value {
 
 /// Page de l’espace par sa référence : onglet, panneau de droite ou page des Réglages.
 pub(crate) fn find_page<'a>(snapshot: &'a Snapshot, reference: &str) -> Option<&'a crate::space::ResolvedPage> {
-    snapshot
-        .sections
-        .iter()
-        .flat_map(|section| section.pages.iter())
-        .flat_map(|page| std::iter::once(page).chain(page.panel.as_deref()))
-        .chain(snapshot.settings_pages.iter())
-        .find(|page| page.reference == reference)
+    snapshot.find_page(reference)
 }
 
 /// Référence de la page visée par `page` : « module/page » tel quel ; un identifiant seul avec `module`

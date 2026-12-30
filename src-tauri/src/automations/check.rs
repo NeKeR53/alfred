@@ -4,8 +4,8 @@ use super::*;
 
 /// Ce qui empêche la fonction de partir, ou `None`.
 pub(super) fn function_problem(space: &Space, reference: &str) -> Option<String> {
-    if crate::agent_scripts::parse(reference).is_some() {
-        return crate::agent_scripts::problem(space, reference);
+    if crate::agents::api::parse(reference).is_some() {
+        return crate::agents::api::scripts::problem(space, reference);
     }
     let Some((module, function)) = reference.split_once('/').filter(|(m, f)| valid_id(m) && valid_id(f)) else {
         return Some(format!(
@@ -41,13 +41,14 @@ pub(super) fn check_input(input: &Value, step_index: usize, label: &str) -> AppR
 }
 
 /// Agent d’un script gardé : pourquoi il ne peut pas tourner (fiche inconnue ou illisible).
-pub(super) fn page_problem(db: &Connection, space: &Space, automation: &Automation) -> Option<String> {
+pub(super) fn page_problem(state: &AppState, space: &Space, automation: &Automation) -> Option<String> {
+    let roster = state.port::<dyn crate::agents::api::Roster>();
     // Script gardé (AP-97) : la fiche de son agent doit se lire, ses droits en viennent.
     [automation.action.script_agent(), automation.trigger.source_agent()]
         .into_iter()
         .flatten()
-        .filter(|agent| !crate::agent_roster::built_in_id(agent))
-        .find_map(|agent| crate::agent_roster::automation_problem(db, space, agent))
+        .filter(|agent| !crate::agents::api::built_in_id(agent))
+        .find_map(|agent| roster.automation_problem(state, space, agent).ok().flatten())
 }
 
 /// Vérifie la définition contre l’espace ouvert.
@@ -68,7 +69,7 @@ pub(super) fn check(space: &Space, automation: &Automation) -> AppResult<()> {
     }
     if let Trigger::Calendar(calendar) = &automation.trigger {
         calendar.check()?;
-        if let Some(problem) = crate::agent_scripts::problem(space, &calendar.source) {
+        if let Some(problem) = crate::agents::api::scripts::problem(space, &calendar.source) {
             return Err(AppError::new(format!("Source d’agenda : {problem}")));
         }
     }
@@ -101,7 +102,7 @@ pub(super) fn check(space: &Space, automation: &Automation) -> AppResult<()> {
                     return Err(AppError::new(format!("{label} : {problem}")));
                 }
                 check_input(&step.input, index, &label)?;
-                if step.instance.is_some() && crate::agent_scripts::parse(&step.function).is_some() {
+                if step.instance.is_some() && crate::agents::api::parse(&step.function).is_some() {
                     return Err(AppError::new(format!("{label} : un script gardé n’a pas de compte ; passez-le dans son entrée.")));
                 }
                 if step.instance.is_some() && step.function.is_empty() {
@@ -149,7 +150,7 @@ pub(super) fn check(space: &Space, automation: &Automation) -> AppResult<()> {
 /// Étape « Demander à l’utilisateur » (A-30) : les limites de la carte d’AP-3, vérifiées dès l’enregistrement pour
 /// une valeur écrite telle quelle ; une référence se vérifie au passage.
 pub(super) fn check_ask(ask: &StepAsk) -> AppResult<()> {
-    use crate::pill::questions::{MAX_CHOICES, MAX_LABEL, MAX_QUESTION, MAX_TITLE};
+    use crate::pill::api::{MAX_CHOICES, MAX_LABEL, MAX_QUESTION, MAX_TITLE};
     let fixed = |text: &str| !is_reference(text.trim());
     if ask.question.trim().is_empty() {
         return Err(AppError::new("Écrivez la question à poser."));

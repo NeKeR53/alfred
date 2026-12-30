@@ -8,8 +8,8 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio::sync::oneshot;
 
-use super::api::{AlfredInMeeting, Followups, KeptVoice, Match, Models, Moment, Proposal, Recent, Recording, Unknown, View, Voices};
-use super::{alfred, asking, audio_file, capture, db, diarize, followup, naming, recognize, replay, store, suite};
+use super::api::{AlfredInMeeting, Cutter, Followups, KeptVoice, Match, Models, Moment, Proposal, Recent, Recording, Unknown, View, Voices};
+use super::{alfred, asking, audio_file, capture, chunker, db, diarize, followup, naming, recognize, replay, store, suite};
 use crate::error::AppResult;
 use crate::ports::Ports;
 use crate::state::AppState;
@@ -40,6 +40,21 @@ impl Recording for Listening {
 
     fn read_sound(&self, input: &Path, scratch: &Path, rate: u32, each: &mut dyn FnMut(&[f32]) -> bool) -> Result<u64, String> {
         audio_file::import_at(input, scratch, rate, each)
+    }
+
+    fn cutter(&self) -> Cutter {
+        let mut chunker = chunker::Chunker::new();
+        Box::new(move |samples| {
+            let chunks = match samples {
+                Some(samples) => chunker.push(samples),
+                None => chunker.finish().into_iter().collect(),
+            };
+            chunks.into_iter().map(|chunk| (chunk.start, chunk.end)).collect()
+        })
+    }
+
+    fn invented(&self, text: &str) -> bool {
+        chunker::is_hallucination(text)
     }
 }
 
@@ -182,6 +197,9 @@ impl Models for Computing {
 
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
+    crate::voice::api::stops_with(|| {
+        replay::stop();
+    });
     ports.provide::<dyn Recording>(Arc::new(Listening));
     ports.provide::<dyn AlfredInMeeting>(Arc::new(InMeeting));
     ports.provide::<dyn Voices>(Arc::new(Speakers));

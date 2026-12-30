@@ -15,6 +15,8 @@ use serde_json::{json, Value};
 use super::consent;
 use super::questions::{self, Browse, Question, SpokenPreview};
 use super::{contents, gestures, hearing, live, media_words, player, tell, Effect, Phase, Pill, Surface};
+pub(super) use super::api::{bare_words, POLITE};
+pub(crate) use super::api::{bare, names_music};
 use crate::error::{AppError, AppResult};
 use crate::desk::api::Desk;
 use super::ties::laya;
@@ -114,55 +116,6 @@ pub struct Read {
 
 /// Mots au plus, politesses ôtées.
 const MAX_WORDS: usize = 8;
-
-/// Politesses et tours qui ne changent pas l’ordre. Les plus longs d’abord.
-pub(super) const POLITE: &[&str] = &[
-    "est ce que tu peux", "s il te plait", "s il vous plait", "tu veux bien", "vous pouvez", "tu peux", "vas y", "allez y", "du coup", "can you",
-    "por favor", "per favore", "please", "thanks", "thank you", "merci", "bitte", "danke", "gracias", "grazie", "stp", "svp", "alfred", "allez",
-    "okay", "ok", "juste", "alors", "donc", "maintenant", "bon", "now", "go fais le", "fais le", "fais ca", "let s",
-];
-
-/// Tours de plusieurs mots, lus comme un seul.
-const IDIOMS: &[(&str, &str)] = &[
-    ("ce que tu viens de fermer", "lastclosed"),
-    ("ce que je viens de fermer", "lastclosed"),
-    ("ce que j ai ferme", "lastclosed"),
-    ("ce que tu as ferme", "lastclosed"),
-    ("what i closed", "lastclosed"),
-    ("depuis le debut", "depuis"),
-    ("from the beginning", "depuis"),
-    ("conversation continue", "conversation continu"),
-    ("discussion continue", "conversation continu"),
-    ("continuous conversation", "conversation continu"),
-    ("conversacion continua", "conversacion continu"),
-    ("conversazione continua", "conversazione continu"),
-    ("en continu", "continu"),
-    ("de continu", "continu"),
-    ("de manera continua", "continu"),
-    ("in continuo", "continu"),
-    ("conversation vocale", "conversation"),
-    ("d apres", "suivante"),
-    ("d avant", "precedente"),
-    ("en arriere", "precedente"),
-    ("vuelve atras", "precedente"),
-    ("torna indietro", "precedente"),
-    ("go back", "precedente"),
-    ("en grand", "grand"),
-    ("full screen", "grand"),
-    ("en cours", "cours"),
-    ("tais toi", "tais"),
-    ("shut up", "tais"),
-    ("be quiet", "tais"),
-    ("sei still", "tais"),
-    ("stop talking", "tais"),
-    ("de parler", "parler"),
-    ("start over", "restart"),
-    ("mach weiter", "machweiter"),
-    ("hor auf", "arrete"),
-    ("deja de", "arrete"),
-    ("smetti di", "arrete"),
-    ("show me", "show"),
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Word {
@@ -283,34 +236,6 @@ fn kind(word: &str) -> Option<Word> {
             .flatten()
             .map(|(kind, _)| *kind)
     })
-}
-
-/// Les mots sans politesses, tours remplacés.
-fn bare_words(text: &str) -> Vec<String> {
-    let words = consent::plain(text);
-    let mut out: Vec<String> = Vec::new();
-    let mut at = 0;
-    let starts = |at: usize, phrase: &str| {
-        let length = phrase.split(' ').count();
-        (words.len() >= at + length && phrase.split(' ').zip(&words[at..]).all(|(expected, word)| expected == word)).then_some(length)
-    };
-    while at < words.len() {
-        if let Some((length, token)) = IDIOMS.iter().find_map(|(phrase, token)| starts(at, phrase).map(|length| (length, *token))) {
-            out.extend(token.split(' ').map(str::to_string));
-            at += length;
-        } else if let Some(length) = POLITE.iter().find_map(|phrase| starts(at, phrase)) {
-            at += length;
-        } else {
-            out.push(words[at].clone());
-            at += 1;
-        }
-    }
-    out
-}
-
-/// Les mots sans politesses, pour relire un nom (« tu peux me montrer la photo de Boris »).
-pub(crate) fn bare(text: &str) -> String {
-    bare_words(text).join(" ")
 }
 
 /// Ce qui précède une voix : « avec ma voix », « mit meiner Stimme ».
@@ -1049,12 +974,6 @@ pub(crate) fn of_action(action: &str, said: &str, voices: &[LibraryVoice]) -> Op
         "settings" => Order::Settings,
         desk => Order::Desk(of_desk(desk, said)?),
     })
-}
-
-/// La musique est-elle nommée ? « Pause », « suivante » seuls visent l’écran.
-pub(crate) fn names_music(said: &str) -> bool {
-    const MUSIC: &str = "musique chanson chansons morceau morceaux piste titre playlist album zik spotify podcast radio disque lecture son music song songs track tracks playback musik lied titel wiedergabe musica cancion tema pista reproduccion canzone brano pezzo riproduzione";
-    consent::plain(said).iter().any(|word| MUSIC.split(' ').any(|known| known == word))
 }
 
 /// La commande de l’ordinateur d’une action. La musique doit être nommée (« suivante » seul vise l’écran) ; une page,

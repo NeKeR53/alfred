@@ -121,7 +121,7 @@ async fn a_passage_stuck_on_the_pill_is_freed_told_once_and_writes_nothing_when_
     wait_until(|| existing(&lock_db(&state).unwrap(), &key, &automation.id).unwrap().last_status.as_deref() == Some("error")).await;
 
     // Le passage suivant prend la place ; les morts qui se réveillent ne la lui rendent pas.
-    let third = Slot::take(&key, &automation.id).unwrap();
+    let third = Slot::take(&state, &key, &automation.id).unwrap();
     drop(frozen);
     for woken in [first, second] {
         assert!(woken.await.unwrap().is_err());
@@ -207,7 +207,7 @@ async fn three_refusals_are_told_once() {
     let events = watch_alerts(&state);
     let key = space.key();
     let automation = create(&state, "Relevé", json!([{ "function": "outils/echo" }])).await;
-    let held = Slot::take(&key, &automation.id).unwrap();
+    let held = Slot::take(&state, &key, &automation.id).unwrap();
     for origin in [Origin::Manual, Origin::Manual, Origin::Manual, Origin::Cron, Origin::Cron] {
         assert!(run(&state, &key, &automation, origin, None).await.is_err());
     }

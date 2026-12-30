@@ -19,6 +19,7 @@ use rusqlite::params;
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use crate::agents::api::Runs;
 use crate::error::{arg, AppError, AppResult};
 use crate::space::{self, ModuleManifest, Placement, Space, MODULE_FILE};
 use crate::space_db::{self, table_prefix};
@@ -696,7 +697,7 @@ pub fn merge(
             params![source, target, key],
         );
     }
-    crate::agent_pages::carry_conversations(state, space, &|page| {
+    state.port::<dyn Runs>().carry_page_conversations(state, space, &|page| {
         page.strip_prefix(&format!("{source}/")).map(|rest| format!("{target}/{rest}"))
     })?;
     Ok(MergeReport {
@@ -1344,7 +1345,7 @@ pub fn split(
         }
         None
     })?;
-    crate::agent_pages::carry_conversations(state, space, &|page| moving.get(page).cloned())?;
+    state.port::<dyn Runs>().carry_page_conversations(state, space, &|page| moving.get(page).cloned())?;
     Ok(created)
 }
 

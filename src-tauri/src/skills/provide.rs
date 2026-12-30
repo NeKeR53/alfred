@@ -9,6 +9,7 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 
 use super::api::*;
+use crate::space::api::ModuleManifest;
 use crate::app_db::AgentScope;
 use crate::error::AppResult;
 use crate::ports::Ports;
@@ -147,6 +148,10 @@ impl ModuleSkills for Modules {
     fn drop_bundle(&self, published: &Path) -> AppResult<()> {
         skill_modules::drop_bundle(published)
     }
+
+    fn merge(&self, root: &Path, manifest: &mut ModuleManifest) {
+        crate::skill_modules::merge(root, manifest);
+    }
 }
 
 struct VaultKeys;
@@ -199,5 +204,6 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn SkillCommands>(Arc::new(Commands));
     ports.provide::<dyn SkillCatalog>(Arc::new(Catalog));
     ports.provide::<dyn ModuleSkills>(Arc::new(Modules));
+    crate::space::api::plugs::SKILLS.plug(Arc::new(Modules));
     ports.provide::<dyn SkillKeys>(Arc::new(VaultKeys));
 }
