@@ -22,7 +22,7 @@ export function conversationState(
   runtime: ConversationRuntime | undefined,
 ): ConversationState {
   const lastTurn = header.lastStatus;
-  if (runtime && (runtime.approvals.length || runtime.questions.length)) return "attention";
+  if (runtime?.approvals.length) return "attention";
   // Une réponse terminée par une question bloquante attend l’utilisateur, lue ou non, tant que la file est vide.
   if (
     header.pendingQuestion &&

@@ -11,7 +11,7 @@ import { useShell } from "../../shell/store";
 import type { ClientConfig, ClientInstanceItem, ClientItem } from "../clients/api";
 import { renderSections, renderWithSocle } from "../modules/settingsHarness";
 import type { VaultEntry } from "../vault/api";
-import { type ModuleSetup, remainingSummary, type SetupStep } from "./api";
+import type { ModuleSetup, SetupStep } from "./api";
 import { OnboardingHost, useOnboarding } from "./Onboarding";
 import { reasonOf } from "./SetupFlow";
 import { pageNeeds, SetupGate } from "./SetupGate";
@@ -272,45 +272,6 @@ function renderModules() {
   return renderSections(() => [], "Modules", <OnboardingHost />);
 }
 
-it("résume ce qui reste, compte par compte", () => {
-  const step = (key: string, state: SetupStep["state"], optional = false): SetupStep => ({
-    key,
-    module: "m",
-    moduleName: "M",
-    need: key,
-    label: key.toUpperCase(),
-    help: "",
-    optional,
-    hasTemplate: false,
-    client: null,
-    state,
-  });
-  const setup = (steps: SetupStep[]): ModuleSetup => ({
-    module: "m",
-    name: "M",
-    description: "",
-    welcome: "",
-    installed: true,
-    ready: false,
-    steps,
-  });
-  expect(remainingSummary(setup([step("a", "failed"), step("b", "missing", true)]))).toBe(
-    "Test échoué pour A : vérifiez le compte, puis testez à nouveau.",
-  );
-  // Compte par compte quand on les connaît : lesquels tester, lesquels ont échoué.
-  const accounts = (state: string) =>
-    state === "untested"
-      ? [
-          { label: "Prod", status: "ready", lastTest: null },
-          { label: "Recette", status: "ready", lastTest: null },
-        ]
-      : [{ label: "Prod", status: "ready", lastTest: { ok: false } }];
-  expect(remainingSummary(setup([step("a", "untested"), step("b", "failed")]), (item) => accounts(item.state))).toBe(
-    "Comptes A à tester : Prod et Recette. Test échoué pour B : Prod. Vérifiez ce compte, puis testez à nouveau.",
-  );
-  expect(remainingSummary(setup([step("a", "missing")]))).toBe("Compte A à ajouter.");
-});
-
 it("une page à qui il manque un service affiche la page d’attente, et son bouton ouvre l’onboarding du module", async () => {
   const user = userEvent.setup();
   modules = [summary("boite", "Boîte", { clients: [GMAIL] })];
@@ -349,20 +310,6 @@ it("sans le skill dont dépend le module, la page ne s’affiche pas ; installé
   installedSkills = ["atls"];
   act(() => emit("skills:changed"));
   expect(await screen.findByText("Vraie page")).toBeTruthy();
-});
-
-it("le résumé de la fiche nomme le skill à installer", () => {
-  const setup: ModuleSetup = {
-    module: "atls",
-    name: "Atlassian",
-    description: "",
-    welcome: "",
-    installed: true,
-    ready: false,
-    steps: [],
-    skillSteps: [{ key: "atls/skill:atls", module: "atls", moduleName: "Atlassian", skill: "atls", state: "missing" }],
-  };
-  expect(remainingSummary(setup)).toBe("Skill « atls » à installer.");
 });
 
 it("la page d’attente cède la place à la vraie page dès que le service est prêt, sans recharger", async () => {

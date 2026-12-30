@@ -21,6 +21,8 @@ use crate::space::{valid_id, Space};
 use crate::state::AppState;
 
 const ATTEMPTS: i64 = 3;
+/// Pause avant un nouvel essai, multipliée par le nombre d’essais faits. Courte en essai : on y compte les essais.
+const RETRY_PAUSE: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 2000 });
 /// Livraisons terminées gardées.
 const KEEP: i64 = 2_000;
 /// Contenu d’un événement : 256 Ko au plus (un événement signale, il ne transporte pas un fichier).
@@ -346,7 +348,7 @@ async fn deliver_all(state: &Arc<AppState>, space: &Space, subscriber: &str) -> 
                     );
                 } else {
                     mark("pending", attempts, Some(&error.message))?;
-                    tokio::time::sleep(Duration::from_secs(2 * attempts as u64)).await;
+                    tokio::time::sleep(RETRY_PAUSE * attempts as u32).await;
                 }
             }
         }

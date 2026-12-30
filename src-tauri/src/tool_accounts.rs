@@ -432,9 +432,10 @@ mod tests {
 
     #[tokio::test]
     async fn un_broker_injoignable_est_un_resultat_pas_une_erreur() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        drop(listener);
+        // Un port tenu sans `listen` : personne n’y répond, et aucun autre test ne le reprend.
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = socket.local_addr().unwrap().port();
         let url = Url::parse(&format!("mqtt://127.0.0.1:{port}")).unwrap();
         let result = test(&url, None, false).await;
         assert_eq!((result["ok"].clone(), result["reason"].clone()), (json!(false), json!("unreachable")), "{result}");

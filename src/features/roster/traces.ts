@@ -71,9 +71,6 @@ function useStoredTraces(key: string | undefined): AgentTrace[] {
   return enabled ? traces : NO_TRACES;
 }
 
-/** Les traces du fil d’Alfred ; rien n’est lu tant que `enabled` est faux (une autre conversation). */
-export const useAlfredTraces = (enabled: boolean): AgentTrace[] => useStoredTraces(enabled ? "" : undefined);
-
 /** Ce qui se range dans ce fil : tout pour celui d’Alfred, ailleurs les questions de la conversation. */
 export const useThreadTraces = (conversation: string | undefined, alfred: boolean): AgentTrace[] =>
   useStoredTraces(alfred ? "" : conversation);

@@ -216,7 +216,9 @@ async fn ask_all(state: &Arc<AppState>) -> Report {
         let (slots, dir) = (slots.clone(), dir.clone());
         asking.spawn(crate::blocking::off_workers(async move {
             let _slot = slots.acquire_owned().await;
-            let asked = tokio::task::spawn_blocking(move || ask(&dir, &url));
+            // L’échéance arrête git lui-même : abandonner la réponse ne l’arrêtait pas.
+            let deadline = Instant::now() + PATIENCE;
+            let asked = tokio::task::spawn_blocking(move || ask(&dir, &url, deadline));
             let right = match tokio::time::timeout(PATIENCE, asked).await {
                 Ok(Ok(right)) => right,
                 _ => Right::Unreachable,
@@ -267,9 +269,9 @@ fn probe_env() -> Vec<(&'static str, String)> {
 }
 
 /// Demande au serveur le droit d’écrire, sans rien lui envoyer.
-fn ask(dir: &Path, url: &str) -> Right {
+fn ask(dir: &Path, url: &str, deadline: Instant) -> Right {
     let push = ["push", "--dry-run", "--quiet", "--no-verify", "--", url, PROBE_REF];
-    match marketplace::remote_git_with(dir, &push, &probe_env()) {
+    match marketplace::remote_git_until(dir, &push, &probe_env(), Some(deadline)) {
         Ok(_) => Right::Writable,
         Err(error) if unanswered(&marketplace::stderr_of(&error)) => Right::Unreachable,
         Err(_) => Right::Refused,
@@ -371,10 +373,32 @@ mod tests {
         format!("http://127.0.0.1:{port}/equipe/modules.git")
     }
 
-    /// Port où personne n’écoute.
-    fn closed() -> String {
-        let port = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
-        format!("http://127.0.0.1:{port}/equipe/modules.git")
+    /// Port où personne n’écoute : la prise le garde, sans `listen`, pour qu’aucun autre test ne le reprenne.
+    fn closed() -> (tokio::net::TcpSocket, String) {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = socket.local_addr().unwrap().port();
+        (socket, format!("http://127.0.0.1:{port}/equipe/modules.git"))
+    }
+
+    /// Serveur qui ne répond jamais, et le nombre de connexions reçues puis encore ouvertes.
+    fn mute() -> (String, Arc<[AtomicU64; 2]>) {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let counts: Arc<[AtomicU64; 2]> = Arc::default();
+        let seen = counts.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                seen[0].fetch_add(1, Ordering::SeqCst);
+                seen[1].fetch_add(1, Ordering::SeqCst);
+                let seen = seen.clone();
+                std::thread::spawn(move || {
+                    while matches!(stream.read(&mut [0u8; 4096]), Ok(read) if read > 0) {}
+                    seen[1].fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+        });
+        (format!("http://127.0.0.1:{port}/equipe/modules.git"), counts)
     }
 
     struct Desk {
@@ -470,7 +494,8 @@ mod tests {
         desk.plug(&[("a", &writable)]);
         assert_eq!(check(&desk.state).await.allowed, Some(true));
         let mut events = desk.state.events.subscribe();
-        for url in [closed(), server(Some("503 Service Unavailable"))] {
+        let (_held, nobody) = closed();
+        for url in [nobody, server(Some("503 Service Unavailable"))] {
             desk.plug(&[("a", &url)]);
             let report = check(&desk.state).await;
             assert_eq!((report.allowed, report.reason), (Some(false), Some(Reason::Unreachable)), "{url}");
@@ -484,7 +509,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn un_marketplace_muet_ne_retient_ni_l_ecran_ni_celui_qui_a_repondu() {
         let desk = Desk::new();
-        let (writable, mute) = (desk.writable(), server(None));
+        let (writable, (mute, connections)) = (desk.writable(), mute());
         desk.plug(&[("a", &mute), ("b", &writable)]);
         let started = Instant::now();
         start(desk.state.clone());
@@ -498,6 +523,13 @@ mod tests {
         desk.plug(&[("a", &mute)]);
         let report = check(&desk.state).await;
         assert_eq!((report.allowed, report.reason), (Some(false), Some(Reason::Unreachable)));
+        // Abandonné veut dire arrêté : plus aucun git ne tient sa connexion.
+        let abandoned = Instant::now();
+        while connections[1].load(Ordering::SeqCst) > 0 {
+            assert!(abandoned.elapsed() < Duration::from_secs(5), "git tourne encore");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(connections[0].load(Ordering::SeqCst) > 0);
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -227,17 +227,24 @@ mod tests {
         Ok(Some("lente".into()))
     }
 
+    /// La photo ne finit que lorsque son test lâche le verrou.
+    static HELD: Mutex<()> = Mutex::new(());
+    fn held(_: &Path) -> AppResult<Option<String>> {
+        let _released = HELD.lock();
+        Ok(Some("retenue".into()))
+    }
+
     fn broken(_: &Path) -> AppResult<Option<String>> {
         Err(AppError::new("photo en échec"))
     }
 
     fn broken_late(_: &Path) -> AppResult<Option<String>> {
-        std::thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(Duration::from_millis(600));
         Err(AppError::new("photo en échec"))
     }
 
     fn medium(_: &Path) -> AppResult<Option<String>> {
-        std::thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(Duration::from_millis(600));
         Ok(Some("moyenne".into()))
     }
 
@@ -280,7 +287,7 @@ mod tests {
         // Deux dépassements : plus de photo neuve, et rien n’attend.
         let began = Instant::now();
         assert_eq!(start_with(space, "l3", None, BUDGET, fast).await, Start::Skipped);
-        assert!(began.elapsed() < Duration::from_millis(30));
+        assert!(began.elapsed() < BUDGET);
         // Une photo de fin réussie remet le compte à zéro, comme T3 Code.
         end_with(space, "l1", "t1", fast).await.unwrap();
         assert_eq!(start_with(space, "l4", None, BUDGET, fast).await, Start::Tree { tree: "neuve".into(), waited: None });
@@ -304,17 +311,21 @@ mod tests {
     async fn le_budget_part_du_debut_de_la_photo() {
         // Photo de fin commencée avant le départ et qui a déjà épuisé son budget : le message part sans attendre.
         let space = Path::new("/espace-budget-epuise");
-        let ending = tokio::spawn(async move { end_with(space, "b1", "t1", slow).await });
-        tokio::time::sleep(BUDGET + Duration::from_millis(70)).await;
+        let long = Duration::from_millis(500);
+        let hold = HELD.lock().unwrap();
+        let ending = tokio::spawn(async move { end_with(space, "b1", "t1", held).await });
+        tokio::time::sleep(long + Duration::from_millis(50)).await;
         let began = Instant::now();
-        let start = start_with(space, "b1", Some("t1"), BUDGET, fast).await;
+        let start = start_with(space, "b1", Some("t1"), long, fast).await;
         assert!(matches!(start, Start::TimedOut { waited: Some(_) }), "{start:?}");
-        assert!(began.elapsed() < Duration::from_millis(30), "{:?}", began.elapsed());
+        // La moitié du budget : un budget recompté depuis l’appel l’attendrait en entier.
+        assert!(began.elapsed() < long / 2, "{:?}", began.elapsed());
+        drop(hold);
         ending.await.unwrap().unwrap();
-        // Photo de fin en échec au bout de 200 ms : la photo neuve qui la remplace a ses 300 ms à elle, comptées
-        // depuis son début et non depuis l’appel du départ.
+        // Photo de fin en échec au bout de 600 ms : la photo neuve qui la remplace (600 ms) a sa seconde à elle, comptée
+        // depuis son début et non depuis l’appel du départ. Les marges tiennent sur un poste chargé.
         let space = Path::new("/espace-budget-neuf");
-        let budget = Duration::from_millis(300);
+        let budget = Duration::from_secs(1);
         let ending = tokio::spawn(async move { end_with(space, "b2", "t1", broken_late).await });
         tokio::time::sleep(Duration::from_millis(20)).await;
         let start = start_with(space, "b2", Some("t1"), budget, medium).await;

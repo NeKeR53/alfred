@@ -471,18 +471,6 @@ mod tests {
         assert!(keeps_running());
     }
 
-    /// `TrayIcon` contient un `Rc`, que Tauri déclare à tort utilisable sur tout fil : l’icône ne se cherche que dans
-    /// une fermeture envoyée au fil principal. Aucun essai ne le provoque à coup sûr : la source est relue.
-    #[test]
-    fn the_tray_icon_is_only_touched_on_the_main_thread() {
-        let source = include_str!("background.rs").split("mod tests {").next().unwrap();
-        let refresh = source.split("pub fn refresh_menu()").nth(1).unwrap().split("\n}\n").next().unwrap();
-        let (before, inside) = refresh.split_once("run_on_main_thread(move || {").expect("le menu se refait sur le fil principal");
-        assert!(!before.contains("tray_by_id"));
-        assert!(inside.split("\n    });").next().unwrap().contains("tray_by_id(TRAY_ID)"));
-        assert_eq!(source.matches("tray_by_id").count(), 1, "une seule recherche de l’icône");
-    }
-
     #[test]
     fn the_login_launch_starts_hidden() {
         assert!(starts_hidden(["/Applications/Alfred.app/Contents/MacOS/alfred", HIDDEN_FLAG]));

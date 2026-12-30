@@ -286,13 +286,6 @@ export interface Conversation {
 /** En-tête d’une conversation, sans ses tours : ce que la liste charge. */
 export type ConversationHeader = Omit<Conversation, "turns" | "queued">;
 
-/** Question posée par un outil d’Alfred au milieu d’un tour (emplacement d’une page). */
-export interface AgentQuestion {
-  requestId: string;
-  kind: "placement";
-  payload: Record<string, unknown>;
-}
-
 /** État vivant d’une conversation, jamais enregistré. */
 export interface ConversationRuntime {
   status: "idle" | "connecting" | "responding";
@@ -302,7 +295,6 @@ export interface ConversationRuntime {
    */
   launching?: boolean;
   approvals: ApprovalRequest[];
-  questions: AgentQuestion[];
   /** Messages écrits pendant une réponse : envoyés l’un après l’autre dès que l’agent a fini. Non enregistrés. */
   queued: QueuedMessage[];
   /** Tâches de l’agent : celles de la session, et les travaux de sous-agent relus du disque (`loadTasks`). */

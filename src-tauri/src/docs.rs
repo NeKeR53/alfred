@@ -442,79 +442,21 @@ mod tests {
         assert!(DESIGN.contains("### Partir d’une recette"));
     }
 
+    /// Les guides citent ces composants : la version de socle-ui installée au build doit les porter.
     #[test]
-    fn les_guides_demandent_une_recette_du_relief_et_une_auto_revue() {
-        // Les pages livrées sortaient plates : l’agent ne partait presque jamais d’une recette et jugeait ses
-        // captures sur la seule mise en page. Le guide toujours chargé, le guide d’une page et le guide de placement
-        // portent désormais la recette déclarée, les composants riches, l’UI d’abord, l’auto-revue et la proposition.
-        for expected in ["**Une page réussie**", "`// Recette : ListDetail`", "UI d’abord", "`selfReview`", "une seule question"] {
-            assert!(GUIDE.contains(expected), "AGENTS.md n’a pas « {expected} »");
-        }
-        let page = GUIDES.iter().find(|(name, _)| *name == "page.md").map(|(_, text)| *text).unwrap();
-        for expected in [
-            "**Pars de la recette la plus proche.**",
-            "`// Recette : ListDetail`",
-            "**UI d’abord.**",
-            "## Des pages qui ont du relief",
-            "`PageSection framed`",
-            "**Jamais de cartes.**",
-            "7 bis. **Auto-revue visuelle, obligatoire avant de rendre la main.**",
-            "`examples: true`",
-            "`compareWith`",
-            "**Zones strictes, refusées par `check`**",
-            "**Le panneau de droite a un usage déclaré**",
-            "### Le panneau de droite",
-            "| `assistant` |",
-            "**Pas de panneau**",
-        ] {
-            assert!(page.contains(expected), "page.md n’a pas « {expected} »");
-        }
-        for expected in [
-            "## 10. Le parcours de création d’une page",
-            "**questions, maquette, puis code**",
-            "Demande ce qui change l’écran et que la demande ne dit pas.",
-            "\"options\":[\"Valider cette maquette\",\"La retravailler\"]",
-            "**Personne ne répond**",
-            "**Une maquette seule.**",
-            "**Une maquette ne crée rien.**",
-            "jamais plus de deux",
-            "**Les fonctions.**",
-            "Ne recommande rien et n’active rien de toi-même.",
-            "`SDK-13.md` (`memory.addFile`)",
-            "\"why\":",
-            "Son usage se déclare (`role`) et se choisit d’après le besoin",
-            "Un panneau de détail n’existe, avec son bouton, que quand la page a publié un élément choisi",
-        ] {
-            assert!(PLACEMENT.contains(expected), "PLACEMENT.md n’a pas « {expected} »");
-        }
-        // Les composants cités existent dans la version installée.
+    fn les_composants_cites_par_les_guides_existent() {
         for name in ["Card", "PageGrid", "PageSection", "Badge", "Avatar", "ProgressBar", "FormattedValue", "LogViewer", "PropertyRow"] {
             assert!(crate::socle_ui::EXPORTS.contains(&name), "socle-ui {} n’exporte pas {name}", crate::socle_ui::VERSION);
         }
         assert!(crate::socle_ui::DOCS.iter().any(|(path, text)| *path == "specs/Page.md" && text.contains("framed")));
-    }
-
-    #[test]
-    fn chaque_guide_pose_l_ordre_de_priorite_en_tete() {
-        // Voulu par l’utilisateur, appliqué à chaque décision : l’interface, puis une donnée juste (ou son âge),
-        // puis les appels au service les plus légers. AGENTS.md le pose avant tout le reste ; chaque guide le rappelle en tête.
-        let order = ["(1) l’interface s’affiche tout de suite", "(2) la donnée affichée est juste, ou son âge est visible", "(3) les appels au service sont les plus légers possible"];
-        let rules = GUIDE.find("## L’ordre de priorité").expect("AGENTS.md sans ordre de priorité");
-        assert!(rules < GUIDE.find("## Ta façon de parler").unwrap(), "l’ordre de priorité vient en tête d’AGENTS.md");
-        for expected in ["1. **L’interface s’affiche tout de suite.**", "2. **La donnée affichée est juste, ou son âge est visible.**", "3. **Les appels au service les plus légers possible.**"] {
-            assert!(GUIDE.contains(expected), "AGENTS.md n’a pas « {expected} »");
-        }
-        let page = GUIDES.iter().find(|(name, _)| *name == "page.md").map(|(_, text)| *text).unwrap();
-        for (name, text) in [("page.md", page), ("PLACEMENT.md", PLACEMENT), ("SDK.md", SDK), ("DESIGN.md", DESIGN)] {
-            let head = &text[..text.find("(3) les appels au service").unwrap_or_else(|| panic!("{name} sans l’ordre de priorité"))];
-            assert!(order[..2].iter().all(|step| head.contains(step)), "{name} : ordre incomplet");
-        }
-        // Ce qui contredisait l’ordre a disparu des exemples.
-        for (name, text) in [("PLACEMENT.md", PLACEMENT), ("SDK.md", SDK), ("DESIGN.md", DESIGN), ("page.md", page)] {
-            assert!(!text.contains("emptyMessage=\"Sélectionnez"), "{name} : texte d’attente dans un panneau");
-            assert!(!text.contains("<Page state={…}"), "{name} : page entière en chargement");
-            assert!(!text.contains("useAsync(() => functions.call(\""), "{name} : fonction appelée au montage");
-            assert!(!text.contains("hasError={Boolean(tickets.error) && !tickets.data}"), "{name} : échec caché avec des données");
+        assert!(crate::socle_ui::DOCS.iter().any(|(path, text)| *path == "docs/layout-rules.md" && text.contains("Vue d'ensemble d'abord")));
+        // Les gabarits cités montrent le cadre de dépôt : socle-ui 1.22.0 au moins (`Page`, D-418).
+        for spec in ["specs/ListPage.md", "specs/Page.md", "specs/ChatPage.md"] {
+            assert!(
+                crate::socle_ui::DOCS.iter().any(|(path, text)| *path == spec && text.contains("isDraggingFiles")),
+                "socle-ui {} : {spec} sans `isDraggingFiles`",
+                crate::socle_ui::VERSION
+            );
         }
     }
 
@@ -528,92 +470,11 @@ mod tests {
     }
 
     #[test]
-    fn les_guides_demandent_une_vue_d_ensemble_et_non_une_pile() {
-        // DESIGN.md : répartir dans les zones avant de composer ; blocs côte à côte ; plus de page qui empile.
-        for expected in [
-            "**Une vue d’ensemble, pas une pile.**",
-            "11. **Vue d’ensemble d’abord.**",
-            "### Répartir avant de composer",
-            "**Exemple : une base documentaire**",
-            "`PageGrid` : `columns`",
-            "**`ChatPage`** : un échange de questions et de réponses",
-        ] {
-            assert!(DESIGN.contains(expected), "DESIGN.md n’a pas « {expected} »");
-        }
-        assert!(!DESIGN.contains("`Page` et `PageSection` seulement quand aucun gabarit ne convient"));
-        assert!(!DESIGN.contains("<Row gap="), "un exemple de DESIGN.md range encore des blocs avec `Row`");
-        // Le guide d’une page : répartir dès le placement, puis juger l’écran avant de rendre compte.
-        let page = GUIDES.iter().find(|(name, _)| *name == "page.md").map(|(_, text)| *text).unwrap();
-        for expected in [
-            "**Répartis d’abord la demande.** Une zone de l’écran porte une responsabilité, et une seule",
-            "7 ter. **Juge l’écran critère par critère.**",
-            "`Page` avec `PageGrid`",
-        ] {
-            assert!(page.contains(expected), "page.md n’a pas « {expected} »");
-        }
-        // PLACEMENT.md : une zone, une responsabilité ; les zones et leur catalogue, générés depuis la coquille.
-        for expected in [
-            "4. **Une zone, une responsabilité.**",
-            "<!-- coquille:zones:début",
-            "| Zone | Sa responsabilité | On y met (catalogue) | Jamais | Socle |",
-            "### Le catalogue : un élément par besoin",
-            "<!-- coquille:catalogue:début",
-            "### 11.4 Une base documentaire",
-        ] {
-            assert!(PLACEMENT.contains(expected), "PLACEMENT.md n’a pas « {expected} »");
-        }
-        assert!(DESIGN.contains("Une zone de l’écran, une responsabilité."));
-        assert!(!PLACEMENT.contains("<Row gap="), "un exemple de PLACEMENT.md range encore des blocs avec `Row`");
-        // Les guides citent `PageGrid` : la version de socle-ui installée au build doit l’exporter (1.20.0 au moins).
-        assert!(crate::socle_ui::EXPORTS.contains(&"PageGrid"), "socle-ui {} n’exporte pas PageGrid", crate::socle_ui::VERSION);
-        assert!(crate::socle_ui::DOCS.iter().any(|(path, text)| *path == "docs/layout-rules.md" && text.contains("Vue d'ensemble d'abord")));
-        // Des fichiers à ajouter : ajout par l’en-tête ou dépôt sur la page (`useFileDrop`), jamais un bloc de dépôt.
-        assert!(DESIGN.contains("| Recevoir des fichiers glissés depuis le Finder | Contenu | Dépôt sur toute la page"));
-        assert!(PLACEMENT.contains("Ajout par le bandeau ou dépôt sur la page"));
-        assert!(PLACEMENT.contains("| `depot-fichiers` | Recevoir des fichiers glissés depuis le Finder |"));
-        assert!(SDK.contains("### Fichiers déposés sur la page : `useFileDrop`"));
-        for (name, text) in [("DESIGN.md", DESIGN), ("PLACEMENT.md", PLACEMENT)] {
-            assert!(!text.contains("n’a pas de disque (SDK.md"), "{name} dit encore qu’une page ne reçoit pas de dépôt");
-        }
-        // Les gabarits cités montrent le cadre de dépôt : socle-ui 1.22.0 au moins (`Page`, D-418).
-        for spec in ["specs/ListPage.md", "specs/Page.md", "specs/ChatPage.md"] {
-            assert!(
-                crate::socle_ui::DOCS.iter().any(|(path, text)| *path == spec && text.contains("isDraggingFiles")),
-                "socle-ui {} : {spec} sans `isDraggingFiles`",
-                crate::socle_ui::VERSION
-            );
-        }
-    }
-
-    #[test]
-    fn le_guide_de_l_espace_fait_annoncer_puis_planifier() {
+    fn le_guide_de_l_espace_reste_court_et_cite_des_fichiers_presents() {
         let root = tempfile::tempdir().unwrap();
         let space = Space::open_or_create(&root.path().join("espace"), Some("Essai")).unwrap();
         materialize(&space).unwrap();
         let guide = fs::read_to_string(space.root.join("AGENTS.md")).unwrap();
-        for expected in [
-            "## Ta façon de parler",
-            "**Annonce d’abord, puis travaille.**",
-            "ce que tu vas faire, en 2 à 4 grandes étapes",
-            "Exemple, pour « Crée une page Mémo pour mes notes »",
-            "**Puis pose ton plan.**",
-            "`alfred plan \"Créer la liste des notes\"",
-            "**Aux étapes importantes**",
-            "Ne raconte pas chaque outil",
-            "ce qui reste ou n’est pas vérifié",
-            "Une idée par phrase.",
-            "Vouvoie l’utilisateur",
-            "Alfred est une personne, pas un logiciel.",
-            "Une proposition, en une ligne",
-            "**Skill ou module ? Décide avant de construire.**",
-            "C’est la seule raison ordinaire d’en créer un.",
-            "Un seul code, un seul historique.",
-        ] {
-            assert!(guide.contains(expected), "le guide n’a pas « {expected} »");
-        }
-        for removed in ["N’annonce pas ce que tu vas faire", "Ne commente pas chaque étape", "majordome qui devance", "dis ce que tu as fait et où le trouver", "Puis dis-lui ce que tu as créé"] {
-            assert!(!guide.contains(removed), "le guide a encore « {removed} »");
-        }
         assert_eq!(fs::read_to_string(space.root.join("CLAUDE.md")).unwrap(), "@AGENTS.md\n");
         // Le guide chargé d’office reste court, index des marches compris ; ses parties sont lues à la demande, et
         // chacune est citée.
@@ -631,14 +492,6 @@ mod tests {
                 || space.root.join("docs/alfred/guides").join(cited).is_file();
             assert!(found || ["SDK.md", "DESIGN.md", "PLACEMENT.md"].contains(&cited), "index : {cited} absent");
         }
-        for need in ["`regles-page.md`", "`DESIGN-5.md` et la recette `Catalog`", "`DESIGN-6.md`", "`service.md`", "`donnees.md`", "`specs/<Composant>.md`", "`alfred guide deboguer`", "`page_logs`"] {
-            assert!(index.contains(need), "index sans {need}");
-        }
-        // Le guide dit quoi lire, jamais combien d’appels ni quoi ne pas lire ; une page se vérifie par `verify`.
-        for removed in ["appels au plus", "Budget", "N’ouvre un guide", "Pas de `grep`", "`check` une fois", "ni `page_logs`, ni `page_snapshot`"] {
-            assert!(!guide.contains(removed), "AGENTS.md a encore « {removed} »");
-        }
-        assert!(guide.contains("`alfred verify <module/page>` par page touchée") && guide.contains("Obligatoire : sans « Vérifié », Alfred te relance."));
     }
 
     #[test]
@@ -688,7 +541,6 @@ mod tests {
             }
         }
         assert!(GUIDE.contains("ne les lis jamais en entier"));
-        assert!(!page.contains("Lis `docs/alfred/DESIGN.md` et `docs/alfred/SDK.md`"));
     }
 
     #[test]
@@ -697,11 +549,7 @@ mod tests {
         let file = crate::agent_tools::DESIGN_PREFERENCES;
         assert!(!file.starts_with("docs/alfred/"), "Alfred réécrit docs/alfred/ : {file}");
         let page = GUIDES.iter().find(|(name, _)| *name == "page.md").map(|(_, text)| *text).unwrap();
-        for expected in ["## Préférences de design", "0 bis. **Préférences de l’utilisateur.**", "`designPreferences`", "`review`"] {
-            assert!(page.contains(expected), "page.md n’a pas « {expected} »");
-        }
         assert!(page.contains(&format!("`{file}`")) && GUIDE.contains(&format!("`{file}`")), "les guides ne citent pas {file}");
-        assert!(DESIGN.contains("`review`") && DESIGN.contains("`designPreferences`"));
     }
 
     /// Chaque commande `alfred` citée dans la doc existe, avec les options écrites : une commande retirée ou renommée

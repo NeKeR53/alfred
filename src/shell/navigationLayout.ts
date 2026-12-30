@@ -203,18 +203,6 @@ function showSectionLayout(snapshot: Snapshot, section: ResolvedSection): FullLa
   return layout;
 }
 
-export function setModuleHidden(snapshot: Snapshot, id: string, hidden: boolean): LayoutChange | null {
-  const module = snapshot.modules.find((candidate) => candidate.id === id);
-  if (!module || isModuleHidden(snapshot, id) === hidden) return null;
-  const name = module.name || module.id;
-  const text = messages().shell.layout;
-  return {
-    layout: patchOverride(readLayout(snapshot), moduleKey(id), { hidden }),
-    message: hidden ? text.moduleHide(name) : text.moduleShow(name),
-    announce: hidden ? text.moduleHiddenAnnounce(name) : text.moduleShownAnnounce(name),
-  };
-}
-
 export function renamePage(snapshot: Snapshot, reference: string, label: string): LayoutChange | null {
   const found = findPage(snapshot, reference);
   const value = label.trim();

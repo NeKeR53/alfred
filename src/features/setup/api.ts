@@ -1,5 +1,4 @@
 /** Commande `modules.setup` du backend (voir `src-tauri/src/setup.rs`) : ce qu’il reste à configurer par module. */
-import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 
 /**
@@ -120,48 +119,3 @@ export const grantSetup = (module: string) =>
 
 export const getSetup = (module?: string) =>
   invoke<{ modules: ModuleSetup[] }>("modules.setup", module ? { module } : {}).then((result) => result.modules);
-
-/** Comptes d’un service, pour dire lesquels attendent : nom et dernier test. */
-export interface SetupAccount {
-  label: string;
-  status: string;
-  lastTest?: { ok: boolean } | null;
-}
-
-/** « A », « A et B », « A, B et C ». */
-const joined = (items: string[]) =>
-  items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")}${messages().setup.and}${items.at(-1)}`;
-
-/**
- * Ce qu’il reste à faire, en mots simples, pour la fiche d’un module, compte par compte quand on les connaît :
- * « Comptes Prefect à tester : Prod et Recette. », « Test échoué pour Prefect : Prod. », « Compte Jira à ajouter. ».
- * `accountsOf` rend les comptes du service d’une étape.
- */
-export function remainingSummary(setup: ModuleSetup, accountsOf?: (step: SetupStep) => SetupAccount[]): string {
-  const left = setup.steps.filter((step) => !step.optional && step.state !== "ready");
-  const models = (setup.aiSteps ?? []).filter((step) => !step.optional && step.state !== "ready");
-  const skills = (setup.skillSteps ?? []).filter((step) => step.state !== "ready");
-  const t = messages().setup;
-  if (left.length === 0 && models.length === 0 && skills.length === 0) return t.allReady;
-  const modelText = models.map((step) => t.modelToChoose(step.label));
-  return [
-    ...skills.map((step) => t.skillToInstall(step.skill)),
-    ...left.map((step) => {
-      const accounts = accountsOf?.(step) ?? [];
-      const ready = accounts.filter((account) => account.status === "ready");
-      if (step.state === "untested") {
-        const names = ready.filter((account) => !account.lastTest).map((account) => account.label);
-        return names.length > 0
-          ? t.accountsToTest(step.label, joined(names), names.length)
-          : t.accountToTest(step.label);
-      }
-      if (step.state === "failed") {
-        const names = ready.filter((account) => account.lastTest?.ok === false).map((account) => account.label);
-        return names.length > 0 ? t.testFailedFor(step.label, joined(names), names.length) : t.testFailed(step.label);
-      }
-      if (step.state === "incomplete") return t.toFinish(step.label);
-      return t.toAdd(step.label);
-    }),
-    ...modelText,
-  ].join(" ");
-}

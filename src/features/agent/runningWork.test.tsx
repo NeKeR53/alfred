@@ -16,7 +16,7 @@ import { passagesOf } from "./passages";
 import { render } from "./socle.test-helper";
 import { Transcript } from "./Transcript";
 
-const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
+const idle: ConversationRuntime = { status: "idle", approvals: [], queued: [] };
 const base = {
   provider: "codex" as const,
   cwd: "/espace",

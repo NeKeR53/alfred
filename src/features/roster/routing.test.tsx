@@ -25,7 +25,7 @@ import { Transcript } from "../agent/Transcript";
 import { placeRouting, type Routing, routingStore, useAlfredRouting } from "./routing";
 import type { AgentTrace } from "./traces";
 
-const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
+const idle: ConversationRuntime = { status: "idle", approvals: [], queued: [] };
 const MAILS = { id: "mails", name: "Mails" };
 const AGENDA = { id: "agenda", name: "Agenda" };
 

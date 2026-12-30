@@ -109,12 +109,7 @@ export const voice: typeof reference = {
   qwenMissing: "Alfred’s voice is not installed: in the meantime, the system voice speaks.",
   stopVoice: "Stop the voice",
   path: {
-    empty: (placeholder: string) => ` Empty: ${placeholder}.`,
-    edit: (label: string) => `Edit: ${label}`,
     save: "Save",
-    path: "Path",
-    pick: (label: string) => `Choose a file: ${label}`,
-    clear: (label: string) => `Clear: ${label}`,
   },
   button: {
     stopReading: "Stop reading",

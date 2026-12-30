@@ -19,7 +19,7 @@ import { isSecondaryWindow, pageWindowReference } from "../../shell/pageWindowMo
 import { useShell } from "../../shell/store";
 import { type ComposerDraft, forwardComposerDrafts, useComposerDrafts } from "./drafts";
 import type { Conversation, Turn } from "./model";
-import { bindAgentQuestions, forwardTurnWaits, noteMirrors, useAgents, waitForTurn } from "./store";
+import { forwardTurnWaits, noteMirrors, useAgents, waitForTurn } from "./store";
 
 const STATE_EVENT = "agents-window:state";
 const ACTION_EVENT = "agents-window:action";
@@ -192,7 +192,6 @@ async function serve(channel: Transport): Promise<() => void> {
     }
     if (name === HELLO_EVENT) {
       // Une fenêtre (r)ouverte : tout l’état, puis les changements. La principale n’a peut-être encore rien chargé.
-      bindAgentQuestions();
       if (!useAgents.getState().ready)
         void useAgents
           .getState()
@@ -259,7 +258,6 @@ const FORWARDED = new Set([
   "taskOutput",
   "show",
   "answerApproval",
-  "answerQuestion",
   "remove",
   "undoTurn",
   "undoTurns",

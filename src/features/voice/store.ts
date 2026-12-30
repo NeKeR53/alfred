@@ -8,7 +8,6 @@ import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import {
-  cancelListening,
   getVoiceStatus,
   onSaid,
   onVoiceEvent,
@@ -53,7 +52,6 @@ interface VoiceState {
   startDictation: () => Promise<boolean>;
   /** Ferme le micro et rend la transcription (vide si rien n’a été entendu). */
   finishDictation: () => Promise<string>;
-  cancelDictation: () => Promise<void>;
   /** Lit un texte ; une erreur est signalée, jamais levée. */
   read: (text: string) => Promise<void>;
   stopReading: () => Promise<void>;
@@ -162,12 +160,6 @@ export const useVoice = create<VoiceState>((set, get) => ({
     } finally {
       set({ dictation: "idle", partial: "" });
     }
-  },
-
-  async cancelDictation() {
-    if (get().dictation === "idle") return;
-    set({ dictation: "idle", partial: "", level: 0 });
-    await cancelListening().catch(() => undefined);
   },
 
   async read(text) {

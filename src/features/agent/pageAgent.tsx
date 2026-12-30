@@ -24,11 +24,11 @@ import { declaredModel, modelSummary, pageAgentModelOf, resolvePageModel } from 
 import { useAgentPreferences } from "./panel/agentPreferences";
 import { livePlan } from "./panel/PlanSteps";
 import { ConversationQueue } from "./QueueList";
-import { bindAgentQuestions, useAgents, waitForTurn } from "./store";
+import { useAgents, waitForTurn } from "./store";
 import { conversationState } from "./summary";
 import { ConversationQuestion, Transcript } from "./Transcript";
 
-const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
+const idle: ConversationRuntime = { status: "idle", approvals: [], queued: [] };
 
 function pageTitle(reference: string): string {
   const snapshot = useShell.getState().snapshot;
@@ -88,7 +88,6 @@ async function runAgent(
   instruction: string,
   model: { provider: Provider; model?: string; effort?: string },
 ) {
-  bindAgentQuestions();
   const fromPage = identity.kind !== "function";
   const page = identity.host ?? identity.reference;
   const title = fromPage ? pageTitle(page) : identity.module;

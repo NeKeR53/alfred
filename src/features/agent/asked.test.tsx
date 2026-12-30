@@ -30,7 +30,7 @@ import { type Conversation, type ConversationRuntime, splitSubject, type Turn } 
 import { render } from "./socle.test-helper";
 import { Transcript } from "./Transcript";
 
-const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
+const idle: ConversationRuntime = { status: "idle", approvals: [], queued: [] };
 const QUESTION = "Je commande ?\n\n- A. Cette nuit — Personne ne travaille\n- B. Demain matin";
 
 const turn = (status: Turn["status"] = "done"): Turn => ({

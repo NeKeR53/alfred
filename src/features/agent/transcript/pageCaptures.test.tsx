@@ -15,7 +15,7 @@ import { captureGroups, pageCaptures } from "../lib/pageCaptures";
 import type { Conversation, ConversationRuntime, Turn, TurnItem } from "../model";
 import { Transcript } from "../Transcript";
 
-const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
+const idle: ConversationRuntime = { status: "idle", approvals: [], queued: [] };
 
 /** Sortie de `page_screenshot` telle que Claude Code et OpenCode la transmettent : le texte des détails. */
 function details(capture: string, patch: Record<string, unknown> = {}) {

@@ -21,7 +21,7 @@ import { loadPageChoice } from "./pageChoices";
 import { pageConversations, SHOWN_CONVERSATIONS, useHarnessAlert } from "./pageConversations";
 import { declaredModel, pageAgentModelOf } from "./pageModel";
 import { useAgentPreferences } from "./panel/agentPreferences";
-import { bindAgentQuestions, useAgents } from "./store";
+import { useAgents } from "./store";
 import { conversationState } from "./summary";
 import { useRenameConversation } from "./useRenameConversation";
 import { sendUserMessage, sendUserWords } from "./userWords";
@@ -46,7 +46,6 @@ async function mine(identity: FrameIdentity): Promise<Set<string>> {
 }
 
 async function loaded() {
-  bindAgentQuestions();
   const agents = useAgents.getState();
   if (!agents.ready) await agents.load();
   const { loadError } = useAgents.getState();

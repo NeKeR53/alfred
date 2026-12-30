@@ -1367,21 +1367,12 @@ export class FakeClaude {
     tool("outil-2", "command", "Commande", "running", { detail: "ls modules", actions: [] });
     tool("outil-2", "command", "Commande", "completed", { detail: "ls modules", actions: [], content: "suivi" });
 
-    // `place_page` sans emplacement : la carte de placement, puis l’écriture de la page.
+    // `place_page` avec son emplacement, puis l’écriture de la page.
     tool("outil-3", "tool", "Outil · Alfred / place_page", "running", { detail: '{\n  "title": "Recettes"\n}' });
-    const answer = await backend.ask("agent:question", {
-      conversation: this.#conversation,
-      kind: "placement",
-      payload: { title: "Recettes", description: "Les recettes de la famille.", icon: "chef-hat" },
-    });
-    let placed = "aucune page";
-    if (answer.result) {
-      const chosen = answer.result as { title: string; icon?: string; target: PlaceTarget };
-      placed = backend.placePage(chosen.title || "Recettes", chosen.target, chosen.icon);
-      backend.writePage(placed);
-      backend.emit("space:changed");
-    }
-    tool("outil-3", "tool", "Outil · Alfred / place_page", "completed", { content: answer.error ?? placed });
+    const placed = backend.placePage("Recettes", { kind: "menu", label: "Recettes", icon: "chef-hat" }, "chef-hat");
+    backend.writePage(placed);
+    backend.emit("space:changed");
+    tool("outil-3", "tool", "Outil · Alfred / place_page", "completed", { content: placed });
     this.#out({ type: "message", itemId: "m4-text-0", content: `La page **${placed}** est prête.`, replace: true });
     this.#out({ type: "status", status: "idle" });
   }

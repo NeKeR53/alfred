@@ -1,21 +1,7 @@
 /** Libellés de la rubrique `setup`, en français : la référence des autres langues (`../<langue>/setup.ts`). */
-const plural = (count: number, one: string, many: string) => (count > 1 ? many : one);
-
 export const setup = {
   and: " et ",
   andComma: ", et ",
-  // Ce qu’il reste à configurer
-  allReady: "Tout est prêt.",
-  modelToChoose: (label: string) => `Modèle d’IA à choisir : ${label}.`,
-  accountsToTest: (label: string, names: string, count: number) =>
-    `${plural(count, "Compte", "Comptes")} ${label} à tester : ${names}.`,
-  accountToTest: (label: string) => `Compte ${label} à tester.`,
-  testFailedFor: (label: string, names: string, count: number) =>
-    `Test échoué pour ${label} : ${names}. Vérifiez ${plural(count, "ce compte", "ces comptes")}, puis testez à nouveau.`,
-  testFailed: (label: string) => `Test échoué pour ${label} : vérifiez le compte, puis testez à nouveau.`,
-  toFinish: (label: string) => `Compte ${label} à terminer (clé, approbation ou connexion).`,
-  toAdd: (label: string) => `Compte ${label} à ajouter.`,
-  skillToInstall: (name: string) => `Skill « ${name} » à installer.`,
   configure: (name: string) => `Configurer ${name}`,
   // Modèle d’IA d’un module
   ai: {
