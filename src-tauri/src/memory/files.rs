@@ -280,11 +280,8 @@ pub fn journal_path(folder: &Path, date: NaiveDate) -> PathBuf {
     folder.join(JOURNAL_DIR).join(format!("{:04}", date.year())).join(format!("{:02}", date.month())).join(format!("{}.md", day_id(date)))
 }
 
-const MONTHS: [&str; 12] =
-    ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
-
 pub fn long_date(date: NaiveDate) -> String {
-    format!("{} {} {}", date.day(), MONTHS[date.month0() as usize], date.year())
+    format!("{} {} {}", date.day(), crate::text::MONTHS[date.month0() as usize], date.year())
 }
 
 /// Chemin relatif au dossier de la mémoire, avec des `/`.

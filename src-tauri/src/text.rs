@@ -9,6 +9,9 @@ pub fn shorten(text: &str, max: usize) -> String {
     }
 }
 
+/// Les mois en français ; `i18n::tr` les dit dans la langue de l’utilisateur.
+pub const MONTHS: [&str; 12] = [crate::i18n::fr("janvier"), crate::i18n::fr("février"), crate::i18n::fr("mars"), crate::i18n::fr("avril"), crate::i18n::fr("mai"), crate::i18n::fr("juin"), crate::i18n::fr("juillet"), crate::i18n::fr("août"), crate::i18n::fr("septembre"), crate::i18n::fr("octobre"), crate::i18n::fr("novembre"), crate::i18n::fr("décembre")];
+
 #[cfg(test)]
 mod tests {
     use super::*;

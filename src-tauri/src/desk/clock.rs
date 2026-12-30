@@ -7,8 +7,6 @@ use crate::error::AppResult;
 use crate::i18n::{locale, tr};
 
 const DAYS: [&str; 7] = [crate::i18n::fr("lundi"), crate::i18n::fr("mardi"), crate::i18n::fr("mercredi"), crate::i18n::fr("jeudi"), crate::i18n::fr("vendredi"), crate::i18n::fr("samedi"), crate::i18n::fr("dimanche")];
-const MONTHS: [&str; 12] = [crate::i18n::fr("janvier"), crate::i18n::fr("février"), crate::i18n::fr("mars"), crate::i18n::fr("avril"), crate::i18n::fr("mai"), crate::i18n::fr("juin"), crate::i18n::fr("juillet"), crate::i18n::fr("août"), crate::i18n::fr("septembre"), crate::i18n::fr("octobre"), crate::i18n::fr("novembre"), crate::i18n::fr("décembre")];
-
 /// « 9 h 12 », ou « 9:12 » hors du français. Ces formes courtes ne passent pas par `tr` : leur gabarit, presque sans
 /// mots, traduirait n’importe quel message.
 pub(super) fn hour_of(at: DateTime<Local>) -> String {
@@ -22,7 +20,7 @@ pub(super) fn hour_of(at: DateTime<Local>) -> String {
 
 /// « lundi 28 décembre », dans la langue en cours.
 pub(super) fn day_of(at: DateTime<Local>) -> String {
-    let (day, number, month) = (tr(DAYS[at.weekday().num_days_from_monday() as usize]), at.day(), tr(MONTHS[at.month0() as usize]));
+    let (day, number, month) = (tr(DAYS[at.weekday().num_days_from_monday() as usize]), at.day(), tr(crate::text::MONTHS[at.month0() as usize]));
     match locale() {
         "en" => format!("{day}, {month} {number}"),
         "de" => format!("{day}, {number}. {month}"),
