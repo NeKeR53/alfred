@@ -118,8 +118,12 @@ async fn call_in(state: &Shared, conversation: &str, name: &str, arguments: Valu
 
 /// Appelle une commande comme le ferait l’agent ; `Err` porte le texte d’erreur renvoyé.
 async fn call(state: &Shared, name: &str, arguments: Value) -> Result<Value, String> {
-    accept_mockup(state, CONVERSATION, name, &arguments);
-    run_tool(state, CONVERSATION, name, &arguments).await.map_err(|error| error.message)
+    call_as(state, CONVERSATION, name, arguments).await
+}
+
+async fn call_as(state: &Shared, conversation: &str, name: &str, arguments: Value) -> Result<Value, String> {
+    accept_mockup(state, conversation, name, &arguments);
+    run_tool(state, conversation, name, &arguments).await.map_err(|error| error.message)
 }
 
 /// « Accord à chaque action » : un module importé ne s’écrit qu’après l’accord de l’utilisateur, donné sur une carte :
@@ -1290,6 +1294,8 @@ async fn an_agent_gets_a_screenshot_of_the_page_it_built() {
 /// Une maquette se montre dans la conversation sans rien changer à l’espace : ni module, ni page, ni fichier.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_mockup_is_shown_without_touching_the_space() {
+    // Sa conversation : la file de la pastille est partagée, et un autre essai supprime `conversation-test`.
+    const MOCKUP: &str = "conversation-maquette";
     let dir = tempfile::tempdir().unwrap();
     let state = AppState::new(&dir.path().join("data")).unwrap();
     let space = Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
@@ -1311,23 +1317,23 @@ async fn a_mockup_is_shown_without_touching_the_space() {
         });
     }
     let before = std::fs::read_to_string(space.root.join(crate::space::SPACE_FILE)).unwrap();
-    let recipes = call(&state, "mockup", json!({ "title": "Builds" })).await.unwrap();
+    let recipes = call_as(&state, MOCKUP, "mockup", json!({ "title": "Builds" })).await.unwrap();
     assert!(!recipes["recipes"].as_array().unwrap().is_empty());
-    assert!(call(&state, "mockup", json!({ "title": "Builds", "code": "export default function (" })).await.unwrap_err().contains("ne compile pas"));
+    assert!(call_as(&state, MOCKUP, "mockup", json!({ "title": "Builds", "code": "export default function (" })).await.unwrap_err().contains("ne compile pas"));
     let code = "// Recette : ListDetail\nexport default function Page() {\n  return null;\n}\n";
-    let shown = call(&state, "mockup", json!({ "title": "Builds", "code": code })).await.unwrap();
+    let shown = call_as(&state, MOCKUP, "mockup", json!({ "title": "Builds", "code": code })).await.unwrap();
     assert_eq!(shown["details"]["page"], "maquette/builds");
     let capture = shown["details"]["capture"].as_str().unwrap().to_string();
     assert!(std::path::Path::new(&capture).is_file());
 
     // AP-57 : dans la pastille, l’image de la maquette porte « Valider » ; une image absente est refusée.
     let card = |image: &str| json!({ "question": "Je construis la page ainsi ?", "items": [{ "title": "Maquette : Builds", "show": { "label": "Maquette : Builds", "image": image } }] });
-    let posed = call(&state, "ask_user", card(&capture)).await.unwrap();
+    let posed = call_as(&state, MOCKUP, "ask_user", card(&capture)).await.unwrap();
     let queued = crate::pill::queued(posed["asked"].as_str().unwrap()).unwrap();
     let show = queued.items[0].show.as_ref().unwrap();
     assert_eq!((show.mockup.as_deref(), show.action.as_ref().map(|action| action.label.as_str())), (Some("Builds"), Some("Valider")));
-    assert!(call(&state, "ask_user", card(&dir.path().join("absente.png").to_string_lossy())).await.unwrap_err().contains("introuvable"));
-    assert!(call(&state, "ask_user", card("absente.png")).await.unwrap_err().contains("chemin complet"));
+    assert!(call_as(&state, MOCKUP, "ask_user", card(&dir.path().join("absente.png").to_string_lossy())).await.unwrap_err().contains("introuvable"));
+    assert!(call_as(&state, MOCKUP, "ask_user", card("absente.png")).await.unwrap_err().contains("chemin complet"));
     assert_eq!(asked.lock().unwrap().len(), 1);
     let id = asked.lock().unwrap()[0]["mockup"]["id"].as_str().unwrap().to_string();
     assert!(crate::mockups::script(&format!("pages/{id}")).is_none(), "le code part après la capture");
@@ -1336,7 +1342,7 @@ async fn a_mockup_is_shown_without_touching_the_space() {
 
     // `place_page` place la page sans attendre l’accord de la maquette (verrou retiré le 2026-12-22).
     let place = json!({ "title": "Builds" });
-    run_tool(&state, CONVERSATION, "place_page", &place).await.unwrap();
+    run_tool(&state, MOCKUP, "place_page", &place).await.unwrap();
     assert_eq!(space.module_ids().len(), 1);
 }
 
@@ -1635,7 +1641,7 @@ async fn chaque_outil_propose_a_une_execution_et_une_seule() {
     // Sa propre conversation : la file de la pastille est partagée par tous les essais.
     let conversation = "conversation-familles";
     let mut names: Vec<String> =
-        listed(&state, conversation).iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect();
+        tools(&state, conversation).iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect();
     let mut seen = std::collections::HashSet::new();
     for name in &names {
         assert!(seen.insert(name), "{name} : déclaré deux fois");
