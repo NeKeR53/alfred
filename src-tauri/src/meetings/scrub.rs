@@ -43,7 +43,7 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
     Ok(db)
 }
 
-/// Un effacement attend-il son nettoyage ? Une base absente, neuve ou abîmée : non, `app_db::open` s’en occupe.
+/// Un effacement attend-il son nettoyage ? Une base absente, neuve ou abîmée : non, `assembly::open_database` s’en occupe.
 pub fn needed(path: &Path) -> bool {
     path.exists() && open(path).is_ok_and(|db| matches!(get_setting(&db, TO_CLEAN), Ok(Some(_))))
 }

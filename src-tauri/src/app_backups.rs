@@ -132,7 +132,7 @@ pub fn start(state: &Arc<AppState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app_db::{get_setting, open, set_setting};
+    use crate::app_db::{get_setting, set_setting};
     use serde_json::json;
 
     fn at(day: i64) -> DateTime<Utc> {
@@ -148,7 +148,7 @@ mod tests {
     fn a_damaged_database_starts_again_from_its_last_sound_copy() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("alfred.sqlite");
-        let (db, _) = open(&path).unwrap();
+        let (db, _) = crate::assembly::open_database(&path).unwrap();
         set_setting(&db, "essai", &json!("lundi")).unwrap();
         // Copiée pendant que la base est ouverte, écritures encore dans le `-wal`.
         ensure_daily(&path, at(0)).unwrap().unwrap();
@@ -158,20 +158,20 @@ mod tests {
         // La dernière copie est abîmée aussi : celle d’avant sert.
         damage(&abimee);
         damage(&path);
-        let (db, damaged) = open(&path).unwrap();
+        let (db, damaged) = crate::assembly::open_database(&path).unwrap();
         let damaged = damaged.unwrap();
         assert!(damaged.kept.is_file());
         assert_eq!(damaged.restored, Some(at(0)));
         assert_eq!(get_setting(&db, "essai").unwrap(), Some(json!("lundi")));
         drop(db);
-        assert!(open(&path).unwrap().1.is_none(), "au lancement suivant, plus rien à dire");
+        assert!(crate::assembly::open_database(&path).unwrap().1.is_none(), "au lancement suivant, plus rien à dire");
     }
 
     #[test]
     fn one_copy_a_day_and_a_week_of_them() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("alfred.sqlite");
-        drop(open(&path).unwrap());
+        drop(crate::assembly::open_database(&path).unwrap());
         for day in 0..10 {
             assert!(ensure_daily(&path, at(day)).unwrap().is_some());
             assert!(ensure_daily(&path, at(day) + chrono::Duration::hours(23)).unwrap().is_none());
@@ -189,7 +189,7 @@ mod tests {
     fn a_failed_copy_leaves_the_others_alone() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("alfred.sqlite");
-        drop(open(&path).unwrap());
+        drop(crate::assembly::open_database(&path).unwrap());
         let good = ensure_daily(&path, at(0)).unwrap().unwrap();
         damage(&path);
         assert!(ensure_daily(&path, at(1)).is_err());

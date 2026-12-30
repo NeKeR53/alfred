@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
@@ -32,8 +32,6 @@ pub struct AppState {
     pub app_db: crate::held::Mutex<Connection>,
     /// Où est gardée la base du poste trouvée abîmée à ce lancement : l’utilisateur en est prévenu.
     pub damaged_db: Option<crate::app_db::Damaged>,
-    /// Déroulés des sous-agents en attente d’écriture (AP-142).
-    pub task_courses: crate::agents::task_course::Courses,
     pub server: OnceLock<ServerInfo>,
     pub pending: Mutex<HashMap<String, Pending>>,
     /// Demandes déjà prises en charge par une interface (`ui.claim`) : chacune ne s’exécute qu’une fois, même si
@@ -48,19 +46,15 @@ pub struct AppState {
     pub watcher: Mutex<Option<notify::RecommendedWatcher>>,
     /// Jeton des outils d’Alfred remis à chaque processus d’agent → conversation qui l’a lancé.
     pub agent_tokens: Mutex<HashMap<String, String>>,
-    /// Sa dernière demande à voir (`pill/request.rs`).
-    pub last_request: Mutex<Option<crate::pill::request::Request>>,
     /// Session de délégué fermée à la demande d’une interface → cette interface : sa tâche y reprendra
     /// (`delegation::closing`). Propre à cette instance d’Alfred, jamais partagé avec une autre.
     pub delegate_closers: Mutex<HashMap<String, String>>,
-    /// Le dernier nom donné à une voix de réunion, tant qu’il s’annule (`meetings::naming`).
-    pub voice_undo: Mutex<Option<crate::meetings::identity::Before>>,
-    /// Droit de créer des modules, demandé aux marketplaces ; jamais gardé d’un lancement à l’autre.
-    pub creator: crate::creator_access::Access,
     /// Secret tiré à chaque lancement : il signe la clé qui ouvre le code d’un module à son seul cadre.
     pub frame_secret: [u8; 32],
     /// Écoutes « En continu » (A-35).
-    pub listening: crate::automations::Listening,
+    pub listening: crate::parts::Listening,
+    /// Le reste de ce que les domaines gardent (`part`).
+    parts: crate::parts::Parts,
     /// Nombre de changements d’espace : un changement se voit même si son événement est perdu (`SpaceSwitches`).
     switches: AtomicU64,
 }
@@ -112,20 +106,11 @@ fn random_secret() -> [u8; 32] {
 }
 
 impl AppState {
-    pub fn new(data_dir: &Path) -> AppResult<Arc<Self>> {
-        std::fs::create_dir_all(data_dir)?;
-        // Les processus d’agent orphelins d’une instance précédente (fermée sans s’arrêter proprement) s’arrêtent.
-        crate::process_tree::start(data_dir);
-        let (app_db, damaged_db) = crate::app_db::open(&data_dir.join("alfred.sqlite"))?;
-        // Langue des messages du cœur : celle que l’utilisateur a choisie pour l’interface.
-        crate::i18n::apply_setting(crate::app_db::get_setting(&app_db, crate::i18n::SETTING)?.as_ref());
-        // Garder Alfred en arrière-plan à la fermeture (AP-1) : lu une fois, gardé en mémoire pour la croix.
-        crate::background::apply_setting(crate::app_db::get_setting(&app_db, crate::background::KEEP_SETTING)?.as_ref());
-        // Où vit Alfred sous Windows (AP-126) : près de l’heure, ou dans la barre.
-        crate::background::apply_home(crate::app_db::get_setting(&app_db, crate::pill::home_life::SETTING)?.as_ref());
+    /// L’état d’une base ouverte : le reste part vide. `AppState::new` est dans `assembly.rs`.
+    pub(crate) fn opened(data_dir: PathBuf, app_db: Connection, damaged_db: Option<crate::app_db::Damaged>) -> Arc<Self> {
         let (events, _) = broadcast::channel(1024);
-        Ok(Arc::new(Self {
-            data_dir: data_dir.to_path_buf(),
+        Arc::new(Self {
+            data_dir,
             events,
             space: RwLock::new(None),
             app_db: crate::held::Mutex::new("base d’Alfred", app_db),
@@ -136,16 +121,18 @@ impl AppState {
             asked: Mutex::new(Vec::new()),
             watcher: Mutex::new(None),
             agent_tokens: Mutex::new(HashMap::new()),
-            last_request: Mutex::new(None),
             delegate_closers: Mutex::new(HashMap::new()),
             running: Mutex::new(HashMap::new()),
-            voice_undo: Mutex::new(None),
-            task_courses: Default::default(),
-            creator: Default::default(),
+            parts: Default::default(),
             frame_secret: random_secret(),
             listening: Default::default(),
             switches: AtomicU64::new(0),
-        }))
+        })
+    }
+
+    /// Ce qu’un domaine garde dans cette instance.
+    pub fn part<T: std::any::Any + Default + Send + Sync>(&self) -> Arc<T> {
+        self.parts.get()
     }
 
     pub fn emit(&self, name: &str, payload: Value) {
@@ -168,25 +155,11 @@ impl AppState {
         self.space.read().ok().and_then(|space| space.clone())
     }
 
-    pub fn set_space(&self, space: Option<Space>) {
-        // Un autre espace (ou aucun) : les noyaux Python des modules de l’ancien s’arrêtent.
-        let previous = self.try_space().map(|current| current.root);
-        if let Some(previous) = &previous {
-            if space.as_ref().is_none_or(|space| &space.root != previous) {
-                crate::python::kernel::kernels()
-                    .stop_under(previous, "L’espace de travail a été fermé : le noyau Python s’est arrêté.");
-                crate::states::close_space(&previous.to_string_lossy());
-            }
-        }
-        // Les états gardés sur le disque reviennent dans le magasin : les pages s’affichent tout de suite.
-        if let Some(space) = space.as_ref().filter(|space| previous.as_ref() != Some(&space.root)) {
-            crate::states::open_space(space);
-        }
+    /// Remplace l’espace ouvert, sans rien d’autre : `set_space` (`assembly.rs`) fait ce qui va avec.
+    pub(crate) fn replace_space(&self, space: Option<Space>) {
         if let Ok(mut current) = self.space.write() {
             *current = space;
         }
-        crate::space::forget_manifests();
-        self.listening.changed();
     }
 
     pub fn server(&self) -> AppResult<&ServerInfo> {

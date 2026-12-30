@@ -662,7 +662,7 @@ mod tests {
 
     fn db() -> Connection {
         let db = Connection::open_in_memory().unwrap();
-        crate::app_db::migrate(&db).unwrap();
+        crate::assembly::migrate(&db).unwrap();
         db
     }
 

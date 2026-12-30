@@ -35,12 +35,17 @@ struct Waiting {
 }
 
 #[derive(Default)]
-pub struct Courses {
+struct Courses {
     waiting: Mutex<HashMap<(String, String), Waiting>>,
     /// Une écriture groupée est prévue.
     planned: AtomicBool,
     /// Une écriture à la fois : l’ordre des éléments est gardé.
     writing: Mutex<()>,
+}
+
+/// Les travaux d’une instance d’Alfred.
+fn courses(state: &AppState) -> Arc<Courses> {
+    state.part()
 }
 
 pub fn migrate(db: &Connection) -> AppResult<()> {
@@ -141,7 +146,8 @@ pub fn record(state: &Arc<AppState>, conversation: &str, event: &HarnessEvent) {
     };
     let finished = matches!(event, HarnessEvent::Task(task) if task.status.finished());
     {
-        let Ok(mut waiting) = state.task_courses.waiting.lock() else { return };
+        let courses = courses(state);
+        let Ok(mut waiting) = courses.waiting.lock() else { return };
         let entry = waiting.entry((conversation.to_owned(), task_id.clone())).or_default();
         if task.is_some() {
             entry.task = task;
@@ -154,11 +160,11 @@ pub fn record(state: &Arc<AppState>, conversation: &str, event: &HarnessEvent) {
     if finished {
         let state = state.clone();
         std::thread::spawn(move || flush_logged(&state));
-    } else if !state.task_courses.planned.swap(true, Ordering::SeqCst) {
+    } else if !courses(state).planned.swap(true, Ordering::SeqCst) {
         let state = state.clone();
         std::thread::spawn(move || {
             std::thread::sleep(PAUSE);
-            state.task_courses.planned.store(false, Ordering::SeqCst);
+            courses(&state).planned.store(false, Ordering::SeqCst);
             flush_logged(&state);
         });
     }
@@ -172,8 +178,9 @@ fn flush_logged(state: &AppState) {
 
 /// Écrit tout ce qui attend. Un travail qu’on n’a pas pu écrire reste en attente.
 pub fn flush(state: &AppState) -> AppResult<()> {
-    let _turn = state.task_courses.writing.lock().map_err(|_| unavailable())?;
-    let taken: Vec<_> = state.task_courses.waiting.lock().map_err(|_| unavailable())?.drain().collect();
+    let courses = courses(state);
+    let _turn = courses.writing.lock().map_err(|_| unavailable())?;
+    let taken: Vec<_> = courses.waiting.lock().map_err(|_| unavailable())?.drain().collect();
     let mut failure = None;
     for ((conversation, task_id), waiting) in taken {
         let written = state.app_db.lock().map_err(|_| unavailable()).and_then(|db| write(&db, &conversation, &task_id, &waiting));
@@ -193,7 +200,8 @@ pub fn flush(state: &AppState) -> AppResult<()> {
 }
 
 fn put_back(state: &AppState, conversation: String, task_id: String, mut older: Waiting) {
-    let Ok(mut waiting) = state.task_courses.waiting.lock() else { return };
+    let courses = courses(state);
+    let Ok(mut waiting) = courses.waiting.lock() else { return };
     let key = (conversation, task_id);
     if let Some(newer) = waiting.remove(&key) {
         older.task = newer.task.or(older.task);
@@ -261,8 +269,9 @@ fn write(db: &Connection, conversation: &str, task_id: &str, waiting: &Waiting) 
 
 /// La conversation est supprimée : ses travaux partent avec elle.
 pub fn forget(state: &AppState, conversation: &str) -> AppResult<()> {
-    let _turn = state.task_courses.writing.lock().map_err(|_| unavailable())?;
-    state.task_courses.waiting.lock().map_err(|_| unavailable())?.retain(|(owner, _), _| owner != conversation);
+    let courses = courses(state);
+    let _turn = courses.writing.lock().map_err(|_| unavailable())?;
+    courses.waiting.lock().map_err(|_| unavailable())?.retain(|(owner, _), _| owner != conversation);
     state.app_db.lock().map_err(|_| unavailable())?.execute("DELETE FROM agent_tasks WHERE conversation = ?1", params![conversation])?;
     Ok(())
 }

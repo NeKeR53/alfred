@@ -12,6 +12,7 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 use super::*;
+use crate::parts::Listening;
 use crate::listening_pass::ListeningPass;
 
 /// Temps au moins entre deux départs : une action qui rend la main aussitôt ne tourne pas à vide.
@@ -185,19 +186,12 @@ impl Listener {
     }
 }
 
-/// Les écoutes d’une instance d’Alfred.
-#[derive(Default)]
-pub struct Listening {
-    all: Mutex<HashMap<String, (Arc<Listener>, JoinHandle<()>)>>,
-    /// Une automatisation ou l’espace a changé.
-    changed: Notify,
-    closing: AtomicBool,
-}
+/// Les écoutes d’une instance d’Alfred (`parts::Listening::held`).
+type All = Mutex<HashMap<String, (Arc<Listener>, JoinHandle<()>)>>;
 
 impl Listening {
-    /// Une automatisation, ou l’espace ouvert, vient de changer : les écoutes suivent.
-    pub fn changed(&self) {
-        self.changed.notify_one();
+    fn all(&self) -> Arc<All> {
+        self.held.get()
     }
 
     pub(super) async fn wait(&self) {
@@ -206,12 +200,12 @@ impl Listening {
 
     /// Une écoute de cette automatisation est-elle en place ? Et depuis quand marche-t-elle ?
     pub(super) fn of(&self, space: &str, id: &str) -> Option<Option<String>> {
-        locked(&self.all).get(&passage_key(space, id)).map(|(listener, _)| locked(&listener.since).clone())
+        locked(&self.all()).get(&passage_key(space, id)).map(|(listener, _)| locked(&listener.since).clone())
     }
 
     /// Le poste sort de veille : une pause en cours finit, les essais repartent tout de suite.
     pub(super) fn wake(&self) {
-        for (listener, _) in locked(&self.all).values() {
+        for (listener, _) in locked(&self.all()).values() {
             listener.awake.store(true, Ordering::SeqCst);
             listener.wake.notify_one();
         }
@@ -221,7 +215,8 @@ impl Listening {
     /// plus rien si elle se réveille.
     pub(super) fn reap(&self, state: &AppState, now: Duration, dead: &[Arc<super::Passage>]) {
         let gone: Vec<_> = {
-            let mut all = locked(&self.all);
+            let held = self.all();
+            let mut all = locked(&held);
             let late: Vec<String> = all
                 .iter()
                 .filter(|(_, (listener, _))| {
@@ -245,7 +240,7 @@ impl Listening {
     /// Alfred se ferme : toutes les écoutes finissent, avec leurs programmes. Attend leur fin, `STOPPED` au plus.
     pub(super) fn close(&self, state: &AppState) {
         self.closing.store(true, Ordering::SeqCst);
-        let ending: Vec<_> = locked(&self.all).drain().map(|(_, entry)| entry).collect();
+        let ending: Vec<_> = locked(&self.all()).drain().map(|(_, entry)| entry).collect();
         for (listener, _) in &ending {
             listener.end(state);
         }
@@ -278,7 +273,8 @@ pub(super) fn sync(state: &Arc<AppState>) {
         .filter(|automation| automation.trigger == Trigger::Continuous && automation.is_active())
         .map(|automation| (passage_key(&key, &automation.id), automation))
         .collect();
-    let mut all = locked(&state.listening.all);
+    let held = state.listening.all();
+    let mut all = locked(&held);
     if state.listening.closing.load(Ordering::SeqCst) {
         return;
     }
@@ -478,7 +474,7 @@ pub(super) fn pause(state: &AppState, space: &str, id: &str) -> AppResult<bool> 
     automation.enabled = false;
     store(&db, space, &automation)?;
     drop(db);
-    if let Some((listener, _)) = locked(&state.listening.all).get(&passage_key(space, id)) {
+    if let Some((listener, _)) = locked(&state.listening.all()).get(&passage_key(space, id)) {
         listener.end(state);
     }
     state.listening.changed();

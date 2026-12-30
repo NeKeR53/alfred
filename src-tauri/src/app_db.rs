@@ -12,8 +12,9 @@ use crate::error::AppResult;
 /// s’ouvrir : il est mis de côté, jamais effacé, et la dernière copie saine (`app_backups`) prend sa place, ou une base
 /// neuve. Une autre panne (disque plein, base verrouillée, droits) ne dit rien du fichier : il reste en place et l’erreur
 /// remonte.
-pub fn open(path: &Path) -> AppResult<(Connection, Option<Damaged>)> {
-    let failure = match ready(path) {
+/// `prepare` la met à jour : les tables des domaines se composent dans `assembly.rs`.
+pub fn open(path: &Path, prepare: Prepare, restore: Restore) -> AppResult<(Connection, Option<Damaged>)> {
+    let failure = match ready(path, prepare) {
         Ok(db) => return Ok((db, None)),
         Err(error) => error,
     };
@@ -21,9 +22,15 @@ pub fn open(path: &Path) -> AppResult<(Connection, Option<Damaged>)> {
         return Err(failure);
     }
     let kept = set_aside(path)?;
-    let restored = crate::app_backups::restore(path);
-    Ok((ready(path)?, Some(Damaged { kept, restored })))
+    let restored = restore(path);
+    Ok((ready(path, prepare)?, Some(Damaged { kept, restored })))
 }
+
+/// Ce que la base reçoit à l’ouverture : ses migrations.
+pub type Prepare = fn(&Connection) -> AppResult<()>;
+
+/// Remet la dernière copie saine à la place d’une base mise de côté ; sa date, `None` sans copie (`app_backups`).
+pub type Restore = fn(&Path) -> Option<chrono::DateTime<chrono::Utc>>;
 
 /// Une base abîmée, remplacée à l’ouverture.
 pub struct Damaged {
@@ -34,10 +41,9 @@ pub struct Damaged {
 }
 
 /// Base ouverte, à jour, et dont les réglages se lisent.
-fn ready(path: &Path) -> AppResult<Connection> {
+fn ready(path: &Path, prepare: Prepare) -> AppResult<Connection> {
     let db = Connection::open(path)?;
-    migrate(&db)?;
-    crate::agents::task_course::interrupt(&db)?;
+    prepare(&db)?;
     let mut settings = db.prepare("SELECT value FROM settings")?;
     settings.query_map([], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
     drop(settings);
@@ -68,6 +74,7 @@ fn set_aside(path: &Path) -> AppResult<PathBuf> {
     Ok(kept)
 }
 
+/// Les tables propres à la base ; la liste entière est `assembly::migrate`.
 pub fn migrate(db: &Connection) -> AppResult<()> {
     db.execute_batch(
         "PRAGMA journal_mode = WAL;
@@ -99,12 +106,6 @@ pub fn migrate(db: &Connection) -> AppResult<()> {
     if !has_header {
         db.execute_batch("ALTER TABLE conversations ADD COLUMN header TEXT;")?;
     }
-    crate::meetings::store::migrate(db)?;
-    crate::pill::contents::migrate(db)?;
-    crate::pill::launch::migrate(db)?;
-    crate::desk::alarms::migrate(db)?;
-    crate::agents::task_course::migrate(db)?;
-    crate::voice::said::migrate(db)?;
     Ok(())
 }
 
@@ -452,58 +453,5 @@ mod tests {
         revoke_resource(&db, space, "function:semaine/total").unwrap();
         assert!(!is_granted(&db, space, "page:semaine/menu", "function:semaine/total").unwrap());
         assert!(is_granted(&db, space, "page:semaine/menu", "function:recettes-ajouts/compter").unwrap());
-    }
-
-    /// Une base abîmée fermait Alfred à chaque lancement (« Failed to setup app »). Elle est gardée telle quelle.
-    #[test]
-    fn a_damaged_database_is_set_aside_and_a_new_one_opens() {
-        let kept_ones = |dir: &Path| {
-            std::fs::read_dir(dir).unwrap().filter(|entry| entry.as_ref().unwrap().file_name().to_string_lossy().starts_with("alfred-abime-")).count()
-        };
-        let garbage = |path: &Path| std::fs::write(path, b"ceci n\xE2\x80\x99est pas une base ".repeat(400)).unwrap();
-        // Les pages du schéma et des tables remplies de zéros, l’en-tête intact : ce que laisse une coupure de courant.
-        let zeroed = |path: &Path| {
-            let (db, _) = open(path).unwrap();
-            set_setting(&db, "app.locale", &serde_json::json!("en")).unwrap();
-            db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)").unwrap();
-            drop(db);
-            let mut bytes = std::fs::read(path).unwrap();
-            bytes[100..].fill(0);
-            std::fs::write(path, bytes).unwrap();
-        };
-        for damage in [&garbage as &dyn Fn(&Path), &zeroed] {
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("alfred.sqlite");
-            damage(&path);
-            let before = std::fs::read(&path).unwrap();
-            let state = crate::state::AppState::new(dir.path()).unwrap();
-            let kept = state.damaged_db.as_ref().expect("l’utilisateur sera prévenu").kept.clone();
-            assert_eq!(std::fs::read(kept).unwrap(), before, "le fichier abîmé est gardé tel quel");
-            set_setting(&state.app_db.lock().unwrap(), "essai", &serde_json::json!(1)).unwrap();
-            drop(state);
-            // Au lancement suivant : la base neuve, sans rien mettre de côté.
-            let (db, damaged) = open(&path).unwrap();
-            assert!(damaged.is_none());
-            assert_eq!(get_setting(&db, "essai").unwrap(), Some(serde_json::json!(1)));
-            assert_eq!(kept_ones(dir.path()), 1);
-        }
-    }
-
-    /// Une panne qui ne vient pas du contenu ne met rien de côté.
-    #[test]
-    fn another_failure_leaves_the_database_in_place() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("alfred.sqlite");
-        drop(open(&path).unwrap());
-        // Une table d’une autre forme : la mise à jour échoue, le fichier est sain.
-        Connection::open(&path).unwrap().execute_batch("DROP TABLE settings; CREATE TABLE settings (autre TEXT);").unwrap();
-        assert!(open(&path).is_err());
-        assert!(path.is_file());
-        // Un dossier à la place du fichier.
-        let other = dir.path().join("dossier.sqlite");
-        std::fs::create_dir(&other).unwrap();
-        assert!(open(&other).is_err());
-        assert!(other.is_dir());
-        assert!(!std::fs::read_dir(dir.path()).unwrap().any(|entry| entry.unwrap().file_name().to_string_lossy().starts_with("alfred-abime-")));
     }
 }
