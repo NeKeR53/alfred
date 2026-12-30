@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
+use crate::space::api::ModuleManifest;
 use crate::state::AppState;
 
 /// Où tourne une capacité d’IA, pour le cœur, un module ou la mémoire.
@@ -28,12 +29,12 @@ pub trait Engines: Send + Sync {
     fn uses_service(&self, state: &AppState, capability: Capability) -> bool;
     /// Le module déclare-t-il cette capacité ?
     fn declares(&self, state: &AppState, module: &str, capability: Capability) -> bool;
-    /// Les étapes « IA » de la configuration d’un module. `manifest` : son `module.json`.
-    fn module_steps(&self, state: &AppState, manifest: &Value) -> AppResult<Vec<Value>>;
+    /// Les étapes « IA » de la configuration d’un module.
+    fn module_steps(&self, state: &AppState, manifest: &ModuleManifest) -> Vec<Value>;
     /// Ce qu’il faut dire à l’utilisateur avant d’installer ce module.
-    fn module_warnings(&self, manifest: &Value) -> AppResult<Vec<String>>;
+    fn module_warnings(&self, manifest: &ModuleManifest) -> Vec<String>;
     /// Les champs d’IA de `module.json` qui ne vont pas.
-    fn manifest_problems(&self, manifest: &Value) -> AppResult<Vec<String>>;
+    fn manifest_problems(&self, manifest: &ModuleManifest) -> Vec<String>;
     /// Le modèle de la consolidation de la mémoire, et ce qui le décide. Hors d’un fil asynchrone.
     fn memory_model(&self, state: &AppState) -> AppResult<Value>;
     fn set_memory_model(&self, state: &AppState, args: &Value) -> AppResult<Value>;

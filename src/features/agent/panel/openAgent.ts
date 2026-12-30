@@ -3,15 +3,13 @@
  * connaît (`agentPanelData.ts`), ses questions en attente, les activités en cours. Un fragment reçu pendant une réponse
  * ne redessine ni l’un ni l’autre.
  */
+
 import { useEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import { onNativeEvent } from "../../../lib/native";
 import { useRetain } from "../../../shell/domainStore";
 import { isCreator, useShell } from "../../../shell/store";
-import { type ActivitiesView, asView, NO_ACTIVITIES } from "../../pill/activities";
-import { WORKER_AGENT } from "../../pill/team";
-import { pillViewStore, threadTarget } from "../../pill/waiting";
+import { type ActivitiesView, asView, NO_ACTIVITIES, pillViewStore, threadTarget, WORKER_AGENT } from "../../pill/api";
 import {
   ALFRED_AGENT,
   agentOfConversation,
@@ -20,8 +18,9 @@ import {
   type RosterAgent,
   rosterStore,
   workingAgents,
-} from "../../roster/store";
+} from "../../roster/api";
 import { workAgent } from "../backgroundWork";
+import { coreEvents } from "../core";
 import { useAgents } from "../store";
 import { type AgentPanelData, agentPanelStore } from "./agentPanelData";
 
@@ -93,7 +92,7 @@ export function useRunningWork(data: AgentPanelData | undefined): ActivitiesView
   const [live, setLive] = useState<ActivitiesView | undefined>(undefined);
   useEffect(
     () =>
-      onNativeEvent("pill:activities", (payload) => {
+      coreEvents.pillActivities((payload) => {
         const view = asView(payload);
         if (view) setLive(view);
       }),

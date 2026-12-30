@@ -130,15 +130,15 @@ pub fn is_python(word: &str) -> bool {
 /// Le Python que `word` désigne dans le shell de l’agent, sinon celui du poste.
 pub fn host(word: &str) -> AppResult<(PathBuf, Vec<String>)> {
     let shop = |path: &Path| path.to_string_lossy().to_lowercase().contains("\\windowsapps\\");
-    if let Some(found) = crate::agents::resolve_program(word).filter(|path| !shop(path)) {
+    if let Some(found) = crate::programs::resolve_program(word).filter(|path| !shop(path)) {
         return Ok((found, Vec::new()));
     }
-    if let Some(found) = interpreter_in(Runtime::Python, crate::agents::search_path()) {
+    if let Some(found) = interpreter_in(Runtime::Python, crate::programs::search_path()) {
         return Ok((found.program, found.args));
     }
     // Python du Microsoft Store : un alias que Windows lance, mais que `is_file` ne voit pas.
     #[cfg(windows)]
-    if let Some(alias) = crate::agents::search_path().split(';').map(|dir| Path::new(dir).join("python.exe")).find(|path| path.symlink_metadata().is_ok()) {
+    if let Some(alias) = crate::programs::search_path().split(';').map(|dir| Path::new(dir).join("python.exe")).find(|path| path.symlink_metadata().is_ok()) {
         return Ok((alias, Vec::new()));
     }
     Err(AppError::new(Runtime::Python.missing_message()))

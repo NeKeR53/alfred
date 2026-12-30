@@ -6,7 +6,7 @@ import type { CompanionCard } from "socle-ui";
 import { create } from "zustand";
 import { messages } from "../../i18n";
 import { formatDate, formatList, formatNumber } from "../../i18n/format";
-import { copyText, followupAccept, followupMail, type PillReport, type PillSuite } from "./api";
+import { copyText, followupAccept, followupMail, type PillReport, type PillSuite } from "./core";
 import { run } from "./run";
 
 export interface SuiteChoices {

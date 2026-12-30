@@ -91,7 +91,7 @@ pub fn stop_under(dir: &Path, wait: Duration) -> usize {
 
 /// Interpréteur d’un langage, cherché dans le PATH du shell de connexion (comme les CLI d’agent).
 pub fn interpreter(runtime: Runtime) -> Option<Interpreter> {
-    interpreter_in(runtime, crate::agents::search_path())
+    interpreter_in(runtime, crate::programs::search_path())
 }
 
 /// Problème à signaler dans `check` pour une fonction en script, ou rien.
@@ -115,7 +115,7 @@ pub struct ScriptCall {
     /// `input.stdin` son entrée standard, au lieu du JSON de l’entrée sur stdin.
     pub command_line: bool,
     /// Clés du skill (AP-132) : dans l’environnement de ce processus, et masquées dans ce qu’il écrit.
-    pub keys: crate::skill_keys::Keys,
+    pub keys: crate::skills::api::Keys,
 }
 
 pub(crate) struct Slot;
@@ -158,7 +158,7 @@ pub async fn run(call: ScriptCall) -> AppResult<Value> {
 /// Environnement réduit : de quoi trouver les programmes et le dossier de l’utilisateur, rien d’autre de la
 /// session d’Alfred.
 pub(crate) fn base_env() -> Vec<(String, String)> {
-    let mut env = vec![("PATH".to_string(), crate::agents::search_path().to_string())];
+    let mut env = vec![("PATH".to_string(), crate::programs::search_path().to_string())];
     let kept: &[&str] = if cfg!(windows) {
         &[
             "SystemRoot", "SystemDrive", "windir", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "USERNAME",

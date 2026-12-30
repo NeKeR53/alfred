@@ -9,10 +9,10 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 
 use super::api::*;
+use crate::space::api::ModuleManifest;
 use crate::app_db::AgentScope;
 use crate::error::AppResult;
 use crate::ports::Ports;
-use crate::space::api::ModuleManifest;
 use crate::space::types::Space;
 use crate::state::AppState;
 use crate::{code_mode, code_mode_skills, kept_scripts, skill_keys, skill_modules, skills};
@@ -200,5 +200,6 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn SkillCommands>(Arc::new(Commands));
     ports.provide::<dyn SkillCatalog>(Arc::new(Catalog));
     ports.provide::<dyn ModuleSkills>(Arc::new(Modules));
+    crate::space::api::plugs::SKILLS.plug(Arc::new(Modules));
     ports.provide::<dyn SkillKeys>(Arc::new(VaultKeys));
 }

@@ -49,7 +49,10 @@ pub use error::VoiceError;
 
 use crate::app_db;
 use crate::error::{arg, AppError, AppResult};
-use crate::permissions::{self, Subject};
+use crate::accounts::api::{Consents, Subject};
+use crate::ai::api::{Capability, Engines, Inference, LocalModels};
+use crate::meetings::api::Recording;
+use crate::pill::api::Attention;
 use crate::state::AppState;
 
 /// Réglage de l’application qui garde la configuration vocale.
@@ -115,7 +118,7 @@ fn voice_error(error: VoiceError) -> AppError {
 
 /// Le micro est ouvert mais ne donne rien : la panne, et le geste à faire.
 fn mute_error() -> AppError {
-    AppError::new(format!("Le micro ne donne aucun son. {}", crate::meetings::capture::mic_help()))
+    AppError::new(format!("Le micro ne donne aucun son. {}", api::mic_help()))
 }
 
 /// La voix d’Alfred : l’échantillon cloné par Qwen3-TTS.
@@ -130,7 +133,7 @@ pub(crate) use graphics::fits_alfred_voice;
 
 /// La voix qui sert vraiment, d’après les réglages enregistrés, ce qui est téléchargé et la carte graphique.
 pub(crate) fn backend_in_use(state: &AppState, config: &VoiceConfig) -> String {
-    let wanted = crate::ai_local::read_wanted(state, crate::ai_providers::Capability::Speech).as_deref() == Some(config::TTS_QWEN);
+    let wanted = state.port::<dyn LocalModels>().wanted(state, Capability::Speech).as_deref() == Some(config::TTS_QWEN);
     graphics::backend_in_use(&config.tts_backend, speech_model::paths().is_some(), wanted, fits_alfred_voice()).to_string()
 }
 
@@ -260,15 +263,15 @@ type Services = (Option<Arc<dyn stt::Transcriber>>, Option<Arc<dyn tts::Speaker>
 
 /// La dictée et la voix d’un service, si l’utilisateur les y envoie (`ai_providers`).
 async fn services(state: &Arc<AppState>, config: &VoiceConfig) -> AppResult<Services> {
-    use crate::ai_providers::{resolve, Capability};
-    let transcriber = resolve(state, Capability::Transcription)
+    let (engines, inference) = (state.port::<dyn Engines>(), state.port::<dyn Inference>());
+    let transcriber = engines.resolve(state, Capability::Transcription)
         .await?
         .remote()
-        .map(|remote| Arc::new(service::ServiceTranscriber::new(remote.clone(), &config.language)) as Arc<dyn stt::Transcriber>);
-    let speaker = resolve(state, Capability::Speech)
+        .map(|remote| Arc::new(service::ServiceTranscriber::new(inference.clone(), remote.clone(), &config.language)) as Arc<dyn stt::Transcriber>);
+    let speaker = engines.resolve(state, Capability::Speech)
         .await?
         .remote()
-        .map(|remote| Arc::new(service::ServiceSpeaker::new(remote.clone())) as Arc<dyn tts::Speaker>);
+        .map(|remote| Arc::new(service::ServiceSpeaker::new(inference.clone(), remote.clone())) as Arc<dyn tts::Speaker>);
     Ok((transcriber, speaker))
 }
 
@@ -281,7 +284,8 @@ fn refresh_names(state: &Arc<AppState>, engine: &Arc<VoiceEngine>) {
 
 /// La dictée passe-t-elle par un service ?
 async fn remote_dictation(state: &Arc<AppState>) -> bool {
-    crate::ai_providers::resolve(state, crate::ai_providers::Capability::Transcription)
+    state.port::<dyn Engines>()
+        .resolve(state, Capability::Transcription)
         .await
         .is_ok_and(|provider| provider.remote().is_some())
 }
@@ -316,7 +320,7 @@ async fn set_enabled(state: &Arc<AppState>, enabled: bool) -> AppResult<Value> {
     let mut config = load_config(state)?;
     config.enabled = enabled;
     app_db::set_setting(&*lock_db(state)?, SETTING, &serde_json::to_value(config)?)?;
-    reset().await;
+    reset(state).await;
     if enabled {
         preload(state.clone());
     }
@@ -344,7 +348,7 @@ async fn set_preferences(state: &Arc<AppState>, args: &Value) -> AppResult<Value
         if let Some(engine) = voice().engine.lock().await.as_ref() {
             engine.cancel().await;
         }
-        set_owner(None);
+        set_owner(state, None);
     }
     status(state)
 }
@@ -352,17 +356,17 @@ async fn set_preferences(state: &Arc<AppState>, args: &Value) -> AppResult<Value
 /// Un fournisseur de la dictée ou de la voix a changé (`ai_providers`) : le moteur se refait au prochain usage, et
 /// se recharge en arrière-plan si la voix est active.
 pub async fn reload(state: &Arc<AppState>) {
-    reset().await;
+    reset(state).await;
     preload(state.clone());
 }
 
 /// Arrête le moteur (micro, lecture, processus de dictée) ; le prochain usage le refait avec les réglages du moment.
-async fn reset() {
+async fn reset(state: &AppState) {
     let mut slot = voice().engine.lock().await;
     // Le faux moteur d’un essai reste : un essai voisin qui change les réglages de la voix ne le remplace pas par le vrai.
     #[cfg(test)]
     if MUTE.load(std::sync::atomic::Ordering::SeqCst) {
-        return set_owner(None);
+        return set_owner(state, None);
     }
     let engine = slot.take();
     drop(slot);
@@ -370,7 +374,7 @@ async fn reset() {
         engine.shutdown().await;
     }
     // La réunion en cours l’apprend aussi : sinon, la voix de l’utilisateur y reste coupée.
-    set_owner(None);
+    set_owner(state, None);
 }
 
 fn owner() -> Option<String> {
@@ -382,9 +386,9 @@ fn owner() -> Option<String> {
 }
 
 /// Qui tient le micro d’Alfred. Pendant une réunion, ce que l’utilisateur lui dit ne va pas dans la transcription.
-fn set_owner(value: Option<String>) {
+fn set_owner(state: &AppState, value: Option<String>) {
     let mut slot = voice().owner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    crate::meetings::alfred::dictation(value.is_some());
+    state.port::<dyn Recording>().dictation(value.is_some());
     *slot = value;
 }
 
@@ -448,14 +452,14 @@ async fn open_microphone(state: &Arc<AppState>, who: &str, dictating: bool) -> A
                 )))
             }
             _ => {
-                crate::meetings::alfred::dictation(true);
+                state.port::<dyn Recording>().dictation(true);
                 *slot = Some(who.to_string());
             }
         }
     }
     let opened = if dictating { engine.press().await } else { engine.record(library::RATE).await };
     if let Err(error) = opened {
-        set_owner(None);
+        set_owner(state, None);
         return Err(voice_error(error));
     }
     if !dictating {
@@ -504,7 +508,7 @@ async fn watch_press(state: Arc<AppState>, engine: Arc<VoiceEngine>, who: String
     }
     log::warn!("Dictée : {}", error.message);
     if who == PILL_OWNER {
-        crate::pill::listening_failed(&state, &error.message).await;
+        state.port::<dyn Attention>().dictation_failed(&state, &error.message).await;
     } else {
         // La page garde son écoute : elle la ferme elle-même, et la panne se dit.
         let mut value = json!({ "type": "error", "message": error.message });
@@ -582,7 +586,7 @@ pub(crate) async fn listen_end(state: &Arc<AppState>, who: &str) -> AppResult<He
     ensure_owner(who)?;
     let engine = engine(state).await?;
     let samples = engine.end_listening().await;
-    set_owner(None);
+    set_owner(state, None);
     Ok(Heard { engine, samples: samples.map_err(voice_error)? })
 }
 
@@ -591,7 +595,7 @@ pub(crate) async fn listen_cancel(state: &Arc<AppState>, who: &str) -> AppResult
         return Ok(Value::Null);
     }
     engine(state).await?.cancel().await;
-    set_owner(None);
+    set_owner(state, None);
     Ok(Value::Null)
 }
 
@@ -693,11 +697,11 @@ async fn stop_speaking() -> AppResult<Value> {
 
 /// État pour les Réglages et le bouton micro : la dictée est-elle réglée ?
 fn status(state: &AppState) -> AppResult<Value> {
-    use crate::ai_providers::{uses_service, Capability};
+    let engines = state.port::<dyn Engines>();
     let config = effective_config(state)?;
     // Une dictée ou une voix par un service n’a pas de modèle local à installer.
-    let remote_listen = uses_service(state, Capability::Transcription);
-    let remote_speak = uses_service(state, Capability::Speech);
+    let remote_listen = engines.uses_service(state, Capability::Transcription);
+    let remote_speak = engines.uses_service(state, Capability::Speech);
     let listen = config
         .check()
         .err()
@@ -743,7 +747,7 @@ pub(crate) async fn use_whisper_level(state: &Arc<AppState>, id: &str) -> AppRes
     let mut config = load_config(state)?;
     config.whisper_level = Some(level.id.to_string());
     app_db::set_setting(&*lock_db(state)?, SETTING, &serde_json::to_value(config)?)?;
-    reset().await;
+    reset(state).await;
     preload(state.clone());
     state.emit(dictation_models::EVENT, Value::Null);
     whisper_levels(state)
@@ -762,11 +766,11 @@ async fn remove_whisper_level(state: &Arc<AppState>, id: &str) -> AppResult<Valu
     let in_use = load_config(state)?.whisper_level.as_deref() == Some(level.id);
     if in_use {
         // Le processus de dictée lâche le fichier avant qu’il soit effacé.
-        reset().await;
+        reset(state).await;
     }
     level
         .spec
-        .remove_from_cache(&crate::model_files::hub_cache())
+        .remove_from_cache(&crate::ai::api::hub_cache())
         .map_err(|error| AppError::new(format!("{id} n’a pas pu être supprimé : {error}.")))?;
     state.emit(dictation_models::EVENT, Value::Null);
     whisper_levels(state)
@@ -847,7 +851,7 @@ async fn page_owner(state: &Arc<AppState>, args: &Value, microphone: bool) -> Ap
         if !effective_config(state)?.dictation {
             return Err(AppError::new(DICTATION_BLOCKED));
         }
-        permissions::ensure(state, &subject, "voice:microphone", crate::i18n::fr("le micro")).await?;
+        state.port::<dyn Consents>().ensure(state, &subject, "voice:microphone", crate::i18n::fr("le micro")).await?;
     }
     Ok(subject.key())
 }
@@ -870,10 +874,10 @@ pub async fn handle(
                     // La voix d’Alfred choisie le reste jusqu’à son téléchargement, même sans carte graphique : la
                     // lecture rend la voix qui sert, donc « qwen » ici est un choix.
                     let wanted = (config.tts_backend == config::TTS_QWEN).then_some(config::TTS_QWEN);
-                    crate::ai_local::write_wanted(state, crate::ai_providers::Capability::Speech, wanted)?;
+                    state.port::<dyn LocalModels>().want(state, Capability::Speech, wanted)?;
                     library::keeping_library(state, config.expanded())
                 })();
-                reset().await;
+                reset(state).await;
                 preload(state.clone());
                 saved.and_then(|_| status(state))
             }
@@ -891,7 +895,7 @@ pub async fn handle(
         "voice.status" => status(state),
         "voice.muted" => Ok(json!({ "reason": reply::muted() })),
         "voice.qwen.install" => speech_model::download(state.clone(), |state| async move {
-            reset().await;
+            reset(&state).await;
             preload(state);
         })
         .and_then(|()| status(state)),
@@ -946,7 +950,7 @@ pub async fn handle(
             Err(error) => Err(error),
         },
         // Parler n’expose rien : une page ou une fonction lit sans accord. Elle se tait comme Alfred (AP-72).
-        "frame.voice.speak" if reply::silenced(true).await => Ok(json!({ "interrupted": true })),
+        "frame.voice.speak" if reply::silenced(state, true).await => Ok(json!({ "interrupted": true })),
         "frame.voice.speak" => match arg::<String>(args, "text") {
             Ok(text) => reply::until_a_call(speak(state, &text, &reply::Speaker::of_module(state, &args["subject"])))
                 .await
@@ -973,7 +977,7 @@ mod tests {
         let code = include_str!("mod.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
         let code: String = code.chars().filter(|c| !c.is_whitespace()).collect();
         assert_eq!(code.matches("voice().owner.lock()").count(), 3, "`owner` lit, `set_owner` et `listen_start` écrivent : personne d’autre");
-        assert_eq!(code.matches("alfred::dictation(").count(), 2, "chaque écriture le dit à la réunion");
+        assert_eq!(code.matches(".dictation(").count(), 2, "chaque écriture le dit à la réunion");
     }
 
     #[test]

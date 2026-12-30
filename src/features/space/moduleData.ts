@@ -2,12 +2,14 @@
  * Les données d’un module (ses tables et ses fichiers) dans un fichier .json, et leur reprise. Le sélecteur du système
  * dit où ; Alfred sauvegarde l’état actuel avant de le remplacer.
  */
+
 import { useConfirm } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke, pickFile, pickSaveFile } from "../../lib/native";
+import { pickFile, pickSaveFile } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import { core } from "./core";
 
 const failed = (title: string) => (failure: unknown) =>
   notify({ title, description: errorMessage(failure), tone: "error" });
@@ -17,13 +19,13 @@ export async function exportModuleData(module: string, name: string): Promise<vo
   const day = new Date().toISOString().slice(0, 10);
   const path = await pickSaveFile(t.exportPick(name), `${module}-${day}.json`);
   if (!path) return;
-  await invoke("backups.exportModule", { module, path }).then(
+  await core.backupsExportModule({ module, path }).then(
     () =>
       notify({
         title: t.exported(name),
         description: path,
         tone: "success",
-        action: { label: t.showFile, run: () => void invoke("files.reveal", { path }).catch(failed(t.notShown)) },
+        action: { label: t.showFile, run: () => void core.filesReveal({ path }).catch(failed(t.notShown)) },
       }),
     failed(t.exportFailed),
   );
@@ -43,7 +45,7 @@ export function useImportModuleData(): (module: string, name: string) => Promise
       tone: "danger",
     });
     if (!accepted) return;
-    await invoke("backups.importModule", { module, path }).then(async () => {
+    await core.backupsImportModule({ module, path }).then(async () => {
       notify({ title: t.imported, description: name, tone: "success" });
       await useShell.getState().refresh();
     }, failed(t.importFailed));

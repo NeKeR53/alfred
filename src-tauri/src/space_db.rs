@@ -12,7 +12,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::permissions::Subject;
+use crate::accounts::api::Subject;
+use crate::space::api::plugs::DATA;
 use crate::space::api::SqlParam;
 use crate::space::types::{valid_id, Space};
 pub(crate) use crate::space::types::{checksum, owned_tables, set_actor};
@@ -302,14 +303,8 @@ fn apply_pending_for(space: &Space, module: &str, db: &mut Option<Connection>) -
 /// Index de recherche et historique : ce qu’Alfred pose sur les tables d’un module suit leur structure (reconstruit
 /// si une migration a recréé une table).
 pub(crate) fn sync_managed(space: &Space, module: &str, problems: &mut Vec<MigrationProblem>) {
-    if let Err(error) = crate::module_search::sync(space, module, problems) {
-        problems.push(MigrationProblem { module: module.to_string(), file: "module.json (search)".into(), message: error.message });
-    }
-    if let Err(error) = crate::module_semantic::sync(space, module, problems) {
-        problems.push(MigrationProblem { module: module.to_string(), file: "module.json (semantic)".into(), message: error.message });
-    }
-    if let Err(error) = crate::module_history::sync(space, module, problems) {
-        problems.push(MigrationProblem { module: module.to_string(), file: "module.json (history)".into(), message: error.message });
+    for problem in DATA.get().sync_indexes(space, module) {
+        problems.push(MigrationProblem { module: module.to_string(), file: problem.file, message: problem.message });
     }
 }
 
@@ -472,10 +467,7 @@ pub fn drop_module(space: &Space, module: &str) -> AppResult<()> {
         db.execute_batch(&format!("DROP TABLE IF EXISTS \"{}\";", table.replace('"', "\"\"")))?;
     }
     db.execute("DELETE FROM _alfred_migrations WHERE module = ?1", params![module])?;
-    crate::module_search::drop_module(&db, module)?;
-    crate::module_history::drop_module(&db, module)?;
-    crate::module_semantic::drop_module(&db, module)?;
-    crate::file_text::drop_module(&db, module)?;
+    DATA.get().forget_indexes(space, module)?;
     // Ses fichiers partent avec ses tables ; les sauvegardes les gardent.
     let files = crate::backups::files_root(space).join(module);
     if valid_id(module) && files.is_dir() {
@@ -496,7 +488,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     parameters: bind(args),
                     write: command == "frame.db.execute",
                     // Une page fermée n’abandonne pas ses appels. La durée est celle d’une fonction entière.
-                    limit: Some(crate::scripts::TIMEOUT),
+                    limit: Some(crate::functions::api::TIMEOUT),
                 };
                 Ok((state.space()?, request))
             };

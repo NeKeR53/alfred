@@ -6,7 +6,7 @@
  */
 import { TextInput } from "socle-ui";
 import { messages, useT } from "../../i18n";
-import type { ClientParamDef } from "./api";
+import type { ClientParamDef } from "./core";
 
 /** Paramètre à saisir : sans valeur par défaut ni caractère facultatif. */
 const paramRequired = (param: ClientParamDef) => !param.optional && !param.default;

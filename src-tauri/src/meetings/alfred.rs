@@ -20,7 +20,7 @@ use super::chunker::Chunk;
 use super::cutter::Cutter;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
-use crate::voice::vad::{Endpointer, Endpointing, VadEvent};
+use crate::voice::api::vad::{Endpointer, Endpointing, VadEvent};
 pub use super::api::Recent;
 
 /// Locuteur réservé d’Alfred dans le compte rendu.

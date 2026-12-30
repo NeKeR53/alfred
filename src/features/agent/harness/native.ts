@@ -3,10 +3,12 @@
  * envoyer, orienter, répondre à un accord, interrompre, fermer — et reçoit des événements normalisés : elle ne parle
  * plus aucun protocole, n’écrit jamais sur l’entrée d’un CLI et ne voit ni jeton, ni mot de passe, ni sortie brute.
  */
+
 import { messages } from "../../../i18n";
-import { inTauri, invoke, onNativeEvent, toError } from "../../../lib/native";
+import { inTauri, toError } from "../../../lib/native";
 import { windowOwned } from "../../../lib/windowOwned";
 import { isSecondaryWindow } from "../../../shell/pageWindowMode";
+import { core, coreEvents } from "../core";
 import type {
   Autonomy,
   HarnessEvent,
@@ -46,7 +48,7 @@ function deliver(event: Incoming) {
 function listen() {
   if (listening) return;
   listening = true;
-  onNativeEvent("agent:event", (payload) => deliver(payload as Incoming));
+  coreEvents.agentEvent((payload) => deliver(payload as Incoming));
 }
 
 /**
@@ -76,7 +78,7 @@ export function releaseOrphans(): Promise<void> {
     if (!orphans.length) return;
     // La tâche d’un délégué ainsi coupé reprend dans cette interface (`owner`), pas dans une autre ouverte à côté.
     await Promise.all(
-      orphans.map((handle) => invoke("agents.close", { handle, owner: INTERFACE_ID }).catch(() => undefined)),
+      orphans.map((handle) => core.agentsClose({ handle, owner: INTERFACE_ID }).catch(() => undefined)),
     );
     owned.disown(...orphans);
   })();
@@ -89,7 +91,7 @@ export function releaseOrphans(): Promise<void> {
  * pont de développement.
  */
 async function startSession(args: Record<string, unknown>): Promise<{ handle: string; sessionId?: string | null }> {
-  if (!inTauri) return invoke("agents.start", args);
+  if (!inTauri) return core.agentsStart(args);
   const { Channel, invoke: tauriInvoke } = await import("@tauri-apps/api/core");
   const channel = new Channel<Incoming>();
   channel.onmessage = deliver;
@@ -146,7 +148,7 @@ export async function createSession(options: NativeSessionOptions): Promise<Harn
   early.delete(handle);
   for (const event of queued ?? []) onEvent(event);
   const close = async (tasks?: TaskFate) => {
-    await invoke<void>("agents.close", { handle, ...(tasks ? { tasks } : {}) }).catch(() => undefined);
+    await core.agentsClose<void>({ handle, ...(tasks ? { tasks } : {}) }).catch(() => undefined);
     listeners.delete(handle);
     owned.disown(handle);
   };
@@ -155,7 +157,7 @@ export async function createSession(options: NativeSessionOptions): Promise<Harn
       return sessionId;
     },
     send: (message, attachments, clientId) =>
-      invoke<void>("agents.send", {
+      core.agentsSend<void>({
         handle,
         text: message,
         files: files(attachments),
@@ -166,7 +168,7 @@ export async function createSession(options: NativeSessionOptions): Promise<Harn
     ...(options.provider === "codex" || options.provider === "claude" || options.provider === "opencode"
       ? {
           steer: (message: string, attachments?: readonly InputFile[], clientId?: string) =>
-            invoke<void>("agents.steer", {
+            core.agentsSteer<void>({
               handle,
               text: message,
               files: files(attachments),
@@ -174,12 +176,12 @@ export async function createSession(options: NativeSessionOptions): Promise<Harn
             }),
         }
       : {}),
-    answer: (approvalId, optionId) => invoke<void>("agents.answer", { handle, approvalId, optionId }),
-    stopTask: (taskId) => invoke<void>("agents.stopTask", { handle, taskId }),
+    answer: (approvalId, optionId) => core.agentsAnswer<void>({ handle, approvalId, optionId }),
+    stopTask: (taskId) => core.agentsStopTask<void>({ handle, taskId }),
     taskOutput: (taskId, known) =>
-      invoke<TaskOutput>("agents.taskOutput", { handle, taskId, ...(known === undefined ? {} : { known }) }),
+      core.agentsTaskOutput<TaskOutput>({ handle, taskId, ...(known === undefined ? {} : { known }) }),
     cancel: async (tasks) =>
-      (await invoke<{ interrupted: boolean } | null>("agents.cancel", { handle, ...(tasks ? { tasks } : {}) }))
+      (await core.agentsCancel<{ interrupted: boolean } | null>({ handle, ...(tasks ? { tasks } : {}) }))
         ?.interrupted ?? false,
     close,
   };
@@ -204,7 +206,7 @@ export const aliasName = (model: HarnessModel): string =>
 
 /** Catalogue des modèles du CLI installé, lu par Rust. */
 export async function listNativeModels(provider: Provider, cwd: string): Promise<HarnessModel[]> {
-  const models = await invoke<HarnessModel[] | null>("agents.models", { provider, cwd });
+  const models = await core.agentsModels<HarnessModel[] | null>({ provider, cwd });
   if (!Array.isArray(models) || !models.length) return unreadModels(provider);
   if (provider !== "claude") return models;
   const account = messages().agent.accountDefaultModel;
@@ -220,5 +222,5 @@ export interface ProbeResult {
 }
 
 export function probe(provider: Provider): Promise<ProbeResult> {
-  return invoke<ProbeResult>("agents.probe", { provider });
+  return core.agentsProbe<ProbeResult>({ provider });
 }

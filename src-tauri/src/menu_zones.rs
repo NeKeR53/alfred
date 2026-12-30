@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::permissions::Subject;
+use crate::accounts::api::Subject;
 use crate::state::AppState;
 
 /// Au-delà, une zone n’est plus un menu.

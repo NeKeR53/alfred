@@ -285,12 +285,12 @@ fn named_among(mut found: Vec<Skill>, space: &Space, home: &Option<PathBuf>, nam
 
 /// Le dossier d’un skill connu (de l’espace, d’APM ou du poste), tel que la liste le donne.
 pub fn known_dir(space: &Space, home: &Option<PathBuf>, dir: &Path) -> AppResult<PathBuf> {
-    let wanted = crate::agents::real(dir);
+    let wanted = crate::programs::real(dir);
     space_skills(space)?
         .into_iter()
         .chain(local_skills(space, home))
         .map(|skill| PathBuf::from(skill.dir))
-        .find(|known| crate::agents::real(known) == wanted)
+        .find(|known| crate::programs::real(known) == wanted)
         .ok_or_else(|| AppError::new("Ce dossier n’est pas un skill connu d’Alfred."))
 }
 
@@ -645,7 +645,7 @@ fn script_spellings(script: &str, cwd: &Path) -> Vec<String> {
     let slashed = |text: &str| if cfg!(windows) { text.replace('\\', "/") } else { text.to_string() };
     let mut spellings = vec![script.to_string()];
     // Un skill est souvent un lien : le harnais annonce alors le chemin réel de son dossier.
-    let resolved = crate::agents::real(Path::new(script)).to_string_lossy().into_owned();
+    let resolved = crate::programs::real(Path::new(script)).to_string_lossy().into_owned();
     if resolved != script {
         spellings.push(resolved);
     }

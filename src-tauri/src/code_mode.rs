@@ -1520,7 +1520,7 @@ process.stdout.write("", () => process.exit(0));
         let dir = tempfile::tempdir()?;
         std::fs::write(dir.path().join("host.mjs"), HOST)?;
         std::fs::write(dir.path().join("code.mjs"), script(&run).unwrap_or_default())?;
-        let node = crate::agents::resolve_program("node").ok_or_else(|| std::io::Error::other("introuvable"))?;
+        let node = crate::programs::resolve_program("node").ok_or_else(|| std::io::Error::other("introuvable"))?;
         let mut child = tokio::process::Command::new(node)
             .arg(dir.path().join("host.mjs"))
             .stdin(std::process::Stdio::piped())

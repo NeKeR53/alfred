@@ -20,7 +20,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
-use crate::permissions::Subject;
+use crate::accounts::api::Subject;
 use crate::script_sdk::{self, Grant};
 use crate::state::AppState;
 
@@ -407,7 +407,7 @@ if __name__ == "__main__":
         manifest.skill = Some("carnet".into());
         manifest.functions.retain(|function| function.id == "f");
         manifest.functions.push(FunctionDecl { id: "ou".into(), runtime: crate::scripts::Runtime::Python, kernel: true, ..Default::default() });
-        space.write_module(&crate::skill_modules::stripped(&manifest)).unwrap();
+        space.write_module(&manifest.as_written()).unwrap();
         std::fs::create_dir_all(space.module_dir("notes").join("functions")).unwrap();
         std::fs::write(space.module_dir("notes").join("functions/ou.py"), "import os\n\ndef main(entree):\n    return os.path.basename(os.getcwd())\n").unwrap();
         let merged = space.module("notes").unwrap();

@@ -1,10 +1,11 @@
 /** Conversations placées par une page (`AgentConversation` du SDK) : mêmes vues que la page Agent, dans la coquille. */
+
 import { Archive, Bot, ExternalLink, History, Pencil, Plus } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 import { type Action, ActionBar, Button, EmptyState, Modal, Stack, TextInput } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { AlfredError, invoke } from "../../lib/native";
+import { AlfredError } from "../../lib/native";
 import { setAgentPageBar } from "../../shell/agentPageBar";
 import type { AgentSlot } from "../../shell/agentSlots";
 import { declaredReference, type FrameIdentity } from "../../shell/frameBridge";
@@ -14,6 +15,7 @@ import { useShell } from "../../shell/store";
 import { AgentChat } from "./AgentChat";
 import { useArchiveConversation } from "./AgentPage";
 import { ConversationList } from "./ConversationList";
+import { core } from "./core";
 import type { Autonomy } from "./harness";
 import { type ConversationHeader, MAX_TITLE_LENGTH, pageDocumentOf } from "./model";
 import { moduleRule } from "./moduleModel";
@@ -42,7 +44,7 @@ function requirePage(identity: FrameIdentity) {
 
 /** Conversations de la page, vérifiées par le cœur : celles qu’elle a créées, et leurs reprises. */
 async function mine(identity: FrameIdentity): Promise<Set<string>> {
-  return new Set(await invoke<string[]>("frame.agents.mine", { subject: subjectOf(identity) }));
+  return new Set(await core.frameAgentsMine<string[]>({ subject: subjectOf(identity) }));
 }
 
 async function loaded() {
@@ -90,7 +92,7 @@ export async function createPageConversation(identity: FrameIdentity, params: Re
     },
   });
   try {
-    const { autonomy } = await invoke<{ autonomy: Autonomy }>("frame.agents.define", {
+    const { autonomy } = await core.frameAgentsDefine<{ autonomy: Autonomy }>({
       subject: subjectOf(identity),
       conversation: conversation.id,
       spec,
@@ -208,7 +210,7 @@ function SlotConversation({
   useEffect(() => {
     if (!waiting || !reference) return;
     let active = true;
-    invoke<{ cwd: string; problem: string | null } | null>("agentPages.prepare", { reference, conversation: id }).then(
+    core.agentPagesPrepare<{ cwd: string; problem: string | null } | null>({ reference, conversation: id }).then(
       (prepared) => {
         if (!active || !prepared) return;
         setProblem(prepared.problem);
@@ -385,7 +387,7 @@ export async function startLike(from: string): Promise<string> {
     origin,
   });
   try {
-    await invoke("agentPages.inherit", { from, to: created.id });
+    await core.agentPagesInherit({ from, to: created.id });
   } catch (error) {
     await useAgents.getState().remove(created.id);
     throw error;

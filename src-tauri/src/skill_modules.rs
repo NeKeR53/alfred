@@ -357,7 +357,8 @@ pub fn function_file(manifest: &ModuleManifest, function: &str) -> Option<PathBu
 }
 
 /// Une fonction déduite d’un script du skill : appelée avec ses arguments de ligne de commande.
-pub fn takes_args(manifest: &ModuleManifest, function: &str) -> bool {
+#[cfg(test)]
+fn takes_args(manifest: &ModuleManifest, function: &str) -> bool {
     manifest.skill_link.as_ref().is_some_and(|link| link.takes_args(function))
 }
 
@@ -503,7 +504,8 @@ fn script_options(text: &str) -> Vec<String> {
 }
 
 /// Dossier courant d’une fonction : celui du skill pour une fonction du skill, sinon celui du module.
-pub fn function_dir(space: &Space, manifest: &ModuleManifest, function: &str) -> PathBuf {
+#[cfg(test)]
+fn function_dir(space: &Space, manifest: &ModuleManifest, function: &str) -> PathBuf {
     match manifest.skill_link.as_ref().and_then(|link| link.function_dir(function)) {
         Some(dir) => dir.to_path_buf(),
         None => space.module_dir(&manifest.id),
@@ -525,6 +527,7 @@ pub fn warnings(manifest: &ModuleManifest) -> Vec<String> {
 }
 
 /// Problèmes du lien avec le skill, pour `check`.
+#[cfg(test)]
 pub fn problems(manifest: &ModuleManifest) -> Vec<String> {
     manifest.skill_link.as_ref().map(|link| link.problems.clone()).unwrap_or_default()
 }
@@ -604,15 +607,10 @@ pub fn create_module(space: &Space, skill: &str) -> AppResult<String> {
 
 // Distribution par un marketplace. Un skill est une dépendance du module, jamais une partie : la publication ne
 // l’emporte pas, l’installation ne le pose pas, et Alfred n’écrit jamais dans `skills/`. Sans lui, le module n’est
-// pas utilisable (`missing_skills`) : l’utilisateur l’installe lui-même (Plugins → Skills).
+// pas utilisable (`missing_among`) : l’utilisateur l’installe lui-même (Plugins → Skills).
 
 /// Skills dont le module dépend (`skill`, puis `skills`) et qui manquent dans l’espace. Tant qu’il en manque un, le
 /// module n’est pas prêt et ses pages ne s’affichent pas.
-pub fn missing_skills(root: &Path, manifest: &ModuleManifest) -> Vec<String> {
-    missing_among(root, manifest.skill.as_deref(), &manifest.skills)
-}
-
-/// `missing_skills`, pour qui n’a que les noms.
 pub(crate) fn missing_among(root: &Path, skill: Option<&str>, skills: &[String]) -> Vec<String> {
     let mut missing: Vec<String> = Vec::new();
     for name in skill.into_iter().chain(skills.iter().map(String::as_str)) {

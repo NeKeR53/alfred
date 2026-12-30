@@ -4,20 +4,26 @@
  * Une session au repos depuis 10 min est fermée pour libérer son CLI ; une session qui ne peut pas être reprise est
  * remplacée par une session neuve qui reçoit l’historique à côté de ses consignes.
  */
+
 import { create } from "zustand";
 import { messages } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
-import { invoke, onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { recordMonitorEvent } from "../../shell/performance/performanceMonitor";
 import { useShell } from "../../shell/store";
 import { bindMainWindowClose } from "../../shell/windowClose";
-import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, type RosterAgent, rosterStore } from "../roster/store";
-import { tracesStore } from "../roster/traces";
-import { hush } from "../voice/api";
-import { isSpokenRequest } from "../voice/spokenRequest";
+import {
+  ALFRED_AGENT,
+  BUILDER_AGENT,
+  knownAgents,
+  loadLateral,
+  type RosterAgent,
+  rosterStore,
+  tracesStore,
+} from "../roster/api";
+import { hush, isSpokenRequest } from "../voice/api";
 import { currentLabel, isAgentConversation } from "./agentLabel";
 import { appliedAutonomy } from "./autonomy";
 import { backgroundWorkOf, splitContract, threadShowing } from "./backgroundWork";
@@ -26,6 +32,7 @@ import { followedCard } from "./cardSettings";
 import { createConversationLoading, idleRuntime, withoutTurns } from "./conversationLoading";
 import { createConversationSaving, withoutMoved } from "./conversationSaving";
 import { nextGeneration, tables } from "./conversationTables";
+import { core, coreEvents } from "./core";
 import {
   type AgentTask,
   type Autonomy,
@@ -1075,7 +1082,7 @@ export const useAgents = create<AgentState>((set, get) => {
     // harnais ou le modèle choisi ; sans eux, rien ne s’ouvre. Une reprise (« Repartir d’ici ») passe aussi par là.
     let pageInstructions: string | undefined;
     if (conversation.origin?.agent) {
-      const granted = await invoke<{ cwd: string; instructions: string }>("agentPages.authorize", {
+      const granted = await core.agentPagesAuthorize<{ cwd: string; instructions: string }>({
         reference: conversation.origin.reference,
         conversation: conversation.id,
       });
@@ -1094,7 +1101,7 @@ export const useAgents = create<AgentState>((set, get) => {
       // rend ses consignes, avant chaque session. Un module retiré de l’espace refuse la session.
       // Il rend aussi les réglages que la session prendra après ce qu’impose le module (harnais, modèle, effort ;
       // autorisation plus large seulement avec l’accord de l’utilisateur) : la conversation les montre.
-      const bound = await invoke<{ instructions: string; agent?: BoundAgent | null }>("agentModules.bind", {
+      const bound = await core.agentModulesBind<{ instructions: string; agent?: BoundAgent | null }>({
         conversation: conversation.id,
         module: conversation.module,
         provider: conversation.provider,
@@ -1116,7 +1123,7 @@ export const useAgents = create<AgentState>((set, get) => {
     let agentInstructions: string | undefined;
     let autonomy = modeOf(conversation);
     if (conversation.agent && conversation.agent !== ALFRED_AGENT && !conversation.origin?.agent) {
-      const bound = await invoke<{ instructions: string; autonomy?: Autonomy | null }>("roster.bind", {
+      const bound = await core.rosterBind<{ instructions: string; autonomy?: Autonomy | null }>({
         conversation: conversation.id,
         agent: conversation.agent,
       });
@@ -1129,7 +1136,7 @@ export const useAgents = create<AgentState>((set, get) => {
     if (conversation.origin && !conversation.origin.agent) {
       // Conversation lancée par une page : si son module est bâti sur un skill, le cœur donne ce skill et ses
       // fonctions à la place des consignes de construction (et le harnais ne charge pas le guide de l’espace).
-      const guide = await invoke<{ instructions: string | null } | null>("agentPages.guide", {
+      const guide = await core.agentPagesGuide<{ instructions: string | null } | null>({
         conversation: conversation.id,
         title: conversation.origin.title,
       });
@@ -1253,11 +1260,13 @@ export const useAgents = create<AgentState>((set, get) => {
     if (rotation.reason === "fresh" && before.freshStart?.summarized) return;
     const digest = sessionDigest(closed);
     if (!digest) return;
-    void invoke("roster.session.close", {
-      conversation: id,
-      reason: rotation.topic ?? t.closedReason(rotation.reason),
-      digest,
-    }).catch((error: unknown) => console.warn("Relevé de session non écrit dans le carnet :", error));
+    void core
+      .rosterSessionClose({
+        conversation: id,
+        reason: rotation.topic ?? t.closedReason(rotation.reason),
+        digest,
+      })
+      .catch((error: unknown) => console.warn("Relevé de session non écrit dans le carnet :", error));
   };
 
   /** Le fil d’un agent suit sa fiche (AP-135). Un tour en cours finit sur la session déjà ouverte. */
@@ -1367,14 +1376,14 @@ export const useAgents = create<AgentState>((set, get) => {
       });
       follow();
     }
-    onNativeEvent("roster:changed", (payload) => {
+    coreEvents.rosterChanged((payload) => {
       const { agent, harness } = (payload ?? {}) as { agent?: string; harness?: boolean };
       if (agent && harness) cardChanges.set(agent, (cardChanges.get(agent) ?? 0) + 1);
       // La liste est relue même sans écran qui la montre : le fil de l’agent suit sa fiche (AP-135).
       if (!isSecondaryWindow()) rosterStore.outdate();
     });
     // `fresh_start` (AP-15) : l’agent veut une session neuve ; seule la fenêtre qui fait tourner sa session la note.
-    onNativeEvent("agent:fresh-start", (payload) => {
+    coreEvents.agentFreshStart((payload) => {
       const { conversation, reason, summarized } = payload as {
         conversation: string;
         reason: string;
@@ -1394,7 +1403,7 @@ export const useAgents = create<AgentState>((set, get) => {
       // Délégation : les tâches prêtes des coordinatrices partent dans leurs propres conversations.
       void import("./delegation").then(({ bindDelegation }) => bindDelegation());
       // Entre agents (AP-8) : les questions et informations partent dans la conversation de l’agent visé.
-      void import("../roster/lateral").then(({ bindLateral }) => bindLateral());
+      void loadLateral().then(({ bindLateral }) => bindLateral());
     }
     watchConversationTitles(
       {
@@ -1455,7 +1464,7 @@ export const useAgents = create<AgentState>((set, get) => {
     const threads = get().headers.filter((header) => header.thread && !header.archived);
     // Le cœur découpe ce qui est enregistré : une écriture en attente part d’abord.
     await Promise.all(threads.filter(({ id }) => saveTimers.has(id)).map(({ id }) => save(id)));
-    const answer = await invoke<{ moved?: ArchivedPart[] } | null>("conversations.tidy", {
+    const answer = await core.conversationsTidy<{ moved?: ArchivedPart[] } | null>({
       busy: threads.filter(isBusy).map(({ id }) => id),
     });
     if (spaceLoading.space() !== space) return;
@@ -1552,7 +1561,7 @@ export const useAgents = create<AgentState>((set, get) => {
 
     async setDefaults(defaults) {
       set({ defaults });
-      await invoke("settings.set", { key: "agents.defaults", value: defaults });
+      await core.settingsSet({ key: "agents.defaults", value: defaults });
     },
 
     async open(id) {
@@ -1638,7 +1647,7 @@ export const useAgents = create<AgentState>((set, get) => {
     async archive(id) {
       await get().ensureLoaded(id);
       // Archivée, elle n’attend plus rien : ses suivis sont arrêtés, et une coordinatrice arrête ses délégués.
-      void invoke("agents.watches.cancelConversation", { conversation: id }).catch(() => undefined);
+      void core.agentsWatchesCancelConversation({ conversation: id }).catch(() => undefined);
       if (current(id)?.coordinator) void import("./delegation").then(({ stopDelegates }) => stopDelegates(id));
       const busy = (get().runtime[id]?.status ?? "idle") !== "idle" || current(id)?.turns.at(-1)?.status === "running";
       // Comme OneApp, elle est masquée avant l’arrêt : un tour arrêté par l’archivage n’est pas annoncé. Archivée,
@@ -1800,7 +1809,7 @@ export const useAgents = create<AgentState>((set, get) => {
       if (source.origin?.agent) {
         // La reprise garde l’agent de la page ; sans lui, elle ne doit pas exister.
         try {
-          await invoke("agentPages.inherit", { from: source.id, to: created.id });
+          await core.agentPagesInherit({ from: source.id, to: created.id });
         } catch (error) {
           await get().remove(created.id);
           throw error;
@@ -1831,9 +1840,9 @@ export const useAgents = create<AgentState>((set, get) => {
       const running = turn?.status === "running";
       // Les questions que la réponse arrêtée a posées dans la pastille n’attendent plus.
       if (running)
-        void invoke("pill.withdraw", { conversation: id, since: turn.startedAt }).catch((error: unknown) =>
-          console.warn("Questions de la réponse arrêtée non retirées :", error),
-        );
+        void core
+          .pillWithdraw({ conversation: id, since: turn.startedAt })
+          .catch((error: unknown) => console.warn("Questions de la réponse arrêtée non retirées :", error));
       interruptSession(id, options?.tasks ?? "drop");
       if (running) await finishTurn(id, "cancelled");
     },
@@ -1865,7 +1874,8 @@ export const useAgents = create<AgentState>((set, get) => {
     loadTasks(id) {
       let pending = taskLoads.get(id);
       if (!pending) {
-        pending = invoke<AgentTask[] | null>("agents.taskList", { conversation: id })
+        pending = core
+          .agentsTaskList<AgentTask[] | null>({ conversation: id })
           .then((saved) => {
             if (saved?.length) restoreTasks(id, saved);
           })
@@ -1891,7 +1901,7 @@ export const useAgents = create<AgentState>((set, get) => {
     },
 
     async remove(id) {
-      void invoke("agents.watches.cancelConversation", { conversation: id }).catch(() => undefined);
+      void core.agentsWatchesCancelConversation({ conversation: id }).catch(() => undefined);
       patchRuntime(id, (runtime) => ({ ...runtime, queued: [] }));
       await dropSession(id, "drop");
       pendingStream.delete(id);
@@ -1899,7 +1909,7 @@ export const useAgents = create<AgentState>((set, get) => {
       clearTimeout(saveTimers.get(id));
       saveTimers.delete(id);
       failedSaves.delete(id);
-      await invoke("conversations.delete", { id });
+      await core.conversationsDelete({ id });
       set((state) => {
         const { [id]: _removed, ...loaded } = state.loaded;
         return {
@@ -1937,8 +1947,7 @@ export const useAgents = create<AgentState>((set, get) => {
         }));
       try {
         for (const turn of commits) {
-          await invoke(
-            "space.undoTurn",
+          await core.spaceUndoTurn(
             turn.snapshot?.after
               ? { before: turn.snapshot.before, after: turn.snapshot.after }
               : { commit: turn.commit },

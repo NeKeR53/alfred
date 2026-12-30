@@ -42,8 +42,8 @@ impl Roster for Fiches {
         crate::agent_roster::memory_sources(state)
     }
     fn automation_problem(&self, state: &AppState, space: &Space, id: &str) -> AppResult<Option<String>> {
-        let db = state.app_db()?;
-        Ok(crate::agent_roster::automation_problem(&db, space, id))
+        let _ = state;
+        Ok(crate::agent_roster::automation_problem(space, id))
     }
     fn successor(&self, state: &AppState, id: &str) -> String {
         crate::agent_roster::trash::successor(state, id)
@@ -213,4 +213,5 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn Delegations>(Arc::new(Tasks));
     ports.provide::<dyn Traces>(Arc::new(Thread));
     ports.provide::<dyn Runs>(Arc::new(Unattended));
+    crate::space::api::plugs::RUNS.plug(Arc::new(Unattended));
 }

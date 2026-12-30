@@ -21,24 +21,7 @@
     "vault"
   ],
   "remaining": [
-    "client_cache → space_db",
-    "clients → channels",
-    "clients → examples",
-    "clients → function_results",
-    "clients → module_files",
-    "clients → skill_keys",
-    "clients → space",
-    "clients → states",
-    "folder_git → functions",
-    "folder_git → marketplace",
-    "folders → commands",
     "folders → conversations",
-    "setup → ai_providers",
-    "setup → skill_modules",
-    "setup → space",
-    "transport → channels",
-    "transport → conversations",
-    "transport → module_files",
-    "vault → skill_keys"
+    "transport → conversations"
   ]
 }

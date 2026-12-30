@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 
-use crate::voice::audio::{downmix, Resampler, SAMPLE_RATE};
+use crate::voice::api::audio::{downmix, Resampler, SAMPLE_RATE};
 pub use super::api::mic_help;
 
 /// Sans permission, Core Audio peut bloquer l’ouverture d’un flux : on n’attend pas plus.
@@ -117,11 +117,11 @@ impl Opened {
     pub fn stop(self) {
         if let Some((stop, thread)) = self.mic_stream {
             drop(stop);
-            crate::voice::capture::closed(thread);
+            crate::voice::api::closed(thread);
         }
         drop(self.stops);
         for thread in self.threads {
-            crate::voice::capture::closed(thread);
+            crate::voice::api::closed(thread);
         }
     }
 
@@ -164,7 +164,7 @@ fn invented_mic() -> Opening {
     let queue = Queue::default();
     let (ready, answer) = std_mpsc::channel();
     let _ = ready.send(Ok(queue.clone()));
-    let (stop, thread) = crate::watchman::invented_sound(SAMPLE_RATE, move |samples| {
+    let (stop, thread) = crate::liveness::invented_sound(SAMPLE_RATE, move |samples| {
         if let Ok(mut queue) = queue.lock() {
             queue.extend(samples);
         }
@@ -184,7 +184,7 @@ fn open_mic(queue: Queue, errors: Arc<Mutex<Vec<String>>>) -> Result<cpal::Strea
 pub fn open(system: bool) -> Result<Opened, String> {
     let errors: Arc<Mutex<Vec<String>>> = Arc::default();
     let stream_errors = errors.clone();
-    let trial = crate::watchman::trial_sound();
+    let trial = crate::liveness::trial_sound();
     let (answer, mic_stop, mic_thread) = if trial { invented_mic() } else { open_on_thread("alfred-meeting-mic", move |queue| open_mic(queue, stream_errors))? };
     let mic = match answer.recv_timeout(START_TIMEOUT) {
         Ok(Ok(mic)) => mic,

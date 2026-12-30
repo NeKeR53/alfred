@@ -2,13 +2,14 @@
  * Choix du modèle gardé pour chaque page agent : celui que l’utilisateur a fait dans la saisie vaut pour les
  * conversations suivantes de cette page. Un réglage par page et par espace, sur ce poste.
  */
+
 import { useEffect } from "react";
 import { create } from "zustand";
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import { core } from "./core";
 import { ALL_PROVIDERS } from "./harness/installed";
 import type { ModelChoice } from "./panel/agentPreferences";
 
@@ -40,7 +41,7 @@ const set = (key: string, choice: ModelChoice | null) =>
 export function rememberPageChoice(reference: string, choice: ModelChoice): void {
   const key = pageChoiceKey(reference);
   set(key, choice);
-  void invoke("settings.set", { key, value: choice }).catch((error) =>
+  void core.settingsSet({ key, value: choice }).catch((error) =>
     notify({
       title: messages().agent.pageChoice.notSaved,
       description: errorMessage(error),
@@ -55,7 +56,7 @@ export async function loadPageChoice(reference: string): Promise<ModelChoice | n
   const known = usePageChoices.getState().values[key];
   if (known !== undefined) return known;
   try {
-    const saved = validChoice(await invoke<unknown>("settings.get", { key }));
+    const saved = validChoice(await core.settingsGet<unknown>({ key }));
     if (usePageChoices.getState().values[key] === undefined) set(key, saved);
   } catch (error) {
     notify({
@@ -78,7 +79,7 @@ export function usePageChoice(reference: string): ModelChoice | null | undefined
     const settle = (choice: ModelChoice | null) => {
       if (active && usePageChoices.getState().values[key] === undefined) set(key, choice);
     };
-    invoke<unknown>("settings.get", { key }).then(
+    core.settingsGet<unknown>({ key }).then(
       (saved) => settle(validChoice(saved)),
       (error) => {
         // Illisible, le choix n’est pas « absent » : la page le dit et prend celui du module, sans rien écraser.

@@ -32,7 +32,6 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::functions::api::Programs;
 use crate::marketplace::api::{Policy, UpdatePolicies};
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::space::types::{valid_id, Space};
@@ -151,11 +150,11 @@ fn desk_dirs(windows: bool, env: impl Fn(&str) -> Option<String>) -> Vec<PathBuf
 
 /// Choix de l’APM : le chemin réglé s’il existe, puis celui du poste (PATH, puis dossiers habituels), puis celui
 /// qu’Alfred a installé pour lui seul.
-fn locate(programs: &dyn Programs, configured: Option<PathBuf>, path: &str, windows: bool, extra: &[PathBuf], own: &Path) -> Option<(PathBuf, Origin)> {
+fn locate(configured: Option<PathBuf>, path: &str, windows: bool, extra: &[PathBuf], own: &Path) -> Option<(PathBuf, Origin)> {
     if let Some(configured) = configured.filter(|file| file.is_file()) {
         return Some((configured, Origin::Configured));
     }
-    if let Some(found) = programs.find("apm", path, windows, extra) {
+    if let Some(found) = crate::programs::find_program("apm", path, windows, extra) {
         return Some((found, Origin::Desk));
     }
     own.is_file().then(|| (own.to_path_buf(), Origin::Alfred))
@@ -174,7 +173,7 @@ fn own_program(state: &AppState) -> PathBuf {
 fn located(state: &AppState) -> Option<(PathBuf, Origin)> {
     let windows = cfg!(windows);
     let extra = desk_dirs(windows, |name| std::env::var(name).ok());
-    locate(&*state.port::<dyn Programs>(), configured_path(state), crate::agents::search_path(), windows, &extra, &own_program(state))
+    locate(configured_path(state), crate::programs::search_path(), windows, &extra, &own_program(state))
 }
 
 /// Programme `apm` et ses premiers arguments. Les tests le remplacent par un faux (`testing::fake`).
@@ -258,7 +257,7 @@ fn run(state: &AppState, cwd: &Path, args: &[&str]) -> AppResult<Run> {
         .env("NO_COLOR", "1")
         .env("COLUMNS", "200")
         .env("PYTHONIOENCODING", "utf-8")
-        .env("PATH", crate::agents::search_path())
+        .env("PATH", crate::programs::search_path())
         // Un verrou présent ferait de chaque `apm install` un `--frozen` sous CI.
         .env_remove("CI");
     let secrets = state.port::<dyn crate::accounts::api::Secrets>();
@@ -473,7 +472,7 @@ fn status(state: &AppState, space: &Space) -> Value {
         "configured": configured_path(state).map(|path| path.to_string_lossy().into_owned()),
         "minimum": APM_MINIMUM,
         "tooOld": too_old,
-        "uv": state.port::<dyn Programs>().uv().is_some(),
+        "uv": crate::programs::uv().is_some(),
         "tokens": tokens,
         "updates": read_updates(space),
     })
@@ -485,7 +484,7 @@ fn setup(state: &AppState) -> AppResult<Value> {
     if testing::fake_for(&state.data_dir).is_some() {
         return Ok(json!({ "installed": true }));
     }
-    let uv = state.port::<dyn Programs>().uv().ok_or_else(|| {
+    let uv = crate::programs::uv().ok_or_else(|| {
         AppError::new("APM s’installe avec uv, introuvable sur cet ordinateur. Installer uv (`brew install uv` sur Mac, ou https://docs.astral.sh/uv/getting-started/installation/), puis réessayer.")
     })?;
     let root = tool_root(state);
@@ -496,7 +495,7 @@ fn setup(state: &AppState) -> AppResult<Value> {
         .env("UV_TOOL_DIR", root.join("tools"))
         .env("UV_TOOL_BIN_DIR", root.join("bin"))
         .env("UV_NO_PROGRESS", "1")
-        .env("PATH", crate::agents::search_path());
+        .env("PATH", crate::programs::search_path());
     let (status, _, stderr) = supervised(state, command, SETUP_TIMEOUT, "L’installation d’APM")?;
     if !status.success() {
         let text = plain(&stderr);
@@ -2072,8 +2071,6 @@ mod tests {
     /// rien, aucun APM (la fenêtre guide l’utilisateur).
     #[test]
     fn the_apm_of_the_desk_comes_first() {
-        let app = tempfile::tempdir().unwrap();
-        let programs = AppState::new(app.path()).unwrap().port::<dyn Programs>();
         let dir = tempfile::tempdir().unwrap();
         let windows = cfg!(windows);
         let name = if windows { "apm.exe" } else { "apm" };
@@ -2089,13 +2086,13 @@ mod tests {
         let separator = if windows { ";" } else { ":" };
         let path_var = format!("{}{separator}{}", dir.path().join("vide").display(), on_path.display());
 
-        assert_eq!(locate(&*programs, None, &path_var, windows, std::slice::from_ref(&usual), &own), Some((on_path.join(name), Origin::Desk)));
-        assert_eq!(locate(&*programs, None, "", windows, std::slice::from_ref(&usual), &own), Some((usual.join(name), Origin::Desk)));
-        assert_eq!(locate(&*programs, None, "", windows, &[], &own), Some((own.clone(), Origin::Alfred)));
+        assert_eq!(locate(None, &path_var, windows, std::slice::from_ref(&usual), &own), Some((on_path.join(name), Origin::Desk)));
+        assert_eq!(locate(None, "", windows, std::slice::from_ref(&usual), &own), Some((usual.join(name), Origin::Desk)));
+        assert_eq!(locate(None, "", windows, &[], &own), Some((own.clone(), Origin::Alfred)));
         let chosen = make("ailleurs").join(name);
-        assert_eq!(locate(&*programs, Some(chosen.clone()), &path_var, windows, &[usual], &own), Some((chosen, Origin::Configured)));
+        assert_eq!(locate(Some(chosen.clone()), &path_var, windows, &[usual], &own), Some((chosen, Origin::Configured)));
         // Un chemin réglé qui n’existe plus est ignoré ; sans rien, pas d’APM.
-        assert_eq!(locate(&*programs, Some(dir.path().join("parti")), "", windows, &[], &dir.path().join("rien")), None);
+        assert_eq!(locate(Some(dir.path().join("parti")), "", windows, &[], &dir.path().join("rien")), None);
         let windows_dirs = desk_dirs(true, |name| match name {
             "USERPROFILE" => Some("C:/Users/lea".into()),
             "LOCALAPPDATA" => Some("C:/Users/lea/AppData/Local".into()),

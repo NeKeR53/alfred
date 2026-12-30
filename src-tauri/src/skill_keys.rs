@@ -20,7 +20,7 @@ use base64::Engine;
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Map, Value};
 
-use crate::agents::real;
+use crate::programs::real;
 use crate::accounts::api::{Secrets, ServiceSetup, Services, MASK};
 use crate::error::{AppError, AppResult};
 use crate::space::types::Space;

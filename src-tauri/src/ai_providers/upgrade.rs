@@ -11,6 +11,7 @@
 //! Une version plus ancienne relit les mêmes clés : `here` y vaut « jamais réglé ».
 
 use super::*;
+use crate::skills::api::ModuleSkills;
 
 /// Trace de la reprise : `{ "version": 1, "at": …, "before": { clé: ancienne valeur } }`.
 const DONE_SETTING: &str = "ai.upgrade";
@@ -34,8 +35,9 @@ pub(super) fn run(state: &AppState) -> AppResult<bool> {
         let Some(before) = snapshot(&*state.app_db()?)? else { return Ok(false) };
         let plan = plan(state)?;
         let online = known_modules(state, &before);
+        let secrets = state.port::<dyn Secrets>();
         for (entry, value) in &plan.secrets {
-            crate::vault::write_secret(entry, value)?;
+            secrets.write(entry, value)?;
         }
         if commit(state, &before, &plan, &online)? {
             clear_cache(state);
@@ -65,7 +67,7 @@ fn snapshot(db: &rusqlite::Connection) -> AppResult<Option<BTreeMap<String, Valu
 fn plan(state: &AppState) -> AppResult<Plan> {
     // `managed` prend un trousseau fermé pour un service sans clé : la reprise le lit d’abord, et s’arrête là.
     if service(state).is_some_and(|config| config.needs_key()) {
-        crate::vault::read_secret(SERVICE_SECRET)?;
+        state.port::<dyn Secrets>().read(SERVICE_SECRET)?;
     }
     let mut plan = Plan::default();
     let default = read_stored(state, &Scope::Default)?;
@@ -75,7 +77,7 @@ fn plan(state: &AppState) -> AppResult<Plan> {
         let next = match stored.mode() {
             // Une API incomplète : le travail se fait déjà ici. L’adresse reste, pour la compléter. Sous un défaut « ici »
             // imposé, elle ne bouge pas : le suivre imposerait « ici » aux modules, qui perdraient leur service.
-            "remote" if default.mode() != "local" && user_remote(&scope, &stored)?.and_then(usable).is_none() => Some(Stored { mode: "auto".into(), ..stored.clone() }),
+            "remote" if default.mode() != "local" && user_remote(state, &scope, &stored)?.and_then(usable).is_none() => Some(Stored { mode: "auto".into(), ..stored.clone() }),
             "auto" => follow(state, &default, capability, &stored, &mut plan.secrets)?,
             _ => None,
         };
@@ -97,8 +99,8 @@ fn follow(state: &AppState, default: &Stored, capability: Capability, stored: &S
         "local" => Ok(Some(keep("local"))),
         "here" => Ok(None),
         "remote" => {
-            let Some(remote) = default_remote(default, &stored.default_model)? else { return Ok(None) };
-            let shared_key = carry_key(&Scope::Global(capability), stored, &remote.base_url, secrets)?;
+            let Some(remote) = default_remote(state, default, &stored.default_model)? else { return Ok(None) };
+            let shared_key = carry_key(state, &Scope::Global(capability), stored, &remote.base_url, secrets)?;
             let next = StoredRemote { base_url: remote.base_url, model: remote.model, format: "openai".into(), voice: remote.voice, shared_key };
             Ok(Some(Stored { remote: Some(next), ..keep("remote") }))
         }
@@ -108,9 +110,9 @@ fn follow(state: &AppState, default: &Stored, capability: Capability, stored: &S
 
 /// Garde à la fonctionnalité la clé du réglage par défaut. `true` : la clé commune de l’hôte est la même, elle sert ;
 /// `false` : l’hôte en a une autre, la fonctionnalité garde la sienne.
-fn carry_key(scope: &Scope, stored: &Stored, base_url: &str, secrets: &mut Vec<(String, Value)>) -> AppResult<bool> {
-    let Some(key) = key_of(&Scope::Default)? else { return Ok(true) };
-    match host_key(base_url)? {
+fn carry_key(state: &AppState, scope: &Scope, stored: &Stored, base_url: &str, secrets: &mut Vec<(String, Value)>) -> AppResult<bool> {
+    let Some(key) = key_of(state, &Scope::Default)? else { return Ok(true) };
+    match host_key(state, base_url)? {
         Some(host) if host != key => {}
         Some(_) => return Ok(true),
         None => {
@@ -119,9 +121,9 @@ fn carry_key(scope: &Scope, stored: &Stored, base_url: &str, secrets: &mut Vec<(
         }
     }
     // Une clé d’avant, gardée pour revenir à une autre adresse, reste rangée pour l’hôte de cette adresse.
-    if let (Some(old), Some(remote)) = (key_of(scope)?, stored.remote.as_ref().filter(|remote| !remote.base_url.is_empty())) {
+    if let (Some(old), Some(remote)) = (key_of(state, scope)?, stored.remote.as_ref().filter(|remote| !remote.base_url.is_empty())) {
         let entry = host_secret(&remote.base_url);
-        if old != key && host_key(&remote.base_url)?.is_none() && !secrets.iter().any(|(known, _)| *known == entry) {
+        if old != key && host_key(state, &remote.base_url)?.is_none() && !secrets.iter().any(|(known, _)| *known == entry) {
             secrets.push((entry, json!({ "key": old })));
         }
     }
@@ -152,12 +154,13 @@ fn known_modules(state: &AppState, before: &BTreeMap<String, Value>) -> Online {
     let mut spaces: BTreeSet<String> = recent.chain(before.get(LAST_SPACE).and_then(Value::as_str)).map(str::to_string).collect();
     spaces.extend(state.try_space().map(|space| space.root.to_string_lossy().into_owned()));
 
+    let skills = state.port::<dyn ModuleSkills>();
     // Chaque espace dans son fil : un disque réseau muet ne retient pas les autres.
     let (sender, receiver) = std::sync::mpsc::channel();
     for space in &spaces {
-        let (sender, space) = (sender.clone(), space.clone());
+        let (sender, space, skills) = (sender.clone(), space.clone(), skills.clone());
         std::thread::spawn(move || {
-            let entries = online_entries(std::path::Path::new(&space));
+            let entries = online_entries(skills.as_ref(), std::path::Path::new(&space));
             let _ = sender.send((space, entries));
         });
     }
@@ -174,20 +177,20 @@ fn known_modules(state: &AppState, before: &BTreeMap<String, Value>) -> Online {
 }
 
 /// Les services en ligne proposés par les modules d’un espace, sans rien y écrire. `None` : dossier injoignable.
-fn online_entries(root: &std::path::Path) -> Option<BTreeSet<String>> {
-    let modules = std::fs::read_dir(root.join(crate::space::MODULES_DIR)).ok()?;
+fn online_entries(skills: &dyn ModuleSkills, root: &std::path::Path) -> Option<BTreeSet<String>> {
+    let modules = std::fs::read_dir(root.join(crate::space::types::MODULES_DIR)).ok()?;
     let mut entries = BTreeSet::new();
     for dir in modules {
         let dir = dir.ok()?;
         let id = dir.file_name().to_string_lossy().into_owned();
-        let text = match std::fs::read_to_string(dir.path().join(crate::space::MODULE_FILE)) {
+        let text = match std::fs::read_to_string(dir.path().join(crate::space::types::MODULE_FILE)) {
             Ok(text) => text,
             Err(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => continue,
             Err(_) => return None,
         };
-        let Ok(mut manifest) = serde_json::from_str::<crate::space::ModuleManifest>(&text) else { continue };
+        let Ok(mut manifest) = serde_json::from_str::<crate::space::api::ModuleManifest>(&text) else { continue };
         manifest.id = id;
-        crate::skill_modules::merge(root, &mut manifest);
+        skills.merge(root, &mut manifest);
         for need in &manifest.ai {
             let Ok(capability) = Capability::parse(&need.capability) else { continue };
             let offered = [recommended_remote(need), publisher(need)];
@@ -203,7 +206,7 @@ pub fn adopt_space(state: &AppState, root: &std::path::Path) -> AppResult<()> {
     if !read_online(&*state.app_db()?)?.is_some_and(|online| online.unread_spaces.contains(&path)) {
         return Ok(());
     }
-    let Some(entries) = online_entries(root) else { return Ok(()) };
+    let Some(entries) = online_entries(state.port::<dyn ModuleSkills>().as_ref(), root) else { return Ok(()) };
     let db = state.app_db()?;
     let Some(mut online) = read_online(&db)? else { return Ok(()) };
     online.unread_spaces.remove(&path);

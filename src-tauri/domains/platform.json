@@ -15,6 +15,7 @@
     "onnx_runtime",
     "panics",
     "process_tree",
+    "programs",
     "socle_ui",
     "system_notifications",
     "system_roots",

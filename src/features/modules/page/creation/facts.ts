@@ -6,7 +6,7 @@
 import type { StatusTone } from "socle-ui";
 import type { AlfredMessages } from "../../../../i18n";
 import type { ModuleSummary, ResolvedFunction, Snapshot } from "../../../../lib/types";
-import type { FunctionTests } from "../../../functions/tests";
+import type { FunctionTests } from "../../../functions/api";
 import { cadence } from "../../../schedules/api";
 import type { ModuleOverview } from "../../store";
 

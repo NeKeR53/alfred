@@ -5,7 +5,7 @@
 
 import { slugify } from "../../lib/fold";
 import type { ModuleSummary } from "../../lib/types";
-import { type ClientConfig, type ClientItem, type ClientNeedItem, saveClient } from "./api";
+import { type ClientConfig, type ClientItem, type ClientNeedItem, saveClient } from "./core";
 import type { ClientsController } from "./useClients";
 
 /** Modèle du service que le besoin `need` du module `module` décrit, s’il en a un. */

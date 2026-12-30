@@ -5,11 +5,9 @@
 import { Trash2 } from "lucide-react";
 import { Accordion, List, ProfilePanel, useConfirm } from "socle-ui";
 import { useT } from "../../../i18n";
-import { automationActions } from "../../activity/actions";
-import { openActivity, useActivityView } from "../../activity/open";
+import { automationActions, openActivity, useActivityView } from "../../activity/api";
 import type { AutomationItem } from "../../automations/api";
-import { fromSpace } from "../../automations/model";
-import { byDone, byNext, finishedLine, nextLine } from "../../automations/timed";
+import { byDone, byNext, finishedLine, fromSpace, nextLine } from "../../automations/api";
 import { automationError } from "./automationLine";
 
 export function TimedAutomations({ items }: { items: AutomationItem[] }) {

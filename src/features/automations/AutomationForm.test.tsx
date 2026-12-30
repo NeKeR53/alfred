@@ -10,7 +10,7 @@ import { forgetDomainStores } from "../../shell/domainStore";
 import { useShell } from "../../shell/store";
 import { builtInAgents } from "../roster/store";
 import { AutomationForm } from "./AutomationForm";
-import type { AutomationItem, AutomationStep } from "./api";
+import type { AutomationItem, AutomationStep } from "./core";
 
 HTMLDialogElement.prototype.showModal = function () {
   this.open = true;

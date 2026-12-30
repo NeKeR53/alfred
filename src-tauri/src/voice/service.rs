@@ -10,26 +10,27 @@ use super::speech_worker::{Player, Speakers};
 use super::stt::{BoxFuture, Transcriber};
 use super::tts::Speaker;
 use super::VoiceError;
-use crate::ai_providers::{self, RemoteProvider};
+use crate::ai::api::{wav_bytes, Audio, Inference, RemoteProvider};
 
 /// La dictée par un service : l’enregistrement part en WAV 16 kHz, le texte revient.
 pub struct ServiceTranscriber {
+    service: Arc<dyn Inference>,
     remote: RemoteProvider,
     language: String,
 }
 
 impl ServiceTranscriber {
-    pub fn new(remote: RemoteProvider, language: &str) -> Self {
-        Self { remote, language: language.to_string() }
+    pub fn new(service: Arc<dyn Inference>, remote: RemoteProvider, language: &str) -> Self {
+        Self { service, remote, language: language.to_string() }
     }
 }
 
 impl Transcriber for ServiceTranscriber {
     fn transcribe(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<String, VoiceError>> {
         Box::pin(async move {
-            let wav = ai_providers::wav_bytes(&audio::pad_short(&samples), SAMPLE_RATE);
+            let wav = wav_bytes(&audio::pad_short(&samples), SAMPLE_RATE);
             let language = Some(self.language.as_str()).filter(|language| !language.is_empty());
-            let transcript = ai_providers::transcribe(&self.remote, wav, language)
+            let transcript = self.service.transcribe(&self.remote, wav, language)
                 .await
                 .map_err(|error| VoiceError::Transcription(error.message))?;
             Ok(super::dictation::clean_transcript(&transcript.text))
@@ -43,18 +44,19 @@ const PLAYER_RATE: u32 = 24_000;
 /// La voix par un service : chaque phrase revient en audio, jouée par le haut-parleur du système. Lâcher le futur
 /// d’une phrase coupe le son (barge-in).
 pub struct ServiceSpeaker {
+    service: Arc<dyn Inference>,
     remote: RemoteProvider,
     speakers: Arc<Mutex<Speakers>>,
 }
 
 impl ServiceSpeaker {
-    pub fn new(remote: RemoteProvider) -> Self {
-        Self { remote, speakers: Arc::default() }
+    pub fn new(service: Arc<dyn Inference>, remote: RemoteProvider) -> Self {
+        Self { service, remote, speakers: Arc::default() }
     }
 }
 
 /// Ramène l’audio à 24 kHz, par interpolation linéaire (le service rend presque toujours du 24 kHz).
-fn to_player_rate(audio: ai_providers::Audio) -> Vec<f32> {
+fn to_player_rate(audio: Audio) -> Vec<f32> {
     if audio.sample_rate == PLAYER_RATE || audio.samples.is_empty() {
         return audio.samples;
     }
@@ -82,9 +84,9 @@ impl Drop for CutOnDrop {
 
 impl Speaker for ServiceSpeaker {
     fn speak(&self, text: String) -> BoxFuture<'static, Result<(), VoiceError>> {
-        let (remote, speakers) = (self.remote.clone(), Arc::clone(&self.speakers));
+        let (service, remote, speakers) = (self.service.clone(), self.remote.clone(), Arc::clone(&self.speakers));
         Box::pin(async move {
-            let audio = ai_providers::speak(&remote, &text).await.map_err(|error| VoiceError::Speech(error.message))?;
+            let audio = service.speak(&remote, &text).await.map_err(|error| VoiceError::Speech(error.message))?;
             let samples = to_player_rate(audio);
             let cut = Arc::new(AtomicBool::new(false));
             let _guard = CutOnDrop(Arc::clone(&cut));
@@ -114,9 +116,9 @@ mod tests {
 
     #[test]
     fn audio_is_brought_to_the_player_rate() {
-        let audio = ai_providers::Audio { sample_rate: 12_000, samples: vec![0.0, 1.0, 0.0, 1.0] };
+        let audio = Audio { sample_rate: 12_000, samples: vec![0.0, 1.0, 0.0, 1.0] };
         assert_eq!(to_player_rate(audio).len(), 8);
-        let same = ai_providers::Audio { sample_rate: 24_000, samples: vec![0.5] };
+        let same = Audio { sample_rate: 24_000, samples: vec![0.5] };
         assert_eq!(to_player_rate(same), vec![0.5]);
     }
 }

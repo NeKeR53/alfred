@@ -10,14 +10,14 @@
  * - panne : la dernière lecture reste affichée, l’erreur est dite, et les fonctionnalités non vues restent sans « + »
  *   (une erreur n’est jamais une absence).
  */
+
 import { create } from "zustand";
 import type { AlfredMessages } from "../../../../i18n";
 import { errorMessage } from "../../../../lib/errors";
-import { invoke } from "../../../../lib/native";
 import type { ModuleSummary } from "../../../../lib/types";
-import { setComposerDraft } from "../../../agent/drafts";
-import { useAgents } from "../../../agent/store";
-import { BUILDER_AGENT } from "../../../roster/store";
+import { setComposerDraft, useAgents } from "../../../agent/api";
+import { BUILDER_AGENT } from "../../../roster/api";
+import { core } from "../../core";
 import catalog from "./features.json";
 
 export type FeatureGroup = "data" | "knowledge" | "ai" | "links" | "automation";
@@ -132,7 +132,8 @@ export const useModuleFeatures = create<FeaturesState>((set, get) => ({
     const running = pending.get(module);
     if (running) return running;
     const known = new Set<string>(FEATURES.map((feature) => feature.id));
-    const run = invoke<FeaturesRead>("modules.features", { module })
+    const run = core
+      .modulesFeatures<FeaturesRead>({ module })
       .then((result) => {
         const map = Object.fromEntries(
           Object.entries(result.features ?? {}).filter(([id, value]) => known.has(id) && value),

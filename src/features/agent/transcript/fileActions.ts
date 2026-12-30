@@ -2,10 +2,12 @@
  * Fichiers et images d’une conversation, repris de `agentConversationFiles` de OneApp : ouverture avec l’application
  * du système, copie enregistrée à l’emplacement choisi, lecture bornée pour l’aperçu d’un PDF.
  */
+
 import { messages } from "../../../i18n";
 import { errorMessage } from "../../../lib/errors";
-import { inTauri, invoke } from "../../../lib/native";
+import { inTauri } from "../../../lib/native";
 import { notify } from "../../../shell/notifications";
+import { core } from "../core";
 import { followLink } from "../files";
 import { imageDataUrl } from "../lib/chatImages";
 import { conversationFileName, conversationFilePath } from "../lib/conversationFileKinds";
@@ -20,7 +22,7 @@ function bytesOf(base64: string): Uint8Array {
 
 /** Contenu d’un document de l’agent, lu par Rust (20 Mo au plus). */
 async function readConversationFile(cwd: string, reference: string): Promise<Uint8Array> {
-  const file = await invoke<{ base64: string }>("files.read", {
+  const file = await core.filesRead<{ base64: string }>({
     path: conversationFilePath(reference),
     base: cwd || undefined,
   });
@@ -48,8 +50,7 @@ async function saveConversationFile(cwd: string, reference: string): Promise<boo
   });
   if (!destination) return false;
   const inline = imageDataUrl(reference);
-  await invoke(
-    "files.saveCopy",
+  await core.filesSaveCopy(
     inline
       ? { destination, base64: inline.split(",")[1] ?? "" }
       : { destination, path: conversationFilePath(reference), base: cwd || undefined },

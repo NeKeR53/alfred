@@ -21,7 +21,7 @@ vi.mock("../lib/native", async (original) => ({
 
 type Page = { __ALFRED_PAGE_WINDOW__?: { reference: string } };
 
-const { ShellServices } = await import("./services");
+const { ShellServices } = await import("../app/services");
 const { useNotifications } = await import("./notifications");
 
 /** La fenêtre principale, ou une fenêtre de page. Rend le compte des lignes de la cloche et des surimpressions. */

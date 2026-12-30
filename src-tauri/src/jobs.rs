@@ -12,9 +12,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::permissions::Subject;
+use crate::accounts::api::Subject;
 use crate::quiet::Quiet;
-use crate::space::{valid_id, Space};
+use crate::space::types::{valid_id, Space};
 use crate::state::AppState;
 
 /// Tâches qui avancent en même temps, une seule par module.
@@ -27,7 +27,7 @@ const MAX_STEPS: i64 = 100_000;
 const KEEP_FINISHED: i64 = 200;
 
 fn open(space: &Space) -> AppResult<Connection> {
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS _alfred_jobs (
            id TEXT PRIMARY KEY, module TEXT NOT NULL, function TEXT NOT NULL, title TEXT NOT NULL,

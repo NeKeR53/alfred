@@ -10,19 +10,19 @@ const mocks = vi.hoisted(() => {
     listVault: vi.fn(),
   };
 });
-vi.mock("../clients/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../clients/api")>()),
+vi.mock("../clients/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../clients/core")>()),
   saveInstance: mocks.saveInstance,
   testClient: mocks.testClient,
   probeAddress: mocks.probeAddress,
 }));
-vi.mock("../vault/api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../vault/api")>()),
+vi.mock("../vault/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../vault/core")>()),
   saveVaultEntry: mocks.saveVaultEntry,
   listVault: mocks.listVault,
 }));
 
-import type { ClientItem } from "../clients/api";
+import type { ClientItem } from "../clients/core";
 import type { ClientsController } from "../clients/useClients";
 import { renderWithSocle } from "../modules/settingsHarness";
 import { AccountWizard } from "./AccountWizard";

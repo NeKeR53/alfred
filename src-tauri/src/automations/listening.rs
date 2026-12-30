@@ -359,7 +359,7 @@ fn write_lines(state: &AppState, pass: &ListeningPass) {
 
 /// Un passage de l’écoute. `None` : il n’a pas eu lieu (un passage lancé à la main tient la place) ou il a été coupé.
 async fn pass(state: &Arc<AppState>, listener: &Listener, space: &Space, automation: &Automation, outage: &mut Option<Outage>) -> Option<Outcome> {
-    let slot = Slot::take(&listener.space, &automation.id)?;
+    let slot = Slot::take(&state, &listener.space, &automation.id)?;
     let quiet = ListeningPass::open(&listener.id);
     *locked(&listener.current) = Some((slot.1.clone(), quiet.clone()));
     listener.due.store(0, Ordering::SeqCst);
@@ -453,7 +453,7 @@ fn recover(state: &AppState, listener: &Listener, space: &Space, automation: &Au
     }
     let summary = crate::i18n::fr(format!("{} → {} : l’écoute a repris", origin.label(), automation.action.label()));
     let detail = json!({ "trigger": origin.label(), "outageMs": outage.since.elapsed().as_millis() as u64 });
-    crate::functions::journal(state, "automation", &automation.id, true, None, &summary, Some(&detail));
+    log_line(state, "automation", &automation.id, true, None, &summary, Some(&detail));
     if super::net::mended(state, &listener.space, &automation.id) || outage.told {
         if let Some(report) = report {
             supervision::alert(state, automation, report, "recovered", None);

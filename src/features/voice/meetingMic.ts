@@ -4,12 +4,14 @@
  * il répond en réunion. L’état se lit et se règle dans Réglages › Voix › En réunion (`MeetingTab.tsx`). La dernière
  * valeur connue s’affiche d’abord ; le cœur pousse chaque changement (`voice:meetingMic`).
  */
+
 import { useEffect, useState } from "react";
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke, notifySystem, onNativeEvent } from "../../lib/native";
+import { notifySystem } from "../../lib/native";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
+import { core, onCoreEvent } from "./core";
 
 export type MeetingMicStatus =
   | { state: "off"; device: string | null }
@@ -28,9 +30,9 @@ export interface MeetingMic {
 
 export const MEETING_MIC_EVENT = "voice:meetingMic";
 
-export const readMeetingMic = () => invoke<MeetingMic>("voice.meetingMic.state");
+export const readMeetingMic = () => core.voiceMeetingMicState<MeetingMic>();
 export type MeetingMicPatch = { mic?: boolean; alfred?: boolean };
-export const saveMeetingMic = (patch: MeetingMicPatch) => invoke<MeetingMic>("voice.meetingMic.set", patch);
+export const saveMeetingMic = (patch: MeetingMicPatch) => core.voiceMeetingMicSet<MeetingMic>(patch);
 
 export interface MeetingMicChange {
   status: MeetingMicStatus;
@@ -39,7 +41,7 @@ export interface MeetingMicChange {
 }
 
 export const onMeetingMic = (handler: (change: MeetingMicChange) => void) =>
-  onNativeEvent(MEETING_MIC_EVENT, (payload) => handler(payload as MeetingMicChange));
+  onCoreEvent(MEETING_MIC_EVENT, (payload) => handler(payload as MeetingMicChange));
 
 /**
  * La coquille prévient d’une panne du micro de réunion : la réunion n’entend plus l’utilisateur. La notification reste

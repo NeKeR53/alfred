@@ -10,9 +10,10 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::permissions::Subject;
-use crate::space::Space;
-use crate::space_db::{owned_tables, table_prefix, MigrationProblem};
+use crate::accounts::api::Subject;
+use crate::space::types::Space;
+use crate::space::types::{owned_tables, table_prefix, MigrationProblem};
+use crate::space::api::{SpaceDatabase, SqlParam};
 use crate::state::AppState;
 
 /// Changements gardés par table, et leur âge maximal.
@@ -102,7 +103,7 @@ fn intact(db: &Connection, table: &str) -> AppResult<bool> {
 /// changements déjà gardés restent.
 pub fn sync(space: &Space, module: &str, problems: &mut Vec<MigrationProblem>) -> AppResult<()> {
     let Ok(manifest) = space.module(module) else { return Ok(()) };
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     ensure_tables(&db)?;
     let mut statement = db.prepare("SELECT tbl, definition FROM _alfred_history_tables WHERE module = ?1")?;
     let applied: Vec<(String, String)> =
@@ -200,7 +201,7 @@ fn change(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
 pub fn list(space: &Space, module: &str, table: Option<&str>, key: Option<&str>, limit: usize) -> AppResult<Vec<Value>> {
     let mut problems = Vec::new();
     sync(space, module, &mut problems)?;
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     ensure_tables(&db)?;
     prune(&db, module)?;
     let mut statement = db.prepare(
@@ -232,11 +233,22 @@ fn to_sql(value: &Value) -> AppResult<SqlValue> {
     })
 }
 
+/// La même valeur, dite au contrat de la base de l’espace.
+fn to_param(value: SqlValue) -> SqlParam {
+    match value {
+        SqlValue::Null => SqlParam::Null,
+        SqlValue::Integer(number) => SqlParam::Integer(number),
+        SqlValue::Real(number) => SqlParam::Real(number),
+        SqlValue::Text(text) => SqlParam::Text(text),
+        SqlValue::Blob(bytes) => SqlParam::Blob(bytes),
+    }
+}
+
 /// Remet la ligne d’un changement dans l’état d’avant ce changement : une insertion est retirée, une modification
 /// annulée (toute la ligne revient), une suppression rétablie. La remise est elle-même un changement, qu’on peut
 /// annuler à son tour.
-pub fn revert(space: &Space, module: &str, id: i64, actor: &str) -> AppResult<Value> {
-    let db = crate::space_db::open(space)?;
+pub fn revert(database: &dyn SpaceDatabase, space: &Space, module: &str, id: i64, actor: &str) -> AppResult<Value> {
+    let db = space.open_database()?;
     ensure_tables(&db)?;
     let found = db
         .query_row(
@@ -248,7 +260,7 @@ pub fn revert(space: &Space, module: &str, id: i64, actor: &str) -> AppResult<Va
         .ok_or_else(|| AppError::new("Ce changement n’existe pas dans l’historique du module."))?;
     drop(db);
     let table = found["table"].as_str().unwrap_or_default().to_string();
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     let (columns, key) = structure(&db, &table)?;
     drop(db);
     let key_value = found["key"].clone();
@@ -271,7 +283,9 @@ pub fn revert(space: &Space, module: &str, id: i64, actor: &str) -> AppResult<Va
         }
         Ok((names, values))
     };
-    let run = |sql: &str, values: Vec<SqlValue>| crate::space_db::run_as(space, module, actor, sql, &values, true);
+    let run = |sql: &str, values: Vec<SqlValue>| {
+        database.run_as(space, module, actor, sql, &values.into_iter().map(to_param).collect::<Vec<_>>(), true)
+    };
     let target = crate::sql::quoted(&table);
     match found["op"].as_str() {
         Some("insert") => {
@@ -283,12 +297,12 @@ pub fn revert(space: &Space, module: &str, id: i64, actor: &str) -> AppResult<Va
             if names.is_empty() {
                 return Err(AppError::new("L’état d’avant ce changement est vide : rien à remettre."));
             }
-            let exists = crate::space_db::run_as(
+            let exists = database.run_as(
                 space,
                 module,
                 actor,
                 &format!("SELECT count(*) AS n FROM {target} WHERE {where_key}"),
-                std::slice::from_ref(&key_param),
+                &[to_param(key_param.clone())],
                 false,
             )?[0]["n"]
                 .as_i64()
@@ -331,7 +345,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "frame.history.revert" => (|| {
             let subject: Subject = arg(args, "subject")?;
             let id: i64 = arg(args, "id")?;
-            revert(&state.space()?, &subject.module, id, &format!("{} (annulation)", subject.key()))
+            let database = state.port::<dyn SpaceDatabase>();
+            revert(database.as_ref(), &state.space()?, &subject.module, id, &format!("{} (annulation)", subject.key()))
         })(),
         _ => return None,
     };
@@ -383,24 +398,24 @@ mod tests {
         assert!(list(&space, "crm", Some("crm_brouillons"), None, 10).unwrap().is_empty(), "table non déclarée");
 
         // Annuler la modification, puis supprimer et rétablir la ligne, BLOB compris.
-        revert(&space, "crm", changes[0]["id"].as_i64().unwrap(), "page:crm/liste (annulation)").unwrap();
+        revert(AppState::new(&space.root.join("donnees")).unwrap().port::<dyn SpaceDatabase>().as_ref(), &space, "crm", changes[0]["id"].as_i64().unwrap(), "page:crm/liste (annulation)").unwrap();
         assert_eq!(run(&space, "crm", "SELECT nom FROM crm_contacts", &[], false).unwrap(), json!([{ "nom": "Alice" }]));
         run(&space, "crm", "DELETE FROM crm_contacts WHERE id = 1", &[], true).unwrap();
         let deleted = list(&space, "crm", None, None, 1).unwrap();
         assert_eq!(deleted[0]["op"], "delete");
-        revert(&space, "crm", deleted[0]["id"].as_i64().unwrap(), "agent").unwrap();
+        revert(AppState::new(&space.root.join("donnees")).unwrap().port::<dyn SpaceDatabase>().as_ref(), &space, "crm", deleted[0]["id"].as_i64().unwrap(), "agent").unwrap();
         assert_eq!(
             run(&space, "crm", "SELECT id, nom, hex(photo) AS photo FROM crm_contacts", &[], false).unwrap(),
             json!([{ "id": 1, "nom": "Alice", "photo": "01FF" }])
         );
         // Annuler une insertion retire la ligne ; chaque remise est elle-même dans l’historique.
-        revert(&space, "crm", changes[1]["id"].as_i64().unwrap(), "agent").unwrap();
+        revert(AppState::new(&space.root.join("donnees")).unwrap().port::<dyn SpaceDatabase>().as_ref(), &space, "crm", changes[1]["id"].as_i64().unwrap(), "agent").unwrap();
         assert_eq!(run(&space, "crm", "SELECT count(*) AS n FROM crm_contacts", &[], false).unwrap(), json!([{ "n": 0 }]));
         assert_eq!(list(&space, "crm", None, None, 100).unwrap().len(), 6);
 
         // Un autre module ne lit ni n’annule cet historique, et ne lit pas sa table.
         assert!(list(&space, "autre", None, None, 10).unwrap().is_empty());
-        assert!(revert(&space, "autre", changes[0]["id"].as_i64().unwrap(), "x").is_err());
+        assert!(revert(AppState::new(&space.root.join("donnees")).unwrap().port::<dyn SpaceDatabase>().as_ref(), &space, "autre", changes[0]["id"].as_i64().unwrap(), "x").is_err());
         assert!(run(&space, "crm", "SELECT * FROM _alfred_history", &[], false).is_err());
     }
 
@@ -417,7 +432,7 @@ mod tests {
         run(&space, "crm", "UPDATE crm_villes SET region = 'ARA' WHERE code = '69'", &[], true).unwrap();
         let changes = list(&space, "crm", Some("crm_villes"), Some("69"), 10).unwrap();
         assert_eq!(changes[0]["after"]["region"], "ARA", "la nouvelle colonne est suivie : {changes:?}");
-        revert(&space, "crm", changes[0]["id"].as_i64().unwrap(), "agent").unwrap();
+        revert(AppState::new(&space.root.join("donnees")).unwrap().port::<dyn SpaceDatabase>().as_ref(), &space, "crm", changes[0]["id"].as_i64().unwrap(), "agent").unwrap();
         assert_eq!(run(&space, "crm", "SELECT region FROM crm_villes", &[], false).unwrap(), json!([{ "region": null }]));
     }
 }

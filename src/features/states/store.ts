@@ -2,8 +2,9 @@
  * Store des états rafraîchis : ce qui tourne dans le cœur (`states.overview`) et l’âge maximal de chaque état
  * déclaré (`states.freshness`). Le cœur prévient après chaque rafraîchissement (`states:refreshers`).
  */
-import { invoke } from "../../lib/native";
+
 import { createDomainStore } from "../../shell/domainStore";
+import { core } from "./core";
 import type { Freshness, Refresher } from "./model";
 
 export interface StatesData {
@@ -15,8 +16,8 @@ export const statesStore = createDomainStore<StatesData>({
   name: "états",
   read: async () => {
     const [overview, ages] = await Promise.all([
-      invoke<{ refreshers: Refresher[] }>("states.overview"),
-      invoke<{ states: Freshness[] }>("states.freshness"),
+      core.statesOverview<{ refreshers: Refresher[] }>(),
+      core.statesFreshness<{ states: Freshness[] }>(),
     ]);
     return { refreshers: overview?.refreshers ?? [], freshness: ages?.states ?? [] };
   },
@@ -39,7 +40,7 @@ export async function chooseMaxAge(state: string, seconds: number | null): Promi
     };
   });
   try {
-    const answer = await invoke<{ states: Freshness[] }>("states.setMaxAge", { name: state, seconds });
+    const answer = await core.statesSetMaxAge<{ states: Freshness[] }>({ name: state, seconds });
     const current = statesStore.useStore.getState().data;
     if (current) statesStore.set({ ...current, freshness: answer.states });
   } catch (failure) {

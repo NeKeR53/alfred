@@ -17,6 +17,9 @@ use tokio::sync::oneshot;
 use crate::error::AppResult;
 use crate::state::AppState;
 
+/// Voir [`Recording::cutter`].
+pub type Cutter = Box<dyn FnMut(Option<&[f32]>) -> Vec<(u64, u64)> + Send>;
+
 /// L’écoute en cours (réunion ou conversation continue), et le son que les réunions savent lire.
 pub trait Recording: Send + Sync {
     /// Une écoute tourne-t-elle ?
@@ -30,6 +33,11 @@ pub trait Recording: Send + Sync {
     fn note_ask(&self, state: &AppState, meeting: &str, start_ms: u64, agent: &str, ask: &str) -> AppResult<()>;
     /// Décode un fichier audio à `rate` Hz, morceau par morceau, tant que `each` rend `true`. `scratch` : fichier de travail.
     fn read_sound(&self, input: &Path, scratch: &Path, rate: u32, each: &mut dyn FnMut(&[f32]) -> bool) -> Result<u64, String>;
+    /// La découpe d’un son (16 kHz mono) sur ses silences, comme une réunion : avec du son, rend les morceaux terminés
+    /// (bornes en échantillons) ; sans, le dernier.
+    fn cutter(&self) -> Cutter;
+    /// Une phrase qu’un modèle invente sur du bruit ou de la musique, à ne pas garder.
+    fn invented(&self, text: &str) -> bool;
 }
 
 /// Alfred dans l’écoute en cours : ce qu’il vient d’entendre, et le silence écrit pendant qu’il parle.
@@ -285,15 +293,4 @@ pub fn clock(ms: i64) -> String {
     }
 }
 
-/// Ce que l’utilisateur peut faire quand le micro ne s’ouvre pas.
-pub fn mic_help() -> &'static str {
-    if cfg!(windows) {
-        crate::i18n::fr("Vérifiez qu’un micro est branché et choisi par défaut (Paramètres Windows → Système → Son), et que les applications de bureau y ont accès (Paramètres Windows → Confidentialité et sécurité → Microphone).")
-    } else {
-        crate::i18n::fr("Vérifiez qu’un micro est branché et choisi comme entrée (Réglages du système → Son), et qu’Alfred y a accès (Réglages du système → Confidentialité et sécurité → Micro).")
-    }
-}
-
-pub fn to_i16(sample: f32) -> i16 {
-    (sample.clamp(-1.0, 1.0) * 32_767.0) as i16
-}
+pub use crate::voice::api::{audio::to_i16, mic_help};

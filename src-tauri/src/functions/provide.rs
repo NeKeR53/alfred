@@ -16,7 +16,7 @@ use crate::ports::Ports;
 use crate::space::types::Space;
 use crate::state::AppState;
 use crate::{
-    channels, commands, file_text, function_results, jobs, module_agent, module_cli, module_files, module_search,
+    channels, file_text, function_results, jobs, module_agent, module_cli, module_files, module_search,
     module_semantic, python, scripts, states, team_sync, webhooks,
 };
 
@@ -24,8 +24,10 @@ use crate::{
 pub fn register(ports: &Ports) {
     ports.provide::<dyn Functions>(Arc::new(HeldFunctions));
     ports.provide::<dyn Programs>(Arc::new(HeldPrograms));
+    crate::space::api::plugs::PROGRAMS.plug(Arc::new(HeldPrograms));
     ports.provide::<dyn Live>(Arc::new(HeldLive));
     ports.provide::<dyn ModuleData>(Arc::new(HeldData));
+    crate::space::api::plugs::DATA.plug(Arc::new(HeldData));
     ports.provide::<dyn Embeddings>(Arc::new(HeldEmbeddings));
 }
 
@@ -91,18 +93,6 @@ impl Functions for HeldFunctions {
 }
 
 impl Programs for HeldPrograms {
-    fn resolve(&self, name: &str) -> AppResult<PathBuf> {
-        commands::resolve(name)
-    }
-
-    fn find(&self, name: &str, path: &str, windows: bool, extra: &[PathBuf]) -> Option<PathBuf> {
-        python::env::find_program(name, path, windows, extra)
-    }
-
-    fn uv(&self) -> Option<PathBuf> {
-        python::env::uv()
-    }
-
     fn interpreter(&self, runtime: Runtime) -> Option<Interpreter> {
         scripts::interpreter(runtime)
     }
@@ -126,6 +116,10 @@ impl Programs for HeldPrograms {
 
     fn agent_problems(&self, agent: &ModuleAgent) -> Vec<String> {
         module_agent::agent_problems(agent)
+    }
+
+    fn cli_problems(&self, owner: &str, name: &str, decl: &crate::space::api::CliDecl, needs: &[crate::space::types::ClientNeed]) -> Vec<String> {
+        crate::module_cli::declaration_problems(owner, name, decl, needs)
     }
 }
 

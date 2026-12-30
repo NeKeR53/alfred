@@ -3,7 +3,7 @@
  * ou à sa petite ligne (« Paul Morel, 16:52 »). Un envoi garde son texte entier, signature comprise.
  */
 import type { SheetMessage, SheetPerson } from "socle-ui";
-import type { PillShow } from "../api";
+import type { PillShow } from "../core";
 import { htmlStart, htmlToText, isHtml } from "./html";
 import { domainOf, type Field, filesOf, peopleOf, personOf, plain, type Role, roleOf, signedLine } from "./people";
 import { documentText, firstWords, linesOf, literal, type Quoted, readMail, tidyBlocks } from "./text";

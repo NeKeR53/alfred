@@ -14,16 +14,15 @@
  * confirmé. La file d’une conversation est bornée : pleine, le message attend dans le cœur, et repart quand une place
  * se libère.
  */
+
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke, onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import type { Provider } from "../agent/harness";
-import { LATERAL_TURN, MAX_QUEUED_MESSAGES } from "../agent/model";
-import { useAgents } from "../agent/store";
-import { ensureThread } from "../agent/threadActions";
+import type { Provider } from "../agent/api";
+import { ensureThread, LATERAL_TURN, MAX_QUEUED_MESSAGES, useAgents } from "../agent/api";
+import { core, coreEvents } from "./core";
 import { ALFRED_AGENT } from "./ids";
 
 export interface LateralMessage {
@@ -167,7 +166,7 @@ export function deliverPending(): Promise<void> {
     try {
       while (again || more) {
         again = false;
-        const pending = (await invoke<LateralMessage[] | null>("roster.lateral.claim", { skip: [...tried] })) ?? [];
+        const pending = (await core.rosterLateralClaim<LateralMessage[] | null>({ skip: [...tried] })) ?? [];
         const fresh = pending.filter((message) => !tried.has(message.id));
         // Page pleine : d’autres attendent. Sans rien de neuf, on s’arrête.
         more = pending.length >= PAGE && fresh.length > 0;
@@ -178,7 +177,7 @@ export function deliverPending(): Promise<void> {
           attempted.add(message.id);
           try {
             await deliver(message, missed);
-            await invoke("roster.lateral.delivered", { id: message.id });
+            await core.rosterLateralDelivered({ id: message.id });
           } catch (error) {
             if (error instanceof Waiting) {
               full.add(message.agent);
@@ -214,7 +213,7 @@ let bound = false;
 export function bindLateral() {
   if (bound) return;
   bound = true;
-  onNativeEvent("agent:lateral", () => void deliverPending());
+  coreEvents.agentLateral(() => void deliverPending());
   onCoreCatchUp(deliverPending);
   void deliverPending();
 }

@@ -1,5 +1,5 @@
-import { invoke } from "../../lib/native";
 import { workAgent } from "./backgroundWork";
+import { core } from "./core";
 import type { UserMessage } from "./model";
 import { useAgents } from "./store";
 
@@ -9,9 +9,9 @@ import { useAgents } from "./store";
  * n’attend pas : sans cette note, `place_page` redemande l’accord.
  */
 export function noteUserWords(conversation: string, text: string): void {
-  void invoke("agents.mockupGate.said", { conversation, text }).catch((error: unknown) =>
-    console.error("accord de la maquette", error),
-  );
+  void core
+    .agentsMockupGateSaid({ conversation, text })
+    .catch((error: unknown) => console.error("accord de la maquette", error));
 }
 
 /**
@@ -22,21 +22,21 @@ export async function sendAnswer(conversation: string, text: string, send: () =>
   const { headers, loaded } = useAgents.getState();
   const thread = loaded[conversation];
   const warn = (error: unknown) => console.warn("Réponse dans un fil non dite à la pastille :", error);
-  const answered = invoke<string | null>("pill.typed", {
-    conversation,
-    agent: workAgent(headers, thread ?? {}),
-    thread: thread?.thread === true,
-    since: thread?.turns.at(-1)?.startedAt ?? 0,
-    text,
-  }).catch(warn);
+  const answered = core
+    .pillTyped<string | null>({
+      conversation,
+      agent: workAgent(headers, thread ?? {}),
+      thread: thread?.thread === true,
+      since: thread?.turns.at(-1)?.startedAt ?? 0,
+      text,
+    })
+    .catch(warn);
   const lastTurn = () => useAgents.getState().loaded[conversation]?.turns.at(-1)?.id;
   const before = lastTurn();
   // `turn` : celui que ces mots viennent d’ouvrir ; glissés dans un tour en cours ou mis en file, aucun (AP-182).
   const settle = (sent: boolean) => {
     const turn = sent && lastTurn() !== before ? lastTurn() : undefined;
-    void answered
-      .then((question) => (question ? invoke("pill.typed.sent", { question, sent, turn }) : undefined))
-      .catch(warn);
+    void answered.then((question) => (question ? core.pillTypedSent({ question, sent, turn }) : undefined)).catch(warn);
   };
   try {
     await send();

@@ -16,7 +16,7 @@ import {
   pausePillShortcuts,
   readPillShortcuts,
   savePillShortcut,
-} from "./api";
+} from "./core";
 
 export function usePillShortcuts() {
   const [shortcuts, setShortcuts] = useLastKnown<PillShortcuts | undefined>("pastille-raccourcis", undefined);

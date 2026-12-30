@@ -1169,7 +1169,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             let args = args.clone();
             let result = tokio::task::spawn_blocking(move || -> AppResult<Value> {
                 // Le sujet (page ou fonction) est vérifié par le pont ; la décision ne lit rien de l’espace.
-                let subject: Option<crate::permissions::Subject> = opt_arg(&args, "subject")?;
+                let subject: Option<crate::accounts::api::Subject> = opt_arg(&args, "subject")?;
                 // Une décision apprise (AP-91) : le même service que les agents et la pastille, jamais un second chemin.
                 if args.get("decision").is_some_and(|decision| !decision.is_null()) {
                     return crate::learned::decide_command(&state, &args);

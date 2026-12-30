@@ -6,7 +6,7 @@ import { useT } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
-import { knownAgents, rosterStore } from "../roster/store";
+import { knownAgents, rosterStore } from "../roster/api";
 import { conversationLabel } from "./agentLabel";
 import { isOwnWork } from "./backgroundWork";
 import { type ConversationNode, conversationTree, delegatesActive, familyState } from "./conversationTree";

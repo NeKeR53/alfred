@@ -14,8 +14,7 @@ import { Alert, Button, ChatComposer, ChatPage, ChatTranscript, Stack, StartProm
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
-import { ensureThread, openThread } from "../agent/threadActions";
-import { sendUserMessage } from "../agent/userWords";
+import { ensureThread, openThread, sendUserMessage } from "../agent/api";
 import { openNewAgentCard } from "./editRequest";
 import { ALFRED_AGENT } from "./ids";
 

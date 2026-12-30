@@ -1,3 +1,4 @@
+import "../app/register";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
@@ -25,11 +26,11 @@ const core = vi.hoisted(() => {
   return core;
 });
 
+import { ShellServices } from "../app/services";
 import type { ResolvedPage, Snapshot } from "../lib/types";
 import { createDomainStore, GROUP_MAX_WAIT, useRetain } from "./domainStore";
 import { stateHub } from "./functionHost";
 import { PageFrame } from "./PageFrame";
-import { ShellServices } from "./services";
 import { useShell } from "./store";
 
 const page = { reference: "notes/liste", module: "notes", id: "liste", title: "Notes", uses: {} } as ResolvedPage;

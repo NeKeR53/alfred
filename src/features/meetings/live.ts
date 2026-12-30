@@ -7,6 +7,7 @@
  * des voix (toutes les 15 s) ne relit que les noms (`meetings.speakers`). Un passage qui n’a pas changé garde le même
  * objet : la liste ne le redessine pas. Une relecture en échec laisse le texte affiché et se dit (`error`).
  */
+
 import type {
   MeetingPassage as Passage,
   MeetingSample as Sample,
@@ -15,7 +16,7 @@ import type {
 } from "socle-ui";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { errorMessage } from "../../lib/errors";
-import { invoke, onNativeEvent } from "../../lib/native";
+import { callCore, core, coreEvents } from "./core";
 
 export type MeetingStatus = "recording" | "transcribing" | "diarizing" | "ready" | "failed" | (string & {});
 
@@ -169,7 +170,7 @@ function start(id: string, follow: Follow): () => void {
   let arrived: RawSegment[] = [];
 
   const readAll = async () => {
-    const read = await invoke<RawMeeting>("meetings.get", { id });
+    const read = await core.meetingsGet<RawMeeting>({ id });
     if (stopped) return;
     raw.clear();
     for (const segment of [...read.segments, ...arrived]) {
@@ -189,7 +190,7 @@ function start(id: string, follow: Follow): () => void {
     }));
   };
   const readVoices = async () => {
-    const read = await invoke<RawVoices>("meetings.speakers", { id });
+    const read = await core.meetingsSpeakers<RawVoices>({ id });
     if (stopped) return;
     const known = read.passages.every(([idx, startMs]) => raw.get(idx)?.startMs === startMs);
     // Des passages coupés, retirés ou jamais reçus : leurs textes manquent ici.
@@ -227,7 +228,7 @@ function start(id: string, follow: Follow): () => void {
   };
 
   const readNames = () =>
-    invoke<{ name: string }[]>("meetings.voices.list").then(
+    core.meetingsVoicesList<{ name: string }[]>().then(
       (voices) => {
         if (!stopped) use.setState({ knownNames: voices.map((voice) => voice.name) });
       },
@@ -237,14 +238,14 @@ function start(id: string, follow: Follow): () => void {
   follow.refresh = () => read("all");
 
   const stops = [
-    onNativeEvent("meetings:segment", (payload) => {
+    coreEvents.meetingsSegment((payload) => {
       const event = payload as { id: string; segment: RawSegment };
       if (event.id !== id) return;
       if (reading) arrived.push(event.segment);
       raw.set(event.segment.idx, event.segment);
       use.setState((state) => ({ passages: toPassages([...raw.values()], state.passages) }));
     }),
-    onNativeEvent("meetings:changed", (payload) => {
+    coreEvents.meetingsChanged((payload) => {
       const event = payload as {
         id?: string;
         speakers?: boolean;
@@ -257,7 +258,7 @@ function start(id: string, follow: Follow): () => void {
       if (event.deleted) use.setState({ isGone: true });
       else read(event.speakers ? "voices" : "all");
     }),
-    onNativeEvent("meetings:sample", (payload) => {
+    coreEvents.meetingsSample((payload) => {
       const event = payload as { id?: string; speaker?: number; playing: boolean; durationMs?: number; text?: string };
       if (event.id !== id || event.speaker === undefined) return;
       const speaker = String(event.speaker);
@@ -271,7 +272,7 @@ function start(id: string, follow: Follow): () => void {
       }
     }),
     // Des événements perdus : une seule relecture, le texte reste affiché.
-    onNativeEvent("events:lagged", () => read("all")),
+    coreEvents.eventsLagged(() => read("all")),
   ];
   read("all");
   void readNames();
@@ -302,7 +303,7 @@ export function followMeeting(id: string): () => void {
 function act(id: string, command: string, args: Record<string, unknown>) {
   const { use } = followOf(id);
   use.setState({ refused: null });
-  invoke(command, args).catch((error: unknown) => {
+  callCore(command, args).catch((error: unknown) => {
     use.setState({ refused: errorMessage(error), sample: null });
     followOf(id).refresh?.();
   });

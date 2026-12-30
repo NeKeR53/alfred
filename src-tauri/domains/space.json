@@ -22,28 +22,7 @@
     "user_themes"
   ],
   "remaining": [
-    "badges → permissions",
-    "menu → clients",
-    "menu_sections → permissions",
-    "menu_zones → permissions",
     "reorganize → agent_pages",
-    "space → agent_pages",
-    "space → ai_providers",
-    "space → clients",
-    "space → libraries",
-    "space → module_agent",
-    "space → module_cli",
-    "space → module_lock",
-    "space → python",
-    "space → scripts",
-    "space → skill_modules",
-    "space → transpile",
-    "space_db → file_text",
-    "space_db → module_history",
-    "space_db → module_search",
-    "space_db → module_semantic",
-    "space_db → permissions",
-    "space_db → scripts",
-    "user_themes → memory"
+    "space → agent_pages"
   ]
 }

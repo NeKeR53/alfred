@@ -1,9 +1,9 @@
 /** Le faux cœur des onglets de Réglages › Voix : la configuration, l’état et les places des travaux, en mémoire. */
 import { vi } from "vitest";
 import { invoke } from "../../lib/native";
-import type { AiProviders, FeatureStatus, LocalModels } from "../aiModels/api";
-import type { LiveSettings } from "../pill/api";
-import type { VoiceConfig, VoiceStatus } from "./api";
+import type { AiProviders, FeatureStatus, LocalModels } from "../aiModels/core";
+import type { LiveSettings } from "../pill/core";
+import type { VoiceConfig, VoiceStatus } from "./core";
 import type { VoiceDraft, VoiceList } from "./library";
 
 export const GO = 1000 ** 3;

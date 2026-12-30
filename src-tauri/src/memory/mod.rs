@@ -34,8 +34,11 @@ use std::time::{Duration, Instant};
 use chrono::Local;
 use serde_json::{json, Value};
 
+use crate::agents::api::Roster;
+use crate::functions::api::{Embedder, Embeddings, ModuleData};
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::permissions::Subject;
+use crate::accounts::api::Subject;
+use crate::ai::api::{Engines, Inference, Secrecy};
 use crate::state::AppState;
 use files::Entry;
 use settings::Settings;
@@ -115,7 +118,7 @@ fn folder_of(state: &AppState) -> AppResult<(Settings, PathBuf)> {
 pub fn record(state: &AppState, entry: &Entry) -> AppResult<Option<PathBuf>> {
     let (settings, folder) = folder_of(state)?;
     // La mémoire se lit par tout agent, modèles publics compris : les données d’un module secret n’y vont pas.
-    if !settings.active(&entry.module) || crate::ai_secret::module_secret(state, &entry.module) {
+    if !settings.active(&entry.module) || state.port::<dyn Secrecy>().module_secret(state, &entry.module) {
         return Ok(None);
     }
     let written = files::write_entry(&folder, entry)?;
@@ -289,7 +292,7 @@ pub fn add_file(state: &AppState, subject: &Subject, args: &Value) -> AppResult<
         return refused("examples", crate::i18n::tr("Les données d’exemple ne vont pas dans la mémoire."));
     }
     // La mémoire se lit par tout agent, modèles publics compris : les données d’un module secret n’y vont pas.
-    if crate::ai_secret::module_secret(state, module) {
+    if state.port::<dyn Secrecy>().module_secret(state, module) {
         return refused("secret", crate::i18n::tr("Les données de ce module sont secrètes : elles ne vont pas dans la mémoire."));
     }
     if !settings.files.contains(module) {
@@ -305,7 +308,7 @@ pub fn add_file(state: &AppState, subject: &Subject, args: &Value) -> AppResult<
     let given: Option<String> = opt_arg(args, "name")?;
     let (stored_name, text) = match opt_arg::<String>(args, "file")? {
         Some(id) => {
-            let (info, bytes) = crate::module_files::read(&space, module, &id)?;
+            let (info, bytes) = state.port::<dyn ModuleData>().read(&space, module, &id)?;
             let text = String::from_utf8(bytes)
                 .map_err(|_| AppError::new(format!("« {} » n’est pas un fichier texte : donnez son texte dans `text`.", info.name)))?;
             (Some(info.name), text)
@@ -480,8 +483,9 @@ pub fn purge_raw(folder: &Path, days: u32, today: chrono::NaiveDate) -> AppResul
 
 /// Le modèle des vecteurs : celui d’Alfred, service en ligne compris si l’utilisateur l’a permis à la mémoire ; sinon
 /// seulement un modèle déjà installé sur cet ordinateur. Aucun téléchargement.
-fn embedder(state: &AppState, settings: &Settings) -> Option<Arc<dyn crate::module_semantic::Embedder>> {
-    let found = if settings.online { crate::module_semantic::embedder(state) } else { crate::module_semantic::local_embedder(state) };
+fn embedder(state: &AppState, settings: &Settings) -> Option<Arc<dyn Embedder>> {
+    let embeddings = state.port::<dyn Embeddings>();
+    let found = if settings.online { embeddings.embedder(state) } else { embeddings.local(state) };
     match found {
         Ok(found) => found,
         Err(error) => {
@@ -521,7 +525,7 @@ fn tick(state: &AppState, catch_up: bool) {
     if (catch_up && settings.any_active()) || forced {
         set_status(|status| status.consolidating = true);
         state.emit(CHANGED, Value::Null);
-        let writer = crate::ai_providers::memory_writer(state).ok().flatten().map(consolidate::RemoteWriter);
+        let writer = state.port::<dyn Engines>().memory_writer(state).ok().flatten().map(|remote| consolidate::RemoteWriter(state.port::<dyn Inference>(), remote));
         let today = Local::now().date_naive();
         // Une consolidation demandée pendant le travail le fait reprendre au calme, sans rien perdre.
         let result = consolidate::run(&folder, &settings, writer.as_ref().map(|writer| writer as &dyn consolidate::Writer), today, &|| false);
@@ -600,7 +604,7 @@ pub fn start(state: Arc<AppState>) {
 /// Les sources réglables : les modules de l’espace, puis l’agent.
 fn sources(state: &AppState, settings: &Settings) -> Vec<Value> {
     let mut list = Vec::new();
-    let secret = crate::ai_secret::secret_modules(state);
+    let secret = state.port::<dyn Secrecy>().secret_modules(state);
     if let Some(space) = state.try_space() {
         for id in space.module_ids() {
             let name = space.module(&id).map(|manifest| manifest.name).ok().filter(|name| !name.is_empty()).unwrap_or_else(|| id.clone());
@@ -610,7 +614,7 @@ fn sources(state: &AppState, settings: &Settings) -> Vec<Value> {
     }
     list.push(json!({ "id": AGENT_SOURCE, "name": "Notes de l’agent", "mode": settings.mode(AGENT_SOURCE), "noted": settings.noted(AGENT_SOURCE), "active": settings.active(AGENT_SOURCE) }));
     // Chaque agent est une source réglable (AP-9) : ses notes sont signées `agent:<id>`.
-    for (id, name) in crate::agent_roster::memory_sources(state) {
+    for (id, name) in state.port::<dyn Roster>().memory_sources(state) {
         list.push(json!({ "id": id, "name": format!("Notes de l’agent {name}"), "mode": settings.mode(&id), "noted": settings.noted(&id), "active": settings.active(&id), "agent": true }));
     }
     list
@@ -681,7 +685,7 @@ pub fn note(state: &AppState, module: &str, source: &str, args: &Value) -> AppRe
     let (settings, folder) = folder_of(state)?;
     match record(state, &entry)? {
         Some(path) => Ok(json!({ "saved": true, "path": files::relative(&folder, &path) })),
-        None if crate::ai_secret::module_secret(state, module) => {
+        None if state.port::<dyn Secrecy>().module_secret(state, module) => {
             Ok(json!({ "saved": false, "reason": crate::i18n::tr("Les données de ce module sont secrètes : elles ne vont pas dans la mémoire.") }))
         }
         None => Ok(not_saved(&settings)),
@@ -748,7 +752,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         return None;
     }
     let (worker, command, args) = (state.clone(), command.to_string(), args.clone());
-    Some(crate::vault::blocking(move || run(&worker, &command, &args)).await)
+    Some(crate::accounts::api::blocking(move || run(&worker, &command, &args)).await)
 }
 
 fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
@@ -772,8 +776,8 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
             overview(state)
         })(),
         "memory.facts" | "memory.facts.forget" | "memory.facts.restore" => facts::command(state, command, args),
-        "memory.model" => crate::ai_providers::memory_model(state),
-        "memory.setModel" => crate::ai_providers::set_memory_model(state, args),
+        "memory.model" => state.port::<dyn Engines>().memory_model(state),
+        "memory.setModel" => state.port::<dyn Engines>().set_memory_model(state, args),
         "memory.consolidate" => {
             background().consolidate.store(true, Ordering::SeqCst);
             kick();
@@ -955,7 +959,7 @@ mod tests {
         invoke("ai.setProvider", json!({ "capability": "embeddings", "mode": "remote", "remote": service("vecteurs") })).await;
         let at_work = |state: &Arc<AppState>| {
             let state = state.clone();
-            crate::vault::blocking(move || {
+            crate::accounts::api::blocking(move || {
                 let settings = settings::load(&state)?;
                 let writer = crate::ai_providers::memory_writer(&state)?.map(|remote| remote.model);
                 Ok((writer, embedder(&state, &settings).map(|embedder| embedder.model().to_string())))

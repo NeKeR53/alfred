@@ -5,10 +5,7 @@ use super::*;
 /// État lisible : `active`, `paused`, `invalid`.
 pub(super) fn status_of(state: &AppState, space: &Space, automation: &Automation) -> (&'static str, Option<String>) {
     let stopped = launch::stop_reason(automation).map(str::to_string);
-    let problem = stopped.or_else(|| check(space, automation).err().map(|error| error.message)).or_else(|| {
-        let db = lock_db(state).ok()?;
-        page_problem(&db, space, automation)
-    });
+    let problem = stopped.or_else(|| check(space, automation).err().map(|error| error.message)).or_else(|| page_problem(state, space, automation));
     let status = if automation.done_at.is_some() {
         "done"
     } else if problem.is_some() {
@@ -23,8 +20,8 @@ pub(super) fn status_of(state: &AppState, space: &Space, automation: &Automation
 
 pub(super) fn script_file(space: &Space, automation: &Automation) -> Option<String> {
     let Action::Script { function, .. } = &automation.action else { return None };
-    if crate::agent_scripts::parse(function).is_some() {
-        return crate::agent_scripts::file(space, function).ok().map(|file| file.to_string_lossy().to_string());
+    if crate::agents::api::parse(function).is_some() {
+        return crate::agents::api::scripts::file(space, function).ok().map(|file| file.to_string_lossy().to_string());
     }
     let (module, name) = function.split_once('/')?;
     Some(space.function_file(module, name).to_string_lossy().to_string())
@@ -97,6 +94,7 @@ pub(super) fn done_status<'a>(key: &str, automation: &'a Automation) -> Option<&
 
 /// Fonctions que peut viser une automatisation, par module, avec les comptes des clients qu’elles utilisent.
 pub(super) async fn catalog(state: &Arc<AppState>, space: &Space) -> Vec<Value> {
+    let services = state.port::<dyn crate::accounts::api::Services>();
     let mut items = Vec::new();
     for module in space.module_ids() {
         let Ok(manifest) = space.module(&module) else { continue };
@@ -116,10 +114,7 @@ pub(super) async fn catalog(state: &Arc<AppState>, space: &Space) -> Vec<Value> 
                     accounts: Default::default(),
                     examples: false,
                 };
-                let args = json!({ "subject": subject, "client": need });
-                let Some(Ok(Value::Array(found))) =
-                    Box::pin(crate::clients::handle(state, "frame.clients.instances", &args)).await
-                else {
+                let Ok(Value::Array(found)) = services.accounts_for(state, &subject, &need) else {
                     continue;
                 };
                 for instance in found {
@@ -137,7 +132,7 @@ pub(super) async fn catalog(state: &Arc<AppState>, space: &Space) -> Vec<Value> 
             }));
         }
     }
-    items.extend(crate::agent_scripts::catalog(state, space));
+    items.extend(state.port::<dyn crate::agents::api::Runs>().script_catalog(state, space));
     items
 }
 
@@ -209,7 +204,7 @@ pub(super) fn from_args(args: &Value, previous: Option<&Automation>, created_by:
         Some(Value::Null) => None,
         Some(_) => opt_arg::<String>(args, "owner")?
             .map(|owner| owner.trim().to_string())
-            .filter(|owner| !owner.is_empty() && owner != crate::agent_roster::ALFRED),
+            .filter(|owner| !owner.is_empty() && owner != crate::agents::api::ALFRED),
     };
     let supervision: Supervision = match args.get("supervision") {
         None | Some(Value::Null) => previous.map(|previous| previous.supervision.clone()).unwrap_or_default(),
@@ -299,7 +294,7 @@ pub(super) fn save(state: &AppState, args: &Value) -> AppResult<Value> {
     launch::refuse_forms(&automation, previous.as_ref())?;
     keep_owner(args, previous.as_ref(), &mut automation, &owners);
     check(&space, &automation)?;
-    if let Some(problem) = page_problem(&db, &space, &automation) {
+    if let Some(problem) = page_problem(state, &space, &automation) {
         return Err(AppError::new(problem));
     }
     automation.validated = Some(automation.fingerprint(&space));
@@ -339,7 +334,7 @@ pub fn save_from(state: &AppState, caller: &str, args: &Value) -> AppResult<Valu
     launch::refuse_forms(&automation, previous.as_ref())?;
     keep_owner(args, previous.as_ref(), &mut automation, &owners);
     check(&space, &automation)?;
-    if let Some(problem) = page_problem(&db, &space, &automation) {
+    if let Some(problem) = page_problem(state, &space, &automation) {
         return Err(AppError::new(problem));
     }
     let print = automation.fingerprint(&space);
@@ -356,7 +351,7 @@ pub fn save_from(state: &AppState, caller: &str, args: &Value) -> AppResult<Valu
     let (status, problem) = if unchanged { ("unchanged", None) } else { status_of(state, &space, &automation) };
     if status == "active" {
         let title = crate::i18n::fr(format!("Automatisation « {} » active, à votre demande", automation.name));
-        crate::functions::journal(state, "agent", &format!("automation:{}", automation.id), true, None, &title, None);
+        log_line(state, "agent", &format!("automation:{}", automation.id), true, None, &title, None);
         state.emit(
             "agent:notice",
             json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("Elle se change ou se met en pause dans la page Activité.") }),
@@ -392,7 +387,7 @@ pub fn save_from(state: &AppState, caller: &str, args: &Value) -> AppResult<Valu
 /// Création ou modification par un agent, pour les tests.
 #[cfg(test)]
 pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
-    save_from(state, crate::agent_roster::ALFRED, args)
+    save_from(state, crate::agents::api::ALFRED, args)
 }
 
 /// Retrait par l’agent, quel que soit son auteur (AP-101) ; le Journal garde ce qu’elle faisait.
@@ -408,7 +403,7 @@ pub fn agent_remove(state: &AppState, args: &Value) -> AppResult<Value> {
     state.listening.changed();
     let title = crate::i18n::fr(format!("Automatisation « {} » supprimée par un agent", automation.name));
     let before = json!({ "action": automation.action, "trigger": automation.trigger });
-    crate::functions::journal(state, "agent", &format!("automation:{id}"), true, None, &title, Some(&json!({ "before": before })));
+    log_line(state, "agent", &format!("automation:{id}"), true, None, &title, Some(&json!({ "before": before })));
     state.emit("automations:changed", Value::Null);
     Ok(json!({ "removed": id }))
 }
@@ -417,8 +412,8 @@ pub fn agent_remove(state: &AppState, args: &Value) -> AppResult<Value> {
 /// voit toutes, comme une commande sans conversation d’agent.
 pub fn agent_list_of(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     let listed = agent_list(state)?;
-    let caller = crate::agent_roster::agent_of(state, conversation);
-    if opt_arg::<bool>(args, "all")?.unwrap_or(false) || caller == crate::agent_roster::BUILDER {
+    let caller = state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation);
+    if opt_arg::<bool>(args, "all")?.unwrap_or(false) || caller == crate::agents::api::BUILDER {
         return Ok(listed);
     }
     let Value::Array(all) = listed else { return Ok(listed) };
@@ -503,10 +498,10 @@ pub(super) fn stopped_notice(state: &Arc<AppState>) -> AppResult<Value> {
             crate::i18n::fr(format!("Elles lançaient un agent directement : {listed}. Rien n’est effacé. Alfred peut les convertir en scripts.")),
         )
     };
-    crate::pill::tell::tell(
+    state.port::<dyn crate::pill::api::Attention>().tell(
         state,
-        crate::pill::tell::Told {
-            agent: crate::agent_roster::ALFRED,
+        crate::pill::api::News {
+            agent: crate::agents::api::ALFRED,
             title: &crate::i18n::translate(&title),
             body: Some(&crate::i18n::translate(&body)),
             failed: true,
@@ -529,7 +524,7 @@ pub(super) async fn new_script(state: &Arc<AppState>, args: &Value) -> AppResult
         return Err(AppError::new("Un script s’écrit en Python ou en TypeScript."));
     }
     if space.module(SCRIPTS_MODULE).is_err() {
-        space.write_module(&crate::space::ModuleManifest {
+        space.write_module(&crate::space::api::ModuleManifest {
             id: SCRIPTS_MODULE.into(),
             name: "Automatisations".into(),
             ..Default::default()
@@ -543,18 +538,12 @@ pub(super) async fn new_script(state: &Arc<AppState>, args: &Value) -> AppResult
         id = format!("{base}-{n}");
         n += 1;
     }
-    let declared = crate::functions::handle(
-        state,
-        "functions.declare",
-        &json!({
+    let declared = state.port::<dyn crate::functions::api::Functions>().declare(state, json!({
             "module": SCRIPTS_MODULE,
             "id": id,
             "description": format!("Script de l’automatisation « {name} »."),
             "runtime": runtime,
-        }),
-    )
-    .await
-    .unwrap_or_else(|| Err(AppError::new("Déclaration de fonction indisponible.")))?;
+        })).await?;
     let file = std::path::PathBuf::from(declared["file"].as_str().unwrap_or_default());
     if !file.exists() {
         let template = if runtime == "python" {
@@ -658,7 +647,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                         db.execute("DELETE FROM automations WHERE space = ?1 AND id = ?2", params![key, id])?;
                         timed::forget(&db, &key, &id)
                     })?;
-                    crate::pill::closing::automation_gone(&state, &id);
+                    state.port::<dyn crate::pill::api::Attention>().withdraw(&state, crate::pill::api::Gone::Automation(&id));
                     state.listening.changed();
                     state.emit("automations:changed", Value::Null);
                     Ok(Value::Null)

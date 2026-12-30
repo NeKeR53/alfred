@@ -21,6 +21,11 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+use crate::functions::api::Embeddings;
+use crate::voice::api::Dictation;
+use crate::accounts::api::blocking as blocking_vault;
+use crate::documents::api::Models as Documents;
+use crate::meetings::api::Models as Meetings;
 use crate::ai_providers::Capability;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::state::AppState;
@@ -106,7 +111,7 @@ fn levels(state: &AppState, capability: Capability, status: &Value, available: b
 }
 
 async fn voice(state: &Arc<AppState>, command: &str, args: Value) -> AppResult<Value> {
-    crate::voice::handle(state, command, &args).await.unwrap_or_else(|| Err(AppError::new(format!("Commande {command} inconnue."))))
+    state.port::<dyn Dictation>().command(state, command, &args).await.unwrap_or_else(|| Err(AppError::new(format!("Commande {command} inconnue."))))
 }
 
 /// La dictée : les niveaux téléchargés par Alfred, et le fichier indiqué à la main s’il y en a un.
@@ -128,27 +133,27 @@ async fn transcription(state: &Arc<AppState>) -> AppResult<Value> {
 /// La voix d’Alfred : sa voix (Qwen3-TTS, téléchargée), la voix du système, ou Kokoro (fichiers indiqués).
 async fn speech(state: &Arc<AppState>) -> AppResult<Value> {
     let status = voice(state, "voice.status", Value::Null).await?;
-    let config = crate::voice::load_config(state)?;
-    let kokoro = config.kokoro_model.is_some() && config.kokoro_voices.is_some() && config.kokoro_python.is_some();
+    let setup = state.port::<dyn Dictation>().speech_setup(state)?;
+    let kokoro = setup.kokoro_model.is_some() && setup.kokoro_voices.is_some() && setup.kokoro_python.is_some();
     let download = &status["qwenDownload"];
     // Sans la carte graphique qu’il lui faut, la voix d’Alfred parle trop tard : la voix du système est conseillée.
-    let fits = crate::voice::fits_alfred_voice();
+    let fits = setup.fits;
     Ok(json!({
         "capability": Capability::Speech.id(),
         "available": true,
         "options": [
-            { "id": "qwen", "label": crate::i18n::fr("Voix d’Alfred (Qwen3-TTS)"), "bytes": crate::voice::speech_model::BYTES, "installed": status["qwenInstalled"], "recommended": fits, "summary": crate::i18n::fr("Un majordome à la voix grave, calculée sur cet ordinateur.") },
+            { "id": "qwen", "label": crate::i18n::fr("Voix d’Alfred (Qwen3-TTS)"), "bytes": setup.bytes, "installed": status["qwenInstalled"], "recommended": fits, "summary": crate::i18n::fr("Un majordome à la voix grave, calculée sur cet ordinateur.") },
             { "id": "system", "label": crate::i18n::fr("Voix du système"), "bytes": 0, "installed": true, "recommended": !fits, "summary": crate::i18n::fr("Les voix fournies avec l’ordinateur.") },
             { "id": "kokoro", "label": "Kokoro", "bytes": 0, "installed": kokoro, "recommended": false, "summary": crate::i18n::fr("kokoro-onnx, avec ses fichiers indiqués à la main.") },
         ],
-        "current": crate::voice::backend_in_use(state, &config),
+        "current": setup.backend,
         "wanted": Value::Null,
         "downloading": download.get("total").map(|_| json!({ "model": "qwen", "received": download["received"], "total": download["total"] })),
         "error": download.get("error").map(|message| json!({ "model": "qwen", "message": message })),
         "damaged": Value::Null,
         "serving": Value::Null,
         "removable": false,
-        "kokoro": { "python": config.kokoro_python, "model": config.kokoro_model, "voices": config.kokoro_voices },
+        "kokoro": { "python": setup.kokoro_python, "model": setup.kokoro_model, "voices": setup.kokoro_voices },
     }))
 }
 
@@ -159,12 +164,12 @@ async fn one(state: &Arc<AppState>, capability: Capability) -> AppResult<Option<
         async move { tokio::task::spawn_blocking(move || work(&state)).await.map_err(|_| AppError::new("L’état du modèle n’a pas pu être lu.")) }
     };
     Ok(Some(match capability {
-        Capability::Embeddings => single(capability, &blocking(crate::module_semantic::model_status).await?, crate::i18n::fr("EmbeddingGemma (multilingue)")),
-        Capability::Ocr => single(capability, &blocking(crate::ocr::model_status).await?, crate::i18n::fr("PP-OCR (50 langues)")),
+        Capability::Embeddings => single(capability, &blocking(|state| state.port::<dyn Embeddings>().status(state)).await?, crate::i18n::fr("EmbeddingGemma (multilingue)")),
+        Capability::Ocr => single(capability, &blocking(|state| state.port::<dyn Documents>().ocr_status(state)).await?, crate::i18n::fr("PP-OCR (50 langues)")),
         Capability::Decisions => single(capability, &blocking(crate::decisions::model_status).await?, crate::i18n::fr("Laya multilingue")),
-        Capability::Diarization => single(capability, &blocking(crate::meetings::diarize::model_status).await?, crate::i18n::fr("Nemotron (séparation des voix)")),
+        Capability::Diarization => single(capability, &blocking(|state| state.port::<dyn Meetings>().diarization_status(state)).await?, crate::i18n::fr("Nemotron (séparation des voix)")),
         Capability::Vision => {
-            let status = crate::vision::handle(state, "vision.model", &Value::Null).await.unwrap_or(Ok(Value::Null))?;
+            let status = state.port::<dyn Documents>().vision_command(state, "vision.model", &Value::Null).await.unwrap_or(Ok(Value::Null))?;
             let available = status["available"].as_bool().unwrap_or(false);
             let state_ref: &AppState = state;
             levels(state_ref, capability, &status, available)
@@ -206,7 +211,7 @@ async fn use_model(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     match capability {
         Capability::Speech => {
             known(&shape, &model)?;
-            let mut config = serde_json::to_value(crate::voice::load_config(state)?)?;
+            let mut config = state.port::<dyn Dictation>().settings(state)?;
             config["ttsBackend"] = json!(model);
             voice(state, "voice.settings.set", json!({ "config": config })).await?;
         }
@@ -222,7 +227,7 @@ async fn use_model(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         Capability::Transcription | Capability::Vision => {
             if known(&shape, &model)? {
                 if capability == Capability::Vision {
-                    crate::vision::handle(state, "vision.use", &json!({ "level": model })).await.unwrap_or(Ok(Value::Null))?;
+                    state.port::<dyn Documents>().vision_command(state, "vision.use", &json!({ "level": model })).await.unwrap_or(Ok(Value::Null))?;
                 } else {
                     voice(state, "voice.whisper.use", json!({ "level": model })).await?;
                 }
@@ -246,19 +251,19 @@ async fn download(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let model: String = arg(args, "model")?;
     let level = json!({ "level": model });
     let started = match capability {
-        Capability::Embeddings => crate::module_semantic::handle(state, "semantic.download", &Value::Null).await,
-        Capability::Ocr => crate::ocr::handle(state, "ocr.download", &Value::Null).await,
+        Capability::Embeddings => state.port::<dyn Embeddings>().download(state).await,
+        Capability::Ocr => Some(state.port::<dyn Documents>().download_ocr(state)),
         Capability::Decisions => crate::decisions::handle(state, "decisions.download", &Value::Null).await,
-        Capability::Diarization => crate::meetings::diarize::handle(state, "meetings.diarization.download", &Value::Null).await,
+        Capability::Diarization => Some(Ok(state.port::<dyn Meetings>().download_diarization(state))),
         Capability::Vision => {
             write_wanted(state, capability, Some(&model))?;
-            crate::vision::handle(state, "vision.download", &level).await
+            state.port::<dyn Documents>().vision_command(state, "vision.download", &level).await
         }
         Capability::Transcription => {
             write_wanted(state, capability, Some(&model))?;
-            crate::voice::handle(state, "voice.whisper.download", &level).await
+            state.port::<dyn Dictation>().command(state, "voice.whisper.download", &level).await
         }
-        Capability::Speech => crate::voice::handle(state, "voice.qwen.install", &Value::Null).await,
+        Capability::Speech => state.port::<dyn Dictation>().command(state, "voice.qwen.install", &Value::Null).await,
         Capability::Llm => None,
     };
     started.unwrap_or_else(|| Err(AppError::new("Pas de modèle local à télécharger pour cette fonctionnalité.")))?;
@@ -304,10 +309,10 @@ async fn remove(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let removed = match capability {
         Capability::Embeddings => {
             let (state, model) = (state.clone(), arg::<String>(args, "model")?);
-            Some(crate::vault::blocking(move || crate::module_semantic::remove_former(&state, &model).map(|()| Value::Null)).await)
+            Some(blocking_vault(move || state.port::<dyn Embeddings>().remove_former(&state, &model).map(|()| Value::Null)).await)
         }
-        Capability::Vision => crate::vision::handle(state, "vision.remove", &level).await,
-        Capability::Transcription => crate::voice::handle(state, "voice.whisper.remove", &level).await,
+        Capability::Vision => state.port::<dyn Documents>().vision_command(state, "vision.remove", &level).await,
+        Capability::Transcription => state.port::<dyn Dictation>().command(state, "voice.whisper.remove", &level).await,
         _ => None,
     };
     removed.unwrap_or_else(|| Err(AppError::new("Ce modèle ne se supprime pas d’ici.")))?;

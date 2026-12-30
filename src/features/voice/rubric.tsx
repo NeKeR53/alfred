@@ -10,7 +10,7 @@ import { errorMessage } from "../../lib/errors";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import type { RubricView } from "../../shell/types";
-import { getVoiceSettings, onAlfredVoice, saveVoiceSettings, type VoiceConfig } from "./api";
+import { getVoiceSettings, onAlfredVoice, saveVoiceSettings, type VoiceConfig } from "./core";
 import { useVoice } from "./store";
 
 export function useVoiceRubric() {

@@ -9,19 +9,15 @@ import type { ReactNode } from "react";
 import type { Hue, Job } from "socle-ui";
 import type { AlfredMessages } from "../../i18n";
 import { cronHours } from "../../lib/cronTime";
-import { invoke } from "../../lib/native";
 import type { ResolvedSection } from "../../lib/types";
-import { openThread } from "../agent/threadActions";
-import { openConversation } from "../automations/agentRuns";
-import { type Automation, stopRun } from "../automations/model";
-import { resumeWithAgent } from "../automations/supervision";
-import { finishedLine } from "../automations/timed";
-import { actOnJob } from "../jobs/store";
-import { moduleTile } from "../modules/moduleTile";
-import { AgentLogoIcon } from "../roster/agentLogo";
-import { ALFRED_AGENT, type RosterAgent } from "../roster/store";
-import { openModuleSettings } from "../settings/open";
+import { openThread } from "../agent/api";
+import { type Automation, finishedLine, openConversation, resumeWithAgent, stopRun } from "../automations/api";
+import { actOnJob } from "../jobs/api";
+import { moduleTile } from "../modules/api";
+import { AgentLogoIcon, ALFRED_AGENT, type RosterAgent } from "../roster/api";
+import { openModuleSettings } from "../settings/api";
 import { attempt, runAutomation, setAutomationEnabled } from "./actions";
+import { core } from "./core";
 import type { Tracked } from "./track";
 
 /** Au-delà, un rythme ne se dessine plus sur la journée : il se dit (« toutes les 15 minutes »). */
@@ -157,7 +153,7 @@ function jobOf(item: Tracked, context: JobContext): Job {
     return {
       ...base,
       when: item.rhythm,
-      onRun: () => attempt(() => invoke("teamSync.run", { module }), t.activity.actions.syncFailed),
+      onRun: () => attempt(() => core.teamSyncRun({ module }), t.activity.actions.syncFailed),
     };
   }
   const { script } = item;

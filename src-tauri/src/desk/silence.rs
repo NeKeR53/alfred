@@ -11,6 +11,8 @@ use serde_json::{json, Value};
 use super::{Desk, Done};
 use crate::error::AppResult;
 use crate::i18n::tr;
+use crate::pill::api::Activity;
+use crate::voice::api::Silencing;
 use crate::state::AppState;
 
 const SETTING: &str = "desk.silenceUntil";
@@ -45,9 +47,9 @@ pub(super) fn start(state: &Arc<AppState>, seconds: u64) -> AppResult<Done> {
     let before = until().filter(|before| *before > now);
     let until = now.saturating_add((seconds.clamp(1, 7 * 86_400) * 1000) as i64);
     keep(state, until)?;
-    crate::voice::reply::hush_now();
-    crate::pill::launch::watch(state);
-    crate::pill::refresh_icon();
+    state.port::<dyn Silencing>().hush_now();
+    state.port::<dyn Activity>().schedules_changed(state);
+    state.port::<dyn Activity>().sound_changed();
     let at = Local.timestamp_millis_opt(until).earliest().unwrap_or_else(Local::now);
     let hour = super::clock::hour_of(at);
     let undo = before.map_or(Desk::SilenceEnd, |before| Desk::Silence(((before - now) as u64).div_ceil(1000)));
@@ -58,7 +60,7 @@ pub(super) fn end(state: &Arc<AppState>) -> AppResult<Done> {
     let now = chrono::Utc::now().timestamp_millis();
     let before = until().filter(|before| *before > now);
     keep(state, 0)?;
-    crate::pill::refresh_icon();
+    state.port::<dyn Activity>().sound_changed();
     let done = Done::shown(tr("Fin du silence"));
     Ok(match before {
         Some(before) => done.undone_by(Desk::Silence(((before - now) as u64).div_ceil(1000))),
@@ -73,6 +75,6 @@ pub(super) fn end_due(state: &Arc<AppState>, now: i64) {
             log::warn!("Fin du silence non gardée : {}", error.message);
             UNTIL.store(0, Ordering::SeqCst);
         }
-        crate::pill::refresh_icon();
+        state.port::<dyn Activity>().sound_changed();
     }
 }
