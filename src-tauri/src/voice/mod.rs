@@ -8,7 +8,9 @@
 pub mod api;
 pub mod provide;
 
-pub(crate) mod audio;
+pub(crate) use api::{audio, vad, PILL_OWNER};
+pub use api::{missing_model_message, DictationChoice};
+
 pub(crate) mod capture;
 mod config;
 pub(crate) mod dictation;
@@ -29,7 +31,6 @@ mod speech_worker;
 pub(crate) mod stt;
 mod stt_worker;
 pub(crate) mod tts;
-pub(crate) mod vad;
 pub(crate) mod output;
 pub(crate) mod files;
 pub(crate) mod dictation_models;
@@ -63,9 +64,6 @@ const MAX_SPEECH_CHARS: usize = 20_000;
 const DICTATION_BLOCKED: &str = "La dictée est bloquée (Réglages › Voix).";
 /// Propriétaire de l’écoute ouverte depuis la page Agent.
 const AGENT_OWNER: &str = "agent";
-/// Propriétaire de l’écoute ouverte par le raccourci de la pastille (AP-2).
-pub(crate) const PILL_OWNER: &str = "pill";
-
 #[derive(Default)]
 struct Voice {
     /// Moteur construit à la première utilisation, refait quand les réglages changent.
@@ -87,7 +85,7 @@ fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Conne
 }
 
 /// Les messages de `VoiceError` tels que `voice_error` les rend (majuscule, point final) : relevés dans `fr.json`
-/// pour être traduits. `error.rs` les écrit dans ses attributs, que le relevé ne lit pas.
+/// pour être traduits. `api.rs` les écrit dans ses attributs, que le relevé ne lit pas.
 #[allow(dead_code)] // lue par `scripts/rust-messages.mjs`, jamais appelée : sans elle, ces textes perdent leur traduction
 fn voice_error_texts(value: &str, program: &str) -> [String; 8] {
     [
@@ -170,23 +168,6 @@ fn effective_config(state: &AppState) -> AppResult<VoiceConfig> {
         config.qwen_reference_text = config::ALFRED_REFERENCE_TEXT.into();
     }
     Ok(config)
-}
-
-/// Le modèle de transcription local choisi dans Réglages → Modèles d’IA : le même pour la dictée, les réunions et
-/// les fichiers audio, quel que soit son moteur (Parakeet, Qwen3-ASR, Whisper ou un fichier).
-#[derive(Debug, Clone, PartialEq)]
-pub struct DictationChoice {
-    /// Identifiant du modèle téléchargé par Alfred ; `None` : un fichier indiqué à la main.
-    pub id: Option<String>,
-    /// Nom montré à l’utilisateur.
-    pub label: String,
-    /// Son fichier, s’il est sur cet ordinateur.
-    pub path: Option<std::path::PathBuf>,
-}
-
-/// Le message d’un modèle choisi mais absent : il nomme ce modèle et dit où le télécharger.
-pub fn missing_model_message(label: &str) -> String {
-    crate::i18n::fr(format!("Le modèle {label} n’est pas téléchargé : téléchargez-le dans Réglages › Modèles › Voir, entendre, chercher."))
 }
 
 /// Le modèle de transcription choisi, présent ou non. Rien de choisi : une erreur qui dit où choisir.
