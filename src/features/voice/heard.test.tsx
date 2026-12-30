@@ -31,7 +31,7 @@ import type { HeardPhrase } from "./api";
 import { placeHeard } from "./heard";
 import { useVoice } from "./store";
 
-const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
+const idle: ConversationRuntime = { status: "idle", approvals: [], queued: [] };
 
 const turn = (id: string, startedAt: number, content: string): Turn => ({
   id,

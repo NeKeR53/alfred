@@ -30,7 +30,7 @@ import { AgentQuestionCard } from "./AgentQuestionCard";
 import { agentQuestion, withoutAgentQuestion } from "./agentQuestions";
 import { FILES_KEPT_MS, latestFiles, latestFilesUntil, producedFiles, producedImages } from "./turnFiles";
 
-const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
+const idle: ConversationRuntime = { status: "idle", approvals: [], queued: [] };
 
 function turn(id: string, patch: Partial<Turn> = {}): Turn {
   return {

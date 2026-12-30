@@ -140,7 +140,7 @@ async function show() {
 function receive(patch: { tasks?: AgentTask[]; course?: TaskCourse }) {
   act(() =>
     useAgents.setState((state) => {
-      const runtime = state.runtime.c1 ?? { status: "idle" as const, approvals: [], questions: [], queued: [] };
+      const runtime = state.runtime.c1 ?? { status: "idle" as const, approvals: [], queued: [] };
       return {
         runtime: {
           ...state.runtime,

@@ -436,7 +436,6 @@ describe("file d’attente", () => {
         a: {
           status: "responding",
           approvals: [],
-          questions: [],
           queued: [
             item("q1", {
               text: "Vérifie la page",
@@ -472,7 +471,7 @@ describe("file d’attente", () => {
     ];
     useAgents.setState({
       reorderQueued,
-      runtime: { a: { status: "responding", approvals: [], questions: [], queued } },
+      runtime: { a: { status: "responding", approvals: [], queued } },
     } as never);
     render(<Footer id="a" responding />);
     await waitFor(() => expect(screen.getByRole("button", { name: "Envoyer le message 1 maintenant" })).toBeEnabled());
@@ -502,7 +501,6 @@ describe("file d’attente", () => {
         a: {
           status: "responding",
           approvals: [],
-          questions: [],
           queued: [item("q1", { text: "Premier" }), item("q2", { text: "Second" })],
         },
       },
@@ -525,7 +523,6 @@ describe("file d’attente", () => {
         a: {
           status: "responding",
           approvals: [],
-          questions: [],
           queued: [item("q1", { text: "Faire le point" })],
         },
       },
@@ -551,7 +548,6 @@ describe("file d’attente", () => {
         a: {
           status: "responding",
           approvals: [],
-          questions: [],
           queued: [
             item("q1", { text: "Corriger ceci" }),
             item("q2", { text: "Avec fichier", attachments: [{ path: "/a", name: "a" }] }),
@@ -580,7 +576,6 @@ describe("file d’attente", () => {
         a: {
           status: "responding",
           approvals: [],
-          questions: [],
           queued: [{ ...item("q1", { text: "Part" }), sending: true }, item("q2", { text: "Attend" })],
         },
       },

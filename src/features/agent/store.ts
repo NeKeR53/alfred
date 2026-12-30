@@ -47,7 +47,6 @@ import {
 } from "./harness";
 import { MINUTE_MS, nextMinute } from "./minute";
 import {
-  type AgentQuestion,
   AUTOMATION_TURN,
   aboutTurn,
   boundedActivityContent,
@@ -115,7 +114,7 @@ export interface AgentDefaults {
 }
 
 const DEFAULTS: AgentDefaults = { provider: "claude", autonomy: "ask", models: {} };
-const idleRuntime: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
+const idleRuntime: ConversationRuntime = { status: "idle", approvals: [], queued: [] };
 
 /** Tâches gardées par conversation : au-delà, les plus anciennes tâches finies sont oubliées. */
 export const MAX_KEPT_TASKS = 500;
@@ -265,7 +264,6 @@ interface AgentState {
   /** Fin de la sortie d’une commande de fond, tant que la session de la conversation est ouverte. */
   taskOutput: (id: string, taskId: string, known?: number) => Promise<TaskOutput>;
   answerApproval: (id: string, approvalId: string, optionId: string) => Promise<void>;
-  answerQuestion: (id: string, requestId: string, result: unknown, error?: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
   undoTurn: (id: string, turnId: string) => Promise<void>;
   /** Annule une suite de tours enchaînés : leurs commits sont défaits du plus récent au plus ancien. */
@@ -648,7 +646,7 @@ function rememberedSelected(): string | null {
 
 let backgroundStarted = false;
 
-/** Rouages internes du magasin, pour les questions des outils d’Alfred et les tests. */
+/** Rouages internes du magasin. */
 interface Engine {
   flushStream: () => void;
   tidyThreads: () => Promise<void>;
@@ -1100,7 +1098,6 @@ export const useAgents = create<AgentState>((set, get) => {
       ...runtime,
       status: "idle",
       approvals: [],
-      questions: [],
     }));
     // Photo de fin du tour, sans commit : avec celle du début, elle dit ce que l’agent a changé et permet de
     // l’annuler. Le dépôt git de l’espace reste à l’utilisateur. Après un arrêt, elle attend que l’agent n’écrive plus.
@@ -1320,10 +1317,7 @@ export const useAgents = create<AgentState>((set, get) => {
             // ni un message en train d’être glissé dans la réponse.
             endHeld: heldEnds.get(latest.id) === turn.id,
             waitingForUser: Boolean(
-              runtime?.approvals.length ||
-                runtime?.questions.length ||
-                runtime?.status === "connecting" ||
-                steering.has(latest.id),
+              runtime?.approvals.length || runtime?.status === "connecting" || steering.has(latest.id),
             ),
             // Un tour qui a reçu un accusé, un élément, une carte ou une réponse a démarré : il garde tout son temps.
             launching:
@@ -1331,7 +1325,6 @@ export const useAgents = create<AgentState>((set, get) => {
               turn.delivery === "sending" &&
               !turn.items.length &&
               !runtime?.approvals.length &&
-              !runtime?.questions.length &&
               runtime?.status !== "responding",
           },
         ];
@@ -1953,7 +1946,6 @@ export const useAgents = create<AgentState>((set, get) => {
       !live?.steer ||
       state?.status !== "responding" ||
       state.approvals.length ||
-      state.questions.length ||
       steering.has(id) ||
       resuming.has(id) ||
       interrupts.has(id)
@@ -2521,7 +2513,6 @@ export const useAgents = create<AgentState>((set, get) => {
         conversation &&
         runtime.status === "idle" &&
         !runtime.approvals.length &&
-        !runtime.questions.length &&
         !runtime.queued.length &&
         !hasRunningWork(runtime) &&
         conversation.turns.at(-1)?.status !== "running" &&
@@ -2539,9 +2530,7 @@ export const useAgents = create<AgentState>((set, get) => {
       const state = runtime[id];
       return (
         state !== undefined &&
-        (state.status !== "idle" ||
-          state.approvals.length + state.questions.length + state.queued.length > 0 ||
-          hasRunningWork(state))
+        (state.status !== "idle" || state.approvals.length + state.queued.length > 0 || hasRunningWork(state))
       );
     };
     return (
@@ -3162,15 +3151,6 @@ export const useAgents = create<AgentState>((set, get) => {
       poke(id);
     },
 
-    async answerQuestion(id, requestId, result, error) {
-      patchRuntime(id, (runtime) => ({
-        ...runtime,
-        questions: runtime.questions.filter((question) => question.requestId !== requestId),
-      }));
-      await invoke("ui.resolve", error ? { requestId, error } : { requestId, result });
-      poke(id);
-    },
-
     async remove(id) {
       void invoke("agents.watches.cancelConversation", { conversation: id }).catch(() => undefined);
       patchRuntime(id, (runtime) => ({ ...runtime, queued: [] }));
@@ -3294,65 +3274,6 @@ export function waitForTurn(id: string): Promise<Turn> {
   if (remoteWait) return remoteWait(id);
   return new Promise((resolve) => {
     turnWaiters.set(id, [...(turnWaiters.get(id) ?? []), resolve]);
-  });
-}
-
-let questionsBound = false;
-
-/** Relie les questions posées par les outils d’Alfred (emplacement d’une page) à leur conversation. */
-export function bindAgentQuestions() {
-  // Une fenêtre secondaire reçoit les questions de la fenêtre principale, seule à les poser et à prévenir.
-  if (questionsBound || isSecondaryWindow()) return;
-  questionsBound = true;
-  onNativeEvent("agent:question", (payload) => {
-    const question = payload as {
-      requestId: string;
-      conversation: string;
-      kind: AgentQuestion["kind"];
-      payload: Record<string, unknown>;
-    };
-    const { loaded, headers } = useAgents.getState();
-    const asking = loaded[question.conversation];
-    const title = asking ? currentLabel(asking, headers) : "Alfred";
-    void notifySystem(
-      messages().agent.store.awaitsAnswer(title),
-      question.kind === "placement" ? messages().agent.store.wherePlacePage : undefined,
-    );
-    useAgents.setState((state) => {
-      const runtime = state.runtime[question.conversation] ?? idleRuntime;
-      return {
-        runtime: {
-          ...state.runtime,
-          [question.conversation]: {
-            ...runtime,
-            questions: [
-              ...runtime.questions,
-              { requestId: question.requestId, kind: question.kind, payload: question.payload },
-            ],
-          },
-        },
-      };
-    });
-    const { activeId } = useAgents.getState();
-    if (activeId !== question.conversation || useShell.getState().view.kind !== "agent") {
-      engine.announce("attention", question.conversation, messages().agent.store.choosePlacement);
-    }
-  });
-  // Une question tranchée ailleurs (autre fenêtre, délai dépassé) disparaît de toutes les conversations.
-  onNativeEvent("ui:resolved", (payload) => {
-    const { requestId } = payload as { requestId: string };
-    useAgents.setState((state) => {
-      const runtime = Object.fromEntries(
-        Object.entries(state.runtime).map(([id, current]) => [
-          id,
-          current.questions.some((question) => question.requestId === requestId)
-            ? { ...current, questions: current.questions.filter((question) => question.requestId !== requestId) }
-            : current,
-        ]),
-      );
-      return { runtime };
-    });
-    for (const id of Object.keys(useAgents.getState().runtime)) engine.poke(id);
   });
 }
 

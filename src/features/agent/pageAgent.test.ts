@@ -19,7 +19,6 @@ vi.mock("../../lib/native", async (importOriginal) => ({
 }));
 vi.mock("./store", () => ({
   useAgents: { getState: () => mocks.agents },
-  bindAgentQuestions: vi.fn(),
   waitForTurn: vi.fn(async () => ({ status: "done", items: [] })),
 }));
 

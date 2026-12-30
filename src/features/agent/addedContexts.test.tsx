@@ -12,7 +12,7 @@ import { type Conversation, type ConversationRuntime, outgoingText, type UserMes
 import { render } from "./socle.test-helper";
 import { Transcript } from "./Transcript";
 
-const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
+const idle: ConversationRuntime = { status: "idle", approvals: [], queued: [] };
 
 const thread = (user: UserMessage): Conversation => ({
   id: "fil",

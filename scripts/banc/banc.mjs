@@ -103,25 +103,11 @@ async function envoyer(id, texte) {
   void useAgents.getState().send(id, { text: texte, attachments: [], contexts: [] });
 }
 
-/** Répond comme l’utilisateur (emplacement proposé, accord) et dit où en sont toutes les conversations. */
+/** Répond comme l’utilisateur (accord) et dit où en sont toutes les conversations. */
 async function suivre(id) {
   const { useAgents } = await import("/src/features/agent/store.ts");
   const etat = useAgents.getState();
   for (const [conversation, vivant] of Object.entries(etat.runtime)) {
-    for (const question of vivant.questions) {
-      const { title, icon, suggestion } = question.payload;
-      const cible =
-        suggestion?.kind && suggestion.kind !== "menu"
-          ? suggestion
-          : {
-              color: "steel",
-              ...(icon ? { icon } : {}),
-              ...suggestion,
-              kind: "menu",
-              label: suggestion?.label ?? title,
-            };
-      void etat.answerQuestion(conversation, question.requestId, { title, target: cible });
-    }
     for (const accord of vivant.approvals) {
       const choix = accord.options.find((option) => option.kind !== "deny");
       if (choix) void etat.answerApproval(conversation, accord.id, choix.id);

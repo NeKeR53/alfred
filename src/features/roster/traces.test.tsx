@@ -25,7 +25,7 @@ import { useAgents } from "../agent/store";
 import { Transcript } from "../agent/Transcript";
 import { type AgentTrace, placeTraces, useAlfredTraces } from "./traces";
 
-const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
+const idle: ConversationRuntime = { status: "idle", approvals: [], queued: [] };
 
 const turn = (id: string, startedAt: number): Turn => ({
   id,
