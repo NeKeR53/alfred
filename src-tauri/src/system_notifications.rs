@@ -24,19 +24,8 @@ pub(crate) fn show_now(identifier: &str, dev: bool, title: &str, body: &str) -> 
 }
 
 /// Coupe un texte trop long au dernier caractère entier.
-<<<<<<< HEAD
 pub(crate) fn clip(text: &str, max: usize) -> String {
-    let text = text.trim();
-    if text.chars().count() <= max {
-        return text.to_string();
-    }
-    let mut clipped: String = text.chars().take(max - 1).collect();
-    clipped.push('…');
-    clipped
-=======
-fn clip(text: &str, max: usize) -> String {
     crate::text::shorten(text.trim(), max)
->>>>>>> archi/defauts
 }
 
 #[cfg(test)]

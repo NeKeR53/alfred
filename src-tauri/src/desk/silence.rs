@@ -9,7 +9,7 @@ use chrono::{Local, TimeZone};
 use serde_json::{json, Value};
 
 use super::{Desk, Done};
-use crate::error::{AppResult};
+use crate::error::AppResult;
 use crate::i18n::tr;
 use crate::state::AppState;
 

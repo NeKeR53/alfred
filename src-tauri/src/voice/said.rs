@@ -6,7 +6,7 @@
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
-use crate::error::{AppResult};
+use crate::error::AppResult;
 use crate::state::AppState;
 
 /// Phrases gardées au plus : les plus anciennes partent.
