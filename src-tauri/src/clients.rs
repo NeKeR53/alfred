@@ -23,7 +23,7 @@ use crate::permissions::{self, Subject};
 use crate::skills::api::SkillKeys;
 use crate::studio::api::{blocked, Trials};
 use crate::space::api::write_json;
-use crate::space::types::{slug, valid_id, Space, CLIENTS_DIR};
+use crate::space::types::{client_path, clients_dir, slug, valid_id, Space};
 use crate::state::AppState;
 use crate::{oauth, vault};
 
@@ -899,13 +899,6 @@ fn valid_param(id: &str) -> bool {
 // Fichiers de l’espace
 // ---------------------------------------------------------------------------------------------------------------
 
-fn clients_dir(space: &Space) -> PathBuf {
-    space.root.join(CLIENTS_DIR)
-}
-
-pub(crate) fn client_path(space: &Space, id: &str) -> PathBuf {
-    clients_dir(space).join(format!("{id}.json"))
-}
 
 /// Lit un client ; `None` s’il n’existe pas. L’identifiant est validé avant de toucher au disque : il vient d’une
 /// page et ne doit pas pouvoir désigner un autre fichier.

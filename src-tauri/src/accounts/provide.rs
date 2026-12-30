@@ -68,7 +68,7 @@ impl Services for Clients {
     }
 
     fn exists(&self, space: &Space, id: &str) -> bool {
-        clients::client_path(space, id).is_file()
+        crate::space::types::client_path(space, id).is_file()
     }
 
     fn using_secret(&self, space: &Space, secret: &str) -> Vec<String> {

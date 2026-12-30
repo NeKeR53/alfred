@@ -309,7 +309,7 @@ fn libreoffice() -> Option<PathBuf> {
         "/usr/bin/libreoffice",
     ];
     installed.iter().map(PathBuf::from).find(|path| path.is_file()).or_else(|| {
-        crate::python::env::find_program("soffice", crate::agents::search_path(), cfg!(windows), &[])
+        crate::programs::find_program("soffice", crate::programs::search_path(), cfg!(windows), &[])
     })
 }
 

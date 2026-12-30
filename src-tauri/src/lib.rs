@@ -98,6 +98,7 @@ mod mockups;
 mod file_text;
 mod model_files;
 mod module_agent;
+mod module_documents;
 mod module_events;
 mod module_files;
 mod module_history;

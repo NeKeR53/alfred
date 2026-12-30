@@ -13,6 +13,8 @@ pub(crate) use crate::host_open::open_with_system;
 #[cfg(test)]
 use crate::host_open::runs_when_opened;
 use crate::app_db;
+#[cfg(test)]
+use crate::host_open::runs_when_opened;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::state::AppState;
 

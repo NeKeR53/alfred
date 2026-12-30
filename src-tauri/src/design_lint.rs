@@ -323,7 +323,7 @@ impl Lint<'_> {
 
         // Jamais de cartes (`coquille.json`, « interdits ») : `Card`, `StatusTiles`, une `PageSection` encadrée.
         if from_socle {
-            if let Some(item) = crate::coquille::forbidden_component(&name) {
+            if let Some(item) = crate::space::api::coquille::forbidden_component(&name) {
                 self.report(
                     start,
                     format!(
@@ -332,7 +332,7 @@ impl Lint<'_> {
                     ),
                 );
             }
-            for item in crate::coquille::get().interdits.options.iter().filter(|item| item.composant == name) {
+            for item in crate::space::api::coquille::get().interdits.options.iter().filter(|item| item.composant == name) {
                 if let Some(found) = attribute(opening, &item.option) {
                     self.report(
                         found.span.start,

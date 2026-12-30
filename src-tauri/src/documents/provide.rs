@@ -25,6 +25,22 @@ impl Reading for Reader {
     fn local_ocr<'a>(&self, state: &'a AppState) -> Option<Box<dyn Ocr + 'a>> {
         crate::ocr::reader(state).map(|local| Box::new(local) as Box<dyn Ocr>)
     }
+
+    fn read_for_module(&self, state: &AppState, module: &str, file: &Source<'_>, ocr_only: bool) -> AppResult<Value> {
+        super::read_for_module(state, module, file, ocr_only)
+    }
+
+    fn describe_for_module(&self, state: &AppState, module: &str, file: &Source<'_>) -> AppResult<Value> {
+        crate::vision::describe_for_module(state, module, file.bytes, file.sha256)
+    }
+
+    fn ask_for_module(&self, state: &AppState, module: &str, image: &[u8], question: &str) -> AppResult<Value> {
+        crate::vision::ask_for_module(state, module, image, question)
+    }
+
+    fn vision_for_module(&self, state: &AppState, module: &str) -> AppResult<Value> {
+        crate::vision::status_for_module(state, module)
+    }
 }
 
 struct Writer;
@@ -36,6 +52,10 @@ impl Writing for Writer {
 
     fn docx(&self, title: Option<&str>, blocks: &[Block]) -> AppResult<Vec<u8>> {
         crate::office::render_docx(title, blocks)
+    }
+
+    fn from_command(&self, command: &str, args: &Value) -> AppResult<(String, &'static str, Vec<u8>)> {
+        super::render_command(command, args)
     }
 }
 

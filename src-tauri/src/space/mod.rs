@@ -19,7 +19,6 @@ mod tests;
 pub mod types;
 
 pub use api::*;
-pub use snapshot::*;
 pub use store::*;
 pub use types::*;
 use types::check_id;

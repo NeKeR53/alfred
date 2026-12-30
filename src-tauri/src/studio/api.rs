@@ -49,7 +49,7 @@ pub fn blocked(client: &str) -> AppError {
     ))
 }
 
-/// Le droit de créer des modules, et ce qu’il faut savoir pour écrire une page.
+/// Le droit de créer des modules.
 pub trait Creation: Send + Sync {
     /// Refuse si la personne n’a pas le droit de créer.
     fn require<'a>(&'a self, state: &'a Arc<AppState>) -> BoxFuture<'a, AppResult<()>>;
@@ -57,10 +57,6 @@ pub trait Creation: Send + Sync {
     fn blocked_notice(&self, state: &AppState) -> Option<String>;
     /// Une commande des marketplaces est passée : le droit suit, en arrière-plan.
     fn marketplaces_changed(&self, state: &Arc<AppState>, command: &str, args: &Value);
-    /// Fiches des composants nommés dans la demande, si elle ne contient que des noms de composants.
-    fn component_cards(&self, query: &str) -> Option<String>;
-    /// Fiches à écrire dans l’espace : le nom du fichier et son texte.
-    fn component_files(&self) -> Vec<(String, String)>;
 }
 
 /// Essayer les fonctions d’un module : données d’exemple et tests.

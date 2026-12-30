@@ -12,6 +12,7 @@
     "jobs",
     "module_agent",
     "module_cli",
+    "module_documents",
     "module_events",
     "module_files",
     "module_history",

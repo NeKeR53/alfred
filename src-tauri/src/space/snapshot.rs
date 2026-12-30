@@ -4,7 +4,7 @@ use crate::agents::api::PageCheck;
 use crate::space::api::plugs::{CODE, ENGINES, PROGRAMS, RUNS, SERVICES};
 use super::*;
 use crate::studio::api::Diagnostic;
-pub use crate::space::api::{code_fingerprint, code_fingerprint_without};
+use crate::space::api::code_fingerprint;
 
 /// Empreinte du code d’un module : chemin, taille et date de chaque fichier, dossiers cachés exceptés. Un fichier
 /// écrit, ajouté ou retiré la change ; les données (base, fichiers déposés) sont rangées ailleurs et n’y entrent pas.

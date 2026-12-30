@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::error::{arg, AppResult};
-use crate::space::ModuleManifest;
+use crate::space::api::ModuleManifest;
 use crate::state::AppState;
 
 /// Au plus tant de fichiers lus, et tant d’octets par fichier : un module, pas un dépôt entier.

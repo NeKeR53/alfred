@@ -17,6 +17,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::agents::api::{Delegations, Roster, BUILDER};
 use crate::error::{arg, AppResult};
 use crate::state::AppState;
 
@@ -63,12 +64,10 @@ fn with_gate<T>(state: &AppState, conversation: &str, change: impl FnOnce(&mut G
 
 /// Conversation où l’utilisateur juge la maquette : celle d’Alfred quand il a confié la page à Builder.
 fn judged_in(state: &AppState, conversation: &str) -> String {
-    use crate::agents::delegation;
-    if crate::agent_roster::agent_of(state, conversation) != crate::agent_roster::BUILDER {
+    if state.port::<dyn Roster>().agent_of(state, conversation) != BUILDER {
         return conversation.to_string();
     }
-    delegation::coordinator_of(state, conversation)
-        .filter(|coordinator| !delegation::runs_for_another(state, coordinator))
+    state.port::<dyn Delegations>().answering_coordinator(state, conversation)
         .unwrap_or_else(|| conversation.to_string())
 }
 
@@ -192,7 +191,7 @@ pub async fn handle(state: &std::sync::Arc<AppState>, command: &str, args: &Valu
         let conversation: String = arg(args, "conversation")?;
         let text: String = arg(args, "text")?;
         // Ce qu’il demande à voir s’ouvre en grand quand l’agent le montre (AP-150).
-        crate::pill::request::spoke(state, &conversation, &text);
+        state.port::<dyn crate::pill::api::Exchanges>().said_by_user(state, &conversation, &text);
         said(state, &conversation, &text)?;
         Ok(json!(null))
     })())
