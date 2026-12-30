@@ -414,7 +414,7 @@ mod tests {
                 } else if path.extension().is_some_and(|extension| extension == "rs") {
                     let name = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
                     let source = std::fs::read_to_string(&path).unwrap();
-                    let code = source.split("#[cfg(test)]\nmod tests").next().unwrap();
+                    let code = source.split("#[cfg(test)]\nmod tests {").next().unwrap();
                     for line in code.lines().map(str::trim_start).filter(|line| !line.starts_with("//")) {
                         for call in ["reveal_main(", ".set_focus()"] {
                             let count = line.matches(call).count();

@@ -27,9 +27,9 @@ function rustFiles(dir) {
   });
 }
 
-/** Le code sans ses modules de test (`#[cfg(test)] mod …`) ni ses fichiers de test. */
+/** Le code sans ses modules de test (`#[cfg(test)] mod … {`, jusqu’à la fin du fichier) ni ses fichiers de test. */
 function withoutTests(code) {
-  const at = code.search(/#\[cfg\(test\)\]\s*(pub\s+)?mod\s/);
+  const at = code.search(/#\[cfg\(test\)\]\s*(pub\s+)?mod\s+\w+\s*\{/);
   return at === -1 ? code : code.slice(0, at);
 }
 
