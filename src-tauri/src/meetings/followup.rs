@@ -17,6 +17,7 @@ use super::{alfred, changed, clock, db, providers::MODULE, store, valid_id};
 use crate::error::{AppError, AppResult};
 use crate::memory::files::Entry;
 use crate::state::AppState;
+pub(crate) use super::api::{report_context, Proposal, Ready, Row, Said, Step, Task, View};
 
 /// Événement : la coquille fait l’appel unique (`agentRuns.ts`), le même que pour une étape `ai.oneShot`.
 pub const ANALYZE: &str = "automation:oneShot";
@@ -39,39 +40,6 @@ pub enum Status {
     Pending,
     Ready,
     Failed,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Step {
-    Proposed,
-    Accepted,
-    Done,
-    Failed,
-    Dismissed,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Proposal {
-    pub id: String,
-    /// Ce qu’Alfred ferait.
-    pub text: String,
-    pub detail: String,
-    /// Un ou deux mots, pour la phrase de la barre.
-    pub tag: String,
-    /// Instant du passage d’où cela vient, en millisecondes.
-    pub at: Option<i64>,
-    pub sure: bool,
-    /// Envoie, réserve, achète, publie ou supprime.
-    pub outward: bool,
-    pub state: Step,
-}
-
-impl Proposal {
-    /// Cochée au départ.
-    pub fn checked(&self) -> bool {
-        self.sure && !self.outward
-    }
 }
 
 /// Ce qui se garde avec la réunion.
@@ -187,44 +155,6 @@ pub(crate) fn context(state: &AppState, id: &str, proposals: &[Proposal]) -> App
 /// Les répliques montrées sous l’heure d’une proposition.
 const EXCERPT: usize = 6;
 
-/// Ce que la carte « suite » de la pastille montre : la liste à cocher, et le compte rendu.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct View {
-    pub meeting: String,
-    pub title: String,
-    pub created_at: Option<i64>,
-    pub duration_ms: i64,
-    /// Les personnes nommées, sans l’utilisateur ni Alfred.
-    pub people: Vec<String>,
-    pub summary: String,
-    pub decisions: Vec<String>,
-    pub actions: Vec<Task>,
-    pub rows: Vec<Row>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub(crate) struct Task {
-    pub owner: String,
-    pub task: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub(crate) struct Row {
-    pub id: String,
-    pub text: String,
-    pub detail: String,
-    pub time: Option<String>,
-    pub lines: Vec<Said>,
-    pub checked: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub(crate) struct Said {
-    pub by: String,
-    pub text: String,
-}
-
 /// Les noms des voix, celle de l’utilisateur écrite « Vous ».
 fn voices(meeting: &Value) -> std::collections::HashMap<i64, (String, bool)> {
     let user = crate::pill::live::user_name();
@@ -312,18 +242,6 @@ fn ids_where(state: &AppState, like: &str) -> Vec<String> {
         Ok(ids)
     });
     found.unwrap_or_default()
-}
-
-/// Le compte rendu, joint à la demande d’un mail.
-pub(crate) fn report_context(view: &View) -> Value {
-    let mut text = view.summary.clone();
-    for decision in &view.decisions {
-        text.push_str(&format!("\n- Décidé : {decision}"));
-    }
-    for action in &view.actions {
-        text.push_str(&format!("\n- À faire ({}) : {}", action.owner, action.task));
-    }
-    json!({ "title": "Compte rendu d’une réunion", "text": text })
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -421,13 +339,6 @@ pub(super) async fn run(state: Arc<AppState>, id: String) {
     if let Ok(Some(told)) = applied {
         crate::pill::followup::ready(&state, &id, told);
     }
-}
-
-/// Ce que la pastille a à dire à la fin.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Ready {
-    pub proposals: usize,
-    pub failed: bool,
 }
 
 /// Range le résultat : titre, compte rendu, propositions, mémoire. `None` : la réunion a été supprimée entre-temps.

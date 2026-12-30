@@ -16,6 +16,7 @@ use super::{alfred, changed, db, diarize, naming, replay, store, valid_id, EXPEC
 use crate::error::{AppError, AppResult};
 use crate::pill::consent::{close, plain};
 use crate::state::AppState;
+pub use super::api::{is_name_word, Guess, Match, Unknown, Why};
 
 /// Parole d’une voix avant de demander qui c’est : assez pour la réécouter, trop pour un simple « oui ».
 const ENOUGH_MS: i64 = 6_000;
@@ -27,46 +28,6 @@ const AHEAD: f32 = 0.05;
 const ANSWERS_WITHIN_MS: u64 = 3_000;
 /// La réponse commence parfois sur la fin de l’appel.
 const OVERLAP_MS: u64 = 1_000;
-
-/// Le nom proposé.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Guess {
-    pub name: String,
-    /// Sa voix gardée.
-    pub voice: Option<String>,
-    pub why: Why,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum Why {
-    /// Sa voix ressemble à la voix gardée.
-    Sounds,
-    /// Quelqu’un l’a appelée, juste avant qu’elle parle.
-    Called { by: Option<String>, at: u64 },
-    /// L’utilisateur l’a dit, et Alfred n’est pas sûr de l’avoir bien écrit.
-    Said,
-}
-
-/// Une voix sans nom.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Unknown {
-    /// Son numéro, tel que l’écran le montre (à partir de 1).
-    pub number: i64,
-    pub at: Moment,
-    pub guess: Option<Guess>,
-    /// Les noms à rapprocher de ce que dira l’utilisateur.
-    pub known: Vec<String>,
-}
-
-/// Un nom dit, rapproché des noms connus.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Match {
-    /// C’est lui, écrit comme on le connaît.
-    Known(String),
-    /// À une lettre près : à montrer avant de l’appliquer.
-    Near(String),
-    New,
-}
 
 pub fn matched(said: &str, known: &[String]) -> Match {
     let words = plain(said);
@@ -212,12 +173,6 @@ fn call_in(text: &str, known: &[String]) -> Option<String> {
         }
     }
     None
-}
-
-/// Un mot écrit comme un nom : une majuscule, puis des lettres (« Jean-Luc », « O’Neill »).
-pub fn is_name_word(word: &str) -> bool {
-    let mut letters = word.chars();
-    letters.next().is_some_and(char::is_uppercase) && word.chars().count() > 1 && letters.all(|c| c.is_alphabetic() || matches!(c, '-' | '’' | '\''))
 }
 
 /// Le nom que porte la voix de ce moment ; `None` : elle n’en a pas, ou n’est pas encore séparée.

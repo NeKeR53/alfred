@@ -14,6 +14,8 @@
 pub mod api;
 pub mod provide;
 
+pub(crate) use api::clock;
+
 pub mod alfred;
 pub mod asking;
 pub mod audio_file;
@@ -1915,15 +1917,6 @@ fn check_summary(summary: &Value) -> AppResult<()> {
         Ok(())
     } else {
         Err(AppError::new("Compte rendu mal formé : il faut `summary`, `decisions` (textes) et `actions` (`owner`, `task`, `due`)."))
-    }
-}
-
-pub(crate) fn clock(ms: i64) -> String {
-    let seconds = ms / 1000;
-    if seconds >= 3600 {
-        format!("{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60)
-    } else {
-        format!("{:02}:{:02}", seconds / 60, seconds % 60)
     }
 }
 

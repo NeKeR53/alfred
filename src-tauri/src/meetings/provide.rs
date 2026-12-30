@@ -1,6 +1,179 @@
 //! Le contrat du domaine (`api`), tenu par son propre code.
 
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::future::BoxFuture;
+use serde_json::Value;
+use tokio::sync::oneshot;
+
+use super::api::{AlfredInMeeting, Followups, KeptVoice, Match, Models, Moment, Proposal, Recent, Recording, Unknown, View, Voices};
+use super::{alfred, asking, audio_file, capture, db, diarize, followup, naming, replay, store};
+use crate::error::AppResult;
 use crate::ports::Ports;
+use crate::state::AppState;
+
+struct Listening;
+
+impl Recording for Listening {
+    fn recording(&self) -> bool {
+        alfred::recording()
+    }
+
+    fn start_conversation<'a>(&'a self, state: &'a Arc<AppState>, silence_ms: u32) -> BoxFuture<'a, AppResult<Value>> {
+        let kind = super::Kind::Conversation { silence_ms };
+        Box::pin(super::start_recording_of(state, kind, None, None, Vec::new(), capture::open))
+    }
+
+    fn stop(&self, state: &AppState) -> AppResult<Value> {
+        super::stop_recording_from_pill(state)
+    }
+
+    fn dictation(&self, on: bool) {
+        alfred::dictation(on);
+    }
+
+    fn note_ask(&self, state: &AppState, meeting: &str, start_ms: u64, agent: &str, ask: &str) -> AppResult<()> {
+        store::set_ask(&*db(state)?, meeting, start_ms, agent, ask)
+    }
+
+    fn read_sound(&self, input: &Path, scratch: &Path, rate: u32, each: &mut dyn FnMut(&[f32]) -> bool) -> Result<u64, String> {
+        audio_file::import_at(input, scratch, rate, each)
+    }
+}
+
+struct InMeeting;
+
+impl AlfredInMeeting for InMeeting {
+    fn recent<'a>(&'a self, state: &'a Arc<AppState>, window: Duration, wait: Duration) -> BoxFuture<'a, AppResult<Recent>> {
+        Box::pin(alfred::recent(state, window, wait))
+    }
+
+    fn speech_begins(&self, text: &str) -> AppResult<()> {
+        alfred::mask_begin(text)
+    }
+
+    fn speech_begins_on_headset(&self, text: &str) -> AppResult<oneshot::Receiver<()>> {
+        alfred::mask_headset(text)
+    }
+
+    fn speech_heard(&self) {
+        alfred::mask_voiced();
+    }
+
+    fn speech_ends(&self) {
+        alfred::mask_end();
+    }
+}
+
+struct Speakers;
+
+impl Voices for Speakers {
+    fn names(&self, state: &AppState) -> AppResult<Vec<String>> {
+        super::voice_names(state)
+    }
+
+    fn kept(&self, state: &AppState) -> AppResult<Vec<KeptVoice>> {
+        store::voices(&*db(state)?)
+    }
+
+    fn print(&self, state: &AppState, meeting: &str, track: usize, start_ms: u64, end_ms: u64) -> AppResult<Vec<f32>> {
+        let range = [[start_ms * 16, end_ms * 16]];
+        diarize::print(state, &super::audio_path(state, meeting), Some(track), &range)
+    }
+
+    fn unknown(&self, state: &AppState, meeting: &str, asked: &[Moment]) -> AppResult<Option<Unknown>> {
+        asking::unknown(state, meeting, asked)
+    }
+
+    fn matched(&self, said: &str, known: &[String]) -> Match {
+        asking::matched(said, known)
+    }
+
+    fn name_at(&self, state: &AppState, meeting: &str, at: Moment) -> AppResult<Option<String>> {
+        asking::name_at(state, meeting, at)
+    }
+
+    fn moment_of(&self, state: &AppState, meeting: &str, name: &str) -> AppResult<Option<Moment>> {
+        asking::moment_of(state, meeting, name)
+    }
+
+    fn is_kept(&self, state: &AppState, name: &str) -> AppResult<bool> {
+        asking::is_kept(state, name)
+    }
+
+    fn give(&self, state: &AppState, meeting: &str, at: Moment, name: &str) -> AppResult<()> {
+        asking::give(state, meeting, at, name)
+    }
+
+    fn keep(&self, state: &AppState, meeting: &str, at: Moment, name: &str) -> AppResult<()> {
+        asking::keep(state, meeting, at, name)
+    }
+
+    fn refuse(&self, state: &AppState, meeting: &str, at: Moment, voice: &str) -> AppResult<()> {
+        asking::refuse(state, meeting, at, voice)
+    }
+
+    fn undo_naming(&self, state: &AppState, meeting: &str) -> AppResult<()> {
+        naming::undo(state, meeting).map(|_| ())
+    }
+
+    fn play(&self, state: &Arc<AppState>, meeting: &str, at: Moment) -> AppResult<()> {
+        asking::play(state, meeting, at)
+    }
+
+    fn stop_playing(&self) -> bool {
+        replay::stop()
+    }
+}
+
+struct Suites;
+
+impl Followups for Suites {
+    fn card(&self, state: &AppState, meeting: &str) -> Option<View> {
+        followup::card(state, meeting)
+    }
+
+    fn take(&self, state: &AppState, meeting: &str, checked: &[String]) -> AppResult<Vec<Proposal>> {
+        followup::take(state, meeting, checked)
+    }
+
+    fn finished(&self, state: &AppState, meeting: &str, proposal: &str, done: bool) {
+        followup::finished(state, meeting, proposal, done);
+    }
+
+    fn context(&self, state: &AppState, meeting: &str, proposals: &[Proposal]) -> AppResult<Value> {
+        followup::context(state, meeting, proposals)
+    }
+}
+
+struct Computing;
+
+impl Models for Computing {
+    fn diarization_status(&self, state: &AppState) -> Value {
+        diarize::model_status(state)
+    }
+
+    fn diarization_installed(&self, state: &AppState) -> bool {
+        diarize::installed(state)
+    }
+
+    fn download_diarization(&self, state: &Arc<AppState>) -> Value {
+        diarize::download(state.clone());
+        diarize::model_status(state)
+    }
+
+    fn transcription_model(&self, state: &AppState) -> AppResult<(String, PathBuf)> {
+        super::transcription_model(state)
+    }
+}
 
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
-pub fn register(_ports: &Ports) {}
+pub fn register(ports: &Ports) {
+    ports.provide::<dyn Recording>(Arc::new(Listening));
+    ports.provide::<dyn AlfredInMeeting>(Arc::new(InMeeting));
+    ports.provide::<dyn Voices>(Arc::new(Speakers));
+    ports.provide::<dyn Followups>(Arc::new(Suites));
+    ports.provide::<dyn Models>(Arc::new(Computing));
+}

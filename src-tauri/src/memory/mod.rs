@@ -40,9 +40,7 @@ use crate::state::AppState;
 use files::Entry;
 use settings::Settings;
 
-/// Source des notes de l’agent (pas un module de l’espace).
-pub const AGENT_SOURCE: &str = "agent";
-pub use files::EXCHANGES_DIR;
+pub use api::{AGENT_SOURCE, EXCHANGES_DIR};
 /// Délai avant le premier rattrapage après le démarrage : l’ouverture d’Alfred passe d’abord.
 const FIRST_CATCH_UP: Duration = Duration::from_secs(45);
 /// Rattrapage pendant qu’Alfred reste ouvert.

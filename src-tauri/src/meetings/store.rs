@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
 use crate::voice::stt::Word;
+pub use super::api::KeptVoice as Voice;
 
 pub fn migrate(db: &Connection) -> AppResult<()> {
     db.execute_batch(
@@ -563,18 +564,6 @@ pub fn search(db: &Connection, text: &str, limit: usize) -> AppResult<Vec<Value>
 // ---------------------------------------------------------------------------------------------------------------
 // Voix nommées
 // ---------------------------------------------------------------------------------------------------------------
-
-pub struct Voice {
-    pub id: String,
-    pub name: String,
-    /// L’empreinte du dernier locuteur nommé avec ce nom : le dernier nommage fait foi, sans moyenne.
-    pub embedding: Vec<f32>,
-    /// Nombre de fois où la voix a été nommée.
-    pub samples: i64,
-    /// La réunion et le locuteur d’où vient l’empreinte (rien pour une voix d’avant).
-    pub source_meeting: Option<String>,
-    pub source_speaker: Option<i64>,
-}
 
 pub fn voices(db: &Connection) -> AppResult<Vec<Voice>> {
     let mut statement = db.prepare("SELECT id, name, embedding, samples, source_meeting, source_speaker FROM meeting_voices ORDER BY name")?;

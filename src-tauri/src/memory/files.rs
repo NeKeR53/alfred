@@ -8,9 +8,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use chrono::{DateTime, Datelike, Local, NaiveDate};
+use chrono::{Datelike, NaiveDate};
 
 use crate::error::{AppError, AppResult};
+pub use super::api::{write_atomic, Entry};
 
 /// Une écriture à la fois : deux événements du même instant n’entremêlent pas leurs lignes.
 static WRITE: Mutex<()> = Mutex::new(());
@@ -19,8 +20,6 @@ pub const JOURNAL_DIR: &str = "journal";
 pub const EVENTS_DIR: &str = "evenements";
 /// Fichiers envoyés par les modules (`memory.addFile`), gardés sans limite de durée : `fichiers/<module>/<nom>.md`.
 pub const FILES_DIR: &str = "fichiers";
-/// Anciens échanges du fil d’un agent, un fichier par archive : `echanges/<agent>/<archive>.md` (AP-122).
-pub const EXCHANGES_DIR: &str = "echanges";
 pub const PEOPLE_DIR: &str = "personnes";
 pub const PROJECTS_DIR: &str = "projets";
 pub const SYNTHESES_DIR: &str = "syntheses";
@@ -28,25 +27,6 @@ pub const ROOT_INDEX: &str = "MEMOIRE.md";
 pub const FOLDER_INDEX: &str = "_index.md";
 /// Caches jetables (manifeste, index plein texte, vecteurs, état de la consolidation).
 pub const CACHE_DIR: &str = ".index";
-
-/// Ce qu’un module, l’agent ou l’utilisateur demande de mémoriser.
-#[derive(Debug, Clone)]
-pub struct Entry {
-    /// Source : l’identifiant d’un module de l’espace, ou `agent`.
-    pub module: String,
-    /// Type d’événement (`reunion-terminee`, `note`…).
-    pub kind: String,
-    pub title: String,
-    pub at: DateTime<Local>,
-    pub people: Vec<String>,
-    pub project: Option<String>,
-    /// Corps en Markdown : résumé, lignes `- [decision] …`, `- [action] …`, `- [fait] …`.
-    pub body: String,
-    /// Texte brut (transcription, texte lu par l’OCR), purgé après la durée de conservation.
-    pub raw: Option<String>,
-    /// D’où vient le contenu : `evenement`, `note`, `agent`…
-    pub source: String,
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Front-matter
@@ -322,15 +302,6 @@ pub fn write_exchanges(folder: &Path, relative: &str, module: &str, title: &str,
     write_atomic(&inside(folder, relative)?, &format!("{fields}# {title}\n\n{}", redact(body)))
 }
 
-/// Écrit un fichier en entier, par un fichier temporaire : une coupure ne laisse jamais un fichier à moitié écrit.
-pub fn write_atomic(path: &Path, content: &str) -> AppResult<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    crate::atomic::write(path, content.as_bytes(), false)?;
-    Ok(())
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // Écriture d’une entrée
 // ---------------------------------------------------------------------------------------------------------------
@@ -603,7 +574,7 @@ pub fn markdown_files(folder: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
+    use chrono::{DateTime, Local, TimeZone};
 
     fn at(hour: u32, minute: u32) -> DateTime<Local> {
         Local.with_ymd_and_hms(2026, 12, 9, hour, minute, 0).unwrap()

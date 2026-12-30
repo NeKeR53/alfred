@@ -14,7 +14,6 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde::Serialize;
 use tokio::sync::oneshot;
 
 use super::chunker::Chunk;
@@ -22,6 +21,7 @@ use super::cutter::Cutter;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use crate::voice::vad::{Endpointer, Endpointing, VadEvent};
+pub use super::api::Recent;
 
 /// Locuteur réservé d’Alfred dans le compte rendu.
 pub const ALFRED_SPEAKER: i64 = -1;
@@ -234,19 +234,6 @@ pub fn recording() -> bool {
 
 fn no_meeting() -> AppError {
     AppError::new("Aucune réunion n’est enregistrée dans Alfred : lancez l’enregistrement de la réunion, puis réessayez.")
-}
-
-/// Les dernières secondes d’une réunion, pour l’agent.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Recent {
-    pub meeting: String,
-    pub title: String,
-    /// Une ligne par passage : `[mm:ss] Nom : texte` (`?` sans nom).
-    pub transcript: String,
-    pub passages: usize,
-    /// La transcription a rattrapé la coupe (sinon, la question n’est peut-être pas encore transcrite).
-    pub complete: bool,
 }
 
 fn clock(ms: u64) -> String {
