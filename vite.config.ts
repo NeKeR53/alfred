@@ -82,9 +82,27 @@ function performanceBuildPlugin(): Plugin {
   };
 }
 
+/**
+ * Un contrat de fonctionnalité (`features/<nom>/api.ts`) reprend des modules de poids très différents. Sans ceci,
+ * Rollup garde dans le premier chargement chaque module qu’un contrat cite, même quand rien n’en est utilisé : le
+ * formulaire d’un agent partait avec la fenêtre. Un module d’une fonctionnalité n’entre que si quelque chose s’en sert ;
+ * aucun n’est importé pour son seul effet (l’inscription à la coquille est dans `src/app/register.ts`).
+ */
+function featureTreeShakingPlugin(): Plugin {
+  return {
+    name: "alfred-feature-tree-shaking",
+    enforce: "pre",
+    async resolveId(source, importer, options) {
+      if (!source.startsWith(".")) return undefined;
+      const found = await this.resolve(source, importer, { ...options, skipSelf: true });
+      return found && /\/src\/features\/.+\.tsx?$/.test(found.id) ? { ...found, moduleSideEffects: false } : undefined;
+    },
+  };
+}
+
 export default defineConfig({
   cacheDir: `node_modules/.vite/socle-${socleSignature()}`,
-  plugins: [reactWithCompiler(), socleComponentNamesPlugin(), performanceBuildPlugin()],
+  plugins: [reactWithCompiler(), socleComponentNamesPlugin(), performanceBuildPlugin(), featureTreeShakingPlugin()],
   resolve: { alias },
   clearScreen: false,
   // Deux entrées : la fenêtre principale (et ses fenêtres de page) et les fenêtres flottantes (pastille et calque

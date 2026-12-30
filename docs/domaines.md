@@ -96,6 +96,8 @@ shell (états partagés, navigation)  ──▶  runtime, sdk, kit  ──▶  l
 
 - `api.ts` est le contrat : il ne fait que reprendre ce que les autres citent. Une page s’offre par un chargeur
   (`loadX = () => import(…)`), jamais par un ré-export : elle reste hors du premier chargement.
+- Rollup ne garde d’un contrat que ce qui sert (`featureTreeShakingPlugin`, `vite.config.ts`). Un module d’une
+  fonctionnalité n’est donc jamais importé pour son seul effet.
 - `light.ts` est le contrat de la fenêtre de la pastille, qui a son propre paquet : rien de lourd n’y entre.
 - `core.ts` est la seule prise d’une fonctionnalité sur le cœur (commandes et événements). Ouvrir l’interface dans un
   navigateur, loin du cœur, se fait là et dans `lib/native.ts`.
