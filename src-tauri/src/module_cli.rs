@@ -12,15 +12,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::accounts::api::{AccountDecl, OptionsFile};
+use crate::accounts::api::OptionsFile;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
 use crate::space::types::{ClientNeed, Space};
 use crate::space::api::ModuleManifest;
 use crate::state::AppState;
+pub use crate::space::api::CliDecl;
 
 /// Délai d’un appel sans `timeout` donné, et délai maximal.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
@@ -30,34 +31,6 @@ const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 /// Arguments au plus, et taille au plus de chacun.
 const MAX_ARGS: usize = 200;
 const MAX_ARG: usize = 32 * 1024;
-
-/// Un outil en ligne de commande déclaré par un module.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct CliDecl {
-    /// Nom du programme, cherché dans le PATH (`gws`). Par défaut, le nom de l’outil.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub command: String,
-    /// Version attendue : `>=0.4`, `^1.2`, `1.2.3` (au moins celle-ci).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub version: Option<String>,
-    /// Commande d’installation par système : `mac`, `windows`, `linux`. Alfred la montre, ne la lance jamais ; sous
-    /// Windows, l’onboarding propose à la place `scoop install` (voir `scoop_package`).
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub install: BTreeMap<String, String>,
-    /// Premiers arguments permis (`["gmail", "drive"]`). Vide : tous.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub allow: Vec<String>,
-    /// Comment l’outil reçoit un compte du module, quand l’appel en nomme un.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub account: Option<AccountDecl>,
-}
-
-impl CliDecl {
-    pub fn program(&self, name: &str) -> String {
-        if self.command.trim().is_empty() { name.to_string() } else { self.command.trim().to_string() }
-    }
-}
 
 /// Problèmes de forme d’une déclaration (`check`, `structure`).
 pub fn declaration_problems(owner: &str, name: &str, decl: &CliDecl, needs: &[ClientNeed]) -> Vec<String> {

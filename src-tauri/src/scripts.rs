@@ -16,8 +16,8 @@ use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
 use crate::process_tree;
-
-pub use crate::functions::api::{Interpreter, Runtime, TIMEOUT};
+pub use crate::functions::api::{Interpreter, TIMEOUT};
+pub use crate::space::api::Runtime;
 
 /// Taille maximale de la sortie standard.
 const MAX_STDOUT: usize = 1024 * 1024;

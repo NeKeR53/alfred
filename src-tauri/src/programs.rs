@@ -230,6 +230,21 @@ pub fn find_program(name: &str, path: &str, windows: bool, extra: &[PathBuf]) ->
         .find(|candidate| candidate.is_file())
 }
 
+/// Une commande prête à lancer : le PATH du poste, le dossier demandé, et sous Windows aucune console.
+pub(crate) fn command(program: &Path, cwd: Option<&str>) -> Command {
+    let mut command = Command::new(program);
+    command.env("PATH", search_path());
+    if let Some(cwd) = cwd {
+        command.current_dir(cwd);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    command
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

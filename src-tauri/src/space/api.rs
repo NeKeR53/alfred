@@ -6,6 +6,11 @@
 #![allow(dead_code, unused_imports)]
 
 pub mod coquille;
+mod manifest;
+mod resolved;
+
+pub use manifest::*;
+pub use resolved::*;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,16 +20,6 @@ use serde_json::Value;
 
 use crate::error::AppResult;
 use crate::space::types::{MigrationProblem, Space};
-
-// Les données de `alfred.json`, de `module.json` et de la vue calculée. Définies à côté (`manifest.rs`, `resolved.rs`,
-// `pages.rs`) : elles portent encore des types d’autres domaines et viendront ici quand leurs contrats les offriront.
-pub use super::{
-    imported_refusal, AiDefault, AiNeed, AiRecommended, Effect, EntityDecl, EventDecl, Expect, FunctionDecl,
-    FunctionExample, FunctionTest, IndexDecl, InstancesAs, Layout, ModuleManifest, ModuleSummary, PageDecl, PanelRole,
-    ParamDecl, PlaceTarget, Placement, PythonDecl, RefreshDecl, RefreshMode, Requirement, ResolvedFunction, ResolvedPage,
-    Runtime, ScheduleDecl, SectionDecl, SetupDecl, Snapshot, SpaceManifest, StateDecl, StateParam, SubscriptionDecl,
-    SyncDecl, TestTarget, Uses, WebhookDecl,
-};
 
 /// Le menu de l’utilisateur, vu des comptes.
 pub trait Menu: Send + Sync {

@@ -19,8 +19,7 @@ use crate::agents::PROVIDERS;
 use crate::error::{arg, AppError, AppResult};
 use crate::space::api::ModuleManifest;
 use crate::state::AppState;
-
-pub use crate::functions::api::ModuleAgent;
+pub use crate::space::api::ModuleAgent;
 
 /// Autorisations qu’un module peut imposer. `auto` n’en est pas.
 const IMPOSABLE: [&str; 3] = ["strict", "workspace", "ask"];
