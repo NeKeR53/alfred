@@ -654,21 +654,38 @@ fn spawn(program: &Path, args: &[&std::ffi::OsStr], dir: &Path) -> AppResult<()>
     command.spawn().map(|_| ()).map_err(|error| AppError::new(format!("« {} » n’a pas pu être lancé : {error}", program.display())))
 }
 
-/// Ouvre `path` (absolu, déjà confiné) dans l’éditeur de code du poste ; à défaut, avec le système.
-pub fn open_in_editor(path: &Path) -> AppResult<&'static str> {
+/// L’éditeur choisi dans Réglages › Atelier, prêt à ouvrir `path`, avec son nom. `None` : aucun choix, ou une commande
+/// que ce poste ne sait pas lancer.
+fn chosen_editor(state: &AppState, path: &Path) -> Option<(String, std::process::Command)> {
+    let setting = state.app_db.lock().ok().and_then(|db| app_db::get_setting(&db, "agents.textEditor").ok().flatten())?;
+    let command = crate::agent_workspace::text_editor_command(setting["command"].as_str()?, path).ok()?;
+    let name = Path::new(command.get_program()).file_stem()?.to_string_lossy().to_string();
+    Some((name, command))
+}
+
+/// Ouvre `path` (absolu, déjà confiné) dans l’éditeur choisi ; à défaut, dans le premier éditeur de code du poste ; à
+/// défaut, avec le système.
+pub fn open_in_editor(state: &AppState, path: &Path) -> AppResult<String> {
     let dir = if path.is_dir() { path.to_path_buf() } else { path.parent().map(Path::to_path_buf).unwrap_or_default() };
+    if let Some((name, mut command)) = chosen_editor(state, path) {
+        command.current_dir(&dir).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        match if cfg!(test) { Ok(()) } else { command.spawn().map(drop) } {
+            Ok(()) => return Ok(name),
+            Err(error) => log::warn!("éditeur choisi non lancé ({name}) : {error}"),
+        }
+    }
     for editor in EDITORS {
         if let Ok(program) = crate::commands::resolve(editor) {
             if !cfg!(test) {
                 spawn(&program, &[path.as_os_str()], &dir)?;
             }
-            return Ok(editor);
+            return Ok(editor.into());
         }
     }
     if !cfg!(test) {
         crate::conversations::open_with_system(path, false)?;
     }
-    Ok("system")
+    Ok("system".into())
 }
 
 /// Ouvre un terminal du poste dans `dir` : Terminal sur Mac ; Windows Terminal, à défaut Git Bash, à défaut l’invite
@@ -811,7 +828,7 @@ async fn frame(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<
                 return Err(AppError::new(format!("« {path} » n’existe pas dans « {} ».", folder.label)));
             }
             match app.as_str() {
-                "editor" => Ok(json!({ "opened": open_in_editor(&target)? })),
+                "editor" => Ok(json!({ "opened": open_in_editor(state, &target)? })),
                 "terminal" => {
                     let dir = if target.is_dir() { target } else { target.parent().map(Path::to_path_buf).unwrap_or(target) };
                     open_terminal(&dir)?;
@@ -917,6 +934,15 @@ mod tests {
         assert_eq!(call("folders.listAll", json!({})).await, json!([]));
         let after = call("folders.grant", json!({ "module": "produits", "path": before.path, "label": before.label })).await;
         assert_eq!((after["id"].as_str(), after["label"].as_str()), (Some(before.id.as_str()), Some("Dossier des produits")));
+    }
+
+    #[test]
+    fn the_chosen_editor_opens_before_the_listed_ones() {
+        let (state, dir) = crate::clients::testing::test_state();
+        let program = std::env::current_exe().unwrap();
+        let command = format!("\"{}\" \"{{{{directory}}}}\"", program.display());
+        app_db::set_setting(&state.app_db.lock().unwrap(), "agents.textEditor", &json!({ "command": command })).unwrap();
+        assert_eq!(open_in_editor(&state, dir.path()).unwrap(), program.file_stem().unwrap().to_string_lossy());
     }
 
     #[test]

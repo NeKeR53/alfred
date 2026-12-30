@@ -299,7 +299,7 @@ fn windows_editor_program(program: &str) -> Option<PathBuf> {
 }
 
 /// Commande de l’éditeur, le dossier substitué à `{{directory}}` dans chaque argument.
-fn text_editor_command(template: &str, directory: &Path) -> Result<Command, String> {
+pub(crate) fn text_editor_command(template: &str, directory: &Path) -> Result<Command, String> {
     if !template.contains(TEXT_EDITOR_DIRECTORY_PLACEHOLDER) {
         return Err(format!("Ajoutez {TEXT_EDITOR_DIRECTORY_PLACEHOLDER} pour transmettre le dossier à l’éditeur."));
     }
