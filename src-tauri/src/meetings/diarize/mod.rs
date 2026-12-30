@@ -173,6 +173,8 @@ fn sessions<const N: usize>(paths: [PathBuf; N]) -> AppResult<[ort::session::Ses
     crate::onnx_runtime::ready().map_err(model_error)?;
     let environment = ort::init().with_name("alfred-diarisation").build().map_err(model_error)?;
     let threads = (std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) / 2).clamp(2, 8);
+    #[cfg(test)]
+    let threads = std::env::var("ALFRED_BANC_FILS").ok().and_then(|n| n.parse().ok()).unwrap_or(threads);
     let session = |path: PathBuf| -> AppResult<ort::session::Session> {
         ort::session::Session::builder(&environment)
             .map_err(model_error)?
@@ -1337,3 +1339,5 @@ mod tests {
 // En fin de fichier : `rust-messages.mjs` arrête de lire au premier module de test.
 #[cfg(test)]
 mod banc;
+#[cfg(test)]
+mod banc_corpus;

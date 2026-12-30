@@ -29,6 +29,7 @@ pub mod replay;
 pub mod providers;
 pub mod scrub;
 pub mod store;
+pub mod words;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,7 +44,7 @@ use crate::ai_providers::Capability;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::permissions::Subject;
 use crate::state::AppState;
-use crate::voice::stt::Transcriber;
+use crate::voice::stt::{Transcribed, Transcriber, Word};
 
 use alfred::Item;
 use chunker::Chunker;
@@ -304,9 +305,9 @@ async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppRes
             Ok(Ok(samples)) => samples,
             _ => continue,
         };
-        match transcriber.transcribe_scored(samples).await {
-            Ok((text, sure)) if chunker::is_hallucination(&text) || chunker::is_noise(&text, &language, sure) => {}
-            Ok((text, _)) => {
+        match transcriber.transcribe_timed(samples).await {
+            Ok(heard) if chunker::is_hallucination(&heard.text) || chunker::is_noise(&heard.text, &language, heard.sure) => {}
+            Ok(Transcribed { text, words, .. }) => {
                 let (start_ms, end_ms) = (chunk.start * 1000 / SAMPLE_RATE, chunk.end * 1000 / SAMPLE_RATE);
                 if replay::repeats(&id, start_ms, end_ms, &text) {
                     continue;
@@ -314,6 +315,7 @@ async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppRes
                 let added = db(&state).and_then(|db| {
                     let idx = store::add_segment(&db, &id, start_ms, end_ms, &text)?;
                     store::set_segment_track(&db, &id, idx, chunk.track)?;
+                    store::set_segment_words(&db, &id, idx, &words::placed(&text, words, start_ms))?;
                     Ok(idx)
                 });
                 if let Ok(idx) = added {
@@ -546,35 +548,72 @@ fn split_plan(db: &rusqlite::Connection, id: &str, diarization: &Diarization) ->
     Ok(plan)
 }
 
+/// Le dernier tour du modèle peut s’arrêter un peu avant la fin du dernier mot d’un passage qu’il a pourtant entendu.
+const HEARD_SLACK: f64 = 0.5;
+
+/// La séparation a entendu tous les mots d’un passage : `heard`, la fin de son dernier tour (secondes).
+fn heard_all(words: &[Word], heard: f64) -> bool {
+    words.last().is_some_and(|word| word.1 as f64 / 1000.0 <= heard + HEARD_SLACK)
+}
+
+/// Coupe aux mots les passages dits par plusieurs voix, du dernier au premier (une coupe renumérote ceux qui suivent).
+/// Un passage pas entendu jusqu’au bout attend : une coupe ne se défait pas. Rend le nombre de passages coupés.
+/// En direct, c’est la seule coupe ; à la fin, les morceaux retranscrits ne laissent que les répliques courtes.
+fn cut_at_words(db: &mut rusqlite::Connection, id: &str, turns: &[Vec<providers::Turn>; 3], heard: f64, finished: bool) -> AppResult<usize> {
+    let timed = store::segment_words(db, id)?;
+    let mut cut = 0;
+    for store::Span { idx, start, end, track } in store::segment_spans(db, id)?.into_iter().rev() {
+        let Some(words) = timed.get(&idx).filter(|words| heard_all(words, heard)) else { continue };
+        let parts = words::pieces(&turns[track.map_or(0, |t| t + 1)], words, start, end, finished);
+        if !parts.is_empty() {
+            store::split_segment(db, id, idx, &parts)?;
+            cut += 1;
+        }
+    }
+    Ok(cut)
+}
+
 /// Un passage transcrit d’un bloc (4 à 25 s, coupé sur les silences) peut contenir plusieurs voix : il prendrait
 /// celle qui parle le plus et effacerait les autres. Chaque morceau d’un passage à couper est retranscrit depuis le
 /// son, et le passage est remplacé par ses morceaux. Si un morceau ne se transcrit pas, le passage reste entier :
-/// aucun texte n’est perdu. Un morceau qui ne rend aucun texte rejoint le morceau voisin.
+/// aucun texte n’est perdu. Un morceau qui ne rend aucun texte garde les mots que le passage avait à ce moment-là ;
+/// sans eux, il rejoint le morceau voisin.
 async fn split_at_speaker_changes(state: &Arc<AppState>, id: &str, plan: SplitPlan, transcriber: &dyn Transcriber) {
     let folder = dir(state, id);
     let language = language_of(state);
     let mut split = 0;
     'passages: for (idx, track, pieces) in plan {
+        let original = db(state).and_then(|db| store::segment_words(&db, id)).ok().and_then(|mut words| words.remove(&idx)).unwrap_or_default();
         let mut parts: Vec<(u64, u64, String)> = Vec::with_capacity(pieces.len());
+        let mut timed: Vec<Vec<Word>> = Vec::with_capacity(pieces.len());
         for (start, end) in pieces {
             let path = folder.clone();
             let samples = match tokio::task::spawn_blocking(move || read_track(&path, track, start * SAMPLE_RATE / 1000, end * SAMPLE_RATE / 1000)).await {
                 Ok(Ok(samples)) => samples,
                 _ => continue 'passages,
             };
-            match transcriber.transcribe_scored(samples).await {
-                Ok((text, sure)) => {
-                    let text = text.trim().to_string();
-                    if text.is_empty() || chunker::is_hallucination(&text) || chunker::is_noise(&text, &language, sure) {
-                        // Pas de texte : le temps du morceau revient au précédent (ou au suivant, pour le premier).
-                        match parts.last_mut() {
-                            Some(last) => last.1 = end,
-                            None => parts.push((start, end, String::new())),
-                        }
+            match transcriber.transcribe_timed(samples).await {
+                Ok(heard) => {
+                    let mut text = heard.text.trim().to_string();
+                    let silent = text.is_empty() || chunker::is_hallucination(&text) || chunker::is_noise(&text, &language, heard.sure);
+                    let said = if silent {
+                        let within = |word: &&Word| (start..end).contains(&((word.0 + word.1) / 2));
+                        let said: Vec<Word> = original.iter().filter(within).cloned().collect();
+                        text = said.iter().map(|word| word.2.as_str()).collect::<Vec<_>>().join(" ");
+                        said
                     } else {
-                        match parts.last_mut() {
-                            Some(last) if last.2.is_empty() => *last = (last.0, end, text),
-                            _ => parts.push((start, end, text)),
+                        words::placed(&text, heard.words, start)
+                    };
+                    match parts.last_mut() {
+                        // Ni texte ni mot : le temps du morceau revient au précédent (ou au suivant, pour le premier).
+                        Some(last) if text.is_empty() => last.1 = end,
+                        Some(last) if last.2.is_empty() => {
+                            *last = (last.0, end, text);
+                            *timed.last_mut().expect("un morceau") = said;
+                        }
+                        _ => {
+                            parts.push((start, end, text));
+                            timed.push(said);
                         }
                     }
                 }
@@ -587,7 +626,11 @@ async fn split_at_speaker_changes(state: &Arc<AppState>, id: &str, plan: SplitPl
         if parts.len() < 2 || parts.iter().any(|part| part.2.is_empty()) {
             continue;
         }
-        match db(state).and_then(|mut db| store::split_segment(&mut db, id, idx, &parts)) {
+        let written = db(state).and_then(|mut db| {
+            store::split_segment(&mut db, id, idx, &parts)?;
+            timed.iter().enumerate().try_for_each(|(i, words)| store::set_segment_words(&db, id, idx + i as i64, words))
+        });
+        match written {
             Ok(()) => split += 1,
             Err(error) => log::warn!("Réunion {id} : passage {idx} non redécoupé ({})", error.message),
         }
@@ -616,18 +659,29 @@ pub enum Names {
 pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization, names: Names, finished: bool) -> AppResult<()> {
     // Le verrou de la base est tenu de la lecture des noms à l’écriture : un nom donné pendant ce temps n’est pas perdu.
     let mut db = db(state)?;
-    let spans = store::segment_spans(&db, id)?;
     // Un passage du micro ne va qu’à une voix du micro, un passage de la visio qu’à une voix de la visio.
     let turns = TRACKS.map(|track| diarization.turns_on(track));
     // En direct, la séparation est en retard sur le texte. Une phrase dite après son dernier tour attend la passe
     // suivante : donnée à la voix la plus proche, elle prêterait ses mots, puis son nom, à quelqu’un d’autre.
     let heard = if finished { f64::INFINITY } else { diarization.turns.iter().map(|turn| turn.end).fold(0.0, f64::max) };
+    // La coupe aux mots ne coûte rien : elle suit chaque passe, sous le même verrou que l’attribution.
+    let cut = cut_at_words(&mut db, id, &turns, heard, finished)?;
+    if cut > 0 {
+        log::info!("Réunion {id} : {cut} passages coupés aux mots");
+    }
+    let spans = store::segment_spans(&db, id)?;
+    let timed = store::segment_words(&db, id)?;
     let assignments: Vec<(i64, Option<i64>)> = spans
         .iter()
         .map(|span| {
             let turns = &turns[span.track.map_or(0, |t| t + 1)];
             let (start, end) = (span.start as f64 / 1000.0, span.end as f64 / 1000.0);
-            let speaker = if start < heard { diarization.speaker_of(turns, span.track, start, end) } else { None };
+            // Sans temps de mots, un passage commencé avant le dernier tour est nommé, comme avant.
+            let speaker = match timed.get(&span.idx) {
+                Some(words) if heard_all(words, heard) => words::speaker(turns, words).or_else(|| diarization.speaker_of(turns, span.track, start, end)),
+                None if start < heard => diarization.speaker_of(turns, span.track, start, end),
+                _ => None,
+            };
             (span.idx, speaker.map(|s| s as i64))
         })
         .collect();

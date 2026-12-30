@@ -5197,3 +5197,39 @@ dans son processus), gardien avec un témoin (`watchman_tests.rs`), relecture de
 
 **Non prouvé.** La vraie application, une vraie veille, Windows en marche (types vérifiés seulement), le redémarrage
 réel et les notifications réelles du système.
+
+### AP-186. Une phrase à deux voix se coupe entre ses mots
+
+**Règles.**
+- Les temps des mots se gardent avec le passage (colonne `words`). Ils ne valent que s’ils redisent le texte : un texte
+  corrigé les ignore.
+- En direct, à chaque passe, un passage à deux voix se coupe entre ses mots, sans retranscrire. Un passage pas encore
+  entendu en entier attend sans nom.
+- À la fin, les morceaux d’au moins 1 s se retranscrivent, comme avant. Un morceau qui revient sans texte garde les
+  mots que le passage avait : la coupe n’est plus abandonnée.
+- Ensuite, dans chaque morceau, seules les répliques de moins d’une seconde se coupent aux mots, si un mot tombe en
+  entier dans leur tour.
+- Sans temps des mots (service distant, ancien passage, autre modèle), la méthode d’avant reste. Les anciennes réunions
+  ne changent pas.
+- Un mot sous deux voix garde celle du mot d’avant si elle en couvre au moins la moitié de la mieux placée. Un mot hors
+  de tout tour va à la voix la plus proche, à moins de 2 s.
+
+**Mesures** (72 sons inventés, lot de contrôle, avant → après).
+
+| | sans direct | après un direct |
+|---|---|---|
+| mots écrits sous un mauvais nom | 3,77 → 3,42 % | 3,77 → 3,50 % |
+| mal attribués hors parole en même temps | 7,00 → 5,93 % | 7,00 → 5,72 % |
+| phrases perdues | 359 → 354 | 359 → 343 |
+| sons propres, mauvais nom | 3,97 → 3,56 % | 3,97 → 3,34 % |
+
+- Personnes justes au contrôle : inchangé. Au réglage : une personne en trop de plus (un son de bébé).
+- En direct, mots faux au premier affichage : 24,7 → 11,6 %. Attente médiane d’un nom : 22,5 → 27,4 s.
+- Une première version coupait aussi à la fin sans retranscrire : elle perdait plus de phrases (359 → 370). Écartée.
+
+**Limites.**
+- La télévision reste le cas faible, et recule sur deux sons (mauvais nom 23,66 → 26,34 % sur ce cas au contrôle).
+- Un son à un seul adulte recule (16 → 38 mots sous un mauvais nom sur 391).
+- Une personne coupée en deux voix reste en deux : aucun seuil sûr.
+- Une télé ou une radio reste comptée comme une voix : aucun critère ne l’écarte sans retirer aussi une personne.
+- Non vérifié : les demandes « Alfred… » après la coupe, les réunions longues, une vraie réunion, Windows.

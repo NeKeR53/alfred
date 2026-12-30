@@ -18,6 +18,18 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// Pas d'hypothèse partielle sur moins d'une demi-seconde : Whisper y invente des mots.
 pub(crate) const MIN_PARTIAL_SAMPLES: usize = SAMPLE_RATE as usize / 2;
 
+/// Un mot et ses bornes en millisecondes depuis le début du son transcrit.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Word(pub u64, pub u64, pub String);
+
+/// Ce qu’un son dit : le texte, sa sûreté et, si le moteur les donne, le temps de chaque mot.
+#[derive(Clone, Debug, Default)]
+pub struct Transcribed {
+    pub text: String,
+    pub sure: Option<f32>,
+    pub words: Vec<Word>,
+}
+
 /// Un backend de reconnaissance : transcribe.cpp en local.
 pub trait Transcriber: Send + Sync {
     /// Transcrit `samples` (16 kHz mono) et rend le texte nettoyé.
@@ -26,6 +38,14 @@ pub trait Transcriber: Send + Sync {
     /// Le texte et, si le modèle la donne, la probabilité moyenne de ses mots (un service distant ne la donne pas).
     fn transcribe_scored(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<(String, Option<f32>), VoiceError>> {
         Box::pin(async move { Ok((self.transcribe(samples).await?, None)) })
+    }
+
+    /// Avec le temps de chaque mot (un service distant ne le donne pas).
+    fn transcribe_timed(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<Transcribed, VoiceError>> {
+        Box::pin(async move {
+            let (text, sure) = self.transcribe_scored(samples).await?;
+            Ok(Transcribed { text, sure, words: Vec::new() })
+        })
     }
 }
 

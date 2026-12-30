@@ -764,6 +764,33 @@ async fn a_short_reply_does_not_split_the_passage() {
     assert_eq!(passages(&state, id), vec![(0, 0, 4_000, Some(0)), (1, 4_000, 24_000, Some(0)), (2, 24_000, 30_000, Some(0))]);
 }
 
+/// Rend un texte vide pour un son de moins de 6 s.
+struct Deaf;
+
+impl Transcriber for Deaf {
+    fn transcribe(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<String, VoiceError>> {
+        let seconds = samples.len() as f32 / 16_000.0;
+        Box::pin(async move { Ok(if seconds < 6.0 { String::new() } else { format!("{seconds:.0} secondes de parole") }) })
+    }
+}
+
+/// Un morceau qui revient sans texte garde les mots du passage : la coupe n’est plus abandonnée, rien ne se perd.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_silent_piece_keeps_the_words_of_the_passage() {
+    let (_dir, state) = state();
+    let id = "20261230-100000-e2e2e2";
+    meeting_with_a_long_passage(&state, id);
+    let word = |start: u64, text: &str| crate::voice::stt::Word(start, start + 400, text.into());
+    let words = [word(5_000, "Un"), word(6_000, "long"), word(7_000, "passage"), word(13_000, "où"), word(14_000, "deux"), word(15_000, "voix"), word(20_000, "parlent.")];
+    store::set_segment_words(&db(&state).unwrap(), id, 1, &words).unwrap();
+    let diarization = diarization_with(vec![(0.0, 12.0, 0), (12.2, 17.2, 1), (17.4, 30.0, 0)]);
+    let deaf = std::future::ready(Ok(Arc::new(Deaf) as Arc<dyn Transcriber>));
+    split_and_apply(&state, id, diarization, deaf, Names::Fresh).await.unwrap();
+    let segments = store::segments(&db(&state).unwrap(), id).unwrap();
+    let read: Vec<(&str, i64)> = segments.iter().map(|s| (s["text"].as_str().unwrap(), s["speaker"].as_i64().unwrap())).collect();
+    assert_eq!(read, [("Bonjour.", 0), ("8 secondes de parole", 0), ("où deux voix", 1), ("7 secondes de parole", 0), ("Au revoir.", 0)]);
+}
+
 /// Si un morceau ne se transcrit pas, ou s’il n’y a pas de transcripteur, le passage reste entier avec sa voix
 /// majoritaire : aucun texte n’est perdu.
 #[tokio::test(flavor = "multi_thread")]
@@ -1021,6 +1048,63 @@ async fn a_microphone_passage_never_goes_to_a_voice_of_the_call() {
     // Le dernier passage du micro n’a pas de tour de parole : le micro n’a qu’une voix, c’est elle.
     let speakers: Vec<i64> = store::segments(&db(&state).unwrap(), id).unwrap().iter().map(|s| s["speaker"].as_i64().unwrap()).collect();
     assert_eq!(speakers, [0, 1, 1]);
+}
+
+/// Un passage de deux voix, avec le temps de ses mots : à la fin, chaque mot va à sa voix, sans retranscrire. La demande
+/// à Alfred reste sur le premier morceau, et un passage sans temps de mots garde une seule voix.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_passage_of_two_voices_is_cut_between_its_words() {
+    let (_dir, state) = state();
+    let id = "20261230-100000-c0c0c0";
+    store::create(&db(&state).unwrap(), &store::NewMeeting { id, title: "Point", source: "record", status: "recording", language: "fr", model: "parakeet-ultra" }).unwrap();
+    {
+        let db = db(&state).unwrap();
+        store::add_segment(&db, id, 0, 4_000, "Tu viens ? Oui.").unwrap();
+        let word = |start, end, text: &str| crate::voice::stt::Word(start, end, text.into());
+        store::set_segment_words(&db, id, 0, &[word(200, 800, "Tu"), word(800, 1_900, "viens"), word(1_900, 2_000, "?"), word(2_400, 2_900, "Oui.")]).unwrap();
+        store::set_ask(&db, id, 0, "Alfred", "asked").unwrap();
+        store::add_segment(&db, id, 4_000, 8_000, "Sans temps de mots.").unwrap();
+    }
+    let turns = vec![providers::Turn { start: 0.0, end: 2.0, speaker: 0 }, providers::Turn { start: 2.3, end: 3.0, speaker: 1 }, providers::Turn { start: 4.0, end: 8.0, speaker: 0 }];
+    let diarization = Diarization { turns, embeddings: vec![vec![1.0, 0.0], vec![0.0, 1.0]], ..Default::default() };
+    for _ in 0..2 {
+        apply_diarization(&state, id, &diarization, Names::Fresh, true).unwrap();
+        let segments = store::segments(&db(&state).unwrap(), id).unwrap();
+        let read: Vec<(&str, i64, i64)> = segments.iter().map(|s| (s["text"].as_str().unwrap(), s["startMs"].as_i64().unwrap(), s["speaker"].as_i64().unwrap())).collect();
+        assert_eq!(read, [("Tu viens ?", 0, 0), ("Oui.", 2_150, 1), ("Sans temps de mots.", 4_000, 0)]);
+        assert_eq!(segments[0]["ask"]["agent"], "Alfred");
+        assert!(segments[1].get("ask").is_none());
+    }
+}
+
+/// En direct, la coupe suit chaque passe. Un passage que le modèle n’a pas entendu jusqu’au bout reste entier et sans
+/// nom ; il est coupé à la passe qui l’entend.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_passage_not_yet_heard_waits_without_a_name() {
+    let (_dir, state) = state();
+    let id = "20261230-100000-d1d1d1";
+    store::create(&db(&state).unwrap(), &store::NewMeeting { id, title: "Point", source: "record", status: "recording", language: "fr", model: "parakeet-ultra" }).unwrap();
+    {
+        let db = db(&state).unwrap();
+        let word = |start, end, text: &str| crate::voice::stt::Word(start, end, text.into());
+        store::add_segment(&db, id, 0, 4_000, "Bonjour. Salut.").unwrap();
+        store::set_segment_words(&db, id, 0, &[word(200, 900, "Bonjour."), word(2_400, 3_000, "Salut.")]).unwrap();
+        store::add_segment(&db, id, 4_000, 9_000, "Je commence, d’accord.").unwrap();
+        store::set_segment_words(&db, id, 1, &[word(4_200, 5_000, "Je"), word(5_000, 6_000, "commence,"), word(8_000, 8_600, "d’accord.")]).unwrap();
+    }
+    let turn = |start, end, speaker| providers::Turn { start, end, speaker };
+    let read = || {
+        let segments = store::segments(&db(&state).unwrap(), id).unwrap();
+        segments.iter().map(|s| (s["text"].as_str().unwrap().to_string(), s["speaker"].as_i64())).collect::<Vec<_>>()
+    };
+    let text = |text: &str, speaker| (text.to_string(), speaker);
+    let embeddings = vec![vec![1.0, 0.0], vec![0.0, 1.0]];
+    let early = Diarization { turns: vec![turn(0.0, 1.0, 0), turn(2.3, 3.1, 1), turn(4.1, 5.5, 0)], embeddings: embeddings.clone(), ..Default::default() };
+    apply_diarization(&state, id, &early, Names::KeepNumbers, false).unwrap();
+    assert_eq!(read(), [text("Bonjour.", Some(0)), text("Salut.", Some(1)), text("Je commence, d’accord.", None)]);
+    let later = Diarization { turns: vec![turn(0.0, 1.0, 0), turn(2.3, 3.1, 1), turn(4.1, 6.1, 0), turn(7.9, 8.7, 1)], embeddings, ..Default::default() };
+    apply_diarization(&state, id, &later, Names::KeepNumbers, false).unwrap();
+    assert_eq!(read(), [text("Bonjour.", Some(0)), text("Salut.", Some(1)), text("Je commence,", Some(0)), text("d’accord.", Some(1))]);
 }
 
 /// Dit si le son reçu est une voix, un silence ou rien.
