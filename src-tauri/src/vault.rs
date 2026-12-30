@@ -12,6 +12,7 @@ use serde_json::{json, Map, Value};
 
 use crate::app_db;
 use crate::error::{arg, opt_arg, AppError, AppResult};
+use crate::skills::api::SkillKeys;
 use crate::space::types::{slug, valid_id};
 use crate::state::AppState;
 
@@ -552,7 +553,7 @@ fn describe(state: &AppState, entry: &Entry) -> Value {
             item["problem"] = json!(error.message);
         }
     }
-    match crate::skill_keys::owner(state, &entry.id) {
+    match state.port::<dyn SkillKeys>().owner(state, &entry.id) {
         Ok(Some(owner)) => item["owner"] = owner.shown(state.try_space().as_ref()),
         Ok(None) => {}
         Err(error) => item["problem"] = json!(error.message),
@@ -631,8 +632,9 @@ fn save(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         }
     };
 
-    let change = crate::skill_keys::Change::read(state, args)?;
-    change.check(state, &id, &kind)?;
+    let keys = state.port::<dyn SkillKeys>();
+    let change = keys.read_change(state, args)?;
+    keys.check_change(state, &change, &id, &kind)?;
     // Une ligne préparée par l’agent (`vault_store` avec un skill, sans valeur) : l’utilisateur y colle la clé ensuite.
     let waits = opt_arg::<bool>(args, "waits")?.unwrap_or(false);
 
@@ -698,7 +700,7 @@ fn save(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
             params![saved.id, saved.label, saved.kind, saved.meta.to_string(), saved.updated_at],
         )?;
     }
-    change.apply(state, &saved.id)?;
+    keys.apply_change(state, change, &saved.id)?;
     state.emit("vault:changed", json!({ "id": saved.id }));
     Ok(describe(state, &saved))
 }
@@ -724,7 +726,7 @@ fn delete(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         let db = lock_db(state)?;
         db.execute("DELETE FROM vault_entries WHERE id = ?1", params![id])?;
     }
-    crate::skill_keys::forget(state, &id)?;
+    state.port::<dyn SkillKeys>().forget(state, &id)?;
     state.emit("vault:changed", json!({ "id": id }));
     Ok(Value::Null)
 }
