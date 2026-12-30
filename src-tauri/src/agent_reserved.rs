@@ -22,10 +22,10 @@ pub struct Reserved {
 pub fn applies(state: &AppState, conversation: &str) -> bool {
     let alfred = |conversation: &str| crate::agent_roster::agent_of(state, conversation) == ALFRED;
     alfred(conversation)
-        && crate::agent_tools::scope_of(state, conversation).is_none()
-        && !crate::pill::meeting::answering(conversation)
+        && crate::conversation_scope::scope_of(state, conversation).is_none()
+        && !state.port::<dyn crate::pill::api::Presence>().answering_in_meeting(conversation)
         && crate::agents::delegation::coordinator_of(state, conversation).is_none_or(|coordinator| {
-            alfred(&coordinator) && crate::agent_tools::scope_of(state, &coordinator).is_none()
+            alfred(&coordinator) && crate::conversation_scope::scope_of(state, &coordinator).is_none()
         })
 }
 
@@ -39,7 +39,7 @@ pub fn reserved(state: &AppState) -> Vec<Reserved> {
         .into_iter()
         .filter(|agent| !agent.built_in && agent.error.is_none() && !agent.definition.skills.is_empty())
         .filter_map(|agent| {
-            let skills = crate::skills::skills_named(&space, &home, &agent.definition.skills);
+            let skills = state.port::<dyn crate::skills::api::SkillCatalog>().named(&space, &home, &agent.definition.skills);
             if skills.is_empty() {
                 return None;
             }

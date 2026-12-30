@@ -34,7 +34,7 @@ use sha2::{Digest, Sha256};
 
 use crate::agents::PROVIDERS;
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::{valid_id, Space};
+use crate::space::types::{valid_id, Space};
 use crate::state::AppState;
 
 #[path = "agent_widen.rs"]
@@ -160,14 +160,14 @@ pub fn is_creator(state: &AppState) -> bool {
         .app_db
         .lock()
         .ok()
-        .and_then(|db| crate::app_db::get_setting(&db, crate::creator_access::PROFILE_SETTING).ok().flatten())
+        .and_then(|db| crate::app_db::get_setting(&db, crate::studio::api::PROFILE_SETTING).ok().flatten())
         .is_some_and(|value| value == "creator");
-    chosen && crate::creator_access::notice(state).is_none()
+    chosen && state.port::<dyn crate::studio::api::Creation>().blocked_notice(state).is_none()
 }
 
 /// Source de la mémoire qui signe les notes de l’agent : `agent` pour Alfred (celle d’avant les agents), `agent:<id>`.
 pub fn memory_source(agent: &str) -> String {
-    if agent == ALFRED { crate::memory::AGENT_SOURCE.to_string() } else { format!("agent:{agent}") }
+    if agent == ALFRED { crate::memory::api::AGENT_SOURCE.to_string() } else { format!("agent:{agent}") }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -277,7 +277,7 @@ pub fn all(state: &AppState) -> AppResult<Vec<Agent>> {
 /// Un module s’appuie sur un skill, et un agent lance encore ce skill lui-même : à rebrancher sur le module, pour un seul
 /// code et un seul historique (marche « page-skill », étape 6). Un `hint` joint à une réponse réussie, jamais un refus.
 pub(crate) fn still_on_the_skill(state: &AppState, module: &str) -> Option<String> {
-    let skill = crate::skill_modules::module_skill(&state.try_space()?, module)?;
+    let skill = state.port::<dyn crate::skills::api::ModuleSkills>().module_skill(&state.try_space()?, module)?;
     let agents: Vec<String> = all(state)
         .ok()?
         .into_iter()
@@ -354,9 +354,9 @@ fn checked(state: &AppState, args: &Value, previous: Option<(&Definition, &str)>
     let id = match previous {
         Some(previous) => previous.id.clone(),
         None => {
-            let wanted = opt_arg::<String>(args, "id")?.unwrap_or_else(|| crate::space::slug(&name));
+            let wanted = opt_arg::<String>(args, "id")?.unwrap_or_else(|| crate::space::types::slug(&name));
             let wanted: String = wanted.chars().take(48).collect::<String>().trim_matches('-').to_string();
-            if !valid_id(&wanted) || built_in(&wanted).is_some() || crate::space::windows_reserved(&wanted) {
+            if !valid_id(&wanted) || built_in(&wanted).is_some() || crate::space::types::windows_reserved(&wanted) {
                 return Err(AppError::new(format!("Identifiant d’agent invalide ou réservé : « {wanted} ».")));
             }
             wanted
@@ -378,7 +378,7 @@ fn checked(state: &AppState, args: &Value, previous: Option<(&Definition, &str)>
             kept.push(skill.to_string());
         }
     }
-    let installed = crate::skills::skills_named(space, &crate::layout::home_dir(), &kept);
+    let installed = state.port::<dyn crate::skills::api::SkillCatalog>().named(space, &crate::layout::home_dir(), &kept);
     if let Some(skill) = kept.iter().find(|skill| !installed.iter().any(|known| known.name == **skill)) {
         return Err(AppError::new(format!("Le skill « {skill} » n’est installé ni dans l’espace ni sur ce poste.")));
     }
@@ -417,7 +417,7 @@ fn checked(state: &AppState, args: &Value, previous: Option<(&Definition, &str)>
         None => previous.map(|p| p.triggers.clone()).unwrap_or_default(),
     };
     if !triggers.is_empty() {
-        let known = crate::automations::agent_automations(state)?;
+        let known = state.port::<dyn crate::automations::api::AutomationDirectory>().names(state)?;
         if let Some(unknown) = triggers.iter().find(|id| !known.iter().any(|(known, _)| known == *id)) {
             return Err(AppError::new(format!(
                 "L’automatisation « {unknown} » n’existe pas."
@@ -648,7 +648,7 @@ const SETUP: [&str; 2] = ["instructions", "skills"];
 
 /// Réglages d’un nouvel agent : refusés s’il en manque, avec ce qui manque. Une extension garde ceux de l’agent.
 pub fn completed(state: &AppState, args: &Value) -> AppResult<Value> {
-    let id = opt_arg::<String>(args, "id")?.or(opt_arg::<String>(args, "name")?.map(|name| crate::space::slug(&name)));
+    let id = opt_arg::<String>(args, "id")?.or(opt_arg::<String>(args, "name")?.map(|name| crate::space::types::slug(&name)));
     let known = match id {
         Some(id) => valid_id(&id) && find(state, &id)?.is_some(),
         None => false,
@@ -699,13 +699,13 @@ pub fn propose(state: &AppState, conversation: &str, args: &Value) -> AppResult<
     let source = memory_source(&definition.id);
     let memory = opt_arg::<bool>(&args, "memory")?;
     let memory = match memory {
-        Some(wanted) if wanted != crate::memory::settings::load(state)?.noted(&source) => Some(wanted),
+        Some(wanted) if wanted != state.port::<dyn crate::memory::api::Choices>().noted(state, &source)? => Some(wanted),
         _ => None,
     };
     if !new_folders && memory.is_none() && existing.as_ref().is_some_and(|agent| agent.error.is_none() && fingerprint(&agent.definition, &agent.instructions) == print) {
         return Ok(json!({ "id": definition.id, "status": "unchanged", "hint": asks, "next": "La fiche est déjà telle quelle : rien à changer." }));
     }
-    let names: HashMap<String, String> = crate::automations::agent_automations(state).unwrap_or_default().into_iter().collect();
+    let names: HashMap<String, String> = state.port::<dyn crate::automations::api::AutomationDirectory>().names(state).unwrap_or_default().into_iter().collect();
     let name_of = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
     let mut lines = change_lines(previous, (&definition, &instructions), &name_of);
     lines.extend(folders.iter().flat_map(|folders| folders.lines.clone()));
@@ -721,7 +721,7 @@ pub fn propose(state: &AppState, conversation: &str, args: &Value) -> AppResult<
         crate::agent_folders::apply(state, &definition.id, folders)?;
     }
     if let Some(noted) = memory {
-        crate::memory::set_noted(state, &source, noted)?;
+        state.port::<dyn crate::memory::api::Choices>().set_noted(state, &source, noted)?;
     }
     undo::record(state, &definition.id, before)?;
     let title = if existing.is_some() {
@@ -729,7 +729,7 @@ pub fn propose(state: &AppState, conversation: &str, args: &Value) -> AppResult<
     } else {
         crate::i18n::fr(format!("Agent « {} » actif, à votre demande", definition.name))
     };
-    crate::functions::journal(state, "agent", &format!("agent:{}", definition.id), true, None, &title, Some(&json!({ "by": author, "changes": lines })));
+    state.port::<dyn crate::functions::api::Functions>().record(state, crate::functions::api::Line { kind: "agent", subject: &format!("agent:{}", definition.id), ok: true, duration_ms: None, summary: &title, detail: Some(&json!({ "by": author, "changes": lines })) });
     emit_changed(state, previous.map(|(definition, _)| definition), &definition);
     state.emit(
         "agent:notice",
@@ -812,11 +812,11 @@ pub fn bind(state: &AppState, conversation: &str, agent: &str) -> AppResult<Valu
     let space = state.space()?;
     let definition = &found.definition;
     let delegate = crate::agents::delegation::is_delegate_conversation(state, conversation);
-    let mut instructions = instructions_for(&space, &found, delegate);
+    let mut instructions = instructions_for(state.port::<dyn crate::skills::api::SkillCatalog>().as_ref(), &space, &found, delegate);
     // Le sujet de sa réponse (AP-143), pour ce que l’utilisateur lit : ni un délégué, ni un passage.
-    if !delegate && crate::pill::tell::passage_of(state, conversation).is_none() {
+    if !delegate && state.port::<dyn crate::pill::api::Activity>().passage_of(state, conversation).is_none() {
         instructions.push('\n');
-        instructions.push_str(crate::pill::subject::INSTRUCTION);
+        instructions.push_str(crate::pill::api::INSTRUCTION);
     }
     if !found.built_in {
         // Dossiers accordés (AP-16), propres au poste : lus dans la base d’Alfred, pas dans la fiche.
@@ -979,7 +979,7 @@ fn shared_lines(space: &Space, agent: &str) -> Vec<String> {
 }
 
 /// Charte d’un agent ; `delegate` : celle de son délégué, que personne ne relance.
-fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
+fn instructions_for(catalog: &dyn crate::skills::api::SkillCatalog, space: &Space, agent: &Agent, delegate: bool) -> String {
     let definition = &agent.definition;
     if definition.id == BUILDER {
         return if delegate { builder_mission_lines(space) } else { shared_lines(space, BUILDER) }.join("\n");
@@ -1000,7 +1000,7 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
     lines.push(if definition.skills.is_empty() {
         "Ta fiche ne nomme aucun skill.".to_string()
     } else {
-        let installed = crate::skills::skills_named(space, &crate::layout::home_dir(), &definition.skills);
+        let installed = catalog.named(space, &crate::layout::home_dir(), &definition.skills);
         let paths: Vec<String> = definition
             .skills
             .iter()
@@ -1049,7 +1049,7 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
 // ---------------------------------------------------------------------------------------------------------------
 
 pub fn notebook_dir(space: &Space, agent: &str) -> PathBuf {
-    space.root.join(crate::space::LOCAL_DIR).join(DIR).join(agent).join("carnet")
+    space.root.join(crate::space::types::LOCAL_DIR).join(DIR).join(agent).join("carnet")
 }
 
 /// Fichier que le carnet accepte : une note en `.md`, ou un script gardé (`scripts/<nom>.ts`, AP-84).
@@ -1148,7 +1148,7 @@ pub fn notebook_write(state: &AppState, conversation: &str, args: &Value) -> App
     std::fs::write(&path, &content)?;
     let mut answer = json!({ "saved": true, "path": relative });
     // Vu avec de vrais agents (AP-113) : le script gardé était sa seule description, et chaque passage réussissait à vide.
-    if path.extension().is_some_and(|extension| extension == "ts") && crate::space::Runtime::Ts.does_nothing(&content) {
+    if path.extension().is_some_and(|extension| extension == "ts") && crate::space::api::Runtime::Ts.does_nothing(&content) {
         answer["hint"] = json!(format!("Ce script est gardé, mais il n’a aucun code : lancé, il réussit sans rien faire. Envoie le code entier dans `text` : `alfred notebook_write --path {relative} --text -` lit l’entrée standard."));
     }
     Ok(answer)
@@ -1163,7 +1163,7 @@ fn inbox_has_messages(space: &Space, agent: &str) -> bool {
 // ---------------------------------------------------------------------------------------------------------------
 
 fn lateral_db(space: &Space) -> AppResult<Connection> {
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS _alfred_agent_lateral (
            id TEXT PRIMARY KEY, from_agent TEXT NOT NULL, from_conversation TEXT NOT NULL, to_agent TEXT NOT NULL,
@@ -1246,7 +1246,7 @@ fn send_lateral(state: &AppState, conversation: &str, kind: &str, args: &Value) 
         params![id, from, conversation, to, kind, text, reply_to, now],
     )?;
     let summary = crate::i18n::fr(format!("{} → {} : {kind}", from, to));
-    crate::functions::journal(state, "agent", &format!("agent:{from}"), true, None, &summary, None);
+    state.port::<dyn crate::functions::api::Functions>().record(state, crate::functions::api::Line { kind: "agent", subject: &format!("agent:{from}"), ok: true, duration_ms: None, summary: &summary, detail: None });
     // Ligne repliée dans le fil d’Alfred (AP-16) : elle ne le réveille pas.
     let trace = match (kind, &reply_to) {
         ("question", _) => crate::agent_traces::Kind::Question,
@@ -1374,7 +1374,7 @@ pub fn bind_for_test(state: &AppState, conversation: &str, agent: &str) {
 /// worker qu’il a lancé, ni une conversation tenue à un module, une page ou un passage d’automatisation.
 pub fn hands_off(state: &AppState, conversation: &str) -> bool {
     agent_of(state, conversation) == ALFRED
-        && crate::agent_tools::scope_of(state, conversation).is_none()
+        && crate::conversation_scope::scope_of(state, conversation).is_none()
         && !crate::agents::delegation::is_delegate_conversation(state, conversation)
 }
 
@@ -1386,7 +1386,7 @@ const MAX_COVER: usize = 220;
 fn covers(state: &AppState, agents: &[Agent]) -> HashMap<String, Vec<String>> {
     let names: Vec<String> = agents.iter().flat_map(|agent| agent.definition.skills.iter().cloned()).collect();
     let Some(space) = state.try_space().filter(|_| !names.is_empty()) else { return HashMap::new() };
-    let known = crate::skills::skills_named(&space, &crate::layout::home_dir(), &names);
+    let known = state.port::<dyn crate::skills::api::SkillCatalog>().named(&space, &crate::layout::home_dir(), &names);
     let told = |skill: &String| match known.iter().find(|known| known.name == *skill).and_then(|known| known.description.as_deref()) {
         Some(description) => format!("{skill} ({})", excerpt(description, MAX_COVER)),
         None => skill.clone(),
@@ -1509,7 +1509,7 @@ fn list_for_agent(state: &AppState) -> AppResult<Value> {
     let creator = is_creator(state);
     let roster = all(state)?;
     let covers = covers(state, &roster);
-    let automations = crate::automations::agent_list(state)?.as_array().cloned().unwrap_or_default();
+    let automations = state.port::<dyn crate::automations::api::AutomationDirectory>().list(state)?.as_array().cloned().unwrap_or_default();
     let trigger = |id: &String| -> Value {
         match automations.iter().find(|automation| automation["id"] == json!(id)) {
             Some(automation) => json!({
@@ -1534,7 +1534,7 @@ fn list_for_agent(state: &AppState) -> AppResult<Value> {
                 "status": if agent.error.is_none() { "valid" } else { "unreadable" },
             });
             // Ce qu’il fait en ce moment : Alfred y répond sans le déranger (AP-50).
-            let doing = crate::pill::activities::tasks_of(&definition.id);
+            let doing = state.port::<dyn crate::pill::api::Activity>().tasks_of(&definition.id);
             if !doing.is_empty() {
                 entry["doing"] = json!(doing
                     .iter()
@@ -1593,7 +1593,7 @@ pub(crate) fn send_to_agent(state: &AppState, conversation: &str, args: &Value) 
     // La demande de la pastille confiée (AP-141) : elle traverse la délégation telle quelle, sans jamais faire échouer.
     let task = json!({ "tasks": [{ "key": key, "goal": mission, "agent": target }], "request": args.get("request") });
     // Un passage ou un délégué attend ses tâches dans son tour : la suite de la délégation le lui dit.
-    let passage = crate::agent_tools::plain_passage_of(state, conversation)
+    let passage = crate::conversation_scope::plain_passage_of(state, conversation)
         || crate::agents::delegation::is_delegate_conversation(state, conversation);
     match crate::agents::delegation::call(state, conversation, "delegate", &task) {
         Some(result) if passage => result,
@@ -1660,7 +1660,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             let id = arg::<String>(args, "id")?;
             let change = look::change_from(args, true).await?;
             let worker = state.clone();
-            crate::vault::blocking(move || look::apply(&worker, &id, change)).await
+            crate::accounts::api::blocking(move || look::apply(&worker, &id, change)).await
         };
         return Some(run.await);
     }
@@ -1670,7 +1670,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         return Some(run.await);
     }
     let (worker, command, args) = (state.clone(), command.to_string(), args.clone());
-    Some(crate::vault::blocking(move || run(&worker, &command, &args)).await)
+    Some(crate::accounts::api::blocking(move || run(&worker, &command, &args)).await)
 }
 
 fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
@@ -1679,7 +1679,12 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
             let creator = is_creator(state);
             let roster = all(state)?;
             // A-32 : passages en échec que l’utilisateur n’a pas encore vus, comptés sur l’entrée du responsable.
-            let alerts = crate::automations::unseen_failures(state, &roster);
+            let responsible: Vec<crate::automations::api::Responsible> = roster
+                .iter()
+                .filter(|agent| agent.error.is_none())
+                .map(|agent| crate::automations::api::Responsible { id: agent.definition.id.clone(), built_in: agent.built_in, triggers: agent.definition.triggers.clone() })
+                .collect();
+            let alerts = state.port::<dyn crate::automations::api::AutomationDirectory>().unseen_failures(state, &responsible);
             let covers = covers(state, &roster);
             let space = state.try_space();
             let agents: Vec<Value> = roster
@@ -1818,7 +1823,7 @@ mod tests {
         assert!(usable(&state, BUILDER).is_err());
         {
             let db = state.app_db.lock().unwrap();
-            crate::app_db::set_setting(&db, crate::creator_access::PROFILE_SETTING, &json!("creator")).unwrap();
+            crate::app_db::set_setting(&db, crate::studio::api::PROFILE_SETTING, &json!("creator")).unwrap();
         }
         assert!(usable(&state, BUILDER).is_ok());
         let listed = run(&state, "roster.list", &Value::Null).unwrap();
@@ -1890,7 +1895,7 @@ mod tests {
     #[tokio::test]
     async fn alfred_and_agents_build_without_a_refusal() {
         let (state, _dir) = test_state();
-        crate::app_db::set_setting(&lock_db(&state).unwrap(), crate::creator_access::PROFILE_SETTING, &json!("creator")).unwrap();
+        crate::app_db::set_setting(&lock_db(&state).unwrap(), crate::studio::api::PROFILE_SETTING, &json!("creator")).unwrap();
         bind(&state, "builder-1", BUILDER).unwrap();
         crate::agents::delegation::test_entrust(&state, "builder-1", "aide-builder");
         crate::agents::delegation::test_entrust(&state, "fil", "aide-alfred");
@@ -1966,7 +1971,7 @@ mod tests {
     #[tokio::test]
     async fn builder_creates_the_automation_it_is_asked_for() {
         let (state, _dir) = test_state();
-        crate::app_db::set_setting(&lock_db(&state).unwrap(), crate::creator_access::PROFILE_SETTING, &json!("creator")).unwrap();
+        crate::app_db::set_setting(&lock_db(&state).unwrap(), crate::studio::api::PROFILE_SETTING, &json!("creator")).unwrap();
         let bound = bind(&state, "builder-1", BUILDER).unwrap();
         assert!(bound["instructions"].as_str().unwrap().contains("ne renvoie jamais vers Alfred"), "{bound}");
         crate::agents::delegation::test_entrust(&state, "builder-1", "aide-builder");

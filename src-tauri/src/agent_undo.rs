@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use super::{agent_dir, find, fingerprint, lock_db, look, set_approval, write_files, Definition, ALFRED, CHANGED};
 use crate::error::{AppError, AppResult};
-use crate::space::Space;
+use crate::space::types::Space;
 use crate::state::AppState;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

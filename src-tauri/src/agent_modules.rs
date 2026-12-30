@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 
 use crate::agent_roster::built_in_id;
 use crate::error::{AppError, AppResult};
-use crate::space::Space;
+use crate::space::types::Space;
 use crate::state::AppState;
 
 /// La liste d’une fiche, vérifiée : identifiant ou nom affiché d’un module de l’espace. Un module déjà sur la fiche y reste,

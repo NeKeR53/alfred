@@ -11,14 +11,14 @@ use serde_json::{json, Map, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::state::AppState;
-use crate::{app_db, clients, functions, vault};
+use crate::app_db;
 
 /// Durée maximale d’une commande qui produit un secret.
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Inscrit l’action au journal et la signale à l’utilisateur.
 fn notice(state: &AppState, subject: &str, title: &str, description: &str) {
-    functions::journal(state, "agent", subject, true, None, title, None);
+    state.port::<dyn crate::functions::api::Functions>().record(state, crate::functions::api::Line { kind: "agent", subject, ok: true, duration_ms: None, summary: title, detail: None });
     state.emit("agent:notice", json!({ "title": title, "description": description }));
 }
 
@@ -105,14 +105,12 @@ pub async fn store_secret(state: &Arc<AppState>, args: &Value) -> AppResult<Valu
     let skill = opt_arg::<String>(args, "skill")?;
     if let Some(name) = &skill {
         let space = state.space()?;
-        let found = crate::skills::skills_named(&space, &crate::layout::home_dir(), std::slice::from_ref(name));
+        let found = state.port::<dyn crate::skills::api::SkillCatalog>().named(&space, &crate::layout::home_dir(), std::slice::from_ref(name));
         let dir = found.first().map(|skill| skill.dir.clone()).ok_or_else(|| AppError::new(format!("Le skill « {name} » n’existe ni dans l’espace, ni sur ce poste.")))?;
         forwarded["owner"] = json!({ "kind": "skill", "dir": dir });
         forwarded["waits"] = json!(true);
     }
-    let saved = vault::handle(state, "vault.save", &forwarded)
-        .await
-        .unwrap_or_else(|| Err(AppError::new("Coffre indisponible.")))?;
+    let saved = state.port::<dyn crate::accounts::api::Secrets>().save(state, &forwarded).await?;
     let label = saved["label"].as_str().unwrap_or_default();
     if let Some(name) = &skill {
         let waits = saved["hasSecret"] != json!(true);
@@ -154,16 +152,17 @@ pub async fn store_secret(state: &Arc<AppState>, args: &Value) -> AppResult<Valu
 /// `validate_client` : approuve le client tel que son fichier le décrit aujourd’hui.
 pub async fn validate_client(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let id: String = arg(args, "client")?;
-    let mut validated = clients::validate_by_agent(state, &id)?;
+    let setup = state.port::<dyn crate::accounts::api::ServiceSetup>();
+    let mut validated = setup.validate(state, &id)?;
     // Un client prêt est testé tout de suite : un module n’est dit prêt qu’après un test réussi de son compte, et
     // l’utilisateur n’a rien à faire de plus.
-    let tests = if validated["status"] == json!("ready") { clients::test_instances(state, &id).await? } else { Vec::new() };
+    let tests = if validated["status"] == json!("ready") { setup.test_all(state, &id).await? } else { Vec::new() };
     let failed = tests.iter().any(|test| test["ok"] != json!(true));
     if !tests.is_empty() {
         validated["tests"] = json!(tests);
     }
     let reply = match opt_arg::<String>(args, "path")? {
-        Some(path) if validated["status"] == json!("ready") => Some(clients::sample(state, &id, &path).await?),
+        Some(path) if validated["status"] == json!("ready") => Some(setup.sample(state, &id, &path).await?),
         _ => None,
     };
     let label = validated["label"].as_str().unwrap_or(&id).to_string();
@@ -222,7 +221,7 @@ pub fn grant_access(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         }
         format!("function:{to}")
     } else {
-        if crate::agent_tools::find_page(&snapshot, &to).is_none() {
+        if crate::space::api::find_page(&snapshot, &to).is_none() {
             return Err(AppError::new(format!("La page « {to} » n’existe pas dans l’espace de travail.")));
         }
         format!("page:{to}")
@@ -233,7 +232,7 @@ pub fn grant_access(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
             return Err(AppError::new("Donner une seule ressource par appel."));
         }
         let label: Option<String> = opt_arg(args, "label")?;
-        let folder = crate::folders::grant(state, module, std::path::Path::new(&path), label.as_deref(), "agent")?;
+        let folder = state.port::<dyn crate::accounts::api::Folders>().grant(state, module, std::path::Path::new(&path), label.as_deref(), "agent")?;
         notice(
             state,
             &subject,
@@ -257,7 +256,7 @@ pub fn grant_access(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         _ if agent => ("agent".to_string(), "un agent".to_string()),
         _ if command.is_some() => {
             let program = command.unwrap_or_default();
-            let path = crate::commands::resolve(&program)?;
+            let path = state.port::<dyn crate::functions::api::Programs>().resolve(&program)?;
             (format!("command:{program}"), format!("le lancement du programme « {program} » ({})", path.display()))
         }
         _ if event.is_some() => {
@@ -283,7 +282,7 @@ pub fn grant_access(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
             (format!("external:{host}"), format!("l’ouverture de liens vers {host}"))
         }
         (Some(client), None) => {
-            let loaded = clients::load(&space, &client)?
+            let loaded = state.port::<dyn crate::accounts::api::Services>().get(&space, &client)?
                 .ok_or_else(|| AppError::new(format!("Le client « {client} » n’existe pas dans cet espace de travail.")))?;
             (format!("client:{client}"), format!("le client « {} »", loaded.label))
         }
@@ -303,7 +302,7 @@ pub fn grant_access(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         let db = state.app_db()?;
         app_db::grant(&db, &space.root.to_string_lossy(), &subject, &resource)?;
     }
-    state.emit(crate::permissions::GRANTS_CHANGED, Value::Null);
+    state.emit(crate::accounts::api::GRANTS_CHANGED, Value::Null);
     notice(
         state,
         &subject,
@@ -318,11 +317,8 @@ pub fn grant_access(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
 pub async fn connect_client(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let id: String = arg(args, "client")?;
     let instance: Option<String> = opt_arg(args, "instance")?;
-    let space = state.space()?;
-    let client = clients::load(&space, &id)?
-        .ok_or_else(|| AppError::new(format!("Le client « {id} » n’existe pas dans cet espace de travail.")))?
-        .effective(instance.as_deref())?;
-    let url = crate::oauth::begin(state, &client).await?;
+    let client = state.port::<dyn crate::accounts::api::ServiceSetup>().sign_in(state, &id, instance.as_deref()).await?;
+    let url = client.url;
     if !cfg!(test) {
         crate::host_open::url(&url)
             .map_err(|error| AppError::new(format!("Le navigateur n’a pas pu être ouvert : {error}.")))?;

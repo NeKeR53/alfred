@@ -34,7 +34,7 @@ use crate::space::{valid_id, Space};
 use crate::state::AppState;
 
 mod supervision;
-pub use supervision::{apply_correction, reports_for_agent, unseen_failures, unseen_failures_of};
+pub use supervision::{apply_correction, reports_for_agent, unseen_failures_of};
 
 mod launch;
 

@@ -242,12 +242,7 @@ pub struct ConsentOption<'a> {
     pub kind: ConsentKind,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConsentKind {
-    Allow,
-    AllowAlways,
-    Deny,
-}
+pub use crate::agents::api::OptionKind as ConsentKind;
 
 /// Ce qui attendait une réponse et n’existe plus.
 #[derive(Debug, Clone, Copy)]

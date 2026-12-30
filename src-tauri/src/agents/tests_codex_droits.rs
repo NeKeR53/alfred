@@ -42,7 +42,7 @@ impl Desk {
         let root = super::real(dir.path());
         scripted_codex(&root).await;
         let state = AppState::new(&root.join("data")).unwrap();
-        let space = crate::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+        let space = crate::space::types::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
         for name in ["meteo", "secret"] {
             let skill = space.root.join("skills").join(name);
             std::fs::create_dir_all(&skill).unwrap();

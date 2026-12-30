@@ -246,16 +246,7 @@ pub fn names_a_program(name: &str) -> bool {
     plain && !GENERAL_PROGRAMS.contains(&lower.as_str()) && !lower.starts_with("python")
 }
 
-/// Ce qu’un agent lance sans demande, hors de son bac à sable (AP-67).
-#[derive(Debug, Default, Clone, PartialEq)]
-pub struct Granted {
-    /// Scripts (chemins absolus) des skills cochés, et de l’espace là où l’agent n’écrit pas.
-    pub scripts: Vec<String>,
-    /// Commandes propres aux skills cochés, par leur nom (`olk`).
-    pub programs: Vec<String>,
-    /// Dossiers de ces skills : `uv run --project <dossier> olk`.
-    pub homes: Vec<String>,
-}
+pub use crate::skills::api::Grants as Granted;
 
 /// La commande simple est-elle celle d’un skill coché : `olk …`, `olk.cmd …`, `uv run [--project <skill>] olk …` ?
 fn runs_program(words: &[String], granted: &Granted, cwd: &str, windows: bool) -> bool {

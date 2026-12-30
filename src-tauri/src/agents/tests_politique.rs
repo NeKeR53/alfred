@@ -34,7 +34,7 @@ fn mails(state: &AppState) {
 /// Options d’une session, telles que `start` les prépare.
 fn options(state: &AppState, conversation: &str, autonomy: Autonomy) -> StartOptions {
     let space = state.space().unwrap();
-    let scope = crate::agent_tools::scope_of(state, conversation);
+    let scope = crate::conversation_scope::scope_of(state, conversation);
     let mut options = StartOptions {
         cwd: text(&space.root),
         space_dir: Some(text(&space.root)),
@@ -99,7 +99,7 @@ fn an_agent_runs_with_the_policy_of_alfred() {
         assert!(fence_profile(&agent, true).is_none(), "Windows : Codex sans bac à sable, comme Alfred");
         // Claude Code : même mode, pas de bac à sable.
         assert_eq!(permission_mode(agent.autonomy), permission_mode(alfred.autonomy));
-        let args = claude_arguments(&claude_options(&agent, Vec::new()), Some(4242), None).unwrap();
+        let args = claude_arguments(&claude_options(crate::agents::test_skills::<dyn crate::skills::api::SkillCommands>().as_ref(), &agent, Vec::new()), Some(4242), None).unwrap();
         assert!(!args.iter().any(|arg| arg.contains("\"sandbox\"")), "{args:?}");
         // OpenCode : mêmes règles de base.
         assert_eq!(permissions(agent.autonomy, false, true), permissions(alfred.autonomy, false, true));

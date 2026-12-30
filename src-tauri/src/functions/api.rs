@@ -15,6 +15,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
+use crate::agents::api::{Autonomy, Provider};
 use crate::error::{AppError, AppResult};
 use crate::space::types::Space;
 use crate::state::AppState;
@@ -111,6 +112,10 @@ pub trait Programs: Send + Sync {
     fn module_harness(&self, state: &AppState, module: &str) -> Option<ModuleHarness>;
     /// Ce que `check` dit de `agent` dans `module.json`.
     fn agent_problems(&self, agent: &ModuleAgent) -> Vec<String>;
+    /// Réglages que prendra une conversation liée à ce module (`agentModules.bind`).
+    fn session_settings(&self, state: &AppState, module: &str, args: &Value) -> AppResult<Value>;
+    /// Ce que le module impose à une session de sa page : harnais, modèle, effort, autorisation.
+    fn impose(&self, state: &AppState, module: &str, provider: &mut Provider, model: &mut Option<String>, effort: &mut Option<String>, autonomy: &mut Autonomy) -> AppResult<()>;
 }
 
 // --- États, partage et canaux ------------------------------------------------------------------------------------

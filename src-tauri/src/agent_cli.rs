@@ -14,6 +14,8 @@ use std::sync::Arc;
 use serde_json::{json, Map, Value};
 
 pub use crate::entry::api::BRIDGE_METHOD;
+#[cfg(test)]
+use crate::harness_commands::{is_alfred_line as is_alfred_command, is_alfred_powershell};
 use crate::error::{AppError, AppResult};
 use crate::pill::files;
 use crate::state::AppState;
@@ -819,52 +821,6 @@ pub fn harness_env(state: &AppState, port: u16, token: &str) -> Vec<(&'static st
     ]
 }
 
-/// Une commande shell qui ne fait que lancer `alfred` (un seul programme, sans enchaînement ni substitution) : les
-/// harnais la laissent passer sans demander.
-pub fn is_alfred_command(command: &str) -> bool {
-    let command = command.trim();
-    let command = command.strip_prefix("bash -lc ").or_else(|| command.strip_prefix("/bin/zsh -lc ")).unwrap_or(command);
-    let command = command.trim_matches(|c| c == '\'' || c == '"').trim();
-    let Some(rest) = command.strip_prefix("alfred") else { return false };
-    if !(rest.is_empty() || rest.starts_with(' ')) {
-        return false;
-    }
-    let safe = |head: &str| !["&&", "||", ";", "|", "`", "$(", ">", "<", "&", "\n"].iter().any(|danger| head.contains(danger));
-    // Un document en ligne (`<<'EOF'`) donne du code à `alfred run` : il est permis s’il finit la commande.
-    let Some((head, document)) = rest.split_once("<<") else { return safe(rest) };
-    let Some((tag, body)) = document.split_once('\n') else { return false };
-    let tag = tag.trim().trim_start_matches('-').trim_matches(|c| c == '\'' || c == '"');
-    let quoted = document.trim_start().starts_with(['\'', '"']);
-    // Sans guillemets, le shell remplacerait `$(…)` dans le document : seul un document cité est permis.
-    quoted && !tag.is_empty() && body.trim_end().lines().last().map(str::trim) == Some(tag) && safe(head)
-}
-
-/// Comme `is_alfred_command`, pour PowerShell : en plus, ni sous-expression (`(…)`, `@(…)`), ni bloc, ni variable, qui
-/// y exécutent ou lisent autre chose, même entre guillemets doubles. `--json "@fichier"` passe : cité, `@` est un texte.
-pub fn is_alfred_powershell(command: &str) -> bool {
-    !command.contains("<<") && !command.contains(['(', ')', '{', '}', '$', '\n', '\r']) && at_signs_are_quoted(command) && is_alfred_command(command)
-}
-
-/// Chaque `@` est entre guillemets fermés. Nu, PowerShell y lit une variable étalée (`@args`), un tableau ou un document en
-/// ligne (`@"`). Il prend aussi les guillemets courbes pour des guillemets : une apostrophe de texte ferme `'…'`.
-fn at_signs_are_quoted(command: &str) -> bool {
-    let quote = |c: char| match c {
-        '"' | '“' | '”' | '„' => Some('"'),
-        '\'' | '‘' | '’' | '‚' | '‛' => Some('\''),
-        _ => None,
-    };
-    let mut open = None;
-    for c in command.chars() {
-        match (open, quote(c)) {
-            (None, Some(kind)) => open = Some(kind),
-            (Some(kind), Some(found)) if kind == found => open = None,
-            (None, None) if c == '@' => return false,
-            _ => {}
-        }
-    }
-    open.is_none() || !command.contains('@')
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1098,7 +1054,7 @@ mod tests {
         let _ = state.server.set(crate::state::ServerInfo { port });
         let app = crate::script_sdk::routes().with_state(state.clone());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        let space = crate::space::types::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         state.set_space(Some(space));
         state.agent_tokens.lock().unwrap().insert("jeton".into(), "conversation".into());
         crate::agent_roster::bind_for_test(&state, "conversation", crate::agent_roster::BUILDER);

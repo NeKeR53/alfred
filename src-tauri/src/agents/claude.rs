@@ -976,7 +976,7 @@ const RULE_HOOK: &str = "alfred-regle";
 /// Options du CLI pour une session : `extra` s’ajoute aux dossiers ouverts (le dossier d’échange de la conversation).
 /// Les dossiers accordés par la fiche d’un agent (AP-16) y entrent chacun à son niveau : ouverts (`--add-dir`), lus sans
 /// demande ; écrits sans demande s’ils sont en lecture et écriture, `Edit` refusé et `denyWrite` sinon.
-pub(super) fn claude_options(options: &StartOptions, extra: Vec<String>) -> ClaudeOptions {
+pub(super) fn claude_options(commands: &dyn crate::skills::api::SkillCommands, options: &StartOptions, extra: Vec<String>) -> ClaudeOptions {
     let mut roots = options.roots();
     let (writable, read_only): (Vec<_>, Vec<_>) = options.agent_folders.iter().partition(|folder| folder.writable);
     let text = |folders: &[&crate::agent_skill_fence::AgentFolder]| -> Vec<String> {
@@ -1000,9 +1000,9 @@ pub(super) fn claude_options(options: &StartOptions, extra: Vec<String>) -> Clau
         sandbox: options.autonomy == Autonomy::Workspace,
         core_only: options.given_skills_only && options.fenced_agent.is_none(),
         skill_commands: [
-            crate::skills::script_commands(&options.skill_scripts, Path::new(&options.cwd)),
-            crate::skills::program_commands(&options.skill_programs, &options.skill_homes),
-            crate::skills::prefix_commands(&options.cli_commands),
+            commands.script_commands(&options.skill_scripts, Path::new(&options.cwd)),
+            commands.program_commands(&options.skill_programs, &options.skill_homes),
+            crate::skills::api::prefix_commands(&options.cli_commands),
         ]
         .concat(),
         without_project: options.without_space_guide,
@@ -1041,7 +1041,7 @@ impl Claude {
             }
         }
         // Réglages, plugins et skills du poste lus sur le disque : le fil d’exécution est cédé aux autres tâches.
-        let claude = crate::blocking::run(|| claude_options(options, roots));
+        let claude = crate::blocking::run(|| claude_options(launch.state.port::<dyn crate::skills::api::SkillCommands>().as_ref(), options, roots));
         let mut arguments = claude_arguments(&claude, launch.token.as_ref().map(|_| launch.port), prompt.as_deref())?;
         // Un poste a des centaines de skills : la ligne de commande de Windows (32 Kio) ne les tiendrait pas.
         if let Some(at) = arguments.iter().position(|argument| argument == "--settings").filter(|_| options.fenced_agent.is_some()) {
@@ -1051,7 +1051,7 @@ impl Claude {
         let mut command = command(&launch.program, Some(&options.cwd));
         command.args(arguments);
         if let Some(token) = &launch.token {
-            command.envs(crate::agent_cli::harness_env(&launch.state, launch.port, token));
+            command.envs(launch.state.port::<dyn crate::entry::api::AlfredCli>().harness_env(&launch.state, launch.port, token));
         }
         if !options.one_shot {
             // Claude Code 2.1 ne donne sa liste de tâches (`TodoWrite`) qu’aux anciens modèles : Alfred la demande pour
@@ -1487,7 +1487,7 @@ mod tests {
     #[test]
     fn an_agent_with_one_checked_skill_sees_only_that_one() {
         let dir = tempfile::tempdir().unwrap();
-        let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        let space = crate::space::types::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         for name in ["meteo", "secret"] {
             let skill = space.root.join("skills").join(name);
             std::fs::create_dir_all(skill.join("scripts")).unwrap();
@@ -1496,7 +1496,7 @@ mod tests {
         }
         let home = dir.path().join("home");
         std::fs::create_dir_all(home.join(".claude/skills/perso")).unwrap();
-        let fence = crate::agent_skill_fence::fence_of(&space, &["meteo".into()], &Some(home.clone()));
+        let fence = crate::agent_skill_fence::fence_of(crate::agents::test_skills::<dyn crate::skills::api::SkillCatalog>().as_ref(), &space, &["meteo".into()], &Some(home.clone()));
         let text = |dirs: &[std::path::PathBuf]| dirs.iter().map(|dir| dir.to_string_lossy().to_string()).collect::<Vec<_>>();
         // Comme `Claude::start` avec les options de `session::apply_agent_fence`.
         let settings = crate::agent_native_skills::claude_settings(&space.root, &Some(home.clone()));
@@ -1505,7 +1505,7 @@ mod tests {
             closed_dirs: text(&fence.closed),
             settings: settings.as_object().cloned().unwrap(),
             read_dirs: text(&fence.allowed),
-            skill_commands: crate::skills::script_commands(&fence.scripts, &space.root),
+            skill_commands: crate::agents::test_skills::<dyn crate::skills::api::SkillCommands>().script_commands(&fence.scripts, &space.root),
             permission_mode: Some("bypassPermissions".into()),
             ..ClaudeOptions::default()
         };
@@ -1540,7 +1540,7 @@ mod tests {
     fn classic_skill_scripts_pass_without_a_prompt_and_nothing_else() {
         let scripts = vec!["/espace/skills/relire/scripts/relire.py".to_string()];
         let options = ClaudeOptions {
-            skill_commands: crate::skills::script_commands(&scripts, Path::new("/espace")),
+            skill_commands: crate::agents::test_skills::<dyn crate::skills::api::SkillCommands>().script_commands(&scripts, Path::new("/espace")),
             ..ClaudeOptions::default()
         };
         let args = claude_arguments(&options, Some(4242), None).unwrap();
@@ -1590,7 +1590,7 @@ mod tests {
         assert!(skilled.iter().any(|arg| arg.contains("\"excludedCommands\":[\"python3 /skills/mails/lire.py *\"]")), "{skilled:?}");
         // « Seulement dans son dossier » : tout le réseau pour un agent, le cœur seul pour une page.
         let network = |options: &StartOptions| {
-            let args = claude_arguments(&claude_options(options, Vec::new()), Some(1), None).unwrap();
+            let args = claude_arguments(&claude_options(crate::agents::test_skills::<dyn crate::skills::api::SkillCommands>().as_ref(), options, Vec::new()), Some(1), None).unwrap();
             let settings = args.windows(2).find(|pair| pair[0] == "--settings").unwrap()[1].clone();
             let settings: Value = serde_json::from_str(&settings).unwrap();
             assert_eq!(settings["sandbox"]["enabled"], true);

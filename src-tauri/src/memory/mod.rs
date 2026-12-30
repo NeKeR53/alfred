@@ -40,7 +40,7 @@ use crate::state::AppState;
 use files::Entry;
 use settings::Settings;
 
-pub use api::{AGENT_SOURCE, EXCHANGES_DIR};
+pub use api::AGENT_SOURCE;
 /// Délai avant le premier rattrapage après le démarrage : l’ouverture d’Alfred passe d’abord.
 const FIRST_CATCH_UP: Duration = Duration::from_secs(45);
 /// Rattrapage pendant qu’Alfred reste ouvert.

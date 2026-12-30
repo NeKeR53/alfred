@@ -4,7 +4,7 @@
 use super::*;
 use crate::agent_roster::{applied_autonomy, bind, card_autonomy, find, microphone, save_by_user, BUILDER};
 use crate::clients::testing::test_state;
-use crate::space::ModuleManifest;
+use crate::space::api::ModuleManifest;
 
 fn desk() -> (std::sync::Arc<AppState>, tempfile::TempDir) {
     let (state, dir) = test_state();

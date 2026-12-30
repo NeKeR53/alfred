@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
 use super::api::*;
+use crate::agents::api::{Autonomy, Provider};
 use crate::error::{AppError, AppResult};
 use crate::ports::Ports;
 use crate::space::types::Space;
@@ -126,6 +127,14 @@ impl Programs for HeldPrograms {
 
     fn agent_problems(&self, agent: &ModuleAgent) -> Vec<String> {
         module_agent::agent_problems(agent)
+    }
+
+    fn session_settings(&self, state: &AppState, module: &str, args: &Value) -> AppResult<Value> {
+        module_agent::resolve(state, module, args)
+    }
+
+    fn impose(&self, state: &AppState, module: &str, provider: &mut Provider, model: &mut Option<String>, effort: &mut Option<String>, autonomy: &mut Autonomy) -> AppResult<()> {
+        module_agent::apply(state, module, provider, model, effort, autonomy)
     }
 }
 

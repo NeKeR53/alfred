@@ -4,6 +4,11 @@
 //! programme, ses arguments ni son environnement, et ne parle aucun protocole.
 
 pub mod api;
+
+#[cfg(test)]
+mod tests_ports;
+#[cfg(test)]
+pub(crate) use tests_ports::test_skills;
 pub mod provide;
 
 mod claude;

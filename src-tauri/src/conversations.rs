@@ -326,7 +326,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             save(&*state.app_db()?, &id, &space, &text, &header)?;
             // Archivée, elle n’attend plus rien : ses questions partent (AP-158).
             if conversation["archived"] == json!(true) {
-                crate::pill::closing::drop_questions(state, |question| question.conversation == id);
+                state.port::<dyn crate::pill::api::Attention>().withdraw(state, crate::pill::api::Gone::Conversation(&id));
             }
             Ok(Value::Null)
         }),
@@ -343,14 +343,14 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             {
                 let db = state.app_db()?;
                 db.execute("DELETE FROM conversations WHERE id = ?1", params![id])?;
-                crate::mockup_gate::forget(&db, &id)?;
             }
+            state.port::<dyn crate::studio::api::Mockups>().forget(state, &id)?;
             crate::agents::task_course::forget(state, &id)?;
             if let Ok(dir) = exchange_path(state, &id) {
                 crate::best_effort::remove_dir_all(&dir);
             }
             crate::agents::session::forget_first_instructions(state, &id);
-            crate::pill::conversation_deleted(state, &id);
+            state.port::<dyn crate::pill::api::Exchanges>().conversation_deleted(state, &id);
             Ok(Value::Null)
         }),
 

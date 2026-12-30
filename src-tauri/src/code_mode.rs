@@ -1374,6 +1374,7 @@ async fn approve_write(state: &AppState, run: &Run, function: &ResolvedFunction,
 }
 
 /// La même règle d’accord pour une écriture qu’un agent lance hors de Code Mode (tâche de fond, AP-14).
+#[cfg(test)]
 pub(crate) async fn approve_for_agent(state: &AppState, conversation: &str, function: &ResolvedFunction, input: &Value) -> AppResult<()> {
     approve_reference(state, conversation, &function.reference, &function.description, input).await
 }

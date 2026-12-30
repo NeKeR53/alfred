@@ -45,7 +45,7 @@ use serde_json::{json, Value};
 use super::session::Harness;
 use crate::app_db::{self, AgentScope};
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::Space;
+use crate::space::types::Space;
 use crate::state::AppState;
 
 const SUMMARY_CHARS: usize = 600;
@@ -101,7 +101,7 @@ const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
 ];
 
 fn open(space: &Space) -> AppResult<Connection> {
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     // `provider`, `model`, `effort` : le harnais de la coordinatrice (`remember_harness`), ce que la tâche précise.
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS _alfred_agent_coordinators (
@@ -178,7 +178,7 @@ pub fn may_delegate(state: &AppState, conversation: &str) -> bool {
     if is_coordinator(state, conversation) {
         return true;
     }
-    let scope = crate::agent_tools::scope_of(state, conversation);
+    let scope = crate::conversation_scope::scope_of(state, conversation);
     (scope.is_none() || passage_of(scope.as_ref()).is_some()) && state.try_space().is_some()
 }
 
@@ -262,7 +262,7 @@ pub fn test_entrust(state: &AppState, coordinator: &str, conversation: &str) {
 
 /// Conversation lancée par une page ou tâche déléguée : personne n’y répond, sauf si l’utilisateur y écrit.
 pub fn runs_for_another(state: &AppState, conversation: &str) -> bool {
-    crate::agent_tools::scope_of(state, conversation).is_some()
+    crate::conversation_scope::scope_of(state, conversation).is_some()
         || state.try_space().and_then(|space| open(&space).ok()).is_some_and(|db| is_delegate(&db, conversation).unwrap_or(false))
 }
 
@@ -272,7 +272,7 @@ fn ensure_coordinator(state: &AppState, conversation: &str) -> AppResult<()> {
     if is_coordinator(state, conversation) {
         return Ok(());
     }
-    let scope = crate::agent_tools::scope_of(state, conversation);
+    let scope = crate::conversation_scope::scope_of(state, conversation);
     let passage = passage_of(scope.as_ref()).is_some();
     if scope.is_some() && !passage {
         return Err(AppError::new("Une conversation lancée par une page ne répartit le travail que si la page l’a lancée avec `coordinator: true`."));
@@ -383,25 +383,25 @@ fn module_name(state: &AppState, module: &str) -> String {
 /// que la tâche ou la coordinatrice précisent ; `None` si le module n’en a pas. Un module secret demande un modèle
 /// secret réglé pour lui : sinon la tâche ne part pas (`ai-secret`).
 fn module_task_harness(state: &AppState, module: &str) -> AppResult<Option<Harness>> {
-    let harness = crate::module_agent::module_harness(state, module);
-    if crate::ai_secret::module_secret(state, module) {
+    let harness = state.port::<dyn crate::functions::api::Programs>().module_harness(state, module);
+    if state.port::<dyn crate::ai::api::Secrecy>().module_secret(state, module) {
         let Some(own) = &harness else {
-            return Err(crate::ai_secret::refused(module, crate::i18n::fr("aucun modèle n’est réglé pour lui, la tâche ne part pas.")));
+            return Err(crate::ai::api::refused(module, crate::i18n::fr("aucun modèle n’est réglé pour lui, la tâche ne part pas.")));
         };
         let provider = own.provider.as_deref().unwrap_or_default();
-        if !crate::ai_secret::harness_secret(state, provider, own.model.as_deref()) {
-            let title = crate::ai_secret::harness_title(provider, own.model.as_deref());
-            return Err(crate::ai_secret::refused(module, &crate::i18n::fr(format!("{title} n’est pas un modèle secret, la tâche ne part pas."))));
+        if !state.port::<dyn crate::ai::api::Secrecy>().harness_secret(state, provider, own.model.as_deref()) {
+            let title = state.port::<dyn crate::ai::api::Secrecy>().harness_title(provider, own.model.as_deref());
+            return Err(crate::ai::api::refused(module, &crate::i18n::fr(format!("{title} n’est pas un modèle secret, la tâche ne part pas."))));
         }
     }
-    Ok(harness)
+    Ok(harness.map(|own| Harness { provider: own.provider, model: own.model, effort: own.effort }))
 }
 
 /// Résultat d’une tâche que la coordinatrice ne voit pas : celle d’un module secret, quand elle ne tourne pas sur un
 /// modèle secret. Rend la phrase qui le remplace.
 fn kept_result(state: &AppState, coordinator: &str, module: Option<&str>) -> Option<String> {
     let module = module?;
-    if !crate::ai_secret::module_secret(state, module) || crate::ai_secret::conversation_secret(state, coordinator) {
+    if !state.port::<dyn crate::ai::api::Secrecy>().module_secret(state, module) || state.port::<dyn crate::ai::api::Secrecy>().conversation_secret(state, coordinator) {
         return None;
     }
     Some(format!("Résultat gardé dans la conversation du délégué : le module {} est secret.", module_name(state, module)))
@@ -484,7 +484,7 @@ fn goes_to_thread(state: &AppState, task: &Value) -> bool {
     let coordinator = task["coordinator"].as_str().unwrap_or_default();
     task["module"].is_null()
         && task["agent"].as_str().is_some_and(|agent| agent != crate::agent_roster::agent_of(state, coordinator))
-        && crate::agent_tools::scope_of(state, coordinator).is_none()
+        && crate::conversation_scope::scope_of(state, coordinator).is_none()
 }
 
 fn tasks_of(db: &Connection, coordinator: &str) -> AppResult<Vec<Value>> {
@@ -504,22 +504,22 @@ fn task_dir(state: &AppState, scope: Option<&AgentScope>, root: &Path, anywhere:
             AppError::new("Un dossier accordé (`folder`) ne vaut que pour une coordinatrice lancée par une page ; utilise `path`.")
         })?;
         let id = folder["id"].as_str().ok_or_else(|| AppError::new("`folder` demande son `id`."))?;
-        return crate::folders::resolve_dir(state, &scope.module, id, folder["path"].as_str());
+        return state.port::<dyn crate::accounts::api::Folders>().resolve_dir(state, &scope.module, id, folder["path"].as_str());
     }
     if let Some(asked) = task.path.as_deref().map(Path::new).filter(|_| anywhere && scope.is_none()) {
         let asked = root.join(asked);
         if !asked.is_dir() {
             return Err(AppError::new(format!("La tâche « {} » vise un dossier introuvable.", task.key)));
         }
-        return Ok(crate::folders::plain(&asked.canonicalize()?));
+        return Ok(crate::accounts::api::plain(&asked.canonicalize()?));
     }
     // `resolve` attend une racine déjà résolue (liens symboliques, `/var` → `/private/var` sous macOS).
     let root = root.canonicalize().map_err(|_| AppError::new("Le dossier de la coordinatrice est introuvable."))?;
-    let path = crate::folders::resolve(&root, task.path.as_deref().unwrap_or_default())?;
+    let path = crate::accounts::api::resolve(&root, task.path.as_deref().unwrap_or_default())?;
     if !path.is_dir() {
         return Err(AppError::new(format!("La tâche « {} » vise un dossier introuvable.", task.key)));
     }
-    Ok(crate::folders::plain(&path))
+    Ok(crate::accounts::api::plain(&path))
 }
 
 /// Ce qui borne les délégués d’une coordinatrice (AP-22 à AP-25).
@@ -573,7 +573,7 @@ fn open_passages() -> &'static Mutex<HashSet<String>> {
 /// confie pourrait venir d’un module secret. Sans harnais précisé, le délégué prend celui de la coordinatrice.
 fn public_after_secret(state: &AppState, coordinator: &Harness, delegate: &Harness) -> Option<String> {
     let secret = |harness: &Harness| {
-        harness.provider.as_deref().is_some_and(|provider| crate::ai_secret::harness_secret(state, provider, harness.model.as_deref()))
+        harness.provider.as_deref().is_some_and(|provider| state.port::<dyn crate::ai::api::Secrecy>().harness_secret(state, provider, harness.model.as_deref()))
     };
     if !secret(coordinator) || delegate.provider.is_none() || secret(delegate) {
         return None;
@@ -581,7 +581,7 @@ fn public_after_secret(state: &AppState, coordinator: &Harness, delegate: &Harne
     let provider = delegate.provider.as_deref().unwrap_or_default();
     Some(crate::i18n::fr(format!(
         "ta conversation tourne sur un modèle secret, et {} n’en est pas un.",
-        crate::ai_secret::harness_title(provider, delegate.model.as_deref())
+        state.port::<dyn crate::ai::api::Secrecy>().harness_title(provider, delegate.model.as_deref())
     )))
 }
 
@@ -637,7 +637,7 @@ fn end_passage_tasks(db: &Connection, coordinator: &str, reason: &str) -> AppRes
 /// chaque action ») suit donc aussi. Une page et un module gardent le leur : `None`.
 fn inherited_autonomy(state: &AppState, coordinator: &str) -> Option<&'static str> {
     use crate::agents::session::Autonomy;
-    if crate::agent_tools::scope_of(state, coordinator).is_some_and(|scope| !super::unattended::is_run_scope(&scope)) {
+    if crate::conversation_scope::scope_of(state, coordinator).is_some_and(|scope| !super::unattended::is_run_scope(&scope)) {
         return None;
     }
     if let Some(live) = crate::consents::autonomy(state, coordinator) {
@@ -675,7 +675,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
         }
     }
     let tasks: Vec<TaskInput> = arg(args, "tasks")?;
-    let scope = crate::agent_tools::scope_of(state, coordinator);
+    let scope = crate::conversation_scope::scope_of(state, coordinator);
     // Seule une page tient ses délégués à son module ; un passage d’automatisation a les droits de son agent.
     let page = scope.as_ref().filter(|scope| passage_of(Some(scope)).is_none());
     if tasks.is_empty() {
@@ -826,7 +826,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
         ids.insert(task.key.clone(), id);
     }
     state.emit("agent:tasks", json!({ "coordinator": coordinator }));
-    crate::pill::activities::entrusted(coordinator);
+    state.port::<dyn crate::pill::api::Activity>().entrusted(coordinator);
     // Le départ se voit dans le fil d’Alfred : à qui, et quoi (AP-46).
     // La demande de la pastille qu’Alfred confie (AP-141). Elle ne fait jamais échouer l’envoi.
     let pill_request = args.get("request").and_then(Value::as_str);
@@ -841,7 +841,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
             }
             // Le choix d’Alfred sur une demande de la pastille apprend à l’aiguilleur (AP-91).
             if let (Some(agent), true) = (entrusted, from == crate::agent_roster::ALFRED) {
-                unknown_request |= !crate::learned::pastille::entrusted(state, coordinator, agent, pill_request, ids.get(&task.key).map(String::as_str));
+                unknown_request |= !state.port::<dyn crate::ai::api::Routing>().entrusted(state, coordinator, agent, pill_request, ids.get(&task.key).map(String::as_str));
             }
             let to = entrusted.unwrap_or(crate::agent_traces::WORKER);
             crate::agent_traces::record(state, crate::agent_traces::Kind::Mission, &from, to, &format!("« {} »\n{}", task.key, task.goal));
@@ -1139,7 +1139,7 @@ fn claim_with(
         task["inherited"] = json!(inherited);
         if let Some(module) = &module {
             task["moduleName"] = json!(module_name(state, module));
-            task["secret"] = json!(crate::ai_secret::module_secret(state, module));
+            task["secret"] = json!(state.port::<dyn crate::ai::api::Secrecy>().module_secret(state, module));
         }
         task["status"] = json!("running");
         // Une mission déjà partie garde sa conversation ; une mission neuve va dans le fil de son agent (AP-46).
@@ -1230,7 +1230,7 @@ fn attach_thread(state: &AppState, id: &str, conversation: &str, harness: &Harne
         .optional()?
         .ok_or_else(|| AppError::new("Cette tâche n’existe pas."))?;
     let agent = agent.ok_or_else(|| AppError::new("Cette tâche n’a pas d’agent : elle n’a pas de fil."))?;
-    if crate::agent_tools::scope_of(state, conversation).is_some() || is_delegate(&db, conversation)? {
+    if crate::conversation_scope::scope_of(state, conversation).is_some() || is_delegate(&db, conversation)? {
         return Err(AppError::new("Cette conversation n’est pas le fil d’un agent."));
     }
     if let Some(refused) = coordinator_harness(state, &db, &coordinator).and_then(|known| public_after_secret(state, &known, harness)) {
@@ -1286,7 +1286,7 @@ fn checked_contract(cwd: &Path, report: &Value) -> (String, String, Vec<String>,
         .into_iter()
         .flatten()
         .filter_map(Value::as_str)
-        .filter(|path| crate::folders::resolve(cwd, path).is_ok_and(|full| full.exists()))
+        .filter(|path| crate::accounts::api::resolve(cwd, path).is_ok_and(|full| full.exists()))
         .map(str::to_owned)
         .take(100)
         .collect();
@@ -1477,7 +1477,7 @@ pub fn read_report(state: &AppState, coordinator: &str, id: &str, page: usize) -
         .optional()?
         .ok_or_else(|| AppError::new("Cette tâche n’appartient pas à cette conversation."))?;
     if let (Some(module), Some(_)) = (&module, kept_result(state, coordinator, module.as_deref())) {
-        return Err(crate::ai_secret::refused(
+        return Err(crate::ai::api::refused(
             module,
             crate::i18n::fr("cette conversation tourne sur un modèle public, son rapport reste dans la conversation du délégué."),
         ));
@@ -1535,7 +1535,7 @@ const WAIT_FOR_IT: &str = "Personne ne te relancera : attends la tâche par `alf
 
 /// Cette coordinatrice attend-elle ses tâches dans son tour (passage d’automatisation, délégué) ?
 fn waits(state: &AppState, conversation: &str) -> bool {
-    passage_of(crate::agent_tools::scope_of(state, conversation).as_ref()).is_some() || is_delegate_conversation(state, conversation)
+    passage_of(crate::conversation_scope::scope_of(state, conversation).as_ref()).is_some() || is_delegate_conversation(state, conversation)
 }
 
 fn checked_instruction(text: Option<&str>) -> AppResult<Option<&str>> {
@@ -1580,9 +1580,9 @@ pub fn relaunch(state: &AppState, coordinator: &str, id: &str, extra: Option<&st
         params![id, coordinator, extra, in_place, crate::clock::now_millis()],
     )?;
     // Elle suit désormais le tour qui la relance (AP-182).
-    crate::pill::settled::asked_again(state, coordinator, id);
+    state.port::<dyn crate::pill::api::Exchanges>().mission_asked_again(state, coordinator, id);
     state.emit("agent:tasks", json!({ "coordinator": coordinator }));
-    crate::pill::activities::entrusted(coordinator);
+    state.port::<dyn crate::pill::api::Activity>().entrusted(coordinator);
     Ok(json!({
         "relaunched": id,
         "conversation": if in_place || thread { "same" } else { "new" },
@@ -1613,7 +1613,7 @@ pub fn add_to_task(state: &AppState, coordinator: &str, id: &str, text: &str, as
             params![id, coordinator, message, crate::clock::now_millis()],
         )?;
     }
-    crate::pill::settled::asked_again(state, coordinator, id);
+    state.port::<dyn crate::pill::api::Exchanges>().mission_asked_again(state, coordinator, id);
     if live {
         push_action(&db, id, Action { kind: "message".into(), text: Some(message) })?;
         state.emit("agent:tasks", json!({ "coordinator": coordinator }));
@@ -1994,7 +1994,7 @@ fn progress(state: &AppState) -> AppResult<Vec<(String, usize, usize)>> {
 fn sync_pill(state: &AppState) {
     match progress(state) {
         #[cfg(not(test))]
-        Ok(working) => crate::pill::activities::sync_delegation(state, working),
+        Ok(working) => state.port::<dyn crate::pill::api::Activity>().delegations(state, working),
         #[cfg(test)]
         Ok(working) => tests_pill::sync(state, working),
         Err(error) => log::warn!("Tâches déléguées non montrées dans la pastille : {}", error.message),
@@ -2027,7 +2027,7 @@ mod tests_pill {
                 working.push((coordinator.clone(), *done, *total));
             }
         }
-        crate::pill::activities::sync_delegation(state, working);
+        state.port::<dyn crate::pill::api::Activity>().delegations(state, working);
     }
 }
 
@@ -2107,7 +2107,7 @@ mod tests {
     #[tokio::test]
     async fn a_tool_that_waits_for_no_task_never_opens_the_space_database() {
         let (state, dir, _) = setup();
-        let database = dir.path().join("espace").join(crate::space::LOCAL_DIR).join("data.sqlite");
+        let database = dir.path().join("espace").join(crate::space::types::LOCAL_DIR).join("data.sqlite");
         assert!(!database.exists());
         assert!(call_waiting(&state, "c1", "meeting_start", &json!({})).await.is_none());
         assert!(!database.exists(), "base ouverte pour rien");
@@ -2216,7 +2216,7 @@ mod tests {
     fn an_older_base_gets_the_harness_columns() {
         let (state, _dir, work) = setup();
         let space = state.space().unwrap();
-        crate::space_db::open(&space)
+        space.open_database()
             .unwrap()
             .execute_batch(
                 "CREATE TABLE _alfred_agent_coordinators (
@@ -2675,7 +2675,7 @@ mod tests {
     }
 
     fn module(state: &AppState, id: &str, secret: bool) {
-        let manifest = crate::space::ModuleManifest {
+        let manifest = crate::space::api::ModuleManifest {
             id: id.into(),
             name: format!("Module {id}"),
             version: "1.0.0".into(),
@@ -2718,9 +2718,9 @@ mod tests {
         assert!(ready[1]["moduleName"].is_null());
         attach(&state, ready[0]["id"].as_str().unwrap(), "delegue-notes").unwrap();
         attach(&state, ready[1]["id"].as_str().unwrap(), "delegue-libre").unwrap();
-        let scope = crate::agent_tools::scope_of(&state, "delegue-notes").expect("périmètre du module");
+        let scope = crate::conversation_scope::scope_of(&state, "delegue-notes").expect("périmètre du module");
         assert_eq!((scope.module.as_str(), scope.only, scope.functions.len()), ("notes", false, 0));
-        assert!(crate::agent_tools::scope_of(&state, "delegue-libre").is_none(), "sans module, le périmètre de la coordinatrice");
+        assert!(crate::conversation_scope::scope_of(&state, "delegue-libre").is_none(), "sans module, le périmètre de la coordinatrice");
         // Le délégué atteint son module ; une conversation sur un autre modèle aussi (AP-101). Le module devenu secret, sur un
         // modèle secret : elle reçoit la consigne de déléguer.
         crate::ai_secret::guard_module(&state, "delegue-notes", "notes").unwrap();

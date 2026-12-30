@@ -1030,8 +1030,8 @@ impl Inner {
             let cwd = cwd.unwrap_or_else(|| self.options.cwd.clone());
             let command = request.and_then(|request| request.command);
             let script = |command: &str| {
-                crate::skills::is_granted_command(command, &self.options.granted(), std::path::Path::new(&cwd))
-                    || crate::skills::is_allowed_command(command, &crate::skills::prefix_commands(&self.options.cli_commands))
+                self.sink.state().port::<dyn crate::skills::api::SkillCommands>().is_granted_command(command, &self.options.granted(), std::path::Path::new(&cwd))
+                    || self.sink.state().port::<dyn crate::skills::api::SkillCommands>().is_allowed_command(command, &crate::skills::api::prefix_commands(&self.options.cli_commands))
             };
             // Skill classique (sans module) : ses scripts se lancent comme hors d’Alfred.
             if command.as_deref().is_some_and(|command| crate::harness_commands::is_alfred_command(command, crate::harness_commands::Shell::Posix) || script(command)) {
@@ -1201,7 +1201,7 @@ fn heredoc_prefix(options: &StartOptions, windows: bool) -> Option<String> {
 
 /// Environnement du processus partagé : le `PATH` avec la CLI `alfred`, le même pour toutes les conversations.
 fn shared_env(launch: &Launch) -> Vec<(&'static str, String)> {
-    crate::agent_cli::harness_env(&launch.state, launch.port, "").into_iter().filter(|(name, _)| *name == "PATH").collect()
+    launch.state.port::<dyn crate::entry::api::AlfredCli>().harness_env(&launch.state, launch.port, "").into_iter().filter(|(name, _)| *name == "PATH").collect()
 }
 
 fn base_config(options: &StartOptions) -> Value {
@@ -1393,7 +1393,7 @@ impl Codex {
         let env = launch
             .token
             .as_deref()
-            .map(|token| crate::agent_cli::harness_env(&launch.state, launch.port, token))
+            .map(|token| launch.state.port::<dyn crate::entry::api::AlfredCli>().harness_env(&launch.state, launch.port, token))
             .unwrap_or_default();
         let config = session_config(options, &env);
         if config.as_object().is_some_and(|config| !config.is_empty()) {
@@ -1850,7 +1850,7 @@ mod tests {
     #[test]
     fn an_agent_with_one_checked_skill_sees_only_that_one() {
         let dir = tempfile::tempdir().unwrap();
-        let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        let space = crate::space::types::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         for name in ["meteo", "secret"] {
             let skill = space.root.join("skills").join(name);
             std::fs::create_dir_all(skill.join("scripts")).unwrap();
@@ -1859,7 +1859,7 @@ mod tests {
         }
         let home = dir.path().join("home");
         std::fs::create_dir_all(home.join(".agents/skills/perso")).unwrap();
-        let fence = crate::agent_skill_fence::fence_of(&space, &["meteo".into()], &Some(home.clone()));
+        let fence = crate::agent_skill_fence::fence_of(crate::agents::test_skills::<dyn crate::skills::api::SkillCatalog>().as_ref(), &space, &["meteo".into()], &Some(home.clone()));
         let text = |dirs: &[std::path::PathBuf]| dirs.iter().map(|dir| dir.to_string_lossy().to_string()).collect::<Vec<_>>();
         let cwd = space.root.to_string_lossy().to_string();
         let options = StartOptions {
@@ -1881,8 +1881,8 @@ mod tests {
         let secret = space.root.join("skills").join("secret").to_string_lossy().to_string();
         assert!(!config.contains("permissions."), "aucun fichier fermé : {config}");
         let script = space.root.join("skills").join("meteo").join("scripts").join("run.py");
-        assert!(crate::skills::is_granted_command(&format!("python3 {}", script.display()), &options.granted(), &space.root));
-        assert!(!crate::skills::is_granted_command(&format!("python3 {secret}/scripts/run.py"), &options.granted(), &space.root));
+        assert!(self.sink.state().port::<dyn crate::skills::api::SkillCommands>().is_granted_command(&format!("python3 {}", script.display()), &options.granted(), &space.root));
+        assert!(!self.sink.state().port::<dyn crate::skills::api::SkillCommands>().is_granted_command(&format!("python3 {secret}/scripts/run.py"), &options.granted(), &space.root));
         // Un dossier accordé en lecture seule le reste : le profil de permissions le tient, sauf en accès complet.
         let folder = crate::agent_skill_fence::AgentFolder { path: "/contrats".into(), writable: false };
         let options = StartOptions { agent_folders: vec![folder], ..options };

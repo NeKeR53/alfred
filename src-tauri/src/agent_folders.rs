@@ -100,7 +100,7 @@ pub fn as_given(state: &AppState, agent: &str) -> Vec<AgentFolder> {
         drop(db);
         let given: Vec<&Path> = rows.iter().map(|(given, _, _)| Path::new(given)).collect();
         let found = reach::answers(&given, reach::OPENED);
-        let leads = |answer: &Answer, path: &str| matches!(answer, Answer::Found { real, .. } if crate::folders::plain(real) == Path::new(path));
+        let leads = |answer: &Answer, path: &str| matches!(answer, Answer::Found { real, .. } if crate::accounts::api::plain(real) == Path::new(path));
         Ok(rows.into_iter().zip(found).filter(|((_, _, path), answer)| leads(answer, path)).map(|((given, writable, _), _)| (given, writable)).collect())
     };
     links().unwrap_or_default().into_iter().map(|(path, writable)| AgentFolder { path: path.into(), writable }).collect()
@@ -169,8 +169,8 @@ pub fn grantable(state: &AppState, path: &str) -> AppResult<PathBuf> {
         Answer::Silent | Answer::Refused => path.to_path_buf(),
         Answer::Absent => return Err(AppError::new(format!("Le dossier « {} » n’existe pas.", path.display()))),
     };
-    crate::folders::refuse_reserved(state, &canonical, true)?;
-    Ok(crate::folders::plain(&canonical))
+    state.port::<dyn crate::accounts::api::Folders>().check_grantable(state, &canonical, true)?;
+    Ok(crate::accounts::api::plain(&canonical))
 }
 
 /// Un dossier voulu par la fiche : chemin et niveau, lecture et écriture sans précision (AP-119).
@@ -212,7 +212,7 @@ pub fn remember_all(state: &AppState, agent: &str, wanted: &[Wanted]) -> AppResu
     let known = list(state, agent)?;
     for item in wanted.iter().filter(|item| !known.iter().any(|folder| folder.path == item.path)) {
         if let Answer::Found { real, .. } = reach::answer(Path::new(item.path.trim()), reach::SHOWN) {
-            remember_given(state, agent, &item.path, &crate::folders::plain(&real))?;
+            remember_given(state, agent, &item.path, &crate::accounts::api::plain(&real))?;
         }
     }
     Ok(())
@@ -252,7 +252,7 @@ pub fn told(state: &AppState, agent: &str, args: &Value) -> AppResult<Option<Cha
         };
         // Un lien et son dossier sont le même : le vrai chemin les reconnaît.
         let real = match reach::answer(Path::new(path.trim()), reach::SHOWN) {
-            Answer::Found { real, .. } => crate::folders::plain(&real).to_string_lossy().to_string(),
+            Answer::Found { real, .. } => crate::accounts::api::plain(&real).to_string_lossy().to_string(),
             _ => path.trim().to_string(),
         };
         let place = wanted.iter().position(|folder| folder.path == path || folder.path == real);
@@ -530,7 +530,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         return None;
     }
     let (worker, command, args) = (state.clone(), command.to_string(), args.clone());
-    Some(crate::vault::blocking(move || run(&worker, &command, &args)).await)
+    Some(crate::accounts::api::blocking(move || run(&worker, &command, &args)).await)
 }
 
 fn run(state: &AppState, command: &str, args: &Value) -> AppResult<Value> {
@@ -655,8 +655,8 @@ mod tests {
     fn every_given_folder_is_in_the_list_and_writable() {
         let (state, dir) = test_state();
         // Enregistré, un chemin de Windows perd son préfixe `\\?\`.
-        let root = crate::folders::plain(&dir.path().canonicalize().unwrap());
-        let space = crate::folders::plain(&state.space().unwrap().root.canonicalize().unwrap());
+        let root = crate::accounts::api::plain(&dir.path().canonicalize().unwrap());
+        let space = crate::accounts::api::plain(&state.space().unwrap().root.canonicalize().unwrap());
         for folder in [root.join("Factures"), root.join("Disque"), root.join("Notes"), space.join("dossiers/compta")] {
             std::fs::create_dir_all(folder).unwrap();
         }

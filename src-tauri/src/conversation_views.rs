@@ -16,7 +16,8 @@ use serde_json::{json, Value};
 
 use crate::app_db::{self, AgentScope};
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::{Placement, Space};
+use crate::space::api::Placement;
+use crate::space::types::Space;
 use crate::state::AppState;
 
 /// Taille maximale des données d’une vue, en JSON.
@@ -103,7 +104,7 @@ fn markdown_link(reference: &str, key: &str, title: &str, data: &Value) -> Optio
 /// `alfred view list|open|close`.
 pub(crate) async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value) -> AppResult<Value> {
     let action: String = arg(args, "action")?;
-    let scope = crate::agent_tools::scope_of(state, conversation);
+    let scope = crate::conversation_scope::scope_of(state, conversation);
     let space = state.space()?;
     match action.as_str() {
         "list" => {
@@ -170,10 +171,10 @@ pub(crate) async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: 
 const LINKS: &str = "Dans tes messages, chaque élément qu’une vue sait montrer (un document créé, une ligne d’une liste) est un lien vers elle : `[Bilan T4](<vue:module/vue#clé {\"champ\":\"valeur\"}>)`, avec la clé et les données que prendrait `alfred view open`. Un clic l’ouvre à droite ; n’ouvre pas toi-même chaque élément d’une liste.";
 
 /// Consignes d’une conversation liée à un module : le skill du module s’il en a un, ses fonctions et ses vues.
-fn instructions(space: &Space, module: &str) -> AppResult<String> {
+fn instructions(state: &AppState, space: &Space, module: &str) -> AppResult<String> {
     let manifest = space.module(module)?;
     let functions: Vec<String> = manifest.functions.iter().map(|function| format!("{module}/{}", function.id)).collect();
-    let guide = crate::skill_modules::page_guide(space, module, &functions).unwrap_or_else(|| {
+    let guide = state.port::<dyn crate::skills::api::ModuleSkills>().page_guide(space, module, &functions).unwrap_or_else(|| {
         let listed: Vec<String> = manifest
             .functions
             .iter()
@@ -219,8 +220,8 @@ fn bind(state: &AppState, args: &Value) -> AppResult<Value> {
             "Le module « {module} » n’est plus dans l’espace : cette conversation ne peut pas reprendre."
         )));
     }
-    let instructions = instructions(&space, &module)?;
-    let agent = crate::module_agent::resolve(state, &module, args)?;
+    let instructions = instructions(state, &space, &module)?;
+    let agent = state.port::<dyn crate::functions::api::Programs>().session_settings(state, &module, args)?;
     let db = state.app_db()?;
     // Une conversation lancée par une page, une automatisation ou une coordinatrice garde le périmètre qu’elle a.
     match app_db::agent_scope(&db, &conversation)? {
@@ -309,7 +310,7 @@ mod tests {
         assert!(instructions.contains("alfred view open"), "{instructions}");
         assert!(instructions.contains(&format!("{module}/apercu")), "{instructions}");
         assert!(instructions.contains("(<vue:module/vue#clé "), "{instructions}");
-        let scope = crate::agent_tools::scope_of(&state, "c1").unwrap();
+        let scope = crate::conversation_scope::scope_of(&state, "c1").unwrap();
         assert_eq!(scope.module, module);
         assert!(!scope.only);
         // Relancée (nouvelle session), elle garde son périmètre ; un autre module est refusé.
@@ -322,7 +323,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(missing.message.contains("absent"), "{}", missing.message);
-        assert!(crate::agent_tools::scope_of(&state, "c2").is_none(), "un module absent n’écrit aucun périmètre");
+        assert!(crate::conversation_scope::scope_of(&state, "c2").is_none(), "un module absent n’écrit aucun périmètre");
     }
 
     #[tokio::test(flavor = "multi_thread")]

@@ -44,7 +44,7 @@ impl Kind {
 }
 
 fn open(space: &Space) -> AppResult<Connection> {
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS _alfred_agent_traces (
            id TEXT PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, from_agent TEXT NOT NULL, to_agent TEXT NOT NULL,
@@ -125,7 +125,7 @@ pub fn record_asked(state: &AppState, from: &str, conversation: &str, text: &str
 /// Une question d’Alfred posée hors de son fil n’y paraît pas ; celle d’un autre agent y paraît (AP-159).
 fn in_alfred_thread(state: &AppState, from: &str, conversation: Option<&str>) -> bool {
     from != crate::agent_roster::ALFRED
-        || conversation.is_none_or(|conversation| crate::pill::in_alfred_thread(state, conversation))
+        || conversation.is_none_or(|conversation| state.port::<dyn crate::pill::api::Exchanges>().in_alfred_thread(state, conversation))
 }
 
 /// Les questions posées depuis `since` qui se lisent dans le fil d’Alfred : leur identifiant et leur texte.
@@ -209,7 +209,7 @@ pub fn list_for(state: &AppState, limit: usize, conversation: Option<&str>) -> A
     let passages = conversation
         .map(|conversation| crate::agent_roster::agent_of(state, conversation))
         .filter(|agent| agent != crate::agent_roster::ALFRED)
-        .map(|agent| format!("{}{agent}", crate::pill::tell::AGENT_TARGET));
+        .map(|agent| format!("{}{agent}", crate::pill::api::AGENT_TARGET));
     let mut traces = Vec::new();
     for row in rows {
         let row = row?;
@@ -247,7 +247,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     };
     let worker = state.clone();
     let limit = limit.unwrap_or(100);
-    Some(crate::vault::blocking(move || list_for(&worker, limit, conversation.as_deref()).map(Value::from)).await)
+    Some(crate::accounts::api::blocking(move || list_for(&worker, limit, conversation.as_deref()).map(Value::from)).await)
 }
 
 #[cfg(test)]
@@ -314,7 +314,7 @@ mod tests {
     async fn an_older_base_is_read_without_loss() {
         let (state, _dir) = test_state();
         let space = state.space().unwrap();
-        crate::space_db::open(&space)
+        space.open_database()
             .unwrap()
             .execute_batch(
                 "CREATE TABLE _alfred_agent_traces (

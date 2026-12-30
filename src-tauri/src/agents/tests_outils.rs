@@ -103,7 +103,7 @@ async fn tools_of_a_card(provider: &str) {
     let extra = configure(provider, &root, &url);
     let state = AppState::new(&root.join("data")).unwrap();
     let _ = state.server.set(ServerInfo { port: 9 });
-    let space = crate::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+    let space = crate::space::types::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
     let cwd = space.root.clone();
     state.set_space(Some(space));
     let started = std::time::Instant::now();

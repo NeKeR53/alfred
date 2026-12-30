@@ -223,13 +223,13 @@ pub(super) fn tidy(state: &AppState, args: &Value) -> AppResult<Value> {
 /// L’agent d’une archive, sa source dans la mémoire, et la place de sa note.
 fn note_place(header: &Value) -> (String, String, String) {
     let agent = header["agent"].as_str().unwrap_or(crate::agent_roster::ALFRED).to_string();
-    let source = if agent == crate::agent_roster::ALFRED { crate::memory::AGENT_SOURCE.to_string() } else { format!("{}:{agent}", crate::memory::AGENT_SOURCE) };
-    let place = format!("{}/{agent}/{}.md", crate::memory::EXCHANGES_DIR, header["id"].as_str().unwrap_or_default());
+    let source = if agent == crate::agent_roster::ALFRED { crate::memory::api::AGENT_SOURCE.to_string() } else { format!("{}:{agent}", crate::memory::api::AGENT_SOURCE) };
+    let place = format!("{}/{agent}/{}.md", crate::memory::api::EXCHANGES_DIR, header["id"].as_str().unwrap_or_default());
     (agent, source, place)
 }
 
 /// Les messages d’un échange, sans l’activité : ce que l’utilisateur et l’agent se sont dit.
-fn said(turn: &Value) -> String {
+fn said(turn: &Value, exchanges: &dyn crate::pill::api::Exchanges) -> String {
     let when = DateTime::from_timestamp_millis(at(turn)).unwrap_or_default().with_timezone(&Local);
     let replies: Vec<String> = turn["items"]
         .as_array()
@@ -238,7 +238,7 @@ fn said(turn: &Value) -> String {
         .filter(|item| item["kind"] == "message")
         .filter_map(|item| item["content"].as_str())
         // La ligne du sujet, que personne ne voit, n’entre pas dans la mémoire (AP-143).
-        .map(|text| crate::pill::subject::strip(text).0.trim().to_string())
+        .map(|text| exchanges.without_marks(text).trim().to_string())
         .filter(|text| !text.is_empty())
         .collect();
     format!("## {}\n\n**Demande** : {}\n\n{}\n", when.format("%Y-%m-%d %H:%M"), turn["user"]["text"].as_str().unwrap_or_default().trim(), replies.join("\n\n"))
@@ -259,16 +259,17 @@ fn note_all(state: &AppState, space: &str) -> AppResult<()> {
     if pending.is_empty() {
         return Ok(());
     }
-    let has_secret_module = !crate::ai_secret::secret_modules(state).is_empty();
+    let has_secret_module = !state.port::<dyn crate::ai::api::Secrecy>().secret_modules(state).is_empty();
+    let exchanges = state.port::<dyn crate::pill::api::Exchanges>();
     for (id, header) in pending {
         let header: Value = serde_json::from_str(&header)?;
         let (agent, source, place) = note_place(&header);
         // Mémoire éteinte : la note s’écrira le jour où l’utilisateur l’active.
-        if !crate::memory::notes(state, &source)? {
+        if !state.port::<dyn crate::memory::api::Keeping>().notes(state, &source)? {
             continue;
         }
         // Un fil sur un modèle secret a pu lire un module secret ; la mémoire, elle, se lit par tout agent.
-        if has_secret_module && crate::ai_secret::harness_secret(state, header["provider"].as_str().unwrap_or_default(), header["model"].as_str()) {
+        if has_secret_module && state.port::<dyn crate::ai::api::Secrecy>().harness_secret(state, header["provider"].as_str().unwrap_or_default(), header["model"].as_str()) {
             continue;
         }
         let Some(text) = read(&*state.app_db()?, &id)? else { continue };
@@ -276,10 +277,10 @@ fn note_all(state: &AppState, space: &str) -> AppResult<()> {
         let name = crate::agent_roster::find(state, &agent)?.map_or(agent, |found| found.definition.name);
         let turns = archive["turns"].as_array().cloned().unwrap_or_default();
         let noted = archive["archive"]["noted"].as_u64().unwrap_or_default() as usize;
-        let body = |start: usize| turns.iter().skip(start).map(said).collect::<Vec<_>>().join("\n");
+        let body = |start: usize| turns.iter().skip(start).map(|turn| said(turn, exchanges.as_ref())).collect::<Vec<_>>().join("\n");
         let month = archive["archive"]["month"].as_str().unwrap_or_default();
-        let known = crate::memory::has_file(state, &place)?;
-        crate::memory::keep_exchanges(state, &source, &place, &format!("{name} · {month}"), month, &body(if known { 0 } else { noted }))?;
+        let known = state.port::<dyn crate::memory::api::Keeping>().has_file(state, &place)?;
+        state.port::<dyn crate::memory::api::Keeping>().keep_exchanges(state, &source, &place, &format!("{name} · {month}"), month, &body(if known { 0 } else { noted }))?;
         state.app_db()?.execute(
             "UPDATE conversations SET data = json_set(data, '$.archive.noted', ?2), header = json_set(header, '$.archive.noted', ?2) WHERE id = ?1",
             params![id, turns.len() as i64],
@@ -293,7 +294,7 @@ pub(super) fn forget(state: &AppState, header: &Value) -> AppResult<()> {
     if header["archive"]["of"].is_null() {
         return Ok(());
     }
-    crate::memory::drop_file(state, &note_place(header).2)
+    state.port::<dyn crate::memory::api::Keeping>().drop_file(state, &note_place(header).2)
 }
 
 #[cfg(test)]

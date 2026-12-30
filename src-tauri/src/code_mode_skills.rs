@@ -14,6 +14,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
+#[cfg(test)]
 use crate::agent_outside::Watch;
 use crate::harness_commands::{Granted, Shell};
 use crate::skill_keys::Keys;
@@ -25,6 +26,7 @@ use crate::skill_python;
 const MAX_STREAM: usize = 1_000_000;
 
 /// La garde d’une session. `homes` : les skills cochés ; vide, ceux que la session connaît.
+#[cfg(test)]
 pub fn gate_of(watch: &Watch, homes: Vec<PathBuf>, free: bool) -> Gate {
     let Granted { scripts, programs, homes: known } = watch.granted().clone();
     Gate::new(Grants { scripts, programs, homes: known }, watch.cwd().to_path_buf(), watch.shell() == Shell::PowerShell, homes, free)

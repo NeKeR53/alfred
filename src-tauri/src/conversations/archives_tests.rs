@@ -246,7 +246,7 @@ async fn the_exchanges_of_a_secret_model_stay_out_of_the_memory() {
     let (state, _dir) = crate::clients::testing::test_state();
     let folder = crate::memory::settings::default_folder(&state);
     crate::clients::testing::invoke(&state, "ai.secret.setModel", json!({ "kind": "harness", "provider": "codex", "model": "*", "secret": true })).await.unwrap();
-    let manifest = crate::space::ModuleManifest { id: "rh".into(), confidentiality: "secret".into(), ..Default::default() };
+    let manifest = crate::space::api::ModuleManifest { id: "rh".into(), confidentiality: "secret".into(), ..Default::default() };
     state.space().unwrap().write_module(&manifest).unwrap();
     let now = chrono::Utc::now().timestamp_millis();
     let mut secret = thread("fil-secret", 600, 1, now);
@@ -261,7 +261,7 @@ async fn the_exchanges_of_a_secret_model_stay_out_of_the_memory() {
 }
 
 fn files_dir() -> &'static str {
-    crate::memory::EXCHANGES_DIR
+    crate::memory::api::EXCHANGES_DIR
 }
 
 async fn handle_memory(state: &Arc<AppState>, patch: Value) {
@@ -298,6 +298,8 @@ fn the_hidden_subject_line_stays_out_of_memory() {
         "user": { "text": "Où en sont les icônes ?" },
         "items": [{ "kind": "message", "content": "<!-- sujet : Icônes des agents -->\n3 images sont prêtes." }],
     });
-    let note = super::said(&turn);
+    let ports = crate::ports::Ports::default();
+    crate::pill::provide::register(&ports);
+    let note = super::said(&turn, ports.get::<dyn crate::pill::api::Exchanges>().as_ref());
     assert!(note.ends_with("3 images sont prêtes.\n") && !note.contains("sujet"), "{note}");
 }

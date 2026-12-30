@@ -115,7 +115,7 @@ impl Desk {
             crate::server::start(state.clone()).await.unwrap();
         }
         let _ = state.server.set(ServerInfo { port: 9 });
-        let space = crate::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+        let space = crate::space::types::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
         let path = space.root.clone();
         state.set_space(Some(space));
         for name in ["Rapports/2026", "Factures", "projet", "Ailleurs", "espace/clients"] {

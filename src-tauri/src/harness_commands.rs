@@ -15,9 +15,55 @@ pub use crate::agents::api::shell::{is_granted_command, names_a_program, program
 /// La commande est la CLI `alfred` seule : le cœur vérifie lui-même chacun de ses appels.
 pub fn is_alfred_command(command: &str, shell: Shell) -> bool {
     match unwrapped(command, shell) {
-        (Shell::Posix, script) => crate::agent_cli::is_alfred_command(&script) || crate::agent_cli::is_alfred_command(command),
-        (Shell::PowerShell, script) => crate::agent_cli::is_alfred_powershell(&script),
+        (Shell::Posix, script) => is_alfred_line(&script) || is_alfred_line(command),
+        (Shell::PowerShell, script) => is_alfred_powershell(&script),
     }
+}
+
+/// Une commande shell qui ne fait que lancer `alfred` (un seul programme, sans enchaînement ni substitution) : les
+/// harnais la laissent passer sans demander.
+pub fn is_alfred_line(command: &str) -> bool {
+    let command = command.trim();
+    let command = command.strip_prefix("bash -lc ").or_else(|| command.strip_prefix("/bin/zsh -lc ")).unwrap_or(command);
+    let command = command.trim_matches(|c| c == '\'' || c == '"').trim();
+    let Some(rest) = command.strip_prefix("alfred") else { return false };
+    if !(rest.is_empty() || rest.starts_with(' ')) {
+        return false;
+    }
+    let safe = |head: &str| !["&&", "||", ";", "|", "`", "$(", ">", "<", "&", "\n"].iter().any(|danger| head.contains(danger));
+    // Un document en ligne (`<<'EOF'`) donne du code à `alfred run` : il est permis s’il finit la commande.
+    let Some((head, document)) = rest.split_once("<<") else { return safe(rest) };
+    let Some((tag, body)) = document.split_once('\n') else { return false };
+    let tag = tag.trim().trim_start_matches('-').trim_matches(|c| c == '\'' || c == '"');
+    let quoted = document.trim_start().starts_with(['\'', '"']);
+    // Sans guillemets, le shell remplacerait `$(…)` dans le document : seul un document cité est permis.
+    quoted && !tag.is_empty() && body.trim_end().lines().last().map(str::trim) == Some(tag) && safe(head)
+}
+
+/// Comme `is_alfred_line`, pour PowerShell : en plus, ni sous-expression (`(…)`, `@(…)`), ni bloc, ni variable, qui
+/// y exécutent ou lisent autre chose, même entre guillemets doubles. `--json "@fichier"` passe : cité, `@` est un texte.
+pub fn is_alfred_powershell(command: &str) -> bool {
+    !command.contains("<<") && !command.contains(['(', ')', '{', '}', '$', '\n', '\r']) && at_signs_are_quoted(command) && is_alfred_line(command)
+}
+
+/// Chaque `@` est entre guillemets fermés. Nu, PowerShell y lit une variable étalée (`@args`), un tableau ou un document en
+/// ligne (`@"`). Il prend aussi les guillemets courbes pour des guillemets : une apostrophe de texte ferme `'…'`.
+fn at_signs_are_quoted(command: &str) -> bool {
+    let quote = |c: char| match c {
+        '"' | '“' | '”' | '„' => Some('"'),
+        '\'' | '‘' | '’' | '‚' | '‛' => Some('\''),
+        _ => None,
+    };
+    let mut open = None;
+    for c in command.chars() {
+        match (open, quote(c)) {
+            (None, Some(kind)) => open = Some(kind),
+            (Some(kind), Some(found)) if kind == found => open = None,
+            (None, None) if c == '@' => return false,
+            _ => {}
+        }
+    }
+    open.is_none() || !command.contains('@')
 }
 
 #[cfg(test)]

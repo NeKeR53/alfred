@@ -142,13 +142,13 @@ pub async fn run(state: &Arc<AppState>, space: &Space, reference: &str, scope: A
     };
     let automation = scope.module.split(':').nth(1).unwrap_or_default();
     let passage = Passage { state, thread: format!("{THREAD}{automation}-{agent}") };
-    let (outcome, calls) = crate::code_mode::execute_for_agent(state, &agent, scope, &passage.thread, &code, input).await;
+    let (outcome, calls) = state.port::<dyn crate::skills::api::CodeMode>().execute_for_agent(state, &agent, scope, &passage.thread, &code, input).await;
     // `alfred notify --failed` : le script déclare que le travail n’a pas pu se faire (AP-63).
-    let declared = crate::pill::tell::take_failure(&passage.thread);
+    let declared = state.port::<dyn crate::pill::api::Activity>().take_failure(&passage.thread);
     let outcome = outcome.and_then(|output| declared.map_or(Ok(output), |cause| Err(AppError::new(cause))));
     let modules = calls
         .iter()
-        .filter(|call| !call.starts_with("skill:") && !call.starts_with(crate::code_mode::ALFRED_CALL))
+        .filter(|call| !call.starts_with("skill:") && !call.starts_with(crate::skills::api::ALFRED_CALL))
         .filter_map(|call| call.strip_prefix("état ").unwrap_or(call).split_once('/'))
         .map(|(module, _)| module.to_string())
         .collect();
