@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use super::{Phase, Pill, Report};
 use crate::state::AppState;
@@ -55,15 +55,7 @@ pub struct Big {
     pub view: Part,
 }
 
-/// Ce qui se lit d’abord, en grand.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Part {
-    #[default]
-    Transcript,
-    Summary,
-}
-
+pub use super::api::Part;
 impl Pill {
     /// La réunion ou la conversation qui s’enregistre.
     pub(super) fn recording_meeting(&self) -> Option<String> {

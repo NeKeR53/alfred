@@ -18,16 +18,12 @@ use super::{consent, gestures, prepared, voices};
 use crate::error::{AppError, AppResult};
 use crate::i18n;
 
-pub const MAX_QUESTION: usize = 120;
-pub const MAX_CONTEXT: usize = 40;
-pub const MAX_TITLE: usize = 50;
+pub use super::api::{MAX_CHOICES, MAX_CONTEXT, MAX_LABEL, MAX_QUESTION, MAX_TITLE};
 pub const MAX_DETAIL: usize = 70;
 pub const MAX_ITEMS: usize = 4;
 /// Une suite à lire, sans bouton (photos, diapositives, AP-92) : elle se montre en présentation.
 pub const MAX_SHOWS: usize = 50;
-pub const MAX_CHOICES: usize = 4;
 pub const MAX_ACTIONS: usize = 3;
-pub const MAX_LABEL: usize = 20;
 const MAX_CHOICE_DESCRIPTION: usize = 30;
 const MAX_SHOW_LABEL: usize = 80;
 const MAX_CAPTION: usize = 80;

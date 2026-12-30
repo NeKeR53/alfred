@@ -59,7 +59,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { end_silence_ms: 700, idle_seconds: 0, barge_in: true }
+        Self { end_silence_ms: super::api::LIVE_END_SILENCE_MS, idle_seconds: 0, barge_in: true }
     }
 }
 

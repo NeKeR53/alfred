@@ -67,36 +67,8 @@ const POLITE: &[&str] = &[
     "por favor", "gracias", "per favore", "grazie",
 ];
 
-/// Mots d’une phrase, sans accents, ponctuation ni majuscules.
-pub(crate) fn plain(text: &str) -> Vec<String> {
-    let fold = |c: char| match c {
-        'à' | 'á' | 'â' | 'ä' | 'ã' => 'a',
-        'è' | 'é' | 'ê' | 'ë' => 'e',
-        'ì' | 'í' | 'î' | 'ï' => 'i',
-        'ò' | 'ó' | 'ô' | 'ö' => 'o',
-        'ù' | 'ú' | 'û' | 'ü' => 'u',
-        'ç' => 'c',
-        'ñ' => 'n',
-        other => other,
-    };
-    let text: String = text.to_lowercase().chars().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).map(fold).collect();
-    text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_string).collect()
-}
-
-/// Une lettre d’écart au plus : la transcription écrit parfois un nom de travers.
-pub(crate) fn close(a: &str, b: &str) -> bool {
-    if a == b {
-        return true;
-    }
-    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    if a.len().min(b.len()) < 5 || a.len().abs_diff(b.len()) > 1 {
-        return false;
-    }
-    let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-    let end = a[start..].iter().rev().zip(b[start..].iter().rev()).take_while(|(x, y)| x == y).count();
-    a.len().max(b.len()) - start - end <= 1
-}
-
+pub use super::api::vocabulary;
+pub(crate) use super::api::{close, plain};
 /// Toute la phrase est faite de `meant` et de `around`, avec au moins une expression de `meant`.
 fn whole(text: &str, meant: &[&[&str]], around: &[&[&str]]) -> bool {
     // « Envoie ? » demande, il n’accorde pas.
@@ -306,11 +278,6 @@ pub(super) fn only_agrees(text: &str, yes: &[&str], around: &[String]) -> bool {
     let words = plain(&spelled(text));
     let known = |word: &String| around.contains(word) || [yes, WITH, POLITE].iter().flat_map(|list| list.iter()).any(|phrase| phrase.split(' ').any(|part| part == word));
     !reserved(text, "") && holds(&words, &[yes]) && words.iter().filter(|word| !word.is_empty()).all(known)
-}
-
-/// Les mots des accords connus, pour [`may_agree`].
-pub fn vocabulary<'a>(agreements: impl Iterator<Item = &'a str>) -> std::collections::HashSet<String> {
-    agreements.flat_map(plain).collect()
 }
 
 #[cfg(test)]
