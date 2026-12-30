@@ -460,7 +460,7 @@ fn recover(state: &AppState, listener: &Listener, space: &Space, automation: &Au
         }
     } else if let Ok(db) = lock_db(state) {
         // Une coupure brève, déjà finie : rien à voir.
-        let _ = db.execute("UPDATE automations SET unseen_failure = NULL WHERE space = ?1 AND id = ?2", params![listener.space, automation.id]);
+        let _ = clear_unseen_failure(&db, &listener.space, &automation.id);
     }
 }
 

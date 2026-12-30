@@ -397,7 +397,7 @@ pub fn agent_remove(state: &AppState, args: &Value) -> AppResult<Value> {
     let id: String = arg(args, "id")?;
     let db = lock_db(state)?;
     let automation = existing(&db, &key, &id)?;
-    db.execute("DELETE FROM automations WHERE space = ?1 AND id = ?2", params![key, id])?;
+    delete_automation(&db, &key, &id)?;
     timed::forget(&db, &key, &id)?;
     drop(db);
     state.listening.changed();
@@ -644,7 +644,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     let id = id()?;
                     crate::kernel::blocking::run(|| -> AppResult<()> {
                         let db = lock_db(&state)?;
-                        db.execute("DELETE FROM automations WHERE space = ?1 AND id = ?2", params![key, id])?;
+                        delete_automation(&db, &key, &id)?;
                         timed::forget(&db, &key, &id)
                     })?;
                     state.port::<dyn crate::pill::api::Attention>().withdraw(&state, crate::pill::api::Gone::Automation(&id));

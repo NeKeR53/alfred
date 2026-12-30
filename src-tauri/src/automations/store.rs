@@ -146,6 +146,183 @@ pub(super) fn record_run(state: &AppState, space: &str, id: &str, status: &str, 
     }
 }
 
+/// Retire l’automatisation.
+pub(super) fn delete_automation(db: &Connection, space: &str, id: &str) -> AppResult<usize> {
+    Ok(db.execute(
+        "DELETE FROM automations WHERE space = ?1 AND id = ?2",
+        params![space, id],
+    )?)
+}
+
+/// Retient une heure manquée ; une plus récente remplace l’ancienne.
+pub(super) fn hold_missed(db: &Connection, space: &str, id: &str, missed: &str) -> AppResult<usize> {
+    Ok(db.execute(
+        "UPDATE automations SET missed_at = ?3 WHERE space = ?1 AND id = ?2 AND (missed_at IS NULL OR missed_at < ?3)",
+        params![space, id, missed],
+    )?)
+}
+
+/// Heures manquées retenues : `(id, heure)`.
+pub(super) fn held_missed(db: &Connection, space: &str) -> AppResult<Vec<(String, String)>> {
+    let mut statement = db.prepare("SELECT id, missed_at FROM automations WHERE space = ?1 AND missed_at IS NOT NULL ORDER BY name, id")?;
+    let rows = statement
+        .query_map(params![space], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+/// Efface l’heure retenue, si elle est toujours celle-là.
+pub(super) fn drop_missed(db: &Connection, space: &str, id: &str, held: &str) -> AppResult<usize> {
+    Ok(db.execute(
+        "UPDATE automations SET missed_at = NULL WHERE space = ?1 AND id = ?2 AND missed_at = ?3",
+        params![space, id, held],
+    )?)
+}
+
+/// Efface l’heure retenue d’une automatisation active ; vrai pour le seul qui l’a prise.
+pub(super) fn claim_missed(db: &Connection, space: &str, id: &str, held: &str) -> AppResult<bool> {
+    Ok(db.execute(
+        "UPDATE automations SET missed_at = NULL WHERE space = ?1 AND id = ?2 AND missed_at = ?3 AND enabled = 1",
+        params![space, id, held],
+    )? == 1)
+}
+
+/// Note l’instant à partir duquel un départ la concerne ; l’heure retenue tombe.
+pub(super) fn set_armed(db: &Connection, space: &str, id: &str, armed: &str) -> AppResult<usize> {
+    Ok(db.execute(
+        "UPDATE automations SET armed_at = ?3, missed_at = NULL WHERE space = ?1 AND id = ?2",
+        params![space, id, armed],
+    )?)
+}
+
+/// Elle n’est plus « faite ».
+pub(super) fn clear_done(db: &Connection, space: &str, id: &str) -> AppResult<usize> {
+    Ok(db.execute(
+        "UPDATE automations SET done_at = NULL, done_status = NULL, target = NULL WHERE space = ?1 AND id = ?2",
+        params![space, id],
+    )?)
+}
+
+/// Écrit « fait » avant de lancer ; vrai pour le seul qui l’a pris.
+pub(super) fn claim_once(db: &Connection, space: &str, id: &str, at: &str, status: &str) -> AppResult<bool> {
+    Ok(db.execute(
+        "UPDATE automations SET done_at = ?3, done_status = ?4 WHERE space = ?1 AND id = ?2 AND done_at IS NULL AND enabled = 1",
+        params![space, id, at, status],
+    )? == 1)
+}
+
+/// L’issue d’un « une fois » encore en cours.
+pub(super) fn set_running_outcome(db: &Connection, space: &str, id: &str, status: &str) -> AppResult<usize> {
+    Ok(db.execute(
+        "UPDATE automations SET done_status = ?3 WHERE space = ?1 AND id = ?2 AND done_status = 'running'",
+        params![space, id, status],
+    )?)
+}
+
+/// Marque « faite » si elle ne l’est pas encore.
+pub(super) fn set_done(db: &Connection, space: &str, id: &str, at: &str, status: &str) -> AppResult<usize> {
+    Ok(db.execute(
+        "UPDATE automations SET done_at = ?3, done_status = ?4 WHERE space = ?1 AND id = ?2 AND done_at IS NULL",
+        params![space, id, at, status],
+    )?)
+}
+
+/// Le rendez-vous précis, tel qu’il vient d’être lu.
+pub(super) fn set_target(db: &Connection, space: &str, id: &str, target: &str) -> AppResult<usize> {
+    Ok(db.execute(
+        "UPDATE automations SET target = ?3 WHERE space = ?1 AND id = ?2",
+        params![space, id, target],
+    )?)
+}
+
+/// La conversation du dernier passage.
+pub(super) fn set_last_conversation(db: &Connection, space: &str, id: &str, conversation: &str) -> AppResult<usize> {
+    Ok(db.execute(
+        "UPDATE automations SET last_conversation = ?3 WHERE space = ?1 AND id = ?2",
+        params![space, id, conversation],
+    )?)
+}
+
+/// La date de la dernière revue.
+pub(super) fn set_last_review(db: &Connection, space: &str, id: &str, at: &str) -> AppResult<usize> {
+    Ok(db.execute(
+        "UPDATE automations SET last_review = ?3 WHERE space = ?1 AND id = ?2",
+        params![space, id, at],
+    )?)
+}
+
+/// Un échec reste à voir.
+pub(super) fn set_unseen_failure(db: &Connection, space: &str, id: &str) -> AppResult<usize> {
+    Ok(db.execute(
+        "UPDATE automations SET unseen_failure = '1' WHERE space = ?1 AND id = ?2",
+        params![space, id],
+    )?)
+}
+
+/// L’échec est vu.
+pub(super) fn clear_unseen_failure(db: &Connection, space: &str, id: &str) -> AppResult<usize> {
+    Ok(db.execute(
+        "UPDATE automations SET unseen_failure = NULL WHERE space = ?1 AND id = ?2",
+        params![space, id],
+    )?)
+}
+
+/// Un échec attend déjà d’être vu.
+pub(super) fn has_unseen_failure(db: &Connection, space: &str, id: &str) -> bool {
+    db.query_row(
+        "SELECT unseen_failure = '1' FROM automations WHERE space = ?1 AND id = ?2",
+        params![space, id],
+        |row| row.get::<_, Option<bool>>(0),
+    )
+    .ok()
+    .flatten()
+    .unwrap_or(false)
+}
+
+/// Note qu’elle n’avance plus ; vrai la première fois seulement.
+pub(super) fn set_stuck(db: &Connection, space: &str, id: &str, since: &str) -> AppResult<bool> {
+    Ok(db.execute(
+        "UPDATE automations SET stuck = ?3, unseen_failure = '1' WHERE space = ?1 AND id = ?2 AND stuck IS NULL",
+        params![space, id, since],
+    )? == 1)
+}
+
+/// Elle avance de nouveau ; vrai si elle était notée bloquée.
+pub(super) fn clear_stuck(db: &Connection, space: &str, id: &str) -> AppResult<bool> {
+    Ok(db.execute(
+        "UPDATE automations SET stuck = NULL WHERE space = ?1 AND id = ?2 AND stuck IS NOT NULL",
+        params![space, id],
+    )? == 1)
+}
+
+/// La conversation enregistrée de l’espace, telle quelle.
+pub(super) fn conversation_data(db: &Connection, id: &str, space: &str) -> Option<String> {
+    db.query_row(
+        "SELECT data FROM conversations WHERE id = ?1 AND space = ?2",
+        params![id, space],
+        |row| row.get(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+}
+
+/// Retire le périmètre posé sur une conversation.
+pub(super) fn drop_scope(db: &Connection, conversation: &str) -> AppResult<usize> {
+    Ok(db.execute(
+        "DELETE FROM agent_scopes WHERE conversation = ?1",
+        params![conversation],
+    )?)
+}
+
+/// Retire les périmètres restés sur des conversations qui existaient avant le passage.
+pub(super) fn drop_leftover_scopes(db: &Connection) -> AppResult<usize> {
+    Ok(db.execute(
+        "DELETE FROM agent_scopes WHERE module LIKE 'automatisation:%' AND conversation NOT LIKE 'auto-%'",
+        [],
+    )?)
+}
+
 pub(super) fn generate_secret() -> String {
     crate::kernel::hex::encode(&rand::random::<[u8; 32]>())
 }

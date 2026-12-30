@@ -9,10 +9,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Duration as Span, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Timelike, Utc};
-use rusqlite::params;
 use serde_json::{json, Value};
 
-use super::{existing, load_all, lock_db, to_local, Automation, Cron, Origin, Slot, Trigger, WAKE_EVERY};
+use super::{claim_missed, drop_missed, existing, held_missed, hold_missed, load_all, lock_db, to_local, Automation, Cron, Origin, Slot, Trigger, WAKE_EVERY};
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;
 
@@ -109,10 +108,7 @@ fn hold<Z: TimeZone>(state: &AppState, key: &str, from: DateTime<Utc>, to: DateT
         if armed.is_some_and(|armed| missed < whole_minute(armed)) {
             continue;
         }
-        db.execute(
-            "UPDATE automations SET missed_at = ?3 WHERE space = ?1 AND id = ?2 AND (missed_at IS NULL OR missed_at < ?3)",
-            params![key, automation.id, super::timed::iso(missed)],
-        )?;
+        hold_missed(&db, key, &automation.id, &super::timed::iso(missed))?;
     }
     Ok(())
 }
@@ -140,29 +136,20 @@ where
 {
     let held: Vec<(Automation, String)> = {
         let db = lock_db(state)?;
-        let mut statement = db.prepare("SELECT id, missed_at FROM automations WHERE space = ?1 AND missed_at IS NOT NULL ORDER BY name, id")?;
-        let rows = statement
-            .query_map(params![key], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let rows = held_missed(&db, key)?;
         rows.into_iter().map(|(id, held)| Ok((existing(&db, key, &id)?, held))).collect::<AppResult<_>>()?
     };
     let mut launched = Vec::new();
     for (automation, held) in held {
         let missed = super::timed::parse_instant(&held).filter(|missed| !obsolete(&automation, *missed, now, zone));
         let Some(missed) = missed else {
-            lock_db(state)?.execute(
-                "UPDATE automations SET missed_at = NULL WHERE space = ?1 AND id = ?2 AND missed_at = ?3",
-                params![key, automation.id, held],
-            )?;
+            drop_missed(&*lock_db(state)?, key, &automation.id, &held)?;
             continue;
         };
         // Occupée : l’heure reste, sans refus au Journal.
         let Some(slot) = Slot::take(&state, key, &automation.id) else { continue };
         // Effacée avant de lancer, en une instruction : un arrêt brutal ne donne pas deux départs.
-        let claimed = lock_db(state)?.execute(
-            "UPDATE automations SET missed_at = NULL WHERE space = ?1 AND id = ?2 AND missed_at = ?3 AND enabled = 1",
-            params![key, automation.id, held],
-        )? == 1;
+        let claimed = claim_missed(&*lock_db(state)?, key, &automation.id, &held)?;
         if !claimed {
             continue;
         }

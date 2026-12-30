@@ -615,10 +615,7 @@ pub(super) async fn run_agent(
         crate::kernel::app_db::set_agent_scope(&db, &conversation, &scope)?;
         // Une exception ou une revue ne remplace pas la conversation du dernier passage.
         if run.purpose == Purpose::Passage {
-            db.execute(
-                "UPDATE automations SET last_conversation = ?3 WHERE space = ?1 AND id = ?2",
-                params![space.key(), automation.id, conversation],
-            )?;
+            set_last_conversation(&db, &space.key(), &automation.id, &conversation)?;
         }
         Ok(cwd)
     });
@@ -678,10 +675,7 @@ pub(super) async fn run_page_agent(
     // Base d’Alfred et manifeste du module : hors du fil asynchrone.
     let prepared = crate::kernel::blocking::run(|| -> AppResult<crate::agents::api::AutomationPage> {
         let agent = state.port::<dyn crate::agents::api::Runs>().prepare_page_run(state, space, &page.reference, &conversation)?;
-        lock_db(state)?.execute(
-            "UPDATE automations SET last_conversation = ?3 WHERE space = ?1 AND id = ?2",
-            params![space.key(), automation.id, conversation],
-        )?;
+        set_last_conversation(&*lock_db(state)?, &space.key(), &automation.id, &conversation)?;
         Ok(agent)
     });
     let agent = match prepared {
@@ -732,16 +726,7 @@ Si tu es bloqué, arrête-toi et dis pourquoi en une phrase. Termine par un comp
 /// Conversation enregistrée de l’espace ouvert : son titre, et pourquoi un passage ne peut pas y aller.
 pub(super) fn conversation_problem(state: &AppState, space: &Space, id: &str, run: AgentRun<'_>) -> (String, Option<String>) {
     let page = run.page;
-    let row: Option<String> = state.app_db.lock().ok().and_then(|db| {
-        db.query_row(
-            "SELECT data FROM conversations WHERE id = ?1 AND space = ?2",
-            params![id, space.key()],
-            |row| row.get(0),
-        )
-        .optional()
-        .ok()
-        .flatten()
-    });
+    let row: Option<String> = state.app_db.lock().ok().and_then(|db| conversation_data(&db, id, &space.key()));
     let Some(data) = row.and_then(|text| serde_json::from_str::<Value>(&text).ok()) else {
         return (id.to_string(), Some(crate::kernel::i18n::fr(format!("la conversation « {id} » a été supprimée"))));
     };
@@ -833,10 +818,7 @@ pub(super) async fn run_agent_in(
     }
     // La dernière conversation sert seulement de lien dans la liste : son échec est noté, sans arrêter le passage.
     let noted = crate::kernel::blocking::run(|| -> AppResult<usize> {
-        Ok(lock_db(state)?.execute(
-            "UPDATE automations SET last_conversation = ?3 WHERE space = ?1 AND id = ?2",
-            params![space.key(), automation.id, target],
-        )?)
+        set_last_conversation(&*lock_db(state)?, &space.key(), &automation.id, target)
     });
     if let Err(error) = noted {
         log::warn!("automatisation {} : dernière conversation non notée ({})", automation.id, error.message);
@@ -912,7 +894,7 @@ pub(super) fn agent_scope(state: &AppState, space: &Space, args: &Value) -> AppR
         match previous {
             Some(scope) => crate::kernel::app_db::set_agent_scope(&db, &conversation, &scope)?,
             None => {
-                db.execute("DELETE FROM agent_scopes WHERE conversation = ?1", params![conversation])?;
+                drop_scope(&db, &conversation)?;
             }
         }
     }
