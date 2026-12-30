@@ -20,6 +20,7 @@ use crate::kernel::i18n::tr;
 use crate::kernel::state::AppState;
 
 pub mod alarms;
+mod alarms_store;
 mod agenda;
 mod apps;
 mod clock;

@@ -9,8 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine;
-use rusqlite::types::{Value as SqlValue, ValueRef};
-use rusqlite::{params, Connection};
+use super::backups_store as store;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
@@ -163,15 +162,13 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<(String, PathBuf)>) {
 }
 
 /// Ce que contient la base pour chaque module de l’espace : nombre de tables, de lignes et de fichiers.
-fn summarize(db: &Connection, space: &Space, schema: &str, files: &Path) -> AppResult<Vec<ModuleSummary>> {
+fn summarize(db: &store::Db, space: &Space, schema: &str, files: &Path) -> AppResult<Vec<ModuleSummary>> {
     let mut summaries = Vec::new();
     for module in space.module_ids() {
         let tables = tables_in(db, space, &module, schema)?;
         let mut rows = 0;
         for table in &tables {
-            rows += db
-                .query_row(&format!("SELECT count(*) FROM {schema}.{}", crate::kernel::sql::quoted(table)), [], |row| row.get::<_, i64>(0))
-                .unwrap_or_default();
+            rows += store::count_rows(db, schema, table).unwrap_or_default();
         }
         let file_count = count_files(&files.join(&module));
         if !tables.is_empty() || file_count > 0 {
@@ -182,15 +179,14 @@ fn summarize(db: &Connection, space: &Space, schema: &str, files: &Path) -> AppR
 }
 
 /// Tables d’un module dans la base `schema` (« main », ou une copie attachée).
-fn tables_in(db: &Connection, space: &Space, module: &str, schema: &str) -> AppResult<Vec<String>> {
+fn tables_in(db: &store::Db, space: &Space, module: &str, schema: &str) -> AppResult<Vec<String>> {
     if schema == "main" {
         return owned_tables(db, space, module);
     }
     let own = space_db::table_prefix(module);
     let longer: Vec<String> =
         space.module_ids().iter().map(|id| space_db::table_prefix(id)).filter(|prefix| prefix.len() > own.len()).collect();
-    let mut statement = db.prepare(&format!("SELECT name FROM {schema}.sqlite_master WHERE type = 'table' ORDER BY rowid"))?;
-    let tables: Vec<String> = statement.query_map([], |row| row.get(0))?.filter_map(Result::ok).collect();
+    let tables = store::tables_of(db, schema)?;
     Ok(tables
         .into_iter()
         .filter(|table| {
@@ -219,7 +215,7 @@ pub fn create(space: &Space, reason: Reason, note: Option<&str>) -> AppResult<Ba
     let result: AppResult<BackupInfo> = (|| {
         let db = space_db::open(space)?;
         // `VACUUM INTO` écrit une copie cohérente, même pendant que d’autres connexions écrivent.
-        db.execute("VACUUM INTO ?1", params![dir.join("data.sqlite").to_string_lossy()])?;
+        store::vacuum_into(&db, &dir.join("data.sqlite"))?;
         let files = files_root(space);
         if files.is_dir() {
             copy_dir(&files, &dir.join(FILES_DIR))?;
@@ -373,13 +369,12 @@ pub fn before_migration(space: &Space, module: &str, file: &str) {
 pub fn restore_all(space: &Space, id: &str) -> AppResult<BackupInfo> {
     let dir = backup_dir(space, id)?;
     let safety = create(space, Reason::Restauration, Some(crate::kernel::i18n::fr("tout l’espace de travail")))?;
-    let source = Connection::open(dir.join("data.sqlite"))?;
+    let source = store::open_copy(&dir.join("data.sqlite"))?;
     let mut target = space_db::open(space)?;
     {
         // L’API de sauvegarde de SQLite remplace la base page à page, sous verrou : les autres connexions de
         // l’espace voient l’ancienne base ou la nouvelle, jamais un mélange.
-        let backup = rusqlite::backup::Backup::new(&source, &mut target)?;
-        backup.run_to_completion(256, Duration::from_millis(5), None)?;
+        store::replace_with(&mut target, &source)?;
     }
     let files = files_root(space);
     if files.exists() {
@@ -400,50 +395,32 @@ pub fn restore_module(space: &Space, id: &str, module: &str) -> AppResult<Backup
     let dir = backup_dir(space, id)?;
     let safety = create(space, Reason::Restauration, Some(&module_label(space, module)))?;
     let db = space_db::open(space)?;
-    db.execute("ATTACH DATABASE ?1 AS copie", params![dir.join("data.sqlite").to_string_lossy()])?;
+    store::attach_copy(&db, &dir.join("data.sqlite"))?;
     let result: AppResult<()> = (|| {
-        db.execute_batch("PRAGMA foreign_keys = OFF; BEGIN;")?;
+        store::begin_unchecked(&db)?;
         for table in owned_tables(&db, space, module)? {
-            db.execute_batch(&format!("DROP TABLE IF EXISTS main.{};", crate::kernel::sql::quoted(&table)))?;
+            store::drop_table(&db, &table)?;
         }
         let tables = tables_in(&db, space, module, "copie")?;
-        let objects: Vec<(String, String)> = {
-            let mut statement = db.prepare(
-                "SELECT type, sql FROM copie.sqlite_master WHERE sql IS NOT NULL AND tbl_name = ?1 ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, rowid",
-            )?;
-            let mut all = Vec::new();
-            for table in &tables {
-                all.extend(statement.query_map([table], |row| Ok((row.get(0)?, row.get(1)?)))?.filter_map(Result::ok));
-            }
-            all
-        };
+        let objects = store::copy_objects(&db, &tables)?;
         for (_, sql) in objects.iter().filter(|(kind, _)| kind == "table") {
-            db.execute_batch(sql)?;
+            store::run(&db, sql)?;
         }
         for table in &tables {
-            db.execute_batch(&format!("INSERT INTO main.{0} SELECT * FROM copie.{0};", crate::kernel::sql::quoted(table)))?;
+            store::copy_rows(&db, table)?;
         }
         for (_, sql) in objects.iter().filter(|(kind, _)| kind != "table") {
-            db.execute_batch(sql)?;
+            store::run(&db, sql)?;
         }
-        db.execute("DELETE FROM main._alfred_migrations WHERE module = ?1", params![module])?;
-        let has_migrations = db
-            .prepare("SELECT 1 FROM copie.sqlite_master WHERE name = '_alfred_migrations'")?
-            .exists([])?;
-        if has_migrations {
-            db.execute(
-                "INSERT INTO main._alfred_migrations SELECT * FROM copie._alfred_migrations WHERE module = ?1",
-                params![module],
-            )?;
-        }
-        db.execute_batch("COMMIT;")?;
+        store::restore_migrations(&db, module)?;
+        store::commit(&db)?;
         Ok(())
     })();
     if result.is_err() {
-        let _ = db.execute_batch("ROLLBACK;");
+        store::rollback(&db);
     }
-    let _ = db.execute_batch("PRAGMA foreign_keys = ON;");
-    let _ = db.execute_batch("DETACH DATABASE copie;");
+    store::check_keys_again(&db);
+    store::detach_copy(&db);
     result?;
     let files = files_root(space).join(module);
     if files.exists() {
@@ -458,32 +435,6 @@ pub fn restore_module(space: &Space, id: &str, module: &str) -> AppResult<Backup
     Ok(safety)
 }
 
-fn json_to_value(value: &Value) -> AppResult<SqlValue> {
-    Ok(match value {
-        Value::Null => SqlValue::Null,
-        Value::Bool(flag) => SqlValue::Integer(i64::from(*flag)),
-        Value::Number(number) => {
-            number.as_i64().map(SqlValue::Integer).unwrap_or_else(|| SqlValue::Real(number.as_f64().unwrap_or_default()))
-        }
-        Value::String(text) => SqlValue::Text(text.clone()),
-        Value::Object(object) if object.len() == 1 && object.contains_key("$blob") => {
-            let encoded = object["$blob"].as_str().unwrap_or_default();
-            SqlValue::Blob(
-                base64::engine::general_purpose::STANDARD
-                    .decode(encoded)
-                    .map_err(|_| AppError::new("Valeur binaire illisible dans le fichier."))?,
-            )
-        }
-        other => SqlValue::Text(other.to_string()),
-    })
-}
-
-fn applied_migrations(db: &Connection, module: &str) -> AppResult<Vec<(String, Option<String>)>> {
-    let mut statement = db.prepare("SELECT name, checksum FROM _alfred_migrations WHERE module = ?1 ORDER BY name")?;
-    let rows = statement.query_map([module], |row| Ok((row.get(0)?, row.get(1)?)))?.filter_map(Result::ok).collect();
-    Ok(rows)
-}
-
 /// Les données d’un module en JSON : ses migrations appliquées, chaque table (colonnes et lignes) et ses fichiers.
 pub fn export_module(space: &Space, module: &str) -> AppResult<Value> {
     if !valid_id(module) || !space.module_dir(module).is_dir() {
@@ -493,13 +444,7 @@ pub fn export_module(space: &Space, module: &str) -> AppResult<Value> {
     let db = space_db::open(space)?;
     let mut tables = Map::new();
     for table in owned_tables(&db, space, module)? {
-        let mut statement = db.prepare(&format!("SELECT * FROM {}", crate::kernel::sql::quoted(&table)))?;
-        let columns: Vec<String> = statement.column_names().iter().map(|name| name.to_string()).collect();
-        let mut rows = Vec::new();
-        let mut cursor = statement.query([])?;
-        while let Some(row) = cursor.next()? {
-            rows.push(Value::Array((0..columns.len()).map(|index| crate::kernel::sql::to_json(row.get_ref(index).unwrap_or(ValueRef::Null))).collect()));
-        }
+        let (columns, rows) = store::content(&db, &table)?;
         tables.insert(table, json!({ "columns": columns, "rows": rows }));
     }
     let mut found = Vec::new();
@@ -509,7 +454,7 @@ pub fn export_module(space: &Space, module: &str) -> AppResult<Value> {
     for (name, path) in found {
         files.push(json!({ "name": name, "data": base64::engine::general_purpose::STANDARD.encode(std::fs::read(path)?) }));
     }
-    let migrations: Vec<Value> = applied_migrations(&db, module)?
+    let migrations: Vec<Value> = store::applied_migrations(&db, module)?
         .into_iter()
         .map(|(name, checksum)| json!({ "name": name, "checksum": checksum }))
         .collect();
@@ -543,7 +488,7 @@ pub fn import_module(space: &Space, module: &str, data: &Value) -> AppResult<Bac
     // Les migrations du module qui attendent passent d’abord, pour comparer avec la structure réelle.
     space_db::apply_migrations(space)?;
     let db = space_db::open(space)?;
-    let local: Vec<String> = applied_migrations(&db, module)?.into_iter().map(|(name, _)| name).collect();
+    let local: Vec<String> = store::applied_migrations(&db, module)?.into_iter().map(|(name, _)| name).collect();
     let incoming: Vec<String> = data
         .get("migrations")
         .and_then(Value::as_array)
@@ -563,9 +508,9 @@ pub fn import_module(space: &Space, module: &str, data: &Value) -> AppResult<Bac
     }
     let safety = create(space, Reason::Import, Some(&module_label(space, module)))?;
     let result: AppResult<()> = (|| {
-        db.execute_batch("PRAGMA foreign_keys = OFF; BEGIN;")?;
+        store::begin_unchecked(&db)?;
         for table in &owned {
-            db.execute_batch(&format!("DELETE FROM {};", crate::kernel::sql::quoted(table)))?;
+            store::empty_table(&db, table)?;
         }
         for (table, content) in &tables {
             let columns: Vec<String> = content
@@ -576,32 +521,19 @@ pub fn import_module(space: &Space, module: &str, data: &Value) -> AppResult<Bac
             if columns.is_empty() {
                 continue;
             }
-            let sql = format!(
-                "INSERT INTO {} ({}) VALUES ({})",
-                crate::kernel::sql::quoted(table),
-                columns.iter().map(|column| crate::kernel::sql::quoted(column)).collect::<Vec<_>>().join(", "),
-                (1..=columns.len()).map(|index| format!("?{index}")).collect::<Vec<_>>().join(", ")
-            );
-            let mut statement = db.prepare(&sql).map_err(|error| AppError::new(format!("Table « {table} » : {error}")))?;
-            for row in content.get("rows").and_then(Value::as_array).into_iter().flatten() {
-                let values: Vec<SqlValue> =
-                    row.as_array().into_iter().flatten().map(json_to_value).collect::<AppResult<_>>()?;
-                statement
-                    .execute(rusqlite::params_from_iter(values.iter()))
-                    .map_err(|error| AppError::new(format!("Table « {table} » : {error}")))?;
-            }
+            store::insert_rows(&db, table, &columns, content.get("rows").and_then(Value::as_array).into_iter().flatten())?;
         }
-        let violations = db.prepare("PRAGMA foreign_key_check")?.exists([])?;
+        let violations = store::keys_broken(&db)?;
         if violations {
             return Err(AppError::new("Les lignes importées ne respectent pas les clés étrangères du module."));
         }
-        db.execute_batch("COMMIT;")?;
+        store::commit(&db)?;
         Ok(())
     })();
     if result.is_err() {
-        let _ = db.execute_batch("ROLLBACK;");
+        store::rollback(&db);
     }
-    let _ = db.execute_batch("PRAGMA foreign_keys = ON;");
+    store::check_keys_again(&db);
     result?;
     let file_dir = files_root(space).join(module);
     if let Some(files) = data.get("files").and_then(Value::as_array) {

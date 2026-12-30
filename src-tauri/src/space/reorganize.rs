@@ -15,7 +15,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rusqlite::params;
+use super::reorganize_store as store;
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -328,13 +328,7 @@ fn carry_grants(
     let key = space.root.to_string_lossy().to_string();
     let db = state
         .app_db()?;
-    let rows: Vec<(String, String, String)> = {
-        let mut statement =
-            db.prepare("SELECT subject, resource, granted_at FROM grants WHERE space = ?1")?;
-        let rows =
-            statement.query_map([&key], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
-        rows.filter_map(Result::ok).collect()
-    };
+    let rows = store::grants(&db, &key)?;
     for (subject, resource, granted_at) in rows {
         let next_subject = rename(&subject);
         let next_resource = rename(&resource);
@@ -349,15 +343,9 @@ fn carry_grants(
         let new_resource = next_resource
             .map(|(value, _)| value)
             .unwrap_or_else(|| resource.clone());
-        db.execute(
-            "INSERT OR IGNORE INTO grants (space, subject, resource, granted_at) VALUES (?1, ?2, ?3, ?4)",
-            params![key, new_subject, new_resource, granted_at],
-        )?;
+        store::add_grant(&db, &key, &new_subject, &new_resource, &granted_at)?;
         if !keep {
-            db.execute(
-                "DELETE FROM grants WHERE space = ?1 AND subject = ?2 AND resource = ?3",
-                params![key, subject, resource],
-            )?;
+            store::remove_grant(&db, &key, &subject, &resource)?;
         }
     }
     Ok(())
@@ -380,17 +368,13 @@ fn table_renames(tables: &[String], from: &str, to: &str) -> Vec<(String, String
 /// Un nouveau nom de table ne doit ni exister déjà ni tomber sous le préfixe d’un module plus précis (une table
 /// `suivi_notes_x` appartiendrait au module `suivi-notes`, pas à `suivi`).
 fn table_conflicts(
-    db: &rusqlite::Connection,
+    db: &store::Db,
     space: &Space,
     owner: &str,
     renames: &[(String, String)],
     ignored: &[&str],
 ) -> AppResult<Vec<String>> {
-    let existing: BTreeSet<String> = {
-        let mut statement = db.prepare("SELECT lower(name) FROM sqlite_master")?;
-        let names = statement.query_map([], |row| row.get::<_, String>(0))?;
-        names.filter_map(Result::ok).collect()
-    };
+    let existing = store::lowercase_names(db)?;
     let own = table_prefix(owner);
     let longer: Vec<String> = space
         .module_ids()
@@ -572,23 +556,8 @@ pub fn merge(
         fs::write(target_dir.join("migrations").join(&name), &sql)?;
         written.push((name, space_db::checksum(&sql)));
     }
-    let applied = (|| -> AppResult<()> {
-        db.execute_batch("BEGIN;")?;
-        for (old, new) in &renames {
-            db.execute(&format!("ALTER TABLE \"{old}\" RENAME TO \"{new}\""), [])?;
-        }
-        db.execute("DELETE FROM _alfred_migrations WHERE module = ?1", [source])?;
-        for (name, digest) in &written {
-            db.execute(
-                "INSERT INTO _alfred_migrations (module, name, applied_at, checksum) VALUES (?1, ?2, ?3, ?4)",
-                params![target, name, crate::kernel::app_db::now(), digest],
-            )?;
-        }
-        db.execute_batch("COMMIT;")?;
-        Ok(())
-    })();
+    let applied = store::absorb_tables(&db, source, target, &renames, &written);
     if let Err(error) = applied {
-        let _ = db.execute_batch("ROLLBACK;");
         for (name, _) in &written {
             crate::kernel::best_effort::remove_file(&target_dir.join("migrations").join(name));
         }
@@ -682,20 +651,12 @@ pub fn merge(
     })?;
     if let Ok(db) = state.app_db.lock() {
         let key = space.root.to_string_lossy().to_string();
-        for schedule in &absorbed.schedules {
-            let _ = db.execute(
-                "UPDATE OR IGNORE schedule_state SET schedule = ?3 WHERE space = ?1 AND schedule = ?2",
-                params![key, format!("{source}/{}", schedule.id), format!("{target}/{}", schedule.id)],
-            );
-        }
-        let _ = db.execute(
-            "UPDATE agent_scopes SET module = ?2 WHERE module = ?1",
-            params![source, target],
-        );
-        let _ = db.execute(
-            "UPDATE agent_page_specs SET module = ?2, page = ?2 || substr(page, length(?1) + 1) WHERE module = ?1 AND space = ?3",
-            params![source, target, key],
-        );
+        let schedules: Vec<(String, String)> = absorbed
+            .schedules
+            .iter()
+            .map(|schedule| (format!("{source}/{}", schedule.id), format!("{target}/{}", schedule.id)))
+            .collect();
+        store::follow_merge(&db, &key, source, target, &schedules);
     }
     state.port::<dyn Runs>().carry_page_conversations(state, space, &|page| {
         page.strip_prefix(&format!("{source}/")).map(|rest| format!("{target}/{rest}"))
@@ -919,11 +880,7 @@ pub fn plan_split(space: &Space, module_id: &str, pages: &[String]) -> AppResult
         }
     }
     for table in &plan.tables {
-        let mut statement = db.prepare("SELECT \"table\" FROM pragma_foreign_key_list(?1)")?;
-        let parents: Vec<String> = statement
-            .query_map([table], |row| row.get(0))?
-            .filter_map(Result::ok)
-            .collect();
+        let parents = store::referenced_by(&db, table)?;
         for parent in parents {
             if !plan
                 .tables
@@ -936,11 +893,7 @@ pub fn plan_split(space: &Space, module_id: &str, pages: &[String]) -> AppResult
             }
         }
         for other in tables.iter().filter(|other| !plan.tables.contains(other)) {
-            let mut statement = db.prepare("SELECT \"table\" FROM pragma_foreign_key_list(?1)")?;
-            let parents: Vec<String> = statement
-                .query_map([other], |row| row.get(0))?
-                .filter_map(Result::ok)
-                .collect();
+            let parents = store::referenced_by(&db, other)?;
             if parents
                 .iter()
                 .any(|parent| parent.eq_ignore_ascii_case(table))
@@ -982,17 +935,13 @@ pub fn plan_split(space: &Space, module_id: &str, pages: &[String]) -> AppResult
     Ok(plan)
 }
 
-fn new_module_id(space: &Space, db: &rusqlite::Connection, name: &str) -> AppResult<String> {
+fn new_module_id(space: &Space, db: &store::Db, name: &str) -> AppResult<String> {
     let base = space::slug(name);
     if base.is_empty() {
         return Err(AppError::new("Donner un nom au nouveau module."));
     }
     let existing: BTreeSet<String> = space.module_ids().into_iter().collect();
-    let tables: Vec<String> = {
-        let mut statement = db.prepare("SELECT name FROM sqlite_master")?;
-        let names = statement.query_map([], |row| row.get::<_, String>(0))?;
-        names.filter_map(Result::ok).collect()
-    };
+    let tables = store::all_names(db)?;
     // Ni un module existant, ni un préfixe qui s’approprierait des tables déjà là.
     let free = |id: &str| {
         !existing.contains(id)
@@ -1059,15 +1008,7 @@ pub fn split(
     // modules verrait deux index du même nom.
     let objects: Vec<(String, String, String)> = {
         let names: Vec<&str> = plan.tables.iter().map(String::as_str).collect();
-        let mut statement = db.prepare(
-            "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, rowid",
-        )?;
-        let rows: Vec<(String, String, String, String)> = statement
-            .query_map([], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-            })?
-            .filter_map(Result::ok)
-            .collect();
+        let rows = store::declarations(&db)?;
         rows.into_iter()
             .filter(|(_, _, table, _)| names.iter().any(|name| name.eq_ignore_ascii_case(table)))
             .map(|(kind, name, _, sql)| (kind, name, sql))
@@ -1106,34 +1047,24 @@ pub fn split(
         created.replace('-', "_")
     );
     if !renames.is_empty() {
-        let applied = (|| -> AppResult<()> {
-            db.execute_batch("BEGIN;")?;
-            for (old, new) in &renames {
-                db.execute(&format!("ALTER TABLE \"{old}\" RENAME TO \"{new}\""), [])?;
-            }
-            for (kind, name, sql) in objects.iter().filter(|(kind, _, _)| kind != "table") {
+        let recreated: Vec<(&str, &str, String)> = objects
+            .iter()
+            .filter(|(kind, _, _)| kind != "table")
+            .map(|(kind, name, sql)| {
                 let keyword = if kind == "trigger" {
                     "TRIGGER"
                 } else {
                     "INDEX"
                 };
-                db.execute(&format!("DROP {keyword} \"{name}\""), [])?;
-                db.execute_batch(&replace_words(sql, &every_rename))?;
-            }
-            for (owner, file, sql) in [
-                (created.as_str(), &create_name, &create_sql),
-                (module_id, &drop_name, &drop_sql),
-            ] {
-                db.execute(
-                    "INSERT INTO _alfred_migrations (module, name, applied_at, checksum) VALUES (?1, ?2, ?3, ?4)",
-                    params![owner, file, crate::kernel::app_db::now(), space_db::checksum(sql)],
-                )?;
-            }
-            db.execute_batch("COMMIT;")?;
-            Ok(())
-        })();
+                (keyword, name.as_str(), replace_words(sql, &every_rename))
+            })
+            .collect();
+        let marks = [
+            (created.as_str(), create_name.as_str(), space_db::checksum(&create_sql)),
+            (module_id, drop_name.as_str(), space_db::checksum(&drop_sql)),
+        ];
+        let applied = store::split_tables(&db, &renames, &recreated, &marks);
         if let Err(error) = applied {
-            let _ = db.execute_batch("ROLLBACK;");
             return Err(AppError::new(format!(
                 "Les tables n’ont pas pu être déplacées : {}",
                 error.message
