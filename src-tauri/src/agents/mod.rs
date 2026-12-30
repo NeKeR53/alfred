@@ -300,7 +300,7 @@ pub(crate) fn simple_value(name: &str, value: &str) -> AppResult<()> {
 #[derive(Clone)]
 pub enum Output {
     Events,
-    Channel(tauri::ipc::Channel<Value>),
+    Channel(Arc<dyn Fn(Value) + Send + Sync>),
 }
 
 /// Ouvre une session dont les événements arrivent par `output` (voir `session::start`).

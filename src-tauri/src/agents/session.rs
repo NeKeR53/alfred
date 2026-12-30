@@ -477,9 +477,7 @@ impl Sink {
         }
         match &self.output {
             Output::Events => self.state.emit("agent:event", payload),
-            Output::Channel(channel) => {
-                let _ = channel.send(payload);
-            }
+            Output::Channel(send) => send(payload),
         }
         if matches!(event, HarnessEvent::Status { status: SessionStatus::Idle }) {
             self.rest.notify_waiters();

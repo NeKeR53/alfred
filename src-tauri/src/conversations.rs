@@ -204,9 +204,9 @@ pub(crate) fn open_with_system(path: &Path, reveal: bool) -> AppResult<()> {
     #[cfg(target_os = "windows")]
     {
         let opened = if reveal {
-            tauri_plugin_opener::reveal_item_in_dir(path)
+            crate::host_open::reveal(path)
         } else {
-            tauri_plugin_opener::open_path(path, None::<&str>)
+            crate::host_open::path(path)
         };
         opened.map_err(|error| AppError::new(format!("Impossible d’ouvrir le fichier : {error}")))
     }

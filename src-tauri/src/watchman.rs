@@ -130,7 +130,7 @@ impl Restarts {
 }
 
 /// Ce que le gardien fait au système. Un témoin le remplace dans les essais.
-trait Effects {
+pub(crate) trait Effects {
     fn notify(&mut self, title: &str, body: &str);
     /// Les automatisations en cours, à nommer au retour.
     fn running(&mut self) -> Vec<String>;
@@ -210,13 +210,20 @@ fn came_back(file: &Path, name_of: impl Fn(&str) -> Option<String>) -> Option<(S
     Some((crate::i18n::tr("Alfred a redémarré après un blocage."), body))
 }
 
-struct Desktop {
-    app: tauri::AppHandle,
-    state: Arc<AppState>,
+/// Comme à une fermeture : écoutes, agents et Python s’arrêtent. L’un bloqué ne retient pas les autres.
+pub(crate) fn stop_work(state: &Arc<AppState>) {
+    let state = state.clone();
+    bounded(vec![
+        Box::new(move || crate::automations::shutdown(&state)),
+        Box::new(crate::agents::shutdown),
+        Box::new(|| {
+            crate::python::kernel::kernels().stop_all("Alfred redémarre.");
+        }),
+    ]);
 }
 
 /// Fait `work` sur des fils à part et attend au plus [`LAST_WORDS`] : rien ici ne retient le gardien.
-fn bounded(work: Vec<Box<dyn FnOnce() + Send>>) -> bool {
+pub(crate) fn bounded(work: Vec<Box<dyn FnOnce() + Send>>) -> bool {
     let (done, ended) = std::sync::mpsc::channel();
     let count = work.len();
     for one in work {
@@ -228,69 +235,6 @@ fn bounded(work: Vec<Box<dyn FnOnce() + Send>>) -> bool {
     }
     let deadline = std::time::Instant::now() + LAST_WORDS;
     (0..count).all(|_| ended.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())).is_ok())
-}
-
-/// Les arguments du redémarrage : sans grande fenêtre.
-fn hide(args: &mut Vec<std::ffi::OsString>) {
-    if !crate::background::starts_hidden(args.iter()) {
-        args.push(crate::background::HIDDEN_FLAG.into());
-    }
-}
-
-impl Effects for Desktop {
-    fn notify(&mut self, title: &str, body: &str) {
-        let identifier = tauri::Manager::config(&self.app).identifier.clone();
-        let (title, body) = (title.to_string(), body.to_string());
-        let sent = bounded(vec![Box::new(move || {
-            if let Err(error) = crate::system_notifications::show_now(&identifier, &title, &body) {
-                log::warn!("blocage non notifié : {}", error.message);
-            }
-        })]);
-        if !sent {
-            log::warn!("blocage : la notification du système n’est pas partie à temps");
-        }
-    }
-
-    fn running(&mut self) -> Vec<String> {
-        crate::automations::running_ids()
-    }
-
-    /// Ni par la boucle de la fenêtre ni par sa fin normale : le fil principal attend peut-être le verrou bloqué.
-    fn restart(&mut self) {
-        let app = self.app.clone();
-        let state = self.state.clone();
-        // Comme à une fermeture : écoutes, agents et Python s’arrêtent. L’un bloqué ne retient pas les autres.
-        bounded(vec![
-            Box::new(move || crate::automations::shutdown(&state)),
-            Box::new(crate::agents::shutdown),
-            Box::new(|| {
-                crate::python::kernel::kernels().stop_all("Alfred redémarre.");
-            }),
-        ]);
-        tauri_plugin_single_instance::destroy(&app);
-        let mut env = tauri::Manager::env(&app);
-        hide(&mut env.args_os);
-        #[cfg(target_os = "macos")]
-        if relaunch(&env.args_os) {
-            std::process::exit(0);
-        }
-        tauri::process::restart(&env);
-    }
-}
-
-/// Relance par macOS, comme le fait Tauri, mais sans passer devant (`-g`) : l’utilisateur regarde peut-être une vidéo.
-#[cfg(target_os = "macos")]
-fn relaunch(args: &[std::ffi::OsString]) -> bool {
-    let Ok(program) = std::env::current_exe() else { return false };
-    let Some(bundle) = program.ancestors().find(|folder| folder.extension().is_some_and(|extension| extension == "app")) else { return false };
-    std::process::Command::new("/usr/bin/open")
-        .args(["-g", "-n"])
-        .arg(bundle)
-        .arg("--args")
-        .args(args.iter().skip(1))
-        .stdin(std::process::Stdio::null())
-        .output()
-        .is_ok_and(|output| output.status.success())
 }
 
 /// Le fichier de gel d’essai, pour une copie d’essai seulement : jamais sous l’identifiant de l’utilisateur.
@@ -364,8 +308,7 @@ pub(crate) fn forever() -> ! {
     }
 }
 
-fn watch_trial(app: &tauri::AppHandle, state: &Arc<AppState>) {
-    let identifier = &tauri::Manager::config(app).identifier;
+fn watch_trial(identifier: &str, state: &Arc<AppState>) {
     TRIAL_SOUND.store(trial_file(identifier, std::env::var_os(TRIAL_SOUND_ENV)).is_some(), Ordering::Relaxed);
     let Some(file) = trial_file(identifier, std::env::var_os(TRIAL_ENV)) else { return };
     let state = state.clone();
@@ -384,11 +327,10 @@ fn taken(state: &AppState) -> Vec<Taken> {
 }
 
 /// Lance le gardien ; appelé une fois au démarrage.
-pub fn start(app: tauri::AppHandle, state: Arc<AppState>, data_dir: &Path) {
+pub fn start(identifier: &str, mut effects: impl Effects + Send + 'static, state: Arc<AppState>, data_dir: &Path) {
     let file = data_dir.join(FILE);
-    watch_trial(&app, &state);
+    watch_trial(identifier, &state);
     let spawned = std::thread::Builder::new().name("gardien".to_string()).spawn(move || {
-        let mut effects = Desktop { app, state: state.clone() };
         let mut guard = Guard::new(file.clone(), RESTART);
         let mut watch = Watch::default();
         let mut back = false;

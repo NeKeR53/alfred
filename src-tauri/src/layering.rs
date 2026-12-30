@@ -1,7 +1,8 @@
 //! Sens des dépendances du cœur. Relit les liens `crate::…` hors essais, module de premier niveau par module (un
 //! fichier joint par `#[path]` compte avec son parent), et refuse :
 //! - un lien nouveau d’un module de base vers le reste du cœur ;
-//! - un plus gros cycle plus grand qu’aujourd’hui.
+//! - un plus gros cycle plus grand qu’aujourd’hui ;
+//! - un fichier de plus qui cite Tauri.
 //!
 //! La liste et le plafond ne font que baisser.
 
@@ -18,6 +19,37 @@ const TOLERATED: [(&str, &str); 1] = [("state", "space")];
 
 /// Modules du plus gros cycle.
 const LARGEST_CYCLE: usize = 111;
+
+/// Les seuls fichiers qui ont le droit de citer Tauri : la coquille, la pastille et `tauri::async_runtime`.
+const TAURI: &[&str] = &[
+    "agents/codex/mod.rs",
+    "agents/codex/shared.rs",
+    "agents/opencode/mod.rs",
+    "agents/watches.rs",
+    "agents/window.rs",
+    "app_update.rs",
+    "background.rs",
+    "blocking.rs",
+    "lib.rs",
+    "notify_command.rs",
+    "page_windows.rs",
+    "pill/contents.rs",
+    "pill/followup.rs",
+    "pill/home_life.rs",
+    "pill/icon.rs",
+    "pill/mod.rs",
+    "pill/shortcut.rs",
+    "pill/stage.rs",
+    "pill/stage_mac.rs",
+    "pill/stage_windows.rs",
+    "pill/veil.rs",
+    "pill/viewer.rs",
+    "pill/windows.rs",
+    "startup.rs",
+    "verify.rs",
+    "watchman_desktop.rs",
+    "webview.rs",
+];
 
 type Graph = BTreeMap<String, BTreeSet<String>>;
 
@@ -143,4 +175,26 @@ fn base_modules_do_not_cite_the_rest_of_the_core() {
 fn the_largest_cycle_does_not_grow() {
     let size = largest_cycle(&graph(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src")));
     assert!(size <= LARGEST_CYCLE, "le plus gros cycle compte {size} modules, plafond {LARGEST_CYCLE} : ne pas le relever");
+}
+
+/// Le cœur s’éloigne de la fenêtre : un fichier qui ne cite plus Tauri sort de la liste, aucun n’y entre.
+#[test]
+fn only_the_listed_files_cite_tauri() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    under(&root, &mut files);
+    let mut found: Vec<String> = files
+        .iter()
+        .filter(|path| {
+            let name = path.strip_prefix(&root).unwrap().to_string_lossy();
+            name.ends_with(".rs") && !name.contains("tests") && name != "loading_ratchet.rs"
+        })
+        .filter(|path| {
+            let source = code(&std::fs::read_to_string(path).unwrap());
+            source.contains("tauri::") || source.contains("tauri_plugin_")
+        })
+        .map(|path| path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/"))
+        .collect();
+    found.sort();
+    assert_eq!(found, TAURI, "Tauri se cite dans la coquille seulement ; retirer de la liste ce qui n’en a plus besoin");
 }

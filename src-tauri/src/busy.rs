@@ -5,8 +5,11 @@
 //! reste au premier plan (`busy.m`) ; au dernier lâché, tout est rendu. Au repos, rien n’est tenu, et rien n’empêche
 //! jamais le Mac de dormir. Ailleurs que sur macOS, rien n’est fait.
 
+/// Met la machine dans l’état du compte (`active`) ; donné par la coquille.
+type Apply = Box<dyn Fn() + Send + Sync>;
+
 #[cfg(all(target_os = "macos", not(test)))]
-static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+static APPLY: std::sync::OnceLock<Apply> = std::sync::OnceLock::new();
 
 #[cfg(not(test))]
 static HELD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -48,37 +51,27 @@ pub fn held() -> usize {
     count(|held| held.load(std::sync::atomic::Ordering::SeqCst))
 }
 
-/// L’application dont les webviews sont à tenir : posée au démarrage.
-#[cfg_attr(any(test, not(target_os = "macos")), allow(unused_variables))]
-pub fn install(app: &tauri::AppHandle) {
+/// Posé au démarrage, sur macOS seulement.
+#[cfg_attr(any(test, not(target_os = "macos")), allow(dead_code, unused_variables))]
+pub fn install(apply: Apply) {
     #[cfg(all(target_os = "macos", not(test)))]
     {
-        let _ = APP.set(app.clone());
-        apply();
+        let _ = APPLY.set(apply);
+        self::apply();
     }
 }
 
-/// Met le Mac dans l’état du compte, sur le fil principal. L’état se lit au moment d’agir : deux demandes arrivées dans
-/// le désordre finissent au même point. Chaque nouveau travail redemande le maintien, pour une fenêtre neuve ou rechargée.
+/// Un travail est-il en cours ?
+#[cfg(all(target_os = "macos", not(test)))]
+pub fn active() -> bool {
+    count(|held| held.load(std::sync::atomic::Ordering::SeqCst)) > 0
+}
+
+/// Chaque nouveau travail redemande le maintien, pour une fenêtre neuve ou rechargée.
 fn apply() {
     #[cfg(all(target_os = "macos", not(test)))]
-    {
-        use tauri::Manager;
-        extern "C" {
-            fn alfred_busy_process(busy: bool);
-            fn alfred_busy_webview(view: *mut std::ffi::c_void, busy: bool);
-        }
-        let Some(app) = APP.get() else { return };
-        let handle = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            let busy = count(|held| held.load(std::sync::atomic::Ordering::SeqCst)) > 0;
-            // SAFETY : sur le fil principal.
-            unsafe { alfred_busy_process(busy) };
-            for window in handle.webview_windows().into_values() {
-                // SAFETY : `inner` est la WKWebView de la fenêtre, vivante pendant l’appel.
-                let _ = window.with_webview(move |webview| unsafe { alfred_busy_webview(webview.inner().cast(), busy) });
-            }
-        });
+    if let Some(apply) = APPLY.get() {
+        apply();
     }
 }
 

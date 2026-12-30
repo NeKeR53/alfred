@@ -62,7 +62,7 @@ async fn system(url: &str) -> Result<(), String> {
 #[cfg(not(all(target_os = "macos", not(test))))]
 async fn system(url: &str) -> Result<(), String> {
     let url = url.to_string();
-    tokio::task::spawn_blocking(move || tauri_plugin_opener::open_url(url, None::<&str>).map_err(|error| error.to_string()))
+    tokio::task::spawn_blocking(move || crate::host_open::url(&url))
         .await
         .unwrap_or_else(|error| Err(error.to_string()))
 }
