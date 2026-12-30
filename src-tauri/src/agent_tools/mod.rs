@@ -35,7 +35,9 @@ mod tests;
 
 pub use agents::{handle, OfferedFunction};
 pub(crate) use agents::{grant_agent, GrantRequest};
-pub(crate) use crate::conversation_scope::{plain_passage, plain_passage_of, reaches, scope_of, tool_scope, with_fixed_input, without_fixed_fields};
+pub(crate) use crate::conversation_scope::{plain_passage_of, scope_of, tool_scope};
+#[cfg(test)]
+pub(crate) use crate::conversation_scope::{with_fixed_input, without_fixed_fields};
 pub(crate) use pages::find_page;
 #[cfg(test)]
 pub use pages::DESIGN_PREFERENCES;

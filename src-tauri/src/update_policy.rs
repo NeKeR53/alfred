@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::Space;
+use crate::space::types::Space;
 use crate::state::AppState;
 
 const SPACE_FILE: &str = "update-policy.json";
@@ -160,7 +160,7 @@ fn set(state: &Arc<AppState>, scope: &str, id: &str, kind: Option<&str>, policy:
     if scope == "skill" || (scope == "marketplace" && kind == Some("skills")) {
         // La plage suivie par chaque paquet APM suit sa politique (Bloquée : la version exacte).
         if let Ok(space) = state.space() {
-            if let Err(error) = crate::skills_apm::retarget(&space) {
+            if let Err(error) = state.port::<dyn crate::skills::api::SkillCatalog>().retarget(state, &space) {
                 log::warn!("plages des skills APM non réécrites : {}", error.message);
             }
         }

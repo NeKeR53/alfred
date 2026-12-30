@@ -32,6 +32,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+use crate::marketplace::api::{Policy, UpdatePolicies};
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::space::types::{valid_id, Space};
 use crate::state::AppState;
@@ -259,10 +260,11 @@ fn run(state: &AppState, cwd: &Path, args: &[&str]) -> AppResult<Run> {
         .env("PATH", crate::agents::search_path())
         // Un verrou présent ferait de chaque `apm install` un `--frozen` sous CI.
         .env_remove("CI");
+    let secrets = state.port::<dyn crate::accounts::api::Secrets>();
     for (host, variable, _, _) in HOSTS {
-        match crate::vault::read_secret(&secret_id(host)) {
+        match secrets.read(&secret_id(host)) {
             Ok(Some(secret)) => {
-                if let Some(token) = crate::vault::field(Some(&secret), "token") {
+                if let Some(token) = crate::accounts::api::field(Some(&secret), "token") {
                     command.env(variable, token);
                 }
             }
@@ -453,10 +455,11 @@ fn status(state: &AppState, space: &Space) -> Value {
         None => (None, None),
     };
     let version = program(state).and_then(|(bin, _)| version_of(state, &bin));
+    let secrets = state.port::<dyn crate::accounts::api::Secrets>();
     let tokens: serde_json::Map<String, Value> = HOSTS
         .iter()
         .map(|(host, _, label, url)| {
-            let saved = crate::vault::read_secret(&secret_id(host)).ok().flatten().is_some();
+            let saved = secrets.read(&secret_id(host)).ok().flatten().is_some();
             (host.to_string(), json!({ "label": label, "saved": saved, "createUrl": url }))
         })
         .collect();
@@ -680,10 +683,10 @@ pub fn compatibility(version: &str) -> Option<(u64, u64)> {
 
 /// Référence à écrire dans `apm.yml` selon la politique : Bloquée, la version exacte (son tag) ; sinon la plage de
 /// sa version majeure (`^1.2.0`), dont APM prend le tag le plus haut.
-fn wanted_ref(package: &Package, policy: crate::update_policy::Policy) -> Option<String> {
+fn wanted_ref(package: &Package, policy: Policy) -> Option<String> {
     let version = package.version.as_deref()?;
     Some(match policy {
-        crate::update_policy::Policy::Blocked => package.tag.clone().unwrap_or_else(|| format!("v{version}")),
+        Policy::Blocked => package.tag.clone().unwrap_or_else(|| format!("v{version}")),
         _ => format!("^{version}"),
     })
 }
@@ -735,23 +738,24 @@ fn set_ref(manifest: &Path, key: &str, reference: Option<&str>) -> AppResult<boo
 }
 
 /// Politique d’un paquet : la plus stricte de celles de ses skills.
-fn package_policy(space: &Space, package: &Package) -> crate::update_policy::Policy {
+fn package_policy(policies: &dyn UpdatePolicies, space: &Space, package: &Package) -> Policy {
     package
         .skills
         .iter()
-        .map(|skill| crate::update_policy::of_skill(space, skill, package.marketplace.as_deref()))
+        .map(|skill| policies.of_skill(space, skill, package.marketplace.as_deref()))
         .min()
-        .unwrap_or_else(|| crate::update_policy::of_marketplace(space, "skills", package.marketplace.as_deref()))
+        .unwrap_or_else(|| policies.of_marketplace(space, "skills", package.marketplace.as_deref()))
 }
 
 /// Réécrit la référence de chaque paquet versionné selon sa politique (après un changement de politique). Le
 /// verrou ne bouge pas : la version installée reste ; seule la plage suivie change.
-pub fn retarget(space: &Space) -> AppResult<()> {
+pub fn retarget(state: &AppState, space: &Space) -> AppResult<()> {
+    let policies = state.port::<dyn UpdatePolicies>();
     let _work = exclusive();
     let project = project_dir(space);
     for package in packages(&project)? {
         // Comparée à apm.yml, pas au verrou : une plage réécrite n’y apparaît qu’à la prochaine installation.
-        if let Some(reference) = wanted_ref(&package, package_policy(space, &package)) {
+        if let Some(reference) = wanted_ref(&package, package_policy(&*policies, space, &package)) {
             set_ref(&project.join("apm.yml"), &package.key, Some(&reference))?;
         }
     }
@@ -815,7 +819,7 @@ fn pin_in(state: &AppState, space: &Space, staged: &Path, key: &str) -> AppResul
         log::info!("« {key} » reste sur sa branche : {}", plain(&latest.output));
         return Ok(false);
     };
-    let reference = wanted_ref(&package, package_policy(space, &package)).unwrap_or_default();
+    let reference = wanted_ref(&package, package_policy(&*state.port::<dyn UpdatePolicies>(), space, &package)).unwrap_or_default();
     set_ref(&manifest, key, Some(&reference))?;
     let pinned = install_locked(state, staged, Some(key))?;
     if !pinned.ok {
@@ -846,7 +850,7 @@ fn carry_skills(project: &Path, staged: &Path, key: &str) -> AppResult<()> {
         if target.exists() {
             fs::remove_dir_all(&target)?;
         }
-        crate::backups::copy_dir(&entry.path(), &target)?;
+        crate::space::api::copy_dir(&entry.path(), &target)?;
     }
     Ok(())
 }
@@ -1086,7 +1090,7 @@ async fn set_token(state: &Arc<AppState>, host: &str, token: &str) -> AppResult<
         return Err(AppError::new("Jeton vide ou mal copié."));
     }
     test_token(host, token).await.map_err(|error| AppError::new(format!("Jeton {label} refusé : {}", error.message)))?;
-    crate::vault::write_secret_async(&secret_id(host), json!({ "token": token })).await?;
+    state.port::<dyn crate::accounts::api::Secrets>().write_async(&secret_id(host), json!({ "token": token })).await?;
     crate::functions::journal(state, "skills", "apm/jeton", true, None, &format!("Jeton {label} pour APM enregistré"), None);
     Ok(json!({ "saved": true }))
 }
@@ -1129,7 +1133,7 @@ pub struct Update {
     /// Fichiers changés sur place depuis l’installation : la mise à jour ne passe pas.
     pub modified: Vec<String>,
     /// Politique du paquet : la plus stricte de celles de ses skills (`update_policy`).
-    pub policy: Option<crate::update_policy::Policy>,
+    pub policy: Option<Policy>,
     /// Versions sémantiques, quand le paquet en a (sinon `from` et `to` sont des commits).
     pub from_version: Option<String>,
     pub to_version: Option<String>,
@@ -1368,7 +1372,7 @@ const RECEIPT: &str = "alfred-receipt.json";
 
 /// Chemin d’un dossier comme APM l’écrit dans un reçu : résolu, avec des `/`.
 fn receipt_root(dir: &Path) -> AppResult<String> {
-    Ok(with_slashes(&crate::folders::plain(&fs::canonicalize(dir)?).to_string_lossy()))
+    Ok(with_slashes(&crate::accounts::api::plain(&fs::canonicalize(dir)?).to_string_lossy()))
 }
 
 /// Sous Windows, `\` devient `/` ; ailleurs, `\` est un caractère de nom comme un autre.
@@ -1472,10 +1476,11 @@ fn rollback(state: &AppState, space: &Space) -> AppResult<()> {
     fs::rename(&swap, &previous)?;
     receipt_or_log(unpack_receipt(&home, &project));
     // Un skill en Automatique passe en Manuelle : la version écartée ne revient pas à la vérification suivante.
+    let policies = state.port::<dyn UpdatePolicies>();
     for package in packages(&project)? {
         for skill in &package.skills {
-            let policy = crate::update_policy::of_skill(space, skill, package.marketplace.as_deref());
-            crate::update_policy::hold_after_rollback(space, "skills", skill, policy)?;
+            let policy = policies.of_skill(space, skill, package.marketplace.as_deref());
+            policies.hold_after_rollback(space, "skills", skill, policy)?;
         }
     }
     crate::functions::journal(state, "skills", "apm", true, None, "Skills APM revenus à la version d’avant", None);
@@ -1507,21 +1512,22 @@ pub fn check(state: &AppState, space: &Space) -> AppResult<Value> {
     let mut kept = Vec::new();
     let mut held = Vec::new();
     let mut applied = Vec::new();
+    let policies = state.port::<dyn UpdatePolicies>();
     for mut update in updates {
         let marketplace = marketplaces.get(&update.package).cloned().flatten();
         let policy = update
             .skills
             .iter()
-            .map(|skill| crate::update_policy::of_skill(space, skill, marketplace.as_deref()))
+            .map(|skill| policies.of_skill(space, skill, marketplace.as_deref()))
             .min()
-            .unwrap_or_else(|| crate::update_policy::of_marketplace(space, "skills", marketplace.as_deref()));
+            .unwrap_or_else(|| policies.of_marketplace(space, "skills", marketplace.as_deref()));
         update.policy = Some(policy);
         if !update.modified.is_empty() {
             kept.push(update);
-        } else if policy == crate::update_policy::Policy::Blocked {
+        } else if policy == Policy::Blocked {
             // Bloquée : la version existe, rien n’est appliqué.
             held.push(update);
-        } else if update.major || policy == crate::update_policy::Policy::Manual || update.needs_approval() {
+        } else if update.major || policy == Policy::Manual || update.needs_approval() {
             // Une nouvelle version majeure attend toujours l’accord, comme une fonction changée.
             waiting.push(update);
         } else {
@@ -1682,7 +1688,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 }
                 "skillsApm.deleteToken" => {
                     let (host, ..) = host_entry(&arg::<String>(&args, "host")?)?;
-                    crate::vault::delete_secret(&secret_id(host))?;
+                    state.port::<dyn crate::accounts::api::Secrets>().delete(&secret_id(host))?;
                     Ok((json!({ "saved": false }), false))
                 }
                 "skillsApm.checkUpdates" => Ok((check(state, &space)?, true)),

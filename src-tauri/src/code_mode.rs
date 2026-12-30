@@ -27,7 +27,7 @@ use serde_json::{json, Map, Value};
 
 use crate::app_db::AgentScope;
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::{Effect, ResolvedFunction};
+use crate::space::api::{Effect, ResolvedFunction};
 use crate::state::AppState;
 
 /// Durée maximale d’une exécution, comptée depuis que la page l’a commencée.
@@ -238,12 +238,12 @@ async fn call_command(state: &Arc<AppState>, conversation: &str, argv: &[String]
     let target = argv.first().filter(|value| value.contains('/') && !value.starts_with("--")).ok_or_else(|| {
         AppError::new("Donne la fonction : `alfred call module/fonction --champ valeur`. `alfred api` les liste.")
     })?;
-    let scope = crate::agent_tools::tool_scope(state, conversation);
+    let scope = crate::conversation_scope::tool_scope(state, conversation);
     let snapshot = state.space()?.snapshot()?;
     let function = resolve(&snapshot.functions, &json!({ "function": target }))?;
-    let schema = crate::agent_tools::without_fixed_fields(scope.as_ref(), &function.reference, function.input.clone());
+    let schema = crate::conversation_scope::without_fixed_fields(scope.as_ref(), &function.reference, function.input.clone());
     let tool = json!({ "name": "call", "inputSchema": schema });
-    let input = crate::agent_cli::parse_args(&tool, &argv[1..], stdin, cwd)?;
+    let input = state.port::<dyn crate::entry::api::AlfredCli>().parse_args(&tool, &argv[1..], stdin, cwd)?;
     let reference = function.reference.clone();
     let outcome = call_once(state, conversation, &reference, input).await;
     crate::functions::journal(
@@ -407,7 +407,7 @@ fn callable<'a>(functions: &'a [ResolvedFunction], scope: Option<&AgentScope>) -
 }
 
 fn allowed(function: &ResolvedFunction, scope: Option<&AgentScope>) -> bool {
-    if !crate::agent_tools::reaches(scope, &function.reference) {
+    if !crate::conversation_scope::reaches(scope, &function.reference) {
         return false;
     }
     function.effect == Some(Effect::Read)
@@ -421,7 +421,7 @@ fn skill_of_page(function: &ResolvedFunction, scope: &AgentScope) -> bool {
 }
 
 fn signature(function: &ResolvedFunction, scope: Option<&AgentScope>, docs: bool) -> String {
-    let schema = crate::agent_tools::without_fixed_fields(scope, &function.reference, function.input.clone());
+    let schema = crate::conversation_scope::without_fixed_fields(scope, &function.reference, function.input.clone());
     let input = ts_type(&schema, docs);
     let input = if input == "Record<string, unknown>" || input == "unknown" { "input?: Record<string, unknown>".to_string() } else { format!("input: {input}") };
     format!("{}({input}): Promise<{}>", ident(&function.id), ts_type(&function.output, docs))
@@ -471,7 +471,7 @@ fn function_line(function: &ResolvedFunction, scope: Option<&AgentScope>) -> Str
 }
 
 /// Une ligne par module qui a des fonctions appelables : son nom, sa description, combien de fonctions et d’états.
-fn module_lines(functions: &[&ResolvedFunction], modules: &[crate::space::ModuleSummary], states: &[&Value]) -> Vec<String> {
+fn module_lines(functions: &[&ResolvedFunction], modules: &[crate::space::api::ModuleSummary], states: &[&Value]) -> Vec<String> {
     let mut counts: std::collections::BTreeMap<&str, (usize, usize)> = std::collections::BTreeMap::new();
     for function in functions {
         let entry = counts.entry(function.module.as_str()).or_default();
@@ -553,7 +553,7 @@ fn word_match(query: &str, word: &str) -> f32 {
 /// fort score (un mot du nom de la fonction pèse 3, du module 2, de la description 1).
 fn search<'a>(
     functions: &[&'a ResolvedFunction],
-    modules: &[crate::space::ModuleSummary],
+    modules: &[crate::space::api::ModuleSummary],
     query: &str,
     limit: usize,
 ) -> Vec<&'a ResolvedFunction> {
@@ -592,9 +592,9 @@ fn api_with(state: &Arc<AppState>, conversation: &str, argv: &[String], full_max
     let query = named.get("cherche").or(named.get("search")).and_then(Value::as_str).map(|text| text.trim().to_string());
     let space = state.space()?;
     let snapshot = space.snapshot()?;
-    let scope = crate::agent_tools::tool_scope(state, conversation);
+    let scope = crate::conversation_scope::tool_scope(state, conversation);
     // Un agent sur un modèle public ne voit rien des modules secrets (`ai_secret`).
-    let hidden = crate::ai_secret::hidden_modules(state, conversation);
+    let hidden = state.port::<dyn crate::ai::api::Secrecy>().hidden_modules(state, conversation);
     let mut functions = callable(&snapshot.functions, scope.as_ref());
     functions.retain(|function| !hidden.contains(&function.module));
     let shared = crate::states::agent_overview(&space);
@@ -769,7 +769,7 @@ fn source(state: &AppState, conversation: &str, positional: &[String], stdin: Op
 }
 
 /// Le code de l’agent devient le corps d’une fonction asynchrone `(api, input)`.
-pub fn wrap(code: &str) -> AppResult<String> {
+pub fn wrap(state: &AppState, code: &str) -> AppResult<String> {
     if code.lines().any(|line| {
         let line = line.trim_start();
         line.starts_with("import ") || line.starts_with("import{") || line.starts_with("export ")
@@ -779,7 +779,7 @@ pub fn wrap(code: &str) -> AppResult<String> {
         ));
     }
     let source = format!("export default async function (api, input) {{\n{code}\n}}\n");
-    crate::transpile::transpile_in(&source, "alfred-run.ts", 0, &std::collections::BTreeMap::new()).map_err(|diagnostics| {
+    state.port::<dyn crate::studio::api::Code>().compile(&source, "alfred-run.ts", 0, &std::collections::BTreeMap::new()).map_err(|diagnostics| {
         // Les lignes comptent depuis le code de l’agent, sans la ligne ajoutée.
         let shifted: Vec<Value> = diagnostics
             .iter()
@@ -858,7 +858,7 @@ pub async fn execute_for_agent(state: &Arc<AppState>, agent: &str, scope: AgentS
         owner: Some(agent.to_string()),
         scope: None,
         thread: thread.to_string(),
-        passage: Some(scope).filter(crate::agent_tools::plain_passage),
+        passage: Some(scope).filter(crate::conversation_scope::plain_passage),
         parent: None,
     };
     match execute_inner(state, who, code, input, false).await {
@@ -905,7 +905,7 @@ impl Who {
         Who {
             conversation: conversation.to_string(),
             owner: None,
-            scope: crate::agent_tools::tool_scope(state, conversation),
+            scope: crate::conversation_scope::tool_scope(state, conversation),
             thread: conversation.to_string(),
             passage: None,
             parent: None,
@@ -937,7 +937,7 @@ impl Who {
 type Ran = (AppResult<Value>, Vec<String>, u64);
 
 async fn execute_inner(state: &Arc<AppState>, who: Who, code: &str, input: Value, examples: bool) -> AppResult<Ran> {
-    let js = wrap(code)?;
+    let js = wrap(state, code)?;
     let id = uuid::Uuid::new_v4().simple().to_string();
     let conversation = who.conversation.clone();
     let owner = who.owner.clone();
@@ -1133,7 +1133,7 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
     let run = active(args)?;
     let snapshot = state.space()?.snapshot()?;
     let function = resolve(&snapshot.functions, args)?;
-    if !crate::agent_tools::reaches(run.scope.as_ref(), &function.reference) {
+    if !crate::conversation_scope::reaches(run.scope.as_ref(), &function.reference) {
         return Err(AppError::new(format!(
             "« {} » est hors du module ou des fonctions de cette conversation.",
             function.reference
@@ -1149,9 +1149,9 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
     }
     count(&run, function.reference.clone())?;
     let input = args.get("input").cloned().filter(|input| !input.is_null()).unwrap_or_else(|| json!({}));
-    let input = crate::agent_tools::with_fixed_input(run.scope.as_ref(), &function.reference, input);
+    let input = crate::conversation_scope::with_fixed_input(run.scope.as_ref(), &function.reference, input);
     // Un passage d’automatisation tourne sans personne pour répondre à une carte : l’écriture part (AP-101).
-    if write && run.owner.is_none() && !crate::agent_tools::plain_passage_of(state, &run.conversation) {
+    if write && run.owner.is_none() && !crate::conversation_scope::plain_passage_of(state, &run.conversation) {
         approve_write(state, &run, function, &input).await?;
     }
     // Script gardé d’avant l’accord d’office : l’agent qui l’appelle l’a, sauf en « Accord à chaque action ».
@@ -1281,8 +1281,8 @@ impl Run {
     /// Un module secret ne s’ouvre qu’à un modèle secret ; tous les autres sont ouverts à tous les agents (AP-101).
     fn reaches_module(&self, state: &AppState, module: &str) -> AppResult<()> {
         match &self.owner {
-            Some(agent) => crate::ai_secret::guard_module_for_agent(state, agent, module),
-            None => crate::ai_secret::guard_module(state, &self.conversation, module),
+            Some(agent) => state.port::<dyn crate::ai::api::Secrecy>().guard_module_for_agent(state, agent, module),
+            None => state.port::<dyn crate::ai::api::Secrecy>().guard_module(state, &self.conversation, module),
         }
     }
 
@@ -1433,7 +1433,7 @@ async fn read_state(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     }
     run.reaches_module(state, provider)?;
     count(&run, format!("état {name}"))?;
-    let subject = crate::permissions::Subject {
+    let subject = crate::accounts::api::Subject {
         kind: "function".into(),
         module: provider.to_string(),
         reference: format!("{provider}/agent-code"),
@@ -1889,11 +1889,13 @@ mod tests {
 
     #[test]
     fn the_code_is_the_body_of_an_async_function() {
-        let js = wrap("const n: number = await api.notes.compter({});\nconsole.log(n);\nreturn n * 2;").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new(dir.path()).unwrap();
+        let js = wrap(&state, "const n: number = await api.notes.compter({});\nconsole.log(n);\nreturn n * 2;").unwrap();
         assert!(js.contains("export default async function(api, input)") || js.contains("export default async function (api, input)"), "{js}");
         assert!(!js.contains(": number"));
-        assert!(wrap("import x from 'y';\nreturn 1;").unwrap_err().message.contains("Pas d’import"));
-        let broken = wrap("return (;").unwrap_err();
+        assert!(wrap(&state, "import x from 'y';\nreturn 1;").unwrap_err().message.contains("Pas d’import"));
+        let broken = wrap(&state, "return (;").unwrap_err();
         assert_eq!(broken.message, "Le code ne se compile pas.");
     }
 

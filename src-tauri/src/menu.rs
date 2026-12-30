@@ -15,7 +15,9 @@ use crate::error::{AppError, AppResult};
 use crate::space::{
     account_key, slug, valid_id, Override, Problem, ResolvedPage, ResolvedSection, Space, SpaceManifest,
 };
-pub use crate::space::api::{forget_module, rewrite};
+#[cfg(test)]
+pub use crate::space::api::forget_module;
+pub use crate::space::api::rewrite;
 
 pub use crate::clients::compatible_clients;
 

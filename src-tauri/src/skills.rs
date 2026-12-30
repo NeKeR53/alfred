@@ -23,8 +23,8 @@ use serde_json::{json, Value};
 
 use crate::composer::{header_description, header_name, skill_roots};
 use crate::error::{arg, AppError, AppResult};
-use crate::module_lock::SKIPPED;
-use crate::space::{slug, valid_id, Space};
+use crate::marketplace::api::SKIPPED;
+use crate::space::types::{slug, valid_id, Space};
 use crate::state::AppState;
 
 const SKILL_FILE: &str = "SKILL.md";
@@ -52,7 +52,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         let home = crate::layout::home_dir();
         let created = command == "skills.createModule";
         if created {
-            crate::creator_access::require(state).await?;
+            state.port::<dyn crate::studio::api::Creation>().require(state).await?;
         }
         let state2 = state.clone();
         let (value, changed) = tokio::task::spawn_blocking(move || -> AppResult<(Value, bool)> {
@@ -743,7 +743,7 @@ pub fn space_scripts(space_dir: &Path, closed: &[PathBuf]) -> Vec<String> {
             }
             left -= 1;
             let name = entry.file_name().to_string_lossy().to_string();
-            let reserved = depth == 0 && matches!(name.as_str(), crate::space::MODULES_DIR | SKILLS_DIR);
+            let reserved = depth == 0 && matches!(name.as_str(), crate::space::types::MODULES_DIR | SKILLS_DIR);
             if reserved || name.starts_with('.') || name == "node_modules" || name == "__pycache__" {
                 continue;
             }

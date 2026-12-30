@@ -23,9 +23,10 @@ use serde_json::{json, Map, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::module_lock::{self, Lock, SKIPPED};
-use crate::space::{self, ModuleManifest, Origin, Space, MODULE_FILE};
+use crate::space::api::{self as space_api, ModuleManifest, SpaceDatabase};
+use crate::space::types::{self, Origin, Space, MODULE_FILE};
 use crate::state::AppState;
-use crate::{app_db, git, git_network, transpile, update_policy};
+use crate::{app_db, git, git_network, update_policy};
 
 use crate::atomic::rename_dir;
 pub(crate) use crate::atomic::{remove_tree, remove_tree_or_log};
@@ -122,7 +123,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     }
     let outcome = serve(state, command, args).await;
     // Le droit de créer dépend de ces dépôts : il suit leur liste et leur rafraîchissement.
-    crate::creator_access::follow(state, command, args);
+    state.port::<dyn crate::studio::api::Creation>().marketplaces_changed(state, command, args);
     Some(outcome)
 }
 
@@ -333,7 +334,7 @@ fn add(state: &AppState, url: &str, name: Option<String>) -> AppResult<Value> {
         return Err(AppError::new("Cette source est déjà branchée."));
     }
     let name = name.map(|name| name.trim().to_string()).filter(|name| !name.is_empty()).unwrap_or_else(|| default_name(url));
-    let base = space::slug(&name);
+    let base = types::slug(&name);
     let id = (1..)
         .map(|index| if index == 1 { base.clone() } else { format!("{base}-{index}") })
         .find(|id| !marketplaces.iter().any(|marketplace| &marketplace.id == id))
@@ -343,7 +344,7 @@ fn add(state: &AppState, url: &str, name: Option<String>) -> AppResult<Value> {
     // Reste d’un marketplace débranché dont le dossier n’a pas pu être supprimé.
     remove_tree(&target)?;
     clone_into(url, &target)?;
-    if target.join(space::SPACE_FILE).exists() {
+    if target.join(types::SPACE_FILE).exists() {
         remove_tree(&target)?;
         return Err(AppError::new(
             "Cette adresse est celle d’un espace de travail, pas d’une source. Une source est un dépôt git qui contient un dossier par module ; publiez-y vos modules depuis leur page.",
@@ -378,7 +379,7 @@ pub fn refuse_as_workspace(state: &AppState, path: &Path) -> AppResult<()> {
     if canonical(path).starts_with(canonical(&clones)) {
         return Err(refusal());
     }
-    if path.join(space::SPACE_FILE).exists() {
+    if path.join(types::SPACE_FILE).exists() {
         return Ok(());
     }
     if path.join(MODULE_FILE).is_file() || !catalog_ids(path).is_empty() {
@@ -605,7 +606,7 @@ fn display_name(manifest: &ModuleManifest) -> &str {
 }
 
 fn check_module_id(id: &str) -> AppResult<()> {
-    if space::valid_id(id) {
+    if types::valid_id(id) {
         Ok(())
     } else {
         Err(AppError::new(format!("Identifiant de module invalide : « {id} ».")))
@@ -619,7 +620,7 @@ fn catalog_ids(clone: &Path) -> Vec<String> {
         .flatten()
         .filter(|entry| entry.path().join(MODULE_FILE).is_file())
         .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|id| space::valid_id(id))
+        .filter(|id| types::valid_id(id))
         .collect();
     ids.sort();
     ids
@@ -634,7 +635,7 @@ fn catalog_manifest(clone: &Path, id: &str) -> AppResult<ModuleManifest> {
 // ---------------------------------------------------------------------------------------------------------------
 
 fn parse_version(text: &str) -> Option<[u64; 3]> {
-    space::parse_version(text)
+    types::parse_version(text)
 }
 
 fn format_version(version: [u64; 3]) -> String {
@@ -942,7 +943,7 @@ fn replace_modules(
 
     let ids: Vec<String> = placements.iter().map(|placement| placement.id.clone()).collect();
     let _hold = release_modules(state, space, &ids);
-    let layout_file = space.root.join(space::SPACE_FILE);
+    let layout_file = space.root.join(types::SPACE_FILE);
     let layout_before = if hide.is_empty() { None } else { fs::read(&layout_file).ok() };
     let mut aside: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut placed: Vec<(PathBuf, PathBuf)> = Vec::new();
@@ -997,7 +998,7 @@ fn replace_modules(
         placed.push((target, staging.clone()));
     }
     for id in hide {
-        if let Err(error) = space.set_visibility(&space::module_key(id), true) {
+        if let Err(error) = space.set_visibility(&types::module_key(id), true) {
             undo(&aside, &placed);
             return Err(error);
         }
@@ -1331,7 +1332,7 @@ fn locally_modified(space: &Space, module_id: &str, origin: &Origin) -> bool {
 }
 
 /// Le dossier du module a-t-il changé depuis cette publication ?
-fn changed_since_publication(space: &Space, module_id: &str, publication: &space::Publication) -> bool {
+fn changed_since_publication(space: &Space, module_id: &str, publication: &types::Publication) -> bool {
     !publication.fingerprint.is_empty()
         && module_lock::dir_fingerprint(&space.module_dir(module_id)) != publication.fingerprint
 }
@@ -1936,8 +1937,8 @@ fn uninstall(state: &AppState, module_id: &str, delete_data: bool) -> AppResult<
     module_lock::update(&space.root, |lock| {
         lock.modules.remove(module_id);
     })?;
-    crate::folders::forget_module(state, module_id)?;
-    crate::permissions::forget_module(state, module_id)?;
+    state.port::<dyn crate::accounts::api::Folders>().forget_module(state, module_id)?;
+    state.port::<dyn crate::accounts::api::Consents>().forget_module(state, module_id)?;
     // Ses états gardés (mémoire et disque) partent avec lui.
     crate::states::forget_module(state, &space, module_id);
 
@@ -1952,23 +1953,23 @@ fn uninstall(state: &AppState, module_id: &str, delete_data: bool) -> AppResult<
         pages.retain(|page| !page.starts_with(&prefix));
     }
     layout.overrides.retain(|key, _| {
-        key != &space::module_key(module_id)
+        key != &types::module_key(module_id)
             && !key
                 .strip_prefix("page:")
                 .or_else(|| key.strip_prefix("section:"))
                 .is_some_and(|target| target.starts_with(&prefix))
     });
     layout_owner.bindings.retain(|need, _| !need.starts_with(&prefix));
-    crate::menu::forget_module(&mut layout_owner, module_id);
+    space_api::forget_module(&mut layout_owner, module_id);
     space.write_manifest(&layout_owner)?;
     // Ses services et leurs comptes partent avec lui, sauf ceux qu’un autre module utilise encore.
-    crate::clients::forget_unused(state, &space)?;
+    state.port::<dyn crate::accounts::api::ServiceSetup>().forget_unused(state, &space)?;
 
     let message = crate::i18n::fr(format!("Retrait du module {}", display_name(&manifest)));
     journal(state, &space, module_id, &message);
     // Ici et dans cet espace, pas à la réception d’un événement : perdu, il laisserait les données ; en retard, il
     // viserait l’espace ouvert entre-temps.
-    let dropped = if delete_data { crate::space_db::drop_module(&space, module_id) } else { Ok(()) };
+    let dropped = if delete_data { state.port::<dyn SpaceDatabase>().drop_module(&space, module_id) } else { Ok(()) };
     state.emit("module:uninstalled", json!({ "module": module_id, "deleteData": delete_data }));
     state.emit("space:changed", Value::Null);
     dropped.map_err(|error| {
@@ -2154,7 +2155,7 @@ fn local_paths(space: &Space) -> Vec<String> {
 /// Vérifie le module tel qu’il partirait : chaque fichier TypeScript compile, chaque page et fonction déclarée a
 /// son fichier, et rien ne contient de chemin du poste ni de secret. `published_manifest` est le manifeste qui
 /// sera réellement publié (sans origine) : c’est lui qui est examiné, pas celui de l’espace.
-fn verify(space: &Space, manifest: &ModuleManifest, published_manifest: &str, notes: &str) -> Vec<Problem> {
+fn verify(state: &AppState, space: &Space, manifest: &ModuleManifest, published_manifest: &str, notes: &str) -> Vec<Problem> {
     let dir = space.module_dir(&manifest.id);
     let paths = local_paths(space);
     let mut problems = Vec::new();
@@ -2176,7 +2177,7 @@ fn verify(space: &Space, manifest: &ModuleManifest, published_manifest: &str, no
     }
     for function in &manifest.functions {
         // Fonction du skill : son script est dans le dossier du skill, et part avec lui.
-        if let Some(path) = crate::skill_modules::function_file(manifest, &function.id) {
+        if let Some(path) = manifest.skill_link.as_ref().and_then(|link| link.function_file(&function.id)) {
             if !path.is_file() {
                 let message = crate::i18n::fr(format!("La fonction « {} » du skill est déclarée mais son fichier n’existe pas.", function.id));
                 problems.push(Problem { file: path.to_string_lossy().to_string(), line: None, column: None, message });
@@ -2191,10 +2192,11 @@ fn verify(space: &Space, manifest: &ModuleManifest, published_manifest: &str, no
     }
 
     // Librairies (`vendor/`) : du code tiers téléchargé par Alfred, vérifié par son empreinte plutôt que ligne à ligne.
-    let libraries = crate::libraries::entries(&dir);
-    for file in crate::libraries::altered_files(&dir) {
+    let code = state.port::<dyn crate::studio::api::Code>();
+    let libraries = code.libraries(&dir);
+    for file in code.altered_libraries(&dir) {
         problems.push(Problem {
-            file: format!("{}/{file}", crate::libraries::DIR),
+            file: format!("{}/{file}", crate::studio::api::DIR),
             line: None,
             column: None,
             message: crate::i18n::fr("Fichier de librairie modifié ou absent : réinstaller les librairies du module.").to_string(),
@@ -2202,11 +2204,11 @@ fn verify(space: &Space, manifest: &ModuleManifest, published_manifest: &str, no
     }
     // Fichiers du module seulement : son skill est une dépendance, il ne part pas avec lui. Une ancienne copie
     // livrée (`.skill/`) qu’un module installé garde encore ne part pas non plus.
-    let bundle = format!("{}/", crate::skill_modules::BUNDLE_DIR);
+    let bundle = format!("{}/", crate::skills::api::BUNDLE_DIR);
     let files: Vec<(String, PathBuf)> =
         list_files(&dir).into_iter().filter(|file| !file.starts_with(&bundle)).map(|file| (file.clone(), dir.join(file))).collect();
     for (file, path) in files {
-        if file.starts_with(&format!("{}/", crate::libraries::DIR)) {
+        if file.starts_with(&format!("{}/", crate::studio::api::DIR)) {
             continue;
         }
         let Ok(bytes) = fs::read(&path) else {
@@ -2219,7 +2221,7 @@ fn verify(space: &Space, manifest: &ModuleManifest, published_manifest: &str, no
         }
         let text = String::from_utf8_lossy(&bytes);
         if file.ends_with(".ts") || file.ends_with(".tsx") {
-            for diagnostic in transpile::transpile_in(&text, &file, usize::MAX, &libraries).err().unwrap_or_default() {
+            for diagnostic in code.compile(&text, &file, usize::MAX, &libraries).err().unwrap_or_default() {
                 problems.push(Problem {
                     file: file.clone(),
                     line: diagnostic.line,
@@ -2316,7 +2318,7 @@ fn publish_into_clone(clone: &Path, release: &Release<'_>, before_push: &mut dyn
         fs::write(target.join(MODULE_FILE), release.manifest)?;
         fs::write(target.join(CHANGELOG), &changelog)?;
         // Le skill est une dépendance : il ne part jamais avec le module. Une ancienne copie livrée est retirée.
-        crate::skill_modules::drop_bundle(&target)?;
+        crate::skills::api::drop_bundle(&target)?;
         let commit = commit_clone(clone, &format!("Publication du module {} v{version}", release.name))?
             .ok_or_else(|| AppError::new("Rien à publier : la source contient déjà exactement ce contenu."))?;
 
@@ -2370,7 +2372,7 @@ fn publish(state: &AppState, module_id: &str, marketplace_id: &str, version: &st
     let mut published_manifest = serde_json::to_string_pretty(&Value::Object(published))?;
     published_manifest.push('\n');
 
-    let problems = verify(&space, &manifest, &published_manifest, notes);
+    let problems = verify(state, &space, &manifest, &published_manifest, notes);
     if !problems.is_empty() {
         let count = problems.len();
         return Err(AppError::with_detail(
@@ -2387,7 +2389,7 @@ fn publish(state: &AppState, module_id: &str, marketplace_id: &str, version: &st
     let clone = clone_dir(state, &marketplace.id);
     fresh(state, &marketplace, crate::i18n::fr("Publication"))?;
     // Qui installe le module doit pouvoir installer ses dépendances depuis le même marketplace.
-    let requires: Vec<space::Requirement> = match &pinned_requires {
+    let requires: Vec<space_api::Requirement> = match &pinned_requires {
         Some(requires) => serde_json::from_value(requires.clone()).unwrap_or_else(|_| manifest.requires.clone()),
         None => manifest.requires.clone(),
     };
@@ -2452,7 +2454,7 @@ fn publish(state: &AppState, module_id: &str, marketplace_id: &str, version: &st
             // L’espace de travail sait que ce module est le sien, publié.
             None => {
                 entry.published.retain(|publication| !same_url(&publication.marketplace, &marketplace.url));
-                entry.published.push(space::Publication {
+                entry.published.push(types::Publication {
                     marketplace: marketplace.url.clone(),
                     version: version.clone(),
                     commit: commit.clone(),
@@ -2500,7 +2502,7 @@ pub(crate) fn publications(state: &AppState) -> AppResult<Value> {
 /// travail ; `None` quand il n’y a rien à compléter.
 fn pin_requirements(space: &Space, manifest: &ModuleManifest) -> Option<Value> {
     let mut changed = false;
-    let requires: Vec<space::Requirement> = manifest
+    let requires: Vec<space_api::Requirement> = manifest
         .requires
         .iter()
         .map(|requirement| {

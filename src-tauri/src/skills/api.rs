@@ -16,6 +16,7 @@ use serde_json::Value;
 
 use crate::app_db::AgentScope;
 use crate::error::AppResult;
+use crate::space::api::{ModuleManifest, PythonDecl};
 use crate::space::types::{Space, LOCAL_DIR};
 use crate::state::AppState;
 
@@ -209,6 +210,9 @@ pub trait SkillCatalog: Send + Sync {
 
     /// Scripts de l’espace, hors des dossiers `closed` que l’agent écrit.
     fn space_scripts(&self, space_dir: &Path, closed: &[PathBuf]) -> Vec<String>;
+
+    /// Après un changement de politique : réécrit la plage suivie par chaque paquet APM.
+    fn retarget(&self, state: &AppState, space: &Space) -> AppResult<()>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -291,6 +295,29 @@ pub fn overview(skill: Option<&str>, link: Option<&SkillLink>) -> Value {
     serde_json::json!({ "name": name, "problems": problems, "functions": functions, "described": described })
 }
 
+/// Le manifeste tel qu’il s’écrit dans `module.json` : sans ce que le skill y a ajouté en mémoire.
+pub fn stripped(manifest: &ModuleManifest) -> std::borrow::Cow<'_, ModuleManifest> {
+    let Some(link) = &manifest.skill_link else { return std::borrow::Cow::Borrowed(manifest) };
+    let mut written = manifest.clone();
+    written.functions.retain(|function| !link.files.contains_key(&function.id));
+    written.clients.retain(|client| !link.clients.contains(&client.id));
+    written.cli.retain(|tool, _| !link.cli.contains(tool));
+    if link.python {
+        written.python = PythonDecl::default();
+    }
+    written.skill_link = None;
+    std::borrow::Cow::Owned(written)
+}
+
+/// Retire les skills qu’une version d’avant embarquait dans un module publié.
+pub fn drop_bundle(published: &Path) -> AppResult<()> {
+    let old = published.join(BUNDLE_DIR);
+    if old.exists() {
+        std::fs::remove_dir_all(&old)?;
+    }
+    Ok(())
+}
+
 /// Ce que les skills apportent aux modules et à leurs pages.
 pub trait ModuleSkills: Send + Sync {
     /// Consignes d’une conversation de page ; `None` sans skill présent.
@@ -314,8 +341,8 @@ pub trait ModuleSkills: Send + Sync {
     /// « Créer un module pour ce skill » ; rend son identifiant.
     fn create_module(&self, space: &Space, skill: &str) -> AppResult<String>;
 
-    /// Retire les skills qu’une version d’avant embarquait dans un module publié.
-    fn drop_bundle(&self, published: &Path) -> AppResult<()>;
+    /// Ajoute au manifeste, en mémoire, ce que son skill apporte.
+    fn merge(&self, root: &Path, manifest: &mut ModuleManifest);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
