@@ -10,8 +10,5 @@
     "office",
     "vision"
   ],
-  "remaining": [
-    "document_pages → agents",
-    "document_pages → python"
-  ]
+  "remaining": []
 }
