@@ -6,7 +6,7 @@ import { PageFrame } from "../../../shell/PageFrame";
 import { useShell } from "../../../shell/store";
 import type { RubricView } from "../../../shell/types";
 
-export { useModulePage } from "../../modules/page/ModuleSettings";
+export { useModulePage } from "../../modules/api";
 
 function pageContent(page: ResolvedPage) {
   return page.agent ? (

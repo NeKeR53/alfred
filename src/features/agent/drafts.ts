@@ -6,10 +6,12 @@
  * Un brouillon illisible n’est ni chargé ni écrasé : la saisie de sa conversation reste verrouillée jusqu’à
  * « Réessayer » ou « Supprimer le brouillon ». Une pièce jointe disparue du disque est retirée au chargement.
  */
+
 import { create } from "zustand";
 import { messages } from "../../i18n";
-import { inTauri, invoke } from "../../lib/native";
+import { inTauri } from "../../lib/native";
 import { notify } from "../../shell/notifications";
+import { core } from "./core";
 import { MAX_ATTACHMENTS, type PreparedAttachment } from "./files";
 import { type ComposerReferenceMention, validComposerReferenceMentions } from "./lib/composerReferences";
 import type { Attachment, PastedContext } from "./model";
@@ -160,7 +162,7 @@ async function write(): Promise<void> {
               }),
             ),
           )
-        : invoke<void>("settings.set", { key: DRAFTS_KEY, value }),
+        : core.settingsSet<void>({ key: DRAFTS_KEY, value }),
     );
   writing = next;
   try {
@@ -203,7 +205,7 @@ async function dropMissingAttachments(drafts: Record<string, ComposerDraft>): Pr
     for (let item = queue.shift(); item; item = queue.shift()) {
       const { id, path } = item;
       try {
-        const stat = await invoke<{ exists: boolean } | null>("files.stat", { path });
+        const stat = await core.filesStat<{ exists: boolean } | null>({ path });
         if (!stat || stat.exists) continue;
       } catch (error) {
         console.warn(`Pièce jointe non vérifiée (${path}) :`, error);
@@ -232,7 +234,7 @@ export const useComposerDrafts = create<DraftsState>((set, get) => ({
     if (get().ready) return Promise.resolve();
     loading ??= (async () => {
       try {
-        const stored = await invoke<unknown>("settings.get", { key: DRAFTS_KEY });
+        const stored = await core.settingsGet<unknown>({ key: DRAFTS_KEY });
         const entries =
           stored && typeof stored === "object" && !Array.isArray(stored)
             ? Object.entries(stored as Record<string, unknown>)

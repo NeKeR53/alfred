@@ -29,9 +29,9 @@ use serde_json::{json, Value};
 use crate::compute_worker::Worker;
 use crate::error::{AppError, AppResult};
 use crate::meetings::providers::{Diarization, Diarizer};
-use crate::model_files::{short_revision, unsupported, Installed, ModelSpec};
+use crate::ai::api::{short_revision, unsupported, Installed, LocalModels, ModelSpec};
 use crate::state::AppState;
-use crate::voice::stt::BoxFuture;
+use crate::voice::api::BoxFuture;
 
 use cluster::{Local as LocalSpeaker, Source};
 
@@ -786,13 +786,14 @@ fn fetch(state: Arc<AppState>, quiet: bool) {
             }
             let notifier = state.clone();
             let notified = std::sync::atomic::AtomicU64::new(0);
-            result = crate::model_files::fetch(spec, &state, bytes, model_error, move |received, _| {
+            let models = state.port::<dyn LocalModels>();
+            result = models.fetch(spec, &state, bytes, &model_error, Box::new(move |received, _| {
                 lock().downloading = Some((offset + received, DOWNLOAD_BYTES));
                 if received >= notified.load(std::sync::atomic::Ordering::Relaxed) + 2 * 1024 * 1024 {
                     notified.store(received, std::sync::atomic::Ordering::Relaxed);
                     crate::meetings::live::emit(&notifier, EVENT, Value::Null);
                 }
-            })
+            }))
             .await;
             if result.is_err() {
                 break;
@@ -1098,7 +1099,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, _args: &Value) -> Opti
 /// Runtime n’y charge les modèles qu’une fois), avec les modèles du cache de Hugging Face. Rend aussi le temps de calcul.
 #[cfg(test)]
 pub(crate) fn diarize_with_hub_models(wavs: &[PathBuf]) -> Vec<(Diarization, std::time::Duration)> {
-    let cache = crate::model_files::hub_cache();
+    let cache = crate::ai::api::hub_cache();
     let segmentation = SEGMENTATION.installed_in(Path::new("/nonexistent"), &cache).expect("segmentation dans le cache");
     let embedding = EMBEDDING.installed_in(Path::new("/nonexistent"), &cache).expect("empreinte dans le cache");
     let models = load(&segmentation.dir, &embedding.dir).unwrap();
@@ -1271,7 +1272,7 @@ mod tests {
     #[test]
     #[ignore = "vrais modèles : lit le cache de Hugging Face"]
     fn a_print_comes_back_from_the_sound() {
-        let installed = |spec: &ModelSpec| spec.installed_in(Path::new("/nonexistent"), &crate::model_files::hub_cache()).expect("modèle dans le cache").dir;
+        let installed = |spec: &ModelSpec| spec.installed_in(Path::new("/nonexistent"), &crate::ai::api::hub_cache()).expect("modèle dans le cache").dir;
         let models = load(&installed(&SEGMENTATION), &installed(&EMBEDDING)).unwrap();
         // Les deux moitiés d’un son : ce qu’il a dit d’abord, puis le reste.
         let halves = |name: &str| {
@@ -1294,7 +1295,7 @@ mod tests {
     #[ignore]
     fn diarize_a_real_recording() {
         let wav = PathBuf::from(std::env::var("MEETING_TEST_WAV").expect("MEETING_TEST_WAV"));
-        let cache = crate::model_files::hub_cache();
+        let cache = crate::ai::api::hub_cache();
         let segmentation = SEGMENTATION.installed_in(Path::new("/nonexistent"), &cache).expect("segmentation dans le cache");
         let embedding = EMBEDDING.installed_in(Path::new("/nonexistent"), &cache).expect("empreinte dans le cache");
         let started = std::time::Instant::now();
@@ -1338,6 +1339,8 @@ mod tests {
 
 // En fin de fichier : `rust-messages.mjs` arrête de lire au premier module de test.
 #[cfg(test)]
+#[path = "banc_tests.rs"]
 mod banc;
 #[cfg(test)]
+#[path = "banc_corpus_tests.rs"]
 mod banc_corpus;

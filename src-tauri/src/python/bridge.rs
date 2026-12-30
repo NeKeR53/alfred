@@ -20,7 +20,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
-use crate::permissions::Subject;
+use crate::accounts::api::Subject;
 use crate::script_sdk::{self, Grant};
 use crate::state::AppState;
 

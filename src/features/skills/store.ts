@@ -8,10 +8,11 @@
  * - activation : effet immédiat à l’écran, retour en arrière et notification si le cœur refuse ;
  * - panne : `failure` garde le message ; la liste connue reste, jamais remplacée par une liste vide.
  */
+
 import { create } from "zustand";
 import { errorMessage } from "../../lib/errors";
-import { invoke, onNativeEvent } from "../../lib/native";
 import { useShell } from "../../shell/store";
+import { core, coreEvents } from "./core";
 
 export interface Skill {
   name: string;
@@ -70,7 +71,7 @@ export const useSkills = create<SkillsState>((set) => ({
   load: async () => {
     const mine = ++request;
     try {
-      const list = await invoke<SkillsList>("skills.list");
+      const list = await core.skillsList<SkillsList>();
       if (mine === request) set({ list, failure: undefined, updatedAt: Date.now() });
     } catch (error) {
       if (mine === request) set({ failure: errorMessage(error) });
@@ -85,7 +86,7 @@ export const useSkills = create<SkillsState>((set) => ({
     // Effet visible tout de suite ; la réponse du cœur ne relit rien (l’événement s’en charge).
     set((state) => ({ list: flip(active)(state.list) }));
     try {
-      await invoke("skills.setActive", { name, active });
+      await core.skillsSetActive({ name, active });
     } catch (error) {
       set((state) => ({ list: flip(!active)(state.list) }));
       throw error;
@@ -99,7 +100,7 @@ export const useSkills = create<SkillsState>((set) => ({
       };
     set((state) => ({ list: flip(active)(state.list) }));
     try {
-      await invoke("skills.setLocalActive", { dir, active });
+      await core.skillsSetLocalActive({ dir, active });
     } catch (error) {
       set((state) => ({ list: flip(!active)(state.list) }));
       throw error;
@@ -108,11 +109,11 @@ export const useSkills = create<SkillsState>((set) => ({
 }));
 
 export const skillsApi = {
-  read: (dir: string) => invoke<SkillCard>("skills.read", { dir }),
-  import: (path: string) => invoke<Skill>("skills.import", { path }),
-  remove: (name: string) => invoke("skills.remove", { name }),
+  read: (dir: string) => core.skillsRead<SkillCard>({ dir }),
+  import: (path: string) => core.skillsImport<Skill>({ path }),
+  remove: (name: string) => core.skillsRemove({ name }),
   /** Écrit `modules/<id>/module.json` pour le skill (sans page) ; rend l’identifiant du module. */
-  createModule: (name: string) => invoke<{ module: string }>("skills.createModule", { name }),
+  createModule: (name: string) => core.skillsCreateModule<{ module: string }>({ name }),
 };
 
 let users = 0;
@@ -124,7 +125,7 @@ export function startSkills(): () => void {
   if (users === 1) {
     const reload = () => void useSkills.getState().load();
     const stops = [
-      onNativeEvent("skills:changed", reload),
+      coreEvents.skillsChanged(reload),
       useShell.subscribe((state, before) => {
         if (state.snapshot?.path === before.snapshot?.path) return;
         // Un autre espace : les skills du précédent ne s’affichent plus.

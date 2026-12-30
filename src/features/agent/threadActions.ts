@@ -5,7 +5,7 @@
  * fiche (AP-135). Rien n’est supprimé ni archivé.
  */
 import { useShell } from "../../shell/store";
-import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, rosterStore } from "../roster/store";
+import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, rosterStore } from "../roster/api";
 import { cardAutonomy } from "./autonomy";
 import { cardSettingsOf } from "./cardSettings";
 import type { Autonomy, Provider } from "./harness";

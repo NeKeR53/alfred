@@ -323,3 +323,10 @@ export interface FileLines {
 
 export const SECTION_COLORS = ["steel", "blue", "violet", "pink", "red", "orange", "green", "teal"] as const;
 export type SectionColor = (typeof SECTION_COLORS)[number];
+
+/** Dessin d’une icône d’agent (AP-164), lu par le cœur dans un SVG d’une seule couleur. */
+export interface AgentDrawing {
+  viewBox: string;
+  /** Formes et attributs SVG (`stroke-width`…), d’une liste fermée par le cœur. */
+  nodes: [string, Record<string, string>][];
+}

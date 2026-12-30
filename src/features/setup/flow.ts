@@ -6,9 +6,9 @@
 import type { PageTemplate, ResolvedPage, ResolvedSection, SectionTemplate, Snapshot } from "../../lib/types";
 import { SETTINGS_SECTION } from "../../shell/navigationLayout";
 import type { ClientInstanceItem, ClientItem, ClientsOverview } from "../clients/api";
-import { templateOfPage, templateOfSection, userPagesOf } from "../modules/menuApi";
-import type { ModuleCli } from "../modules/store";
-import type { AiSetupStep, ModuleSetup, SetupStep, SkillSetupStep } from "./api";
+import type { ModuleCli } from "../modules/api";
+import { templateOfPage, templateOfSection, userPagesOf } from "../modules/api";
+import type { AiSetupStep, ModuleSetup, SetupStep, SkillSetupStep } from "./core";
 
 /** Entrée des Réglages dans le menu : jamais une place où ranger une page. */
 const SETTINGS_ENTRY = SETTINGS_SECTION;

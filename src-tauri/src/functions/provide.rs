@@ -16,7 +16,7 @@ use crate::ports::Ports;
 use crate::space::types::Space;
 use crate::state::AppState;
 use crate::{
-    channels, commands, file_text, function_results, jobs, module_agent, module_cli, module_files, module_search,
+    channels, file_text, function_results, jobs, module_agent, module_cli, module_files, module_search,
     module_semantic, python, scripts, states, team_sync, webhooks,
 };
 
@@ -93,18 +93,6 @@ impl Functions for HeldFunctions {
 }
 
 impl Programs for HeldPrograms {
-    fn resolve(&self, name: &str) -> AppResult<PathBuf> {
-        commands::resolve(name)
-    }
-
-    fn find(&self, name: &str, path: &str, windows: bool, extra: &[PathBuf]) -> Option<PathBuf> {
-        python::env::find_program(name, path, windows, extra)
-    }
-
-    fn uv(&self) -> Option<PathBuf> {
-        python::env::uv()
-    }
-
     fn interpreter(&self, runtime: Runtime) -> Option<Interpreter> {
         scripts::interpreter(runtime)
     }

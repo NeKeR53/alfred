@@ -7,11 +7,11 @@
  * une seule gestion du secret webhook. Ce que le cœur ne permet pas pour une source (mettre en pause un webhook de
  * module, supprimer une planification déclarée par son module) est dit par `can`, jamais par une autre interface.
  */
+
 import { type AlfredMessages, messages } from "../../i18n";
-import { invoke } from "../../lib/native";
 import { cadence, type ScheduleItem, scheduleKey } from "../schedules/api";
 import { hookKey, type WebhookItem } from "../webhooks/api";
-import { type AutomationItem, actionLabel, type RunResult, triggerLabel } from "./api";
+import { type AutomationItem, actionLabel, core, type RunResult, triggerLabel } from "./core";
 
 type AutomationOrigin = "space" | "schedule" | "webhook";
 
@@ -159,29 +159,29 @@ export function fromWebhook(item: WebhookItem, last?: LastRun, t: Labels = messa
 /** Exécute maintenant. Le cœur émet l’événement de sa source au début et à la fin du passage. */
 export function runNow(automation: Automation): Promise<RunResult> {
   return automation.origin === "space"
-    ? invoke<RunResult>("automations.runNow", { id: automation.id })
-    : invoke<RunResult>("schedules.runNow", { schedule: automation.id });
+    ? core.automationsRunNow<RunResult>({ id: automation.id })
+    : core.schedulesRunNow<RunResult>({ schedule: automation.id });
 }
 
 /** Arrête le passage en cours (AP-66) ; déjà fini, il n’y a rien à arrêter. */
 export const stopRun = (automation: Automation) =>
   automation.origin === "space"
-    ? invoke<{ stopped: boolean }>("automations.stop", { id: automation.id })
-    : invoke<{ stopped: boolean }>("schedules.stop", { schedule: automation.id });
+    ? core.automationsStop<{ stopped: boolean }>({ id: automation.id })
+    : core.schedulesStop<{ stopped: boolean }>({ schedule: automation.id });
 
 export function setEnabled(automation: Automation, enabled: boolean): Promise<unknown> {
   return automation.origin === "space"
-    ? invoke("automations.setEnabled", { id: automation.id, enabled })
-    : invoke("schedules.setEnabled", { schedule: automation.id, enabled });
+    ? core.automationsSetEnabled({ id: automation.id, enabled })
+    : core.schedulesSetEnabled({ schedule: automation.id, enabled });
 }
 
-export const remove = (automation: Automation) => invoke("automations.remove", { id: automation.id });
+export const remove = (automation: Automation) => core.automationsRemove({ id: automation.id });
 
 /** Secret d’un webhook (de l’espace ou d’un module) et son adresse. */
 export async function secretOf(automation: Automation): Promise<{ secret: string; url: string | null }> {
   if (automation.origin === "space")
-    return invoke<{ secret: string; url: string | null }>("automations.secret", { id: automation.id });
-  const { secret } = await invoke<{ secret: string }>("webhooks.secret", { hook: automation.id });
+    return core.automationsSecret<{ secret: string; url: string | null }>({ id: automation.id });
+  const { secret } = await core.webhooksSecret<{ secret: string }>({ hook: automation.id });
   return { secret, url: automation.url };
 }
 
@@ -189,8 +189,8 @@ export async function secretOf(automation: Automation): Promise<{ secret: string
 export async function rotateSecret(automation: Automation): Promise<string> {
   const { secret } =
     automation.origin === "space"
-      ? await invoke<{ secret: string }>("automations.rotate", { id: automation.id })
-      : await invoke<{ secret: string }>("webhooks.rotate", { hook: automation.id });
+      ? await core.automationsRotate<{ secret: string }>({ id: automation.id })
+      : await core.webhooksRotate<{ secret: string }>({ hook: automation.id });
   return secret;
 }
 

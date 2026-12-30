@@ -1,0 +1,12 @@
+{
+  "remaining": [
+    "src/features/agent/Composer.tsx → @tauri-apps/api/webview",
+    "src/features/agent/agentsWindow.ts → @tauri-apps/api/core",
+    "src/features/agent/agentsWindow.ts → @tauri-apps/api/event",
+    "src/features/agent/agentsWindow.ts → @tauri-apps/api/webviewWindow",
+    "src/features/agent/harness/native.ts → @tauri-apps/api/core",
+    "src/features/agent/systemNotification.ts → @tauri-apps/api/core",
+    "src/features/agent/transcript/fileActions.ts → @tauri-apps/plugin-dialog"
+  ],
+  "cycle": 19
+}

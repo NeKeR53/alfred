@@ -2,15 +2,16 @@
  * État et actions des services (clients) de l’espace : lecture, connexion OAuth, approbation, compte par défaut.
  * Partagé par Réglages › Comptes et par la mise en route d’un module.
  */
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useConfirm } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
-import { onNativeEvent, openExternal } from "../../lib/native";
+import { openExternal } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
-import { KeyValues } from "../modules/lists";
+import { KeyValues } from "../modules/api";
 import {
   authTypeLabel,
   bindNeed,
@@ -19,11 +20,12 @@ import {
   type ClientNeedItem,
   type ClientsOverview,
   connectClient,
+  coreEvents,
   disconnectClient,
   listClients,
   makeDefaultInstance,
   validateClient,
-} from "./api";
+} from "./core";
 
 type StatusTone = "success" | "pending" | "danger";
 
@@ -92,7 +94,7 @@ export function useClients() {
 
   useEffect(() => {
     void load();
-    const stopClients = onNativeEvent("clients:changed", (payload) => {
+    const stopClients = coreEvents.clientsChanged((payload) => {
       const change = (payload ?? {}) as ClientsChange;
       const key = change.client ? connectingKey(change, overviewRef.current?.clients) : undefined;
       if (key && key === connectingRef.current && typeof change.connected === "boolean") {
@@ -108,7 +110,7 @@ export function useClients() {
       void load();
     });
     // Un secret saisi dans le coffre change l’état « Mot de passe ou clé manquant » d’un service.
-    const stopVault = onNativeEvent("vault:changed", () => void load());
+    const stopVault = coreEvents.vaultChanged(() => void load());
     const stopCatchUp = onCoreCatchUp(load);
     return () => {
       stopClients();

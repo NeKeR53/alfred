@@ -8,8 +8,8 @@
  */
 
 import type { Hue } from "socle-ui";
-import type { AgentDrawing } from "../roster/agentDrawing";
-import { ALFRED_AGENT } from "../roster/ids";
+import type { AgentDrawing } from "../roster/light";
+import { ALFRED_AGENT } from "../roster/light";
 import type { ActivitiesView, PillActivity, PillCard, PillTask } from "./activities";
 
 /** Agent d’une tâche confiée sans agent de métier (`agent_traces::WORKER`) : il n’a pas de fil à lui. */

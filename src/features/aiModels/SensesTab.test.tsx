@@ -7,7 +7,7 @@ vi.mock("../../lib/native");
 import { invoke, onNativeEvent } from "../../lib/native";
 import { forgetLastKnown } from "../../shell/lastKnown";
 import { renderSections } from "../space/sections.test-helper";
-import type { AiProviders, FeatureStatus, LearnedModel, LocalModels } from "./api";
+import type { AiProviders, FeatureStatus, LearnedModel, LocalModels } from "./core";
 import { useSensesSections } from "./SensesTab";
 
 function feature(capability: string, extra: Partial<FeatureStatus> = {}): FeatureStatus {

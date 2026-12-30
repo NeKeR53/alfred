@@ -8,8 +8,8 @@ import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import type { RubricView } from "../../shell/types";
-import { useWorks } from "../aiModels/works";
-import { LIVE_DEFAULTS, useLiveSettings } from "../pill/liveSettings";
+import { useWorks } from "../aiModels/api";
+import { LIVE_DEFAULTS, useLiveSettings } from "../pill/api";
 import { useVoiceRubric } from "./rubric";
 import { useVoice } from "./store";
 

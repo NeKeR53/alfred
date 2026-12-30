@@ -40,17 +40,15 @@ import { Row, Stack } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import { withoutKey } from "../../lib/records";
 import type { ModuleSummary, NewTab } from "../../lib/types";
-import { applyLayoutChange } from "../../shell/navigationEditing";
 import { reorderSections, setSectionHidden } from "../../shell/navigationLayout";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import type { ClientsController } from "../clients/api";
 import { type ClientItem, type FailureReason, testClient, validateClient } from "../clients/api";
-import type { ClientsController } from "../clients/useClients";
-import { userPages } from "../modules/menuApi";
-import { openModules } from "../modules/page/open";
-import { useModules } from "../modules/store";
+import { openModules, useModules, userPages } from "../modules/api";
+import { applyLayoutChange } from "../navigation/api";
 import { AccountWizard, failureText } from "./AccountWizard";
-import { grantSetup, type ModuleSetup, type SetupGrant } from "./api";
+import { grantSetup, type ModuleSetup, type SetupGrant } from "./core";
 import {
   type AccountOption,
   type AccountState,

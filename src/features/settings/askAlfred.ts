@@ -3,9 +3,7 @@ import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { useAgents } from "../agent/store";
-import { ensureThread } from "../agent/threadActions";
-import { sendUserMessage } from "../agent/userWords";
+import { ensureThread, sendUserMessage, useAgents } from "../agent/api";
 
 export async function askAlfred(text: string): Promise<void> {
   // La page d’Alfred s’affiche tout de suite ; son fil se trouve ensuite.

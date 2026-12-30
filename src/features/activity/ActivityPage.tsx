@@ -35,14 +35,10 @@ import { errorMessage } from "../../lib/errors";
 import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { AutomationForm } from "../automations/AutomationForm";
-import { automationsStore } from "../automations/store";
-import { markFailuresSeen, resumeWithAgent } from "../automations/supervision";
-import { JOURNAL_KINDS, journalLines } from "../journal/lines";
-import { journalStore, runsStore } from "../journal/store";
-import { acceptKept, removeKept } from "../scripts/store";
-import { ageOptions } from "../states/model";
-import { chooseMaxAge, statesStore } from "../states/store";
+import { AutomationForm, automationsStore, markFailuresSeen, resumeWithAgent } from "../automations/api";
+import { JOURNAL_KINDS, journalLines, journalStore, runsStore } from "../journal/api";
+import { acceptKept, removeKept } from "../scripts/api";
+import { ageOptions, chooseMaxAge, statesStore } from "../states/api";
 import { trackActions } from "./actions";
 import { useActivityView } from "./open";
 import {

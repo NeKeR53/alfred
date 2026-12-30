@@ -25,8 +25,8 @@ import { newsOf } from "../../../tests/support/pillPlace";
 import { useAppearanceStore } from "../../shell/appearance";
 import { notify, useNotifications } from "../../shell/notifications";
 import { notifications } from "../../shell/socle";
-import { CLOSED_VIEW, type PillNotice, type PillQuestion } from "./api";
 import { bindBell, bindBellCount, readInPill } from "./bell";
+import { CLOSED_VIEW, type PillNotice, type PillQuestion } from "./core";
 import { pillViewStore } from "./waiting";
 
 bindBellCount();

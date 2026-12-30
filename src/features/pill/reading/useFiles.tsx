@@ -24,7 +24,7 @@ import { messages, useT } from "../../../i18n";
 import { loadOffice, loadPdf } from "../../../lib/documentEngines";
 import { errorMessage } from "../../../lib/errors";
 import { formatSize } from "../../../lib/formatSize";
-import { isLocalImageReference, loadConversationImage } from "../../agent/lib/chatImages";
+import { isLocalImageReference, loadConversationImage } from "../../agent/light";
 import {
   type FileGesture,
   type MediaReport,
@@ -37,7 +37,7 @@ import {
   reportMedia,
   tellPages,
   turnTo,
-} from "../api";
+} from "../core";
 import { openLink } from "../openLink";
 import type { Content } from "./useSheets";
 

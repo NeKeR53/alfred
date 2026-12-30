@@ -5,9 +5,6 @@
 
 #![allow(dead_code)]
 
-use std::fs;
-use std::path::Path;
-
 use chrono::{DateTime, Local};
 use serde_json::Value;
 
@@ -82,13 +79,4 @@ pub struct Entry {
     pub raw: Option<String>,
     /// D’où vient le contenu : `evenement`, `note`, `agent`…
     pub source: String,
-}
-
-/// Écrit un fichier en entier, par un fichier temporaire : une coupure ne laisse jamais un fichier à moitié écrit.
-pub fn write_atomic(path: &Path, content: &str) -> AppResult<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    crate::atomic::write(path, content.as_bytes(), false)?;
-    Ok(())
 }

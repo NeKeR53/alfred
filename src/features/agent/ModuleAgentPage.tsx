@@ -6,12 +6,13 @@
  * préférences et le dossier prévu (lectures locales) arrivent en arrière-plan, chacun sans attendre les autres. Les
  * harnais et leurs modèles ne sont jamais attendus. L’accord et le dossier se vérifient au premier message (`store.ts`).
  */
+
 import { Archive, Bot, ExternalLink } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { type Action, Alert, EmptyState, Stack } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { inTauri, invoke, pickFolder } from "../../lib/native";
+import { inTauri, pickFolder } from "../../lib/native";
 import type { AgentPageDecl, ResolvedPage } from "../../lib/types";
 import { setAgentPageBar } from "../../shell/agentPageBar";
 import { notify } from "../../shell/notifications";
@@ -20,6 +21,7 @@ import { useShell } from "../../shell/store";
 import { AgentChat } from "./AgentChat";
 import { useArchiveConversation } from "./AgentPage";
 import { ConversationList } from "./ConversationList";
+import { core } from "./core";
 import { type Autonomy, type Provider, useInstalledProviders } from "./harness";
 import type { ConversationHeader } from "./model";
 import { useModuleRule } from "./moduleModel";
@@ -124,7 +126,7 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
   // biome-ignore lint/correctness/useExhaustiveDependencies: `declaration` et `attempt` relancent la lecture.
   useEffect(() => {
     let active = true;
-    invoke<Prepared | null>("agentPages.prepare", { reference }).then(
+    core.agentPagesPrepare<Prepared | null>({ reference }).then(
       (next) => {
         if (!active || !next) return;
         setPrepared(next);
@@ -146,7 +148,7 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
     if (!path || !decl.folder) return;
     const subject = { kind: "page", module: page.module, reference: page.template ?? reference };
     try {
-      await invoke("frame.folders.grantPicked", {
+      await core.frameFoldersGrantPicked({
         subject,
         path,
         label: decl.folder.id,

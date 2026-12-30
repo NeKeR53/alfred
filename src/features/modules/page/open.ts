@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { create } from "zustand";
 import { isCreator, useShell } from "../../../shell/store";
-import { openModuleSettings, openSettings } from "../../settings/open";
+import { openModuleSettings, openSettings } from "../../settings/api";
 import { useModules } from "../store";
 
 /**

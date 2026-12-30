@@ -20,9 +20,11 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::permissions::Subject;
-use crate::space::{valid_id, IndexDecl, Space};
-use crate::space_db::{owned_tables, table_prefix, MigrationProblem};
+use crate::accounts::api::Subject;
+use crate::space::types::{valid_id, Space};
+use crate::space::api::IndexDecl;
+use crate::ai::api::{Capability, Engines, Inference, LocalModels, Secrecy};
+use crate::space::types::{owned_tables, table_prefix, MigrationProblem};
 use crate::compute_worker::{Failure, Worker};
 use crate::state::AppState;
 
@@ -37,7 +39,7 @@ use crate::state::AppState;
 /// 86 % des fois, contre 72 %. Il pèse 2,3 Go au lieu de 470 Mo.
 static MODELS: [Model; 3] = [
     Model {
-        spec: crate::model_files::ModelSpec {
+        spec: crate::ai::api::ModelSpec {
             repo: "ggml-org/embeddinggemma-300M-GGUF",
             legacy_dir: "embeddinggemma-300m",
             legacy_revision: "0f741b5a6585bd53aeb15cd1372c56f2a0f65e12",
@@ -48,7 +50,7 @@ static MODELS: [Model; 3] = [
         kind: Kind::Gguf,
     },
     Model {
-        spec: crate::model_files::ModelSpec {
+        spec: crate::ai::api::ModelSpec {
             repo: "BAAI/bge-m3",
             legacy_dir: "bge-m3",
             legacy_revision: "5617a9f61b028005a4858fdac845db406aefb181",
@@ -59,7 +61,7 @@ static MODELS: [Model; 3] = [
         kind: Kind::Bert { cls: true },
     },
     Model {
-        spec: crate::model_files::ModelSpec {
+        spec: crate::ai::api::ModelSpec {
             repo: "intfloat/multilingual-e5-small",
             legacy_dir: "multilingual-e5-small",
             // Révision que figeaient les versions précédentes d’Alfred.
@@ -76,7 +78,7 @@ const FIRST_MODEL: &str = "intfloat/multilingual-e5-small";
 
 /// Un modèle de la recherche par le sens.
 pub struct Model {
-    spec: crate::model_files::ModelSpec,
+    spec: crate::ai::api::ModelSpec,
     /// Taille annoncée à l’utilisateur avant le téléchargement.
     size_mb: u64,
     /// Préfixes de la question et du passage ; aucun pour bge-m3.
@@ -591,21 +593,22 @@ impl Remote {
 /// Les vecteurs calculés par un service compatible OpenAI (`ai_providers`). Son modèle s’appelle
 /// `remote:<hôte>/<modèle>` : passer d’un modèle à l’autre recalcule l’index.
 struct ServiceEmbedder {
-    remote: crate::ai_providers::RemoteProvider,
+    remote: crate::ai::api::RemoteProvider,
     id: String,
     former: Box<Former>,
+    inference: Arc<dyn Inference>,
 }
 
 impl ServiceEmbedder {
-    fn new(remote: crate::ai_providers::RemoteProvider, former: Box<Former>) -> Self {
-        Self { id: remote.id(), remote, former }
+    fn new(inference: Arc<dyn Inference>, remote: crate::ai::api::RemoteProvider, former: Box<Former>) -> Self {
+        Self { id: remote.id(), remote, former, inference }
     }
 }
 
 impl Embedder for ServiceEmbedder {
     fn embed(&self, texts: &[String], _query: bool) -> AppResult<Vec<Vec<f32>>> {
         // Appelé dans un fil bloquant (boucle de fond, recherche) : l’appel réseau y attend sa réponse, borné.
-        crate::ai_providers::block_on(crate::ai_providers::embed(&self.remote, texts)).map_err(|error| model_error(error.message))
+        self.inference.embed_blocking(&self.remote, texts).map_err(|error| model_error(error.message))
     }
 
     fn model(&self) -> &str {
@@ -718,7 +721,7 @@ pub fn focus(state: Option<&Arc<AppState>>, window: &str, focused: bool) {
 /// une mémoire encore vide ne charge pas le modèle.
 fn searchable(state: &AppState) -> bool {
     let module = state.try_space().is_some_and(|space| space.module_ids().iter().any(|id| space.module(id).is_ok_and(|manifest| !manifest.semantic.is_empty())));
-    module || crate::memory::has_vectors(state)
+    module || state.port::<dyn crate::memory::api::Index>().has_vectors(state)
 }
 
 /// Charge le modèle en arrière-plan, s’il peut servir : la première question ne l’attendra pas.
@@ -770,7 +773,7 @@ fn model_state() -> &'static Mutex<ModelState> {
 }
 
 /// Le modèle à charger : le premier installé de `MODELS` qui se calcule ici et n’est pas abîmé.
-fn installed(state: &AppState) -> Option<(&'static Model, crate::model_files::Installed)> {
+fn installed(state: &AppState) -> Option<(&'static Model, crate::ai::api::Installed)> {
     let damaged = model_state().lock().ok().and_then(|current| current.damaged.as_ref().map(|(name, _)| *name));
     MODELS
         .iter()
@@ -793,8 +796,8 @@ fn use_embedder(embedder: Arc<dyn Embedder>) {
 /// format changé) n’est pas rechargé à chaque passage : l’erreur reste jusqu’au prochain téléchargement.
 pub(crate) fn embedder(state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>> {
     // Un service (celui de l’utilisateur ou le service IA d’Alfred) : aucun modèle local à charger.
-    if let Some(remote) = crate::ai_providers::resolve_blocking(state, crate::ai_providers::Capability::Embeddings)?.remote() {
-        return Ok(Some(Arc::new(ServiceEmbedder::new(remote.clone(), former_models(state)))));
+    if let Some(remote) = state.port::<dyn Engines>().resolve_blocking(state, Capability::Embeddings)?.remote() {
+        return Ok(Some(Arc::new(ServiceEmbedder::new(state.port::<dyn Inference>(), remote.clone(), former_models(state)))));
     }
     local_embedder(state)
 }
@@ -835,14 +838,14 @@ fn former_models(state: &AppState) -> Box<Former> {
 
 fn on_demand(
     info: &'static Model,
-    installed: crate::model_files::Installed,
+    installed: crate::ai::api::Installed,
     events: tokio::sync::broadcast::Sender<crate::events::AppEvent>,
     former: Box<Former>,
 ) -> Arc<dyn Embedder> {
     let load = move || -> AppResult<Arc<dyn Embedder>> {
         Remote::load(&installed.dir, info).map(|model| Arc::new(model) as Arc<dyn Embedder>).map_err(|error| {
             let detail = error.message.trim_start_matches("Modèle de recherche sémantique : ").to_string();
-            let error = model_error(crate::model_files::unsupported(&info.spec, &installed, &detail));
+            let error = model_error(crate::ai::api::unsupported(&info.spec, &installed, &detail));
             if let Ok(mut current) = model_state().lock() {
                 current.damaged = Some((info.spec.repo, error.message.clone()));
                 // Le prochain usage prend un modèle plus ancien, s’il y en a un.
@@ -883,7 +886,7 @@ pub fn model_status(state: &AppState) -> Value {
         "total": downloading.map(|(_, total)| total),
         "error": error,
         "damaged": damaged,
-        "revision": installed.as_ref().filter(|_| ready).map(|(_, installed)| crate::model_files::short_revision(&installed.revision)),
+        "revision": installed.as_ref().filter(|_| ready).map(|(_, installed)| crate::ai::api::short_revision(&installed.revision)),
         "current": installed.as_ref().filter(|_| !ready).map(|(model, _)| model.spec.repo),
         "former": if ready { former_installed(state) } else { Vec::new() },
     })
@@ -893,7 +896,7 @@ pub fn model_status(state: &AppState) -> Value {
 /// Alfred ne les efface jamais seul, le cache de Hugging Face peut servir à d’autres programmes.
 fn former_installed(state: &AppState) -> Vec<Value> {
     let preferred = Model::preferred();
-    let kept: Vec<(&Model, crate::model_files::Installed)> = MODELS
+    let kept: Vec<(&Model, crate::ai::api::Installed)> = MODELS
         .iter()
         .filter(|model| model.spec.repo != preferred.spec.repo)
         .filter_map(|model| Some((model, model.spec.installed(&state.data_dir)?)))
@@ -921,11 +924,11 @@ fn former_installed(state: &AppState) -> Vec<Value> {
 fn models_in_use(state: &AppState) -> AppResult<Vec<String>> {
     let mut used = Vec::new();
     if let Some(space) = state.try_space() {
-        let db = crate::space_db::open(&space)?;
+        let db = space.open_database()?;
         ensure_tables(&db)?;
         used.extend(noted_model(&db)?);
     }
-    used.extend(crate::memory::vector_model(state)?);
+    used.extend(state.port::<dyn crate::memory::api::Index>().vector_model(state)?);
     Ok(used)
 }
 
@@ -939,7 +942,7 @@ pub fn remove_former(state: &AppState, repo: &str) -> AppResult<()> {
         current.former.take_if(|former| former.model() == repo);
     }
     let failed = |error: std::io::Error| AppError::new(format!("{repo} n’a pas pu être supprimé : {error}."));
-    model.spec.remove_from_cache(&crate::model_files::hub_cache()).map_err(failed)?;
+    model.spec.remove_from_cache(&crate::ai::api::hub_cache()).map_err(failed)?;
     // La copie des premières versions d’Alfred, dans ses données.
     for file in model.spec.files {
         crate::best_effort::missing_ok(std::fs::remove_file(state.data_dir.join("models").join(model.spec.legacy_dir).join(file))).map_err(failed)?;
@@ -967,7 +970,7 @@ fn ensure_after_startup(state: &Arc<AppState>) {
     let _ = std::thread::Builder::new().name("semantic-download".into()).spawn(move || {
         std::thread::sleep(STARTUP_DELAY);
         let Some(state) = state.upgrade() else { return };
-        let local = crate::ai_providers::resolve_blocking(&state, crate::ai_providers::Capability::Embeddings).is_ok_and(|provider| provider.remote().is_none());
+        let local = state.port::<dyn Engines>().resolve_blocking(&state, Capability::Embeddings).is_ok_and(|provider| provider.remote().is_none());
         if local && serving(&state) && Model::preferred().spec.installed(&state.data_dir).is_none() {
             log::info!("Recherche par le sens : nouveau modèle, téléchargement en arrière-plan ({} Mo)", Model::preferred().size_mb);
             let _ = fetch(state, true);
@@ -1002,7 +1005,7 @@ fn fetch(state: Arc<AppState>, automatic: bool) -> AppResult<()> {
         state.emit("semantic:changed", Value::Null);
         if result.is_ok() {
             kick();
-            crate::memory::kick();
+            state.port::<dyn crate::memory::api::Index>().refresh();
         }
     });
     Ok(())
@@ -1012,7 +1015,9 @@ async fn fetch_all(state: &Arc<AppState>) -> AppResult<String> {
     let notified = std::sync::atomic::AtomicU64::new(0);
     let notifier = state.clone();
     let preferred = Model::preferred();
-    crate::model_files::fetch(&preferred.spec, state, preferred.size_mb * 1024 * 1024, model_error, move |received, total| {
+    let models = state.port::<dyn LocalModels>();
+    let error = |message: String| model_error(message);
+    let progress = Box::new(move |received, total| {
         if let Ok(mut current) = model_state().lock() {
             current.downloading = Some((received, total));
         }
@@ -1020,8 +1025,8 @@ async fn fetch_all(state: &Arc<AppState>) -> AppResult<String> {
             notified.store(received, std::sync::atomic::Ordering::Relaxed);
             notifier.emit("semantic:changed", Value::Null);
         }
-    })
-    .await
+    });
+    models.fetch(&preferred.spec, state, preferred.size_mb * 1024 * 1024, &error, progress).await
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1275,7 +1280,7 @@ fn validate(db: &Connection, space: &Space, module: &str, index: &IndexDecl) -> 
 /// déclaration ne change pas.
 pub fn sync(space: &Space, module: &str, problems: &mut Vec<MigrationProblem>) -> AppResult<()> {
     let Ok(manifest) = space.module(module) else { return Ok(()) };
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     ensure_tables(&db)?;
     let mut statement = db.prepare("SELECT id, definition FROM _alfred_semantic WHERE module = ?1")?;
     let applied: Vec<(String, String)> =
@@ -1362,7 +1367,7 @@ pub fn index_pending(space: &Space, model: &dyn Embedder, limit: usize) -> AppRe
 /// Comme [`index_pending`], sans les lignes des modules `excluded` : un module secret ne part pas vers une API
 /// d’embeddings publique (`ai_secret`). Ses lignes restent en attente, jusqu’à un modèle secret.
 pub fn index_pending_except(space: &Space, model: &dyn Embedder, limit: usize, excluded: &std::collections::BTreeSet<String>) -> AppResult<usize> {
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     ensure_tables(&db)?;
     let stage = stage(&db, model)?;
     let excluded = serde_json::to_string(excluded)?;
@@ -1537,7 +1542,7 @@ fn declared(space: &Space, module: &str, index: &str) -> AppResult<IndexDecl> {
 
 pub fn status(space: &Space, module: &str, index: &str) -> AppResult<Value> {
     let declaration = declared(space, module, index)?;
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     let (indexed, pending) = counts(&db, module, index)?;
     let mut value = json!({ "indexed": indexed, "pending": pending });
     if !declaration.files.is_empty() {
@@ -1549,7 +1554,7 @@ pub fn status(space: &Space, module: &str, index: &str) -> AppResult<Value> {
 /// Les lignes les plus proches du sens de `text`, avec leur similarité (de -1 à 1, plus grand = plus proche).
 pub fn search(space: &Space, module: &str, index: &str, text: &str, limit: usize, model: &dyn Embedder) -> AppResult<Value> {
     let declaration = declared(space, module, index)?;
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     let stage = stage(&db, model)?;
     let (_, pending) = counts(&db, module, index)?;
     if text.trim().is_empty() {
@@ -1650,11 +1655,12 @@ pub fn start(state: Arc<AppState>) {
 
 /// Modules dont les lignes ne partent pas vers le fournisseur des vecteurs : les modules secrets, quand il est public.
 pub(crate) fn excluded(state: &AppState) -> AppResult<std::collections::BTreeSet<String>> {
-    let provider = crate::ai_providers::resolve_blocking(state, crate::ai_providers::Capability::Embeddings)?;
-    if crate::ai_secret::provider_secret(state, &provider) {
+    let provider = state.port::<dyn Engines>().resolve_blocking(state, Capability::Embeddings)?;
+    let secrecy = state.port::<dyn Secrecy>();
+    if secrecy.provider_secret(state, &provider) {
         return Ok(Default::default());
     }
-    Ok(crate::ai_secret::secret_modules(state))
+    Ok(secrecy.secret_modules(state))
 }
 
 pub(crate) fn missing_model() -> AppError {
@@ -1677,13 +1683,13 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 let space = state.space()?;
                 if command == "frame.semantic.status" {
                     let mut value = status(&space, &subject.module, &index)?;
-                    let remote = crate::ai_providers::resolve_blocking(&state, crate::ai_providers::Capability::Embeddings)?.remote().is_some();
+                    let remote = state.port::<dyn Engines>().resolve_blocking(&state, Capability::Embeddings)?.remote().is_some();
                     value["model"] = if remote || serving(&state) { json!("ready") } else { model_status(&state)["status"].clone() };
                     return Ok(value);
                 }
                 let text: String = arg(&args, "text")?;
                 if excluded(&state)?.contains(&subject.module) {
-                    return Err(crate::ai_secret::refused(&subject.module, "la recherche par le sens passe par une API publique."));
+                    return Err(crate::ai::api::refused(&subject.module, "la recherche par le sens passe par une API publique."));
                 }
                 let limit: Option<usize> = opt_arg(&args, "limit")?;
                 let model = embedder(&state)?.ok_or_else(missing_model)?;

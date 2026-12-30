@@ -8,23 +8,21 @@ import type { Setting, SettingMenuSection, SettingSelectPart } from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { useShell } from "../../shell/store";
-import { effortLabel } from "../agent/effort";
 import {
   ALL_PROVIDERS,
+  effortLabel,
   type HarnessModel,
   knownModels,
   listModels,
-  PROVIDER_LABEL,
-  type Provider,
-  useInstalledProviders,
-} from "../agent/harness";
-import {
   type ModelChoice,
   modelOptionLabel,
+  PROVIDER_LABEL,
+  type Provider,
   type ShownModels,
   shownModelsOf,
+  useInstalledProviders,
   usePreferences,
-} from "../agent/panel/agentPreferences";
+} from "../agent/api";
 
 type Loadable<T> = { status: "loading" } | { status: "ready"; value: T } | { status: "error"; message: string };
 

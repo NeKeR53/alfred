@@ -2,17 +2,18 @@
  * Pages de l’utilisateur : les entrées du menu qu’il crée à partir des modèles d’un module, leurs onglets et leurs
  * comptes. Chaque appel enregistre l’espace (un commit) et rend la vue à jour, que la coquille affiche aussitôt.
  */
-import { invoke } from "../../lib/native";
+
 import type { NewTab, ResolvedPage, ResolvedSection, Snapshot } from "../../lib/types";
 import { baseReference } from "../../shell/navigationLayout";
 import { useShell } from "../../shell/store";
+import { callCore } from "./core";
 
 type MenuResult = Snapshot & { created?: string };
 
 async function run(command: string, args: Record<string, unknown>): Promise<string | undefined> {
   // L’espace affiché : Alfred refuse d’écrire si un autre a été ouvert entre-temps.
   const space = useShell.getState().snapshot?.path;
-  const next = await invoke<MenuResult>(command, space ? { ...args, space } : args);
+  const next = await callCore<MenuResult>(command, space ? { ...args, space } : args);
   const { created, ...snapshot } = next;
   useShell.setState({ snapshot });
   return created;

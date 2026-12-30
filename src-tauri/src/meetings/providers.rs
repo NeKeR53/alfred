@@ -9,15 +9,14 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::ai_providers::{self, Capability, Provider, RemoteProvider};
+use crate::ai::api::{wav_bytes, Capability, Engines, Inference, Provider, RemoteProvider};
 
 /// Le module qui porte les réunions : son choix de modèle (Réglages → Modèles d’IA, Par module) passe en premier.
 pub const MODULE: &str = "reunions";
 use super::diarize::cluster::{self, Source};
 use crate::error::AppResult;
 use crate::state::AppState;
-use crate::voice::stt::{BoxFuture, Transcriber};
-use crate::voice::VoiceError;
+use crate::voice::api::{BoxFuture, Transcriber, VoiceError};
 
 /// Un tour de parole : de `start` à `end` (secondes), par le locuteur `speaker` (numéro propre à la réunion).
 #[derive(Clone, Debug, PartialEq)]
@@ -76,26 +75,27 @@ pub async fn transcriber(
 ) -> AppResult<(Arc<dyn Transcriber>, String)> {
     // Le choix fait pour le module Réunions, sinon celui de la fonctionnalité. Rien d’utilisable : cet ordinateur,
     // dont le transcripteur dit quel modèle manque.
-    let provider = ai_providers::resolve_for_module(state, Capability::Transcription, MODULE).await.unwrap_or(Provider::Local);
+    let provider = state.port::<dyn Engines>().resolve_for_module(state, Capability::Transcription, MODULE).await.unwrap_or(Provider::Local);
     match provider {
         Provider::Local => Ok((local()?, "local".into())),
         provider => {
             let remote = provider.remote().cloned().expect("fournisseur distant");
             let label = format!("{} ({})", remote.model, remote.host());
-            Ok((Arc::new(RemoteTranscriber { remote, language: language.to_string() }), label))
+            Ok((Arc::new(RemoteTranscriber { inference: state.port(), remote, language: language.to_string() }), label))
         }
     }
 }
 
 /// Le séparateur de locuteurs réglé.
 pub async fn diarizer(state: &Arc<AppState>, language: &str) -> AppResult<Arc<dyn Diarizer>> {
-    Ok(match ai_providers::resolve(state, Capability::Diarization).await? {
+    Ok(match state.port::<dyn Engines>().resolve(state, Capability::Diarization).await? {
         Provider::Local => Arc::new(super::diarize::Local::new(state.clone())),
-        provider => Arc::new(RemoteDiarizer { remote: provider.remote().cloned().expect("fournisseur distant"), language: language.to_string() }),
+        provider => Arc::new(RemoteDiarizer { inference: state.port(), remote: provider.remote().cloned().expect("fournisseur distant"), language: language.to_string() }),
     })
 }
 
 struct RemoteTranscriber {
+    inference: Arc<dyn Inference>,
     remote: RemoteProvider,
     language: String,
 }
@@ -103,9 +103,9 @@ struct RemoteTranscriber {
 impl Transcriber for RemoteTranscriber {
     fn transcribe(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<String, VoiceError>> {
         Box::pin(async move {
-            let wav = ai_providers::wav_bytes(&samples, 16_000);
+            let wav = wav_bytes(&samples, 16_000);
             let language = (self.language != "auto").then_some(self.language.as_str());
-            ai_providers::transcribe(&self.remote, wav, language)
+            self.inference.transcribe(&self.remote, wav, language)
                 .await
                 .map(|transcript| transcript.text)
                 .map_err(|error| VoiceError::Transcription(error.message))
@@ -117,6 +117,7 @@ impl Transcriber for RemoteTranscriber {
 const REMOTE_PART: u64 = 16_000 * 600;
 
 struct RemoteDiarizer {
+    inference: Arc<dyn Inference>,
     remote: RemoteProvider,
     language: String,
 }
@@ -135,7 +136,7 @@ impl Diarizer for RemoteDiarizer {
                 let path = wav.to_path_buf();
                 let samples = crate::blocking::run(move || super::audio_file::read_range(&path, start, end)).map_err(crate::error::AppError::new)?;
                 let offset = start as f64 / 16_000.0;
-                for segment in ai_providers::diarize(&self.remote, ai_providers::wav_bytes(&samples, 16_000), language).await? {
+                for segment in self.inference.diarize(&self.remote, wav_bytes(&samples, 16_000), language).await? {
                     let name = format!("{part}:{}", segment.speaker.unwrap_or_default());
                     let speaker = names.iter().position(|n| *n == name).unwrap_or_else(|| {
                         names.push(name);

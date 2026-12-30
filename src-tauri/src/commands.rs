@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::permissions::Subject;
+use crate::accounts::api::Subject;
 use crate::scripts::{self, Process};
 use crate::state::AppState;
 
@@ -20,34 +20,7 @@ const MAX_TIMEOUT: u64 = 120;
 const MAX_ARGS: usize = 256;
 const MAX_INPUT: usize = 1024 * 1024;
 
-/// Un nom de programme : lettres, chiffres, `.`, `_`, `+`, `-` ; ni chemin, ni espace, ni rien qu’un shell lirait.
-fn valid_program(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 64
-        && !name.starts_with(['.', '-'])
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-'))
-}
-
-/// Chemin du programme dans le PATH du shell de connexion.
-pub fn resolve(name: &str) -> AppResult<PathBuf> {
-    if !valid_program(name) {
-        return Err(AppError::new(format!(
-            "Programme invalide : « {name} ». Donne son nom seul (« git », « ffmpeg »), sans chemin ni argument."
-        )));
-    }
-    let separator = if cfg!(windows) { ';' } else { ':' };
-    let candidates: Vec<String> = if cfg!(windows) {
-        ["exe", "cmd", "bat", "com"].iter().map(|extension| format!("{name}.{extension}")).collect()
-    } else {
-        vec![name.to_string()]
-    };
-    crate::agents::search_path()
-        .split(separator)
-        .filter(|dir| !dir.is_empty())
-        .flat_map(|dir| candidates.iter().map(move |file| PathBuf::from(dir).join(file)))
-        .find(|candidate| candidate.is_file())
-        .ok_or_else(|| AppError::new(format!("Le programme « {name} » est introuvable sur cet ordinateur.")))
-}
+pub use crate::programs::resolve;
 
 pub struct Request {
     pub program: String,
@@ -103,7 +76,7 @@ async fn frame_run(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     };
     let path = resolve(&request.program)?;
     let space = state.space()?;
-    crate::permissions::ensure(
+    state.port::<dyn crate::accounts::api::Consents>().ensure(
         state,
         &subject,
         &format!("command:{}", request.program),
@@ -124,7 +97,7 @@ async fn frame_run(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         Some(cwd) => {
             let folder: String = arg(cwd, "folder").map_err(|_| AppError::new("`cwd.folder` : l’identifiant d’un dossier accordé."))?;
             let path: Option<String> = opt_arg(cwd, "path")?;
-            crate::folders::resolve_dir(state, &subject.module, &folder, path.as_deref())?
+            state.port::<dyn crate::accounts::api::Folders>().resolve_dir(state, &subject.module, &folder, path.as_deref())?
         }
         None => space.module_dir(&subject.module),
     };

@@ -1,7 +1,6 @@
 import type { ReactNode, RefObject } from "react";
 import type { Action, Hue, SettingsMainSwitch, SettingsSearchEntry, SettingsSection } from "socle-ui";
-import type { AgentDrawing } from "../features/roster/agentDrawing";
-import type { ResolvedPage } from "../lib/types";
+import type { AgentDrawing, ResolvedPage } from "../lib/types";
 
 /** Affiche une conversation d’agent dans le panneau de droite ; `close` rend la place au panneau de la page. */
 export type AgentPanelRenderer = (conversation: string, close: () => void) => ReactNode;

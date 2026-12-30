@@ -3,12 +3,13 @@
  * synchronisation (toutes les deux minutes) se voit dans la page Activité et par une notification, une fois par
  * nouvel échec.
  */
+
 import { messages } from "../../i18n";
-import { invoke } from "../../lib/native";
 import type { ModuleSummary } from "../../lib/types";
 import { createDomainStore } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import { core } from "./core";
 
 interface SyncLink {
   url: string;
@@ -47,7 +48,7 @@ export const teamSyncStore = createDomainStore<SyncStatus[]>({
     const shared = sharedModules(useShell.getState().snapshot?.modules);
     if (!shared.length) return [];
     // Tous les modules partagés en un appel, au lieu d’un par module.
-    const statuses = await invoke<Array<SyncStatus | undefined>>("teamSync.statuses", {
+    const statuses = await core.teamSyncStatuses<Array<SyncStatus | undefined>>({
       modules: shared.map((module) => module.id),
     });
     return statuses.filter((status): status is SyncStatus => Boolean(status?.module));

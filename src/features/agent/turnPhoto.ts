@@ -2,12 +2,13 @@
  * Photos de l’espace au début et à la fin d’un tour, prises par le cœur : c’est ce qui rend le tour annulable et dit
  * les fichiers changés. Rien ici ne touche à l’écran.
  */
+
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
 import type { FileLines } from "../../lib/types";
 import { recordMonitorEvent } from "../../shell/performance/performanceMonitor";
 import { tables } from "./conversationTables";
+import { core } from "./core";
 import type { Turn } from "./model";
 
 /**
@@ -23,12 +24,12 @@ export const startBaseline = async (
   const t = messages().agent.store;
   await tables.closings.get(id);
   try {
-    const result = await invoke<{
+    const result = await core.spaceTurnStart<{
       tree: string | null;
       reason?: string;
       slow?: "timeout" | "skipped";
       waitedMs?: number;
-    }>("space.turnStart", { conversation: id, previous });
+    }>({ conversation: id, previous });
     if (typeof result?.waitedMs === "number") recordMonitorEvent("agentSend", result.waitedMs, "previousTurn");
     if (result?.tree) return { snapshot: { before: result.tree } };
     if (result?.slow) {
@@ -57,7 +58,7 @@ export async function endSnapshot(
   let after: string;
   try {
     await stopping;
-    const result = await invoke<{ tree: string | null; reason?: string; late?: boolean }>("space.turnEnd", {
+    const result = await core.spaceTurnEnd<{ tree: string | null; reason?: string; late?: boolean }>({
       conversation,
       turn,
     });
@@ -69,7 +70,7 @@ export async function endSnapshot(
     return before ? cannot(errorMessage(error)) : {};
   }
   try {
-    const result = await invoke<{ files: string[]; lines: (FileLines | null)[] }>("space.turnChanges", {
+    const result = await core.spaceTurnChanges<{ files: string[]; lines: (FileLines | null)[] }>({
       before,
       after,
     });

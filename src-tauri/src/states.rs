@@ -32,8 +32,9 @@ use std::sync::{Mutex, OnceLock};
 use serde_json::{json, Map, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::permissions::Subject;
-use crate::space::{EntityDecl, ModuleManifest, Space, StateDecl};
+use crate::accounts::api::Subject;
+use crate::space::api::{EntityDecl, ModuleManifest, StateDecl};
+use crate::space::types::Space;
 use crate::state::AppState;
 
 /// Événement reçu par les coquilles à chaque changement : `{ keys: [...] }`.
@@ -131,15 +132,12 @@ fn need_of(manifest: &ModuleManifest, declared: Option<&str>) -> Option<String> 
 }
 
 /// Client et instance réelle du compte : celle demandée, sinon celle par défaut du client relié au besoin.
-fn resolve_instance(space: &Space, owner: &str, need: Option<&str>, wanted: Option<String>) -> (String, String) {
+fn resolve_instance(state: &AppState, space: &Space, owner: &str, need: Option<&str>, wanted: Option<String>) -> (String, String) {
     let Some(need) = need else { return (String::new(), String::new()) };
-    match crate::clients::client_for(space, owner, need) {
-        Ok(def) => {
-            let instance = def.effective(wanted.as_deref()).map(|client| client.instance).unwrap_or_else(|_| wanted.unwrap_or_default());
-            (def.id, instance)
-        }
-        Err(_) => (String::new(), wanted.unwrap_or_default()),
-    }
+    state
+        .port::<dyn crate::accounts::api::Services>()
+        .account_of(space, owner, need, wanted.as_deref())
+        .unwrap_or_else(|| (String::new(), wanted.unwrap_or_default()))
 }
 
 /// Version du contrat d’un état : la sienne, et celle de son entité pour une liste.
@@ -211,7 +209,7 @@ fn set(changes: &mut Changes, key: String, value: Value, event: Option<(String, 
         return;
     }
     // Une réponse scellée (référence de secret) ne se garde jamais sur le disque.
-    let persist = meta.persist && !crate::secret_refs::contains_reference(&text);
+    let persist = meta.persist && !crate::accounts::api::contains_reference(&text);
     if let Some(old) = store.entries.remove(&key) {
         store.total -= old.size;
     }
@@ -508,7 +506,7 @@ pub(crate) fn announce(state: &std::sync::Arc<AppState>, space: &Space, changes:
             log::error!("bus d’événements, {event} : {}", error.message);
         }
         if event.contains("/etat.") {
-            crate::automations::state_changed(state, &payload);
+            state.port::<dyn crate::automations::api::StateTriggers>().state_changed(state, &payload);
         }
     }
     crate::module_events::kick();
@@ -532,7 +530,7 @@ pub fn feed(
     if declared.state.is_none() && declared.entity.is_none() {
         return Ok(());
     }
-    let examples = examples || crate::examples::is_on(state, owner);
+    let examples = examples || state.port::<dyn crate::studio::api::Trials>().examples_on(state, owner);
     let wanted = |need: Option<&str>| -> Option<String> {
         input
             .get("instance")
@@ -542,12 +540,12 @@ pub fn feed(
     };
     let scope_for = |client: Option<&str>| {
         let need = need_of(&manifest, client);
-        let (client, instance) = resolve_instance(space, owner, need.as_deref(), wanted(need.as_deref()));
+        let (client, instance) = resolve_instance(state, space, owner, need.as_deref(), wanted(need.as_deref()));
         Scope { space: space.root.to_string_lossy().to_string(), examples, instance, client }
     };
     let mut changes = Changes::default();
     // Une liste (ou une valeur) : seulement une lecture la remplace.
-    if let (Some(state_id), Some(crate::space::Effect::Read)) = (&declared.state, declared.effect) {
+    if let (Some(state_id), Some(crate::space::api::Effect::Read)) = (&declared.state, declared.effect) {
         let state_decl = manifest.states.iter().find(|candidate| &candidate.id == state_id).ok_or_else(|| {
             AppError::new(format!("La fonction « {reference} » alimente « {state_id} », état non déclaré dans `states`."))
         })?;
@@ -595,10 +593,10 @@ pub(crate) fn subject_scope(state: &AppState, space: &Space, subject: &Subject, 
         let named = if manifest.id == subject.module { need.to_string() } else { format!("{}/{need}", manifest.id) };
         subject.accounts.get(&named).cloned().or_else(|| subject.instance.clone())
     });
-    let (client, instance) = resolve_instance(space, &manifest.id, need.as_deref(), wanted);
+    let (client, instance) = resolve_instance(state, space, &manifest.id, need.as_deref(), wanted);
     Ok(Scope {
         space: space.root.to_string_lossy().to_string(),
-        examples: subject.examples || crate::examples::is_on(state, &manifest.id),
+        examples: subject.examples || state.port::<dyn crate::studio::api::Trials>().examples_on(state, &manifest.id),
         instance,
         client,
     })
@@ -792,10 +790,10 @@ pub fn agent_overview(space: &Space) -> Value {
                 .params
                 .iter()
                 .filter_map(|param| match param {
-                    crate::space::StateParam::Described(described) => {
+                    crate::space::api::StateParam::Described(described) => {
                         described.example.clone().map(|value| (param.id().to_string(), value))
                     }
-                    crate::space::StateParam::Name(_) => None,
+                    crate::space::api::StateParam::Name(_) => None,
                 })
                 .collect();
             let example: Map<String, Value> = if exemplified.is_empty() {

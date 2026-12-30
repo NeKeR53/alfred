@@ -10,9 +10,9 @@ vi.mock("../agent/threadActions", async (original) => ({
 
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
-import { agentEntries } from "../../shell/agentZone";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import { agentEntries } from "../agent/agentZone";
 import type { ConversationHeader } from "../agent/model";
 import { openThread } from "../agent/threadActions";
 import { renderSections, renderWithSocle } from "../space/sections.test-helper";

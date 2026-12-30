@@ -33,7 +33,7 @@ import {
   setModuleProvider,
   setProvider,
   testProvider,
-} from "./api";
+} from "./core";
 
 /** Valeur du fournisseur « Service IA d’Alfred » dans la liste. */
 const ALFRED = "alfred";

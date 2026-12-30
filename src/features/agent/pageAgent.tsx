@@ -10,12 +10,13 @@ import { ChatDock, Drawer } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { extractJson, validateSchema } from "../../lib/jsonSchema";
-import { AlfredError, invoke } from "../../lib/native";
+import { AlfredError } from "../../lib/native";
 import { declaredReference, type FrameIdentity, frameServices } from "../../shell/frameBridge";
 import { useShell } from "../../shell/store";
-import { secretRefused } from "../aiModels/secret";
+import { secretRefused } from "../aiModels/api";
 import { AgentSlotView, createPageConversation, listPageConversations, openPageConversation } from "./agentSlot";
 import { Composer, ComposerNotices } from "./Composer";
+import { core } from "./core";
 import type { Autonomy, Provider } from "./harness";
 import { type ConversationRuntime, lastAssistantText } from "./model";
 import { moduleRule } from "./moduleModel";
@@ -57,21 +58,23 @@ async function startAgent(identity: FrameIdentity, options: Record<string, unkno
   if (rule.allow && !rule.allow(model))
     throw secretRefused(identity.module, `${modelSummary(model)} n’est pas un modèle secret.`);
   const record = (ok: boolean, summary: string, conversation?: string) =>
-    invoke("journal.record", {
-      kind: "agent",
-      subject: identity.reference,
-      ok,
-      durationMs: Math.round(performance.now() - started),
-      summary: model.fallback ? `${summary} (${model.fallback})` : summary,
-      detail: {
-        conversation: conversation ?? null,
-        provider: model.provider,
-        model: model.model ?? null,
-        ...(model.effort ? { effort: model.effort } : {}),
-        ...(model.fallback ? { fallback: model.fallback } : {}),
-        instruction: instruction.slice(0, 500),
-      },
-    }).catch(() => undefined);
+    core
+      .journalRecord({
+        kind: "agent",
+        subject: identity.reference,
+        ok,
+        durationMs: Math.round(performance.now() - started),
+        summary: model.fallback ? `${summary} (${model.fallback})` : summary,
+        detail: {
+          conversation: conversation ?? null,
+          provider: model.provider,
+          model: model.model ?? null,
+          ...(model.effort ? { effort: model.effort } : {}),
+          ...(model.fallback ? { fallback: model.fallback } : {}),
+          instruction: instruction.slice(0, 500),
+        },
+      })
+      .catch(() => undefined);
   try {
     const result = await runAgent(identity, options, instruction, model);
     void record(true, messages().agent.journal.agentConversation(modelSummary(model)), result.conversationId);
@@ -119,7 +122,7 @@ async function runAgent(
     effort: model.effort,
   });
   try {
-    const granted = await invoke<{ cwd: string; autonomy: Autonomy }>("frame.agents.authorize", {
+    const granted = await core.frameAgentsAuthorize<{ cwd: string; autonomy: Autonomy }>({
       // Les accords d’une page valent pour toutes ses copies par instance.
       subject: { kind: identity.kind, module: identity.module, reference: declaredReference(identity) },
       conversation: conversation.id,
@@ -132,7 +135,7 @@ async function runAgent(
     useAgents.getState().update(conversation.id, { cwd: granted.cwd, autonomy: granted.autonomy });
     // Coordinatrice : elle reçoit les outils de délégation ; ses délégués ne dépassent pas son mode.
     if (options.coordinator === true) {
-      await invoke("agents.coordinator.set", {
+      await core.agentsCoordinatorSet({
         conversation: conversation.id,
         on: true,
         cwd: granted.cwd,
@@ -219,7 +222,7 @@ export function bindPageAi() {
     const text = typeof options.message === "string" ? options.message.trim() : "";
     if (!text) throw new AlfredError({ message: "Le message à l’agent est vide." });
     // Rust vérifie que la conversation a été lancée par ce module.
-    await invoke("frame.agents.owns", {
+    await core.frameAgentsOwns({
       subject: { kind: identity.kind, module: identity.module, reference: declaredReference(identity) },
       conversationId,
     });

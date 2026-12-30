@@ -18,7 +18,7 @@ import { useAppearanceStore } from "../../shell/appearance";
 import { notify, useNotifications } from "../../shell/notifications";
 import { notifications } from "../../shell/socle";
 import { useShell } from "../../shell/store";
-import { closeAllCards, discardCard, onPillLag, onPillState, type PillView, readNews, revealQuestion } from "./api";
+import { closeAllCards, discardCard, onPillLag, onPillState, type PillView, readNews, revealQuestion } from "./core";
 import { noticeId } from "./notices";
 import { pillViewStore } from "./waiting";
 
