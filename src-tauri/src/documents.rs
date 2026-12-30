@@ -10,17 +10,14 @@ pub mod api;
 pub mod provide;
 
 use std::io::Read;
-use std::sync::Arc;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::isolated;
-use crate::module_files::{self, FileInfo};
+use crate::functions::api::FileInfo;
 use crate::ocr::Ocr;
-use crate::accounts::api::Subject;
-use crate::space::types::Space;
 use crate::state::AppState;
 
 /// Au-delà, un texte extrait est tronqué (un livre entier n’a pas sa place dans une réponse du pont).
@@ -852,7 +849,8 @@ fn with_extension(name: &str, extension: &str) -> String {
     }
 }
 
-fn produce(space: &Space, module: &str, command: &str, args: &Value) -> AppResult<Value> {
+/// Le document demandé par une commande `frame.documents.*` : son nom, son type et son contenu.
+pub(crate) fn render_command(command: &str, args: &Value) -> AppResult<(String, &'static str, Vec<u8>)> {
     let name: String = arg(args, "name")?;
     let (file_name, mime, bytes) = match command {
         "frame.documents.pdf" => {
@@ -904,49 +902,20 @@ fn produce(space: &Space, module: &str, command: &str, args: &Value) -> AppResul
             )
         }
     };
-    Ok(json!(module_files::save(space, module, &file_name, Some(mime), &bytes)?))
+    Ok((file_name, mime, bytes))
 }
 
-pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
-    if !command.starts_with("frame.documents.") {
-        return None;
+/// La lecture d’un fichier d’un module, avec l’OCR et la description réglés pour lui. Bloquant.
+pub(crate) fn read_for_module(state: &AppState, module: &str, file: &api::Source<'_>, ocr_only: bool) -> AppResult<Value> {
+    let info = info_of(file);
+    let ocr = crate::ocr::reader_for(state, module)?;
+    if ocr_only {
+        return ocr_file(&info, file.bytes, ocr.as_deref());
     }
-    let state = state.clone();
-    let command = command.to_string();
-    let args = args.clone();
-    // Un gros PDF à lire ou à écrire ne bloque pas les autres commandes.
-    let result = tokio::task::spawn_blocking(move || -> AppResult<Value> {
-        let subject: Subject = arg(&args, "subject")?;
-        let space = state.space()?;
-        match command.as_str() {
-            "frame.documents.pdf"
-            | "frame.documents.csv"
-            | "frame.documents.xlsx"
-            | "frame.documents.docx"
-            | "frame.documents.pptx" => produce(&space, &subject.module, &command, &args),
-            "frame.documents.extractText" => {
-                let (info, bytes) = module_files::read(&space, &subject.module, &arg::<String>(&args, "id")?)?;
-                let ocr = crate::ocr::reader_for(&state, &subject.module)?;
-                // La description n’est demandée que pour une image : le réglage n’est lu qu’alors.
-                let describer = if is_image(&info, &info.name.to_ascii_lowercase()) {
-                    crate::vision::describer(&state, &subject.module)
-                } else {
-                    Ok(None)
-                };
-                let vision = describer.as_ref().map(|describer| describer.as_ref().map(|describer| describer as &dyn crate::vision::Describe));
-                extract_text(&info, &bytes, ocr.as_deref(), vision.map_err(Clone::clone))
-            }
-            "frame.documents.ocr" => {
-                let (info, bytes) = module_files::read(&space, &subject.module, &arg::<String>(&args, "id")?)?;
-                let ocr = crate::ocr::reader_for(&state, &subject.module)?;
-                ocr_file(&info, &bytes, ocr.as_deref())
-            }
-            _ => Err(AppError::new(format!("Commande inconnue : {command}"))),
-        }
-    })
-    .await
-    .unwrap_or_else(|_| Err(AppError::new("Le document n’a pas pu être traité.")));
-    Some(result)
+    // La description n’est demandée que pour une image : le réglage n’est lu qu’alors.
+    let describer = if is_image(&info, &info.name.to_ascii_lowercase()) { crate::vision::describer(state, module) } else { Ok(None) };
+    let vision = describer.as_ref().map(|describer| describer.as_ref().map(|describer| describer as &dyn crate::vision::Describe));
+    extract_text(&info, file.bytes, ocr.as_deref(), vision.map_err(Clone::clone))
 }
 
 #[cfg(test)]
@@ -1036,35 +1005,6 @@ mod tests {
         let text = docx_text(buffer.get_ref()).unwrap();
         assert_eq!(text, "Objet : réunion\nNom \tValeur & co");
         assert!(docx_text(b"pas un zip").is_err());
-    }
-
-    #[test]
-    fn documents_become_files_of_the_module() {
-        let dir = tempfile::tempdir().unwrap();
-        let space = Space::open_or_create(dir.path(), Some("Test")).unwrap();
-        let args = json!({ "name": "Liste", "columns": ["a"], "rows": [[1]] });
-        let saved: FileInfo = serde_json::from_value(produce(&space, "notes", "frame.documents.csv", &args).unwrap()).unwrap();
-        assert_eq!((saved.name.as_str(), saved.mime.as_str()), ("Liste.csv", "text/csv"));
-        let pdf = produce(&space, "notes", "frame.documents.pdf", &json!({ "name": "r.pdf", "blocks": [{ "type": "paragraph", "text": "Bonjour" }] })).unwrap();
-        let (info, bytes) = module_files::read(&space, "notes", pdf["id"].as_str().unwrap()).unwrap();
-        assert_eq!(info.name, "r.pdf");
-        assert!(extract_text(&info, &bytes, None, Ok(None)).unwrap()["text"].as_str().unwrap().contains("Bonjour"));
-        // Sans modèle d’OCR, une image ne se lit pas, et l’erreur dit où l’installer.
-        let image = module_files::save(&space, "notes", "x.png", None, b"png").unwrap();
-        assert!(extract_text(&image, b"png", None, Ok(None)).unwrap_err().message.contains("Réglages"));
-        let word = produce(&space, "notes", "frame.documents.docx", &json!({ "name": "Note", "blocks": [{ "type": "paragraph", "text": "Été" }] })).unwrap();
-        let (info, bytes) = module_files::read(&space, "notes", word["id"].as_str().unwrap()).unwrap();
-        assert_eq!(info.name, "Note.docx");
-        assert_eq!(extract_text(&info, &bytes, None, Ok(None)).unwrap()["text"], "Été");
-        let slides = produce(&space, "notes", "frame.documents.pptx", &json!({ "name": "Revue", "slides": [{ "title": "Un" }, { "title": "Deux" }] })).unwrap();
-        let (info, bytes) = module_files::read(&space, "notes", slides["id"].as_str().unwrap()).unwrap();
-        assert_eq!(info.name, "Revue.pptx");
-        let read = extract_text(&info, &bytes, None, Ok(None)).unwrap();
-        assert_eq!((read["text"].as_str().unwrap(), read["pages"].as_u64()), ("Un\n\u{c}Deux", Some(2)));
-        let book = produce(&space, "notes", "frame.documents.xlsx", &json!({ "name": "Comptes", "sheets": [{ "name": "Mars", "columns": ["Poste", "Montant"], "rows": [["Loyer", 900]] }] })).unwrap();
-        let (info, bytes) = module_files::read(&space, "notes", book["id"].as_str().unwrap()).unwrap();
-        let read = extract_text(&info, &bytes, None, Ok(None)).unwrap();
-        assert_eq!((read["text"].as_str().unwrap(), &read["sheets"]), ("# Mars\nPoste\tMontant\nLoyer\t900", &json!(["Mars"])));
     }
 
     /// Une lecture d’images factice : elle note ce qu’on lui demande.

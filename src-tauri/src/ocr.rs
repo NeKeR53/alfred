@@ -540,7 +540,7 @@ pub fn download(state: Arc<AppState>) -> AppResult<()> {
         state.emit("ocr:changed", Value::Null);
         if result.is_ok() {
             // Les fichiers des index qui attendaient l’OCR sont relus.
-            crate::file_text::kick();
+            state.port::<dyn crate::functions::api::ModuleData>().read_pending_files();
         }
     });
     Ok(())

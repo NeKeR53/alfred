@@ -69,12 +69,22 @@ pub trait Reading: Send + Sync {
     fn extract(&self, file: &Source<'_>, ocr: Option<&dyn Ocr>) -> AppResult<Value>;
     /// Le lecteur local, s’il est installé.
     fn local_ocr<'a>(&self, state: &'a AppState) -> Option<Box<dyn Ocr + 'a>>;
+    /// `read` avec l’OCR et la description réglés pour un module. Bloquant.
+    fn read_for_module(&self, state: &AppState, module: &str, file: &Source<'_>, ocr_only: bool) -> AppResult<Value>;
+    /// La description d’une image d’un module. Bloquant.
+    fn describe_for_module(&self, state: &AppState, module: &str, file: &Source<'_>) -> AppResult<Value>;
+    /// Une question sur une image d’un module. Bloquant.
+    fn ask_for_module(&self, state: &AppState, module: &str, image: &[u8], question: &str) -> AppResult<Value>;
+    /// Le moteur de vision d’un module : `{ ready, where, model }`. Bloquant.
+    fn vision_for_module(&self, state: &AppState, module: &str) -> AppResult<Value>;
 }
 
 /// Produire un document.
 pub trait Writing: Send + Sync {
     fn pdf(&self, title: Option<&str>, blocks: &[Block]) -> Vec<u8>;
     fn docx(&self, title: Option<&str>, blocks: &[Block]) -> AppResult<Vec<u8>>;
+    /// Le document d’une commande `frame.documents.*` : nom de fichier, type et contenu.
+    fn from_command(&self, command: &str, args: &Value) -> AppResult<(String, &'static str, Vec<u8>)>;
 }
 
 /// Montrer un PDF ou une présentation.

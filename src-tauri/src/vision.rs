@@ -707,18 +707,32 @@ fn image_bytes(args: &Value) -> AppResult<Vec<u8>> {
 }
 
 /// Pour un module : un fichier du module, par son identifiant.
-fn module_image(state: &AppState, args: &Value) -> AppResult<(String, crate::module_files::FileInfo, Vec<u8>)> {
-    let subject: crate::accounts::api::Subject = arg(args, "subject")?;
-    let space = state.space()?;
-    let (info, bytes) = crate::module_files::read(&space, &subject.module, &arg::<String>(args, "id")?)?;
-    if !info.mime.starts_with("image/") {
-        return Err(AppError::new(format!("La compréhension des images lit une image, pas un fichier « {} ».", info.mime)));
-    }
-    Ok((subject.module, info, bytes))
-}
-
 /// Travail sur l’image, fait hors du fil asynchrone.
 type Work = Box<dyn FnOnce(&AppState) -> AppResult<Value> + Send>;
+
+/// La description d’un fichier image d’un module, par le moteur réglé pour lui. Bloquant.
+pub(crate) fn describe_for_module(state: &AppState, module: &str, bytes: &[u8], sha256: &str) -> AppResult<Value> {
+    let (reply, cached) = describe_blocking(state, Some(module), bytes, Some(sha256))?;
+    Ok(reply_json(&reply, Some(cached)))
+}
+
+pub(crate) fn ask_for_module(state: &AppState, module: &str, bytes: &[u8], question: &str) -> AppResult<Value> {
+    Ok(reply_json(&ask_blocking(state, Some(module), bytes, question)?, None))
+}
+
+/// Le moteur de vision d’un module : prêt, où, lequel. Un réglage à faire n’est pas une erreur.
+pub(crate) fn status_for_module(state: &AppState, module: &str) -> AppResult<Value> {
+    Ok(match backend_blocking(state, Some(module)) {
+        Ok(Some(backend)) => json!({
+            "ready": true,
+            "where": if matches!(backend, VisionBackend::Local(_)) { "local" } else { "remote" },
+            "model": backend.label(),
+        }),
+        Ok(None) => json!({ "ready": false, "where": null, "model": null }),
+        Err(error) if is_setup_needed(&error) => json!({ "ready": false, "where": null, "model": null }),
+        Err(error) => return Err(error),
+    })
+}
 
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     let blocking = |work: Work| {
@@ -780,43 +794,6 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             blocking(Box::new(move |state| {
                 let reply = ask_blocking(state, None, &image_bytes(&args)?, &arg::<String>(&args, "question")?)?;
                 Ok(reply_json(&reply, None))
-            }))
-            .await
-        }
-        // Un module : un de ses fichiers.
-        "frame.vision.describe" => {
-            let args = args.clone();
-            blocking(Box::new(move |state| {
-                let (module, info, bytes) = module_image(state, &args)?;
-                let (reply, cached) = describe_blocking(state, Some(&module), &bytes, Some(&info.sha256))?;
-                Ok(reply_json(&reply, Some(cached)))
-            }))
-            .await
-        }
-        "frame.vision.ask" => {
-            let args = args.clone();
-            blocking(Box::new(move |state| {
-                let (module, _, bytes) = module_image(state, &args)?;
-                Ok(reply_json(&ask_blocking(state, Some(&module), &bytes, &arg::<String>(&args, "question")?)?, None))
-            }))
-            .await
-        }
-        "frame.vision.status" => {
-            let subject: crate::accounts::api::Subject = match arg(args, "subject") {
-                Ok(subject) => subject,
-                Err(error) => return Some(Err(error)),
-            };
-            blocking(Box::new(move |state| {
-                Ok(match backend_blocking(state, Some(&subject.module)) {
-                    Ok(Some(backend)) => json!({
-                        "ready": true,
-                        "where": if matches!(backend, VisionBackend::Local(_)) { "local" } else { "remote" },
-                        "model": backend.label(),
-                    }),
-                    Ok(None) => json!({ "ready": false, "where": null, "model": null }),
-                    Err(error) if is_setup_needed(&error) => json!({ "ready": false, "where": null, "model": null }),
-                    Err(error) => return Err(error),
-                })
             }))
             .await
         }

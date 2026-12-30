@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 
 use crate::app_db;
 use crate::error::{arg, opt_arg, AppError, AppResult};
+use crate::functions::api::{Functions, Line};
 use crate::space::api::{FunctionDecl, FunctionExample};
 use crate::space::types::Space;
 use crate::state::AppState;
@@ -99,26 +100,12 @@ pub fn respond(state: &AppState, reference: &str, declared: &FunctionDecl, input
     let started = Instant::now();
     let result = answer(reference, declared, input);
     let duration = Some(started.elapsed().as_millis() as u64);
-    match &result {
-        Ok((name, _)) => crate::functions::journal(
-            state,
-            "function",
-            reference,
-            true,
-            duration,
-            &format!("Données d’exemple « {name} » (appelée par {caller})"),
-            Some(&json!({ "caller": caller, "example": name })),
-        ),
-        Err(error) => crate::functions::journal(
-            state,
-            "function",
-            reference,
-            false,
-            duration,
-            &format!("Échec (appelée par {caller}) : {}", error.message),
-            Some(&json!({ "caller": caller, "error": error.message, "examples": true })),
-        ),
-    }
+    let (ok, summary, detail) = match &result {
+        Ok((name, _)) => (true, format!("Données d’exemple « {name} » (appelée par {caller})"), json!({ "caller": caller, "example": name })),
+        Err(error) => (false, format!("Échec (appelée par {caller}) : {}", error.message), json!({ "caller": caller, "error": error.message, "examples": true })),
+    };
+    let line = Line { kind: "function", subject: reference, ok, duration_ms: duration, summary: &summary, detail: Some(&detail) };
+    state.port::<dyn Functions>().record(state, line);
     result.map(|(_, output)| output)
 }
 

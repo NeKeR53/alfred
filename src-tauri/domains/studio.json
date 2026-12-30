@@ -21,13 +21,5 @@
     "transpile",
     "verify_code"
   ],
-  "remaining": [
-    "creator_access → marketplace",
-    "creator_status → marketplace",
-    "examples → functions",
-    "mockup_gate → agent_roster",
-    "mockup_gate → agents",
-    "pages → code_mode",
-    "pages → webhooks"
-  ]
+  "remaining": []
 }

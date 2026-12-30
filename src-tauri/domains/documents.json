@@ -12,9 +12,6 @@
   ],
   "remaining": [
     "document_pages → agents",
-    "document_pages → python",
-    "documents → module_files",
-    "ocr → file_text",
-    "vision → module_files"
+    "document_pages → python"
   ]
 }

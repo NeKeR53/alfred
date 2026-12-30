@@ -20,7 +20,8 @@ use serde_json::Value;
 
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
-use crate::{git, git_network, marketplace};
+use crate::marketplace::api::SharedModules;
+use crate::{git, git_network};
 
 pub use crate::studio::api::PROFILE_SETTING;
 /// Le droit vient d’être vérifié : `Report`.
@@ -190,7 +191,7 @@ pub async fn check(state: &Arc<AppState>) -> Report {
 
 async fn ask_all(state: &Arc<AppState>) -> Report {
     let unverified = Report { allowed: Some(false), reason: Some(Reason::Unreachable), marketplaces: BTreeMap::new() };
-    let marketplaces = match marketplace::addresses(state) {
+    let marketplaces = match state.port::<dyn SharedModules>().addresses(state) {
         Ok(marketplaces) => marketplaces,
         // Une liste illisible n’est pas une liste vide : le droit n’a pas pu être vérifié.
         Err(error) => {
@@ -248,7 +249,7 @@ fn prepare(dir: &Path) -> AppResult<()> {
     if dir.join(".git").exists() && git::run(dir, &["rev-parse", "-q", "--verify", "HEAD"]).is_ok() {
         return Ok(());
     }
-    marketplace::remove_tree(dir)?;
+    crate::atomic::remove_tree(dir)?;
     std::fs::create_dir_all(dir)?;
     git::init(dir)?;
     git::empty_commit(dir)
@@ -270,9 +271,9 @@ fn probe_env() -> Vec<(&'static str, String)> {
 /// Demande au serveur le droit d’écrire, sans rien lui envoyer.
 fn ask(dir: &Path, url: &str, deadline: Instant) -> Right {
     let push = ["push", "--dry-run", "--quiet", "--no-verify", "--", url, PROBE_REF];
-    match marketplace::remote_git_until(dir, &push, &probe_env(), Some(deadline)) {
+    match git_network::remote_git_until(dir, &push, &probe_env(), Some(deadline)) {
         Ok(_) => Right::Writable,
-        Err(error) if unanswered(&marketplace::stderr_of(&error)) => Right::Unreachable,
+        Err(error) if unanswered(&git_network::stderr_of(&error)) => Right::Unreachable,
         Err(_) => Right::Refused,
     }
 }

@@ -41,6 +41,7 @@ pub fn status(state: &AppState) -> AppResult<Value> {
         .filter(|(_, manifest)| !manifest.read_only())
         .collect();
     let repository = space_git(&space);
+    let shared = state.port::<dyn crate::marketplace::api::SharedModules>();
     let rows: Vec<Value> = modules
         .iter()
         .map(|(id, manifest)| {
@@ -48,7 +49,7 @@ pub fn status(state: &AppState) -> AppResult<Value> {
                 .published
                 .iter()
                 .map(|publication| {
-                    let files = crate::marketplace::changed_files_since(
+                    let files = shared.changed_files_since(
                         state,
                         &space,
                         id,
