@@ -39,7 +39,7 @@ pub struct StoredRun {
 #[track_caller]
 
 fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     // Tables créées au premier usage, dans la base d’Alfred : hors de portée d’une écriture dans l’espace.
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS agent_runs (
@@ -54,10 +54,6 @@ fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
         db.execute("ALTER TABLE agent_runs ADD COLUMN ms INTEGER", [])?;
     }
     Ok(db)
-}
-
-fn space_key(space: &Space) -> String {
-    space.root.to_string_lossy().to_string()
 }
 
 fn now() -> String {
@@ -79,7 +75,7 @@ pub fn record(state: &AppState, conversation: &str, code: &str, input: &Value, o
         "INSERT INTO agent_runs (id, space, conversation, at, code, input, ok, output, calls, ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             id,
-            space_key(&space),
+            space.key(),
             conversation,
             now(),
             code,
@@ -116,7 +112,7 @@ pub fn load(state: &AppState, id: &str) -> AppResult<StoredRun> {
     let db = lock_db(state)?;
     db.query_row(
         &format!("SELECT {COLUMNS} FROM agent_runs WHERE id = ?1 AND space = ?2"),
-        params![id, space_key(&space)],
+        params![id, space.key()],
         from_row,
     )
     .optional()?
@@ -130,7 +126,7 @@ pub fn list(state: &AppState, limit: usize) -> AppResult<Value> {
     let mut statement =
         db.prepare(&format!("SELECT {COLUMNS} FROM agent_runs WHERE space = ?1 ORDER BY at DESC LIMIT ?2"))?;
     let runs: Vec<StoredRun> =
-        statement.query_map(params![space_key(&space), limit as i64], from_row)?.collect::<Result<_, _>>()?;
+        statement.query_map(params![space.key(), limit as i64], from_row)?.collect::<Result<_, _>>()?;
     if runs.is_empty() {
         return Ok(Value::String("Aucune exécution gardée dans cet espace.".to_string()));
     }
@@ -335,7 +331,7 @@ fn close_script(state: &AppState, space: &Space, called: &[String], code: &str, 
     let references: Vec<String> = {
         let db = lock_db(state).ok()?;
         let mut statement = db.prepare("SELECT reference FROM kept_functions WHERE space = ?1").ok()?;
-        let rows = statement.query_map(params![space_key(space)], |row| row.get(0)).ok()?;
+        let rows = statement.query_map(params![space.key()], |row| row.get(0)).ok()?;
         rows.filter_map(Result::ok).collect()
     };
     let wanted: std::collections::BTreeSet<&String> = called.iter().collect();
@@ -812,7 +808,7 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
         db.execute(
             "INSERT INTO kept_functions (space, reference, conversation, created_at, accepted) VALUES (?1, ?2, ?3, ?4, NULL)
              ON CONFLICT (space, reference) DO UPDATE SET accepted = NULL, conversation = excluded.conversation",
-            params![space_key(&space), reference, conversation, now()],
+            params![space.key(), reference, conversation, now()],
         )?;
         Ok(())
     })?;
@@ -881,7 +877,7 @@ fn kept_row(state: &AppState, space: &Space, reference: &str) -> Option<Option<S
         .ok()?
         .query_row(
             "SELECT accepted FROM kept_functions WHERE space = ?1 AND reference = ?2",
-            params![space_key(space), reference],
+            params![space.key(), reference],
             |row| row.get(0),
         )
         .optional()
@@ -934,7 +930,7 @@ fn accept_because(state: &AppState, space: &Space, reference: &str, reason: &str
     let print = fingerprint(space, reference);
     lock_db(state)?.execute(
         "UPDATE kept_functions SET accepted = ?1 WHERE space = ?2 AND reference = ?3",
-        params![print, space_key(space), reference],
+        params![print, space.key(), reference],
     )?;
     crate::functions::journal(
         state,
@@ -975,7 +971,7 @@ fn kept_list(state: &AppState, space: &Space) -> AppResult<Vec<Value>> {
             "SELECT reference, conversation, created_at FROM kept_functions WHERE space = ?1 ORDER BY created_at DESC",
         )?;
         let rows = statement
-            .query_map(params![space_key(space)], |row| {
+            .query_map(params![space.key()], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?))
             })?
             .collect::<Result<_, _>>()?;
@@ -1035,7 +1031,7 @@ pub async fn handle(
                     "SELECT {COLUMNS} FROM agent_runs WHERE space = ?1 ORDER BY at DESC LIMIT ?2"
                 ))?;
                 let runs = statement
-                    .query_map(params![space_key(&space), limit], from_row)?
+                    .query_map(params![space.key(), limit], from_row)?
                     .collect::<Result<_, _>>()?;
                 runs
             };
@@ -1102,7 +1098,7 @@ pub async fn handle(
                 crate::blocking::run(|| -> AppResult<usize> {
                     Ok(lock_db(state)?.execute(
                         "DELETE FROM kept_functions WHERE space = ?1 AND reference = ?2",
-                        params![space_key(&space), reference],
+                        params![space.key(), reference],
                     )?)
                 })?;
                 state.emit("space:changed", Value::Null);

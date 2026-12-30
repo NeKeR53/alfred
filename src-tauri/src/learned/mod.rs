@@ -159,10 +159,6 @@ pub(crate) fn start_key(starts: &[Example]) -> String {
     hasher.finalize().iter().take(12).map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // Ce qui est gardé en mémoire
 // ---------------------------------------------------------------------------------------------------------------
@@ -525,7 +521,7 @@ pub fn learn(state: &AppState, id: &str, text: &str, label: &str, source: Source
         Some(predicted) if source == Source::Alfred && predicted.choice != label => Source::Correction,
         _ => source,
     };
-    store.add(&Example { text: text.to_string(), label: label.to_string(), source, weight: source.weight(), at: now_ms() })?;
+    store.add(&Example { text: text.to_string(), label: label.to_string(), source, weight: source.weight(), at: crate::clock::now_millis() })?;
     if let Some(predicted) = &predicted {
         let agreed = predicted.choice == label;
         let measures = measure(state, id, |measures| {
@@ -660,7 +656,7 @@ fn fit_drawn(state: &AppState, id: &str, draw: u8) -> AppResult<Report> {
         start: active.iter().filter(|example| example.source == Source::Depart).count(),
         start_key: start_key(&starts),
         min_examples,
-        at: now_ms(),
+        at: crate::clock::now_millis(),
         ..Default::default()
     };
     let mut reads: HashMap<String, Kept> = HashMap::new();

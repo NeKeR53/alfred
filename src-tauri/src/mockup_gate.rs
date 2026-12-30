@@ -17,7 +17,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::error::{arg, AppError, AppResult};
+use crate::error::{arg, AppResult};
 use crate::state::AppState;
 
 /// Les deux choix de la carte de validation (PLACEMENT.md, section 10).
@@ -47,7 +47,7 @@ struct Mockup {
 }
 
 fn with_gate<T>(state: &AppState, conversation: &str, change: impl FnOnce(&mut Gate) -> T) -> AppResult<T> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     let text: Option<String> = db
         .query_row("SELECT data FROM mockup_gates WHERE conversation = ?1", params![conversation], |row| row.get(0))
         .optional()?;
@@ -103,7 +103,7 @@ pub fn shown(state: &AppState, conversation: &str, title: &str, capture: Option<
 /// Les conversations dont une maquette attend avec cette image, et son titre. Une version remplacée n’y est plus.
 fn holding(state: &AppState, image: &Path) -> AppResult<Vec<(String, String)>> {
     let Some(name) = image.file_name().map(|name| name.to_string_lossy().into_owned()) else { return Ok(Vec::new()) };
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     let mut statement = db.prepare("SELECT conversation, data FROM mockup_gates WHERE instr(data, ?1) > 0")?;
     let rows = statement
         .query_map(params![name], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?

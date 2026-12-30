@@ -142,13 +142,6 @@ pub(super) fn minute_of(at: NaiveDateTime) -> NaiveDateTime {
     at.with_second(0).and_then(|at| at.with_nanosecond(0)).unwrap_or(at)
 }
 
-pub(super) fn to_iso(local: NaiveDateTime) -> Option<String> {
-    Local
-        .from_local_datetime(&local)
-        .earliest()
-        .map(|date| date.with_timezone(&Utc).format("%Y-%m-%dT%H:%M:%SZ").to_string())
-}
-
 pub(super) fn to_local(iso: &str) -> Option<NaiveDateTime> {
     DateTime::parse_from_rfc3339(iso).ok().map(|date| date.with_timezone(&Local).naive_local())
 }

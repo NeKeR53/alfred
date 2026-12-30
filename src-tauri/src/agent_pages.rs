@@ -73,7 +73,7 @@ fn initial_autonomy(mode: Option<&str>) -> AppResult<&'static str> {
 /// Harnais, modèle et effort d’une déclaration : `problem` rend ce qui ne va pas.
 fn model_problem(decl: &AgentPageDecl) -> Option<String> {
     if let Some(provider) = &decl.provider {
-        if !["claude", "codex", "opencode"].contains(&provider.as_str()) {
+        if !crate::agents::PROVIDERS.contains(&provider.as_str()) {
             return Some(format!("`agent.provider` inconnu : « {provider} ». Harnais : « claude », « codex », « opencode »."));
         }
     } else if decl.model.is_some() || decl.effort.is_some() {
@@ -143,11 +143,7 @@ pub fn problems(module: &ModuleManifest, page: &PageDecl, exists: &dyn Fn(&str, 
 #[track_caller]
 
 fn specs_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
-    state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
-}
-
-fn space_key(space: &Space) -> String {
-    space.root.to_string_lossy().to_string()
+    state.app_db()
 }
 
 /// Agent qu’une page a défini pour une conversation (`agents.create` du SDK) : figé à la création, hors de portée de
@@ -156,7 +152,7 @@ fn stored_spec(state: &AppState, space: &Space, conversation: &str) -> AppResult
     let row: Option<(String, String, String)> = specs_db(state)?
         .query_row(
             "SELECT module, page, spec FROM agent_page_specs WHERE conversation = ?1 AND space = ?2",
-            [conversation, &space_key(space)],
+            [conversation, &space.key()],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
@@ -204,7 +200,7 @@ fn define(state: &AppState, args: &Value) -> AppResult<Value> {
     let text = serde_json::to_string(&spec)?;
     let added = specs_db(state)?.execute(
         "INSERT OR IGNORE INTO agent_page_specs (conversation, space, module, page, spec) VALUES (?1, ?2, ?3, ?4, ?5)",
-        rusqlite::params![conversation, space_key(&space), subject.module, page, text],
+        rusqlite::params![conversation, space.key(), subject.module, page, text],
     )?;
     if added == 0 {
         return Err(AppError::new("Cette conversation a déjà son agent."));
@@ -219,7 +215,7 @@ fn mine(state: &AppState, args: &Value) -> AppResult<Value> {
     let db = specs_db(state)?;
     let mut statement =
         db.prepare("SELECT conversation FROM agent_page_specs WHERE space = ?1 AND module = ?2 AND page = ?3")?;
-    let rows = statement.query_map([&space_key(&space), &subject.module, &page], |row| row.get::<_, String>(0))?;
+    let rows = statement.query_map([&space.key(), &subject.module, &page], |row| row.get::<_, String>(0))?;
     Ok(json!(rows.collect::<Result<Vec<_>, _>>()?))
 }
 
@@ -440,7 +436,7 @@ pub fn automation_page(db: &rusqlite::Connection, space: &Space, reference: &str
     let text: Option<String> = db
         .query_row(
             "SELECT spec FROM agent_page_specs WHERE space = ?1 AND module = ?2 AND page = ?3 ORDER BY rowid DESC LIMIT 1",
-            [&space_key(space), module, reference],
+            [&space.key(), module, reference],
             |row| row.get(0),
         )
         .optional()?;
@@ -470,7 +466,7 @@ pub fn adopt(db: &rusqlite::Connection, space: &Space, page: &AutomationPage, co
     if let Some((module, reference, spec)) = &page.spec {
         db.execute(
             "INSERT OR REPLACE INTO agent_page_specs (conversation, space, module, page, spec) VALUES (?1, ?2, ?3, ?4, ?5)",
-            rusqlite::params![conversation, space_key(space), module, reference, spec],
+            rusqlite::params![conversation, space.key(), module, reference, spec],
         )?;
     }
     Ok(())
@@ -513,7 +509,7 @@ pub fn check_new(decl: &Value) -> AppResult<AgentPageDecl> {
 /// Les conversations d’une page renommée ou déplacée (fusion, scission de modules) la suivent.
 pub fn carry_conversations(state: &AppState, space: &Space, rename: &dyn Fn(&str) -> Option<String>) -> AppResult<()> {
     let key = space.root.to_string_lossy().to_string();
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     let references: Vec<String> = {
         let mut statement = db.prepare(
             "SELECT DISTINCT json_extract(data, '$.origin.reference') FROM conversations

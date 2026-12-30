@@ -230,7 +230,6 @@ export const modules: typeof reference = {
   },
   skillsTab: {
     deliveredBy: (modules: string) => `Geliefert von ${modules}`,
-    sizeUnits: { bytes: "B", kilo: "kB", mega: "MB" },
     installAndActivate: "Installieren und aktivieren",
     copyPath: "Pfad der SKILL.md kopieren",
     deactivate: "Deaktivieren",

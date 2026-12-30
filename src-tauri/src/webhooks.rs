@@ -19,7 +19,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::{valid_id, ModuleManifest, Space, WebhookDecl};
+use crate::space::{local_function, valid_id, ModuleManifest, Space, WebhookDecl};
 use crate::state::AppState;
 
 /// Taille maximale du corps d’un appel.
@@ -40,17 +40,13 @@ const HIDDEN_HEADERS: [&str; 5] =
 #[track_caller]
 
 fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     // Table créée au premier usage : les webhooks n’imposent aucune migration au reste de la base.
     db.execute(
         "CREATE TABLE IF NOT EXISTS webhook_secrets (space TEXT, hook TEXT, secret TEXT, created_at TEXT, last_received_at TEXT, PRIMARY KEY (space, hook))",
         [],
     )?;
     Ok(db)
-}
-
-fn space_key(space: &Space) -> String {
-    space.root.to_string_lossy().to_string()
 }
 
 
@@ -230,7 +226,7 @@ async fn receive(
     else {
         return not_found();
     };
-    let key = space_key(&space);
+    let key = space.key();
     let hook = format!("{module}/{id}");
     let query: Vec<(String, String)> = raw_query
         .as_deref()
@@ -312,26 +308,13 @@ fn declared(space: &Space, hook: &str) -> AppResult<(ModuleManifest, WebhookDecl
     Ok((manifest, declaration))
 }
 
-fn writable(space: &Space, module: &str) -> AppResult<ModuleManifest> {
-    let manifest = space.module(module)?;
-    if manifest.read_only() {
-        return Err(AppError::new(crate::space::imported_refusal(&manifest)));
-    }
-    Ok(manifest)
-}
-
-fn function_exists(space: &Space, manifest: &ModuleManifest, function: &str) -> bool {
-    manifest.functions.iter().any(|declared| declared.id == function)
-        && space.function_file(&manifest.id, function).is_file()
-}
-
 fn hook_url(state: &AppState, hook: &str) -> Option<String> {
     state.server().ok().map(|server| format!("http://127.0.0.1:{}/hooks/{hook}", server.port))
 }
 
 fn list(state: &AppState, only: Option<&str>) -> AppResult<Value> {
     let space = state.space()?;
-    let key = space_key(&space);
+    let key = space.key();
     let mut items = Vec::new();
     for module in space.module_ids().into_iter().filter(|module| only.is_none_or(|only| only == module)) {
         let Ok(manifest) = space.module(&module) else { continue };
@@ -345,24 +328,11 @@ fn list(state: &AppState, only: Option<&str>) -> AppResult<Value> {
                 "function": webhook.function,
                 "url": hook_url(state, &hook),
                 "lastReceivedAt": last,
-                "functionExists": function_exists(&space, &manifest, &webhook.function),
+                "functionExists": space.has_function(&manifest, &webhook.function),
             }));
         }
     }
     Ok(Value::Array(items))
-}
-
-/// Accepte « fonction » ou « module/fonction » du même module : un webhook ne déclenche que son propre module.
-fn local_function(module: &str, function: &str) -> AppResult<String> {
-    let local = match function.split_once('/') {
-        Some((owner, local)) if owner == module => local,
-        Some(_) => return Err(AppError::new("Un webhook ne peut déclencher qu’une fonction de son propre module.")),
-        None => function,
-    };
-    if !valid_id(local) {
-        return Err(AppError::new(format!("Fonction invalide : « {function} ».")));
-    }
-    Ok(local.to_string())
 }
 
 fn declare(state: &AppState, args: &Value) -> AppResult<Value> {
@@ -372,9 +342,9 @@ fn declare(state: &AppState, args: &Value) -> AppResult<Value> {
     if !valid_id(&id) {
         return Err(AppError::new("Identifiant de webhook invalide : minuscules, chiffres et tirets uniquement."));
     }
-    let function = local_function(&module, &arg::<String>(args, "function")?)?;
+    let function = local_function(&module, &arg::<String>(args, "function")?, crate::i18n::fr("Un webhook ne peut déclencher qu’une fonction de son propre module."))?;
     let description = opt_arg::<String>(args, "description")?.unwrap_or_default();
-    let mut manifest = writable(&space, &module)?;
+    let mut manifest = space.writable_module(&module)?;
     let declaration = WebhookDecl { id: id.clone(), description, function };
     match manifest.webhooks.iter_mut().find(|declared| declared.id == id) {
         Some(existing) => *existing = declaration,
@@ -390,12 +360,12 @@ fn remove(state: &AppState, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
     let hook: String = arg(args, "hook")?;
     let (module, id) = split_hook(&hook)?;
-    let mut manifest = writable(&space, module)?;
+    let mut manifest = space.writable_module(module)?;
     manifest.webhooks.retain(|declared| declared.id != id);
     space.write_module(&manifest)?;
     // Un webhook recréé plus tard sous le même nom recevra un nouveau secret.
     lock_db(state)?
-        .execute("DELETE FROM webhook_secrets WHERE space = ?1 AND hook = ?2", params![space_key(&space), hook])?;
+        .execute("DELETE FROM webhook_secrets WHERE space = ?1 AND hook = ?2", params![space.key(), hook])?;
     state.emit("space:changed", Value::Null);
     Ok(Value::Null)
 }
@@ -411,13 +381,13 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             let space = state.space()?;
             let hook: String = arg(args, "hook")?;
             declared(&space, &hook)?;
-            Ok(json!({ "secret": ensure_secret(state, &space_key(&space), &hook)? }))
+            Ok(json!({ "secret": ensure_secret(state, &space.key(), &hook)? }))
         })(),
         "webhooks.rotate" => (|| {
             let space = state.space()?;
             let hook: String = arg(args, "hook")?;
             declared(&space, &hook)?;
-            Ok(json!({ "secret": rotate_secret(state, &space_key(&space), &hook)? }))
+            Ok(json!({ "secret": rotate_secret(state, &space.key(), &hook)? }))
         })(),
         "webhooks.declare" => declare(state, args),
         "webhooks.remove" => remove(state, args),
@@ -582,7 +552,7 @@ mod tests {
         assert!(listed[0]["lastReceivedAt"].is_string());
         let journal = {
             let db = state.app_db.lock().unwrap();
-            crate::app_db::read_journal(&db, &space_key(&space), Some("webhook"), 100).unwrap()
+            crate::app_db::read_journal(&db, &space.key(), Some("webhook"), 100).unwrap()
         };
         assert!(journal.iter().any(|entry| entry["summary"] == "reçu → fonction ventes/encaisser"));
         assert!(journal.iter().any(|entry| entry["status"] == "error"));
@@ -596,7 +566,7 @@ mod tests {
         // Retirer le webhook : 404, et le secret disparaît.
         handle(&state, "webhooks.remove", &json!({ "hook": "ventes/paiement" })).await.unwrap().unwrap();
         assert_eq!(http.post(&url).header("X-Alfred-Secret", &secret).send().await.unwrap().status(), 404);
-        assert!(read_secret(&state, &space_key(&space), "ventes/paiement").unwrap().is_none());
+        assert!(read_secret(&state, &space.key(), "ventes/paiement").unwrap().is_none());
 
         // Espace fermé : 404.
         state.set_space(None);

@@ -428,7 +428,7 @@ struct Switches {
 
 /// Lit les deux réglages. Celui de la voix, absent (version d’avant), prend la valeur du micro et s’écrit.
 fn load(state: &AppState) -> AppResult<Switches> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     let read = |key: &str| -> AppResult<Option<bool>> { Ok(crate::app_db::get_setting(&db, key)?.and_then(|value| value["enabled"].as_bool())) };
     let mic = read(SETTING)?;
     let voice = read(VOICE_SETTING)?;
@@ -450,7 +450,7 @@ fn save(state: &AppState, args: &Value) -> AppResult<Switches> {
     }
     switches.mic = mic.unwrap_or(switches.mic);
     switches.voice = voice.unwrap_or(switches.voice);
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     let transaction = db.unchecked_transaction()?;
     crate::app_db::set_setting(&transaction, SETTING, &json!({ "enabled": switches.mic }))?;
     crate::app_db::set_setting(&transaction, VOICE_SETTING, &json!({ "enabled": switches.voice }))?;

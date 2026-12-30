@@ -33,8 +33,8 @@ fn list(state: &AppState) -> AppResult<Badges> {
         return Ok(Badges::new());
     }
     let key = key(state)?;
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    Ok(crate::app_db::get_setting(&db, &key)?.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default())
+    let db = state.app_db()?;
+    Ok(crate::app_db::get_typed(&db, &key)?.unwrap_or_default())
 }
 
 /// `set` ou `increment` (qui accepte un pas négatif) ; le compteur ne descend jamais sous zéro.
@@ -46,10 +46,8 @@ fn update(state: &AppState, args: &Value) -> AppResult<Value> {
     check_target(&subject, &page)?;
     let key = key(state)?;
     let (count, badges) = {
-        let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-        let mut badges: Badges = crate::app_db::get_setting(&db, &key)?
-            .and_then(|value| serde_json::from_value(value).ok())
-            .unwrap_or_default();
+        let db = state.app_db()?;
+        let mut badges: Badges = crate::app_db::get_typed(&db, &key)?.unwrap_or_default();
         let count = apply(&mut badges, &page, &op, value)?;
         crate::app_db::set_setting(&db, &key, &if badges.is_empty() { Value::Null } else { json!(badges) })?;
         (count, badges)

@@ -80,9 +80,7 @@ fn voice() -> &'static Voice {
 
 fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
     state
-        .app_db
-        .lock()
-        .map_err(|_| AppError::new("La base d’Alfred est indisponible."))
+        .app_db()
 }
 
 /// Les messages de `VoiceError` tels que `voice_error` les rend (majuscule, point final) : relevés dans `fr.json`
@@ -229,10 +227,7 @@ pub fn load_config(state: &AppState) -> AppResult<VoiceConfig> {
 
 /// Les réglages tels qu’ils sont rangés.
 fn stored_config(state: &AppState) -> AppResult<VoiceConfig> {
-    let stored = app_db::get_setting(&*lock_db(state)?, SETTING)?;
-    Ok(stored
-        .and_then(|value| serde_json::from_value(value).ok())
-        .unwrap_or_default())
+    Ok(app_db::get_typed(&*lock_db(state)?, SETTING)?.unwrap_or_default())
 }
 
 /// Le moteur, construit au besoin, et la tâche qui relaie ses événements à l’interface.

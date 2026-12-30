@@ -623,7 +623,7 @@ pub fn model_status(state: &AppState) -> Value {
 }
 
 fn set_choice(state: &AppState, value: Value) -> AppResult<()> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     crate::app_db::set_setting(&db, LEVEL_SETTING, &value)
 }
 

@@ -300,7 +300,7 @@ pub fn grant_access(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         }
     };
     {
-        let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+        let db = state.app_db()?;
         app_db::grant(&db, &space.root.to_string_lossy(), &subject, &resource)?;
     }
     state.emit(crate::permissions::GRANTS_CHANGED, Value::Null);

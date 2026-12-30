@@ -29,14 +29,13 @@ use serde_json::{json, Value};
 
 use crate::agents::session::Harness;
 use crate::ai_providers::{Provider, RemoteProvider};
+use crate::agents::PROVIDERS;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::state::AppState;
 
 const MODELS_SETTING: &str = "ai.secret.models";
 /// Tous les modèles d’un hôte ou d’un harnais.
 pub const ANY_MODEL: &str = "*";
-const HARNESSES: [&str; 3] = ["claude", "codex", "opencode"];
-
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SecretRemote {
@@ -78,19 +77,13 @@ impl SecretModels {
     }
 }
 
-#[track_caller]
-
-fn db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
-    state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
-}
-
 pub fn models(state: &AppState) -> AppResult<SecretModels> {
-    Ok(crate::app_db::get_setting(&*db(state)?, MODELS_SETTING)?.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default())
+    Ok(crate::app_db::get_typed(&*state.app_db()?, MODELS_SETTING)?.unwrap_or_default())
 }
 
 fn write_models(state: &AppState, models: &SecretModels) -> AppResult<()> {
     let value = if models.remote.is_empty() && models.harness.is_empty() { Value::Null } else { serde_json::to_value(models)? };
-    crate::app_db::set_setting(&*db(state)?, MODELS_SETTING, &value)
+    crate::app_db::set_setting(&*state.app_db()?, MODELS_SETTING, &value)
 }
 
 fn module_setting(module: &str) -> String {
@@ -113,7 +106,7 @@ pub fn module_secret(state: &AppState, module: &str) -> bool {
 }
 
 fn user_secret(state: &AppState, module: &str) -> bool {
-    db(state).ok().and_then(|db| crate::app_db::get_setting(&db, &module_setting(module)).ok().flatten()) == Some(Value::Bool(true))
+    state.app_db().ok().and_then(|db| crate::app_db::get_setting(&db, &module_setting(module)).ok().flatten()) == Some(Value::Bool(true))
 }
 
 /// Modules secrets de l’espace.
@@ -158,12 +151,7 @@ pub fn refused(module: &str, what: &str) -> AppError {
 }
 
 fn harness_label(provider: &str, model: Option<&str>) -> String {
-    let name = match provider {
-        "claude" => "Claude Code",
-        "codex" => "Codex",
-        "opencode" => "OpenCode",
-        other => other,
-    };
+    let name = crate::agents::Provider::label_of(provider);
     match model.filter(|model| !model.trim().is_empty()) {
         Some(model) => format!("{name} ({model})"),
         None => format!("{name} (modèle par défaut)"),
@@ -190,12 +178,7 @@ pub fn conversation_secret(state: &AppState, conversation: &str) -> bool {
 
 /// « OpenCode · qwen3 », « Codex · modèle par défaut ».
 pub fn harness_title(provider: &str, model: Option<&str>) -> String {
-    let name = match provider {
-        "claude" => "Claude Code",
-        "codex" => "Codex",
-        "opencode" => "OpenCode",
-        other => other,
-    };
+    let name = crate::agents::Provider::label_of(provider);
     format!("{name} · {}", plain_model(model).unwrap_or("modèle par défaut"))
 }
 
@@ -311,7 +294,7 @@ fn set_model(state: &AppState, args: &Value) -> AppResult<Value> {
         }
         "harness" => {
             let provider: String = arg(args, "provider")?;
-            if !HARNESSES.contains(&provider.as_str()) {
+            if !PROVIDERS.contains(&provider.as_str()) {
                 return Err(AppError::new(format!("Harnais inconnu : « {provider} ».")));
             }
             if model != ANY_MODEL {
@@ -339,7 +322,7 @@ fn set_module(state: &AppState, args: &Value) -> AppResult<Value> {
     if !secret && declared_secret(&manifest) {
         return Err(refused(&module, "il le déclare lui-même, ce réglage ne peut pas être retiré."));
     }
-    crate::app_db::set_setting(&*db(state)?, &module_setting(&module), &if secret { Value::Bool(true) } else { Value::Null })?;
+    crate::app_db::set_setting(&*state.app_db()?, &module_setting(&module), &if secret { Value::Bool(true) } else { Value::Null })?;
     crate::ai_providers::secrets_changed(state);
     state.emit("ai:secret", json!({ "module": module }));
     listing(state)

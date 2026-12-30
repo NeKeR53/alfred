@@ -9,7 +9,7 @@ use chrono::{Local, TimeZone};
 use serde_json::{json, Value};
 
 use super::{Desk, Done};
-use crate::error::{AppError, AppResult};
+use crate::error::{AppResult};
 use crate::i18n::tr;
 use crate::state::AppState;
 
@@ -26,7 +26,7 @@ pub fn active() -> bool {
 }
 
 fn keep(state: &AppState, until: i64) -> AppResult<()> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     crate::app_db::set_setting(&db, SETTING, &if until > 0 { json!(until) } else { Value::Null })?;
     UNTIL.store(until, Ordering::SeqCst);
     Ok(())

@@ -31,7 +31,7 @@ struct Plan {
 /// Reprend les réglages. `false` : déjà fait. À appeler hors d’un fil asynchrone (trousseau, disque).
 pub(super) fn run(state: &AppState) -> AppResult<bool> {
     for _ in 0..ATTEMPTS {
-        let Some(before) = snapshot(&*lock(state)?)? else { return Ok(false) };
+        let Some(before) = snapshot(&*state.app_db()?)? else { return Ok(false) };
         let plan = plan(state)?;
         let online = known_modules(state, &before);
         for (entry, value) in &plan.secrets {
@@ -44,12 +44,6 @@ pub(super) fn run(state: &AppState) -> AppResult<bool> {
         }
     }
     Err(AppError::new("Les réglages de l’IA changent pendant leur reprise."))
-}
-
-#[track_caller]
-
-fn lock(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
-    state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
 }
 
 /// Les réglages dont la reprise dépend, tels qu’ils sont rangés. `None` : la reprise est déjà faite.
@@ -137,7 +131,7 @@ fn carry_key(scope: &Scope, stored: &Stored, base_url: &str, secrets: &mut Vec<(
 
 /// Écrit tout en une transaction, si rien n’a bougé depuis `before`.
 fn commit(state: &AppState, before: &BTreeMap<String, Value>, plan: &Plan, online: &Online) -> AppResult<bool> {
-    let db = lock(state)?;
+    let db = state.app_db()?;
     let transaction = db.unchecked_transaction()?;
     if snapshot(&transaction)?.as_ref() != Some(before) {
         return Ok(false);
@@ -206,11 +200,11 @@ fn online_entries(root: &std::path::Path) -> Option<BTreeSet<String>> {
 /// Un espace injoignable pendant la reprise s’ouvre : ses modules y étaient déjà, leurs services servent comme avant.
 pub fn adopt_space(state: &AppState, root: &std::path::Path) -> AppResult<()> {
     let path = root.to_string_lossy().into_owned();
-    if !read_online(&*lock(state)?)?.is_some_and(|online| online.unread_spaces.contains(&path)) {
+    if !read_online(&*state.app_db()?)?.is_some_and(|online| online.unread_spaces.contains(&path)) {
         return Ok(());
     }
     let Some(entries) = online_entries(root) else { return Ok(()) };
-    let db = lock(state)?;
+    let db = state.app_db()?;
     let Some(mut online) = read_online(&db)? else { return Ok(()) };
     online.unread_spaces.remove(&path);
     online.agreed.extend(entries);

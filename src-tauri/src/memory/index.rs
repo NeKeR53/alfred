@@ -738,7 +738,7 @@ fn best_line<'a>(body: &'a str, query: &str) -> Option<&'a str> {
 fn excerpt(folder: &Path, relative: &str, query: &str, meta: &FileMeta) -> String {
     let content = fs::read_to_string(folder.join(relative)).unwrap_or_default();
     match best_line(files::parse(&content).1, query) {
-        Some(line) => files::shorten(line, 200),
+        Some(line) => crate::text::shorten(line, 200),
         None => meta.summary.clone(),
     }
 }
@@ -1128,7 +1128,7 @@ mod tests {
             let body = text(&note["texte"]);
             let head = files::front_matter(&[
                 ("type", Field::Text(text(&note["type"]))),
-                ("titre", Field::Text(files::shorten(&body, 60))),
+                ("titre", Field::Text(crate::text::shorten(&body, 60))),
                 ("date", Field::Text(date.clone())),
                 ("module", Field::Text(text(&note["module"]))),
                 ("personnes", Field::List(people)),

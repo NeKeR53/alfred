@@ -1,16 +1,14 @@
 /** Qui écrit, à qui : les champs d’un contenu préparé par un agent, dans les cinq langues d’Alfred (AP-124). */
+
 import type { SheetPerson } from "socle-ui";
+import { fold } from "../../../lib/fold";
 import type { PillShow } from "../api";
 
 export type Role = "from" | "to" | "cc" | "bcc" | "subject" | "date" | "files";
 export type Field = NonNullable<PillShow["fields"]>[number];
 
 /** Sans accent, espace ni apostrophe : « Pièces jointes » et « pieces jointes » se valent. */
-export const plain = (text: string) =>
-  text
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f\s'’]/g, "")
-    .toLowerCase();
+export const plain = (text: string) => fold(text).replace(/[\s'’]/g, "");
 
 const ROLES: Record<Role, string> = {
   from: "de from von da expediteur sender absender remitente mittente",

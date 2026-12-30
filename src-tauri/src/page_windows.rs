@@ -128,30 +128,7 @@ fn open(
         // Elle peut exécuter un script du cœur même cachée.
         .background_throttling(BackgroundThrottlingPolicy::Disabled)
         .initialization_script(&init);
-    // Mêmes réglages que la fenêtre principale : sous Windows, toutes les vues du processus partagent un même
-    // environnement WebView2, qui refuse des arguments différents.
-    if let Some(main) = app.config().app.windows.first() {
-        if let Some(arguments) = &main.additional_browser_args {
-            builder = builder.additional_browser_args(arguments);
-        }
-        if let Some(color) = main.background_color {
-            builder = builder.background_color(color);
-        }
-        // Sous Windows, pas de barre native : l’AppShell de Socle dessine réduire, agrandir et fermer
-        // (`tauri.windows.conf.json`, D-422 de socle-ui), comme dans la fenêtre principale.
-        #[cfg(target_os = "windows")]
-        {
-            builder = builder.decorations(main.decorations);
-        }
-        // Sous macOS, la barre de titre est intégrée à la barre du haut de l’AppShell, comme dans la fenêtre principale.
-        #[cfg(target_os = "macos")]
-        {
-            builder = builder.title_bar_style(main.title_bar_style).hidden_title(main.hidden_title);
-            if let Some(position) = &main.traffic_light_position {
-                builder = builder.traffic_light_position(tauri::LogicalPosition::new(position.x, position.y));
-            }
-        }
-    }
+    builder = crate::webview::like_main(app, builder);
     let window = builder.build().map_err(|error| AppError::new(format!("La fenêtre n’a pas pu s’ouvrir : {error}")))?;
     crate::webview::harden(&window);
     Ok(())

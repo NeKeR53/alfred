@@ -282,7 +282,7 @@ pub async fn recent(state: &Arc<AppState>, window: Duration, wait: Duration) -> 
         let state = state.clone();
         let meeting = meeting.clone();
         tokio::task::spawn_blocking(move || -> AppResult<(String, usize)> {
-            let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+            let db = state.app_db()?;
             read_recent(&db, &meeting, since_ms)
         })
         .await

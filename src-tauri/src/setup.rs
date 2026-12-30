@@ -60,7 +60,7 @@ pub fn grant(state: &Arc<AppState>, module: &str) -> AppResult<Value> {
     let mut granted = Vec::new();
     let mut changed = false;
     {
-        let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+        let db = state.app_db()?;
         for (owner, need) in needs {
             let Ok(client) = crate::clients::client_for(&space, &owner.id, &need.id) else { continue };
             let subject = format!("function:{}/*", owner.id);

@@ -41,14 +41,7 @@ const MAX_NOTE_READ: usize = 200 * 1024;
 const COMMANDS: [&str; 2] = ["roster.panel", "roster.notebook"];
 
 fn clip(text: &str, max: usize) -> String {
-    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flat.chars().count() <= max {
-        return flat;
-    }
-    let mut cut: String = flat.chars().take(max.saturating_sub(1)).collect();
-    cut = cut.trim_end().to_string();
-    cut.push('…');
-    cut
+    crate::text::shorten(&text.split_whitespace().collect::<Vec<_>>().join(" "), max)
 }
 
 fn checked_agent(agent: &str) -> AppResult<()> {
@@ -253,7 +246,7 @@ fn activity(state: &AppState, space: &Space, agent: &str, now: i64) -> AppResult
     let since_text = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(since)
         .map(|date| date.format("%Y-%m-%dT%H:%M:%SZ").to_string())
         .unwrap_or_default();
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     // Le moteur JSON de SQLite lit les tours sans charger chaque conversation en mémoire ici.
     let mut statement = db.prepare(
         "SELECT json_extract(t.value, '$.startedAt'), json_extract(t.value, '$.endedAt'), json_extract(t.value, '$.status'),

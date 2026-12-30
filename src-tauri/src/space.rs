@@ -1343,6 +1343,16 @@ pub struct Space {
 }
 
 impl Space {
+    /// La fonction est déclarée par le module et son fichier existe.
+    pub(crate) fn has_function(&self, manifest: &ModuleManifest, function: &str) -> bool {
+        manifest.functions.iter().any(|declared| declared.id == function) && self.function_file(&manifest.id, function).is_file()
+    }
+
+    /// Sous ce nom, la base d’Alfred range ce qui appartient à cet espace.
+    pub fn key(&self) -> String {
+        self.root.to_string_lossy().to_string()
+    }
+
     pub fn modules_dir(&self) -> PathBuf {
         self.root.join(MODULES_DIR)
     }
@@ -1481,7 +1491,7 @@ impl Space {
         Ok(())
     }
 
-    fn writable_module(&self, id: &str) -> AppResult<ModuleManifest> {
+    pub(crate) fn writable_module(&self, id: &str) -> AppResult<ModuleManifest> {
         let manifest = self.module(id)?;
         if manifest.read_only() {
             return Err(AppError::new(imported_refusal(&manifest)));
@@ -2456,8 +2466,24 @@ pub fn write_json<T: Serialize>(path: &Path, value: &T) -> AppResult<()> {
     }
     let mut text = serde_json::to_string_pretty(value)?;
     text.push('\n');
-    fs::write(path, text)?;
+    // Un lien symbolique reste un lien : c’est le fichier qu’il désigne qui est remplacé.
+    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    crate::atomic::write(&target, text.as_bytes(), false)?;
     Ok(())
+}
+
+/// « fonction » ou « module/fonction » du module lui-même : ce qu’un déclencheur d’un module peut lancer. `foreign` : le
+/// refus d’une fonction d’un autre module.
+pub(crate) fn local_function(module: &str, function: &str, foreign: &str) -> AppResult<String> {
+    let local = match function.split_once('/') {
+        Some((owner, local)) if owner == module => local,
+        Some(_) => return Err(AppError::new(foreign)),
+        None => function,
+    };
+    if !valid_id(local) {
+        return Err(AppError::new(format!("Fonction invalide : « {function} ».")));
+    }
+    Ok(local.to_string())
 }
 
 #[cfg(test)]

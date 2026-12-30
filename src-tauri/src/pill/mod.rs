@@ -145,7 +145,7 @@ pub(crate) use kept::KEEP_SETTING;
 const CONVERSATION_SETTING: &str = "pill.conversation";
 const QUESTIONS_SETTING: &str = "pill.questions";
 /// Les tours que l’utilisateur n’a pas écrits (`model.ts`).
-const NOT_ASKED: [&str; 6] = ["task:", "automation-", "lateral:", "watch:", "mission-", "worker-"];
+const NOT_ASKED: &[&str] = request::NOT_HIS;
 /// Windows a déjà reçu la demande de montrer l’icône près de l’heure : une seule fois, son choix compte ensuite.
 #[cfg(windows)]
 const PROMOTED_SETTING: &str = "pill.trayPromoted";

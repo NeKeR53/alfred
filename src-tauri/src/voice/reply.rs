@@ -57,10 +57,6 @@ fn long_phrase() -> String {
     crate::i18n::tr("J’ai répondu dans la conversation.")
 }
 
-fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
-}
-
 /// Une phrase donnée par l’agent pendant son tour.
 struct Given {
     phrase: String,
@@ -84,7 +80,7 @@ pub fn say_at_the_end(conversation: &str, phrase: String, voice: Option<&str>) {
     if let Some(voice) = voice {
         super::library::remember(conversation, &phrase, voice);
     }
-    record(conversation, phrase, now_ms(), true);
+    record(conversation, phrase, crate::clock::now_millis(), true);
 }
 
 /// La phrase donnée par `say` depuis `since` (début du tour), retirée : elle n’est dite qu’une fois.
@@ -812,7 +808,7 @@ pub fn agent_tool(conversation: &str, args: &Value) -> AppResult<Value> {
     let text: String = arg(args, "text")?;
     let phrase = check(&text)?;
     let aloud = opt_arg::<bool>(args, "aloud")?.unwrap_or(false);
-    record(conversation, phrase.clone(), now_ms(), aloud);
+    record(conversation, phrase.clone(), crate::clock::now_millis(), aloud);
     let next = if aloud {
         "Phrase gardée : elle sera dite à la fin de ton tour. Ne la répète pas ; termine ta réponse écrite."
     } else {

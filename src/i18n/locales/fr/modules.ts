@@ -232,7 +232,6 @@ export const modules = {
   },
   skillsTab: {
     deliveredBy: (modules: string) => `Livré par ${modules}`,
-    sizeUnits: { bytes: "o", kilo: "ko", mega: "Mo" },
     installAndActivate: "Installer et activer",
     copyPath: "Copier le chemin du SKILL.md",
     deactivate: "Désactiver",

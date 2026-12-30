@@ -4,7 +4,6 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::{Query, State};
 use axum::http::{header, HeaderValue, StatusCode};
@@ -15,6 +14,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::clients::{self, check_url, AuthKind, Client};
+use crate::clock::EXPIRY_MARGIN;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use crate::vault;
@@ -22,11 +22,6 @@ use crate::vault;
 /// Durée de vie d’une demande de connexion : au-delà, le retour du navigateur est refusé.
 const FLOW_TTL: u64 = 600;
 /// Un jeton est renouvelé un peu avant son échéance, pour ne pas expirer pendant la requête.
-const EXPIRY_MARGIN: u64 = 30;
-
-fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|duration| duration.as_secs()).unwrap_or_default()
-}
 
 /// Demande de connexion en attente du retour du navigateur. Tout ce qui sert à l’échange est figé ici au départ :
 /// modifier le fichier du client pendant la connexion ne change pas le serveur auquel le code sera envoyé.
@@ -186,7 +181,7 @@ async fn token_attempt(
     Ok(Tokens {
         access: access.to_string(),
         refresh: field("refresh_token").map(str::to_string),
-        expires_at: expires_in.map(|seconds| now() + seconds),
+        expires_at: expires_in.map(|seconds| crate::clock::now_secs() + seconds),
         basic: application.secret.is_some() && basic,
     })
 }
@@ -236,7 +231,7 @@ pub async fn access_token(state: &Arc<AppState>, client: &Client, stale: Option<
     let _guard = lock.lock().await;
     // Relu sous le verrou : une requête concurrente a peut-être déjà renouvelé le jeton.
     let mut secret = read_fields(&entry.id).await?;
-    let expired = secret.get("expiresAt").and_then(Value::as_u64).is_some_and(|at| now() + EXPIRY_MARGIN >= at);
+    let expired = secret.get("expiresAt").and_then(Value::as_u64).is_some_and(|at| crate::clock::now_secs() + EXPIRY_MARGIN >= at);
     if let Some(current) = vault::field(Some(&secret), "accessToken") {
         if !expired && Some(current) != stale {
             return Ok(current.to_string());
@@ -347,7 +342,7 @@ pub async fn begin(state: &Arc<AppState>, client: &Client) -> AppResult<String> 
     }
 
     let mut flows = flows();
-    let oldest = now().saturating_sub(FLOW_TTL);
+    let oldest = crate::clock::now_secs().saturating_sub(FLOW_TTL);
     flows.retain(|_, flow| flow.started > oldest);
     flows.insert(
         key,
@@ -360,7 +355,7 @@ pub async fn begin(state: &Arc<AppState>, client: &Client) -> AppResult<String> 
             verifier,
             redirect_uri,
             token_url: client.auth.token_url.clone().unwrap_or_default(),
-            started: now(),
+            started: crate::clock::now_secs(),
         },
     );
     Ok(url.into())
@@ -441,7 +436,7 @@ fn page(status: StatusCode, title: &str, message: &str) -> Response {
 /// `GET /oauth/callback` : retour du navigateur après la connexion. Le paramètre `state`, aléatoire et à usage
 /// unique, est la seule preuve que ce retour répond à une demande d’Alfred.
 pub async fn callback(State(state): State<Arc<AppState>>, Query(params): Query<HashMap<String, String>>) -> Response {
-    let flow = params.get("state").and_then(|key| flows().remove(key)).filter(|flow| flow.started + FLOW_TTL > now());
+    let flow = params.get("state").and_then(|key| flows().remove(key)).filter(|flow| flow.started + FLOW_TTL > crate::clock::now_secs());
     let Some(flow) = flow else {
         return page(
             StatusCode::BAD_REQUEST,
@@ -599,7 +594,7 @@ mod tests {
 
         // Jeton arrivé à échéance : rafraîchi avant l’appel, qui n’est donc fait qu’une fois.
         let mut secret = vault::read_secret(&entry).unwrap().unwrap();
-        secret["expiresAt"] = json!(now() + 5);
+        secret["expiresAt"] = json!(crate::clock::now_secs() + 5);
         vault::write_secret(&entry, &secret).unwrap();
         let calls = remote.seen_paths().len();
         request(&state, &subject, "portail", json!({ "path": "/protected" })).await.unwrap();
@@ -665,7 +660,7 @@ mod tests {
         // Demande vieille de plus de dix minutes : refusée même avec un code valable.
         let query = connect().await;
         remote.state.codes.lock().unwrap().insert("c0de-2".to_string(), query["code_challenge"].clone());
-        flows().get_mut(&query["state"]).unwrap().started = now() - FLOW_TTL - 1;
+        flows().get_mut(&query["state"]).unwrap().started = crate::clock::now_secs() - FLOW_TTL - 1;
         let (status, html) = browse(&format!("{callback}?code=c0de-2&state={}", query["state"])).await;
         assert_eq!(status, 400);
         assert!(html.contains("a expiré"), "{html}");

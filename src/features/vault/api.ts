@@ -63,14 +63,3 @@ export const deleteVaultEntry = (id: string) => invoke<null>("vault.delete", { i
 
 /** Même règle que le backend : minuscules, chiffres et tirets, 64 caractères au plus, sans tiret initial. */
 export const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
-
-/** Identifiant proposé à partir d’un libellé (« Jeton Jira » → « jeton-jira »). */
-export function slugify(text: string): string {
-  return text
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 64);
-}

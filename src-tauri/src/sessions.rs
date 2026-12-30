@@ -8,7 +8,6 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use reqwest::header::{HeaderName, HeaderValue, ACCEPT, CONTENT_TYPE};
 use reqwest::Method;
@@ -17,18 +16,14 @@ use sha2::{Digest, Sha256};
 use url::Url;
 
 use crate::clients::{self, Auth, Client, SessionApply, SessionLogin};
+use crate::clock::EXPIRY_MARGIN;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use crate::vault;
 
 /// Un jeton est redemandé un peu avant son échéance, pour ne pas expirer pendant la requête.
-const EXPIRY_MARGIN: u64 = 30;
 /// Champs du coffre que la session y range, à côté de l’identifiant et du mot de passe.
 pub const SESSION_FIELDS: [&str; 3] = ["accessToken", "expiresAt", "sessionKey"];
-
-fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|duration| duration.as_secs()).unwrap_or_default()
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Déclaration
@@ -248,7 +243,7 @@ async fn login(client: &Client, login: &SessionLogin, variables: &Variables<'_>,
         .and_then(|path| pointed(&body, path))
         .and_then(|value| value.as_u64().or_else(|| value.as_str()?.parse().ok()))
         .filter(|seconds| *seconds > 0)
-        .map(|seconds| now() + seconds);
+        .map(|seconds| crate::clock::now_secs() + seconds);
     Ok((token, expires))
 }
 
@@ -271,7 +266,7 @@ pub async fn token(state: &Arc<AppState>, client: &Client, stale: Option<&str>) 
         .map_err(|_| AppError::new(format!("En-tête du jeton invalide : « {header} ».")))?;
     let mut secrets = vec![password.clone()];
     let fresh = secret.get("sessionKey").and_then(Value::as_str) == Some(key.as_str())
-        && secret.get("expiresAt").and_then(Value::as_u64).is_none_or(|at| now() + EXPIRY_MARGIN < at);
+        && secret.get("expiresAt").and_then(Value::as_u64).is_none_or(|at| crate::clock::now_secs() + EXPIRY_MARGIN < at);
     if let Some(current) = vault::field(Some(&secret), "accessToken").filter(|current| fresh && Some(*current) != stale) {
         secrets.push(current.to_string());
         return Ok(SessionToken { header, value: format!("{prefix}{current}"), token: current.to_string(), secrets });

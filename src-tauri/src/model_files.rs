@@ -331,7 +331,7 @@ fn env(name: &str) -> Option<String> {
 }
 
 fn setting(state: &AppState) -> AppResult<Option<String>> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     Ok(crate::app_db::get_setting(&db, SETTING)?.and_then(|value| value.as_str().map(str::to_string)))
 }
 
@@ -371,7 +371,7 @@ async fn set_source(state: &AppState, args: &Value) -> AppResult<Value> {
         None => None,
     };
     crate::blocking::run(|| -> AppResult<()> {
-        let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+        let db = state.app_db()?;
         crate::app_db::set_setting(&db, SETTING, &endpoint.clone().map(Value::String).unwrap_or(Value::Null))
     })?;
     let token = args.get("token");

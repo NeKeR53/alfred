@@ -506,12 +506,12 @@ impl Scope {
 }
 
 fn read_stored(state: &AppState, scope: &Scope) -> AppResult<Stored> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    Ok(crate::app_db::get_setting(&db, &scope.setting())?.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default())
+    let db = state.app_db()?;
+    Ok(crate::app_db::get_typed(&db, &scope.setting())?.unwrap_or_default())
 }
 
 fn write_stored(state: &AppState, scope: &Scope, stored: &Stored) -> AppResult<()> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     let value = if stored.mode() == "auto" && stored.remote.is_none() && stored.default_model.is_empty() {
         Value::Null
     } else {
@@ -730,19 +730,20 @@ fn online_entry(module: &str, capability: Capability, remote: &RemoteProvider) -
 }
 
 fn read_online(db: &rusqlite::Connection) -> AppResult<Option<Online>> {
-    Ok(crate::app_db::get_setting(db, ONLINE_SETTING)?.map(|value| serde_json::from_value(value).unwrap_or_default()))
+    // Illisible n’est pas absent : sans ce réglage tout service proposé sert, illisible il attend le clic.
+    crate::app_db::get_typed_or(db, ONLINE_SETTING, || Some(Online::default()))
 }
 
 /// Ce service proposé par un module attend-il le clic de l’utilisateur avant que le travail parte en ligne ?
 fn waits_for_click(state: &AppState, module: &str, capability: Capability, remote: &RemoteProvider) -> AppResult<bool> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     Ok(read_online(&db)?.is_some_and(|online| !online.agreed.contains(&online_entry(module, capability, remote))))
 }
 
 /// L’utilisateur choisit « Comme proposé par le module » : le service proposé peut servir.
 fn agree(state: &AppState, module: &str, capability: Capability) -> AppResult<()> {
     let Some(remote) = need_of(state, module, capability).as_ref().and_then(recommended_remote) else { return Ok(()) };
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     let Some(mut online) = read_online(&db)? else { return Ok(()) };
     if online.agreed.insert(online_entry(module, capability, &remote)) {
         crate::app_db::set_setting(&db, ONLINE_SETTING, &serde_json::to_value(online)?)?;

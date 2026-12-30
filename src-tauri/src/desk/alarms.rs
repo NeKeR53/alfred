@@ -42,13 +42,9 @@ pub fn migrate(db: &rusqlite::Connection) -> AppResult<()> {
     Ok(())
 }
 
-fn lock(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
-    state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
-}
-
 /// Dans l’ordre où ils sonneront.
 pub(crate) fn all(state: &AppState) -> AppResult<Vec<Alarm>> {
-    let db = lock(state)?;
+    let db = state.app_db()?;
     let mut rows = db.prepare("SELECT id, at, kind, subject FROM desk_alarms ORDER BY at, rowid")?;
     let found = rows
         .query_map([], |row| {
@@ -60,7 +56,7 @@ pub(crate) fn all(state: &AppState) -> AppResult<Vec<Alarm>> {
 }
 
 pub(super) fn next_due(state: &AppState) -> Option<i64> {
-    let db = lock(state).ok()?;
+    let db = state.app_db().ok()?;
     db.query_row("SELECT MIN(at) FROM desk_alarms", [], |row| row.get::<_, Option<i64>>(0)).ok().flatten()
 }
 
@@ -84,7 +80,7 @@ pub(super) fn set(state: &Arc<AppState>, kind: Kind, when: slots::When, subject:
     let at = when.at(now).ok_or_else(|| AppError::new("Cette heure n’existe pas ce jour-là."))?;
     let subject = subject.map(|subject| subject.trim().to_string()).filter(|subject| !subject.is_empty());
     let id = format!("desk:{}", uuid::Uuid::new_v4().simple());
-    lock(state)?.execute("INSERT INTO desk_alarms (id, at, kind, subject) VALUES (?1, ?2, ?3, ?4)", params![id, at, kind.action(), subject])?;
+    state.app_db()?.execute("INSERT INTO desk_alarms (id, at, kind, subject) VALUES (?1, ?2, ?3, ?4)", params![id, at, kind.action(), subject])?;
     crate::pill::launch::watch(state);
     let said = match (kind, when) {
         (Kind::Timer, slots::When::In(seconds)) => {
@@ -159,7 +155,7 @@ pub(super) fn cancel(state: &Arc<AppState>, which: Option<&str>) -> AppResult<Do
 }
 
 fn remove(state: &AppState, alarms: &[&Alarm]) -> AppResult<()> {
-    let db = lock(state)?;
+    let db = state.app_db()?;
     for alarm in alarms {
         db.execute("DELETE FROM desk_alarms WHERE id = ?1", params![alarm.id])?;
     }
@@ -178,7 +174,7 @@ pub(super) fn ring_due(state: &Arc<AppState>, machine: &dyn Machine, now: i64) -
     let mut rung = Vec::new();
     for alarm in due {
         // Le prend pour soi : il ne sonne qu’une fois.
-        let claimed = lock(state).is_ok_and(|db| db.execute("DELETE FROM desk_alarms WHERE id = ?1", params![alarm.id]).is_ok_and(|gone| gone == 1));
+        let claimed = state.app_db().is_ok_and(|db| db.execute("DELETE FROM desk_alarms WHERE id = ?1", params![alarm.id]).is_ok_and(|gone| gone == 1));
         if !claimed {
             continue;
         }

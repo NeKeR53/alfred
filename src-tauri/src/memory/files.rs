@@ -200,15 +200,7 @@ pub fn summary_of(body: &str, max: usize) -> String {
         .map(str::trim)
         .find(|line| !line.is_empty() && !line.starts_with('#') && !line.starts_with("---") && !line.starts_with('_'))
         .unwrap_or_default();
-    shorten(line.trim_start_matches("- "), max)
-}
-
-pub fn shorten(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        text.to_string()
-    } else {
-        format!("{}…", text.chars().take(max.saturating_sub(1)).collect::<String>().trim_end())
-    }
+    crate::text::shorten(line.trim_start_matches("- "), max)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -288,11 +280,8 @@ pub fn journal_path(folder: &Path, date: NaiveDate) -> PathBuf {
     folder.join(JOURNAL_DIR).join(format!("{:04}", date.year())).join(format!("{:02}", date.month())).join(format!("{}.md", day_id(date)))
 }
 
-const MONTHS: [&str; 12] =
-    ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
-
 pub fn long_date(date: NaiveDate) -> String {
-    format!("{} {} {}", date.day(), MONTHS[date.month0() as usize], date.year())
+    format!("{} {} {}", date.day(), crate::text::MONTHS[date.month0() as usize], date.year())
 }
 
 /// Chemin relatif au dossier de la mémoire, avec des `/`.
@@ -338,9 +327,7 @@ pub fn write_atomic(path: &Path, content: &str) -> AppResult<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let temporary = path.with_extension(format!("tmp-{}", std::process::id()));
-    fs::write(&temporary, content)?;
-    fs::rename(&temporary, path)?;
+    crate::atomic::write(path, content.as_bytes(), false)?;
     Ok(())
 }
 

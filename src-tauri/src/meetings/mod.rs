@@ -88,14 +88,13 @@ impl Default for Settings {
 #[track_caller]
 
 fn db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
-    state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
+    state.app_db()
 }
 
 /// Les réglages des réunions. Un ancien modèle propre aux réunions est repris une fois comme modèle de transcription
 /// d’Alfred, si aucun n’était choisi (sinon le choix de Modèles d’IA l’emporte), puis oublié.
 pub fn settings(state: &AppState) -> AppResult<Settings> {
-    let mut settings: Settings =
-        crate::app_db::get_setting(&*db(state)?, SETTING)?.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default();
+    let mut settings: Settings = crate::app_db::get_typed(&*db(state)?, SETTING)?.unwrap_or_default();
     if !settings.model.is_empty() {
         adopt_legacy_model(state, &settings.model)?;
         settings.model.clear();
@@ -1051,12 +1050,8 @@ pub(crate) const SOUND_KEPT_DAYS: i64 = 7;
 
 fn conversation_title() -> String {
     use chrono::Datelike;
-    const MONTHS: [&str; 12] = [
-        crate::i18n::fr("janvier"), crate::i18n::fr("février"), crate::i18n::fr("mars"), crate::i18n::fr("avril"), crate::i18n::fr("mai"), crate::i18n::fr("juin"),
-        crate::i18n::fr("juillet"), crate::i18n::fr("août"), crate::i18n::fr("septembre"), crate::i18n::fr("octobre"), crate::i18n::fr("novembre"), crate::i18n::fr("décembre"),
-    ];
     let now = chrono::Local::now();
-    let (day, month, time) = (now.day(), crate::i18n::tr(MONTHS[now.month0() as usize]), now.format("%H:%M"));
+    let (day, month, time) = (now.day(), crate::i18n::tr(crate::text::MONTHS[now.month0() as usize]), now.format("%H:%M"));
     // Titre gardé tel quel, dans la langue du moment.
     crate::i18n::tr(&format!("Conversation du {day} {month}, {time}"))
 }

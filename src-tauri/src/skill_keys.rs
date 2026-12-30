@@ -90,7 +90,7 @@ impl Owner {
 
 #[track_caller]
 fn db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     db.execute("CREATE TABLE IF NOT EXISTS vault_owners (secret TEXT PRIMARY KEY, kind TEXT NOT NULL, owner TEXT NOT NULL)", [])?;
     Ok(db)
 }

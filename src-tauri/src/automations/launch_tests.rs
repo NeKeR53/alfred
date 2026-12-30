@@ -318,7 +318,7 @@ fn legacy(state: &AppState, args: Value) -> String {
     automation.enabled = true;
     automation.validated = Some(automation.fingerprint(&space));
     let db = lock_db(state).unwrap();
-    store(&db, &space_key(&space), &automation).unwrap();
+    store(&db, &space.key(), &automation).unwrap();
     automation.id
 }
 

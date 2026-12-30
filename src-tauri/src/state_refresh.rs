@@ -125,7 +125,7 @@ pub(crate) fn provider_max_age(declared: &crate::space::StateDecl) -> Duration {
 /// périmée : maintenant. Fraîche : à sa période s’il en a une (comptée depuis cette lecture), sinon jamais.
 fn due_in(target: &StateTarget, checked: Option<u64>) -> Duration {
     let Some(checked) = checked else { return Duration::ZERO };
-    let age = Duration::from_millis(now_ms().saturating_sub(checked));
+    let age = Duration::from_millis(crate::clock::now_ms().saturating_sub(checked));
     let max_age = max_age(target);
     if age >= max_age {
         return Duration::ZERO;
@@ -163,10 +163,6 @@ fn wake() -> &'static tokio::sync::Notify {
     WAKE.get_or_init(tokio::sync::Notify::new)
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or_default()
-}
-
 fn new_id() -> String {
     use rand::Rng;
     let suffix: String = rand::rng().sample_iter(rand::distr::Alphanumeric).take(16).map(char::from).collect();
@@ -184,7 +180,7 @@ pub fn status_of(key: &str) -> Value {
         "lastOkAt": status.last_ok_at,
         "lastError": status.last_error,
         "failures": status.failures,
-        "nextAt": now_ms() + next_in,
+        "nextAt": crate::clock::now_ms() + next_in,
         "runs": status.runs,
     })
 }
@@ -436,7 +432,7 @@ async fn run(state: &Arc<AppState>, space: &Space, target: &StateTarget, functio
         input.insert("current".into(), crate::states::current_value(&target.manifest, &target.scope, &target.declared, &target.sub));
         input.insert("since".into(), json!(since));
     }
-    let started = now_ms();
+    let started = crate::clock::now_ms();
     // Sans politique (lecture au premier abonnement, « Actualiser ») : la fonction range elle-même sa sortie, selon ce
     // qu’elle déclare (`state` ou `entity`).
     if policy.is_none() {
@@ -963,14 +959,14 @@ mod tests {
         assert_eq!(lectures(&space), "1");
 
         // Deux minutes : encore fraîche (âge maximal de 10 minutes), même au retour sur la page.
-        crate::states::mark_checked(&key, now_ms() - 2 * 60_000);
+        crate::states::mark_checked(&key, crate::clock::now_ms() - 2 * 60_000);
         restart(&state, &space);
         let third = subscribe_mine(&state);
         assert_eq!(revisit(&[third["id"].as_str().unwrap().to_string()]), 0);
         assert_eq!(passage(&state).await, 0, "2 minutes : pas de relecture");
 
         // Une demi-heure : périmée. Le retour sur la page la relit, une fois.
-        crate::states::mark_checked(&key, now_ms() - 30 * 60_000);
+        crate::states::mark_checked(&key, crate::clock::now_ms() - 30 * 60_000);
         assert_eq!(revisit(&[third["id"].as_str().unwrap().to_string()]), 1);
         assert_eq!(passage(&state).await, 1, "30 minutes : relue");
         assert_eq!(passage(&state).await, 0);
@@ -978,7 +974,7 @@ mod tests {
         assert_eq!(mine(&state)["value"][0]["lecture"], json!(2));
 
         // Et après un redémarrage, une valeur périmée se relit dès l’abonnement.
-        crate::states::mark_checked(&key, now_ms() - 30 * 60_000);
+        crate::states::mark_checked(&key, crate::clock::now_ms() - 30 * 60_000);
         restart(&state, &space);
         assert_eq!(mine(&state)["value"][0]["lecture"], json!(2), "affichée d’abord");
         subscribe_mine(&state);
@@ -996,7 +992,7 @@ mod tests {
         let subscribed = subscribe_mine(&state);
         let key = subscribed["key"].as_str().unwrap().to_string();
         passage(&state).await;
-        crate::states::mark_checked(&key, now_ms() - 5 * 60_000);
+        crate::states::mark_checked(&key, crate::clock::now_ms() - 5 * 60_000);
         let ids = [subscribed["id"].as_str().unwrap().to_string()];
         assert_eq!(revisit(&ids), 0, "1 heure chez le fournisseur : fraîche");
 

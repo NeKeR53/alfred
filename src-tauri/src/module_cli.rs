@@ -162,18 +162,14 @@ pub fn satisfies(found: &[u64], wanted: &str) -> Option<bool> {
 
 // --- Résolution ----------------------------------------------------------------------------------------------------
 
-fn space_key(space: &Space) -> String {
-    space.root.to_string_lossy().to_string()
-}
-
 fn path_key(space: &Space, module: &str, name: &str) -> String {
-    format!("cli.path\u{1f}{}\u{1f}{module}\u{1f}{name}", space_key(space))
+    format!("cli.path\u{1f}{}\u{1f}{module}\u{1f}{name}", space.key())
 }
 
 #[track_caller]
 
 fn db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
-    state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
+    state.app_db()
 }
 
 /// Chemin choisi par l’utilisateur pour cet outil (Réglages du module), s’il y en a un.
@@ -848,7 +844,7 @@ mod tests {
         let space = state.space().unwrap();
         let entries = {
             let db = state.app_db.lock().unwrap();
-            crate::app_db::read_journal(&db, &space_key(&space), Some("cli"), 20).unwrap()
+            crate::app_db::read_journal(&db, &space.key(), Some("cli"), 20).unwrap()
         };
         assert_eq!(entries.len(), 6, "{entries:?}");
         assert!(entries.iter().all(|entry| entry["subject"] == "courrier/cli:gws"), "{entries:?}");
@@ -914,7 +910,7 @@ mod tests {
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         let db = state.app_db.lock().unwrap();
         crate::app_db::set_setting(&db, &path_key(&space, "courrier", "gws"), &json!(program.to_string_lossy())).unwrap();
-        crate::app_db::grant(&db, &space_key(&space), &page().key(), "cli-account:gws:api").unwrap();
+        crate::app_db::grant(&db, &space.key(), &page().key(), "cli-account:gws:api").unwrap();
         secret
     }
 
@@ -959,7 +955,7 @@ mod tests {
         assert!(!serde_json::to_string(&error).unwrap().contains("t0k3n-CLI-AAA") && error.message.contains("masqué"), "{}", error.message);
         let entries = {
             let db = state.app_db.lock().unwrap();
-            crate::app_db::read_journal(&db, &space_key(&state.space().unwrap()), None, 50).unwrap()
+            crate::app_db::read_journal(&db, &state.space().unwrap().key(), None, 50).unwrap()
         };
         let journal = json!(entries).to_string();
         assert!(!journal.contains("t0k3n-CLI-AAA") && journal.contains("api/recette"), "{journal}");

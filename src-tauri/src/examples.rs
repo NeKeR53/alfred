@@ -50,7 +50,7 @@ pub fn set(state: &AppState, module: &str, on: bool) -> AppResult<Vec<String>> {
     }
     list.sort();
     {
-        let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+        let db = state.app_db()?;
         let value = if list.is_empty() { Value::Null } else { json!(list) };
         app_db::set_setting(&db, &key(&space), &value)?;
     }

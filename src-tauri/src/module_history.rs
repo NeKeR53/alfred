@@ -19,14 +19,6 @@ use crate::state::AppState;
 const KEEP_ROWS: i64 = 10_000;
 const KEEP_DAYS: i64 = 90;
 
-fn quoted(name: &str) -> String {
-    format!("\"{}\"", name.replace('"', "\"\""))
-}
-
-fn literal(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "''"))
-}
-
 fn ensure_tables(db: &Connection) -> AppResult<()> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS _alfred_history (
@@ -58,10 +50,10 @@ fn row_json(prefix: &str, columns: &[String]) -> String {
     let fields: Vec<String> = columns
         .iter()
         .map(|column| {
-            let value = format!("{prefix}.{}", quoted(column));
+            let value = format!("{prefix}.{}", crate::sql::quoted(column));
             format!(
                 "{}, CASE WHEN typeof({value}) = 'blob' THEN json_object('$blob', hex({value})) ELSE {value} END",
-                literal(column)
+                crate::sql::literal(column)
             )
         })
         .collect();
@@ -70,17 +62,17 @@ fn row_json(prefix: &str, columns: &[String]) -> String {
 
 fn drop_table_history(db: &Connection, module: &str, table: &str) -> AppResult<()> {
     for name in trigger_names(table) {
-        db.execute_batch(&format!("DROP TRIGGER IF EXISTS {};", quoted(&name)))?;
+        db.execute_batch(&format!("DROP TRIGGER IF EXISTS {};", crate::sql::quoted(&name)))?;
     }
     db.execute("DELETE FROM _alfred_history_tables WHERE module = ?1 AND tbl = ?2", params![module, table])?;
     Ok(())
 }
 
 fn create_triggers(db: &Connection, module: &str, table: &str, columns: &[String], key: &str) -> AppResult<()> {
-    let [ai, au, ad] = trigger_names(table).map(|name| quoted(&name));
-    let target = quoted(table);
-    let (module, table_literal) = (literal(module), literal(table));
-    let key_of = |prefix: &str| if key == "rowid" { format!("{prefix}.rowid") } else { format!("{prefix}.{}", quoted(key)) };
+    let [ai, au, ad] = trigger_names(table).map(|name| crate::sql::quoted(&name));
+    let target = crate::sql::quoted(table);
+    let (module, table_literal) = (crate::sql::literal(module), crate::sql::literal(table));
+    let key_of = |prefix: &str| if key == "rowid" { format!("{prefix}.rowid") } else { format!("{prefix}.{}", crate::sql::quoted(key)) };
     let insert = |op: &str, row_key: String, before: &str, after: &str| {
         format!(
             "INSERT INTO _alfred_history (module, tbl, row_key, op, before, after, actor, at)
@@ -260,7 +252,7 @@ pub fn revert(space: &Space, module: &str, id: i64, actor: &str) -> AppResult<Va
     let (columns, key) = structure(&db, &table)?;
     drop(db);
     let key_value = found["key"].clone();
-    let where_key = if key == "rowid" { "rowid = ?1".to_string() } else { format!("{} = ?1", quoted(&key)) };
+    let where_key = if key == "rowid" { "rowid = ?1".to_string() } else { format!("{} = ?1", crate::sql::quoted(&key)) };
     let key_param = match (&key_value, key.as_str()) {
         (Value::String(text), "rowid") => SqlValue::Integer(text.parse().unwrap_or_default()),
         (Value::String(text), _) => {
@@ -280,7 +272,7 @@ pub fn revert(space: &Space, module: &str, id: i64, actor: &str) -> AppResult<Va
         Ok((names, values))
     };
     let run = |sql: &str, values: Vec<SqlValue>| crate::space_db::run_as(space, module, actor, sql, &values, true);
-    let target = quoted(&table);
+    let target = crate::sql::quoted(&table);
     match found["op"].as_str() {
         Some("insert") => {
             run(&format!("DELETE FROM {target} WHERE {where_key}"), vec![key_param])?;
@@ -303,7 +295,7 @@ pub fn revert(space: &Space, module: &str, id: i64, actor: &str) -> AppResult<Va
                 .unwrap_or_default()
                 > 0;
             if exists {
-                let set: Vec<String> = names.iter().enumerate().map(|(index, name)| format!("{} = ?{}", quoted(name), index + 2)).collect();
+                let set: Vec<String> = names.iter().enumerate().map(|(index, name)| format!("{} = ?{}", crate::sql::quoted(name), index + 2)).collect();
                 let mut parameters = vec![key_param];
                 parameters.append(&mut values);
                 run(&format!("UPDATE {target} SET {} WHERE {where_key}", set.join(", ")), parameters)?;
@@ -312,7 +304,7 @@ pub fn revert(space: &Space, module: &str, id: i64, actor: &str) -> AppResult<Va
                 run(
                     &format!(
                         "INSERT INTO {target} ({}) VALUES ({})",
-                        names.iter().map(|name| quoted(name)).collect::<Vec<_>>().join(", "),
+                        names.iter().map(|name| crate::sql::quoted(name)).collect::<Vec<_>>().join(", "),
                         placeholders.join(", ")
                     ),
                     values,

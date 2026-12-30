@@ -17,7 +17,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{existing, load_all, lock_db, space_key, Automation, Origin, Slot, Trigger};
+use super::{existing, load_all, lock_db, Automation, Origin, Slot, Trigger};
 use crate::error::{AppError, AppResult};
 use crate::space::Space;
 use crate::state::AppState;
@@ -318,7 +318,7 @@ pub fn forget(db: &Connection, space: &str, id: &str) -> AppResult<()> {
 pub fn wake(state: &AppState) {
     let Some(space) = state.try_space() else { return };
     if let Ok(db) = lock_db(state) {
-        let _ = db.execute("UPDATE calendar_reads SET tried_at = NULL WHERE space = ?1", params![space_key(&space)]);
+        let _ = db.execute("UPDATE calendar_reads SET tried_at = NULL WHERE space = ?1", params![space.key()]);
     }
 }
 
@@ -335,7 +335,7 @@ fn reading() -> &'static Mutex<HashSet<(String, String)>> {
 /// Un réveil de la boucle : les « une fois » dont l’heure est atteinte partent ; chaque source d’agenda utile est lue
 /// au besoin, puis ses départs suivent. Rend les automatisations « une fois » lancées.
 pub fn advance(state: &Arc<AppState>, space: &Space, all: &[Automation], now: DateTime<Utc>) -> Vec<String> {
-    let key = space_key(space);
+    let key = space.key();
     let launched = once(state, &key, all, now);
     let mut sources: BTreeMap<&str, Vec<&Automation>> = BTreeMap::new();
     for automation in all.iter().filter(|automation| automation.is_active()) {
@@ -503,7 +503,7 @@ fn departing(state: &AppState, key: &str, users: &[&Automation], row: &SourceRow
 
 /// Lit la source en tâche de fond, puis fait partir ce qui doit l’être.
 fn read(state: &Arc<AppState>, space: &Space, source: &str, window: (DateTime<Utc>, DateTime<Utc>), now: DateTime<Utc>) {
-    let key = space_key(space);
+    let key = space.key();
     let claim = (key.clone(), source.to_string());
     if !reading().lock().is_ok_and(|mut reading| reading.insert(claim.clone())) {
         return;
@@ -544,7 +544,7 @@ fn read(state: &Arc<AppState>, space: &Space, source: &str, window: (DateTime<Ut
             Err(error) => log::warn!("lecture de l’agenda {source} non enregistrée : {}", error.message),
         }
         // L’espace a changé pendant la lecture : ses automatisations ne partent pas.
-        if state.try_space().is_some_and(|open| space_key(&open) == key) {
+        if state.try_space().is_some_and(|open| open.key() == key) {
             evaluate(&state, &space, &source, now);
         }
     });
@@ -615,7 +615,7 @@ fn tell_failure(state: &AppState, key: &str, source: &str, users: &[Automation],
 
 /// Les automatisations actives d’une source, sur sa dernière lecture réussie : écrit les départs atteints, puis lance.
 fn evaluate(state: &Arc<AppState>, space: &Space, source: &str, now: DateTime<Utc>) {
-    let key = space_key(space);
+    let key = space.key();
     let Ok((users, row)) = lock_db(state).and_then(|db| {
         let users: Vec<Automation> = load_all(&db, &key)?
             .into_iter()

@@ -74,6 +74,9 @@ pub enum Provider {
     Opencode,
 }
 
+/// Les identifiants des harnais ([`Provider::id`]).
+pub(crate) const PROVIDERS: [&str; 3] = ["claude", "codex", "opencode"];
+
 impl Provider {
     /// Identifiant du harnais, celui que gardent les conversations et les tâches déléguées.
     pub fn id(self) -> &'static str {
@@ -82,6 +85,20 @@ impl Provider {
             Self::Codex => "codex",
             Self::Opencode => "opencode",
         }
+    }
+
+    /// Nom affiché du harnais.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude Code",
+            Self::Codex => "Codex",
+            Self::Opencode => "OpenCode",
+        }
+    }
+
+    /// Nom affiché d’un identifiant de harnais ; inconnu, il se dit tel quel.
+    pub fn label_of(id: &str) -> &str {
+        [Self::Claude, Self::Codex, Self::Opencode].into_iter().find(|provider| provider.id() == id).map_or(id, |provider| provider.label())
     }
 
     /// Programme du CLI : il porte le nom du harnais.
@@ -267,11 +284,7 @@ pub(crate) fn command(program: &Path, cwd: Option<&str>) -> Command {
 pub(crate) fn missing(provider: Provider) -> AppError {
     AppError::new(format!(
         "{} n’est pas installé sur ce poste, ou introuvable dans le PATH.",
-        match provider {
-            Provider::Claude => "Claude Code",
-            Provider::Codex => "Codex",
-            Provider::Opencode => "OpenCode",
-        }
+        provider.label()
     ))
 }
 

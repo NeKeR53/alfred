@@ -38,6 +38,7 @@ import { Markdown } from "socle-ui/markdown";
 import { type AlfredMessages, useT } from "../../../i18n";
 import { intlLocale } from "../../../i18n/format";
 import { errorMessage } from "../../../lib/errors";
+import { formatSize } from "../../../lib/formatSize";
 import { useRetain } from "../../../shell/domainStore";
 import { listIcon } from "../../../shell/icons";
 import { notify } from "../../../shell/notifications";
@@ -92,14 +93,6 @@ export function skillBody(text: string): string {
   if (!text.startsWith("---")) return text;
   const end = text.indexOf("\n---", 3);
   return end === -1 ? text : text.slice(end + 4).replace(/^\r?\n/, "");
-}
-
-function size(t: AlfredMessages, bytes: number): string {
-  const units = t.modules.skillsTab.sizeUnits;
-  if (bytes < 1000) return `${bytes} ${units.bytes}`;
-  if (bytes < 1_000_000) return `${Math.round(bytes / 1000)} ${units.kilo}`;
-  const mega = new Intl.NumberFormat(t.locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  return `${mega.format(bytes / 1_000_000)} ${units.mega}`;
 }
 
 /** Actions d’un skill, communes à la ligne et à la fiche. */
@@ -367,7 +360,7 @@ function SkillWindow({ row, onClose }: { row: SkillRow; onClose: () => void }) {
             {heading(`${s.files} · ${shown.value.files.length}${shown.value.complete ? "" : "+"}`)}
             {shortList(
               s.files,
-              shown.value.files.map((file) => ({ id: file.path, title: file.path, meta: size(t, file.size) })),
+              shown.value.files.map((file) => ({ id: file.path, title: file.path, meta: formatSize(file.size) })),
             )}
           </Stack>
         ) : null}

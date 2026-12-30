@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::viewer::{self, Kind, ShownFile};
-use super::{consent, prepared, voices};
+use super::{consent, gestures, prepared, voices};
 use crate::error::{AppError, AppResult};
 use crate::i18n;
 
@@ -1243,18 +1243,13 @@ pub enum Spoken {
 
 /// Rang dit par un mot : « 1 », « un », « premier », « first », « zweite », « primero », « terzo »…
 fn rank_of(word: &str) -> Option<usize> {
-    const WORDS: [(&[&str], usize); 9] = [
-        (&["1", "un", "une", "premier", "première", "premiere", "one", "first", "1er", "1re", "erste", "ersten", "erstes", "primero", "primera", "primo", "prima"], 1),
-        (&["2", "deux", "deuxième", "deuxieme", "second", "seconde", "two", "zweite", "zweiten", "zweites", "segundo", "segunda", "secondo", "seconda"], 2),
-        (&["3", "trois", "troisième", "troisieme", "three", "third", "dritte", "dritten", "drittes", "tercero", "tercera", "terzo", "terza"], 3),
-        (&["4", "quatre", "quatrième", "quatrieme", "four", "fourth", "vierte", "vierten", "viertes", "cuarto", "cuarta", "quarto", "quarta"], 4),
-        (&["5", "cinq", "cinquième", "cinquieme", "five", "fifth", "fünfte", "fünften", "quinto", "quinta"], 5),
-        (&["6", "six", "sixième", "sixieme", "sixth", "sechste", "sechsten", "sexto", "sexta", "sesto", "sesta"], 6),
-        (&["7", "sept", "septième", "septieme", "seven", "seventh"], 7),
-        (&["8", "huit", "huitième", "huitieme", "eight", "eighth"], 8),
-        (&["9", "neuf", "neuvième", "neuvieme", "nine", "ninth"], 9),
-    ];
-    WORDS.iter().find(|(words, _)| words.contains(&word)).map(|(_, rank)| *rank)
+    let word = consent::plain(word).pop().unwrap_or_default();
+    match word.as_str() {
+        // Devant une question, « un » désigne la première ligne.
+        "un" | "une" | "one" => Some(1),
+        digit if digit.len() == 1 && digit != "0" && digit.parse::<usize>().is_ok() => digit.parse().ok(),
+        word => gestures::ordinal(word),
+    }
 }
 
 /// La lettre d’un choix dit seul (AP-155) : « A », « option B », « la réponse C ». Une lettre dans une phrase n’en est
@@ -1353,12 +1348,14 @@ const FILLERS: &[&str] = &[
     "celui", "celle", "ceux", "de", "du", "des", "d", "ça", "ca", "numéro", "numero", "n", "no", "mail", "mails", "message",
     "messages", "photo", "photos", "image", "images", "slide", "slides", "diapo", "diapos", "diapositive", "diapositives",
     "page", "pages", "ticket", "tickets", "élément", "éléments", "element", "contenu", "show", "open", "go", "to", "the",
-    "number", "please", "stp", "svp",
+    "number", "please", "stp", "svp", "die", "der", "das", "den", "zum", "el", "al", "il",
 ];
-const NEXT: &[&str] = &["suivant", "suivante", "après", "apres", "next"];
-const PREVIOUS: &[&str] = &["précédent", "précédente", "precedent", "precedente", "avant", "reviens", "revenir", "retour", "previous", "back"];
-const FIRST: &[&str] = &["premier", "première", "premiere", "début", "debut", "first", "start"];
-const LAST: &[&str] = &["dernier", "dernière", "derniere", "fin", "last", "end"];
+// Les mots de place, dans les cinq langues, sans accents.
+const NEXT: &[&str] = &["suivant", "suivante", "apres", "next", "siguiente", "nachste", "nachsten", "nachstes", "weiter", "successivo", "successiva", "prossimo", "prossima", "avanti"];
+const PREVIOUS: &[&str] = &["precedent", "precedente", "avant", "reviens", "revenir", "retour", "previous", "back", "anterior", "atras", "vorherige", "vorherigen", "vorige", "vorigen", "zuruck", "indietro"];
+const FIRST: &[&str] = &["premier", "premiere", "debut", "first", "start", "primero", "primera", "erste", "ersten", "erstes", "primo", "prima"];
+/// En plus de `gestures::LAST`.
+const END: &[&str] = &["fin", "end"];
 const CLOSE: &[&str] = &["ferme", "fermer", "fermez", "cache", "cacher", "cachez", "close", "hide"];
 
 /// « Suivant », « la 4 », « la photo de Boris », « la dernière », « ferme », dit devant les contenus de `question`
@@ -1384,11 +1381,13 @@ pub fn interpret_browse(text: &str, question: &Question, pages: usize) -> Option
         return None;
     }
     let to = |item: &Item| Some(SpokenPreview::Browse(Browse::Item(item.id.clone())));
-    let named: Vec<&str> = rest.iter().copied().filter(|word| ![NEXT, PREVIOUS, FIRST, LAST].iter().any(|known| is(word, known))).collect();
+    let at = |word: &str, known: &[&str]| consent::plain(word).first().is_some_and(|word| known.contains(&word.as_str()));
+    let last = |word: &str| at(word, gestures::LAST) || at(word, END);
+    let named: Vec<&str> = rest.iter().copied().filter(|word| !last(word) && ![NEXT, PREVIOUS, FIRST].iter().any(|known| at(word, known))).collect();
     if named.is_empty() {
         // Seulement des mots de place : « passe au suivant », « reviens au début ».
-        let has = |known: &[&str]| rest.iter().any(|word| is(word, known));
-        return match (has(NEXT), has(PREVIOUS), has(FIRST), has(LAST)) {
+        let has = |known: &[&str]| rest.iter().any(|word| at(word, known));
+        return match (has(NEXT), has(PREVIOUS), has(FIRST), rest.iter().any(|word| last(word))) {
             (true, false, false, false) => Some(SpokenPreview::Browse(Browse::Next)),
             (false, _, true, false) => Some(SpokenPreview::Browse(Browse::First)),
             (false, false, false, true) => Some(SpokenPreview::Browse(Browse::Last)),
@@ -1692,6 +1691,8 @@ mod tests {
         let choices = ask(json!({ "question": "Quand ?", "choices": ["Mardi", "Mercredi"] })).unwrap();
         assert_eq!(interpret("mercredi", &choices), Spoken::Pick(2));
         assert_eq!(interpret("le deuxième", &choices), Spoken::Pick(2));
+        // Les mêmes rangs que devant ce qui est affiché (`gestures`).
+        assert_eq!((interpret("zwei", &choices), interpret("dos", &choices)), (Spoken::Pick(2), Spoken::Pick(2)));
 
         assert_eq!(interpret_preview("Envoie", Some("Envoyer")), SpokenPreview::Approve);
         assert_eq!(interpret_preview("envoyer", Some("Envoyer")), SpokenPreview::Approve);
@@ -1788,6 +1789,10 @@ mod tests {
             ("la slide du budget", item("5")),
             ("la dernière", Some(SpokenPreview::Browse(Browse::Last))),
             ("reviens au début", Some(SpokenPreview::Browse(Browse::First))),
+            ("die letzte", Some(SpokenPreview::Browse(Browse::Last))),
+            ("siguiente", Some(SpokenPreview::Browse(Browse::Next))),
+            ("avanti", Some(SpokenPreview::Browse(Browse::Next))),
+            ("vorherige", Some(SpokenPreview::Browse(Browse::Previous))),
             ("la 13", None),
             ("la photo de Paul", None),
         ] {

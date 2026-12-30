@@ -13,6 +13,7 @@ import { Button, Checkbox, RadioButtonGroup, Stack as SocleStack, TextInput } fr
 import { messages, useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
+import { slugify } from "../../lib/fold";
 import { openExternal } from "../../lib/native";
 import type { ModuleSummary } from "../../lib/types";
 import { notify } from "../../shell/notifications";
@@ -32,7 +33,7 @@ import {
 import { createFromTemplate, templateOf } from "../clients/fromTemplate";
 import { ParamFields, paramErrors, paramValues } from "../clients/ParamFields";
 import type { ClientsController } from "../clients/useClients";
-import { listVault, saveVaultEntry, slugify, type VaultKind } from "../vault/api";
+import { listVault, saveVaultEntry, type VaultKind } from "../vault/api";
 import type { NeedPlan } from "./flow";
 
 const VAULT_KIND: Partial<Record<AuthType, VaultKind>> = {

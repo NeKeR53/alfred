@@ -301,7 +301,7 @@ pub fn write(state: &AppState, args: &Value) -> AppResult<Value> {
     }
     let store = super::store(state, ID)?;
     let mut written = store.written();
-    written.insert(agent.id.clone(), Written { fiche: fiche(agent), examples: kept.clone(), at: super::now_ms() });
+    written.insert(agent.id.clone(), Written { fiche: fiche(agent), examples: kept.clone(), at: crate::clock::now_millis() });
     store.save_written(&written)?;
     super::schedule_fit(state, ID);
     log::info!("Aiguilleur : {} exemples de départ écrits par Alfred pour {}", kept.len(), agent.name);

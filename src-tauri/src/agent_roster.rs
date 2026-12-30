@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+use crate::agents::PROVIDERS;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::space::{valid_id, Space};
 use crate::state::AppState;
@@ -69,8 +70,6 @@ const MAX_INSTRUCTIONS: usize = 20_000;
 const MAX_MESSAGE: usize = 4_000;
 const MAX_NOTE: usize = 200 * 1024;
 const READ_PART: usize = 60_000;
-
-const PROVIDERS: [&str; 3] = ["claude", "codex", "opencode"];
 
 /// Fiche d’un agent, telle qu’elle est rangée dans `agent.json` (les consignes à part, dans `instructions.md`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -291,14 +290,10 @@ fn custom_ids(space: &Space) -> Vec<String> {
     ids
 }
 
-fn space_key(space: &Space) -> String {
-    space.root.to_string_lossy().to_string()
-}
-
 #[track_caller]
 
 fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     // Tables créées au premier usage, dans la base d’Alfred : hors de portée d’une écriture dans l’espace.
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS agent_roster (
@@ -314,7 +309,7 @@ fn approval(db: &Connection, space: &Space, id: &str) -> AppResult<Option<(Optio
     Ok(db
         .query_row(
             "SELECT validated, created_by FROM agent_roster WHERE space = ?1 AND id = ?2",
-            params![space_key(space), id],
+            params![space.key(), id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?)
@@ -325,7 +320,7 @@ fn set_approval(db: &Connection, space: &Space, id: &str, validated: Option<&str
         "INSERT INTO agent_roster (space, id, validated, created_by, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (space, id) DO UPDATE SET validated = excluded.validated, created_by = excluded.created_by,
            updated_at = excluded.updated_at",
-        params![space_key(space), id, validated, created_by, crate::app_db::now()],
+        params![space.key(), id, validated, created_by, crate::app_db::now()],
     )?;
     Ok(())
 }
@@ -604,11 +599,7 @@ fn joined(items: &[String]) -> String {
 }
 
 fn excerpt(text: &str, limit: usize) -> String {
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.chars().count() <= limit {
-        return text;
-    }
-    format!("{}…", text.chars().take(limit).collect::<String>().trim_end())
+    crate::text::shorten(&text.split_whitespace().collect::<Vec<_>>().join(" "), limit)
 }
 
 /// Outils et serveurs MCP qu’une fiche retire, tels que la fiche les nomme.
@@ -1202,7 +1193,13 @@ pub fn notebook_write(state: &AppState, conversation: &str, args: &Value) -> App
     let text: String = arg(args, "text")?;
     let append = opt_arg::<bool>(args, "append")?.unwrap_or(false);
     let path = note_path(&dir, &relative)?;
-    let before = if append { std::fs::read_to_string(&path).unwrap_or_default() } else { String::new() };
+    let before = match append.then(|| std::fs::read_to_string(&path)) {
+        Some(Ok(before)) => before,
+        None => String::new(),
+        Some(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        // Présente mais illisible (un autre encodage, un fichier tenu) : la réécrire la remplacerait par le seul ajout.
+        Some(Err(error)) => return Err(error.into()),
+    };
     if before.len() + text.len() > MAX_NOTE {
         return Err(AppError::new("Note trop longue (200 Ko au plus)."));
     }
@@ -1242,10 +1239,6 @@ fn lateral_db(space: &Space) -> AppResult<Connection> {
     Ok(db)
 }
 
-fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
-}
-
 /// Messages échangés entre `a` et `b` (dans les deux sens) depuis `since`.
 fn pair_count(db: &Connection, a: &str, b: &str, since: i64) -> AppResult<i64> {
     Ok(db.query_row(
@@ -1273,7 +1266,7 @@ pub(crate) fn queue_lateral(
     lateral_db(&space)?.execute(
         "INSERT INTO _alfred_agent_lateral (id, from_agent, from_conversation, to_agent, kind, text, reply_to, created_at, status)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending')",
-        params![id, from, from_conversation, to, kind, text, reply_to, now_ms()],
+        params![id, from, from_conversation, to, kind, text, reply_to, crate::clock::now_millis()],
     )?;
     state.emit(LATERAL_EVENT, json!({ "id": id }));
     Ok(())
@@ -1294,7 +1287,7 @@ fn send_lateral(state: &AppState, conversation: &str, kind: &str, args: &Value) 
     }
     let reply_to: Option<String> = opt_arg(args, "replyTo")?;
     let db = lateral_db(&space)?;
-    let now = now_ms();
+    let now = crate::clock::now_millis();
     let recent = pair_count(&db, &from, &to, now - LATERAL_WINDOW_MS)?;
     let hint = (recent >= LATERAL_BUSY).then(|| format!("{recent} messages entre vous en 10 minutes : n’en ajoute que s’il le faut."));
     // Un délégué finit avant la réponse : elle ira à la conversation en haut de la chaîne.
@@ -1818,6 +1811,17 @@ mod tests {
         assert!(save_by_user(&state, &json!({ "id": "builder", "name": "B", "mission": "x" })).is_err());
         assert!(save_by_user(&state, &json!({ "name": "Deux", "mission": "Une.\nDeux." })).is_err());
         assert!(save_by_user(&state, &json!({ "name": "Skill", "mission": "x", "skills": ["inconnu"] })).is_err());
+    }
+
+    #[test]
+    fn appending_to_an_unreadable_note_is_an_error_and_leaves_it_whole() {
+        let (state, _dir) = test_state();
+        let file = notebook_dir(&state.space().unwrap(), ALFRED).join("releve.md");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        // Une note en UTF-16, comme PowerShell en écrit.
+        std::fs::write(&file, b"\xff\xfeD\x00u\x00").unwrap();
+        assert!(notebook_write(&state, "fil", &json!({ "path": "releve.md", "text": "vu", "append": true })).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), b"\xff\xfeD\x00u\x00");
     }
 
     /// Outils et serveurs MCP retirés (AP-102) : gardés par une retouche qui n’en parle pas, dits à l’agent et à son harnais.

@@ -143,6 +143,12 @@ impl AppState {
         let _ = self.events.send(AppEvent { name: name.to_string(), payload });
     }
 
+    /// La base d’Alfred, tenue tant que la garde vit. Le verrou retient le lieu de l’appelant.
+    #[track_caller]
+    pub fn app_db(&self) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
+        self.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
+    }
+
     pub fn space(&self) -> AppResult<Space> {
         self.space
             .read()

@@ -335,12 +335,6 @@ fn settings() -> Value {
     json!({ "keepOnClose": keeps_running(), "launchAtLogin": launch, "launchAtLoginError": error, "home": home_life::setting() })
 }
 
-#[track_caller]
-
-fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
-    state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
-}
-
 /// `background.settings` lit les réglages ; `background.set` change ceux qu’il reçoit et rend leur état.
 /// Le système peut être lent (agent de lancement, registre) : `dispatch` traite déjà la commande hors des fils
 /// asynchrones.
@@ -362,7 +356,7 @@ pub fn apply_home(value: Option<&Value>) {
 
 fn set(state: &AppState, args: &Value) -> AppResult<Value> {
     if let Some(keep) = opt_arg::<bool>(args, "keepOnClose")? {
-        crate::app_db::set_setting(&*lock_db(state)?, KEEP_SETTING, &Value::Bool(keep))?;
+        crate::app_db::set_setting(&*state.app_db()?, KEEP_SETTING, &Value::Bool(keep))?;
         KEEP_ON_CLOSE.store(keep, Ordering::Relaxed);
     }
     if let Some(launch) = opt_arg::<bool>(args, "launchAtLogin")? {
@@ -370,7 +364,7 @@ fn set(state: &AppState, args: &Value) -> AppResult<Value> {
     }
     if let Some(home) = opt_arg::<String>(args, "home")? {
         let home = Value::String(home);
-        crate::app_db::set_setting(&*lock_db(state)?, home_life::SETTING, &home)?;
+        crate::app_db::set_setting(&*state.app_db()?, home_life::SETTING, &home)?;
         apply_home(Some(&home));
     }
     Ok(settings())

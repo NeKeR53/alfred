@@ -25,14 +25,6 @@ const BATCH: usize = 1;
 /// Pause entre deux fichiers.
 const GAP: Duration = Duration::from_secs(2);
 
-fn quoted(name: &str) -> String {
-    format!("\"{}\"", name.replace('"', "\"\""))
-}
-
-fn literal(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "''"))
-}
-
 pub fn ensure_table(db: &Connection) -> AppResult<()> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS _alfred_file_text (
@@ -61,8 +53,8 @@ pub fn text_sql(module: &str, files: &[String], row: &str) -> String {
             format!(
                 "COALESCE((SELECT group_concat(ft.text, char(10)) FROM _alfred_file_text AS ft \
                  WHERE ft.module = {} AND ft.text IS NOT NULL AND ft.file_id IN {}), '')",
-                literal(module),
-                ids_sql(&format!("{row}{}", quoted(column)))
+                crate::sql::literal(module),
+                ids_sql(&format!("{row}{}", crate::sql::quoted(column)))
             )
         })
         .collect();
@@ -76,8 +68,8 @@ pub fn enqueue_sql(module: &str, files: &[String]) -> String {
         .map(|column| {
             format!(
                 "INSERT OR IGNORE INTO _alfred_file_text (module, file_id) SELECT {}, value FROM {};",
-                literal(module),
-                ids_sql(&format!("new.{}", quoted(column)))
+                crate::sql::literal(module),
+                ids_sql(&format!("new.{}", crate::sql::quoted(column)))
             )
         })
         .collect()
@@ -85,17 +77,17 @@ pub fn enqueue_sql(module: &str, files: &[String]) -> String {
 
 /// Condition « la ligne `t` cite le fichier `?1` ».
 fn cites_sql(files: &[String]) -> String {
-    files.iter().map(|column| format!("?1 IN {}", ids_sql(&format!("t.{}", quoted(column))))).collect::<Vec<_>>().join(" OR ")
+    files.iter().map(|column| format!("?1 IN {}", ids_sql(&format!("t.{}", crate::sql::quoted(column))))).collect::<Vec<_>>().join(" OR ")
 }
 
 /// Met en file les fichiers déjà cités par les lignes de la table d’un index.
 pub fn enqueue_existing(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<()> {
     for column in &index.files {
-        let value = format!("t.{}", quoted(column));
+        let value = format!("t.{}", crate::sql::quoted(column));
         db.execute(
             &format!(
                 "INSERT OR IGNORE INTO _alfred_file_text (module, file_id) SELECT ?1, j.value FROM {} AS t,                  json_each(CASE WHEN json_valid({value}) AND json_type({value}) = 'array' THEN {value} ELSE json_array({value}) END) AS j                  WHERE j.value IS NOT NULL AND j.value <> ''",
-                quoted(&index.table),
+                crate::sql::quoted(&index.table),
             ),
             [module],
         )?;
@@ -117,7 +109,7 @@ fn refresh_citing(db: &Connection, space: &Space, module: &str, file: &str) {
         let _ = db.execute(
             &format!(
                 "INSERT OR IGNORE INTO _alfred_vector_queue (module, idx, row_id) SELECT ?2, ?3, t.rowid FROM {} AS t WHERE {}",
-                quoted(&index.table),
+                crate::sql::quoted(&index.table),
                 cites_sql(&index.files)
             ),
             params![file, module, index.id],

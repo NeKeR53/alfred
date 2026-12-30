@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 
 use crate::agents::session::Autonomy;
 use crate::agents::Provider;
+use crate::agents::PROVIDERS;
 use crate::error::{arg, AppError, AppResult};
 use crate::space::ModuleManifest;
 use crate::state::AppState;
@@ -43,8 +44,6 @@ impl ModuleAgent {
 
 /// Autorisations qu’un module peut imposer. `auto` n’en est pas.
 const IMPOSABLE: [&str; 3] = ["strict", "workspace", "ask"];
-const PROVIDERS: [&str; 3] = ["claude", "codex", "opencode"];
-
 /// Erreurs de `agent` dans `module.json`, pour `check` et le menu.
 pub fn problems(manifest: &ModuleManifest) -> Vec<String> {
     let agent = &manifest.agent;
@@ -104,14 +103,8 @@ fn key(state: &AppState, module: &str) -> AppResult<String> {
     Ok(format!("{}|{module}", state.space()?.root.to_string_lossy()))
 }
 
-#[track_caller]
-
-fn db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
-    state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
-}
-
 fn consents(state: &AppState) -> AppResult<serde_json::Map<String, Value>> {
-    Ok(crate::app_db::get_setting(&*db(state)?, SETTING)?.and_then(|value| value.as_object().cloned()).unwrap_or_default())
+    Ok(crate::app_db::get_typed(&*state.app_db()?, SETTING)?.unwrap_or_default())
 }
 
 /// Autorisation que l’utilisateur a acceptée pour ce module, dans l’espace ouvert.
@@ -127,7 +120,7 @@ fn set_consent(state: &AppState, module: &str, autonomy: Option<&str>) -> AppRes
         Some(autonomy) => all.insert(key, json!(autonomy)),
         None => all.remove(&key),
     };
-    crate::app_db::set_setting(&*db(state)?, SETTING, &Value::Object(all))
+    crate::app_db::set_setting(&*state.app_db()?, SETTING, &Value::Object(all))
 }
 
 /// Autorisation d’une session : celle qu’impose le module si elle restreint, ou si l’utilisateur a accepté
@@ -157,7 +150,7 @@ pub fn module_harness(state: &AppState, module: &str) -> Option<crate::agents::s
     if let Some(provider) = manifest.agent.provider.as_deref().filter(|provider| valid(provider)) {
         return Some(Harness { provider: Some(provider.into()), model: manifest.agent.model.clone(), effort: manifest.agent.effort.clone() });
     }
-    let stored = crate::app_db::get_setting(&*db(state).ok()?, &model_setting(module)).ok().flatten()?;
+    let stored = crate::app_db::get_setting(&*state.app_db().ok()?, &model_setting(module)).ok().flatten()?;
     let text = |key: &str| {
         stored.get(key).and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty()).map(str::to_string)
     };

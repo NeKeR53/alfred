@@ -521,7 +521,7 @@ async fn a_follow_up_goes_to_the_agent_that_just_spoke_otherwise_to_alfred() {
     assert_eq!((routed.target, routed.follows), (None, true), "personne : Alfred, qui a le contexte");
 
     // Alfred la confie à un agent : ce choix dépend de l’échange, pas des mots. Rien ne s’en apprend.
-    pastille::sent_to_alfred("c-suite", &routed.request, text, now_ms(), false);
+    pastille::sent_to_alfred("c-suite", &routed.request, text, crate::clock::now_millis(), false);
     pastille::entrusted(&state, "c-suite", "agenda", None, None);
     pastille::alfred_finished(&state, "c-suite", &routed.request, "c-suite", true);
     assert_eq!(examples(&state).len(), known);
@@ -749,7 +749,7 @@ async fn a_follow_up_goes_to_the_agent_that_holds_the_subject() {
 
     // Une suite qu’Alfred traite lui-même n’efface rien.
     let routed = pastille::route(&state, "Et la précédente ?", None).await;
-    pastille::sent_to_alfred("c-sujet", &routed.request, "Et la précédente ?", now_ms(), false);
+    pastille::sent_to_alfred("c-sujet", &routed.request, "Et la précédente ?", crate::clock::now_millis(), false);
     pastille::alfred_finished(&state, "c-sujet", &routed.request, "c-sujet", true);
     assert_eq!(follow_up(&state, None).await, agenda);
     // Dix minutes au plus.

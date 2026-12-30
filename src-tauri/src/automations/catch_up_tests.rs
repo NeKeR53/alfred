@@ -38,7 +38,7 @@ impl Desk {
     }
 
     fn key(&self) -> String {
-        space_key(&self.space)
+        self.space.key()
     }
 
     fn sql(&self, statement: &str, id: &str, value: Option<&str>) {
@@ -321,7 +321,7 @@ async fn a_pass_before_the_repeated_hour_is_not_played_again() {
     let dir = tempfile::tempdir().unwrap();
     let (state, space) = setup(dir.path());
     let made = agent_save(&state, &json!({ "name": "Nuit", "trigger": { "kind": "cron", "cron": "30 2 * * *" }, "function": "outils/echo" })).unwrap();
-    let key = space_key(&space);
+    let key = space.key();
     lock_db(&state)
         .unwrap()
         .execute(

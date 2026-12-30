@@ -344,8 +344,11 @@ enum Named {
     Unclear,
 }
 
-/// Rang dit par un mot, dans les cinq langues, sans accents. « Un » n’en est pas un : c’est aussi un article.
-pub(super) fn rank_of(word: &str, count: usize) -> Option<usize> {
+/// « Le dernier », dans les cinq langues, sans accents.
+pub(super) const LAST: &[&str] = &["dernier", "derniere", "last", "letzte", "letzten", "letztes", "ultimo", "ultima"];
+
+/// Rang de 1 à 9 dit par un mot, dans les cinq langues, sans accents. « Un » n’en est pas un : c’est aussi un article.
+pub(super) fn ordinal(word: &str) -> Option<usize> {
     const RANKS: [&[&str]; 9] = [
         &["premier", "premiere", "first", "1er", "1re", "erste", "ersten", "erster", "erstes", "primero", "primera", "primer", "primo", "prima"],
         &["deux", "deuxieme", "second", "seconde", "two", "zwei", "zweite", "zweiten", "zweites", "dos", "segundo", "segunda", "due", "secondo", "seconda"],
@@ -357,11 +360,15 @@ pub(super) fn rank_of(word: &str, count: usize) -> Option<usize> {
         &["huit", "huitieme", "eight", "eighth", "acht", "achte", "achten", "ocho", "octavo", "octava", "otto", "ottavo", "ottava"],
         &["neuf", "neuvieme", "nine", "ninth", "neun", "neunte", "neunten", "nueve", "noveno", "novena", "nove", "nono", "nona"],
     ];
-    const LAST: &[&str] = &["dernier", "derniere", "last", "letzte", "letzten", "letztes", "ultimo", "ultima"];
+    RANKS.iter().position(|words| words.contains(&word)).map(|index| index + 1)
+}
+
+/// Le rang dit par un mot, ou écrit en chiffres, parmi `count` lignes.
+pub(super) fn rank_of(word: &str, count: usize) -> Option<usize> {
     if LAST.contains(&word) {
         return (count > 0).then_some(count);
     }
-    word.parse().ok().or_else(|| RANKS.iter().position(|words| words.contains(&word)).map(|index| index + 1)).filter(|rank| (1..=count).contains(rank))
+    word.parse().ok().or_else(|| ordinal(word)).filter(|rank| (1..=count).contains(rank))
 }
 
 /// Le seul nom que ces mots désignent : par son rang, ou par des mots qu’aucun autre ne porte.

@@ -111,13 +111,13 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
         }
         "settings.get" => {
             let key: String = arg(&args, "key")?;
-            let db = lock_db(&state)?;
+            let db = state.app_db()?;
             Ok(app_db::get_setting(&db, &key)?.unwrap_or(Value::Null))
         }
         // Préférences lues ensemble (une page, un panneau) : un seul appel et un seul verrou de la base.
         "settings.getMany" => {
             let keys: Vec<String> = arg(&args, "keys")?;
-            let db = lock_db(&state)?;
+            let db = state.app_db()?;
             let mut values = serde_json::Map::new();
             for key in keys {
                 let value = app_db::get_setting(&db, &key)?.unwrap_or(Value::Null);
@@ -131,7 +131,7 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
             if key == crate::creator_access::PROFILE_SETTING && value == "creator" {
                 crate::creator_access::require(&state).await?;
             }
-            let db = lock_db(&state)?;
+            let db = state.app_db()?;
             app_db::set_setting(&db, &key, &value)?;
             // La langue de l’interface est aussi celle des messages du cœur.
             if key == crate::i18n::SETTING {
@@ -154,7 +154,7 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
         // Espace
         "space.restore" => {
             let last = {
-                let db = lock_db(&state)?;
+                let db = state.app_db()?;
                 app_db::get_setting(&db, LAST_SPACE)?
             };
             match last.as_ref().and_then(Value::as_str).map(PathBuf::from) {
@@ -194,7 +194,7 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
             if let Ok(mut watcher) = state.watcher.lock() {
                 *watcher = None;
             }
-            let db = lock_db(&state)?;
+            let db = state.app_db()?;
             app_db::set_setting(&db, LAST_SPACE, &Value::Null)?;
             Ok(Value::Null)
         }
@@ -378,7 +378,7 @@ fn grant_chosen_accounts(state: &AppState, space: &Space, args: &Value) -> AppRe
     }
     let key = space.root.to_string_lossy().to_string();
     let chosen_empty = chosen.is_empty();
-    let db = lock_db(state)?;
+    let db = state.app_db()?;
     for (module, need, client) in chosen {
         // Un besoin d’une dépendance (`dép/besoin`) est servi par les fonctions de ce module-là.
         let owner = need.split_once('/').map(|(owner, _)| owner.to_string()).unwrap_or(module);
@@ -446,12 +446,6 @@ pub fn menu_command(space: &Space, command: &str, args: &Value) -> AppResult<(St
     }
 }
 
-#[track_caller]
-
-fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
-    state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
-}
-
 pub fn home_dir() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
 }
@@ -509,7 +503,7 @@ fn open_space(state: &Arc<AppState>, path: &std::path::Path, name: Option<&str>)
         state.emit("space:switched", json!({ "path": root.to_string_lossy() }));
     }
     {
-        let db = lock_db(state)?;
+        let db = state.app_db()?;
         app_db::set_setting(&db, LAST_SPACE, &Value::String(root.to_string_lossy().to_string()))?;
     }
 

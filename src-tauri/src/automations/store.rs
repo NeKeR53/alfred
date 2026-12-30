@@ -2,14 +2,10 @@
 
 use super::*;
 
-pub(super) fn space_key(space: &Space) -> String {
-    space.root.to_string_lossy().to_string()
-}
-
 #[track_caller]
 
 pub(super) fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     // Table créée au premier usage, dans la base d’Alfred : hors de portée d’une écriture dans l’espace.
     db.execute(
         "CREATE TABLE IF NOT EXISTS automations (
@@ -80,7 +76,7 @@ pub(super) fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Automation> 
 pub fn agent_automations(state: &AppState) -> AppResult<Vec<(String, String)>> {
     let space = state.space()?;
     let db = lock_db(state)?;
-    Ok(load_all(&db, &space_key(&space))?.into_iter().map(|automation| (automation.id, automation.name)).collect())
+    Ok(load_all(&db, &space.key())?.into_iter().map(|automation| (automation.id, automation.name)).collect())
 }
 
 pub(super) fn load_all(db: &Connection, space: &str) -> AppResult<Vec<Automation>> {

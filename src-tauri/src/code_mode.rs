@@ -448,7 +448,7 @@ fn write_note(function: &ResolvedFunction, scope: Option<&AgentScope>) -> &'stat
 }
 
 fn clipped(line: String) -> String {
-    if line.chars().count() > LINE_MAX { line.chars().take(LINE_MAX - 1).collect::<String>() + "…" } else { line }
+    crate::text::shorten(&line, LINE_MAX)
 }
 
 /// Première phrase d’une description, sans point final.
@@ -1200,7 +1200,7 @@ async fn call_alfred(state: &Arc<AppState>, args: &Value, words: Vec<String>) ->
         if let (Some(agent), Some(scope)) = (&run.owner, &run.passage) {
             crate::agent_roster::bind_delegate(state, &run.thread, agent)?;
             let passage = AgentScope { module: scope.module.clone(), ..AgentScope::default() };
-            let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+            let db = state.app_db()?;
             crate::app_db::set_agent_scope(&db, &run.thread, &passage)?;
         }
         let start = crate::agents::session::skill_gate(state, &run.thread).map(|gate| gate.cwd);
@@ -1317,7 +1317,7 @@ pub const APPROVAL_WAIT: Duration = Duration::from_secs(90);
 #[track_caller]
 
 fn grants_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     db.execute(
         "CREATE TABLE IF NOT EXISTS code_grants (conversation TEXT NOT NULL, reference TEXT NOT NULL, granted_at TEXT NOT NULL,
          PRIMARY KEY (conversation, reference))",

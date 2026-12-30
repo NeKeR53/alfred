@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use rusqlite::types::{Value as SqlValue, ValueRef};
+use rusqlite::types::Value as SqlValue;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -67,7 +67,7 @@ fn link_key(space: &Space, module: &str) -> String {
 }
 
 fn links(state: &AppState) -> AppResult<BTreeMap<String, Link>> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     // Des liens illisibles ne sont pas une absence de lien : le réglage suivant les écraserait.
     match app_db::get_setting(&db, SETTING)? {
         None | Some(Value::Null) => Ok(BTreeMap::new()),
@@ -77,7 +77,7 @@ fn links(state: &AppState) -> AppResult<BTreeMap<String, Link>> {
 }
 
 fn save_links(state: &AppState, links: &BTreeMap<String, Link>) -> AppResult<()> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     app_db::set_setting(&db, SETTING, &serde_json::to_value(links)?)
 }
 
@@ -107,23 +107,8 @@ fn clone_dir(state: &AppState, space: &Space, module: &str) -> PathBuf {
     state.data_dir.join("team-sync").join(digest)
 }
 
-fn quoted(name: &str) -> String {
-    format!("\"{}\"", name.replace('"', "\"\""))
-}
-
 fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-}
-
-/// Valeur SQL vers JSON, sans perte : un BLOB devient `{ "$blob": "<base64>" }`.
-fn to_json(value: ValueRef<'_>) -> Value {
-    match value {
-        ValueRef::Null => Value::Null,
-        ValueRef::Integer(number) => json!(number),
-        ValueRef::Real(number) => json!(number),
-        ValueRef::Text(text) => Value::String(String::from_utf8_lossy(text).to_string()),
-        ValueRef::Blob(bytes) => json!({ "$blob": base64::engine::general_purpose::STANDARD.encode(bytes) }),
-    }
 }
 
 fn to_sql(value: &Value) -> SqlValue {
@@ -216,14 +201,14 @@ fn ensure_state_table(db: &Connection) -> AppResult<()> {
 }
 
 fn local_rows(db: &Connection, table: &str, key: &str) -> AppResult<BTreeMap<String, Map<String, Value>>> {
-    let mut statement = db.prepare(&format!("SELECT * FROM {}", quoted(table)))?;
+    let mut statement = db.prepare(&format!("SELECT * FROM {}", crate::sql::quoted(table)))?;
     let names: Vec<String> = statement.column_names().iter().map(|name| name.to_string()).collect();
     let mut rows = statement.query([])?;
     let mut found = BTreeMap::new();
     while let Some(row) = rows.next()? {
         let mut object = Map::new();
         for (index, name) in names.iter().enumerate() {
-            object.insert(name.clone(), to_json(row.get_ref(index)?));
+            object.insert(name.clone(), crate::sql::to_json(row.get_ref(index)?));
         }
         let Some(id) = object.get(key).map(|value| match value {
             Value::String(text) => text.clone(),
@@ -271,17 +256,17 @@ fn base_rows(db: &Connection, module: &str, table: &str) -> AppResult<BTreeMap<S
 fn apply(db: &Connection, table: &str, key: &str, id: &str, row: Option<&Map<String, Value>>) -> AppResult<()> {
     match row {
         None => {
-            db.execute(&format!("DELETE FROM {} WHERE {} = ?1", quoted(table), quoted(key)), [id])?;
+            db.execute(&format!("DELETE FROM {} WHERE {} = ?1", crate::sql::quoted(table), crate::sql::quoted(key)), [id])?;
         }
         Some(row) => {
             let mut statement = db.prepare("SELECT name FROM pragma_table_info(?1)")?;
             let known: BTreeSet<String> = statement.query_map([table], |row| row.get(0))?.filter_map(Result::ok).collect();
             let columns: Vec<&String> = row.keys().filter(|name| known.contains(*name)).collect();
             let values: Vec<SqlValue> = columns.iter().map(|name| to_sql(&row[*name])).collect();
-            let names = columns.iter().map(|name| quoted(name)).collect::<Vec<_>>().join(", ");
+            let names = columns.iter().map(|name| crate::sql::quoted(name)).collect::<Vec<_>>().join(", ");
             let marks = (1..=columns.len()).map(|index| format!("?{index}")).collect::<Vec<_>>().join(", ");
             db.execute(
-                &format!("INSERT OR REPLACE INTO {} ({names}) VALUES ({marks})", quoted(table)),
+                &format!("INSERT OR REPLACE INTO {} ({names}) VALUES ({marks})", crate::sql::quoted(table)),
                 rusqlite::params_from_iter(values.iter()),
             )?;
         }

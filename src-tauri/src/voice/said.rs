@@ -6,7 +6,7 @@
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
-use crate::error::{AppError, AppResult};
+use crate::error::{AppResult};
 use crate::state::AppState;
 
 /// Phrases gardées au plus : les plus anciennes partent.
@@ -24,13 +24,9 @@ pub fn migrate(db: &Connection) -> AppResult<()> {
     Ok(())
 }
 
-fn db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
-    state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
-}
-
 /// Garde une phrase qui se fait entendre. `conversation` : celle qui répond, vide si aucune.
 pub fn record(state: &AppState, conversation: &str, agent: &str, phrase: &str) -> AppResult<()> {
-    let db = db(state)?;
+    let db = state.app_db()?;
     db.execute(
         "INSERT INTO voice_said (at, conversation, agent, phrase) VALUES (?1, ?2, ?3, ?4)",
         params![chrono::Utc::now().timestamp_millis(), conversation, agent, phrase],
@@ -41,7 +37,7 @@ pub fn record(state: &AppState, conversation: &str, agent: &str, phrase: &str) -
 
 /// Les dernières phrases dites d’une conversation, de la plus ancienne à la plus récente.
 pub fn list(state: &AppState, conversation: &str) -> AppResult<Vec<Value>> {
-    let db = db(state)?;
+    let db = state.app_db()?;
     let mut statement = db.prepare(
         "SELECT at, agent, phrase FROM (
            SELECT id, at, agent, phrase FROM voice_said WHERE conversation = ?1 ORDER BY id DESC LIMIT ?2) ORDER BY id",
@@ -65,7 +61,7 @@ mod tests {
         for n in 0..KEPT + 20 {
             record(&state, if n % 2 == 0 { "pair" } else { "" }, "alfred", &format!("Phrase {n}.")).unwrap();
         }
-        let count: i64 = db(&state).unwrap().query_row("SELECT count(*) FROM voice_said", [], |row| row.get(0)).unwrap();
+        let count: i64 = state.app_db().unwrap().query_row("SELECT count(*) FROM voice_said", [], |row| row.get(0)).unwrap();
         assert_eq!(count, KEPT, "les plus anciennes partent");
         let read = list(&state, "pair").unwrap();
         assert_eq!(read.len(), READ as usize);
