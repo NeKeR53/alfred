@@ -37,7 +37,7 @@ pub(crate) fn read_wanted(state: &AppState, capability: Capability) -> Option<St
 }
 
 pub(crate) fn write_wanted(state: &AppState, capability: Capability, model: Option<&str>) -> AppResult<()> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     crate::app_db::set_setting(&db, &wanted_setting(capability), &model.map_or(Value::Null, |model| json!(model)))
 }
 

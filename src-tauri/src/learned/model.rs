@@ -411,7 +411,7 @@ const TOLD_SETTING: &str = "learned.downloadTold";
 
 /// Note l’issue du téléchargement ; vrai à la première panne depuis la dernière réussite.
 fn first_failure(state: &AppState, failed: bool) -> AppResult<bool> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     if !failed {
         db.execute("DELETE FROM settings WHERE key = ?1", [TOLD_SETTING])?;
         return Ok(false);

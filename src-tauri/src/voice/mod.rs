@@ -80,9 +80,7 @@ fn voice() -> &'static Voice {
 
 fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
     state
-        .app_db
-        .lock()
-        .map_err(|_| AppError::new("La base d’Alfred est indisponible."))
+        .app_db()
 }
 
 /// Les messages de `VoiceError` tels que `voice_error` les rend (majuscule, point final) : relevés dans `fr.json`

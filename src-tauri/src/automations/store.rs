@@ -5,7 +5,7 @@ use super::*;
 #[track_caller]
 
 pub(super) fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     // Table créée au premier usage, dans la base d’Alfred : hors de portée d’une écriture dans l’espace.
     db.execute(
         "CREATE TABLE IF NOT EXISTS automations (

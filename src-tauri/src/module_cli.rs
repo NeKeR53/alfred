@@ -169,7 +169,7 @@ fn path_key(space: &Space, module: &str, name: &str) -> String {
 #[track_caller]
 
 fn db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
-    state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
+    state.app_db()
 }
 
 /// Chemin choisi par l’utilisateur pour cet outil (Réglages du module), s’il y en a un.

@@ -177,7 +177,7 @@ fn to_local(iso: &str) -> Option<NaiveDateTime> {
 #[track_caller]
 
 fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     db.execute(
         "CREATE TABLE IF NOT EXISTS schedule_state (space TEXT, schedule TEXT, enabled INTEGER NOT NULL DEFAULT 1, last_run_at TEXT, last_status TEXT, last_error TEXT, PRIMARY KEY (space, schedule))",
         [],

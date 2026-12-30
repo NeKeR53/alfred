@@ -240,7 +240,7 @@ struct Marketplace {
 }
 
 fn load(state: &AppState) -> AppResult<Vec<Marketplace>> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     // Une liste illisible n’est pas une liste vide : l’ajout suivant l’écraserait.
     match app_db::get_setting(&db, SETTING)? {
         None | Some(Value::Null) => Ok(Vec::new()),
@@ -255,7 +255,7 @@ pub(crate) fn addresses(state: &AppState) -> AppResult<Vec<(String, String)>> {
 }
 
 fn save(state: &AppState, marketplaces: &[Marketplace]) -> AppResult<()> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     app_db::set_setting(&db, SETTING, &serde_json::to_value(marketplaces)?)
 }
 

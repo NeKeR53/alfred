@@ -168,7 +168,7 @@ fn run(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     }
     write(&space, &agent, &next)?;
     {
-        let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+        let db = state.app_db()?;
         db.execute_batch(TABLE)?;
         let key = space.root.to_string_lossy().to_string();
         if undo {
@@ -216,7 +216,7 @@ fn write(space: &Space, agent: &str, text: &str) -> AppResult<()> {
 
 /// Les règles d’avant, si elles n’ont pas changé depuis le dernier changement.
 fn previous(state: &AppState, space: &Space, agent: &str, now: &str) -> AppResult<String> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     db.execute_batch(TABLE)?;
     let kept: Option<(String, String)> = db
         .query_row(

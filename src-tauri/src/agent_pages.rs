@@ -143,7 +143,7 @@ pub fn problems(module: &ModuleManifest, page: &PageDecl, exists: &dyn Fn(&str, 
 #[track_caller]
 
 fn specs_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
-    state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
+    state.app_db()
 }
 
 /// Agent qu’une page a défini pour une conversation (`agents.create` du SDK) : figé à la création, hors de portée de
@@ -509,7 +509,7 @@ pub fn check_new(decl: &Value) -> AppResult<AgentPageDecl> {
 /// Les conversations d’une page renommée ou déplacée (fusion, scission de modules) la suivent.
 pub fn carry_conversations(state: &AppState, space: &Space, rename: &dyn Fn(&str) -> Option<String>) -> AppResult<()> {
     let key = space.root.to_string_lossy().to_string();
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     let references: Vec<String> = {
         let mut statement = db.prepare(
             "SELECT DISTINCT json_extract(data, '$.origin.reference') FROM conversations

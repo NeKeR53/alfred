@@ -79,12 +79,12 @@ fn key(space: &Path, module: &str) -> String {
 }
 
 fn load_all(state: &AppState) -> AppResult<BTreeMap<String, Vec<Folder>>> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     Ok(app_db::get_typed(&db, SETTING)?.unwrap_or_default())
 }
 
 fn save_all(state: &AppState, all: &BTreeMap<String, Vec<Folder>>) -> AppResult<()> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     app_db::set_setting(&db, SETTING, &serde_json::to_value(all)?)
 }
 

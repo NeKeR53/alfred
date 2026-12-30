@@ -1257,7 +1257,7 @@ pub fn attach(state: &AppState, id: &str, conversation: &str) -> AppResult<()> {
         crate::agent_roster::bind_delegate(state, conversation, agent)?;
     }
     db.execute("UPDATE _alfred_agent_tasks SET conversation = ?2, in_thread = 0 WHERE id = ?1", params![id, conversation])?;
-    let app = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let app = state.app_db()?;
     // Tâche portée par un module : le délégué n’atteint que lui (le périmètre de la coordinatrice, s’il est déjà tenu
     // à ce module) ; sa session s’ouvre sur le modèle du module, vérifié par `agents.start`.
     let scope = match (module, app_db::agent_scope(&app, &coordinator)?) {

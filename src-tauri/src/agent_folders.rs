@@ -59,7 +59,7 @@ pub struct GrantedFolder {
 #[track_caller]
 
 fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS agent_folders (
            space TEXT NOT NULL, agent TEXT NOT NULL, path TEXT NOT NULL, label TEXT NOT NULL, writable INTEGER NOT NULL,

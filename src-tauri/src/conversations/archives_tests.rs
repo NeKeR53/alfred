@@ -23,15 +23,15 @@ fn thread(id: &str, count: usize, step: i64, now: i64) -> Value {
 
 fn keep(state: &AppState, conversation: &Value) {
     let space = state.space().unwrap().key();
-    save(&db(state).unwrap(), conversation["id"].as_str().unwrap(), &space, &conversation.to_string(), &header_of(conversation)).unwrap();
+    save(&state.app_db().unwrap(), conversation["id"].as_str().unwrap(), &space, &conversation.to_string(), &header_of(conversation)).unwrap();
 }
 
 fn kept(state: &AppState, id: &str) -> Value {
-    serde_json::from_str(&read(&db(state).unwrap(), id).unwrap().unwrap()).unwrap()
+    serde_json::from_str(&read(&state.app_db().unwrap(), id).unwrap().unwrap()).unwrap()
 }
 
 fn archives(state: &AppState, thread: &str) -> Vec<Value> {
-    let db = db(state).unwrap();
+    let db = state.app_db().unwrap();
     let mut statement = db.prepare("SELECT data FROM conversations WHERE json_extract(header, '$.archive.of') = ?1 ORDER BY id").unwrap();
     let rows = statement.query_map([thread], |row| row.get::<_, String>(0)).unwrap();
     rows.map(|text| serde_json::from_str(&text.unwrap()).unwrap()).collect()
@@ -188,12 +188,12 @@ async fn a_stop_in_the_middle_loses_nothing_and_doubles_nothing() {
     let before = thread("fil", 700, 1, now);
     keep(&state, &before);
     // L’écriture du fil échoue après celle des archives.
-    db(&state).unwrap().execute_batch(
+    state.app_db().unwrap().execute_batch(
         "CREATE TRIGGER coupure BEFORE UPDATE OF data ON conversations WHEN NEW.id = 'fil' BEGIN SELECT RAISE(ABORT, 'coupure'); END;",
     ).unwrap();
     assert_eq!(tidied(&state, &[]).await["moved"], json!([]));
     assert_eq!((kept(&state, "fil"), archives(&state, "fil").len()), (before.clone(), 0), "tout avant, ou tout après");
-    db(&state).unwrap().execute_batch("DROP TRIGGER coupure").unwrap();
+    state.app_db().unwrap().execute_batch("DROP TRIGGER coupure").unwrap();
     tidied(&state, &[]).await;
     keep(&state, &before);
     tidied(&state, &[]).await;

@@ -246,7 +246,7 @@ fn activity(state: &AppState, space: &Space, agent: &str, now: i64) -> AppResult
     let since_text = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(since)
         .map(|date| date.format("%Y-%m-%dT%H:%M:%SZ").to_string())
         .unwrap_or_default();
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     // Le moteur JSON de SQLite lit les tours sans charger chaque conversation en mémoire ici.
     let mut statement = db.prepare(
         "SELECT json_extract(t.value, '$.startedAt'), json_extract(t.value, '$.endedAt'), json_extract(t.value, '$.status'),

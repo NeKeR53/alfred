@@ -17,7 +17,7 @@ use crate::state::AppState;
 #[track_caller]
 
 fn db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
-    state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
+    state.app_db()
 }
 
 fn split(reference: &str) -> AppResult<(&str, &str)> {

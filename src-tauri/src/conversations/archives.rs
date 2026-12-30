@@ -13,7 +13,7 @@ use chrono::{DateTime, Local};
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
-use super::{db, header_of, save};
+use super::{header_of, save};
 use crate::error::{opt_arg, AppResult};
 use crate::state::AppState;
 
@@ -149,7 +149,7 @@ fn read(db: &rusqlite::Connection, id: &str) -> AppResult<Option<String>> {
 
 /// Range un fil. Rend les échanges partis et les en-têtes des archives ; `None` : rien à ranger, ou le fil vient de changer.
 fn tidy_one(state: &AppState, space: &str, id: &str, now: i64) -> AppResult<Option<Value>> {
-    let before = read(&*db(state)?, id)?;
+    let before = read(&*state.app_db()?, id)?;
     let Some(before) = before else { return Ok(None) };
     let mut thread: Value = serde_json::from_str(&before)?;
     let count = cut(&thread, now);
@@ -159,14 +159,14 @@ fn tidy_one(state: &AppState, space: &str, id: &str, now: i64) -> AppResult<Opti
     let Some(turns) = thread["turns"].as_array_mut() else { return Ok(None) };
     let moved: Vec<Value> = turns.drain(..count).collect();
     thread["archivedUntil"] = json!(moved.iter().map(end).max().unwrap_or_default());
-    let archives = file(&thread, &moved, &|archive| Ok(read(&*db(state)?, archive)?.map(|text| serde_json::from_str(&text)).transpose()?))?;
+    let archives = file(&thread, &moved, &|archive| Ok(read(&*state.app_db()?, archive)?.map(|text| serde_json::from_str(&text)).transpose()?))?;
     let texts: Vec<(String, String, String, String)> = archives
         .iter()
         .map(|archive| (archive["id"].as_str().unwrap_or_default().to_string(), archive.to_string(), header_of(archive), dated(archive)))
         .collect();
     let (text, header) = (thread.to_string(), header_of(&thread));
 
-    let mut db = db(state)?;
+    let mut db = state.app_db()?;
     let write = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     // Un message est arrivé pendant le découpage : le fil attend le passage suivant.
     if read(&write, id)?.as_deref() != Some(before.as_str()) {
@@ -206,7 +206,7 @@ fn full_threads(db: &rusqlite::Connection, space: &str, now: i64) -> AppResult<V
 pub(super) fn tidy(state: &AppState, args: &Value) -> AppResult<Value> {
     let busy: Vec<String> = opt_arg(args, "busy")?.unwrap_or_default();
     let (space, now) = (state.space()?.key(), chrono::Utc::now().timestamp_millis());
-    let threads = full_threads(&*db(state)?, &space, now)?;
+    let threads = full_threads(&*state.app_db()?, &space, now)?;
     let mut moved = Vec::new();
     for id in threads.iter().filter(|id| !busy.contains(id)) {
         match tidy_one(state, &space, id, now) {
@@ -248,7 +248,7 @@ fn said(turn: &Value) -> String {
 /// ne revient pas : seuls les échanges arrivés depuis y entrent.
 fn note_all(state: &AppState, space: &str) -> AppResult<()> {
     let pending: Vec<(String, String)> = {
-        let db = db(state)?;
+        let db = state.app_db()?;
         let mut statement = db.prepare(
             "SELECT id, header FROM conversations WHERE space = ?1 AND json_extract(header, '$.archive.of') IS NOT NULL
              AND COALESCE(json_extract(header, '$.archive.noted'), 0) < json_extract(header, '$.archive.turns')",
@@ -271,7 +271,7 @@ fn note_all(state: &AppState, space: &str) -> AppResult<()> {
         if has_secret_module && crate::ai_secret::harness_secret(state, header["provider"].as_str().unwrap_or_default(), header["model"].as_str()) {
             continue;
         }
-        let Some(text) = read(&*db(state)?, &id)? else { continue };
+        let Some(text) = read(&*state.app_db()?, &id)? else { continue };
         let archive: Value = serde_json::from_str(&text)?;
         let name = crate::agent_roster::find(state, &agent)?.map_or(agent, |found| found.definition.name);
         let turns = archive["turns"].as_array().cloned().unwrap_or_default();
@@ -280,7 +280,7 @@ fn note_all(state: &AppState, space: &str) -> AppResult<()> {
         let month = archive["archive"]["month"].as_str().unwrap_or_default();
         let known = crate::memory::has_file(state, &place)?;
         crate::memory::keep_exchanges(state, &source, &place, &format!("{name} · {month}"), month, &body(if known { 0 } else { noted }))?;
-        db(state)?.execute(
+        state.app_db()?.execute(
             "UPDATE conversations SET data = json_set(data, '$.archive.noted', ?2), header = json_set(header, '$.archive.noted', ?2) WHERE id = ?1",
             params![id, turns.len() as i64],
         )?;

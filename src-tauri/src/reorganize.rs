@@ -326,9 +326,7 @@ fn carry_grants(
 ) -> AppResult<()> {
     let key = space.root.to_string_lossy().to_string();
     let db = state
-        .app_db
-        .lock()
-        .map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+        .app_db()?;
     let rows: Vec<(String, String, String)> = {
         let mut statement =
             db.prepare("SELECT subject, resource, granted_at FROM grants WHERE space = ?1")?;

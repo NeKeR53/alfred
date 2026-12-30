@@ -61,7 +61,7 @@ fn questions() -> &'static Questions {
 }
 
 fn is_granted(state: &AppState, space: &str, key: &str, resource: &str) -> AppResult<bool> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     app_db::is_granted(&db, space, key, resource)
 }
 
@@ -105,7 +105,7 @@ pub async fn ensure(state: &Arc<AppState>, subject: &Subject, resource: &str, la
     let granted = matches!(&answer, Ok(value) if value.get("granted").and_then(Value::as_bool) == Some(true));
     if granted {
         {
-            let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+            let db = state.app_db()?;
             app_db::grant(&db, &space, &key, resource)?;
         }
         state.emit(GRANTS_CHANGED, Value::Null);
@@ -127,7 +127,7 @@ pub const GRANTS_CHANGED: &str = "grants:changed";
 pub fn forget_page(state: &AppState, reference: &str) -> AppResult<()> {
     let space = state.space()?.root.to_string_lossy().to_string();
     {
-        let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+        let db = state.app_db()?;
         app_db::revoke_subject(&db, &space, &format!("page:{reference}"))?;
     }
     state.emit(GRANTS_CHANGED, Value::Null);
@@ -139,7 +139,7 @@ pub fn forget_module(state: &AppState, module: &str) -> AppResult<()> {
     crate::folders::forget_module(state, module)?;
     let space = state.space()?.root.to_string_lossy().to_string();
     {
-        let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+        let db = state.app_db()?;
         app_db::revoke_module(&db, &space, module)?;
     }
     state.emit(GRANTS_CHANGED, Value::Null);
@@ -150,7 +150,7 @@ pub fn forget_module(state: &AppState, module: &str) -> AppResult<()> {
 pub fn forget_function(state: &AppState, reference: &str) -> AppResult<()> {
     let space = state.space()?.root.to_string_lossy().to_string();
     {
-        let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+        let db = state.app_db()?;
         app_db::revoke_resource(&db, &space, &format!("function:{reference}"))?;
     }
     state.emit(GRANTS_CHANGED, Value::Null);

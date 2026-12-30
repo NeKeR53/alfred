@@ -508,7 +508,7 @@ fn field_label(name: &str) -> &str {
 #[track_caller]
 
 fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     // La table est créée au premier usage : le coffre n’impose aucune migration au reste de la base.
     db.execute(
         "CREATE TABLE IF NOT EXISTS vault_entries (id TEXT PRIMARY KEY, label TEXT NOT NULL, kind TEXT NOT NULL, meta TEXT NOT NULL, updated_at TEXT NOT NULL)",

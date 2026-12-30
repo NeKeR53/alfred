@@ -179,20 +179,20 @@ fn stored(db: &rusqlite::Connection) -> AppResult<Settings> {
 }
 
 pub fn load(state: &AppState) -> AppResult<Settings> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     stored(&db)
 }
 
 #[cfg(test)]
 pub fn save(state: &AppState, settings: &Settings) -> AppResult<()> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     crate::app_db::set_setting(&db, SETTING, &serde_json::to_value(settings)?)
 }
 
 /// Change les réglages rangés, sans qu’un autre changement se glisse entre la lecture et l’écriture. Rend les réglages
 /// d’avant et d’après.
 pub fn change(state: &AppState, work: impl FnOnce(&mut Settings) -> AppResult<()>) -> AppResult<(Settings, Settings)> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     let before = stored(&db)?;
     let mut after = before.clone();
     work(&mut after)?;
@@ -204,7 +204,7 @@ pub fn change(state: &AppState, work: impl FnOnce(&mut Settings) -> AppResult<()
 /// réglages d’avant ont été repris.
 pub fn upgrade(state: &AppState) -> AppResult<bool> {
     let stored = {
-        let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+        let db = state.app_db()?;
         crate::app_db::get_setting(&db, SETTING)?
     };
     let old = stored.and_then(|value| serde_json::from_value::<Settings>(value).ok()).is_some_and(|settings| settings.revision < REVISION);

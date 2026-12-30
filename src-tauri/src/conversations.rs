@@ -20,12 +20,6 @@ mod archives;
 const MAX_CONVERSATION_BYTES: usize = 64 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
 
-#[track_caller]
-
-fn db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
-    state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
-}
-
 /// En-tête d’une conversation : elle sans ses tours, ce que la liste montre.
 fn header_of(conversation: &Value) -> String {
     match conversation.as_object() {
@@ -69,7 +63,7 @@ fn list(db: &rusqlite::Connection, space: &str) -> AppResult<Vec<Value>> {
 /// tout « Écrire dans son dossier » est un choix de l’utilisateur.
 fn lift_imposed_limits(state: &AppState, space: &str) -> AppResult<()> {
     let marker = format!("agents.modeOfAlfred:{space}");
-    if app_db::get_setting(&*db(state)?, &marker)?.is_some() {
+    if app_db::get_setting(&*state.app_db()?, &marker)?.is_some() {
         return Ok(());
     }
     // Fiches illisibles : rien n’est marqué, l’essai suivant reprend.
@@ -80,7 +74,7 @@ fn lift_imposed_limits(state: &AppState, space: &str) -> AppResult<()> {
         .collect();
     let delegates = crate::agents::delegation::delegate_conversations(state)?;
     let mode = crate::agent_roster::default_autonomy(state);
-    let mut db = db(state)?;
+    let mut db = state.app_db()?;
     let write = db.transaction()?;
     write.execute(
         "UPDATE conversations
@@ -312,11 +306,11 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             if let Err(error) = lift_imposed_limits(state, &space) {
                 log::warn!("mode des conversations d’agents non repris : {}", error.message);
             }
-            Ok(Value::Array(list(&*db(state)?, &space)?))
+            Ok(Value::Array(list(&*state.app_db()?, &space)?))
         }),
         "conversations.get" => crate::blocking::run(|| {
             let id: String = arg(args, "id")?;
-            let text: Option<String> = db(state)?
+            let text: Option<String> = state.app_db()?
                 .query_row("SELECT data FROM conversations WHERE id = ?1", params![id], |row| row.get(0))
                 .optional()?;
             // Absente : `null`. Illisible : une erreur, sinon la coquille la croirait vide et l’écraserait.
@@ -344,7 +338,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             let space = state.space()?.key();
             // Calculé avant de prendre la base : les autres commandes ne l’attendent pas.
             let header = header_of(&conversation);
-            save(&*db(state)?, &id, &space, &text, &header)?;
+            save(&*state.app_db()?, &id, &space, &text, &header)?;
             // Archivée, elle n’attend plus rien : ses questions partent (AP-158).
             if conversation["archived"] == json!(true) {
                 crate::pill::closing::drop_questions(state, |question| question.conversation == id);
@@ -354,7 +348,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "conversations.tidy" => crate::blocking::run(|| archives::tidy(state, args)),
         "conversations.delete" => crate::blocking::run(|| {
             let id: String = arg(args, "id")?;
-            let header: Option<String> = db(state)?
+            let header: Option<String> = state.app_db()?
                 .query_row("SELECT COALESCE(header, json_remove(data, '$.turns')) FROM conversations WHERE id = ?1", params![id], |row| row.get(0))
                 .optional()?;
             // D’abord la mémoire : si elle refuse, la suppression se refait en entier.
@@ -362,7 +356,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 archives::forget(state, &serde_json::from_str(&header)?)?;
             }
             {
-                let db = db(state)?;
+                let db = state.app_db()?;
                 db.execute("DELETE FROM conversations WHERE id = ?1", params![id])?;
                 crate::mockup_gate::forget(&db, &id)?;
             }

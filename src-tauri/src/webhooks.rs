@@ -40,7 +40,7 @@ const HIDDEN_HEADERS: [&str; 5] =
 #[track_caller]
 
 fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     // Table créée au premier usage : les webhooks n’imposent aucune migration au reste de la base.
     db.execute(
         "CREATE TABLE IF NOT EXISTS webhook_secrets (space TEXT, hook TEXT, secret TEXT, created_at TEXT, last_received_at TEXT, PRIMARY KEY (space, hook))",

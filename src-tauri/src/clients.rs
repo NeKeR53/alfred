@@ -1116,7 +1116,7 @@ pub fn fingerprint(client: &Client) -> Value {
 #[track_caller]
 
 fn trust_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     // Table créée au premier usage, dans la base d’Alfred : hors de portée d’une écriture dans l’espace.
     db.execute(
         "CREATE TABLE IF NOT EXISTS client_trust (space TEXT NOT NULL, client TEXT NOT NULL, fingerprint TEXT NOT NULL, validated_at TEXT NOT NULL, PRIMARY KEY (space, client))",
@@ -1151,7 +1151,7 @@ fn record_trust(state: &AppState, space: &Space, client: &Client) -> AppResult<(
 /// testée : modifier l’adresse, l’authentification ou l’entrée du coffre de l’instance l’efface d’office.
 #[track_caller]
 fn tests_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     db.execute(
         "CREATE TABLE IF NOT EXISTS client_tests (space TEXT NOT NULL, client TEXT NOT NULL, fingerprint TEXT NOT NULL, ok INTEGER NOT NULL, message TEXT NOT NULL, tested_at TEXT NOT NULL, reason TEXT, PRIMARY KEY (space, client))",
         [],

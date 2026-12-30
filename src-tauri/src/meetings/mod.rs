@@ -88,7 +88,7 @@ impl Default for Settings {
 #[track_caller]
 
 fn db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
-    state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
+    state.app_db()
 }
 
 /// Les réglages des réunions. Un ancien modèle propre aux réunions est repris une fois comme modèle de transcription

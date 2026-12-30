@@ -94,7 +94,7 @@ fn list(state: &AppState) -> AppResult<Zones> {
         return Ok(Zones::new());
     }
     let key = key(state)?;
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     Ok(crate::app_db::get_typed(&db, &key)?.unwrap_or_default())
 }
 
@@ -102,7 +102,7 @@ fn list(state: &AppState) -> AppResult<Zones> {
 fn modify<T>(state: &AppState, change: impl FnOnce(&mut Zones) -> AppResult<T>) -> AppResult<T> {
     let key = key(state)?;
     let (result, zones) = {
-        let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+        let db = state.app_db()?;
         let mut zones: Zones = crate::app_db::get_typed(&db, &key)?.unwrap_or_default();
         let result = change(&mut zones)?;
         crate::app_db::set_setting(&db, &key, &if zones.is_empty() { Value::Null } else { json!(zones) })?;

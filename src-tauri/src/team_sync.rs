@@ -67,7 +67,7 @@ fn link_key(space: &Space, module: &str) -> String {
 }
 
 fn links(state: &AppState) -> AppResult<BTreeMap<String, Link>> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     // Des liens illisibles ne sont pas une absence de lien : le réglage suivant les écraserait.
     match app_db::get_setting(&db, SETTING)? {
         None | Some(Value::Null) => Ok(BTreeMap::new()),
@@ -77,7 +77,7 @@ fn links(state: &AppState) -> AppResult<BTreeMap<String, Link>> {
 }
 
 fn save_links(state: &AppState, links: &BTreeMap<String, Link>) -> AppResult<()> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     app_db::set_setting(&db, SETTING, &serde_json::to_value(links)?)
 }
 

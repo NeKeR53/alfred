@@ -221,7 +221,7 @@ fn bind(state: &AppState, args: &Value) -> AppResult<Value> {
     }
     let instructions = instructions(&space, &module)?;
     let agent = crate::module_agent::resolve(state, &module, args)?;
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    let db = state.app_db()?;
     // Une conversation lancée par une page, une automatisation ou une coordinatrice garde le périmètre qu’elle a.
     match app_db::agent_scope(&db, &conversation)? {
         Some(existing) if existing.module != module => {

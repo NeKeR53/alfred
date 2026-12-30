@@ -77,19 +77,13 @@ impl SecretModels {
     }
 }
 
-#[track_caller]
-
-fn db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
-    state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
-}
-
 pub fn models(state: &AppState) -> AppResult<SecretModels> {
-    Ok(crate::app_db::get_typed(&*db(state)?, MODELS_SETTING)?.unwrap_or_default())
+    Ok(crate::app_db::get_typed(&*state.app_db()?, MODELS_SETTING)?.unwrap_or_default())
 }
 
 fn write_models(state: &AppState, models: &SecretModels) -> AppResult<()> {
     let value = if models.remote.is_empty() && models.harness.is_empty() { Value::Null } else { serde_json::to_value(models)? };
-    crate::app_db::set_setting(&*db(state)?, MODELS_SETTING, &value)
+    crate::app_db::set_setting(&*state.app_db()?, MODELS_SETTING, &value)
 }
 
 fn module_setting(module: &str) -> String {
@@ -112,7 +106,7 @@ pub fn module_secret(state: &AppState, module: &str) -> bool {
 }
 
 fn user_secret(state: &AppState, module: &str) -> bool {
-    db(state).ok().and_then(|db| crate::app_db::get_setting(&db, &module_setting(module)).ok().flatten()) == Some(Value::Bool(true))
+    state.app_db().ok().and_then(|db| crate::app_db::get_setting(&db, &module_setting(module)).ok().flatten()) == Some(Value::Bool(true))
 }
 
 /// Modules secrets de l’espace.
@@ -328,7 +322,7 @@ fn set_module(state: &AppState, args: &Value) -> AppResult<Value> {
     if !secret && declared_secret(&manifest) {
         return Err(refused(&module, "il le déclare lui-même, ce réglage ne peut pas être retiré."));
     }
-    crate::app_db::set_setting(&*db(state)?, &module_setting(&module), &if secret { Value::Bool(true) } else { Value::Null })?;
+    crate::app_db::set_setting(&*state.app_db()?, &module_setting(&module), &if secret { Value::Bool(true) } else { Value::Null })?;
     crate::ai_providers::secrets_changed(state);
     state.emit("ai:secret", json!({ "module": module }));
     listing(state)
