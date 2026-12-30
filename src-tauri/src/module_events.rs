@@ -14,6 +14,7 @@ use std::time::Duration;
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
+use crate::agents::api::Delegations;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
 use crate::quiet::Quiet;
@@ -60,7 +61,7 @@ pub fn subscribers(space: &Space, event: &str) -> Vec<String> {
 }
 
 /// Publie un événement déclaré par le module : une livraison par abonné, dans l’ordre de publication.
-pub fn publish(space: &Space, module: &str, id: &str, payload: &Value) -> AppResult<Value> {
+pub fn publish(delegations: &dyn Delegations, space: &Space, module: &str, id: &str, payload: &Value) -> AppResult<Value> {
     let manifest = space.module(module)?;
     if !manifest.events.publishes.iter().any(|event| event.id == id) {
         return Err(AppError::new(format!(
@@ -87,7 +88,7 @@ pub fn publish(space: &Space, module: &str, id: &str, payload: &Value) -> AppRes
         [KEEP],
     )?;
     // Les conversations d’agent qui attendent cet événement sont relancées (suivis, `ai.watch`).
-    crate::agents::watches::published(space, &event, payload);
+    delegations.event_published(space, &event, payload);
     Ok(json!({ "event": event, "subscribers": targets.len() }))
 }
 
@@ -368,7 +369,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 }
             }
             let payload = args.get("payload").unwrap_or(&Value::Null);
-            let result = publish(&space, &subject.module, &id, payload)?;
+            let delegations = state.port::<dyn Delegations>();
+            let result = publish(delegations.as_ref(), &space, &subject.module, &id, payload)?;
             kick();
             // La mémoire garde l’événement si elle est active pour ce module (sans jamais faire échouer la publication),
             // sauf des données d’exemple.
@@ -430,11 +432,12 @@ mod tests {
         echecs.events.subscribes.push(SubscriptionDecl { event: "support/ticket-cree".into(), function: "casser".into() });
         module(&space, echecs, &[("casser", "echo 'refus' >&2; exit 2")]);
         state.set_space(Some(space.clone()));
+        let delegations = state.port::<dyn Delegations>();
 
-        assert!(publish(&space, "support", "inconnu", &json!({})).is_err());
-        assert!(publish(&space, "taches", "ticket-cree", &json!({})).is_err(), "seul le module qui le déclare publie");
-        assert_eq!(publish(&space, "support", "ticket-cree", &json!({ "id": 1 })).unwrap()["subscribers"], 2);
-        publish(&space, "support", "ticket-cree", &json!({ "id": 2 })).unwrap();
+        assert!(publish(delegations.as_ref(), &space, "support", "inconnu", &json!({})).is_err());
+        assert!(publish(delegations.as_ref(), &space, "taches", "ticket-cree", &json!({})).is_err(), "seul le module qui le déclare publie");
+        assert_eq!(publish(delegations.as_ref(), &space, "support", "ticket-cree", &json!({ "id": 1 })).unwrap()["subscribers"], 2);
+        publish(delegations.as_ref(), &space, "support", "ticket-cree", &json!({ "id": 2 })).unwrap();
         start(state.clone());
         kick();
         for _ in 0..150 {
