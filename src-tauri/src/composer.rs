@@ -66,11 +66,11 @@ pub async fn handle(
             // (`agents::session`, `given_skills_only`) ; ni les commandes ni les skills du harnais.
             // Conversation d’Alfred sur un module (`module`, fixé par Ctrl+N) : de même, avant même sa première session.
             let conversation: Option<String> = crate::error::opt_arg(args, "conversation")?;
-            let module: Option<String> = crate::error::opt_arg::<String>(args, "module")?.filter(|module| crate::space::valid_id(module));
+            let module: Option<String> = crate::error::opt_arg::<String>(args, "module")?.filter(|module| crate::space::types::valid_id(module));
             // Le périmètre d’un passage d’automatisation n’est pas celui d’un module, comme dans `session::apply_scope`.
             let scoped = conversation
                 .as_deref()
-                .and_then(|conversation| crate::agent_tools::scope_of(state, conversation))
+                .and_then(|conversation| crate::conversation_scope::scope_of(state, conversation))
                 .filter(|scope| !crate::agents::unattended::is_run_scope(scope))
                 .map(|scope| scope.module)
                 .or(module);
@@ -121,8 +121,10 @@ pub async fn handle(
 /// Skills de l’agent d’une page du module : `skill`, puis ceux de `skills` (`skill_modules::agent_skills`).
 fn page_skills(state: &AppState, module: &str) -> Vec<Reference> {
     let Ok(space) = state.space() else { return Vec::new() };
-    let Ok(manifest) = space.module(module) else { return Vec::new() };
-    crate::skill_modules::agent_skills(&space.root, &manifest)
+    if space.module(module).is_err() {
+        return Vec::new();
+    }
+    state.port::<dyn crate::skills::api::ModuleSkills>().of_module(&space, module)
         .into_iter()
         .map(|(name, dir)| {
             let file = dir.join("SKILL.md");
@@ -131,7 +133,7 @@ fn page_skills(state: &AppState, module: &str) -> Vec<Reference> {
         .collect()
 }
 
-fn skill_reference(skill: crate::skills::Skill) -> Reference {
+fn skill_reference(skill: crate::skills::api::Skill) -> Reference {
     Reference { name: skill.name, path: skill.path, kind: ReferenceKind::Skill, description: skill.description }
 }
 

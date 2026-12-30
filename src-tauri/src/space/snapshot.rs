@@ -1,7 +1,7 @@
 //! Calculer la vue de l’espace : modules, menu, pages, fonctions et problèmes.
 
 use crate::agents::api::PageCheck;
-use crate::space::api::plugs::{CODE, ENGINES, PROGRAMS, RUNS, SERVICES};
+use crate::space::api::plugs::{CODE, ENGINES, MODULE_AGENTS, PROGRAMS, RUNS, SERVICES};
 use super::*;
 use crate::studio::api::Diagnostic;
 use crate::space::api::code_fingerprint;
@@ -387,7 +387,7 @@ impl Space {
                     problems.push(Problem { module: module.id.clone(), message });
                 }
             }
-            for message in PROGRAMS.get().agent_problems(&module.agent) {
+            for message in MODULE_AGENTS.get().agent_problems(&module.agent) {
                 problems.push(Problem { module: module.id.clone(), message });
             }
         }

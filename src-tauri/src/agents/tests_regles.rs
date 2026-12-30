@@ -87,7 +87,7 @@ async fn rules_kept_by_the_agent(provider: &str) {
     use super::Output;
     let dir = tempfile::tempdir().unwrap();
     let state = AppState::new(&dir.path().join("alfred")).unwrap();
-    let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
+    let space = crate::space::types::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
     let root = space.root.clone();
     std::fs::create_dir_all(root.join("skills/tickets")).unwrap();
     std::fs::write(root.join("skills/tickets/SKILL.md"), "---\nname: tickets\ndescription: Gère les tickets Jira.\n---\n`tickets get <clé>`, `tickets transition <clé> <état>`.\n").unwrap();

@@ -92,63 +92,8 @@ async fn authorize_agent(state: &Shared, args: &Value) -> AppResult<Value> {
         }
         None => None,
     };
-    let cwd = grant_agent(state, GrantRequest { subject, conversation, functions, folder, only: false }).await?;
+    let cwd = crate::agent_pages::grant_agent(state, crate::agent_pages::GrantRequest { subject, conversation, functions, folder, only: false }).await?;
     Ok(json!({ "cwd": cwd.to_string_lossy(), "autonomy": autonomy }))
-}
-
-/// Ce qu’un demandeur veut pour la conversation qu’il lance.
-pub(crate) struct GrantRequest {
-    pub subject: Subject,
-    pub conversation: String,
-    pub functions: Vec<OfferedFunction>,
-    /// Dossier accordé au module, et sous-dossier.
-    pub folder: Option<(String, Option<String>)>,
-    /// Page agent : seules ces fonctions (`AgentScope::only`).
-    pub only: bool,
-}
-
-/// Accords et périmètre d’une conversation lancée par une page ou une fonction ; rend le dossier de travail vérifié.
-pub(crate) async fn grant_agent(state: &Shared, request: GrantRequest) -> AppResult<std::path::PathBuf> {
-    let GrantRequest { subject, conversation, functions, folder, only } = request;
-    // Le dossier est vérifié avant toute demande : un dossier non accordé n’a pas à déranger l’utilisateur.
-    let cwd = match &folder {
-        Some((id, sub)) => crate::folders::resolve_dir(state, &subject.module, id, sub.as_deref())?,
-        None => state.space()?.root.join("modules").join(&subject.module),
-    };
-    if !cwd.is_dir() {
-        return Err(AppError::new("Le dossier de travail de l’agent est introuvable."));
-    }
-    permissions::ensure(
-        state,
-        &subject,
-        "agent",
-        "un agent (une conversation qu’elle lance et dont elle lit la réponse)",
-    )
-    .await?;
-    let mut scope = AgentScope { module: subject.module.clone(), only, ..AgentScope::default() };
-    for offered in functions {
-        let reference = offered.reference(&subject.module);
-        let input = offered.input().cloned().map(Value::Object);
-        let Some((module, name)) = reference.split_once('/') else {
-            return Err(AppError::new(format!("Fonction invalide : « {reference} ».")));
-        };
-        if !crate::space::valid_id(module) || !crate::space::valid_id(name) {
-            return Err(AppError::new(format!("Fonction invalide : « {reference} ».")));
-        }
-        if module != subject.module {
-            permissions::ensure(state, &subject, &format!("function:{reference}"), &format!("la fonction {reference}"))
-                .await?;
-        }
-        if let Some(input) = input {
-            scope.inputs.insert(reference.clone(), input);
-        }
-        if !scope.functions.contains(&reference) {
-            scope.functions.push(reference);
-        }
-    }
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    app_db::set_agent_scope(&db, &conversation, &scope)?;
-    Ok(crate::folders::plain(&cwd))
 }
 
 pub async fn handle(state: &Shared, command: &str, args: &Value) -> Option<AppResult<Value>> {

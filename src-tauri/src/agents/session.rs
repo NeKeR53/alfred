@@ -265,7 +265,7 @@ impl StartOptions {
             return;
         }
         // Annoncer un fait, ou montrer un contenu (AP-113) : dit au même endroit, donc aux trois harnais.
-        for rule in [crate::agent_outside::RULE, crate::pill::tell::WHICH] {
+        for rule in [crate::agent_outside::RULE, crate::pill::api::WHICH] {
             self.instructions = Some(match self.instructions.take() {
                 Some(text) if text.contains(rule) => text,
                 Some(text) => format!("{text}\n\n{rule}"),
@@ -279,7 +279,7 @@ impl StartOptions {
         if self.one_shot || self.conversation.is_none() || self.instructions.as_ref().is_some_and(|text| text.contains("Voix : «")) {
             return;
         }
-        if let Some(line) = crate::voice::library::session_line(state) {
+        if let Some(line) = state.port::<dyn crate::voice::api::Voices>().session_line(state) {
             self.instructions = Some(match self.instructions.take() {
                 Some(text) => format!("{text}\n\n{line}"),
                 None => line,
@@ -290,7 +290,7 @@ impl StartOptions {
     /// Une conversation de l’espace reçoit la liste de ses skills actifs dans ses consignes, quel que soit le harnais
     /// (fichier de `--append-system-prompt-file` pour Claude Code, consignes de Codex et d’OpenCode). Ni un appel
     /// unique, ni une page agent (sans `space_dir`) ne la reçoivent.
-    fn add_skills(&mut self) {
+    fn add_skills(&mut self, catalog: &dyn crate::skills::api::SkillCatalog) {
         // Une conversation de page s’en tient aux skills de son module : pas la liste de ceux de l’espace.
         let (Some(space), Some(_), false, false) = (&self.space_dir, &self.conversation, self.one_shot, self.given_skills_only) else {
             return;
@@ -300,12 +300,12 @@ impl StartOptions {
             .iter()
             .flat_map(|owner| owner.skills.iter().map(move |skill| (skill.clone(), format!("{} (`{}`)", owner.name, owner.agent))))
             .collect();
-        let granted = crate::skills::classic_grants(Path::new(space), &[]);
+        let granted = catalog.classic_grants(Path::new(space), &[]);
         self.skill_scripts = granted.scripts;
         self.skill_programs = granted.programs;
         self.skill_homes = granted.homes;
-        self.skill_scripts.extend(self.space_scripts(Path::new(space)));
-        let skills = crate::skills::instructions(Path::new(space), &entrusted, self.hands_off);
+        self.skill_scripts.extend(self.space_scripts(catalog, Path::new(space)));
+        let skills = catalog.instructions(Path::new(space), &entrusted, self.hands_off);
         if let Some(skills) = skills {
             self.instructions = Some(match self.instructions.take() {
                 Some(text) => format!("{text}\n\n{skills}"),
@@ -319,13 +319,15 @@ impl StartOptions {
     fn allow_page_skills(&mut self, state: &AppState, module: &str) {
         let Ok(space) = state.space() else { return };
         let Ok(manifest) = space.module(module) else { return };
-        self.skill_dirs = crate::skill_modules::agent_skills(&space.root, &manifest)
+        let skills = state.port::<dyn crate::skills::api::ModuleSkills>();
+        self.skill_dirs = skills
+            .of_module(&space, module)
             .into_iter()
             .map(|(_, dir)| dir.to_string_lossy().to_string())
             .collect();
-        self.skill_scripts = crate::skill_modules::agent_skill_scripts(&space.root, &manifest);
-        self.cli_commands = crate::module_cli::agent_commands(state, &space, &manifest);
-        self.work_dirs = crate::folders::list(state, module)
+        self.skill_scripts = skills.page_scripts(&space, module);
+        self.cli_commands = state.port::<dyn crate::functions::api::Programs>().agent_commands(state, &space, &manifest.id);
+        self.work_dirs = state.port::<dyn crate::accounts::api::Folders>().list(state, module)
             .unwrap_or_default()
             .into_iter()
             .map(|folder| folder.path)
@@ -334,9 +336,9 @@ impl StartOptions {
     }
 
     /// Scripts de l’espace que l’agent n’a pas pu écrire (AP-67).
-    fn space_scripts(&self, space: &Path) -> Vec<String> {
+    fn space_scripts(&self, catalog: &dyn crate::skills::api::SkillCatalog, space: &Path) -> Vec<String> {
         let writable = self.roots().into_iter().map(PathBuf::from).chain(self.agent_folders.iter().filter(|folder| folder.writable).map(|folder| folder.path.clone()));
-        crate::skills::space_scripts(space, &writable.collect::<Vec<_>>())
+        catalog.space_scripts(space, &writable.collect::<Vec<_>>())
     }
 
     /// Ce que l’agent lance sans demande, hors du bac à sable.
@@ -616,12 +618,12 @@ impl Memory {
 
 /// Outil `memory_fact` : la session qui vient de retenir un fait le connaît, il ne lui est pas redonné au message suivant.
 pub fn memory_fact(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
-    use crate::memory::facts;
+    let memory = state.port::<dyn crate::memory::api::Recall>();
     let source = crate::agent_roster::memory_source(&crate::agent_roster::agent_of(state, conversation));
-    let before = facts::context(state, &source).ok();
-    let answer = facts::agent_tool(state, &source, args)?;
+    let before = memory.context(state, &source).ok();
+    let answer = memory.keep_fact(state, &source, args)?;
     let live: Vec<Arc<Entry>> = sessions().lock().map(|all| all.values().cloned().collect()).unwrap_or_default();
-    if let Ok(after) = facts::context(state, &source) {
+    if let Ok(after) = memory.context(state, &source) {
         for memory in live.iter().filter_map(|entry| entry.memory.as_ref()).filter(|memory| memory.conversation == conversation) {
             if let Ok(mut given) = memory.given.lock() {
                 if given.is_some() && *given == before {
@@ -763,7 +765,7 @@ pub(crate) fn agent_skill_watch(state: &AppState, agent: &str) -> AppResult<Skil
             homes = fence.allowed.clone();
             close_to(state, &mut options, fence);
         }
-        None => options.add_skills(),
+        None => options.add_skills(state.port::<dyn crate::skills::api::SkillCatalog>().as_ref()),
     }
     let watch = Arc::new(crate::agent_outside::Watch::of(state, &options).ok_or_else(|| AppError::new("Les skills de l’agent sont illisibles."))?);
     Ok(SkillWatch { watch, homes, free: crate::agent_roster::passage_is_free(state, agent) })
@@ -802,7 +804,7 @@ impl Drop for Card<'_> {
         if let Ok(mut pending) = own_approvals().lock() {
             pending.remove(&self.id);
         }
-        crate::pill::approval_closed(self.state, &self.id);
+        self.state.port::<dyn crate::pill::api::Attention>().consent_closed(self.state, &self.id);
         if let Some(sink) = &self.sink {
             sink.emit(HarnessEvent::ApprovalClosed { id: self.id.clone() });
         }
@@ -830,7 +832,7 @@ pub async fn ask_in_conversation(
 ) -> Option<String> {
     #[cfg(test)]
     let waits = {
-        let answer = crate::code_mode::TEST_ANSWERS
+        let answer = crate::skills::api::TEST_ANSWERS
             .lock()
             .ok()
             .and_then(|answers| answers.iter().find(|(asked, _)| *asked == conversation).map(|(_, answer)| answer.to_string()));
@@ -850,21 +852,25 @@ pub async fn ask_in_conversation(
     own_approvals().lock().ok()?.insert(id.clone(), sender);
     let card = Card { state, id, sink };
     // L’utilisateur n’est peut-être pas dans Alfred : la carte est doublée dans la pastille (AP-5).
-    let in_pill = crate::pill::mirror_approval(state, conversation, &card.id, title, detail, &options, false);
+    let choices: Vec<_> = options.iter().map(|option| crate::pill::api::ConsentOption { id: &option.id, label: &option.label, kind: option.kind }).collect();
+    let mirror = |always: bool| {
+        state.port::<dyn crate::pill::api::Attention>().ask_consent(state, crate::pill::api::Consent { conversation, id: &card.id, title, detail, options: &choices }, always)
+    };
+    let in_pill = mirror(false);
     if let Some(sink) = &card.sink {
         sink.emit(HarnessEvent::Approval {
             request: super::event::ApprovalRequest { id: card.id.clone(), title: title.into(), detail: Some(detail.into()), options: options.clone(), in_pill },
         });
     }
     // Un script qui attend cette carte garde ses 60 s de calcul.
-    let _pause = crate::code_mode::pause(wait);
+    let _pause = state.port::<dyn crate::skills::api::CodeMode>().pause(wait);
     let started = std::time::Instant::now();
     let mut receiver = receiver;
     if let Some(after) = pill_after.filter(|after| *after < wait) {
         if let Ok(answer) = tokio::time::timeout(after, &mut receiver).await {
             return answer.ok();
         }
-        crate::pill::mirror_approval(state, conversation, &card.id, title, detail, &options, true);
+        mirror(true);
     }
     tokio::time::timeout(wait.saturating_sub(started.elapsed()), receiver).await.ok().and_then(Result::ok)
 }
@@ -1041,13 +1047,13 @@ fn close_to(state: &AppState, options: &mut StartOptions, fence: crate::agent_sk
     options.skill_programs = fence.programs;
     options.skill_homes = fence.homes;
     if let Ok(space) = state.space() {
-        let own = options.space_scripts(&space.root);
+        let own = options.space_scripts(state.port::<dyn crate::skills::api::SkillCatalog>().as_ref(), &space.root);
         options.skill_scripts.extend(own);
         options.cli_commands = fence
             .modules
             .iter()
             .filter_map(|module| space.module(module).ok())
-            .flat_map(|manifest| crate::module_cli::agent_commands(state, &space, &manifest))
+            .flat_map(|manifest| state.port::<dyn crate::functions::api::Programs>().agent_commands(state, &space, &manifest.id))
             .collect();
     }
 }
@@ -1060,7 +1066,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     options.validate()?;
     // Module secret : ni la conversation qu’il a lancée, ni son appel unique ne s’ouvrent sur un modèle public.
     // Le périmètre compte aussi les fonctions d’autres modules accordées à la conversation.
-    let scope = options.conversation.as_deref().and_then(|conversation| crate::agent_tools::scope_of(state, conversation));
+    let scope = options.conversation.as_deref().and_then(|conversation| crate::conversation_scope::scope_of(state, conversation));
     // Conversation d’une page : ce que son module impose (autorisation, harnais, modèle, effort) passe devant le
     // choix de l’interface ; une autorisation plus large n’est prise qu’avec l’accord de l’utilisateur.
     if let (false, Some(scope)) = (options.one_shot, &scope) {
@@ -1078,7 +1084,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
             .chain(scope.functions.iter().filter_map(|reference| reference.split_once('/').map(|(module, _)| module.to_string())))
     });
     let modules: Vec<String> = options.module.iter().cloned().chain(granted).collect();
-    crate::ai_secret::check_start(state, provider.id(), options.model.as_deref(), &modules)?;
+    state.port::<dyn crate::ai::api::Secrecy>().check_start(state, provider.id(), options.model.as_deref(), &modules)?;
     apply_scope(state, &mut options, scope.as_ref());
     apply_agent_fence(state, &mut options);
     options.hands_off = !options.one_shot
@@ -1092,7 +1098,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
         && options.conversation.is_some()
         && scope.as_ref().is_none_or(super::unattended::is_run_scope);
     options.merge_history(provider);
-    options.add_skills();
+    options.add_skills(state.port::<dyn crate::skills::api::SkillCatalog>().as_ref());
     if sessions().lock().map_err(|_| gone())?.len() >= MAX_SESSIONS {
         return Err(AppError::new("Trop d’agents sont déjà lancés. Fermer une conversation avant d’en ouvrir une autre."));
     }
@@ -1180,7 +1186,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
 /// Le module a au moins un skill présent dans l’espace (`skill`, `skills`).
 fn skill_based(state: &AppState, module: &str) -> bool {
     state.space().ok().is_some_and(|space| {
-        space.module(module).is_ok_and(|manifest| !crate::skill_modules::agent_skills(&space.root, &manifest).is_empty())
+        space.module(module).is_ok() && !state.port::<dyn crate::skills::api::ModuleSkills>().of_module(&space, module).is_empty()
     })
 }
 
@@ -1215,24 +1221,15 @@ async fn send(args: &Value, steer: bool) -> AppResult<Value> {
     let text = match &entry.memory {
         Some(memory) if !steer => {
             let state = entry.sink.state.clone();
-            memory.with(message_text(&text, &files), move |source| crate::memory::facts::context(&state, source)).await
+            memory.with(message_text(&text, &files), move |source| state.port::<dyn crate::memory::api::Recall>().context(&state, source)).await
         }
         _ => text,
     };
     let text = if steer { text } else { FolderNews::with(&entry.folders, message_text(&text, &files)) };
-    let text = crate::pill::contents::with_hint(text);
-    if let Some(conversation) = entry.conversation() {
-        crate::pill::request::delivered(&entry.sink.state, &conversation, client_id.as_deref());
-    }
-    // Ce que ces mots font des questions de la pastille : pareil pour les trois harnais (AP-130).
-    let text = match entry.conversation() {
-        Some(conversation) => {
-            // AP-158 : un message venu d’un autre agent ou d’une automatisation rappelle les questions en attente.
-            let text = crate::pill::closing::with_open(&entry.sink.state, &conversation, client_id.as_deref(), text);
-            crate::pill::typed::with_notes(&conversation, text)
-        }
-        None => text,
-    };
+    // Ce que ces mots font des questions de la pastille : pareil pour les trois harnais (AP-130). AP-158 : un message venu
+    // d’un autre agent ou d’une automatisation rappelle les questions en attente.
+    let exchanges = entry.sink.state.port::<dyn crate::pill::api::Exchanges>();
+    let text = exchanges.outgoing(&entry.sink.state, entry.conversation().as_deref(), client_id.as_deref(), text);
     match (&entry.driver, steer) {
         (Driver::Claude(claude), false) => claude.send(&text, &files, client_id.as_deref()),
         (Driver::Codex(codex), false) => codex.send(&text, &files, client_id.as_deref()).await,
@@ -1246,12 +1243,12 @@ async fn send(args: &Value, steer: bool) -> AppResult<Value> {
     Ok(Value::Null)
 }
 
-async fn answer(args: &Value) -> AppResult<Value> {
+async fn answer(state: &AppState, args: &Value) -> AppResult<Value> {
     let handle: String = arg(args, "handle")?;
     let approval: String = arg(args, "approvalId")?;
     let option: String = arg(args, "optionId")?;
     // La suite de ce tour ne sera pas à garder (AP-182).
-    crate::pill::approval_answered(&approval);
+    state.port::<dyn crate::pill::api::Attention>().consent_answered(&approval);
     if approval.starts_with(OWN_APPROVAL) {
         let sender = own_approvals().lock().map_err(|_| gone())?.remove(&approval);
         if let Some(sender) = sender {
@@ -1427,7 +1424,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "agents.start" => start(state, args, Output::Events).await,
         "agents.send" => send(args, false).await,
         "agents.steer" => send(args, true).await,
-        "agents.answer" => answer(args).await,
+        "agents.answer" => answer(state, args).await,
         "agents.cancel" => cancel(args).await,
         "agents.stopTask" => stop_task(args).await,
         "agents.taskOutput" => task_output(args).await,
@@ -1536,7 +1533,7 @@ mod tests {
     #[test]
     fn a_conversation_of_the_space_receives_its_active_skills() {
         let dir = tempfile::tempdir().unwrap();
-        let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        let space = crate::space::types::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         let skill = space.root.join("skills").join("pptx");
         std::fs::create_dir_all(&skill).unwrap();
         std::fs::write(skill.join("SKILL.md"), "---\nname: pptx\ndescription: Crée des présentations\n---\n").unwrap();
@@ -1548,13 +1545,14 @@ mod tests {
             one_shot,
             ..StartOptions::default()
         };
+        let catalog = crate::agents::test_skills::<dyn crate::skills::api::SkillCatalog>();
         let mut inactive = options(Some("Tu es Alfred."), false);
-        inactive.add_skills();
+        inactive.add_skills(catalog.as_ref());
         assert_eq!(inactive.instructions.as_deref(), Some("Tu es Alfred."), "aucun skill actif : rien ne s’ajoute");
 
         crate::skills::set_active(&space, "pptx", true).unwrap();
         let mut active = options(Some("Tu es Alfred."), false);
-        active.add_skills();
+        active.add_skills(catalog.as_ref());
         let text = active.instructions.unwrap();
         assert!(text.starts_with("Tu es Alfred.\n\nSkills actifs"), "{text}");
         assert!(text.contains(&skill.join("SKILL.md").to_string_lossy().to_string()));
@@ -1563,24 +1561,24 @@ mod tests {
         std::fs::create_dir_all(skill.join("scripts")).unwrap();
         std::fs::write(skill.join("scripts/faire.py"), "print(1)\n").unwrap();
         let mut free = StartOptions { hands_off: true, ..options(Some("Tu es Alfred."), false) };
-        free.add_skills();
+        free.add_skills(catalog.as_ref());
         assert!(free.instructions.unwrap().contains("- pptx : Crée des présentations (") && free.skill_scripts.len() == 1);
         let owner = crate::agent_reserved::Reserved { agent: "docs".into(), name: "Documents".into(), skills: vec!["pptx".into()] };
         let mut entrusting = StartOptions { hands_off: true, reserved: vec![owner], ..options(Some("Tu es Alfred."), false) };
-        entrusting.add_skills();
+        entrusting.add_skills(catalog.as_ref());
         let text = entrusting.instructions.unwrap();
         assert!(text.contains("- pptx → Documents (`docs`)") && !text.contains("SKILL.md"), "{text}");
         // Ses scripts restent permis comme les autres : le skill d’un agent n’est plus refusé à Alfred (2026-12-22).
         assert_eq!(entrusting.skill_scripts.len(), 1);
 
         let mut alone = options(None, false);
-        alone.add_skills();
+        alone.add_skills(catalog.as_ref());
         assert!(alone.instructions.unwrap().starts_with("Skills actifs"));
         let mut one_shot = options(None, true);
-        one_shot.add_skills();
+        one_shot.add_skills(catalog.as_ref());
         assert_eq!(one_shot.instructions, None, "un appel unique ne reçoit pas les skills");
         let mut page = StartOptions { space_dir: None, ..options(None, false) };
-        page.add_skills();
+        page.add_skills(catalog.as_ref());
         assert_eq!(page.instructions, None, "une page agent n’a pas l’espace, donc pas ses skills");
     }
 
@@ -1691,7 +1689,7 @@ mod tests {
         std::fs::create_dir_all(&skill).unwrap();
         std::fs::write(skill.join("SKILL.md"), "---\nname: meteo\ndescription: Météo\n---\n").unwrap();
         for (id, on) in [("meteo", Some("meteo")), ("absent", Some("inconnu")), ("nu", None)] {
-            let manifest = crate::space::ModuleManifest {
+            let manifest = crate::space::api::ModuleManifest {
                 id: id.into(),
                 name: id.into(),
                 version: "0.1.0".into(),
@@ -1703,7 +1701,7 @@ mod tests {
         assert!(skill_based(&state, "meteo"));
         assert!(!skill_based(&state, "absent") && !skill_based(&state, "nu") && !skill_based(&state, "rien"));
         // Un module qui ne fait que lire un skill (`skills`) le donne aussi à ses pages.
-        let reader = crate::space::ModuleManifest {
+        let reader = crate::space::api::ModuleManifest {
             id: "lecteur".into(),
             name: "lecteur".into(),
             version: "0.1.0".into(),
@@ -1730,7 +1728,7 @@ mod tests {
             json!({ "functions": [{ "id": "prevoir", "runtime": "python", "effect": "read" }] }).to_string(),
         )
         .unwrap();
-        let manifest = crate::space::ModuleManifest {
+        let manifest = crate::space::api::ModuleManifest {
             id: "meteo".into(),
             name: "meteo".into(),
             version: "0.1.0".into(),
@@ -1772,7 +1770,7 @@ mod tests {
         std::fs::create_dir_all(&rapports).unwrap();
         crate::clients::testing::invoke(&state, "folders.grant", json!({ "module": "meteo", "path": rapports })).await.unwrap();
         crate::clients::testing::invoke(&state, "agentModules.bind", json!({ "conversation": "c1", "module": "meteo" })).await.unwrap();
-        let scope = crate::agent_tools::scope_of(&state, "c1").unwrap();
+        let scope = crate::conversation_scope::scope_of(&state, "c1").unwrap();
         assert!(!scope.only);
         let mut options = StartOptions { conversation: Some("c1".into()), ..StartOptions::default() };
         apply_scope(&state, &mut options, Some(&scope));

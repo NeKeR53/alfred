@@ -27,7 +27,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::functions::api::{ModuleHarness, Programs};
+use crate::agents::api::{Harness, ModuleAgents};
 use crate::ai_providers::{Provider, RemoteProvider};
 use crate::agents::api::{simple_value, Provider as Harnais, Roster, Sessions, PROVIDERS};
 use crate::error::{arg, opt_arg, AppError, AppResult};
@@ -181,7 +181,7 @@ fn plain_model(model: Option<&str>) -> Option<&str> {
 
 /// Consigne rendue à l’agent qui touche un module secret au modèle propre : confier le travail à un délégué de ce module.
 /// `detail.code = "module-model"`.
-fn delegate_instead(module: &str, harness: &ModuleHarness) -> AppError {
+fn delegate_instead(module: &str, harness: &Harness) -> AppError {
     let title = harness_title(harness.provider.as_deref().unwrap_or_default(), harness.model.as_deref());
     let detail = json!({ "code": "module-model", "module": module, "provider": harness.provider, "model": harness.model, "secret": true });
     AppError::with_detail(
@@ -197,7 +197,7 @@ pub fn guard_module(state: &AppState, conversation: &str, module: &str) -> AppRe
     if !module_secret(state, module) || conversation_secret(state, conversation) {
         return Ok(());
     }
-    match state.port::<dyn Programs>().module_harness(state, module) {
+    match state.port::<dyn ModuleAgents>().module_harness(state, module) {
         Some(harness) if harness.provider.as_deref().is_some_and(|provider| harness_secret(state, provider, harness.model.as_deref())) => {
             Err(delegate_instead(module, &harness))
         }

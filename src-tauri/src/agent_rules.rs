@@ -183,7 +183,7 @@ fn run(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     } else {
         crate::i18n::fr(format!("Règles de « {name} » changées"))
     };
-    crate::functions::journal(state, "agent", &format!("agent:{agent}"), true, None, &title, Some(&json!({ "by": caller, "before": now, "after": next })));
+    state.port::<dyn crate::functions::api::Functions>().record(state, crate::functions::api::Line { kind: "agent", subject: &format!("agent:{agent}"), ok: true, duration_ms: None, summary: &title, detail: Some(&json!({ "by": caller, "before": now, "after": next })) });
     state.emit(CHANGED, Value::Null);
     state.emit("agent:notice", json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("Actives dès maintenant. Pour revenir en arrière, demandez-le à l’agent.") }));
     let undo_command = if caller != agent { format!("alfred agent_rules --agent {agent} --undo") } else { "alfred agent_rules --undo".to_string() };

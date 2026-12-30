@@ -77,7 +77,7 @@ pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
 
 // --- Programmes et déclarations d’un module ----------------------------------------------------------------------
 
-pub use crate::space::api::{ModuleAgent, Runtime};
+pub use crate::space::api::Runtime;
 
 /// Délai maximal d’un appel, comme pour une fonction TypeScript.
 pub const TIMEOUT: Duration = Duration::from_secs(120);
@@ -85,14 +85,6 @@ pub const TIMEOUT: Duration = Duration::from_secs(120);
 pub struct Interpreter {
     pub program: PathBuf,
     pub args: Vec<String>,
-}
-
-/// Harnais, modèle et effort propres à un module.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ModuleHarness {
-    pub provider: Option<String>,
-    pub model: Option<String>,
-    pub effort: Option<String>,
 }
 
 /// Les interpréteurs des scripts, et ce qu’un module déclare pour ses programmes.
@@ -104,9 +96,6 @@ pub trait Programs: Send + Sync {
     fn python_problems(&self, requirements: &[String], version: Option<&str>, unknown: &[String]) -> Vec<String>;
     /// Préfixes de commande des outils du module trouvés sur le poste.
     fn agent_commands(&self, state: &AppState, space: &Space, module: &str) -> Vec<String>;
-    fn module_harness(&self, state: &AppState, module: &str) -> Option<ModuleHarness>;
-    /// Ce que `check` dit de `agent` dans `module.json`.
-    fn agent_problems(&self, agent: &ModuleAgent) -> Vec<String>;
     /// Ce que `check` dit d’un programme de `cli` déclaré par `owner`.
     fn cli_problems(&self, owner: &str, name: &str, decl: &CliDecl, needs: &[ClientNeed]) -> Vec<String>;
 }

@@ -360,7 +360,7 @@ async fn an_enclosed_agent_has_only_its_skills_and_writes_only_in_its_folders() 
     std::env::set_var("OPENCODE_CONFIG_CONTENT", json!({ "provider": { "faux": provider } }).to_string());
     let state = AppState::new(&root.join("data")).unwrap();
     let _ = state.server.set(ServerInfo { port: 9 });
-    let space = crate::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+    let space = crate::space::types::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
     let skills = space.root.join("skills");
     let (meteo, secret) = (skill(&skills, "meteo"), skill(&skills, "secret"));
     let perso = skill(&home.join(".claude/skills"), "perso");
@@ -487,7 +487,7 @@ async fn a_kept_script_runs_and_enters_an_automation() {
     });
     std::env::set_var("OPENCODE_CONFIG_CONTENT", json!({ "provider": { "faux": provider } }).to_string());
     let state = AppState::new(&root.join("data")).unwrap();
-    let space = crate::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+    let space = crate::space::types::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
     let skill = space.root.join("skills/outlookessai/scripts");
     std::fs::create_dir_all(&skill).unwrap();
     std::fs::write(skill.join("../SKILL.md"), "---\nname: outlookessai\ndescription: Mails.\n---\n").unwrap();

@@ -32,7 +32,7 @@ const MAX_REASON: usize = 1_000;
 const DECISIONS: [&str; 3] = ["confier", "demander", "refuser"];
 
 fn open(space: &Space) -> AppResult<Connection> {
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS _alfred_agent_missions (
            id TEXT PRIMARY KEY, from_agent TEXT NOT NULL, from_conversation TEXT NOT NULL, to_agent TEXT NOT NULL,
@@ -122,7 +122,7 @@ pub(crate) fn request_mission(state: &AppState, conversation: &str, args: &Value
     let space = state.space()?;
     let id = uuid::Uuid::new_v4().to_string();
     // Un passage d’automatisation finit son tour : la réponse d’Alfred ne doit pas le relancer.
-    let passage = crate::agent_tools::plain_passage_of(state, conversation);
+    let passage = crate::conversation_scope::plain_passage_of(state, conversation);
     // Un délégué non plus : la réponse va à la conversation en haut de la chaîne.
     let root = crate::agents::delegation::root_coordinator(state, conversation);
     let conversation = root.as_deref().unwrap_or(conversation);
@@ -143,7 +143,7 @@ pub(crate) fn request_mission(state: &AppState, conversation: &str, args: &Value
     );
     // Sans agent nommé : « pour alfred », qui choisira.
     let summary = crate::i18n::fr(format!("{from} → {ALFRED} : demande de mission pour {to}", to = if to.is_empty() { ALFRED } else { &to }));
-    crate::functions::journal(state, "agent", &format!("agent:{from}"), true, None, &summary, None);
+    state.port::<dyn crate::functions::api::Functions>().record(state, crate::functions::api::Line { kind: "agent", subject: &format!("agent:{from}"), ok: true, duration_ms: None, summary: &summary, detail: None });
     let next = if passage {
         format!("Demande transmise à Alfred : il la confie à {whom} et rend compte à l’utilisateur. Ne fais pas ce travail toi-même ; dis dans ta réponse qu’Alfred s’en charge, puis termine ton tour.")
     } else {

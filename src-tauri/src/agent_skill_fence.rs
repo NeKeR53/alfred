@@ -56,7 +56,7 @@ fn skill_roots(space: &Space, home: &Option<PathBuf>) -> Vec<PathBuf> {
     let codex = std::env::var_os("CODEX_HOME").map(PathBuf::from).or_else(|| home.as_ref().map(|home| home.join(".codex")));
     let plugins = home.iter().map(|home| home.join(".claude")).chain(codex).map(|dir| dir.join("plugins"));
     let mut seen = BTreeSet::new();
-    [space.root.join(crate::skills::SKILLS_DIR), crate::skills_apm::skills_root(&space.root)]
+    [space.root.join(crate::skills::api::SKILLS_DIR), crate::skills::api::apm_skills_root(&space.root)]
         .into_iter()
         .chain(crate::composer::skill_roots(&space.root, home))
         .chain(plugins)
@@ -102,8 +102,8 @@ fn close(dir: &Path, given: &[PathBuf], depth: usize, closed: &mut Vec<PathBuf>)
 
 /// Ce qu’ouvre une fiche qui nomme `skills` (skills de l’espace ou du poste). Les dossiers du poste sont souvent des liens
 /// (`~/.claude/skills` vers `~/.agents/skills`, ou un skill lié) : le vrai dossier s’ouvre avec son lien.
-pub fn fence_of(space: &Space, skills: &[String], home: &Option<PathBuf>) -> SkillFence {
-    let permitted = crate::skills::skills_named(space, home, skills);
+pub fn fence_of(catalog: &dyn crate::skills::api::SkillCatalog, space: &Space, skills: &[String], home: &Option<PathBuf>) -> SkillFence {
+    let permitted = catalog.named(space, home, skills);
     let mut allowed: Vec<PathBuf> = Vec::new();
     for skill in &permitted {
         let dir = PathBuf::from(&skill.dir);
@@ -122,11 +122,11 @@ pub fn fence_of(space: &Space, skills: &[String], home: &Option<PathBuf>) -> Ski
     let scripts = allowed
         .iter()
         .filter(|dir| !permitted.iter().any(|skill| !skill.modules.is_empty() && Path::new(&skill.dir) == dir.as_path()))
-        .flat_map(|dir| crate::skills::scripts_of(dir))
+        .flat_map(|dir| catalog.scripts_of(dir))
         .map(|path| path.to_string_lossy().to_string())
         .collect();
     let classic = || permitted.iter().filter(|skill| skill.modules.is_empty());
-    let programs = classic().flat_map(|skill| crate::skills::programs_of(&skill.name, Path::new(&skill.dir))).collect::<BTreeSet<_>>().into_iter().collect();
+    let programs = classic().flat_map(|skill| catalog.programs_of(&skill.name, Path::new(&skill.dir))).collect::<BTreeSet<_>>().into_iter().collect();
     let homes = classic()
         .flat_map(|skill| [PathBuf::from(&skill.dir), real(Path::new(&skill.dir))])
         .map(|dir| dir.to_string_lossy().to_string())
@@ -140,13 +140,13 @@ pub fn fence_of(space: &Space, skills: &[String], home: &Option<PathBuf>) -> Ski
 /// Skills que le harnais reçoit pour cet agent, avec leur description, pour `/` et `$` de la saisie : les mêmes que
 /// `SkillFence::given`, donnés au harnais par `agent_native_skills.rs`. `None` : Alfred et Builder, qui gardent ceux du
 /// harnais. Une fiche ou un dossier illisible est une erreur, jamais une liste vide.
-pub fn given_skills(state: &AppState, agent: &str) -> AppResult<Option<Vec<crate::skills::Skill>>> {
+pub fn given_skills(state: &AppState, agent: &str) -> AppResult<Option<Vec<crate::skills::api::Skill>>> {
     if agent == ALFRED || agent == BUILDER {
         return Ok(None);
     }
     let found = crate::agent_roster::usable(state, agent)?;
     let space = state.space()?;
-    crate::skills::read_skills_named(&space, &crate::layout::home_dir(), &found.definition.skills).map(Some)
+    state.port::<dyn crate::skills::api::SkillCatalog>().read_named(&space, &crate::layout::home_dir(), &found.definition.skills).map(Some)
 }
 
 /// Clôture de la conversation, si elle appartient à un agent à fiche. `None` pour Alfred, Builder, une
@@ -165,12 +165,16 @@ pub fn skill_fence_of(state: &AppState, agent: &str) -> Option<SkillFence> {
     let space = state.space().ok()?;
     let folders = crate::agent_folders::fence_folders(state, agent);
     let removed = crate::agent_native_tools::Removed { tools: found.definition.removed_tools.clone(), servers: found.definition.removed_servers.clone() };
-    Some(SkillFence { agent: agent.to_string(), folders, removed, ..fence_of(&space, &found.definition.skills, &crate::layout::home_dir()) })
+    Some(SkillFence { agent: agent.to_string(), folders, removed, ..fence_of(state.port::<dyn crate::skills::api::SkillCatalog>().as_ref(), &space, &found.definition.skills, &crate::layout::home_dir()) })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn catalog() -> std::sync::Arc<dyn crate::skills::api::SkillCatalog> {
+        crate::agents::test_skills()
+    }
 
     fn skill(root: &Path, name: &str) -> PathBuf {
         let dir = root.join(name);
@@ -192,12 +196,12 @@ mod tests {
         std::fs::create_dir_all(skills.join("_commun")).unwrap();
         let home = dir.path().join("home");
         skill(&home.join(".claude/skills"), "perso");
-        let fence = fence_of(&space, &["meteo".into()], &Some(home.clone()));
+        let fence = fence_of(catalog().as_ref(), &space, &["meteo".into()], &Some(home.clone()));
         assert_eq!((&fence.allowed, &fence.given), (&vec![meteo.clone()], &vec![meteo.clone()]));
         assert_eq!(fence.closed, vec![secret, home.join(".claude/skills")]);
         assert_eq!(fence.scripts, vec![meteo.join("scripts").join("run.py").to_string_lossy().to_string()]);
         assert!(fence.modules.is_empty());
-        let none = fence_of(&space, &[], &Some(home));
+        let none = fence_of(catalog().as_ref(), &space, &[], &Some(home));
         assert!(none.allowed.is_empty() && none.scripts.is_empty());
         assert!(none.closed.contains(&meteo) && !none.closed.contains(&skills), "{:?}", none.closed);
     }
@@ -210,7 +214,7 @@ mod tests {
         let home = dir.path().join("home");
         let personal = home.join(".claude").join("skills");
         let courrier = skill(&personal, "courrier");
-        let fence = fence_of(&space, &["courrier".into()], &Some(home));
+        let fence = fence_of(catalog().as_ref(), &space, &["courrier".into()], &Some(home));
         assert!(fence.allowed.contains(&courrier), "{:?}", fence.allowed);
         assert!(fence.scripts.contains(&courrier.join("scripts").join("run.py").to_string_lossy().to_string()));
     }
@@ -233,7 +237,7 @@ mod tests {
         std::fs::create_dir_all(home.join(".claude")).unwrap();
         symlink(&shared, home.join(".claude/skills")).unwrap();
         let through = home.join(".claude/skills");
-        let fence = fence_of(&space, &["courrier".into(), "lie".into()], &Some(home));
+        let fence = fence_of(catalog().as_ref(), &space, &["courrier".into(), "lie".into()], &Some(home));
         for open in [shared.join("courrier"), through.join("courrier"), linked, through.join("lie")] {
             assert!(fence.allowed.contains(&open), "{open:?} : {:?}", fence.allowed);
             assert!(!fence.closed.iter().any(|closed| open.starts_with(closed)), "{open:?} : {:?}", fence.closed);
@@ -251,7 +255,7 @@ mod tests {
         let home = dir.path().join("home");
         let own = skill(&space.root.join("skills"), "meteo");
         skill(&home.join(".claude/skills"), "meteo");
-        let fence = fence_of(&space, &["meteo".into()], &Some(home));
+        let fence = fence_of(catalog().as_ref(), &space, &["meteo".into()], &Some(home));
         assert_eq!(fence.allowed, vec![own]);
     }
 }

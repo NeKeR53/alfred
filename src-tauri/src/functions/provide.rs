@@ -16,7 +16,7 @@ use crate::ports::Ports;
 use crate::space::types::Space;
 use crate::state::AppState;
 use crate::{
-    channels, file_text, function_results, jobs, module_agent, module_cli, module_files, module_search,
+    channels, file_text, function_results, jobs, module_cli, module_files, module_search,
     module_semantic, python, scripts, states, team_sync, webhooks,
 };
 
@@ -107,15 +107,6 @@ impl Programs for HeldPrograms {
 
     fn agent_commands(&self, state: &AppState, space: &Space, module: &str) -> Vec<String> {
         space.module(module).map(|manifest| module_cli::agent_commands(state, space, &manifest)).unwrap_or_default()
-    }
-
-    fn module_harness(&self, state: &AppState, module: &str) -> Option<ModuleHarness> {
-        module_agent::module_harness(state, module)
-            .map(|harness| ModuleHarness { provider: harness.provider, model: harness.model, effort: harness.effort })
-    }
-
-    fn agent_problems(&self, agent: &ModuleAgent) -> Vec<String> {
-        module_agent::agent_problems(agent)
     }
 
     fn cli_problems(&self, owner: &str, name: &str, decl: &crate::space::api::CliDecl, needs: &[crate::space::types::ClientNeed]) -> Vec<String> {

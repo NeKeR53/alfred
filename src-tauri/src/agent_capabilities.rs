@@ -175,13 +175,13 @@ fn own_tools() -> Vec<Value> {
         ),
         tool(
             "notify",
-            &format!("Prévient l’utilisateur d’un fait (une tâche finie, une alerte) par une carte courte, et par le système quand Alfred est caché. {} Une annonce qui a un contenu à lire le joint dans `show` : « Ouvrir » le montre en grand. Sans voix, sauf avec `say`. Une question passe par `ask_user`. Dans un script : `await api.alfred.notify({{ title, body, show }})`.", crate::pill::tell::WHICH),
+            &format!("Prévient l’utilisateur d’un fait (une tâche finie, une alerte) par une carte courte, et par le système quand Alfred est caché. {} Une annonce qui a un contenu à lire le joint dans `show` : « Ouvrir » le montre en grand. Sans voix, sauf avec `say`. Une question passe par `ask_user`. Dans un script : `await api.alfred.notify({{ title, body, show }})`.", crate::pill::api::WHICH),
             json!({
                 "title": { "type": "string", "description": "Titre court (120 caractères au plus)." },
                 "body": { "type": "string", "description": "Détail en une ou deux phrases. Trop long pour une carte, il se lit en grand par « Ouvrir »." },
                 "show": { "oneOf": [{ "type": "string" }, { "type": "object" }, { "type": "array" }], "description": "Le contenu que « Ouvrir » montre en grand, comme `show` de `ask_user` : le texte entier en Markdown, le chemin d’un fichier `.md` ou d’une image, ou `{ label, caption, fields, body, image }` ; une liste en montre plusieurs." },
                 "openNow": { "type": "boolean", "description": "Il vient de demander à voir `show` : il s’ouvre en grand tout de suite (`opened` le dit). Sans demande de sa part, l’annonce seule." },
-                "say": { "type": "string", "maxLength": crate::voice::reply::MAX_SPOKEN, "description": "Seulement si l’utilisateur a demandé à l’entendre à voix haute : la phrase qu’Alfred dit, sans lien ni liste. Omise : Alfred montre sans parler." },
+                "say": { "type": "string", "maxLength": crate::voice::api::spoken::MAX_SPOKEN, "description": "Seulement si l’utilisateur a demandé à l’entendre à voix haute : la phrase qu’Alfred dit, sans lien ni liste. Omise : Alfred montre sans parler." },
                 "voice": { "type": "string", "description": "Avec `say` ou `show` : nom d’une voix de la bibliothèque, pour cette fois seulement." },
                 "tone": { "enum": ["info", "success", "warning", "error"], "description": "`info` par défaut." },
                 "failed": { "type": "boolean", "description": "Tu n’as pas pu faire ton travail ; `title` dit la cause. Dans un passage, il est noté en échec et montré comme une erreur, sans voix. Jamais pour une mauvaise nouvelle trouvée en travaillant." },
@@ -229,7 +229,7 @@ pub async fn call(state: &Shared, conversation: &str, name: &str, args: &Value) 
             meeting_tools::call(state, conversation, name, args).await
         }
         "read_document" => read_document(state, args).await,
-        "document_pages" => document_pages(args).await,
+        "document_pages" => document_pages(state, args).await,
         "search" => search(state, args, false).await,
         "semantic_search" => search(state, args, true).await,
         "notify" => notify(state, conversation, args).await,
@@ -245,7 +245,7 @@ async fn core(state: &Shared, command: &str, args: Value) -> AppResult<Value> {
     if let Some(answer) = tests::fake_core(state, command, &args).await {
         return answer;
     }
-    crate::dispatch::dispatch(state.clone(), command, args).await
+    state.port::<dyn crate::entry::api::Commands>().command(state, command, args).await
 }
 
 /// Ce qu’un agent lit d’une réunion, sans ses passages ni ses voix.
@@ -354,7 +354,7 @@ async fn listen(state: Shared, conversation: String, fields: Value, progress: wa
             core(&state, "meetings.record.start", fields).await.inspect(|started| {
                 // « Ouvrir » de l’activité « J’écoute la réunion » (créée par l’enregistreur) mène à cette conversation.
                 if let Some(id) = started["id"].as_str() {
-                    crate::pill::activities::meeting_conversation(&state, id, &conversation);
+                    state.port::<dyn crate::pill::api::Activity>().meeting(&state, id, crate::pill::api::MeetingSign::Conversation(&conversation));
                 }
             })
         }
@@ -371,14 +371,14 @@ async fn listen(state: Shared, conversation: String, fields: Value, progress: wa
     };
     let Err(error) = outcome else { return };
     if unheard && !refused {
-        crate::functions::journal(&state, "agent", "meeting_start", false, None, &error.message, error.detail.as_ref());
+        state.port::<dyn crate::functions::api::Functions>().record(&state, crate::functions::api::Line { kind: "agent", subject: "meeting_start", ok: false, duration_ms: None, summary: &error.message, detail: error.detail.as_ref() });
     }
     // Déjà une écoute, ou un non de l’utilisateur : rien n’est en panne.
     if refused || error.detail.as_ref().is_some_and(|detail| detail.get("id").is_some()) {
         return;
     }
     log::warn!("Écoute non démarrée : {}", error.message);
-    crate::pill::hearing::failed(&state, &conversation, &crate::i18n::translate(&error.message));
+    state.port::<dyn crate::pill::api::Attention>().listening_refused(&state, &conversation, &crate::i18n::translate(&error.message));
 }
 
 async fn meeting_start(state: &Shared, conversation: &str, args: &Value) -> AppResult<Value> {
@@ -506,7 +506,7 @@ async fn transcribe_audio(state: &Shared, args: &Value) -> AppResult<Value> {
 // --- Documents ---------------------------------------------------------------------------------------------------
 
 /// Le fichier, sous la forme qu’attend la lecture des documents des modules.
-fn document_file(path: &Path) -> AppResult<(crate::module_files::FileInfo, Vec<u8>)> {
+fn document_file(path: &Path) -> AppResult<(String, &'static str, String, Vec<u8>)> {
     use sha2::{Digest, Sha256};
     let metadata = std::fs::metadata(path).map_err(|error| AppError::new(format!("Fichier introuvable ({}) : {error}", path.display())))?;
     if !metadata.is_file() {
@@ -517,15 +517,9 @@ fn document_file(path: &Path) -> AppResult<(crate::module_files::FileInfo, Vec<u
     }
     let bytes = std::fs::read(path)?;
     let name = path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
-    let info = crate::module_files::FileInfo {
-        id: String::new(),
-        mime: crate::module_files::mime_for(&name).to_string(),
-        name,
-        size: metadata.len(),
-        sha256: crate::hex::encode(&Sha256::digest(&bytes)),
-        created_at: String::new(),
-    };
-    Ok((info, bytes))
+    let sha256 = crate::hex::encode(&Sha256::digest(&bytes));
+    let mime = crate::functions::api::mime_for(&name);
+    Ok((name, mime, sha256, bytes))
 }
 
 async fn read_document(state: &Shared, args: &Value) -> AppResult<Value> {
@@ -539,14 +533,9 @@ async fn read_document(state: &Shared, args: &Value) -> AppResult<Value> {
         if !path.is_absolute() {
             return Err(AppError::new("Donne le chemin absolu du fichier."));
         }
-        let (info, bytes) = document_file(path)?;
-        let ocr = crate::ocr::reader_any(&worker)?;
-        if ocr_only {
-            return crate::documents::ocr_file(&info, &bytes, ocr.as_deref());
-        }
-        let describer = crate::vision::describer_any(&worker);
-        let vision = describer.as_ref().map(|found| found.as_ref().map(|d| d as &dyn crate::vision::Describe)).map_err(Clone::clone);
-        crate::documents::extract_text(&info, &bytes, ocr.as_deref(), vision)
+        let (name, mime, sha256, bytes) = document_file(path)?;
+        let source = crate::documents::api::Source { name: &name, mime, sha256: &sha256, bytes: &bytes };
+        worker.port::<dyn crate::documents::api::Reading>().read(&worker, &source, ocr_only)
     })
     .await
     .unwrap_or_else(|_| Err(AppError::new("Le document n’a pas pu être lu.")))?;
@@ -559,10 +548,11 @@ async fn read_document(state: &Shared, args: &Value) -> AppResult<Value> {
 }
 
 /// Pages en images (`document_pages::pages`) : rendu et conversion prennent des secondes, hors des fils d’exécution.
-async fn document_pages(args: &Value) -> AppResult<Value> {
+async fn document_pages(state: &Shared, args: &Value) -> AppResult<Value> {
     let path: String = arg(args, "path")?;
     let from = opt_arg::<usize>(args, "from")?.unwrap_or(1).max(1) - 1;
-    let mut found = tokio::task::spawn_blocking(move || crate::document_pages::pages(Path::new(&path), from, &Default::default()))
+    let shown = state.port::<dyn crate::documents::api::Showing>();
+    let mut found = tokio::task::spawn_blocking(move || shown.pages(Path::new(&path), from, &Default::default()))
         .await
         .unwrap_or_else(|_| Err(AppError::new("Les pages n’ont pas pu être rendues.")))?;
     let images = found["pages"].as_array().is_some_and(|pages| pages.iter().all(|page| page.get("image").is_some()));
@@ -594,8 +584,10 @@ fn search_blocking(state: &AppState, text: &str, module: Option<&str>, index: Op
         Some(module) => vec![module.to_string()],
         None => space.module_ids(),
     };
-    let skipped = if semantic { crate::module_semantic::excluded(state)? } else { Default::default() };
-    let embedder = if semantic { Some(crate::module_semantic::embedder(state)?.ok_or_else(crate::module_semantic::missing_model)?) } else { None };
+    let embeddings = state.port::<dyn crate::functions::api::Embeddings>();
+    let data = state.port::<dyn crate::functions::api::ModuleData>();
+    let skipped = if semantic { embeddings.excluded(state)? } else { Default::default() };
+    let embedder = if semantic { Some(embeddings.embedder(state)?.ok_or_else(|| embeddings.missing_model())?) } else { None };
     let mut results: Vec<Value> = Vec::new();
     let mut problems: Vec<Value> = Vec::new();
     let mut searched = 0;
@@ -613,12 +605,8 @@ fn search_blocking(state: &AppState, text: &str, module: Option<&str>, index: Op
         for declared in indexes.iter().filter(|declared| index.is_none_or(|wanted| wanted == declared.id)) {
             searched += 1;
             let found = match &embedder {
-                Some(model) => crate::module_semantic::search(&space, &id, &declared.id, text, limit, model.as_ref()),
-                None => crate::module_search::query(
-                    &space,
-                    &id,
-                    &crate::module_search::Query { index: &declared.id, text, limit, offset: 0, raw: false, prefix: true },
-                ),
+                Some(model) => data.search_by_meaning(&space, &id, &declared.id, text, limit, model.as_ref()),
+                None => data.search(&space, &id, &declared.id, text, limit),
             };
             match found {
                 Ok(found) => {
@@ -677,25 +665,23 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
         whole
     };
     let shows = args.get("show").is_some_and(|show| !show.is_null());
-    let passage = crate::pill::tell::passage_of(state, conversation);
-    let target = if passage.is_some() { format!("{}{agent}", crate::pill::tell::AGENT_TARGET) } else { conversation.to_string() };
-    let voice = crate::voice::library::wanted(state, &opt_arg::<String>(args, "voice")?.unwrap_or_default());
-    let mut show = if shows { Some(crate::pill::contents::of_shows(state, &target, &source, &title, args)?) } else { None };
-    if let Some(show) = show.as_mut() {
-        show.told_by(&voice);
-    }
-    let say = opt_arg::<String>(args, "say")?.map(|say| crate::voice::reply::check(&say)).transpose()?;
+    let passage = state.port::<dyn crate::pill::api::Activity>().passage_of(state, conversation);
+    let target = if passage.is_some() { format!("{}{agent}", crate::pill::api::AGENT_TARGET) } else { conversation.to_string() };
+    let voice = state.port::<dyn crate::voice::api::Voices>().wanted(state, &opt_arg::<String>(args, "voice")?.unwrap_or_default());
+    let teller = crate::pill::api::Teller { id: voice.id.as_deref(), name: voice.name.as_deref() };
+    let show = if shows { Some(state.port::<dyn crate::pill::api::Showing>().prepare(state, &target, &source, &title, args, Some(teller))?) } else { None };
+    let say = opt_arg::<String>(args, "say")?.map(|say| crate::voice::api::spoken::check(&say)).transpose()?;
     // Un travail de fond ne parle pas à l’utilisateur : Alfred vient le montrer (AP-51), et le dit s’il l’a demandé (AP-134).
     if let Some(passage) = passage {
         // Le travail n’a pas pu se faire : le passage échoue avec cette cause, et l’alerte d’échec la montre (AP-63).
         if failed {
             let cause = body.as_deref().map(str::trim).map_or_else(|| title.trim().to_string(), |body| format!("{}\n\n{body}", title.trim()));
-            crate::pill::tell::declare_failure(conversation, cause);
-            return Ok(crate::pill::tell::failure_answer());
+            state.port::<dyn crate::pill::api::Activity>().declare_failure(conversation, cause);
+            return Ok(crate::pill::api::failure_answer());
         }
-        let content = crate::pill::tell::tell(
+        let content = state.port::<dyn crate::pill::api::Attention>().tell(
             state,
-            crate::pill::tell::Told {
+            crate::pill::api::News {
                 agent: &agent,
                 title: title.trim(),
                 body: body.as_deref().map(str::trim),
@@ -708,7 +694,7 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
                 show,
             },
         );
-        let mut answer = crate::pill::tell::answer(content.is_some());
+        let mut answer = crate::pill::api::told_answer(content.is_some());
         if let Some(hint) = voice.hint {
             answer["hint"] = json!(hint);
         }
@@ -716,18 +702,16 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
     }
     // « Préviens-moi à voix haute » : la phrase se dit à la fin du tour.
     if let Some(say) = say.filter(|_| !failed) {
-        crate::voice::reply::say_at_the_end(conversation, say, voice.id.as_deref());
+        state.port::<dyn crate::voice::api::Speech>().say_at_the_end(conversation, say, voice.id.as_deref());
     }
     // Un contenu : « Ouvrir » le montre en grand (AP-113).
-    // La suite d’une question répondue (AP-182) : dite comme avant, sans ligne dans la cloche.
-    let over = !failed && !shows && crate::pill::answered_already(state, conversation);
-    let content = crate::pill::tell::announce(state, conversation, &source, &title, body.as_deref(), show, over);
-    let (told, content) = (content.as_ref().is_some_and(|(_, told)| *told), content.map(|(id, _)| id));
-    // Il vient de demander à le voir : il s’ouvre seul (AP-171).
-    let opened = match content.as_deref().filter(|_| shows) {
-        Some(id) => crate::pill::open_if_asked(state, conversation, id, told, args["openNow"] == true).await,
-        None => false,
-    };
+    // La suite d’une question répondue (AP-182) : dite comme avant, sans ligne dans la cloche. Il vient de demander à le
+    // voir : il s’ouvre seul (AP-171).
+    let announced = state
+        .port::<dyn crate::pill::api::Attention>()
+        .announce(state, crate::pill::api::Announcement { conversation, name: &source, title: &title, body: body.as_deref(), show, failed, open_now: args["openNow"] == true })
+        .await;
+    let crate::pill::api::Announced { content, told, settled: over, opened } = announced;
     // La coquille montre la notification (et l’envoie au système si Alfred est caché), comme `shell.notify`.
     let shown = state
         .ask_ui("agent:notify", json!({ "title": title.trim(), "body": body, "tone": tone, "source": source, "conversation": conversation, "content": content, "told": told, "settled": over }), NOTIFY_WAIT)
@@ -763,13 +747,13 @@ async fn job_start(state: &Shared, conversation: &str, args: &Value) -> AppResul
         .into_iter()
         .find(|function| function.reference == reference)
         .ok_or_else(|| AppError::new(format!("La fonction « {reference} » n’existe pas : `alfred api` liste les fonctions.")))?;
-    crate::ai_secret::guard_reference(state, conversation, &reference)?;
+    state.port::<dyn crate::ai::api::Secrecy>().guard_reference(state, conversation, &reference)?;
     let input = args.get("input").cloned().filter(|input| !input.is_null()).unwrap_or_else(|| json!({}));
     // Une fonction qui écrit suit la même règle que dans `alfred run` : une carte en « Accord à chaque action » seulement.
-    if function.effect != Some(crate::space::Effect::Read) {
-        crate::code_mode::approve_for_agent(state, conversation, &function, &input).await?;
+    if function.effect != Some(crate::space::api::Effect::Read) {
+        state.port::<dyn crate::skills::api::CodeMode>().approve_write(state, conversation, &function.reference, &function.description, &input).await?;
     }
-    let subject = crate::permissions::Subject {
+    let subject = crate::accounts::api::Subject {
         kind: "agent".into(),
         module: module.to_string(),
         reference: format!("agent/{conversation}"),

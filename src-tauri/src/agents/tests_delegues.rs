@@ -33,7 +33,7 @@ fn skill(root: &Path, name: &str) -> PathBuf {
 fn coordinator(state: &AppState, conversation: &str, provider: &str, model: &str) {
     let space = state.space().unwrap();
     delegation::set_coordinator(state, conversation, true, &text(&space.root), "espace-de-travail").unwrap();
-    crate::space_db::open(&space)
+    space.open_database()
         .unwrap()
         .execute(
             "UPDATE _alfred_agent_coordinators SET provider = ?2, model = ?3 WHERE conversation = ?1",
@@ -66,7 +66,7 @@ fn veille(state: &AppState) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
         }),
     )
     .unwrap();
-    let canonical = |path: &PathBuf| crate::folders::plain(&path.canonicalize().unwrap());
+    let canonical = |path: &PathBuf| crate::accounts::api::plain(&path.canonicalize().unwrap());
     (canonical(&factures), canonical(&rapports), meteo, secret)
 }
 
@@ -104,7 +104,7 @@ fn a_card_delegate_keeps_the_card_perimeter_on_every_harness() {
         assert!(options.closed_dirs.contains(&text(&secret)), "{provider} : {:?}", options.closed_dirs);
         match provider {
             "claude" => {
-                let args = claude_arguments(&claude_options(&options, Vec::new()), Some(4242), None).unwrap();
+                let args = claude_arguments(&claude_options(crate::agents::test_skills::<dyn crate::skills::api::SkillCommands>().as_ref(), &options, Vec::new()), Some(4242), None).unwrap();
                 let flags = |flag: &str| -> Vec<String> { args.windows(2).filter(|pair| pair[0] == flag).map(|pair| pair[1].clone()).collect() };
                 assert!(flags("--disallowedTools").contains(&format!("Edit({})", absolute_rule(&factures_text))), "{args:?}");
                 assert!(flags("--allowedTools").contains(&format!("Edit({})", absolute_rule(&rapports_text))), "{args:?}");
@@ -286,7 +286,7 @@ async fn an_automation_run_delegates_like_a_thread() {
         attach(&state, task["id"].as_str().unwrap(), &format!("d-tri-{i}")).unwrap();
     }
     // Le délégué garde le passage, avec les outils de son agent ; il délègue aussi (AP-101).
-    assert_eq!(crate::agent_tools::scope_of(&state, "d-tri-0").unwrap().module, "automatisation:tri");
+    assert_eq!(crate::conversation_scope::scope_of(&state, "d-tri-0").unwrap().module, "automatisation:tri");
     let names: Vec<String> =
         crate::agent_tools::tools(&state, "d-tri-0").iter().filter_map(|tool| tool["name"].as_str().map(str::to_string)).collect();
     assert!(["create_automation", "memory_note", "delegate"].iter().all(|open| names.iter().any(|name| name == open)), "{names:?}");
@@ -354,7 +354,7 @@ async fn the_delegates_of_a_run_stop_when_it_reaches_its_maximum_duration() {
         async move { crate::automations::handle(&state, command, &args).await.unwrap() }
     };
     let space = state.space().unwrap();
-    let mut manifest = crate::space::ModuleManifest { id: "outils".into(), name: "Outils".into(), ..Default::default() };
+    let mut manifest = crate::space::api::ModuleManifest { id: "outils".into(), name: "Outils".into(), ..Default::default() };
     manifest.functions.push(crate::space::FunctionDecl { id: "cas".into(), runtime: crate::scripts::Runtime::Bash, ..Default::default() });
     space.write_module(&manifest).unwrap();
     std::fs::create_dir_all(space.module_dir("outils").join("functions")).unwrap();

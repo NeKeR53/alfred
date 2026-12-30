@@ -11,7 +11,9 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use crate::app_db::{self, AgentScope};
+#[cfg(test)]
+use crate::app_db;
+use crate::app_db::AgentScope;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::permissions::{self, Subject};
 use crate::space::{PlaceTarget, Snapshot};
@@ -34,8 +36,7 @@ mod pill;
 mod tests;
 
 pub use agents::handle;
-pub(crate) use agents::{grant_agent, GrantRequest};
-pub(crate) use crate::conversation_scope::{plain_passage_of, scope_of, tool_scope};
+pub(crate) use crate::conversation_scope::{scope_of, tool_scope};
 #[cfg(test)]
 pub(crate) use crate::conversation_scope::{with_fixed_input, without_fixed_fields};
 pub(crate) use pages::find_page;

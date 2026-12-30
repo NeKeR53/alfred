@@ -67,7 +67,7 @@ pub static TEST_AUTONOMY: std::sync::Mutex<Vec<(&'static str, Autonomy)>> = std:
 
 /// Note au Journal un accord et sa raison (« accord du mode Autonomie totale », « accord de l’utilisateur »).
 pub fn record(state: &AppState, conversation: &str, subject: &str, reason: &str) {
-    crate::functions::journal(state, "agent", subject, true, None, reason, Some(&json!({ "conversation": conversation })));
+    state.port::<dyn crate::functions::api::Functions>().record(state, crate::functions::api::Line { kind: "agent", subject: subject, ok: true, duration_ms: None, summary: reason, detail: Some(&json!({ "conversation": conversation })) });
 }
 
 /// Commandes de la CLI qui demandent l’accord en « Accord à chaque action ».
@@ -123,7 +123,7 @@ pub(crate) async fn ask_beyond_turn(
         title,
         detail,
         vec![ApprovalOption::new("once", "Autoriser", OptionKind::Allow), ApprovalOption::new("deny", "Refuser", OptionKind::Deny)],
-        crate::code_mode::APPROVAL_WAIT,
+        crate::skills::api::APPROVAL_WAIT,
         pill_after,
     )
     .await
@@ -132,7 +132,7 @@ pub(crate) async fn ask_beyond_turn(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::space::Space;
+    use crate::space::types::Space;
     use std::sync::Arc;
 
     /// En « Accord à chaque action », `grant_access`, `validate_client` et `vault_store` attendent l’accord de

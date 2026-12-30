@@ -686,11 +686,6 @@ pub fn apply_correction(state: &AppState, reviewer: &str, reviewed: &str, args: 
 // Échecs pas encore vus (A-32)
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Échecs pas encore vus, par responsable : le compteur de son entrée dans le menu.
-pub fn unseen_failures(state: &AppState, roster: &[crate::agents::api::Agent]) -> HashMap<String, usize> {
-    counted(state, &Owners::from_roster(roster))
-}
-
 pub fn unseen_failures_of(state: &AppState, agents: &[Responsible]) -> HashMap<String, usize> {
     counted(state, &Owners::from_sheets(agents))
 }

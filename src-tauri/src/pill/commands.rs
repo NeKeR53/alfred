@@ -292,9 +292,8 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
             let gesture: Option<String> = opt_arg(args, "gesture")?;
             let path = shown_path(&question, &item).ok_or_else(|| AppError::new("Ce contenu n’est plus affiché."))?;
             let showing = state.port::<dyn crate::documents::api::Showing>();
-            let sessions = state.port::<dyn crate::agents::api::Sessions>();
             let work = move || match gesture {
-                Some(gesture) => viewer::act_on(&*sessions, &path, &gesture).map(|()| Value::Null),
+                Some(gesture) => viewer::act_on(&path, &gesture).map(|()| Value::Null),
                 None => viewer::prepare(&*showing, &question, &item, &path),
             };
             // Une conversion ou un partage réseau prend des secondes.

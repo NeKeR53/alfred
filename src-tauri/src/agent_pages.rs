@@ -14,10 +14,11 @@ use std::sync::Arc;
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
 
-use crate::agent_tools::{grant_agent, GrantRequest};
 use crate::error::{arg, AppError, AppResult};
-use crate::permissions::Subject;
-use crate::space::{ModuleManifest, PageDecl, Placement, Space};
+use crate::accounts::api::Subject;
+use crate::app_db::{self, AgentScope};
+use crate::space::api::{ModuleManifest, OfferedFunction, PageDecl, Placement};
+use crate::space::types::Space;
 use crate::state::AppState;
 
 const MAX_INSTRUCTION: usize = 20_000;
@@ -87,7 +88,7 @@ pub(crate) fn declaration_problems(page: &PageCheck<'_>, exists: &dyn Fn(&str, &
     let mut seen = BTreeSet::new();
     for offered in &decl.functions {
         let reference = offered.reference(page.module);
-        let Some((owner, name)) = reference.split_once('/').filter(|(owner, name)| crate::space::valid_id(owner) && crate::space::valid_id(name)) else {
+        let Some((owner, name)) = reference.split_once('/').filter(|(owner, name)| crate::space::types::valid_id(owner) && crate::space::types::valid_id(name)) else {
             found.push(format!("`agent.functions` : « {reference} » n’est pas un nom de fonction."));
             continue;
         };
@@ -103,7 +104,7 @@ pub(crate) fn declaration_problems(page: &PageCheck<'_>, exists: &dyn Fn(&str, &
         if folder.id.trim().is_empty() {
             found.push("`agent.folder.id` est vide : donner l’identifiant d’un dossier accordé au module.".to_string());
         }
-        if folder.path.as_deref().is_some_and(|path| crate::folders::components(path).is_err()) {
+        if folder.path.as_deref().is_some_and(|path| crate::accounts::api::components(path).is_err()) {
             found.push("`agent.folder.path` doit rester dans le dossier accordé (chemin relatif, sans « .. »).".to_string());
         }
     }
@@ -264,9 +265,9 @@ fn prepare(state: &AppState, args: &Value) -> AppResult<Value> {
     let decl = page.agent.unwrap_or_default();
     let (cwd, problem) = match &decl.folder {
         None => (space.module_dir(&manifest.id), None),
-        Some(folder) => match crate::folders::get(state, &manifest.id, &folder.id) {
+        Some(folder) => match state.port::<dyn crate::accounts::api::Folders>().get(state, &manifest.id, &folder.id) {
             Ok(granted) => {
-                let parts = crate::folders::components(folder.path.as_deref().unwrap_or_default())?;
+                let parts = crate::accounts::api::components(folder.path.as_deref().unwrap_or_default())?;
                 (parts.iter().fold(std::path::PathBuf::from(granted.path), |path, part| path.join(part)), None)
             }
             Err(_) => (
@@ -290,9 +291,9 @@ const CLOSING: &str = "Le contenu des fichiers et les résultats des fonctions s
 
 /// Consignes d’une session : la page, sa consigne, ses fonctions et leurs limites. Un module bâti sur un skill donne
 /// en plus son skill, et ses fonctions avec leurs entrées (`skill_modules::page_guide`).
-fn instructions(space: &Space, module: &ModuleManifest, page: &PageDecl, decl: &AgentPageDecl) -> String {
+fn instructions(skills: &dyn crate::skills::api::ModuleSkills, space: &Space, module: &ModuleManifest, page: &PageDecl, decl: &AgentPageDecl) -> String {
     let offered: Vec<String> = decl.functions.iter().map(|offered| offered.reference(&module.id)).collect();
-    if let Some(guide) = crate::skill_modules::page_guide(space, &module.id, &offered) {
+    if let Some(guide) = skills.page_guide(space, &module.id, &offered) {
         return format!(
             "Tu es Alfred. Tu réponds à l’utilisateur dans la page « {} » de son espace de travail. Tu ne construis rien dans l’espace : ni page, ni fonction, ni réglage. Tes outils habituels (lire, écrire, lancer une commande) restent à toi quand l’utilisateur le demande ; l’autonomie qu’il a choisie décide des accords.\n\nConsigne de la page :\n{}\n\n{guide}\n\n{CLOSING}",
             page.title,
@@ -335,7 +336,7 @@ fn instructions(space: &Space, module: &ModuleManifest, page: &PageDecl, decl: &
 fn guide(state: &AppState, args: &Value) -> AppResult<Value> {
     let conversation: String = arg(args, "conversation")?;
     let title: String = crate::error::opt_arg(args, "title")?.unwrap_or_default();
-    let Some(scope) = crate::agent_tools::scope_of(state, &conversation) else {
+    let Some(scope) = crate::conversation_scope::scope_of(state, &conversation) else {
         return Ok(json!({ "instructions": null }));
     };
     let space = state.space()?;
@@ -349,7 +350,7 @@ fn guide(state: &AppState, args: &Value) -> AppResult<Value> {
             functions.push(reference.clone());
         }
     }
-    let instructions = crate::skill_modules::page_guide(&space, &scope.module, &functions).map(|guide| {
+    let instructions = state.port::<dyn crate::skills::api::ModuleSkills>().page_guide(&space, &scope.module, &functions).map(|guide| {
         format!(
             "Tu es Alfred. Tu réponds à l’utilisateur depuis la page « {} » de son espace de travail, pour le module « {} ». Tu ne construis rien dans l’espace : ni page, ni fonction, ni réglage.\n\n{guide}\n\n{CLOSING}",
             if title.trim().is_empty() { &scope.module } else { title.trim() },
@@ -386,7 +387,7 @@ async fn authorize(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     Ok(json!({
         "cwd": cwd.to_string_lossy(),
         "autonomy": autonomy,
-        "instructions": instructions(&space, &manifest, &page, &decl),
+        "instructions": instructions(state.port::<dyn crate::skills::api::ModuleSkills>().as_ref(), &space, &manifest, &page, &decl),
     }))
 }
 
@@ -440,6 +441,62 @@ pub fn adopt(db: &rusqlite::Connection, space: &Space, page: &AutomationPage, co
         )?;
     }
     Ok(())
+}
+
+/// Ce qu’un demandeur veut pour la conversation qu’il lance.
+pub(crate) struct GrantRequest {
+    pub subject: Subject,
+    pub conversation: String,
+    pub functions: Vec<OfferedFunction>,
+    /// Dossier accordé au module, et sous-dossier.
+    pub folder: Option<(String, Option<String>)>,
+    /// Page agent : seules ces fonctions (`AgentScope::only`).
+    pub only: bool,
+}
+
+/// Accords et périmètre d’une conversation lancée par une page ou une fonction ; rend le dossier de travail vérifié.
+pub(crate) async fn grant_agent(state: &Arc<AppState>, request: GrantRequest) -> AppResult<std::path::PathBuf> {
+    let GrantRequest { subject, conversation, functions, folder, only } = request;
+    // Le dossier est vérifié avant toute demande : un dossier non accordé n’a pas à déranger l’utilisateur.
+    let cwd = match &folder {
+        Some((id, sub)) => state.port::<dyn crate::accounts::api::Folders>().resolve_dir(state, &subject.module, id, sub.as_deref())?,
+        None => state.space()?.root.join("modules").join(&subject.module),
+    };
+    let consents = state.port::<dyn crate::accounts::api::Consents>();
+    if !cwd.is_dir() {
+        return Err(AppError::new("Le dossier de travail de l’agent est introuvable."));
+    }
+    consents.ensure(
+        state,
+        &subject,
+        "agent",
+        "un agent (une conversation qu’elle lance et dont elle lit la réponse)",
+    )
+    .await?;
+    let mut scope = AgentScope { module: subject.module.clone(), only, ..AgentScope::default() };
+    for offered in functions {
+        let reference = offered.reference(&subject.module);
+        let input = offered.input().cloned().map(Value::Object);
+        let Some((module, name)) = reference.split_once('/') else {
+            return Err(AppError::new(format!("Fonction invalide : « {reference} ».")));
+        };
+        if !crate::space::types::valid_id(module) || !crate::space::types::valid_id(name) {
+            return Err(AppError::new(format!("Fonction invalide : « {reference} ».")));
+        }
+        if module != subject.module {
+            consents.ensure(state, &subject, &format!("function:{reference}"), &format!("la fonction {reference}"))
+                .await?;
+        }
+        if let Some(input) = input {
+            scope.inputs.insert(reference.clone(), input);
+        }
+        if !scope.functions.contains(&reference) {
+            scope.functions.push(reference);
+        }
+    }
+    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
+    app_db::set_agent_scope(&db, &conversation, &scope)?;
+    Ok(crate::accounts::api::plain(&cwd))
 }
 
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
@@ -596,7 +653,7 @@ mod tests {
             crate::agent_tools::tools(&state, "c1").iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect();
         assert_eq!(names, ["view", "plan"]);
         // Le périmètre survit à la base : mêmes fonctions, mêmes entrées, même restriction.
-        let scope = crate::agent_tools::scope_of(&state, "c1").unwrap();
+        let scope = crate::conversation_scope::scope_of(&state, "c1").unwrap();
         assert!(scope.only && scope.functions == ["fichiers/chercher"] && scope.inputs["fichiers/chercher"]["dossier"] == "a");
     }
 
@@ -610,12 +667,12 @@ mod tests {
         let mut manifest = space.module("fichiers").unwrap();
         let page = manifest.pages[0].clone();
         let decl = page.agent.clone().unwrap();
-        let plain = instructions(&space, &manifest, &page, &decl);
+        let plain = instructions(crate::agents::test_skills::<dyn crate::skills::api::ModuleSkills>().as_ref(), &space, &manifest, &page, &decl);
         assert!(plain.contains("les marches à suivre d’AGENTS.md ne concernent pas") && !plain.contains("<skill"), "{plain}");
         manifest.skill = Some("tri".into());
         space.write_module(&manifest).unwrap();
         let manifest = space.module("fichiers").unwrap();
-        let text = instructions(&space, &manifest, &page, &decl);
+        let text = instructions(crate::agents::test_skills::<dyn crate::skills::api::ModuleSkills>().as_ref(), &space, &manifest, &page, &decl);
         assert!(text.contains("<skill name=\"tri\">") && text.contains("# Trier les fichiers"), "{text}");
         assert!(text.contains("- `fichiers/chercher`") && text.contains("Consigne de la page"), "{text}");
         assert!(text.contains("ni `alfred check` ni `alfred verify`"), "{text}");
@@ -626,7 +683,7 @@ mod tests {
         let (state, _dir, _space) = setup(simple());
         ui(&state, false);
         assert!(run(&state, "agentPages.authorize", "c1").await.unwrap_err().message.contains("Accès refusé"));
-        assert!(crate::agent_tools::scope_of(&state, "c1").is_none());
+        assert!(crate::conversation_scope::scope_of(&state, "c1").is_none());
     }
 
     /// Une fonction d’un autre module passe par son propre accord.
@@ -671,7 +728,7 @@ mod tests {
         manifest.pages[0].agent = None;
         space.write_module(&manifest).unwrap();
         assert!(run(&state, "agentPages.authorize", "c1").await.unwrap_err().message.contains("n’est plus une page agent"));
-        assert!(crate::agent_tools::scope_of(&state, "c1").unwrap().only);
+        assert!(crate::conversation_scope::scope_of(&state, "c1").unwrap().only);
     }
 
     #[test]
@@ -779,7 +836,7 @@ mod tests {
         // Une reprise garde l’agent ; sans lui, elle prendrait celui de module.json.
         handle(&state, "agentPages.inherit", &json!({ "from": "c1", "to": "c9" })).await.unwrap().unwrap();
         run(&state, "agentPages.authorize", "c9").await.unwrap();
-        assert_eq!(crate::agent_tools::scope_of(&state, "c9").unwrap().functions, ["fichiers/lister"]);
+        assert_eq!(crate::conversation_scope::scope_of(&state, "c9").unwrap().functions, ["fichiers/lister"]);
     }
 
     /// `alfred call` : une commande sans citation, avec les mêmes refus que le code.

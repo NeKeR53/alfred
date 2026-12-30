@@ -167,8 +167,9 @@ pub(super) fn permissions(autonomy: Autonomy, one_shot: bool, tools: bool) -> Ve
 
 /// Skills classiques (sans module) : leurs scripts se lancent sans demande, comme hors d’Alfred. Un skill avec module
 /// n’y est pas : l’agent passe par `alfred`.
-pub(super) fn skill_rules(scripts: &[String], cwd: &Path) -> Vec<Value> {
-    crate::skills::script_commands(scripts, cwd)
+pub(super) fn skill_rules(commands: &dyn crate::skills::api::SkillCommands, scripts: &[String], cwd: &Path) -> Vec<Value> {
+    commands
+        .script_commands(scripts, cwd)
         .into_iter()
         .map(|command| json!({ "action": "shell", "resource": command, "effect": "allow" }))
         .collect()
@@ -786,7 +787,7 @@ fn enclosed(launch: &Launch, server_dir: &Path) -> AppResult<Option<Enclosed>> {
         let (program, programs) = {
             let target = program::target(&launch.program);
             let mut programs = program::folders(&launch.program, &target);
-            programs.extend(std::env::current_exe().ok().and_then(|exe| exe.parent().map(enclosure::real)).into_iter().chain(crate::agent_cli::install(&launch.state).ok()));
+            programs.extend(std::env::current_exe().ok().and_then(|exe| exe.parent().map(enclosure::real)).into_iter().chain(launch.state.port::<dyn crate::entry::api::AlfredCli>().install(&launch.state).ok()));
             programs.retain(|dir| !program::open_to_all(dir));
             (target, programs)
         };
@@ -830,7 +831,7 @@ fn session_environment(launch: &Launch, temp: Option<&Path>) -> AppResult<types:
         set("TMPPREFIX", temp.join("zsh").to_string_lossy().to_string());
     }
     if let Some(token) = &launch.token {
-        for (name, value) in crate::agent_cli::harness_env(&launch.state, launch.port, token) {
+        for (name, value) in launch.state.port::<dyn crate::entry::api::AlfredCli>().harness_env(&launch.state, launch.port, token) {
             set(name, value);
         }
     }
@@ -867,11 +868,12 @@ fn session_rules(state: &AppState, options: &StartOptions, tools: bool) -> Vec<V
         rules.insert(0, rule("shell", "ask"));
     }
     if tools && !options.one_shot {
-        rules.extend(skill_rules(&options.skill_scripts, Path::new(&options.cwd)));
+        let commands = state.port::<dyn crate::skills::api::SkillCommands>();
+        rules.extend(skill_rules(commands.as_ref(), &options.skill_scripts, Path::new(&options.cwd)));
         rules.extend(
-            crate::skills::prefix_commands(&options.cli_commands)
+            crate::skills::api::prefix_commands(&options.cli_commands)
                 .into_iter()
-                .chain(crate::skills::program_commands(&options.skill_programs, &options.skill_homes))
+                .chain(commands.program_commands(&options.skill_programs, &options.skill_homes))
                 .map(|command| json!({ "action": "shell", "resource": command, "effect": "allow" })),
         );
     }
@@ -1276,10 +1278,11 @@ mod tests {
     #[test]
     fn modes_become_session_rules() {
         assert_eq!(permissions(Autonomy::Auto, false, false), Vec::<Value>::new());
-        let skill = skill_rules(&["/espace/skills/relire/scripts/relire.py".to_string()], Path::new("/espace"));
+        let commands = crate::agents::test_skills::<dyn crate::skills::api::SkillCommands>();
+        let skill = skill_rules(commands.as_ref(), &["/espace/skills/relire/scripts/relire.py".to_string()], Path::new("/espace"));
         assert!(skill.iter().all(|rule| rule["action"] == "shell" && rule["effect"] == "allow"));
         assert!(skill.iter().any(|rule| rule["resource"] == "python3 skills/relire/scripts/relire.py *"), "{skill:?}");
-        assert!(skill_rules(&[], Path::new("/espace")).is_empty());
+        assert!(skill_rules(commands.as_ref(), &[], Path::new("/espace")).is_empty());
         assert_eq!(permissions(Autonomy::Workspace, false, true)[0], rule("external_directory", "deny"));
         assert!(permissions(Autonomy::Workspace, false, true).iter().any(|rule| rule["resource"] == "alfred *" && rule["effect"] == "allow"));
         assert_eq!(permissions(Autonomy::Ask, false, false), vec![rule("external_directory", "ask")]);

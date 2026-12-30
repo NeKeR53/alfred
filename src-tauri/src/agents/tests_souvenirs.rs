@@ -28,7 +28,7 @@ async fn facts_reach_the_model(provider: &str) {
     let extra = super::tests_outils::configure(provider, &root, &url);
     let state = AppState::new(&root.join("data")).unwrap();
     let _ = state.server.set(ServerInfo { port: 9 });
-    let space = crate::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+    let space = crate::space::types::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
     let cwd = space.root.clone();
     state.set_space(Some(space));
     let settings = crate::memory::settings::Settings { enabled: true, folder: Some(root.join("memoire").to_string_lossy().into()), ..Default::default() };
@@ -118,7 +118,7 @@ async fn a_real_model_keeps_the_lasting_facts_only() {
     let dir = tempfile::tempdir().unwrap();
     let root = super::real(dir.path());
     let state = AppState::new(&root.join("data")).unwrap();
-    let space = crate::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+    let space = crate::space::types::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
     let cwd = space.root.clone();
     state.set_space(Some(space));
     crate::server::start(state.clone()).await.unwrap();

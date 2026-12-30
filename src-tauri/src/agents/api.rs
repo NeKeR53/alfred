@@ -45,6 +45,14 @@ pub trait Roster: Send + Sync {
     fn applied_autonomy(&self, state: &AppState, conversation: &Value) -> Option<String>;
 }
 
+/// Ce qu’un module dit de ses agents dans `module.json` et dans ses réglages (`module_agent`).
+pub trait ModuleAgents: Send + Sync {
+    /// Harnais, modèle et effort propres au module ; `None` s’il n’en a pas.
+    fn module_harness(&self, state: &AppState, module: &str) -> Option<Harness>;
+    /// Ce que `check` dit de `agent` dans `module.json`.
+    fn agent_problems(&self, agent: &crate::space::api::ModuleAgent) -> Vec<String>;
+}
+
 /// Les sessions des harnais : leur tour, leur dossier, ce que leurs commandes peuvent lancer, les fichiers qu’elles citent.
 pub trait Sessions: Send + Sync {
     /// Harnais, modèle et effort de la session ouverte ; `None` sans session.
@@ -61,8 +69,6 @@ pub trait Sessions: Send + Sync {
     fn file_to_show(&self, reference: &str) -> AppResult<(PathBuf, u64)>;
     /// Chemin complet d’une image citée par un agent, si elle peut s’afficher.
     fn image_to_show(&self, reference: &str) -> AppResult<PathBuf>;
-    /// Ouvre un fichier avec l’app du système (`reveal` : le montre dans son dossier). Un exécutable n’est que montré.
-    fn open_with_system(&self, path: &std::path::Path, reveal: bool) -> AppResult<()>;
 }
 
 /// Les accords demandés à l’utilisateur dans une conversation.

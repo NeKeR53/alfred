@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 use super::{brief, core, tool, Shared};
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::pill::hearing::{self, Part};
+use crate::pill::api::Part;
 
 const ID: &str = "Identifiant de la réunion (`meetings`) ; omis, celle qui s’enregistre, sinon la plus récente.";
 const WHO: &str = "La voix, comme on la dit : `last` (celui qui vient de parler), « Locuteur 2 », son nom, ou l’instant où elle parle (« 12:03 »).";
@@ -157,15 +157,14 @@ async fn show(state: &Shared, conversation: &str, args: &Value) -> AppResult<Val
     let place = opt_arg::<String>(args, "where")?;
     let view = opt_arg::<Part>(args, "view")?;
     if place.as_deref() == Some("closed") {
-        hearing::enlarge(state, None, None);
+        state.port::<dyn crate::pill::api::Showing>().close_meeting(state);
         return Ok(json!({ "shown": "closed" }));
     }
     let meeting = core(state, "meetings.get", json!({ "id": wanted(state, args).await? })).await?;
     let id = meeting["id"].as_str().unwrap_or_default();
     if place.as_deref() == Some("center") {
         // En grand s’il vient de le demander (AP-150) ; sinon elle s’annonce. Déjà en grand, elle change seulement de partie.
-        let direct = crate::pill::request::take(state, conversation, false, false).is_some() && hearing::open_asked(state, id, view);
-        let opened = direct || hearing::offer(state, id, meeting["title"].as_str().unwrap_or_default(), view);
+        let opened = state.port::<dyn crate::pill::api::Showing>().show_meeting(state, conversation, id, meeting["title"].as_str().unwrap_or_default(), view);
         let next = if opened { "La réunion est affichée en grand et se met à jour seule." } else { "Annoncé : l’utilisateur a une notification et ouvre la réunion en grand quand il veut. Ne dis pas qu’elle est ouverte." };
         return Ok(json!({ "shown": "center", "announced": !opened, "opened": opened, "meeting": brief(&meeting), "next": format!("{next} Une phrase, puis termine ton tour.") }));
     }

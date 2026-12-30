@@ -358,7 +358,7 @@ async fn a_native_sub_agent_gets_the_rule_and_runs_its_task() {
     assert!(child.to_string().contains("Qui te donne des ordres"), "le sous-agent n’a pas reçu la règle");
 
     // Le skill donné à un agent n’est pas fermé au sous-agent d’Alfred (AP-93).
-    let space = crate::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+    let space = crate::space::types::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
     std::fs::create_dir_all(space.root.join("skills/courrier")).unwrap();
     std::fs::write(space.root.join("skills/courrier/SKILL.md"), "---\nname: courrier\ndescription: Lit les mails\n---\nLance `courrier`.\n").unwrap();
     state.set_space(Some(space));
@@ -411,7 +411,7 @@ async fn the_agent_keeps_a_rule_through_codex() {
     let root = dir.path().canonicalize().unwrap();
     scripted_codex(&root).await;
     let state = AppState::new(&root.join("data")).unwrap();
-    let space = crate::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+    let space = crate::space::types::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
     let work = space.root.clone();
     state.set_space(Some(space));
     crate::server::start(state.clone()).await.unwrap();
@@ -544,12 +544,12 @@ async fn a_background_command_outlives_its_turn_and_wakes_the_agent() {
     scripted_codex(&root).await;
     let state = AppState::new(&root.join("data")).unwrap();
     let _ = state.server.set(ServerInfo { port: 9 });
-    let space = crate::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+    let space = crate::space::types::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
     state.set_space(Some(space.clone()));
     let work = root.join("travail");
     std::fs::create_dir_all(&work).unwrap();
     let traces = || -> Vec<String> {
-        let db = crate::space_db::open(&space).unwrap();
+        let db = space.open_database().unwrap();
         let mut statement = db.prepare("SELECT status FROM _alfred_agent_watches").unwrap();
         let rows = statement.query_map([], |row| row.get(0)).unwrap();
         rows.collect::<Result<_, _>>().unwrap()

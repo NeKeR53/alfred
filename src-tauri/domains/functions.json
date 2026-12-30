@@ -10,7 +10,6 @@
     "functions",
     "functions::api",
     "jobs",
-    "module_agent",
     "module_cli",
     "module_documents",
     "module_events",
@@ -28,7 +27,5 @@
     "team_sync",
     "webhooks"
   ],
-  "remaining": [
-    "module_agent → agents"
-  ]
+  "remaining": []
 }

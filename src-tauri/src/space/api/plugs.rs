@@ -4,7 +4,7 @@
 use std::sync::{Arc, OnceLock};
 
 use crate::accounts::api::Services;
-use crate::agents::api::Runs;
+use crate::agents::api::{ModuleAgents, Runs};
 use crate::ai::api::Engines;
 use crate::functions::api::{ModuleData, Programs};
 use crate::marketplace::api::ModuleOrigins;
@@ -32,6 +32,7 @@ impl<T: ?Sized> Plug<T> {
 
 pub static SERVICES: Plug<dyn Services> = Plug::empty();
 pub static RUNS: Plug<dyn Runs> = Plug::empty();
+pub static MODULE_AGENTS: Plug<dyn ModuleAgents> = Plug::empty();
 pub static CODE: Plug<dyn Code> = Plug::empty();
 pub static ENGINES: Plug<dyn Engines> = Plug::empty();
 pub static PROGRAMS: Plug<dyn Programs> = Plug::empty();

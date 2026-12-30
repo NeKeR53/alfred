@@ -29,7 +29,7 @@ fn agent_with_folders() -> (std::sync::Arc<crate::state::AppState>, tempfile::Te
     .unwrap();
     crate::agent_roster::bind(&state, "c-veille", saved["id"].as_str().unwrap()).unwrap();
     // Comme le cœur les garde : chemin canonique, sans le préfixe `\\?\` de Windows (`folders::plain`).
-    let canonical = |path: &PathBuf| crate::folders::plain(&path.canonicalize().unwrap());
+    let canonical = |path: &PathBuf| crate::accounts::api::plain(&path.canonicalize().unwrap());
     (state, dir, canonical(&factures), canonical(&rapports))
 }
 
@@ -59,7 +59,7 @@ fn the_folders_of_a_card_reach_each_harness_with_their_level() {
 
     // Claude Code : les deux dossiers ouverts ; Factures lu sans demande, `Edit` refusé, `denyWrite` du bac à sable ;
     // Rapports lu et écrit sans demande, `allowWrite`.
-    let args = claude_arguments(&claude_options(&options, Vec::new()), Some(4242), None).unwrap();
+    let args = claude_arguments(&claude_options(crate::agents::test_skills::<dyn crate::skills::api::SkillCommands>().as_ref(), &options, Vec::new()), Some(4242), None).unwrap();
     let flags = |flag: &str| -> Vec<String> { args.windows(2).filter(|pair| pair[0] == flag).map(|pair| pair[1].clone()).collect() };
     let added = flags("--add-dir");
     assert!(added.contains(&factures_text) && added.contains(&rapports_text), "{added:?}");
@@ -131,7 +131,7 @@ fn a_card_closes_no_module_and_no_tool() {
         crate::agent_roster::bind(&state, id, id).unwrap();
         let mut options = StartOptions { cwd: text(&space.root), conversation: Some(id.into()), autonomy: Autonomy::Workspace, ..StartOptions::default() };
         apply_agent_fence(&state, &mut options);
-        let args = claude_arguments(&claude_options(&options, Vec::new()), Some(4242), None).unwrap().join(" ");
+        let args = claude_arguments(&claude_options(crate::agents::test_skills::<dyn crate::skills::api::SkillCommands>().as_ref(), &options, Vec::new()), Some(4242), None).unwrap().join(" ");
         assert!(!args.contains("Edit(") || !args.contains("modules"), "{id} : {args}");
         assert!(!fence_profile(&options, false).unwrap_or_default().join(" ").contains("modules"), "{id}");
         let tools = crate::agent_tools::tools(&state, id);

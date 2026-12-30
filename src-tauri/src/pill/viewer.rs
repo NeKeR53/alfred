@@ -18,7 +18,6 @@ use serde_json::{json, Value};
 use tauri::http::{Response, StatusCode};
 
 use super::questions::Show;
-use crate::agents::api::Sessions;
 use crate::error::{AppError, AppResult};
 use crate::i18n::fr;
 
@@ -305,10 +304,10 @@ fn part_of(range: &str, size: u64) -> Option<(u64, u64)> {
 }
 
 /// Un geste de l’utilisateur sur le fichier montré.
-pub fn act_on(sessions: &dyn Sessions, path: &Path, gesture: &str) -> AppResult<()> {
+pub fn act_on(path: &Path, gesture: &str) -> AppResult<()> {
     match gesture {
-        "open" => sessions.open_with_system(path, false),
-        "reveal" => sessions.open_with_system(path, true),
+        "open" => crate::host_open::open_with_system(path, false),
+        "reveal" => crate::host_open::open_with_system(path, true),
         "copy" => {
             std::fs::metadata(path).map_err(|error| unreadable(&error))?;
             super::clipboard::copy_files(&[path])

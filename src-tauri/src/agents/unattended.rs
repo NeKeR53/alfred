@@ -62,7 +62,7 @@ fn shell() -> crate::harness_commands::Shell {
 
 /// La conversation est-elle celle d’un passage d’automatisation, ou d’un de ses délégués ? Personne n’y répond.
 pub fn is_run(state: &AppState, conversation: &str) -> bool {
-    crate::agent_tools::scope_of(state, conversation).is_some_and(|scope| is_run_scope(&scope))
+    crate::conversation_scope::scope_of(state, conversation).is_some_and(|scope| is_run_scope(&scope))
 }
 
 pub fn is_run_scope(scope: &crate::app_db::AgentScope) -> bool {

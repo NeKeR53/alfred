@@ -274,7 +274,7 @@ async fn a_script_reaches_every_module_but_a_secret_one() {
 fn outlook(conversation: &str, inside: &str, more: &[(&str, &str)]) -> (Arc<AppState>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let state = AppState::new(&dir.path().join("data")).unwrap();
-    let space = crate::space::Space::open_or_create(&dir.path().join("mon espace"), Some("Essai")).unwrap();
+    let space = crate::space::types::Space::open_or_create(&dir.path().join("mon espace"), Some("Essai")).unwrap();
     let skill = space.root.join("skills/outlook");
     state.set_space(Some(space));
     let package = skill.join(inside).join("olk");

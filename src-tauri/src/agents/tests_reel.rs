@@ -163,7 +163,7 @@ async fn unattended_run(provider: &str) {
     let dir = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir_in(crate::layout::home_dir().unwrap()).unwrap();
     let state = AppState::new(&dir.path().join("alfred")).unwrap();
-    let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
+    let space = crate::space::types::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
     let root = space.root.clone();
     for name in ["courrier", "secret"] {
         std::fs::create_dir_all(root.join("skills").join(name)).unwrap();
@@ -203,7 +203,7 @@ async fn unattended_run(provider: &str) {
 async fn entrusted_skill(provider: &str) {
     let dir = tempfile::tempdir().unwrap();
     let state = AppState::new(&dir.path().join("alfred")).unwrap();
-    let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
+    let space = crate::space::types::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
     let root = space.root.clone();
     let bin = dir.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -246,7 +246,7 @@ async fn a_card_decides(provider: &str, card: bool) {
     let dir = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir_in(crate::layout::home_dir().unwrap()).unwrap();
     let state = AppState::new(&dir.path().join("alfred")).unwrap();
-    let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
+    let space = crate::space::types::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
     let root = super::real(&space.root);
     state.set_space(Some(space));
     let _ = state.server.set(ServerInfo { port: 9 });
@@ -290,7 +290,7 @@ async fn card_in_every_mode(provider: &str) {
     let dir = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir_in(crate::layout::home_dir().unwrap()).unwrap();
     let state = AppState::new(&dir.path().join("alfred")).unwrap();
-    let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
+    let space = crate::space::types::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
     let root = super::real(&space.root);
     for (parent, name) in [("skills", "courrier"), ("skills", "coffre"), (".claude/skills", "projet")] {
         let skill = root.join(parent).join(name);
@@ -797,7 +797,7 @@ async fn claude_suivi_de_factures() {
     let keep = tempfile::Builder::new().prefix("alfred-essai-factures-").tempdir().unwrap().keep();
     let data = keep.join("alfred");
     let state = AppState::new(&data).unwrap();
-    let space = crate::space::Space::open_or_create(&keep.join("espace"), Some("Essai")).unwrap();
+    let space = crate::space::types::Space::open_or_create(&keep.join("espace"), Some("Essai")).unwrap();
     crate::docs::materialize(&space).unwrap();
     let root = space.root.clone();
     state.set_space(Some(space));

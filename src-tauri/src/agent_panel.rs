@@ -79,7 +79,7 @@ struct Line {
 }
 
 fn exchanges(state: &AppState, space: &Space, agent: &str) -> AppResult<Value> {
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     let mut lines: Vec<Line> = Vec::new();
     let limit = MAX_EXCHANGES as i64;
     if has_table(&db, "_alfred_agent_tasks")?
@@ -298,7 +298,7 @@ pub fn panel(state: &AppState, agent: &str, now: i64) -> AppResult<Value> {
         "notebook": part(|| notebook(&space, agent)),
         "activity": part(|| activity(state, &space, agent, now)),
         // Activités en cours (AP-10), déjà en mémoire : le panneau les suit ensuite par `pill:activities`.
-        "activities": crate::pill::activities::view_value(),
+        "activities": state.port::<dyn crate::pill::api::Activity>().view(),
     }))
 }
 
@@ -313,14 +313,14 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     let worker = state.clone();
     Some(match command {
         "roster.panel" => {
-            crate::vault::blocking(move || panel(&worker, &agent, chrono::Utc::now().timestamp_millis())).await
+            crate::accounts::api::blocking(move || panel(&worker, &agent, chrono::Utc::now().timestamp_millis())).await
         }
         _ => {
             let path = match opt_arg::<String>(args, "path") {
                 Ok(path) => path,
                 Err(error) => return Some(Err(error)),
             };
-            crate::vault::blocking(move || notebook_read(&worker, &agent, path)).await
+            crate::accounts::api::blocking(move || notebook_read(&worker, &agent, path)).await
         }
     })
 }

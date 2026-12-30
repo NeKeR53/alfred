@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 
 use super::event::{AgentTask, TaskKind};
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::Space;
+use crate::space::types::Space;
 use crate::state::AppState;
 
 /// Échéance par défaut et maximale d’un suivi.
@@ -29,7 +29,7 @@ const DEFAULT_MINUTES: i64 = 60;
 const MAX_MINUTES: i64 = 7 * 24 * 60;
 
 fn open(space: &Space) -> AppResult<Connection> {
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS _alfred_agent_watches (
            id TEXT PRIMARY KEY, conversation TEXT NOT NULL, event TEXT NOT NULL, filter TEXT NOT NULL,
@@ -49,7 +49,7 @@ pub fn matches(filter: &Value, payload: &Value) -> bool {
 }
 
 fn valid_event(event: &str) -> bool {
-    event.split_once('/').is_some_and(|(module, id)| crate::space::valid_id(module) && crate::space::valid_id(id))
+    event.split_once('/').is_some_and(|(module, id)| crate::space::types::valid_id(module) && crate::space::types::valid_id(id))
 }
 
 fn row(row: &rusqlite::Row) -> rusqlite::Result<Value> {
@@ -441,7 +441,7 @@ pub fn wake_message(watch: &Value) -> String {
 
 /// Une page (ou une fonction) n’agit que sur les conversations lancées par son module.
 pub fn ensure_owned(state: &AppState, args: &Value, conversation: &str) -> AppResult<()> {
-    let subject: crate::permissions::Subject = arg(args, "subject")?;
+    let subject: crate::accounts::api::Subject = arg(args, "subject")?;
     let scope = state
         .app_db
         .lock()

@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use super::{agent_dir, glyph, find, fingerprint, icon_names, lock_db, set_approval, write_files, Definition, ALFRED, BUILDER, CHANGED};
 use crate::error::{AppError, AppResult};
 use crate::section_icons::{self, Format};
-use crate::space::Space;
+use crate::space::types::Space;
 use crate::state::AppState;
 
 /// Teintes d’identité de socle-ui (`HUES`), dans son ordre.
@@ -220,7 +220,7 @@ pub async fn set_agent_icon(state: &std::sync::Arc<AppState>, args: &Value, http
         .to_string();
     let change = change_from(args, https_only).await?;
     let worker = state.clone();
-    crate::vault::blocking(move || apply(&worker, &id, change)).await
+    crate::accounts::api::blocking(move || apply(&worker, &id, change)).await
 }
 
 pub fn tool() -> Value {

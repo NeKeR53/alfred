@@ -326,7 +326,7 @@ async fn every_agent_has_every_capability_and_only_the_microphone_follows_its_bo
     save_by_user(&state, &json!({ "name": "Lecteur", "mission": "Lit les contrats.", "microphone": false })).unwrap();
     bind(&state, "lecteur-1", "lecteur").unwrap();
     let reader = names("lecteur-1");
-    let module = crate::space::ModuleManifest { id: "lecture".into(), name: "Lecture".into(), ..Default::default() };
+    let module = crate::space::api::ModuleManifest { id: "lecture".into(), name: "Lecture".into(), ..Default::default() };
     state.space().unwrap().write_module(&module).unwrap();
     assert_eq!(reader, names("alfred-1"));
     let refused = run(&state, "lecteur-1", "meeting_start", json!({})).await.unwrap_err().message;
@@ -395,8 +395,8 @@ async fn each_tool_calls_the_service_the_sdk_already_uses() {
         name: "Notes".into(),
         search: vec![IndexDecl { id: "texte".into(), table: "notes_n".into(), key: "uid".into(), columns: vec!["corps".into()], files: vec![] }],
         functions: vec![
-            FunctionDecl { id: "importer".into(), effect: Some(crate::space::Effect::Write), ..Default::default() },
-            FunctionDecl { id: "compter".into(), effect: Some(crate::space::Effect::Read), ..Default::default() },
+            FunctionDecl { id: "importer".into(), effect: Some(crate::space::api::Effect::Write), ..Default::default() },
+            FunctionDecl { id: "compter".into(), effect: Some(crate::space::api::Effect::Read), ..Default::default() },
         ],
         ..Default::default()
     };

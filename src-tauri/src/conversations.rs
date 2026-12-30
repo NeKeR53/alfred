@@ -9,9 +9,6 @@ use base64::Engine;
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 
-pub(crate) use crate::host_open::open_with_system;
-#[cfg(test)]
-use crate::host_open::runs_when_opened;
 use crate::app_db;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::state::AppState;
@@ -264,7 +261,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             save(&*state.app_db()?, &id, &space, &text, &header)?;
             // Archivée, elle n’attend plus rien : ses questions partent (AP-158).
             if conversation["archived"] == json!(true) {
-                crate::pill::closing::drop_questions(state, |question| question.conversation == id);
+                state.port::<dyn crate::pill::api::Attention>().withdraw(state, crate::pill::api::Gone::Conversation(&id));
             }
             Ok(Value::Null)
         }),
@@ -281,14 +278,14 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             {
                 let db = state.app_db()?;
                 db.execute("DELETE FROM conversations WHERE id = ?1", params![id])?;
-                crate::mockup_gate::forget(&db, &id)?;
             }
+            state.port::<dyn crate::studio::api::Mockups>().forget(state, &id)?;
             crate::agents::task_course::forget(state, &id)?;
             if let Ok(dir) = exchange_path(state, &id) {
                 crate::best_effort::remove_dir_all(&dir);
             }
             crate::agents::session::forget_first_instructions(state, &id);
-            crate::pill::conversation_deleted(state, &id);
+            state.port::<dyn crate::pill::api::Exchanges>().conversation_deleted(state, &id);
             Ok(Value::Null)
         }),
 
@@ -336,7 +333,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "files.open" | "files.reveal" => crate::blocking::run(|| {
             let reference: String = arg(args, "path")?;
             let base: Option<String> = opt_arg(args, "base")?;
-            open_with_system(&resolve_path(&reference, base.as_deref()), command == "files.reveal")?;
+            crate::host_open::open_with_system(&resolve_path(&reference, base.as_deref()), command == "files.reveal")?;
             Ok(Value::Null)
         }),
         // Un lien d’un message (AP-166).
@@ -456,6 +453,7 @@ fn file_stat(path: &std::path::Path) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use crate::host_open::runs_when_opened;
     use super::*;
 
     fn base() -> rusqlite::Connection {
