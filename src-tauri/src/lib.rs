@@ -46,6 +46,7 @@ mod design_lint;
 mod dispatch;
 mod document_pages;
 mod documents;
+mod editor_command;
 mod docs;
 mod error;
 mod events;

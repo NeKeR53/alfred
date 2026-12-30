@@ -643,7 +643,7 @@ fn spawn(program: &Path, args: &[&std::ffi::OsStr], dir: &Path) -> AppResult<()>
 /// que ce poste ne sait pas lancer.
 fn chosen_editor(state: &AppState, path: &Path) -> Option<(String, std::process::Command)> {
     let setting = state.app_db.lock().ok().and_then(|db| app_db::get_setting(&db, "agents.textEditor").ok().flatten())?;
-    let command = crate::agent_workspace::text_editor_command(setting["command"].as_str()?, path).ok()?;
+    let command = crate::editor_command::text_editor_command(setting["command"].as_str()?, path).ok()?;
     let name = Path::new(command.get_program()).file_stem()?.to_string_lossy().to_string();
     Some((name, command))
 }
@@ -928,13 +928,22 @@ mod tests {
     }
 
     #[test]
-    fn an_unreadable_setting_is_an_error_and_is_not_written_over() {
-        let (state, dir) = crate::clients::testing::test_state();
+    fn an_unreadable_setting_reads_as_absent_and_is_kept_aside() {
+        let (state, _dir) = crate::clients::testing::test_state();
+        let dir = tempfile::tempdir().unwrap();
         let kept = json!("forme d’une autre version");
         app_db::set_setting(&state.app_db.lock().unwrap(), SETTING, &kept).unwrap();
-        assert!(list(&state, "produits").is_err());
-        assert!(grant(&state, "produits", dir.path(), None, "user").is_err());
-        assert_eq!(app_db::get_setting(&state.app_db.lock().unwrap(), SETTING).unwrap(), Some(kept));
+        let copy = || app_db::get_setting(&state.app_db.lock().unwrap(), &format!("{SETTING}.illisible")).unwrap();
+        assert!(list(&state, "produits").unwrap().is_empty());
+        assert_eq!(app_db::get_setting(&state.app_db.lock().unwrap(), SETTING).unwrap(), Some(kept.clone()), "la lecture ne touche pas la clé");
+        grant(&state, "produits", dir.path(), None, "user").unwrap();
+        assert_eq!(list(&state, "produits").unwrap().len(), 1);
+        assert_eq!(copy(), Some(kept.clone()));
+        // Une autre valeur illisible ne prend pas la place de la première copie.
+        app_db::set_setting(&state.app_db.lock().unwrap(), SETTING, &json!(7)).unwrap();
+        assert!(list(&state, "produits").unwrap().is_empty());
+        assert_eq!(copy(), Some(kept));
+        assert_eq!(app_db::get_setting(&state.app_db.lock().unwrap(), &format!("{SETTING}.illisible.2")).unwrap(), Some(json!(7)));
     }
 
     #[tokio::test(flavor = "multi_thread")]

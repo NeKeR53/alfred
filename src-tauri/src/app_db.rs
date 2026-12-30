@@ -115,12 +115,41 @@ pub fn get_setting(db: &Connection, key: &str) -> AppResult<Option<Value>> {
     Ok(text.and_then(|text| serde_json::from_str(&text).ok()))
 }
 
-/// Un réglage lu dans son type. Absent : `None`. Présent mais illisible (version plus ancienne, base abîmée) : une
-/// erreur, jamais une valeur vide que l’écriture suivante garderait à sa place.
+/// Un réglage lu dans son type. Absent : `None`. Présent mais illisible (version plus ancienne, base abîmée) : mis de
+/// côté, et lu comme absent ; la clé ne change qu’à la prochaine écriture, la copie reste.
 pub fn get_typed<T: serde::de::DeserializeOwned>(db: &Connection, key: &str) -> AppResult<Option<T>> {
+    get_typed_or(db, key, || None)
+}
+
+/// [`get_typed`], quand un réglage illisible ne vaut pas un réglage absent : `unreadable` dit ce qu’il donne.
+pub fn get_typed_or<T: serde::de::DeserializeOwned>(db: &Connection, key: &str, unreadable: impl FnOnce() -> Option<T>) -> AppResult<Option<T>> {
     let text: Option<String> =
         db.query_row("SELECT value FROM settings WHERE key = ?1", params![key], |row| row.get(0)).optional()?;
-    Ok(text.map(|text| serde_json::from_str::<Option<T>>(&text)).transpose()?.flatten())
+    let Some(text) = text else { return Ok(None) };
+    match serde_json::from_str::<Option<T>>(&text) {
+        Ok(value) => Ok(value),
+        Err(error) => {
+            keep_unreadable(db, key, &text, &error)?;
+            Ok(unreadable())
+        }
+    }
+}
+
+/// Copie la valeur brute sous `<clé>.illisible` (puis `.illisible.2`…) : aucune copie n’en remplace une autre. Le
+/// journal technique le dit une fois par valeur.
+fn keep_unreadable(db: &Connection, key: &str, text: &str, error: &serde_json::Error) -> AppResult<()> {
+    let mut copy = format!("{key}.illisible");
+    for rank in 2.. {
+        if db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?1, ?2)", params![copy, text])? == 1 {
+            log::warn!("Réglage « {key} » illisible, mis de côté sous « {copy} » : {error}");
+            break;
+        }
+        if db.query_row("SELECT value FROM settings WHERE key = ?1", params![copy], |row| row.get::<_, String>(0))? == text {
+            break;
+        }
+        copy = format!("{key}.illisible.{rank}");
+    }
+    Ok(())
 }
 
 pub fn set_setting(db: &Connection, key: &str, value: &Value) -> AppResult<()> {

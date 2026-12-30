@@ -366,15 +366,10 @@ impl Pill {
 /// ou illisible, la reprise d’avant : les contenus demandés et jamais ouverts.
 pub(super) fn restore(db: &rusqlite::Connection, pill: &mut Pill) -> AppResult<()> {
     // Une suite peut arriver après le redémarrage (AP-182).
-    let marks = crate::app_db::get_setting(db, super::settled::SETTING)?.and_then(|value| serde_json::from_value(value).ok());
+    let marks = crate::app_db::get_typed(db, super::settled::SETTING)?;
     pill.restore_settled(marks.unwrap_or_default());
-    let text: Option<String> = db.query_row("SELECT value FROM settings WHERE key = ?1", params![CARDS_SETTING], |row| row.get(0)).optional()?;
-    match text.map(|text| serde_json::from_str::<Vec<Saved>>(&text)) {
-        Some(Ok(saved)) => pill.restore_cards(db, saved),
-        Some(Err(error)) => {
-            log::warn!("Cartes de la pastille illisibles : {error}");
-            contents::restore(db, pill)
-        }
+    match crate::app_db::get_typed::<Vec<Saved>>(db, CARDS_SETTING)? {
+        Some(saved) => pill.restore_cards(db, saved),
         None => contents::restore(db, pill),
     }
 }
@@ -387,7 +382,7 @@ pub(super) fn cut_turns(db: &rusqlite::Connection) -> AppResult<Vec<Report>> {
         "SELECT id, header, data FROM conversations WHERE space = ?1 AND header IS NOT NULL AND json_extract(header, '$.lastStatus') = 'running' ORDER BY updated_at",
     )?;
     let rows: Vec<(String, String, String)> = statement.query_map(params![space], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?.collect::<Result<_, _>>()?;
-    let mut told: Vec<String> = crate::app_db::get_setting(db, CUT_SETTING)?.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default();
+    let mut told: Vec<String> = crate::app_db::get_typed(db, CUT_SETTING)?.unwrap_or_default();
     let before = told.len();
     let mut cards = Vec::new();
     for (id, header, data) in rows {

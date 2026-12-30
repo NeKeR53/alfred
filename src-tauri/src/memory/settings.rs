@@ -168,18 +168,19 @@ fn upgraded(old: Settings) -> Settings {
 }
 
 /// Réglages illisibles : la mémoire reste coupée, car l’utilisateur l’avait peut-être coupée.
-fn closed(error: &serde_json::Error) -> Settings {
-    log::warn!("réglages de la mémoire illisibles, mémoire coupée : {error}");
+fn closed() -> Settings {
     Settings { general: Some(false), announced: true, ..Default::default() }
 }
 
-fn read(value: Value) -> Settings {
-    serde_json::from_value(value).map_or_else(|error| closed(&error), upgraded)
+fn stored(db: &rusqlite::Connection) -> AppResult<Settings> {
+    // Lus, les réglages d’avant passent par la reprise ([`upgraded`]).
+    let kept = crate::app_db::get_typed_or(db, SETTING, || Some(closed()))?;
+    Ok(kept.map(upgraded).unwrap_or_default())
 }
 
 pub fn load(state: &AppState) -> AppResult<Settings> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    Ok(crate::app_db::get_setting(&db, SETTING)?.map(read).unwrap_or_default())
+    stored(&db)
 }
 
 #[cfg(test)]
@@ -192,7 +193,7 @@ pub fn save(state: &AppState, settings: &Settings) -> AppResult<()> {
 /// d’avant et d’après.
 pub fn change(state: &AppState, work: impl FnOnce(&mut Settings) -> AppResult<()>) -> AppResult<(Settings, Settings)> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    let before = crate::app_db::get_setting(&db, SETTING)?.map(read).unwrap_or_default();
+    let before = stored(&db)?;
     let mut after = before.clone();
     work(&mut after)?;
     crate::app_db::set_setting(&db, SETTING, &serde_json::to_value(&after)?)?;
@@ -417,6 +418,8 @@ mod tests {
         assert!(!load(&state).unwrap().any_active() && !upgrade(&state).unwrap());
         change(&state, |settings| apply(settings, &json!({ "general": true }))).unwrap();
         assert!(load(&state).unwrap().active("reunions"));
+        let copy = crate::app_db::get_setting(&state.app_db.lock().unwrap(), &format!("{SETTING}.illisible")).unwrap();
+        assert_eq!(copy, Some(json!({ "enabled": "peut-être" })));
     }
 
     /// Un essai, une copie : leur mémoire reste à côté de leurs données.

@@ -730,7 +730,8 @@ fn online_entry(module: &str, capability: Capability, remote: &RemoteProvider) -
 }
 
 fn read_online(db: &rusqlite::Connection) -> AppResult<Option<Online>> {
-    crate::app_db::get_typed(db, ONLINE_SETTING)
+    // Illisible n’est pas absent : sans ce réglage tout service proposé sert, illisible il attend le clic.
+    crate::app_db::get_typed_or(db, ONLINE_SETTING, || Some(Online::default()))
 }
 
 /// Ce service proposé par un module attend-il le clic de l’utilisateur avant que le travail parte en ligne ?

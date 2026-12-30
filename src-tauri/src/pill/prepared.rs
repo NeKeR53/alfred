@@ -262,7 +262,7 @@ fn running() -> std::sync::MutexGuard<'static, std::collections::HashSet<String>
 /// Le lancement s’inscrit avant de partir. `None` : à lancer ; sinon ce qu’on en sait déjà.
 fn claim(state: &AppState, id: &str) -> AppResult<Option<Outcome>> {
     let db = state.app_db.lock().map_err(|_| problem("La base d’Alfred est indisponible."))?;
-    let mut known = crate::app_db::get_setting(&db, SETTING)?.unwrap_or_else(|| json!({}));
+    let mut known = Value::Object(crate::app_db::get_typed(&db, SETTING)?.unwrap_or_default());
     match known[id]["state"].as_str() {
         None => {}
         Some("done") => return Ok(Some(Outcome::Already)),
@@ -290,7 +290,7 @@ fn note(state: &AppState, id: &str, outcome: &Outcome) {
         Outcome::Already | Outcome::Running | Outcome::Unknown(_) => return,
     };
     let noted = state.app_db.lock().map_err(|_| problem("La base d’Alfred est indisponible.")).and_then(|db| {
-        let mut known = crate::app_db::get_setting(&db, SETTING)?.unwrap_or_else(|| json!({}));
+        let mut known = Value::Object(crate::app_db::get_typed(&db, SETTING)?.unwrap_or_default());
         known[id] = json!({ "state": word, "at": super::now_ms() });
         crate::app_db::set_setting(&db, SETTING, &known)
     });
