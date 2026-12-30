@@ -1,6 +1,7 @@
 //! Lire et écrire les manifestes de l’espace.
 
 use super::*;
+pub use crate::space::api::write_json;
 
 /// Manifestes déjà lus, relus dès que leur fichier change.
 static MANIFESTS: crate::kept_json::Kept<ModuleManifest> = crate::kept_json::Kept::new();
@@ -20,32 +21,6 @@ impl From<std::io::Error> for Unread {
 pub fn forget_manifests() {
     MANIFESTS.forget();
     crate::module_lock::forget();
-}
-
-pub fn write_json<T: Serialize>(path: &Path, value: &T) -> AppResult<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let mut text = serde_json::to_string_pretty(value)?;
-    text.push('\n');
-    // Un lien symbolique reste un lien : c’est le fichier qu’il désigne qui est remplacé.
-    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    crate::atomic::write(&target, text.as_bytes(), false)?;
-    Ok(())
-}
-
-/// « fonction » ou « module/fonction » du module lui-même : ce qu’un déclencheur d’un module peut lancer. `foreign` : le
-/// refus d’une fonction d’un autre module.
-pub(crate) fn local_function(module: &str, function: &str, foreign: &str) -> AppResult<String> {
-    let local = match function.split_once('/') {
-        Some((owner, local)) if owner == module => local,
-        Some(_) => return Err(AppError::new(foreign)),
-        None => function,
-    };
-    if !valid_id(local) {
-        return Err(AppError::new(format!("Fonction invalide : « {function} ».")));
-    }
-    Ok(local.to_string())
 }
 
 impl Space {

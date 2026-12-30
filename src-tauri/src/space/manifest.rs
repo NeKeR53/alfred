@@ -565,20 +565,6 @@ impl Requirement {
     }
 }
 
-/// Version « majeur.mineur.correctif » ; les composantes absentes valent zéro.
-pub fn parse_version(text: &str) -> Option<[u64; 3]> {
-    let text = text.trim();
-    let text = text.strip_prefix('v').unwrap_or(text);
-    let mut parts = [0u64; 3];
-    for (index, piece) in text.split('.').enumerate() {
-        if index == 3 || piece.is_empty() || !piece.bytes().all(|byte| byte.is_ascii_digit()) {
-            return None;
-        }
-        parts[index] = piece.parse().ok()?;
-    }
-    Some(parts)
-}
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SectionDecl {

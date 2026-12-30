@@ -18,9 +18,10 @@ use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::space::{valid_id, Space, LOCAL_DIR};
 use crate::space_db::{self, owned_tables};
 use crate::state::AppState;
+use crate::space::types::FILES_DIR;
+pub(crate) use crate::space::api::copy_dir;
 
 const BACKUPS_DIR: &str = "backups";
-const FILES_DIR: &str = "files";
 const META_FILE: &str = "backup.json";
 const SETTINGS_FILE: &str = "backups.json";
 pub const EXPORT_FORMAT: &str = "alfred-module-data";
@@ -103,7 +104,7 @@ fn backups_dir(space: &Space) -> PathBuf {
 }
 
 pub fn files_root(space: &Space) -> PathBuf {
-    local(space).join(FILES_DIR)
+    space.files_root()
 }
 
 /// Réglages des sauvegardes : absents, ceux par défaut. Abîmés : une erreur, car les réglages par défaut feraient
@@ -140,20 +141,6 @@ fn dir_size(path: &Path) -> u64 {
             _ => entry.metadata().map(|meta| meta.len()).unwrap_or(0),
         })
         .sum()
-}
-
-pub(crate) fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(to)?;
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        let target = to.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_dir(&entry.path(), &target)?;
-        } else {
-            std::fs::copy(entry.path(), &target)?;
-        }
-    }
-    Ok(())
 }
 
 /// Fichiers d’un module : un dossier par fichier (`<id>/<nom>` et `meta.json`).

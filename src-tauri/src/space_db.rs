@@ -13,7 +13,10 @@ use serde_json::{json, Map, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::permissions::Subject;
-use crate::space::types::{valid_id, Space, LOCAL_DIR};
+use crate::space::api::SqlParam;
+use crate::space::types::{valid_id, Space};
+pub(crate) use crate::space::types::{checksum, owned_tables, set_actor};
+pub use crate::space::types::{table_prefix, MigrationProblem};
 use crate::state::AppState;
 
 const MAX_ROWS: usize = 5_000;
@@ -22,44 +25,8 @@ const WATCH_EVERY: i32 = 10_000;
 /// Préfixe des tables et des déclencheurs qu’Alfred gère lui-même dans la base de l’espace.
 pub const ALFRED_PREFIX: &str = "_alfred_";
 
-/// Préfixe des tables d’un module : son identifiant, tirets remplacés (un nom SQL n’en accepte pas sans guillemets).
-pub fn table_prefix(module: &str) -> String {
-    format!("{}_", module.replace('-', "_"))
-}
-
 pub(crate) fn open(space: &Space) -> AppResult<Connection> {
-    #[cfg(test)]
-    tests::OPENED.with(|opened| opened.set(opened.get() + 1));
-    std::fs::create_dir_all(space.root.join(LOCAL_DIR))?;
-    let db = Connection::open(space.root.join(LOCAL_DIR).join("data.sqlite"))?;
-    db.execute_batch(
-        "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;
-         CREATE TABLE IF NOT EXISTS _alfred_migrations (
-           module TEXT NOT NULL, name TEXT NOT NULL, applied_at TEXT NOT NULL, PRIMARY KEY (module, name));",
-    )?;
-    // Empreinte du fichier appliqué : une migration réécrite après coup est signalée au lieu d’être ignorée.
-    let has_checksum = |db: &Connection| -> AppResult<bool> {
-        Ok(db.prepare("SELECT 1 FROM pragma_table_info('_alfred_migrations') WHERE name = 'checksum'")?.exists([])?)
-    };
-    if !has_checksum(&db)? {
-        // Deux ouvertures en même temps peuvent toutes deux voir la colonne absente : celle qui arrive en second la
-        // trouve ajoutée par l’autre (« duplicate column name »), ce n’est pas une erreur.
-        if let Err(error) = db.execute_batch("ALTER TABLE _alfred_migrations ADD COLUMN checksum TEXT;") {
-            if !has_checksum(&db)? {
-                return Err(error.into());
-            }
-        }
-    }
-    // Auteur des écritures, lu par les déclencheurs de l’historique : Alfred lui-même, sauf si l’appel le précise.
-    set_actor(&db, "alfred")?;
-    Ok(db)
-}
-
-/// Empreinte d’une migration, insensible aux fins de ligne et aux espaces en fin de fichier.
-pub(crate) fn checksum(sql: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let normalized = sql.replace("\r\n", "\n");
-    crate::hex::encode(&Sha256::digest(normalized.trim_end().as_bytes()))
+    space.open_database()
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -179,16 +146,19 @@ fn from_sql(value: ValueRef<'_>) -> Value {
     }
 }
 
-fn bind(args: &Value) -> Vec<SqlValue> {
-    args.get("params").and_then(Value::as_array).map(|values| values.iter().map(to_sql).collect()).unwrap_or_default()
+/// Une valeur du contrat, telle que SQLite la reçoit.
+pub(crate) fn param(value: &SqlParam) -> SqlValue {
+    match value {
+        SqlParam::Null => SqlValue::Null,
+        SqlParam::Integer(number) => SqlValue::Integer(*number),
+        SqlParam::Real(number) => SqlValue::Real(*number),
+        SqlParam::Text(text) => SqlValue::Text(text.clone()),
+        SqlParam::Blob(bytes) => SqlValue::Blob(bytes.clone()),
+    }
 }
 
-/// Fixe l’auteur rendu par `alfred_actor()` sur cette connexion.
-pub(crate) fn set_actor(db: &Connection, actor: &str) -> AppResult<()> {
-    use rusqlite::functions::FunctionFlags;
-    let actor = actor.to_string();
-    db.create_scalar_function("alfred_actor", 0, FunctionFlags::SQLITE_UTF8, move |_| Ok(actor.clone()))?;
-    Ok(())
+fn bind(args: &Value) -> Vec<SqlValue> {
+    args.get("params").and_then(Value::as_array).map(|values| values.iter().map(to_sql).collect()).unwrap_or_default()
 }
 
 /// Exécute une requête pour un module ; renvoie les lignes (lecture) ou le nombre de lignes touchées (écriture).
@@ -278,14 +248,6 @@ fn execute(space: &Space, module: &str, actor: &str, sql: &str, parameters: &[Sq
     let changes =
         statement.execute(rusqlite::params_from_iter(parameters.iter())).map_err(|error| sql_error(error, module))?;
     Ok(json!({ "changes": changes, "lastInsertId": db.last_insert_rowid() }))
-}
-
-#[derive(Debug, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MigrationProblem {
-    pub module: String,
-    pub file: String,
-    pub message: String,
 }
 
 /// Applique, module par module, les migrations pas encore passées. Chaque fichier est une transaction : une erreur
@@ -444,21 +406,6 @@ fn apply_module_migrations(space: &Space, module: &str, kept: &mut Option<Connec
     Ok(applied_any)
 }
 
-/// Tables du module qui ne sont à aucun module plus précis (celles de « suivi-ajouts » ne sont pas à « suivi »).
-pub(crate) fn owned_tables(db: &Connection, space: &Space, module: &str) -> AppResult<Vec<String>> {
-    let own = table_prefix(module);
-    let longer: Vec<String> =
-        space.module_ids().iter().map(|id| table_prefix(id)).filter(|prefix| prefix.len() > own.len()).collect();
-    let mut statement = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'")?;
-    let tables: Vec<String> = statement.query_map([], |row| row.get(0))?.filter_map(Result::ok).collect();
-    Ok(tables
-        .into_iter()
-        .filter(|table| {
-            table.starts_with(&own) && !longer.iter().any(|other| other.starts_with(&own) && table.starts_with(other.as_str()))
-        })
-        .collect())
-}
-
 /// Refuse une clé étrangère vers la table d’un autre module : elle ferait échouer ses suppressions (l’autoriseur de
 /// l’autre module refuse de lire la table qui la référence) ou les répercuterait dans des données qui ne sont pas
 /// les siennes.
@@ -577,10 +524,7 @@ mod tests {
     use super::*;
     use crate::space::{PlaceTarget, Space};
 
-    thread_local! {
-        /// Ouvertures de la base par cet essai.
-        pub static OPENED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    }
+    use crate::space::types::OPENED;
 
     /// La vérification des migrations et la requête partagent une connexion : celle d’Alfred d’abord, puis limitée au
     /// module. Aucun droit d’Alfred ne passe à la requête, même juste après une migration.

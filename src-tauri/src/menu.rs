@@ -15,6 +15,7 @@ use crate::error::{AppError, AppResult};
 use crate::space::{
     account_key, slug, valid_id, Override, Problem, ResolvedPage, ResolvedSection, Space, SpaceManifest,
 };
+pub use crate::space::api::{forget_module, rewrite};
 
 /// Page de l’utilisateur : une entrée du menu, avec ses onglets.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -896,34 +897,6 @@ impl Space {
         }
         self.write_manifest(&manifest)
     }
-}
-
-/// Oublie dans le menu ce qui vient d’un module retiré.
-pub fn forget_module(manifest: &mut SpaceManifest, module: &str) {
-    let prefix = format!("{module}/");
-    if let Some(menu) = manifest.layout.menu.as_mut() {
-        for entry in menu.iter_mut() {
-            entry.tabs.retain(|tab| !tab.page.starts_with(&prefix));
-        }
-        menu.retain(|entry| !entry.tabs.is_empty() && !entry.section.starts_with(&prefix));
-    }
-    manifest.layout.menu_templates.retain(|template| !template.starts_with(&prefix));
-    manifest.created_sections.retain(|section| section.module != module);
-}
-
-/// Réécrit les références du menu après une fusion ou une scission de modules.
-pub fn rewrite(manifest: &mut SpaceManifest, map: &dyn Fn(&str) -> String) {
-    if let Some(menu) = manifest.layout.menu.as_mut() {
-        for entry in menu.iter_mut() {
-            entry.id = map(&entry.id);
-            entry.section = map(&entry.section);
-            for tab in entry.tabs.iter_mut() {
-                tab.id = map(&tab.id);
-                tab.page = map(&tab.page);
-            }
-        }
-    }
-    manifest.layout.menu_templates = manifest.layout.menu_templates.iter().map(|template| map(template)).collect();
 }
 
 /// Modèles de la vue : les pages déclarées en onglet d’une section, avec leurs besoins.

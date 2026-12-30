@@ -1,5 +1,5 @@
 //! Ce que les autres modules peuvent citer sans prendre tout l’espace avec eux : son dossier et ses chemins, les noms
-//! de ses fichiers, la règle des identifiants. Rien ici ne cite le reste du cœur (`layering.rs`).
+//! de ses fichiers, la règle des identifiants, l’ouverture de sa base. Rien ici ne cite le reste du cœur (`layering.rs`).
 
 use std::fs;
 use std::path::PathBuf;
@@ -18,6 +18,12 @@ pub const MODULES_DIR: &str = "modules";
 pub const CLIENTS_DIR: &str = "clients";
 
 pub use crate::layout::LOCAL_DIR;
+
+/// Sous le dossier local de l’espace : les fichiers déposés dans les modules.
+pub const FILES_DIR: &str = "files";
+
+mod database;
+pub use database::*;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -177,6 +183,10 @@ impl Space {
         self.root.join(LOCAL_DIR)
     }
 
+    pub fn files_root(&self) -> PathBuf {
+        self.local_dir().join(FILES_DIR)
+    }
+
     pub fn page_file(&self, module: &str, page: &str) -> PathBuf {
         self.module_dir(module).join("pages").join(format!("{page}.tsx"))
     }
@@ -192,4 +202,37 @@ impl Space {
         ids.sort();
         ids
     }
+}
+
+/// « fonction » ou « module/fonction » du module lui-même : ce qu’un déclencheur d’un module peut lancer. `foreign` : le
+/// refus d’une fonction d’un autre module.
+pub fn local_function(module: &str, function: &str, foreign: &str) -> AppResult<String> {
+    let local = match function.split_once('/') {
+        Some((owner, local)) if owner == module => local,
+        Some(_) => return Err(AppError::new(foreign)),
+        None => function,
+    };
+    if !valid_id(local) {
+        return Err(AppError::new(format!("Fonction invalide : « {function} ».")));
+    }
+    Ok(local.to_string())
+}
+
+/// Clé du réglage d’affichage d’un module dans `layout.overrides`.
+pub fn module_key(module: &str) -> String {
+    format!("module:{module}")
+}
+
+/// Version « majeur.mineur.correctif » ; les composantes absentes valent zéro.
+pub fn parse_version(text: &str) -> Option<[u64; 3]> {
+    let text = text.trim();
+    let text = text.strip_prefix('v').unwrap_or(text);
+    let mut parts = [0u64; 3];
+    for (index, piece) in text.split('.').enumerate() {
+        if index == 3 || piece.is_empty() || !piece.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        parts[index] = piece.parse().ok()?;
+    }
+    Some(parts)
 }

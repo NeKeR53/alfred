@@ -1,6 +1,7 @@
 //! Calculer la vue de l’espace : modules, menu, pages, fonctions et problèmes.
 
 use super::*;
+pub use crate::space::api::{code_fingerprint, code_fingerprint_without};
 
 /// Empreinte du code d’un module : chemin, taille et date de chaque fichier, dossiers cachés exceptés. Un fichier
 /// écrit, ajouté ou retiré la change ; les données (base, fichiers déposés) sont rangées ailleurs et n’y entrent pas.
@@ -36,47 +37,6 @@ fn summaries(modules: &[ModuleManifest], hidden: &dyn Fn(&str) -> bool, code: im
             code: code(&module.id),
         })
         .collect()
-}
-
-pub fn code_fingerprint(dir: &Path) -> String {
-    code_fingerprint_without(dir, &[])
-}
-
-/// Empreinte du code d’un module sans les fichiers `skipped` (chemins complets).
-pub fn code_fingerprint_without(dir: &Path, skipped: &[PathBuf]) -> String {
-    use std::hash::{Hash, Hasher};
-    fn walk(dir: &Path, base: &Path, skipped: &[PathBuf], hasher: &mut std::collections::hash_map::DefaultHasher) {
-        let Ok(entries) = fs::read_dir(dir) else { return };
-        let mut entries: Vec<_> = entries.flatten().collect();
-        entries.sort_by_key(|entry| entry.file_name());
-        for entry in entries {
-            if entry.file_name().to_string_lossy().starts_with('.') {
-                continue;
-            }
-            let path = entry.path();
-            if skipped.contains(&path) {
-                continue;
-            }
-            let Ok(meta) = entry.metadata() else { continue };
-            path.strip_prefix(base).unwrap_or(&path).hash(hasher);
-            if meta.is_dir() {
-                walk(&path, base, skipped, hasher);
-                continue;
-            }
-            meta.len().hash(hasher);
-            if let Ok(modified) = meta.modified() {
-                modified.hash(hasher);
-            }
-        }
-    }
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    walk(dir, dir, skipped, &mut hasher);
-    format!("{:016x}", hasher.finish())
-}
-
-/// Clé du réglage d’affichage d’un module dans `layout.overrides`.
-pub fn module_key(module: &str) -> String {
-    format!("module:{module}")
 }
 
 /// Dépendances qui ne tiennent pas : module requis absent ou trop ancien, dépendance à soi-même, cycle.
