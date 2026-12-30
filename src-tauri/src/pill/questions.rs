@@ -309,7 +309,7 @@ pub fn room(items: &[Item]) -> Room {
 
 impl Question {
     /// Son récit se dira avec cette voix (AP-169).
-    pub fn told_by(&mut self, voice: &crate::voice::library::Wanted) {
+    pub fn told_by(&mut self, voice: &crate::voice::api::Wanted) {
         let told = voice.id.clone().map(|id| TaleVoice { id, name: voice.name.clone() });
         for show in self.items.iter_mut().filter_map(|item| item.show.as_mut()) {
             show.voice.clone_from(&told);
@@ -627,7 +627,7 @@ pub fn unknown(args: &Value) -> Vec<String> {
 /// Les mots d’un récit : un texte, ou une liste. Une page sans mots garde sa place ; la mise en forme ne se dit pas.
 fn said_of(value: Option<&Value>) -> Vec<String> {
     let clean = |value: &Value| {
-        let text = crate::voice::reply::speakable(value.as_str().unwrap_or_default());
+        let text = crate::voice::api::spoken::speakable(value.as_str().unwrap_or_default());
         text.chars().take(MAX_SAY).collect::<String>()
     };
     let mut said: Vec<String> = match value {

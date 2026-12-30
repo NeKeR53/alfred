@@ -8,6 +8,7 @@
 //! - **Tout ce qui lit le disque ou convertit se lance hors des fils d’exécution** : un partage réseau absent n’attend que
 //!   lui-même.
 
+use crate::documents::api::Showing;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -17,6 +18,7 @@ use serde_json::{json, Value};
 use tauri::http::{Response, StatusCode};
 
 use super::questions::Show;
+use crate::agents::api::Sessions;
 use crate::error::{AppError, AppResult};
 use crate::i18n::fr;
 
@@ -148,11 +150,11 @@ fn is_locked(path: &Path) -> bool {
 
 /// Ce que la page doit savoir avant de montrer ce fichier : son adresse et son type, ou son texte. L’erreur est la raison
 /// que dit sa fiche. Une présentation se convertit ici, si le poste le peut : la page garde son cadre d’attente.
-pub fn prepare(question: &str, item: &str, path: &Path) -> AppResult<Value> {
-    prepare_with(question, item, path, &Default::default())
+pub fn prepare(showing: &dyn Showing, question: &str, item: &str, path: &Path) -> AppResult<Value> {
+    prepare_with(showing, question, item, path, &Default::default())
 }
 
-fn prepare_with(question: &str, item: &str, path: &Path, options: &crate::document_pages::Options) -> AppResult<Value> {
+fn prepare_with(showing: &dyn Showing, question: &str, item: &str, path: &Path, options: &crate::documents::api::Options) -> AppResult<Value> {
     let metadata = std::fs::metadata(path).map_err(|error| unreadable(&error))?;
     if metadata.is_dir() {
         return Err(AppError::new("C’est un dossier."));
@@ -181,7 +183,7 @@ fn prepare_with(question: &str, item: &str, path: &Path, options: &crate::docume
     let mut as_pdf = false;
     if kind == Kind::Deck {
         // Sans convertisseur, le moteur du socle dessine les diapositives, sans leurs graphiques : la vue le dit.
-        as_pdf = crate::document_pages::as_pdf(path, options)?.is_some();
+        as_pdf = showing.as_pdf(path, options)?.is_some();
         found = if as_pdf { json!({ "type": PDF }) } else { json!({ "type": mime_of(path), "rough": true }) };
     }
     found["src"] = json!(address(question, item, path, stamp, as_pdf));
@@ -189,14 +191,14 @@ fn prepare_with(question: &str, item: &str, path: &Path, options: &crate::docume
 }
 
 /// Convertit d’avance une présentation annoncée : elle sera prête quand l’utilisateur l’ouvrira.
-pub fn warm(file: &ShownFile) {
+pub fn warm(showing: std::sync::Arc<dyn Showing>, file: &ShownFile) {
     if file.kind != Some(Kind::Deck) || super::APP.get().is_none() {
         return;
     }
     let path = PathBuf::from(&file.path);
     drop(tauri::async_runtime::spawn_blocking(move || {
         if !is_locked(&path) {
-            let _ = crate::document_pages::as_pdf(&path, &Default::default());
+            let _ = showing.as_pdf(&path, &Default::default());
         }
     }));
 }
@@ -222,21 +224,22 @@ fn asked(query: &str) -> Option<(String, String, bool)> {
 }
 
 /// Réponse du protocole : les octets du contenu affiché, et d’aucun autre fichier. `path_of` rend son chemin.
-pub fn respond(query: &str, range: Option<&str>, path_of: impl Fn(&str, &str) -> Option<PathBuf>) -> Response<Vec<u8>> {
-    respond_with(query, range, path_of, &Default::default())
+pub fn respond(showing: &dyn Showing, query: &str, range: Option<&str>, path_of: impl Fn(&str, &str) -> Option<PathBuf>) -> Response<Vec<u8>> {
+    respond_with(showing, query, range, path_of, &Default::default())
 }
 
 fn respond_with(
+    showing: &dyn Showing,
     query: &str,
     range: Option<&str>,
     path_of: impl Fn(&str, &str) -> Option<PathBuf>,
-    options: &crate::document_pages::Options,
+    options: &crate::documents::api::Options,
 ) -> Response<Vec<u8>> {
     let Some((path, as_pdf)) = asked(query).and_then(|(question, item, as_pdf)| Some((path_of(&question, &item)?, as_pdf))) else {
         return refused(StatusCode::NOT_FOUND);
     };
     // Déjà convertie par `prepare` : elle vient du cache.
-    let path = if as_pdf { crate::document_pages::as_pdf(&path, options).ok().flatten().unwrap_or(path) } else { path };
+    let path = if as_pdf { showing.as_pdf(&path, options).ok().flatten().unwrap_or(path) } else { path };
     match read(&path, range) {
         Ok(response) => response,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => refused(StatusCode::NOT_FOUND),
@@ -302,10 +305,10 @@ fn part_of(range: &str, size: u64) -> Option<(u64, u64)> {
 }
 
 /// Un geste de l’utilisateur sur le fichier montré.
-pub fn act_on(path: &Path, gesture: &str) -> AppResult<()> {
+pub fn act_on(sessions: &dyn Sessions, path: &Path, gesture: &str) -> AppResult<()> {
     match gesture {
-        "open" => crate::conversations::open_with_system(path, false),
-        "reveal" => crate::conversations::open_with_system(path, true),
+        "open" => sessions.open_with_system(path, false),
+        "reveal" => sessions.open_with_system(path, true),
         "copy" => {
             std::fs::metadata(path).map_err(|error| unreadable(&error))?;
             super::clipboard::copy_files(&[path])
@@ -318,9 +321,13 @@ pub fn act_on(path: &Path, gesture: &str) -> AppResult<()> {
 mod tests {
     use super::*;
 
+    fn showing() -> std::sync::Arc<dyn Showing> {
+        crate::clients::testing::test_state().0.ports.get()
+    }
+
     /// Sans convertisseur : ni LibreOffice ni PowerPoint ne se lancent dans un essai.
-    fn options(folder: &Path) -> crate::document_pages::Options<'static> {
-        crate::document_pages::Options { converters: &[], max_side: 100.0, cache: folder.join("cache") }
+    fn options(folder: &Path) -> crate::documents::api::Options<'static> {
+        crate::documents::api::Options { converters: &[], max_side: 100.0, cache: folder.join("cache") }
     }
 
     #[test]
@@ -359,7 +366,7 @@ mod tests {
             std::fs::write(&path, bytes).unwrap();
             path
         };
-        let ready = |path: &Path| prepare_with("content:1", "2", path, &options(folder.path()));
+        let ready = |path: &Path| prepare_with(&*showing(), "content:1", "2", path, &options(folder.path()));
         let why = |path: &Path| ready(path).unwrap_err().message;
 
         let pdf = ready(&file("Été & cie.pdf", b"%PDF-1.7")).unwrap();
@@ -392,7 +399,7 @@ mod tests {
     fn a_web_page_may_weigh_more_than_a_text() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("photos.html");
-        let ready = || prepare_with("q", "1", &path, &options(folder.path()));
+        let ready = || prepare_with(&*showing(), "q", "1", &path, &options(folder.path()));
         std::fs::write(&path, vec![b'a'; MAX_TEXT as usize + 1]).unwrap();
         assert_eq!(ready().unwrap()["text"].as_str().map(str::len), Some(MAX_TEXT as usize + 1));
         std::fs::File::create(&path).unwrap().set_len(MAX_PAGE + 1).unwrap();
@@ -404,13 +411,13 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let deck = folder.path().join("Revue.pptx");
         std::fs::write(&deck, b"PK\x03\x04 pas vraiment").unwrap();
-        let ready = || prepare_with("q", "1", &deck, &options(folder.path())).unwrap();
+        let ready = || prepare_with(&*showing(), "q", "1", &deck, &options(folder.path())).unwrap();
         assert_eq!(ready()["rough"], true);
         std::fs::write(folder.path().join("Revue.pdf"), b"%PDF-1.7 voisin").unwrap();
         let shown = ready();
         assert_eq!((shown["type"].as_str(), shown.get("rough")), (Some(PDF), None));
         let src = url::Url::parse(shown["src"].as_str().unwrap()).unwrap();
-        let answer = respond_with(src.query().unwrap(), None, |_, _| Some(deck.clone()), &options(folder.path()));
+        let answer = respond_with(&*showing(), src.query().unwrap(), None, |_, _| Some(deck.clone()), &options(folder.path()));
         assert_eq!(answer.headers()["Content-Type"], PDF);
         assert_eq!(answer.body(), b"%PDF-1.7 voisin");
     }
@@ -421,7 +428,7 @@ mod tests {
         let path = folder.path().join("son.wav");
         std::fs::write(&path, b"0123456789").unwrap();
         let known = |question: &str, item: &str| (question == "q" && item == "1").then(|| path.clone());
-        let get = |query: &str, range: Option<&str>| respond_with(query, range, known, &options(folder.path()));
+        let get = |query: &str, range: Option<&str>| respond_with(&*showing(), query, range, known, &options(folder.path()));
         assert_eq!(get("question=q&item=1", None).body(), b"0123456789");
         for (range, bytes, said) in [("bytes=0-1", &b"01"[..], "bytes 0-1/10"), ("bytes=7-", b"789", "bytes 7-9/10"), ("bytes=-2", b"89", "bytes 8-9/10"), ("bytes=5-99", b"56789", "bytes 5-9/10")] {
             let part = get("question=q&item=1", Some(range));
@@ -444,7 +451,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let film = folder.path().join("long.mp4");
         std::fs::File::create(&film).unwrap().set_len(SIZE).unwrap();
-        let get = |range: &str| respond_with("question=q&item=1", Some(range), |_, _| Some(film.clone()), &options(folder.path()));
+        let get = |range: &str| respond_with(&*showing(), "question=q&item=1", Some(range), |_, _| Some(film.clone()), &options(folder.path()));
         let started = std::time::Instant::now();
         for (range, said, bytes) in [("bytes=0-", format!("bytes 0-{}/{SIZE}", CHUNK - 1), CHUNK), ("bytes=4294967296-", format!("bytes 4294967296-{}/{SIZE}", 4_294_967_296 + CHUNK - 1), CHUNK), ("bytes=-100", format!("bytes {}-{}/{SIZE}", SIZE - 100, SIZE - 1), 100)] {
             let part = get(range);

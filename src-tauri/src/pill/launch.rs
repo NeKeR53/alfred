@@ -145,7 +145,7 @@ pub(crate) fn watch(state: &Arc<AppState>) {
             let Some(state) = state.upgrade() else { break };
             let next = match crate::blocking::run(|| all(&state)) {
                 // Les minuteurs, les rappels et la fin d’un silence (AP-175) partagent cette veille.
-                Ok(planned) => planned.first().map(|launch| launch.at).into_iter().chain(crate::blocking::run(|| crate::desk::next_due(&state))).min(),
+                Ok(planned) => planned.first().map(|launch| launch.at).into_iter().chain(crate::blocking::run(|| state.port::<dyn crate::desk::api::Timers>().next_due(&state))).min(),
                 Err(error) => {
                     log::warn!("Départs programmés non lus : {}", error.message);
                     Some(i64::MAX)
@@ -154,7 +154,7 @@ pub(crate) fn watch(state: &Arc<AppState>) {
             let Some(next) = next else {
                 RUNNING.store(false, Ordering::SeqCst);
                 // Programmé entre la lecture et l’arrêt : il est suivi quand même.
-                let empty = crate::blocking::run(|| all(&state).is_ok_and(|planned| planned.is_empty()) && crate::desk::next_due(&state).is_none());
+                let empty = crate::blocking::run(|| all(&state).is_ok_and(|planned| planned.is_empty()) && state.port::<dyn crate::desk::api::Timers>().next_due(&state).is_none());
                 if empty || RUNNING.swap(true, Ordering::SeqCst) {
                     return;
                 }
@@ -162,7 +162,7 @@ pub(crate) fn watch(state: &Arc<AppState>) {
             };
             let left = Duration::from_millis(next.saturating_sub(super::now_ms()).max(0) as u64);
             if left.is_zero() {
-                crate::blocking::run(|| crate::desk::due(&state, super::now_ms()));
+                crate::blocking::run(|| state.port::<dyn crate::desk::api::Timers>().due(&state, super::now_ms()));
                 look(&state, super::now_ms(), &mut held).await;
             }
             drop(state);
@@ -174,10 +174,10 @@ pub(crate) fn watch(state: &Arc<AppState>) {
 }
 
 /// Ce qui l’empêche de s’ouvrir en ce moment.
-async fn hindrance() -> Option<Held> {
+async fn hindrance(state: &AppState) -> Option<Held> {
     if tokio::task::spawn_blocking(super::stage::away).await.unwrap_or(false) {
         Some(Held::Away)
-    } else if crate::voice::elsewhere::now().await.call || crate::meetings::alfred::recording() || super::meeting::active() {
+    } else if super::ties::in_call().await || state.port::<dyn crate::meetings::api::Recording>().recording() || super::meeting::active() {
         Some(Held::Meeting)
     } else {
         pill().is_speaking_or_writing().then_some(Held::Speaking)
@@ -195,7 +195,7 @@ async fn look(state: &Arc<AppState>, now: i64, held: &mut HashMap<String, Held>)
     };
     let mut left = Vec::new();
     for launch in planned.into_iter().filter(|launch| launch.at <= now) {
-        let hindrance = hindrance().await;
+        let hindrance = hindrance(state).await;
         let late = now - launch.at > GRACE_MS;
         if let Some(why) = hindrance {
             held.insert(launch.id.clone(), why);

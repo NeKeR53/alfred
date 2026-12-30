@@ -11,7 +11,7 @@
 //!   si la réponse ne s’annonce pas : Alfred ne parle jamais à la place de l’utilisateur.
 //! - **Voix** : sur « Dire », la voix Qwen d’Alfred part dans le casque et dans le micro de réunion (`route`), calculée
 //!   au fil de l’eau. L’enregistreur de la réunion écrit du silence pendant ce temps, et la réponse entre au compte
-//!   rendu au nom d’Alfred (`meetings::alfred`).
+//!   rendu au nom d’Alfred (`meetings::api`).
 //!
 //! La boucle ([`answer`]) ne connaît que le trait [`Io`] : les tests la font tourner en temps virtuel, avec un faux
 //! agent, une fausse voix et un faux micro de réunion.
@@ -26,6 +26,8 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
+use crate::meetings::api::AlfredInMeeting;
+use crate::voice::api::Speech;
 use crate::error::{arg, AppError, AppResult};
 use crate::state::AppState;
 
@@ -349,13 +351,13 @@ pub fn check(question: &str, answer: &str) -> AppResult<Reply> {
     let markup = [question, answer].iter().any(|text| {
         text.contains('\n') || text.contains('`') || text.contains('|') || text.contains("](") || text.contains("**")
     }) || ["- ", "* ", "# ", "> "].iter().any(|start| a.starts_with(start))
-        || a.split(' ').any(crate::voice::reply::unspeakable_word);
+        || a.split(' ').any(crate::voice::api::spoken::unspeakable_word);
     if markup {
         return Err(AppError::new(
             "La réponse se dit à voix haute en réunion : sans Markdown, code, lien, chemin ni liste. Des mots simples.",
         ));
     }
-    let sentences = crate::voice::reply::sentences(&a);
+    let sentences = crate::voice::api::spoken::sentences(&a);
     if sentences > MAX_SENTENCES {
         return Err(AppError::new(format!(
             "La réponse tient en trois phrases au plus ({sentences} ici) : reformule plus court."
@@ -484,7 +486,7 @@ impl Io for AlfredIo {
     fn recent(&self) -> impl Future<Output = AppResult<Recent>> + Send {
         let state = self.state.clone();
         async move {
-            let recent = crate::meetings::alfred::recent(&state, WINDOW, TRANSCRIPT_WAIT).await?;
+            let recent = state.port::<dyn AlfredInMeeting>().recent(&state, WINDOW, TRANSCRIPT_WAIT).await?;
             if !recent.complete {
                 log::warn!("Répondre en réunion : la transcription n’a pas rattrapé la coupe ; lu ce qui est transcrit.");
             }
@@ -514,8 +516,8 @@ impl Io for AlfredIo {
     }
 
     fn ready(&self) -> AppResult<String> {
-        use crate::voice::meeting_mic::Voice;
-        Err(AppError::new(match crate::voice::meeting_mic::voice() {
+        use crate::voice::api::MeetingVoice as Voice;
+        Err(AppError::new(match self.state.port::<dyn Speech>().meeting_voice() {
             Voice::Ready(device) => return Ok(device),
             Voice::Missing => crate::i18n::tr(
                 "Aucun micro de réunion : installez BlackHole (macOS) ou VB-Cable (Windows), puis choisissez-le dans Réglages › Voix › En réunion.",
@@ -530,32 +532,32 @@ impl Io for AlfredIo {
         let state = self.state.clone();
         let (device, text) = (device.to_string(), text.to_string());
         async move {
-            crate::meetings::alfred::mask_begin(&text)?;
-            crate::voice::route_speech(&state, Some(&device)).await
+            state.port::<dyn AlfredInMeeting>().speech_begins(&text)?;
+            state.port::<dyn Speech>().route(&state, Some(&device)).await
         }
     }
 
     fn say(&self, text: String, started: oneshot::Sender<()>) -> impl Future<Output = AppResult<()>> + Send {
         let state = self.state.clone();
         let source = Some(crate::i18n::tr("Réponse dite en réunion"));
-        crate::voice::reply::remember_speaker(&text, crate::voice::reply::Speaker { source, ..Default::default() });
-        async move { crate::voice::reply::say_live(&state, &text, started).await }
+        self.state.port::<dyn Speech>().remember_speaker(&text, crate::voice::api::Speaker { source, ..Default::default() });
+        async move { state.port::<dyn Speech>().say_live(&state, &text, started).await }
     }
 
     fn voiced(&self) {
-        crate::meetings::alfred::mask_voiced();
+        self.state.port::<dyn AlfredInMeeting>().speech_heard();
     }
 
     fn end(&self) -> impl Future<Output = ()> + Send {
         let state = self.state.clone();
         async move {
-            crate::meetings::alfred::mask_end();
-            let _ = crate::voice::route_speech(&state, None).await;
+            self.state.port::<dyn AlfredInMeeting>().speech_ends();
+            let _ = state.port::<dyn Speech>().route(&state, None).await;
         }
     }
 
     fn silence(&self) -> impl Future<Output = ()> + Send {
-        crate::voice::reply::stop()
+        super::ties::stop_voice()
     }
 
     fn show(&self, view: View) {
@@ -595,7 +597,7 @@ pub fn start(state: &Arc<AppState>) {
     let state = state.clone();
     super::background(async move {
         // La voix d’Alfred se tait : la réponse en réunion prend la main.
-        crate::voice::reply::stop().await;
+        super::ties::stop_voice().await;
         let io = AlfredIo { state: state.clone() };
         let end = answer(&io, decisions, stop).await;
         running().take();
@@ -637,7 +639,7 @@ pub async fn command(state: &Arc<AppState>, command: &str, _args: &Value) -> App
         }
         "pill.meeting.state" => Ok(json!({
             "active": active(),
-            "recording": crate::meetings::alfred::recording(),
+            "recording": state.port::<dyn crate::meetings::api::Recording>().recording(),
             "latency": *last_latency(),
         })),
         _ => Err(AppError::new(format!("Commande inconnue : {command}"))),

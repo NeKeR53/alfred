@@ -37,16 +37,14 @@ pub(super) fn hovered(over: bool) {
     let running = activities::running();
     // Chez lui dans la barre, ses agents se voient déjà : il ne parle que de lui.
     let works = if home_life::spot().is_some() { running.alfred } else { running.anyone };
-    let busy = works || running.listens || crate::voice::reply::muted().is_some();
+    let busy = works || running.listens || super::ties::muted().is_some();
     let (changed, says, agents) = {
         let mut pill = pill();
         (pill.point(over, busy), pill.hover, pill.agents == Agents::Pointed)
     };
     if changed {
         // Alfred le dit lui-même : le nom de l’icône ne le recouvre pas.
-        if let Some(app) = APP.get() {
-            crate::background::show_tooltip(app, !says);
-        }
+        state.port::<dyn crate::entry::api::TrayMenu>().show_tooltip(!says);
         publish(&state, false);
     }
     if over || !agents {

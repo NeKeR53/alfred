@@ -12,7 +12,7 @@ use super::diarize::cluster::cosine;
 
 /// Ressemblance à partir de laquelle un passage court revient à une personne nommée. Mesurée sur les enregistrements
 /// d’AP-173 : ses passages sont à 0,34 et plus de sa voix gardée, les sons sans parole à 0,29 et moins.
-pub(crate) const REJOIN: f32 = 0.30;
+pub(crate) use super::api::REJOIN;
 /// Mots transcrits qui font d’une voix sans nom un participant.
 pub const PERSON_WORDS: usize = 5;
 

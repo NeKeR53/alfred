@@ -206,7 +206,7 @@ fn file_name(path: &str) -> String {
 
 fn is_file(value: &str, cwd: Option<&Path>) -> bool {
     let path = value.trim_start_matches('@');
-    !path.is_empty() && cwd.map_or_else(|| Path::new(path).to_path_buf(), |cwd| crate::code_mode_skills::absolute(path, cwd)).is_file()
+    !path.is_empty() && cwd.map_or_else(|| Path::new(path).to_path_buf(), |cwd| crate::skills::api::absolute(path, cwd)).is_file()
 }
 
 /// Le chemin, dans `word`, d’un fichier dont le contenu est le corps montré. Une pièce jointe montrée reste un fichier.
@@ -216,7 +216,7 @@ pub fn body_path<'w>(word: &'w str, show: &Show, cwd: &Path) -> Option<&'w str> 
     if body.is_empty() || !is_file(value, Some(cwd)) || show.fields.iter().any(|field| whole(&folded(&field.value), &file_name(value))) {
         return None;
     }
-    let path = crate::code_mode_skills::absolute(value, cwd);
+    let path = crate::skills::api::absolute(value, cwd);
     // Un gros fichier n’est pas un corps de message.
     let small = std::fs::metadata(&path).is_ok_and(|meta| meta.len() <= 1_000_000);
     let text = small.then(|| std::fs::read_to_string(&path).ok()).flatten()?;

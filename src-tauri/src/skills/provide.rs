@@ -60,6 +60,10 @@ impl SkillCommands for Commands {
         Box::pin(code_mode_skills::execute(checked, stdin, timeout))
     }
 
+    fn gate(&self, watched: crate::agents::api::SkillWatch) -> Gate {
+        code_mode_skills::gate_of(&watched.watch, watched.homes, watched.free)
+    }
+
     fn script_commands(&self, scripts: &[String], cwd: &Path) -> Vec<String> {
         skills::script_commands(scripts, cwd)
     }

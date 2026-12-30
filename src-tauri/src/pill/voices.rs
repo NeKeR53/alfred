@@ -5,7 +5,7 @@
 //! ([`read_by_laya`]), puis l’agent quand Laya n’est pas sûre ([`meant`]). La réponse agit tout de suite, sans tour d’agent.
 //!
 //! - **Un nom dit s’applique et s’annule** pendant quelques secondes. Il est d’abord rapproché des noms connus
-//!   ([`asking::matched`]) ; mal compris, il se montre avant d’être appliqué.
+//!   ([`Voices::matched`]) ; mal compris, il se montre avant d’être appliqué.
 //! - **Garder une voix demande un oui clair** ([`clear`]), d’où que vienne la réponse. Un doute ne garde rien : la question
 //!   reste.
 //! - **Rien ne s’apprend** de ces réponses : le nom d’une personne n’est jamais un exemple (`lessons.rs`).
@@ -22,9 +22,8 @@ use super::questions::{self, Action, Answer, Question};
 use super::{Effect, Phase, Pill, Undo, UNDO_MS};
 use crate::error::{AppError, AppResult};
 use crate::i18n::tr;
-use crate::learned::gestes::Gesture;
-use crate::meetings::asking::{self, Guess, Match, Unknown, Why};
-use crate::meetings::identity::Moment;
+use crate::ai::api::Gesture;
+use crate::meetings::api::{is_name_word, Guess, Match, Moment, Unknown, Voices, Why};
 use crate::state::AppState;
 
 const YES: &str = "yes";
@@ -154,7 +153,7 @@ fn reason(guess: &Guess) -> Option<String> {
     match &guess.why {
         Why::Sounds => fitting(questions::MAX_CONTEXT, [tr(&format!("Sa voix ressemble à celle de {name}")), tr("Une voix gardée lui ressemble")]),
         Why::Called { by, at } => {
-            let (name, at) = (first_of(name), crate::meetings::clock(*at as i64));
+            let (name, at) = (first_of(name), crate::meetings::api::clock(*at as i64));
             let by = by.as_ref().map(|by| tr(&format!("{} l’appelle {name} à {at}", first_of(by))));
             fitting(questions::MAX_CONTEXT, by.into_iter().chain([tr(&format!("On l’appelle {name} à {at}"))]))
         }
@@ -273,13 +272,13 @@ fn name_in(text: &str, known: &[String], asked: bool) -> Option<(String, bool)> 
     if words.is_empty() || words.len() > 4 || rest.chars().count() > MAX_NAME {
         return None;
     }
-    let found = asking::matched(rest, known);
+    let found = super::ties::voices().matched(rest, known);
     if let Match::Known(name) = found {
         return Some((name, true));
     }
     // « Appelle Paul », « Très bien » : des mots de tous les jours, pas un nom.
-    let written = |word: &&str| PARTICLES.contains(&word.to_lowercase().as_str()) || (asking::is_name_word(word) && !consent::is_common(word));
-    if !words.iter().all(written) || !words.iter().any(|word| asking::is_name_word(word)) {
+    let written = |word: &&str| PARTICLES.contains(&word.to_lowercase().as_str()) || (is_name_word(word) && !consent::is_common(word));
+    if !words.iter().all(written) || !words.iter().any(|word| is_name_word(word)) {
         return None;
     }
     if let Match::Near(name) = found {
@@ -473,7 +472,7 @@ impl Pill {
             (Some(Own::Name { known, .. }), _) if matches!(answer, Answer::Change { .. }) => {
                 let Answer::Change { text, .. } = answer else { return Effect::None };
                 let (typed, _) = announced(&text);
-                let name = match asking::matched(typed, &known) {
+                let name = match super::ties::voices().matched(typed, &known) {
                     Match::Known(name) => name,
                     _ => typed.chars().take(MAX_NAME).collect(),
                 };
@@ -661,7 +660,7 @@ pub(crate) fn follow(state: &AppState, meeting: &str) {
     super::background(async move {
         match refresh(&shared, &meeting) {
             Ok(true) => {
-                crate::learned::ready(&shared);
+                shared.port::<dyn crate::ai::api::Decisions>().ready(&shared);
                 super::publish(&shared, false);
             }
             Ok(false) => {}
@@ -683,18 +682,19 @@ fn refresh(state: &AppState, meeting: &str) -> AppResult<bool> {
         let asked: Vec<Moment> = pill.asked_voices.iter().filter(|(known, _)| known == meeting).map(|(_, at)| *at).collect();
         (waiting, asked, pill.shows_meeting(meeting))
     };
+    let voices = state.port::<dyn Voices>();
     let mut gone = Vec::new();
     for (id, own) in &waiting {
         let still = match own {
-            Own::Name { at, .. } => asking::name_at(state, meeting, *at)?.is_none(),
-            Own::Keep { at, name, .. } => asking::name_at(state, meeting, *at)?.as_ref() == Some(name) && !asking::is_kept(state, name)?,
+            Own::Name { at, .. } => voices.name_at(state, meeting, *at)?.is_none(),
+            Own::Keep { at, name, .. } => voices.name_at(state, meeting, *at)?.as_ref() == Some(name) && !voices.is_kept(state, name)?,
         };
         if !still {
             gone.push(id);
         }
     }
     let asks = waiting.iter().any(|(id, own)| matches!(own, Own::Name { .. }) && !gone.contains(&id));
-    let next = if wants && !asks { asking::unknown(state, meeting, &asked)? } else { None };
+    let next = if wants && !asks { voices.unknown(state, meeting, &asked)? } else { None };
     let conversation = match &next {
         Some(_) => super::pill_conversation(state)?,
         None => String::new(),
@@ -715,10 +715,11 @@ fn refresh(state: &AppState, meeting: &str) -> AppResult<bool> {
 
 /// Un nom vient d’être donné : Alfred demande s’il garde la voix, sauf s’il la connaît déjà.
 pub(crate) fn offer(state: &AppState, meeting: &str, name: &str) -> AppResult<bool> {
-    if asking::is_kept(state, name)? {
+    let voices = state.port::<dyn Voices>();
+    if voices.is_kept(state, name)? {
         return Ok(false);
     }
-    let Some(at) = asking::moment_of(state, meeting, name)? else { return Ok(false) };
+    let Some(at) = voices.moment_of(state, meeting, name)? else { return Ok(false) };
     let conversation = super::pill_conversation(state)?;
     Ok(super::pill().ask_keep(meeting, at, name, &conversation))
 }
@@ -727,7 +728,7 @@ pub(crate) fn offer(state: &AppState, meeting: &str, name: &str) -> AppResult<bo
 pub(crate) fn offer_and_show(state: &Arc<AppState>, meeting: &str, name: &str) {
     match offer(state, meeting, name) {
         Ok(true) => {
-            crate::learned::ready(state);
+            state.port::<dyn crate::ai::api::Decisions>().ready(state);
             super::hearing::show(state);
         }
         Ok(false) => {}
@@ -737,18 +738,15 @@ pub(crate) fn offer_and_show(state: &Arc<AppState>, meeting: &str, name: &str) {
 
 /// Fait l’étape. Le nom se voit avant d’être écrit ; un refus de la base le rend.
 pub(super) async fn perform(state: &Arc<AppState>, step: Step) {
+    let voices = state.port::<dyn Voices>();
     let done = match &step {
         Step::Name { meeting, at, name, replaces, .. } => {
-            // Sans l’état d’avant (un autre geste depuis), le nouveau nom remplace quand même l’ancien.
-            if *replaces {
-                let _ = crate::meetings::naming::undo(state, meeting);
-            }
-            asking::give(state, meeting, *at, name)
+            if *replaces { voices.give_instead(state, meeting, *at, name) } else { voices.give(state, meeting, *at, name) }
         }
-        Step::Undo { meeting, .. } => crate::meetings::naming::undo(state, meeting).map(|_| ()),
-        Step::Refuse { meeting, at, voice } => asking::refuse(state, meeting, *at, voice),
-        Step::Play { meeting, at } => asking::play(state, meeting, *at),
-        Step::Keep { meeting, at, name } => asking::keep(state, meeting, *at, name),
+        Step::Undo { meeting, .. } => voices.undo_naming(state, meeting),
+        Step::Refuse { meeting, at, voice } => voices.refuse(state, meeting, *at, voice),
+        Step::Play { meeting, at } => voices.play(state, meeting, *at),
+        Step::Keep { meeting, at, name } => voices.keep(state, meeting, *at, name),
     };
     let question = match &step {
         Step::Name { question, .. } | Step::Undo { question, .. } => Some(question.as_str()),
