@@ -214,6 +214,12 @@ static KEPT_QUESTIONS: Stored = Stored { key: QUESTIONS_SETTING, last: Mutex::ne
 static KEPT_CARDS: Stored = Stored { key: kept::CARDS_SETTING, last: Mutex::new(None) };
 static KEPT_SETTLED: Stored = Stored { key: settled::SETTING, last: Mutex::new(None) };
 
+impl Stored {
+    fn forget(&self) {
+        *self.last.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    }
+}
+
 /// Garde une valeur, seulement quand elle change : un appui sur le raccourci (fil des événements) ne touche pas la base.
 /// L’écriture part en arrière-plan : une base occupée n’arrête ni le fil principal ni l’icône.
 fn persist(stored: &'static Stored, kept: Value) {
@@ -226,11 +232,36 @@ fn persist(stored: &'static Stored, kept: Value) {
     }
     let Some(state) = shared() else { return };
     drop(tauri::async_runtime::spawn_blocking(move || {
-        let Ok(db) = state.app_db.lock() else { return };
-        // La dernière valeur, relue une fois la base libre : deux écritures croisées gardent la plus récente.
-        let last = stored.last.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-        if let Err(error) = crate::app_db::set_setting(&db, stored.key, &last.unwrap_or(Value::Null)) {
-            log::warn!("Réglage « {} » de la pastille non gardé : {}", stored.key, error.message);
-        }
+        let Ok(db) = state.app_db.lock() else { return stored.forget() };
+        write(stored, &db);
     }));
+}
+
+/// Écrit la dernière valeur, relue une fois la base libre : deux écritures croisées gardent la plus récente. Refusée,
+/// elle n’est pas tenue pour gardée : la publication suivante la réécrit.
+fn write(stored: &Stored, db: &rusqlite::Connection) {
+    let last = stored.last.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+    if let Err(error) = crate::app_db::set_setting(db, stored.key, &last.unwrap_or(Value::Null)) {
+        log::warn!("Réglage « {} » de la pastille non gardé : {}", stored.key, error.message);
+        stored.forget();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_write_is_tried_again() {
+        let stored = Stored { key: "essai", last: Mutex::new(Some(json!(["une question"]))) };
+        // Sans sa table, la base refuse l’écriture.
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        write(&stored, &db);
+        assert_eq!(*stored.last.lock().unwrap(), None, "la même valeur repart à la publication suivante");
+
+        db.execute_batch("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)").unwrap();
+        *stored.last.lock().unwrap() = Some(json!(["une question"]));
+        write(&stored, &db);
+        assert_eq!(*stored.last.lock().unwrap(), Some(json!(["une question"])), "écrite, elle est tenue pour gardée");
+    }
 }
