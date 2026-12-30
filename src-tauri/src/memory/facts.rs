@@ -120,7 +120,7 @@ struct Remembered {
 /// Retient `text`. `replaces` : le souvenir qu’il contredit, marqué ancien.
 fn remember(folder: &Path, text: &str, replaces: Option<&str>, today: NaiveDate) -> AppResult<Remembered> {
     let text = files::redact(&text.split_whitespace().collect::<Vec<_>>().join(" ")).replace(" _(", " (");
-    let text = files::shorten(text.trim().trim_start_matches("- ").trim_start_matches("[fait] ").trim(), MAX_FACT);
+    let text = crate::text::shorten(text.trim().trim_start_matches("- ").trim_start_matches("[fait] ").trim(), MAX_FACT);
     // Une ligne de liste ne finit pas par un point.
     let text = text.strip_suffix('.').filter(|text| !text.ends_with("etc") && !text.ends_with('.')).unwrap_or(&text).to_string();
     let Some(same) = super::consolidate::same_fact(&text) else {

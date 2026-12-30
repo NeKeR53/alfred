@@ -155,6 +155,7 @@ mod states;
 mod states_disk;
 mod system_notifications;
 mod team_sync;
+mod text;
 mod transpile;
 mod transport;
 mod vault;

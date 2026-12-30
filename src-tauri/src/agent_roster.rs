@@ -604,11 +604,7 @@ fn joined(items: &[String]) -> String {
 }
 
 fn excerpt(text: &str, limit: usize) -> String {
-    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if text.chars().count() <= limit {
-        return text;
-    }
-    format!("{}…", text.chars().take(limit).collect::<String>().trim_end())
+    crate::text::shorten(&text.split_whitespace().collect::<Vec<_>>().join(" "), limit)
 }
 
 /// Outils et serveurs MCP qu’une fiche retire, tels que la fiche les nomme.

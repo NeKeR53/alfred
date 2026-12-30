@@ -172,10 +172,10 @@ fn read_day(folder: &Path, date: NaiveDate, settings: &Settings) -> Day {
             }
         }
         if text.len() < DAY_BUDGET {
-            text.push_str(&format!("  Détail :\n{}\n", files::shorten(body.trim(), NOTE_BUDGET)));
+            text.push_str(&format!("  Détail :\n{}\n", crate::text::shorten(body.trim(), NOTE_BUDGET)));
         }
     }
-    Day { date, lines, text: files::shorten(&text, DAY_BUDGET), tagged, people, projects }
+    Day { date, lines, text: crate::text::shorten(&text, DAY_BUDGET), tagged, people, projects }
 }
 
 /// La fiche d’une personne ou d’un projet : ses faits actuels.
@@ -389,7 +389,7 @@ fn period_synthesis(
     }
     let hash = digest(&source);
     let mut error = None;
-    let answer = writer.and_then(|writer| match writer.ask(PERIOD_SYSTEM, &format!("{label}.\n{}", files::shorten(&source, DAY_BUDGET))) {
+    let answer = writer.and_then(|writer| match writer.ask(PERIOD_SYSTEM, &format!("{label}.\n{}", crate::text::shorten(&source, DAY_BUDGET))) {
         Ok(answer) => Some((answer, writer.name())),
         Err(failure) => {
             error = Some(failure.message);
