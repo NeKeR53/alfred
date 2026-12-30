@@ -9,7 +9,6 @@ import { ALFRED_LOCALES, alfredMessages, messages } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
-import type { FileLines } from "../../lib/types";
 import { notify } from "../../shell/notifications";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { recordMonitorEvent } from "../../shell/performance/performanceMonitor";
@@ -93,6 +92,7 @@ import {
   threadOf,
 } from "./thread";
 import { needsAutoTitle, type TitlingModel, watchConversationTitles } from "./titling";
+import { endSnapshot, startBaseline } from "./turnPhoto";
 import { createSilenceWatch, type WatchedTurn } from "./watchdog";
 
 export { isPlanCall, MAX_KEPT_TASKS } from "./harnessEvents";
@@ -1519,37 +1519,6 @@ export const useAgents = create<AgentState>((set, get) => {
     return session;
   };
 
-  /**
-   * Photo de départ d’un tour, prise par le cœur (`turn_photos.rs`, comme T3 Code) : la photo de fin du tour précédent
-   * de la conversation, sinon une photo neuve. Elle a 5 s ; au-delà, le message part et le tour dit qu’il ne pourra pas
-   * être annulé. Après un arrêt, elle attend que la photo de fin du tour arrêté soit demandée.
-   */
-  const startBaseline = async (
-    id: string,
-    turnId: string,
-    previous: string | undefined,
-  ): Promise<Pick<Turn, "snapshot" | "undoUnavailable">> => {
-    const t = messages().agent.store;
-    await closings.get(id);
-    try {
-      const result = await invoke<{
-        tree: string | null;
-        reason?: string;
-        slow?: "timeout" | "skipped";
-        waitedMs?: number;
-      }>("space.turnStart", { conversation: id, previous });
-      if (typeof result?.waitedMs === "number") recordMonitorEvent("agentSend", result.waitedMs, "previousTurn");
-      if (result?.tree) return { snapshot: { before: result.tree } };
-      if (result?.slow) {
-        photoless.add(turnId);
-        return { undoUnavailable: t.cannotUndoLater(result.slow === "skipped" ? t.photosSkipped : t.photoTooSlow) };
-      }
-      return { undoUnavailable: result?.reason };
-    } catch (error) {
-      return { undoUnavailable: t.cannotUndoLater(message(error)) };
-    }
-  };
-
   /** Commence un tour : le message rejoint le fil et part dans la session de la conversation. */
   /**
    * Session neuve dans le fil (AP-15) : la session vivante se ferme en arrière-plan, le fil garde un repère, et le
@@ -2397,54 +2366,6 @@ function timeStep<T>(step: SendStep, work: Promise<T>): Promise<T> {
   const done = () => recordMonitorEvent("agentSend", performance.now() - began, step);
   work.then(done, done);
   return work;
-}
-
-/**
- * Fin d’un tour : sa photo de fin (le cœur la garde pour le départ du tour suivant), puis les fichiers changés depuis
- * la photo de début, calculés après coup. Un message parti sans attendre cette photo (`late`) a pu y écrire : le tour
- * ne peut plus être annulé.
- */
-async function endSnapshot(
-  conversation: string,
-  turn: string,
-  before: string | undefined,
-  stopping: Promise<void> | undefined,
-): Promise<Partial<Turn>> {
-  const t = messages().agent.store;
-  const cannot = (reason: string) => ({ snapshot: undefined, undoUnavailable: t.cannotUndo(reason) });
-  let after: string;
-  try {
-    await stopping;
-    const result = await invoke<{ tree: string | null; reason?: string; late?: boolean }>("space.turnEnd", {
-      conversation,
-      turn,
-    });
-    if (!before) return {};
-    if (!result?.tree) return cannot(result?.reason ?? "");
-    if (result.late) return cannot(t.photoTooSlow);
-    after = result.tree;
-  } catch (error) {
-    return before ? cannot(message(error)) : {};
-  }
-  try {
-    const result = await invoke<{ files: string[]; lines: (FileLines | null)[] }>("space.turnChanges", {
-      before,
-      after,
-    });
-    if (!result.files.length) return { snapshot: undefined };
-    return {
-      snapshot: { before, after },
-      changedFiles: result.files,
-      changedLines: Object.fromEntries(
-        result.files.flatMap((file, index) => {
-          const lines = result.lines[index];
-          return lines ? [[file, lines]] : [];
-        }),
-      ),
-    };
-  } catch (error) {
-    return cannot(message(error));
-  }
 }
 
 /** Réglages rendus par `agentModules.bind`. */
