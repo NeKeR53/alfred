@@ -121,6 +121,9 @@ pub fn prefix_commands(prefixes: &[String]) -> Vec<String> {
 
 /// Lancer la commande d’un skill, et dire aux harnais ce qui passe sans demande.
 pub trait SkillCommands: Send + Sync {
+    /// La garde faite de ce qu’un agent a coché.
+    fn gate(&self, watched: crate::agents::api::SkillWatch) -> Gate;
+
     /// La commande telle que l’agent l’écrit dans son shell, prête à partir si les gardes la passent.
     fn check_run(&self, gate: &Gate, program: &str, args: &[String], cwd: Option<&str>) -> AppResult<Checked>;
 

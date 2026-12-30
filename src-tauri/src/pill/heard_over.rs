@@ -8,9 +8,9 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::live::{self, Sentence};
+use super::live::Sentence;
 use super::{consent, Phase, Pill};
-use crate::meetings::diarize::cluster::cosine;
+use crate::meetings::api::Voices;
 use crate::state::AppState;
 
 /// Après la voix, sa transcription peut encore arriver.
@@ -122,11 +122,6 @@ pub(super) fn judge(text: &str, told: &[String], order: impl Fn(&str) -> bool) -
 
 /// La piste du son du système : ce que disent les autres en visio.
 const SYSTEM_TRACK: usize = 1;
-/// En dessous de cette ressemblance avec sa voix gardée, ce n’est pas lui.
-const NOT_HIM: f32 = 0.35;
-/// En dessous de cette durée, un extrait ne donne pas d’empreinte.
-const MIN_PRINT_MS: u64 = 1_000;
-
 /// Devant un récit, ou juste après sa voix : ce que cette phrase demande. `None` : une phrase ordinaire. `told` : les
 /// phrases dites que le micro peut rendre.
 pub(super) fn over_tale(pill: &Pill, sentence: &Sentence, told: &[String]) -> Option<Over> {
@@ -157,19 +152,6 @@ async fn route(state: &Arc<AppState>, words: &str) {
     super::run(state, effect).await;
 }
 
-/// Est-ce la voix d’une autre personne ? Sans empreinte sûre, c’est la sienne. Calcul bloquant.
-fn another(state: &AppState, meeting: &str, sentence: &Sentence) -> bool {
-    if sentence.end_ms.saturating_sub(sentence.start_ms) < MIN_PRINT_MS {
-        return false;
-    }
-    let user = live::user_name();
-    let voices = state.app_db.lock().ok().and_then(|db| crate::meetings::store::voices(&db).ok()).unwrap_or_default();
-    let Some(his) = voices.into_iter().find(|voice| live::is_user(&voice.name, &user)) else { return false };
-    let range = [[sentence.start_ms * 16, sentence.end_ms * 16]];
-    let wav = crate::meetings::audio_path(state, meeting);
-    crate::meetings::diarize::print(state, &wav, Some(sentence.track), &range).is_ok_and(|print| cosine(&print, &his.embedding) < NOT_HIM)
-}
-
 /// L’entrée de la conversation continue : `true` si la phrase est traitée ici. Rien n’attend la transcription.
 pub(super) fn live(state: &Arc<AppState>, meeting: &str, sentence: &Sentence) -> bool {
     let over = over_tale(&super::pill(), sentence, &told());
@@ -185,7 +167,7 @@ pub(super) fn live(state: &Arc<AppState>, meeting: &str, sentence: &Sentence) ->
             super::background(async move {
                 let other = {
                     let (state, sentence) = (state.clone(), sentence.clone());
-                    tokio::task::spawn_blocking(move || another(&state, &meeting, &sentence)).await.unwrap_or(false)
+                    tokio::task::spawn_blocking(move || state.port::<dyn Voices>().is_someone_else(&state, &meeting, sentence.track, sentence.start_ms, sentence.end_ms)).await.unwrap_or(false)
                 };
                 if other {
                     super::pill().tale_goes_on();

@@ -46,8 +46,9 @@ pub trait AlfredInMeeting: Send + Sync {
     fn recent<'a>(&'a self, state: &'a Arc<AppState>, window: Duration, wait: Duration) -> BoxFuture<'a, AppResult<Recent>>;
     /// Il va dire `text` : ni le micro ni le son du système ne l’écrivent, le texte est écrit à son nom.
     fn speech_begins(&self, text: &str) -> AppResult<()>;
-    /// Au casque : le micro reste entendu. Rend de quoi apprendre que l’utilisateur parle par-dessus.
-    fn speech_begins_on_headset(&self, text: &str) -> AppResult<oneshot::Receiver<()>>;
+    /// Il va dire `text` devant un micro qui écoute. Au casque (`headset`), le micro reste entendu : rend de quoi
+    /// apprendre que l’utilisateur parle par-dessus. Sinon, comme [`AlfredInMeeting::speech_begins`].
+    fn speech_starts(&self, text: &str, headset: bool) -> AppResult<Option<oneshot::Receiver<()>>>;
     fn speech_heard(&self);
     fn speech_ends(&self);
 }
@@ -73,17 +74,24 @@ pub trait Voices: Send + Sync {
     fn play(&self, state: &Arc<AppState>, meeting: &str, at: Moment) -> AppResult<()>;
     /// Coupe l’extrait en cours ; `false` : il n’y en avait pas.
     fn stop_playing(&self) -> bool;
+    /// Remplace le dernier nom donné : il s’annule, puis `name` se donne.
+    fn give_instead(&self, state: &AppState, meeting: &str, at: Moment, name: &str) -> AppResult<()>;
+    /// La voix gardée de l’utilisateur, et celles des autres avec leur nom.
+    fn user_and_others(&self, state: &AppState) -> (Option<Vec<f32>>, Vec<(String, Vec<f32>)>);
+    /// Est-ce la voix d’une autre personne ? Sans empreinte sûre, c’est la sienne. Calcul bloquant.
+    fn is_someone_else(&self, state: &AppState, meeting: &str, track: usize, start_ms: u64, end_ms: u64) -> bool;
 }
 
 /// La suite d’une réunion finie : la liste à cocher et le sort de chaque action.
 pub trait Followups: Send + Sync {
     /// `None` : plus rien à choisir.
     fn card(&self, state: &AppState, meeting: &str) -> Option<View>;
-    /// Accepte les propositions cochées, écarte les autres ; rend ce qui part.
+    /// Accepte les propositions cochées, écarte les autres ; rend ce qui est accepté.
     fn take(&self, state: &AppState, meeting: &str, checked: &[String]) -> AppResult<Vec<Proposal>>;
-    fn finished(&self, state: &AppState, meeting: &str, proposal: &str, done: bool);
-    /// Le contexte joint à la demande : le passage d’où vient chaque proposition.
-    fn context(&self, state: &AppState, meeting: &str, proposals: &[Proposal]) -> AppResult<Value>;
+    /// Les propositions cochées partent comme des demandes de l’utilisateur.
+    fn accept<'a>(&'a self, state: &'a Arc<AppState>, meeting: String, checked: Vec<String>) -> BoxFuture<'a, AppResult<Value>>;
+    /// Le compte rendu part en mail, préparé par un agent.
+    fn mail<'a>(&'a self, state: &'a Arc<AppState>, meeting: String) -> BoxFuture<'a, AppResult<Value>>;
 }
 
 /// Les modèles dont les réunions se servent.
@@ -172,6 +180,92 @@ pub enum Match {
     /// À une lettre près : à montrer avant de l’appliquer.
     Near(String),
     New,
+}
+
+/// Ressemblance au-delà de laquelle une voix est reconnue.
+pub const VOICE_MATCH: f32 = 0.6;
+/// Ressemblance qui suffit à rattacher un passage à une voix déjà entendue.
+pub const REJOIN: f32 = 0.30;
+/// En dessous de cette ressemblance avec sa voix gardée, ce n’est pas l’utilisateur.
+pub const NOT_HIM: f32 = 0.35;
+
+/// Minuscules, sans accents ni ponctuation, mots séparés d’une espace.
+fn folded(text: &str) -> String {
+    let folded: String = text
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à' | 'â' | 'á' | 'ä' => 'a',
+            'è' | 'é' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' | 'í' | 'ì' => 'i',
+            'ô' | 'ö' | 'ó' | 'ò' => 'o',
+            'ù' | 'û' | 'ü' | 'ú' => 'u',
+            c if c.is_alphanumeric() => c,
+            _ => ' ',
+        })
+        .collect();
+    folded.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// La voix de ce nom est-elle celle de l’utilisateur ? `user` : son nom complet dans le système, dans n’importe quel
+/// ordre (« MARTIN Camille » sur un poste d’entreprise). Son prénom seul suffit.
+pub fn is_user(name: &str, user: &str) -> bool {
+    let (name, user) = (folded(name), folded(user));
+    let known: Vec<&str> = user.split_whitespace().collect();
+    name == "moi" || name == "vous" || (!name.trim().is_empty() && name.split_whitespace().all(|word| known.contains(&word)))
+}
+
+/// Le nom de l’utilisateur dans le système : la voix gardée sous ce nom est la sienne. Lu une fois : un annuaire
+/// d’entreprise peut être lent.
+pub fn user_name() -> String {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| shown_name().unwrap_or_else(|| std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default())).clone()
+}
+
+#[cfg(target_os = "macos")]
+fn shown_name() -> Option<String> {
+    let output = std::process::Command::new("/usr/bin/id").arg("-F").output().ok()?;
+    Some(String::from_utf8_lossy(&output.stdout).trim().to_string()).filter(|name| !name.is_empty())
+}
+
+/// Le nom affiché du compte : celui de l’annuaire (compte d’entreprise ou Microsoft), sinon celui du compte local.
+#[cfg(windows)]
+fn shown_name() -> Option<String> {
+    use windows_sys::Win32::NetworkManagement::NetManagement::{NetApiBufferFree, NetUserGetInfo, USER_INFO_10};
+    use windows_sys::Win32::Security::Authentication::Identity::{GetUserNameExW, NameDisplay};
+
+    let mut buffer = [0u16; 256];
+    let mut size = buffer.len() as u32;
+    // SAFETY : `size` donne la place de `buffer`, et reçoit la longueur écrite.
+    if unsafe { GetUserNameExW(NameDisplay, buffer.as_mut_ptr(), &mut size) } {
+        let name = String::from_utf16_lossy(&buffer[..(size as usize).min(buffer.len())]).trim_matches(['\0', ' ']).to_string();
+        if !name.is_empty() {
+            return Some(name);
+        }
+    }
+    let account: Vec<u16> = std::env::var("USERNAME").ok()?.encode_utf16().chain([0]).collect();
+    let mut info: *mut u8 = std::ptr::null_mut();
+    // SAFETY : `account` finit par zéro ; au succès, `info` est un USER_INFO_10 à rendre par NetApiBufferFree.
+    let name = unsafe {
+        let found = NetUserGetInfo(std::ptr::null(), account.as_ptr(), 10, &mut info) == 0 && !info.is_null();
+        let full = if found { (*info.cast::<USER_INFO_10>()).usri10_full_name } else { std::ptr::null_mut() };
+        let name = if full.is_null() {
+            String::new()
+        } else {
+            let length = (0..).take_while(|&at| *full.add(at) != 0).count();
+            String::from_utf16_lossy(std::slice::from_raw_parts(full, length))
+        };
+        if !info.is_null() {
+            NetApiBufferFree(info.cast());
+        }
+        name
+    };
+    Some(name.trim().to_string()).filter(|name| !name.is_empty())
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn shown_name() -> Option<String> {
+    None
 }
 
 /// Un mot écrit comme un nom : une majuscule, puis des lettres (« Jean-Luc », « O’Neill »).

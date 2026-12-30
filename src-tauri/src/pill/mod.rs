@@ -66,6 +66,7 @@ mod tests_envoi_reel;
 mod tests_montre_reel;
 pub mod icon;
 mod kept;
+mod ties;
 pub(crate) mod launch;
 pub mod live;
 pub mod meeting;
@@ -105,10 +106,10 @@ use serde_json::{json, Value};
 use tauri::AppHandle;
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::learned::pastille::By;
+use crate::ai::api::By;
 use crate::state::AppState;
-use crate::voice::reply::Origin;
-use crate::voice::vad::{Endpointer, Endpointing, VadEvent};
+use crate::voice::api::Origin;
+use crate::voice::api::vad::{Endpointer, Endpointing, VadEvent};
 use commands::command_result;
 pub use aloud::end_of_turn;
 #[cfg(test)]
@@ -271,7 +272,7 @@ pub struct Report {
     pub turn: Option<String>,
     /// La suite d’une réunion à choisir (AP-147) : sa carte.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub suite: Option<Box<crate::meetings::followup::View>>,
+    pub suite: Option<Box<crate::meetings::api::View>>,
 }
 
 impl Report {
@@ -428,10 +429,10 @@ pub struct Pill {
     closed: Option<orders::Closed>,
     /// La bibliothèque de voix, pour lire « avec ma voix » (AP-171).
     /// La commande qui défait la dernière (« annule »).
-    undo: Option<crate::desk::Desk>,
+    undo: Option<crate::desk::api::Desk>,
     /// La dernière phrase dite à voix haute (« répète »).
     pub(crate) last_said: Option<String>,
-    voices: Vec<crate::voice::LibraryVoice>,
+    voices: Vec<crate::voice::api::LibraryVoice>,
     /// Les derniers mots se sont faits tout de suite (AP-174).
     acted: bool,
     /// Ce que Laya a lu pour son dernier geste (« non, pas ça »).
@@ -446,7 +447,7 @@ pub struct Pill {
     /// Le nom qu’Alfred vient de donner à une voix, tant qu’il s’annule.
     named: Option<voices::Applied>,
     /// Voix déjà demandées (réunion, moment), et personnes dont la voix a été proposée à garder (réunion, nom).
-    asked_voices: Vec<(String, crate::meetings::identity::Moment)>,
+    asked_voices: Vec<(String, crate::meetings::api::Moment)>,
     asked_keeps: Vec<(String, String)>,
     /// Mots que Laya n’a pas compris : l’agent dira le geste qu’ils voulaient (AP-112, `lessons.rs`).
     unclear: Vec<lessons::Unclear>,
@@ -736,7 +737,7 @@ pub(crate) fn taken() -> Option<crate::held::Taken> {
 /// Gel d’essai (copie isolée, AP-185) : la tenir sans la rendre.
 pub(crate) fn freeze() -> ! {
     let _pill = pill();
-    crate::watchman::forever()
+    crate::liveness::forever()
 }
 
 /// Essais : la prendre sans la rendre, comme le défaut d’AP-184.
@@ -790,14 +791,14 @@ fn work_entrusted(conversation: &str) {
 fn other_leader(state: &AppState, conversation: &str) -> Option<(String, String)> {
     let agent = match conversation.strip_prefix(tell::AGENT_TARGET) {
         Some(agent) => agent.to_string(),
-        None => crate::agent_roster::agent_of(state, conversation),
+        None => state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation),
     };
-    if agent != crate::agent_roster::ALFRED {
-        let name = crate::agent_roster::find(state, &agent).ok().flatten().map(|found| found.definition.name);
+    if agent != crate::agents::api::ALFRED {
+        let name = state.port::<dyn crate::agents::api::Roster>().find(state, &agent).ok().flatten().map(|found| found.definition.name);
         return Some((agent.clone(), name.unwrap_or(agent)));
     }
-    crate::agents::delegation::is_delegate_conversation(state, conversation)
-        .then(|| (crate::agent_traces::WORKER.to_string(), crate::i18n::tr("Worker")))
+    state.port::<dyn crate::agents::api::Delegations>().is_delegate(state, conversation)
+        .then(|| (crate::agents::api::WORKER.to_string(), crate::i18n::tr("Worker")))
 }
 
 /// La réponse de cette conversation se lit-elle dans le fil d’Alfred (ni un autre agent, ni un délégué) ?
@@ -885,13 +886,13 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
     }
     // L’agent se lit hors du verrou de la base.
     for report in cut {
-        let agent = tell::worker(state, &crate::agent_roster::agent_of(state, &report.conversation));
+        let agent = tell::worker(state, &state.port::<dyn crate::agents::api::Roster>().agent_of(state, &report.conversation));
         pill().file(Report { agent, ..report });
     }
     shortcut::apply(app);
     activities::install(state);
     publish(state, false);
-    crate::desk::silence::restore(state);
+    state.port::<dyn crate::desk::api::Silence>().restore(state);
     // Programmé avant l’arrêt : à l’heure, ou en retard, il part ou le dit.
     launch::watch(state);
     // La page se charge cachée : le premier mot d’Alfred n’attendra pas.
@@ -901,7 +902,7 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
     #[cfg(windows)]
     keep_icon_visible(state);
     // L’aiguilleur télécharge son modèle s’il manque (AP-91).
-    crate::learned::model::ensure_after_startup(state);
+    state.port::<dyn crate::ai::api::Decisions>().ensure_after_startup(state);
 }
 
 /// Windows range toute nouvelle icône sous « ^ ». Alfred demande une fois qu’elle reste près de l’heure ; s’il la range
@@ -1046,7 +1047,7 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
         match effect {
             Effect::None => publish(state, false),
             Effect::Approval { id, option } => {
-                crate::agents::session::answer_own(&id, &option);
+                state.port::<dyn crate::agents::api::Approvals>().answer(&id, &option);
                 publish(state, false);
             }
             Effect::Open { conversation } => {
@@ -1060,12 +1061,12 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
                     known => known,
                 };
                 state.emit(OPEN_EVENT, open_target(&conversation));
-                crate::background::open(crate::background::Reason::Conversation);
+                state.port::<dyn crate::entry::api::MainWindow>().open(crate::entry::api::Reason::Conversation);
                 publish(state, false);
             }
             Effect::Reveal => {
                 publish(state, false);
-                crate::background::open(crate::background::Reason::Voice);
+                state.port::<dyn crate::entry::api::MainWindow>().open(crate::entry::api::Reason::Voice);
             }
             Effect::Order(order) => {
                 publish(state, false);
@@ -1177,7 +1178,12 @@ fn shown_path(question: &str, item: &str) -> Option<std::path::PathBuf> {
 
 /// Réponse du protocole de la grande vue ([`viewer::SCHEME`]).
 pub(crate) fn shown_bytes(query: &str, range: Option<&str>) -> tauri::http::Response<Vec<u8>> {
-    viewer::respond(query, range, shown_path)
+    let Some(state) = shared() else {
+        let mut missing = tauri::http::Response::new(Vec::new());
+        *missing.status_mut() = tauri::http::StatusCode::NOT_FOUND;
+        return missing;
+    };
+    viewer::respond(&*state.port::<dyn crate::documents::api::Showing>(), query, range, shown_path)
 }
 
 /// Commandes des fenêtres de la pastille et des réglages.
@@ -1207,9 +1213,9 @@ fn view_value() -> Value {
 async fn stop_what_runs(state: &Arc<AppState>) -> bool {
     let stopped = meeting::stop();
     let listening = pill().phase == Phase::Listening;
-    crate::voice::reply::stop().await;
+    ties::stop_voice().await;
     if listening && !stopped {
-        let _ = crate::voice::listen_cancel(state, crate::voice::PILL_OWNER).await;
+        let _ = state.port::<dyn crate::voice::api::Microphone>().cancel(state, crate::voice::api::PILL_OWNER).await;
     }
     stopped
 }

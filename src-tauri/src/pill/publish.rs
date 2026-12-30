@@ -22,7 +22,7 @@ pub(super) fn publish(state: &AppState, focus: bool) {
             pill.follow_media();
             // La vidéo part : la voix se tait avec elle (AP-179).
             if player::mirror(&pill) {
-                crate::voice::reply::hush_now();
+                super::ties::hush_now();
             }
             pill.follow_opening();
             pill.pop_due();
@@ -62,7 +62,7 @@ pub(super) fn publish(state: &AppState, focus: bool) {
 pub(crate) fn refresh_icon() {
     let running = activities::running();
     // Barrée aussi pendant un silence demandé (AP-175).
-    let muted = crate::voice::reply::muted().is_some() || crate::desk::silence::active();
+    let muted = super::ties::muted().is_some() || super::ties::silenced();
     let (look, count) = {
         let pill = pill();
         (pill.look(running.alfred, running.listens, muted), pill.count())
@@ -104,7 +104,7 @@ fn pass_later(view: &View, passing: Option<(Passing, u64)>) {
                 continue;
             }
             let since = *since.get_or_insert_with(|| pill().appeared(std::time::Instant::now()));
-            let voiced = matches!(what, Passing::Message | Passing::News) && crate::voice::reply::speaking();
+            let voiced = matches!(what, Passing::Message | Passing::News) && super::ties::speaking();
             let away = passes_seen(what) && stage::idle() >= news::AWAY;
             seen = news::counted(seen, STEP, voiced || stage::pointed_at(), away);
             if news::leaves(seen, wait, since.elapsed(), voiced) {

@@ -373,7 +373,7 @@ mod tests {
         }
     }
 
-    /// Une seule porte pour la grande fenêtre (AP-149) : `set_focus` et `reveal_main` ne servent qu’ici, chacun pour sa
+    /// Une seule porte pour la grande fenêtre (AP-149) : `set_focus`, `reveal_main` et son contrat ne servent qu’ici, chacun pour sa
     /// raison. Un nouvel appel fait venir Alfred devant : il demande un geste de l’utilisateur.
     #[test]
     fn nothing_else_brings_alfred_to_the_front() {
@@ -381,7 +381,9 @@ mod tests {
             ("background.rs", "reveal_main(", 4, "`open`, le Dock, le menu et le double clic sur l’icône"),
             ("background.rs", ".set_focus()", 1, "la porte elle-même"),
             ("lib.rs", "reveal_main(", 1, "second lancement"),
-            ("pill/activities.rs", "reveal_main(", 1, "une activité choisie"),
+            ("pill/activities.rs", "MainWindow>().open(", 1, "une activité choisie"),
+            ("pill/commands.rs", "MainWindow>().open(", 1, "le double clic sur Alfred dans la pastille"),
+            ("pill/mod.rs", "MainWindow>().open(", 2, "« Ouvrir la conversation » et « Ouvre Alfred »"),
             ("agents/window.rs", "reveal_main(", 1, "une conversation choisie dans la fenêtre Agent"),
             ("agents/window.rs", ".set_focus()", 1, "la fenêtre Agent, demandée"),
             ("page_windows.rs", ".set_focus()", 1, "une fenêtre de page, demandée"),
@@ -399,7 +401,7 @@ mod tests {
                     let source = std::fs::read_to_string(&path).unwrap();
                     let code = source.split("#[cfg(test)]\nmod tests {").next().unwrap();
                     for line in code.lines().map(str::trim_start).filter(|line| !line.starts_with("//")) {
-                        for call in ["reveal_main(", ".set_focus()"] {
+                        for call in ["reveal_main(", ".set_focus()", "MainWindow>().open("] {
                             let count = line.matches(call).count();
                             if count > 0 {
                                 *found.entry((name.clone(), call)).or_insert(0) += count;
