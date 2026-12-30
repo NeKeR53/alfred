@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Instant;
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
