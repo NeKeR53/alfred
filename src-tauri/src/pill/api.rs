@@ -271,13 +271,7 @@ pub enum MeetingSign<'a> {
     Ended,
 }
 
-/// D’où vient la demande à laquelle un tour répond.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TurnOrigin {
-    Voice,
-    Typed,
-    Background,
-}
+pub use crate::voice::api::Origin as TurnOrigin;
 
 /// La fin d’un tour d’agent.
 #[derive(Debug, Clone, Copy)]

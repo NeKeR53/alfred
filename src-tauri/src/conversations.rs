@@ -141,71 +141,6 @@ fn mime_of(path: &Path) -> &'static str {
     }
 }
 
-/// Extensions qu’ouvrir revient à exécuter : programmes, scripts, paquets d’installation, raccourcis.
-const RUNNABLE: [&str; 44] = [
-    "app", "command", "tool", "terminal", "sh", "bash", "zsh", "csh", "ksh", "fish", "py", "pl", "rb", "php",
-    "scpt", "scptd", "applescript", "workflow", "action", "pkg", "mpkg", "dmg", "jar", "exe", "bat", "cmd", "com",
-    "ps1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "msi", "lnk", "scr", "url", "webloc", "inetloc", "fileloc",
-    "desktop", "appimage", "mobileconfig",
-];
-
-/// Ouvrir ce chemin lancerait du code : un lien cité par un agent ne doit pas pouvoir le faire d’un clic.
-pub(crate) fn runs_when_opened(path: &Path) -> bool {
-    let extension = path.extension().and_then(|extension| extension.to_str()).map(str::to_ascii_lowercase);
-    if extension.as_deref().is_some_and(|extension| {
-        RUNNABLE.contains(&extension)
-            || matches!(extension, "bundle" | "framework" | "plugin" | "prefpane" | "kext" | "osax" | "qlgenerator")
-    }) {
-        return true;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if let Ok(metadata) = std::fs::metadata(path) {
-            return metadata.is_file() && metadata.permissions().mode() & 0o111 != 0;
-        }
-    }
-    false
-}
-
-pub(crate) fn open_with_system(path: &Path, reveal: bool) -> AppResult<()> {
-    if !path.exists() {
-        return Err(AppError::new(format!("Fichier introuvable : {}", path.display())));
-    }
-    // Un fichier qui s’exécuterait est montré dans le Finder (ou l’Explorateur) au lieu d’être ouvert.
-    let reveal = reveal || runs_when_opened(path);
-    // Sous Windows, `explorer "/select,C:\dossier avec espace\a.pdf"` ouvre « Documents » au lieu du fichier, et un
-    // chemin à barres obliques échoue : le Shell est appelé directement (SHOpenFolderAndSelectItems, ShellExecuteW).
-    #[cfg(target_os = "windows")]
-    {
-        let opened = if reveal {
-            crate::host_open::reveal(path)
-        } else {
-            crate::host_open::path(path)
-        };
-        opened.map_err(|error| AppError::new(format!("Impossible d’ouvrir le fichier : {error}")))
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let mut command;
-        #[cfg(target_os = "macos")]
-        {
-            command = std::process::Command::new("open");
-            if reveal {
-                command.arg("-R");
-            }
-            command.arg(path);
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            command = std::process::Command::new("xdg-open");
-            command.arg(if reveal { path.parent().unwrap_or(path) } else { path });
-        }
-        command.spawn().map_err(|error| AppError::new(format!("Impossible d’ouvrir le fichier : {error}")))?;
-        Ok(())
-    }
-}
-
 /// Résout un chemin cité par un agent : absolu, `~/…`, `file://…`, ou relatif au dossier de la conversation.
 fn resolve_path(reference: &str, base: Option<&str>) -> PathBuf {
     let from_url = file_url_path(reference);
@@ -398,7 +333,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "files.open" | "files.reveal" => crate::blocking::run(|| {
             let reference: String = arg(args, "path")?;
             let base: Option<String> = opt_arg(args, "base")?;
-            open_with_system(&resolve_path(&reference, base.as_deref()), command == "files.reveal")?;
+            crate::host_open::open_with_system(&resolve_path(&reference, base.as_deref()), command == "files.reveal")?;
             Ok(Value::Null)
         }),
         // Un lien d’un message (AP-166).
@@ -518,6 +453,7 @@ fn file_stat(path: &std::path::Path) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use crate::host_open::runs_when_opened;
     use super::*;
 
     fn base() -> rusqlite::Connection {

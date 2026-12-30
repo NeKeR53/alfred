@@ -312,7 +312,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             "frame.files.open" => {
                 interactive(&subject)?;
                 // Un fichier qui s’exécuterait est montré dans le Finder (ou l’Explorateur) au lieu d’être ouvert.
-                crate::conversations::open_with_system(&path_of(&space, module, &arg::<String>(args, "id")?)?, false)?;
+                crate::host_open::open_with_system(&path_of(&space, module, &arg::<String>(args, "id")?)?, false)?;
                 Value::Null
             }
             // Les trois suivantes ne viennent que de la coquille, jamais d’un cadre : après un sélecteur de fichiers montré

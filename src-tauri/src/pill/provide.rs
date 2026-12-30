@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use super::api::{
     Activity, Announced, Announcement, Attention, Consent, ConsentKind, Content, Exchanges, Gone, MeetingSign, News, Part, Presence, Showing, Task, Teller,
-    TurnEnd, TurnOrigin,
+    TurnEnd,
 };
 use super::{activities, closing, hearing, questions::Question, tell};
 use crate::error::AppResult;
@@ -324,13 +324,7 @@ impl Exchanges for Talk {
     }
 
     fn closing_phrase(&self, state: &AppState, turn: TurnEnd<'_>) -> Option<String> {
-        use crate::voice::reply::Origin;
-        let origin = match turn.origin {
-            TurnOrigin::Voice => Origin::Voice,
-            TurnOrigin::Typed => Origin::Typed,
-            TurnOrigin::Background => Origin::Background,
-        };
-        super::end_of_turn(state, turn.conversation, turn.since, turn.text, turn.asked, origin, turn.working)
+        super::end_of_turn(state, turn.conversation, turn.since, turn.text, turn.asked, turn.origin, turn.working)
             .filter(|_| super::first_aloud(turn.conversation, turn.turn))
     }
 
