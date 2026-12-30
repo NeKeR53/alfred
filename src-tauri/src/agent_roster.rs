@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+use crate::agents::PROVIDERS;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::space::{valid_id, Space};
 use crate::state::AppState;
@@ -69,8 +70,6 @@ const MAX_INSTRUCTIONS: usize = 20_000;
 const MAX_MESSAGE: usize = 4_000;
 const MAX_NOTE: usize = 200 * 1024;
 const READ_PART: usize = 60_000;
-
-const PROVIDERS: [&str; 3] = ["claude", "codex", "opencode"];
 
 /// Fiche d’un agent, telle qu’elle est rangée dans `agent.json` (les consignes à part, dans `instructions.md`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

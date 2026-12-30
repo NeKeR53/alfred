@@ -87,7 +87,7 @@ pub async fn handle(
                     return Ok(serde_json::to_value(skills.into_iter().map(skill_reference).collect::<Vec<_>>())?);
                 }
             }
-            if !["claude", "codex", "opencode"].contains(&provider.as_str())
+            if !crate::agents::PROVIDERS.contains(&provider.as_str())
                 || !["file", "command", "skill"].contains(&kind.as_str())
                 || query.len() > 500
                 || query.chars().any(char::is_control)
@@ -275,7 +275,7 @@ fn catalog_roots(cwd: &Path, provider: &str, kind: &str, home: &Option<PathBuf>)
 /// de `catalog_roots` réunis, sans doublon, dans l’ordre du premier harnais qui les lit.
 pub(crate) fn skill_roots(cwd: &Path, home: &Option<PathBuf>) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
-    ["claude", "codex", "opencode"]
+    crate::agents::PROVIDERS
         .into_iter()
         .flat_map(|provider| catalog_roots(cwd, provider, "skill", home))
         .filter(|root| seen.insert(root.clone()))
@@ -394,7 +394,7 @@ mod tests {
         let cwd = space.root.to_string_lossy().to_string();
         let names = |found: Value| found.as_array().unwrap().iter().map(|item| item["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
         for kind in ["skill", "command"] {
-            for provider in ["claude", "codex", "opencode"] {
+            for provider in crate::agents::PROVIDERS {
                 let args = serde_json::json!({ "cwd": cwd, "provider": provider, "kind": kind, "query": "", "conversation": "page-1" });
                 let found = handle(&state, "composer.references", &args).await.unwrap().unwrap();
                 assert_eq!(names(found.clone()), ["pptx"], "{provider} {kind}");
@@ -455,7 +455,7 @@ mod tests {
         // Un passage d’automatisation : l’agent y garde sa fiche.
         let run = crate::app_db::AgentScope { module: "automatisation:matin".into(), ..Default::default() };
         crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "passage", &run).unwrap();
-        for provider in ["claude", "codex", "opencode"] {
+        for provider in crate::agents::PROVIDERS {
             for kind in ["skill", "command"] {
                 for who in [
                     json!({ "agent": "veille" }),

@@ -29,14 +29,13 @@ use serde_json::{json, Value};
 
 use crate::agents::session::Harness;
 use crate::ai_providers::{Provider, RemoteProvider};
+use crate::agents::PROVIDERS;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::state::AppState;
 
 const MODELS_SETTING: &str = "ai.secret.models";
 /// Tous les modèles d’un hôte ou d’un harnais.
 pub const ANY_MODEL: &str = "*";
-const HARNESSES: [&str; 3] = ["claude", "codex", "opencode"];
-
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SecretRemote {
@@ -301,7 +300,7 @@ fn set_model(state: &AppState, args: &Value) -> AppResult<Value> {
         }
         "harness" => {
             let provider: String = arg(args, "provider")?;
-            if !HARNESSES.contains(&provider.as_str()) {
+            if !PROVIDERS.contains(&provider.as_str()) {
                 return Err(AppError::new(format!("Harnais inconnu : « {provider} ».")));
             }
             if model != ANY_MODEL {

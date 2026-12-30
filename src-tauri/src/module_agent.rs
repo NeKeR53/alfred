@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 
 use crate::agents::session::Autonomy;
 use crate::agents::Provider;
+use crate::agents::PROVIDERS;
 use crate::error::{arg, AppError, AppResult};
 use crate::space::ModuleManifest;
 use crate::state::AppState;
@@ -43,8 +44,6 @@ impl ModuleAgent {
 
 /// Autorisations qu’un module peut imposer. `auto` n’en est pas.
 const IMPOSABLE: [&str; 3] = ["strict", "workspace", "ask"];
-const PROVIDERS: [&str; 3] = ["claude", "codex", "opencode"];
-
 /// Erreurs de `agent` dans `module.json`, pour `check` et le menu.
 pub fn problems(manifest: &ModuleManifest) -> Vec<String> {
     let agent = &manifest.agent;

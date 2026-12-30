@@ -73,7 +73,7 @@ fn initial_autonomy(mode: Option<&str>) -> AppResult<&'static str> {
 /// Harnais, modèle et effort d’une déclaration : `problem` rend ce qui ne va pas.
 fn model_problem(decl: &AgentPageDecl) -> Option<String> {
     if let Some(provider) = &decl.provider {
-        if !["claude", "codex", "opencode"].contains(&provider.as_str()) {
+        if !crate::agents::PROVIDERS.contains(&provider.as_str()) {
             return Some(format!("`agent.provider` inconnu : « {provider} ». Harnais : « claude », « codex », « opencode »."));
         }
     } else if decl.model.is_some() || decl.effort.is_some() {

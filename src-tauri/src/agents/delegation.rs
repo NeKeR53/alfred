@@ -702,7 +702,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
             return Err(AppError::new(format!("« {} » ne peut pas être en mode complet : la coordinatrice ne l’est pas.", task.key)));
         }
         if let Some(provider) = &task.provider {
-            if !["claude", "codex", "opencode"].contains(&provider.as_str()) {
+            if !crate::agents::PROVIDERS.contains(&provider.as_str()) {
                 return Err(AppError::new(format!("Harnais inconnu pour « {} ».", task.key)));
             }
         }
@@ -1853,7 +1853,7 @@ pub fn tools() -> Vec<Value> {
                         "key": { "type": "string" }, "goal": { "type": "string" }, "path": { "type": "string" },
                         "folder": { "type": "object" }, "mode": { "enum": ["espace-de-travail", "complet"] },
                         "dependsOn": { "type": "array", "items": { "type": "string" } },
-                        "provider": { "enum": ["claude", "codex", "opencode"] }, "model": { "type": "string" },
+                        "provider": { "enum": crate::agents::PROVIDERS }, "model": { "type": "string" },
                         "effort": { "type": "string" }, "module": { "type": "string" },
                         "agent": { "type": "string", "description": "Agent d’Alfred qui mène la tâche (`alfred agents`)." }
                     }, "required": ["key", "goal"] } },

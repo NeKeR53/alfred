@@ -74,6 +74,9 @@ pub enum Provider {
     Opencode,
 }
 
+/// Les identifiants des harnais ([`Provider::id`]).
+pub(crate) const PROVIDERS: [&str; 3] = ["claude", "codex", "opencode"];
+
 impl Provider {
     /// Identifiant du harnais, celui que gardent les conversations et les tâches déléguées.
     pub fn id(self) -> &'static str {
