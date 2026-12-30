@@ -52,7 +52,7 @@
     "src/shell/functionHost.ts": 2,
     "src/app/navigationEditing.tsx": 3,
     "src/shell/PageFrame.tsx": 2,
-    "src/shell/PageWindow.tsx": 1,
+    "src/app/PageWindow.tsx": 1,
     "src/app/services.tsx": 8,
     "src/shell/sharedStates.ts": 4,
     "src/shell/socle.ts": 5,
