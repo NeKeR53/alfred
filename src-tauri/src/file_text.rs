@@ -16,8 +16,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use crate::error::AppResult;
-use crate::ocr::Ocr;
-use crate::space::{IndexDecl, Space};
+use crate::documents::api::{Ocr, Reading, Source};
+use crate::space::api::IndexDecl;
+use crate::space::types::Space;
 use crate::state::AppState;
 
 /// Un fichier par passage : la lecture reste en arrière-plan, sans retenir l’ordinateur.
@@ -122,7 +123,7 @@ fn refresh_citing(db: &Connection, space: &Space, module: &str, file: &str) {
 
 /// Un fichier retiré du module : son texte quitte les index.
 pub fn forget(space: &Space, module: &str, file: &str) -> AppResult<()> {
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     ensure_table(&db)?;
     if db.execute("DELETE FROM _alfred_file_text WHERE module = ?1 AND file_id = ?2", params![module, file])? > 0 {
         refresh_citing(&db, space, module, file);
@@ -132,7 +133,7 @@ pub fn forget(space: &Space, module: &str, file: &str) -> AppResult<()> {
 
 /// Ce qu’il reste à lire des fichiers d’un module.
 pub fn counts(space: &Space, module: &str) -> AppResult<Value> {
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     ensure_table(&db)?;
     let count = |status: &str| -> AppResult<i64> {
         Ok(db.query_row("SELECT count(*) FROM _alfred_file_text WHERE module = ?1 AND status = ?2", params![module, status], |row| row.get(0))?)
@@ -142,8 +143,8 @@ pub fn counts(space: &Space, module: &str) -> AppResult<Value> {
 
 /// Lit le texte d’au plus `limit` fichiers en file ; rend le nombre de fichiers traités. Avec l’OCR, les fichiers
 /// qui l’attendaient repassent en file.
-pub fn process_pending(space: &Space, ocr: Option<&dyn Ocr>, limit: usize) -> AppResult<usize> {
-    let db = crate::space_db::open(space)?;
+pub fn process_pending(space: &Space, reading: &dyn Reading, ocr: Option<&dyn Ocr>, limit: usize) -> AppResult<usize> {
+    let db = space.open_database()?;
     ensure_table(&db)?;
     if ocr.is_some() {
         db.execute("UPDATE _alfred_file_text SET status = 'pending' WHERE status = 'ocr'", [])?;
@@ -153,7 +154,7 @@ pub fn process_pending(space: &Space, ocr: Option<&dyn Ocr>, limit: usize) -> Ap
         let rows = statement.query_map([limit as i64], |row| Ok((row.get(0)?, row.get(1)?)))?.filter_map(Result::ok).collect();
         rows
     };
-    let missing_model = crate::ocr::missing_model().message;
+    let missing_model = crate::documents::api::missing_model().message;
     for (module, file) in &pending {
         let (status, sha256, text, error) = match crate::module_files::read(space, module, file) {
             Err(error) => ("failed", None, None, Some(error.message)),
@@ -168,7 +169,7 @@ pub fn process_pending(space: &Space, ocr: Option<&dyn Ocr>, limit: usize) -> Ap
                     .optional()?;
                 match known {
                     Some(text) => ("done", Some(info.sha256), Some(text), None),
-                    None => match crate::documents::extract_text(&info, &bytes, ocr, Ok(None)) {
+                    None => match reading.extract(&Source { name: &info.name, mime: &info.mime, sha256: &info.sha256, bytes: &bytes }, ocr) {
                         Ok(read) => {
                             let waiting = read["unreadPages"].as_array().is_some_and(|pages| !pages.is_empty());
                             let text = read["text"].as_str().unwrap_or_default().to_string();
@@ -231,12 +232,13 @@ pub fn start(state: Arc<AppState>) {
             }
             let worker = state.clone();
             let result = tokio::task::spawn_blocking(move || {
-                let ocr = crate::ocr::reader(&worker);
+                let reading = worker.port::<dyn Reading>();
+                let ocr = reading.local_ocr(&worker);
                 // L’OCR qui s’installe rend leur tour aux fichiers qui l’attendaient, sans que la base change.
                 let context = if ocr.is_some() { "ocr" } else { "" };
                 let mut count = 0;
                 QUIET.look(&space, context, woken, || {
-                    count = process_pending(&space, ocr.as_ref().map(|ocr| ocr as &dyn Ocr), BATCH)?;
+                    count = process_pending(&space, reading.as_ref(), ocr.as_deref(), BATCH)?;
                     AppResult::Ok(count == 0)
                 })?;
                 AppResult::Ok(count)
@@ -266,6 +268,11 @@ mod tests {
     use rusqlite::types::Value as SqlValue;
 
     /// OCR de test : chaque image lue est notée, son texte est fixe.
+    fn reading() -> Arc<dyn Reading> {
+        let data = tempfile::tempdir().unwrap();
+        AppState::new(data.path()).unwrap().port::<dyn Reading>()
+    }
+
     struct FakeOcr(std::cell::RefCell<usize>);
 
     impl Ocr for FakeOcr {
@@ -342,14 +349,14 @@ mod tests {
         assert!(search(&space, "compteur")["results"].as_array().unwrap().is_empty(), "rien n’est lu pendant l’écriture");
 
         // Sans modèle d’OCR : le texte est lu, les images attendent, un fichier illisible le dit.
-        assert_eq!(process_pending(&space, None, 10).unwrap(), 4);
+        assert_eq!(process_pending(&space, reading().as_ref(), None, 10).unwrap(), 4);
         assert_eq!(counts(&space, "pieces").unwrap(), json!({ "pending": 0, "waitingOcr": 2, "failed": 1 }));
         assert_eq!(keys(&search(&space, "compteur eau")), ["b"]);
         assert!(keys(&search(&space, "chaudiere")).is_empty());
 
         // Le modèle installé : les images repassent, un même contenu n’est lu qu’une fois.
         let ocr = FakeOcr(Default::default());
-        assert_eq!(process_pending(&space, Some(&ocr), 10).unwrap(), 2);
+        assert_eq!(process_pending(&space, reading().as_ref(), Some(&ocr), 10).unwrap(), 2);
         assert_eq!(*ocr.0.borrow(), 1);
         let mut found = keys(&search(&space, "chaudiere 2026"));
         found.sort();
@@ -458,7 +465,7 @@ mod tests {
             let values = [SqlValue::Text(number.to_string()), SqlValue::Text(name.clone()), SqlValue::Text(saved.id)];
             run(&space, "pieces", "INSERT INTO pieces_p (uid, titre, fichier) VALUES (?1, ?2, ?3)", &values, true).unwrap();
             let started = std::time::Instant::now();
-            assert_eq!(process_pending(&space, Some(&ocr), 1).unwrap(), 1);
+            assert_eq!(process_pending(&space, reading().as_ref(), Some(&ocr), 1).unwrap(), 1);
             let db = crate::space_db::open(&space).unwrap();
             let (status, length): (String, i64) = db
                 .query_row("SELECT status, length(coalesce(text, '')) FROM _alfred_file_text ORDER BY rowid DESC LIMIT 1", [], |row| Ok((row.get(0)?, row.get(1)?)))

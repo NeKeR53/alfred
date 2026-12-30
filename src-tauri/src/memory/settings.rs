@@ -235,7 +235,7 @@ pub fn default_folder(state: &AppState) -> PathBuf {
 }
 
 fn is_real_data_dir(data_dir: &Path) -> bool {
-    data_dir.file_name().is_some_and(|name| name == crate::vault::SERVICE)
+    data_dir.file_name().is_some_and(|name| name == crate::accounts::api::SERVICE)
 }
 
 pub fn folder(state: &AppState, settings: &Settings) -> PathBuf {

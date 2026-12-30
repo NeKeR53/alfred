@@ -2,7 +2,7 @@
 import { useState } from "react";
 import type { Setting, SettingsSection } from "socle-ui";
 import { messages, useT } from "../../i18n";
-import { useAgentPreferences, usePreferences } from "../agent/panel/agentPreferences";
+import { useAgentPreferences, usePreferences } from "../agent/api";
 
 const TEXT_EDITOR_DIRECTORY_PLACEHOLDER = "{{directory}}";
 

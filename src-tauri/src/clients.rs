@@ -18,9 +18,12 @@ use url::Url;
 
 use crate::app_db::{self, JournalEntry};
 use crate::error::{arg, opt_arg, AppError, AppResult};
+use crate::functions::api::{Live, ModuleData};
 use crate::permissions::{self, Subject};
-use crate::space::types::{client_path, clients_dir};
-use crate::space::{slug, valid_id, write_json, Space};
+use crate::skills::api::SkillKeys;
+use crate::studio::api::{blocked, Trials};
+use crate::space::api::write_json;
+use crate::space::types::{client_path, clients_dir, slug, valid_id, Space};
 use crate::state::AppState;
 use crate::{oauth, vault};
 
@@ -1255,7 +1258,7 @@ pub async fn secret_of(state: &Arc<AppState>, client: &Client) -> AppResult<(vau
             entry.label, client.label
         )));
     }
-    crate::skill_keys::refuse_account(state, id)?;
+    state.port::<dyn SkillKeys>().refuse_account(state, id)?;
     let secret = vault::read_secret_async(id).await?;
     Ok((entry, secret))
 }
@@ -1709,13 +1712,13 @@ pub(crate) enum MultipartValue {
     File(FilePart),
 }
 
-fn module_file(space: &Space, module: &str, id: &str, filename: Option<String>, mime: Option<String>) -> AppResult<FilePart> {
-    let info = crate::module_files::info(space, module, id)?;
+fn module_file(data: &dyn ModuleData, space: &Space, module: &str, id: &str, filename: Option<String>, mime: Option<String>) -> AppResult<FilePart> {
+    let info = data.file(space, module, id)?;
     if info.size > MAX_TRANSFER {
         return Err(AppError::new("Fichier trop gros pour être envoyé : 2 Go au plus."));
     }
     Ok(FilePart {
-        path: crate::module_files::path_of(space, module, id)?,
+        path: data.file_path(space, module, id)?,
         name: filename.filter(|name| !name.trim().is_empty()).unwrap_or(info.name),
         mime: mime.filter(|mime| !mime.trim().is_empty()).unwrap_or(info.mime),
         size: info.size,
@@ -1731,7 +1734,7 @@ fn scalar_text(value: &Value, what: &str) -> AppResult<String> {
 }
 
 /// Corps décrit par les arguments : `body`, `form`, `multipart` ou `file`, un seul à la fois.
-pub(crate) fn payload_of(space: &Space, module: &str, args: &Value) -> AppResult<Payload> {
+pub(crate) fn payload_of(state: &AppState, space: &Space, module: &str, args: &Value) -> AppResult<Payload> {
     let given: Vec<&str> = ["body", "form", "multipart", "file"]
         .into_iter()
         .filter(|name| args.get(*name).is_some_and(|value| !value.is_null()))
@@ -1742,6 +1745,7 @@ pub(crate) fn payload_of(space: &Space, module: &str, args: &Value) -> AppResult
             given.join("` et `")
         )));
     }
+    let data = state.port::<dyn ModuleData>();
     Ok(match given.first().copied() {
         None => Payload::None,
         Some("body") => match &args["body"] {
@@ -1756,7 +1760,7 @@ pub(crate) fn payload_of(space: &Space, module: &str, args: &Value) -> AppResult
                 .collect::<AppResult<Vec<_>>>()?;
             Payload::Form(pairs)
         }
-        Some("file") => Payload::File(module_file(space, module, &arg::<String>(args, "file")?, None, None)?),
+        Some("file") => Payload::File(module_file(data.as_ref(), space, module, &arg::<String>(args, "file")?, None, None)?),
         _ => {
             let Some(parts) = args["multipart"].as_array() else {
                 return Err(AppError::new("`multipart` : une liste de parties `{ name, value }` ou `{ name, file }` est attendue."));
@@ -1771,7 +1775,7 @@ pub(crate) fn payload_of(space: &Space, module: &str, args: &Value) -> AppResult
                     (Some(id), _) => {
                         let filename = part.get("filename").and_then(Value::as_str).map(str::to_string);
                         let mime = part.get("mime").and_then(Value::as_str).map(str::to_string);
-                        let file = module_file(space, module, id, filename, mime)?;
+                        let file = module_file(data.as_ref(), space, module, id, filename, mime)?;
                         total += file.size;
                         MultipartValue::File(file)
                     }
@@ -2265,8 +2269,8 @@ pub(crate) async fn tool_account(
     instance: &str,
     tool: &str,
 ) -> AppResult<crate::cli_account::Account> {
-    if subject.examples || crate::examples::is_on(state, &subject.module) {
-        return Err(crate::examples::blocked(need));
+    if subject.examples || state.port::<dyn Trials>().examples_on(state, &subject.module) {
+        return Err(blocked(need));
     }
     let space = state.space()?;
     let (def, instance, _) = chosen_account(&space, &subject.module, need, Some(instance.to_string()))?;
@@ -2335,8 +2339,8 @@ pub(crate) async fn grant_call(state: &Arc<AppState>, args: &Value, method: Opti
     }
     // Données d’exemple : rien ne part vers un service, quoi que tente la fonction (indicateur fixé par la coquille,
     // ou module réglé en mode exemple).
-    if subject.examples || crate::examples::is_on(state, &subject.module) {
-        return Err(crate::examples::blocked(&name));
+    if subject.examples || state.port::<dyn Trials>().examples_on(state, &subject.module) {
+        return Err(blocked(&name));
     }
     let space = state.space()?;
     // Une fonction appelée depuis une page appelle le compte que la page a choisi pour ce besoin, sauf si elle en
@@ -2355,7 +2359,7 @@ pub(crate) async fn grant_call(state: &Arc<AppState>, args: &Value, method: Opti
         path: fill_params(&arg::<String>(args, "path")?, &client.params),
         query: object(args, "query")?.cloned(),
         headers: object(args, "headers")?.cloned(),
-        payload: payload_of(&space, &subject.module, args)?,
+        payload: payload_of(state, &space, &subject.module, args)?,
         response_type: ResponseType::parse(opt_arg::<String>(args, "responseType")?.as_deref())?,
         handshake: None,
         sealed: crate::secret_refs::SealedUse {
@@ -2473,7 +2477,7 @@ async fn frame_request(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
         let result = perform(state, client, call).await;
         journal(state, space, client, call, requester, started, outcome_of(&result));
         if !crate::client_reads::is_read(&call.method) {
-            crate::function_results::client_changed(state, space, subject, &account.client, &account.instance);
+            state.port::<dyn Live>().client_changed(state, space, &subject.module, &subject.reference, &account.client, &account.instance);
         }
         result
     };
@@ -2566,7 +2570,7 @@ pub fn compatible_clients(space: &Space, module: &str, need: &str) -> Vec<Client
 
 /// `dépendance/besoin`, quand les deux sont des identifiants valides ; tout autre nom est cherché tel quel.
 fn dependency_reference(name: &str) -> Option<(&str, &str)> {
-    name.split_once('/').filter(|(owner, need)| crate::space::valid_id(owner) && crate::space::valid_id(need))
+    name.split_once('/').filter(|(owner, need)| valid_id(owner) && valid_id(need))
 }
 
 /// Besoin `need` du module `owner`, demandé par `module` qui doit en dépendre ; renvoie l’identifiant du besoin.
@@ -2595,9 +2599,10 @@ fn instance_state(state: &AppState, client: &Client) -> Value {
     let mut problem = client.validate().err().map(|error| error.message);
     let (mut has_secret, mut connected) = (auth.kind == AuthKind::None, None);
     if let Some(kind) = auth.kind.vault_kind() {
+        let keys = state.port::<dyn SkillKeys>();
         let entry = auth.secret.as_deref().and_then(|id| vault::entry(state, id).ok().flatten());
         // La clé d’un skill n’est pas celle de ce compte, même s’il la nomme encore (fichier venu d’un autre poste).
-        let owned = entry.as_ref().and_then(|entry| crate::skill_keys::refuse_account(state, &entry.id).err());
+        let owned = entry.as_ref().and_then(|entry| keys.refuse_account(state, &entry.id).err());
         match entry.filter(|entry| entry.kind == kind) {
             Some(_) if owned.is_some() => problem = problem.or(owned.map(|error| error.message)),
             Some(entry) => match vault::secret_state(&entry) {
@@ -2654,7 +2659,8 @@ const STATUS_ORDER: [&str; 6] = ["invalid", "toValidate", "noInstance", "missing
 
 fn describe_instance(state: &AppState, def: &ClientDef, index: usize, instance: &Instance) -> Value {
     // La clé d’un skill n’est pas montrée comme celle du compte : une nouvelle clé saisie ici prendrait sa place.
-    let secret = instance.secret.as_ref().filter(|id| crate::skill_keys::refuse_account(state, id).is_ok());
+    let keys = state.port::<dyn SkillKeys>();
+    let secret = instance.secret.as_ref().filter(|id| keys.refuse_account(state, id).is_ok());
     let base = json!({
         "id": instance.id,
         "label": instance.display_label(),
@@ -2853,7 +2859,7 @@ fn check_entry_kind(state: &AppState, client: &Client) -> AppResult<()> {
                 "L’entrée du coffre choisie n’est pas du type attendu par cette authentification.",
             ));
         }
-        crate::skill_keys::refuse_account(state, secret)?;
+        state.port::<dyn SkillKeys>().refuse_account(state, secret)?;
     }
     Ok(())
 }
@@ -3027,7 +3033,7 @@ fn delete_instance(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     // Une future instance du même identifiant ne doit pas hériter de cette validation.
     forget_trust(state, &space, &trust_key(&def.id, &id))?;
     // Les états lus avec ce compte partent avec lui.
-    crate::states::forget_client(state, &space, &def.id, Some(&id));
+    state.port::<dyn Live>().forget_client(state, &space, &def.id, Some(&id));
     state.emit("clients:changed", json!({ "client": def.id, "instance": id }));
     Ok(describe(state, &def, &[]))
 }
@@ -3113,7 +3119,7 @@ pub fn validate_by_agent(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
 /// commit ; rend son nom. Les entrées du coffre restent : le coffre est commun à tous les espaces de travail.
 fn forget(state: &AppState, space: &Space, id: &str) -> AppResult<String> {
     // Les états lus avec ses comptes partent avec lui.
-    crate::states::forget_client(state, space, id, None);
+    state.port::<dyn Live>().forget_client(state, space, id, None);
     let label = load(space, id).ok().flatten().map(|client| client.label).unwrap_or_else(|| id.to_string());
     std::fs::remove_file(client_path(space, id))?;
     // Les demandes reliées à ce client redeviennent « à relier » plutôt que de pointer dans le vide.
@@ -3349,7 +3355,7 @@ fn test_outcome(result: AppResult<Value>, path: &str, duration: u64) -> Value {
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     // Canaux ouverts par `client(id).stream` ou `client(id).socket` (`channels.rs`).
     if command.starts_with("frame.channels.") {
-        return crate::channels::handle(state, command, args).await;
+        return state.port::<dyn Live>().channels(state, command, args).await;
     }
     let result = match command {
         "frame.clients.request" => frame_request(state, args).await,

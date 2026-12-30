@@ -5,13 +5,13 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { NotificationCenter } from "socle-ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cadence, spokenTime } from "../features/schedules/api";
+import { PageWindow } from "../app/PageWindow";
+import { cadence, spokenTime } from "../features/schedules/core";
 import { openPageWindow } from "../lib/native";
 import type { ResolvedPage, Snapshot } from "../lib/types";
 import { frameContext, frameServices, handleFrameRequest } from "./frameBridge";
 import { useMenuZones } from "./menuZones";
 import { useNotifications } from "./notifications";
-import { PageWindow } from "./PageWindow";
 import { runZoneAction } from "./PageZones";
 import { useShell } from "./store";
 

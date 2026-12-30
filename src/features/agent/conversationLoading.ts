@@ -1,6 +1,8 @@
 /** Lecture d’une conversation enregistrée, à sa première ouverture : travaux gardés et file d’avant la fermeture compris. */
+
 import { messages } from "../../i18n";
-import { invoke } from "../../lib/native";
+import { core } from "./core";
+
 import type { AgentTask } from "./harness";
 import {
   type Conversation,
@@ -34,7 +36,7 @@ export function createConversationLoading({ current, set, restoreTasks, tasksUnr
     let conversation: Conversation;
     let works: { tasks?: readonly AgentTask[]; error?: string };
     try {
-      const saved = await invoke<unknown>("conversations.get", { id });
+      const saved = await core.conversationsGet<unknown>({ id });
       if (saved === null || saved === undefined) return;
       // Les travaux gardés accompagnent la lecture ; ils ne font pas partie de la conversation.
       const { savedTasks, savedTasksError, ...data } = saved as Record<string, unknown>;

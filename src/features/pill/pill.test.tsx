@@ -32,7 +32,7 @@ vi.mock("../../lib/native", () => ({
 
 import { asked, newsOf, PLACE, reportOf, stacked } from "../../../tests/support/pillPlace";
 import { invoke } from "../../lib/native";
-import { CLOSED_VIEW, type PillFile, type PillQuestion, type PillTale, type PillView } from "./api";
+import { CLOSED_VIEW, type PillFile, type PillQuestion, type PillTale, type PillView } from "./core";
 import { keepLocalLinks } from "./LongText";
 import { OverlayWindow } from "./OverlayWindow";
 import { openLink } from "./openLink";

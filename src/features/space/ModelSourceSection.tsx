@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Alert, type SettingsSection, useConfirm, useOpenForm } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
+import { core } from "./core";
 
 export interface ModelSource {
   /** Adresse effectivement utilisée. */
@@ -51,7 +51,7 @@ export function useModelSource() {
 
   const load = useCallback(async () => {
     try {
-      setSource(await invoke<ModelSource>("models.source"));
+      setSource(await core.modelsSource<ModelSource>());
       setError(undefined);
     } catch (failure) {
       setError(errorMessage(failure));
@@ -63,7 +63,7 @@ export function useModelSource() {
   }, [load]);
 
   const save = async (args: { endpoint: string | null; token?: string | null }) => {
-    setSource(await invoke<ModelSource>("models.setSource", args));
+    setSource(await core.modelsSetSource<ModelSource>(args));
     notify({ title: messages().aiModels.source.saved, tone: "success" });
   };
 

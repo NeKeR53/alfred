@@ -11,9 +11,9 @@ import { AlfredIcon } from "../../../shell/AlfredIcon";
 import { creationBlocked } from "../../../shell/creatorAccess";
 import { listIcon } from "../../../shell/icons";
 import { useShell } from "../../../shell/store";
-import { startWelcome } from "../../../shell/welcome/store";
-import { useBackgroundSettings } from "../../background/settings";
-import { useProfile } from "../../profile/profile";
+import { startWelcome } from "../../../shell/welcomeStore";
+import { useBackgroundSettings } from "../../background/api";
+import { useProfile } from "../../profile/api";
 
 /** Deux choix dessinés pour un réglage vrai ou faux ; `null` : inconnu, rien n’est choisi. */
 type YesNo = { label: string; yes: string; no: string };

@@ -6,9 +6,9 @@ vi.mock("../../lib/native");
 
 import { invoke, onNativeEvent } from "../../lib/native";
 import { forgetLastKnown } from "../../shell/lastKnown";
-import type { AiSetupStep } from "../setup/api";
+import type { AiSetupStep } from "../setup/core";
 import { renderSections } from "../space/sections.test-helper";
-import type { ModuleProviders } from "./api";
+import type { ModuleProviders } from "./core";
 import { useModuleFeaturesSection } from "./moduleFeatures";
 
 let modules: ModuleProviders["modules"];

@@ -1,7 +1,7 @@
 /** Une automatisation d’un agent, dite pareil dans son suivi et sur sa fiche. */
 import { messages } from "../../../i18n";
-import { openActivity } from "../../activity/open";
-import type { Automation } from "../../automations/model";
+import { openActivity } from "../../activity/api";
+import type { Automation } from "../../automations/api";
 
 /** Pourquoi elle est à corriger : son dernier passage a échoué, ou le prochain échouerait. */
 export function automationError(automation: Automation): string | undefined {

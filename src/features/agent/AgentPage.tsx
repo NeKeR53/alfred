@@ -3,18 +3,19 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { type Action, ActionBar, Alert, EmptyState, NotificationCenter, Stack } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { inTauri, invoke } from "../../lib/native";
+import { inTauri } from "../../lib/native";
 import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
 import { useShortcut } from "../../shell/shortcuts";
 import { isCreator, useShell } from "../../shell/store";
-import { ALFRED_AGENT, agentOfConversation, knownAgents, rosterStore, workingAgents } from "../roster/store";
+import { ALFRED_AGENT, agentOfConversation, knownAgents, rosterStore, workingAgents } from "../roster/api";
 import { AgentChat } from "./AgentChat";
 import { conversationLabel } from "./agentLabel";
 import { openAgentsWindow } from "./agentsWindow";
 import { type ConversationGroup, ConversationList } from "./ConversationList";
 import { ConversationViewPanel } from "./ConversationViewPanel";
 import { fileOf, PROFILE_VIEW, shownView } from "./conversationViews";
+import { core } from "./core";
 import { setCoordinator } from "./delegation";
 import type { ConversationHeader } from "./model";
 import { listedConversations } from "./pageOrigin";
@@ -161,7 +162,7 @@ function useConversationActions({
   const openInEditor = async () => {
     if (!conversation?.cwd || !textEditor) return;
     try {
-      await invoke("agentWorkspace.openEditor", { command: textEditor.command, path: conversation.cwd });
+      await core.agentWorkspaceOpenEditor({ command: textEditor.command, path: conversation.cwd });
     } catch (error) {
       notify({ title: t.agent.page.editorFailed, description: errorMessage(error), tone: "error" });
     }
@@ -169,7 +170,7 @@ function useConversationActions({
   const openInExplorer = async () => {
     if (!conversation?.cwd) return;
     try {
-      await invoke("agentWorkspace.openExplorer", { path: conversation.cwd });
+      await core.agentWorkspaceOpenExplorer({ path: conversation.cwd });
     } catch (error) {
       notify({ title: t.agent.openFailed, description: errorMessage(error), tone: "error" });
     }

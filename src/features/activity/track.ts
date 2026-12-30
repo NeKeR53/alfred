@@ -8,12 +8,12 @@ import type { StatusTone } from "socle-ui";
 import { type AlfredMessages, messages } from "../../i18n";
 import { intlLocale, localDateTime, localRelativeTime } from "../../i18n/format";
 import type { ModuleSummary } from "../../lib/types";
-import type { Automation } from "../automations/model";
-import type { JobItem } from "../jobs/store";
-import type { RecentRuns } from "../journal/store";
+import type { Automation } from "../automations/api";
+import type { JobItem } from "../jobs/api";
+import type { RecentRuns } from "../journal/api";
 import type { KeptScript } from "../scripts/api";
-import { duration, type Refresher } from "../states/model";
-import type { SyncStatus } from "../teamSync/store";
+import { duration, type Refresher } from "../states/api";
+import type { SyncStatus } from "../teamSync/api";
 
 type TrackKind = "automation" | "state" | "job" | "sync" | "script";
 export type TrackStatus = "ok" | "fail" | "run" | "review" | "paused" | "waiting" | "idle";

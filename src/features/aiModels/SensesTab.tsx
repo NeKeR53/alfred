@@ -5,19 +5,19 @@
  * Chargement : les dernières valeurs connues d’abord ; `ai.providers`, `ai.localModels`, `learned.model` et
  * `models.source` se lisent ensemble, sur ce poste. La liste d’un service en ligne ne se lit qu’à la demande.
  */
+
 import { Download, Eraser, Laptop, Route } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Breakdown, type PlaceSetting, type SettingsSection, useOpenForm } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { formatSize } from "../../lib/formatSize";
-import { onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
-import { useModelSourceSections } from "../space/ModelSourceSection";
-import { downloadLearnedModel, type LearnedModel, readLearnedModel, removeLocalModel } from "./api";
+import { useModelSourceSections } from "../space/api";
+import { coreEvents, downloadLearnedModel, type LearnedModel, readLearnedModel, removeLocalModel } from "./core";
 import { workIcon } from "./workIcons";
 import { useWorks } from "./works";
 
@@ -43,7 +43,7 @@ function useLearnedRow(): { row: PlaceSetting; bytes: number } {
   }, [setLearned]);
   useEffect(() => {
     void load();
-    const stops = [onNativeEvent("learned:changed", () => void load()), onCoreCatchUp(load)];
+    const stops = [coreEvents.learnedChanged(() => void load()), onCoreCatchUp(load)];
     return () => {
       for (const stop of stops) stop?.();
     };

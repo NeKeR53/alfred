@@ -12,6 +12,7 @@
  * de harnais, dans un champ qui n’apparaît que s’il y en a. Une liste qui ne répond pas laisse le reste de
  * la fiche utilisable ; une liste en panne se dit sous son libellé, jamais comme une liste vide.
  */
+
 import { Trash2 } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import {
@@ -33,25 +34,29 @@ import {
 } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { ALL_PROVIDERS, type Autonomy, PROVIDER_LABEL, type Provider, usableProvider } from "../agent/harness";
 import {
+  ALL_PROVIDERS,
+  type Autonomy,
   modelOptionLabel,
+  PROVIDER_LABEL,
+  type Provider,
   shownModelsOf,
+  threadOf,
+  usableProvider,
   useAgentPreferences,
+  useAgents,
   useHarnessCatalog,
-} from "../agent/panel/agentPreferences";
-import { useAgents } from "../agent/store";
-import { threadOf } from "../agent/thread";
-import { moduleSecret, useSecrets } from "../aiModels/secret";
+} from "../agent/api";
+import { moduleSecret, useSecrets } from "../aiModels/api";
 import type { AutomationItem, AutomationsList } from "../automations/api";
 import { AgentFolders, useAgentFolders } from "./AgentFolders";
 import type { LookChoice } from "./AgentIconPanel";
 import { AgentIcon } from "./agentIcon";
 import { automationsOf } from "./automationsOf";
 import { AUTONOMIES, type Choice, type Loadable, readSkills, useList } from "./cardChoices";
+import { core } from "./core";
 import { guessIcon } from "./iconGuess";
 import type { HarnessTool, RosterAgent } from "./store";
 
@@ -62,7 +67,7 @@ const TOOLS: HarnessTool[] = ["web", "subagents"];
 const AgentIconPanel = lazy(() => import("./AgentIconPanel"));
 
 const readAutomations = async (): Promise<AutomationItem[]> =>
-  (await invoke<AutomationsList | null>("automations.list"))?.automations ?? [];
+  (await core.automationsList<AutomationsList | null>())?.automations ?? [];
 
 const nameOf = (choice: LookChoice) => (choice.kind === "list" || choice.kind === "drawing" ? choice.name : undefined);
 
@@ -127,7 +132,7 @@ function ServersField({
   useEffect(() => {
     if (!cwd) return;
     let alive = true;
-    invoke<string[] | null>("agents.servers", { provider, cwd }).then(
+    core.agentsServers<string[] | null>({ provider, cwd }).then(
       (value) => alive && setServers({ status: "ready", value: value ?? [] }),
       (error: unknown) => alive && setServers({ status: "error", error: errorMessage(error) }),
     );
@@ -255,9 +260,9 @@ export function AgentForm({
             ? { icon: chosen.name }
             : null;
     const attempt = async () => {
-      const saved = await invoke<{ id: string }>("roster.save", card);
+      const saved = await core.rosterSave<{ id: string }>(card);
       setSavedId(saved.id);
-      if (look) await invoke("roster.setLook", { id: saved.id, ...look });
+      if (look) await core.rosterSetLook({ id: saved.id, ...look });
       notify({ title: f.saved(card.name), tone: "success" });
       onClose();
     };

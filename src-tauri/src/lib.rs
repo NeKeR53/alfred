@@ -141,6 +141,7 @@ mod ports;
 mod permissions;
 mod pill;
 mod process_tree;
+mod programs;
 mod python;
 mod reach;
 mod reorganize;

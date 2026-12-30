@@ -5,7 +5,7 @@ import { Stack } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import { slugify } from "../../lib/fold";
 import { notify } from "../../shell/notifications";
-import { type SkillsList, startSkills, useSkills } from "../skills/store";
+import { type SkillsList, startSkills, useSkills } from "../skills/api";
 import {
   ID_PATTERN,
   saveVaultEntry,
@@ -14,7 +14,7 @@ import {
   type VaultKind,
   type VaultOwner,
   vaultKindLabel,
-} from "./api";
+} from "./core";
 
 interface KindFields {
   /** Champ non secret, rangé dans `meta`. */

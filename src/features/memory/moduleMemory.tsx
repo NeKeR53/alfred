@@ -4,18 +4,18 @@
  *
  * Chargement : la dernière valeur connue d’abord, puis `memory.overview`, sur ce poste. Un échec se dit.
  */
+
 import { Brain, FileText } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { Setting } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { onNativeEvent } from "../../lib/native";
 import type { ModuleSummary } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
-import { openSettings } from "../settings/open";
-import { MEMORY_CHANGED, type MemoryOverview, readMemory, updateMemory } from "./api";
+import { openSettings } from "../settings/api";
+import { MEMORY_CHANGED, type MemoryOverview, onCoreEvent, readMemory, updateMemory } from "./core";
 
 export function useModuleMemory(module: ModuleSummary | undefined): { settings: Setting[]; error?: string } {
   const t = useT().memory.files;
@@ -33,7 +33,7 @@ export function useModuleMemory(module: ModuleSummary | undefined): { settings: 
 
   useEffect(() => {
     void load();
-    const stops = [onNativeEvent(MEMORY_CHANGED, () => void load()), onCoreCatchUp(load)];
+    const stops = [onCoreEvent(MEMORY_CHANGED, () => void load()), onCoreCatchUp(load)];
     return () => {
       for (const stop of stops) stop?.();
     };

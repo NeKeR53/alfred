@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io::{BufWriter, Read, Seek, SeekFrom};
 use std::path::Path;
 
-use crate::voice::audio::{downmix, Resampler, SAMPLE_RATE};
+use crate::voice::api::audio::{downmix, Resampler, SAMPLE_RATE};
 pub use super::api::to_i16;
 
 /// Taille de l’en-tête écrit par hound pour du PCM 16 bits (sans bloc d’extension).

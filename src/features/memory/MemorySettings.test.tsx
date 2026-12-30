@@ -8,7 +8,7 @@ import { invoke, onNativeEvent } from "../../lib/native";
 import { forgetLastKnown } from "../../shell/lastKnown";
 import { useNotifications } from "../../shell/notifications";
 import { renderSections } from "../space/sections.test-helper";
-import { describeMemory, MEMORY_CHANGED, type MemoryModel, type MemoryOverview, type MemoryPatch } from "./api";
+import { describeMemory, MEMORY_CHANGED, type MemoryModel, type MemoryOverview, type MemoryPatch } from "./core";
 import { useMemoryRubric } from "./MemorySettings";
 
 let overview: MemoryOverview;

@@ -29,7 +29,9 @@ use crate::{app_db, git, git_network, transpile, update_policy};
 
 use crate::atomic::rename_dir;
 pub(crate) use crate::atomic::{remove_tree, remove_tree_or_log};
-pub(crate) use crate::git_network::{clone_into, commit_clone, explain_remote, fetch_and_align, remote_advanced, remote_branch, remote_git, remote_git_with, stderr_of};
+pub(crate) use crate::git_network::{clone_into, commit_clone, explain_remote, fetch_and_align, remote_advanced, remote_branch, remote_git, stderr_of};
+#[cfg(test)]
+pub(crate) use crate::git_network::remote_git_with;
 use crate::git_network::{align, align_repaired, fetch};
 
 const SETTING: &str = "marketplaces";

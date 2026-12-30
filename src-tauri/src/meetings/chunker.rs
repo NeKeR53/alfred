@@ -294,7 +294,7 @@ fn is_short_answer(text: &str, language: &str) -> bool {
 /// un ou deux mots dont il n’est pas sûr. Un appel à Alfred reste toujours. `sure` : la probabilité moyenne des mots,
 /// quand le modèle la donne.
 pub fn is_noise(text: &str, language: &str, sure: Option<f32>) -> bool {
-    if crate::learned::adresse::calls_alfred(text) != crate::learned::adresse::Call::No {
+    if crate::ai::api::calls_alfred(text) != crate::ai::api::Call::No {
         return false;
     }
     let latin = ["fr", "en", "de", "es", "it", "pt", "nl"].contains(&language);

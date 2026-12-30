@@ -23,7 +23,8 @@ use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::folders::{self, plain};
-use crate::marketplace::{explain_remote, remote_git_with};
+use crate::functions::api::{Functions, Line};
+use crate::git_network::{explain_remote, remote_git_with, stderr_of};
 use crate::permissions::Subject;
 use crate::state::AppState;
 use crate::{git, git_network};
@@ -98,7 +99,7 @@ impl Repo {
         let mut full: Vec<&str> = settings.iter().map(String::as_str).collect();
         full.extend(args);
         match git::run_unchecked(&self.dir, &full, &self.env()) {
-            Err(error) => match git_network::dubious_repository(&crate::marketplace::stderr_of(&error)) {
+            Err(error) => match git_network::dubious_repository(&stderr_of(&error)) {
                 Some(repository) => {
                     let safe = format!("safe.directory={repository}");
                     let mut again = vec!["-c", safe.as_str()];
@@ -645,7 +646,7 @@ pub fn pull(repo: &Repo, rebase: bool) -> AppResult<()> {
     match repo.remote(crate::i18n::fr("mise à jour"), &args) {
         Ok(_) => Ok(()),
         Err(error) => {
-            let stderr = crate::marketplace::stderr_of(&error).to_lowercase();
+            let stderr = stderr_of(&error).to_lowercase();
             if rebase && repo.run(&["rev-parse", "--absolute-git-dir"]).is_ok_and(|dir| Path::new(&dir).join("rebase-merge").exists() || Path::new(&dir).join("rebase-apply").exists()) {
                 let _ = repo.run(&["rebase", "--abort"]);
                 return Err(AppError::with_detail(
@@ -704,7 +705,7 @@ pub fn push(repo: &Repo, query: &PushQuery) -> AppResult<Value> {
     }
     args.extend([remote.as_str(), branch.as_str()]);
     repo.remote("envoi", &args).map_err(|error| {
-        let stderr = crate::marketplace::stderr_of(&error).to_lowercase();
+        let stderr = stderr_of(&error).to_lowercase();
         if stderr.contains("non-fast-forward") || stderr.contains("fetch first") || stderr.contains("rejected") {
             AppError::with_detail(
                 "La branche distante a avancé depuis votre dernière mise à jour : tirez (`git.pull`) puis poussez de nouveau.",
@@ -741,7 +742,7 @@ pub fn clone(root: &Path, target_relative: &str, url: &str) -> AppResult<()> {
     }
     args.extend(["clone", "--quiet", "--", url, staging.as_str()]);
     if let Err(error) = remote_git_with(&parent, &args, &[]) {
-        crate::marketplace::remove_tree_or_log(&parent.join(&staging));
+        crate::atomic::remove_tree_or_log(&parent.join(&staging));
         return Err(explain_remote(error, "clonage"));
     }
     std::fs::rename(parent.join(&staging), &target)?;
@@ -750,7 +751,7 @@ pub fn clone(root: &Path, target_relative: &str, url: &str) -> AppResult<()> {
 
 /// Phrase pour un échec local de git, la sortie de git restant en détail.
 fn explain_local(error: AppError, action: &str) -> AppError {
-    let stderr = crate::marketplace::stderr_of(&error);
+    let stderr = stderr_of(&error);
     let lower = stderr.to_lowercase();
     let message = if lower.contains("would be overwritten") || lower.contains("local changes") {
         crate::i18n::fr(format!("Des modifications non enregistrées seraient écrasées ({action}) : faites d’abord un commit."))
@@ -884,9 +885,11 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 let repo = args.get("repo").and_then(Value::as_str).unwrap_or_default();
                 let summary = crate::i18n::fr(format!("git {action} dans {}{}{repo}", folder.label, if repo.is_empty() { "" } else { "/" }));
                 let duration = Some(started.elapsed().as_millis() as u64);
+                let functions = state.port::<dyn Functions>();
+                let line = |ok, summary, detail| Line { kind: "git", subject: &subject.reference, ok, duration_ms: duration, summary, detail };
                 match &result {
-                    Ok(_) => crate::functions::journal(state, "git", &subject.reference, true, duration, &summary, None),
-                    Err(error) => crate::functions::journal(state, "git", &subject.reference, false, duration, &format!("{summary} : {}", error.message), error.detail.as_ref()),
+                    Ok(_) => functions.record(state, line(true, &summary, None)),
+                    Err(error) => functions.record(state, line(false, &format!("{summary} : {}", error.message), error.detail.as_ref())),
                 }
             }
             result

@@ -17,8 +17,6 @@ use crate::space::api::{FunctionDecl, FunctionExample};
 use crate::space::types::Space;
 use crate::state::AppState;
 
-pub use crate::studio::api::blocked;
-
 fn key(space: &Space) -> String {
     format!("examples:{}", space.root.to_string_lossy())
 }

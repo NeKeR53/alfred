@@ -10,9 +10,10 @@ use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::functions::api::IndexProblem;
-use crate::permissions::Subject;
-use crate::space::{valid_id, IndexDecl, Space};
-use crate::space_db::{owned_tables, table_prefix, MigrationProblem};
+use crate::accounts::api::Subject;
+use crate::space::types::{valid_id, Space};
+use crate::space::api::IndexDecl;
+use crate::space::types::{owned_tables, table_prefix, MigrationProblem};
 use crate::state::AppState;
 
 const MAX_RESULTS: usize = 200;
@@ -204,7 +205,7 @@ fn intact(db: &Connection, module: &str, id: &str) -> AppResult<bool> {
 /// Met les index d’un module en accord avec sa déclaration : crée, reconstruit ou supprime.
 pub fn sync(space: &Space, module: &str, problems: &mut Vec<MigrationProblem>) -> AppResult<()> {
     let Ok(manifest) = space.module(module) else { return Ok(()) };
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     ensure_registry(&db)?;
     let mut statement = db.prepare("SELECT id, definition FROM _alfred_search WHERE module = ?1")?;
     let applied: Vec<(String, String)> =
@@ -287,7 +288,7 @@ pub fn sync_indexes(space: &Space, module: &str) -> Vec<IndexProblem> {
 
 /// Retire d’une base tout ce qu’Alfred a posé pour les index d’un module désinstallé.
 pub fn forget_indexes(space: &Space, module: &str) -> AppResult<()> {
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     drop_module(&db, module)?;
     crate::module_history::drop_module(&db, module)?;
     crate::module_semantic::drop_module(&db, module)?;
@@ -345,7 +346,7 @@ pub fn query(space: &Space, module: &str, request: &Query<'_>) -> AppResult<Valu
     if expression.is_empty() {
         return Ok(json!({ "total": 0, "results": [] }));
     }
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     let fts = crate::sql::quoted(&fts_table(module, &index.id));
     let syntax = |error: rusqlite::Error| {
         let text = error.to_string();

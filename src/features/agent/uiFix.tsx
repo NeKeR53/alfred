@@ -15,7 +15,7 @@ import { type AppScreenshot, inspectApp, screenshotApp } from "../../shell/appSc
 import { notify } from "../../shell/notifications";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { isCreator, useShell } from "../../shell/store";
-import { BUILDER_AGENT } from "../roster/store";
+import { BUILDER_AGENT } from "../roster/api";
 import { flushComposerDrafts, setComposerDraft, useComposerDrafts } from "./drafts";
 import { saveBlob } from "./files";
 import { pageBrief } from "./pageBrief";

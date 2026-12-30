@@ -8,7 +8,7 @@ vi.mock("../lib/native", async (importOriginal) => ({
 }));
 
 import { ActionBar } from "socle-ui";
-import { frameActions } from "./AppShell";
+import { frameActions } from "../app/AppShell";
 import { type FrameIdentity, handleFrameRequest, releaseFrame } from "./frameBridge";
 import { onTopBarAction, setTopBarActions, useTopBarActionStore } from "./topBarActions";
 

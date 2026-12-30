@@ -1,8 +1,9 @@
 /** Où vit Alfred, le garder ouvert quand on ferme sa fenêtre, l’ouvrir avec la session (AP-1, AP-126, `docs/agents-et-pastille.md`). */
+
 import { useEffect, useState } from "react";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
 import { useLastKnown } from "../../shell/lastKnown";
+import { core } from "./core";
 
 export interface BackgroundSettings {
   /** Fermer la fenêtre principale la cache au lieu de quitter. */
@@ -21,8 +22,8 @@ export type BackgroundPatch = Partial<Pick<BackgroundSettings, "keepOnClose" | "
   home?: AlfredHome;
 };
 
-export const readBackground = () => invoke<BackgroundSettings>("background.settings");
-export const updateBackground = (patch: BackgroundPatch) => invoke<BackgroundSettings>("background.set", patch);
+export const readBackground = () => core.backgroundSettings<BackgroundSettings>();
+export const updateBackground = (patch: BackgroundPatch) => core.backgroundSet<BackgroundSettings>(patch);
 
 /** Les réglages, lus à l’ouverture de la rubrique ; la dernière valeur connue reste affichée pendant la relecture. */
 export function useBackgroundSettings() {

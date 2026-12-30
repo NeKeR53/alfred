@@ -3,13 +3,14 @@
  * valeur. La boîte dit d’où elle vient, puis la montre sur « Afficher » ou la copie sur « Copier » ; Alfred note au
  * journal qu’elle a été affichée, sans la valeur. Fermée, la valeur est oubliée.
  */
+
 import { Copy, Eye } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button, Code, Modal, Stack as SocleStack } from "socle-ui";
 import { useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
+import { core } from "./core";
 
 interface RevealSubject {
   kind: string;
@@ -70,15 +71,17 @@ function SecretRevealDialog({ request, onClose }: { request: RevealRequest; onCl
   const t = useT().vault.reveal;
 
   useEffect(() => {
-    void invoke<{ client: string; instance: string }>("secrets.describe", {
-      subject: request.subject,
-      reference: request.ref,
-    }).then(setOrigin, (failed) => setError(errorMessage(failed)));
+    void core
+      .secretsDescribe<{ client: string; instance: string }>({
+        subject: request.subject,
+        reference: request.ref,
+      })
+      .then(setOrigin, (failed) => setError(errorMessage(failed)));
   }, [request]);
 
   const fetchValue = async () => {
     if (value !== null) return value;
-    const result = await invoke<{ value: string }>("secrets.reveal", {
+    const result = await core.secretsReveal<{ value: string }>({
       subject: request.subject,
       reference: request.ref,
       ...(request.label ? { label: request.label } : {}),

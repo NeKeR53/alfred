@@ -8,7 +8,7 @@ import { invoke } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
 import { renderWithSocle } from "../space/sections.test-helper";
 import { AiNeedStep, describeAiStep } from "./AiNeedStep";
-import type { AiSetupStep, ModuleSetup } from "./api";
+import type { AiSetupStep, ModuleSetup } from "./core";
 import { flowSteps, SETTINGS } from "./flow";
 
 function step(extra: Partial<AiSetupStep> = {}): AiSetupStep {
