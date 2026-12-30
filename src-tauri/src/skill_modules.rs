@@ -17,7 +17,7 @@
 //! SDK (`import alfred`), avec les comptes du module. Un skill absent ou un `alfred.skill.json` illisible est signalé
 //! par `check` (`problems`), jamais par une panne.
 
-pub use crate::skills::api::{SkillLink, BUNDLE_DIR, SKILL_MANIFEST};
+pub use crate::skills::api::{BUNDLE_DIR, SKILL_MANIFEST};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -27,14 +27,8 @@ use serde_json::Value;
 
 use crate::error::{AppError, AppResult};
 use crate::space::{valid_id, ClientNeed, FunctionDecl, ModuleManifest, PythonDecl, SetupDecl, Space};
+pub use crate::space::api::SkillLink;
 
-impl SkillLink {
-    /// Une fonction du skill refusée : signalée par `check`, et gardée avec sa raison pour la vue Création.
-    fn refuse(&mut self, id: &str, reason: String) {
-        self.problems.push(reason.clone());
-        self.refused.insert(id.to_string(), reason);
-    }
-}
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
