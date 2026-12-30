@@ -236,15 +236,9 @@ fn bind(state: &AppState, args: &Value) -> AppResult<Value> {
     Ok(json!({ "module": module, "instructions": instructions, "agent": agent }))
 }
 
-/// `agentModules.views` : vues de conversation de l’espace, pour l’interface.
-fn list(state: &AppState) -> AppResult<Value> {
-    Ok(Value::Array(views(&state.space()?, None)))
-}
-
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     match command {
         "agentModules.bind" => Some(bind(state, args)),
-        "agentModules.views" => Some(list(state)),
         _ => None,
     }
 }
@@ -297,7 +291,7 @@ mod tests {
         );
         let manifest = std::fs::read_to_string(state.space().unwrap().module_dir(&module).join("module.json")).unwrap();
         assert!(manifest.contains(r#""kind": "conversation""#), "{manifest}");
-        let listed = crate::clients::testing::invoke(&state, "agentModules.views", Value::Null).await.unwrap();
+        let listed = json!(views(&state.space().unwrap(), None));
         assert_eq!(listed[0]["view"], json!(reference), "{listed}");
         // Une vue appartient à un module : sans lui, `place_page` refuse.
         let refused = state.space().unwrap().place_page("Vue", None, "", &PlaceTarget::Conversation, None).unwrap_err();

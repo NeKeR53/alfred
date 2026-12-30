@@ -344,21 +344,6 @@ fn writable(root: &Path, relative: &str) -> AppResult<PathBuf> {
     resolve(root, relative)
 }
 
-/// `path` est-il dans `root` (ou `root` lui-même), liens résolus ? Pour vérifier qu’un agent reste dans son dossier
-/// (S3, agents lancés dans un dossier). Aucun appelant hors des tests pour l’instant.
-#[cfg(test)]
-pub fn contains(root: &Path, path: &Path) -> bool {
-    let Ok(root) = root.canonicalize() else { return false };
-    let mut existing = path;
-    while std::fs::symlink_metadata(existing).is_err() {
-        match existing.parent() {
-            Some(parent) => existing = parent,
-            None => return false,
-        }
-    }
-    existing.canonicalize().is_ok_and(|real| real.starts_with(&root))
-}
-
 /// Pour les agents lancés dans un dossier (S3) et `commands.run` : chemin absolu (sans `\\?\`) du sous-dossier
 /// `sub` du dossier `id` accordé au module. Il doit exister et être un dossier.
 pub fn resolve_dir(state: &AppState, module: &str, id: &str, sub: Option<&str>) -> AppResult<PathBuf> {
@@ -912,12 +897,9 @@ mod tests {
             let outside = tempfile::tempdir().unwrap();
             std::os::unix::fs::symlink(outside.path(), root.join("sortie")).unwrap();
             assert!(resolve(&root, "sortie/secret.txt").is_err(), "un lien qui sort du dossier est refusé");
-            assert!(!contains(&root, &root.join("sortie/secret.txt")));
             std::os::unix::fs::symlink(root.join("docs"), root.join("raccourci")).unwrap();
             assert!(resolve(&root, "raccourci/a.md").is_ok(), "un lien qui reste dans le dossier passe");
         }
-        assert!(contains(&root, &root.join("docs/neuf/x.txt")));
-        assert!(!contains(&root, dir.path().parent().unwrap()));
     }
 
     #[test]
