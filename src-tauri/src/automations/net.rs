@@ -49,7 +49,7 @@ pub(super) fn function_limit(space: &Space, reference: &str) -> Duration {
     });
     match runtime {
         // Le premier appel peut installer ses paquets (quinze minutes au plus).
-        Some(crate::space::api::Runtime::Python) => Duration::from_secs(15 * 60) + crate::scripts::TIMEOUT,
+        Some(crate::space::api::Runtime::Python) => Duration::from_secs(15 * 60) + crate::functions::api::TIMEOUT,
         // Une fonction TypeScript : la page a trois minutes pour répondre.
         _ => Duration::from_secs(180),
     }
@@ -232,7 +232,7 @@ fn bury(state: &Arc<AppState>, key: &str, passage: &Arc<Passage>, silent: Durati
             detail["report"] = json!(report.id);
         }
         let summary = format!("{origin} → {}", automation.action.label());
-        crate::functions::journal(state, "automation", id, false, None, &summary, Some(&detail));
+        log_line(state, "automation", id, false, None, &summary, Some(&detail));
         if !supervising {
             told = stuck(state, space, automation, &passage.since, report.as_ref().map(|report| report.id));
             if let Some(report) = report {

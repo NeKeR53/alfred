@@ -17,7 +17,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{existing, load_all, lock_db, Automation, Origin, Slot, Trigger};
+use super::{existing, load_all, lock_db, log_line, Automation, Origin, Slot, Trigger};
 use crate::error::{AppError, AppResult};
 use crate::space::types::Space;
 use crate::state::AppState;
@@ -430,7 +430,7 @@ fn shown(at: DateTime<Utc>) -> String {
 }
 
 fn journal(state: &AppState, id: &str, summary: &str) {
-    crate::functions::journal(state, "automation", id, true, None, summary, None);
+    log_line(state, "automation", id, true, None, summary, None);
 }
 
 /// La fenêtre lue : de J−1 à J+8, élargie par les délais les plus longs, et jusqu’au rendez-vous précis qu’on suit
@@ -609,7 +609,7 @@ fn tell_failure(state: &AppState, key: &str, source: &str, users: &[Automation],
     let error = row.error.clone().unwrap_or_default();
     for automation in users {
         let summary = crate::i18n::fr(format!("Agenda illisible depuis {} : {error}", shown(since)));
-        crate::functions::journal(state, "automation", &automation.id, false, None, &summary, None);
+        log_line(state, "automation", &automation.id, false, None, &summary, None);
     }
     state.emit("automations:changed", Value::Null);
 }

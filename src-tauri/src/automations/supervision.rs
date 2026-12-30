@@ -521,7 +521,7 @@ fn wake(state: &Arc<AppState>, automation: &Automation, report: Report, why: Str
         let what = if purpose == Purpose::Review { crate::i18n::fr("revue") } else { crate::i18n::fr("exception") };
         let Some(_slot) = Slot::take(&state, &key, &format!("{}:superviser", automation.id)) else {
             let summary = crate::i18n::fr(format!("{what} non confiée : l’agent responsable s’en occupe déjà"));
-            crate::functions::journal(&state, "automation", &automation.id, true, None, &summary, None);
+            log_line(&state, "automation", &automation.id, true, None, &summary, None);
             return;
         };
         // Le filet (AP-185) lui laisse le temps de son tour.
@@ -534,7 +534,7 @@ fn wake(state: &Arc<AppState>, automation: &Automation, report: Report, why: Str
             });
             if let Some(problem) = problem {
                 let summary = crate::i18n::fr(format!("{what} non confiée à l’agent {owner}"));
-                crate::functions::journal(&state, "automation", &automation.id, false, None, &summary, Some(&json!({ "error": problem })));
+                log_line(&state, "automation", &automation.id, false, None, &summary, Some(&json!({ "error": problem })));
                 return;
             }
         }
@@ -564,7 +564,7 @@ Si l’automatisation elle-même est à corriger, dis-le dans ton compte rendu :
             Err(error) => detail["error"] = json!(error.message),
         }
         let duration = Some(started.elapsed().as_millis() as u64);
-        crate::functions::journal(&state, "automation", &automation.id, result.is_ok(), duration, &summary, Some(&detail));
+        log_line(&state, "automation", &automation.id, result.is_ok(), duration, &summary, Some(&detail));
         state.emit("automations:changed", Value::Null);
     });
 }
@@ -673,7 +673,7 @@ pub fn apply_correction(state: &AppState, reviewer: &str, reviewed: &str, args: 
     }))?;
     let before = json!({ "name": previous.name, "action": previous.action, "trigger": previous.trigger, "supervision": previous.supervision });
     let title = crate::i18n::fr(format!("Correction appliquée à « {} »", previous.name));
-    crate::functions::journal(state, "agent", &format!("automation:{reviewed}"), true, None, &title, Some(&json!({ "reason": reason, "before": before })));
+    log_line(state, "agent", &format!("automation:{reviewed}"), true, None, &title, Some(&json!({ "reason": reason, "before": before })));
     state.emit(
         "agent:notice",
         json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("La version d’avant reste au Journal.") }),

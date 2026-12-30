@@ -86,6 +86,11 @@ pub use self::commands::{agent_list, agent_list_of, agent_remove, handle, save_f
 #[cfg(test)]
 pub use self::commands::agent_save;
 
+/// Une ligne au journal d’exécution de l’espace.
+fn log_line(state: &AppState, kind: &str, subject: &str, ok: bool, duration_ms: Option<u64>, summary: &str, detail: Option<&Value>) {
+    state.port::<dyn crate::functions::api::Functions>().record(state, crate::functions::api::Line { kind, subject, ok, duration_ms, summary, detail });
+}
+
 /// Réveil de la boucle du planning : un passage part au plus 15 secondes après sa minute.
 const WAKE_EVERY: Duration = Duration::from_secs(15);
 /// Taille maximale du corps d’un appel HTTP.

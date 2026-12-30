@@ -354,7 +354,7 @@ pub fn save_from(state: &AppState, caller: &str, args: &Value) -> AppResult<Valu
     let (status, problem) = if unchanged { ("unchanged", None) } else { status_of(state, &space, &automation) };
     if status == "active" {
         let title = crate::i18n::fr(format!("Automatisation « {} » active, à votre demande", automation.name));
-        crate::functions::journal(state, "agent", &format!("automation:{}", automation.id), true, None, &title, None);
+        log_line(state, "agent", &format!("automation:{}", automation.id), true, None, &title, None);
         state.emit(
             "agent:notice",
             json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("Elle se change ou se met en pause dans la page Activité.") }),
@@ -406,7 +406,7 @@ pub fn agent_remove(state: &AppState, args: &Value) -> AppResult<Value> {
     state.listening.changed();
     let title = crate::i18n::fr(format!("Automatisation « {} » supprimée par un agent", automation.name));
     let before = json!({ "action": automation.action, "trigger": automation.trigger });
-    crate::functions::journal(state, "agent", &format!("automation:{id}"), true, None, &title, Some(&json!({ "before": before })));
+    log_line(state, "agent", &format!("automation:{id}"), true, None, &title, Some(&json!({ "before": before })));
     state.emit("automations:changed", Value::Null);
     Ok(json!({ "removed": id }))
 }
@@ -541,18 +541,12 @@ pub(super) async fn new_script(state: &Arc<AppState>, args: &Value) -> AppResult
         id = format!("{base}-{n}");
         n += 1;
     }
-    let declared = crate::functions::handle(
-        state,
-        "functions.declare",
-        &json!({
+    let declared = state.port::<dyn crate::functions::api::Functions>().declare(state, json!({
             "module": SCRIPTS_MODULE,
             "id": id,
             "description": format!("Script de l’automatisation « {name} »."),
             "runtime": runtime,
-        }),
-    )
-    .await
-    .unwrap_or_else(|| Err(AppError::new("Déclaration de fonction indisponible.")))?;
+        })).await?;
     let file = std::path::PathBuf::from(declared["file"].as_str().unwrap_or_default());
     if !file.exists() {
         let template = if runtime == "python" {

@@ -225,7 +225,7 @@ pub(super) fn kept_output(output: &Value) -> Value {
 
 /// Refus d’un passage : noté au Journal, pour que l’utilisateur comprenne pourquoi rien ne s’est passé.
 pub(super) fn refuse(state: &AppState, id: &str, origin: &Origin, reason: &str) -> AppError {
-    crate::functions::journal(state, "automation", id, false, None, &crate::i18n::fr(format!("{} refusé : {reason}", origin.label())), None);
+    log_line(state, "automation", id, false, None, &crate::i18n::fr(format!("{} refusé : {reason}", origin.label())), None);
     AppError::new(format!("Automatisation non lancée : {reason}."))
 }
 
@@ -281,7 +281,7 @@ pub(super) async fn run_steps(
     // Une seule étape : la ligne du passage suffit au Journal.
     let journal = |ok: bool, duration: Option<u64>, summary: &str, detail: Option<&Value>| {
         if total > 1 {
-            crate::functions::journal(state, "automation", id, ok, duration, summary, detail);
+            log_line(state, "automation", id, ok, duration, summary, detail);
         }
     };
     trace.context = Context { event, ..Context::default() };
@@ -317,7 +317,7 @@ pub(super) async fn run_steps(
                 Ok(None) => {
                     let summary = crate::i18n::fr(format!("{head} : sans réponse après {} min, passage arrêté", ask.max_minutes));
                     // Une seule étape : la ligne du passage le dit aussi.
-                    crate::functions::journal(state, "automation", id, true, Some(started.elapsed().as_millis() as u64), &summary, None);
+                    log_line(state, "automation", id, true, Some(started.elapsed().as_millis() as u64), &summary, None);
                     record["status"] = json!("unanswered");
                     trace.steps.push(record);
                     trace.unanswered = true;
@@ -395,7 +395,7 @@ pub(super) async fn call_step(state: &Arc<AppState>, space: &Space, automation: 
         return Box::pin(crate::agent_scripts::run(state, space, reference, space_scope(space, &automation.id), input)).await;
     }
     let module = reference.split('/').next().unwrap_or_default().to_string();
-    (crate::functions::call(state, reference, input, "automatisation").await, vec![module])
+    (state.port::<dyn crate::functions::api::Functions>().call(state, reference, input, "automatisation", false).await, vec![module])
 }
 
 /// Un script gardé a rendu un texte ou rien, alors que l’automatisation lit un champ de sa sortie (« $prev.total ») :
@@ -1101,7 +1101,7 @@ pub(super) async fn perform(state: &Arc<AppState>, opened: &Space, automation: &
     let work = async {
         match crate::listening_pass::current() {
             Some(_) => work.await,
-            None => crate::scripts::with_stop(passage.halt.clone(), work).await,
+            None => crate::script_stop::with_stop(passage.halt.clone(), work).await,
         }
     };
     // « Arrêter » coupe le passage là où il en est, si son agent n’a pas rendu la main (AP-66).
@@ -1181,12 +1181,12 @@ pub(super) fn write_end(state: &AppState, space: &str, opened: &Space, automatio
             if trace.unanswered {
                 detail["unanswered"] = json!(true);
             }
-            crate::functions::journal(state, "automation", id, true, duration, &summary, Some(&detail));
+            log_line(state, "automation", id, true, duration, &summary, Some(&detail));
         }
         Err(error) => {
             record_run(state, space, id, "error", Some(&error.message), None);
             detail["error"] = json!(error.message);
-            crate::functions::journal(state, "automation", id, false, duration, &summary, Some(&detail));
+            log_line(state, "automation", id, false, duration, &summary, Some(&detail));
         }
     }
     report

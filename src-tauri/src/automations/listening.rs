@@ -453,7 +453,7 @@ fn recover(state: &AppState, listener: &Listener, space: &Space, automation: &Au
     }
     let summary = crate::i18n::fr(format!("{} → {} : l’écoute a repris", origin.label(), automation.action.label()));
     let detail = json!({ "trigger": origin.label(), "outageMs": outage.since.elapsed().as_millis() as u64 });
-    crate::functions::journal(state, "automation", &automation.id, true, None, &summary, Some(&detail));
+    log_line(state, "automation", &automation.id, true, None, &summary, Some(&detail));
     if super::net::mended(state, &listener.space, &automation.id) || outage.told {
         if let Some(report) = report {
             supervision::alert(state, automation, report, "recovered", None);
