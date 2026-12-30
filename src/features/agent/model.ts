@@ -599,6 +599,8 @@ export function aboutTurn(turn: Turn | undefined): {
 
 /** Début de l’identifiant des tours que l’utilisateur n’a pas écrits, selon ce qui les a envoyés. */
 export const TASK_TURN = "task:";
+/** Précision envoyée par la coordinatrice dans la conversation d’un délégué. */
+export const TASK_EXTRA_TURN = "task-extra:";
 export const AUTOMATION_TURN = "automation-";
 /** Message d’un autre agent (`roster/lateral.ts`), et suivi qui finit (`watches.tsx`). */
 export const LATERAL_TURN = "lateral:";
@@ -617,7 +619,15 @@ export const isFollowUp = (turnId: string) => turnId.startsWith(WORKER_TURN) || 
 /** Début de l’identifiant du contexte joint à une relance « verify obligatoire » (retirée le 2026-12-22 ; reste pour les tours déjà gardés). */
 export const VERIFY_CONTEXT = "verify-";
 /** Les tours que l’utilisateur n’a pas écrits. */
-const NOT_ASKED = [AUTOMATION_TURN, LATERAL_TURN, WATCH_TURN, MISSION_TURN];
+export const NOT_ASKED = [
+  TASK_TURN,
+  TASK_EXTRA_TURN,
+  MISSION_TURN,
+  WORKER_TURN,
+  AUTOMATION_TURN,
+  WATCH_TURN,
+  LATERAL_TURN,
+];
 
 /**
  * Le tour qui porte la demande à laquelle l’agent travaille : ni une relance « verify obligatoire », ni le rapport d’un
@@ -632,6 +642,7 @@ export function requestTurn(turns: readonly Turn[], at?: number): Turn | undefin
       (turn) =>
         (at === undefined || turn.startedAt <= at) &&
         !turn.id.startsWith(TASK_TURN) &&
+        !turn.id.startsWith(TASK_EXTRA_TURN) &&
         !isFollowUp(turn.id) &&
         !turn.user.contexts.some((context) => context.id.startsWith(VERIFY_CONTEXT)),
     );
