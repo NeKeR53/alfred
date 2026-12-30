@@ -8,7 +8,6 @@
 
 use std::sync::Arc;
 
-use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -16,6 +15,7 @@ use crate::kernel::error::{arg, AppError, AppResult};
 use crate::space::api::{FunctionDecl, ModuleManifest, Snapshot};
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
+use crate::skills::kept_store as store;
 
 /// Durée de vie d’une exécution gardée.
 const KEEP_DAYS: i64 = 7;
@@ -37,26 +37,6 @@ pub struct StoredRun {
     pub ms: Option<u64>,
 }
 
-#[track_caller]
-
-fn lock_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, Connection>> {
-    let db = state.app_db()?;
-    // Tables créées au premier usage, dans la base d’Alfred : hors de portée d’une écriture dans l’espace.
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS agent_runs (
-            id TEXT PRIMARY KEY, space TEXT NOT NULL, conversation TEXT NOT NULL, at TEXT NOT NULL,
-            code TEXT NOT NULL, input TEXT NOT NULL, ok INTEGER NOT NULL, output TEXT NOT NULL, calls TEXT NOT NULL);
-         CREATE TABLE IF NOT EXISTS kept_functions (
-            space TEXT NOT NULL, reference TEXT NOT NULL, conversation TEXT NOT NULL, created_at TEXT NOT NULL,
-            accepted TEXT, PRIMARY KEY (space, reference));",
-    )?;
-    let has_ms: i64 = db.query_row("SELECT COUNT(*) FROM pragma_table_info('agent_runs') WHERE name = 'ms'", [], |row| row.get(0))?;
-    if has_ms == 0 {
-        db.execute("ALTER TABLE agent_runs ADD COLUMN ms INTEGER", [])?;
-    }
-    Ok(db)
-}
-
 fn now() -> String {
     chrono::Utc::now().to_rfc3339()
 }
@@ -69,65 +49,37 @@ pub fn record(state: &AppState, conversation: &str, code: &str, input: &Value, o
         Ok(value) => (true, value.clone()),
         Err(error) => (false, json!({ "error": error.message, "detail": error.detail })),
     };
-    let db = lock_db(state)?;
+    let db = store::open(state)?;
     let limit = (chrono::Utc::now() - chrono::Duration::days(KEEP_DAYS)).to_rfc3339();
-    db.execute("DELETE FROM agent_runs WHERE at < ?1", params![limit])?;
-    db.execute(
-        "INSERT INTO agent_runs (id, space, conversation, at, code, input, ok, output, calls, ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        params![
-            id,
-            space.key(),
-            conversation,
-            now(),
-            code,
-            input.to_string(),
-            ok,
-            output.to_string(),
-            serde_json::to_string(calls)?,
-            ms as i64
-        ],
-    )?;
-    Ok(id)
+    store::forget_runs_before(&db, &limit)?;
+    let run = StoredRun {
+        id,
+        at: now(),
+        conversation: conversation.to_string(),
+        code: code.to_string(),
+        input: input.clone(),
+        ok,
+        output,
+        calls: calls.to_vec(),
+        ms: Some(ms),
+    };
+    store::insert_run(&db, &space.key(), &run)?;
+    Ok(run.id)
 }
-
-fn from_row(row: &rusqlite::Row) -> rusqlite::Result<StoredRun> {
-    let text = |index: usize| row.get::<_, String>(index);
-    Ok(StoredRun {
-        id: text(0)?,
-        at: text(1)?,
-        conversation: text(2)?,
-        code: text(3)?,
-        input: serde_json::from_str(&text(4)?).unwrap_or(Value::Null),
-        ok: row.get(5)?,
-        output: serde_json::from_str(&text(6)?).unwrap_or(Value::Null),
-        calls: serde_json::from_str(&text(7)?).unwrap_or_default(),
-        ms: row.get::<_, Option<i64>>(8)?.map(|ms| ms.max(0) as u64),
-    })
-}
-
-const COLUMNS: &str = "id, at, conversation, code, input, ok, output, calls, ms";
 
 /// Exécution gardée de l’espace ouvert.
 pub fn load(state: &AppState, id: &str) -> AppResult<StoredRun> {
     let space = state.space()?;
-    let db = lock_db(state)?;
-    db.query_row(
-        &format!("SELECT {COLUMNS} FROM agent_runs WHERE id = ?1 AND space = ?2"),
-        params![id, space.key()],
-        from_row,
-    )
-    .optional()?
-    .ok_or_else(|| AppError::new(format!("Aucune exécution « {id} » (gardées {KEEP_DAYS} jours). `alfred runs` les liste.")))
+    let db = store::open(state)?;
+    store::run(&db, &space.key(), id)?
+        .ok_or_else(|| AppError::new(format!("Aucune exécution « {id} » (gardées {KEEP_DAYS} jours). `alfred runs` les liste.")))
 }
 
 /// `alfred runs` : les exécutions gardées de l’espace, la plus récente d’abord.
 pub fn list(state: &AppState, limit: usize) -> AppResult<Value> {
     let space = state.space()?;
-    let db = lock_db(state)?;
-    let mut statement =
-        db.prepare(&format!("SELECT {COLUMNS} FROM agent_runs WHERE space = ?1 ORDER BY at DESC LIMIT ?2"))?;
-    let runs: Vec<StoredRun> =
-        statement.query_map(params![space.key(), limit as i64], from_row)?.collect::<Result<_, _>>()?;
+    let db = store::open(state)?;
+    let runs = store::recent_runs(&db, &space.key(), limit as i64)?;
     if runs.is_empty() {
         return Ok(Value::String("Aucune exécution gardée dans cet espace.".to_string()));
     }
@@ -330,10 +282,8 @@ const CLOSE: f64 = 0.8;
 /// Script gardé proche de `code` (mêmes fonctions appelées, code voisin), autre que `except`.
 fn close_script(state: &AppState, space: &Space, called: &[String], code: &str, except: &str) -> Option<String> {
     let references: Vec<String> = {
-        let db = lock_db(state).ok()?;
-        let mut statement = db.prepare("SELECT reference FROM kept_functions WHERE space = ?1").ok()?;
-        let rows = statement.query_map(params![space.key()], |row| row.get(0)).ok()?;
-        rows.filter_map(Result::ok).collect()
+        let db = store::open(state).ok()?;
+        store::kept_references(&db, &space.key()).ok()?
     };
     let wanted: std::collections::BTreeSet<&String> = called.iter().collect();
     references.into_iter().filter(|reference| reference != except).find(|reference| {
@@ -803,12 +753,8 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
     let known = accepted_before(state, &space, &reference);
     let trusted = known.is_some();
     crate::kernel::blocking::run(|| -> AppResult<()> {
-        let db = lock_db(state)?;
-        db.execute(
-            "INSERT INTO kept_functions (space, reference, conversation, created_at, accepted) VALUES (?1, ?2, ?3, ?4, NULL)
-             ON CONFLICT (space, reference) DO UPDATE SET accepted = NULL, conversation = excluded.conversation",
-            params![space.key(), reference, conversation, now()],
-        )?;
+        let db = store::open(state)?;
+        store::propose(&db, &space.key(), &reference, conversation, &now())?;
         Ok(())
     })?;
     if by_user {
@@ -872,15 +818,8 @@ fn accepted_before(state: &AppState, space: &Space, reference: &str) -> Option<S
 }
 
 fn kept_row(state: &AppState, space: &Space, reference: &str) -> Option<Option<String>> {
-    lock_db(state)
-        .ok()?
-        .query_row(
-            "SELECT accepted FROM kept_functions WHERE space = ?1 AND reference = ?2",
-            params![space.key(), reference],
-            |row| row.get(0),
-        )
-        .optional()
-        .ok()?
+    let db = store::open(state).ok()?;
+    store::accepted(&db, &space.key(), reference).ok()?
 }
 
 /// État d’un script gardé : `toValidate` ou `accepted` ; `None` pour une fonction ordinaire. Accepté une fois, il le
@@ -927,10 +866,7 @@ fn accept_because(state: &AppState, space: &Space, reference: &str, reason: &str
         return Err(AppError::new("Cette fonction n’est pas un script gardé."));
     }
     let print = fingerprint(space, reference);
-    lock_db(state)?.execute(
-        "UPDATE kept_functions SET accepted = ?1 WHERE space = ?2 AND reference = ?3",
-        params![print, space.key(), reference],
-    )?;
+    store::accept(&*store::open(state)?, &space.key(), reference, &print)?;
     crate::skills::journal(
         state,
         "function",
@@ -965,16 +901,8 @@ fn writable_modules(space: &Space) -> AppResult<Vec<Value>> {
 /// Scripts gardés de l’espace ouvert : référence, état, description, entrée de leur premier test.
 fn kept_list(state: &AppState, space: &Space) -> AppResult<Vec<Value>> {
     let rows: Vec<(String, String, String)> = {
-        let db = lock_db(state)?;
-        let mut statement = db.prepare(
-            "SELECT reference, conversation, created_at FROM kept_functions WHERE space = ?1 ORDER BY created_at DESC",
-        )?;
-        let rows = statement
-            .query_map(params![space.key()], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-            })?
-            .collect::<Result<_, _>>()?;
-        rows
+        let db = store::open(state)?;
+        store::kept(&db, &space.key())?
     };
     let mut kept = Vec::new();
     for (reference, conversation, created_at) in rows {
@@ -1025,14 +953,8 @@ pub async fn handle(
                 .unwrap_or(100)
                 .min(500) as i64;
             let runs: Vec<StoredRun> = {
-                let db = lock_db(state)?;
-                let mut statement = db.prepare(&format!(
-                    "SELECT {COLUMNS} FROM agent_runs WHERE space = ?1 ORDER BY at DESC LIMIT ?2"
-                ))?;
-                let runs = statement
-                    .query_map(params![space.key(), limit], from_row)?
-                    .collect::<Result<_, _>>()?;
-                runs
+                let db = store::open(state)?;
+                store::recent_runs(&db, &space.key(), limit)?
             };
             Ok(json!({
                 "runs": runs.iter().map(run_summary).collect::<Vec<_>>(),
@@ -1089,10 +1011,7 @@ pub async fn handle(
                 }
                 state.port::<dyn crate::functions::api::Functions>().remove(state, &reference).await?;
                 crate::kernel::blocking::run(|| -> AppResult<usize> {
-                    Ok(lock_db(state)?.execute(
-                        "DELETE FROM kept_functions WHERE space = ?1 AND reference = ?2",
-                        params![space.key(), reference],
-                    )?)
+                    store::remove_kept(&*store::open(state)?, &space.key(), &reference)
                 })?;
                 state.emit("space:changed", Value::Null);
                 Ok(Value::Null)
