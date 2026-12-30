@@ -6,6 +6,7 @@ use std::sync::Arc;
 use chrono::{DateTime, Local, TimeZone};
 use rusqlite::params;
 
+pub use super::api::Kind;
 use super::{clock, slots, Desk, Done, Machine};
 use crate::error::{AppError, AppResult};
 use crate::i18n::tr;
@@ -13,21 +14,6 @@ use crate::state::AppState;
 
 /// En retard de plus que cela, il dit à quelle heure il devait sonner.
 const LATE_MS: i64 = 60_000;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Timer,
-    Reminder,
-}
-
-impl Kind {
-    pub(super) fn action(self) -> &'static str {
-        match self {
-            Kind::Timer => "timer",
-            Kind::Reminder => "reminder",
-        }
-    }
-}
 
 #[derive(Debug, Clone)]
 pub(crate) struct Alarm {

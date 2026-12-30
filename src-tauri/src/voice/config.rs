@@ -71,17 +71,7 @@ pub struct VoiceConfig {
     pub pause_send_ms: u64,
 }
 
-/// Une voix de la bibliothèque : son son est `voices/<id>.wav`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LibraryVoice {
-    pub id: String,
-    pub name: String,
-    /// Ce que dit son enregistrement, mot pour mot.
-    pub text: String,
-    pub seconds: f32,
-    pub created_at: i64,
-}
+pub use super::api::LibraryVoice;
 
 impl Default for VoiceConfig {
     fn default() -> Self {

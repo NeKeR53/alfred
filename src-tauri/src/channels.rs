@@ -21,8 +21,7 @@ use crate::state::AppState;
 
 /// Canaux ouverts en même temps par un module.
 pub const MAX_PER_MODULE: usize = 16;
-/// Texte ou binaire envoyé par une écriture.
-pub const MAX_WRITE: usize = 64 * 1024;
+pub use crate::functions::api::MAX_WRITE;
 /// Événements gardés pour la lecture : au-delà, les plus anciens sont oubliés (`dropped`).
 const MAX_EVENTS: usize = 5_000;
 const MAX_BYTES: usize = 4 * 1024 * 1024;
@@ -35,13 +34,7 @@ pub const UNREAD: Duration = Duration::from_secs(2 * 60);
 /// Un canal fermé reste lisible ce temps-là, pour que la page lise sa fin.
 const KEEP_CLOSED: Duration = Duration::from_secs(2 * 60);
 
-/// Ce que la page envoie par un WebSocket.
-#[derive(Debug)]
-pub enum Outgoing {
-    Text(String),
-    Binary(Vec<u8>),
-    Close,
-}
+pub use crate::functions::api::Outgoing;
 
 struct Channel {
     space: String,

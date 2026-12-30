@@ -16,10 +16,9 @@ use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
 use crate::process_tree;
-pub use crate::space::api::Runtime;
 
-/// Délai maximal d’un appel, comme pour une fonction TypeScript.
-pub const TIMEOUT: Duration = Duration::from_secs(120);
+pub use crate::functions::api::{Interpreter, Runtime, TIMEOUT};
+
 /// Taille maximale de la sortie standard.
 const MAX_STDOUT: usize = 1024 * 1024;
 /// Fin de stderr gardée pour le message d’erreur et le journal.
@@ -85,12 +84,6 @@ pub fn stop_under(dir: &Path, wait: Duration) -> usize {
         std::thread::sleep(Duration::from_millis(20));
     }
     concerned.len()
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Interpreter {
-    pub program: PathBuf,
-    pub args: Vec<String>,
 }
 
 /// Interpréteur d’un langage, cherché dans le PATH du shell de connexion (comme les CLI d’agent).

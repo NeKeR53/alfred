@@ -19,13 +19,18 @@ use crate::agents::PROVIDERS;
 use crate::error::{arg, AppError, AppResult};
 use crate::space::ModuleManifest;
 use crate::state::AppState;
-pub use crate::space::api::ModuleAgent;
+
+pub use crate::functions::api::ModuleAgent;
 
 /// Autorisations qu’un module peut imposer. `auto` n’en est pas.
 const IMPOSABLE: [&str; 3] = ["strict", "workspace", "ask"];
 /// Erreurs de `agent` dans `module.json`, pour `check` et le menu.
 pub fn problems(manifest: &ModuleManifest) -> Vec<String> {
-    let agent = &manifest.agent;
+    agent_problems(&manifest.agent)
+}
+
+/// `problems` pour qui n’a que la déclaration.
+pub fn agent_problems(agent: &ModuleAgent) -> Vec<String> {
     let mut problems = Vec::new();
     if let Some(autonomy) = &agent.autonomy {
         if autonomy == "auto" {

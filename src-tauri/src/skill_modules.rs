@@ -17,6 +17,7 @@
 //! SDK (`import alfred`), avec les comptes du module. Un skill absent ou un `alfred.skill.json` illisible est signalé
 //! par `check` (`problems`), jamais par une panne.
 
+pub use crate::skills::api::{SkillLink, BUNDLE_DIR, SKILL_MANIFEST};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -26,10 +27,14 @@ use serde_json::Value;
 
 use crate::error::{AppError, AppResult};
 use crate::space::{valid_id, ClientNeed, FunctionDecl, ModuleManifest, PythonDecl, SetupDecl, Space};
-pub use crate::space::api::SkillLink;
 
-/// Fichier facultatif d’un skill qui décrit ce qu’il expose à un module.
-pub const SKILL_MANIFEST: &str = "alfred.skill.json";
+impl SkillLink {
+    /// Une fonction du skill refusée : signalée par `check`, et gardée avec sa raison pour la vue Création.
+    fn refuse(&mut self, id: &str, reason: String) {
+        self.problems.push(reason.clone());
+        self.refused.insert(id.to_string(), reason);
+    }
+}
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -367,12 +372,12 @@ pub fn stripped(manifest: &ModuleManifest) -> std::borrow::Cow<'_, ModuleManifes
 
 /// Fichier d’une fonction apportée par un skill.
 pub fn function_file(manifest: &ModuleManifest, function: &str) -> Option<PathBuf> {
-    manifest.skill_link.as_ref()?.files.get(function).cloned()
+    manifest.skill_link.as_ref()?.function_file(function)
 }
 
 /// Une fonction déduite d’un script du skill : appelée avec ses arguments de ligne de commande.
 pub fn takes_args(manifest: &ModuleManifest, function: &str) -> bool {
-    manifest.skill_link.as_ref().is_some_and(|link| link.inferred.contains(function))
+    manifest.skill_link.as_ref().is_some_and(|link| link.takes_args(function))
 }
 
 /// Les scripts du skill (à sa racine ou dans `scripts/`) que rien ne décrit deviennent des fonctions du module, sans
@@ -518,9 +523,9 @@ fn script_options(text: &str) -> Vec<String> {
 
 /// Dossier courant d’une fonction : celui du skill pour une fonction du skill, sinon celui du module.
 pub fn function_dir(space: &Space, manifest: &ModuleManifest, function: &str) -> PathBuf {
-    match &manifest.skill_link {
-        Some(link) if link.files.contains_key(function) => link.dir.clone(),
-        _ => space.module_dir(&manifest.id),
+    match manifest.skill_link.as_ref().and_then(|link| link.function_dir(function)) {
+        Some(dir) => dir.to_path_buf(),
+        None => space.module_dir(&manifest.id),
     }
 }
 
@@ -620,9 +625,6 @@ pub fn create_module(space: &Space, skill: &str) -> AppResult<String> {
 // l’emporte pas, l’installation ne le pose pas, et Alfred n’écrit jamais dans `skills/`. Sans lui, le module n’est
 // pas utilisable (`missing_skills`) : l’utilisateur l’installe lui-même (Plugins → Skills).
 
-/// Ancien dossier, dans un module publié, d’une copie de son skill : `.skill/`. Il n’est plus jamais écrit.
-pub const BUNDLE_DIR: &str = ".skill";
-
 /// Publication : retire du dossier publié (`published`, dans le clone du marketplace) une ancienne copie du skill.
 pub fn drop_bundle(published: &Path) -> AppResult<()> {
     let old = published.join(BUNDLE_DIR);
@@ -635,10 +637,15 @@ pub fn drop_bundle(published: &Path) -> AppResult<()> {
 /// Skills dont le module dépend (`skill`, puis `skills`) et qui manquent dans l’espace. Tant qu’il en manque un, le
 /// module n’est pas prêt et ses pages ne s’affichent pas.
 pub fn missing_skills(root: &Path, manifest: &ModuleManifest) -> Vec<String> {
+    missing_among(root, manifest.skill.as_deref(), &manifest.skills)
+}
+
+/// `missing_skills`, pour qui n’a que les noms.
+pub(crate) fn missing_among(root: &Path, skill: Option<&str>, skills: &[String]) -> Vec<String> {
     let mut missing: Vec<String> = Vec::new();
-    for name in manifest.skill.iter().chain(&manifest.skills) {
-        if valid_id(name) && skill_dir(root, name).is_none() && !missing.contains(name) {
-            missing.push(name.clone());
+    for name in skill.into_iter().chain(skills.iter().map(String::as_str)) {
+        if valid_id(name) && skill_dir(root, name).is_none() && !missing.iter().any(|known| known == name) {
+            missing.push(name.to_string());
         }
     }
     missing
@@ -655,32 +662,15 @@ pub fn overview(space: &Space, module: &str) -> Value {
 
 /// `overview`, avec le manifeste déjà lu.
 pub fn overview_of(manifest: &ModuleManifest) -> Value {
-    let Some(name) = manifest.skill.clone() else { return Value::Null };
-    let problems = problems(manifest);
-    let functions = skill_functions(manifest);
-    // Le skill a-t-il un `alfred.skill.json` lisible ? Sans lui, ses scripts ne deviennent pas des fonctions.
-    let described = manifest.skill_link.as_ref().is_some_and(|link| link.described);
-    serde_json::json!({ "name": name, "problems": problems, "functions": functions, "described": described })
+    crate::skills::api::overview(manifest.skill.as_deref(), manifest.skill_link.as_ref())
 }
 
 /// Toutes les fonctions que le skill du module expose, pour la vue Création : celles que le module a reçues
 /// (`exposed`, avec `inferred` quand Alfred les a déduites du script), et celles qu’Alfred refuse (`refused`, avec la
 /// raison). Lecture seule : rien n’est écrit dans le dossier du skill.
+#[cfg(test)]
 pub fn skill_functions(manifest: &ModuleManifest) -> Vec<Value> {
-    let Some(link) = &manifest.skill_link else { return Vec::new() };
-    if link.dir.as_os_str().is_empty() {
-        return Vec::new();
-    }
-    let relative = |path: &Path| path.strip_prefix(&link.dir).unwrap_or(path).to_string_lossy().replace('\\', "/");
-    let mut found: Vec<Value> = link
-        .files
-        .iter()
-        .map(|(id, file)| {
-            serde_json::json!({ "id": id, "file": relative(file), "state": "exposed", "inferred": link.inferred.contains(id) })
-        })
-        .collect();
-    found.extend(link.refused.iter().map(|(id, reason)| serde_json::json!({ "id": id, "state": "refused", "reason": reason })));
-    found
+    manifest.skill_link.as_ref().map(SkillLink::functions).unwrap_or_default()
 }
 
 #[cfg(test)]
