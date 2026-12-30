@@ -69,7 +69,7 @@ impl CaptureSink {
 
     /// Ajoute des échantillons mono, à la fréquence de la capture, et publie le niveau toutes les 50 ms.
     pub fn push(&self, samples: &[f32]) {
-        crate::watchman::recording_beat();
+        crate::liveness::recording_beat();
         let window = self.inner.rate as usize / LEVELS_PER_SECOND;
         self.inner
             .samples
@@ -150,8 +150,8 @@ struct CpalCapture {
 
 impl AudioSource for CpalSource {
     fn start(&self, sink: CaptureSink) -> Result<Box<dyn ActiveCapture>, VoiceError> {
-        if crate::watchman::trial_sound() {
-            let (stop, thread) = crate::watchman::invented_sound(sink.inner.rate, move |samples| sink.push(samples));
+        if crate::liveness::trial_sound() {
+            let (stop, thread) = crate::liveness::invented_sound(sink.inner.rate, move |samples| sink.push(samples));
             return Ok(Box::new(CpalCapture { stop, thread: Some(thread) }));
         }
         let (ready_tx, ready_rx) = std_mpsc::sync_channel(1);

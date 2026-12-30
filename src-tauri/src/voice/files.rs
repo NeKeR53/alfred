@@ -13,13 +13,14 @@ use serde_json::{json, Value};
 use tokio::sync::{watch, Mutex};
 use tokio::time::Instant;
 
-use super::audio::SAMPLE_RATE;
+use super::audio::{read_range, SAMPLE_RATE};
 use super::dictation::LocalDictation;
 use super::stt::{BoxFuture, Transcribed, Transcriber};
 use super::{VoiceConfig, VoiceError};
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::meetings::{audio_file, chunker};
-use crate::permissions::Subject;
+use crate::accounts::api::Subject;
+use crate::functions::api::ModuleData;
+use crate::meetings::api::{Models, Recording};
 use crate::state::AppState;
 
 /// Un son plus court se transcrit d'un seul tenant ; au-delà, il est coupé sur ses silences, comme une réunion.
@@ -151,19 +152,21 @@ async fn read_out(
     input: PathBuf,
     dir: PathBuf,
     dictating: &(dyn Fn() -> bool + Sync),
+    meetings: Arc<dyn Recording>,
 ) -> AppResult<Value> {
     let stop = StopOnDrop(Arc::new(AtomicBool::new(false)));
     let scratch = Arc::new(Scratch(dir.join(format!("{SCRATCH}{}.wav", uuid::Uuid::new_v4().simple()))));
     let (output, stopped) = (scratch.clone(), stop.0.clone());
+    let (mut cutter, decoder) = (meetings.cutter(), meetings.clone());
     let decoded = tokio::task::spawn_blocking(move || {
         std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
         sweep(&dir);
-        let (mut cutter, mut chunks) = (chunker::Chunker::new(), Vec::new());
-        let total = audio_file::import(&input, &output.0, |samples| {
-            chunks.extend(cutter.push(samples));
+        let mut chunks = Vec::new();
+        let total = decoder.read_sound(&input, &output.0, SAMPLE_RATE, &mut |samples| {
+            chunks.extend(cutter(Some(samples)));
             !stopped.load(Ordering::SeqCst)
         })?;
-        chunks.extend(cutter.finish());
+        chunks.extend(cutter(None));
         Ok::<_, String>((total, chunks))
     });
     let (total, chunks) = decoded
@@ -172,12 +175,12 @@ async fn read_out(
         .map_err(|error| AppError::new(format!("Fichier audio illisible : {error}.")))?;
     let parts: Vec<(u64, u64)> = match total {
         0..=WHOLE => vec![(0, total)],
-        _ => chunks.into_iter().map(|chunk| (chunk.start, chunk.end)).collect(),
+        _ => chunks,
     };
     let mut said: Vec<String> = Vec::new();
     for (start, end) in parts {
         let source = scratch.clone();
-        let samples = tokio::task::spawn_blocking(move || audio_file::read_range(&source.0, start, end))
+        let samples = tokio::task::spawn_blocking(move || read_range(&source.0, start, end))
             .await
             .map_err(|_| AppError::new("La lecture du fichier audio s’est arrêtée."))?
             .map_err(|error| AppError::new(format!("Fichier audio illisible : {error}.")))?;
@@ -186,7 +189,7 @@ async fn read_out(
         }
         yield_to(dictating).await;
         let text = transcriber.transcribe(samples).await.map_err(super::voice_error)?;
-        if !chunker::is_hallucination(&text) {
+        if !meetings.invented(&text) {
             said.push(text.trim().to_string());
         }
     }
@@ -199,13 +202,14 @@ pub(super) async fn transcribe(state: &Arc<AppState>, input: PathBuf, holder: &s
     if !input.is_file() {
         return Err(AppError::new(format!("Fichier introuvable : {}.", input.display())));
     }
-    let (_, model) = crate::meetings::transcription_model(state)?;
+    let (_, model) = state.port::<dyn Models>().transcription_model(state)?;
     let language = super::load_config(state)?.language;
     let (_running, mut stopped) = enroll(holder, file);
     let work = async {
         let _turn = TURN.lock().await;
         let transcriber = own_transcriber(state, model, &language)?;
-        read_out(transcriber.as_ref(), input, super::voice_dir(state), &|| super::owner().is_some()).await
+        let meetings = state.port::<dyn Recording>();
+        read_out(transcriber.as_ref(), input, super::voice_dir(state), &|| super::owner().is_some(), meetings).await
     };
     let cancelled = async {
         let _ = stopped.wait_for(|stopped| *stopped).await;
@@ -227,7 +231,7 @@ pub(super) async fn of_module(state: &Arc<AppState>, args: &Value) -> AppResult<
     let id: String = arg(args, "id")?;
     let holder = holder_of(args, &subject)?;
     let space = state.space()?;
-    let path = crate::blocking::run(|| crate::module_files::path_of(&space, &subject.module, &id))?;
+    let path = crate::blocking::run(|| state.port::<dyn ModuleData>().file_path(&space, &subject.module, &id))?;
     transcribe(state, path, &holder, &id).await
 }
 
@@ -247,6 +251,11 @@ pub(super) async fn of_path(state: &Arc<AppState>, args: &Value) -> AppResult<Va
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::meetings::audio_file;
+
+    fn meetings() -> Arc<dyn Recording> {
+        crate::clients::testing::test_state().0.port::<dyn Recording>()
+    }
 
     /// Un vocal comme ceux de Telegram : OGG, Opus, 48 kHz mono, paquets de 20 ms. Deux secondes d'un son à 440 Hz.
     const VOCAL: &[u8] = include_bytes!("essai-vocal.ogg");
@@ -294,7 +303,7 @@ mod tests {
         // Un reste d'un arrêt brutal part au passage.
         std::fs::write(dir.path().join(format!("{SCRATCH}vieux.wav")), b"x").unwrap();
         let fake = Fake::new(Ok(" Bonjour Alfred. "));
-        let read = read_out(&fake, input, dir.path().to_path_buf(), &|| false).await.unwrap();
+        let read = read_out(&fake, input, dir.path().to_path_buf(), &|| false, meetings()).await.unwrap();
         assert_eq!(read["text"], json!("Bonjour Alfred."));
         let duration = read["durationMs"].as_u64().unwrap();
         assert!((1_900..=2_100).contains(&duration), "{duration} ms");
@@ -315,13 +324,13 @@ mod tests {
         let input = dir.path().join("long.wav");
         wav(&input, &[(1.0, 0.0), (10.0, 0.3), (1.0, 0.0), (10.0, 0.3), (1.0, 0.0), (10.0, 0.3)]);
         let fake = Fake::new(Ok("mot"));
-        let read = read_out(&fake, input.clone(), dir.path().to_path_buf(), &|| false).await.unwrap();
+        let read = read_out(&fake, input.clone(), dir.path().to_path_buf(), &|| false, meetings()).await.unwrap();
         let pieces = fake.heard.lock().unwrap().len();
         assert!(pieces >= 2, "{pieces} morceau(x)");
         assert_eq!(read["text"], json!(vec!["mot"; pieces].join(" ")));
         assert!(fake.heard.lock().unwrap().iter().all(|piece| piece.len() as u64 <= WHOLE + SAMPLE_RATE as u64));
 
-        let error = read_out(&Fake::new(Err("moteur tombé")), input, dir.path().to_path_buf(), &|| false).await.unwrap_err();
+        let error = read_out(&Fake::new(Err("moteur tombé")), input, dir.path().to_path_buf(), &|| false, meetings()).await.unwrap_err();
         assert!(error.message.contains("oteur tombé"), "{}", error.message);
         assert_eq!(left(dir.path()), 0);
     }
@@ -332,12 +341,12 @@ mod tests {
         let silent = dir.path().join("silence.wav");
         wav(&silent, &[(2.0, 0.0)]);
         let fake = Fake::new(Ok("Sous-titres réalisés par"));
-        let read = read_out(&fake, silent, dir.path().to_path_buf(), &|| false).await.unwrap();
+        let read = read_out(&fake, silent, dir.path().to_path_buf(), &|| false, meetings()).await.unwrap();
         assert_eq!((read["text"].clone(), fake.heard.lock().unwrap().len()), (json!(""), 0));
 
         let broken = dir.path().join("vocal.ogg");
         std::fs::write(&broken, b"pas du son").unwrap();
-        let error = read_out(&fake, broken, dir.path().to_path_buf(), &|| false).await.unwrap_err();
+        let error = read_out(&fake, broken, dir.path().to_path_buf(), &|| false, meetings()).await.unwrap_err();
         assert!(error.message.starts_with("Fichier audio illisible"), "{}", error.message);
     }
 
@@ -380,7 +389,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         for pass in ["premier vocal, modèle à charger", "vocal suivant"] {
             let started = std::time::Instant::now();
-            let read = read_out(&transcriber, var("ALFRED_TEST_AUDIO").into(), dir.path().into(), &|| false).await.unwrap();
+            let read = read_out(&transcriber, var("ALFRED_TEST_AUDIO").into(), dir.path().into(), &|| false, meetings()).await.unwrap();
             println!("{pass} : {:?} pour {} ms de son", started.elapsed(), read["durationMs"]);
             let text = read["text"].as_str().unwrap().to_lowercase();
             for word in var("ALFRED_TEST_SAYS").split('|') {
