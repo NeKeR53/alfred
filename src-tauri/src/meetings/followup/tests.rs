@@ -293,7 +293,7 @@ async fn two_sure_agents_and_alfred_each_get_their_own_actions() {
         let target = if text.contains("agenda") { to("agenda") } else if text.contains("devis") { to("devis") } else { None };
         crate::learned::pastille::Routed { request: uuid::Uuid::new_v4().to_string(), target, follows: false }
     };
-    crate::pill::followup::dispatch(state.clone(), ID.into(), picked, router).await;
+    super::super::suite::dispatch(state.clone(), ID.into(), picked, router).await;
     for _ in 0..500 {
         if shell.asked().len() == 3 {
             break;

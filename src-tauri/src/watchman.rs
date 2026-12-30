@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::held::Taken;
 use crate::liveness::recording;
-pub(crate) use crate::liveness::{forever, invented_sound, recording_beat, trial_sound};
+pub(crate) use crate::liveness::{forever, trial_sound};
 use crate::state::AppState;
 
 /// Redémarrer Alfred quand il est bloqué (l’utilisateur a dit oui). Éteint, il est seulement prévenu.

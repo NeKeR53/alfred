@@ -152,7 +152,7 @@ fn descends(turn: &str, marked: impl Fn(&str) -> bool, asked_in: impl Fn(&str) -
 /// [`descends`] sur la pastille. Un tour qui en descend est noté : ses annonces suivantes le savent. La base de l’espace
 /// ne se lit que pour le retour d’une mission.
 pub(super) fn follows_answer(state: &AppState, turn: &str) -> bool {
-    let settled = descends(turn, |mark| pill().is_settled(mark), |mission| crate::blocking::run(|| crate::agents::delegation::asked_in(state, mission)));
+    let settled = descends(turn, |mark| pill().is_settled(mark), |mission| crate::blocking::run(|| state.port::<dyn crate::agents::api::Delegations>().task_turn(state, mission)));
     if settled {
         pill().settle_turn(turn);
     }
@@ -161,12 +161,12 @@ pub(super) fn follows_answer(state: &AppState, turn: &str) -> bool {
 
 /// Ce que fait cette conversation en ce moment descend-il d’une question répondue ?
 pub(super) fn working_follows_answer(state: &AppState, conversation: &str) -> bool {
-    crate::agents::session::turn_of(state, conversation).is_some_and(|turn| follows_answer(state, &turn))
+    state.port::<dyn crate::agents::api::Sessions>().turn_of(state, conversation).is_some_and(|turn| follows_answer(state, &turn))
 }
 
 /// La coordinatrice relance ou complète une mission.
 pub(crate) fn asked_again(state: &AppState, coordinator: &str, mission: &str) {
-    if let Some(turn) = crate::agents::session::turn_of(state, coordinator) {
+    if let Some(turn) = state.port::<dyn crate::agents::api::Sessions>().turn_of(state, coordinator) {
         let settled = follows_answer(state, &turn);
         pill().asked_again(mission, settled);
     }

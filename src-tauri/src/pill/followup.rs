@@ -1,22 +1,21 @@
-//! La suite d’une réunion finie, dans la pastille (AP-147) : la phrase dite à la fin, et les actions cochées qui partent
-//! comme des demandes de l’utilisateur.
+//! La suite d’une réunion finie, dans la pastille (AP-147) : la phrase dite à la fin, la carte à cocher, et l’envoi des
+//! demandes que `meetings` en tire.
 
 use std::sync::Arc;
 
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::{pill, pill_context, publish, questions, send_routed, send_to_alfred, tell, FreeRequest, Report};
-use crate::error::{AppError, AppResult};
-use crate::learned::pastille::Routed;
-use crate::meetings::followup::{self, Proposal, Ready};
+use crate::error::AppResult;
+use crate::ai::api::Routed;
+#[cfg(test)]
+use crate::meetings::api;
+use crate::meetings::api::{Followups, Ready, Recording};
 use crate::state::AppState;
-
-/// Au-delà, la phrase ne nomme plus les actions : elle les compte.
-const MAX_NAMED: usize = 40;
 
 /// Une information : une phrase, et un clic ouvre la réunion.
 fn inform(state: &AppState, id: &str, phrase: &str) {
-    let wanted = crate::meetings::alfred::recording();
+    let wanted = state.port::<dyn Recording>().recording();
     let target = format!("{}{id}", tell::MEETING_TARGET);
     pill().told(Report { wanted, ..Report::of(&target, phrase) });
     publish(state, false);
@@ -39,7 +38,7 @@ pub(crate) fn ready(state: &Arc<AppState>, id: &str, ready: Ready) {
 }
 
 fn card_of(state: &AppState, id: &str) -> Option<Report> {
-    let view = followup::card(state, id)?;
+    let view = state.port::<dyn Followups>().card(state, id)?;
     let target = format!("{}{id}", tell::MEETING_TARGET);
     let title = Some(view.title.clone());
     Some(Report { title, suite: Some(Box::new(view)), ..Report::of(&target, &crate::i18n::tr("Je m’en occupe ?")) })
@@ -67,7 +66,7 @@ pub(crate) fn restore(state: &AppState, id: &str) {
 }
 
 /// Plus rien à choisir pour cette réunion.
-fn withdraw(state: &AppState, id: &str) {
+pub(super) fn withdraw(state: &AppState, id: &str) {
     if pill().drop_suite(id) {
         publish(state, false);
     }
@@ -87,7 +86,7 @@ pub(super) fn dismiss_later(state: &AppState) {
 }
 
 fn dismiss(state: &AppState, id: &str) {
-    if let Err(error) = followup::take(state, id, &[]) {
+    if let Err(error) = state.port::<dyn Followups>().take(state, id, &[]) {
         log::warn!("Réunion {id} : carte fermée non notée ({})", error.message);
     }
 }
@@ -111,125 +110,31 @@ impl super::Pill {
     }
 }
 
-/// « Envoyer à Camille » : un mail préparé par l’agent du métier, comme une demande de l’utilisateur.
 pub(crate) async fn mail(state: &Arc<AppState>, id: String) -> AppResult<Value> {
-    let view = {
-        let (state, id) = (state.clone(), id.clone());
-        tokio::task::spawn_blocking(move || followup::card(&state, &id)).await.map_err(|_| AppError::new("Réunions indisponibles."))?
-    };
-    let Some(view) = view else { return Ok(json!({ "launched": 0 })) };
-    let Some(person) = view.people.first() else { return Ok(json!({ "launched": 0 })) };
-    let text = crate::i18n::tr(&format!("Prépare un mail à {person} avec le compte rendu de « {} ».", view.title));
-    inform(state, &id, &crate::i18n::tr("C’est lancé."));
-    let contexts = vec![pill_context(), followup::report_context(&view)];
-    let state = state.clone();
-    super::background(async move {
-        let routed = crate::learned::pastille::route(&state, &text, None).await;
-        let by = routed.by();
-        let generation = pill().generation.wrapping_sub(1);
-        match routed.target {
-            Some(target) => {
-                send_routed(&state, generation, routed.request, text.clone(), contexts, said(&text), target, by).await;
-            }
-            None => {
-                let request = Some(FreeRequest { id: routed.request, rerouted: None });
-                send_to_alfred(&state, generation, None, text.clone(), None, contexts, said(&text), request).await;
-            }
-        }
-    });
-    Ok(json!({ "launched": 1 }))
+    state.port::<dyn Followups>().mail(state, id).await
 }
 
-/// « Train, devis et notaire : c’est lancé. »
-fn launched(picked: &[Proposal]) -> String {
-    let tags: Vec<&str> = picked.iter().map(|proposal| proposal.tag.as_str()).filter(|tag| !tag.is_empty()).collect();
-    if tags.len() == picked.len() {
-        if let Some((last, first)) = tags.split_last() {
-            let list = if first.is_empty() { (*last).to_string() } else { format!("{} {} {last}", first.join(", "), crate::i18n::tr("et")) };
-            if list.chars().count() <= MAX_NAMED {
-                let mut letters = list.chars();
-                let list: String = letters.next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default() + letters.as_str();
-                return crate::i18n::tr(&format!("{list} : c’est lancé."));
-            }
-        }
-    }
-    match picked.len() {
-        1 => crate::i18n::tr("C’est lancé."),
-        count => crate::i18n::tr(&format!("{count} actions lancées.")),
-    }
-}
-
-/// « Faire les 3 » (`checked` vide : la carte est fermée). Une proposition ne part qu’une fois.
 pub(crate) async fn accept(state: &Arc<AppState>, id: String, checked: Vec<String>) -> AppResult<Value> {
-    let picked = {
-        let (state, id) = (state.clone(), id.clone());
-        tokio::task::spawn_blocking(move || followup::take(&state, &id, &checked)).await.map_err(|_| AppError::new("Réunions indisponibles."))??
-    };
-    withdraw(state, &id);
-    let count = picked.len();
-    if count > 0 {
-        inform(state, &id, &launched(&picked));
-        let router = |state: Arc<AppState>, text: String| async move { crate::learned::pastille::route(&state, &text, None).await };
-        super::background(dispatch(state.clone(), id, picked, router));
-    }
-    Ok(json!({ "launched": count }))
+    state.port::<dyn Followups>().accept(state, id, checked).await
 }
 
-/// Ce que la proposition demande, avec ses mots.
-fn asked(proposal: &Proposal) -> String {
-    if proposal.detail.is_empty() {
-        proposal.text.clone()
-    } else {
-        format!("{} ({})", proposal.text, proposal.detail)
-    }
-}
-
-fn said(text: &str) -> questions::Said {
-    questions::Said { words: Some(text.to_string()), mockup: None }
-}
-
-fn contexts(state: &AppState, id: &str, proposals: &[Proposal]) -> Vec<Value> {
-    let passage = crate::blocking::run(|| followup::context(state, id, proposals));
-    let passage = passage.map_err(|error| log::warn!("Réunion {id} : passage non joint ({})", error.message));
-    [pill_context()].into_iter().chain(passage).collect()
-}
-
-/// Chaque action part par l’aiguilleur à l’agent dont il est sûr ; les autres vont à Alfred en un seul message.
-/// `route` : l’aiguilleur, qu’un essai remplace.
-pub(crate) async fn dispatch<Choice: std::future::Future<Output = Routed>>(state: Arc<AppState>, id: String, picked: Vec<Proposal>, route: impl Fn(Arc<AppState>, String) -> Choice) {
-    let mut others = Vec::new();
-    for proposal in picked {
-        let text = asked(&proposal);
-        let routed = route(state.clone(), text.clone()).await;
-        let by = routed.by();
-        let Some(target) = routed.target else {
-            others.push((proposal, routed.request));
-            continue;
-        };
-        let (state, id) = (state.clone(), id.clone());
-        super::background(async move {
-            let contexts = contexts(&state, &id, std::slice::from_ref(&proposal));
-            // Une génération passée : la barre garde sa phrase, la réponse paraît comme une nouvelle.
-            let generation = pill().generation.wrapping_sub(1);
-            let done = send_routed(&state, generation, routed.request, text.clone(), contexts, said(&text), target, by).await;
-            followup::finished(&state, &id, &proposal.id, done);
-        });
-    }
-    if others.is_empty() {
-        return;
-    }
-    // Un seul message ; seule une demande seule sert d’exemple à l’aiguilleur.
-    let request = match others.as_slice() {
-        [(_, request)] => Some(FreeRequest { id: request.clone(), rerouted: None }),
-        _ => None,
-    };
-    let proposals: Vec<Proposal> = others.into_iter().map(|(proposal, _)| proposal).collect();
-    let text = proposals.iter().map(asked).collect::<Vec<_>>().join("\n");
-    let contexts = contexts(&state, &id, &proposals);
+/// La demande que `meetings` tire d’une suite : à l’agent que l’aiguilleur a choisi, sinon à Alfred.
+pub(super) async fn request(state: Arc<AppState>, text: String, passage: Vec<Value>, routed: Option<Routed>) -> bool {
+    let contexts: Vec<Value> = [pill_context()].into_iter().chain(passage).collect();
+    // Une génération passée : la barre garde sa phrase, la réponse paraît comme une nouvelle.
     let generation = pill().generation.wrapping_sub(1);
-    let done = send_to_alfred(&state, generation, None, text.clone(), None, contexts, said(&text), request).await;
-    for proposal in proposals {
-        followup::finished(&state, &id, &proposal.id, done);
+    let said = questions::Said { words: Some(text.clone()), mockup: None };
+    let by = routed.as_ref().map(Routed::by);
+    let (request, target) = match routed {
+        Some(routed) => (Some(routed.request), routed.target),
+        None => (None, None),
+    };
+    match (request, target, by) {
+        (Some(request), Some(target), Some(by)) => send_routed(&state, generation, request, text, contexts, said, target, by).await,
+        (request, _, _) => {
+            let request = request.map(|id| FreeRequest { id, rerouted: None });
+            send_to_alfred(&state, generation, None, text, None, contexts, said, request).await
+        }
     }
 }
 
@@ -240,8 +145,8 @@ mod tests {
     /// Elle attend la fin d’un appel, ne se dit pas dans la barre, compte 1, et la croix la note écartée.
     #[test]
     fn the_card_waits_for_the_call_counts_once_and_closing_dismisses() {
-        let row = |id: &str| followup::Row { id: id.into(), text: "Faire".into(), detail: String::new(), time: None, lines: Vec::new(), checked: true };
-        let view = followup::View {
+        let row = |id: &str| api::Row { id: id.into(), text: "Faire".into(), detail: String::new(), time: None, lines: Vec::new(), checked: true };
+        let view = api::View {
             meeting: "m1".into(),
             title: "Point".into(),
             created_at: None,
@@ -267,22 +172,5 @@ mod tests {
         pill.unread.push_back(card);
         assert_eq!(pill.count(), 1);
         assert!(pill.forget_source("meeting:m1") && pill.count() == 0);
-    }
-
-    #[test]
-    fn launched_actions_are_named_when_it_stays_short() {
-        let proposal = |tag: &str| Proposal {
-            id: tag.into(),
-            text: "Faire".into(),
-            detail: String::new(),
-            tag: tag.into(),
-            at: None,
-            sure: true,
-            outward: false,
-            state: followup::Step::Accepted,
-        };
-        assert_eq!(launched(&[proposal("train"), proposal("devis"), proposal("notaire")]), "Train, devis et notaire : c’est lancé.");
-        let long = [proposal("le train de jeudi"), proposal("le devis de mars"), proposal("le rendez-vous chez le notaire")];
-        assert_eq!(launched(&long), "3 actions lancées.");
     }
 }

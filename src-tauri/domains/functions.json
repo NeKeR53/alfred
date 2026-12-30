@@ -29,8 +29,6 @@
     "webhooks"
   ],
   "remaining": [
-    "module_agent → agents",
-    "module_events → agents",
-    "module_files → conversations"
+    "module_agent → agents"
   ]
 }

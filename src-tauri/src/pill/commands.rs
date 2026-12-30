@@ -10,8 +10,8 @@ const COPIED: Duration = Duration::from_millis(1_600);
 fn about_turn(state: &AppState, args: &Value) -> AppResult<Option<subject::Reminder>> {
     let mission = opt_arg::<String>(args, "mission")?;
     let mission = mission.as_deref();
-    let key = mission.and_then(|id| crate::blocking::run(|| crate::agents::delegation::key_of(state, id)));
-    let request = opt_arg::<String>(args, "asked")?.or_else(|| mission.and_then(crate::learned::pastille::asked_for));
+    let key = mission.and_then(|id| crate::blocking::run(|| state.port::<dyn crate::agents::api::Delegations>().task_title(state, id)));
+    let request = opt_arg::<String>(args, "asked")?.or_else(|| mission.and_then(|mission| state.port::<dyn crate::ai::api::Routing>().asked_for(mission)));
     let (written, summary) = (subject::written(args), subject::summary(args));
     Ok(subject::resolve(subject::About { written, summary, mission: key, request }))
 }
@@ -56,7 +56,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
         "pill.icon" => {
             if home_life::pressed_twice() {
                 icon_left();
-                crate::background::open(crate::background::Reason::DoubleClick);
+                state.port::<dyn crate::entry::api::MainWindow>().open(crate::entry::api::Reason::DoubleClick);
             } else {
                 icon_pressed();
             }
@@ -69,7 +69,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
         }
         // Clic droit sur son visage, dans la barre : le menu de son icône.
         "pill.menu" => {
-            crate::background::show_menu(windows::PILL);
+            state.port::<dyn crate::entry::api::TrayMenu>().show_menu(windows::PILL);
             return Ok(Value::Null);
         }
         // Clic sur la phrase : la pile s’ouvre sur sa carte. Une réponse courte, entière, reste.
@@ -95,7 +95,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
                 Some(agent) => {
                     // La base se lit sans tenir la pastille.
                     let asking = pill().asking();
-                    crate::blocking::run(|| asking.into_iter().filter(|thread| crate::agent_roster::agent_of(state, thread) == agent).collect())
+                    crate::blocking::run(|| asking.into_iter().filter(|thread| state.port::<dyn crate::agents::api::Roster>().agent_of(state, thread) == agent).collect())
                 }
                 None => Vec::new(),
             };
@@ -130,7 +130,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
         // « Fermer » d’un message ou d’une carte : lui seul (AP-61).
         "pill.close" => {
             pill().close(arg(args, "surface")?);
-            crate::voice::reply::stop().await;
+            super::ties::stop_voice().await;
             Effect::None
         }
         // Un lien suivi depuis la pop-up ou la grande vue (AP-166) : ouvert, il prend la place de ce qui le montrait.
@@ -187,7 +187,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
             let mut effect = pill().route_heard(&text, heard.as_ref());
             lessons::learn_later(state);
             // Tapée, la demande n’est dite que si le réglage le veut (Réglages › Voix, AP-11).
-            if crate::voice::reply::reads_typed(state) {
+            if state.port::<dyn crate::voice::api::Silencing>().reads_typed(state) {
                 voice_request(&mut effect);
             }
             effect
@@ -250,9 +250,9 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
                 publish(state, false);
             } else {
                 orders::learn_voices(state);
-                let mut order = pill().typed_order(&typed, crate::voice::reply::speaking());
+                let mut order = pill().typed_order(&typed, super::ties::speaking());
                 // Après les règles, la même couche de décision qu’à la voix (AP-174).
-                if order.is_none() && typed.agent == crate::agent_roster::ALFRED {
+                if order.is_none() && typed.agent == crate::agents::api::ALFRED {
                     order = orders::decide(state, &typed.text).await;
                     if order.is_some() {
                         let mut pill = pill();
@@ -291,9 +291,11 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
             let (question, item): (String, String) = (arg(args, "question")?, arg(args, "item")?);
             let gesture: Option<String> = opt_arg(args, "gesture")?;
             let path = shown_path(&question, &item).ok_or_else(|| AppError::new("Ce contenu n’est plus affiché."))?;
+            let showing = state.port::<dyn crate::documents::api::Showing>();
+            let sessions = state.port::<dyn crate::agents::api::Sessions>();
             let work = move || match gesture {
-                Some(gesture) => viewer::act_on(&path, &gesture).map(|()| Value::Null),
-                None => viewer::prepare(&question, &item, &path),
+                Some(gesture) => viewer::act_on(&*sessions, &path, &gesture).map(|()| Value::Null),
+                None => viewer::prepare(&*showing, &question, &item, &path),
             };
             // Une conversion ou un partage réseau prend des secondes.
             return tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| Err(AppError::new("Ce fichier n’a pas pu être lu.")));
@@ -422,7 +424,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
             let entrusted = activities::only_entrusts(&conversation, since, &text);
             // Sans pastille à l’écran, l’app prévient elle-même.
             // Lu avant de prendre la pastille : la fiche est sur le disque.
-            let agent = crate::blocking::run(|| tell::worker(state, &crate::agent_roster::agent_of(state, &conversation)));
+            let agent = crate::blocking::run(|| tell::worker(state, &state.port::<dyn crate::agents::api::Roster>().agent_of(state, &conversation)));
             let about = about_turn(state, args)?;
             // Le tour qui a fini (AP-161) : la réponse d’une demande de la pastille a pu l’annoncer.
             let turn = opt_arg::<String>(args, "turn")?;

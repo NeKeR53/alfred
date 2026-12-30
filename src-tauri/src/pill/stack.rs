@@ -572,7 +572,7 @@ impl Pill {
         // Sa carte montre son plan, pas sa question : elle part seulement si ces mots y répondent clairement.
         let (question, contexts) = self.answered_by(&text, agent, mine, i64::MAX, false);
         Effect::Send {
-            conversation: (agent != crate::agent_roster::ALFRED).then(|| target.to_string()),
+            conversation: (agent != crate::agents::api::ALFRED).then(|| target.to_string()),
             text: text.clone(),
             question,
             contexts: [super::pill_context()].into_iter().chain(contexts).collect(),

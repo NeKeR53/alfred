@@ -556,7 +556,7 @@ impl Registry {
     fn running(&self) -> Running {
         let shown = || self.list.iter();
         let works = |activity: &Activity| activity.kind != Kind::Listening;
-        let own = [crate::agent_roster::ALFRED, crate::agent_traces::WORKER];
+        let own = [crate::agents::api::ALFRED, crate::agents::api::WORKER];
         Running {
             // Une tâche confiée et un passage d’automatisation sont à l’agent qui les mène : son tour le dit.
             alfred: self.workers.values().any(|(worker, _)| own.contains(&worker.id.as_str()))
@@ -611,7 +611,7 @@ fn registry_lock() -> &'static crate::held::Mutex<Registry> {
 /// Gel d’essai (copie isolée, AP-185) : le tenir sans le rendre.
 pub(crate) fn freeze() -> ! {
     let _registry = registry_lock().lock();
-    crate::watchman::forever()
+    crate::liveness::forever()
 }
 
 /// Pris, et d’où (gardien des verrous, AP-185) ? Sans l’attendre.
@@ -660,7 +660,7 @@ fn changed(state: &AppState) {
         differs
     });
     if refresh.unwrap_or(true) {
-        crate::background::refresh_menu();
+        state.port::<dyn crate::entry::api::TrayMenu>().refresh_menu();
     }
 }
 
@@ -683,7 +683,7 @@ pub fn install(state: &Arc<AppState>) {
         loop {
             tokio::time::sleep(SWEEP_EVERY).await;
             let Some(state) = weak.upgrade() else { return };
-            let alive = |conversation: &str| crate::agents::session::harness_of(&state, conversation).is_some();
+            let alive = |conversation: &str| state.port::<dyn crate::agents::api::Sessions>().harness_of(&state, conversation).is_some();
             let gone = {
                 let mut registry = registry();
                 let before = registry.workers.len();
@@ -816,9 +816,9 @@ pub fn meeting_ended(state: &AppState, meeting: &str) {
 /// Travail d’un agent suivi par la coquille : `step` absent, il a fini. Un délégué se montre dans l’activité de sa
 /// coordinatrice ; un agent dans son fil a la sienne. Rien ne se redessine si rien n’a changé.
 pub fn work(state: &AppState, mut work: Work) {
-    if work.coordinator.is_some() && work.worker.id == crate::agent_roster::ALFRED {
+    if work.coordinator.is_some() && work.worker.id == crate::agents::api::ALFRED {
         // Alfred ne fait pas ce travail lui-même : un worker le mène, avec son propre avatar (AP-58).
-        work.worker = Worker { id: crate::agent_traces::WORKER.to_string(), name: crate::i18n::tr("Worker"), icon: None };
+        work.worker = Worker { id: crate::agents::api::WORKER.to_string(), name: crate::i18n::tr("Worker"), icon: None };
     }
     let agent = work.worker.id.clone();
     let touched = {
@@ -1100,7 +1100,7 @@ async fn stop(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
         Stop::Interrupt(conversation) => state.ask_ui(STOP_REQUEST, json!({ "conversation": conversation }), STOP_WAIT).await.map(|_| None),
         Stop::Meeting => {
             let state = state.clone();
-            crate::blocking::run(move || crate::meetings::stop_recording_from_pill(&state)).map(|_| None)
+            crate::blocking::run(move || state.port::<dyn crate::meetings::api::Recording>().stop(&state)).map(|_| None)
         }
         // Comme l’arrêt de la coordinatrice dans la page Agent : tâches annulées, délégués au travail arrêtés.
         Stop::Delegation(coordinator) => {
@@ -1135,9 +1135,7 @@ fn open(state: &AppState, id: &str) -> AppResult<Value> {
         Some(Open::Page(page)) => state.emit(super::OPEN_EVENT, json!({ "page": page })),
         None => {}
     }
-    if let Some(app) = super::APP.get() {
-        crate::background::reveal_main(app, crate::background::Reason::Activity);
-    }
+    state.port::<dyn crate::entry::api::MainWindow>().open(crate::entry::api::Reason::Activity);
     Ok(view_value())
 }
 

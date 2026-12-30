@@ -287,7 +287,7 @@ pub fn read(app: &AppHandle, fresh: bool) -> Option<Bar> {
         }
         home = spot.filter(|_| main && thickness > 0.0);
         if main && thickness > 0.0 && home.is_none() {
-            icon = crate::background::icon_center(app).filter(|_| super::super::promotion::visible());
+            icon = crate::state::AppState::running().and_then(|state| state.port::<dyn crate::entry::api::TrayMenu>().icon_center()).filter(|_| super::super::promotion::visible());
         }
         if icon.is_some() {
             let known = BUTTONS.lock().ok().and_then(|known| *known);

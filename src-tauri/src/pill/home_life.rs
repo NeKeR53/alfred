@@ -15,6 +15,7 @@ use tauri::AppHandle;
 
 use super::home::{self, Away, Bar, Follower, Lives, Spot};
 use super::stage::{self, Glance};
+use crate::state::AppState;
 
 /// Où vit Alfred : `clock`, près de l’heure (par défaut), ou `bar`, avec les applications. Windows seulement.
 pub const SETTING: &str = "background.home";
@@ -178,7 +179,8 @@ async fn settle(app: &AppHandle, lives: Lives, moved: bool, icon: &mut Icon) {
         let mut is_hidden = was_hidden;
         let mut show_icon = |shown: bool| {
             if is_hidden == shown {
-                crate::background::show_icon(&app, shown);
+                let Some(state) = AppState::running() else { return };
+                state.port::<dyn crate::entry::api::TrayMenu>().show_icon(shown);
                 is_hidden = !shown;
             }
         };
