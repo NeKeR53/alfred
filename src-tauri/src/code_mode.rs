@@ -802,7 +802,7 @@ async fn run_command(
         Some(raw) => {
             // Sans ses guillemets, un objet arrive coupé à chaque espace, après le fichier : il se recolle.
             let rest = if raw.starts_with('{') && !raw.ends_with('}') { cut_input(argv, &raw) } else { raw };
-            Some(crate::agent_cli::json_input(&rest, stdin, cwd)?)
+            Some(state.port::<dyn crate::entry::api::AlfredCli>().json_input(&rest, stdin, cwd)?)
         }
         None => None,
     };
@@ -1128,7 +1128,7 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
         crate::skill_keys::refuse_elsewhere(args.get("secrets"))?;
         let words: Vec<String> = opt_arg(args, "args")?.unwrap_or_default();
         active(args)?;
-        return Ok(crate::agent_cli::as_process(call_alfred(state, args, words).await));
+        return Ok(state.port::<dyn crate::entry::api::AlfredCli>().as_process(call_alfred(state, args, words).await));
     }
     let run = active(args)?;
     let snapshot = state.space()?.snapshot()?;
@@ -1210,7 +1210,7 @@ async fn call_alfred(state: &Arc<AppState>, args: &Value, words: Vec<String>) ->
     let command = words.first().cloned().unwrap_or_else(|| "help".to_string());
     count(&run, format!("{ALFRED_CALL}{command}"))?;
     let started = Instant::now();
-    let work = CALLER.scope(run.clone(), crate::agent_cli::from_script(state, &run.thread, words, stdin, cwd));
+    let work = CALLER.scope(run.clone(), state.port::<dyn crate::entry::api::AlfredCli>().from_script(state, &run.thread, words, stdin, cwd));
     tokio::pin!(work);
     let outcome = tokio::select! {
         outcome = &mut work => outcome,
