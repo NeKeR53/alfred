@@ -194,7 +194,7 @@ mod macos {
 
 #[cfg(windows)]
 fn read() -> Elsewhere {
-    if !keep_com_open() {
+    if !crate::windows_env::keep_com_open() {
         log::warn!("COM de Windows indisponible : micro et son des autres applications non lus.");
         return Elsewhere::default();
     }
@@ -206,16 +206,6 @@ fn read() -> Elsewhere {
     // Une version de Windows sans cette lecture : Alfred parle comme avant.
     found.quiet = do_not_disturb().unwrap_or(false);
     found
-}
-
-/// COM reste ouvert pour la vie d’Alfred, sur tous les fils qui ne l’ouvrent pas eux-mêmes. Le fermer après chaque
-/// lecture déchargeait les bibliothèques de Windows, alors que la fabrique des notifications reste gardée en mémoire :
-/// la lecture suivante appelait du code parti.
-#[cfg(windows)]
-pub(crate) fn keep_com_open() -> bool {
-    static OPEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    // SAFETY : un seul appel, jamais rendu.
-    *OPEN.get_or_init(|| unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() }.is_ok())
 }
 
 /// Le mode « Ne pas déranger » de Windows, lu par son API publique.

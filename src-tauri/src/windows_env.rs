@@ -48,3 +48,12 @@ pub(crate) fn registered_path() -> Vec<String> {
     .filter_map(|(root, key)| read_string(root, key, "Path"))
     .collect()
 }
+
+/// COM reste ouvert pour la vie d’Alfred, sur tous les fils qui ne l’ouvrent pas eux-mêmes. Le fermer après chaque
+/// lecture déchargeait les bibliothèques de Windows, alors que la fabrique des notifications reste gardée en mémoire :
+/// la lecture suivante appelait du code parti.
+pub(crate) fn keep_com_open() -> bool {
+    static OPEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    // SAFETY : un seul appel, jamais rendu.
+    *OPEN.get_or_init(|| unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() }.is_ok())
+}
