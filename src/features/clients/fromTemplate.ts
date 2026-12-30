@@ -2,8 +2,9 @@
  * Création d’un service d’après le modèle que son module décrit (`clients[].client` de `module.json`) : l’adresse
  * et la façon de se connecter viennent du module, l’utilisateur n’ajoute que son compte.
  */
+
+import { slugify } from "../../lib/fold";
 import type { ModuleSummary } from "../../lib/types";
-import { slugify } from "../vault/api";
 import { type ClientConfig, type ClientItem, type ClientNeedItem, saveClient } from "./api";
 import type { ClientsController } from "./useClients";
 

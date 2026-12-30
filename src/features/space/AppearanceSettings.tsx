@@ -4,6 +4,7 @@
  * l’utilisateur se créent, se reçoivent, s’envoient et se suppriment dans l’éditeur de thème. L’accent est celui de
  * l’espace ouvert, et passe avant celui du thème ; le reste vaut pour toute l’app (`shell/appearance.ts`).
  */
+
 import { Ellipsis, MonitorCog, Moon, Pencil, Rainbow, Rows3, Rows4, Sun } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useRef, useState } from "react";
 import {
@@ -30,6 +31,7 @@ import {
 import { type AlfredMessages, messages, useT } from "../../i18n";
 import { formatNumber } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
+import { slugify } from "../../lib/fold";
 import { invoke, pickFiles, pickSaveFile } from "../../lib/native";
 import { SECTION_COLORS, type SectionColor } from "../../lib/types";
 import { accentColor } from "../../runtime/accent";
@@ -51,20 +53,7 @@ export function accentLabel(t: AlfredMessages, accent: string): string {
 
 /** Thème de départ d’un nouveau thème : une copie du thème choisi, sous un autre nom. */
 export function themeCopy(theme: SocleTheme, label: string): SocleTheme {
-  return { ...structuredClone(theme), label, name: slug(label) };
-}
-
-/** Nom tiré d’un libellé comme le fait `ThemeEditor` : minuscules, sans accent, tirets. */
-function slug(label: string): string {
-  return (
-    label
-      .normalize("NFD")
-      .replace(/[̀-ͯ]/g, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 64) || "theme"
-  );
+  return { ...structuredClone(theme), label, name: slugify(label) || "theme" };
 }
 
 /** Pastilles de l’accent : les huit d’Alfred, sous leur couleur. */

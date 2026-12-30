@@ -6,6 +6,7 @@
  */
 
 import type { MentionReference } from "socle-ui";
+import { fold } from "../../../lib/fold";
 import { invoke, onNativeEvent } from "../../../lib/native";
 import type { Provider } from "../harness";
 
@@ -19,13 +20,11 @@ export interface ComposerReference {
 /** Référence placée dans le texte : `offset` est sa position, en caractères, dans le texte sans les pastilles. */
 export type ComposerReferenceMention = ComposerReference & { id: string; offset: number };
 
-const normalizeSearch = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-
 /** Les noms passent avant les descriptions ; une abréviation ou une lettre de travers trouvent encore. */
 function filterComposerReferences(items: ComposerReference[], query: string, limit = 50): ComposerReference[] {
-  const needle = normalizeSearch(query).trim();
+  const needle = fold(query).trim();
   const score = (item: ComposerReference) => {
-    const name = normalizeSearch(item.name);
+    const name = fold(item.name);
     if (!needle || name === needle) return 0;
     if (name.startsWith(needle)) return 10;
     const words = name.split(/[^a-z0-9]+/);
@@ -52,7 +51,7 @@ function filterComposerReferences(items: ComposerReference[], query: string, lim
       for (const character of name) if (character === needle[cursor]) cursor++;
       if (cursor === needle.length) return 50;
     }
-    if (normalizeSearch(item.description ?? "").includes(needle)) return 60;
+    if (fold(item.description ?? "").includes(needle)) return 60;
     return Number.POSITIVE_INFINITY;
   };
   return items

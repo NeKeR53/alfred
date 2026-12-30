@@ -4,14 +4,11 @@
  * au singulier comme au pluriel (AP-164).
  */
 
+import { fold } from "../lib/fold";
+
 /** Nom → [mots du nom, mots des étiquettes], sans accent ni majuscule. */
 export type IconWords = Record<string, readonly string[]>;
 
-const fold = (text: string) =>
-  text
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLowerCase();
 const stem = (word: string) => (word.length > 3 ? word.replace(/[sx]$/, "") : word);
 export const searchWords = (text: string) =>
   fold(text)

@@ -3,11 +3,7 @@
  * paris » trouve « Élève inscrit à Paris ». Partagée par le SDK des pages et par la coquille.
  */
 
-const fold = (value: string) =>
-  value
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLocaleLowerCase("fr");
+import { fold } from "../lib/fold";
 
 /** Mots d’une recherche, sans casse ni accents ; vide quand il n’y a rien à chercher. */
 export function searchTerms(query: string): string[] {
