@@ -2,6 +2,7 @@
 //! l’interface (`src/features/agent/harness/types.ts`). Ils ne portent jamais une ligne brute du protocole, un jeton,
 //! un mot de passe ni la sortie d’erreur du CLI. Un champ absent n’est jamais envoyé à `null`.
 
+pub use super::api::{ApprovalOption, OptionKind};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -133,27 +134,6 @@ impl Activity {
     pub fn files(mut self, files: Vec<String>) -> Self {
         self.files = (!files.is_empty()).then_some(files);
         self
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum OptionKind {
-    Allow,
-    AllowAlways,
-    Deny,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct ApprovalOption {
-    pub id: String,
-    pub label: String,
-    pub kind: OptionKind,
-}
-
-impl ApprovalOption {
-    pub fn new(id: &str, label: &str, kind: OptionKind) -> Self {
-        Self { id: id.into(), label: label.into(), kind }
     }
 }
 

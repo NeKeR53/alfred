@@ -5,6 +5,7 @@
 //! tourne en Code Mode avec la fiche de son agent (skills, capacités), sans conversation ni harnais, et avec les commandes
 //! `alfred` de cet agent (AP-113). Le fichier est relu à chaque passage : la version actuelle tourne.
 
+pub use crate::agents::api::parse;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -15,11 +16,6 @@ use crate::app_db::AgentScope;
 use crate::error::{AppError, AppResult};
 use crate::space::types::{valid_id, Space, LOCAL_DIR};
 use crate::state::AppState;
-
-/// Sépare « <agent>/scripts/<nom>.ts » ; `None` : ce n’est pas un script gardé (« module/fonction »).
-pub fn parse(reference: &str) -> Option<(&str, &str)> {
-    reference.split_once('/').filter(|(agent, path)| valid_id(agent) && path.starts_with("scripts/") && path.ends_with(".ts"))
-}
 
 /// Forme gardée d’un script nommé par un agent : « scripts/<nom>.ts » est le sien ; le chemin que donnent ses consignes
 /// (`…/.alfred/agents/<agent>/carnet/scripts/<nom>.ts`) marche aussi. Alfred, sans script de ce nom, prend celui du seul
