@@ -100,8 +100,7 @@ pub fn status(state: &Arc<AppState>, only: Option<&str>) -> AppResult<Value> {
         .filter(|module| only.is_none_or(|only| only == module.id))
         .map(|module| {
             let mut item = module_status(&modules, module, &overview);
-            let manifest = serde_json::to_value(module)?;
-            let ai = engines.module_steps(state, &manifest)?;
+            let ai = engines.module_steps(state, module);
             if ai.iter().any(|step| step["optional"] != json!(true) && step["state"] != json!("ready")) {
                 item["ready"] = json!(false);
             }
@@ -112,7 +111,7 @@ pub fn status(state: &Arc<AppState>, only: Option<&str>) -> AppResult<Value> {
                 item["ready"] = json!(false);
             }
             item["skillSteps"] = json!(skills);
-            item["warnings"] = json!(engines.module_warnings(&manifest)?);
+            item["warnings"] = json!(engines.module_warnings(module));
             Ok(item)
         })
         .collect::<AppResult<Vec<Value>>>()?;
