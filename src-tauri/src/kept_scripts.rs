@@ -752,10 +752,9 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
     }
     let file = space.function_file(&module, &id);
     let backup = crate::blocking::run(|| (std::fs::read(&file).ok(), space.module(&module).ok()));
-    let declared = crate::functions::handle(
+    let declared = state.port::<dyn crate::functions::api::Functions>().declare(
         state,
-        "functions.declare",
-        &json!({
+        json!({
             "module": module,
             "id": id,
             "description": description,
@@ -768,8 +767,7 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
             "tests": tests,
         }),
     )
-    .await
-    .unwrap_or_else(|| Err(AppError::new("Déclaration impossible.")))?;
+    .await?;
     let file = declared["file"].as_str().map(std::path::PathBuf::from).unwrap_or(file);
     crate::blocking::run(|| std::fs::write(&file, function_source(&run.code, &mapped, &date, writes, &params)))?;
     // Nouvelle version : les anciens tests de lecture doivent passer, sinon l’ancienne version revient.
@@ -837,7 +835,7 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
         }));
     }
     let title = format!("Fonction « {reference} » à valider");
-    crate::functions::journal(state, "agent", &reference, true, None, &title, Some(&json!({ "run": run.id })));
+    crate::skills::journal(state, "agent", &reference, true, None, &title, Some(&json!({ "run": run.id })));
     state.emit(
         "agent:notice",
         json!({ "title": title, "description": "Elle ne tournera qu’après votre accord, dans la page Activité." }),
@@ -933,7 +931,7 @@ fn accept_because(state: &AppState, space: &Space, reference: &str, reason: &str
         "UPDATE kept_functions SET accepted = ?1 WHERE space = ?2 AND reference = ?3",
         params![print, space.key(), reference],
     )?;
-    crate::functions::journal(
+    crate::skills::journal(
         state,
         "function",
         reference,
@@ -1089,13 +1087,7 @@ pub async fn handle(
                 if status_of(state, &space, &reference).is_none() {
                     return Err(AppError::new("Cette fonction n’est pas un script gardé."));
                 }
-                crate::functions::handle(
-                    state,
-                    "functions.remove",
-                    &json!({ "reference": reference }),
-                )
-                .await
-                .unwrap_or_else(|| Err(AppError::new("Suppression impossible.")))?;
+                state.port::<dyn crate::functions::api::Functions>().remove(state, &reference).await?;
                 crate::blocking::run(|| -> AppResult<usize> {
                     Ok(lock_db(state)?.execute(
                         "DELETE FROM kept_functions WHERE space = ?1 AND reference = ?2",

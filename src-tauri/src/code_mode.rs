@@ -204,7 +204,7 @@ impl Drop for Registered<'_> {
 
 /// Clé qui ouvre le code d’une exécution à son cadre : signée par le secret du lancement, inconnue des pages.
 pub fn frame_key(state: &AppState) -> String {
-    let mac = crate::webhooks::hmac_sha256(&state.frame_secret, b"cadre:code-agent");
+    let mac = crate::functions::api::hmac_sha256(&state.frame_secret, b"cadre:code-agent");
     crate::hex::encode(&mac[..16])
 }
 
@@ -246,7 +246,7 @@ async fn call_command(state: &Arc<AppState>, conversation: &str, argv: &[String]
     let input = state.port::<dyn crate::entry::api::AlfredCli>().parse_args(&tool, &argv[1..], stdin, cwd)?;
     let reference = function.reference.clone();
     let outcome = call_once(state, conversation, &reference, input).await;
-    crate::functions::journal(
+    crate::skills::journal(
         state,
         "agent",
         "alfred call",
@@ -597,7 +597,7 @@ fn api_with(state: &Arc<AppState>, conversation: &str, argv: &[String], full_max
     let hidden = state.port::<dyn crate::ai::api::Secrecy>().hidden_modules(state, conversation);
     let mut functions = callable(&snapshot.functions, scope.as_ref());
     functions.retain(|function| !hidden.contains(&function.module));
-    let shared = crate::states::agent_overview(&space);
+    let shared = state.port::<dyn crate::functions::api::Live>().overview(&space);
     let states: Vec<&Value> = shared["states"]
         .as_array()
         .into_iter()
@@ -973,7 +973,7 @@ async fn execute_inner(state: &Arc<AppState>, who: Who, code: &str, input: Value
         None => format!("Code Mode : {} appel(s) en {ms} ms", calls.len()),
         Some(error) => format!("Code Mode, échec : {}", error.message),
     };
-    crate::functions::journal(
+    crate::skills::journal(
         state,
         "agent",
         "alfred run",
@@ -1160,7 +1160,8 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
     }
     let reference = function.reference.clone();
     let remaining = run.deadline_at().saturating_duration_since(Instant::now());
-    tokio::time::timeout(remaining, crate::functions::call_in(state, &reference, input, "agent-code", run.examples))
+    let functions = state.port::<dyn crate::functions::api::Functions>();
+    tokio::time::timeout(remaining, functions.call(state, &reference, input, "agent-code", run.examples))
         .await
         .map_err(|_| too_long())?
 }
@@ -1221,7 +1222,7 @@ async fn call_alfred(state: &Arc<AppState>, args: &Value, words: Vec<String>) ->
         Ok(_) => format!("alfred {command}"),
         Err(error) => format!("alfred {command} → {}", error.message.chars().take(300).collect::<String>()),
     };
-    crate::functions::journal(state, "agent-code", &format!("alfred {command}"), outcome.is_ok(), Some(started.elapsed().as_millis() as u64), &summary, None);
+    crate::skills::journal(state, "agent-code", &format!("alfred {command}"), outcome.is_ok(), Some(started.elapsed().as_millis() as u64), &summary, None);
     outcome
 }
 
@@ -1273,7 +1274,7 @@ async fn call_skill(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     }
     // Le Journal dit quelles clés sont parties : leurs noms.
     let detail = (!wanted.is_empty()).then(|| json!({ "secrets": wanted }));
-    crate::functions::journal(state, "agent-code", &format!("skill:{program}"), ok, Some(started.elapsed().as_millis() as u64), &summary, detail.as_ref());
+    crate::skills::journal(state, "agent-code", &format!("skill:{program}"), ok, Some(started.elapsed().as_millis() as u64), &summary, detail.as_ref());
     outcome
 }
 
@@ -1445,7 +1446,7 @@ async fn read_state(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
             request[field] = value;
         }
     }
-    crate::states::handle(state, "frame.states.get", &request)
+    state.port::<dyn crate::functions::api::Live>().state(state, &request)
         .await
         .unwrap_or_else(|| Err(AppError::new("Lecture d’état indisponible.")))
 }

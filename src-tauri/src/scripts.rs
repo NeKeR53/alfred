@@ -14,6 +14,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+#[cfg(test)]
+use crate::functions::api::find_interpreter;
+use crate::functions::api::interpreter_in;
 use crate::error::{AppError, AppResult};
 use crate::process_tree;
 
@@ -88,55 +91,7 @@ pub fn stop_under(dir: &Path, wait: Duration) -> usize {
 
 /// Interpréteur d’un langage, cherché dans le PATH du shell de connexion (comme les CLI d’agent).
 pub fn interpreter(runtime: Runtime) -> Option<Interpreter> {
-    #[allow(unused_mut)]
-    let mut extra = Vec::new();
-    #[cfg(windows)]
-    for variable in ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"] {
-        if let Ok(base) = std::env::var(variable) {
-            extra.push(PathBuf::from(&base).join("Git").join("bin"));
-            extra.push(PathBuf::from(&base).join("Programs").join("Git").join("bin"));
-        }
-    }
-    find_interpreter(runtime, crate::agents::search_path(), cfg!(windows), &extra)
-}
-
-/// Un dossier que l’on n’utilise pas : le `bash.exe` de System32 lance WSL, et `WindowsApps` ne contient que des
-/// alias qui ouvrent le Microsoft Store.
-fn excluded(dir: &str, windows: bool) -> bool {
-    let lower = dir.to_ascii_lowercase().replace('/', "\\");
-    windows && (lower.ends_with("\\windows\\system32") || lower.contains("\\windowsapps"))
-}
-
-fn find_interpreter(runtime: Runtime, path: &str, windows: bool, extra: &[PathBuf]) -> Option<Interpreter> {
-    let separator = if windows { ';' } else { ':' };
-    let lookup = |name: &str, skip_system: bool| -> Option<PathBuf> {
-        let file = if windows { format!("{name}.exe") } else { name.to_string() };
-        path.split(separator)
-            .filter(|dir| !dir.is_empty())
-            .filter(|dir| !(skip_system && excluded(dir, windows)))
-            .map(PathBuf::from)
-            .chain(extra.iter().cloned())
-            .map(|dir| dir.join(&file))
-            .find(|candidate| candidate.is_file())
-    };
-    let found = |program: PathBuf, args: &[&str]| Interpreter {
-        program,
-        args: args.iter().map(|arg| arg.to_string()).collect(),
-    };
-    match runtime {
-        Runtime::Ts => None,
-        Runtime::Bash => lookup("bash", true).map(|program| found(program, &[])),
-        Runtime::Pwsh => {
-            let args = ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"];
-            lookup("pwsh", false)
-                .or_else(|| if windows { lookup("powershell", false) } else { None })
-                .map(|program| found(program, &args))
-        }
-        Runtime::Python => lookup("python3", true)
-            .or_else(|| lookup("python", true))
-            .map(|program| found(program, &[]))
-            .or_else(|| if windows { lookup("py", false).map(|program| found(program, &["-3"])) } else { None }),
-    }
+    interpreter_in(runtime, crate::agents::search_path())
 }
 
 /// Problème à signaler dans `check` pour une fonction en script, ou rien.

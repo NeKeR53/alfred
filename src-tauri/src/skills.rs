@@ -799,6 +799,11 @@ fn matches_rules(command: &str, allowed: &[String]) -> bool {
     })
 }
 
+/// Une ligne au journal de l’espace.
+pub(crate) fn journal(state: &AppState, kind: &str, subject: &str, ok: bool, duration_ms: Option<u64>, summary: &str, detail: Option<&Value>) {
+    state.port::<dyn crate::functions::api::Functions>().record(state, crate::functions::api::Line { kind, subject, ok, duration_ms, summary, detail });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

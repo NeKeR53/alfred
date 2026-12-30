@@ -4,7 +4,7 @@
 //! d’autres contrats. Un appelant passe par `state.port::<dyn functions::api::…>()` (`docs/domaines.md`).
 #![allow(dead_code)]
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,8 +15,9 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
+use crate::accounts::api::AccountDecl;
 use crate::error::{AppError, AppResult};
-use crate::space::types::Space;
+use crate::space::types::{ClientNeed, Space};
 use crate::state::AppState;
 
 // --- Fonctions, passages et appels entrants ----------------------------------------------------------------------
@@ -208,6 +209,144 @@ pub trait Programs: Send + Sync {
     fn module_harness(&self, state: &AppState, module: &str) -> Option<ModuleHarness>;
     /// Ce que `check` dit de `agent` dans `module.json`.
     fn agent_problems(&self, agent: &ModuleAgent) -> Vec<String>;
+}
+
+/// Interpréteur d’un langage, cherché dans `path` puis, sous Windows, dans les dossiers de Git.
+pub fn interpreter_in(runtime: Runtime, path: &str) -> Option<Interpreter> {
+    #[allow(unused_mut)]
+    let mut extra = Vec::new();
+    #[cfg(windows)]
+    for variable in ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"] {
+        if let Ok(base) = std::env::var(variable) {
+            extra.push(PathBuf::from(&base).join("Git").join("bin"));
+            extra.push(PathBuf::from(&base).join("Programs").join("Git").join("bin"));
+        }
+    }
+    find_interpreter(runtime, path, cfg!(windows), &extra)
+}
+
+/// Un dossier que l’on n’utilise pas : le `bash.exe` de System32 lance WSL, et `WindowsApps` ne contient que des
+/// alias qui ouvrent le Microsoft Store.
+fn excluded(dir: &str, windows: bool) -> bool {
+    let lower = dir.to_ascii_lowercase().replace('/', "\\");
+    windows && (lower.ends_with("\\windows\\system32") || lower.contains("\\windowsapps"))
+}
+
+pub fn find_interpreter(runtime: Runtime, path: &str, windows: bool, extra: &[PathBuf]) -> Option<Interpreter> {
+    let separator = if windows { ';' } else { ':' };
+    let lookup = |name: &str, skip_system: bool| -> Option<PathBuf> {
+        let file = if windows { format!("{name}.exe") } else { name.to_string() };
+        path.split(separator)
+            .filter(|dir| !dir.is_empty())
+            .filter(|dir| !(skip_system && excluded(dir, windows)))
+            .map(PathBuf::from)
+            .chain(extra.iter().cloned())
+            .map(|dir| dir.join(&file))
+            .find(|candidate| candidate.is_file())
+    };
+    let found = |program: PathBuf, args: &[&str]| Interpreter {
+        program,
+        args: args.iter().map(|arg| arg.to_string()).collect(),
+    };
+    match runtime {
+        Runtime::Ts => None,
+        Runtime::Bash => lookup("bash", true).map(|program| found(program, &[])),
+        Runtime::Pwsh => {
+            let args = ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"];
+            lookup("pwsh", false)
+                .or_else(|| if windows { lookup("powershell", false) } else { None })
+                .map(|program| found(program, &args))
+        }
+        Runtime::Python => lookup("python3", true)
+            .or_else(|| lookup("python", true))
+            .map(|program| found(program, &[]))
+            .or_else(|| if windows { lookup("py", false).map(|program| found(program, &["-3"])) } else { None }),
+    }
+}
+
+// --- Outil en ligne de commande d’un module ----------------------------------------------------------------------
+
+/// Un outil en ligne de commande déclaré par un module.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CliDecl {
+    /// Nom du programme, cherché dans le PATH (`gws`). Par défaut, le nom de l’outil.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub command: String,
+    /// Version attendue : `>=0.4`, `^1.2`, `1.2.3` (au moins celle-ci).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Commande d’installation par système : `mac`, `windows`, `linux`. Alfred la montre, ne la lance jamais ; sous
+    /// Windows, l’onboarding propose à la place `scoop install` (voir `scoop_package`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub install: BTreeMap<String, String>,
+    /// Premiers arguments permis (`["gmail", "drive"]`). Vide : tous.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub allow: Vec<String>,
+    /// Comment l’outil reçoit un compte du module, quand l’appel en nomme un.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<AccountDecl>,
+}
+
+impl CliDecl {
+    pub fn program(&self, name: &str) -> String {
+        if self.command.trim().is_empty() { name.to_string() } else { self.command.trim().to_string() }
+    }
+}
+
+/// Problèmes de forme d’une déclaration (`check`, `structure`).
+pub fn declaration_problems(owner: &str, name: &str, decl: &CliDecl, needs: &[ClientNeed]) -> Vec<String> {
+    let mut problems = Vec::new();
+    if !crate::space::types::valid_id(name) {
+        problems.push(format!("{owner} : `cli` « {name} » n’est pas un nom valide (lettres minuscules, chiffres, tirets)."));
+    }
+    let program = decl.program(name);
+    if program.contains(['/', '\\', ' ']) || program.starts_with('-') || program.starts_with('.') {
+        problems.push(format!(
+            "{owner} : `cli.{name}.command` doit être un nom de programme (« {program} ») ; le chemin, Alfred le trouve, ou l’utilisateur le choisit."
+        ));
+    }
+    if let Some(version) = &decl.version {
+        if requirement(version).is_none() {
+            problems.push(format!("{owner} : `cli.{name}.version` « {version} » illisible (attendu : `>=0.4`, `^1.2`, `1.2.3`)."));
+        }
+    }
+    for first in &decl.allow {
+        if first.is_empty() || first.starts_with('-') || first.chars().any(|c| c.is_whitespace() || "*\"'`$;&|<>()".contains(c)) {
+            problems.push(format!("{owner} : `cli.{name}.allow` : « {first} » n’est pas un nom de sous-commande."));
+        }
+    }
+    for key in decl.install.keys() {
+        if !["mac", "windows", "linux"].contains(&key.as_str()) {
+            problems.push(format!("{owner} : `cli.{name}.install` : système inconnu « {key} » (mac, windows, linux)."));
+        }
+    }
+    if let Some(account) = &decl.account {
+        problems.extend(crate::accounts::api::problems(owner, name, account, needs));
+    }
+    problems
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Op {
+    AtLeast,
+    Above,
+    AtMost,
+    Below,
+    Exact,
+    Caret,
+    Tilde,
+}
+
+pub fn requirement(text: &str) -> Option<(Op, Vec<u64>)> {
+    let text = text.trim();
+    let (op, rest) = [(">=", Op::AtLeast), ("<=", Op::AtMost), (">", Op::Above), ("<", Op::Below), ("=", Op::Exact), ("^", Op::Caret), ("~", Op::Tilde)]
+        .into_iter()
+        .find_map(|(prefix, op)| text.strip_prefix(prefix).map(|rest| (op, rest)))
+        .unwrap_or((Op::AtLeast, text));
+    let rest = rest.trim().trim_start_matches('v');
+    let parts: Vec<u64> = rest.split('.').map(|part| part.parse().ok()).collect::<Option<_>>()?;
+    (!parts.is_empty()).then_some((op, parts))
 }
 
 // --- États, partage et canaux ------------------------------------------------------------------------------------

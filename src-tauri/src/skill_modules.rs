@@ -43,7 +43,7 @@ struct SkillManifest {
     functions: Vec<SkillFunction>,
     python: PythonDecl,
     needs: Vec<SkillNeed>,
-    cli: BTreeMap<String, crate::module_cli::CliDecl>,
+    cli: BTreeMap<String, crate::functions::api::CliDecl>,
     #[serde(flatten)]
     unknown: serde_json::Map<String, Value>,
 }
@@ -339,7 +339,7 @@ fn merge_skill(root: &Path, manifest: &mut ModuleManifest) {
     // Après les besoins : `cli.<outil>.account` en nomme un.
     for (tool, decl) in declared.cli {
         if !manifest.cli.contains_key(&tool) {
-            link.problems.extend(crate::module_cli::declaration_problems(&format!("Skill « {name} »"), &tool, &decl, &manifest.clients));
+            link.problems.extend(crate::functions::api::declaration_problems(&format!("Skill « {name} »"), &tool, &decl, &manifest.clients));
             link.cli.push(tool.clone());
             manifest.cli.insert(tool, decl);
         }

@@ -32,6 +32,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+use crate::functions::api::Programs;
 use crate::marketplace::api::{Policy, UpdatePolicies};
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::space::types::{valid_id, Space};
@@ -150,11 +151,11 @@ fn desk_dirs(windows: bool, env: impl Fn(&str) -> Option<String>) -> Vec<PathBuf
 
 /// Choix de l’APM : le chemin réglé s’il existe, puis celui du poste (PATH, puis dossiers habituels), puis celui
 /// qu’Alfred a installé pour lui seul.
-fn locate(configured: Option<PathBuf>, path: &str, windows: bool, extra: &[PathBuf], own: &Path) -> Option<(PathBuf, Origin)> {
+fn locate(programs: &dyn Programs, configured: Option<PathBuf>, path: &str, windows: bool, extra: &[PathBuf], own: &Path) -> Option<(PathBuf, Origin)> {
     if let Some(configured) = configured.filter(|file| file.is_file()) {
         return Some((configured, Origin::Configured));
     }
-    if let Some(found) = crate::python::env::find_program("apm", path, windows, extra) {
+    if let Some(found) = programs.find("apm", path, windows, extra) {
         return Some((found, Origin::Desk));
     }
     own.is_file().then(|| (own.to_path_buf(), Origin::Alfred))
@@ -173,7 +174,7 @@ fn own_program(state: &AppState) -> PathBuf {
 fn located(state: &AppState) -> Option<(PathBuf, Origin)> {
     let windows = cfg!(windows);
     let extra = desk_dirs(windows, |name| std::env::var(name).ok());
-    locate(configured_path(state), crate::agents::search_path(), windows, &extra, &own_program(state))
+    locate(&*state.port::<dyn Programs>(), configured_path(state), crate::agents::search_path(), windows, &extra, &own_program(state))
 }
 
 /// Programme `apm` et ses premiers arguments. Les tests le remplacent par un faux (`testing::fake`).
@@ -472,7 +473,7 @@ fn status(state: &AppState, space: &Space) -> Value {
         "configured": configured_path(state).map(|path| path.to_string_lossy().into_owned()),
         "minimum": APM_MINIMUM,
         "tooOld": too_old,
-        "uv": crate::python::env::uv().is_some(),
+        "uv": state.port::<dyn Programs>().uv().is_some(),
         "tokens": tokens,
         "updates": read_updates(space),
     })
@@ -484,7 +485,7 @@ fn setup(state: &AppState) -> AppResult<Value> {
     if testing::fake_for(&state.data_dir).is_some() {
         return Ok(json!({ "installed": true }));
     }
-    let uv = crate::python::env::uv().ok_or_else(|| {
+    let uv = state.port::<dyn Programs>().uv().ok_or_else(|| {
         AppError::new("APM s’installe avec uv, introuvable sur cet ordinateur. Installer uv (`brew install uv` sur Mac, ou https://docs.astral.sh/uv/getting-started/installation/), puis réessayer.")
     })?;
     let root = tool_root(state);
@@ -503,7 +504,7 @@ fn setup(state: &AppState) -> AppResult<Value> {
         return Err(AppError::new(format!("Installation d’APM impossible : {}", tail.join("\n"))));
     }
     forget_version(state);
-    crate::functions::journal(state, "skills", "apm", true, None, &format!("APM {APM_VERSION} installé"), None);
+    crate::skills::journal(state, "skills", "apm", true, None, &format!("APM {APM_VERSION} installé"), None);
     Ok(json!({ "installed": program(state).is_some() }))
 }
 
@@ -895,7 +896,7 @@ fn install(state: &AppState, space: &Space, source: &str, skills: &[String]) -> 
     let result = run(state, &dir, &args)?;
     if !result.ok {
         let error = failure(&format!("Installation de « {source} » impossible"), &result);
-        crate::functions::journal(state, "skills", &format!("apm/{source}"), false, None, &error.message, None);
+        crate::skills::journal(state, "skills", &format!("apm/{source}"), false, None, &error.message, None);
         return Err(error);
     }
     let new_packages: Vec<String> = packages(&dir)?
@@ -916,7 +917,7 @@ fn install(state: &AppState, space: &Space, source: &str, skills: &[String]) -> 
     } else {
         format!("« {source} » installé : {}", added.join(", "))
     };
-    crate::functions::journal(state, "skills", &format!("apm/{source}"), true, None, &summary, Some(&json!({ "skills": added })));
+    crate::skills::journal(state, "skills", &format!("apm/{source}"), true, None, &summary, Some(&json!({ "skills": added })));
     Ok(json!({ "skills": added, "hidden": hidden, "scan": "ok", "output": result.output }))
 }
 
@@ -948,7 +949,7 @@ pub fn remove(state: &AppState, space: &Space, name: &str) -> AppResult<()> {
     if !result.ok {
         return Err(failure(&format!("Retrait de « {name} » impossible"), &result));
     }
-    crate::functions::journal(state, "skills", &format!("apm/{}", package.key), true, None, &format!("Skill « {name} » retiré"), None);
+    crate::skills::journal(state, "skills", &format!("apm/{}", package.key), true, None, &format!("Skill « {name} » retiré"), None);
     Ok(())
 }
 
@@ -1059,7 +1060,7 @@ fn add_marketplace(state: &AppState, space: &Space, source: &str) -> AppResult<V
     if !result.ok {
         return Err(failure(&format!("Marketplace « {source} » impossible à ajouter"), &result));
     }
-    crate::functions::journal(state, "skills", &format!("apm/marketplace/{source}"), true, None, "Marketplace de skills ajouté", None);
+    crate::skills::journal(state, "skills", &format!("apm/marketplace/{source}"), true, None, "Marketplace de skills ajouté", None);
     marketplaces(state, space, false)
 }
 
@@ -1091,7 +1092,7 @@ async fn set_token(state: &Arc<AppState>, host: &str, token: &str) -> AppResult<
     }
     test_token(host, token).await.map_err(|error| AppError::new(format!("Jeton {label} refusé : {}", error.message)))?;
     state.port::<dyn crate::accounts::api::Secrets>().write_async(&secret_id(host), json!({ "token": token })).await?;
-    crate::functions::journal(state, "skills", "apm/jeton", true, None, &format!("Jeton {label} pour APM enregistré"), None);
+    crate::skills::journal(state, "skills", "apm/jeton", true, None, &format!("Jeton {label} pour APM enregistré"), None);
     Ok(json!({ "saved": true }))
 }
 
@@ -1483,7 +1484,7 @@ fn rollback(state: &AppState, space: &Space) -> AppResult<()> {
             policies.hold_after_rollback(space, "skills", skill, policy)?;
         }
     }
-    crate::functions::journal(state, "skills", "apm", true, None, "Skills APM revenus à la version d’avant", None);
+    crate::skills::journal(state, "skills", "apm", true, None, "Skills APM revenus à la version d’avant", None);
     Ok(())
 }
 
@@ -1533,7 +1534,7 @@ pub fn check(state: &AppState, space: &Space) -> AppResult<Value> {
         } else {
             match apply(state, space, &update.package, None) {
                 Ok(()) => {
-                    crate::functions::journal(
+                    crate::skills::journal(
                         state,
                         "skills",
                         &format!("apm/{}", update.package),
@@ -1550,7 +1551,7 @@ pub fn check(state: &AppState, space: &Space) -> AppResult<Value> {
                     applied.push(update);
                 }
                 Err(error) => {
-                    crate::functions::journal(state, "skills", &format!("apm/{}", update.package), false, None, &error.message, None);
+                    crate::skills::journal(state, "skills", &format!("apm/{}", update.package), false, None, &error.message, None);
                 }
             }
         }
@@ -1577,7 +1578,7 @@ fn accept(state: &AppState, space: &Space, key: &str, major: bool) -> AppResult<
         installed.or_else(|| update["fromVersion"].as_str().map(str::to_string)).unwrap_or_else(|| update["from"].as_str().unwrap_or("").to_string()),
         update["toVersion"].as_str().or(update["to"].as_str()).unwrap_or("").to_string(),
     );
-    crate::functions::journal(
+    crate::skills::journal(
         state,
         "skills",
         &format!("apm/{key}"),
@@ -2071,6 +2072,8 @@ mod tests {
     /// rien, aucun APM (la fenêtre guide l’utilisateur).
     #[test]
     fn the_apm_of_the_desk_comes_first() {
+        let app = tempfile::tempdir().unwrap();
+        let programs = AppState::new(app.path()).unwrap().port::<dyn Programs>();
         let dir = tempfile::tempdir().unwrap();
         let windows = cfg!(windows);
         let name = if windows { "apm.exe" } else { "apm" };
@@ -2086,13 +2089,13 @@ mod tests {
         let separator = if windows { ";" } else { ":" };
         let path_var = format!("{}{separator}{}", dir.path().join("vide").display(), on_path.display());
 
-        assert_eq!(locate(None, &path_var, windows, std::slice::from_ref(&usual), &own), Some((on_path.join(name), Origin::Desk)));
-        assert_eq!(locate(None, "", windows, std::slice::from_ref(&usual), &own), Some((usual.join(name), Origin::Desk)));
-        assert_eq!(locate(None, "", windows, &[], &own), Some((own.clone(), Origin::Alfred)));
+        assert_eq!(locate(&*programs, None, &path_var, windows, std::slice::from_ref(&usual), &own), Some((on_path.join(name), Origin::Desk)));
+        assert_eq!(locate(&*programs, None, "", windows, std::slice::from_ref(&usual), &own), Some((usual.join(name), Origin::Desk)));
+        assert_eq!(locate(&*programs, None, "", windows, &[], &own), Some((own.clone(), Origin::Alfred)));
         let chosen = make("ailleurs").join(name);
-        assert_eq!(locate(Some(chosen.clone()), &path_var, windows, &[usual], &own), Some((chosen, Origin::Configured)));
+        assert_eq!(locate(&*programs, Some(chosen.clone()), &path_var, windows, &[usual], &own), Some((chosen, Origin::Configured)));
         // Un chemin réglé qui n’existe plus est ignoré ; sans rien, pas d’APM.
-        assert_eq!(locate(Some(dir.path().join("parti")), "", windows, &[], &dir.path().join("rien")), None);
+        assert_eq!(locate(&*programs, Some(dir.path().join("parti")), "", windows, &[], &dir.path().join("rien")), None);
         let windows_dirs = desk_dirs(true, |name| match name {
             "USERPROFILE" => Some("C:/Users/lea".into()),
             "LOCALAPPDATA" => Some("C:/Users/lea/AppData/Local".into()),

@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
 use crate::error::{AppError, AppResult};
-use crate::scripts::Runtime;
+use crate::functions::api::{interpreter_in, Runtime};
 
 /// Profondeur parcourue sous le dossier d’un skill, et dossiers lus au plus.
 const DEPTH: usize = 4;
@@ -133,7 +133,7 @@ pub fn host(word: &str) -> AppResult<(PathBuf, Vec<String>)> {
     if let Some(found) = crate::agents::resolve_program(word).filter(|path| !shop(path)) {
         return Ok((found, Vec::new()));
     }
-    if let Some(found) = crate::scripts::interpreter(Runtime::Python) {
+    if let Some(found) = interpreter_in(Runtime::Python, crate::agents::search_path()) {
         return Ok((found.program, found.args));
     }
     // Python du Microsoft Store : un alias que Windows lance, mais que `is_file` ne voit pas.
