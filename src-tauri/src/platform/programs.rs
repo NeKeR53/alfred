@@ -1,7 +1,9 @@
 //! Trouver un programme du poste : le PATH du shell de connexion, et ce qu’il contient.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
+#[cfg(unix)]
+use std::process::Stdio;
 use std::sync::OnceLock;
 
 use crate::kernel::error::{AppError, AppResult};

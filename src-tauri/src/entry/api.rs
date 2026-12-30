@@ -59,6 +59,9 @@ pub trait AlfredCli: Send + Sync {
     fn parse_args(&self, tool: &Value, argv: &[String], stdin: Option<&str>, cwd: Option<&Path>) -> AppResult<Value>;
     /// Une entrée donnée en JSON : texte, `-` ou `@fichier`.
     fn json_input(&self, raw: &str, stdin: Option<&str>, cwd: Option<&Path>) -> AppResult<Value>;
+    /// Pose le script `alfred` et rend son dossier : le bac à sable de Windows doit le connaître.
+    #[cfg(windows)]
+    fn install(&self, state: &AppState) -> AppResult<PathBuf>;
     /// Environnement d’un harnais : la CLI dans le PATH, l’adresse du pont et le jeton.
     fn harness_env(&self, state: &AppState, port: u16, token: &str) -> Vec<(&'static str, String)>;
 }

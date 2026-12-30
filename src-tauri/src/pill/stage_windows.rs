@@ -265,7 +265,7 @@ pub fn away() -> bool {
 }
 
 /// `fresh` : la pastille s’ouvre, la place libre se relit ; sinon la dernière connue suffit.
-pub fn read(app: &AppHandle, fresh: bool) -> Option<Bar> {
+pub fn read(_app: &AppHandle, fresh: bool) -> Option<Bar> {
     // Chez lui dans la barre (AP-126), il y reste : sur l’écran principal, où que soit la souris.
     let spot = crate::pill::home_life::spot();
     let at_home = spot.and_then(|_| main_bar());

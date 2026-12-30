@@ -2619,6 +2619,7 @@ pub fn migrate_space(state: &AppState, space: &Space) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::process::{Command, Stdio};
     use crate::space::{ClientNeed, FunctionDecl, PlaceTarget};
 

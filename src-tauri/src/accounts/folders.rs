@@ -596,8 +596,7 @@ pub fn open_in_editor(state: &AppState, path: &Path) -> AppResult<String> {
 
 /// Ouvre un terminal du poste dans `dir` : Terminal sur Mac ; Windows Terminal, à défaut Git Bash, à défaut l’invite
 /// de commandes sous Windows ; l’émulateur par défaut sous Linux.
-#[cfg_attr(target_os = "macos", allow(unused_variables))]
-pub fn open_terminal(state: &AppState, dir: &Path) -> AppResult<()> {
+pub fn open_terminal(dir: &Path) -> AppResult<()> {
     if !dir.is_dir() {
         return Err(AppError::new(format!("« {} » n’est pas un dossier.", dir.display())));
     }
@@ -738,7 +737,7 @@ async fn frame(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<
                 "editor" => Ok(json!({ "opened": open_in_editor(state, &target)? })),
                 "terminal" => {
                     let dir = if target.is_dir() { target } else { target.parent().map(Path::to_path_buf).unwrap_or(target) };
-                    open_terminal(state, &dir)?;
+                    open_terminal(&dir)?;
                     Ok(json!({ "opened": "terminal" }))
                 }
                 "explorer" => {

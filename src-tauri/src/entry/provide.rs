@@ -47,6 +47,11 @@ impl AlfredCli for Cli {
         agent_cli::json_input(raw, stdin, cwd)
     }
 
+    #[cfg(windows)]
+    fn install(&self, state: &AppState) -> AppResult<PathBuf> {
+        agent_cli::install(state)
+    }
+
     fn harness_env(&self, state: &AppState, port: u16, token: &str) -> Vec<(&'static str, String)> {
         agent_cli::harness_env(state, port, token)
     }
