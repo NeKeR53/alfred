@@ -97,6 +97,7 @@ pub(super) fn done_status<'a>(key: &str, automation: &'a Automation) -> Option<&
 
 /// Fonctions que peut viser une automatisation, par module, avec les comptes des clients qu’elles utilisent.
 pub(super) async fn catalog(state: &Arc<AppState>, space: &Space) -> Vec<Value> {
+    let services = state.port::<dyn crate::accounts::api::Services>();
     let mut items = Vec::new();
     for module in space.module_ids() {
         let Ok(manifest) = space.module(&module) else { continue };
@@ -116,10 +117,7 @@ pub(super) async fn catalog(state: &Arc<AppState>, space: &Space) -> Vec<Value> 
                     accounts: Default::default(),
                     examples: false,
                 };
-                let args = json!({ "subject": subject, "client": need });
-                let Some(Ok(Value::Array(found))) =
-                    Box::pin(crate::clients::handle(state, "frame.clients.instances", &args)).await
-                else {
+                let Ok(Value::Array(found)) = services.accounts_for(state, &subject, &need) else {
                     continue;
                 };
                 for instance in found {
@@ -503,9 +501,9 @@ pub(super) fn stopped_notice(state: &Arc<AppState>) -> AppResult<Value> {
             crate::i18n::fr(format!("Elles lançaient un agent directement : {listed}. Rien n’est effacé. Alfred peut les convertir en scripts.")),
         )
     };
-    crate::pill::tell::tell(
+    state.port::<dyn crate::pill::api::Attention>().tell(
         state,
-        crate::pill::tell::Told {
+        crate::pill::api::News {
             agent: crate::agent_roster::ALFRED,
             title: &crate::i18n::translate(&title),
             body: Some(&crate::i18n::translate(&body)),
@@ -529,7 +527,7 @@ pub(super) async fn new_script(state: &Arc<AppState>, args: &Value) -> AppResult
         return Err(AppError::new("Un script s’écrit en Python ou en TypeScript."));
     }
     if space.module(SCRIPTS_MODULE).is_err() {
-        space.write_module(&crate::space::ModuleManifest {
+        space.write_module(&crate::space::api::ModuleManifest {
             id: SCRIPTS_MODULE.into(),
             name: "Automatisations".into(),
             ..Default::default()
@@ -658,7 +656,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                         db.execute("DELETE FROM automations WHERE space = ?1 AND id = ?2", params![key, id])?;
                         timed::forget(&db, &key, &id)
                     })?;
-                    crate::pill::closing::automation_gone(&state, &id);
+                    state.port::<dyn crate::pill::api::Attention>().withdraw(&state, crate::pill::api::Gone::Automation(&id));
                     state.listening.changed();
                     state.emit("automations:changed", Value::Null);
                     Ok(Value::Null)

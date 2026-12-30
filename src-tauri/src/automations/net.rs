@@ -49,7 +49,7 @@ pub(super) fn function_limit(space: &Space, reference: &str) -> Duration {
     });
     match runtime {
         // Le premier appel peut installer ses paquets (quinze minutes au plus).
-        Some(crate::space::Runtime::Python) => Duration::from_secs(15 * 60) + crate::scripts::TIMEOUT,
+        Some(crate::space::api::Runtime::Python) => Duration::from_secs(15 * 60) + crate::scripts::TIMEOUT,
         // Une fonction TypeScript : la page a trois minutes pour répondre.
         _ => Duration::from_secs(180),
     }
@@ -114,7 +114,7 @@ struct Told {
 impl Told {
     fn tell(&self, state: &Arc<AppState>) {
         let title = crate::i18n::translate(&self.title);
-        crate::pill::tell::tell(state, crate::pill::tell::Told { agent: &self.owner, title: &title, failed: true, ..Default::default() });
+        state.port::<dyn crate::pill::api::Attention>().tell(state, crate::pill::api::News { agent: &self.owner, title: &title, failed: true, ..Default::default() });
     }
 }
 
@@ -170,6 +170,7 @@ pub(super) fn reap(state: &Arc<AppState>, now: Duration) -> Vec<std::thread::Joi
 
 /// Comme [`reap`], pour les passages dont la clé est retenue (les essais partagent la table des passages).
 pub(super) fn reap_where(state: &Arc<AppState>, now: Duration, mine: impl Fn(&str) -> bool) -> Vec<std::thread::JoinHandle<()>> {
+    let activity = state.port::<dyn crate::pill::api::Activity>();
     let dead: Vec<(String, Arc<Passage>, Duration)> = {
         let Ok(mut running) = running().lock() else { return Vec::new() };
         let late: Vec<String> = running.iter().filter(|(key, passage)| mine(key) && passage.due() <= now).map(|(key, _)| key.clone()).collect();
@@ -181,7 +182,7 @@ pub(super) fn reap_where(state: &Arc<AppState>, now: Duration, mine: impl Fn(&st
                 passage.halt.store(true, Ordering::SeqCst);
                 passage.cut.notify_one();
                 // Avant de rendre la place : le passage suivant fait sa propre nouvelle.
-                crate::pill::tell::passage_ended(key.split('\u{0}').next_back().unwrap_or_default());
+                activity.passage_ended(key.split('\u{0}').next_back().unwrap_or_default());
                 running.remove(&key);
                 let silent = now.saturating_sub(passage.beat());
                 Some((key, passage, silent))
@@ -245,9 +246,9 @@ fn bury(state: &Arc<AppState>, key: &str, passage: &Arc<Passage>, silent: Durati
     if let Some(conversation) = &conversation {
         state.emit(STOP_EVENT, json!({ "automation": id, "conversation": conversation }));
         crate::agents::delegation::passage_ended(state, conversation);
-        crate::pill::activities::turn_ended(state, conversation);
+        state.port::<dyn crate::pill::api::Activity>().turn_ended(state, conversation);
     }
-    crate::pill::closing::automation_gone(state, id);
+    state.port::<dyn crate::pill::api::Attention>().withdraw(state, crate::pill::api::Gone::Automation(id));
     if let Some(told) = told {
         told.tell(state);
     }

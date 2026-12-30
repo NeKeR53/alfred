@@ -369,7 +369,7 @@ impl Action {
         let empty = |reference: &str| {
             let file = source_file(space, reference);
             let Some((file, code)) = file.and_then(|file| std::fs::read_to_string(&file).ok().map(|code| (file, code))) else { return false };
-            use crate::space::Runtime::{Bash, Pwsh, Python, Ts};
+            use crate::space::api::Runtime::{Bash, Pwsh, Python, Ts};
             [Ts, Bash, Pwsh, Python]
                 .into_iter()
                 .find(|runtime| file.extension().is_some_and(|extension| extension == runtime.extension()))

@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::{check_agent, Action, AgentPage, Automation, PageDocument, Trigger, MAX_AGENT_MINUTES};
 use crate::error::{AppError, AppResult};
-use crate::space::valid_id;
+use crate::space::types::valid_id;
 
 /// Taille maximale de `context`, en caractères de son JSON compact.
 pub const MAX_CONTEXT: usize = 100_000;

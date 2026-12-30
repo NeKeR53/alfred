@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 
 use super::{existing, load_all, lock_db, Automation, Origin, Slot, Trigger};
 use crate::error::{AppError, AppResult};
-use crate::space::Space;
+use crate::space::types::Space;
 use crate::state::AppState;
 
 /// Une source est relue à cet intervalle.
@@ -378,7 +378,7 @@ fn once(state: &Arc<AppState>, key: &str, all: &[Automation], now: DateTime<Utc>
         let slot = if late {
             None
         } else {
-            match Slot::take(key, &automation.id) {
+            match Slot::take(&state, key, &automation.id) {
                 Some(slot) => Some(slot),
                 None => continue,
             }
@@ -529,7 +529,8 @@ fn read(state: &Arc<AppState>, space: &Space, source: &str, window: (DateTime<Ut
             }
             break (events, modules);
         };
-        let secret = crate::blocking::run(|| modules.into_iter().find(|module| crate::ai_secret::module_secret(&state, module)));
+        let secrecy = state.port::<dyn crate::ai::api::Secrecy>();
+        let secret = crate::blocking::run(|| modules.into_iter().find(|module| secrecy.module_secret(&state, module)));
         let failed = events.is_err();
         let changed = crate::blocking::run(|| {
             let db = lock_db(&state)?;
@@ -775,7 +776,7 @@ fn drain(state: &Arc<AppState>, key: &str, id: &str) {
             }
             continue;
         }
-        let Some(slot) = Slot::take(key, id) else { return };
+        let Some(slot) = Slot::take(&state, key, id) else { return };
         // « Parti » s’écrit avant de lancer.
         let claimed = lock_db(state).and_then(|db| {
             Ok(db.execute(

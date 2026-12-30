@@ -29,8 +29,8 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::permissions::Subject;
-use crate::space::{valid_id, Space};
+use crate::accounts::api::Subject;
+use crate::space::types::{valid_id, Space};
 use crate::state::AppState;
 
 mod supervision;

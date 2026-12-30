@@ -163,15 +163,16 @@ pub(super) async fn stop_passage(state: &Arc<AppState>, space: &str, id: &str, a
         wait(STOP_GRACE).await;
     }
     // Ce que ce passage demandait n’a plus d’objet (AP-158).
-    crate::pill::closing::automation_gone(state, id);
+    state.port::<dyn crate::pill::api::Attention>().withdraw(state, crate::pill::api::Gone::Automation(id));
     true
 }
 
 /// Place d’une automatisation en cours : une même automatisation ne tourne jamais deux fois à la fois.
-pub(super) struct Slot(pub(super) String, pub(super) Arc<Passage>);
+pub(super) struct Slot(pub(super) String, pub(super) Arc<Passage>, Arc<dyn crate::pill::api::Activity>);
 
 impl Slot {
-    pub(super) fn take(space: &str, id: &str) -> Option<Self> {
+    pub(super) fn take(state: &AppState, space: &str, id: &str) -> Option<Self> {
+        let activity = state.port::<dyn crate::pill::api::Activity>();
         let key = passage_key(space, id);
         let mut running = running().lock().ok()?;
         if running.contains_key(&key) {
@@ -180,7 +181,7 @@ impl Slot {
         let passage = Arc::new(Passage::default());
         running.insert(key.clone(), passage.clone());
         net::taken(&key);
-        Some(Self(key, passage))
+        Some(Self(key, passage, activity))
     }
 }
 
@@ -191,7 +192,7 @@ impl Drop for Slot {
             return;
         }
         // Avant de rendre la place : le passage suivant fait sa propre nouvelle. Sans attendre la pastille (AP-185).
-        crate::pill::tell::passage_ended(self.0.split('\u{0}').next_back().unwrap_or_default());
+        self.2.passage_ended(self.0.split('\u{0}').next_back().unwrap_or_default());
         if let Ok(mut running) = running().lock() {
             if running.get(&self.0).is_some_and(|held| Arc::ptr_eq(held, &self.1)) {
                 running.remove(&self.0);
@@ -330,7 +331,8 @@ pub(super) async fn run_steps(
             let input = input_for(&trace.context, &step.input, step.instance.as_ref());
             let (result, modules) = call_step(state, space, automation, &step.function, input).await;
             if trace.secret.is_none() {
-                trace.secret = crate::blocking::run(|| modules.into_iter().find(|module| crate::ai_secret::module_secret(state, module)));
+                let secrecy = state.port::<dyn crate::ai::api::Secrecy>();
+                trace.secret = crate::blocking::run(|| modules.into_iter().find(|module| secrecy.module_secret(state, module)));
             }
             result.and_then(|output| match unreadable(automation, index, &output) {
                 Some(problem) => Err(AppError::new(problem)),
@@ -448,7 +450,7 @@ pub(super) async fn ask_user(state: &Arc<AppState>, automation: &Automation, ask
     let question = read(&ask.question);
     let mut args = json!({ "question": question });
     // Le nom de l’automatisation suit celui d’Alfred dans la carte, s’il y tient.
-    if automation.name.chars().count() <= crate::pill::questions::MAX_CONTEXT {
+    if automation.name.chars().count() <= crate::pill::api::MAX_CONTEXT {
         args["context"] = json!(automation.name);
     }
     match &ask.show {
@@ -458,10 +460,9 @@ pub(super) async fn ask_user(state: &Arc<AppState>, automation: &Automation, ask
         }
         None => args["choices"] = json!(ask.choices.iter().map(|choice| choice.trim()).collect::<Vec<_>>()),
     }
-    let mut card = crate::pill::questions::parse(&args, &format!("automation:{}", automation.id), "Alfred", chrono::Utc::now().timestamp_millis())?;
-    card.automation = Some(automation.id.clone());
     let wait = if cfg!(test) { Duration::from_millis(300) * ask.max_minutes } else { Duration::from_secs(60) * ask.max_minutes };
-    let Some(answer) = crate::pill::ask_and_wait(state, card, wait).await? else { return Ok(None) };
+    let attention = state.port::<dyn crate::pill::api::Attention>();
+    let Some(answer) = attention.ask_for_automation(state, &automation.id, &args, wait).await? else { return Ok(None) };
     let choice = ask.choices.iter().position(|choice| choice.trim() == answer).map(|rank| rank + 1);
     Ok(Some(json!({ "answer": answer, "choice": choice })))
 }
@@ -533,9 +534,7 @@ pub(super) async fn call_capability(
                 };
                 args.insert("subject".into(), serde_json::to_value(subject)?);
             }
-            crate::decisions::handle(state, "frame.ai.decide", &Value::Object(args))
-                .await
-                .unwrap_or_else(|| Err(AppError::new("La décision locale est indisponible.")))
+            state.port::<dyn crate::ai::api::Decisions>().decide(state, &Value::Object(args)).await
         }
         // L’appel unique vit dans la coquille (`oneShot`, comme pour une page ou une fonction) : même modèle des
         // pages, même relais, même journal.
@@ -554,13 +553,14 @@ pub(super) async fn call_capability(
             // AP-51 : la nouvelle d’une automatisation, Alfred la montre, au nom de son responsable, sans voix (AP-134).
             let owner = supervision::owner_of(automation, &supervision::trigger_owners(state));
             let shows = args.get("show").is_some_and(|show| !show.is_null());
-            let target = format!("{}{owner}", crate::pill::tell::AGENT_TARGET);
-            let show = if shows { Some(crate::pill::contents::of_shows(state, &target, &automation.name, &title, &Value::Object(args.clone()))?) } else { None };
-            let content = crate::pill::tell::tell(
+            let target = format!("{}{owner}", crate::pill::api::AGENT_TARGET);
+            let show = if shows { Some(state.port::<dyn crate::pill::api::Showing>().prepare(state, &target, &automation.name, &title, &Value::Object(args.clone()), None)?) } else { None };
+            let attention = state.port::<dyn crate::pill::api::Attention>();
+            let content = attention.tell(
                 state,
-                crate::pill::tell::Told { show, agent: &owner, title: &title, body: body.as_deref(), say: None, run: Some(&automation.id), ..Default::default() },
+                crate::pill::api::News { show, agent: &owner, title: &title, body: body.as_deref(), say: None, run: Some(&automation.id), ..Default::default() },
             );
-            let payload = json!({ "title": title, "body": body, "tone": tone, "source": automation.name, "told": true, "content": content, "news": crate::pill::news_of(&target) });
+            let payload = json!({ "title": title, "body": body, "tone": tone, "source": automation.name, "told": true, "content": content, "news": attention.news_of(&target) });
             let shown = state.ask_ui("agent:notify", payload, NOTIFY_WAIT).await?;
             let mut result = json!({ "shown": true, "system": shown["system"].as_bool().unwrap_or(false) });
             if let Some(error) = shown["systemError"].as_str() {
@@ -585,7 +585,7 @@ pub(super) fn unattended(name: &str, minutes: u32) -> String {
         "Tu es lancé par l’automatisation « {name} » d’Alfred. Personne ne regarde : ne pose aucune question et n’attends aucun accord. \
 {HOW_TO_RUN} Tu as {minutes} minutes au plus. \
 Si tu es bloqué, arrête-toi et dis pourquoi en une phrase. Termine par un compte rendu court de ce que tu as fait. {}",
-        crate::pill::tell::HOW_TO_TELL
+        crate::pill::api::HOW_TO_TELL
     )
 }
 
@@ -603,7 +603,7 @@ pub(super) async fn run_agent(
     let conversation = format!("auto-{suffix}");
     // Dossier de travail et base d’Alfred : hors du fil asynchrone.
     let prepared = crate::blocking::run(|| -> AppResult<std::path::PathBuf> {
-        let cwd = space.root.join(crate::space::LOCAL_DIR).join("automations").join(&automation.id);
+        let cwd = space.root.join(crate::space::types::LOCAL_DIR).join("automations").join(&automation.id);
         std::fs::create_dir_all(&cwd)?;
         let mut scope = space_scope(space, &automation.id);
         if run.purpose == Purpose::Review {
@@ -629,7 +629,7 @@ pub(super) async fn run_agent(
         "conversation": conversation,
         "automation": automation.id,
         "name": automation.name,
-        "cwd": crate::folders::plain(&cwd).to_string_lossy(),
+        "cwd": crate::accounts::api::plain(&cwd).to_string_lossy(),
         "text": format!("{instruction}\n\n{}", unattended(&automation.name, max_minutes)),
         "context": event,
         "stepData": true,
@@ -644,7 +644,7 @@ pub(super) async fn run_agent(
     // La coquille coupe la conversation à la durée maximale ; une marge couvre son démarrage.
     let wait = Duration::from_secs(u64::from(max_minutes) * 60 + 90);
     // AP-10 : le passage se voit dans la pastille tant que la coquille ne rend pas la main.
-    let _activity = crate::pill::activities::automation(state, &automation.id, &automation.name, &conversation);
+    let _activity = state.port::<dyn crate::pill::api::Activity>().automation_running(state, &automation.id, &automation.name, &conversation);
     if run.purpose == Purpose::Passage {
         note_conversation(space, &automation.id, &conversation);
     }
@@ -656,7 +656,7 @@ pub(super) async fn run_agent(
     let answer = state.ask_ui("automation:agent", payload, wait).await;
     // AP-25 : les délégués du passage s’arrêtent avec lui.
     crate::agents::delegation::passage_ended(state, &conversation);
-    (agent_outcome(answer, &conversation, max_minutes), Some(conversation))
+    (agent_outcome(state, answer, &conversation, max_minutes), Some(conversation))
 }
 
 /// Action agentique avec l’agent d’une page : une conversation neuve de cette page, sur son document s’il est
@@ -710,7 +710,7 @@ pub(super) async fn run_page_agent(
     });
     let wait = Duration::from_secs(u64::from(max_minutes) * 60 + 90);
     // AP-10 : le passage se voit dans la pastille tant que la coquille ne rend pas la main.
-    let _activity = crate::pill::activities::automation(state, &automation.id, &automation.name, &conversation);
+    let _activity = state.port::<dyn crate::pill::api::Activity>().automation_running(state, &automation.id, &automation.name, &conversation);
     note_conversation(space, &automation.id, &conversation);
     // Libéré pendant la préparation (AP-185) : aucun agent ne part d’un passage mort.
     if net::dead() {
@@ -718,7 +718,7 @@ pub(super) async fn run_page_agent(
     }
     net::expect(wait);
     let answer = state.ask_ui("automation:agent", payload, wait).await;
-    (agent_outcome(answer, &conversation, max_minutes), Some(conversation))
+    (agent_outcome(state, answer, &conversation, max_minutes), Some(conversation))
 }
 
 /// Consigne ajoutée pour un passage avec l’agent d’une page : ses fonctions et son dossier restent ceux de la page.
@@ -779,9 +779,9 @@ pub(super) fn conversation_problem(state: &AppState, space: &Space, id: &str, ru
 }
 
 /// Issue d’un passage agentique rendue par la coquille.
-pub(super) fn agent_outcome(answer: AppResult<Value>, conversation: &str, max_minutes: u32) -> AppResult<Value> {
+pub(super) fn agent_outcome(state: &AppState, answer: AppResult<Value>, conversation: &str, max_minutes: u32) -> AppResult<Value> {
     // AP-63 : l’agent a dit qu’il n’a pas pu faire son travail. Son tour est fini, le passage a échoué.
-    let declared = crate::pill::tell::take_failure(conversation);
+    let declared = state.port::<dyn crate::pill::api::Activity>().take_failure(conversation);
     // AP-68 : ce que le cœur a refusé pendant le passage se lit dans son compte rendu, même si l’agent ne le dit pas.
     let refused = crate::agents::unattended::take(conversation)
         .map(|lines| format!("\n\n{}\n{lines}", crate::i18n::tr("Refusé pendant le passage, faute de personne pour répondre :")));
@@ -860,7 +860,7 @@ pub(super) async fn run_agent_in(
     });
     let wait = Duration::from_secs(u64::from(max_minutes) * 60 + 90);
     // AP-10 : le passage se voit dans la pastille tant que la coquille ne rend pas la main.
-    let _activity = crate::pill::activities::automation(state, &automation.id, &automation.name, target);
+    let _activity = state.port::<dyn crate::pill::api::Activity>().automation_running(state, &automation.id, &automation.name, target);
     note_conversation(space, &automation.id, target);
     // Libéré pendant la préparation (AP-185) : aucun agent ne part d’un passage mort.
     if net::dead() {
@@ -870,7 +870,7 @@ pub(super) async fn run_agent_in(
     let answer = state.ask_ui("automation:agent", payload, wait).await;
     // AP-25 : les délégués du passage s’arrêtent avec lui.
     crate::agents::delegation::passage_ended(state, target);
-    (agent_outcome(answer, target, max_minutes), Some(target.to_string()))
+    (agent_outcome(state, answer, target, max_minutes), Some(target.to_string()))
 }
 
 /// Consigne ajoutée pour un passage dans une conversation existante.
@@ -879,7 +879,7 @@ pub(super) fn unattended_here(name: &str, minutes: u32) -> String {
         "Ce message vient de l’automatisation « {name} » d’Alfred, pas de l’utilisateur. Personne ne regarde : ne pose aucune question et n’attends aucun accord. \
 {HOW_TO_RUN} Tu as {minutes} minutes au plus. \
 Si tu es bloqué, arrête-toi et dis pourquoi en une phrase. Termine par un compte rendu court de ce que tu as fait. {}",
-        crate::pill::tell::HOW_TO_TELL
+        crate::pill::api::HOW_TO_TELL
     )
 }
 
@@ -957,7 +957,7 @@ pub async fn run(
     if !automation.enabled && !matches!(origin, Origin::Manual) {
         return Err(refuse(state, id, &origin, crate::i18n::fr("elle est en pause")));
     }
-    let Some(slot) = Slot::take(space, id) else {
+    let Some(slot) = Slot::take(&state, space, id) else {
         if !matches!(origin, Origin::Manual) {
             net::refused(state, space, automation);
         }
@@ -1066,7 +1066,8 @@ pub(super) async fn perform(state: &Arc<AppState>, opened: &Space, automation: &
                     Some(problem) => Err(AppError::new(problem)),
                     None => Ok(output),
                 });
-                trace.secret = trace.secret.take().or_else(|| crate::blocking::run(|| modules.into_iter().find(|module| crate::ai_secret::module_secret(state, module))));
+                let secrecy = state.port::<dyn crate::ai::api::Secrecy>();
+                trace.secret = trace.secret.take().or_else(|| crate::blocking::run(|| modules.into_iter().find(|module| secrecy.module_secret(state, module))));
                 trace.context = context;
                 if let Ok(output) = &result {
                     trace.idle = automation.trigger == Trigger::Continuous && listening::is_idle(output) && !launch::wants(output);

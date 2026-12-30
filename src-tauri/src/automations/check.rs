@@ -149,7 +149,7 @@ pub(super) fn check(space: &Space, automation: &Automation) -> AppResult<()> {
 /// Étape « Demander à l’utilisateur » (A-30) : les limites de la carte d’AP-3, vérifiées dès l’enregistrement pour
 /// une valeur écrite telle quelle ; une référence se vérifie au passage.
 pub(super) fn check_ask(ask: &StepAsk) -> AppResult<()> {
-    use crate::pill::questions::{MAX_CHOICES, MAX_LABEL, MAX_QUESTION, MAX_TITLE};
+    use crate::pill::api::{MAX_CHOICES, MAX_LABEL, MAX_QUESTION, MAX_TITLE};
     let fixed = |text: &str| !is_reference(text.trim());
     if ask.question.trim().is_empty() {
         return Err(AppError::new("Écrivez la question à poser."));
