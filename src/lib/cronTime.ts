@@ -37,7 +37,7 @@ export function cronDays(cron: string): string | undefined {
     .join(", ");
 }
 
-/** Un champ cron en liste de valeurs, comme le cœur le lit (`automations.rs`) ; `undefined` s’il est mal écrit. */
+/** Un champ cron en liste de valeurs, comme le cœur le lit (`automations/cron.rs`) ; `undefined` s’il est mal écrit. */
 function cronField(text: string, min: number, max: number): number[] | undefined {
   const values = new Set<number>();
   for (const part of text.split(",")) {

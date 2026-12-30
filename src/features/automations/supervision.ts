@@ -1,7 +1,7 @@
 /**
  * Supervision d’une automatisation par son agent responsable (A-27 à A-32, docs/automatisations.md) : « Reprendre
  * avec <agent> » ouvre le fil du responsable avec le compte rendu du passage, et les échecs se disent jusqu’à ce que
- * l’utilisateur les voie. Le cœur range les comptes rendus et les compte (`automation_supervision.rs`).
+ * l’utilisateur les voie. Le cœur range les comptes rendus et les compte (`automations/supervision.rs`).
  */
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";

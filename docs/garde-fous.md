@@ -210,7 +210,7 @@ Inventaire du code du 2026-12-22 : cœur, CLI `alfred` et interface. L’interfa
 | 20 messages en 10 minutes par paire d’agents | `agent_roster.rs`, `agent_missions.rs` | Un `hint` ; le message part |
 | Alfred ne questionne pas, un agent n’écrit pas à Alfred, seul Alfred décide d’une mission | `agent_roster.rs`, `agent_missions.rs` | Ouvert à tous |
 | Un agent n’écrit que ses règles ; seul Alfred corrige l’aiguilleur et ses exemples | `agent_rules.rs`, `learned/` | Ouvert à tous |
-| Revue : seulement corriger son automatisation, avec une raison | `agent_tools.rs`, `automation_supervision.rs` | Tous les outils ; sans raison aussi |
+| Revue : seulement corriger son automatisation, avec une raison | `agent_tools.rs`, `automations/supervision.rs` | Tous les outils ; sans raison aussi |
 | Automatisation de l’utilisateur non supprimable par un agent ; Builder non responsable | `automations.rs` | Permis ; le Journal garde le contenu supprimé |
 | Script proche d’un script gardé, refusé ; `--save` refusé à un agent sans la case | `kept_scripts.rs`, `code_mode.rs` | Gardé, avec un `hint` |
 | 5 questions par conversation, 20 en tout ; 20 attentes d’événement ; 8 activités dans la pastille | `pill/`, `watches.rs` | Aucun plafond ; la 9ᵉ activité remplace la plus ancienne |

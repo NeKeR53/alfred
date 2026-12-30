@@ -4,6 +4,9 @@ Décidé le 2026-12-19 avec Alexandre, puis délégué sans autre question. Chaq
 d’Argos (`~/Workspace/Argos`, Assistant / Agents / Workers), sans son visuel. Maquette validée :
 `docs/maquettes/pastille.html`.
 
+Les maquettes, captures et analyses citées ici sont retirées du dépôt depuis le 2026-12-30. Elles se relisent dans
+l’historique : `git show ff57969:docs/maquettes/pastille.html`.
+
 ## Le modèle : trois couches, un seul socle
 
 | Couche | Rôle |

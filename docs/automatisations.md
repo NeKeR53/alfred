@@ -376,7 +376,7 @@ part d’elle-même dès que l’agent existe. Plus de carte d’accord (2026-12
 
 **Réalisé (A-27 à A-34, 2026-12-20).**
 
-- Cœur : `automation_supervision.rs` (nouveau : responsable, comptes rendus, exceptions, revue, correction, échecs
+- Cœur : `automations/supervision.rs` (nouveau : responsable, comptes rendus, exceptions, revue, correction, échecs
   pas encore vus), `automations.rs` (champs `owner`, `supervision`, `proposal`, `unseen_failure`, `last_review` ;
   étape `ask` ; `Trace` du passage ; commandes `automations.report`, `seen`),
   `agent_tools.rs` (outil `automation_reports`, schéma de `create_automation`, périmètre de revue), `agent_roster.rs`
@@ -431,7 +431,7 @@ Fait pour l’attente longue : le service garde la connexion ouverte jusqu’à 
 - **Suite** : le script confie le travail par `tell_agent`, qui n’attend pas. L’écoute repart pendant que l’agent travaille.
 - Un script gardé reste limité à 60 s : l’appel au service attend 50 s au plus. Une fonction a 120 s.
 - Écran : « À l’écoute depuis 14:02 » à la place du planning. Pas de « Lancer » : elle tourne déjà. La pause l’arrête.
-- Code : `automation_listening.rs` (boucle, rythme, panne), `listening_pass.rs` (passage retenu et arrêt des programmes).
+- Code : `automations/listening.rs` (boucle, rythme, panne), `listening_pass.rs` (passage retenu et arrêt des programmes).
 
 **Mesures (2026-12-24, Mac, version de développement, faux service qui attend 50 s, 10 minutes au repos).**
 
@@ -642,7 +642,7 @@ nouvelle page : le moteur des automatisations est étendu.
   event }`. Un rendez-vous entré dans la fenêtre par le temps qui passe n’est pas un ajout.
 - Avec `event`, l’automatisation est « Faite » quand son départ a eu lieu et que le rendez-vous est fini, ou annulé.
 - **Responsable** : l’agent de la source, sauf `owner`. Chaque agent montre les siennes (AP-140).
-- Code : `automation_timed.rs`.
+- Code : `automations/timed.rs`.
 
 **Limites (A-37, A-38).**
 
@@ -671,7 +671,7 @@ passage entreprend : la limite déjà appliquée, plus 5 minutes.
 | Agent, revue et exception comprises | `maxMinutes` + 90 s | `maxMinutes` + 6 min 30 |
 | Préparer le passage, écrire sa fin | aucune | 5 min |
 
-- La boucle des plannings contrôle toutes les 15 s, sans toucher à la pastille (`automation_net.rs`).
+- La boucle des plannings contrôle toutes les 15 s, sans toucher à la pastille (`automations/net.rs`).
 - Libéré : `cut` et `stopped`, programmes arrêtés, agent arrêté, place rendue, « Passage interrompu : il n’avançait
   plus depuis N min » au Journal et au compte rendu. Le suivant part. Une écoute « En continu » est remplacée.
 - Un passage libéré qui se réveille n’écrit ni état ni compte rendu, ne lance aucun agent et ne rend la place de personne.
@@ -692,7 +692,7 @@ Décision d’Alexandre du 2026-12-29. Avant, l’heure était perdue : le relev
 manquaient après une nuit de veille.
 
 **Règle.** Au réveil, chaque automatisation `cron` active dont une heure est passée pendant la veille part **une seule
-fois**, même après dix passages manqués. Code : `automation_catch_up.rs`.
+fois**, même après dix passages manqués. Code : `automations/catch_up.rs`.
 
 - **Trouver.** La boucle du planning garde l’instant de son dernier tour. Des minutes sautées : elle retient la dernière
   minute prévue entre les deux, lue à l’heure locale de chaque instant. Une heure sautée au passage à l’heure d’été ou

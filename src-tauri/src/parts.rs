@@ -20,7 +20,7 @@ impl Parts {
 }
 
 /// Les signaux des écoutes « En continu » (A-35), que l’ouverture d’un espace réveille ; les écoutes elles-mêmes sont
-/// dans `automation_listening.rs`.
+/// dans `automations/listening.rs`.
 #[derive(Default)]
 pub struct Listening {
     /// Une automatisation ou l’espace a changé.

@@ -1,5 +1,5 @@
 /* Démos animées d’Alfred : une fenêtre reconstituée d’après l’application, jouée par un petit lecteur.
-   Partagé par docs/presentation.html et docs/architecture.html (une seule source).
+   Pour docs/architecture.html.
    La page hôte définit ses couleurs : --sans, --mono, --bg, --surface, --surface-2, --ink, --muted, --line, --edge.
    Les couleurs de la fenêtre elle-même (.dm-app) viennent de src/ui/styles.css. */
 .dm { margin: 18px 0 8px; }
