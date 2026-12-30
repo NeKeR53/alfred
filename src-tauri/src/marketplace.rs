@@ -15,6 +15,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, RwLock, RwLockWriteGuard};
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -482,6 +483,16 @@ pub(crate) fn remote_git(dir: &Path, args: &[&str]) -> AppResult<String> {
 
 /// `remote_git` avec des variables d’environnement en plus (borne de recherche du dépôt pour un dossier du poste).
 pub(crate) fn remote_git_with(dir: &Path, args: &[&str], extra_env: &[(&str, String)]) -> AppResult<String> {
+    remote_git_until(dir, args, extra_env, None)
+}
+
+/// [`remote_git_with`] avec une échéance : passée, git et ce qu’il a lancé sont arrêtés, et rien n’est réessayé.
+pub(crate) fn remote_git_until(
+    dir: &Path,
+    args: &[&str],
+    extra_env: &[(&str, String)],
+    deadline: Option<Instant>,
+) -> AppResult<String> {
     let url = remote_url(dir, args);
     let env = |name: &str| std::env::var(name).ok();
     let user_tls = git_network::user_tls(&http_settings(dir), url.as_deref().unwrap_or_default(), env);
@@ -519,7 +530,7 @@ pub(crate) fn remote_git_with(dir: &Path, args: &[&str], extra_env: &[(&str, Str
         if attempt.uses_bundle() && !git_network::write_roots(&git_network::roots_bundle()) {
             break;
         }
-        match run_remote(dir, args, extra_env, attempt, proxy.as_deref(), safe_directory.as_deref()) {
+        match run_remote(dir, args, extra_env, attempt, proxy.as_deref(), safe_directory.as_deref(), deadline) {
             Ok(output) => {
                 git_network::remember(tls, use_proxy_now);
                 return Ok(output);
@@ -528,6 +539,9 @@ pub(crate) fn remote_git_with(dir: &Path, args: &[&str], extra_env: &[(&str, Str
             Err(Some(stderr)) => {
                 let label = attempt.label;
                 failure = Some((stderr.clone(), label, proxy.clone()));
+                if deadline.is_some_and(|at| Instant::now() >= at) {
+                    break;
+                }
                 if git_network::certificate_failure(&stderr) {
                     if let Some(next) = (0..attempts.len()).find(|index| !tried.contains(&(*index, use_proxy_now))) {
                         tls = next;
@@ -577,6 +591,7 @@ fn run_remote(
     attempt: &git_network::TlsAttempt,
     proxy: Option<&str>,
     safe_directory: Option<&str>,
+    deadline: Option<Instant>,
 ) -> Result<String, Option<String>> {
     let mut command = Command::new("git");
     command
@@ -612,14 +627,39 @@ fn run_remote(
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000);
     }
-    let output = command.output().map_err(|error| {
+    let output = match deadline {
+        None => command.output().map(Some),
+        Some(at) => output_until(&mut command, at),
+    }
+    .map_err(|error| {
         log::warn!("git introuvable : {error}");
         None
     })?;
+    // Le texte que git écrit quand un serveur ne répond pas : l’appelant le classe de même.
+    let Some(output) = output else { return Err(Some("operation timed out".to_string())) };
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).trim_end().to_string())
     } else {
         Err(Some(String::from_utf8_lossy(&output.stderr).trim().to_string()))
+    }
+}
+
+/// `output` borné : passé `deadline`, l’arbre du processus est arrêté et il n’y a pas de sortie (`None`).
+fn output_until(command: &mut Command, deadline: Instant) -> std::io::Result<Option<std::process::Output>> {
+    let child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let pid = child.id();
+    let (done, ended) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(child.wait_with_output());
+    });
+    match ended.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        Ok(output) => output.map(Some),
+        Err(_) => {
+            if let Err(error) = crate::process_tree::terminate_tree(pid) {
+                log::warn!("git sans réponse non arrêté : {}", error.message);
+            }
+            Ok(None)
+        }
     }
 }
 

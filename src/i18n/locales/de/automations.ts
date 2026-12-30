@@ -135,15 +135,6 @@ export const automations: typeof reference = {
   askAlfred: "Alfred fragen",
   alfredNotOpened: "Alfred wurde nicht geöffnet",
   minutesUnit: "Minuten",
-  maxDurationExisting:
-    "Einschließlich der Wartezeit auf seinen Zug. Danach verlässt die Nachricht die Warteschlange oder der Zug wird angehalten, und die Ausführung zählt als Fehlschlag.",
-  maxDurationNew: "Danach wird die Unterhaltung angehalten und die Ausführung zählt als Fehlschlag.",
-  newConversationOption: "Eine neue Unterhaltung bei jeder Ausführung",
-  existingConversationOption: "Eine bestehende Unterhaltung",
-  choose: "Auswählen…",
-  loading: "Wird geladen…",
-  targetDescription:
-    "Eine bestehende Unterhaltung: Der Durchlauf nutzt ihren Modus. „Immer fragen“ passt nicht, weil niemand antwortet.",
   trigger: "Auslöser",
   cronOption: "Zeitplan",
   cronDescription: "Zu festen Zeiten, in Ortszeit.",
@@ -197,8 +188,6 @@ export const automations: typeof reference = {
       example: `{\n  "title": "Wichtige E-Mail",\n  "description": "$prev.sujet",\n  "tone": "info"\n}`,
     },
   },
-  stepAgentDescription:
-    "Alfred, einer Ihrer Agenten oder der Agent einer Seite. Niemand schaut zu: dieselben Grenzen wie bei einer Agent-Aktion.",
   stepAskLabel: "Frage an den Benutzer",
   stepKindAsk: "Eine Frage an den Benutzer",
   askQuestion: "Frage",

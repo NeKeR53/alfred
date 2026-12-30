@@ -16,6 +16,7 @@ mod app_backups;
 mod app_db;
 mod atomic;
 mod app_update;
+mod assembly;
 mod automations;
 mod backups;
 mod background;
@@ -74,6 +75,8 @@ mod libraries;
 mod links;
 mod listening_pass;
 #[cfg(test)]
+mod layering;
+#[cfg(test)]
 mod loading_ratchet;
 mod marketplace;
 mod meetings;
@@ -119,6 +122,7 @@ mod page_review;
 mod page_windows;
 mod pages;
 mod panics;
+mod parts;
 mod permissions;
 mod pill;
 mod process_tree;
@@ -596,7 +600,7 @@ pub mod testing {
 
     /// Donne le droit de créer sans interroger de marketplace, aux parcours qui ne portent pas sur lui.
     pub fn grant_creation(state: &AppState) {
-        state.creator.grant(true);
+        state.part::<crate::creator_access::Access>().grant(true);
     }
 
     /// Lance la boucle qui rafraîchit les états partagés, comme au démarrage d’Alfred.

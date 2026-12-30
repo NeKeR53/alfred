@@ -461,7 +461,6 @@ export const writeInstead = () => invoke<PillView>("pill.talk");
 export const sendDictation = () => invoke<PillView>("pill.send");
 
 /** Répondre en réunion (AP-13, `src-tauri/src/pill/meeting.rs`). */
-export const startMeetingReply = () => invoke<{ active: boolean }>("pill.meeting.start");
 export const sayMeetingReply = () => invoke<{ active: boolean; sent: boolean }>("pill.meeting.say");
 export const cancelMeetingReply = () => invoke<{ active: boolean; stopped: boolean }>("pill.meeting.cancel");
 
@@ -475,6 +474,5 @@ export interface LiveSettings {
   bargeIn: boolean;
 }
 
-export const startLive = () => invoke<{ active: boolean }>("pill.live.start");
 export const readLiveSettings = () => invoke<LiveSettings>("pill.live.settings");
 export const saveLiveSettings = (patch: Partial<LiveSettings>) => invoke<LiveSettings>("pill.live.setSettings", patch);

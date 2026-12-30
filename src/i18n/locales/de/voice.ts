@@ -111,12 +111,7 @@ export const voice: typeof reference = {
   qwenMissing: "Die Stimme von Alfred ist nicht installiert: In der Zwischenzeit spricht die Systemstimme.",
   stopVoice: "Stimme anhalten",
   path: {
-    empty: (placeholder: string) => ` Leer: ${placeholder}.`,
-    edit: (label: string) => `Ändern: ${label}`,
     save: "Speichern",
-    path: "Pfad",
-    pick: (label: string) => `Datei wählen: ${label}`,
-    clear: (label: string) => `Leeren: ${label}`,
   },
   button: {
     stopReading: "Vorlesen anhalten",

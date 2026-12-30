@@ -43,7 +43,7 @@ import { useWorkAgent, WorkClock, WorkTitle } from "./WorkHeader";
 const WorkView = lazy(() => import("./WorkView"));
 
 const NO_WORK: ConversationHeader[] = [];
-const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
+const idle: ConversationRuntime = { status: "idle", approvals: [], queued: [] };
 
 export function AgentChat({
   conversation,

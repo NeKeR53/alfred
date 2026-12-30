@@ -30,7 +30,7 @@ test("un tour compte ses outils, sans la réflexion", () => {
 });
 
 test("le travail en cours dit combien d’appels d’outils le tour a faits", () => {
-  const runtime = { status: "responding" as const, approvals: [], questions: [], queued: [] };
+  const runtime = { status: "responding" as const, approvals: [], queued: [] };
   const command = (id: string, status: "running" | "completed") =>
     ({ kind: "activity", id, activityKind: "command", title: "Commande", status }) as const;
   expect(workingLabel(turn([]), runtime)).toBe("Travail en cours");

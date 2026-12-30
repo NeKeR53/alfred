@@ -98,8 +98,6 @@ export const agent: typeof reference = {
     undone: "Änderung rückgängig gemacht",
     undoneDescription: (several: boolean) =>
       `Der Arbeitsbereich ist wieder im Zustand vor ${several ? "diesen Nachrichten" : "diesem Durchgang"}.`,
-    wherePlacePage: "Wo soll ich die neue Seite platzieren?",
-    choosePlacement: "Wählen, wo die Seite platziert wird.",
     cannotUndoLater: (error: string) => `Dieser Durchgang kann später nicht rückgängig gemacht werden: ${error}`,
     cannotUndo: (error: string) => `Dieser Durchgang kann nicht rückgängig gemacht werden: ${error}`,
     photoTooSlow:
@@ -176,41 +174,6 @@ export const agent: typeof reference = {
     name: "Name",
     notRead: "Unterhaltungen nicht gelesen",
   },
-  placement: {
-    colors: {
-      steel: "Stahl",
-      blue: "Blau",
-      violet: "Violett",
-      pink: "Rosa",
-      red: "Rot",
-      orange: "Orange",
-      green: "Grün",
-      teal: "Petrol",
-    },
-    title: "Wo soll diese Seite hin?",
-    formLabel: "Platz der neuen Seite",
-    pageTitle: "Titel der Seite",
-    location: "Platz",
-    menu: "Neuer Eintrag im linken Menü",
-    tab: "Registerkarte eines bestehenden Bereichs",
-    panel: "Rechter Bereich einer bestehenden Seite",
-    settings: "Registerkarte der Einstellungen",
-    menuName: "Name im Menü",
-    icon: "Symbol",
-    iconDescription: "Lucide-Name, zum Beispiel list-checks.",
-    color: "Farbe",
-    section: "Bereich",
-    page: "Seite",
-    panelRole: "Verwendung des Bereichs",
-    panelRoles: {
-      detail: "Details des ausgewählten Elements",
-      assistant: "Assistent",
-      tools: "Werkzeuge",
-      preview: "Vorschau",
-      activity: "Aktivität",
-    },
-    submit: "Seite platzieren",
-  },
   composer: {
     autonomies: {
       ask: "Außerhalb seiner Ordner fragen",
@@ -257,10 +220,7 @@ export const agent: typeof reference = {
     entrusted: (harness: string, model: string, module: string, secret: boolean) =>
       `Aufgabe übergeben an ${harness} · ${model} (Modul ${module}${secret ? ", geheim" : ""})`,
     withRole: (label: string, role: string) => `${label} · ${role}`,
-    delegates: (count: number) => `${count} ${plural(count, "Delegierter", "Delegierte")}`,
-    awaitingAnswers: (count: number) => `${count} ${plural(count, "Antwort erwartet", "Antworten erwartet")}`,
     working: (count: number) => `${count} ${plural(count, "arbeitet", "arbeiten")}`,
-    failed: (count: number) => `${count} fehlgeschlagen`,
   },
   list: {
     taskNotStopped: "Aufgabe nicht angehalten",

@@ -21,12 +21,14 @@ const RECENT_MS: u64 = 60_000;
 const CATCH_UP: Duration = Duration::from_secs(5);
 
 /// Le dernier geste, tant qu’il peut s’annuler.
-fn last(state: &AppState) -> std::sync::MutexGuard<'_, Option<Before>> {
-    state.voice_undo.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+type Undo = std::sync::Mutex<Option<Before>>;
+
+fn last(undo: &Undo) -> std::sync::MutexGuard<'_, Option<Before>> {
+    undo.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 pub(super) fn undoable(state: &AppState, before: Before) {
-    *last(state) = Some(before);
+    *last(&state.part()) = Some(before);
 }
 
 /// De qui l’on parle.
@@ -212,7 +214,7 @@ fn correct(state: &AppState, id: &str, idx: i64, name: &str) -> AppResult<Value>
 
 /// Annule le dernier nom, la dernière jonction ou la dernière correction de cette réunion.
 pub fn undo(state: &AppState, id: &str) -> AppResult<Value> {
-    let before = last(state).take_if(|before| before.meeting() == id).ok_or_else(|| AppError::new("Rien à annuler dans cette réunion."))?;
+    let before = last(&state.part()).take_if(|before| before.meeting() == id).ok_or_else(|| AppError::new("Rien à annuler dans cette réunion."))?;
     before.restore(&mut *db(state)?)?;
     changed(state, id);
     speakers(state, id)

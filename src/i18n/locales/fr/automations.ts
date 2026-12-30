@@ -140,15 +140,6 @@ export const automations = {
   askAlfred: "Demander à Alfred",
   alfredNotOpened: "Alfred ne s’est pas ouvert",
   minutesUnit: "minutes",
-  maxDurationExisting:
-    "Attente de son tour comprise. Au-delà, le message sort de la file ou le tour est arrêté, et le passage compte comme un échec.",
-  maxDurationNew: "Au-delà, la conversation est arrêtée et le passage compte comme un échec.",
-  newConversationOption: "Une nouvelle conversation à chaque passage",
-  existingConversationOption: "Une conversation existante",
-  choose: "Choisir…",
-  loading: "Chargement…",
-  targetDescription:
-    "Une conversation existante : le passage prend son mode. « Toujours demander » ne convient pas, personne n’y répond.",
   trigger: "Déclencheur",
   cronOption: "Planning",
   cronDescription: "À heures fixes, en heure locale.",
@@ -199,8 +190,6 @@ export const automations = {
       example: `{\n  "title": "Mail important",\n  "description": "$prev.sujet",\n  "tone": "info"\n}`,
     },
   },
-  stepAgentDescription:
-    "Alfred, un de vos agents, ou l’agent d’une page. Personne ne regarde : mêmes limites qu’une action Agent.",
   // Étape « Demander à l’utilisateur » (A-30).
   stepAskLabel: "question à l’utilisateur",
   stepKindAsk: "Une question à l’utilisateur",

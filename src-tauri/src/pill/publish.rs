@@ -1,0 +1,267 @@
+//! Montrer l’état de la pastille : la publication, les réglages gardés d’un lancement à l’autre, et les délais qui
+//! retirent ce qui a été montré.
+//!
+//! `publish` lit l’état sous le verrou de la pastille ; ce qui touche la base, l’icône ou le clavier se fait hors verrou.
+
+use super::*;
+
+/// La page replie la pastille, puis le dit ; sans nouvelles, la fenêtre se cache quand même.
+const REST_AFTER: Duration = Duration::from_millis(2_500);
+
+/// Montre l’état : événement vers les fenêtres, fenêtres ouvertes ou fermées, questions gardées.
+///
+/// L’état se lit et part sous le même verrou : sans lui, un appelant retardé (Échap pris au système, base) envoyait son
+/// ancien état après le nouveau, et la barre disait « Alfred réfléchit… » pendant qu’elle écoutait (AP-64).
+pub(super) fn publish(state: &AppState, focus: bool) {
+    static ORDER: Mutex<()> = Mutex::new(());
+    let (view, kept, cards, marks, passing) = {
+        let _order = ORDER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (view, (pill_window, overlay), kept, cards, marks, passing, quiet) = {
+            let mut pill = pill();
+            pill.follow_tale();
+            pill.follow_media();
+            // La vidéo part : la voix se tait avec elle (AP-179).
+            if player::mirror(&pill) {
+                crate::voice::reply::hush_now();
+            }
+            pill.follow_opening();
+            pill.pop_due();
+            pill.prune_later();
+            pill.settle_stack();
+            pill.hover &= !pill.speaks() && !pill.stack_seen() && pill.agents == Agents::Closed;
+            (pill.view(&shortcut_text(&pill)), pill.windows(), pill.persisted(), pill.saved_cards(), serde_json::json!(pill.saved_settled()), pill.passing(), pill.quiet_preview)
+        };
+        state.emit(STATE_EVENT, serde_json::to_value(&view).unwrap_or(Value::Null));
+        // Alfred parle de lui-même : la notification posée dans son coin passe avant lui. Une pop-up n’attend pas (AP-150).
+        let unasked = matches!(view.phase, Phase::Report { .. }) && view.stack.is_none();
+        show_windows(windows::Change { shown: Some((pill_window, overlay)), focus, patient: unasked && !focus && !stage::shown(), quiet });
+        (view, kept, cards, marks, passing)
+    };
+    refresh_icon();
+    if !matches!(view.phase, Phase::Typing { .. }) && view.question.is_none() && view.stack.is_none() {
+        if let Some(app) = APP.get() {
+            windows::release_keyboard(app);
+        }
+    }
+    pass_later(&view, passing);
+    leave_later();
+    rest_later();
+    news::release(state);
+    if let Some(state) = shared() {
+        tale::follow(&state);
+    }
+    sync_escape(view.hands_free);
+    persist(&KEPT_QUESTIONS, serde_json::to_value(&kept).unwrap_or(Value::Null));
+    persist(&KEPT_CARDS, cards);
+    persist(&KEPT_SETTLED, marks);
+    contents::save_later();
+    followup::dismiss_later(state);
+}
+
+/// L’icône dit où en est Alfred, sans la page.
+pub(crate) fn refresh_icon() {
+    let running = activities::running();
+    // Barrée aussi pendant un silence demandé (AP-175).
+    let muted = crate::voice::reply::muted().is_some() || crate::desk::silence::active();
+    let (look, count) = {
+        let pill = pill();
+        (pill.look(running.alfred, running.listens, muted), pill.count())
+    };
+    icon::show(look, count);
+}
+
+/// Ce qui se lit d’un coup d’œil s’en va de lui-même, une fois vu. Le pointeur dessus, ou la voix, le retient, au plus
+/// [`news::LONGEST`] après son apparition (AP-157).
+fn pass_later(view: &View, passing: Option<(Passing, u64)>) {
+    /// Ce qui passe en ce moment : un état remontré sans changement ne relance pas son temps.
+    static LAST: Mutex<Option<String>> = Mutex::new(None);
+    let Some((what, wait)) = passing else {
+        *LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        return;
+    };
+    let said = match what {
+        Passing::Message | Passing::News => format!("{:?}", view.phase),
+        Passing::Sent => format!("{:?}", view.sent),
+        Passing::Hearing => format!("{:?}", view.hearing),
+        Passing::Done => format!("{:?}", view.done),
+    };
+    let key = format!("{what:?} {said}");
+    if LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).replace(key.clone()) == Some(key.clone()) {
+        return;
+    }
+    let Some(state) = shared() else { return };
+    background(async move {
+        const STEP: u64 = 250;
+        let (mut seen, mut late, mut since) = (0, 0, None);
+        loop {
+            tokio::time::sleep(Duration::from_millis(STEP)).await;
+            if LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref() != Some(&key) {
+                return;
+            }
+            // Une fenêtre qui attend son tour, ou qui se charge, n’a encore rien montré.
+            if since.is_none() && APP.get().is_some() && !stage::shown() && (passes_seen(what) || late < 60) {
+                late += 1;
+                continue;
+            }
+            let since = *since.get_or_insert_with(|| pill().appeared(std::time::Instant::now()));
+            let voiced = matches!(what, Passing::Message | Passing::News) && crate::voice::reply::speaking();
+            let away = passes_seen(what) && stage::idle() >= news::AWAY;
+            seen = news::counted(seen, STEP, voiced || stage::pointed_at(), away);
+            if news::leaves(seen, wait, since.elapsed(), voiced) {
+                break;
+            }
+        }
+        {
+            let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if last.as_ref() != Some(&key) {
+                return;
+            }
+            *last = None;
+        }
+        pill().expire(what, std::time::Instant::now());
+        publish(&state, false);
+    });
+}
+
+/// La prochaine notification quitte la liste à son heure, même si rien ne bouge (AP-176). Un seul réveil prévu.
+fn leave_later() {
+    static NEXT: Mutex<Option<i64>> = Mutex::new(None);
+    let next = pill().next_leaving();
+    {
+        let mut known = NEXT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if *known == next {
+            return;
+        }
+        *known = next;
+    }
+    let (Some(at), Some(state)) = (next, shared()) else { return };
+    background(async move {
+        tokio::time::sleep(Duration::from_millis(u64::try_from(at - now_ms()).unwrap_or(0)) + Duration::from_secs(1)).await;
+        {
+            let mut known = NEXT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if *known != Some(at) {
+                return;
+            }
+            // Encore sous ses yeux : le changement qui la referme la retire.
+            if pill().card_read().is_none() {
+                *known = None;
+            }
+        }
+        publish(&state, false);
+    });
+}
+
+/// La durée des notifications dans la liste a changé : celles qui l’ont dépassée partent tout de suite.
+pub(crate) fn keep_changed(state: &AppState, value: &Value) {
+    kept::set_keep(Some(value));
+    publish(state, false);
+}
+
+/// Une nouvelle passe seulement si l’utilisateur a pu la voir.
+fn passes_seen(what: Passing) -> bool {
+    matches!(what, Passing::News)
+}
+
+/// Plus rien à montrer : la page replie la pastille et le dit (`pill.rest`). Si elle ne répond pas, la fenêtre se cache
+/// quand même.
+fn rest_later() {
+    if !stage::shown() || stays() {
+        return;
+    }
+    background(async {
+        tokio::time::sleep(REST_AFTER).await;
+        rest();
+    });
+}
+
+/// La pastille a-t-elle encore quelque chose à montrer ?
+pub(super) fn wants_window() -> bool {
+    pill().windows().0
+}
+
+pub(super) fn wants_overlay() -> bool {
+    pill().windows().1
+}
+
+/// La fenêtre reste à l’écran : elle a quelque chose à montrer, ou Alfred vit dans la barre (AP-126).
+pub(super) fn stays() -> bool {
+    wants_window() || home_life::spot().is_some()
+}
+
+/// Il parle, une phrase est affichée ou la souris est sur lui : sa place dans la barre ne bouge pas (AP-126).
+pub(super) fn holds_still() -> bool {
+    let says = {
+        let pill = pill();
+        pill.speaks() || pill.stack_seen() || pill.agents != Agents::Closed || pill.hover
+    };
+    says || stage::pointed_at()
+}
+
+/// La fenêtre se cache, si rien n’est revenu entre-temps.
+pub(super) fn rest() {
+    if let Some(app) = APP.get().filter(|_| !stays()) {
+        stage::hide(app);
+    }
+}
+
+/// Un réglage que la pastille garde d’un lancement à l’autre.
+struct Stored {
+    key: &'static str,
+    last: Mutex<Option<Value>>,
+}
+
+static KEPT_QUESTIONS: Stored = Stored { key: QUESTIONS_SETTING, last: Mutex::new(None) };
+static KEPT_CARDS: Stored = Stored { key: kept::CARDS_SETTING, last: Mutex::new(None) };
+static KEPT_SETTLED: Stored = Stored { key: settled::SETTING, last: Mutex::new(None) };
+
+impl Stored {
+    fn forget(&self) {
+        *self.last.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    }
+}
+
+/// Garde une valeur, seulement quand elle change : un appui sur le raccourci (fil des événements) ne touche pas la base.
+/// L’écriture part en arrière-plan : une base occupée n’arrête ni le fil principal ni l’icône.
+fn persist(stored: &'static Stored, kept: Value) {
+    {
+        let mut last = stored.last.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if last.as_ref() == Some(&kept) {
+            return;
+        }
+        *last = Some(kept);
+    }
+    let Some(state) = shared() else { return };
+    drop(tauri::async_runtime::spawn_blocking(move || {
+        let Ok(db) = state.app_db.lock() else { return stored.forget() };
+        write(stored, &db);
+    }));
+}
+
+/// Écrit la dernière valeur, relue une fois la base libre : deux écritures croisées gardent la plus récente. Refusée,
+/// elle n’est pas tenue pour gardée : la publication suivante la réécrit.
+fn write(stored: &Stored, db: &rusqlite::Connection) {
+    let last = stored.last.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+    if let Err(error) = crate::app_db::set_setting(db, stored.key, &last.unwrap_or(Value::Null)) {
+        log::warn!("Réglage « {} » de la pastille non gardé : {}", stored.key, error.message);
+        stored.forget();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_write_is_tried_again() {
+        let stored = Stored { key: "essai", last: Mutex::new(Some(json!(["une question"]))) };
+        // Sans sa table, la base refuse l’écriture.
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        write(&stored, &db);
+        assert_eq!(*stored.last.lock().unwrap(), None, "la même valeur repart à la publication suivante");
+
+        db.execute_batch("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)").unwrap();
+        *stored.last.lock().unwrap() = Some(json!(["une question"]));
+        write(&stored, &db);
+        assert_eq!(*stored.last.lock().unwrap(), Some(json!(["une question"])), "écrite, elle est tenue pour gardée");
+    }
+}

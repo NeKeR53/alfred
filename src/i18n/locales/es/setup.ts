@@ -1,22 +1,9 @@
 import type { setup as reference } from "../fr/setup";
 
-const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
-
 /** Libellés de la rubrique `setup` en espagnol. Mêmes clés et arguments que `../fr/setup.ts`. */
 export const setup: typeof reference = {
   and: " y ",
   andComma: ", y ",
-  allReady: "Todo está listo.",
-  modelToChoose: (label: string) => `Modelo de IA por elegir: ${label}.`,
-  accountsToTest: (label: string, names: string, count: number) =>
-    `${plural(count, "Cuenta", "Cuentas")} de ${label} por probar: ${names}.`,
-  accountToTest: (label: string) => `Cuenta de ${label} por probar.`,
-  testFailedFor: (label: string, names: string, count: number) =>
-    `Prueba fallida para ${label}: ${names}. Verifique ${plural(count, "esta cuenta", "estas cuentas")} y vuelva a probar.`,
-  testFailed: (label: string) => `Prueba fallida para ${label}: verifique la cuenta y vuelva a probar.`,
-  toFinish: (label: string) => `Cuenta de ${label} por terminar (clave, aprobación o conexión).`,
-  toAdd: (label: string) => `Cuenta de ${label} por añadir.`,
-  skillToInstall: (name: string) => `Skill «${name}» por instalar.`,
   configure: (name: string) => `Configurar ${name}`,
   ai: {
     here: (model: string) => `${model}, en este equipo,`,

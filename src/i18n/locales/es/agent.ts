@@ -97,8 +97,6 @@ export const agent: typeof reference = {
     undone: "Cambio deshecho",
     undoneDescription: (several: boolean) =>
       `El espacio de trabajo ha vuelto a su estado anterior a ${several ? "estos mensajes" : "este turno"}.`,
-    wherePlacePage: "¿Dónde coloco la nueva página?",
-    choosePlacement: "Elegir dónde colocar la página.",
     cannotUndoLater: (error: string) => `Este turno no se podrá deshacer: ${error}`,
     cannotUndo: (error: string) => `Este turno no se puede deshacer: ${error}`,
     photoTooSlow:
@@ -175,41 +173,6 @@ export const agent: typeof reference = {
     name: "Nombre",
     notRead: "Conversaciones no leídas",
   },
-  placement: {
-    colors: {
-      steel: "Acero",
-      blue: "Azul",
-      violet: "Violeta",
-      pink: "Rosa",
-      red: "Rojo",
-      orange: "Naranja",
-      green: "Verde",
-      teal: "Verde azulado",
-    },
-    title: "¿Dónde colocar esta página?",
-    formLabel: "Ubicación de la nueva página",
-    pageTitle: "Título de la página",
-    location: "Ubicación",
-    menu: "Nueva entrada del menú de la izquierda",
-    tab: "Pestaña de una sección existente",
-    panel: "Panel derecho de una página existente",
-    settings: "Pestaña de Ajustes",
-    menuName: "Nombre en el menú",
-    icon: "Icono",
-    iconDescription: "Nombre de Lucide, por ejemplo list-checks.",
-    color: "Color",
-    section: "Sección",
-    page: "Página",
-    panelRole: "Uso del panel",
-    panelRoles: {
-      detail: "Detalle del elemento elegido",
-      assistant: "Asistente",
-      tools: "Herramientas",
-      preview: "Vista previa",
-      activity: "Actividad",
-    },
-    submit: "Colocar la página",
-  },
   composer: {
     autonomies: {
       ask: "Preguntar fuera de sus carpetas",
@@ -255,10 +218,7 @@ export const agent: typeof reference = {
     entrusted: (harness: string, model: string, module: string, secret: boolean) =>
       `Tarea confiada a ${harness} · ${model} (módulo ${module}${secret ? ", secreto" : ""})`,
     withRole: (label: string, role: string) => `${label} · ${role.charAt(0).toLowerCase()}${role.slice(1)}`,
-    delegates: (count: number) => `${count} ${plural(count, "delegado", "delegados")}`,
-    awaitingAnswers: (count: number) => `${count} ${plural(count, "respuesta pendiente", "respuestas pendientes")}`,
     working: (count: number) => `${count} trabajando`,
-    failed: (count: number) => `${count} con error`,
   },
   list: {
     taskNotStopped: "Tarea no detenida",

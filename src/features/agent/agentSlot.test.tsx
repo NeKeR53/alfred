@@ -219,7 +219,6 @@ describe("conversation placée dans une page", () => {
                   ],
                 },
               ],
-              questions: [],
               queued: [],
             },
           },

@@ -534,7 +534,7 @@ fn a_forced_restart_finds_cards_conversations_and_the_cut_turn() {
             std::fs::copy(entry.path(), after.join(entry.file_name())).unwrap();
         }
     }
-    let (again, _) = crate::app_db::open(&after.join("alfred.sqlite")).unwrap();
+    let (again, _) = crate::assembly::open_database(&after.join("alfred.sqlite")).unwrap();
     let mut back = Pill::default();
     restore(&again, &mut back).unwrap();
     assert_eq!(cards(&back), cards(&pill));

@@ -29,9 +29,6 @@ export async function finishTurn(user: User) {
     "section",
   ) as HTMLElement;
   await user.click(within(approval).getByRole("option", { name: /Autoriser/ }));
-  const card = await screen.findByRole("form", { name: "Emplacement de la nouvelle page" });
-  await user.click(within(card).getByRole("radio", { name: "Nouvelle entrée du menu de gauche" }));
-  await user.click(within(card).getByRole("button", { name: "Placer la page" }));
   // Le tour est fini : l’arrêt a rendu sa place à l’envoi.
   await waitFor(() => expect(screen.queryByRole("button", { name: "Arrêter" })).toBeNull());
 }

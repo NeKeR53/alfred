@@ -61,30 +61,14 @@ it("message, activités, accord, carte de placement, fin de tour enregistrée, p
   expect(response.response).toMatchObject({ request_id: "controle-1", response: { behavior: "allow" } });
   await waitFor(() => expect(screen.queryByRole("img", { name: "Autorisation demandée" })).not.toBeInTheDocument());
 
-  // `place_page` sans emplacement : la carte demande où mettre la page. L’utilisateur choisit le menu.
-  const card = await screen.findByRole("form", { name: "Emplacement de la nouvelle page" });
-  expect(within(card).getByRole("textbox", { name: "Titre de la page" })).toHaveValue("Recettes");
-  await user.click(within(card).getByRole("radio", { name: "Nouvelle entrée du menu de gauche" }));
-  const label = within(card).getByRole("textbox", { name: "Nom dans le menu" });
-  await user.clear(label);
-  await user.type(label, "Cuisine");
-  await user.click(within(card).getByRole("button", { name: "Placer la page" }));
-  await waitFor(() =>
-    expect(screen.queryByRole("form", { name: "Emplacement de la nouvelle page" })).not.toBeInTheDocument(),
-  );
-  const placement = backend.calls.find(
-    (call) => call.command === "ui.resolve" && (call.args.result as { target?: unknown } | undefined)?.target,
-  );
-  expect(placement?.args.result).toMatchObject({ title: "Recettes", target: { kind: "menu", label: "Cuisine" } });
-
   // Fin de tour : la réponse finale, la nouvelle entrée du menu, et les deux photos de l’espace, sans commit.
-  expect(await screen.findByText("cuisine/recettes")).toBeVisible();
+  expect(await screen.findByText("recettes/recettes")).toBeVisible();
   const navigation = getNavigation();
-  expect(await within(navigation).findByRole("row", { name: "Cuisine" })).toBeVisible();
+  expect(await within(navigation).findByRole("row", { name: "Recettes" })).toBeVisible();
   await waitFor(() => expect(backend.lastCall("space.turnChanges")).toEqual({ before: "t1", after: "t2" }));
   expect(backend.photos.get("t2")?.files).toEqual([
-    "modules/cuisine/module.json",
-    "modules/cuisine/pages/recettes.tsx",
+    "modules/recettes/module.json",
+    "modules/recettes/pages/recettes.tsx",
   ]);
   await waitFor(() => {
     const saved = [...backend.conversations.values()][0] as {
@@ -99,7 +83,7 @@ it("message, activités, accord, carte de placement, fin de tour enregistrée, p
   const [thread] = Object.values(useAgents.getState().loaded);
   await useAgents.getState().undoTurn(thread.id, thread.turns[0].id);
   await waitFor(() => expect(backend.lastCall("space.undoTurn")).toEqual({ before: "t1", after: "t2" }));
-  await waitFor(() => expect(within(navigation).queryByRole("row", { name: "Cuisine" })).not.toBeInTheDocument());
+  await waitFor(() => expect(within(navigation).queryByRole("row", { name: "Recettes" })).not.toBeInTheDocument());
   await waitFor(() =>
     expect(useNotifications.getState().items.some((item) => item.title === "Modification annulée")).toBe(true),
   );

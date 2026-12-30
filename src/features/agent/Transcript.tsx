@@ -41,7 +41,6 @@ import { meetingCards } from "./lib/meetingCards";
 import { pageCaptures } from "./lib/pageCaptures";
 import { type TurnVerification, turnVerification } from "./lib/verification";
 import {
-  type AgentQuestion,
   type Conversation,
   type ConversationHeader,
   type ConversationRuntime,
@@ -53,7 +52,6 @@ import {
   type TurnItem,
   type UserMessage,
 } from "./model";
-import { PlacementCard } from "./PlacementCard";
 import type { RunningPassage } from "./passages";
 import { stopPassage, stopWork } from "./stopWork";
 import { useAgents } from "./store";
@@ -561,19 +559,6 @@ function report(title: string) {
   return (error: unknown) => notify({ title, description: errorMessage(error), tone: "error" });
 }
 
-function QuestionCard({ conversation, question }: { conversation: string; question: AgentQuestion }) {
-  const answer = useAgents((state) => state.answerQuestion);
-  return (
-    <PlacementCard
-      payload={question.payload}
-      onSubmit={(result) => void answer(conversation, question.requestId, result)}
-      onCancel={() =>
-        void answer(conversation, question.requestId, null, "L’utilisateur a annulé le placement de la page.")
-      }
-    />
-  );
-}
-
 /**
  * Question de l’agent ou autorisation attendue, reprise de OneApp, où elle se pose dans le pied de la page, au-dessus
  * de la saisie (zone `question` de `ChatPage`). Rien quand aucune réponse n’est attendue.
@@ -609,7 +594,7 @@ export function ConversationQuestion({
   );
 }
 
-const restingRuntime: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
+const restingRuntime: ConversationRuntime = { status: "idle", approvals: [], queued: [] };
 
 /** Ce qui a été demandé à un travail de fond : par une automatisation, ou par l’agent qui a confié la tâche. */
 function WorkRequest({ header, turn }: { header: ConversationHeader; turn: Turn }) {
@@ -941,9 +926,6 @@ export function Transcript({
   }
   for (const item of runtime.queued) {
     if (item.sending && !isWatchMessage(item.id)) entries.push(<LeavingEntry key={item.id} cwd={cwd} item={item} />);
-  }
-  for (const placement of runtime.questions) {
-    entries.push(<QuestionCard key={placement.requestId} conversation={conversationId} question={placement} />);
   }
 
   return (

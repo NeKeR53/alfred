@@ -109,12 +109,7 @@ export const voice = {
   qwenMissing: "La voix d’Alfred n’est pas installée : en attendant, la voix du système parle.",
   stopVoice: "Arrêter la voix",
   path: {
-    empty: (placeholder: string) => ` Vide : ${placeholder}.`,
-    edit: (label: string) => `Modifier : ${label}`,
     save: "Enregistrer",
-    path: "Chemin",
-    pick: (label: string) => `Choisir un fichier : ${label}`,
-    clear: (label: string) => `Effacer : ${label}`,
   },
   button: {
     stopReading: "Arrêter la lecture",

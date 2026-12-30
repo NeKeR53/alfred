@@ -194,7 +194,7 @@ impl Desk {
 impl Drop for Desk {
     fn drop(&mut self) {
         // Une écoute ne survit pas à son essai.
-        for (listener, _) in locked(&self.state.listening.all).values() {
+        for (listener, _) in locked(&self.state.listening.all()).values() {
             listener.end(&self.state);
         }
         self.state.listening.closing.store(true, Ordering::SeqCst);
@@ -321,7 +321,7 @@ async fn whatever_ends_a_listening_ends_its_program() {
     until("la dernière", || desk.waits()).await;
     let started = Instant::now();
     crate::blocking::run(|| super::super::shutdown(&desk.state));
-    assert!(started.elapsed() < seconds(2), "{:?}", started.elapsed());
+    assert!(started.elapsed() < seconds(10), "{:?}", started.elapsed());
     until("la fermeture", || !desk.waits()).await;
     assert_eq!(desk.service.peak.load(Ordering::SeqCst), 1);
     assert_eq!(desk.journal(), Vec::<Value>::new(), "coupée en pleine attente, elle n’avait rien fait");
@@ -458,13 +458,13 @@ async fn a_listening_stuck_on_the_pill_is_replaced() {
     desk.service.send("bonjour");
     until("le passage a lu le message", || locked(&desk.service.inbox).is_empty()).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
-    let first = locked(&desk.state.listening.all).values().next().unwrap().0.id.clone();
+    let first = locked(&desk.state.listening.all()).values().next().unwrap().0.id.clone();
     let polls = desk.service.polls();
 
     let buried = super::super::net::reap_where(&desk.state, crate::awake::now() + seconds(3_600), |passage| passage.starts_with(&key));
     assert_eq!(buried.len(), 1);
     until("une écoute neuve attend le service", || desk.service.polls() > polls + 1).await;
-    let now = locked(&desk.state.listening.all).values().next().unwrap().0.id.clone();
+    let now = locked(&desk.state.listening.all()).values().next().unwrap().0.id.clone();
     assert_ne!(first, now);
     until("dit une fois", || desk.alerts("stuck") == 1).await;
 

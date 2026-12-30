@@ -27,7 +27,7 @@ import { usePageChoice } from "./pageChoices";
 import { ownedBy, pageConversations, SHOWN_CONVERSATIONS, useHarnessAlert } from "./pageConversations";
 import { declaredModel, type ModuleRule, pageAgentModelOf, sameModel } from "./pageModel";
 import { type ModelChoice, useAgentPreferences, usePreferences } from "./panel/agentPreferences";
-import { type AgentDefaults, bindAgentQuestions, useAgents } from "./store";
+import { type AgentDefaults, useAgents } from "./store";
 import { useRenameConversation } from "./useRenameConversation";
 import { sendUserMessage, sendUserWords } from "./userWords";
 
@@ -116,7 +116,6 @@ export function ModuleAgentPage({ page, shown }: { page: ResolvedPage; shown: bo
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: les conversations sont celles de l’espace ouvert.
   useEffect(() => {
-    bindAgentQuestions();
     void load().catch(reportLoad);
   }, [load, spacePath]);
 

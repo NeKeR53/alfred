@@ -236,7 +236,7 @@ describe("page Agent", () => {
       useAgents.setState((state) => ({
         runtime: {
           ...state.runtime,
-          c1: { status: "responding", approvals: [], questions: [], queued: [], planLive: true },
+          c1: { status: "responding", approvals: [], queued: [], planLive: true },
         },
       })),
     );
@@ -286,7 +286,7 @@ describe("page Agent", () => {
     last("cancelled");
     act(() =>
       useAgents.setState((state) => ({
-        runtime: { ...state.runtime, c1: { status: "idle", approvals: [], questions: [], queued: [], planLive: true } },
+        runtime: { ...state.runtime, c1: { status: "idle", approvals: [], queued: [], planLive: true } },
       })),
     );
     await user.click(await screen.findByRole("button", { name: /^Reprendre/ }));
@@ -296,7 +296,7 @@ describe("page Agent", () => {
     last("done");
     act(() =>
       useAgents.setState((state) => ({
-        runtime: { ...state.runtime, c1: { status: "idle", approvals: [], questions: [], queued: [], planLive: true } },
+        runtime: { ...state.runtime, c1: { status: "idle", approvals: [], queued: [], planLive: true } },
       })),
     );
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Étape \d/ })).toBeNull());
@@ -315,7 +315,7 @@ describe("page Agent", () => {
       useAgents.setState((state) => ({
         runtime: {
           ...state.runtime,
-          c1: { status: "responding", approvals: [], questions: [], queued: [], planLive: true },
+          c1: { status: "responding", approvals: [], queued: [], planLive: true },
         },
       })),
     );
@@ -365,7 +365,7 @@ describe("page Agent", () => {
         runtime: {
           ...state.runtime,
           c1: {
-            ...(state.runtime.c1 ?? { status: "idle", approvals: [], questions: [], queued: [] }),
+            ...(state.runtime.c1 ?? { status: "idle", approvals: [], queued: [] }),
             tasks,
             courses: {
               "Relire le module": {
@@ -490,9 +490,7 @@ describe("page Agent", () => {
     expect(within(tree).queryByRole("row", { name: "ventes" })).toBeNull();
 
     // Un délégué se met au travail : elle se déplie, ses délégués dessous, dans l’ordre où elle les a lancés.
-    act(() =>
-      useAgents.setState({ runtime: { d1: { status: "responding", approvals: [], questions: [], queued: [] } } }),
-    );
+    act(() => useAgents.setState({ runtime: { d1: { status: "responding", approvals: [], queued: [] } } }));
     await waitFor(() =>
       expect(within(tree).getByRole("row", { name: "Ventes Q3" })).toHaveAttribute("aria-expanded", "true"),
     );
@@ -532,9 +530,7 @@ describe("page Agent", () => {
     render(<AgentPageWithTracking />);
     const panel = await screen.findByLabelText("Suivi des conversations");
     const list = await within(panel).findByRole("region", { name: "Conversations" });
-    act(() =>
-      useAgents.setState({ runtime: { c1: { status: "responding", approvals: [], questions: [], queued: [] } } }),
-    );
+    act(() => useAgents.setState({ runtime: { c1: { status: "responding", approvals: [], queued: [] } } }));
     await waitFor(() => expect(list).toHaveTextContent("1 au travail"));
     const row = within(list).getByRole("row", { name: "Alfred" });
     expect(row).toHaveTextContent("Au travail");

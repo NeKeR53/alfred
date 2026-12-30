@@ -52,7 +52,6 @@ fn fausse_interface(state: &Arc<AppState>) {
                     "page": page, "title": "Page", "displayed": true, "data": capture, "mimeType": "image/png",
                     "width": 1280, "height": 800, "clipped": false, "runtimeError": null,
                 }),
-                "agent:question" => json!({ "answer": "Fais au mieux, sans autre question." }),
                 "agent:notify" => json!({ "system": false }),
                 _ => continue,
             };

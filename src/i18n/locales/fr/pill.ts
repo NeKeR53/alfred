@@ -58,7 +58,6 @@ export const pill = {
     finder: "Montrer dans le Finder",
     explorer: "Montrer dans l’Explorateur",
     conversation: "Ouvrir la conversation",
-    copyAnswer: "Copier la réponse",
     copyError: "Copier l’erreur",
     copyFile: "Copier le fichier",
     copyAll: (count: number) => `Copier les ${count}`,

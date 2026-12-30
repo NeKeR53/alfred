@@ -6,7 +6,6 @@ import { conversationState } from "./summary";
 const runtime = (patch: Partial<ConversationRuntime> = {}): ConversationRuntime => ({
   status: "idle",
   approvals: [],
-  questions: [],
   queued: [],
   ...patch,
 });

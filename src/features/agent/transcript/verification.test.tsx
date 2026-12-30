@@ -16,7 +16,7 @@ import { turnVerification } from "../lib/verification";
 import type { Conversation, ConversationRuntime, Turn, TurnItem } from "../model";
 import { Transcript } from "../Transcript";
 
-const idle: ConversationRuntime = { status: "idle", approvals: [], questions: [], queued: [] };
+const idle: ConversationRuntime = { status: "idle", approvals: [], queued: [] };
 
 function conversation(turns: Turn[]): Conversation {
   return {

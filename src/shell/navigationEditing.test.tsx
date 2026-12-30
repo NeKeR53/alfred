@@ -10,7 +10,7 @@ import type { ResolvedPage, ResolvedSection, Snapshot } from "../lib/types";
 import { AppShell } from "./AppShell";
 import { useMenuZones } from "./menuZones";
 import { applyLayoutChange } from "./navigationEditing";
-import { type FullLayout, project, SETTINGS_SECTION, setModuleHidden, setPageHidden } from "./navigationLayout";
+import { type FullLayout, project, SETTINGS_SECTION, setPageHidden } from "./navigationLayout";
 import { useNotifications } from "./notifications";
 import { useShell } from "./store";
 
@@ -414,7 +414,13 @@ describe("réorganisation de la navigation", () => {
     renderShell(true);
     await openSettings();
     await act(async () => {
-      await applyLayoutChange((current) => setModuleHidden(current, "crm", true));
+      // Ce que l’ordre gardé dit d’un module masqué (par un agent) : la page Réglages le montre tel.
+      const overrides = { "module:crm": { hidden: true } };
+      await applyLayoutChange(() => ({
+        layout: { sections: [], tabs: {}, settings: [], overrides },
+        message: "Masquage du module CRM partagé",
+        announce: "Module CRM partagé masqué.",
+      }));
     });
     expect(sidebarLabels()).toEqual(["Suivi", "Compta"]);
     await waitFor(() => expect(lastLayoutCall()?.message).toBe("Masquage du module CRM partagé"));

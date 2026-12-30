@@ -133,7 +133,7 @@ impl Access {
 pub async fn handle(state: &Arc<AppState>, command: &str, _args: &Value) -> Option<AppResult<Value>> {
     let report = match command {
         // Ce qu’on sait déjà, sans attendre le réseau.
-        "creator.access" => state.creator.report(),
+        "creator.access" => access(state).report(),
         "creator.check" => check(state).await,
         _ => return None,
     };
@@ -152,21 +152,26 @@ pub fn follow(state: &Arc<AppState>, command: &str, args: &Value) {
     let refreshed = command == "marketplace.refresh"
         || (command == "marketplace.updates" && args.get("refresh").and_then(Value::as_bool) == Some(true));
     let changed = matches!(command, "marketplace.add" | "marketplace.remove");
-    if !(refreshed || changed) || state.creator.granted.load(Ordering::SeqCst) {
+    if !(refreshed || changed) || access(state).granted.load(Ordering::SeqCst) {
         return;
     }
-    let fresh = state.creator.report().allowed == Some(true)
-        && state.creator.finished.lock().is_ok_and(|at| at.is_some_and(|at| at.elapsed() < FRESH));
+    let fresh = access(state).report().allowed == Some(true)
+        && access(state).finished.lock().is_ok_and(|at| at.is_some_and(|at| at.elapsed() < FRESH));
     if refreshed && fresh {
         return;
     }
     start(state.clone());
 }
 
+/// Le droit de créer, demandé aux marketplaces, dans cette instance d’Alfred ; jamais gardé d’un lancement à l’autre.
+fn access(state: &AppState) -> Arc<Access> {
+    state.part()
+}
+
 /// Redemande le droit à chaque marketplace. Un appel qui attend derrière une vérification commencée après lui en prend
 /// le résultat.
 pub async fn check(state: &Arc<AppState>) -> Report {
-    let access = &state.creator;
+    let access = access(state);
     if access.granted.load(Ordering::SeqCst) {
         return access.report();
     }
@@ -211,7 +216,9 @@ async fn ask_all(state: &Arc<AppState>) -> Report {
         let (slots, dir) = (slots.clone(), dir.clone());
         asking.spawn(crate::blocking::off_workers(async move {
             let _slot = slots.acquire_owned().await;
-            let asked = tokio::task::spawn_blocking(move || ask(&dir, &url));
+            // L’échéance arrête git lui-même : abandonner la réponse ne l’arrêtait pas.
+            let deadline = Instant::now() + PATIENCE;
+            let asked = tokio::task::spawn_blocking(move || ask(&dir, &url, deadline));
             let right = match tokio::time::timeout(PATIENCE, asked).await {
                 Ok(Ok(right)) => right,
                 _ => Right::Unreachable,
@@ -223,7 +230,7 @@ async fn ask_all(state: &Arc<AppState>) -> Report {
         let Ok((id, right)) = answer else { continue };
         rights.insert(id, right);
         // Un seul oui suffit : un marketplace lent ne retient pas celui qui a répondu.
-        if right == Right::Writable && state.creator.report().allowed != Some(true) {
+        if right == Right::Writable && access(state).report().allowed != Some(true) {
             tell(state, Report::of(rights.clone()));
         }
     }
@@ -233,7 +240,7 @@ async fn ask_all(state: &Arc<AppState>) -> Report {
 /// Retient la réponse et l’annonce, même inchangée : une interface qui a perdu une annonce se remet à jour seule à la
 /// vérification suivante.
 fn tell(state: &AppState, report: Report) {
-    state.creator.known.send_replace(report.clone());
+    access(state).known.send_replace(report.clone());
     state.emit(CHECKED, serde_json::to_value(&report).unwrap_or_default());
 }
 
@@ -262,9 +269,9 @@ fn probe_env() -> Vec<(&'static str, String)> {
 }
 
 /// Demande au serveur le droit d’écrire, sans rien lui envoyer.
-fn ask(dir: &Path, url: &str) -> Right {
+fn ask(dir: &Path, url: &str, deadline: Instant) -> Right {
     let push = ["push", "--dry-run", "--quiet", "--no-verify", "--", url, PROBE_REF];
-    match marketplace::remote_git_with(dir, &push, &probe_env()) {
+    match marketplace::remote_git_until(dir, &push, &probe_env(), Some(deadline)) {
         Ok(_) => Right::Writable,
         Err(error) if unanswered(&marketplace::stderr_of(&error)) => Right::Unreachable,
         Err(_) => Right::Refused,
@@ -284,10 +291,10 @@ fn unanswered(stderr: &str) -> bool {
 /// Refuse si la personne n’a pas le droit de créer. Un droit connu suffit ; sinon il est redemandé, et la première
 /// réponse favorable est la bonne.
 pub async fn require(state: &Arc<AppState>) -> AppResult<()> {
-    if state.creator.report().allowed == Some(true) {
+    if access(state).report().allowed == Some(true) {
         return Ok(());
     }
-    let mut known = state.creator.known.subscribe();
+    let mut known = access(state).known.subscribe();
     let asked = state.clone();
     let checking = crate::blocking::spawn(async move { check(&asked).await });
     let report = tokio::select! {
@@ -331,7 +338,7 @@ pub(crate) fn new_client(state: &AppState, args: &Value) -> bool {
 
 /// Ce que `space_overview` dit à l’agent quand la création est bloquée ; `None` sinon.
 pub fn notice(state: &AppState) -> Option<String> {
-    let report = state.creator.report();
+    let report = access(state).report();
     (report.allowed == Some(false)).then(|| {
         format!(
             "{} N’écris aucun fichier de module : dis-le à l’utilisateur.",
@@ -366,10 +373,32 @@ mod tests {
         format!("http://127.0.0.1:{port}/equipe/modules.git")
     }
 
-    /// Port où personne n’écoute.
-    fn closed() -> String {
-        let port = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
-        format!("http://127.0.0.1:{port}/equipe/modules.git")
+    /// Port où personne n’écoute : la prise le garde, sans `listen`, pour qu’aucun autre test ne le reprenne.
+    fn closed() -> (tokio::net::TcpSocket, String) {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = socket.local_addr().unwrap().port();
+        (socket, format!("http://127.0.0.1:{port}/equipe/modules.git"))
+    }
+
+    /// Serveur qui ne répond jamais, et le nombre de connexions reçues puis encore ouvertes.
+    fn mute() -> (String, Arc<[AtomicU64; 2]>) {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let counts: Arc<[AtomicU64; 2]> = Arc::default();
+        let seen = counts.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                seen[0].fetch_add(1, Ordering::SeqCst);
+                seen[1].fetch_add(1, Ordering::SeqCst);
+                let seen = seen.clone();
+                std::thread::spawn(move || {
+                    while matches!(stream.read(&mut [0u8; 4096]), Ok(read) if read > 0) {}
+                    seen[1].fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+        });
+        (format!("http://127.0.0.1:{port}/equipe/modules.git"), counts)
     }
 
     struct Desk {
@@ -381,7 +410,7 @@ mod tests {
         fn new() -> Self {
             let root = tempfile::tempdir().unwrap();
             let state = AppState::new(&root.path().join("donnees")).unwrap();
-            state.creator.grant(false);
+            access(&state).grant(false);
             Self { root, state }
         }
 
@@ -465,7 +494,8 @@ mod tests {
         desk.plug(&[("a", &writable)]);
         assert_eq!(check(&desk.state).await.allowed, Some(true));
         let mut events = desk.state.events.subscribe();
-        for url in [closed(), server(Some("503 Service Unavailable"))] {
+        let (_held, nobody) = closed();
+        for url in [nobody, server(Some("503 Service Unavailable"))] {
             desk.plug(&[("a", &url)]);
             let report = check(&desk.state).await;
             assert_eq!((report.allowed, report.reason), (Some(false), Some(Reason::Unreachable)), "{url}");
@@ -479,7 +509,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn un_marketplace_muet_ne_retient_ni_l_ecran_ni_celui_qui_a_repondu() {
         let desk = Desk::new();
-        let (writable, mute) = (desk.writable(), server(None));
+        let (writable, (mute, connections)) = (desk.writable(), mute());
         desk.plug(&[("a", &mute), ("b", &writable)]);
         let started = Instant::now();
         start(desk.state.clone());
@@ -493,6 +523,13 @@ mod tests {
         desk.plug(&[("a", &mute)]);
         let report = check(&desk.state).await;
         assert_eq!((report.allowed, report.reason), (Some(false), Some(Reason::Unreachable)));
+        // Abandonné veut dire arrêté : plus aucun git ne tient sa connexion.
+        let abandoned = Instant::now();
+        while connections[1].load(Ordering::SeqCst) > 0 {
+            assert!(abandoned.elapsed() < Duration::from_secs(5), "git tourne encore");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(connections[0].load(Ordering::SeqCst) > 0);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -525,7 +562,7 @@ mod tests {
     async fn le_droit_suit_la_liste_des_marketplaces() {
         let desk = Desk::new();
         let writable = desk.writable();
-        let mut known = desk.state.creator.known.subscribe();
+        let mut known = access(&desk.state).known.subscribe();
         let added = dispatch(desk.state.clone(), "marketplace.add", json!({ "url": writable })).await.unwrap();
         let wait = Duration::from_secs(20);
         tokio::time::timeout(wait, known.wait_for(|report| report.allowed == Some(true))).await.unwrap().unwrap();

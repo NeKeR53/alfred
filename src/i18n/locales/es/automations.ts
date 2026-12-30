@@ -132,15 +132,6 @@ export const automations: typeof reference = {
   askAlfred: "Preguntar a Alfred",
   alfredNotOpened: "Alfred no se ha abierto",
   minutesUnit: "minutos",
-  maxDurationExisting:
-    "Incluida la espera de su turno. Pasado ese tiempo, el mensaje sale de la cola o se detiene el turno, y la ejecución cuenta como un error.",
-  maxDurationNew: "Pasado ese tiempo, la conversación se detiene y la ejecución cuenta como un error.",
-  newConversationOption: "Una conversación nueva en cada ejecución",
-  existingConversationOption: "Una conversación existente",
-  choose: "Elegir…",
-  loading: "Cargando…",
-  targetDescription:
-    "Una conversación existente: la pasada usa su modo. «Preguntar siempre» no sirve, porque nadie responde.",
   trigger: "Desencadenante",
   cronOption: "Planificación",
   cronDescription: "A horas fijas, en hora local.",
@@ -193,8 +184,6 @@ export const automations: typeof reference = {
       example: `{\n  "title": "Correo importante",\n  "description": "$prev.sujet",\n  "tone": "info"\n}`,
     },
   },
-  stepAgentDescription:
-    "Alfred, uno de sus agentes o el agente de una página. Nadie mira: mismos límites que una acción Agente.",
   stepAskLabel: "pregunta al usuario",
   stepKindAsk: "Una pregunta al usuario",
   askQuestion: "Pregunta",

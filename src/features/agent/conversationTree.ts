@@ -88,50 +88,7 @@ export function familyState(node: ConversationNode): ConversationState {
   return node.state;
 }
 
-/** Icône d’état en tête d’une ligne du menu (`Sidebar.TreeItem` compact, D-628 de socle-ui). */
-export type RowState = "question" | "error" | "running" | "done" | "idle";
-
-/**
- * Icône d’état de la ligne, comme dans la section Agents de OneApp : « ? » si elle ou un délégué attend une réponse ;
- * l’alerte si elle ou un délégué a échoué ; la roue si elle ou un délégué travaille ; la coche si elle a fini sans
- * être lue ; sinon la bulle.
- */
-export function rowState(node: ConversationNode): RowState {
-  const delegates = node.delegates.map((delegate) => delegate.state);
-  if (node.state === "attention" || delegates.includes("attention")) return "question";
-  if (node.state === "error" || delegates.includes("error")) return "error";
-  if (isWorking(familyState(node))) return "running";
-  return node.state === "done" ? "done" : "idle";
-}
-
 /** Coordinatrice dépliée d’office dans la liste de la page Agent : un de ses délégués travaille ou attend une réponse. */
 export function delegatesActive(node: ConversationNode): boolean {
   return node.delegates.some((delegate) => isWorking(delegate.state) || delegate.state === "attention");
-}
-
-/** Coordinatrice dépliée d’office dans le menu, comme dans OneApp : un de ses délégués attend une réponse ou a échoué. */
-export function delegatesAlert(node: ConversationNode): boolean {
-  return node.delegates.some((delegate) => delegate.state === "attention" || delegate.state === "error");
-}
-
-/**
- * Ligne résumé d’une coordinatrice repliée : le nombre de délégués, puis ceux qui attendent une réponse, ceux au
- * travail et ceux en échec (« 3 délégués · 1 réponse attendue · 2 au travail »). Les non-lus, Socle les ajoute.
- */
-export function delegatesSummary(node: ConversationNode): string | undefined {
-  if (!node.delegates.length) return undefined;
-  const count = (wanted: (state: ConversationState) => boolean) =>
-    node.delegates.filter((delegate) => wanted(delegate.state)).length;
-  const attention = count((state) => state === "attention");
-  const working = count(isWorking);
-  const failed = count((state) => state === "error");
-  const t = messages().agent.tree;
-  return [
-    t.delegates(node.delegates.length),
-    attention ? t.awaitingAnswers(attention) : "",
-    working ? t.working(working) : "",
-    failed ? t.failed(failed) : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }

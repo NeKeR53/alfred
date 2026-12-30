@@ -97,8 +97,6 @@ export const agent: typeof reference = {
     undone: "Modifica annullata",
     undoneDescription: (several: boolean) =>
       `Lo spazio di lavoro è tornato allo stato precedente a ${several ? "questi messaggi" : "questo turno"}.`,
-    wherePlacePage: "Dove devo posizionare la nuova pagina?",
-    choosePlacement: "Scegli dove posizionare la pagina.",
     cannotUndoLater: (error: string) => `Questo turno non potrà essere annullato: ${error}`,
     cannotUndo: (error: string) => `Questo turno non può essere annullato: ${error}`,
     photoTooSlow:
@@ -175,41 +173,6 @@ export const agent: typeof reference = {
     name: "Nome",
     notRead: "Conversazioni non lette",
   },
-  placement: {
-    colors: {
-      steel: "Acciaio",
-      blue: "Blu",
-      violet: "Viola",
-      pink: "Rosa",
-      red: "Rosso",
-      orange: "Arancione",
-      green: "Verde",
-      teal: "Verde acqua",
-    },
-    title: "Dove mettere questa pagina?",
-    formLabel: "Posizione della nuova pagina",
-    pageTitle: "Titolo della pagina",
-    location: "Posizione",
-    menu: "Nuova voce del menu a sinistra",
-    tab: "Scheda di una sezione esistente",
-    panel: "Pannello destro di una pagina esistente",
-    settings: "Scheda delle Impostazioni",
-    menuName: "Nome nel menu",
-    icon: "Icona",
-    iconDescription: "Nome Lucide, ad esempio list-checks.",
-    color: "Colore",
-    section: "Sezione",
-    page: "Pagina",
-    panelRole: "Uso del pannello",
-    panelRoles: {
-      detail: "Dettaglio dell’elemento scelto",
-      assistant: "Assistente",
-      tools: "Strumenti",
-      preview: "Anteprima",
-      activity: "Attività",
-    },
-    submit: "Posiziona la pagina",
-  },
   composer: {
     autonomies: {
       ask: "Chiedere fuori dalle sue cartelle",
@@ -255,10 +218,7 @@ export const agent: typeof reference = {
     entrusted: (harness: string, model: string, module: string, secret: boolean) =>
       `Attività affidata a ${harness} · ${model} (modulo ${module}${secret ? ", segreto" : ""})`,
     withRole: (label: string, role: string) => `${label} · ${role.charAt(0).toLowerCase()}${role.slice(1)}`,
-    delegates: (count: number) => `${count} ${plural(count, "delegato", "delegati")}`,
-    awaitingAnswers: (count: number) => `${count} ${plural(count, "risposta attesa", "risposte attese")}`,
     working: (count: number) => `${count} al lavoro`,
-    failed: (count: number) => `${count} non ${plural(count, "riuscita", "riuscite")}`,
   },
   list: {
     taskNotStopped: "Attività non fermata",

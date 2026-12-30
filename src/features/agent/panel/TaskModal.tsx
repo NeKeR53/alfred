@@ -103,7 +103,7 @@ function DelegateConversation({ id }: { id: string }) {
   );
 }
 
-const IDLE = { status: "idle" as const, approvals: [], questions: [], queued: [] };
+const IDLE = { status: "idle" as const, approvals: [], queued: [] };
 
 function taskState(task: AgentTask): string {
   const t = messages().agent.tasks;

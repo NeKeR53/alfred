@@ -19,7 +19,7 @@ import { setCoordinator } from "./delegation";
 import type { ConversationHeader } from "./model";
 import { listedConversations } from "./pageOrigin";
 import { usePreferences } from "./panel/agentPreferences";
-import { bindAgentQuestions, useAgents } from "./store";
+import { useAgents } from "./store";
 import { ensureThread, openThread, threadNow } from "./threadActions";
 import { useRenameConversation } from "./useRenameConversation";
 
@@ -314,7 +314,6 @@ export function AgentPage({ detached = false }: { detached?: boolean } = {}) {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: les conversations sont celles de l’espace ouvert.
   useEffect(() => {
-    bindAgentQuestions();
     void load().catch(reportLoad);
   }, [load, spacePath]);
 

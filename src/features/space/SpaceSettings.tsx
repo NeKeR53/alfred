@@ -235,8 +235,6 @@ export function useSpacesRubric(): RubricView {
   };
 }
 
-export { useAppearanceSections } from "./AppearanceSettings";
-
 /** Dernières modifications montrées dans la rubrique ; le reste s’ouvre avec « Tout voir ». */
 const RECENT = 5;
 

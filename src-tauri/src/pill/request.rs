@@ -41,6 +41,9 @@ pub struct Request {
     answered: bool,
 }
 
+/// Sa dernière demande à voir, dans cette instance d’Alfred.
+type Last = std::sync::Mutex<Option<Request>>;
+
 /// Sa dernière demande disait de l’entendre.
 fn aloud() -> std::sync::MutexGuard<'static, Option<(String, Instant)>> {
     static ALOUD: std::sync::Mutex<Option<(String, Instant)>> = std::sync::Mutex::new(None);
@@ -61,27 +64,30 @@ pub(super) fn asked_aloud(conversation: &str) -> bool {
 /// Il vient de dire `text` dans cette conversation.
 pub fn spoke(state: &AppState, conversation: &str, text: &str) {
     *aloud() = asks_aloud(text).then(|| (conversation.to_string(), Instant::now()));
-    if let Ok(mut last) = state.last_request.lock() {
+    let last = state.part::<Last>();
+    if let Ok(mut last) = last.lock() {
         let (sees, starts) = (super::contents::asks_to_see(text), super::contents::asks_to_start(text));
         *last = Some(Request { sees, starts, conversation: conversation.to_string(), at: Instant::now(), answered: false });
-    }
+    };
 }
 
 /// Un message arrive chez l’agent de cette conversation. Une mission ou un passage prend le tour : ce qu’il montre n’est
 /// plus la réponse à la demande.
 pub fn delivered(state: &AppState, conversation: &str, message: Option<&str>) {
     let his = !message.is_some_and(|id| NOT_HIS.iter().any(|start| id.starts_with(start)));
-    if let Ok(mut last) = state.last_request.lock() {
+    let last = state.part::<Last>();
+    if let Ok(mut last) = last.lock() {
         if let Some(last) = last.as_mut().filter(|last| last.conversation == conversation) {
             last.answered = his;
         }
-    }
+    };
 }
 
 /// L’agent de cette conversation répond-il à une demande de voir ou de lancer ? Une seule fois par demande. `told` : le
 /// contenu se raconte ; `now` : l’agent a mis `openNow`.
 pub fn take(state: &AppState, conversation: &str, told: bool, now: bool) -> Option<Asked> {
-    let mut last = state.last_request.lock().ok()?;
+    let last = state.part::<Last>();
+    let mut last = last.lock().ok()?;
     let known = last.as_ref().filter(|last| last.conversation == conversation)?;
     let since = known.at.elapsed();
     // « Ouvre la présentation » la lance aussi.
@@ -124,7 +130,7 @@ mod tests {
         // Deux minutes plus tard, il est passé à autre chose.
         spoke(&state, "c1", "montre");
         delivered(&state, "c1", Some("pill-r3"));
-        state.last_request.lock().unwrap().as_mut().unwrap().at = Instant::now().checked_sub(STILL_THERE).unwrap();
+        state.part::<Last>().lock().unwrap().as_mut().unwrap().at = Instant::now().checked_sub(STILL_THERE).unwrap();
         assert!(!take(&state, "c1"));
     }
 
