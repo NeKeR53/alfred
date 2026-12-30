@@ -4,7 +4,7 @@
  */
 import { invoke } from "../../lib/native";
 import { createDomainStore } from "../../shell/domainStore";
-import type { KeptScript, ScriptsList } from "./api";
+import type { KeptScript, ScriptsList } from "./core";
 
 export const keptStore = createDomainStore<KeptScript[]>({
   name: "scripts gardés",

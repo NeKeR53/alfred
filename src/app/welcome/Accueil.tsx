@@ -17,7 +17,7 @@ import {
 } from "socle-ui";
 import { useHarnesses } from "../../features/agent/harness/installed";
 import { PROVIDER_LABEL } from "../../features/agent/harness/types";
-import { describeMemory } from "../../features/memory/api";
+import { describeMemory } from "../../features/memory/core";
 import { useMemory } from "../../features/memory/MemorySettings";
 import { openOnboarding } from "../../features/setup/Onboarding";
 import { accentLabel } from "../../features/space/AppearanceSettings";

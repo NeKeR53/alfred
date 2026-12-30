@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("../lib/native");
 
 import { ExampleNotice } from "../app/AppShell";
-import type { SetupStep } from "../features/setup/api";
+import type { SetupStep } from "../features/setup/core";
 import { SetupGate } from "../features/setup/SetupGate";
 import { invoke, onNativeEvent } from "../lib/native";
 import type { ModuleSummary, ResolvedFunction, Snapshot } from "../lib/types";

@@ -20,11 +20,8 @@ import { pickFolder } from "../../../lib/native";
 import { useRetain } from "../../../shell/domainStore";
 import { notify } from "../../../shell/notifications";
 import { useShell } from "../../../shell/store";
-import { openActivity, useActivityView } from "../../activity/open";
-import { rhythmLabel } from "../../activity/track";
-import { fromSpace } from "../../automations/model";
-import { automationsStore } from "../../automations/store";
-import { isTimed } from "../../automations/timed";
+import { openActivity, rhythmLabel, useActivityView } from "../../activity/api";
+import { automationsStore, fromSpace, isTimed } from "../../automations/api";
 import type { RosterAgent } from "../../roster/api";
 import {
   AgentLogoIcon,

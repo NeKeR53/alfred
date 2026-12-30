@@ -3,8 +3,9 @@
  * dit dans la pastille. Répondre ou ouvrir un fichier range la carte ; copier la laisse.
  */
 import { messages } from "../../i18n";
-import { stopSpeaking } from "../voice/api";
+import { stopSpeaking } from "../voice/light";
 import { openActivity, stopActivity, stopTask } from "./activities";
+import { ANSWER, CARD_TOOL, CHOICE, pathsOf, proposalOf } from "./cards";
 import {
   answerAction,
   answerChoice,
@@ -24,8 +25,7 @@ import {
   revealFile,
   showItem,
   tellAgent,
-} from "./api";
-import { ANSWER, CARD_TOOL, CHOICE, pathsOf, proposalOf } from "./cards";
+} from "./core";
 import { noticeId } from "./notices";
 import { run } from "./run";
 

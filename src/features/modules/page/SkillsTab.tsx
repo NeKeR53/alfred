@@ -45,33 +45,36 @@ import { notify } from "../../../shell/notifications";
 import { useShell } from "../../../shell/store";
 import type { RubricView } from "../../../shell/types";
 import { AgentLogoIcon, knownAgents, rosterStore } from "../../roster/api";
-import { openSettings } from "../../settings/open";
-import { AddSkillsDialog } from "../../skills/AddSkillsDialog";
+import { openSettings } from "../../settings/api";
 import {
+  AddSkillsDialog,
   type ApmMarketplace,
   type ApmStatus,
   type ApmUpdate,
   apmApi,
+  chooseAndImportSkill,
+  createSkillModule,
   heldUpdate,
+  importLocalSkill,
+  installAndActivate,
   keptUpdate,
   majorUpdate,
   needsApproval,
+  offerRow,
   pendingUpdate,
-  startApm,
-  useApm,
-} from "../../skills/apm";
-import {
-  chooseAndImportSkill,
-  createSkillModule,
-  importLocalSkill,
   removeSkill,
   SKILL_STATUS,
+  type SkillCard,
   type SkillRow,
+  skillOffers,
   skillRows,
+  skillsApi,
+  startApm,
+  startSkills,
   toggleSkill,
-} from "../../skills/model";
-import { installAndActivate, offerRow, skillOffers } from "../../skills/offers";
-import { type SkillCard, skillsApi, startSkills, useSkills } from "../../skills/store";
+  useApm,
+  useSkills,
+} from "../../skills/api";
 import {
   elementPolicy,
   marketplacePolicy,
@@ -79,7 +82,7 @@ import {
   startPolicies,
   type UpdatePolicy,
   usePolicies,
-} from "../../updates/policy";
+} from "../../updates/api";
 import { shortList } from "../lists";
 import { moduleTile } from "../moduleTile";
 import { sourceActions, sourcePolicy, useOpenedList, windowsSection } from "./ModulesRubric";

@@ -7,7 +7,7 @@ import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
-import { openActivity } from "../activity/open";
+import { openActivity } from "../activity/api";
 import { ensureThread, formatDateTimeShort, openThread, setComposerDraft } from "../agent/api";
 
 /** Compte rendu d’un passage, tel que le cœur le rend pour « Reprendre avec ». */

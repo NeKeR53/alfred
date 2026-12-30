@@ -18,6 +18,18 @@ import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import {
+  type Api,
+  chooseOnlineModel,
+  chosenLocal,
+  configureFile,
+  configureKokoro,
+  configureOnline,
+  FILE,
+  KOKORO,
+  saveOnline,
+  tryOnline,
+} from "./configure";
+import {
   AI_EVENTS,
   type AiProviders,
   chooseLocalModel,
@@ -33,19 +45,7 @@ import {
   readLocalModels,
   readProviders,
   setProvider,
-} from "./api";
-import {
-  type Api,
-  chooseOnlineModel,
-  chosenLocal,
-  configureFile,
-  configureKokoro,
-  configureOnline,
-  FILE,
-  KOKORO,
-  saveOnline,
-  tryOnline,
-} from "./configure";
+} from "./core";
 
 /** Entrée « Autre service… » du choix du service, et « Autres modèles… » du menu. */
 const OTHER = "other";

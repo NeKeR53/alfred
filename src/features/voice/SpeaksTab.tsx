@@ -13,10 +13,9 @@ import { AlfredIcon } from "../../shell/AlfredIcon";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import type { RubricView } from "../../shell/types";
-import { setProvider } from "../aiModels/api";
-import { useWorks } from "../aiModels/works";
-import { openSettings } from "../settings/open";
-import { listSystemVoices, type SystemVoice } from "./api";
+import { setProvider, useWorks } from "../aiModels/api";
+import { openSettings } from "../settings/api";
+import { listSystemVoices, type SystemVoice } from "./core";
 import {
   chooseMainVoice,
   type LibraryVoice,

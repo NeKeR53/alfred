@@ -4,7 +4,7 @@
  * place de la diapo, et la rend ensuite (AP-179). Rien d’autre.
  */
 import { markdownUrl } from "../agent/light";
-import { followPillLink, openVideo } from "./api";
+import { followPillLink, openVideo } from "./core";
 import { sayError } from "./store";
 
 /** Un chemin ou `file:` vers un fichier qui se lit ; le cœur le vérifie. */

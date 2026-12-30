@@ -7,7 +7,7 @@ import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import type { Autonomy } from "../agent/api";
-import type { Skill, SkillsList } from "../skills/store";
+import type { Skill, SkillsList } from "../skills/api";
 
 export const AUTONOMIES: Autonomy[] = ["auto", "ask", "strict", "workspace"];
 

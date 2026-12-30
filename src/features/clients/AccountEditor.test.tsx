@@ -12,7 +12,7 @@ import { useAccountsRubric } from "../modules/page/AccountsRubric";
 import { useModulesPage } from "../modules/page/open";
 import { useModules } from "../modules/store";
 import { renderSections } from "../space/sections.test-helper";
-import type { VaultEntry } from "../vault/api";
+import type { VaultEntry } from "../vault/core";
 import type {
   AuthType,
   ClientConfig,
@@ -21,7 +21,7 @@ import type {
   ClientItem,
   ClientNeedItem,
   ClientValidation,
-} from "./api";
+} from "./core";
 
 /**
  * Un compte s’ajoute, se connecte, se relit et se change depuis Réglages › Comptes. Le service vient de son module : on

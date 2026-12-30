@@ -49,7 +49,7 @@ import {
   useAgents,
   useHarnessCatalog,
 } from "../agent/api";
-import { moduleSecret, useSecrets } from "../aiModels/secret";
+import { moduleSecret, useSecrets } from "../aiModels/api";
 import type { AutomationItem, AutomationsList } from "../automations/api";
 import { AgentFolders, useAgentFolders } from "./AgentFolders";
 import type { LookChoice } from "./AgentIconPanel";

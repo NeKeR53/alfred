@@ -3,7 +3,7 @@ import { lazy, Suspense } from "react";
 import { DescriptionList, Link, type PreviewSheet, Stack, Text } from "socle-ui";
 import { useT } from "../../../i18n";
 import { plain } from "../../../lib/inlineText";
-import type { PillShow } from "../api";
+import type { PillShow } from "../core";
 import { FormattedText } from "../FormattedText";
 import { openLink } from "../openLink";
 import { excerptOf, headOf, isPicture, knownDomains, type Reading, readingOf } from "./arrange";

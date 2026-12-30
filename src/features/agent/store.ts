@@ -23,8 +23,7 @@ import {
   rosterStore,
   tracesStore,
 } from "../roster/api";
-import { hush } from "../voice/api";
-import { isSpokenRequest } from "../voice/spokenRequest";
+import { hush, isSpokenRequest } from "../voice/api";
 import { currentLabel, isAgentConversation } from "./agentLabel";
 import { appliedAutonomy } from "./autonomy";
 import { backgroundWorkOf, splitContract, threadShowing } from "./backgroundWork";

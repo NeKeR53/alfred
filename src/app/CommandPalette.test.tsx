@@ -1,17 +1,17 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { invoke } from "../../lib/native";
-import type { ResolvedFunction, Snapshot } from "../../lib/types";
-import { useNotifications } from "../../shell/notifications";
-import { useShell } from "../../shell/store";
-import type { ConversationHeader } from "../agent/model";
-import { useAgents } from "../agent/store";
-import { renderWithSocle as render } from "../space/sections.test-helper";
+import type { ConversationHeader } from "../features/agent/model";
+import { useAgents } from "../features/agent/store";
+import { usePalette } from "../features/palette/store";
+import { renderWithSocle as render } from "../features/space/sections.test-helper";
+import { invoke } from "../lib/native";
+import type { ResolvedFunction, Snapshot } from "../lib/types";
+import { useNotifications } from "../shell/notifications";
+import { useShell } from "../shell/store";
 import { CommandPalette } from "./CommandPalette";
-import { usePalette } from "./store";
 
-vi.mock("../../lib/native", () => ({
+vi.mock("../lib/native", () => ({
   invoke: vi.fn(),
   onNativeEvent: vi.fn(() => () => undefined),
 }));

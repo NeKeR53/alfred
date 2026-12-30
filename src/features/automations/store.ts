@@ -7,10 +7,10 @@
 import { type AlfredMessages, messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 import { createDomainStore } from "../../shell/domainStore";
-import type { RecentRuns } from "../journal/store";
+import type { RecentRuns } from "../journal/api";
 import type { ScheduleItem } from "../schedules/api";
 import type { WebhookItem } from "../webhooks/api";
-import type { AutomationsList } from "./api";
+import type { AutomationsList } from "./core";
 import { type Automation, fromSchedule, fromSpace, fromWebhook } from "./model";
 
 export interface AutomationsData extends AutomationsList {

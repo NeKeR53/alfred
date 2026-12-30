@@ -6,7 +6,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { NotificationCenter } from "socle-ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PageWindow } from "../app/PageWindow";
-import { cadence, spokenTime } from "../features/schedules/api";
+import { cadence, spokenTime } from "../features/schedules/core";
 import { openPageWindow } from "../lib/native";
 import type { ResolvedPage, Snapshot } from "../lib/types";
 import { frameContext, frameServices, handleFrameRequest } from "./frameBridge";

@@ -17,10 +17,8 @@ import type { Snapshot } from "../../lib/types";
 import { listIcon } from "../../shell/icons";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { moduleTile } from "../modules/moduleTile";
-import { openModules } from "../modules/page/open";
-import { type Accounts, type GrantedFolder, useModules } from "../modules/store";
-import { type Grant, useList } from "../space/SpaceSettings";
+import { type Accounts, type GrantedFolder, moduleTile, openModules, useModules } from "../modules/api";
+import { type Grant, useList } from "../space/api";
 
 /** Événements qui changent les accès : accord donné ou retiré, module installé ou retiré. */
 const GRANT_EVENTS = ["grants:changed", "space:changed"];

@@ -30,7 +30,7 @@ import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import type { RubricView } from "../../shell/types";
-import { moduleHue, moduleTile } from "../modules/moduleTile";
+import { moduleHue, moduleTile } from "../modules/api";
 import { parentName, spaceList, useSpaceActions } from "./spaceActions";
 
 export interface Grant {

@@ -31,7 +31,7 @@ import {
   rosterStore,
   TraceLine,
 } from "../roster/api";
-import { useHeard } from "../voice/heard";
+import { useHeard } from "../voice/api";
 import { Activities, type Activity, activityItems, hasActivityOutput, isRunning } from "./Activities";
 import { conversationLabel, useConversationLabel } from "./agentLabel";
 import { isAutomationRun, OPEN_REPORTS, splitContract, workAgent, workOutcome } from "./backgroundWork";

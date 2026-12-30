@@ -8,8 +8,8 @@ import { useWelcome } from "../../app/welcome/store";
 import { messages } from "../../i18n";
 import { onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
-import { openSettings } from "../settings/open";
-import { markMemoryAnnounced } from "./api";
+import { openSettings } from "../settings/api";
+import { markMemoryAnnounced } from "./core";
 
 export function watchMemoryAnnounce() {
   let isShown = false;

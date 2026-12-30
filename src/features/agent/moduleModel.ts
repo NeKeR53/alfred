@@ -8,7 +8,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
-import { harnessSecret, moduleSecret, type SecretListing, secrets, useSecrets } from "../aiModels/secret";
+import { harnessSecret, moduleSecret, type SecretListing, secrets, useSecrets } from "../aiModels/api";
 import type { Autonomy } from "./harness/types";
 import type { ModuleRule } from "./pageModel";
 import type { ModelChoice } from "./panel/agentPreferences";

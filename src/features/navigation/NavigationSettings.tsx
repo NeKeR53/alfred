@@ -25,9 +25,8 @@ import {
   setSectionIcon,
 } from "../../shell/navigationLayout";
 import { useShell } from "../../shell/store";
-import { moduleHue } from "../modules/moduleTile";
-import { openModules } from "../modules/page/open";
-import { openSettings } from "../settings/open";
+import { moduleHue, openModules } from "../modules/api";
+import { openSettings } from "../settings/api";
 
 /** Un nom vidé rend celui du module ; au-delà, il ne tient plus dans le menu. */
 const NAME_MAX = 120;

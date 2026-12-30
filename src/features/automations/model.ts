@@ -11,7 +11,7 @@ import { type AlfredMessages, messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 import { cadence, type ScheduleItem, scheduleKey } from "../schedules/api";
 import { hookKey, type WebhookItem } from "../webhooks/api";
-import { type AutomationItem, actionLabel, type RunResult, triggerLabel } from "./api";
+import { type AutomationItem, actionLabel, type RunResult, triggerLabel } from "./core";
 
 type AutomationOrigin = "space" | "schedule" | "webhook";
 

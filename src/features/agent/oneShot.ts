@@ -11,7 +11,7 @@ import { errorMessage } from "../../lib/errors";
 import { extractJson, validateSchema } from "../../lib/jsonSchema";
 import { AlfredError, invoke } from "../../lib/native";
 import { useShell } from "../../shell/store";
-import { secretRefused } from "../aiModels/secret";
+import { secretRefused } from "../aiModels/api";
 import { createSession } from "./harness/native";
 import type { HarnessEvent, HarnessSession, Provider } from "./harness/types";
 import { moduleOf, moduleRule } from "./moduleModel";

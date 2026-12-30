@@ -17,9 +17,8 @@ import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import type { RubricView } from "../../shell/types";
-import { readModuleProviders } from "../aiModels/api";
-import { configureModule } from "../aiModels/configure";
-import { moduleTile } from "../modules/moduleTile";
+import { configureModule, readModuleProviders } from "../aiModels/api";
+import { moduleTile } from "../modules/api";
 import { AgentLogoIcon, ALFRED_AGENT, knownAgents, rosterStore } from "../roster/api";
 import {
   consolidateMemory,
@@ -35,7 +34,7 @@ import {
   readMemoryModel,
   readMemoryWeeks,
   updateMemory,
-} from "./api";
+} from "./core";
 import { useRememberedFacts } from "./RememberedFacts";
 
 /** Un an de barres, en jours, et les durées permises des textes complets. */

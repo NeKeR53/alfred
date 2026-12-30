@@ -11,9 +11,8 @@ import { plain } from "../../lib/inlineText";
 import { invoke, notifySystem, onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { openConversation } from "../automations/agentRuns";
-import { openAnnounced } from "../pill/api";
-import { bindBell, readInPill } from "../pill/bell";
+import { openConversation } from "../automations/api";
+import { bindBell, openAnnounced, readInPill } from "../pill/api";
 import { openThread } from "./threadActions";
 
 export interface AgentNotifyRequest {

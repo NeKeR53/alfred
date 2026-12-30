@@ -20,8 +20,8 @@ import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
 import { isCreator, useShell } from "../../shell/store";
 import type { AgentEntry, AgentZone } from "../../shell/types";
-import { markFailuresSeen } from "../automations/supervision";
-import { pillViewStore, threadTarget, type WaitingQuestion } from "../pill/waiting";
+import { markFailuresSeen } from "../automations/api";
+import { pillViewStore, threadTarget, type WaitingQuestion } from "../pill/api";
 import {
   ALFRED_AGENT,
   agentOfConversation,

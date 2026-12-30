@@ -19,15 +19,16 @@ import { useT } from "../../../i18n";
 import { errorMessage } from "../../../lib/errors";
 import { useRetain } from "../../../shell/domainStore";
 import { notify } from "../../../shell/notifications";
-import { runAutomation } from "../../activity/actions";
-import { openActivity } from "../../activity/open";
-import { rhythmLabel } from "../../activity/track";
-import { openConversation } from "../../automations/agentRuns";
-import { fromSpace } from "../../automations/model";
-import { automationsStore } from "../../automations/store";
-import { type ActivitiesView, stopActivity, stopTask } from "../../pill/activities";
-import { forgetQuestion, revealQuestion } from "../../pill/api";
-import { pillViewStore } from "../../pill/waiting";
+import { openActivity, rhythmLabel, runAutomation } from "../../activity/api";
+import { automationsStore, fromSpace, openConversation } from "../../automations/api";
+import {
+  type ActivitiesView,
+  forgetQuestion,
+  pillViewStore,
+  revealQuestion,
+  stopActivity,
+  stopTask,
+} from "../../pill/api";
 import { ALFRED_AGENT, automationsOf, BUILDER_AGENT } from "../../roster/api";
 import { useConversationTasks } from "../ConversationList";
 import { openFileTab, useShownFile } from "../conversationViews";

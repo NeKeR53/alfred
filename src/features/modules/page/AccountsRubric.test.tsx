@@ -7,10 +7,10 @@ vi.mock("../../../lib/native");
 
 import { invoke, onNativeEvent, openExternal } from "../../../lib/native";
 import { useShell } from "../../../shell/store";
-import type { ClientInstanceItem, ClientItem } from "../../clients/api";
+import type { ClientInstanceItem, ClientItem } from "../../clients/core";
 import { useSkills } from "../../skills/store";
 import { renderSections } from "../../space/sections.test-helper";
-import type { VaultEntry } from "../../vault/api";
+import type { VaultEntry } from "../../vault/core";
 import { type Accounts, useModules } from "../store";
 import { useAccountsRubric } from "./AccountsRubric";
 import { accountsToFix } from "./accountRows";

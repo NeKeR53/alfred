@@ -30,32 +30,41 @@ import type { AlfredMessages } from "../../i18n";
 import { fr } from "../../i18n/locales/fr";
 import { listIcon } from "../../shell/icons";
 import type { BuiltInTab, RubricLoader } from "../../shell/types";
+import { loadAccessSettings } from "../access/api";
+import { loadActivitySettings } from "../activity/api";
+import { loadAgentsRubric, loadAnswerTab } from "../agentSettings/api";
+import { loadSensesTab } from "../aiModels/api";
+import { loadMemorySettings } from "../memory/api";
+import { loadAccountsRubric, loadModulesRubric, loadSkillsTab } from "../modules/api";
+import { loadNavigationSettings } from "../navigation/api";
+import { loadAppearanceSettings, loadSpaceSettings } from "../space/api";
+import { loadListensTab, loadMeetingTab, loadSpeaksTab } from "../voice/api";
 import { MODULES_RUBRIC, START_RUBRIC } from "./open";
 import { settingsEntries } from "./search";
 
 /** Chargeurs des rubriques : écrits une fois, ils identifient une rubrique déjà chargée. */
 const load = {
   start: () => import("./StartRubric").then((m) => m.useStartRubric),
-  appearance: () => import("../space/AppearanceSettings").then((m) => m.useAppearanceSections),
-  menu: () => import("../navigation/NavigationSettings").then((m) => m.useNavigationSections),
-  speaks: () => import("../voice/SpeaksTab").then((m) => m.useSpeaksTab),
-  listens: () => import("../voice/ListensTab").then((m) => m.useListensTab),
-  meeting: () => import("../voice/MeetingTab").then((m) => m.useMeetingTab),
+  appearance: () => loadAppearanceSettings().then((m) => m.useAppearanceSections),
+  menu: () => loadNavigationSettings().then((m) => m.useNavigationSections),
+  speaks: () => loadSpeaksTab().then((m) => m.useSpeaksTab),
+  listens: () => loadListensTab().then((m) => m.useListensTab),
+  meeting: () => loadMeetingTab().then((m) => m.useMeetingTab),
   shortcuts: () => import("../../app/ShortcutSettings").then((m) => m.useShortcutsRubric),
-  agents: () => import("../agentSettings/AgentsRubric").then((m) => m.useAgentsRubric),
-  answer: () => import("../agentSettings/AnswerTab").then((m) => m.useAnswerTab),
-  senses: () => import("../aiModels/SensesTab").then((m) => m.useSensesSections),
-  memory: () => import("../memory/MemorySettings").then((m) => m.useMemoryRubric),
-  automations: () => import("../activity/ActivitySettings").then((m) => m.useActivitySections),
-  installed: () => import("../modules/page/ModulesRubric").then((m) => m.useInstalledView),
-  discover: () => import("../modules/page/ModulesRubric").then((m) => m.useDiscoverView),
-  skillsHere: () => import("../modules/page/SkillsTab").then((m) => m.useSpaceSkillsView),
-  skillsComputer: () => import("../modules/page/SkillsTab").then((m) => m.useComputerSkillsView),
-  skillsOffered: () => import("../modules/page/SkillsTab").then((m) => m.useOfferedSkillsView),
-  accounts: () => import("../modules/page/AccountsRubric").then((m) => m.useAccountsRubric),
-  access: () => import("../access/AccessSettings").then((m) => m.useAccessSections),
+  agents: () => loadAgentsRubric().then((m) => m.useAgentsRubric),
+  answer: () => loadAnswerTab().then((m) => m.useAnswerTab),
+  senses: () => loadSensesTab().then((m) => m.useSensesSections),
+  memory: () => loadMemorySettings().then((m) => m.useMemoryRubric),
+  automations: () => loadActivitySettings().then((m) => m.useActivitySections),
+  installed: () => loadModulesRubric().then((m) => m.useInstalledView),
+  discover: () => loadModulesRubric().then((m) => m.useDiscoverView),
+  skillsHere: () => loadSkillsTab().then((m) => m.useSpaceSkillsView),
+  skillsComputer: () => loadSkillsTab().then((m) => m.useComputerSkillsView),
+  skillsOffered: () => loadSkillsTab().then((m) => m.useOfferedSkillsView),
+  accounts: () => loadAccountsRubric().then((m) => m.useAccountsRubric),
+  access: () => loadAccessSettings().then((m) => m.useAccessSections),
   backups: () => import("./rubrics/backups").then((m) => m.useBackupsRubric),
-  spaces: () => import("../space/SpaceSettings").then((m) => m.useSpacesRubric),
+  spaces: () => loadSpaceSettings().then((m) => m.useSpacesRubric),
   system: () => import("./rubrics/system").then((m) => m.useSystemRubric),
   workshop: () => import("./rubrics/workshop").then((m) => m.useWorkshopRubric),
 } satisfies Record<string, RubricLoader>;

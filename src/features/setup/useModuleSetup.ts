@@ -4,7 +4,7 @@ import { onNativeEvent } from "../../lib/native";
 import type { Uses } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { useShell } from "../../shell/store";
-import { getSetup, type ModuleSetup, type SetupStep } from "./api";
+import { getSetup, type ModuleSetup, type SetupStep } from "./core";
 
 /**
  * État lu, commun à tous les écrans (pages, leur page d’attente, Réglages) : une seule lecture à la fois, et une

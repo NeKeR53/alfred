@@ -20,7 +20,7 @@ import { setExampleMode, useExampleMode } from "../../shell/examples";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { listClients, testClient } from "../clients/api";
-import type { SetupStep, SetupStepState } from "./api";
+import type { SetupStep, SetupStepState } from "./core";
 import { openOnboarding } from "./Onboarding";
 import { stepsOfPage, useModuleSetup } from "./useModuleSetup";
 

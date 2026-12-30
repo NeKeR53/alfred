@@ -8,7 +8,7 @@
  */
 import { invoke } from "../../lib/native";
 import { createDomainStore } from "../../shell/domainStore";
-import { CLOSED_VIEW, type PillView } from "./api";
+import { CLOSED_VIEW, type PillView } from "./core";
 
 /** Une question en attente dans la pastille. */
 export interface WaitingQuestion {

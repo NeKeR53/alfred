@@ -16,6 +16,7 @@ import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import type { AiSetupStep } from "../setup/api";
+import { configureModule } from "./configure";
 import {
   AI_EVENTS,
   type LocalModels,
@@ -23,8 +24,7 @@ import {
   readLocalModels,
   readModuleProviders,
   setModuleProvider,
-} from "./api";
-import { configureModule } from "./configure";
+} from "./core";
 import { workIcon } from "./workIcons";
 
 /** La place choisie pour ce module : la sienne, sinon celle de partout (ou celle que conseille le module). */

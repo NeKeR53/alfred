@@ -32,22 +32,22 @@ import {
   themeDisplayName,
   useSocle,
 } from "socle-ui";
-import { messages, useT } from "../../i18n";
-import { Row, Stack } from "../../kit";
-import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
-import type { ResolvedFunction } from "../../lib/types";
-import { useAppearanceStore } from "../../shell/appearance";
-import { NamedIcon, SectionIcon } from "../../shell/icons";
-import { notify } from "../../shell/notifications";
-import { useShortcut } from "../../shell/shortcuts";
-import { isCreator, useShell } from "../../shell/store";
-import { openActivity } from "../activity/open";
-import { openThread } from "../agent/api";
-import { knownAgents, rosterStore, workingAgents } from "../roster/api";
-import { useStartProgress } from "../settings/startProgress";
-import { buildSettingsTabs, openSettings, shownRubrics } from "../settings/tabs";
-import { usePalette } from "./store";
+import { openActivity } from "../features/activity/api";
+import { openThread } from "../features/agent/api";
+import { usePalette } from "../features/palette/store";
+import { knownAgents, rosterStore, workingAgents } from "../features/roster/api";
+import { openSettings, useStartProgress } from "../features/settings/api";
+import { buildSettingsTabs, shownRubrics } from "../features/settings/tabs";
+import { messages, useT } from "../i18n";
+import { Row, Stack } from "../kit";
+import { errorMessage } from "../lib/errors";
+import { invoke } from "../lib/native";
+import type { ResolvedFunction } from "../lib/types";
+import { useAppearanceStore } from "../shell/appearance";
+import { NamedIcon, SectionIcon } from "../shell/icons";
+import { notify } from "../shell/notifications";
+import { useShortcut } from "../shell/shortcuts";
+import { isCreator, useShell } from "../shell/store";
 
 type Schema = { type?: string; required?: unknown; properties?: Record<string, Schema>; default?: unknown } | null;
 

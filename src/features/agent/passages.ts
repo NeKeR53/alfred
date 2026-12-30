@@ -6,7 +6,7 @@
 import { useEffect } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { AutomationItem } from "../automations/api";
-import { automationsStore } from "../automations/store";
+import { automationsStore } from "../automations/api";
 import { ALFRED_AGENT } from "../roster/api";
 import type { ConversationHeader } from "./model";
 

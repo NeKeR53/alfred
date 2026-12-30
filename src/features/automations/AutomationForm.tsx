@@ -40,7 +40,7 @@ import {
   newAutomationScript,
   STEP_CAPABILITIES,
   saveAutomation,
-} from "./api";
+} from "./core";
 
 const NONE = "__aucun__";
 

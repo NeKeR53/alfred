@@ -18,7 +18,13 @@ import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { type ClientsOverview, deleteClient, deleteInstance, listClients, testClient } from "../clients/api";
 import { deleteVaultEntry, listVault, type VaultEntry } from "../vault/api";
-import { type CatalogModule, type Marketplace, type ModulePublication, type ModuleUpdate, marketplaceApi } from "./api";
+import {
+  type CatalogModule,
+  type Marketplace,
+  type ModulePublication,
+  type ModuleUpdate,
+  marketplaceApi,
+} from "./core";
 
 type StatusTone = "success" | "warning" | "danger" | "info" | "neutral";
 

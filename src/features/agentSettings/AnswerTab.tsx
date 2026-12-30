@@ -34,8 +34,7 @@ import {
   useHarnesses,
   usePreferences,
 } from "../agent/api";
-import { ANY_MODEL, setSecretModel, useSecrets } from "../aiModels/secret";
-import { useSecretModelsSection } from "../aiModels/secretSettings";
+import { ANY_MODEL, setSecretModel, useSecretModelsSection, useSecrets } from "../aiModels/api";
 import { useAgentDefaults } from "./defaults";
 import { choiceRowOf, effortPart, modelPart, useHarnessCatalog } from "./modelChoice";
 import { programCard } from "./programs";

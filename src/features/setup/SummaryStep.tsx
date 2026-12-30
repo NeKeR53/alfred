@@ -14,10 +14,10 @@ import { Stack } from "../../kit";
 import type { Snapshot } from "../../lib/types";
 import { useShortcutLabel } from "../../shell/shortcuts";
 import type { ClientsOverview } from "../clients/api";
-import { stateText } from "../modules/page/cliState";
+import { stateText } from "../modules/api";
 import { hostOf } from "./AccountWizard";
 import { describeAiStep } from "./AiNeedStep";
-import type { ModuleSetup, SetupGrant } from "./api";
+import type { ModuleSetup, SetupGrant } from "./core";
 import {
   accountStep,
   currentOption,

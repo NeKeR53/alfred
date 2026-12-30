@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/native");
 
-import type { MemoryModel, MemoryOverview, MemoryPatch } from "../../features/memory/api";
+import type { MemoryModel, MemoryOverview, MemoryPatch } from "../../features/memory/core";
 import { renderWithSocle } from "../../features/space/sections.test-helper";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { MemoryStep } from "./MemoryStep";

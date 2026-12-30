@@ -10,8 +10,8 @@ import type { ModuleSummary } from "../../../lib/types";
 import { notify } from "../../../shell/notifications";
 import type { ModelChoice, Provider } from "../../agent/api";
 import { type ImposedAgent, setImposedAgent } from "../../agent/api";
-import { useAgentChoiceRow } from "../../agentSettings/modelChoice";
-import { type UpdatePolicy, usePolicies } from "../../updates/policy";
+import { useAgentChoiceRow } from "../../agentSettings/api";
+import { type UpdatePolicy, usePolicies } from "../../updates/api";
 import { moduleActions, useModules } from "../store";
 
 const icon = { size: 16, "aria-hidden": true } as const;

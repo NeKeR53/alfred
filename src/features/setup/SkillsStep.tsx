@@ -17,8 +17,8 @@ import { Alert, List, PageSection } from "socle-ui";
 import { useT } from "../../i18n";
 import { Stack } from "../../kit";
 import { invoke } from "../../lib/native";
-import { type ApmStatus, apmApi, startApm, useApm } from "../skills/apm";
-import type { SkillSetupStep } from "./api";
+import { type ApmStatus, apmApi, startApm, useApm } from "../skills/api";
+import type { SkillSetupStep } from "./core";
 
 /** Où trouver un skill manquant : la source qu’APM installe, et le marketplace qui le propose. */
 export interface SkillSource {

@@ -46,13 +46,11 @@ import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import type { RubricView } from "../../shell/types";
 import { ALL_PROVIDERS, checkHarnesses, useHarnesses } from "../agent/api";
-import { programCard } from "../agentSettings/programs";
+import { programCard } from "../agentSettings/api";
 import { type AiProviders, readProviders, setProvider } from "../aiModels/api";
-import { moduleHue } from "../modules/moduleTile";
-import { cannotInstall } from "../modules/page/ModuleWindow";
-import { useModules } from "../modules/store";
-import { installModule } from "../setup/install";
-import { useSpaceActions } from "../space/spaceActions";
+import { cannotInstall, moduleHue, useModules } from "../modules/api";
+import { installModule } from "../setup/api";
+import { useSpaceActions } from "../space/api";
 import { openSettings } from "./open";
 import { rememberAnswer, rememberStart, useStartProgress } from "./startProgress";
 

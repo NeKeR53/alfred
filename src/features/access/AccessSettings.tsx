@@ -5,7 +5,7 @@
 import { AccessList, Alert, EmptyState, type SettingsSection, Stack } from "socle-ui";
 import { useT } from "../../i18n";
 import { useShell } from "../../shell/store";
-import { LoadingRows } from "../space/SpaceSettings";
+import { LoadingRows } from "../space/api";
 import { useAccesses } from "./accesses";
 
 /** Rubrique « Accès ». Sans espace ouvert, une seule section le dit. */

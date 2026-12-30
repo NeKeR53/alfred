@@ -10,7 +10,7 @@ import { errorMessage } from "../../lib/errors";
 import { onNativeEvent, openExternal } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
-import { KeyValues } from "../modules/lists";
+import { KeyValues } from "../modules/api";
 import {
   authTypeLabel,
   bindNeed,
@@ -23,7 +23,7 @@ import {
   listClients,
   makeDefaultInstance,
   validateClient,
-} from "./api";
+} from "./core";
 
 type StatusTone = "success" | "pending" | "danger";
 

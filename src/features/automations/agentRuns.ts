@@ -37,7 +37,7 @@ import {
   waitForTurn,
   workAgent,
 } from "../agent/api";
-import { secretRefused } from "../aiModels/secret";
+import { secretRefused } from "../aiModels/api";
 import { rosterStore } from "../roster/api";
 
 /** Page dont l’agent tient une conversation neuve d’automatisation. */

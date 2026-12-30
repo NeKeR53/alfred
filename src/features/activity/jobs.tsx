@@ -12,14 +12,11 @@ import { cronHours } from "../../lib/cronTime";
 import { invoke } from "../../lib/native";
 import type { ResolvedSection } from "../../lib/types";
 import { openThread } from "../agent/api";
-import { openConversation } from "../automations/agentRuns";
-import { type Automation, stopRun } from "../automations/model";
-import { resumeWithAgent } from "../automations/supervision";
-import { finishedLine } from "../automations/timed";
-import { actOnJob } from "../jobs/store";
-import { moduleTile } from "../modules/moduleTile";
+import { type Automation, finishedLine, openConversation, resumeWithAgent, stopRun } from "../automations/api";
+import { actOnJob } from "../jobs/api";
+import { moduleTile } from "../modules/api";
 import { AgentLogoIcon, ALFRED_AGENT, type RosterAgent } from "../roster/api";
-import { openModuleSettings } from "../settings/open";
+import { openModuleSettings } from "../settings/api";
 import { attempt, runAutomation, setAutomationEnabled } from "./actions";
 import type { Tracked } from "./track";
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Alert, Button, ChatPage, Code, EmptyState, LogViewer, Modal, Skeleton } from "socle-ui";
 import { messages, useT } from "../../../i18n";
 import { errorMessage } from "../../../lib/errors";
-import { formatDuration } from "../../journal/lines";
+import { formatDuration } from "../../journal/api";
 import type { AgentTask } from "../harness";
 import type { Conversation } from "../model";
 import { useAgents } from "../store";

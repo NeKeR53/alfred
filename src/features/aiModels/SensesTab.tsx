@@ -16,8 +16,8 @@ import { onCoreCatchUp } from "../../shell/coreLag";
 import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
-import { useModelSourceSections } from "../space/ModelSourceSection";
-import { downloadLearnedModel, type LearnedModel, readLearnedModel, removeLocalModel } from "./api";
+import { useModelSourceSections } from "../space/api";
+import { downloadLearnedModel, type LearnedModel, readLearnedModel, removeLocalModel } from "./core";
 import { workIcon } from "./workIcons";
 import { useWorks } from "./works";
 

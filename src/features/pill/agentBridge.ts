@@ -33,10 +33,9 @@ import {
   useAgents,
   waitForTurn,
 } from "../agent/api";
-import { letOwnerClaimFirst, openConversation, runsHere } from "../automations/agentRuns";
-import { openSettings } from "../settings/open";
-import { hush } from "../voice/api";
-import { isSpokenRequest } from "../voice/spokenRequest";
+import { letOwnerClaimFirst, openConversation, runsHere } from "../automations/api";
+import { openSettings } from "../settings/api";
+import { hush, isSpokenRequest } from "../voice/api";
 import { threadTarget } from "./waiting";
 import { bindWork } from "./work";
 

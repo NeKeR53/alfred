@@ -21,21 +21,21 @@ import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
-import { openConversation } from "../automations/agentRuns";
 import {
   type Automation,
+  automationsStore,
   curlCommand,
+  openConversation,
   remove,
+  resumeWithAgent,
   rotateSecret,
   runNow,
   secretOf,
   setEnabled,
   stopRun,
-} from "../automations/model";
-import { automationsStore } from "../automations/store";
-import { resumeWithAgent } from "../automations/supervision";
-import { actOnJob } from "../jobs/store";
-import { openModuleSettings } from "../settings/open";
+} from "../automations/api";
+import { actOnJob } from "../jobs/api";
+import { openModuleSettings } from "../settings/api";
 import type { Tracked } from "./track";
 
 const icon = (Icon: typeof Play, filled = false) => (

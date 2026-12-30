@@ -37,7 +37,7 @@ import { newsOf, PLACE, reportOf, stacked } from "../../../tests/support/pillPla
 import { notifications } from "../../shell/socle";
 import { bindAgentNotify } from "../agent/agentNotify";
 import { NO_ACTIVITIES, useActivities } from "./activities";
-import { CLOSED_VIEW, type PillNotice, type PillPhase, type PillView } from "./api";
+import { CLOSED_VIEW, type PillNotice, type PillPhase, type PillView } from "./core";
 import { PillWindow } from "./PillWindow";
 import { usePill } from "./store";
 

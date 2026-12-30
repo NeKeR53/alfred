@@ -13,7 +13,7 @@ import { extractJson, validateSchema } from "../../lib/jsonSchema";
 import { AlfredError, invoke } from "../../lib/native";
 import { declaredReference, type FrameIdentity, frameServices } from "../../shell/frameBridge";
 import { useShell } from "../../shell/store";
-import { secretRefused } from "../aiModels/secret";
+import { secretRefused } from "../aiModels/api";
 import { AgentSlotView, createPageConversation, listPageConversations, openPageConversation } from "./agentSlot";
 import { Composer, ComposerNotices } from "./Composer";
 import type { Autonomy, Provider } from "./harness";

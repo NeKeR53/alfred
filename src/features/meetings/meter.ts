@@ -4,7 +4,7 @@
  */
 import type { SoundMeter, SoundMeterReading } from "socle-ui";
 import { onNativeEvent } from "../../lib/native";
-import { levelOf } from "../pill/store";
+import { levelOf } from "../pill/light";
 
 /** Ce que l’onde montre au plus. */
 const KEPT = 64;

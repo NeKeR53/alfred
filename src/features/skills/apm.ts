@@ -12,7 +12,7 @@
 import { create } from "zustand";
 import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
-import type { UpdatePolicy } from "../updates/policy";
+import type { UpdatePolicy } from "../updates/api";
 
 export type ApmHost = "github" | "gitlab" | "ado";
 

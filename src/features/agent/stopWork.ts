@@ -6,7 +6,7 @@ import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
-import { stopTask } from "../pill/activities";
+import { stopTask } from "../pill/api";
 import { isAutomationRun } from "./backgroundWork";
 import type { ConversationHeader } from "./model";
 

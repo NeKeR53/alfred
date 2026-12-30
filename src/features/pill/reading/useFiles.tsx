@@ -37,7 +37,7 @@ import {
   reportMedia,
   tellPages,
   turnTo,
-} from "../api";
+} from "../core";
 import { openLink } from "../openLink";
 import type { Content } from "./useSheets";
 

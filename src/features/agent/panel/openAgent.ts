@@ -9,9 +9,7 @@ import { useShallow } from "zustand/react/shallow";
 import { onNativeEvent } from "../../../lib/native";
 import { useRetain } from "../../../shell/domainStore";
 import { isCreator, useShell } from "../../../shell/store";
-import { type ActivitiesView, asView, NO_ACTIVITIES } from "../../pill/activities";
-import { WORKER_AGENT } from "../../pill/team";
-import { pillViewStore, threadTarget } from "../../pill/waiting";
+import { type ActivitiesView, asView, NO_ACTIVITIES, pillViewStore, threadTarget, WORKER_AGENT } from "../../pill/api";
 import {
   ALFRED_AGENT,
   agentOfConversation,

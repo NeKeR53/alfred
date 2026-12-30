@@ -22,7 +22,7 @@ import { formatNumber } from "../../i18n/format";
 import { formatSize } from "../../lib/formatSize";
 import { plain } from "../../lib/inlineText";
 import { AgentIcon } from "../roster/light";
-import type { PillFile, PillLine, PillNotice, PillQuestion, PillReport } from "./api";
+import type { PillFile, PillLine, PillNotice, PillQuestion, PillReport } from "./core";
 import { FormattedText } from "./FormattedText";
 import { excerptOf } from "./reading/arrange";
 import { isHtml } from "./reading/html";

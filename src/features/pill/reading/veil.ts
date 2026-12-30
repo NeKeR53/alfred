@@ -4,7 +4,7 @@
  * Un contenu n’est lu qu’une fois dessiné : `content` le nomme. Elle dit aussi pourquoi elle ne montre rien (AP-133).
  */
 import { useEffect } from "react";
-import { sayDrawn, sayUndrawn, type Undrawn } from "../api";
+import { sayDrawn, sayUndrawn, type Undrawn } from "../core";
 
 /** Où le code a échoué : genre de l’erreur et lignes de code. Son message n’y est pas, il cite parfois le contenu. */
 export function placeOf(error: unknown): string {

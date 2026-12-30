@@ -11,7 +11,7 @@ import { create } from "zustand";
 import { useT } from "../../i18n";
 import { onNativeEvent } from "../../lib/native";
 import { useShell } from "../../shell/store";
-import { useClients } from "../clients/useClients";
+import { useClients } from "../clients/api";
 import { InstallPanel } from "./install";
 import { SetupFlow } from "./SetupFlow";
 import { useModuleSetup } from "./useModuleSetup";

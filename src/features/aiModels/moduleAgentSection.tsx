@@ -26,9 +26,8 @@ import {
   usePreferences,
   widens,
 } from "../agent/api";
-import { useAgentDefaults } from "../agentSettings/defaults";
-import { modelPart, useHarnessCatalog } from "../agentSettings/modelChoice";
-import { openSettings } from "../settings/open";
+import { modelPart, useAgentDefaults, useHarnessCatalog } from "../agentSettings/api";
+import { openSettings } from "../settings/api";
 import { harnessSecret, setModuleSecret, useSecrets } from "./secret";
 import { useSecretListing } from "./secretSettings";
 

@@ -34,7 +34,7 @@ import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import type { RubricView } from "../../shell/types";
-import { moduleTile } from "../modules/moduleTile";
+import { moduleTile } from "../modules/api";
 import { LoadingRows } from "./SpaceSettings";
 
 export interface BackupInfo {
