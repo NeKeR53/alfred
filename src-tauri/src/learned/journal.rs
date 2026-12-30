@@ -23,6 +23,8 @@ use super::{model, pastille};
 use crate::error::{opt_arg, AppResult};
 use crate::state::AppState;
 
+pub use crate::ai::api::{Correction, Entry, GestureDone, Learned, Named, Rate, Solo, Status};
+
 /// Ce que le fil d’Alfred écoute pour relire le journal.
 pub const EVENT: &str = "learned:journal";
 /// Demandes gardées au plus.
@@ -31,121 +33,6 @@ const KEPT: usize = 500;
 const VERIFIED: usize = 50;
 /// Longueur gardée d’une demande.
 const MAX_TEXT: usize = 4000;
-
-/// Ce que l’aiguilleur a fait d’une demande.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Status {
-    /// Sûr de lui : confiée seule à un agent.
-    Solo,
-    /// Sûr que la demande est pour Alfred.
-    Alfred,
-    /// Hésitant : Alfred choisit.
-    Doubt,
-    /// Pas encore assez d’exemples pour confier seul.
-    Training,
-    /// Modèle absent, ou en téléchargement.
-    Missing,
-    Downloading,
-    /// Le processus du modèle démarrait.
-    Cold,
-    /// Plus lent que le délai de la pastille.
-    Slow,
-    Failed,
-    /// Un geste compris et fait par Laya, sans tour d’agent (AP-120). Il ne compte dans aucun taux.
-    Gesture,
-}
-
-/// Le geste fait (`gestes.rs`), et l’agent qui demandait ; `None` : Alfred.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GestureDone {
-    pub id: String,
-    pub agent: Option<Named>,
-}
-
-/// Un agent et son nom du moment : il peut disparaître ensuite.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Named {
-    pub id: String,
-    pub name: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Learned {
-    Kept,
-    Learned,
-}
-
-/// Qui a corrigé une demande confiée seule, et vers qui.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Correction {
-    pub by: Named,
-    pub to: Vec<Named>,
-    pub at: i64,
-}
-
-/// « 14 fois sur 17 ».
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Rate {
-    pub same: usize,
-    pub of: usize,
-}
-
-/// « 6 demandes, dont 1 corrigée ».
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Solo {
-    pub count: u64,
-    pub corrected: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Entry {
-    pub id: String,
-    pub at: i64,
-    pub text: String,
-    pub status: Status,
-    /// Ce que l’aiguilleur a proposé, même arrivé après le délai.
-    pub proposed: Option<Named>,
-    pub confidence: Option<f64>,
-    pub error: Option<String>,
-    /// Exemples appris et minimum pour confier seul, pendant l’entraînement.
-    pub examples: Option<usize>,
-    pub min_examples: Option<usize>,
-    /// Le choix final, comme l’aiguilleur l’apprend (un agent, ou `alfred`) ; `None` tant qu’Alfred n’a pas fini.
-    pub choice: Option<String>,
-    /// Les agents choisis par Alfred ; vide s’il a traité la demande lui-même.
-    #[serde(default)]
-    pub chosen: Vec<Named>,
-    pub example: Option<Learned>,
-    pub weight: Option<f32>,
-    /// L’aiguilleur avait-il proposé ce choix ? `None` : rien à comparer.
-    pub same: Option<bool>,
-    #[serde(default)]
-    pub gesture: Option<GestureDone>,
-    /// La suite de l’échange avec celui qui la reçoit (AP-127).
-    #[serde(default)]
-    pub follows: bool,
-    /// Le poids du sujet en main a joué (AP-141) : `confidence` est la confiance après lui.
-    #[serde(default)]
-    pub subject_weight: bool,
-    /// L’agent a dit que la demande n’était pas pour lui (`reroute`) ; pour un geste, l’utilisateur l’a repris.
-    #[serde(default)]
-    pub refused: bool,
-    pub correction: Option<Correction>,
-    /// Son choix vient de `learned_correct` : la fin du tour d’Alfred ne le remplace pas.
-    #[serde(default)]
-    pub by_tool: bool,
-    /// Le message de la demande dans le fil d’Alfred, quand Alfred l’a reçue.
-    pub turn: Option<String>,
-    /// La trace « Alfred → Mails » d’une demande confiée seule (`agent_traces`).
-    pub trace: Option<String>,
-    #[serde(default)]
-    pub rate: Rate,
-    #[serde(default)]
-    pub solo: Solo,
-}
 
 impl Entry {
     pub fn new(id: &str, at: i64, text: &str, status: Status) -> Self {

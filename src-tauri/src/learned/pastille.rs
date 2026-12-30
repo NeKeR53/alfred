@@ -31,7 +31,7 @@ use super::{model, Decided, Definition, Outcome, Owner, Reading, Waited, WAIT};
 use crate::error::{arg, AppError, AppResult};
 use crate::state::AppState;
 
-pub const ID: &str = "pastille/agent";
+pub use crate::ai::api::{By, Routed, Target, ROUTING_ID as ID};
 /// Le choix « Alfred s’en occupe ».
 pub const ALFRED: &str = crate::agent_roster::ALFRED;
 /// Le choix « la suite de l’échange en cours » (AP-127) : à l’agent qui vient de parler, sinon à Alfred. Le modèle lit ce
@@ -85,13 +85,6 @@ pub fn definition(state: &AppState) -> AppResult<Definition> {
         choices,
         rest: ALFRED,
     })
-}
-
-/// Un agent choisi par l’aiguilleur.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Target {
-    pub id: String,
-    pub name: String,
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -235,16 +228,6 @@ fn failed(error: &AppError) {
 // ---------------------------------------------------------------------------------------------------------------
 // Router
 // ---------------------------------------------------------------------------------------------------------------
-
-/// Ce que l’aiguilleur a fait d’une demande : sa ligne dans le journal, et l’agent qui la reçoit seul (`None` : Alfred
-/// la traite).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Routed {
-    pub request: String,
-    pub target: Option<Target>,
-    /// La suite de l’échange en cours, sans aucun doute : il continue.
-    pub follows: bool,
-}
 
 impl Routed {
     /// Qui confie cette demande à l’agent, et pourquoi.
@@ -460,15 +443,6 @@ fn trusted(state: &AppState, agents: &[crate::agent_roster::Routable], agent: &c
     }
     let real = store.examples().map(|all| super::store::current(&all).iter().filter(|example| example.label == agent.id).count()).unwrap_or(0);
     real >= TRUSTED_REAL
-}
-
-/// Qui a confié une demande à un agent sans tour d’Alfred : l’aiguilleur, ou Alfred qui le corrige (`learned_correct`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum By {
-    Router,
-    /// L’aiguilleur, parce que la phrase continue l’échange avec cet agent (AP-127).
-    Follow,
-    Alfred,
 }
 
 /// La consigne jointe à une demande confiée à un agent sans tour d’Alfred.

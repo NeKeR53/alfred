@@ -34,24 +34,10 @@ use serde_json::{json, Value};
 use crate::error::{opt_arg, AppError, AppResult};
 use crate::state::AppState;
 
-/// Un modèle : son dépôt Hugging Face et les fichiers dont Alfred a besoin.
-pub struct ModelSpec {
-    pub repo: &'static str,
-    /// Dossier de l’ancien emplacement, sous `<données d’Alfred>/models`.
-    pub legacy_dir: &'static str,
-    /// Révision que figeaient les versions précédentes d’Alfred : celle d’une copie de l’ancien dossier, ou d’une
-    /// copie du cache sans `refs/main`.
-    pub legacy_revision: &'static str,
-    /// Chemins dans le dépôt (et sous le dossier du modèle).
-    pub files: &'static [&'static str],
-}
-
-/// Un modèle installé : où le lire, et à quelle révision.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Installed {
-    pub dir: PathBuf,
-    pub revision: String,
-}
+pub use crate::ai::api::{hub_cache, short_revision, unsupported, Installed, ModelSpec};
+use crate::ai::api::{env, hf_home};
+#[cfg(test)]
+use crate::ai::api::hub_cache_in;
 
 impl ModelSpec {
     fn complete(&self, dir: &Path) -> bool {
@@ -182,43 +168,6 @@ fn valid_revision(revision: &str) -> bool {
         && revision.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
-/// Révision courte, pour l’affichage.
-pub fn short_revision(revision: &str) -> String {
-    revision.chars().take(7).collect()
-}
-
-/// Un modèle installé qu’Alfred ne sait pas charger (configuration, noms ou formes de tenseurs) : une version plus
-/// récente au format changé. `detail` dit ce qui manque.
-pub fn unsupported(spec: &ModelSpec, installed: &Installed, detail: &str) -> String {
-    crate::i18n::fr(format!(
-        "la version {} du modèle {} n’est pas prise en charge par cette version d’Alfred ({detail}). Une mise à jour d’Alfred est nécessaire.",
-        short_revision(&installed.revision),
-        spec.repo
-    ))
-}
-
-/// Dossier de Hugging Face, comme ses bibliothèques le calculent : `HF_HOME`, puis `XDG_CACHE_HOME/huggingface`, puis
-/// `~/.cache/huggingface`. (hf-hub 1.0 ne lit que `HOME`, absente sous Windows : Alfred lui donne le cache.)
-fn hf_home(env: impl Fn(&str) -> Option<String>) -> PathBuf {
-    if let Some(home) = env("HF_HOME") {
-        return PathBuf::from(home);
-    }
-    if let Some(cache) = env("XDG_CACHE_HOME") {
-        return Path::new(&cache).join("huggingface");
-    }
-    let home = env("HOME").or_else(|| env("USERPROFILE")).map(PathBuf::from).unwrap_or_default();
-    home.join(".cache").join("huggingface")
-}
-
-fn hub_cache_in(env: impl Fn(&str) -> Option<String>) -> PathBuf {
-    env("HF_HUB_CACHE").or_else(|| env("HUGGINGFACE_HUB_CACHE")).map(PathBuf::from).unwrap_or_else(|| hf_home(env).join("hub"))
-}
-
-/// Cache Hugging Face : `HF_HUB_CACHE`, puis `HUGGINGFACE_HUB_CACHE`, puis `hub` dans le dossier de Hugging Face.
-pub fn hub_cache() -> PathBuf {
-    hub_cache_in(env)
-}
-
 /// Le jeton que donnent les variables : `HF_TOKEN` (ou l’ancien `HUGGING_FACE_HUB_TOKEN`).
 fn env_token() -> Option<String> {
     env("HF_TOKEN").or_else(|| env("HUGGING_FACE_HUB_TOKEN"))
@@ -324,10 +273,6 @@ pub fn host(endpoint: &str) -> String {
             None => host.to_string(),
         }))
         .unwrap_or_else(|| crate::i18n::fr("la source des modèles").to_string())
-}
-
-fn env(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|value| !value.trim().is_empty())
 }
 
 fn setting(state: &AppState) -> AppResult<Option<String>> {

@@ -39,7 +39,7 @@ fn of_video(action: &str) -> bool {
 const MAX_WORDS: usize = 18;
 const INSTRUCTIONS: &str = "Alfred doit-il faire lui-même une action à l’écran, et laquelle ?";
 /// Le choix qui n’agit pas.
-pub const AGENT: &str = "agent";
+pub use crate::ai::api::ACTION_AGENT as AGENT;
 
 /// Les situations d’une phrase de départ (voir [`situation`]).
 const NOTHING: &str = "[présentation : aucune ; écran : rien ; écoute : non ; discussion : non]";

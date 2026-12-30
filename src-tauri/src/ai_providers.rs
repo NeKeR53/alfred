@@ -30,33 +30,14 @@ use serde_json::{json, Value};
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::state::AppState;
 
+pub use crate::ai::api::{json_in, setup_needed, wav_bytes, Audio, Capability, ChatMessage, ChatOptions, Part, Provider, RemoteProvider, Segment, Transcript};
+
 mod upgrade;
 pub use upgrade::adopt_space;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Capacités
 // ---------------------------------------------------------------------------------------------------------------
-
-/// Ce qu’un modèle d’IA fait pour Alfred.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Capability {
-    /// Vecteurs de la recherche par le sens (`module_semantic.rs`).
-    Embeddings,
-    /// Parole → texte : dictée (`voice/dictation.rs`), comptes rendus de réunion.
-    Transcription,
-    /// Texte → parole : la voix d’Alfred (`voice/tts.rs`).
-    Speech,
-    /// Qui parle quand, dans un enregistrement (réunions).
-    Diarization,
-    /// Texte des images et des PDF scannés (`ocr.rs`).
-    Ocr,
-    /// Compréhension d’une image (slides d’une réunion, captures).
-    Vision,
-    /// Génération de texte.
-    Llm,
-    /// Décisions typées de `ai.decide` (`decisions.rs`).
-    Decisions,
-}
 
 impl Capability {
     pub const ALL: [Capability; 8] = [
@@ -122,17 +103,6 @@ impl Capability {
 // Fournisseurs
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Où tourne une capacité.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Provider {
-    /// Sur cet ordinateur : le code local de la capacité.
-    Local,
-    /// Le service de l’utilisateur (ou celui fourni par un module).
-    Remote(RemoteProvider),
-    /// Le service IA fourni avec Alfred.
-    Managed(RemoteProvider),
-}
-
 impl Provider {
     /// Le service à appeler, en distant ou fourni ; `None` en local.
     pub fn remote(&self) -> Option<&RemoteProvider> {
@@ -149,17 +119,6 @@ impl Provider {
             Provider::Managed(_) => "managed",
         }
     }
-}
-
-/// Un service compatible OpenAI.
-#[derive(Clone, PartialEq, Eq)]
-pub struct RemoteProvider {
-    /// Adresse normalisée, sans `/` final (`https://api.openai.com/v1`) : les chemins s’y ajoutent.
-    pub base_url: String,
-    pub model: String,
-    pub api_key: Option<String>,
-    /// Voix demandée par [`speak`] ; vide : celle du service.
-    pub voice: String,
 }
 
 impl std::fmt::Debug for RemoteProvider {
@@ -659,18 +618,6 @@ pub async fn resolve(state: &Arc<AppState>, capability: Capability) -> AppResult
 // Modules
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Erreur « à configurer » : l’interface en fait une invitation à la configuration du module. `detail.code` vaut
-/// `ai-setup`.
-pub fn setup_needed(module: &str, capability: Capability) -> AppError {
-    AppError::with_detail(
-        format!(
-            "{} n’est pas configurée pour le module « {module} » : installez le modèle local ou choisissez un service dans la configuration du module.",
-            capability.label()
-        ),
-        json!({ "code": "ai-setup", "module": module, "capability": capability.id() }),
-    )
-}
-
 /// Le modèle local de la capacité est-il installé et prêt ?
 pub fn local_ready(state: &AppState, capability: Capability) -> bool {
     match capability {
@@ -868,6 +815,23 @@ pub fn set_memory_model(state: &AppState, args: &Value) -> AppResult<Value> {
 /// Le service qui rédige la consolidation ; aucun : `None` (la consolidation se fait sans rédaction).
 pub fn memory_writer(state: &AppState) -> AppResult<Option<RemoteProvider>> {
     Ok(decide_for_module(state, MEMORY_SCOPE, Capability::Llm)?.0.and_then(|provider| provider.remote().cloned()))
+}
+
+fn manifest_of(manifest: &Value) -> AppResult<crate::space::ModuleManifest> {
+    serde_json::from_value(manifest.clone()).map_err(AppError::from)
+}
+
+/// [`module_steps`], [`module_warnings`] et [`manifest_problems`] pour un `module.json` reçu en JSON (contrat).
+pub fn module_steps_of(state: &AppState, manifest: &Value) -> AppResult<Vec<Value>> {
+    Ok(module_steps(state, &manifest_of(manifest)?))
+}
+
+pub fn module_warnings_of(manifest: &Value) -> AppResult<Vec<String>> {
+    Ok(module_warnings(&manifest_of(manifest)?))
+}
+
+pub fn manifest_problems_of(manifest: &Value) -> AppResult<Vec<String>> {
+    Ok(manifest_problems(&manifest_of(manifest)?))
 }
 
 /// Où tourne `capability` pour `module`. Rien d’utilisable : l’erreur [`setup_needed`].
@@ -1725,22 +1689,6 @@ fn normalized(mut vector: Vec<f32>) -> Vec<f32> {
     vector
 }
 
-/// Un passage d’une transcription, en secondes. `speaker` : le locuteur, quand le service le donne.
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
-pub struct Segment {
-    pub start: f64,
-    pub end: f64,
-    pub text: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub speaker: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
-pub struct Transcript {
-    pub text: String,
-    pub segments: Vec<Segment>,
-}
-
 fn segments_of(value: &Value) -> Vec<Segment> {
     value["segments"]
         .as_array()
@@ -1823,35 +1771,6 @@ pub async fn diarize(remote: &RemoteProvider, wav: Vec<u8>, language: Option<&st
     Ok(segments)
 }
 
-/// Un enregistrement mono en WAV 16 bits, pour [`transcribe`] et [`diarize`].
-pub fn wav_bytes(samples: &[f32], sample_rate: u32) -> Vec<u8> {
-    let data = (samples.len() * 2) as u32;
-    let mut out = Vec::with_capacity(44 + data as usize);
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&(36 + data).to_le_bytes());
-    out.extend_from_slice(b"WAVEfmt ");
-    out.extend_from_slice(&16u32.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&1u16.to_le_bytes());
-    out.extend_from_slice(&sample_rate.to_le_bytes());
-    out.extend_from_slice(&(sample_rate * 2).to_le_bytes());
-    out.extend_from_slice(&2u16.to_le_bytes());
-    out.extend_from_slice(&16u16.to_le_bytes());
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&data.to_le_bytes());
-    for sample in samples {
-        out.extend_from_slice(&((sample.clamp(-1.0, 1.0) * 32_767.0) as i16).to_le_bytes());
-    }
-    out
-}
-
-/// De l’audio prononcé : mono, en flottants.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Audio {
-    pub sample_rate: u32,
-    pub samples: Vec<f32>,
-}
-
 /// Fréquence du PCM brut que renvoie l’API d’OpenAI (`response_format: "pcm"`).
 const PCM_RATE: u32 = 24_000;
 
@@ -1910,20 +1829,6 @@ fn parse_wav(bytes: &[u8]) -> Option<Audio> {
     None
 }
 
-/// Une partie d’un message : du texte, ou une image envoyée en data URI.
-#[derive(Clone, Debug)]
-pub enum Part {
-    Text(String),
-    Image { mime: String, bytes: Vec<u8> },
-}
-
-/// Un message de conversation (`system`, `user`, `assistant`).
-#[derive(Clone, Debug)]
-pub struct ChatMessage {
-    pub role: String,
-    pub parts: Vec<Part>,
-}
-
 impl ChatMessage {
     pub fn system(text: impl Into<String>) -> Self {
         Self { role: "system".into(), parts: vec![Part::Text(text.into())] }
@@ -1958,13 +1863,6 @@ impl ChatMessage {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct ChatOptions {
-    pub max_tokens: Option<u32>,
-    /// Réponse en objet JSON (`response_format: json_object`).
-    pub json: bool,
-}
-
 /// La réponse du modèle (`POST /chat/completions`), en texte.
 pub async fn chat(remote: &RemoteProvider, messages: &[ChatMessage], options: ChatOptions) -> AppResult<String> {
     let mut body = json!({
@@ -1985,16 +1883,6 @@ pub async fn chat(remote: &RemoteProvider, messages: &[ChatMessage], options: Ch
         Value::Array(parts) => Ok(parts.iter().filter_map(|part| part["text"].as_str()).collect::<Vec<_>>().join("")),
         _ => Err(AppError::new(format!("{} a répondu sans texte.", remote.host()))),
     }
-}
-
-/// Un objet JSON dans une réponse : tel quel, ou dans un bloc ```json, ou entre la première `{` et la dernière `}`.
-pub fn json_in(text: &str) -> Option<Value> {
-    let text = text.trim();
-    if let Ok(value) = serde_json::from_str::<Value>(text) {
-        return Some(value);
-    }
-    let (start, end) = (text.find('{')?, text.rfind('}')?);
-    serde_json::from_str(text.get(start..=end)?).ok()
 }
 
 // ---------------------------------------------------------------------------------------------------------------

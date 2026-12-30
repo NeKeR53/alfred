@@ -33,6 +33,8 @@ use crate::agents::PROVIDERS;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::state::AppState;
 
+pub use crate::ai::api::refused;
+
 const MODELS_SETTING: &str = "ai.secret.models";
 /// Tous les modèles d’un hôte ou d’un harnais.
 pub const ANY_MODEL: &str = "*";
@@ -139,16 +141,6 @@ pub fn harness_secret(state: &AppState, provider: &str, model: Option<&str>) -> 
 // ---------------------------------------------------------------------------------------------------------------
 // Ce qui le fait respecter
 // ---------------------------------------------------------------------------------------------------------------
-
-/// Refus : `detail.code = "ai-secret"`, pour que l’interface invite à choisir un modèle secret pour ce module.
-pub fn refused(module: &str, what: &str) -> AppError {
-    AppError::with_detail(
-        format!(
-            "Le module « {module} » est secret : {what} Choisissez un modèle estampillé secret (Réglages › Modèles, ou les réglages du module)."
-        ),
-        json!({ "code": "ai-secret", "module": module }),
-    )
-}
 
 fn harness_label(provider: &str, model: Option<&str>) -> String {
     let name = crate::agents::Provider::label_of(provider);

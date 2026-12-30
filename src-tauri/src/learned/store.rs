@@ -23,20 +23,7 @@ use super::model::{decode_f32, encode_f32, Asked};
 use super::vega::EngineAnswer;
 use crate::error::{AppError, AppResult};
 
-/// D’où vient un exemple : les mots de l’utilisateur (sa demande, rangée par Alfred, ou sa correction), ou un exemple
-/// de départ.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Source {
-    /// Le choix final d’Alfred sur une demande de l’utilisateur (un agent, ou lui-même).
-    Alfred,
-    /// Alfred a corrigé la route : son choix contredit l’aiguilleur, un agent a rendu la demande, ou l’utilisateur l’a
-    /// dit (« non, c’est pour Agenda »).
-    Correction,
-    /// Exemple de départ, écrit par Alfred d’après la fiche d’un choix (jamais tiré d’un contenu lu), ou livré avec
-    /// Alfred. Jamais rangé dans `exemples.jsonl` : recalculé à chaque apprentissage (`depart.rs`).
-    Depart,
-}
+pub use crate::ai::api::Source;
 
 impl Source {
     /// Poids d’un exemple dans l’apprentissage : une correction compte triple ; un exemple de départ peu, pour que
