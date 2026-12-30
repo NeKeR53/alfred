@@ -2,6 +2,7 @@
 
 use super::*;
 use super::agents::{page_autonomy};
+use super::conversation::{plan_steps};
 use axum::http::header;
 use axum::Router;
 use crate::space::{ScheduleDecl, Space, WebhookDecl};
@@ -1641,9 +1642,10 @@ async fn chaque_outil_propose_a_une_execution_et_une_seule() {
     }
     // Exécuté sans être dans la liste : la CLI le déclare à part (`voice::reply::tool`).
     names.push("say".to_string());
+    let space = state.space().unwrap();
     let args = json!({});
     for name in &names {
-        let call = Call { state: &state, conversation: conversation, name, args: &args };
+        let call = Call { state: &state, space: &space, conversation: conversation, name, args: &args };
         let owners = FAMILIES.iter().filter(|family| family(call).is_some()).count();
         assert!(owners <= 1, "{name} : exécuté par {owners} familles");
         // Les outils des modules `agent_*` et de la délégation ne se reconnaissent qu’à l’appel.
