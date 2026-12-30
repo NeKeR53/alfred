@@ -1,6 +1,7 @@
 //! Conversations d’agents et fichiers échangés avec eux. Alfred garde un relevé compact de chaque conversation dans
 //! sa propre base ; le détail complet reste dans l’historique du harnais.
 
+pub(crate) use crate::agents::api::safe_name;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -125,22 +126,6 @@ pub(crate) fn save_capture(state: &AppState, conversation: &str, encoded: &str) 
         .unwrap_or_else(|| dir.join(format!("capture-{stamp}.png")));
     std::fs::write(&path, bytes)?;
     Ok(path)
-}
-
-pub(crate) fn safe_name(name: &str) -> String {
-    let cleaned: String = name
-        .chars()
-        .map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') { c } else { '_' })
-        .collect();
-    let cleaned = cleaned.trim_matches(|c| c == '.' || c == ' ').to_string();
-    if cleaned.is_empty() {
-        "fichier".to_string()
-    } else if crate::space::types::windows_reserved(&cleaned) {
-        // `CON.txt`, `nul.png`… ne peuvent pas être créés sous Windows.
-        format!("_{}", cleaned.chars().take(119).collect::<String>())
-    } else {
-        cleaned.chars().take(120).collect()
-    }
 }
 
 fn mime_of(path: &Path) -> &'static str {
