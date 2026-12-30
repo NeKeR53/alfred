@@ -12,6 +12,9 @@
 //! pas dans la durée de l’exécution. Une conversation lancée par une page n’écrit que par les fonctions que la page
 //! lui offre (accordées par l’utilisateur), sans carte ; elle ne demande rien de plus.
 
+pub use crate::skills::api::{ALFRED_CALL, APPROVAL_WAIT};
+#[cfg(test)]
+pub use crate::skills::api::TEST_ANSWERS;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -1162,9 +1165,6 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
         .map_err(|_| too_long())?
 }
 
-/// Début d’un appel d’une commande `alfred` parmi les appels d’une exécution.
-pub const ALFRED_CALL: &str = "alfred:";
-
 /// `alfred`, tel qu’un script l’écrit sur chaque système.
 fn is_alfred(program: &str) -> bool {
     ["alfred", "alfred.cmd", "alfred.exe"].iter().any(|name| program.trim().eq_ignore_ascii_case(name))
@@ -1311,9 +1311,6 @@ impl Run {
     }
 }
 
-/// Attente maximale d’une réponse à une carte d’accord.
-pub const APPROVAL_WAIT: Duration = Duration::from_secs(90);
-
 #[track_caller]
 
 fn grants_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
@@ -1338,22 +1335,17 @@ fn granted(state: &AppState, conversation: &str, reference: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Réponses données à la place de l’utilisateur dans les tests, par conversation : identifiant d’option ; absente,
-/// pas de réponse. Lues par `agents::session::ask_in_conversation`.
-#[cfg(test)]
-pub static TEST_ANSWERS: Mutex<Vec<(&'static str, &'static str)>> = Mutex::new(Vec::new());
-
-async fn ask_user(state: &AppState, conversation: &str, function: &ResolvedFunction, input: &Value) -> Option<String> {
+async fn ask_user(state: &AppState, conversation: &str, reference: &str, description: &str, input: &Value) -> Option<String> {
     use crate::agents::event::{ApprovalOption, OptionKind};
     let mut shown = serde_json::to_string_pretty(input).unwrap_or_default();
     if shown.chars().count() > 1500 {
         shown = shown.chars().take(1500).collect::<String>() + "\n…";
     }
-    let description = if function.description.is_empty() { String::new() } else { format!("{}\n", function.description) };
+    let description = if description.is_empty() { String::new() } else { format!("{description}\n") };
     crate::agents::session::ask_in_conversation(
         state,
         conversation,
-        &format!("Écrire avec {}", function.reference),
+        &format!("Écrire avec {reference}"),
         &format!("{description}Entrée :\n{shown}"),
         vec![
             ApprovalOption::new("once", "Autoriser", OptionKind::Allow),
@@ -1378,18 +1370,23 @@ fn write_without_card(asks: bool, granted: bool) -> Option<String> {
 /// Une écriture dans une conversation ouverte par l’utilisateur : libre, sauf en « Accord à chaque action » (accordée pour
 /// la conversation, ou demandée par une carte). Le temps d’attente repousse l’échéance de l’exécution.
 async fn approve_write(state: &AppState, run: &Run, function: &ResolvedFunction, input: &Value) -> AppResult<()> {
-    approve(state, &run.conversation, function, input, Some(run)).await
+    approve(state, &run.conversation, &function.reference, &function.description, input, Some(run)).await
 }
 
 /// La même règle d’accord pour une écriture qu’un agent lance hors de Code Mode (tâche de fond, AP-14).
 pub(crate) async fn approve_for_agent(state: &AppState, conversation: &str, function: &ResolvedFunction, input: &Value) -> AppResult<()> {
-    approve(state, conversation, function, input, None).await
+    approve_reference(state, conversation, &function.reference, &function.description, input).await
 }
 
-async fn approve(state: &AppState, conversation: &str, function: &ResolvedFunction, input: &Value, run: Option<&Run>) -> AppResult<()> {
+/// `approve_for_agent`, pour qui n’a que la référence et la description de la fonction.
+pub(crate) async fn approve_reference(state: &AppState, conversation: &str, reference: &str, description: &str, input: &Value) -> AppResult<()> {
+    approve(state, conversation, reference, description, input, None).await
+}
+
+async fn approve(state: &AppState, conversation: &str, reference: &str, description: &str, input: &Value, run: Option<&Run>) -> AppResult<()> {
     let asks = crate::consents::strict(state, conversation);
-    if let Some(reason) = write_without_card(asks, granted(state, conversation, &function.reference)) {
-        crate::consents::record(state, conversation, &function.reference, &reason);
+    if let Some(reason) = write_without_card(asks, granted(state, conversation, reference)) {
+        crate::consents::record(state, conversation, reference, &reason);
         return Ok(());
     }
     let started = Instant::now();
@@ -1398,30 +1395,30 @@ async fn approve(state: &AppState, conversation: &str, function: &ResolvedFuncti
     if let (Some(run), Some(before)) = (run, before) {
         run.set_deadline(before + APPROVAL_WAIT + Duration::from_secs(5));
     }
-    let answer = ask_user(state, conversation, function, input).await;
+    let answer = ask_user(state, conversation, reference, description, input).await;
     if let (Some(run), Some(before)) = (run, before) {
         run.set_deadline(before + started.elapsed());
     }
     match answer.as_deref() {
         Some("once") => {
-            crate::consents::record(state, conversation, &function.reference, "Écriture : accord de l’utilisateur (une fois)");
+            crate::consents::record(state, conversation, reference, "Écriture : accord de l’utilisateur (une fois)");
             Ok(())
         }
         Some("conversation") => {
-            crate::consents::record(state, conversation, &function.reference, "Écriture : accord de l’utilisateur pour cette conversation");
+            crate::consents::record(state, conversation, reference, "Écriture : accord de l’utilisateur pour cette conversation");
             grants_db(state)?.execute(
                 "INSERT OR IGNORE INTO code_grants (conversation, reference, granted_at) VALUES (?1, ?2, ?3)",
-                rusqlite::params![conversation, function.reference, chrono::Utc::now().to_rfc3339()],
+                rusqlite::params![conversation, reference, chrono::Utc::now().to_rfc3339()],
             )?;
             Ok(())
         }
         Some(_) => Err(AppError::new(format!(
             "L’utilisateur a refusé l’écriture « {} » : rien n’a été écrit.",
-            function.reference
+            reference
         ))),
         None => Err(AppError::new(format!(
             "Pas de réponse à la demande d’accord pour « {} » : rien n’a été écrit. Le dire à l’utilisateur.",
-            function.reference
+            reference
         ))),
     }
 }
