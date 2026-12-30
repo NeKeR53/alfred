@@ -17,39 +17,31 @@ use crate::error::{AppError, AppResult};
 use crate::agent_outside::Watch;
 use crate::harness_commands::{Granted, Shell};
 use crate::skill_keys::Keys;
+pub use crate::skills::api::{absolute, Checked, Gate};
+use crate::skills::api::Grants;
 use crate::skill_python;
 
 /// Sortie gardée par flux, en octets.
 const MAX_STREAM: usize = 1_000_000;
 
-/// Ce qu’il faut pour lancer la commande d’un script : les skills cochés, le dossier et le mode de permission.
-pub struct Gate {
-    pub granted: Granted,
-    pub cwd: PathBuf,
-    pub shell: Shell,
-    /// Dossiers des skills cochés, relus à chaque appel.
-    pub homes: Vec<PathBuf>,
-    /// « Ne jamais demander » : le harnais n’a pas de bac à sable, le script lance ce qu’il veut.
-    pub free: bool,
-}
-
 /// La garde d’une session. `homes` : les skills cochés ; vide, ceux que la session connaît.
 pub fn gate_of(watch: &Watch, homes: Vec<PathBuf>, free: bool) -> Gate {
-    let granted = watch.granted().clone();
-    let homes = if homes.is_empty() { granted.homes.iter().map(PathBuf::from).collect() } else { homes };
-    Gate { granted, cwd: watch.cwd().to_path_buf(), shell: watch.shell(), homes, free }
+    let Granted { scripts, programs, homes: known } = watch.granted().clone();
+    Gate::new(Grants { scripts, programs, homes: known }, watch.cwd().to_path_buf(), watch.shell() == Shell::PowerShell, homes, free)
 }
 
-/// Commande prête : le programme trouvé, ses arguments, son dossier de départ et la ligne que l’agent aurait écrite.
-#[derive(Debug, Clone)]
-pub struct Checked {
-    pub program: String,
-    pub path: PathBuf,
-    /// Arguments du programme avant ceux de l’agent : le script d’un skill, et les options de son interpréteur.
-    pub before: Vec<String>,
-    pub args: Vec<String>,
-    pub cwd: PathBuf,
-    pub line: String,
+/// Le shell qui lira la ligne de cette garde.
+fn shell_of(gate: &Gate) -> Shell {
+    if gate.powershell {
+        Shell::PowerShell
+    } else {
+        Shell::Posix
+    }
+}
+
+/// Ces accords, tels que la lecture des commandes les attend.
+pub(crate) fn harness_granted(granted: &Grants) -> Granted {
+    Granted { scripts: granted.scripts.clone(), programs: granted.programs.clone(), homes: granted.homes.clone() }
 }
 
 /// Longueur sûre d’une ligne de `cmd` : il en refuse plus de 8 191 caractères.
@@ -58,7 +50,7 @@ const MAX_CMD_LINE: usize = 7_500;
 impl Checked {
     /// La ligne telle que le script l’a écrite, quand le premier argument nommait un script.
     fn written(mut self, gate: &Gate, program: &str, args: &[String]) -> Self {
-        self.line = command_line(program, args, gate.shell);
+        self.line = command_line(program, args, shell_of(gate));
         self
     }
 
@@ -108,7 +100,7 @@ pub fn check(gate: &Gate, program: &str, args: &[String]) -> AppResult<Checked> 
 /// Ses propres fichiers passent avant un programme du poste au même nom. Un lien qui sort du dossier du skill, ou un
 /// programme rangé dans le dossier où l’agent travaille, n’est pas ce skill : la clé n’y va pas.
 pub fn check_keyed(gate: &Gate, home: &Path, program: &str, args: &[String]) -> AppResult<Checked> {
-    let only = Gate { granted: Granted::default(), cwd: gate.cwd.clone(), shell: gate.shell, homes: vec![home.to_path_buf()], free: false };
+    let only = Gate { granted: Grants::default(), cwd: gate.cwd.clone(), powershell: gate.powershell, homes: vec![home.to_path_buf()], free: false };
     let own = match own_launch(&only, program)? {
         Some(launch) => Some((launch, args)),
         None => script_of_skill(&only, program, args)?.map(|launch| (launch, &args[1..])),
@@ -141,7 +133,7 @@ pub fn check_keyed(gate: &Gate, home: &Path, program: &str, args: &[String]) -> 
 fn script_of_skill(gate: &Gate, name: &str, args: &[String]) -> AppResult<Option<Launch>> {
     let Some(script) = args.first() else { return Ok(None) };
     for home in gate.homes.iter().filter(|home| skill_python::names(home).iter().any(|known| same(known, name))) {
-        let only = Gate { granted: Granted::default(), cwd: gate.cwd.clone(), shell: gate.shell, homes: vec![home.clone()], free: false };
+        let only = Gate { granted: Grants::default(), cwd: gate.cwd.clone(), powershell: gate.powershell, homes: vec![home.clone()], free: false };
         if let Some(launch) = skill_script(&only, script)? {
             return Ok(Some(launch));
         }
@@ -171,14 +163,14 @@ pub fn check_run(gate: &Gate, program: &str, args: &[String], cwd: Option<&str>)
         let start = if start == gate.cwd { dir } else { start };
         return Ok(ready(gate, program, (path, before, start), args));
     }
-    if crate::harness_commands::is_granted_command(&command_line(program, args, gate.shell), gate.shell, &gate.granted, &dir) {
+    if crate::harness_commands::is_granted_command(&command_line(program, args, shell_of(gate)), shell_of(gate), &harness_granted(&gate.granted), &dir) {
         return Ok(ready(gate, program, raw(gate, program, &dir)?, args));
     }
     Err(unknown(gate, program))
 }
 
 fn ready(gate: &Gate, program: &str, (path, before, cwd): Launch, args: &[String]) -> Checked {
-    Checked { program: program.to_string(), path, before, args: args.to_vec(), cwd: native(&cwd), line: command_line(program, args, gate.shell) }
+    Checked { program: program.to_string(), path, before, args: args.to_vec(), cwd: native(&cwd), line: command_line(program, args, shell_of(gate)) }
 }
 
 /// Un dossier de départ sans `\\?\` : `cmd` et bien des programmes ne l’acceptent pas.
@@ -187,14 +179,6 @@ fn native(path: &Path) -> PathBuf {
     match text.strip_prefix(r"\\?\") {
         Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
         _ => path.to_path_buf(),
-    }
-}
-
-/// `~` et un chemin relatif au dossier de l’agent.
-pub(crate) fn absolute(path: &str, dir: &Path) -> PathBuf {
-    match path.strip_prefix('~').filter(|rest| rest.is_empty() || rest.starts_with(['/', '\\'])).zip(crate::layout::home_dir()) {
-        Some((rest, home)) => home.join(rest.trim_start_matches(['/', '\\'])),
-        None => dir.join(path),
     }
 }
 
@@ -542,9 +526,9 @@ mod tests {
 
     fn gate(programs: &[&str]) -> Gate {
         Gate {
-            granted: Granted { programs: programs.iter().map(|name| name.to_string()).collect(), ..Default::default() },
+            granted: Grants { programs: programs.iter().map(|name| name.to_string()).collect(), ..Default::default() },
             cwd: std::env::temp_dir(),
-            shell: if cfg!(windows) { Shell::PowerShell } else { Shell::Posix },
+            powershell: cfg!(windows),
             homes: Vec::new(),
             free: false,
         }

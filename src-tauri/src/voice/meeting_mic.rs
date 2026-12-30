@@ -55,16 +55,7 @@ pub enum Status {
     Failed { device: Option<String>, error: String },
 }
 
-/// Alfred peut-il parler dans la réunion ? Ne dépend pas du pont : son micro à lui est la sortie du processus de la voix.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Voice {
-    /// L’utilisateur ne veut pas que la réunion l’entende.
-    Off,
-    /// Aucun micro virtuel.
-    Missing,
-    /// Le micro virtuel où parler.
-    Ready(String),
-}
+pub use super::api::MeetingVoice as Voice;
 
 fn voice_of(enabled: bool, device: Option<String>) -> Voice {
     match device {

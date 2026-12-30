@@ -9,6 +9,7 @@
 //!   l’espace, puis chaque jour), sauf si une fonction est ajoutée ou change : Alfred la signale et attend l’accord.
 //!   Un élément modifié sur place n’est jamais écrasé, quelle que soit la politique.
 
+pub use crate::marketplace::api::Policy;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
@@ -22,15 +23,6 @@ use crate::space::Space;
 use crate::state::AppState;
 
 const SPACE_FILE: &str = "update-policy.json";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Policy {
-    /// Ordre : la plus stricte d’abord (un paquet APM prend la plus stricte de ses skills).
-    Blocked,
-    Manual,
-    Auto,
-}
 
 /// Politiques propres aux éléments d’un espace (modules : seulement manuelle ou automatique, « bloquée » étant le
 /// drapeau « figé »).
