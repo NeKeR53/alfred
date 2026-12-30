@@ -7,7 +7,7 @@ import { formatList } from "../../i18n/format";
 import { Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import { useShell } from "../../shell/store";
-import { useWelcome } from "./store";
+import { useWelcome } from "../../shell/welcomeStore";
 
 /** Proposée, jamais imposée : le champ reste modifiable. */
 export const SUGGESTED_MARKETPLACE = "https://github.com/NeKeR53/alfred.place.git";

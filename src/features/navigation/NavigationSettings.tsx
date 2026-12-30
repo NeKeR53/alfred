@@ -6,7 +6,6 @@
 import { ChevronDown, ChevronRight, Eye, EyeOff, Package, SquareArrowOutUpRight } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Button, EmptyState, IconButton, InlineEdit, type SettingsSection, SortableList, Stack, Text } from "socle-ui";
-import { applyLayoutChange, IconDialog } from "../../app/navigationEditing";
 import { useT } from "../../i18n";
 import type { ModuleSummary, ResolvedPage, ResolvedSection, Snapshot } from "../../lib/types";
 import { isImageIcon, SectionIcon } from "../../shell/icons";
@@ -27,6 +26,7 @@ import {
 import { useShell } from "../../shell/store";
 import { moduleHue, openModules } from "../modules/api";
 import { openSettings } from "../settings/api";
+import { applyLayoutChange, IconDialog } from "./navigationEditing";
 
 /** Un nom vidé rend celui du module ; au-delà, il ne tient plus dans le menu. */
 const NAME_MAX = 120;

@@ -42,6 +42,7 @@ import {
 import { type ActivityTab, activityViews, useActivityView } from "../features/activity/open";
 import { useActivityAttention } from "../features/activity/useTracked";
 import { ModulesView, useModulesFrame } from "../features/modules/page/ModulesPage";
+import { useNavigationEditor } from "../features/navigation/navigationEditing";
 import { usePalette } from "../features/palette/store";
 import { useIsCreator } from "../features/profile/profile";
 import { type AgentGlyph, agentIconOf } from "../features/roster/agentIcon";
@@ -88,7 +89,6 @@ import type {
   BuiltInTab,
   PageToolsRenderer,
 } from "../shell/types";
-import { useNavigationEditor } from "./navigationEditing";
 
 export type {
   AgentPageRenderer,

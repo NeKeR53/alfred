@@ -67,3 +67,42 @@ fichier dans `domains/`, son `api.rs`, son `provide.rs` et sa ligne dans `assemb
 
 `src-tauri/src/layering.rs` refuse un module sans domaine, un lien direct de plus entre deux domaines, un contrat impur ou
 jamais enregistré. `remaining` liste les liens directs d’avant la règle : la liste ne fait que baisser.
+
+## L’interface
+
+`src/` suit le même découpage. `tests/domains.json` range chaque dossier ; `tests/domains.test.ts` le contrôle.
+
+```
+assemblage (main.tsx, App.tsx, app/)   cite tout, par les contrats par habitude ; aucune fonctionnalité ne le cite
+  ▼
+fonctionnalités (features/<nom>)  ──▶  contrat d’une autre (features/<autre>/api.ts, light.ts)
+  ▼
+shell (états partagés, navigation)  ──▶  runtime, sdk, kit  ──▶  lib, i18n
+```
+
+| Domaine | Fonctionnalités |
+| --- | --- |
+| `agents` | agent, agentSettings, roster |
+| `accounts` | access, clients, vault |
+| `ai` | aiModels |
+| `automations` | automations |
+| `functions` | functions, jobs, journal, schedules, states, teamSync, webhooks |
+| `marketplace` | updates |
+| `meetings`, `memory`, `pill`, `voice` | la fonctionnalité du même nom |
+| `skills` | scripts, skills |
+| `space` | navigation, space |
+| `studio` | modules, profile, setup |
+| `entry` (écrans qui rassemblent) | activity, background, palette, settings |
+
+- `api.ts` est le contrat : il ne fait que reprendre ce que les autres citent. Une page s’offre par un chargeur
+  (`loadX = () => import(…)`), jamais par un ré-export : elle reste hors du premier chargement.
+- `light.ts` est le contrat de la fenêtre de la pastille, qui a son propre paquet : rien de lourd n’y entre.
+- `core.ts` est la seule prise d’une fonctionnalité sur le cœur (commandes et événements). Ouvrir l’interface dans un
+  navigateur, loin du cœur, se fait là et dans `lib/native.ts`.
+- `shell` ne cite aucune fonctionnalité. Ce qu’il leur demande passe par `shell/slots.ts`, rempli par
+  `app/register.ts`.
+- Restent listés dans `tests/domains.baseline.json` (la liste ne fait que baisser) : sept appels à une API de fenêtre
+  de Tauri (glisser-déposer, fenêtre des agents, canal du harnais, notification, « Enregistrer sous »). Ce ne sont pas
+  des commandes du cœur ; un navigateur demandera un remplaçant pour chacun.
+- Les contrats ne suppriment pas les cycles : des fonctionnalités se citent encore en rond par leurs contrats. Le test
+  plafonne le plus gros groupe.

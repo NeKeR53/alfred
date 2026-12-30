@@ -4,8 +4,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../lib/native");
 
-import { useShortcutsRubric } from "../app/ShortcutSettings";
 import type { PillShortcuts } from "../features/pill/core";
+import { useShortcutsRubric } from "../features/settings/ShortcutSettings";
 import { renderSections } from "../features/space/sections.test-helper";
 import { invoke } from "../lib/native";
 import { forgetLastKnown } from "./lastKnown";

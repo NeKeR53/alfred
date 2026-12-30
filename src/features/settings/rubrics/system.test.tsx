@@ -4,10 +4,10 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../../../lib/native");
 
-import { useWelcome } from "../../../app/welcome/store";
 import { invoke } from "../../../lib/native";
 import { forgetLastKnown } from "../../../shell/lastKnown";
 import { useShell } from "../../../shell/store";
+import { useWelcome } from "../../../shell/welcomeStore";
 import type { BackgroundSettings } from "../../background/settings";
 import { renderSections } from "../../space/sections.test-helper";
 import { useSystemRubric } from "./system";

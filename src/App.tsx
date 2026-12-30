@@ -6,7 +6,6 @@ import { CommandPalette } from "./app/CommandPalette";
 import { PageWindow, pageWindowReference } from "./app/PageWindow";
 import { usePerformanceMonitor } from "./app/PerformanceMonitorHost";
 import { ShellServices } from "./app/services";
-import { useWelcome } from "./app/welcome/store";
 import { AgentPage, AgentTopBarActions, ConversationTracking, useAgentTitle } from "./features/agent/AgentPage";
 import { bindAgentNotify } from "./features/agent/agentNotify";
 import { isAgentsWindow, serveAgentsWindow } from "./features/agent/agentsWindow";
@@ -31,6 +30,7 @@ import { useShortcuts } from "./shell/shortcuts";
 import { startScreen } from "./shell/startScreen";
 import { useShell } from "./shell/store";
 import type { AgentPageRenderer } from "./shell/types";
+import { useWelcome } from "./shell/welcomeStore";
 
 // Accueil du premier lancement : chargé seulement quand il s’affiche.
 const Accueil = lazy(() => import("./app/welcome/Accueil").then((m) => ({ default: m.Accueil })));

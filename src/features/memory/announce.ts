@@ -4,9 +4,9 @@
  * déjà ce réglage, l’écrit lui-même.
  */
 
-import { useWelcome } from "../../app/welcome/store";
 import { messages } from "../../i18n";
 import { notify } from "../../shell/notifications";
+import { useWelcome } from "../../shell/welcomeStore";
 import { openSettings } from "../settings/api";
 import { coreEvents, markMemoryAnnounced } from "./core";
 

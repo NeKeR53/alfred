@@ -1,16 +1,9 @@
 import { MessageSquare, Mic, Pencil, RotateCcw, Search } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Action } from "socle-ui";
-import {
-  changedPillShortcuts,
-  type PillKeys,
-  pillShortcutOwner,
-  usePillShortcutSection,
-  usePillShortcuts,
-} from "../features/pill/shortcutSection";
-import { messages, useT } from "../i18n";
-import { errorMessage } from "../lib/errors";
-import { notify } from "../shell/notifications";
+import { messages, useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
+import { notify } from "../../shell/notifications";
 import {
   type CustomShortcuts,
   fixedShortcuts,
@@ -21,8 +14,15 @@ import {
   shortcutOwner,
   shortcutText,
   useShortcuts,
-} from "../shell/shortcuts";
-import type { RubricView } from "../shell/types";
+} from "../../shell/shortcuts";
+import type { RubricView } from "../../shell/types";
+import {
+  changedPillShortcuts,
+  type PillKeys,
+  pillShortcutOwner,
+  usePillShortcutSection,
+  usePillShortcuts,
+} from "../pill/api";
 
 const ICONS: Record<ShortcutId, ReactNode> = {
   palette: <Search aria-hidden="true" />,

@@ -50,7 +50,7 @@ const load = {
   speaks: () => loadSpeaksTab().then((m) => m.useSpeaksTab),
   listens: () => loadListensTab().then((m) => m.useListensTab),
   meeting: () => loadMeetingTab().then((m) => m.useMeetingTab),
-  shortcuts: () => import("../../app/ShortcutSettings").then((m) => m.useShortcutsRubric),
+  shortcuts: () => import("./ShortcutSettings").then((m) => m.useShortcutsRubric),
   agents: () => loadAgentsRubric().then((m) => m.useAgentsRubric),
   answer: () => loadAnswerTab().then((m) => m.useAnswerTab),
   senses: () => loadSensesTab().then((m) => m.useSensesSections),

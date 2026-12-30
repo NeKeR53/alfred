@@ -13,7 +13,7 @@ import { closeOnboarding } from "../src/features/setup/Onboarding";
 import { renderWithSocle as render, selectButton } from "../src/features/space/sections.test-helper";
 import { useShell } from "../src/shell/store";
 import { SUGGESTED_MARKETPLACE } from "../src/app/welcome/ModulesStep";
-import { closeWelcome } from "../src/app/welcome/store";
+import { closeWelcome } from "../src/shell/welcomeStore";
 import { FakeBackend } from "./support/fakeBackend";
 import { hoverRow } from "./support/rows";
 import { compileRubrics } from "./support/settings";

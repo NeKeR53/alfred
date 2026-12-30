@@ -35,7 +35,6 @@ import {
   RadioButtonGroup,
   useConfirm,
 } from "socle-ui";
-import { applyLayoutChange } from "../../app/navigationEditing";
 import { type AlfredMessages, useT } from "../../i18n";
 import { Row, Stack } from "../../kit";
 import { errorMessage } from "../../lib/errors";
@@ -47,6 +46,7 @@ import { useShell } from "../../shell/store";
 import type { ClientsController } from "../clients/api";
 import { type ClientItem, type FailureReason, testClient, validateClient } from "../clients/api";
 import { openModules, useModules, userPages } from "../modules/api";
+import { applyLayoutChange } from "../navigation/api";
 import { AccountWizard, failureText } from "./AccountWizard";
 import { grantSetup, type ModuleSetup, type SetupGrant } from "./core";
 import {

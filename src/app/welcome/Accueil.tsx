@@ -27,11 +27,11 @@ import { Row, Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import { SETTINGS_SECTION } from "../../shell/navigationLayout";
 import { useShell } from "../../shell/store";
+import { closeWelcome, goToStep, useWelcome, WELCOME_STEPS, type WelcomeStep } from "../../shell/welcomeStore";
 import { BasicsStep, harnessSummary } from "./BasicsStep";
 import { MemoryStep } from "./MemoryStep";
 import { ModulesStep } from "./ModulesStep";
 import { SpaceChoice } from "./SpaceChoice";
-import { closeWelcome, goToStep, useWelcome, WELCOME_STEPS, type WelcomeStep } from "./store";
 
 /** Les quatre étapes numérotées de l’accueil ; « Bonjour » et « C’est prêt » les encadrent. */
 const NUMBERED_STEPS = ["space", "modules", "memory", "basics"] as const;

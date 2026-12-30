@@ -2,18 +2,17 @@
  * Gestes de réorganisation de la navigation : application optimiste d’un nouveau `layout`, écriture par
  * `space.updateLayout` (sans commit), retour en arrière si le backend refuse ; menus contextuels et dialogues de la coquille.
  */
+
 import { ArrowDown, ArrowUp, EyeOff, icons, Pencil, Settings2, Shapes } from "lucide-react";
 import { Fragment, type ReactNode, useState } from "react";
 import { type Action, Button, DropdownMenu, Modal, useConfirm, useOpenForm, VisuallyHidden } from "socle-ui";
 import { create } from "zustand";
-import { PageHistoryDialog } from "../features/navigation/PageHistory";
-import { openModuleSettings } from "../features/settings/open";
-import { messages, useT } from "../i18n";
-import { errorMessage } from "../lib/errors";
-import { inTauri, invoke, openPageWindow } from "../lib/native";
-import type { Snapshot } from "../lib/types";
-import { IconPicker } from "../shell/IconPicker";
-import { isImageIcon } from "../shell/icons";
+import { messages, useT } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
+import { inTauri, openPageWindow } from "../../lib/native";
+import type { Snapshot } from "../../lib/types";
+import { IconPicker } from "../../shell/IconPicker";
+import { isImageIcon } from "../../shell/icons";
 import {
   baseReference,
   findPage,
@@ -32,9 +31,12 @@ import {
   setSectionHidden,
   setSectionIcon,
   shift,
-} from "../shell/navigationLayout";
-import { notify } from "../shell/notifications";
-import { holdSnapshot, useShell } from "../shell/store";
+} from "../../shell/navigationLayout";
+import { notify } from "../../shell/notifications";
+import { holdSnapshot, useShell } from "../../shell/store";
+import { openModuleSettings } from "../settings/api";
+import { core } from "./core";
+import { PageHistoryDialog } from "./PageHistory";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Annonces aux lecteurs d’écran
@@ -85,7 +87,7 @@ export function applyLayoutChange(build: (snapshot: Snapshot) => LayoutChange | 
     try {
       if (startedAt !== epoch) return false;
       try {
-        const next = await invoke<Snapshot>("space.updateLayout", { layout: change.layout, message: change.message });
+        const next = await core.spaceUpdateLayout<Snapshot>({ layout: change.layout, message: change.message });
         // Un geste suivant déjà affiché garde la main ; sa propre réponse arrivera.
         if (inFlight === 1) useShell.setState({ snapshot: next });
         return true;
@@ -121,7 +123,7 @@ export function deletePage(reference: string): Promise<boolean> {
   const run = queue.then(async () => {
     try {
       // La page supprimée ne revient pas par une relecture partie avant.
-      await invoke("space.deletePage", { reference }).finally(release);
+      await core.spaceDeletePage({ reference }).finally(release);
       const text = messages().shell.navigation;
       announce(text.pageDeletedAnnounce(found.page.title));
       notify({ tone: "success", title: text.pageDeleted(found.page.title), description: text.undoable });
