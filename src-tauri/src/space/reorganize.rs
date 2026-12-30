@@ -1454,6 +1454,18 @@ mod tests {
             .unwrap()
             .execute("INSERT INTO notes_items (titre) VALUES ('garder')", [])
             .unwrap();
+        let mut notes = space.module("notes").unwrap();
+        notes.schedules.push(serde_json::from_value(json!({ "id": "relever", "function": "compter", "everyMinutes": 60 })).unwrap());
+        space.write_module(&notes).unwrap();
+        // Ce que la base d’Alfred sait du module : l’état d’une tâche, une page agent, un périmètre.
+        let key = space.key();
+        state.port::<dyn Functions>().schedules_renamed(&state, &space, &[]).unwrap();
+        {
+            let db = state.app_db().unwrap();
+            db.execute("INSERT INTO schedule_state (space, schedule, enabled) VALUES (?1, 'notes/relever', 0)", [&key]).unwrap();
+            db.execute("INSERT INTO agent_page_specs (conversation, space, module, page, spec) VALUES ('c1', ?1, 'notes', 'notes/liste', '{}')", [&key]).unwrap();
+            db.execute("INSERT INTO agent_scopes (conversation, module, functions) VALUES ('c1', 'notes', '[]')", []).unwrap();
+        }
         crate::platform::git::commit_all(&space.root, "départ").unwrap();
 
         let merged = invoke(
@@ -1463,6 +1475,16 @@ mod tests {
         )
         .await
         .unwrap();
+        let followed: (String, i64, String, String, String) = state
+            .app_db()
+            .unwrap()
+            .query_row(
+                "SELECT schedule, enabled, p.module, page, s.module FROM schedule_state, agent_page_specs p, agent_scopes s WHERE p.conversation = 'c1' AND s.conversation = 'c1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!(followed, ("suivi/relever".into(), 0, "suivi".into(), "suivi/liste".into(), "suivi".into()));
         assert!(merged.get("commit").is_none(), "{merged}");
         assert!(!space.module_dir("notes").exists());
         let suivi = space.module("suivi").unwrap();

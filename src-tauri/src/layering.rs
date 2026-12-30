@@ -4,6 +4,7 @@
 //! - un lien direct d’un domaine vers un autre : il passe par le contrat (`<domaine>::api`) ;
 //! - un contrat qui cite autre chose que le noyau et d’autres contrats, ou que personne n’enregistre ;
 //! - une requête SQL hors des fichiers de stockage (`SQL`) ;
+//! - une requête sur la table d’un autre domaine ;
 //! - un plus gros cycle plus grand qu’aujourd’hui, et un fichier de plus qui cite Tauri.
 //!
 //! Aucune exception aux liens entre domaines. Le plafond du cycle, la liste de Tauri et celle du SQL ne font que baisser.
@@ -344,21 +345,30 @@ fn only_the_storage_files_speak_sql() {
 /// Les tables que le noyau crée pour un domaine. Les autres tables du noyau servent à tous.
 const KERNEL_MADE: [(&str, &str); 3] = [("agent_page_specs", "agents"), ("conversations", "agents"), ("mockup_gates", "studio")];
 
+/// Les requêtes d’un fichier de stockage. `SOURCES` ne les a pas : les textes entre guillemets y sont vides.
+fn queries(file: &str) -> String {
+    let source = std::fs::read_to_string(root().join(file)).unwrap();
+    let shipped = source.split("#[cfg(test)]\nmod ").next().unwrap_or_default();
+    shipped.lines().filter(|line| !line.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n")
+}
+
 /// Une table est à un seul domaine : un autre la lit ou la change par son contrat.
 #[test]
 fn a_domain_reads_only_its_own_tables() {
     let mut owners: BTreeMap<&str, &str> = KERNEL_MADE.into();
-    for file in SQL.iter().filter(|file| place(file).0 != "kernel") {
-        for rest in SOURCES[*file].split("CREATE TABLE IF NOT EXISTS ").skip(1) {
+    let texts: Vec<(&str, String)> = SQL.iter().map(|file| (*file, queries(file))).collect();
+    for (file, text) in texts.iter().filter(|(file, _)| place(file).0 != "kernel") {
+        for rest in text.split("CREATE TABLE IF NOT EXISTS ").skip(1) {
             owners.insert(word(rest), place(file).0);
         }
     }
-    let found: BTreeSet<String> = SQL
+    assert!(owners.len() > 40, "les tables ne sont plus trouvées : {}", owners.len());
+    let found: BTreeSet<String> = texts
         .iter()
-        .flat_map(|file| {
+        .flat_map(|(file, text)| {
             let owners = &owners;
             ["FROM ", "JOIN ", "INTO ", "UPDATE ", "UPDATE OR IGNORE "].into_iter().flat_map(move |verb| {
-                SOURCES[*file].split(verb).skip(1).map(word).filter_map(move |table| {
+                text.split(verb).skip(1).map(word).filter_map(move |table| {
                     let owner = owners.get(table).filter(|owner| **owner != place(file).0)?;
                     Some(format!("{file} touche {table}, qui est à {owner}"))
                 })
