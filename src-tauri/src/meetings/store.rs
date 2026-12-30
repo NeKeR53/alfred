@@ -7,7 +7,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
-use crate::voice::stt::Word;
+use crate::voice::api::Word;
 pub use super::api::KeptVoice as Voice;
 
 pub fn migrate(db: &Connection) -> AppResult<()> {
@@ -539,7 +539,7 @@ pub fn delete(db: &Connection, id: &str) -> AppResult<()> {
 /// Recherche plein texte dans les titres, transcriptions et comptes rendus. Rend les passages trouvés, réunion par
 /// réunion, avec l’instant du segment.
 pub fn search(db: &Connection, text: &str, limit: usize) -> AppResult<Vec<Value>> {
-    let query = crate::module_search::free_text_query(text, true);
+    let query = crate::functions::api::free_text_query(text, true);
     if query.is_empty() {
         return Ok(Vec::new());
     }

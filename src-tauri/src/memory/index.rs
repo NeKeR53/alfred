@@ -28,7 +28,7 @@ use tantivy::{doc, Index, IndexWriter, TantivyDocument, Term};
 
 use super::files::{self, Field, CACHE_DIR, EVENTS_DIR, FOLDER_INDEX};
 use crate::error::{AppError, AppResult};
-use crate::module_semantic::Embedder;
+use crate::functions::api::Embedder;
 
 const MANIFEST: &str = "manifeste.json";
 const FULL_TEXT: &str = "plein-texte";
@@ -194,7 +194,7 @@ fn meta_of(relative: &str, content: &str, hash: String, file: &fs::Metadata) -> 
         title,
         date: date_of(relative, &fields),
         module: text("module"),
-        people: fields.get("personnes").map(Field::list).unwrap_or_default().iter().map(|name| crate::space::slug(name)).collect(),
+        people: fields.get("personnes").map(Field::list).unwrap_or_default().iter().map(|name| crate::space::types::slug(name)).collect(),
         project: text("projet"),
         summary: files::summary_of(body, 140),
     }
@@ -588,11 +588,11 @@ impl Filters {
         if self.kind.as_deref().is_some_and(|kind| kind != meta.kind) {
             return false;
         }
-        if self.project.as_deref().is_some_and(|project| crate::space::slug(project) != crate::space::slug(&meta.project)) {
+        if self.project.as_deref().is_some_and(|project| crate::space::types::slug(project) != crate::space::types::slug(&meta.project)) {
             return false;
         }
         if let Some(person) = self.person.as_deref() {
-            if !meta.people.contains(&crate::space::slug(person)) {
+            if !meta.people.contains(&crate::space::types::slug(person)) {
                 return false;
             }
         }
