@@ -10,7 +10,10 @@
 
 pub(crate) mod code_mode;
 pub(crate) mod code_mode_skills;
+mod grant_store;
 pub(crate) mod kept_scripts;
+mod kept_store;
+mod key_store;
 pub(crate) mod skill_keys;
 pub(crate) mod skill_modules;
 pub(crate) mod skill_python;

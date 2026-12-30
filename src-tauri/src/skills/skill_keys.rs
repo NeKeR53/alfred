@@ -17,7 +17,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine;
-use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Map, Value};
 
 use crate::platform::programs::real;
@@ -25,6 +24,7 @@ use crate::accounts::api::{Secrets, ServiceSetup, Services, MASK};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
+use crate::skills::key_store;
 use crate::accounts::api::{self as accounts, SecretEntry as Entry};
 
 /// Seul type de propriétaire écrit aujourd’hui.
@@ -70,13 +70,6 @@ impl Owner {
 // Qui possède quoi
 // ---------------------------------------------------------------------------------------------------------------
 
-#[track_caller]
-fn db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, rusqlite::Connection>> {
-    let db = state.app_db()?;
-    db.execute("CREATE TABLE IF NOT EXISTS vault_owners (secret TEXT PRIMARY KEY, kind TEXT NOT NULL, owner TEXT NOT NULL)", [])?;
-    Ok(db)
-}
-
 fn read(text: &str) -> AppResult<Owner> {
     // Un propriétaire illisible n’est pas une clé libre.
     serde_json::from_str(text).map_err(|_| AppError::new("Le propriétaire de cette clé est illisible dans la base d’Alfred. Le choisir à nouveau dans Réglages › Comptes."))
@@ -84,25 +77,17 @@ fn read(text: &str) -> AppResult<Owner> {
 
 /// Propriétaire écrit de cette clé ; `None` : elle suit la règle des comptes.
 pub fn owner(state: &AppState, secret: &str) -> AppResult<Option<Owner>> {
-    let found: Option<String> = db(state)?.query_row("SELECT owner FROM vault_owners WHERE secret = ?1", [secret], |row| row.get(0)).optional()?;
+    let found = key_store::owner(&*key_store::open(state)?, secret)?;
     found.map(|text| read(&text)).transpose()
 }
 
 pub fn forget(state: &AppState, secret: &str) -> AppResult<()> {
-    db(state)?.execute("DELETE FROM vault_owners WHERE secret = ?1", [secret])?;
-    Ok(())
+    key_store::forget(&*key_store::open(state)?, secret)
 }
 
 fn owned(state: &AppState) -> AppResult<Vec<(String, Owner)>> {
-    let db = db(state)?;
-    let mut statement = db.prepare("SELECT secret, owner FROM vault_owners ORDER BY secret")?;
-    let rows = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
-    let mut found = Vec::new();
-    for row in rows {
-        let (secret, text) = row?;
-        found.push((secret, read(&text)?));
-    }
-    Ok(found)
+    let rows = key_store::owners(&*key_store::open(state)?)?;
+    rows.into_iter().map(|(secret, text)| Ok((secret, read(&text)?))).collect()
 }
 
 /// Parmi `skills`, ceux à qui des clés du coffre sont reliées (AP-165) : leurs noms seuls, aucune clé n’est lue.
@@ -170,11 +155,7 @@ impl Change {
             Self::Free => forget(state, id),
             Self::Give { owner, .. } => {
                 // Le propriétaire d’abord : même si un fichier de compte résiste, le compte ne lit plus la clé.
-                db(state)?.execute(
-                    "INSERT INTO vault_owners (secret, kind, owner) VALUES (?1, ?2, ?3)
-                     ON CONFLICT (secret) DO UPDATE SET kind = excluded.kind, owner = excluded.owner",
-                    params![id, owner.kind, serde_json::to_string(&owner)?],
-                )?;
+                key_store::set_owner(&*key_store::open(state)?, id, &owner.kind, &serde_json::to_string(&owner)?)?;
                 state.port::<dyn ServiceSetup>().release_secret(state, id)
             }
         }

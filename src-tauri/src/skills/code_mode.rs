@@ -25,6 +25,7 @@ use tokio::time::Instant;
 
 use serde_json::{json, Map, Value};
 
+use crate::skills::grant_store;
 use crate::agents::api::{ApprovalOption, Approvals, OptionKind, Roster, Runs};
 use crate::kernel::app_db::AgentScope;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
@@ -1314,28 +1315,8 @@ impl Run {
     }
 }
 
-#[track_caller]
-
-fn grants_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, rusqlite::Connection>> {
-    let db = state.app_db()?;
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS code_grants (conversation TEXT NOT NULL, reference TEXT NOT NULL, granted_at TEXT NOT NULL,
-         PRIMARY KEY (conversation, reference))",
-        [],
-    )?;
-    Ok(db)
-}
-
 fn granted(state: &AppState, conversation: &str, reference: &str) -> bool {
-    grants_db(state)
-        .map(|db| {
-            db.query_row(
-                "SELECT 1 FROM code_grants WHERE conversation = ?1 AND reference = ?2",
-                rusqlite::params![conversation, reference],
-                |_| Ok(()),
-            ).is_ok()
-        })
-        .unwrap_or(false)
+    grant_store::open(state).map(|db| grant_store::granted(&db, conversation, reference)).unwrap_or(false)
 }
 
 async fn ask_user(state: &AppState, conversation: &str, reference: &str, description: &str, input: &Value) -> Option<String> {
@@ -1410,10 +1391,7 @@ async fn approve(state: &AppState, conversation: &str, reference: &str, descript
         }
         Some("conversation") => {
             approvals.record(state, conversation, reference, "Écriture : accord de l’utilisateur pour cette conversation");
-            grants_db(state)?.execute(
-                "INSERT OR IGNORE INTO code_grants (conversation, reference, granted_at) VALUES (?1, ?2, ?3)",
-                rusqlite::params![conversation, reference, chrono::Utc::now().to_rfc3339()],
-            )?;
+            grant_store::grant(&*grant_store::open(state)?, conversation, reference, &chrono::Utc::now().to_rfc3339())?;
             Ok(())
         }
         Some(_) => Err(AppError::new(format!(

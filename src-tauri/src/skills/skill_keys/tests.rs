@@ -318,7 +318,7 @@ async fn a_stale_account_does_not_read_the_key() {
     desk.save(json!({ "owner": null })).await.unwrap();
     invoke(&desk.state, "clients.save", json!({ "client": { "id": "vieux", "label": "Vieux", "baseUrl": "http://127.0.0.1:9/api", "auth": { "type": "bearer", "secret": desk.key } } })).await.unwrap();
     let owner = Owner::skill(None, &desk.skill("telegram"));
-    db(&desk.state).unwrap().execute("INSERT INTO vault_owners (secret, kind, owner) VALUES (?1, 'skill', ?2)", params![desk.key, serde_json::to_string(&owner).unwrap()]).unwrap();
+    crate::skills::key_store::open(&desk.state).unwrap().execute("INSERT INTO vault_owners (secret, kind, owner) VALUES (?1, 'skill', ?2)", rusqlite::params![desk.key, serde_json::to_string(&owner).unwrap()]).unwrap();
     let account = invoke(&desk.state, "clients.list", json!({})).await.unwrap()["clients"][0].clone();
     assert_eq!((&account["status"], &account["auth"]["secret"]), (&json!("missingSecret"), &Value::Null), "{account}");
     assert!(account["problem"].as_str().unwrap().contains("appartient au skill « telegram »"), "{account}");
