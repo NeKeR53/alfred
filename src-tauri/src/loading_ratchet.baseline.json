@@ -1,7 +1,8 @@
 {
   "blocking": {
     "agent_setup.rs": 3,
-    "agent_tools/mod.rs": 5,
+    "agent_tools/agents.rs": 1,
+    "agent_tools/mod.rs": 4,
     "agents/session.rs": 1,
     "dispatch.rs": 5,
     "folders.rs": 1,

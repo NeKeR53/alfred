@@ -1,6 +1,7 @@
 //! Essais des outils d’agent.
 
 use super::*;
+use super::agents::{page_autonomy};
 use axum::http::header;
 use axum::Router;
 use crate::space::{ScheduleDecl, Space, WebhookDecl};
@@ -1622,4 +1623,34 @@ async fn check_reviews_the_capture_of_each_page_and_keeps_the_result() {
 
 async fn call_unscoped(state: &Shared, name: &str, arguments: Value) -> (bool, String) {
     call_in(state, CONVERSATION, name, arguments).await
+}
+
+/// Ajouter un outil ne touche qu’une famille : chaque outil proposé a une exécution, et une seule. Un nom pris par deux
+/// familles, ou déclaré sans exécution, échoue ici.
+#[tokio::test(flavor = "multi_thread")]
+async fn chaque_outil_propose_a_une_execution_et_une_seule() {
+    let (state, _dir) = crate::clients::testing::test_state();
+    fake_ui(&state);
+    // Sa propre conversation : la file de la pastille est partagée par tous les essais.
+    let conversation = "conversation-familles";
+    let mut names: Vec<String> =
+        listed(&state, conversation).iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect();
+    let mut seen = std::collections::HashSet::new();
+    for name in &names {
+        assert!(seen.insert(name), "{name} : déclaré deux fois");
+    }
+    // Exécuté sans être dans la liste : la CLI le déclare à part (`voice::reply::tool`).
+    names.push("say".to_string());
+    let args = json!({});
+    for name in &names {
+        let call = Call { state: &state, conversation: conversation, name, args: &args };
+        let owners = FAMILIES.iter().filter(|family| family(call).is_some()).count();
+        assert!(owners <= 1, "{name} : exécuté par {owners} familles");
+        // Les outils des modules `agent_*` et de la délégation ne se reconnaissent qu’à l’appel.
+        if owners == 0 {
+            if let Err(error) = call_tool(&state, conversation, name, &args).await {
+                assert!(!error.message.starts_with("Commande inconnue"), "{name} : déclaré sans exécution");
+            }
+        }
+    }
 }

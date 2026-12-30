@@ -4,6 +4,8 @@
 //! (`code_mode.rs`). Chaque commande a un schéma d’arguments, d’où la CLI tire son aide et sa lecture des options.
 //! Il n’y a plus de serveur MCP : ces définitions n’entrent jamais dans le contexte d’une conversation neuve.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,8 +20,29 @@ use crate::{functions, space_db};
 
 type Shared = Arc<AppState>;
 
+mod agents;
+mod pill;
 #[cfg(test)]
 mod tests;
+
+pub use agents::{handle, OfferedFunction};
+pub(crate) use agents::{grant_agent, with_fixed_input, without_fixed_fields, GrantRequest};
+/// Un appel d’outil, tel que sa famille le reçoit.
+#[derive(Clone, Copy)]
+struct Call<'a> {
+    state: &'a Shared,
+    conversation: &'a str,
+    name: &'a str,
+    args: &'a Value,
+}
+
+/// L’exécution d’un outil, prête mais pas lancée.
+type Run<'a> = Pin<Box<dyn Future<Output = AppResult<Value>> + Send + 'a>>;
+
+/// Une famille d’outils : l’exécution de l’appel s’il est des siens. Ajouter un outil ne touche que son fichier.
+type Family = for<'a> fn(Call<'a>) -> Option<Run<'a>>;
+
+const FAMILIES: [Family; 1] = [pill::call];
 
 /// Périmètre de la conversation : `None` pour une conversation ouverte par l’utilisateur, sinon le module de la page
 /// ou des fonctions qui l’ont lancée. Il est gardé dans la base d’Alfred, hors de portée de l’agent.
@@ -67,102 +90,6 @@ const AGENT_PAGE_NOTE: &str = "Page agent : Alfred la dessine lui-même avec la 
 /// lise au-delà du module.
 const SCOPED_TOOLS: [&str; 7] = ["check", "db_schema", "db_query", "wait_for_event", "cancel_wait", "plan", "view"];
 
-/// Fonction offerte à un agent lancé par une page : son nom, et les entrées que le modèle ne peut pas changer.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(untagged)]
-pub enum OfferedFunction {
-    Name(String),
-    Fixed { name: String, input: serde_json::Map<String, Value> },
-}
-
-/// Mode d’un agent lancé par une page : `complet` (sans aucune demande) ou `espace-de-travail` (seulement dans son
-/// dossier de travail, sans demande ; ce qui en sort est refusé). Traduit en autonomie des harnais.
-fn page_autonomy(mode: Option<&str>) -> AppResult<&'static str> {
-    match mode.unwrap_or("espace-de-travail") {
-        "complet" => Ok("auto"),
-        "espace-de-travail" => Ok("workspace"),
-        other => Err(AppError::new(format!(
-            "Mode d’agent inconnu : « {other} ». Les modes sont « complet » et « espace-de-travail »."
-        ))),
-    }
-}
-
-/// `frame.agents.authorize` : une page (ou les fonctions d’un module) veut lancer un agent. L’utilisateur l’accorde
-/// une fois pour ce demandeur, puis chaque fonction d’un autre module offerte comme outil passe par son propre
-/// accord. Le périmètre de la conversation est ensuite fixé : fonctions et entrées imposées, dossier de travail
-/// (un dossier accordé au module, sinon le dossier du module dans l’espace) et mode. Rend `{ cwd, autonomy }`.
-async fn authorize_agent(state: &Shared, args: &Value) -> AppResult<Value> {
-    let subject: Subject = arg(args, "subject")?;
-    let conversation: String = arg(args, "conversation")?;
-    let functions: Vec<OfferedFunction> = opt_arg(args, "functions")?.unwrap_or_default();
-    let autonomy = page_autonomy(opt_arg::<String>(args, "mode")?.as_deref())?;
-    let folder: Option<Value> = opt_arg(args, "folder")?;
-    let folder = match &folder {
-        Some(folder) => {
-            let id = folder["id"].as_str().ok_or_else(|| AppError::new("Le dossier de l’agent demande son `id`."))?;
-            Some((id.to_string(), folder["path"].as_str().map(str::to_string)))
-        }
-        None => None,
-    };
-    let cwd = grant_agent(state, GrantRequest { subject, conversation, functions, folder, only: false }).await?;
-    Ok(json!({ "cwd": cwd.to_string_lossy(), "autonomy": autonomy }))
-}
-
-/// Ce qu’un demandeur veut pour la conversation qu’il lance.
-pub(crate) struct GrantRequest {
-    pub subject: Subject,
-    pub conversation: String,
-    pub functions: Vec<OfferedFunction>,
-    /// Dossier accordé au module, et sous-dossier.
-    pub folder: Option<(String, Option<String>)>,
-    /// Page agent : seules ces fonctions (`AgentScope::only`).
-    pub only: bool,
-}
-
-/// Accords et périmètre d’une conversation lancée par une page ou une fonction ; rend le dossier de travail vérifié.
-pub(crate) async fn grant_agent(state: &Shared, request: GrantRequest) -> AppResult<std::path::PathBuf> {
-    let GrantRequest { subject, conversation, functions, folder, only } = request;
-    // Le dossier est vérifié avant toute demande : un dossier non accordé n’a pas à déranger l’utilisateur.
-    let cwd = match &folder {
-        Some((id, sub)) => crate::folders::resolve_dir(state, &subject.module, id, sub.as_deref())?,
-        None => state.space()?.root.join("modules").join(&subject.module),
-    };
-    if !cwd.is_dir() {
-        return Err(AppError::new("Le dossier de travail de l’agent est introuvable."));
-    }
-    permissions::ensure(
-        state,
-        &subject,
-        "agent",
-        "un agent (une conversation qu’elle lance et dont elle lit la réponse)",
-    )
-    .await?;
-    let mut scope = AgentScope { module: subject.module.clone(), only, ..AgentScope::default() };
-    for offered in functions {
-        let reference = offered.reference(&subject.module);
-        let input = offered.input().cloned().map(Value::Object);
-        let Some((module, name)) = reference.split_once('/') else {
-            return Err(AppError::new(format!("Fonction invalide : « {reference} ».")));
-        };
-        if !crate::space::valid_id(module) || !crate::space::valid_id(name) {
-            return Err(AppError::new(format!("Fonction invalide : « {reference} ».")));
-        }
-        if module != subject.module {
-            permissions::ensure(state, &subject, &format!("function:{reference}"), &format!("la fonction {reference}"))
-                .await?;
-        }
-        if let Some(input) = input {
-            scope.inputs.insert(reference.clone(), input);
-        }
-        if !scope.functions.contains(&reference) {
-            scope.functions.push(reference);
-        }
-    }
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    app_db::set_agent_scope(&db, &conversation, &scope)?;
-    Ok(crate::folders::plain(&cwd))
-}
-
 /// `edit_module` : l’agent veut écrire dans un module importé. Le module devient modifiable sur place, toujours lié à
 /// son marketplace ; sa prochaine mise à jour demandera quoi garder. Sans carte (garde-fou retiré le 2026-12-22,
 /// `docs/garde-fous.md`), sauf en « Accord à chaque action », où l’utilisateur répond par une carte.
@@ -205,44 +132,6 @@ async fn edit_module(state: &Shared, space: &crate::space::Space, conversation: 
             "Pas de réponse à la demande de modification du module « {name} » : rien n’a changé, n’y écris rien. Le dire à l’utilisateur."
         ))),
     }
-}
-
-/// Entrée d’une fonction appelée par l’agent : les entrées imposées par le demandeur l’emportent sur les siennes.
-pub(crate) fn with_fixed_input(scope: Option<&AgentScope>, reference: &str, input: Value) -> Value {
-    let Some(fixed) = scope.and_then(|scope| scope.inputs.get(reference)).and_then(Value::as_object) else {
-        return input;
-    };
-    let mut merged = match input {
-        Value::Object(object) => object,
-        _ => serde_json::Map::new(),
-    };
-    for (key, value) in fixed {
-        merged.insert(key.clone(), value.clone());
-    }
-    Value::Object(merged)
-}
-
-/// Schéma d’entrée montré au modèle (`alfred api`) : sans les champs imposés, qu’il n’a pas à fournir.
-pub(crate) fn without_fixed_fields(scope: Option<&AgentScope>, reference: &str, mut schema: Value) -> Value {
-    let Some(fixed) = scope.and_then(|scope| scope.inputs.get(reference)).and_then(Value::as_object) else {
-        return schema;
-    };
-    if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
-        for key in fixed.keys() {
-            properties.remove(key);
-        }
-    }
-    if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
-        required.retain(|name| name.as_str().is_none_or(|name| !fixed.contains_key(name)));
-    }
-    schema
-}
-
-pub async fn handle(state: &Shared, command: &str, args: &Value) -> Option<AppResult<Value>> {
-    if command != "frame.agents.authorize" {
-        return None;
-    }
-    Some(authorize_agent(state, args).await)
 }
 
 /// Outils qui réécrivent un manifeste de l’espace (`alfred.json`, `module.json`, un client).
@@ -1187,36 +1076,8 @@ pub(crate) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     // Hors d’une page, tout agent a la même liste : fil, passage d’automatisation, revue ou tâche déléguée. Alfred n’y
     // retire et n’y refuse rien (AP-101) : le mode du harnais décide.
     if scope.is_none() {
-        list.extend(crate::agent_roster::tools());
-        // Demande de mission et dossiers accordés (AP-16).
-        list.extend(crate::agent_missions::tools());
-        // Règles de travail d’un agent (AP-88).
-        list.extend(crate::agent_rules::tools(state, conversation));
-        list.extend(crate::agent_folders::tools());
-        // Capacités d’Alfred (AP-14) : réunions, documents, recherche, notifications, tâches de fond.
-        list.extend(crate::agent_capabilities::tools());
-        // Ce que l’utilisateur fait dans l’application (AP-172).
-        list.push(crate::agent_app::tool());
-        // Décisions apprises (AP-91) : les lister et s’en servir ; Alfred corrige l’aiguilleur, un agent lui rend
-        // une demande qui n’est pas pour lui.
-        list.extend(crate::learned::tools());
-        // Un seul fil par agent (AP-15) : l’agent demande une session neuve pour un sujet nouveau.
-        list.extend(crate::agent_sessions::tools());
-        // Questions dans la pastille (AP-3).
-        list.push(crate::pill::questions::tool());
-        // Ce que voulaient les mots dits devant une question (AP-112).
-        list.push(crate::pill::lessons::tool());
-        // Les gestes d’affichage, comme l’utilisateur les fait (AP-171).
-        list.push(crate::pill::orders::tool());
-        // Retirer une question répondue ailleurs ou dépassée (AP-158).
-        list.push(crate::pill::closing::tool());
-        list.push(crate::desk::definition());
-        // Réponse préparée pour une question posée en réunion (AP-13).
-        list.push(crate::pill::meeting::tool());
-        // Aide trouvée pendant la conversation continue (AP-146).
-        list.push(crate::pill::live::tool());
-        // Activités en arrière-plan dans la pastille (AP-10), créées à la volée par l’agent.
-        list.extend(crate::pill::activities::tools());
+        list.extend(agents::tools(state, conversation));
+        list.extend(pill::tools());
     }
     list
 }
@@ -1695,39 +1556,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
     }
     let scope = tool_scope(state, conversation);
     if scope.is_none() {
-        // Apparence d’un agent (D-722) : à la demande, sans carte.
-        if name == "set_agent_icon" {
-            return crate::agent_roster::look::set_agent_icon(state, args, true).await;
-        }
-        // Retirer ou rendre un agent (AP-165) : le travail en cours s’arrête d’abord.
-        if name == "remove_agent" {
-            return crate::agent_roster::trash::remove_agent(state, conversation, args).await;
-        }
-        if name == "restore_agent" {
-            return crate::agent_roster::trash::restore_agent(state, args).await;
-        }
-        if let Some(result) = crate::agent_roster::call(state, conversation, name, args) {
-            return result;
-        }
-        if let Some(result) = crate::agent_missions::call(state, conversation, name, args).await {
-            return result;
-        }
-        if let Some(result) = crate::agent_rules::call(state, conversation, name, args) {
-            return result;
-        }
-        if let Some(result) = crate::agent_folders::call(state, conversation, name, args).await {
-            return result;
-        }
-        if name == crate::agent_app::TOOL {
-            return crate::agent_app::call(state, conversation, args).await;
-        }
-        if let Some(result) = crate::agent_capabilities::call(state, conversation, name, args).await {
-            return result;
-        }
-        if let Some(result) = crate::learned::call(state, conversation, name, args).await {
-            return result;
-        }
-        if let Some(result) = crate::agent_sessions::call(state, conversation, name, args) {
+        if let Some(result) = agents::call(state, conversation, name, args).await {
             return result;
         }
     }
@@ -1776,26 +1605,13 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         }
         _ => args.clone(),
     };
+    let call = Call { state, conversation, name, args };
+    if let Some(run) = FAMILIES.iter().find_map(|family| family(call)) {
+        return run.await;
+    }
     match name {
         "theme" => crate::user_themes::agent_tool(state, args).await,
         "view" => crate::conversation_views::agent_tool(state, conversation, args).await,
-        "ask_user" => crate::pill::ask(state, conversation, args).await,
-        "pill_gesture" => crate::pill::lessons::agent_tool(state, conversation, args).await,
-        "screen" => crate::pill::orders::agent_tool(state, conversation, args).await,
-        "close_question" => crate::pill::closing::agent_tool(state, conversation, args).await,
-        "desk" => crate::desk::agent_tool(state, args).await,
-        "say" => crate::voice::reply::agent_tool(conversation, args),
-        "meeting_reply" => crate::pill::meeting::agent_tool(conversation, args),
-        "conversation_help" => crate::pill::live::agent_tool(conversation, args),
-        "activity_start" | "activity_update" | "activity_end" => {
-            let agent_id = crate::agent_roster::agent_of(state, conversation);
-            let source = crate::agent_roster::find(state, &agent_id)
-                .ok()
-                .flatten()
-                .map(|agent| agent.definition.name)
-                .unwrap_or_else(|| "Alfred".to_string());
-            crate::pill::activities::agent_tool(state, conversation, &source, name, args)
-        }
         "memory_search" => crate::memory::search(state, args),
         "memory_read" => crate::memory::read(state, args),
         "memory_fact" => crate::agents::session::memory_fact(state, conversation, args),
