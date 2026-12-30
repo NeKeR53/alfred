@@ -18,7 +18,7 @@ const BASE: [&str; 10] = ["app_db", "best_effort", "blocking", "busy", "error", 
 const TOLERATED: [(&str, &str); 1] = [("state", "space")];
 
 /// Modules du plus gros cycle.
-const LARGEST_CYCLE: usize = 111;
+const LARGEST_CYCLE: usize = 102;
 
 /// Les seuls fichiers qui ont le droit de citer Tauri : la coquille, la pastille et `tauri::async_runtime`.
 const TAURI: &[&str] = &[

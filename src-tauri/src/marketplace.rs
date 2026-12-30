@@ -2387,6 +2387,7 @@ fn uninstall(state: &AppState, module_id: &str, delete_data: bool) -> AppResult<
     module_lock::update(&space.root, |lock| {
         lock.modules.remove(module_id);
     })?;
+    crate::folders::forget_module(state, module_id)?;
     crate::permissions::forget_module(state, module_id)?;
     // Ses états gardés (mémoire et disque) partent avec lui.
     crate::states::forget_module(state, &space, module_id);

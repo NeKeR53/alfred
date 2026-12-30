@@ -34,6 +34,8 @@ pub const HIDDEN_FLAG: &str = "--hidden";
 pub const TALK_EVENT: &str = "alfred:talk";
 
 const MAIN: &str = "main";
+/// Préfixe des étiquettes des fenêtres de page (`page_windows`) ; les capacités (`capabilities/default.json`) l’autorisent.
+pub const PAGE_PREFIX: &str = "page-";
 /// La seule icône d’Alfred près de l’heure.
 pub const TRAY_ID: &str = "alfred";
 const OPEN_ITEM: &str = "background.open";
@@ -68,7 +70,7 @@ pub fn on_close(label: &str, keep_on_close: bool) -> OnClose {
 /// Une fenêtre vient d’être détruite : reste-t-il de quoi se servir d’Alfred ? Les fenêtres cachées de la pastille ne
 /// comptent pas : elles gardaient en vie un Alfred sans fenêtre principale, que rien ne pouvait rouvrir.
 pub fn nothing_left<'a>(destroyed: &str, mut windows: impl Iterator<Item = &'a str>) -> bool {
-    !windows.any(|label| label != destroyed && (label == MAIN || label.starts_with(crate::page_windows::PREFIX)))
+    !windows.any(|label| label != destroyed && (label == MAIN || label.starts_with(PAGE_PREFIX)))
 }
 
 /// Le réglage en cours (allumé tant qu’il n’a jamais été changé).

@@ -36,8 +36,7 @@ pub fn forget_manifests() {
 }
 pub const MODULES_DIR: &str = "modules";
 pub const CLIENTS_DIR: &str = "clients";
-/// Données locales de l’espace (base SQLite) : jamais versionnées.
-pub const LOCAL_DIR: &str = ".alfred";
+pub use crate::layout::LOCAL_DIR;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]

@@ -20,7 +20,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::{expression_body, Body, Returns};
-use crate::page_recipes::distance;
+use crate::edit_distance::distance;
 use crate::transpile::Diagnostic;
 
 const SOURCE: &str = include_str!("../formes.json");

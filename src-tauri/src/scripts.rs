@@ -266,19 +266,10 @@ impl Drop for Slot {
     }
 }
 
-tokio::task_local! {
-    /// Arrêt demandé par l’utilisateur pour ce que cette tâche exécute : vrai, le script en cours est arrêté, et aucun
-    /// autre ne part (`with_stop`).
-    static STOP: Arc<AtomicBool>;
-}
-
-/// Exécute `work` ; dès que `stop` est vrai, le script qu’il a lancé est arrêté, avec tout ce que ce script a lancé.
-pub async fn with_stop<F: std::future::Future>(stop: Arc<AtomicBool>, work: F) -> F::Output {
-    STOP.scope(stop, work).await
-}
+pub use crate::script_stop::with_stop;
 
 pub async fn run(call: ScriptCall) -> AppResult<Value> {
-    let stop = STOP.try_with(Clone::clone).ok();
+    let stop = crate::script_stop::asked();
     if stop.as_ref().is_some_and(|stop| stop.load(Ordering::SeqCst)) {
         return Err(AppError::new("La fonction a été arrêtée."));
     }
