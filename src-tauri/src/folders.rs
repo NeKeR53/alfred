@@ -507,35 +507,7 @@ pub fn write_bytes(root: &Path, relative: &str, bytes: &[u8]) -> AppResult<()> {
     }
     let parent = path.parent().ok_or_else(|| AppError::new("Chemin invalide."))?;
     std::fs::create_dir_all(parent)?;
-    let name = path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
-    let staging = parent.join(format!(".{name}.alfred-{}.tmp", uuid::Uuid::new_v4().simple()));
-    let written = (|| -> std::io::Result<()> {
-        use std::io::Write;
-        let mut file = std::fs::File::create(&staging)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        drop(file);
-        retrying(|| std::fs::rename(&staging, &path))
-    })();
-    if let Err(error) = written {
-        crate::best_effort::remove_file(&staging);
-        return Err(error.into());
-    }
-    Ok(())
-}
-
-/// Sous Windows, un antivirus ou un éditeur qui tient le fichier fait échouer un renommage un instant.
-fn retrying(mut operation: impl FnMut() -> std::io::Result<()>) -> std::io::Result<()> {
-    let mut attempt = 0;
-    loop {
-        match operation() {
-            Err(error) if cfg!(windows) && attempt < 10 && matches!(error.raw_os_error(), Some(5 | 32)) => {
-                attempt += 1;
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            other => return other,
-        }
-    }
+    Ok(crate::atomic::write(&path, bytes, false)?)
 }
 
 pub fn mkdir(root: &Path, relative: &str) -> AppResult<()> {
@@ -574,7 +546,7 @@ pub fn rename(root: &Path, from: &str, to: &str) -> AppResult<()> {
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    Ok(retrying(|| std::fs::rename(&source, &target))?)
+    Ok(crate::atomic::retrying(crate::atomic::held_by_windows, || std::fs::rename(&source, &target))?)
 }
 
 // ---------------------------------------------------------------------------------------------------------------

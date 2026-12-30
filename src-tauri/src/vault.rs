@@ -352,17 +352,8 @@ impl FileStore {
     }
 
     fn write_all(&self, entries: &Map<String, Value>) -> AppResult<()> {
-        use std::io::Write;
         let fail = |error: std::io::Error| AppError::new(format!("Le coffre de développement n’a pas pu être écrit ({error})."));
-        let temporary = self.path.with_extension("json.tmp");
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut file = options.open(&temporary).map_err(fail)?;
-        file.write_all(Value::Object(entries.clone()).to_string().as_bytes()).map_err(fail)?;
-        file.sync_all().map_err(fail)?;
-        std::fs::rename(&temporary, &self.path).map_err(fail)
+        crate::atomic::write(&self.path, Value::Object(entries.clone()).to_string().as_bytes(), true).map_err(fail)
     }
 
     fn guard(&self) -> AppResult<std::sync::MutexGuard<'_, ()>> {

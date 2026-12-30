@@ -98,25 +98,10 @@ fn write(root: &Path, lock: &Lock) -> AppResult<()> {
     }
     let staging = root.join(LOCAL_DIR).join("tmp");
     fs::create_dir_all(&staging)?;
-    let temporary = staging.join(format!("{LOCK_FILE}-{}", uuid::Uuid::new_v4().simple()));
+    let temporary = staging.join(crate::atomic::temporary_name(LOCK_FILE));
     let mut text = serde_json::to_string_pretty(&lock)?;
     text.push('\n');
-    fs::write(&temporary, text)?;
-    let mut attempt = 0;
-    loop {
-        match fs::rename(&temporary, &path) {
-            Ok(()) => return Ok(()),
-            // Sous Windows, un antivirus ou un éditeur tient parfois le fichier un instant.
-            Err(error) if cfg!(windows) && attempt < 10 && matches!(error.raw_os_error(), Some(5 | 32)) => {
-                attempt += 1;
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
-            Err(error) => {
-                crate::best_effort::remove_file(&temporary);
-                return Err(error.into());
-            }
-        }
-    }
+    Ok(crate::atomic::write_through(&temporary, &path, text.as_bytes(), false)?)
 }
 
 /// Lit le fichier, le change, et ne l’écrit que s’il a changé.

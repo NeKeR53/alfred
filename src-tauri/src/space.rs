@@ -2457,7 +2457,9 @@ pub fn write_json<T: Serialize>(path: &Path, value: &T) -> AppResult<()> {
     }
     let mut text = serde_json::to_string_pretty(value)?;
     text.push('\n');
-    fs::write(path, text)?;
+    // Un lien symbolique reste un lien : c’est le fichier qu’il désigne qui est remplacé.
+    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    crate::atomic::write(&target, text.as_bytes(), false)?;
     Ok(())
 }
 

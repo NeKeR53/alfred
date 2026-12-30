@@ -338,9 +338,7 @@ pub fn write_atomic(path: &Path, content: &str) -> AppResult<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let temporary = path.with_extension(format!("tmp-{}", std::process::id()));
-    fs::write(&temporary, content)?;
-    fs::rename(&temporary, path)?;
+    crate::atomic::write(path, content.as_bytes(), false)?;
     Ok(())
 }
 

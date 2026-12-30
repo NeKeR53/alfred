@@ -14,6 +14,7 @@ mod agent_workspace;
 mod agents;
 mod app_backups;
 mod app_db;
+mod atomic;
 mod app_update;
 mod automations;
 mod backups;
