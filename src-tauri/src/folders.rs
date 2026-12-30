@@ -21,7 +21,6 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::app_db;
-use crate::functions::api::Programs;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::permissions::Subject;
 use crate::state::AppState;
@@ -581,9 +580,8 @@ pub fn open_in_editor(state: &AppState, path: &Path) -> AppResult<String> {
             Err(error) => log::warn!("éditeur choisi non lancé ({name}) : {error}"),
         }
     }
-    let programs = state.port::<dyn Programs>();
     for editor in EDITORS {
-        if let Ok(program) = programs.resolve(editor) {
+        if let Ok(program) = crate::programs::resolve(editor) {
             if !cfg!(test) {
                 spawn(&program, &[path.as_os_str()], &dir)?;
             }
@@ -612,12 +610,11 @@ pub fn open_terminal(state: &AppState, dir: &Path) -> AppResult<()> {
     }
     #[cfg(target_os = "windows")]
     {
-        let programs = state.port::<dyn Programs>();
-        if let Ok(wt) = programs.resolve("wt") {
+        if let Ok(wt) = crate::programs::resolve("wt") {
             return spawn(&wt, &["-d".as_ref(), dir.as_os_str()], dir);
         }
         // Git Bash est à côté de `cmd\git.exe` dans le dossier de Git for Windows (jamais le git de WSL).
-        if let Ok(git) = programs.resolve("git") {
+        if let Ok(git) = crate::programs::resolve("git") {
             if let Some(bash) = git.parent().and_then(Path::parent).map(|root| root.join("git-bash.exe")).filter(|bash| bash.is_file()) {
                 let cd = std::ffi::OsString::from(format!("--cd={}", dir.display()));
                 return spawn(&bash, &[cd.as_os_str()], dir);
@@ -629,9 +626,8 @@ pub fn open_terminal(state: &AppState, dir: &Path) -> AppResult<()> {
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
-        let programs = state.port::<dyn Programs>();
         for terminal in ["x-terminal-emulator", "gnome-terminal", "konsole", "xterm"] {
-            if let Ok(program) = programs.resolve(terminal) {
+            if let Ok(program) = crate::programs::resolve(terminal) {
                 return spawn(&program, &[], dir);
             }
         }
