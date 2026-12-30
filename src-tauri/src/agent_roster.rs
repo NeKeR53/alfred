@@ -1202,7 +1202,13 @@ pub fn notebook_write(state: &AppState, conversation: &str, args: &Value) -> App
     let text: String = arg(args, "text")?;
     let append = opt_arg::<bool>(args, "append")?.unwrap_or(false);
     let path = note_path(&dir, &relative)?;
-    let before = if append { std::fs::read_to_string(&path).unwrap_or_default() } else { String::new() };
+    let before = match append.then(|| std::fs::read_to_string(&path)) {
+        Some(Ok(before)) => before,
+        None => String::new(),
+        Some(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        // Présente mais illisible (un autre encodage, un fichier tenu) : la réécrire la remplacerait par le seul ajout.
+        Some(Err(error)) => return Err(error.into()),
+    };
     if before.len() + text.len() > MAX_NOTE {
         return Err(AppError::new("Note trop longue (200 Ko au plus)."));
     }
@@ -1818,6 +1824,17 @@ mod tests {
         assert!(save_by_user(&state, &json!({ "id": "builder", "name": "B", "mission": "x" })).is_err());
         assert!(save_by_user(&state, &json!({ "name": "Deux", "mission": "Une.\nDeux." })).is_err());
         assert!(save_by_user(&state, &json!({ "name": "Skill", "mission": "x", "skills": ["inconnu"] })).is_err());
+    }
+
+    #[test]
+    fn appending_to_an_unreadable_note_is_an_error_and_leaves_it_whole() {
+        let (state, _dir) = test_state();
+        let file = notebook_dir(&state.space().unwrap(), ALFRED).join("releve.md");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        // Une note en UTF-16, comme PowerShell en écrit.
+        std::fs::write(&file, b"\xff\xfeD\x00u\x00").unwrap();
+        assert!(notebook_write(&state, "fil", &json!({ "path": "releve.md", "text": "vu", "append": true })).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), b"\xff\xfeD\x00u\x00");
     }
 
     /// Outils et serveurs MCP retirés (AP-102) : gardés par une retouche qui n’en parle pas, dits à l’agent et à son harnais.
