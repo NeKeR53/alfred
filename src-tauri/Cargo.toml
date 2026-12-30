@@ -153,6 +153,11 @@ debug = 1
 [profile.dev.package."*"]
 opt-level = 3
 
+# Sous macOS, chaque reconstruction gardait les fichiers objets d’Alfred pour le débogueur : 0,65 Go par retouche, plus
+# de 130 Go en quinze jours. Une panique dit toujours son fichier et sa ligne ; seule la pile d’appels perd les siens.
+[profile.dev.package.alfred]
+debug = 0
+
 [profile.release]
 lto = true
 codegen-units = 1
