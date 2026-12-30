@@ -17,7 +17,7 @@ use super::{alfred, changed, clock, db, providers::MODULE, store, valid_id};
 use crate::error::{AppError, AppResult};
 use crate::memory::files::Entry;
 use crate::state::AppState;
-pub(crate) use super::api::{report_context, Proposal, Ready, Row, Said, Step, Task, View};
+pub(crate) use super::api::{Proposal, Ready, Row, Said, Step, Task, View};
 
 /// Événement : la coquille fait l’appel unique (`agentRuns.ts`), le même que pour une étape `ai.oneShot`.
 pub const ANALYZE: &str = "automation:oneShot";

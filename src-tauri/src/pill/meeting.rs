@@ -11,7 +11,7 @@
 //!   si la réponse ne s’annonce pas : Alfred ne parle jamais à la place de l’utilisateur.
 //! - **Voix** : sur « Dire », la voix Qwen d’Alfred part dans le casque et dans le micro de réunion (`route`), calculée
 //!   au fil de l’eau. L’enregistreur de la réunion écrit du silence pendant ce temps, et la réponse entre au compte
-//!   rendu au nom d’Alfred (`meetings::alfred`).
+//!   rendu au nom d’Alfred (`meetings::api`).
 //!
 //! La boucle ([`answer`]) ne connaît que le trait [`Io`] : les tests la font tourner en temps virtuel, avec un faux
 //! agent, une fausse voix et un faux micro de réunion.
@@ -26,6 +26,7 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
+use crate::meetings::api::AlfredInMeeting;
 use crate::error::{arg, AppError, AppResult};
 use crate::state::AppState;
 
@@ -484,7 +485,7 @@ impl Io for AlfredIo {
     fn recent(&self) -> impl Future<Output = AppResult<Recent>> + Send {
         let state = self.state.clone();
         async move {
-            let recent = crate::meetings::alfred::recent(&state, WINDOW, TRANSCRIPT_WAIT).await?;
+            let recent = state.port::<dyn AlfredInMeeting>().recent(&state, WINDOW, TRANSCRIPT_WAIT).await?;
             if !recent.complete {
                 log::warn!("Répondre en réunion : la transcription n’a pas rattrapé la coupe ; lu ce qui est transcrit.");
             }
@@ -530,7 +531,7 @@ impl Io for AlfredIo {
         let state = self.state.clone();
         let (device, text) = (device.to_string(), text.to_string());
         async move {
-            crate::meetings::alfred::mask_begin(&text)?;
+            state.port::<dyn AlfredInMeeting>().speech_begins(&text)?;
             crate::voice::route_speech(&state, Some(&device)).await
         }
     }
@@ -543,13 +544,13 @@ impl Io for AlfredIo {
     }
 
     fn voiced(&self) {
-        crate::meetings::alfred::mask_voiced();
+        self.state.port::<dyn AlfredInMeeting>().speech_heard();
     }
 
     fn end(&self) -> impl Future<Output = ()> + Send {
         let state = self.state.clone();
         async move {
-            crate::meetings::alfred::mask_end();
+            self.state.port::<dyn AlfredInMeeting>().speech_ends();
             let _ = crate::voice::route_speech(&state, None).await;
         }
     }
@@ -637,7 +638,7 @@ pub async fn command(state: &Arc<AppState>, command: &str, _args: &Value) -> App
         }
         "pill.meeting.state" => Ok(json!({
             "active": active(),
-            "recording": crate::meetings::alfred::recording(),
+            "recording": state.port::<dyn crate::meetings::api::Recording>().recording(),
             "latency": *last_latency(),
         })),
         _ => Err(AppError::new(format!("Commande inconnue : {command}"))),

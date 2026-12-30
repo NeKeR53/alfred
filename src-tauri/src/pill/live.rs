@@ -2,10 +2,10 @@
 //! et Laya dit de chaque phrase si elle est pour Alfred.
 //!
 //! - **Lancement** : son raccourci (Alt+Maj+C), « Parler en continu » dans le menu de l’icône, ou `pill.live.start`.
-//!   Elle lance `meetings::start_recording_of` : le genre `conversation` coupe à chaque phrase et efface le son à 7 jours.
+//!   Elle lance `Recording::start_conversation` : le genre `conversation` coupe à chaque phrase et efface le son à 7 jours.
 //! - **Phrases** : l’enregistreur donne chaque phrase transcrite à [`heard`], sans jamais attendre. Elles se lisent dans
 //!   l’ordre ; au-delà de [`MAX_WAITING`] en attente, seules celles qui appellent Alfred restent.
-//! - **Décision** : `learned::adresse` (Laya, puis [`adresse::act`]). Une demande part comme une dictée ; une demande
+//! - **Décision** : `learned::adresse` (Laya, puis les règles d’adresse). Une demande part comme une dictée ; une demande
 //!   sans le nom ou d’une autre personne se propose (Oui / Non) ; une aide possible se cherche (`conversation_help`).
 //! - **Voix** : seul, Alfred répond à voix haute, l’enregistrement masqué pendant ce temps. À plusieurs, tout se montre.
 //!   « Seul » compte des personnes : une voix entendue deux fois avec une vraie phrase (AP-173). Un babillage, un bruit
@@ -29,9 +29,10 @@ use tokio::sync::Notify;
 use tokio::time::Instant;
 
 use crate::error::{arg, AppError, AppResult};
-use crate::learned::adresse::{self, Action, Call, Choice, Speaker};
-use crate::meetings;
-use crate::meetings::diarize::cluster::cosine;
+use super::ties::laya;
+use crate::ai::api::{calls_alfred, Action, Call, Choice, Decisions, Source, Speaker, ADDRESS_ID};
+use crate::meetings::api::{cosine, AlfredInMeeting, Recording, Voices, NOT_HIM, REJOIN, VOICE_MATCH};
+pub(crate) use crate::meetings::api::{is_user, user_name};
 use crate::state::AppState;
 use crate::voice::vad::Endpointing;
 
@@ -97,8 +98,6 @@ const MAX_PROPOSED: usize = 200;
 const READ_WAIT: Duration = Duration::from_secs(2);
 /// Deux extraits de cette ressemblance sont la même voix.
 const SAME_VOICE: f32 = 0.5;
-/// En dessous, ce n’est pas la voix de l’utilisateur.
-const NOT_HIM: f32 = 0.35;
 /// En dessous de cette durée, un extrait ne donne pas d’empreinte.
 const MIN_PRINT_MS: u64 = 1_000;
 /// La piste du son du système : ce que disent les autres en visio.
@@ -275,12 +274,12 @@ pub fn who(track: usize, print: Option<&[f32]>, user: Option<&[f32]>, others: &[
         others
             .iter()
             .map(|(name, known)| (name, cosine(print, known)))
-            .filter(|(_, likeness)| *likeness >= meetings::VOICE_MATCH)
+            .filter(|(_, likeness)| *likeness >= VOICE_MATCH)
             .max_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(name, _)| name.clone())
     });
     let likeness = print.zip(user).map(|(print, user)| cosine(print, user));
-    if likeness.is_some_and(|likeness| likeness >= meetings::VOICE_MATCH) {
+    if likeness.is_some_and(|likeness| likeness >= VOICE_MATCH) {
         return (Speaker::User, None);
     }
     // En visio, le son du système porte les autres.
@@ -288,7 +287,7 @@ pub fn who(track: usize, print: Option<&[f32]>, user: Option<&[f32]>, others: &[
         return (Speaker::Other, known);
     }
     // Seul, une phrase qui lui ressemble assez pour être rattachée à sa voix dans la page est la sienne.
-    let plausible = voices <= 1 && likeness.is_some_and(|likeness| likeness >= meetings::REJOIN);
+    let plausible = voices <= 1 && likeness.is_some_and(|likeness| likeness >= REJOIN);
     match likeness {
         Some(likeness) if likeness < NOT_HIM && !plausible && (solid || voices > 1) => (Speaker::Other, None),
         // En visio, le micro est le sien.
@@ -448,7 +447,7 @@ impl<W: World> Conversation<W> {
         inner.heard_at = Some(now);
         inner.queue.push_back((sentence, now));
         if inner.queue.len() > MAX_WAITING {
-            inner.queue.retain(|(sentence, _)| adresse::calls_alfred(&sentence.text) != Call::No);
+            inner.queue.retain(|(sentence, _)| calls_alfred(&sentence.text) != Call::No);
         }
         drop(inner);
         self.wake.notify_one();
@@ -531,7 +530,7 @@ impl<W: World> Conversation<W> {
             let (speaker, name) = who(sentence.track, print.as_deref(), saved.0.as_deref(), &saved.1, system, voices, solid);
             let mark = if speaker == Speaker::User { "Vous" } else { "Autre" };
             let previous: Vec<(&str, &str)> = inner.history.iter().map(|line| (line.mark, line.text.as_str())).collect();
-            let read = adresse::read_text(&previous, mark, &sentence.text);
+            let read = laya().address_text(&previous, mark, &sentence.text);
             // La phrase a commencé avant sa transcription.
             let spoke = at.checked_sub(length).unwrap_or(at);
             let following = inner.last_reply.is_some_and(|reply| spoke.saturating_duration_since(reply) < FOLLOW);
@@ -545,13 +544,13 @@ impl<W: World> Conversation<W> {
             }
             (speaker, name, read, following, inner.context(at))
         };
-        let called = adresse::calls_alfred(&sentence.text);
+        let called = calls_alfred(&sentence.text);
         let choice = tokio::time::timeout(READ_WAIT, self.world.read(read)).await.unwrap_or(None);
         // Ce qui s’apprend : la phrase seule, et seulement celle de l’utilisateur.
         let own = (speaker == Speaker::User).then(|| format!("Vous : {}", sentence.text));
         let request = Request { start_ms: sentence.start_ms, text: sentence.text.clone(), context };
         // « Pause », dit par lui devant la vidéo : sans « Alfred ».
-        let action = if ordered { Action::Direct } else { adresse::act(choice, called, speaker, following) };
+        let action = if ordered { Action::Direct } else { laya().address_action(choice, called, speaker, following) };
         match action {
             Action::Nothing => {}
             Action::Direct => {
@@ -853,7 +852,7 @@ impl Alfred {
     /// Une information : une phrase dans la barre, sans carte ni compte (AP-145). `wanted` : une nouvelle ordinaire
     /// attend la fin d’un enregistrement ; la sienne passe pendant la conversation.
     fn tell(&self, phrase: &str) {
-        let wanted = meetings::alfred::recording();
+        let wanted = self.state.port::<dyn Recording>().recording();
         super::pill().told(super::Report { wanted, ..super::Report::of(&self.target(), phrase) });
         super::publish(&self.state, false);
     }
@@ -861,21 +860,15 @@ impl Alfred {
 
 impl World for Alfred {
     fn print(&self, sentence: &Sentence) -> Option<Vec<f32>> {
-        let wav = meetings::audio_path(&self.state, self.meeting());
-        let range = [[sentence.start_ms * 16, sentence.end_ms * 16]];
-        meetings::diarize::print(&self.state, &wav, Some(sentence.track), &range).ok()
+        self.state.port::<dyn Voices>().print(&self.state, self.meeting(), sentence.track, sentence.start_ms, sentence.end_ms).ok()
     }
 
     fn saved(&self) -> Saved {
-        let user = user_name();
-        let voices = self.state.app_db.lock().ok().and_then(|db| meetings::store::voices(&db).ok()).unwrap_or_default();
-        let mine = voices.iter().find(|voice| is_user(&voice.name, &user)).map(|voice| voice.embedding.clone());
-        let others = voices.into_iter().filter(|voice| !is_user(&voice.name, &user)).map(|voice| (voice.name, voice.embedding)).collect();
-        (mine, others)
+        self.state.port::<dyn Voices>().user_and_others(&self.state)
     }
 
     async fn read(&self, text: String) -> Option<Choice> {
-        adresse::read(&self.state, &text).await
+        self.state.port::<dyn Decisions>().read_address(&self.state, &text).await
     }
 
     fn say(&self, phrase: &str, aloud: bool) {
@@ -962,7 +955,7 @@ impl World for Alfred {
     }
 
     fn learn(&self, text: &str, label: &str) {
-        if let Err(error) = crate::blocking::run(|| crate::learned::learn(&self.state, adresse::ID, text, label, crate::learned::store::Source::Correction)) {
+        if let Err(error) = crate::blocking::run(|| self.state.port::<dyn Decisions>().learn(&self.state, ADDRESS_ID, text, label, Source::Correction)) {
             log::warn!("Conversation : exemple non gardé ({})", error.message);
         }
     }
@@ -970,10 +963,8 @@ impl World for Alfred {
     fn mark(&self, start_ms: u64, state: &str) {
         let meeting = self.meeting();
         crate::blocking::run(|| {
-            if let Ok(db) = self.state.app_db.lock() {
-                if let Err(error) = meetings::store::set_ask(&db, meeting, start_ms, "Alfred", state) {
-                    log::warn!("Conversation : demande non notée ({})", error.message);
-                }
+            if let Err(error) = self.state.port::<dyn Recording>().note_ask(&self.state, meeting, start_ms, "Alfred", state) {
+                log::warn!("Conversation : demande non notée ({})", error.message);
             }
         });
     }
@@ -1002,67 +993,6 @@ impl World for Alfred {
         let pill = super::pill();
         pill.media_front().is_some() && pill.takes_order(text, false)
     }
-}
-
-/// La voix de ce nom est-elle celle de l’utilisateur ? `user` : son nom complet dans le système, dans n’importe quel
-/// ordre (« MARTIN Camille » sur un poste d’entreprise). Son prénom seul suffit.
-pub(crate) fn is_user(name: &str, user: &str) -> bool {
-    let (name, user) = (plain(name), plain(user));
-    let known: Vec<&str> = user.split_whitespace().collect();
-    name == "moi" || name == "vous" || (!name.trim().is_empty() && name.split_whitespace().all(|word| known.contains(&word)))
-}
-
-/// Le nom de l’utilisateur dans le système : la voix gardée sous ce nom est la sienne. Lu une fois : un annuaire
-/// d’entreprise peut être lent.
-pub(crate) fn user_name() -> String {
-    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    NAME.get_or_init(|| shown_name().unwrap_or_else(|| std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default())).clone()
-}
-
-#[cfg(target_os = "macos")]
-fn shown_name() -> Option<String> {
-    let output = std::process::Command::new("/usr/bin/id").arg("-F").output().ok()?;
-    Some(String::from_utf8_lossy(&output.stdout).trim().to_string()).filter(|name| !name.is_empty())
-}
-
-/// Le nom affiché du compte : celui de l’annuaire (compte d’entreprise ou Microsoft), sinon celui du compte local.
-#[cfg(windows)]
-fn shown_name() -> Option<String> {
-    use windows_sys::Win32::NetworkManagement::NetManagement::{NetApiBufferFree, NetUserGetInfo, USER_INFO_10};
-    use windows_sys::Win32::Security::Authentication::Identity::{GetUserNameExW, NameDisplay};
-
-    let mut buffer = [0u16; 256];
-    let mut size = buffer.len() as u32;
-    // SAFETY : `size` donne la place de `buffer`, et reçoit la longueur écrite.
-    if unsafe { GetUserNameExW(NameDisplay, buffer.as_mut_ptr(), &mut size) } {
-        let name = String::from_utf16_lossy(&buffer[..(size as usize).min(buffer.len())]).trim_matches(['\0', ' ']).to_string();
-        if !name.is_empty() {
-            return Some(name);
-        }
-    }
-    let account: Vec<u16> = std::env::var("USERNAME").ok()?.encode_utf16().chain([0]).collect();
-    let mut info: *mut u8 = std::ptr::null_mut();
-    // SAFETY : `account` finit par zéro ; au succès, `info` est un USER_INFO_10 à rendre par NetApiBufferFree.
-    let name = unsafe {
-        let found = NetUserGetInfo(std::ptr::null(), account.as_ptr(), 10, &mut info) == 0 && !info.is_null();
-        let full = if found { (*info.cast::<USER_INFO_10>()).usri10_full_name } else { std::ptr::null_mut() };
-        let name = if full.is_null() {
-            String::new()
-        } else {
-            let length = (0..).take_while(|&at| *full.add(at) != 0).count();
-            String::from_utf16_lossy(std::slice::from_raw_parts(full, length))
-        };
-        if !info.is_null() {
-            NetApiBufferFree(info.cast());
-        }
-        name
-    };
-    Some(name.trim().to_string()).filter(|name| !name.is_empty())
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-fn shown_name() -> Option<String> {
-    None
 }
 
 struct Running {
@@ -1122,12 +1052,8 @@ async fn speak(state: Arc<AppState>, mut phrases: tokio::sync::mpsc::UnboundedRe
     while let Some(phrase) = phrases.recv().await {
         let headset = load(&state).barge_in && crate::blocking::run(crate::voice::output::headset);
         // Au casque, le micro reste entendu : parler coupe la voix.
-        let barge = if headset {
-            meetings::alfred::mask_headset(&phrase).ok()
-        } else {
-            let _ = meetings::alfred::mask_begin(&phrase);
-            None
-        };
+        let meeting = state.port::<dyn AlfredInMeeting>();
+        let barge = meeting.speech_starts(&phrase, headset).ok().flatten();
         let (started, mut voiced) = tokio::sync::oneshot::channel();
         let saying = crate::voice::reply::say_in_conversation(&state, &phrase, started);
         tokio::pin!(saying);
@@ -1152,7 +1078,7 @@ async fn speak(state: Arc<AppState>, mut phrases: tokio::sync::mpsc::UnboundedRe
                 }
                 _ = &mut voiced, if !marked => {
                     marked = true;
-                    meetings::alfred::mask_voiced();
+                    meeting.speech_heard();
                 }
                 _ = &mut interrupted => {
                     crate::voice::reply::stop().await;
@@ -1160,17 +1086,12 @@ async fn speak(state: Arc<AppState>, mut phrases: tokio::sync::mpsc::UnboundedRe
                 }
             }
         }
-        meetings::alfred::mask_end();
+        meeting.speech_ends();
     }
 }
 
 /// Démarre la conversation ; sans effet si elle tourne déjà.
 pub fn start(state: &Arc<AppState>) {
-    start_with(state, meetings::capture::open);
-}
-
-/// Comme [`start`], avec ce qui ouvre le micro.
-pub(crate) fn start_with(state: &Arc<AppState>, open: impl FnOnce(bool) -> Result<meetings::capture::Opened, String> + Send + 'static) {
     let (voice, phrases) = tokio::sync::mpsc::unbounded_channel();
     let conversation = Conversation::new(Alfred { state: state.clone(), meeting: OnceLock::new(), acted: Mutex::default() });
     {
@@ -1178,7 +1099,7 @@ pub(crate) fn start_with(state: &Arc<AppState>, open: impl FnOnce(bool) -> Resul
         if slot.is_some() {
             return;
         }
-        if meetings::alfred::recording() {
+        if state.port::<dyn Recording>().recording() {
             drop(slot);
             let reason = crate::i18n::tr("Une réunion s’enregistre déjà.");
             return super::hearing::failed(state, super::tell::MEETING_TARGET, &reason);
@@ -1195,8 +1116,7 @@ pub(crate) fn start_with(state: &Arc<AppState>, open: impl FnOnce(bool) -> Resul
             crate::blocking::run(move || load(&state))
         };
         crate::voice::reply::stop().await;
-        let kind = meetings::Kind::Conversation { silence_ms: settings.end_silence_ms };
-        let created = meetings::start_recording_of(&state, kind, None, None, Vec::new(), open).await;
+        let created = state.port::<dyn Recording>().start_conversation(&state, settings.end_silence_ms).await;
         let meeting = match &created {
             Ok(created) => created["id"].as_str().map(str::to_string),
             Err(error) => {
@@ -1212,7 +1132,7 @@ pub(crate) fn start_with(state: &Arc<AppState>, open: impl FnOnce(bool) -> Resul
         let _ = conversation.world.meeting.set(meeting);
         if !active() {
             // Arrêtée pendant l’ouverture du micro.
-            let _ = meetings::stop_recording_from_pill(&state);
+            let _ = state.port::<dyn Recording>().stop(&state);
             return;
         }
         conversation.world.tell(&crate::i18n::tr("J’écoute. Prévenez les personnes présentes."));
@@ -1231,7 +1151,7 @@ pub fn stop() -> bool {
         super::pill().live_since = None;
     }
     crate::blocking::run(|| {
-        if let Err(error) = meetings::stop_recording_from_pill(&state) {
+        if let Err(error) = state.port::<dyn Recording>().stop(&state) {
             log::info!("Conversation arrêtée : {}", error.message);
         }
     });

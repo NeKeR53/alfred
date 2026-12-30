@@ -13,6 +13,8 @@
 
 pub mod api;
 pub mod provide;
+mod recognize;
+mod suite;
 
 pub(crate) use api::clock;
 
@@ -29,7 +31,6 @@ pub mod identity;
 pub mod live;
 pub mod naming;
 mod people;
-pub(crate) use people::REJOIN;
 pub mod replay;
 pub mod providers;
 pub mod scrub;
@@ -60,7 +61,7 @@ pub const CHANGED: &str = "meetings:changed";
 pub const SEGMENT: &str = "meetings:segment";
 pub const LEVEL: &str = "meetings:level";
 /// Une voix enregistrée est reconnue au-dessus de cette similarité cosinus avec l’empreinte d’un locuteur.
-pub const VOICE_MATCH: f32 = 0.6;
+pub use api::VOICE_MATCH;
 /// Seuil de reconnaissance quand l’utilisateur a dit qui est présent : on ne compare qu’à ces voix-là, avec moins de
 /// risque de confondre deux personnes, donc on peut accepter une empreinte un peu plus éloignée (autre micro, autre
 /// pièce, écho des haut-parleurs).

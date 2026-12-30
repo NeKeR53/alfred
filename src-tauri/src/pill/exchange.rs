@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use super::questions::Question;
 use super::{other_leader, pill, tell, Pill, Report, FRESH};
-use crate::learned::pastille::Target;
+use crate::ai::api::Target;
 use crate::state::AppState;
 
 /// La dernière conversation montrée, et quand.

@@ -19,6 +19,7 @@ use super::gestures::{self, Act, Heard, Screen};
 use super::questions::{self, Answer, Browse, Question, SpokenPreview};
 use super::viewer::Kind;
 use super::{Effect, Phase, Pill};
+use crate::meetings::api::AlfredInMeeting;
 use crate::state::AppState;
 use crate::voice::reply::{Speaker, Told};
 
@@ -735,8 +736,10 @@ const NOTHING_SAID: Duration = Duration::from_secs(6);
 async fn say_step(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, started: oneshot::Sender<()>) -> Told {
     let live = super::live::active();
     let headset = live && super::live::load(state).barge_in && crate::blocking::run(crate::voice::output::headset);
-    let barge = headset.then(|| crate::meetings::alfred::mask_headset(phrase).ok()).flatten();
-    let masked = barge.is_some() || speaker.aloud && !live && crate::meetings::alfred::mask_begin(phrase).is_ok();
+    let meeting = state.port::<dyn AlfredInMeeting>();
+    let started_mask = (headset || speaker.aloud && !live).then(|| meeting.speech_starts(phrase, headset).ok()).flatten();
+    let masked = started_mask.is_some();
+    let barge = started_mask.flatten();
     let (voiced, mut heard) = oneshot::channel();
     let saying = crate::voice::reply::tell(state, phrase, speaker, voiced);
     tokio::pin!(saying);
@@ -755,7 +758,7 @@ async fn say_step(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, starte
             told = &mut saying => break told,
             Ok(()) = &mut heard, if started.is_some() => {
                 if masked {
-                    crate::meetings::alfred::mask_voiced();
+                    meeting.speech_heard();
                 }
                 if let Some(started) = started.take() {
                     let _ = started.send(());
@@ -775,7 +778,7 @@ async fn say_step(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, starte
         }
     };
     if masked {
-        crate::meetings::alfred::mask_end();
+        meeting.speech_ends();
     }
     told
 }

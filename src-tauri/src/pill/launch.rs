@@ -174,10 +174,10 @@ pub(crate) fn watch(state: &Arc<AppState>) {
 }
 
 /// Ce qui l’empêche de s’ouvrir en ce moment.
-async fn hindrance() -> Option<Held> {
+async fn hindrance(state: &AppState) -> Option<Held> {
     if tokio::task::spawn_blocking(super::stage::away).await.unwrap_or(false) {
         Some(Held::Away)
-    } else if crate::voice::elsewhere::now().await.call || crate::meetings::alfred::recording() || super::meeting::active() {
+    } else if crate::voice::elsewhere::now().await.call || state.port::<dyn crate::meetings::api::Recording>().recording() || super::meeting::active() {
         Some(Held::Meeting)
     } else {
         pill().is_speaking_or_writing().then_some(Held::Speaking)
@@ -195,7 +195,7 @@ async fn look(state: &Arc<AppState>, now: i64, held: &mut HashMap<String, Held>)
     };
     let mut left = Vec::new();
     for launch in planned.into_iter().filter(|launch| launch.at <= now) {
-        let hindrance = hindrance().await;
+        let hindrance = hindrance(state).await;
         let late = now - launch.at > GRACE_MS;
         if let Some(why) = hindrance {
             held.insert(launch.id.clone(), why);

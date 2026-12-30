@@ -9,12 +9,12 @@ pub(super) fn check_files(state: &AppState, question: &mut Question) -> AppResul
         if let Some(file) = &mut show.file {
             let (path, size) = crate::conversations::file_to_show(&file.path)?;
             (file.path, file.size) = (path.to_string_lossy().into_owned(), Some(size));
-            viewer::warm(file);
+            viewer::warm(state.port(), file);
         }
         let Some(image) = &show.image else { continue };
         let path = crate::conversations::image_to_show(image)?;
         show.image = Some(path.to_string_lossy().into_owned());
-        let Some(title) = crate::mockup_gate::title_of_image(state, &path)? else { continue };
+        let Some(title) = state.port::<dyn crate::studio::api::Mockups>().title_of_image(state, &path)? else { continue };
         let validates = |label: &str| label.to_lowercase().starts_with("valid") || label == crate::i18n::tr("Valider");
         if show.action.as_ref().is_none_or(|action| validates(&action.label)) {
             let label = show.action.take().map(|action| action.label).unwrap_or_else(|| crate::i18n::tr("Valider"));
@@ -149,7 +149,7 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
     });
     // La réponse sera peut-être dite : Laya se tient prêt à la lire (AP-110).
     if let Some(shared) = shared() {
-        crate::learned::ready(&shared);
+        shared.port::<dyn crate::ai::api::Decisions>().ready(&shared);
     }
     if let Some(passage) = passage {
         tell::asked(&passage);

@@ -24,6 +24,7 @@ struct Talk;
 
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
+    super::ties::keep(ports.get(), ports.get());
     ports.provide::<dyn Attention>(Arc::new(Notices));
     ports.provide::<dyn Showing>(Arc::new(Shows));
     ports.provide::<dyn Presence>(Arc::new(Busy));
@@ -161,11 +162,19 @@ impl Showing for Shows {
     }
 
     fn follow_up_ready(&self, state: &Arc<AppState>, meeting: &str, proposals: usize, failed: bool) {
-        super::followup::ready(state, meeting, crate::meetings::followup::Ready { proposals, failed });
+        super::followup::ready(state, meeting, crate::meetings::api::Ready { proposals, failed });
     }
 
     fn restore_follow_up(&self, state: &AppState, meeting: &str) {
         super::followup::restore(state, meeting);
+    }
+
+    fn meeting_says(&self, state: &AppState, meeting: &str, phrase: &str) {
+        super::followup::kept(state, meeting, phrase);
+    }
+
+    fn withdraw_follow_up(&self, state: &AppState, meeting: &str) {
+        super::followup::withdraw(state, meeting);
     }
 
     fn accept_follow_up<'a>(&'a self, state: &'a Arc<AppState>, meeting: String, checked: Vec<String>) -> BoxFuture<'a, AppResult<Value>> {
@@ -291,6 +300,10 @@ impl Activity for Signs {
 }
 
 impl Exchanges for Talk {
+    fn request_for_user(&self, state: Arc<AppState>, text: String, contexts: Vec<Value>, routed: Option<crate::ai::api::Routed>) -> BoxFuture<'static, bool> {
+        Box::pin(super::followup::request(state, text, contexts, routed))
+    }
+
     fn said_by_user(&self, state: &AppState, conversation: &str, text: &str) {
         super::request::spoke(state, conversation, text);
     }
@@ -320,7 +333,7 @@ impl Exchanges for Talk {
     }
 
     fn resend(&self, state: &Arc<AppState>, request: String, text: String, agent: String, name: String) {
-        super::send_corrected_later(state, request, text, crate::learned::pastille::Target { id: agent, name });
+        super::send_corrected_later(state, request, text, crate::ai::api::Target { id: agent, name });
     }
 
     fn closing_phrase(&self, state: &AppState, turn: TurnEnd<'_>) -> Option<String> {

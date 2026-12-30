@@ -1,5 +1,6 @@
 //! L’envoi d’une demande : à l’agent choisi par l’aiguilleur, ou à Alfred, puis sa réponse dans la pastille.
 
+use crate::ai::api::{Routed, Target};
 use super::*;
 
 /// Un tour d’agent peut être long : au-delà, la pastille dit que la coquille n’a pas répondu.
@@ -74,9 +75,9 @@ pub(crate) async fn send(
 
 /// L’aiguilleur lit une demande libre, en sachant quel agent vient de parler. Une suite garde l’échange ; une nouvelle
 /// demande le finit.
-async fn route_free(state: &Arc<AppState>, text: &str) -> crate::learned::pastille::Routed {
+async fn route_free(state: &Arc<AppState>, text: &str) -> Routed {
     let speaking = exchange::current(state);
-    let routed = crate::learned::pastille::route(state, text, speaking).await;
+    let routed = state.port::<dyn crate::ai::api::Routing>().route(state, text, speaking).await;
     if !routed.follows {
         pill().exchange = None;
     }
@@ -95,11 +96,12 @@ impl FreeRequest {
     /// Alfred la prend, dictée, écrite ou dite dans la conversation vocale : elle se suit de la même façon. Rend la
     /// consigne à joindre.
     fn taken(&self, state: &AppState, turn: &str, conversation: &str, text: &str, started: i64) -> Option<Value> {
-        let missing = crate::blocking::run(|| crate::learned::pastille::missing_examples(state));
-        let context = crate::learned::pastille::alfred_context(Some(&self.id), self.rerouted.as_deref(), &missing);
-        crate::learned::pastille::sent_to_alfred(conversation, &self.id, text, started, self.rerouted.is_some());
+        let routing = state.port::<dyn crate::ai::api::Routing>();
+        let missing = crate::blocking::run(|| routing.missing_examples(state));
+        let context = routing.alfred_context(Some(&self.id), self.rerouted.as_deref(), &missing);
+        routing.sent_to_alfred(conversation, &self.id, text, started, self.rerouted.is_some());
         // Le message garde cet identifiant dans le fil d’Alfred (`PILL_TURN`, `agentBridge.ts`).
-        crate::blocking::run(|| crate::learned::journal::in_turn(state, &self.id, &format!("pill-{turn}")));
+        crate::blocking::run(|| routing.journal_in_turn(state, &self.id, &format!("pill-{turn}")));
         pill().carried(text, crate::agent_roster::ALFRED);
         context
     }
@@ -111,7 +113,7 @@ impl FreeRequest {
         lessons::learn_later(state);
         pill().alfred_done(generation);
         let used = answer.as_ref().ok().and_then(|answer| answer["conversation"].as_str()).unwrap_or(conversation);
-        crate::blocking::run(|| crate::learned::pastille::alfred_finished(state, conversation, &self.id, used, done));
+        crate::blocking::run(|| state.port::<dyn crate::ai::api::Routing>().alfred_finished(state, conversation, &self.id, used, done));
     }
 }
 
@@ -233,20 +235,21 @@ pub(super) async fn send_routed(
     text: String,
     mut contexts: Vec<Value>,
     said: questions::Said,
-    target: crate::learned::pastille::Target,
+    target: Target,
     by: By,
 ) -> bool {
     handed_to(state, generation, &text, &target);
     let asked = text.clone();
     let kept_contexts = contexts.clone();
     let kept_said = said.clone();
+    let routing = state.port::<dyn crate::ai::api::Routing>();
     {
         let (name, trace) = (&target.name, uuid::Uuid::new_v4().to_string());
         crate::blocking::run(|| {
             let told = match by {
                 By::Router | By::Follow => {
-                    crate::learned::routed(state, crate::learned::pastille::ID, &text);
-                    crate::learned::journal::in_trace(state, &request, &trace);
+                    routing.routed(state, &text);
+                    routing.journal_in_trace(state, &request, &trace);
                     crate::i18n::fr(format!("Confié à {name} par l’aiguilleur de la pastille : « {text} »"))
                 }
                 By::Alfred => crate::i18n::fr(format!("Confié à {name} par Alfred, qui corrige l’aiguilleur de la pastille : « {text} »")),
@@ -254,14 +257,14 @@ pub(super) async fn send_routed(
             crate::agent_traces::record_as(state, &trace, crate::agent_traces::Kind::Mission, crate::agent_roster::ALFRED, &target.id, &told, None);
         });
     }
-    crate::learned::pastille::routed_to(state, &target.id, &request);
-    contexts.push(crate::learned::pastille::routed_context(by));
+    routing.routed_to(state, &target.id, &request);
+    contexts.push(routing.routed_context(by));
     let conversation = format!("{}{}", tell::AGENT_TARGET, target.id);
     let started = now_ms();
     let voiced = voiced(&contexts);
     pill().carried(&text, &target.id);
     let answer = ask_agent(state, uuid::Uuid::new_v4().to_string(), &conversation, false, text.clone(), contexts, said, None).await;
-    if crate::learned::pastille::routed_finished(state, &target.id, &request) {
+    if routing.routed_finished(state, &target.id, &request) {
         log::info!("Aiguilleur : {} rend la demande, Alfred la reprend", target.name);
         return Box::pin(send_to_alfred(state, generation, None, text, None, kept_contexts, kept_said, Some(FreeRequest { id: request, rerouted: Some(target.name) }))).await;
     }
@@ -317,7 +320,7 @@ fn unfinished(answer: &Value) -> String {
 }
 
 /// « → Mails » : la demande est chez cet agent, sans tour d’Alfred (AP-91).
-fn handed_to(state: &AppState, generation: u64, text: &str, target: &crate::learned::pastille::Target) {
+fn handed_to(state: &AppState, generation: u64, text: &str, target: &Target) {
     #[cfg(test)]
     arrows::note(text, Some(&target.id));
     pill().hand_to(generation, text, &target.id, &target.name);
@@ -476,7 +479,7 @@ pub(crate) mod arrows {
 }
 
 /// Une demande corrigée repart seule vers le bon agent (`learned_correct`), en arrière-plan.
-pub(crate) fn send_corrected_later(state: &Arc<AppState>, request: String, text: String, target: crate::learned::pastille::Target) {
+pub(crate) fn send_corrected_later(state: &Arc<AppState>, request: String, text: String, target: Target) {
     let state = state.clone();
     let generation = pill().generation;
     // Tout de suite : la flèche suit la correction avant même que la demande reparte.

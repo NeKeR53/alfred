@@ -389,7 +389,7 @@ fn counted_title(questions: &[&Question]) -> String {
 /// Un appel, une réunion écoutée ou un plein écran : une nouvelle attend la fin, sans se perdre.
 pub(super) async fn may_come() -> bool {
     !crate::voice::elsewhere::now().await.call
-        && !crate::meetings::alfred::recording()
+        && !crate::state::AppState::running().is_some_and(|state| state.port::<dyn crate::meetings::api::Recording>().recording())
         && !tokio::task::spawn_blocking(stage::full_screen).await.unwrap_or(false)
 }
 

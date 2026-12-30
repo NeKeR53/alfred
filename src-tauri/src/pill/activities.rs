@@ -611,7 +611,7 @@ fn registry_lock() -> &'static crate::held::Mutex<Registry> {
 /// Gel d’essai (copie isolée, AP-185) : le tenir sans le rendre.
 pub(crate) fn freeze() -> ! {
     let _registry = registry_lock().lock();
-    crate::watchman::forever()
+    crate::liveness::forever()
 }
 
 /// Pris, et d’où (gardien des verrous, AP-185) ? Sans l’attendre.
@@ -660,7 +660,7 @@ fn changed(state: &AppState) {
         differs
     });
     if refresh.unwrap_or(true) {
-        crate::background::refresh_menu();
+        state.port::<dyn crate::entry::api::TrayMenu>().refresh_menu();
     }
 }
 
@@ -1100,7 +1100,7 @@ async fn stop(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
         Stop::Interrupt(conversation) => state.ask_ui(STOP_REQUEST, json!({ "conversation": conversation }), STOP_WAIT).await.map(|_| None),
         Stop::Meeting => {
             let state = state.clone();
-            crate::blocking::run(move || crate::meetings::stop_recording_from_pill(&state)).map(|_| None)
+            crate::blocking::run(move || state.port::<dyn crate::meetings::api::Recording>().stop(&state)).map(|_| None)
         }
         // Comme l’arrêt de la coordinatrice dans la page Agent : tâches annulées, délégués au travail arrêtés.
         Stop::Delegation(coordinator) => {
@@ -1135,9 +1135,7 @@ fn open(state: &AppState, id: &str) -> AppResult<Value> {
         Some(Open::Page(page)) => state.emit(super::OPEN_EVENT, json!({ "page": page })),
         None => {}
     }
-    if let Some(app) = super::APP.get() {
-        crate::background::reveal_main(app, crate::background::Reason::Activity);
-    }
+    state.port::<dyn crate::entry::api::MainWindow>().open(crate::entry::api::Reason::Activity);
     Ok(view_value())
 }
 

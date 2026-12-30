@@ -1,6 +1,7 @@
 //! La dictée de la pastille : de l’appui sur le raccourci au texte envoyé.
 
 use super::*;
+use crate::meetings::api::Recording;
 
 /// Relevé du micro pendant la dictée mains libres (AP-41).
 const SILENCE_TICK: Duration = Duration::from_millis(50);
@@ -62,7 +63,7 @@ fn on_talk(state: &Arc<AppState>, slot: shortcut::Slot, pressed: bool) {
             // La conversation vocale ou la réponse en réunion laisse la place à la dictée.
             stop_running();
             // Dès l’appui, avant même que le micro d’Alfred s’ouvre : la réunion en cours n’écrit pas ces mots.
-            crate::meetings::alfred::dictation(true);
+            state.port::<dyn Recording>().dictation(true);
             {
                 let mut pill = pill();
                 pill.dictated_by = slot;
@@ -77,7 +78,7 @@ fn on_talk(state: &Arc<AppState>, slot: shortcut::Slot, pressed: bool) {
                 let _voice = voice_lock().lock().await;
                 wait_until_free().await;
                 if let Err(error) = crate::voice::listen_start(&state, crate::voice::PILL_OWNER).await {
-                    crate::meetings::alfred::dictation(false);
+                    state.port::<dyn Recording>().dictation(false);
                     let generation = pill().generation;
                     pill().failed(generation, None, &error.message, None);
                     publish(&state, false);
@@ -228,7 +229,7 @@ pub(crate) async fn listening_failed(state: &Arc<AppState>, message: &str) {
 /// L’utilisateur commence à parler ou à écrire, par n’importe quel chemin : Laya et la recherche se chargent pendant ce
 /// temps (AP-91, AP-120). Sa demande ne les attendra pas.
 pub(super) fn prepare_to_hear(state: &Arc<AppState>) {
-    crate::learned::ready(state);
+    state.port::<dyn crate::ai::api::Decisions>().ready(state);
     crate::module_semantic::warm(state);
 }
 

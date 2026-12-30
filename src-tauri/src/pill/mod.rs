@@ -66,6 +66,7 @@ mod tests_envoi_reel;
 mod tests_montre_reel;
 pub mod icon;
 mod kept;
+mod ties;
 pub(crate) mod launch;
 pub mod live;
 pub mod meeting;
@@ -105,7 +106,7 @@ use serde_json::{json, Value};
 use tauri::AppHandle;
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::learned::pastille::By;
+use crate::ai::api::By;
 use crate::state::AppState;
 use crate::voice::reply::Origin;
 use crate::voice::vad::{Endpointer, Endpointing, VadEvent};
@@ -271,7 +272,7 @@ pub struct Report {
     pub turn: Option<String>,
     /// La suite d’une réunion à choisir (AP-147) : sa carte.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub suite: Option<Box<crate::meetings::followup::View>>,
+    pub suite: Option<Box<crate::meetings::api::View>>,
 }
 
 impl Report {
@@ -446,7 +447,7 @@ pub struct Pill {
     /// Le nom qu’Alfred vient de donner à une voix, tant qu’il s’annule.
     named: Option<voices::Applied>,
     /// Voix déjà demandées (réunion, moment), et personnes dont la voix a été proposée à garder (réunion, nom).
-    asked_voices: Vec<(String, crate::meetings::identity::Moment)>,
+    asked_voices: Vec<(String, crate::meetings::api::Moment)>,
     asked_keeps: Vec<(String, String)>,
     /// Mots que Laya n’a pas compris : l’agent dira le geste qu’ils voulaient (AP-112, `lessons.rs`).
     unclear: Vec<lessons::Unclear>,
@@ -736,7 +737,7 @@ pub(crate) fn taken() -> Option<crate::held::Taken> {
 /// Gel d’essai (copie isolée, AP-185) : la tenir sans la rendre.
 pub(crate) fn freeze() -> ! {
     let _pill = pill();
-    crate::watchman::forever()
+    crate::liveness::forever()
 }
 
 /// Essais : la prendre sans la rendre, comme le défaut d’AP-184.
@@ -901,7 +902,7 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
     #[cfg(windows)]
     keep_icon_visible(state);
     // L’aiguilleur télécharge son modèle s’il manque (AP-91).
-    crate::learned::model::ensure_after_startup(state);
+    state.port::<dyn crate::ai::api::Decisions>().ensure_after_startup(state);
 }
 
 /// Windows range toute nouvelle icône sous « ^ ». Alfred demande une fois qu’elle reste près de l’heure ; s’il la range
@@ -1060,12 +1061,12 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
                     known => known,
                 };
                 state.emit(OPEN_EVENT, open_target(&conversation));
-                crate::background::open(crate::background::Reason::Conversation);
+                state.port::<dyn crate::entry::api::MainWindow>().open(crate::entry::api::Reason::Conversation);
                 publish(state, false);
             }
             Effect::Reveal => {
                 publish(state, false);
-                crate::background::open(crate::background::Reason::Voice);
+                state.port::<dyn crate::entry::api::MainWindow>().open(crate::entry::api::Reason::Voice);
             }
             Effect::Order(order) => {
                 publish(state, false);
@@ -1177,7 +1178,12 @@ fn shown_path(question: &str, item: &str) -> Option<std::path::PathBuf> {
 
 /// Réponse du protocole de la grande vue ([`viewer::SCHEME`]).
 pub(crate) fn shown_bytes(query: &str, range: Option<&str>) -> tauri::http::Response<Vec<u8>> {
-    viewer::respond(query, range, shown_path)
+    let Some(state) = shared() else {
+        let mut missing = tauri::http::Response::new(Vec::new());
+        *missing.status_mut() = tauri::http::StatusCode::NOT_FOUND;
+        return missing;
+    };
+    viewer::respond(&*state.port::<dyn crate::documents::api::Showing>(), query, range, shown_path)
 }
 
 /// Commandes des fenêtres de la pastille et des réglages.

@@ -13,7 +13,8 @@ use super::consent;
 use super::questions::{self, Answer, Browse, Item, Question, Spoken, SpokenPreview};
 use super::{voices, Pill};
 use crate::error::{AppError, AppResult};
-use crate::learned::gestes::{self, Gesture};
+use super::ties::laya;
+use crate::ai::api::{Gesture, GESTURE_MAX_WORDS};
 use crate::state::AppState;
 
 /// Ce que des mots font de la question ou du contenu affiché.
@@ -153,7 +154,7 @@ fn carded(text: &str, screen: &Screen) -> Act {
 }
 
 /// Ce que fait un geste lu par Laya sur cet écran, s’il y est possible et si les mots disent lequel sans hésiter.
-/// `known` : les mots déjà entendus dans un accord ([`gestes::agreements`]).
+/// `known` : les mots déjà entendus dans un accord ([`crate::ai::api::Decisions::agreements`]).
 pub fn act(gesture: Gesture, text: &str, screen: &Screen, known: &HashSet<String>) -> Option<Act> {
     let question = &screen.question;
     if question.own.is_some() {
@@ -425,7 +426,7 @@ impl Pill {
 
 /// Assez court pour un geste : au-delà, une réponse pour l’agent, sans rien à apprendre.
 pub fn is_short(text: &str) -> bool {
-    text.chars().count() <= gestes::MAX_WORDS && !text.contains('\n')
+    text.chars().count() <= GESTURE_MAX_WORDS && !text.contains('\n')
 }
 
 /// Lit avec Laya les mots que les règles ne comprennent pas, pour ce qui est affiché. `None` : rien d’affiché, déjà
@@ -448,7 +449,7 @@ pub(super) async fn understand(state: &Arc<AppState>, text: &str) -> Option<Hear
     if text.is_empty() || ordered || ruled(text, &screen) != Act::Words || !old && super::contents::asked_on(text, &screen).is_some() {
         return None;
     }
-    let gesture = gestes::read(state, text).await?;
+    let gesture = laya().read_gesture(state, text).await?;
     if gesture == Gesture::Other {
         // Devant une vieille question : une nouvelle demande, sans rien demander à l’agent.
         return old.then(|| Heard { question: screen.question.id, front: None, gesture, act: Act::Words });
@@ -457,7 +458,7 @@ pub(super) async fn understand(state: &Arc<AppState>, text: &str) -> Option<Hear
     if old && matches!(gesture, Gesture::See | Gesture::Change) {
         return None;
     }
-    let known = crate::blocking::run(|| gestes::agreements(state));
+    let known = crate::blocking::run(|| laya().agreements(state));
     let act = act(gesture, text, &screen, &known)?;
     Some(Heard { question: screen.question.id, front: screen.front, gesture, act })
 }
@@ -474,6 +475,7 @@ mod tests {
     use serde_json::{json, Value};
 
     use super::*;
+    use crate::learned::gestes;
 
     fn screen(args: Value, front: Option<&str>) -> Screen {
         Screen { question: questions::parse(&args, "c1", "Mails", 0).unwrap(), front: front.map(str::to_string), pages: 1 }

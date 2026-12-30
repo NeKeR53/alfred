@@ -79,7 +79,7 @@ pub fn take_told(run: &str) -> bool {
 
 /// Le passage d’automatisation que mène cette conversation : l’automatisation, sinon la conversation elle-même.
 pub fn passage_of(state: &AppState, conversation: &str) -> Option<String> {
-    crate::agent_tools::scope_of(state, conversation)
+    crate::conversation_scope::scope_of(state, conversation)
         .and_then(|scope| scope.module.strip_prefix("automatisation:").map(|rest| rest.split(':').next().unwrap_or(rest).to_string()))
         .or_else(|| conversation.starts_with("auto-").then(|| conversation.to_string()))
 }
@@ -114,13 +114,13 @@ pub fn asked(run: &str) {
 
 /// D’où vient le retour d’un passage : son automatisation, par son nom (AP-66).
 pub(super) fn source_of(state: &AppState, run: &str) -> Option<String> {
-    let name = crate::blocking::run(|| crate::automations::name_of(state, run))?;
+    let name = crate::blocking::run(|| state.port::<dyn crate::automations::api::AutomationDirectory>().name_of(state, run))?;
     Some(crate::i18n::tr(&crate::i18n::fr(format!("Automatisation « {name} »"))))
 }
 
 /// Le sujet d’un retour d’automatisation (AP-143) : son nom.
 pub(crate) fn subject_of(state: &AppState, run: &str) -> Option<String> {
-    let name = crate::blocking::run(|| crate::automations::name_of(state, run))?;
+    let name = crate::blocking::run(|| state.port::<dyn crate::automations::api::AutomationDirectory>().name_of(state, run))?;
     super::subject::clean(&name)
 }
 

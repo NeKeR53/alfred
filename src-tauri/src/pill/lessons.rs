@@ -15,9 +15,8 @@ use super::gestures::{self, Act, Screen};
 use super::questions::{self, Answer, Question};
 use super::{consent, prepared, publish, run, Effect, Phase, Pill};
 use crate::error::{arg, AppError, AppResult};
-use crate::learned::gestes::{self, Gesture};
-use crate::learned::journal;
-use crate::learned::store::Source;
+use super::ties::laya;
+use crate::ai::api::{Decisions, Entry, Gesture, GestureDone, Named, Routing, Source, Status, GESTURE_ID, GESTURE_MAX_WORDS};
 use crate::state::AppState;
 
 /// Des mots dits après un geste le corrigent pendant ce temps.
@@ -349,11 +348,11 @@ fn note(state: &AppState, noted: Noted) {
     match noted {
         Noted::Made { id, at, text, gesture, conversation } => {
             // Alfred demandait : la ligne n’a pas d’autre agent à nommer.
-            let agent = super::other_leader(state, &conversation).map(|(id, name)| journal::Named { id, name });
-            let gesture = Some(journal::GestureDone { id: gesture.id().into(), agent });
-            journal::add(state, journal::Entry { gesture, ..journal::Entry::new(&id, at, &text, journal::Status::Gesture) });
+            let agent = super::other_leader(state, &conversation).map(|(id, name)| Named { id, name });
+            let gesture = Some(GestureDone { id: gesture.id().into(), agent });
+            state.port::<dyn Routing>().journal_add(state, Entry { gesture, ..Entry::new(&id, at, &text, Status::Gesture) });
         }
-        Noted::TakenBack(id) => journal::refused(state, &id),
+        Noted::TakenBack(id) => state.port::<dyn Routing>().journal_refused(state, &id),
     }
 }
 
@@ -361,10 +360,10 @@ fn note(state: &AppState, noted: Noted) {
 fn learn(state: &AppState, lesson: &Lesson) -> bool {
     let text = lesson.text.trim();
     let risky = lesson.gesture == Gesture::Agree && !consent::is_plain(text);
-    if risky || text.chars().count() > gestes::MAX_WORDS || text.contains('\n') {
+    if risky || text.chars().count() > GESTURE_MAX_WORDS || text.contains('\n') {
         return false;
     }
-    match crate::blocking::run(|| crate::learned::learn(state, gestes::ID, text, lesson.gesture.id(), lesson.source)) {
+    match crate::blocking::run(|| state.port::<dyn Decisions>().learn(state, GESTURE_ID, text, lesson.gesture.id(), lesson.source)) {
         Ok(_) => true,
         Err(error) => {
             log::warn!("Geste non appris : {}", error.message);
@@ -375,7 +374,7 @@ fn learn(state: &AppState, lesson: &Lesson) -> bool {
 
 /// Ce que l’agent peut répondre.
 fn ids() -> Vec<&'static str> {
-    gestes::ids().into_iter().chain([REPLY]).collect()
+    laya().gesture_ids().into_iter().chain([REPLY]).collect()
 }
 
 /// Outil `pill_gesture`.
@@ -444,6 +443,7 @@ mod tests {
     use super::super::{now_ms, Heard};
     use super::*;
     use crate::clients::testing::test_state;
+    use crate::learned::{gestes, journal};
 
     fn asked(id: &str, conversation: &str, args: Value) -> Question {
         let mut question = questions::parse(&args, conversation, "Mails", now_ms()).unwrap();
