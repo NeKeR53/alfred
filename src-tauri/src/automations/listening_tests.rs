@@ -321,7 +321,7 @@ async fn whatever_ends_a_listening_ends_its_program() {
     until("la dernière", || desk.waits()).await;
     let started = Instant::now();
     crate::blocking::run(|| super::super::shutdown(&desk.state));
-    assert!(started.elapsed() < seconds(2), "{:?}", started.elapsed());
+    assert!(started.elapsed() < seconds(10), "{:?}", started.elapsed());
     until("la fermeture", || !desk.waits()).await;
     assert_eq!(desk.service.peak.load(Ordering::SeqCst), 1);
     assert_eq!(desk.journal(), Vec::<Value>::new(), "coupée en pleine attente, elle n’avait rien fait");

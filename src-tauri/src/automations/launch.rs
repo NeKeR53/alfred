@@ -5,7 +5,7 @@
 
 use serde_json::{Map, Value};
 
-use super::{check_agent, Action, AgentPage, Automation, PageDocument, MAX_AGENT_MINUTES};
+use super::{check_agent, Action, AgentPage, Automation, PageDocument, Trigger, MAX_AGENT_MINUTES};
 use crate::error::{AppError, AppResult};
 use crate::space::valid_id;
 
@@ -151,9 +151,20 @@ pub fn legacy_reason(automation: &Automation) -> Option<&'static str> {
     let direct = match &automation.action {
         Action::Agent { .. } => true,
         Action::Steps { steps } => steps.iter().any(|step| step.agent.is_some()),
-        Action::Script { .. } => false,
+        Action::Script { .. } | Action::Unreadable => false,
     };
     direct.then_some("Elle lance un agent directement. Elle doit passer par un script.")
+}
+
+/// Pourquoi elle ne part plus, par aucun déclencheur : illisible, ou d’une ancienne forme. La raison, sinon rien.
+pub fn stop_reason(automation: &Automation) -> Option<&'static str> {
+    if automation.action == Action::Unreadable {
+        return Some(crate::i18n::fr("Action illisible : enregistrez-en une nouvelle."));
+    }
+    if automation.trigger == Trigger::Unreadable {
+        return Some(crate::i18n::fr("Déclencheur illisible : enregistrez-en un nouveau."));
+    }
+    legacy_reason(automation)
 }
 
 /// Refus à l’enregistrement (A-36, demandé par Alexandre, `docs/garde-fous.md`) : un agent lancé directement, ou une

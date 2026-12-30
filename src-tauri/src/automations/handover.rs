@@ -32,7 +32,7 @@ fn references(action: &Action) -> Vec<&str> {
     match action {
         Action::Steps { steps } => steps.iter().map(|step| step.function.as_str()).collect(),
         Action::Script { function, .. } => vec![function.as_str()],
-        Action::Agent { .. } => Vec::new(),
+        Action::Agent { .. } | Action::Unreadable => Vec::new(),
     }
 }
 
@@ -104,7 +104,7 @@ pub fn hand_over(state: &AppState, space: &Space, heir: Option<&str>, depending:
                     match &mut automation.action {
                         Action::Steps { steps } => steps.iter_mut().for_each(|step| rename(&mut step.function)),
                         Action::Script { function, .. } => rename(function),
-                        Action::Agent { .. } => {}
+                        Action::Agent { .. } | Action::Unreadable => {}
                     }
                     if let Trigger::Calendar(calendar) = &mut automation.trigger {
                         rename(&mut calendar.source);

@@ -194,5 +194,5 @@ pub(super) fn label(missed: NaiveDateTime, today: NaiveDate) -> String {
 }
 
 #[cfg(test)]
-#[path = "automation_catch_up_tests.rs"]
+#[path = "catch_up_tests.rs"]
 mod tests;
