@@ -7,7 +7,7 @@
  * Ce fichier ne contient que des règles pures sur les en-têtes, déjà chargés : aucune lecture de plus.
  */
 import { ALFRED_LOCALES, alfredMessages } from "../../i18n";
-import { ALFRED_AGENT } from "../roster/ids";
+import { ALFRED_AGENT } from "../roster/api";
 import type { Conversation, ConversationHeader } from "./model";
 import { lastAssistantText, splitReport } from "./model";
 import { threadOf } from "./thread";

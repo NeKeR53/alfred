@@ -1,8 +1,10 @@
 /** Fichiers échangés avec un agent : joindre (sélecteur de fichiers, dépôt, collage) et ouvrir ce qu’il cite. */
+
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke, openLink } from "../../lib/native";
+import { openLink } from "../../lib/native";
 import { notify } from "../../shell/notifications";
+import { core } from "./core";
 import { isAgentFileReference } from "./lib/agentFileLinks";
 import type { Attachment } from "./model";
 
@@ -88,7 +90,7 @@ function toBase64(buffer: ArrayBuffer): string {
 /** Enregistre un contenu sans chemin (image collée, fichier déposé depuis le navigateur) dans le dossier d’échange. */
 export async function saveBlob(conversation: string, file: File): Promise<PreparedAttachment> {
   if (file.size > MAX_ATTACHMENT_BYTES) throw new Error(attachmentLimitMessage());
-  const saved = await invoke<{ path: string; name: string }>("files.saveExchange", {
+  const saved = await core.filesSaveExchange<{ path: string; name: string }>({
     conversation,
     name: file.name || `collage-${Date.now()}.png`,
     base64: toBase64(await file.arrayBuffer()),
@@ -107,7 +109,7 @@ export async function saveBlobs(conversation: string, files: File[]): Promise<Pr
 export async function attachmentsFromPaths(paths: readonly string[]): Promise<PreparedAttachment[]> {
   if (paths.length > MAX_ATTACHMENTS) throw new Error(attachmentLimitMessage());
   // Les fichiers déposés ensemble se lisent en un appel.
-  const stats = await invoke<FileStat[]>("files.statMany", { paths });
+  const stats = await core.filesStatMany<FileStat[]>({ paths });
   const files = stats.filter((stat) => stat.exists && !stat.isDirectory);
   checkAttachmentLimits(files);
   return prepareAttachments(
@@ -119,7 +121,7 @@ export async function attachmentsFromPaths(paths: readonly string[]): Promise<Pr
 export async function followLink(href: string, cwd: string) {
   try {
     if (/^https?:\/\//i.test(href) || /^mailto:/i.test(href)) await openLink(href);
-    else if (isAgentFileReference(href)) await invoke("files.open", { path: href, base: cwd });
+    else if (isAgentFileReference(href)) await core.filesOpen({ path: href, base: cwd });
   } catch (error) {
     notify({
       title: messages().agent.openFailed,
@@ -141,7 +143,7 @@ function loadImage(path: string, cwd: string): Promise<string> {
   const key = `${cwd}\n${path}`;
   let loading = imageCache.get(key);
   if (!loading) {
-    loading = invoke<{ dataUrl: string }>("files.readImage", { path, base: cwd }).then((result) => result.dataUrl);
+    loading = core.filesReadImage<{ dataUrl: string }>({ path, base: cwd }).then((result) => result.dataUrl);
     imageCache.set(key, loading);
     loading.catch(() => imageCache.delete(key));
   }

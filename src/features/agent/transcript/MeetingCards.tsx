@@ -1,12 +1,11 @@
 import { lazy, Suspense } from "react";
 import { useT } from "../../../i18n";
+import { loadMeetingLive } from "../../meetings/api";
 import { enlargeMeeting } from "../../pill/api";
 import type { MeetingCardRef } from "../lib/meetingCards";
 import { useConversationResources } from "./resources";
 
-const MeetingLiveView = lazy(() =>
-  import("../../meetings/MeetingLive").then((module) => ({ default: module.MeetingLiveView })),
-);
+const MeetingLiveView = lazy(() => loadMeetingLive().then((module) => ({ default: module.MeetingLiveView })));
 
 /** Réunions montrées par l’agent : elles se mettent à jour seules, pendant et après l’écoute. */
 export function MeetingCards({

@@ -9,11 +9,12 @@
  * première abonnée, puis à chaque `roster:trace`. Une lecture en panne garde les dernières traces lues : le fil n’en
  * perd rien et ne se vide pas.
  */
+
 import { useEffect } from "react";
 import { useStore } from "zustand";
-import { invoke } from "../../lib/native";
 import { createDomainStore, storeFamily } from "../../shell/domainStore";
-import type { Turn } from "../agent/model";
+import type { Turn } from "../agent/api";
+import { core } from "./core";
 
 export type TraceKind =
   | "question"
@@ -51,7 +52,7 @@ const tracesFamily = storeFamily((conversation: string) =>
   createDomainStore<AgentTrace[]>({
     name: conversation ? `roster.traces:${conversation}` : "roster.traces",
     read: async () =>
-      (await invoke<AgentTrace[] | null>("roster.traces", {
+      (await core.rosterTraces<AgentTrace[] | null>({
         limit: 100,
         ...(conversation ? { conversation } : {}),
       })) ?? [],

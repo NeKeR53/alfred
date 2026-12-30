@@ -9,7 +9,7 @@ import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { pickFiles } from "../../lib/native";
 import { notify } from "../../shell/notifications";
-import { onVoiceEvent, stopSpeaking } from "./api";
+import { onVoiceEvent, stopSpeaking } from "./core";
 import {
   addVoice,
   cancelRecording,

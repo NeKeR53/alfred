@@ -10,15 +10,23 @@
  *   muette ou en échec ne retient que sa propre donnée, qui garde sa dernière valeur.
  * - Un partage en équipe qui passe en échec produit une notification.
  */
+
 import { create } from "zustand";
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke, onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { type ClientsOverview, deleteClient, deleteInstance, listClients, testClient } from "../clients/api";
 import { deleteVaultEntry, listVault, type VaultEntry } from "../vault/api";
-import { type CatalogModule, type Marketplace, type ModulePublication, type ModuleUpdate, marketplaceApi } from "./api";
+import {
+  type CatalogModule,
+  core,
+  type Marketplace,
+  type ModulePublication,
+  type ModuleUpdate,
+  marketplaceApi,
+  onCoreEvent,
+} from "./core";
 
 type StatusTone = "success" | "warning" | "danger" | "info" | "neutral";
 
@@ -214,17 +222,17 @@ export const moduleActions = {
     marketplaceApi.update(module, { replaceChanges, version }),
   install: (marketplace: string, module: string, version?: string) =>
     marketplaceApi.install(marketplace, module, version),
-  shareLink: (module: string, url: string) => invoke("teamSync.link", { module, url }),
-  shareRun: (module: string) => invoke("teamSync.run", { module }),
+  shareLink: (module: string, url: string) => core.teamSyncLink({ module, url }),
+  shareRun: (module: string) => core.teamSyncRun({ module }),
   async shareUnlink(module: string) {
-    await invoke("teamSync.unlink", { module });
+    await core.teamSyncUnlink({ module });
     await useModules.getState().reload();
   },
   /** Dossier choisi par l’utilisateur dans le sélecteur du système : c’est son accord. */
-  grantFolder: (module: string, path: string) => invoke<GrantedFolder>("folders.grant", { module, path }),
+  grantFolder: (module: string, path: string) => core.foldersGrant<GrantedFolder>({ module, path }),
   /** Programme d’un outil choisi par l’utilisateur dans le sélecteur du système, ou `null` pour l’oublier. */
-  chooseCli: (module: string, name: string, path: string | null) => invoke("cli.choose", { module, name, path }),
-  installCliWithScoop: (module: string, name: string) => invoke("cli.installScoop", { module, name }),
+  chooseCli: (module: string, name: string, path: string | null) => core.cliChoose({ module, name, path }),
+  installCliWithScoop: (module: string, name: string) => core.cliInstallScoop({ module, name }),
   testAccount: (client: string, instance?: string) => testClient(client, instance),
   deleteAccount: (client: string, instance?: string) =>
     instance ? deleteInstance(client, instance) : deleteClient(client),
@@ -320,7 +328,7 @@ function readCatalog(marketplaces: Marketplace[], request: number) {
 }
 
 /** Dossiers d’un module, pour sa fiche ; un échec garde les dossiers connus. */
-const readFolders = (module: string) => invoke<GrantedFolder[]>("folders.list", { module });
+const readFolders = (module: string) => core.foldersList<GrantedFolder[]>({ module });
 
 /** Partages passés en échec depuis la lecture précédente. */
 export function newShareFailures(before: ModuleOverview[] | undefined, after: ModuleOverview[]): ModuleOverview[] {
@@ -407,7 +415,7 @@ export const useModules = create<ModulesState>((set, get) => ({
 
   async loadCli(module) {
     try {
-      const tools = await invoke<ModuleCli[]>("cli.list", { module });
+      const tools = await core.cliList<ModuleCli[]>({ module });
       set((state) => ({ cli: { ...state.cli, [module]: tools }, ...withFailure(state.failures, "cli", undefined) }));
     } catch (failure) {
       // Les outils connus restent ; l’échec se voit.
@@ -450,7 +458,7 @@ async function readOverview(request: number) {
   const read = await readPart(
     "overview",
     request,
-    () => invoke<{ modules: ModuleOverview[] }>("modules.overview"),
+    () => core.modulesOverview<{ modules: ModuleOverview[] }>(),
     ({ modules }) => ({ overview: modules, updatedAt: Date.now() }),
   );
   if (!read || useModules.getState().overview !== read.modules) return;
@@ -508,7 +516,7 @@ export function startModules(): () => void {
         Math.min(BATCH_MS, Math.max(0, waitingSince + BATCH_MAX_WAIT_MS - now)),
       );
     };
-    const stops = EVENTS.map((name) => onNativeEvent(name, schedule));
+    const stops = EVENTS.map((name) => onCoreEvent(name, schedule));
     // Un autre espace de travail : les modules et les comptes du précédent ne s’affichent plus, puis tout se relit.
     stops.push(
       useShell.subscribe((state, before) => {

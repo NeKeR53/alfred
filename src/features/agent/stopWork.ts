@@ -2,12 +2,13 @@
  * « Arrêter » un travail de fond depuis le fil de son agent (AP-66). Le cœur arrête : la fenêtre qui fait tourner la
  * conversation n’est pas toujours celle qu’on regarde. Un arrêt refusé se dit, et le bouton revient.
  */
+
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
-import { stopTask } from "../pill/activities";
+import { stopTask } from "../pill/api";
 import { isAutomationRun } from "./backgroundWork";
+import { core } from "./core";
 import type { ConversationHeader } from "./model";
 
 const AUTOMATION = "automation:";
@@ -28,7 +29,7 @@ export const stopWork = (header: Pick<ConversationHeader, "id" | "origin">) =>
   told(async () => {
     if (isAutomationRun(header)) {
       const id = header.origin?.reference.slice(AUTOMATION.length);
-      const passage = await invoke<{ stopped: boolean }>("automations.stop", { id, conversation: header.id });
+      const passage = await core.automationsStop<{ stopped: boolean }>({ id, conversation: header.id });
       if (passage?.stopped) return passage;
     }
     return stopTask(header.id);
@@ -37,6 +38,6 @@ export const stopWork = (header: Pick<ConversationHeader, "id" | "origin">) =>
 /** Un passage sans conversation : ses étapes appellent des fonctions. Déjà fini, il n’y a plus rien à arrêter. */
 export const stopPassage = (id: string) =>
   told(async () => {
-    await invoke("automations.stop", { id });
+    await core.automationsStop({ id });
     return { stopped: true };
   });

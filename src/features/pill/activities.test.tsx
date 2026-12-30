@@ -33,7 +33,7 @@ vi.mock("../../lib/native", () => ({
 import { newsOf, PLACE, pointAt, restOn, stacked } from "../../../tests/support/pillPlace";
 import { invoke } from "../../lib/native";
 import { type ActivitiesView, NO_ACTIVITIES, type PillActivity, type PillCard, useActivities } from "./activities";
-import { CLOSED_VIEW, type PillView } from "./api";
+import { CLOSED_VIEW, type PillView } from "./core";
 import { PillWindow } from "./PillWindow";
 import { usePill } from "./store";
 import { teamOf } from "./team";

@@ -14,8 +14,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{alfred, changed, clock, db, providers::MODULE, store, valid_id};
+use crate::pill::api::{Presence, Showing};
 use crate::error::{AppError, AppResult};
-use crate::memory::files::Entry;
+use crate::memory::api::{Entry, Keeping};
 use crate::state::AppState;
 pub(crate) use super::api::{Proposal, Ready, Row, Said, Step, Task, View};
 
@@ -156,14 +157,15 @@ pub(crate) fn context(state: &AppState, id: &str, proposals: &[Proposal]) -> App
 const EXCERPT: usize = 6;
 
 /// Les noms des voix, celle de l’utilisateur écrite « Vous ».
-fn voices(meeting: &Value) -> std::collections::HashMap<i64, (String, bool)> {
-    let user = crate::pill::live::user_name();
+fn voices(state: &AppState, meeting: &Value) -> std::collections::HashMap<i64, (String, bool)> {
+    let presence = state.port::<dyn Presence>();
+    let user = presence.user_name();
     let speakers = meeting["speakers"].as_array().into_iter().flatten();
     speakers
         .filter_map(|speaker| {
             let name = speaker["name"].as_str()?;
-            let other = speaker["named"] == true && speaker["speaker"].as_i64() != Some(alfred::ALFRED_SPEAKER) && !crate::pill::live::is_user(name, &user);
-            let name = if crate::pill::live::is_user(name, &user) { crate::i18n::tr("Vous") } else { name.to_string() };
+            let other = speaker["named"] == true && speaker["speaker"].as_i64() != Some(alfred::ALFRED_SPEAKER) && !presence.is_user(name, &user);
+            let name = if presence.is_user(name, &user) { crate::i18n::tr("Vous") } else { name.to_string() };
             Some((speaker["speaker"].as_i64()?, (name, other)))
         })
         .collect()
@@ -196,7 +198,7 @@ fn excerpt(meeting: &Value, voices: &std::collections::HashMap<i64, (String, boo
 pub(crate) fn card(state: &AppState, id: &str) -> Option<View> {
     let meeting = super::get(state, id).ok()?;
     let followup = load(&*db(state).ok()?, id).ok()??;
-    let voices = voices(&meeting);
+    let voices = voices(state, &meeting);
     let rows: Vec<Row> = followup
         .proposals
         .iter()
@@ -269,7 +271,7 @@ pub(super) fn start(state: &Arc<AppState>, id: &str) {
 /// Au lancement : les cartes restées sans réponse reviennent, et les analyses qu’une fermeture a coupées reprennent.
 pub(super) fn resume(state: &Arc<AppState>) {
     for id in waiting(state) {
-        crate::pill::followup::restore(state, &id);
+        state.port::<dyn Showing>().restore_follow_up(state, &id);
     }
     for id in ids_where(state, "%\"status\":\"pending\"%") {
         start(state, &id);
@@ -337,7 +339,7 @@ pub(super) async fn run(state: Arc<AppState>, id: String) {
         tokio::task::spawn_blocking(move || apply(&state, &id, found, analysis)).await
     };
     if let Ok(Some(told)) = applied {
-        crate::pill::followup::ready(&state, &id, told);
+        state.port::<dyn Showing>().follow_up_ready(&state, &id, told.proposals, told.failed);
     }
 }
 
@@ -384,13 +386,14 @@ fn apply(state: &AppState, id: &str, found: Loaded, analysis: AppResult<Option<A
 /// L’entrée de la mémoire : mise à jour sans doublon.
 fn remember(state: &AppState, id: &str, meeting: &Value, followup: &mut Followup) {
     let kept = (|| -> AppResult<Option<String>> {
-        if !crate::memory::notes(state, MODULE)? {
+        let memory = state.port::<dyn Keeping>();
+        if !memory.notes(state, MODULE)? {
             return Ok(None);
         }
         if let Some(old) = &followup.memory {
-            crate::memory::forget_entry(state, old)?;
+            memory.forget_entry(state, old)?;
         }
-        crate::memory::remember(state, &entry(id, meeting))
+        memory.remember(state, &entry(id, meeting))
     })();
     match kept {
         Ok(Some(path)) => followup.memory = Some(path),
@@ -402,7 +405,7 @@ fn remember(state: &AppState, id: &str, meeting: &Value, followup: &mut Followup
 /// La réunion est effacée : son entrée de la mémoire aussi.
 pub(super) fn forget(state: &AppState, memory: Option<String>) {
     if let Some(path) = memory {
-        if let Err(error) = crate::memory::forget_entry(state, &path) {
+        if let Err(error) = state.port::<dyn Keeping>().forget_entry(state, &path) {
             log::warn!("Mémoire : réunion effacée, entrée gardée ({})", error.message);
         }
     }

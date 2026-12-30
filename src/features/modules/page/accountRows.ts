@@ -1,7 +1,6 @@
 /** Les lignes de Réglages › Comptes, et ce qui ne va pas sur chacune : la rubrique les montre, le menu les compte. */
 import { type AlfredMessages, messages } from "../../../i18n";
-import { AUTH_TYPES, type AuthType, type ClientInstanceItem, type ClientItem } from "../../clients/api";
-import { STATUS } from "../../clients/useClients";
+import { AUTH_TYPES, type AuthType, type ClientInstanceItem, type ClientItem, STATUS } from "../../clients/api";
 import { type VaultEntry, type VaultKind, vaultKindLabel } from "../../vault/api";
 import type { Accounts } from "../store";
 

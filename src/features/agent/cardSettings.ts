@@ -2,7 +2,7 @@
  * Harnais, modèle et effort de la fiche d’un agent, appliqués à son fil (AP-135). Le fil note les derniers reçus : la
  * fiche ne le change que lorsqu’elle change ensuite, et un choix fait sous la saisie tient jusque-là.
  */
-import type { RosterAgent } from "../roster/store";
+import type { RosterAgent } from "../roster/api";
 import type { Provider } from "./harness";
 import type { CardSettings, ConversationHeader } from "./model";
 

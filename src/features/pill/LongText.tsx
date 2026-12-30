@@ -1,9 +1,7 @@
 /** Réponse longue lue dans la carte de la pastille (AP-54) : mise en forme, liens web cliquables. */
 import { Link } from "socle-ui";
 import { Markdown, type MarkdownMark } from "socle-ui/markdown";
-import { imageFromLink } from "../agent/lib/agentFileLinks";
-import { isLocalImageReference, loadConversationImage } from "../agent/lib/chatImages";
-import { LoadedImage } from "../agent/transcript/LoadedImage";
+import { imageFromLink, isLocalImageReference, LoadedImage, loadConversationImage } from "../agent/api";
 import { openLink } from "./openLink";
 import { shortUrl } from "./reading/text";
 

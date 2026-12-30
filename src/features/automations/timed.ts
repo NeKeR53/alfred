@@ -4,7 +4,7 @@
  */
 import { messages } from "../../i18n";
 import { localDateTime } from "../../i18n/format";
-import type { AutomationItem } from "./api";
+import type { AutomationItem } from "./core";
 
 const clock = localDateTime({ hour: "numeric", minute: "2-digit" });
 const dayClock = localDateTime({

@@ -3,7 +3,7 @@
  * la liste des agents, jamais de l’état des conversations.
  */
 import { isCreator, useShell } from "../../shell/store";
-import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, rosterStore, workingAgents } from "../roster/store";
+import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, rosterStore, workingAgents } from "../roster/api";
 import { CODEX_FILE_TOOLS } from "./harness";
 import { type Conversation, INSTRUCTIONS_SCOPE, QUESTION_INSTRUCTIONS } from "./model";
 import { THREAD_INSTRUCTIONS } from "./thread";

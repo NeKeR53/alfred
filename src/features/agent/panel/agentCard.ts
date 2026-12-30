@@ -3,16 +3,16 @@
  * les champs absents (`roster.save`), donc deux réglages qui se suivent ne s’effacent pas. L’écran change avant la
  * réponse ; refusé, il revient et le dit.
  */
+
 import { create } from "zustand";
 import { messages } from "../../../i18n";
 import { withCronTime } from "../../../lib/cronTime";
 import { errorMessage } from "../../../lib/errors";
-import { invoke } from "../../../lib/native";
 import { notify } from "../../../shell/notifications";
-import { type AutomationItem, saveAutomation } from "../../automations/api";
-import { automationsStore } from "../../automations/store";
-import type { FolderDraft } from "../../roster/AgentFolders";
-import { type RosterAgent, rosterStore } from "../../roster/store";
+import { type AutomationItem, automationsStore, saveAutomation } from "../../automations/api";
+import type { FolderDraft } from "../../roster/api";
+import { type RosterAgent, rosterStore } from "../../roster/api";
+import { core } from "../core";
 import type { Provider } from "../harness";
 import { useAgents } from "../store";
 
@@ -30,7 +30,7 @@ async function writeCard(id: string, patch: CardPatch): Promise<boolean> {
     agents: list.agents.map((agent) => (agent.id === id ? { ...agent, ...patch } : agent)),
   }));
   try {
-    await invoke("roster.save", { id, existing: true, ...patch });
+    await core.rosterSave({ id, existing: true, ...patch });
     return true;
   } catch (error) {
     undo();
@@ -55,7 +55,7 @@ export const chooseOnCard = (id: string, patch: CardPatch) => void writeCard(id,
  */
 export async function saveFolders(id: string, folders: readonly FolderDraft[]): Promise<void> {
   try {
-    await invoke("roster.save", {
+    await core.rosterSave({
       id,
       existing: true,
       folders: folders.map(({ path, writable }) => ({ path, writable })),

@@ -5,6 +5,6 @@
 import { settingsTabs } from "../../src/features/settings/tabs";
 
 export async function compileRubrics() {
-  await import("../../src/shell/SettingsModal");
+  await import("../../src/app/SettingsModal");
   await Promise.all(settingsTabs.flatMap((tab) => tab.tabs?.map((one) => one.load()) ?? tab.load?.() ?? []));
 }

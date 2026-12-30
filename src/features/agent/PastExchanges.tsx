@@ -1,6 +1,6 @@
 import { List, Modal } from "socle-ui";
 import { useT } from "../../i18n";
-import { knownAgents, rosterStore } from "../roster/store";
+import { knownAgents, rosterStore } from "../roster/api";
 import { conversationLabel } from "./agentLabel";
 import type { ConversationHeader } from "./model";
 

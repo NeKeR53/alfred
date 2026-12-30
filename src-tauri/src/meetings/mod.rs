@@ -46,11 +46,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
-use crate::ai_providers::Capability;
+use crate::accounts::api::{Consents, Subject};
+use crate::ai::api::{Capability, Engines, LocalModels, Provider};
+use crate::documents::api::{Block, Writing};
+use crate::functions::api::ModuleData;
+use crate::pill::api::{Activity as Signs, MeetingSign, Showing};
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::permissions::Subject;
 use crate::state::AppState;
-use crate::voice::stt::{Transcribed, Transcriber, Word};
+use crate::voice::api::{missing_model_message, Dictation, DictationChoice, Transcribed, Transcriber, Word};
 
 use alfred::Item;
 use chunker::Chunker;
@@ -110,17 +113,15 @@ pub fn settings(state: &AppState) -> AppResult<Settings> {
 }
 
 fn adopt_legacy_model(state: &AppState, model: &str) -> AppResult<()> {
-    let Some(level) = crate::voice::dictation_models::find(model) else { return Ok(()) };
-    let mut config = crate::voice::load_config(state)?;
-    let chosen = config.whisper_level.is_some() || !config.whisper_model.as_os_str().is_empty();
-    if chosen || crate::ai_local::read_wanted(state, Capability::Transcription).is_some() {
+    let dictation = state.port::<dyn Dictation>();
+    let Some(level) = dictation.model(model) else { return Ok(()) };
+    if dictation.chosen(state)? || state.port::<dyn LocalModels>().wanted(state, Capability::Transcription).is_some() {
         return Ok(());
     }
-    if level.path().is_some() {
-        config.whisper_level = Some(level.id.to_string());
-        crate::voice::save_config(state, &config)
+    if level.path.is_some() {
+        dictation.keep(state, level.id)
     } else {
-        crate::ai_local::write_wanted(state, Capability::Transcription, Some(level.id))
+        state.port::<dyn LocalModels>().want(state, Capability::Transcription, Some(level.id))
     }
 }
 
@@ -135,12 +136,12 @@ fn save_settings(state: &AppState, settings: &Settings) -> AppResult<()> {
 /// encore) : le changer ici le change aussi pour la dictée.
 fn models(state: &AppState) -> AppResult<Value> {
     let settings = settings(state)?;
-    let chosen = crate::ai_local::read_wanted(state, Capability::Transcription)
-        .or_else(|| crate::voice::dictation_choice(state).ok().and_then(|choice| choice.id))
+    let dictation = state.port::<dyn Dictation>();
+    let chosen = state.port::<dyn LocalModels>().wanted(state, Capability::Transcription)
+        .or_else(|| dictation.choice(state).ok().and_then(|choice| choice.id))
         .unwrap_or_default();
-    let config = crate::voice::load_config(state)?;
     // Le modèle conseillé est celui d’Alfred pour toute la transcription : pas un autre propre aux réunions.
-    let transcription = crate::voice::dictation_models::status(Some(&chosen), &config.whisper_model);
+    let transcription = dictation.levels(state, &chosen)?;
     let mut shown = serde_json::to_value(&settings)?;
     shown["model"] = json!(chosen);
     Ok(json!({ "settings": shown, "transcription": transcription, "diarization": diarize::model_status(state) }))
@@ -149,14 +150,15 @@ fn models(state: &AppState) -> AppResult<Value> {
 /// Le modèle de transcription local qui sert, et son fichier. Un modèle choisi qui manque est nommé, avec où le
 /// télécharger ; jamais un autre modèle à sa place.
 pub(crate) fn transcription_model(state: &AppState) -> AppResult<(String, PathBuf)> {
-    let wanted = crate::ai_local::read_wanted(state, Capability::Transcription);
+    let wanted = state.port::<dyn LocalModels>().wanted(state, Capability::Transcription);
+    let dictation = state.port::<dyn Dictation>();
     let missing = |id: &str| {
-        let label = crate::voice::dictation_models::find(id).map_or(id, |level| level.label);
-        AppError::new(crate::voice::missing_model_message(label))
+        let label = dictation.model(id).map_or(id, |level| level.label);
+        AppError::new(missing_model_message(label))
     };
-    match crate::voice::dictation_choice(state) {
-        Ok(crate::voice::DictationChoice { path: Some(path), id, label }) => Ok((id.unwrap_or(label), path)),
-        Ok(choice) => Err(wanted.as_deref().map_or_else(|| AppError::new(crate::voice::missing_model_message(&choice.label)), missing)),
+    match dictation.choice(state) {
+        Ok(DictationChoice { path: Some(path), id, label }) => Ok((id.unwrap_or(label), path)),
+        Ok(choice) => Err(wanted.as_deref().map_or_else(|| AppError::new(missing_model_message(&choice.label)), missing)),
         Err(error) => Err(wanted.as_deref().map_or(error, missing)),
     }
 }
@@ -212,7 +214,7 @@ fn activity_lock() -> &'static crate::held::Mutex<Activity> {
 /// Gel d’essai (copie isolée, AP-185) : le tenir sans le rendre.
 pub(crate) fn freeze() -> ! {
     let _activity = activity_lock().lock();
-    crate::watchman::forever()
+    crate::liveness::forever()
 }
 
 /// Pris, et d’où (gardien des verrous, AP-185) ? Sans l’attendre.
@@ -222,7 +224,7 @@ pub(crate) fn taken() -> Option<crate::held::Taken> {
 
 fn changed(state: &AppState, id: &str) {
     live::emit(state, CHANGED, json!({ "id": id }));
-    crate::pill::voices::follow(state, id);
+    state.port::<dyn Showing>().meeting_changed(state, id);
 }
 
 fn set_status(state: &AppState, id: &str, status: &str, error: Option<&str>) {
@@ -253,7 +255,7 @@ pub fn voice_names(state: &AppState) -> AppResult<Vec<String>> {
 /// Le transcripteur local des réunions : le processus de dictée avec le modèle choisi dans Modèles d’IA.
 fn local_transcriber(state: &AppState, settings: &Settings) -> AppResult<Arc<dyn Transcriber>> {
     let (_, path) = transcription_model(state)?;
-    crate::voice::files::own_transcriber(state, path, &settings.language)
+    state.port::<dyn Dictation>().transcriber(state, path, &settings.language)
 }
 
 /// Le son d’un morceau : sa piste pour un enregistrement, le son entier pour un import.
@@ -325,7 +327,7 @@ async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppRes
                 });
                 if let Ok(idx) = added {
                     live::emit(&state, SEGMENT, json!({ "id": id, "segment": { "idx": idx, "startMs": start_ms, "endMs": end_ms, "text": text, "speaker": null } }));
-                    crate::pill::live::heard(&id, start_ms, end_ms, chunk.track.unwrap_or(0), &text);
+                    state.port::<dyn Signs>().heard(&id, start_ms, end_ms, chunk.track.unwrap_or(0), &text);
                 }
             }
             Err(error) => {
@@ -953,7 +955,7 @@ const LIVE_EVERY: Duration = Duration::from_secs(15);
 /// La séparation des voix suit-elle l’enregistrement ? Sur ce poste seulement, modèle installé : un service distant
 /// ne rend pas d’empreinte pour relier ses passes.
 async fn local_diarization(state: &Arc<AppState>) -> bool {
-    matches!(crate::ai_providers::resolve(state, crate::ai_providers::Capability::Diarization).await, Ok(crate::ai_providers::Provider::Local))
+    matches!(state.port::<dyn Engines>().resolve(state, Capability::Diarization).await, Ok(Provider::Local))
         && diarize::installed(state)
 }
 
@@ -991,7 +993,7 @@ async fn diarize_live(state: Arc<AppState>, id: String, stop: Arc<AtomicBool>) -
                 match applied.await {
                     Ok(Ok(())) => {
                         live::emit(&state, CHANGED, json!({ "id": id, "speakers": true }));
-                        crate::pill::voices::follow(&state, &id);
+                        state.port::<dyn Showing>().meeting_changed(&state, &id);
                     }
                     Ok(Err(error)) => log::warn!("Réunion {id} : voix en direct non enregistrées ({})", error.message),
                     Err(_) => return None,
@@ -1084,7 +1086,7 @@ impl<'a> Opening<'a> {
     fn new(state: &'a Arc<AppState>, title: &str) -> Self {
         let (id, stopped) = (new_id(), Arc::new(tokio::sync::Notify::new()));
         openings().insert(id.clone(), stopped.clone());
-        crate::pill::activities::meeting_opening(state, &id, title);
+        state.port::<dyn Signs>().meeting(state, &id, MeetingSign::Opening { title });
         Self { state, id, stopped }
     }
 
@@ -1104,7 +1106,7 @@ impl Drop for Opening<'_> {
         openings().remove(&self.id);
         // L’enregistrement a pris la suite : lui seul ferme l’activité.
         if activity().recording.as_ref().is_none_or(|(id, _)| *id != self.id) {
-            crate::pill::activities::meeting_ended(self.state, &self.id);
+            self.state.port::<dyn Signs>().meeting(self.state, &self.id, MeetingSign::Ended);
         }
     }
 }
@@ -1248,7 +1250,7 @@ async fn record_opened(
     }
     changed(state, &id);
     // AP-10 : l’enregistrement se voit dans la pastille, avec les niveaux du son, jusqu’à son arrêt.
-    crate::pill::activities::meeting_started(state, &id, &new.title, new.kind != Kind::Meeting);
+    state.port::<dyn Signs>().meeting(state, &id, MeetingSign::Started { title: &new.title, continuous: new.kind != Kind::Meeting });
     let _ = tokio::time::timeout(KNOWN_WAIT, async { tokio::join!(transcriber_known, system_known) }).await;
     store::get(&*db(state)?, &id)
 }
@@ -1275,10 +1277,9 @@ fn after_recording(
     alfred::ended(&id);
     keep_sound_until(&state, &id, chrono::Utc::now() + chrono::Duration::days(SOUND_KEPT_DAYS));
     // Dite tout de suite : l’analyse d’une heure peut durer.
-    let kept = crate::pill::live::recorded(&id).unwrap_or_else(|| crate::i18n::tr("Réunion gardée."));
-    crate::pill::followup::kept(&state, &id, &kept);
+    state.port::<dyn Showing>().recording_kept(&state, &id);
     followup::mark_pending(&state, &id);
-    crate::pill::activities::meeting_ended(&state, &id);
+    state.port::<dyn Signs>().meeting(&state, &id, MeetingSign::Ended);
     set_status(&state, &id, "transcribing", None);
     let _runtime = runtime.enter();
     crate::blocking::spawn(async move {
@@ -1364,7 +1365,7 @@ fn record(
         let (mut mic, mut other) = capture::drain(&opened.mic, system.as_ref());
         if !mic.is_empty() || !other.is_empty() {
             // AP-185 : le gardien des verrous ne redémarre pas pendant un enregistrement qui avance.
-            crate::watchman::recording_beat();
+            crate::liveness::recording_beat();
         }
         // Un micro perdu n’arrête pas la réunion : le reste s’enregistre, l’utilisateur le sait, et il se rouvre seul.
         if !mic.is_empty() {
@@ -1386,7 +1387,7 @@ fn record(
         let heard = !mic_lost && silent_mic < MIC_SILENT;
         if heard != mic_heard {
             mic_heard = heard;
-            crate::pill::activities::meeting_mic(state, id, heard);
+            state.port::<dyn Signs>().meeting(state, id, MeetingSign::Mic(heard));
         }
         // AP-13 : coupe demandée par la pastille, et silence à la place de la voix d’Alfred.
         control.tick(&mut cutter, total, &mut mic, &mut other, &mut |item| {
@@ -1686,7 +1687,7 @@ fn delete(state: &AppState, id: &str) -> AppResult<Value> {
     let memory = followup::load(&*db(state)?, id).ok().flatten().and_then(|followup| followup.memory);
     store::delete(&*db(state)?, id)?;
     followup::forget(state, memory);
-    crate::pill::hearing::forget(state, id);
+    state.port::<dyn Showing>().forget_meeting(state, id);
     // Le son part à la corbeille du système, jamais définitivement.
     let folder = dir(state, id);
     if folder.exists() {
@@ -1922,8 +1923,7 @@ fn check_summary(summary: &Value) -> AppResult<()> {
 }
 
 /// Les blocs du document exporté : en-tête, compte rendu, puis la transcription par locuteur.
-pub fn export_blocks(meeting: &Value) -> Vec<crate::documents::Block> {
-    use crate::documents::Block;
+pub fn export_blocks(meeting: &Value) -> Vec<Block> {
     let mut blocks = Vec::new();
     let speakers: std::collections::HashMap<i64, String> = meeting["speakers"]
         .as_array()
@@ -1973,8 +1973,8 @@ fn export_bytes(state: &AppState, id: &str, format: &str) -> AppResult<(String, 
     let title = meeting["title"].as_str().unwrap_or("Réunion").to_string();
     let blocks = export_blocks(&meeting);
     let (mime, bytes) = match format {
-        "docx" => ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", crate::office::render_docx(Some(&title), &blocks)?),
-        "pdf" => ("application/pdf", crate::documents::render_pdf(Some(&title), &blocks)),
+        "docx" => ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", state.port::<dyn Writing>().docx(Some(&title), &blocks)?),
+        "pdf" => ("application/pdf", state.port::<dyn Writing>().pdf(Some(&title), &blocks)),
         "md" => ("text/markdown", markdown(&title, &blocks).into_bytes()),
         other => return Err(AppError::new(format!("Format d’export inconnu : {other} (docx, pdf ou md)."))),
     };
@@ -1988,8 +1988,7 @@ fn export(state: &AppState, id: &str, format: &str, path: &Path) -> AppResult<Va
     Ok(json!({ "path": path, "bytes": bytes.len() }))
 }
 
-fn markdown(title: &str, blocks: &[crate::documents::Block]) -> String {
-    use crate::documents::Block;
+fn markdown(title: &str, blocks: &[Block]) -> String {
     let mut out = format!("# {title}\n\n");
     for block in blocks {
         match block {
@@ -2075,7 +2074,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 let current = blocking(state, move |state| save_settings(state, &settings).and_then(|()| models(state))).await;
                 match current {
                     Ok(current) if !model.is_empty() && current["settings"]["model"] != model.as_str() => {
-                        match crate::ai_local::choose_transcription(state, &model).await {
+                        match state.port::<dyn LocalModels>().choose_transcription(state, &model).await {
                             Ok(_) => blocking(state, models).await,
                             Err(error) => Err(error),
                         }
@@ -2086,15 +2085,15 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             Err(error) => Err(error),
         },
         "meetings.model.download" => match arg::<String>(&args, "level") {
-            Ok(level) => match crate::ai_local::write_wanted(state, Capability::Transcription, Some(&level)) {
-                Ok(()) => crate::voice::dictation_models::download(state.clone(), &level, |state, level| async move {
+            Ok(level) => match state.port::<dyn LocalModels>().want(state, Capability::Transcription, Some(&level)) {
+                Ok(()) => state.port::<dyn Dictation>().download(state, &level, Box::new(|state, level| Box::pin(async move {
                     // Le modèle téléchargé sert partout : dictée, réunions, fichiers.
-                    if crate::voice::use_whisper_level(&state, level).await.is_ok() {
-                        let _ = crate::ai_local::write_wanted(&state, Capability::Transcription, None);
+                    if state.port::<dyn Dictation>().use_model(&state, level).await.is_ok() {
+                        let _ = state.port::<dyn LocalModels>().want(&state, Capability::Transcription, None);
                     }
                     state.emit("ai:local", json!({ "capability": "transcription" }));
                     live::emit(&state, CHANGED, json!({ "models": true }));
-                })
+                })))
                 .and_then(|()| models(state)),
                 Err(error) => Err(error),
             },
@@ -2142,12 +2141,12 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         },
         // Les choix de la carte : les cochées partent, les autres sont écartées ; fermer les écarte toutes.
         "meetings.followup.accept" => match (arg::<String>(&args, "id"), opt_arg::<Vec<String>>(&args, "proposals")) {
-            (Ok(id), Ok(checked)) => crate::pill::followup::accept(state, id, checked.unwrap_or_default()).await,
+            (Ok(id), Ok(checked)) => state.port::<dyn Showing>().accept_follow_up(state, id, checked.unwrap_or_default()).await,
             (Err(error), _) | (_, Err(error)) => Err(error),
         },
         // « Envoyer à <personne> », depuis le compte rendu de la carte.
         "meetings.followup.mail" => match arg::<String>(&args, "id") {
-            Ok(id) => crate::pill::followup::mail(state, id).await,
+            Ok(id) => state.port::<dyn Showing>().mail_follow_up(state, id).await,
             Err(error) => Err(error),
         },
         "meetings.diarize" => match arg::<String>(&args, "id") {
@@ -2219,11 +2218,12 @@ const WRITES: [&str; 20] = [
 async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Value> {
     let subject: Subject = arg(&args, "subject")?;
     let method = method.to_string();
+    let consents = state.port::<dyn Consents>();
     if READS.contains(&method.as_str()) {
-        crate::permissions::ensure(state, &subject, "meetings:read", crate::i18n::fr("vos réunions")).await?;
+        consents.ensure(state, &subject, "meetings:read", crate::i18n::fr("vos réunions")).await?;
     } else if WRITES.contains(&method.as_str()) {
-        crate::permissions::ensure(state, &subject, "meetings:read", crate::i18n::fr("vos réunions")).await?;
-        crate::permissions::ensure(state, &subject, "meetings:write", crate::i18n::fr("enregistrer et modifier vos réunions")).await?;
+        consents.ensure(state, &subject, "meetings:read", crate::i18n::fr("vos réunions")).await?;
+        consents.ensure(state, &subject, "meetings:write", crate::i18n::fr("enregistrer et modifier vos réunions")).await?;
     } else {
         return Err(AppError::new(format!("Méthode inconnue : meetings.{method}")));
     }
@@ -2273,7 +2273,7 @@ async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Va
             let started = call("meetings.record.start", pick(&["title", "participants", "people"])).await?;
             // Lancé depuis une page : « Ouvrir » de l’activité de la pastille y mène (AP-10).
             if let (true, Some(id)) = (subject.kind == "page", started["id"].as_str()) {
-                crate::pill::activities::meeting_page(state, id, &subject.reference);
+                state.port::<dyn Signs>().meeting(state, id, MeetingSign::Page(&subject.reference));
             }
             Ok(started)
         }
@@ -2281,8 +2281,9 @@ async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Va
         "import" => {
             let file: String = arg(&args, "file")?;
             let space = state.space()?;
-            let path = crate::module_files::path_of(&space, &subject.module, &file)?;
-            let title = crate::module_files::info(&space, &subject.module, &file)
+            let files = state.port::<dyn ModuleData>();
+            let path = files.file_path(&space, &subject.module, &file)?;
+            let title = files.file(&space, &subject.module, &file)
                 .ok()
                 .map(|info| Path::new(&info.name).file_stem().map(|stem| stem.to_string_lossy().to_string()).unwrap_or(info.name));
             let title: Option<String> = opt_arg::<String>(&args, "title")?.or(title);
@@ -2327,7 +2328,7 @@ async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Va
             blocking(state, move |state| {
                 let (name, mime, bytes) = export_bytes(state, &id, &format)?;
                 let space = state.space()?;
-                Ok(json!(crate::module_files::save(&space, &module, &name, Some(mime), &bytes)?))
+                Ok(json!(state.port::<dyn ModuleData>().save(&space, &module, &name, Some(mime), &bytes)?))
             })
             .await
         }
@@ -2386,4 +2387,5 @@ pub(crate) mod tests;
 
 // En fin de fichier : `rust-messages.mjs` arrête de lire au premier module de test.
 #[cfg(test)]
+#[path = "banc_tests.rs"]
 mod banc;

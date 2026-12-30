@@ -2,9 +2,9 @@
 import { render, screen, within } from "@testing-library/react";
 import { NotificationCenter } from "socle-ui";
 import { beforeEach, expect, it, vi } from "vitest";
+import { AppShell } from "../app/AppShell";
 import { invoke } from "../lib/native";
 import type { ResolvedPage, Snapshot } from "../lib/types";
-import { AppShell } from "./AppShell";
 import { handleFrameRequest } from "./frameBridge";
 import { useNotifications } from "./notifications";
 import { useShell } from "./store";

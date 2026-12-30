@@ -10,9 +10,9 @@ import { useT } from "../../../i18n";
 import { listIcon } from "../../../shell/icons";
 import { useShell } from "../../../shell/store";
 import type { RubricView } from "../../../shell/types";
-import { useTextEditorSection } from "../../agentSettings/textEditor";
-import { usePalette } from "../../palette/store";
-import { useHistorySection } from "../../space/SpaceSettings";
+import { useTextEditorSection } from "../../agentSettings/api";
+import { usePalette } from "../../palette/api";
+import { useHistorySection } from "../../space/api";
 
 /** Ce qu’il faut pour comprendre une panne : des versions seulement, ni nom, ni chemin, ni clé. */
 export function diagnosticText(): string {

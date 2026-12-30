@@ -3,7 +3,7 @@
  * « Autorisations » de la fiche de son agent ; sinon celui posé à sa création (Alfred, AP-68). Une page, un module, un
  * passage d’automatisation et un délégué gardent le leur. Même règle dans le cœur (`agent_roster::applied_autonomy`).
  */
-import type { RosterAgent } from "../roster/store";
+import type { RosterAgent } from "../roster/api";
 import type { Autonomy } from "./harness";
 import type { ConversationHeader } from "./model";
 

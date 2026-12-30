@@ -14,7 +14,7 @@ import { useAppearanceStore } from "../../shell/appearance";
 import { rootErrorOptions } from "../../shell/rootErrors";
 import { soclePlatform, socleStorageKey } from "../../shell/socle";
 import { useSpaceAccent } from "./accent";
-import { closePreview } from "./api";
+import { closePreview } from "./core";
 import { followMode } from "./mode";
 import { OverlayWindow } from "./OverlayWindow";
 import { PillWindow } from "./PillWindow";

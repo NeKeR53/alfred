@@ -3,12 +3,13 @@
  * y écrit (`notebook_write`) ; ici rien ne se modifie. La liste et la note se lisent à part (`roster.notebook`) : la
  * modale s’ouvre sans les attendre, une panne se dit dans la modale.
  */
+
 import { useEffect, useState } from "react";
 import { Alert, Modal, Select, Stack, Text } from "socle-ui";
 import { Markdown } from "socle-ui/markdown";
 import { useT } from "../../../i18n";
 import { errorMessage } from "../../../lib/errors";
-import { invoke } from "../../../lib/native";
+import { core } from "../core";
 
 type Read<T> = { status: "loading" } | { status: "ready"; value: T } | { status: "error"; error: string };
 
@@ -21,7 +22,7 @@ export function NotebookModal({ agent, name, onClose }: { agent: string; name: s
 
   useEffect(() => {
     let alive = true;
-    invoke<{ notes: { path: string }[] }>("roster.notebook", { agent }).then(
+    core.rosterNotebook<{ notes: { path: string }[] }>({ agent }).then(
       (read) => {
         if (!alive) return;
         const paths = (read?.notes ?? []).map((entry) => entry.path);
@@ -39,7 +40,7 @@ export function NotebookModal({ agent, name, onClose }: { agent: string; name: s
     if (!chosen) return;
     let alive = true;
     setNote({ status: "loading" });
-    invoke<{ content: string }>("roster.notebook", { agent, path: chosen }).then(
+    core.rosterNotebook<{ content: string }>({ agent, path: chosen }).then(
       (read) => alive && setNote({ status: "ready", value: read?.content ?? "" }),
       (error: unknown) => alive && setNote({ status: "error", error: errorMessage(error) }),
     );

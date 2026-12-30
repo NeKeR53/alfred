@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 
 use super::{alfred, db, speaker_clip, store, valid_id, voice_clip_path, SAMPLE_RATE};
+use crate::voice::api::Speech;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
@@ -81,7 +82,7 @@ pub fn play(state: &Arc<AppState>, source: Source) -> AppResult<Value> {
     state.emit(EVENT, started.clone());
     let state = state.clone();
     std::thread::spawn(move || {
-        let played = sound(&samples, &stop);
+        let played = sound(&state, &samples, &stop);
         {
             let mut playing = lock(&PLAYING);
             if playing.as_ref().is_some_and(|current| Arc::ptr_eq(current, &stop)) {
@@ -108,9 +109,9 @@ pub fn stop() -> bool {
     playing.is_some()
 }
 
-fn sound(samples: &[f32], stop: &AtomicBool) -> Result<(), String> {
+fn sound(state: &AppState, samples: &[f32], stop: &AtomicBool) -> Result<(), String> {
     if !cfg!(test) {
-        return crate::voice::play_clip(samples, SAMPLE_RATE as u32, stop);
+        return state.port::<dyn Speech>().play_clip(samples, SAMPLE_RATE as u32, stop);
     }
     // Aucun essai ne se fait entendre.
     let asked = std::time::Instant::now();

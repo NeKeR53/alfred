@@ -1,8 +1,15 @@
+import "./app/register";
 import { lazy, Suspense, useEffect } from "react";
 import { ErrorBoundary, Stack } from "socle-ui";
+import { AppShell } from "./app/AppShell";
+import { CommandPalette } from "./app/CommandPalette";
+import { PageWindow, pageWindowReference } from "./app/PageWindow";
+import { usePerformanceMonitor } from "./app/PerformanceMonitorHost";
+import { ShellServices } from "./app/services";
 import { AgentPage, AgentTopBarActions, ConversationTracking, useAgentTitle } from "./features/agent/AgentPage";
 import { bindAgentNotify } from "./features/agent/agentNotify";
 import { isAgentsWindow, serveAgentsWindow } from "./features/agent/agentsWindow";
+import { useAgentZone } from "./features/agent/agentZone";
 import { useAgentDetailOpen, useAgentDetailTabs } from "./features/agent/conversationViews";
 import { checkHarnesses, useInstalledProviders } from "./features/agent/harness";
 import { ModuleAgentDetail, ModuleAgentPage } from "./features/agent/ModuleAgentPage";
@@ -12,28 +19,22 @@ import { UiFixTool } from "./features/agent/uiFix";
 import { bindAutomationAgents } from "./features/automations/agentRuns";
 import { bindAutomationAlerts } from "./features/automations/supervision";
 import { useModuleUpdates } from "./features/modules/useModuleUpdates";
-import { CommandPalette } from "./features/palette/CommandPalette";
 import { bindPillAgent } from "./features/pill/agentBridge";
 import { bindBellCount } from "./features/pill/bell";
 import { buildSettingsTabs } from "./features/settings/tabs";
 import { OnboardingHost } from "./features/setup/Onboarding";
 import { useT } from "./i18n";
-import { AppShell } from "./shell/AppShell";
-import { useAgentZone } from "./shell/agentZone";
 import { useNewConversationShortcut } from "./shell/newConversationShortcut";
-import { PageWindow, pageWindowReference } from "./shell/PageWindow";
 import { isSecondaryWindow } from "./shell/pageWindowMode";
-import { usePerformanceMonitor } from "./shell/performance/PerformanceMonitorHost";
-import { ShellServices } from "./shell/services";
 import { useShortcuts } from "./shell/shortcuts";
 import { startScreen } from "./shell/startScreen";
 import { useShell } from "./shell/store";
 import type { AgentPageRenderer } from "./shell/types";
-import { useWelcome } from "./shell/welcome/store";
+import { useWelcome } from "./shell/welcomeStore";
 
 // Accueil du premier lancement : chargé seulement quand il s’affiche.
-const Accueil = lazy(() => import("./shell/welcome/Accueil").then((m) => ({ default: m.Accueil })));
-const ShortWelcome = lazy(() => import("./shell/welcome/Accueil").then((m) => ({ default: m.ShortWelcome })));
+const Accueil = lazy(() => import("./app/welcome/Accueil").then((m) => ({ default: m.Accueil })));
+const ShortWelcome = lazy(() => import("./app/welcome/Accueil").then((m) => ({ default: m.ShortWelcome })));
 
 const agentPages: AgentPageRenderer = {
   main: (page, shown) => <ModuleAgentPage key={page.reference} page={page} shown={shown} />,

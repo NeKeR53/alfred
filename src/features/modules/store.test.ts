@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { useNotifications } from "../../shell/notifications";
-import type { Marketplace, ModuleUpdate } from "./api";
+import type { Marketplace, ModuleUpdate } from "./core";
 import { BATCH_MS, type ModuleOverview, newShareFailures, resetModules, startModules, useModules } from "./store";
 import { useModuleUpdates } from "./useModuleUpdates";
 

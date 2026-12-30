@@ -8,7 +8,7 @@
  * des événements normalisés (`agent:event`) au client réel de l’interface (`harness/native.ts`).
  */
 
-import type { MemoryModel, MemoryOverview } from "../../src/features/memory/api";
+import type { MemoryModel, MemoryOverview } from "../../src/features/memory/core";
 import type {
   Diagnostic,
   Layout,

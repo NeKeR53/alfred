@@ -22,7 +22,7 @@ import {
   type ClientItem,
   methodLabel,
   saveInstance,
-} from "./api";
+} from "./core";
 import { ParamFields, paramErrors, paramValues } from "./ParamFields";
 
 const SECURE_URL = /^https:\/\/[^\s/?#]+[^\s?#]*$/i;

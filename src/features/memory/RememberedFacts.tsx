@@ -3,16 +3,17 @@
  * (`src-tauri/src/memory/facts.rs`), du plus récent au plus ancien. Un fait contredit reste, marqué « Ancienne ».
  * « Supprimer » agit tout de suite ; « Annuler » remet la ligne à sa place.
  */
+
 import { List, Trash2 } from "lucide-react";
 import { startTransition, useCallback, useEffect, useState } from "react";
 import { Alert, type SettingsSection } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { localDateTime } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
-import { invoke, onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
+import { core, onCoreEvent } from "./core";
 
 export interface RememberedFact {
   id: string;
@@ -45,7 +46,7 @@ function dayLabel(day: string): string {
 
 async function undo(removed: RemovedFact) {
   try {
-    await invoke("memory.facts.restore", { ...removed });
+    await core.memoryFactsRestore({ ...removed });
   } catch (failure) {
     notify({ title: messages().memory.facts.notRestored, description: errorMessage(failure), tone: "error" });
   }
@@ -55,7 +56,7 @@ async function undo(removed: RemovedFact) {
 async function forget(id: string): Promise<boolean> {
   const t = messages();
   try {
-    const { removed } = await invoke<{ removed: RemovedFact | null }>("memory.facts.forget", { id });
+    const { removed } = await core.memoryFactsForget<{ removed: RemovedFact | null }>({ id });
     const action = removed && { label: t.common.undo, run: () => void undo(removed) };
     notify({ title: t.memory.facts.removed, tone: "success", ...(action ? { action } : {}) });
     return true;
@@ -92,7 +93,7 @@ export function useRememberedFacts(): SettingsSection | null {
 
   const load = useCallback(async () => {
     try {
-      const answer = await invoke<{ facts: RememberedFact[] }>("memory.facts");
+      const answer = await core.memoryFacts<{ facts: RememberedFact[] }>();
       setFacts(answer.facts);
       setError(undefined);
     } catch (failure) {
@@ -102,7 +103,7 @@ export function useRememberedFacts(): SettingsSection | null {
 
   useEffect(() => {
     void load();
-    const stops = [onNativeEvent(FACTS_CHANGED, () => void load()), onCoreCatchUp(load)];
+    const stops = [onCoreEvent(FACTS_CHANGED, () => void load()), onCoreCatchUp(load)];
     return () => {
       for (const stop of stops) stop?.();
     };

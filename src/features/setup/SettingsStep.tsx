@@ -18,10 +18,9 @@ import { Stack } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import { pickFile } from "../../lib/native";
 import { notify } from "../../shell/notifications";
-import { stateText } from "../modules/page/cliState";
-import { type ModuleCli, moduleActions, useModules } from "../modules/store";
+import { type ModuleCli, moduleActions, stateText, useModules } from "../modules/api";
 import { AiNeedStep } from "./AiNeedStep";
-import type { AiSetupStep } from "./api";
+import type { AiSetupStep } from "./core";
 
 const icon = { size: 16, "aria-hidden": true } as const;
 

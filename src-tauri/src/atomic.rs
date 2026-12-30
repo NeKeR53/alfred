@@ -121,6 +121,15 @@ fn make_writable(path: &Path) {
     }
 }
 
+/// Écrit un fichier en entier, par un fichier temporaire : une coupure ne laisse jamais un fichier à moitié écrit.
+pub fn write_atomic(path: &Path, content: &str) -> crate::error::AppResult<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    write(path, content.as_bytes(), false)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

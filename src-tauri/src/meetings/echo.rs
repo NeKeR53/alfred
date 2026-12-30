@@ -22,7 +22,7 @@ use rustfft::{Fft, FftPlanner};
 use sonora::config::EchoCanceller;
 use sonora::{AudioProcessing, Config, StreamConfig};
 
-use crate::voice::audio::SAMPLE_RATE;
+use crate::voice::api::audio::SAMPLE_RATE;
 
 /// Trame de l’annuleur : 10 ms.
 const FRAME: usize = SAMPLE_RATE as usize / 100;

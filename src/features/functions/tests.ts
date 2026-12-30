@@ -1,6 +1,7 @@
 /** Tests des fonctions : état gardé par Alfred et lancement d’un test (voir `function_tests.rs`). */
-import { invoke } from "../../lib/native";
+
 import type { FunctionEffect } from "../../lib/types";
+import { core } from "./core";
 
 type TestStatus = "passed" | "failed" | "skipped";
 
@@ -35,11 +36,9 @@ export interface FunctionTests {
 
 export const functionTestsApi = {
   status: (module?: string) =>
-    invoke<{ functions: FunctionTests[] }>("functions.tests", module ? { module } : {}).then(
-      (result) => result.functions,
-    ),
+    core.functionsTests<{ functions: FunctionTests[] }>(module ? { module } : {}).then((result) => result.functions),
   run: (fn: string, test: string, options: { approved?: boolean; target?: string } = {}) =>
-    invoke<TestResult & { function: string; test: string }>("functions.runTest", {
+    core.functionsRunTest<TestResult & { function: string; test: string }>({
       function: fn,
       test,
       ...options,

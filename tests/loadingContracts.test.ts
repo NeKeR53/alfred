@@ -56,7 +56,7 @@ it("aucun nouveau réseau hors du cœur, aucune erreur changée en absence, aucu
     ["setInterval(relire, 1000);", "minuterie-locale"],
     ["setTimeout(relire, 1000);", "minuterie-locale"],
   ] as const)
-    for (const file of ["src/features/neuf/Page.tsx", "src/shell/AppShell.tsx", "src/features/agent/store.ts"]) {
+    for (const file of ["src/features/neuf/Page.tsx", "src/app/AppShell.tsx", "src/features/agent/store.ts"]) {
       const known = files.find((candidate) => candidate.file === file)?.source ?? "";
       const changed = measure(rules, [{ file, source: `${known}\n${line}\n` }]);
       expect(offences(rules, changed, current).join(), `${line} dans ${file}`).toContain(rule);

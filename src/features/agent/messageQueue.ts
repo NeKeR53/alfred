@@ -4,7 +4,7 @@
  * l’appelant (`deliver`).
  */
 import { messages } from "../../i18n";
-import { isSpokenRequest } from "../voice/spokenRequest";
+import { isSpokenRequest } from "../voice/api";
 import { tables } from "./conversationTables";
 import type { Conversation, ConversationRuntime, QueuedMessage, Turn } from "./model";
 

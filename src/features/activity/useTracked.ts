@@ -5,12 +5,12 @@
 import { useT } from "../../i18n";
 import { useRetain } from "../../shell/domainStore";
 import { useShell } from "../../shell/store";
-import { automationsStore, unify } from "../automations/store";
-import { openJobsStore } from "../jobs/store";
-import { runsStore } from "../journal/store";
-import { keptStore } from "../scripts/store";
-import { statesStore } from "../states/store";
-import { teamSyncStore } from "../teamSync/store";
+import { automationsStore, unify } from "../automations/api";
+import { openJobsStore } from "../jobs/api";
+import { runsStore } from "../journal/api";
+import { keptStore } from "../scripts/api";
+import { statesStore } from "../states/api";
+import { teamSyncStore } from "../teamSync/api";
 import { counts, type Tracked, tracked } from "./track";
 
 /** Tous les stores lus par le Suivi. */

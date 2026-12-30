@@ -6,7 +6,7 @@
 import { create } from "zustand";
 import type { AlfredMessages } from "../../i18n";
 import { useShell } from "../../shell/store";
-import type { JournalFilter } from "../journal/store";
+import type { JournalFilter } from "../journal/api";
 import type { TrackFilter } from "./track";
 
 export type ActivityTab = "track" | "history";

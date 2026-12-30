@@ -6,7 +6,7 @@ import { type AlfredMessages, messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { pickFolder } from "../../lib/native";
 import { notify } from "../../shell/notifications";
-import { openModules } from "../modules/page/open";
+import { openModules } from "../modules/api";
 import type { SkillOffer } from "./offers";
 import { type Skill, type SkillsList, skillsApi, useSkills } from "./store";
 

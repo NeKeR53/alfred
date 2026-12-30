@@ -11,7 +11,8 @@ use std::sync::Mutex;
 use chrono::{Datelike, NaiveDate};
 
 use crate::error::{AppError, AppResult};
-pub use super::api::{write_atomic, Entry};
+pub use super::api::Entry;
+pub use crate::atomic::write_atomic;
 
 /// Une écriture à la fois : deux événements du même instant n’entremêlent pas leurs lignes.
 static WRITE: Mutex<()> = Mutex::new(());
@@ -317,13 +318,13 @@ fn journal_header(date: NaiveDate) -> String {
 fn event_dir(folder: &Path, entry: &Entry) -> PathBuf {
     let date = entry.at.date_naive();
     let base = folder.join(EVENTS_DIR).join(format!("{:04}", date.year())).join(format!("{:02}", date.month()));
-    let mut slug = crate::space::slug(&entry.title);
+    let mut slug = crate::space::types::slug(&entry.title);
     if slug.len() > 48 {
         slug.truncate(48);
         slug = slug.trim_end_matches('-').to_string();
     }
     if slug.is_empty() {
-        slug = crate::space::slug(&entry.kind);
+        slug = crate::space::types::slug(&entry.kind);
     }
     let stem = format!("{}_{}_{}", day_id(date), entry.at.format("%H%M"), slug);
     let mut candidate = base.join(&stem);
@@ -337,7 +338,7 @@ fn event_dir(folder: &Path, entry: &Entry) -> PathBuf {
 
 /// Les personnes en liens `[[slug]]`, pour le journal.
 fn people_links(people: &[String]) -> String {
-    let links: Vec<String> = people.iter().map(|name| format!("[[{}]]", crate::space::slug(name))).filter(|link| link != "[[]]").collect();
+    let links: Vec<String> = people.iter().map(|name| format!("[[{}]]", crate::space::types::slug(name))).filter(|link| link != "[[]]").collect();
     if links.is_empty() { String::new() } else { format!(" avec {}", links.join(", ")) }
 }
 
@@ -414,8 +415,8 @@ fn journal_link(folder: &Path, date: NaiveDate, target: &Path) -> String {
 /// La place du fichier `name` d’un module. Deux noms qui donnent le même nom de fichier ont chacun le leur : le nom
 /// d’origine est dans le front-matter (`fichier`).
 fn module_file_path(folder: &Path, module: &str, name: &str) -> PathBuf {
-    let dir = folder.join(FILES_DIR).join(crate::space::slug(module));
-    let mut slug: String = crate::space::slug(name).chars().take(80).collect();
+    let dir = folder.join(FILES_DIR).join(crate::space::types::slug(module));
+    let mut slug: String = crate::space::types::slug(name).chars().take(80).collect();
     slug = slug.trim_matches('-').to_string();
     if slug.is_empty() {
         slug = "fichier".into();

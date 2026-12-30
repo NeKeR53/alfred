@@ -3,7 +3,7 @@
  * (`<say>…</say>`, AP-145), au lieu de laisser lire toute sa réponse. Même texte que la pastille
  * (`spoken_context_text`, `src-tauri/src/voice/reply.rs`).
  */
-import type { PastedContext, UserMessage } from "../agent/model";
+import type { PastedContext, UserMessage } from "../agent/api";
 
 const MAX_SPOKEN = 200;
 /** Titre du contexte joint à une demande vocale, le même que le cœur (`SPOKEN_CONTEXT_TITLE`). */

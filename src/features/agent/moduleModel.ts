@@ -4,11 +4,12 @@
  * l’agent de ses pages. Préférence `agents.module.<module>` : `{ provider?, model?, effort?, autonomy? }`. Un module secret n’a que des modèles secrets (`ai_secret.rs`) : la règle passe par
  * `ModuleRule`, et le cœur la vérifie de nouveau à l’ouverture de chaque session.
  */
+
 import { useEffect } from "react";
 import { create } from "zustand";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
-import { harnessSecret, moduleSecret, type SecretListing, secrets, useSecrets } from "../aiModels/secret";
+import { harnessSecret, moduleSecret, type SecretListing, secrets, useSecrets } from "../aiModels/api";
+import { core } from "./core";
 import type { Autonomy } from "./harness/types";
 import type { ModuleRule } from "./pageModel";
 import type { ModelChoice } from "./panel/agentPreferences";
@@ -66,7 +67,8 @@ export const useModuleModels = create<ModuleModelsState>((set, get) => ({
     let pending = reading.get(module);
     if (!pending) {
       const key = moduleModelKey(module);
-      pending = invoke<Record<string, unknown>>("settings.getMany", { keys: [key] })
+      pending = core
+        .settingsGetMany<Record<string, unknown>>({ keys: [key] })
         .then((read) => {
           const { choice, autonomy } = split(read?.[key] as Stored | null | undefined);
           const { [module]: _failed, ...errors } = get().errors;
@@ -86,7 +88,7 @@ export const useModuleModels = create<ModuleModelsState>((set, get) => ({
     const previous = get().values[module] ?? null;
     set({ values: { ...get().values, [module]: value } });
     try {
-      await invoke("settings.set", {
+      await core.settingsSet({
         key: moduleModelKey(module),
         value: joined(value, get().autonomies[module] ?? null),
       });
@@ -99,7 +101,7 @@ export const useModuleModels = create<ModuleModelsState>((set, get) => ({
     const previous = get().autonomies[module] ?? null;
     set({ autonomies: { ...get().autonomies, [module]: autonomy } });
     try {
-      await invoke("settings.set", {
+      await core.settingsSet({
         key: moduleModelKey(module),
         value: joined(get().values[module] ?? null, autonomy),
       });

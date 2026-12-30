@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::permissions::Subject;
+use crate::accounts::api::Subject;
 use crate::space::types::{valid_id, Space};
 use crate::state::AppState;
 
@@ -26,7 +26,7 @@ fn module_dir(space: &Space, module: &str) -> AppResult<PathBuf> {
     if !valid_id(module) {
         return Err(AppError::new("Module inconnu."));
     }
-    Ok(crate::backups::files_root(space).join(module))
+    Ok(space.files_root().join(module))
 }
 
 fn file_dir(space: &Space, module: &str, id: &str) -> AppResult<PathBuf> {

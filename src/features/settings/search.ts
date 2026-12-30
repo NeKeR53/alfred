@@ -8,7 +8,7 @@
 import type { SettingsSearchEntry } from "socle-ui";
 import type { AlfredMessages } from "../../i18n";
 import { SHORTCUT_IDS } from "../../shell/shortcuts";
-import { PROVIDER_LABEL } from "../agent/harness/types";
+import { PROVIDER_LABEL } from "../agent/api";
 import { PILL_SHORTCUT_IDS } from "../pill/api";
 
 const entry = (id: string, label: string, keywords?: string[]): SettingsSearchEntry => ({

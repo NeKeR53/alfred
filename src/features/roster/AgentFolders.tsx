@@ -8,13 +8,15 @@
  * arrivent ensuite (`roster.folders.check`) : un partage qui ne répond pas ne retient que cette mention. Tant que la liste
  * n’est pas lue (ou en panne), on ne peut pas l’éditer et l’enregistrement ne l’envoie pas : elle reste telle quelle.
  */
+
 import { FolderPlus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button, List, Stack, Text } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke, onNativeEvent, pickFolder } from "../../lib/native";
+import { pickFolder } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
+import { core, coreEvents } from "./core";
 
 export interface FolderDraft {
   path: string;
@@ -69,7 +71,7 @@ export function useAgentFolders(agent: string | undefined) {
       const failed = (error: unknown) => {
         if (turn === last) setState({ status: "error", error: errorMessage(error) });
       };
-      invoke<FolderDraft[] | null>("roster.folders.list", { agent }).then((answer) => {
+      core.rosterFoldersList<FolderDraft[] | null>({ agent }).then((answer) => {
         if (turn !== last) return;
         const list = (answer ?? []).map(({ path, label, writable }) => ({ path, label, writable }));
         const added = list.filter((folder) => !now.known.includes(folder.path));
@@ -82,16 +84,15 @@ export function useAgentFolders(agent: string | undefined) {
         setState({ status: "ready" });
         if (!list.length) return setTroubles({});
         // Sans réponse, rien n’est affirmé : le dossier garde sa ligne. Une panne se dit, la liste reste.
-        invoke<FolderTroubles | null>("roster.folders.check", { agent }).then(
-          (found) => turn === last && setTroubles(found ?? {}),
-          failed,
-        );
+        core
+          .rosterFoldersCheck<FolderTroubles | null>({ agent })
+          .then((found) => turn === last && setTroubles(found ?? {}), failed);
       }, failed);
     };
     now.read = read;
     read();
     const stops = [
-      onNativeEvent("roster:changed", (payload) => {
+      coreEvents.rosterChanged((payload) => {
         const change = payload as { agent?: string; folders?: boolean } | null;
         if (change?.folders && change.agent === agent) read();
       }),

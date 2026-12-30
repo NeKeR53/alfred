@@ -18,15 +18,15 @@ import type {
 import { type FullLayout, project } from "../../shell/navigationLayout";
 import { useShell } from "../../shell/store";
 import type { RubricView } from "../../shell/types";
-import type { ClientConfig, ClientInstanceConfig, ClientInstanceItem, ClientItem } from "../clients/api";
+import type { ClientConfig, ClientInstanceConfig, ClientInstanceItem, ClientItem } from "../clients/core";
 import { useDiscoverView, useInstalledView } from "../modules/page/ModulesRubric";
 import { useModulesPage } from "../modules/page/open";
 import { renderWithSocle } from "../modules/settingsHarness";
 import { useModules } from "../modules/store";
 import { useApm } from "../skills/apm";
 import { type SkillsList, useSkills } from "../skills/store";
-import type { VaultEntry } from "../vault/api";
-import type { ModuleSetup, SetupStep } from "./api";
+import type { VaultEntry } from "../vault/core";
+import type { ModuleSetup, SetupStep } from "./core";
 import { useInstall } from "./install";
 import { closeOnboarding, OnboardingHost, type OnboardingStart, openOnboarding } from "./Onboarding";
 
