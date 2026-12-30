@@ -28,12 +28,14 @@ pub mod diarize;
 pub mod echo;
 pub mod followup;
 pub mod identity;
+mod identity_store;
 pub mod live;
 pub mod naming;
 mod people;
 pub mod replay;
 pub mod providers;
 pub mod scrub;
+mod scrub_store;
 pub mod store;
 pub mod words;
 

@@ -71,7 +71,7 @@ pub fn migrate(db: &Connection) -> AppResult<()> {
     if !has_words {
         db.execute_batch("ALTER TABLE meeting_segments ADD COLUMN words TEXT")?;
     }
-    super::identity::migrate(db)
+    super::identity_store::migrate(db)
 }
 
 fn people_of(text: Option<String>) -> Vec<String> {
@@ -154,7 +154,7 @@ pub fn create(db: &Connection, meeting: &NewMeeting<'_>) -> AppResult<()> {
         "INSERT INTO meetings (id, title, created_at, source, status, language, model) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![meeting.id, meeting.title, crate::kernel::app_db::now(), meeting.source, meeting.status, meeting.language, meeting.model],
     )?;
-    super::identity::will_drop_prints(db, meeting.id)?;
+    super::identity_store::will_drop_prints(db, meeting.id)?;
     db.execute(
         "INSERT INTO meeting_search (meeting, kind, ref, text) VALUES (?1, 'title', NULL, ?2)",
         params![meeting.id, meeting.title],
@@ -496,6 +496,41 @@ pub fn summary_text(summary: &Value) -> String {
     parts.join("\n")
 }
 
+/// La suite rangée avec la réunion, telle quelle ; `None` : la réunion n’existe pas.
+pub(super) fn followup_text(db: &Connection, id: &str) -> AppResult<Option<Option<String>>> {
+    Ok(db.query_row("SELECT followup FROM meetings WHERE id = ?1", params![id], |row| row.get(0)).optional()?)
+}
+
+pub(super) fn set_followup(db: &Connection, id: &str, followup: &str) -> AppResult<()> {
+    db.execute("UPDATE meetings SET followup = ?2 WHERE id = ?1", params![id, followup])?;
+    Ok(())
+}
+
+/// Le titre vient de l’utilisateur : l’analyse ne le remplace pas.
+pub fn set_titled(db: &Connection, id: &str) -> AppResult<()> {
+    db.execute("UPDATE meetings SET titled = 1 WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+pub(super) fn titled(db: &Connection, id: &str) -> AppResult<bool> {
+    Ok(db.query_row("SELECT titled FROM meetings WHERE id = ?1", params![id], |row| row.get(0))?)
+}
+
+pub(super) fn ids_with_followup(db: &Connection, like: &str) -> AppResult<Vec<String>> {
+    let mut statement = db.prepare("SELECT id FROM meetings WHERE followup LIKE ?1 ORDER BY created_at")?;
+    let ids = statement.query_map(params![like], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+    Ok(ids)
+}
+
+/// `[numéro, début, locuteur]` de chaque passage, sans les textes.
+pub(super) fn passages(db: &Connection, id: &str) -> AppResult<Vec<Value>> {
+    let mut statement = db.prepare("SELECT idx, start_ms, speaker FROM meeting_segments WHERE meeting = ?1 ORDER BY idx")?;
+    let passages = statement
+        .query_map([id], |row| Ok(json!([row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, Option<i64>>(2)?])))?
+        .collect::<Result<Vec<Value>, _>>()?;
+    Ok(passages)
+}
+
 fn meeting_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     let summary: Option<String> = row.get(10)?;
     Ok(json!({
@@ -530,7 +565,7 @@ pub fn delete(db: &Connection, id: &str) -> AppResult<()> {
         for table in ["meeting_segments", "meeting_speakers", "meeting_search"] {
             tx.execute(&format!("DELETE FROM {table} WHERE meeting = ?1"), params![id])?;
         }
-        super::identity::delete(tx, id)?;
+        super::identity_store::delete(tx, id)?;
         tx.execute("DELETE FROM meetings WHERE id = ?1", params![id])?;
         Ok(())
     })

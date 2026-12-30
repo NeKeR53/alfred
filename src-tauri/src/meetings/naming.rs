@@ -226,10 +226,7 @@ pub fn speakers(state: &AppState, id: &str) -> AppResult<Value> {
     valid_id(id)?;
     let db = db(state)?;
     let meeting = store::get(&db, id)?;
-    let mut statement = db.prepare("SELECT idx, start_ms, speaker FROM meeting_segments WHERE meeting = ?1 ORDER BY idx")?;
-    let passages = statement
-        .query_map([id], |row| Ok(json!([row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, Option<i64>>(2)?])))?
-        .collect::<Result<Vec<Value>, _>>()?;
+    let passages = store::passages(&db, id)?;
     Ok(json!({
         "id": id, "status": meeting["status"], "notice": meeting["notice"], "speakers": store::speakers(&db, id)?, "passages": passages,
         "waiting": identity::marks(&db, id)?.iter().filter(|mark| mark.kind == identity::Kind::Voice && mark.remember).count(),

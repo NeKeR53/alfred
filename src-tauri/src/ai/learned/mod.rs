@@ -26,6 +26,7 @@ pub mod depart;
 pub mod gestes;
 pub mod journal;
 pub mod model;
+mod model_store;
 pub mod pastille;
 pub mod store;
 pub mod teach;

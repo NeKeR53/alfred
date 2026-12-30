@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -54,24 +54,15 @@ pub struct Followup {
     pub memory: Option<String>,
 }
 
+pub use super::store::set_titled;
+
 pub fn load(db: &Connection, id: &str) -> AppResult<Option<Followup>> {
-    let text: Option<Option<String>> = db.query_row("SELECT followup FROM meetings WHERE id = ?1", params![id], |row| row.get(0)).optional()?;
+    let text = store::followup_text(db, id)?;
     Ok(text.ok_or_else(store::not_found)?.and_then(|text| serde_json::from_str(&text).ok()))
 }
 
 fn save(db: &Connection, id: &str, followup: &Followup) -> AppResult<()> {
-    db.execute("UPDATE meetings SET followup = ?2 WHERE id = ?1", params![id, serde_json::to_string(followup)?])?;
-    Ok(())
-}
-
-/// Le titre vient de l’utilisateur : l’analyse ne le remplace pas.
-pub fn set_titled(db: &Connection, id: &str) -> AppResult<()> {
-    db.execute("UPDATE meetings SET titled = 1 WHERE id = ?1", params![id])?;
-    Ok(())
-}
-
-fn titled(db: &Connection, id: &str) -> AppResult<bool> {
-    Ok(db.query_row("SELECT titled FROM meetings WHERE id = ?1", params![id], |row| row.get(0))?)
+    store::set_followup(db, id, &serde_json::to_string(followup)?)
 }
 
 /// Ajoute à `meetings.get` l’état de la suite et ses propositions.
@@ -239,9 +230,7 @@ fn waiting(state: &AppState) -> Vec<String> {
 
 fn ids_where(state: &AppState, like: &str) -> Vec<String> {
     let found = db(state).and_then(|db| {
-        let mut statement = db.prepare("SELECT id FROM meetings WHERE followup LIKE ?1 ORDER BY created_at")?;
-        let ids = statement.query_map(params![like], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
-        Ok(ids)
+        store::ids_with_followup(&db, like)
     });
     found.unwrap_or_default()
 }
@@ -359,7 +348,7 @@ fn apply(state: &AppState, id: &str, found: Loaded, analysis: AppResult<Option<A
         if let Some(analysis) = &analysis {
             followup.proposals = proposals(analysis, &lines(&meeting));
             let title = short_title(&analysis.title);
-            if !title.is_empty() && !titled(&db, id)? {
+            if !title.is_empty() && !store::titled(&db, id)? {
                 store::rename(&db, id, &title)?;
             }
             if meeting["summary"].is_null() {

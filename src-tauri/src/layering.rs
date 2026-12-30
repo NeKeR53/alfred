@@ -95,8 +95,7 @@ const SQL: &[&str] = &[
     "agents/delegation.rs",
     "agents/task_course.rs",
     "agents/watches.rs",
-    "ai/learned/model.rs",
-    "ai/learned/store.rs",
+    "ai/learned/model_store.rs",
     "automations/catch_up.rs",
     "automations/clock.rs",
     "automations/commands.rs",
@@ -119,10 +118,8 @@ const SQL: &[&str] = &[
     "functions/webhooks_store.rs",
     "kernel/app_db.rs",
     "kernel/space/database.rs",
-    "meetings/followup.rs",
-    "meetings/identity.rs",
-    "meetings/naming.rs",
-    "meetings/scrub.rs",
+    "meetings/identity_store.rs",
+    "meetings/scrub_store.rs",
     "meetings/store.rs",
     "pill/contents.rs",
     "pill/kept.rs",
@@ -138,9 +135,7 @@ const SQL: &[&str] = &[
     "space/space_db.rs",
     "studio/mockup_gate_store.rs",
     "studio/trials_store.rs",
-    "voice/engine.rs",
     "voice/said.rs",
-    "voice/tts.rs",
 ];
 
 type Graph = BTreeMap<String, BTreeSet<String>>;
