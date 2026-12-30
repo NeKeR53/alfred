@@ -72,5 +72,6 @@ impl UpdatePolicies for Policies {
 pub fn register(ports: &Ports) {
     ports.provide::<dyn SharedModules>(Arc::new(Shared));
     ports.provide::<dyn ModuleOrigins>(Arc::new(Lockfile));
+    crate::space::api::plugs::ORIGINS.plug(Arc::new(Lockfile));
     ports.provide::<dyn UpdatePolicies>(Arc::new(Policies));
 }

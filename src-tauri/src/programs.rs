@@ -203,7 +203,7 @@ pub fn resolve(name: &str) -> AppResult<PathBuf> {
     } else {
         vec![name.to_string()]
     };
-    crate::agents::search_path()
+    search_path()
         .split(separator)
         .filter(|dir| !dir.is_empty())
         .flat_map(|dir| candidates.iter().map(move |file| PathBuf::from(dir).join(file)))
@@ -216,7 +216,7 @@ pub fn uv() -> Option<PathBuf> {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
     let extra: Vec<PathBuf> =
         home.map(|home| vec![home.join(".local").join("bin"), home.join(".cargo").join("bin")]).unwrap_or_default();
-    find_program("uv", crate::agents::search_path(), cfg!(windows), &extra)
+    find_program("uv", search_path(), cfg!(windows), &extra)
 }
 
 /// Comme `resolve_program`, avec le PATH de l’appelant et des dossiers en plus.

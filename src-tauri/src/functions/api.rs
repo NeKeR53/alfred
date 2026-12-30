@@ -16,7 +16,8 @@ use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
 use crate::error::{AppError, AppResult};
-use crate::space::types::Space;
+use crate::space::api::CliDecl;
+use crate::space::types::{ClientNeed, Space};
 use crate::state::AppState;
 
 // --- Fonctions, passages et appels entrants ----------------------------------------------------------------------
@@ -106,6 +107,8 @@ pub trait Programs: Send + Sync {
     fn module_harness(&self, state: &AppState, module: &str) -> Option<ModuleHarness>;
     /// Ce que `check` dit de `agent` dans `module.json`.
     fn agent_problems(&self, agent: &ModuleAgent) -> Vec<String>;
+    /// Ce que `check` dit d’un programme de `cli` déclaré par `owner`.
+    fn cli_problems(&self, owner: &str, name: &str, decl: &CliDecl, needs: &[ClientNeed]) -> Vec<String>;
 }
 
 // --- États, partage et canaux ------------------------------------------------------------------------------------

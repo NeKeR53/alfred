@@ -5,6 +5,7 @@
 #![allow(dead_code)]
 
 pub mod audio;
+pub mod marks;
 pub mod spoken;
 pub mod vad;
 
@@ -400,3 +401,25 @@ pub(crate) fn closed(thread: std::thread::JoinHandle<()>) -> bool {
     true
 }
 
+/// Ce qui fait aussi du son hors de la voix (la réécoute d’une réunion) se coupe avec elle. Sans état : « Arrêter »
+/// n’en reçoit pas.
+static ALSO_STOPS: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+pub fn stops_with(stop: fn()) {
+    let _ = ALSO_STOPS.set(stop);
+}
+
+pub(crate) fn stop_the_rest() {
+    if let Some(stop) = ALSO_STOPS.get() {
+        stop();
+    }
+}
+
+/// Ce que l’utilisateur peut faire quand le micro ne s’ouvre pas.
+pub fn mic_help() -> &'static str {
+    if cfg!(windows) {
+        crate::i18n::fr("Vérifiez qu’un micro est branché et choisi par défaut (Paramètres Windows → Système → Son), et que les applications de bureau y ont accès (Paramètres Windows → Confidentialité et sécurité → Microphone).")
+    } else {
+        crate::i18n::fr("Vérifiez qu’un micro est branché et choisi comme entrée (Réglages du système → Son), et qu’Alfred y a accès (Réglages du système → Confidentialité et sécurité → Micro).")
+    }
+}

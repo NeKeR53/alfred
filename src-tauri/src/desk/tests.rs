@@ -128,7 +128,7 @@ async fn silence_quiets_the_unasked_and_ends_alone() {
     let fake = Arc::new(Fake::default());
     let done = on(&state, &fake, Desk::Silence(3600)).await.unwrap();
     assert_eq!(done.undo, Some(Desk::SilenceEnd));
-    let (unasked, asked) = (crate::voice::reply::silenced(false).await, crate::voice::reply::silenced(true).await);
+    let (unasked, asked) = (crate::voice::reply::silenced(&state, false).await, crate::voice::reply::silenced(&state, true).await);
     assert!(unasked && !asked && silence::active());
     let until = next_due(&state).unwrap();
     // Un redémarrage le retrouve.

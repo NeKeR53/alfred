@@ -12,29 +12,5 @@
     "learned",
     "model_files"
   ],
-  "remaining": [
-    "ai_local → meetings",
-    "ai_local → module_semantic",
-    "ai_local → ocr",
-    "ai_local → vault",
-    "ai_local → vision",
-    "ai_local → voice",
-    "ai_providers → meetings",
-    "ai_providers → memory",
-    "ai_providers → module_semantic",
-    "ai_providers → ocr",
-    "ai_providers → skill_modules",
-    "ai_providers → space",
-    "ai_providers → vault",
-    "ai_providers → vision",
-    "ai_providers → voice",
-    "ai_secret → agent_roster",
-    "ai_secret → agents",
-    "ai_secret → module_agent",
-    "ai_secret → space",
-    "decisions → permissions",
-    "learned → agent_roster",
-    "learned → pill",
-    "model_files → vault"
-  ]
+  "remaining": []
 }

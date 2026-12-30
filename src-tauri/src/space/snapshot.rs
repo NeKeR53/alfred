@@ -1,5 +1,7 @@
 //! Calculer la vue de l’espace : modules, menu, pages, fonctions et problèmes.
 
+use crate::agents::api::PageCheck;
+use crate::space::api::plugs::{CODE, ENGINES, PROGRAMS, RUNS, SERVICES};
 use super::*;
 use crate::studio::api::Diagnostic;
 use crate::space::api::code_fingerprint;
@@ -208,7 +210,7 @@ impl Space {
                     ),
                 });
             }
-            let client = crate::clients::client_for(self, &section.module, &need);
+            let client = SERVICES.get().find(self, &section.module, &need);
             for page in section.pages.iter().filter(|page| page.per_instance.is_some()) {
                 account_pages.push(AccountPage {
                     reference: page.reference.clone(),
@@ -220,10 +222,10 @@ impl Space {
                 });
             }
             match client {
-                Ok(client) if !client.instances.is_empty() && section.instances_as == InstancesAs::Tabs => {
+                Ok(client) if !client.accounts.is_empty() && section.instances_as == InstancesAs::Tabs => {
                     // Une seule section : chaque page ajoutée à un compte y devient un onglet, nommé d’après le compte.
                     let added: Vec<Vec<&ResolvedPage>> = client
-                        .instances
+                        .accounts
                         .iter()
                         .map(|instance| {
                             let key = account_key(&client.id, &instance.id);
@@ -248,7 +250,7 @@ impl Space {
                             pages.push(page.clone());
                             continue;
                         }
-                        for (instance, chosen) in client.instances.iter().zip(&added) {
+                        for (instance, chosen) in client.accounts.iter().zip(&added) {
                             if !chosen.iter().any(|candidate| candidate.reference == page.reference) {
                                 continue;
                             }
@@ -256,9 +258,9 @@ impl Space {
                             let renamed = overrides.get(&format!("page:{}", copy.reference)).is_some_and(|o| o.label.is_some());
                             if !renamed {
                                 copy.title = if chosen.len() > 1 {
-                                    format!("{} — {}", copy.title, instance.display_label())
+                                    format!("{} — {}", copy.title, instance.label)
                                 } else {
-                                    instance.display_label().to_string()
+                                    instance.label.clone()
                                 };
                             }
                             pages.push(copy);
@@ -269,14 +271,14 @@ impl Space {
                         expanded.push(ResolvedSection { pages, per_instance: Some(need.clone()), ..section });
                     }
                 }
-                Ok(client) if !client.instances.is_empty() => {
+                Ok(client) if !client.accounts.is_empty() => {
                     let (own, shared): (Vec<ResolvedPage>, Vec<ResolvedPage>) =
                         section.pages.iter().cloned().partition(|page| page.per_instance.is_some());
                     // Les pages communes restent dans la section d’origine, qui ne suit plus d’instance.
                     if !shared.is_empty() {
                         expanded.push(ResolvedSection { pages: shared, per_instance: None, ..section.clone() });
                     }
-                    for instance in &client.instances {
+                    for instance in &client.accounts {
                         let key = account_key(&client.id, &instance.id);
                         // Espace d’avant le choix par compte : chaque compte montre toutes ses pages.
                         let added = |page: &ResolvedPage| match &manifest.account_pages {
@@ -301,7 +303,7 @@ impl Space {
                         let mut copy = section.clone();
                         copy.label = own
                             .and_then(|o| o.label.clone())
-                            .unwrap_or_else(|| format!("{} — {}", section.label, instance.display_label()));
+                            .unwrap_or_else(|| format!("{} — {}", section.label, instance.label));
                         if let Some(icon) = own.and_then(|o| o.icon.clone()) {
                             // L’utilisateur a choisi une icône Lucide pour cette copie : elle prend le pas sur l’image.
                             copy.icon_url = None;
@@ -330,8 +332,8 @@ impl Space {
         // Chaque compte d’un client qui a des pages par compte figure, même sans page ajoutée.
         for page in &account_pages {
             if let Some(client) = page.client.as_deref() {
-                if let Ok(Some(def)) = crate::clients::load(self, client) {
-                    for instance in &def.instances {
+                if let Ok(Some(def)) = SERVICES.get().get(self, client) {
+                    for instance in &def.accounts {
                         accounts.entry(account_key(client, &instance.id)).or_default();
                     }
                 }
@@ -370,22 +372,22 @@ impl Space {
 
         problems.extend(dependency_problems(&modules));
         for module in &modules {
-            for message in crate::ai_providers::manifest_problems(module) {
+            for message in ENGINES.get().manifest_problems(module) {
                 problems.push(Problem { module: module.id.clone(), message });
             }
-            for message in crate::python::env::problems(module) {
+            for message in PROGRAMS.get().python_problems(&module.python.requirements, module.python.version.as_deref(), &module.python.unknown.keys().cloned().collect::<Vec<_>>()) {
                 problems.push(Problem { module: module.id.clone(), message });
             }
-            for message in crate::skill_modules::problems(module) {
+            for message in module.skill_link.iter().flat_map(|link| link.problems.clone()) {
                 problems.push(Problem { module: module.id.clone(), message });
             }
             let from_skill = |tool: &String| module.skill_link.as_ref().is_some_and(|link| link.cli.contains(tool));
             for (tool, decl) in module.cli.iter().filter(|(tool, _)| !from_skill(tool)) {
-                for message in crate::module_cli::declaration_problems("module.json", tool, decl, &module.clients) {
+                for message in PROGRAMS.get().cli_problems("module.json", tool, decl, &module.clients) {
                     problems.push(Problem { module: module.id.clone(), message });
                 }
             }
-            for message in crate::module_agent::problems(module) {
+            for message in PROGRAMS.get().agent_problems(&module.agent) {
                 problems.push(Problem { module: module.id.clone(), message });
             }
         }
@@ -402,7 +404,7 @@ impl Space {
         let module_hidden = |module: &str| hidden_modules.contains(module);
         let page_override = |reference: &str| manifest.layout.overrides.get(&format!("page:{reference}"));
         let mut pages: Vec<(ResolvedPage, Placement)> = Vec::new();
-        let libraries = |module: &str| crate::libraries::entries(&self.module_dir(module));
+        let libraries = |module: &str| CODE.get().libraries(&self.module_dir(module));
         for module in &modules {
             for page in &module.pages {
                 let reference = format!("{}/{}", module.id, page.id);
@@ -414,10 +416,19 @@ impl Space {
                         let exists = |owner: &str, name: &str| {
                             modules.iter().any(|other| other.id == owner && other.functions.iter().any(|function| function.id == name))
                         };
-                        let found = crate::agent_pages::problems(module, page, &exists);
+                        let found = page.agent.as_ref().map_or_else(Vec::new, |agent| {
+                            let check = PageCheck {
+                                module: &module.id,
+                                functions: module.functions.iter().map(|function| function.id.as_str()).collect(),
+                                in_tab: matches!(page.placement, Placement::Tab { .. }),
+                                per_instance: page.per_instance.as_ref().is_some_and(|need| !need.trim().is_empty()),
+                                agent,
+                            };
+                            RUNS.get().page_problems(&check, &exists)
+                        });
                         (false, found.into_iter().map(|message| Diagnostic { message, line: None, column: None }).collect())
                     }
-                    Ok(source) => (false, transpile::errors_in(&source, "page.tsx", 1, &libraries(&module.id))),
+                    Ok(source) => (false, CODE.get().errors(&source, "page.tsx", 1, &libraries(&module.id))),
                     Err(_) => (true, Vec::new()),
                 };
                 let placement = overridden
@@ -549,7 +560,7 @@ impl Space {
             for need in &template.needs {
                 let key = if need.contains('/') { need.clone() } else { format!("{}/{need}", template.module) };
                 compatible_clients.entry(key).or_insert_with(|| {
-                    crate::menu::compatible_clients(self, &template.module, need).into_iter().map(|client| client.id).collect()
+                    SERVICES.get().compatible(self, &template.module, need).into_iter().map(|client| client.id).collect()
                 });
             }
         }
@@ -599,10 +610,10 @@ impl Space {
                 let file = self.function_path(&module.id, function);
                 let (missing, mut errors) = match fs::read_to_string(&file) {
                     Ok(_) if function.runtime.is_script() => (false, Vec::new()),
-                    Ok(source) => (false, transpile::errors_in(&source, "function.ts", 1, &libraries(&module.id))),
+                    Ok(source) => (false, CODE.get().errors(&source, "function.ts", 1, &libraries(&module.id))),
                     Err(_) => (true, Vec::new()),
                 };
-                if let Some(message) = crate::scripts::availability(function.runtime) {
+                if let Some(message) = PROGRAMS.get().missing(function.runtime) {
                     errors.push(Diagnostic { message, line: None, column: None });
                 }
                 functions.push(ResolvedFunction {

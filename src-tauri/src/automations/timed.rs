@@ -17,9 +17,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{existing, load_all, lock_db, Automation, Origin, Slot, Trigger};
+use super::{existing, load_all, lock_db, log_line, Automation, Origin, Slot, Trigger};
 use crate::error::{AppError, AppResult};
-use crate::space::Space;
+use crate::space::types::Space;
 use crate::state::AppState;
 
 /// Une source est relue à cet intervalle.
@@ -92,7 +92,7 @@ pub struct Calendar {
 
 impl Calendar {
     pub fn check(&self) -> AppResult<()> {
-        if crate::agent_scripts::parse(&self.source).is_none() {
+        if crate::agents::api::parse(&self.source).is_none() {
             return Err(AppError::new(
                 "Source d’agenda : un script gardé d’un agent (« <agent>/scripts/agenda.ts » ou « scripts/agenda.ts »), qui rend { events: [...] }.",
             ));
@@ -378,7 +378,7 @@ fn once(state: &Arc<AppState>, key: &str, all: &[Automation], now: DateTime<Utc>
         let slot = if late {
             None
         } else {
-            match Slot::take(key, &automation.id) {
+            match Slot::take(&state, key, &automation.id) {
                 Some(slot) => Some(slot),
                 None => continue,
             }
@@ -430,7 +430,7 @@ fn shown(at: DateTime<Utc>) -> String {
 }
 
 fn journal(state: &AppState, id: &str, summary: &str) {
-    crate::functions::journal(state, "automation", id, true, None, summary, None);
+    log_line(state, "automation", id, true, None, summary, None);
 }
 
 /// La fenêtre lue : de J−1 à J+8, élargie par les délais les plus longs, et jusqu’au rendez-vous précis qu’on suit
@@ -517,9 +517,10 @@ fn read(state: &Arc<AppState>, space: &Space, source: &str, window: (DateTime<Ut
         let scope = super::space_scope(&space, &format!("agenda-{}", super::slug(&source)));
         let before = crate::blocking::run(|| lock_db(&state).and_then(|db| source_row(&db, &key, &source))).ok().and_then(|row| row.seen);
         let wide = now + Duration::days(WIDE_DAYS);
+        let runs = state.port::<dyn crate::agents::api::Runs>();
         let (events, modules) = loop {
             let input = json!({ "from": iso(from), "to": iso(to) });
-            let run = crate::listening_pass::within(Some(pass.clone()), crate::agent_scripts::run(&state, &space, &source, scope.clone(), input));
+            let run = crate::listening_pass::within(Some(pass.clone()), runs.run_script(&state, &space, &source, scope.clone(), input));
             let (outcome, modules) = Box::pin(run).await;
             let events = outcome.map_err(|error| error.message).and_then(|output| read_events(&output));
             // Disparu : une seconde lecture, large, dit s’il est annulé ou déplacé loin. En échec, elle ne dit rien.
@@ -529,7 +530,8 @@ fn read(state: &Arc<AppState>, space: &Space, source: &str, window: (DateTime<Ut
             }
             break (events, modules);
         };
-        let secret = crate::blocking::run(|| modules.into_iter().find(|module| crate::ai_secret::module_secret(&state, module)));
+        let secrecy = state.port::<dyn crate::ai::api::Secrecy>();
+        let secret = crate::blocking::run(|| modules.into_iter().find(|module| secrecy.module_secret(&state, module)));
         let failed = events.is_err();
         let changed = crate::blocking::run(|| {
             let db = lock_db(&state)?;
@@ -608,7 +610,7 @@ fn tell_failure(state: &AppState, key: &str, source: &str, users: &[Automation],
     let error = row.error.clone().unwrap_or_default();
     for automation in users {
         let summary = crate::i18n::fr(format!("Agenda illisible depuis {} : {error}", shown(since)));
-        crate::functions::journal(state, "automation", &automation.id, false, None, &summary, None);
+        log_line(state, "automation", &automation.id, false, None, &summary, None);
     }
     state.emit("automations:changed", Value::Null);
 }
@@ -775,7 +777,7 @@ fn drain(state: &Arc<AppState>, key: &str, id: &str) {
             }
             continue;
         }
-        let Some(slot) = Slot::take(key, id) else { return };
+        let Some(slot) = Slot::take(&state, key, id) else { return };
         // « Parti » s’écrit avant de lancer.
         let claimed = lock_db(state).and_then(|db| {
             Ok(db.execute(

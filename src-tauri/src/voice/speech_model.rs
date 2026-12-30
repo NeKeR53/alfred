@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
-use crate::model_files::ModelSpec;
+use crate::ai::api::{hub_cache, LocalModels, ModelSpec};
 use crate::state::AppState;
 
 /// Événement poussé à l’interface quand le téléchargement avance ou finit.
@@ -23,7 +23,7 @@ pub const BYTES: u64 = 992_615_488 + 291_150_624;
 
 /// Le modèle et son codec, s’ils sont téléchargés.
 pub fn paths() -> Option<(PathBuf, PathBuf)> {
-    let installed = SPEC.installed_in_any_snapshot(&crate::model_files::hub_cache())?;
+    let installed = SPEC.installed_in_any_snapshot(&hub_cache())?;
     Some((installed.dir.join(SPEC.files[0]), installed.dir.join(SPEC.files[1])))
 }
 
@@ -64,7 +64,7 @@ where
     crate::blocking::spawn(async move {
         let notifier = app.clone();
         let notified = AtomicU64::new(0);
-        let result = crate::model_files::fetch(&SPEC, &app, BYTES, AppError::new, move |received, total| {
+        let result = app.port::<dyn LocalModels>().fetch(&SPEC, &app, BYTES, &AppError::new, Box::new(move |received, total| {
             if let Ok(mut download) = state().lock() {
                 download.current = Some((received, total));
             }
@@ -72,7 +72,7 @@ where
                 notified.store(received, Ordering::Relaxed);
                 notifier.emit(EVENT, Value::Null);
             }
-        })
+        }))
         .await;
         if let Ok(mut download) = state().lock() {
             *download = Download { current: None, error: result.as_ref().err().map(|error| error.message.clone()) };

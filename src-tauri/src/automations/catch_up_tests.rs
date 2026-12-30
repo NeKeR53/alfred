@@ -243,7 +243,7 @@ async fn a_busy_automation_keeps_its_hour_without_a_refusal() {
     let mut desk = Desk::new("2101-03-01T07:00:10Z");
     let id = desk.cron("Longue", "30 7 * * *");
     desk.sleep_to("2101-03-01T08:00:00Z");
-    let slot = Slot::take(&desk.key(), &id).unwrap();
+    let slot = Slot::take(&state, &desk.key(), &id).unwrap();
     for _ in 0..20 {
         desk.now += Span::seconds(15);
         desk.awake += Duration::from_secs(15);

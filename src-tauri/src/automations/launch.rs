@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::{check_agent, Action, AgentPage, Automation, PageDocument, Trigger, MAX_AGENT_MINUTES};
 use crate::error::{AppError, AppResult};
-use crate::space::valid_id;
+use crate::space::types::valid_id;
 
 /// Taille maximale de `context`, en caractères de son JSON compact.
 pub const MAX_CONTEXT: usize = 100_000;
@@ -90,7 +90,7 @@ pub fn read(output: &Value) -> AppResult<Option<Launch>> {
         return Err(AppError::new(format!("`launch` sans `why` : dites le cas trouvé. Forme attendue : {FORM}.")));
     }
     let fields = object(launch, &FIELDS, "launch")?;
-    let agent = text(fields, "agent")?.filter(|agent| agent != crate::agent_roster::ALFRED);
+    let agent = text(fields, "agent")?.filter(|agent| agent != crate::agents::api::ALFRED);
     let instruction = text(fields, "instruction")?.unwrap_or_default();
     let max_minutes = match fields.get("maxMinutes") {
         None | Some(Value::Null) => DEFAULT_MINUTES,

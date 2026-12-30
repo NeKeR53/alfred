@@ -67,6 +67,7 @@ const POLITE: &[&str] = &[
     "por favor", "gracias", "per favore", "grazie",
 ];
 
+#[cfg(test)]
 pub use super::api::vocabulary;
 pub(crate) use super::api::{close, plain};
 /// Toute la phrase est faite de `meant` et de `around`, avec au moins une expression de `meant`.

@@ -29,8 +29,8 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::permissions::Subject;
-use crate::space::{valid_id, Space};
+use crate::accounts::api::Subject;
+use crate::space::types::{valid_id, Space};
 use crate::state::AppState;
 
 mod supervision;
@@ -85,6 +85,11 @@ use self::commands::*;
 pub use self::commands::{agent_list, agent_list_of, agent_remove, handle, save_from};
 #[cfg(test)]
 pub use self::commands::agent_save;
+
+/// Une ligne au journal d’exécution de l’espace.
+fn log_line(state: &AppState, kind: &str, subject: &str, ok: bool, duration_ms: Option<u64>, summary: &str, detail: Option<&Value>) {
+    state.port::<dyn crate::functions::api::Functions>().record(state, crate::functions::api::Line { kind, subject, ok, duration_ms, summary, detail });
+}
 
 /// Réveil de la boucle du planning : un passage part au plus 15 secondes après sa minute.
 const WAKE_EVERY: Duration = Duration::from_secs(15);

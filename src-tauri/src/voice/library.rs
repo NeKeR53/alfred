@@ -16,6 +16,10 @@ use serde_json::{json, Value};
 use super::resample::read_wav;
 use super::tts::{VoiceRef, Voicing};
 use super::{config, LibraryVoice, VoiceConfig};
+use super::api::audio::to_i16;
+use crate::ai::api::{Capability, LocalModels};
+use crate::meetings::api::Recording;
+use crate::pill::api::Presence;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::state::AppState;
 
@@ -196,7 +200,7 @@ fn write_wav(path: &Path, samples: &[f32]) -> AppResult<()> {
     let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
     let mut writer = hound::WavWriter::create(path, spec).map_err(failed)?;
     for sample in samples {
-        writer.write_sample(crate::meetings::audio_file::to_i16(*sample)).map_err(failed)?;
+        writer.write_sample(to_i16(*sample)).map_err(failed)?;
     }
     writer.finalize().map_err(failed)
 }
@@ -482,7 +486,7 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send 
 }
 
 /// Un fichier audio de l’ordinateur, mono à 24 kHz.
-fn decoded(input: &Path, scratch_dir: &Path) -> AppResult<Vec<f32>> {
+fn decoded(input: &Path, scratch_dir: &Path, meetings: &dyn Recording) -> AppResult<Vec<f32>> {
     let unreadable = |error: String| AppError::new(format!("Fichier audio illisible : {error}."));
     if !input.is_file() {
         return Err(AppError::new(format!("Fichier introuvable : {}.", input.display())));
@@ -499,7 +503,7 @@ fn decoded(input: &Path, scratch_dir: &Path) -> AppResult<Vec<f32>> {
     let scratch = scratch_dir.join(format!("{DRAFT}decode-{}.wav", uuid::Uuid::new_v4().simple()));
     let mut heard = Vec::new();
     let mut full = false;
-    let done = crate::meetings::audio_file::import_at(input, &scratch, RATE, |samples| {
+    let done = meetings.read_sound(input, &scratch, RATE, &mut |samples| {
         heard.extend_from_slice(samples);
         full = heard.len() >= IMPORT_AT_MOST;
         !full
@@ -513,8 +517,8 @@ fn decoded(input: &Path, scratch_dir: &Path) -> AppResult<Vec<f32>> {
     Ok(heard)
 }
 
-fn import(state_dir: &Path, input: &Path) -> AppResult<Value> {
-    let samples = decoded(input, state_dir)?;
+fn import(state_dir: &Path, input: &Path, meetings: &dyn Recording) -> AppResult<Value> {
+    let samples = decoded(input, state_dir, meetings)?;
     keep_draft(state_dir, &samples[best_passage(&samples)])
 }
 
@@ -530,7 +534,8 @@ fn finished() -> std::sync::MutexGuard<'static, Option<Value>> {
 }
 
 async fn record_start(state: &Arc<AppState>) -> AppResult<Value> {
-    if crate::pill::meeting::active() || crate::pill::live::active() || crate::meetings::alfred::recording() {
+    let presence = state.port::<dyn Presence>();
+    if presence.in_meeting_reply() || presence.in_live_conversation() || state.port::<dyn Recording>().recording() {
         return Err(AppError::new("Une réunion ou une conversation écoute déjà : enregistrez votre voix après."));
     }
     finished().take();
@@ -685,7 +690,7 @@ async fn set_main(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
         Ok(())
     })?;
     let wish = (backend == config::TTS_QWEN).then_some(config::TTS_QWEN);
-    crate::ai_local::write_wanted(state, crate::ai_providers::Capability::Speech, wish)?;
+    state.port::<dyn LocalModels>().want(state, Capability::Speech, wish)?;
     if super::backend_in_use(state, &super::load_config(state)?) != before {
         super::reload(state).await;
     }
@@ -750,7 +755,8 @@ pub(super) async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -
         "record.cancel" => record_cancel(state).await,
         "import" => {
             let (dir, path) = (dir(state), PathBuf::from(arg::<String>(args, "path")?));
-            blocking(move || import(&dir, &path)).await
+            let meetings = state.port::<dyn Recording>();
+            blocking(move || import(&dir, &path, meetings.as_ref())).await
         }
         "add" => {
             let (state, draft, name, text) = (state.clone(), draft()?, arg::<String>(args, "name")?, arg::<String>(args, "text")?);

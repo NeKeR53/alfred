@@ -121,7 +121,7 @@ pub fn state_changed(state: &Arc<AppState>, payload: &Value) {
     let Some(all) = listed(state, &space_id) else { return };
     for automation in all {
         let Trigger::State { state: watched, params, instance: wanted } = &automation.trigger else { continue };
-        let same_params = crate::states::params_key(&declared, params) == key;
+        let same_params = crate::functions::api::params_key(&declared.param_names(), params) == key;
         let same_account = wanted.as_deref().is_none_or(|wanted| wanted == instance);
         if watched != name || !same_params || !same_account || !automation.is_active() || is_running(&space_id, &automation.id) {
             continue;
