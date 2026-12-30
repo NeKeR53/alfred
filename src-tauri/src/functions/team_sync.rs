@@ -19,13 +19,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use base64::Engine;
-use rusqlite::types::Value as SqlValue;
-use rusqlite::{params, Connection};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::functions::team_sync_store as store;
 use crate::kernel::error::{arg, AppError, AppResult};
 use crate::kernel::atomic::remove_tree;
 use crate::platform::git_network::{clone_into, commit_clone, explain_remote, fetch_and_align, remote_advanced, remote_branch, remote_git};
@@ -100,25 +99,6 @@ fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
-fn to_sql(value: &Value) -> SqlValue {
-    match value {
-        Value::Null => SqlValue::Null,
-        Value::Bool(flag) => SqlValue::Integer(i64::from(*flag)),
-        Value::Number(number) => number
-            .as_i64()
-            .map(SqlValue::Integer)
-            .unwrap_or_else(|| SqlValue::Real(number.as_f64().unwrap_or_default())),
-        Value::String(text) => SqlValue::Text(text.clone()),
-        Value::Object(object) => match object.get("$blob").and_then(Value::as_str) {
-            Some(encoded) => {
-                SqlValue::Blob(base64::engine::general_purpose::STANDARD.decode(encoded).unwrap_or_default())
-            }
-            None => SqlValue::Text(value.to_string()),
-        },
-        Value::Array(_) => SqlValue::Text(value.to_string()),
-    }
-}
-
 fn digest(row: &Map<String, Value>) -> String {
     // `serde_json::Map` est trié par clé : la même ligne donne toujours la même empreinte.
     crate::kernel::hex::encode(&Sha256::digest(Value::Object(row.clone()).to_string().as_bytes()))
@@ -134,9 +114,7 @@ fn file_name(key: &str) -> String {
 
 /// Colonne de clé primaire d’une table partagée ; une table sans clé sur une seule colonne ne se partage pas.
 fn key_column(db: &Connection, table: &str) -> AppResult<String> {
-    let mut statement = db.prepare("SELECT name, pk FROM pragma_table_info(?1)")?;
-    let columns: Vec<(String, i64)> =
-        statement.query_map([table], |row| Ok((row.get(0)?, row.get(1)?)))?.filter_map(Result::ok).collect();
+    let columns = store::columns(db, table)?;
     if columns.is_empty() {
         return Err(AppError::new(format!("La table partagée « {table} » n’existe pas.")));
     }
@@ -166,9 +144,7 @@ pub fn problems(space: &Space, manifest: &ModuleManifest) -> Vec<String> {
         match key_column(&db, table) {
             Err(error) => found.push(error.message),
             Ok(key) => {
-                let declared: String = db
-                    .query_row("SELECT type FROM pragma_table_info(?1) WHERE name = ?2", params![table, key], |row| row.get(0))
-                    .unwrap_or_default();
+                let declared = store::column_type(&db, table, &key);
                 if declared.to_ascii_uppercase().contains("INT") {
                     found.push(format!(
                         "La table partagée « {table} » a une clé entière (« {key} ») : deux membres de l’équipe créeraient la même. Utiliser une clé texte générée (`crypto.randomUUID()`)."
@@ -178,36 +154,6 @@ pub fn problems(space: &Space, manifest: &ModuleManifest) -> Vec<String> {
         }
     }
     found
-}
-
-fn ensure_state_table(db: &Connection) -> AppResult<()> {
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS _alfred_sync_rows (
-           module TEXT NOT NULL, tbl TEXT NOT NULL, row_key TEXT NOT NULL, hash TEXT NOT NULL,
-           PRIMARY KEY (module, tbl, row_key));",
-    )?;
-    Ok(())
-}
-
-fn local_rows(db: &Connection, table: &str, key: &str) -> AppResult<BTreeMap<String, Map<String, Value>>> {
-    let mut statement = db.prepare(&format!("SELECT * FROM {}", crate::kernel::sql::quoted(table)))?;
-    let names: Vec<String> = statement.column_names().iter().map(|name| name.to_string()).collect();
-    let mut rows = statement.query([])?;
-    let mut found = BTreeMap::new();
-    while let Some(row) = rows.next()? {
-        let mut object = Map::new();
-        for (index, name) in names.iter().enumerate() {
-            object.insert(name.clone(), crate::kernel::sql::to_json(row.get_ref(index)?));
-        }
-        let Some(id) = object.get(key).map(|value| match value {
-            Value::String(text) => text.clone(),
-            other => other.to_string(),
-        }) else {
-            continue;
-        };
-        found.insert(id, object);
-    }
-    Ok(found)
 }
 
 /// Lignes du dépôt. Un dossier absent est une table vide ; un dossier ou un fichier illisible est une erreur : pris
@@ -235,34 +181,6 @@ fn remote_rows(dir: &Path) -> AppResult<BTreeMap<String, (PathBuf, SharedRow)>> 
     Ok(found)
 }
 
-fn base_rows(db: &Connection, module: &str, table: &str) -> AppResult<BTreeMap<String, String>> {
-    let mut statement = db.prepare("SELECT row_key, hash FROM _alfred_sync_rows WHERE module = ?1 AND tbl = ?2")?;
-    let rows = statement.query_map(params![module, table], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
-    Ok(rows.collect::<Result<_, _>>()?)
-}
-
-/// Écrit une ligne venue de l’équipe dans la base (ses seules colonnes connues ici), ou la supprime.
-fn apply(db: &Connection, table: &str, key: &str, id: &str, row: Option<&Map<String, Value>>) -> AppResult<()> {
-    match row {
-        None => {
-            db.execute(&format!("DELETE FROM {} WHERE {} = ?1", crate::kernel::sql::quoted(table), crate::kernel::sql::quoted(key)), [id])?;
-        }
-        Some(row) => {
-            let mut statement = db.prepare("SELECT name FROM pragma_table_info(?1)")?;
-            let known: BTreeSet<String> = statement.query_map([table], |row| row.get(0))?.filter_map(Result::ok).collect();
-            let columns: Vec<&String> = row.keys().filter(|name| known.contains(*name)).collect();
-            let values: Vec<SqlValue> = columns.iter().map(|name| to_sql(&row[*name])).collect();
-            let names = columns.iter().map(|name| crate::kernel::sql::quoted(name)).collect::<Vec<_>>().join(", ");
-            let marks = (1..=columns.len()).map(|index| format!("?{index}")).collect::<Vec<_>>().join(", ");
-            db.execute(
-                &format!("INSERT OR REPLACE INTO {} ({names}) VALUES ({marks})", crate::kernel::sql::quoted(table)),
-                rusqlite::params_from_iter(values.iter()),
-            )?;
-        }
-    }
-    Ok(())
-}
-
 /// Bilan d’une synchronisation.
 #[derive(Debug, Default, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -278,36 +196,6 @@ pub struct Outcome {
     pending: Vec<(String, String, Option<String>)>,
 }
 
-/// Note l’état partagé d’une ligne : son empreinte, ou son absence.
-fn settle(db: &Connection, module: &str, table: &str, id: &str, hash: Option<&str>) -> AppResult<()> {
-    match hash {
-        Some(hash) => db.execute(
-            "INSERT OR REPLACE INTO _alfred_sync_rows (module, tbl, row_key, hash) VALUES (?1, ?2, ?3, ?4)",
-            params![module, table, id, hash],
-        )?,
-        None => db.execute(
-            "DELETE FROM _alfred_sync_rows WHERE module = ?1 AND tbl = ?2 AND row_key = ?3",
-            params![module, table, id],
-        )?,
-    };
-    Ok(())
-}
-
-/// L’envoi est arrivé : ses lignes sont partagées. Noté avant, un envoi en échec ferait prendre ces lignes pour
-/// supprimées par l’équipe au passage suivant, et les effacerait de la base locale.
-fn settle_sent(space: &Space, module: &str, pending: &[(String, String, Option<String>)]) -> AppResult<()> {
-    if pending.is_empty() {
-        return Ok(());
-    }
-    let mut db = space.open_database()?;
-    let transaction = db.transaction()?;
-    for (table, id, hash) in pending {
-        settle(&transaction, module, table, id, hash.as_deref())?;
-    }
-    transaction.commit()?;
-    Ok(())
-}
-
 /// Un passage : fusion dans les deux sens entre la base et le clone (déjà aligné sur le dépôt), écriture des
 /// lignes locales dans le clone et mise à jour de l’état de référence. N’envoie rien.
 fn merge(space: &Space, manifest: &ModuleManifest, clone: &Path) -> AppResult<Outcome> {
@@ -315,16 +203,16 @@ fn merge(space: &Space, manifest: &ModuleManifest, clone: &Path) -> AppResult<Ou
     static MERGE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _turn = MERGE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut db = space.open_database()?;
-    ensure_state_table(&db)?;
+    store::ensure_state_table(&db)?;
     crate::kernel::space::set_actor(&db, "partage")?;
     let transaction = db.transaction()?;
     let mut outcome = Outcome::default();
     for table in &manifest.sync.tables {
         let key = key_column(&transaction, table)?;
         let dir = clone.join(&manifest.id).join(table);
-        let local = local_rows(&transaction, table, &key)?;
+        let local = store::local_rows(&transaction, table, &key)?;
         let remote = remote_rows(&dir)?;
-        let base = base_rows(&transaction, &manifest.id, table)?;
+        let base = store::base_rows(&transaction, &manifest.id, table)?;
         let ids: BTreeSet<&String> = local.keys().chain(remote.keys()).chain(base.keys()).collect();
         for id in ids {
             let mine = local.get(id);
@@ -353,21 +241,21 @@ fn merge(space: &Space, manifest: &ModuleManifest, clone: &Path) -> AppResult<Ou
                 }
                 // Changé dans le dépôt seulement : la ligne arrive dans la base.
                 (false, true) => {
-                    apply(&transaction, table, &key, id, theirs)?;
+                    store::apply(&transaction, table, &key, id, theirs)?;
                     outcome.received += 1;
                     theirs_hash
                 }
                 // Changé des deux côtés : la version de l’équipe l’emporte, la locale est gardée au journal.
                 (true, true) => {
                     if mine_hash != theirs_hash {
-                        apply(&transaction, table, &key, id, theirs)?;
+                        store::apply(&transaction, table, &key, id, theirs)?;
                         outcome.conflicts += 1;
                         outcome.replaced.push(json!({ "table": table, "key": id, "local": mine, "team": theirs }));
                     }
                     theirs_hash
                 }
             };
-            settle(&transaction, &manifest.id, table, id, settled.as_deref())?;
+            store::settle(&transaction, &manifest.id, table, id, settled.as_deref())?;
         }
     }
     transaction.commit()?;
@@ -400,7 +288,7 @@ pub fn sync_module(state: &AppState, space: &Space, module: &str) -> AppResult<O
             total.replaced.extend(outcome.replaced);
             let label = if manifest.name.is_empty() { &manifest.id } else { &manifest.name };
             let Some(_) = commit_clone(&clone, &format!("Données de {label} : {} ligne(s)", outcome.sent))? else {
-                settle_sent(space, &manifest.id, &pending)?;
+                store::settle_sent(space, &manifest.id, &pending)?;
                 return Ok(total);
             };
             let branch = remote_branch(&clone)
@@ -408,7 +296,7 @@ pub fn sync_module(state: &AppState, space: &Space, module: &str) -> AppResult<O
                 .unwrap_or_else(|| "main".to_string());
             match remote_git(&clone, &["push", "--quiet", "origin", &format!("HEAD:refs/heads/{branch}")]) {
                 Ok(_) => {
-                    settle_sent(space, &manifest.id, &pending)?;
+                    store::settle_sent(space, &manifest.id, &pending)?;
                     total.sent += outcome.sent;
                     return Ok(total);
                 }
@@ -591,8 +479,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 crate::kernel::atomic::remove_tree_or_log(&clone_dir(&state, &space, &module));
                 // Sans dépôt, l’état de référence n’a plus de sens : il repartira de zéro au prochain lien.
                 if let Ok(db) = space.open_database() {
-                    let _ = ensure_state_table(&db);
-                    let _ = db.execute("DELETE FROM _alfred_sync_rows WHERE module = ?1", [&module]);
+                    let _ = store::ensure_state_table(&db);
+                    let _ = store::forget_module(&db, &module);
                 }
                 status(&state, &space, &module)
             }
@@ -614,6 +502,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rusqlite::types::Value as SqlValue;
     use crate::space::space_db;
     use crate::accounts::clients::testing::{invoke, test_state};
     use crate::space::SyncDecl;

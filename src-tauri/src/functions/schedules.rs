@@ -9,9 +9,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, NaiveDateTime, NaiveTime};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde_json::{json, Value};
 
+use crate::functions::schedules_store::{self as store, RunState};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 #[cfg(test)]
 use crate::space::api::ModuleManifest;
@@ -175,42 +176,8 @@ fn to_local(iso: &str) -> Option<NaiveDateTime> {
 // État, rangé dans la base d’Alfred : pause et dernière exécution sont propres au poste, pas à l’espace.
 // ---------------------------------------------------------------------------------------------------------------
 
-#[track_caller]
-
-fn lock_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, Connection>> {
-    let db = state.app_db()?;
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS schedule_state (space TEXT, schedule TEXT, enabled INTEGER NOT NULL DEFAULT 1, last_run_at TEXT, last_status TEXT, last_error TEXT, PRIMARY KEY (space, schedule))",
-        [],
-    )?;
-    // Ancien rythme choisi par l’utilisateur : retiré, une tâche suit toujours le rythme de son module.
-    db.execute("DROP TABLE IF EXISTS schedule_cadence", [])?;
-    Ok(db)
-}
-
-#[derive(Debug, Clone)]
-struct RunState {
-    enabled: bool,
-    last_run_at: Option<String>,
-    last_status: Option<String>,
-    last_error: Option<String>,
-}
-
 fn read_state(db: &Connection, space: &str, schedule: &str) -> AppResult<RunState> {
-    let mut state = db
-        .query_row(
-            "SELECT enabled, last_run_at, last_status, last_error FROM schedule_state WHERE space = ?1 AND schedule = ?2",
-            params![space, schedule],
-            |row| {
-                Ok(RunState {
-                    enabled: row.get::<_, i64>(0)? != 0,
-                    last_run_at: row.get(1)?,
-                    last_status: row.get(2)?,
-                    last_error: row.get(3)?,
-                })
-            },
-        )
-        .optional()?
+    let mut state = store::find(db, space, schedule)?
         .unwrap_or(RunState { enabled: true, last_run_at: None, last_status: None, last_error: None });
     // Un passage réussi depuis, gardé en mémoire (les dates ISO se comparent comme du texte).
     if let Some(last) = calm().get(&passage_key(space, schedule)) {
@@ -225,18 +192,11 @@ fn read_state(db: &Connection, space: &str, schedule: &str) -> AppResult<RunStat
 
 /// `started` : l’heure du départ, au début d’un passage ; sans elle, l’issue du passage déjà écrit.
 fn record(state: &AppState, space: &str, schedule: &str, status: &str, error: Option<&str>, started: Option<&str>) {
-    let Ok(db) = lock_db(state) else { return };
+    let Ok(db) = store::lock_db(state) else { return };
     let result = if let Some(at) = started {
-        db.execute(
-            "INSERT INTO schedule_state (space, schedule, last_run_at, last_status, last_error) VALUES (?1, ?2, ?3, ?4, NULL)
-             ON CONFLICT (space, schedule) DO UPDATE SET last_run_at = excluded.last_run_at, last_status = excluded.last_status, last_error = NULL",
-            params![space, schedule, at, status],
-        )
+        store::started(&db, space, schedule, at, status)
     } else {
-        db.execute(
-            "UPDATE schedule_state SET last_status = ?3, last_error = ?4 WHERE space = ?1 AND schedule = ?2",
-            params![space, schedule, status, error],
-        )
+        store::ended(&db, space, schedule, status, error)
     };
     if let Err(error) = result {
         log::warn!("état de la planification {schedule} non enregistré : {error}");
@@ -440,7 +400,7 @@ fn tick(state: &Arc<AppState>, now: NaiveDateTime) -> (Vec<String>, bool) {
         let Ok(manifest) = space.module(&module) else { continue };
         for declaration in manifest.schedules {
             let schedule = format!("{module}/{}", declaration.id);
-            let Ok(run_state) = lock_db(state).and_then(|db| read_state(&db, &key, &schedule)) else { continue };
+            let Ok(run_state) = store::lock_db(state).and_then(|db| read_state(&db, &key, &schedule)) else { continue };
             // Une déclaration invalide est signalée dans les Réglages ; elle ne part simplement pas.
             let Ok(trigger) = Trigger::of(&declaration) else { continue };
             let last = run_state.last_run_at.as_deref().and_then(to_local);
@@ -497,7 +457,7 @@ fn declared(space: &Space, schedule: &str) -> AppResult<(String, ScheduleDecl)> 
 fn list(state: &AppState, now: NaiveDateTime, only: Option<&str>) -> AppResult<Value> {
     let space = state.space()?;
     let key = space.key();
-    let db = lock_db(state)?;
+    let db = store::lock_db(state)?;
     let mut items = Vec::new();
     for module in space.module_ids().into_iter().filter(|module| only.is_none_or(|only| only == module)) {
         let Ok(manifest) = space.module(&module) else { continue };
@@ -579,10 +539,7 @@ fn remove(state: &AppState, args: &Value) -> AppResult<Value> {
     let mut manifest = space.writable_module(module)?;
     manifest.schedules.retain(|declared| declared.id != id);
     space.write_module(&manifest)?;
-    lock_db(state)?.execute(
-        "DELETE FROM schedule_state WHERE space = ?1 AND schedule = ?2",
-        params![space.key(), schedule],
-    )?;
+    store::delete(&*store::lock_db(state)?, &space.key(), &schedule)?;
     calm().remove(&passage_key(&space.key(), &schedule));
     state.emit("space:changed", Value::Null);
     Ok(Value::Null)
@@ -593,11 +550,7 @@ fn set_enabled(state: &AppState, args: &Value) -> AppResult<Value> {
     let schedule: String = arg(args, "schedule")?;
     let enabled: bool = arg(args, "enabled")?;
     declared(&space, &schedule)?;
-    lock_db(state)?.execute(
-        "INSERT INTO schedule_state (space, schedule, enabled) VALUES (?1, ?2, ?3)
-         ON CONFLICT (space, schedule) DO UPDATE SET enabled = excluded.enabled",
-        params![space.key(), schedule, i64::from(enabled)],
-    )?;
+    store::set_enabled(&*store::lock_db(state)?, &space.key(), &schedule, enabled)?;
     state.emit("schedules:changed", Value::Null);
     Ok(Value::Null)
 }
@@ -635,6 +588,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::store::lock_db;
+    use rusqlite::params;
     use crate::space::FunctionDecl;
     use chrono::NaiveDate;
 

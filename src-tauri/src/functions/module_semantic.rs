@@ -16,15 +16,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde_json::{json, Value};
 
+use crate::functions::module_semantic_store as store;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
 use crate::kernel::space::{valid_id, Space};
 use crate::space::api::IndexDecl;
 use crate::ai::api::{Capability, Engines, Inference, LocalModels, Secrecy};
-use crate::kernel::space::{owned_tables, table_prefix, MigrationProblem};
+use crate::kernel::space::{owned_tables, MigrationProblem};
 use crate::platform::compute_worker::{Failure, Worker};
 use crate::kernel::state::AppState;
 
@@ -74,7 +75,7 @@ static MODELS: [Model; 3] = [
     },
 ];
 /// Modèle des vecteurs calculés avant qu’Alfred ne note le modèle de l’index.
-const FIRST_MODEL: &str = "intfloat/multilingual-e5-small";
+pub(super) const FIRST_MODEL: &str = "intfloat/multilingual-e5-small";
 
 /// Un modèle de la recherche par le sens.
 pub struct Model {
@@ -925,8 +926,8 @@ fn models_in_use(state: &AppState) -> AppResult<Vec<String>> {
     let mut used = Vec::new();
     if let Some(space) = state.try_space() {
         let db = space.open_database()?;
-        ensure_tables(&db)?;
-        used.extend(noted_model(&db)?);
+        store::ensure_tables(&db)?;
+        used.extend(store::noted_model(&db)?);
     }
     used.extend(state.port::<dyn crate::memory::api::Index>().vector_model(state)?);
     Ok(used)
@@ -1033,58 +1034,6 @@ async fn fetch_all(state: &Arc<AppState>) -> AppResult<String> {
 // Index
 // ---------------------------------------------------------------------------------------------------------------
 
-fn ensure_tables(db: &Connection) -> AppResult<()> {
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS _alfred_semantic (
-           module TEXT NOT NULL, id TEXT NOT NULL, definition TEXT NOT NULL, PRIMARY KEY (module, id));
-         CREATE TABLE IF NOT EXISTS _alfred_vectors (
-           module TEXT NOT NULL, idx TEXT NOT NULL, row_id INTEGER NOT NULL, vector BLOB NOT NULL,
-           PRIMARY KEY (module, idx, row_id));
-         CREATE TABLE IF NOT EXISTS _alfred_vector_queue (
-           module TEXT NOT NULL, idx TEXT NOT NULL, row_id INTEGER NOT NULL, PRIMARY KEY (module, idx, row_id));
-         CREATE TABLE IF NOT EXISTS _alfred_vector_model (id INTEGER PRIMARY KEY CHECK (id = 1), model TEXT NOT NULL);
-         -- Les vecteurs, un par passage. `_alfred_vectors` garde ceux d’avant les passages, un par ligne, au modèle noté.
-         CREATE TABLE IF NOT EXISTS _alfred_passages (
-           model TEXT NOT NULL, module TEXT NOT NULL, idx TEXT NOT NULL, row_id INTEGER NOT NULL, part INTEGER NOT NULL,
-           vector BLOB NOT NULL, PRIMARY KEY (model, module, idx, row_id, part));
-         -- L’index qui se prépare : son modèle, si celui d’avant répond encore, et les lignes à calculer.
-         CREATE TABLE IF NOT EXISTS _alfred_vector_next_model (
-           id INTEGER PRIMARY KEY CHECK (id = 1), model TEXT NOT NULL, former INTEGER NOT NULL);
-         CREATE TABLE IF NOT EXISTS _alfred_vector_next (
-           module TEXT NOT NULL, idx TEXT NOT NULL, row_id INTEGER NOT NULL, PRIMARY KEY (module, idx, row_id));",
-    )?;
-    Ok(())
-}
-
-/// `work` d’un seul tenant : tout, ou rien.
-fn transaction<T>(db: &Connection, work: impl FnOnce() -> AppResult<T>) -> AppResult<T> {
-    db.execute_batch("BEGIN IMMEDIATE;")?;
-    match work() {
-        Ok(value) => {
-            db.execute_batch("COMMIT;")?;
-            Ok(value)
-        }
-        Err(error) => {
-            let _ = db.execute_batch("ROLLBACK;");
-            Err(error)
-        }
-    }
-}
-
-/// Le modèle de l’index qui répond. Les vecteurs d’avant cette note sont ceux de multilingual-e5-small.
-fn noted_model(db: &Connection) -> AppResult<Option<String>> {
-    if let Some(noted) = db.query_row("SELECT model FROM _alfred_vector_model WHERE id = 1", [], |row| row.get(0)).optional()? {
-        return Ok(Some(noted));
-    }
-    let any: bool = db.query_row("SELECT EXISTS (SELECT 1 FROM _alfred_vectors)", [], |row| row.get(0))?;
-    Ok(any.then(|| FIRST_MODEL.to_string()))
-}
-
-/// L’index qui se prépare : son modèle, et si celui d’avant répond en attendant.
-fn next_model(db: &Connection) -> AppResult<Option<(String, bool)>> {
-    Ok(db.query_row("SELECT model, former FROM _alfred_vector_next_model WHERE id = 1", [], |row| Ok((row.get(0)?, row.get(1)?))).optional()?)
-}
-
 /// Où en est l’index de l’espace pour un modèle.
 enum Stage {
     /// Ses vecteurs répondent.
@@ -1099,160 +1048,29 @@ enum Stage {
 /// index est abandonné, l’ancien n’a rien perdu.
 fn stage(db: &Connection, model: &dyn Embedder) -> AppResult<Stage> {
     let name = model.model();
-    let set_noted = || db.execute("INSERT OR REPLACE INTO _alfred_vector_model (id, model) VALUES (1, ?1)", [name]);
-    let Some(noted) = noted_model(db)? else {
+    let set_noted = || store::set_noted_model(db, name);
+    let Some(noted) = store::noted_model(db)? else {
         set_noted()?;
         return Ok(Stage::Serving);
     };
-    let next = next_model(db)?;
+    let next = store::next_model(db)?;
     if noted == name {
         if next.is_some() {
-            transaction(db, || abandon(db, &noted))?;
+            store::transaction(db, || store::abandon(db, &noted))?;
         }
         return Ok(Stage::Serving);
     }
     let former = model.former(&noted);
     if next.as_ref() != Some(&(name.to_string(), former.is_some())) {
-        transaction(db, || {
-            if next_model(db)?.is_none_or(|(next, _)| next != name) {
-                prepare(db, &noted)?;
+        store::transaction(db, || {
+            if store::next_model(db)?.is_none_or(|(next, _)| next != name) {
+                store::prepare(db, &noted)?;
             }
-            db.execute("INSERT OR REPLACE INTO _alfred_vector_next_model (id, model, former) VALUES (1, ?1, ?2)", params![name, former.is_some()])?;
+            store::set_next_model(db, name, former.is_some())?;
             Ok(())
         })?;
     }
     Ok(Stage::Building { noted, former })
-}
-
-/// Toutes les lignes dans la file du nouvel index. Celles qui attendaient n’ont plus de vecteur juste : l’ancien index
-/// les perd, pour savoir les refaire s’il revient ([`abandon`]).
-fn prepare(db: &Connection, noted: &str) -> AppResult<()> {
-    db.execute("DELETE FROM _alfred_passages WHERE model <> ?1", [noted])?;
-    db.execute_batch(
-        "DELETE FROM _alfred_vector_next;
-         DELETE FROM _alfred_passages WHERE (module, idx, row_id) IN (SELECT module, idx, row_id FROM _alfred_vector_queue);
-         DELETE FROM _alfred_vectors WHERE (module, idx, row_id) IN (SELECT module, idx, row_id FROM _alfred_vector_queue);
-         DELETE FROM _alfred_vector_queue;",
-    )?;
-    enqueue_every_row(db, "_alfred_vector_next")
-}
-
-fn enqueue_every_row(db: &Connection, queue: &str) -> AppResult<()> {
-    let mut statement = db.prepare("SELECT module, id, definition FROM _alfred_semantic")?;
-    let indexes: Vec<(String, String, String)> =
-        statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?.collect::<Result<_, _>>()?;
-    for (module, id, definition) in indexes {
-        let Ok(index) = serde_json::from_str::<IndexDecl>(&definition) else { continue };
-        // Une table disparue (module en cours de migration) se remettra en file à la prochaine synchronisation.
-        let _ = db.execute(&format!("INSERT OR IGNORE INTO {queue} SELECT ?1, ?2, rowid FROM {}", crate::kernel::sql::quoted(&index.table)), params![module, id]);
-    }
-    Ok(())
-}
-
-/// Le nouvel index est abandonné. Les lignes sans vecteur dans l’ancien se recalculent.
-fn abandon(db: &Connection, noted: &str) -> AppResult<()> {
-    db.execute("DELETE FROM _alfred_passages WHERE model <> ?1", [noted])?;
-    db.execute_batch("DELETE FROM _alfred_vector_next; DELETE FROM _alfred_vector_next_model;")?;
-    enqueue_every_row(db, "_alfred_vector_queue")?;
-    db.execute_batch(
-        "DELETE FROM _alfred_vector_queue WHERE (module, idx, row_id) IN (SELECT module, idx, row_id FROM _alfred_vectors)
-           OR (module, idx, row_id) IN (SELECT module, idx, row_id FROM _alfred_passages);",
-    )?;
-    Ok(())
-}
-
-/// Le nouvel index est complet : il répond, l’ancien est effacé. Les lignes d’un module tenu à l’écart restent en file.
-fn finish(db: &Connection, model: &str) -> AppResult<()> {
-    transaction(db, || {
-        db.execute("DELETE FROM _alfred_passages WHERE model <> ?1", [model])?;
-        db.execute("INSERT OR REPLACE INTO _alfred_vector_model (id, model) VALUES (1, ?1)", [model])?;
-        db.execute_batch(
-            "DELETE FROM _alfred_vectors;
-             INSERT OR IGNORE INTO _alfred_vector_queue SELECT module, idx, row_id FROM _alfred_vector_next;
-             DELETE FROM _alfred_vector_next;
-             DELETE FROM _alfred_vector_next_model;",
-        )?;
-        Ok(())
-    })
-}
-
-/// Les tables qui portent les lignes d’un index.
-const ROW_TABLES: [&str; 4] = ["_alfred_vectors", "_alfred_passages", "_alfred_vector_queue", "_alfred_vector_next"];
-
-fn trigger_names(module: &str, index: &str) -> [String; 3] {
-    let base = format!("_alfred_sem_{}{}", table_prefix(module), index.replace('-', "_"));
-    ["ai", "au", "ad"].map(|suffix| format!("{base}_{suffix}"))
-}
-
-fn drop_index(db: &Connection, module: &str, id: &str) -> AppResult<()> {
-    for name in trigger_names(module, id) {
-        db.execute_batch(&format!("DROP TRIGGER IF EXISTS {};", crate::kernel::sql::quoted(&name)))?;
-    }
-    for table in ROW_TABLES {
-        db.execute(&format!("DELETE FROM {table} WHERE module = ?1 AND idx = ?2"), params![module, id])?;
-    }
-    db.execute("DELETE FROM _alfred_semantic WHERE module = ?1 AND id = ?2", params![module, id])?;
-    Ok(())
-}
-
-fn create_index(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<()> {
-    create_triggers(db, module, index)?;
-    db.execute(
-        &format!("INSERT OR IGNORE INTO _alfred_vector_queue SELECT ?1, ?2, rowid FROM {}", crate::kernel::sql::quoted(&index.table)),
-        params![module, index.id],
-    )?;
-    crate::functions::file_text::enqueue_existing(db, module, index)
-}
-
-/// Les déclencheurs de l’index, à la place de ceux qui y sont.
-fn create_triggers(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<()> {
-    for name in trigger_names(module, &index.id) {
-        db.execute_batch(&format!("DROP TRIGGER IF EXISTS {};", crate::kernel::sql::quoted(&name)))?;
-    }
-    let [ai, au, ad] = trigger_names(module, &index.id).map(|name| crate::kernel::sql::quoted(&name));
-    let target = crate::kernel::sql::quoted(&index.table);
-    let (module_literal, id_literal) = (crate::kernel::sql::literal(module), crate::kernel::sql::literal(&index.id));
-    let watched = index.columns.iter().chain(&index.files).map(|column| crate::kernel::sql::quoted(column)).collect::<Vec<_>>().join(", ");
-    // Les fichiers cités partent en file : leur texte s’ajoute à la ligne quand il est lu (`file_text.rs`).
-    crate::functions::file_text::ensure_table(db)?;
-    let enqueue = crate::functions::file_text::enqueue_sql(module, &index.files);
-    let forget: String = ROW_TABLES
-        .iter()
-        .map(|table| format!("DELETE FROM {table} WHERE module = {module_literal} AND idx = {id_literal} AND row_id = old.rowid;\n           "))
-        .collect();
-    db.execute_batch(&format!(
-        "CREATE TRIGGER {ai} AFTER INSERT ON {target} BEGIN
-           {enqueue}
-           INSERT OR IGNORE INTO _alfred_vector_queue VALUES ({module_literal}, {id_literal}, new.rowid);
-         END;
-         CREATE TRIGGER {au} AFTER UPDATE OF {watched} ON {target} BEGIN
-           {enqueue}
-           INSERT OR IGNORE INTO _alfred_vector_queue VALUES ({module_literal}, {id_literal}, new.rowid);
-         END;
-         CREATE TRIGGER {ad} AFTER DELETE ON {target} BEGIN
-           {forget}
-         END;"
-    ))?;
-    Ok(())
-}
-
-/// Les déclencheurs d’un index dans la base.
-#[derive(PartialEq)]
-enum Triggers {
-    Intact,
-    /// Ceux d’une version d’Alfred d’avant les passages : rien n’est perdu, ils se remplacent.
-    Older,
-    /// Emportés avec leur table.
-    Missing,
-}
-
-fn triggers(db: &Connection, module: &str, id: &str) -> AppResult<Triggers> {
-    let (count, current): (i64, bool) = db.query_row(
-        "SELECT count(*), COALESCE(max(instr(sql, '_alfred_vector_next') > 0), 0) FROM sqlite_master WHERE type = 'trigger' AND name IN (?1, ?2, ?3)",
-        trigger_names(module, id),
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    Ok(if count != 3 { Triggers::Missing } else if current { Triggers::Intact } else { Triggers::Older })
 }
 
 fn validate(db: &Connection, space: &Space, module: &str, index: &IndexDecl) -> Result<(), String> {
@@ -1262,9 +1080,7 @@ fn validate(db: &Connection, space: &Space, module: &str, index: &IndexDecl) -> 
     if !owned_tables(db, space, module).map_err(|error| error.message)?.contains(&index.table) {
         return Err(format!("La table « {} » n’existe pas dans le module.", index.table));
     }
-    let mut statement = db.prepare("SELECT name FROM pragma_table_info(?1)").map_err(|error| error.to_string())?;
-    let existing: Vec<String> =
-        statement.query_map([&index.table], |row| row.get(0)).map_err(|error| error.to_string())?.filter_map(Result::ok).collect();
+    let existing = store::column_names(db, &index.table).map_err(|error| error.message)?;
     if index.columns.is_empty() {
         return Err("Un index sémantique nomme au moins une colonne (`columns`).".into());
     }
@@ -1281,13 +1097,10 @@ fn validate(db: &Connection, space: &Space, module: &str, index: &IndexDecl) -> 
 pub fn sync(space: &Space, module: &str, problems: &mut Vec<MigrationProblem>) -> AppResult<()> {
     let Ok(manifest) = space.module(module) else { return Ok(()) };
     let db = space.open_database()?;
-    ensure_tables(&db)?;
-    let mut statement = db.prepare("SELECT id, definition FROM _alfred_semantic WHERE module = ?1")?;
-    let applied: Vec<(String, String)> =
-        statement.query_map([module], |row| Ok((row.get(0)?, row.get(1)?)))?.filter_map(Result::ok).collect();
-    drop(statement);
+    store::ensure_tables(&db)?;
+    let applied = store::applied(&db, module)?;
     for (id, _) in applied.iter().filter(|(id, _)| !manifest.semantic.iter().any(|index| &index.id == id)) {
-        drop_index(&db, module, id)?;
+        store::drop_index(&db, module, id)?;
     }
     for index in &manifest.semantic {
         let definition = serde_json::to_string(index)?;
@@ -1297,28 +1110,25 @@ pub fn sync(space: &Space, module: &str, problems: &mut Vec<MigrationProblem>) -
             problems.push(MigrationProblem { module: module.to_string(), file, message });
             continue;
         }
-        let found = if current == Some(definition.as_str()) { Some(triggers(&db, module, &index.id)?) } else { None };
-        if found == Some(Triggers::Intact) {
+        let found = if current == Some(definition.as_str()) { Some(store::triggers(&db, module, &index.id)?) } else { None };
+        if found == Some(store::Triggers::Intact) {
             continue;
         }
-        let result = transaction(&db, || {
-            if found == Some(Triggers::Older) {
-                return create_triggers(&db, module, index);
+        let result = store::transaction(&db, || {
+            if found == Some(store::Triggers::Older) {
+                return store::create_triggers(&db, module, index);
             }
-            if found == Some(Triggers::Missing) {
+            if found == Some(store::Triggers::Missing) {
                 // Même déclaration, déclencheurs emportés (table recréée) : on les repose et on recalcule tout,
                 // les numéros de ligne ayant pu changer.
                 for table in ["_alfred_vectors", "_alfred_passages"] {
-                    db.execute(&format!("DELETE FROM {table} WHERE module = ?1 AND idx = ?2"), params![module, index.id])?;
+                    store::delete_rows(&db, table, module, &index.id)?;
                 }
             } else {
-                drop_index(&db, module, &index.id)?;
+                store::drop_index(&db, module, &index.id)?;
             }
-            create_index(&db, module, index)?;
-            db.execute(
-                "INSERT OR REPLACE INTO _alfred_semantic (module, id, definition) VALUES (?1, ?2, ?3)",
-                params![module, index.id, definition],
-            )?;
+            store::create_index(&db, module, index)?;
+            store::save_definition(&db, module, &index.id, &definition)?;
             Ok(())
         });
         if let Err(error) = result {
@@ -1329,18 +1139,12 @@ pub fn sync(space: &Space, module: &str, problems: &mut Vec<MigrationProblem>) -
 }
 
 pub fn drop_module(db: &Connection, module: &str) -> AppResult<()> {
-    ensure_tables(db)?;
-    let mut statement = db.prepare("SELECT id FROM _alfred_semantic WHERE module = ?1")?;
-    let ids: Vec<String> = statement.query_map([module], |row| row.get(0))?.filter_map(Result::ok).collect();
-    drop(statement);
+    store::ensure_tables(db)?;
+    let ids = store::index_ids(db, module)?;
     for id in ids {
-        drop_index(db, module, &id)?;
+        store::drop_index(db, module, &id)?;
     }
     Ok(())
-}
-
-fn to_blob(vector: &[f32]) -> Vec<u8> {
-    vector.iter().flat_map(|value| value.to_le_bytes()).collect()
 }
 
 /// Produit scalaire d’un vecteur rangé (`to_blob`) et de la question, lu dans la base sans copie. Seize sommes
@@ -1368,13 +1172,13 @@ pub fn index_pending(space: &Space, model: &dyn Embedder, limit: usize) -> AppRe
 /// d’embeddings publique (`ai_secret`). Ses lignes restent en attente, jusqu’à un modèle secret.
 pub fn index_pending_except(space: &Space, model: &dyn Embedder, limit: usize, excluded: &std::collections::BTreeSet<String>) -> AppResult<usize> {
     let db = space.open_database()?;
-    ensure_tables(&db)?;
+    store::ensure_tables(&db)?;
     let stage = stage(&db, model)?;
     let excluded = serde_json::to_string(excluded)?;
     let mut done = 0;
     while done < limit {
         // Les lignes qui viennent de changer d’abord.
-        let changed = waiting(&db, "_alfred_vector_queue", &excluded)?;
+        let changed = store::waiting(&db, "_alfred_vector_queue", &excluded, BATCH)?;
         let batch = match &stage {
             Stage::Serving if changed.is_empty() => break,
             Stage::Serving => {
@@ -1386,19 +1190,18 @@ pub fn index_pending_except(space: &Space, model: &dyn Embedder, limit: usize, e
                 if let Some(Err(error)) = former.as_ref().map(|former| write_vectors(&db, former.model(), &read_rows(&db, space, &changed), former.as_ref())) {
                     log::warn!("Recherche par le sens : l’index d’avant ne suit plus les changements ({})", error.message);
                 }
-                transaction(&db, || {
+                store::transaction(&db, || {
                     for (module, idx, row_id) in &changed {
-                        db.execute("INSERT OR IGNORE INTO _alfred_vector_next VALUES (?1, ?2, ?3)", params![module, idx, row_id])?;
-                        db.execute("DELETE FROM _alfred_vector_queue WHERE module = ?1 AND idx = ?2 AND row_id = ?3", params![module, idx, row_id])?;
+                        store::move_to_next(&db, module, idx, *row_id)?;
                     }
                     Ok(())
                 })?;
                 changed
             }
             Stage::Building { .. } => {
-                let rows = waiting(&db, "_alfred_vector_next", &excluded)?;
+                let rows = store::waiting(&db, "_alfred_vector_next", &excluded, BATCH)?;
                 if rows.is_empty() {
-                    finish(&db, model.model())?;
+                    store::finish(&db, model.model())?;
                     log::info!("Recherche par le sens : l’index de {} est complet et remplace celui d’avant", model.model());
                     break;
                 }
@@ -1412,15 +1215,7 @@ pub fn index_pending_except(space: &Space, model: &dyn Embedder, limit: usize, e
 }
 
 /// Une ligne d’un index : module, index, numéro de ligne.
-type RowId = (String, String, i64);
-
-/// Un lot de lignes d’une file, sans celles des modules `excluded` (liste JSON).
-fn waiting(db: &Connection, queue: &str, excluded: &str) -> AppResult<Vec<RowId>> {
-    let mut statement =
-        db.prepare(&format!("SELECT module, idx, row_id FROM {queue} WHERE module NOT IN (SELECT value FROM json_each(?2)) LIMIT ?1"))?;
-    let rows = statement.query_map(params![BATCH as i64, excluded], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?.collect::<Result<_, _>>()?;
-    Ok(rows)
-}
+pub(super) type RowId = (String, String, i64);
 
 /// Le texte de chaque ligne ; vide si elle n’a rien à calculer.
 fn read_rows<'a>(db: &Connection, space: &Space, rows: &'a [RowId]) -> Vec<(&'a RowId, String)> {
@@ -1432,7 +1227,7 @@ fn read_rows<'a>(db: &Connection, space: &Space, rows: &'a [RowId]) -> Vec<(&'a 
             columns.push(crate::functions::file_text::text_sql(module, &index.files, "t."));
         }
         let columns = columns.join(" || char(10) || ");
-        let text: String = db.query_row(&format!("SELECT {columns} FROM {} AS t WHERE t.rowid = ?1", crate::kernel::sql::quoted(&index.table)), [row_id], |row| row.get(0)).ok()?;
+        let text = store::row_text(db, &columns, &index.table, *row_id)?;
         Some(text.trim().to_string())
     };
     rows.iter().map(|row| (row, read(row).unwrap_or_default())).collect()
@@ -1473,18 +1268,15 @@ fn passages(text: &str) -> Vec<String> {
 fn write_vectors(db: &Connection, name: &str, rows: &[(&RowId, String)], model: &dyn Embedder) -> AppResult<()> {
     let texts: Vec<Vec<String>> = rows.iter().map(|(_, text)| passages(text)).collect();
     let mut vectors = model.embed(&texts.concat(), false)?.into_iter();
-    let noted = noted_model(db)?;
-    transaction(db, || {
+    let noted = store::noted_model(db)?;
+    store::transaction(db, || {
         for (((module, idx, row_id), _), texts) in rows.iter().zip(&texts) {
-            db.execute("DELETE FROM _alfred_passages WHERE model = ?1 AND module = ?2 AND idx = ?3 AND row_id = ?4", params![name, module, idx, row_id])?;
+            store::delete_passages(db, name, module, idx, *row_id)?;
             if noted.as_deref() == Some(name) {
-                db.execute("DELETE FROM _alfred_vectors WHERE module = ?1 AND idx = ?2 AND row_id = ?3", params![module, idx, row_id])?;
+                store::delete_former_vector(db, module, idx, *row_id)?;
             }
             for (part, vector) in vectors.by_ref().take(texts.len()).enumerate() {
-                db.execute(
-                    "INSERT INTO _alfred_passages (model, module, idx, row_id, part, vector) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                    params![name, module, idx, row_id, part as i64, to_blob(&vector)],
-                )?;
+                store::add_passage(db, name, (module, idx, *row_id), part, &vector)?;
             }
         }
         Ok(())
@@ -1495,11 +1287,11 @@ fn write_vectors(db: &Connection, name: &str, rows: &[(&RowId, String)], model: 
 fn compute(db: &Connection, space: &Space, model: &dyn Embedder, batch: &[RowId], queue: &str) -> AppResult<()> {
     let rows = read_rows(db, space, batch);
     write_vectors(db, model.model(), &rows, model)?;
-    transaction(db, || {
+    store::transaction(db, || {
         for ((row, before), (_, after)) in rows.iter().zip(read_rows(db, space, batch)) {
             if *before == after {
                 let (module, idx, row_id) = row;
-                db.execute(&format!("DELETE FROM {queue} WHERE module = ?1 AND idx = ?2 AND row_id = ?3"), params![module, idx, row_id])?;
+                store::unqueue(db, queue, module, idx, *row_id)?;
             }
         }
         Ok(())
@@ -1508,22 +1300,12 @@ fn compute(db: &Connection, space: &Space, model: &dyn Embedder, batch: &[RowId]
 
 /// Lignes de l’index qui répond, et lignes qu’il attend.
 fn counts(db: &Connection, module: &str, index: &str) -> AppResult<(i64, i64)> {
-    let noted = noted_model(db)?.unwrap_or_default();
+    let noted = store::noted_model(db)?.unwrap_or_default();
     // Le nouvel index répond déjà quand le modèle d’avant n’est plus là ; ses lignes manquantes attendent aussi.
-    let building = next_model(db)?.filter(|(_, former)| !former).map(|(model, _)| model);
+    let building = store::next_model(db)?.filter(|(_, former)| !former).map(|(model, _)| model);
     let model = building.as_ref().unwrap_or(&noted);
-    let indexed = db.query_row(
-        "SELECT count(*) FROM (SELECT row_id FROM _alfred_passages WHERE model = ?3 AND module = ?1 AND idx = ?2
-           UNION SELECT row_id FROM _alfred_vectors WHERE ?4 AND module = ?1 AND idx = ?2)",
-        params![module, index, model, building.is_none()],
-        |row| row.get(0),
-    )?;
-    let pending = db.query_row(
-        "SELECT count(*) FROM (SELECT row_id FROM _alfred_vector_queue WHERE module = ?1 AND idx = ?2
-           UNION SELECT row_id FROM _alfred_vector_next WHERE ?3 AND module = ?1 AND idx = ?2)",
-        params![module, index, building.is_some()],
-        |row| row.get(0),
-    )?;
+    let indexed = store::count_indexed(db, module, index, model, building.is_none())?;
+    let pending = store::count_pending(db, module, index, building.is_some())?;
     Ok((indexed, pending))
 }
 
@@ -1570,30 +1352,18 @@ pub fn search(space: &Space, module: &str, index: &str, text: &str, limit: usize
     let query = vectors.into_iter().next().unwrap_or_default();
     // Une ligne vaut son passage le plus proche.
     let mut best: std::collections::HashMap<i64, f32> = Default::default();
-    let mut statement = db.prepare(
-        "SELECT row_id, vector FROM _alfred_passages WHERE model = ?3 AND module = ?1 AND idx = ?2
-         UNION ALL SELECT row_id, vector FROM _alfred_vectors WHERE ?4 AND module = ?1 AND idx = ?2",
-    )?;
-    let mut rows = statement.query(params![module, index, serving, noted])?;
-    while let Some(row) = rows.next()? {
-        let score = similarity(row.get_ref(1)?.as_blob().unwrap_or_default(), &query);
-        let entry = best.entry(row.get(0)?).or_insert(score);
+    store::each_vector(&db, module, index, serving, noted, |row_id, vector| {
+        let score = similarity(vector, &query);
+        let entry = best.entry(row_id).or_insert(score);
         *entry = entry.max(score);
-    }
+    })?;
     let mut scored: Vec<(i64, f32)> = best.into_iter().collect();
     scored.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     scored.truncate(limit.min(MAX_RESULTS));
     let key_sql = format!("SELECT {} FROM {} WHERE rowid = ?1", crate::kernel::sql::quoted(declaration.key()), crate::kernel::sql::quoted(&declaration.table));
     let mut results = Vec::new();
     for (row_id, score) in scored {
-        let key = db.query_row(&key_sql, [row_id], |row| {
-            Ok(match row.get_ref(0)? {
-                rusqlite::types::ValueRef::Integer(number) => json!(number),
-                rusqlite::types::ValueRef::Real(number) => json!(number),
-                rusqlite::types::ValueRef::Text(text) => json!(String::from_utf8_lossy(text)),
-                _ => Value::Null,
-            })
-        });
+        let key = store::row_key(&db, &key_sql, row_id);
         if let Ok(key) = key {
             results.push(json!({ "key": key, "score": (f64::from(score) * 1000.0).round() / 1000.0 }));
         }
@@ -1707,6 +1477,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use super::store::trigger_names;
     use crate::space::ModuleManifest;
     use crate::space::space_db::{apply_migrations, run};
 
@@ -1716,7 +1487,7 @@ pub(crate) mod tests {
             let a: Vec<f32> = (0..size).map(|i| (i as f32 * 0.37).sin()).collect();
             let b: Vec<f32> = (0..size).map(|i| (i as f32 * 0.11).cos()).collect();
             let plain: f32 = a.iter().zip(&b).map(|(a, b)| a * b).sum();
-            assert!((similarity(&to_blob(&a), &b) - plain).abs() < 1e-3, "{size}");
+            assert!((similarity(&store::to_blob(&a), &b) - plain).abs() < 1e-3, "{size}");
         }
     }
 
@@ -1828,7 +1599,7 @@ for line in sys.stdin:
             }
             asked += 1;
             let query = &model.embed(&[question["question"].as_str().unwrap().to_string()], true).unwrap()[0];
-            let mut ranked: Vec<(f32, &str)> = vectors.iter().zip(&documents).map(|(vector, (id, _))| (similarity(&to_blob(vector), query), id.as_str())).collect();
+            let mut ranked: Vec<(f32, &str)> = vectors.iter().zip(&documents).map(|(vector, (id, _))| (similarity(&store::to_blob(vector), query), id.as_str())).collect();
             ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
             let rank = ranked.iter().position(|(_, id)| expected.contains(id)).unwrap();
             for (slot, limit) in found.iter_mut().zip([1, 3, 10]) {
@@ -2001,12 +1772,12 @@ for line in sys.stdin:
         assert_eq!(first(&space, "dentiste", &Upgrade), "c");
         assert_eq!(first(&space, "plombier cuisine", &Upgrade), "a");
         assert_ne!(first(&space, "réserver hôtel", &Upgrade), "b");
-        assert_eq!(noted_model(&crate::space::space_db::open(&space).unwrap()).unwrap().as_deref(), Some("mots"));
+        assert_eq!(store::noted_model(&crate::space::space_db::open(&space).unwrap()).unwrap().as_deref(), Some("mots"));
 
         // La fin : le nouveau modèle répond seul, l’ancien index est effacé, rien ne se recalcule.
         index_pending(&space, &Upgrade, 1_000).unwrap();
         let db = crate::space::space_db::open(&space).unwrap();
-        assert_eq!(noted_model(&db).unwrap().as_deref(), Some("nouveau"));
+        assert_eq!(store::noted_model(&db).unwrap().as_deref(), Some("nouveau"));
         let others: i64 = db.query_row("SELECT (SELECT count(*) FROM _alfred_vectors) + (SELECT count(*) FROM _alfred_passages WHERE model <> 'nouveau')", [], |row| row.get(0)).unwrap();
         assert_eq!(others, 0);
         assert_eq!(status(&space, "notes", "sens").unwrap(), json!({ "indexed": 42, "pending": 0 }));
@@ -2046,10 +1817,10 @@ for line in sys.stdin:
                 let sql: String = db.query_row("SELECT sql FROM sqlite_master WHERE name = ?1", [name], |row| row.get(0)).unwrap();
                 assert!(!sql.contains("_alfred_vector_next"), "{sql}");
             }
-            assert!(triggers(&db, "notes", "sens").unwrap() == Triggers::Older);
+            assert!(store::triggers(&db, "notes", "sens").unwrap() == store::Triggers::Older);
         }
         assert!(apply_migrations(&space).unwrap().is_empty());
-        assert!(triggers(&crate::space::space_db::open(&space).unwrap(), "notes", "sens").unwrap() == Triggers::Intact);
+        assert!(store::triggers(&crate::space::space_db::open(&space).unwrap(), "notes", "sens").unwrap() == store::Triggers::Intact);
         assert_eq!(status(&space, "notes", "sens").unwrap(), json!({ "indexed": 2, "pending": 0 }));
         assert_eq!(first(&space, "réserver hôtel", &Words), "b");
         run(&space, "notes", "DELETE FROM notes_n WHERE uid = 'b'", &[], true).unwrap();
@@ -2068,11 +1839,11 @@ for line in sys.stdin:
         let (state, _dir) = crate::accounts::clients::testing::test_state();
         let space = state.space().unwrap();
         let db = crate::space::space_db::open(&space).unwrap();
-        ensure_tables(&db).unwrap();
+        store::ensure_tables(&db).unwrap();
         db.execute("INSERT INTO _alfred_vector_model (id, model) VALUES (1, 'BAAI/bge-m3')", []).unwrap();
         db.execute("INSERT INTO _alfred_vector_next_model (id, model, former) VALUES (1, 'nouveau', 1)", []).unwrap();
         assert_eq!(models_in_use(&state).unwrap(), ["BAAI/bge-m3"]);
-        finish(&db, "nouveau").unwrap();
+        store::finish(&db, "nouveau").unwrap();
         assert_eq!(models_in_use(&state).unwrap(), ["nouveau"]);
         // Un modèle absent ou encore lu ne s’efface pas.
         assert!(remove_former(&state, "org/inconnu").is_err());
