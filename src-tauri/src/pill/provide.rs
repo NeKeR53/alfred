@@ -176,14 +176,6 @@ impl Showing for Shows {
     fn withdraw_follow_up(&self, state: &AppState, meeting: &str) {
         super::followup::withdraw(state, meeting);
     }
-
-    fn accept_follow_up<'a>(&'a self, state: &'a Arc<AppState>, meeting: String, checked: Vec<String>) -> BoxFuture<'a, AppResult<Value>> {
-        Box::pin(super::followup::accept(state, meeting, checked))
-    }
-
-    fn mail_follow_up<'a>(&'a self, state: &'a Arc<AppState>, meeting: String) -> BoxFuture<'a, AppResult<Value>> {
-        Box::pin(super::followup::mail(state, meeting))
-    }
 }
 
 impl Presence for Busy {
@@ -209,14 +201,6 @@ impl Presence for Busy {
 
     fn media_playing(&self) -> bool {
         super::player::playing()
-    }
-
-    fn user_name(&self) -> String {
-        super::live::user_name()
-    }
-
-    fn is_user(&self, name: &str, user: &str) -> bool {
-        super::live::is_user(name, user)
     }
 }
 

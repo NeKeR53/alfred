@@ -555,16 +555,6 @@ async fn banc_conversation_du_corpus() {
     }
 }
 
-#[test]
-fn the_kept_voice_is_found_by_the_shown_name_in_any_order() {
-    for (name, user) in [("Camille", "Camille Martin"), ("Camille", "MARTIN Camille (EXT)"), ("Camille Martin", "MARTIN Camille"), ("Moi", ""), ("Hélène", "helene petit")] {
-        assert!(is_user(name, user), "{name} / {user}");
-    }
-    for (name, user) in [("Paul", "Camille Martin"), ("Camille Petit", "Camille Martin"), ("", "Camille Martin"), ("Camille", "")] {
-        assert!(!is_user(name, user), "{name} / {user}");
-    }
-}
-
 /// AP-179 : pendant une vidéo, son son n’est pas sa voix.
 #[test]
 fn the_sound_of_a_video_is_never_taken_for_him() {

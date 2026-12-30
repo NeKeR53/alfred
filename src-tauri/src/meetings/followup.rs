@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{alfred, changed, clock, db, providers::MODULE, store, valid_id};
-use crate::pill::api::{Presence, Showing};
+use crate::pill::api::Showing;
 use crate::kernel::error::{AppError, AppResult};
 use crate::memory::api::{Entry, Keeping};
 use crate::kernel::state::AppState;
@@ -148,15 +148,14 @@ pub(crate) fn context(state: &AppState, id: &str, proposals: &[Proposal]) -> App
 const EXCERPT: usize = 6;
 
 /// Les noms des voix, celle de l’utilisateur écrite « Vous ».
-fn voices(state: &AppState, meeting: &Value) -> std::collections::HashMap<i64, (String, bool)> {
-    let presence = state.port::<dyn Presence>();
-    let user = presence.user_name();
+fn voices(meeting: &Value) -> std::collections::HashMap<i64, (String, bool)> {
+    let user = super::api::user_name();
     let speakers = meeting["speakers"].as_array().into_iter().flatten();
     speakers
         .filter_map(|speaker| {
             let name = speaker["name"].as_str()?;
-            let other = speaker["named"] == true && speaker["speaker"].as_i64() != Some(alfred::ALFRED_SPEAKER) && !presence.is_user(name, &user);
-            let name = if presence.is_user(name, &user) { crate::kernel::i18n::tr("Vous") } else { name.to_string() };
+            let other = speaker["named"] == true && speaker["speaker"].as_i64() != Some(alfred::ALFRED_SPEAKER) && !super::api::is_user(name, &user);
+            let name = if super::api::is_user(name, &user) { crate::kernel::i18n::tr("Vous") } else { name.to_string() };
             Some((speaker["speaker"].as_i64()?, (name, other)))
         })
         .collect()
@@ -189,7 +188,7 @@ fn excerpt(meeting: &Value, voices: &std::collections::HashMap<i64, (String, boo
 pub(crate) fn card(state: &AppState, id: &str) -> Option<View> {
     let meeting = super::get(state, id).ok()?;
     let followup = load(&*db(state).ok()?, id).ok()??;
-    let voices = voices(state, &meeting);
+    let voices = voices(&meeting);
     let rows: Vec<Row> = followup
         .proposals
         .iter()

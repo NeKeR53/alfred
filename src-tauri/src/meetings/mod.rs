@@ -2143,12 +2143,12 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         },
         // Les choix de la carte : les cochées partent, les autres sont écartées ; fermer les écarte toutes.
         "meetings.followup.accept" => match (arg::<String>(&args, "id"), opt_arg::<Vec<String>>(&args, "proposals")) {
-            (Ok(id), Ok(checked)) => state.port::<dyn Showing>().accept_follow_up(state, id, checked.unwrap_or_default()).await,
+            (Ok(id), Ok(checked)) => suite::accept(state, id, checked.unwrap_or_default()).await,
             (Err(error), _) | (_, Err(error)) => Err(error),
         },
         // « Envoyer à <personne> », depuis le compte rendu de la carte.
         "meetings.followup.mail" => match arg::<String>(&args, "id") {
-            Ok(id) => state.port::<dyn Showing>().mail_follow_up(state, id).await,
+            Ok(id) => suite::mail(state, id).await,
             Err(error) => Err(error),
         },
         "meetings.diarize" => match arg::<String>(&args, "id") {

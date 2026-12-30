@@ -32,7 +32,6 @@ use crate::kernel::error::{arg, AppError, AppResult};
 use super::ties::laya;
 use crate::ai::api::{calls_alfred, Action, Call, Choice, Decisions, Source, Speaker, ADDRESS_ID};
 use crate::meetings::api::{cosine, AlfredInMeeting, Recording, Voices, NOT_HIM, REJOIN, VOICE_MATCH};
-pub(crate) use crate::meetings::api::{is_user, user_name};
 use crate::kernel::state::AppState;
 use crate::voice::api::vad::Endpointing;
 

@@ -6,7 +6,6 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use super::{pill, pill_context, publish, questions, send_routed, send_to_alfred, tell, FreeRequest, Report};
-use crate::kernel::error::AppResult;
 use crate::ai::api::Routed;
 #[cfg(test)]
 use crate::meetings::api;
@@ -108,14 +107,6 @@ impl super::Pill {
         }
         dropped
     }
-}
-
-pub(crate) async fn mail(state: &Arc<AppState>, id: String) -> AppResult<Value> {
-    state.port::<dyn Followups>().mail(state, id).await
-}
-
-pub(crate) async fn accept(state: &Arc<AppState>, id: String, checked: Vec<String>) -> AppResult<Value> {
-    state.port::<dyn Followups>().accept(state, id, checked).await
 }
 
 /// La demande que `meetings` tire d’une suite : à l’agent que l’aiguilleur a choisi, sinon à Alfred.

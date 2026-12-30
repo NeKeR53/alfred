@@ -239,8 +239,8 @@ async fn three_checked_actions_reach_alfred_in_one_message() {
     analysed(&state).await;
     let shell = Shell::new(&state, crate::pill::AGENT_REQUEST, |_| Ok(json!({ "status": "done", "text": "", "conversation": "pastille-essai" })));
     let checked: Vec<String> = ["p1", "p2", "p3"].map(String::from).to_vec();
-    let first = crate::pill::followup::accept(&state, ID.into(), checked.clone()).await.unwrap();
-    let second = crate::pill::followup::accept(&state, ID.into(), checked).await.unwrap();
+    let first = crate::meetings::suite::accept(&state, ID.into(), checked.clone()).await.unwrap();
+    let second = crate::meetings::suite::accept(&state, ID.into(), checked).await.unwrap();
     assert_eq!((first["launched"].as_u64(), second["launched"].as_u64()), (Some(3), Some(0)));
     let done = || {
         let proposals: Vec<Proposal> = serde_json::from_value(super::super::get(&state, ID).unwrap()["proposals"].clone()).unwrap();
@@ -272,7 +272,7 @@ async fn the_card_waits_comes_back_and_closes_for_good() {
     assert_eq!(view.rows.iter().map(|row| row.checked).collect::<Vec<_>>(), [true, true, true, false]);
     assert!(view.rows.iter().filter(|row| row.time.is_some()).all(|row| (2..=6).contains(&row.lines.len())));
     assert_eq!(waiting(&state), [ID]);
-    crate::pill::followup::accept(&state, ID.into(), Vec::new()).await.unwrap();
+    crate::meetings::suite::accept(&state, ID.into(), Vec::new()).await.unwrap();
     assert!(card(&state, ID).is_none() && waiting(&state).is_empty());
     let got = super::super::get(&state, ID).unwrap();
     let proposals: Vec<Proposal> = serde_json::from_value(got["proposals"].clone()).unwrap();
@@ -307,4 +307,14 @@ async fn two_sure_agents_and_alfred_each_get_their_own_actions() {
     assert_eq!(of("agenda"), ["agent:agenda"], "{got:?}");
     assert_eq!(of("devis"), ["agent:devis"], "{got:?}");
     assert!(matches!(of("notaire").as_slice(), [to] if !to.starts_with("agent:")), "{got:?}");
+}
+
+#[test]
+fn the_kept_voice_is_found_by_the_shown_name_in_any_order() {
+    for (name, user) in [("Camille", "Camille Martin"), ("Camille", "MARTIN Camille (EXT)"), ("Camille Martin", "MARTIN Camille"), ("Moi", ""), ("Hélène", "helene petit")] {
+        assert!(crate::meetings::api::is_user(name, user), "{name} / {user}");
+    }
+    for (name, user) in [("Paul", "Camille Martin"), ("Camille Petit", "Camille Martin"), ("", "Camille Martin"), ("Camille", "")] {
+        assert!(!crate::meetings::api::is_user(name, user), "{name} / {user}");
+    }
 }

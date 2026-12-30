@@ -70,10 +70,6 @@ pub trait Showing: Send + Sync {
     fn meeting_says(&self, state: &AppState, meeting: &str, phrase: &str);
     /// Plus rien à choisir pour cette réunion.
     fn withdraw_follow_up(&self, state: &AppState, meeting: &str);
-    /// Les propositions cochées partent, les autres sont écartées.
-    fn accept_follow_up<'a>(&'a self, state: &'a Arc<AppState>, meeting: String, checked: Vec<String>) -> BoxFuture<'a, AppResult<Value>>;
-    /// Le compte rendu part en mail, préparé par un agent.
-    fn mail_follow_up<'a>(&'a self, state: &'a Arc<AppState>, meeting: String) -> BoxFuture<'a, AppResult<Value>>;
 }
 
 /// Savoir si l’utilisateur est occupé.
@@ -90,10 +86,6 @@ pub trait Presence: Send + Sync {
     fn presenting(&self) -> bool;
     /// Une vidéo ou un son passe.
     fn media_playing(&self) -> bool;
-    /// Son nom dans le système.
-    fn user_name(&self) -> String;
-    /// La voix gardée sous `name` est-elle la sienne ? `user` : [`Presence::user_name`].
-    fn is_user(&self, name: &str, user: &str) -> bool;
 }
 
 /// Dire ce qui est en train de se faire.

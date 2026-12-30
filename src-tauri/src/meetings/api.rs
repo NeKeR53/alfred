@@ -84,10 +84,6 @@ pub trait Followups: Send + Sync {
     fn card(&self, state: &AppState, meeting: &str) -> Option<View>;
     /// Accepte les propositions cochées, écarte les autres ; rend ce qui est accepté.
     fn take(&self, state: &AppState, meeting: &str, checked: &[String]) -> AppResult<Vec<Proposal>>;
-    /// Les propositions cochées partent comme des demandes de l’utilisateur.
-    fn accept<'a>(&'a self, state: &'a Arc<AppState>, meeting: String, checked: Vec<String>) -> BoxFuture<'a, AppResult<Value>>;
-    /// Le compte rendu part en mail, préparé par un agent.
-    fn mail<'a>(&'a self, state: &'a Arc<AppState>, meeting: String) -> BoxFuture<'a, AppResult<Value>>;
 }
 
 /// Les modèles dont les réunions se servent.

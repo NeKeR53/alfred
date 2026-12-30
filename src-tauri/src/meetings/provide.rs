@@ -9,7 +9,7 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use super::api::{AlfredInMeeting, Cutter, Followups, Match, Models, Moment, Proposal, Recent, Recording, Unknown, View, Voices};
-use super::{alfred, asking, audio_file, chunker, capture, db, diarize, followup, naming, recognize, replay, store, suite};
+use super::{alfred, asking, audio_file, chunker, capture, db, diarize, followup, naming, recognize, replay, store};
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
 use crate::kernel::state::AppState;
@@ -155,14 +155,6 @@ impl Followups for Suites {
 
     fn take(&self, state: &AppState, meeting: &str, checked: &[String]) -> AppResult<Vec<Proposal>> {
         followup::take(state, meeting, checked)
-    }
-
-    fn accept<'a>(&'a self, state: &'a Arc<AppState>, meeting: String, checked: Vec<String>) -> BoxFuture<'a, AppResult<Value>> {
-        Box::pin(suite::accept(state, meeting, checked))
-    }
-
-    fn mail<'a>(&'a self, state: &'a Arc<AppState>, meeting: String) -> BoxFuture<'a, AppResult<Value>> {
-        Box::pin(suite::mail(state, meeting))
     }
 }
 
