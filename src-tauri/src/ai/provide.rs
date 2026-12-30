@@ -145,7 +145,7 @@ impl Decisions for Laya {
         decisions::warm_for_module(state, module_dir)
     }
     fn decide<'a>(&'a self, state: &'a Arc<AppState>, args: &'a Value) -> BoxFuture<'a, AppResult<Value>> {
-        Box::pin(async move { decisions::handle(state, "frame.ai.decide", args).await.unwrap_or_else(|| Err(AppError::new("Commande frame.ai.decide inconnue."))) })
+        Box::pin(async move { decisions::handle(state, "frame.ai.decide", args).await.unwrap_or_else(|| Err(AppError::new("La décision locale est indisponible."))) })
     }
     fn ready(&self, state: &Arc<AppState>) {
         learned::ready(state)

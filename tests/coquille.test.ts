@@ -49,7 +49,9 @@ const rustFiles = [
     .map((name) => `src-tauri/src/entry/agent_tools/${name}`),
   "src-tauri/src/studio/page_recipes.rs",
   "src-tauri/src/studio/design_lint.rs",
-  ...readdirSync(`${process.cwd()}/src-tauri/src/studio/design_lint`).map((name) => `src-tauri/src/studio/design_lint/${name}`),
+  ...readdirSync(`${process.cwd()}/src-tauri/src/studio/design_lint`).map(
+    (name) => `src-tauri/src/studio/design_lint/${name}`,
+  ),
 ];
 
 describe("la coquille d’Alfred suit le socle installé", () => {

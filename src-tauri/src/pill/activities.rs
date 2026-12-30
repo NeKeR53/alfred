@@ -1273,7 +1273,8 @@ mod tests {
         let meeting = format!("m-{}", uuid::Uuid::new_v4().simple());
         meeting_started(&state, &meeting, "Point d’équipe", false);
         let owner = Owner::Meeting(meeting.clone());
-        let found = registry().find_owner(&owner).cloned().unwrap();
+        let found = registry().find_owner(&owner).cloned();
+        let found = found.unwrap_or_else(|| panic!("registre plein : {:?}", registry().list.iter().map(|known| format!("{:?}", known.owner)).collect::<Vec<_>>()));
         assert_eq!((found.kind, found.detail.as_deref()), (Kind::Listening, Some("Point d’équipe")));
         assert_eq!(found.label, crate::kernel::i18n::tr("J’écoute la réunion"));
         meeting_page(&state, &meeting, "reunions/direct");

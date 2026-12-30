@@ -79,7 +79,6 @@ const SQL: &[&str] = &[
     "accounts/client_cache.rs",
     "accounts/clients_store.rs",
     "accounts/vault_store.rs",
-    "agents/agent_capabilities.rs",
     "agents/agent_folders.rs",
     "agents/agent_missions.rs",
     "agents/agent_pages.rs",
@@ -96,7 +95,6 @@ const SQL: &[&str] = &[
     "agents/task_course.rs",
     "agents/watches.rs",
     "ai/learned/model_store.rs",
-    "automations/execution.rs",
     "automations/store.rs",
     "automations/supervision_store.rs",
     "automations/timed_store.rs",
@@ -119,7 +117,6 @@ const SQL: &[&str] = &[
     "pill/contents_store.rs",
     "pill/conversations_store.rs",
     "pill/launch_store.rs",
-    "pill/prepared.rs",
     "platform/app_backups.rs",
     "skills/grant_store.rs",
     "skills/kept_store.rs",
@@ -339,6 +336,10 @@ fn only_the_listed_files_cite_tauri() {
 #[test]
 fn only_the_storage_files_speak_sql() {
     const CALLS: [&str; 6] = [".execute(", ".execute_batch(", ".query_row(", ".query_map(", ".prepare(", ".prepare_cached("];
-    let found: Vec<&String> = SOURCES.iter().filter(|(_, source)| CALLS.iter().any(|call| source.contains(call))).map(|(file, _)| file).collect();
+    let found: Vec<&String> = SOURCES.iter().filter(|(_, source)| {
+        // Un contrat a aussi son `execute` : `state.port::<dyn CodeMode>().execute(…)`.
+        let source = source.replace(">().execute(", "").replace(">().prepare(", "");
+        CALLS.iter().any(|call| source.contains(call))
+    }).map(|(file, _)| file).collect();
     assert_eq!(found, SQL, "SQL dans un fichier de stockage seulement ; retirer de la liste un fichier qui n’en a plus");
 }
