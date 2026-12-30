@@ -1807,7 +1807,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
                 Some(Ok(clients)) => clients,
                 _ => Value::Array(Vec::new()),
             };
-            let mut view = overview(&space.snapshot()?, clients);
+            let mut view = overview(&space.snapshot_with(&crate::team_sync::problems)?, clients);
             // États partagés : un module consommateur y trouve l’état, ses paramètres décrits et l’appel à écrire.
             let shared = crate::states::agent_overview(&space);
             view["states"] = shared["states"].clone();
@@ -2283,7 +2283,7 @@ async fn call_tool_in_space(state: &Shared, conversation: &str, name: &str, args
         "check" => {
             let module: Option<String> = opt_arg(args, "module")?;
             let migrations = space_db::apply_migrations(&space)?;
-            let snapshot = space.snapshot()?;
+            let snapshot = space.snapshot_with(&crate::team_sync::problems)?;
             let keep = |owner: &str| module.as_deref().is_none_or(|wanted| wanted == owner);
             let mut pages = Vec::new();
             // Avertissements de design : à corriger aussi, mais ils n’empêchent pas `ok`.

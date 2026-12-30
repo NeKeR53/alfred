@@ -15,7 +15,8 @@ const LAST_SPACE: &str = "space.last";
 
 /// Vue de l’espace pour l’interface, avec les réglages du poste qui la complètent (données d’exemple).
 fn ui_snapshot(state: &AppState, space: &Space) -> AppResult<Value> {
-    let mut snapshot = space.snapshot()?;
+    // Partage en équipe : une table partagée doit exister et avoir une clé texte, sinon deux membres s’écrasent.
+    let mut snapshot = space.snapshot_with(&crate::team_sync::problems)?;
     snapshot.examples = crate::examples::modules(state);
     crate::kept_scripts::annotate(state, space, &mut snapshot);
     Ok(serde_json::to_value(snapshot)?)

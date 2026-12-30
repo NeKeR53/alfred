@@ -219,7 +219,8 @@ fn nothing_blocks_the_main_thread_and_blocking_calls_never_increase() {
     assert!(all("dispatch.rs").contains("blocking::off_workers(Box::pin(route("), "`dispatch` cède les fils d’exécution");
     assert!(all("server.rs").contains("from_fn(off_workers)"), "les routes locales cèdent les fils d’exécution");
 
-    assert!(!all("space.rs").contains("transpile_in("), "la relecture de l’espace recompile toutes ses pages");
+    let space = sources.iter().filter(|(file, _)| file.starts_with("space/"));
+    assert!(space.clone().count() > 0 && !space.into_iter().any(|(_, text)| text.contains("transpile_in(")), "la relecture de l’espace recompile toutes ses pages");
 
     let count = |rule: fn(&str) -> usize| -> Counts {
         sources.iter().map(|(file, text)| (file.clone(), rule(text))).filter(|(_, count)| *count > 0).collect()
