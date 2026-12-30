@@ -21,6 +21,9 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+use crate::accounts::api::blocking as blocking_vault;
+use crate::documents::api::Models as Documents;
+use crate::meetings::api::Models as Meetings;
 use crate::ai_providers::Capability;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::state::AppState;
@@ -160,11 +163,11 @@ async fn one(state: &Arc<AppState>, capability: Capability) -> AppResult<Option<
     };
     Ok(Some(match capability {
         Capability::Embeddings => single(capability, &blocking(crate::module_semantic::model_status).await?, crate::i18n::fr("EmbeddingGemma (multilingue)")),
-        Capability::Ocr => single(capability, &blocking(crate::ocr::model_status).await?, crate::i18n::fr("PP-OCR (50 langues)")),
+        Capability::Ocr => single(capability, &blocking(|state| state.port::<dyn Documents>().ocr_status(state)).await?, crate::i18n::fr("PP-OCR (50 langues)")),
         Capability::Decisions => single(capability, &blocking(crate::decisions::model_status).await?, crate::i18n::fr("Laya multilingue")),
-        Capability::Diarization => single(capability, &blocking(crate::meetings::diarize::model_status).await?, crate::i18n::fr("Nemotron (séparation des voix)")),
+        Capability::Diarization => single(capability, &blocking(|state| state.port::<dyn Meetings>().diarization_status(state)).await?, crate::i18n::fr("Nemotron (séparation des voix)")),
         Capability::Vision => {
-            let status = crate::vision::handle(state, "vision.model", &Value::Null).await.unwrap_or(Ok(Value::Null))?;
+            let status = state.port::<dyn Documents>().vision_command(state, "vision.model", &Value::Null).await.unwrap_or(Ok(Value::Null))?;
             let available = status["available"].as_bool().unwrap_or(false);
             let state_ref: &AppState = state;
             levels(state_ref, capability, &status, available)
@@ -222,7 +225,7 @@ async fn use_model(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         Capability::Transcription | Capability::Vision => {
             if known(&shape, &model)? {
                 if capability == Capability::Vision {
-                    crate::vision::handle(state, "vision.use", &json!({ "level": model })).await.unwrap_or(Ok(Value::Null))?;
+                    state.port::<dyn Documents>().vision_command(state, "vision.use", &json!({ "level": model })).await.unwrap_or(Ok(Value::Null))?;
                 } else {
                     voice(state, "voice.whisper.use", json!({ "level": model })).await?;
                 }
@@ -247,12 +250,12 @@ async fn download(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let level = json!({ "level": model });
     let started = match capability {
         Capability::Embeddings => crate::module_semantic::handle(state, "semantic.download", &Value::Null).await,
-        Capability::Ocr => crate::ocr::handle(state, "ocr.download", &Value::Null).await,
+        Capability::Ocr => Some(state.port::<dyn Documents>().download_ocr(state)),
         Capability::Decisions => crate::decisions::handle(state, "decisions.download", &Value::Null).await,
-        Capability::Diarization => crate::meetings::diarize::handle(state, "meetings.diarization.download", &Value::Null).await,
+        Capability::Diarization => Some(Ok(state.port::<dyn Meetings>().download_diarization(state))),
         Capability::Vision => {
             write_wanted(state, capability, Some(&model))?;
-            crate::vision::handle(state, "vision.download", &level).await
+            state.port::<dyn Documents>().vision_command(state, "vision.download", &level).await
         }
         Capability::Transcription => {
             write_wanted(state, capability, Some(&model))?;
@@ -304,9 +307,9 @@ async fn remove(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let removed = match capability {
         Capability::Embeddings => {
             let (state, model) = (state.clone(), arg::<String>(args, "model")?);
-            Some(crate::vault::blocking(move || crate::module_semantic::remove_former(&state, &model).map(|()| Value::Null)).await)
+            Some(blocking_vault(move || crate::module_semantic::remove_former(&state, &model).map(|()| Value::Null)).await)
         }
-        Capability::Vision => crate::vision::handle(state, "vision.remove", &level).await,
+        Capability::Vision => state.port::<dyn Documents>().vision_command(state, "vision.remove", &level).await,
         Capability::Transcription => crate::voice::handle(state, "voice.whisper.remove", &level).await,
         _ => None,
     };

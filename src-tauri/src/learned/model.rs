@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::vega::{self, EngineAnswer, Question};
+use crate::pill::api::{Attention, News, Presence};
 use crate::compute_worker::{Failure, Worker};
 use crate::error::{AppError, AppResult};
 use crate::model_files::{short_revision, unsupported, Installed, ModelSpec};
@@ -225,15 +226,15 @@ pub fn loading() -> bool {
 
 static PRELOADING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-fn watch_idle() {
+fn watch_idle(presence: Arc<dyn Presence>) {
     static WATCHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if WATCHING.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
-    std::thread::spawn(|| loop {
+    std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(30));
         // Pendant une conversation vocale, la phrase suivante peut venir à tout moment : il reste prêt.
-        let talking = crate::pill::live::active() || crate::pill::has_tale();
+        let talking = presence.in_live_conversation() || presence.presenting();
         let mut current = lock();
         if current.loaded.is_none() {
             WATCHING.store(false, std::sync::atomic::Ordering::SeqCst);
@@ -276,7 +277,7 @@ fn worker(state: &AppState, cpu_only: bool) -> AppResult<Arc<Worker>> {
             current.loaded = Some((worker.clone(), cpu_only));
             current.last_use = Some(Instant::now());
             drop(current);
-            watch_idle();
+            watch_idle(state.port::<dyn Presence>());
             Ok(worker)
         }
         Err(failure) => {
@@ -426,7 +427,7 @@ fn tell_once(state: &Arc<AppState>) {
         return;
     }
     let title = crate::i18n::tr("Le choix automatique de l’agent n’est pas encore prêt : son modèle n’a pas pu se télécharger. Alfred traite vos demandes comme avant et réessaiera seul.");
-    crate::pill::tell::tell(state, crate::pill::tell::Told { agent: crate::agent_roster::ALFRED, title: &title, bell: true, ..Default::default() });
+    state.port::<dyn Attention>().tell(state, News { agent: crate::agent_roster::ALFRED, title: &title, bell: true, ..Default::default() });
 }
 
 /// Télécharge le lecteur puis le moteur, fichier par fichier, vérifiés par la source.

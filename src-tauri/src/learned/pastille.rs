@@ -21,13 +21,13 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
 
 use serde_json::{json, Value};
 
 use super::journal::{self, Choice, Entry, Named, Status};
 use super::store::{normal, Source};
 use super::{model, Decided, Definition, Outcome, Owner, Reading, Waited, WAIT};
+use crate::pill::api::{Activity, Exchanges};
 use crate::error::{arg, AppError, AppResult};
 use crate::state::AppState;
 
@@ -564,7 +564,7 @@ pub fn entrusted(state: &AppState, coordinator: &str, agent: &str, request: Opti
             drop(memory);
             // La demande qu’un agent a rendue part chez celui-ci : la flèche de la pastille suit.
             if let Some(text) = given_back {
-                crate::pill::follows(&text, agent);
+                state.port::<dyn Exchanges>().follows(&text, agent);
             }
         }
         None => {
@@ -799,13 +799,7 @@ pub fn correct_by_tool(state: &Arc<AppState>, conversation: &str, args: &Value) 
     };
     // Le même « Arrêter » que la pastille.
     if let Some(wrong) = wrong {
-        let (state, agent) = (state.clone(), wrong.id);
-        crate::pill::background(async move {
-            let target = format!("{}{agent}", crate::pill::tell::AGENT_TARGET);
-            if let Err(error) = state.ask_ui(crate::pill::activities::STOP_REQUEST, json!({ "conversation": target }), Duration::from_secs(10)).await {
-                log::info!("Aiguilleur : tâche de {agent} non arrêtée : {}", error.message);
-            }
-        });
+        state.port::<dyn Activity>().stop_agent(state, &wrong.id);
     }
     if own {
         return Ok(json!({ "learned": true, "sent": false, "next": "Correction apprise. Fais la demande toi-même maintenant." }));
@@ -816,9 +810,9 @@ pub fn correct_by_tool(state: &Arc<AppState>, conversation: &str, args: &Value) 
     if may_have {
         return Ok(json!({ "learned": true, "sent": false, "next": format!("Correction apprise, rien n’est renvoyé : une mission est partie vers {name} sans dire pour quelle demande. S’il n’a pas celle-ci, confie-la-lui par `alfred send_to_agent`.") }));
     }
-    crate::pill::send_corrected_later(state, request.id.clone(), request.text.clone(), Target { id: label, name: name.clone() });
+    state.port::<dyn Exchanges>().resend(state, request.id.clone(), request.text.clone(), label, name.clone());
     // Comme un travail confié : la phrase courte qui finit ce tour ne se montre ni ne se dit (AP-58), la flèche la dit.
-    crate::pill::activities::entrusted(conversation);
+    state.port::<dyn Activity>().entrusted(conversation);
     Ok(json!({
         "learned": true,
         "sent": true,

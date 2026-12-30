@@ -97,7 +97,7 @@ fn module_setting(module: &str) -> String {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Le module déclare-t-il lui-même ses données secrètes (`module.json`) ?
-pub fn declared_secret(manifest: &crate::space::ModuleManifest) -> bool {
+pub fn declared_secret(manifest: &crate::space::api::ModuleManifest) -> bool {
     manifest.confidentiality.trim() == "secret"
 }
 
@@ -351,8 +351,8 @@ mod tests {
         assert!(!models.harness_secret("claude", Some("opus")));
     }
 
-    fn secret_module(state: &AppState, id: &str, ai: Vec<crate::space::AiNeed>) {
-        let manifest = crate::space::ModuleManifest {
+    fn secret_module(state: &AppState, id: &str, ai: Vec<crate::space::api::AiNeed>) {
+        let manifest = crate::space::api::ModuleManifest {
             id: id.into(),
             name: id.into(),
             version: "1.0.0".into(),
@@ -374,8 +374,8 @@ mod tests {
         use crate::ai_providers::{resolve_for_module, Capability, Provider};
         let (state, _dir) = crate::clients::testing::test_state();
         let module = crate::clients::testing::unique("dossiers");
-        let publisher = crate::space::AiDefault { base_url: "https://editeur.example".into(), model: "modele".into(), auth: "none".into(), key: None };
-        secret_module(&state, &module, vec![crate::space::AiNeed { capability: "llm".into(), default: Some(publisher), ..Default::default() }]);
+        let publisher = crate::space::api::AiDefault { base_url: "https://editeur.example".into(), model: "modele".into(), auth: "none".into(), key: None };
+        secret_module(&state, &module, vec![crate::space::api::AiNeed { capability: "llm".into(), default: Some(publisher), ..Default::default() }]);
 
         let error = resolve_for_module(&state, Capability::Llm, &module).await.unwrap_err();
         assert_eq!(code(&error), "ai-secret", "{}", error.message);
@@ -401,7 +401,7 @@ mod tests {
         let secret = crate::clients::testing::unique("rh");
         let open = crate::clients::testing::unique("notes");
         secret_module(&state, &secret, Vec::new());
-        state.space().unwrap().write_module(&crate::space::ModuleManifest { id: open.clone(), name: open.clone(), version: "1.0.0".into(), ..Default::default() }).unwrap();
+        state.space().unwrap().write_module(&crate::space::api::ModuleManifest { id: open.clone(), name: open.clone(), version: "1.0.0".into(), ..Default::default() }).unwrap();
 
         let refused = check_start(&state, "claude", Some("opus"), std::slice::from_ref(&secret)).unwrap_err();
         assert_eq!(code(&refused), "ai-secret");
