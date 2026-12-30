@@ -15,13 +15,7 @@ use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::space::types::{slug, valid_id};
 use crate::state::AppState;
 
-/// Nom de service sous lequel Alfred range ses secrets dans le trousseau.
-pub const SERVICE: &str = "app.alfred.desktop";
-
-pub const KIND_TOKEN: &str = "token";
-pub const KIND_BASIC: &str = "basic";
-pub const KIND_OAUTH2: &str = "oauth2";
-pub const KIND_CLIENT_CREDENTIALS: &str = "clientCredentials";
+pub use crate::accounts::api::{blocking, field, SecretEntry as Entry, KIND_BASIC, KIND_CLIENT_CREDENTIALS, KIND_OAUTH2, KIND_TOKEN, SERVICE};
 
 /// Champs gérés par Alfred lui-même (jetons obtenus) : jamais saisis ni lus par l’interface.
 pub const TOKEN_FIELDS: [&str; 3] = ["accessToken", "refreshToken", "expiresAt"];
@@ -436,12 +430,6 @@ pub fn delete_secret(id: &str) -> AppResult<()> {
     store().delete(id)
 }
 
-/// Le trousseau peut bloquer (le système demande parfois l’accord de l’utilisateur) : ses appels sortent des fils
-/// asynchrones pour ne pas figer le reste d’Alfred pendant ce temps.
-pub async fn blocking<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
-    tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| Err(AppError::new("Le coffre n’a pas répondu.")))
-}
-
 pub async fn read_secret_async(id: &str) -> AppResult<Option<Value>> {
     let id = id.to_string();
     blocking(move || read_secret(&id)).await
@@ -452,30 +440,9 @@ pub async fn write_secret_async(id: &str, value: Value) -> AppResult<()> {
     blocking(move || write_secret(&id, &value)).await
 }
 
-/// Champ texte non vide d’un secret.
-pub fn field<'a>(secret: Option<&'a Value>, name: &str) -> Option<&'a str> {
-    secret?.get(name)?.as_str().filter(|value| !value.is_empty())
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // Inventaire
 // ---------------------------------------------------------------------------------------------------------------
-
-/// Entrée du coffre telle que l’inventaire la connaît : aucun secret.
-#[derive(Debug, Clone)]
-pub struct Entry {
-    pub id: String,
-    pub label: String,
-    pub kind: String,
-    pub meta: Value,
-    pub updated_at: String,
-}
-
-impl Entry {
-    pub fn meta_text(&self, name: &str) -> Option<&str> {
-        self.meta.get(name)?.as_str().filter(|value| !value.is_empty())
-    }
-}
 
 /// Champs attendus pour un type d’entrée : ceux de `meta` (non secrets, obligatoires) et les champs secrets saisis
 /// par l’utilisateur, avec leur caractère obligatoire.
