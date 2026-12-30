@@ -8,6 +8,7 @@ use rusqlite::params;
 
 pub use super::api::Kind;
 use super::{clock, slots, Desk, Done, Machine};
+use crate::pill::api::{Activity, Attention};
 use crate::error::{AppError, AppResult};
 use crate::i18n::tr;
 use crate::state::AppState;
@@ -67,7 +68,7 @@ pub(super) fn set(state: &Arc<AppState>, kind: Kind, when: slots::When, subject:
     let subject = subject.map(|subject| subject.trim().to_string()).filter(|subject| !subject.is_empty());
     let id = format!("desk:{}", uuid::Uuid::new_v4().simple());
     state.app_db()?.execute("INSERT INTO desk_alarms (id, at, kind, subject) VALUES (?1, ?2, ?3, ?4)", params![id, at, kind.action(), subject])?;
-    crate::pill::launch::watch(state);
+    state.port::<dyn Activity>().schedules_changed(state);
     let said = match (kind, when) {
         (Kind::Timer, slots::When::In(seconds)) => {
             let left = clock::lasting(seconds);
@@ -175,7 +176,7 @@ pub(super) fn ring_due(state: &Arc<AppState>, machine: &dyn Machine, now: i64) -
             let hour = hour_of(alarm.at, date_of(now));
             title = tr(&crate::i18n::fr(format!("{title} (prévu à {hour})")));
         }
-        crate::pill::tell::card(state, &title, false);
+        state.port::<dyn Attention>().alert(state, &title, false);
         rung.push(title);
     }
     if !rung.is_empty() {

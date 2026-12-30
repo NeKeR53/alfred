@@ -19,7 +19,7 @@ const MIN_WORD: usize = 4;
 /// en panne laisse seulement ses noms de côté, la dictée n’en dépend pas.
 pub fn known(state: &AppState) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
-    match crate::meetings::voice_names(state) {
+    match state.port::<dyn crate::meetings::api::Voices>().names(state) {
         Ok(voices) => names.extend(voices),
         Err(error) => log::warn!("Dictée : noms des voix connues non lus : {}", error.message),
     }

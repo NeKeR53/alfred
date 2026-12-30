@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
-use crate::model_files::{short_revision, Installed, ModelSpec};
+use crate::ai::api::{hub_cache, short_revision, Installed, LocalModels, ModelSpec};
 use crate::state::AppState;
 
 const WHISPER: &str = "ggerganov/whisper.cpp";
@@ -96,7 +96,7 @@ impl Level {
     }
 
     pub fn installed(&self) -> Option<Installed> {
-        self.installed_in(&crate::model_files::hub_cache())
+        self.installed_in(&hub_cache())
     }
 
     /// Le fichier ggml du niveau, s’il est téléchargé.
@@ -186,7 +186,7 @@ where
     crate::blocking::spawn(async move {
         let notifier = state.clone();
         let notified = std::sync::atomic::AtomicU64::new(0);
-        let result = crate::model_files::fetch(&level.spec, &state, level.bytes, model_error, move |received, total| {
+        let result = state.port::<dyn LocalModels>().fetch(&level.spec, &state, level.bytes, &model_error, Box::new(move |received, total| {
             if let Ok(mut current) = download_state().lock() {
                 current.current = Some((level.id, received, total));
             }
@@ -194,7 +194,7 @@ where
                 notified.store(received, std::sync::atomic::Ordering::Relaxed);
                 notifier.emit(EVENT, Value::Null);
             }
-        })
+        }))
         .await;
         if let Ok(mut current) = download_state().lock() {
             current.current = None;

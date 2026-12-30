@@ -8,15 +8,6 @@
   ],
   "remaining": [
     "voice → agent_roster",
-    "voice → agent_traces",
-    "voice → ai_local",
-    "voice → ai_providers",
-    "voice → desk",
-    "voice → meetings",
-    "voice → model_files",
-    "voice → module_files",
-    "voice → permissions",
-    "voice → pill",
-    "voice → watchman"
+    "voice → agent_traces"
   ]
 }
