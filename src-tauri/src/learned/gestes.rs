@@ -19,27 +19,11 @@ use super::{Decided, Definition, Outcome, Owner, Waited, WAIT};
 use crate::error::AppError;
 use crate::state::AppState;
 
-pub const ID: &str = "pastille/geste";
+pub use crate::ai::api::{Gesture, GESTURE_ID as ID, GESTURE_MAX_WORDS as MAX_WORDS};
 
 /// Au-delà, ce n’est plus un geste : une demande pour l’agent.
-pub const MAX_WORDS: usize = 160;
 
 const INSTRUCTIONS: &str = "Que veut l’utilisateur pour ce qui est affiché à l’écran ?";
-
-/// Ce que l’utilisateur veut faire de ce qui est affiché.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Gesture {
-    Agree,
-    Refuse,
-    Change,
-    Next,
-    Previous,
-    See,
-    Close,
-    Choose,
-    /// Attendre, une question, une autre demande : l’agent.
-    Other,
-}
 
 /// (geste, identifiant, nom montré, texte lu par le modèle).
 const GESTURES: [(Gesture, &str, &str, &str); 9] = [

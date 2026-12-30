@@ -2,3 +2,686 @@
 //!
 //! Le contrat du domaine : ce que les autres peuvent lui demander, et les données échangées. Il ne cite que le noyau et
 //! d’autres contrats. Un appelant passe par `state.port::<dyn ai::api::…>()` (`docs/domaines.md`).
+#![allow(dead_code)]
+
+use std::collections::{BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use futures_util::future::BoxFuture;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::error::{AppError, AppResult};
+use crate::state::AppState;
+
+/// Où tourne une capacité d’IA, pour le cœur, un module ou la mémoire.
+pub trait Engines: Send + Sync {
+    /// `Local`, `Remote` ou `Managed`. Lit la base et le trousseau hors du fil asynchrone.
+    fn resolve<'a>(&'a self, state: &'a Arc<AppState>, capability: Capability) -> BoxFuture<'a, AppResult<Provider>>;
+    /// La même question depuis un fil bloquant.
+    fn resolve_blocking(&self, state: &AppState, capability: Capability) -> AppResult<Provider>;
+    /// Pour un module : sa proposition et ses réglages. Rien d’utilisable : l’erreur [`setup_needed`].
+    fn resolve_for_module<'a>(&'a self, state: &'a Arc<AppState>, capability: Capability, module: &'a str) -> BoxFuture<'a, AppResult<Provider>>;
+    fn resolve_for_module_blocking(&self, state: &AppState, module: &str, capability: Capability) -> AppResult<Provider>;
+    /// La capacité passe-t-elle par un service ? Sans lire le trousseau.
+    fn uses_service(&self, state: &AppState, capability: Capability) -> bool;
+    /// Le module déclare-t-il cette capacité ?
+    fn declares(&self, state: &AppState, module: &str, capability: Capability) -> bool;
+    /// Les étapes « IA » de la configuration d’un module. `manifest` : son `module.json`.
+    fn module_steps(&self, state: &AppState, manifest: &Value) -> AppResult<Vec<Value>>;
+    /// Ce qu’il faut dire à l’utilisateur avant d’installer ce module.
+    fn module_warnings(&self, manifest: &Value) -> AppResult<Vec<String>>;
+    /// Les champs d’IA de `module.json` qui ne vont pas.
+    fn manifest_problems(&self, manifest: &Value) -> AppResult<Vec<String>>;
+    /// Le modèle de la consolidation de la mémoire, et ce qui le décide. Hors d’un fil asynchrone.
+    fn memory_model(&self, state: &AppState) -> AppResult<Value>;
+    fn set_memory_model(&self, state: &AppState, args: &Value) -> AppResult<Value>;
+    /// Le service qui rédige la consolidation ; aucun : `None`.
+    fn memory_writer(&self, state: &AppState) -> AppResult<Option<RemoteProvider>>;
+}
+
+/// Demander un texte, un vecteur ou du son à un service distant.
+pub trait Inference: Send + Sync {
+    /// Vecteurs normalisés, dans l’ordre des textes. Bloquant : depuis un fil à soi.
+    fn embed_blocking(&self, remote: &RemoteProvider, texts: &[String]) -> AppResult<Vec<Vec<f32>>>;
+    /// La réponse du modèle de langage. Bloquant : depuis un fil à soi.
+    fn chat_blocking(&self, remote: &RemoteProvider, messages: &[ChatMessage], options: ChatOptions) -> AppResult<String>;
+    /// Texte et passages d’un WAV ([`wav_bytes`]).
+    fn transcribe<'a>(&'a self, remote: &'a RemoteProvider, wav: Vec<u8>, language: Option<&'a str>) -> BoxFuture<'a, AppResult<Transcript>>;
+    /// Qui parle quand.
+    fn diarize<'a>(&'a self, remote: &'a RemoteProvider, wav: Vec<u8>, language: Option<&'a str>) -> BoxFuture<'a, AppResult<Vec<Segment>>>;
+    fn speak<'a>(&'a self, remote: &'a RemoteProvider, text: &'a str) -> BoxFuture<'a, AppResult<Audio>>;
+}
+
+/// Modèles secrets : ce qu’un module secret peut utiliser.
+pub trait Secrecy: Send + Sync {
+    fn module_secret(&self, state: &AppState, module: &str) -> bool;
+    fn secret_modules(&self, state: &AppState) -> BTreeSet<String>;
+    /// Modules dont un agent de cette conversation ne voit rien.
+    fn hidden_modules(&self, state: &AppState, conversation: &str) -> BTreeSet<String>;
+    fn guard_module(&self, state: &AppState, conversation: &str, module: &str) -> AppResult<()>;
+    /// Pour le script gardé d’un agent qu’une automatisation lance.
+    fn guard_module_for_agent(&self, state: &AppState, agent: &str, module: &str) -> AppResult<()>;
+    /// Pour une fonction (« module/fonction »).
+    fn guard_reference(&self, state: &AppState, conversation: &str, reference: &str) -> AppResult<()>;
+    /// Avant d’ouvrir une session d’agent sur ces modules.
+    fn check_start(&self, state: &AppState, provider: &str, model: Option<&str>, modules: &[String]) -> AppResult<()>;
+    fn conversation_secret(&self, state: &AppState, conversation: &str) -> bool;
+    fn harness_secret(&self, state: &AppState, provider: &str, model: Option<&str>) -> bool;
+    fn provider_secret(&self, state: &AppState, provider: &Provider) -> bool;
+    /// « Codex · modèle par défaut ».
+    fn harness_title(&self, provider: &str, model: Option<&str>) -> String;
+}
+
+/// Les modèles téléchargés : lequel est choisi, et le télécharger.
+pub trait LocalModels: Send + Sync {
+    /// Le modèle choisi par l’utilisateur, même s’il n’est pas encore là.
+    fn wanted(&self, state: &AppState, capability: Capability) -> Option<String>;
+    fn want(&self, state: &AppState, capability: Capability, model: Option<&str>) -> AppResult<()>;
+    fn choose_transcription<'a>(&'a self, state: &'a Arc<AppState>, model: &'a str) -> BoxFuture<'a, AppResult<Value>>;
+    /// Télécharge la dernière révision et la rend. `progress(reçu, total)` suit l’ensemble.
+    fn fetch<'a>(
+        &'a self,
+        spec: &'a ModelSpec,
+        state: &'a AppState,
+        total_hint: u64,
+        error: &'a (dyn Fn(String) -> AppError + Send + Sync),
+        progress: Box<dyn Fn(u64, u64) + Send + Sync>,
+    ) -> BoxFuture<'a, AppResult<String>>;
+}
+
+/// Les décisions locales : décider, lire une phrase, apprendre d’une correction.
+pub trait Decisions: Send + Sync {
+    /// Prépare les décisions d’une page de ce module.
+    fn warm_for_module(&self, state: &Arc<AppState>, module_dir: PathBuf);
+    /// `ai.decide` d’un module.
+    fn decide<'a>(&'a self, state: &'a Arc<AppState>, args: &'a Value) -> BoxFuture<'a, AppResult<Value>>;
+    /// Charge le modèle et les apprentissages avant qu’ils servent.
+    fn ready(&self, state: &Arc<AppState>);
+    fn ensure_after_startup(&self, state: &Arc<AppState>);
+    /// Note que `text`, des mots de l’utilisateur, vaut `label`.
+    fn learn(&self, state: &AppState, id: &str, text: &str, label: &str, source: Source) -> AppResult<Source>;
+
+    /// La décision qui lit ce texte d’ordre, d’après sa situation.
+    fn action_id(&self, text: &str) -> &'static str;
+    fn action_situation(&self, tale: Option<&str>, shown: bool, video: Option<bool>, listening: bool, live: bool) -> String;
+    fn action_text(&self, said: &str, situation: &str) -> String;
+    /// Assez court pour une action.
+    fn action_is_short(&self, text: &str) -> bool;
+    /// L’action lue, si elle est sûre.
+    fn read_action<'a>(&'a self, state: &'a Arc<AppState>, text: &'a str) -> BoxFuture<'a, Option<&'static str>>;
+    /// Les commandes de l’ordinateur : (action, langue, phrase).
+    fn desk_phrases(&self) -> &'static [(&'static str, String, String)];
+
+    fn gesture_ids(&self) -> Vec<&'static str>;
+    /// Les mots déjà entendus dans un accord.
+    fn agreements(&self, state: &AppState) -> HashSet<String>;
+    fn read_gesture<'a>(&'a self, state: &'a Arc<AppState>, text: &'a str) -> BoxFuture<'a, Option<Gesture>>;
+
+    /// Le texte lu pour savoir si une phrase de réunion s’adresse à Alfred.
+    fn address_text(&self, previous: &[(&str, &str)], mark: &str, phrase: &str) -> String;
+    fn read_address<'a>(&'a self, state: &'a Arc<AppState>, text: &'a str) -> BoxFuture<'a, Option<Choice>>;
+    fn address_action(&self, choice: Option<Choice>, called: Call, speaker: Speaker, following: bool) -> Action;
+}
+
+/// L’aiguilleur des demandes de la pastille et son journal.
+pub trait Routing: Send + Sync {
+    /// L’agent qui reçoit seul cette demande. `speaking` : celui qui vient de parler.
+    fn route<'a>(&'a self, state: &'a Arc<AppState>, text: &'a str, speaking: Option<Target>) -> BoxFuture<'a, Routed>;
+    /// La demande est partie seule : comptée, pour mesurer les corrections.
+    fn routed(&self, state: &AppState, text: &str);
+    fn routed_context(&self, by: By) -> Value;
+    fn routed_to(&self, state: &AppState, agent: &str, request: &str);
+    /// `false` : l’agent l’a rendue.
+    fn routed_finished(&self, state: &AppState, agent: &str, request: &str) -> bool;
+    /// Les agents sans exemples de départ : (identifiant, texte de la fiche).
+    fn missing_examples(&self, state: &AppState) -> Vec<(String, String)>;
+    fn alfred_context(&self, current: Option<&str>, rerouted_from: Option<&str>, missing: &[(String, String)]) -> Option<Value>;
+    fn sent_to_alfred(&self, conversation: &str, request: &str, text: &str, started: i64, rerouted: bool);
+    fn alfred_finished(&self, state: &AppState, asked_in: &str, request: &str, used: &str, done: bool);
+    /// Note qu’Alfred a confié une mission ; `false` : aucune demande connue.
+    fn entrusted(&self, state: &AppState, coordinator: &str, agent: &str, request: Option<&str>, mission: Option<&str>) -> bool;
+    /// La demande de l’utilisateur à l’origine d’une mission.
+    fn asked_for(&self, mission: &str) -> Option<String>;
+
+    fn journal_add(&self, state: &AppState, entry: Entry);
+    fn journal_refused(&self, state: &AppState, request: &str);
+    fn journal_in_turn(&self, state: &AppState, request: &str, turn: &str);
+    fn journal_in_trace(&self, state: &AppState, request: &str, trace: &str);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Capacités
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Ce qu’un modèle d’IA fait pour Alfred.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Capability {
+    /// Vecteurs de la recherche par le sens (`module_semantic.rs`).
+    Embeddings,
+    /// Parole → texte : dictée (`voice/dictation.rs`), comptes rendus de réunion.
+    Transcription,
+    /// Texte → parole : la voix d’Alfred (`voice/tts.rs`).
+    Speech,
+    /// Qui parle quand, dans un enregistrement (réunions).
+    Diarization,
+    /// Texte des images et des PDF scannés (`ocr.rs`).
+    Ocr,
+    /// Compréhension d’une image (slides d’une réunion, captures).
+    Vision,
+    /// Génération de texte.
+    Llm,
+    /// Décisions typées de `ai.decide` (`decisions.rs`).
+    Decisions,
+}
+
+/// Où tourne une capacité.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Provider {
+    /// Sur cet ordinateur : le code local de la capacité.
+    Local,
+    /// Le service de l’utilisateur (ou celui fourni par un module).
+    Remote(RemoteProvider),
+    /// Le service IA fourni avec Alfred.
+    Managed(RemoteProvider),
+}
+
+/// Un service compatible OpenAI.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RemoteProvider {
+    /// Adresse normalisée, sans `/` final (`https://api.openai.com/v1`) : les chemins s’y ajoutent.
+    pub base_url: String,
+    pub model: String,
+    pub api_key: Option<String>,
+    /// Voix demandée par [`speak`] ; vide : celle du service.
+    pub voice: String,
+}
+
+/// Erreur « à configurer » : l’interface en fait une invitation à la configuration du module. `detail.code` vaut
+/// `ai-setup`.
+pub fn setup_needed(module: &str, capability: Capability) -> AppError {
+    AppError::with_detail(
+        format!(
+            "{} n’est pas configurée pour le module « {module} » : installez le modèle local ou choisissez un service dans la configuration du module.",
+            capability.label()
+        ),
+        json!({ "code": "ai-setup", "module": module, "capability": capability.id() }),
+    )
+}
+
+/// Un passage d’une transcription, en secondes. `speaker` : le locuteur, quand le service le donne.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Segment {
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speaker: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Transcript {
+    pub text: String,
+    pub segments: Vec<Segment>,
+}
+
+/// Un enregistrement mono en WAV 16 bits, pour [`transcribe`] et [`diarize`].
+pub fn wav_bytes(samples: &[f32], sample_rate: u32) -> Vec<u8> {
+    let data = (samples.len() * 2) as u32;
+    let mut out = Vec::with_capacity(44 + data as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&sample_rate.to_le_bytes());
+    out.extend_from_slice(&(sample_rate * 2).to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data.to_le_bytes());
+    for sample in samples {
+        out.extend_from_slice(&((sample.clamp(-1.0, 1.0) * 32_767.0) as i16).to_le_bytes());
+    }
+    out
+}
+
+/// De l’audio prononcé : mono, en flottants.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Audio {
+    pub sample_rate: u32,
+    pub samples: Vec<f32>,
+}
+
+/// Une partie d’un message : du texte, ou une image envoyée en data URI.
+#[derive(Clone, Debug)]
+pub enum Part {
+    Text(String),
+    Image { mime: String, bytes: Vec<u8> },
+}
+
+/// Un message de conversation (`system`, `user`, `assistant`).
+#[derive(Clone, Debug)]
+pub struct ChatMessage {
+    pub role: String,
+    pub parts: Vec<Part>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ChatOptions {
+    pub max_tokens: Option<u32>,
+    /// Réponse en objet JSON (`response_format: json_object`).
+    pub json: bool,
+}
+
+/// Un objet JSON dans une réponse : tel quel, ou dans un bloc ```json, ou entre la première `{` et la dernière `}`.
+pub fn json_in(text: &str) -> Option<Value> {
+    let text = text.trim();
+    if let Ok(value) = serde_json::from_str::<Value>(text) {
+        return Some(value);
+    }
+    let (start, end) = (text.find('{')?, text.rfind('}')?);
+    serde_json::from_str(text.get(start..=end)?).ok()
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Secret
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Refus : `detail.code = "ai-secret"`, pour que l’interface invite à choisir un modèle secret pour ce module.
+pub fn refused(module: &str, what: &str) -> AppError {
+    AppError::with_detail(
+        format!(
+            "Le module « {module} » est secret : {what} Choisissez un modèle estampillé secret (Réglages › Modèles, ou les réglages du module)."
+        ),
+        json!({ "code": "ai-secret", "module": module }),
+    )
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Modèles téléchargés
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Un modèle : son dépôt Hugging Face et les fichiers dont Alfred a besoin.
+pub struct ModelSpec {
+    pub repo: &'static str,
+    /// Dossier de l’ancien emplacement, sous `<données d’Alfred>/models`.
+    pub legacy_dir: &'static str,
+    /// Révision que figeaient les versions précédentes d’Alfred : celle d’une copie de l’ancien dossier, ou d’une
+    /// copie du cache sans `refs/main`.
+    pub legacy_revision: &'static str,
+    /// Chemins dans le dépôt (et sous le dossier du modèle).
+    pub files: &'static [&'static str],
+}
+
+/// Un modèle installé : où le lire, et à quelle révision.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Installed {
+    pub dir: PathBuf,
+    pub revision: String,
+}
+
+/// Révision courte, pour l’affichage.
+pub fn short_revision(revision: &str) -> String {
+    revision.chars().take(7).collect()
+}
+
+/// Un modèle installé qu’Alfred ne sait pas charger (configuration, noms ou formes de tenseurs) : une version plus
+/// récente au format changé. `detail` dit ce qui manque.
+pub fn unsupported(spec: &ModelSpec, installed: &Installed, detail: &str) -> String {
+    crate::i18n::fr(format!(
+        "la version {} du modèle {} n’est pas prise en charge par cette version d’Alfred ({detail}). Une mise à jour d’Alfred est nécessaire.",
+        short_revision(&installed.revision),
+        spec.repo
+    ))
+}
+
+/// Dossier de Hugging Face, comme ses bibliothèques le calculent : `HF_HOME`, puis `XDG_CACHE_HOME/huggingface`, puis
+/// `~/.cache/huggingface`. (hf-hub 1.0 ne lit que `HOME`, absente sous Windows : Alfred lui donne le cache.)
+pub(crate) fn hf_home(env: impl Fn(&str) -> Option<String>) -> PathBuf {
+    if let Some(home) = env("HF_HOME") {
+        return PathBuf::from(home);
+    }
+    if let Some(cache) = env("XDG_CACHE_HOME") {
+        return Path::new(&cache).join("huggingface");
+    }
+    let home = env("HOME").or_else(|| env("USERPROFILE")).map(PathBuf::from).unwrap_or_default();
+    home.join(".cache").join("huggingface")
+}
+
+pub(crate) fn hub_cache_in(env: impl Fn(&str) -> Option<String>) -> PathBuf {
+    env("HF_HUB_CACHE").or_else(|| env("HUGGINGFACE_HUB_CACHE")).map(PathBuf::from).unwrap_or_else(|| hf_home(env).join("hub"))
+}
+
+/// Cache Hugging Face : `HF_HUB_CACHE`, puis `HUGGINGFACE_HUB_CACHE`, puis `hub` dans le dossier de Hugging Face.
+pub fn hub_cache() -> PathBuf {
+    hub_cache_in(env)
+}
+
+pub(crate) fn env(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.trim().is_empty())
+}
+
+/// La décision « à quel agent va cette demande ».
+pub const ROUTING_ID: &str = "pastille/agent";
+/// La décision « quel geste disent ces mots ».
+pub const GESTURE_ID: &str = "pastille/geste";
+/// La décision « cette phrase s’adresse-t-elle à Alfred ».
+pub const ADDRESS_ID: &str = "conversation/adresse";
+/// Au-delà, des mots ne sont pas un geste.
+pub const GESTURE_MAX_WORDS: usize = 160;
+/// L’action qui n’agit pas : l’agent.
+pub const ACTION_AGENT: &str = "agent";
+
+// ---------------------------------------------------------------------------------------------------------------
+// Apprentissage
+// ---------------------------------------------------------------------------------------------------------------
+
+/// D’où vient un exemple : les mots de l’utilisateur (sa demande, rangée par Alfred, ou sa correction), ou un exemple
+/// de départ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    /// Le choix final d’Alfred sur une demande de l’utilisateur (un agent, ou lui-même).
+    Alfred,
+    /// Alfred a corrigé la route : son choix contredit l’aiguilleur, un agent a rendu la demande, ou l’utilisateur l’a
+    /// dit (« non, c’est pour Agenda »).
+    Correction,
+    /// Exemple de départ, écrit par Alfred d’après la fiche d’un choix (jamais tiré d’un contenu lu), ou livré avec
+    /// Alfred. Jamais rangé dans `exemples.jsonl` : recalculé à chaque apprentissage (`depart.rs`).
+    Depart,
+}
+
+/// Un agent choisi par l’aiguilleur.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub id: String,
+    pub name: String,
+}
+
+/// Ce que l’aiguilleur a fait d’une demande : sa ligne dans le journal, et l’agent qui la reçoit seul (`None` : Alfred
+/// la traite).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Routed {
+    pub request: String,
+    pub target: Option<Target>,
+    /// La suite de l’échange en cours, sans aucun doute : il continue.
+    pub follows: bool,
+}
+
+/// Qui a confié une demande à un agent sans tour d’Alfred : l’aiguilleur, ou Alfred qui le corrige (`learned_correct`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum By {
+    Router,
+    /// L’aiguilleur, parce que la phrase continue l’échange avec cet agent (AP-127).
+    Follow,
+    Alfred,
+}
+
+/// Ce que l’aiguilleur a fait d’une demande.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Status {
+    /// Sûr de lui : confiée seule à un agent.
+    Solo,
+    /// Sûr que la demande est pour Alfred.
+    Alfred,
+    /// Hésitant : Alfred choisit.
+    Doubt,
+    /// Pas encore assez d’exemples pour confier seul.
+    Training,
+    /// Modèle absent, ou en téléchargement.
+    Missing,
+    Downloading,
+    /// Le processus du modèle démarrait.
+    Cold,
+    /// Plus lent que le délai de la pastille.
+    Slow,
+    Failed,
+    /// Un geste compris et fait par Laya, sans tour d’agent (AP-120). Il ne compte dans aucun taux.
+    Gesture,
+}
+
+/// Le geste fait (`gestes.rs`), et l’agent qui demandait ; `None` : Alfred.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GestureDone {
+    pub id: String,
+    pub agent: Option<Named>,
+}
+
+/// Un agent et son nom du moment : il peut disparaître ensuite.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Named {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Learned {
+    Kept,
+    Learned,
+}
+
+/// Qui a corrigé une demande confiée seule, et vers qui.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Correction {
+    pub by: Named,
+    pub to: Vec<Named>,
+    pub at: i64,
+}
+
+/// « 14 fois sur 17 ».
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rate {
+    pub same: usize,
+    pub of: usize,
+}
+
+/// « 6 demandes, dont 1 corrigée ».
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Solo {
+    pub count: u64,
+    pub corrected: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub id: String,
+    pub at: i64,
+    pub text: String,
+    pub status: Status,
+    /// Ce que l’aiguilleur a proposé, même arrivé après le délai.
+    pub proposed: Option<Named>,
+    pub confidence: Option<f64>,
+    pub error: Option<String>,
+    /// Exemples appris et minimum pour confier seul, pendant l’entraînement.
+    pub examples: Option<usize>,
+    pub min_examples: Option<usize>,
+    /// Le choix final, comme l’aiguilleur l’apprend (un agent, ou `alfred`) ; `None` tant qu’Alfred n’a pas fini.
+    pub choice: Option<String>,
+    /// Les agents choisis par Alfred ; vide s’il a traité la demande lui-même.
+    #[serde(default)]
+    pub chosen: Vec<Named>,
+    pub example: Option<Learned>,
+    pub weight: Option<f32>,
+    /// L’aiguilleur avait-il proposé ce choix ? `None` : rien à comparer.
+    pub same: Option<bool>,
+    #[serde(default)]
+    pub gesture: Option<GestureDone>,
+    /// La suite de l’échange avec celui qui la reçoit (AP-127).
+    #[serde(default)]
+    pub follows: bool,
+    /// Le poids du sujet en main a joué (AP-141) : `confidence` est la confiance après lui.
+    #[serde(default)]
+    pub subject_weight: bool,
+    /// L’agent a dit que la demande n’était pas pour lui (`reroute`) ; pour un geste, l’utilisateur l’a repris.
+    #[serde(default)]
+    pub refused: bool,
+    pub correction: Option<Correction>,
+    /// Son choix vient de `learned_correct` : la fin du tour d’Alfred ne le remplace pas.
+    #[serde(default)]
+    pub by_tool: bool,
+    /// Le message de la demande dans le fil d’Alfred, quand Alfred l’a reçue.
+    pub turn: Option<String>,
+    /// La trace « Alfred → Mails » d’une demande confiée seule (`agent_traces`).
+    pub trace: Option<String>,
+    #[serde(default)]
+    pub rate: Rate,
+    #[serde(default)]
+    pub solo: Solo,
+}
+
+/// Ce que l’utilisateur veut faire de ce qui est affiché.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Gesture {
+    Agree,
+    Refuse,
+    Change,
+    Next,
+    Previous,
+    See,
+    Close,
+    Choose,
+    /// Attendre, une question, une autre demande : l’agent.
+    Other,
+}
+
+/// Le choix lu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Choice {
+    Request,
+    Help,
+    Rest,
+}
+
+/// Comment la phrase nomme Alfred.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Call {
+    /// Pas appelé : absent, ou seulement cité.
+    No,
+    /// Appelé en tête, suivi d’une virgule : seul appel qui part sans modèle.
+    Head,
+    /// Appelé en tête sans ponctuation, en incise ou à la fin.
+    Elsewhere,
+    /// Une question qui le tutoie et le nomme : « Tu as bien reçu mon message, Alfred ? ».
+    Asked,
+}
+
+/// Les mots qui s’adressent à la personne à qui l’on parle.
+const SECOND_PERSON: [&str; 14] = ["tu", "te", "toi", "peux-tu", "t'es", "t'as", "you", "du", "dir", "dich", "puedes", "tienes", "puoi", "hai"];
+
+/// Les formes du nom, transcription fautive comprise.
+const NAMES: [&str; 5] = ["alfred", "alfrede", "alfret", "alfredo", "halfred"];
+
+/// Mots qui peuvent précéder le nom en tête : « Dis Alfred », « Bon, Alfred ».
+const BEFORE_HEAD: [&str; 22] = [
+    "ok", "okay", "dis", "dis-moi", "hey", "he", "bon", "alors", "euh", "salut", "allez", "et", "aussi", "moi", "oh", "hi", "so", "also", "oye", "ehi", "vale", "s'il",
+];
+
+const POLITE: [&str; 4] = ["te", "plait", "please", "bitte"];
+
+/// Après le nom en tête, ces mots font de la phrase un récit (« Alfred a trouvé ») et non un appel.
+const STORY: [&str; 40] = [
+    "a", "est", "etait", "va", "avait", "sera", "serait", "aurait", "sait", "disait", "dit", "pense", "m'a", "m'avait", "nous", "l'a", "s'est", "is", "was", "has", "had", "will", "would", "found", "said",
+    "did", "hat", "ist", "war", "wird", "es", "fue", "encontro", "ha", "e", "era", "sta", "si", "c'est", "il",
+];
+
+/// Avant le nom sans virgule, il est le complément (« je demanderai à Alfred »).
+const OBJECT: [&str; 22] = [
+    "a", "avec", "de", "pour", "chez", "que", "qu'", "c'est", "est", "to", "with", "ask", "tell", "of", "for", "about", "mit", "von", "zu", "con", "di", "ad",
+];
+
+fn fold(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à' | 'â' | 'á' | 'ä' => 'a',
+            'è' | 'é' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' | 'í' | 'ì' => 'i',
+            'ô' | 'ö' | 'ó' | 'ò' => 'o',
+            'ù' | 'û' | 'ü' | 'ú' => 'u',
+            'ç' => 'c',
+            '’' => '\'',
+            other => other,
+        })
+        .collect::<String>()
+        .replace("al fred", "alfred")
+}
+
+/// Alfred est-il interpellé : nom en tête, en incise entre virgules, ou à la fin d’une demande, et pas seulement cité ?
+pub fn calls_alfred(text: &str) -> Call {
+    let folded = fold(text);
+    let question = folded.trim_end().ends_with('?');
+    // Chaque mot, et la ponctuation qui le suit.
+    let mut words: Vec<(String, bool)> = Vec::new();
+    for raw in folded.split_whitespace() {
+        let core = raw.trim_matches(|c: char| !c.is_alphanumeric() && c != '\'' && c != '-');
+        let cut = raw.trim_start_matches(|c: char| !c.is_alphanumeric()).ends_with([',', ':', ';', '.', '!', '?', '…']);
+        if core.is_empty() {
+            if let Some(last) = words.last_mut() {
+                last.1 = true;
+            }
+            continue;
+        }
+        words.push((core.to_string(), cut));
+    }
+    let is_name = |word: &str| NAMES.contains(&word);
+    let mut head = 0;
+    while words.get(head).is_some_and(|(word, _)| BEFORE_HEAD.contains(&word.as_str()) || POLITE.contains(&word.as_str())) {
+        head += 1;
+    }
+    if words.get(head).is_some_and(|(word, _)| is_name(word)) {
+        let punctuated = words[head].1;
+        let story = words.get(head + 1).is_some_and(|(next, _)| STORY.contains(&next.as_str()));
+        // « Alfred, c’est mon grand-père » : un récit même après la virgule.
+        let told = words.get(head + 1).is_some_and(|(next, _)| matches!(next.as_str(), "c'est" | "c'etait" | "il" | "elle" | "est" | "etait"));
+        return match (punctuated, if punctuated { told } else { story }) {
+            (_, true) => Call::No,
+            (true, _) => Call::Head,
+            (false, _) => Call::Elsewhere,
+        };
+    }
+    let Some(at) = words.iter().position(|(word, _)| is_name(word)) else { return Call::No };
+    let before = at.checked_sub(1).map(|i| &words[i]);
+    let comma_before = before.is_some_and(|(_, cut)| *cut);
+    let after_cut = words[at].1;
+    let last = words[at + 1..].iter().all(|(word, _)| POLITE.contains(&word.as_str()) || matches!(word.as_str(), "stp" | "merci" | "s'il"));
+    // « Je demanderai à Alfred », « Ich frage später Alfred » : il est à qui l’on demandera, pas à qui l’on parle.
+    let asked_later = words[..at].iter().any(|(word, _)| matches!(word.as_str(), "demanderai" | "demandera" | "demandons" | "frage" | "fragen"));
+    let object = asked_later || before.is_some_and(|(word, _)| OBJECT.contains(&word.as_str()));
+    let story = words.get(at + 1).is_some_and(|(next, _)| STORY.contains(&next.as_str()));
+    let spoken_to = words.iter().any(|(word, _)| SECOND_PERSON.contains(&word.as_str()));
+    let called = (comma_before && (after_cut || last)) || (last && at > 0 && !object);
+    if question && spoken_to && !object && (called || after_cut || !story) {
+        return Call::Asked;
+    }
+    if called {
+        return Call::Elsewhere;
+    }
+    Call::No
+}
+
+/// Qui a dit la phrase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Speaker {
+    User,
+    Other,
+    /// Plusieurs personnes, et la voix n’est pas reconnue.
+    Unknown,
+}
+
+/// Ce qu’Alfred fait d’une phrase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Elle part comme une demande dictée.
+    Direct,
+    /// Une question Oui / Non à l’utilisateur.
+    Propose,
+    /// Alfred cherche ce qui aiderait.
+    Help,
+    Nothing,
+}
