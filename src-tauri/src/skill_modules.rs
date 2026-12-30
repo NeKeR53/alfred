@@ -370,7 +370,8 @@ pub fn function_file(manifest: &ModuleManifest, function: &str) -> Option<PathBu
 }
 
 /// Une fonction déduite d’un script du skill : appelée avec ses arguments de ligne de commande.
-pub fn takes_args(manifest: &ModuleManifest, function: &str) -> bool {
+#[cfg(test)]
+fn takes_args(manifest: &ModuleManifest, function: &str) -> bool {
     manifest.skill_link.as_ref().is_some_and(|link| link.takes_args(function))
 }
 
@@ -516,7 +517,8 @@ fn script_options(text: &str) -> Vec<String> {
 }
 
 /// Dossier courant d’une fonction : celui du skill pour une fonction du skill, sinon celui du module.
-pub fn function_dir(space: &Space, manifest: &ModuleManifest, function: &str) -> PathBuf {
+#[cfg(test)]
+fn function_dir(space: &Space, manifest: &ModuleManifest, function: &str) -> PathBuf {
     match manifest.skill_link.as_ref().and_then(|link| link.function_dir(function)) {
         Some(dir) => dir.to_path_buf(),
         None => space.module_dir(&manifest.id),

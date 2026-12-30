@@ -18,7 +18,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::{local_function, valid_id, ModuleManifest, Space, WebhookDecl};
+use crate::space::types::{local_function, valid_id, Space};
+use crate::space::api::{ModuleManifest, WebhookDecl};
 use crate::state::AppState;
 
 /// Taille maximale du corps d’un appel.

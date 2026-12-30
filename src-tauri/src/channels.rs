@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, Notify};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::permissions::Subject;
+use crate::accounts::api::Subject;
 use crate::state::AppState;
 
 /// Canaux ouverts en même temps par un module.

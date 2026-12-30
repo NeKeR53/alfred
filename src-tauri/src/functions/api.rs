@@ -94,13 +94,8 @@ pub struct ModuleHarness {
     pub effort: Option<String>,
 }
 
-/// Trouver un programme du poste, et dire ce qu’un module déclare pour les siens.
+/// Les interpréteurs des scripts, et ce qu’un module déclare pour ses programmes.
 pub trait Programs: Send + Sync {
-    /// Un programme nommé, dans le PATH de connexion.
-    fn resolve(&self, name: &str) -> AppResult<PathBuf>;
-    /// Comme `resolve`, avec le PATH de l’appelant et des dossiers en plus.
-    fn find(&self, name: &str, path: &str, windows: bool, extra: &[PathBuf]) -> Option<PathBuf>;
-    fn uv(&self) -> Option<PathBuf>;
     fn interpreter(&self, runtime: Runtime) -> Option<Interpreter>;
     /// Ce que `check` dit d’un interpréteur absent.
     fn missing(&self, runtime: Runtime) -> Option<String>;

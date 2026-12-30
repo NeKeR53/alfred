@@ -15,9 +15,9 @@ use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::permissions::Subject;
+use crate::accounts::api::Subject;
 use crate::quiet::Quiet;
-use crate::space::{valid_id, Space};
+use crate::space::types::{valid_id, Space};
 use crate::state::AppState;
 
 const ATTEMPTS: i64 = 3;
@@ -29,7 +29,7 @@ const KEEP: i64 = 2_000;
 const MAX_PAYLOAD: usize = 256 * 1024;
 
 fn open(space: &Space) -> AppResult<Connection> {
-    let db = crate::space_db::open(space)?;
+    let db = space.open_database()?;
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS _alfred_event_deliveries (
            id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL, payload TEXT NOT NULL, subscriber TEXT NOT NULL,
@@ -283,7 +283,7 @@ async fn authorized(state: &Arc<AppState>, space: &Space, subscriber: &str, even
         ..Default::default()
     };
     let name = space.module(publisher).map(|manifest| manifest.name).unwrap_or_else(|_| publisher.to_string());
-    crate::permissions::ensure(state, &subject, &format!("event:{event}"), &format!("l’événement « {id} » du module {name}")).await
+    state.port::<dyn crate::accounts::api::Consents>().ensure(state, &subject, &format!("event:{event}"), &format!("l’événement « {id} » du module {name}")).await
 }
 
 async fn deliver_all(state: &Arc<AppState>, space: &Space, subscriber: &str) -> AppResult<()> {
@@ -373,7 +373,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             // La mémoire garde l’événement si elle est active pour ce module (sans jamais faire échouer la publication),
             // sauf des données d’exemple.
             if !subject.examples {
-                crate::memory::capture_event(state, &subject.module, &id, payload);
+                state.port::<dyn crate::memory::api::Keeping>().capture_event(state, &subject.module, &id, payload);
             }
             Ok(result)
         })(),

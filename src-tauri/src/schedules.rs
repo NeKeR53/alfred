@@ -14,8 +14,9 @@ use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
 #[cfg(test)]
-use crate::space::ModuleManifest;
-use crate::space::{local_function, valid_id, ScheduleDecl, Space};
+use crate::space::api::ModuleManifest;
+use crate::space::types::{local_function, valid_id, Space};
+use crate::space::api::ScheduleDecl;
 use crate::state::AppState;
 
 /// Intervalle de réveil de la boucle : une planification part au plus 30 secondes après son heure.

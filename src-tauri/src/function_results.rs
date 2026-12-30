@@ -22,8 +22,8 @@ pub const CLIENT_CHANGED: &str = "clients:changed";
 /// qu’une fonction de ce module tourne chez elle, et invalide elle-même à la fin d’une écriture.
 pub fn client_changed(
     state: &AppState,
-    space: &crate::space::Space,
-    subject: &crate::permissions::Subject,
+    space: &crate::space::types::Space,
+    subject: &crate::accounts::api::Subject,
     client: &str,
     instance: &str,
 ) {
@@ -31,11 +31,11 @@ pub fn client_changed(
 }
 
 /// `client_changed` pour qui n’a que le module et la référence de la fonction.
-pub fn written(state: &AppState, space: &crate::space::Space, module: &str, reference: &str, client: &str, instance: &str) {
+pub fn written(state: &AppState, space: &crate::space::types::Space, module: &str, reference: &str, client: &str, instance: &str) {
     let function = reference.split_once('/').map(|(_, id)| id).filter(|id| *id != "*");
     if let Some(id) = function {
         let read = space.module(module).is_ok_and(|manifest| {
-            manifest.functions.iter().any(|f| f.id == id && f.effect == Some(crate::space::Effect::Read))
+            manifest.functions.iter().any(|f| f.id == id && f.effect == Some(crate::space::api::Effect::Read))
         });
         if read {
             return;
@@ -135,7 +135,7 @@ fn first_arguments(source: &str, callee: &str) -> Vec<Vec<String>> {
 /// Remarques sur une page qui s’abonne (`useAlfredState`) à un état ou une entité que personne ne déclare : sans
 /// déclaration, aucune lecture ne l’alimente et il n’est partagé avec rien. Un nom court vaut pour le module de la
 /// page ; « module/nom » vise le module lui-même ou un module qu’il requiert (`requires`).
-pub fn page_state_problems(source: &str, module: &str, space: &crate::space::Space) -> Vec<String> {
+pub fn page_state_problems(source: &str, module: &str, space: &crate::space::types::Space) -> Vec<String> {
     let Ok(own) = space.module(module) else { return Vec::new() };
     let mut problems: Vec<String> = Vec::new();
     for name in first_argument_literals(source, "useAlfredState") {
@@ -171,13 +171,13 @@ pub fn page_state_problems(source: &str, module: &str, space: &crate::space::Spa
 
 /// Remarques sur une page (ou un panneau) qui lit une fonction de lecture par `functions.call` au lieu de s’abonner à
 /// un état (`useAlfredState`) : la donnée ne suivrait pas les changements. `check` les refuse comme une erreur.
-pub fn page_read_problems(source: &str, module: &str, functions: &[crate::space::ResolvedFunction]) -> Vec<String> {
+pub fn page_read_problems(source: &str, module: &str, functions: &[crate::space::api::ResolvedFunction]) -> Vec<String> {
     let mut problems: Vec<String> = Vec::new();
     for name in called_functions(source) {
         let reference = if name.contains('/') { name.clone() } else { format!("{module}/{name}") };
         let read = functions
             .iter()
-            .any(|function| function.reference == reference && function.effect == Some(crate::space::Effect::Read));
+            .any(|function| function.reference == reference && function.effect == Some(crate::space::api::Effect::Read));
         let problem = format!(
             "La page lit « {reference} » par `functions.call` : une page s’abonne à un état, elle n’appelle pas une \
              fonction pour afficher une donnée. Écris `useAlfredState(\"<module>/<état>\")` sur l’état que cette \
@@ -209,13 +209,13 @@ const SCRIPT_NETWORK: [&str; 12] = [
 
 /// Remarque sur une fonction qui joint un service : `effect` absent (ses lectures ne seraient pas partagées), ou
 /// script qui appelle le réseau lui-même au lieu du client d’Alfred.
-pub fn function_problem(space: &crate::space::Space, function: &crate::space::ResolvedFunction) -> Option<String> {
+pub fn function_problem(space: &crate::space::types::Space, function: &crate::space::api::ResolvedFunction) -> Option<String> {
     // Un script (bash, PowerShell, Python) peut joindre un service sans client d’Alfred (Outlook par COM, une CLI) :
     // une lecture qu’il déclare alimente un état, comme les autres. Sans `effect`, il compte comme une écriture.
     let script = function.runtime != crate::scripts::Runtime::Ts;
     let reaches_service = !function.uses.clients.is_empty()
         || space.module(&function.module).is_ok_and(|manifest| !manifest.clients.is_empty());
-    if !reaches_service && !(script && function.effect == Some(crate::space::Effect::Read)) {
+    if !reaches_service && !(script && function.effect == Some(crate::space::api::Effect::Read)) {
         return None;
     }
     if function.effect.is_none() {
@@ -229,7 +229,7 @@ pub fn function_problem(space: &crate::space::Space, function: &crate::space::Re
     let manifest = space.module(&function.module).ok()?;
     // Seule une lecture qui joint un service (`uses.clients`, ou un script) alimente un état : un calcul sans service
     // n’en a pas.
-    if function.effect == Some(crate::space::Effect::Read)
+    if function.effect == Some(crate::space::api::Effect::Read)
         && (!function.uses.clients.is_empty() || script)
         && function.state.is_none()
         && function.entity.is_none()
@@ -267,15 +267,15 @@ pub fn function_problem(space: &crate::space::Space, function: &crate::space::Re
 
 /// Remarques sur les états et entités d’un module : un état qu’aucune lecture n’alimente, une liste d’un type
 /// d’entité non déclaré, un identifiant d’entité vide.
-pub fn state_problems(space: &crate::space::Space, module: &str) -> Vec<Value> {
+pub fn state_problems(space: &crate::space::types::Space, module: &str) -> Vec<Value> {
     let Ok(manifest) = space.module(module) else { return Vec::new() };
     let mut problems = Vec::new();
     for state in &manifest.states {
         let read = |id: &str| {
-            manifest.functions.iter().find(|function| function.id == id && function.effect == Some(crate::space::Effect::Read))
+            manifest.functions.iter().find(|function| function.id == id && function.effect == Some(crate::space::api::Effect::Read))
         };
         let fed = manifest.functions.iter().any(|function| {
-            function.state.as_deref() == Some(state.id.as_str()) && function.effect == Some(crate::space::Effect::Read)
+            function.state.as_deref() == Some(state.id.as_str()) && function.effect == Some(crate::space::api::Effect::Read)
         });
         match &state.refresh {
             // Un état à rafraîchissement a sa fonction : une lecture du module, appelée avec les paramètres.
@@ -286,7 +286,7 @@ pub fn state_problems(space: &crate::space::Space, module: &str) -> Vec<Value> {
                 if refresh.every < 10 {
                     problems.push(json!({ "module": module, "state": state.id, "problem": "`refresh.every` vaut 10 secondes au moins : choisis la période la plus longue qui suffit (30 à 300 s pour un service)." }));
                 }
-                if refresh.mode == crate::space::RefreshMode::Always && !state.params.is_empty() {
+                if refresh.mode == crate::space::api::RefreshMode::Always && !state.params.is_empty() {
                     problems.push(json!({ "module": module, "state": state.id, "problem": "`mode: \"always\"` vaut pour un état sans paramètres : un état à paramètres se rafraîchit tant qu’il a un abonné." }));
                 }
             }
@@ -321,7 +321,7 @@ pub fn state_problems(space: &crate::space::Space, module: &str) -> Vec<Value> {
     }
     // Une écriture dit ce qu’elle change : sans cela, chaque appel ferait relire tous les états du module.
     if !manifest.states.is_empty() {
-        for function in manifest.functions.iter().filter(|function| function.effect != Some(crate::space::Effect::Read)) {
+        for function in manifest.functions.iter().filter(|function| function.effect != Some(crate::space::api::Effect::Read)) {
             match &function.touches {
                 None if function.entity.is_none() => problems.push(json!({ "module": module, "function": function.id, "problem": format!("L’écriture « {} » ne dit pas ce qu’elle change : sans `touches` ni `entity`, chaque appel fait relire tous les états du module. Déclare `touches: [\"<état>\"]` (les états qu’elle change, eux seuls se relisent), `touches: []` (aucun), ou `entity` si elle rend l’objet modifié.", function.id) })),
                 Some(touched) => {
