@@ -86,6 +86,9 @@ pub async fn call_unfed(state: &Arc<AppState>, reference: &str, input: Value, ca
         }
         // La coquille exécute la fonction sans alimenter les états : c’est fait par le cœur, une seule fois.
         payload["fed"] = json!(true);
+        if keeps_quiet() {
+            payload["quiet"] = json!(true);
+        }
         let Some(pass) = crate::listening_pass::current() else {
             return state.ask_ui("function:call", payload, Duration::from_secs(180)).await;
         };
@@ -235,6 +238,19 @@ async fn call_script(
     result
 }
 
+tokio::task_local! {
+    static WITHOUT_SUCCESS: ();
+}
+
+fn keeps_quiet() -> bool {
+    WITHOUT_SUCCESS.try_with(|_| ()).is_ok()
+}
+
+/// Mène `work` ; avec `quiet`, une réussite ne s’écrit pas au Journal, un échec toujours (`schedules.rs`).
+pub async fn without_success<F: std::future::Future>(quiet: bool, work: F) -> F::Output {
+    if quiet { WITHOUT_SUCCESS.scope((), work).await } else { work.await }
+}
+
 /// Écrit une ligne au journal d’exécution de l’espace ouvert.
 pub fn journal(
     state: &AppState,
@@ -245,6 +261,9 @@ pub fn journal(
     summary: &str,
     detail: Option<&Value>,
 ) {
+    if ok && keeps_quiet() {
+        return;
+    }
     let Ok(space) = space_key(state) else { return };
     let entry = JournalEntry { space: &space, kind, subject, status: if ok { "ok" } else { "error" }, duration_ms, summary, detail };
     // Un passage d’écoute ne s’écrit que s’il a agi ou échoué (A-35).

@@ -154,6 +154,23 @@ describe("écoute en continu", () => {
     expect(frames()).toEqual([frame]);
   });
 
+  it("d’une planification rapprochée, seul l’échec s’écrit au Journal", async () => {
+    vi.mocked(invoke).mockClear();
+    const first = callFunction("chat/ecouter", {}, "planification", false, {}, { quiet: true });
+    const [frame] = frames() as [HTMLIFrameElement];
+    await vi.waitFor(() => expect(frame.src).toContain("key=cle"));
+    const posted = vi.spyOn(frame.contentWindow as Window, "postMessage");
+    from(frame, "result", { callId: await asked(frame, posted), output: { relances: 0 } });
+    await expect(first).resolves.toEqual({ relances: 0 });
+    expect(lines()).toHaveLength(0);
+    posted.mockClear();
+    const second = callFunction("chat/ecouter", {}, "planification", false, {}, { quiet: true });
+    from(frame, "result", { callId: await asked(frame, posted), error: { message: "Le service ne répond pas." } });
+    await expect(second).rejects.toBeDefined();
+    expect(lines()).toHaveLength(1);
+    expect(lines()[0]?.[1]).toMatchObject({ ok: false });
+  });
+
   it("coupée par le cœur, elle ferme son cadre et laisse les autres appels", async () => {
     const heard = callFunction("chat/ecouter", {}, "automatisation", false, {}, { passage: "e1" });
     const other = callFunction("chat/ecouter", {}, "chat/accueil");

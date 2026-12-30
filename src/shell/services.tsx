@@ -124,6 +124,7 @@ function bind() {
       examples?: boolean;
       /** Le cœur alimente lui-même les états avec la sortie (`functions::call_in`). */
       fed?: boolean;
+      quiet?: boolean;
       /** Écoute « En continu » qui appelle (A-35). */
       passage?: string;
     };
@@ -136,7 +137,7 @@ function bind() {
       call.caller,
       call.examples === true,
       {},
-      { fed: call.fed === true, passage: call.passage },
+      { fed: call.fed === true, passage: call.passage, quiet: call.quiet === true },
     ).then(
       (output) => resolve(call.requestId, output),
       (error) => reject(call.requestId, error),

@@ -8,7 +8,7 @@ Les preuves d’abord, puis le fichier qu’elles désignent.
 1. Annonce en une phrase ce que tu vas chercher.
 2. Les preuves :
    - une page : `alfred verify <module/page>` (erreurs de compilation et d’exécution avec fichier, ligne et console, capture, dernières erreurs de la console) ;
-   - une fonction, une automatisation, un webhook, une planification : `alfred read_journal --kind function --limit 20` (ou `automation`, `webhook`, `schedule`).
+   - une fonction, une automatisation, un webhook, une planification : `alfred read_journal --kind function --limit 20` (ou `automation`, `webhook`, `schedule`). Une planification à moins de 5 minutes n’y note ses réussites que tous les quarts d’heure ; ses échecs, toujours.
 3. Une donnée fausse sans erreur : `alfred page_logs --page <module/page> --levels '["request","error","warn"]' --limit 30` (requêtes avec statut et durée) ; une ligne de table : `alfred db_query <module> "SELECT …"`.
 4. Ouvre le fichier que la preuve désigne (`runtimeErrors[].file` et `line`, `pages[].errors`, la pile des `logs`), et le fichier de `lib/` qu’il importe pour la partie en cause. Sans preuve, lis la page et suis le geste de l’utilisateur (le `onPress` du bouton, la fonction qu’il appelle).
 5. Corrige. Pour suivre une valeur, un `console.log` provisoire, relu par `alfred verify`, puis retiré.

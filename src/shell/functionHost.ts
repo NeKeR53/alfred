@@ -246,8 +246,11 @@ export async function callFunction(
   examples = false,
   /** Comptes de la page qui appelle, par besoin du module de la fonction. */
   accounts: Record<string, string> = {},
-  /** `fed` : le cœur alimente les états. `passage` : l’écoute qui appelle (A-35). */
-  options: { fed?: boolean; passage?: string } = {},
+  /**
+   * `fed` : le cœur alimente les états. `passage` : l’écoute qui appelle (A-35). `quiet` : une planification
+   * rapprochée, dont la réussite ne s’écrit pas au Journal.
+   */
+  options: { fed?: boolean; passage?: string; quiet?: boolean } = {},
 ): Promise<unknown> {
   const [module = ""] = reference.split("/");
   const { snapshot } = useShell.getState();
@@ -256,7 +259,7 @@ export async function callFunction(
   const typescript = (declared?.runtime ?? "ts") === "ts";
   const run = async () => {
     const output = await track(module, () =>
-      executeFunction(reference, input, caller, examples, accounts, options.passage),
+      executeFunction(reference, input, caller, examples, accounts, options.passage, options.quiet),
     );
     if (declared && typescript && !options.fed && (declared.state || declared.entity))
       await invoke("states.feed", {
@@ -297,6 +300,7 @@ async function executeFunction(
   examples: boolean,
   accounts: Record<string, string>,
   passage?: string,
+  quiet = false,
 ): Promise<unknown> {
   const [module, name] = reference.split("/");
   let { snapshot } = useShell.getState();
@@ -354,7 +358,7 @@ async function executeFunction(
       );
     });
     // Attendue par une écoute : la ligne doit arriver avant la fin de son passage.
-    const written = record(reference, caller, started, true, undefined, passage);
+    const written = quiet ? undefined : record(reference, caller, started, true, undefined, passage);
     if (passage) await written;
     return output;
   } catch (error) {

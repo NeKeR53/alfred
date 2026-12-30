@@ -138,6 +138,32 @@ fn set_requested(space: &str, schedule: &str, at: Option<NaiveDateTime>) {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Passages rapprochés : un relevé toutes les dix secondes remplissait le Journal en trois heures.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// En dessous de cet intervalle, les passages réussis à la suite ne s’écrivent pas tous.
+const CLOSE_RUNS: u32 = 300;
+/// Un passage rapproché réussi s’écrit au plus une fois sur cette durée ; un échec ou un arrêt s’écrit toujours.
+const WRITTEN_EVERY: Duration = Duration::from_secs(15 * 60);
+
+/// Le dernier passage réussi d’une planification rapprochée, gardé en mémoire.
+struct Calm {
+    written: Instant,
+    last_run_at: String,
+}
+
+fn calm() -> std::sync::MutexGuard<'static, HashMap<String, Calm>> {
+    static CALM: OnceLock<Mutex<HashMap<String, Calm>>> = OnceLock::new();
+    CALM.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Ce passage peut-il ne rien écrire s’il réussit ?
+fn stays_calm(key: &str, declaration: &ScheduleDecl) -> bool {
+    matches!(Trigger::of(declaration), Ok(Trigger::Every(seconds)) if seconds < CLOSE_RUNS)
+        && calm().get(key).is_some_and(|last| last.written.elapsed() < WRITTEN_EVERY)
+}
+
 fn to_local(iso: &str) -> Option<NaiveDateTime> {
     DateTime::parse_from_rfc3339(iso).ok().map(|date| date.with_timezone(&Local).naive_local())
 }
@@ -175,7 +201,7 @@ struct RunState {
 }
 
 fn read_state(db: &Connection, space: &str, schedule: &str) -> AppResult<RunState> {
-    Ok(db
+    let mut state = db
         .query_row(
             "SELECT enabled, last_run_at, last_status, last_error FROM schedule_state WHERE space = ?1 AND schedule = ?2",
             params![space, schedule],
@@ -189,16 +215,26 @@ fn read_state(db: &Connection, space: &str, schedule: &str) -> AppResult<RunStat
             },
         )
         .optional()?
-        .unwrap_or(RunState { enabled: true, last_run_at: None, last_status: None, last_error: None }))
+        .unwrap_or(RunState { enabled: true, last_run_at: None, last_status: None, last_error: None });
+    // Un passage réussi depuis, gardé en mémoire (les dates ISO se comparent comme du texte).
+    if let Some(last) = calm().get(&passage_key(space, schedule)) {
+        if state.last_run_at.as_deref().is_none_or(|written| written < last.last_run_at.as_str()) {
+            state.last_run_at = Some(last.last_run_at.clone());
+            state.last_status = Some("ok".into());
+            state.last_error = None;
+        }
+    }
+    Ok(state)
 }
 
-fn record(state: &AppState, space: &str, schedule: &str, status: &str, error: Option<&str>, started: bool) {
+/// `started` : l’heure du départ, au début d’un passage ; sans elle, l’issue du passage déjà écrit.
+fn record(state: &AppState, space: &str, schedule: &str, status: &str, error: Option<&str>, started: Option<&str>) {
     let Ok(db) = lock_db(state) else { return };
-    let result = if started {
+    let result = if let Some(at) = started {
         db.execute(
             "INSERT INTO schedule_state (space, schedule, last_run_at, last_status, last_error) VALUES (?1, ?2, ?3, ?4, NULL)
              ON CONFLICT (space, schedule) DO UPDATE SET last_run_at = excluded.last_run_at, last_status = excluded.last_status, last_error = NULL",
-            params![space, schedule, crate::app_db::now(), status],
+            params![space, schedule, at, status],
         )
     } else {
         db.execute(
@@ -327,14 +363,21 @@ async fn run(
 ) -> Option<AppResult<Value>> {
     let schedule = format!("{module}/{}", declaration.id);
     let reference = format!("{module}/{}", declaration.function);
-    record(state, &space, &schedule, "running", None, true);
+    let key = passage_key(&space, &schedule);
+    let at = crate::app_db::now();
+    let quiet = !manual && stays_calm(&key, &declaration);
+    if !quiet {
+        record(state, &space, &schedule, "running", None, Some(&at));
+    }
     state.emit("schedules:changed", Value::Null);
     let input = if declaration.input.is_null() { json!({}) } else { declaration.input.clone() };
     let started = Instant::now();
     let passage = slot.1.clone();
+    // Sur le tas : porté de main en main, l’appel d’une fonction déborderait la pile.
+    let call = Box::pin(crate::functions::call(state, &reference, input, "planification"));
     let result = tokio::select! {
         biased;
-        result = crate::scripts::with_stop(passage.stop.clone(), crate::functions::call(state, &reference, input, "planification")) => Some(result),
+        result = crate::scripts::with_stop(passage.stop.clone(), crate::functions::without_success(quiet, call)) => Some(result),
         _ = passage.cut.notified() => None,
     };
     // Une fonction finie avant l’arrêt a fait son travail : son passage est réussi.
@@ -348,19 +391,32 @@ async fn run(
     set_requested(&space, &schedule, next);
     let duration = Some(started.elapsed().as_millis() as u64);
     let summary = crate::i18n::fr(format!("{} → fonction {reference}", if manual { crate::i18n::fr("exécution manuelle") } else { crate::i18n::fr("planification") }));
+    // Un échec ou un arrêt s’écrit en entier, et le passage réussi suivant aussi.
+    if !matches!(&result, Some(Ok(_))) {
+        calm().remove(&key);
+        if quiet {
+            record(state, &space, &schedule, "running", None, Some(&at));
+        }
+    }
     match &result {
         None => {
-            record(state, &space, &schedule, "stopped", None, false);
+            record(state, &space, &schedule, "stopped", None, None);
             let summary = crate::i18n::fr(format!("{summary}, arrêtée par l’utilisateur"));
             crate::functions::journal(state, "schedule", &schedule, true, duration, &summary, Some(&json!({ "stopped": true })));
             passage.stopped.store(true, Ordering::SeqCst);
         }
+        Some(Ok(_)) if quiet => {
+            if let Some(last) = calm().get_mut(&key) {
+                last.last_run_at = at;
+            }
+        }
         Some(Ok(_)) => {
-            record(state, &space, &schedule, "ok", None, false);
+            record(state, &space, &schedule, "ok", None, None);
             crate::functions::journal(state, "schedule", &schedule, true, duration, &summary, None);
+            calm().insert(key, Calm { written: Instant::now(), last_run_at: at });
         }
         Some(Err(error)) => {
-            record(state, &space, &schedule, "error", Some(&error.message), false);
+            record(state, &space, &schedule, "error", Some(&error.message), None);
             crate::functions::journal(
                 state,
                 "schedule",
@@ -563,6 +619,7 @@ fn remove(state: &AppState, args: &Value) -> AppResult<Value> {
         "DELETE FROM schedule_state WHERE space = ?1 AND schedule = ?2",
         params![space_key(&space), schedule],
     )?;
+    calm().remove(&passage_key(&space_key(&space), &schedule));
     state.emit("space:changed", Value::Null);
     Ok(Value::Null)
 }
@@ -783,6 +840,54 @@ mod tests {
         assert!(handle(&state, "schedules.stop", &json!({ "schedule": "releves/inconnue" })).await.unwrap().is_err());
     }
 
+    /// Un relevé toutes les dix secondes : ses réussites à la suite n’écrivent rien, un échec s’écrit toujours.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn close_successes_leave_the_journal_alone() {
+        let (state, space, _dir) = stoppable(vec![FunctionDecl { id: "relever".into(), ..FunctionDecl::default() }]);
+        let mut manifest = space.module("releves").unwrap();
+        manifest.schedules[0].every_minutes = None;
+        manifest.schedules[0].every_seconds = Some(10);
+        space.write_module(&manifest).unwrap();
+        let fail = Arc::new(AtomicBool::new(false));
+        let calls = fake_ui(&state, fail.clone());
+        let lines = || {
+            let db = state.app_db.lock().unwrap();
+            crate::app_db::read_journal(&db, &space_key(&space), Some("schedule"), 50).unwrap().len()
+        };
+        // L’interface écrit elle-même la ligne d’une fonction de page : elle apprend qu’une réussite n’en a pas.
+        let quiet = || calls.lock().unwrap().last().unwrap()["quiet"] == json!(true);
+        let pass = |failing: bool| {
+            fail.store(failing, Ordering::SeqCst);
+            let (state, calls) = (state.clone(), calls.clone());
+            async move {
+                let before = calls.lock().unwrap().len();
+                let (launched, fast) = tick(&state, Local::now().naive_local() + chrono::Duration::seconds(11));
+                assert_eq!((launched, fast), (vec!["releves/relever".to_string()], true));
+                let item = settle(&state, "releves/relever").await;
+                assert_eq!(calls.lock().unwrap().len(), before + 1);
+                item
+            }
+        };
+        let first = pass(false).await;
+        assert_eq!((lines(), quiet()), (1, false), "le premier s’écrit");
+        tokio::time::sleep(Duration::from_millis(1_100)).await;
+        let second = pass(false).await;
+        assert_eq!((lines(), quiet()), (1, true), "le suivant n’ajoute rien");
+        assert!(second["lastRunAt"].as_str() > first["lastRunAt"].as_str(), "mais son heure se voit : {second}");
+        assert_eq!(second["lastStatus"], "ok");
+        assert!(tick(&state, Local::now().naive_local()).0.is_empty(), "il ne repart pas avant dix secondes");
+
+        let failed = pass(true).await;
+        assert_eq!((&failed["lastStatus"], &failed["lastError"]), (&json!("error"), &json!("Le service ne répond pas.")));
+        assert_eq!(lines(), 2, "un échec s’écrit toujours");
+        assert_eq!(pass(false).await["lastStatus"], "ok");
+        assert_eq!((lines(), quiet()), (3, false), "le retour à la normale aussi");
+        // Lancé à la main, il s’écrit aussi.
+        handle(&state, "schedules.runNow", &json!({ "schedule": "releves/relever" })).await.unwrap().unwrap();
+        settle(&state, "releves/relever").await;
+        assert_eq!((lines(), quiet()), (4, false));
+    }
+
     /// Un script est vraiment arrêté : ce qu’il devait écrire ensuite n’arrive jamais.
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
@@ -814,7 +919,7 @@ mod tests {
     #[test]
     fn a_run_cut_by_closing_alfred_is_not_shown_as_running() {
         let (state, space, _dir) = stoppable(vec![FunctionDecl { id: "relever".into(), ..FunctionDecl::default() }]);
-        record(&state, &space_key(&space), "releves/relever", "running", None, true);
+        record(&state, &space_key(&space), "releves/relever", "running", None, Some(&crate::app_db::now()));
         let item = list(&state, Local::now().naive_local(), None).unwrap()[0].clone();
         assert_eq!((&item["running"], &item["lastStatus"]), (&json!(false), &json!("stopped")));
     }
