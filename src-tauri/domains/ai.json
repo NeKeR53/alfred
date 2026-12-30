@@ -13,14 +13,8 @@
     "model_files"
   ],
   "remaining": [
-    "ai_local → module_semantic",
-    "ai_local → voice",
-    "ai_providers → module_semantic",
-    "ai_providers → skill_modules",
-    "ai_providers → voice",
     "ai_secret → agent_roster",
     "ai_secret → agents",
-    "ai_secret → module_agent",
     "learned → agent_roster"
   ]
 }

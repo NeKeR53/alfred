@@ -27,6 +27,8 @@ use base64::Engine as _;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::functions::api::Embeddings;
+use crate::voice::api::Dictation;
 use crate::documents::api::Models as Documents;
 use crate::meetings::api::Models as Meetings;
 use crate::memory::api::Choices;
@@ -626,10 +628,10 @@ pub async fn resolve(state: &Arc<AppState>, capability: Capability) -> AppResult
 /// Le modèle local de la capacité est-il installé et prêt ?
 pub fn local_ready(state: &AppState, capability: Capability) -> bool {
     match capability {
-        Capability::Embeddings => crate::module_semantic::serving(state),
+        Capability::Embeddings => state.port::<dyn Embeddings>().serving(state),
         Capability::Ocr => state.port::<dyn Documents>().ocr_status(state)["status"] == "ready",
         Capability::Decisions => crate::decisions::model_status(state)["status"] == "ready",
-        Capability::Transcription => crate::voice::dictation_ready(state),
+        Capability::Transcription => state.port::<dyn Dictation>().ready(state),
         // La voix du système parle toujours.
         Capability::Speech => true,
         Capability::Vision => state.port::<dyn Documents>().vision_ready(state),
@@ -764,7 +766,7 @@ fn decide_for_module(state: &AppState, module: &str, capability: Capability) -> 
 /// Les estampilles « secret » ont changé : les fournisseurs déjà résolus sont relus, l’index du sens se revoit.
 pub fn secrets_changed(state: &AppState) {
     clear_cache(state);
-    crate::module_semantic::provider_changed();
+    state.port::<dyn Embeddings>().provider_changed();
     state.emit("ai:providers", Value::Null);
 }
 
@@ -1014,7 +1016,7 @@ async fn module_providers(state: &Arc<AppState>) -> AppResult<Value> {
 /// État local d’une capacité : le modèle téléchargé par Alfred, s’il en a un.
 fn local_status(state: &AppState, capability: Capability) -> Value {
     let model = match capability {
-        Capability::Embeddings => Some(crate::module_semantic::model_status(state)),
+        Capability::Embeddings => Some(state.port::<dyn Embeddings>().status(state)),
         Capability::Ocr => Some(state.port::<dyn Documents>().ocr_status(state)),
         Capability::Decisions => Some(crate::decisions::model_status(state)),
         _ => None,
@@ -1053,9 +1055,10 @@ fn decide_shown(state: &AppState, capability: Capability) -> (Option<Provider>, 
 pub fn local_model_label(state: &AppState, capability: Capability) -> Option<String> {
     match capability {
         Capability::Transcription => {
+            let dictation = state.port::<dyn Dictation>();
             let wanted = crate::ai_local::read_wanted(state, capability)
-                .and_then(|id| crate::voice::dictation_models::find(&id).map(|level| level.label.to_string()));
-            wanted.or_else(|| crate::voice::dictation_choice(state).ok().map(|choice| choice.label))
+                .and_then(|id| dictation.model(&id).map(|level| level.label.to_string()));
+            wanted.or_else(|| dictation.choice(state).ok().map(|choice| choice.label))
         }
         _ => local_status(state, capability)["model"].as_str().map(str::to_string),
     }
@@ -1295,8 +1298,8 @@ async fn set_module_provider(state: &Arc<AppState>, args: &Value) -> AppResult<V
 /// index si le modèle a changé.
 async fn changed(state: &Arc<AppState>, capability: Capability) {
     match capability {
-        Capability::Transcription | Capability::Speech => crate::voice::reload(state).await,
-        Capability::Embeddings => crate::module_semantic::provider_changed(),
+        Capability::Transcription | Capability::Speech => state.port::<dyn Dictation>().reload(state).await,
+        Capability::Embeddings => state.port::<dyn Embeddings>().provider_changed(),
         _ => {}
     }
     state.emit("ai:providers", json!({ "capability": capability.id() }));
