@@ -11,6 +11,12 @@
 //! Un réglage que l’utilisateur a déjà fait (dans sa configuration git ou par l’environnement) est toujours
 //! respecté, et la vérification des certificats n’est jamais désactivée.
 
+mod clones;
+mod remote;
+
+pub(crate) use clones::*;
+pub(crate) use remote::*;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::OnceLock;

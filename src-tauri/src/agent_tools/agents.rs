@@ -1,6 +1,7 @@
 //! Agents et délégation : les outils des modules `agent_*`, et l’agent qu’une page lance.
 
 use super::*;
+use crate::space::api::OfferedFunction;
 
 pub(super) fn tools(state: &AppState, conversation: &str) -> Vec<Value> {
     let mut list = Vec::new();
@@ -60,14 +61,6 @@ pub(super) async fn call(state: &Shared, conversation: &str, name: &str, args: &
         return Some(result);
     }
     None
-}
-
-/// Fonction offerte à un agent lancé par une page : son nom, et les entrées que le modèle ne peut pas changer.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(untagged)]
-pub enum OfferedFunction {
-    Name(String),
-    Fixed { name: String, input: serde_json::Map<String, Value> },
 }
 
 /// Mode d’un agent lancé par une page : `complet` (sans aucune demande) ou `espace-de-travail` (seulement dans son

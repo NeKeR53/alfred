@@ -159,7 +159,7 @@ pub fn buttons() -> Buttons {
     let bar = main_bar().ok_or("barre des tâches introuvable")?;
     // SAFETY : recherche d’une fenêtre fille, sans effet.
     let clock = rect_of(unsafe { FindWindowExW(bar, std::ptr::null_mut(), wide("TrayNotifyWnd").as_ptr(), std::ptr::null()) });
-    if !crate::voice::elsewhere::keep_com_open() {
+    if !crate::windows_env::keep_com_open() {
         return Err("COM de Windows indisponible".into());
     }
     let buttons = all_buttons(bar).map_err(|error| format!("UI Automation : {}", error.code()))?;
@@ -342,7 +342,7 @@ fn automation(bar: HWND) -> windows::core::Result<Option<f64>> {
             Ok(end)
         }
     };
-    if !crate::voice::elsewhere::keep_com_open() {
+    if !crate::windows_env::keep_com_open() {
         return Ok(None);
     }
     read()

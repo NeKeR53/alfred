@@ -11,13 +11,14 @@
 pub mod api;
 pub mod provide;
 
+pub use api::{prefix_commands, Skill, SKILLS_DIR};
+
 use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::composer::{header_description, header_name, skill_roots};
@@ -26,8 +27,6 @@ use crate::module_lock::SKIPPED;
 use crate::space::{slug, valid_id, Space};
 use crate::state::AppState;
 
-/// Dossier des skills de l’espace.
-pub const SKILLS_DIR: &str = "skills";
 const SKILL_FILE: &str = "SKILL.md";
 /// Événement émis après un import, une activation ou un retrait.
 pub const CHANGED: &str = "skills:changed";
@@ -41,43 +40,6 @@ const MAX_IMPORT_FILES: usize = 5_000;
 const MAX_IMPORT_BYTES: u64 = 1024 * 1024 * 1024;
 /// Skills actifs repris dans les consignes d’un agent, au plus.
 const MAX_IN_INSTRUCTIONS: usize = 50;
-
-#[derive(Debug, Serialize, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct Skill {
-    /// Nom du dossier du skill.
-    pub name: String,
-    pub description: Option<String>,
-    /// Dossier du skill, absolu.
-    pub dir: String,
-    /// Chemin absolu de son `SKILL.md`.
-    pub path: String,
-    /// Actif pour l’espace : un skill de l’espace (par son nom) ou du poste (par son dossier, sans import).
-    pub active: bool,
-    /// Skill du poste : le harnais qui le lit (« Claude Code », « Codex », « Agents », « OpenCode »).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub origin: Option<String>,
-    /// Skill du poste : son dossier parent, raccourci par `~` sous le dossier personnel.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub folder: Option<String>,
-    /// Skill du poste : un skill de ce nom est déjà dans l’espace.
-    pub in_space: bool,
-    /// Skill de l’espace : les modules qui s’appuient sur lui (`skill` de leur `module.json`).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub modules: Vec<String>,
-    /// Skill de l’espace venu d’APM : « APM », et le paquet qui l’a posé (`.alfred/apm/`).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub source: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub package: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub marketplace: Option<String>,
-    /// Skill APM : sa version sémantique (son tag), et la référence suivie dans `apm.yml` (`^1.2.0`, `v1.2.0`).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub version: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub range: Option<String>,
-}
 
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     if !command.starts_with("skills.") {
@@ -813,10 +775,6 @@ pub fn is_granted_command(command: &str, granted: &crate::harness_commands::Gran
     is_granted_command(command, shell, granted, cwd)
 }
 
-/// Règles « commande » et « commande * » d’une liste de préfixes (outils en ligne de commande d’un module).
-pub fn prefix_commands(prefixes: &[String]) -> Vec<String> {
-    prefixes.iter().flat_map(|prefix| [format!("{prefix} *"), prefix.clone()]).collect()
-}
 
 /// La commande est l’une de ces règles (« x » exactement, ou « x * » suivi d’arguments), sans rien d’autre : ni
 /// enchaînement, ni redirection, ni substitution.

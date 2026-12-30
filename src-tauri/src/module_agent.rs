@@ -11,7 +11,6 @@
 
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::agents::session::Autonomy;
@@ -20,33 +19,17 @@ use crate::agents::PROVIDERS;
 use crate::error::{arg, AppError, AppResult};
 use crate::space::ModuleManifest;
 use crate::state::AppState;
-
-/// `agent` de `module.json`. Vide : rien d’imposé.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct ModuleAgent {
-    /// `strict` (toujours demander), `workspace` (seulement son dossier) ou `ask` (demander hors de ses dossiers).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub autonomy: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub provider: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub effort: Option<String>,
-}
-
-impl ModuleAgent {
-    pub fn is_empty(&self) -> bool {
-        self.autonomy.is_none() && self.provider.is_none() && self.model.is_none() && self.effort.is_none()
-    }
-}
+pub use crate::space::api::ModuleAgent;
 
 /// Autorisations qu’un module peut imposer. `auto` n’en est pas.
 const IMPOSABLE: [&str; 3] = ["strict", "workspace", "ask"];
 /// Erreurs de `agent` dans `module.json`, pour `check` et le menu.
 pub fn problems(manifest: &ModuleManifest) -> Vec<String> {
-    let agent = &manifest.agent;
+    agent_problems(&manifest.agent)
+}
+
+/// `problems` pour qui n’a que la déclaration.
+pub fn agent_problems(agent: &ModuleAgent) -> Vec<String> {
     let mut problems = Vec::new();
     if let Some(autonomy) = &agent.autonomy {
         if autonomy == "auto" {

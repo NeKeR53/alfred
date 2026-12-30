@@ -16,9 +16,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::{Arc, RwLock, RwLockWriteGuard};
-use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -28,6 +26,11 @@ use crate::module_lock::{self, Lock, SKIPPED};
 use crate::space::{self, ModuleManifest, Origin, Space, MODULE_FILE};
 use crate::state::AppState;
 use crate::{app_db, git, git_network, transpile, update_policy};
+
+use crate::atomic::rename_dir;
+pub(crate) use crate::atomic::{remove_tree, remove_tree_or_log};
+pub(crate) use crate::git_network::{clone_into, commit_clone, explain_remote, fetch_and_align, remote_advanced, remote_branch, remote_git, remote_git_until, remote_git_with, stderr_of};
+use crate::git_network::{align, align_repaired, fetch};
 
 const SETTING: &str = "marketplaces";
 const CHANGELOG: &str = "CHANGELOG.md";
@@ -465,311 +468,8 @@ fn refresh(state: &AppState, only: Option<&str>) -> AppResult<Value> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Git distant
+// Clones des marketplaces
 // ---------------------------------------------------------------------------------------------------------------
-
-/// Git pour les opérations réseau (clone, fetch, push). Seuls les identifiants déjà configurés sur le poste
-/// servent : aucune question au terminal, aucune fenêtre du gestionnaire d’identifiants, aucune phrase secrète
-/// demandée par SSH. Une connexion qui ne répond plus est abandonnée au lieu de bloquer l’interface.
-///
-/// Le premier essai est git tel qu’il est réglé sur le poste. Seulement s’il échoue (`git_network`) :
-/// - sur un certificat, les certificats du système (sous Windows le magasin de Windows, puis partout les racines
-///   du système en PEM), sauf si l’utilisateur a réglé les siens ;
-/// - sur la connexion, un nouvel essai deux secondes après (réseau intermittent, VPN), puis le proxy du système
-///   si git n’en a aucun ;
-/// - sur « dubious ownership », ce seul dossier déclaré sûr pour cette commande.
-///
-/// Ce qui a réussi après un échec sert de premier essai la fois suivante.
-pub(crate) fn remote_git(dir: &Path, args: &[&str]) -> AppResult<String> {
-    remote_git_with(dir, args, &[])
-}
-
-/// `remote_git` avec des variables d’environnement en plus (borne de recherche du dépôt pour un dossier du poste).
-pub(crate) fn remote_git_with(dir: &Path, args: &[&str], extra_env: &[(&str, String)]) -> AppResult<String> {
-    remote_git_until(dir, args, extra_env, None)
-}
-
-/// [`remote_git_with`] avec une échéance : passée, git et ce qu’il a lancé sont arrêtés, et rien n’est réessayé.
-pub(crate) fn remote_git_until(
-    dir: &Path,
-    args: &[&str],
-    extra_env: &[(&str, String)],
-    deadline: Option<Instant>,
-) -> AppResult<String> {
-    let url = remote_url(dir, args);
-    let env = |name: &str| std::env::var(name).ok();
-    let user_tls = git_network::user_tls(&http_settings(dir), url.as_deref().unwrap_or_default(), env);
-    let attempts =
-        git_network::tls_attempts(git_network::Platform::current(), user_tls, Some(&git_network::roots_bundle()));
-    let host = url.as_deref().and_then(git_network::scheme_and_host).map(|(_, host)| host);
-    // Proxy du système, lu seulement au premier besoin.
-    let mut system_proxy: Option<Option<String>> = None;
-    let mut proxy_of_system = || {
-        system_proxy
-            .get_or_insert_with(|| {
-                let url = url.as_deref()?;
-                let git_proxy = git_network::env_proxy(env) || configured_proxy(dir, url);
-                if git_proxy {
-                    return None;
-                }
-                let no_proxy = env("NO_PROXY").or_else(|| env("no_proxy"));
-                git_network::proxy_for(url, false, &git_network::system_proxy(), no_proxy.as_deref())
-            })
-            .clone()
-    };
-
-    let (remembered_tls, remembered_proxy) = git_network::remembered();
-    let mut tls = if remembered_tls < attempts.len() { remembered_tls } else { 0 };
-    let mut use_proxy = remembered_proxy;
-    let mut tried: Vec<(usize, bool)> = Vec::new();
-    let mut waited = false;
-    let mut safe_directory: Option<String> = None;
-    let mut failure: Option<(String, &'static str, Option<String>)> = None;
-    while tried.len() < 2 * attempts.len() + 2 {
-        let proxy = if use_proxy { proxy_of_system() } else { None };
-        let use_proxy_now = proxy.is_some();
-        let attempt = &attempts[tls];
-        tried.push((tls, use_proxy_now));
-        if attempt.uses_bundle() && !git_network::write_roots(&git_network::roots_bundle()) {
-            break;
-        }
-        match run_remote(dir, args, extra_env, attempt, proxy.as_deref(), safe_directory.as_deref(), deadline) {
-            Ok(output) => {
-                git_network::remember(tls, use_proxy_now);
-                return Ok(output);
-            }
-            Err(None) => return Err(AppError::new("Git est introuvable sur ce poste.")),
-            Err(Some(stderr)) => {
-                let label = attempt.label;
-                failure = Some((stderr.clone(), label, proxy.clone()));
-                if deadline.is_some_and(|at| Instant::now() >= at) {
-                    break;
-                }
-                if git_network::certificate_failure(&stderr) {
-                    if let Some(next) = (0..attempts.len()).find(|index| !tried.contains(&(*index, use_proxy_now))) {
-                        tls = next;
-                        continue;
-                    }
-                } else if git_network::connection_failure(&stderr) {
-                    if !waited {
-                        waited = true;
-                        tried.pop();
-                        std::thread::sleep(std::time::Duration::from_secs(2));
-                        continue;
-                    }
-                    let other = !use_proxy_now;
-                    if !tried.contains(&(tls, other)) && (!other || proxy_of_system().is_some()) {
-                        use_proxy = other;
-                        continue;
-                    }
-                } else if let Some(repository) = git_network::dubious_repository(&stderr) {
-                    if safe_directory.is_none() {
-                        safe_directory = Some(repository);
-                        tried.pop();
-                        continue;
-                    }
-                }
-                break;
-            }
-        }
-    }
-    let (stderr, certificates, proxy) = failure.unwrap_or_default();
-    Err(AppError::with_detail(
-        format!("Git a refusé l’opération « {} ».", args.first().copied().unwrap_or_default()),
-        json!({
-            "stderr": git_network::redact(&stderr),
-            "host": host,
-            "proxy": proxy.as_deref().map(git_network::redact),
-            "systemProxy": proxy.is_some(),
-            "certificates": crate::i18n::tr(certificates),
-        }),
-    ))
-}
-
-/// Un essai de git distant ; l’erreur porte sa sortie d’erreur (`None` : git introuvable).
-fn run_remote(
-    dir: &Path,
-    args: &[&str],
-    env: &[(&str, String)],
-    attempt: &git_network::TlsAttempt,
-    proxy: Option<&str>,
-    safe_directory: Option<&str>,
-    deadline: Option<Instant>,
-) -> Result<String, Option<String>> {
-    let mut command = Command::new("git");
-    command
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GCM_INTERACTIVE", "never")
-        .env("LC_ALL", "C")
-        .args(["-c", "credential.interactive=false", "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=30"])
-        // Un clone garde les fins de ligne du dépôt, même avec le `core.autocrlf=true` de Git for Windows.
-        .args(["-c", "core.autocrlf=false"])
-        // Ni crochet (`pre-push`, `post-merge`, `post-checkout`) ni surveillance du dossier : rien d’autre que git ne
-        // tourne pendant une opération distante.
-        .args(["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]);
-    for (name, value) in env {
-        command.env(name, value);
-    }
-    for option in &attempt.options {
-        command.args(["-c", option]);
-    }
-    if let Some(proxy) = proxy {
-        command.arg("-c").arg(format!("http.proxy={proxy}"));
-    }
-    if let Some(directory) = safe_directory {
-        command.arg("-c").arg(format!("safe.directory={directory}"));
-    }
-    command.args(args);
-    if let Some(ssh) = ssh_command(dir) {
-        command.env("GIT_SSH_COMMAND", ssh);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
-    }
-    let output = match deadline {
-        None => command.output().map(Some),
-        Some(at) => output_until(&mut command, at),
-    }
-    .map_err(|error| {
-        log::warn!("git introuvable : {error}");
-        None
-    })?;
-    // Le texte que git écrit quand un serveur ne répond pas : l’appelant le classe de même.
-    let Some(output) = output else { return Err(Some("operation timed out".to_string())) };
-    if output.status.success() {
-        Ok(String::from_utf8_lossy(&output.stdout).trim_end().to_string())
-    } else {
-        Err(Some(String::from_utf8_lossy(&output.stderr).trim().to_string()))
-    }
-}
-
-/// `output` borné : passé `deadline`, l’arbre du processus est arrêté et il n’y a pas de sortie (`None`).
-fn output_until(command: &mut Command, deadline: Instant) -> std::io::Result<Option<std::process::Output>> {
-    let child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-    let pid = child.id();
-    let (done, ended) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = done.send(child.wait_with_output());
-    });
-    match ended.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-        Ok(output) => output.map(Some),
-        Err(_) => {
-            if let Err(error) = crate::process_tree::terminate_tree(pid) {
-                log::warn!("git sans réponse non arrêté : {}", error.message);
-            }
-            Ok(None)
-        }
-    }
-}
-
-/// Adresse visée : celle d’un `git clone … -- <adresse> <dossier>` ou d’un `git push … -- <adresse> <réf>`,
-/// sinon celle du distant `origin` du dépôt.
-fn remote_url(dir: &Path, args: &[&str]) -> Option<String> {
-    // Les réglages `-c clé=valeur` placés devant la commande ne la changent pas.
-    let mut args = args;
-    while args.first() == Some(&"-c") && args.len() >= 2 {
-        args = &args[2..];
-    }
-    if args.first() == Some(&"clone") {
-        let after = args.iter().position(|arg| *arg == "--").map_or(1, |at| at + 1);
-        return args.get(after).map(|url| url.to_string());
-    }
-    if args.first() == Some(&"push") {
-        if let Some(at) = args.iter().position(|arg| *arg == "--") {
-            return args.get(at + 1).map(|url| url.to_string());
-        }
-    }
-    plain_git(dir, &["config", "--get", "remote.origin.url"])
-}
-
-/// Réglages `http.*` de l’utilisateur (configuration globale et du dépôt), une ligne « clé valeur » chacun.
-fn http_settings(dir: &Path) -> String {
-    ["--global", "--local"]
-        .iter()
-        .filter_map(|scope| plain_git(dir, &["config", scope, "--get-regexp", r"^http\."]))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// `http.proxy` réglé pour cette adresse, dans n’importe quelle configuration git (y compris celle du système).
-fn configured_proxy(dir: &Path, url: &str) -> bool {
-    plain_git(dir, &["config", "--get-urlmatch", "http.proxy", url]).is_some_and(|proxy| !proxy.trim().is_empty())
-}
-
-/// Lecture de configuration : rien n’est exécuté, une absence vaut `None`.
-fn plain_git(dir: &Path, args: &[&str]) -> Option<String> {
-    let mut command = Command::new("git");
-    command.current_dir(dir).stdin(Stdio::null()).args(args);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
-    }
-    let output = command.output().ok().filter(|output| output.status.success())?;
-    Some(String::from_utf8_lossy(&output.stdout).trim().to_string()).filter(|text| !text.is_empty())
-}
-
-/// Commande SSH du poste, complétée pour ne jamais attendre de saisie. Celle que l’utilisateur a configurée (clé
-/// ou agent particulier) est conservée ; un programme tiers désigné par `GIT_SSH` n’est pas touché, ses options
-/// n’étant pas celles d’OpenSSH.
-fn ssh_command(dir: &Path) -> Option<String> {
-    if std::env::var_os("GIT_SSH").is_some() {
-        return None;
-    }
-    let configured = std::env::var("GIT_SSH_COMMAND")
-        .ok()
-        .or_else(|| git::run(dir, &["config", "--get", "core.sshCommand"]).ok())
-        .filter(|command| !command.trim().is_empty())
-        .unwrap_or_else(|| "ssh".to_string());
-    Some(format!("{configured} -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=3"))
-}
-
-pub(crate) fn stderr_of(error: &AppError) -> String {
-    error.detail.as_ref().and_then(|detail| detail.get("stderr")).and_then(Value::as_str).unwrap_or_default().to_string()
-}
-
-/// Traduit l’échec d’une opération distante en une phrase qui dit quoi vérifier ; la sortie de git, sans
-/// identifiants, reste en détail.
-pub(crate) fn explain_remote(error: AppError, action: &str) -> AppError {
-    let stderr = stderr_of(&error);
-    if stderr.is_empty() {
-        return error;
-    }
-    let detail = error.detail.clone().unwrap_or_default();
-    let text = |key: &str| detail.get(key).and_then(Value::as_str).map(str::to_string);
-    let context = git_network::Context {
-        host: text("host"),
-        proxy: text("proxy"),
-        system_proxy: detail.get("systemProxy").and_then(Value::as_bool).unwrap_or(false),
-    };
-    let stderr = git_network::redact(&stderr);
-    let message = git_network::explain(&stderr, action, &context);
-    let mut detail = detail;
-    if let Some(object) = detail.as_object_mut() {
-        object.insert("stderr".into(), Value::String(stderr));
-    } else {
-        detail = json!({ "stderr": stderr });
-    }
-    AppError::with_detail(message, detail)
-}
-
-/// Clone dans un dossier voisin puis le renomme : un clone interrompu ne laisse jamais un marketplace à moitié là.
-pub(crate) fn clone_into(url: &str, target: &Path) -> AppResult<()> {
-    let parent = target.parent().ok_or_else(|| AppError::new("Dossier des sources invalide."))?;
-    fs::create_dir_all(parent)?;
-    let staging_name = format!(".clone-{}", uuid::Uuid::new_v4().simple());
-    let staging = parent.join(&staging_name);
-    if let Err(error) = remote_git(parent, &["clone", "--quiet", "--", url, &staging_name]) {
-        remove_tree_or_log(&staging);
-        return Err(explain_remote(error, "clonage"));
-    }
-    rename_dir(&staging, target)?;
-    Ok(())
-}
 
 /// Met le clone d’un marketplace à jour, en le refaisant à neuf s’il est illisible (verrou récent, réf ou objet
 /// cassé, dossier d’un autre propriétaire…) : ce n’est qu’une copie du distant, jamais modifiée à la main, et une
@@ -805,124 +505,6 @@ fn reclone(clone: &Path, url: &str) -> AppResult<()> {
     })
 }
 
-fn remote_ref_exists(clone: &Path, name: &str) -> bool {
-    git::run(clone, &["rev-parse", "-q", "--verify", &format!("refs/remotes/origin/{name}^{{commit}}")]).is_ok()
-}
-
-/// Âge à partir duquel un verrou de git est tenu pour orphelin : celui d’un git tué en cours de route.
-const STALE_LOCK: std::time::Duration = std::time::Duration::from_secs(120);
-
-/// Répare ce qu’un git interrompu laisse dans un clone, d’après son message d’erreur : verrou orphelin (du clone
-/// seulement) et `origin/HEAD` cassée. Rend vrai si quelque chose a été réparé et qu’il faut réessayer.
-fn repair_clone(clone: &Path, stderr: &str) -> bool {
-    let mut repaired = false;
-    let git_dir = clone.join(".git").canonicalize().ok();
-    for lock in git_network::locks_in(stderr) {
-        let inside = lock.canonicalize().ok().zip(git_dir.as_ref()).is_some_and(|(lock, dir)| lock.starts_with(dir));
-        let old = fs::metadata(&lock)
-            .and_then(|meta| meta.modified())
-            .ok()
-            .and_then(|modified| modified.elapsed().ok())
-            .is_some_and(|age| age >= STALE_LOCK);
-        if inside && old && fs::remove_file(&lock).is_ok() {
-            log::warn!("verrou git orphelin retiré : {}", lock.display());
-            repaired = true;
-        }
-    }
-    if stderr.to_lowercase().contains("refs/remotes/origin/head") {
-        repaired |= git::run(clone, &["update-ref", "-d", "--no-deref", "refs/remotes/origin/HEAD"]).is_ok()
-            || fs::remove_file(clone.join(".git").join("refs").join("remotes").join("origin").join("HEAD")).is_ok();
-    }
-    repaired
-}
-
-pub(crate) fn fetch_and_align(clone: &Path) -> AppResult<()> {
-    fetch(clone)?;
-    align_repaired(clone)
-}
-
-/// Récupère le distant (réseau) ; les fichiers du clone ne changent pas.
-fn fetch(clone: &Path) -> AppResult<()> {
-    let fetch = ["fetch", "--prune", "--quiet", "origin"];
-    let fetched = match remote_git(clone, &fetch) {
-        Err(error) if repair_clone(clone, &stderr_of(&error)) => remote_git(clone, &fetch),
-        other => other,
-    };
-    fetched.map_err(|error| explain_remote(error, "rafraîchissement"))?;
-    if !remote_ref_exists(clone, "HEAD") {
-        // Dépôt cloné vide puis alimenté, ou branche par défaut supprimée : on redemande au distant laquelle suivre.
-        let _ = remote_git(clone, &["remote", "set-head", "origin", "--auto"]);
-    }
-    Ok(())
-}
-
-fn align_repaired(clone: &Path) -> AppResult<()> {
-    match align(clone) {
-        Err(error) if repair_clone(clone, &stderr_of(&error)) => align(clone),
-        other => other,
-    }
-}
-
-/// Branche du distant que le clone suit : sa branche par défaut, sinon celle du clone si le distant l’a, sinon la
-/// première qu’il propose. `None` tant que le distant n’a aucun commit.
-pub(crate) fn remote_branch(clone: &Path) -> Option<String> {
-    if remote_ref_exists(clone, "HEAD") {
-        let target = git::run(clone, &["symbolic-ref", "-q", "refs/remotes/origin/HEAD"]).unwrap_or_default();
-        if let Some(branch) = target.strip_prefix("refs/remotes/origin/") {
-            return Some(branch.to_string());
-        }
-    }
-    if let Ok(current) = git::run(clone, &["symbolic-ref", "-q", "--short", "HEAD"]) {
-        if remote_ref_exists(clone, &current) {
-            return Some(current);
-        }
-    }
-    git::run(clone, &["for-each-ref", "--format=%(refname)", "refs/remotes/origin"])
-        .ok()?
-        .lines()
-        .filter_map(|reference| reference.strip_prefix("refs/remotes/origin/"))
-        .find(|branch| *branch != "HEAD")
-        .map(str::to_string)
-}
-
-/// Remet le clone exactement dans l’état du distant tel qu’il a été récupéré. Le clone n’est jamais modifié à la
-/// main : tout ce qui s’y trouve en plus est le reste d’une publication qui n’a pas abouti.
-fn align(clone: &Path) -> AppResult<()> {
-    match remote_branch(clone) {
-        Some(branch) => {
-            git::run(clone, &["checkout", "-q", "-f", "-B", &branch, &format!("refs/remotes/origin/{branch}")])?;
-            git::run(clone, &["clean", "-fdxq"])?;
-        }
-        None => {
-            // Distant sans commit : rien à suivre, donc rien ne doit rester non plus dans le clone.
-            if git::run(clone, &["rev-parse", "-q", "--verify", "HEAD"]).is_ok() {
-                git::run(clone, &["update-ref", "-d", "HEAD"])?;
-            }
-            let _ = git::run(clone, &["read-tree", "--empty"]);
-            for entry in fs::read_dir(clone)?.flatten() {
-                if entry.file_name() != ".git" {
-                    remove_tree(&entry.path())?;
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Commit dans le clone d’un marketplace, sous l’identité git de l’utilisateur pour que l’équipe voie qui a
-/// publié ; sous celle d’Alfred si le poste n’en a pas. La signature est désactivée : elle pourrait demander une
-/// phrase secrète.
-pub(crate) fn commit_clone(clone: &Path, message: &str) -> AppResult<Option<String>> {
-    git::run(clone, &["add", "-A"])?;
-    if !git::has_changes(clone)? {
-        return Ok(None);
-    }
-    let mut args = git::user_identity_args(clone);
-    args.extend(["commit", "-q", "--no-verify", "-m", message]);
-    git::run(clone, &args)?;
-    git::run(clone, &["rev-parse", "HEAD"]).map(Some)
-}
-
 /// Dernier commit du marketplace qui touche le dossier du module : c’est lui qui identifie ce qui a été installé.
 fn last_commit(clone: &Path, module: &str) -> String {
     git::run(clone, &["log", "-1", "--format=%H", "--", module]).unwrap_or_default()
@@ -931,66 +513,6 @@ fn last_commit(clone: &Path, module: &str) -> String {
 // ---------------------------------------------------------------------------------------------------------------
 // Fichiers
 // ---------------------------------------------------------------------------------------------------------------
-
-/// Sous Windows, un antivirus, l’indexeur ou un éditeur qui tient encore un fichier fait échouer un renommage ou
-/// une suppression pendant un instant (accès refusé, violation de partage, dossier « pas vide » en attente de
-/// suppression) : l’opération est retentée quelques fois avant d’abandonner.
-fn windows_transient(error: &std::io::Error) -> bool {
-    cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32 | 145))
-}
-
-fn rename_dir(from: &Path, to: &Path) -> AppResult<()> {
-    Ok(crate::atomic::retrying(windows_transient, || fs::rename(from, to))?)
-}
-
-/// [`remove_tree`] pour un nettoyage dont l’échec ne change pas le résultat : il est noté au journal.
-pub(crate) fn remove_tree_or_log(path: &Path) {
-    if let Err(error) = remove_tree(path) {
-        log::warn!("dossier non supprimé ({}) : {}", path.display(), error.message);
-    }
-}
-
-pub(crate) fn remove_tree(path: &Path) -> AppResult<()> {
-    match crate::atomic::retrying(windows_transient, || fs::remove_dir_all(path)) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => {
-            // Sous Windows, les objets git sont en lecture seule et résistent à la suppression ; ailleurs, un dossier
-            // en lecture seule garde son contenu.
-            make_writable(path);
-            if fs::remove_dir_all(path).is_ok() {
-                return Ok(());
-            }
-            Err(error.into())
-        }
-    }
-}
-
-fn make_writable(path: &Path) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if let Ok(metadata) = fs::symlink_metadata(path) {
-            if metadata.is_dir() {
-                let _ = fs::set_permissions(path, fs::Permissions::from_mode(metadata.permissions().mode() | 0o700));
-            }
-        }
-    }
-    let Ok(entries) = fs::read_dir(path) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            make_writable(&path);
-        } else if cfg!(windows) {
-            if let Ok(metadata) = fs::metadata(&path) {
-                let mut permissions = metadata.permissions();
-                #[allow(clippy::permissions_set_readonly_false)]
-                permissions.set_readonly(false);
-                let _ = fs::set_permissions(&path, permissions);
-            }
-        }
-    }
-}
 
 /// Copie un dossier de module. Les liens symboliques sont ignorés : un module partagé ne doit pas pouvoir
 /// désigner, ni faire recopier, un fichier situé hors de son dossier.
@@ -2734,12 +2256,6 @@ fn verify(space: &Space, manifest: &ModuleManifest, published_manifest: &str, no
     problems
 }
 
-/// Le distant a avancé depuis le dernier rafraîchissement : le push est refusé, mais il suffit de se réaligner.
-pub(crate) fn remote_advanced(error: &AppError) -> bool {
-    let stderr = stderr_of(error);
-    stderr.contains("[rejected]") || stderr.contains("fetch first") || stderr.contains("non-fast-forward")
-}
-
 /// Ce qui part dans le marketplace pour une publication.
 struct Release<'a> {
     /// Dossier du module dans l’espace.
@@ -3089,6 +2605,7 @@ pub fn migrate_space(state: &AppState, space: &Space) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::{Command, Stdio};
     use crate::space::{ClientNeed, FunctionDecl, PlaceTarget};
 
     const PAGE: &str = "import { Page, PageSection } from \"socle-ui\";\nexport default function Vue() {\n  return <Page><PageSection title=\"Bonjour\" /></Page>;\n}\n";

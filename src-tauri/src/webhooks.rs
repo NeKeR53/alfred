@@ -16,7 +16,6 @@ use axum::routing::get;
 use axum::Json;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::space::{local_function, valid_id, ModuleManifest, Space, WebhookDecl};
@@ -119,24 +118,7 @@ fn last_received(db: &Connection, space: &str, hook: &str) -> Option<String> {
 // Vérification
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Comparaison à temps constant : la durée ne révèle pas jusqu’où deux valeurs coïncident.
-pub(crate) fn same(left: &[u8], right: &[u8]) -> bool {
-    left.len() == right.len() && left.iter().zip(right).fold(0u8, |diff, (a, b)| diff | (a ^ b)) == 0
-}
-
-/// HMAC-SHA256 (RFC 2104), écrit sur `sha2` pour ne pas ajouter de dépendance.
-pub(crate) fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
-    const BLOCK: usize = 64;
-    let mut block = [0u8; BLOCK];
-    if key.len() > BLOCK {
-        block[..32].copy_from_slice(&Sha256::digest(key));
-    } else {
-        block[..key.len()].copy_from_slice(key);
-    }
-    let pad = |byte: u8| block.map(|value| value ^ byte);
-    let inner = Sha256::new().chain_update(pad(0x36)).chain_update(message).finalize();
-    Sha256::new().chain_update(pad(0x5c)).chain_update(inner).finalize().into()
-}
+pub(crate) use crate::functions::api::{hmac_sha256, same};
 
 fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers.get(name).and_then(|value| value.to_str().ok()).map(str::trim)

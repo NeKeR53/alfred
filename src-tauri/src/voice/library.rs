@@ -19,12 +19,8 @@ use super::{config, LibraryVoice, VoiceConfig};
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::state::AppState;
 
-/// Les voix qui ne sont pas dans la bibliothèque.
-pub const ALFRED: &str = "alfred";
 pub const COMPUTER: &str = "computer";
 pub const KOKORO: &str = "kokoro";
-/// La voix du démarrage, jamais une voix de la bibliothèque : « Répondre en réunion ».
-pub const USUAL: &str = "usual";
 
 /// Échantillons par seconde d’une voix.
 pub(super) const RATE: u32 = 24_000;
@@ -208,23 +204,6 @@ fn write_wav(path: &Path, samples: &[f32]) -> AppResult<()> {
 // --- Le texte et le nom ----------------------------------------------------------------------------------------------
 
 /// Les mots, sans casse, accents ni ponctuation.
-fn words(text: &str) -> Vec<String> {
-    let folded: String = text
-        .to_lowercase()
-        .chars()
-        .map(|c| match c {
-            'à' | 'â' | 'á' | 'ä' | 'ã' => 'a',
-            'è' | 'é' | 'ê' | 'ë' => 'e',
-            'î' | 'ï' | 'í' | 'ì' => 'i',
-            'ô' | 'ö' | 'ó' | 'ò' | 'õ' => 'o',
-            'ù' | 'û' | 'ü' | 'ú' => 'u',
-            'ç' => 'c',
-            'ñ' => 'n',
-            other => other,
-        })
-        .collect();
-    folded.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_string).collect()
-}
 
 /// Part des mots communs, dans l’ordre, entre deux textes.
 fn likeness(expected: &str, heard: &str) -> f32 {
@@ -252,38 +231,8 @@ pub fn settled_text(expected: Option<&str>, heard: Option<&str>) -> (String, boo
     }
 }
 
-/// Les façons de dire « ma voix » dans les cinq langues.
-const MINE: [&str; 5] = ["ma voix", "my voice", "meine stimme", "mi voz", "la mia voce"];
-/// Ce qui précède un nom sans en faire partie.
-const BEFORE: [&str; 11] = ["avec", "with", "mit", "con", "in", "la voix de", "the voice of", "la voz de", "la voce di", "voix de", "voix"];
-
-/// La voix que `said` désigne (casse, accents, « avec … » ignorés) : un identifiant de la bibliothèque, ou `alfred`.
-pub fn named(voices: &[LibraryVoice], said: &str) -> Option<String> {
-    let mut said = words(said).join(" ");
-    loop {
-        if let Some(voice) = voices.iter().find(|voice| words(&voice.name).join(" ") == said) {
-            return Some(voice.id.clone());
-        }
-        match BEFORE.iter().find_map(|before| said.strip_prefix(before)?.strip_prefix(' ')) {
-            Some(rest) => said = rest.to_string(),
-            None => break,
-        }
-    }
-    if said == ALFRED {
-        return Some(ALFRED.into());
-    }
-    let mine = || voices.iter().find(|voice| MINE.contains(&words(&voice.name).join(" ").as_str()));
-    MINE.contains(&said.as_str()).then(mine).flatten().map(|voice| voice.id.clone())
-}
-
-/// La voix demandée par un agent : son identifiant et son nom, et ce qu’il faut lui dire (jamais une erreur).
-#[derive(Debug, Default, PartialEq)]
-pub struct Wanted {
-    pub id: Option<String>,
-    /// Son nom, s’il diffère de la voix principale : la grande vue le montre.
-    pub name: Option<String>,
-    pub hint: Option<String>,
-}
+pub use super::api::{named, Wanted, ALFRED, USUAL};
+use super::api::words;
 
 pub fn wanted(state: &AppState, said: &str) -> Wanted {
     let said = said.trim();
