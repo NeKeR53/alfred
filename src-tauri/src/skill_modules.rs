@@ -26,43 +26,10 @@ use serde_json::Value;
 
 use crate::error::{AppError, AppResult};
 use crate::space::{valid_id, ClientNeed, FunctionDecl, ModuleManifest, PythonDecl, SetupDecl, Space};
+pub use crate::space::api::SkillLink;
 
 /// Fichier facultatif d’un skill qui décrit ce qu’il expose à un module.
 pub const SKILL_MANIFEST: &str = "alfred.skill.json";
-
-/// Ce que le skill apporte au module, gardé en mémoire avec le manifeste (jamais écrit).
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct SkillLink {
-    /// Dossier du skill : dossier courant de ses fonctions.
-    pub dir: PathBuf,
-    /// Fonction ajoutée → fichier de son script.
-    pub files: BTreeMap<String, PathBuf>,
-    /// Besoins ajoutés comme clients du module.
-    pub clients: Vec<String>,
-    /// L’environnement Python vient du skill.
-    pub python: bool,
-    /// Problèmes à signaler (`check`) : skill absent, fichier illisible, fonction refusée.
-    pub problems: Vec<String>,
-    /// Avertissements (`check`, sans bloquer) : script `kernel` qui ne se lance pas seul hors d’Alfred.
-    pub warnings: Vec<String>,
-    /// Fonctions décrites par le skill mais refusées → la raison (la même phrase que dans `problems`).
-    pub refused: BTreeMap<String, String>,
-    /// Le skill a un `alfred.skill.json` lisible.
-    pub described: bool,
-    /// Fonctions qu’Alfred a déduites des scripts du skill, sans description écrite : elles reçoivent `args` comme
-    /// arguments de la ligne de commande et `stdin` comme entrée standard, comme on lance le script à la main.
-    pub inferred: std::collections::BTreeSet<String>,
-    /// Outils en ligne de commande ajoutés au module (`cli` de `alfred.skill.json`).
-    pub cli: Vec<String>,
-}
-
-impl SkillLink {
-    /// Une fonction du skill refusée : signalée par `check`, et gardée avec sa raison pour la vue Création.
-    fn refuse(&mut self, id: &str, reason: String) {
-        self.problems.push(reason.clone());
-        self.refused.insert(id.to_string(), reason);
-    }
-}
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

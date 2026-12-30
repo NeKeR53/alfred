@@ -10,54 +10,20 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use rusqlite::OptionalExtension;
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
-use crate::agent_tools::{grant_agent, GrantRequest, OfferedFunction};
+use crate::agent_tools::{grant_agent, GrantRequest};
 use crate::error::{arg, AppError, AppResult};
 use crate::permissions::Subject;
 use crate::space::{ModuleManifest, PageDecl, Placement, Space};
 use crate::state::AppState;
+pub use crate::space::api::AgentPageDecl;
 
 const MAX_INSTRUCTION: usize = 20_000;
 const MAX_FUNCTIONS: usize = 32;
 /// Pistes montrées par `EmptyState` de socle-ui : les suivantes seraient ignorées.
 const MAX_SUGGESTIONS: usize = 4;
 const MAX_SUGGESTION: usize = 200;
-
-/// Dossier de travail : un dossier accordé au module (`folders`) et un sous-dossier facultatif.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct AgentFolder {
-    pub id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub path: Option<String>,
-}
-
-/// Champ `agent` d’une page. Les valeurs fausses (harnais inconnu, mode inconnu) se lisent quand même : `check` et la
-/// page les signalent, sans rendre tout le module illisible.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct AgentPageDecl {
-    pub instruction: String,
-    /// Seules fonctions que l’agent peut appeler : un nom, ou `{ name, input }` (entrées imposées).
-    pub functions: Vec<OfferedFunction>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub folder: Option<AgentFolder>,
-    /// Choix initial ; celui de l’utilisateur l’emporte.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub provider: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub effort: Option<String>,
-    /// Autonomie initiale : `accord` (par défaut) ou `espace-de-travail`. L’autonomie totale reste un geste de
-    /// l’utilisateur.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mode: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub suggestions: Vec<String>,
-}
 
 /// Autonomie des harnais pour le mode initial d’une page agent.
 fn initial_autonomy(mode: Option<&str>) -> AppResult<&'static str> {
@@ -530,34 +496,6 @@ pub fn carry_conversations(state: &AppState, space: &Space, rename: &dyn Fn(&str
         )?;
     }
     Ok(())
-}
-
-impl OfferedFunction {
-    /// Nom tel qu’il est écrit.
-    pub fn name(&self) -> &str {
-        match self {
-            OfferedFunction::Name(name) | OfferedFunction::Fixed { name, .. } => name,
-        }
-    }
-
-    pub fn name_mut(&mut self) -> &mut String {
-        match self {
-            OfferedFunction::Name(name) | OfferedFunction::Fixed { name, .. } => name,
-        }
-    }
-
-    /// `module/fonction`.
-    pub fn reference(&self, module: &str) -> String {
-        let name = self.name();
-        if name.contains('/') { name.to_string() } else { format!("{module}/{name}") }
-    }
-
-    pub fn input(&self) -> Option<&Map<String, Value>> {
-        match self {
-            OfferedFunction::Name(_) => None,
-            OfferedFunction::Fixed { input, .. } => Some(input),
-        }
-    }
 }
 
 #[cfg(test)]
