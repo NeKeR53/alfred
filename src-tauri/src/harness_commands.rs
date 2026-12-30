@@ -10,7 +10,7 @@
 
 #[cfg(test)]
 pub(crate) use crate::agents::api::shell::commands_of;
-pub use crate::agents::api::shell::{is_granted_command, names_a_program, program_name, unwrapped, Granted, Shell};
+pub use crate::agents::api::shell::{is_granted_command, unwrapped, Granted, Shell};
 
 /// La commande est la CLI `alfred` seule : le cœur vérifie lui-même chacun de ses appels.
 pub fn is_alfred_command(command: &str, shell: Shell) -> bool {

@@ -123,7 +123,7 @@ pub fn module_of(home: &Path, script: &Path) -> Option<(PathBuf, String)> {
 
 /// Nom d’un Python : `python`, `python3`, `python3.12`, `py`.
 pub fn is_python(word: &str) -> bool {
-    let name = crate::harness_commands::program_name(word);
+    let name = crate::agents::api::shell::program_name(word);
     name == "py" || name.strip_prefix("python").is_some_and(|version| version.chars().all(|c| c.is_ascii_digit() || c == '.'))
 }
 

@@ -462,9 +462,9 @@ pub fn lines(state: &AppState, conversation: &str) -> Vec<String> {
         if owned(state)?.is_empty() {
             return Ok(Vec::new());
         }
-        let gate = match crate::agents::session::skill_gate(state, conversation) {
+        let gate = match crate::code_mode_skills::skill_gate(state, conversation) {
             Some(gate) => gate,
-            None => crate::agents::session::agent_skill_gate(state, &crate::agent_roster::agent_of(state, conversation))?,
+            None => crate::code_mode_skills::agent_skill_gate(state, &state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation))?,
         };
         list(state, &gate.homes)
     };

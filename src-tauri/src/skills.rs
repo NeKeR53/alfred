@@ -21,7 +21,9 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::composer::{header_description, header_name, skill_roots};
+use crate::agents::api::shell::{self, Shell};
+use crate::agents::api::skill_files::{header_description, header_name, skill_roots};
+use crate::agents::api::Granted;
 use crate::error::{arg, AppError, AppResult};
 use crate::marketplace::api::SKIPPED;
 use crate::space::types::{slug, valid_id, Space};
@@ -705,7 +707,7 @@ pub fn programs_of(name: &str, dir: &Path) -> Vec<String> {
     let project = fs::read_to_string(dir.join("pyproject.toml")).unwrap_or_default();
     let declared = project.lines().map(str::trim).skip_while(|line| *line != "[project.scripts]").skip(1).take_while(|line| !line.starts_with('['));
     found.extend(declared.filter_map(|line| line.split_once('=')).map(|(name, _)| name.trim().trim_matches('"').to_string()));
-    found.retain(|name| crate::harness_commands::names_a_program(name));
+    found.retain(|name| shell::names_a_program(name));
     found.sort();
     found.dedup();
     found
@@ -713,10 +715,10 @@ pub fn programs_of(name: &str, dir: &Path) -> Vec<String> {
 
 /// Ce qu’ouvrent les skills actifs sans module à une conversation sans fiche : scripts, commandes et dossiers. Ceux qui
 /// sont confiés à un agent n’ouvrent rien (AP-82).
-pub fn classic_grants(space_dir: &Path, entrusted: &[(String, String)]) -> crate::harness_commands::Granted {
+pub fn classic_grants(space_dir: &Path, entrusted: &[(String, String)]) -> Granted {
     let space = Space { root: space_dir.to_path_buf() };
     let classic: Vec<Skill> = active_skills(&space).unwrap_or_default().into_iter().filter(|skill| skill.modules.is_empty() && !entrusted.iter().any(|(name, _)| *name == skill.name)).collect();
-    crate::harness_commands::Granted {
+    Granted {
         scripts: classic_scripts(&classic),
         programs: classic.iter().flat_map(|skill| programs_of(&skill.name, Path::new(&skill.dir))).collect(),
         homes: classic.into_iter().map(|skill| skill.dir).collect(),
@@ -768,8 +770,8 @@ pub fn program_commands(programs: &[String], homes: &[String]) -> Vec<String> {
 
 /// La commande lance un script ou un programme accordé, sans rien d’autre qu’un filtre : ni enchaînement, ni redirection
 /// vers un fichier, ni substitution. Pour les harnais qui posent la question commande par commande (Codex).
-pub fn is_granted_command(command: &str, granted: &crate::harness_commands::Granted, cwd: &Path) -> bool {
-    use crate::harness_commands::{is_granted_command, Shell};
+pub fn is_granted_command(command: &str, granted: &Granted, cwd: &Path) -> bool {
+    use shell::is_granted_command;
     // Sans enveloppe, Codex lance la commande dans le shell du système : sous Windows, `\` y est un caractère du chemin.
     let shell = if cfg!(windows) { Shell::PowerShell } else { Shell::Posix };
     is_granted_command(command, shell, granted, cwd)
@@ -780,9 +782,9 @@ pub fn is_granted_command(command: &str, granted: &crate::harness_commands::Gran
 /// enchaînement, ni redirection, ni substitution.
 pub fn is_allowed_command(command: &str, rules: &[String]) -> bool {
     let command = command.trim();
-    let (shell, command) = crate::harness_commands::unwrapped(command, crate::harness_commands::Shell::Posix);
+    let (shell, command) = shell::unwrapped(command, Shell::Posix);
     // PowerShell exécute aussi `(…)`, `{…}`, `@(…)` et lit ses variables.
-    if shell == crate::harness_commands::Shell::PowerShell && command.contains(['(', ')', '{', '}', '$', '@']) {
+    if shell == Shell::PowerShell && command.contains(['(', ')', '{', '}', '$', '@']) {
         return false;
     }
     let command = command.as_str();
@@ -954,7 +956,7 @@ mod tests {
 
         let cwd = space.root.as_path();
         let is_script_command = |command: &str, scripts: &[String], cwd: &Path| {
-            is_granted_command(command, &crate::harness_commands::Granted { scripts: scripts.to_vec(), ..Default::default() }, cwd)
+            is_granted_command(command, &Granted { scripts: scripts.to_vec(), ..Default::default() }, cwd)
         };
         assert!(is_script_command(&format!("python3 {relire} --texte bonjour"), &scripts, cwd));
         assert!(is_script_command("bash -lc 'python3 skills/relire/scripts/relire.py'", &scripts, cwd));

@@ -17,7 +17,6 @@
 //! validé (ses requêtes partent avec le secret vers l’hôte déclaré) ou un accès accordé. Le Journal note chaque
 //! accord et sa raison.
 
-pub use crate::agents::api::FREE_REASON;
 use serde_json::{json, Value};
 
 use crate::agents::session::Autonomy;

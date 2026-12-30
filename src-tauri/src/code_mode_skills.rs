@@ -14,9 +14,10 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
-use crate::agent_outside::Watch;
-use crate::harness_commands::{Granted, Shell};
+use crate::agents::api::shell::{is_granted_command, names_a_program};
+use crate::agents::api::{Granted, Sessions, Shell, SkillWatch, Watch};
 use crate::skill_keys::Keys;
+use crate::state::AppState;
 pub use crate::skills::api::{absolute, Checked, Gate};
 use crate::skills::api::Grants;
 use crate::skill_python;
@@ -28,6 +29,20 @@ const MAX_STREAM: usize = 1_000_000;
 pub fn gate_of(watch: &Watch, homes: Vec<PathBuf>, free: bool) -> Gate {
     let Granted { scripts, programs, homes: known } = watch.granted().clone();
     Gate::new(Grants { scripts, programs, homes: known }, watch.cwd().to_path_buf(), watch.shell() == Shell::PowerShell, homes, free)
+}
+
+/// La garde de la session ouverte ; `None` sans session surveillée.
+pub(crate) fn skill_gate(state: &AppState, conversation: &str) -> Option<Gate> {
+    state.port::<dyn Sessions>().skill_watch(state, conversation).map(gate_from)
+}
+
+/// La même garde pour le script gardé d’un agent, lancé sans session (AP-97).
+pub(crate) fn agent_skill_gate(state: &AppState, agent: &str) -> AppResult<Gate> {
+    state.port::<dyn Sessions>().agent_skill_watch(state, agent).map(gate_from)
+}
+
+fn gate_from(SkillWatch { watch, homes, free }: SkillWatch) -> Gate {
+    gate_of(&watch, homes, free)
 }
 
 /// Le shell qui lira la ligne de cette garde.
@@ -163,7 +178,7 @@ pub fn check_run(gate: &Gate, program: &str, args: &[String], cwd: Option<&str>)
         let start = if start == gate.cwd { dir } else { start };
         return Ok(ready(gate, program, (path, before, start), args));
     }
-    if crate::harness_commands::is_granted_command(&command_line(program, args, shell_of(gate)), shell_of(gate), &harness_granted(&gate.granted), &dir) {
+    if is_granted_command(&command_line(program, args, shell_of(gate)), shell_of(gate), &harness_granted(&gate.granted), &dir) {
         return Ok(ready(gate, program, raw(gate, program, &dir)?, args));
     }
     Err(unknown(gate, program))
@@ -277,7 +292,7 @@ fn skill_launch(gate: &Gate, name: &str) -> AppResult<Option<Launch>> {
         }
     }
     let known = || gate.granted.programs.iter().cloned().chain(gate.homes.iter().flat_map(|home| crate::skills::programs_of("", home))).any(|known| known.eq_ignore_ascii_case(name));
-    if crate::harness_commands::names_a_program(name) && (packaged.is_some() || known()) {
+    if names_a_program(name) && (packaged.is_some() || known()) {
         if let Some(path) = resolve(name) {
             return Ok(Some((path, Vec::new(), gate.cwd.clone())));
         }

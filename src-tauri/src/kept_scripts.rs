@@ -817,7 +817,7 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
     }
     // Accepté d’office (2026-12-22, `docs/garde-fous.md`), sauf la première fois pour un script qui écrit, en « Accord à
     // chaque action » : ce mode montre une carte pour chaque écriture.
-    if !writes || trusted || !crate::consents::strict(state, conversation) {
+    if !writes || trusted || !state.port::<dyn crate::agents::api::Approvals>().strict(state, conversation) {
         accept_because(state, &space, &reference, "Script gardé accepté : demandé par l’agent, sans garde-fou d’Alfred")?;
         state.emit(
             "agent:notice",

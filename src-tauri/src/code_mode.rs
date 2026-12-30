@@ -25,6 +25,7 @@ use tokio::time::Instant;
 
 use serde_json::{json, Map, Value};
 
+use crate::agents::api::{ApprovalOption, Approvals, OptionKind, Roster, Runs};
 use crate::app_db::AgentScope;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::space::api::{Effect, ResolvedFunction};
@@ -759,8 +760,9 @@ fn source(state: &AppState, conversation: &str, positional: &[String], stdin: Op
             let named = file.replace('\\', "/");
             if !path.is_file() && named.trim_start_matches("./").starts_with("scripts/") {
                 let space = state.space()?;
-                let agent = crate::agent_roster::agent_of(state, conversation);
-                let kept = crate::agent_scripts::file(&space, &crate::agent_scripts::qualify(&space, &agent, &named))?;
+                let agent = state.port::<dyn Roster>().agent_of(state, conversation);
+                let runs = state.port::<dyn Runs>();
+                let kept = runs.script_file(&space, &runs.qualify_script(&space, &agent, &named))?;
                 return std::fs::read_to_string(&kept).map_err(|error| AppError::new(format!("Lecture de {} impossible : {error}", kept.display())));
             }
             std::fs::read_to_string(&path).map_err(|error| AppError::new(format!("Lecture de {} impossible : {error}", path.display())))
@@ -1155,7 +1157,7 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
         approve_write(state, &run, function, &input).await?;
     }
     // Script gardé d’avant l’accord d’office : l’agent qui l’appelle l’a, sauf en « Accord à chaque action ».
-    if !crate::consents::strict(state, &run.conversation) {
+    if !state.port::<dyn Approvals>().strict(state, &run.conversation) {
         crate::kept_scripts::accept_for_agent(state, &function.reference)?;
     }
     let reference = function.reference.clone();
@@ -1199,12 +1201,12 @@ async fn call_alfred(state: &Arc<AppState>, args: &Value, words: Vec<String>) ->
     let cwd: Option<String> = opt_arg(args, "cwd")?;
     let cwd = crate::blocking::run(|| {
         if let (Some(agent), Some(scope)) = (&run.owner, &run.passage) {
-            crate::agent_roster::bind_delegate(state, &run.thread, agent)?;
+            state.port::<dyn Roster>().bind_delegate(state, &run.thread, agent)?;
             let passage = AgentScope { module: scope.module.clone(), ..AgentScope::default() };
             let db = state.app_db()?;
             crate::app_db::set_agent_scope(&db, &run.thread, &passage)?;
         }
-        let start = crate::agents::session::skill_gate(state, &run.thread).map(|gate| gate.cwd);
+        let start = crate::code_mode_skills::skill_gate(state, &run.thread).map(|gate| gate.cwd);
         let start = start.map_or_else(|| state.space().map(|space| space.root), Ok)?;
         cwd.map_or(Ok(start.clone()), |cwd| crate::code_mode_skills::folder(&start, &cwd))
     })?;
@@ -1246,8 +1248,8 @@ async fn call_skill(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     // La recherche lit les fiches et les dossiers des skills.
     let checked = crate::blocking::run(|| {
         let gate = match &run.owner {
-            Some(agent) => crate::agents::session::agent_skill_gate(state, agent)?,
-            None => crate::agents::session::skill_gate(state, &run.conversation).ok_or_else(|| {
+            Some(agent) => crate::code_mode_skills::agent_skill_gate(state, agent)?,
+            None => crate::code_mode_skills::skill_gate(state, &run.conversation).ok_or_else(|| {
                 AppError::new("Un script lance une commande dans la conversation ouverte d’un agent, ou dans une automatisation : lance celle-ci dans ton shell.")
             })?,
         };
@@ -1337,13 +1339,12 @@ fn granted(state: &AppState, conversation: &str, reference: &str) -> bool {
 }
 
 async fn ask_user(state: &AppState, conversation: &str, reference: &str, description: &str, input: &Value) -> Option<String> {
-    use crate::agents::event::{ApprovalOption, OptionKind};
     let mut shown = serde_json::to_string_pretty(input).unwrap_or_default();
     if shown.chars().count() > 1500 {
         shown = shown.chars().take(1500).collect::<String>() + "\n…";
     }
     let description = if description.is_empty() { String::new() } else { format!("{description}\n") };
-    crate::agents::session::ask_in_conversation(
+    state.port::<dyn Approvals>().ask(
         state,
         conversation,
         &format!("Écrire avec {reference}"),
@@ -1363,7 +1364,7 @@ async fn ask_user(state: &AppState, conversation: &str, reference: &str, descrip
 /// montre une, sauf accord déjà donné pour la conversation (« Toujours ici »). La fiche d’un agent n’y change rien (AP-95).
 fn write_without_card(asks: bool, granted: bool) -> Option<String> {
     if !asks {
-        return Some(format!("Écriture : {}", crate::consents::FREE_REASON));
+        return Some(format!("Écriture : {}", crate::agents::api::FREE_REASON));
     }
     granted.then(|| "Écriture : accord de l’utilisateur pour cette conversation".to_string())
 }
@@ -1385,9 +1386,10 @@ pub(crate) async fn approve_reference(state: &AppState, conversation: &str, refe
 }
 
 async fn approve(state: &AppState, conversation: &str, reference: &str, description: &str, input: &Value, run: Option<&Run>) -> AppResult<()> {
-    let asks = crate::consents::strict(state, conversation);
+    let approvals = state.port::<dyn Approvals>();
+    let asks = approvals.strict(state, conversation);
     if let Some(reason) = write_without_card(asks, granted(state, conversation, reference)) {
-        crate::consents::record(state, conversation, reference, &reason);
+        approvals.record(state, conversation, reference, &reason);
         return Ok(());
     }
     let started = Instant::now();
@@ -1402,11 +1404,11 @@ async fn approve(state: &AppState, conversation: &str, reference: &str, descript
     }
     match answer.as_deref() {
         Some("once") => {
-            crate::consents::record(state, conversation, reference, "Écriture : accord de l’utilisateur (une fois)");
+            approvals.record(state, conversation, reference, "Écriture : accord de l’utilisateur (une fois)");
             Ok(())
         }
         Some("conversation") => {
-            crate::consents::record(state, conversation, reference, "Écriture : accord de l’utilisateur pour cette conversation");
+            approvals.record(state, conversation, reference, "Écriture : accord de l’utilisateur pour cette conversation");
             grants_db(state)?.execute(
                 "INSERT OR IGNORE INTO code_grants (conversation, reference, granted_at) VALUES (?1, ?2, ?3)",
                 rusqlite::params![conversation, reference, chrono::Utc::now().to_rfc3339()],
@@ -1779,7 +1781,7 @@ mod tests {
             assert_eq!(written(), 4 + count, "{conversation}");
         }
         let journal = crate::functions::handle(&state, "journal.list", &json!({ "limit": 50 })).await;
-        assert!(format!("{journal:?}").contains(crate::consents::FREE_REASON));
+        assert!(format!("{journal:?}").contains(crate::agents::api::FREE_REASON));
         crate::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| !conversation.starts_with("ecrit-"));
     }
 
