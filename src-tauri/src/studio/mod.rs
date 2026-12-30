@@ -5,6 +5,7 @@ pub(crate) mod creator_status;
 pub(crate) mod design_lint;
 pub(crate) mod examples;
 pub(crate) mod function_tests;
+mod trials_store;
 pub(crate) mod libraries;
 pub(crate) mod mockup_gate;
 pub(crate) mod mockups;

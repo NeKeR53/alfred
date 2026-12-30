@@ -1,23 +1,22 @@
 {
   "blocking": {
-    "agents/agent_setup.rs": 3,
-    "entry/agent_tools/agents.rs": 1,
-    "entry/agent_tools/check.rs": 4,
-    "agents/session.rs": 1,
-    "entry/dispatch.rs": 5,
     "accounts/folders.rs": 1,
-    "functions/mod.rs": 2,
     "accounts/permissions.rs": 1,
+    "agents/agent_setup.rs": 3,
+    "agents/session.rs": 1,
+    "entry/agent_tools/check.rs": 4,
+    "entry/dispatch.rs": 5,
+    "functions/mod.rs": 2,
     "voice/mod.rs": 7,
     "voice/tts.rs": 2
   },
   "spawn": {
+    "accounts/oauth.rs": 1,
+    "accounts/transport.rs": 2,
     "agents/opencode/mod.rs": 4,
     "entry/app_update.rs": 1,
-    "lib.rs": 3,
-    "accounts/oauth.rs": 1,
     "entry/server.rs": 1,
-    "accounts/transport.rs": 2,
+    "lib.rs": 3,
     "voice/engine.rs": 1,
     "voice/mod.rs": 2,
     "voice/tts.rs": 3

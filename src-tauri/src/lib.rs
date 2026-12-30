@@ -513,11 +513,7 @@ pub mod testing {
 
     /// Fait d’une conversation celle de Builder, le seul agent qui construit et vérifie une page ou un module (AP-35).
     pub fn give_to_builder(state: &AppState, conversation: &str) {
-        let db = state.app_db.lock().expect("base de l’application");
-        db.execute(
-            "INSERT INTO agent_bindings (conversation, agent) VALUES (?1, ?2) ON CONFLICT (conversation) DO UPDATE SET agent = excluded.agent",
-            [conversation, crate::agents::agent_roster::BUILDER],
-        )
-        .expect("conversation de Builder");
+        crate::agents::agent_roster::bind(state, conversation, crate::agents::agent_roster::BUILDER)
+            .expect("conversation de Builder");
     }
 }

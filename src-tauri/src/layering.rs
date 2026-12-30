@@ -51,10 +51,13 @@ const TAURI: &[&str] = &[
     "agents/window.rs",
     "entry/app_update.rs",
     "entry/background.rs",
-    "kernel/blocking.rs",
-    "lib.rs",
     "entry/notify_command.rs",
     "entry/page_windows.rs",
+    "entry/startup.rs",
+    "entry/verify.rs",
+    "entry/watchman_desktop.rs",
+    "kernel/blocking.rs",
+    "lib.rs",
     "pill/contents.rs",
     "pill/followup.rs",
     "pill/home_life.rs",
@@ -68,9 +71,6 @@ const TAURI: &[&str] = &[
     "pill/veil.rs",
     "pill/viewer.rs",
     "pill/windows.rs",
-    "entry/startup.rs",
-    "entry/verify.rs",
-    "entry/watchman_desktop.rs",
     "platform/webview.rs",
 ];
 
@@ -137,6 +137,7 @@ const SQL: &[&str] = &[
     "space/reorganize.rs",
     "space/space_db.rs",
     "studio/mockup_gate.rs",
+    "studio/trials_store.rs",
     "voice/engine.rs",
     "voice/said.rs",
     "voice/tts.rs",
@@ -176,10 +177,16 @@ static SOURCES: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
     files
         .iter()
         .map(|path| (path.strip_prefix(root()).unwrap().to_string_lossy().replace('\\', "/"), path))
-        .filter(|(name, _)| name.ends_with(".rs") && !name.contains("tests") && (name.contains('/') || name == "lib.rs"))
+        .filter(|(name, _)| name.ends_with(".rs") && !is_test(name) && (name.contains('/') || name == "lib.rs"))
         .map(|(name, path)| (name, code(&std::fs::read_to_string(path).unwrap())))
         .collect()
 });
+
+/// `tests.rs`, `x_tests.rs`, `tests_x.rs`, dossier `tests/`. `function_tests.rs` est le service des tests de fonctions.
+fn is_test(file: &str) -> bool {
+    let leaf = file.rsplit('/').next().unwrap_or(file);
+    leaf != "function_tests.rs" && (leaf.ends_with("tests.rs") || leaf.starts_with("tests_") || file.contains("/tests/"))
+}
 
 fn word(text: &str) -> &str {
     let end = text.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(text.len());

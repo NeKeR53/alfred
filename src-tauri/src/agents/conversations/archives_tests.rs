@@ -299,7 +299,7 @@ fn the_hidden_subject_line_stays_out_of_memory() {
         "items": [{ "kind": "message", "content": "<!-- sujet : Icônes des agents -->\n3 images sont prêtes." }],
     });
     let ports = crate::kernel::ports::Ports::default();
-    crate::pill::provide::register(&ports);
+    crate::entry::assembly::connect(&ports);
     let note = super::said(&turn, ports.get::<dyn crate::pill::api::Exchanges>().as_ref());
     assert!(note.ends_with("3 images sont prêtes.\n") && !note.contains("sujet"), "{note}");
 }

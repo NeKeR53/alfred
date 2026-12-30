@@ -494,8 +494,7 @@ pub(crate) async fn grant_agent(state: &Arc<AppState>, request: GrantRequest) ->
             scope.functions.push(reference);
         }
     }
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    app_db::set_agent_scope(&db, &conversation, &scope)?;
+    crate::kernel::blocking::run(|| app_db::set_agent_scope(&*state.app_db()?, &conversation, &scope))?;
     Ok(crate::accounts::api::plain(&cwd))
 }
 

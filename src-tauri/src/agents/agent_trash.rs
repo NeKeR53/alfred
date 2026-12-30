@@ -151,7 +151,7 @@ fn hand_notes(space: &Space, from: &Path, agent: &str, heir: &str, manifest: &mu
         if relative == crate::agents::agent_rules::FILE || relative == "inbox.md" {
             continue;
         }
-        let script = relative.strip_prefix("functions/scripts/");
+        let script = relative.strip_prefix("scripts/");
         let source = from.join(&relative);
         let mut place = relative.clone();
         let same = |place: &str| std::fs::read(target.join(place)).ok() == std::fs::read(&source).ok();

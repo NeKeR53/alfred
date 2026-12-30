@@ -6,29 +6,20 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use super::trials_store::{self, Kept};
 use crate::kernel::app_db;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::{Effect, Expect, FunctionDecl, FunctionTest, ModuleManifest, Space};
+use crate::functions::api::Functions;
+use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
+use crate::space::api::{Effect, Expect, FunctionDecl, FunctionTest, ModuleManifest, Snapshot};
 
 pub use crate::studio::api::CALLER;
 /// Sortie gardée avec un résultat, pour la montrer à l’utilisateur : au-delà, elle est coupée.
 const MAX_OUTPUT: usize = 4000;
-
-#[track_caller]
-
-fn tests_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, rusqlite::Connection>> {
-    let db = state.app_db()?;
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS function_tests (space TEXT NOT NULL, function TEXT NOT NULL, test TEXT NOT NULL, fingerprint TEXT NOT NULL, status TEXT NOT NULL, message TEXT NOT NULL, output TEXT NOT NULL, tested_at TEXT NOT NULL, PRIMARY KEY (space, function, test))",
-        [],
-    )?;
-    Ok(db)
-}
 
 /// Empreinte de la fonction : sa déclaration et le contenu de son fichier.
 pub fn fingerprint(space: &Space, module: &str, declared: &FunctionDecl) -> String {
@@ -277,7 +268,7 @@ pub async fn run(
     }
     let fingerprint = fingerprint(&space, &manifest.id, &declared);
     let started = Instant::now();
-    let result = crate::functions::call(state, reference, input, CALLER).await;
+    let result = state.port::<dyn Functions>().call(state, reference, input, CALLER, false).await;
     let duration = started.elapsed().as_millis() as u64;
     let (status, message, output) = match result {
         Ok(output) => {
@@ -292,16 +283,9 @@ pub async fn run(
     };
     let output_text = if output.is_null() { String::new() } else { clipped(&output) };
     let tested_at = app_db::now();
-    {
-        let db = tests_db(state)?;
-        db.execute(
-            "INSERT INTO function_tests (space, function, test, fingerprint, status, message, output, tested_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-             ON CONFLICT (space, function, test) DO UPDATE SET fingerprint = excluded.fingerprint,
-               status = excluded.status, message = excluded.message, output = excluded.output, tested_at = excluded.tested_at",
-            params![space.key(), reference, key, fingerprint, status, message, output_text, tested_at],
-        )?;
-    }
+    let result = Kept { fingerprint, status: status.to_string(), message, output: output_text, tested_at };
+    trials_store::save(&*trials_store::open(state)?, &space.key(), reference, &key, &result)?;
+    let Kept { status, message, output: output_text, tested_at, .. } = result;
     let outcome = json!({
         "function": reference, "test": key, "status": status, "message": message,
         "output": output_text, "durationMs": duration, "testedAt": tested_at,
@@ -312,17 +296,9 @@ pub async fn run(
 
 /// Dernier résultat du test, s’il vaut encore pour la fonction telle qu’elle est.
 fn last(db: &rusqlite::Connection, space: &str, reference: &str, key: &str, fingerprint: &str) -> Option<Value> {
-    let row: Option<(String, String, String, String, String)> = db
-        .query_row(
-            "SELECT fingerprint, status, message, output, tested_at FROM function_tests WHERE space = ?1 AND function = ?2 AND test = ?3",
-            params![space, reference, key],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
-        )
-        .optional()
-        .ok()
-        .flatten();
-    row.filter(|(stored, ..)| stored == fingerprint)
-        .map(|(_, status, message, output, at)| json!({ "status": status, "message": message, "output": output, "testedAt": at }))
+    trials_store::last(db, space, reference, key)
+        .filter(|kept| kept.fingerprint == fingerprint)
+        .map(|kept| json!({ "status": kept.status, "message": kept.message, "output": kept.output, "testedAt": kept.tested_at }))
 }
 
 /// État des tests de chaque fonction (du module `only`, ou de tout l’espace).
@@ -332,7 +308,7 @@ fn last(db: &rusqlite::Connection, space: &str, reference: &str, key: &str, fing
 pub fn status(state: &AppState, only: Option<&str>) -> AppResult<Value> {
     let space = state.space()?;
     let key = space.key();
-    let db = tests_db(state)?;
+    let db = trials_store::open(state)?;
     let mut functions = Vec::new();
     for id in space.module_ids() {
         if only.is_some_and(|only| only != id) {
@@ -387,7 +363,7 @@ pub fn status(state: &AppState, only: Option<&str>) -> AppResult<Value> {
 
 /// Pour `check` : lance les tests de lecture qui ne sont pas réussis dans l’état actuel de leur fonction, et
 /// renvoie ceux qui échouent. Les fonctions absentes ou qui ne compilent pas sont laissées à leurs propres erreurs.
-pub async fn check(state: &Arc<AppState>, snapshot: &crate::space::Snapshot, only: Option<&str>) -> AppResult<Value> {
+pub async fn check(state: &Arc<AppState>, snapshot: &Snapshot, only: Option<&str>) -> AppResult<Value> {
     let current = status(state, only)?;
     let mut failures = Vec::new();
     let mut ran = 0;

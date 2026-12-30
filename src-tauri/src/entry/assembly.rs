@@ -35,7 +35,7 @@ pub fn open_database(path: &Path) -> AppResult<(Connection, Option<Damaged>)> {
 }
 
 /// Relie chaque domaine à son contrat.
-fn connect(ports: &crate::kernel::ports::Ports) {
+pub(crate) fn connect(ports: &crate::kernel::ports::Ports) {
     crate::accounts::provide::register(ports);
     crate::agents::provide::register(ports);
     crate::ai::provide::register(ports);

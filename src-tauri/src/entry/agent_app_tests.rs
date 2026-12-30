@@ -52,8 +52,8 @@ fn known_by_dispatch() -> BTreeMap<String, String> {
         let name = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
         let leaf = name.rsplit('/').next().unwrap();
         // `function_tests.rs` est le service des tests de fonctions, pas un fichier d’essais.
-        let trial = (leaf.ends_with("tests.rs") && leaf != "studio/function_tests.rs") || leaf.starts_with("tests_");
-        if trial || name.starts_with("agent_app") || NOT_DISPATCHERS.iter().any(|skip| name.starts_with(skip)) {
+        let trial = (leaf.ends_with("tests.rs") && leaf != "function_tests.rs") || leaf.starts_with("tests_");
+        if trial || name.starts_with("entry/agent_app") || NOT_DISPATCHERS.iter().any(|skip| name.starts_with(skip)) {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap();
