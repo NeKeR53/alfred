@@ -279,6 +279,8 @@ impl Ui {
                 Ok(json!({ "data": "iVBORw0KGgo=", "width": 1280, "height": 800, "runtimeError": null }))
             }
             "agent:frameErrors" => Ok(Value::Array(self.frame_errors.lock().unwrap().clone())),
+            // Ni examen des captures ni journal de page sur ce poste : le dire, sinon `check` attend chaque délai entier.
+            "agent:pageReview" | "agent:pageLogs" => Err("Pas d’écran sur ce poste.".to_string()),
             _ => return,
         };
         let args = match answer {
