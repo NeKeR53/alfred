@@ -22,24 +22,12 @@
     "verify_code"
   ],
   "remaining": [
-    "creator_access → clients",
     "creator_access → marketplace",
-    "creator_status → agent_tools",
     "creator_status → marketplace",
-    "creator_status → space",
-    "design_lint → coquille",
     "examples → functions",
-    "examples → space",
     "mockup_gate → agent_roster",
     "mockup_gate → agents",
-    "mockup_gate → pill",
-    "module_features → space",
-    "page_brief → space",
-    "page_recipes → coquille",
     "pages → code_mode",
-    "pages → decisions",
-    "pages → webhooks",
-    "studio → composants",
-    "verify_code → space"
+    "pages → webhooks"
   ]
 }

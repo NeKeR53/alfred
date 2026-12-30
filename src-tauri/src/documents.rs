@@ -19,7 +19,7 @@ use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::isolated;
 use crate::module_files::{self, FileInfo};
 use crate::ocr::Ocr;
-use crate::permissions::Subject;
+use crate::accounts::api::Subject;
 use crate::space::types::Space;
 use crate::state::AppState;
 

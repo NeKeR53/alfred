@@ -19,6 +19,15 @@ pub const CLIENTS_DIR: &str = "clients";
 
 pub use crate::layout::LOCAL_DIR;
 
+pub(crate) fn clients_dir(space: &Space) -> PathBuf {
+    space.root.join(CLIENTS_DIR)
+}
+
+/// Le fichier d’un service de l’espace.
+pub(crate) fn client_path(space: &Space, id: &str) -> PathBuf {
+    clients_dir(space).join(format!("{id}.json"))
+}
+
 /// Sous le dossier local de l’espace : les fichiers déposés dans les modules.
 pub const FILES_DIR: &str = "files";
 

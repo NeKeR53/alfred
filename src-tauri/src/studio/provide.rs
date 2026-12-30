@@ -26,14 +26,6 @@ impl Creation for Creating {
     fn marketplaces_changed(&self, state: &Arc<AppState>, command: &str, args: &Value) {
         crate::creator_access::follow(state, command, args);
     }
-
-    fn component_cards(&self, query: &str) -> Option<String> {
-        crate::composants::cards(query)
-    }
-
-    fn component_files(&self) -> Vec<(String, String)> {
-        crate::composants::files()
-    }
 }
 
 struct Trying;

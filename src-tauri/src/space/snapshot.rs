@@ -1,7 +1,7 @@
 //! Calculer la vue de l’espace : modules, menu, pages, fonctions et problèmes.
 
 use super::*;
-pub use crate::space::api::{code_fingerprint, code_fingerprint_without};
+use crate::space::api::code_fingerprint;
 
 /// Empreinte du code d’un module : chemin, taille et date de chaque fichier, dossiers cachés exceptés. Un fichier
 /// écrit, ajouté ou retiré la change ; les données (base, fichiers déposés) sont rangées ailleurs et n’y entrent pas.

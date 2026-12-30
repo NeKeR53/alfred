@@ -192,7 +192,7 @@ pub async fn handle(state: &std::sync::Arc<AppState>, command: &str, args: &Valu
         let conversation: String = arg(args, "conversation")?;
         let text: String = arg(args, "text")?;
         // Ce qu’il demande à voir s’ouvre en grand quand l’agent le montre (AP-150).
-        crate::pill::request::spoke(state, &conversation, &text);
+        state.port::<dyn crate::pill::api::Exchanges>().said_by_user(state, &conversation, &text);
         said(state, &conversation, &text)?;
         Ok(json!(null))
     })())

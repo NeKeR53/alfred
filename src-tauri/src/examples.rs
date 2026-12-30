@@ -12,7 +12,8 @@ use serde_json::{json, Value};
 
 use crate::app_db;
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::{FunctionDecl, FunctionExample, Space};
+use crate::space::api::{FunctionDecl, FunctionExample};
+use crate::space::types::Space;
 use crate::state::AppState;
 
 pub use crate::studio::api::blocked;

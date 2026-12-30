@@ -27,7 +27,6 @@ pub mod types;
 pub use manifest::*;
 pub use pages::*;
 pub use resolved::*;
-pub use snapshot::*;
 pub use store::*;
 pub use types::*;
 pub(crate) use types::dashed;
