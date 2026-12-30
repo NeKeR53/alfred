@@ -1,6 +1,8 @@
-//! Le temps de chaque mot d’un passage (AP-186), gardé avec lui : la séparation des voix coupe aux mots, sans
-//! retranscrire. Les mots ne valent que s’ils redisent exactement le texte du passage : un texte changé les ignore.
+//! Le temps de chaque mot d’un passage (AP-186), gardé avec lui. En direct, la séparation des voix coupe aux mots, sans
+//! retranscrire. À la fin, elle retranscrit d’abord les morceaux, puis coupe aux mots les seules répliques courtes : la
+//! retranscription rattrape des phrases que la coupe seule perdait. Les mots ne valent que s’ils redisent exactement le texte du passage : un texte changé les ignore.
 
+use crate::meetings::diarize::cluster::MIN_SPLIT_SPEECH;
 use crate::meetings::providers::Turn;
 use crate::voice::stt::Word;
 
@@ -76,6 +78,26 @@ fn voices(turns: &[Turn], words: &[Word]) -> Vec<Option<usize>> {
     voices
 }
 
+/// Après la retranscription des morceaux, il ne reste à couper que les répliques trop courtes pour elle : une suite de
+/// mots d’une autre voix que celle du passage ne se garde que si un de ses mots tombe en entier dans un tour court de
+/// cette voix. Les autres restent avec le passage.
+fn short_replies(turns: &[Turn], words: &[Word], voices: &mut [Option<usize>]) {
+    let main = speaker(turns, words);
+    let clear = |word: &Word, voice: Option<usize>| {
+        turns.iter().any(|turn| Some(turn.speaker) == voice && turn.end - turn.start < MIN_SPLIT_SPEECH && turn.start <= seconds(word.0) && seconds(word.1) <= turn.end)
+    };
+    let mut from = 0;
+    for i in 1..=words.len() {
+        if i < words.len() && voices[i] == voices[from] {
+            continue;
+        }
+        if voices[from] != main && !words[from..i].iter().any(|word| clear(word, voices[from])) {
+            voices[from..i].fill(main);
+        }
+        from = i;
+    }
+}
+
 /// La voix d’un passage d’après ses mots : celle qui en dit le plus longtemps.
 pub fn speaker(turns: &[Turn], words: &[Word]) -> Option<usize> {
     let mut said: Vec<(usize, u64)> = Vec::new();
@@ -105,9 +127,12 @@ fn cut(turns: &[Turn], last: &Word, first: &Word, before: usize, after: usize) -
 }
 
 /// Les morceaux d’un passage `[start, end]` (ms) dont les mots changent de voix : `(début, fin, texte)`, bout à bout.
-/// Vide quand une seule voix le dit.
-pub fn pieces(turns: &[Turn], words: &[Word], start: u64, end: u64) -> Vec<(u64, u64, String)> {
-    let voices = voices(turns, words);
+/// Vide quand une seule voix le dit. `short_only` : seules les répliques courtes se coupent ([`short_replies`]).
+pub fn pieces(turns: &[Turn], words: &[Word], start: u64, end: u64, short_only: bool) -> Vec<(u64, u64, String)> {
+    let mut voices = voices(turns, words);
+    if short_only {
+        short_replies(turns, words, &mut voices);
+    }
     let mut parts = Vec::new();
     let (mut from, mut first) = (start, 0);
     for i in 1..=words.len() {
@@ -152,11 +177,11 @@ mod tests {
     fn a_short_reply_gets_its_own_passage() {
         let turns = [turn(0.0, 2.0, 0), turn(2.3, 2.8, 1), turn(3.4, 6.0, 0)];
         let words = said(&[(200, 900, "Tu"), (900, 1_900, "viens ?"), (2_350, 2_750, "Oui."), (3_500, 4_000, "Parfait.")]);
-        let parts = pieces(&turns, &words, 0, 6_000);
+        let parts = pieces(&turns, &words, 0, 6_000, false);
         assert_eq!(texts(&parts), ["Tu viens ?", "Oui.", "Parfait."]);
         assert_eq!(parts.iter().map(|p| (p.0, p.1)).collect::<Vec<_>>(), [(0, 2_150), (2_150, 3_100), (3_100, 6_000)]);
         // Chaque morceau, repris seul avec les mêmes tours, reste entier.
-        assert!(pieces(&turns, &said(&[(2_350, 2_750, "Oui.")]), 2_150, 3_100).is_empty());
+        assert!(pieces(&turns, &said(&[(2_350, 2_750, "Oui.")]), 2_150, 3_100, false).is_empty());
         assert_eq!(speaker(&turns, &said(&[(2_350, 2_750, "Oui.")])), Some(1));
     }
 
@@ -165,7 +190,7 @@ mod tests {
     fn a_word_under_two_voices_stays_with_the_sentence() {
         let turns = [turn(0.0, 3.0, 0), turn(1.0, 1.6, 1)];
         let words = said(&[(200, 900, "je"), (1_100, 1_500, "reviens"), (2_000, 2_500, "demain")]);
-        assert!(pieces(&turns, &words, 0, 3_000).is_empty());
+        assert!(pieces(&turns, &words, 0, 3_000, false).is_empty());
         assert_eq!(speaker(&turns, &words), Some(0));
     }
 
@@ -175,7 +200,23 @@ mod tests {
         let turns = [turn(1.0, 2.0, 0), turn(8.0, 9.0, 1)];
         assert_eq!(speaker(&turns, &said(&[(2_500, 2_800, "bon")])), Some(0));
         assert_eq!(speaker(&turns, &said(&[(5_000, 5_200, "euh")])), None);
-        assert!(pieces(&turns, &said(&[(1_200, 1_800, "bon"), (5_000, 5_200, "euh")]), 0, 6_000).is_empty());
+        assert!(pieces(&turns, &said(&[(1_200, 1_800, "bon"), (5_000, 5_200, "euh")]), 0, 6_000, false).is_empty());
+    }
+
+    /// Après la retranscription, seule une réplique courte, dont un mot tient en entier dans son tour, se coupe encore.
+    #[test]
+    fn after_retranscription_only_short_replies_are_cut() {
+        let turns = [turn(0.0, 2.0, 0), turn(2.3, 2.8, 1), turn(3.4, 6.0, 0)];
+        let words = said(&[(200, 900, "Tu"), (900, 1_900, "viens ?"), (2_350, 2_750, "Oui."), (3_500, 4_000, "Parfait.")]);
+        assert_eq!(texts(&pieces(&turns, &words, 0, 6_000, true)), ["Tu viens ?", "Oui.", "Parfait."]);
+        // Un tour long de l’autre voix : la retranscription l’aurait déjà coupé.
+        let long = [turn(0.0, 2.0, 0), turn(2.3, 3.6, 1)];
+        let words = said(&[(200, 1_900, "Tu viens ?"), (2_350, 2_750, "Oui.")]);
+        assert!(pieces(&long, &words, 0, 4_000, true).is_empty());
+        assert_eq!(pieces(&long, &words, 0, 4_000, false).len(), 2);
+        // Un mot à cheval sur le bord d’un tour court ne suffit pas.
+        let edge = [turn(0.0, 2.0, 0), turn(2.5, 3.0, 1)];
+        assert!(pieces(&edge, &said(&[(200, 1_900, "Tu viens ?"), (2_300, 2_750, "Oui.")]), 0, 4_000, true).is_empty());
     }
 
     #[test]

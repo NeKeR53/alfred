@@ -764,6 +764,33 @@ async fn a_short_reply_does_not_split_the_passage() {
     assert_eq!(passages(&state, id), vec![(0, 0, 4_000, Some(0)), (1, 4_000, 24_000, Some(0)), (2, 24_000, 30_000, Some(0))]);
 }
 
+/// Rend un texte vide pour un son de moins de 6 s.
+struct Deaf;
+
+impl Transcriber for Deaf {
+    fn transcribe(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<String, VoiceError>> {
+        let seconds = samples.len() as f32 / 16_000.0;
+        Box::pin(async move { Ok(if seconds < 6.0 { String::new() } else { format!("{seconds:.0} secondes de parole") }) })
+    }
+}
+
+/// Un morceau qui revient sans texte garde les mots du passage : la coupe n’est plus abandonnée, rien ne se perd.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_silent_piece_keeps_the_words_of_the_passage() {
+    let (_dir, state) = state();
+    let id = "20261230-100000-e2e2e2";
+    meeting_with_a_long_passage(&state, id);
+    let word = |start: u64, text: &str| crate::voice::stt::Word(start, start + 400, text.into());
+    let words = [word(5_000, "Un"), word(6_000, "long"), word(7_000, "passage"), word(13_000, "où"), word(14_000, "deux"), word(15_000, "voix"), word(20_000, "parlent.")];
+    store::set_segment_words(&db(&state).unwrap(), id, 1, &words).unwrap();
+    let diarization = diarization_with(vec![(0.0, 12.0, 0), (12.2, 17.2, 1), (17.4, 30.0, 0)]);
+    let deaf = std::future::ready(Ok(Arc::new(Deaf) as Arc<dyn Transcriber>));
+    split_and_apply(&state, id, diarization, deaf, Names::Fresh).await.unwrap();
+    let segments = store::segments(&db(&state).unwrap(), id).unwrap();
+    let read: Vec<(&str, i64)> = segments.iter().map(|s| (s["text"].as_str().unwrap(), s["speaker"].as_i64().unwrap())).collect();
+    assert_eq!(read, [("Bonjour.", 0), ("8 secondes de parole", 0), ("où deux voix", 1), ("7 secondes de parole", 0), ("Au revoir.", 0)]);
+}
+
 /// Si un morceau ne se transcrit pas, ou s’il n’y a pas de transcripteur, le passage reste entier avec sa voix
 /// majoritaire : aucun texte n’est perdu.
 #[tokio::test(flavor = "multi_thread")]
