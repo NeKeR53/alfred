@@ -20,7 +20,9 @@ use crate::state::AppState;
 
 mod cli;
 
-pub use cli::{check_variable, problems, Account, AccountDecl, FileDecl, OptionsFile};
+pub use cli::{check_variable, problems, Account, AccountDecl, OptionsFile};
+#[allow(unused_imports)] // le type du champ `AccountDecl::file`
+pub use cli::FileDecl;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Services et leurs comptes
