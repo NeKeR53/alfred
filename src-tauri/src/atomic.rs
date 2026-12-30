@@ -1,9 +1,12 @@
 //! Écrire un fichier d’un seul geste : un fichier temporaire au nom unique, sur le disque, puis un renommage. Un arrêt au
-//! milieu laisse l’ancien fichier entier, et un lecteur n’en voit jamais la moitié.
+//! milieu laisse l’ancien fichier entier, et un lecteur n’en voit jamais la moitié. Et renommer ou retirer un dossier
+//! qu’un autre programme tient un instant.
 
 use std::io::{self, Write};
 use std::path::Path;
 use std::time::Duration;
+
+use crate::error::AppResult;
 
 /// Écrit `bytes` à la place de `path`, dont le dossier existe. `private` : lisible du seul utilisateur.
 pub fn write(path: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
@@ -54,6 +57,66 @@ pub fn retrying<T>(transient: impl Fn(&io::Error) -> bool, mut operation: impl F
                 std::thread::sleep(Duration::from_millis(100));
             }
             other => return other,
+        }
+    }
+}
+
+/// Sous Windows, un antivirus, l’indexeur ou un éditeur qui tient encore un fichier fait échouer un renommage ou
+/// une suppression pendant un instant (accès refusé, violation de partage, dossier « pas vide » en attente de
+/// suppression) : l’opération est retentée quelques fois avant d’abandonner.
+fn windows_transient(error: &std::io::Error) -> bool {
+    cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32 | 145))
+}
+
+pub(crate) fn rename_dir(from: &Path, to: &Path) -> AppResult<()> {
+    Ok(retrying(windows_transient, || std::fs::rename(from, to))?)
+}
+
+/// [`remove_tree`] pour un nettoyage dont l’échec ne change pas le résultat : il est noté au journal.
+pub(crate) fn remove_tree_or_log(path: &Path) {
+    if let Err(error) = remove_tree(path) {
+        log::warn!("dossier non supprimé ({}) : {}", path.display(), error.message);
+    }
+}
+
+pub(crate) fn remove_tree(path: &Path) -> AppResult<()> {
+    match retrying(windows_transient, || std::fs::remove_dir_all(path)) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => {
+            // Sous Windows, les objets git sont en lecture seule et résistent à la suppression ; ailleurs, un dossier
+            // en lecture seule garde son contenu.
+            make_writable(path);
+            if std::fs::remove_dir_all(path).is_ok() {
+                return Ok(());
+            }
+            Err(error.into())
+        }
+    }
+}
+
+fn make_writable(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(metadata) = std::fs::symlink_metadata(path) {
+            if metadata.is_dir() {
+                let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(metadata.permissions().mode() | 0o700));
+            }
+        }
+    }
+    let Ok(entries) = std::fs::read_dir(path) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            make_writable(&path);
+        } else if cfg!(windows) {
+            if let Ok(metadata) = std::fs::metadata(&path) {
+                let mut permissions = metadata.permissions();
+                #[allow(clippy::permissions_set_readonly_false)]
+                permissions.set_readonly(false);
+                let _ = std::fs::set_permissions(&path, permissions);
+            }
         }
     }
 }

@@ -1,6 +1,13 @@
 //! Ce que les fichiers de l’espace déclarent : `alfred.json` et `module.json`.
 
-use super::*;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::accounts::api::AccountDecl;
+use crate::space::types::{parse_version, ClientNeed, Origin, Publication};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -20,7 +27,7 @@ pub struct SpaceManifest {
     pub account_pages: Option<BTreeMap<String, Vec<String>>>,
     /// Sections du menu créées pendant l’usage par les modules (`menu.addSection`), dans l’ordre de création.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub created_sections: Vec<crate::menu_sections::CreatedSection>,
+    pub created_sections: Vec<CreatedSection>,
     /// Skills de l’espace (`skills/<nom>/`) que les agents reçoivent dans leurs consignes. Un skill absent est inactif.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub active_skills: Vec<String>,
@@ -51,7 +58,7 @@ pub struct Layout {
     /// Pages de l’utilisateur (entrées du menu), créées à partir des modèles des modules. `None` : espace d’avant,
     /// dont le menu est repris des règles d’alors à l’ouverture.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub menu: Option<Vec<crate::menu::MenuPage>>,
+    pub menu: Option<Vec<MenuPage>>,
     /// Modèles déjà proposés à l’utilisateur : un modèle nouveau est ajouté une fois au menu, un modèle retiré n’y
     /// revient pas.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -94,10 +101,10 @@ pub struct ModuleManifest {
     /// Outils en ligne de commande dont le module dépend, que ses pages appellent (`module_cli`). Ceux du skill du
     /// module s’y ajoutent à la lecture.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub cli: std::collections::BTreeMap<String, crate::module_cli::CliDecl>,
+    pub cli: std::collections::BTreeMap<String, CliDecl>,
     /// Ce que le skill a ajouté en mémoire ; jamais écrit.
     #[serde(skip)]
-    pub skill_link: Option<crate::skill_modules::SkillLink>,
+    pub skill_link: Option<SkillLink>,
     /// Présent quand le module vient d’un marketplace. Tenu dans `alfred.lock.json` (`module_lock`), jamais écrit
     /// dans `module.json` ; lu dans `module.json` seulement pour l’ancien format, migré à la lecture.
     #[serde(skip_serializing)]
@@ -162,8 +169,8 @@ pub struct ModuleManifest {
     pub memory: Option<MemoryDecl>,
     /// Agent des pages imposé par le créateur : autorisation, harnais, modèle, effort (`module_agent`). Il passe
     /// devant le choix de l’utilisateur ; une autorisation plus large attend son accord.
-    #[serde(skip_serializing_if = "crate::module_agent::ModuleAgent::is_empty")]
-    pub agent: crate::module_agent::ModuleAgent,
+    #[serde(skip_serializing_if = "ModuleAgent::is_empty")]
+    pub agent: ModuleAgent,
 }
 
 /// Ce que le module envoie dans la mémoire (`memory` de `module.json`).
@@ -665,7 +672,7 @@ pub struct PageDecl {
     pub per_instance: Option<String>,
     /// Page agent : rendue par la coquille, sans fichier TSX (`agent_pages.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent: Option<crate::agent_pages::AgentPageDecl>,
+    pub agent: Option<AgentPageDecl>,
 }
 
 /// Ce dont une page ou une fonction déclare avoir besoin. L’accès n’est accordé que par l’utilisateur.
@@ -845,4 +852,312 @@ pub struct ScheduleDecl {
     pub at: Option<String>,
     #[serde(skip_serializing_if = "Value::is_null")]
     pub input: Value,
+}
+
+/// Langage d’une fonction. `ts` (par défaut) s’exécute dans l’interface, les autres sont des scripts.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Runtime {
+    #[default]
+    Ts,
+    Bash,
+    Pwsh,
+    Python,
+}
+
+impl Runtime {
+    pub fn extension(self) -> &'static str {
+        match self {
+            Runtime::Ts => "ts",
+            Runtime::Bash => "sh",
+            Runtime::Pwsh => "ps1",
+            Runtime::Python => "py",
+        }
+    }
+
+    /// Le code ne contient que des commentaires et des lignes vides : il réussit sans rien faire.
+    pub fn does_nothing(self, code: &str) -> bool {
+        let (line, blocks): (&str, &[(&str, &str)]) = match self {
+            Runtime::Ts => ("//", &[("/*", "*/")]),
+            Runtime::Bash => ("#", &[]),
+            Runtime::Pwsh => ("#", &[("<#", "#>")]),
+            // Un texte seul en tête d’un fichier Python est sa description.
+            Runtime::Python => ("#", &[("\"\"\"", "\"\"\""), ("'''", "'''")]),
+        };
+        let mut rest = code.trim_start_matches('\u{feff}').trim_start();
+        while !rest.is_empty() {
+            rest = if let Some((open, close)) = blocks.iter().find(|(open, _)| rest.starts_with(open)) {
+                rest[open.len()..].split_once(close).map_or("", |(_, after)| after)
+            } else if rest.starts_with(line) {
+                rest.split_once('\n').map_or("", |(_, after)| after)
+            } else {
+                return false;
+            }
+            .trim_start();
+        }
+        true
+    }
+
+    pub fn is_script(self) -> bool {
+        self != Runtime::Ts
+    }
+
+    pub fn is_ts(&self) -> bool {
+        *self == Runtime::Ts
+    }
+
+    /// Nom de l’interpréteur et façon de l’installer, pour le message d’un interpréteur introuvable.
+    pub(crate) fn missing_message(self) -> String {
+        match self {
+            Runtime::Ts => String::new(),
+            Runtime::Bash => if cfg!(windows) {
+                "Interpréteur bash introuvable : installer Git for Windows (Git Bash). Le bash de WSL n’est pas utilisé."
+            } else {
+                "Interpréteur bash introuvable dans le PATH."
+            }
+            .to_string(),
+            Runtime::Pwsh => if cfg!(windows) {
+                "Interpréteur PowerShell introuvable (ni pwsh ni powershell.exe)."
+            } else {
+                "Interpréteur PowerShell introuvable : installer PowerShell 7 (`brew install --cask powershell`), qui fournit `pwsh`."
+            }
+            .to_string(),
+            Runtime::Python => if cfg!(windows) {
+                "Interpréteur Python introuvable : installer Python 3 depuis python.org (l’alias du Microsoft Store ne suffit pas)."
+            } else {
+                "Interpréteur Python introuvable : installer Python 3 (`python3`)."
+            }
+            .to_string(),
+        }
+    }
+}
+
+/// Un outil en ligne de commande déclaré par un module.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CliDecl {
+    /// Nom du programme, cherché dans le PATH (`gws`). Par défaut, le nom de l’outil.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub command: String,
+    /// Version attendue : `>=0.4`, `^1.2`, `1.2.3` (au moins celle-ci).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Commande d’installation par système : `mac`, `windows`, `linux`. Alfred la montre, ne la lance jamais ; sous
+    /// Windows, l’onboarding propose à la place `scoop install` (voir `scoop_package`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub install: BTreeMap<String, String>,
+    /// Premiers arguments permis (`["gmail", "drive"]`). Vide : tous.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub allow: Vec<String>,
+    /// Comment l’outil reçoit un compte du module, quand l’appel en nomme un.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account: Option<AccountDecl>,
+}
+
+impl CliDecl {
+    pub fn program(&self, name: &str) -> String {
+        if self.command.trim().is_empty() { name.to_string() } else { self.command.trim().to_string() }
+    }
+}
+
+/// `agent` de `module.json`. Vide : rien d’imposé.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ModuleAgent {
+    /// `strict` (toujours demander), `workspace` (seulement son dossier) ou `ask` (demander hors de ses dossiers).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub autonomy: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+
+impl ModuleAgent {
+    pub fn is_empty(&self) -> bool {
+        self.autonomy.is_none() && self.provider.is_none() && self.model.is_none() && self.effort.is_none()
+    }
+}
+
+/// Dossier de travail : un dossier accordé au module (`folders`) et un sous-dossier facultatif.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AgentFolder {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+/// Champ `agent` d’une page. Les valeurs fausses (harnais inconnu, mode inconnu) se lisent quand même : `check` et la
+/// page les signalent, sans rendre tout le module illisible.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AgentPageDecl {
+    pub instruction: String,
+    /// Seules fonctions que l’agent peut appeler : un nom, ou `{ name, input }` (entrées imposées).
+    pub functions: Vec<OfferedFunction>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<AgentFolder>,
+    /// Choix initial ; celui de l’utilisateur l’emporte.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// Autonomie initiale : `accord` (par défaut) ou `espace-de-travail`. L’autonomie totale reste un geste de
+    /// l’utilisateur.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub suggestions: Vec<String>,
+}
+
+/// Fonction offerte à un agent lancé par une page : son nom, et les entrées que le modèle ne peut pas changer.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum OfferedFunction {
+    Name(String),
+    Fixed { name: String, input: serde_json::Map<String, Value> },
+}
+
+impl OfferedFunction {
+    /// Nom tel qu’il est écrit.
+    pub fn name(&self) -> &str {
+        match self {
+            OfferedFunction::Name(name) | OfferedFunction::Fixed { name, .. } => name,
+        }
+    }
+
+    pub fn name_mut(&mut self) -> &mut String {
+        match self {
+            OfferedFunction::Name(name) | OfferedFunction::Fixed { name, .. } => name,
+        }
+    }
+
+    /// `module/fonction`.
+    pub fn reference(&self, module: &str) -> String {
+        let name = self.name();
+        if name.contains('/') { name.to_string() } else { format!("{module}/{name}") }
+    }
+
+    pub fn input(&self) -> Option<&Map<String, Value>> {
+        match self {
+            OfferedFunction::Name(_) => None,
+            OfferedFunction::Fixed { input, .. } => Some(input),
+        }
+    }
+}
+
+/// Ce que le skill apporte au module, gardé en mémoire avec le manifeste (jamais écrit).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SkillLink {
+    /// Dossier du skill : dossier courant de ses fonctions.
+    pub dir: PathBuf,
+    /// Fonction ajoutée → fichier de son script.
+    pub files: BTreeMap<String, PathBuf>,
+    /// Besoins ajoutés comme clients du module.
+    pub clients: Vec<String>,
+    /// L’environnement Python vient du skill.
+    pub python: bool,
+    /// Problèmes à signaler (`check`) : skill absent, fichier illisible, fonction refusée.
+    pub problems: Vec<String>,
+    /// Avertissements (`check`, sans bloquer) : script `kernel` qui ne se lance pas seul hors d’Alfred.
+    pub warnings: Vec<String>,
+    /// Fonctions décrites par le skill mais refusées → la raison (la même phrase que dans `problems`).
+    pub refused: BTreeMap<String, String>,
+    /// Le skill a un `alfred.skill.json` lisible.
+    pub described: bool,
+    /// Fonctions qu’Alfred a déduites des scripts du skill, sans description écrite : elles reçoivent `args` comme
+    /// arguments de la ligne de commande et `stdin` comme entrée standard, comme on lance le script à la main.
+    pub inferred: std::collections::BTreeSet<String>,
+    /// Outils en ligne de commande ajoutés au module (`cli` de `alfred.skill.json`).
+    pub cli: Vec<String>,
+}
+
+impl SkillLink {
+    /// Une fonction du skill refusée : signalée par `check`, et gardée avec sa raison pour la vue Création.
+    pub(crate) fn refuse(&mut self, id: &str, reason: String) {
+        self.problems.push(reason.clone());
+        self.refused.insert(id.to_string(), reason);
+    }
+
+    /// Fichier d’une fonction apportée par le skill.
+    pub fn function_file(&self, function: &str) -> Option<PathBuf> {
+        self.files.get(function).cloned()
+    }
+
+    /// Une fonction déduite d’un script : appelée avec ses arguments de ligne de commande.
+    pub fn takes_args(&self, function: &str) -> bool {
+        self.inferred.contains(function)
+    }
+
+    /// Dossier courant d’une fonction du skill ; `None` : celui du module.
+    pub fn function_dir(&self, function: &str) -> Option<&Path> {
+        self.files.contains_key(function).then_some(self.dir.as_path())
+    }
+
+    /// Les fonctions que le skill expose, pour la vue Création : reçues (`exposed`) et refusées (`refused`).
+    pub fn functions(&self) -> Vec<Value> {
+        if self.dir.as_os_str().is_empty() {
+            return Vec::new();
+        }
+        let relative = |path: &Path| path.strip_prefix(&self.dir).unwrap_or(path).to_string_lossy().replace('\\', "/");
+        let mut found: Vec<Value> = self
+            .files
+            .iter()
+            .map(|(id, file)| {
+                serde_json::json!({ "id": id, "file": relative(file), "state": "exposed", "inferred": self.inferred.contains(id) })
+            })
+            .collect();
+        found.extend(self.refused.iter().map(|(id, reason)| serde_json::json!({ "id": id, "state": "refused", "reason": reason })));
+        found
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CreatedSection {
+    /// Module qui l’a créée ; elle part avec lui.
+    pub module: String,
+    /// Identifiant donné par le module (`atlas`), propre au module.
+    pub id: String,
+    pub title: String,
+    /// Page du module ouverte par une entrée qui ne nomme pas la sienne (identifiant de page, `projet`).
+    pub page: String,
+}
+
+/// Page de l’utilisateur : une entrée du menu, avec ses onglets.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MenuPage {
+    /// `module/section`, ou `module/section@suffixe` pour une copie.
+    pub id: String,
+    /// Section déclarée qui donne son apparence par défaut (nom, icône, couleur).
+    pub section: String,
+    /// Nom choisi à la création ; un nom donné ensuite dans le menu (`layout.overrides`) passe devant.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    pub tabs: Vec<MenuTab>,
+}
+
+/// Onglet d’une page de l’utilisateur : un modèle de page avec ses comptes.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MenuTab {
+    /// Référence de l’onglet : `module/page`, ou `module/page@suffixe`.
+    pub id: String,
+    /// Modèle : la page déclarée, `module/page`.
+    pub page: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Compte choisi pour chaque besoin du modèle (`jira` → `acme`). Un besoin absent prend le compte par défaut.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub accounts: BTreeMap<String, String>,
 }

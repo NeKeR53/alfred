@@ -7,6 +7,7 @@
 //! publication d’un module. `module.json` ne porte plus ces informations : il reste identique au dossier du
 //! marketplace, si bien qu’un module « modifié sur place » se reconnaît à son empreinte, sans historique git.
 
+pub use crate::marketplace::api::{Entry, Files, SKIPPED};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fs;
@@ -21,25 +22,12 @@ use crate::error::{AppError, AppResult};
 use crate::space::types::{Origin, Publication, LOCAL_DIR, MODULES_DIR, MODULE_FILE};
 
 pub const LOCK_FILE: &str = "alfred.lock.json";
-/// Jamais copiés ni comptés dans l’empreinte : dépôt imbriqué et fichiers que le système d’exploitation sème.
-pub const SKIPPED: [&str; 3] = [".git", ".DS_Store", "Thumbs.db"];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Lock {
     pub version: u32,
     pub modules: BTreeMap<String, Entry>,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Entry {
-    /// Module importé d’un marketplace.
-    #[serde(rename = "import", skip_serializing_if = "Option::is_none")]
-    pub origin: Option<Origin>,
-    /// Module développé ici : sa dernière publication sur chaque marketplace.
-    #[serde(rename = "publications", skip_serializing_if = "Vec::is_empty")]
-    pub published: Vec<Publication>,
 }
 
 impl Entry {
@@ -129,8 +117,6 @@ pub fn same_url(left: &str, right: &str) -> bool {
 // Empreinte
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Contenu d’un dossier de module : chemin relatif (barres obliques) → octets.
-pub type Files = BTreeMap<String, Vec<u8>>;
 /// Empreinte de chaque fichier : chemin relatif → hachage.
 pub type Digests = BTreeMap<String, String>;
 

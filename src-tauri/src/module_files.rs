@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
@@ -20,16 +20,7 @@ pub const MAX_SIZE: usize = 50 * 1024 * 1024;
 const MAX_DATA_URL: u64 = 5 * 1024 * 1024;
 const META: &str = "meta.json";
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct FileInfo {
-    pub id: String,
-    pub name: String,
-    pub mime: String,
-    pub size: u64,
-    pub sha256: String,
-    pub created_at: String,
-}
+pub use crate::functions::api::{mime_for, FileInfo};
 
 fn module_dir(space: &Space, module: &str) -> AppResult<PathBuf> {
     if !valid_id(module) {
@@ -56,37 +47,6 @@ pub fn info(space: &Space, module: &str, id: &str) -> AppResult<FileInfo> {
 pub fn path_of(space: &Space, module: &str, id: &str) -> AppResult<PathBuf> {
     let info = info(space, module, id)?;
     Ok(file_dir(space, module, id)?.join(&info.name))
-}
-
-pub fn mime_for(name: &str) -> &'static str {
-    let extension = Path::new(name).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
-    match extension.as_deref() {
-        Some("png") => "image/png",
-        Some("jpg" | "jpeg") => "image/jpeg",
-        Some("gif") => "image/gif",
-        Some("webp") => "image/webp",
-        Some("svg") => "image/svg+xml",
-        Some("pdf") => "application/pdf",
-        Some("txt" | "log") => "text/plain",
-        Some("md") => "text/markdown",
-        Some("csv") => "text/csv",
-        Some("json") => "application/json",
-        Some("html" | "htm") => "text/html",
-        Some("xml") => "application/xml",
-        Some("zip") => "application/zip",
-        Some("docx") => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        Some("xlsx") => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        Some("pptx") => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        Some("doc") => "application/msword",
-        Some("xls") => "application/vnd.ms-excel",
-        Some("odt") => "application/vnd.oasis.opendocument.text",
-        Some("ods") => "application/vnd.oasis.opendocument.spreadsheet",
-        Some("mp3") => "audio/mpeg",
-        Some("wav") => "audio/wav",
-        Some("mp4") => "video/mp4",
-        Some("eml") => "message/rfc822",
-        _ => "application/octet-stream",
-    }
 }
 
 fn digest(bytes: &[u8]) -> String {

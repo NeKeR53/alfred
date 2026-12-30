@@ -12,92 +12,13 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
 use crate::process_tree;
+pub use crate::functions::api::{Interpreter, TIMEOUT};
+pub use crate::space::api::Runtime;
 
-/// Langage d’une fonction. `ts` (par défaut) s’exécute dans l’interface, les autres sont des scripts.
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum Runtime {
-    #[default]
-    Ts,
-    Bash,
-    Pwsh,
-    Python,
-}
-
-impl Runtime {
-    pub fn extension(self) -> &'static str {
-        match self {
-            Runtime::Ts => "ts",
-            Runtime::Bash => "sh",
-            Runtime::Pwsh => "ps1",
-            Runtime::Python => "py",
-        }
-    }
-
-    /// Le code ne contient que des commentaires et des lignes vides : il réussit sans rien faire.
-    pub fn does_nothing(self, code: &str) -> bool {
-        let (line, blocks): (&str, &[(&str, &str)]) = match self {
-            Runtime::Ts => ("//", &[("/*", "*/")]),
-            Runtime::Bash => ("#", &[]),
-            Runtime::Pwsh => ("#", &[("<#", "#>")]),
-            // Un texte seul en tête d’un fichier Python est sa description.
-            Runtime::Python => ("#", &[("\"\"\"", "\"\"\""), ("'''", "'''")]),
-        };
-        let mut rest = code.trim_start_matches('\u{feff}').trim_start();
-        while !rest.is_empty() {
-            rest = if let Some((open, close)) = blocks.iter().find(|(open, _)| rest.starts_with(open)) {
-                rest[open.len()..].split_once(close).map_or("", |(_, after)| after)
-            } else if rest.starts_with(line) {
-                rest.split_once('\n').map_or("", |(_, after)| after)
-            } else {
-                return false;
-            }
-            .trim_start();
-        }
-        true
-    }
-
-    pub fn is_script(self) -> bool {
-        self != Runtime::Ts
-    }
-
-    pub fn is_ts(&self) -> bool {
-        *self == Runtime::Ts
-    }
-
-    /// Nom de l’interpréteur et façon de l’installer, pour le message d’un interpréteur introuvable.
-    pub(crate) fn missing_message(self) -> String {
-        match self {
-            Runtime::Ts => String::new(),
-            Runtime::Bash => if cfg!(windows) {
-                "Interpréteur bash introuvable : installer Git for Windows (Git Bash). Le bash de WSL n’est pas utilisé."
-            } else {
-                "Interpréteur bash introuvable dans le PATH."
-            }
-            .to_string(),
-            Runtime::Pwsh => if cfg!(windows) {
-                "Interpréteur PowerShell introuvable (ni pwsh ni powershell.exe)."
-            } else {
-                "Interpréteur PowerShell introuvable : installer PowerShell 7 (`brew install --cask powershell`), qui fournit `pwsh`."
-            }
-            .to_string(),
-            Runtime::Python => if cfg!(windows) {
-                "Interpréteur Python introuvable : installer Python 3 depuis python.org (l’alias du Microsoft Store ne suffit pas)."
-            } else {
-                "Interpréteur Python introuvable : installer Python 3 (`python3`)."
-            }
-            .to_string(),
-        }
-    }
-}
-
-/// Délai maximal d’un appel, comme pour une fonction TypeScript.
-pub const TIMEOUT: Duration = Duration::from_secs(120);
 /// Taille maximale de la sortie standard.
 const MAX_STDOUT: usize = 1024 * 1024;
 /// Fin de stderr gardée pour le message d’erreur et le journal.
@@ -163,12 +84,6 @@ pub fn stop_under(dir: &Path, wait: Duration) -> usize {
         std::thread::sleep(Duration::from_millis(20));
     }
     concerned.len()
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Interpreter {
-    pub program: PathBuf,
-    pub args: Vec<String>,
 }
 
 /// Interpréteur d’un langage, cherché dans le PATH du shell de connexion (comme les CLI d’agent).

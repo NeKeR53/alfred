@@ -27,18 +27,23 @@ pub fn client_changed(
     client: &str,
     instance: &str,
 ) {
-    let function = subject.reference.split_once('/').map(|(_, id)| id).filter(|id| *id != "*");
+    written(state, space, &subject.module, &subject.reference, client, instance);
+}
+
+/// `client_changed` pour qui n’a que le module et la référence de la fonction.
+pub fn written(state: &AppState, space: &crate::space::Space, module: &str, reference: &str, client: &str, instance: &str) {
+    let function = reference.split_once('/').map(|(_, id)| id).filter(|id| *id != "*");
     if let Some(id) = function {
-        let read = space.module(&subject.module).is_ok_and(|manifest| {
+        let read = space.module(module).is_ok_and(|manifest| {
             manifest.functions.iter().any(|f| f.id == id && f.effect == Some(crate::space::Effect::Read))
         });
         if read {
             return;
         }
     }
-    let mut payload = json!({ "module": subject.module, "client": client, "instance": instance });
+    let mut payload = json!({ "module": module, "client": client, "instance": instance });
     if let Some(id) = function {
-        payload["function"] = json!(format!("{}/{id}", subject.module));
+        payload["function"] = json!(format!("{module}/{id}"));
     }
     state.emit(CLIENT_CHANGED, payload);
 }
