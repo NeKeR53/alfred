@@ -2,6 +2,8 @@
 //!
 //! Le contrat du domaine : ce que les autres peuvent lui demander, et les données échangées. Il ne cite que le noyau et
 //! d’autres contrats. Un appelant passe par `state.port::<dyn marketplace::api::…>()` (`docs/domaines.md`).
+
+// Des appelants ne passent pas encore par ce contrat (agents, studio) : à retirer quand ils y seront.
 #![allow(dead_code)]
 
 use std::collections::BTreeMap;

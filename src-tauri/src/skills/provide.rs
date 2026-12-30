@@ -141,14 +141,6 @@ impl ModuleSkills for Modules {
         skill_modules::module_skill(space, module)
     }
 
-    fn modules_of(&self, space: &Space, skill: &str) -> Vec<String> {
-        skill_modules::modules_of(space, skill)
-    }
-
-    fn create_module(&self, space: &Space, skill: &str) -> AppResult<String> {
-        skill_modules::create_module(space, skill)
-    }
-
     fn merge(&self, root: &Path, manifest: &mut ModuleManifest) {
         skill_modules::merge(root, manifest);
     }
@@ -179,10 +171,6 @@ impl SkillKeys for VaultKeys {
 
     fn refuse_account(&self, state: &AppState, secret: &str) -> AppResult<()> {
         skill_keys::refuse_account(state, secret)
-    }
-
-    fn with_keys(&self, state: &AppState, skills: &[String]) -> AppResult<Vec<String>> {
-        skill_keys::skills_with_keys(state, skills)
     }
 
     fn read_change(&self, state: &AppState, args: &Value) -> AppResult<Change> {

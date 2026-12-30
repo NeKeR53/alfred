@@ -97,7 +97,6 @@
     "agents → ai_secret",
     "agents → background",
     "agents → code_mode",
-    "agents → code_mode_skills",
     "agents → folders",
     "agents → learned",
     "agents → memory",

@@ -2,6 +2,8 @@
 //!
 //! Le contrat du domaine : ce que les autres peuvent lui demander, et les données échangées. Il ne cite que le noyau et
 //! d’autres contrats. Un appelant passe par `state.port::<dyn skills::api::…>()` (`docs/domaines.md`).
+
+// Des appelants ne passent pas encore par ce contrat (agents, studio) : à retirer quand ils y seront.
 #![allow(dead_code)]
 
 use std::any::Any;
@@ -16,7 +18,7 @@ use serde_json::Value;
 
 use crate::app_db::AgentScope;
 use crate::error::AppResult;
-use crate::space::api::{ModuleManifest, PythonDecl};
+use crate::space::api::ModuleManifest;
 use crate::space::types::{Space, LOCAL_DIR};
 use crate::state::AppState;
 
@@ -240,20 +242,6 @@ pub fn overview(skill: Option<&str>, link: Option<&SkillLink>) -> Value {
     serde_json::json!({ "name": name, "problems": problems, "functions": functions, "described": described })
 }
 
-/// Le manifeste tel qu’il s’écrit dans `module.json` : sans ce que le skill y a ajouté en mémoire.
-pub fn stripped(manifest: &ModuleManifest) -> std::borrow::Cow<'_, ModuleManifest> {
-    let Some(link) = &manifest.skill_link else { return std::borrow::Cow::Borrowed(manifest) };
-    let mut written = manifest.clone();
-    written.functions.retain(|function| !link.files.contains_key(&function.id));
-    written.clients.retain(|client| !link.clients.contains(&client.id));
-    written.cli.retain(|tool, _| !link.cli.contains(tool));
-    if link.python {
-        written.python = PythonDecl::default();
-    }
-    written.skill_link = None;
-    std::borrow::Cow::Owned(written)
-}
-
 /// Retire les skills qu’une version d’avant embarquait dans un module publié.
 pub fn drop_bundle(published: &Path) -> AppResult<()> {
     let old = published.join(BUNDLE_DIR);
@@ -279,12 +267,6 @@ pub trait ModuleSkills: Send + Sync {
 
     /// Champ `skill` d’un `module.json`, lu seul.
     fn module_skill(&self, space: &Space, module: &str) -> Option<String>;
-
-    /// Modules qui s’appuient sur ce skill.
-    fn modules_of(&self, space: &Space, skill: &str) -> Vec<String>;
-
-    /// « Créer un module pour ce skill » ; rend son identifiant.
-    fn create_module(&self, space: &Space, skill: &str) -> AppResult<String>;
 
     /// Ajoute au manifeste, en mémoire, ce que son skill apporte.
     fn merge(&self, root: &Path, manifest: &mut ModuleManifest);
@@ -348,9 +330,6 @@ pub trait SkillKeys: Send + Sync {
 
     /// Refus d’un compte qui nomme la clé d’un skill.
     fn refuse_account(&self, state: &AppState, secret: &str) -> AppResult<()>;
-
-    /// Parmi `skills`, ceux à qui des clés sont reliées.
-    fn with_keys(&self, state: &AppState, skills: &[String]) -> AppResult<Vec<String>>;
 
     /// Le changement de propriétaire demandé avec une clé.
     fn read_change(&self, state: &AppState, args: &Value) -> AppResult<Change>;
