@@ -50,7 +50,7 @@ pub(super) async fn receive(
         let _ = refuse(&state, &id, &Origin::Http, crate::i18n::fr("preuve du secret absente ou invalide"));
         return reply(StatusCode::UNAUTHORIZED, json!({ "error": "Non autorisé." }));
     }
-    if let Some(reason) = launch::legacy_reason(&automation) {
+    if let Some(reason) = launch::stop_reason(&automation) {
         let _ = refuse(&state, &id, &Origin::Http, reason.trim_end_matches('.'));
         return reply(StatusCode::FORBIDDEN, json!({ "error": reason }));
     }

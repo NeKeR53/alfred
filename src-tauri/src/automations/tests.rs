@@ -1394,3 +1394,51 @@ async fn a_failure_always_warns_until_seen() {
     wait_until(|| alerts.lock().unwrap().len() == 2).await;
     assert_eq!(alerts.lock().unwrap()[1]["kind"], "acted");
 }
+
+/// Un déclencheur ou une action illisible se dit illisible, ne part pas, et la base le garde tel quel.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_cannot_be_read_is_said_and_never_rewritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, space) = setup(dir.path());
+    let key = space_key(&space);
+    let saved = agent_save(&state, &json!({ "name": "Note", "trigger": { "kind": "script" }, "function": "outils/echo" })).unwrap();
+    let id = saved["id"].as_str().unwrap().to_string();
+    let columns = || {
+        let db = lock_db(&state).unwrap();
+        db.query_row("SELECT trigger, action FROM automations WHERE id = ?1", [&id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))).unwrap()
+    };
+    let (trigger, action) = ("{\"kind\":\"demain\"}", "{\"kind\":\"autre\"}");
+    lock_db(&state).unwrap().execute("UPDATE automations SET trigger = ?1, action = ?2 WHERE id = ?3", [trigger, action, &id]).unwrap();
+
+    let automation = load(&lock_db(&state).unwrap(), &key, &id).unwrap().unwrap();
+    assert_eq!((&automation.trigger, &automation.action), (&Trigger::Unreadable, &Action::Unreadable));
+    assert!(!automation.is_active());
+    let listed = handle(&state, "automations.list", &json!({})).await.unwrap().unwrap();
+    let line = &listed["automations"][0];
+    assert_eq!((&line["status"], &line["trigger"]["kind"], &line["action"]["kind"]), (&json!("invalid"), &json!("unreadable"), &json!("unreadable")));
+    assert!(line["problem"].as_str().unwrap().contains("illisible"), "{line}");
+    assert!(run(&state, &key, &automation, Origin::Manual, None).await.unwrap_err().message.contains("illisible"));
+
+    handle(&state, "automations.setEnabled", &json!({ "id": id, "enabled": false })).await.unwrap().unwrap();
+    assert_eq!(columns(), (trigger.to_string(), action.to_string()));
+    // L’extérieur ne peut pas écrire « illisible », ni enregistrer par-dessus sans donner le neuf.
+    assert!(serde_json::from_value::<Trigger>(json!({ "kind": "unreadable" })).is_err());
+    assert!(agent_save(&state, &json!({ "id": id, "name": "Autre nom" })).is_err());
+    assert_eq!(columns(), (trigger.to_string(), action.to_string()));
+}
+
+/// Une liste illisible à l’horloge ne se note qu’une fois par panne.
+#[test]
+fn an_unreadable_list_is_noted_once_per_outage() {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, space) = setup(dir.path());
+    let key = space_key(&space);
+    agent_save(&state, &json!({ "name": "Note", "trigger": { "kind": "cron", "cron": "* * * * *" }, "function": "outils/echo" })).unwrap();
+    let rename = |sql: &str| lock_db(&state).unwrap().execute(sql, []).unwrap();
+    rename("UPDATE automations SET name = x'00'");
+    assert!(tick(&state, at("2027-01-05 09:00")).is_empty());
+    assert!(!new_outage(&key, true), "déjà notée par l’horloge");
+    rename("UPDATE automations SET name = 'Note'");
+    assert!(listed(&state, &key).is_some());
+    assert!(new_outage(&key, true), "une nouvelle panne se note");
+}

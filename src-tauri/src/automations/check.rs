@@ -125,9 +125,9 @@ pub(super) fn check(space: &Space, automation: &Automation) -> AppResult<()> {
             }
             check_input(input, 0, "Script")?;
         }
-        Action::Agent { .. } => {}
+        Action::Agent { .. } | Action::Unreadable => {}
     }
-    if let Some(reason) = launch::legacy_reason(automation) {
+    if let Some(reason) = launch::stop_reason(automation) {
         return Err(AppError::new(reason));
     }
     if let Some(owner) = &automation.owner {

@@ -33,6 +33,9 @@ pub enum Trigger {
     },
     /// Selon l’agenda (A-38).
     Calendar(timed::Calendar),
+    /// Ce que la base garde ne se lit pas : rien ne part, et la colonne reste telle quelle (`store`).
+    #[serde(skip_deserializing)]
+    Unreadable,
 }
 
 impl Trigger {
@@ -280,6 +283,9 @@ pub enum Action {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         page: Option<AgentPage>,
     },
+    /// Ce que la base garde ne se lit pas : rien ne part, et les colonnes restent telles quelles (`store`).
+    #[serde(skip_deserializing)]
+    Unreadable,
 }
 
 /// Page dont l’agent reçoit les passages, et le document de la page sur lequel porte une conversation neuve.
@@ -336,7 +342,7 @@ impl Action {
         let named: Vec<&mut String> = match self {
             Self::Steps { steps } => steps.iter_mut().map(|step| &mut step.function).collect(),
             Self::Script { function, .. } => vec![function],
-            Self::Agent { .. } => Vec::new(),
+            Self::Agent { .. } | Self::Unreadable => Vec::new(),
         };
         for reference in named {
             *reference = crate::agent_scripts::qualify(space, caller, reference);
@@ -348,7 +354,7 @@ impl Action {
         match self {
             Self::Steps { steps } => steps.iter().map(|step| step.function.as_str()).collect(),
             Self::Script { function, .. } => vec![function],
-            Self::Agent { .. } => Vec::new(),
+            Self::Agent { .. } | Self::Unreadable => Vec::new(),
         }
     }
 
@@ -378,7 +384,7 @@ impl Action {
         match self {
             Self::Steps { steps } => steps.iter().find_map(|step| owner(&step.function).map(|end| &step.function[..end])),
             Self::Script { function, .. } => owner(function).map(|end| &function[..end]),
-            Self::Agent { .. } => None,
+            Self::Agent { .. } | Self::Unreadable => None,
         }
     }
 
@@ -403,6 +409,7 @@ impl Action {
             Self::Agent { page: Some(page), .. } => crate::i18n::fr(format!("agent de la page {}", page.reference)),
             Self::Agent { conversation: Some(_), .. } => crate::i18n::fr("agent, conversation existante").into(),
             Self::Agent { .. } => "agent".into(),
+            Self::Unreadable => crate::i18n::fr("action illisible").into(),
         }
     }
 }
@@ -504,6 +511,6 @@ impl Automation {
     /// Peut-elle partir d’elle-même ? Active, et pas d’une ancienne forme (A-36). Créée, elle l’est : aucune
     /// validation ne l’attend (2026-12-22).
     pub(super) fn is_active(&self) -> bool {
-        self.enabled && self.done_at.is_none() && launch::legacy_reason(self).is_none()
+        self.enabled && self.done_at.is_none() && launch::stop_reason(self).is_none()
     }
 }

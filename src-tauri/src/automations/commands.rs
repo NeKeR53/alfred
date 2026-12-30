@@ -4,8 +4,8 @@ use super::*;
 
 /// État lisible : `active`, `paused`, `invalid`.
 pub(super) fn status_of(state: &AppState, space: &Space, automation: &Automation) -> (&'static str, Option<String>) {
-    let legacy = launch::legacy_reason(automation).map(str::to_string);
-    let problem = legacy.or_else(|| check(space, automation).err().map(|error| error.message)).or_else(|| {
+    let stopped = launch::stop_reason(automation).map(str::to_string);
+    let problem = stopped.or_else(|| check(space, automation).err().map(|error| error.message)).or_else(|| {
         let db = lock_db(state).ok()?;
         page_problem(&db, space, automation)
     });
@@ -56,8 +56,8 @@ pub(super) fn describe(state: &AppState, space: &Space, automation: &Automation,
         "problem": problem.as_deref().map(crate::i18n::translate),
         "createdBy": automation.created_by,
         "createdAt": automation.created_at,
-        // Ancienne forme (A-36) : elle ne part plus, par aucun déclencheur.
-        "stopped": launch::legacy_reason(automation).is_some(),
+        // Illisible, ou d’une ancienne forme (A-36) : elle ne part plus, par aucun déclencheur.
+        "stopped": launch::stop_reason(automation).is_some(),
         "running": working,
         // En continu (A-35) : depuis quand l’écoute marche ; rien si elle est en pause ou en panne.
         "listeningSince": listening.flatten(),

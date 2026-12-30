@@ -42,19 +42,18 @@ pub(super) fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Automation> 
     let trigger: String = row.get(5)?;
     let action: Option<String> = row.get(15)?;
     // Une automatisation d’avant les actions : sa fonction seule, en une étape.
-    let action = action.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_else(|| Action::Steps {
-        steps: vec![Step::function(
-            row.get(2).unwrap_or_default(),
-            serde_json::from_str(&input).unwrap_or_else(|_| json!({})),
-            row.get(4).unwrap_or_default(),
-        )],
-    });
+    let action = match action {
+        Some(text) => serde_json::from_str(&text).unwrap_or(Action::Unreadable),
+        None => match serde_json::from_str(&input) {
+            Ok(input) => Action::Steps { steps: vec![Step::function(row.get(2)?, input, row.get(4)?)] },
+            Err(_) => Action::Unreadable,
+        },
+    };
     Ok(Automation {
         id: row.get(0)?,
         name: row.get(1)?,
         action,
-        // Un déclencheur illisible ne part jamais : il devient un appel par script, sans planning ni adresse.
-        trigger: serde_json::from_str(&trigger).unwrap_or(Trigger::Script),
+        trigger: serde_json::from_str(&trigger).unwrap_or(Trigger::Unreadable),
         enabled: row.get::<_, i64>(6)? != 0,
         validated: row.get(7)?,
         created_by: row.get(8)?,
@@ -104,9 +103,13 @@ pub(super) fn store(db: &Connection, space: &str, automation: &Automation) -> Ap
     db.execute(
         "INSERT INTO automations (space, id, name, function, input, instance, trigger, enabled, validated, created_by, created_at, updated_at, secret, action, owner, supervision)
          VALUES (?1, ?2, ?3, ?4, '{}', NULL, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
-         ON CONFLICT (space, id) DO UPDATE SET name = excluded.name, function = excluded.function, input = '{}',
-           instance = NULL, trigger = excluded.trigger, enabled = excluded.enabled, validated = excluded.validated,
-           updated_at = excluded.updated_at, secret = excluded.secret, action = excluded.action, owner = excluded.owner,
+         ON CONFLICT (space, id) DO UPDATE SET name = excluded.name,
+           function = CASE WHEN ?15 THEN function ELSE excluded.function END,
+           input = CASE WHEN ?15 THEN input ELSE '{}' END,
+           instance = CASE WHEN ?15 THEN instance ELSE NULL END,
+           trigger = CASE WHEN ?16 THEN trigger ELSE excluded.trigger END, enabled = excluded.enabled, validated = excluded.validated,
+           updated_at = excluded.updated_at, secret = excluded.secret,
+           action = CASE WHEN ?15 THEN action ELSE excluded.action END, owner = excluded.owner,
            supervision = excluded.supervision",
         params![
             space,
@@ -123,6 +126,8 @@ pub(super) fn store(db: &Connection, space: &str, automation: &Automation) -> Ap
             serde_json::to_string(&automation.action)?,
             automation.owner,
             serde_json::to_string(&automation.supervision)?,
+            automation.action == Action::Unreadable,
+            automation.trigger == Trigger::Unreadable,
         ],
     )?;
     Ok(())

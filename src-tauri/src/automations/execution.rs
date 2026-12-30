@@ -402,7 +402,7 @@ pub(super) fn unreadable(automation: &Automation, index: usize, output: &Value) 
     let reference = match &automation.action {
         Action::Steps { steps } => &steps.get(index)?.function,
         Action::Script { function, .. } => function,
-        Action::Agent { .. } => return None,
+        Action::Agent { .. } | Action::Unreadable => return None,
     };
     crate::agent_scripts::parse(reference)?;
     if output.is_object() || output.is_array() {
@@ -950,8 +950,8 @@ pub async fn run(
     event: Option<Value>,
 ) -> AppResult<Value> {
     let id = automation.id.as_str();
-    // Ancienne forme (A-36) : aucun déclencheur ne la lance, « Lancer » non plus.
-    if let Some(reason) = launch::legacy_reason(automation) {
+    // Illisible, ou d’une ancienne forme (A-36) : aucun déclencheur ne la lance, « Lancer » non plus.
+    if let Some(reason) = launch::stop_reason(automation) {
         return Err(refuse(state, id, &origin, reason.trim_end_matches('.')));
     }
     if !automation.enabled && !matches!(origin, Origin::Manual) {
@@ -1078,7 +1078,7 @@ pub(super) async fn perform(state: &Arc<AppState>, opened: &Space, automation: &
                 result
             }
             // Ancienne forme : `run` l’a déjà refusée.
-            Action::Agent { .. } => Err(AppError::new(launch::legacy_reason(automation).unwrap_or_default())),
+            Action::Agent { .. } | Action::Unreadable => Err(AppError::new(launch::stop_reason(automation).unwrap_or_default())),
         };
         // La fin s’écrit : il ne lui reste que la marge, sauf s’il lance un agent.
         net::expect(Duration::ZERO);

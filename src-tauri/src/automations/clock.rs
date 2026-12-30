@@ -8,6 +8,32 @@ pub(super) fn fired() -> &'static Mutex<HashMap<String, NaiveDateTime>> {
     FIRED.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Vrai quand la panne est neuve : une base qui reste illisible ne se note pas à chaque seconde. Une lecture réussie
+/// la referme.
+pub(super) fn new_outage(space: &str, failed: bool) -> bool {
+    static DOWN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let Ok(mut down) = DOWN.get_or_init(Default::default).lock() else { return false };
+    if failed {
+        down.insert(space.to_string())
+    } else {
+        down.remove(space);
+        false
+    }
+}
+
+/// Les automatisations de l’espace, pour l’horloge et les déclencheurs d’état ; illisibles : une ligne au journal
+/// technique, et rien ne part.
+pub(super) fn listed(state: &AppState, space: &str) -> Option<Vec<Automation>> {
+    let all = lock_db(state).and_then(|db| load_all(&db, space));
+    let new = new_outage(space, all.is_err());
+    all.map_err(|error| {
+        if new {
+            log::warn!("automatisations illisibles, aucune ne part : {}", error.message);
+        }
+    })
+    .ok()
+}
+
 /// `tick_at` à une heure locale : l’horloge des essais.
 #[cfg(test)]
 pub fn tick(state: &Arc<AppState>, now: NaiveDateTime) -> Vec<String> {
@@ -21,7 +47,7 @@ pub fn tick(state: &Arc<AppState>, now: NaiveDateTime) -> Vec<String> {
 pub(super) fn tick_at(state: &Arc<AppState>, now: NaiveDateTime, instant: DateTime<Utc>) -> Vec<String> {
     let Some(space) = state.try_space() else { return Vec::new() };
     let key = space_key(&space);
-    let Ok(all) = lock_db(state).and_then(|db| load_all(&db, &key)) else { return Vec::new() };
+    let Some(all) = listed(state, &key) else { return Vec::new() };
     let minute = minute_of(now);
     // A-29 : les revues par l’agent responsable partent de la même boucle, à leur heure.
     supervision::reviews(state, &space, &all, minute);
@@ -60,7 +86,7 @@ pub(super) fn tick_at(state: &Arc<AppState>, now: NaiveDateTime, instant: DateTi
 /// abonnées de cet état (`state_refresh.rs`).
 pub fn state_watchers(state: &AppState) -> Vec<(String, Value)> {
     let Some(space) = state.try_space() else { return Vec::new() };
-    let Ok(all) = lock_db(state).and_then(|db| load_all(&db, &space_key(&space))) else { return Vec::new() };
+    let Some(all) = listed(state, &space_key(&space)) else { return Vec::new() };
     all.into_iter()
         .filter(|automation| automation.is_active())
         .filter_map(|automation| match &automation.trigger {
@@ -92,7 +118,7 @@ pub fn state_changed(state: &Arc<AppState>, payload: &Value) {
     });
     let Some(declared) = declared else { return };
     let space_id = space_key(&space);
-    let Ok(all) = lock_db(state).and_then(|db| load_all(&db, &space_id)) else { return };
+    let Some(all) = listed(state, &space_id) else { return };
     for automation in all {
         let Trigger::State { state: watched, params, instance: wanted } = &automation.trigger else { continue };
         let same_params = crate::states::params_key(&declared, params) == key;
