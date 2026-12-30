@@ -10,7 +10,8 @@ use oxc::parser::Parser;
 use oxc::semantic::SemanticBuilder;
 use oxc::span::SourceType;
 use oxc::transformer::{TransformOptions, Transformer};
-use serde::Serialize;
+
+pub use crate::studio::api::Diagnostic;
 
 /// Paquets qu’une page ou une fonction a le droit d’importer : la carte d’imports du cadre ne connaît qu’eux.
 pub const ALLOWED_IMPORTS: [&str; 9] = [
@@ -27,16 +28,6 @@ pub const ALLOWED_IMPORTS: [&str; 9] = [
 
 /// Ancienne bibliothèque des pages, remplacée par `socle-ui` : son import est refusé avec la marche à suivre.
 pub const RETIRED_UI: &str = "@alfred/ui";
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct Diagnostic {
-    pub message: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub line: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub column: Option<u32>,
-}
 
 fn position(source: &str, offset: u32) -> (u32, u32) {
     let offset = (offset as usize).min(source.len());

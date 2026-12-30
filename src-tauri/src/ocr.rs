@@ -27,6 +27,9 @@ use crate::error::{AppError, AppResult};
 use crate::model_files::{short_revision, unsupported, Installed, ModelSpec};
 use crate::state::AppState;
 
+pub use crate::documents::api::missing_model;
+pub(crate) use crate::documents::api::Ocr;
+
 const DETECTION: ModelSpec = ModelSpec {
     repo: "PaddlePaddle/PP-OCRv6_small_det_onnx",
     legacy_dir: "PP-OCRv6_small_det_onnx",
@@ -55,12 +58,6 @@ const PDF_MAX_SIDE: f32 = 3_500.0;
 
 fn model_error(error: impl std::fmt::Display) -> AppError {
     AppError::new(format!("Lecture des images (OCR) : {error}"))
-}
-
-pub fn missing_model() -> AppError {
-    AppError::new(
-        "La lecture du texte des images (OCR) n’est pas encore installée : l’utilisateur télécharge son modèle dans Réglages › Modèles › Voir, entendre, chercher.",
-    )
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -365,14 +362,6 @@ impl Drop for TempPdf {
     fn drop(&mut self) {
         crate::best_effort::remove_file(&self.0);
     }
-}
-
-/// La lecture des images, telle que `documents` s’en sert.
-pub trait Ocr {
-    /// Texte et lignes d’une image.
-    fn image(&self, bytes: &[u8]) -> AppResult<Value>;
-    /// Texte des pages données d’un PDF (numérotées à partir de 0) ; `None` : toutes. Rend (page, texte).
-    fn pdf(&self, bytes: &[u8], pages: Option<&[usize]>) -> AppResult<Vec<(usize, String)>>;
 }
 
 /// La lecture par le processus d’Alfred.

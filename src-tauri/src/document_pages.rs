@@ -22,38 +22,17 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{AppError, AppResult};
 
+pub use crate::documents::api::{Converter, Options};
+
 /// Pages rendues au plus par appel : autant qu’une série de la pastille (`questions::MAX_SHOWS`).
 pub const MAX_PAGES: usize = 50;
 /// Une conversion (LibreOffice, PowerPoint) qui dépasse ce temps est arrêtée.
 const CONVERT_WAIT: Duration = Duration::from_secs(90);
 /// Résolution de l’affichage : nette sur un écran Retina, sans fichier de plusieurs Mo.
 const SHOW_DPI: f32 = 150.0;
-/// Plus grand côté d’une page montrée, en pixels.
-const SHOW_MAX_SIDE: f32 = 1_600.0;
 
 /// Extensions lues comme une présentation.
 const DECKS: [&str; 5] = ["pptx", "pptm", "ppt", "odp", "key"];
-
-/// D’où viennent les pages.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Converter {
-    LibreOffice,
-    /// PowerPoint par COM, sans fenêtre (Windows).
-    App,
-}
-
-/// Réglages d’un rendu : les tests coupent les convertisseurs et rendent petit.
-pub struct Options<'a> {
-    pub converters: &'a [Converter],
-    pub max_side: f32,
-    pub cache: PathBuf,
-}
-
-impl Default for Options<'static> {
-    fn default() -> Self {
-        Self { converters: &[Converter::LibreOffice, Converter::App], max_side: SHOW_MAX_SIDE, cache: std::env::temp_dir().join("alfred-pages") }
-    }
-}
 
 /// Les pages de `path` à partir de `from` (0 pour la première), en images ou, à défaut, en texte.
 pub fn pages(path: &Path, from: usize, options: &Options) -> AppResult<Value> {
