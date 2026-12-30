@@ -17,7 +17,7 @@ use crate::isolated;
 use crate::module_files::{self, FileInfo};
 use crate::ocr::Ocr;
 use crate::permissions::Subject;
-use crate::space::Space;
+use crate::space::types::Space;
 use crate::state::AppState;
 
 /// Au-delà, un texte extrait est tronqué (un livre entier n’a pas sa place dans une réponse du pont).

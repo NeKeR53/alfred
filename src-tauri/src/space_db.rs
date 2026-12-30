@@ -13,7 +13,7 @@ use serde_json::{json, Map, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::permissions::Subject;
-use crate::space::{valid_id, Space, LOCAL_DIR};
+use crate::space::types::{valid_id, Space, LOCAL_DIR};
 use crate::state::AppState;
 
 const MAX_ROWS: usize = 5_000;

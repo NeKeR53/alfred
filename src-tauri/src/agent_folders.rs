@@ -111,7 +111,7 @@ fn checked_agent(agent: &str) -> AppResult<()> {
     if agent == ALFRED || agent == BUILDER {
         return Err(AppError::new("Alfred et Builder n’ont pas de dossiers accordés : ils lisent déjà le poste."));
     }
-    if !crate::space::valid_id(agent) {
+    if !crate::space::types::valid_id(agent) {
         return Err(AppError::new("Agent inconnu."));
     }
     Ok(())

@@ -33,7 +33,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::{valid_id, Space};
+use crate::space::types::{valid_id, Space};
 use crate::state::AppState;
 
 /// Version d’apm-cli installée par Alfred : celle qu’il connaît.
@@ -92,7 +92,7 @@ pub fn space_home(space: &Space) -> PathBuf {
 /// APM, un projet à part, ou `.alfred/` lui-même), sinon celle d’Alfred.
 fn home_for(state: &AppState, cwd: &Path) -> PathBuf {
     cwd.ancestors()
-        .find(|dir| dir.file_name().is_some_and(|name| name == crate::space::LOCAL_DIR))
+        .find(|dir| dir.file_name().is_some_and(|name| name == crate::space::types::LOCAL_DIR))
         .map(|local| local.join(SPACE_HOME))
         .unwrap_or_else(|| apm_home(state))
 }
@@ -514,7 +514,7 @@ pub fn project_dir(space: &Space) -> PathBuf {
 
 /// Dossier où APM pose les skills de l’espace.
 pub fn skills_root(root: &Path) -> PathBuf {
-    root.join(crate::space::LOCAL_DIR).join(PROJECT).join(".agents").join("skills")
+    root.join(crate::space::types::LOCAL_DIR).join(PROJECT).join(".agents").join("skills")
 }
 
 /// Dossier d’un skill APM de l’espace, s’il existe.

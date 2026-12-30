@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 
 use crate::agent_roster::{ALFRED, BUILDER};
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::Space;
+use crate::space::types::Space;
 use crate::state::AppState;
 
 /// Période de l’activité.
@@ -45,7 +45,7 @@ fn clip(text: &str, max: usize) -> String {
 }
 
 fn checked_agent(agent: &str) -> AppResult<()> {
-    if agent == ALFRED || agent == BUILDER || crate::space::valid_id(agent) {
+    if agent == ALFRED || agent == BUILDER || crate::space::types::valid_id(agent) {
         Ok(())
     } else {
         Err(AppError::new("Identifiant d’agent invalide."))
@@ -454,7 +454,7 @@ mod tests {
     async fn a_broken_part_does_not_hide_the_others() {
         let (state, _dir) = test_state();
         let space = state.space().unwrap();
-        let local = space.root.join(crate::space::LOCAL_DIR);
+        let local = space.root.join(crate::space::types::LOCAL_DIR);
         std::fs::create_dir_all(&local).unwrap();
         // Un dossier à la place du fichier de la base : elle ne s’ouvre pas.
         let _ = std::fs::remove_file(local.join("data.sqlite"));

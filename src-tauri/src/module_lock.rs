@@ -18,7 +18,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::error::{AppError, AppResult};
-use crate::space::{Origin, Publication, LOCAL_DIR, MODULES_DIR, MODULE_FILE};
+use crate::space::types::{Origin, Publication, LOCAL_DIR, MODULES_DIR, MODULE_FILE};
 
 pub const LOCK_FILE: &str = "alfred.lock.json";
 /// Jamais copiés ni comptés dans l’empreinte : dépôt imbriqué et fichiers que le système d’exploitation sème.
@@ -395,7 +395,7 @@ mod tests {
     #[test]
     fn an_old_manifest_moves_its_origin_into_the_lock_file() {
         let root = tempfile::tempdir().unwrap();
-        let space = crate::space::Space::open_or_create(&root.path().join("espace"), Some("Essai")).unwrap();
+        let space = crate::space::types::Space::open_or_create(&root.path().join("espace"), Some("Essai")).unwrap();
         let marketplace_manifest = "{\n  \"name\": \"Suivi\",\n  \"version\": \"1.0.0\"\n}\n";
         let page = "export default 1;\n";
         let dir = space.module_dir("suivi");

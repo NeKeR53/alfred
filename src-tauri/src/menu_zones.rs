@@ -240,7 +240,7 @@ fn parse_entry(module: &str, value: Value) -> AppResult<Entry> {
     if let Some(page) = &entry.page {
         let (base, suffix) = page.split_once('@').map_or((page.as_str(), None), |(base, suffix)| (base, Some(suffix)));
         let base = base.strip_prefix(&format!("{module}/")).unwrap_or(base);
-        if !crate::space::valid_id(base) || suffix.is_some_and(|suffix| !crate::space::valid_id(suffix)) {
+        if !crate::space::types::valid_id(base) || suffix.is_some_and(|suffix| !crate::space::types::valid_id(suffix)) {
             return Err(AppError::new(format!("« {page} » n’est pas une page du module « {module} ».")));
         }
         entry.page = Some(match suffix {
@@ -259,7 +259,7 @@ fn parse_entry(module: &str, value: Value) -> AppResult<Entry> {
         }
         if let Some(function) = &action.function {
             let local = function.strip_prefix(&format!("{module}/")).unwrap_or(function);
-            if !crate::space::valid_id(local) {
+            if !crate::space::types::valid_id(local) {
                 return Err(AppError::new(format!("« {function} » n’est pas une fonction du module « {module} ».")));
             }
             action.function = Some(local.to_string());
@@ -282,7 +282,7 @@ fn check_target(subject: &Subject, page: &str) -> AppResult<()> {
     if let Some(section) = page.strip_prefix("section:") {
         let valid = section
             .split_once('/')
-            .is_some_and(|(module, id)| module == subject.module && crate::space::valid_id(id));
+            .is_some_and(|(module, id)| module == subject.module && crate::space::types::valid_id(id));
         return if valid {
             Ok(())
         } else {
@@ -294,8 +294,8 @@ fn check_target(subject: &Subject, page: &str) -> AppResult<()> {
         None => (page, None),
     };
     let valid = base.split_once('/').is_some_and(|(module, id)| {
-        crate::space::valid_id(module) && crate::space::valid_id(id) && module == subject.module
-    }) && instance.is_none_or(crate::space::valid_id);
+        crate::space::types::valid_id(module) && crate::space::types::valid_id(id) && module == subject.module
+    }) && instance.is_none_or(crate::space::types::valid_id);
     if valid {
         Ok(())
     } else {

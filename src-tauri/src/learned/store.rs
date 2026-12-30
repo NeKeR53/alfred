@@ -260,7 +260,7 @@ impl Store {
         if !valid_id(id) {
             return Err(AppError::new(format!("Décision apprise « {id} » : identifiant invalide.")));
         }
-        Ok(Self { dir: space_root.join(crate::space::LOCAL_DIR).join("decisions").join(id.replace('/', "--")) })
+        Ok(Self { dir: space_root.join(crate::space::types::LOCAL_DIR).join("decisions").join(id.replace('/', "--")) })
     }
 
     pub(super) fn file(&self, name: &str) -> PathBuf {

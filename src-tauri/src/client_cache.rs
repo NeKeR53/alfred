@@ -8,7 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{Map, Value};
 
 use crate::error::AppResult;
-use crate::space::Space;
+use crate::space::types::Space;
 
 /// Durée de vie maximale d’une réponse gardée : un jour.
 pub const MAX_TTL: u64 = 86_400;

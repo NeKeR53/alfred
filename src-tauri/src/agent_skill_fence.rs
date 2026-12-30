@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use crate::agent_roster::{ALFRED, BUILDER};
 use crate::agents::real;
 use crate::error::AppResult;
-use crate::space::Space;
+use crate::space::types::Space;
 use crate::state::AppState;
 
 /// Dossier accordé à un agent : lecture seule ou lecture-écriture. La liste vient de la fiche (AP-16, `agent_folders.rs`) ;

@@ -136,7 +136,7 @@ pub fn plain(path: &Path) -> PathBuf {
 /// Identifiant d’un dossier tiré de son nom : minuscules, chiffres et tirets. Ses sorties sont enregistrées : voir
 /// `space::dashed` pour ce qui le distingue des deux autres `slug`.
 pub(crate) fn slug(label: &str) -> String {
-    let slug = crate::space::dashed(label.chars(), |c| {
+    let slug = crate::space::types::dashed(label.chars(), |c| {
         let c = match c {
             'à' | 'â' | 'ä' | 'À' | 'Â' => 'a',
             'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' => 'e',
@@ -150,7 +150,7 @@ pub(crate) fn slug(label: &str) -> String {
     });
     let slug: String = slug.trim_end_matches('-').chars().take(40).collect();
     let slug = slug.trim_end_matches('-').to_string();
-    if slug.is_empty() || !crate::space::valid_id(&slug) {
+    if slug.is_empty() || !crate::space::types::valid_id(&slug) {
         "dossier".to_string()
     } else {
         slug
@@ -193,7 +193,7 @@ pub(crate) fn refuse_reserved(state: &AppState, canonical: &Path, agent: bool) -
 
 /// Accorde `path` au module ; le même dossier déjà accordé est rendu tel quel.
 pub fn grant(state: &AppState, module: &str, path: &Path, label: Option<&str>, by: &str) -> AppResult<Folder> {
-    if !crate::space::valid_id(module) {
+    if !crate::space::types::valid_id(module) {
         return Err(AppError::new("Module inconnu."));
     }
     if !path.is_absolute() {

@@ -11,7 +11,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::kept_json::Signature;
-use crate::space::Space;
+use crate::space::types::Space;
 
 const FULL_EVERY: Duration = Duration::from_secs(60);
 

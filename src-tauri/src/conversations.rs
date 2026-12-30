@@ -141,7 +141,7 @@ pub(crate) fn safe_name(name: &str) -> String {
     let cleaned = cleaned.trim_matches(|c| c == '.' || c == ' ').to_string();
     if cleaned.is_empty() {
         "fichier".to_string()
-    } else if crate::space::windows_reserved(&cleaned) {
+    } else if crate::space::types::windows_reserved(&cleaned) {
         // `CON.txt`, `nul.png`… ne peuvent pas être créés sous Windows.
         format!("_{}", cleaned.chars().take(119).collect::<String>())
     } else {

@@ -24,7 +24,7 @@ use serde_json::{json, Map, Value};
 use crate::agents::real;
 use crate::clients::MASK;
 use crate::error::{AppError, AppResult};
-use crate::space::Space;
+use crate::space::types::Space;
 use crate::state::AppState;
 use crate::vault::{self, Entry};
 
