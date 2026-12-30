@@ -1357,12 +1357,6 @@ async fn approve_write(state: &AppState, run: &Run, function: &ResolvedFunction,
 }
 
 /// La même règle d’accord pour une écriture qu’un agent lance hors de Code Mode (tâche de fond, AP-14).
-#[cfg(test)]
-pub(crate) async fn approve_for_agent(state: &AppState, conversation: &str, function: &ResolvedFunction, input: &Value) -> AppResult<()> {
-    approve_reference(state, conversation, &function.reference, &function.description, input).await
-}
-
-/// `approve_for_agent`, pour qui n’a que la référence et la description de la fonction.
 pub(crate) async fn approve_reference(state: &AppState, conversation: &str, reference: &str, description: &str, input: &Value) -> AppResult<()> {
     approve(state, conversation, reference, description, input, None).await
 }
@@ -1824,7 +1818,7 @@ mod tests {
                 // Tâche de fond (AP-14) : la même règle.
                 let snapshot = state.space().unwrap().snapshot().unwrap();
                 let sends = snapshot.functions.iter().find(|found| found.id == "envoyer").unwrap();
-                approve_for_agent(&state, conversation, sends, &json!({})).await.unwrap();
+                approve_reference(&state, conversation, &sends.reference, &sends.description, &json!({})).await.unwrap();
             }
         }
 
@@ -1835,7 +1829,7 @@ mod tests {
             }
             let snapshot = state.space().unwrap().snapshot().unwrap();
             let sends = snapshot.functions.iter().find(|found| found.id == "envoyer").unwrap();
-            assert!(approve_for_agent(&state, conversation, sends, &json!({})).await.is_err(), "{conversation}");
+            assert!(approve_reference(&state, conversation, &sends.reference, &sends.description, &json!({})).await.is_err(), "{conversation}");
         }
         // Un passage appelle ses fonctions sans carte (A-15).
         assert!(passes("ap31-passage".into(), "envoyer").await);
