@@ -3,11 +3,11 @@
 //! puisse ni le lire ni le réécrire en éditant un fichier. Aucune commande ne renvoie jamais une valeur secrète :
 //! l’interface ne reçoit que la présence d’un secret.
 
+use super::vault_store::{self as store, lock_db};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
-use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 
 use crate::kernel::app_db;
@@ -475,44 +475,14 @@ fn field_label(name: &str) -> &str {
 
 #[track_caller]
 
-fn lock_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, Connection>> {
-    let db = state.app_db()?;
-    // La table est créée au premier usage : le coffre n’impose aucune migration au reste de la base.
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS vault_entries (id TEXT PRIMARY KEY, label TEXT NOT NULL, kind TEXT NOT NULL, meta TEXT NOT NULL, updated_at TEXT NOT NULL)",
-        [],
-    )?;
-    Ok(db)
-}
-
-fn entry_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
-    let meta: String = row.get(3)?;
-    Ok(Entry {
-        id: row.get(0)?,
-        label: row.get(1)?,
-        kind: row.get(2)?,
-        meta: serde_json::from_str(&meta).unwrap_or_else(|_| json!({})),
-        updated_at: row.get(4)?,
-    })
-}
-
 pub fn entries(state: &AppState) -> AppResult<Vec<Entry>> {
     let db = lock_db(state)?;
-    let mut statement =
-        db.prepare("SELECT id, label, kind, meta, updated_at FROM vault_entries ORDER BY label COLLATE NOCASE, id")?;
-    let rows = statement.query_map([], entry_from_row)?;
-    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    store::all(&db)
 }
 
 pub fn entry(state: &AppState, id: &str) -> AppResult<Option<Entry>> {
     let db = lock_db(state)?;
-    Ok(db
-        .query_row(
-            "SELECT id, label, kind, meta, updated_at FROM vault_entries WHERE id = ?1",
-            params![id],
-            entry_from_row,
-        )
-        .optional()?)
+    store::find(&db, id)
 }
 
 /// État d’une entrée sans rien révéler : le secret saisi est-il présent, et (OAuth 2) des jetons ont-ils été obtenus.
@@ -694,11 +664,7 @@ fn save(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let saved = Entry { id, label, kind, meta: Value::Object(meta), updated_at: app_db::now() };
     {
         let db = lock_db(state)?;
-        db.execute(
-            "INSERT INTO vault_entries (id, label, kind, meta, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT (id) DO UPDATE SET label = excluded.label, meta = excluded.meta, updated_at = excluded.updated_at",
-            params![saved.id, saved.label, saved.kind, saved.meta.to_string(), saved.updated_at],
-        )?;
+        store::save(&db, &saved)?;
     }
     keys.apply_change(state, change, &saved.id)?;
     state.emit("vault:changed", json!({ "id": saved.id }));
@@ -724,7 +690,7 @@ fn delete(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     delete_secret(&id)?;
     {
         let db = lock_db(state)?;
-        db.execute("DELETE FROM vault_entries WHERE id = ?1", params![id])?;
+        store::delete(&db, &id)?;
     }
     state.port::<dyn SkillKeys>().forget(state, &id)?;
     state.emit("vault:changed", json!({ "id": id }));

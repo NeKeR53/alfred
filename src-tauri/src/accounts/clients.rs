@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION, CONTENT_TYPE, SET_COOKIE};
 use reqwest::Method;
-use rusqlite::{params, OptionalExtension};
+use super::clients_store as store;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use url::Url;
@@ -1112,52 +1112,15 @@ pub fn fingerprint(client: &Client) -> Value {
     print
 }
 
-#[track_caller]
-
-fn trust_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, rusqlite::Connection>> {
-    let db = state.app_db()?;
-    // Table créée au premier usage, dans la base d’Alfred : hors de portée d’une écriture dans l’espace.
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS client_trust (space TEXT NOT NULL, client TEXT NOT NULL, fingerprint TEXT NOT NULL, validated_at TEXT NOT NULL, PRIMARY KEY (space, client))",
-        [],
-    )?;
-    Ok(db)
-}
-
 fn trusted_fingerprint(state: &AppState, space: &Space, id: &str) -> AppResult<Option<Value>> {
-    let db = trust_db(state)?;
-    let text: Option<String> = db
-        .query_row(
-            "SELECT fingerprint FROM client_trust WHERE space = ?1 AND client = ?2",
-            params![space.key(), id],
-            |row| row.get(0),
-        )
-        .optional()?;
+    let db = store::trust_db(state)?;
+    let text = store::trusted(&db, &space.key(), id)?;
     Ok(text.and_then(|text| serde_json::from_str(&text).ok()))
 }
 
 fn record_trust(state: &AppState, space: &Space, client: &Client) -> AppResult<()> {
-    let db = trust_db(state)?;
-    db.execute(
-        "INSERT INTO client_trust (space, client, fingerprint, validated_at) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (space, client) DO UPDATE SET fingerprint = excluded.fingerprint, validated_at = excluded.validated_at",
-        params![space.key(), client.trust_key(), fingerprint(client).to_string(), app_db::now()],
-    )?;
-    Ok(())
-}
-
-/// Résultats du bouton Tester, par instance, dans la base d’Alfred. Un résultat ne vaut que pour l’empreinte
-/// testée : modifier l’adresse, l’authentification ou l’entrée du coffre de l’instance l’efface d’office.
-#[track_caller]
-fn tests_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, rusqlite::Connection>> {
-    let db = state.app_db()?;
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS client_tests (space TEXT NOT NULL, client TEXT NOT NULL, fingerprint TEXT NOT NULL, ok INTEGER NOT NULL, message TEXT NOT NULL, tested_at TEXT NOT NULL, reason TEXT, PRIMARY KEY (space, client))",
-        [],
-    )?;
-    // Base d’avant la raison en un mot : la colonne s’ajoute ; déjà là, l’erreur ne compte pas.
-    let _ = db.execute("ALTER TABLE client_tests ADD COLUMN reason TEXT", []);
-    Ok(db)
+    let db = store::trust_db(state)?;
+    store::save_trust(&db, &space.key(), &client.trust_key(), &fingerprint(client).to_string(), &app_db::now())
 }
 
 /// Le message est gardé en français et traduit à la lecture ; la raison en un mot (`refused`, `unreachable`…) dit
@@ -1166,28 +1129,15 @@ fn record_test(state: &AppState, space: &Space, client: &Client, outcome: &Value
     let ok = outcome["ok"] == json!(true);
     let message = outcome["message"].as_str().unwrap_or_default();
     let reason = outcome["reason"].as_str();
-    let db = tests_db(state)?;
-    db.execute(
-        "INSERT INTO client_tests (space, client, fingerprint, ok, message, tested_at, reason) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-         ON CONFLICT (space, client) DO UPDATE SET fingerprint = excluded.fingerprint, ok = excluded.ok,
-           message = excluded.message, tested_at = excluded.tested_at, reason = excluded.reason",
-        params![space.key(), client.trust_key(), fingerprint(client).to_string(), ok, message, app_db::now(), reason],
-    )?;
+    let db = store::tests_db(state)?;
+    store::save_test(&db, &space.key(), &client.trust_key(), &fingerprint(client).to_string(), ok, message, &app_db::now(), reason)?;
     Ok(())
 }
 
 /// Dernier test de l’instance dans son état actuel : `{ ok, message, testedAt }`, ou `null`.
 fn last_test(state: &AppState, space: &Space, client: &Client) -> Value {
-    let Ok(db) = tests_db(state) else { return Value::Null };
-    let row: Option<(String, bool, String, String, Option<String>)> = db
-        .query_row(
-            "SELECT fingerprint, ok, message, tested_at, reason FROM client_tests WHERE space = ?1 AND client = ?2",
-            params![space.key(), client.trust_key()],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
-        )
-        .optional()
-        .ok()
-        .flatten();
+    let Ok(db) = store::tests_db(state) else { return Value::Null };
+    let row = store::last_test(&db, &space.key(), &client.trust_key()).ok().flatten();
     match row {
         Some((stored, ok, message, at, reason)) if serde_json::from_str::<Value>(&stored).ok() == Some(fingerprint(client)) => {
             json!({ "ok": ok, "message": crate::kernel::i18n::translate(&message), "reason": reason, "testedAt": at })
@@ -1197,12 +1147,8 @@ fn last_test(state: &AppState, space: &Space, client: &Client) -> Value {
 }
 
 fn forget_tests(state: &AppState, space: &Space, id: &str) -> AppResult<()> {
-    let db = tests_db(state)?;
-    db.execute(
-        "DELETE FROM client_tests WHERE space = ?1 AND (client = ?2 OR client LIKE ?3)",
-        params![space.key(), id, format!("{id}#%")],
-    )?;
-    Ok(())
+    let db = store::tests_db(state)?;
+    store::forget_tests(&db, &space.key(), id)
 }
 
 /// Refuse d’utiliser le secret d’un client que l’utilisateur n’a pas validé dans son état actuel. À appeler avant
@@ -3014,9 +2960,8 @@ fn save_instance(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
 }
 
 fn forget_trust(state: &AppState, space: &Space, key: &str) -> AppResult<()> {
-    let db = trust_db(state)?;
-    db.execute("DELETE FROM client_trust WHERE space = ?1 AND client = ?2", params![space.key(), key])?;
-    Ok(())
+    let db = store::trust_db(state)?;
+    store::forget_trust(&db, &space.key(), key)
 }
 
 fn delete_instance(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
@@ -3131,15 +3076,8 @@ fn forget(state: &AppState, space: &Space, id: &str) -> AppResult<String> {
     }
     {
         // Un futur client du même identifiant ne doit hériter ni de la validation ni des accords de celui-ci.
-        let db = trust_db(state)?;
-        db.execute(
-            "DELETE FROM client_trust WHERE space = ?1 AND (client = ?2 OR client LIKE ?3)",
-            params![space.key(), id, format!("{id}#%")],
-        )?;
-        db.execute(
-            "DELETE FROM grants WHERE space = ?1 AND resource = ?2",
-            params![space.key(), format!("client:{id}")],
-        )?;
+        let db = store::trust_db(state)?;
+        store::forget_trust_and_grants(&db, &space.key(), id)?;
     }
     forget_tests(state, space, id)?;
     Ok(label)

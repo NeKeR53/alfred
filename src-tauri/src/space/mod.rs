@@ -2,6 +2,7 @@
 //! navigation affichée est calculée à partir des manifestes des modules et des réglages de l’espace.
 
 pub(crate) mod backups;
+mod backups_store;
 pub(crate) mod badges;
 pub(crate) mod composants;
 pub(crate) mod coquille;
@@ -10,6 +11,7 @@ pub(crate) mod menu;
 pub(crate) mod menu_sections;
 pub(crate) mod menu_zones;
 pub(crate) mod reorganize;
+mod reorganize_store;
 pub(crate) mod space_db;
 pub(crate) mod space_snapshots;
 pub(crate) mod spaces;

@@ -4,10 +4,10 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Local, TimeZone};
-use rusqlite::params;
 
+pub use super::alarms_store::migrate;
 pub use super::api::Kind;
-use super::{clock, slots, Desk, Done, Machine};
+use super::{alarms_store as store, clock, slots, Desk, Done, Machine};
 use crate::pill::api::{Activity, Attention};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::i18n::tr;
@@ -24,27 +24,15 @@ pub(crate) struct Alarm {
     pub subject: Option<String>,
 }
 
-pub fn migrate(db: &rusqlite::Connection) -> AppResult<()> {
-    db.execute_batch("CREATE TABLE IF NOT EXISTS desk_alarms (id TEXT PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, subject TEXT);")?;
-    Ok(())
-}
-
 /// Dans l’ordre où ils sonneront.
 pub(crate) fn all(state: &AppState) -> AppResult<Vec<Alarm>> {
     let db = state.app_db()?;
-    let mut rows = db.prepare("SELECT id, at, kind, subject FROM desk_alarms ORDER BY at, rowid")?;
-    let found = rows
-        .query_map([], |row| {
-            let kind: String = row.get(2)?;
-            Ok(Alarm { id: row.get(0)?, at: row.get(1)?, kind: if kind == "timer" { Kind::Timer } else { Kind::Reminder }, subject: row.get(3)? })
-        })?
-        .collect::<Result<_, _>>()?;
-    Ok(found)
+    store::all(&db)
 }
 
 pub(super) fn next_due(state: &AppState) -> Option<i64> {
     let db = state.app_db().ok()?;
-    db.query_row("SELECT MIN(at) FROM desk_alarms", [], |row| row.get::<_, Option<i64>>(0)).ok().flatten()
+    store::earliest(&db)
 }
 
 fn date_of(at: i64) -> DateTime<Local> {
@@ -67,7 +55,7 @@ pub(super) fn set(state: &Arc<AppState>, kind: Kind, when: slots::When, subject:
     let at = when.at(now).ok_or_else(|| AppError::new("Cette heure n’existe pas ce jour-là."))?;
     let subject = subject.map(|subject| subject.trim().to_string()).filter(|subject| !subject.is_empty());
     let id = format!("desk:{}", uuid::Uuid::new_v4().simple());
-    state.app_db()?.execute("INSERT INTO desk_alarms (id, at, kind, subject) VALUES (?1, ?2, ?3, ?4)", params![id, at, kind.action(), subject])?;
+    store::insert(&*state.app_db()?, &id, at, kind.action(), subject.as_deref())?;
     state.port::<dyn Activity>().schedules_changed(state);
     let said = match (kind, when) {
         (Kind::Timer, slots::When::In(seconds)) => {
@@ -144,7 +132,7 @@ pub(super) fn cancel(state: &Arc<AppState>, which: Option<&str>) -> AppResult<Do
 fn remove(state: &AppState, alarms: &[&Alarm]) -> AppResult<()> {
     let db = state.app_db()?;
     for alarm in alarms {
-        db.execute("DELETE FROM desk_alarms WHERE id = ?1", params![alarm.id])?;
+        store::delete(&db, &alarm.id)?;
     }
     Ok(())
 }
@@ -161,7 +149,7 @@ pub(super) fn ring_due(state: &Arc<AppState>, machine: &dyn Machine, now: i64) -
     let mut rung = Vec::new();
     for alarm in due {
         // Le prend pour soi : il ne sonne qu’une fois.
-        let claimed = state.app_db().is_ok_and(|db| db.execute("DELETE FROM desk_alarms WHERE id = ?1", params![alarm.id]).is_ok_and(|gone| gone == 1));
+        let claimed = state.app_db().is_ok_and(|db| store::delete(&db, &alarm.id).is_ok_and(|gone| gone == 1));
         if !claimed {
             continue;
         }

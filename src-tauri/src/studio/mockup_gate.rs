@@ -13,10 +13,11 @@
 
 use std::path::Path;
 
-use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::mockup_gate_store as store;
+pub use super::mockup_gate_store::forget;
 use crate::agents::api::{Delegations, Roster, BUILDER};
 use crate::kernel::error::{arg, AppResult};
 use crate::kernel::state::AppState;
@@ -49,16 +50,11 @@ struct Mockup {
 
 fn with_gate<T>(state: &AppState, conversation: &str, change: impl FnOnce(&mut Gate) -> T) -> AppResult<T> {
     let db = state.app_db()?;
-    let text: Option<String> = db
-        .query_row("SELECT data FROM mockup_gates WHERE conversation = ?1", params![conversation], |row| row.get(0))
-        .optional()?;
+    let text = store::data(&db, conversation)?;
     // Un état abîmé n’est pas un état neuf : il ferait oublier les maquettes validées, puis serait écrasé.
     let mut gate: Gate = text.map(|text| serde_json::from_str(&text)).transpose()?.unwrap_or_default();
     let result = change(&mut gate);
-    db.execute(
-        "INSERT INTO mockup_gates (conversation, data) VALUES (?1, ?2) ON CONFLICT (conversation) DO UPDATE SET data = excluded.data",
-        params![conversation, serde_json::to_string(&gate)?],
-    )?;
+    store::save(&db, conversation, &serde_json::to_string(&gate)?)?;
     Ok(result)
 }
 
@@ -76,12 +72,6 @@ fn judged_in(state: &AppState, conversation: &str) -> String {
 fn noted_in(state: &AppState, conversation: &str) -> Vec<String> {
     let judged = judged_in(state, conversation);
     if judged == conversation { vec![judged] } else { vec![judged, conversation.to_string()] }
-}
-
-/// La conversation part avec ses maquettes.
-pub fn forget(db: &Connection, conversation: &str) -> AppResult<()> {
-    db.execute("DELETE FROM mockup_gates WHERE conversation = ?1", params![conversation])?;
-    Ok(())
 }
 
 /// Une maquette sans défaut vient d’être montrée : elle attend l’avis de l’utilisateur, même si une version d’avant
@@ -103,10 +93,7 @@ pub fn shown(state: &AppState, conversation: &str, title: &str, capture: Option<
 fn holding(state: &AppState, image: &Path) -> AppResult<Vec<(String, String)>> {
     let Some(name) = image.file_name().map(|name| name.to_string_lossy().into_owned()) else { return Ok(Vec::new()) };
     let db = state.app_db()?;
-    let mut statement = db.prepare("SELECT conversation, data FROM mockup_gates WHERE instr(data, ?1) > 0")?;
-    let rows = statement
-        .query_map(params![name], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
-        .collect::<Result<Vec<_>, _>>()?;
+    let rows = store::mentioning(&db, &name)?;
     let mut found = Vec::new();
     for (conversation, data) in rows {
         let gate: Gate = serde_json::from_str(&data)?;
