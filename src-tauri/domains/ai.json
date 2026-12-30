@@ -12,9 +12,5 @@
     "learned",
     "model_files"
   ],
-  "remaining": [
-    "ai_secret → agent_roster",
-    "ai_secret → agents",
-    "learned → agent_roster"
-  ]
+  "remaining": []
 }

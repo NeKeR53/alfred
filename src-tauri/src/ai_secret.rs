@@ -29,7 +29,7 @@ use serde_json::{json, Value};
 
 use crate::functions::api::{ModuleHarness, Programs};
 use crate::ai_providers::{Provider, RemoteProvider};
-use crate::agents::PROVIDERS;
+use crate::agents::api::{simple_value, Provider as Harnais, Roster, Sessions, PROVIDERS};
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::state::AppState;
 
@@ -143,7 +143,7 @@ pub fn harness_secret(state: &AppState, provider: &str, model: Option<&str>) -> 
 // ---------------------------------------------------------------------------------------------------------------
 
 fn harness_label(provider: &str, model: Option<&str>) -> String {
-    let name = crate::agents::Provider::label_of(provider);
+    let name = Harnais::label_of(provider);
     match model.filter(|model| !model.trim().is_empty()) {
         Some(model) => format!("{name} ({model})"),
         None => format!("{name} (modèle par défaut)"),
@@ -163,14 +163,14 @@ pub fn check_start(state: &AppState, provider: &str, model: Option<&str>, module
 
 /// La conversation tourne-t-elle sur un modèle secret ? Sans session vivante, non : rien ne le garantit.
 pub fn conversation_secret(state: &AppState, conversation: &str) -> bool {
-    crate::agents::session::harness_of(state, conversation).is_some_and(|harness| {
+    state.port::<dyn Sessions>().harness_of(state, conversation).is_some_and(|harness| {
         harness.provider.as_deref().is_some_and(|provider| harness_secret(state, provider, harness.model.as_deref()))
     })
 }
 
 /// « OpenCode · qwen3 », « Codex · modèle par défaut ».
 pub fn harness_title(provider: &str, model: Option<&str>) -> String {
-    let name = crate::agents::Provider::label_of(provider);
+    let name = Harnais::label_of(provider);
     format!("{name} · {}", plain_model(model).unwrap_or("modèle par défaut"))
 }
 
@@ -212,7 +212,7 @@ pub fn guard_module_for_agent(state: &AppState, agent: &str, module: &str) -> Ap
     if !module_secret(state, module) {
         return Ok(());
     }
-    let definition = crate::agent_roster::usable(state, agent)?.definition;
+    let definition = state.port::<dyn Roster>().usable(state, agent)?.definition;
     if definition.provider.as_deref().is_some_and(|provider| harness_secret(state, provider, definition.model.as_deref())) {
         return Ok(());
     }
@@ -290,7 +290,7 @@ fn set_model(state: &AppState, args: &Value) -> AppResult<Value> {
                 return Err(AppError::new(format!("Harnais inconnu : « {provider} ».")));
             }
             if model != ANY_MODEL {
-                crate::agents::simple_value("model", &model)?;
+                simple_value("model", &model)?;
             }
             let entry = SecretHarness { provider, model };
             models.harness.retain(|listed| listed != &entry);
