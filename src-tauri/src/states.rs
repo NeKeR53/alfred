@@ -93,17 +93,7 @@ fn entity_key(scope: &Scope, owner: &str, entity: &str, id: &str) -> String {
 /// Paramètres normalisés d’un état : les seuls paramètres déclarés, non nuls, en JSON aux clés triées (`""` pour un
 /// état sans paramètres). Deux abonnés avec les mêmes valeurs ont la même sous-clé, quel que soit l’ordre.
 pub(crate) fn params_key(declared: &StateDecl, source: &Value) -> String {
-    if declared.params.is_empty() {
-        return String::new();
-    }
-    let mut chosen = Map::new();
-    for name in declared.param_names() {
-        if let Some(value) = source.get(name).filter(|value| !value.is_null()) {
-            chosen.insert(name.to_string(), value.clone());
-        }
-    }
-    // `Map` de serde_json garde ses clés triées : la chaîne est stable.
-    Value::Object(chosen).to_string()
+    crate::functions::api::params_key(&declared.param_names(), source)
 }
 
 /// Paramètres d’une sous-clé, pour les rendre aux abonnés et à la fonction de rafraîchissement.

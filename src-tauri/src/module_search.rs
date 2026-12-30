@@ -9,6 +9,7 @@ use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
+use crate::functions::api::IndexProblem;
 use crate::permissions::Subject;
 use crate::space::{valid_id, IndexDecl, Space};
 use crate::space_db::{owned_tables, table_prefix, MigrationProblem};
@@ -262,14 +263,35 @@ pub fn drop_module(db: &Connection, module: &str) -> AppResult<()> {
     Ok(())
 }
 
-/// Requête FTS5 tirée d’un texte libre : chaque mot doit apparaître ; avec `prefix`, chacun peut n’être qu’un
-/// début de mot (recherche pendant la frappe).
-pub fn free_text_query(text: &str, prefix: bool) -> String {
-    text.split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(|word| if prefix { format!("\"{word}\"*") } else { format!("\"{word}\"") })
-        .collect::<Vec<_>>()
-        .join(" ")
+pub use crate::functions::api::free_text_query;
+
+/// Ce que `space_db::sync_managed` fait, pour le contrat du domaine : même ordre, mêmes messages.
+pub fn sync_indexes(space: &Space, module: &str) -> Vec<IndexProblem> {
+    type Sync = fn(&Space, &str, &mut Vec<MigrationProblem>) -> AppResult<()>;
+    let steps: [(&str, Sync); 3] = [
+        ("module.json (search)", sync),
+        ("module.json (semantic)", crate::module_semantic::sync),
+        ("module.json (history)", crate::module_history::sync),
+    ];
+    let mut found = Vec::new();
+    for (file, step) in steps {
+        let mut problems = Vec::new();
+        let result = step(space, module, &mut problems);
+        found.extend(problems.into_iter().map(|problem| IndexProblem { file: problem.file, message: problem.message }));
+        if let Err(error) = result {
+            found.push(IndexProblem { file: file.into(), message: error.message });
+        }
+    }
+    found
+}
+
+/// Retire d’une base tout ce qu’Alfred a posé pour les index d’un module désinstallé.
+pub fn forget_indexes(space: &Space, module: &str) -> AppResult<()> {
+    let db = crate::space_db::open(space)?;
+    drop_module(&db, module)?;
+    crate::module_history::drop_module(&db, module)?;
+    crate::module_semantic::drop_module(&db, module)?;
+    crate::file_text::drop_module(&db, module)
 }
 
 /// Découpe un extrait en morceaux, en marquant les passages trouvés.

@@ -74,6 +74,16 @@ pub fn problems(module: &ModuleManifest) -> Vec<String> {
     problems
 }
 
+/// `problems` pour qui n’a que la déclaration : paquets, version et champs inconnus.
+pub fn declared_problems(requirements: &[String], version: Option<&str>, unknown: &[String]) -> Vec<String> {
+    let python = PythonDecl {
+        requirements: requirements.to_vec(),
+        version: version.map(str::to_string),
+        unknown: unknown.iter().map(|key| (key.clone(), Default::default())).collect(),
+    };
+    problems(&ModuleManifest { python, ..Default::default() })
+}
+
 /// Une spécification pip acceptée : un nom de paquet, puis extras, contraintes de version, marqueurs ou
 /// `@ adresse`. Pas d’option pip (`-e`, `--index-url`), pas de chemin local, pas de retour à la ligne.
 fn check_requirement(requirement: &str) -> Result<(), String> {
