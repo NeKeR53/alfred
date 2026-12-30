@@ -359,7 +359,7 @@ fn run(runtime: &tokio::runtime::Runtime, engines: &mut Engines, job: &Job) -> V
 
     let plan = meetings::split_plan(&state.app_db.lock().unwrap(), id, &diarization).unwrap();
     result["plan"] = json!(plan);
-    runtime.block_on(meetings::split_and_apply(&state, id, diarization.clone(), std::future::ready(Ok(transcriber)), Names::Inherit)).unwrap();
+    runtime.block_on(meetings::split_and_apply(&state, id, diarization.clone(), std::future::ready(Ok(transcriber.clone())), Names::Inherit)).unwrap();
     lap("recoupe_attribution", &mut clock);
     result["applied"] = json!({ "passages": passages(&state, id), "speakers": speakers(&state, id) });
     let print = |track: Option<usize>, start: u64, end: u64| print_of(&*answer, &wav, track, start, end);
@@ -388,6 +388,12 @@ fn run(runtime: &tokio::runtime::Runtime, engines: &mut Engines, job: &Job) -> V
     }
     if job.direct && job.engine != "avant" {
         result["live"] = live(&state, &folder, engines.nemotron(), &result["transcribed"], job, language);
+        // L’enregistrement s’arrête : la séparation complète repart des passages que le direct a déjà coupés.
+        let recorded = "20260101-000000-direct";
+        runtime.block_on(meetings::split_and_apply(&state, recorded, diarization.clone(), std::future::ready(Ok(transcriber)), Names::Inherit)).unwrap();
+        let again = |track: Option<usize>, start: u64, end: u64| print_of(&*answer, &wav, track, start, end);
+        meetings::keep_people(&state, recorded, Some(&again)).unwrap();
+        result["afterLive"] = json!({ "passages": passages(&state, recorded), "speakers": speakers(&state, recorded) });
         lap("direct", &mut clock);
     }
     result["timings"] = Value::Object(timings);
@@ -413,6 +419,16 @@ fn live(state: &Arc<AppState>, source: &Path, models: Rc<Voiced>, transcribed: &
     let segments = transcribed.as_array().unwrap();
     let (mut written, mut added) = (0usize, 0usize);
     let mut passes = Vec::new();
+    let mut add_until = |db: &rusqlite::Connection, until: u64| {
+        while added < segments.len() && segments[added][2].as_u64().unwrap() <= until {
+            let s = &segments[added];
+            let idx = store::add_segment(&db, id, s[1].as_u64().unwrap(), s[2].as_u64().unwrap(), s[5].as_str().unwrap()).unwrap();
+            store::set_segment_track(&db, id, idx, s[3].as_u64().map(|track| track as usize)).unwrap();
+            let words: Vec<crate::voice::stt::Word> = serde_json::from_value(s[6].clone()).unwrap_or_default();
+            store::set_segment_words(&db, id, idx, &words).unwrap();
+            added += 1;
+        }
+    };
     let step = (EVERY * RATE) as usize;
     while written < mono.len() {
         let until = (written + step).min(mono.len());
@@ -434,14 +450,7 @@ fn live(state: &Arc<AppState>, source: &Path, models: Rc<Voiced>, transcribed: &
         let at_ms = written as u64 * 1000 / RATE;
         {
             let db = state.app_db.lock().unwrap();
-            while added < segments.len() && segments[added][2].as_u64().unwrap() <= at_ms {
-                let s = &segments[added];
-                let idx = store::add_segment(&db, id, s[1].as_u64().unwrap(), s[2].as_u64().unwrap(), s[5].as_str().unwrap()).unwrap();
-                store::set_segment_track(&db, id, idx, s[3].as_u64().map(|track| track as usize)).unwrap();
-                let words: Vec<crate::voice::stt::Word> = serde_json::from_value(s[6].clone()).unwrap_or_default();
-                store::set_segment_words(&db, id, idx, &words).unwrap();
-                added += 1;
-            }
+            add_until(&db, at_ms);
         }
         let started = Instant::now();
         if !separation.advance(false, &|_| {}).unwrap() {
@@ -464,6 +473,7 @@ fn live(state: &Arc<AppState>, source: &Path, models: Rc<Voiced>, transcribed: &
     if let Some(pair) = pair {
         pair.finalize().unwrap();
     }
+    add_until(&state.app_db.lock().unwrap(), u64::MAX);
     separation.advance(true, &|_| {}).unwrap();
     let diarization = separation.diarization().unwrap();
     json!({ "passes": passes, "finalRaw": *raw.lock().unwrap(), "finalTurns": turns_json(&diarization.turns) })
