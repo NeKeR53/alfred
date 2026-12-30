@@ -13,14 +13,19 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use chrono::{DateTime, Duration, Local, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Utc};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{existing, load_all, lock_db, log_line, Automation, Origin, Slot, Trigger};
+use super::{claim_once, clear_done, existing, load_all, lock_db, log_line, set_armed, set_done, set_running_outcome, set_target, set_unseen_failure, Automation, Origin, Slot, Trigger};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
+
+#[path = "timed_store.rs"]
+mod timed_store;
+pub(super) use timed_store::tables;
+use timed_store::*;
 
 /// Une source est relue à cet intervalle.
 const READ_EVERY: i64 = 5;
@@ -251,66 +256,25 @@ struct SourceRow {
     secret: Option<String>,
 }
 
-fn source_row(db: &Connection, space: &str, source: &str) -> AppResult<SourceRow> {
-    Ok(db
-        .query_row(
-            "SELECT events, from_at, to_at, read_at, tried_at, failing_since, error, told, secret FROM calendar_reads WHERE space = ?1 AND source = ?2",
-            params![space, source],
-            |row| {
-                let events: Option<String> = row.get(0)?;
-                let seen = match (events, parsed(row.get(1)?), parsed(row.get(2)?), parsed(row.get(3)?)) {
-                    (Some(events), Some(from), Some(to), Some(at)) => Some(Seen { events: stored_events(&events), from, to, at }),
-                    _ => None,
-                };
-                Ok(SourceRow {
-                    seen,
-                    tried: parsed(row.get(4)?),
-                    failing_since: parsed(row.get(5)?),
-                    error: row.get(6)?,
-                    told: row.get::<_, Option<i64>>(7)?.unwrap_or(0) != 0,
-                    secret: row.get(8)?,
-                })
-            },
-        )
-        .optional()?
-        .unwrap_or_default())
-}
-
-/// Tables et colonnes des déclencheurs datés, dans la base d’Alfred.
-pub fn tables(db: &Connection) -> AppResult<()> {
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS automation_departures (
-            space TEXT NOT NULL, automation TEXT NOT NULL, event TEXT NOT NULL, planned TEXT NOT NULL, ends TEXT NOT NULL,
-            state TEXT NOT NULL, payload TEXT, PRIMARY KEY (space, automation, event, planned));
-         CREATE TABLE IF NOT EXISTS calendar_reads (
-            space TEXT NOT NULL, source TEXT NOT NULL, events TEXT, from_at TEXT, to_at TEXT, read_at TEXT, tried_at TEXT,
-            failing_since TEXT, error TEXT, told INTEGER, secret TEXT, PRIMARY KEY (space, source));
-         CREATE TABLE IF NOT EXISTS calendar_marks (
-            space TEXT NOT NULL, automation TEXT NOT NULL, events TEXT NOT NULL, from_at TEXT NOT NULL, to_at TEXT NOT NULL,
-            read_at TEXT NOT NULL, PRIMARY KEY (space, automation));",
-    )?;
-    Ok(())
-}
-
 /// L’automatisation part (ou repart) sous ce déclencheur : rien de ce qui attendait ne reste (A-40 compris). `armed` : l’instant à
 /// partir duquel un départ d’agenda la concerne. `fresh` : son déclencheur a changé, elle n’est plus « faite » et son
 /// repère d’agenda repart.
 pub fn arm(db: &Connection, space: &str, id: &str, armed: DateTime<Utc>, fresh: bool) -> AppResult<()> {
-    db.execute("UPDATE automations SET armed_at = ?3, missed_at = NULL WHERE space = ?1 AND id = ?2", params![space, id, iso(armed)])?;
-    db.execute("DELETE FROM automation_departures WHERE space = ?1 AND automation = ?2 AND state = 'due'", params![space, id])?;
+    set_armed(db, space, id, &iso(armed))?;
+    drop_due_departures(db, space, id)?;
     if fresh {
-        db.execute("UPDATE automations SET done_at = NULL, done_status = NULL, target = NULL WHERE space = ?1 AND id = ?2", params![space, id])?;
-        db.execute("DELETE FROM calendar_marks WHERE space = ?1 AND automation = ?2", params![space, id])?;
+        clear_done(db, space, id)?;
+        drop_mark(db, space, id)?;
         // La source est relue au prochain réveil de la boucle.
-        db.execute("UPDATE calendar_reads SET tried_at = NULL WHERE space = ?1", params![space])?;
+        reread_all(db, space)?;
     }
     Ok(())
 }
 
 /// L’automatisation est supprimée : ses départs et son repère avec elle.
 pub fn forget(db: &Connection, space: &str, id: &str) -> AppResult<()> {
-    db.execute("DELETE FROM automation_departures WHERE space = ?1 AND automation = ?2", params![space, id])?;
-    db.execute("DELETE FROM calendar_marks WHERE space = ?1 AND automation = ?2", params![space, id])?;
+    drop_departures(db, space, id)?;
+    drop_mark(db, space, id)?;
     Ok(())
 }
 
@@ -318,7 +282,7 @@ pub fn forget(db: &Connection, space: &str, id: &str) -> AppResult<()> {
 pub fn wake(state: &AppState) {
     let Some(space) = state.try_space() else { return };
     if let Ok(db) = lock_db(state) {
-        let _ = db.execute("UPDATE calendar_reads SET tried_at = NULL WHERE space = ?1", params![space.key()]);
+        let _ = reread_all(&db, &space.key());
     }
 }
 
@@ -345,7 +309,7 @@ pub fn advance(state: &Arc<AppState>, space: &Space, all: &[Automation], now: Da
     }
     if let Ok(db) = lock_db(state) {
         let old = iso(now - Duration::days(KEPT_DAYS));
-        let _ = db.execute("DELETE FROM automation_departures WHERE space = ?1 AND ends < ?2 AND state != 'due'", params![key, old]);
+        let _ = drop_old_departures(&db, &key, &old);
     }
     for (source, users) in sources {
         if reading().lock().is_ok_and(|reading| reading.contains(&(key.clone(), source.to_string()))) {
@@ -386,10 +350,7 @@ fn once(state: &Arc<AppState>, key: &str, all: &[Automation], now: DateTime<Utc>
         // Le départ s’écrit avant de lancer, en une instruction : ni deux départs, ni un départ après un redémarrage.
         let claimed = lock_db(state).and_then(|db| {
             let status = if late { "dropped" } else { "running" };
-            Ok(db.execute(
-                "UPDATE automations SET done_at = ?3, done_status = ?4 WHERE space = ?1 AND id = ?2 AND done_at IS NULL AND enabled = 1",
-                params![key, automation.id, iso(now), status],
-            )? == 1)
+            claim_once(&db, key, &automation.id, &iso(now), status)
         });
         if !claimed.unwrap_or(false) {
             continue;
@@ -415,7 +376,7 @@ fn finish_once(state: &AppState, key: &str, id: &str, ok: bool) {
     let written = lock_db(state).and_then(|db| {
         let stopped = existing(&db, key, id)?.last_status.as_deref() == Some("stopped");
         let status = if stopped { "stopped" } else if ok { "ok" } else { "error" };
-        db.execute("UPDATE automations SET done_status = ?3 WHERE space = ?1 AND id = ?2 AND done_status = 'running'", params![key, id, status])?;
+        set_running_outcome(&db, key, id, status)?;
         Ok(())
     });
     if let Err(error) = written {
@@ -466,12 +427,6 @@ fn misses(before: Option<&Seen>, events: &[Event], (from, to): (DateTime<Utc>, D
 }
 
 type Departed = HashSet<(String, String)>;
-
-fn departed(db: &Connection, space: &str, id: &str) -> AppResult<Departed> {
-    let mut statement = db.prepare("SELECT event, planned FROM automation_departures WHERE space = ?1 AND automation = ?2")?;
-    let rows = statement.query_map(params![space, id], |row| Ok((row.get(0)?, row.get(1)?)))?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
-}
 
 /// Rendez-vous dont le départ est atteint et pas encore écrit.
 fn reached<'a>(automation: &Automation, calendar: &'a Calendar, events: &'a [Event], done: &'a Departed, now: DateTime<Utc>) -> impl Iterator<Item = (&'a Event, DateTime<Utc>)> + 'a {
@@ -573,20 +528,14 @@ fn record_read(
     secret: Option<String>,
 ) -> AppResult<bool> {
     let before = source_row(db, space, source)?;
-    db.execute("INSERT OR IGNORE INTO calendar_reads (space, source) VALUES (?1, ?2)", params![space, source])?;
+    add_read(db, space, source)?;
     match events {
         Ok(events) => {
-            db.execute(
-                "UPDATE calendar_reads SET events = ?3, from_at = ?4, to_at = ?5, read_at = ?6, tried_at = ?6, failing_since = NULL, error = NULL, told = 0, secret = ?7 WHERE space = ?1 AND source = ?2",
-                params![space, source, raw_events(&events), iso(from), iso(to), iso(now), secret],
-            )?;
+            save_read(db, space, source, &events, (from, to), now, secret)?;
             Ok(before.error.is_some() || before.seen.is_none_or(|seen| seen.events != events))
         }
         Err(error) => {
-            db.execute(
-                "UPDATE calendar_reads SET tried_at = ?3, failing_since = COALESCE(failing_since, ?3), error = ?4 WHERE space = ?1 AND source = ?2",
-                params![space, source, iso(now), error],
-            )?;
+            save_failed_read(db, space, source, now, &error)?;
             Ok(false)
         }
     }
@@ -599,12 +548,12 @@ fn tell_failure(state: &AppState, key: &str, source: &str, users: &[Automation],
         return;
     }
     let Ok(db) = lock_db(state) else { return };
-    let claimed = db.execute("UPDATE calendar_reads SET told = 1 WHERE space = ?1 AND source = ?2 AND told IS NOT 1", params![key, source]);
+    let claimed = set_told(&db, key, source);
     if claimed.ok() != Some(1) {
         return;
     }
     for automation in users {
-        let _ = db.execute("UPDATE automations SET unseen_failure = '1' WHERE space = ?1 AND id = ?2", params![key, automation.id]);
+        let _ = set_unseen_failure(&db, key, &automation.id);
     }
     drop(db);
     let error = row.error.clone().unwrap_or_default();
@@ -645,13 +594,6 @@ fn evaluate(state: &Arc<AppState>, space: &Space, source: &str, now: DateTime<Ut
             }
         }
     }
-}
-
-fn insert(db: &Connection, space: &str, id: &str, event: &str, planned: DateTime<Utc>, ends: DateTime<Utc>, state: &str, payload: &Value) -> AppResult<bool> {
-    Ok(db.execute(
-        "INSERT OR IGNORE INTO automation_departures (space, automation, event, planned, ends, state, payload) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![space, id, event, iso(planned), iso(ends), state, payload.to_string()],
-    )? == 1)
 }
 
 fn due_times(state: &AppState, key: &str, automation: &Automation, calendar: &Calendar, seen: &Seen, now: DateTime<Utc>) -> AppResult<()> {
@@ -709,17 +651,7 @@ fn differs(before: &Value, after: &Value) -> bool {
 
 fn due_changes(state: &AppState, key: &str, automation: &Automation, calendar: &Calendar, seen: &Seen) -> AppResult<()> {
     let mut db = lock_db(state)?;
-    let mark = db
-        .query_row(
-            "SELECT events, from_at, to_at, read_at FROM calendar_marks WHERE space = ?1 AND automation = ?2",
-            params![key, automation.id],
-            |row| {
-                let events: String = row.get(0)?;
-                Ok((events, parsed(row.get(1)?), parsed(row.get(2)?), parsed(row.get(3)?)))
-            },
-        )
-        .optional()?
-        .and_then(|(events, from, to, at)| Some(Seen { events: stored_events(&events), from: from?, to: to?, at: at? }));
+    let mark = mark_of(&db, key, &automation.id)?;
     if mark.as_ref().is_some_and(|mark| mark.at >= seen.at) {
         return Ok(());
     }
@@ -734,10 +666,7 @@ fn due_changes(state: &AppState, key: &str, automation: &Automation, calendar: &
             insert(&transaction, key, &automation.id, &event.id, seen.at, event.end.max(seen.at), "due", &payload)?;
         }
     }
-    transaction.execute(
-        "INSERT OR REPLACE INTO calendar_marks (space, automation, events, from_at, to_at, read_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![key, automation.id, raw_events(&seen.events), iso(seen.from), iso(seen.to), iso(seen.at)],
-    )?;
+    save_mark(&transaction, key, &automation.id, seen)?;
     transaction.commit()?;
     Ok(())
 }
@@ -747,13 +676,7 @@ fn drain(state: &Arc<AppState>, key: &str, id: &str) {
     loop {
         let next = lock_db(state).and_then(|db| {
             let automation = existing(&db, key, id)?;
-            let next = db
-                .query_row(
-                    "SELECT event, planned, payload FROM automation_departures WHERE space = ?1 AND automation = ?2 AND state = 'due' ORDER BY planned, event LIMIT 1",
-                    params![key, id],
-                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?)),
-                )
-                .optional()?;
+            let next = next_due(&db, key, id)?;
             let Some(next) = next.filter(|_| automation.is_active()) else { return Ok(None) };
             let Trigger::Calendar(calendar) = &automation.trigger else { return Ok(None) };
             let source = source_row(&db, key, &calendar.source)?;
@@ -766,12 +689,7 @@ fn drain(state: &Arc<AppState>, key: &str, id: &str) {
         });
         let Ok(Some((automation, (event, planned, payload), secret, stale))) = next else { return };
         if stale {
-            let skipped = lock_db(state).and_then(|db| {
-                Ok(db.execute(
-                    "UPDATE automation_departures SET state = 'stale' WHERE space = ?1 AND automation = ?2 AND event = ?3 AND planned = ?4",
-                    params![key, id, event, planned],
-                )?)
-            });
+            let skipped = lock_db(state).and_then(|db| set_stale(&db, key, id, &event, &planned));
             if skipped.is_err() {
                 return;
             }
@@ -779,12 +697,7 @@ fn drain(state: &Arc<AppState>, key: &str, id: &str) {
         }
         let Some(slot) = Slot::take(&state, key, id) else { return };
         // « Parti » s’écrit avant de lancer.
-        let claimed = lock_db(state).and_then(|db| {
-            Ok(db.execute(
-                "UPDATE automation_departures SET state = 'started' WHERE space = ?1 AND automation = ?2 AND event = ?3 AND planned = ?4 AND state = 'due'",
-                params![key, id, event, planned],
-            )? == 1)
-        });
+        let claimed = lock_db(state).and_then(|db| set_started(&db, key, id, &event, &planned));
         if !claimed.unwrap_or(false) {
             return;
         }
@@ -804,18 +717,14 @@ fn settle(state: &Arc<AppState>, key: &str, automation: &Automation, calendar: &
     let db = lock_db(state)?;
     let found = seen.events.iter().find(|known| known.id == event);
     if let Some(found) = found {
-        db.execute("UPDATE automations SET target = ?3 WHERE space = ?1 AND id = ?2", params![key, automation.id, found.raw.to_string()])?;
+        set_target(&db, key, &automation.id, &found.raw.to_string())?;
     }
     let cancelled = match found {
         Some(found) => found.cancelled,
         // Absent d’une lecture réussie qui couvre son heure ; jamais vu : absent de l’année à venir.
         None => target(automation).map_or(seen.to - seen.at >= Duration::days(WIDE_DAYS - 1), |last| last.start >= seen.from && last.start < seen.to),
     };
-    let pending: i64 = db.query_row(
-        "SELECT COUNT(*) FROM automation_departures WHERE space = ?1 AND automation = ?2 AND state = 'due'",
-        params![key, automation.id],
-        |row| row.get(0),
-    )?;
+    let pending = count_due(&db, key, &automation.id)?;
     let over = found.is_some_and(|found| found.end < now && (calendar.on == On::Change || calendar.planned(found) <= now));
     // Une annulation que l’automatisation suit (`change`) part d’abord.
     if pending > 0 || is_busy(key, &automation.id) || !(cancelled || over) {
@@ -831,10 +740,7 @@ fn settle(state: &Arc<AppState>, key: &str, automation: &Automation, calendar: &
             None => "dropped",
         }
     };
-    let done = db.execute(
-        "UPDATE automations SET done_at = ?3, done_status = ?4 WHERE space = ?1 AND id = ?2 AND done_at IS NULL",
-        params![key, automation.id, iso(now), status],
-    )?;
+    let done = set_done(&db, key, &automation.id, &iso(now), status)?;
     drop(db);
     if done == 1 {
         if cancelled {

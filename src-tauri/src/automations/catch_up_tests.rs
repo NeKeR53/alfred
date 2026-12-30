@@ -3,6 +3,7 @@
 // Sous Windows, les essais qui lancent un script shell sont absents : leurs aides le sont donc aussi.
 #![cfg_attr(windows, allow(dead_code, unused_imports))]
 
+use rusqlite::params;
 use std::time::Duration as Wait;
 
 use chrono::Utc;

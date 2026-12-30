@@ -8,6 +8,10 @@ use chrono::Datelike;
 use super::*;
 use super::api::Responsible;
 
+#[path = "supervision_store.rs"]
+mod supervision_store;
+use supervision_store::*;
+
 /// Comptes rendus gardés par automatisation.
 const REPORTS_KEPT: i64 = 200;
 /// Sortie d’une étape gardée dans un compte rendu, en caractères.
@@ -94,17 +98,6 @@ pub struct Report {
     pub id: i64,
     owner: String,
     value: Value,
-}
-
-fn reports_table(db: &Connection) -> AppResult<()> {
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS automation_reports (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, space TEXT NOT NULL, automation TEXT NOT NULL, owner TEXT NOT NULL,
-            at TEXT NOT NULL, status TEXT NOT NULL, report TEXT NOT NULL);
-         CREATE INDEX IF NOT EXISTS automation_reports_by_owner ON automation_reports (space, owner, id);
-         CREATE INDEX IF NOT EXISTS automation_reports_by_automation ON automation_reports (space, automation, id);",
-    )?;
-    Ok(())
 }
 
 fn short(value: &Value) -> Value {
@@ -262,16 +255,8 @@ pub(super) fn report(
         let db = lock_db(state)?;
         reports_table(&db)?;
         let key = space.key();
-        db.execute(
-            "INSERT INTO automation_reports (space, automation, owner, at, status, report) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![key, automation.id, owner, value["at"].as_str(), status, value.to_string()],
-        )?;
-        let id = db.last_insert_rowid();
-        db.execute(
-            "DELETE FROM automation_reports WHERE space = ?1 AND automation = ?2 AND id NOT IN
-               (SELECT id FROM automation_reports WHERE space = ?1 AND automation = ?2 ORDER BY id DESC LIMIT ?3)",
-            params![key, automation.id, REPORTS_KEPT],
-        )?;
+        let id = add_report(&db, &key, &automation.id, &owner, value["at"].as_str(), status, &value.to_string())?;
+        prune_reports(&db, &key, &automation.id, REPORTS_KEPT)?;
         Ok(id)
     })();
     match stored {
@@ -284,25 +269,6 @@ pub(super) fn report(
             None
         }
     }
-}
-
-fn report_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
-    let id: i64 = row.get(0)?;
-    let text: String = row.get(1)?;
-    let mut value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-    value["id"] = json!(id);
-    Ok(value)
-}
-
-/// Comptes rendus, du plus récent au plus ancien : d’une automatisation, d’un responsable, depuis une date.
-fn read_reports(db: &Connection, space: &str, automation: Option<&str>, owner: Option<&str>, since: Option<&str>, limit: i64) -> AppResult<Vec<Value>> {
-    reports_table(db)?;
-    let mut statement = db.prepare(
-        "SELECT id, report FROM automation_reports WHERE space = ?1 AND (?2 IS NULL OR automation = ?2)
-           AND (?3 IS NULL OR owner = ?3) AND (?4 IS NULL OR at >= ?4) ORDER BY id DESC LIMIT ?5",
-    )?;
-    let rows = statement.query_map(params![space, automation, owner, since, limit], report_row)?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
 /// Outil `automation_reports` : un agent à fiche lit les comptes rendus des automatisations dont il est responsable,
@@ -340,15 +306,7 @@ pub fn report_for_user(state: &AppState, space: &Space, id: &str, report: Option
     let automation = existing(&db, &key, id)?;
     let owner = owner_of(&automation, &owners);
     let found = match report {
-        Some(report) => {
-            reports_table(&db)?;
-            db.query_row(
-                "SELECT id, report FROM automation_reports WHERE space = ?1 AND automation = ?2 AND id = ?3",
-                params![key, id, report],
-                report_row,
-            )
-            .optional()?
-        }
+        Some(report) => one_report(&db, &key, id, report)?,
         None => read_reports(&db, &key, Some(id), None, None, 1)?.into_iter().next(),
     };
     drop(db);
@@ -385,16 +343,6 @@ pub fn report_for_user(state: &AppState, space: &Space, id: &str, report: Option
 // ---------------------------------------------------------------------------------------------------------------
 // Après un passage : alertes (A-32) et exception confiée au responsable (A-28)
 // ---------------------------------------------------------------------------------------------------------------
-
-/// Le passage d’avant celui de ce compte rendu a-t-il échoué ?
-fn failed_before(db: &Connection, space: &str, automation: &str, report: i64) -> bool {
-    db.query_row(
-        "SELECT status = 'error' FROM automation_reports WHERE space = ?1 AND automation = ?2 AND id < ?3 ORDER BY id DESC LIMIT 1",
-        params![space, automation, report],
-        |row| row.get(0),
-    )
-    .unwrap_or(false)
-}
 
 /// Annonce à la coquille : `failure`, `acted`, ou `recovered` (une écoute a repris, A-35).
 pub(super) fn alert(state: &AppState, automation: &Automation, report: &Report, kind: &str, error: Option<&str>) {
@@ -456,14 +404,7 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
     match result {
         Err(error) => {
             let known = lock_db(state).ok().is_some_and(|db| {
-                db.query_row(
-                    "SELECT unseen_failure = '1' FROM automations WHERE space = ?1 AND id = ?2",
-                    params![key, automation.id],
-                    |row| row.get::<_, Option<bool>>(0),
-                )
-                .ok()
-                .flatten()
-                .unwrap_or(false)
+                has_unseen_failure(&db, &key, &automation.id)
                     // La panne dure : la voir ne la fait pas revenir au passage suivant (AP-63).
                     || failed_before(&db, &key, &automation.id, report.id)
             });
@@ -471,7 +412,7 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
                 tell(crate::kernel::i18n::fr(format!("L’automatisation « {} » a échoué", automation.name)), Some(crate::kernel::i18n::translate(&error.message)), true);
             }
             let flagged = lock_db(state).and_then(|db| {
-                db.execute("UPDATE automations SET unseen_failure = '1' WHERE space = ?1 AND id = ?2", params![key, automation.id])?;
+                set_unseen_failure(&db, &key, &automation.id)?;
                 Ok(())
             });
             if let Err(error) = flagged {
@@ -611,10 +552,7 @@ pub(super) fn reviews(state: &Arc<AppState>, space: &Space, all: &[Automation], 
             .clone()
             .unwrap_or_else(|| (Utc::now() - chrono::Duration::days(days)).format("%Y-%m-%dT%H:%M:%SZ").to_string());
         let read = lock_db(state).and_then(|db| {
-            db.execute(
-                "UPDATE automations SET last_review = ?3 WHERE space = ?1 AND id = ?2",
-                params![key, automation.id, crate::kernel::app_db::now()],
-            )?;
+            set_last_review(&db, &key, &automation.id, &crate::kernel::app_db::now())?;
             read_reports(&db, &key, Some(&automation.id), None, Some(&since), REVIEW_REPORTS)
         });
         let reports = match read {
@@ -710,7 +648,7 @@ pub fn seen(state: &AppState, space: &Space, owner: Option<&str>) -> AppResult<V
         if owner.is_some_and(|owner| owner != owner_of(automation, &owners)) {
             continue;
         }
-        cleared += db.execute("UPDATE automations SET unseen_failure = NULL WHERE space = ?1 AND id = ?2", params![key, automation.id])?;
+        cleared += clear_unseen_failure(&db, &key, &automation.id)?;
     }
     drop(db);
     if cleared > 0 {

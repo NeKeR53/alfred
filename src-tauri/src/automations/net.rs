@@ -129,12 +129,7 @@ fn clock(since: &str) -> String {
 /// tant que rien n’a réussi.
 fn stuck(state: &Arc<AppState>, space: &str, automation: &Automation, since: &str, report: Option<i64>) -> Option<Told> {
     let owner = supervision::owner_of(automation, &supervision::trigger_owners(state));
-    let first = lock_db(state).and_then(|db| {
-        Ok(db.execute(
-            "UPDATE automations SET stuck = ?3, unseen_failure = '1' WHERE space = ?1 AND id = ?2 AND stuck IS NULL",
-            params![space, automation.id, since],
-        )? == 1)
-    });
+    let first = lock_db(state).and_then(|db| set_stuck(&db, space, &automation.id, since));
     if !first.unwrap_or(false) {
         return None;
     }
@@ -158,7 +153,7 @@ fn stuck(state: &Arc<AppState>, space: &str, automation: &Automation, since: &st
 /// Un passage a réussi : vrai si l’utilisateur avait été prévenu que rien n’avançait.
 pub(super) fn mended(state: &AppState, space: &str, id: &str) -> bool {
     lock_db(state)
-        .and_then(|db| Ok(db.execute("UPDATE automations SET stuck = NULL WHERE space = ?1 AND id = ?2 AND stuck IS NOT NULL", params![space, id])? == 1))
+        .and_then(|db| clear_stuck(&db, space, id))
         .unwrap_or(false)
 }
 
@@ -214,7 +209,7 @@ fn bury(state: &Arc<AppState>, key: &str, passage: &Arc<Passage>, silent: Durati
     if !supervising && !is_running(space, id) {
         record_run(state, space, id, "error", Some(&error.message), None);
         if let Ok(db) = lock_db(state) {
-            let _ = db.execute("UPDATE automations SET done_status = 'error' WHERE space = ?1 AND id = ?2 AND done_status = 'running'", params![space, id]);
+            let _ = set_running_outcome(&db, space, id, "error");
         }
     }
     if let (Some(automation), Some(opened)) = (&automation, &opened) {
