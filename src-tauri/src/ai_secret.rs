@@ -158,12 +158,7 @@ pub fn refused(module: &str, what: &str) -> AppError {
 }
 
 fn harness_label(provider: &str, model: Option<&str>) -> String {
-    let name = match provider {
-        "claude" => "Claude Code",
-        "codex" => "Codex",
-        "opencode" => "OpenCode",
-        other => other,
-    };
+    let name = crate::agents::Provider::label_of(provider);
     match model.filter(|model| !model.trim().is_empty()) {
         Some(model) => format!("{name} ({model})"),
         None => format!("{name} (modèle par défaut)"),
@@ -190,12 +185,7 @@ pub fn conversation_secret(state: &AppState, conversation: &str) -> bool {
 
 /// « OpenCode · qwen3 », « Codex · modèle par défaut ».
 pub fn harness_title(provider: &str, model: Option<&str>) -> String {
-    let name = match provider {
-        "claude" => "Claude Code",
-        "codex" => "Codex",
-        "opencode" => "OpenCode",
-        other => other,
-    };
+    let name = crate::agents::Provider::label_of(provider);
     format!("{name} · {}", plain_model(model).unwrap_or("modèle par défaut"))
 }
 
