@@ -28,7 +28,7 @@ use tantivy::{doc, Index, IndexWriter, TantivyDocument, Term};
 
 use super::files::{self, Field, CACHE_DIR, EVENTS_DIR, FOLDER_INDEX};
 use crate::error::{AppError, AppResult};
-use crate::module_semantic::Embedder;
+use crate::functions::api::Embedder;
 
 const MANIFEST: &str = "manifeste.json";
 const FULL_TEXT: &str = "plein-texte";

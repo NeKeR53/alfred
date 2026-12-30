@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 
-use crate::voice::audio::{downmix, Resampler, SAMPLE_RATE};
+use crate::voice::api::audio::{downmix, Resampler, SAMPLE_RATE};
 pub use super::api::mic_help;
 
 /// Sans permission, Core Audio peut bloquer l’ouverture d’un flux : on n’attend pas plus.
@@ -117,11 +117,11 @@ impl Opened {
     pub fn stop(self) {
         if let Some((stop, thread)) = self.mic_stream {
             drop(stop);
-            crate::voice::capture::closed(thread);
+            crate::voice::api::closed(thread);
         }
         drop(self.stops);
         for thread in self.threads {
-            crate::voice::capture::closed(thread);
+            crate::voice::api::closed(thread);
         }
     }
 

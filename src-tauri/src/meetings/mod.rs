@@ -48,10 +48,11 @@ use tokio::sync::mpsc;
 use crate::accounts::api::{Consents, Subject};
 use crate::ai::api::{Capability, Engines, LocalModels, Provider};
 use crate::documents::api::{Block, Writing};
+use crate::functions::api::ModuleData;
 use crate::pill::api::{Activity as Signs, MeetingSign, Showing};
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::state::AppState;
-use crate::voice::stt::{Transcribed, Transcriber, Word};
+use crate::voice::api::{missing_model_message, Dictation, DictationChoice, Transcribed, Transcriber, Word};
 
 use alfred::Item;
 use chunker::Chunker;
@@ -111,15 +112,13 @@ pub fn settings(state: &AppState) -> AppResult<Settings> {
 }
 
 fn adopt_legacy_model(state: &AppState, model: &str) -> AppResult<()> {
-    let Some(level) = crate::voice::dictation_models::find(model) else { return Ok(()) };
-    let mut config = crate::voice::load_config(state)?;
-    let chosen = config.whisper_level.is_some() || !config.whisper_model.as_os_str().is_empty();
-    if chosen || state.port::<dyn LocalModels>().wanted(state, Capability::Transcription).is_some() {
+    let dictation = state.port::<dyn Dictation>();
+    let Some(level) = dictation.model(model) else { return Ok(()) };
+    if dictation.chosen(state)? || state.port::<dyn LocalModels>().wanted(state, Capability::Transcription).is_some() {
         return Ok(());
     }
-    if level.path().is_some() {
-        config.whisper_level = Some(level.id.to_string());
-        crate::voice::save_config(state, &config)
+    if level.path.is_some() {
+        dictation.keep(state, level.id)
     } else {
         state.port::<dyn LocalModels>().want(state, Capability::Transcription, Some(level.id))
     }
@@ -136,12 +135,12 @@ fn save_settings(state: &AppState, settings: &Settings) -> AppResult<()> {
 /// encore) : le changer ici le change aussi pour la dictée.
 fn models(state: &AppState) -> AppResult<Value> {
     let settings = settings(state)?;
+    let dictation = state.port::<dyn Dictation>();
     let chosen = state.port::<dyn LocalModels>().wanted(state, Capability::Transcription)
-        .or_else(|| crate::voice::dictation_choice(state).ok().and_then(|choice| choice.id))
+        .or_else(|| dictation.choice(state).ok().and_then(|choice| choice.id))
         .unwrap_or_default();
-    let config = crate::voice::load_config(state)?;
     // Le modèle conseillé est celui d’Alfred pour toute la transcription : pas un autre propre aux réunions.
-    let transcription = crate::voice::dictation_models::status(Some(&chosen), &config.whisper_model);
+    let transcription = dictation.levels(state, &chosen)?;
     let mut shown = serde_json::to_value(&settings)?;
     shown["model"] = json!(chosen);
     Ok(json!({ "settings": shown, "transcription": transcription, "diarization": diarize::model_status(state) }))
@@ -151,13 +150,14 @@ fn models(state: &AppState) -> AppResult<Value> {
 /// télécharger ; jamais un autre modèle à sa place.
 pub(crate) fn transcription_model(state: &AppState) -> AppResult<(String, PathBuf)> {
     let wanted = state.port::<dyn LocalModels>().wanted(state, Capability::Transcription);
+    let dictation = state.port::<dyn Dictation>();
     let missing = |id: &str| {
-        let label = crate::voice::dictation_models::find(id).map_or(id, |level| level.label);
-        AppError::new(crate::voice::missing_model_message(label))
+        let label = dictation.model(id).map_or(id, |level| level.label);
+        AppError::new(missing_model_message(label))
     };
-    match crate::voice::dictation_choice(state) {
-        Ok(crate::voice::DictationChoice { path: Some(path), id, label }) => Ok((id.unwrap_or(label), path)),
-        Ok(choice) => Err(wanted.as_deref().map_or_else(|| AppError::new(crate::voice::missing_model_message(&choice.label)), missing)),
+    match dictation.choice(state) {
+        Ok(DictationChoice { path: Some(path), id, label }) => Ok((id.unwrap_or(label), path)),
+        Ok(choice) => Err(wanted.as_deref().map_or_else(|| AppError::new(missing_model_message(&choice.label)), missing)),
         Err(error) => Err(wanted.as_deref().map_or(error, missing)),
     }
 }
@@ -254,7 +254,7 @@ pub fn voice_names(state: &AppState) -> AppResult<Vec<String>> {
 /// Le transcripteur local des réunions : le processus de dictée avec le modèle choisi dans Modèles d’IA.
 fn local_transcriber(state: &AppState, settings: &Settings) -> AppResult<Arc<dyn Transcriber>> {
     let (_, path) = transcription_model(state)?;
-    crate::voice::files::own_transcriber(state, path, &settings.language)
+    state.port::<dyn Dictation>().transcriber(state, path, &settings.language)
 }
 
 /// Le son d’un morceau : sa piste pour un enregistrement, le son entier pour un import.
@@ -2085,14 +2085,14 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         },
         "meetings.model.download" => match arg::<String>(&args, "level") {
             Ok(level) => match state.port::<dyn LocalModels>().want(state, Capability::Transcription, Some(&level)) {
-                Ok(()) => crate::voice::dictation_models::download(state.clone(), &level, |state, level| async move {
+                Ok(()) => state.port::<dyn Dictation>().download(state, &level, Box::new(|state, level| Box::pin(async move {
                     // Le modèle téléchargé sert partout : dictée, réunions, fichiers.
-                    if crate::voice::use_whisper_level(&state, level).await.is_ok() {
+                    if state.port::<dyn Dictation>().use_model(&state, level).await.is_ok() {
                         let _ = state.port::<dyn LocalModels>().want(&state, Capability::Transcription, None);
                     }
                     state.emit("ai:local", json!({ "capability": "transcription" }));
                     live::emit(&state, CHANGED, json!({ "models": true }));
-                })
+                })))
                 .and_then(|()| models(state)),
                 Err(error) => Err(error),
             },
@@ -2280,8 +2280,9 @@ async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Va
         "import" => {
             let file: String = arg(&args, "file")?;
             let space = state.space()?;
-            let path = crate::module_files::path_of(&space, &subject.module, &file)?;
-            let title = crate::module_files::info(&space, &subject.module, &file)
+            let files = state.port::<dyn ModuleData>();
+            let path = files.file_path(&space, &subject.module, &file)?;
+            let title = files.file(&space, &subject.module, &file)
                 .ok()
                 .map(|info| Path::new(&info.name).file_stem().map(|stem| stem.to_string_lossy().to_string()).unwrap_or(info.name));
             let title: Option<String> = opt_arg::<String>(&args, "title")?.or(title);
@@ -2326,7 +2327,7 @@ async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Va
             blocking(state, move |state| {
                 let (name, mime, bytes) = export_bytes(state, &id, &format)?;
                 let space = state.space()?;
-                Ok(json!(crate::module_files::save(&space, &module, &name, Some(mime), &bytes)?))
+                Ok(json!(state.port::<dyn ModuleData>().save(&space, &module, &name, Some(mime), &bytes)?))
             })
             .await
         }

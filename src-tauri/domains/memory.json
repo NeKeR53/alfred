@@ -6,9 +6,5 @@
     "memory",
     "memory::api"
   ],
-  "remaining": [
-    "memory → agent_roster",
-    "memory → module_files",
-    "memory → module_semantic"
-  ]
+  "remaining": []
 }

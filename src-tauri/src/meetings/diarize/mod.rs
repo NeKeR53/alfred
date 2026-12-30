@@ -31,7 +31,7 @@ use crate::error::{AppError, AppResult};
 use crate::meetings::providers::{Diarization, Diarizer};
 use crate::ai::api::{short_revision, unsupported, Installed, LocalModels, ModelSpec};
 use crate::state::AppState;
-use crate::voice::stt::BoxFuture;
+use crate::voice::api::BoxFuture;
 
 use cluster::{Local as LocalSpeaker, Source};
 

@@ -4,7 +4,7 @@
 
 use crate::meetings::diarize::cluster::MIN_SPLIT_SPEECH;
 use crate::meetings::providers::Turn;
-use crate::voice::stt::Word;
+use crate::voice::api::Word;
 
 /// Quand plusieurs voix parlent sur un mot, celles qui en couvrent au moins cette part de la mieux placée restent
 /// candidates : la voix du mot d’avant l’emporte parmi elles (mesuré : moins de mots faux que la plus longue seule).

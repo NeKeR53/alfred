@@ -16,8 +16,7 @@ pub const MODULE: &str = "reunions";
 use super::diarize::cluster::{self, Source};
 use crate::error::AppResult;
 use crate::state::AppState;
-use crate::voice::stt::{BoxFuture, Transcriber};
-use crate::voice::VoiceError;
+use crate::voice::api::{BoxFuture, Transcriber, VoiceError};
 
 /// Un tour de parole : de `start` à `end` (secondes), par le locuteur `speaker` (numéro propre à la réunion).
 #[derive(Clone, Debug, PartialEq)]

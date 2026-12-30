@@ -34,6 +34,8 @@ use std::time::{Duration, Instant};
 use chrono::Local;
 use serde_json::{json, Value};
 
+use crate::agents::api::Roster;
+use crate::functions::api::{Embedder, Embeddings, ModuleData};
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
 use crate::ai::api::{Engines, Inference, Secrecy};
@@ -306,7 +308,7 @@ pub fn add_file(state: &AppState, subject: &Subject, args: &Value) -> AppResult<
     let given: Option<String> = opt_arg(args, "name")?;
     let (stored_name, text) = match opt_arg::<String>(args, "file")? {
         Some(id) => {
-            let (info, bytes) = crate::module_files::read(&space, module, &id)?;
+            let (info, bytes) = state.port::<dyn ModuleData>().read(&space, module, &id)?;
             let text = String::from_utf8(bytes)
                 .map_err(|_| AppError::new(format!("« {} » n’est pas un fichier texte : donnez son texte dans `text`.", info.name)))?;
             (Some(info.name), text)
@@ -481,8 +483,9 @@ pub fn purge_raw(folder: &Path, days: u32, today: chrono::NaiveDate) -> AppResul
 
 /// Le modèle des vecteurs : celui d’Alfred, service en ligne compris si l’utilisateur l’a permis à la mémoire ; sinon
 /// seulement un modèle déjà installé sur cet ordinateur. Aucun téléchargement.
-fn embedder(state: &AppState, settings: &Settings) -> Option<Arc<dyn crate::module_semantic::Embedder>> {
-    let found = if settings.online { crate::module_semantic::embedder(state) } else { crate::module_semantic::local_embedder(state) };
+fn embedder(state: &AppState, settings: &Settings) -> Option<Arc<dyn Embedder>> {
+    let embeddings = state.port::<dyn Embeddings>();
+    let found = if settings.online { embeddings.embedder(state) } else { embeddings.local(state) };
     match found {
         Ok(found) => found,
         Err(error) => {
@@ -611,7 +614,7 @@ fn sources(state: &AppState, settings: &Settings) -> Vec<Value> {
     }
     list.push(json!({ "id": AGENT_SOURCE, "name": "Notes de l’agent", "mode": settings.mode(AGENT_SOURCE), "noted": settings.noted(AGENT_SOURCE), "active": settings.active(AGENT_SOURCE) }));
     // Chaque agent est une source réglable (AP-9) : ses notes sont signées `agent:<id>`.
-    for (id, name) in crate::agent_roster::memory_sources(state) {
+    for (id, name) in state.port::<dyn Roster>().memory_sources(state) {
         list.push(json!({ "id": id, "name": format!("Notes de l’agent {name}"), "mode": settings.mode(&id), "noted": settings.noted(&id), "active": settings.active(&id), "agent": true }));
     }
     list

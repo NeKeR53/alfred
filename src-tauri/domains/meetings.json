@@ -6,9 +6,5 @@
     "meetings",
     "meetings::api"
   ],
-  "remaining": [
-    "meetings → module_files",
-    "meetings → module_search",
-    "meetings → voice"
-  ]
+  "remaining": []
 }
