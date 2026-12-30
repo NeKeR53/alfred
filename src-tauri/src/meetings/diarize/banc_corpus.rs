@@ -7,7 +7,7 @@
 //! --ignored --nocapture`. Le fichier des travaux est une liste :
 //! `{"dir", "out", "mode": "enregistrement" | "pistes" | "import", "engine": "nemotron" | "avant", "kind": "reunion" |
 //! "conversation", "turns": <tours à la place du modèle>, "direct": bool, "prints": bool, "voices": <base de voix gardées>,
-//! "onlyVoices": bool}`.
+//! "onlyVoices": bool, "beforeNoiseRule": bool}`.
 //!
 //! `dir` porte `audio.wav`, et `tracks.wav` pour deux pistes (micro, son du système). `enregistrement` : sons bruts, avec
 //! annulation de l’écho ; `pistes` : sons déjà nettoyés par un enregistrement ; `import` : un seul son. La sortie contient
@@ -224,6 +224,7 @@ struct Job {
     prints: bool,
     voices: Option<String>,
     only_voices: bool,
+    before_noise_rule: bool,
 }
 
 impl Job {
@@ -240,6 +241,7 @@ impl Job {
             prints: value["prints"].as_bool().unwrap_or(false),
             voices: value["voices"].as_str().map(str::to_string),
             only_voices: value["onlyVoices"].as_bool().unwrap_or(false),
+            before_noise_rule: value["beforeNoiseRule"].as_bool().unwrap_or(false),
         }
     }
 }
@@ -270,6 +272,7 @@ fn run(runtime: &tokio::runtime::Runtime, engines: &mut Engines, job: &Job) -> V
         keep_voices(&state, from);
     }
     let cutting = (job.kind == "conversation").then(|| Cutting::conversation(crate::pill::live::Settings::default().end_silence_ms));
+    let cutting = cutting.map(|cutting| if job.before_noise_rule { cutting.without_noise_rule() } else { cutting });
     let mut timings = serde_json::Map::new();
     let mut clock = Instant::now();
     let mut lap = |name: &str, clock: &mut Instant| {
