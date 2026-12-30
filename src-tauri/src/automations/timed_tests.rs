@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use super::super::tests::{call, journal, setup};
 use super::super::{agent_save, passage_key, running, tick_at};
 use super::*;
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 fn utc(text: &str) -> DateTime<Utc> {
     parse_instant(text).unwrap_or_else(|| panic!("heure illisible : {text}"))
@@ -327,12 +327,12 @@ impl Desk {
         let skill = desk.space.root.join("skills").join(name);
         std::fs::create_dir_all(&skill).unwrap();
         std::fs::write(skill.join("SKILL.md"), format!("---\nname: {name}\ndescription: Agenda.\n---\n`{name} list`.\n")).unwrap();
-        crate::agent_roster::save_by_user(
+        crate::agents::agent_roster::save_by_user(
             &desk.state,
             &json!({ "id": "agenda", "name": "Agenda", "mission": "Tient l’agenda.", "skills": [name], "capabilities": ["automations"] }),
         )
         .unwrap();
-        crate::code_mode::testing::host(&desk.state);
+        crate::skills::code_mode::testing::host(&desk.state);
         desk.source(&[]);
         desk
     }
@@ -647,7 +647,7 @@ async fn the_real_calendar_source() {
     let now = Utc::now();
     let input = json!({ "from": iso(now - Duration::days(1)), "to": iso(now + Duration::days(8)) });
     let scope = super::super::space_scope(&desk.space, "agenda-reel");
-    let (output, _) = crate::agent_scripts::run(&desk.state, &desk.space, "agenda/scripts/agenda.ts", scope, input).await;
+    let (output, _) = crate::agents::agent_scripts::run(&desk.state, &desk.space, "agenda/scripts/agenda.ts", scope, input).await;
     let events = read_events(&output.expect("la source a échoué")).expect("réponse illisible");
     println!("{} rendez-vous lus", events.len());
     for event in events.iter().take(10) {

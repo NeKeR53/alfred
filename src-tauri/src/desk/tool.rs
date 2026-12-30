@@ -6,8 +6,8 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::{machine, make_within, Desk, ACTIONS};
-use crate::error::{arg, opt_arg, AppResult};
-use crate::state::AppState;
+use crate::kernel::error::{arg, opt_arg, AppResult};
+use crate::kernel::state::AppState;
 
 /// Un agent attend le vrai résultat.
 const PATIENCE: Duration = Duration::from_secs(60);

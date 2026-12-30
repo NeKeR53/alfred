@@ -344,7 +344,7 @@ Les étapes 1, 2 et 3 n’ont rien de visuel, sauf l’état « → Mails » de 
 ## 7. Laya 0.5 porté en Rust (2026-12-22)
 
 Alexandre a choisi Laya 0.5 appris (§ 2, « Modèles spécialisés ») plutôt que Qwen3-VL-4B : il apprend des choix
-d’Alfred et s’abstient de lui-même. Il est porté en Rust, sans Python (`src-tauri/src/learned/`).
+d’Alfred et s’abstient de lui-même. Il est porté en Rust, sans Python (`src-tauri/src/ai/learned/`).
 
 - **Lecteur** : Qwen3.5-0.8B en GGUF Q8_0 (834 Mo), par le llama.cpp embarqué. Le BF16 (1,56 Go) lit un peu plus vite
   sur Metal (51 ms contre 63 ms) mais pèse le double.

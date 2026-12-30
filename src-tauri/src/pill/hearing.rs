@@ -15,7 +15,7 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use super::{Phase, Pill, Report};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// Ce que la pastille dit d’une écoute.
 #[derive(Debug, Clone, PartialEq)]
@@ -180,7 +180,7 @@ pub(crate) fn offer(state: &AppState, meeting: &str, title: &str, view: Option<P
         Part::Transcript => format!("{}{meeting}", super::tell::MEETING_TARGET),
         Part::Summary => format!("{}{meeting}{SUMMARY}", super::tell::MEETING_TARGET),
     };
-    let title = if title.is_empty() { crate::i18n::tr("Réunion") } else { title.to_string() };
+    let title = if title.is_empty() { crate::kernel::i18n::tr("Réunion") } else { title.to_string() };
     super::pill().told(Report { title: Some(title), asked_to_see: true, ..Report::of(&target, "") });
     show(state);
     false
@@ -239,7 +239,7 @@ pub(crate) fn forget(state: &AppState, meeting: &str) {
 
 /// L’écoute demandée dans `conversation` n’a pas démarré : la pastille le dit, l’icône garde `reason`, la cloche aussi.
 pub fn failed(state: &Arc<AppState>, conversation: &str, reason: &str) {
-    let title = crate::i18n::tr("L’écoute n’a pas démarré");
+    let title = crate::kernel::i18n::tr("L’écoute n’a pas démarré");
     let report = Report { title: Some(title.clone()), failed: true, ..Report::of(conversation, reason) };
     super::tell::ring(state, conversation, None, Some(&report.stamp.id), &title, Some(reason), true, "Alfred", false);
     super::pill().cannot_hear(title, report);

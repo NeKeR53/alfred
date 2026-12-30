@@ -34,8 +34,8 @@ use crate::agents::api::{Kind, Roster, Traces, ALFRED, USER};
 use crate::desk::api::Silence;
 use crate::meetings::api::Recording;
 use crate::pill::api::{Activity, Exchanges, Presence, TurnEnd, TurnOrigin, AGENT_TARGET};
-use crate::error::{arg, opt_arg, AppResult};
-use crate::state::AppState;
+use crate::kernel::error::{arg, opt_arg, AppResult};
+use crate::kernel::state::AppState;
 
 pub use super::api::spoken::{check, fallback, MAX_SPOKEN, SPOKEN_CONTEXT_TITLE};
 pub(crate) use super::api::spoken::speakable;
@@ -72,7 +72,7 @@ pub fn say_at_the_end(conversation: &str, phrase: String, voice: Option<&str>) {
     if let Some(voice) = voice {
         super::library::remember(conversation, &phrase, voice);
     }
-    record(conversation, phrase, crate::clock::now_millis(), true);
+    record(conversation, phrase, crate::kernel::clock::now_millis(), true);
 }
 
 /// La phrase donnée par `say` depuis `since` (début du tour), retirée : elle n’est dite qu’une fois.
@@ -121,7 +121,7 @@ impl Speaker {
     /// celle d’un autre agent ou d’un délégué s’écrit à part (AP-153).
     pub fn written_in(mut self, state: &AppState, reply: &str, since: i64) -> Self {
         let alfred = self.reply.as_deref().is_some_and(|conversation| {
-            !conversation.is_empty() && crate::blocking::run(|| state.port::<dyn Exchanges>().in_alfred_thread(state, conversation))
+            !conversation.is_empty() && crate::kernel::blocking::run(|| state.port::<dyn Exchanges>().in_alfred_thread(state, conversation))
         });
         self.shown = alfred.then(|| speakable(&state.port::<dyn Exchanges>().without_marks(reply)));
         // `<say voice="…">` : la voix de cette réponse seulement (AP-169).
@@ -141,8 +141,8 @@ impl Speaker {
             manifest.pages.iter().find(|declared| declared.id == page).map(|declared| declared.title.clone())
         });
         let source = match title.filter(|title| !title.is_empty()) {
-            Some(title) => crate::i18n::tr(&crate::i18n::fr(format!("Page « {title} »"))),
-            None => crate::i18n::tr(&crate::i18n::fr(format!("Module : {reference}"))),
+            Some(title) => crate::kernel::i18n::tr(&crate::kernel::i18n::fr(format!("Page « {title} »"))),
+            None => crate::kernel::i18n::tr(&crate::kernel::i18n::fr(format!("Module : {reference}"))),
         };
         Self { source: Some(source), ..Self::default() }
     }
@@ -353,7 +353,7 @@ static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// conversation vocale garde sa voix pour elle. `started` est prévenu quand la voix se fait entendre.
 pub async fn tell(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, started: tokio::sync::oneshot::Sender<()>) -> Told {
     let _turn = TURN.lock().await;
-    let speaks = crate::blocking::run(|| super::load_config(state)).is_ok_and(|config| config.enabled && config.read_replies);
+    let speaks = crate::kernel::blocking::run(|| super::load_config(state)).is_ok_and(|config| config.enabled && config.read_replies);
     // La conversation continue s’enregistre aussi : elle n’est pas une réunion, et le récit s’y dit (AP-171).
     let (presence, recorder) = (state.port::<dyn Presence>(), state.port::<dyn Recording>());
     let meets = || presence.in_meeting_reply() || recorder.recording() && !presence.in_live_conversation();
@@ -417,7 +417,7 @@ pub async fn say_in_turn(state: &Arc<AppState>, phrase: &str, asked: bool, speak
 /// Ce qu’Alfred est en train de dire s’arrête (un silence vient d’être demandé).
 pub(crate) fn hush_now() {
     if SPEAKING.load(Ordering::Relaxed) {
-        crate::blocking::spawn(stop());
+        crate::kernel::blocking::spawn(stop());
     }
 }
 
@@ -471,7 +471,7 @@ pub fn watch_muted(state: &Arc<AppState>) {
         return;
     }
     let state = Arc::downgrade(state);
-    crate::blocking::spawn(async move {
+    crate::kernel::blocking::spawn(async move {
         loop {
             let Some(state) = state.upgrade() else { return };
             check_muted(&state).await;
@@ -482,7 +482,7 @@ pub fn watch_muted(state: &Arc<AppState>) {
 }
 
 async fn check_muted(state: &Arc<AppState>) {
-    let speaks = crate::blocking::run(|| super::load_config(state)).is_ok_and(|config| config.enabled && config.read_replies);
+    let speaks = crate::kernel::blocking::run(|| super::load_config(state)).is_ok_and(|config| config.enabled && config.read_replies);
     let reason = if speaks { super::elsewhere::settled().await.hush() } else { None };
     let before = std::mem::replace(&mut *MUTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), reason);
     if before != reason {
@@ -573,7 +573,7 @@ pub fn agent_tool(conversation: &str, args: &Value) -> AppResult<Value> {
     let text: String = arg(args, "text")?;
     let phrase = check(&text)?;
     let aloud = opt_arg::<bool>(args, "aloud")?.unwrap_or(false);
-    record(conversation, phrase.clone(), crate::clock::now_millis(), aloud);
+    record(conversation, phrase.clone(), crate::kernel::clock::now_millis(), aloud);
     let next = if aloud {
         "Phrase gardée : elle sera dite à la fin de ton tour. Ne la répète pas ; termine ta réponse écrite."
     } else {
@@ -636,16 +636,16 @@ mod tests {
     /// réponse est déjà dans son texte (AP-145).
     #[tokio::test(flavor = "multi_thread")]
     async fn what_is_spoken_is_written_with_its_source() {
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         // Un espace ouvert a déjà sa base : la créer pendant l’écriture d’une trace verrouillerait l’une des deux.
-        assert!(crate::agent_traces::list(&state, 1).unwrap().is_empty());
+        assert!(crate::agents::agent_traces::list(&state, 1).unwrap().is_empty());
         let reply = Speaker { reply: Some("fil".into()), written: true, ..Default::default() };
         keep_spoken(&state, "Il est 18 h 42 à Tokyo.", &reply);
         let mails = Speaker { agent: "mails".into(), source: Some("Automatisation « Relevé »".into()), ..Default::default() };
         keep_spoken(&state, "Mails : 3 mails attendent.", &mails);
         let mut traces = Vec::new();
         for _ in 0..100 {
-            traces = crate::agent_traces::list(&state, 10).unwrap();
+            traces = crate::agents::agent_traces::list(&state, 10).unwrap();
             if !traces.is_empty() {
                 break;
             }
@@ -666,7 +666,7 @@ mod tests {
         use crate::voice::elsewhere::tests::{pretend, pretend_call, ONE};
         use crate::voice::elsewhere::Hush;
         let _one = ONE.lock().await;
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         let mut events = state.events.subscribe();
         let mut reasons = Vec::new();
         for step in [(false, true), (false, true), (true, false), (false, false)] {
@@ -698,7 +698,7 @@ mod tests {
     async fn a_call_in_another_app_silences_alfred() {
         use crate::voice::elsewhere::tests::{pretend, ONE};
         let _one = ONE.lock().await;
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         pretend(false, true);
         let music = (silenced(&state, false).await, silenced(&state, true).await);
         pretend(true, false);
@@ -714,7 +714,7 @@ mod tests {
     async fn do_not_disturb_silences_only_what_was_not_asked() {
         use crate::voice::elsewhere::tests::{pretend, pretend_quiet, ONE};
         let _one = ONE.lock().await;
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         pretend_quiet();
         let silent = (silenced(&state, false).await, silenced(&state, true).await);
         check_muted(&state).await;

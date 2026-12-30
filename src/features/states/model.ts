@@ -1,7 +1,7 @@
 /**
  * États rafraîchis par le cœur : chaque état suivi (un état et son jeu de paramètres, pour un compte), ses abonnés
  * (pages, fonctions, automatisations), sa politique de rafraîchissement et son dernier passage (`states.overview`,
- * `src-tauri/src/state_refresh.rs`). Un état s’arrête quand son dernier abonné part.
+ * `src-tauri/src/functions/state_refresh.rs`). Un état s’arrête quand son dernier abonné part.
  *
  * Fraîcheur : l’âge maximal de chaque état déclaré (`states.freshness`). Une valeur plus jeune s’affiche sans être
  * relue ; plus vieille, elle se relit à l’ouverture et au retour sur une page. La valeur du fournisseur est le défaut ;

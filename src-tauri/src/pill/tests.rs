@@ -681,7 +681,7 @@ fn a_short_news_opens_whole_at_the_center() {
 /// AP-110 : le geste lu par Laya se fait, mais seulement devant l’écran qu’elle a lu, et jamais contre les mots exacts.
 #[test]
 fn a_gesture_read_by_laya_acts_only_on_the_screen_it_read() {
-    use crate::learned::gestes::Gesture;
+    use crate::ai::learned::gestes::Gesture;
     let asked = tickets();
     let agrees = |front: Option<&str>| Heard::of(Gesture::Agree, Act::Approve("2".into()), &asked.id, front);
     let opened = || {

@@ -20,9 +20,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use super::event::{AgentTask, TaskKind};
-use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::types::Space;
-use crate::state::AppState;
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::space::Space;
+use crate::kernel::state::AppState;
 
 /// Échéance par défaut et maximale d’un suivi.
 const DEFAULT_MINUTES: i64 = 60;
@@ -49,7 +49,7 @@ pub fn matches(filter: &Value, payload: &Value) -> bool {
 }
 
 fn valid_event(event: &str) -> bool {
-    event.split_once('/').is_some_and(|(module, id)| crate::space::types::valid_id(module) && crate::space::types::valid_id(id))
+    event.split_once('/').is_some_and(|(module, id)| crate::kernel::space::valid_id(module) && crate::kernel::space::valid_id(id))
 }
 
 fn row(row: &rusqlite::Row) -> rusqlite::Result<Value> {
@@ -91,7 +91,7 @@ pub fn create(state: &AppState, conversation: &str, args: &Value) -> AppResult<V
     let space = state.space()?;
     let db = open(&space)?;
     let id = uuid::Uuid::new_v4().to_string();
-    let now = crate::clock::now_millis();
+    let now = crate::kernel::clock::now_millis();
     db.execute(
         "INSERT INTO _alfred_agent_watches (id, conversation, event, filter, label, deadline, status, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'waiting', ?7)",
@@ -239,7 +239,7 @@ fn track(space: &Space, id: &str, conversation: &str, task: &AgentTask) -> AppRe
     });
     let command: Option<String> = task.detail.as_deref().map(|command| command.chars().take(MAX_COMMAND).collect());
     let payload = json!({ "instance": instance(), "commands": [{ "title": task.title, "command": command }] });
-    let now = crate::clock::now_millis();
+    let now = crate::kernel::clock::now_millis();
     open(space)?.execute(
         "INSERT INTO _alfred_agent_watches (id, conversation, event, filter, label, deadline, status, payload, created_at)
          VALUES (?1, ?2, ?3, 'null', ?4, ?5, 'running', ?6, ?7)",
@@ -268,7 +268,7 @@ fn lose(space: &Space, ids: &[String], cause: &str) -> AppResult<()> {
             "UPDATE _alfred_agent_watches SET status = 'fired', reason = 'lost', fired_at = ?3,
                payload = json_set(payload, '$.commands[0].cause', ?2)
              WHERE id = ?1 AND status = 'running'",
-            params![id, cause, crate::clock::now_millis()],
+            params![id, cause, crate::kernel::clock::now_millis()],
         )?;
         held(|held| {
             held.remove(id);
@@ -346,7 +346,7 @@ pub fn delivered(state: &AppState, id: &str) -> AppResult<()> {
 fn fire(db: &Connection, id: &str, reason: &str, payload: Option<&Value>) -> AppResult<bool> {
     Ok(db.execute(
         "UPDATE _alfred_agent_watches SET status = 'fired', reason = ?2, payload = ?3, fired_at = ?4 WHERE id = ?1 AND status = 'waiting'",
-        params![id, reason, payload.map(Value::to_string), crate::clock::now_millis()],
+        params![id, reason, payload.map(Value::to_string), crate::kernel::clock::now_millis()],
     )? > 0)
 }
 
@@ -375,7 +375,7 @@ fn fire_matching(db: &Connection, event: &str, payload: &Value) -> AppResult<usi
     let mut statement =
         db.prepare("SELECT id, filter FROM _alfred_agent_watches WHERE status = 'waiting' AND event = ?1 AND deadline > ?2")?;
     let candidates: Vec<(String, String)> = statement
-        .query_map(params![event, crate::clock::now_millis()], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .query_map(params![event, crate::kernel::clock::now_millis()], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<_, _>>()?;
     let mut fired = 0;
     for (id, filter) in candidates {
@@ -400,7 +400,7 @@ pub fn expire(state: &AppState) -> AppResult<usize> {
     let Some(space) = state.try_space() else { return Ok(0) };
     let db = open(&space)?;
     let mut statement = db.prepare("SELECT id FROM _alfred_agent_watches WHERE status = 'waiting' AND deadline <= ?1")?;
-    let expired: Vec<String> = statement.query_map([crate::clock::now_millis()], |row| row.get(0))?.collect::<Result<_, _>>()?;
+    let expired: Vec<String> = statement.query_map([crate::kernel::clock::now_millis()], |row| row.get(0))?.collect::<Result<_, _>>()?;
     let mut fired = 0;
     for id in expired {
         if fire(&db, &id, "timeout", None)? {
@@ -416,7 +416,7 @@ pub fn expire(state: &AppState) -> AppResult<usize> {
 /// Surveille les échéances tant qu’Alfred tourne.
 pub fn start(state: Arc<AppState>) {
     let _ = running().set(state.clone());
-    tauri::async_runtime::spawn(crate::blocking::off_workers(async move {
+    tauri::async_runtime::spawn(crate::kernel::blocking::off_workers(async move {
         loop {
             if let Err(error) = expire(&state) {
                 log::warn!("échéances des suivis d’agent : {error}");
@@ -446,7 +446,7 @@ pub fn ensure_owned(state: &AppState, args: &Value, conversation: &str) -> AppRe
         .app_db
         .lock()
         .ok()
-        .and_then(|db| crate::app_db::agent_scope(&db, conversation).ok().flatten());
+        .and_then(|db| crate::kernel::app_db::agent_scope(&db, conversation).ok().flatten());
     match scope {
         // Conversation d’une page : l’utilisateur seul y parle ; le code du module n’y écrit ni ne la relance.
         Some(scope) if scope.only => Err(AppError::new("Cette conversation appartient à l’utilisateur : le code d’une page n’y écrit pas.")),

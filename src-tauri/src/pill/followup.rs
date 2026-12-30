@@ -6,12 +6,12 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use super::{pill, pill_context, publish, questions, send_routed, send_to_alfred, tell, FreeRequest, Report};
-use crate::error::AppResult;
+use crate::kernel::error::AppResult;
 use crate::ai::api::Routed;
 #[cfg(test)]
 use crate::meetings::api;
 use crate::meetings::api::{Followups, Ready, Recording};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// Une information : une phrase, et un clic ouvre la réunion.
 fn inform(state: &AppState, id: &str, phrase: &str) {
@@ -29,7 +29,7 @@ pub(crate) fn kept(state: &AppState, id: &str, phrase: &str) {
 /// La suite est prête : la carte s’il y a un choix à faire, une phrase en cas de panne, rien sinon.
 pub(crate) fn ready(state: &Arc<AppState>, id: &str, ready: Ready) {
     if ready.failed {
-        inform(state, id, &crate::i18n::tr("La suite n’a pas pu être préparée."));
+        inform(state, id, &crate::kernel::i18n::tr("La suite n’a pas pu être préparée."));
     } else if ready.proposals > 0 {
         offer(state, id);
     } else {
@@ -41,12 +41,12 @@ fn card_of(state: &AppState, id: &str) -> Option<Report> {
     let view = state.port::<dyn Followups>().card(state, id)?;
     let target = format!("{}{id}", tell::MEETING_TARGET);
     let title = Some(view.title.clone());
-    Some(Report { title, suite: Some(Box::new(view)), ..Report::of(&target, &crate::i18n::tr("Je m’en occupe ?")) })
+    Some(Report { title, suite: Some(Box::new(view)), ..Report::of(&target, &crate::kernel::i18n::tr("Je m’en occupe ?")) })
 }
 
 /// La carte attend son tour : ni appel, ni écoute, ni dictée.
 fn offer(state: &AppState, id: &str) {
-    let card = crate::blocking::run(|| card_of(state, id));
+    let card = crate::kernel::blocking::run(|| card_of(state, id));
     pill().drop_suite(id);
     if let Some(card) = card {
         pill().told(card);

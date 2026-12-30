@@ -118,7 +118,7 @@ impl<V> Cloned<V> {
                 }
                 Err(error) => {
                     if let Ok(mut warning) = sentence.warning.lock() {
-                        *warning = Some(crate::i18n::fr(format!("voix non imitée ({error}), la voix de départ parle")));
+                        *warning = Some(crate::kernel::i18n::fr(format!("voix non imitée ({error}), la voix de départ parle")));
                     }
                     return start;
                 }
@@ -203,7 +203,7 @@ fn load(talker: &Path, codec: &Path, reference: &Path, text: &str, language: Str
     }
     impl Synthesis for Qwen {
         fn speak(&self, sentence: &Sentence) -> Result<(), String> {
-            let mut cloned = self.cloned.lock().map_err(|_| crate::i18n::fr("synthèse interrompue").to_string())?;
+            let mut cloned = self.cloned.lock().map_err(|_| crate::kernel::i18n::fr("synthèse interrompue").to_string())?;
             let voice = cloned.voice_of(&self.voice, sentence, |wanted| {
                 let samples = super::resample::read_wav(&wanted.reference, qwentts_sys::RATE)?;
                 self.engine.clone_voice(&samples, &wanted.text)
@@ -233,7 +233,7 @@ fn load(talker: &Path, codec: &Path, reference: &Path, text: &str, language: Str
 
 #[cfg(not(any(target_os = "macos", all(windows, target_arch = "x86_64"))))]
 fn load(_: &Path, _: &Path, _: &Path, _: &str, _: String, _: bool) -> Result<Box<dyn Synthesis + Send>, String> {
-    Err(crate::i18n::fr("la voix d'Alfred n'existe pas pour cet ordinateur").into())
+    Err(crate::kernel::i18n::fr("la voix d'Alfred n'existe pas pour cet ordinateur").into())
 }
 
 /// `whole` : la phrase est dite une fois calculée en entier (processeur trop lent pour la diffuser sans trous).
@@ -331,7 +331,7 @@ fn say(sentence: &Sentence, player: &mut dyn Player, whole: bool, cut: &dyn Fn()
     if sentence.text.is_empty() {
         return Ok(!cut());
     }
-    let receiver = sentence.receiver.lock().map_err(|_| crate::i18n::fr("synthèse interrompue").to_string())?;
+    let receiver = sentence.receiver.lock().map_err(|_| crate::kernel::i18n::fr("synthèse interrompue").to_string())?;
     let mut held = Vec::new();
     let mut waited = Duration::ZERO;
     const TICK: Duration = Duration::from_millis(50);
@@ -357,10 +357,10 @@ fn say(sentence: &Sentence, player: &mut dyn Player, whole: bool, cut: &dyn Fn()
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 waited += TICK;
                 if waited >= STALL {
-                    return Err(crate::i18n::fr("la synthèse ne répond plus").into());
+                    return Err(crate::kernel::i18n::fr("la synthèse ne répond plus").into());
                 }
             }
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(crate::i18n::fr("synthèse interrompue").into()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(crate::kernel::i18n::fr("synthèse interrompue").into()),
         }
     }
     if !held.is_empty() {
@@ -411,7 +411,7 @@ impl Speakers {
             self.output = None;
             self.output = Some(Output::open(None, VOICE_RATE)?);
         }
-        self.output.as_mut().ok_or_else(|| crate::i18n::fr("aucun haut-parleur").into())
+        self.output.as_mut().ok_or_else(|| crate::kernel::i18n::fr("aucun haut-parleur").into())
     }
 
     /// La sortie ajoutée, ouverte au besoin ; une panne est gardée pour la phrase, sans arrêter la sortie par défaut.
@@ -422,7 +422,7 @@ impl Speakers {
         let (name, output) = self.also.as_mut()?;
         if output.as_ref().is_some_and(|output| output.queue.lost.load(Ordering::SeqCst)) {
             *output = None;
-            self.also_error = Some(crate::i18n::fr(format!("la sortie « {name} » s'est arrêtée")));
+            self.also_error = Some(crate::kernel::i18n::fr(format!("la sortie « {name} » s'est arrêtée")));
             return None;
         }
         if output.is_none() {
@@ -529,7 +529,7 @@ impl Output {
                 let _ = ready.send(Err(error));
             }
         });
-        let rate = opened.recv_timeout(Duration::from_secs(10)).map_err(|_| crate::i18n::fr("le haut-parleur ne répond pas").to_string())??;
+        let rate = opened.recv_timeout(Duration::from_secs(10)).map_err(|_| crate::kernel::i18n::fr("le haut-parleur ne répond pas").to_string())??;
         Ok(Self { queue, upsampler: Upsampler::new(from, rate), _stop: stop })
     }
 }
@@ -561,9 +561,9 @@ fn open_stream(queue: Arc<Queue>, name: Option<&str>) -> Result<(cpal::Stream, u
     use cpal::SampleFormat;
     let failed = |error: cpal::Error| format!("haut-parleur indisponible : {error}");
     let device = match name {
-        None => cpal::default_host().default_output_device().ok_or(crate::i18n::fr("aucun haut-parleur"))?,
+        None => cpal::default_host().default_output_device().ok_or(crate::kernel::i18n::fr("aucun haut-parleur"))?,
         Some(name) => super::meeting_mic::output_device(name)
-            .ok_or_else(|| crate::i18n::fr(format!("la sortie « {name} » est introuvable")))?,
+            .ok_or_else(|| crate::kernel::i18n::fr(format!("la sortie « {name} » est introuvable")))?,
     };
     let supported = device.default_output_config().map_err(failed)?;
     let format = supported.sample_format();
@@ -573,7 +573,7 @@ fn open_stream(queue: Arc<Queue>, name: Option<&str>) -> Result<(cpal::Stream, u
         SampleFormat::I16 => build::<i16>(&device, &config, queue),
         SampleFormat::I32 => build::<i32>(&device, &config, queue),
         SampleFormat::U16 => build::<u16>(&device, &config, queue),
-        other => return Err(crate::i18n::fr(format!("format de haut-parleur non géré : {other}"))),
+        other => return Err(crate::kernel::i18n::fr(format!("format de haut-parleur non géré : {other}"))),
     }
     .map_err(failed)?;
     stream.play().map_err(failed)?;

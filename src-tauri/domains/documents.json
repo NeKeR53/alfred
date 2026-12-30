@@ -1,14 +1,5 @@
 {
   "name": "documents",
   "layer": "domain",
-  "role": "Lire et produire un document ou une image.",
-  "modules": [
-    "document_pages",
-    "documents",
-    "documents::api",
-    "ocr",
-    "office",
-    "vision"
-  ],
-  "remaining": []
+  "role": "Lire et produire un document ou une image."
 }

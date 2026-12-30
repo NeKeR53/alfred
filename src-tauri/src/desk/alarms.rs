@@ -9,9 +9,9 @@ use rusqlite::params;
 pub use super::api::Kind;
 use super::{clock, slots, Desk, Done, Machine};
 use crate::pill::api::{Activity, Attention};
-use crate::error::{AppError, AppResult};
-use crate::i18n::tr;
-use crate::state::AppState;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::i18n::tr;
+use crate::kernel::state::AppState;
 
 /// En retard de plus que cela, il dit à quelle heure il devait sonner.
 const LATE_MS: i64 = 60_000;
@@ -72,11 +72,11 @@ pub(super) fn set(state: &Arc<AppState>, kind: Kind, when: slots::When, subject:
     let said = match (kind, when) {
         (Kind::Timer, slots::When::In(seconds)) => {
             let left = clock::lasting(seconds);
-            crate::i18n::fr(format!("Minuteur de {left}"))
+            crate::kernel::i18n::fr(format!("Minuteur de {left}"))
         }
         _ => {
             let hour = hour_of(at, now);
-            crate::i18n::fr(format!("Rappel à {hour}"))
+            crate::kernel::i18n::fr(format!("Rappel à {hour}"))
         }
     };
     Ok(Done::shown(tr(&said)).undone_by(Desk::Cancel(Some(id))))
@@ -100,7 +100,7 @@ pub(super) fn told(state: &AppState) -> AppResult<Done> {
     }
     let now = Local::now();
     let listed = alarms.iter().map(|alarm| label(alarm, now)).collect::<Vec<_>>().join(", ");
-    Ok(Done::answered(tr(&crate::i18n::fr(format!("En attente : {listed}")))))
+    Ok(Done::answered(tr(&crate::kernel::i18n::fr(format!("En attente : {listed}")))))
 }
 
 /// Retire ce que désigne `which`. Un seul retiré se remet par `undo`.
@@ -166,15 +166,15 @@ pub(super) fn ring_due(state: &Arc<AppState>, machine: &dyn Machine, now: i64) -
             continue;
         }
         let title = match (alarm.kind, &alarm.subject) {
-            (Kind::Timer, Some(subject)) => crate::i18n::fr(format!("Minuteur terminé : {subject}")),
-            (Kind::Timer, None) => crate::i18n::fr(format!("Minuteur terminé")),
-            (Kind::Reminder, Some(subject)) => crate::i18n::fr(format!("Rappel : {subject}")),
-            (Kind::Reminder, None) => crate::i18n::fr(format!("C’est l’heure de votre rappel")),
+            (Kind::Timer, Some(subject)) => crate::kernel::i18n::fr(format!("Minuteur terminé : {subject}")),
+            (Kind::Timer, None) => crate::kernel::i18n::fr(format!("Minuteur terminé")),
+            (Kind::Reminder, Some(subject)) => crate::kernel::i18n::fr(format!("Rappel : {subject}")),
+            (Kind::Reminder, None) => crate::kernel::i18n::fr(format!("C’est l’heure de votre rappel")),
         };
         let mut title = tr(&title);
         if now - alarm.at > LATE_MS {
             let hour = hour_of(alarm.at, date_of(now));
-            title = tr(&crate::i18n::fr(format!("{title} (prévu à {hour})")));
+            title = tr(&crate::kernel::i18n::fr(format!("{title} (prévu à {hour})")));
         }
         state.port::<dyn Attention>().alert(state, &title, false);
         rung.push(title);

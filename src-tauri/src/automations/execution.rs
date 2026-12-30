@@ -25,15 +25,15 @@ pub enum Origin {
 impl Origin {
     pub(super) fn label(&self) -> String {
         match self {
-            Self::Cron => crate::i18n::fr("planning").into(),
-            Self::Http => crate::i18n::fr("appel HTTP").into(),
-            Self::Script(by) => crate::i18n::fr(format!("script {by}")),
-            Self::State(name) => crate::i18n::fr(format!("état {name}")),
-            Self::Continuous => crate::i18n::fr("en continu").into(),
-            Self::Once => crate::i18n::fr("heure dite").into(),
-            Self::Calendar => crate::i18n::fr("agenda").into(),
+            Self::Cron => crate::kernel::i18n::fr("planning").into(),
+            Self::Http => crate::kernel::i18n::fr("appel HTTP").into(),
+            Self::Script(by) => crate::kernel::i18n::fr(format!("script {by}")),
+            Self::State(name) => crate::kernel::i18n::fr(format!("état {name}")),
+            Self::Continuous => crate::kernel::i18n::fr("en continu").into(),
+            Self::Once => crate::kernel::i18n::fr("heure dite").into(),
+            Self::Calendar => crate::kernel::i18n::fr("agenda").into(),
             Self::CatchUp { missed, today } => catch_up::label(*missed, *today),
-            Self::Manual => crate::i18n::fr("exécution manuelle").into(),
+            Self::Manual => crate::kernel::i18n::fr("exécution manuelle").into(),
         }
     }
 }
@@ -58,9 +58,9 @@ pub(super) struct Passage {
 
 impl Default for Passage {
     fn default() -> Self {
-        let now = crate::awake::now();
+        let now = crate::kernel::awake::now();
         Self {
-            since: crate::app_db::now(),
+            since: crate::kernel::app_db::now(),
             beat: Mutex::new((now, now + net::MARGIN)),
             dead: Default::default(),
             halt: Default::default(),
@@ -74,7 +74,7 @@ impl Default for Passage {
 impl Passage {
     /// Il entreprend quelque chose qui dure `limit` au plus : son échéance recule d’autant.
     pub(super) fn expect(&self, limit: Duration) {
-        let now = crate::awake::now();
+        let now = crate::kernel::awake::now();
         if let Ok(mut beat) = self.beat.lock() {
             *beat = (now, now + limit + net::MARGIN);
         }
@@ -225,7 +225,7 @@ pub(super) fn kept_output(output: &Value) -> Value {
 
 /// Refus d’un passage : noté au Journal, pour que l’utilisateur comprenne pourquoi rien ne s’est passé.
 pub(super) fn refuse(state: &AppState, id: &str, origin: &Origin, reason: &str) -> AppError {
-    log_line(state, "automation", id, false, None, &crate::i18n::fr(format!("{} refusé : {reason}", origin.label())), None);
+    log_line(state, "automation", id, false, None, &crate::kernel::i18n::fr(format!("{} refusé : {reason}", origin.label())), None);
     AppError::new(format!("Automatisation non lancée : {reason}."))
 }
 
@@ -287,12 +287,12 @@ pub(super) async fn run_steps(
     trace.context = Context { event, ..Context::default() };
     for (index, step) in steps.iter().enumerate() {
         let n = index + 1;
-        let head = crate::i18n::fr(format!("étape {n}/{total} {}", step.label()));
+        let head = crate::kernel::i18n::fr(format!("étape {n}/{total} {}", step.label()));
         let mut record = json!({ "step": n, "label": step.label() });
         if let Some(when) = &step.when {
             let condition = parse_condition(when, index)?;
             if !holds(&condition, &trace.context) {
-                journal(true, Some(0), &crate::i18n::fr(format!("{head} : passée (« {when} » est faux)")), None);
+                journal(true, Some(0), &crate::kernel::i18n::fr(format!("{head} : passée (« {when} » est faux)")), None);
                 record["status"] = json!("skipped");
                 record["why"] = json!(format!("« {when} » est faux"));
                 trace.steps.push(record);
@@ -315,7 +315,7 @@ pub(super) async fn run_steps(
             match ask_user(state, automation, ask, &trace.context).await {
                 Ok(Some(answer)) => Ok(answer),
                 Ok(None) => {
-                    let summary = crate::i18n::fr(format!("{head} : sans réponse après {} min, passage arrêté", ask.max_minutes));
+                    let summary = crate::kernel::i18n::fr(format!("{head} : sans réponse après {} min, passage arrêté", ask.max_minutes));
                     // Une seule étape : la ligne du passage le dit aussi.
                     log_line(state, "automation", id, true, Some(started.elapsed().as_millis() as u64), &summary, None);
                     record["status"] = json!("unanswered");
@@ -332,7 +332,7 @@ pub(super) async fn run_steps(
             let (result, modules) = call_step(state, space, automation, &step.function, input).await;
             if trace.secret.is_none() {
                 let secrecy = state.port::<dyn crate::ai::api::Secrecy>();
-                trace.secret = crate::blocking::run(|| modules.into_iter().find(|module| secrecy.module_secret(state, module)));
+                trace.secret = crate::kernel::blocking::run(|| modules.into_iter().find(|module| secrecy.module_secret(state, module)));
             }
             result.and_then(|output| match unreadable(automation, index, &output) {
                 Some(problem) => Err(AppError::new(problem)),
@@ -343,7 +343,7 @@ pub(super) async fn run_steps(
         match result {
             Ok(output) => {
                 let detail = json!({ "step": n, "output": kept_output(&output) });
-                journal(true, duration, &crate::i18n::fr(format!("{head} : réussie")), Some(&detail));
+                journal(true, duration, &crate::kernel::i18n::fr(format!("{head} : réussie")), Some(&detail));
                 // Une écoute qui n’a rien reçu : les étapes d’après n’ont rien à traiter (A-35).
                 let idle = automation.trigger == Trigger::Continuous && listening::is_idle(&output);
                 trace.idle = idle && !launch::wants(&output) && !trace.steps.iter().any(|step| step["status"] == "ok");
@@ -361,7 +361,7 @@ pub(super) async fn run_steps(
             }
             Err(error) => {
                 let detail = json!({ "step": n, "error": error.message });
-                journal(false, duration, &crate::i18n::fr(format!("{head} : échec")), Some(&detail));
+                journal(false, duration, &crate::kernel::i18n::fr(format!("{head} : échec")), Some(&detail));
                 record["status"] = json!("error");
                 record["error"] = json!(error.message);
                 trace.steps.push(record);
@@ -377,7 +377,7 @@ pub(super) async fn run_steps(
         if let Some(stop) = &step.stop_if {
             let condition = parse_condition(stop, index + 1)?;
             if holds(&condition, &trace.context) {
-                journal(true, Some(0), &crate::i18n::fr(format!("arrêt après l’étape {n} (« {stop} » est vrai)")), None);
+                journal(true, Some(0), &crate::kernel::i18n::fr(format!("arrêt après l’étape {n} (« {stop} » est vrai)")), None);
                 if let Some(last) = trace.steps.last_mut() {
                     last["stopped"] = json!(format!("« {stop} » est vrai"));
                 }
@@ -430,9 +430,9 @@ pub(super) fn unreadable(automation: &Automation, index: usize, output: &Value) 
     read.extend(condition(&automation.supervision.exception_if).filter(|text| last || text.starts_with(&own)));
     let field = read.into_iter().find(|text| text.starts_with("$prev.") || text.starts_with(&own))?;
     Some(if output.is_null() {
-        crate::i18n::fr(format!("Le script n’a rien rendu : « {field} » est illisible. Finissez-le par « return {{ … }} » avec ce champ."))
+        crate::kernel::i18n::fr(format!("Le script n’a rien rendu : « {field} » est illisible. Finissez-le par « return {{ … }} » avec ce champ."))
     } else {
-        crate::i18n::fr(format!("Le script a rendu un texte ou une valeur seule, pas un objet JSON : « {field} » est illisible. Finissez-le par « return {{ … }} » avec ce champ."))
+        crate::kernel::i18n::fr(format!("Le script a rendu un texte ou une valeur seule, pas un objet JSON : « {field} » est illisible. Finissez-le par « return {{ … }} » avec ce champ."))
     })
 }
 
@@ -600,11 +600,11 @@ pub(super) async fn run_agent(
     event: Value,
 ) -> (AppResult<Value>, Option<String>) {
     let AgentRun { instruction, max_minutes, .. } = run;
-    let suffix: String = crate::hex::encode(&rand::random::<[u8; 8]>());
+    let suffix: String = crate::kernel::hex::encode(&rand::random::<[u8; 8]>());
     let conversation = format!("auto-{suffix}");
     // Dossier de travail et base d’Alfred : hors du fil asynchrone.
-    let prepared = crate::blocking::run(|| -> AppResult<std::path::PathBuf> {
-        let cwd = space.root.join(crate::space::types::LOCAL_DIR).join("automations").join(&automation.id);
+    let prepared = crate::kernel::blocking::run(|| -> AppResult<std::path::PathBuf> {
+        let cwd = space.root.join(crate::kernel::space::LOCAL_DIR).join("automations").join(&automation.id);
         std::fs::create_dir_all(&cwd)?;
         let mut scope = space_scope(space, &automation.id);
         if run.purpose == Purpose::Review {
@@ -612,7 +612,7 @@ pub(super) async fn run_agent(
             scope.module = format!("{}{REVIEW_SUFFIX}", scope.module);
         }
         let db = lock_db(state)?;
-        crate::app_db::set_agent_scope(&db, &conversation, &scope)?;
+        crate::kernel::app_db::set_agent_scope(&db, &conversation, &scope)?;
         // Une exception ou une revue ne remplace pas la conversation du dernier passage.
         if run.purpose == Purpose::Passage {
             db.execute(
@@ -673,10 +673,10 @@ pub(super) async fn run_page_agent(
     event: Value,
 ) -> (AppResult<Value>, Option<String>) {
     let AgentRun { instruction, max_minutes, .. } = run;
-    let suffix: String = crate::hex::encode(&rand::random::<[u8; 8]>());
+    let suffix: String = crate::kernel::hex::encode(&rand::random::<[u8; 8]>());
     let conversation = format!("auto-{suffix}");
     // Base d’Alfred et manifeste du module : hors du fil asynchrone.
-    let prepared = crate::blocking::run(|| -> AppResult<crate::agents::api::AutomationPage> {
+    let prepared = crate::kernel::blocking::run(|| -> AppResult<crate::agents::api::AutomationPage> {
         let agent = state.port::<dyn crate::agents::api::Runs>().prepare_page_run(state, space, &page.reference, &conversation)?;
         lock_db(state)?.execute(
             "UPDATE automations SET last_conversation = ?3 WHERE space = ?1 AND id = ?2",
@@ -743,7 +743,7 @@ pub(super) fn conversation_problem(state: &AppState, space: &Space, id: &str, ru
         .flatten()
     });
     let Some(data) = row.and_then(|text| serde_json::from_str::<Value>(&text).ok()) else {
-        return (id.to_string(), Some(crate::i18n::fr(format!("la conversation « {id} » a été supprimée"))));
+        return (id.to_string(), Some(crate::kernel::i18n::fr(format!("la conversation « {id} » a été supprimée"))));
     };
     // Un fil se nomme par son agent, jamais par son titre (AP-121).
     let title = if data["thread"] == json!(true) {
@@ -754,21 +754,21 @@ pub(super) fn conversation_problem(state: &AppState, space: &Space, id: &str, ru
     };
     let owner = data["origin"]["reference"].as_str().map(|reference| reference.split('@').next().unwrap_or_default());
     let problem = if let Some(page) = page.filter(|page| data["origin"]["agent"] != json!(true) || owner != Some(page.reference.as_str())) {
-        Some(crate::i18n::fr(format!("la conversation « {title} » n’est pas une conversation de la page {}", page.reference)))
+        Some(crate::kernel::i18n::fr(format!("la conversation « {title} » n’est pas une conversation de la page {}", page.reference)))
     } else if page.is_none() && data["agent"].as_str().filter(|agent| *agent != crate::agents::api::ALFRED) != run.agent {
         // La conversation existante est celle de l’agent visé (absent : Alfred).
         let agent = run.agent.unwrap_or(crate::agents::api::ALFRED);
-        Some(crate::i18n::fr(format!("la conversation « {title} » n’est pas une conversation de l’agent {agent}")))
+        Some(crate::kernel::i18n::fr(format!("la conversation « {title} » n’est pas une conversation de l’agent {agent}")))
     } else if data["archived"] == json!(true) {
-        Some(crate::i18n::fr(format!("la conversation « {title} » est archivée")))
+        Some(crate::kernel::i18n::fr(format!("la conversation « {title} » est archivée")))
     } else if page.is_none() && state.port::<dyn crate::agents::api::Roster>().applied_autonomy(state, &data).as_deref() == Some("strict") {
         // AP-68 : un passage prend le mode de la conversation. Seul « Accord à chaque action » ne peut pas avancer sans
         // personne.
-        Some(crate::i18n::fr(format!(
+        Some(crate::kernel::i18n::fr(format!(
             "la conversation « {title} » est en mode « Toujours demander », et personne ne peut répondre pendant un passage : changez son mode, ou visez une conversation neuve"
         )))
     } else if page.is_some() && data["autonomy"].as_str() != Some("workspace") {
-        Some(crate::i18n::fr(format!(
+        Some(crate::kernel::i18n::fr(format!(
             "la conversation « {title} » n’est pas en mode « Seulement dans son dossier » : passez-la dans ce mode, ou visez une conversation neuve"
         )))
     } else {
@@ -783,7 +783,7 @@ pub(super) fn agent_outcome(state: &AppState, answer: AppResult<Value>, conversa
     let declared = state.port::<dyn crate::pill::api::Activity>().take_failure(conversation);
     // AP-68 : ce que le cœur a refusé pendant le passage se lit dans son compte rendu, même si l’agent ne le dit pas.
     let refused = state.port::<dyn crate::agents::api::Delegations>().take_refusals(conversation)
-        .map(|lines| format!("\n\n{}\n{lines}", crate::i18n::tr("Refusé pendant le passage, faute de personne pour répondre :")));
+        .map(|lines| format!("\n\n{}\n{lines}", crate::kernel::i18n::tr("Refusé pendant le passage, faute de personne pour répondre :")));
     let refused = refused.unwrap_or_default();
     let answer = answer?;
     if let Some(cause) = declared {
@@ -832,7 +832,7 @@ pub(super) async fn run_agent_in(
         return (Err(AppError::new(format!("Passage impossible : {problem}."))), Some(target.to_string()));
     }
     // La dernière conversation sert seulement de lien dans la liste : son échec est noté, sans arrêter le passage.
-    let noted = crate::blocking::run(|| -> AppResult<usize> {
+    let noted = crate::kernel::blocking::run(|| -> AppResult<usize> {
         Ok(lock_db(state)?.execute(
             "UPDATE automations SET last_conversation = ?3 WHERE space = ?1 AND id = ?2",
             params![space.key(), automation.id, target],
@@ -883,8 +883,8 @@ Si tu es bloqué, arrête-toi et dis pourquoi en une phrase. Termine par un comp
 }
 
 /// Périmètres que les passages ont remplacés, par conversation, pour les rendre à la fin du tour.
-pub(super) fn borrowed_scopes() -> &'static Mutex<HashMap<String, Option<crate::app_db::AgentScope>>> {
-    static BORROWED: OnceLock<Mutex<HashMap<String, Option<crate::app_db::AgentScope>>>> = OnceLock::new();
+pub(super) fn borrowed_scopes() -> &'static Mutex<HashMap<String, Option<crate::kernel::app_db::AgentScope>>> {
+    static BORROWED: OnceLock<Mutex<HashMap<String, Option<crate::kernel::app_db::AgentScope>>>> = OnceLock::new();
     BORROWED.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -905,12 +905,12 @@ pub(super) fn agent_scope(state: &AppState, space: &Space, args: &Value) -> AppR
             return Err(AppError::new("Cette automatisation ne vise pas cette conversation."));
         }
         if !borrowed.contains_key(&conversation) {
-            borrowed.insert(conversation.clone(), crate::app_db::agent_scope(&db, &conversation)?);
+            borrowed.insert(conversation.clone(), crate::kernel::app_db::agent_scope(&db, &conversation)?);
         }
-        crate::app_db::set_agent_scope(&db, &conversation, &space_scope(space, &automation.id))?;
+        crate::kernel::app_db::set_agent_scope(&db, &conversation, &space_scope(space, &automation.id))?;
     } else if let Some(previous) = borrowed.remove(&conversation) {
         match previous {
-            Some(scope) => crate::app_db::set_agent_scope(&db, &conversation, &scope)?,
+            Some(scope) => crate::kernel::app_db::set_agent_scope(&db, &conversation, &scope)?,
             None => {
                 db.execute("DELETE FROM agent_scopes WHERE conversation = ?1", params![conversation])?;
             }
@@ -929,8 +929,8 @@ pub fn reviewed(module: &str) -> Option<&str> {
 }
 
 /// Périmètre d’un passage agentique : toutes les fonctions de l’espace, aucun outil qui change sa structure.
-pub(super) fn space_scope(space: &Space, id: &str) -> crate::app_db::AgentScope {
-    let mut scope = crate::app_db::AgentScope { module: format!("automatisation:{id}"), ..Default::default() };
+pub(super) fn space_scope(space: &Space, id: &str) -> crate::kernel::app_db::AgentScope {
+    let mut scope = crate::kernel::app_db::AgentScope { module: format!("automatisation:{id}"), ..Default::default() };
     for module in space.module_ids() {
         if let Ok(manifest) = space.module(&module) {
             scope.functions.extend(manifest.functions.iter().map(|f| format!("{module}/{}", f.id)));
@@ -954,13 +954,13 @@ pub async fn run(
         return Err(refuse(state, id, &origin, reason.trim_end_matches('.')));
     }
     if !automation.enabled && !matches!(origin, Origin::Manual) {
-        return Err(refuse(state, id, &origin, crate::i18n::fr("elle est en pause")));
+        return Err(refuse(state, id, &origin, crate::kernel::i18n::fr("elle est en pause")));
     }
     let Some(slot) = Slot::take(&state, space, id) else {
         if !matches!(origin, Origin::Manual) {
             net::refused(state, space, automation);
         }
-        return Err(refuse(state, id, &origin, crate::i18n::fr("le passage précédent n’est pas fini")));
+        return Err(refuse(state, id, &origin, crate::kernel::i18n::fr("le passage précédent n’est pas fini")));
     };
     run_held(state, space, automation, origin, event, slot, None).await
 }
@@ -1020,17 +1020,17 @@ pub(super) async fn hand_over(
     }
     // Un agent retiré avec un repreneur : son script le lance encore sous l’ancien nom (AP-165).
     if let Some(agent) = wanted.agent.take() {
-        wanted.agent = Some(crate::blocking::run(|| state.port::<dyn crate::agents::api::Roster>().successor(state, &agent)));
+        wanted.agent = Some(crate::kernel::blocking::run(|| state.port::<dyn crate::agents::api::Roster>().successor(state, &agent)));
     }
     if let Some(agent) = wanted.agent.as_deref() {
-        let problem = crate::blocking::run(|| state.port::<dyn crate::agents::api::Roster>().automation_problem(state, space, agent).ok().flatten());
+        let problem = crate::kernel::blocking::run(|| state.port::<dyn crate::agents::api::Roster>().automation_problem(state, space, agent).ok().flatten());
         if let Some(problem) = problem {
             return (Err(AppError::new(problem)), None);
         }
     }
     trace.launching = Some(match (&wanted.agent, &wanted.page) {
         (Some(agent), _) => supervision::owner_name(state, agent),
-        (None, Some(page)) => crate::i18n::fr(format!("agent de la page {}", page.reference)),
+        (None, Some(page)) => crate::kernel::i18n::fr(format!("agent de la page {}", page.reference)),
         (None, None) => "Alfred".to_string(),
     });
     let run = AgentRun {
@@ -1050,7 +1050,7 @@ pub(super) async fn perform(state: &Arc<AppState>, opened: &Space, automation: &
     let mut trace = Trace { secret, ..Trace::default() };
     // Un passage tient Alfred éveillé (AP-148). Une écoute « En continu » passe la journée à attendre : elle ne le tient
     // que le temps de ce qu’elle demande à la page (`ask_ui`), pas pendant qu’un programme attend seul.
-    let _busy = (automation.trigger != Trigger::Continuous).then(crate::busy::hold);
+    let _busy = (automation.trigger != Trigger::Continuous).then(crate::kernel::busy::hold);
     let work = async {
         let result = match &automation.action {
             Action::Steps { steps } => run_steps(state, opened, automation, steps, event, &mut trace).await,
@@ -1063,7 +1063,7 @@ pub(super) async fn perform(state: &Arc<AppState>, opened: &Space, automation: &
                     None => Ok(output),
                 });
                 let secrecy = state.port::<dyn crate::ai::api::Secrecy>();
-                trace.secret = trace.secret.take().or_else(|| crate::blocking::run(|| modules.into_iter().find(|module| secrecy.module_secret(state, module))));
+                trace.secret = trace.secret.take().or_else(|| crate::kernel::blocking::run(|| modules.into_iter().find(|module| secrecy.module_secret(state, module))));
                 trace.context = context;
                 if let Ok(output) = &result {
                     trace.idle = automation.trigger == Trigger::Continuous && listening::is_idle(output) && !launch::wants(output);
@@ -1095,9 +1095,9 @@ pub(super) async fn perform(state: &Arc<AppState>, opened: &Space, automation: &
     let work = net::within(passage.clone(), work);
     // Un passage d’écoute a déjà son signal d’arrêt ; les autres reçoivent le leur, pour le filet (AP-185).
     let work = async {
-        match crate::listening_pass::current() {
+        match crate::kernel::listening_pass::current() {
             Some(_) => work.await,
-            None => crate::script_stop::with_stop(passage.halt.clone(), work).await,
+            None => crate::kernel::script_stop::with_stop(passage.halt.clone(), work).await,
         }
     };
     // « Arrêter » coupe le passage là où il en est, si son agent n’a pas rendu la main (AP-66).
@@ -1146,7 +1146,7 @@ pub(super) fn write_end(state: &AppState, space: &str, opened: &Space, automatio
     let duration = *duration;
     // À la lecture, chaque côté de « → » se traduit (`i18n`).
     let summary = if trace.stopped {
-        crate::i18n::fr(format!("{} → {} : arrêté par l’utilisateur", origin.label(), automation.action.label()))
+        crate::kernel::i18n::fr(format!("{} → {} : arrêté par l’utilisateur", origin.label(), automation.action.label()))
     } else {
         format!("{} → {}", origin.label(), automation.action.label())
     };
@@ -1155,7 +1155,7 @@ pub(super) fn write_end(state: &AppState, space: &str, opened: &Space, automatio
     let summary = match &trace.said {
         Some(said) => {
             detail["agent"] = json!(said);
-            crate::i18n::fr(format!("{summary} — {said}"))
+            crate::kernel::i18n::fr(format!("{summary} — {said}"))
         }
         None => summary,
     };

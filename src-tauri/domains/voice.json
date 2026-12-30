@@ -1,10 +1,5 @@
 {
   "name": "voice",
   "layer": "domain",
-  "role": "Micro, dictée, lecture à voix haute.",
-  "modules": [
-    "voice",
-    "voice::api"
-  ],
-  "remaining": []
+  "role": "Micro, dictée, lecture à voix haute."
 }

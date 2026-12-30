@@ -5,7 +5,7 @@
 import { AlfredError } from "../lib/native";
 import type { ResolvedPage } from "../lib/types";
 
-/** Module réservé des cadres de maquette (`src-tauri/src/mockups.rs` porte le même nom). */
+/** Module réservé des cadres de maquette (`src-tauri/src/studio/mockups.rs` porte le même nom). */
 export const MOCKUP_MODULE = "~maquettes";
 
 export interface MockupRequest {

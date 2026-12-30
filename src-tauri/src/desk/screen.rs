@@ -2,8 +2,8 @@
 
 use super::sound::STEP;
 use super::{Desk, Done, Machine};
-use crate::error::{AppError, AppResult};
-use crate::i18n::tr;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::i18n::tr;
 
 pub(super) fn lock(machine: &dyn Machine) -> AppResult<Done> {
     machine.lock()?;
@@ -22,7 +22,7 @@ pub(super) fn set(machine: &dyn Machine, level: u8) -> AppResult<Done> {
 
 fn change(machine: &dyn Machine, before: u8, level: u8) -> AppResult<Done> {
     machine.set_brightness(level)?;
-    Ok(Done::shown(tr(&crate::i18n::fr(format!("Luminosité à {level} %")))).undone_by(Desk::Brightness(before)))
+    Ok(Done::shown(tr(&crate::kernel::i18n::fr(format!("Luminosité à {level} %")))).undone_by(Desk::Brightness(before)))
 }
 
 /// La capture va où le système range les siennes ; son chemin est rendu.
@@ -31,7 +31,7 @@ pub(super) fn capture(machine: &dyn Machine) -> AppResult<Done> {
     let folder = machine.capture_folder()?;
     let now = chrono::Local::now();
     let (day, hour) = (now.format("%Y-%m-%d").to_string(), now.format("%H.%M.%S").to_string());
-    let name = tr(&crate::i18n::fr(format!("Capture d’écran {day} à {hour}")));
+    let name = tr(&crate::kernel::i18n::fr(format!("Capture d’écran {day} à {hour}")));
     let mut path = folder.join(format!("{name}.png"));
     // Deux captures dans la même seconde.
     let mut rank = 2;
@@ -44,5 +44,5 @@ pub(super) fn capture(machine: &dyn Machine) -> AppResult<Done> {
         return Err(AppError::new("La capture d’écran n’a pas été écrite."));
     }
     let path = path.display().to_string();
-    Ok(Done::shown(tr(&crate::i18n::fr(format!("Capture rangée : {path}")))))
+    Ok(Done::shown(tr(&crate::kernel::i18n::fr(format!("Capture rangée : {path}")))))
 }

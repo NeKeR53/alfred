@@ -1,4 +1,4 @@
-/** Commandes `vault.*` du backend (voir `src-tauri/src/vault.rs`). Aucune ne renvoie de valeur secrète. */
+/** Commandes `vault.*` du backend (voir `src-tauri/src/accounts/vault.rs`). Aucune ne renvoie de valeur secrète. */
 import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 

@@ -1,5 +1,5 @@
 /**
- * Modèles secrets (`src-tauri/src/ai_secret.rs`) : les modèles estampillés secrets par l’utilisateur (harnais et
+ * Modèles secrets (`src-tauri/src/ai/ai_secret.rs`) : les modèles estampillés secrets par l’utilisateur (harnais et
  * modèle, API et modèle), et les modules dont les données ne passent que par eux. Le cœur fait respecter la règle ;
  * l’interface s’en sert pour ne proposer que des modèles secrets à un module secret, et pour le dire.
  */

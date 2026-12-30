@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 
 use super::opening::{self, Opening};
 use super::{activities, contents, now_ms, subject, triage, Phase, Pill, Report, NOT_ASKED};
-use crate::error::AppResult;
+use crate::kernel::error::AppResult;
 
 /// Les cartes gardées d’un lancement à l’autre.
 pub(super) const CARDS_SETTING: &str = "pill.cards";
@@ -366,9 +366,9 @@ impl Pill {
 /// ou illisible, la reprise d’avant : les contenus demandés et jamais ouverts.
 pub(super) fn restore(db: &rusqlite::Connection, pill: &mut Pill) -> AppResult<()> {
     // Une suite peut arriver après le redémarrage (AP-182).
-    let marks = crate::app_db::get_typed(db, super::settled::SETTING)?;
+    let marks = crate::kernel::app_db::get_typed(db, super::settled::SETTING)?;
     pill.restore_settled(marks.unwrap_or_default());
-    match crate::app_db::get_typed::<Vec<Saved>>(db, CARDS_SETTING)? {
+    match crate::kernel::app_db::get_typed::<Vec<Saved>>(db, CARDS_SETTING)? {
         Some(saved) => pill.restore_cards(db, saved),
         None => contents::restore(db, pill),
     }
@@ -377,12 +377,12 @@ pub(super) fn restore(db: &rusqlite::Connection, pill: &mut Pill) -> AppResult<(
 /// Une panne pour chaque tour direct que l’arrêt a coupé : il était « en cours » dans la base. Ni un passage
 /// d’automatisation, ni un délégué, que sa coordinatrice reprend. Une seule fois.
 pub(super) fn cut_turns(db: &rusqlite::Connection) -> AppResult<Vec<Report>> {
-    let space = crate::app_db::get_setting(db, "space.last")?.and_then(|value| value.as_str().map(str::to_string)).unwrap_or_default();
+    let space = crate::kernel::app_db::get_setting(db, "space.last")?.and_then(|value| value.as_str().map(str::to_string)).unwrap_or_default();
     let mut statement = db.prepare(
         "SELECT id, header, data FROM conversations WHERE space = ?1 AND header IS NOT NULL AND json_extract(header, '$.lastStatus') = 'running' ORDER BY updated_at",
     )?;
     let rows: Vec<(String, String, String)> = statement.query_map(params![space], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?.collect::<Result<_, _>>()?;
-    let mut told: Vec<String> = crate::app_db::get_typed(db, CUT_SETTING)?.unwrap_or_default();
+    let mut told: Vec<String> = crate::kernel::app_db::get_typed(db, CUT_SETTING)?.unwrap_or_default();
     let before = told.len();
     let mut cards = Vec::new();
     for (id, header, data) in rows {
@@ -402,15 +402,15 @@ pub(super) fn cut_turns(db: &rusqlite::Connection) -> AppResult<Vec<Report>> {
         cards.push(Report {
             failed: true,
             said: true,
-            title: Some(crate::i18n::tr("Travail arrêté par le redémarrage")),
+            title: Some(crate::kernel::i18n::tr("Travail arrêté par le redémarrage")),
             reminder,
             turn: Some(turn_id.to_string()),
-            ..Report::of(&id, &crate::i18n::tr("Alfred s’est arrêté pendant ce travail."))
+            ..Report::of(&id, &crate::kernel::i18n::tr("Alfred s’est arrêté pendant ce travail."))
         });
     }
     if told.len() != before {
         told.drain(..told.len().saturating_sub(CUT_KEPT));
-        crate::app_db::set_setting(db, CUT_SETTING, &json!(told))?;
+        crate::kernel::app_db::set_setting(db, CUT_SETTING, &json!(told))?;
     }
     Ok(cards)
 }

@@ -22,7 +22,7 @@ use transcribe_cpp::{
 
 use super::cluster::{self, Source};
 use super::{model_error, Ask, MIC, SYSTEM};
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 use crate::meetings::audio_file;
 use crate::meetings::providers::{Diarization, Turn};
 use crate::ai::api::ModelSpec;

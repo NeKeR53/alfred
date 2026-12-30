@@ -3,8 +3,8 @@
 //! d'arrière-plan de l'utilisateur. Repris de OneApp (ADR 0022). `pool.rs` le partage entre les conversations.
 use super::enclosure::Sandbox;
 use super::generated::Client;
-use crate::error::AppError;
-use crate::process_tree::OwnedProcess;
+use crate::kernel::error::AppError;
+use crate::platform::process_tree::OwnedProcess;
 use std::io::{BufRead, BufReader};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -64,7 +64,7 @@ fn direct(program: &Path, cwd: &str, env: Vec<(&'static str, String)>, password:
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let (mut child, process) = crate::process_tree::spawn(&mut command)
+    let (mut child, process) = crate::platform::process_tree::spawn(&mut command)
         .map_err(|error| AppError::new(format!("Impossible de lancer opencode : {error}")))?;
     let stdout = child.stdout.take().ok_or_else(unavailable)?;
     let stderr = child.stderr.take().ok_or_else(unavailable)?;
@@ -107,7 +107,7 @@ fn restricted(program: &Path, cwd: &str, env: Vec<(&'static str, String)>, passw
     let spawned = windows::spawn(launch);
     drop(token);
     let spawned = spawned.map_err(failed)?;
-    let process = crate::process_tree::adopt(spawned.pid);
+    let process = crate::platform::process_tree::adopt(spawned.pid);
     let handle = spawned.process;
     Ok(Launched {
         process,
@@ -180,12 +180,12 @@ fn keep_line(said: &Mutex<VecDeque<String>>, line: String) {
 /// `Some(None)` s’il a été tué.
 fn not_started(code: Option<Option<i64>>, said: &str) -> AppError {
     let reason = match code {
-        None => crate::i18n::fr("aucune réponse en 30 secondes").to_string(),
-        Some(None) => crate::i18n::fr("arrêté par le système").to_string(),
+        None => crate::kernel::i18n::fr("aucune réponse en 30 secondes").to_string(),
+        Some(None) => crate::kernel::i18n::fr("arrêté par le système").to_string(),
         // Codes NTSTATUS de Windows : lisibles en hexadécimal.
         Some(Some(code)) => {
             let code = if code > 0xFFFF { format!("0x{code:08X}") } else { code.to_string() };
-            crate::i18n::fr(format!("arrêté avec le code {code}"))
+            crate::kernel::i18n::fr(format!("arrêté avec le code {code}"))
         }
     };
     if said.is_empty() {

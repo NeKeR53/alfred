@@ -9,17 +9,17 @@ use super::claude::{absolute_rule, claude_arguments, claude_options};
 use super::codex::{fence_profile, toml_string};
 use super::opencode::enclosure::{folder_rules, Enclosure, Runtime};
 use super::session::{apply_agent_fence, Autonomy, StartOptions};
-use crate::agent_skill_fence::AgentFolder;
-use crate::clients::testing::test_state;
+use crate::agents::agent_skill_fence::AgentFolder;
+use crate::accounts::clients::testing::test_state;
 
 /// Une fiche avec deux dossiers (Factures en lecture seule, Rapports en lecture et écriture), rattachée à `c-veille`.
-fn agent_with_folders() -> (std::sync::Arc<crate::state::AppState>, tempfile::TempDir, PathBuf, PathBuf) {
+fn agent_with_folders() -> (std::sync::Arc<crate::kernel::state::AppState>, tempfile::TempDir, PathBuf, PathBuf) {
     let (state, dir) = test_state();
     let factures = dir.path().join("Factures");
     let rapports = dir.path().join("Rapports");
     std::fs::create_dir_all(&factures).unwrap();
     std::fs::create_dir_all(&rapports).unwrap();
-    let saved = crate::agent_roster::save_by_user(
+    let saved = crate::agents::agent_roster::save_by_user(
         &state,
         &json!({
             "name": "Veille", "mission": "Suit les relances clients.",
@@ -27,7 +27,7 @@ fn agent_with_folders() -> (std::sync::Arc<crate::state::AppState>, tempfile::Te
         }),
     )
     .unwrap();
-    crate::agent_roster::bind(&state, "c-veille", saved["id"].as_str().unwrap()).unwrap();
+    crate::agents::agent_roster::bind(&state, "c-veille", saved["id"].as_str().unwrap()).unwrap();
     // Comme le cœur les garde : chemin canonique, sans le préfixe `\\?\` de Windows (`folders::plain`).
     let canonical = |path: &PathBuf| crate::accounts::api::plain(&path.canonicalize().unwrap());
     (state, dir, canonical(&factures), canonical(&rapports))
@@ -108,7 +108,7 @@ fn the_folders_of_a_card_reach_each_harness_with_their_level() {
     }
 
     // Un dossier retiré de la fiche ne vaut plus dès la session suivante ; Alfred n’a jamais de dossiers accordés.
-    crate::agent_folders::replace(&state, "veille", &[(rapports.clone(), true)]).unwrap();
+    crate::agents::agent_folders::replace(&state, "veille", &[(rapports.clone(), true)]).unwrap();
     let mut next = StartOptions { cwd: text(&space.root), conversation: Some("c-veille".into()), ..StartOptions::default() };
     apply_agent_fence(&state, &mut next);
     assert_eq!(next.agent_folders, vec![AgentFolder { path: rapports, writable: true }]);
@@ -123,18 +123,18 @@ fn the_folders_of_a_card_reach_each_harness_with_their_level() {
 fn a_card_closes_no_module_and_no_tool() {
     let (state, _dir) = test_state();
     let space = state.space().unwrap();
-    crate::app_db::set_setting(&state.app_db.lock().unwrap(), crate::creator_access::PROFILE_SETTING, &json!("creator")).unwrap();
+    crate::kernel::app_db::set_setting(&state.app_db.lock().unwrap(), crate::studio::creator_access::PROFILE_SETTING, &json!("creator")).unwrap();
     std::fs::create_dir_all(space.root.join("modules")).unwrap();
     {
         let id = "prudent";
-        crate::agent_roster::save_by_user(&state, &json!({ "id": id, "name": id, "mission": "Répond." })).unwrap();
-        crate::agent_roster::bind(&state, id, id).unwrap();
+        crate::agents::agent_roster::save_by_user(&state, &json!({ "id": id, "name": id, "mission": "Répond." })).unwrap();
+        crate::agents::agent_roster::bind(&state, id, id).unwrap();
         let mut options = StartOptions { cwd: text(&space.root), conversation: Some(id.into()), autonomy: Autonomy::Workspace, ..StartOptions::default() };
         apply_agent_fence(&state, &mut options);
         let args = claude_arguments(&claude_options(crate::agents::test_skills::<dyn crate::skills::api::SkillCommands>().as_ref(), &options, Vec::new()), Some(4242), None).unwrap().join(" ");
         assert!(!args.contains("Edit(") || !args.contains("modules"), "{id} : {args}");
         assert!(!fence_profile(&options, false).unwrap_or_default().join(" ").contains("modules"), "{id}");
-        let tools = crate::agent_tools::tools(&state, id);
+        let tools = crate::entry::agent_tools::tools(&state, id);
         for name in ["declare_function", "edit_module"] {
             assert!(tools.iter().any(|tool| tool["name"] == name), "{id} {name}");
         }

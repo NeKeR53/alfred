@@ -10,7 +10,7 @@ use super::*;
 const MINUTE: Duration = Duration::from_secs(60);
 
 fn later(minutes: u32) -> Duration {
-    crate::awake::now() + MINUTE * minutes
+    crate::kernel::awake::now() + MINUTE * minutes
 }
 
 async fn call(state: &Arc<AppState>, command: &str, args: Value) -> Value {
@@ -71,7 +71,7 @@ fn watch_alerts(state: &Arc<AppState>) -> Arc<Mutex<Vec<Value>>> {
 
 fn start(state: &Arc<AppState>, automation: &Automation, origin: Origin) -> tokio::task::JoinHandle<AppResult<Value>> {
     let (state, automation) = (state.clone(), automation.clone());
-    crate::blocking::spawn(async move {
+    crate::kernel::blocking::spawn(async move {
         let key = state.space()?.key();
         run(&state, &key, &automation, origin, None).await
     })
@@ -81,7 +81,7 @@ fn start(state: &Arc<AppState>, automation: &Automation, origin: Origin) -> toki
 /// suivant part, l’alerte part une fois, et le passage mort qui se réveille n’écrit rien.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_passage_stuck_on_the_pill_is_freed_told_once_and_writes_nothing_when_it_wakes() {
-    if crate::held::ran_alone("automations::net::tests::a_passage_stuck_on_the_pill_is_freed_told_once_and_writes_nothing_when_it_wakes") {
+    if crate::kernel::held::ran_alone("automations::net::tests::a_passage_stuck_on_the_pill_is_freed_told_once_and_writes_nothing_when_it_wakes") {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -162,7 +162,7 @@ async fn a_long_allowed_passage_and_a_sleeping_mac_are_never_cut() {
 
     // Veille : l’horloge du mur saute de deux heures, pas le temps d’éveil.
     super::super::testing_tick(&state, &(Local::now() + chrono::Duration::hours(2)).format("%Y-%m-%d %H:%M").to_string());
-    assert!(reap_where(&state, crate::awake::now(), mine).is_empty());
+    assert!(reap_where(&state, crate::kernel::awake::now(), mine).is_empty());
     assert!(reap_where(&state, later(34), mine).is_empty(), "l’agent a ses 30 minutes, et plus");
     assert!(is_running(&key, &agent.id) && is_running(&key, &asks.id));
 
@@ -236,7 +236,7 @@ async fn three_refusals_are_told_once() {
 fn every_limit_is_beyond_the_one_already_applied() {
     let dir = tempfile::tempdir().unwrap();
     let (_state, space) = setup(dir.path());
-    assert!(function_limit(&space, "outils/echo") >= crate::scripts::TIMEOUT);
+    assert!(function_limit(&space, "outils/echo") >= crate::functions::scripts::TIMEOUT);
     assert!(function_limit(&space, "outils/absente") >= Duration::from_secs(180));
     let ask: Step = serde_json::from_value(json!({ "ask": { "question": "?", "choices": ["a", "b"], "maxMinutes": 1440 } })).unwrap();
     assert_eq!(step_limit(&space, &ask), MINUTE * 1440);

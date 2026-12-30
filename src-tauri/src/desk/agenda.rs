@@ -3,8 +3,8 @@
 use chrono::{DateTime, Local, TimeZone};
 
 use super::{clock, Done, Machine};
-use crate::error::AppResult;
-use crate::i18n::tr;
+use crate::kernel::error::AppResult;
+use crate::kernel::i18n::tr;
 
 pub(super) fn next(machine: &dyn Machine, now: DateTime<Local>) -> AppResult<Done> {
     let Some(event) = machine.next_event()? else { return Ok(Done::answered(tr("Aucun rendez-vous dans les deux semaines."))) };

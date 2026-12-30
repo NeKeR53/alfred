@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use super::live::Sentence;
 use super::{consent, Phase, Pill};
 use crate::meetings::api::Voices;
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// Après la voix, sa transcription peut encore arriver.
 const LINGERS: Duration = Duration::from_secs(12);

@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 
 /// En deçà, un appui est court : le micro reste ouvert, la touche relâchée (AP-34, AP-41).
 pub const HOLD_MS: u128 = 350;
@@ -249,7 +249,7 @@ pub fn statuses() -> Value {
                 "shortcut": registered.wanted,
                 "default": slot.default_shortcut(),
                 "active": registered.active.is_some(),
-                "error": registered.error.as_deref().map(crate::i18n::translate),
+                "error": registered.error.as_deref().map(crate::kernel::i18n::translate),
             });
             (slot.id().to_string(), status)
         })
@@ -305,13 +305,13 @@ fn release_all<R: Runtime>(app: &AppHandle<R>) {
 
 fn take<R: Runtime>(app: &AppHandle<R>, wanted: &str) -> (Option<Shortcut>, Option<String>) {
     let Ok(shortcut) = to_hotkey(wanted).parse::<Shortcut>() else {
-        return (None, Some(crate::i18n::tr(&format!("Raccourci invalide : « {wanted} »."))));
+        return (None, Some(crate::kernel::i18n::tr(&format!("Raccourci invalide : « {wanted} »."))));
     };
     match app.global_shortcut().register(shortcut) {
         Ok(()) => (Some(shortcut), None),
         Err(error) => (
             None,
-            Some(crate::i18n::tr(&format!(
+            Some(crate::kernel::i18n::tr(&format!(
                 "Le raccourci {wanted} n’a pas pu être pris : une autre app l’utilise peut-être ({error})."
             ))),
         ),

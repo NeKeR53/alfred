@@ -2,7 +2,6 @@
 //!
 //! Le contrat du domaine : ce que les autres peuvent lui demander, et les données échangées. Il ne cite que le noyau et
 //! d’autres contrats. Un appelant passe par `state.port::<dyn functions::api::…>()` (`docs/domaines.md`).
-#![allow(dead_code)]
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -15,10 +14,10 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 use crate::space::api::CliDecl;
-use crate::space::types::{ClientNeed, Space};
-use crate::state::AppState;
+use crate::kernel::space::{ClientNeed, Space};
+use crate::kernel::state::AppState;
 
 // --- Fonctions, passages et appels entrants ----------------------------------------------------------------------
 
@@ -89,7 +88,6 @@ pub struct Interpreter {
 
 /// Les interpréteurs des scripts, et ce qu’un module déclare pour ses programmes.
 pub trait Programs: Send + Sync {
-    fn interpreter(&self, runtime: Runtime) -> Option<Interpreter>;
     /// Ce que `check` dit d’un interpréteur absent.
     fn missing(&self, runtime: Runtime) -> Option<String>;
     /// Ce que `check` dit de `python` dans `module.json`.
@@ -158,7 +156,7 @@ pub fn find_interpreter(runtime: Runtime, path: &str, windows: bool, extra: &[Pa
 /// Problèmes de forme d’une déclaration (`check`, `structure`).
 pub fn declaration_problems(owner: &str, name: &str, decl: &CliDecl, needs: &[ClientNeed]) -> Vec<String> {
     let mut problems = Vec::new();
-    if !crate::space::types::valid_id(name) {
+    if !crate::kernel::space::valid_id(name) {
         problems.push(format!("{owner} : `cli` « {name} » n’est pas un nom valide (lettres minuscules, chiffres, tirets)."));
     }
     let program = decl.program(name);
@@ -261,9 +259,6 @@ pub trait Live: Send + Sync {
     fn forget_client(&self, state: &AppState, space: &Space, client: &str, instance: Option<&str>);
     /// Une écriture est partie chez un service par `reference` (`module/fonction`) : les états affichés se relisent.
     fn client_changed(&self, state: &AppState, space: &Space, module: &str, reference: &str, client: &str, instance: &str);
-    fn link(&self, state: &AppState, space: &Space, module: &str) -> AppResult<Option<Link>>;
-    /// Ce que `check` dit du partage d’un module.
-    fn share_problems(&self, space: &Space, module: &str) -> Vec<String>;
     /// `outgoing` : les écritures de la page (WebSocket).
     fn open_channel(&self, space: &str, module: &str, client: &str, kind: &'static str, outgoing: Option<mpsc::Sender<Outgoing>>) -> AppResult<String>;
     /// La tâche qui alimente le canal, arrêtée à sa fermeture.

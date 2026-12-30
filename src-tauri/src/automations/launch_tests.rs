@@ -14,7 +14,7 @@ fn mails() -> Value {
 }
 
 fn courrier(state: &Arc<AppState>) {
-    crate::agent_roster::save_by_user(state, &json!({ "id": "courrier", "name": "Courrier", "mission": "Traite les mails." })).unwrap();
+    crate::agents::agent_roster::save_by_user(state, &json!({ "id": "courrier", "name": "Courrier", "mission": "Traite les mails." })).unwrap();
 }
 
 async fn create(state: &Arc<AppState>, args: Value) -> String {
@@ -87,7 +87,7 @@ async fn a_case_launches_one_agent_with_the_whole_context() {
     assert!(request["text"].as_str().unwrap().starts_with("Prépare les réponses.\n\n"), "{request}");
     let conversation = request["conversation"].as_str().unwrap();
     assert_eq!(ran["output"]["conversation"], conversation);
-    let scope = crate::app_db::agent_scope(&state.app_db.lock().unwrap(), conversation).unwrap().unwrap();
+    let scope = crate::kernel::app_db::agent_scope(&state.app_db.lock().unwrap(), conversation).unwrap().unwrap();
     assert_eq!(scope.module, format!("automatisation:{id}"));
 
     let line = passage_line(&state, &space, &id);
@@ -135,7 +135,7 @@ async fn a_failed_script_or_a_wrong_launch_starts_no_agent_and_warns() {
         let said = passage_line(&state, &space, &id)["detail"]["agent"].as_str().unwrap().to_string();
         assert!(!said.starts_with("Agent lancé"), "{said}");
     }
-    crate::clients::testing::invoke(&state, "ai.secret.setModule", json!({ "module": "outils", "secret": true })).await.unwrap();
+    crate::accounts::clients::testing::invoke(&state, "ai.secret.setModule", json!({ "module": "outils", "secret": true })).await.unwrap();
     gives(&space, "releve", &json!({ "why": "Un.", "launch": { "instruction": "Trie." } }));
     for (name, action) in [
         ("Secret script", json!({ "kind": "script", "function": "outils/releve" })),
@@ -211,7 +211,7 @@ async fn a_python_function_launches_too() {
     let (state, space) = setup(dir.path());
     let asked = simulated_ui(&state);
     let mut manifest = space.module("outils").unwrap();
-    manifest.functions.push(crate::space::FunctionDecl { id: "disque".into(), runtime: crate::scripts::Runtime::Python, ..Default::default() });
+    manifest.functions.push(crate::space::FunctionDecl { id: "disque".into(), runtime: crate::functions::scripts::Runtime::Python, ..Default::default() });
     space.write_module(&manifest).unwrap();
     let code = "import json\nlibre = 4\nprint(json.dumps({'why': f'{libre} Go libres.', 'launch': {'instruction': 'Range.', 'context': {'libre': libre}}}))\n";
     std::fs::write(space.function_file("outils", "disque"), code).unwrap();
@@ -249,7 +249,7 @@ async fn every_trigger_launches() {
     assert_eq!(tick(&state, at("2026-12-26 10:10")), vec![cron.clone()]);
     wait_for_run(&state, &space, &cron, 1).await;
     let declared = space.module("outils").unwrap().states[0].clone();
-    state_changed(&state, &json!({ "state": "outils/boite", "key": crate::states::params_key(&declared, &Value::Null), "params": {}, "instance": "" }));
+    state_changed(&state, &json!({ "state": "outils/boite", "key": crate::functions::states::params_key(&declared, &Value::Null), "params": {}, "instance": "" }));
     wait_until(|| agent_requests(&asked).len() == 3).await;
     for id in [webhook, cron, watched] {
         wait_until(|| journal(&state, &space).iter().any(|entry| entry["subject"] == json!(id) && entry["detail"]["agent"] == "Agent lancé (Alfred) : Un.")).await;
@@ -411,16 +411,16 @@ async fn alfred_converts_with_the_kept_script_of_another_agent_and_a_long_contex
     let dir = tempfile::tempdir().unwrap();
     let (state, _space) = setup(dir.path());
     courrier(&state);
-    crate::code_mode::testing::host(&state);
+    crate::skills::code_mode::testing::host(&state);
     let asked = simulated_ui(&state);
     old_forms(&state);
-    crate::agent_roster::bind(&state, "c-courrier", "courrier").unwrap();
+    crate::agents::agent_roster::bind(&state, "c-courrier", "courrier").unwrap();
     let code = "return { why: \"Un.\", launch: { agent: \"courrier\", instruction: \"Résume.\", context: { texte: \"é\".repeat(50000) } } };";
     let kept = json!({ "path": "scripts/releve-gmail.ts", "text": code });
-    crate::agent_tools::run_tool(&state, "c-courrier", "notebook_write", &kept).await.unwrap();
+    crate::entry::agent_tools::run_tool(&state, "c-courrier", "notebook_write", &kept).await.unwrap();
 
     let action = json!({ "kind": "script", "function": "courrier/scripts/releve-gmail.ts" });
-    let converted = crate::agent_tools::run_tool(&state, "c-alfred", "create_automation", &json!({ "id": "releve", "action": action })).await.unwrap();
+    let converted = crate::entry::agent_tools::run_tool(&state, "c-alfred", "create_automation", &json!({ "id": "releve", "action": action })).await.unwrap();
     assert_eq!(converted["status"], "active", "{converted}");
     let ran = run_now(&state, "releve").await;
     assert_eq!(ran["ok"], true, "{ran}");

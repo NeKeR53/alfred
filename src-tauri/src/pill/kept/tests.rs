@@ -7,7 +7,7 @@ use super::super::questions::Question;
 use super::super::stack::Card;
 use super::super::{icon, Phase, Pill, Report, Showing, Surface};
 use super::*;
-use crate::clients::testing::test_state;
+use crate::accounts::clients::testing::test_state;
 
 const MAIL: &str = "Bonjour,\n\nLe devis du portail est prêt : 12 400 €.\n\nPaul";
 
@@ -92,7 +92,7 @@ fn restarted(pill: &mut Pill) -> Pill {
     for known in &pill.contents {
         contents::write(&db, known).unwrap();
     }
-    crate::app_db::set_setting(&db, CARDS_SETTING, &pill.saved_cards()).unwrap();
+    crate::kernel::app_db::set_setting(&db, CARDS_SETTING, &pill.saved_cards()).unwrap();
     let mut again = Pill::default();
     restore(&db, &mut again).unwrap();
     again
@@ -469,7 +469,7 @@ fn a_card_whose_content_and_text_are_gone_is_dropped() {
     let db = state.app_db.lock().unwrap();
     let saved = json!([{ "conversation": "c1", "text": "", "content": "content:parti", "at": now_ms(), "opened": true },
         { "conversation": "c1", "text": "Le texte reste.", "content": "content:parti2", "at": now_ms(), "opened": true }]);
-    crate::app_db::set_setting(&db, CARDS_SETTING, &saved).unwrap();
+    crate::kernel::app_db::set_setting(&db, CARDS_SETTING, &saved).unwrap();
     let mut pill = Pill::default();
     restore(&db, &mut pill).unwrap();
     assert_eq!(cards(&pill), one("Le texte reste.", true, true));
@@ -480,7 +480,7 @@ fn a_card_whose_content_and_text_are_gone_is_dropped() {
 fn a_turn_cut_by_the_shutdown_gives_one_breakdown() {
     let (state, _dir) = test_state();
     let db = state.app_db.lock().unwrap();
-    crate::app_db::set_setting(&db, "space.last", &Value::String("/espace".into())).unwrap();
+    crate::kernel::app_db::set_setting(&db, "space.last", &Value::String("/espace".into())).unwrap();
     let keep = |id: &str, turn: &str, status: &str, extra: Value| {
         let mut header = json!({ "id": id, "lastStatus": status });
         header.as_object_mut().unwrap().extend(extra.as_object().cloned().unwrap_or_default());
@@ -517,8 +517,8 @@ fn a_forced_restart_finds_cards_conversations_and_the_cut_turn() {
         contents::write(&db, known).unwrap();
     }
     pill.mark_carded();
-    crate::app_db::set_setting(&db, CARDS_SETTING, &pill.saved_cards()).unwrap();
-    crate::app_db::set_setting(&db, "space.last", &Value::String("/espace".into())).unwrap();
+    crate::kernel::app_db::set_setting(&db, CARDS_SETTING, &pill.saved_cards()).unwrap();
+    crate::kernel::app_db::set_setting(&db, "space.last", &Value::String("/espace".into())).unwrap();
     let data = json!({ "id": "c1", "turns": [{ "id": "t1", "status": "running", "user": { "text": "Trie mes mails" }, "questions": [{ "id": "q1" }] }] });
     db.execute(
         "INSERT INTO conversations (id, space, updated_at, data, header) VALUES ('c1', '/espace', 'u', ?1, ?2)",
@@ -534,7 +534,7 @@ fn a_forced_restart_finds_cards_conversations_and_the_cut_turn() {
             std::fs::copy(entry.path(), after.join(entry.file_name())).unwrap();
         }
     }
-    let (again, _) = crate::assembly::open_database(&after.join("alfred.sqlite")).unwrap();
+    let (again, _) = crate::entry::assembly::open_database(&after.join("alfred.sqlite")).unwrap();
     let mut back = Pill::default();
     restore(&again, &mut back).unwrap();
     assert_eq!(cards(&back), cards(&pill));

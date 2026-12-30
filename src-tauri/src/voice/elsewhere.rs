@@ -108,7 +108,7 @@ fn others(pids: Vec<u32>) -> bool {
     if pids.is_empty() {
         return false;
     }
-    let ours = crate::process_tree::ours(&pids);
+    let ours = crate::platform::process_tree::ours(&pids);
     pids.iter().any(|pid| !ours.contains(pid))
 }
 
@@ -194,7 +194,7 @@ mod macos {
 
 #[cfg(windows)]
 fn read() -> Elsewhere {
-    if !crate::windows_env::keep_com_open() {
+    if !crate::platform::windows_env::keep_com_open() {
         log::warn!("COM de Windows indisponible : micro et son des autres applications non lus.");
         return Elsewhere::default();
     }
@@ -264,7 +264,7 @@ unsafe fn sessions() -> windows::core::Result<Elsewhere> {
         let call = others(playing.iter().map(|(pid, _)| *pid).filter(|pid| capturing.contains(pid)).collect());
         return Ok(Elsewhere { mic, sound: false, call, quiet: false });
     }
-    let ours = crate::process_tree::ours(&playing.iter().map(|(pid, _)| *pid).collect::<Vec<_>>());
+    let ours = crate::platform::process_tree::ours(&playing.iter().map(|(pid, _)| *pid).collect::<Vec<_>>());
     let meters: Vec<IAudioMeterInformation> =
         playing.iter().filter(|(pid, _)| !ours.contains(pid)).filter_map(|(_, session)| session.cast().ok()).collect();
     if meters.is_empty() {

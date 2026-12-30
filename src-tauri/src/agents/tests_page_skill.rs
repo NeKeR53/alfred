@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::clients::testing::{invoke, test_state};
-use crate::state::AppState;
+use crate::accounts::clients::testing::{invoke, test_state};
+use crate::kernel::state::AppState;
 
 const SCRIPT: &str = "import argparse, json, os\np = argparse.ArgumentParser(description='Suit les colis.')\np.add_argument('--jours', type=int, default=7)\nargs = p.parse_args()\nprint(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'colis.json'), encoding='utf-8').read())\n";
 
@@ -52,7 +52,7 @@ async fn play(state: &Arc<AppState>, reference: &str, input: &Value) -> Result<V
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let (module, id) = reference.split_once('/').unwrap();
     let source = std::fs::read_to_string(state.space().unwrap().function_file(module, id)).unwrap();
-    let code = crate::transpile::transpile(&source, &format!("{id}.ts")).map_err(|errors| errors[0].message.clone())?;
+    let code = crate::studio::transpile::transpile(&source, &format!("{id}.ts")).map_err(|errors| errors[0].message.clone())?;
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("host.mjs"), HOST).unwrap();
     std::fs::create_dir_all(dir.path().join("node_modules/@alfred/sdk")).unwrap();
@@ -97,7 +97,7 @@ async fn shell(state: &Arc<AppState>, conversation: &str, block: &str) -> Value 
     let output = std::process::Command::new("sh").arg("-c").arg(format!("{shim}{block}")).stdin(std::process::Stdio::null()).output().unwrap();
     let mut call: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{block}\n{error}\n{}", String::from_utf8_lossy(&output.stderr)));
     call["cwd"] = json!(root);
-    crate::agent_cli::handle(state, conversation, &call).await.unwrap_or_else(|error| panic!("{block}\n→ {} {:?}", error.message, error.detail))
+    crate::entry::agent_cli::handle(state, conversation, &call).await.unwrap_or_else(|error| panic!("{block}\n→ {} {:?}", error.message, error.detail))
 }
 
 /// Écrit les fichiers `.alfred/…` de la marche, comme l’agent avec l’outil de son harnais : « `chemin` : » puis le bloc.
@@ -125,17 +125,17 @@ async fn a_page_takes_over_the_work_of_an_agent_as_the_guide_says() {
     std::fs::write(skill.join("scripts/suivre.py"), SCRIPT).unwrap();
     let arrive = |all: Value| std::fs::write(skill.join("scripts/colis.json"), all.to_string()).unwrap();
     arrive(json!([{ "numero": "A1", "etat": "en route" }]));
-    crate::code_mode::testing::host(&state);
+    crate::skills::code_mode::testing::host(&state);
     host_functions(&state);
 
     // Avant : l’agent, son skill, son script gardé et son automatisation, sans module.
     let sheet = json!({ "id": "colis", "name": "Colis", "mission": "Suit les colis.", "instructions": "Lance scripts/releve.ts.", "skills": ["colis"], "modules": [] });
-    crate::agent_roster::save_by_user(&state, &sheet).unwrap();
-    crate::agent_roster::bind(&state, "fil-colis", "colis").unwrap();
+    crate::agents::agent_roster::save_by_user(&state, &sheet).unwrap();
+    crate::agents::agent_roster::bind(&state, "fil-colis", "colis").unwrap();
     let kept = "// Relève les colis. input : { jours }\nconst colis = (await api.skills.suivre([\"--jours\", String(input.jours)])).json;\nreturn { total: colis.length };";
     let tool = |conversation: &'static str, name: &'static str, args: Value| {
         let state = state.clone();
-        async move { crate::agent_tools::run_tool(&state, conversation, name, &args).await.unwrap_or_else(|error| panic!("{name} : {}", error.message)) }
+        async move { crate::entry::agent_tools::run_tool(&state, conversation, name, &args).await.unwrap_or_else(|error| panic!("{name} : {}", error.message)) }
     };
     tool("fil-colis", "notebook_write", json!({ "path": "scripts/releve.ts", "text": kept })).await;
     let made = tool("fil-colis", "create_automation", json!({
@@ -149,7 +149,7 @@ async fn a_page_takes_over_the_work_of_an_agent_as_the_guide_says() {
     assert!(state.space().unwrap().module_ids().is_empty(), "un travail d’agent n’a pas de module");
 
     // La marche, par Builder.
-    crate::agent_roster::bind_for_test(&state, "fil-builder", crate::agent_roster::BUILDER);
+    crate::agents::agent_roster::bind_for_test(&state, "fil-builder", crate::agents::agent_roster::BUILDER);
     let guide = include_str!("../../../docs/espace/marches/page-skill.md").replace("\r\n", "\n");
     let example = guide.split("## Exemple complet").nth(1).unwrap();
     assert_eq!(write_files(&state, example), 3);
@@ -186,7 +186,7 @@ async fn a_page_takes_over_the_work_of_an_agent_as_the_guide_says() {
     let journal = shell(&state, "fil-builder", "alfred read_journal --kind function").await;
     let journal = journal.to_string();
     assert!(journal.contains("colis/relever") && journal.contains("colis/suivre"), "{journal}");
-    let agent = crate::agent_roster::find(&state, "colis").unwrap().unwrap().definition;
+    let agent = crate::agents::agent_roster::find(&state, "colis").unwrap().unwrap().definition;
     assert_eq!((agent.skills, agent.modules), (Vec::<String>::new(), vec!["colis".to_string()]));
     let automations = tool("fil-builder", "list_automations", json!({})).await;
     let listed = automations.to_string();
@@ -203,10 +203,10 @@ async fn a_script_is_kept_and_scheduled_as_the_guide_says() {
     std::fs::write(skill.join("SKILL.md"), "---\nname: colis\ndescription: Suit les colis.\n---\n`scripts/suivre.py --jours 7`.\n").unwrap();
     std::fs::write(skill.join("scripts/suivre.py"), SCRIPT).unwrap();
     std::fs::write(skill.join("scripts/colis.json"), json!([{ "numero": "A1", "etat": "en route" }, { "numero": "B2", "etat": "livré" }]).to_string()).unwrap();
-    crate::code_mode::testing::host(&state);
+    crate::skills::code_mode::testing::host(&state);
     host_functions(&state);
-    crate::agent_roster::save_by_user(&state, &json!({ "id": "colis", "name": "Colis", "mission": "Suit les colis.", "skills": ["colis"] })).unwrap();
-    crate::agent_roster::bind(&state, "fil-script", "colis").unwrap();
+    crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "colis", "name": "Colis", "mission": "Suit les colis.", "skills": ["colis"] })).unwrap();
+    crate::agents::agent_roster::bind(&state, "fil-script", "colis").unwrap();
     let guide = include_str!("../../../docs/espace/marches/script.md").replace("\r\n", "\n");
     let blocks: Vec<&str> = guide.split("\n```\n").filter(|text| text.starts_with("alfred ")).collect();
     assert_eq!(write_files(&state, &guide), 2, "le script, puis l’automatisation");

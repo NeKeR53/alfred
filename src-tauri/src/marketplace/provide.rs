@@ -3,28 +3,19 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use serde_json::Value;
 
 use super::api::*;
-use crate::error::AppResult;
-use crate::ports::Ports;
-use crate::space::types::{Origin, Publication, Space};
-use crate::state::AppState;
-use crate::{module_lock, update_policy};
+use crate::kernel::error::AppResult;
+use crate::kernel::ports::Ports;
+use crate::kernel::space::{Origin, Publication, Space};
+use crate::kernel::state::AppState;
+use crate::{marketplace::module_lock, marketplace::update_policy};
 
 struct Shared;
 
 impl SharedModules for Shared {
     fn addresses(&self, state: &AppState) -> AppResult<Vec<(String, String)>> {
         super::addresses(state)
-    }
-
-    fn updates(&self, state: &AppState) -> AppResult<Value> {
-        super::updates(state)
-    }
-
-    fn publications(&self, state: &AppState) -> AppResult<Value> {
-        super::publications(state)
     }
 
     fn changed_files_since(&self, state: &AppState, space: &Space, module: &str, url: &str, commit: &str) -> Option<Vec<String>> {

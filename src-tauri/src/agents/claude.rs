@@ -15,7 +15,7 @@ use super::event::{
 use super::process::{unavailable, LineProcess};
 use super::session::{attached_list, message_text, write_prompt, write_settings, Autonomy, InputFile, Launch, Model, Sink, StartOptions};
 use super::{checked_dir, command, simple_value};
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 
 /// Liste de tâches de Claude Code : son plan, montré dans le panneau de la conversation et non dans le relevé.
 const PLAN_TOOL: &str = "TodoWrite";
@@ -549,7 +549,7 @@ struct Inner {
     sink: Sink,
     autonomy: Autonomy,
     one_shot: bool,
-    granted: crate::harness_commands::Granted,
+    granted: crate::agents::harness_commands::Granted,
     conversation: Option<String>,
     limits: super::unattended::Limits,
     own: super::own_folders::OwnFolders,
@@ -825,7 +825,7 @@ impl Inner {
     /// L’outil reste-t-il dans les dossiers déjà donnés ? Claude Code demande alors pour une commande qu’il ne connaît pas,
     /// un lien, ou un dossier ajouté à la fiche depuis l’ouverture. Une règle de l’utilisateur et les fichiers que Claude
     /// Code protège (`.git`, `.claude`) gardent leur carte.
-    fn already_granted(&self, tool: &str, input: &Value, reason: Option<&str>, shell: Option<crate::harness_commands::Shell>) -> bool {
+    fn already_granted(&self, tool: &str, input: &Value, reason: Option<&str>, shell: Option<crate::agents::harness_commands::Shell>) -> bool {
         if self.one_shot || matches!(reason, Some("rule" | "safetyCheck" | "hook")) {
             return false;
         }
@@ -836,7 +836,7 @@ impl Inner {
             ("Edit" | "MultiEdit" | "Write" | "NotebookEdit", Autonomy::Ask | Autonomy::Workspace) => self.own.hold(state, &paths, true),
             // « Seulement dans son dossier » : le bac à sable lance déjà ces commandes sans demande.
             (_, Autonomy::Ask) if shell.is_some() => {
-                let windows = matches!(shell, Some(crate::harness_commands::Shell::PowerShell)) || cfg!(windows);
+                let windows = matches!(shell, Some(crate::agents::harness_commands::Shell::PowerShell)) || cfg!(windows);
                 self.own.keep(state, input["command"].as_str().unwrap_or_default(), windows)
             }
             _ => false,
@@ -845,7 +845,7 @@ impl Inner {
 
     fn handle_control(&self, request_id: &str, request: &Value) {
         if request["subtype"] == "hook_callback" && request["callback_id"] == RULE_HOOK {
-            let rule = crate::agent_outside::RULE;
+            let rule = crate::agents::agent_outside::RULE;
             let _ = self.respond(request_id, json!({ "hookSpecificOutput": { "hookEventName": "SubagentStart", "additionalContext": rule } }));
             return;
         }
@@ -858,15 +858,15 @@ impl Inner {
         // La CLI `alfred` seule, sans rien d’enchaîné : le cœur vérifie chaque commande, rien à demander. Le script d’un
         // skill permis passe aussi, de toutes les façons de l’écrire, que les règles du lancement ne citent pas (AP-59).
         let shell = match tool {
-            "Bash" => Some(crate::harness_commands::Shell::Posix),
+            "Bash" => Some(crate::agents::harness_commands::Shell::Posix),
             // Windows sans Git Bash : Claude Code passe par PowerShell.
-            "PowerShell" => Some(crate::harness_commands::Shell::PowerShell),
+            "PowerShell" => Some(crate::agents::harness_commands::Shell::PowerShell),
             _ => None,
         };
         let known = !self.one_shot
             && shell.zip(input["command"].as_str()).is_some_and(|(shell, command)| {
-                crate::harness_commands::is_alfred_command(command, shell)
-                    || crate::harness_commands::is_granted_command(command, shell, &self.granted, Path::new(&self.cwd))
+                crate::agents::harness_commands::is_alfred_command(command, shell)
+                    || crate::agents::harness_commands::is_granted_command(command, shell, &self.granted, Path::new(&self.cwd))
             });
         let known = known || self.already_granted(tool, &input, request["decision_reason_type"].as_str(), shell);
         let decision = if known { Decision::Allow } else { self.unattended(tool, &input) };
@@ -979,7 +979,7 @@ const RULE_HOOK: &str = "alfred-regle";
 pub(super) fn claude_options(commands: &dyn crate::skills::api::SkillCommands, options: &StartOptions, extra: Vec<String>) -> ClaudeOptions {
     let mut roots = options.roots();
     let (writable, read_only): (Vec<_>, Vec<_>) = options.agent_folders.iter().partition(|folder| folder.writable);
-    let text = |folders: &[&crate::agent_skill_fence::AgentFolder]| -> Vec<String> {
+    let text = |folders: &[&crate::agents::agent_skill_fence::AgentFolder]| -> Vec<String> {
         folders.iter().map(|folder| folder.path.to_string_lossy().to_string()).collect()
     };
     let (writable, read_only) = (text(&writable), text(&read_only));
@@ -1011,12 +1011,12 @@ pub(super) fn claude_options(commands: &dyn crate::skills::api::SkillCommands, o
         settings: if options.fenced_agent.is_none() && options.given_skills.is_empty() {
             Default::default()
         } else {
-            let settings = crate::agent_native_skills::claude_settings(Path::new(&options.cwd), &crate::layout::home_dir());
+            let settings = crate::agents::agent_native_skills::claude_settings(Path::new(&options.cwd), &crate::kernel::layout::home_dir());
             settings.as_object().cloned().unwrap_or_default()
         },
         given_skills: options.given_skills.clone(),
         closed_dirs: options.closed_dirs.clone(),
-        removed_tools: crate::agent_native_tools::claude_rules(&options.removed),
+        removed_tools: crate::agents::agent_native_tools::claude_rules(&options.removed),
         read_dirs: [options.skill_dirs.clone(), read_only.clone()].concat(),
         write_dirs: [options.work_dirs.clone(), writable.clone()].concat(),
         read_only_dirs: read_only,
@@ -1036,12 +1036,12 @@ impl Claude {
         // Le dossier d’échange de la conversation (le sien seul) : Claude Code relit ses captures
         // (`alfred page_screenshot`) sans carte d’accord, en mode espace de travail aussi.
         if let (Some(conversation), false) = (&options.conversation, options.one_shot) {
-            if let Ok(dir) = crate::conversations::exchange_dir(&launch.state, conversation) {
+            if let Ok(dir) = crate::agents::conversations::exchange_dir(&launch.state, conversation) {
                 roots.push(dir.to_string_lossy().to_string());
             }
         }
         // Réglages, plugins et skills du poste lus sur le disque : le fil d’exécution est cédé aux autres tâches.
-        let claude = crate::blocking::run(|| claude_options(launch.state.port::<dyn crate::skills::api::SkillCommands>().as_ref(), options, roots));
+        let claude = crate::kernel::blocking::run(|| claude_options(launch.state.port::<dyn crate::skills::api::SkillCommands>().as_ref(), options, roots));
         let mut arguments = claude_arguments(&claude, launch.token.as_ref().map(|_| launch.port), prompt.as_deref())?;
         // Un poste a des centaines de skills : la ligne de commande de Windows (32 Kio) ne les tiendrait pas.
         if let Some(at) = arguments.iter().position(|argument| argument == "--settings").filter(|_| options.fenced_agent.is_some()) {
@@ -1314,7 +1314,7 @@ pub async fn models(program: &Path, cwd: &str) -> AppResult<Vec<Model>> {
 
 /// Serveurs MCP de Claude Code dans ce dossier, sans ceux des plugins : un agent à fiche ne les a pas.
 pub async fn servers(program: &Path, cwd: &str) -> AppResult<Vec<String>> {
-    let settings = crate::blocking::run(|| crate::agent_native_skills::claude_settings(Path::new(cwd), &crate::layout::home_dir()));
+    let settings = crate::kernel::blocking::run(|| crate::agents::agent_native_skills::claude_settings(Path::new(cwd), &crate::kernel::layout::home_dir()));
     // Les plugins seuls : les réglages de centaines de skills ne tiendraient pas sur la ligne de commande de Windows.
     let plugins = [("enabledPlugins".to_string(), settings["enabledPlugins"].clone())].into_iter().filter(|(_, value)| value.is_object());
     let options = ClaudeOptions { settings: plugins.collect(), ..ClaudeOptions::default() };
@@ -1487,7 +1487,7 @@ mod tests {
     #[test]
     fn an_agent_with_one_checked_skill_sees_only_that_one() {
         let dir = tempfile::tempdir().unwrap();
-        let space = crate::space::types::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        let space = crate::kernel::space::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         for name in ["meteo", "secret"] {
             let skill = space.root.join("skills").join(name);
             std::fs::create_dir_all(skill.join("scripts")).unwrap();
@@ -1496,10 +1496,10 @@ mod tests {
         }
         let home = dir.path().join("home");
         std::fs::create_dir_all(home.join(".claude/skills/perso")).unwrap();
-        let fence = crate::agent_skill_fence::fence_of(crate::agents::test_skills::<dyn crate::skills::api::SkillCatalog>().as_ref(), &space, &["meteo".into()], &Some(home.clone()));
+        let fence = crate::agents::agent_skill_fence::fence_of(crate::agents::test_skills::<dyn crate::skills::api::SkillCatalog>().as_ref(), &space, &["meteo".into()], &Some(home.clone()));
         let text = |dirs: &[std::path::PathBuf]| dirs.iter().map(|dir| dir.to_string_lossy().to_string()).collect::<Vec<_>>();
         // Comme `Claude::start` avec les options de `session::apply_agent_fence`.
-        let settings = crate::agent_native_skills::claude_settings(&space.root, &Some(home.clone()));
+        let settings = crate::agents::agent_native_skills::claude_settings(&space.root, &Some(home.clone()));
         let options = ClaudeOptions {
             given_skills: text(&fence.given),
             closed_dirs: text(&fence.closed),

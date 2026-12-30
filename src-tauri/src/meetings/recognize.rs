@@ -2,8 +2,8 @@
 
 use super::api::{cosine, is_user, user_name, KeptVoice, Moment, NOT_HIM};
 use super::{asking, audio_path, db, diarize, naming, store};
-use crate::error::AppResult;
-use crate::state::AppState;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
 
 /// La piste, l’instant : en dessous de cette durée, un extrait ne donne pas d’empreinte.
 const MIN_PRINT_MS: u64 = 1_000;

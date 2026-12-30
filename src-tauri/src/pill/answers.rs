@@ -12,7 +12,7 @@ impl Pill {
     /// Une réponse à la question `id`.
     pub fn answer(&mut self, id: &str, answer: Answer) -> Effect {
         let Ok(question) = self.question(id).cloned() else {
-            self.phase = Phase::Reply { text: crate::i18n::tr("Cette question n’attend plus de réponse."), reminder: None };
+            self.phase = Phase::Reply { text: crate::kernel::i18n::tr("Cette question n’attend plus de réponse."), reminder: None };
             return Effect::None;
         };
         // Répondu depuis la grande vue : elle se ferme.

@@ -19,10 +19,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use crate::agent_skill_fence::AgentFolder;
+use crate::agents::agent_skill_fence::AgentFolder;
 #[cfg(not(windows))]
-use crate::error::AppError;
-use crate::error::AppResult;
+use crate::kernel::error::AppError;
+use crate::kernel::error::AppResult;
 
 /// Ce que l’agent touche, en chemins absolus.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
@@ -52,7 +52,7 @@ pub struct Runtime {
     pub temp: PathBuf,
 }
 
-pub use crate::programs::real;
+pub use crate::platform::programs::real;
 
 /// Dossiers d’OpenCode (XDG ou leurs valeurs par défaut sous le dossier personnel), suivis de `opencode`.
 pub fn opencode_dirs(home: &Option<PathBuf>) -> Vec<PathBuf> {

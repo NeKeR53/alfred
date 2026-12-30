@@ -11,8 +11,8 @@ use serde_json::{json, Value};
 
 use super::{alfred, db, speaker_clip, store, valid_id, voice_clip_path, SAMPLE_RATE};
 use crate::voice::api::Speech;
-use crate::error::{AppError, AppResult};
-use crate::state::AppState;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
 
 /// `{ id, speaker, voice, playing, durationMs, text, error }` : l’extrait commence, ou s’arrête.
 pub const EVENT: &str = "meetings:sample";

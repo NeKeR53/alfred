@@ -25,8 +25,8 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::error::{AppError, AppResult};
-use crate::state::AppState;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
 
 /// Réglage « Envoyer mon micro », gardé dans la base d’Alfred : `{ "enabled": bool }`.
 pub const SETTING: &str = "voice.meetingMic";
@@ -158,14 +158,14 @@ fn open(device: &str) -> Result<Bridge, String> {
         .spawn(move || {
             let opened = (|| -> Result<(cpal::Stream, cpal::Stream, String), String> {
                 let host = cpal::default_host();
-                let input = host.default_input_device().ok_or_else(|| crate::i18n::fr("aucun micro").to_string())?;
+                let input = host.default_input_device().ok_or_else(|| crate::kernel::i18n::fr("aucun micro").to_string())?;
                 let input_name = name_of(&input).unwrap_or_default();
                 if is_virtual(&input_name) {
-                    return Err(crate::i18n::fr(format!(
+                    return Err(crate::kernel::i18n::fr(format!(
                         "le micro par défaut du système est le micro virtuel « {input_name} » : choisissez votre vrai micro dans les réglages du son du système"
                     )));
                 }
-                let output = output_device(&name).ok_or_else(|| crate::i18n::fr(format!("« {name} » est introuvable")))?;
+                let output = output_device(&name).ok_or_else(|| crate::kernel::i18n::fr(format!("« {name} » est introuvable")))?;
                 let out_config = output.default_output_config().map_err(|error| error.to_string())?;
                 let out_rate = out_config.sample_rate();
                 let out_channels = usize::from(out_config.channels());
@@ -196,7 +196,7 @@ fn open(device: &str) -> Result<Bridge, String> {
         Ok(Err(error)) => Err(error),
         Err(_) => {
             let _ = stop_tx.send(());
-            Err(crate::i18n::fr(format!("le micro ne répond pas après {} s", START_TIMEOUT.as_secs())))
+            Err(crate::kernel::i18n::fr(format!("le micro ne répond pas après {} s", START_TIMEOUT.as_secs())))
         }
     }
 }
@@ -217,7 +217,7 @@ fn build_input(
         SampleFormat::I16 => input_stream::<i16>(device, &config, out_rate, buffer, max, failed),
         SampleFormat::I32 => input_stream::<i32>(device, &config, out_rate, buffer, max, failed),
         SampleFormat::U16 => input_stream::<u16>(device, &config, out_rate, buffer, max, failed),
-        other => return Err(crate::i18n::fr(format!("format d’échantillon non géré : {other}"))),
+        other => return Err(crate::kernel::i18n::fr(format!("format d’échantillon non géré : {other}"))),
     }
     .map_err(|error| error.to_string())
 }
@@ -249,7 +249,7 @@ where
         move |error| {
             if fatal(error.kind()) {
                 if let Ok(mut failed) = failed.lock() {
-                    failed.get_or_insert_with(|| crate::i18n::fr(format!("le vrai micro s’est arrêté : {error}")));
+                    failed.get_or_insert_with(|| crate::kernel::i18n::fr(format!("le vrai micro s’est arrêté : {error}")));
                 }
             }
         },
@@ -272,7 +272,7 @@ fn build_output(
         SampleFormat::I16 => output_stream::<i16>(device, &config, channels, buffer, failed),
         SampleFormat::I32 => output_stream::<i32>(device, &config, channels, buffer, failed),
         SampleFormat::U16 => output_stream::<u16>(device, &config, channels, buffer, failed),
-        other => return Err(crate::i18n::fr(format!("format d’échantillon non géré : {other}"))),
+        other => return Err(crate::kernel::i18n::fr(format!("format d’échantillon non géré : {other}"))),
     }
     .map_err(|error| error.to_string())
 }
@@ -293,7 +293,7 @@ where
         move |error| {
             if fatal(error.kind()) {
                 if let Ok(mut failed) = failed.lock() {
-                    failed.get_or_insert_with(|| crate::i18n::fr(format!("le micro virtuel s’est arrêté : {error}")));
+                    failed.get_or_insert_with(|| crate::kernel::i18n::fr(format!("le micro virtuel s’est arrêté : {error}")));
                 }
             }
         },
@@ -330,7 +330,7 @@ pub fn step(current: &Status, enabled: bool, found: Option<String>, system: &dyn
             // Le micro virtuel a disparu pendant que le pont marchait : c’est une panne, pas une absence.
             Status::Active { device, .. } | Status::Failed { device: Some(device), .. } => Status::Failed {
                 device: Some(device.clone()),
-                error: crate::i18n::fr(format!("« {device} » a disparu des sorties du système")),
+                error: crate::kernel::i18n::fr(format!("« {device} » a disparu des sorties du système")),
             },
             _ => Status::Missing,
         };
@@ -420,11 +420,11 @@ struct Switches {
 /// Lit les deux réglages. Celui de la voix, absent (version d’avant), prend la valeur du micro et s’écrit.
 fn load(state: &AppState) -> AppResult<Switches> {
     let db = state.app_db()?;
-    let read = |key: &str| -> AppResult<Option<bool>> { Ok(crate::app_db::get_setting(&db, key)?.and_then(|value| value["enabled"].as_bool())) };
+    let read = |key: &str| -> AppResult<Option<bool>> { Ok(crate::kernel::app_db::get_setting(&db, key)?.and_then(|value| value["enabled"].as_bool())) };
     let mic = read(SETTING)?;
     let voice = read(VOICE_SETTING)?;
     if let (Some(enabled), None) = (mic, voice) {
-        crate::app_db::set_setting(&db, VOICE_SETTING, &json!({ "enabled": enabled }))?;
+        crate::kernel::app_db::set_setting(&db, VOICE_SETTING, &json!({ "enabled": enabled }))?;
     }
     let mic = mic.unwrap_or(false);
     Ok(Switches { mic, voice: voice.unwrap_or(mic) })
@@ -434,17 +434,17 @@ fn load(state: &AppState) -> AppResult<Switches> {
 /// valeurs s’écrivent toujours, d’un bloc : aucune n’est plus déduite de l’autre.
 fn save(state: &AppState, args: &Value) -> AppResult<Switches> {
     let mut switches = load(state)?;
-    let (mic, voice) = (crate::error::opt_arg::<bool>(args, "mic")?, crate::error::opt_arg::<bool>(args, "alfred")?);
+    let (mic, voice) = (crate::kernel::error::opt_arg::<bool>(args, "mic")?, crate::kernel::error::opt_arg::<bool>(args, "alfred")?);
     if mic.is_none() && voice.is_none() {
-        let enabled: bool = crate::error::arg(args, "enabled")?;
+        let enabled: bool = crate::kernel::error::arg(args, "enabled")?;
         switches = Switches { mic: enabled, voice: enabled };
     }
     switches.mic = mic.unwrap_or(switches.mic);
     switches.voice = voice.unwrap_or(switches.voice);
     let db = state.app_db()?;
     let transaction = db.unchecked_transaction()?;
-    crate::app_db::set_setting(&transaction, SETTING, &json!({ "enabled": switches.mic }))?;
-    crate::app_db::set_setting(&transaction, VOICE_SETTING, &json!({ "enabled": switches.voice }))?;
+    crate::kernel::app_db::set_setting(&transaction, SETTING, &json!({ "enabled": switches.mic }))?;
+    crate::kernel::app_db::set_setting(&transaction, VOICE_SETTING, &json!({ "enabled": switches.voice }))?;
     transaction.commit()?;
     Ok(switches)
 }
@@ -457,10 +457,10 @@ fn hold(switches: Switches) {
 /// Lance la supervision : une ronde tout de suite, puis toutes les [`RETRY`] ou quand l’interrupteur change.
 pub fn install(state: &Arc<AppState>) {
     let weak = Arc::downgrade(state);
-    drop(crate::blocking::spawn(async move {
+    drop(crate::kernel::blocking::spawn(async move {
         let system = Arc::new(Cpal::default());
         if let Some(state) = weak.upgrade() {
-            match crate::blocking::run(move || load(&state)) {
+            match crate::kernel::blocking::run(move || load(&state)) {
                 Ok(switches) => hold(switches),
                 Err(error) => log::warn!("réglages du micro de réunion illisibles : {}", error.message),
             }
@@ -508,7 +508,7 @@ fn publish(state: &AppState, next: Status) {
 
 fn translated(status: &Status) -> Value {
     let mut value = serde_json::to_value(status).unwrap_or(Value::Null);
-    crate::i18n::translate_fields(&mut value, &["error"]);
+    crate::kernel::i18n::translate_fields(&mut value, &["error"]);
     value
 }
 
@@ -543,7 +543,7 @@ pub async fn command(state: &Arc<AppState>, command: &str, args: &Value) -> AppR
         }
         "voice.meetingMic.set" => {
             let (worker, args) = (state.clone(), args.clone());
-            hold(crate::blocking::run(move || save(&worker, &args))?);
+            hold(crate::kernel::blocking::run(move || save(&worker, &args))?);
             wake().notify_one();
             Ok(shown(&status(), device()))
         }
@@ -617,15 +617,15 @@ mod tests {
     }
 
     fn stored(state: &AppState, key: &str) -> Option<bool> {
-        crate::app_db::get_setting(&state.app_db.lock().unwrap(), key).unwrap().and_then(|value| value["enabled"].as_bool())
+        crate::kernel::app_db::get_setting(&state.app_db.lock().unwrap(), key).unwrap().and_then(|value| value["enabled"].as_bool())
     }
 
     /// Reprise : la voix d’Alfred prend la valeur du micro, une fois ; ensuite chacun vit sa vie.
     #[test]
     fn the_voice_switch_starts_like_the_microphone_then_lives_alone() {
         for enabled in [true, false] {
-            let (state, _dir) = crate::clients::testing::test_state();
-            crate::app_db::set_setting(&state.app_db.lock().unwrap(), SETTING, &json!({ "enabled": enabled })).unwrap();
+            let (state, _dir) = crate::accounts::clients::testing::test_state();
+            crate::kernel::app_db::set_setting(&state.app_db.lock().unwrap(), SETTING, &json!({ "enabled": enabled })).unwrap();
             assert_eq!(load(&state).unwrap(), Switches { mic: enabled, voice: enabled });
             assert_eq!(stored(&state, VOICE_SETTING), Some(enabled));
             assert_eq!(save(&state, &json!({ "mic": !enabled })).unwrap(), Switches { mic: !enabled, voice: enabled });
@@ -633,7 +633,7 @@ mod tests {
             assert_eq!(load(&state).unwrap(), Switches { mic: !enabled, voice: enabled });
         }
         // Jamais réglé : tout éteint, rien d’écrit. Un seul interrupteur touché écrit les deux.
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         assert_eq!(load(&state).unwrap(), Switches::default());
         assert_eq!(stored(&state, VOICE_SETTING), None);
         save(&state, &json!({ "mic": true })).unwrap();

@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 
 /// Attente avant l’arrêt d’un serveur que plus aucune conversation n’emprunte.
 const IDLE: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 30 });
@@ -161,7 +161,7 @@ impl<S: Pooled> Pool<S> {
     /// Arrête tous les serveurs, empruntés ou non, à la fermeture d’Alfred.
     pub fn shutdown(&self) {
         let servers = self.running().into_iter().map(|server| -> Box<dyn FnOnce() + Send> { Box::new(move || server.stop()) });
-        crate::process_tree::all_at_once(servers.collect());
+        crate::platform::process_tree::all_at_once(servers.collect());
     }
 }
 

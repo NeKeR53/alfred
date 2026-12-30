@@ -2,7 +2,6 @@
 //!
 //! Le contrat du domaine : ce que les autres peuvent lui demander, et les données échangées. Il ne cite que le noyau et
 //! d’autres contrats. Un appelant passe par `state.port::<dyn ai::api::…>()` (`docs/domaines.md`).
-#![allow(dead_code)]
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -12,9 +11,9 @@ use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 use crate::space::api::ModuleManifest;
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// Où tourne une capacité d’IA, pour le cœur, un module ou la mémoire.
 pub trait Engines: Send + Sync {
@@ -332,7 +331,7 @@ pub fn short_revision(revision: &str) -> String {
 /// Un modèle installé qu’Alfred ne sait pas charger (configuration, noms ou formes de tenseurs) : une version plus
 /// récente au format changé. `detail` dit ce qui manque.
 pub fn unsupported(spec: &ModelSpec, installed: &Installed, detail: &str) -> String {
-    crate::i18n::fr(format!(
+    crate::kernel::i18n::fr(format!(
         "la version {} du modèle {} n’est pas prise en charge par cette version d’Alfred ({detail}). Une mise à jour d’Alfred est nécessaire.",
         short_revision(&installed.revision),
         spec.repo

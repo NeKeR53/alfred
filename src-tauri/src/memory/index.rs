@@ -27,7 +27,7 @@ use tantivy::tokenizer::{AsciiFoldingFilter, Language, LowerCaser, RemoveLongFil
 use tantivy::{doc, Index, IndexWriter, TantivyDocument, Term};
 
 use super::files::{self, Field, CACHE_DIR, EVENTS_DIR, FOLDER_INDEX};
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 use crate::functions::api::Embedder;
 
 const MANIFEST: &str = "manifeste.json";
@@ -150,7 +150,7 @@ fn save_json(path: &Path, value: &impl Serialize) -> AppResult<()> {
 }
 
 fn hash(content: &[u8]) -> String {
-    crate::hex::encode(&Sha256::digest(content)[..12])
+    crate::kernel::hex::encode(&Sha256::digest(content)[..12])
 }
 
 fn modified(meta: &fs::Metadata) -> u64 {
@@ -194,7 +194,7 @@ fn meta_of(relative: &str, content: &str, hash: String, file: &fs::Metadata) -> 
         title,
         date: date_of(relative, &fields),
         module: text("module"),
-        people: fields.get("personnes").map(Field::list).unwrap_or_default().iter().map(|name| crate::space::types::slug(name)).collect(),
+        people: fields.get("personnes").map(Field::list).unwrap_or_default().iter().map(|name| crate::kernel::space::slug(name)).collect(),
         project: text("projet"),
         summary: files::summary_of(body, 140),
     }
@@ -258,7 +258,7 @@ fn open_full_text(folder: &Path) -> AppResult<(FullText, bool)> {
     let (index, fresh) = match opened {
         Some(index) => (index, false),
         None => {
-            crate::best_effort::missing_ok(fs::remove_dir_all(&dir))?;
+            crate::kernel::best_effort::missing_ok(fs::remove_dir_all(&dir))?;
             fs::create_dir_all(&dir)?;
             (Index::create_in_dir(&dir, schema()).map_err(tantivy_error)?, true)
         }
@@ -399,7 +399,7 @@ fn write_folder_indexes(folder: &Path, manifest: &Manifest, dirs: &BTreeSet<Stri
             manifest.files.iter().filter(|(path, meta)| index_dir(path).as_deref() == Some(dir.as_str()) && meta.kind != "brut").collect();
         let path = folder.join(dir).join(FOLDER_INDEX);
         if rows.is_empty() {
-            crate::best_effort::missing_ok(fs::remove_file(&path))?;
+            crate::kernel::best_effort::missing_ok(fs::remove_file(&path))?;
             continue;
         }
         rows.sort_by(|left, right| right.1.date.cmp(&left.1.date).then_with(|| right.0.cmp(left.0)));
@@ -500,7 +500,7 @@ pub fn update(folder: &Path, embedder: Option<&dyn Embedder>) -> AppResult<Repor
 
     manifest.version = VERSION;
     manifest.files = next;
-    manifest.indexed_at = crate::app_db::now();
+    manifest.indexed_at = crate::kernel::app_db::now();
     write_folder_indexes(folder, &manifest, &touched_dirs)?;
     // Les `_index.md` réécrits ne sont pas des fichiers de la mémoire : le manifeste ne les compte pas.
     save_json(&cache(folder).join(MANIFEST), &manifest)?;
@@ -588,11 +588,11 @@ impl Filters {
         if self.kind.as_deref().is_some_and(|kind| kind != meta.kind) {
             return false;
         }
-        if self.project.as_deref().is_some_and(|project| crate::space::types::slug(project) != crate::space::types::slug(&meta.project)) {
+        if self.project.as_deref().is_some_and(|project| crate::kernel::space::slug(project) != crate::kernel::space::slug(&meta.project)) {
             return false;
         }
         if let Some(person) = self.person.as_deref() {
-            if !meta.people.contains(&crate::space::types::slug(person)) {
+            if !meta.people.contains(&crate::kernel::space::slug(person)) {
                 return false;
             }
         }
@@ -738,7 +738,7 @@ fn best_line<'a>(body: &'a str, query: &str) -> Option<&'a str> {
 fn excerpt(folder: &Path, relative: &str, query: &str, meta: &FileMeta) -> String {
     let content = fs::read_to_string(folder.join(relative)).unwrap_or_default();
     match best_line(files::parse(&content).1, query) {
-        Some(line) => crate::text::shorten(line, 200),
+        Some(line) => crate::kernel::text::shorten(line, 200),
         None => meta.summary.clone(),
     }
 }
@@ -1116,7 +1116,7 @@ mod tests {
     #[test]
     #[ignore]
     fn banc_de_la_memoire() {
-        let Some(model) = crate::module_semantic::tests::real_model() else { return };
+        let Some(model) = crate::functions::module_semantic::tests::real_model() else { return };
         let bench: Value = serde_json::from_str(include_str!("../../../docs/bancs/memoire.json")).unwrap();
         let documents: Value = serde_json::from_str(include_str!("../../../docs/bancs/recherche.json")).unwrap();
         let dir = tempfile::tempdir().unwrap();
@@ -1128,7 +1128,7 @@ mod tests {
             let body = text(&note["texte"]);
             let head = files::front_matter(&[
                 ("type", Field::Text(text(&note["type"]))),
-                ("titre", Field::Text(crate::text::shorten(&body, 60))),
+                ("titre", Field::Text(crate::kernel::text::shorten(&body, 60))),
                 ("date", Field::Text(date.clone())),
                 ("module", Field::Text(text(&note["module"]))),
                 ("personnes", Field::List(people)),

@@ -310,7 +310,7 @@ async fn a_long_conversation_stays_bounded_and_asks_no_agent_for_nothing() {
     }
     let seen = room.seen();
     assert_eq!(seen.reads.len(), 1_500);
-    assert!(seen.reads.iter().all(|read| read.chars().count() <= crate::learned::adresse::MAX_READ));
+    assert!(seen.reads.iter().all(|read| read.chars().count() <= crate::ai::learned::adresse::MAX_READ));
     assert!(seen.direct.is_empty() && seen.helps.is_empty() && seen.proposals.is_empty());
     drop(seen);
     let inner = room.conversation.inner();

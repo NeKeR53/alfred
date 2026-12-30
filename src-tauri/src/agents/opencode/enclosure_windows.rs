@@ -394,15 +394,15 @@ pub fn grant(path: &Path, sid: PSID, access: Access) -> Result<(), String> {
 
 fn refused(path: &Path, reason: &str) -> String {
     let path = path.display();
-    crate::i18n::fr(format!("Ce dossier ne peut pas être accordé à un agent limité : {path} ({reason})."))
+    crate::kernel::i18n::fr(format!("Ce dossier ne peut pas être accordé à un agent limité : {path} ({reason})."))
 }
 
 /// Pourquoi Windows refuse de changer les accès d’un dossier, dit à l’utilisateur.
 fn refusal(path: &Path, error: u32) -> String {
     match error {
-        ERROR_ACCESS_DENIED => refused(path, crate::i18n::fr("vous ne pouvez pas changer ses autorisations : il appartient à un autre compte")),
-        2 | 3 => refused(path, crate::i18n::fr("introuvable")),
-        other => refused(path, &crate::i18n::fr(format!("erreur Windows {other}"))),
+        ERROR_ACCESS_DENIED => refused(path, crate::kernel::i18n::fr("vous ne pouvez pas changer ses autorisations : il appartient à un autre compte")),
+        2 | 3 => refused(path, crate::kernel::i18n::fr("introuvable")),
+        other => refused(path, &crate::kernel::i18n::fr(format!("erreur Windows {other}"))),
     }
 }
 
@@ -464,7 +464,7 @@ pub fn reconcile(noted: &Path, sid: PSID, plan: &[(PathBuf, Access)], given: &[P
                 Err(error) => Err(refusal(path, error)),
             },
             // Les autorisations d’un partage appartiennent à son serveur : Alfred n’y écrit rien, et Windows décide.
-            _ if crate::reach::network(path) => {
+            _ if crate::kernel::reach::network(path) => {
                 log::warn!("OpenCode, « Seulement dans son dossier » : aucun accès posé sur le partage {}.", path.display());
                 continue;
             }
@@ -514,7 +514,7 @@ fn in_profile(path: &Path) -> bool {
 pub fn prepare(noted: &Path, agent: &str, plan: &[(PathBuf, Access)], given: &[PathBuf]) -> Result<(), String> {
     let sid = Sid::parse(&super::enclosure::agent_sid(agent))?;
     reconcile(noted, sid.as_ptr(), plan, given)?;
-    open_desktop(&sid).map_err(|error| crate::i18n::fr(format!("Windows refuse d’ouvrir le bureau à l’agent ({error}).")))
+    open_desktop(&sid).map_err(|error| crate::kernel::i18n::fr(format!("Windows refuse d’ouvrir le bureau à l’agent ({error}).")))
 }
 
 /// Ligne de commande Windows : chaque argument entre guillemets s’il le faut, barres obliques inverses doublées devant
@@ -655,7 +655,7 @@ pub fn spawn(launch: Launch) -> Result<Spawned, String> {
     unsafe { DeleteProcThreadAttributeList(list) };
     drop((write, input, errors));
     if created == 0 {
-        return Err(crate::i18n::fr(format!("Windows refuse de lancer le processus (erreur {error}).")));
+        return Err(crate::kernel::i18n::fr(format!("Windows refuse de lancer le processus (erreur {error}).")));
     }
     unsafe { CloseHandle(process.hThread) };
     Ok(Spawned { pid: process.dwProcessId, stdout, process: unsafe { OwnedHandle::from_raw_handle(process.hProcess as _) } })
@@ -898,7 +898,7 @@ mod tests {
         let enclosure = super::super::enclosure::Enclosure {
             agent: "essai".into(),
             cwd: work.clone(),
-            folders: vec![crate::agent_skill_fence::AgentFolder { path: read_only.clone(), writable: false }],
+            folders: vec![crate::agents::agent_skill_fence::AgentFolder { path: read_only.clone(), writable: false }],
             denied: vec![denied.clone()],
             open: false,
         };
@@ -1055,7 +1055,7 @@ mod tests {
         let enclosure = super::super::enclosure::Enclosure {
             agent: "essai-jeton".into(),
             cwd: work.clone(),
-            folders: vec![crate::agent_skill_fence::AgentFolder { path: read_only.clone(), writable: false }],
+            folders: vec![crate::agents::agent_skill_fence::AgentFolder { path: read_only.clone(), writable: false }],
             denied: vec![denied.clone()],
             open: false,
         };
@@ -1162,7 +1162,7 @@ mod tests {
                     });
                     let answer = answer.unwrap_or_else(|error| error.to_string());
                     check("Jeton restreint : Alfred joint le serveur OpenCode", answer.starts_with("HTTP/1.1"), answer.lines().next().unwrap_or_default().to_string());
-                    let _ = crate::process_tree::terminate_tree(server.pid);
+                    let _ = crate::platform::process_tree::terminate_tree(server.pid);
                     use std::os::windows::io::AsRawHandle;
                     unsafe { windows_sys::Win32::System::Threading::TerminateProcess(server.process.as_raw_handle() as HANDLE, 1) };
                     let _ = &mut server;

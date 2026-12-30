@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::error::{AppError, AppResult};
-use crate::state::AppState;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
 
 const SETTING: &str = "memory.settings";
 /// Version des réglages. 1 : la mémoire est activée d’office (AP-131). Des réglages plus anciens se reprennent une fois.
@@ -174,7 +174,7 @@ fn closed() -> Settings {
 
 fn stored(db: &rusqlite::Connection) -> AppResult<Settings> {
     // Lus, les réglages d’avant passent par la reprise ([`upgraded`]).
-    let kept = crate::app_db::get_typed_or(db, SETTING, || Some(closed()))?;
+    let kept = crate::kernel::app_db::get_typed_or(db, SETTING, || Some(closed()))?;
     Ok(kept.map(upgraded).unwrap_or_default())
 }
 
@@ -186,7 +186,7 @@ pub fn load(state: &AppState) -> AppResult<Settings> {
 #[cfg(test)]
 pub fn save(state: &AppState, settings: &Settings) -> AppResult<()> {
     let db = state.app_db()?;
-    crate::app_db::set_setting(&db, SETTING, &serde_json::to_value(settings)?)
+    crate::kernel::app_db::set_setting(&db, SETTING, &serde_json::to_value(settings)?)
 }
 
 /// Change les réglages rangés, sans qu’un autre changement se glisse entre la lecture et l’écriture. Rend les réglages
@@ -196,7 +196,7 @@ pub fn change(state: &AppState, work: impl FnOnce(&mut Settings) -> AppResult<()
     let before = stored(&db)?;
     let mut after = before.clone();
     work(&mut after)?;
-    crate::app_db::set_setting(&db, SETTING, &serde_json::to_value(&after)?)?;
+    crate::kernel::app_db::set_setting(&db, SETTING, &serde_json::to_value(&after)?)?;
     Ok((before, after))
 }
 
@@ -205,7 +205,7 @@ pub fn change(state: &AppState, work: impl FnOnce(&mut Settings) -> AppResult<()
 pub fn upgrade(state: &AppState) -> AppResult<bool> {
     let stored = {
         let db = state.app_db()?;
-        crate::app_db::get_setting(&db, SETTING)?
+        crate::kernel::app_db::get_setting(&db, SETTING)?
     };
     let old = stored.and_then(|value| serde_json::from_value::<Settings>(value).ok()).is_some_and(|settings| settings.revision < REVISION);
     if old {
@@ -228,7 +228,7 @@ pub fn allow_online(state: &AppState) -> AppResult<()> {
 /// Alfred, reconnu au nom du dossier de ses données, écrit dans les documents de l’utilisateur.
 pub fn default_folder(state: &AppState) -> PathBuf {
     let real = !cfg!(test) && is_real_data_dir(&state.data_dir);
-    match crate::layout::home_dir().filter(|_| real) {
+    match crate::kernel::layout::home_dir().filter(|_| real) {
         Some(home) if home.is_dir() => home.join("Documents").join("Alfred").join("Memoire"),
         _ => state.data_dir.join("Memoire"),
     }
@@ -333,12 +333,12 @@ mod tests {
     /// Réglages tels qu’une version d’avant AP-131 les a rangés.
     fn store_old(state: &AppState, old: Value) {
         let db = state.app_db.lock().unwrap();
-        crate::app_db::set_setting(&db, SETTING, &old).unwrap();
+        crate::kernel::app_db::set_setting(&db, SETTING, &old).unwrap();
     }
 
     #[test]
     fn a_new_installation_notes_everything_later_modules_included() {
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         assert!(!upgrade(&state).unwrap(), "rien de rangé : rien à reprendre");
         let settings = load(&state).unwrap();
         assert!(settings.active("reunions") && settings.active("agent") && settings.active("agent:cree-demain"));
@@ -377,7 +377,7 @@ mod tests {
         ];
         for (old, a, b, later, told) in cases {
             for paused in [false, true] {
-                let (state, _dir) = crate::clients::testing::test_state();
+                let (state, _dir) = crate::accounts::clients::testing::test_state();
                 let mut old = old.clone();
                 old["paused"] = json!(paused);
                 store_old(&state, old.clone());
@@ -403,7 +403,7 @@ mod tests {
     #[test]
     fn online_services_wait_for_the_user_unless_they_already_worked() {
         for (old, online) in [(json!({ "enabled": true }), true), (json!({ "enabled": false, "modules": { "a": "toujours" } }), true), (json!({ "enabled": false }), false)] {
-            let (state, _dir) = crate::clients::testing::test_state();
+            let (state, _dir) = crate::accounts::clients::testing::test_state();
             store_old(&state, old);
             assert_eq!(load(&state).unwrap().online, online);
             allow_online(&state).unwrap();
@@ -413,12 +413,12 @@ mod tests {
 
     #[test]
     fn unreadable_settings_keep_memory_off_until_the_user_turns_it_on() {
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         store_old(&state, json!({ "enabled": "peut-être" }));
         assert!(!load(&state).unwrap().any_active() && !upgrade(&state).unwrap());
         change(&state, |settings| apply(settings, &json!({ "general": true }))).unwrap();
         assert!(load(&state).unwrap().active("reunions"));
-        let copy = crate::app_db::get_setting(&state.app_db.lock().unwrap(), &format!("{SETTING}.illisible")).unwrap();
+        let copy = crate::kernel::app_db::get_setting(&state.app_db.lock().unwrap(), &format!("{SETTING}.illisible")).unwrap();
         assert_eq!(copy, Some(json!({ "enabled": "peut-être" })));
     }
 
@@ -427,7 +427,7 @@ mod tests {
     fn only_the_real_alfred_writes_in_the_documents_of_the_user() {
         assert!(is_real_data_dir(Path::new("/Users/lea/Library/Application Support/app.alfred.desktop")));
         assert!(!is_real_data_dir(Path::new("/tmp/essai/data")) && !is_real_data_dir(Path::new("/tmp/app.alfred.desktop-copie")));
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         assert!(default_folder(&state).starts_with(&state.data_dir));
     }
 

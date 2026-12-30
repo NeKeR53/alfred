@@ -3,13 +3,12 @@
 //! Le contrat du domaine : ce que les autres peuvent lui demander, et les données échangées. Il ne cite que le noyau et
 //! d’autres contrats. Un appelant passe par `state.port::<dyn memory::api::…>()` (`docs/domaines.md`).
 
-#![allow(dead_code)]
 
 use chrono::{DateTime, Local};
 use serde_json::Value;
 
-use crate::error::AppResult;
-use crate::state::AppState;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
 
 /// Source des notes de l’agent (pas un module de l’espace).
 pub const AGENT_SOURCE: &str = "agent";

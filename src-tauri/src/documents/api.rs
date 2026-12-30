@@ -2,7 +2,6 @@
 //!
 //! Le contrat du domaine : ce que les autres peuvent lui demander, et les données échangées. Il ne cite que le noyau et
 //! d’autres contrats. Un appelant passe par `state.port::<dyn documents::api::…>()` (`docs/domaines.md`).
-#![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,10 +9,10 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 
-use crate::error::{AppError, AppResult};
-use crate::state::AppState;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
 
-pub use crate::document_blocks::Block;
+pub use crate::kernel::document_blocks::Block;
 
 /// Un fichier à lire.
 pub struct Source<'a> {

@@ -12,9 +12,9 @@ use super::api::{
     TurnEnd,
 };
 use super::{activities, closing, hearing, questions::Question, tell};
-use crate::error::AppResult;
-use crate::ports::Ports;
-use crate::state::AppState;
+use crate::kernel::error::AppResult;
+use crate::kernel::ports::Ports;
+use crate::kernel::state::AppState;
 
 struct Notices;
 struct Shows;
@@ -157,7 +157,7 @@ impl Showing for Shows {
     }
 
     fn recording_kept(&self, state: &AppState, meeting: &str) {
-        let kept = super::live::recorded(meeting).unwrap_or_else(|| crate::i18n::tr("Réunion gardée."));
+        let kept = super::live::recorded(meeting).unwrap_or_else(|| crate::kernel::i18n::tr("Réunion gardée."));
         super::followup::kept(state, meeting, &kept);
     }
 
@@ -347,25 +347,5 @@ impl Exchanges for Talk {
 
     fn without_marks(&self, reply: &str) -> String {
         super::subject::strip(reply).0
-    }
-
-    fn marked_say(&self, reply: &str) -> Option<String> {
-        super::subject::said(reply)
-    }
-
-    fn marked_aloud(&self, reply: &str) -> Option<String> {
-        super::subject::said_aloud(reply)
-    }
-
-    fn marked_voice(&self, reply: &str) -> Option<String> {
-        super::subject::said_voice(reply)
-    }
-
-    fn order_words(&self, text: &str) -> String {
-        super::orders::bare(text)
-    }
-
-    fn names_music(&self, said: &str) -> bool {
-        super::orders::names_music(said)
     }
 }

@@ -28,8 +28,8 @@ use tokio::time::Instant;
 
 use crate::meetings::api::AlfredInMeeting;
 use crate::voice::api::Speech;
-use crate::error::{arg, AppError, AppResult};
-use crate::state::AppState;
+use crate::kernel::error::{arg, AppError, AppResult};
+use crate::kernel::state::AppState;
 
 /// Fenêtre de la réunion relue pour trouver la question.
 pub const WINDOW: Duration = Duration::from_secs(90);
@@ -197,7 +197,7 @@ pub async fn answer<I: Io>(io: &I, mut decisions: mpsc::UnboundedReceiver<Decisi
     };
     let recent = match recent {
         Ok(recent) if recent.transcript.trim().is_empty() => {
-            return fail(io, crate::i18n::tr("Je n’ai rien entendu dans la réunion ces 90 dernières secondes."), None)
+            return fail(io, crate::kernel::i18n::tr("Je n’ai rien entendu dans la réunion ces 90 dernières secondes."), None)
         }
         Ok(recent) => recent,
         Err(error) => return fail(io, error.message, None),
@@ -209,10 +209,10 @@ pub async fn answer<I: Io>(io: &I, mut decisions: mpsc::UnboundedReceiver<Decisi
         asked = tokio::time::timeout(AGENT_WAIT, io.ask(recent)) => asked,
     };
     let reply = match asked {
-        Err(_) => return fail(io, crate::i18n::tr("Alfred n’a pas répondu à temps."), None),
+        Err(_) => return fail(io, crate::kernel::i18n::tr("Alfred n’a pas répondu à temps."), None),
         Ok(Err(error)) => return fail(io, error.message, None),
         Ok(Ok((None, conversation))) => {
-            return fail(io, crate::i18n::tr("Alfred n’a pas trouvé de question à laquelle répondre dans la réunion."), conversation)
+            return fail(io, crate::kernel::i18n::tr("Alfred n’a pas trouvé de question à laquelle répondre dans la réunion."), conversation)
         }
         Ok(Ok((Some(reply), _))) => reply,
     };
@@ -305,7 +305,7 @@ fn fail<I: Io>(io: &I, message: String, conversation: Option<String>) -> End {
 
 /// L’annonce d’Alfred, dans la langue de l’utilisateur.
 fn announce() -> String {
-    crate::i18n::tr("Ici Alfred.")
+    crate::kernel::i18n::tr("Ici Alfred.")
 }
 
 /// La réponse s’annonce-t-elle déjà au nom d’Alfred ?
@@ -499,16 +499,16 @@ impl Io for AlfredIo {
         async move {
             let conversation = {
                 let state = state.clone();
-                crate::blocking::run(move || super::pill_conversation(&state))?
+                crate::kernel::blocking::run(move || super::pill_conversation(&state))?
             };
             let started = now_ms();
             let _answering = Answering::of(&conversation);
-            let text = crate::i18n::tr("Réponds à la question posée en réunion.");
+            let text = crate::kernel::i18n::tr("Réponds à la question posée en réunion.");
             let answer = super::ask_agent(&state, uuid::Uuid::new_v4().to_string(), &conversation, true, text, vec![context(&recent)], Default::default(), None).await?;
             let used = answer["conversation"].as_str().unwrap_or(&conversation).to_string();
             if answer["status"].as_str().unwrap_or("done") != "done" {
                 let message =
-                    answer["error"].as_str().map(str::to_string).unwrap_or_else(|| crate::i18n::tr("L’agent n’a pas fini sa réponse."));
+                    answer["error"].as_str().map(str::to_string).unwrap_or_else(|| crate::kernel::i18n::tr("L’agent n’a pas fini sa réponse."));
                 return Err(AppError::new(message));
             }
             Ok((take(&used, started), Some(used)))
@@ -519,10 +519,10 @@ impl Io for AlfredIo {
         use crate::voice::api::MeetingVoice as Voice;
         Err(AppError::new(match self.state.port::<dyn Speech>().meeting_voice() {
             Voice::Ready(device) => return Ok(device),
-            Voice::Missing => crate::i18n::tr(
+            Voice::Missing => crate::kernel::i18n::tr(
                 "Aucun micro de réunion : installez BlackHole (macOS) ou VB-Cable (Windows), puis choisissez-le dans Réglages › Voix › En réunion.",
             ),
-            Voice::Off => crate::i18n::tr(
+            Voice::Off => crate::kernel::i18n::tr(
                 "Le micro de réunion est éteint : allumez-le dans Réglages › Voix › En réunion, puis choisissez-le comme micro dans l’app de réunion.",
             ),
         }))
@@ -539,7 +539,7 @@ impl Io for AlfredIo {
 
     fn say(&self, text: String, started: oneshot::Sender<()>) -> impl Future<Output = AppResult<()>> + Send {
         let state = self.state.clone();
-        let source = Some(crate::i18n::tr("Réponse dite en réunion"));
+        let source = Some(crate::kernel::i18n::tr("Réponse dite en réunion"));
         self.state.port::<dyn Speech>().remember_speaker(&text, crate::voice::api::Speaker { source, ..Default::default() });
         async move { state.port::<dyn Speech>().say_live(&state, &text, started).await }
     }

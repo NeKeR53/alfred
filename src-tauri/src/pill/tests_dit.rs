@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::speak_reply;
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 use crate::voice::elsewhere::tests::{pretend, pretend_call, ONE};
 use crate::voice::reply::{replay, speak_turn};
 use crate::voice::said;
@@ -17,17 +17,17 @@ fn now() -> i64 {
 }
 
 fn traces(state: &AppState) -> Vec<Value> {
-    crate::agent_traces::list(state, 10).unwrap().into_iter().filter(|trace| trace["kind"] == "spoken").collect()
+    crate::agents::agent_traces::list(state, 10).unwrap().into_iter().filter(|trace| trace["kind"] == "spoken").collect()
 }
 
 fn asked(state: &AppState) -> Vec<Value> {
-    crate::agent_traces::list(state, 10).unwrap().into_iter().filter(|trace| trace["kind"] == "asked").collect()
+    crate::agents::agent_traces::list(state, 10).unwrap().into_iter().filter(|trace| trace["kind"] == "asked").collect()
 }
 
 /// Pose une question par l’outil des agents ; rend son identifiant et l’heure d’avant.
 async fn ask(state: &Arc<AppState>, conversation: &str, args: Value) -> (String, i64) {
     let since = now();
-    let answer = crate::agent_tools::run_tool(state, conversation, "ask_user", &args).await.unwrap();
+    let answer = crate::entry::agent_tools::run_tool(state, conversation, "ask_user", &args).await.unwrap();
     (answer["asked"].as_str().unwrap().to_string(), since)
 }
 
@@ -59,7 +59,7 @@ async fn end_of_turn(state: &Arc<AppState>, conversation: &str, text: &str, ques
 async fn a_routed_agent_answer_is_written_as_it_is_heard() {
     let _one = ONE.lock().await;
     pretend(false, false);
-    let (state, _dir) = crate::clients::testing::test_state();
+    let (state, _dir) = crate::accounts::clients::testing::test_state();
     assert!(traces(&state).is_empty());
     let heard = crate::voice::use_mute_voice().await;
     let conversation = "agent:t3";
@@ -85,7 +85,7 @@ async fn a_routed_agent_answer_is_written_as_it_is_heard() {
 async fn a_trace_is_left_only_for_what_alfred_thread_does_not_carry() {
     let _one = ONE.lock().await;
     pretend(false, false);
-    let (state, _dir) = crate::clients::testing::test_state();
+    let (state, _dir) = crate::accounts::clients::testing::test_state();
     assert!(traces(&state).is_empty());
     let heard = crate::voice::use_mute_voice().await;
 
@@ -112,7 +112,7 @@ async fn a_trace_is_left_only_for_what_alfred_thread_does_not_carry() {
 async fn a_broken_journal_never_mutes_the_voice() {
     let _one = ONE.lock().await;
     pretend(false, false);
-    let (state, _dir) = crate::clients::testing::test_state();
+    let (state, _dir) = crate::accounts::clients::testing::test_state();
     assert!(traces(&state).is_empty());
     state.app_db.lock().unwrap().execute_batch("DROP TABLE voice_said;").unwrap();
     let heard = crate::voice::use_mute_voice().await;
@@ -134,7 +134,7 @@ async fn a_broken_journal_never_mutes_the_voice() {
 async fn a_spoken_question_is_written_once_and_noted_as_said() {
     let _one = ONE.lock().await;
     pretend(false, false);
-    let (state, _dir) = crate::clients::testing::test_state();
+    let (state, _dir) = crate::accounts::clients::testing::test_state();
     assert!(traces(&state).is_empty());
     let heard = crate::voice::use_mute_voice().await;
     let (id, since) = ask(&state, "fil-dit", json!({ "question": "Je commande ?", "choices": ["Oui", "Non"] })).await;
@@ -158,7 +158,7 @@ async fn a_spoken_question_is_written_once_and_noted_as_said() {
 async fn sentences_written_apart_leave_no_trace() {
     let _one = ONE.lock().await;
     pretend(false, false);
-    let (state, _dir) = crate::clients::testing::test_state();
+    let (state, _dir) = crate::accounts::clients::testing::test_state();
     assert!(traces(&state).is_empty());
     let heard = crate::voice::use_mute_voice().await;
     let reply = "<say>Le panier est prêt.</say>\n\nIl coûte 45 €.\n\nJe commande ?";
@@ -174,7 +174,7 @@ async fn sentences_written_apart_leave_no_trace() {
 async fn a_silent_question_is_written_and_not_marked() {
     let _one = ONE.lock().await;
     pretend_call();
-    let (state, _dir) = crate::clients::testing::test_state();
+    let (state, _dir) = crate::accounts::clients::testing::test_state();
     let heard = crate::voice::use_mute_voice().await;
     let (id, since) = ask(&state, "fil-muet", json!({ "question": "Quel titre ?", "choices": ["Oui", "Non"] })).await;
     let answer = turn(&state, "fil-muet", "", since, "typed").await;
@@ -192,7 +192,7 @@ async fn a_silent_question_is_written_and_not_marked() {
 async fn a_typed_request_is_read_aloud_only_on_demand() {
     let _one = ONE.lock().await;
     pretend(false, false);
-    let (state, _dir) = crate::clients::testing::test_state();
+    let (state, _dir) = crate::accounts::clients::testing::test_state();
     assert!(traces(&state).is_empty());
     let heard = crate::voice::use_mute_voice().await;
     let quiet = turn(&state, "tape", "<say>Paul arrive jeudi.</say>", now(), "typed").await;
@@ -208,14 +208,14 @@ async fn a_typed_request_is_read_aloud_only_on_demand() {
 /// « Information » en double. Les autres fils montrent les leurs.
 #[tokio::test(flavor = "multi_thread")]
 async fn each_thread_reads_its_own_questions() {
-    let (state, _dir) = crate::clients::testing::test_state();
-    let saved = crate::agent_roster::save_by_user(&state, &json!({ "name": "T3 Code", "mission": "Code." })).unwrap();
+    let (state, _dir) = crate::accounts::clients::testing::test_state();
+    let saved = crate::agents::agent_roster::save_by_user(&state, &json!({ "name": "T3 Code", "mission": "Code." })).unwrap();
     let agent = saved["id"].as_str().unwrap().to_string();
-    crate::agent_roster::bind(&state, "c-code", &agent).unwrap();
+    crate::agents::agent_roster::bind(&state, "c-code", &agent).unwrap();
     {
         let db = state.app_db.lock().unwrap();
-        let passage = crate::app_db::AgentScope { module: "automatisation:relances".into(), ..Default::default() };
-        crate::app_db::set_agent_scope(&db, "auto-code", &passage).unwrap();
+        let passage = crate::kernel::app_db::AgentScope { module: "automatisation:relances".into(), ..Default::default() };
+        crate::kernel::app_db::set_agent_scope(&db, "auto-code", &passage).unwrap();
         db.execute("INSERT INTO agent_bindings (conversation, agent) VALUES ('auto-code', ?1)", [&agent]).unwrap();
     }
     let (first, _) = ask(&state, "c-code", json!({ "question": "Je pousse ?", "choices": ["Oui", "Non"] })).await;
@@ -225,7 +225,7 @@ async fn each_thread_reads_its_own_questions() {
         super::pill().forget(&id);
     }
     let read = |conversation: Option<&str>| -> Vec<String> {
-        let traces = crate::agent_traces::list_for(&state, 10, conversation).unwrap();
+        let traces = crate::agents::agent_traces::list_for(&state, 10, conversation).unwrap();
         assert!(traces.iter().all(|trace| trace["kind"] == "asked"), "{traces:?}");
         traces.iter().map(|trace| trace["text"].as_str().unwrap().to_string()).collect()
     };
@@ -234,16 +234,16 @@ async fn each_thread_reads_its_own_questions() {
     assert_eq!(read(Some("c-code")), ["T3 Code : Je pousse ?\n\n- Oui\n- Non", "T3 Code : Je relance ?\n\n- Oui\n- Non"]);
     assert_eq!(read(Some("fil")), ["Je note ?\n\n- Oui\n- Non"]);
     assert_eq!(read(Some("ailleurs")), Vec::<String>::new());
-    let command = crate::clients::testing::invoke(&state, "roster.traces", json!({ "conversation": "fil" })).await.unwrap();
+    let command = crate::accounts::clients::testing::invoke(&state, "roster.traces", json!({ "conversation": "fil" })).await.unwrap();
     assert_eq!(command.as_array().unwrap().len(), 1);
 }
 
 /// La question d’un délégué s’écrit chez celle qui lui a confié la tâche, où sa réponse arrivera.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_delegate_question_is_written_where_its_answer_goes() {
-    let (state, _dir) = crate::clients::testing::test_state();
+    let (state, _dir) = crate::accounts::clients::testing::test_state();
     let tasks = json!({ "tasks": [{ "key": "notes", "goal": "Module notes" }] });
-    crate::agent_tools::run_tool(&state, "donneur", "delegate", &tasks).await.unwrap();
+    crate::entry::agent_tools::run_tool(&state, "donneur", "delegate", &tasks).await.unwrap();
     let ready = crate::agents::delegation::claim(&state, None, &[], &[]).unwrap();
     crate::agents::delegation::attach(&state, ready[0]["id"].as_str().unwrap(), "delegue-dit").unwrap();
     let (id, _) = ask(&state, "delegue-dit", json!({ "question": "Je continue ?", "choices": ["Oui", "Non"] })).await;

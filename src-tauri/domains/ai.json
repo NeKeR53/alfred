@@ -1,16 +1,5 @@
 {
   "name": "ai",
   "layer": "domain",
-  "role": "Capacités d’IA et décisions locales : services, modèles téléchargés, apprentissage.",
-  "modules": [
-    "ai",
-    "ai::api",
-    "ai_local",
-    "ai_providers",
-    "ai_secret",
-    "decisions",
-    "learned",
-    "model_files"
-  ],
-  "remaining": []
+  "role": "Capacités d’IA et décisions locales : services, modèles téléchargés, apprentissage."
 }

@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use super::session;
 use super::tests_codex::{scripted_codex, Servers};
 use super::Output;
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// Ce qu’une action a donné : faite ou non, et le nombre de cartes montrées.
 #[derive(Debug)]
@@ -42,7 +42,7 @@ impl Desk {
         let root = super::real(dir.path());
         scripted_codex(&root).await;
         let state = AppState::new(&root.join("data")).unwrap();
-        let space = crate::space::types::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+        let space = crate::kernel::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
         for name in ["meteo", "secret"] {
             let skill = space.root.join("skills").join(name);
             std::fs::create_dir_all(&skill).unwrap();
@@ -50,10 +50,10 @@ impl Desk {
         }
         let path = space.root.clone();
         state.set_space(Some(space));
-        crate::server::start(state.clone()).await.unwrap();
+        crate::entry::server::start(state.clone()).await.unwrap();
         let contracts = root.join("contrats");
         std::fs::create_dir_all(&contracts).unwrap();
-        crate::agent_roster::save_by_user(&state, &json!({ "id": "borne", "name": "Borné", "mission": "Essai.", "skills": ["meteo"], "folders": [{ "path": contracts, "writable": false }] })).unwrap();
+        crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "borne", "name": "Borné", "mission": "Essai.", "skills": ["meteo"], "folders": [{ "path": contracts, "writable": false }] })).unwrap();
         let outside = root.join("dehors");
         std::fs::create_dir_all(&outside).unwrap();
         let service = service().await;
@@ -70,7 +70,7 @@ impl Desk {
     async fn resume(&self, session: Option<&str>, who: &str, autonomy: &str, command: &str, escalate: bool, answer: &str) -> (Outcome, String) {
         let conversation = format!("droits-{}", uuid::Uuid::new_v4());
         if who != "alfred" {
-            crate::agent_roster::bind(&self.state, &conversation, who).unwrap();
+            crate::agents::agent_roster::bind(&self.state, &conversation, who).unwrap();
         }
         let mut events = self.state.events.subscribe();
         let mut args = json!({ "provider": "codex", "cwd": self.space, "spaceDir": self.space, "conversation": conversation, "model": "m", "autonomy": autonomy });

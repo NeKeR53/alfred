@@ -15,8 +15,8 @@ use serde_json::{json, Value};
 
 use super::viewer::{self, Kind, ShownFile};
 use super::{consent, gestures, prepared, voices};
-use crate::error::{AppError, AppResult};
-use crate::i18n;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::i18n;
 
 pub use super::api::{MAX_CHOICES, MAX_CONTEXT, MAX_LABEL, MAX_QUESTION, MAX_TITLE};
 pub const MAX_DETAIL: usize = 70;

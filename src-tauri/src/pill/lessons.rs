@@ -14,10 +14,10 @@ use serde_json::{json, Value};
 use super::gestures::{self, Act, Screen};
 use super::questions::{self, Answer, Question};
 use super::{consent, prepared, publish, run, Effect, Phase, Pill};
-use crate::error::{arg, AppError, AppResult};
+use crate::kernel::error::{arg, AppError, AppResult};
 use super::ties::laya;
 use crate::ai::api::{Decisions, Entry, Gesture, GestureDone, Named, Routing, Source, Status, GESTURE_ID, GESTURE_MAX_WORDS};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// Des mots dits après un geste le corrigent pendant ce temps.
 const AFTER: Duration = Duration::from_secs(15);
@@ -335,7 +335,7 @@ pub(super) fn learn_later(state: &Arc<AppState>) {
     let state = state.clone();
     super::background(async move {
         for noted in noted {
-            crate::blocking::run(|| note(&state, noted));
+            crate::kernel::blocking::run(|| note(&state, noted));
         }
         for lesson in &lessons {
             learn(&state, lesson);
@@ -363,7 +363,7 @@ fn learn(state: &AppState, lesson: &Lesson) -> bool {
     if risky || text.chars().count() > GESTURE_MAX_WORDS || text.contains('\n') {
         return false;
     }
-    match crate::blocking::run(|| state.port::<dyn Decisions>().learn(state, GESTURE_ID, text, lesson.gesture.id(), lesson.source)) {
+    match crate::kernel::blocking::run(|| state.port::<dyn Decisions>().learn(state, GESTURE_ID, text, lesson.gesture.id(), lesson.source)) {
         Ok(_) => true,
         Err(error) => {
             log::warn!("Geste non appris : {}", error.message);
@@ -402,7 +402,7 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
         value => value.as_str().map(|target| target.trim().to_string()).filter(|target| !target.is_empty()),
     };
     // La question d’un passage attend dans le fil de l’agent, sous son adresse.
-    let agent = crate::blocking::run(|| state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation));
+    let agent = crate::kernel::blocking::run(|| state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation));
     let thread = format!("{}{agent}", super::tell::AGENT_TARGET);
     let (unclear, effect, next) = {
         let mut pill = super::pill();
@@ -442,8 +442,8 @@ pub fn left_since_yesterday(question: Question, text: &str) -> Value {
 mod tests {
     use super::super::{now_ms, Heard};
     use super::*;
-    use crate::clients::testing::test_state;
-    use crate::learned::{gestes, journal};
+    use crate::accounts::clients::testing::test_state;
+    use crate::ai::learned::{gestes, journal};
 
     fn asked(id: &str, conversation: &str, args: Value) -> Question {
         let mut question = questions::parse(&args, conversation, "Mails", now_ms()).unwrap();
@@ -576,8 +576,8 @@ mod tests {
     #[test]
     fn a_gesture_has_its_line_in_the_thread_of_alfred() {
         let (state, _dir) = test_state();
-        crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Mes mails.", "instructions": "Lis.", "skills": [] })).unwrap();
-        crate::agent_roster::bind(&state, "c1", "mails").unwrap();
+        crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Mes mails.", "instructions": "Lis.", "skills": [] })).unwrap();
+        crate::agents::agent_roster::bind(&state, "c1", "mails").unwrap();
         let mut pill = facing(mails("q", "c1"), Some("b"));
         laya(&mut pill, "ça me va bien", Gesture::Agree, Act::Approve("b".into()));
         pill.undo("q");
@@ -775,7 +775,7 @@ mod tests {
         }
         assert!(learn(&state, &lesson("envoie-le lundi", Gesture::Other)));
         assert!(!learn(&state, &lesson(&"mot ".repeat(60), Gesture::Other)));
-        let kept = crate::learned::store(&state, gestes::ID).unwrap().examples().unwrap();
+        let kept = crate::ai::learned::store(&state, gestes::ID).unwrap().examples().unwrap();
         let kept: Vec<(&str, &str)> = kept.iter().map(|example| (example.text.as_str(), example.label.as_str())).collect();
         assert_eq!(kept, [("c’est nickel, expédie", "accord"), ("envoie-le lundi", "autre")]);
     }
@@ -787,7 +787,7 @@ mod tests {
         let gesture = |id: &str| json!({ "gesture": id });
         let call = |args: Value| {
             let state = state.clone();
-            async move { crate::agent_tools::run_tool(&state, "gestes-outil", "pill_gesture", &args).await }
+            async move { crate::entry::agent_tools::run_tool(&state, "gestes-outil", "pill_gesture", &args).await }
         };
         assert!(call(gesture("autre")).await.unwrap_err().message.contains("n’attend un geste"));
         let question = mails("gestes-outil-q", "gestes-outil");

@@ -28,12 +28,12 @@ use serde_json::{json, Value};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
-use crate::error::{arg, AppError, AppResult};
+use crate::kernel::error::{arg, AppError, AppResult};
 use super::ties::laya;
 use crate::ai::api::{calls_alfred, Action, Call, Choice, Decisions, Source, Speaker, ADDRESS_ID};
 use crate::meetings::api::{cosine, AlfredInMeeting, Recording, Voices, NOT_HIM, REJOIN, VOICE_MATCH};
 pub(crate) use crate::meetings::api::{is_user, user_name};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 use crate::voice::api::vad::Endpointing;
 
 #[cfg(test)]
@@ -111,10 +111,10 @@ const LATE: Duration = Duration::from_secs(20);
 /// Une demande partie à part (action préparée) sans réponse après ce temps : Alfred le dit et la clôt.
 const GIVE_UP: Duration = Duration::from_secs(600);
 /// Ce qu’Alfred dit d’une demande, en français : `tr` les traduit.
-pub(super) const BEHIND: &str = crate::i18n::fr("Je finis la demande d’avant, puis je prends celle-ci.");
-pub(super) const STILL: &str = crate::i18n::fr("C’est plus long que prévu, j’y travaille encore.");
-pub(super) const SHOWN: &str = crate::i18n::fr("J’ai pris la demande, la suite s’affiche.");
-pub(super) const NO_ANSWER: &str = crate::i18n::fr("Je n’ai pas eu de réponse à cette demande.");
+pub(super) const BEHIND: &str = crate::kernel::i18n::fr("Je finis la demande d’avant, puis je prends celle-ci.");
+pub(super) const STILL: &str = crate::kernel::i18n::fr("C’est plus long que prévu, j’y travaille encore.");
+pub(super) const SHOWN: &str = crate::kernel::i18n::fr("J’ai pris la demande, la suite s’affiche.");
+pub(super) const NO_ANSWER: &str = crate::kernel::i18n::fr("Je n’ai pas eu de réponse à cette demande.");
 
 /// Ce qu’il reste d’une demande quand son envoi rend la main.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -571,13 +571,13 @@ impl<W: World> Conversation<W> {
                 }
                 let by = if speaker == Speaker::Other { By::Other(name) } else { By::User };
                 let conversation = self.clone();
-                crate::blocking::spawn(async move { conversation.proposed(request, by, own).await });
+                crate::kernel::blocking::spawn(async move { conversation.proposed(request, by, own).await });
             }
             Action::Help => {
                 if !self.helping.swap(true, Ordering::SeqCst) {
                     let conversation = self.clone();
                     let by = if speaker == Speaker::Other { By::Other(name) } else { By::User };
-                    crate::blocking::spawn(async move {
+                    crate::kernel::blocking::spawn(async move {
                         conversation.helped(request, by, own).await;
                         conversation.helping.store(false, Ordering::SeqCst);
                     });
@@ -599,7 +599,7 @@ impl<W: World> Conversation<W> {
             self.say(BEHIND);
         }
         let conversation = self.clone();
-        crate::blocking::spawn(async move { conversation.follow(request).await });
+        crate::kernel::blocking::spawn(async move { conversation.follow(request).await });
     }
 
     /// Suit la demande : jamais sans suite. Trop longue, en échec ou finie sans un mot, Alfred le dit.
@@ -622,7 +622,7 @@ impl<W: World> Conversation<W> {
         let ended_done = ended == Ended::Done;
         let phrase = match ended {
             Ended::Done => SHOWN.to_string(),
-            Ended::Failed(reason) => crate::i18n::tr(&format!("Je n’ai pas pu le faire : {reason}")),
+            Ended::Failed(reason) => crate::kernel::i18n::tr(&format!("Je n’ai pas pu le faire : {reason}")),
             Ended::Running => {
                 if !late {
                     tokio::time::sleep(LATE).await;
@@ -754,7 +754,7 @@ pub fn tool() -> Value {
 /// Outil `conversation_help` : garde la réponse de la conversation.
 pub fn agent_tool(conversation: &str, args: &Value) -> AppResult<Value> {
     let kind: String = arg(args, "kind")?;
-    let text = crate::error::opt_arg::<String>(args, "text")?.unwrap_or_default().trim().to_string();
+    let text = crate::kernel::error::opt_arg::<String>(args, "text")?.unwrap_or_default().trim().to_string();
     if kind != "nothing" && text.is_empty() {
         return Err(AppError::new("`text` est vide : donne l’information ou l’action proposée, ou `kind` = `nothing`."));
     }
@@ -832,7 +832,7 @@ impl Alfred {
             choices: Vec::new(),
             actions: vec![super::questions::Action { id: "yes".into(), label: yes, primary: true }, super::questions::Action { id: "no".into(), label: no, primary: false }],
             sheet: None,
-            done: Some(crate::i18n::tr("Je m’en occupe.")),
+            done: Some(crate::kernel::i18n::tr("Je m’en occupe.")),
             approval: None,
             automation: Some("conversation".into()),
             passage: None,
@@ -872,7 +872,7 @@ impl World for Alfred {
     }
 
     fn say(&self, phrase: &str, aloud: bool) {
-        let phrase = crate::i18n::tr(phrase);
+        let phrase = crate::kernel::i18n::tr(phrase);
         self.tell(&phrase);
         if let Some(voice) = running().as_ref().filter(|_| aloud).map(|running| running.voice.clone()) {
             // La conversation finit : la phrase n’a plus à se dire.
@@ -919,17 +919,17 @@ impl World for Alfred {
 
     async fn propose(&self, proposal: Proposal) -> Option<bool> {
         let (yes, no) = match (&proposal.by, &proposal.offer) {
-            (By::Other(_), None) => (crate::i18n::tr("Accepter"), crate::i18n::tr("Ignorer")),
-            _ => (crate::i18n::tr("Oui"), crate::i18n::tr("Non")),
+            (By::Other(_), None) => (crate::kernel::i18n::tr("Accepter"), crate::kernel::i18n::tr("Ignorer")),
+            _ => (crate::kernel::i18n::tr("Oui"), crate::kernel::i18n::tr("Non")),
         };
         let said = match &proposal.by {
-            By::User => crate::i18n::tr("Vous avez dit"),
-            By::Other(Some(name)) => crate::i18n::tr(&format!("{name} a dit")),
-            By::Other(None) => crate::i18n::tr("Une autre personne a dit"),
+            By::User => crate::kernel::i18n::tr("Vous avez dit"),
+            By::Other(Some(name)) => crate::kernel::i18n::tr(&format!("{name} a dit")),
+            By::Other(None) => crate::kernel::i18n::tr("Une autre personne a dit"),
         };
         let question = proposal.offer.unwrap_or_else(|| match proposal.by {
-            By::User => crate::i18n::tr("Je m’en occupe ?"),
-            By::Other(_) => crate::i18n::tr("Je le fais ?"),
+            By::User => crate::kernel::i18n::tr("Je m’en occupe ?"),
+            By::Other(_) => crate::kernel::i18n::tr("Je le fais ?"),
         });
         let answer = self.ask(said, &proposal.heard, question, yes.clone(), no).await?;
         Some(answer == yes)
@@ -937,7 +937,7 @@ impl World for Alfred {
 
     async fn help(&self, request: Request) -> Help {
         let state = self.state.clone();
-        let Ok(conversation) = crate::blocking::run(|| super::pill_conversation(&state)) else { return Help::Nothing };
+        let Ok(conversation) = crate::kernel::blocking::run(|| super::pill_conversation(&state)) else { return Help::Nothing };
         helps().remove(&conversation);
         let turn = uuid::Uuid::new_v4().to_string();
         let asked = super::ask_agent(&state, turn, &conversation, true, request.text, vec![help_context(&request.context)], Default::default(), None);
@@ -955,14 +955,14 @@ impl World for Alfred {
     }
 
     fn learn(&self, text: &str, label: &str) {
-        if let Err(error) = crate::blocking::run(|| self.state.port::<dyn Decisions>().learn(&self.state, ADDRESS_ID, text, label, Source::Correction)) {
+        if let Err(error) = crate::kernel::blocking::run(|| self.state.port::<dyn Decisions>().learn(&self.state, ADDRESS_ID, text, label, Source::Correction)) {
             log::warn!("Conversation : exemple non gardé ({})", error.message);
         }
     }
 
     fn mark(&self, start_ms: u64, state: &str) {
         let meeting = self.meeting();
-        crate::blocking::run(|| {
+        crate::kernel::blocking::run(|| {
             if let Err(error) = self.state.port::<dyn Recording>().note_ask(&self.state, meeting, start_ms, "Alfred", state) {
                 log::warn!("Conversation : demande non notée ({})", error.message);
             }
@@ -1014,7 +1014,7 @@ pub fn active() -> bool {
 }
 
 pub fn load(state: &AppState) -> Settings {
-    let stored = state.app_db.lock().ok().and_then(|db| crate::app_db::get_setting(&db, SETTING).ok().flatten());
+    let stored = state.app_db.lock().ok().and_then(|db| crate::kernel::app_db::get_setting(&db, SETTING).ok().flatten());
     settings_of(stored)
 }
 
@@ -1050,7 +1050,7 @@ pub(crate) fn heard(meeting: &str, start_ms: u64, end_ms: u64, track: usize, tex
 /// La voix d’Alfred, une phrase après l’autre : l’enregistrement écrit du silence pendant ce temps.
 async fn speak(state: Arc<AppState>, mut phrases: tokio::sync::mpsc::UnboundedReceiver<String>) {
     while let Some(phrase) = phrases.recv().await {
-        let headset = load(&state).barge_in && crate::blocking::run(|| state.port::<dyn crate::voice::api::Microphone>().headset());
+        let headset = load(&state).barge_in && crate::kernel::blocking::run(|| state.port::<dyn crate::voice::api::Microphone>().headset());
         // Au casque, le micro reste entendu : parler coupe la voix.
         let meeting = state.port::<dyn AlfredInMeeting>();
         let barge = meeting.speech_starts(&phrase, headset).ok().flatten();
@@ -1102,7 +1102,7 @@ pub fn start(state: &Arc<AppState>) {
         }
         if state.port::<dyn Recording>().recording() {
             drop(slot);
-            let reason = crate::i18n::tr("Une réunion s’enregistre déjà.");
+            let reason = crate::kernel::i18n::tr("Une réunion s’enregistre déjà.");
             return super::hearing::failed(state, super::tell::MEETING_TARGET, &reason);
         }
         *slot = Some(Running { state: state.clone(), conversation: conversation.clone(), started: Instant::now(), voice });
@@ -1114,7 +1114,7 @@ pub fn start(state: &Arc<AppState>) {
     super::background(async move {
         let settings = {
             let state = state.clone();
-            crate::blocking::run(move || load(&state))
+            crate::kernel::blocking::run(move || load(&state))
         };
         super::ties::stop_voice().await;
         let created = state.port::<dyn Recording>().start_conversation(&state, settings.end_silence_ms).await;
@@ -1136,7 +1136,7 @@ pub fn start(state: &Arc<AppState>) {
             let _ = state.port::<dyn Recording>().stop(&state);
             return;
         }
-        conversation.world.tell(&crate::i18n::tr("J’écoute. Prévenez les personnes présentes."));
+        conversation.world.tell(&crate::kernel::i18n::tr("J’écoute. Prévenez les personnes présentes."));
         super::background(speak(state.clone(), phrases));
         let idle = (settings.idle_seconds > 0).then(|| Duration::from_secs(u64::from(settings.idle_seconds)));
         conversation.run(idle).await;
@@ -1151,7 +1151,7 @@ pub fn stop() -> bool {
         running().take();
         super::pill().live_since = None;
     }
-    crate::blocking::run(|| {
+    crate::kernel::blocking::run(|| {
         if let Err(error) = state.port::<dyn Recording>().stop(&state) {
             log::info!("Conversation arrêtée : {}", error.message);
         }
@@ -1162,16 +1162,16 @@ pub fn stop() -> bool {
 /// La phrase de fin, en français : `tr` la traduit avec ses deux comptes.
 fn kept(minutes: u64, voices: usize, requests: u32) -> String {
     let voices = match voices {
-        0 => crate::i18n::fr("aucune voix").to_string(),
-        1 => crate::i18n::fr("1 voix").to_string(),
-        _ => crate::i18n::fr(format!("{voices} voix")),
+        0 => crate::kernel::i18n::fr("aucune voix").to_string(),
+        1 => crate::kernel::i18n::fr("1 voix").to_string(),
+        _ => crate::kernel::i18n::fr(format!("{voices} voix")),
     };
     let requests = match requests {
-        0 => crate::i18n::fr("aucune demande").to_string(),
-        1 => crate::i18n::fr("1 demande").to_string(),
-        _ => crate::i18n::fr(format!("{requests} demandes")),
+        0 => crate::kernel::i18n::fr("aucune demande").to_string(),
+        1 => crate::kernel::i18n::fr("1 demande").to_string(),
+        _ => crate::kernel::i18n::fr(format!("{requests} demandes")),
     };
-    crate::i18n::fr(format!("Conversation gardée : {minutes} min, {voices}, {requests}."))
+    crate::kernel::i18n::fr(format!("Conversation gardée : {minutes} min, {voices}, {requests}."))
 }
 
 /// L’enregistrement `meeting` est fini. Si c’était la conversation, rend sa phrase de fin : elle se dit après l’analyse
@@ -1188,7 +1188,7 @@ pub(crate) fn recorded(meeting: &str) -> Option<String> {
     super::pill().live_since = None;
     let (voices, requests) = running.conversation.close();
     let minutes = running.started.elapsed().as_secs().div_ceil(60).max(1);
-    Some(crate::i18n::tr(&kept(minutes, voices, requests)))
+    Some(crate::kernel::i18n::tr(&kept(minutes, voices, requests)))
 }
 
 /// Commandes `pill.live.*`.
@@ -1209,29 +1209,29 @@ pub async fn command(state: &Arc<AppState>, command: &str, args: &Value) -> AppR
         })),
         "pill.live.settings" => {
             let state = state.clone();
-            Ok(serde_json::to_value(crate::blocking::run(move || load(&state)))?)
+            Ok(serde_json::to_value(crate::kernel::blocking::run(move || load(&state)))?)
         }
         "pill.live.setSettings" => {
             let mut settings = {
                 let state = state.clone();
-                crate::blocking::run(move || load(&state))
+                crate::kernel::blocking::run(move || load(&state))
             };
-            if let Some(value) = crate::error::opt_arg::<u32>(args, "endSilenceMs")? {
+            if let Some(value) = crate::kernel::error::opt_arg::<u32>(args, "endSilenceMs")? {
                 settings.end_silence_ms = value;
             }
-            if let Some(value) = crate::error::opt_arg::<u32>(args, "idleSeconds")? {
+            if let Some(value) = crate::kernel::error::opt_arg::<u32>(args, "idleSeconds")? {
                 settings.idle_seconds = value;
             }
-            if let Some(value) = crate::error::opt_arg::<bool>(args, "bargeIn")? {
+            if let Some(value) = crate::kernel::error::opt_arg::<bool>(args, "bargeIn")? {
                 settings.barge_in = value;
             }
             let settings = settings.clamped();
             // Zéro : jamais. Un autre délai vient forcément d’un choix (`load` écarte l’ancien défaut).
             let mut stored = serde_json::to_value(settings)?;
             stored[IDLE_CHOSEN] = json!(settings.idle_seconds != 0);
-            crate::blocking::run(|| -> AppResult<()> {
+            crate::kernel::blocking::run(|| -> AppResult<()> {
                 let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-                crate::app_db::set_setting(&db, SETTING, &stored)
+                crate::kernel::app_db::set_setting(&db, SETTING, &stored)
             })?;
             Ok(serde_json::to_value(settings)?)
         }

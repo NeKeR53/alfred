@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use super::subject::Reminder;
 use super::{handle, now_ms, pill, send, speak_reply, Phase, Pill, AGENT_REQUEST};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 use crate::voice::elsewhere::tests::{pretend, ONE};
 use crate::voice::reply::speak_turn;
 
@@ -46,7 +46,7 @@ const LONG: &str = "J’ai relu les deux demandes. La première est réglée dep
 
 #[tokio::test(flavor = "multi_thread")]
 async fn one_turn_is_announced_once_in_either_order() {
-    let (state, _dir) = crate::clients::testing::test_state();
+    let (state, _dir) = crate::accounts::clients::testing::test_state();
     pill_request(&state, "ap161-a", "787b", LONG).await;
     shell_report(&state, "ap161-a", "787b", LONG).await;
     assert_eq!(news("ap161-a").len(), 1, "le cœur puis la coquille");
@@ -59,7 +59,7 @@ async fn one_turn_is_announced_once_in_either_order() {
 /// la pastille : Alfred s’attendait lui-même, et plus aucun agent ni passage n’avançait (29 décembre 2026, AP-184).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_that_ends_with_a_question_never_blocks_the_pill() {
-    let (state, _dir) = crate::clients::testing::test_state();
+    let (state, _dir) = crate::accounts::clients::testing::test_state();
     let args = json!({
         "conversation": "ap184", "turn": "q1", "since": 0, "asks": true, "text": "Je range le dossier ?",
         "written": "Trois fichiers sont vides.\n\nJe range le dossier ?",
@@ -183,7 +183,7 @@ fn a_failure_and_a_question_show_once_per_turn() {
 async fn one_turn_is_said_once_in_either_order() {
     let _one = ONE.lock().await;
     pretend(false, false);
-    let (state, _dir) = crate::clients::testing::test_state();
+    let (state, _dir) = crate::accounts::clients::testing::test_state();
     let heard = crate::voice::use_mute_voice().await;
     let reply = |said: &str| format!("Voici.\n\n<say>{said}</say>");
     let shell = |conversation: &str, turn: &str, said: &str| {

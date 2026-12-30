@@ -21,8 +21,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::state::AppState;
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::state::AppState;
 
 /// Ce que les fenêtres écoutent : la liste des activités.
 pub const EVENT: &str = "pill:activities";
@@ -246,8 +246,8 @@ fn delegation_look(done: usize, total: usize, plan: Option<&PlanStep>) -> (Strin
     match plan.filter(|_| total == 1) {
         Some(plan) => (plan.label.clone(), plan.detail.clone(), plan.progress),
         None => (
-            crate::i18n::tr("Je mène des tâches déléguées"),
-            Some(crate::i18n::translate(&crate::i18n::fr(format!("{done} sur {total} finies")))),
+            crate::kernel::i18n::tr("Je mène des tâches déléguées"),
+            Some(crate::kernel::i18n::translate(&crate::kernel::i18n::fr(format!("{done} sur {total} finies")))),
             (total > 0).then(|| done as f64 / total as f64),
         ),
     }
@@ -599,23 +599,23 @@ impl Registry {
 }
 
 #[track_caller]
-fn registry() -> crate::held::Guard<'static, Registry> {
+fn registry() -> crate::kernel::held::Guard<'static, Registry> {
     registry_lock().lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn registry_lock() -> &'static crate::held::Mutex<Registry> {
-    static REGISTRY: OnceLock<crate::held::Mutex<Registry>> = OnceLock::new();
-    REGISTRY.get_or_init(|| crate::held::Mutex::new("activités", Registry::default()))
+fn registry_lock() -> &'static crate::kernel::held::Mutex<Registry> {
+    static REGISTRY: OnceLock<crate::kernel::held::Mutex<Registry>> = OnceLock::new();
+    REGISTRY.get_or_init(|| crate::kernel::held::Mutex::new("activités", Registry::default()))
 }
 
 /// Gel d’essai (copie isolée, AP-185) : le tenir sans le rendre.
 pub(crate) fn freeze() -> ! {
     let _registry = registry_lock().lock();
-    crate::liveness::forever()
+    crate::kernel::liveness::forever()
 }
 
 /// Pris, et d’où (gardien des verrous, AP-185) ? Sans l’attendre.
-pub(crate) fn taken() -> Option<crate::held::Taken> {
+pub(crate) fn taken() -> Option<crate::kernel::held::Taken> {
     registry_lock().taken()
 }
 
@@ -730,13 +730,13 @@ fn end_owner(state: &AppState, owner: &Owner) {
 
 /// Une écoute est demandée : « J’ouvre le micro », tout de suite. Le micro répond en quelques secondes, ou jamais.
 pub fn meeting_opening(state: &AppState, meeting: &str, title: &str) {
-    listens(state, meeting, title, crate::i18n::tr("J’ouvre le micro"), true);
+    listens(state, meeting, title, crate::kernel::i18n::tr("J’ouvre le micro"), true);
 }
 
 /// Une réunion s’enregistre : « J’écoute la réunion », avec les niveaux du son.
 /// `conversation` : la conversation continue (AP-146), qui se dit autrement.
 pub fn meeting_started(state: &AppState, meeting: &str, title: &str, conversation: bool) {
-    let label = if conversation { crate::i18n::tr("Conversation à la voix") } else { crate::i18n::tr("J’écoute la réunion") };
+    let label = if conversation { crate::kernel::i18n::tr("Conversation à la voix") } else { crate::kernel::i18n::tr("J’écoute la réunion") };
     listens(state, meeting, title, label, false);
 }
 
@@ -751,7 +751,7 @@ fn listens(state: &AppState, meeting: &str, title: &str, label: String, opening:
     if known.is_some() {
         changed(state);
     } else {
-        let source = crate::i18n::tr("Réunions");
+        let source = crate::kernel::i18n::tr("Réunions");
         start_core(state, New { kind: Kind::Listening, label: label.clone(), detail: fits(title, MAX_DETAIL), progress: None, owner, source, open: None });
     }
     super::hearing::records(meeting, title, if opening { super::hearing::Mic::Opening } else { super::hearing::Mic::On });
@@ -789,7 +789,7 @@ pub fn meeting_conversation(state: &AppState, meeting: &str, conversation: &str)
 
 /// Le micro de l’écoute ne donne plus de son (`false`), ou est revenu : la pastille le dit à la place des barres plates.
 pub fn meeting_mic(state: &AppState, meeting: &str, heard: bool) {
-    let label = crate::i18n::tr(if heard { "J’écoute la réunion" } else { "Le micro ne donne aucun son" });
+    let label = crate::kernel::i18n::tr(if heard { "J’écoute la réunion" } else { "Le micro ne donne aucun son" });
     let found = {
         let mut registry = registry();
         let id = registry.find_owner(&Owner::Meeting(meeting.to_string())).map(|activity| activity.id.clone());
@@ -818,7 +818,7 @@ pub fn meeting_ended(state: &AppState, meeting: &str) {
 pub fn work(state: &AppState, mut work: Work) {
     if work.coordinator.is_some() && work.worker.id == crate::agents::api::ALFRED {
         // Alfred ne fait pas ce travail lui-même : un worker le mène, avec son propre avatar (AP-58).
-        work.worker = Worker { id: crate::agents::api::WORKER.to_string(), name: crate::i18n::tr("Worker"), icon: None };
+        work.worker = Worker { id: crate::agents::api::WORKER.to_string(), name: crate::kernel::i18n::tr("Worker"), icon: None };
     }
     let agent = work.worker.id.clone();
     let touched = {
@@ -930,8 +930,8 @@ impl Drop for AutomationGuard {
 pub fn automation(state: &AppState, automation: &str, name: &str, conversation: &str) -> AutomationGuard {
     let owner = Owner::Automation { automation: automation.to_string(), conversation: conversation.to_string() };
     let (label, detail) = match fits(name, MAX_LABEL) {
-        Some(label) => (label, Some(crate::i18n::tr("Automatisation"))),
-        None => (crate::i18n::tr("J’exécute une automatisation"), fits(name, MAX_DETAIL)),
+        Some(label) => (label, Some(crate::kernel::i18n::tr("Automatisation"))),
+        None => (crate::kernel::i18n::tr("J’exécute une automatisation"), fits(name, MAX_DETAIL)),
     };
     start_core(
         state,
@@ -941,7 +941,7 @@ pub fn automation(state: &AppState, automation: &str, name: &str, conversation: 
             detail,
             progress: None,
             owner: owner.clone(),
-            source: crate::i18n::tr("Automatisations"),
+            source: crate::kernel::i18n::tr("Automatisations"),
             open: Some(Open::Conversation(conversation.to_string())),
         },
     );
@@ -1074,7 +1074,7 @@ async fn stop_task(state: &Arc<AppState>, conversation: &str) -> AppResult<Value
         Ok(_) => json!({ "stopped": true }),
         Err(error) => json!({
             "stopped": false,
-            "message": crate::i18n::translate(&crate::i18n::fr(format!("Cette activité n’a pas pu être arrêtée d’ici : {}", error.message))),
+            "message": crate::kernel::i18n::translate(&crate::kernel::i18n::fr(format!("Cette activité n’a pas pu être arrêtée d’ici : {}", error.message))),
         }),
     })
 }
@@ -1100,7 +1100,7 @@ async fn stop(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
         Stop::Interrupt(conversation) => state.ask_ui(STOP_REQUEST, json!({ "conversation": conversation }), STOP_WAIT).await.map(|_| None),
         Stop::Meeting => {
             let state = state.clone();
-            crate::blocking::run(move || state.port::<dyn crate::meetings::api::Recording>().stop(&state)).map(|_| None)
+            crate::kernel::blocking::run(move || state.port::<dyn crate::meetings::api::Recording>().stop(&state)).map(|_| None)
         }
         // Comme l’arrêt de la coordinatrice dans la page Agent : tâches annulées, délégués au travail arrêtés.
         Stop::Delegation(coordinator) => {
@@ -1118,7 +1118,7 @@ async fn stop(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
         }
         Err(error) => Ok(json!({
             "stopped": false,
-            "message": crate::i18n::translate(&crate::i18n::fr(format!("Cette activité n’a pas pu être arrêtée d’ici : {}", error.message))),
+            "message": crate::kernel::i18n::translate(&crate::kernel::i18n::fr(format!("Cette activité n’a pas pu être arrêtée d’ici : {}", error.message))),
 
         })),
     }
@@ -1275,7 +1275,7 @@ mod tests {
         let owner = Owner::Meeting(meeting.clone());
         let found = registry().find_owner(&owner).cloned().unwrap();
         assert_eq!((found.kind, found.detail.as_deref()), (Kind::Listening, Some("Point d’équipe")));
-        assert_eq!(found.label, crate::i18n::tr("J’écoute la réunion"));
+        assert_eq!(found.label, crate::kernel::i18n::tr("J’écoute la réunion"));
         meeting_page(&state, &meeting, "reunions/direct");
         assert_eq!(registry().find_owner(&owner).unwrap().open, Some(Open::Page("reunions/direct".into())));
         // « Arrêter » passe par l’arrêt de l’enregistrement : sans réunion en cours, la panne est dite, l’activité reste.
@@ -1286,9 +1286,9 @@ mod tests {
         assert!(registry().get(&found.id).is_some(), "une erreur n’est jamais une absence");
         // Micro perdu, puis revenu : la pastille le dit à la place de « J’écoute la réunion ».
         meeting_mic(&state, &meeting, false);
-        assert_eq!(registry().find_owner(&owner).unwrap().label, crate::i18n::tr("Le micro ne donne aucun son"));
+        assert_eq!(registry().find_owner(&owner).unwrap().label, crate::kernel::i18n::tr("Le micro ne donne aucun son"));
         meeting_mic(&state, &meeting, true);
-        assert_eq!(registry().find_owner(&owner).unwrap().label, crate::i18n::tr("J’écoute la réunion"));
+        assert_eq!(registry().find_owner(&owner).unwrap().label, crate::kernel::i18n::tr("J’écoute la réunion"));
         meeting_ended(&state, &meeting);
         assert!(registry().find_owner(&owner).is_none(), "l’enregistrement arrêté ferme l’écoute");
     }
@@ -1361,13 +1361,13 @@ mod tests {
         };
         let says = |alfred: bool, anyone: bool| Running { alfred, anyone, listens: false };
         assert_eq!(registry.running(), says(false, false));
-        registry.set_busy(&work("fil", crate::agent_roster::ALFRED, true), 0);
+        registry.set_busy(&work("fil", crate::agents::agent_roster::ALFRED, true), 0);
         assert_eq!(registry.running(), says(true, true));
         // Il confie à Mails et finit : la tâche déléguée porte son nom, le travail est à Mails.
         let led = New { kind: Kind::Working, owner: Owner::Delegation("fil".into()), ..agent("Je mène des tâches déléguées", "fil") };
         registry.start(led, 0).unwrap();
         registry.set_busy(&work("fil-mails", "mails", true), 0);
-        registry.set_busy(&work("fil", crate::agent_roster::ALFRED, false), 0);
+        registry.set_busy(&work("fil", crate::agents::agent_roster::ALFRED, false), 0);
         assert_eq!(registry.running(), says(false, true));
         // Une activité que Mails déclare, un passage d’automatisation : pas à Alfred non plus.
         registry.start(New { kind: Kind::Reading, source: "Mails".into(), ..agent("Je lis vos mails", "fil-mails") }, 0).unwrap();
@@ -1376,12 +1376,12 @@ mod tests {
         assert_eq!(registry.running(), says(false, true));
         // Mails rend compte, Alfred parle.
         registry.set_busy(&work("fil-mails", "mails", false), 0);
-        registry.set_busy(&work("fil", crate::agent_roster::ALFRED, true), 0);
+        registry.set_busy(&work("fil", crate::agents::agent_roster::ALFRED, true), 0);
         assert!(registry.running().alfred);
-        registry.set_busy(&work("fil", crate::agent_roster::ALFRED, false), 0);
+        registry.set_busy(&work("fil", crate::agents::agent_roster::ALFRED, false), 0);
         assert!(!registry.running().alfred);
         // Un worker, sans agent de métier, est à lui.
-        registry.set_busy(&work("tache", crate::agent_traces::WORKER, true), 0);
+        registry.set_busy(&work("tache", crate::agents::agent_traces::WORKER, true), 0);
         assert!(registry.running().alfred);
     }
 
@@ -1405,11 +1405,11 @@ mod tests {
         let led = New { kind: Kind::Working, owner: Owner::Delegation("fil".into()), ..agent("Je mène des tâches déléguées", "fil") };
         registry.start(led, 0).unwrap();
         // Alfred travaille aussi : la ligne est à lui.
-        busy(&mut registry, "fil", crate::agent_roster::ALFRED, "Alfred", true);
+        busy(&mut registry, "fil", crate::agents::agent_roster::ALFRED, "Alfred", true);
         busy(&mut registry, "mission", "mails", "Mails", true);
         assert_eq!(labels(&registry), ["Je mène des tâches déléguées"]);
         // Il finit : le menu nomme Mails, une fois, et ouvre son travail.
-        busy(&mut registry, "fil", crate::agent_roster::ALFRED, "Alfred", false);
+        busy(&mut registry, "fil", crate::agents::agent_roster::ALFRED, "Alfred", false);
         busy(&mut registry, "mission-2", "mails", "Mails", true);
         assert_eq!(registry.menu_lines(), [("task:mission".to_string(), "Mails".to_string())]);
         // Mails dit lui-même ce qu’il fait : une seule ligne, à son nom.
@@ -1417,9 +1417,9 @@ mod tests {
         assert_eq!(labels(&registry), ["Mails · Je lis vos mails"]);
         // Un worker est le travail d’Alfred ; plus personne au travail : rien.
         registry.turn_ended("mission");
-        busy(&mut registry, "aide", crate::agent_traces::WORKER, "Worker", true);
+        busy(&mut registry, "aide", crate::agents::agent_traces::WORKER, "Worker", true);
         assert_eq!(labels(&registry), ["Je mène des tâches déléguées"]);
-        for (conversation, id) in [("aide", crate::agent_traces::WORKER), ("mission", "mails"), ("mission-2", "mails")] {
+        for (conversation, id) in [("aide", crate::agents::agent_traces::WORKER), ("mission", "mails"), ("mission-2", "mails")] {
             busy(&mut registry, conversation, id, id, false);
         }
         assert!(labels(&registry).is_empty());
@@ -1451,7 +1451,7 @@ mod tests {
         let mut registry = Registry::default();
         let meeting = New {
             owner: Owner::Meeting("m1".into()),
-            label: crate::i18n::tr("J’écoute la réunion"),
+            label: crate::kernel::i18n::tr("J’écoute la réunion"),
             detail: fits("Point d’équipe", MAX_DETAIL),
             open: None,
             ..agent("x", "c1")

@@ -1,25 +1,5 @@
 {
   "name": "entry",
   "layer": "entry",
-  "role": "Ce qui appelle les domaines : fenêtre, serveur local, outils et ligne de commande des agents, démarrage, assemblage.",
-  "modules": [
-    "agent_app",
-    "agent_cli",
-    "agent_tools",
-    "app_update",
-    "assembly",
-    "background",
-    "dispatch",
-    "entry",
-    "entry::api",
-    "modules_overview",
-    "notify_command",
-    "page_windows",
-    "server",
-    "startup",
-    "verify",
-    "watchman",
-    "watchman_desktop"
-  ],
-  "remaining": []
+  "role": "Ce qui appelle les domaines : fenêtre, serveur local, outils et ligne de commande des agents, démarrage, assemblage."
 }

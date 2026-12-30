@@ -84,7 +84,7 @@ impl Pill {
         self.shelved.remove(question);
         self.due.push(question.to_string());
         if let Some(asked) = self.queue.iter_mut().find(|asked| asked.id == question) {
-            asked.problem = Some(crate::i18n::tr("Votre réponse n’est pas partie. Réessayez."));
+            asked.problem = Some(crate::kernel::i18n::tr("Votre réponse n’est pas partie. Réessayez."));
         }
     }
 

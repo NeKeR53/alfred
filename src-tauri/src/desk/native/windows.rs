@@ -8,13 +8,13 @@ use windows::core::{w, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL};
 
 use super::super::{App, Battery, Event, Machine, Playback, Sound};
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 
 pub(crate) struct Native;
 
 /// COM ouvert pour la vie d’Alfred.
 fn com() -> AppResult<()> {
-    if crate::windows_env::keep_com_open() {
+    if crate::platform::windows_env::keep_com_open() {
         Ok(())
     } else {
         Err(AppError::new("COM de Windows est indisponible."))

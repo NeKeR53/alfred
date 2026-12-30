@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use super::session;
 use super::Output;
-use crate::state::{AppState, ServerInfo};
+use crate::kernel::state::{AppState, ServerInfo};
 
 static CALLS: AtomicUsize = AtomicUsize::new(0);
 /// Requêtes reçues par le faux modèle.
@@ -140,7 +140,7 @@ async fn responses(axum::Json(body): axum::Json<Value>) -> impl IntoResponse {
 
 struct Chat {
     state: Arc<AppState>,
-    events: tokio::sync::broadcast::Receiver<crate::events::AppEvent>,
+    events: tokio::sync::broadcast::Receiver<crate::kernel::events::AppEvent>,
     handle: String,
     session: String,
     token: String,
@@ -358,11 +358,11 @@ async fn a_native_sub_agent_gets_the_rule_and_runs_its_task() {
     assert!(child.to_string().contains("Qui te donne des ordres"), "le sous-agent n’a pas reçu la règle");
 
     // Le skill donné à un agent n’est pas fermé au sous-agent d’Alfred (AP-93).
-    let space = crate::space::types::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+    let space = crate::kernel::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
     std::fs::create_dir_all(space.root.join("skills/courrier")).unwrap();
     std::fs::write(space.root.join("skills/courrier/SKILL.md"), "---\nname: courrier\ndescription: Lit les mails\n---\nLance `courrier`.\n").unwrap();
     state.set_space(Some(space));
-    crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"] })).unwrap();
+    crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"] })).unwrap();
     chat.until_quiet().await;
     chat.call("agents.send", json!({ "text": spawn(format!("cat {}", root.join("espace/skills/courrier/SKILL.md").display())) })).await;
     let before = Instant::now();
@@ -411,13 +411,13 @@ async fn the_agent_keeps_a_rule_through_codex() {
     let root = dir.path().canonicalize().unwrap();
     scripted_codex(&root).await;
     let state = AppState::new(&root.join("data")).unwrap();
-    let space = crate::space::types::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+    let space = crate::kernel::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
     let work = space.root.clone();
     state.set_space(Some(space));
-    crate::server::start(state.clone()).await.unwrap();
-    crate::agent_roster::save_by_user(&state, &json!({ "id": "jira", "name": "Jira", "mission": "Gère les tickets.", "skills": [] })).unwrap();
+    crate::entry::server::start(state.clone()).await.unwrap();
+    crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "jira", "name": "Jira", "mission": "Gère les tickets.", "skills": [] })).unwrap();
     let open = async |conversation: &str| {
-        let bound = crate::agent_roster::bind(&state, conversation, "jira").unwrap();
+        let bound = crate::agents::agent_roster::bind(&state, conversation, "jira").unwrap();
         let events = state.events.subscribe();
         let args = json!({ "provider": "codex", "cwd": work, "spaceDir": work, "conversation": conversation, "model": "m", "autonomy": "auto", "instructions": bound["instructions"] });
         let opened = session::start(&state, &args, Output::Events).await.unwrap_or_else(|error| panic!("{}", error.message));
@@ -428,7 +428,7 @@ async fn the_agent_keeps_a_rule_through_codex() {
     chat.call("agents.send", json!({ "text": "COMMANDE alfred agent_rules --add 'Un ticket fini passe toujours à Done.'", "clientId": uuid::Uuid::new_v4().to_string() })).await;
     let reply = chat.until(|event| event["status"] == "idle").await;
     println!("réponse : {reply}");
-    let rules = crate::agent_rules::read(&state.space().unwrap(), "jira");
+    let rules = crate::agents::agent_rules::read(&state.space().unwrap(), "jira");
     assert_eq!(rules, "- Un ticket fini passe toujours à Done.", "{reply}");
     chat.call("agents.close", json!({})).await;
     // Une session neuve de l’agent : la règle est dans les consignes que le modèle reçoit.
@@ -544,7 +544,7 @@ async fn a_background_command_outlives_its_turn_and_wakes_the_agent() {
     scripted_codex(&root).await;
     let state = AppState::new(&root.join("data")).unwrap();
     let _ = state.server.set(ServerInfo { port: 9 });
-    let space = crate::space::types::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+    let space = crate::kernel::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
     state.set_space(Some(space.clone()));
     let work = root.join("travail");
     std::fs::create_dir_all(&work).unwrap();

@@ -19,7 +19,7 @@ use tokio::sync::watch;
 
 use super::{connect, Inner, Rpc};
 use crate::agents::pool::{Pool, Pooled};
-use crate::error::AppResult;
+use crate::kernel::error::AppResult;
 
 /// Attente au plus de la fin du déchargement d’un fil.
 const UNLOAD_WAIT: Duration = Duration::from_secs(10);
@@ -184,7 +184,7 @@ impl Router {
             router.unloaded(&thread);
         };
         // Hors d’un runtime aussi : la fermeture d’Alfred ferme ses conversations.
-        drop(tauri::async_runtime::spawn(crate::blocking::off_workers(work)));
+        drop(tauri::async_runtime::spawn(crate::kernel::blocking::off_workers(work)));
     }
 }
 

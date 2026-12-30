@@ -12,8 +12,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use super::event::{AgentTask, HarnessEvent, TaskKind};
-use crate::error::{AppError, AppResult};
-use crate::state::AppState;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
 
 /// Éléments gardés par travail : les derniers.
 pub const MAX_ITEMS: usize = 100;
@@ -429,7 +429,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let state = state(dir.path());
         let get = || async {
-            crate::conversations::handle(&state, "conversations.get", &json!({ "id": "c1" })).await.unwrap().unwrap()
+            crate::agents::conversations::handle(&state, "conversations.get", &json!({ "id": "c1" })).await.unwrap().unwrap()
         };
         assert_eq!(get().await, json!({}));
         record(&state, "c1", &task(TaskStatus::Completed));

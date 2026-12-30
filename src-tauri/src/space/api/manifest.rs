@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::accounts::api::AccountDecl;
-use crate::space::types::{parse_version, ClientNeed, Origin, Publication};
+use crate::kernel::space::{parse_version, ClientNeed, Origin, Publication};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]

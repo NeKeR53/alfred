@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /*
  * Lit la feuille construite servie aux cadres (`pnpm build:runtime` → src-tauri/runtime/alfred.css), l’applique au
- * squelette du document hôte (src-tauri/src/pages.rs, `host_document`, `<html data-socle-frame>`) et vérifie la cascade. jsdom ne calcule pas
+ * squelette du document hôte (src-tauri/src/studio/pages.rs, `host_document`, `<html data-socle-frame>`) et vérifie la cascade. jsdom ne calcule pas
  * la mise en page : on contrôle les valeurs déclarées qui la produisent.
  */
 const built = resolve(process.cwd(), "src-tauri/runtime/alfred.css");

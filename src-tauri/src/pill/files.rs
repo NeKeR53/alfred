@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use super::viewer::{name_of, shown_as, Kind};
 
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 
 /// Ce texte est-il le chemin d’un fichier Markdown ?
 pub fn is_markdown(text: &str) -> bool {

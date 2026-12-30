@@ -8,19 +8,15 @@ use serde_json::{json, Value};
 use super::api::{report_context, Proposal};
 use super::followup;
 use crate::ai::api::{Routed, Routing};
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 use crate::pill::api::{Exchanges, Showing};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// Au-delà, la phrase ne nomme plus les actions : elle les compte.
 const MAX_NAMED: usize = 40;
 
 fn say(state: &AppState, id: &str, phrase: &str) {
     state.port::<dyn Showing>().meeting_says(state, id, phrase);
-}
-
-fn background(future: impl std::future::Future<Output = ()> + Send + 'static) {
-    drop(tauri::async_runtime::spawn(crate::blocking::off_workers(future)));
 }
 
 /// « Envoyer à Camille » : un mail préparé par l’agent du métier, comme une demande de l’utilisateur.
@@ -31,11 +27,11 @@ pub(super) async fn mail(state: &Arc<AppState>, id: String) -> AppResult<Value> 
     };
     let Some(view) = view else { return Ok(json!({ "launched": 0 })) };
     let Some(person) = view.people.first() else { return Ok(json!({ "launched": 0 })) };
-    let text = crate::i18n::tr(&format!("Prépare un mail à {person} avec le compte rendu de « {} ».", view.title));
-    say(state, &id, &crate::i18n::tr("C’est lancé."));
+    let text = crate::kernel::i18n::tr(&format!("Prépare un mail à {person} avec le compte rendu de « {} ».", view.title));
+    say(state, &id, &crate::kernel::i18n::tr("C’est lancé."));
     let report = report_context(&view);
     let state = state.clone();
-    background(async move {
+    crate::kernel::blocking::spawn(async move {
         let routed = state.port::<dyn Routing>().route(&state, &text, None).await;
         state.port::<dyn Exchanges>().request_for_user(state.clone(), text, vec![report], Some(routed)).await;
     });
@@ -47,17 +43,17 @@ fn launched(picked: &[Proposal]) -> String {
     let tags: Vec<&str> = picked.iter().map(|proposal| proposal.tag.as_str()).filter(|tag| !tag.is_empty()).collect();
     if tags.len() == picked.len() {
         if let Some((last, first)) = tags.split_last() {
-            let list = if first.is_empty() { (*last).to_string() } else { format!("{} {} {last}", first.join(", "), crate::i18n::tr("et")) };
+            let list = if first.is_empty() { (*last).to_string() } else { format!("{} {} {last}", first.join(", "), crate::kernel::i18n::tr("et")) };
             if list.chars().count() <= MAX_NAMED {
                 let mut letters = list.chars();
                 let list: String = letters.next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default() + letters.as_str();
-                return crate::i18n::tr(&format!("{list} : c’est lancé."));
+                return crate::kernel::i18n::tr(&format!("{list} : c’est lancé."));
             }
         }
     }
     match picked.len() {
-        1 => crate::i18n::tr("C’est lancé."),
-        count => crate::i18n::tr(&format!("{count} actions lancées.")),
+        1 => crate::kernel::i18n::tr("C’est lancé."),
+        count => crate::kernel::i18n::tr(&format!("{count} actions lancées.")),
     }
 }
 
@@ -72,7 +68,7 @@ pub(super) async fn accept(state: &Arc<AppState>, id: String, checked: Vec<Strin
     if count > 0 {
         say(state, &id, &launched(&picked));
         let router = |state: Arc<AppState>, text: String| async move { state.port::<dyn Routing>().route(&state, &text, None).await };
-        background(dispatch(state.clone(), id, picked, router));
+        crate::kernel::blocking::spawn(dispatch(state.clone(), id, picked, router));
     }
     Ok(json!({ "launched": count }))
 }
@@ -87,7 +83,7 @@ fn asked(proposal: &Proposal) -> String {
 }
 
 fn passage(state: &AppState, id: &str, proposals: &[Proposal]) -> Vec<Value> {
-    let passage = crate::blocking::run(|| followup::context(state, id, proposals));
+    let passage = crate::kernel::blocking::run(|| followup::context(state, id, proposals));
     passage.map_err(|error| log::warn!("Réunion {id} : passage non joint ({})", error.message)).into_iter().collect()
 }
 
@@ -103,7 +99,7 @@ pub(super) async fn dispatch<Choice: std::future::Future<Output = Routed>>(state
             continue;
         }
         let (state, id) = (state.clone(), id.clone());
-        background(async move {
+        crate::kernel::blocking::spawn(async move {
             let contexts = passage(&state, &id, std::slice::from_ref(&proposal));
             let done = state.port::<dyn Exchanges>().request_for_user(state.clone(), text, contexts, Some(routed)).await;
             followup::finished(&state, &id, &proposal.id, done);

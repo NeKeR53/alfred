@@ -10,12 +10,12 @@ use serde_json::Value;
 
 use super::api::*;
 use crate::space::api::ModuleManifest;
-use crate::app_db::AgentScope;
-use crate::error::AppResult;
-use crate::ports::Ports;
-use crate::space::types::Space;
-use crate::state::AppState;
-use crate::{code_mode, code_mode_skills, kept_scripts, skill_keys, skill_modules, skills};
+use crate::kernel::app_db::AgentScope;
+use crate::kernel::error::AppResult;
+use crate::kernel::ports::Ports;
+use crate::kernel::space::Space;
+use crate::kernel::state::AppState;
+use crate::{skills::code_mode, skills::code_mode_skills, skills::kept_scripts, skills::skill_keys, skills::skill_modules, skills};
 
 struct Runs;
 
@@ -114,7 +114,7 @@ impl SkillCatalog for Catalog {
     }
 
     fn retarget(&self, state: &AppState, space: &Space) -> AppResult<()> {
-        crate::skills_apm::retarget(state, space)
+        crate::skills::skills_apm::retarget(state, space)
     }
 }
 
@@ -139,14 +139,6 @@ impl ModuleSkills for Modules {
 
     fn module_skill(&self, space: &Space, module: &str) -> Option<String> {
         skill_modules::module_skill(space, module)
-    }
-
-    fn modules_of(&self, space: &Space, skill: &str) -> Vec<String> {
-        skill_modules::modules_of(space, skill)
-    }
-
-    fn create_module(&self, space: &Space, skill: &str) -> AppResult<String> {
-        skill_modules::create_module(space, skill)
     }
 
     fn merge(&self, root: &Path, manifest: &mut ModuleManifest) {

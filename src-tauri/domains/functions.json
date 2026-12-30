@@ -1,31 +1,5 @@
 {
   "name": "functions",
   "layer": "domain",
-  "role": "Faire tourner un module : fonctions, scripts, états, tâches, événements, fichiers, recherche.",
-  "modules": [
-    "channels",
-    "commands",
-    "file_text",
-    "function_results",
-    "functions",
-    "functions::api",
-    "jobs",
-    "module_cli",
-    "module_documents",
-    "module_events",
-    "module_files",
-    "module_history",
-    "module_search",
-    "module_semantic",
-    "python",
-    "schedules",
-    "script_sdk",
-    "scripts",
-    "state_refresh",
-    "states",
-    "states_disk",
-    "team_sync",
-    "webhooks"
-  ],
-  "remaining": []
+  "role": "Faire tourner un module : fonctions, scripts, états, tâches, événements, fichiers, recherche."
 }

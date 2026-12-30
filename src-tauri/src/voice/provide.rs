@@ -9,9 +9,9 @@ use tokio::sync::oneshot;
 
 use super::api::*;
 use super::{dictation_models, library, reply};
-use crate::error::AppResult;
-use crate::ports::Ports;
-use crate::state::AppState;
+use crate::kernel::error::AppResult;
+use crate::kernel::ports::Ports;
+use crate::kernel::state::AppState;
 
 struct Speaking;
 struct Quieting;
@@ -92,10 +92,6 @@ impl Silencing for Quieting {
 }
 
 impl Microphone for Listening {
-    fn present(&self) -> bool {
-        true
-    }
-
     fn listen<'a>(&'a self, state: &'a Arc<AppState>, who: &'a str) -> BoxFuture<'a, AppResult<()>> {
         Box::pin(async move { super::listen_start(state, who).await.map(|_| ()) })
     }

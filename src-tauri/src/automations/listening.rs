@@ -12,8 +12,8 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 use super::*;
-use crate::parts::Listening;
-use crate::listening_pass::ListeningPass;
+use crate::kernel::parts::Listening;
+use crate::kernel::listening_pass::ListeningPass;
 
 /// Temps au moins entre deux départs : une action qui rend la main aussitôt ne tourne pas à vide.
 const MIN_GAP: Duration = Duration::from_secs(1);
@@ -143,7 +143,7 @@ fn locked<T>(value: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl Listener {
     fn expect(&self, limit: Duration) {
-        self.due.store((crate::awake::now() + limit + super::net::MARGIN).as_millis() as u64, Ordering::SeqCst);
+        self.due.store((crate::kernel::awake::now() + limit + super::net::MARGIN).as_millis() as u64, Ordering::SeqCst);
     }
 
     fn is_over(&self) -> bool {
@@ -180,7 +180,7 @@ impl Listener {
         let mut since = locked(&self.since);
         let changed = since.is_some() != works;
         if changed {
-            *since = works.then(crate::app_db::now);
+            *since = works.then(crate::kernel::app_db::now);
         }
         changed
     }
@@ -299,11 +299,11 @@ pub(super) fn sync(state: &Arc<AppState>) {
             over: AtomicBool::new(false),
             wake: Notify::new(),
             awake: AtomicBool::new(false),
-            since: Mutex::new(Some(crate::app_db::now())),
+            since: Mutex::new(Some(crate::kernel::app_db::now())),
             current: Mutex::new(None),
             due: AtomicU64::new(0),
         });
-        let task = crate::blocking::spawn(listen(state.clone(), listener.clone()));
+        let task = crate::kernel::blocking::spawn(listen(state.clone(), listener.clone()));
         all.insert(place, (listener, task));
         changed = true;
     }
@@ -368,8 +368,8 @@ async fn pass(state: &Arc<AppState>, listener: &Listener, space: &Space, automat
         slot.1.stopped.store(true, Ordering::SeqCst);
         slot.1.cut.notify_one();
     }
-    let (wall, awake) = (std::time::SystemTime::now(), crate::awake::now());
-    let ended = crate::listening_pass::within(Some(quiet.clone()), perform(state, space, automation, Value::Null, &slot.1, None)).await;
+    let (wall, awake) = (std::time::SystemTime::now(), crate::kernel::awake::now());
+    let ended = crate::kernel::listening_pass::within(Some(quiet.clone()), perform(state, space, automation, Value::Null, &slot.1, None)).await;
     // Coupé ou en échec, il ne laisse rien derrière lui : le suivant n’attend pas à côté d’un programme d’avant.
     if ended.trace.stopped || ended.result.is_err() {
         quiet.stop();
@@ -401,7 +401,7 @@ async fn pass(state: &Arc<AppState>, listener: &Listener, space: &Space, automat
         return None;
     }
     if let Err(error) = &ended.result {
-        if ended.conversation.is_none() && slept(wall.elapsed().unwrap_or_default(), crate::awake::now().saturating_sub(awake)) {
+        if ended.conversation.is_none() && slept(wall.elapsed().unwrap_or_default(), crate::kernel::awake::now().saturating_sub(awake)) {
             drop(slot);
             return Some(Outcome::Idle);
         }
@@ -451,7 +451,7 @@ fn recover(state: &AppState, listener: &Listener, space: &Space, automation: &Au
         // Sans lui, la panne suivante passerait pour la même : le dernier compte rendu dirait encore « échec ».
         *report = supervision::report(state, space, automation, &origin.label(), &ended.result, &ended.trace, None, ended.duration);
     }
-    let summary = crate::i18n::fr(format!("{} → {} : l’écoute a repris", origin.label(), automation.action.label()));
+    let summary = crate::kernel::i18n::fr(format!("{} → {} : l’écoute a repris", origin.label(), automation.action.label()));
     let detail = json!({ "trigger": origin.label(), "outageMs": outage.since.elapsed().as_millis() as u64 });
     log_line(state, "automation", &automation.id, true, None, &summary, Some(&detail));
     if super::net::mended(state, &listener.space, &automation.id) || outage.told {

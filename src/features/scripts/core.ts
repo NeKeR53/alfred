@@ -1,5 +1,5 @@
 /**
- * Scripts de Code Mode gardés comme fonctions (voir src-tauri/src/kept_scripts.rs). Ceux que l’agent garde attendent
+ * Scripts de Code Mode gardés comme fonctions (voir src-tauri/src/skills/kept_scripts.rs). Ceux que l’agent garde attendent
  * l’accord de l’utilisateur : la page Activité les montre « À valider ». Les exécutions (`alfred run`) sont au
  * Journal.
  */

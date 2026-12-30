@@ -7,9 +7,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{json, Value};
 
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 use crate::ai::api::{hub_cache, LocalModels, ModelSpec};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// Événement poussé à l’interface quand le téléchargement avance ou finit.
 const EVENT: &str = "voice:qwen";
@@ -61,7 +61,7 @@ where
         }
         *download = Download { current: Some((0, BYTES)), error: None };
     }
-    crate::blocking::spawn(async move {
+    crate::kernel::blocking::spawn(async move {
         let notifier = app.clone();
         let notified = AtomicU64::new(0);
         let result = app.port::<dyn LocalModels>().fetch(&SPEC, &app, BYTES, &AppError::new, Box::new(move |received, total| {

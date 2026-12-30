@@ -14,7 +14,7 @@ import { useShell } from "./store";
 
 /**
  * Mode « données d’exemple » : bouton de la page d’attente, interrupteur de la fiche du module, encart de la page.
- * Le faux backend garde la liste des modules en mode exemple, comme `src-tauri/src/examples.rs`.
+ * Le faux backend garde la liste des modules en mode exemple, comme `src-tauri/src/studio/examples.rs`.
  */
 let examples: string[];
 let calls: Array<{ command: string; args: Record<string, unknown> }>;

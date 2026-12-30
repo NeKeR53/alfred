@@ -14,8 +14,8 @@ use crate::ai::api::{wav_bytes, Capability, Engines, Inference, Provider, Remote
 /// Le module qui porte les réunions : son choix de modèle (Réglages → Modèles d’IA, Par module) passe en premier.
 pub const MODULE: &str = "reunions";
 use super::diarize::cluster::{self, Source};
-use crate::error::AppResult;
-use crate::state::AppState;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
 use crate::voice::api::{BoxFuture, Transcriber, VoiceError};
 
 /// Un tour de parole : de `start` à `end` (secondes), par le locuteur `speaker` (numéro propre à la réunion).
@@ -134,7 +134,7 @@ impl Diarizer for RemoteDiarizer {
             while start < total {
                 let end = (start + REMOTE_PART).min(total);
                 let path = wav.to_path_buf();
-                let samples = crate::blocking::run(move || super::audio_file::read_range(&path, start, end)).map_err(crate::error::AppError::new)?;
+                let samples = crate::kernel::blocking::run(move || super::audio_file::read_range(&path, start, end)).map_err(crate::kernel::error::AppError::new)?;
                 let offset = start as f64 / 16_000.0;
                 for segment in self.inference.diarize(&self.remote, wav_bytes(&samples, 16_000), language).await? {
                     let name = format!("{part}:{}", segment.speaker.unwrap_or_default());

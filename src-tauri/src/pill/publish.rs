@@ -241,7 +241,7 @@ fn persist(stored: &'static Stored, kept: Value) {
 /// elle n’est pas tenue pour gardée : la publication suivante la réécrit.
 fn write(stored: &Stored, db: &rusqlite::Connection) {
     let last = stored.last.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-    if let Err(error) = crate::app_db::set_setting(db, stored.key, &last.unwrap_or(Value::Null)) {
+    if let Err(error) = crate::kernel::app_db::set_setting(db, stored.key, &last.unwrap_or(Value::Null)) {
         log::warn!("Réglage « {} » de la pastille non gardé : {}", stored.key, error.message);
         stored.forget();
     }

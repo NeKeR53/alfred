@@ -36,10 +36,10 @@ use serde_json::{json, Value};
 
 use crate::agents::api::Roster;
 use crate::functions::api::{Embedder, Embeddings, ModuleData};
-use crate::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
 use crate::ai::api::{Engines, Inference, Secrecy};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 use files::Entry;
 use settings::Settings;
 
@@ -165,7 +165,7 @@ pub fn keep_exchanges(state: &AppState, source: &str, relative: &str, title: &st
 
 /// Retire un fichier de la mémoire ; déjà absent, rien à faire.
 pub fn drop_file(state: &AppState, relative: &str) -> AppResult<()> {
-    crate::best_effort::missing_ok(std::fs::remove_file(files::inside(&folder_of(state)?.1, relative)?))?;
+    crate::kernel::best_effort::missing_ok(std::fs::remove_file(files::inside(&folder_of(state)?.1, relative)?))?;
     kick();
     state.emit(CHANGED, Value::Null);
     Ok(())
@@ -204,7 +204,7 @@ pub fn entry_from_event(module: &str, event: &str, description: &str, payload: &
         let used: Vec<&str> = TITLE_KEYS.iter().chain(&BODY_KEYS).chain(&RAW_KEYS).chain(&PEOPLE_KEYS).chain(&["projet", "project"]).copied().collect();
         for (key, value) in object.iter().filter(|(key, _)| !used.contains(&key.as_str())).take(20) {
             let shown = match value {
-                Value::String(text) if !text.trim().is_empty() => crate::text::shorten(text.trim(), 300),
+                Value::String(text) if !text.trim().is_empty() => crate::kernel::text::shorten(text.trim(), 300),
                 Value::Number(number) => number.to_string(),
                 Value::Bool(flag) => if *flag { "oui".into() } else { "non".into() },
                 _ => continue,
@@ -263,7 +263,7 @@ fn note_entry(module: &str, source: &str, args: &Value) -> AppResult<Entry> {
     if text.len() + raw.as_deref().map(str::len).unwrap_or(0) > MAX_NOTE {
         return Err(AppError::new("Note trop longue (200 Ko au plus)."));
     }
-    let title = title.filter(|title| !title.trim().is_empty()).unwrap_or_else(|| crate::text::shorten(text.lines().next().unwrap_or_default().trim(), 80));
+    let title = title.filter(|title| !title.trim().is_empty()).unwrap_or_else(|| crate::kernel::text::shorten(text.lines().next().unwrap_or_default().trim(), 80));
     Ok(Entry {
         module: module.to_string(),
         kind: opt_arg::<String>(args, "kind")?.filter(|kind| !kind.trim().is_empty()).unwrap_or_else(|| "note".into()),
@@ -289,20 +289,20 @@ pub fn add_file(state: &AppState, subject: &Subject, args: &Value) -> AppResult<
     let (settings, folder) = folder_of(state)?;
     let refused = |status: &str, reason: String| Ok(json!({ "saved": false, "status": status, "reason": reason }));
     if subject.examples {
-        return refused("examples", crate::i18n::tr("Les données d’exemple ne vont pas dans la mémoire."));
+        return refused("examples", crate::kernel::i18n::tr("Les données d’exemple ne vont pas dans la mémoire."));
     }
     // La mémoire se lit par tout agent, modèles publics compris : les données d’un module secret n’y vont pas.
     if state.port::<dyn Secrecy>().module_secret(state, module) {
-        return refused("secret", crate::i18n::tr("Les données de ce module sont secrètes : elles ne vont pas dans la mémoire."));
+        return refused("secret", crate::kernel::i18n::tr("Les données de ce module sont secrètes : elles ne vont pas dans la mémoire."));
     }
     if !settings.files.contains(module) {
-        return refused("module-off", crate::i18n::tr("L’envoi dans la mémoire n’est pas activé dans les réglages de ce module."));
+        return refused("module-off", crate::kernel::i18n::tr("L’envoi dans la mémoire n’est pas activé dans les réglages de ce module."));
     }
     if settings.paused {
-        return refused("paused", crate::i18n::tr("La mémoire est en pause."));
+        return refused("paused", crate::kernel::i18n::tr("La mémoire est en pause."));
     }
     if !settings.active(module) {
-        return refused("memory-off", crate::i18n::tr("La mémoire n’est pas activée pour ce module."));
+        return refused("memory-off", crate::kernel::i18n::tr("La mémoire n’est pas activée pour ce module."));
     }
 
     let given: Option<String> = opt_arg(args, "name")?;
@@ -405,7 +405,7 @@ pub fn forget(folder: &Path, args: &Value) -> AppResult<usize> {
                     }
                 } else if let Some(dir) = sent.parent().filter(|dir| dir.starts_with(folder.join(files::EVENTS_DIR))) {
                     // Un oubli compté sans être fait serait un mensonge : l’échec remonte.
-                    crate::best_effort::missing_ok(std::fs::remove_dir_all(dir))?;
+                    crate::kernel::best_effort::missing_ok(std::fs::remove_dir_all(dir))?;
                     removed += 1;
                 }
             }
@@ -446,7 +446,7 @@ pub fn forget(folder: &Path, args: &Value) -> AppResult<usize> {
     for day in days {
         consolidate::reset_day(folder, &day)?;
         // La synthèse du jour sera réécrite sans ce qui a été oublié.
-        crate::best_effort::missing_ok(std::fs::remove_file(folder.join(files::SYNTHESES_DIR).join("jours").join(format!("{day}.md"))))?;
+        crate::kernel::best_effort::missing_ok(std::fs::remove_file(folder.join(files::SYNTHESES_DIR).join("jours").join(format!("{day}.md"))))?;
     }
     Ok(removed)
 }
@@ -514,7 +514,7 @@ fn tick(state: &AppState, catch_up: bool) {
         match &indexed {
             Ok(report) => {
                 status.files = report.files;
-                status.indexed_at = Some(crate::app_db::now());
+                status.indexed_at = Some(crate::kernel::app_db::now());
                 status.error = None;
                 status.semantic_error = report.semantic_error.clone();
             }
@@ -538,7 +538,7 @@ fn tick(state: &AppState, catch_up: bool) {
             status.consolidating = false;
             match &result {
                 Ok(report) => {
-                    status.consolidated_at = Some(crate::app_db::now());
+                    status.consolidated_at = Some(crate::kernel::app_db::now());
                     status.writer_error = report.writer_error.clone();
                 }
                 Err(error) => status.error = Some(error.message.clone()),
@@ -566,7 +566,7 @@ pub fn has_vectors(state: &AppState) -> bool {
 }
 
 pub fn start(state: Arc<AppState>) {
-    crate::blocking::spawn(async move {
+    crate::kernel::blocking::spawn(async move {
         let worker = state.clone();
         if let Ok(Err(error)) = tokio::task::spawn_blocking(move || settings::upgrade(&worker)).await {
             log::warn!("réglages de la mémoire non repris : {}", error.message);
@@ -686,7 +686,7 @@ pub fn note(state: &AppState, module: &str, source: &str, args: &Value) -> AppRe
     match record(state, &entry)? {
         Some(path) => Ok(json!({ "saved": true, "path": files::relative(&folder, &path) })),
         None if state.port::<dyn Secrecy>().module_secret(state, module) => {
-            Ok(json!({ "saved": false, "reason": crate::i18n::tr("Les données de ce module sont secrètes : elles ne vont pas dans la mémoire.") }))
+            Ok(json!({ "saved": false, "reason": crate::kernel::i18n::tr("Les données de ce module sont secrètes : elles ne vont pas dans la mémoire.") }))
         }
         None => Ok(not_saved(&settings)),
     }
@@ -793,7 +793,7 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
         "frame.memory.note" => (|| {
             let subject: Subject = arg(args, "subject")?;
             if subject.examples {
-                return Ok(json!({ "saved": false, "reason": crate::i18n::tr("Les données d’exemple ne vont pas dans la mémoire.") }));
+                return Ok(json!({ "saved": false, "reason": crate::kernel::i18n::tr("Les données d’exemple ne vont pas dans la mémoire.") }));
             }
             note(state, &subject.module, "module", args)
         })(),
@@ -812,7 +812,7 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::clients::testing::test_state;
+    use crate::accounts::clients::testing::test_state;
 
     /// La mémoire coupée, puis `patch`.
     fn use_folder(state: &AppState, folder: &Path, patch: Value) {
@@ -849,7 +849,7 @@ mod tests {
         let (state, dir) = test_state();
         let folder = dir.path().join("memoire");
         use_folder(&state, &folder, json!({ "module": "tickets", "mode": "toujours" }));
-        let subject = crate::clients::testing::page_subject("tickets");
+        let subject = crate::accounts::clients::testing::page_subject("tickets");
         let saved = handle(&state, "frame.memory.note", &json!({ "subject": subject, "title": "Ticket fermé", "text": "Le 42", "module": "autre" }))
             .await
             .unwrap()
@@ -912,14 +912,14 @@ mod tests {
             space.write_module(&manifest).unwrap();
         }
         // Rendu secret par l’utilisateur, chez lui.
-        crate::clients::testing::invoke(&state, "ai.secret.setModule", json!({ "module": "prive", "secret": true })).await.unwrap();
+        crate::accounts::clients::testing::invoke(&state, "ai.secret.setModule", json!({ "module": "prive", "secret": true })).await.unwrap();
         let before = stored_settings(&state);
 
         // Module secret : ni événement, ni note, ni fichier, même avec un réglage « toujours ».
         settings::change(&state, |settings| settings::apply(settings, &json!({ "module": "coffre", "mode": "toujours" }))).unwrap();
         for module in ["coffre", "prive"] {
             capture_event(&state, module, "ajout", &json!({ "titre": "Salaire de Léa", "texte": "4 200 €" }));
-            let subject = crate::clients::testing::page_subject(module);
+            let subject = crate::accounts::clients::testing::page_subject(module);
             let noted = handle(&state, "frame.memory.note", &json!({ "subject": subject, "text": "Salaire de Léa" })).await.unwrap().unwrap();
             assert_eq!(noted["saved"], false);
             assert!(noted["reason"].as_str().unwrap().contains("secrètes"), "{noted}");
@@ -928,7 +928,7 @@ mod tests {
         // Une transcription ne part pas seule : « Envoyer dans la mémoire » reste éteint.
         assert_eq!(send(&state, "vocal", json!({ "name": "a.txt", "text": "x" })).await.unwrap()["status"], "module-off");
         // Données d’exemple.
-        let examples = Subject { examples: true, ..crate::clients::testing::page_subject("vocal") };
+        let examples = Subject { examples: true, ..crate::accounts::clients::testing::page_subject("vocal") };
         assert_eq!(handle(&state, "frame.memory.note", &json!({ "subject": examples, "text": "Faux" })).await.unwrap().unwrap()["saved"], false);
         assert!(!folder.exists(), "rien n’est écrit");
         let shown = overview(&state).unwrap()["sources"].clone();
@@ -952,7 +952,7 @@ mod tests {
         let (state, _dir) = test_state();
         let invoke = |command: &'static str, args: Value| {
             let state = state.clone();
-            async move { crate::clients::testing::invoke(&state, command, args).await.unwrap() }
+            async move { crate::accounts::clients::testing::invoke(&state, command, args).await.unwrap() }
         };
         let service = |model: &str| json!({ "baseUrl": "https://ia.exemple.invalid/v1", "model": model });
         invoke("ai.setProvider", json!({ "capability": "llm", "mode": "remote", "remote": service("payant") })).await;
@@ -961,7 +961,7 @@ mod tests {
             let state = state.clone();
             crate::accounts::api::blocking(move || {
                 let settings = settings::load(&state)?;
-                let writer = crate::ai_providers::memory_writer(&state)?.map(|remote| remote.model);
+                let writer = crate::ai::ai_providers::memory_writer(&state)?.map(|remote| remote.model);
                 Ok((writer, embedder(&state, &settings).map(|embedder| embedder.model().to_string())))
             })
         };
@@ -983,7 +983,7 @@ mod tests {
     async fn the_user_is_told_once_that_memory_is_on() {
         let (state, _dir) = test_state();
         let mut events = state.events.subscribe();
-        let told = |events: &mut tokio::sync::broadcast::Receiver<crate::events::AppEvent>| {
+        let told = |events: &mut tokio::sync::broadcast::Receiver<crate::kernel::events::AppEvent>| {
             let mut found = Vec::new();
             while let Ok(event) = events.try_recv() {
                 if event.name == ANNOUNCE {
@@ -1086,7 +1086,7 @@ mod tests {
 
     async fn send(state: &Arc<AppState>, module: &str, args: Value) -> AppResult<Value> {
         let mut args = args;
-        args["subject"] = json!(crate::clients::testing::page_subject(module));
+        args["subject"] = json!(crate::accounts::clients::testing::page_subject(module));
         handle(state, "frame.memory.addFile", &args).await.unwrap()
     }
 
@@ -1121,7 +1121,7 @@ mod tests {
 
         // Des données d’exemple n’entrent jamais.
         use_folder(&state, &folder, json!({ "enabled": true, "module": "vocal", "files": true }));
-        let subject = Subject { examples: true, ..crate::clients::testing::page_subject("vocal") };
+        let subject = Subject { examples: true, ..crate::accounts::clients::testing::page_subject("vocal") };
         assert_eq!(add_file(&state, &subject, &file).unwrap()["status"], "examples");
         assert!(!folder.exists());
     }
@@ -1195,16 +1195,16 @@ mod tests {
         use_folder(&state, &folder, json!({ "enabled": true, "module": "vocal", "files": true }));
         let space = state.space().unwrap();
         let text = format!("{}fin", "é".repeat(READ_PART));
-        let stored = crate::module_files::save(&space, "vocal", "long.txt", None, text.as_bytes()).unwrap();
+        let stored = crate::functions::module_files::save(&space, "vocal", "long.txt", None, text.as_bytes()).unwrap();
         let saved = send(&state, "vocal", json!({ "file": stored.id })).await.unwrap();
         let first = read(&state, &json!({ "path": saved["path"] })).unwrap();
         let rest = read(&state, &json!({ "path": saved["path"], "offset": first["next"] })).unwrap();
         assert!(rest["content"].as_str().unwrap().trim_end().ends_with("fin") && rest["next"].is_null(), "{rest}");
 
         // Ni le fichier d’un autre module, ni un binaire, ni un fichier sans nom, vide ou trop long.
-        let foreign = crate::module_files::save(&space, "autre", "a.txt", None, b"a").unwrap();
+        let foreign = crate::functions::module_files::save(&space, "autre", "a.txt", None, b"a").unwrap();
         assert!(send(&state, "vocal", json!({ "file": foreign.id })).await.is_err());
-        let binary = crate::module_files::save(&space, "vocal", "a.wav", None, &[0xff, 0xfe, 0x00]).unwrap();
+        let binary = crate::functions::module_files::save(&space, "vocal", "a.wav", None, &[0xff, 0xfe, 0x00]).unwrap();
         assert!(send(&state, "vocal", json!({ "file": binary.id })).await.unwrap_err().message.contains("fichier texte"));
         assert!(send(&state, "vocal", json!({ "text": "x" })).await.is_err());
         assert!(send(&state, "vocal", json!({ "name": "a.txt", "text": " " })).await.is_err());

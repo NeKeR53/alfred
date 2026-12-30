@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 use crate::voice::api::Word;
 pub use super::api::KeptVoice as Voice;
 
@@ -152,7 +152,7 @@ pub fn set_ask(db: &Connection, meeting: &str, start_ms: u64, agent: &str, state
 pub fn create(db: &Connection, meeting: &NewMeeting<'_>) -> AppResult<()> {
     db.execute(
         "INSERT INTO meetings (id, title, created_at, source, status, language, model) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![meeting.id, meeting.title, crate::app_db::now(), meeting.source, meeting.status, meeting.language, meeting.model],
+        params![meeting.id, meeting.title, crate::kernel::app_db::now(), meeting.source, meeting.status, meeting.language, meeting.model],
     )?;
     super::identity::will_drop_prints(db, meeting.id)?;
     db.execute(
@@ -501,7 +501,7 @@ fn meeting_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     Ok(json!({
         "id": row.get::<_, String>(0)?, "title": row.get::<_, String>(1)?, "createdAt": row.get::<_, String>(2)?,
         "source": row.get::<_, String>(3)?, "status": row.get::<_, String>(4)?, "error": row.get::<_, Option<String>>(5)?,
-        "notice": row.get::<_, Option<String>>(6)?.map(|notice| crate::i18n::translate(&notice)), "durationMs": row.get::<_, i64>(7)?,
+        "notice": row.get::<_, Option<String>>(6)?.map(|notice| crate::kernel::i18n::translate(&notice)), "durationMs": row.get::<_, i64>(7)?,
         "language": row.get::<_, String>(8)?, "diarized": row.get::<_, bool>(9)?,
         "summary": summary.and_then(|text| serde_json::from_str::<Value>(&text).ok()),
         "segments": row.get::<_, i64>(11)?, "speakers": row.get::<_, i64>(12)?,
@@ -594,7 +594,7 @@ pub fn save_voice(db: &Connection, voice: &Voice) -> AppResult<()> {
             voice.name,
             embedding_to_blob(&voice.embedding),
             voice.samples,
-            crate::app_db::now(),
+            crate::kernel::app_db::now(),
             voice.source_meeting,
             voice.source_speaker
         ],
@@ -651,7 +651,7 @@ mod tests {
 
     fn db() -> Connection {
         let db = Connection::open_in_memory().unwrap();
-        crate::assembly::migrate(&db).unwrap();
+        crate::entry::assembly::migrate(&db).unwrap();
         db
     }
 

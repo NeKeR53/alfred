@@ -251,8 +251,8 @@ impl Pill {
         let mut note = None;
         if player.duration > 0.0 && at > (player.duration - 1.0).max(0.0) {
             note = (at > player.duration).then(|| {
-                let said = if kind == Kind::Video { crate::i18n::fr("La vidéo dure {duration} : je suis à la fin.") } else { crate::i18n::fr("Le son dure {duration} : je suis à la fin.") };
-                crate::i18n::tr(said).replace("{duration}", &clock(player.duration))
+                let said = if kind == Kind::Video { crate::kernel::i18n::fr("La vidéo dure {duration} : je suis à la fin.") } else { crate::kernel::i18n::fr("Le son dure {duration} : je suis à la fin.") };
+                crate::kernel::i18n::tr(said).replace("{duration}", &clock(player.duration))
             });
             at = (player.duration - 1.0).max(0.0);
         }
@@ -381,7 +381,7 @@ impl Pill {
 /// Ouvre dans la grande vue la vidéo d’un lien (`href`), ou la première que lie la page de devant (« lance la
 /// vidéo »). La page se lit hors du fil : un partage réseau lent n’attend que lui-même. Absente ou illisible, la vidéo
 /// s’ouvre quand même sur sa fiche, qui dit pourquoi.
-pub(super) async fn open_linked(state: &std::sync::Arc<crate::state::AppState>, href: Option<String>) {
+pub(super) async fn open_linked(state: &std::sync::Arc<crate::kernel::state::AppState>, href: Option<String>) {
     let front = {
         let pill = super::pill();
         pill.preview.as_ref().and_then(|(question, item)| {
@@ -414,7 +414,7 @@ pub(super) async fn open_linked(state: &std::sync::Arc<crate::state::AppState>, 
             super::pill().open_clip(clip);
             super::publish(state, false);
         }
-        None => super::tell::card(state, &crate::i18n::tr("Aucune vidéo sur cette page."), false),
+        None => super::tell::card(state, &crate::kernel::i18n::tr("Aucune vidéo sur cette page."), false),
     }
 }
 

@@ -3,9 +3,8 @@
 //! Le contrat du domaine : ce que les autres peuvent lui demander, et les données échangées. Il ne cite que le noyau et
 //! d’autres contrats. Un appelant passe par `state.port::<dyn pill::api::…>()` (`docs/domaines.md`).
 //! Aucun trait ne dit comment c’est montré : un Alfred sans écran les tient autrement.
-#![allow(dead_code)]
 
-pub(crate) use crate::text::{close, plain};
+pub(crate) use crate::kernel::text::{close, plain};
 use std::any::Any;
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,8 +13,8 @@ use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::error::AppResult;
-use crate::state::AppState;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
 
 /// Attirer l’attention de l’utilisateur : lui dire, lui demander, retirer ce qui n’a plus d’objet.
 pub trait Attention: Send + Sync {
@@ -153,15 +152,6 @@ pub trait Exchanges: Send + Sync {
     fn said_aloud(&self, phrase: &str);
     /// La réponse sans ses marques cachées.
     fn without_marks(&self, reply: &str) -> String;
-    /// La phrase que l’agent a marquée pour la voix.
-    fn marked_say(&self, reply: &str) -> Option<String>;
-    /// La phrase que l’utilisateur a demandé à entendre.
-    fn marked_aloud(&self, reply: &str) -> Option<String>;
-    /// La voix demandée pour la phrase.
-    fn marked_voice(&self, reply: &str) -> Option<String>;
-    /// Les mots d’une demande, sans politesses.
-    fn order_words(&self, text: &str) -> String;
-    fn names_music(&self, said: &str) -> bool;
     /// Envoie une demande comme si l’utilisateur l’avait faite, avec ces contextes. `routed` : ce que l’aiguilleur en a
     /// décidé (`None` : elle va à Alfred). Rend `true` quand elle est partie jusqu’au bout.
     fn request_for_user(&self, state: Arc<AppState>, text: String, contexts: Vec<Value>, routed: Option<crate::ai::api::Routed>) -> BoxFuture<'static, bool>;

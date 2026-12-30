@@ -76,7 +76,7 @@ fn a_voice_is_found_by_its_name_however_it_is_said() {
 
 #[test]
 fn the_old_sample_becomes_my_voice_once() {
-    let (state, folder) = crate::clients::testing::test_state();
+    let (state, folder) = crate::accounts::clients::testing::test_state();
     let source = folder.path().join("ancien.wav");
     write_wav(&source, &tone(8.0, 0.3)).unwrap();
     let old = VoiceConfig { qwen_reference: Some(source.clone()), qwen_reference_text: "Bonjour à tous.".into(), ..Default::default() };
@@ -103,7 +103,7 @@ fn the_old_sample_becomes_my_voice_once() {
 
 #[test]
 fn a_missing_old_sample_blocks_nothing() {
-    let (state, folder) = crate::clients::testing::test_state();
+    let (state, folder) = crate::accounts::clients::testing::test_state();
     let old = VoiceConfig { qwen_reference: Some(folder.path().join("parti.wav")), qwen_reference_text: "Bonjour.".into(), ..Default::default() };
     super::super::save_config(&state, &old).unwrap();
     let config = super::super::load_config(&state).unwrap();
@@ -112,7 +112,7 @@ fn a_missing_old_sample_blocks_nothing() {
 
 #[test]
 fn a_draft_is_added_or_removed() {
-    let (state, _folder) = crate::clients::testing::test_state();
+    let (state, _folder) = crate::accounts::clients::testing::test_state();
     let drafts = dir(&state);
     let first = keep_draft(&drafts, &tone(12.0, 0.3)).unwrap();
     let second = keep_draft(&drafts, &tone(12.0, 0.3)).unwrap();
@@ -138,7 +138,7 @@ pub(crate) fn add_voice(state: &AppState, name: &str) -> String {
 /// Une voix demandée qui ne peut pas servir se dit à l’agent ; jamais une erreur.
 #[test]
 fn a_voice_that_cannot_serve_is_told_to_the_agent() {
-    let (state, _folder) = crate::clients::testing::test_state();
+    let (state, _folder) = crate::accounts::clients::testing::test_state();
     let id = add_voice(&state, "Ma voix");
     let hint = |state: &AppState| {
         let wanted = wanted(state, "ma voix");
@@ -176,14 +176,14 @@ fn a_voice_that_cannot_serve_is_told_to_the_agent() {
 
 #[test]
 fn a_meeting_never_takes_a_library_voice() {
-    let (state, _folder) = crate::clients::testing::test_state();
+    let (state, _folder) = crate::accounts::clients::testing::test_state();
     let id = add_voice(&state, "Ma voix");
     edit(&state, |config| {
         config.main_voice = Some(id.clone());
         Ok(())
     })
     .unwrap();
-    crate::ai_local::write_wanted(&state, crate::ai_providers::Capability::Speech, Some(config::TTS_QWEN)).unwrap();
+    crate::ai::ai_local::write_wanted(&state, crate::ai::ai_providers::Capability::Speech, Some(config::TTS_QWEN)).unwrap();
     assert!(matches!(voicing(&state, None), Voicing::Clone(_)));
     assert_eq!(voicing(&state, Some(USUAL)), Voicing::Usual);
     assert_eq!(voicing(&state, Some(ALFRED)), Voicing::Alfred);

@@ -1,34 +1,5 @@
 {
   "name": "agents",
   "layer": "domain",
-  "role": "Les agents : harnais, fiches, conversations, missions, délégués.",
-  "modules": [
-    "agent_capabilities",
-    "agent_folders",
-    "agent_missions",
-    "agent_modules",
-    "agent_native_skills",
-    "agent_native_tools",
-    "agent_outside",
-    "agent_pages",
-    "agent_panel",
-    "agent_reserved",
-    "agent_roster",
-    "agent_rules",
-    "agent_scripts",
-    "agent_sessions",
-    "agent_setup",
-    "agent_skill_fence",
-    "agent_traces",
-    "agent_workspace",
-    "agents",
-    "agents::api",
-    "composer",
-    "consents",
-    "conversation_views",
-    "conversations",
-    "harness_commands",
-    "module_agent"
-  ],
-  "remaining": []
+  "role": "Les agents : harnais, fiches, conversations, missions, délégués."
 }

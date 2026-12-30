@@ -489,8 +489,8 @@ impl Space {
                 let id = format!("{}/{}", module.id, section.id);
                 let overridden = manifest.layout.overrides.get(&format!("section:{id}"));
                 let icon = overridden.and_then(|o| o.icon.clone()).or_else(|| section.icon.clone());
-                let icon_url = match icon.as_deref().filter(|icon| crate::section_icons::is_image(icon)) {
-                    Some(image) => match crate::section_icons::data_url(&self.module_dir(&module.id), image) {
+                let icon_url = match icon.as_deref().filter(|icon| crate::platform::section_icons::is_image(icon)) {
+                    Some(image) => match crate::platform::section_icons::data_url(&self.module_dir(&module.id), image) {
                         Ok(url) => Some(url),
                         Err(reason) => {
                             problems.push(Problem {
@@ -554,7 +554,7 @@ impl Space {
                 hidden.map(|section| format!("{}/{}", module.id, section.id))
             })
             .collect();
-        let (templates, section_templates) = crate::menu::templates(&sections, &hidden_by_default);
+        let (templates, section_templates) = crate::space::menu::templates(&sections, &hidden_by_default);
         let mut compatible_clients = BTreeMap::new();
         for template in &templates {
             for need in &template.needs {
@@ -567,7 +567,7 @@ impl Space {
         let pending = self.effective_menu(&manifest, &sections, &hidden_by_default, &mut problems);
         // Une page qui arrive hors du menu : masquée dans la vue tout de suite, dans `alfred.json` avec le menu.
         for id in &pending.hidden {
-            crate::menu::hide_section(&mut manifest, id);
+            crate::space::menu::hide_section(&mut manifest, id);
             if let Some(section) = sections.iter_mut().find(|section| &section.id == id) {
                 section.hidden = true;
             }
@@ -646,7 +646,7 @@ impl Space {
         }
 
         // Sections créées par un module encore là : celles d’un module disparu attendent qu’il revienne.
-        let created_sections: Vec<crate::menu_sections::CreatedSection> = manifest
+        let created_sections: Vec<crate::space::menu_sections::CreatedSection> = manifest
             .created_sections
             .iter()
             .filter(|section| modules.iter().any(|module| module.id == section.module))

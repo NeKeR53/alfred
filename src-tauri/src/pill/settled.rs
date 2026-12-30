@@ -9,7 +9,7 @@ use std::collections::{HashSet, VecDeque};
 
 use super::questions::Question;
 use super::{pill, Phase, Pill, Report};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// Les marques gardées d’un lancement à l’autre : une suite peut arriver après un redémarrage.
 pub(super) const SETTING: &str = "pill.settled";
@@ -152,7 +152,7 @@ fn descends(turn: &str, marked: impl Fn(&str) -> bool, asked_in: impl Fn(&str) -
 /// [`descends`] sur la pastille. Un tour qui en descend est noté : ses annonces suivantes le savent. La base de l’espace
 /// ne se lit que pour le retour d’une mission.
 pub(super) fn follows_answer(state: &AppState, turn: &str) -> bool {
-    let settled = descends(turn, |mark| pill().is_settled(mark), |mission| crate::blocking::run(|| state.port::<dyn crate::agents::api::Delegations>().task_turn(state, mission)));
+    let settled = descends(turn, |mark| pill().is_settled(mark), |mission| crate::kernel::blocking::run(|| state.port::<dyn crate::agents::api::Delegations>().task_turn(state, mission)));
     if settled {
         pill().settle_turn(turn);
     }

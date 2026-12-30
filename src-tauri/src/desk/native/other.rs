@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::super::{App, Battery, Event, Machine, Playback, Sound};
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 
 pub(crate) struct Native;
 

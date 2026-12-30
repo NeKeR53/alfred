@@ -6,8 +6,8 @@ use serde_json::{json, Value};
 
 use super::questions::{self, Answer, Question};
 use super::{pill, Pill};
-use crate::error::AppResult;
-use crate::state::AppState;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
 
 /// Questions qu’un message venu d’ailleurs rappelle, au plus, les plus récentes.
 const RECALLED: usize = 5;
@@ -77,7 +77,7 @@ fn is_mine(state: &AppState, question: &Question, conversation: &str, agent: &st
 /// Celles que `conversation` peut reconnaître comme répondues : les siennes ; toutes pour Alfred.
 fn within_reach(state: &AppState, conversation: &str) -> Vec<Question> {
     let open = pill().open_questions();
-    crate::blocking::run(|| {
+    crate::kernel::blocking::run(|| {
         let agent = state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation);
         let all = agent == crate::agents::api::ALFRED;
         open.into_iter().filter(|question| all || is_mine(state, question, conversation, &agent)).collect()
@@ -93,7 +93,7 @@ fn listed(questions: &[Question]) -> Vec<Value> {
 pub(crate) fn with_open(state: &AppState, conversation: &str, client_id: Option<&str>, text: String) -> String {
     let from_elsewhere = client_id.is_some_and(|client| {
         client.starts_with("automation-")
-            || client.strip_prefix("lateral:").is_some_and(|message| crate::blocking::run(|| state.port::<dyn crate::agents::api::Delegations>().lateral_informs(state, message)))
+            || client.strip_prefix("lateral:").is_some_and(|message| crate::kernel::blocking::run(|| state.port::<dyn crate::agents::api::Delegations>().lateral_informs(state, message)))
     });
     if !from_elsewhere || text.starts_with('/') {
         return text;
@@ -169,7 +169,7 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
 /// La question s’en va. La sienne : rien ne part, son agent n’est pas relancé. Celle d’un autre : sa réponse part à
 /// celui qui attend (`true`), sinon il apprend qu’elle est fermée, comme si elle était écartée.
 async fn retire(state: &Arc<AppState>, conversation: &str, question: Question, answer: Option<String>) -> bool {
-    let mine = crate::blocking::run(|| is_mine(state, &question, conversation, &state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation)));
+    let mine = crate::kernel::blocking::run(|| is_mine(state, &question, conversation, &state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation)));
     let nobody = mine || question.own.is_some() || question.is_announced();
     pill().drop_twin(&question);
     if let Some(words) = answer.clone().filter(|_| !nobody && question.automation.is_none()) {
@@ -181,7 +181,7 @@ async fn retire(state: &Arc<AppState>, conversation: &str, question: Question, a
     pill().forget(&question.id);
     if question.automation.is_some() {
         let sent = answer.is_some();
-        state.port::<dyn crate::agents::api::Approvals>().answer(&question.id, &answer.unwrap_or_else(|| crate::i18n::tr("Fermée sans réponse")));
+        state.port::<dyn crate::agents::api::Approvals>().answer(&question.id, &answer.unwrap_or_else(|| crate::kernel::i18n::tr("Fermée sans réponse")));
         super::publish(state, false);
         return sent;
     }
@@ -216,14 +216,14 @@ pub(super) fn others(target: &str, asked: &str) -> Vec<Value> {
 /// Les questions que l’agent `id` attend encore de l’utilisateur (AP-165).
 pub(crate) fn of_agent(state: &AppState, id: &str) -> Vec<Value> {
     let open = pill().open_questions();
-    crate::blocking::run(|| listed(&open.into_iter().filter(|question| question.automation.is_none() && asker(state, question) == id).collect::<Vec<_>>()))
+    crate::kernel::blocking::run(|| listed(&open.into_iter().filter(|question| question.automation.is_none() && asker(state, question) == id).collect::<Vec<_>>()))
 }
 
 /// Ce qui les attendait n’existe plus (conversation archivée, agent ou automatisation supprimés, passage arrêté) : ces
 /// questions partent, sans message à personne.
 pub(crate) fn drop_questions(state: &AppState, gone: impl Fn(&Question) -> bool) {
     let asked: Vec<Question> = pill().queue.iter().filter(|question| question.approval.is_none() && question.own.is_none() && !question.is_announced()).cloned().collect();
-    let ids: Vec<String> = crate::blocking::run(|| asked.iter().filter(|question| gone(question)).map(|question| question.id.clone()).collect());
+    let ids: Vec<String> = crate::kernel::blocking::run(|| asked.iter().filter(|question| gone(question)).map(|question| question.id.clone()).collect());
     if ids.is_empty() {
         return;
     }
@@ -270,7 +270,7 @@ mod tests {
 
     use super::super::Effect;
     use super::*;
-    use crate::clients::testing::test_state;
+    use crate::accounts::clients::testing::test_state;
 
     /// Où la question `id` se voit encore : la file, la pile, le compteur, le panneau de l’agent, la vue centrale.
     /// La cloche suit la pile (`view.cards`, `features/pill/bell.ts`).
@@ -314,22 +314,22 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_question_answered_through_another_agent_leaves_the_mac() {
         let (state, _dir) = test_state();
-        crate::agent_roster::save_by_user(&state, &json!({ "id": "a158-messages", "name": "Messages", "mission": "Lis les messages.", "skills": [] })).unwrap();
-        crate::agent_roster::bind(&state, "a158-messages-fil", "a158-messages").unwrap();
+        crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "a158-messages", "name": "Messages", "mission": "Lis les messages.", "skills": [] })).unwrap();
+        crate::agents::agent_roster::bind(&state, "a158-messages-fil", "a158-messages").unwrap();
         let reply = "Deux budgets sont prêts.\n\n```alfred-question\n{\"question\":\"Lequel garder ?\",\"options\":[\"Le premier\",\"Le second\"]}\n```";
         assert!(pill().ask_written("a158-alfred", reply, false, None, None));
         let id = asked_by("a158-alfred").remove(0);
         assert!(!seen(&id).is_empty() && kept(&id));
 
         let told = json!({ "agent": "alfred", "text": "Réponse reçue sur Telegram : le second." });
-        crate::agent_tools::run_tool(&state, "a158-messages-fil", "tell_agent", &told).await.unwrap();
-        let claimed = crate::agent_roster::claim_lateral(&state, &[]).unwrap();
+        crate::entry::agent_tools::run_tool(&state, "a158-messages-fil", "tell_agent", &told).await.unwrap();
+        let claimed = crate::agents::agent_roster::claim_lateral(&state, &[]).unwrap();
         let message = &claimed[0];
         let client = format!("lateral:{}", message["id"].as_str().unwrap());
         let text = with_open(&state, "a158-alfred", Some(&client), message["text"].as_str().unwrap().to_string());
         assert!(text.contains(&id) && text.contains("Lequel garder ?") && text.contains("alfred close_question"), "{text}");
 
-        let closed = crate::agent_tools::run_tool(&state, "a158-alfred", "close_question", &json!({ "id": id })).await.unwrap();
+        let closed = crate::entry::agent_tools::run_tool(&state, "a158-alfred", "close_question", &json!({ "id": id })).await.unwrap();
         assert_eq!(closed["closed"], json!(true), "{closed}");
         assert_eq!(seen(&id), Vec::<&str>::new());
         assert!(!kept(&id));
@@ -475,7 +475,7 @@ mod tests {
     }
 
     async fn call(state: &Arc<AppState>, conversation: &str, name: &str, args: Value) -> Value {
-        crate::agent_tools::run_tool(state, conversation, name, &args).await.unwrap()
+        crate::entry::agent_tools::run_tool(state, conversation, name, &args).await.unwrap()
     }
 
     fn id_of(told: &Value) -> String {
@@ -486,8 +486,8 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn an_agent_closes_what_no_longer_waits() {
         let (state, _dir) = test_state();
-        crate::agent_roster::save_by_user(&state, &json!({ "id": "a158-tri", "name": "Tri", "mission": "Trie.", "skills": [] })).unwrap();
-        crate::agent_roster::bind(&state, "a158-tri-fil", "a158-tri").unwrap();
+        crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "a158-tri", "name": "Tri", "mission": "Trie.", "skills": [] })).unwrap();
+        crate::agents::agent_roster::bind(&state, "a158-tri-fil", "a158-tri").unwrap();
         let old = id_of(&call(&state, "a158-tri-fil", "ask_user", json!({ "question": "Je classe par date ?", "choices": ["Oui", "Non"] })).await);
         let other = id_of(&call(&state, "a158-tri-fil", "ask_user", json!({ "question": "Je garde les pièces jointes ?", "choices": ["Oui", "Non"] })).await);
         let told = call(&state, "a158-tri-fil", "ask_user", json!({ "question": "Je classe par client ?", "choices": ["Oui", "Non"], "replaces": old })).await;
@@ -518,17 +518,17 @@ mod tests {
         for (conversation, command) in [("a158-archivee", "conversations.save"), ("a158-effacee", "conversations.delete")] {
             let id = id_of(&call(&state, conversation, "ask_user", json!({ "question": "Je continue ?", "choices": ["Oui", "Non"] })).await);
             let args = if command == "conversations.save" { json!({ "conversation": { "id": conversation, "archived": true, "turns": [] } }) } else { json!({ "id": conversation }) };
-            crate::conversations::handle(&state, command, &args).await.unwrap().unwrap();
+            crate::agents::conversations::handle(&state, command, &args).await.unwrap().unwrap();
             assert!(seen(&id).is_empty() && !kept(&id), "{command}");
         }
-        crate::agent_roster::save_by_user(&state, &json!({ "id": "a158-parti", "name": "Parti", "mission": "Trie.", "skills": [] })).unwrap();
-        crate::agent_roster::bind(&state, "a158-parti-fil", "a158-parti").unwrap();
+        crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "a158-parti", "name": "Parti", "mission": "Trie.", "skills": [] })).unwrap();
+        crate::agents::agent_roster::bind(&state, "a158-parti-fil", "a158-parti").unwrap();
         let id = id_of(&call(&state, "a158-parti-fil", "ask_user", json!({ "question": "Je continue ?", "choices": ["Oui", "Non"] })).await);
-        crate::agent_roster::remove(&state, "a158-parti").unwrap();
+        crate::agents::agent_roster::remove(&state, "a158-parti").unwrap();
         assert!(seen(&id).is_empty() && !kept(&id), "agent supprimé");
 
-        let scope = crate::app_db::AgentScope { module: "automatisation:a158-veille".into(), ..Default::default() };
-        crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "a158-passage", &scope).unwrap();
+        let scope = crate::kernel::app_db::AgentScope { module: "automatisation:a158-veille".into(), ..Default::default() };
+        crate::kernel::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "a158-passage", &scope).unwrap();
         let id = id_of(&call(&state, "a158-passage", "ask_user", json!({ "question": "Je continue ?", "choices": ["Oui", "Non"] })).await);
         assert!(kept(&id), "le passage fini, elle attend toujours");
         crate::automations::handle(&state, "automations.remove", &json!({ "id": "a158-veille" })).await.unwrap().unwrap();

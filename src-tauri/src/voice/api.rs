@@ -2,7 +2,6 @@
 //!
 //! Le contrat du domaine : ce que les autres peuvent lui demander, et les données échangées. Il ne cite que le noyau et
 //! d’autres contrats. Un appelant passe par `state.port::<dyn voice::api::…>()` (`docs/domaines.md`).
-#![allow(dead_code)]
 
 pub mod audio;
 pub mod marks;
@@ -20,8 +19,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::oneshot;
 
-use crate::error::AppResult;
-use crate::state::AppState;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
 
 /// Dire une phrase à voix haute.
 pub trait Speech: Send + Sync {
@@ -66,8 +65,6 @@ pub trait Silencing: Send + Sync {
 
 /// Écouter par le micro d’Alfred. `who` : qui le tient ([`PILL_OWNER`]).
 pub trait Microphone: Send + Sync {
-    /// Faux dans un Alfred sans voix (serveur) : aucune écoute ni lecture.
-    fn present(&self) -> bool;
     fn listen<'a>(&'a self, state: &'a Arc<AppState>, who: &'a str) -> BoxFuture<'a, AppResult<()>>;
     /// Le son de l’écoute en cours, à suivre sans le vider ; `None` tant que le micro n’est pas ouvert.
     fn ear<'a>(&'a self, state: &'a Arc<AppState>, who: &'a str) -> BoxFuture<'a, Option<Ear>>;
@@ -338,7 +335,7 @@ pub struct DictationChoice {
 
 /// Le message d’un modèle choisi mais absent : il nomme ce modèle et dit où le télécharger.
 pub fn missing_model_message(label: &str) -> String {
-    crate::i18n::fr(format!("Le modèle {label} n’est pas téléchargé : téléchargez-le dans Réglages › Modèles › Voir, entendre, chercher."))
+    crate::kernel::i18n::fr(format!("Le modèle {label} n’est pas téléchargé : téléchargez-le dans Réglages › Modèles › Voir, entendre, chercher."))
 }
 
 /// Les façons de dire « ma voix » dans les cinq langues.
@@ -418,8 +415,8 @@ pub(crate) fn stop_the_rest() {
 /// Ce que l’utilisateur peut faire quand le micro ne s’ouvre pas.
 pub fn mic_help() -> &'static str {
     if cfg!(windows) {
-        crate::i18n::fr("Vérifiez qu’un micro est branché et choisi par défaut (Paramètres Windows → Système → Son), et que les applications de bureau y ont accès (Paramètres Windows → Confidentialité et sécurité → Microphone).")
+        crate::kernel::i18n::fr("Vérifiez qu’un micro est branché et choisi par défaut (Paramètres Windows → Système → Son), et que les applications de bureau y ont accès (Paramètres Windows → Confidentialité et sécurité → Microphone).")
     } else {
-        crate::i18n::fr("Vérifiez qu’un micro est branché et choisi comme entrée (Réglages du système → Son), et qu’Alfred y a accès (Réglages du système → Confidentialité et sécurité → Micro).")
+        crate::kernel::i18n::fr("Vérifiez qu’un micro est branché et choisi comme entrée (Réglages du système → Son), et qu’Alfred y a accès (Réglages du système → Confidentialité et sécurité → Micro).")
     }
 }

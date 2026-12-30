@@ -5,51 +5,51 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::api::{
     Agent, Approvals, ApprovalOption, AutomationPage, Delegations, Harness, Kind, PageCheck, PendingAnswer, Roster, Routable,
     ModuleAgents, Runs, Sessions, SkillWatch, Traces,
 };
-use crate::app_db::AgentScope;
-use crate::error::AppResult;
-use crate::ports::Ports;
-use crate::space::types::Space;
-use crate::state::AppState;
+use crate::kernel::app_db::AgentScope;
+use crate::kernel::error::AppResult;
+use crate::kernel::ports::Ports;
+use crate::kernel::space::Space;
+use crate::kernel::state::AppState;
 
 struct Fiches;
 
 impl Roster for Fiches {
     fn all(&self, state: &AppState) -> AppResult<Vec<Agent>> {
-        crate::agent_roster::all(state)
+        crate::agents::agent_roster::all(state)
     }
     fn find(&self, state: &AppState, id: &str) -> AppResult<Option<Agent>> {
-        crate::agent_roster::find(state, id)
+        crate::agents::agent_roster::find(state, id)
     }
     fn usable(&self, state: &AppState, id: &str) -> AppResult<Agent> {
-        crate::agent_roster::usable(state, id)
+        crate::agents::agent_roster::usable(state, id)
     }
     fn routable(&self, state: &AppState) -> AppResult<Vec<Routable>> {
-        crate::agent_roster::routable(state)
+        crate::agents::agent_roster::routable(state)
     }
     fn agent_of(&self, state: &AppState, conversation: &str) -> String {
-        crate::agent_roster::agent_of(state, conversation)
+        crate::agents::agent_roster::agent_of(state, conversation)
     }
     fn bind_delegate(&self, state: &AppState, conversation: &str, agent: &str) -> AppResult<()> {
-        crate::agent_roster::bind_delegate(state, conversation, agent)
+        crate::agents::agent_roster::bind_delegate(state, conversation, agent)
     }
     fn memory_sources(&self, state: &AppState) -> Vec<(String, String)> {
-        crate::agent_roster::memory_sources(state)
+        crate::agents::agent_roster::memory_sources(state)
     }
     fn automation_problem(&self, state: &AppState, space: &Space, id: &str) -> AppResult<Option<String>> {
         let _ = state;
-        Ok(crate::agent_roster::automation_problem(space, id))
+        Ok(crate::agents::agent_roster::automation_problem(space, id))
     }
     fn successor(&self, state: &AppState, id: &str) -> String {
-        crate::agent_roster::trash::successor(state, id)
+        crate::agents::agent_roster::trash::successor(state, id)
     }
     fn applied_autonomy(&self, state: &AppState, conversation: &Value) -> Option<String> {
-        crate::agent_roster::applied_autonomy(state, conversation)
+        crate::agents::agent_roster::applied_autonomy(state, conversation)
     }
 }
 
@@ -71,16 +71,11 @@ impl Sessions for Harnesses {
     fn agent_skill_watch(&self, state: &AppState, agent: &str) -> AppResult<SkillWatch> {
         super::session::agent_skill_watch(state, agent)
     }
-    fn start_meeting<'a>(&'a self, state: &'a Arc<AppState>, conversation: &'a str) -> BoxFuture<'a, AppResult<Value>> {
-        Box::pin(async move {
-            crate::agent_capabilities::call(state, conversation, "meeting_start", &json!({})).await.unwrap_or_else(|| Ok(Value::Null))
-        })
-    }
     fn file_to_show(&self, reference: &str) -> AppResult<(PathBuf, u64)> {
-        crate::conversations::file_to_show(reference)
+        crate::agents::conversations::file_to_show(reference)
     }
     fn image_to_show(&self, reference: &str) -> AppResult<PathBuf> {
-        crate::conversations::image_to_show(reference)
+        crate::agents::conversations::image_to_show(reference)
     }
 }
 
@@ -88,10 +83,10 @@ struct Cards;
 
 impl Approvals for Cards {
     fn strict(&self, state: &AppState, conversation: &str) -> bool {
-        crate::consents::strict(state, conversation)
+        crate::agents::consents::strict(state, conversation)
     }
     fn record(&self, state: &AppState, conversation: &str, subject: &str, reason: &str) {
-        crate::consents::record(state, conversation, subject, reason)
+        crate::agents::consents::record(state, conversation, subject, reason)
     }
     fn ask<'a>(
         &'a self,
@@ -139,7 +134,7 @@ impl Delegations for Tasks {
         super::unattended::take(conversation)
     }
     fn lateral_informs(&self, state: &AppState, message: &str) -> bool {
-        crate::agent_roster::lateral_informs(state, message)
+        crate::agents::agent_roster::lateral_informs(state, message)
     }
     fn event_published(&self, space: &Space, event: &str, payload: &Value) {
         super::watches::published(space, event, payload)
@@ -150,19 +145,19 @@ struct Thread;
 
 impl Traces for Thread {
     fn record(&self, state: &AppState, kind: Kind, from: &str, to: &str, text: &str, source: Option<&str>) {
-        crate::agent_traces::record_from(state, kind, from, to, text, source)
+        crate::agents::agent_traces::record_from(state, kind, from, to, text, source)
     }
     fn record_as(&self, state: &AppState, id: &str, kind: Kind, from: &str, to: &str, text: &str, source: Option<&str>) {
-        crate::agent_traces::record_as(state, id, kind, from, to, text, source)
+        crate::agents::agent_traces::record_as(state, id, kind, from, to, text, source)
     }
     fn record_asked(&self, state: &AppState, from: &str, conversation: &str, text: &str, source: Option<&str>) {
-        crate::agent_traces::record_asked(state, from, conversation, text, source)
+        crate::agents::agent_traces::record_asked(state, from, conversation, text, source)
     }
     fn asked_since(&self, state: &AppState, since: i64) -> AppResult<Vec<(String, String)>> {
-        crate::agent_traces::asked_since(state, since)
+        crate::agents::agent_traces::asked_since(state, since)
     }
     fn mark_said(&self, state: &AppState, id: &str, say: &str) -> AppResult<()> {
-        crate::agent_traces::mark_said(state, id, say)
+        crate::agents::agent_traces::mark_said(state, id, say)
     }
 }
 
@@ -170,13 +165,10 @@ struct Unattended;
 
 impl Runs for Unattended {
     fn script_file(&self, space: &Space, reference: &str) -> AppResult<PathBuf> {
-        crate::agent_scripts::file(space, reference)
+        crate::agents::agent_scripts::file(space, reference)
     }
     fn qualify_script(&self, space: &Space, caller: &str, reference: &str) -> String {
-        crate::agent_scripts::qualify(space, caller, reference)
-    }
-    fn script_problem(&self, space: &Space, reference: &str) -> Option<String> {
-        crate::agent_scripts::problem(space, reference)
+        crate::agents::agent_scripts::qualify(space, caller, reference)
     }
     fn run_script<'a>(
         &'a self,
@@ -186,22 +178,22 @@ impl Runs for Unattended {
         scope: AgentScope,
         input: Value,
     ) -> BoxFuture<'a, (AppResult<Value>, Vec<String>)> {
-        Box::pin(crate::agent_scripts::run(state, space, reference, scope, input))
+        Box::pin(crate::agents::agent_scripts::run(state, space, reference, scope, input))
     }
     fn script_catalog(&self, state: &AppState, space: &Space) -> Vec<Value> {
-        crate::agent_scripts::catalog(state, space)
+        crate::agents::agent_scripts::catalog(state, space)
     }
     fn page_problems(&self, page: &PageCheck<'_>, exists: &dyn Fn(&str, &str) -> bool) -> Vec<String> {
-        crate::agent_pages::declaration_problems(page, exists)
+        crate::agents::agent_pages::declaration_problems(page, exists)
     }
     fn prepare_page_run(&self, state: &AppState, space: &Space, reference: &str, conversation: &str) -> AppResult<AutomationPage> {
         let db = state.app_db()?;
-        let page = crate::agent_pages::automation_page(&db, space, reference)?;
-        crate::agent_pages::adopt(&db, space, &page, conversation)?;
+        let page = crate::agents::agent_pages::automation_page(&db, space, reference)?;
+        crate::agents::agent_pages::adopt(&db, space, &page, conversation)?;
         Ok(page)
     }
     fn carry_page_conversations(&self, state: &AppState, space: &Space, rename: &dyn Fn(&str) -> Option<String>) -> AppResult<()> {
-        crate::agent_pages::carry_conversations(state, space, rename)
+        crate::agents::agent_pages::carry_conversations(state, space, rename)
     }
 }
 
@@ -210,10 +202,10 @@ struct PerModule;
 
 impl ModuleAgents for PerModule {
     fn module_harness(&self, state: &AppState, module: &str) -> Option<Harness> {
-        crate::module_agent::module_harness(state, module)
+        crate::agents::module_agent::module_harness(state, module)
     }
     fn agent_problems(&self, agent: &crate::space::api::ModuleAgent) -> Vec<String> {
-        crate::module_agent::agent_problems(agent)
+        crate::agents::module_agent::agent_problems(agent)
     }
 }
 

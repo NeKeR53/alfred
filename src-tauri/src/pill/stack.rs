@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 
 use super::exchange::Exchange;
 use super::kept::Seen;
@@ -715,7 +715,7 @@ impl Pill {
         closing.until = until;
         if !self.is_taken() {
             self.phase = Phase::Confirmed {
-                message: Some(crate::i18n::tr("Tout est rangé")),
+                message: Some(crate::kernel::i18n::tr("Tout est rangé")),
                 undo: Some(Undo { id: CLOSING.into(), expires_at: until, waits: true }),
             };
         }
@@ -829,7 +829,7 @@ impl Pill {
     /// « Montre mes notifications » : tout ce qui attend, ou qu’il n’y en a aucune.
     pub(super) fn show_all(&mut self) {
         if self.holds_nothing() {
-            self.phase = Phase::Reply { text: crate::i18n::tr("Aucune notification."), reminder: None };
+            self.phase = Phase::Reply { text: crate::kernel::i18n::tr("Aucune notification."), reminder: None };
         } else {
             self.open_kept();
             self.uncover_stack();
@@ -871,7 +871,7 @@ fn closed(question: Question) -> Effect {
         return Effect::None;
     }
     if question.automation.is_some() {
-        return Effect::Approval { id: question.id, option: crate::i18n::tr("Fermée sans réponse") };
+        return Effect::Approval { id: question.id, option: crate::kernel::i18n::tr("Fermée sans réponse") };
     }
     Effect::Closed { conversation: question.conversation.clone(), text: questions::closed_text(&question) }
 }

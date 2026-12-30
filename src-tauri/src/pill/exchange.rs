@@ -7,7 +7,7 @@ use std::time::Instant;
 use super::questions::Question;
 use super::{other_leader, pill, tell, Pill, Report, FRESH};
 use crate::ai::api::Target;
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// La dernière conversation montrée, et quand.
 #[derive(Debug, Clone)]
@@ -47,7 +47,7 @@ impl Pill {
 /// L’agent qui vient de parler ; rien si c’est Alfred, un worker, ou si l’échange est trop ancien.
 pub(super) fn current(state: &AppState) -> Option<Target> {
     let conversation = pill().speaking()?;
-    crate::blocking::run(|| {
+    crate::kernel::blocking::run(|| {
         let (id, name) = other_leader(state, &conversation)?;
         state.port::<dyn crate::agents::api::Roster>().find(state, &id).ok().flatten().map(|_| Target { id, name })
     })

@@ -1,14 +1,14 @@
 //! Le son du système.
 
 use super::{Desk, Done, Machine, Sound};
-use crate::error::AppResult;
-use crate::i18n::tr;
+use crate::kernel::error::AppResult;
+use crate::kernel::i18n::tr;
 
 /// Ce que change « monte » ou « baisse », en points.
 pub(super) const STEP: u8 = 10;
 
 fn told(level: u8) -> String {
-    tr(&crate::i18n::fr(format!("Son à {level} %")))
+    tr(&crate::kernel::i18n::fr(format!("Son à {level} %")))
 }
 
 pub(super) fn step(machine: &dyn Machine, up: bool) -> AppResult<Done> {

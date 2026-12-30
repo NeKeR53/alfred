@@ -3,10 +3,10 @@
 use chrono::{DateTime, Datelike, Local, Timelike};
 
 use super::{Done, Machine};
-use crate::error::AppResult;
-use crate::i18n::{locale, tr};
+use crate::kernel::error::AppResult;
+use crate::kernel::i18n::{locale, tr};
 
-const DAYS: [&str; 7] = [crate::i18n::fr("lundi"), crate::i18n::fr("mardi"), crate::i18n::fr("mercredi"), crate::i18n::fr("jeudi"), crate::i18n::fr("vendredi"), crate::i18n::fr("samedi"), crate::i18n::fr("dimanche")];
+const DAYS: [&str; 7] = [crate::kernel::i18n::fr("lundi"), crate::kernel::i18n::fr("mardi"), crate::kernel::i18n::fr("mercredi"), crate::kernel::i18n::fr("jeudi"), crate::kernel::i18n::fr("vendredi"), crate::kernel::i18n::fr("samedi"), crate::kernel::i18n::fr("dimanche")];
 /// « 9 h 12 », ou « 9:12 » hors du français. Ces formes courtes ne passent pas par `tr` : leur gabarit, presque sans
 /// mots, traduirait n’importe quel message.
 pub(super) fn hour_of(at: DateTime<Local>) -> String {
@@ -20,7 +20,7 @@ pub(super) fn hour_of(at: DateTime<Local>) -> String {
 
 /// « lundi 28 décembre », dans la langue en cours.
 pub(super) fn day_of(at: DateTime<Local>) -> String {
-    let (day, number, month) = (tr(DAYS[at.weekday().num_days_from_monday() as usize]), at.day(), tr(crate::text::MONTHS[at.month0() as usize]));
+    let (day, number, month) = (tr(DAYS[at.weekday().num_days_from_monday() as usize]), at.day(), tr(crate::kernel::text::MONTHS[at.month0() as usize]));
     match locale() {
         "en" => format!("{day}, {month} {number}"),
         "de" => format!("{day}, {number}. {month}"),
@@ -31,26 +31,26 @@ pub(super) fn day_of(at: DateTime<Local>) -> String {
 
 pub(super) fn time(now: DateTime<Local>) -> Done {
     let hour = hour_of(now);
-    Done::answered(tr(&crate::i18n::fr(format!("Il est {hour}"))))
+    Done::answered(tr(&crate::kernel::i18n::fr(format!("Il est {hour}"))))
 }
 
 pub(super) fn date(now: DateTime<Local>) -> Done {
     let day = day_of(now);
-    Done::answered(tr(&crate::i18n::fr(format!("Nous sommes le {day}"))))
+    Done::answered(tr(&crate::kernel::i18n::fr(format!("Nous sommes le {day}"))))
 }
 
 pub(super) fn battery(machine: &dyn Machine) -> AppResult<Done> {
     let Some(battery) = machine.battery()? else { return Ok(Done::answered(tr("Cet ordinateur n’a pas de batterie."))) };
     let level = battery.level;
     let said = if battery.charging {
-        crate::i18n::fr(format!("Batterie à {level} %, en charge"))
+        crate::kernel::i18n::fr(format!("Batterie à {level} %, en charge"))
     } else if battery.plugged {
-        crate::i18n::fr(format!("Batterie à {level} %, sur secteur"))
+        crate::kernel::i18n::fr(format!("Batterie à {level} %, sur secteur"))
     } else if let Some(minutes) = battery.minutes {
         let left = lasting(u64::from(minutes) * 60);
-        crate::i18n::fr(format!("Batterie à {level} %, encore {left}"))
+        crate::kernel::i18n::fr(format!("Batterie à {level} %, encore {left}"))
     } else {
-        crate::i18n::fr(format!("Batterie à {level} %, sur batterie"))
+        crate::kernel::i18n::fr(format!("Batterie à {level} %, sur batterie"))
     };
     Ok(Done::answered(tr(&said)))
 }

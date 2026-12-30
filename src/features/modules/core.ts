@@ -1,4 +1,4 @@
-/** Commandes `marketplace.*` du backend (voir `src-tauri/src/marketplace.rs`) et leurs modèles. */
+/** Commandes `marketplace.*` du backend (voir `src-tauri/src/marketplace/mod.rs`) et leurs modèles. */
 import { type AlfredMessages, messages } from "../../i18n";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { ClientNeed, Requirement } from "../../lib/types";

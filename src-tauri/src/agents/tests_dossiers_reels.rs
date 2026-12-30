@@ -15,7 +15,7 @@ use super::session;
 use super::tests_codex::scripted_codex;
 use super::tests_opencode::{scripted_opencode, Servers};
 use super::Output;
-use crate::state::{AppState, ServerInfo};
+use crate::kernel::state::{AppState, ServerInfo};
 
 /// Faux modèle de Claude Code : `APPEL {"tool": …, "input": …}` lance l’outil ; son résultat revient dans la réponse.
 async fn messages(axum::Json(body): axum::Json<Value>) -> impl IntoResponse {
@@ -112,10 +112,10 @@ impl Desk {
         let state = AppState::new(&root.join("data")).unwrap();
         // Avec la vraie CLI (`ALFRED_TEST_EXE`, `tests_cles_reelles.rs`), le cœur l’écoute ; sinon personne ne l’appelle.
         if std::env::var_os("ALFRED_TEST_EXE").is_some() {
-            crate::server::start(state.clone()).await.unwrap();
+            crate::entry::server::start(state.clone()).await.unwrap();
         }
         let _ = state.server.set(ServerInfo { port: 9 });
-        let space = crate::space::types::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+        let space = crate::kernel::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
         let path = space.root.clone();
         state.set_space(Some(space));
         for name in ["Rapports/2026", "Factures", "projet", "Ailleurs", "espace/clients"] {
@@ -131,7 +131,7 @@ impl Desk {
     }
 
     fn agent(&self, id: &str, folders: Value) {
-        crate::agent_roster::save_by_user(&self.state, &json!({ "id": id, "name": id, "mission": "Essai.", "folders": folders })).unwrap();
+        crate::agents::agent_roster::save_by_user(&self.state, &json!({ "id": id, "name": id, "mission": "Essai.", "folders": folders })).unwrap();
     }
 
     /// Rapports est donné par un lien : l’agent se sert du lien comme du vrai dossier. Un dossier rangé dans l’espace se
@@ -142,7 +142,7 @@ impl Desk {
     }
 
     pub(super) async fn open(&self, agent: &str, conversation: &str, mode: &str, cwd: &Path, resume: Option<&str>) -> Session {
-        crate::agent_roster::bind(&self.state, conversation, agent).unwrap();
+        crate::agents::agent_roster::bind(&self.state, conversation, agent).unwrap();
         let args = json!({
             "provider": self.provider, "cwd": cwd, "spaceDir": self.space, "conversation": conversation,
             "model": match self.provider { "claude" => "sonnet", "codex" => "m", _ => "faux/m" },
@@ -363,7 +363,7 @@ async fn opencode_a_folder_added_during_the_session_needs_no_card() {
     assert_eq!(cards.len(), 1, "hors de la fiche, OpenCode demande : {cards:?}");
     assert!(cards[0].contains(&*rapports.to_string_lossy()), "la carte dit le chemin : {cards:?}");
     let given = json!({ "agent": "range", "folders": desk.granted() });
-    crate::agent_folders::handle(&desk.state, "roster.folders.set", &given).await.unwrap().unwrap();
+    crate::agents::agent_folders::handle(&desk.state, "roster.folders.set", &given).await.unwrap().unwrap();
     // La lecture seule d’abord : ses règles arrivent avant l’écriture.
     let mut found = session.problems(&desk.root.join("Factures"), false).await;
     // La session garde le bac à sable de son ouverture : une commande n’y est arrêtée qu’au message suivant.

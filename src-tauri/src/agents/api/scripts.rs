@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use super::{built_in_id, parse, ALFRED};
-use crate::error::{AppError, AppResult};
-use crate::space::types::{valid_id, Space, LOCAL_DIR};
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::space::{valid_id, Space, LOCAL_DIR};
 
 /// Dossier des fiches dans l’espace.
 pub const DIR: &str = "agents";

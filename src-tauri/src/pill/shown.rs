@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use super::consent::plain;
 use super::questions::{Question, Show};
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 
 /// Tient la place du fichier du corps pendant la comparaison.
 pub const BODY_FILE: &str = "\u{1}corps";

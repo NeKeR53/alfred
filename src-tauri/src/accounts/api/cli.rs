@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
-use crate::error::{AppError, AppResult};
-use crate::space::types::ClientNeed;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::space::ClientNeed;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]

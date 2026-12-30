@@ -18,8 +18,8 @@ use tokio::sync::oneshot;
 
 use super::chunker::Chunk;
 use super::cutter::Cutter;
-use crate::error::{AppError, AppResult};
-use crate::state::AppState;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
 use crate::voice::api::vad::{Endpointer, Endpointing, VadEvent};
 pub use super::api::Recent;
 

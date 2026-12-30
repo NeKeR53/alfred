@@ -7,10 +7,10 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 
 use super::api::{AlfredCli, Commands, MainWindow, Reason, TrayMenu};
-use crate::error::AppResult;
-use crate::ports::Ports;
-use crate::state::AppState;
-use crate::{agent_cli, agent_tools, background, dispatch};
+use crate::kernel::error::AppResult;
+use crate::kernel::ports::Ports;
+use crate::kernel::state::AppState;
+use crate::{entry::agent_cli, entry::agent_tools, entry::background, entry::dispatch};
 
 struct Core;
 
@@ -45,10 +45,6 @@ impl AlfredCli for Cli {
 
     fn json_input(&self, raw: &str, stdin: Option<&str>, cwd: Option<&Path>) -> AppResult<Value> {
         agent_cli::json_input(raw, stdin, cwd)
-    }
-
-    fn install(&self, state: &AppState) -> AppResult<PathBuf> {
-        agent_cli::install(state)
     }
 
     fn harness_env(&self, state: &AppState, port: u16, token: &str) -> Vec<(&'static str, String)> {

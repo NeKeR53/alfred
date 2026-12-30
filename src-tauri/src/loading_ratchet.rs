@@ -188,7 +188,7 @@ fn bare_spawns(text: &str) -> usize {
         .filter(|(pattern, inside)| {
             let thread = inside.trim_start_matches("move").trim_start().starts_with('|');
             let task = !pattern.starts_with('.') || !(inside.starts_with(')') || thread);
-            let moved = ["off_workers(", "blocking::off_workers(", "crate::blocking::off_workers("];
+            let moved = ["off_workers(", "blocking::off_workers(", "crate::kernel::blocking::off_workers("];
             task && !moved.iter().any(|moved| inside.starts_with(moved))
         })
         .count()
@@ -218,8 +218,8 @@ fn nothing_blocks_the_main_thread_and_blocking_calls_never_increase() {
     // Le point d’entrée des pages, des commandes et des routes locales.
     assert!(!all("lib.rs").contains("register_uri_scheme_protocol("), "protocole synchrone : il fige la fenêtre");
     assert!(all("lib.rs").contains("register_asynchronous_uri_scheme_protocol("));
-    assert!(all("dispatch.rs").contains("blocking::off_workers(Box::pin(route("), "`dispatch` cède les fils d’exécution");
-    assert!(all("server.rs").contains("from_fn(off_workers)"), "les routes locales cèdent les fils d’exécution");
+    assert!(all("entry/dispatch.rs").contains("blocking::off_workers(Box::pin(route("), "`dispatch` cède les fils d’exécution");
+    assert!(all("entry/server.rs").contains("from_fn(off_workers)"), "les routes locales cèdent les fils d’exécution");
 
     let space = sources.iter().filter(|(file, _)| file.starts_with("space/"));
     assert!(space.clone().count() > 0 && !space.into_iter().any(|(_, text)| text.contains("transpile_in(")), "la relecture de l’espace recompile toutes ses pages");
@@ -271,7 +271,7 @@ fn the_reading_of_the_sources_is_exact() {
     assert_eq!(bare_spawns(&text), 1);
     let methods = code(
         "fn a() { handle.spawn(async {}); runtime\n.spawn(\nwork); set.spawn(async move {}); }\n\
-         fn b() { handle.spawn(off_workers(work)); set.spawn(crate::blocking::off_workers(async {})); }\n\
+         fn b() { handle.spawn(off_workers(work)); set.spawn(crate::kernel::blocking::off_workers(async {})); }\n\
          fn c() { command.spawn(); scope.spawn(|| 1); builder.spawn(move || 2); scope.spawn(move |_| 3); }",
     );
     assert_eq!(bare_spawns(&methods), 3, "{methods}");

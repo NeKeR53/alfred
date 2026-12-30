@@ -1,25 +1,5 @@
 {
   "name": "studio",
   "layer": "domain",
-  "role": "Construire un module : recettes, relecture, maquettes, essais, librairies, droit de créer.",
-  "modules": [
-    "creator_access",
-    "creator_status",
-    "design_lint",
-    "examples",
-    "function_tests",
-    "libraries",
-    "mockup_gate",
-    "mockups",
-    "module_features",
-    "page_brief",
-    "page_recipes",
-    "page_review",
-    "pages",
-    "studio",
-    "studio::api",
-    "transpile",
-    "verify_code"
-  ],
-  "remaining": []
+  "role": "Construire un module : recettes, relecture, maquettes, essais, librairies, droit de créer."
 }

@@ -43,10 +43,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::session::Harness;
-use crate::app_db::{self, AgentScope};
-use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::types::Space;
-use crate::state::AppState;
+use crate::kernel::app_db::{self, AgentScope};
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::space::Space;
+use crate::kernel::state::AppState;
 
 const SUMMARY_CHARS: usize = 600;
 const REPORT_PAGE: usize = 4000;
@@ -167,7 +167,7 @@ fn record_coordinator(state: &AppState, conversation: &str, on: bool, cwd: &str,
         "INSERT INTO _alfred_agent_coordinators (conversation, cwd, max_mode, since, marked) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (conversation) DO UPDATE SET cwd = excluded.cwd, max_mode = excluded.max_mode,
            marked = max(marked, excluded.marked)",
-        params![conversation, cwd, max_mode, crate::clock::now_millis(), marked],
+        params![conversation, cwd, max_mode, crate::kernel::clock::now_millis(), marked],
     )?;
     Ok(())
 }
@@ -178,7 +178,7 @@ pub fn may_delegate(state: &AppState, conversation: &str) -> bool {
     if is_coordinator(state, conversation) {
         return true;
     }
-    let scope = crate::conversation_scope::scope_of(state, conversation);
+    let scope = crate::kernel::conversation_scope::scope_of(state, conversation);
     (scope.is_none() || passage_of(scope.as_ref()).is_some()) && state.try_space().is_some()
 }
 
@@ -262,7 +262,7 @@ pub fn test_entrust(state: &AppState, coordinator: &str, conversation: &str) {
 
 /// Conversation lancée par une page ou tâche déléguée : personne n’y répond, sauf si l’utilisateur y écrit.
 pub fn runs_for_another(state: &AppState, conversation: &str) -> bool {
-    crate::conversation_scope::scope_of(state, conversation).is_some()
+    crate::kernel::conversation_scope::scope_of(state, conversation).is_some()
         || state.try_space().and_then(|space| open(&space).ok()).is_some_and(|db| is_delegate(&db, conversation).unwrap_or(false))
 }
 
@@ -272,7 +272,7 @@ fn ensure_coordinator(state: &AppState, conversation: &str) -> AppResult<()> {
     if is_coordinator(state, conversation) {
         return Ok(());
     }
-    let scope = crate::conversation_scope::scope_of(state, conversation);
+    let scope = crate::kernel::conversation_scope::scope_of(state, conversation);
     let passage = passage_of(scope.as_ref()).is_some();
     if scope.is_some() && !passage {
         return Err(AppError::new("Une conversation lancée par une page ne répartit le travail que si la page l’a lancée avec `coordinator: true`."));
@@ -280,7 +280,7 @@ fn ensure_coordinator(state: &AppState, conversation: &str) -> AppResult<()> {
     let space = state.space()?;
     let cwd = crate::agents::session::cwd_of(state, conversation).unwrap_or_else(|| space.root.to_string_lossy().to_string());
     // Ses délégués prennent son mode, passage compris (AP-68 ; plafond du passage retiré le 2026-12-22).
-    let max_mode = if crate::consents::full(state, conversation) { "complet" } else { "espace-de-travail" };
+    let max_mode = if crate::agents::consents::full(state, conversation) { "complet" } else { "espace-de-travail" };
     record_coordinator(state, conversation, true, &cwd, max_mode, false)?;
     state.emit("agent:coordinator", json!({ "conversation": conversation, "maxMode": max_mode }));
     Ok(())
@@ -383,15 +383,15 @@ fn module_name(state: &AppState, module: &str) -> String {
 /// que la tâche ou la coordinatrice précisent ; `None` si le module n’en a pas. Un module secret demande un modèle
 /// secret réglé pour lui : sinon la tâche ne part pas (`ai-secret`).
 fn module_task_harness(state: &AppState, module: &str) -> AppResult<Option<Harness>> {
-    let harness = crate::module_agent::module_harness(state, module);
+    let harness = crate::agents::module_agent::module_harness(state, module);
     if state.port::<dyn crate::ai::api::Secrecy>().module_secret(state, module) {
         let Some(own) = &harness else {
-            return Err(crate::ai::api::refused(module, crate::i18n::fr("aucun modèle n’est réglé pour lui, la tâche ne part pas.")));
+            return Err(crate::ai::api::refused(module, crate::kernel::i18n::fr("aucun modèle n’est réglé pour lui, la tâche ne part pas.")));
         };
         let provider = own.provider.as_deref().unwrap_or_default();
         if !state.port::<dyn crate::ai::api::Secrecy>().harness_secret(state, provider, own.model.as_deref()) {
             let title = state.port::<dyn crate::ai::api::Secrecy>().harness_title(provider, own.model.as_deref());
-            return Err(crate::ai::api::refused(module, &crate::i18n::fr(format!("{title} n’est pas un modèle secret, la tâche ne part pas."))));
+            return Err(crate::ai::api::refused(module, &crate::kernel::i18n::fr(format!("{title} n’est pas un modèle secret, la tâche ne part pas."))));
         }
     }
     Ok(harness)
@@ -483,8 +483,8 @@ const TASK_COLUMNS: &str = "id, coordinator, key, goal, cwd, mode, depends, prov
 fn goes_to_thread(state: &AppState, task: &Value) -> bool {
     let coordinator = task["coordinator"].as_str().unwrap_or_default();
     task["module"].is_null()
-        && task["agent"].as_str().is_some_and(|agent| agent != crate::agent_roster::agent_of(state, coordinator))
-        && crate::conversation_scope::scope_of(state, coordinator).is_none()
+        && task["agent"].as_str().is_some_and(|agent| agent != crate::agents::agent_roster::agent_of(state, coordinator))
+        && crate::kernel::conversation_scope::scope_of(state, coordinator).is_none()
 }
 
 fn tasks_of(db: &Connection, coordinator: &str) -> AppResult<Vec<Value>> {
@@ -535,8 +535,8 @@ struct Perimeter {
 
 impl Perimeter {
     fn of(state: &AppState, coordinator: &str, scope: Option<&AgentScope>) -> Self {
-        let agent = crate::agent_roster::agent_of(state, coordinator);
-        let fiche = agent != crate::agent_roster::ALFRED && agent != crate::agent_roster::BUILDER;
+        let agent = crate::agents::agent_roster::agent_of(state, coordinator);
+        let fiche = agent != crate::agents::agent_roster::ALFRED && agent != crate::agents::agent_roster::BUILDER;
         Perimeter {
             entrusts: scope.is_none() || passage_of(scope).is_some(),
             passage: passage_of(scope).or_else(|| task_of(state, coordinator).map(|id| format!("{BY_DELEGATE}{id}"))),
@@ -547,7 +547,7 @@ impl Perimeter {
     /// Agent à qui la coordinatrice confie la tâche, s’il n’est ni Alfred ni elle-même.
     fn entrusted<'a>(&self, task: &'a TaskInput) -> Option<&'a str> {
         let agent = task.agent.as_deref()?;
-        (self.entrusts && agent != crate::agent_roster::ALFRED && self.agent.as_deref() != Some(agent)).then_some(agent)
+        (self.entrusts && agent != crate::agents::agent_roster::ALFRED && self.agent.as_deref() != Some(agent)).then_some(agent)
     }
 
     /// Une page ne sort pas de son module : elle ne confie rien à un agent de l’équipe. Rien d’autre n’est refusé.
@@ -579,7 +579,7 @@ fn public_after_secret(state: &AppState, coordinator: &Harness, delegate: &Harne
         return None;
     }
     let provider = delegate.provider.as_deref().unwrap_or_default();
-    Some(crate::i18n::fr(format!(
+    Some(crate::kernel::i18n::fr(format!(
         "ta conversation tourne sur un modèle secret, et {} n’en est pas un.",
         state.port::<dyn crate::ai::api::Secrecy>().harness_title(provider, delegate.model.as_deref())
     )))
@@ -637,10 +637,10 @@ fn end_passage_tasks(db: &Connection, coordinator: &str, reason: &str) -> AppRes
 /// chaque action ») suit donc aussi. Une page et un module gardent le leur : `None`.
 fn inherited_autonomy(state: &AppState, coordinator: &str) -> Option<&'static str> {
     use crate::agents::session::Autonomy;
-    if crate::conversation_scope::scope_of(state, coordinator).is_some_and(|scope| !super::unattended::is_run_scope(&scope)) {
+    if crate::kernel::conversation_scope::scope_of(state, coordinator).is_some_and(|scope| !super::unattended::is_run_scope(&scope)) {
         return None;
     }
-    if let Some(live) = crate::consents::autonomy(state, coordinator) {
+    if let Some(live) = crate::agents::consents::autonomy(state, coordinator) {
         return Some(match live {
             Autonomy::Strict => "strict",
             Autonomy::Ask => "ask",
@@ -648,7 +648,7 @@ fn inherited_autonomy(state: &AppState, coordinator: &str) -> Option<&'static st
             Autonomy::Auto => "auto",
         });
     }
-    let stored = crate::consents::stored_autonomy(state, coordinator);
+    let stored = crate::agents::consents::stored_autonomy(state, coordinator);
     Some(["strict", "workspace", "auto"].into_iter().find(|known| *known == stored).unwrap_or("ask"))
 }
 
@@ -675,7 +675,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
         }
     }
     let tasks: Vec<TaskInput> = arg(args, "tasks")?;
-    let scope = crate::conversation_scope::scope_of(state, coordinator);
+    let scope = crate::kernel::conversation_scope::scope_of(state, coordinator);
     // Seule une page tient ses délégués à son module ; un passage d’automatisation a les droits de son agent.
     let page = scope.as_ref().filter(|scope| passage_of(Some(scope)).is_none());
     if tasks.is_empty() {
@@ -727,7 +727,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
     for task in &tasks {
         agents.push(match perimeter.entrusted(task) {
             Some(agent) => {
-                let definition = crate::agent_roster::usable(state, agent)?.definition;
+                let definition = crate::agents::agent_roster::usable(state, agent)?.definition;
                 Some(Harness { provider: definition.provider, model: definition.model, effort: definition.effort })
             }
             None => None,
@@ -789,7 +789,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
         [coordinator],
         |row| row.get(0),
     )?;
-    let now = crate::clock::now_millis();
+    let now = crate::kernel::clock::now_millis();
     let asked_in = super::session::turn_of(state, coordinator);
     let mut ids: BTreeMap<String, String> = BTreeMap::new();
     for (offset, &i) in order.iter().enumerate() {
@@ -832,19 +832,19 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
     let pill_request = args.get("request").and_then(Value::as_str);
     let mut unknown_request = false;
     if perimeter.entrusts {
-        let from = crate::agent_roster::agent_of(state, coordinator);
+        let from = crate::agents::agent_roster::agent_of(state, coordinator);
         for task in &tasks {
             let entrusted = perimeter.entrusted(task);
             // Les délégués d’un agent à fiche sont lui-même : pas de trace de mission (AP-22).
-            if from != crate::agent_roster::ALFRED && entrusted.is_none() {
+            if from != crate::agents::agent_roster::ALFRED && entrusted.is_none() {
                 continue;
             }
             // Le choix d’Alfred sur une demande de la pastille apprend à l’aiguilleur (AP-91).
-            if let (Some(agent), true) = (entrusted, from == crate::agent_roster::ALFRED) {
+            if let (Some(agent), true) = (entrusted, from == crate::agents::agent_roster::ALFRED) {
                 unknown_request |= !state.port::<dyn crate::ai::api::Routing>().entrusted(state, coordinator, agent, pill_request, ids.get(&task.key).map(String::as_str));
             }
-            let to = entrusted.unwrap_or(crate::agent_traces::WORKER);
-            crate::agent_traces::record(state, crate::agent_traces::Kind::Mission, &from, to, &format!("« {} »\n{}", task.key, task.goal));
+            let to = entrusted.unwrap_or(crate::agents::agent_traces::WORKER);
+            crate::agents::agent_traces::record(state, crate::agents::agent_traces::Kind::Mission, &from, to, &format!("« {} »\n{}", task.key, task.goal));
         }
     }
     let mut answer = json!({
@@ -856,7 +856,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
         },
     });
     if native {
-        answer["hint"] = json!(crate::agent_roster::WORKER_IS_NATIVE);
+        answer["hint"] = json!(crate::agents::agent_roster::WORKER_IS_NATIVE);
     }
     if unknown_request {
         answer["hint"] = json!(format!("« {} » ne désigne aucune demande de la pastille : la mission est partie quand même.", pill_request.unwrap_or_default()));
@@ -953,7 +953,7 @@ fn claim_with(
     for id in running.iter().filter(|id| !here.contains(*id) && !busy.contains(id)) {
         db.execute(
             "UPDATE _alfred_agent_tasks SET status = 'interrupted', summary = ?2, updated_at = ?3 WHERE id = ?1",
-            params![id, STOPPED_REASON, crate::clock::now_millis()],
+            params![id, STOPPED_REASON, crate::kernel::clock::now_millis()],
         )?;
     }
     // Tâches d’un passage d’automatisation qu’aucune exécution en cours ne tient : son passage est fini (AP-25).
@@ -1026,7 +1026,7 @@ fn claim_with(
                 "UPDATE _alfred_agent_tasks SET status = 'ready', resumes = 0, updated_at = ?3,
                    instruction = CASE WHEN instruction IS NULL THEN ?2 ELSE instruction || char(10) || char(10) || ?2 END
                  WHERE id = ?1",
-                params![id, late.join("\n\n"), crate::clock::now_millis()],
+                params![id, late.join("\n\n"), crate::kernel::clock::now_millis()],
             )?;
         }
         set_actions(&db, &id, &kept)?;
@@ -1085,7 +1085,7 @@ fn claim_with(
         let module = task["module"].as_str().map(str::to_owned);
         let own = match module.as_deref().map(|module| module_task_harness(state, module)) {
             Some(Err(error)) => {
-                db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, crate::clock::now_millis()])?;
+                db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, crate::kernel::clock::now_millis()])?;
                 let reported = report(state, &id, &json!({ "status": "failed", "summary": error.message }), "")?;
                 if !reported["message"].is_null() {
                     claimed.push(json!({ "id": id, "coordinator": coordinator, "launch": "report", "message": reported["message"] }));
@@ -1101,7 +1101,7 @@ fn claim_with(
         };
         // Coordinatrice passée sur un modèle secret depuis le lot : le délégué public ne part pas (AP-22).
         if let Some(refused) = known.as_ref().and_then(|known| public_after_secret(state, known, &harness)) {
-            db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, crate::clock::now_millis()])?;
+            db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, crate::kernel::clock::now_millis()])?;
             let reported = report(state, &id, &json!({ "status": "failed", "summary": format!("La tâche ne part pas : {refused}") }), "")?;
             if !reported["message"].is_null() {
                 claimed.push(json!({ "id": id, "coordinator": coordinator, "launch": "report", "message": reported["message"] }));
@@ -1110,8 +1110,8 @@ fn claim_with(
         }
         // L’agent qui mène la tâche ne peut plus travailler (fiche retirée, illisible) : le délégué ne part pas, plutôt
         // que de partir sans sa fiche.
-        if let Some(Err(error)) = task["agent"].as_str().map(|agent| crate::agent_roster::usable(state, agent)) {
-            db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, crate::clock::now_millis()])?;
+        if let Some(Err(error)) = task["agent"].as_str().map(|agent| crate::agents::agent_roster::usable(state, agent)) {
+            db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, crate::kernel::clock::now_millis()])?;
             let reported = report(state, &id, &json!({ "status": "failed", "summary": error.message }), "")?;
             if !reported["message"].is_null() {
                 claimed.push(json!({ "id": id, "coordinator": coordinator, "launch": "report", "message": reported["message"] }));
@@ -1130,7 +1130,7 @@ fn claim_with(
         db.execute(
             "UPDATE _alfred_agent_tasks SET status = 'running', resumes = resumes + ?3, instruction = NULL, updated_at = ?2
              WHERE id = ?1",
-            params![id, crate::clock::now_millis(), i64::from(resume)],
+            params![id, crate::kernel::clock::now_millis(), i64::from(resume)],
         )?;
         here.insert(id);
         task["provider"] = json!(harness.provider);
@@ -1149,16 +1149,16 @@ fn claim_with(
         if task["thread"] == true {
             let agent = task["agent"].as_str().unwrap_or_default().to_owned();
             task["agentName"] = json!(agent_name(state, &agent));
-            let from = crate::agent_roster::agent_of(state, &coordinator);
-            let from = if from == crate::agent_roster::ALFRED { "Alfred".to_owned() } else { agent_name(state, &from) };
-            task["rules"] = json!(crate::agent_roster::mission_rules(&agent, &from));
+            let from = crate::agents::agent_roster::agent_of(state, &coordinator);
+            let from = if from == crate::agents::agent_roster::ALFRED { "Alfred".to_owned() } else { agent_name(state, &from) };
+            task["rules"] = json!(crate::agents::agent_roster::mission_rules(&agent, &from));
         }
         let asked = autonomy_of(task["mode"].as_str().unwrap_or_default());
         // Même mode que sa coordinatrice (AP-68) ; un module garde le sien.
         let inherited = if module.is_none() { inherited_autonomy(state, &coordinator) } else { None };
-        let own = task["agent"].as_str().is_some_and(|agent| crate::agent_roster::agent_of(state, &coordinator) == agent);
+        let own = task["agent"].as_str().is_some_and(|agent| crate::agents::agent_roster::agent_of(state, &coordinator) == agent);
         // La fiche de l’agent visé dit son mode (AP-100) ; un worker de l’agent garde celui de la conversation qui le lance.
-        let card = task["agent"].as_str().filter(|_| !own && module.is_none()).and_then(|agent| crate::agent_roster::card_autonomy(state, agent));
+        let card = task["agent"].as_str().filter(|_| !own && module.is_none()).and_then(|agent| crate::agents::agent_roster::card_autonomy(state, agent));
         task["autonomy"] = json!(match inherited {
             _ if card.is_some() => card.as_deref().unwrap_or_default(),
             // « complet », déjà borné par celui de la coordinatrice au moment du lot, sauf pour l’agent à fiche.
@@ -1206,7 +1206,7 @@ pub fn session_closed(state: &AppState, conversation: &str) {
         .execute(
             "UPDATE _alfred_agent_tasks SET status = 'interrupted', summary = ?2, updated_at = ?3
              WHERE conversation = ?1 AND status = 'running'",
-            params![conversation, CLOSED_REASON, crate::clock::now_millis()],
+            params![conversation, CLOSED_REASON, crate::kernel::clock::now_millis()],
         )
         .unwrap_or(0);
     if changed > 0 {
@@ -1218,7 +1218,7 @@ pub fn session_closed(state: &AppState, conversation: &str) {
 }
 
 fn agent_name(state: &AppState, agent: &str) -> String {
-    crate::agent_roster::find(state, agent).ok().flatten().map_or_else(|| agent.to_owned(), |found| found.definition.name)
+    crate::agents::agent_roster::find(state, agent).ok().flatten().map_or_else(|| agent.to_owned(), |found| found.definition.name)
 }
 
 /// La mission part dans le fil de son agent (AP-46). Le fil garde ses droits et son harnais (`harness`) : une
@@ -1230,13 +1230,13 @@ fn attach_thread(state: &AppState, id: &str, conversation: &str, harness: &Harne
         .optional()?
         .ok_or_else(|| AppError::new("Cette tâche n’existe pas."))?;
     let agent = agent.ok_or_else(|| AppError::new("Cette tâche n’a pas d’agent : elle n’a pas de fil."))?;
-    if crate::conversation_scope::scope_of(state, conversation).is_some() || is_delegate(&db, conversation)? {
+    if crate::kernel::conversation_scope::scope_of(state, conversation).is_some() || is_delegate(&db, conversation)? {
         return Err(AppError::new("Cette conversation n’est pas le fil d’un agent."));
     }
     if let Some(refused) = coordinator_harness(state, &db, &coordinator).and_then(|known| public_after_secret(state, &known, harness)) {
         return Err(AppError::new(format!("La tâche ne part pas : {refused}")));
     }
-    crate::agent_roster::bind_delegate(state, conversation, &agent)?;
+    crate::agents::agent_roster::bind_delegate(state, conversation, &agent)?;
     db.execute("UPDATE _alfred_agent_tasks SET conversation = ?2, in_thread = 1 WHERE id = ?1", params![id, conversation])?;
     Ok(())
 }
@@ -1254,7 +1254,7 @@ pub fn attach(state: &AppState, id: &str, conversation: &str) -> AppResult<()> {
     // L’agent qui mène la tâche tient la conversation dès maintenant, par le cœur (AP-22) : sa fiche borne le délégué
     // (skills, dossiers, capacités, permissions) même si la coquille ne l’a pas encore rattachée.
     if let Some(agent) = &agent {
-        crate::agent_roster::bind_delegate(state, conversation, agent)?;
+        crate::agents::agent_roster::bind_delegate(state, conversation, agent)?;
     }
     db.execute("UPDATE _alfred_agent_tasks SET conversation = ?2, in_thread = 0 WHERE id = ?1", params![id, conversation])?;
     let app = state.app_db()?;
@@ -1357,7 +1357,7 @@ pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppRe
     db.execute(
         "UPDATE _alfred_agent_tasks SET status = ?2, summary = ?3, report = ?4, artifacts = ?5, questions = ?6, updated_at = ?7
          WHERE id = ?1",
-        params![id, status, summary, full, serde_json::to_string(&artifacts)?, serde_json::to_string(&questions)?, crate::clock::now_millis()],
+        params![id, status, summary, full, serde_json::to_string(&artifacts)?, serde_json::to_string(&questions)?, crate::kernel::clock::now_millis()],
     )?;
     settle_dependents(&db, &coordinator)?;
     state.emit("agent:tasks", json!({ "coordinator": coordinator }));
@@ -1366,10 +1366,10 @@ pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppRe
     let mut message = format!("Rapport de la tâche déléguée « {key} » : {status}.\n\n{}", kept.as_deref().unwrap_or(&summary));
     // Compte rendu d’une mission confiée à un autre agent (AP-8), par Alfred ou par un agent : une ligne repliée dans
     // le fil de qui l’a confiée (AP-16). Le délégué d’un agent à fiche (lui-même, AP-22) n’en laisse pas.
-    let from = crate::agent_roster::agent_of(state, &coordinator);
-    if let Some(agent) = agent.as_deref().filter(|agent| *agent != crate::agent_roster::ALFRED && **agent != from) {
+    let from = crate::agents::agent_roster::agent_of(state, &coordinator);
+    if let Some(agent) = agent.as_deref().filter(|agent| *agent != crate::agents::agent_roster::ALFRED && **agent != from) {
         let text = format!("« {key} » : {status}.\n{}", kept.as_deref().unwrap_or(&summary));
-        crate::agent_traces::record(state, crate::agent_traces::Kind::MissionReport, agent, &from, &text);
+        crate::agents::agent_traces::record(state, crate::agents::agent_traces::Kind::MissionReport, agent, &from, &text);
     }
     // La réponse entière part avec le rapport (AP-54) : sans elle, la coordinatrice ne saurait dire que « c’est fait ».
     let (answer, cut) = answer_of(full);
@@ -1479,7 +1479,7 @@ pub fn read_report(state: &AppState, coordinator: &str, id: &str, page: usize) -
     if let (Some(module), Some(_)) = (&module, kept_result(state, coordinator, module.as_deref())) {
         return Err(crate::ai::api::refused(
             module,
-            crate::i18n::fr("cette conversation tourne sur un modèle public, son rapport reste dans la conversation du délégué."),
+            crate::kernel::i18n::fr("cette conversation tourne sur un modèle public, son rapport reste dans la conversation du délégué."),
         ));
     }
     let text: Vec<char> = report.unwrap_or_default().chars().collect();
@@ -1535,7 +1535,7 @@ const WAIT_FOR_IT: &str = "Personne ne te relancera : attends la tâche par `alf
 
 /// Cette coordinatrice attend-elle ses tâches dans son tour (passage d’automatisation, délégué) ?
 fn waits(state: &AppState, conversation: &str) -> bool {
-    passage_of(crate::conversation_scope::scope_of(state, conversation).as_ref()).is_some() || is_delegate_conversation(state, conversation)
+    passage_of(crate::kernel::conversation_scope::scope_of(state, conversation).as_ref()).is_some() || is_delegate_conversation(state, conversation)
 }
 
 fn checked_instruction(text: Option<&str>) -> AppResult<Option<&str>> {
@@ -1577,7 +1577,7 @@ pub fn relaunch(state: &AppState, coordinator: &str, id: &str, extra: Option<&st
            instruction = CASE WHEN ?4 THEN ?3 ELSE NULL END,
            goal = CASE WHEN ?3 IS NULL THEN goal ELSE goal || char(10) || char(10) || 'Précision de la coordinatrice : ' || ?3 END
          WHERE id = ?1 AND coordinator = ?2",
-        params![id, coordinator, extra, in_place, crate::clock::now_millis()],
+        params![id, coordinator, extra, in_place, crate::kernel::clock::now_millis()],
     )?;
     // Elle suit désormais le tour qui la relance (AP-182).
     state.port::<dyn crate::pill::api::Exchanges>().mission_asked_again(state, coordinator, id);
@@ -1610,7 +1610,7 @@ pub fn add_to_task(state: &AppState, coordinator: &str, id: &str, text: &str, as
         db.execute(
             "UPDATE _alfred_agent_tasks SET goal = goal || char(10) || char(10) || ?3, updated_at = ?4
              WHERE id = ?1 AND coordinator = ?2",
-            params![id, coordinator, message, crate::clock::now_millis()],
+            params![id, coordinator, message, crate::kernel::clock::now_millis()],
         )?;
     }
     state.port::<dyn crate::pill::api::Exchanges>().mission_asked_again(state, coordinator, id);
@@ -1645,7 +1645,7 @@ fn stop_one(db: &Connection, coordinator: &str, id: &str) -> AppResult<Option<Ve
     db.execute(
         "UPDATE _alfred_agent_tasks SET status = 'cancelled', summary = ?3, instruction = NULL, updated_at = ?4
          WHERE id = ?1 AND coordinator = ?2",
-        params![id, coordinator, STOPPED_BY_COORDINATOR, crate::clock::now_millis()],
+        params![id, coordinator, STOPPED_BY_COORDINATOR, crate::kernel::clock::now_millis()],
     )?;
     // Ses précisions en attente n’ont plus d’objet ; son tour en cours s’arrête.
     let mut actions: Vec<Action> = actions_of(db, id)?.into_iter().filter(|action| action.kind != "message").collect();
@@ -2009,7 +2009,7 @@ mod tests_pill {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
 
-    use crate::state::AppState;
+    use crate::kernel::state::AppState;
 
     /// Par coordinatrice : l’espace de son test, puis ses tâches finies et en tout.
     type Shown = HashMap<String, (String, usize, usize)>;
@@ -2107,7 +2107,7 @@ mod tests {
     #[tokio::test]
     async fn a_tool_that_waits_for_no_task_never_opens_the_space_database() {
         let (state, dir, _) = setup();
-        let database = dir.path().join("espace").join(crate::space::types::LOCAL_DIR).join("data.sqlite");
+        let database = dir.path().join("espace").join(crate::kernel::space::LOCAL_DIR).join("data.sqlite");
         assert!(!database.exists());
         assert!(call_waiting(&state, "c1", "meeting_start", &json!({})).await.is_none());
         assert!(!database.exists(), "base ouverte pour rien");
@@ -2254,11 +2254,11 @@ mod tests {
         call(&state, "delegue-notes", "delegate", &two).unwrap().unwrap();
         // Une conversation de page ne devient pas coordinatrice d’elle-même.
         let scope = AgentScope { module: "notes".into(), ..AgentScope::default() };
-        crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "page", &scope).unwrap();
+        crate::kernel::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "page", &scope).unwrap();
         assert!(!may_delegate(&state, "page"));
         assert!(call(&state, "page", "delegate", &two).unwrap().is_err());
         // En « Autonomie totale », les délégués peuvent l’être aussi.
-        crate::consents::TEST_AUTONOMY.lock().unwrap().push(("totale", crate::agents::session::Autonomy::Auto));
+        crate::agents::consents::TEST_AUTONOMY.lock().unwrap().push(("totale", crate::agents::session::Autonomy::Auto));
         let full = json!({ "tasks": [{ "key": "a", "goal": "x", "mode": "complet" }] });
         set_coordinator(&state, "totale", true, &state.space().unwrap().root.to_string_lossy(), "complet").unwrap();
         assert!(call(&state, "totale", "delegate", &full).unwrap().is_ok());
@@ -2268,7 +2268,7 @@ mod tests {
             let task = json!({ "tasks": [{ "key": path, "goal": "x", "path": path }] });
             call(&state, "totale", "delegate", &task).unwrap().unwrap_or_else(|error| panic!("{path} : {}", error.message));
         }
-        crate::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| *conversation != "totale");
+        crate::agents::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| *conversation != "totale");
     }
 
     /// AP-10 : les tâches au travail d’une coordinatrice se voient dans la pastille, avec leur avancement ; l’activité
@@ -2686,7 +2686,7 @@ mod tests {
     }
 
     fn setting(state: &AppState, key: &str, value: Value) {
-        crate::app_db::set_setting(&state.app_db.lock().unwrap(), key, &value).unwrap();
+        crate::kernel::app_db::set_setting(&state.app_db.lock().unwrap(), key, &value).unwrap();
     }
 
     fn code(error: &AppError) -> &str {
@@ -2718,16 +2718,16 @@ mod tests {
         assert!(ready[1]["moduleName"].is_null());
         attach(&state, ready[0]["id"].as_str().unwrap(), "delegue-notes").unwrap();
         attach(&state, ready[1]["id"].as_str().unwrap(), "delegue-libre").unwrap();
-        let scope = crate::conversation_scope::scope_of(&state, "delegue-notes").expect("périmètre du module");
+        let scope = crate::kernel::conversation_scope::scope_of(&state, "delegue-notes").expect("périmètre du module");
         assert_eq!((scope.module.as_str(), scope.only, scope.functions.len()), ("notes", false, 0));
-        assert!(crate::conversation_scope::scope_of(&state, "delegue-libre").is_none(), "sans module, le périmètre de la coordinatrice");
+        assert!(crate::kernel::conversation_scope::scope_of(&state, "delegue-libre").is_none(), "sans module, le périmètre de la coordinatrice");
         // Le délégué atteint son module ; une conversation sur un autre modèle aussi (AP-101). Le module devenu secret, sur un
         // modèle secret : elle reçoit la consigne de déléguer.
-        crate::ai_secret::guard_module(&state, "delegue-notes", "notes").unwrap();
-        crate::ai_secret::guard_module(&state, "utilisateur", "notes").unwrap();
+        crate::ai::ai_secret::guard_module(&state, "delegue-notes", "notes").unwrap();
+        crate::ai::ai_secret::guard_module(&state, "utilisateur", "notes").unwrap();
         setting(&state, "ai.secret.models", json!({ "harness": [{ "provider": "opencode", "model": "ollama/qwen3" }] }));
         module(&state, "notes", true);
-        let refused = crate::ai_secret::guard_module(&state, "utilisateur", "notes").unwrap_err();
+        let refused = crate::ai::ai_secret::guard_module(&state, "utilisateur", "notes").unwrap_err();
         assert_eq!(code(&refused), "module-model");
         module(&state, "notes", false);
         assert!(
@@ -2740,13 +2740,13 @@ mod tests {
         manifest.agent.provider = Some("codex".into());
         manifest.agent.model = Some("gpt-5-mini".into());
         state.space().unwrap().write_module(&manifest).unwrap();
-        assert_eq!(crate::module_agent::module_harness(&state, "notes"), Some(harness(Some("codex"), Some("gpt-5-mini"), None)));
+        assert_eq!(crate::agents::module_agent::module_harness(&state, "notes"), Some(harness(Some("codex"), Some("gpt-5-mini"), None)));
         let absent = json!({ "tasks": [{ "key": "x", "goal": "y", "module": "inconnu" }] });
         let error = call(&state, "utilisateur", "delegate", &absent).unwrap().unwrap_err();
         assert!(error.message.contains("« inconnu », absent de l’espace"), "{}", error.message);
         // Une coordinatrice de page ne confie que le travail de son module.
         let page = AgentScope { module: "notes".into(), ..AgentScope::default() };
-        crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "page", &page).unwrap();
+        crate::kernel::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "page", &page).unwrap();
         set_coordinator(&state, "page", true, &_work.to_string_lossy(), "espace-de-travail").unwrap();
         module(&state, "contacts", false);
         let other = json!({ "tasks": [{ "key": "x", "goal": "y", "module": "contacts" }] });
@@ -2767,12 +2767,12 @@ mod tests {
         let public = call(&state, "utilisateur", "delegate", &batch).unwrap().unwrap_err();
         assert_eq!(code(&public), "ai-secret");
         assert!(public.message.contains("OpenCode · ollama/qwen3 n’est pas un modèle secret"), "{}", public.message);
-        assert_eq!(code(&crate::ai_secret::guard_module(&state, "utilisateur", "rh").unwrap_err()), "ai-secret", "pas de délégué possible");
+        assert_eq!(code(&crate::ai::ai_secret::guard_module(&state, "utilisateur", "rh").unwrap_err()), "ai-secret", "pas de délégué possible");
         setting(&state, "ai.secret.models", json!({ "harness": [{ "provider": "opencode", "model": "ollama/qwen3" }] }));
-        let hint = crate::ai_secret::guard_module(&state, "utilisateur", "rh").unwrap_err();
+        let hint = crate::ai::ai_secret::guard_module(&state, "utilisateur", "rh").unwrap_err();
         assert_eq!(code(&hint), "module-model");
         assert!(hint.message.starts_with("Ce module est secret et a son propre modèle"), "{}", hint.message);
-        let query = crate::agent_tools::call_tool(&state, "utilisateur", "db_query", &json!({ "module": "rh", "sql": "SELECT 1" })).await.unwrap_err();
+        let query = crate::entry::agent_tools::call_tool(&state, "utilisateur", "db_query", &json!({ "module": "rh", "sql": "SELECT 1" })).await.unwrap_err();
         assert_eq!(code(&query), "module-model", "{}", query.message);
 
         call(&state, "utilisateur", "delegate", &batch).unwrap().unwrap();
@@ -2802,7 +2802,7 @@ mod tests {
     fn the_tasks_of_a_run_left_by_a_stopped_alfred_end_with_it() {
         let (state, _dir, _work) = setup();
         let scope = AgentScope { module: "automatisation:veille".into(), ..AgentScope::default() };
-        crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "auto-veille", &scope).unwrap();
+        crate::kernel::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "auto-veille", &scope).unwrap();
         let two = json!({ "tasks": [{ "key": "a", "goal": "x" }, { "key": "b", "goal": "y", "dependsOn": ["a"] }] });
         call(&state, "auto-veille", "delegate", &two).unwrap().unwrap();
         let ready = claim(&state, None, &[], &[]).unwrap();
@@ -2823,9 +2823,9 @@ mod tests {
     fn a_module_without_its_own_model_is_reached_directly() {
         let (state, _dir, _work) = setup();
         module(&state, "agenda", false);
-        crate::ai_secret::guard_module(&state, "utilisateur", "agenda").unwrap();
-        crate::ai_secret::guard_reference(&state, "utilisateur", "agenda/lister").unwrap();
+        crate::ai::ai_secret::guard_module(&state, "utilisateur", "agenda").unwrap();
+        crate::ai::ai_secret::guard_reference(&state, "utilisateur", "agenda/lister").unwrap();
         setting(&state, "agents.module.agenda", json!({ "provider": "nimporte" }));
-        crate::ai_secret::guard_module(&state, "utilisateur", "agenda").unwrap();
+        crate::ai::ai_secret::guard_module(&state, "utilisateur", "agenda").unwrap();
     }
 }

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::*;
-use crate::space::types::{ClientNeed, Origin, Publication};
+use crate::kernel::space::{ClientNeed, Origin, Publication};
 use crate::studio::api::Diagnostic;
 
 // ---------------------------------------------------------------------------------------------------------------

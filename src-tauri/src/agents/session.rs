@@ -18,8 +18,8 @@ use serde_json::{json, Value};
 
 use super::event::{HarnessEvent, SessionStatus};
 use super::{claude, codex, opencode, Output, Provider};
-use crate::error::{arg, AppError, AppResult};
-use crate::state::AppState;
+use crate::kernel::error::{arg, AppError, AppResult};
+use crate::kernel::state::AppState;
 
 pub const MAX_SESSIONS: usize = 32;
 const MAX_TEXT_BYTES: usize = 4 * 1024 * 1024;
@@ -132,7 +132,7 @@ pub struct StartOptions {
     pub watched: bool,
     /// Skills confiés à un agent, à l’ouverture de la session : ses consignes les nomment.
     #[serde(skip)]
-    pub reserved: Vec<crate::agent_reserved::Reserved>,
+    pub reserved: Vec<crate::agents::agent_reserved::Reserved>,
     /// Dossiers des skills d’une conversation de page (`skill_modules::agent_skills`) : l’agent les lit sans demande,
     /// sans pouvoir y écrire. Leurs scripts sont dans `skill_scripts`.
     #[serde(skip)]
@@ -146,7 +146,7 @@ pub struct StartOptions {
     pub closed_dirs: Vec<String>,
     /// Outils et serveurs MCP retirés par la fiche de l’agent : le harnais les ôte de sa liste (AP-102).
     #[serde(skip)]
-    pub removed: crate::agent_native_tools::Removed,
+    pub removed: crate::agents::agent_native_tools::Removed,
     /// Dossiers du poste accordés au module d’une conversation de page (`folders.rs`, choisis par l’utilisateur) :
     /// l’agent y lit et y écrit sans demande. Relus à chaque session : un accord retiré vaut dès la suivante.
     #[serde(skip)]
@@ -157,7 +157,7 @@ pub struct StartOptions {
     pub fenced_agent: Option<String>,
     /// Dossiers accordés par la fiche de l’agent (AP-16), lecture seule ou lecture-écriture.
     #[serde(skip)]
-    pub agent_folders: Vec<crate::agent_skill_fence::AgentFolder>,
+    pub agent_folders: Vec<crate::agents::agent_skill_fence::AgentFolder>,
 }
 
 /// Consignes du début d’une session Claude Code, avant celles d’une session neuve. Si celle-ci ne s’ouvre pas,
@@ -253,7 +253,7 @@ impl StartOptions {
                 std::fs::write(&path, text)?;
             }
             // Des consignes retirées qui resteraient sur le disque seraient encore lues : l’échec remonte.
-            None => crate::best_effort::missing_ok(std::fs::remove_file(&path))?,
+            None => crate::kernel::best_effort::missing_ok(std::fs::remove_file(&path))?,
         }
         Ok(Some(previous))
     }
@@ -265,7 +265,7 @@ impl StartOptions {
             return;
         }
         // Annoncer un fait, ou montrer un contenu (AP-113) : dit au même endroit, donc aux trois harnais.
-        for rule in [crate::agent_outside::RULE, crate::pill::api::WHICH] {
+        for rule in [crate::agents::agent_outside::RULE, crate::pill::api::WHICH] {
             self.instructions = Some(match self.instructions.take() {
                 Some(text) if text.contains(rule) => text,
                 Some(text) => format!("{text}\n\n{rule}"),
@@ -342,8 +342,8 @@ impl StartOptions {
     }
 
     /// Ce que l’agent lance sans demande, hors du bac à sable.
-    pub fn granted(&self) -> crate::harness_commands::Granted {
-        crate::harness_commands::Granted {
+    pub fn granted(&self) -> crate::agents::harness_commands::Granted {
+        crate::agents::harness_commands::Granted {
             scripts: self.skill_scripts.clone(),
             programs: self.skill_programs.clone(),
             homes: self.skill_homes.clone(),
@@ -383,11 +383,11 @@ pub struct Sink {
     /// Appels à `alfred plan`, dont seul le plan se montre.
     plan_calls: Arc<Mutex<PlanCalls>>,
     /// Ce que le cœur sait des commandes de skill de la session.
-    watch: Option<Arc<crate::agent_outside::Watch>>,
+    watch: Option<Arc<crate::agents::agent_outside::Watch>>,
     /// Sous-agents natifs au travail : les workers de la conversation (AP-87).
     workers: Arc<Mutex<std::collections::HashSet<String>>>,
     /// Le tour en cours tient Alfred éveillé (AP-148), jusqu’au repos du harnais ou à la fin de sa session.
-    busy: Arc<Mutex<Option<crate::busy::Busy>>>,
+    busy: Arc<Mutex<Option<crate::kernel::busy::Busy>>>,
     /// Commandes de fond de la conversation, pour relancer l’agent si elles meurent avec la session (AP-151).
     follow: Option<Arc<super::watches::Follow>>,
 }
@@ -437,7 +437,7 @@ impl Sink {
             if let Ok(mut busy) = self.busy.lock() {
                 match status {
                     SessionStatus::Responding => {
-                        busy.get_or_insert_with(crate::busy::hold);
+                        busy.get_or_insert_with(crate::kernel::busy::hold);
                     }
                     SessionStatus::Idle | SessionStatus::Closed => *busy = None,
                     _ => {}
@@ -619,7 +619,7 @@ impl Memory {
 /// Outil `memory_fact` : la session qui vient de retenir un fait le connaît, il ne lui est pas redonné au message suivant.
 pub fn memory_fact(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     let memory = state.port::<dyn crate::memory::api::Recall>();
-    let source = crate::agent_roster::memory_source(&crate::agent_roster::agent_of(state, conversation));
+    let source = crate::agents::agent_roster::memory_source(&crate::agents::agent_roster::agent_of(state, conversation));
     let before = memory.context(state, &source).ok();
     let answer = memory.keep_fact(state, &source, args)?;
     let live: Vec<Arc<Entry>> = sessions().lock().map(|all| all.values().cloned().collect()).unwrap_or_default();
@@ -673,7 +673,7 @@ impl FolderNews {
     /// Une session neuve a la liste dans ses consignes ; une session reprise l’apprend si elle a changé.
     fn of(options: &StartOptions) -> Option<Self> {
         let conversation = options.conversation.clone().filter(|_| options.fenced_agent.is_some())?;
-        let line = crate::agent_folders::granted_line(&options.agent_folders)
+        let line = crate::agents::agent_folders::granted_line(&options.agent_folders)
             .unwrap_or_else(|| "Aucun dossier de l’ordinateur n’est accordé sur ta fiche.".to_string());
         let mut told = told_folders().lock().ok()?;
         if options.resume_session_id.is_none() {
@@ -748,27 +748,27 @@ pub(crate) fn skill_watch(state: &AppState, conversation: &str) -> Option<SkillW
     let entry = entry_of(state, conversation)?;
     let watch = entry.sink.watch.clone()?;
     // Les skills de la fiche se relisent : un skill coché pendant la session sert tout de suite.
-    let homes = crate::agent_skill_fence::skill_fence(state, conversation).map(|fence| fence.allowed).unwrap_or_default();
+    let homes = crate::agents::agent_skill_fence::skill_fence(state, conversation).map(|fence| fence.allowed).unwrap_or_default();
     Some(SkillWatch { watch, homes, free: entry.autonomy == Autonomy::Auto })
 }
 
 /// Les mêmes gardes pour le script gardé d’un agent, lancé par une automatisation sans session (AP-97) : les skills de sa
 /// fiche, relus à chaque passage, comme à l’ouverture d’une session dans le dossier de l’espace.
 pub(crate) fn agent_skill_watch(state: &AppState, agent: &str) -> AppResult<SkillWatch> {
-    crate::agent_roster::usable(state, agent)?;
+    crate::agents::agent_roster::usable(state, agent)?;
     let space = state.space()?;
     let root = space.root.to_string_lossy().to_string();
     let mut options = StartOptions { cwd: root.clone(), space_dir: Some(root), conversation: Some(String::new()), watched: true, ..StartOptions::default() };
     let mut homes = Vec::new();
-    match crate::agent_skill_fence::skill_fence_of(state, agent) {
+    match crate::agents::agent_skill_fence::skill_fence_of(state, agent) {
         Some(fence) => {
             homes = fence.allowed.clone();
             close_to(state, &mut options, fence);
         }
         None => options.add_skills(state.port::<dyn crate::skills::api::SkillCatalog>().as_ref()),
     }
-    let watch = Arc::new(crate::agent_outside::Watch::of(state, &options).ok_or_else(|| AppError::new("Les skills de l’agent sont illisibles."))?);
-    Ok(SkillWatch { watch, homes, free: crate::agent_roster::passage_is_free(state, agent) })
+    let watch = Arc::new(crate::agents::agent_outside::Watch::of(state, &options).ok_or_else(|| AppError::new("Les skills de l’agent sont illisibles."))?);
+    Ok(SkillWatch { watch, homes, free: crate::agents::agent_roster::passage_is_free(state, agent) })
 }
 
 /// Tour de la conversation auquel l’agent travaille (`TASK_TURN`, `MISSION_TURN`… de la coquille) ; `None` sans session.
@@ -967,7 +967,7 @@ fn first_instructions_file(state: &AppState, conversation: &str) -> AppResult<Pa
 /// La conversation est supprimée : ses consignes aussi.
 pub fn forget_first_instructions(state: &AppState, conversation: &str) {
     if let Ok(path) = first_instructions_file(state, conversation) {
-        crate::best_effort::remove_file(&path);
+        crate::kernel::best_effort::remove_file(&path);
     }
 }
 
@@ -991,8 +991,8 @@ pub fn write_settings(state: &AppState, handle: &str, settings: &str) -> AppResu
 }
 
 fn forget(state: &AppState, handle: &str) {
-    crate::best_effort::remove_file(&prompt_file(state, handle));
-    crate::best_effort::remove_file(&prompt_file(state, handle).with_extension("settings.json"));
+    crate::kernel::best_effort::remove_file(&prompt_file(state, handle));
+    crate::kernel::best_effort::remove_file(&prompt_file(state, handle).with_extension("settings.json"));
     let removed = sessions().lock().ok().and_then(|mut sessions| sessions.remove(handle));
     if let Some(entry) = &removed {
         entry.sink.end_tasks(super::watches::Fate::Lost, "closed");
@@ -1010,7 +1010,7 @@ fn forget(state: &AppState, handle: &str) {
 /// seuls les skills de ce module, ni ceux de l’espace ni ceux du harnais ; ses skills, ses scripts et ses dossiers
 /// accordés sans demande ; et sans le guide de l’espace quand le module est bâti sur un skill. Le périmètre d’un passage
 /// d’automatisation n’est pas celui d’un module (AP-68) : l’agent y garde sa fiche, Alfred ses skills.
-pub(super) fn apply_scope(state: &AppState, options: &mut StartOptions, scope: Option<&crate::app_db::AgentScope>) {
+pub(super) fn apply_scope(state: &AppState, options: &mut StartOptions, scope: Option<&crate::kernel::app_db::AgentScope>) {
     let scope = scope.filter(|scope| !super::unattended::is_run_scope(scope));
     options.given_skills_only = !options.one_shot && scope.is_some();
     options.without_space_guide = options.given_skills_only && scope.is_some_and(|scope| skill_based(state, &scope.module));
@@ -1026,7 +1026,7 @@ pub(super) fn apply_agent_fence(state: &AppState, options: &mut StartOptions) {
     if options.one_shot || options.given_skills_only {
         return;
     }
-    let Some(fence) = options.conversation.as_deref().and_then(|conversation| crate::agent_skill_fence::skill_fence(state, conversation))
+    let Some(fence) = options.conversation.as_deref().and_then(|conversation| crate::agents::agent_skill_fence::skill_fence(state, conversation))
     else {
         return;
     };
@@ -1034,7 +1034,7 @@ pub(super) fn apply_agent_fence(state: &AppState, options: &mut StartOptions) {
 }
 
 /// Ce que la fiche d’un agent ouvre à sa session.
-fn close_to(state: &AppState, options: &mut StartOptions, fence: crate::agent_skill_fence::SkillFence) {
+fn close_to(state: &AppState, options: &mut StartOptions, fence: crate::agents::agent_skill_fence::SkillFence) {
     options.given_skills_only = true;
     let text = |dirs: &[PathBuf]| dirs.iter().map(|dir| dir.to_string_lossy().to_string()).collect::<Vec<_>>();
     options.skill_dirs = text(&fence.allowed);
@@ -1066,11 +1066,11 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     options.validate()?;
     // Module secret : ni la conversation qu’il a lancée, ni son appel unique ne s’ouvrent sur un modèle public.
     // Le périmètre compte aussi les fonctions d’autres modules accordées à la conversation.
-    let scope = options.conversation.as_deref().and_then(|conversation| crate::conversation_scope::scope_of(state, conversation));
+    let scope = options.conversation.as_deref().and_then(|conversation| crate::kernel::conversation_scope::scope_of(state, conversation));
     // Conversation d’une page : ce que son module impose (autorisation, harnais, modèle, effort) passe devant le
     // choix de l’interface ; une autorisation plus large n’est prise qu’avec l’accord de l’utilisateur.
     if let (false, Some(scope)) = (options.one_shot, &scope) {
-        crate::module_agent::apply(
+        crate::agents::module_agent::apply(
             state,
             &scope.module,
             &mut provider,
@@ -1088,11 +1088,11 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     apply_scope(state, &mut options, scope.as_ref());
     apply_agent_fence(state, &mut options);
     options.hands_off = !options.one_shot
-        && options.conversation.as_deref().is_some_and(|conversation| crate::agent_roster::hands_off(state, conversation));
+        && options.conversation.as_deref().is_some_and(|conversation| crate::agents::agent_roster::hands_off(state, conversation));
     options.entrusts = !options.one_shot
-        && options.conversation.as_deref().is_some_and(|conversation| crate::agent_reserved::applies(state, conversation));
+        && options.conversation.as_deref().is_some_and(|conversation| crate::agents::agent_reserved::applies(state, conversation));
     if options.entrusts {
-        options.reserved = crate::agent_reserved::reserved(state);
+        options.reserved = crate::agents::agent_reserved::reserved(state);
     }
     options.watched = !options.one_shot
         && options.conversation.is_some()
@@ -1126,7 +1126,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
         handle: handle.clone(),
         conversation: options.conversation.clone().filter(|_| !options.one_shot),
         plan_calls: Default::default(),
-        watch: crate::agent_outside::Watch::of(state, &options).map(Arc::new),
+        watch: crate::agents::agent_outside::Watch::of(state, &options).map(Arc::new),
         workers: Default::default(),
         busy: Default::default(),
         follow: options
@@ -1143,7 +1143,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
         .filter(|conversation| !options.one_shot && scope.is_none() && !super::delegation::is_delegate_conversation(state, conversation))
         .map(|conversation| Memory {
             conversation: conversation.to_string(),
-            source: crate::agent_roster::memory_source(&crate::agent_roster::agent_of(state, conversation)),
+            source: crate::agents::agent_roster::memory_source(&crate::agents::agent_roster::agent_of(state, conversation)),
             given: Mutex::new(None),
         });
     let autonomy = options.autonomy;
@@ -1161,7 +1161,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     let driver = match opened {
         Ok(driver) => driver,
         Err(error) => {
-            crate::best_effort::remove_file(&prompt_file(state, &handle));
+            crate::kernel::best_effort::remove_file(&prompt_file(state, &handle));
             if let Some(previous) = previous_instructions {
                 previous.restore();
             }
@@ -1191,7 +1191,7 @@ fn skill_based(state: &AppState, module: &str) -> bool {
 }
 
 fn files_of(args: &Value) -> AppResult<Vec<InputFile>> {
-    let files: Vec<InputFile> = crate::error::opt_arg(args, "files")?.unwrap_or_default();
+    let files: Vec<InputFile> = crate::kernel::error::opt_arg(args, "files")?.unwrap_or_default();
     if files.len() > MAX_FILES {
         return Err(AppError::new("Trop de fichiers joints."));
     }
@@ -1199,7 +1199,7 @@ fn files_of(args: &Value) -> AppResult<Vec<InputFile>> {
 }
 
 fn text_of(args: &Value) -> AppResult<String> {
-    let text: String = crate::error::opt_arg(args, "text")?.unwrap_or_default();
+    let text: String = crate::kernel::error::opt_arg(args, "text")?.unwrap_or_default();
     if text.len() > MAX_TEXT_BYTES {
         return Err(AppError::new("Le message envoyé à l’agent est trop volumineux."));
     }
@@ -1210,7 +1210,7 @@ async fn send(args: &Value, steer: bool) -> AppResult<Value> {
     let handle: String = arg(args, "handle")?;
     let text = text_of(args)?;
     let files = files_of(args)?;
-    let client_id: Option<String> = crate::error::opt_arg(args, "clientId")?;
+    let client_id: Option<String> = crate::kernel::error::opt_arg(args, "clientId")?;
     let entry = entry(&handle)?;
     // Un message glissé dans la réponse n’ouvre pas de tour : la demande d’origine reste la première.
     if !steer {
@@ -1270,7 +1270,7 @@ async fn answer(state: &AppState, args: &Value) -> AppResult<Value> {
 /// message suivant. Un harnais muet rend faux au bout du délai.
 async fn cancel(args: &Value) -> AppResult<Value> {
     let handle: String = arg(args, "handle")?;
-    let fate: Option<super::watches::Fate> = crate::error::opt_arg(args, "tasks")?;
+    let fate: Option<super::watches::Fate> = crate::kernel::error::opt_arg(args, "tasks")?;
     let entry = entry(&handle)?;
     // La session se ferme ensuite : un harnais qui coupe ses commandes à l’arrêt ne décide pas de leur sort.
     if let Some(fate) = fate {
@@ -1283,7 +1283,7 @@ async fn cancel(args: &Value) -> AppResult<Value> {
     let limit = tokio::time::Instant::now() + INTERRUPT_WAIT;
     let driver = entry.driver.clone();
     // Sur sa tâche : la demande d’un harnais trop lent va au bout, elle arrête aussi ses commandes et ses sous-agents.
-    let asked = crate::blocking::spawn(async move {
+    let asked = crate::kernel::blocking::spawn(async move {
         match driver {
             Driver::Claude(claude) => claude.cancel(),
             Driver::Codex(codex) => codex.cancel().await,
@@ -1334,7 +1334,7 @@ async fn task_output(args: &Value) -> AppResult<Value> {
         Driver::Codex(_) => None,
     };
     let path = path.ok_or_else(|| AppError::new("La sortie de cette tâche n’est pas lisible."))?;
-    let known: Option<u64> = crate::error::opt_arg(args, "known")?;
+    let known: Option<u64> = crate::kernel::error::opt_arg(args, "known")?;
     let (text, size) = super::task_output::changed(path, known)
         .await
         .map_err(|error| AppError::new(format!("Sortie de la tâche illisible : {error}")))?;
@@ -1345,8 +1345,8 @@ async fn task_output(args: &Value) -> AppResult<Value> {
 /// si c’est la session d’un délégué au travail, sa tâche reprendra chez elle (`delegation::closing`).
 async fn close(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let handle: String = arg(args, "handle")?;
-    let owner: Option<String> = crate::error::opt_arg(args, "owner")?;
-    let fate: Option<super::watches::Fate> = crate::error::opt_arg(args, "tasks")?;
+    let owner: Option<String> = crate::kernel::error::opt_arg(args, "owner")?;
+    let fate: Option<super::watches::Fate> = crate::kernel::error::opt_arg(args, "tasks")?;
     let Ok(entry) = entry(&handle) else {
         return Ok(Value::Null);
     };
@@ -1357,7 +1357,7 @@ async fn close(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         super::delegation::closing(state, &conversation, &owner);
     }
     let driver = entry.driver.clone();
-    let closing = crate::blocking::spawn(async move {
+    let closing = crate::kernel::blocking::spawn(async move {
         match driver {
             Driver::Claude(claude) => tokio::task::spawn_blocking(move || claude.close()).await,
             Driver::Codex(codex) => tokio::task::spawn_blocking(move || codex.close()).await,
@@ -1386,8 +1386,8 @@ pub fn shutdown() {
             Driver::Opencode(opencode) => opencode.stop_now(),
         })
     });
-    crate::process_tree::all_at_once(sessions.collect());
-    crate::process_tree::all_at_once(vec![Box::new(opencode::shutdown), Box::new(codex::shutdown)]);
+    crate::platform::process_tree::all_at_once(sessions.collect());
+    crate::platform::process_tree::all_at_once(vec![Box::new(opencode::shutdown), Box::new(codex::shutdown)]);
 }
 
 /// Catalogue des modèles d’un harnais.
@@ -1429,8 +1429,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "agents.stopTask" => stop_task(args).await,
         "agents.taskOutput" => task_output(args).await,
         // Travaux des sous-agents gardés (AP-142) : la liste sans déroulé, puis le déroulé d’un travail ouvert.
-        "agents.taskList" => crate::blocking::run(|| super::task_course::list(state, &arg::<String>(args, "conversation")?)),
-        "agents.taskCourse" => crate::blocking::run(|| {
+        "agents.taskList" => crate::kernel::blocking::run(|| super::task_course::list(state, &arg::<String>(args, "conversation")?)),
+        "agents.taskCourse" => crate::kernel::blocking::run(|| {
             super::task_course::course(state, &arg::<String>(args, "conversation")?, &arg::<String>(args, "taskId")?)
         }),
         "agents.close" => close(state, args).await,
@@ -1468,7 +1468,7 @@ mod tests {
     /// Une session reprise apprend ses nouveaux dossiers une fois ; une session neuve les a dans ses consignes.
     #[test]
     fn a_resumed_session_is_told_its_new_folders_once() {
-        let folder = |path: &str| crate::agent_skill_fence::AgentFolder { path: path.into(), writable: true };
+        let folder = |path: &str| crate::agents::agent_skill_fence::AgentFolder { path: path.into(), writable: true };
         let options = |folders, resume: bool| StartOptions {
             conversation: Some("c-dossiers-dits".into()),
             fenced_agent: Some("range".into()),
@@ -1533,7 +1533,7 @@ mod tests {
     #[test]
     fn a_conversation_of_the_space_receives_its_active_skills() {
         let dir = tempfile::tempdir().unwrap();
-        let space = crate::space::types::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        let space = crate::kernel::space::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         let skill = space.root.join("skills").join("pptx");
         std::fs::create_dir_all(&skill).unwrap();
         std::fs::write(skill.join("SKILL.md"), "---\nname: pptx\ndescription: Crée des présentations\n---\n").unwrap();
@@ -1563,7 +1563,7 @@ mod tests {
         let mut free = StartOptions { hands_off: true, ..options(Some("Tu es Alfred."), false) };
         free.add_skills(catalog.as_ref());
         assert!(free.instructions.unwrap().contains("- pptx : Crée des présentations (") && free.skill_scripts.len() == 1);
-        let owner = crate::agent_reserved::Reserved { agent: "docs".into(), name: "Documents".into(), skills: vec!["pptx".into()] };
+        let owner = crate::agents::agent_reserved::Reserved { agent: "docs".into(), name: "Documents".into(), skills: vec!["pptx".into()] };
         let mut entrusting = StartOptions { hands_off: true, reserved: vec![owner], ..options(Some("Tu es Alfred."), false) };
         entrusting.add_skills(catalog.as_ref());
         let text = entrusting.instructions.unwrap();
@@ -1603,7 +1603,7 @@ mod tests {
 
     #[test]
     fn claude_keeps_the_instructions_of_its_first_launch() {
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         let launch = |text: &str, resume: Option<&str>| {
             let mut options = StartOptions {
                 conversation: Some("c1".into()),
@@ -1627,7 +1627,7 @@ mod tests {
     /// préparé pour la neuve.
     #[test]
     fn a_session_that_does_not_open_gives_the_first_instructions_back() {
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         let options = |text: &str, resume: Option<&str>| StartOptions {
             conversation: Some("c1".into()),
             instructions: Some(text.into()),
@@ -1683,7 +1683,7 @@ mod tests {
     /// Seul un module bâti sur un skill présent coupe le guide de l’espace.
     #[test]
     fn only_a_module_on_a_skill_drops_the_space_guide() {
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         let space = state.space().unwrap();
         let skill = space.root.join("skills").join("meteo");
         std::fs::create_dir_all(&skill).unwrap();
@@ -1716,7 +1716,7 @@ mod tests {
     /// module), et les dossiers accordés au module s’écrivent ; un accord retiré vaut dès la session suivante.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_page_gets_its_skills_and_folders_and_nothing_else() {
-        let (state, dir) = crate::clients::testing::test_state();
+        let (state, dir) = crate::accounts::clients::testing::test_state();
         let space = state.space().unwrap();
         let skill = space.root.join("skills").join("meteo");
         std::fs::create_dir_all(skill.join("scripts")).unwrap();
@@ -1724,7 +1724,7 @@ mod tests {
         std::fs::write(skill.join("scripts/prevoir.py"), "print(1)\n").unwrap();
         std::fs::write(skill.join("scripts/outil.py"), "print(2)\n").unwrap();
         std::fs::write(
-            skill.join(crate::skill_modules::SKILL_MANIFEST),
+            skill.join(crate::skills::skill_modules::SKILL_MANIFEST),
             json!({ "functions": [{ "id": "prevoir", "runtime": "python", "effect": "read" }] }).to_string(),
         )
         .unwrap();
@@ -1738,7 +1738,7 @@ mod tests {
         space.write_module(&manifest).unwrap();
         let rapports = dir.path().join("Rapports");
         std::fs::create_dir_all(&rapports).unwrap();
-        let granted = crate::clients::testing::invoke(&state, "folders.grant", json!({ "module": "meteo", "path": rapports }))
+        let granted = crate::accounts::clients::testing::invoke(&state, "folders.grant", json!({ "module": "meteo", "path": rapports }))
             .await
             .unwrap();
         let mut options = StartOptions { cwd: space.module_dir("meteo").to_string_lossy().to_string(), ..StartOptions::default() };
@@ -1749,7 +1749,7 @@ mod tests {
         assert!(options.skill_scripts[0].ends_with("outil.py"), "{:?}", options.skill_scripts);
         assert_eq!(options.work_dirs, [granted["path"].as_str().unwrap().to_string()]);
         assert!(options.roots().contains(&options.work_dirs[0]));
-        crate::folders::revoke(&state, "meteo", granted["id"].as_str().unwrap()).unwrap();
+        crate::accounts::folders::revoke(&state, "meteo", granted["id"].as_str().unwrap()).unwrap();
         let mut next = StartOptions::default();
         next.allow_page_skills(&state, "meteo");
         assert!(next.work_dirs.is_empty());
@@ -1759,18 +1759,18 @@ mod tests {
     /// règles qu’une page : skills du module seuls, harnais coupés, skills et dossiers accordés sans demande.
     #[tokio::test]
     async fn a_conversation_bound_to_a_module_gets_the_rules_of_a_page() {
-        let (state, dir) = crate::clients::testing::test_state();
+        let (state, dir) = crate::accounts::clients::testing::test_state();
         let space = state.space().unwrap();
         let skill = space.root.join("skills").join("meteo");
         std::fs::create_dir_all(skill.join("scripts")).unwrap();
         std::fs::write(skill.join("SKILL.md"), "---\nname: meteo\ndescription: Météo\n---\n").unwrap();
         std::fs::write(skill.join("scripts/outil.py"), "print(2)\n").unwrap();
-        crate::skill_modules::create_module(&space, "meteo").unwrap();
+        crate::skills::skill_modules::create_module(&space, "meteo").unwrap();
         let rapports = dir.path().join("Rapports");
         std::fs::create_dir_all(&rapports).unwrap();
-        crate::clients::testing::invoke(&state, "folders.grant", json!({ "module": "meteo", "path": rapports })).await.unwrap();
-        crate::clients::testing::invoke(&state, "agentModules.bind", json!({ "conversation": "c1", "module": "meteo" })).await.unwrap();
-        let scope = crate::conversation_scope::scope_of(&state, "c1").unwrap();
+        crate::accounts::clients::testing::invoke(&state, "folders.grant", json!({ "module": "meteo", "path": rapports })).await.unwrap();
+        crate::accounts::clients::testing::invoke(&state, "agentModules.bind", json!({ "conversation": "c1", "module": "meteo" })).await.unwrap();
+        let scope = crate::kernel::conversation_scope::scope_of(&state, "c1").unwrap();
         assert!(!scope.only);
         let mut options = StartOptions { conversation: Some("c1".into()), ..StartOptions::default() };
         apply_scope(&state, &mut options, Some(&scope));

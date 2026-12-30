@@ -137,25 +137,25 @@ impl VoiceConfig {
     /// raisonnable. 
     pub fn check(&self) -> Result<(), VoiceError> {
         if let Some(level) = &self.whisper_missing {
-            return Err(VoiceError::Config(crate::i18n::fr(format!(
+            return Err(VoiceError::Config(crate::kernel::i18n::fr(format!(
                 "le modèle {level} n'est pas téléchargé (Réglages › Modèles › Voir, entendre, chercher)"
             ))));
         }
         if !self.configured() {
             return Err(VoiceError::Config(
-                crate::i18n::fr("aucun modèle de dictée n'est choisi (Réglages › Modèles › Voir, entendre, chercher)").into(),
+                crate::kernel::i18n::fr("aucun modèle de dictée n'est choisi (Réglages › Modèles › Voir, entendre, chercher)").into(),
             ));
         }
         if !self.whisper_model.is_file() {
             return Err(VoiceError::ModelMissing(self.whisper_model.clone()));
         }
         if self.partial_interval_ms < MIN_PARTIAL_INTERVAL_MS {
-            return Err(VoiceError::Config(crate::i18n::fr(format!(
+            return Err(VoiceError::Config(crate::kernel::i18n::fr(format!(
                 "la cadence des transcriptions partielles doit valoir au moins {MIN_PARTIAL_INTERVAL_MS} ms"
             ))));
         }
         if self.language.trim().is_empty() {
-            return Err(VoiceError::Config(crate::i18n::fr("la langue ne peut pas être vide").into()));
+            return Err(VoiceError::Config(crate::kernel::i18n::fr("la langue ne peut pas être vide").into()));
         }
         Ok(())
     }
@@ -166,44 +166,44 @@ impl VoiceConfig {
             TTS_SYSTEM => Ok(()),
             TTS_QWEN => {
                 if !qwentts_sys::available() {
-                    return Err(VoiceError::Config(crate::i18n::fr("la voix d'Alfred n'existe pas pour cet ordinateur").into()));
+                    return Err(VoiceError::Config(crate::kernel::i18n::fr("la voix d'Alfred n'existe pas pour cet ordinateur").into()));
                 }
                 if ![&self.qwen_talker, &self.qwen_codec].iter().all(|path| path.as_ref().is_some_and(|p| p.is_file())) {
                     return Err(VoiceError::Config(
-                        crate::i18n::fr("la voix d'Alfred n'est pas installée (Réglages › Voix › Alfred parle)")
+                        crate::kernel::i18n::fr("la voix d'Alfred n'est pas installée (Réglages › Voix › Alfred parle)")
                             .into(),
                     ));
                 }
                 if !self.qwen_reference.as_ref().is_some_and(|p| p.is_file()) {
                     return Err(VoiceError::Config(
-                        crate::i18n::fr("l'échantillon de la voix à cloner est introuvable").into(),
+                        crate::kernel::i18n::fr("l'échantillon de la voix à cloner est introuvable").into(),
                     ));
                 }
                 if self.qwen_reference_text.trim().is_empty() {
                     return Err(VoiceError::Config(
-                        crate::i18n::fr("le texte de l'échantillon est obligatoire").into(),
+                        crate::kernel::i18n::fr("le texte de l'échantillon est obligatoire").into(),
                     ));
                 }
                 Ok(())
             }
             TTS_KOKORO => {
                 for (name, path) in [
-                    (crate::i18n::fr("le Python de Kokoro"), &self.kokoro_python),
-                    (crate::i18n::fr("le modèle Kokoro"), &self.kokoro_model),
-                    (crate::i18n::fr("le fichier des voix Kokoro"), &self.kokoro_voices),
+                    (crate::kernel::i18n::fr("le Python de Kokoro"), &self.kokoro_python),
+                    (crate::kernel::i18n::fr("le modèle Kokoro"), &self.kokoro_model),
+                    (crate::kernel::i18n::fr("le fichier des voix Kokoro"), &self.kokoro_voices),
                 ] {
                     if !path.as_ref().is_some_and(|p| p.is_file()) {
-                        return Err(VoiceError::Config(crate::i18n::fr(format!(
+                        return Err(VoiceError::Config(crate::kernel::i18n::fr(format!(
                             "{name} est absent ou introuvable"
                         ))));
                     }
                 }
                 if self.kokoro_voice.trim().is_empty() {
-                    return Err(VoiceError::Config(crate::i18n::fr("la voix Kokoro est obligatoire").into()));
+                    return Err(VoiceError::Config(crate::kernel::i18n::fr("la voix Kokoro est obligatoire").into()));
                 }
                 Ok(())
             }
-            other => Err(VoiceError::Config(crate::i18n::fr(format!(
+            other => Err(VoiceError::Config(crate::kernel::i18n::fr(format!(
                 "synthèse inconnue : {other} (qwen, system ou kokoro)"
             )))),
         }

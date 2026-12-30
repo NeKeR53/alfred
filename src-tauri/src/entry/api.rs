@@ -3,7 +3,6 @@
 //! Le contrat du domaine : ce que seule l’application sait faire, et les données échangées. Il ne cite que le noyau et
 //! d’autres contrats. Un appelant passe par `state.port::<dyn entry::api::…>()` (`docs/domaines.md`). Un Alfred sans
 //! fenêtre tient `MainWindow` et `TrayMenu` sans rien faire.
-#![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,8 +10,8 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 
-use crate::error::AppResult;
-use crate::state::AppState;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
 
 /// Méthode du pont du SDK qui reçoit les commandes de la CLI.
 pub const BRIDGE_METHOD: &str = "agent.cli";
@@ -60,8 +59,6 @@ pub trait AlfredCli: Send + Sync {
     fn parse_args(&self, tool: &Value, argv: &[String], stdin: Option<&str>, cwd: Option<&Path>) -> AppResult<Value>;
     /// Une entrée donnée en JSON : texte, `-` ou `@fichier`.
     fn json_input(&self, raw: &str, stdin: Option<&str>, cwd: Option<&Path>) -> AppResult<Value>;
-    /// Pose le script `alfred` et rend son dossier.
-    fn install(&self, state: &AppState) -> AppResult<PathBuf>;
     /// Environnement d’un harnais : la CLI dans le PATH, l’adresse du pont et le jeton.
     fn harness_env(&self, state: &AppState, port: u16, token: &str) -> Vec<(&'static str, String)>;
 }

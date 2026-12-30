@@ -36,7 +36,7 @@ pub(super) fn describe(state: &AppState, space: &Space, automation: &Automation,
         .is_some_and(|passage| listening.is_none() || passage.conversation.lock().is_ok_and(|conversation| conversation.is_some()));
     let next = match &automation.trigger {
         Trigger::Cron { cron } if status == "active" => {
-            Cron::parse(cron).ok().and_then(|cron| cron.next_after(now)).and_then(crate::clock::to_iso)
+            Cron::parse(cron).ok().and_then(|cron| cron.next_after(now)).and_then(crate::kernel::clock::to_iso)
         }
         _ => None,
     };
@@ -46,11 +46,11 @@ pub(super) fn describe(state: &AppState, space: &Space, automation: &Automation,
         "id": automation.id,
         "name": automation.name,
         "action": automation.action,
-        "summary": crate::i18n::tr(&automation.action.label()),
+        "summary": crate::kernel::i18n::tr(&automation.action.label()),
         "trigger": automation.trigger,
         "enabled": automation.enabled,
         "status": status,
-        "problem": problem.as_deref().map(crate::i18n::translate),
+        "problem": problem.as_deref().map(crate::kernel::i18n::translate),
         "createdBy": automation.created_by,
         "createdAt": automation.created_at,
         // Illisible, ou d’une ancienne forme (A-36) : elle ne part plus, par aucun déclencheur.
@@ -61,12 +61,12 @@ pub(super) fn describe(state: &AppState, space: &Space, automation: &Automation,
         "lastRunAt": automation.last_run_at,
         // « En cours » sans passage : Alfred s’est fermé pendant qu’il tournait. Rien ne tourne plus (AP-66).
         "lastStatus": automation.last_status.as_deref().map(|last| if last == "running" && !is_running(&key, &automation.id) { "stopped" } else { last }),
-        "lastError": automation.last_error.as_deref().map(crate::i18n::translate),
-        "lastTrigger": automation.last_trigger.as_deref().map(crate::i18n::translate),
+        "lastError": automation.last_error.as_deref().map(crate::kernel::i18n::translate),
+        "lastTrigger": automation.last_trigger.as_deref().map(crate::kernel::i18n::translate),
         "lastConversation": automation.last_conversation,
         "nextRunAt": next,
         "nextEvent": ahead.event,
-        "sourceError": ahead.source_error.as_deref().map(crate::i18n::translate),
+        "sourceError": ahead.source_error.as_deref().map(crate::kernel::i18n::translate),
         "doneAt": automation.done_at,
         "doneStatus": done_status(&key, automation),
         "scriptFile": script_file(space, automation),
@@ -227,7 +227,7 @@ pub(super) fn from_args(args: &Value, previous: Option<&Automation>, created_by:
         enabled: previous.is_some_and(|previous| previous.enabled),
         validated: previous.and_then(|previous| previous.validated.clone()),
         created_by: previous.map(|previous| previous.created_by.clone()).unwrap_or_else(|| created_by.to_string()),
-        created_at: previous.map(|previous| previous.created_at.clone()).unwrap_or_else(crate::app_db::now),
+        created_at: previous.map(|previous| previous.created_at.clone()).unwrap_or_else(crate::kernel::app_db::now),
         secret,
         last_run_at: None,
         last_status: None,
@@ -350,11 +350,11 @@ pub fn save_from(state: &AppState, caller: &str, args: &Value) -> AppResult<Valu
     state.listening.changed();
     let (status, problem) = if unchanged { ("unchanged", None) } else { status_of(state, &space, &automation) };
     if status == "active" {
-        let title = crate::i18n::fr(format!("Automatisation « {} » active, à votre demande", automation.name));
+        let title = crate::kernel::i18n::fr(format!("Automatisation « {} » active, à votre demande", automation.name));
         log_line(state, "agent", &format!("automation:{}", automation.id), true, None, &title, None);
         state.emit(
             "agent:notice",
-            json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("Elle se change ou se met en pause dans la page Activité.") }),
+            json!({ "title": crate::kernel::i18n::tr(&title), "description": crate::kernel::i18n::tr("Elle se change ou se met en pause dans la page Activité.") }),
         );
     }
     state.emit("automations:changed", Value::Null);
@@ -401,7 +401,7 @@ pub fn agent_remove(state: &AppState, args: &Value) -> AppResult<Value> {
     timed::forget(&db, &key, &id)?;
     drop(db);
     state.listening.changed();
-    let title = crate::i18n::fr(format!("Automatisation « {} » supprimée par un agent", automation.name));
+    let title = crate::kernel::i18n::fr(format!("Automatisation « {} » supprimée par un agent", automation.name));
     let before = json!({ "action": automation.action, "trigger": automation.trigger });
     log_line(state, "agent", &format!("automation:{id}"), true, None, &title, Some(&json!({ "before": before })));
     state.emit("automations:changed", Value::Null);
@@ -445,7 +445,7 @@ pub fn agent_list(state: &AppState) -> AppResult<Value> {
                     "createdBy": automation.created_by,
                     "listeningSince": state.listening.of(&key, &automation.id).flatten(),
                     "nextRunAt": ahead.next.map(timed::iso).or_else(|| match &automation.trigger {
-                        Trigger::Cron { cron } if status == "active" => Cron::parse(cron).ok().and_then(|cron| cron.next_after(Local::now().naive_local())).and_then(crate::clock::to_iso),
+                        Trigger::Cron { cron } if status == "active" => Cron::parse(cron).ok().and_then(|cron| cron.next_after(Local::now().naive_local())).and_then(crate::kernel::clock::to_iso),
                         _ => None,
                     }),
                     "nextEvent": ahead.event,
@@ -472,7 +472,7 @@ pub(super) fn stopped_notice(state: &Arc<AppState>) -> AppResult<Value> {
     let flag = format!("automations.stoppedNotice:{key}");
     let names: Vec<String> = {
         let db = lock_db(state)?;
-        if crate::app_db::get_setting(&db, &flag)?.is_some() {
+        if crate::kernel::app_db::get_setting(&db, &flag)?.is_some() {
             return Ok(Value::Null);
         }
         let names: Vec<String> = load_all(&db, &key)?
@@ -483,27 +483,27 @@ pub(super) fn stopped_notice(state: &Arc<AppState>) -> AppResult<Value> {
         if names.is_empty() {
             return Ok(Value::Null);
         }
-        crate::app_db::set_setting(&db, &flag, &json!(true))?;
+        crate::kernel::app_db::set_setting(&db, &flag, &json!(true))?;
         names
     };
     let listed = names.join(", ");
     let (title, body) = if names.len() == 1 {
         (
-            crate::i18n::fr("1 automatisation arrêtée").to_string(),
-            crate::i18n::fr(format!("Elle lançait un agent directement : {listed}. Rien n’est effacé. Alfred peut la convertir en script.")),
+            crate::kernel::i18n::fr("1 automatisation arrêtée").to_string(),
+            crate::kernel::i18n::fr(format!("Elle lançait un agent directement : {listed}. Rien n’est effacé. Alfred peut la convertir en script.")),
         )
     } else {
         (
-            crate::i18n::fr(format!("{} automatisations arrêtées", names.len())),
-            crate::i18n::fr(format!("Elles lançaient un agent directement : {listed}. Rien n’est effacé. Alfred peut les convertir en scripts.")),
+            crate::kernel::i18n::fr(format!("{} automatisations arrêtées", names.len())),
+            crate::kernel::i18n::fr(format!("Elles lançaient un agent directement : {listed}. Rien n’est effacé. Alfred peut les convertir en scripts.")),
         )
     };
     state.port::<dyn crate::pill::api::Attention>().tell(
         state,
         crate::pill::api::News {
             agent: crate::agents::api::ALFRED,
-            title: &crate::i18n::translate(&title),
-            body: Some(&crate::i18n::translate(&body)),
+            title: &crate::kernel::i18n::translate(&title),
+            body: Some(&crate::kernel::i18n::translate(&body)),
             failed: true,
             ..Default::default()
         },
@@ -567,7 +567,7 @@ export default async function (entree: {{ event?: unknown }}) {{\n\
   void functions;\n  return {{ ok: true }};\n}}\n"
             )
         };
-        crate::blocking::run(|| -> AppResult<()> {
+        crate::kernel::blocking::run(|| -> AppResult<()> {
             if let Some(parent) = file.parent() {
                 std::fs::create_dir_all(parent)?;
             }
@@ -584,10 +584,10 @@ pub(super) async fn trigger_from_script(state: &Arc<AppState>, args: &Value) -> 
     let id: String = arg(args, "id")?;
     let space = state.space()?;
     let key = space.key();
-    let automation = crate::blocking::run(|| existing(&*lock_db(state)?, &key, &id))?;
+    let automation = crate::kernel::blocking::run(|| existing(&*lock_db(state)?, &key, &id))?;
     let origin = Origin::Script(subject.reference.clone());
     if automation.trigger != Trigger::Script {
-        return Err(refuse(state, &id, &origin, crate::i18n::fr("elle ne se lance pas par un script (voir son déclencheur)")));
+        return Err(refuse(state, &id, &origin, crate::kernel::i18n::fr("elle ne se lance pas par un script (voir son déclencheur)")));
     }
     let event = args.get("event").cloned().filter(|event| !event.is_null());
     let event = json!({ "from": subject.reference, "data": event });
@@ -607,7 +607,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             match command {
                 "automations.list" => {
                     let now = Local::now().naive_local();
-                    let items: Vec<Value> = crate::blocking::run(|| -> AppResult<Vec<Value>> {
+                    let items: Vec<Value> = crate::kernel::blocking::run(|| -> AppResult<Vec<Value>> {
                         let owners = supervision::trigger_owners(&state);
                         let all = load_all(&*lock_db(&state)?, &key)?;
                         Ok(all.iter().map(|a| describe(&state, &space, a, now, &owners)).collect())
@@ -620,7 +620,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     }))
                 }
                 "automations.save" => save(&state, args),
-                "automations.setEnabled" => crate::blocking::run(|| {
+                "automations.setEnabled" => crate::kernel::blocking::run(|| {
                     let enabled: bool = arg(args, "enabled")?;
                     let db = lock_db(&state)?;
                     let mut automation = existing(&db, &key, &id()?)?;
@@ -642,7 +642,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 }),
                 "automations.remove" => {
                     let id = id()?;
-                    crate::blocking::run(|| -> AppResult<()> {
+                    crate::kernel::blocking::run(|| -> AppResult<()> {
                         let db = lock_db(&state)?;
                         db.execute("DELETE FROM automations WHERE space = ?1 AND id = ?2", params![key, id])?;
                         timed::forget(&db, &key, &id)
@@ -656,16 +656,16 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     let (id, aimed) = (id()?, opt_arg::<String>(args, "conversation")?);
                     // Une écoute repartirait aussitôt : « Arrêter » la met en pause. Le tour d’agent montré dans un fil
                     // s’arrête seul, l’écoute continue.
-                    let paused = aimed.is_none() && crate::blocking::run(|| listening::pause(&state, &key, &id))?;
+                    let paused = aimed.is_none() && crate::kernel::blocking::run(|| listening::pause(&state, &key, &id))?;
                     let stopped = stop_passage(&state, &key, &id, aimed.as_deref()).await;
                     Ok(json!({ "stopped": stopped || paused, "paused": paused }))
                 }
                 "automations.runNow" => {
-                    let automation = crate::blocking::run(|| existing(&*lock_db(&state)?, &key, &id()?))?;
+                    let automation = crate::kernel::blocking::run(|| existing(&*lock_db(&state)?, &key, &id()?))?;
                     Ok(match run(&state, &key, &automation, Origin::Manual, None).await {
                         Ok(output) => {
                             // Arrêté : ni réussi, ni échoué (AP-81).
-                            let ended = crate::blocking::run(|| existing(&*lock_db(&state)?, &key, &automation.id))?;
+                            let ended = crate::kernel::blocking::run(|| existing(&*lock_db(&state)?, &key, &automation.id))?;
                             let stopped = ended.last_status.as_deref() == Some("stopped");
                             json!({ "ok": true, "output": output, "stopped": stopped })
                         }
@@ -673,11 +673,11 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     })
                 }
                 "automations.secret" => {
-                    let automation = crate::blocking::run(|| existing(&*lock_db(&state)?, &key, &id()?))?;
+                    let automation = crate::kernel::blocking::run(|| existing(&*lock_db(&state)?, &key, &id()?))?;
                     let secret = automation.secret.ok_or_else(|| AppError::new("Cette automatisation n’a pas d’adresse."))?;
                     Ok(json!({ "secret": secret, "url": url_of(&state, &automation.id) }))
                 }
-                "automations.rotate" => crate::blocking::run(|| {
+                "automations.rotate" => crate::kernel::blocking::run(|| {
                     let db = lock_db(&state)?;
                     let mut automation = existing(&db, &key, &id()?)?;
                     if automation.trigger != Trigger::Webhook {
@@ -688,9 +688,9 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     store(&db, &key, &automation)?;
                     Ok(json!({ "secret": secret }))
                 }),
-                "automations.stoppedNotice" => crate::blocking::run(|| stopped_notice(&state)),
-                "automations.report" => crate::blocking::run(|| supervision::report_for_user(&state, &space, &id()?, opt_arg(args, "report")?)),
-                "automations.seen" => crate::blocking::run(|| supervision::seen(&state, &space, opt_arg::<String>(args, "owner")?.as_deref())),
+                "automations.stoppedNotice" => crate::kernel::blocking::run(|| stopped_notice(&state)),
+                "automations.report" => crate::kernel::blocking::run(|| supervision::report_for_user(&state, &space, &id()?, opt_arg(args, "report")?)),
+                "automations.seen" => crate::kernel::blocking::run(|| supervision::seen(&state, &space, opt_arg::<String>(args, "owner")?.as_deref())),
                 "automations.newScript" => new_script(&state, args).await,
                 "automations.agentScope" => agent_scope(&state, &space, args),
                 "frame.automations.trigger" => trigger_from_script(&state, args).await,

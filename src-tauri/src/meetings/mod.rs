@@ -51,8 +51,8 @@ use crate::ai::api::{Capability, Engines, LocalModels, Provider};
 use crate::documents::api::{Block, Writing};
 use crate::functions::api::ModuleData;
 use crate::pill::api::{Activity as Signs, MeetingSign, Showing};
-use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::state::AppState;
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::state::AppState;
 use crate::voice::api::{missing_model_message, Dictation, DictationChoice, Transcribed, Transcriber, Word};
 
 use alfred::Item;
@@ -96,14 +96,14 @@ impl Default for Settings {
 
 #[track_caller]
 
-fn db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
+fn db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, rusqlite::Connection>> {
     state.app_db()
 }
 
 /// Les réglages des réunions. Un ancien modèle propre aux réunions est repris une fois comme modèle de transcription
 /// d’Alfred, si aucun n’était choisi (sinon le choix de Modèles d’IA l’emporte), puis oublié.
 pub fn settings(state: &AppState) -> AppResult<Settings> {
-    let mut settings: Settings = crate::app_db::get_typed(&*db(state)?, SETTING)?.unwrap_or_default();
+    let mut settings: Settings = crate::kernel::app_db::get_typed(&*db(state)?, SETTING)?.unwrap_or_default();
     if !settings.model.is_empty() {
         adopt_legacy_model(state, &settings.model)?;
         settings.model.clear();
@@ -127,7 +127,7 @@ fn adopt_legacy_model(state: &AppState, model: &str) -> AppResult<()> {
 
 fn save_settings(state: &AppState, settings: &Settings) -> AppResult<()> {
     let settings = Settings { model: String::new(), ..settings.clone() };
-    crate::app_db::set_setting(&*db(state)?, SETTING, &serde_json::to_value(settings)?)
+    crate::kernel::app_db::set_setting(&*db(state)?, SETTING, &serde_json::to_value(settings)?)
 }
 
 /// Les modèles de transcription (téléchargés ou non) et celui de la séparation des voix.
@@ -202,23 +202,23 @@ struct Activity {
 }
 
 #[track_caller]
-fn activity() -> crate::held::Guard<'static, Activity> {
+fn activity() -> crate::kernel::held::Guard<'static, Activity> {
     activity_lock().lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn activity_lock() -> &'static crate::held::Mutex<Activity> {
-    static ACTIVITY: OnceLock<crate::held::Mutex<Activity>> = OnceLock::new();
-    ACTIVITY.get_or_init(|| crate::held::Mutex::new("réunions", Activity::default()))
+fn activity_lock() -> &'static crate::kernel::held::Mutex<Activity> {
+    static ACTIVITY: OnceLock<crate::kernel::held::Mutex<Activity>> = OnceLock::new();
+    ACTIVITY.get_or_init(|| crate::kernel::held::Mutex::new("réunions", Activity::default()))
 }
 
 /// Gel d’essai (copie isolée, AP-185) : le tenir sans le rendre.
 pub(crate) fn freeze() -> ! {
     let _activity = activity_lock().lock();
-    crate::liveness::forever()
+    crate::kernel::liveness::forever()
 }
 
 /// Pris, et d’où (gardien des verrous, AP-185) ? Sans l’attendre.
-pub(crate) fn taken() -> Option<crate::held::Taken> {
+pub(crate) fn taken() -> Option<crate::kernel::held::Taken> {
     activity_lock().taken()
 }
 
@@ -334,7 +334,7 @@ async fn transcribe_chunks(state: Arc<AppState>, id: String, transcriber: AppRes
                 failures += 1;
                 log::warn!("Réunion {id} : morceau non transcrit ({error})");
                 if failures == 1 {
-                    add_notice(&state, &id, &crate::i18n::fr(format!("Des passages n’ont pas pu être transcrits : {error}.")));
+                    add_notice(&state, &id, &crate::kernel::i18n::fr(format!("Des passages n’ont pas pu être transcrits : {error}.")));
                 }
             }
         }
@@ -364,7 +364,7 @@ async fn finish(state: Arc<AppState>, id: String, live: Option<LiveVoices>) {
     };
     set_status(&state, &id, "diarizing", None);
     if let Err(error) = run_diarization(&state, &id, &language, live).await {
-        add_notice(&state, &id, &crate::i18n::fr(format!("Voix non séparées : {}", error.message)));
+        add_notice(&state, &id, &crate::kernel::i18n::fr(format!("Voix non séparées : {}", error.message)));
     }
     if let Err(error) = db(&state).and_then(|db| identity::drop_prints(&db, &id)) {
         log::warn!("Réunion {id} : empreintes non effacées ({})", error.message);
@@ -1015,7 +1015,7 @@ fn new_id() -> String {
 
 fn default_title(prefix: &str) -> String {
     // Titre gardé tel quel : écrit dans la langue choisie au moment de l’enregistrement.
-    crate::i18n::tr(&format!("{prefix} du {}", chrono::Local::now().format("%d/%m/%Y à %H:%M")))
+    crate::kernel::i18n::tr(&format!("{prefix} du {}", chrono::Local::now().format("%d/%m/%Y à %H:%M")))
 }
 
 /// Attente la plus longue du transcripteur : au-delà, la réunion le dit au lieu de rester « en transcription ».
@@ -1059,9 +1059,9 @@ pub(crate) const SOUND_KEPT_DAYS: i64 = 7;
 fn conversation_title() -> String {
     use chrono::Datelike;
     let now = chrono::Local::now();
-    let (day, month, time) = (now.day(), crate::i18n::tr(crate::text::MONTHS[now.month0() as usize]), now.format("%H:%M"));
+    let (day, month, time) = (now.day(), crate::kernel::i18n::tr(crate::kernel::text::MONTHS[now.month0() as usize]), now.format("%H:%M"));
     // Titre gardé tel quel, dans la langue du moment.
-    crate::i18n::tr(&format!("Conversation du {day} {month}, {time}"))
+    crate::kernel::i18n::tr(&format!("Conversation du {day} {month}, {time}"))
 }
 
 /// Au-delà, le micro ne s’est pas ouvert. Le micro lui-même a 8 s ([`capture`]) ; le reste couvre l’attente d’un autre
@@ -1070,9 +1070,9 @@ const OPENING_WAIT: Duration = Duration::from_millis(if cfg!(test) { 900 } else 
 
 /// Écoutes dont le micro s’ouvre encore : « Arrêter » les abandonne.
 #[track_caller]
-fn openings() -> crate::held::Guard<'static, std::collections::HashMap<String, Arc<tokio::sync::Notify>>> {
-    static OPENINGS: OnceLock<crate::held::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Notify>>>> = OnceLock::new();
-    OPENINGS.get_or_init(|| crate::held::Mutex::new("ouvertures", Default::default())).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+fn openings() -> crate::kernel::held::Guard<'static, std::collections::HashMap<String, Arc<tokio::sync::Notify>>> {
+    static OPENINGS: OnceLock<crate::kernel::held::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Notify>>>> = OnceLock::new();
+    OPENINGS.get_or_init(|| crate::kernel::held::Mutex::new("ouvertures", Default::default())).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// L’ouverture du micro d’une réunion : la pastille la montre dès la demande, elle a une fin, et « Arrêter » l’abandonne.
@@ -1144,7 +1144,7 @@ pub(crate) async fn start_recording_of(
     free()?;
     let titled = title.as_ref().is_some_and(|title| !title.trim().is_empty());
     let title = title.filter(|t| !t.trim().is_empty()).unwrap_or_else(|| match kind {
-        Kind::Meeting => default_title(&crate::i18n::tr("Réunion")),
+        Kind::Meeting => default_title(&crate::kernel::i18n::tr("Réunion")),
         Kind::Conversation { .. } => conversation_title(),
     });
     let opening = Opening::new(state, title.trim());
@@ -1212,7 +1212,7 @@ async fn record_opened(
     let (settled, system_known) = tokio::sync::oneshot::channel();
     let transcription = {
         let (state, id) = (state.clone(), id.clone());
-        crate::blocking::spawn(async move {
+        crate::kernel::blocking::spawn(async move {
             let transcriber = tokio::time::timeout(PREPARE_WAIT, transcriber)
                 .await
                 .unwrap_or_else(|_| Err(AppError::new("Le modèle de transcription ne répond pas : vérifiez-le dans Réglages › Modèles › Voir, entendre, chercher.")));
@@ -1225,7 +1225,7 @@ async fn record_opened(
     };
     let voices = {
         let (state, id, stop) = (state.clone(), id.clone(), stop.clone());
-        crate::blocking::spawn(async move { if voices.await { diarize_live(state, id, stop).await } else { None } })
+        crate::kernel::blocking::spawn(async move { if voices.await { diarize_live(state, id, stop).await } else { None } })
     };
     // Le fil de l’enregistrement n’est pas un fil de Tokio : il garde le runtime pour lancer la suite.
     let runtime = tokio::runtime::Handle::current();
@@ -1282,7 +1282,7 @@ fn after_recording(
     state.port::<dyn Signs>().meeting(&state, &id, MeetingSign::Ended);
     set_status(&state, &id, "transcribing", None);
     let _runtime = runtime.enter();
-    crate::blocking::spawn(async move {
+    crate::kernel::blocking::spawn(async move {
         let _ = transcription.await;
         finish(state.clone(), id.clone(), voices).await;
         followup::run(state, id).await;
@@ -1313,7 +1313,7 @@ pub(crate) fn erase_old_sound(state: &AppState, now: chrono::DateTime<chrono::Ut
         let folder = dir(state, &id);
         let files = [folder.join("audio.wav"), folder.join("tracks.wav")];
         if files.iter().any(|file| file.exists()) {
-            files.iter().for_each(|file| crate::best_effort::remove_file(file));
+            files.iter().for_each(|file| crate::kernel::best_effort::remove_file(file));
             erased += 1;
             changed(state, &id);
         }
@@ -1356,7 +1356,7 @@ fn record(
         if let Some(answer) = opened.system_ready() {
             match answer {
                 Ok(queue) => system = Some(queue),
-                Err(reason) => add_notice(state, id, &crate::i18n::fr(format!("Son du système non enregistré ({reason}) : seul le micro l’est. {}", capture::system_help()))),
+                Err(reason) => add_notice(state, id, &crate::kernel::i18n::fr(format!("Son du système non enregistré ({reason}) : seul le micro l’est. {}", capture::system_help()))),
             }
             if let Some(settled) = settled.take() {
                 let _ = settled.send(());
@@ -1365,7 +1365,7 @@ fn record(
         let (mut mic, mut other) = capture::drain(&opened.mic, system.as_ref());
         if !mic.is_empty() || !other.is_empty() {
             // AP-185 : le gardien des verrous ne redémarre pas pendant un enregistrement qui avance.
-            crate::liveness::recording_beat();
+            crate::kernel::liveness::recording_beat();
         }
         // Un micro perdu n’arrête pas la réunion : le reste s’enregistre, l’utilisateur le sait, et il se rouvre seul.
         if !mic.is_empty() {
@@ -1378,7 +1378,7 @@ fn record(
             if !mic_lost {
                 mic_lost = true;
                 log::warn!("Réunion {id} : le micro ne donne plus de son");
-                add_notice(state, id, &crate::i18n::fr(format!("Le micro a cessé de donner du son pendant l’écoute : Alfred le rouvre dès qu’il répond. {}", capture::mic_help())));
+                add_notice(state, id, &crate::kernel::i18n::fr(format!("Le micro a cessé de donner du son pendant l’écoute : Alfred le rouvre dès qu’il répond. {}", capture::mic_help())));
             }
             opened.reopen_mic();
             (mic, other) = capture::drain_without_mic(system.as_ref());
@@ -1471,7 +1471,7 @@ fn record(
     // Un son du système toujours nul pendant plus d’une minute : la permission est sans doute refusée (macOS rend
     // alors du silence au lieu d’une erreur).
     if system.is_some() && total > SAMPLE_RATE * 60 && silent_system * 10 >= total * 9 {
-        add_notice(state, id, crate::i18n::fr("Le son du système est resté muet : si des participants parlaient en visio, autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système."));
+        add_notice(state, id, crate::kernel::i18n::fr("Le son du système est resté muet : si des participants parlaient en visio, autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système."));
     }
     result.and(finalized)
 }
@@ -1507,7 +1507,7 @@ async fn import(state: &Arc<AppState>, path: PathBuf, title: Option<String>) -> 
     let title = title
         .filter(|t| !t.trim().is_empty())
         .or_else(|| path.file_stem().map(|stem| stem.to_string_lossy().to_string()))
-        .unwrap_or_else(|| default_title(&crate::i18n::tr("Import")));
+        .unwrap_or_else(|| default_title(&crate::kernel::i18n::tr("Import")));
     let model = transcription_model_id(state);
     store::create(&*db(state)?, &store::NewMeeting { id: &id, title: title.trim(), source: "import", status: "importing", language: &settings.language, model: &model })?;
     if titled {
@@ -1516,10 +1516,10 @@ async fn import(state: &Arc<AppState>, path: PathBuf, title: Option<String>) -> 
     activity().busy.insert(id.clone(), 0.0);
     let (sender, receiver) = mpsc::unbounded_channel();
     let transcriber = providers::transcriber(state, &settings.language, || local_transcriber(state, &settings)).await.map(|(t, _)| t);
-    let transcription = crate::blocking::spawn(transcribe_chunks(state.clone(), id.clone(), transcriber, receiver));
+    let transcription = crate::kernel::blocking::spawn(transcribe_chunks(state.clone(), id.clone(), transcriber, receiver));
     let worker_state = state.clone();
     let worker_id = id.clone();
-    crate::blocking::spawn(async move {
+    crate::kernel::blocking::spawn(async move {
         let state = worker_state.clone();
         let key = worker_id.clone();
         let output = audio_path(&state, &key);
@@ -1583,7 +1583,7 @@ fn rediarize(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
     if let Ok(db) = db(state) {
         let _ = store::set_notice(&db, id, None);
     }
-    crate::blocking::spawn(finish(state.clone(), id.to_string(), None));
+    crate::kernel::blocking::spawn(finish(state.clone(), id.to_string(), None));
     Ok(meeting)
 }
 
@@ -1842,7 +1842,7 @@ fn keep_voice_clip(state: &AppState, db: &rusqlite::Connection, voice: &str, id:
         Err(error) => {
             log::warn!("Réunion {id} : extrait de la voix {voice} non gardé ({})", error.message);
             if new_source {
-                crate::best_effort::remove_file(&path);
+                crate::kernel::best_effort::remove_file(&path);
             }
         }
     }
@@ -1882,7 +1882,7 @@ fn rename_voice(state: &AppState, voice: &str, name: &str) -> AppResult<Value> {
 fn forget_known_voice(state: &AppState, voice: &str) -> AppResult<Value> {
     let path = voice_clip_path(state, voice)?;
     store::forget_voice(&*db(state)?, voice)?;
-    crate::best_effort::remove_file(&path);
+    crate::kernel::best_effort::remove_file(&path);
     live::emit(state, CHANGED, json!({ "voices": true }));
     voices_list(state)
 }
@@ -2220,10 +2220,10 @@ async fn frame(state: &Arc<AppState>, method: &str, args: Value) -> AppResult<Va
     let method = method.to_string();
     let consents = state.port::<dyn Consents>();
     if READS.contains(&method.as_str()) {
-        consents.ensure(state, &subject, "meetings:read", crate::i18n::fr("vos réunions")).await?;
+        consents.ensure(state, &subject, "meetings:read", crate::kernel::i18n::fr("vos réunions")).await?;
     } else if WRITES.contains(&method.as_str()) {
-        consents.ensure(state, &subject, "meetings:read", crate::i18n::fr("vos réunions")).await?;
-        consents.ensure(state, &subject, "meetings:write", crate::i18n::fr("enregistrer et modifier vos réunions")).await?;
+        consents.ensure(state, &subject, "meetings:read", crate::kernel::i18n::fr("vos réunions")).await?;
+        consents.ensure(state, &subject, "meetings:write", crate::kernel::i18n::fr("enregistrer et modifier vos réunions")).await?;
     } else {
         return Err(AppError::new(format!("Méthode inconnue : meetings.{method}")));
     }
@@ -2342,7 +2342,7 @@ const PRINTS_AFTER_START: Duration = Duration::from_secs(10);
 /// traitement) garde son son ; elle est marquée prête avec un message, et sa séparation des voix peut être relancée.
 pub fn start(state: Arc<AppState>) {
     diarize::ensure_after_startup(&state);
-    crate::blocking::spawn(async move {
+    crate::kernel::blocking::spawn(async move {
         let state2 = state.clone();
         let _ = tokio::task::spawn_blocking(move || -> AppResult<()> {
             let db = db(&state2)?;
@@ -2354,7 +2354,7 @@ pub fn start(state: Arc<AppState>) {
                     store::set_duration(&db, id, duration)?;
                     store::set_status(&db, id, "ready", None)?;
                     identity::drop_prints(&db, id)?;
-                    store::set_notice(&db, id, Some(crate::i18n::fr("Alfred a été fermé pendant le traitement : la transcription s’arrête là où elle en était. Le son est gardé ; relancez la séparation des voix si besoin.")))?;
+                    store::set_notice(&db, id, Some(crate::kernel::i18n::fr("Alfred a été fermé pendant le traitement : la transcription s’arrête là où elle en était. Le son est gardé ; relancez la séparation des voix si besoin.")))?;
                 }
             }
             Ok(())
@@ -2362,7 +2362,7 @@ pub fn start(state: Arc<AppState>) {
         .await;
         tokio::time::sleep(PRINTS_AFTER_START).await;
         let sounds = state.clone();
-        crate::blocking::spawn(async move {
+        crate::kernel::blocking::spawn(async move {
             loop {
                 let state = sounds.clone();
                 if let Ok(Err(error)) = tokio::task::spawn_blocking(move || erase_old_sound(&state, chrono::Utc::now())).await {

@@ -1,6 +1,6 @@
 /**
  * Abonnements des pages aux états partagés (`useAlfredState`). Le cœur tient la seule source de vérité
- * (`src-tauri/src/states.rs`) et le fournisseur de chaque état le rafraîchit dans le cœur (`state_refresh.rs`).
+ * (`src-tauri/src/functions/states.rs`) et le fournisseur de chaque état le rafraîchit dans le cœur (`state_refresh.rs`).
  * Ce hub ne relit jamais le service lui-même :
  *
  * - il abonne chaque page au cœur (`frame.states.subscribe`) et renouvelle ses abonnements tant qu’elle est ouverte ;

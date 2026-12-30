@@ -22,7 +22,7 @@ impl Pill {
     fn route_words(&mut self, text: &str, heard: Option<&Heard>) -> Effect {
         let text = text.trim();
         if text.is_empty() {
-            self.phase = Phase::Reply { text: crate::i18n::tr("Je n’ai rien entendu."), reminder: None };
+            self.phase = Phase::Reply { text: crate::kernel::i18n::tr("Je n’ai rien entendu."), reminder: None };
             return Effect::None;
         }
         let text: String = text.chars().take(MAX_TEXT).collect();
@@ -151,8 +151,8 @@ impl Pill {
                 let moved = self.browse(&to);
                 // Au bout, Alfred le dit ; rien ne boucle.
                 self.phase = match to {
-                    questions::Browse::Next if !moved => Phase::Reply { text: crate::i18n::tr("C’était le dernier."), reminder: None },
-                    questions::Browse::Previous if !moved => Phase::Reply { text: crate::i18n::tr("C’était le premier."), reminder: None },
+                    questions::Browse::Next if !moved => Phase::Reply { text: crate::kernel::i18n::tr("C’était le dernier."), reminder: None },
+                    questions::Browse::Previous if !moved => Phase::Reply { text: crate::kernel::i18n::tr("C’était le premier."), reminder: None },
                     _ => Phase::Closed,
                 };
                 Effect::None
@@ -220,7 +220,7 @@ impl Pill {
         } else if consent::denies(text) {
             "deny"
         } else {
-            self.phase = Phase::Reply { text: crate::i18n::tr("Dites « Autoriser » ou « Refuser »."), reminder: None };
+            self.phase = Phase::Reply { text: crate::kernel::i18n::tr("Dites « Autoriser » ou « Refuser »."), reminder: None };
             return Effect::None;
         };
         match approval.options.iter().find(|option| option.kind == kind) {

@@ -59,7 +59,7 @@ vrai besoin apparaît.
 
 **Réalisé (2026-12-19).**
 
-- Icône : `src-tauri/src/background.rs`, fonction `tray-icon` de Tauri 2. Menu Ouvrir Alfred, Parler à Alfred,
+- Icône : `src-tauri/src/entry/background.rs`, fonction `tray-icon` de Tauri 2. Menu Ouvrir Alfred, Parler à Alfred,
   Quitter Alfred, dans les cinq langues (`src-tauri/locales`), refait quand la langue change. Un smoking en une
   couleur, le même sous Windows et macOS ; clic gauche : Alfred parle, clic droit : le menu (AP-103).
 - « Parler à Alfred » émet l’événement `alfred:talk` vers toutes les fenêtres, puis montre la fenêtre principale. La
@@ -271,7 +271,7 @@ Raison : un assistant personnel ne doit pas faire redire les mêmes faits à cha
 
 **AP-6 à AP-9 réalisés (2026-12-19).**
 
-- Fiche : `src-tauri/src/agent_roster.rs`. `agents/<id>/agent.json` (id, nom, mission, skills, harnais, modèle,
+- Fiche : `src-tauri/src/agents/agent_roster.rs`. `agents/<id>/agent.json` (id, nom, mission, skills, harnais, modèle,
   effort, `withoutAsking`, déclencheurs) et `agents/<id>/instructions.md` dans l’espace. L’accord vit dans la base
   d’Alfred (`agent_roster`), avec l’empreinte de la fiche, comme les automatisations : une fiche changée à la main
   ou par un agent repasse « à valider ». Créée ou modifiée dans les Réglages : validée par ce geste.
@@ -349,7 +349,7 @@ Raison : un assistant personnel ne doit pas faire redire les mêmes faits à cha
   (308 / 191), Marketplaces 378 / 249 (405 / 279). Aucun budget relevé.
 - *Remplacé par AP-102 (2026-12-22) : le harnais donne les skills cochés et retire les autres. Ce qui suit dit l’état d’avant.*
 - Skills imposés : à chaque ouverture de session d’un agent à fiche, le cœur calcule sa clôture
-  (`src-tauri/src/agent_skill_fence.rs`). Racines de skills : `skills/` de l’espace, skills installés par APM, ceux
+  (`src-tauri/src/agents/agent_skill_fence.rs`). Racines de skills : `skills/` de l’espace, skills installés par APM, ceux
   des modules et ceux des plugins (`~/.claude/plugins`, `CODEX_HOME/plugins`). Une racine sans skill permis est
   refusée en entier, sinon chaque skill non permis ; les scripts et les fonctions des modules des skills permis
   restent ouverts. Alfred garde tous les skills ; Builder garde les siens (pas de clôture).
@@ -920,7 +920,7 @@ et les agents d’accord.
 - Catalogue : `agent` ou `agentExcluded` sur les 29 capacités de `features.json`. 14 servent aux agents, 15 en sont
   exclues avec leur raison. `tests/agentCapabilities.test.ts` contrôle le catalogue et les outils cités ; le test Rust
   `the_catalogue_names_every_capability_tool_and_only_known_ones` contrôle l’autre sens.
-- Cœur : `src-tauri/src/agent_capabilities.rs`. Il lit le catalogue (`module_features::CATALOG`), décrit les 12 outils
+- Cœur : `src-tauri/src/agents/agent_capabilities.rs`. Il lit le catalogue (`module_features::CATALOG`), décrit les 12 outils
   ajoutés, les appelle et pose la clôture des capacités. `agent_tools.rs` les ajoute à la liste et les refuse hors
   fiche ; `agent_cli.rs` refuse aussi `alfred api|call` sans « Services en ligne » (`run` et `runs` sont à tous depuis AP-97).
 - Services réutilisés : `meetings.record.start|stop`, `meetings.list|search|get|transcript|recording|import`,
@@ -2557,7 +2557,7 @@ Demande (2026-12-21, 2026-12-22) : une demande de la pastille sûre d’aller à
 d’Alfred. Le routage n’est que le premier usage d’un mécanisme commun de **décisions apprises**. Analyse :
 `docs/analyse-decision-rapide.md`. Maquette : `docs/maquettes/aiguilleur.html`, validée par Alexandre le 2026-12-22.
 
-- **Le modèle** (`src-tauri/src/learned/`). Laya 0.5 porté en Rust : le lecteur Qwen3.5-0.8B (GGUF Q8_0, 834 Mo) par le
+- **Le modèle** (`src-tauri/src/ai/learned/`). Laya 0.5 porté en Rust : le lecteur Qwen3.5-0.8B (GGUF Q8_0, 834 Mo) par le
   llama.cpp déjà embarqué (`crates/llamavl-sys`, API `vr_*` qui lit les couches 13 et 19), le moteur vega-U (14,3 M
   paramètres, 66 Mo), la tête apprise (ACP puis régression logistique pondérée) et la calibration conforme (température,
   `qhat` à α = 0,1, bande de Wilson à 95 %). Le lecteur et le moteur se chargent une fois, dans un processus à part
@@ -5127,7 +5127,7 @@ cartes, notification du système) faisaient pareil. Trois lectures différentes 
 **Une lecture par langage**, vérifiée sur le même tableau (`src/lib/inlineText.cases.json`) :
 
 - `src/lib/inlineText.ts` : le texte propre et les marques (gras, italique, code) ;
-- `src-tauri/src/inline_text.rs` : le texte propre, pour la voix, le sujet et le système ; `cut` coupe sans signe ouvert.
+- `src-tauri/src/kernel/inline_text.rs` : le texte propre, pour la voix, le sujet et le système ; `cut` coupe sans signe ouvert.
 - Un signe ouvert jamais fermé disparaît. `2 * 3`, `a_b_c`, un chemin, une adresse et le contenu d’un code restent.
 
 **Où le texte se montre.**

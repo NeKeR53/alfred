@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 
-use crate::error::{AppError, AppResult};
-use crate::process_tree::{self, OwnedProcess};
+use crate::kernel::error::{AppError, AppResult};
+use crate::platform::process_tree::{self, OwnedProcess};
 
 /// Une ligne de plus de 8 Mo n’est pas un message du protocole : elle est ignorée.
 const MAX_LINE: usize = 8 * 1024 * 1024;

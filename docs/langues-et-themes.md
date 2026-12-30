@@ -25,7 +25,7 @@ Le code :
 - `src/shell/PageFrame.tsx` et `src/runtime/pageHost.tsx` : les pages des modules reçoivent les mêmes valeurs, dans
   l’adresse du cadre puis par l’événement `context`. Une page lit la langue dans `context.locale` (SDK).
 - `src/features/space/AppearanceSettings.tsx` et `ThemeEditorModal.tsx` : l’écran des réglages et l’éditeur.
-- `src-tauri/src/user_themes.rs` : les thèmes de l’utilisateur sur le disque.
+- `src-tauri/src/space/user_themes.rs` : les thèmes de l’utilisateur sur le disque.
 
 ## Ajouter un libellé
 
@@ -62,7 +62,7 @@ propres libellés.
 4. L’inscrire dans `src/i18n/locales/index.ts` (`ALFRED_LOCALES`).
 5. `npx vitest run src/i18n` : le test vérifie que chaque langue de socle-ui est inscrite et complète.
 6. Le cœur : copier `src-tauri/locales/en.json` en `<code>.json`, le traduire, l’ajouter à `LANGUAGES` dans
-   `src-tauri/src/i18n.rs`. `cargo test i18n` vérifie qu’il est complet.
+   `src-tauri/src/kernel/i18n.rs`. `cargo test i18n` vérifie qu’il est complet.
 
 ## Textes du cœur (Rust)
 

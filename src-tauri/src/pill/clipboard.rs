@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 
 pub fn copy_text(text: &str) -> AppResult<()> {
     open()?.set_text(text).map_err(|error| AppError::new(format!("Copie impossible : {error}")))

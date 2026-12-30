@@ -30,13 +30,13 @@ pub(super) fn cron_field(text: &str, min: u32, max: u32, expression: &str, name:
             .parse::<u32>()
             .ok()
             .filter(|value| (min..=max).contains(value))
-            .ok_or_else(|| cron_error(expression, &crate::i18n::fr(format!("{name} « {value} » hors de {min} à {max}"))))
+            .ok_or_else(|| cron_error(expression, &crate::kernel::i18n::fr(format!("{name} « {value} » hors de {min} à {max}"))))
     };
     for part in text.split(',') {
         let (range, step) = match part.split_once('/') {
             Some((range, step)) => {
                 let step = step.parse::<u32>().ok().filter(|step| *step > 0);
-                (range, step.ok_or_else(|| cron_error(expression, &crate::i18n::fr(format!("pas invalide pour {name}"))))?)
+                (range, step.ok_or_else(|| cron_error(expression, &crate::kernel::i18n::fr(format!("pas invalide pour {name}"))))?)
             }
             None => (part, 1),
         };
@@ -50,7 +50,7 @@ pub(super) fn cron_field(text: &str, min: u32, max: u32, expression: &str, name:
             (start, if part.contains('/') { max } else { start })
         };
         if start > end {
-            return Err(cron_error(expression, &crate::i18n::fr(format!("plage inversée pour {name}"))));
+            return Err(cron_error(expression, &crate::kernel::i18n::fr(format!("plage inversée pour {name}"))));
         }
         let mut value = start;
         while value <= end {
@@ -74,14 +74,14 @@ impl Cron {
         };
         let fields: Vec<&str> = expanded.split_whitespace().collect();
         if fields.len() != 5 {
-            return Err(cron_error(expression, &crate::i18n::fr(format!("{} champs au lieu de 5", fields.len()))));
+            return Err(cron_error(expression, &crate::kernel::i18n::fr(format!("{} champs au lieu de 5", fields.len()))));
         }
-        let (minutes, _) = cron_field(fields[0], 0, 59, expression, crate::i18n::fr("la minute"))?;
-        let (hours, _) = cron_field(fields[1], 0, 23, expression, crate::i18n::fr("l’heure"))?;
-        let (days, days_restricted) = cron_field(fields[2], 1, 31, expression, crate::i18n::fr("le jour du mois"))?;
-        let (months, _) = cron_field(fields[3], 1, 12, expression, crate::i18n::fr("le mois"))?;
+        let (minutes, _) = cron_field(fields[0], 0, 59, expression, crate::kernel::i18n::fr("la minute"))?;
+        let (hours, _) = cron_field(fields[1], 0, 23, expression, crate::kernel::i18n::fr("l’heure"))?;
+        let (days, days_restricted) = cron_field(fields[2], 1, 31, expression, crate::kernel::i18n::fr("le jour du mois"))?;
+        let (months, _) = cron_field(fields[3], 1, 12, expression, crate::kernel::i18n::fr("le mois"))?;
         // 0 et 7 valent tous deux dimanche.
-        let (weekdays, weekdays_restricted) = cron_field(fields[4], 0, 7, expression, crate::i18n::fr("le jour de la semaine"))?;
+        let (weekdays, weekdays_restricted) = cron_field(fields[4], 0, 7, expression, crate::kernel::i18n::fr("le jour de la semaine"))?;
         let weekdays = (weekdays | (weekdays >> 7)) & 0x7f;
         Ok(Self {
             minutes,

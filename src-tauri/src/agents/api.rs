@@ -2,7 +2,6 @@
 //!
 //! Le contrat du domaine : ce que les autres peuvent lui demander, et les données échangées. Il ne cite que le noyau et
 //! d’autres contrats. Un appelant passe par `state.port::<dyn agents::api::…>()` (`docs/domaines.md`).
-#![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,10 +11,10 @@ use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::app_db::AgentScope;
-use crate::error::{AppError, AppResult};
-use crate::space::types::{valid_id, Space};
-use crate::state::AppState;
+use crate::kernel::app_db::AgentScope;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::space::{valid_id, Space};
+use crate::kernel::state::AppState;
 
 pub mod scripts;
 pub mod shell;
@@ -63,8 +62,6 @@ pub trait Sessions: Send + Sync {
     fn skill_watch(&self, state: &AppState, conversation: &str) -> Option<SkillWatch>;
     /// La même chose pour le script gardé d’un agent, sans session.
     fn agent_skill_watch(&self, state: &AppState, agent: &str) -> AppResult<SkillWatch>;
-    /// Démarre l’écoute d’une réunion pour cette conversation, comme l’outil `meeting_start` d’un agent.
-    fn start_meeting<'a>(&'a self, state: &'a Arc<AppState>, conversation: &'a str) -> BoxFuture<'a, AppResult<Value>>;
     /// Chemin complet et taille d’un fichier cité par un agent.
     fn file_to_show(&self, reference: &str) -> AppResult<(PathBuf, u64)>;
     /// Chemin complet d’une image citée par un agent, si elle peut s’afficher.
@@ -134,7 +131,6 @@ pub trait Runs: Send + Sync {
     fn script_file(&self, space: &Space, reference: &str) -> AppResult<PathBuf>;
     /// Forme gardée d’un script nommé par un agent.
     fn qualify_script(&self, space: &Space, caller: &str, reference: &str) -> String;
-    fn script_problem(&self, space: &Space, reference: &str) -> Option<String>;
     /// Lance le script : sa sortie, et les modules lus.
     fn run_script<'a>(
         &'a self,
@@ -422,7 +418,7 @@ pub fn safe_name(name: &str) -> String {
     let cleaned = cleaned.trim_matches(|c| c == '.' || c == ' ').to_string();
     if cleaned.is_empty() {
         "fichier".to_string()
-    } else if crate::space::types::windows_reserved(&cleaned) {
+    } else if crate::kernel::space::windows_reserved(&cleaned) {
         // `CON.txt`, `nul.png`… ne peuvent pas être créés sous Windows.
         format!("_{}", cleaned.chars().take(119).collect::<String>())
     } else {

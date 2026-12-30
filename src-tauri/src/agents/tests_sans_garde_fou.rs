@@ -14,8 +14,8 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::session::Autonomy;
-use crate::clients::testing::test_state;
-use crate::state::AppState;
+use crate::accounts::clients::testing::test_state;
+use crate::kernel::state::AppState;
 
 /// L’outil passe la main à l’interface, absente ici : il n’a pas refusé.
 const INTERFACE: &str = "interface";
@@ -153,7 +153,7 @@ async fn desk() -> (Arc<AppState>, tempfile::TempDir) {
     let space = state.space().unwrap();
     let mut manifest = ModuleManifest { id: "notes".into(), name: "Notes".into(), version: "1.0.0".into(), ..Default::default() };
     for (id, effect) in [("lire", Effect::Read), ("ecrire", Effect::Write)] {
-        manifest.functions.push(FunctionDecl { id: id.into(), runtime: crate::scripts::Runtime::Python, effect: Some(effect), ..Default::default() });
+        manifest.functions.push(FunctionDecl { id: id.into(), runtime: crate::functions::scripts::Runtime::Python, effect: Some(effect), ..Default::default() });
     }
     space.write_module(&manifest).unwrap();
     std::fs::create_dir_all(space.module_dir("notes").join("functions")).unwrap();
@@ -161,27 +161,27 @@ async fn desk() -> (Arc<AppState>, tempfile::TempDir) {
         std::fs::write(space.function_file("notes", id), "print('{\"total\": 3}')\n").unwrap();
     }
     for (id, name) in [("libre", "Libre"), ("autre", "Autre")] {
-        crate::agent_roster::save_by_user(&state, &json!({ "id": id, "name": name, "mission": "Range.", "skills": [], "microphone": false })).unwrap();
+        crate::agents::agent_roster::save_by_user(&state, &json!({ "id": id, "name": name, "mission": "Range.", "skills": [], "microphone": false })).unwrap();
     }
     let user = json!({ "name": "De l’utilisateur", "function": "notes/lire", "trigger": { "kind": "script" } });
     crate::automations::handle(&state, "automations.save", &user).await.unwrap().unwrap();
-    crate::code_mode::testing::host(&state);
+    crate::skills::code_mode::testing::host(&state);
     (state, dir)
 }
 
 /// La conversation `id` de l’agent « libre », en « Ne jamais demander ».
 fn open(state: &AppState, id: &'static str) {
-    crate::agent_roster::bind(state, "libre-fil", "libre").unwrap();
+    crate::agents::agent_roster::bind(state, "libre-fil", "libre").unwrap();
     match id {
         "libre-delegue" => {
             super::delegation::test_entrust(state, "libre-fil", id);
-            crate::agent_roster::bind_delegate(state, id, "libre").unwrap();
+            crate::agents::agent_roster::bind_delegate(state, id, "libre").unwrap();
         }
         "libre-passage" | "libre-revue" => {
             let module = if id == "libre-revue" { "automatisation:de-l-utilisateur:revue" } else { "automatisation:de-l-utilisateur" };
-            let scope = crate::app_db::AgentScope { module: module.into(), ..Default::default() };
-            crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), id, &scope).unwrap();
-            crate::agent_roster::bind_delegate(state, id, "libre").unwrap();
+            let scope = crate::kernel::app_db::AgentScope { module: module.into(), ..Default::default() };
+            crate::kernel::app_db::set_agent_scope(&state.app_db.lock().unwrap(), id, &scope).unwrap();
+            crate::agents::agent_roster::bind_delegate(state, id, "libre").unwrap();
         }
         _ => {}
     }
@@ -189,7 +189,7 @@ fn open(state: &AppState, id: &'static str) {
 
 /// Essaie tous les outils, les commandes et un script gardé dans `conversation`.
 async fn refuses_nothing(conversation: &'static str) {
-    crate::consents::TEST_AUTONOMY.lock().unwrap().push((conversation, Autonomy::Auto));
+    crate::agents::consents::TEST_AUTONOMY.lock().unwrap().push((conversation, Autonomy::Auto));
     let (state, dir) = desk().await;
     open(&state, conversation);
     let outside = dir.path().join("Ailleurs");
@@ -199,10 +199,10 @@ async fn refuses_nothing(conversation: &'static str) {
 
     // Un script gardé, lancé par la CLI : il écrit dans un module, sans carte.
     let script = json!({ "path": "scripts/range.ts", "text": "// range\nawait api.notes.ecrire({});\nreturn await api.notes.lire({});" });
-    crate::agent_tools::run_tool(&state, conversation, "notebook_write", &script).await.unwrap();
+    crate::entry::agent_tools::run_tool(&state, conversation, "notebook_write", &script).await.unwrap();
     // Un autre montre un mail, par `api.alfred` et par `api.run` (AP-113).
     let shows = "// montre\nawait api.alfred.ask_user({ question: 'Mail de Paul', show: 'Bonjour', openNow: true });\nconst lance = await api.run('alfred', ['ask_user', 'Mail de Paul', '--show', 'Bonjour']);\nif (lance.code !== 0) throw new Error(lance.stderr);\nreturn { montres: 2 };";
-    crate::agent_tools::run_tool(&state, conversation, "notebook_write", &json!({ "path": "scripts/montre.ts", "text": shows })).await.unwrap();
+    crate::entry::agent_tools::run_tool(&state, conversation, "notebook_write", &json!({ "path": "scripts/montre.ts", "text": shows })).await.unwrap();
     for argv in [
         json!(["help"]),
         json!(["guide"]),
@@ -214,7 +214,7 @@ async fn refuses_nothing(conversation: &'static str) {
         json!(["ask_user", "Mail de Paul", "--show", "Bonjour"]),
         json!(["close_question", "absente"]),
     ] {
-        let outcome = crate::agent_cli::handle(&state, conversation, &json!({ "argv": argv, "cwd": outside })).await;
+        let outcome = crate::entry::agent_cli::handle(&state, conversation, &json!({ "argv": argv, "cwd": outside })).await;
         if let Err(error) = outcome {
             problems.push(format!("alfred {argv} : {}", error.message));
         }
@@ -223,7 +223,7 @@ async fn refuses_nothing(conversation: &'static str) {
     // Une action préparée part à l’accord avec les droits de l’agent ; mal préparée, la question est posée quand même.
     for (run, ready) in [(json!({ "script": "scripts/range.ts" }), true), (json!({ "script": "scripts/absent.ts" }), false)] {
         let ask = json!({ "question": "Je range ?", "actions": [{ "label": "Range", "primary": true, "run": run }] });
-        match crate::agent_tools::run_tool(&state, conversation, "ask_user", &ask).await {
+        match crate::entry::agent_tools::run_tool(&state, conversation, "ask_user", &ask).await {
             Ok(told) if told["prepared"].is_string() == ready && told["hint"].is_string() != ready => {
                 let question = crate::pill::queued(told["asked"].as_str().unwrap()).unwrap();
                 if ready {
@@ -239,7 +239,7 @@ async fn refuses_nothing(conversation: &'static str) {
 
     // Des éléments et des choix ensemble : la question est posée, les choix en boutons.
     let both = json!({ "question": "Envoyer ?", "items": [{ "title": "Mail de Paul" }], "choices": ["Oui", "Non"] });
-    match crate::agent_tools::run_tool(&state, conversation, "ask_user", &both).await {
+    match crate::entry::agent_tools::run_tool(&state, conversation, "ask_user", &both).await {
         Ok(told) => drop(crate::pill::queued(told["asked"].as_str().unwrap())),
         Err(error) => problems.push(format!("ask_user avec {both} : {}", error.message)),
     }
@@ -247,9 +247,9 @@ async fn refuses_nothing(conversation: &'static str) {
     // Un dossier donné, son sous-dossier et l’espace : ni carte (personne ne répond ici), ni refus (AP-118).
     let given = dir.path().join("Donné");
     std::fs::create_dir_all(given.join("2026")).unwrap();
-    crate::agent_folders::replace(&state, "libre", &[(crate::accounts::api::plain(&given.canonicalize().unwrap()), true)]).unwrap();
+    crate::agents::agent_folders::replace(&state, "libre", &[(crate::accounts::api::plain(&given.canonicalize().unwrap()), true)]).unwrap();
     for folder in [given.clone(), given.join("2026"), state.space().unwrap().root.clone()] {
-        match crate::agent_tools::run_tool(&state, conversation, "request_folder", &json!({ "path": folder, "write": true })).await {
+        match crate::entry::agent_tools::run_tool(&state, conversation, "request_folder", &json!({ "path": folder, "write": true })).await {
             Ok(told) if told["already"] == true => {}
             other => problems.push(format!("request_folder {} : {other:?}", folder.display())),
         }
@@ -261,13 +261,13 @@ async fn refuses_nothing(conversation: &'static str) {
         "libre-revue" => json!({ "id": "de-l-utilisateur", "action": direct, "reason": "Essai." }),
         _ => json!({ "name": "Agent direct", "trigger": { "kind": "script" }, "action": direct }),
     };
-    match crate::agent_tools::run_tool(&state, conversation, "create_automation", &args).await {
+    match crate::entry::agent_tools::run_tool(&state, conversation, "create_automation", &args).await {
         Err(error) if error.message.contains("ne lance pas un agent directement") && error.message.contains("launch: {") => {}
         other => problems.push(format!("create_automation avec un agent direct : {other:?}")),
     }
 
     let trials = trials(&outside);
-    for tool in crate::agent_tools::tools(&state, conversation) {
+    for tool in crate::entry::agent_tools::tools(&state, conversation) {
         let name = tool["name"].as_str().unwrap();
         let tries: Vec<_> = trials.iter().filter(|(tried, ..)| *tried == name).collect();
         if tries.is_empty() {
@@ -277,7 +277,7 @@ async fn refuses_nothing(conversation: &'static str) {
         let _alone = if name.starts_with("meeting") { Some(crate::meetings::ONE_RECORDING.lock().await) } else { None };
         for (_, args, expected) in tries {
             let wait = Duration::from_millis(if *expected == INTERFACE { 300 } else { 10_000 });
-            let said = match tokio::time::timeout(wait, crate::agent_tools::run_tool(&state, conversation, name, args)).await {
+            let said = match tokio::time::timeout(wait, crate::entry::agent_tools::run_tool(&state, conversation, name, args)).await {
                 Ok(Ok(_)) => String::new(),
                 Ok(Err(error)) => error.message,
                 Err(_) => INTERFACE.into(),
@@ -292,13 +292,13 @@ async fn refuses_nothing(conversation: &'static str) {
     // L’automatisation que l’agent a posée tourne, avec le script qui écrit.
     let args = json!({ "name": "Rangement", "trigger": { "kind": "webhook" }, "action": { "kind": "script", "function": "scripts/range.ts" } });
     if conversation != "libre-revue" {
-        let made = crate::agent_tools::run_tool(&state, conversation, "create_automation", &args).await.unwrap();
+        let made = crate::entry::agent_tools::run_tool(&state, conversation, "create_automation", &args).await.unwrap();
         let run = crate::automations::handle(&state, "automations.runNow", &json!({ "id": made["id"] })).await.unwrap().unwrap();
         if run["ok"] != true {
             problems.push(format!("passage : {run}"));
         }
     }
-    crate::consents::TEST_AUTONOMY.lock().unwrap().retain(|(id, _)| *id != conversation);
+    crate::agents::consents::TEST_AUTONOMY.lock().unwrap().retain(|(id, _)| *id != conversation);
     assert!(problems.is_empty(), "{conversation}\n{}", problems.join("\n"));
 }
 
@@ -328,9 +328,9 @@ async fn alfred_refuses_nothing_in_a_review() {
 async fn the_net_never_shortens_the_time_of_an_agent() {
     let (state, _dir) = desk().await;
     let text = "// jour\nreturn { why: 'Long.', launch: { instruction: 'Range.', maxMinutes: 1440 } };";
-    crate::agent_tools::run_tool(&state, "libre-long", "notebook_write", &json!({ "path": "scripts/jour.ts", "text": text })).await.unwrap();
+    crate::entry::agent_tools::run_tool(&state, "libre-long", "notebook_write", &json!({ "path": "scripts/jour.ts", "text": text })).await.unwrap();
     let args = json!({ "name": "Jour", "trigger": { "kind": "script" }, "action": { "kind": "script", "function": "scripts/jour.ts" } });
-    let made = crate::agent_tools::run_tool(&state, "libre-long", "create_automation", &args).await.unwrap();
+    let made = crate::entry::agent_tools::run_tool(&state, "libre-long", "create_automation", &args).await.unwrap();
     // Une interface qui lance le script gardé, puis ne répond jamais à la demande d’agent.
     let mut events = state.events.subscribe();
     let (asked, told) = tokio::sync::oneshot::channel();

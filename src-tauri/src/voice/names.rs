@@ -8,7 +8,7 @@
 
 use std::collections::HashSet;
 
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// Au-delà, les noms suivants sont laissés : 238 ont été mesurés sans effet sur le reste du texte.
 const MAX_TERMS: usize = 240;

@@ -5,7 +5,7 @@ use crate::space::api::plugs::{ORIGINS, SKILLS};
 pub use crate::space::api::write_json;
 
 /// Manifestes déjà lus, relus dès que leur fichier change.
-static MANIFESTS: crate::kept_json::Kept<ModuleManifest> = crate::kept_json::Kept::new();
+static MANIFESTS: crate::kernel::kept_json::Kept<ModuleManifest> = crate::kernel::kept_json::Kept::new();
 
 enum Unread {
     Missing,
@@ -79,7 +79,7 @@ impl Space {
         // Un espace neuf naît avec son dépôt git (sans commit) ; celui d’un espace existant appartient à l’utilisateur,
         // qui peut s’en passer : l’annulation des tours de l’agent le dit alors.
         if new {
-            crate::git::init(root)?;
+            crate::platform::git::init(root)?;
         }
         Ok(space)
     }

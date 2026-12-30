@@ -40,9 +40,9 @@ use tokio::sync::{watch, Mutex};
 
 use super::event::{DeliveryState, HarnessEvent, SessionStatus};
 use super::session::{message_text, Autonomy, InputFile, Launch, Model, Sink, StartOptions};
-use crate::agent_skill_fence::AgentFolder;
-use crate::error::{AppError, AppResult};
-use crate::state::AppState;
+use crate::agents::agent_skill_fence::AgentFolder;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
 use enclosure::{Enclosure, Runtime};
 use pool::Enclosed;
 
@@ -127,7 +127,7 @@ fn folders(dirs: &[String], writable: bool) -> Vec<AgentFolder> {
 /// (AP-102). Alfred garde les siens.
 fn skill_rules_of(options: &StartOptions) -> Vec<Value> {
     if options.given_skills_only {
-        crate::agent_native_skills::opencode_rules(&options.given_skills)
+        crate::agents::agent_native_skills::opencode_rules(&options.given_skills)
     } else {
         Vec::new()
     }
@@ -336,7 +336,7 @@ impl OpenCode {
         if event.kind == "session.created" {
             if let Some(child) = event.data["sessionID"].as_str().filter(|child| self.owns(child)).map(str::to_owned) {
                 let session = self.clone();
-                crate::blocking::spawn(async move {
+                crate::kernel::blocking::spawn(async move {
                     if let Err(error) = give_environment(&session.server, &child, &session.environment).await {
                         log::warn!("environnement d’un sous-agent OpenCode : {}", error.message);
                     }
@@ -401,7 +401,7 @@ impl OpenCode {
             return self.settle(data);
         }
         let (session, data) = (self.clone(), data.clone());
-        crate::blocking::spawn(async move {
+        crate::kernel::blocking::spawn(async move {
             let (Some(id), asker) = (data["id"].as_str(), data["sessionID"].as_str().unwrap_or(&session.id)) else { return };
             if session.already_granted(&data, asker).await {
                 if let Err(error) = session.decide(asker, id, "once", None).await {
@@ -423,7 +423,7 @@ impl OpenCode {
         let checked = tokio::task::spawn_blocking(move || {
             let mut options = known.clone();
             if let Some(agent) = &options.fenced_agent {
-                options.agent_folders = crate::agent_folders::fence_folders(sink.state(), agent);
+                options.agent_folders = crate::agents::agent_folders::fence_folders(sink.state(), agent);
                 // Un sous-agent garde ses règles : un dossier ajouté en lecture seule s’y écrirait.
                 options.agent_folders.retain(|folder| own || folder.writable || known.agent_folders.contains(folder));
             }
@@ -620,7 +620,7 @@ impl OpenCode {
                     missed = std::mem::take(&mut state.missed);
                 }
                 if missed {
-                    crate::blocking::spawn(resync(self.clone()));
+                    crate::kernel::blocking::spawn(resync(self.clone()));
                 }
                 Ok(())
             }
@@ -769,7 +769,7 @@ fn enclosed(launch: &Launch, server_dir: &Path) -> AppResult<Option<Enclosed>> {
     let (agent, cwd) = (options.fenced_agent.clone(), PathBuf::from(&options.cwd));
     let closed = options.closed_dirs.iter().map(PathBuf::from).collect();
     // Liens résolus sur le disque : le fil d’exécution est cédé aux autres tâches.
-    crate::blocking::run(|| {
+    crate::kernel::blocking::run(|| {
         // Créé avant d’être résolu : un chemin absent garde ses liens, et le bac à sable le fermerait au serveur.
         std::fs::create_dir_all(server_dir)?;
         let mut enclosure = Enclosure { agent: String::new(), cwd, folders: granted, denied: closed, open }.normalized();
@@ -778,7 +778,7 @@ fn enclosed(launch: &Launch, server_dir: &Path) -> AppResult<Option<Enclosed>> {
         enclosure.agent = agent.unwrap_or_else(|| format!("alfred-{}", enclosure.key()));
         let key = enclosure.key();
         let mut writable = vec![enclosure::real(server_dir)];
-        writable.extend(enclosure::opencode_dirs(&crate::layout::home_dir()).iter().map(|dir| enclosure::real(dir)));
+        writable.extend(enclosure::opencode_dirs(&crate::kernel::layout::home_dir()).iter().map(|dir| enclosure::real(dir)));
         #[cfg(not(windows))]
         let (program, programs) = (launch.program.clone(), launch.program.parent().map(enclosure::real).into_iter().collect());
         // Windows : le vrai programme derrière le raccourci de l’installateur, et la CLI `alfred` (l’exécutable d’Alfred
@@ -887,20 +887,20 @@ fn session_rules(state: &AppState, options: &StartOptions, tools: bool) -> Vec<V
     rules.extend(enclosure::folder_rules(&folders(&options.skill_dirs, false), cwd));
     // Le chemin que l’utilisateur a donné (un lien, un lecteur monté) vaut le vrai dossier.
     let mut granted = options.agent_folders.clone();
-    granted.extend(options.fenced_agent.iter().flat_map(|agent| crate::agent_folders::as_given(state, agent)));
+    granted.extend(options.fenced_agent.iter().flat_map(|agent| crate::agents::agent_folders::as_given(state, agent)));
     rules.extend(enclosure::folder_rules(&granted, cwd));
     rules.extend(enclosure::folder_rules(&folders(&options.work_dirs, true), cwd));
     // Le dossier d’échange de la conversation (le sien seul) : OpenCode relit ses captures (`alfred page_screenshot`)
     // sans carte d’accord. Dernière règle : elle passe avant le refus du mode espace de travail.
     if let (Some(conversation), false) = (&options.conversation, options.one_shot) {
-        if let Ok(dir) = crate::conversations::exchange_dir(state, conversation) {
+        if let Ok(dir) = crate::agents::conversations::exchange_dir(state, conversation) {
             rules.push(exchange_rule(&dir.to_string_lossy()));
         }
     }
     // Dernières règles : rien ne les rouvre.
     rules.extend(enclosure::closed_rules(&options.closed_dirs.iter().map(PathBuf::from).collect::<Vec<_>>(), cwd));
     rules.extend(skill_rules_of(options));
-    rules.extend(crate::agent_native_tools::opencode_rules(&options.removed));
+    rules.extend(crate::agents::agent_native_tools::opencode_rules(&options.removed));
     rules
 }
 
@@ -956,7 +956,7 @@ async fn open_session(
         None => None,
     };
     // Disque et base : le fil d’exécution est cédé aux autres tâches.
-    let rules = crate::blocking::run(|| session_rules(&launch.state, options, launch.token.is_some()));
+    let rules = crate::kernel::blocking::run(|| session_rules(&launch.state, options, launch.token.is_some()));
     let id = match &options.resume_session_id {
         Some(resumed) => {
             // Reprise : l’historique reste dans OpenCode ; la politique et le modèle courants remplacent les anciens.

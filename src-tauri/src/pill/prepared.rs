@@ -22,8 +22,8 @@ use super::questions::{Answer, Question, Show};
 use super::shown::{self, Seen};
 use crate::agents::api::Sessions;
 use crate::skills::api::SkillCommands;
-use crate::error::{AppError, AppResult};
-use crate::state::AppState;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
 
 /// Lancements déjà faits, dans la base d’Alfred : `{ <question>: { state, at } }`.
 const SETTING: &str = "pill.prepared";
@@ -266,13 +266,13 @@ fn running() -> std::sync::MutexGuard<'static, std::collections::HashSet<String>
 /// Le lancement s’inscrit avant de partir. `None` : à lancer ; sinon ce qu’on en sait déjà.
 fn claim(state: &AppState, id: &str) -> AppResult<Option<Outcome>> {
     let db = state.app_db.lock().map_err(|_| problem("La base d’Alfred est indisponible."))?;
-    let mut known = Value::Object(crate::app_db::get_typed(&db, SETTING)?.unwrap_or_default());
+    let mut known = Value::Object(crate::kernel::app_db::get_typed(&db, SETTING)?.unwrap_or_default());
     match known[id]["state"].as_str() {
         None => {}
         Some("done") => return Ok(Some(Outcome::Already)),
         // Un échec connu : l’agent a repris la main, l’accord ne relance rien.
-        Some("failed") => return Ok(Some(Outcome::Failed(crate::i18n::tr("Cette action a déjà échoué.")))),
-        Some(_) => return Ok(Some(Outcome::Unknown(crate::i18n::tr("Alfred s’est arrêté pendant l’action.")))),
+        Some("failed") => return Ok(Some(Outcome::Failed(crate::kernel::i18n::tr("Cette action a déjà échoué.")))),
+        Some(_) => return Ok(Some(Outcome::Unknown(crate::kernel::i18n::tr("Alfred s’est arrêté pendant l’action.")))),
     }
     let Some(entries) = known.as_object_mut() else { return Err(problem("Le registre des actions préparées est illisible.")) };
     if entries.len() >= KEPT {
@@ -283,7 +283,7 @@ fn claim(state: &AppState, id: &str) -> AppResult<Option<Outcome>> {
         }
     }
     entries.insert(id.to_string(), json!({ "state": "started", "at": super::now_ms() }));
-    crate::app_db::set_setting(&db, SETTING, &known)?;
+    crate::kernel::app_db::set_setting(&db, SETTING, &known)?;
     Ok(None)
 }
 
@@ -294,9 +294,9 @@ fn note(state: &AppState, id: &str, outcome: &Outcome) {
         Outcome::Already | Outcome::Running | Outcome::Unknown(_) => return,
     };
     let noted = state.app_db.lock().map_err(|_| problem("La base d’Alfred est indisponible.")).and_then(|db| {
-        let mut known = Value::Object(crate::app_db::get_typed(&db, SETTING)?.unwrap_or_default());
+        let mut known = Value::Object(crate::kernel::app_db::get_typed(&db, SETTING)?.unwrap_or_default());
         known[id] = json!({ "state": word, "at": super::now_ms() });
-        crate::app_db::set_setting(&db, SETTING, &known)
+        crate::kernel::app_db::set_setting(&db, SETTING, &known)
     });
     if let Err(error) = noted {
         log::warn!("Action préparée non notée : {}", error.message);
@@ -321,7 +321,7 @@ pub async fn run(state: &Arc<AppState>, question: &Question, answer: &Answer) ->
     if !running().insert(question.id.clone()) {
         return Outcome::Running;
     }
-    let outcome = match crate::blocking::run(|| claim(state, &question.id)) {
+    let outcome = match crate::kernel::blocking::run(|| claim(state, &question.id)) {
         Ok(None) => launch(state, question, answer, &prepared, plan).await,
         Ok(Some(known)) => known,
         // Sans inscription, un second lancement serait possible : l’agent s’en charge.
@@ -350,14 +350,14 @@ async fn launch(state: &Arc<AppState>, question: &Question, answer: &Answer, pre
         Outcome::Unknown(_) => "sans réponse",
     };
     log::info!("Action préparée {word} en {} ms", started.elapsed().as_millis());
-    crate::blocking::run(|| note(state, &question.id, &outcome));
+    crate::kernel::blocking::run(|| note(state, &question.id, &outcome));
     outcome
 }
 
 async fn command(state: &Arc<AppState>, plan: &Plan, question: &Question, key: &str, prepared: &Prepared, show: Option<&Show>) -> Outcome {
     // Le corps montré, dans un fichier effacé à la fin.
     let file = names_body_file(prepared).then(|| state.data_dir.join("cache").join(format!("envoi-{}.txt", question.id)));
-    let ready = crate::blocking::run(|| -> AppResult<_> {
+    let ready = crate::kernel::blocking::run(|| -> AppResult<_> {
         if let (Some(file), Some(show)) = (&file, show) {
             if let Some(dir) = file.parent() {
                 std::fs::create_dir_all(dir)?;
@@ -385,7 +385,7 @@ async fn command(state: &Arc<AppState>, plan: &Plan, question: &Question, key: &
         }
     };
     if let Some(file) = file {
-        crate::blocking::run(|| drop(std::fs::remove_file(file)));
+        crate::kernel::blocking::run(|| drop(std::fs::remove_file(file)));
     }
     outcome
 }
@@ -394,17 +394,17 @@ async fn script(state: &Arc<AppState>, plan: &Plan, code: &str, prepared: &Prepa
     let mut input = if prepared.input.is_object() { prepared.input.clone() } else { json!({ "value": prepared.input }) };
     input["shown"] = json!(show);
     let begun = std::time::Instant::now();
-    let open = crate::blocking::run(|| state.port::<dyn Sessions>().skill_watch(state, &plan.conversation)).is_some();
+    let open = crate::kernel::blocking::run(|| state.port::<dyn Sessions>().skill_watch(state, &plan.conversation)).is_some();
     let run = async {
         if open {
             state.port::<dyn crate::skills::api::CodeMode>().execute(state, &plan.conversation, code, input, false).await.0
         } else {
-            let scope = crate::app_db::AgentScope { module: format!("pastille-{}", plan.agent), ..Default::default() };
+            let scope = crate::kernel::app_db::AgentScope { module: format!("pastille-{}", plan.agent), ..Default::default() };
             state.port::<dyn crate::skills::api::CodeMode>().execute_for_agent(state, &plan.agent, scope, &plan.conversation, code, input).await.0
         }
     };
     match tokio::time::timeout(MAX_DURATION, run).await {
-        Err(_) => Outcome::Unknown(crate::i18n::tr("Le script n’a pas fini à temps.")),
+        Err(_) => Outcome::Unknown(crate::kernel::i18n::tr("Le script n’a pas fini à temps.")),
         Ok(Ok(_)) => Outcome::Done,
         // Un script qui échoue a pu agir avant : l’agent vérifie.
         Ok(Err(error)) if begun.elapsed() > Duration::from_millis(500) => Outcome::Unknown(shortened(&error.message)),
@@ -416,7 +416,7 @@ async fn script(state: &Arc<AppState>, plan: &Plan, code: &str, prepared: &Prepa
 mod tests {
     use super::super::{leaves, now_ms, perform, questions, Effect, Phase, AGENT_REQUEST};
     use super::*;
-    use crate::clients::testing::test_state;
+    use crate::accounts::clients::testing::test_state;
 
     /// Le faux programme d’envoi : il note ses arguments et le corps, en UTF-8, comme un programme npm. Rien ne part.
     const SENDS: &str = r#"
@@ -434,8 +434,8 @@ const note = () => fs.appendFileSync(path.join(__dirname, "log"), JSON.stringify
         let skill = state.space().unwrap().root.join("skills").join(name);
         std::fs::create_dir_all(&skill).unwrap();
         std::fs::write(skill.join("SKILL.md"), format!("---\nname: {name}\ndescription: Mails.\n---\n`{name} send`.\n")).unwrap();
-        crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Gère les mails.", "skills": [name], "autonomy": "auto" })).unwrap();
-        crate::agent_roster::bind(&state, name, "mails").unwrap();
+        crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Gère les mails.", "skills": [name], "autonomy": "auto" })).unwrap();
+        crate::agents::agent_roster::bind(&state, name, "mails").unwrap();
         let bin = tempfile::tempdir().unwrap();
         let home = home(&bin);
         std::fs::create_dir_all(&home).unwrap();
@@ -451,7 +451,7 @@ const note = () => fs.appendFileSync(path.join(__dirname, "log"), JSON.stringify
             std::fs::write(home.join(format!("{name}.js")), script).unwrap();
             std::fs::write(home.join(format!("{name}.cmd")), format!("@echo off\r\nnode \"%~dp0{name}.js\" %*\r\n")).unwrap();
         }
-        crate::code_mode_skills::TEST_DIRS.lock().unwrap().push(home);
+        crate::skills::code_mode_skills::TEST_DIRS.lock().unwrap().push(home);
         (state, dir, bin)
     }
 
@@ -478,7 +478,7 @@ const note = () => fs.appendFileSync(path.join(__dirname, "log"), JSON.stringify
     }
 
     async fn asked(state: &Arc<AppState>, conversation: &str, args: &Value) -> (Question, Value) {
-        let told = crate::agent_tools::run_tool(state, conversation, "ask_user", args).await.unwrap();
+        let told = crate::entry::agent_tools::run_tool(state, conversation, "ask_user", args).await.unwrap();
         (super::super::queued(told["asked"].as_str().unwrap()).unwrap(), told)
     }
 
@@ -623,12 +623,12 @@ const note = () => fs.appendFileSync(path.join(__dirname, "log"), JSON.stringify
     #[tokio::test(flavor = "multi_thread")]
     async fn a_kept_script_receives_what_is_shown() {
         let (state, _dir, bin) = mailer("mailscript", "note();");
-        crate::code_mode::testing::host(&state);
+        crate::skills::code_mode::testing::host(&state);
         let write = |text: &str| json!({ "path": "scripts/envoie.ts", "text": text });
-        crate::agent_tools::run_tool(&state, "mailscript", "notebook_write", &write("// envoie\nconst out = await api.run(\"mailscript\", [\"send\", input.shown.fields[0].value, input.shown.label]);\nif (out.code !== 0) throw new Error(out.stderr);\nreturn out.code;")).await.unwrap();
+        crate::entry::agent_tools::run_tool(&state, "mailscript", "notebook_write", &write("// envoie\nconst out = await api.run(\"mailscript\", [\"send\", input.shown.fields[0].value, input.shown.label]);\nif (out.code !== 0) throw new Error(out.stderr);\nreturn out.code;")).await.unwrap();
         let (question, told) = asked(&state, "mailscript", &draft(json!({ "script": "scripts/envoie.ts" }), true)).await;
         assert!(told["prepared"].is_string(), "{told}");
-        crate::agent_tools::run_tool(&state, "mailscript", "notebook_write", &write("// envoie\nreturn 0;")).await.unwrap();
+        crate::entry::agent_tools::run_tool(&state, "mailscript", "notebook_write", &write("// envoie\nreturn 0;")).await.unwrap();
         assert_eq!(run(&state, &question, &yes()).await, Outcome::Done);
         assert_eq!(sent(&bin), [json!({ "args": ["send", "paul@exemple.fr", "Réponse à Paul"], "body": null })]);
         // Un script qui n’utilise pas ce qui est montré n’est pas préparé.
@@ -751,7 +751,7 @@ const note = () => fs.appendFileSync(path.join(__dirname, "log"), JSON.stringify
         for index in 0..KEPT + 5 {
             assert_eq!(claim(&state, &format!("q{index}")).unwrap(), None);
         }
-        let known = crate::app_db::get_setting(&state.app_db.lock().unwrap(), SETTING).unwrap().unwrap();
+        let known = crate::kernel::app_db::get_setting(&state.app_db.lock().unwrap(), SETTING).unwrap().unwrap();
         assert_eq!(known.as_object().unwrap().len(), KEPT);
         assert!(known.get(format!("q{}", KEPT + 4)).is_some());
     }

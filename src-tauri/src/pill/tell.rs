@@ -18,7 +18,7 @@ use crate::agents::api::ALFRED;
 use crate::agents::api::Kind;
 use super::questions::Question;
 use super::subject::Reminder;
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 #[cfg(not(test))]
 use crate::voice::api::Speech;
 
@@ -80,7 +80,7 @@ pub fn take_told(run: &str) -> bool {
 
 /// Le passage d’automatisation que mène cette conversation : l’automatisation, sinon la conversation elle-même.
 pub fn passage_of(state: &AppState, conversation: &str) -> Option<String> {
-    crate::conversation_scope::scope_of(state, conversation)
+    crate::kernel::conversation_scope::scope_of(state, conversation)
         .and_then(|scope| scope.module.strip_prefix("automatisation:").map(|rest| rest.split(':').next().unwrap_or(rest).to_string()))
         .or_else(|| conversation.starts_with("auto-").then(|| conversation.to_string()))
 }
@@ -115,13 +115,13 @@ pub fn asked(run: &str) {
 
 /// D’où vient le retour d’un passage : son automatisation, par son nom (AP-66).
 pub(super) fn source_of(state: &AppState, run: &str) -> Option<String> {
-    let name = crate::blocking::run(|| state.port::<dyn crate::automations::api::AutomationDirectory>().name_of(state, run))?;
-    Some(crate::i18n::tr(&crate::i18n::fr(format!("Automatisation « {name} »"))))
+    let name = crate::kernel::blocking::run(|| state.port::<dyn crate::automations::api::AutomationDirectory>().name_of(state, run))?;
+    Some(crate::kernel::i18n::tr(&crate::kernel::i18n::fr(format!("Automatisation « {name} »"))))
 }
 
 /// Le sujet d’un retour d’automatisation (AP-143) : son nom.
 pub(crate) fn subject_of(state: &AppState, run: &str) -> Option<String> {
-    let name = crate::blocking::run(|| state.port::<dyn crate::automations::api::AutomationDirectory>().name_of(state, run))?;
+    let name = crate::kernel::blocking::run(|| state.port::<dyn crate::automations::api::AutomationDirectory>().name_of(state, run))?;
     super::subject::clean(&name)
 }
 
@@ -269,8 +269,8 @@ fn show_from(state: &AppState, conversation: &str, agent: &str, passage: Option<
     super::publish(state, false);
     // Le fil garde une ligne qui le rouvre, comme pour une question (AP-167).
     if passage.is_none() && !joins {
-        let line = crate::i18n::tr(&crate::i18n::fr(format!("À voir : {}", content_link(&title, &id))));
-        crate::blocking::run(|| state.port::<dyn crate::agents::api::Traces>().record_asked(state, agent, conversation, &line, None));
+        let line = crate::kernel::i18n::tr(&crate::kernel::i18n::fr(format!("À voir : {}", content_link(&title, &id))));
+        crate::kernel::blocking::run(|| state.port::<dyn crate::agents::api::Traces>().record_asked(state, agent, conversation, &line, None));
     }
     if let Some(passage) = passage {
         told().insert(passage.to_string());
@@ -346,7 +346,7 @@ pub fn tell(state: &Arc<AppState>, told_by: Told<'_>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::clients::testing::test_state;
+    use crate::accounts::clients::testing::test_state;
 
     /// Ce que la voix dirait, tous tests confondus : chacun cherche ses propres mots.
     pub static HEARD: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -388,7 +388,7 @@ mod tests {
         let asked = |title: &str| super::super::contents::of_text("ap167-fil", "Alfred", title, "Un long texte.");
         let id = show(&state, "ap167-fil", ALFRED, None, asked("Devis [v2] de *Paul*"));
         show(&state, "ap167-passage", ALFRED, Some("auto-167"), asked("Relevé"));
-        let lines: Vec<String> = crate::agent_traces::list(&state, 10).unwrap().iter().filter(|trace| trace["kind"] == "asked").filter_map(|trace| trace["text"].as_str().map(str::to_string)).collect();
+        let lines: Vec<String> = crate::agents::agent_traces::list(&state, 10).unwrap().iter().filter(|trace| trace["kind"] == "asked").filter_map(|trace| trace["text"].as_str().map(str::to_string)).collect();
         assert_eq!(lines, [format!("À voir : [Devis \\[v2\\] de \\*Paul\\*](#contenu:{id})")]);
         // La voix lit les mots, jamais l’adresse.
         assert_eq!(crate::voice::reply::speakable("À voir : [Devis de Paul](#contenu:content:abc)"), "À voir : Devis de Paul");
@@ -398,10 +398,10 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_background_agent_reports_through_alfred() {
         let (state, _dir) = test_state();
-        let saved = crate::agent_roster::save_by_user(&state, &json!({ "name": "Courrier", "mission": "Trie les mails." })).unwrap();
+        let saved = crate::agents::agent_roster::save_by_user(&state, &json!({ "name": "Courrier", "mission": "Trie les mails." })).unwrap();
         let id = saved["id"].as_str().unwrap().to_string();
         tell(&state, Told { agent: &id, title: "Paul attend une réponse", body: Some("Le devis du portail."), run: Some("auto-1"), ..Told::default() });
-        let traces = crate::agent_traces::list(&state, 10).unwrap();
+        let traces = crate::agents::agent_traces::list(&state, 10).unwrap();
         assert_eq!((traces[0]["from"].as_str(), traces[0]["to"].as_str(), traces[0]["kind"].as_str()), (Some(id.as_str()), Some("alfred"), Some("information")));
         assert!(take_told("auto-1") && !take_told("auto-1"));
     }
@@ -430,20 +430,20 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_background_draft_is_approved_in_the_pill_and_sent_by_the_thread() {
         let (state, _dir) = test_state();
-        let saved = crate::agent_roster::save_by_user(&state, &json!({ "name": "Brouillons", "mission": "Répond aux mails." })).unwrap();
+        let saved = crate::agents::agent_roster::save_by_user(&state, &json!({ "name": "Brouillons", "mission": "Répond aux mails." })).unwrap();
         let id = saved["id"].as_str().unwrap().to_string();
         {
             let db = state.app_db.lock().unwrap();
-            let passage = crate::app_db::AgentScope { module: "automatisation:relances".into(), ..Default::default() };
-            crate::app_db::set_agent_scope(&db, "auto-9", &passage).unwrap();
+            let passage = crate::kernel::app_db::AgentScope { module: "automatisation:relances".into(), ..Default::default() };
+            crate::kernel::app_db::set_agent_scope(&db, "auto-9", &passage).unwrap();
             db.execute("INSERT INTO agent_bindings (conversation, agent) VALUES ('auto-9', ?1)", [&id]).unwrap();
         }
         let card = json!({ "question": "J’ai préparé une réponse à Paul. Je l’envoie ?", "items": [{ "id": "1", "title": "Réponse à Paul",
             "show": { "label": "Réponse à Paul", "fields": [{ "label": "À", "value": "paul@exemple.fr" }], "body": "Bonjour Paul, voici le devis.", "action": { "label": "Envoyer", "irreversible": true } } }] });
-        crate::agent_tools::run_tool(&state, "auto-9", "ask_user", &card).await.unwrap();
+        crate::entry::agent_tools::run_tool(&state, "auto-9", "ask_user", &card).await.unwrap();
         assert!(take_told("relances"), "l’alerte de fin ne le redit pas");
         // AP-159 : une seule ligne au fil, la question ; aucune « Information » avec elle.
-        let traces = crate::agent_traces::list(&state, 10).unwrap();
+        let traces = crate::agents::agent_traces::list(&state, 10).unwrap();
         assert_eq!((traces.len(), traces[0]["kind"].as_str()), (1, Some("asked")), "{traces:?}");
         assert_eq!(heard("Je l’envoie ?"), Vec::<String>::new(), "une question de fond attend sans voix");
         let mut pill = super::super::pill();

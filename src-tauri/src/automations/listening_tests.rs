@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicUsize;
 use axum::routing::get;
 
 use super::*;
-use crate::scripts::Runtime;
+use crate::functions::scripts::Runtime;
 use crate::space::{FunctionDecl, ModuleManifest};
 
 const fn seconds(count: u64) -> Duration {
@@ -169,7 +169,7 @@ impl Desk {
 
     fn journal(&self) -> Vec<Value> {
         let db = self.state.app_db.lock().unwrap();
-        crate::app_db::read_journal(&db, &self.space.key(), None, 200).unwrap()
+        crate::kernel::app_db::read_journal(&db, &self.space.key(), None, 200).unwrap()
     }
 
     fn of_kind(&self, kind: &str) -> Vec<Value> {
@@ -320,7 +320,7 @@ async fn whatever_ends_a_listening_ends_its_program() {
     desk.listen(script("boite/ecouter")).await;
     until("la dernière", || desk.waits()).await;
     let started = Instant::now();
-    crate::blocking::run(|| super::super::shutdown(&desk.state));
+    crate::kernel::blocking::run(|| super::super::shutdown(&desk.state));
     assert!(started.elapsed() < seconds(10), "{:?}", started.elapsed());
     until("la fermeture", || !desk.waits()).await;
     assert_eq!(desk.service.peak.load(Ordering::SeqCst), 1);
@@ -354,10 +354,10 @@ async fn steps_go_on_only_when_something_came() {
 async fn a_kept_script_hands_over_and_listens_again() {
     let desk = Desk::new(700).await;
     // « Ne jamais demander » : `api.run` lance `curl`, comme dans le terminal de l’agent.
-    crate::app_db::set_setting(&desk.state.app_db.lock().unwrap(), "agents.defaults", &json!({ "autonomy": "auto" })).unwrap();
-    crate::code_mode::testing::host(&desk.state);
-    crate::agent_roster::save_by_user(&desk.state, &json!({ "id": "courrier", "name": "Courrier", "mission": "Répond.", "skills": [], "capabilities": ["automations"] })).unwrap();
-    crate::agent_roster::bind(&desk.state, "fil-courrier", "courrier").unwrap();
+    crate::kernel::app_db::set_setting(&desk.state.app_db.lock().unwrap(), "agents.defaults", &json!({ "autonomy": "auto" })).unwrap();
+    crate::skills::code_mode::testing::host(&desk.state);
+    crate::agents::agent_roster::save_by_user(&desk.state, &json!({ "id": "courrier", "name": "Courrier", "mission": "Répond.", "skills": [], "capabilities": ["automations"] })).unwrap();
+    crate::agents::agent_roster::bind(&desk.state, "fil-courrier", "courrier").unwrap();
     let code = format!(
         "const recu = await api.run(\"curl\", [\"-sf\", \"http://127.0.0.1:{}/attendre/700\"]);\n\
          if (recu.code !== 0) throw new Error(\"Le service est injoignable.\");\n\
@@ -368,7 +368,7 @@ async fn a_kept_script_hands_over_and_listens_again() {
     );
     let tool = |name: &'static str, args: Value| {
         let state = desk.state.clone();
-        async move { crate::agent_tools::run_tool(&state, "fil-courrier", name, &args).await.unwrap_or_else(|error| panic!("{name} : {}", error.message)) }
+        async move { crate::entry::agent_tools::run_tool(&state, "fil-courrier", name, &args).await.unwrap_or_else(|error| panic!("{name} : {}", error.message)) }
     };
     tool("notebook_write", json!({ "path": "scripts/ecoute.ts", "text": code })).await;
     let made = tool("create_automation", json!({ "id": "ecouter", "name": "Écouter", "trigger": { "kind": "continuous" }, "action": script("scripts/ecoute.ts") })).await;
@@ -383,7 +383,7 @@ async fn a_kept_script_hands_over_and_listens_again() {
     for expected in ["skill:curl", "alfred tell_agent", "alfred run", "ecouter"] {
         assert!(subjects.iter().any(|subject| subject == expected), "{expected} : {subjects:?}");
     }
-    let told = crate::agent_roster::deliver_lateral_for_test(&desk.state);
+    let told = crate::agents::agent_roster::deliver_lateral_for_test(&desk.state);
     assert!(told.to_string().contains("salut"), "{told}");
     let polls = desk.service.polls();
     until("l’écoute repart", || desk.service.polls() > polls).await;
@@ -404,14 +404,14 @@ async fn a_typescript_function_follows_its_pass() {
     let request = asked(0).unwrap();
     let passage = request["passage"].as_str().unwrap().to_string();
     let record = json!({ "kind": "function", "subject": "boite/page", "ok": true, "summary": "Appelée", "passage": passage });
-    crate::dispatch::dispatch(desk.state.clone(), "journal.record", record.clone()).await.unwrap();
+    crate::entry::dispatch::dispatch(desk.state.clone(), "journal.record", record.clone()).await.unwrap();
     desk.state.resolve_ui(request["requestId"].as_str().unwrap(), Ok(json!({ "idle": true }))).unwrap();
     until("l’appel suivant", || asked(1).is_some()).await;
     assert_eq!(desk.journal(), Vec::<Value>::new());
 
     let request = asked(1).unwrap();
     assert_eq!(request["passage"], json!(passage), "le même cadre d’un passage à l’autre");
-    crate::dispatch::dispatch(desk.state.clone(), "journal.record", record).await.unwrap();
+    crate::entry::dispatch::dispatch(desk.state.clone(), "journal.record", record).await.unwrap();
     desk.state.resolve_ui(request["requestId"].as_str().unwrap(), Ok(json!({ "recus": 1 }))).unwrap();
     until("l’appel d’après", || asked(2).is_some()).await;
     assert_eq!((desk.of_kind("function").len(), desk.of_kind("automation").len()), (1, 1));
@@ -436,7 +436,7 @@ async fn an_agent_creates_it_freely_and_is_told_what_matters() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_listening_stuck_on_the_pill_is_replaced() {
-    if crate::held::ran_alone("automations::listening::tests::a_listening_stuck_on_the_pill_is_replaced") {
+    if crate::kernel::held::ran_alone("automations::listening::tests::a_listening_stuck_on_the_pill_is_replaced") {
         return;
     }
     let desk = Desk::new(300).await;
@@ -461,7 +461,7 @@ async fn a_listening_stuck_on_the_pill_is_replaced() {
     let first = locked(&desk.state.listening.all()).values().next().unwrap().0.id.clone();
     let polls = desk.service.polls();
 
-    let buried = super::super::net::reap_where(&desk.state, crate::awake::now() + seconds(3_600), |passage| passage.starts_with(&key));
+    let buried = super::super::net::reap_where(&desk.state, crate::kernel::awake::now() + seconds(3_600), |passage| passage.starts_with(&key));
     assert_eq!(buried.len(), 1);
     until("une écoute neuve attend le service", || desk.service.polls() > polls + 1).await;
     let now = locked(&desk.state.listening.all()).values().next().unwrap().0.id.clone();

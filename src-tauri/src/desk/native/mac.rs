@@ -9,7 +9,7 @@ use std::process::Command;
 use serde_json::Value;
 
 use super::super::{App, Battery, Event, Machine, Playback, Sound};
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 
 unsafe extern "C" {
     fn alfred_desk_free(text: *mut c_char);

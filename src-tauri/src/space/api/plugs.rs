@@ -52,7 +52,7 @@ mod for_tests {
     pub(super) fn plug_for_tests() {
         static ONCE: std::sync::Once = std::sync::Once::new();
         ONCE.call_once(|| {
-            let ports = crate::ports::Ports::default();
+            let ports = crate::kernel::ports::Ports::default();
             crate::accounts::provide::register(&ports);
             crate::agents::provide::register(&ports);
             crate::ai::provide::register(&ports);

@@ -5,7 +5,6 @@
 
 
 // La base de l’espace attend ses appelants des autres domaines.
-#![allow(dead_code)]
 
 pub mod coquille;
 mod manifest;
@@ -21,8 +20,8 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::error::AppResult;
-use crate::space::types::{MigrationProblem, Space};
+use crate::kernel::error::AppResult;
+use crate::kernel::space::Space;
 
 /// Une valeur passée à une requête de la base de l’espace.
 #[derive(Debug, Clone, PartialEq)]
@@ -39,8 +38,6 @@ pub trait SpaceDatabase: Send + Sync {
     /// Une requête limitée aux tables du module, écritures signées `actor` : les lignes lues, ou le nombre de lignes
     /// touchées.
     fn run_as(&self, space: &Space, module: &str, actor: &str, sql: &str, parameters: &[SqlParam], write: bool) -> AppResult<Value>;
-    /// Passe les migrations en attente de tous les modules ; rend celles en échec.
-    fn apply_migrations(&self, space: &Space) -> AppResult<Vec<MigrationProblem>>;
     /// Supprime les tables, les index, l’historique et les fichiers d’un module désinstallé.
     fn drop_module(&self, space: &Space, module: &str) -> AppResult<()>;
 }
@@ -81,7 +78,7 @@ pub fn write_json<T: Serialize>(path: &Path, value: &T) -> AppResult<()> {
     text.push('\n');
     // Un lien symbolique reste un lien : c’est le fichier qu’il désigne qui est remplacé.
     let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    crate::atomic::write(&target, text.as_bytes(), false)?;
+    crate::kernel::atomic::write(&target, text.as_bytes(), false)?;
     Ok(())
 }
 

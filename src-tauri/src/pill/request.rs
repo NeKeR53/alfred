@@ -7,7 +7,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// Au-delà, il est passé à autre chose : le contenu s’annonce.
 const STILL_THERE: Duration = Duration::from_secs(2 * 60);
@@ -104,7 +104,7 @@ pub fn take(state: &AppState, conversation: &str, told: bool, now: bool) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::clients::testing::test_state;
+    use crate::accounts::clients::testing::test_state;
 
     #[tokio::test(flavor = "multi_thread")]
     async fn only_the_answer_to_a_request_to_see_is_direct() {

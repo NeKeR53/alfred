@@ -1,6 +1,6 @@
 /**
  * Modèles d’IA d’Alfred, par fonctionnalité : où chacune tourne (cet ordinateur ou une API), le réglage par défaut,
- * les modèles locaux et ce que chaque module utilise. Le cœur : `src-tauri/src/ai_providers.rs` et `ai_local.rs`
+ * les modèles locaux et ce que chaque module utilise. Le cœur : `src-tauri/src/ai/ai_providers.rs` et `ai_local.rs`
  * (voir `docs/capacites-ia.md`). Une clé n’est jamais renvoyée : seulement `hasKey`.
  */
 

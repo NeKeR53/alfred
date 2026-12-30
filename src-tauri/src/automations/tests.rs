@@ -1,7 +1,7 @@
 //! Les essais des automatisations.
 
 use super::*;
-use crate::scripts::Runtime;
+use crate::functions::scripts::Runtime;
 use crate::space::{FunctionDecl, ModuleManifest};
 use chrono::NaiveDate;
 
@@ -98,7 +98,7 @@ fn a_script_without_code_is_kept_and_said() {
     }
 
     // Le carnet : gardé dans les deux cas, dit quand il est vide, même complété par un autre commentaire.
-    let keep = |args: Value| crate::agent_roster::notebook_write(&state, "fil-vide", &args).unwrap();
+    let keep = |args: Value| crate::agents::agent_roster::notebook_write(&state, "fil-vide", &args).unwrap();
     for append in [false, true] {
         let kept = keep(json!({ "path": "scripts/mails.ts", "text": "// Relève les mails de Paul.", "append": append }));
         assert!(kept["saved"] == true && kept["hint"].as_str().unwrap().contains("--path scripts/mails.ts --text -"), "{kept}");
@@ -116,8 +116,8 @@ fn a_script_without_code_is_kept_and_said() {
 pub(super) async fn serve(state: &Arc<AppState>) -> u16 {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let _ = state.server.set(crate::state::ServerInfo { port });
-    let router = routes().merge(crate::script_sdk::routes()).with_state(state.clone());
+    let _ = state.server.set(crate::kernel::state::ServerInfo { port });
+    let router = routes().merge(crate::functions::script_sdk::routes()).with_state(state.clone());
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     port
 }
@@ -128,7 +128,7 @@ pub(super) async fn call(state: &Arc<AppState>, command: &str, args: Value) -> A
 
 pub(super) fn journal(state: &AppState, space: &Space) -> Vec<Value> {
     let db = state.app_db.lock().unwrap();
-    crate::app_db::read_journal(&db, &space.key(), Some("automation"), 100).unwrap()
+    crate::kernel::app_db::read_journal(&db, &space.key(), Some("automation"), 100).unwrap()
 }
 
 #[cfg(unix)]
@@ -211,7 +211,7 @@ async fn a_webhook_runs_once_created_active_and_proven() {
 
     // Supprimée : 404. L’agent supprime aussi celle de l’utilisateur (AP-101) ; le Journal garde ce qu’elle faisait.
     agent_remove(&state, &json!({ "id": "rapport" })).unwrap();
-    let entries = crate::app_db::read_journal(&state.app_db.lock().unwrap(), &space.key(), None, 100).unwrap();
+    let entries = crate::kernel::app_db::read_journal(&state.app_db.lock().unwrap(), &space.key(), None, 100).unwrap();
     let removed = entries.into_iter().find(|entry| entry["subject"] == "automation:rapport").unwrap();
     assert_eq!(removed["detail"]["before"]["trigger"]["kind"], "script", "{removed}");
     agent_remove(&state, &json!({ "id": id })).unwrap();
@@ -580,7 +580,7 @@ async fn an_agent_action_opens_a_new_scoped_conversation_and_reports_it() {
     assert!(cwd.ends_with(".alfred/automations/relances") && cwd.is_dir(), "{cwd:?}");
 
     // Périmètre : toutes les fonctions de l’espace, aucun module à modifier.
-    let scope = crate::app_db::agent_scope(&state.app_db.lock().unwrap(), &conversation).unwrap().unwrap();
+    let scope = crate::kernel::app_db::agent_scope(&state.app_db.lock().unwrap(), &conversation).unwrap().unwrap();
     assert_eq!(scope.module, "automatisation:relances");
     assert_eq!(scope.functions, vec!["outils/echo", "outils/lent", "outils/boum", "outils/cas"]);
 
@@ -604,7 +604,7 @@ async fn an_agent_action_opens_a_new_scoped_conversation_and_reports_it() {
 /// de cette page, et garde son périmètre.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_action_can_use_the_agent_of_a_page() {
-    use crate::agent_pages::AgentPageDecl;
+    use crate::agents::agent_pages::AgentPageDecl;
     use crate::space::{PageDecl, Placement};
     let dir = tempfile::tempdir().unwrap();
     let (state, space) = setup(dir.path());
@@ -694,7 +694,7 @@ async fn an_agent_action_can_use_the_agent_of_a_page() {
     // Ni périmètre de l’automatisation, ni agent figé : la déclaration est relue à chaque session.
     {
         let db = state.app_db.lock().unwrap();
-        assert!(crate::app_db::agent_scope(&db, &conversation).unwrap().is_none());
+        assert!(crate::kernel::app_db::agent_scope(&db, &conversation).unwrap().is_none());
         let frozen: Option<String> = db.query_row("SELECT spec FROM agent_page_specs WHERE conversation = ?1", [&conversation], |row| row.get(0)).optional().unwrap();
         assert!(frozen.is_none());
     }
@@ -722,7 +722,7 @@ async fn an_agent_action_can_use_the_agent_of_a_page() {
         state.app_db.lock().unwrap().execute(
             "INSERT INTO conversations (id, space, updated_at, data) VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT (id) DO UPDATE SET data = excluded.data",
-            params![id, space.key(), crate::app_db::now(), data.to_string()],
+            params![id, space.key(), crate::kernel::app_db::now(), data.to_string()],
         ).unwrap();
     };
     keep("conv-p", "meteo/carte");
@@ -768,7 +768,7 @@ async fn an_agent_action_can_post_to_an_existing_conversation() {
         state.app_db.lock().unwrap().execute(
             "INSERT INTO conversations (id, space, updated_at, data) VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT (id) DO UPDATE SET data = excluded.data",
-            params![id, space.key(), crate::app_db::now(), data.to_string()],
+            params![id, space.key(), crate::kernel::app_db::now(), data.to_string()],
         ).unwrap();
     };
     gives(&space, "cas", &launching(json!({ "instruction": "Note la vente.", "conversation": "conv-1" })));
@@ -809,17 +809,17 @@ async fn an_agent_action_can_post_to_an_existing_conversation() {
     assert!(request["text"].as_str().unwrap().contains("vient de l’automatisation « Suivi »"));
 
     // Le périmètre A-15 ne vaut que pendant le tour du passage, puis celui d’avant revient.
-    let scope_of = || crate::app_db::agent_scope(&state.app_db.lock().unwrap(), "conv-1").unwrap();
+    let scope_of = || crate::kernel::app_db::agent_scope(&state.app_db.lock().unwrap(), "conv-1").unwrap();
     let borrow = |conversation: &str, on: bool| {
         let args = json!({ "conversation": conversation, "automation": id, "on": on });
         let state = state.clone();
         async move { call(&state, "automations.agentScope", args).await }
     };
     assert!(borrow("conv-1", true).await.is_err(), "aucun passage en cours");
-    let page = crate::app_db::AgentScope { module: "ventes".into(), functions: vec!["outils/echo".into()], ..Default::default() };
+    let page = crate::kernel::app_db::AgentScope { module: "ventes".into(), functions: vec!["outils/echo".into()], ..Default::default() };
     for before in [Some(page), None] {
         match &before {
-            Some(scope) => crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "conv-1", scope).unwrap(),
+            Some(scope) => crate::kernel::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "conv-1", scope).unwrap(),
             None => {
                 state.app_db.lock().unwrap().execute("DELETE FROM agent_scopes WHERE conversation = 'conv-1'", []).unwrap();
             }
@@ -865,7 +865,7 @@ async fn an_agent_that_cannot_work_fails_its_run_and_is_shown_once() {
                 }
                 if broken.load(std::sync::atomic::Ordering::SeqCst) {
                     let conversation = event.payload["conversation"].as_str().unwrap();
-                    let answer = crate::agent_tools::run_tool(&state, conversation, "notify", &json!({ "title": "Connexion à la messagerie refusée.", "failed": true })).await.unwrap();
+                    let answer = crate::entry::agent_tools::run_tool(&state, conversation, "notify", &json!({ "title": "Connexion à la messagerie refusée.", "failed": true })).await.unwrap();
                     assert_eq!(answer["failed"], true, "{answer}");
                 }
                 let id = event.payload["requestId"].as_str().unwrap().to_string();
@@ -1081,7 +1081,7 @@ pub(super) async fn wait_until(mut done: impl FnMut() -> bool) {
 async fn the_owner_is_alfred_unless_another_agent_is_chosen() {
     let dir = tempfile::tempdir().unwrap();
     let (state, _space) = setup(dir.path());
-    crate::agent_roster::save_by_user(&state, &json!({ "id": "jira", "name": "Jira", "mission": "Ouvre les tickets." })).unwrap();
+    crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "jira", "name": "Jira", "mission": "Ouvre les tickets." })).unwrap();
     let echo = json!({ "kind": "steps", "steps": [{ "function": "outils/echo" }] });
     let save = |args: Value| {
         let state = state.clone();
@@ -1148,8 +1148,8 @@ async fn each_run_leaves_a_report_without_a_turn() {
     // L’agent le lit ; un agent à fiche ne voit que les automatisations dont il est responsable.
     let read = reports_for_agent(&state, "conv-alfred", &json!({ "automation": id })).unwrap();
     assert_eq!(read["reports"].as_array().unwrap().len(), 1, "{read}");
-    crate::agent_roster::save_by_user(&state, &json!({ "id": "jira", "name": "Jira", "mission": "Ouvre les tickets." })).unwrap();
-    crate::agent_roster::bind(&state, "conv-jira", "jira").unwrap();
+    crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "jira", "name": "Jira", "mission": "Ouvre les tickets." })).unwrap();
+    crate::agents::agent_roster::bind(&state, "conv-jira", "jira").unwrap();
     let read = reports_for_agent(&state, "conv-jira", &json!({})).unwrap();
     assert!(read["reports"].as_array().unwrap().is_empty(), "{read}");
 
@@ -1184,7 +1184,7 @@ async fn an_exception_wakes_the_owner_and_a_normal_run_does_not() {
     let dir = tempfile::tempdir().unwrap();
     let (state, space) = setup(dir.path());
     let _port = serve(&state).await;
-    crate::agent_roster::save_by_user(&state, &json!({ "id": "jira", "name": "Jira", "mission": "Ouvre les tickets." })).unwrap();
+    crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "jira", "name": "Jira", "mission": "Ouvre les tickets." })).unwrap();
     let asked = simulated_ui(&state);
     let action = |function: &str, confidence: f64| json!({ "kind": "steps", "steps": [{ "function": function, "input": { "confidence": confidence } }] });
     let supervision = json!({ "exceptions": true, "exceptionIf": "$prev.recu.confidence < 0.7" });
@@ -1215,7 +1215,7 @@ async fn an_exception_wakes_the_owner_and_a_normal_run_does_not() {
     assert_eq!(request["context"]["automation"], json!(id));
     assert!(request["text"].as_str().unwrap().contains("condition d’exception"), "{request}");
     let conversation = request["conversation"].as_str().unwrap();
-    let scope = crate::app_db::agent_scope(&state.app_db.lock().unwrap(), conversation).unwrap().unwrap();
+    let scope = crate::kernel::app_db::agent_scope(&state.app_db.lock().unwrap(), conversation).unwrap().unwrap();
     assert_eq!(scope.module, format!("automatisation:{id}"), "mêmes limites que l’étape agent");
     // La conversation du dernier passage reste celle du passage, pas celle de l’exception.
     let listed = call(&state, "automations.list", Value::Null).await.unwrap();
@@ -1264,26 +1264,26 @@ async fn a_review_applies_its_correction() {
     assert_eq!(request["context"]["reports"].as_array().unwrap().len(), 1, "{request}");
     assert!(request["text"].as_str().unwrap().starts_with("Revue quotidienne de l’automatisation « Écho »"));
     let conversation = request["conversation"].as_str().unwrap().to_string();
-    let scope = crate::app_db::agent_scope(&state.app_db.lock().unwrap(), &conversation).unwrap().unwrap();
+    let scope = crate::kernel::app_db::agent_scope(&state.app_db.lock().unwrap(), &conversation).unwrap().unwrap();
     assert_eq!(scope.module, format!("automatisation:{id}:revue"));
 
     // La revue corrige : la correction s’applique tout de suite (garde-fou retiré le 2026-12-22), et la version
     // d’avant reste au Journal.
     let correction = json!({ "id": id, "action": action(2), "reason": "Le n de l’écho est toujours corrigé à la main." });
-    let applied = crate::agent_tools::run_tool(&state, &conversation, "create_automation", &correction).await.unwrap();
+    let applied = crate::entry::agent_tools::run_tool(&state, &conversation, "create_automation", &correction).await.unwrap();
     assert_eq!(applied["status"], "applied", "{applied}");
     // Elle ne corrige que l’automatisation revue.
     let other = json!({ "id": "autre", "action": action(3), "reason": "x" });
-    assert!(crate::agent_tools::run_tool(&state, &conversation, "create_automation", &other).await.is_err());
+    assert!(crate::entry::agent_tools::run_tool(&state, &conversation, "create_automation", &other).await.is_err());
     let journal = crate::functions::handle(&state, "journal.list", &json!({ "limit": 50 })).await;
     assert!(format!("{journal:?}").contains("Correction appliquée"), "{journal:?}");
 
     // En « Accord à chaque action » aussi : aucune validation (2026-12-22).
-    crate::consents::TEST_AUTONOMY.lock().unwrap().push(("revue-stricte", crate::agents::session::Autonomy::Strict));
-    crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "revue-stricte", &scope).unwrap();
+    crate::agents::consents::TEST_AUTONOMY.lock().unwrap().push(("revue-stricte", crate::agents::session::Autonomy::Strict));
+    crate::kernel::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "revue-stricte", &scope).unwrap();
     let correction = json!({ "id": id, "action": action(3), "reason": "Encore une correction." });
-    let strict = crate::agent_tools::run_tool(&state, "revue-stricte", "create_automation", &correction).await.unwrap();
-    crate::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| *conversation != "revue-stricte");
+    let strict = crate::entry::agent_tools::run_tool(&state, "revue-stricte", "create_automation", &correction).await.unwrap();
+    crate::agents::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| *conversation != "revue-stricte");
     assert_eq!(strict["status"], "applied", "{strict}");
     let listed = call(&state, "automations.list", Value::Null).await.unwrap();
     let row = listed_one(&listed, &id);
@@ -1372,7 +1372,7 @@ async fn a_failure_always_warns_until_seen() {
         }
     });
     let roster_alerts = |state: Arc<AppState>| async move {
-        let listed = crate::agent_roster::handle(&state, "roster.list", &Value::Null).await.unwrap().unwrap();
+        let listed = crate::agents::agent_roster::handle(&state, "roster.list", &Value::Null).await.unwrap().unwrap();
         listed["agents"].as_array().unwrap().iter().find(|agent| agent["id"] == "alfred").unwrap()["alerts"].clone()
     };
     call(&state, "automations.save", json!({ "name": "Panne", "trigger": { "kind": "script" }, "action": { "kind": "steps", "steps": [{ "function": "outils/boum" }] } })).await.unwrap();

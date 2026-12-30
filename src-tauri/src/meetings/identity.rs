@@ -22,7 +22,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use super::providers::{Diarization, Turn};
 use super::scrub;
 use super::store::{self, Span};
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 pub use super::api::Moment;
 
 /// Les locuteurs créés pour un passage corrigé, quand la personne n’a pas d’autre voix dans la réunion. Loin des numéros
@@ -588,7 +588,7 @@ pub fn drop_prints(db: &Connection, meeting: &str) -> AppResult<()> {
 /// l’effacement repart alors avec elle. Rend le nombre d’empreintes effacées ; `None` : déjà fait, fichier compris. C’est
 /// le nettoyage du fichier qui le dit fait ([`scrub::OLD_DONE`]).
 pub fn erase_old_prints(db: &Connection) -> AppResult<Option<usize>> {
-    if crate::app_db::get_setting(db, scrub::OLD_DONE)?.is_some() {
+    if crate::kernel::app_db::get_setting(db, scrub::OLD_DONE)?.is_some() {
         return Ok(None);
     }
     let erased = erase(db, |tx| {

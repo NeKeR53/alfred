@@ -1,24 +1,5 @@
 {
   "name": "accounts",
   "layer": "domain",
-  "role": "Joindre un service : clients, connexions, coffre, accords, dossiers du poste.",
-  "modules": [
-    "accounts",
-    "accounts::api",
-    "cli_account",
-    "client_cache",
-    "client_reads",
-    "clients",
-    "folder_git",
-    "folders",
-    "oauth",
-    "permissions",
-    "secret_refs",
-    "sessions",
-    "setup",
-    "tool_accounts",
-    "transport",
-    "vault"
-  ],
-  "remaining": []
+  "role": "Joindre un service : clients, connexions, coffre, accords, dossiers du poste."
 }

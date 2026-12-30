@@ -6,8 +6,8 @@
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
-use crate::error::AppResult;
-use crate::state::AppState;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
 
 /// Phrases gardées au plus : les plus anciennes partent.
 const KEPT: i64 = 500;
@@ -57,7 +57,7 @@ mod tests {
 
     #[test]
     fn the_journal_keeps_the_last_phrases_of_each_conversation() {
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         for n in 0..KEPT + 20 {
             record(&state, if n % 2 == 0 { "pair" } else { "" }, "alfred", &format!("Phrase {n}.")).unwrap();
         }

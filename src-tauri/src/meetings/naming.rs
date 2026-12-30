@@ -10,8 +10,8 @@ use serde_json::{json, Value};
 
 use super::identity::{self, Before, Moment};
 use super::{activity, alfred, blocking, changed, db, diarize, remember_voice, replay, store, valid_id, SAMPLE_RATE};
-use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::state::AppState;
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::state::AppState;
 
 /// Parole prise pour l’empreinte d’une voix gardée après la réunion, en ms.
 const PRINT_MS: u64 = 30_000;
@@ -286,7 +286,7 @@ pub async fn name_said(state: &Arc<AppState>, id: &str, who: &str, called: &str,
     let (key, wanted) = (id.to_string(), called.to_string());
     let named = blocking(state, move |state| name(state, &key, &who, &wanted, remember)).await?;
     if asks {
-        crate::blocking::run(|| state.port::<dyn crate::pill::api::Showing>().offer_voice(state, id, called.trim()));
+        crate::kernel::blocking::run(|| state.port::<dyn crate::pill::api::Showing>().offer_voice(state, id, called.trim()));
     }
     match named["speaker"].as_i64().filter(|_| remember) {
         Some(speaker) => {

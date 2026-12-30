@@ -183,7 +183,7 @@ export function cancelPassage(payload: unknown) {
 
 /**
  * États partagés : la page s’abonne (`useAlfredState`) au cœur, qui tient la valeur et dont le fournisseur rafraîchit
- * l’état ; voir `sharedStates.ts`, `src-tauri/src/states.rs` et `state_refresh.rs`.
+ * l’état ; voir `sharedStates.ts`, `src-tauri/src/functions/states.rs` et `state_refresh.rs`.
  */
 export const stateHub = createStateHub<FrameIdentity>({
   get: (identity, request) => handleFrameRequest(identity, "states.get", { ...request }) as Promise<StateRead>,

@@ -8,11 +8,11 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio::sync::oneshot;
 
-use super::api::{AlfredInMeeting, Cutter, Followups, KeptVoice, Match, Models, Moment, Proposal, Recent, Recording, Unknown, View, Voices};
+use super::api::{AlfredInMeeting, Cutter, Followups, Match, Models, Moment, Proposal, Recent, Recording, Unknown, View, Voices};
 use super::{alfred, asking, audio_file, chunker, capture, db, diarize, followup, naming, recognize, replay, store, suite};
-use crate::error::AppResult;
-use crate::ports::Ports;
-use crate::state::AppState;
+use crate::kernel::error::AppResult;
+use crate::kernel::ports::Ports;
+use crate::kernel::state::AppState;
 
 struct Listening;
 
@@ -89,10 +89,6 @@ impl Voices for Speakers {
         super::voice_names(state)
     }
 
-    fn kept(&self, state: &AppState) -> AppResult<Vec<KeptVoice>> {
-        store::voices(&*db(state)?)
-    }
-
     fn print(&self, state: &AppState, meeting: &str, track: usize, start_ms: u64, end_ms: u64) -> AppResult<Vec<f32>> {
         recognize::print(state, meeting, track, start_ms, end_ms)
     }
@@ -135,10 +131,6 @@ impl Voices for Speakers {
 
     fn play(&self, state: &Arc<AppState>, meeting: &str, at: Moment) -> AppResult<()> {
         asking::play(state, meeting, at)
-    }
-
-    fn stop_playing(&self) -> bool {
-        replay::stop()
     }
 
     fn give_instead(&self, state: &AppState, meeting: &str, at: Moment, name: &str) -> AppResult<()> {

@@ -15,9 +15,9 @@ use serde_json::{json, Value};
 
 use super::{alfred, changed, clock, db, providers::MODULE, store, valid_id};
 use crate::pill::api::{Presence, Showing};
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 use crate::memory::api::{Entry, Keeping};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 pub(crate) use super::api::{Proposal, Ready, Row, Said, Step, Task, View};
 
 /// Événement : la coquille fait l’appel unique (`agentRuns.ts`), le même que pour une étape `ai.oneShot`.
@@ -165,7 +165,7 @@ fn voices(state: &AppState, meeting: &Value) -> std::collections::HashMap<i64, (
         .filter_map(|speaker| {
             let name = speaker["name"].as_str()?;
             let other = speaker["named"] == true && speaker["speaker"].as_i64() != Some(alfred::ALFRED_SPEAKER) && !presence.is_user(name, &user);
-            let name = if presence.is_user(name, &user) { crate::i18n::tr("Vous") } else { name.to_string() };
+            let name = if presence.is_user(name, &user) { crate::kernel::i18n::tr("Vous") } else { name.to_string() };
             Some((speaker["speaker"].as_i64()?, (name, other)))
         })
         .collect()
@@ -265,7 +265,7 @@ pub(super) fn mark_pending(state: &AppState, id: &str) {
 
 pub(super) fn start(state: &Arc<AppState>, id: &str) {
     let (state, id) = (state.clone(), id.to_string());
-    crate::blocking::spawn(async move { run(state, id).await });
+    crate::kernel::blocking::spawn(async move { run(state, id).await });
 }
 
 /// Au lancement : les cartes restées sans réponse reviennent, et les analyses qu’une fermeture a coupées reprennent.
@@ -522,7 +522,7 @@ fn parts(lines: &[(i64, String)], limit: usize) -> Vec<String> {
 }
 
 fn language() -> &'static str {
-    match crate::i18n::locale() {
+    match crate::kernel::i18n::locale() {
         "en" => "anglais",
         "es" => "espagnol",
         "it" => "italien",

@@ -18,9 +18,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{existing, load_all, lock_db, log_line, Automation, Origin, Slot, Trigger};
-use crate::error::{AppError, AppResult};
-use crate::space::types::Space;
-use crate::state::AppState;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::space::Space;
+use crate::kernel::state::AppState;
 
 /// Une source est relue à cet intervalle.
 const READ_EVERY: i64 = 5;
@@ -396,13 +396,13 @@ fn once(state: &Arc<AppState>, key: &str, all: &[Automation], now: DateTime<Utc>
         }
         let Some(slot) = slot else {
             let minutes = late_minutes.unwrap_or_default();
-            journal(state, &automation.id, &crate::i18n::fr(format!("Abandonnée : prévue le {}, plus de {minutes} min de retard.", shown(at))));
+            journal(state, &automation.id, &crate::kernel::i18n::fr(format!("Abandonnée : prévue le {}, plus de {minutes} min de retard.", shown(at))));
             state.emit("automations:changed", Value::Null);
             continue;
         };
         launched.push(automation.id.clone());
         let (state, key, automation) = (state.clone(), key.to_string(), automation.clone());
-        crate::blocking::spawn(async move {
+        crate::kernel::blocking::spawn(async move {
             let result = super::run_held(&state, &key, &automation, Origin::Once, None, slot, None).await;
             finish_once(&state, &key, &automation.id, result.is_ok());
         });
@@ -509,18 +509,18 @@ fn read(state: &Arc<AppState>, space: &Space, source: &str, window: (DateTime<Ut
         return;
     }
     let (state, space, source) = (state.clone(), space.clone(), source.to_string());
-    crate::blocking::spawn(async move {
+    crate::kernel::blocking::spawn(async move {
         let _claim = Claim(claim);
         let (from, mut to) = window;
         // Ses lignes de Journal sont retenues, et écrites seulement si la lecture échoue : elle part 288 fois par jour.
-        let pass = crate::listening_pass::ListeningPass::open(&format!("agenda-{key}-{source}"));
+        let pass = crate::kernel::listening_pass::ListeningPass::open(&format!("agenda-{key}-{source}"));
         let scope = super::space_scope(&space, &format!("agenda-{}", super::slug(&source)));
-        let before = crate::blocking::run(|| lock_db(&state).and_then(|db| source_row(&db, &key, &source))).ok().and_then(|row| row.seen);
+        let before = crate::kernel::blocking::run(|| lock_db(&state).and_then(|db| source_row(&db, &key, &source))).ok().and_then(|row| row.seen);
         let wide = now + Duration::days(WIDE_DAYS);
         let runs = state.port::<dyn crate::agents::api::Runs>();
         let (events, modules) = loop {
             let input = json!({ "from": iso(from), "to": iso(to) });
-            let run = crate::listening_pass::within(Some(pass.clone()), runs.run_script(&state, &space, &source, scope.clone(), input));
+            let run = crate::kernel::listening_pass::within(Some(pass.clone()), runs.run_script(&state, &space, &source, scope.clone(), input));
             let (outcome, modules) = Box::pin(run).await;
             let events = outcome.map_err(|error| error.message).and_then(|output| read_events(&output));
             // Disparu : une seconde lecture, large, dit s’il est annulé ou déplacé loin. En échec, elle ne dit rien.
@@ -531,9 +531,9 @@ fn read(state: &Arc<AppState>, space: &Space, source: &str, window: (DateTime<Ut
             break (events, modules);
         };
         let secrecy = state.port::<dyn crate::ai::api::Secrecy>();
-        let secret = crate::blocking::run(|| modules.into_iter().find(|module| secrecy.module_secret(&state, module)));
+        let secret = crate::kernel::blocking::run(|| modules.into_iter().find(|module| secrecy.module_secret(&state, module)));
         let failed = events.is_err();
-        let changed = crate::blocking::run(|| {
+        let changed = crate::kernel::blocking::run(|| {
             let db = lock_db(&state)?;
             if failed {
                 pass.write(&db);
@@ -609,7 +609,7 @@ fn tell_failure(state: &AppState, key: &str, source: &str, users: &[Automation],
     drop(db);
     let error = row.error.clone().unwrap_or_default();
     for automation in users {
-        let summary = crate::i18n::fr(format!("Agenda illisible depuis {} : {error}", shown(since)));
+        let summary = crate::kernel::i18n::fr(format!("Agenda illisible depuis {} : {error}", shown(since)));
         log_line(state, "automation", &automation.id, false, None, &summary, None);
     }
     state.emit("automations:changed", Value::Null);
@@ -669,7 +669,7 @@ fn due_times(state: &AppState, key: &str, automation: &Automation, calendar: &Ca
         }
     }
     for (title, planned) in dropped {
-        journal(state, &automation.id, &crate::i18n::fr(format!("Abandonnée pour « {title} » : prévue le {}, trop tard pour partir.", shown(planned))));
+        journal(state, &automation.id, &crate::kernel::i18n::fr(format!("Abandonnée pour « {title} » : prévue le {}, trop tard pour partir.", shown(planned))));
     }
     Ok(())
 }
@@ -790,7 +790,7 @@ fn drain(state: &Arc<AppState>, key: &str, id: &str) {
         }
         let payload = payload.and_then(|text| serde_json::from_str::<Value>(&text).ok());
         let (state, key) = (state.clone(), key.to_string());
-        crate::blocking::spawn(async move {
+        crate::kernel::blocking::spawn(async move {
             let _ = super::run_held(&state, &key, &automation, Origin::Calendar, payload, slot, secret).await;
             drain(&state, &key, &automation.id);
         });
@@ -840,9 +840,9 @@ fn settle(state: &Arc<AppState>, key: &str, automation: &Automation, calendar: &
         if cancelled {
             let known = found.is_some() || automation.target.is_some();
             let summary = if known {
-                crate::i18n::fr("Rendez-vous annulé : rien ne partira.")
+                crate::kernel::i18n::fr("Rendez-vous annulé : rien ne partira.")
             } else {
-                crate::i18n::fr("Rendez-vous introuvable dans l’année à venir : rien ne partira.")
+                crate::kernel::i18n::fr("Rendez-vous introuvable dans l’année à venir : rien ne partira.")
             };
             journal(state, &automation.id, summary);
         }

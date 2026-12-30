@@ -3,7 +3,6 @@
 //! Le contrat du domaine : ce que les autres peuvent lui demander, et les données échangées. Il ne cite que le noyau et
 //! d’autres contrats. Un appelant passe par `state.port::<dyn meetings::api::…>()` (`docs/domaines.md`).
 
-#![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
 
-use crate::error::AppResult;
-use crate::state::AppState;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
 
 /// Voir [`Recording::cutter`].
 pub type Cutter = Box<dyn FnMut(Option<&[f32]>) -> Vec<(u64, u64)> + Send>;
@@ -56,7 +55,6 @@ pub trait AlfredInMeeting: Send + Sync {
 /// Les voix : celles qui sont gardées, et le nom à donner à celles d’une réunion.
 pub trait Voices: Send + Sync {
     fn names(&self, state: &AppState) -> AppResult<Vec<String>>;
-    fn kept(&self, state: &AppState) -> AppResult<Vec<KeptVoice>>;
     /// L’empreinte de la voix entendue sur cette piste entre ces instants. Calcul bloquant.
     fn print(&self, state: &AppState, meeting: &str, track: usize, start_ms: u64, end_ms: u64) -> AppResult<Vec<f32>>;
     /// La voix sans nom à demander, hors de celles déjà demandées.
@@ -72,8 +70,6 @@ pub trait Voices: Send + Sync {
     fn undo_naming(&self, state: &AppState, meeting: &str) -> AppResult<()>;
     /// Fait réentendre la voix de ce moment.
     fn play(&self, state: &Arc<AppState>, meeting: &str, at: Moment) -> AppResult<()>;
-    /// Coupe l’extrait en cours ; `false` : il n’y en avait pas.
-    fn stop_playing(&self) -> bool;
     /// Remplace le dernier nom donné : il s’annule, puis `name` se donne.
     fn give_instead(&self, state: &AppState, meeting: &str, at: Moment, name: &str) -> AppResult<()>;
     /// La voix gardée de l’utilisateur, et celles des autres avec leur nom.

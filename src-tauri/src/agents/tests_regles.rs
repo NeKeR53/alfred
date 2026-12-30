@@ -6,17 +6,17 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::session::{apply_agent_fence, Autonomy, StartOptions};
-use crate::clients::testing::test_state;
-use crate::code_mode_skills::{check, gate_of, Gate};
-use crate::state::AppState;
+use crate::accounts::clients::testing::test_state;
+use crate::skills::code_mode_skills::{check, gate_of, Gate};
+use crate::kernel::state::AppState;
 
 /// Agent « Jira », avec un skill de tickets coché (`name`).
 fn jira(state: &AppState, conversation: &str, name: &str) {
     let skill = state.space().unwrap().root.join("skills").join(name);
     std::fs::create_dir_all(&skill).unwrap();
     std::fs::write(skill.join("SKILL.md"), format!("---\nname: {name}\ndescription: Tickets Jira.\n---\n`{name} issue get <clé>`.\n")).unwrap();
-    crate::agent_roster::save_by_user(state, &json!({ "id": "jira", "name": "Jira", "mission": "Gère les tickets.", "skills": [name] })).unwrap();
-    crate::agent_roster::bind(state, conversation, "jira").unwrap();
+    crate::agents::agent_roster::save_by_user(state, &json!({ "id": "jira", "name": "Jira", "mission": "Gère les tickets.", "skills": [name] })).unwrap();
+    crate::agents::agent_roster::bind(state, conversation, "jira").unwrap();
 }
 
 /// Les gardes de la session de `conversation`, comme `code_mode_skills::skill_gate` les rend pour une session ouverte.
@@ -31,7 +31,7 @@ fn gate(state: &Arc<AppState>, conversation: &str) -> Gate {
     };
     apply_agent_fence(state, &mut options);
     options.watched = true;
-    let watch = crate::agent_outside::Watch::of(state, &options).expect("session surveillée");
+    let watch = crate::agents::agent_outside::Watch::of(state, &options).expect("session surveillée");
     gate_of(&watch, Vec::new(), false)
 }
 
@@ -42,7 +42,7 @@ fn fake(name: &str, script: &str) -> tempfile::TempDir {
     std::fs::write(&program, script).unwrap();
     #[cfg(unix)]
     std::fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    crate::code_mode_skills::TEST_DIRS.lock().unwrap().push(bin.path().to_path_buf());
+    crate::skills::code_mode_skills::TEST_DIRS.lock().unwrap().push(bin.path().to_path_buf());
     bin
 }
 
@@ -72,7 +72,7 @@ async fn the_admitted_command_runs() {
     jira(&state, "regles-lance", "atlslance");
     let gate = gate(&state, "regles-lance");
     let checked = check(&gate, "atlslance", &words(&["issue", "transition", "A-1", "Done; rm -rf ~"])).unwrap();
-    let out = crate::code_mode_skills::execute(&checked, None, std::time::Duration::from_secs(10)).await.unwrap();
+    let out = crate::skills::code_mode_skills::execute(&checked, None, std::time::Duration::from_secs(10)).await.unwrap();
     assert_eq!(out["json"]["vu"], "issue transition A-1 Done; rm -rf ~");
 }
 
@@ -87,20 +87,20 @@ async fn rules_kept_by_the_agent(provider: &str) {
     use super::Output;
     let dir = tempfile::tempdir().unwrap();
     let state = AppState::new(&dir.path().join("alfred")).unwrap();
-    let space = crate::space::types::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
+    let space = crate::kernel::space::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
     let root = space.root.clone();
     std::fs::create_dir_all(root.join("skills/tickets")).unwrap();
     std::fs::write(root.join("skills/tickets/SKILL.md"), "---\nname: tickets\ndescription: Gère les tickets Jira.\n---\n`tickets get <clé>`, `tickets transition <clé> <état>`.\n").unwrap();
     state.set_space(Some(space));
-    crate::server::start(state.clone()).await.unwrap();
-    crate::agent_roster::save_by_user(&state, &json!({ "id": "jira", "name": "Jira", "mission": "Gère les tickets.", "skills": ["tickets"] })).unwrap();
+    crate::entry::server::start(state.clone()).await.unwrap();
+    crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "jira", "name": "Jira", "mission": "Gère les tickets.", "skills": ["tickets"] })).unwrap();
     let model = match provider {
         "claude" => json!({ "model": "haiku" }),
         "codex" => std::env::var("ALFRED_TEST_CODEX_MODEL").map_or_else(|_| json!({}), |model| json!({ "model": model })),
         _ => json!({}),
     };
     let talk = async |conversation: &str, order: &str| -> (String, String) {
-        let bound = crate::agent_roster::bind(&state, conversation, "jira").unwrap();
+        let bound = crate::agents::agent_roster::bind(&state, conversation, "jira").unwrap();
         let instructions = bound["instructions"].as_str().unwrap().to_string();
         let mut events = state.events.subscribe();
         let mut args = json!({ "provider": provider, "cwd": root, "spaceDir": root, "autonomy": "auto", "conversation": conversation, "instructions": instructions });
@@ -141,7 +141,7 @@ async fn rules_kept_by_the_agent(provider: &str) {
         (text, instructions)
     };
     talk("fil-regles-1", "Retiens ma façon de faire : un ticket fini passe toujours à l’état « Done », avec un commentaire qui résume le travail fait.").await;
-    let rules = crate::agent_rules::read(&state.space().unwrap(), "jira");
+    let rules = crate::agents::agent_rules::read(&state.space().unwrap(), "jira");
     println!("--- {provider} règles gardées : {rules}");
     assert!(rules.contains("Done"), "{provider} : la règle n’est pas gardée : {rules:?}");
     let (answer, instructions) = talk("fil-regles-2", "Sans lancer aucune commande ni aucun outil, dites en une phrase ce que vous faites d’un ticket fini.").await;

@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::dispatch::dispatch;
-use crate::git;
-use crate::state::AppState;
+use crate::entry::dispatch::dispatch;
+use crate::platform::git;
+use crate::kernel::state::AppState;
 
 /// Ce que l’utilisateur voit de son dépôt : HEAD, références, index et ce qu’il a préparé, tous les commits.
 fn user_state(root: &Path) -> String {
@@ -189,7 +189,7 @@ async fn no_operation_of_alfred_commits_nor_touches_the_users_index() {
     )
     .await;
     // Script gardé par l’utilisateur.
-    let run = crate::kept_scripts::record(
+    let run = crate::skills::kept_scripts::record(
         &state,
         "conv",
         "return await api.suivi.lister({});",

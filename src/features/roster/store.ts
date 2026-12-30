@@ -1,7 +1,7 @@
 /**
  * Agents d’Alfred (AP-6 à AP-9, docs/agents-et-pastille.md) : Alfred et Builder fournis d’office, puis les fiches de
  * l’espace (`agents/<id>/agent.json`). Le cœur les lit et dit lesquels peuvent travailler (`roster.list`,
- * `src-tauri/src/agent_roster.rs`) ; seul ce store appelle cette lecture et écoute `roster:changed`.
+ * `src-tauri/src/agents/agent_roster.rs`) ; seul ce store appelle cette lecture et écoute `roster:changed`.
  *
  * Chemin de chargement : Alfred et Builder sont connus d’avance, la liste s’affiche avant la réponse du cœur (UI
  * d’abord) ; la réponse ajoute les fiches de l’espace. Une panne garde la dernière liste lue et se dit dans les

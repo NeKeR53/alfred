@@ -1,4 +1,4 @@
-/** Commandes `webhooks.*` du backend (voir `src-tauri/src/webhooks.rs`). */
+/** Commandes `webhooks.*` du backend (voir `src-tauri/src/functions/webhooks.rs`). */
 
 export interface WebhookItem {
   module: string;

@@ -428,7 +428,7 @@ fn the_export_carries_summary_actions_and_named_transcript() {
     assert!(text.contains("| Paul | Envoyer le tableau | vendredi |"));
     assert!(text.contains("[01:05] Marie : Le budget est validé."));
     assert!(text.contains("[01:10] Bien."));
-    let docx = crate::office::render_docx(Some("Comité"), &blocks).unwrap();
+    let docx = crate::documents::office::render_docx(Some("Comité"), &blocks).unwrap();
     assert!(crate::documents::docx_text(&docx).unwrap().contains("Envoyer le tableau"));
     assert!(!crate::documents::render_pdf(Some("Comité"), &blocks).is_empty());
     assert!(check_summary(&meeting["summary"]).is_ok());
@@ -440,12 +440,12 @@ fn the_export_carries_summary_actions_and_named_transcript() {
 /// noms (une seule fois « meetings. »), et la liste est rendue une fois l’accord donné.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_sdk_reaches_meetings_without_doubling_the_namespace() {
-    let (state, _dir) = crate::clients::testing::test_state();
-    let subject = crate::clients::testing::page_subject("reunions");
+    let (state, _dir) = crate::accounts::clients::testing::test_state();
+    let subject = crate::accounts::clients::testing::page_subject("reunions");
     {
         let space = state.space().unwrap().root.to_string_lossy().to_string();
         let db = state.app_db.lock().unwrap();
-        crate::app_db::grant(&db, &space, &subject.key(), "meetings:read").unwrap();
+        crate::kernel::app_db::grant(&db, &space, &subject.key(), "meetings:read").unwrap();
     }
     let args = json!({ "subject": subject });
     let listed = handle(&state, "frame.meetings.list", &args).await.expect("commande reconnue");
@@ -870,7 +870,7 @@ fn meetings_transcribe_with_the_model_chosen_in_ai_models() {
     }
 
     // Un modèle choisi qui manque encore (retenu par Modèles d’IA) est celui que l’erreur nomme.
-    crate::ai_local::write_wanted(&state, Capability::Transcription, Some("qwen3-asr-0.6b")).unwrap();
+    crate::ai::ai_local::write_wanted(&state, Capability::Transcription, Some("qwen3-asr-0.6b")).unwrap();
     assert_eq!(models(&state).unwrap()["settings"]["model"], "qwen3-asr-0.6b");
     config.whisper_level = None;
     crate::voice::save_config(&state, &config).unwrap();
@@ -884,13 +884,13 @@ fn meetings_transcribe_with_the_model_chosen_in_ai_models() {
 fn the_old_meetings_model_is_adopted_only_when_nothing_is_chosen() {
     let (_dir, state) = state();
     let old = json!({ "model": "medium", "language": "en", "systemAudio": false });
-    crate::app_db::set_setting(&db(&state).unwrap(), SETTING, &old).unwrap();
+    crate::kernel::app_db::set_setting(&db(&state).unwrap(), SETTING, &old).unwrap();
     let read = settings(&state).unwrap();
     assert_eq!((read.language.as_str(), read.system_audio, read.model.as_str()), ("en", false, ""));
     let config = crate::voice::load_config(&state).unwrap();
-    let adopted = config.whisper_level.or_else(|| crate::ai_local::read_wanted(&state, Capability::Transcription));
+    let adopted = config.whisper_level.or_else(|| crate::ai::ai_local::read_wanted(&state, Capability::Transcription));
     assert_eq!(adopted.as_deref(), Some("medium"));
-    let stored = crate::app_db::get_setting(&db(&state).unwrap(), SETTING).unwrap().unwrap();
+    let stored = crate::kernel::app_db::get_setting(&db(&state).unwrap(), SETTING).unwrap().unwrap();
     assert!(stored.get("model").is_none(), "{stored}");
 
     // Déjà un choix : l’ancien modèle des réunions ne le remplace pas.
@@ -898,10 +898,10 @@ fn the_old_meetings_model_is_adopted_only_when_nothing_is_chosen() {
     let mut config = crate::voice::load_config(&state).unwrap();
     config.whisper_level = Some("parakeet-ultra".into());
     crate::voice::save_config(&state, &config).unwrap();
-    crate::app_db::set_setting(&db(&state).unwrap(), SETTING, &json!({ "model": "large-v3-turbo" })).unwrap();
+    crate::kernel::app_db::set_setting(&db(&state).unwrap(), SETTING, &json!({ "model": "large-v3-turbo" })).unwrap();
     settings(&state).unwrap();
     assert_eq!(crate::voice::load_config(&state).unwrap().whisper_level.as_deref(), Some("parakeet-ultra"));
-    assert_eq!(crate::ai_local::read_wanted(&state, Capability::Transcription), None);
+    assert_eq!(crate::ai::ai_local::read_wanted(&state, Capability::Transcription), None);
 }
 
 /// Le son d’une réunion se relit par tranches : le PCM demandé, 60 s au plus, rien après la fin.

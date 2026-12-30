@@ -15,9 +15,9 @@ pub(super) fn check_files(state: &AppState, question: &mut Question) -> AppResul
         let path = state.port::<dyn crate::agents::api::Sessions>().image_to_show(image)?;
         show.image = Some(path.to_string_lossy().into_owned());
         let Some(title) = state.port::<dyn crate::studio::api::Mockups>().title_of_image(state, &path)? else { continue };
-        let validates = |label: &str| label.to_lowercase().starts_with("valid") || label == crate::i18n::tr("Valider");
+        let validates = |label: &str| label.to_lowercase().starts_with("valid") || label == crate::kernel::i18n::tr("Valider");
         if show.action.as_ref().is_none_or(|action| validates(&action.label)) {
-            let label = show.action.take().map(|action| action.label).unwrap_or_else(|| crate::i18n::tr("Valider"));
+            let label = show.action.take().map(|action| action.label).unwrap_or_else(|| crate::kernel::i18n::tr("Valider"));
             show.action = Some(questions::ShowAction { label, irreversible: false, done: None });
             show.mockup = Some(title);
         }
@@ -29,7 +29,7 @@ pub(super) fn check_files(state: &AppState, question: &mut Question) -> AppResul
 pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> AppResult<Value> {
     // `show` seul devient un élément, avant toute lecture : son `action.run` se prépare comme les autres.
     let cwd = state.port::<dyn crate::agents::api::Sessions>().cwd_of(state, conversation).map(std::path::PathBuf::from);
-    let given = crate::blocking::run(|| files::opened(args, cwd.as_deref()));
+    let given = crate::kernel::blocking::run(|| files::opened(args, cwd.as_deref()));
     let args = &questions::spread(&given);
     // Des éléments et des choix : `spread` a fait des choix des boutons.
     let buttons = given["choices"].as_array().is_some_and(|choices| !choices.is_empty()) && args["choices"].is_null();
@@ -46,15 +46,15 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
     let coordinator = passage.is_none().then(|| state.port::<dyn crate::agents::api::Delegations>().root_coordinator(state, conversation)).flatten();
     let target = passage.as_ref().map(|_| format!("{}{agent_id}", tell::AGENT_TARGET)).or_else(|| coordinator.clone());
     let mut question = questions::parse(args, target.as_deref().unwrap_or(conversation), &agent, now_ms())?;
-    crate::blocking::run(|| check_files(state, &mut question))?;
+    crate::kernel::blocking::run(|| check_files(state, &mut question))?;
     // La voix du récit (AP-169) : un nom inconnu ne bloque rien, la réponse le dit.
-    let voice = crate::blocking::run(|| state.port::<dyn crate::voice::api::Voices>().wanted(state, args["voice"].as_str().unwrap_or_default()));
+    let voice = crate::kernel::blocking::run(|| state.port::<dyn crate::voice::api::Voices>().wanted(state, args["voice"].as_str().unwrap_or_default()));
     question.told_by(&voice);
     if question.request.is_none() && passage.is_none() {
         question.request = request_of(state, conversation);
     }
     // Ce qui ne peut pas être préparé n’empêche pas la question : l’agent le fera après l’accord.
-    let unready = crate::blocking::run(|| prepared::attach(state, conversation, &agent_id, args, &mut question));
+    let unready = crate::kernel::blocking::run(|| prepared::attach(state, conversation, &agent_id, args, &mut question));
     let ready = question.plan.is_some();
     let told = |mut answer: Value| {
         if ready {
@@ -143,7 +143,7 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
     let waiting = pill().waiting();
     publish(state, false);
     // Écrite avant la fin du tour : la voix saura où elle se lit.
-    crate::blocking::run(|| {
+    crate::kernel::blocking::run(|| {
         let source = passage.as_deref().and_then(|run| tell::source_of(state, run));
         state.port::<dyn crate::agents::api::Traces>().record_asked(state, &agent_id, &asked_in, &written, source.as_deref());
     });

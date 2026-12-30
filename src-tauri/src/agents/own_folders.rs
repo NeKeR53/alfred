@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use super::opencode::enclosure::{covers, real};
 use super::session::{Autonomy, StartOptions};
-use crate::agent_skill_fence::AgentFolder;
-use crate::state::AppState;
+use crate::agents::agent_skill_fence::AgentFolder;
+use crate::kernel::state::AppState;
 
 /// Au-delà, une commande n’est pas lue : la carte reste.
 const MAX_WORDS: usize = 2000;
@@ -39,7 +39,7 @@ impl OwnFolders {
     }
 
     fn now(&self, state: &AppState) -> Vec<AgentFolder> {
-        let card = self.agent.iter().flat_map(|agent| crate::agent_folders::fence_folders(state, agent));
+        let card = self.agent.iter().flat_map(|agent| crate::agents::agent_folders::fence_folders(state, agent));
         self.base.iter().cloned().chain(card).collect()
     }
 
@@ -104,7 +104,7 @@ fn cited_paths(command: &str, cwd: &Path, windows: bool) -> Option<Vec<PathBuf>>
         };
         if text.starts_with('~') {
             let rest = text[1..].strip_prefix(['/', '\\']).or(text[1..].is_empty().then_some(""))?;
-            found.push(crate::layout::home_dir()?.join(rest));
+            found.push(crate::kernel::layout::home_dir()?.join(rest));
         } else if absolute(text, windows) {
             if !(word.head && system_program(text)) && !text.starts_with("/dev/std") && !["/dev/null", "/dev/tty"].contains(&text) {
                 // Git Bash : `/c/Users` est `C:/Users`.

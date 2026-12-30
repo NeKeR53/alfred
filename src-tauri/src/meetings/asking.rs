@@ -13,9 +13,9 @@ use rusqlite::Connection;
 
 use super::identity::{self, Kind, Moment};
 use super::{alfred, changed, db, diarize, naming, replay, store, valid_id, EXPECTED_VOICE_MATCH, VOICE_MATCH};
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 use crate::pill::api::{close, plain};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 pub use super::api::{is_name_word, Guess, Match, Unknown, Why};
 
 /// Parole d’une voix avant de demander qui c’est : assez pour la réécouter, trop pour un simple « oui ».

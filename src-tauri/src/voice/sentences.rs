@@ -220,7 +220,7 @@ fn overflow_cut(text: &str) -> Option<usize> {
 
 /// Texte prêt pour la synthèse : sans balisage Markdown, ou `None` s'il n'y a rien à dire.
 fn speakable(piece: &str) -> Option<String> {
-    let sentence = crate::inline_text::plain(piece).split_whitespace().collect::<Vec<_>>().join(" ");
+    let sentence = crate::kernel::inline_text::plain(piece).split_whitespace().collect::<Vec<_>>().join(" ");
     sentence
         .chars()
         .any(char::is_alphanumeric)

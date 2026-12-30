@@ -1,30 +1,5 @@
 {
   "name": "marketplace",
   "layer": "domain",
-  "role": "Partager et mettre à jour des modules.",
-  "modules": [
-    "marketplace",
-    "marketplace::api",
-    "module_lock",
-    "update_policy"
-  ],
-  "remaining": [
-    "marketplace → agent_pages",
-    "marketplace → clients",
-    "marketplace → creator_access",
-    "marketplace → folders",
-    "marketplace → jobs",
-    "marketplace → libraries",
-    "marketplace → menu",
-    "marketplace → permissions",
-    "marketplace → python",
-    "marketplace → scripts",
-    "marketplace → skill_modules",
-    "marketplace → space",
-    "marketplace → space_db",
-    "marketplace → states",
-    "marketplace → transpile",
-    "update_policy → skills_apm",
-    "update_policy → space"
-  ]
+  "role": "Partager et mettre à jour des modules."
 }

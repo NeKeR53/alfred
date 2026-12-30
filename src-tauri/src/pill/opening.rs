@@ -6,8 +6,8 @@
 
 use super::kept::{Exit, Seen};
 use super::{contents, Phase, Pill, Question, Report};
-use crate::error::AppResult;
-use crate::state::AppState;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
 
 /// Un contenu ouvert, et ses cartes tant que la vue reste.
 #[derive(Debug)]
@@ -33,7 +33,7 @@ pub(super) fn report_of(question: &Question) -> Report {
 }
 
 fn unshown_text() -> String {
-    crate::i18n::tr("Je n’ai pas réussi à afficher ce contenu. Il reste dans vos notifications.")
+    crate::kernel::i18n::tr("Je n’ai pas réussi à afficher ce contenu. Il reste dans vos notifications.")
 }
 
 impl Pill {
@@ -99,7 +99,7 @@ impl Pill {
         let message = if self.preview.is_some() {
             unshown_text()
         } else {
-            crate::i18n::tr("Je n’ai pas réussi à afficher la réunion en grand.")
+            crate::kernel::i18n::tr("Je n’ai pas réussi à afficher la réunion en grand.")
         };
         self.fold_stack();
         self.close_preview();
@@ -137,12 +137,12 @@ pub(super) fn seen(state: &AppState, content: &str) -> AppResult<()> {
     }
     contents::save_later();
     // Rouvert depuis la cloche après un redémarrage, il n’est que dans la base.
-    crate::blocking::run(|| contents::read_in_base(state, content))
+    crate::kernel::blocking::run(|| contents::read_in_base(state, content))
 }
 
 /// La page n’a rien montré. `cause` : des mots d’Alfred ; `place` : un lieu du code, dit par la page.
 pub(crate) fn failed(cause: &'static str, place: &str) {
-    crate::journal_local::view_failed(cause, place);
+    crate::platform::journal_local::view_failed(cause, place);
     log::error!("Grande vue vide : {cause}");
     let (closed, phrase) = {
         let mut pill = super::pill();

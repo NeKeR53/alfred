@@ -60,14 +60,14 @@ pub fn end_of_turn(state: &AppState, conversation: &str, since: i64, text: &str,
         None
     } else {
         // Un délégué pose sa question chez celle qui lui a confié la tâche (`ask`).
-        let above = || asked_since(&crate::blocking::run(|| state.port::<dyn crate::agents::api::Delegations>().root_coordinator(state, conversation))?, since);
+        let above = || asked_since(&crate::kernel::blocking::run(|| state.port::<dyn crate::agents::api::Delegations>().root_coordinator(state, conversation))?, since);
         asked_since(conversation, since).or_else(above).or(asked)
     };
     // Une phrase marquée `<say aloud>` se dit même à qui a écrit (AP-159).
     let text = if activities::only_waits(text, working) { "" } else { text };
     let phrase = super::ties::turn_phrase(conversation, since, text, question.as_deref(), origin)?;
     // Un autre agent parle : la voix dit qui (AP-64).
-    let from = crate::blocking::run(|| tell::worker(state, &state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation)));
+    let from = crate::kernel::blocking::run(|| tell::worker(state, &state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation)));
     Some(tell::named(from.as_ref().map(|agent| agent.name.as_str()), &phrase))
 }
 

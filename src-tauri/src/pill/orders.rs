@@ -17,11 +17,11 @@ use super::questions::{self, Browse, Question, SpokenPreview};
 use super::{contents, gestures, hearing, live, media_words, player, tell, Effect, Phase, Pill, Surface};
 pub(super) use super::api::{bare_words, POLITE};
 pub(crate) use super::api::{bare, names_music};
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 use crate::desk::api::Desk;
 use super::ties::laya;
 use crate::ai::api::{Source, ACTION_AGENT};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 use crate::voice::api::LibraryVoice;
 use crate::voice::api as library;
 use super::viewer::Kind;
@@ -1020,7 +1020,7 @@ pub(super) async fn decide(state: &Arc<AppState>, text: &str) -> Option<Order> {
     if NOT_THAT.split('|').any(|known| known == said) {
         let wrong = super::pill().acted_read.take();
         if let Some(wrong) = wrong {
-            if let Err(error) = crate::blocking::run(|| state.port::<dyn crate::ai::api::Decisions>().learn(state, laya().action_id(&wrong), &wrong, ACTION_AGENT, Source::Correction)) {
+            if let Err(error) = crate::kernel::blocking::run(|| state.port::<dyn crate::ai::api::Decisions>().learn(state, laya().action_id(&wrong), &wrong, ACTION_AGENT, Source::Correction)) {
                 log::warn!("Action à la voix : correction non gardée ({})", error.message);
             }
         }
@@ -1051,7 +1051,7 @@ pub(super) async fn decide(state: &Arc<AppState>, text: &str) -> Option<Order> {
 
 /// La pastille apprend les noms des voix, pour lire « avec ma voix » sans attendre.
 pub(super) fn learn_voices(state: &AppState) {
-    if let Ok(voices) = crate::blocking::run(|| state.port::<dyn library::Voices>().library(state)) {
+    if let Ok(voices) = crate::kernel::blocking::run(|| state.port::<dyn library::Voices>().library(state)) {
         super::pill().voices = voices;
     }
 }
@@ -1080,7 +1080,7 @@ pub(super) fn carry_out(state: &Arc<AppState>, order: Order) {
         Order::Retell(voice) => {
             // Sans nom : la voix de la bibliothèque qui suit celle du récit.
             let voice = if voice.is_empty() { super::pill().next_voice() } else { voice };
-            let wanted = crate::blocking::run(|| state.port::<dyn library::Voices>().wanted(state, &voice));
+            let wanted = crate::kernel::blocking::run(|| state.port::<dyn library::Voices>().wanted(state, &voice));
             super::pill().retell(&wanted);
             super::publish(state, false);
         }
@@ -1088,13 +1088,13 @@ pub(super) fn carry_out(state: &Arc<AppState>, order: Order) {
             let state = state.clone();
             super::background(async move {
                 if let Err(error) = state.port::<dyn crate::entry::api::Commands>().command(&state, "meetings.record.start", json!({})).await {
-                    hearing::failed(&state, tell::MEETING_TARGET, &crate::i18n::translate(&error.message));
+                    hearing::failed(&state, tell::MEETING_TARGET, &crate::kernel::i18n::translate(&error.message));
                 }
             });
         }
         Order::ListenStop | Order::StopConversation => {
             if !live::stop() {
-                if let Err(error) = crate::blocking::run(|| state.port::<dyn crate::meetings::api::Recording>().stop(state)) {
+                if let Err(error) = crate::kernel::blocking::run(|| state.port::<dyn crate::meetings::api::Recording>().stop(state)) {
                     log::info!("Écoute arrêtée : {}", error.message);
                 }
             }
@@ -1121,7 +1121,7 @@ pub(super) fn carry_out(state: &Arc<AppState>, order: Order) {
         Order::Running => {
             let running = activities();
             let said = if running.is_empty() {
-                crate::i18n::tr("Rien ne tourne.")
+                crate::kernel::i18n::tr("Rien ne tourne.")
             } else {
                 running.iter().map(|(_, label)| label.as_str()).collect::<Vec<_>>().join(", ")
             };
@@ -1143,7 +1143,7 @@ fn command(state: &Arc<AppState>, name: &'static str, args: Value) {
     let state = state.clone();
     super::background(async move {
         if let Err(error) = state.port::<dyn crate::entry::api::Commands>().command(&state, name, args).await {
-            tell::card(&state, &crate::i18n::translate(&error.message), true);
+            tell::card(&state, &crate::kernel::i18n::translate(&error.message), true);
         }
     });
 }
@@ -1168,7 +1168,7 @@ fn desk(state: &Arc<AppState>, order: Desk) {
                 }
                 told(&state, &done.said, done.aloud);
             }
-            Err(error) => tell::card(&state, &crate::i18n::translate(&error.message), true),
+            Err(error) => tell::card(&state, &crate::kernel::i18n::translate(&error.message), true),
         }
     });
 }
@@ -1206,11 +1206,11 @@ fn activities() -> Vec<(String, String)> {
 fn stop_work(state: &Arc<AppState>) {
     let running = activities();
     match running.as_slice() {
-        [] => told(state, &crate::i18n::tr("Rien ne tourne."), true),
+        [] => told(state, &crate::kernel::i18n::tr("Rien ne tourne."), true),
         [(id, _)] => command(state, "pill.activities.stop", json!({ "id": id })),
         several => {
             let names = several.iter().map(|(_, label)| label.as_str()).collect::<Vec<_>>().join(", ");
-            told(state, &format!("{} {names}", crate::i18n::tr("Plusieurs travaux, dites lequel arrêter :")), true);
+            told(state, &format!("{} {names}", crate::kernel::i18n::tr("Plusieurs travaux, dites lequel arrêter :")), true);
         }
     }
 }
@@ -1237,7 +1237,7 @@ pub fn tool() -> Value {
 
 /// L’agent fait un geste. La réponse dit ce qui est à l’écran ensuite.
 pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value) -> AppResult<Value> {
-    let action: String = crate::error::arg(args, "action")?;
+    let action: String = crate::kernel::error::arg(args, "action")?;
     let target = match &args["target"] {
         Value::Number(number) => Some(number.to_string()),
         value => value.as_str().map(|target| target.trim().to_string()).filter(|target| !target.is_empty()),
@@ -1302,7 +1302,7 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
         _ => "",
     };
     if let Some(text) = missed.filter(|_| !action.is_empty()) {
-        if let Err(error) = crate::blocking::run(|| state.port::<dyn crate::ai::api::Decisions>().learn(state, laya().action_id(&text), &text, action, Source::Alfred)) {
+        if let Err(error) = crate::kernel::blocking::run(|| state.port::<dyn crate::ai::api::Decisions>().learn(state, laya().action_id(&text), &text, action, Source::Alfred)) {
             log::warn!("Action à la voix : exemple non gardé ({})", error.message);
         }
     }

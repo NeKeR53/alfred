@@ -3,6 +3,31 @@
 //! des commandes fermées (`session.rs`) et reçoit des événements normalisés (`event.rs`) ; elle ne choisit jamais le
 //! programme, ses arguments ni son environnement, et ne parle aucun protocole.
 
+pub(crate) mod agent_capabilities;
+pub(crate) mod agent_folders;
+pub(crate) mod agent_missions;
+pub(crate) mod agent_modules;
+pub(crate) mod agent_native_skills;
+pub(crate) mod agent_native_tools;
+pub(crate) mod agent_outside;
+pub(crate) mod agent_pages;
+pub(crate) mod agent_panel;
+pub(crate) mod agent_reserved;
+pub(crate) mod agent_roster;
+pub(crate) mod agent_rules;
+pub(crate) mod agent_scripts;
+pub(crate) mod agent_sessions;
+pub(crate) mod agent_setup;
+pub(crate) mod agent_skill_fence;
+pub(crate) mod agent_traces;
+pub(crate) mod agent_workspace;
+pub(crate) mod composer;
+pub(crate) mod consents;
+pub(crate) mod conversation_views;
+pub(crate) mod conversations;
+pub(crate) mod harness_commands;
+pub(crate) mod module_agent;
+
 pub mod api;
 
 #[cfg(test)]
@@ -69,8 +94,8 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::error::{arg, AppError, AppResult};
-use crate::state::AppState;
+use crate::kernel::error::{arg, AppError, AppResult};
+use crate::kernel::state::AppState;
 
 impl Provider {
     /// Programme du CLI : il porte le nom du harnais.
@@ -79,7 +104,7 @@ impl Provider {
     }
 }
 
-pub(crate) use crate::programs::{command, real, resolve_program, search_path};
+pub(crate) use crate::platform::programs::{command, real, resolve_program, search_path};
 
 pub(crate) fn missing(provider: Provider) -> AppError {
     AppError::new(format!(

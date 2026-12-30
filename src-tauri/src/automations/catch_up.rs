@@ -13,8 +13,8 @@ use rusqlite::params;
 use serde_json::{json, Value};
 
 use super::{existing, load_all, lock_db, to_local, Automation, Cron, Origin, Slot, Trigger, WAKE_EVERY};
-use crate::error::AppResult;
-use crate::state::AppState;
+use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
 
 /// Temps d’éveil sans coupure avant qu’un rattrapage parte.
 const STEADY: Duration = Duration::from_secs(120);
@@ -61,7 +61,7 @@ pub(super) fn latest_missed<Z: TimeZone>(cron: &Cron, from: DateTime<Utc>, to: D
 
 impl Watch {
     /// Un tour de la boucle : retient les heures sautées depuis le tour d’avant, puis fait partir ce qui attend si le
-    /// poste est réveillé pour de bon. `awake` : `crate::awake::now()`. Rend les automatisations lancées.
+    /// poste est réveillé pour de bon. `awake` : `crate::kernel::awake::now()`. Rend les automatisations lancées.
     pub fn turn<Z: TimeZone>(&mut self, state: &Arc<AppState>, now: DateTime<Utc>, awake: Duration, zone: &Z) -> Vec<String>
     where
         Z::Offset: std::fmt::Display,
@@ -170,7 +170,7 @@ where
         let origin = Origin::CatchUp { missed: local_in(zone, missed), today: today(zone, now) };
         let event: Value = json!({ "missed": zone.from_utc_datetime(&missed.naive_utc()).to_rfc3339_opts(SecondsFormat::Secs, false) });
         let (state, key) = (state.clone(), key.to_string());
-        crate::blocking::spawn(async move {
+        crate::kernel::blocking::spawn(async move {
             let _ = super::run_held(&state, &key, &automation, origin, Some(event), slot, None).await;
         });
     }
@@ -186,10 +186,10 @@ pub(super) fn label(missed: NaiveDateTime, today: NaiveDate) -> String {
     use chrono::Datelike;
     let (hour, minute) = (missed.hour(), format!("{:02}", missed.minute()));
     if missed.date() == today {
-        crate::i18n::fr(format!("rattrapage de {hour} h {minute}"))
+        crate::kernel::i18n::fr(format!("rattrapage de {hour} h {minute}"))
     } else {
         let (day, month) = (format!("{:02}", missed.day()), format!("{:02}", missed.month()));
-        crate::i18n::fr(format!("rattrapage du {day}/{month} à {hour} h {minute}"))
+        crate::kernel::i18n::fr(format!("rattrapage du {day}/{month} à {hour} h {minute}"))
     }
 }
 

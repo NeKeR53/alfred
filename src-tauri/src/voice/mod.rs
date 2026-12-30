@@ -47,13 +47,13 @@ pub use stt_worker::{main as stt_worker_main, WORKER_FLAG as STT_WORKER_FLAG};
 pub use engine::{VoiceEngine, VoiceEvent};
 pub use error::VoiceError;
 
-use crate::app_db;
-use crate::error::{arg, AppError, AppResult};
+use crate::kernel::app_db;
+use crate::kernel::error::{arg, AppError, AppResult};
 use crate::accounts::api::{Consents, Subject};
 use crate::ai::api::{Capability, Engines, Inference, LocalModels};
 use crate::meetings::api::Recording;
 use crate::pill::api::Attention;
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// Réglage de l’application qui garde la configuration vocale.
 const SETTING: &str = "voice";
@@ -82,7 +82,7 @@ fn voice() -> &'static Voice {
 
 #[track_caller]
 
-fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
+fn lock_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, rusqlite::Connection>> {
     state
         .app_db()
 }
@@ -92,14 +92,14 @@ fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Conne
 #[allow(dead_code)] // lue par `scripts/rust-messages.mjs`, jamais appelée : sans elle, ces textes perdent leur traduction
 fn voice_error_texts(value: &str, program: &str) -> [String; 8] {
     [
-        crate::i18n::fr(format!("Réglages vocaux invalides : {value}.")),
-        crate::i18n::fr(format!("Modèle de dictée introuvable : {value}.")),
-        crate::i18n::fr(format!("Impossible de lancer {program} : {value}.")),
-        crate::i18n::fr(format!("Transcription impossible : {value}.")),
-        crate::i18n::fr(format!("Micro indisponible : {value}.")),
-        crate::i18n::fr(format!("Synthèse vocale impossible : {value}.")),
-        crate::i18n::fr("Aucune écoute en cours.".to_string()),
-        crate::i18n::fr("Moteur vocal arrêté.".to_string()),
+        crate::kernel::i18n::fr(format!("Réglages vocaux invalides : {value}.")),
+        crate::kernel::i18n::fr(format!("Modèle de dictée introuvable : {value}.")),
+        crate::kernel::i18n::fr(format!("Impossible de lancer {program} : {value}.")),
+        crate::kernel::i18n::fr(format!("Transcription impossible : {value}.")),
+        crate::kernel::i18n::fr(format!("Micro indisponible : {value}.")),
+        crate::kernel::i18n::fr(format!("Synthèse vocale impossible : {value}.")),
+        crate::kernel::i18n::fr("Aucune écoute en cours.".to_string()),
+        crate::kernel::i18n::fr("Moteur vocal arrêté.".to_string()),
     ]
 }
 
@@ -245,7 +245,7 @@ async fn engine(state: &Arc<AppState>) -> AppResult<Arc<VoiceEngine>> {
                     Some(state) => {
                         // Une erreur du moteur part dans la langue de l’utilisateur.
                         let mut value = serde_json::to_value(&event).unwrap_or(Value::Null);
-                        crate::i18n::translate_fields(&mut value, &["message", "error"]);
+                        crate::kernel::i18n::translate_fields(&mut value, &["message", "error"]);
                         state.emit(EVENT, value)
                     }
                     None => return,
@@ -330,9 +330,9 @@ async fn set_enabled(state: &Arc<AppState>, enabled: bool) -> AppResult<Value> {
 /// Bloque ou permet la dictée et règle ce qui se lit, sans recharger le moteur. Bloquer la dictée ferme le micro
 /// s’il est ouvert, sans rien transcrire.
 async fn set_preferences(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
-    let dictation: Option<bool> = crate::error::opt_arg(args, "dictation")?;
-    let pause_send_ms: Option<u64> = crate::error::opt_arg(args, "pauseSendMs")?;
-    let read_pill_typed: Option<bool> = crate::error::opt_arg(args, "readPillTyped")?;
+    let dictation: Option<bool> = crate::kernel::error::opt_arg(args, "dictation")?;
+    let pause_send_ms: Option<u64> = crate::kernel::error::opt_arg(args, "pauseSendMs")?;
+    let read_pill_typed: Option<bool> = crate::kernel::error::opt_arg(args, "readPillTyped")?;
     let mut config = load_config(state)?;
     if let Some(read_pill_typed) = read_pill_typed {
         config.read_pill_typed = read_pill_typed;
@@ -399,10 +399,10 @@ pub(crate) fn play_clip(samples: &[f32], rate: u32, stop: &std::sync::atomic::At
 
 fn describe(owner: &str) -> String {
     match owner.strip_prefix("page:") {
-        Some(page) => crate::i18n::fr(format!("la page {page}")),
-        None if owner == PILL_OWNER => crate::i18n::fr("la pastille").into(),
-        None if owner == library::OWNER => crate::i18n::fr("les Réglages de la voix").into(),
-        None => crate::i18n::fr("la page Agent").into(),
+        Some(page) => crate::kernel::i18n::fr(format!("la page {page}")),
+        None if owner == PILL_OWNER => crate::kernel::i18n::fr("la pastille").into(),
+        None if owner == library::OWNER => crate::kernel::i18n::fr("les Réglages de la voix").into(),
+        None => crate::kernel::i18n::fr("la page Agent").into(),
     }
 }
 
@@ -466,7 +466,7 @@ async fn open_microphone(state: &Arc<AppState>, who: &str, dictating: bool) -> A
         return Ok(Value::Null);
     }
     let press = PRESS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-    crate::blocking::spawn(watch_press(state.clone(), engine, who.to_string(), press));
+    crate::kernel::blocking::spawn(watch_press(state.clone(), engine, who.to_string(), press));
     Ok(Value::Null)
 }
 
@@ -474,7 +474,7 @@ async fn open_microphone(state: &Arc<AppState>, who: &str, dictating: bool) -> A
 async fn watch_press(state: Arc<AppState>, engine: Arc<VoiceEngine>, who: String, press: u64) {
     let current = || PRESS.load(std::sync::atomic::Ordering::SeqCst) == press && owner().as_deref() == Some(who.as_str());
     // Une tâche à part : relâcher la touche ne coupe pas le chargement, que la transcription attend.
-    let warming = crate::blocking::spawn({
+    let warming = crate::kernel::blocking::spawn({
         let engine = engine.clone();
         async move { engine.warm_up().await }
     });
@@ -512,7 +512,7 @@ async fn watch_press(state: Arc<AppState>, engine: Arc<VoiceEngine>, who: String
     } else {
         // La page garde son écoute : elle la ferme elle-même, et la panne se dit.
         let mut value = json!({ "type": "error", "message": error.message });
-        crate::i18n::translate_fields(&mut value, &["message"]);
+        crate::kernel::i18n::translate_fields(&mut value, &["message"]);
         state.emit(EVENT, value);
     }
 }
@@ -851,7 +851,7 @@ async fn page_owner(state: &Arc<AppState>, args: &Value, microphone: bool) -> Ap
         if !effective_config(state)?.dictation {
             return Err(AppError::new(DICTATION_BLOCKED));
         }
-        state.port::<dyn Consents>().ensure(state, &subject, "voice:microphone", crate::i18n::fr("le micro")).await?;
+        state.port::<dyn Consents>().ensure(state, &subject, "voice:microphone", crate::kernel::i18n::fr("le micro")).await?;
     }
     Ok(subject.key())
 }
@@ -1012,7 +1012,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn settings_round_trip_and_status_explain_what_is_missing() {
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         let status = handle(&state, "voice.status", &json!({}))
             .await
             .unwrap()
@@ -1053,8 +1053,8 @@ mod tests {
     /// La voix choisie dans Réglages › Voix reste choisie, téléchargée ou non, avec ou sans carte graphique.
     #[tokio::test]
     async fn the_voice_chosen_in_the_settings_stays_chosen() {
-        let (state, _dir) = crate::clients::testing::test_state();
-        let wanted = || crate::ai_local::read_wanted(&state, crate::ai_providers::Capability::Speech);
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
+        let wanted = || crate::ai::ai_local::read_wanted(&state, crate::ai::ai_providers::Capability::Speech);
         for (backend, wish) in [(config::TTS_QWEN, Some("qwen")), (config::TTS_SYSTEM, None)] {
             let config = json!({ "ttsBackend": backend });
             handle(&state, "voice.settings.set", &json!({ "config": config })).await.unwrap().unwrap();
@@ -1066,7 +1066,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_disabled_voice_neither_speaks_nor_listens() {
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         let status = handle(&state, "voice.enabled.set", &json!({ "enabled": false }))
             .await
             .unwrap()
@@ -1097,7 +1097,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn blocked_dictation_keeps_the_microphone_closed() {
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         let status = handle(
             &state,
             "voice.preferences.set",
@@ -1135,7 +1135,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_function_cannot_open_the_microphone() {
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         let subject = json!({ "kind": "function", "module": "notes", "reference": "notes/dicter" });
         let error = handle(
             &state,
@@ -1150,7 +1150,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn whisper_levels_are_listed_with_their_size_and_the_advice() {
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         let levels = handle(&state, "voice.whisper.levels", &json!({}))
             .await
             .unwrap()
@@ -1197,7 +1197,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn stopping_without_listening_is_explained() {
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         let error = handle(&state, "voice.listen.stop", &json!({}))
             .await
             .unwrap()

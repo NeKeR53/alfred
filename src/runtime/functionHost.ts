@@ -20,7 +20,7 @@ const moduleId = params.get("module") ?? "";
 const moduleKey = params.get("key") ?? "";
 const base = new URL(".", import.meta.url).href.replace(/runtime\/$/, "");
 
-/** Code Mode (`alfred run`) : le cadre exécute le code d’un agent, sans module ; voir `src-tauri/src/code_mode.rs`. */
+/** Code Mode (`alfred run`) : le cadre exécute le code d’un agent, sans module ; voir `src-tauri/src/skills/code_mode.rs`. */
 const codeKey = params.get("code");
 
 /** Ligne de console gardée pour l’agent. */

@@ -1,28 +1,8 @@
 //! Les automatisations d’un agent qu’on retire (AP-165) : celles qui dépendent de lui, leur passage au repreneur ou leur
 //! mise en pause, et leur retour s’il est restauré. Jamais supprimées.
 
+use super::api::{Dependency, Moved};
 use super::*;
-
-/// Une automatisation qui dépend d’un agent, et pourquoi.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Dependency {
-    pub id: String,
-    pub name: String,
-    pub active: bool,
-    pub continuous: bool,
-    /// `owner` : il en répond ; `script` : elle lance un script de son carnet ; `launch` : son script le lance ;
-    /// `card` : sa fiche la nomme.
-    pub because: Vec<&'static str>,
-}
-
-/// Ce qu’un retrait change sur une automatisation, et de quoi le défaire.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Moved {
-    pub id: String,
-    pub name: String,
-    before: Value,
-    after: Value,
-}
 
 fn row(automation: &Automation) -> Value {
     json!({ "enabled": automation.enabled, "owner": automation.owner, "action": automation.action, "trigger": automation.trigger })

@@ -18,7 +18,7 @@ use super::exchange::Exchange;
 use super::questions::{Item, Question};
 use super::subject::{self, Reminder};
 use super::{activities, contents, news, pill, publish, stage, tell, Passing, Phase, Pill, Report, BRIEF_MS, HEARING_MS, REPLY_MS};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// La phrase d’une nouvelle reste ce temps sous les yeux de l’utilisateur ; puis sa carte attend.
 pub(super) const NEWS_MS: u64 = 5_000;
@@ -193,7 +193,7 @@ impl Pill {
         let conversation = same(|report| Some(&report.conversation)).unwrap_or_else(|| format!("{}{}", tell::AGENT_TARGET, crate::agents::api::ALFRED));
         let agent = same(|report| report.agent.as_ref().map(|agent| agent.id.as_str())).and_then(|_| members[0].agent.clone());
         let count = members.len();
-        let title = crate::i18n::tr(&crate::i18n::fr(format!("{count} nouvelles")));
+        let title = crate::kernel::i18n::tr(&crate::kernel::i18n::fr(format!("{count} nouvelles")));
         // Le même sujet partout se lit sur la carte ; sinon chaque ligne dit le sien, à la place du nom de l’agent (AP-143).
         let subject = same(|report| report.reminder.as_ref().map(|reminder| reminder.subject.as_str()));
         let text = lines(members.iter().map(|report| match (&report.reminder, &agent, &report.agent) {
@@ -376,20 +376,20 @@ fn counted_title(questions: &[&Question]) -> String {
     let count = kinds.len();
     let same = kinds[0].filter(|_| kinds.iter().all(|kind| *kind == kinds[0]));
     let title = match same {
-        Some("mail") => crate::i18n::fr(format!("{count} mails")),
-        Some("ticket") => crate::i18n::fr(format!("{count} tickets")),
-        Some("message") => crate::i18n::fr(format!("{count} messages")),
-        Some("document") => crate::i18n::fr(format!("{count} documents")),
-        Some("image") => crate::i18n::fr(format!("{count} images")),
-        _ => crate::i18n::fr(format!("{count} contenus")),
+        Some("mail") => crate::kernel::i18n::fr(format!("{count} mails")),
+        Some("ticket") => crate::kernel::i18n::fr(format!("{count} tickets")),
+        Some("message") => crate::kernel::i18n::fr(format!("{count} messages")),
+        Some("document") => crate::kernel::i18n::fr(format!("{count} documents")),
+        Some("image") => crate::kernel::i18n::fr(format!("{count} images")),
+        _ => crate::kernel::i18n::fr(format!("{count} contenus")),
     };
-    crate::i18n::tr(&title)
+    crate::kernel::i18n::tr(&title)
 }
 
 /// Un appel, une réunion écoutée ou un plein écran : une nouvelle attend la fin, sans se perdre.
 pub(super) async fn may_come() -> bool {
     !super::ties::in_call().await
-        && !crate::state::AppState::running().is_some_and(|state| state.port::<dyn crate::meetings::api::Recording>().recording())
+        && !crate::kernel::state::AppState::running().is_some_and(|state| state.port::<dyn crate::meetings::api::Recording>().recording())
         && !tokio::task::spawn_blocking(stage::full_screen).await.unwrap_or(false)
 }
 
@@ -548,13 +548,13 @@ impl Pill {
             return self.open_text(report);
         }
         let agent = report.agent.as_ref().map_or("Alfred", |agent| agent.name.as_str());
-        let title = report.reminder.as_ref().map(|reminder| reminder.subject.clone()).or_else(|| report.title.clone()).unwrap_or_else(|| crate::i18n::tr("Réponse"));
+        let title = report.reminder.as_ref().map(|reminder| reminder.subject.clone()).or_else(|| report.title.clone()).unwrap_or_else(|| crate::kernel::i18n::tr("Réponse"));
         let content = Some(self.announce(contents::of_text(&report.conversation, agent, &title, &report.text), false));
         self.open_text(Report { content, ..report });
     }
 
     fn open_text(&mut self, report: Report) {
-        let title = report.reminder.as_ref().map(|reminder| reminder.subject.clone()).or_else(|| report.title.clone()).unwrap_or_else(|| crate::i18n::tr("Réponse"));
+        let title = report.reminder.as_ref().map(|reminder| reminder.subject.clone()).or_else(|| report.title.clone()).unwrap_or_else(|| crate::kernel::i18n::tr("Réponse"));
         let agent = report.agent.as_ref().map(|agent| agent.name.as_str());
         let id = report.content.clone().or_else(|| self.announce_text(&report.conversation, agent, &title, &report.text));
         let Some(question) = id.and_then(|id| self.contents.iter().find(|known| known.question.id == id)).map(|known| known.question.clone()) else { return };

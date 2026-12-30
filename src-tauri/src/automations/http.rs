@@ -32,7 +32,7 @@ pub(super) async fn receive(
         return unknown();
     }
     let key = space.key();
-    let Some(automation) = crate::blocking::run(|| lock_db(&state).ok().and_then(|db| load(&db, &key, &id).ok().flatten())) else {
+    let Some(automation) = crate::kernel::blocking::run(|| lock_db(&state).ok().and_then(|db| load(&db, &key, &id).ok().flatten())) else {
         return unknown();
     };
     if automation.trigger != Trigger::Webhook {
@@ -49,7 +49,7 @@ pub(super) async fn receive(
         .as_deref()
         .is_some_and(|secret| functions.proven(secret, &received, &query, &body));
     if !proven {
-        let _ = refuse(&state, &id, &Origin::Http, crate::i18n::fr("preuve du secret absente ou invalide"));
+        let _ = refuse(&state, &id, &Origin::Http, crate::kernel::i18n::fr("preuve du secret absente ou invalide"));
         return reply(StatusCode::UNAUTHORIZED, json!({ "error": "Non autorisé." }));
     }
     if let Some(reason) = launch::stop_reason(&automation) {
@@ -57,16 +57,16 @@ pub(super) async fn receive(
         return reply(StatusCode::FORBIDDEN, json!({ "error": reason }));
     }
     if !automation.is_active() {
-        let _ = refuse(&state, &id, &Origin::Http, crate::i18n::fr("elle est en pause"));
+        let _ = refuse(&state, &id, &Origin::Http, crate::kernel::i18n::fr("elle est en pause"));
         return reply(StatusCode::FORBIDDEN, json!({ "error": "Automatisation inactive." }));
     }
     if is_running(&key, &id) {
-        let _ = refuse(&state, &id, &Origin::Http, crate::i18n::fr("le passage précédent n’est pas fini"));
+        let _ = refuse(&state, &id, &Origin::Http, crate::kernel::i18n::fr("le passage précédent n’est pas fini"));
         return reply(StatusCode::CONFLICT, json!({ "error": "Passage précédent en cours." }));
     }
     let event = functions.incoming_input(method.as_str(), &received, &query, &body);
     // L’action tourne dans sa propre tâche : si l’appelant n’attend plus, elle continue et se journalise seule.
-    let task = crate::blocking::spawn({
+    let task = crate::kernel::blocking::spawn({
         let state = state.clone();
         async move { run(&state, &key, &automation, Origin::Http, Some(event)).await }
     });

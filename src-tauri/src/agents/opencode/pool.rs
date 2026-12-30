@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use super::enclosure::{Runtime, Sandbox};
 use super::server::Server;
 use crate::agents::pool::{Pool, Pooled};
-use crate::error::AppResult;
+use crate::kernel::error::AppResult;
 
 pub(super) type Lease = crate::agents::pool::Lease<Server>;
 

@@ -32,7 +32,7 @@ fn port<T: ?Sized + Send + Sync + 'static>() -> Option<Arc<T>> {
     #[cfg(test)]
     return Some(untied::ports().get());
     #[cfg(not(test))]
-    crate::state::AppState::running().map(|state| state.port::<T>())
+    crate::kernel::state::AppState::running().map(|state| state.port::<T>())
 }
 
 pub(super) fn speaking() -> bool {
@@ -87,7 +87,7 @@ pub(super) fn turn_phrase(conversation: &str, since: i64, reply: &str, question:
 mod untied {
     use std::sync::OnceLock;
 
-    use crate::ports::Ports;
+    use crate::kernel::ports::Ports;
 
     pub(super) fn ports() -> &'static Ports {
         static PORTS: OnceLock<Ports> = OnceLock::new();

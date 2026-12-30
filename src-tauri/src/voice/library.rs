@@ -20,8 +20,8 @@ use super::api::audio::to_i16;
 use crate::ai::api::{Capability, LocalModels};
 use crate::meetings::api::Recording;
 use crate::pill::api::Presence;
-use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::state::AppState;
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::state::AppState;
 
 pub const COMPUTER: &str = "computer";
 pub const KOKORO: &str = "kokoro";
@@ -415,8 +415,8 @@ pub(super) fn migrate(state: &AppState, config: VoiceConfig) -> VoiceConfig {
             return config;
         }
     };
-    let name = free_name(&config.voices, &crate::i18n::tr(crate::i18n::fr("Ma voix")), None);
-    config.voices.push(LibraryVoice { id: id.clone(), name, text, seconds, created_at: crate::clock::now_millis() });
+    let name = free_name(&config.voices, &crate::kernel::i18n::tr(crate::kernel::i18n::fr("Ma voix")), None);
+    config.voices.push(LibraryVoice { id: id.clone(), name, text, seconds, created_at: crate::kernel::clock::now_millis() });
     if config.qwen_reference.is_some() {
         config.main_voice = Some(id);
     }
@@ -461,7 +461,7 @@ fn sweep(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         if entry.file_name().to_string_lossy().starts_with(DRAFT) {
-            crate::best_effort::remove_file(&entry.path());
+            crate::kernel::best_effort::remove_file(&entry.path());
         }
     }
 }
@@ -508,7 +508,7 @@ fn decoded(input: &Path, scratch_dir: &Path, meetings: &dyn Recording) -> AppRes
         full = heard.len() >= IMPORT_AT_MOST;
         !full
     });
-    crate::best_effort::remove_file(&scratch);
+    crate::kernel::best_effort::remove_file(&scratch);
     if let Err(error) = done {
         if !full {
             return Err(unreadable(error));
@@ -541,7 +541,7 @@ async fn record_start(state: &Arc<AppState>) -> AppResult<Value> {
     finished().take();
     super::open_microphone(state, OWNER, false).await?;
     let take = TAKE.fetch_add(1, Ordering::SeqCst) + 1;
-    crate::blocking::spawn(watch_take(state.clone(), take));
+    crate::kernel::blocking::spawn(watch_take(state.clone(), take));
     Ok(Value::Null)
 }
 
@@ -630,7 +630,7 @@ fn remove(state: &AppState, id: &str) -> AppResult<Value> {
         if config.main_voice.as_deref() == Some(voice.id.as_str()) {
             config.main_voice = None;
         }
-        crate::best_effort::remove_file(&file_of(state, &voice.id));
+        crate::kernel::best_effort::remove_file(&file_of(state, &voice.id));
         Ok(())
     })?;
     list(state)
@@ -659,7 +659,7 @@ fn add(state: &AppState, draft: &str, name: &str, text: &str, id: Option<&str>) 
         std::fs::rename(&source, file_of(state, &id))?;
         // Refaite : son dernier échec ne compte plus.
         told_with(&id, true);
-        let voice = LibraryVoice { id, name, text, seconds, created_at: crate::clock::now_millis() };
+        let voice = LibraryVoice { id, name, text, seconds, created_at: crate::kernel::clock::now_millis() };
         match at {
             Some(at) => config.voices[at] = voice,
             None => config.voices.push(voice),

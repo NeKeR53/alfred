@@ -69,7 +69,7 @@ impl CaptureSink {
 
     /// Ajoute des échantillons mono, à la fréquence de la capture, et publie le niveau toutes les 50 ms.
     pub fn push(&self, samples: &[f32]) {
-        crate::liveness::recording_beat();
+        crate::kernel::liveness::recording_beat();
         let window = self.inner.rate as usize / LEVELS_PER_SECOND;
         self.inner
             .samples
@@ -150,8 +150,8 @@ struct CpalCapture {
 
 impl AudioSource for CpalSource {
     fn start(&self, sink: CaptureSink) -> Result<Box<dyn ActiveCapture>, VoiceError> {
-        if crate::liveness::trial_sound() {
-            let (stop, thread) = crate::liveness::invented_sound(sink.inner.rate, move |samples| sink.push(samples));
+        if crate::kernel::liveness::trial_sound() {
+            let (stop, thread) = crate::kernel::liveness::invented_sound(sink.inner.rate, move |samples| sink.push(samples));
             return Ok(Box::new(CpalCapture { stop, thread: Some(thread) }));
         }
         let (ready_tx, ready_rx) = std_mpsc::sync_channel(1);
@@ -178,13 +178,13 @@ impl AudioSource for CpalSource {
             Ok(Err(error)) => Err(error),
             // Le thread reste bloqué dans CoreAudio ; s'il finit par ouvrir le flux, il le
             // referme aussitôt, puisque `stop_tx` est lâché ici.
-            Err(std_mpsc::RecvTimeoutError::Timeout) => Err(VoiceError::Capture(crate::i18n::fr(format!(
+            Err(std_mpsc::RecvTimeoutError::Timeout) => Err(VoiceError::Capture(crate::kernel::i18n::fr(format!(
                 "le micro ne répond pas après {} s (permission micro de macOS refusée ou \
                  en attente ?)",
                 START_TIMEOUT.as_secs()
             )))),
             Err(std_mpsc::RecvTimeoutError::Disconnected) => Err(VoiceError::Capture(
-                crate::i18n::fr("le thread de capture s'est arrêté").into(),
+                crate::kernel::i18n::fr("le thread de capture s'est arrêté").into(),
             )),
         }
     }
@@ -205,7 +205,7 @@ fn open_default_input(sink: CaptureSink) -> Result<cpal::Stream, VoiceError> {
     let capture_error = |error: cpal::Error| VoiceError::Capture(error.to_string());
     let device = cpal::default_host()
         .default_input_device()
-        .ok_or_else(|| VoiceError::Capture(crate::i18n::fr("aucun périphérique d'entrée").into()))?;
+        .ok_or_else(|| VoiceError::Capture(crate::kernel::i18n::fr("aucun périphérique d'entrée").into()))?;
     let supported = device.default_input_config().map_err(capture_error)?;
     let format = supported.sample_format();
     let config: cpal::StreamConfig = supported.into();
@@ -215,7 +215,7 @@ fn open_default_input(sink: CaptureSink) -> Result<cpal::Stream, VoiceError> {
         SampleFormat::I32 => build::<i32>(&device, &config, sink),
         SampleFormat::U16 => build::<u16>(&device, &config, sink),
         other => {
-            return Err(VoiceError::Capture(crate::i18n::fr(format!(
+            return Err(VoiceError::Capture(crate::kernel::i18n::fr(format!(
                 "format d'échantillon non géré : {other}"
             ))));
         }

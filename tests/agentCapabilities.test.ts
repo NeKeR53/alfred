@@ -38,7 +38,7 @@ function agentCommands(): Set<string> {
     for (const match of text.matchAll(/"name":\s*"([a-z_]+)",\s*(?:"group":\s*"[a-z]+",\s*)?"description"/g))
       names.add(match[1]);
   }
-  const codeMode = read("src-tauri/src/code_mode.rs");
+  const codeMode = read("src-tauri/src/skills/code_mode.rs");
   const commands = codeMode.slice(
     codeMode.indexOf("pub const COMMANDS"),
     codeMode.indexOf("\n];", codeMode.indexOf("pub const COMMANDS")),
@@ -49,7 +49,7 @@ function agentCommands(): Set<string> {
 
 /** Outils écrits pour les capacités (`agent_capabilities::TOOL_NAMES`). */
 function capabilityTools(): string[] {
-  const text = read("src-tauri/src/agent_capabilities.rs");
+  const text = read("src-tauri/src/agents/agent_capabilities.rs");
   const list = text.slice(
     text.indexOf("pub const TOOL_NAMES"),
     text.indexOf("];", text.indexOf("pub const TOOL_NAMES")),

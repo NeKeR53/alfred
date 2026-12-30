@@ -147,7 +147,7 @@ signtool verify /pa /v src-tauri\target\release\bundle\nsis\Alfred_0.1.0_x64-set
 ## Vérifier la vraie fenêtre sans écran (banc `verify`)
 
 La fonctionnalité Cargo `verify`, désactivée par défaut, ajoute au serveur local trois routes protégées par un jeton
-(`src-tauri/src/verify.rs`). Elle ne sert qu’à vérifier : ne jamais distribuer un binaire construit avec elle.
+(`src-tauri/src/entry/verify.rs`). Elle ne sert qu’à vérifier : ne jamais distribuer un binaire construit avec elle.
 
 ```bash
 pnpm tauri build --features verify --bundles app --config '{"identifier":"app.alfred.verifybench","productName":"AlfredVerify"}'
@@ -190,7 +190,7 @@ un des marketplaces branchés. Ce droit se gère chez l’hébergeur git, pas da
 personne, lui donner l’écriture sur le dépôt d’un marketplace ; pour le retirer, la lui retirer.
 
 - Alfred demande le droit au serveur par un envoi à blanc (`git push --dry-run`), avec les identifiants git du poste.
-  Rien n’est envoyé. La méthode ne dépend pas de l’hébergeur (`src-tauri/src/creator_access.rs`).
+  Rien n’est envoyé. La méthode ne dépend pas de l’hébergeur (`src-tauri/src/studio/creator_access.rs`).
 - Sans ce droit, l’agent ne peut ni placer une page, ni déclarer une fonction, ni créer un module. La publication ne
   propose que les marketplaces où la personne peut écrire.
 - Le droit est vérifié au lancement, à chaque ajout, retrait ou rafraîchissement d’un marketplace (toutes les 30
@@ -204,8 +204,8 @@ partagé reste son droit d’écriture.
 
 ## Derrière un réseau d’entreprise (marketplaces et partage par git)
 
-Les marketplaces et le partage des données d’équipe passent par git (`remote_git` de `src-tauri/src/marketplace.rs`,
-réglages réseau dans `src-tauri/src/git_network.rs`). Le premier essai est toujours git tel qu’il est réglé sur le
+Les marketplaces et le partage des données d’équipe passent par git (`remote_git` de `src-tauri/src/marketplace/mod.rs`,
+réglages réseau dans `src-tauri/src/platform/git_network.rs`). Le premier essai est toujours git tel qu’il est réglé sur le
 poste : rien ne change là où il fonctionne. Seulement après un échec, Alfred réessaie par des `-c` sur la ligne de
 commande, sans rien écrire dans la configuration git, et garde ce qui a réussi comme premier essai suivant :
 

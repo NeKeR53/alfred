@@ -1,5 +1,5 @@
 /**
- * Mode « données d’exemple », réglé module par module dans la base d’Alfred (voir `src-tauri/src/examples.rs`) :
+ * Mode « données d’exemple », réglé module par module dans la base d’Alfred (voir `src-tauri/src/studio/examples.rs`) :
  * les pages du module s’affichent même sans compte, et ses fonctions de connecteur rendent leurs exemples au lieu
  * d’appeler le service. La vue de l’espace (`snapshot.examples`) dit quels modules sont dans ce mode.
  */

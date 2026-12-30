@@ -1,4 +1,4 @@
-/** Commandes `clients.*` du backend (voir `src-tauri/src/clients.rs`) et leurs modèles. */
+/** Commandes `clients.*` du backend (voir `src-tauri/src/accounts/clients.rs`) et leurs modèles. */
 import { messages } from "../../i18n";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { VaultKind } from "../vault/api";

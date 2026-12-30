@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 
 use super::session;
 use super::Output;
-use crate::state::{AppState, ServerInfo};
+use crate::kernel::state::{AppState, ServerInfo};
 
 static CALLS: AtomicUsize = AtomicUsize::new(0);
 /// Outils que le faux modèle a reçus dans sa dernière requête.
@@ -101,7 +101,7 @@ pub(super) async fn scripted_opencode(root: &std::path::Path) {
 
 struct Chat {
     state: Arc<AppState>,
-    events: tokio::sync::broadcast::Receiver<crate::events::AppEvent>,
+    events: tokio::sync::broadcast::Receiver<crate::kernel::events::AppEvent>,
     handle: String,
     session: String,
     token: String,
@@ -360,7 +360,7 @@ async fn an_enclosed_agent_has_only_its_skills_and_writes_only_in_its_folders() 
     std::env::set_var("OPENCODE_CONFIG_CONTENT", json!({ "provider": { "faux": provider } }).to_string());
     let state = AppState::new(&root.join("data")).unwrap();
     let _ = state.server.set(ServerInfo { port: 9 });
-    let space = crate::space::types::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+    let space = crate::kernel::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
     let skills = space.root.join("skills");
     let (meteo, secret) = (skill(&skills, "meteo"), skill(&skills, "secret"));
     let perso = skill(&home.join(".claude/skills"), "perso");
@@ -369,12 +369,12 @@ async fn an_enclosed_agent_has_only_its_skills_and_writes_only_in_its_folders() 
     std::fs::create_dir_all(&outside).unwrap();
     let cwd = space.root.clone();
     state.set_space(Some(space));
-    let saved = crate::agent_roster::save_by_user(
+    let saved = crate::agents::agent_roster::save_by_user(
         &state,
         &json!({ "name": "Veille", "mission": "Suit la météo.", "skills": ["meteo"], "provider": "opencode" }),
     )
     .unwrap();
-    crate::agent_roster::bind(&state, "c-veille", saved["id"].as_str().unwrap()).unwrap();
+    crate::agents::agent_roster::bind(&state, "c-veille", saved["id"].as_str().unwrap()).unwrap();
 
     let before = Instant::now();
     let mut chat = Chat::open_as(&state, "c-veille", &cwd, None, "workspace").await;
@@ -487,7 +487,7 @@ async fn a_kept_script_runs_and_enters_an_automation() {
     });
     std::env::set_var("OPENCODE_CONFIG_CONTENT", json!({ "provider": { "faux": provider } }).to_string());
     let state = AppState::new(&root.join("data")).unwrap();
-    let space = crate::space::types::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+    let space = crate::kernel::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
     let skill = space.root.join("skills/outlookessai/scripts");
     std::fs::create_dir_all(&skill).unwrap();
     std::fs::write(skill.join("../SKILL.md"), "---\nname: outlookessai\ndescription: Mails.\n---\n").unwrap();
@@ -502,9 +502,9 @@ async fn a_kept_script_runs_and_enters_an_automation() {
     let passage = cwd.join(".alfred/automations/essai");
     std::fs::create_dir_all(&passage).unwrap();
     state.set_space(Some(space));
-    crate::server::start(state.clone()).await.unwrap();
-    crate::code_mode::testing::host(&state);
-    crate::agent_roster::save_by_user(
+    crate::entry::server::start(state.clone()).await.unwrap();
+    crate::skills::code_mode::testing::host(&state);
+    crate::agents::agent_roster::save_by_user(
         &state,
         &json!({ "id": "outlook", "name": "Outlook", "mission": "Lit les mails.", "skills": ["outlookessai"], "provider": "opencode", "capabilities": ["automations"] }),
     )
@@ -513,7 +513,7 @@ async fn a_kept_script_runs_and_enters_an_automation() {
     for (from, folder) in [("espace", &cwd), ("passage", &passage)] {
         for mode in ["auto", "ask", "workspace", "strict"] {
             let conversation = format!("c-{from}-{mode}");
-            crate::agent_roster::bind(&state, &conversation, "outlook").unwrap();
+            crate::agents::agent_roster::bind(&state, &conversation, "outlook").unwrap();
             let mut chat = Chat::open_as(&state, &conversation, folder, None, mode).await;
             let kept = chat.ask(&shell("alfred notebook_write --path scripts/releve.ts 'return (await api.skills.compteessai([input.n])).json;'".into())).await;
             assert!(kept.contains("saved"), "{conversation} : {kept}");

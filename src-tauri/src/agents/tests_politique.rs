@@ -10,9 +10,9 @@ use super::codex::{fence_profile, policy};
 use super::delegation::{self, claim};
 use super::opencode::permissions;
 use super::session::{apply_agent_fence, apply_scope, Autonomy, StartOptions};
-use crate::app_db::AgentScope;
-use crate::clients::testing::test_state;
-use crate::state::AppState;
+use crate::kernel::app_db::AgentScope;
+use crate::accounts::clients::testing::test_state;
+use crate::kernel::state::AppState;
 
 fn text(path: &Path) -> String {
     path.to_string_lossy().to_string()
@@ -24,7 +24,7 @@ fn mails(state: &AppState) {
     std::fs::create_dir_all(skill.join("scripts")).unwrap();
     std::fs::write(skill.join("SKILL.md"), "---\nname: olk\ndescription: Courrier.\n---\n").unwrap();
     std::fs::write(skill.join("scripts/envoyer.py"), "print(1)\n").unwrap();
-    crate::agent_roster::save_by_user(
+    crate::agents::agent_roster::save_by_user(
         state,
         &json!({ "id": "mails", "name": "Mails", "mission": "Trie les mails.", "skills": ["olk"] }),
     )
@@ -34,7 +34,7 @@ fn mails(state: &AppState) {
 /// Options d’une session, telles que `start` les prépare.
 fn options(state: &AppState, conversation: &str, autonomy: Autonomy) -> StartOptions {
     let space = state.space().unwrap();
-    let scope = crate::conversation_scope::scope_of(state, conversation);
+    let scope = crate::kernel::conversation_scope::scope_of(state, conversation);
     let mut options = StartOptions {
         cwd: text(&space.root),
         space_dir: Some(text(&space.root)),
@@ -49,7 +49,7 @@ fn options(state: &AppState, conversation: &str, autonomy: Autonomy) -> StartOpt
 
 fn passage(state: &AppState, conversation: &str) {
     let scope = AgentScope { module: "automatisation:tri".into(), ..Default::default() };
-    crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), conversation, &scope).unwrap();
+    crate::kernel::app_db::set_agent_scope(&state.app_db.lock().unwrap(), conversation, &scope).unwrap();
 }
 
 /// Un passage garde ce que la fiche accorde : skills, commandes, dossiers. Avant, son périmètre le traitait comme une
@@ -59,7 +59,7 @@ fn a_run_keeps_what_the_card_grants() {
     let (state, _dir) = test_state();
     mails(&state);
     for conversation in ["c-mails", "auto-mails"] {
-        crate::agent_roster::bind_delegate(&state, conversation, "mails").unwrap();
+        crate::agents::agent_roster::bind_delegate(&state, conversation, "mails").unwrap();
     }
     passage(&state, "auto-mails");
     let thread = options(&state, "c-mails", Autonomy::Ask);
@@ -72,7 +72,7 @@ fn a_run_keeps_what_the_card_grants() {
     passage(&state, "auto-alfred");
     assert!(!options(&state, "auto-alfred", Autonomy::Ask).given_skills_only);
     let page = AgentScope { module: "notes".into(), ..Default::default() };
-    crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "page", &page).unwrap();
+    crate::kernel::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "page", &page).unwrap();
     assert!(options(&state, "page", Autonomy::Ask).given_skills_only);
 }
 
@@ -82,7 +82,7 @@ fn an_agent_runs_with_the_policy_of_alfred() {
     let (state, _dir) = test_state();
     mails(&state);
     for conversation in ["c-mails", "d-mails", "auto-mails"] {
-        crate::agent_roster::bind_delegate(&state, conversation, "mails").unwrap();
+        crate::agents::agent_roster::bind_delegate(&state, conversation, "mails").unwrap();
     }
     passage(&state, "auto-mails");
     let alfred = options(&state, "c-alfred", Autonomy::Ask);
@@ -112,7 +112,7 @@ fn a_delegate_takes_the_mode_of_its_coordinator() {
     let (state, _dir) = test_state();
     mails(&state);
     for conversation in ["mode-mails", "mode-limite", "auto-mode"] {
-        crate::agent_roster::bind(&state, conversation, "mails").unwrap();
+        crate::agents::agent_roster::bind(&state, conversation, "mails").unwrap();
     }
     passage(&state, "auto-mode");
     let space = text(&state.space().unwrap().root);
@@ -126,7 +126,7 @@ fn a_delegate_takes_the_mode_of_its_coordinator() {
             rusqlite::params![space, json!({ "id": "mode-limite", "agent": "mails", "autonomy": "workspace" }).to_string()],
         )
         .unwrap();
-    crate::consents::TEST_AUTONOMY.lock().unwrap().push(("mode-alfred-total", Autonomy::Auto));
+    crate::agents::consents::TEST_AUTONOMY.lock().unwrap().push(("mode-alfred-total", Autonomy::Auto));
     let one = json!({ "tasks": [{ "key": "a", "goal": "Trier" }] });
     for conversation in ["mode-alfred", "mode-alfred-total", "mode-mails", "mode-limite", "auto-mode"] {
         // Conversation marquée « Répartir le travail » : la seule qui lance encore un worker à part (AP-87).
@@ -136,7 +136,7 @@ fn a_delegate_takes_the_mode_of_its_coordinator() {
         delegation::call(&state, conversation, "delegate", &one).unwrap().unwrap();
     }
     let all: Vec<Value> = claim(&state, None, &[], &[]).unwrap();
-    crate::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| *conversation != "mode-alfred-total");
+    crate::agents::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| *conversation != "mode-alfred-total");
     let mode = |coordinator: &str| all.iter().find(|task| task["coordinator"] == coordinator).unwrap()["autonomy"].clone();
     assert_eq!(mode("mode-alfred"), "ask");
     assert_eq!(mode("mode-alfred-total"), "auto");
@@ -151,7 +151,7 @@ fn a_delegate_takes_the_mode_of_its_coordinator() {
 async fn existing_threads_take_the_mode_of_alfred_once() {
     let (state, _dir) = test_state();
     mails(&state);
-    crate::agent_roster::save_by_user(&state, &json!({ "id": "veille", "name": "Veille", "mission": "Lit la presse." })).unwrap();
+    crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "veille", "name": "Veille", "mission": "Lit la presse." })).unwrap();
     let space = text(&state.space().unwrap().root);
     // Fiches d’avant AP-95 : la case « Écrire dans son dossier » y est encore écrite.
     for (id, free) in [("mails", json!(["espace"])), ("veille", json!([]))] {
@@ -180,7 +180,7 @@ async fn existing_threads_take_the_mode_of_alfred_once() {
     put("page", json!({ "agent": "mails", "autonomy": "workspace", "origin": { "reference": "notes/accueil", "agent": true } }));
     put("fil-alfred", json!({ "autonomy": "workspace" }));
     let modes = || async {
-        let listed = crate::conversations::handle(&state, "conversations.list", &json!({})).await.unwrap().unwrap();
+        let listed = crate::agents::conversations::handle(&state, "conversations.list", &json!({})).await.unwrap().unwrap();
         listed.as_array().unwrap().iter().map(|item| (item["id"].as_str().unwrap().to_string(), item["autonomy"].as_str().unwrap().to_string())).collect::<std::collections::BTreeMap<_, _>>()
     };
     let first = modes().await;
@@ -200,7 +200,7 @@ fn nobody_waits_for_a_card_in_a_run() {
     use super::unattended::{answer, take, Limits, Request};
     let (state, _dir) = test_state();
     mails(&state);
-    crate::agent_roster::bind_delegate(&state, "auto-carte", "mails").unwrap();
+    crate::agents::agent_roster::bind_delegate(&state, "auto-carte", "mails").unwrap();
     passage(&state, "auto-carte");
     let run = options(&state, "auto-carte", Autonomy::Ask);
     let cwd = state.space().unwrap().root;
@@ -217,7 +217,7 @@ fn nobody_waits_for_a_card_in_a_run() {
     // Dossier donné en lecture seule par la fiche : la frontière tient aussi dans un passage.
     std::fs::create_dir_all(cwd.join("contrats/notes")).unwrap();
     let mut limited = options(&state, "auto-carte", Autonomy::Ask);
-    limited.agent_folders.push(crate::agent_skill_fence::AgentFolder { path: cwd.join("contrats"), writable: false });
+    limited.agent_folders.push(crate::agents::agent_skill_fence::AgentFolder { path: cwd.join("contrats"), writable: false });
     let module = answer(&state, Some("auto-carte"), Autonomy::Ask, &Limits::of(&limited), Request::Command { command: "rm -r contrats/notes", cwd: &cwd });
     assert!(module.unwrap().unwrap_err().contains("lecture seule"));
     let said = take("auto-carte").unwrap();

@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use super::prepared::{self, Outcome};
 use super::questions::{Answer, Question};
 use crate::agents::{session, Output};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 const SKILL: &str = "---
 name: courriel
@@ -51,7 +51,7 @@ const ORDERS: &[(&str, &str)] = &[
 
 async fn turn(state: &Arc<AppState>, provider: &str, conversation: &str, order: &str) {
     let root = state.space().unwrap().root.clone();
-    let bound = crate::agent_roster::bind(state, conversation, "mails").unwrap();
+    let bound = crate::agents::agent_roster::bind(state, conversation, "mails").unwrap();
     let mut events = state.events.subscribe();
     let mut args = json!({ "provider": provider, "cwd": root, "spaceDir": root, "autonomy": "auto", "conversation": conversation, "instructions": bound["instructions"] });
     if let Ok(model) = std::env::var("ALFRED_TEST_MODEL") {
@@ -103,9 +103,9 @@ async fn an_agent_prepares_its_mail(provider: &str) {
     std::fs::write(space.root.join("plan.pdf"), "%PDF-1.4 essai").unwrap();
     let files = space.root.display().to_string();
     state.set_space(Some(space));
-    crate::code_mode_skills::TEST_DIRS.lock().unwrap().push(home.join("bin"));
-    crate::server::start(state.clone()).await.unwrap();
-    crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Gère les mails de l’utilisateur.", "skills": ["courriel"], "autonomy": "auto" })).unwrap();
+    crate::skills::code_mode_skills::TEST_DIRS.lock().unwrap().push(home.join("bin"));
+    crate::entry::server::start(state.clone()).await.unwrap();
+    crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Gère les mails de l’utilisateur.", "skills": ["courriel"], "autonomy": "auto" })).unwrap();
     let log = || -> Vec<Value> { std::fs::read_to_string(home.join("bin/envois")).unwrap_or_default().lines().map(|line| serde_json::from_str(line).unwrap()).collect() };
     let (mut prepared, mut early) = (0, 0);
     let only = std::env::var("ALFRED_TEST_ORDER").ok();

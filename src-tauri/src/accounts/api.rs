@@ -3,7 +3,6 @@
 //! Le contrat du domaine : ce que les autres peuvent lui demander, et les données échangées. Il ne cite que le noyau et
 //! d’autres contrats. Un appelant passe par `state.port::<dyn accounts::api::…>()` (`docs/domaines.md`).
 
-#![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,9 +13,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
-use crate::error::{AppError, AppResult};
-use crate::space::types::Space;
-use crate::state::AppState;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::space::Space;
+use crate::kernel::state::AppState;
 
 mod cli;
 
@@ -58,18 +57,12 @@ pub trait Services: Send + Sync {
     fn find(&self, space: &Space, module: &str, need: &str) -> AppResult<Service>;
     /// Le service `id` ; `None` s’il n’existe pas, une erreur si son fichier est illisible.
     fn get(&self, space: &Space, id: &str) -> AppResult<Option<Service>>;
-    /// Les services lisibles de l’espace.
-    fn all(&self, space: &Space) -> Vec<Service>;
     /// Les services dont un compte peut servir au besoin, le sien d’abord.
     fn compatible(&self, space: &Space, module: &str, need: &str) -> Vec<Service>;
     /// Service et compte que viserait le besoin : le compte `wanted`, sinon celui par défaut ; `None` sans service.
     fn account_of(&self, space: &Space, module: &str, need: &str, wanted: Option<&str>) -> Option<(String, String)>;
-    /// Le fichier du service existe.
-    fn exists(&self, space: &Space, id: &str) -> bool;
     /// Libellés des comptes qui utilisent cette entrée du coffre.
     fn using_secret(&self, space: &Space, secret: &str) -> Vec<String>;
-    /// Services et demandes des modules, comme les montrent les Réglages.
-    fn overview(&self, state: &Arc<AppState>) -> AppResult<Value>;
     /// Comptes qu’un besoin offre au demandeur : `[{ id, label, default }]`.
     fn accounts_for(&self, state: &Arc<AppState>, subject: &Subject, need: &str) -> AppResult<Value>;
     /// Compte confié à un outil en ligne de commande : mêmes contrôles qu’une requête, puis son propre accord.

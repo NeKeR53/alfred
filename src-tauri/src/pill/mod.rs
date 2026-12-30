@@ -105,9 +105,9 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
-use crate::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::ai::api::By;
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 use crate::voice::api::Origin;
 use crate::voice::api::vad::{Endpointer, Endpointing, VadEvent};
 use commands::command_result;
@@ -677,7 +677,7 @@ fn about(known: Option<subject::Reminder>, found: Option<subject::Reminder>) -> 
 /// Le texte d’une réponse tel que la carte le montre : entier, et coupé avec « … » au-delà de `MAX_SHOWN`, sans signe
 /// ouvert.
 fn shown_text(text: &str) -> String {
-    crate::inline_text::cut(text, MAX_SHOWN)
+    crate::kernel::inline_text::cut(text, MAX_SHOWN)
 }
 
 /// La réponse part : l’action préparée se lance, sinon l’agent s’en charge.
@@ -697,7 +697,7 @@ fn leaves(question: Question, answer: Answer) -> Effect {
 
 /// Les premiers mots de la demande à laquelle la question répond, quand l’agent ne l’a pas résumée (AP-145).
 fn request_of(state: &AppState, conversation: &str) -> Option<String> {
-    let data: Value = crate::blocking::run(|| {
+    let data: Value = crate::kernel::blocking::run(|| {
         let db = state.app_db.lock().ok()?;
         let data: String = db.query_row("SELECT data FROM conversations WHERE id = ?1", [conversation], |row| row.get(0)).ok()?;
         serde_json::from_str(&data).ok()
@@ -718,31 +718,31 @@ fn pill_context() -> Value {
 }
 
 #[track_caller]
-fn pill() -> crate::held::Guard<'static, Pill> {
+fn pill() -> crate::kernel::held::Guard<'static, Pill> {
     let mut pill = pill_lock().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     tell::note_ended(&mut pill);
     pill
 }
 
-fn pill_lock() -> &'static crate::held::Mutex<Pill> {
-    static PILL: OnceLock<crate::held::Mutex<Pill>> = OnceLock::new();
-    PILL.get_or_init(|| crate::held::Mutex::new("pastille", Pill::default()))
+fn pill_lock() -> &'static crate::kernel::held::Mutex<Pill> {
+    static PILL: OnceLock<crate::kernel::held::Mutex<Pill>> = OnceLock::new();
+    PILL.get_or_init(|| crate::kernel::held::Mutex::new("pastille", Pill::default()))
 }
 
 /// La pastille est-elle prise, et d’où (gardien des verrous, AP-185) ? Sans l’attendre.
-pub(crate) fn taken() -> Option<crate::held::Taken> {
+pub(crate) fn taken() -> Option<crate::kernel::held::Taken> {
     pill_lock().taken()
 }
 
 /// Gel d’essai (copie isolée, AP-185) : la tenir sans la rendre.
 pub(crate) fn freeze() -> ! {
     let _pill = pill();
-    crate::liveness::forever()
+    crate::kernel::liveness::forever()
 }
 
 /// Essais : la prendre sans la rendre, comme le défaut d’AP-184.
 #[cfg(all(test, unix))]
-pub(crate) fn hold_for_test() -> crate::held::Guard<'static, Pill> {
+pub(crate) fn hold_for_test() -> crate::kernel::held::Guard<'static, Pill> {
     pill()
 }
 
@@ -798,7 +798,7 @@ fn other_leader(state: &AppState, conversation: &str) -> Option<(String, String)
         return Some((agent.clone(), name.unwrap_or(agent)));
     }
     state.port::<dyn crate::agents::api::Delegations>().is_delegate(state, conversation)
-        .then(|| (crate::agents::api::WORKER.to_string(), crate::i18n::tr("Worker")))
+        .then(|| (crate::agents::api::WORKER.to_string(), crate::kernel::i18n::tr("Worker")))
 }
 
 /// La réponse de cette conversation se lit-elle dans le fil d’Alfred (ni un autre agent, ni un délégué) ?
@@ -853,7 +853,7 @@ where
     F: std::future::Future + Send + 'static,
     F::Output: Send + 'static,
 {
-    drop(tauri::async_runtime::spawn(crate::blocking::off_workers(future)));
+    drop(tauri::async_runtime::spawn(crate::kernel::blocking::off_workers(future)));
 }
 
 /// Branche la pastille au démarrage : questions gardées, raccourci, événement « Parler à Alfred ».
@@ -863,7 +863,7 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
     let mut cut = Vec::new();
     let stored_questions = match state.app_db.lock() {
         Ok(db) => {
-            let read = |key: &str| crate::app_db::get_setting(&db, key).ok().flatten();
+            let read = |key: &str| crate::kernel::app_db::get_setting(&db, key).ok().flatten();
             let wanted = shortcut::resolve(|slot| read(slot.setting()), read(WINDOW_SHORTCUTS).as_ref());
             for slot in shortcut::Slot::ALL {
                 shortcut::remember(slot, &wanted[slot as usize]);
@@ -877,7 +877,7 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
                 Ok(found) => cut = found,
                 Err(error) => log::warn!("Tours coupés par l’arrêt non relus : {}", error.message),
             }
-            crate::app_db::get_setting(&db, QUESTIONS_SETTING).ok().flatten()
+            crate::kernel::app_db::get_setting(&db, QUESTIONS_SETTING).ok().flatten()
         }
         Err(_) => None,
     };
@@ -911,10 +911,10 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
 fn keep_icon_visible(state: &Arc<AppState>) {
     let state = state.clone();
     std::thread::spawn(move || {
-        let done = state.app_db.lock().ok().and_then(|db| crate::app_db::get_setting(&db, PROMOTED_SETTING).ok().flatten()).is_some();
+        let done = state.app_db.lock().ok().and_then(|db| crate::kernel::app_db::get_setting(&db, PROMOTED_SETTING).ok().flatten()).is_some();
         promotion::promote_once(done, || {
             if let Ok(db) = state.app_db.lock() {
-                let _ = crate::app_db::set_setting(&db, PROMOTED_SETTING, &json!(true));
+                let _ = crate::kernel::app_db::set_setting(&db, PROMOTED_SETTING, &json!(true));
             }
         });
     });
@@ -1033,11 +1033,11 @@ pub fn talk() {
 /// Conversation « Pastille » de l’agent Alfred : celle gardée, ou un identifiant neuf que la coquille créera.
 fn pill_conversation(state: &AppState) -> AppResult<String> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    if let Some(id) = crate::app_db::get_setting(&db, CONVERSATION_SETTING)?.and_then(|value| value.as_str().map(str::to_string)) {
+    if let Some(id) = crate::kernel::app_db::get_setting(&db, CONVERSATION_SETTING)?.and_then(|value| value.as_str().map(str::to_string)) {
         return Ok(id);
     }
     let id = format!("pastille-{}", uuid::Uuid::new_v4().simple());
-    crate::app_db::set_setting(&db, CONVERSATION_SETTING, &json!(id))?;
+    crate::kernel::app_db::set_setting(&db, CONVERSATION_SETTING, &json!(id))?;
     Ok(id)
 }
 
@@ -1114,7 +1114,7 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
             }
             Effect::Send { conversation, text, question, contexts, said } => {
                 // La réponse va à l’agent qui a posé la question : c’est lui qui travaille, pas Alfred (AP-64).
-                if conversation.as_deref().is_some_and(|id| crate::blocking::run(|| other_leader(state, id)).is_some()) {
+                if conversation.as_deref().is_some_and(|id| crate::kernel::blocking::run(|| other_leader(state, id)).is_some()) {
                     pill().hand_over();
                 }
                 publish(state, false);

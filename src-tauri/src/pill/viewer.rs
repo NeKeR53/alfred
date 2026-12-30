@@ -18,8 +18,8 @@ use serde_json::{json, Value};
 use tauri::http::{Response, StatusCode};
 
 use super::questions::Show;
-use crate::error::{AppError, AppResult};
-use crate::i18n::fr;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::i18n::fr;
 
 /// Protocole qui donne à la grande vue les octets du contenu affiché.
 pub const SCHEME: &str = "alfred-view";
@@ -306,8 +306,8 @@ fn part_of(range: &str, size: u64) -> Option<(u64, u64)> {
 /// Un geste de l’utilisateur sur le fichier montré.
 pub fn act_on(path: &Path, gesture: &str) -> AppResult<()> {
     match gesture {
-        "open" => crate::host_open::open_with_system(path, false),
-        "reveal" => crate::host_open::open_with_system(path, true),
+        "open" => crate::platform::host_open::open_with_system(path, false),
+        "reveal" => crate::platform::host_open::open_with_system(path, true),
         "copy" => {
             std::fs::metadata(path).map_err(|error| unreadable(&error))?;
             super::clipboard::copy_files(&[path])
@@ -321,7 +321,7 @@ mod tests {
     use super::*;
 
     fn showing() -> std::sync::Arc<dyn Showing> {
-        crate::clients::testing::test_state().0.ports.get()
+        crate::accounts::clients::testing::test_state().0.ports.get()
     }
 
     /// Sans convertisseur : ni LibreOffice ni PowerPoint ne se lancent dans un essai.

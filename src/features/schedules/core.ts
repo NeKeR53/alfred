@@ -1,4 +1,4 @@
-/** Commandes `schedules.*` du backend (voir `src-tauri/src/schedules.rs`). */
+/** Commandes `schedules.*` du backend (voir `src-tauri/src/functions/schedules.rs`). */
 import { messages } from "../../i18n";
 
 export interface ScheduleItem {

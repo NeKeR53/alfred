@@ -221,13 +221,13 @@ impl Step {
     /// Ce qu’on montre au Journal et dans une ligne : la fonction, la capacité, la question ou l’agent.
     pub(super) fn label(&self) -> String {
         if self.ask.is_some() {
-            return crate::i18n::fr("question à l’utilisateur").into();
+            return crate::kernel::i18n::fr("question à l’utilisateur").into();
         }
         match (&self.capability, &self.agent) {
-            (Some(capability), _) => crate::i18n::fr(format!("capacité {capability}")),
-            (_, Some(StepAgent { page: Some(page), .. })) => crate::i18n::fr(format!("agent de la page {}", page.reference)),
-            (_, Some(StepAgent { id: Some(id), .. })) => crate::i18n::fr(format!("agent {id}")),
-            (_, Some(_)) => crate::i18n::fr("agent Alfred").into(),
+            (Some(capability), _) => crate::kernel::i18n::fr(format!("capacité {capability}")),
+            (_, Some(StepAgent { page: Some(page), .. })) => crate::kernel::i18n::fr(format!("agent de la page {}", page.reference)),
+            (_, Some(StepAgent { id: Some(id), .. })) => crate::kernel::i18n::fr(format!("agent {id}")),
+            (_, Some(_)) => crate::kernel::i18n::fr("agent Alfred").into(),
             _ => self.function.clone(),
         }
     }
@@ -400,16 +400,16 @@ impl Action {
         match self {
             Self::Steps { steps } if steps.len() == 1 => steps[0].label(),
             Self::Steps { steps } => {
-                crate::i18n::fr(format!("{} étapes : {}", steps.len(), steps.iter().map(Step::label).collect::<Vec<_>>().join(" → ")))
+                crate::kernel::i18n::fr(format!("{} étapes : {}", steps.len(), steps.iter().map(Step::label).collect::<Vec<_>>().join(" → ")))
             }
-            Self::Script { function, .. } => crate::i18n::fr(format!("script {function}")),
+            Self::Script { function, .. } => crate::kernel::i18n::fr(format!("script {function}")),
             Self::Agent { page: Some(page), conversation: Some(_), .. } => {
-                crate::i18n::fr(format!("agent de la page {}, conversation existante", page.reference))
+                crate::kernel::i18n::fr(format!("agent de la page {}, conversation existante", page.reference))
             }
-            Self::Agent { page: Some(page), .. } => crate::i18n::fr(format!("agent de la page {}", page.reference)),
-            Self::Agent { conversation: Some(_), .. } => crate::i18n::fr("agent, conversation existante").into(),
+            Self::Agent { page: Some(page), .. } => crate::kernel::i18n::fr(format!("agent de la page {}", page.reference)),
+            Self::Agent { conversation: Some(_), .. } => crate::kernel::i18n::fr("agent, conversation existante").into(),
             Self::Agent { .. } => "agent".into(),
-            Self::Unreadable => crate::i18n::fr("action illisible").into(),
+            Self::Unreadable => crate::kernel::i18n::fr("action illisible").into(),
         }
     }
 }
@@ -455,7 +455,7 @@ pub(super) fn code_hash(space: &Space, reference: &str) -> String {
     if crate::agents::api::parse(reference).is_some() {
         // Script gardé d’un agent (AP-97) : son fichier seul ; la version actuelle tourne, sans accord à redonner.
         let code = crate::agents::api::scripts::file(space, reference).ok().and_then(|file| std::fs::read(file).ok());
-        return code.map_or_else(|| "absent".into(), |code| crate::hex::encode(&Sha256::digest(&code)));
+        return code.map_or_else(|| "absent".into(), |code| crate::kernel::hex::encode(&Sha256::digest(&code)));
     }
     let Some((module, function)) = reference.split_once('/') else { return "absent".into() };
     let declaration = space
@@ -468,7 +468,7 @@ pub(super) fn code_hash(space: &Space, reference: &str) -> String {
         Ok(bytes) => hasher.update(&bytes),
         Err(_) => hasher.update(b"absent"),
     }
-    crate::hex::encode(&hasher.finalize())
+    crate::kernel::hex::encode(&hasher.finalize())
 }
 
 impl Automation {

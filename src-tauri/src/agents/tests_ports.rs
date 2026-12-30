@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 pub(crate) fn test_skills<T: ?Sized + Send + Sync + 'static>() -> Arc<T> {
-    let ports = crate::ports::Ports::default();
+    let ports = crate::kernel::ports::Ports::default();
     crate::skills::provide::register(&ports);
     ports.get()
 }

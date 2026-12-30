@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use super::listen::{Voices, VOICES};
 use super::{load_voices, Voiced, EMBEDDING};
-use crate::model_files::ModelSpec;
+use crate::ai::model_files::ModelSpec;
 
 /// Un seul environnement ONNX par processus : les modèles se partagent. L’essai n’a qu’un fil.
 struct Shared(Rc<Voiced>);
@@ -19,7 +19,7 @@ struct Shared(Rc<Voiced>);
 unsafe impl Send for Shared {}
 
 impl Shared {
-    fn answer(&self, args: &Value) -> crate::error::AppResult<Value> {
+    fn answer(&self, args: &Value) -> crate::kernel::error::AppResult<Value> {
         self.0.answer(args)
     }
 }
@@ -38,7 +38,7 @@ fn banc_des_voix() {
             rows.map(Result::unwrap).collect()
         }
     };
-    let cache = crate::model_files::hub_cache();
+    let cache = crate::ai::model_files::hub_cache();
     let installed = |spec: &ModelSpec| spec.installed_in(Path::new("/nonexistent"), &cache).expect("modèle dans le cache").dir;
     let voices_models = Rc::new(load_voices(&installed(&VOICES), &installed(&EMBEDDING)).unwrap());
     let speech = crate::voice::dictation_models::find("parakeet-ultra").and_then(|level| level.path()).expect("Parakeet Ultra dans le cache");

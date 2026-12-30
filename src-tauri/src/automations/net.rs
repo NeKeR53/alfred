@@ -95,7 +95,7 @@ pub(super) fn refused(state: &Arc<AppState>, space: &str, automation: &Automatio
     if count != Some(REFUSALS_TOLD) {
         return;
     }
-    let since = holder.map_or_else(crate::app_db::now, |holder| holder.since.clone());
+    let since = holder.map_or_else(crate::kernel::app_db::now, |holder| holder.since.clone());
     let (state, space, automation) = (state.clone(), space.to_string(), automation.clone());
     // Hors du fil appelant : la pastille, que ce message touche à la fin, peut ne pas répondre.
     std::thread::spawn(move || {
@@ -113,7 +113,7 @@ struct Told {
 
 impl Told {
     fn tell(&self, state: &Arc<AppState>) {
-        let title = crate::i18n::translate(&self.title);
+        let title = crate::kernel::i18n::translate(&self.title);
         state.port::<dyn crate::pill::api::Attention>().tell(state, crate::pill::api::News { agent: &self.owner, title: &title, failed: true, ..Default::default() });
     }
 }
@@ -138,7 +138,7 @@ fn stuck(state: &Arc<AppState>, space: &str, automation: &Automation, since: &st
     if !first.unwrap_or(false) {
         return None;
     }
-    let title = crate::i18n::fr(format!("« {} » n’a pas été fait depuis {}.", automation.name, clock(since)));
+    let title = crate::kernel::i18n::fr(format!("« {} » n’a pas été fait depuis {}.", automation.name, clock(since)));
     state.emit(
         "automation:alert",
         json!({
@@ -204,7 +204,7 @@ fn bury(state: &Arc<AppState>, key: &str, passage: &Arc<Passage>, silent: Durati
     let Some((space, id)) = key.split_once('\u{0}') else { return };
     let (id, supervising) = id.strip_suffix(":superviser").map_or((id, false), |id| (id, true));
     let minutes = silent.as_secs() / 60;
-    let error = AppError::new(crate::i18n::fr(format!("Passage interrompu : il n’avançait plus depuis {minutes} min.")));
+    let error = AppError::new(crate::kernel::i18n::fr(format!("Passage interrompu : il n’avançait plus depuis {minutes} min.")));
     log::warn!("automatisation {id} : passage libéré, sans progrès depuis {minutes} min");
     let conversation = passage.conversation.lock().ok().and_then(|known| known.clone());
     let automation = lock_db(state).and_then(|db| existing(&db, space, id)).ok();

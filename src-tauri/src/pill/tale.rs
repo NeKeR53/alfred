@@ -20,7 +20,7 @@ use super::questions::{self, Answer, Browse, Question, SpokenPreview};
 use super::viewer::Kind;
 use super::{Effect, Phase, Pill};
 use crate::meetings::api::AlfredInMeeting;
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 use crate::voice::api::{Speaker, Told};
 
 /// Débit de la voix tant qu’aucune étape n’a été dite, en caractères par seconde, et ses bornes.
@@ -710,7 +710,7 @@ pub(super) fn follow(state: &Arc<AppState>) {
             |phrase, title, conversation, voice, started| {
                 let state = state.clone();
                 async move {
-                    let source = crate::i18n::tr(&crate::i18n::fr(format!("Récit : {title}")));
+                    let source = crate::kernel::i18n::tr(&crate::kernel::i18n::fr(format!("Récit : {title}")));
                     // Les mots d’un récit se lisent à l’écran : aucune trace par étape.
                     let aloud = super::pill().tale.as_ref().is_some_and(|tale| tale.aloud) || super::request::asked_aloud(&conversation);
                     let speaker = Speaker { source: Some(source), written: true, voice, aloud, ..Speaker::of_reply(&state, &conversation) };
@@ -735,7 +735,7 @@ const NOTHING_SAID: Duration = Duration::from_secs(6);
 /// une réunion où il demande le récit, l’enregistrement écrit du silence, comme pour « Dire ».
 async fn say_step(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, started: oneshot::Sender<()>) -> Told {
     let live = super::live::active();
-    let headset = live && super::live::load(state).barge_in && crate::blocking::run(|| state.port::<dyn crate::voice::api::Microphone>().headset());
+    let headset = live && super::live::load(state).barge_in && crate::kernel::blocking::run(|| state.port::<dyn crate::voice::api::Microphone>().headset());
     let meeting = state.port::<dyn AlfredInMeeting>();
     let started_mask = (headset || speaker.aloud && !live).then(|| meeting.speech_starts(phrase, headset).ok()).flatten();
     let masked = started_mask.is_some();
@@ -790,7 +790,7 @@ const HEARD_BREATH: Duration = Duration::from_millis(1_000);
 /// Joue une étape, puis passe à la suivante. `say` : la voix ; elle prévient quand elle se fait entendre.
 async fn play<P, V, F>(run: u64, pill: P, show: impl Fn(), say: V)
 where
-    P: Fn() -> crate::held::Guard<'static, Pill>,
+    P: Fn() -> crate::kernel::held::Guard<'static, Pill>,
     V: FnOnce(String, String, String, Option<String>, oneshot::Sender<()>) -> F,
     F: std::future::Future<Output = Told>,
 {
@@ -874,7 +874,7 @@ where
 /// temps d’un coup d’œil.
 async fn watch<P>(run: u64, pill: P, show: impl Fn())
 where
-    P: Fn() -> crate::held::Guard<'static, Pill>,
+    P: Fn() -> crate::kernel::held::Guard<'static, Pill>,
 {
     if pill().tale_films(run) {
         show();
@@ -904,7 +904,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::held::{Guard, Mutex as Held};
+    use crate::kernel::held::{Guard, Mutex as Held};
     use serde_json::json;
     use std::cell::Cell;
     use std::sync::OnceLock;
@@ -954,7 +954,7 @@ mod tests {
     /// Sa demande dite dans une conversation continue compte comme la sienne : la présentation s’ouvre et se raconte.
     #[tokio::test(flavor = "multi_thread")]
     async fn asked_in_a_conversation_it_opens_by_itself() {
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         let mut pill = Pill::default();
         let (effect, _) = pill.route_said("Ok Alfred, lance la présentation", None, 0);
         let Effect::Send { said, .. } = effect else { panic!("la demande part") };
@@ -1140,7 +1140,7 @@ mod tests {
     /// Laya lit « enchaîne donc » comme « suivant » : un récit arrêté reprend sur place, un récit en cours avance.
     #[test]
     fn a_next_read_by_laya_resumes_a_paused_tale() {
-        use crate::learned::gestes::Gesture;
+        use crate::ai::learned::gestes::Gesture;
         let heard = |pill: &Pill| Heard::read(&pill.screen().unwrap(), Gesture::Next, Act::Browse(Browse::Next));
         let mut pill = deck();
         says(&mut pill, "Pause");
@@ -1266,7 +1266,7 @@ mod tests {
     async fn an_announced_tale_is_told_with_the_voice_it_was_asked_with() {
         let _one = crate::voice::elsewhere::tests::ONE.lock().await;
         crate::voice::elsewhere::tests::pretend(false, false);
-        let (state, _dir) = crate::clients::testing::test_state();
+        let (state, _dir) = crate::accounts::clients::testing::test_state();
         let mine = crate::voice::library::tests::add_voice(&state, "Ma voix");
         let args = json!({
             "question": "Présentation du chantier",
@@ -1276,7 +1276,7 @@ mod tests {
                 { "id": "b", "title": "Deux", "show": { "label": "Deux", "body": "Le budget.", "say": "Seconde diapositive avec sa voix." } },
             ],
         });
-        let answer = crate::agent_tools::run_tool(&state, "essai-ma-voix", "ask_user", &args).await.unwrap();
+        let answer = crate::entry::agent_tools::run_tool(&state, "essai-ma-voix", "ask_user", &args).await.unwrap();
         assert_eq!((&answer["announced"], &answer["opened"]), (&json!(true), &json!(false)), "{answer}");
         let id = answer["asked"].as_str().unwrap();
         let known = super::super::pill().contents.iter().find(|known| known.question.id == id).unwrap().clone();

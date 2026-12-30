@@ -5,24 +5,24 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::clients::testing::test_state;
-use crate::state::AppState;
+use crate::accounts::clients::testing::test_state;
+use crate::kernel::state::AppState;
 
 /// Agent « outlook » : un skill dont la commande est `command`, et la liste de capacités donnée.
 fn agent(state: &AppState, conversation: &str, command: &str, capabilities: Value) {
     let skill = state.space().unwrap().root.join("skills").join(command);
     std::fs::create_dir_all(&skill).unwrap();
     std::fs::write(skill.join("SKILL.md"), format!("---\nname: {command}\ndescription: Mails.\n---\n`{command} list`.\n")).unwrap();
-    crate::agent_roster::save_by_user(
+    crate::agents::agent_roster::save_by_user(
         state,
         &json!({ "id": "outlook", "name": "Outlook", "mission": "Lit les mails.", "skills": [command], "capabilities": capabilities }),
     )
     .unwrap();
-    crate::agent_roster::bind(state, conversation, "outlook").unwrap();
+    crate::agents::agent_roster::bind(state, conversation, "outlook").unwrap();
 }
 
 async fn keep(state: &Arc<AppState>, conversation: &str, name: &str, code: &str) {
-    crate::agent_tools::run_tool(state, conversation, "notebook_write", &json!({ "path": format!("scripts/{name}.ts"), "text": code })).await.unwrap();
+    crate::entry::agent_tools::run_tool(state, conversation, "notebook_write", &json!({ "path": format!("scripts/{name}.ts"), "text": code })).await.unwrap();
 }
 
 /// Refus 1 : `create_automation` n’accepte qu’une fonction de module.
@@ -38,7 +38,7 @@ async fn an_agent_puts_its_kept_script_in_an_automation() {
             { "capability": "shell.notify", "input": { "title": "Relève" }, "when": "$prev.total > 0" }
         ] })),
     ] {
-        let made = crate::agent_tools::run_tool(
+        let made = crate::entry::agent_tools::run_tool(
             &state,
             "garde-cree",
             "create_automation",
@@ -57,11 +57,11 @@ async fn an_agent_runs_its_kept_script_whatever_its_sheet() {
     agent(&state, "garde-lance", "olklance", json!(["automations"]));
     keep(&state, "garde-lance", "releve", "// relève\nreturn 1;").await;
     // Sans interface, l’exécution n’aboutit pas : seul le refus compte ici. `--input` illisible s’arrête avant le cadre.
-    let refused = crate::agent_cli::handle(&state, "garde-lance", &json!({ "argv": ["run", "-", "--input", "{"], "stdin": "return 1;" })).await.unwrap_err();
+    let refused = crate::entry::agent_cli::handle(&state, "garde-lance", &json!({ "argv": ["run", "-", "--input", "{"], "stdin": "return 1;" })).await.unwrap_err();
     assert!(refused.message.contains("attend du JSON"), "{}", refused.message);
 
     // Par son nom court, d’où que parte la commande ; l’entrée arrive de PowerShell sans guillemets, coupée aux espaces.
-    crate::code_mode::testing::host(&state);
+    crate::skills::code_mode::testing::host(&state);
     keep(&state, "garde-lance", "double", "return { total: input.n * 2, depuis: input.depuis };").await;
     let elsewhere = tempfile::tempdir().unwrap();
     for argv in [
@@ -69,18 +69,18 @@ async fn an_agent_runs_its_kept_script_whatever_its_sheet() {
         json!(["run", "scripts/double.ts", "--input", "{n:", "3,", "depuis:", "hier}"]),
         json!(["run", "scripts\\double.ts", "--input", "{n:3,depuis:hier}"]),
     ] {
-        let ran = crate::agent_cli::handle(&state, "garde-lance", &json!({ "argv": argv, "cwd": elsewhere.path() })).await;
+        let ran = crate::entry::agent_cli::handle(&state, "garde-lance", &json!({ "argv": argv, "cwd": elsewhere.path() })).await;
         let ran = ran.unwrap_or_else(|error| panic!("{argv} : {}", error.message));
         assert_eq!(ran["result"], json!({ "total": 6, "depuis": "hier" }), "{argv} : {ran}");
     }
-    let absent = crate::agent_cli::handle(&state, "garde-lance", &json!({ "argv": ["run", "scripts/absent.ts"], "cwd": elsewhere.path() })).await.unwrap_err();
+    let absent = crate::entry::agent_cli::handle(&state, "garde-lance", &json!({ "argv": ["run", "scripts/absent.ts"], "cwd": elsewhere.path() })).await.unwrap_err();
     assert!(absent.message.contains("scripts/double.ts"), "{}", absent.message);
 }
 
 /// Pose une automatisation comme l’agent, puis lance un passage comme la page Activité.
 async fn automate(state: &Arc<AppState>, conversation: &str, name: &str, action: Value) -> Value {
     let args = json!({ "name": name, "trigger": { "kind": "webhook" }, "action": action });
-    let made = crate::agent_tools::run_tool(state, conversation, "create_automation", &args).await.unwrap_or_else(|error| panic!("{name} : {}", error.message));
+    let made = crate::entry::agent_tools::run_tool(state, conversation, "create_automation", &args).await.unwrap_or_else(|error| panic!("{name} : {}", error.message));
     assert_eq!(made["status"], "active", "{made}");
     json!({ "id": made["id"] })
 }
@@ -98,7 +98,7 @@ async fn listed(state: &Arc<AppState>, id: &Value) -> Value {
 fn desk(conversation: &str, command: &str) -> (Arc<AppState>, tempfile::TempDir) {
     let (state, dir) = test_state();
     agent(&state, conversation, command, json!(["automations"]));
-    crate::code_mode::testing::host(&state);
+    crate::skills::code_mode::testing::host(&state);
     (state, dir)
 }
 
@@ -130,7 +130,7 @@ async fn steps_read_the_output_of_a_kept_script() {
     assert_eq!((&offered["moduleName"], &offered["description"]), (&json!("Outlook"), &json!("relève")));
 
     // `kind: script`, nommé par le chemin complet que donnent les consignes de l’agent.
-    let full = crate::agent_roster::notebook_dir(&state.space().unwrap(), "outlook").join("scripts").join("releve.ts");
+    let full = crate::agents::agent_roster::notebook_dir(&state.space().unwrap(), "outlook").join("scripts").join("releve.ts");
     let whole = automate(&state, "garde-suite", "Entier", json!({ "kind": "script", "function": full.to_string_lossy(), "input": { "n": 7 } })).await;
     let done = pass(&state, &whole).await;
     assert_eq!(done["output"]["total"], 7, "{done}");
@@ -149,14 +149,14 @@ async fn the_current_version_runs_and_a_missing_script_says_so() {
     assert_eq!(listed(&state, &id).await["status"], "active");
     assert_eq!(pass(&state, &id).await["output"]["total"], 2);
 
-    let scripts = crate::agent_roster::notebook_dir(&state.space().unwrap(), "outlook").join("scripts");
+    let scripts = crate::agents::agent_roster::notebook_dir(&state.space().unwrap(), "outlook").join("scripts");
     std::fs::rename(scripts.join("releve.ts"), scripts.join("autre.ts")).unwrap();
     let line = listed(&state, &id).await;
     assert_eq!(line["status"], "invalid");
     assert!(line["problem"].as_str().unwrap().contains("retiré, renommé") && line["problem"].as_str().unwrap().contains("scripts/autre.ts"), "{line}");
     let failed = pass(&state, &id).await;
     assert!(failed["ok"] == false && failed["error"].as_str().unwrap().contains("introuvable dans le carnet"), "{failed}");
-    let refused = crate::agent_tools::run_tool(
+    let refused = crate::entry::agent_tools::run_tool(
         &state,
         "garde-change",
         "create_automation",
@@ -168,7 +168,7 @@ async fn the_current_version_runs_and_a_missing_script_says_so() {
 
     std::fs::rename(scripts.join("autre.ts"), scripts.join("releve.ts")).unwrap();
     assert_eq!(listed(&state, &id).await["status"], "active");
-    crate::agent_roster::remove(&state, "outlook").unwrap();
+    crate::agents::agent_roster::remove(&state, "outlook").unwrap();
     let line = listed(&state, &id).await;
     assert!(line["status"] == "invalid" && line["problem"].as_str().unwrap().contains("n’existe plus"), "{line}");
     assert!(pass(&state, &id).await["error"].as_str().unwrap().contains("n’existe plus"));
@@ -206,7 +206,7 @@ async fn a_script_that_never_ends_stops_at_the_deadline() {
     let (state, _dir) = desk("garde-lent", "olklent");
     keep(&state, "garde-lent", "lent", "await new Promise((done) => setTimeout(done, 120000));").await;
     let id = automate(&state, "garde-lent", "Lent", json!({ "kind": "script", "function": "scripts/lent.ts" })).await;
-    crate::code_mode::TEST_SHORT.lock().unwrap().push("automatisation:lent".into());
+    crate::skills::code_mode::TEST_SHORT.lock().unwrap().push("automatisation:lent".into());
     let failed = pass(&state, &id).await;
     assert!(failed["ok"] == false && failed["error"].as_str().unwrap().contains("Durée maximale dépassée"), "{failed}");
 }
@@ -243,7 +243,7 @@ async fn a_script_reaches_every_module_but_a_secret_one() {
     let space = state.space().unwrap();
     let mut manifest = ModuleManifest { id: "notes".into(), name: "Notes".into(), ..Default::default() };
     for (id, effect) in [("lire", Effect::Read), ("ecrire", Effect::Write)] {
-        manifest.functions.push(FunctionDecl { id: id.into(), runtime: crate::scripts::Runtime::Python, effect: Some(effect), ..Default::default() });
+        manifest.functions.push(FunctionDecl { id: id.into(), runtime: crate::functions::scripts::Runtime::Python, effect: Some(effect), ..Default::default() });
     }
     manifest.functions[0].state = Some("total".into());
     manifest.states.push(crate::space::StateDecl { id: "total".into(), schema: json!({ "type": "object" }), ..Default::default() });
@@ -257,7 +257,7 @@ async fn a_script_reaches_every_module_but_a_secret_one() {
     let run = json!({ "argv": ["run", "-"], "stdin": "return await api.notes.lire({});" });
     let done = pass(&state, &id).await;
     assert_eq!(done["output"]["total"], 3, "{done}");
-    assert_eq!(crate::agent_cli::handle(&state, "garde-module", &run).await.unwrap()["result"]["total"], 3);
+    assert_eq!(crate::entry::agent_cli::handle(&state, "garde-module", &run).await.unwrap()["result"]["total"], 3);
 
     // Un passage lit aussi un état partagé, comme le fil de l’agent : l’appel d’avant l’a rempli.
     keep(&state, "garde-module", "etat", "return { vu: await api.states.get('notes/total') };").await;
@@ -265,7 +265,7 @@ async fn a_script_reaches_every_module_but_a_secret_one() {
     let done = pass(&state, &read).await;
     assert!(done["ok"] == true && done["output"]["vu"].to_string().contains('3'), "{done}");
 
-    crate::app_db::set_setting(&state.app_db.lock().unwrap(), "ai.secret.module.notes", &json!(true)).unwrap();
+    crate::kernel::app_db::set_setting(&state.app_db.lock().unwrap(), "ai.secret.module.notes", &json!(true)).unwrap();
     assert!(pass(&state, &id).await["error"].as_str().unwrap().contains("secret"));
 }
 
@@ -274,7 +274,7 @@ async fn a_script_reaches_every_module_but_a_secret_one() {
 fn outlook(conversation: &str, inside: &str, more: &[(&str, &str)]) -> (Arc<AppState>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let state = AppState::new(&dir.path().join("data")).unwrap();
-    let space = crate::space::types::Space::open_or_create(&dir.path().join("mon espace"), Some("Essai")).unwrap();
+    let space = crate::kernel::space::Space::open_or_create(&dir.path().join("mon espace"), Some("Essai")).unwrap();
     let skill = space.root.join("skills/outlook");
     state.set_space(Some(space));
     let package = skill.join(inside).join("olk");
@@ -291,15 +291,15 @@ fn outlook(conversation: &str, inside: &str, more: &[(&str, &str)]) -> (Arc<AppS
     for (name, text) in more {
         std::fs::write(skill.join(name), text).unwrap();
     }
-    crate::agent_roster::save_by_user(&state, &json!({ "id": "outlook", "name": "Outlook", "mission": "Lit les mails.", "skills": ["outlook"], "capabilities": ["automations"] })).unwrap();
-    crate::agent_roster::bind(&state, conversation, "outlook").unwrap();
-    crate::code_mode::testing::host(&state);
+    crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "outlook", "name": "Outlook", "mission": "Lit les mails.", "skills": ["outlook"], "capabilities": ["automations"] })).unwrap();
+    crate::agents::agent_roster::bind(&state, conversation, "outlook").unwrap();
+    crate::skills::code_mode::testing::host(&state);
     (state, dir)
 }
 
 /// Mode de tout agent, comme le réglage de la coquille l’écrit.
 fn mode(state: &AppState, autonomy: &str) {
-    crate::app_db::set_setting(&state.app_db.lock().unwrap(), "agents.defaults", &json!({ "autonomy": autonomy })).unwrap();
+    crate::kernel::app_db::set_setting(&state.app_db.lock().unwrap(), "agents.defaults", &json!({ "autonomy": autonomy })).unwrap();
 }
 
 const OLK: &str = "const vu = await api.CALL;\nif (vu.code !== 0) throw new Error(vu.stderr);\nreturn vu.json;";
@@ -346,7 +346,7 @@ async fn the_other_layouts_of_a_python_skill_run() {
     }
     // Le `.venv` du skill passe devant le Python du poste.
     let skill = state.space().unwrap().root.join("skills/outlook");
-    let (python, before) = crate::skill_python::host("python").unwrap();
+    let (python, before) = crate::skills::skill_python::host("python").unwrap();
     let made = std::process::Command::new(python).args(before).args(["-m", "venv", "--without-pip"]).arg(skill.join(".venv")).status().unwrap();
     assert!(made.success());
     keep(&state, "garde-src", "olk", &OLK.replace("CALL", "skills.olk(['x'])")).await;
@@ -398,7 +398,7 @@ async fn a_planned_passage_runs_the_skill() {
     let (state, _dir) = outlook("garde-heure", ".", &[]);
     keep(&state, "garde-heure", "olk", &OLK.replace("CALL", "skills.olk(['releve'])")).await;
     let args = json!({ "name": "Mails", "trigger": { "kind": "cron", "cron": "*/5 * * * *" }, "action": { "kind": "script", "function": "scripts/olk.ts" } });
-    let made = crate::agent_tools::run_tool(&state, "garde-heure", "create_automation", &args).await.unwrap();
+    let made = crate::entry::agent_tools::run_tool(&state, "garde-heure", "create_automation", &args).await.unwrap();
     assert_eq!(made["status"], "active", "{made}");
     assert_eq!(crate::automations::testing_tick(&state, "2026-12-23 10:05"), vec![made["id"].as_str().unwrap().to_string()]);
     for _ in 0..200 {
@@ -450,7 +450,7 @@ async fn a_kept_script_launches_an_agent_only_in_an_automation() {
     keep(&state, "garde-lancement", "veille", "return { why: \"Un cas.\", launch: { instruction: \"Trie.\", context: { ids: [1, 2] } } };").await;
 
     let argv = json!({ "argv": ["run", "scripts/veille.ts"] });
-    let tried = crate::agent_cli::handle(&state, "garde-lancement", &argv).await.unwrap();
+    let tried = crate::entry::agent_cli::handle(&state, "garde-lancement", &argv).await.unwrap();
     assert_eq!(tried["result"]["why"], "Un cas.", "{tried}");
     assert_eq!(tried["hint"], "Essai : l’agent part seulement dans une automatisation.", "{tried}");
     assert!(asked.lock().unwrap().is_empty());

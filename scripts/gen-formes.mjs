@@ -1,4 +1,4 @@
-// Génère src-tauri/src/formes.json : la forme de ce qu’une page écrit, lue dans les types de socle-ui, de `@alfred/kit` et de
+// Génère src-tauri/src/studio/formes.json : la forme de ce qu’une page écrit, lue dans les types de socle-ui, de `@alfred/kit` et de
 // `@alfred/sdk`. `check` y compare les objets écrits en clair (options d’un composant, colonnes, champs d’un formulaire,
 // options d’un appel) : une option inventée y est dite avec sa ligne et la bonne, comme le ferait TypeScript.
 //
@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { ENTRIES, KIT, openTypes, ROOT, SOCLE } from "./lib/types-pages.mjs";
 
-const OUT = `${ROOT}src-tauri/src/formes.json`;
+const OUT = `${ROOT}src-tauri/src/studio/formes.json`;
 const SDK = "@alfred/sdk";
 
 export function build() {
@@ -190,7 +190,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const text = build();
   if (process.argv.includes("--check")) {
     if (readFileSync(OUT, "utf8") !== text) {
-      console.error("src-tauri/src/formes.json ne suit pas les types installés : node scripts/gen-formes.mjs");
+      console.error("src-tauri/src/studio/formes.json ne suit pas les types installés : node scripts/gen-formes.mjs");
       process.exit(1);
     }
   } else writeFileSync(OUT, text);

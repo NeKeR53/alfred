@@ -9,11 +9,11 @@ use chrono::{Local, TimeZone};
 use serde_json::{json, Value};
 
 use super::{Desk, Done};
-use crate::error::AppResult;
-use crate::i18n::tr;
+use crate::kernel::error::AppResult;
+use crate::kernel::i18n::tr;
 use crate::pill::api::Activity;
 use crate::voice::api::Silencing;
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 const SETTING: &str = "desk.silenceUntil";
 /// La fin du silence, en millisecondes ; 0 : aucun.
@@ -29,14 +29,14 @@ pub fn active() -> bool {
 
 fn keep(state: &AppState, until: i64) -> AppResult<()> {
     let db = state.app_db()?;
-    crate::app_db::set_setting(&db, SETTING, &if until > 0 { json!(until) } else { Value::Null })?;
+    crate::kernel::app_db::set_setting(&db, SETTING, &if until > 0 { json!(until) } else { Value::Null })?;
     UNTIL.store(until, Ordering::SeqCst);
     Ok(())
 }
 
 /// Au démarrage : un silence demandé avant l’arrêt tient toujours.
 pub fn restore(state: &AppState) {
-    let kept = state.app_db.lock().ok().and_then(|db| crate::app_db::get_setting(&db, SETTING).ok().flatten());
+    let kept = state.app_db.lock().ok().and_then(|db| crate::kernel::app_db::get_setting(&db, SETTING).ok().flatten());
     if let Some(until) = kept.and_then(|value| value.as_i64()) {
         UNTIL.store(until, Ordering::SeqCst);
     }
@@ -53,7 +53,7 @@ pub(super) fn start(state: &Arc<AppState>, seconds: u64) -> AppResult<Done> {
     let at = Local.timestamp_millis_opt(until).earliest().unwrap_or_else(Local::now);
     let hour = super::clock::hour_of(at);
     let undo = before.map_or(Desk::SilenceEnd, |before| Desk::Silence(((before - now) as u64).div_ceil(1000)));
-    Ok(Done::shown(tr(&crate::i18n::fr(format!("Silence jusqu’à {hour}")))).undone_by(undo))
+    Ok(Done::shown(tr(&crate::kernel::i18n::fr(format!("Silence jusqu’à {hour}")))).undone_by(undo))
 }
 
 pub(super) fn end(state: &Arc<AppState>) -> AppResult<Done> {

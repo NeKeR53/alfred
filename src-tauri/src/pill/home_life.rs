@@ -15,7 +15,7 @@ use tauri::AppHandle;
 
 use super::home::{self, Away, Bar, Follower, Lives, Spot};
 use super::stage::{self, Glance};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// Où vit Alfred : `clock`, près de l’heure (par défaut), ou `bar`, avec les applications. Windows seulement.
 pub const SETTING: &str = "background.home";
@@ -114,7 +114,7 @@ async fn live(app: AppHandle) {
                 (before, now, follower.log(bar.as_ref(), agents, &found))
             };
             if let Some(line) = line {
-                crate::journal_local::bar_place(&line);
+                crate::platform::journal_local::bar_place(&line);
             }
             settle(&app, now, before != now, &mut icon).await;
         }

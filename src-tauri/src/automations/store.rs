@@ -4,7 +4,7 @@ use super::*;
 
 #[track_caller]
 
-pub(super) fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
+pub(super) fn lock_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, Connection>> {
     let db = state.app_db()?;
     // Table créée au premier usage, dans la base d’Alfred : hors de portée d’une écriture dans l’espace.
     db.execute(
@@ -117,7 +117,7 @@ pub(super) fn store(db: &Connection, space: &str, automation: &Automation) -> Ap
             automation.validated,
             automation.created_by,
             automation.created_at,
-            crate::app_db::now(),
+            crate::kernel::app_db::now(),
             automation.secret,
             serde_json::to_string(&automation.action)?,
             automation.owner,
@@ -134,7 +134,7 @@ pub(super) fn record_run(state: &AppState, space: &str, id: &str, status: &str, 
     let result = match origin {
         Some(origin) => db.execute(
             "UPDATE automations SET last_run_at = ?3, last_status = ?4, last_error = NULL, last_trigger = ?5 WHERE space = ?1 AND id = ?2",
-            params![space, id, crate::app_db::now(), status, origin],
+            params![space, id, crate::kernel::app_db::now(), status, origin],
         ),
         None => db.execute(
             "UPDATE automations SET last_status = ?3, last_error = ?4 WHERE space = ?1 AND id = ?2",
@@ -147,13 +147,13 @@ pub(super) fn record_run(state: &AppState, space: &str, id: &str, status: &str, 
 }
 
 pub(super) fn generate_secret() -> String {
-    crate::hex::encode(&rand::random::<[u8; 32]>())
+    crate::kernel::hex::encode(&rand::random::<[u8; 32]>())
 }
 
 /// Identifiant tiré du nom : minuscules sans accents, chiffres et tirets. Ses sorties sont enregistrées : voir
 /// `space::dashed` pour ce qui le distingue des deux autres `slug`.
 pub(crate) fn slug(name: &str) -> String {
-    let out = crate::space::types::dashed(name.to_lowercase().chars(), |c| {
+    let out = crate::kernel::space::dashed(name.to_lowercase().chars(), |c| {
         let c = match c {
             'à' | 'â' | 'ä' => 'a',
             'é' | 'è' | 'ê' | 'ë' => 'e',

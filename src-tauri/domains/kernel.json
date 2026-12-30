@@ -1,37 +1,5 @@
 {
   "name": "kernel",
   "layer": "kernel",
-  "role": "Ce que tout le monde peut citer : erreurs, textes, base du poste, état, événements, ports.",
-  "modules": [
-    "app_db",
-    "atomic",
-    "awake",
-    "best_effort",
-    "blocking",
-    "busy",
-    "clock",
-    "conversation_scope",
-    "document_blocks",
-    "edit_distance",
-    "error",
-    "events",
-    "held",
-    "hex",
-    "i18n",
-    "inline_text",
-    "kept_json",
-    "layout",
-    "listening_pass",
-    "liveness",
-    "parts",
-    "ports",
-    "quiet",
-    "reach",
-    "script_stop",
-    "space::types",
-    "sql",
-    "state",
-    "text"
-  ],
-  "remaining": []
+  "role": "Ce que tout le monde peut citer : erreurs, textes, base du poste, état, événements, ports."
 }

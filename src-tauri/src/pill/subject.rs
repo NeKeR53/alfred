@@ -37,7 +37,7 @@ const MAX_REQUEST: usize = 140;
 
 /// Sans Markdown, sans espaces doublés ni ponctuation finale.
 fn plain(text: &str) -> String {
-    let out = crate::inline_text::plain(text).split_whitespace().collect::<Vec<_>>().join(" ");
+    let out = crate::kernel::inline_text::plain(text).split_whitespace().collect::<Vec<_>>().join(" ");
     out.trim_matches(|c: char| c.is_whitespace() || matches!(c, '_' | '-' | '«' | '»' | '"' | '“' | '”'))
         .trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '.' | '!' | '?' | ':' | ';' | ',' | '…'))
         .to_string()
@@ -130,16 +130,6 @@ pub fn strip(text: &str) -> (String, Option<Reminder>) {
 /// La phrase que l’agent a marquée pour la voix.
 pub fn said(text: &str) -> Option<String> {
     text.contains('<').then(|| read(text).marked.say).flatten()
-}
-
-/// La phrase que l’utilisateur a demandé à entendre : `<say aloud>` (AP-159).
-pub fn said_aloud(text: &str) -> Option<String> {
-    text.contains('<').then(|| read(text).marked.aloud).flatten()
-}
-
-/// La voix demandée pour la phrase : `<say voice="…">` (AP-169).
-pub fn said_voice(text: &str) -> Option<String> {
-    text.contains('<').then(|| read(text).marked.voice).flatten()
 }
 
 /// Les premiers mots d’une demande.
@@ -248,8 +238,8 @@ mod tests {
         assert_eq!(said("Sans marque."), None);
         // AP-159 : `aloud` se lit à part, et ne se voit pas davantage, même coupée.
         let aloud = "<say aloud>Paul arrive jeudi.</say> Détail.";
-        assert_eq!((strip(aloud).0.as_str(), said_aloud(aloud).as_deref(), said(aloud).as_deref()), ("Paul arrive jeudi. Détail.", Some("Paul arrive jeudi."), Some("Paul arrive jeudi.")));
-        assert_eq!((said_aloud(reply), strip("<say aloud>Paul").0.as_str()), (None, "Paul"));
+        assert_eq!((strip(aloud).0.as_str(), read(aloud).marked.aloud.as_deref(), said(aloud).as_deref()), ("Paul arrive jeudi. Détail.", Some("Paul arrive jeudi."), Some("Paul arrive jeudi.")));
+        assert_eq!((read(reply).marked.aloud, strip("<say aloud>Paul").0.as_str()), (None, "Paul"));
     }
 
     #[test]
@@ -265,11 +255,11 @@ mod tests {
     fn a_say_tag_names_its_voice_without_showing_it() {
         for tag in ["<say voice=\"Ma voix\">", "<say aloud voice='Ma voix'>", "<say voice=“Ma voix” aloud>"] {
             let text = format!("Voici. {tag}Bonjour.</say>");
-            assert_eq!(said_voice(&text).as_deref(), Some("Ma voix"), "{tag}");
+            assert_eq!(read(&text).marked.voice.as_deref(), Some("Ma voix"), "{tag}");
             assert_eq!(said(&text).as_deref(), Some("Bonjour."));
             assert_eq!(strip(&text).0, "Voici. Bonjour.");
         }
-        assert_eq!(said_voice("<say>Bonjour.</say>"), None);
+        assert_eq!(read("<say>Bonjour.</say>").marked.voice, None);
         assert_eq!(strip("`<say voice=\"x\">` et <sayonara>").0, "`<say voice=\"x\">` et <sayonara>");
     }
 }

@@ -168,7 +168,7 @@ impl Space {
         if module.pages.len() == before {
             return Err(AppError::new(format!("La page « {reference} » n’existe pas.")));
         }
-        crate::best_effort::remove_file(&self.page_file(module_id, page_id));
+        crate::kernel::best_effort::remove_file(&self.page_file(module_id, page_id));
         // Le dossier ne disparaît que s’il ne porte plus rien : ni tables, ni code partagé, ni déclarations.
         let dir = self.module_dir(module_id);
         let empty = module.pages.is_empty()
@@ -263,7 +263,7 @@ impl Space {
         &self,
         reference: &str,
         content: &[u8],
-        format: crate::section_icons::Format,
+        format: crate::platform::section_icons::Format,
     ) -> AppResult<(String, String)> {
         let (module_id, id) = reference
             .split_once('/')
@@ -281,18 +281,18 @@ impl Space {
             .find(|section| section.id == id)
             .ok_or_else(|| AppError::new(format!("La section « {reference} » n’existe pas.")))?;
         let label = section.label.clone();
-        let icon = format!("{}/{id}.{}", crate::section_icons::ICONS_DIR, format.extension());
+        let icon = format!("{}/{id}.{}", crate::platform::section_icons::ICONS_DIR, format.extension());
         let previous = section.icon.replace(icon.clone());
         let dir = self.module_dir(module_id);
-        fs::create_dir_all(dir.join(crate::section_icons::ICONS_DIR))?;
+        fs::create_dir_all(dir.join(crate::platform::section_icons::ICONS_DIR))?;
         fs::write(dir.join(&icon), content)?;
         if let Some(previous) = previous.filter(|previous| {
             previous != &icon
-                && previous.starts_with(&format!("{}/", crate::section_icons::ICONS_DIR))
+                && previous.starts_with(&format!("{}/", crate::platform::section_icons::ICONS_DIR))
                 && !previous.contains("..")
         }) {
             if !module.sections.iter().any(|section| section.icon.as_deref() == Some(previous.as_str())) {
-                crate::best_effort::remove_file(&dir.join(&previous));
+                crate::kernel::best_effort::remove_file(&dir.join(&previous));
             }
         }
         self.write_module(&module)?;

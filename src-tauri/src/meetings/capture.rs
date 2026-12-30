@@ -62,7 +62,7 @@ pub struct Opened {
     threads: Vec<std::thread::JoinHandle<()>>,
     system_thread: Option<std::thread::JoinHandle<()>>,
     /// Micro ouvert, Alfred reste éveillé (AP-148) : réunion et conversation continue.
-    _busy: crate::busy::Busy,
+    _busy: crate::kernel::busy::Busy,
 }
 
 impl Opened {
@@ -74,9 +74,9 @@ impl Opened {
                 self.threads.extend(self.system_thread.take());
                 answer
             }
-            Err(std_mpsc::TryRecvError::Disconnected) => Err(crate::i18n::fr("l’ouverture s’est interrompue").to_string()),
+            Err(std_mpsc::TryRecvError::Disconnected) => Err(crate::kernel::i18n::fr("l’ouverture s’est interrompue").to_string()),
             Err(std_mpsc::TryRecvError::Empty) if self.opened_at.elapsed() < START_TIMEOUT => return None,
-            Err(std_mpsc::TryRecvError::Empty) => Err(crate::i18n::fr(format!("il ne répond pas après {} s", START_TIMEOUT.as_secs()))),
+            Err(std_mpsc::TryRecvError::Empty) => Err(crate::kernel::i18n::fr(format!("il ne répond pas après {} s", START_TIMEOUT.as_secs()))),
         };
         // Ouvert trop tard, son fil ne trouve plus personne et referme le flux.
         self.system = None;
@@ -128,7 +128,7 @@ impl Opened {
     /// Des flux de test : aucun appareil ne s’ouvre.
     #[cfg(test)]
     pub fn fake(mic: Queue, system: std_mpsc::Receiver<Result<Queue, String>>) -> Self {
-        Self { mic, system: Some(system), opened_at: Instant::now(), errors: Arc::default(), mic_stream: None, reopening: None, tried_at: None, next_mic: None, stops: Vec::new(), threads: Vec::new(), system_thread: None, _busy: crate::busy::hold() }
+        Self { mic, system: Some(system), opened_at: Instant::now(), errors: Arc::default(), mic_stream: None, reopening: None, tried_at: None, next_mic: None, stops: Vec::new(), threads: Vec::new(), system_thread: None, _busy: crate::kernel::busy::hold() }
     }
 }
 
@@ -164,7 +164,7 @@ fn invented_mic() -> Opening {
     let queue = Queue::default();
     let (ready, answer) = std_mpsc::channel();
     let _ = ready.send(Ok(queue.clone()));
-    let (stop, thread) = crate::liveness::invented_sound(SAMPLE_RATE, move |samples| {
+    let (stop, thread) = crate::kernel::liveness::invented_sound(SAMPLE_RATE, move |samples| {
         if let Ok(mut queue) = queue.lock() {
             queue.extend(samples);
         }
@@ -174,7 +174,7 @@ fn invented_mic() -> Opening {
 
 /// Le micro par défaut du moment.
 fn open_mic(queue: Queue, errors: Arc<Mutex<Vec<String>>>) -> Result<cpal::Stream, String> {
-    let device = cpal::default_host().default_input_device().ok_or_else(|| crate::i18n::fr("aucun micro").to_string())?;
+    let device = cpal::default_host().default_input_device().ok_or_else(|| crate::kernel::i18n::fr("aucun micro").to_string())?;
     let config = device.default_input_config().map_err(|error| error.to_string())?;
     open_stream(&device, config, queue, errors, "micro")
 }
@@ -184,12 +184,12 @@ fn open_mic(queue: Queue, errors: Arc<Mutex<Vec<String>>>) -> Result<cpal::Strea
 pub fn open(system: bool) -> Result<Opened, String> {
     let errors: Arc<Mutex<Vec<String>>> = Arc::default();
     let stream_errors = errors.clone();
-    let trial = crate::liveness::trial_sound();
+    let trial = crate::kernel::liveness::trial_sound();
     let (answer, mic_stop, mic_thread) = if trial { invented_mic() } else { open_on_thread("alfred-meeting-mic", move |queue| open_mic(queue, stream_errors))? };
     let mic = match answer.recv_timeout(START_TIMEOUT) {
         Ok(Ok(mic)) => mic,
-        Ok(Err(error)) => return Err(crate::i18n::fr(format!("le micro ne s’ouvre pas : {error}"))),
-        Err(_) => return Err(crate::i18n::fr(format!("le micro ne répond pas après {} s", START_TIMEOUT.as_secs()))),
+        Ok(Err(error)) => return Err(crate::kernel::i18n::fr(format!("le micro ne s’ouvre pas : {error}"))),
+        Err(_) => return Err(crate::kernel::i18n::fr(format!("le micro ne répond pas après {} s", START_TIMEOUT.as_secs()))),
     };
     let mut opened = Opened {
         mic,
@@ -204,16 +204,16 @@ pub fn open(system: bool) -> Result<Opened, String> {
         stops: Vec::new(),
         threads: Vec::new(),
         system_thread: None,
-        _busy: crate::busy::hold(),
+        _busy: crate::kernel::busy::hold(),
     };
     let opening = if system && !trial {
         open_on_thread("alfred-meeting-system", move |queue| {
-            let device = cpal::default_host().default_output_device().ok_or_else(|| crate::i18n::fr("aucune sortie son").to_string())?;
+            let device = cpal::default_host().default_output_device().ok_or_else(|| crate::kernel::i18n::fr("aucune sortie son").to_string())?;
             let config = device.default_output_config().map_err(|error| error.to_string())?;
             open_stream(&device, config, queue, errors, "son du système")
         })
     } else {
-        Err(crate::i18n::fr("désactivé dans les réglages des réunions").to_string())
+        Err(crate::kernel::i18n::fr("désactivé dans les réglages des réunions").to_string())
     };
     match opening {
         Ok((answer, stop, thread)) => {
@@ -233,9 +233,9 @@ pub fn open(system: bool) -> Result<Opened, String> {
 /// Ce que l’utilisateur peut faire quand le son du système manque.
 pub fn system_help() -> &'static str {
     if cfg!(windows) {
-        crate::i18n::fr("Vérifiez la sortie choisie dans Paramètres Windows → Système → Son.")
+        crate::kernel::i18n::fr("Vérifiez la sortie choisie dans Paramètres Windows → Système → Son.")
     } else {
-        crate::i18n::fr("Autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.")
+        crate::kernel::i18n::fr("Autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.")
     }
 }
 
@@ -253,7 +253,7 @@ fn open_stream(
         SampleFormat::I16 => build::<i16>(device, &config, queue, errors, what),
         SampleFormat::I32 => build::<i32>(device, &config, queue, errors, what),
         SampleFormat::U16 => build::<u16>(device, &config, queue, errors, what),
-        other => return Err(crate::i18n::fr(format!("format d’échantillon non géré : {other}"))),
+        other => return Err(crate::kernel::i18n::fr(format!("format d’échantillon non géré : {other}"))),
     }
     .map_err(|error| error.to_string())?;
     stream.play().map_err(|error| error.to_string())?;

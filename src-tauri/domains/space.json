@@ -1,25 +1,5 @@
 {
   "name": "space",
   "layer": "domain",
-  "role": "L’espace de travail : ses modules, ses pages, son menu, sa base, ses photos et ses copies.",
-  "modules": [
-    "backups",
-    "badges",
-    "composants",
-    "coquille",
-    "docs",
-    "menu",
-    "menu_sections",
-    "menu_zones",
-    "reorganize",
-    "section_icons",
-    "space",
-    "space::api",
-    "space_db",
-    "space_snapshots",
-    "spaces",
-    "turn_photos",
-    "user_themes"
-  ],
-  "remaining": []
+  "role": "L’espace de travail : ses modules, ses pages, son menu, sa base, ses photos et ses copies."
 }

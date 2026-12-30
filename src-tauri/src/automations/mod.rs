@@ -28,10 +28,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
-use crate::space::types::{valid_id, Space};
-use crate::state::AppState;
+use crate::kernel::space::{valid_id, Space};
+use crate::kernel::state::AppState;
 
 mod supervision;
 pub use supervision::{apply_correction, reports_for_agent, unseen_failures_of};

@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use serde_json::{json, Value};
 
-use crate::app_db::{get_setting, now, set_setting};
-use crate::error::{AppError, AppResult};
+use crate::kernel::app_db::{get_setting, now, set_setting};
+use crate::kernel::error::{AppError, AppResult};
 
 const TO_CLEAN: &str = "meetings.printsToClean";
 /// Posé quand les empreintes des réunions d’avant ont quitté la base et son fichier.

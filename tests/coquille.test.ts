@@ -44,12 +44,12 @@ const guideFiles = [
   ...readdirSync(`${process.cwd()}/docs/espace/marches`).map((name) => `docs/espace/marches/${name}`),
 ];
 const rustFiles = [
-  ...readdirSync(`${process.cwd()}/src-tauri/src/agent_tools`)
+  ...readdirSync(`${process.cwd()}/src-tauri/src/entry/agent_tools`)
     .filter((name) => name !== "tests.rs")
-    .map((name) => `src-tauri/src/agent_tools/${name}`),
-  "src-tauri/src/page_recipes.rs",
-  "src-tauri/src/design_lint.rs",
-  ...readdirSync(`${process.cwd()}/src-tauri/src/design_lint`).map((name) => `src-tauri/src/design_lint/${name}`),
+    .map((name) => `src-tauri/src/entry/agent_tools/${name}`),
+  "src-tauri/src/studio/page_recipes.rs",
+  "src-tauri/src/studio/design_lint.rs",
+  ...readdirSync(`${process.cwd()}/src-tauri/src/studio/design_lint`).map((name) => `src-tauri/src/studio/design_lint/${name}`),
 ];
 
 describe("la coquille d’Alfred suit le socle installé", () => {
@@ -92,7 +92,7 @@ describe("la coquille d’Alfred suit le socle installé", () => {
   });
 
   it("les sortes de place de `place_page` sont celles de la coquille", () => {
-    const tools = read("src-tauri/src/agent_tools/pages.rs");
+    const tools = read("src-tauri/src/entry/agent_tools/pages.rs");
     const placement = tools.slice(tools.indexOf('"oneOf": ['), tools.indexOf("vec!["));
     const kinds = [...placement.matchAll(/"kind": \{ "const": "(\w+)" \}/g)].map((match) => match[1]);
     expect(kinds).toEqual(coquille.placements);

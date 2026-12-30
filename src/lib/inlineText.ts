@@ -1,7 +1,7 @@
 /**
  * La lecture des signes de mise en forme (AP-183) : ce qu’un agent écrit en Markdown devient un texte propre, et les
  * endroits en gras, en italique ou en code. Tout ce qui se montre passe par ici ; le cœur a la même lecture pour la voix
- * et le système (`src-tauri/src/inline_text.rs`). Les deux se vérifient sur le même tableau, `inlineText.cases.json`.
+ * et le système (`src-tauri/src/kernel/inline_text.rs`). Les deux se vérifient sur le même tableau, `inlineText.cases.json`.
  *
  * Un signe ouvert jamais fermé (texte coupé) disparaît. `2 * 3`, `a_b_c`, un chemin, une adresse et le contenu d’un code
  * restent tels quels.

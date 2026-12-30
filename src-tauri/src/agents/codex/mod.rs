@@ -28,7 +28,7 @@ use super::event::{
 use super::process::{unavailable, LineProcess};
 use super::session::{attached_list, message_text, Autonomy, InputFile, Launch, Model, Sink, StartOptions};
 use super::command;
-use crate::error::{arg, AppError, AppResult};
+use crate::kernel::error::{arg, AppError, AppResult};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const CLIENT: (&str, &str) = ("alfred", "Alfred");
@@ -916,7 +916,7 @@ impl Inner {
                 inner.emit(HarnessEvent::status(SessionStatus::Idle));
             }
         };
-        drop(tauri::async_runtime::spawn(crate::blocking::off_workers(woken)));
+        drop(tauri::async_runtime::spawn(crate::kernel::blocking::off_workers(woken)));
     }
 
     /// Réveil différé après la réponse `rest`, si aucune autre n’a fini depuis.
@@ -932,7 +932,7 @@ impl Inner {
             }
             inner.wake(&rpc);
         };
-        drop(tauri::async_runtime::spawn(crate::blocking::off_workers(later)));
+        drop(tauri::async_runtime::spawn(crate::kernel::blocking::off_workers(later)));
     }
 
     /// Fin d’un tour ; `failure` porte le motif d’un échec (vide s’il n’est pas connu).
@@ -1034,7 +1034,7 @@ impl Inner {
                     || self.sink.state().port::<dyn crate::skills::api::SkillCommands>().is_allowed_command(command, &crate::skills::api::prefix_commands(&self.options.cli_commands))
             };
             // Skill classique (sans module) : ses scripts se lancent comme hors d’Alfred.
-            if command.as_deref().is_some_and(|command| crate::harness_commands::is_alfred_command(command, crate::harness_commands::Shell::Posix) || script(command)) {
+            if command.as_deref().is_some_and(|command| crate::agents::harness_commands::is_alfred_command(command, crate::agents::harness_commands::Shell::Posix) || script(command)) {
                 let _ = rpc.write(&json!({ "id": id, "result": { "decision": "accept" } }));
                 return;
             }
@@ -1293,7 +1293,7 @@ fn process_config(options: &StartOptions) -> Vec<String> {
     // Alfred et ses workers gardent leurs skills (limite d’Alfred retirée le 2026-12-22) ; seul un profil de
     // permissions borne un agent à fiche.
     let hidden: Vec<String> = if options.fenced_agent.is_some() || !options.given_skills.is_empty() {
-        crate::agent_native_skills::codex_config(&options.given_skills, Path::new(&options.cwd), &crate::layout::home_dir())
+        crate::agents::agent_native_skills::codex_config(&options.given_skills, Path::new(&options.cwd), &crate::kernel::layout::home_dir())
     } else if options.given_skills_only {
         ["skills.include_instructions=false", "skills.bundled.enabled=false"].map(String::from).to_vec()
     } else {
@@ -1303,7 +1303,7 @@ fn process_config(options: &StartOptions) -> Vec<String> {
         .iter()
         .flat_map(|value| ["-c".to_string(), value.clone()])
         .collect();
-    config.extend(crate::agent_native_tools::codex_config(&options.removed).into_iter().flat_map(|value| ["-c".to_string(), value]));
+    config.extend(crate::agents::agent_native_tools::codex_config(&options.removed).into_iter().flat_map(|value| ["-c".to_string(), value]));
     config.extend(fence_profile(options, cfg!(windows)).unwrap_or_default());
     if cfg!(windows) && policy(options.autonomy, &[], options.one_shot, true).1 == "workspace-write" {
         config.extend(windows_sandbox(user_config().as_ref()));
@@ -1333,7 +1333,7 @@ fn windows_sandbox(user: Option<&toml::Value>) -> Vec<String> {
 
 /// `config.toml` de l’utilisateur (`CODEX_HOME`, sinon `~/.codex`), lu seulement. `None` : absent ou illisible.
 fn user_config() -> Option<toml::Value> {
-    let home = std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).or_else(|| crate::layout::home_dir().map(|home| home.join(".codex")))?;
+    let home = std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).or_else(|| crate::kernel::layout::home_dir().map(|home| home.join(".codex")))?;
     toml::from_str(&std::fs::read_to_string(home.join("config.toml")).ok()?).ok()
 }
 
@@ -1365,7 +1365,7 @@ impl Codex {
             forget: Mutex::new(Some(Box::new(launch.on_exit()))),
         });
         let dir = launch.state.data_dir.join("codex");
-        let config = crate::blocking::run(|| process_config(&launch.options));
+        let config = crate::kernel::blocking::run(|| process_config(&launch.options));
         let server = shared::borrow(&launch.program, &dir, config, shared_env(&launch)).await?;
         server.router.join(&inner);
         let codex = Arc::new(Self { server, inner });
@@ -1850,7 +1850,7 @@ mod tests {
     #[test]
     fn an_agent_with_one_checked_skill_sees_only_that_one() {
         let dir = tempfile::tempdir().unwrap();
-        let space = crate::space::types::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
+        let space = crate::kernel::space::Space::open_or_create(&dir.path().join("espace"), Some("Test")).unwrap();
         for name in ["meteo", "secret"] {
             let skill = space.root.join("skills").join(name);
             std::fs::create_dir_all(skill.join("scripts")).unwrap();
@@ -1859,7 +1859,7 @@ mod tests {
         }
         let home = dir.path().join("home");
         std::fs::create_dir_all(home.join(".agents/skills/perso")).unwrap();
-        let fence = crate::agent_skill_fence::fence_of(crate::agents::test_skills::<dyn crate::skills::api::SkillCatalog>().as_ref(), &space, &["meteo".into()], &Some(home.clone()));
+        let fence = crate::agents::agent_skill_fence::fence_of(crate::agents::test_skills::<dyn crate::skills::api::SkillCatalog>().as_ref(), &space, &["meteo".into()], &Some(home.clone()));
         let text = |dirs: &[std::path::PathBuf]| dirs.iter().map(|dir| dir.to_string_lossy().to_string()).collect::<Vec<_>>();
         let cwd = space.root.to_string_lossy().to_string();
         let options = StartOptions {
@@ -1881,10 +1881,10 @@ mod tests {
         let secret = space.root.join("skills").join("secret").to_string_lossy().to_string();
         assert!(!config.contains("permissions."), "aucun fichier fermé : {config}");
         let script = space.root.join("skills").join("meteo").join("scripts").join("run.py");
-        assert!(self.sink.state().port::<dyn crate::skills::api::SkillCommands>().is_granted_command(&format!("python3 {}", script.display()), &options.granted(), &space.root));
-        assert!(!self.sink.state().port::<dyn crate::skills::api::SkillCommands>().is_granted_command(&format!("python3 {secret}/scripts/run.py"), &options.granted(), &space.root));
+        assert!(crate::agents::test_skills::<dyn crate::skills::api::SkillCommands>().is_granted_command(&format!("python3 {}", script.display()), &options.granted(), &space.root));
+        assert!(!crate::agents::test_skills::<dyn crate::skills::api::SkillCommands>().is_granted_command(&format!("python3 {secret}/scripts/run.py"), &options.granted(), &space.root));
         // Un dossier accordé en lecture seule le reste : le profil de permissions le tient, sauf en accès complet.
-        let folder = crate::agent_skill_fence::AgentFolder { path: "/contrats".into(), writable: false };
+        let folder = crate::agents::agent_skill_fence::AgentFolder { path: "/contrats".into(), writable: false };
         let options = StartOptions { agent_folders: vec![folder], ..options };
         let profile = fence_profile(&options, false).unwrap().join(" ");
         assert!(profile.contains("\"/contrats\"=\"read\"") && !profile.contains("\"none\""), "{profile}");
@@ -1902,7 +1902,7 @@ mod tests {
             ["-c", "skills.include_instructions=false", "-c", "skills.bundled.enabled=false"].map(String::from)
         );
         // Alfred garde ses skills (limite d’Alfred retirée le 2026-12-22).
-        let owner = crate::agent_reserved::Reserved { agent: "mails".into(), name: "Mails".into(), skills: vec!["olk".into()] };
+        let owner = crate::agents::agent_reserved::Reserved { agent: "mails".into(), name: "Mails".into(), skills: vec!["olk".into()] };
         let alfred = StartOptions { hands_off: true, reserved: vec![owner], autonomy: Autonomy::Workspace, ..StartOptions::default() };
         // Sous Windows, le bac à sable s’y ajoute.
         assert_eq!(process_config(&alfred).is_empty(), !cfg!(windows));

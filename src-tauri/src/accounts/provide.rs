@@ -10,11 +10,11 @@ use crate::accounts::api::{
     Account, Consents, Folder, Folders, SecretEntry, Secrets, Service, ServiceAccount, ServiceSetup, Services, SignIn,
     Subject,
 };
-use crate::error::{AppError, AppResult};
-use crate::ports::Ports;
-use crate::space::types::Space;
-use crate::state::AppState;
-use crate::{clients, folders, oauth, permissions, vault};
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::ports::Ports;
+use crate::kernel::space::Space;
+use crate::kernel::state::AppState;
+use crate::{accounts::clients, accounts::folders, accounts::oauth, accounts::permissions, accounts::vault};
 
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
@@ -50,10 +50,6 @@ impl Services for Clients {
         Ok(clients::load(space, id)?.map(service))
     }
 
-    fn all(&self, space: &Space) -> Vec<Service> {
-        clients::all(space).into_iter().map(service).collect()
-    }
-
     fn compatible(&self, space: &Space, module: &str, need: &str) -> Vec<Service> {
         clients::compatible_clients(space, module, need).into_iter().map(service).collect()
     }
@@ -67,16 +63,8 @@ impl Services for Clients {
         Some((def.id, instance))
     }
 
-    fn exists(&self, space: &Space, id: &str) -> bool {
-        crate::space::types::client_path(space, id).is_file()
-    }
-
     fn using_secret(&self, space: &Space, secret: &str) -> Vec<String> {
         clients::using_secret(space, secret)
-    }
-
-    fn overview(&self, state: &Arc<AppState>) -> AppResult<Value> {
-        clients::overview(state)
     }
 
     fn accounts_for(&self, state: &Arc<AppState>, subject: &Subject, need: &str) -> AppResult<Value> {

@@ -37,7 +37,7 @@ impl Pill {
             self.phase = Phase::Reply { text: text.to_string(), reminder };
         } else {
             // Trop longue pour la barre : sa phrase, et un clic ouvre le texte.
-            let title = self.asked.clone().unwrap_or_else(|| crate::i18n::tr("Réponse"));
+            let title = self.asked.clone().unwrap_or_else(|| crate::kernel::i18n::tr("Réponse"));
             let content = self.announce_text(conversation, None, reminder.as_ref().map_or(&title, |reminder| &reminder.subject), text);
             let say = say.or_else(|| crate::voice::api::spoken::fallback(text));
             let title = Some(title).filter(|_| reminder.is_none() && say.is_none());
@@ -67,7 +67,7 @@ impl Pill {
             return true;
         }
         let (whole, text) = (&written::readable(whole), shown_text(&written::readable(whole)));
-        let title = reminder.as_ref().map_or_else(|| crate::i18n::tr("Compte rendu"), |reminder| reminder.subject.clone());
+        let title = reminder.as_ref().map_or_else(|| crate::kernel::i18n::tr("Compte rendu"), |reminder| reminder.subject.clone());
         let content = self.announce_text(conversation, Some(name), &title, whole);
         let say = say.or_else(|| content.as_ref().and_then(|_| crate::voice::api::spoken::fallback(whole)));
         self.told(Report { agent: Some(agent), reminder, content, say, wanted: true, ..Report::of(conversation, &text) });
@@ -114,7 +114,7 @@ impl Pill {
         // Le dernier compte rendu d’un sujet remplace celui qui n’a pas encore été montré : le fil d’Alfred est unique, la
         // réponse à une autre demande reste (AP-143).
         self.reports.retain(|known| known.conversation != conversation || known.title.is_some() || known.reminder != reminder);
-        let title = reminder.as_ref().map_or_else(|| crate::i18n::tr("Compte rendu"), |reminder| reminder.subject.clone());
+        let title = reminder.as_ref().map_or_else(|| crate::kernel::i18n::tr("Compte rendu"), |reminder| reminder.subject.clone());
         let content = self.announce_text(conversation, agent.as_ref().map(|agent| agent.name.as_str()), &title, text);
         let say = say.or_else(|| content.as_ref().and_then(|_| crate::voice::api::spoken::fallback(text)));
         self.told(Report { asks, failed, content, agent, reminder, say, ..Report::of(conversation, &shown) });

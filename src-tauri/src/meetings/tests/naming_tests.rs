@@ -198,7 +198,7 @@ async fn only_an_accepted_voice_outlives_the_meeting() {
 /// Une réunion d’avant, à l’ancienne forme de la base : colonnes et marques en moins, empreintes gardées pour tous.
 fn old_base(path: &Path) {
     let db = rusqlite::Connection::open(path).unwrap();
-    crate::assembly::migrate(&db).unwrap();
+    crate::entry::assembly::migrate(&db).unwrap();
     db.execute_batch("DROP TABLE meeting_marks; ALTER TABLE meetings DROP COLUMN drops_prints;").unwrap();
     db.execute("INSERT INTO meetings (id, title, created_at, source, status, duration_ms, diarized) VALUES (?1, 'Avant', '2026-11-20', 'record', 'ready', 15000, 1)", [ID]).unwrap();
     for at in 0..3i64 {

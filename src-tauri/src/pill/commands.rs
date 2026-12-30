@@ -10,7 +10,7 @@ const COPIED: Duration = Duration::from_millis(1_600);
 fn about_turn(state: &AppState, args: &Value) -> AppResult<Option<subject::Reminder>> {
     let mission = opt_arg::<String>(args, "mission")?;
     let mission = mission.as_deref();
-    let key = mission.and_then(|id| crate::blocking::run(|| state.port::<dyn crate::agents::api::Delegations>().task_title(state, id)));
+    let key = mission.and_then(|id| crate::kernel::blocking::run(|| state.port::<dyn crate::agents::api::Delegations>().task_title(state, id)));
     let request = opt_arg::<String>(args, "asked")?.or_else(|| mission.and_then(|mission| state.port::<dyn crate::ai::api::Routing>().asked_for(mission)));
     let (written, summary) = (subject::written(args), subject::summary(args));
     Ok(subject::resolve(subject::About { written, summary, mission: key, request }))
@@ -95,7 +95,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
                 Some(agent) => {
                     // La base se lit sans tenir la pastille.
                     let asking = pill().asking();
-                    crate::blocking::run(|| asking.into_iter().filter(|thread| state.port::<dyn crate::agents::api::Roster>().agent_of(state, thread) == agent).collect())
+                    crate::kernel::blocking::run(|| asking.into_iter().filter(|thread| state.port::<dyn crate::agents::api::Roster>().agent_of(state, thread) == agent).collect())
                 }
                 None => Vec::new(),
             };
@@ -136,8 +136,8 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
         // Un lien suivi depuis la pop-up ou la grande vue (AP-166) : ouvert, il prend la place de ce qui le montrait.
         "pill.link" => {
             let url: String = arg(args, "url")?;
-            let from = crate::links::leaves(&url).then(|| pill().showing()).flatten();
-            let opened = crate::links::open(&url).await;
+            let from = crate::platform::links::leaves(&url).then(|| pill().showing()).flatten();
+            let opened = crate::platform::links::open(&url).await;
             let mut pill = pill();
             match (opened, from) {
                 (Ok(()), Some(from)) => pill.leave_for_link(&from),
@@ -423,7 +423,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
             let entrusted = activities::only_entrusts(&conversation, since, &text);
             // Sans pastille à l’écran, l’app prévient elle-même.
             // Lu avant de prendre la pastille : la fiche est sur le disque.
-            let agent = crate::blocking::run(|| tell::worker(state, &state.port::<dyn crate::agents::api::Roster>().agent_of(state, &conversation)));
+            let agent = crate::kernel::blocking::run(|| tell::worker(state, &state.port::<dyn crate::agents::api::Roster>().agent_of(state, &conversation)));
             let about = about_turn(state, args)?;
             // Le tour qui a fini (AP-161) : la réponse d’une demande de la pastille a pu l’annoncer.
             let turn = opt_arg::<String>(args, "turn")?;
@@ -456,7 +456,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
         // « Copier », sur une carte : un texte, ou des fichiers (AP-130).
         "pill.copy" => {
             let (text, paths) = (opt_arg::<String>(args, "text")?, opt_arg::<Vec<String>>(args, "paths")?.unwrap_or_default());
-            crate::blocking::run(|| match &text {
+            crate::kernel::blocking::run(|| match &text {
                 Some(text) => clipboard::copy_text(text),
                 None => clipboard::copy_files(&paths),
             })?;
@@ -489,14 +489,14 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
                     "Le raccourci {wanted} sert déjà à une autre action de la pastille : choisissez-en un autre."
                 )));
             }
-            crate::blocking::run(|| -> AppResult<()> {
+            crate::kernel::blocking::run(|| -> AppResult<()> {
                 let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-                crate::app_db::set_setting(&db, slot.setting(), &json!(wanted))?;
+                crate::kernel::app_db::set_setting(&db, slot.setting(), &json!(wanted))?;
                 Ok(())
             })?;
             shortcut::remember(slot, &wanted);
             if let Some(app) = APP.get() {
-                crate::blocking::run(|| shortcut::apply(app));
+                crate::kernel::blocking::run(|| shortcut::apply(app));
             }
             return Ok(shortcut::statuses());
         }
@@ -504,14 +504,14 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
             let paused: bool = arg(args, "paused")?;
             if let Some(app) = APP.get() {
                 if paused {
-                    let number = crate::blocking::run(|| shortcut::pause(app));
+                    let number = crate::kernel::blocking::run(|| shortcut::pause(app));
                     let app = app.clone();
                     background(async move {
                         tokio::time::sleep(shortcut::PAUSE_MAX).await;
                         shortcut::resume(&app, Some(number));
                     });
                 } else {
-                    crate::blocking::run(|| shortcut::resume(app, None));
+                    crate::kernel::blocking::run(|| shortcut::resume(app, None));
                 }
             }
             return Ok(Value::Null);

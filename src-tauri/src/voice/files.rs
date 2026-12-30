@@ -17,11 +17,11 @@ use super::audio::{read_range, SAMPLE_RATE};
 use super::dictation::LocalDictation;
 use super::stt::{BoxFuture, Transcribed, Transcriber};
 use super::{VoiceConfig, VoiceError};
-use crate::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
 use crate::functions::api::ModuleData;
 use crate::meetings::api::{Models, Recording};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// Un son plus court se transcrit d'un seul tenant ; au-delà, il est coupé sur ses silences, comme une réunion.
 const WHOLE: u64 = 25 * SAMPLE_RATE as u64;
@@ -53,7 +53,7 @@ impl Transcriber for Owned {
 impl Drop for Owned {
     fn drop(&mut self) {
         let dictation = self.0.clone();
-        crate::blocking::spawn(async move { dictation.shutdown().await });
+        crate::kernel::blocking::spawn(async move { dictation.shutdown().await });
     }
 }
 
@@ -62,7 +62,7 @@ impl Drop for Owned {
 pub(crate) fn own_transcriber(state: &AppState, model: PathBuf, language: &str) -> AppResult<Arc<dyn Transcriber>> {
     let config = VoiceConfig { whisper_model: model, language: language.to_string(), ..Default::default() };
     let dictation = LocalDictation::new(&config).map_err(|error| AppError::new(error.to_string()))?;
-    dictation.set_names(crate::blocking::run(|| super::names::known(state)));
+    dictation.set_names(crate::kernel::blocking::run(|| super::names::known(state)));
     Ok(Arc::new(Owned(Arc::new(dictation))))
 }
 
@@ -114,7 +114,7 @@ struct Scratch(PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        crate::best_effort::remove_file(&self.0);
+        crate::kernel::best_effort::remove_file(&self.0);
     }
 }
 
@@ -132,7 +132,7 @@ fn sweep(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         if entry.file_name().to_string_lossy().starts_with(SCRATCH) {
-            crate::best_effort::remove_file(&entry.path());
+            crate::kernel::best_effort::remove_file(&entry.path());
         }
     }
 }
@@ -231,7 +231,7 @@ pub(super) async fn of_module(state: &Arc<AppState>, args: &Value) -> AppResult<
     let id: String = arg(args, "id")?;
     let holder = holder_of(args, &subject)?;
     let space = state.space()?;
-    let path = crate::blocking::run(|| state.port::<dyn ModuleData>().file_path(&space, &subject.module, &id))?;
+    let path = crate::kernel::blocking::run(|| state.port::<dyn ModuleData>().file_path(&space, &subject.module, &id))?;
     transcribe(state, path, &holder, &id).await
 }
 
@@ -254,7 +254,7 @@ mod tests {
     use crate::meetings::audio_file;
 
     fn meetings() -> Arc<dyn Recording> {
-        crate::clients::testing::test_state().0.port::<dyn Recording>()
+        crate::accounts::clients::testing::test_state().0.port::<dyn Recording>()
     }
 
     /// Un vocal comme ceux de Telegram : OGG, Opus, 48 kHz mono, paquets de 20 ms. Deux secondes d'un son à 440 Hz.
@@ -363,10 +363,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_missing_model_is_said_before_reading_the_file() {
-        let (state, dir) = crate::clients::testing::test_state();
+        let (state, dir) = crate::accounts::clients::testing::test_state();
         let input = dir.path().join("vocal.ogg");
         std::fs::write(&input, b"pas du son").unwrap();
-        crate::app_db::set_setting(
+        crate::kernel::app_db::set_setting(
             &state.app_db.lock().unwrap(),
             super::super::SETTING,
             &json!({ "whisperModel": dir.path().join("absent.bin") }),

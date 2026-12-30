@@ -9,7 +9,7 @@ use super::super::stack::Card;
 use super::super::tell::{self, Told};
 use super::super::{contents, kept, now_ms, pill, typed, Report};
 use super::*;
-use crate::clients::testing::test_state;
+use crate::accounts::clients::testing::test_state;
 
 const LONG: &str = "Le mail est parti.\n\nBonjour Madame Martin,\n\nVoici le devis du portail : 12 400 €. Il reste valable un mois. La pose prend deux jours, à partir du 12 janvier. Un acompte de 30 % réserve la date.\n\nBien cordialement,\nAlex";
 
@@ -174,8 +174,8 @@ fn a_restart_between_the_answer_and_the_result_keeps_the_link() {
     let mut before = Pill::default();
     before.settle_turn("pill-reponse");
     let db = state.app_db.lock().unwrap();
-    crate::app_db::set_setting(&db, SETTING, &json!(before.saved_settled())).unwrap();
-    crate::app_db::set_setting(&db, kept::CARDS_SETTING, &before.saved_cards()).unwrap();
+    crate::kernel::app_db::set_setting(&db, SETTING, &json!(before.saved_settled())).unwrap();
+    crate::kernel::app_db::set_setting(&db, kept::CARDS_SETTING, &before.saved_cards()).unwrap();
     let mut pill = Pill::default();
     kept::restore(&db, &mut pill).unwrap();
     drop(db);
@@ -215,7 +215,7 @@ async fn a_question_closed_elsewhere_settles_only_when_it_was_answered() {
     let (state, _dir) = test_state();
     for (conversation, reason, settled) in [("a182-repondue", "answered", true), ("a182-depassee", "expired", false)] {
         let id = asked(&mut pill(), "Envoyer le devis ?", conversation, &format!("{conversation}-tour"));
-        let told = crate::agent_tools::run_tool(&state, conversation, "close_question", &json!({ "id": id, "reason": reason })).await.unwrap();
+        let told = crate::entry::agent_tools::run_tool(&state, conversation, "close_question", &json!({ "id": id, "reason": reason })).await.unwrap();
         assert_eq!(told["closed"], json!(true), "{told}");
         assert_eq!(pill().is_settled(&format!("{conversation}-tour")), settled, "{reason}");
     }

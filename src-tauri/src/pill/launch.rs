@@ -17,8 +17,8 @@ use serde_json::{json, Value};
 
 use super::questions::Question;
 use super::{contents, pill, tell};
-use crate::error::{AppError, AppResult};
-use crate::state::AppState;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
 
 pub const PREFIX: &str = "launch:";
 /// Retard permis : au-delà, il est passé à autre chose.
@@ -81,7 +81,7 @@ pub(super) fn plan(state: &Arc<AppState>, agent: &str, question: Question, said:
     let at = read_at(said, Local::now())?;
     let id = format!("{PREFIX}{}", uuid::Uuid::new_v4().simple());
     let question = contents::of_question(question);
-    crate::blocking::run(|| -> AppResult<()> {
+    crate::kernel::blocking::run(|| -> AppResult<()> {
         let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
         db.execute("INSERT INTO pill_launches (id, at, agent, data) VALUES (?1, ?2, ?3, ?4)", params![id, at, agent, serde_json::to_string(&question)?])?;
         Ok(())
@@ -111,13 +111,13 @@ fn all(state: &AppState) -> AppResult<Vec<Launch>> {
 
 /// Ce qui est programmé, pour l’agent qui veut l’annuler ou le déplacer.
 pub(super) fn listed(state: &AppState) -> Vec<Value> {
-    let found = crate::blocking::run(|| all(state)).unwrap_or_default();
+    let found = crate::kernel::blocking::run(|| all(state)).unwrap_or_default();
     found.iter().map(|launch| json!({ "id": launch.id, "question": launch.question.question, "agent": launch.question.agent, "at": date_of(launch.at).format("%Y-%m-%dT%H:%M:%S%:z").to_string() })).collect()
 }
 
 /// Retire un départ programmé ; rend son titre. `None` : déjà parti, ou annulé.
 pub(super) fn cancel(state: &AppState, id: &str) -> AppResult<Option<String>> {
-    crate::blocking::run(|| {
+    crate::kernel::blocking::run(|| {
         let title = all(state)?.into_iter().find(|launch| launch.id == id).map(|launch| launch.question.question);
         Ok(title.filter(|_| claim(state, id)))
     })
@@ -143,9 +143,9 @@ pub(crate) fn watch(state: &Arc<AppState>) {
         let mut held = HashMap::new();
         loop {
             let Some(state) = state.upgrade() else { break };
-            let next = match crate::blocking::run(|| all(&state)) {
+            let next = match crate::kernel::blocking::run(|| all(&state)) {
                 // Les minuteurs, les rappels et la fin d’un silence (AP-175) partagent cette veille.
-                Ok(planned) => planned.first().map(|launch| launch.at).into_iter().chain(crate::blocking::run(|| state.port::<dyn crate::desk::api::Timers>().next_due(&state))).min(),
+                Ok(planned) => planned.first().map(|launch| launch.at).into_iter().chain(crate::kernel::blocking::run(|| state.port::<dyn crate::desk::api::Timers>().next_due(&state))).min(),
                 Err(error) => {
                     log::warn!("Départs programmés non lus : {}", error.message);
                     Some(i64::MAX)
@@ -154,7 +154,7 @@ pub(crate) fn watch(state: &Arc<AppState>) {
             let Some(next) = next else {
                 RUNNING.store(false, Ordering::SeqCst);
                 // Programmé entre la lecture et l’arrêt : il est suivi quand même.
-                let empty = crate::blocking::run(|| all(&state).is_ok_and(|planned| planned.is_empty()) && state.port::<dyn crate::desk::api::Timers>().next_due(&state).is_none());
+                let empty = crate::kernel::blocking::run(|| all(&state).is_ok_and(|planned| planned.is_empty()) && state.port::<dyn crate::desk::api::Timers>().next_due(&state).is_none());
                 if empty || RUNNING.swap(true, Ordering::SeqCst) {
                     return;
                 }
@@ -162,7 +162,7 @@ pub(crate) fn watch(state: &Arc<AppState>) {
             };
             let left = Duration::from_millis(next.saturating_sub(super::now_ms()).max(0) as u64);
             if left.is_zero() {
-                crate::blocking::run(|| state.port::<dyn crate::desk::api::Timers>().due(&state, super::now_ms()));
+                crate::kernel::blocking::run(|| state.port::<dyn crate::desk::api::Timers>().due(&state, super::now_ms()));
                 look(&state, super::now_ms(), &mut held).await;
             }
             drop(state);
@@ -186,7 +186,7 @@ async fn hindrance(state: &AppState) -> Option<Held> {
 
 /// Les départs dont l’heure est venue, à `now`. Rend ceux qui ont quitté la liste, et s’ils se sont ouverts.
 async fn look(state: &Arc<AppState>, now: i64, held: &mut HashMap<String, Held>) -> Vec<(String, bool)> {
-    let planned = match crate::blocking::run(|| all(state)) {
+    let planned = match crate::kernel::blocking::run(|| all(state)) {
         Ok(planned) => planned,
         Err(error) => {
             log::warn!("Départs programmés non lus : {}", error.message);
@@ -204,7 +204,7 @@ async fn look(state: &Arc<AppState>, now: i64, held: &mut HashMap<String, Held>)
             }
         }
         let why = held.remove(&launch.id);
-        if !crate::blocking::run(|| claim(state, &launch.id)) {
+        if !crate::kernel::blocking::run(|| claim(state, &launch.id)) {
             continue;
         }
         let Launch { id, at, agent, mut question } = launch;
@@ -232,19 +232,19 @@ async fn look(state: &Arc<AppState>, now: i64, held: &mut HashMap<String, Held>)
 fn missed(title: &str, at: i64, why: Option<Held>) -> String {
     let hour = date_of(at).format("%H:%M").to_string();
     let told = match why {
-        Some(Held::Away) => crate::i18n::fr(format!("{title} : prévu à {hour}, pas lancé, l’écran était verrouillé")),
-        Some(Held::Meeting) => crate::i18n::fr(format!("{title} : prévu à {hour}, pas lancé, vous étiez en appel ou en réunion")),
-        Some(Held::Speaking) => crate::i18n::fr(format!("{title} : prévu à {hour}, pas lancé, vous parliez ou écriviez")),
-        None => crate::i18n::fr(format!("{title} : prévu à {hour}, pas lancé, l’ordinateur était en veille ou Alfred fermé")),
+        Some(Held::Away) => crate::kernel::i18n::fr(format!("{title} : prévu à {hour}, pas lancé, l’écran était verrouillé")),
+        Some(Held::Meeting) => crate::kernel::i18n::fr(format!("{title} : prévu à {hour}, pas lancé, vous étiez en appel ou en réunion")),
+        Some(Held::Speaking) => crate::kernel::i18n::fr(format!("{title} : prévu à {hour}, pas lancé, vous parliez ou écriviez")),
+        None => crate::kernel::i18n::fr(format!("{title} : prévu à {hour}, pas lancé, l’ordinateur était en veille ou Alfred fermé")),
     };
-    crate::i18n::tr(&told)
+    crate::kernel::i18n::tr(&told)
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::{request, stage};
     use super::*;
-    use crate::clients::testing::test_state;
+    use crate::accounts::clients::testing::test_state;
     use crate::voice::elsewhere::tests::{pretend, pretend_call, ONE};
 
     fn show(extra: Value) -> Value {
@@ -257,7 +257,7 @@ mod tests {
     }
 
     async fn ask(state: &Arc<AppState>, conversation: &str, extra: Value) -> Value {
-        crate::agent_tools::run_tool(state, conversation, "ask_user", &show(extra)).await.unwrap()
+        crate::entry::agent_tools::run_tool(state, conversation, "ask_user", &show(extra)).await.unwrap()
     }
 
     fn at_of(state: &AppState, id: &str) -> Option<i64> {
@@ -354,11 +354,11 @@ mod tests {
         assert_eq!(listed(&state).iter().map(|one| one["id"].as_str().unwrap().to_string()).collect::<Vec<_>>(), [second.clone()]);
         let close = |id: String| {
             let state = state.clone();
-            async move { crate::agent_tools::run_tool(&state, "a170-annule", "close_question", &json!({ "id": id })).await.unwrap() }
+            async move { crate::entry::agent_tools::run_tool(&state, "a170-annule", "close_question", &json!({ "id": id })).await.unwrap() }
         };
         assert_eq!(close(second.clone()).await["closed"], true);
         assert_eq!(close(second).await["closed"], false);
         assert!(all(&state).unwrap().is_empty());
-        assert!(crate::agent_tools::run_tool(&state, "a170-annule", "ask_user", &show(json!({ "openAt": "tantôt" }))).await.is_err());
+        assert!(crate::entry::agent_tools::run_tool(&state, "a170-annule", "ask_user", &show(json!({ "openAt": "tantôt" }))).await.is_err());
     }
 }

@@ -259,7 +259,7 @@ pub fn prepare(app: &AppHandle) {
     }
     match build(app, &pill_spec(), None, Some(FIRST_SIZE)) {
         Ok(window) => {
-            crate::webview::harden(&window);
+            crate::platform::webview::harden(&window);
             // Au-dessus du calque, et de la barre des menus où elle se déroule.
             float(&window, &pill_spec(), Some(PILL_LEVEL));
             // Vide, elle laisse passer les clics ; la ronde de la scène les rend là où Alfred montre quelque chose.
@@ -541,7 +541,7 @@ pub fn show_overlay(app: &AppHandle, quiet: bool) {
     let spec = Spec { focused: !quiet, ..overlay_spec() };
     match build(app, &spec, screen.map(|(at, _)| at), screen.map(|(_, size)| size)) {
         Ok(window) => {
-            crate::webview::harden(&window);
+            crate::platform::webview::harden(&window);
             float(&window, &overlay_spec(), Some(OVERLAY_LEVEL));
             let handle = app.clone();
             window.on_window_event(move |event| {

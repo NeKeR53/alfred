@@ -15,9 +15,9 @@ use std::time::Duration;
 
 
 use crate::pill::api::Attention;
-use crate::error::{AppError, AppResult};
-use crate::i18n::tr;
-use crate::state::AppState;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::i18n::tr;
+use crate::kernel::state::AppState;
 
 pub mod alarms;
 mod agenda;
@@ -124,10 +124,10 @@ async fn make_within(state: &Arc<AppState>, machine: Arc<dyn Machine>, order: De
         Ok(done) => done.map_err(|error| AppError::new(format!("La commande s’est arrêtée : {error}")))?,
         Err(_) => {
             let state = state.clone();
-            crate::blocking::spawn(async move {
+            crate::kernel::blocking::spawn(async move {
                 match work.await {
                     Ok(Ok(done)) => state.port::<dyn Attention>().reply(&state, &done.said, done.aloud),
-                    Ok(Err(error)) => state.port::<dyn Attention>().alert(&state, &crate::i18n::translate(&error.message), true),
+                    Ok(Err(error)) => state.port::<dyn Attention>().alert(&state, &crate::kernel::i18n::translate(&error.message), true),
                     Err(error) => log::warn!("Commande de l’ordinateur arrêtée : {error}"),
                 }
             });

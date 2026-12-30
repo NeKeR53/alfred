@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use super::session;
 use super::Output;
-use crate::state::{AppState, ServerInfo};
+use crate::kernel::state::{AppState, ServerInfo};
 
 /// Demandes reçues par le faux modèle.
 static ASKED: Mutex<Vec<Value>> = Mutex::new(Vec::new());
@@ -103,7 +103,7 @@ async fn tools_of_a_card(provider: &str) {
     let extra = configure(provider, &root, &url);
     let state = AppState::new(&root.join("data")).unwrap();
     let _ = state.server.set(ServerInfo { port: 9 });
-    let space = crate::space::types::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
+    let space = crate::kernel::space::Space::open_or_create(&root.join("espace"), Some("Essai")).unwrap();
     let cwd = space.root.clone();
     state.set_space(Some(space));
     let started = std::time::Instant::now();
@@ -114,20 +114,20 @@ async fn tools_of_a_card(provider: &str) {
     // « absent » n’existe pas dans ce harnais : il ne gêne rien.
     let cards = [json!({ "id": "entier", "name": "Entier", "mission": "Essai." }), json!({ "id": "reduit", "name": "Réduit", "mission": "Essai.", "removedTools": ["web", "subagents"], "removedServers": ["essai", "absent"] })];
     for card in &cards {
-        crate::agent_roster::save_by_user(&state, card).unwrap();
+        crate::agents::agent_roster::save_by_user(&state, card).unwrap();
     }
     let mut wrong = Vec::new();
     for (agent, given) in [("entier", true), ("reduit", false)] {
         for place in ["fil", "tache", "passage"] {
             let conversation = format!("{agent}-{place}");
             if place == "fil" {
-                crate::agent_roster::bind(&state, &conversation, agent).unwrap();
+                crate::agents::agent_roster::bind(&state, &conversation, agent).unwrap();
             } else {
-                crate::agent_roster::bind_delegate(&state, &conversation, agent).unwrap();
+                crate::agents::agent_roster::bind_delegate(&state, &conversation, agent).unwrap();
             }
             if place == "passage" {
-                let scope = crate::app_db::AgentScope { module: "automatisation:essai".into(), ..Default::default() };
-                crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), &conversation, &scope).unwrap();
+                let scope = crate::kernel::app_db::AgentScope { module: "automatisation:essai".into(), ..Default::default() };
+                crate::kernel::app_db::set_agent_scope(&state.app_db.lock().unwrap(), &conversation, &scope).unwrap();
             }
             let mut args = json!({ "provider": provider, "cwd": cwd, "spaceDir": cwd, "conversation": conversation, "autonomy": "ask" });
             for (key, value) in extra.as_object().unwrap() {

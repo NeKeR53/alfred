@@ -2,17 +2,15 @@
 //!
 //! Le contrat du domaine : ce que les autres peuvent lui demander, et les données échangées. Il ne cite que le noyau et
 //! d’autres contrats. Un appelant passe par `state.port::<dyn marketplace::api::…>()` (`docs/domaines.md`).
-#![allow(dead_code)]
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
-use crate::error::AppResult;
-use crate::space::types::{Origin, Publication, Space};
-use crate::state::AppState;
+use crate::kernel::error::AppResult;
+use crate::kernel::space::{Origin, Publication, Space};
+use crate::kernel::state::AppState;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Modules partagés
@@ -22,12 +20,6 @@ use crate::state::AppState;
 pub trait SharedModules: Send + Sync {
     /// Adresses des marketplaces branchés : (nom, adresse git).
     fn addresses(&self, state: &AppState) -> AppResult<Vec<(String, String)>>;
-
-    /// Mises à jour des modules installés.
-    fn updates(&self, state: &AppState) -> AppResult<Value>;
-
-    /// Modules publiés depuis l’espace.
-    fn publications(&self, state: &AppState) -> AppResult<Value>;
 
     /// Fichiers du module qui diffèrent du marketplace `url` au commit `commit` ; `None` : contenu illisible.
     fn changed_files_since(&self, state: &AppState, space: &Space, module: &str, url: &str, commit: &str) -> Option<Vec<String>>;

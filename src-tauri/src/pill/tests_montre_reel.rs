@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use super::questions::Question;
 use crate::agents::{session, Output};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 const SKILL: &str = "---
 name: courriel
@@ -98,11 +98,11 @@ async fn desk() -> Desk {
     std::fs::write(&program, PROGRAM.replace("2026-12-23", &today())).unwrap();
     std::fs::set_permissions(&program, PermissionsExt::from_mode(0o755)).unwrap();
     state.set_space(Some(space));
-    crate::code_mode_skills::TEST_DIRS.lock().unwrap().push(home.join("bin"));
-    crate::code_mode::testing::host(&state);
-    crate::server::start(state.clone()).await.unwrap();
+    crate::skills::code_mode_skills::TEST_DIRS.lock().unwrap().push(home.join("bin"));
+    crate::skills::code_mode::testing::host(&state);
+    crate::entry::server::start(state.clone()).await.unwrap();
     let sheet = json!({ "id": "mails", "name": "Mails", "mission": "Gère les mails de l’utilisateur.", "skills": ["courriel"], "capabilities": ["automations"], "autonomy": "auto" });
-    crate::agent_roster::save_by_user(&state, &sheet).unwrap();
+    crate::agents::agent_roster::save_by_user(&state, &sheet).unwrap();
     // La fenêtre d’Alfred reçoit les notifications.
     let notified = Arc::new(Mutex::new(Vec::new()));
     let (mut events, titles, window) = (state.events.subscribe(), notified.clone(), state.clone());
@@ -124,7 +124,7 @@ async fn turn(state: &Arc<AppState>, provider: &str, conversation: &str, order: 
 /// `sent` : ce que la coquille envoie, ses mots et les consignes jointes.
 async fn turn_with(state: &Arc<AppState>, provider: &str, conversation: &str, sent: &str) {
     let root = state.space().unwrap().root.clone();
-    let bound = crate::agent_roster::bind(state, conversation, "mails").unwrap();
+    let bound = crate::agents::agent_roster::bind(state, conversation, "mails").unwrap();
     let mut events = state.events.subscribe();
     let mut args = json!({ "provider": provider, "cwd": root, "spaceDir": root, "autonomy": "auto", "conversation": conversation, "instructions": bound["instructions"] });
     if let Ok(model) = std::env::var("ALFRED_TEST_MODEL") {

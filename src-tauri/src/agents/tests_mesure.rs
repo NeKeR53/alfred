@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 
 use super::session;
 use super::Output;
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 const BLANC: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
 
@@ -81,21 +81,21 @@ async fn mesure_un_tour() {
     let provider = std::env::var("MESURE_PROVIDER").unwrap_or_else(|_| "claude".into());
     let data = tempfile::tempdir().unwrap();
     let state = AppState::new(data.path()).unwrap();
-    crate::server::start(state.clone()).await.unwrap();
-    crate::dispatch::dispatch(state.clone(), "space.open", json!({ "path": espace, "name": "Essai", "existing": std::path::Path::new(&espace).join("alfred.json").is_file() })).await.unwrap();
+    crate::entry::server::start(state.clone()).await.unwrap();
+    crate::entry::dispatch::dispatch(state.clone(), "space.open", json!({ "path": espace, "name": "Essai", "existing": std::path::Path::new(&espace).join("alfred.json").is_file() })).await.unwrap();
     fausse_interface(&state);
     let mut events = state.events.subscribe();
 
     // `MESURE_AGENT` : la conversation est celle de cet agent. Sa charte vient du cœur, et `MESURE_FICHE` (JSON) la crée.
     let instructions = match std::env::var("MESURE_AGENT") {
         Ok(agent) => {
-            crate::code_mode::testing::host(&state);
+            crate::skills::code_mode::testing::host(&state);
             crate::testing::grant_creation(&state);
-            crate::app_db::set_setting(&state.app_db.lock().unwrap(), crate::creator_access::PROFILE_SETTING, &json!("creator")).unwrap();
+            crate::kernel::app_db::set_setting(&state.app_db.lock().unwrap(), crate::studio::creator_access::PROFILE_SETTING, &json!("creator")).unwrap();
             if std::env::var("MESURE_FICHE").is_ok() {
-                crate::agent_roster::save_by_user(&state, &serde_json::from_str(&lu("MESURE_FICHE")).unwrap()).unwrap();
+                crate::agents::agent_roster::save_by_user(&state, &serde_json::from_str(&lu("MESURE_FICHE")).unwrap()).unwrap();
             }
-            let charte = crate::agent_roster::bind(&state, "mesure", &agent).unwrap()["instructions"].as_str().unwrap_or_default().to_owned();
+            let charte = crate::agents::agent_roster::bind(&state, "mesure", &agent).unwrap()["instructions"].as_str().unwrap_or_default().to_owned();
             let propres = std::env::var("MESURE_INSTRUCTIONS").map(|_| lu("MESURE_INSTRUCTIONS")).unwrap_or_default();
             format!("{propres}\n{charte}").trim().to_owned()
         }
@@ -115,8 +115,8 @@ async fn mesure_un_tour() {
     let handle = opened["handle"].as_str().unwrap().to_owned();
     // Le script `alfred` relance l’exécutable courant, ici le binaire de test : il relance le vrai `alfred`.
     if let Ok(exe) = std::env::var("MESURE_ALFRED") {
-        let script = crate::agent_cli::bin_dir(&state).join("alfred");
-        std::fs::write(&script, format!("#!/bin/sh\nexec '{exe}' {} \"$@\"\n", crate::agent_cli::CLI_FLAG)).unwrap();
+        let script = crate::entry::agent_cli::bin_dir(&state).join("alfred");
+        std::fs::write(&script, format!("#!/bin/sh\nexec '{exe}' {} \"$@\"\n", crate::entry::agent_cli::CLI_FLAG)).unwrap();
     }
     // `MESURE_MESSAGE2` : un second message dans la même conversation, mesuré à part (relectures, contexte gardé).
     let mut messages = vec![lu("MESURE_MESSAGE")];
@@ -146,7 +146,7 @@ async fn mesure_un_tour() {
 /// Envoie un message et relève le tour jusqu’à sa fin : durée, activités (une fois chacune), réponse.
 async fn un_tour(
     state: &Arc<AppState>,
-    events: &mut tokio::sync::broadcast::Receiver<crate::events::AppEvent>,
+    events: &mut tokio::sync::broadcast::Receiver<crate::kernel::events::AppEvent>,
     handle: &str,
     texte: &str,
 ) -> Value {
@@ -208,12 +208,12 @@ async fn chronometre_check() {
     let espace = std::env::var("MESURE_ESPACE").expect("MESURE_ESPACE manque");
     let data = tempfile::tempdir().unwrap();
     let state = AppState::new(data.path()).unwrap();
-    crate::server::start(state.clone()).await.unwrap();
-    crate::dispatch::dispatch(state.clone(), "space.open", json!({ "path": espace, "existing": true })).await.unwrap();
+    crate::entry::server::start(state.clone()).await.unwrap();
+    crate::entry::dispatch::dispatch(state.clone(), "space.open", json!({ "path": espace, "existing": true })).await.unwrap();
     fausse_interface(&state);
     let module = std::env::var("MESURE_MODULE").unwrap_or_else(|_| "jenkins".into());
     let debut = std::time::Instant::now();
-    let report = crate::agent_tools::call_tool(&state, "mesure", "check", &json!({ "module": module })).await;
+    let report = crate::entry::agent_tools::call_tool(&state, "mesure", "check", &json!({ "module": module })).await;
     println!("check {module} : {} ms", debut.elapsed().as_millis());
     println!("{}", serde_json::to_string_pretty(&report.map_err(|error| error.message)).unwrap().chars().take(3000).collect::<String>());
 }

@@ -16,8 +16,8 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use super::files::{self, Field};
-use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::state::AppState;
+use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+use crate::kernel::state::AppState;
 
 pub const FILE: &str = "vous.md";
 /// La liste a changé : `memory.facts` est à relire.
@@ -120,7 +120,7 @@ struct Remembered {
 /// Retient `text`. `replaces` : le souvenir qu’il contredit, marqué ancien.
 fn remember(folder: &Path, text: &str, replaces: Option<&str>, today: NaiveDate) -> AppResult<Remembered> {
     let text = files::redact(&text.split_whitespace().collect::<Vec<_>>().join(" ")).replace(" _(", " (");
-    let text = crate::text::shorten(text.trim().trim_start_matches("- ").trim_start_matches("[fait] ").trim(), MAX_FACT);
+    let text = crate::kernel::text::shorten(text.trim().trim_start_matches("- ").trim_start_matches("[fait] ").trim(), MAX_FACT);
     // Une ligne de liste ne finit pas par un point.
     let text = text.strip_suffix('.').filter(|text| !text.ends_with("etc") && !text.ends_with('.')).unwrap_or(&text).to_string();
     let Some(same) = super::consolidate::same_fact(&text) else {
@@ -292,7 +292,7 @@ pub fn context(state: &AppState, source: &str) -> AppResult<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::clients::testing::{invoke, test_state};
+    use crate::accounts::clients::testing::{invoke, test_state};
 
     fn day(day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 12, day).unwrap()

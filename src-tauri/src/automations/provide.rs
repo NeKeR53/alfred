@@ -3,12 +3,15 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use futures_util::future::BoxFuture;
 use serde_json::Value;
 
-use super::api::{AutomationDirectory, Responsible, StateTriggers};
-use crate::error::AppResult;
-use crate::ports::Ports;
-use crate::state::AppState;
+use super::api::{AutomationDirectory, Dependency, Handover, Moved, Responsible, StateTriggers};
+use super::handover;
+use crate::kernel::error::AppResult;
+use crate::kernel::ports::Ports;
+use crate::kernel::space::Space;
+use crate::kernel::state::AppState;
 
 struct Watchers;
 
@@ -42,8 +45,29 @@ impl AutomationDirectory for Directory {
     }
 }
 
+struct Successions;
+
+impl Handover for Successions {
+    fn dependencies(&self, state: &AppState, space: &Space, agent: &str, card: &[String]) -> AppResult<Vec<Dependency>> {
+        handover::dependencies(state, space, agent, card)
+    }
+
+    fn hand_over(&self, state: &AppState, space: &Space, heir: Option<&str>, depending: &[Dependency], renames: &HashMap<String, String>) -> AppResult<Vec<Moved>> {
+        handover::hand_over(state, space, heir, depending, renames)
+    }
+
+    fn take_back(&self, state: &AppState, space: &Space, moved: &[Moved]) -> AppResult<Vec<String>> {
+        handover::take_back(state, space, moved)
+    }
+
+    fn stop_all<'a>(&'a self, state: &'a Arc<AppState>, space: &'a Space, ids: &'a [String]) -> BoxFuture<'a, Vec<String>> {
+        Box::pin(handover::stop_all(state, space, ids))
+    }
+}
+
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
     ports.provide::<dyn StateTriggers>(Arc::new(Watchers));
     ports.provide::<dyn AutomationDirectory>(Arc::new(Directory));
+    ports.provide::<dyn Handover>(Arc::new(Successions));
 }

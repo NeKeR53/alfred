@@ -26,11 +26,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{json, Value};
 
-use crate::compute_worker::Worker;
-use crate::error::{AppError, AppResult};
+use crate::platform::compute_worker::Worker;
+use crate::kernel::error::{AppError, AppResult};
 use crate::meetings::providers::{Diarization, Diarizer};
 use crate::ai::api::{short_revision, unsupported, Installed, LocalModels, ModelSpec};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 use crate::voice::api::BoxFuture;
 
 use cluster::{Local as LocalSpeaker, Source};
@@ -170,7 +170,7 @@ fn load(segmentation: &Path, embedding: &Path) -> AppResult<Models> {
 }
 
 fn sessions<const N: usize>(paths: [PathBuf; N]) -> AppResult<[ort::session::Session; N]> {
-    crate::onnx_runtime::ready().map_err(model_error)?;
+    crate::platform::onnx_runtime::ready().map_err(model_error)?;
     let environment = ort::init().with_name("alfred-diarisation").build().map_err(model_error)?;
     let threads = (std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) / 2).clamp(2, 8);
     #[cfg(test)]
@@ -318,12 +318,12 @@ fn locals_of(reply: &Value) -> Vec<LocalSpeaker> {
 pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
     let [engine, voices, embedding] = &args[..] else { return 2 };
     if engine == Engine::Voices.flag() {
-        return crate::compute_worker::serve(
+        return crate::platform::compute_worker::serve(
             || Ok((load_voices(Path::new(voices), Path::new(embedding))?, "processeur".to_string())),
             |models, args| models.answer(args),
         );
     }
-    crate::compute_worker::serve(
+    crate::platform::compute_worker::serve(
         || Ok((load(Path::new(voices), Path::new(embedding))?, "processeur".to_string())),
         |models, args| models.answer(args),
     )
@@ -777,7 +777,7 @@ fn fetch(state: Arc<AppState>, quiet: bool) {
         current.quiet = quiet;
         current.error = None;
     }
-    crate::blocking::spawn(async move {
+    crate::kernel::blocking::spawn(async move {
         let mut result = Ok(String::new());
         for (spec, offset, bytes) in [(&listen::VOICES, 0, listen::VOICES_BYTES), (&EMBEDDING, listen::VOICES_BYTES, EMBEDDING_BYTES)] {
             // En arrière-plan, l’empreinte est déjà là : elle ne change pas toute seule.
@@ -832,7 +832,7 @@ impl Diarizer for Local {
             if engine_of(&self.state).ok_or_else(missing_model)? == Engine::Voices {
                 let mut voices = listen_with(self.state.clone(), wav.to_path_buf());
                 voices.max_voices = participants;
-                let result = crate::blocking::run(|| whole(&mut voices, "Séparation complète", progress));
+                let result = crate::kernel::blocking::run(|| whole(&mut voices, "Séparation complète", progress));
                 // Le modèle ne se charge pas : la séparation d’avant prend le relais si elle est là.
                 if result.is_ok() || engine_of(&self.state) == Some(Engine::Voices) {
                     return result;
@@ -841,11 +841,11 @@ impl Diarizer for Local {
             let duration = super::audio_file::samples(wav) as f64 / 16_000.0;
             let upper = (duration - WINDOW).max(0.0) + STEP;
             let state = self.state.clone();
-            let mut ask = |args: &Value| crate::blocking::run(|| call(&state, Engine::Windows, args));
+            let mut ask = |args: &Value| crate::kernel::blocking::run(|| call(&state, Engine::Windows, args));
             let stereo = super::audio_file::track_samples(&tracks_of(wav)) > 0;
             let (mut locals, tracks) = all_windows(&mut ask, wav, stereo, upper, duration, progress)?;
             let (wav, dir) = (wav.to_path_buf(), wav.parent().map(Path::to_path_buf).unwrap_or_default());
-            Ok(crate::blocking::run(move || {
+            Ok(crate::kernel::blocking::run(move || {
                 let energies = super::audio_file::read_energies(&tracks_of(&wav), 0, FRAME_SAMPLES).unwrap_or_default();
                 if !tracks.per_track {
                     assign_sources(&mut locals, &energies);

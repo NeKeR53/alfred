@@ -75,7 +75,7 @@ pub(super) fn tick_at(state: &Arc<AppState>, now: NaiveDateTime, instant: DateTi
         }
         launched.push(automation.id.clone());
         let (state, key) = (state.clone(), key.clone());
-        crate::blocking::spawn(async move {
+        crate::kernel::blocking::spawn(async move {
             let _ = run(&state, &key, &automation, Origin::Cron, None).await;
         });
     }
@@ -128,7 +128,7 @@ pub fn state_changed(state: &Arc<AppState>, payload: &Value) {
         }
         let event = json!({ "state": name, "params": payload.get("params").cloned().unwrap_or_else(|| json!({})), "instance": instance });
         let (state, space_id, origin) = (state.clone(), space_id.clone(), Origin::State(name.to_string()));
-        crate::blocking::spawn(async move {
+        crate::kernel::blocking::spawn(async move {
             let _ = run(&state, &space_id, &automation, origin, Some(event)).await;
         });
     }
@@ -146,7 +146,7 @@ pub fn testing_tick(state: &Arc<AppState>, minute: &str) -> Vec<String> {
 pub fn testing_reap(state: &Arc<AppState>, after: Duration) -> usize {
     let Some(space) = state.try_space() else { return 0 };
     let key = space.key();
-    let buried = net::reap_where(state, crate::awake::now() + after, |passage| passage.starts_with(&key));
+    let buried = net::reap_where(state, crate::kernel::awake::now() + after, |passage| passage.starts_with(&key));
     buried.into_iter().map(std::thread::JoinHandle::join).count()
 }
 
@@ -161,7 +161,7 @@ pub fn start(state: Arc<AppState>) {
         );
     }
     watch_listening(state.clone());
-    crate::blocking::spawn(async move {
+    crate::kernel::blocking::spawn(async move {
         let mut last = Local::now();
         let mut missed = catch_up::Watch::default();
         loop {
@@ -173,10 +173,10 @@ pub fn start(state: Arc<AppState>) {
             }
             last = now;
             // AP-185 : avant tout le reste, les passages qui n’avancent plus rendent leur place.
-            net::reap(&state, crate::awake::now());
+            net::reap(&state, crate::kernel::awake::now());
             tick_at(&state, now.naive_local(), now.with_timezone(&Utc));
             // A-40 : les heures sautées pendant une veille partent une fois, après un vrai réveil.
-            missed.turn(&state, now.with_timezone(&Utc), crate::awake::now(), &Local);
+            missed.turn(&state, now.with_timezone(&Utc), crate::kernel::awake::now(), &Local);
             // Rattrapage : une écoute finie par surprise repart.
             state.listening.changed();
             tokio::time::sleep(WAKE_EVERY).await;
@@ -186,7 +186,7 @@ pub fn start(state: Arc<AppState>) {
 
 /// Tient les écoutes en accord avec les automatisations et l’espace ouvert.
 pub(super) fn watch_listening(state: Arc<AppState>) {
-    crate::blocking::spawn(async move {
+    crate::kernel::blocking::spawn(async move {
         loop {
             state.listening.wait().await;
             listening::sync(&state);

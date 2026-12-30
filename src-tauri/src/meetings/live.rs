@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tokio::sync::Notify;
 
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// Événements gardés : au-delà, les plus anciens sont oubliés et un lecteur en retard est prévenu (`lost`).
 const KEPT: usize = 1_000;

@@ -28,9 +28,9 @@ fn a_kept_manifest_follows_the_disk() {
 
     assert!(space.module("notes").unwrap().origin.is_none());
     let origin = Origin { version: "2.0.0".into(), ..Origin::default() };
-    crate::module_lock::record(&space.root, "notes", Some(&origin), &[]).unwrap();
+    crate::marketplace::module_lock::record(&space.root, "notes", Some(&origin), &[]).unwrap();
     assert_eq!(space.module("notes").unwrap().origin.unwrap().version, "2.0.0");
-    fs::remove_file(space.root.join(crate::module_lock::LOCK_FILE)).unwrap();
+    fs::remove_file(space.root.join(crate::marketplace::module_lock::LOCK_FILE)).unwrap();
     assert!(space.module("notes").unwrap().origin.is_none());
 
     fs::remove_file(&file).unwrap();
@@ -59,7 +59,7 @@ fn the_three_slugs_keep_their_outputs() {
     ];
     for (input, space, folder, automation) in expected {
         assert_eq!(slug(input), space, "space::slug({input:?})");
-        assert_eq!(crate::folders::slug(input), folder, "folders::slug({input:?})");
+        assert_eq!(crate::accounts::folders::slug(input), folder, "folders::slug({input:?})");
         assert_eq!(crate::automations::slug(input), automation, "automations::slug({input:?})");
     }
 }

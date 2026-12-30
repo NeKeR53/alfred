@@ -242,7 +242,7 @@ pub(super) fn report(
         "automation": automation.id,
         "name": automation.name,
         "owner": owner,
-        "at": crate::app_db::now(),
+        "at": crate::kernel::app_db::now(),
         "trigger": trigger,
         "status": status,
         "durationMs": duration,
@@ -406,7 +406,7 @@ pub(super) fn alert(state: &AppState, automation: &Automation, report: &Report, 
             "name": automation.name,
             "owner": report.owner,
             "ownerName": owner_name(state, &report.owner),
-            "error": error.map(crate::i18n::translate),
+            "error": error.map(crate::kernel::i18n::translate),
             "report": report.id,
         }),
     );
@@ -416,7 +416,7 @@ pub(super) fn alert(state: &AppState, automation: &Automation, report: &Report, 
 /// reprend le travail si l’exception lui est confiée, comme après un échec.
 pub(super) fn after_death(state: &Arc<AppState>, automation: &Automation, report: Report, error: &AppError) {
     if automation.supervision.exceptions {
-        wake(state, automation, report, crate::i18n::fr(format!("a échoué : {}", error.message)), Purpose::Exception);
+        wake(state, automation, report, crate::kernel::i18n::fr(format!("a échoué : {}", error.message)), Purpose::Exception);
     }
 }
 
@@ -442,7 +442,7 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
             state,
             crate::pill::api::News {
                 agent: &report.owner,
-                title: &crate::i18n::translate(&title),
+                title: &crate::kernel::i18n::translate(&title),
                 body: body.as_deref(),
                 failed,
                 ..Default::default()
@@ -450,7 +450,7 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
         );
     };
     if result.is_ok() && super::net::mended(state, &key, &automation.id) {
-        tell(crate::i18n::fr(format!("« {} » a repris", automation.name)), None, false);
+        tell(crate::kernel::i18n::fr(format!("« {} » a repris", automation.name)), None, false);
         alert("recovered", None);
     }
     match result {
@@ -468,7 +468,7 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
                     || failed_before(&db, &key, &automation.id, report.id)
             });
             if !known {
-                tell(crate::i18n::fr(format!("L’automatisation « {} » a échoué", automation.name)), Some(crate::i18n::translate(&error.message)), true);
+                tell(crate::kernel::i18n::fr(format!("L’automatisation « {} » a échoué", automation.name)), Some(crate::kernel::i18n::translate(&error.message)), true);
             }
             let flagged = lock_db(state).and_then(|db| {
                 db.execute("UPDATE automations SET unseen_failure = '1' WHERE space = ?1 AND id = ?2", params![key, automation.id])?;
@@ -485,7 +485,7 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
         Ok(_) if automation.supervision.notify && trace.acted && !trace.unanswered => {
             // Le passage a déjà parlé : sa nouvelle suffit, dans la pastille comme dans la cloche.
             if !spoke {
-                tell(crate::i18n::fr(format!("L’automatisation « {} » a agi", automation.name)), None, false);
+                tell(crate::kernel::i18n::fr(format!("L’automatisation « {} » a agi", automation.name)), None, false);
                 alert("acted", None);
             }
         }
@@ -495,14 +495,14 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
         return;
     }
     let why = match result {
-        Err(error) => Some(crate::i18n::fr(format!("a échoué : {}", error.message))),
+        Err(error) => Some(crate::kernel::i18n::fr(format!("a échoué : {}", error.message))),
         Ok(_) => automation.supervision.exception_if.as_deref().and_then(|condition| {
             let steps = match &automation.action {
                 Action::Steps { steps } => steps.len(),
                 _ => 1,
             };
             let parsed = parse_condition(condition, steps).ok()?;
-            holds(&parsed, &trace.context).then(|| crate::i18n::fr(format!("remplit la condition d’exception « {condition} »")))
+            holds(&parsed, &trace.context).then(|| crate::kernel::i18n::fr(format!("remplit la condition d’exception « {condition} »")))
         }),
     };
     if let Some(why) = why {
@@ -515,12 +515,12 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
 /// automatisation.
 fn wake(state: &Arc<AppState>, automation: &Automation, report: Report, why: String, purpose: Purpose) {
     let (state, automation) = (state.clone(), automation.clone());
-    crate::blocking::spawn(async move {
+    crate::kernel::blocking::spawn(async move {
         let Ok(space) = state.space() else { return };
         let key = space.key();
-        let what = if purpose == Purpose::Review { crate::i18n::fr("revue") } else { crate::i18n::fr("exception") };
+        let what = if purpose == Purpose::Review { crate::kernel::i18n::fr("revue") } else { crate::kernel::i18n::fr("exception") };
         let Some(_slot) = Slot::take(&state, &key, &format!("{}:superviser", automation.id)) else {
-            let summary = crate::i18n::fr(format!("{what} non confiée : l’agent responsable s’en occupe déjà"));
+            let summary = crate::kernel::i18n::fr(format!("{what} non confiée : l’agent responsable s’en occupe déjà"));
             log_line(&state, "automation", &automation.id, true, None, &summary, None);
             return;
         };
@@ -528,9 +528,9 @@ fn wake(state: &Arc<AppState>, automation: &Automation, report: Report, why: Str
         _slot.1.expect(Duration::from_secs(u64::from(SUPERVISION_MINUTES) * 60 + 90));
         let owner = report.owner.clone();
         if owner != crate::agents::api::ALFRED {
-            let problem = crate::blocking::run(|| state.port::<dyn crate::agents::api::Roster>().automation_problem(&state, &space, &owner).ok().flatten());
+            let problem = crate::kernel::blocking::run(|| state.port::<dyn crate::agents::api::Roster>().automation_problem(&state, &space, &owner).ok().flatten());
             if let Some(problem) = problem {
-                let summary = crate::i18n::fr(format!("{what} non confiée à l’agent {owner}"));
+                let summary = crate::kernel::i18n::fr(format!("{what} non confiée à l’agent {owner}"));
                 log_line(&state, "automation", &automation.id, false, None, &summary, Some(&json!({ "error": problem })));
                 return;
             }
@@ -554,7 +554,7 @@ Si l’automatisation elle-même est à corriger, dis-le dans ton compte rendu :
         };
         let started = Instant::now();
         let (result, conversation) = run_agent(&state, &space, &automation, run, report.value.clone()).await;
-        let summary = crate::i18n::fr(format!("{what} confiée à l’agent {owner}"));
+        let summary = crate::kernel::i18n::fr(format!("{what} confiée à l’agent {owner}"));
         let mut detail = json!({ "conversation": conversation, "report": report.id, "why": why });
         match &result {
             Ok(output) => detail["output"] = kept_output(output),
@@ -613,7 +613,7 @@ pub(super) fn reviews(state: &Arc<AppState>, space: &Space, all: &[Automation], 
         let read = lock_db(state).and_then(|db| {
             db.execute(
                 "UPDATE automations SET last_review = ?3 WHERE space = ?1 AND id = ?2",
-                params![key, automation.id, crate::app_db::now()],
+                params![key, automation.id, crate::kernel::app_db::now()],
             )?;
             read_reports(&db, &key, Some(&automation.id), None, Some(&since), REVIEW_REPORTS)
         });
@@ -637,7 +637,7 @@ pub(super) fn reviews(state: &Arc<AppState>, space: &Space, all: &[Automation], 
             "since": since,
             "reports": reports.iter().map(|report| json!({ "id": report["id"], "at": report["at"], "status": report["status"], "text": report["text"] })).collect::<Vec<_>>(),
         });
-        let period = if days == 7 { crate::i18n::fr("hebdomadaire") } else { crate::i18n::fr("quotidienne") };
+        let period = if days == 7 { crate::kernel::i18n::fr("hebdomadaire") } else { crate::kernel::i18n::fr("quotidienne") };
         let report = Report { id: reports[0]["id"].as_i64().unwrap_or_default(), owner, value: context };
         wake(state, automation, report, period.to_string(), Purpose::Review);
     }
@@ -669,11 +669,11 @@ pub fn apply_correction(state: &AppState, reviewer: &str, reviewed: &str, args: 
         "supervision": candidate.supervision,
     }))?;
     let before = json!({ "name": previous.name, "action": previous.action, "trigger": previous.trigger, "supervision": previous.supervision });
-    let title = crate::i18n::fr(format!("Correction appliquée à « {} »", previous.name));
+    let title = crate::kernel::i18n::fr(format!("Correction appliquée à « {} »", previous.name));
     log_line(state, "agent", &format!("automation:{reviewed}"), true, None, &title, Some(&json!({ "reason": reason, "before": before })));
     state.emit(
         "agent:notice",
-        json!({ "title": crate::i18n::tr(&title), "description": crate::i18n::tr("La version d’avant reste au Journal.") }),
+        json!({ "title": crate::kernel::i18n::tr(&title), "description": crate::kernel::i18n::tr("La version d’avant reste au Journal.") }),
     );
     Ok(json!({
         "status": "applied",

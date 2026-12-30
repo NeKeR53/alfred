@@ -20,11 +20,11 @@ use super::consent::{self, plain, says};
 use super::gestures::{self, Act};
 use super::questions::{self, Action, Answer, Question};
 use super::{Effect, Phase, Pill, Undo, UNDO_MS};
-use crate::error::{AppError, AppResult};
-use crate::i18n::tr;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::i18n::tr;
 use crate::ai::api::Gesture;
 use crate::meetings::api::{is_name_word, Guess, Match, Moment, Unknown, Voices, Why};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 const YES: &str = "yes";
 const PLAY: &str = "play";
@@ -753,7 +753,7 @@ pub(super) async fn perform(state: &Arc<AppState>, step: Step) {
         _ => None,
     };
     if let Err(error) = done {
-        super::pill().own_failed(question, crate::i18n::translate(&error.message));
+        super::pill().own_failed(question, crate::kernel::i18n::translate(&error.message));
         super::hearing::show(state);
         return;
     }

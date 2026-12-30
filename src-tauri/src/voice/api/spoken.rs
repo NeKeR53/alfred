@@ -1,6 +1,6 @@
 //! Ce qui se dit et comment l’écrire : les règles de la phrase, sans état (AP-134, AP-145).
 
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 
 /// Longueur maximale de la phrase dite.
 pub const MAX_SPOKEN: usize = 200;
@@ -17,12 +17,12 @@ pub fn spoken_context_text() -> String {
 
 /// Ce que dit la conversation vocale quand la réponse est un brouillon à montrer.
 pub(crate) fn draft_phrase() -> String {
-    crate::i18n::tr("J’ai préparé une réponse : elle est dans la conversation.")
+    crate::kernel::i18n::tr("J’ai préparé une réponse : elle est dans la conversation.")
 }
 
 /// Ce que dit la conversation vocale quand la réponse ne se dit pas en une phrase courte.
 pub(crate) fn long_phrase() -> String {
-    crate::i18n::tr("J’ai répondu dans la conversation.")
+    crate::kernel::i18n::tr("J’ai répondu dans la conversation.")
 }
 
 /// Un mot qui ne se dit pas : lien ou chemin.
@@ -172,7 +172,7 @@ fn without_fences(markdown: &str) -> String {
 /// mot simple reste ; une commande ou un chemin part.
 pub(crate) fn speakable(prose: &str) -> String {
     let simple = |code: &str| !code.contains(['/', '\\', '.', '(', '=', '_', '{']) && code.split_whitespace().count() <= 2;
-    let spoken = crate::inline_text::plain_keeping(prose, &simple);
+    let spoken = crate::kernel::inline_text::plain_keeping(prose, &simple);
     let words: Vec<&str> = spoken.split_whitespace().filter(|word| !unspeakable_word(word)).collect();
     let mut joined = words.join(" ");
     for (gap, fixed) in [(" ,", ","), (" .", "."), ("( )", ""), (" )", ")")] {

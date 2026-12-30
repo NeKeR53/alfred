@@ -3,8 +3,8 @@
 
 use super::slots::plain;
 use super::{App, Done, Machine};
-use crate::error::{AppError, AppResult};
-use crate::i18n::tr;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::i18n::tr;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Found<'a> {
@@ -86,7 +86,7 @@ pub(super) fn open(machine: &dyn Machine, said: &str) -> AppResult<Done> {
         Found::One(app) => {
             machine.open(app)?;
             let name = &app.name;
-            Ok(Done::shown(tr(&crate::i18n::fr(format!("J’ouvre {name}")))))
+            Ok(Done::shown(tr(&crate::kernel::i18n::fr(format!("J’ouvre {name}")))))
         }
         Found::Several(names) => {
             let names = names.join(", ");

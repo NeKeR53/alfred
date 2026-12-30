@@ -12,10 +12,10 @@ use std::sync::Arc;
 use super::consent;
 use super::questions::{self, Answer, Browse, Item, Question, Spoken, SpokenPreview};
 use super::{voices, Pill};
-use crate::error::{AppError, AppResult};
+use crate::kernel::error::{AppError, AppResult};
 use super::ties::laya;
 use crate::ai::api::{Gesture, GESTURE_MAX_WORDS};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// Ce que des mots font de la question ou du contenu affiché.
 #[derive(Debug, Clone, PartialEq)]
@@ -458,7 +458,7 @@ pub(super) async fn understand(state: &Arc<AppState>, text: &str) -> Option<Hear
     if old && matches!(gesture, Gesture::See | Gesture::Change) {
         return None;
     }
-    let known = crate::blocking::run(|| laya().agreements(state));
+    let known = crate::kernel::blocking::run(|| laya().agreements(state));
     let act = act(gesture, text, &screen, &known)?;
     Some(Heard { question: screen.question.id, front: screen.front, gesture, act })
 }
@@ -475,7 +475,7 @@ mod tests {
     use serde_json::{json, Value};
 
     use super::*;
-    use crate::learned::gestes;
+    use crate::ai::learned::gestes;
 
     fn screen(args: Value, front: Option<&str>) -> Screen {
         Screen { question: questions::parse(&args, "c1", "Mails", 0).unwrap(), front: front.map(str::to_string), pages: 1 }

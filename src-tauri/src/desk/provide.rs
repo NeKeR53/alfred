@@ -5,9 +5,9 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 
 use super::api::{Computer, Desk, Done, Silence, Timers};
-use crate::error::AppResult;
-use crate::ports::Ports;
-use crate::state::AppState;
+use crate::kernel::error::AppResult;
+use crate::kernel::ports::Ports;
+use crate::kernel::state::AppState;
 
 struct Gestures;
 struct Clocks;

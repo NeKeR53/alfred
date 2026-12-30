@@ -11,13 +11,13 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
 use super::api::*;
-use crate::error::{AppError, AppResult};
-use crate::ports::Ports;
-use crate::space::types::Space;
-use crate::state::AppState;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::ports::Ports;
+use crate::kernel::space::Space;
+use crate::kernel::state::AppState;
 use crate::{
-    channels, file_text, function_results, jobs, module_cli, module_files, module_search,
-    module_semantic, python, scripts, states, team_sync, webhooks,
+    functions::channels, functions::file_text, functions::function_results, functions::jobs, functions::module_cli, functions::module_files, functions::module_search,
+    functions::module_semantic, functions::python, functions::scripts, functions::states, functions::webhooks,
 };
 
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
@@ -93,10 +93,6 @@ impl Functions for HeldFunctions {
 }
 
 impl Programs for HeldPrograms {
-    fn interpreter(&self, runtime: Runtime) -> Option<Interpreter> {
-        scripts::interpreter(runtime)
-    }
-
     fn missing(&self, runtime: Runtime) -> Option<String> {
         scripts::availability(runtime)
     }
@@ -109,8 +105,8 @@ impl Programs for HeldPrograms {
         space.module(module).map(|manifest| module_cli::agent_commands(state, space, &manifest)).unwrap_or_default()
     }
 
-    fn cli_problems(&self, owner: &str, name: &str, decl: &crate::space::api::CliDecl, needs: &[crate::space::types::ClientNeed]) -> Vec<String> {
-        crate::module_cli::declaration_problems(owner, name, decl, needs)
+    fn cli_problems(&self, owner: &str, name: &str, decl: &crate::space::api::CliDecl, needs: &[crate::kernel::space::ClientNeed]) -> Vec<String> {
+        crate::functions::module_cli::declaration_problems(owner, name, decl, needs)
     }
 }
 
@@ -133,14 +129,6 @@ impl Live for HeldLive {
 
     fn client_changed(&self, state: &AppState, space: &Space, module: &str, reference: &str, client: &str, instance: &str) {
         function_results::written(state, space, module, reference, client, instance);
-    }
-
-    fn link(&self, state: &AppState, space: &Space, module: &str) -> AppResult<Option<Link>> {
-        team_sync::link(state, space, module)
-    }
-
-    fn share_problems(&self, space: &Space, module: &str) -> Vec<String> {
-        space.module(module).map(|manifest| team_sync::problems(space, &manifest)).unwrap_or_default()
     }
 
     fn open_channel(&self, space: &str, module: &str, client: &str, kind: &'static str, outgoing: Option<mpsc::Sender<Outgoing>>) -> AppResult<String> {

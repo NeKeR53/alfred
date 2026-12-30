@@ -16,7 +16,7 @@ pub(super) async fn perform(state: &Arc<AppState>, generation: u64, question: Qu
         prepared::Outcome::Done | prepared::Outcome::Already => {
             pill().ran(&question, &answer);
             publish(state, false);
-            let done = questions::done_text(&question, &answer).unwrap_or_else(|| crate::i18n::tr("C’est fait."));
+            let done = questions::done_text(&question, &answer).unwrap_or_else(|| crate::kernel::i18n::tr("C’est fait."));
             let text = questions::answer_told(&question, &answer, Some("Alfred a lancé l’action que tu avais préparée, et elle est faite : ne la refais pas."));
             let (state, said) = (state.clone(), done.clone());
             background(async move {
@@ -28,11 +28,11 @@ pub(super) async fn perform(state: &Arc<AppState>, generation: u64, question: Qu
             return (Some(done), Effect::None);
         }
         prepared::Outcome::Failed(error) => (
-            format!("{label} : {} {error}", crate::i18n::tr("ça n’a pas marché, l’agent s’en occupe.")),
+            format!("{label} : {} {error}", crate::kernel::i18n::tr("ça n’a pas marché, l’agent s’en occupe.")),
             format!("Alfred a lancé l’action que tu avais préparée, et elle a échoué : {error}\nVérifie d’abord qu’elle n’a rien fait, puis fais-la, telle que montrée, et dis-le en une phrase."),
         ),
         prepared::Outcome::Unknown(error) => (
-            format!("{label} : {} {error}", crate::i18n::tr("je ne sais pas si c’est fait, l’agent vérifie.")),
+            format!("{label} : {} {error}", crate::kernel::i18n::tr("je ne sais pas si c’est fait, l’agent vérifie.")),
             format!("Alfred a lancé l’action que tu avais préparée, et personne ne sait si elle a eu lieu : {error}\nVérifie chez le service. Ne la refais que si elle n’a pas eu lieu, telle que montrée, puis dis en une phrase ce qu’il en est."),
         ),
     };
@@ -97,11 +97,11 @@ impl FreeRequest {
     /// consigne à joindre.
     fn taken(&self, state: &AppState, turn: &str, conversation: &str, text: &str, started: i64) -> Option<Value> {
         let routing = state.port::<dyn crate::ai::api::Routing>();
-        let missing = crate::blocking::run(|| routing.missing_examples(state));
+        let missing = crate::kernel::blocking::run(|| routing.missing_examples(state));
         let context = routing.alfred_context(Some(&self.id), self.rerouted.as_deref(), &missing);
         routing.sent_to_alfred(conversation, &self.id, text, started, self.rerouted.is_some());
         // Le message garde cet identifiant dans le fil d’Alfred (`PILL_TURN`, `agentBridge.ts`).
-        crate::blocking::run(|| routing.journal_in_turn(state, &self.id, &format!("pill-{turn}")));
+        crate::kernel::blocking::run(|| routing.journal_in_turn(state, &self.id, &format!("pill-{turn}")));
         pill().carried(text, crate::agents::api::ALFRED);
         context
     }
@@ -113,7 +113,7 @@ impl FreeRequest {
         lessons::learn_later(state);
         pill().alfred_done(generation);
         let used = answer.as_ref().ok().and_then(|answer| answer["conversation"].as_str()).unwrap_or(conversation);
-        crate::blocking::run(|| state.port::<dyn crate::ai::api::Routing>().alfred_finished(state, conversation, &self.id, used, done));
+        crate::kernel::blocking::run(|| state.port::<dyn crate::ai::api::Routing>().alfred_finished(state, conversation, &self.id, used, done));
     }
 }
 
@@ -161,7 +161,7 @@ pub(super) async fn send_to_alfred(
         }
     }
     // Un autre agent avait posé la question : c’est lui qui tourne, pas Alfred (AP-120).
-    if (pastille || crate::blocking::run(|| other_leader(state, &conversation)).is_none()) && pill().takes(generation) {
+    if (pastille || crate::kernel::blocking::run(|| other_leader(state, &conversation)).is_none()) && pill().takes(generation) {
         publish(state, false);
     }
     let asked = text.clone();
@@ -186,9 +186,9 @@ pub(super) async fn send_to_alfred(
                 ..Default::default()
             });
             // Un autre agent a répondu : son nom paraît et se dit, et le fil d’Alfred en garde la trace (AP-64).
-            let other = crate::blocking::run(|| other_leader(state, &used));
+            let other = crate::kernel::blocking::run(|| other_leader(state, &used));
             if let (Some((agent, _)), "done", false) = (&other, status, text.trim().is_empty()) {
-                crate::blocking::run(|| {
+                crate::kernel::blocking::run(|| {
                     state.port::<dyn crate::agents::api::Traces>().record(state, crate::agents::api::Kind::Answer, agent, crate::agents::api::ALFRED, text, None);
                 });
             }
@@ -245,14 +245,14 @@ pub(super) async fn send_routed(
     let routing = state.port::<dyn crate::ai::api::Routing>();
     {
         let (name, trace) = (&target.name, uuid::Uuid::new_v4().to_string());
-        crate::blocking::run(|| {
+        crate::kernel::blocking::run(|| {
             let told = match by {
                 By::Router | By::Follow => {
                     routing.routed(state, &text);
                     routing.journal_in_trace(state, &request, &trace);
-                    crate::i18n::fr(format!("Confié à {name} par l’aiguilleur de la pastille : « {text} »"))
+                    crate::kernel::i18n::fr(format!("Confié à {name} par l’aiguilleur de la pastille : « {text} »"))
                 }
-                By::Alfred => crate::i18n::fr(format!("Confié à {name} par Alfred, qui corrige l’aiguilleur de la pastille : « {text} »")),
+                By::Alfred => crate::kernel::i18n::fr(format!("Confié à {name} par Alfred, qui corrige l’aiguilleur de la pastille : « {text} »")),
             };
             state.port::<dyn crate::agents::api::Traces>().record_as(state, &trace, crate::agents::api::Kind::Mission, crate::agents::api::ALFRED, &target.id, &told, None);
         });
@@ -284,7 +284,7 @@ pub(super) async fn send_routed(
             };
             let about = subject::resolve(words);
             if status == "done" && !text.trim().is_empty() {
-                crate::blocking::run(|| {
+                crate::kernel::blocking::run(|| {
                     state.port::<dyn crate::agents::api::Traces>().record(state, crate::agents::api::Kind::Answer, &target.id, crate::agents::api::ALFRED, text, None);
                 });
             }
@@ -316,7 +316,7 @@ fn still_working(answer: &Value) -> bool {
 
 /// Pourquoi le tour n’a pas abouti.
 fn unfinished(answer: &Value) -> String {
-    answer["error"].as_str().map(str::to_string).unwrap_or_else(|| crate::i18n::tr("L’agent n’a pas fini sa réponse."))
+    answer["error"].as_str().map(str::to_string).unwrap_or_else(|| crate::kernel::i18n::tr("L’agent n’a pas fini sa réponse."))
 }
 
 /// « → Mails » : la demande est chez cet agent, sans tour d’Alfred (AP-91).
@@ -512,7 +512,7 @@ pub(super) async fn ask_agent(
     done: Option<&str>,
 ) -> AppResult<Value> {
     if let Some((image, accepted)) = &said.mockup {
-        let noted = crate::blocking::run(|| state.port::<dyn crate::studio::api::Mockups>().judged_by_image(state, std::path::Path::new(image), *accepted));
+        let noted = crate::kernel::blocking::run(|| state.port::<dyn crate::studio::api::Mockups>().judged_by_image(state, std::path::Path::new(image), *accepted));
         if let Err(error) = noted {
             // La réponse part quand même : `place_page` redemandera l’accord.
             log::warn!("Avis sur la maquette non noté : {}", error.message);
@@ -529,9 +529,9 @@ pub(super) async fn ask_agent(
     let answer = state.ask_ui_as(id, AGENT_REQUEST, payload, AGENT_WAIT).await?;
     let used = answer["conversation"].as_str().unwrap_or(conversation).to_string();
     if pastille && used != conversation {
-        crate::blocking::run(|| {
+        crate::kernel::blocking::run(|| {
             if let Ok(db) = state.app_db.lock() {
-                let _ = crate::app_db::set_setting(&db, CONVERSATION_SETTING, &json!(used));
+                let _ = crate::kernel::app_db::set_setting(&db, CONVERSATION_SETTING, &json!(used));
             }
         });
     }

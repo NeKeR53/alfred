@@ -6,7 +6,7 @@ Alfred se sert de plusieurs modèles d’IA. Chacun est une **capacité**. Chaqu
 - **sur cet ordinateur** : un modèle téléchargé une seule fois par la source des modèles (voir [modeles.md](modeles.md)) ;
 - **mon propre service** : un service compatible OpenAI choisi par l’utilisateur (adresse, modèle, clé API).
 
-Le code est dans `src-tauri/src/ai_providers.rs` (où tourne chaque capacité) et `src-tauri/src/ai_local.rs` (le
+Le code est dans `src-tauri/src/ai/ai_providers.rs` (où tourne chaque capacité) et `src-tauri/src/ai/ai_local.rs` (le
 modèle local de chaque capacité, sous une seule forme). L’écran est la rubrique Réglages › **Modèles**
 (`src/features/aiModels/`), et la page d’un module pour ses propres choix.
 
@@ -43,7 +43,7 @@ réponse (`<say>…</say>`, ou `<say aloud>…</say>` quand l’utilisateur a de
 ### Modèles locaux à venir : fait par la branche de la capacité
 
 Deux capacités reçoivent leur modèle local par leur propre branche. Cette branche-ci ne touche pas à leurs lignes de
-`src-tauri/src/ai_providers.rs` (`Capability::has_local`, `local_ready`), pour que la fusion reste sans conflit.
+`src-tauri/src/ai/ai_providers.rs` (`Capability::has_local`, `local_ready`), pour que la fusion reste sans conflit.
 
 - `diarization` : fait par la branche `claude/reunions`, avec `crate::meetings::diarize::installed(state)`.
 - `vision` : fait par la branche `claude/vision-qwen`, avec `crate::vision::model_status(state)`.
@@ -195,7 +195,7 @@ en `remote`, `publisher-key` sans clé), et la clé de l’éditeur comme un ave
 ## Modèles secrets
 
 Dans l’entreprise, certains modèles sont **publics** (les données partent chez un tiers) et d’autres **secrets** (sur
-cet ordinateur, ou chez un service de confiance). Le code est dans `src-tauri/src/ai_secret.rs`.
+cet ordinateur, ou chez un service de confiance). Le code est dans `src-tauri/src/ai/ai_secret.rs`.
 
 - **Estampille** : Réglages › Modèles › Répondre. Un agent (harnais et modèle, ou tous ses
   modèles) ou une API (hôte et modèle, ou tous ses modèles). Réglage `ai.secret.models` =
@@ -339,7 +339,7 @@ d’authentification (`service_auth`) est prête pour un autre mode (compte de l
 Les capacités servent aussi aux agents, sans module (AP-14, [agents-et-pastille.md](agents-et-pastille.md)). Le
 catalogue des fonctionnalités (`src/features/modules/page/creation/features.json`) dit, pour chacune, les outils
 d’agent qui la portent (`agent`) ou pourquoi elle ne sert pas aux agents (`agentExcluded`). Les outils sont dans
-`src-tauri/src/agent_capabilities.rs` ; chacun appelle la commande du cœur que le SDK appelle déjà, avec la même
+`src-tauri/src/agents/agent_capabilities.rs` ; chacun appelle la commande du cœur que le SDK appelle déjà, avec la même
 résolution de la capacité :
 
 | Capacité | Outils d’agent | Service du cœur |

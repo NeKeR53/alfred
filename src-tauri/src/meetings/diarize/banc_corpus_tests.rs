@@ -30,8 +30,8 @@ use crate::meetings::chunker::{Chunker, Cutting};
 use crate::meetings::cutter::Cutter;
 use crate::meetings::providers::{Diarization, Turn};
 use crate::meetings::{self, audio_file, capture, store, Names};
-use crate::model_files::ModelSpec;
-use crate::state::AppState;
+use crate::ai::model_files::ModelSpec;
+use crate::kernel::state::AppState;
 use crate::voice::stt::Transcriber;
 
 const RATE: u64 = 16_000;
@@ -51,7 +51,7 @@ struct Engines {
 }
 
 fn installed(spec: &ModelSpec) -> PathBuf {
-    spec.installed_in(Path::new("/nonexistent"), &crate::model_files::hub_cache()).expect("modèle dans le cache").dir
+    spec.installed_in(Path::new("/nonexistent"), &crate::ai::model_files::hub_cache()).expect("modèle dans le cache").dir
 }
 
 impl Engines {

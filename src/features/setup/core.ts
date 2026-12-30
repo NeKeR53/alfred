@@ -1,4 +1,4 @@
-/** Commande `modules.setup` du backend (voir `src-tauri/src/setup.rs`) : ce qu’il reste à configurer par module. */
+/** Commande `modules.setup` du backend (voir `src-tauri/src/accounts/setup.rs`) : ce qu’il reste à configurer par module. */
 import { invoke, onNativeEvent } from "../../lib/native";
 
 /**
@@ -112,7 +112,7 @@ export interface SetupGrant {
 
 /**
  * Fin du parcours : les fonctions du module et de ses dépendances reçoivent l’accès aux comptes de leurs besoins, pour
- * que la page s’ouvre sans question d’accès (`setup.grant`, `src-tauri/src/setup.rs`).
+ * que la page s’ouvre sans question d’accès (`setup.grant`, `src-tauri/src/accounts/setup.rs`).
  */
 export const grantSetup = (module: string) =>
   invoke<{ granted: SetupGrant[] }>("setup.grant", { module }).then((result) => result.granted);

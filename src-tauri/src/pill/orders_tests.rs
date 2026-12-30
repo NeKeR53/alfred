@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use super::super::questions;
 use super::super::{Effect, Pill};
 use super::*;
-use crate::clients::testing::test_state;
+use crate::accounts::clients::testing::test_state;
 
 const CORPUS: &str = include_str!("orders_corpus.json");
 
@@ -485,7 +485,7 @@ async fn the_agent_tool_acts_like_him() {
     let (state, _dir) = test_state();
     let call = |args: Value| {
         let state = state.clone();
-        async move { crate::agent_tools::run_tool(&state, "ordres", "screen", &args).await }
+        async move { crate::entry::agent_tools::run_tool(&state, "ordres", "screen", &args).await }
     };
     *super::super::pill() = state_of("vue");
     let told = call(json!({ "action": "page", "target": "4" })).await.unwrap();
@@ -515,7 +515,7 @@ async fn the_agent_tool_acts_like_him() {
     }
     assert!(call(json!({ "action": "video_seek", "at": "bientôt" })).await.is_err());
     let tool = crate::pill::orders::tool();
-    let typed = |line: &str| crate::agent_cli::parse_args(&tool, &line.split(' ').map(str::to_string).collect::<Vec<_>>(), None, None).unwrap();
+    let typed = |line: &str| crate::entry::agent_cli::parse_args(&tool, &line.split(' ').map(str::to_string).collect::<Vec<_>>(), None, None).unwrap();
     assert_eq!(typed("video_skip --by -30"), json!({ "action": "video_skip", "by": -30 }));
     assert_eq!(typed("video_seek --at 2:00"), json!({ "action": "video_seek", "at": "2:00" }));
     *super::super::pill() = Pill::default();

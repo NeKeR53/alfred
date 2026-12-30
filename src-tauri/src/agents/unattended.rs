@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use super::session::{Autonomy, StartOptions};
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// Refus gardés par passage : au-delà, le compte rendu n’en dirait pas plus.
 const MAX_REFUSALS: usize = 10;
@@ -47,7 +47,7 @@ impl Request<'_> {
     fn shown(&self) -> String {
         match self {
             Self::Command { command, .. } => {
-                let (_, script) = crate::harness_commands::unwrapped(command, shell());
+                let (_, script) = crate::agents::harness_commands::unwrapped(command, shell());
                 script.chars().take(300).collect()
             }
             Self::Write(paths) | Self::Read(paths) => paths.join(", "),
@@ -56,16 +56,16 @@ impl Request<'_> {
     }
 }
 
-fn shell() -> crate::harness_commands::Shell {
-    if cfg!(windows) { crate::harness_commands::Shell::PowerShell } else { crate::harness_commands::Shell::Posix }
+fn shell() -> crate::agents::harness_commands::Shell {
+    if cfg!(windows) { crate::agents::harness_commands::Shell::PowerShell } else { crate::agents::harness_commands::Shell::Posix }
 }
 
 /// La conversation est-elle celle d’un passage d’automatisation, ou d’un de ses délégués ? Personne n’y répond.
 pub fn is_run(state: &AppState, conversation: &str) -> bool {
-    crate::conversation_scope::scope_of(state, conversation).is_some_and(|scope| is_run_scope(&scope))
+    crate::kernel::conversation_scope::scope_of(state, conversation).is_some_and(|scope| is_run_scope(&scope))
 }
 
-pub fn is_run_scope(scope: &crate::app_db::AgentScope) -> bool {
+pub fn is_run_scope(scope: &crate::kernel::app_db::AgentScope) -> bool {
     scope.module.starts_with("automatisation:")
 }
 
@@ -98,7 +98,7 @@ fn judge(limits: &Limits, request: Request<'_>, windows: bool) -> Result<(), Str
             None => Ok(()),
         },
         Request::Command { command, cwd } => {
-            let (_, script) = crate::harness_commands::unwrapped(command, shell());
+            let (_, script) = crate::agents::harness_commands::unwrapped(command, shell());
             match limits.read_only.iter().find(|dir| writes_in(&script, dir, cwd, windows)) {
                 Some(dir) => Err(read_only(dir)),
                 None => Ok(()),
@@ -131,7 +131,7 @@ fn under(path: &str, dir: &Path, windows: bool) -> bool {
 /// Les façons d’écrire ce dossier dans une commande : absolu, par le dossier de l’utilisateur, relatif au dossier courant.
 fn spellings(dir: &Path, cwd: &Path, windows: bool) -> Vec<String> {
     let mut found = Vec::new();
-    let home = crate::layout::home_dir();
+    let home = crate::kernel::layout::home_dir();
     for dir in [dir.to_path_buf(), super::real(dir)] {
         let absolute = plain(&dir.to_string_lossy(), windows).trim_end_matches('/').to_string();
         if windows && absolute.as_bytes().get(1) == Some(&b':') {

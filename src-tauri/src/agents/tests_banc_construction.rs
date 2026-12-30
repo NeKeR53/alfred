@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use crate::state::{AppState, ServerInfo};
+use crate::kernel::state::{AppState, ServerInfo};
 
 /// Conversation du juge : elle lance les commandes de la CLI `alfred` (`check`…) comme Builder.
 const JUGE: &str = "banc-juge";
@@ -25,18 +25,18 @@ async fn coeur() {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let _ = state.server.set(ServerInfo { port });
-    let router = crate::server::router(state.clone(), true);
+    let router = crate::entry::server::router(state.clone(), true);
     tokio::spawn(async move { axum::serve(listener, router).await });
     let espace = dossier.join("espace");
     let ouvrir = json!({ "path": espace, "name": "Banc", "existing": espace.join("alfred.json").is_file() });
-    crate::dispatch::dispatch(state.clone(), "space.open", ouvrir).await.unwrap();
-    crate::jobs::start(state.clone());
-    crate::module_events::start(state.clone());
+    crate::entry::dispatch::dispatch(state.clone(), "space.open", ouvrir).await.unwrap();
+    crate::functions::jobs::start(state.clone());
+    crate::functions::module_events::start(state.clone());
     crate::automations::start(state.clone());
-    crate::state_refresh::start(state.clone());
+    crate::functions::state_refresh::start(state.clone());
     let jeton = uuid::Uuid::new_v4().simple().to_string();
     crate::testing::register_agent(&state, &jeton, JUGE);
-    crate::agent_roster::bind_for_test(&state, JUGE, crate::agent_roster::BUILDER);
+    crate::agents::agent_roster::bind_for_test(&state, JUGE, crate::agents::agent_roster::BUILDER);
     std::fs::write(dossier.join("coeur.json"), json!({ "port": port, "jeton": jeton }).to_string()).unwrap();
     while !dossier.join("arret").exists() {
         tokio::time::sleep(Duration::from_millis(200)).await;

@@ -6,8 +6,8 @@
 use serde_json::{Map, Value};
 
 use super::{check_agent, Action, AgentPage, Automation, PageDocument, Trigger, MAX_AGENT_MINUTES};
-use crate::error::{AppError, AppResult};
-use crate::space::types::valid_id;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::space::valid_id;
 
 /// Taille maximale de `context`, en caractères de son JSON compact.
 pub const MAX_CONTEXT: usize = 100_000;
@@ -53,15 +53,15 @@ fn text(fields: &Map<String, Value>, name: &str) -> AppResult<Option<String>> {
     match fields.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) => Ok(Some(text.trim().to_string()).filter(|text| !text.is_empty())),
-        Some(_) => Err(invalid(crate::i18n::fr(format!("« {name} » est un texte.")))),
+        Some(_) => Err(invalid(crate::kernel::i18n::fr(format!("« {name} » est un texte.")))),
     }
 }
 
 /// Les champs d’un objet, sans champ inconnu : une faute de frappe ne passe pas sans le dire.
 fn object<'a>(value: &'a Value, known: &[&str], name: &str) -> AppResult<&'a Map<String, Value>> {
-    let fields = value.as_object().ok_or_else(|| invalid(crate::i18n::fr(format!("« {name} » est un objet."))))?;
+    let fields = value.as_object().ok_or_else(|| invalid(crate::kernel::i18n::fr(format!("« {name} » est un objet."))))?;
     match fields.keys().find(|field| !known.contains(&field.as_str())) {
-        Some(unknown) => Err(invalid(crate::i18n::fr(format!(
+        Some(unknown) => Err(invalid(crate::kernel::i18n::fr(format!(
             "champ inconnu « {unknown} » dans « {name} ». Champs possibles : {}.",
             known.join(", ")
         )))),
@@ -72,7 +72,7 @@ fn object<'a>(value: &'a Value, known: &[&str], name: &str) -> AppResult<&'a Map
 fn page(value: Option<&Value>) -> AppResult<Option<AgentPage>> {
     let Some(value) = value.filter(|value| !value.is_null()) else { return Ok(None) };
     let fields = object(value, &["reference", "document"], "page")?;
-    let reference = text(fields, "reference")?.ok_or_else(|| invalid(crate::i18n::fr("« page » demande « reference » (« module/page »).")))?;
+    let reference = text(fields, "reference")?.ok_or_else(|| invalid(crate::kernel::i18n::fr("« page » demande « reference » (« module/page »).")))?;
     let document = match fields.get("document").filter(|value| !value.is_null()) {
         Some(value) => {
             let fields = object(value, &["id", "title"], "page.document")?;
@@ -98,21 +98,21 @@ pub fn read(output: &Value) -> AppResult<Option<Launch>> {
             .as_u64()
             .filter(|minutes| (1..=u64::from(MAX_AGENT_MINUTES)).contains(minutes))
             .and_then(|minutes| u32::try_from(minutes).ok())
-            .ok_or_else(|| invalid(crate::i18n::fr(format!("« maxMinutes » est un nombre entier de 1 à {MAX_AGENT_MINUTES}."))))?,
+            .ok_or_else(|| invalid(crate::kernel::i18n::fr(format!("« maxMinutes » est un nombre entier de 1 à {MAX_AGENT_MINUTES}."))))?,
     };
     let conversation = text(fields, "conversation")?;
     let page = page(fields.get("page"))?;
     if agent.as_deref().is_some_and(|agent| !valid_id(agent)) {
-        return Err(invalid(crate::i18n::fr("agent inconnu ; choisissez-en un dans la liste.")));
+        return Err(invalid(crate::kernel::i18n::fr("agent inconnu ; choisissez-en un dans la liste.")));
     }
     if agent.is_some() && page.is_some() {
-        return Err(invalid(crate::i18n::fr("choisissez un agent à fiche ou l’agent d’une page, pas les deux.")));
+        return Err(invalid(crate::kernel::i18n::fr("choisissez un agent à fiche ou l’agent d’une page, pas les deux.")));
     }
     check_agent(&instruction, max_minutes, conversation.as_deref(), page.as_ref()).map_err(|error| invalid(error.message))?;
     let context = fields.get("context").cloned().unwrap_or(Value::Null);
     let size = if context.is_null() { 0 } else { context.to_string().chars().count() };
     if size > MAX_CONTEXT {
-        return Err(invalid(crate::i18n::fr(format!(
+        return Err(invalid(crate::kernel::i18n::fr(format!(
             "« context » fait {size} caractères, {MAX_CONTEXT} au plus : donnez seulement ce que l’agent doit traiter."
         ))));
     }
@@ -129,7 +129,7 @@ pub fn line(why: Option<&str>, launched: Option<&str>) -> String {
         }
     };
     match (launched, why.map(cut)) {
-        (Some(agent), why) => crate::i18n::fr(format!("Agent lancé ({agent}) : {}", why.unwrap_or_default())),
+        (Some(agent), why) => crate::kernel::i18n::fr(format!("Agent lancé ({agent}) : {}", why.unwrap_or_default())),
         (None, Some(why)) => {
             // « Agent non lancé : aucun nouveau mail. » ; un nom propre garde sa majuscule.
             let why = match why.split_whitespace().next() {
@@ -139,9 +139,9 @@ pub fn line(why: Option<&str>, launched: Option<&str>) -> String {
                 }
                 _ => why,
             };
-            crate::i18n::fr(format!("Agent non lancé : {why}"))
+            crate::kernel::i18n::fr(format!("Agent non lancé : {why}"))
         }
-        (None, None) => crate::i18n::fr("Aucun agent lancé.").into(),
+        (None, None) => crate::kernel::i18n::fr("Aucun agent lancé.").into(),
     }
 }
 
@@ -159,10 +159,10 @@ pub fn legacy_reason(automation: &Automation) -> Option<&'static str> {
 /// Pourquoi elle ne part plus, par aucun déclencheur : illisible, ou d’une ancienne forme. La raison, sinon rien.
 pub fn stop_reason(automation: &Automation) -> Option<&'static str> {
     if automation.action == Action::Unreadable {
-        return Some(crate::i18n::fr("Action illisible : enregistrez-en une nouvelle."));
+        return Some(crate::kernel::i18n::fr("Action illisible : enregistrez-en une nouvelle."));
     }
     if automation.trigger == Trigger::Unreadable {
-        return Some(crate::i18n::fr("Déclencheur illisible : enregistrez-en un nouveau."));
+        return Some(crate::kernel::i18n::fr("Déclencheur illisible : enregistrez-en un nouveau."));
     }
     legacy_reason(automation)
 }

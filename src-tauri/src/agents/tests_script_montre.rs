@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::clients::testing::test_state;
+use crate::accounts::clients::testing::test_state;
 use crate::pill::questions::Question;
-use crate::state::AppState;
+use crate::kernel::state::AppState;
 
 /// Ce qu’un terminal abîme : chemin Windows, accents, guillemets, retours à la ligne, signes de cmd et de PowerShell.
 const BODY: &str = "Bonjour Éloïse,\n\nLe « devis » \"urgent\" est dans C:\\Users\\Éloïse\\Mes documents\\devis n°3.pdf : 100 % & <prêt> $total `ici`.\r\n\r\nPaul";
@@ -24,9 +24,9 @@ fn desk(conversation: &str) -> (Arc<AppState>, tempfile::TempDir) {
     )
     .unwrap();
     let sheet = json!({ "id": "outlook", "name": "Outlook", "mission": "Lit les mails.", "skills": ["outlook"], "capabilities": ["automations"] });
-    crate::agent_roster::save_by_user(&state, &sheet).unwrap();
-    crate::agent_roster::bind(&state, conversation, "outlook").unwrap();
-    crate::code_mode::testing::host(&state);
+    crate::agents::agent_roster::save_by_user(&state, &sheet).unwrap();
+    crate::agents::agent_roster::bind(&state, conversation, "outlook").unwrap();
+    crate::skills::code_mode::testing::host(&state);
     (state, dir)
 }
 
@@ -35,12 +35,12 @@ fn mails(state: &AppState, mails: Value) {
 }
 
 async fn keep(state: &Arc<AppState>, conversation: &str, name: &str, code: &str) {
-    crate::agent_tools::run_tool(state, conversation, "notebook_write", &json!({ "path": format!("scripts/{name}.ts"), "text": code })).await.unwrap();
+    crate::entry::agent_tools::run_tool(state, conversation, "notebook_write", &json!({ "path": format!("scripts/{name}.ts"), "text": code })).await.unwrap();
 }
 
 async fn run(state: &Arc<AppState>, conversation: &str, name: &str, input: Value) -> Value {
     let argv = json!(["run", format!("scripts/{name}.ts"), "--input", input.to_string()]);
-    let ran = crate::agent_cli::handle(state, conversation, &json!({ "argv": argv })).await;
+    let ran = crate::entry::agent_cli::handle(state, conversation, &json!({ "argv": argv })).await;
     ran.unwrap_or_else(|error| panic!("{conversation}, {name} : {} {:?}", error.message, error.detail))["result"].clone()
 }
 
@@ -48,7 +48,7 @@ async fn run(state: &Arc<AppState>, conversation: &str, name: &str, input: Value
 async fn automate(state: &Arc<AppState>, conversation: &str, name: &str, script: &str, input: Value) -> Value {
     let action = json!({ "kind": "script", "function": format!("scripts/{script}.ts"), "input": input });
     let args = json!({ "name": name, "trigger": { "kind": "webhook" }, "action": action });
-    let made = crate::agent_tools::run_tool(state, conversation, "create_automation", &args).await.unwrap_or_else(|error| panic!("{name} : {}", error.message));
+    let made = crate::entry::agent_tools::run_tool(state, conversation, "create_automation", &args).await.unwrap_or_else(|error| panic!("{name} : {}", error.message));
     json!({ "id": made["id"] })
 }
 
@@ -81,7 +81,7 @@ return { un, lance: lance.json, plusieurs };";
 async fn a_script_shows_a_content_everywhere_without_waiting() {
     let (state, _dir) = desk("montre-fil");
     super::delegation::test_entrust(&state, "montre-fil", "montre-delegue");
-    crate::agent_roster::bind_delegate(&state, "montre-delegue", "outlook").unwrap();
+    crate::agents::agent_roster::bind_delegate(&state, "montre-delegue", "outlook").unwrap();
     keep(&state, "montre-fil", "montre", SHOWS).await;
     let id = automate(&state, "montre-fil", "Montre", "montre", json!({ "body": BODY })).await;
     let passed = pass(&state, &id).await;
@@ -154,10 +154,10 @@ async fn the_mail_relay_of_the_guide_never_takes_a_mail_twice() {
                 let (handled, status) = plan.lock().unwrap().clone();
                 let conversation = event.payload["conversation"].as_str().unwrap();
                 // Comme la coquille : la conversation du passage est celle de l’agent demandé.
-                crate::agent_roster::bind(&state, conversation, event.payload["agent"].as_str().unwrap()).unwrap();
+                crate::agents::agent_roster::bind(&state, conversation, event.payload["agent"].as_str().unwrap()).unwrap();
                 for mail in handled {
                     let note = json!({ "path": "mails-traites.md", "text": mail, "append": true });
-                    crate::agent_tools::run_tool(&state, conversation, "notebook_write", &note).await.unwrap();
+                    crate::entry::agent_tools::run_tool(&state, conversation, "notebook_write", &note).await.unwrap();
                 }
                 let request = event.payload["requestId"].as_str().unwrap();
                 let _ = state.resolve_ui(request, Ok(json!({ "status": status, "text": "Fait." })));
@@ -180,13 +180,13 @@ async fn the_mail_relay_of_the_guide_never_takes_a_mail_twice() {
 async fn a_content_never_opens_alone() {
     let (state, _dir) = desk("montre-origine");
     super::delegation::test_entrust(&state, "montre-origine", "montre-origine-delegue");
-    crate::agent_roster::bind_delegate(&state, "montre-origine-delegue", "outlook").unwrap();
+    crate::agents::agent_roster::bind_delegate(&state, "montre-origine-delegue", "outlook").unwrap();
     keep(&state, "montre-origine", "ouvre", "return await api.alfred.ask_user({ question: 'Mail ouvert', show: 'Bonjour', openNow: true });").await;
     // L’agent de la conversation, celui qui répond à la pastille, puis un délégué.
     for conversation in ["montre-origine", "montre-origine-delegue"] {
         for open_now in [true, false] {
             let show = json!({ "question": "Mail de Paul", "show": BODY, "openNow": open_now });
-            let told = crate::agent_tools::run_tool(&state, conversation, "ask_user", &show).await.unwrap();
+            let told = crate::entry::agent_tools::run_tool(&state, conversation, "ask_user", &show).await.unwrap();
             assert_eq!((&told["announced"], told["next"].as_str().unwrap().starts_with("Annoncé")), (&json!(true), true), "{told}");
             assert_eq!(body(&announced(&told), 0), BODY);
         }
@@ -195,7 +195,7 @@ async fn a_content_never_opens_alone() {
     let id = automate(&state, "montre-origine", "Ouvre", "ouvre", json!({})).await;
     announced(&pass(&state, &id).await["output"]);
     // Un brouillon à valider garde sa carte.
-    let told = crate::agent_tools::run_tool(&state, "montre-origine", "ask_user", &json!({ "question": "Je l’envoie ?", "show": { "label": "Réponse", "body": "D’accord.", "action": { "label": "Envoyer", "irreversible": true } } })).await.unwrap();
+    let told = crate::entry::agent_tools::run_tool(&state, "montre-origine", "ask_user", &json!({ "question": "Je l’envoie ?", "show": { "label": "Réponse", "body": "D’accord.", "action": { "label": "Envoyer", "irreversible": true } } })).await.unwrap();
     assert_eq!((told["opened"].as_bool(), crate::pill::queued(told["asked"].as_str().unwrap()).is_some()), (None, true), "{told}");
 }
 
@@ -205,7 +205,7 @@ async fn a_script_that_launches_itself_stops_at_the_first_deadline() {
     let (state, _dir) = desk("montre-boucle");
     keep(&state, "montre-boucle", "boucle", "return await api.alfred.run(['scripts/boucle.ts']);").await;
     let id = automate(&state, "montre-boucle", "Montre boucle", "boucle", json!({})).await;
-    crate::code_mode::TEST_SHORT.lock().unwrap().push(format!("automatisation:{}", id["id"].as_str().unwrap()));
+    crate::skills::code_mode::TEST_SHORT.lock().unwrap().push(format!("automatisation:{}", id["id"].as_str().unwrap()));
     let started = std::time::Instant::now();
     let failed = pass(&state, &id).await;
     assert!(failed["ok"] == false && failed["error"].as_str().unwrap().contains("Durée maximale dépassée"), "{failed}");
@@ -275,12 +275,12 @@ async fn a_file_is_shown_whatever_its_encoding() {
     ] {
         std::fs::write(folder.join(name), bytes).unwrap();
         let argv = json!(["ask_user", "Mail de Paul", "--show", format!("@{name}")]);
-        let shown = crate::agent_cli::handle(&state, "montre-fichier", &json!({ "argv": argv, "cwd": folder })).await;
+        let shown = crate::entry::agent_cli::handle(&state, "montre-fichier", &json!({ "argv": argv, "cwd": folder })).await;
         let shown = shown.unwrap_or_else(|error| panic!("{name} : {}", error.message));
         let whole = announced(&shown);
         assert_eq!(body(&whole, whole.items.len() - 1), BODY, "{name}");
     }
     let argv = json!(["ask_user", "Mail de Paul", "--show", "@absent.txt"]);
-    let error = crate::agent_cli::handle(&state, "montre-fichier", &json!({ "argv": argv, "cwd": folder })).await.unwrap_err();
+    let error = crate::entry::agent_cli::handle(&state, "montre-fichier", &json!({ "argv": argv, "cwd": folder })).await.unwrap_err();
     assert!(error.message.contains("absent.txt"), "{}", error.message);
 }

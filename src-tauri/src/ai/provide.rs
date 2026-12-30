@@ -8,12 +8,12 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 
 use crate::ai::api::*;
-use crate::error::{AppError, AppResult};
-use crate::learned::{actions, adresse, gestes, journal, model, pastille};
-use crate::ports::Ports;
+use crate::kernel::error::{AppError, AppResult};
+use crate::ai::learned::{actions, adresse, gestes, journal, model, pastille};
+use crate::kernel::ports::Ports;
 use crate::space::api::ModuleManifest;
-use crate::state::AppState;
-use crate::{ai_local, ai_providers, ai_secret, decisions, learned, model_files};
+use crate::kernel::state::AppState;
+use crate::{ai::ai_local, ai::ai_providers, ai::ai_secret, ai::decisions, ai::learned, ai::model_files};
 
 struct Providers;
 

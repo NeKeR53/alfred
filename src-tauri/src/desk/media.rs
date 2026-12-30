@@ -1,8 +1,8 @@
 //! La musique, dans l’application qui joue, quelle qu’elle soit.
 
 use super::{Desk, Done, Machine, Playback};
-use crate::error::AppResult;
-use crate::i18n::tr;
+use crate::kernel::error::AppResult;
+use crate::kernel::i18n::tr;
 
 pub(super) fn press(machine: &dyn Machine, key: Playback) -> AppResult<Done> {
     machine.playback(key)?;

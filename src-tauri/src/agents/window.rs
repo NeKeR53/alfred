@@ -4,7 +4,7 @@
 
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
-use crate::error::AppError;
+use crate::kernel::error::AppError;
 
 pub const LABEL: &str = "page-agents";
 
@@ -24,24 +24,24 @@ pub async fn alfred_open_agents_window(app: AppHandle) -> Result<(), AppError> {
         .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
         // La coquille lit son rôle au démarrage, avant tout script de l’application.
         .initialization_script("window.__ALFRED_AGENTS_WINDOW__ = true;");
-    builder = crate::webview::like_main(&app, builder);
+    builder = crate::platform::webview::like_main(&app, builder);
     let window = builder.build().map_err(|error| AppError::new(format!("La fenêtre Agent n’a pas pu s’ouvrir : {error}")))?;
-    crate::webview::harden(&window);
+    crate::platform::webview::harden(&window);
     Ok(())
 }
 
 /// Ramène la fenêtre principale au premier plan : une conversation y est ouverte depuis une fenêtre de page.
 #[tauri::command]
 pub async fn alfred_show_main_window(app: AppHandle) {
-    app.state::<std::sync::Arc<crate::state::AppState>>().port::<dyn crate::entry::api::MainWindow>().open(crate::entry::api::Reason::DetachedWindow);
+    app.state::<std::sync::Arc<crate::kernel::state::AppState>>().port::<dyn crate::entry::api::MainWindow>().open(crate::entry::api::Reason::DetachedWindow);
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn the_agents_window_is_a_page_window_without_clashing_with_one() {
-        assert!(super::LABEL.starts_with(crate::page_windows::PREFIX));
+        assert!(super::LABEL.starts_with(crate::entry::page_windows::PREFIX));
         // Une page a toujours un module et un nom : son libellé a deux parties après le préfixe.
-        assert_ne!(crate::page_windows::label_for("agents/conversations"), super::LABEL);
+        assert_ne!(crate::entry::page_windows::label_for("agents/conversations"), super::LABEL);
     }
 }

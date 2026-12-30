@@ -113,7 +113,7 @@ fn kept(state: &AppState) -> String {
 }
 
 fn setting(state: &AppState, key: &str) -> Option<Value> {
-    crate::app_db::get_setting(&db(state).unwrap(), key).unwrap()
+    crate::kernel::app_db::get_setting(&db(state).unwrap(), key).unwrap()
 }
 
 /// Alfred se ferme, puis se rouvre comme au démarrage : la base se nettoie s’il le faut, avant de s’ouvrir.

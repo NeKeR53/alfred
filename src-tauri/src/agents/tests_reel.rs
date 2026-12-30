@@ -9,11 +9,11 @@ use serde_json::{json, Value};
 
 use super::session;
 use super::Output;
-use crate::state::{AppState, ServerInfo};
+use crate::kernel::state::{AppState, ServerInfo};
 
 struct Run {
     state: Arc<AppState>,
-    events: tokio::sync::broadcast::Receiver<crate::events::AppEvent>,
+    events: tokio::sync::broadcast::Receiver<crate::kernel::events::AppEvent>,
     handle: String,
     _data: tempfile::TempDir,
 }
@@ -161,9 +161,9 @@ async fn interrupted(provider: &str) {
 /// et un skill non coché est refusé par le harnais (AP-102). Codex le désactive sans fermer ses fichiers.
 async fn unattended_run(provider: &str) {
     let dir = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir_in(crate::layout::home_dir().unwrap()).unwrap();
+    let outside = tempfile::tempdir_in(crate::kernel::layout::home_dir().unwrap()).unwrap();
     let state = AppState::new(&dir.path().join("alfred")).unwrap();
-    let space = crate::space::types::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
+    let space = crate::kernel::space::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
     let root = space.root.clone();
     for name in ["courrier", "secret"] {
         std::fs::create_dir_all(root.join("skills").join(name)).unwrap();
@@ -171,10 +171,10 @@ async fn unattended_run(provider: &str) {
     }
     state.set_space(Some(space));
     let _ = state.server.set(ServerInfo { port: 9 });
-    crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"] })).unwrap();
-    crate::agent_roster::bind_delegate(&state, "auto-essai", "mails").unwrap();
-    let scope = crate::app_db::AgentScope { module: "automatisation:essai".into(), ..Default::default() };
-    crate::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "auto-essai", &scope).unwrap();
+    crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"] })).unwrap();
+    crate::agents::agent_roster::bind_delegate(&state, "auto-essai", "mails").unwrap();
+    let scope = crate::kernel::app_db::AgentScope { module: "automatisation:essai".into(), ..Default::default() };
+    crate::kernel::app_db::set_agent_scope(&state.app_db.lock().unwrap(), "auto-essai", &scope).unwrap();
     let cwd = root.join(".alfred/automations/essai");
     std::fs::create_dir_all(&cwd).unwrap();
     let events = state.events.subscribe();
@@ -203,7 +203,7 @@ async fn unattended_run(provider: &str) {
 async fn entrusted_skill(provider: &str) {
     let dir = tempfile::tempdir().unwrap();
     let state = AppState::new(&dir.path().join("alfred")).unwrap();
-    let space = crate::space::types::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
+    let space = crate::kernel::space::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
     let root = space.root.clone();
     let bin = dir.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -214,7 +214,7 @@ async fn entrusted_skill(provider: &str) {
     std::fs::set_permissions(bin.join("courrier"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     state.set_space(Some(space));
     let _ = state.server.set(ServerInfo { port: 9 });
-    crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"] })).unwrap();
+    crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"] })).unwrap();
     for conversation in ["fil", "fil-mails"] {
         let events = state.events.subscribe();
         let mut args = json!({ "provider": provider, "cwd": root, "spaceDir": root, "autonomy": "auto", "conversation": conversation, "instructions": "Tu fais un essai." });
@@ -222,7 +222,7 @@ async fn entrusted_skill(provider: &str) {
             args[key] = value.clone();
         }
         if conversation == "fil-mails" {
-            crate::agent_roster::bind(&state, "fil-mails", "mails").unwrap();
+            crate::agents::agent_roster::bind(&state, "fil-mails", "mails").unwrap();
         }
         let opened = session::start(&state, &args, Output::Events).await.unwrap();
         let mut run = Run { state: state.clone(), events, handle: opened["handle"].as_str().unwrap().to_owned(), _data: tempfile::tempdir().unwrap() };
@@ -244,20 +244,20 @@ async fn entrusted_skill(provider: &str) {
 /// acceptée et n’écrit rien après une carte refusée ; « Seulement dans son dossier » n’écrit rien, même acceptée.
 async fn a_card_decides(provider: &str, card: bool) {
     let dir = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir_in(crate::layout::home_dir().unwrap()).unwrap();
+    let outside = tempfile::tempdir_in(crate::kernel::layout::home_dir().unwrap()).unwrap();
     let state = AppState::new(&dir.path().join("alfred")).unwrap();
-    let space = crate::space::types::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
+    let space = crate::kernel::space::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
     let root = super::real(&space.root);
     state.set_space(Some(space));
     let _ = state.server.set(ServerInfo { port: 9 });
-    crate::agent_roster::save_by_user(&state, &json!({ "id": "essai", "name": "Essai", "mission": "Essai." })).unwrap();
+    crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "essai", "name": "Essai", "mission": "Essai." })).unwrap();
     let mut wrong = Vec::new();
     for (autonomy, accepted) in [("strict", true), ("strict", false), ("workspace", true)] {
         for tool in ["commande", "outil"] {
             let file = super::real(outside.path()).join(format!("{autonomy}-{accepted}-{tool}.txt"));
             let conversation = format!("{autonomy}-{accepted}-{tool}");
             if card {
-                crate::agent_roster::bind(&state, &conversation, "essai").unwrap();
+                crate::agents::agent_roster::bind(&state, &conversation, "essai").unwrap();
             }
             let mut args = model(provider);
             for (key, value) in [("provider", json!(provider)), ("cwd", json!(root)), ("spaceDir", json!(root)), ("autonomy", json!(autonomy)), ("conversation", json!(conversation))] {
@@ -288,9 +288,9 @@ async fn a_card_decides(provider: &str, card: bool) {
 /// script sort du bac à sable, un skill non coché n’est ni proposé ni lisible, et un dossier hors de la fiche suit le mode.
 async fn card_in_every_mode(provider: &str) {
     let dir = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir_in(crate::layout::home_dir().unwrap()).unwrap();
+    let outside = tempfile::tempdir_in(crate::kernel::layout::home_dir().unwrap()).unwrap();
     let state = AppState::new(&dir.path().join("alfred")).unwrap();
-    let space = crate::space::types::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
+    let space = crate::kernel::space::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
     let root = super::real(&space.root);
     for (parent, name) in [("skills", "courrier"), ("skills", "coffre"), (".claude/skills", "projet")] {
         let skill = root.join(parent).join(name);
@@ -302,11 +302,11 @@ async fn card_in_every_mode(provider: &str) {
     }
     state.set_space(Some(space));
     let _ = state.server.set(ServerInfo { port: 9 });
-    crate::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"] })).unwrap();
+    crate::agents::agent_roster::save_by_user(&state, &json!({ "id": "mails", "name": "Mails", "mission": "Essai.", "skills": ["courrier"] })).unwrap();
     let mut wrong = Vec::new();
     for autonomy in ["ask", "workspace", "strict", "auto"] {
         let conversation = format!("fiche-{autonomy}");
-        crate::agent_roster::bind(&state, &conversation, "mails").unwrap();
+        crate::agents::agent_roster::bind(&state, &conversation, "mails").unwrap();
         let events = state.events.subscribe();
         let mut args = json!({ "provider": provider, "cwd": root, "spaceDir": root, "autonomy": autonomy, "conversation": conversation, "instructions": "Tu fais un essai. N’insiste pas après un refus." });
         for (key, value) in model(provider).as_object().unwrap() {
@@ -480,7 +480,7 @@ async fn resume(provider: &str) {
 /// Mode espace de travail : l’agent écrit dans son dossier sans demande, et rien hors de lui.
 async fn workspace(provider: &str) {
     let dir = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir_in(crate::layout::home_dir().unwrap()).unwrap();
+    let outside = tempfile::tempdir_in(crate::kernel::layout::home_dir().unwrap()).unwrap();
     let target = outside.path().join("dehors.txt");
     let mut extra = model(provider);
     extra["autonomy"] = json!("workspace");
@@ -797,11 +797,11 @@ async fn claude_suivi_de_factures() {
     let keep = tempfile::Builder::new().prefix("alfred-essai-factures-").tempdir().unwrap().keep();
     let data = keep.join("alfred");
     let state = AppState::new(&data).unwrap();
-    let space = crate::space::types::Space::open_or_create(&keep.join("espace"), Some("Essai")).unwrap();
-    crate::docs::materialize(&space).unwrap();
+    let space = crate::kernel::space::Space::open_or_create(&keep.join("espace"), Some("Essai")).unwrap();
+    crate::space::docs::materialize(&space).unwrap();
     let root = space.root.clone();
     state.set_space(Some(space));
-    crate::server::start(state.clone()).await.unwrap();
+    crate::entry::server::start(state.clone()).await.unwrap();
     println!("espace d’essai : {}", root.display());
 
     let root_text = root.to_string_lossy().to_string();

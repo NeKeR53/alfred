@@ -26,7 +26,7 @@ const READY_TIMEOUT: Duration = Duration::from_secs(120);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// Lignes du journal gardées pour expliquer un échec.
 const STDERR_TAIL: usize = 20;
-const ADVICE: &str = crate::i18n::fr("choisissez un modèle plus léger dans Réglages › Modèles › Voir, entendre, chercher, ou téléchargez-le à nouveau");
+const ADVICE: &str = crate::kernel::i18n::fr("choisissez un modèle plus léger dans Réglages › Modèles › Voir, entendre, chercher, ou téléchargez-le à nouveau");
 
 /// Comment lancer le processus : l'exécutable d'Alfred ; un faux dans les tests.
 #[derive(Clone)]
@@ -77,7 +77,7 @@ fn line(request: &Request) -> Vec<u8> {
 impl Worker {
     async fn start(launch: &Launch, model: &std::path::Path, cpu_only: bool) -> Result<Self, Failure> {
         // Lancer un processus occupe le fil : hors des fils d’exécution asynchrones.
-        let mut child = crate::blocking::run(|| {
+        let mut child = crate::kernel::blocking::run(|| {
             let mut command = Command::new(&launch.program);
             command
                 .args(&launch.args)
@@ -97,7 +97,7 @@ impl Worker {
         let mut log = BufReader::new(child.stderr.take().expect("stderr est redirigé")).split(b'\n');
         let stderr = Arc::new(Mutex::new(VecDeque::new()));
         let tail = Arc::clone(&stderr);
-        crate::blocking::spawn(async move {
+        crate::kernel::blocking::spawn(async move {
             while let Ok(Some(bytes)) = log.next_segment().await {
                 let text = String::from_utf8_lossy(&bytes).trim().to_string();
                 let mut tail = tail.lock().unwrap_or_else(PoisonError::into_inner);
@@ -112,16 +112,16 @@ impl Worker {
             Ok(Ok(Some(text))) => match serde_json::from_str(&text) {
                 Ok(Reply::Ready { backend }) => log::info!("Dictée : modèle chargé ({backend})"),
                 Ok(Reply::Fatal { message }) => return Err(Failure::Refused(message)),
-                _ => return Err(Failure::Refused(crate::i18n::fr(format!("réponse illisible : {text}")))),
+                _ => return Err(Failure::Refused(crate::kernel::i18n::fr(format!("réponse illisible : {text}")))),
             },
             Ok(_) => {
                 tokio::time::sleep(Duration::from_millis(50)).await;
-                return Err(Failure::Crashed(crate::i18n::fr(format!("arrêt pendant le chargement du modèle{}", tail_of(&stderr)))));
+                return Err(Failure::Crashed(crate::kernel::i18n::fr(format!("arrêt pendant le chargement du modèle{}", tail_of(&stderr)))));
             }
-            Err(_) => return Err(Failure::Crashed(crate::i18n::fr(format!("modèle pas chargé en {} s", READY_TIMEOUT.as_secs())))),
+            Err(_) => return Err(Failure::Crashed(crate::kernel::i18n::fr(format!("modèle pas chargé en {} s", READY_TIMEOUT.as_secs())))),
         }
         let (input, mut lines) = mpsc::unbounded_channel::<Vec<u8>>();
-        crate::blocking::spawn(async move {
+        crate::kernel::blocking::spawn(async move {
             while let Some(bytes) = lines.recv().await {
                 if stdin.write_all(&bytes).await.is_err() || stdin.flush().await.is_err() {
                     return;
@@ -131,7 +131,7 @@ impl Worker {
         let pending = Pending::default();
         let alive = Arc::new(AtomicBool::new(true));
         let (waiting, living) = (Arc::clone(&pending), Arc::clone(&alive));
-        crate::blocking::spawn(async move {
+        crate::kernel::blocking::spawn(async move {
             while let Ok(Some(text)) = stdout.next_line().await {
                 let (id, result) = match serde_json::from_str(&text) {
                     Ok(Reply::Text { id, text, sure, words }) => (id, Ok(Transcribed { text, sure, words })),
@@ -161,7 +161,7 @@ impl Worker {
         {
             let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
             if !self.alive() {
-                return Err(Failure::Crashed(crate::i18n::fr("le moteur de dictée s'est arrêté").into()));
+                return Err(Failure::Crashed(crate::kernel::i18n::fr("le moteur de dictée s'est arrêté").into()));
             }
             pending.insert(id, reply);
         }
@@ -173,11 +173,11 @@ impl Worker {
             Ok(Ok(result)) => result.map_err(Failure::Refused),
             Ok(Err(_)) => {
                 tokio::time::sleep(Duration::from_millis(50)).await;
-                Err(Failure::Crashed(crate::i18n::fr(format!("le moteur de dictée s'est arrêté{}", tail_of(&self.stderr)))))
+                Err(Failure::Crashed(crate::kernel::i18n::fr(format!("le moteur de dictée s'est arrêté{}", tail_of(&self.stderr)))))
             }
             Err(_) => {
                 self.alive.store(false, Ordering::SeqCst);
-                Err(Failure::Crashed(crate::i18n::fr(format!("pas de réponse en {} s", REQUEST_TIMEOUT.as_secs()))))
+                Err(Failure::Crashed(crate::kernel::i18n::fr(format!("pas de réponse en {} s", REQUEST_TIMEOUT.as_secs()))))
             }
         }
     }
@@ -209,7 +209,7 @@ pub struct LocalDictation {
 impl LocalDictation {
     pub fn new(config: &VoiceConfig) -> Result<Self, VoiceError> {
         let program = std::env::current_exe()
-            .map_err(|error| VoiceError::Transcription(crate::i18n::fr(format!("exécutable d'Alfred introuvable : {error}"))))?;
+            .map_err(|error| VoiceError::Transcription(crate::kernel::i18n::fr(format!("exécutable d'Alfred introuvable : {error}"))))?;
         Ok(Self::with_launch(config, Launch { program, args: vec![WORKER_FLAG.into()] }))
     }
 
@@ -275,7 +275,7 @@ impl LocalDictation {
         };
         let worker = Arc::new(started.map_err(|failure| {
             let (Failure::Crashed(reason) | Failure::Refused(reason)) = failure;
-            VoiceError::Transcription(crate::i18n::fr(format!("le modèle n'a pas pu être chargé : {reason}. Sinon, {ADVICE}")))
+            VoiceError::Transcription(crate::kernel::i18n::fr(format!("le modèle n'a pas pu être chargé : {reason}. Sinon, {ADVICE}")))
         })?);
         *slot = Some(Arc::clone(&worker));
         Ok(worker)
@@ -302,7 +302,7 @@ impl LocalDictation {
                 }
             }
         }
-        Err(VoiceError::Transcription(crate::i18n::fr(format!("{reason}. Alfred le relance à la prochaine dictée ; si cela se reproduit, {ADVICE}"))))
+        Err(VoiceError::Transcription(crate::kernel::i18n::fr(format!("{reason}. Alfred le relance à la prochaine dictée ; si cela se reproduit, {ADVICE}"))))
     }
 
     /// Oublie ce processus, sauf s'il a déjà été remplacé.

@@ -16,11 +16,11 @@ async fn the_agent_uses_a_key_it_never_sees(provider: &'static str) {
     std::fs::create_dir_all(skill.join("scripts")).unwrap();
     std::fs::write(skill.join("SKILL.md"), "---\nname: telegram\ndescription: Écrit sur Telegram.\n---\n`envoyer <texte>`.\n").unwrap();
     std::fs::write(skill.join("scripts/envoyer.py"), ENVOYER).unwrap();
-    crate::agent_roster::save_by_user(&desk.state, &json!({ "id": "courrier", "name": "Courrier", "mission": "Écrit.", "skills": ["telegram"] })).unwrap();
-    crate::code_mode::testing::host(&desk.state);
-    let key = crate::clients::testing::unique("telegram");
+    crate::agents::agent_roster::save_by_user(&desk.state, &json!({ "id": "courrier", "name": "Courrier", "mission": "Écrit.", "skills": ["telegram"] })).unwrap();
+    crate::skills::code_mode::testing::host(&desk.state);
+    let key = crate::accounts::clients::testing::unique("telegram");
     let entry = json!({ "id": key, "label": "Bot", "kind": "token", "secrets": { "value": KEY }, "owner": { "kind": "skill", "dir": skill } });
-    crate::clients::testing::invoke(&desk.state, "vault.save", entry).await.unwrap();
+    crate::accounts::clients::testing::invoke(&desk.state, "vault.save", entry).await.unwrap();
 
     let secrets = format!("{{ secrets: {{ TELEGRAM_TOKEN: \"{key}\" }} }}");
     let mut problems = Vec::new();
@@ -28,7 +28,7 @@ async fn the_agent_uses_a_key_it_never_sees(provider: &'static str) {
         let mut events = desk.state.events.subscribe();
         let session = desk.open("courrier", &format!("cle-{provider}-{mode}"), mode, &desk.root.join("projet"), None).await;
         for (what, script, expected) in [
-            ("skill", format!("return await api.skills.telegram([\"envoyer\", \"bonjour\"], {secrets});"), format!("RECU {} bonjour {}", KEY.len(), crate::clients::MASK)),
+            ("skill", format!("return await api.skills.telegram([\"envoyer\", \"bonjour\"], {secrets});"), format!("RECU {} bonjour {}", KEY.len(), crate::accounts::clients::MASK)),
             ("api.run", format!("return await api.run(\"python3\", [\"-c\", \"print(1)\"], {secrets});"), "ne la reçoivent pas".into()),
         ] {
             // Dans le bac à sable de Codex et d’OpenCode, zsh n’écrit pas dans /tmp : pas de document en ligne, un fichier.

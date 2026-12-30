@@ -14,8 +14,8 @@ use super::consent;
 use super::gestures::{self, Screen};
 use super::questions::{self, Item, Question, Show};
 use super::Pill;
-use crate::error::{AppError, AppResult};
-use crate::state::AppState;
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::state::AppState;
 
 /// Début de l’identifiant d’un contenu annoncé : il ne se confond avec aucune question.
 pub const PREFIX: &str = "content:";
@@ -190,9 +190,9 @@ pub fn of_text(conversation: &str, agent: &str, title: &str, text: &str) -> Ques
 pub fn of_shows(state: &AppState, conversation: &str, agent: &str, title: &str, args: &Value) -> AppResult<Question> {
     let given = json!({ "question": title, "show": args["show"], "together": args["together"] });
     let cwd = state.port::<dyn crate::agents::api::Sessions>().cwd_of(state, conversation).map(std::path::PathBuf::from);
-    let given = crate::blocking::run(|| super::files::opened(&given, cwd.as_deref()));
+    let given = crate::kernel::blocking::run(|| super::files::opened(&given, cwd.as_deref()));
     let mut question = questions::parse(&questions::spread(&given), conversation, agent, super::now_ms())?;
-    crate::blocking::run(|| super::check_files(state, &mut question))?;
+    crate::kernel::blocking::run(|| super::check_files(state, &mut question))?;
     // Une annonce ne demande rien : pas de « Valider » sous une maquette, ni de « Envoyer ».
     for show in question.items.iter_mut().filter_map(|item| item.show.as_mut()) {
         (show.action, show.mockup) = (None, None);
@@ -264,7 +264,7 @@ pub(super) fn open(state: &AppState, id: &str) -> AppResult<bool> {
     let known = super::pill().contents.iter().find(|known| known.question.id == id).map(|known| known.question.clone());
     let question = match known {
         Some(question) => question,
-        None => match crate::blocking::run(|| stored(state, id))? {
+        None => match crate::kernel::blocking::run(|| stored(state, id))? {
             Some(question) => question,
             None => return Ok(false),
         },
@@ -706,7 +706,7 @@ const HINT: &str = "S’il demande à voir un contenu (mail, ticket, document, i
 mod tests {
     use super::super::{Effect, Phase, Report};
     use super::*;
-    use crate::clients::testing::test_state;
+    use crate::accounts::clients::testing::test_state;
 
     const MAIL: &str = "Bonjour,\n\nLe devis du portail est prêt : 12 400 €. Pouvez-vous le valider avant vendredi ?\n\nPaul";
 
