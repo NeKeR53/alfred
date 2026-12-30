@@ -12,6 +12,7 @@
  *   quand sa question s’affiche ;
  * - panne : la question le dit, avec « Réessayer » ; les autres restent accessibles.
  */
+
 import {
   ArrowRight,
   Clock,
@@ -38,7 +39,7 @@ import {
 } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { inTauri, invoke, pickFolder } from "../../lib/native";
+import { inTauri, pickFolder } from "../../lib/native";
 import { AlfredIcon } from "../../shell/AlfredIcon";
 import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
@@ -51,6 +52,7 @@ import { type AiProviders, readProviders, setProvider } from "../aiModels/api";
 import { cannotInstall, moduleHue, useModules } from "../modules/api";
 import { installModule } from "../setup/api";
 import { useSpaceActions } from "../space/api";
+import { core } from "./core";
 import { openSettings } from "./open";
 import { rememberAnswer, rememberStart, useStartProgress } from "./startProgress";
 
@@ -97,7 +99,7 @@ export function useStartRubric(): RubricView {
       },
       (failure) => setErrors((current) => ({ ...current, ai: errorMessage(failure) })),
     );
-    invoke<BackupSettings>("backups.settings").then(
+    core.backupsSettings<BackupSettings>().then(
       (next) => {
         setBackups(next);
         setErrors((current) => ({ ...current, copy: undefined }));
@@ -183,7 +185,7 @@ export function useStartRubric(): RubricView {
     const dir = await pickFolder(t.backups.copyDirPick);
     if (!dir) return;
     try {
-      setBackups(await invoke<BackupSettings>("backups.setSettings", { copyDir: dir }));
+      setBackups(await core.backupsSetSettings<BackupSettings>({ copyDir: dir }));
       setRevisited(undefined);
     } catch (failure) {
       notify({ title: t.backups.notChanged, description: errorMessage(failure), tone: "error" });

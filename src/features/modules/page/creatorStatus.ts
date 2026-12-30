@@ -9,12 +9,13 @@
  * l’ouverture et à chaque relecture de la fiche des modules, et chacune remplit ses pastilles à son arrivée. Une
  * lecture en échec garde sa dernière valeur et dit son erreur ; deux lectures identiques en même temps n’en font qu’une.
  */
+
 import { create } from "zustand";
 import { messages } from "../../../i18n";
 import { errorMessage } from "../../../lib/errors";
-import { invoke } from "../../../lib/native";
 import { notify } from "../../../shell/notifications";
 import { type FunctionTests, functionTestsApi } from "../../functions/api";
+import { core } from "../core";
 
 interface CreatorModuleStatus {
   module: string;
@@ -59,7 +60,7 @@ export function readCreatorStatus(shown = false): Promise<void> {
   if (shown) useCreatorStatus.setState({ reading: true });
   if (pending) return pending;
   // Les deux lectures se posent ensemble, en une seule mise à jour : la grille des modules se redessine une fois.
-  const status = invoke<CreatorStatus>("modules.creatorStatus").then(
+  const status = core.modulesCreatorStatus<CreatorStatus>().then(
     (value): Partial<CreatorState> => ({ status: value, statusError: undefined }),
     (failure: unknown): Partial<CreatorState> => ({ statusError: errorMessage(failure) }),
   );
@@ -96,7 +97,7 @@ async function runCheck(module: string): Promise<CheckState> {
   set({ running: true });
   let result: CheckState;
   try {
-    const summary = await invoke<CheckSummary>("modules.check", { module });
+    const summary = await core.modulesCheck<CheckSummary>({ module });
     result = { running: false, ...summary };
   } catch (failure) {
     result = { running: false, error: errorMessage(failure) };

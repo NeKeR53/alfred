@@ -7,11 +7,12 @@
  * (l’avancement du modèle). Une lecture en panne garde les dernières lignes. Tant que rien n’est lu, une demande
  * confiée seule reste montrée par sa trace « Alfred → Mails » (`traces.ts`).
  */
+
 import { useEffect } from "react";
-import { invoke } from "../../lib/native";
 import { createDomainStore, type DomainStore } from "../../shell/domainStore";
 import type { Turn } from "../agent/api";
 import type { LearnedModel } from "../aiModels/api";
+import { core } from "./core";
 
 interface Named {
   id: string;
@@ -75,7 +76,7 @@ function keepSame(next: Routing[], previous: Routing[] | undefined): Routing[] {
 export const routingStore: DomainStore<RoutingJournal> = createDomainStore<RoutingJournal>({
   name: "learned.journal",
   read: async (): Promise<RoutingJournal> => {
-    const read = await invoke<RoutingJournal>("learned.journal", { limit: 100 });
+    const read = await core.learnedJournal<RoutingJournal>({ limit: 100 });
     return { ...read, entries: keepSame(read.entries, routingStore.useStore.getState().data?.entries) };
   },
   events: ["learned:journal", "learned:changed"],

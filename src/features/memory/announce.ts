@@ -6,14 +6,13 @@
 
 import { useWelcome } from "../../app/welcome/store";
 import { messages } from "../../i18n";
-import { onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { openSettings } from "../settings/api";
-import { markMemoryAnnounced } from "./core";
+import { coreEvents, markMemoryAnnounced } from "./core";
 
 export function watchMemoryAnnounce() {
   let isShown = false;
-  onNativeEvent("memory:announce", (payload) => {
+  coreEvents.memoryAnnounce((payload) => {
     if (useWelcome.getState().active) return;
     // Pas encore noté comme dit (base occupée) : le cœur redemande, la notification ne se répète pas.
     if (!isShown) {

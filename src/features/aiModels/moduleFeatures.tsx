@@ -5,12 +5,12 @@
  * Chargement : la dernière valeur connue d’abord ; `ai.moduleProviders` et `ai.localModels` se lisent ensemble, sur ce
  * poste. Aucun appel en ligne avant un geste. La clé d’un service ne passe que dans la fenêtre qui la demande.
  */
+
 import { Cloud, Laptop, Settings2, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Alert, type PlaceSetting, type SettingPlaceDetail, type SettingsSection, useOpenForm } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
@@ -19,8 +19,10 @@ import type { AiSetupStep } from "../setup/api";
 import { configureModule } from "./configure";
 import {
   AI_EVENTS,
+  coreEvents,
   type LocalModels,
   type ModuleProviders,
+  onCoreEvent,
   readLocalModels,
   readModuleProviders,
   setModuleProvider,
@@ -57,9 +59,9 @@ export function useModuleFeaturesSection(module: string): SettingsSection {
   useEffect(() => {
     void load();
     const stops = [
-      ...AI_EVENTS.map((event) => onNativeEvent(event, () => void load())),
+      ...AI_EVENTS.map((event) => onCoreEvent(event, () => void load())),
       // L’avancement d’un téléchargement ne change rien ici ; sa fin, si.
-      onNativeEvent("ai:local", (payload) => {
+      coreEvents.aiLocal((payload) => {
         if (!(payload as { downloading?: unknown } | null)?.downloading) void load();
       }),
       onCoreCatchUp(load),

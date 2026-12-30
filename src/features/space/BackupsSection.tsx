@@ -6,6 +6,7 @@
  * et `backups.settings` partent ensemble, sans réseau. Un disque de copie absent se dit sous la chaîne, les jours
  * restent ; une liste illisible le dit, elle n’est jamais prise pour « aucune sauvegarde ».
  */
+
 import { Archive, ChevronDown, HardDrive, Laptop, Package, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -27,7 +28,7 @@ import { type AlfredMessages, messages, useT } from "../../i18n";
 import { formatDate as formatWith } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
 import { formatSize } from "../../lib/formatSize";
-import { inTauri, invoke, onNativeEvent, pickFolder } from "../../lib/native";
+import { inTauri, pickFolder } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { listIcon } from "../../shell/icons";
@@ -35,6 +36,7 @@ import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import type { RubricView } from "../../shell/types";
 import { moduleTile } from "../modules/api";
+import { core, coreEvents } from "./core";
 import { LoadingRows } from "./SpaceSettings";
 
 export interface BackupInfo {
@@ -145,8 +147,8 @@ export function useBackupsData(space: string | undefined): BackupsData {
     setLoading(true);
     // Les réglages ne dépendent pas de la liste des copies (disque) : chacun s’affiche dès qu’il est lu.
     const outcomes = await Promise.allSettled([
-      invoke<BackupInfo[]>("backups.list").then((list) => latest() && setBackups(list)),
-      invoke<BackupSettings>("backups.settings").then((current) => latest() && setSettings(current)),
+      core.backupsList<BackupInfo[]>().then((list) => latest() && setBackups(list)),
+      core.backupsSettings<BackupSettings>().then((current) => latest() && setSettings(current)),
     ]);
     if (!latest()) return;
     const failed = outcomes.find((outcome) => outcome.status === "rejected");
@@ -157,7 +159,7 @@ export function useBackupsData(space: string | undefined): BackupsData {
   useEffect(() => {
     if (!space) return;
     void load();
-    const stops = [onNativeEvent("backups:changed", () => void load()), onCoreCatchUp(load)];
+    const stops = [coreEvents.backupsChanged(() => void load()), onCoreCatchUp(load)];
     return () => {
       for (const stop of stops) stop();
     };
@@ -180,7 +182,7 @@ export function useBackupsView(snapshot: Snapshot | null): RubricView {
 
   /** Un échec rejette : la ligne reprend l’ancienne valeur et le signale (D-204). */
   const changeSettings = async (next: Partial<BackupSettings>) => {
-    setSettings(await invoke<BackupSettings>("backups.setSettings", next));
+    setSettings(await core.backupsSetSettings<BackupSettings>(next));
   };
   const chooseCopyDir = async () => {
     const dir = await pickFolder(t.backups.copyDirPick);
@@ -189,7 +191,8 @@ export function useBackupsView(snapshot: Snapshot | null): RubricView {
 
   const backupNow = async () => {
     setSaving(true);
-    await invoke<BackupInfo>("backups.create")
+    await core
+      .backupsCreate<BackupInfo>()
       .then(async (backup) => {
         notify({
           title: t.backups.done,
@@ -210,7 +213,7 @@ export function useBackupsView(snapshot: Snapshot | null): RubricView {
       tone: "danger",
     });
     if (!accepted) return;
-    await invoke("backups.restore", { id: backup.id, ...(target ? { module: target } : {}) }).then(async () => {
+    await core.backupsRestore({ id: backup.id, ...(target ? { module: target } : {}) }).then(async () => {
       notify({ title: t.backups.restored, description: formatDate(backup.createdAt), tone: "success" });
       await load();
     }, failed(t.backups.restoreFailed));
@@ -224,7 +227,7 @@ export function useBackupsView(snapshot: Snapshot | null): RubricView {
       tone: "danger",
     });
     if (!accepted) return;
-    await invoke("backups.delete", { id: backup.id }).then(load, failed(t.backups.notDeleted));
+    await core.backupsDelete({ id: backup.id }).then(load, failed(t.backups.notDeleted));
   };
 
   const days = backupDays(backups ?? []);

@@ -1,7 +1,7 @@
 import { messages } from "../../i18n";
 import { intlLocale, localDateTime } from "../../i18n/format";
 import { cronDays, cronTime } from "../../lib/cronTime";
-import { invoke } from "../../lib/native";
+import { invoke, onNativeEvent } from "../../lib/native";
 import { useShell } from "../../shell/store";
 
 /** Déclencheur d’une automatisation (voir docs/automatisations.md). */
@@ -289,3 +289,52 @@ export function pageTitleOf(reference: string): string {
   const pages = snapshot?.sections.flatMap((section) => section.pages) ?? [];
   return pages.find((page) => page.reference === reference)?.title ?? reference;
 }
+
+export const core = {
+  automationsAgentScope: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("automations.agentScope", ...args),
+  automationsList: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("automations.list", ...args),
+  automationsRemove: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("automations.remove", ...args),
+  automationsReport: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("automations.report", ...args),
+  automationsRotate: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("automations.rotate", ...args),
+  automationsRunNow: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("automations.runNow", ...args),
+  automationsSecret: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("automations.secret", ...args),
+  automationsSeen: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("automations.seen", ...args),
+  automationsSetEnabled: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("automations.setEnabled", ...args),
+  automationsStop: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("automations.stop", ...args),
+  automationsStoppedNotice: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("automations.stoppedNotice", ...args),
+  filesOpen: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("files.open", ...args),
+  schedulesList: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("schedules.list", ...args),
+  schedulesRunNow: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("schedules.runNow", ...args),
+  schedulesSetEnabled: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("schedules.setEnabled", ...args),
+  schedulesStop: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("schedules.stop", ...args),
+  uiClaim: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.claim", ...args),
+  uiIdle: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.idle", ...args),
+  uiResolve: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.resolve", ...args),
+  uiRunning: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.running", ...args),
+  uiWaiting: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.waiting", ...args),
+  webhooksList: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("webhooks.list", ...args),
+  webhooksRotate: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("webhooks.rotate", ...args),
+  webhooksSecret: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("webhooks.secret", ...args),
+};
+
+export const coreEvents = {
+  automationAlert: (handler: (payload: unknown) => void) => onNativeEvent("automation:alert", handler),
+  automationStop: (handler: (payload: unknown) => void) => onNativeEvent("automation:stop", handler),
+  spaceChanged: (handler: (payload: unknown) => void) => onNativeEvent("space:changed", handler),
+};
+
+/** Nom choisi par l’appelant (événement qui dépend d’une donnée). */
+export { onNativeEvent as onCoreEvent } from "../../lib/native";

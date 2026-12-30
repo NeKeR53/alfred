@@ -63,3 +63,9 @@ export const deleteVaultEntry = (id: string) => invoke<null>("vault.delete", { i
 
 /** Même règle que le backend : minuscules, chiffres et tirets, 64 caractères au plus, sans tiret initial. */
 export const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+export const core = {
+  secretsDescribe: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("secrets.describe", ...args),
+  secretsReveal: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("secrets.reveal", ...args),
+};

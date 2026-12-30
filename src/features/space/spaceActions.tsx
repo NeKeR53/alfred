@@ -3,9 +3,10 @@ import { Button, Checkbox, Code, Modal, TextInput, useConfirm } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
-import { inTauri, invoke, pickFolder } from "../../lib/native";
+import { inTauri, pickFolder } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { type RecentSpace, useShell } from "../../shell/store";
+import { core } from "./core";
 import { confirmLeaving } from "./switchGuard";
 
 /** Dernier dossier d’un chemin : le nom que l’on reconnaît. */
@@ -68,7 +69,7 @@ export function useSpaceActions(onDialogClosed?: () => void) {
 
   /** Le nom seul, jamais le dossier. Un refus du cœur rejette : la saisie reste ouverte, et la raison se lit. */
   const rename = async (space: RecentSpace, name: string) => {
-    const result = await invoke<{ name: string }>("spaces.rename", { path: space.path, name }).catch((failure) => {
+    const result = await core.spacesRename<{ name: string }>({ path: space.path, name }).catch((failure) => {
       notify({ title: messages().spaceActions.renameFailed, description: errorMessage(failure), tone: "error" });
       throw failure;
     });
@@ -120,7 +121,7 @@ export function useSpaceActions(onDialogClosed?: () => void) {
       return;
     }
     try {
-      await invoke("spaces.trash", { path: space.path });
+      await core.spacesTrash({ path: space.path });
       notify({
         title: t.trashed(space.name),
         description: t.trashedDescription,

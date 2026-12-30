@@ -4,7 +4,7 @@
  * (voir `docs/capacites-ia.md`). Une clé n’est jamais renvoyée : seulement `hasKey`.
  */
 
-import { invoke } from "../../lib/native";
+import { invoke, onNativeEvent } from "../../lib/native";
 import type { AiSetupStep } from "../setup/api";
 
 /** Choix d’une fonctionnalité : `default` (suit le réglage par défaut), `local`, `remote` (son API), `managed`. */
@@ -173,3 +173,20 @@ export function providerName(baseUrl: string): string {
   const id = providerOf(baseUrl);
   return PROVIDERS.find((provider) => provider.id === id)?.label ?? hostOf(baseUrl);
 }
+
+export const core = {
+  aiSecretList: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ai.secret.list", ...args),
+  aiSecretSetModel: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("ai.secret.setModel", ...args),
+  aiSecretSetModule: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("ai.secret.setModule", ...args),
+};
+
+export const coreEvents = {
+  aiLocal: (handler: (payload: unknown) => void) => onNativeEvent("ai:local", handler),
+  aiSecret: (handler: (payload: unknown) => void) => onNativeEvent("ai:secret", handler),
+  learnedChanged: (handler: (payload: unknown) => void) => onNativeEvent("learned:changed", handler),
+};
+
+/** Nom choisi par l’appelant (événement qui dépend d’une donnée). */
+export { onNativeEvent as onCoreEvent } from "../../lib/native";

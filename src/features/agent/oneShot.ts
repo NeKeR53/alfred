@@ -9,9 +9,10 @@
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { extractJson, validateSchema } from "../../lib/jsonSchema";
-import { AlfredError, invoke } from "../../lib/native";
+import { AlfredError } from "../../lib/native";
 import { useShell } from "../../shell/store";
 import { secretRefused } from "../aiModels/api";
+import { core } from "./core";
 import { createSession } from "./harness/native";
 import type { HarnessEvent, HarnessSession, Provider } from "./harness/types";
 import { moduleOf, moduleRule } from "./moduleModel";
@@ -206,20 +207,22 @@ export async function oneShot(
   const cwd = useShell.getState().snapshot?.path ?? "";
   const started = performance.now();
   const record = (ok: boolean, summary: string) =>
-    invoke("journal.record", {
-      kind: "ai",
-      subject: caller,
-      ok,
-      durationMs: Math.round(performance.now() - started),
-      summary: fallback ? `${summary} (${fallback})` : summary,
-      detail: {
-        provider: used.provider,
-        model: used.model ?? null,
-        ...(used.effort ? { effort: used.effort } : {}),
-        ...(fallback ? { fallback } : {}),
-        instruction: request.instruction.slice(0, 500),
-      },
-    }).catch(() => undefined);
+    core
+      .journalRecord({
+        kind: "ai",
+        subject: caller,
+        ok,
+        durationMs: Math.round(performance.now() - started),
+        summary: fallback ? `${summary} (${fallback})` : summary,
+        detail: {
+          provider: used.provider,
+          model: used.model ?? null,
+          ...(used.effort ? { effort: used.effort } : {}),
+          ...(fallback ? { fallback } : {}),
+          instruction: request.instruction.slice(0, 500),
+        },
+      })
+      .catch(() => undefined);
   try {
     // Refusé avant tout lancement ; le cœur le refuserait aussi. Le refus est inscrit au journal.
     if (rule.allow && !rule.allow(page))

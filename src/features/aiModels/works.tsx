@@ -6,13 +6,13 @@
  * Aucun appel au service en ligne avant un geste : sa liste de modèles se lit quand on ouvre le menu, une fois. Un travail ne change de place que si l’utilisateur le demande, et,
  * avec une nouvelle clé, seulement si elle marche. La clé ne passe que dans la commande : ni gardée, ni montrée, ni écrite.
  */
+
 import { Cloud, Download, KeyRound, Laptop } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { KeyForm, type PlaceSetting, type SettingPlaceDetail, useOpenForm } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { formatSize } from "../../lib/formatSize";
-import { onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
@@ -33,6 +33,7 @@ import {
   AI_EVENTS,
   type AiProviders,
   chooseLocalModel,
+  coreEvents,
   downloadLocalModel,
   type FeatureStatus,
   hostOf,
@@ -40,6 +41,7 @@ import {
   type LocalOption,
   listModels,
   type ModelList,
+  onCoreEvent,
   PROVIDERS,
   providerOf,
   readLocalModels,
@@ -127,9 +129,9 @@ export function useWorks() {
   useEffect(() => {
     void load();
     const stops = [
-      ...AI_EVENTS.map((event) => onNativeEvent(event, () => void load())),
+      ...AI_EVENTS.map((event) => onCoreEvent(event, () => void load())),
       // Pendant un téléchargement, l’avancement arrive chaque seconde : seule la ligne change, sans relecture.
-      onNativeEvent("ai:local", (payload) => {
+      coreEvents.aiLocal((payload) => {
         const news = (payload ?? {}) as { capability?: string; downloading?: LocalModels["downloading"] };
         const { capability, downloading } = news;
         if (!capability || !downloading) return void load();

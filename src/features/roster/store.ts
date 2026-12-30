@@ -10,10 +10,10 @@
 
 import type { Hue } from "socle-ui";
 import { messages } from "../../i18n";
-import { invoke } from "../../lib/native";
 import { createDomainStore } from "../../shell/domainStore";
 import type { Autonomy, Provider } from "../agent/api";
 import { type AgentDrawing, withDrawing } from "./agentDrawing";
+import { core } from "./core";
 import { ALFRED_AGENT, BUILDER_AGENT } from "./ids";
 
 export { ALFRED_AGENT, BUILDER_AGENT };
@@ -94,7 +94,7 @@ export function builtInAgents(): RosterAgent[] {
 export const rosterStore = createDomainStore<RosterList>({
   name: "agents",
   read: async () => {
-    const list = await invoke<RosterList | null>("roster.list");
+    const list = await core.rosterList<RosterList | null>();
     return { agents: list?.agents.map(withDrawing) ?? builtInAgents(), creator: Boolean(list?.creator) };
   },
   events: ["roster:changed", "space:changed"],

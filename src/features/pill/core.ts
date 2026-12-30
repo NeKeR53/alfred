@@ -476,3 +476,35 @@ export interface LiveSettings {
 
 export const readLiveSettings = () => invoke<LiveSettings>("pill.live.settings");
 export const saveLiveSettings = (patch: Partial<LiveSettings>) => invoke<LiveSettings>("pill.live.setSettings", patch);
+
+export const core = {
+  pillActivitiesOpen: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("pill.activities.open", ...args),
+  pillActivitiesState: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("pill.activities.state", ...args),
+  pillActivitiesStop: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("pill.activities.stop", ...args),
+  pillActivitiesStopTask: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("pill.activities.stopTask", ...args),
+  pillActivitiesTurnEnded: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("pill.activities.turnEnded", ...args),
+  pillLeft: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("pill.left", ...args),
+  pillSeen: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("pill.seen", ...args),
+  pillState: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("pill.state", ...args),
+  pillWork: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("pill.work", ...args),
+  rosterList: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("roster.list", ...args),
+  uiClaim: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.claim", ...args),
+  uiResolve: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.resolve", ...args),
+  uiWaiting: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.waiting", ...args),
+};
+
+export const coreEvents = {
+  pillActivities: (handler: (payload: unknown) => void) => onNativeEvent("pill:activities", handler),
+  pillAgent: (handler: (payload: unknown) => void) => onNativeEvent("pill:agent", handler),
+  pillOpen: (handler: (payload: unknown) => void) => onNativeEvent("pill:open", handler),
+  pillStop: (handler: (payload: unknown) => void) => onNativeEvent("pill:stop", handler),
+  pillTurnWatch: (handler: (payload: unknown) => void) => onNativeEvent("pill:turnWatch", handler),
+};
+
+/** Nom choisi par l’appelant (événement qui dépend d’une donnée). */
+export { onNativeEvent as onCoreEvent } from "../../lib/native";

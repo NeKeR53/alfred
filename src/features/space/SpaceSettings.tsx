@@ -2,6 +2,7 @@
  * Réglages › Espaces : les espaces de travail de l’utilisateur, dessinés en dossiers. Et « Derniers changements » de
  * Réglages › Atelier : les versions de `alfred.json` dans l’historique git.
  */
+
 import { Folder, FolderOpen, History, Plus, Trash2, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -22,7 +23,6 @@ import {
 import { type AlfredMessages, useT } from "../../i18n";
 import { formatNumber, formatDate as formatWith } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
-import { invoke, onNativeEvent } from "../../lib/native";
 import type { Commit } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { listIcon } from "../../shell/icons";
@@ -31,6 +31,7 @@ import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import type { RubricView } from "../../shell/types";
 import { moduleHue, moduleTile } from "../modules/api";
+import { callCore, core, onCoreEvent } from "./core";
 import { parentName, spaceList, useSpaceActions } from "./spaceActions";
 
 export interface Grant {
@@ -68,7 +69,7 @@ export function useList<Item>(
   const load = useCallback(async () => {
     const request = ++asked.current;
     setLoading(true);
-    await invoke<Item[]>(command, JSON.parse(key)).then(
+    await callCore<Item[]>(command, JSON.parse(key)).then(
       (next) => {
         if (request < applied.current) return;
         applied.current = request;
@@ -94,7 +95,7 @@ export function useList<Item>(
       .split(",")
       .filter(Boolean)
       .map((name) =>
-        onNativeEvent(name, () => {
+        onCoreEvent(name, () => {
           clearTimeout(timer);
           timer = setTimeout(() => void load(), 250);
         }),
@@ -139,9 +140,9 @@ export function useSpacesRubric(): RubricView {
   const spaces = spaceList(recent, snapshot);
 
   const reveal = (path: string) =>
-    void invoke("files.reveal", { path }).catch((failure) =>
-      notify({ title: t.space.folderNotShown, description: errorMessage(failure), tone: "error" }),
-    );
+    void core
+      .filesReveal({ path })
+      .catch((failure) => notify({ title: t.space.folderNotShown, description: errorMessage(failure), tone: "error" }));
 
   const folders = spaces.map((space): FolderCard => {
     const isCurrent = space.path === snapshot?.path;
@@ -279,7 +280,7 @@ export function useHistorySection(): SettingsSection {
 
   const undo = async (commit: Commit) => {
     try {
-      await invoke("space.restoreFile", { commit: commit.id, path: SETTINGS_FILE });
+      await core.spaceRestoreFile({ commit: commit.id, path: SETTINGS_FILE });
       notify({ title: t.space.undone, description: commit.message, tone: "success" });
       await history.reload();
       await useShell.getState().refresh();

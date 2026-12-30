@@ -6,12 +6,13 @@
  *
  * Fermé ou annulé, le module reste installé : le relancer reprend à la première étape incomplète.
  */
+
 import { useEffect } from "react";
 import { create } from "zustand";
 import { useT } from "../../i18n";
-import { onNativeEvent } from "../../lib/native";
 import { useShell } from "../../shell/store";
 import { useClients } from "../clients/api";
+import { coreEvents } from "./core";
 import { InstallPanel } from "./install";
 import { SetupFlow } from "./SetupFlow";
 import { useModuleSetup } from "./useModuleSetup";
@@ -46,7 +47,7 @@ export function OnboardingHost() {
   // L’agent ouvre l’onboarding d’un module quand il ne reste que ce que l’utilisateur seul peut faire.
   useEffect(
     () =>
-      onNativeEvent("onboarding:open", (payload) => {
+      coreEvents.onboardingOpen((payload) => {
         const module = (payload as { module?: unknown } | null)?.module;
         if (typeof module === "string" && module) openOnboarding(module, "first");
       }),

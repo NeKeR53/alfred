@@ -7,18 +7,19 @@
  * partent ensemble, sans réseau, et se relisent à l’événement du cœur. Une lecture en échec garde ce qui est connu et
  * le dit ; elle n’est jamais prise pour « aucun accès ».
  */
+
 import { Bell, Folder, KeyRound, Package, SquareTerminal } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Access, AccessOwner } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
 import { listIcon } from "../../shell/icons";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { type Accounts, type GrantedFolder, moduleTile, openModules, useModules } from "../modules/api";
 import { type Grant, useList } from "../space/api";
+import { callCore, core } from "./core";
 
 /** Événements qui changent les accès : accord donné ou retiré, module installé ou retiré. */
 const GRANT_EVENTS = ["grants:changed", "space:changed"];
@@ -121,7 +122,7 @@ export function useAccesses(): Accesses {
     const [module = "", resource = ""] = key.split("\n");
     const shown = resourceOf(resource, snapshot);
     const each = (command: string) => () =>
-      Promise.all(same.map(({ subject }) => invoke(command, { subject, resource })));
+      Promise.all(same.map(({ subject }) => callCore(command, { subject, resource })));
     add(module, {
       id: resource,
       ...shown,
@@ -138,8 +139,8 @@ export function useAccesses(): Accesses {
         void remove(
           module,
           label,
-          () => invoke("folders.revoke", { module, folder: id }),
-          () => invoke("folders.grant", { module, path, label }),
+          () => core.foldersRevoke({ module, folder: id }),
+          () => core.foldersGrant({ module, path, label }),
         ),
     });
 

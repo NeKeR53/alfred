@@ -3,8 +3,9 @@
  * durées de chaque élément qui tourne seul (`journal.recentRuns`, une lecture pour toutes les courbes). Les
  * exécutions arrivent en rafale : une seule relecture une fois au calme.
  */
-import { invoke } from "../../lib/native";
+
 import { createDomainStore, storeFamily } from "../../shell/domainStore";
+import { core } from "./core";
 import type { JournalEntry } from "./lines";
 
 export interface JournalFilter {
@@ -26,7 +27,7 @@ const family = storeFamily((key: string) => {
   return createDomainStore<JournalEntry[]>({
     name: `journal ${key}`,
     read: async () =>
-      (await invoke<JournalEntry[]>("journal.list", {
+      (await core.journalList<JournalEntry[]>({
         ...(kind ? { kind } : {}),
         ...(subject ? { subject } : {}),
         ...(module ? { module } : {}),
@@ -43,6 +44,6 @@ export type RecentRuns = Record<string, Array<{ at: string; ok: boolean; duratio
 
 export const runsStore = createDomainStore<RecentRuns>({
   name: "dernières exécutions",
-  read: async () => (await invoke<RecentRuns>("journal.recentRuns", { per: 12 })) ?? {},
+  read: async () => (await core.journalRecentRuns<RecentRuns>({ per: 12 })) ?? {},
   events: ["journal:changed"],
 });

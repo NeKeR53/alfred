@@ -6,9 +6,9 @@
  * Chemin de chargement : les entrées des agents s’affichent sans attendre ; le compte arrive avec la réponse. Une
  * lecture en panne garde le dernier compte connu (aucun compte avant la première réponse).
  */
-import { invoke } from "../../lib/native";
+
 import { createDomainStore } from "../../shell/domainStore";
-import { CLOSED_VIEW, type PillView } from "./core";
+import { CLOSED_VIEW, core, type PillView } from "./core";
 
 /** Une question en attente dans la pastille. */
 export interface WaitingQuestion {
@@ -23,6 +23,6 @@ export const threadTarget = (conversation: string) =>
 
 export const pillViewStore = createDomainStore<PillView>({
   name: "pill-view",
-  read: async () => (await invoke<PillView | null>("pill.state")) ?? CLOSED_VIEW,
+  read: async () => (await core.pillState<PillView | null>()) ?? CLOSED_VIEW,
   events: ["pill:state"],
 });

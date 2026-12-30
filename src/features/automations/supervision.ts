@@ -3,12 +3,13 @@
  * avec <agent> » ouvre le fil du responsable avec le compte rendu du passage, et les échecs se disent jusqu’à ce que
  * l’utilisateur les voie. Le cœur range les comptes rendus et les compte (`automations/supervision.rs`).
  */
+
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke, onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { openActivity } from "../activity/api";
 import { ensureThread, formatDateTimeShort, openThread, setComposerDraft } from "../agent/api";
+import { core, coreEvents } from "./core";
 
 /** Compte rendu d’un passage, tel que le cœur le rend pour « Reprendre avec ». */
 export interface RunReport {
@@ -24,14 +25,14 @@ export interface RunReport {
 }
 
 export const readReport = (automation: string, report?: number) =>
-  invoke<RunReport>("automations.report", { id: automation, ...(report !== undefined ? { report } : {}) });
+  core.automationsReport<RunReport>({ id: automation, ...(report !== undefined ? { report } : {}) });
 
 /** L’utilisateur a vu les échecs : tous, ou ceux d’un responsable. */
 export function markFailuresSeen(owner?: string) {
   // En panne, le compteur garde sa valeur connue : il s’effacera à la prochaine visite.
-  void invoke("automations.seen", owner ? { owner } : {}).catch((failure: unknown) =>
-    console.warn("Échecs des automatisations non marqués vus :", errorMessage(failure)),
-  );
+  void core
+    .automationsSeen(owner ? { owner } : {})
+    .catch((failure: unknown) => console.warn("Échecs des automatisations non marqués vus :", errorMessage(failure)));
 }
 
 /**
@@ -106,7 +107,7 @@ export async function sayStopped(): Promise<void> {
   const t = messages().automations.supervision;
   try {
     // Sans espace ouvert, la commande attend sa réouverture (`holdUntilSpaceReopened`).
-    const stopped = await invoke<{ names: string[] } | null>("automations.stoppedNotice");
+    const stopped = await core.automationsStoppedNotice<{ names: string[] } | null>();
     if (!stopped) return;
     notify({
       title: t.stoppedTitle(stopped.names.length),
@@ -138,7 +139,7 @@ let bound = false;
 export function bindAutomationAlerts() {
   if (bound) return;
   bound = true;
-  onNativeEvent("automation:alert", (payload) => showAlert(payload as AutomationAlert));
+  coreEvents.automationAlert((payload) => showAlert(payload as AutomationAlert));
   void sayStopped();
-  onNativeEvent("space:changed", () => void sayStopped());
+  coreEvents.spaceChanged(() => void sayStopped());
 }

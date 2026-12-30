@@ -6,8 +6,8 @@
 
 import type { Hue } from "socle-ui";
 import { create } from "zustand";
-import { invoke, onNativeEvent } from "../../lib/native";
 import { type AgentDrawing, withDrawing } from "../roster/light";
+import { core, coreEvents, onCoreEvent } from "./core";
 
 export interface PillActivity {
   id: string;
@@ -74,13 +74,13 @@ export function asView(value: unknown): ActivitiesView | null {
   };
 }
 
-export const readActivities = () => invoke<ActivitiesView>("pill.activities.state");
+export const readActivities = () => core.pillActivitiesState<ActivitiesView>();
 export const stopActivity = (id: string) =>
-  invoke<{ stopped: boolean; message?: string | null }>("pill.activities.stop", { id });
+  core.pillActivitiesStop<{ stopped: boolean; message?: string | null }>({ id });
 /** Arrête la tâche d’un agent, qu’elle ait une activité ou non. */
 export const stopTask = (conversation: string) =>
-  invoke<{ stopped: boolean; message?: string | null }>("pill.activities.stopTask", { conversation });
-export const openActivity = (id: string) => invoke<ActivitiesView>("pill.activities.open", { id });
+  core.pillActivitiesStopTask<{ stopped: boolean; message?: string | null }>({ conversation });
+export const openActivity = (id: string) => core.pillActivitiesOpen<ActivitiesView>({ id });
 
 interface ActivitiesStore {
   view: ActivitiesView;
@@ -100,10 +100,10 @@ export const useActivities = create<ActivitiesStore>((set) => ({
       fresh = true;
       set({ view });
     };
-    const stopState = onNativeEvent("pill:activities", apply);
+    const stopState = coreEvents.pillActivities(apply);
     // Sans le magasin de la coquille, que la pastille ne charge pas. En panne, les avatars connus restent.
     const readRoster = () =>
-      void invoke<{ agents?: (PillCard & { available?: boolean })[] } | null>("roster.list").then(
+      void core.rosterList<{ agents?: (PillCard & { available?: boolean })[] } | null>().then(
         (list) => {
           if (Array.isArray(list?.agents))
             set({ roster: list.agents.filter((agent) => agent.available !== false).map(withDrawing) });
@@ -111,7 +111,7 @@ export const useActivities = create<ActivitiesStore>((set) => ({
         (error: unknown) => console.warn("Agents non lus par la pastille :", error),
       );
     const stopRoster = ["roster:changed", "space:changed", "space:switched"].map((event) =>
-      onNativeEvent(event, readRoster),
+      onCoreEvent(event, readRoster),
     );
     readRoster();
     readActivities().then(

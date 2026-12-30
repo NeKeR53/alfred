@@ -5,12 +5,12 @@
  */
 
 import { errorMessage } from "../../lib/errors";
-import { invoke, onNativeEvent } from "../../lib/native";
 import { useAppearanceStore } from "../../shell/appearance";
 import { notify } from "../../shell/notifications";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { useShortcuts } from "../../shell/shortcuts";
 import { useShell } from "../../shell/store";
+import { core, coreEvents } from "./core";
 import { useAgents } from "./store";
 
 interface ConversationRequest {
@@ -52,22 +52,22 @@ function reread(key: string, value: unknown) {
 
 export function bindAgentApp() {
   if (isSecondaryWindow()) return;
-  onNativeEvent("app:conversation", async (payload) => {
+  coreEvents.appConversation(async (payload) => {
     const request = payload as ConversationRequest;
     const { requestId } = request;
     try {
-      if (!(await invoke<boolean>("ui.claim", { requestId }))) return;
+      if (!(await core.uiClaim<boolean>({ requestId }))) return;
     } catch (error) {
       // Pas de réservation : le cœur dit à l’agent que la fenêtre n’a rien changé, à l’échéance.
       console.warn("Changement de conversation non réservé :", errorMessage(error));
       return;
     }
     changeConversation(request).then(
-      (result) => invoke("ui.resolve", { requestId, result }),
-      (error: unknown) => invoke("ui.resolve", { requestId, error: errorMessage(error) }),
+      (result) => core.uiResolve({ requestId, result }),
+      (error: unknown) => core.uiResolve({ requestId, error: errorMessage(error) }),
     );
   });
-  onNativeEvent("settings:changed", (payload) => {
+  coreEvents.settingsChanged((payload) => {
     const { key, value } = payload as { key: string; value: unknown };
     reread(key, value);
   });

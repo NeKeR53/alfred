@@ -3,7 +3,7 @@
  * fichiers Markdown. Activée d’office, partout ; l’utilisateur la coupe, ou choisit ses modules.
  */
 import { messages } from "../../i18n";
-import { invoke } from "../../lib/native";
+import { invoke, onNativeEvent } from "../../lib/native";
 
 /** Réglage d’une source : suit l’interrupteur global, toujours mémorisée, ou jamais. */
 export type MemoryMode = "herite" | "toujours" | "jamais";
@@ -134,3 +134,20 @@ export function describeMemory(overview: MemoryOverview): string {
   if (settings.enabled) return silent.length > 0 ? t.enabledExcept(names(silent)) : t.enabled;
   return t.enabledFor(names(sources.filter((source) => source.noted)));
 }
+
+export const core = {
+  filesReveal: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("files.reveal", ...args),
+  memoryFacts: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("memory.facts", ...args),
+  memoryFactsForget: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("memory.facts.forget", ...args),
+  memoryFactsRestore: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("memory.facts.restore", ...args),
+};
+
+export const coreEvents = {
+  aiProviders: (handler: (payload: unknown) => void) => onNativeEvent("ai:providers", handler),
+  memoryAnnounce: (handler: (payload: unknown) => void) => onNativeEvent("memory:announce", handler),
+};
+
+/** Nom choisi par l’appelant (événement qui dépend d’une donnée). */
+export { onNativeEvent as onCoreEvent } from "../../lib/native";

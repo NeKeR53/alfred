@@ -2,6 +2,7 @@
  * Actions d’un élément suivi, décrites par des données (`Action` de socle-ui) : le bloc du Suivi les place (zone
  * `section` : une action à texte, deux icônes, le reste dans « … »). Une action ne relit rien : elle attend l’événement que le cœur émet (`domainStore.ts`).
  */
+
 import {
   Boxes,
   KeyRound,
@@ -19,7 +20,6 @@ import {
 import type { Action } from "socle-ui";
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import {
   type Automation,
@@ -36,6 +36,7 @@ import {
 } from "../automations/api";
 import { actOnJob } from "../jobs/api";
 import { openModuleSettings } from "../settings/api";
+import { core } from "./core";
 import type { Tracked } from "./track";
 
 const icon = (Icon: typeof Play, filled = false) => (
@@ -360,7 +361,7 @@ export function trackActions(item: Tracked, handlers: TrackHandlers): Action[] {
         onPress: async () => {
           handlers.starting(item, true);
           try {
-            await attempt(() => invoke("teamSync.run", { module }), t.syncFailed);
+            await attempt(() => core.teamSyncRun({ module }), t.syncFailed);
           } finally {
             handlers.starting(item, false);
           }

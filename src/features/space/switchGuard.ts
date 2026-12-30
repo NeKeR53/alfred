@@ -1,6 +1,6 @@
 import type { ConfirmOptions } from "socle-ui";
-import { invoke } from "../../lib/native";
 import { conversationState, useAgents } from "../agent/api";
+import { core } from "./core";
 
 /** Travail en cours que le passage à un autre espace interromprait. */
 interface BusyWork {
@@ -21,7 +21,7 @@ async function busyWork(): Promise<BusyWork> {
     })
     .map((header) => header.id);
   const count = (status: string) =>
-    invoke<unknown[]>("jobs.list", { status, limit: 100 }).then(
+    core.jobsList<unknown[]>({ status, limit: 100 }).then(
       (jobs) => (Array.isArray(jobs) ? jobs.length : 0),
       () => 0,
     );

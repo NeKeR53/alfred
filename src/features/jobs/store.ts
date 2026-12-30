@@ -2,8 +2,9 @@
  * Store des tâches de fond ouvertes de l’espace (en attente, en cours, en échec), pour la page Activité et les
  * Réglages. Le cœur les lit sans plafond global (`jobs.list { open }`).
  */
-import { invoke } from "../../lib/native";
+
 import { createDomainStore } from "../../shell/domainStore";
+import { callCore, core } from "./core";
 
 export interface JobItem {
   id: string;
@@ -24,7 +25,7 @@ export interface JobItem {
 
 export const openJobsStore = createDomainStore<JobItem[]>({
   name: "tâches ouvertes",
-  read: async () => (await invoke<JobItem[]>("jobs.list", { open: true })) ?? [],
+  read: async () => (await core.jobsList<JobItem[]>({ open: true })) ?? [],
   events: ["jobs:changed"],
 });
 
@@ -44,7 +45,7 @@ export async function actOnJob(job: JobItem, command: JobAction): Promise<void> 
         ),
   );
   try {
-    await invoke(command, { id: job.id });
+    await callCore(command, { id: job.id });
   } catch (failure) {
     rollback();
     throw failure;

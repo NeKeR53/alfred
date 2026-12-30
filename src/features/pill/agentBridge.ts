@@ -13,9 +13,9 @@
  * Un message glissé dans la réponse clôt le tour de la pastille : la fin de cette réponse vaut pour les deux (AP-38).
  * La durée maximale est tenue par le cœur (`ask_ui`).
  */
+
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke, onNativeEvent } from "../../lib/native";
 import { windowOwned } from "../../lib/windowOwned";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
@@ -36,6 +36,7 @@ import {
 import { letOwnerClaimFirst, openConversation, runsHere } from "../automations/api";
 import { openSettings } from "../settings/api";
 import { hush, isSpokenRequest } from "../voice/api";
+import { core, coreEvents } from "./core";
 import { threadTarget } from "./waiting";
 import { bindWork } from "./work";
 
@@ -208,11 +209,11 @@ async function interrupted(request: PillAgentRequest): Promise<PillAgentAnswer> 
 async function settle(request: PillAgentRequest, work: (request: PillAgentRequest) => Promise<PillAgentAnswer>) {
   const { requestId } = request;
   try {
-    await invoke("ui.resolve", { requestId, result: await work(request) });
+    await core.uiResolve({ requestId, result: await work(request) });
   } catch (error) {
-    await invoke("ui.resolve", { requestId, error: errorMessage(error) }).catch((failure: unknown) =>
-      console.warn("Panne de la pastille non remise au cœur :", failure),
-    );
+    await core
+      .uiResolve({ requestId, error: errorMessage(error) })
+      .catch((failure: unknown) => console.warn("Panne de la pastille non remise au cœur :", failure));
   }
   taken.disown(requestId);
 }
@@ -224,7 +225,7 @@ async function handle(request: PillAgentRequest) {
   await letOwnerClaimFirst(request.conversation);
   let claimed: boolean;
   try {
-    claimed = await invoke<boolean>("ui.claim", { requestId: request.requestId });
+    claimed = await core.uiClaim<boolean>({ requestId: request.requestId });
   } catch (error) {
     // Pas de réservation : une autre interface la prend, ou le cœur dit la panne dans la pastille à l’échéance.
     console.warn("Message de la pastille non réservé :", error);
@@ -263,7 +264,7 @@ async function handleStop(request: PillStopRequest) {
   if (request.conversation) await letOwnerClaimFirst(request.conversation);
   let claimed: boolean;
   try {
-    claimed = await invoke<boolean>("ui.claim", { requestId: request.requestId });
+    claimed = await core.uiClaim<boolean>({ requestId: request.requestId });
   } catch (error) {
     // Pas de réservation : une autre interface la prend, ou le cœur dit l’arrêt impossible à l’échéance (10 s).
     console.warn("Arrêt de la pastille non réservé :", error);
@@ -271,11 +272,11 @@ async function handleStop(request: PillStopRequest) {
   }
   if (!claimed) return;
   try {
-    await invoke("ui.resolve", { requestId: request.requestId, result: await runPillStop(request) });
+    await core.uiResolve({ requestId: request.requestId, result: await runPillStop(request) });
   } catch (error) {
-    await invoke("ui.resolve", { requestId: request.requestId, error: errorMessage(error) }).catch((failure: unknown) =>
-      console.warn("Arrêt de la pastille non remis au cœur :", failure),
-    );
+    await core
+      .uiResolve({ requestId: request.requestId, error: errorMessage(error) })
+      .catch((failure: unknown) => console.warn("Arrêt de la pastille non remis au cœur :", failure));
   }
 }
 
@@ -283,7 +284,7 @@ async function handleStop(request: PillStopRequest) {
 async function watchTurn(conversation: string) {
   if (!runsHere(conversation)) return;
   await waitForTurn(conversation);
-  await invoke("pill.activities.turnEnded", { conversation });
+  await core.pillActivitiesTurnEnded({ conversation });
 }
 
 let bound = false;
@@ -295,8 +296,8 @@ let bound = false;
 export function bindPillAgent() {
   if (bound) return;
   bound = true;
-  onNativeEvent("pill:agent", (payload) => void handle(payload as PillAgentRequest));
-  void invoke<PillAgentRequest[]>("ui.waiting", { name: "pill:agent" }).then(
+  coreEvents.pillAgent((payload) => void handle(payload as PillAgentRequest));
+  void core.uiWaiting<PillAgentRequest[]>({ name: "pill:agent" }).then(
     (waiting) => {
       // Une demande close pendant le rechargement (échéance, arrêt) n’attend plus rien.
       const open = new Set((waiting ?? []).map((request) => request.requestId));
@@ -305,21 +306,21 @@ export function bindPillAgent() {
     },
     (error: unknown) => console.warn("Messages de la pastille en attente non lus :", error),
   );
-  onNativeEvent("pill:stop", (payload) => void handleStop(payload as PillStopRequest));
-  void invoke<PillStopRequest[]>("ui.waiting", { name: "pill:stop" }).then(
+  coreEvents.pillStop((payload) => void handleStop(payload as PillStopRequest));
+  void core.uiWaiting<PillStopRequest[]>({ name: "pill:stop" }).then(
     (waiting) => {
       for (const request of waiting ?? []) void handleStop(request);
     },
     (error: unknown) => console.warn("Arrêts de la pastille en attente non lus :", error),
   );
-  onNativeEvent("pill:turnWatch", (payload) => {
+  coreEvents.pillTurnWatch((payload) => {
     const { conversation } = payload as { conversation: string };
     watchTurn(conversation).catch((error: unknown) => console.warn("Fin de tour non remise à la pastille :", error));
   });
   if (!isSecondaryWindow()) {
     // Une fenêtre secondaire reçoit une copie des conversations : la fenêtre principale seule suit leur travail.
     bindWork();
-    onNativeEvent("pill:open", (payload) => {
+    coreEvents.pillOpen((payload) => {
       const { agent, conversation, page, settings } = payload as Record<string, string | undefined>;
       if (settings) {
         openSettings(settings);

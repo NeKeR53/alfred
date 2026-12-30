@@ -163,3 +163,39 @@ export function onSaid(
 export function onVoiceEvent(handler: (event: VoiceEvent) => void): () => void {
   return onNativeEvent("voice:event", (payload) => handler(payload as VoiceEvent));
 }
+
+export const core = {
+  voiceLibraryAdd: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("voice.library.add", ...args),
+  voiceLibraryDraftDiscard: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("voice.library.draft.discard", ...args),
+  voiceLibraryDraftPlay: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("voice.library.draft.play", ...args),
+  voiceLibraryDraftText: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("voice.library.draft.text", ...args),
+  voiceLibraryImport: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("voice.library.import", ...args),
+  voiceLibraryList: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("voice.library.list", ...args),
+  voiceLibraryMain: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("voice.library.main", ...args),
+  voiceLibraryPreview: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("voice.library.preview", ...args),
+  voiceLibraryRecordCancel: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("voice.library.record.cancel", ...args),
+  voiceLibraryRecordStart: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("voice.library.record.start", ...args),
+  voiceLibraryRecordStop: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("voice.library.record.stop", ...args),
+  voiceLibraryRemove: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("voice.library.remove", ...args),
+  voiceLibraryRename: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("voice.library.rename", ...args),
+  voiceMeetingMicSet: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("voice.meetingMic.set", ...args),
+  voiceMeetingMicState: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("voice.meetingMic.state", ...args),
+};
+
+/** Nom choisi par l’appelant (événement qui dépend d’une donnée). */
+export { onNativeEvent as onCoreEvent } from "../../lib/native";

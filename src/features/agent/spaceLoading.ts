@@ -2,11 +2,12 @@
  * Chargement de l’espace ouvert : ses conversations, ses choix par défaut et la conversation montrée. Un autre espace
  * remplace tout ; deux écrans qui chargent le même partagent la lecture.
  */
-import { invoke } from "../../lib/native";
+
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
 import { ALFRED_AGENT } from "../roster/api";
 import { loadError, withoutTurns } from "./conversationLoading";
+import { core } from "./core";
 import { type ConversationHeader, validateHeaders } from "./model";
 import type { AgentDefaults, AgentState } from "./store";
 import { threadOf } from "./thread";
@@ -54,8 +55,8 @@ export function createSpaceLoading({ get, set, leave, loaded }: SpaceLoadingDeps
     let titling: TitlingModel | null;
     try {
       const [list, saved] = await Promise.all([
-        invoke<unknown>("conversations.list"),
-        invoke<Record<string, unknown> | null>("settings.getMany", { keys: ["agents.defaults", "agents.titling"] }),
+        core.conversationsList<unknown>(),
+        core.settingsGetMany<Record<string, unknown> | null>({ keys: ["agents.defaults", "agents.titling"] }),
       ]);
       // La file enregistrée revient à la session vivante à l’ouverture de la conversation, pas dans la liste.
       headers = validateHeaders(list).map(

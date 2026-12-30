@@ -32,12 +32,12 @@
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { extractJson } from "../../lib/jsonSchema";
-import { invoke, onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
 import { ALFRED_AGENT, BUILDER_AGENT } from "../roster/api";
 import { isSpokenRequest, spokenContext } from "../voice/api";
 import { taskAction } from "./agentLabel";
+import { core, coreEvents } from "./core";
 import type { Autonomy, Provider } from "./harness";
 import { INTERFACE_ID, releaseOrphans } from "./harness/native";
 import {
@@ -171,21 +171,21 @@ async function notifyCoordinator(coordinator: string, message: string, taskId: s
  * dire à la coordinatrice.
  */
 export async function reportFollowUp(taskId: string, turn: Turn) {
-  const followed = await invoke<{ coordinator: string; message: string; since?: number } | null>(
-    "agents.tasks.followUp",
-    { id: taskId, text: splitReport(lastAssistantText(turn)).text || (turn.error ?? "") },
-  );
+  const followed = await core.agentsTasksFollowUp<{ coordinator: string; message: string; since?: number } | null>({
+    id: taskId,
+    text: splitReport(lastAssistantText(turn)).text || (turn.error ?? ""),
+  });
   if (followed) await notifyCoordinator(followed.coordinator, followed.message, taskId, followed.since);
 }
 
 /** Rend le contrat à Rust et relance la coordinatrice avec le rapport. */
 async function reportTask(task: ClaimedTask, contract: Record<string, unknown>, text: string) {
-  const reported = await invoke<{
+  const reported = await core.agentsTasksReport<{
     coordinator: string;
     message?: string;
     ignored?: boolean;
     since?: number;
-  }>("agents.tasks.report", {
+  }>({
     id: task.id,
     contract,
     text,
@@ -371,7 +371,7 @@ async function startMission(task: ClaimedTask) {
   const conversation = useAgents.getState().loaded[thread];
   try {
     if (!conversation) throw new Error(useAgents.getState().loadError ?? "Le fil de l’agent est illisible.");
-    await invoke("agents.tasks.attach", {
+    await core.agentsTasksAttach({
       id: task.id,
       conversation: thread,
       thread: true,
@@ -475,7 +475,7 @@ async function startTask(task: ClaimedTask) {
       : {}),
   });
   if (coordinator && !coordinator.coordinator) store.update(task.coordinator, { coordinator: true });
-  await invoke("agents.tasks.attach", { id: task.id, conversation: conversation.id });
+  await core.agentsTasksAttach({ id: task.id, conversation: conversation.id });
   // Sous-agent d’un agent occupé : la mission garde ses règles.
   const rules = task.thread && task.rules ? `\n\n${task.rules}` : "";
   await runTurn({ ...task, thread: false }, conversation.id, `${task.goal}${rules}\n\n${RETURN_CONTRACT}`);
@@ -544,7 +544,7 @@ async function runAction(task: ClaimedTask) {
   const store = useAgents.getState();
   if (task.launch === "message") {
     if (listening.get(task.id) !== conversation) {
-      await invoke("agents.tasks.defer", { id: task.id, text: task.message ?? "" });
+      await core.agentsTasksDefer({ id: task.id, text: task.message ?? "" });
       return;
     }
     if (task.thread) return runMissionAction(task, conversation);
@@ -586,7 +586,7 @@ const ACTIONS = new Set(["message", "stop", "archive"]);
  */
 export async function runReadyTasks() {
   await releaseOrphans();
-  const claimed = await invoke<ClaimedTask[] | null>("agents.tasks.claim", {
+  const claimed = await core.agentsTasksClaim<ClaimedTask[] | null>({
     owner: INTERFACE_ID,
     busy: [...running],
     listening: [...listening.keys()],
@@ -606,12 +606,12 @@ export function bindDelegation() {
   if (bound) return;
   bound = true;
   // Une conversation ouverte par l’utilisateur devient coordinatrice à son premier `alfred delegate`.
-  onNativeEvent("agent:coordinator", (payload) => {
+  coreEvents.agentCoordinator((payload) => {
     const conversation = (payload as { conversation?: string } | null)?.conversation;
     if (conversation && useAgents.getState().loaded[conversation])
       useAgents.getState().update(conversation, { coordinator: true });
   });
-  onNativeEvent("agent:tasks", () => void runReadyTasks().catch(() => undefined));
+  coreEvents.agentTasks(() => void runReadyTasks().catch(() => undefined));
   onCoreCatchUp(runReadyTasks);
   void runReadyTasks().catch(() => undefined);
 }
@@ -624,7 +624,7 @@ export async function setCoordinator(
 ) {
   const conversation = useAgents.getState().loaded[conversationId];
   if (!conversation) return;
-  await invoke("agents.coordinator.set", { conversation: conversationId, on, cwd: conversation.cwd, maxMode });
+  await core.agentsCoordinatorSet({ conversation: conversationId, on, cwd: conversation.cwd, maxMode });
   useAgents.getState().update(conversationId, { coordinator: on || undefined });
 }
 
@@ -641,7 +641,7 @@ interface Stopped {
  * arrêt est refusé, après avoir arrêté tout le reste.
  */
 export async function stopEntrusted(coordinatorId: string) {
-  const result = await invoke<Stopped | null>("agents.tasks.stop", { coordinator: coordinatorId });
+  const result = await core.agentsTasksStop<Stopped | null>({ coordinator: coordinatorId });
   if (!result) return;
   const store = useAgents.getState();
   for (const task of result.tasks) {

@@ -2,12 +2,13 @@
  * Ce qu’une fiche d’agent propose de choisir : autorisations et skills, lus de la même façon par la fiche entière
  * (`AgentForm.tsx`, Réglages › Agents) et par la fiche à droite de sa conversation (`agent/panel/AgentProfile.tsx`).
  */
+
 import { useEffect, useState } from "react";
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
 import type { Autonomy } from "../agent/api";
 import type { Skill, SkillsList } from "../skills/api";
+import { core } from "./core";
 
 export const AUTONOMIES: Autonomy[] = ["auto", "ask", "strict", "workspace"];
 
@@ -44,7 +45,7 @@ export function useList<T>(read: () => Promise<T[]>): Loadable<T[]> {
  * garde un nom : un skill du poste qui porte celui d’un skill de l’espace n’est pas proposé, l’espace l’emporte.
  */
 export const readSkills = async (): Promise<Choice[]> => {
-  const list = await invoke<SkillsList | null>("skills.list");
+  const list = await core.skillsList<SkillsList | null>();
   const sections = messages().roster.form.skillsSections;
   const space = list?.space ?? [];
   const taken = new Set(space.map((skill) => skill.name));

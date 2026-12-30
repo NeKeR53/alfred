@@ -12,9 +12,10 @@
  *   leur ligne.
  * - La dernière valeur lue de chaque agent reste en mémoire : le panneau rouvert s’affiche aussitôt, puis se relit.
  */
-import { invoke } from "../../../lib/native";
+
 import { createDomainStore, storeFamily } from "../../../shell/domainStore";
 import { ALFRED_AGENT, BUILDER_AGENT } from "../../roster/api";
+import { core } from "../core";
 import type { Autonomy, Provider } from "../harness";
 import { type Conversation, replayedHistory, utf8Length } from "../model";
 import { MAX_SESSION_BYTES, MAX_SESSION_TURNS, sessionTurns } from "../thread";
@@ -83,7 +84,7 @@ export const agentPanelStore = storeFamily((agent: string) =>
   createDomainStore<AgentPanelData>({
     name: `roster.panel:${agent}`,
     read: async () => {
-      const data = await invoke<AgentPanelData | null>("roster.panel", { agent });
+      const data = await core.rosterPanel<AgentPanelData | null>({ agent });
       if (!data) throw new Error("Réponse vide du cœur.");
       return data;
     },

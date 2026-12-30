@@ -6,12 +6,12 @@
  * réponse du cœur (`rosterStore`). Une lecture en panne garde la dernière liste et
  * le dit dans la section.
  */
+
 import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type Action, Alert, type GridTile, type SettingsSection, TileGrid } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
 import { useRetain } from "../../shell/domainStore";
 import { listIcon } from "../../shell/icons";
 import { notify } from "../../shell/notifications";
@@ -19,6 +19,7 @@ import { isCreator, useShell } from "../../shell/store";
 import { openThread } from "../agent/api";
 import { AgentForm } from "./AgentForm";
 import { AgentLogoIcon } from "./agentLogo";
+import { core } from "./core";
 import { useAgentCardRequest } from "./editRequest";
 import { BUILDER_AGENT, knownAgents, type RosterAgent, rosterStore } from "./store";
 
@@ -49,7 +50,7 @@ export function useRosterRubric(): { actions: Action[]; section: SettingsSection
 
   const restore = async (agent: RosterAgent) => {
     try {
-      await invoke("roster.restore", { id: agent.id });
+      await core.rosterRestore({ id: agent.id });
     } catch (failure) {
       notify({ title: s.notRestored, description: errorMessage(failure), tone: "error" });
     }
@@ -65,7 +66,7 @@ export function useRosterRubric(): { actions: Action[]; section: SettingsSection
 
   const remove = async (agent: RosterAgent) => {
     try {
-      const report = await invoke<{ paused: string[] }>("roster.remove", { id: agent.id });
+      const report = await core.rosterRemove<{ paused: string[] }>({ id: agent.id });
       setEditing(undefined);
       tellRemoved(agent, report.paused.length);
     } catch (failure) {

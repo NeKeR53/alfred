@@ -9,8 +9,8 @@
  *   d’activité (`quiet`) : elle compte parmi les tâches en cours de son agent (AP-50).
  * - Rien ne part si rien n’a changé : un flux de réponse modifie le store à chaque fragment, la pastille non.
  */
+
 import { messages } from "../../i18n";
-import { invoke, onNativeEvent } from "../../lib/native";
 import { useShell } from "../../shell/store";
 import type { PlanStep } from "../agent/api";
 import {
@@ -28,6 +28,7 @@ import {
 } from "../agent/api";
 import { ALFRED_AGENT, knownAgents, rosterStore } from "../roster/api";
 import { asView } from "./activities";
+import { core, coreEvents } from "./core";
 
 /** Limites du cœur (`MAX_LABEL`, `MAX_DETAIL`) : plus long, il refuse. */
 const MAX_LABEL = 40;
@@ -129,7 +130,7 @@ const sameWork = (a: WorkPayload, b: WorkPayload) =>
 async function drain(id: string, queue: WorkPayload[]) {
   for (let payload = queue.shift(); payload; payload = queue.shift()) {
     try {
-      await invoke<void>("pill.work", { ...payload });
+      await core.pillWork<void>({ ...payload });
     } catch (error) {
       console.warn("Travail non montré dans la pastille :", error);
     }
@@ -212,9 +213,9 @@ let viewed: string | undefined;
 /** Le cœur sait quel fil est sous ses yeux : ce qui y arrive ne passe pas en plus par la pastille (AP-116). */
 function leave(next?: string) {
   if (viewed && viewed !== next)
-    invoke<unknown>("pill.left", { conversation: viewed }).catch((error: unknown) =>
-      console.warn("Fil quitté non dit à la pastille :", error),
-    );
+    core
+      .pillLeft<unknown>({ conversation: viewed })
+      .catch((error: unknown) => console.warn("Fil quitté non dit à la pastille :", error));
   viewed = next;
 }
 
@@ -229,9 +230,9 @@ function syncSeen() {
   leave(conversation?.id);
   if (!conversation) return;
   const agent = workAgent(headers, conversation);
-  invoke<unknown>("pill.seen", { conversation: conversation.id, agent }).catch((error: unknown) =>
-    console.warn("Fil lu non dit à la pastille :", error),
-  );
+  core
+    .pillSeen<unknown>({ conversation: conversation.id, agent })
+    .catch((error: unknown) => console.warn("Fil lu non dit à la pastille :", error));
 }
 
 function sync() {
@@ -247,7 +248,7 @@ function keepDeclared(payload: unknown) {
 
 /** Suit les conversations de cette fenêtre ; rend de quoi arrêter. */
 export function bindWork() {
-  const stopDeclared = onNativeEvent("pill:activities", keepDeclared);
+  const stopDeclared = coreEvents.pillActivities(keepDeclared);
   const stopAgents = useAgents.subscribe((state, before) => {
     if (state.loaded !== before.loaded || state.runtime !== before.runtime || state.activeId !== before.activeId)
       sync();

@@ -1,6 +1,6 @@
 /** Commandes `clients.*` du backend (voir `src-tauri/src/clients.rs`) et leurs modèles. */
 import { messages } from "../../i18n";
-import { invoke } from "../../lib/native";
+import { invoke, onNativeEvent } from "../../lib/native";
 import type { VaultKind } from "../vault/api";
 
 export type AuthType =
@@ -263,3 +263,8 @@ export const deleteInstance = (client: string, instance: string) =>
   invoke<ClientItem>("clients.deleteInstance", { client, instance });
 export const makeDefaultInstance = (client: string, instance: string) =>
   invoke<ClientItem>("clients.defaultInstance", { client, instance });
+
+export const coreEvents = {
+  clientsChanged: (handler: (payload: unknown) => void) => onNativeEvent("clients:changed", handler),
+  vaultChanged: (handler: (payload: unknown) => void) => onNativeEvent("vault:changed", handler),
+};

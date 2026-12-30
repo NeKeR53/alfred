@@ -22,3 +22,12 @@ export interface ScriptsList {
   kept: KeptScript[];
   keepDays: number;
 }
+
+import { invoke } from "../../lib/native";
+
+export const core = {
+  functionsAcceptKept: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("functions.acceptKept", ...args),
+  scriptsList: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("scripts.list", ...args),
+  scriptsRemove: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("scripts.remove", ...args),
+};

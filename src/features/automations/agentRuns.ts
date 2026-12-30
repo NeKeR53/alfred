@@ -14,9 +14,9 @@
  *   modèle prévu par la page, puis « Dans les pages »), et un module secret n’a qu’un modèle secret. Son accord, son
  *   dossier, ses fonctions et ses skills sont ceux de la page à chaque session (`agentPages.authorize`).
  */
+
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke, onNativeEvent } from "../../lib/native";
 import { useShell } from "../../shell/store";
 import {
   AUTOMATION_TURN,
@@ -39,6 +39,7 @@ import {
 } from "../agent/api";
 import { secretRefused } from "../aiModels/api";
 import { rosterStore } from "../roster/api";
+import { core, coreEvents, onCoreEvent } from "./core";
 
 /** Page dont l’agent tient une conversation neuve d’automatisation. */
 export interface AgentRunPage {
@@ -147,7 +148,7 @@ async function runInExisting(request: AgentRunRequest, wait: Wait): Promise<Agen
   // Le périmètre A-15 est posé quand le tour de l’automatisation commence, et rendu à sa fin.
   let scoped = false;
   const scope = (on: boolean) =>
-    invoke("automations.agentScope", { conversation: id, automation: request.automation, on }).catch(() => undefined);
+    core.automationsAgentScope({ conversation: id, automation: request.automation, on }).catch(() => undefined);
   const stop = useAgents.subscribe((state) => {
     if (!scoped && !request.pageAgent && state.loaded[id]?.turns.at(-1)?.id === messageId) {
       scoped = true;
@@ -344,7 +345,7 @@ function reportRunning() {
     const list = conversations.join("\n");
     if (list === told) return;
     told = list;
-    void invoke("ui.running", { interface: INTERFACE, conversations }).catch((error: unknown) => {
+    void core.uiRunning({ interface: INTERFACE, conversations }).catch((error: unknown) => {
       // Non dite : la prochaine fois, elle repart.
       told = "?";
       console.warn("Conversations en cours non remises au cœur :", error);
@@ -366,7 +367,7 @@ const OWNER_FIRST_MS = 1500;
  */
 export async function letOwnerClaimFirst(id: string) {
   if (runsHere(id)) return;
-  const idle = await invoke<boolean>("ui.idle", { conversation: id }).catch((error: unknown) => {
+  const idle = await core.uiIdle<boolean>({ conversation: id }).catch((error: unknown) => {
     console.warn("Le cœur ne sait pas si la conversation tourne ailleurs, attente :", error);
     return false;
   });
@@ -385,12 +386,12 @@ function firstTime(requestId: string) {
  * Seule l’interface qui la réserve la traite.
  */
 async function answer(requestId: string, work: () => Promise<unknown>) {
-  const claimed = await invoke<boolean>("ui.claim", { requestId }).catch(() => false);
+  const claimed = await core.uiClaim<boolean>({ requestId }).catch(() => false);
   if (!claimed) return;
   try {
-    await invoke("ui.resolve", { requestId, result: await work() });
+    await core.uiResolve({ requestId, result: await work() });
   } catch (error) {
-    await invoke("ui.resolve", { requestId, error: errorMessage(error) }).catch(() => undefined);
+    await core.uiResolve({ requestId, error: errorMessage(error) }).catch(() => undefined);
   }
 }
 
@@ -435,8 +436,8 @@ async function handleOneShot(request: OneShotRunRequest) {
 
 /** Écoute les demandes `name` du cœur, et reprend celles faites avant l’ouverture de cette interface. */
 function listen<T>(name: string, handler: (request: T) => Promise<void>) {
-  onNativeEvent(name, (payload) => void handler(payload as T));
-  void invoke<T[]>("ui.waiting", { name }).then(
+  onCoreEvent(name, (payload) => void handler(payload as T));
+  void core.uiWaiting<T[]>({ name }).then(
     (waiting) => {
       for (const request of waiting ?? []) void handler(request);
     },
@@ -453,7 +454,7 @@ export function bindAutomationAgents() {
   reportRunning();
   listen("automation:agent", handle);
   listen("automation:oneShot", handleOneShot);
-  onNativeEvent("automation:stop", (payload) => haltPassage((payload as { conversation: string }).conversation));
+  coreEvents.automationStop((payload) => haltPassage((payload as { conversation: string }).conversation));
 }
 
 /** Ouvre une conversation dans la page Agent ; un travail de fond s’ouvre dans le fil de son agent (AP-48). */

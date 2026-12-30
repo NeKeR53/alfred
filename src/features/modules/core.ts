@@ -1,6 +1,6 @@
 /** Commandes `marketplace.*` du backend (voir `src-tauri/src/marketplace.rs`) et leurs modèles. */
 import { type AlfredMessages, messages } from "../../i18n";
-import { invoke } from "../../lib/native";
+import { invoke, onNativeEvent } from "../../lib/native";
 import type { ClientNeed, Requirement } from "../../lib/types";
 import type { UpdatePolicy } from "../updates/api";
 
@@ -288,3 +288,33 @@ export function catalogAccesses(module: CatalogModule, t: AlfredMessages = messa
     }),
   ];
 }
+
+export const core = {
+  cliChoose: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("cli.choose", ...args),
+  cliInstallScoop: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("cli.installScoop", ...args),
+  cliList: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("cli.list", ...args),
+  foldersGrant: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("folders.grant", ...args),
+  foldersList: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("folders.list", ...args),
+  modulesCheck: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("modules.check", ...args),
+  modulesCreatorStatus: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("modules.creatorStatus", ...args),
+  modulesFeatures: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("modules.features", ...args),
+  modulesMerge: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("modules.merge", ...args),
+  modulesOverview: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("modules.overview", ...args),
+  modulesSplit: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("modules.split", ...args),
+  modulesSplitPlan: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("modules.splitPlan", ...args),
+  teamSyncLink: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("teamSync.link", ...args),
+  teamSyncRun: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("teamSync.run", ...args),
+  teamSyncUnlink: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("teamSync.unlink", ...args),
+};
+
+export const coreEvents = {
+  functionsTested: (handler: (payload: unknown) => void) => onNativeEvent("functions:tested", handler),
+};
+
+/** Nom choisi par l’appelant (commande qui dépend d’une donnée). */
+export { invoke as callCore, onNativeEvent as onCoreEvent } from "../../lib/native";

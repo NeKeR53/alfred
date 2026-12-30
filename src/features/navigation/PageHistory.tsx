@@ -10,10 +10,10 @@ import { Alert, EmptyState, Modal, Table, type TableColumn, useConfirm } from "s
 import { type AlfredMessages, useT } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
 import type { Commit, ResolvedPage } from "../../lib/types";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import { core } from "./core";
 
 /** Fichier de la page dans l’espace, tel que git le connaît. */
 function pageFile(page: Pick<ResolvedPage, "module" | "id">): string {
@@ -45,7 +45,7 @@ export function PageHistoryDialog({ page, onClose }: { page: ResolvedPage; onClo
 
   const load = useCallback(async () => {
     try {
-      setCommits(await invoke<Commit[]>("space.history", { path: pageFile(page), limit: 100 }));
+      setCommits(await core.spaceHistory<Commit[]>({ path: pageFile(page), limit: 100 }));
       setError(null);
     } catch (failure) {
       setError(errorMessage(failure));
@@ -67,7 +67,7 @@ export function PageHistoryDialog({ page, onClose }: { page: ResolvedPage; onClo
     if (!accepted) return;
     setUndoing(true);
     try {
-      await invoke("space.restoreFile", { commit: commit.id, path: pageFile(page) });
+      await core.spaceRestoreFile({ commit: commit.id, path: pageFile(page) });
       await useShell.getState().refresh();
       notify({ title: h.undone, description: commit.message, tone: "success" });
       await load();

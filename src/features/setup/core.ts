@@ -1,5 +1,5 @@
 /** Commande `modules.setup` du backend (voir `src-tauri/src/setup.rs`) : ce qu’il reste à configurer par module. */
-import { invoke } from "../../lib/native";
+import { invoke, onNativeEvent } from "../../lib/native";
 
 /**
  * Où en est un service dont le module a besoin :
@@ -119,3 +119,15 @@ export const grantSetup = (module: string) =>
 
 export const getSetup = (module?: string) =>
   invoke<{ modules: ModuleSetup[] }>("modules.setup", module ? { module } : {}).then((result) => result.modules);
+
+export const core = {
+  skillsApmStatus: <Result = unknown>(...args: [Record<string, unknown>?]) =>
+    invoke<Result>("skillsApm.status", ...args),
+};
+
+export const coreEvents = {
+  onboardingOpen: (handler: (payload: unknown) => void) => onNativeEvent("onboarding:open", handler),
+};
+
+/** Nom choisi par l’appelant (événement qui dépend d’une donnée). */
+export { onNativeEvent as onCoreEvent } from "../../lib/native";

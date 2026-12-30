@@ -17,16 +17,17 @@
  * - panne : une lecture qui ne répond pas laisse sa section avec ce qu’elle sait (« Lecture… ») ; une lecture en échec
  *   le dit dans sa section, jamais comme une liste vide.
  */
+
 import { ShieldCheck, SquareArrowOutUpRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { type Action, Alert, Badge, DetailPage, List, Table } from "socle-ui";
 import { useT } from "../../../../i18n";
 import { errorMessage } from "../../../../lib/errors";
-import { onNativeEvent } from "../../../../lib/native";
 import type { ModuleSummary, ResolvedFunction } from "../../../../lib/types";
 import { notify } from "../../../../shell/notifications";
 import { useShell } from "../../../../shell/store";
 import { TryDialog, VerifyDialog } from "../../../functions/api";
+import { coreEvents } from "../../core";
 import { type ModuleOverview, moduleActions, useModules } from "../../store";
 import { launchCheck, readCreatorStatus, useCreatorStatus } from "../creatorStatus";
 import { useModuleMenu } from "../moduleMenu";
@@ -316,7 +317,7 @@ export default function ModulePage({ moduleId }: { moduleId: string }) {
   useEffect(() => {
     if (!useModules.getState().overview) void useModules.getState().reload();
     void readCreatorStatus();
-    return onNativeEvent("functions:tested", () => void readCreatorStatus());
+    return coreEvents.functionsTested(() => void readCreatorStatus());
   }, []);
 
   if (!module)

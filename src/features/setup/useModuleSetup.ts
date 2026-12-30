@@ -1,10 +1,10 @@
 /** État de configuration des modules, relu à chaque changement des services, du coffre ou de l’espace. */
+
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { onNativeEvent } from "../../lib/native";
 import type { Uses } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { useShell } from "../../shell/store";
-import { getSetup, type ModuleSetup, type SetupStep } from "./core";
+import { getSetup, type ModuleSetup, onCoreEvent, type SetupStep } from "./core";
 
 /**
  * État lu, commun à tous les écrans (pages, leur page d’attente, Réglages) : une seule lecture à la fois, et une
@@ -68,7 +68,7 @@ function follow(): () => void {
       "decisions:changed",
       // Un skill installé ou retiré : le module qui en dépend devient utilisable, ou ne l’est plus.
       "skills:changed",
-    ].map((event) => onNativeEvent(event, () => void loadShared()));
+    ].map((event) => onCoreEvent(event, () => void loadShared()));
     stops.push(onCoreCatchUp(loadShared));
     stopEvents = () => {
       for (const stop of stops) stop?.();
