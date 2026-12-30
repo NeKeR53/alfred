@@ -12,6 +12,7 @@
     "dispatch",
     "entry",
     "entry::api",
+    "modules_overview",
     "notify_command",
     "page_windows",
     "server",
