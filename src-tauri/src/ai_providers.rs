@@ -507,7 +507,7 @@ impl Scope {
 
 fn read_stored(state: &AppState, scope: &Scope) -> AppResult<Stored> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    Ok(crate::app_db::get_setting(&db, &scope.setting())?.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default())
+    Ok(crate::app_db::get_typed(&db, &scope.setting())?.unwrap_or_default())
 }
 
 fn write_stored(state: &AppState, scope: &Scope, stored: &Stored) -> AppResult<()> {
@@ -730,7 +730,7 @@ fn online_entry(module: &str, capability: Capability, remote: &RemoteProvider) -
 }
 
 fn read_online(db: &rusqlite::Connection) -> AppResult<Option<Online>> {
-    Ok(crate::app_db::get_setting(db, ONLINE_SETTING)?.map(|value| serde_json::from_value(value).unwrap_or_default()))
+    crate::app_db::get_typed(db, ONLINE_SETTING)
 }
 
 /// Ce service proposé par un module attend-il le clic de l’utilisateur avant que le travail parte en ligne ?

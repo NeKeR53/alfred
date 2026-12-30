@@ -114,6 +114,14 @@ pub fn get_setting(db: &Connection, key: &str) -> AppResult<Option<Value>> {
     Ok(text.and_then(|text| serde_json::from_str(&text).ok()))
 }
 
+/// Un réglage lu dans son type. Absent : `None`. Présent mais illisible (version plus ancienne, base abîmée) : une
+/// erreur, jamais une valeur vide que l’écriture suivante garderait à sa place.
+pub fn get_typed<T: serde::de::DeserializeOwned>(db: &Connection, key: &str) -> AppResult<Option<T>> {
+    let text: Option<String> =
+        db.query_row("SELECT value FROM settings WHERE key = ?1", params![key], |row| row.get(0)).optional()?;
+    Ok(text.map(|text| serde_json::from_str::<Option<T>>(&text)).transpose()?.flatten())
+}
+
 pub fn set_setting(db: &Connection, key: &str, value: &Value) -> AppResult<()> {
     if value.is_null() {
         db.execute("DELETE FROM settings WHERE key = ?1", params![key])?;

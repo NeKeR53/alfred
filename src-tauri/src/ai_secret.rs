@@ -85,7 +85,7 @@ fn db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection
 }
 
 pub fn models(state: &AppState) -> AppResult<SecretModels> {
-    Ok(crate::app_db::get_setting(&*db(state)?, MODELS_SETTING)?.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default())
+    Ok(crate::app_db::get_typed(&*db(state)?, MODELS_SETTING)?.unwrap_or_default())
 }
 
 fn write_models(state: &AppState, models: &SecretModels) -> AppResult<()> {

@@ -80,7 +80,7 @@ fn key(space: &Path, module: &str) -> String {
 
 fn load_all(state: &AppState) -> AppResult<BTreeMap<String, Vec<Folder>>> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    Ok(app_db::get_setting(&db, SETTING)?.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default())
+    Ok(app_db::get_typed(&db, SETTING)?.unwrap_or_default())
 }
 
 fn save_all(state: &AppState, all: &BTreeMap<String, Vec<Folder>>) -> AppResult<()> {
@@ -945,6 +945,16 @@ mod tests {
         assert_eq!(call("folders.listAll", json!({})).await, json!([]));
         let after = call("folders.grant", json!({ "module": "produits", "path": before.path, "label": before.label })).await;
         assert_eq!((after["id"].as_str(), after["label"].as_str()), (Some(before.id.as_str()), Some("Dossier des produits")));
+    }
+
+    #[test]
+    fn an_unreadable_setting_is_an_error_and_is_not_written_over() {
+        let (state, dir) = crate::clients::testing::test_state();
+        let kept = json!("forme d’une autre version");
+        app_db::set_setting(&state.app_db.lock().unwrap(), SETTING, &kept).unwrap();
+        assert!(list(&state, "produits").is_err());
+        assert!(grant(&state, "produits", dir.path(), None, "user").is_err());
+        assert_eq!(app_db::get_setting(&state.app_db.lock().unwrap(), SETTING).unwrap(), Some(kept));
     }
 
     #[tokio::test(flavor = "multi_thread")]
