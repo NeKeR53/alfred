@@ -207,7 +207,7 @@ fn bury(state: &Arc<AppState>, key: &str, passage: &Arc<Passage>, silent: Durati
     log::warn!("automatisation {id} : passage libéré, sans progrès depuis {minutes} min");
     let conversation = passage.conversation.lock().ok().and_then(|known| known.clone());
     let automation = lock_db(state).and_then(|db| existing(&db, space, id)).ok();
-    let opened = state.try_space().filter(|open| space_key(open) == space);
+    let opened = state.try_space().filter(|open| open.key() == space);
     let mut told = None;
     // Un suivant déjà parti garde son état.
     if !supervising && !is_running(space, id) {

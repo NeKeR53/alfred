@@ -1344,6 +1344,11 @@ pub struct Space {
 }
 
 impl Space {
+    /// Sous ce nom, la base d’Alfred range ce qui appartient à cet espace.
+    pub fn key(&self) -> String {
+        self.root.to_string_lossy().to_string()
+    }
+
     pub fn modules_dir(&self) -> PathBuf {
         self.root.join(MODULES_DIR)
     }

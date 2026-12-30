@@ -291,10 +291,6 @@ fn custom_ids(space: &Space) -> Vec<String> {
     ids
 }
 
-fn space_key(space: &Space) -> String {
-    space.root.to_string_lossy().to_string()
-}
-
 #[track_caller]
 
 fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
@@ -314,7 +310,7 @@ fn approval(db: &Connection, space: &Space, id: &str) -> AppResult<Option<(Optio
     Ok(db
         .query_row(
             "SELECT validated, created_by FROM agent_roster WHERE space = ?1 AND id = ?2",
-            params![space_key(space), id],
+            params![space.key(), id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?)
@@ -325,7 +321,7 @@ fn set_approval(db: &Connection, space: &Space, id: &str, validated: Option<&str
         "INSERT INTO agent_roster (space, id, validated, created_by, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (space, id) DO UPDATE SET validated = excluded.validated, created_by = excluded.created_by,
            updated_at = excluded.updated_at",
-        params![space_key(space), id, validated, created_by, crate::app_db::now()],
+        params![space.key(), id, validated, created_by, crate::app_db::now()],
     )?;
     Ok(())
 }

@@ -22,7 +22,7 @@ fn thread(id: &str, count: usize, step: i64, now: i64) -> Value {
 }
 
 fn keep(state: &AppState, conversation: &Value) {
-    let space = space_key(state).unwrap();
+    let space = state.space().unwrap().key();
     save(&db(state).unwrap(), conversation["id"].as_str().unwrap(), &space, &conversation.to_string(), &header_of(conversation)).unwrap();
 }
 

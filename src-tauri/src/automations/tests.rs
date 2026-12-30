@@ -128,7 +128,7 @@ pub(super) async fn call(state: &Arc<AppState>, command: &str, args: Value) -> A
 
 pub(super) fn journal(state: &AppState, space: &Space) -> Vec<Value> {
     let db = state.app_db.lock().unwrap();
-    crate::app_db::read_journal(&db, &space_key(space), Some("automation"), 100).unwrap()
+    crate::app_db::read_journal(&db, &space.key(), Some("automation"), 100).unwrap()
 }
 
 #[cfg(unix)]
@@ -211,7 +211,7 @@ async fn a_webhook_runs_once_created_active_and_proven() {
 
     // Supprimée : 404. L’agent supprime aussi celle de l’utilisateur (AP-101) ; le Journal garde ce qu’elle faisait.
     agent_remove(&state, &json!({ "id": "rapport" })).unwrap();
-    let entries = crate::app_db::read_journal(&state.app_db.lock().unwrap(), &space_key(&space), None, 100).unwrap();
+    let entries = crate::app_db::read_journal(&state.app_db.lock().unwrap(), &space.key(), None, 100).unwrap();
     let removed = entries.into_iter().find(|entry| entry["subject"] == "automation:rapport").unwrap();
     assert_eq!(removed["detail"]["before"]["trigger"]["kind"], "script", "{removed}");
     agent_remove(&state, &json!({ "id": id })).unwrap();
@@ -342,7 +342,7 @@ async fn a_running_passage_can_be_stopped() {
     assert_eq!((entry["status"].as_str(), entry["detail"]["stopped"].as_bool()), (Some("ok"), Some(true)), "{entry}");
     assert!(entry["summary"].as_str().unwrap().contains("arrêté par l’utilisateur"), "{entry}");
     // Un « en cours » resté dans la base après une fermeture d’Alfred ne se montre pas comme un travail.
-    record_run(&state, &space_key(&space), "arret", "running", None, None);
+    record_run(&state, &space.key(), "arret", "running", None, None);
     let listed = call(&state, "automations.list", json!({})).await.unwrap();
     assert!(listed["automations"].as_array().unwrap().iter().any(|line| line["id"] == "arret" && line["lastStatus"] == "stopped"));
 }
@@ -628,7 +628,7 @@ async fn an_agent_action_can_use_the_agent_of_a_page() {
     let spec = json!({ "instruction": "Commente la carte.", "provider": "codex" }).to_string();
     state.app_db.lock().unwrap().execute(
         "INSERT INTO agent_page_specs (conversation, space, module, page, spec) VALUES ('c-1', ?1, 'meteo', 'meteo/carte', ?2)",
-        params![space_key(&space), spec],
+        params![space.key(), spec],
     ).unwrap();
     let asked = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
     let mut events = state.events.subscribe();
@@ -720,7 +720,7 @@ async fn an_agent_action_can_use_the_agent_of_a_page() {
         state.app_db.lock().unwrap().execute(
             "INSERT INTO conversations (id, space, updated_at, data) VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT (id) DO UPDATE SET data = excluded.data",
-            params![id, space_key(&space), crate::app_db::now(), data.to_string()],
+            params![id, space.key(), crate::app_db::now(), data.to_string()],
         ).unwrap();
     };
     keep("conv-p", "meteo/carte");
@@ -766,7 +766,7 @@ async fn an_agent_action_can_post_to_an_existing_conversation() {
         state.app_db.lock().unwrap().execute(
             "INSERT INTO conversations (id, space, updated_at, data) VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT (id) DO UPDATE SET data = excluded.data",
-            params![id, space_key(&space), crate::app_db::now(), data.to_string()],
+            params![id, space.key(), crate::app_db::now(), data.to_string()],
         ).unwrap();
     };
     gives(&space, "cas", &launching(json!({ "instruction": "Note la vente.", "conversation": "conv-1" })));
@@ -1012,7 +1012,7 @@ async fn the_fingerprint_covers_capability_steps() {
     }
     // Une étape capacité seule prend la forme complète de l’empreinte : la capacité en fait partie.
     let db = lock_db(&state).unwrap();
-    let mut automation = existing(&db, &space_key(&space), &id).unwrap();
+    let mut automation = existing(&db, &space.key(), &id).unwrap();
     drop(db);
     automation.action = Action::Steps { steps: vec![Step { capability: Some("shell.notify".into()), input: json!({ "title": "x" }), ..Step::default() }] };
     assert!(automation.fingerprint(&space).contains("shell.notify"));
@@ -1054,7 +1054,7 @@ fn listed_one(listed: &Value, id: &str) -> Value {
 #[cfg(unix)]
 pub(super) fn reports(state: &AppState, space: &Space, id: &str) -> Vec<Value> {
     let db = state.app_db.lock().unwrap();
-    supervision::read_reports_for_test(&db, &space_key(space), id)
+    supervision::read_reports_for_test(&db, &space.key(), id)
 }
 
 #[cfg(unix)]
@@ -1400,7 +1400,7 @@ async fn a_failure_always_warns_until_seen() {
 async fn what_cannot_be_read_is_said_and_never_rewritten() {
     let dir = tempfile::tempdir().unwrap();
     let (state, space) = setup(dir.path());
-    let key = space_key(&space);
+    let key = space.key();
     let saved = agent_save(&state, &json!({ "name": "Note", "trigger": { "kind": "script" }, "function": "outils/echo" })).unwrap();
     let id = saved["id"].as_str().unwrap().to_string();
     let columns = || {
@@ -1432,7 +1432,7 @@ async fn what_cannot_be_read_is_said_and_never_rewritten() {
 fn an_unreadable_list_is_noted_once_per_outage() {
     let dir = tempfile::tempdir().unwrap();
     let (state, space) = setup(dir.path());
-    let key = space_key(&space);
+    let key = space.key();
     agent_save(&state, &json!({ "name": "Note", "trigger": { "kind": "cron", "cron": "* * * * *" }, "function": "outils/echo" })).unwrap();
     let rename = |sql: &str| lock_db(&state).unwrap().execute(sql, []).unwrap();
     rename("UPDATE automations SET name = x'00'");

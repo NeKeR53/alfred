@@ -20,10 +20,6 @@ fn db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection
     state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
 }
 
-fn space_key(state: &AppState) -> AppResult<String> {
-    Ok(state.space()?.root.to_string_lossy().to_string())
-}
-
 fn split(reference: &str) -> AppResult<(&str, &str)> {
     reference
         .split_once('/')
@@ -264,7 +260,7 @@ pub fn journal(
     if ok && keeps_quiet() {
         return;
     }
-    let Ok(space) = space_key(state) else { return };
+    let Ok(space) = state.space().map(|space| space.key()) else { return };
     let entry = JournalEntry { space: &space, kind, subject, status: if ok { "ok" } else { "error" }, duration_ms, summary, detail };
     // Un passage d’écoute ne s’écrit que s’il a agi ou échoué (A-35).
     if crate::listening_pass::hold(&entry) {
@@ -462,7 +458,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             let subject: Option<String> = opt_arg(args, "subject")?;
             let module: Option<String> = opt_arg(args, "module")?;
             let limit: Option<u32> = opt_arg(args, "limit")?;
-            let space = space_key(state)?;
+            let space = state.space()?.key();
             let db = db(state)?;
             let filter = app_db::JournalFilter { kind: kind.as_deref(), subject: subject.as_deref(), module: module.as_deref() };
             let mut entries = app_db::read_journal_filtered(&db, &space, &filter, limit.unwrap_or(200).min(1000))?;
@@ -480,19 +476,19 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         // Page Activité : les dernières exécutions de chaque élément qui tourne seul, pour sa courbe de durée.
         "journal.recentRuns" => (|| {
             let per: Option<u32> = opt_arg(args, "per")?;
-            let space = space_key(state)?;
+            let space = state.space()?.key();
             let db = db(state)?;
             app_db::recent_runs(&db, &space, &["automation", "schedule", "webhook", "job", "sync"], per.unwrap_or(12).clamp(1, 50))
         })(),
         "grants.list" => (|| {
-            let space = space_key(state)?;
+            let space = state.space()?.key();
             let db = db(state)?;
             Ok(Value::Array(app_db::list_grants(&db, &space)?))
         })(),
         "grants.revoke" => (|| {
             let subject: String = arg(args, "subject")?;
             let resource: String = arg(args, "resource")?;
-            let space = space_key(state)?;
+            let space = state.space()?.key();
             {
                 let db = db(state)?;
                 app_db::revoke(&db, &space, &subject, &resource)?;
@@ -504,7 +500,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "grants.restore" => (|| {
             let subject: String = arg(args, "subject")?;
             let resource: String = arg(args, "resource")?;
-            let space = space_key(state)?;
+            let space = state.space()?.key();
             {
                 let db = db(state)?;
                 app_db::grant(&db, &space, &subject, &resource)?;

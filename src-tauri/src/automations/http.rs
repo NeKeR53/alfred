@@ -31,7 +31,7 @@ pub(super) async fn receive(
     if !valid_id(&id) {
         return unknown();
     }
-    let key = space_key(&space);
+    let key = space.key();
     let Some(automation) = crate::blocking::run(|| lock_db(&state).ok().and_then(|db| load(&db, &key, &id).ok().flatten())) else {
         return unknown();
     };

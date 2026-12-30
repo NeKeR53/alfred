@@ -31,7 +31,7 @@ pub(super) fn script_file(space: &Space, automation: &Automation) -> Option<Stri
 }
 
 pub(super) fn describe(state: &AppState, space: &Space, automation: &Automation, now: NaiveDateTime, owners: &supervision::Owners) -> Value {
-    let key = space_key(space);
+    let key = space.key();
     let (status, problem) = status_of(state, space, automation);
     let listening = state.listening.of(&key, &automation.id);
     // Une écoute attend presque toujours : elle ne « travaille » que si un agent y est lancé.
@@ -286,7 +286,7 @@ pub(super) fn keep_owner(args: &Value, previous: Option<&Automation>, automation
 /// Création ou modification par l’utilisateur (page Automatisations) : son geste vaut validation.
 pub(super) fn save(state: &AppState, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
-    let key = space_key(&space);
+    let key = space.key();
     let owners = supervision::trigger_owners(state);
     let db = lock_db(state)?;
     let previous = match opt_arg::<String>(args, "id")? {
@@ -324,7 +324,7 @@ pub(super) fn save(state: &AppState, args: &Value) -> AppResult<Value> {
 /// `caller` : l’agent qui la crée ; « scripts/<nom>.ts » est son script gardé (AP-97).
 pub fn save_from(state: &AppState, caller: &str, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
-    let key = space_key(&space);
+    let key = space.key();
     let owners = supervision::trigger_owners(state);
     let db = lock_db(state)?;
     let id: Option<String> = opt_arg(args, "id")?;
@@ -398,7 +398,7 @@ pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
 /// Retrait par l’agent, quel que soit son auteur (AP-101) ; le Journal garde ce qu’elle faisait.
 pub fn agent_remove(state: &AppState, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
-    let key = space_key(&space);
+    let key = space.key();
     let id: String = arg(args, "id")?;
     let db = lock_db(state)?;
     let automation = existing(&db, &key, &id)?;
@@ -428,7 +428,7 @@ pub fn agent_list_of(state: &AppState, conversation: &str, args: &Value) -> AppR
 /// Liste pour l’agent : sans secret, sans adresse à appeler lui-même.
 pub fn agent_list(state: &AppState) -> AppResult<Value> {
     let space = state.space()?;
-    let key = space_key(&space);
+    let key = space.key();
     let owners = supervision::trigger_owners(state);
     let all = load_all(&*lock_db(state)?, &key)?;
     Ok(Value::Array(
@@ -473,7 +473,7 @@ pub fn agent_list(state: &AppState) -> AppResult<Value> {
 /// arrêtées. Demandée par l’interface quand elle peut la montrer ; rendue une fois, puis plus jamais.
 pub(super) fn stopped_notice(state: &Arc<AppState>) -> AppResult<Value> {
     let space = state.space()?;
-    let key = space_key(&space);
+    let key = space.key();
     let flag = format!("automations.stoppedNotice:{key}");
     let names: Vec<String> = {
         let db = lock_db(state)?;
@@ -594,7 +594,7 @@ pub(super) async fn trigger_from_script(state: &Arc<AppState>, args: &Value) -> 
     let subject: Subject = arg(args, "subject")?;
     let id: String = arg(args, "id")?;
     let space = state.space()?;
-    let key = space_key(&space);
+    let key = space.key();
     let automation = crate::blocking::run(|| existing(&*lock_db(state)?, &key, &id))?;
     let origin = Origin::Script(subject.reference.clone());
     if automation.trigger != Trigger::Script {
@@ -613,7 +613,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     Some(
         async move {
             let space = state.space()?;
-            let key = space_key(&space);
+            let key = space.key();
             let id = || arg::<String>(args, "id");
             match command {
                 "automations.list" => {

@@ -1113,10 +1113,6 @@ pub fn fingerprint(client: &Client) -> Value {
     print
 }
 
-fn space_key(space: &Space) -> String {
-    space.root.to_string_lossy().to_string()
-}
-
 #[track_caller]
 
 fn trust_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
@@ -1134,7 +1130,7 @@ fn trusted_fingerprint(state: &AppState, space: &Space, id: &str) -> AppResult<O
     let text: Option<String> = db
         .query_row(
             "SELECT fingerprint FROM client_trust WHERE space = ?1 AND client = ?2",
-            params![space_key(space), id],
+            params![space.key(), id],
             |row| row.get(0),
         )
         .optional()?;
@@ -1146,7 +1142,7 @@ fn record_trust(state: &AppState, space: &Space, client: &Client) -> AppResult<(
     db.execute(
         "INSERT INTO client_trust (space, client, fingerprint, validated_at) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT (space, client) DO UPDATE SET fingerprint = excluded.fingerprint, validated_at = excluded.validated_at",
-        params![space_key(space), client.trust_key(), fingerprint(client).to_string(), app_db::now()],
+        params![space.key(), client.trust_key(), fingerprint(client).to_string(), app_db::now()],
     )?;
     Ok(())
 }
@@ -1176,7 +1172,7 @@ fn record_test(state: &AppState, space: &Space, client: &Client, outcome: &Value
         "INSERT INTO client_tests (space, client, fingerprint, ok, message, tested_at, reason) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT (space, client) DO UPDATE SET fingerprint = excluded.fingerprint, ok = excluded.ok,
            message = excluded.message, tested_at = excluded.tested_at, reason = excluded.reason",
-        params![space_key(space), client.trust_key(), fingerprint(client).to_string(), ok, message, app_db::now(), reason],
+        params![space.key(), client.trust_key(), fingerprint(client).to_string(), ok, message, app_db::now(), reason],
     )?;
     Ok(())
 }
@@ -1187,7 +1183,7 @@ fn last_test(state: &AppState, space: &Space, client: &Client) -> Value {
     let row: Option<(String, bool, String, String, Option<String>)> = db
         .query_row(
             "SELECT fingerprint, ok, message, tested_at, reason FROM client_tests WHERE space = ?1 AND client = ?2",
-            params![space_key(space), client.trust_key()],
+            params![space.key(), client.trust_key()],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
         )
         .optional()
@@ -1205,7 +1201,7 @@ fn forget_tests(state: &AppState, space: &Space, id: &str) -> AppResult<()> {
     let db = tests_db(state)?;
     db.execute(
         "DELETE FROM client_tests WHERE space = ?1 AND (client = ?2 OR client LIKE ?3)",
-        params![space_key(space), id, format!("{id}#%")],
+        params![space.key(), id, format!("{id}#%")],
     )?;
     Ok(())
 }
@@ -3014,7 +3010,7 @@ fn save_instance(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
 
 fn forget_trust(state: &AppState, space: &Space, key: &str) -> AppResult<()> {
     let db = trust_db(state)?;
-    db.execute("DELETE FROM client_trust WHERE space = ?1 AND client = ?2", params![space_key(space), key])?;
+    db.execute("DELETE FROM client_trust WHERE space = ?1 AND client = ?2", params![space.key(), key])?;
     Ok(())
 }
 
@@ -3133,11 +3129,11 @@ fn forget(state: &AppState, space: &Space, id: &str) -> AppResult<String> {
         let db = trust_db(state)?;
         db.execute(
             "DELETE FROM client_trust WHERE space = ?1 AND (client = ?2 OR client LIKE ?3)",
-            params![space_key(space), id, format!("{id}#%")],
+            params![space.key(), id, format!("{id}#%")],
         )?;
         db.execute(
             "DELETE FROM grants WHERE space = ?1 AND resource = ?2",
-            params![space_key(space), format!("client:{id}")],
+            params![space.key(), format!("client:{id}")],
         )?;
     }
     forget_tests(state, space, id)?;

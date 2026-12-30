@@ -49,10 +49,6 @@ fn lock_db(state: &AppState) -> AppResult<crate::held::Guard<'_, Connection>> {
     Ok(db)
 }
 
-fn space_key(space: &Space) -> String {
-    space.root.to_string_lossy().to_string()
-}
-
 
 fn generate_secret() -> String {
     crate::hex::encode(&rand::random::<[u8; 32]>())
@@ -230,7 +226,7 @@ async fn receive(
     else {
         return not_found();
     };
-    let key = space_key(&space);
+    let key = space.key();
     let hook = format!("{module}/{id}");
     let query: Vec<(String, String)> = raw_query
         .as_deref()
@@ -331,7 +327,7 @@ fn hook_url(state: &AppState, hook: &str) -> Option<String> {
 
 fn list(state: &AppState, only: Option<&str>) -> AppResult<Value> {
     let space = state.space()?;
-    let key = space_key(&space);
+    let key = space.key();
     let mut items = Vec::new();
     for module in space.module_ids().into_iter().filter(|module| only.is_none_or(|only| only == module)) {
         let Ok(manifest) = space.module(&module) else { continue };
@@ -395,7 +391,7 @@ fn remove(state: &AppState, args: &Value) -> AppResult<Value> {
     space.write_module(&manifest)?;
     // Un webhook recréé plus tard sous le même nom recevra un nouveau secret.
     lock_db(state)?
-        .execute("DELETE FROM webhook_secrets WHERE space = ?1 AND hook = ?2", params![space_key(&space), hook])?;
+        .execute("DELETE FROM webhook_secrets WHERE space = ?1 AND hook = ?2", params![space.key(), hook])?;
     state.emit("space:changed", Value::Null);
     Ok(Value::Null)
 }
@@ -411,13 +407,13 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             let space = state.space()?;
             let hook: String = arg(args, "hook")?;
             declared(&space, &hook)?;
-            Ok(json!({ "secret": ensure_secret(state, &space_key(&space), &hook)? }))
+            Ok(json!({ "secret": ensure_secret(state, &space.key(), &hook)? }))
         })(),
         "webhooks.rotate" => (|| {
             let space = state.space()?;
             let hook: String = arg(args, "hook")?;
             declared(&space, &hook)?;
-            Ok(json!({ "secret": rotate_secret(state, &space_key(&space), &hook)? }))
+            Ok(json!({ "secret": rotate_secret(state, &space.key(), &hook)? }))
         })(),
         "webhooks.declare" => declare(state, args),
         "webhooks.remove" => remove(state, args),
@@ -582,7 +578,7 @@ mod tests {
         assert!(listed[0]["lastReceivedAt"].is_string());
         let journal = {
             let db = state.app_db.lock().unwrap();
-            crate::app_db::read_journal(&db, &space_key(&space), Some("webhook"), 100).unwrap()
+            crate::app_db::read_journal(&db, &space.key(), Some("webhook"), 100).unwrap()
         };
         assert!(journal.iter().any(|entry| entry["summary"] == "reçu → fonction ventes/encaisser"));
         assert!(journal.iter().any(|entry| entry["status"] == "error"));
@@ -596,7 +592,7 @@ mod tests {
         // Retirer le webhook : 404, et le secret disparaît.
         handle(&state, "webhooks.remove", &json!({ "hook": "ventes/paiement" })).await.unwrap().unwrap();
         assert_eq!(http.post(&url).header("X-Alfred-Secret", &secret).send().await.unwrap().status(), 404);
-        assert!(read_secret(&state, &space_key(&space), "ventes/paiement").unwrap().is_none());
+        assert!(read_secret(&state, &space.key(), "ventes/paiement").unwrap().is_none());
 
         // Espace fermé : 404.
         state.set_space(None);

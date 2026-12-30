@@ -261,13 +261,13 @@ pub(super) fn sync(state: &Arc<AppState>) {
     let space = state.try_space();
     let wanted = match &space {
         // Base illisible : les écoutes restent telles quelles, le prochain passage de la boucle revérifie.
-        Some(space) => match lock_db(state).and_then(|db| load_all(&db, &space_key(space))) {
+        Some(space) => match lock_db(state).and_then(|db| load_all(&db, &space.key())) {
             Ok(all) => all,
             Err(_) => return,
         },
         None => Vec::new(),
     };
-    let key = space.as_ref().map(space_key).unwrap_or_default();
+    let key = space.as_ref().map(Space::key).unwrap_or_default();
     let wanted: HashMap<String, Automation> = wanted
         .into_iter()
         .filter(|automation| automation.trigger == Trigger::Continuous && automation.is_active())
@@ -315,7 +315,7 @@ pub(super) fn sync(state: &Arc<AppState>) {
 
 /// L’automatisation telle qu’elle est maintenant, si l’écoute doit continuer.
 fn read(state: &AppState, listener: &Listener) -> AppResult<Option<(Space, Automation)>> {
-    let Some(space) = state.try_space().filter(|space| space_key(space) == listener.space) else { return Ok(None) };
+    let Some(space) = state.try_space().filter(|space| space.key() == listener.space) else { return Ok(None) };
     let found = load(&*lock_db(state)?, &listener.space, &listener.automation)?;
     Ok(found.filter(|automation| automation.is_active() && automation.trigger == Trigger::Continuous).map(|automation| (space, automation)))
 }
@@ -390,7 +390,7 @@ async fn pass(state: &Arc<AppState>, listener: &Listener, space: &Space, automat
     if ended.trace.stopped {
         // Coupé en pleine attente, il n’a rien fait. Sinon, ce qu’il a fait reste écrit.
         if quiet.has_lines() {
-            if state.try_space().is_some_and(|open| space_key(&open) == listener.space) {
+            if state.try_space().is_some_and(|open| open.key() == listener.space) {
                 write();
             } else {
                 write_lines(state, &quiet);

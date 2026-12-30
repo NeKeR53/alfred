@@ -20,7 +20,7 @@ async fn call(state: &Arc<AppState>, command: &str, args: Value) -> Value {
 async fn create(state: &Arc<AppState>, name: &str, steps: Value) -> Automation {
     let made = call(state, "automations.save", json!({ "name": name, "trigger": { "kind": "script" }, "action": { "kind": "steps", "steps": steps } })).await;
     let id = made["id"].as_str().unwrap().to_string();
-    existing(&lock_db(state).unwrap(), &space_key(&state.space().unwrap()), &id).unwrap()
+    existing(&lock_db(state).unwrap(), &state.space().unwrap().key(), &id).unwrap()
 }
 
 /// La pastille prise par un fil qui ne la rend pas, comme au 29 décembre ; `release` la rend.
@@ -72,7 +72,7 @@ fn watch_alerts(state: &Arc<AppState>) -> Arc<Mutex<Vec<Value>>> {
 fn start(state: &Arc<AppState>, automation: &Automation, origin: Origin) -> tokio::task::JoinHandle<AppResult<Value>> {
     let (state, automation) = (state.clone(), automation.clone());
     crate::blocking::spawn(async move {
-        let key = space_key(&state.space()?);
+        let key = state.space()?.key();
         run(&state, &key, &automation, origin, None).await
     })
 }
@@ -88,7 +88,7 @@ async fn a_passage_stuck_on_the_pill_is_freed_told_once_and_writes_nothing_when_
     let (state, space) = setup(dir.path());
     let _ui = simulated_ui(&state);
     let events = watch_alerts(&state);
-    let key = space_key(&space);
+    let key = space.key();
     let mine = |passage: &str| passage.starts_with(&key);
     gives(&space, "releve", &json!({ "why": "Rien." }));
     let automation = create(&state, "Relevé", json!([{ "function": "outils/releve" }, { "capability": "shell.notify", "input": { "title": "Fini" } }])).await;
@@ -149,7 +149,7 @@ async fn a_passage_stuck_on_the_pill_is_freed_told_once_and_writes_nothing_when_
 async fn a_long_allowed_passage_and_a_sleeping_mac_are_never_cut() {
     let dir = tempfile::tempdir().unwrap();
     let (state, space) = setup(dir.path());
-    let key = space_key(&space);
+    let key = space.key();
     let mine = |passage: &str| passage.starts_with(&key);
     gives(&space, "cas", &json!({ "why": "Un cas.", "launch": { "instruction": "Trie.", "maxMinutes": 30 } }));
     let agent = create(&state, "Long", json!([{ "function": "outils/cas" }])).await;
@@ -181,7 +181,7 @@ async fn a_long_allowed_passage_and_a_sleeping_mac_are_never_cut() {
 async fn a_supervision_turn_is_never_cut_before_its_time() {
     let dir = tempfile::tempdir().unwrap();
     let (state, space) = setup(dir.path());
-    let key = space_key(&space);
+    let key = space.key();
     let mine = |passage: &str| passage.starts_with(&key);
     let made = call(&state, "automations.save", json!({ "name": "Surveillée", "trigger": { "kind": "script" }, "action": { "kind": "script", "function": "outils/boum" }, "supervision": { "exceptions": true } })).await;
     let id = made["id"].as_str().unwrap();
@@ -205,7 +205,7 @@ async fn three_refusals_are_told_once() {
     let dir = tempfile::tempdir().unwrap();
     let (state, space) = setup(dir.path());
     let events = watch_alerts(&state);
-    let key = space_key(&space);
+    let key = space.key();
     let automation = create(&state, "Relevé", json!([{ "function": "outils/echo" }])).await;
     let held = Slot::take(&key, &automation.id).unwrap();
     for origin in [Origin::Manual, Origin::Manual, Origin::Manual, Origin::Cron, Origin::Cron] {

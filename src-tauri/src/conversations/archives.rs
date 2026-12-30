@@ -13,7 +13,7 @@ use chrono::{DateTime, Local};
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
-use super::{db, header_of, save, space_key};
+use super::{db, header_of, save};
 use crate::error::{opt_arg, AppResult};
 use crate::state::AppState;
 
@@ -205,7 +205,7 @@ fn full_threads(db: &rusqlite::Connection, space: &str, now: i64) -> AppResult<V
 /// panne ne retient pas les autres.
 pub(super) fn tidy(state: &AppState, args: &Value) -> AppResult<Value> {
     let busy: Vec<String> = opt_arg(args, "busy")?.unwrap_or_default();
-    let (space, now) = (space_key(state)?, chrono::Utc::now().timestamp_millis());
+    let (space, now) = (state.space()?.key(), chrono::Utc::now().timestamp_millis());
     let threads = full_threads(&*db(state)?, &space, now)?;
     let mut moved = Vec::new();
     for id in threads.iter().filter(|id| !busy.contains(id)) {

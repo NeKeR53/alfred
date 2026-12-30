@@ -12,7 +12,7 @@ use chrono::{DateTime, Duration as Span, NaiveDate, NaiveDateTime, SecondsFormat
 use rusqlite::params;
 use serde_json::{json, Value};
 
-use super::{existing, load_all, lock_db, space_key, to_local, Automation, Cron, Origin, Slot, Trigger, WAKE_EVERY};
+use super::{existing, load_all, lock_db, to_local, Automation, Cron, Origin, Slot, Trigger, WAKE_EVERY};
 use crate::error::AppResult;
 use crate::state::AppState;
 
@@ -66,7 +66,7 @@ impl Watch {
     where
         Z::Offset: std::fmt::Display,
     {
-        let key = state.try_space().map(|space| space_key(&space));
+        let key = state.try_space().map(|space| space.key());
         let before = self.last.take();
         let steady_since = match &before {
             Some(before) => {
