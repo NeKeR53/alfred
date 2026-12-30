@@ -583,7 +583,7 @@ async fn split_at_speaker_changes(state: &Arc<AppState>, id: &str, plan: SplitPl
     let language = language_of(state);
     let mut split = 0;
     'passages: for (idx, track, pieces) in plan {
-        let original = db(state).and_then(|db| store::segment_words(&db, id)).ok().and_then(|mut words| words.remove(&idx)).unwrap_or_default();
+        let original = db(state).and_then(|db| store::words_of(&db, id, idx)).unwrap_or_default();
         let mut parts: Vec<(u64, u64, String)> = Vec::with_capacity(pieces.len());
         let mut timed: Vec<Vec<Word>> = Vec::with_capacity(pieces.len());
         for (start, end) in pieces {

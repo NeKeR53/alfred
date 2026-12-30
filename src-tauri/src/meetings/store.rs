@@ -259,13 +259,22 @@ pub fn segment_words(db: &Connection, meeting: &str) -> AppResult<HashMap<i64, V
     let rows = statement
         .query_map(params![meeting], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)))?
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|(idx, text, words)| {
-            let words: Vec<Word> = serde_json::from_str(&words).ok()?;
-            super::words::matches(&text, &words).then_some((idx, words))
+    Ok(rows.into_iter().filter_map(|(idx, text, words)| Some((idx, read_words(&text, &words)?))).collect())
+}
+
+/// Les mots d’un seul passage : une coupe ne relit pas toute la réunion. Vide s’ils manquent ou ne redisent pas le texte.
+pub fn words_of(db: &Connection, meeting: &str, idx: i64) -> AppResult<Vec<Word>> {
+    let row: Option<(String, String)> = db
+        .query_row("SELECT text, words FROM meeting_segments WHERE meeting = ?1 AND idx = ?2 AND words IS NOT NULL", params![meeting, idx], |row| {
+            Ok((row.get(0)?, row.get(1)?))
         })
-        .collect())
+        .optional()?;
+    Ok(row.and_then(|(text, words)| read_words(&text, &words)).unwrap_or_default())
+}
+
+fn read_words(text: &str, words: &str) -> Option<Vec<Word>> {
+    let words: Vec<Word> = serde_json::from_str(words).ok()?;
+    super::words::matches(text, &words).then_some(words)
 }
 
 /// Retire les passages du micro, entre `from` et `to` (ms), qui répètent la visio au même moment (l’écho des
@@ -321,7 +330,7 @@ pub fn split_segment(db: &mut Connection, meeting: &str, idx: i64, parts: &[(u64
         return Ok(());
     }
     let shift = parts.len() as i64 - 1;
-    let mut words = segment_words(db, meeting)?.remove(&idx).unwrap_or_default();
+    let mut words = words_of(db, meeting, idx)?;
     // Les morceaux se partagent les mots du passage, s’ils en redisent exactement le texte.
     if !words.iter().map(|word| word.2.as_str()).eq(parts.iter().flat_map(|part| part.2.split_whitespace())) {
         words.clear();
