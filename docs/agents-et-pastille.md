@@ -5203,21 +5203,33 @@ réel et les notifications réelles du système.
 **Règles.**
 - Les temps des mots se gardent avec le passage (colonne `words`). Ils ne valent que s’ils redisent le texte : un texte
   corrigé les ignore.
-- Un passage à deux voix se coupe entre ses mots, sans retranscrire. Sans temps des mots (service distant, ancien
-  passage, autre modèle), la méthode d’avant reste. Les anciennes réunions ne changent pas.
+- En direct, à chaque passe, un passage à deux voix se coupe entre ses mots, sans retranscrire. Un passage pas encore
+  entendu en entier attend sans nom.
+- À la fin, les morceaux d’au moins 1 s se retranscrivent, comme avant. Un morceau qui revient sans texte garde les
+  mots que le passage avait : la coupe n’est plus abandonnée.
+- Ensuite, dans chaque morceau, seules les répliques de moins d’une seconde se coupent aux mots, si un mot tombe en
+  entier dans leur tour.
+- Sans temps des mots (service distant, ancien passage, autre modèle), la méthode d’avant reste. Les anciennes réunions
+  ne changent pas.
 - Un mot sous deux voix garde celle du mot d’avant si elle en couvre au moins la moitié de la mieux placée. Un mot hors
   de tout tour va à la voix la plus proche, à moins de 2 s.
-- En direct, la même coupe a lieu à chaque passe. Un passage pas encore entendu en entier attend sans nom.
 
-**Mesures** (72 sons inventés, avant → après, réglage | contrôle).
-- Mots écrits sous un mauvais nom : 4,37 → 4,11 % | 3,77 → 3,82 %.
-- Mots mal attribués hors parole en même temps : 8,39 → 7,31 % | 7,00 → 6,33 %.
-- Personnes justes : inchangé. Phrases perdues : 291 → 301 | 359 → 370.
-- En direct, mots faux au premier affichage : 24,9 → 12,0 % | 24,7 → 11,6 %. Attente d’un nom : 21 → 28 s | 23 → 27 s.
+**Mesures** (72 sons inventés, lot de contrôle, avant → après).
+
+| | sans direct | après un direct |
+|---|---|---|
+| mots écrits sous un mauvais nom | 3,77 → 3,42 % | 3,77 → 3,50 % |
+| mal attribués hors parole en même temps | 7,00 → 5,93 % | 7,00 → 5,72 % |
+| phrases perdues | 359 → 354 | 359 → 343 |
+| sons propres, mauvais nom | 3,97 → 3,56 % | 3,97 → 3,34 % |
+
+- Personnes justes au contrôle : inchangé. Au réglage : une personne en trop de plus (un son de bébé).
+- En direct, mots faux au premier affichage : 24,7 → 11,6 %. Attente médiane d’un nom : 22,5 → 27,4 s.
+- Une première version coupait aussi à la fin sans retranscrire : elle perdait plus de phrases (359 → 370). Écartée.
 
 **Limites.**
-- Les sons propres du lot de contrôle reculent un peu (mauvais nom 3,97 → 4,02 %, phrases perdues 212 → 221). Les
-  voix d’enfant reculent aussi.
+- La télévision reste le cas faible, et recule sur deux sons (mauvais nom 23,66 → 26,34 % sur ce cas au contrôle).
+- Un son à un seul adulte recule (16 → 38 mots sous un mauvais nom sur 391).
 - Une personne coupée en deux voix reste en deux : aucun seuil sûr.
 - Une télé ou une radio reste comptée comme une voix : aucun critère ne l’écarte sans retirer aussi une personne.
-- Non vérifié : les demandes « Alfred… » après la coupe, une vraie réunion, Windows.
+- Non vérifié : les demandes « Alfred… » après la coupe, les réunions longues, une vraie réunion, Windows.
