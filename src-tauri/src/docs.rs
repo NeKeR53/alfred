@@ -7,7 +7,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::error::AppResult;
-use crate::space::Space;
+use crate::space::types::Space;
 
 const DESIGN: &str = include_str!("../../DESIGN.md");
 const PLACEMENT: &str = include_str!("../../docs/espace/PLACEMENT.md");

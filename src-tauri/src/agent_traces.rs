@@ -17,7 +17,7 @@ use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
 use crate::error::{opt_arg, AppResult};
-use crate::space::Space;
+use crate::space::types::Space;
 use crate::state::AppState;
 
 /// Ce que la vue du fil d’Alfred écoute pour relire les traces.

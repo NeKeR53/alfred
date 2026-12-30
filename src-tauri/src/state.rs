@@ -9,7 +9,7 @@ use tokio::sync::{broadcast, oneshot};
 
 use crate::error::{AppError, AppResult};
 use crate::events::AppEvent;
-use crate::space::Space;
+use crate::space::types::Space;
 
 /// Port fixe du serveur local en développement, pour que le navigateur de test retrouve le pont HTTP.
 pub const DEV_PORT: u16 = 14731;

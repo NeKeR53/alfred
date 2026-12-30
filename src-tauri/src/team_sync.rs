@@ -776,6 +776,9 @@ mod tests {
         let found = problems(&space, &space.module("carnet").unwrap());
         assert_eq!(found.len(), 1);
         assert!(found[0].contains("clé entière"), "{found:?}");
+        // La vue de l’espace reprend ce problème à la suite de ceux du module.
+        let seen = space.snapshot_with(&problems).unwrap();
+        assert!(serde_json::to_string(&seen).unwrap().contains("clé entière"));
         // Sans dépôt relié, la synchronisation le dit.
         let error = invoke(&state, "teamSync.run", json!({ "module": "carnet" })).await.unwrap_err();
         assert!(error.message.contains("aucun dépôt"), "{}", error.message);

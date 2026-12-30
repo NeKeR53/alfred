@@ -100,7 +100,7 @@ async fn space_overview(call: Call<'_>) -> AppResult<Value> {
         Some(Ok(clients)) => clients,
         _ => Value::Array(Vec::new()),
     };
-    let mut view = overview(&space.snapshot()?, clients);
+    let mut view = overview(&space.snapshot_with(&crate::team_sync::problems)?, clients);
     // États partagés : un module consommateur y trouve l’état, ses paramètres décrits et l’appel à écrire.
     let shared = crate::states::agent_overview(space);
     view["states"] = shared["states"].clone();

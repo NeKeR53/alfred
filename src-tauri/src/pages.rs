@@ -100,7 +100,7 @@ fn module_script(state: &AppState, module: &str, rest: &str) -> PageResponse {
         };
     }
     let Some(space) = state.try_space() else { return PageResponse::not_found() };
-    if !crate::space::valid_id(module) {
+    if !crate::space::types::valid_id(module) {
         return PageResponse::not_found();
     }
     let root = space.module_dir(module);
@@ -202,7 +202,7 @@ pub async fn handle(state: &std::sync::Arc<AppState>, command: &str, args: &serd
         if module == crate::mockups::MODULE {
             return Ok(serde_json::json!({ "key": frame_key(state, &module) }));
         }
-        if !crate::space::valid_id(&module) {
+        if !crate::space::types::valid_id(&module) {
             return Err(crate::error::AppError::new("Module inconnu."));
         }
         if let Ok(space) = state.space() {

@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 
 use crate::app_db;
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::{slug, valid_id};
+use crate::space::types::{slug, valid_id};
 use crate::state::AppState;
 
 /// Nom de service sous lequel Alfred range ses secrets dans le trousseau.

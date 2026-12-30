@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 
 use crate::agent_roster::{agent_of, notebook_dir, ALFRED, BUILDER, CHANGED};
 use crate::error::{opt_arg, AppError, AppResult};
-use crate::space::Space;
+use crate::space::types::Space;
 use crate::state::AppState;
 
 /// Fichier des règles, dans le carnet.

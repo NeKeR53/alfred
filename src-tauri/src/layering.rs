@@ -1,10 +1,10 @@
 //! Sens des dépendances du cœur. Relit les liens `crate::…` hors essais, module de premier niveau par module (un
 //! fichier joint par `#[path]` compte avec son parent), et refuse :
-//! - un lien nouveau d’un module de base vers le reste du cœur ;
+//! - un lien d’un module de base vers le reste du cœur ;
 //! - un plus gros cycle plus grand qu’aujourd’hui ;
 //! - un fichier de plus qui cite Tauri.
 //!
-//! La liste et le plafond ne font que baisser.
+//! Le plafond et la liste de Tauri ne font que baisser.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -12,13 +12,13 @@ use std::path::{Path, PathBuf};
 use crate::loading_ratchet::code;
 
 /// Les modules que tous les autres peuvent citer sans entraîner un domaine avec eux.
-const BASE: [&str; 10] = ["app_db", "best_effort", "blocking", "busy", "error", "events", "held", "i18n", "parts", "state"];
+const BASE: [&str; 12] = ["app_db", "best_effort", "blocking", "busy", "error", "events", "held", "i18n", "layout", "parts", "space::types", "state"];
 
-/// Les liens qui sortent encore de la base : le type `Space`, que l’état porte.
-const TOLERATED: [(&str, &str); 1] = [("state", "space")];
+/// Les sous-modules comptés à part : on les cite sans prendre leur parent (`space/types.rs`).
+const APART: [(&str, &str); 1] = [("space", "types")];
 
 /// Modules du plus gros cycle.
-const LARGEST_CYCLE: usize = 102;
+const LARGEST_CYCLE: usize = 92;
 
 /// Les seuls fichiers qui ont le droit de citer Tauri : la coquille, la pastille et `tauri::async_runtime`.
 const TAURI: &[&str] = &[
@@ -38,6 +38,7 @@ const TAURI: &[&str] = &[
     "pill/home_life.rs",
     "pill/icon.rs",
     "pill/mod.rs",
+    "pill/publish.rs",
     "pill/shortcut.rs",
     "pill/stage.rs",
     "pill/stage_mac.rs",
@@ -58,6 +59,7 @@ fn modules(lib: &str) -> Vec<String> {
     code(lib)
         .lines()
         .filter_map(|line| line.trim().trim_start_matches("pub ").strip_prefix("mod ")?.strip_suffix(';').map(str::to_string))
+        .chain(APART.iter().map(|(parent, child)| format!("{parent}::{child}")))
         .collect()
 }
 
@@ -75,9 +77,11 @@ fn under(dir: &Path, found: &mut Vec<PathBuf>) {
 
 /// Le source hors essais de chaque fichier d’un module.
 fn sources(root: &Path, module: &str) -> Vec<String> {
-    let mut pending = vec![root.join(format!("{module}.rs"))];
-    under(&root.join(module), &mut pending);
-    let mut seen = BTreeSet::new();
+    let file = module.replace("::", "/");
+    let mut pending = vec![root.join(format!("{file}.rs"))];
+    under(&root.join(file), &mut pending);
+    // Un sous-module compté à part ne compte pas avec son parent.
+    let mut seen: BTreeSet<PathBuf> = APART.iter().filter(|(parent, _)| *parent == module).map(|(parent, child)| root.join(parent).join(format!("{child}.rs"))).collect();
     let mut found = Vec::new();
     while let Some(path) = pending.pop() {
         let name = path.file_name().unwrap().to_string_lossy().to_string();
@@ -98,12 +102,21 @@ fn word(text: &str) -> &str {
     &text[..end]
 }
 
+/// Le module cité au début de `rest` : son premier segment, ou un sous-module compté à part.
+fn named(rest: &str) -> &str {
+    let apart = APART.iter().map(|(parent, child)| parent.len() + 2 + child.len()).find(|&end| {
+        rest.get(..end).is_some_and(|path| APART.iter().any(|(parent, child)| path == format!("{parent}::{child}")))
+            && word(&rest[end..]).is_empty()
+    });
+    apart.map_or_else(|| word(rest), |end| &rest[..end])
+}
+
 /// Premiers segments cités après `crate::`, y compris dans un groupe `crate::{a, b::{c}}`.
 fn cited(source: &str) -> Vec<&str> {
     let mut found = Vec::new();
     for rest in source.split("crate::").skip(1) {
         let Some(group) = rest.strip_prefix('{') else {
-            found.push(word(rest));
+            found.push(named(rest));
             continue;
         };
         let (mut depth, mut start) = (0, true);
@@ -114,7 +127,7 @@ fn cited(source: &str) -> Vec<&str> {
                 '}' => depth -= 1,
                 ',' if depth == 0 => start = true,
                 c if start && !c.is_whitespace() => {
-                    found.push(word(&group[at..]));
+                    found.push(named(&group[at..]));
                     start = false;
                 }
                 _ => {}
@@ -164,11 +177,11 @@ fn largest_cycle(graph: &Graph) -> usize {
 #[test]
 fn base_modules_do_not_cite_the_rest_of_the_core() {
     let graph = graph(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
-    let found: BTreeSet<(&str, &str)> = BASE
+    let found: Vec<(&str, &str)> = BASE
         .iter()
         .flat_map(|base| graph[*base].iter().filter(|target| !BASE.contains(&target.as_str())).map(move |target| (*base, target.as_str())))
         .collect();
-    assert_eq!(found, BTreeSet::from(TOLERATED), "un module de base cite un domaine : inverser le lien (`assembly.rs`, `parts.rs`)");
+    assert!(found.is_empty(), "un module de base cite le reste du cœur : inverser le lien (`assembly.rs`, `parts.rs`) : {found:?}");
 }
 
 #[test]

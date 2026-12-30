@@ -379,7 +379,7 @@ part d’elle-même dès que l’agent existe. Plus de carte d’accord (2026-12
 - Cœur : `automations/supervision.rs` (nouveau : responsable, comptes rendus, exceptions, revue, correction, échecs
   pas encore vus), `automations.rs` (champs `owner`, `supervision`, `proposal`, `unseen_failure`, `last_review` ;
   étape `ask` ; `Trace` du passage ; commandes `automations.report`, `seen`),
-  `agent_tools.rs` (outil `automation_reports`, schéma de `create_automation`, périmètre de revue), `agent_roster.rs`
+  `agent_tools/` (outil `automation_reports`, schéma de `create_automation`, périmètre de revue), `agent_roster.rs`
   (carte unique, compteur `alerts`, charte), `pill/` (question d’automatisation, `ask_and_wait`), `agents/session.rs`
   (`expect_own`). Textes du cœur dans les cinq langues.
 - Coquille : `supervision.ts` (nouveau : « Reprendre avec », alertes), `AutomationForm.tsx`, `actions.tsx`,

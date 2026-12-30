@@ -63,8 +63,8 @@ fn check_target(subject: &Subject, page: &str) -> AppResult<()> {
         None => (page, None),
     };
     let valid = base.split_once('/').is_some_and(|(module, id)| {
-        crate::space::valid_id(module) && crate::space::valid_id(id) && module == subject.module
-    }) && instance.is_none_or(crate::space::valid_id);
+        crate::space::types::valid_id(module) && crate::space::types::valid_id(id) && module == subject.module
+    }) && instance.is_none_or(crate::space::types::valid_id);
     if valid {
         Ok(())
     } else {

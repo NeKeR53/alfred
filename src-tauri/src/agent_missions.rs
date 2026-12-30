@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 
 use crate::agent_roster::ALFRED;
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::Space;
+use crate::space::types::Space;
 use crate::state::AppState;
 
 const MAX_MISSION: usize = 4_000;

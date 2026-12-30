@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::permissions::Subject;
-use crate::space::{valid_id, Space};
+use crate::space::types::{valid_id, Space};
 use crate::state::AppState;
 
 /// Taille maximale d’un fichier confié par une page ou une fonction.

@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use crate::agent_roster::{agent_dir, built_in_id, note_path, notebook_dir, ALFRED, DIR};
 use crate::app_db::AgentScope;
 use crate::error::{AppError, AppResult};
-use crate::space::{valid_id, Space, LOCAL_DIR};
+use crate::space::types::{valid_id, Space, LOCAL_DIR};
 use crate::state::AppState;
 
 /// Sépare « <agent>/scripts/<nom>.ts » ; `None` : ce n’est pas un script gardé (« module/fonction »).

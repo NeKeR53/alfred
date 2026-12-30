@@ -75,7 +75,7 @@ async fn run_check(call: Call<'_>) -> AppResult<Value> {
     let Call { state, space, args, .. } = call;
     let module: Option<String> = opt_arg(args, "module")?;
     let migrations = space_db::apply_migrations(space)?;
-    let snapshot = space.snapshot()?;
+    let snapshot = space.snapshot_with(&crate::team_sync::problems)?;
     let keep = |owner: &str| module.as_deref().is_none_or(|wanted| wanted == owner);
     let mut pages = Vec::new();
     // Avertissements de design : à corriger aussi, mais ils n’empêchent pas `ok`.

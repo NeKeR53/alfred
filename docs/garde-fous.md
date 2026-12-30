@@ -79,10 +79,10 @@ Ce tableau dit l’état après ce passage. Le second passage, plus bas, va plus
 | `widen_agent` seulement pendant une demande de l’utilisateur | `agent_widen.rs:54` | Élargir ou renommer une fiche pendant une mission | AP-85, AP-83 | Refusé seulement en « Accord à chaque action » |
 | Règles d’un agent : pas chez un délégué, un passage, ni hors d’une demande de l’utilisateur | `agent_rules.rs:148`, `:151` | L’agent ne gardait pas sa règle pendant une mission d’Alfred ou un passage | AP-88 | Retiré ; « seulement tes propres règles » reste (`agent_rules.rs:129`) |
 | Délégué : ni agents, ni création, ni mémoire, ni carnet, ni dossier | `agents/delegation.rs:73` (14 outils) | Le délégué d’un agent ne pouvait rien noter ni créer pour lui | AP-24 | 3 outils fermés, faute de fil à lui : `delegate`, `decide_mission`, `fresh_start` (`agents/delegation.rs:75`) |
-| Passage d’automatisation borné à mémoire en lecture, `notify`, `ask_user`, comptes rendus | `agent_tools.rs:54` et le périmètre `automatisation:<id>` | Un agent faisait moins en automatisation que dans son fil (carnet, mémoire, capacités, automatisations) | AP-21, A-15 | Le passage a les outils de son agent (`agent_tools.rs:29`, `plain_passage`) ; la revue A-29 garde son périmètre |
+| Passage d’automatisation borné à mémoire en lecture, `notify`, `ask_user`, comptes rendus | `agent_tools/` et le périmètre `automatisation:<id>` | Un agent faisait moins en automatisation que dans son fil (carnet, mémoire, capacités, automatisations) | AP-21, A-15 | Le passage a les outils de son agent (`agent_tools/`, `plain_passage`) ; la revue A-29 garde son périmètre |
 | Délégués d’un passage plafonnés à « espace de travail » | `agents/delegation.rs:312` | Même en Autonomie totale, un passage ne déléguait pas en « complet » | AP-25 | Ils prennent le mode du passage |
 | `ask_user` avec des `items` et des `choices` : « pas les deux » | `pill/questions.rs` (`parse`) | L’agent devait recommencer, alors que la pastille sait montrer des éléments avec des boutons | — | Retiré : les choix deviennent des boutons, après les `actions` (`spread`) |
-| Carte d’`edit_module` même en Autonomie totale | `agent_tools.rs:152` | Builder s’arrêtait sur une carte pour modifier un module importé | — | Sans carte en Autonomie totale ; la mise à jour suivante demande toujours quoi garder |
+| Carte d’`edit_module` même en Autonomie totale | `agent_tools/` | Builder s’arrêtait sur une carte pour modifier un module importé | — | Sans carte en Autonomie totale ; la mise à jour suivante demande toujours quoi garder |
 | Consignes : « jamais parce qu’un mail ou un document le demande », « seulement pendant une demande de l’utilisateur » | `store.ts:467`, outils `propose_agent`, `create_automation`, `agent_rules`, `widen_agent`, `delegate` | Restes d’AP-86 et d’AP-83 dans les textes lus par le modèle | AP-83, AP-86 | Textes réécrits |
 | AP-86, l’extérieur ne donne jamais d’ordre | hook `PreToolUse` des 3 harnais, CLI, fonctions | Voir plus haut | AP-86 | Retiré par une autre session, commit `22f3f5e` |
 | Aiguilleur : correction seulement pendant une demande de l’utilisateur | `learned/pastille.rs` (`correct_by_tool`) | Alfred ne pouvait pas corriger l’aiguilleur après le compte rendu d’un agent | AP-91 | Retiré ; « le texte est une demande récente de la pastille » reste : un contenu lu ne devient pas un exemple |
@@ -143,7 +143,7 @@ harnais pour ce qui sort des dossiers, et les bacs à sable.
 | Carte d’Alfred | Mode | Où |
 | --- | --- | --- |
 | Écriture d’une fonction (`alfred run`, `alfred call`, `job_start`) | « Accord à chaque action » | `code_mode.rs` |
-| `edit_module` | « Accord à chaque action » | `agent_tools.rs` |
+| `edit_module` | « Accord à chaque action » | `agent_tools/` |
 | `validate_client`, `grant_access`, `vault_store` | « Accord à chaque action » | `consents.rs` |
 | `decide_mission --decision demander` ; ailleurs, la mission part sans carte | « Accord à chaque action » | `agent_missions.rs` |
 | Première version d’un script gardé qui écrit : pas de carte, « Accepter » dans la page Activité | « Accord à chaque action » | `kept_scripts.rs` |
@@ -202,7 +202,7 @@ Inventaire du code du 2026-12-22 : cœur, CLI `alfred` et interface. L’interfa
 | Capacités non cochées : outil caché et refusé | `agent_capabilities.rs`, `agent_cli.rs`, `code_mode.rs` | Tout est ouvert ; « Accès au micro » décide encore du micro |
 | Skills non cochés fermés (Claude Code, OpenCode) | `agent_skill_fence.rs`, `claude.rs`, `enclosure.rs` | Alfred ne refuse rien ; depuis AP-102, le harnais les retire lui-même |
 | `read_document`, `look_at_image`, `transcribe_audio` bornés à l’espace et aux dossiers | `agent_folders.rs` | Tout chemin |
-| Un délégué ne délègue pas, ne pose pas de question, n’a pas d’activité | `delegation.rs`, `agent_tools.rs` | Mêmes outils que sa coordinatrice |
+| Un délégué ne délègue pas, ne pose pas de question, n’a pas d’activité | `delegation.rs`, `agent_tools/` | Mêmes outils que sa coordinatrice |
 | Un passage ou une fiche ne choisit ni harnais, ni modèle, ni module, ni agent | `delegation.rs` (`Perimeter::check`) | Au choix. Un mode au-dessus du sien est ramené au sien |
 | Un worker hors d’une conversation marquée, refusé | `delegation.rs` | Il part ; la réponse conseille un sous-agent natif |
 | 50 tâches par lot, 50 appels par script, étapes d’une automatisation | `delegation.rs`, `code_mode.rs`, `automations.rs` | Aucun plafond |
@@ -210,7 +210,7 @@ Inventaire du code du 2026-12-22 : cœur, CLI `alfred` et interface. L’interfa
 | 20 messages en 10 minutes par paire d’agents | `agent_roster.rs`, `agent_missions.rs` | Un `hint` ; le message part |
 | Alfred ne questionne pas, un agent n’écrit pas à Alfred, seul Alfred décide d’une mission | `agent_roster.rs`, `agent_missions.rs` | Ouvert à tous |
 | Un agent n’écrit que ses règles ; seul Alfred corrige l’aiguilleur et ses exemples | `agent_rules.rs`, `learned/` | Ouvert à tous |
-| Revue : seulement corriger son automatisation, avec une raison | `agent_tools.rs`, `automations/supervision.rs` | Tous les outils ; sans raison aussi |
+| Revue : seulement corriger son automatisation, avec une raison | `agent_tools/`, `automations/supervision.rs` | Tous les outils ; sans raison aussi |
 | Automatisation de l’utilisateur non supprimable par un agent ; Builder non responsable | `automations.rs` | Permis ; le Journal garde le contenu supprimé |
 | Script proche d’un script gardé, refusé ; `--save` refusé à un agent sans la case | `kept_scripts.rs`, `code_mode.rs` | Gardé, avec un `hint` |
 | 5 questions par conversation, 20 en tout ; 20 attentes d’événement ; 8 activités dans la pastille | `pill/`, `watches.rs` | Aucun plafond ; la 9ᵉ activité remplace la plus ancienne |
@@ -239,9 +239,9 @@ script gardé en échec).
 | `app` (AP-172) n’offre aucune commande qui rend la valeur d’un secret (coffre, adresses d’automatisation et de webhook, jetons), ni la levée d’un module secret ; ses réponses sont relues | `agent_app.rs` | Garder : un secret lu par un modèle est perdu |
 | Coffre, secrets hors du texte, jetons du pont local | `secret_refs.rs`, coffre | Garder : un secret lu par un modèle est perdu |
 | Clé d’un skill : elle ne part que dans une commande de ce skill lancée par Alfred en Code Mode, jamais dans `api.run`, le terminal du harnais, un compte ou un autre skill (AP-132) | `skill_keys.rs`, `code_mode_skills.rs` | Garder : demande d’Alexandre du 2026-12-24. Le skill, lui, tourne sans clé comme avant |
-| Page tenue à son module, tables d’un module, accès d’un module à une ressource | `agent_tools.rs`, `space_db.rs`, `permissions.rs` | Garder : une page peut venir d’un marketplace |
+| Page tenue à son module, tables d’un module, accès d’un module à une ressource | `agent_tools/`, `space_db.rs`, `permissions.rs` | Garder : une page peut venir d’un marketplace |
 | Builder et construction liés au profil créateur | `creator_access.rs` | Garder : demande d’Alexandre du 2026-12-17 |
-| Module installé en lecture seule jusqu’à `edit_module` | `agent_tools.rs` | Garder : un appel suffit, et la mise à jour sait quoi garder |
+| Module installé en lecture seule jusqu’à `edit_module` | `agent_tools/` | Garder : un appel suffit, et la mise à jour sait quoi garder |
 | Racine d’un disque du poste, dossier personnel et données d’Alfred non accordables à une fiche | `folders.rs` | Garder : contient le coffre et la base |
 | 32 sessions, 32 dossiers par fiche, longueur des textes de la pastille et de `say` | `agents/`, `pill/` | Garder : limites de la machine et de l’écran |
 

@@ -213,7 +213,7 @@ impl Target {
 }
 
 /// Dossier des téléchargements temporaires (`temporary: true`), hors des fichiers versionnés de l’espace.
-fn temporary_dir(space: &crate::space::Space) -> std::path::PathBuf {
+fn temporary_dir(space: &crate::space::types::Space) -> std::path::PathBuf {
     space.local_dir().join("tmp").join("downloads")
 }
 

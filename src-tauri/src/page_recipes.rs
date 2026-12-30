@@ -356,7 +356,7 @@ impl LayoutPlan {
 }
 
 /// Fichier du plan d’une page : dans les données locales de l’espace, jamais versionnées (`.alfred/plans/`).
-fn plan_file(space: &crate::space::Space, reference: &str) -> std::path::PathBuf {
+fn plan_file(space: &crate::space::types::Space, reference: &str) -> std::path::PathBuf {
     let (module, page) = reference.split_once('/').unwrap_or(("", reference));
     space.local_dir().join("plans").join(module).join(format!("{page}.json"))
 }
@@ -368,7 +368,7 @@ struct StoredPlan {
 }
 
 /// Note qu’une page vient d’être placée : sans plan, `check` le signale.
-pub fn mark_placed(space: &crate::space::Space, reference: &str, plan: Option<LayoutPlan>) {
+pub fn mark_placed(space: &crate::space::types::Space, reference: &str, plan: Option<LayoutPlan>) {
     let file = plan_file(space, reference);
     if let Some(parent) = file.parent() {
         crate::best_effort::create_dir_all(parent);
@@ -379,7 +379,7 @@ pub fn mark_placed(space: &crate::space::Space, reference: &str, plan: Option<La
 }
 
 /// Garde le plan d’une page.
-pub fn save_plan(space: &crate::space::Space, reference: &str, plan: &LayoutPlan) -> Result<(), String> {
+pub fn save_plan(space: &crate::space::types::Space, reference: &str, plan: &LayoutPlan) -> Result<(), String> {
     let file = plan_file(space, reference);
     if let Some(parent) = file.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
@@ -390,7 +390,7 @@ pub fn save_plan(space: &crate::space::Space, reference: &str, plan: &LayoutPlan
 
 /// Le plan d’une page : `None` si la page n’a jamais été suivie (placée avant les plans), `Some(None)` si elle a été
 /// placée sans plan.
-pub fn plan_of(space: &crate::space::Space, reference: &str) -> Option<Option<LayoutPlan>> {
+pub fn plan_of(space: &crate::space::types::Space, reference: &str) -> Option<Option<LayoutPlan>> {
     let text = std::fs::read_to_string(plan_file(space, reference)).ok()?;
     Some(serde_json::from_str::<StoredPlan>(&text).ok()?.plan)
 }

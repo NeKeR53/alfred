@@ -176,7 +176,7 @@ fn said_in(state: &AppState, conversation: &str, text: &str) -> AppResult<()> {
 }
 
 fn same(a: &str, b: &str) -> bool {
-    crate::space::slug(a) == crate::space::slug(b)
+    crate::space::types::slug(a) == crate::space::types::slug(b)
 }
 
 fn normal(text: &str) -> String {
