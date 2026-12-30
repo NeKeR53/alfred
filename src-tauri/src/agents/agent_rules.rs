@@ -18,9 +18,9 @@
 
 use std::path::{Path, PathBuf};
 
-use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 
+use crate::agents::agent_rules_store as store;
 use crate::agents::agent_roster::{agent_of, notebook_dir, ALFRED, BUILDER, CHANGED};
 use crate::kernel::error::{opt_arg, AppError, AppResult};
 use crate::kernel::space::Space;
@@ -35,8 +35,6 @@ const MAX_INDEXED: usize = 30;
 /// Longueur d’une description de script dans l’index.
 const ABOUT_MAX: usize = 160;
 
-const TABLE: &str = "CREATE TABLE IF NOT EXISTS agent_rules_undo (
-    space TEXT NOT NULL, agent TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL, PRIMARY KEY (space, agent));";
 
 pub fn rules_path(space: &Space, agent: &str) -> PathBuf {
     notebook_dir(space, agent).join(FILE)
@@ -169,12 +167,12 @@ fn run(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     write(&space, &agent, &next)?;
     {
         let db = state.app_db()?;
-        db.execute_batch(TABLE)?;
+        store::create_table(&db)?;
         let key = space.root.to_string_lossy().to_string();
         if undo {
-            db.execute("DELETE FROM agent_rules_undo WHERE space = ?1 AND agent = ?2", params![key, agent])?;
+            store::forget(&db, &key, &agent)?;
         } else {
-            db.execute("INSERT OR REPLACE INTO agent_rules_undo (space, agent, before, after) VALUES (?1, ?2, ?3, ?4)", params![key, agent, now, next])?;
+            store::keep(&db, &key, &agent, &now, &next)?;
         }
     }
     let name = definition.name;
@@ -217,14 +215,8 @@ fn write(space: &Space, agent: &str, text: &str) -> AppResult<()> {
 /// Les règles d’avant, si elles n’ont pas changé depuis le dernier changement.
 fn previous(state: &AppState, space: &Space, agent: &str, now: &str) -> AppResult<String> {
     let db = state.app_db()?;
-    db.execute_batch(TABLE)?;
-    let kept: Option<(String, String)> = db
-        .query_row(
-            "SELECT before, after FROM agent_rules_undo WHERE space = ?1 AND agent = ?2",
-            params![space.root.to_string_lossy().to_string(), agent],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
+    store::create_table(&db)?;
+    let kept = store::kept(&db, &space.root.to_string_lossy(), agent)?;
     match kept {
         None => Err(AppError::new("Aucun changement de règles à annuler.")),
         Some((_, after)) if after != now => Err(AppError::new("Les règles ont changé depuis : retire ou remplace la règle voulue.")),

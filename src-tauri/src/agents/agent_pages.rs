@@ -6,12 +6,12 @@
 //! manifeste et les réglages (aucun accès au dossier surveillé, qui peut être sur un disque réseau) ; le dossier
 //! n’est vérifié qu’au premier message (`agentPages.authorize`), avec l’accord de l’utilisateur.
 
+use crate::agents::agent_pages_store as store;
 use crate::agents::api::PageCheck;
 pub use crate::agents::api::{AgentPageDecl, AutomationPage};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
 
 use crate::kernel::error::{arg, AppError, AppResult};
@@ -130,13 +130,7 @@ fn specs_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, rusqli
 /// Agent qu’une page a défini pour une conversation (`agents.create` du SDK) : figé à la création, hors de portée de
 /// la page ensuite.
 fn stored_spec(state: &AppState, space: &Space, conversation: &str) -> AppResult<Option<(String, String, AgentPageDecl)>> {
-    let row: Option<(String, String, String)> = specs_db(state)?
-        .query_row(
-            "SELECT module, page, spec FROM agent_page_specs WHERE conversation = ?1 AND space = ?2",
-            [conversation, &space.key()],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()?;
+    let row = store::spec_of(&*specs_db(state)?, conversation, &space.key())?;
     row.map(|(module, page, text)| {
         let spec = serde_json::from_str(&text).map_err(|error| AppError::new(format!("Agent de page illisible : {error}")))?;
         Ok((module, page, spec))
@@ -179,10 +173,7 @@ fn define(state: &AppState, args: &Value) -> AppResult<Value> {
         return Err(AppError::new(problem));
     }
     let text = serde_json::to_string(&spec)?;
-    let added = specs_db(state)?.execute(
-        "INSERT OR IGNORE INTO agent_page_specs (conversation, space, module, page, spec) VALUES (?1, ?2, ?3, ?4, ?5)",
-        rusqlite::params![conversation, space.key(), subject.module, page, text],
-    )?;
+    let added = store::insert_spec(&*specs_db(state)?, &conversation, &space.key(), &subject.module, &page, &text)?;
     if added == 0 {
         return Err(AppError::new("Cette conversation a déjà son agent."));
     }
@@ -194,20 +185,13 @@ fn mine(state: &AppState, args: &Value) -> AppResult<Value> {
     let (subject, page) = asking_page(args)?;
     let space = state.space()?;
     let db = specs_db(state)?;
-    let mut statement =
-        db.prepare("SELECT conversation FROM agent_page_specs WHERE space = ?1 AND module = ?2 AND page = ?3")?;
-    let rows = statement.query_map([&space.key(), &subject.module, &page], |row| row.get::<_, String>(0))?;
-    Ok(json!(rows.collect::<Result<Vec<_>, _>>()?))
+    Ok(json!(store::conversations_of(&db, &space.key(), &subject.module, &page)?))
 }
 
 /// `agentPages.inherit` : « Repartir d’ici » garde l’agent de la conversation d’origine.
 fn inherit(state: &AppState, args: &Value) -> AppResult<Value> {
     let (from, to): (String, String) = (arg(args, "from")?, arg(args, "to")?);
-    specs_db(state)?.execute(
-        "INSERT OR IGNORE INTO agent_page_specs (conversation, space, module, page, spec)
-         SELECT ?2, space, module, page, spec FROM agent_page_specs WHERE conversation = ?1",
-        [from, to],
-    )?;
+    store::copy_spec(&*specs_db(state)?, &from, &to)?;
     Ok(Value::Null)
 }
 
@@ -404,13 +388,7 @@ pub fn automation_page(db: &rusqlite::Connection, space: &Space, reference: &str
         }
         return Ok(AutomationPage { title: page.title.clone(), declared: model(&decl), spec: None });
     }
-    let text: Option<String> = db
-        .query_row(
-            "SELECT spec FROM agent_page_specs WHERE space = ?1 AND module = ?2 AND page = ?3 ORDER BY rowid DESC LIMIT 1",
-            [&space.key(), module, reference],
-            |row| row.get(0),
-        )
-        .optional()?;
+    let text = store::latest_spec(db, &space.key(), module, reference)?;
     let Some(text) = text else {
         return Err(AppError::new(format!(
             "La page « {} » n’a pas d’agent : ouvrez-la une fois pour que son agent soit connu, ou choisissez une autre page.",
@@ -435,10 +413,7 @@ pub fn automation_page(db: &rusqlite::Connection, space: &Space, reference: &str
 /// Fige pour une conversation neuve d’automatisation l’agent de sa page, comme `agents.create` le fait pour la page.
 pub fn adopt(db: &rusqlite::Connection, space: &Space, page: &AutomationPage, conversation: &str) -> AppResult<()> {
     if let Some((module, reference, spec)) = &page.spec {
-        db.execute(
-            "INSERT OR REPLACE INTO agent_page_specs (conversation, space, module, page, spec) VALUES (?1, ?2, ?3, ?4, ?5)",
-            rusqlite::params![conversation, space.key(), module, reference, spec],
-        )?;
+        store::replace_spec(db, conversation, &space.key(), module, reference, spec)?;
     }
     Ok(())
 }
@@ -536,24 +511,12 @@ pub fn check_new(decl: &Value) -> AppResult<AgentPageDecl> {
 pub fn carry_conversations(state: &AppState, space: &Space, rename: &dyn Fn(&str) -> Option<String>) -> AppResult<()> {
     let key = space.root.to_string_lossy().to_string();
     let db = state.app_db()?;
-    let references: Vec<String> = {
-        let mut statement = db.prepare(
-            "SELECT DISTINCT json_extract(data, '$.origin.reference') FROM conversations
-             WHERE space = ?1 AND json_extract(data, '$.origin.agent') = 1",
-        )?;
-        let rows = statement.query_map([&key], |row| row.get::<_, Option<String>>(0))?;
-        rows.filter_map(Result::ok).flatten().collect()
-    };
+    let references = store::origin_references(&db, &key)?;
     for reference in references {
         let (base, copy) = reference.split_once('@').map_or((reference.as_str(), None), |(base, copy)| (base, Some(copy)));
         let Some(next) = rename(base) else { continue };
         let next = copy.map(|copy| format!("{next}@{copy}")).unwrap_or(next);
-        db.execute(
-            "UPDATE conversations SET data = json_set(data, '$.origin.reference', ?3),
-                    header = json_set(header, '$.origin.reference', ?3)
-             WHERE space = ?1 AND json_extract(data, '$.origin.reference') = ?2 AND json_extract(data, '$.origin.agent') = 1",
-            rusqlite::params![key, reference, next],
-        )?;
+        store::rename_origin(&db, &key, &reference, &next)?;
     }
     Ok(())
 }

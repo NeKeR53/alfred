@@ -28,11 +28,12 @@ pub use crate::agents::api::{Agent, Definition, Routable, ALFRED, BUILDER, CHANG
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+use crate::agents::agent_roster_store::{self as store, approval, lateral_db, set_approval};
 use crate::agents::PROVIDERS;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::space::{valid_id, Space};
@@ -224,34 +225,8 @@ fn custom_ids(space: &Space) -> Vec<String> {
 fn lock_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, Connection>> {
     let db = state.app_db()?;
     // Tables créées au premier usage, dans la base d’Alfred : hors de portée d’une écriture dans l’espace.
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS agent_roster (
-           space TEXT NOT NULL, id TEXT NOT NULL, validated TEXT, created_by TEXT NOT NULL, updated_at TEXT NOT NULL,
-           PRIMARY KEY (space, id));
-         CREATE TABLE IF NOT EXISTS agent_bindings (conversation TEXT PRIMARY KEY, agent TEXT NOT NULL);",
-    )?;
+    store::create_tables(&db)?;
     Ok(db)
-}
-
-/// Ce que la base garde de la fiche : la dernière empreinte enregistrée (ne conditionne plus rien) et l’auteur.
-fn approval(db: &Connection, space: &Space, id: &str) -> AppResult<Option<(Option<String>, String)>> {
-    Ok(db
-        .query_row(
-            "SELECT validated, created_by FROM agent_roster WHERE space = ?1 AND id = ?2",
-            params![space.key(), id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?)
-}
-
-fn set_approval(db: &Connection, space: &Space, id: &str, validated: Option<&str>, created_by: &str) -> AppResult<()> {
-    db.execute(
-        "INSERT INTO agent_roster (space, id, validated, created_by, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT (space, id) DO UPDATE SET validated = excluded.validated, created_by = excluded.created_by,
-           updated_at = excluded.updated_at",
-        params![space.key(), id, validated, created_by, crate::kernel::app_db::now()],
-    )?;
-    Ok(())
 }
 
 fn custom(db: &Connection, space: &Space, id: &str) -> Option<Agent> {
@@ -316,7 +291,7 @@ pub fn usable(state: &AppState, id: &str) -> AppResult<Agent> {
 /// Agent d’une conversation : celui que la coquille a rattaché, Alfred sinon.
 pub fn agent_of(state: &AppState, conversation: &str) -> String {
     let read = || -> AppResult<Option<String>> {
-        Ok(lock_db(state)?.query_row("SELECT agent FROM agent_bindings WHERE conversation = ?1", [conversation], |row| row.get(0)).optional()?)
+        store::bound_agent(&*lock_db(state)?, conversation)
     };
     match read() {
         Ok(agent) => agent.unwrap_or_else(|| ALFRED.to_string()),
@@ -798,11 +773,7 @@ pub fn bind(state: &AppState, conversation: &str, agent: &str) -> AppResult<Valu
     }
     let found = usable(state, agent)?;
     let db = lock_db(state)?;
-    db.execute(
-        "INSERT INTO agent_bindings (conversation, agent) VALUES (?1, ?2)
-         ON CONFLICT (conversation) DO UPDATE SET agent = excluded.agent",
-        params![conversation, agent],
-    )?;
+    store::bind(&db, conversation, agent)?;
     drop(db);
     let space = state.space()?;
     let definition = &found.definition;
@@ -838,18 +809,7 @@ pub fn passage_is_free(state: &AppState, agent: &str) -> bool {
     }
     let own = || -> Option<String> {
         let space = state.space().ok()?;
-        lock_db(state)
-            .ok()?
-            .query_row(
-                "SELECT json_extract(data, '$.autonomy') FROM conversations
-                 WHERE space = ?1 AND json_extract(data, '$.thread') = 1 AND json_extract(data, '$.agent') = ?2
-                   AND COALESCE(json_extract(data, '$.archived'), 0) = 0
-                 ORDER BY updated_at DESC LIMIT 1",
-                params![space.root.to_string_lossy(), agent],
-                |row| row.get(0),
-            )
-            .ok()
-            .flatten()
+        store::thread_autonomy(&*lock_db(state).ok()?, &space.root.to_string_lossy(), agent).ok().flatten()
     };
     default_autonomy(state) == "auto" || own().as_deref() == Some("auto")
 }
@@ -860,16 +820,7 @@ pub fn passage_is_free(state: &AppState, agent: &str) -> bool {
 pub fn default_autonomy(state: &AppState) -> String {
     let thread: Option<String> = state.space().ok().and_then(|space| {
         let db = lock_db(state).ok()?;
-        db.query_row(
-            "SELECT json_extract(data, '$.autonomy') FROM conversations
-             WHERE space = ?1 AND json_extract(data, '$.thread') = 1 AND COALESCE(json_extract(data, '$.agent'), 'alfred') = 'alfred'
-               AND COALESCE(json_extract(data, '$.archived'), 0) = 0
-             ORDER BY updated_at DESC LIMIT 1",
-            [space.root.to_string_lossy()],
-            |row| row.get(0),
-        )
-        .ok()
-        .flatten()
+        store::alfred_thread_autonomy(&db, &space.root.to_string_lossy()).ok().flatten()
     });
     if let Some(thread) = thread.filter(|mode| matches!(mode.as_str(), "ask" | "auto")) {
         return thread;
@@ -913,11 +864,7 @@ pub fn microphone(state: &AppState, agent: &str) -> bool {
 /// refuse le délégué, qui ne part jamais sans elle.
 pub fn bind_delegate(state: &AppState, conversation: &str, agent: &str) -> AppResult<()> {
     usable(state, agent)?;
-    lock_db(state)?.execute(
-        "INSERT INTO agent_bindings (conversation, agent) VALUES (?1, ?2)
-         ON CONFLICT (conversation) DO UPDATE SET agent = excluded.agent",
-        params![conversation, agent],
-    )?;
+    store::bind(&*lock_db(state)?, conversation, agent)?;
     Ok(())
 }
 
@@ -1111,27 +1058,6 @@ fn inbox_has_messages(space: &Space, agent: &str) -> bool {
 // Entre agents : questions et informations
 // ---------------------------------------------------------------------------------------------------------------
 
-fn lateral_db(space: &Space) -> AppResult<Connection> {
-    let db = space.open_database()?;
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS _alfred_agent_lateral (
-           id TEXT PRIMARY KEY, from_agent TEXT NOT NULL, from_conversation TEXT NOT NULL, to_agent TEXT NOT NULL,
-           kind TEXT NOT NULL, text TEXT NOT NULL, reply_to TEXT, created_at INTEGER NOT NULL, status TEXT NOT NULL);
-         CREATE INDEX IF NOT EXISTS _alfred_agent_lateral_pair ON _alfred_agent_lateral (created_at);",
-    )?;
-    Ok(db)
-}
-
-/// Messages échangés entre `a` et `b` (dans les deux sens) depuis `since`.
-fn pair_count(db: &Connection, a: &str, b: &str, since: i64) -> AppResult<i64> {
-    Ok(db.query_row(
-        "SELECT count(*) FROM _alfred_agent_lateral WHERE created_at >= ?3
-           AND ((from_agent = ?1 AND to_agent = ?2) OR (from_agent = ?2 AND to_agent = ?1))",
-        params![a, b, since],
-        |row| row.get(0),
-    )?)
-}
-
 /// Met un message dans la file des échanges, que la coquille dépose (`claim_lateral`). `kind` : `question`,
 /// `information`, ou `mission` (demande de mission pour Alfred, `agent_missions.rs`).
 #[allow(clippy::too_many_arguments)]
@@ -1146,11 +1072,7 @@ pub(crate) fn queue_lateral(
     reply_to: Option<&str>,
 ) -> AppResult<()> {
     let space = state.space()?;
-    lateral_db(&space)?.execute(
-        "INSERT INTO _alfred_agent_lateral (id, from_agent, from_conversation, to_agent, kind, text, reply_to, created_at, status)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending')",
-        params![id, from, from_conversation, to, kind, text, reply_to, crate::kernel::clock::now_millis()],
-    )?;
+    store::insert_pending(&lateral_db(&space)?, id, from, from_conversation, to, kind, text, reply_to, crate::kernel::clock::now_millis())?;
     state.emit(LATERAL_EVENT, json!({ "id": id }));
     Ok(())
 }
@@ -1171,29 +1093,19 @@ fn send_lateral(state: &AppState, conversation: &str, kind: &str, args: &Value) 
     let reply_to: Option<String> = opt_arg(args, "replyTo")?;
     let db = lateral_db(&space)?;
     let now = crate::kernel::clock::now_millis();
-    let recent = pair_count(&db, &from, &to, now - LATERAL_WINDOW_MS)?;
+    let recent = store::pair_count(&db, &from, &to, now - LATERAL_WINDOW_MS)?;
     let hint = (recent >= LATERAL_BUSY).then(|| format!("{recent} messages entre vous en 10 minutes : n’en ajoute que s’il le faut."));
     // Un délégué finit avant la réponse : elle ira à la conversation en haut de la chaîne.
     let root = crate::agents::delegation::root_coordinator(state, conversation);
     let conversation = root.as_deref().unwrap_or(conversation);
     if let Some(reply_to) = &reply_to {
-        let asked: Option<String> = db
-            .query_row(
-                "SELECT from_agent FROM _alfred_agent_lateral WHERE id = ?1 AND kind = 'question' AND to_agent = ?2",
-                params![reply_to, from],
-                |row| row.get(0),
-            )
-            .optional()?;
+        let asked = store::asker(&db, reply_to, &from)?;
         if asked.as_deref() != Some(to.as_str()) {
             return Err(AppError::new("Cette réponse ne correspond à aucune question que cet agent t’a posée."));
         }
     }
     let id = uuid::Uuid::new_v4().to_string();
-    db.execute(
-        "INSERT INTO _alfred_agent_lateral (id, from_agent, from_conversation, to_agent, kind, text, reply_to, created_at, status)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending')",
-        params![id, from, conversation, to, kind, text, reply_to, now],
-    )?;
+    store::insert_pending(&db, &id, &from, conversation, &to, kind, &text, reply_to.as_deref(), now)?;
     let summary = crate::kernel::i18n::fr(format!("{} → {} : {kind}", from, to));
     state.port::<dyn crate::functions::api::Functions>().record(state, crate::functions::api::Line { kind: "agent", subject: &format!("agent:{from}"), ok: true, duration_ms: None, summary: &summary, detail: None });
     // Ligne repliée dans le fil d’Alfred (AP-16) : elle ne le réveille pas.
@@ -1227,17 +1139,7 @@ const LATERAL_PAGE: i64 = 50;
 pub fn claim_lateral(state: &AppState, skip: &[String]) -> AppResult<Value> {
     let Some(space) = state.try_space() else { return Ok(json!([])) };
     let db = lateral_db(&space)?;
-    let pending: Vec<(String, String, String, String, String, Option<String>)> = {
-        let mut statement = db.prepare(
-            "SELECT id, from_agent, to_agent, kind, text, reply_to FROM _alfred_agent_lateral
-             WHERE status = 'pending' AND id NOT IN (SELECT value FROM json_each(?1))
-             ORDER BY created_at, rowid LIMIT ?2",
-        )?;
-        let rows = statement.query_map(params![json!(skip).to_string(), LATERAL_PAGE], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?))
-        })?;
-        rows.collect::<Result<_, _>>()?
-    };
+    let pending = store::pending(&db, &json!(skip).to_string(), LATERAL_PAGE)?;
     let agents: std::collections::HashMap<String, Definition> =
         all(state)?.into_iter().map(|agent| (agent.definition.id.clone(), agent.definition)).collect();
     let name = |id: &str| agents.get(id).map(|definition| definition.name.clone()).unwrap_or_else(|| id.to_string());
@@ -1246,9 +1148,7 @@ pub fn claim_lateral(state: &AppState, skip: &[String]) -> AppResult<Value> {
         // Demande de mission (AP-16) : elle va à Alfred, qui décide, dans son fil.
         let to = if kind == "mission" { ALFRED.to_string() } else { to };
         let origin: Option<String> = match &reply_to {
-            Some(question) => db
-                .query_row("SELECT from_conversation FROM _alfred_agent_lateral WHERE id = ?1", [question], |row| row.get(0))
-                .optional()?,
+            Some(question) => store::origin_conversation(&db, question)?,
             None => None,
         };
         let message = match (kind.as_str(), &reply_to) {
@@ -1282,9 +1182,7 @@ pub fn claim_lateral(state: &AppState, skip: &[String]) -> AppResult<Value> {
 /// répondu à une question (AP-158).
 pub fn lateral_informs(state: &AppState, id: &str) -> bool {
     let Some(space) = state.try_space() else { return false };
-    let read = lateral_db(&space).and_then(|db| {
-        Ok(db.query_row("SELECT kind = 'information' OR reply_to IS NOT NULL FROM _alfred_agent_lateral WHERE id = ?1", [id], |row| row.get::<_, bool>(0)).optional()?)
-    });
+    let read = lateral_db(&space).and_then(|db| store::informs(&db, id));
     read.unwrap_or_else(|error| {
         log::warn!("Message entre agents illisible : {}", error.message);
         None
@@ -1294,8 +1192,7 @@ pub fn lateral_informs(state: &AppState, id: &str) -> bool {
 /// `roster.lateral.delivered` : la coquille a déposé ce message, il ne repart plus. Rejouable.
 fn lateral_delivered(state: &AppState, id: &str) -> AppResult<Value> {
     let Some(space) = state.try_space() else { return Ok(Value::Null) };
-    lateral_db(&space)?
-        .execute("UPDATE _alfred_agent_lateral SET status = 'delivered' WHERE id = ?1 AND status = 'pending'", [id])?;
+    store::mark_delivered(&lateral_db(&space)?, id)?;
     Ok(Value::Null)
 }
 
@@ -1316,7 +1213,7 @@ pub fn deliver_lateral_for_test(state: &AppState) -> Value {
 /// Pour les tests des autres domaines : `conversation` est tenue par `agent`.
 #[cfg(test)]
 pub fn bind_for_test(state: &AppState, conversation: &str, agent: &str) {
-    lock_db(state).unwrap().execute("INSERT OR IGNORE INTO agent_bindings (conversation, agent) VALUES (?1, ?2)", params![conversation, agent]).unwrap();
+    store::bind_once(&lock_db(state).unwrap(), conversation, agent).unwrap();
 }
 
 /// Cette conversation est-elle celle où Alfred parle à l’utilisateur (AP-45) ? Il y reste disponible. Ni celle d’un

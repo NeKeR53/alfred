@@ -26,10 +26,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rusqlite::{params, Connection};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::agents::agent_folders_store as store;
 use crate::agents::agent_roster::{ALFRED, BUILDER};
 use crate::agents::agent_skill_fence::AgentFolder;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
@@ -60,14 +61,7 @@ pub struct GrantedFolder {
 
 fn lock_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, Connection>> {
     let db = state.app_db()?;
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS agent_folders (
-           space TEXT NOT NULL, agent TEXT NOT NULL, path TEXT NOT NULL, label TEXT NOT NULL, writable INTEGER NOT NULL,
-           granted_at TEXT NOT NULL, granted_by TEXT NOT NULL, PRIMARY KEY (space, agent, path));
-         -- Le chemin tel que l’utilisateur l’a donné, quand c’est un lien ou un lecteur monté vers `path`.
-         CREATE TABLE IF NOT EXISTS agent_folder_links (
-           space TEXT NOT NULL, agent TEXT NOT NULL, given TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY (space, agent, given));",
-    )?;
+    store::create_tables(&db)?;
     Ok(db)
 }
 
@@ -78,10 +72,7 @@ fn remember_given(state: &AppState, agent: &str, given: &str, path: &Path) -> Ap
         return Ok(());
     }
     let space = state.space()?.key();
-    lock_db(state)?.execute(
-        "INSERT OR REPLACE INTO agent_folder_links (space, agent, given, path) VALUES (?1, ?2, ?3, ?4)",
-        params![space, agent, given.to_string_lossy(), path.to_string_lossy()],
-    )?;
+    store::set_link(&*lock_db(state)?, &space, agent, given, path)?;
     Ok(())
 }
 
@@ -90,13 +81,7 @@ pub fn as_given(state: &AppState, agent: &str) -> Vec<AgentFolder> {
     let links = || -> AppResult<Vec<(String, bool)>> {
         let space = state.space()?.key();
         let db = lock_db(state)?;
-        let mut statement = db.prepare(
-            "SELECT l.given, f.writable, f.path FROM agent_folder_links l JOIN agent_folders f
-             ON f.space = l.space AND f.agent = l.agent AND f.path = l.path WHERE l.space = ?1 AND l.agent = ?2 ORDER BY l.given",
-        )?;
-        let rows = statement.query_map(params![space, agent], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? != 0, row.get::<_, String>(2)?)))?;
-        let rows = rows.collect::<Result<Vec<_>, _>>()?;
-        drop(statement);
+        let rows = store::links(&db, &space, agent)?;
         drop(db);
         let given: Vec<&Path> = rows.iter().map(|(given, _, _)| Path::new(given)).collect();
         let found = reach::answers(&given, reach::OPENED);
@@ -121,19 +106,7 @@ fn checked_agent(agent: &str) -> AppResult<()> {
 pub fn list(state: &AppState, agent: &str) -> AppResult<Vec<GrantedFolder>> {
     let space = state.space()?.key();
     let db = lock_db(state)?;
-    let mut statement = db.prepare(
-        "SELECT path, label, writable, granted_at, granted_by FROM agent_folders WHERE space = ?1 AND agent = ?2 ORDER BY path",
-    )?;
-    let rows = statement.query_map(params![space, agent], |row| {
-        Ok(GrantedFolder {
-            path: row.get(0)?,
-            label: row.get(1)?,
-            writable: row.get::<_, i64>(2)? != 0,
-            granted_at: row.get(3)?,
-            granted_by: row.get(4)?,
-        })
-    })?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    store::folders(&db, &space, agent)
 }
 
 /// Dossiers de la clôture de l’agent (`agent_skill_fence`) : ceux qui existent encore. Un dossier absent (disque
@@ -308,22 +281,18 @@ pub fn replace(state: &AppState, agent: &str, folders: &[(PathBuf, bool)]) -> Ap
     {
         let mut db = lock_db(state)?;
         let transaction = db.transaction()?;
-        transaction.execute("DELETE FROM agent_folders WHERE space = ?1 AND agent = ?2", params![space, agent])?;
+        store::delete_folders(&transaction, &space, agent)?;
         for (path, writable) in folders {
             let text = path.to_string_lossy().to_string();
             let kept = previous.iter().find(|folder| folder.path == text);
-            transaction.execute(
-                "INSERT INTO agent_folders (space, agent, path, label, writable, granted_at, granted_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![
-                    space,
-                    agent,
-                    text,
-                    label_of(path),
-                    *writable as i64,
-                    kept.map(|folder| folder.granted_at.clone()).unwrap_or_else(crate::kernel::app_db::now),
-                    kept.map(|folder| folder.granted_by.clone()).unwrap_or_else(|| "user".into()),
-                ],
-            )?;
+            let folder = GrantedFolder {
+                path: text,
+                label: label_of(path),
+                writable: *writable,
+                granted_at: kept.map(|folder| folder.granted_at.clone()).unwrap_or_else(crate::kernel::app_db::now),
+                granted_by: kept.map(|folder| folder.granted_by.clone()).unwrap_or_else(|| "user".into()),
+            };
+            store::insert_folder(&transaction, &space, agent, &folder)?;
         }
         transaction.commit()?;
     }
@@ -365,11 +334,7 @@ pub fn grant(state: &AppState, agent: &str, path: &str, writable: bool, by: &str
     {
         let db = lock_db(state)?;
         for folder in current.iter().filter(|folder| folder.path == text) {
-            db.execute(
-                "INSERT INTO agent_folders (space, agent, path, label, writable, granted_at, granted_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT (space, agent, path) DO UPDATE SET writable = excluded.writable",
-                params![space, agent, folder.path, folder.label, folder.writable as i64, folder.granted_at, folder.granted_by],
-            )?;
+            store::upsert_folder(&db, &space, agent, folder)?;
         }
     }
     crate::agents::agent_roster::undo::record(state, agent, before)?;
@@ -381,8 +346,8 @@ pub fn grant(state: &AppState, agent: &str, path: &str, writable: bool, by: &str
 pub fn forget_agent(state: &AppState, agent: &str) -> AppResult<()> {
     let space = state.space()?.key();
     let db = lock_db(state)?;
-    db.execute("DELETE FROM agent_folders WHERE space = ?1 AND agent = ?2", params![space, agent])?;
-    db.execute("DELETE FROM agent_folder_links WHERE space = ?1 AND agent = ?2", params![space, agent])?;
+    store::delete_folders(&db, &space, agent)?;
+    store::delete_links(&db, &space, agent)?;
     Ok(())
 }
 

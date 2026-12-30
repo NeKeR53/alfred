@@ -19,70 +19,30 @@
 
 use std::sync::Arc;
 
-use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
+use crate::agents::agent_missions_store::{self as store, open, read, set_status};
 use crate::agents::agent_roster::ALFRED;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
-use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 
 const MAX_MISSION: usize = 4_000;
 const MAX_REASON: usize = 1_000;
 const DECISIONS: [&str; 3] = ["confier", "demander", "refuser"];
 
-fn open(space: &Space) -> AppResult<Connection> {
-    let db = space.open_database()?;
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS _alfred_agent_missions (
-           id TEXT PRIMARY KEY, from_agent TEXT NOT NULL, from_conversation TEXT NOT NULL, to_agent TEXT NOT NULL,
-           mission TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL,
-           decided_at INTEGER, decision TEXT);",
-    )?;
-    Ok(db)
-}
-
 /// Une demande de mission gardée.
 #[derive(Debug, Clone)]
-struct Request {
-    id: String,
-    from: String,
+pub(super) struct Request {
+    pub(super) id: String,
+    pub(super) from: String,
     /// Vide pour une demande d’un passage d’automatisation : personne à qui répondre (AP-94).
-    from_conversation: String,
+    pub(super) from_conversation: String,
     /// Vide : Alfred choisit l’agent (AP-94).
-    to: String,
-    mission: String,
-    reason: String,
+    pub(super) to: String,
+    pub(super) mission: String,
+    pub(super) reason: String,
     /// `pending`, `asked` (posée à l’utilisateur), `accepted`, `declined`.
-    status: String,
-}
-
-fn read(db: &Connection, id: &str) -> AppResult<Option<Request>> {
-    Ok(db
-        .query_row(
-            "SELECT id, from_agent, from_conversation, to_agent, mission, reason, status FROM _alfred_agent_missions WHERE id = ?1",
-            [id],
-            |row| {
-                Ok(Request {
-                    id: row.get(0)?,
-                    from: row.get(1)?,
-                    from_conversation: row.get(2)?,
-                    to: row.get(3)?,
-                    mission: row.get(4)?,
-                    reason: row.get(5)?,
-                    status: row.get(6)?,
-                })
-            },
-        )
-        .optional()?)
-}
-
-fn set_status(db: &Connection, id: &str, status: &str, decision: Option<&str>) -> AppResult<()> {
-    db.execute(
-        "UPDATE _alfred_agent_missions SET status = ?2, decision = ?3, decided_at = ?4 WHERE id = ?1",
-        params![id, status, decision, chrono::Utc::now().timestamp_millis()],
-    )?;
-    Ok(())
+    pub(super) status: String,
 }
 
 fn trimmed(text: &str) -> String {
@@ -126,11 +86,7 @@ pub(crate) fn request_mission(state: &AppState, conversation: &str, args: &Value
     // Un délégué non plus : la réponse va à la conversation en haut de la chaîne.
     let root = crate::agents::delegation::root_coordinator(state, conversation);
     let conversation = root.as_deref().unwrap_or(conversation);
-    open(&space)?.execute(
-        "INSERT INTO _alfred_agent_missions (id, from_agent, from_conversation, to_agent, mission, reason, status, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', ?7)",
-        params![id, from, if passage { "" } else { conversation }, to, mission, reason, chrono::Utc::now().timestamp_millis()],
-    )?;
+    store::insert_pending(&open(&space)?, &id, &from, if passage { "" } else { conversation }, &to, &mission, &reason)?;
     // Dans la file des échanges, déposée dans le fil d’Alfred.
     crate::agents::agent_roster::queue_lateral(state, &id, &from, conversation, if to.is_empty() { ALFRED } else { &to }, "mission", &mission, None)?;
     let whom = target_name.clone().unwrap_or_else(|| "l’agent qui convient".to_string());
@@ -243,7 +199,7 @@ async fn decide_mission(state: &AppState, conversation: &str, args: &Value) -> A
     }
     if let Some(chosen) = chosen {
         crate::agents::agent_roster::usable(state, &chosen)?;
-        db.execute("UPDATE _alfred_agent_missions SET to_agent = ?2 WHERE id = ?1", params![request.id, chosen])?;
+        store::set_target(&db, &request.id, &chosen)?;
         request.to = chosen;
     }
     if request.to.is_empty() && decision != "refuser" {

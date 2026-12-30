@@ -19,9 +19,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
+use crate::agents::agent_panel_store as store;
 use crate::agents::agent_roster::{ALFRED, BUILDER};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::space::Space;
@@ -60,10 +60,6 @@ fn part(read: impl FnOnce() -> AppResult<Value>) -> Value {
     }
 }
 
-fn has_table(db: &Connection, name: &str) -> AppResult<bool> {
-    Ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1")?.exists([name])?)
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // Missions et échanges
 // ---------------------------------------------------------------------------------------------------------------
@@ -82,19 +78,10 @@ fn exchanges(state: &AppState, space: &Space, agent: &str) -> AppResult<Value> {
     let db = space.open_database()?;
     let mut lines: Vec<Line> = Vec::new();
     let limit = MAX_EXCHANGES as i64;
-    if has_table(&db, "_alfred_agent_tasks")?
-        && db.prepare("SELECT 1 FROM pragma_table_info('_alfred_agent_tasks') WHERE name = 'agent'")?.exists([])?
-    {
+    if store::has_table(&db, "_alfred_agent_tasks")? && store::tasks_name_agents(&db)? {
         // Missions confiées par Alfred (`send_to_agent`) : seules les tâches de la délégation qui portent un agent.
         // Alfred : toutes celles qu’il a confiées ; un agent : celles qu’il a reçues.
-        let mut statement = db.prepare(
-            "SELECT id, agent, goal, status, created_at FROM _alfred_agent_tasks
-             WHERE agent IS NOT NULL AND agent <> '' AND (?1 = 'alfred' OR agent = ?1)
-             ORDER BY created_at DESC LIMIT ?2",
-        )?;
-        let rows: Vec<(String, String, String, String, i64)> = statement
-            .query_map(params![agent, limit], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)))?
-            .collect::<Result<_, _>>()?;
+        let rows = store::confided(&db, agent, limit)?;
         for (id, target, goal, status, at) in rows {
             let confided = agent == ALFRED;
             lines.push(Line {
@@ -108,17 +95,9 @@ fn exchanges(state: &AppState, space: &Space, agent: &str) -> AppResult<Value> {
             });
         }
     }
-    if has_table(&db, "_alfred_agent_missions")? {
+    if store::has_table(&db, "_alfred_agent_missions")? {
         // Demandes de mission (AP-16) : celles qu’il a faites, celles qui le visent ; Alfred les reçoit toutes.
-        let mut statement = db.prepare(
-            "SELECT id, from_agent, to_agent, mission, status, created_at FROM _alfred_agent_missions
-             WHERE ?1 = 'alfred' OR from_agent = ?1 OR to_agent = ?1 ORDER BY created_at DESC LIMIT ?2",
-        )?;
-        let rows: Vec<(String, String, String, String, String, i64)> = statement
-            .query_map(params![agent, limit], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?))
-            })?
-            .collect::<Result<_, _>>()?;
+        let rows = store::missions(&db, agent, limit)?;
         for (id, from, to, mission, status, at) in rows {
             let (kind, direction, peer) = if agent == ALFRED {
                 ("missionRequestReceived", "in", from)
@@ -130,18 +109,9 @@ fn exchanges(state: &AppState, space: &Space, agent: &str) -> AppResult<Value> {
             lines.push(Line { id: format!("mission:{id}"), kind, direction, peer, text: clip(&mission, LINE_CHARS), status: Some(status), at });
         }
     }
-    if agent != ALFRED && has_table(&db, "_alfred_agent_traces")? {
+    if agent != ALFRED && store::has_table(&db, "_alfred_agent_traces")? {
         // Questions, informations et réponses entre agents ; les traces de mission sont déjà dites plus haut.
-        let mut statement = db.prepare(
-            "SELECT id, kind, from_agent, to_agent, text, at FROM _alfred_agent_traces
-             WHERE kind IN ('question', 'information', 'answer') AND (from_agent = ?1 OR to_agent = ?1)
-             ORDER BY at DESC LIMIT ?2",
-        )?;
-        let rows: Vec<(String, String, String, String, String, i64)> = statement
-            .query_map(params![agent, limit], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?))
-            })?
-            .collect::<Result<_, _>>()?;
+        let rows = store::traces(&db, agent, limit)?;
         for (id, kind, from, to, text, at) in rows {
             let out = from == agent;
             lines.push(Line {
@@ -247,27 +217,10 @@ fn activity(state: &AppState, space: &Space, agent: &str, now: i64) -> AppResult
         .map(|date| date.format("%Y-%m-%dT%H:%M:%SZ").to_string())
         .unwrap_or_default();
     let db = state.app_db()?;
-    // Le moteur JSON de SQLite lit les tours sans charger chaque conversation en mémoire ici.
-    let mut statement = db.prepare(
-        "SELECT json_extract(t.value, '$.startedAt'), json_extract(t.value, '$.endedAt'), json_extract(t.value, '$.status'),
-                json_extract(t.value, '$.usage.input'), json_extract(t.value, '$.usage.output')
-         FROM conversations c, json_each(c.data, '$.turns') t
-         WHERE c.space = ?1 AND c.updated_at >= ?2
-           AND coalesce(json_extract(c.data, '$.agent'), 'alfred') = ?3
-           AND json_extract(t.value, '$.startedAt') >= ?4",
-    )?;
-    let rows = statement.query_map(params![space.root.to_string_lossy(), since_text, agent, since], |row| {
-        Ok((
-            row.get::<_, Option<i64>>(0)?,
-            row.get::<_, Option<i64>>(1)?,
-            row.get::<_, Option<String>>(2)?,
-            row.get::<_, Option<i64>>(3)?,
-            row.get::<_, Option<i64>>(4)?,
-        ))
-    })?;
+    let rows = store::turns(&db, &space.root.to_string_lossy(), &since_text, agent, since)?;
     let (mut turns, mut errors, mut work_ms, mut tokens, mut counted) = (0_i64, 0_i64, 0_i64, 0_i64, 0_i64);
     for row in rows {
-        let (started, ended, status, input, output) = row?;
+        let (started, ended, status, input, output) = row;
         turns += 1;
         if status.as_deref() == Some("error") {
             errors += 1;
@@ -329,6 +282,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 mod tests {
     use super::*;
     use crate::accounts::clients::testing::{invoke, test_state};
+    use rusqlite::params;
 
     fn save_conversation(state: &AppState, id: &str, conversation: Value) {
         let db = state.app_db.lock().unwrap();
