@@ -15,6 +15,7 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::model_store;
 use super::vega::{self, EngineAnswer, Question};
 use crate::pill::api::{Attention, News, Presence};
 use crate::platform::compute_worker::{Failure, Worker};
@@ -414,10 +415,10 @@ const TOLD_SETTING: &str = "learned.downloadTold";
 fn first_failure(state: &AppState, failed: bool) -> AppResult<bool> {
     let db = state.app_db()?;
     if !failed {
-        db.execute("DELETE FROM settings WHERE key = ?1", [TOLD_SETTING])?;
+        model_store::forget(&db, TOLD_SETTING)?;
         return Ok(false);
     }
-    Ok(db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?1, 'true')", [TOLD_SETTING])? == 1)
+    model_store::note_once(&db, TOLD_SETTING)
 }
 
 /// Une information, dite une seule fois et non à chaque lancement : il n’y a rien à faire, Alfred réessaie seul. La

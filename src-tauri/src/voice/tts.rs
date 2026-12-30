@@ -52,7 +52,7 @@ pub trait Speaker: Send + Sync {
 
     /// Phrase qui sera dite ensuite : un moteur lent la calcule d'avance, pendant que la
     /// précédente est dite. Sans effet par défaut.
-    fn prepare(&self, _text: &str) {}
+    fn prepare_ahead(&self, _text: &str) {}
 
     /// Comme [`Self::speak`], avec la voix de cette phrase ; une synthèse qui n’en a qu’une l’ignore.
     fn speak_as(&self, text: String, _voicing: &Voicing) -> BoxFuture<'static, Result<(), VoiceError>> {
@@ -60,7 +60,7 @@ pub trait Speaker: Send + Sync {
     }
 
     fn prepare_as(&self, text: &str, _voicing: &Voicing) {
-        self.prepare(text);
+        self.prepare_ahead(text);
     }
 
     /// Joue aussi les phrases suivantes sur cette sortie (le micro de réunion, AP-13) ; `None` : la seule sortie par
@@ -406,7 +406,7 @@ impl Speaker for QwenSpeaker {
         self.say(text, None)
     }
 
-    fn prepare(&self, text: &str) {
+    fn prepare_ahead(&self, text: &str) {
         let _ = self.commands.send(QwenCommand::Prepare(text.to_string(), None));
     }
 
@@ -1090,7 +1090,7 @@ done
         let (settings, log) = fake_qwen(dir.path());
         let speaker = QwenSpeaker::new(settings);
         speaker.warm_up();
-        speaker.prepare("Deuxième phrase.");
+        speaker.prepare_ahead("Deuxième phrase.");
         speaker.speak("Première phrase.".into()).await.unwrap();
         speaker.speak("Deuxième phrase.".into()).await.unwrap();
 

@@ -16,9 +16,10 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use rusqlite::{Connection, OpenFlags, TransactionBehavior};
+use rusqlite::Connection;
 use serde_json::{json, Value};
 
+use super::scrub_store;
 use crate::kernel::app_db::{get_setting, now, set_setting};
 use crate::kernel::error::{AppError, AppResult};
 
@@ -35,17 +36,9 @@ pub fn mark(db: &Connection) -> AppResult<()> {
     set_setting(db, TO_CLEAN, &json!(true))
 }
 
-fn open(path: &Path) -> rusqlite::Result<Connection> {
-    // Sans créer la base : un premier démarrage n’a rien à nettoyer.
-    let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
-    db.busy_timeout(PATIENCE)?;
-    db.set_transaction_behavior(TransactionBehavior::Immediate);
-    Ok(db)
-}
-
 /// Un effacement attend-il son nettoyage ? Une base absente, neuve ou abîmée : non, `assembly::open_database` s’en occupe.
 pub fn needed(path: &Path) -> bool {
-    path.exists() && open(path).is_ok_and(|db| matches!(get_setting(&db, TO_CLEAN), Ok(Some(_))))
+    path.exists() && scrub_store::open(path, PATIENCE).is_ok_and(|db| matches!(get_setting(&db, TO_CLEAN), Ok(Some(_))))
 }
 
 /// Nettoie la base, avant qu’Alfred l’ouvre. Rend `true` si c’est fait. Bloquant : hors du fil principal.
@@ -106,18 +99,13 @@ fn clean(path: &Path) -> AppResult<bool> {
             return Err(AppError::new("Il n’y a pas assez de place sur le disque."));
         }
     }
-    let db = open(path)?;
-    // Le journal garde les octets effacés tant qu’une lecture le tient ; un disque plein le laisse aussi trop long.
-    let emptied = || db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| Ok(row.get::<_, i64>(0)? == 0));
-    let rewritten = db.execute_batch("VACUUM");
-    let emptied = emptied();
-    rewritten?;
-    if !emptied? {
+    let db = scrub_store::open(path, PATIENCE)?;
+    if !scrub_store::rewrite(&db)? {
         return Ok(false);
     }
     let tx = db.unchecked_transaction()?;
     set_setting(&tx, TO_CLEAN, &Value::Null)?;
-    let old_left: bool = tx.query_row("SELECT EXISTS (SELECT 1 FROM meetings WHERE drops_prints = 0)", [], |row| row.get(0))?;
+    let old_left = scrub_store::old_prints_left(&tx)?;
     if !old_left && get_setting(&tx, OLD_DONE)?.is_none() {
         set_setting(&tx, OLD_DONE, &json!(now()))?;
     }

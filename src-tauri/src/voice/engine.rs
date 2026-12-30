@@ -337,8 +337,8 @@ impl Speaker for Router {
         self.of(voicing).speak_as(text, voicing)
     }
 
-    fn prepare(&self, text: &str) {
-        self.usual.prepare(text);
+    fn prepare_ahead(&self, text: &str) {
+        self.usual.prepare_ahead(text);
     }
 
     fn prepare_as(&self, text: &str, voicing: &Voicing) {

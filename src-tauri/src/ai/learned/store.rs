@@ -256,7 +256,7 @@ impl Store {
 
     /// Crée le dossier, fermé à git : ces données privées ne partent jamais avec l’espace, même si son `.gitignore`
     /// n’écarte pas `.alfred/` (espace importé).
-    fn prepare(&self) -> AppResult<()> {
+    fn make_dir(&self) -> AppResult<()> {
         std::fs::create_dir_all(&self.dir).map_err(io)?;
         let ignore = self.dir.join(".gitignore");
         if !ignore.exists() {
@@ -266,7 +266,7 @@ impl Store {
     }
 
     pub(super) fn write_atomic(&self, name: &str, bytes: &[u8]) -> AppResult<()> {
-        self.prepare()?;
+        self.make_dir()?;
         crate::kernel::atomic::write(&self.file(name), bytes, false).map_err(io)
     }
 
@@ -299,7 +299,7 @@ impl Store {
     }
 
     pub fn add(&self, example: &Example) -> AppResult<()> {
-        self.prepare()?;
+        self.make_dir()?;
         let mut file = std::fs::OpenOptions::new().create(true).append(true).open(self.file("exemples.jsonl")).map_err(io)?;
         writeln!(file, "{}", serde_json::to_string(example)?).map_err(io)
     }

@@ -17,13 +17,16 @@
 //! les moments où chacun parle ([`heirs_by_time`]) : le son n’a pas changé. Celles des réunions d’avant s’effacent une fois
 //! ([`erase_old_prints`]). Leurs octets quittent le fichier de la base au démarrage suivant ([`super::scrub`]).
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::Connection;
 
 use super::providers::{Diarization, Turn};
+use super::identity_store::{self, absorb, rows, Row};
 use super::scrub;
 use super::store::{self, Span};
 use crate::kernel::error::{AppError, AppResult};
 pub use super::api::Moment;
+pub use super::identity_store::{add_mark, delete, kept_voice, marks};
+use super::identity_store::remove_mark;
 
 /// Les locuteurs créés pour un passage corrigé, quand la personne n’a pas d’autre voix dans la réunion. Loin des numéros
 /// de la séparation.
@@ -32,23 +35,6 @@ pub const ADDED: i64 = 1_000;
 const COVERS: f64 = 0.5;
 /// Part de la parole d’un locuteur que doit couvrir une personne déjà nommée pour lui donner son nom.
 const SAME_MOMENTS: f64 = 0.5;
-
-pub fn migrate(db: &Connection) -> AppResult<()> {
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS meeting_marks (
-           id INTEGER PRIMARY KEY AUTOINCREMENT, meeting TEXT NOT NULL, kind TEXT NOT NULL,
-           start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, track INTEGER,
-           name TEXT, voice TEXT, remember INTEGER NOT NULL DEFAULT 0);
-         CREATE INDEX IF NOT EXISTS meeting_marks_meeting ON meeting_marks (meeting);",
-    )?;
-    // Les empreintes de cette réunion s’effacent à la fin du traitement. 0 : une réunion d’avant
-    // ([`erase_old_prints`]).
-    let known: bool = db.query_row("SELECT COUNT(*) FROM pragma_table_info('meetings') WHERE name = 'drops_prints'", [], |row| row.get::<_, i64>(0))? > 0;
-    if !known {
-        db.execute_batch("ALTER TABLE meetings ADD COLUMN drops_prints INTEGER NOT NULL DEFAULT 0")?;
-    }
-    Ok(())
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -60,7 +46,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn id(self) -> &'static str {
+    pub(super) fn id(self) -> &'static str {
         match self {
             Kind::Voice => "voice",
             Kind::Passage => "passage",
@@ -69,7 +55,7 @@ impl Kind {
         }
     }
 
-    fn from_id(id: &str) -> Self {
+    pub(super) fn from_id(id: &str) -> Self {
         match id {
             "passage" => Kind::Passage,
             "same" => Kind::Same,
@@ -106,41 +92,6 @@ pub struct Mark {
     pub remember: bool,
 }
 
-pub fn add_mark(db: &Connection, meeting: &str, kind: Kind, at: Moment, name: Option<&str>, voice: Option<&str>, remember: bool) -> AppResult<i64> {
-    db.execute(
-        "INSERT INTO meeting_marks (meeting, kind, start_ms, end_ms, track, name, voice, remember) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![meeting, kind.id(), at.start as i64, at.end as i64, at.track.map(|t| t as i64), name, voice, remember],
-    )?;
-    Ok(db.last_insert_rowid())
-}
-
-pub fn marks(db: &Connection, meeting: &str) -> AppResult<Vec<Mark>> {
-    let mut statement = db.prepare("SELECT id, kind, start_ms, end_ms, track, name, voice, remember FROM meeting_marks WHERE meeting = ?1 ORDER BY id")?;
-    let rows = statement
-        .query_map(params![meeting], |row| {
-            Ok(Mark {
-                id: row.get(0)?,
-                kind: Kind::from_id(&row.get::<_, String>(1)?),
-                at: Moment { start: row.get::<_, i64>(2)? as u64, end: row.get::<_, i64>(3)? as u64, track: row.get::<_, Option<i64>>(4)?.map(|t| t as usize) },
-                name: row.get(5)?,
-                voice: row.get(6)?,
-                remember: row.get(7)?,
-            })
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(rows)
-}
-
-fn remove_mark(db: &Connection, id: i64) -> AppResult<()> {
-    db.execute("DELETE FROM meeting_marks WHERE id = ?1", params![id])?;
-    Ok(())
-}
-
-pub fn delete(db: &Connection, meeting: &str) -> AppResult<()> {
-    db.execute("DELETE FROM meeting_marks WHERE meeting = ?1", params![meeting])?;
-    Ok(())
-}
-
 /// Le locuteur qui parle le plus pendant ce moment, d’après les passages écrits.
 pub fn speaker_at(spans: &[(Span, Option<i64>)], at: Moment) -> Option<i64> {
     let mut shared: Vec<(i64, u64)> = Vec::new();
@@ -158,11 +109,7 @@ pub fn speaker_at(spans: &[(Span, Option<i64>)], at: Moment) -> Option<i64> {
 
 /// Les passages d’une réunion et leur locuteur, sans ceux d’Alfred.
 pub fn spoken(db: &Connection, meeting: &str) -> AppResult<Vec<(Span, Option<i64>)>> {
-    let speakers: std::collections::HashMap<i64, i64> = {
-        let mut statement = db.prepare("SELECT idx, speaker FROM meeting_segments WHERE meeting = ?1 AND speaker >= 0")?;
-        let rows = statement.query_map(params![meeting], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<_, _>>()?;
-        rows
-    };
+    let speakers = identity_store::passage_speakers(db, meeting)?;
     Ok(store::segment_spans(db, meeting)?.into_iter().map(|span| { let speaker = speakers.get(&span.idx).copied(); (span, speaker) }).collect())
 }
 
@@ -327,22 +274,6 @@ pub struct Before {
     passages: Vec<(i64, Option<i64>)>,
 }
 
-struct Row {
-    speaker: i64,
-    name: Option<String>,
-    voice: Option<String>,
-    embedding: Option<Vec<u8>>,
-    speech_ms: i64,
-}
-
-fn rows(db: &Connection, meeting: &str) -> AppResult<Vec<Row>> {
-    let mut statement = db.prepare("SELECT speaker, name, voice, embedding, speech_ms FROM meeting_speakers WHERE meeting = ?1 AND speaker >= 0 ORDER BY speaker")?;
-    let rows = statement
-        .query_map(params![meeting], |row| Ok(Row { speaker: row.get(0)?, name: row.get(1)?, voice: row.get(2)?, embedding: row.get(3)?, speech_ms: row.get(4)? }))?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(rows)
-}
-
 impl Before {
     pub fn read(db: &Connection, meeting: &str) -> AppResult<Self> {
         let passages = spoken(db, meeting)?.into_iter().map(|(span, speaker)| (span.idx, speaker)).collect();
@@ -361,15 +292,12 @@ impl Before {
         for mark in &self.marks {
             add_mark(&tx, meeting, mark.kind, mark.at, mark.name.as_deref(), mark.voice.as_deref(), mark.remember)?;
         }
-        tx.execute("DELETE FROM meeting_speakers WHERE meeting = ?1 AND speaker >= 0", params![meeting])?;
+        identity_store::remove_speakers(&tx, meeting)?;
         for row in &self.speakers {
-            tx.execute(
-                "INSERT INTO meeting_speakers (meeting, speaker, name, voice, embedding, speech_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![meeting, row.speaker, row.name, row.voice, row.embedding, row.speech_ms],
-            )?;
+            identity_store::restore_speaker(&tx, meeting, row)?;
         }
         for (idx, speaker) in &self.passages {
-            tx.execute("UPDATE meeting_segments SET speaker = ?3 WHERE meeting = ?1 AND idx = ?2", params![meeting, idx, speaker])?;
+            identity_store::set_passage_speaker(&tx, meeting, *idx, *speaker)?;
         }
         tx.commit()?;
         Ok(())
@@ -393,7 +321,7 @@ pub fn name_voice(db: &Connection, meeting: &str, speaker: i64, name: &str, voic
         // Ce qui a été dit de cette voix ne vaut plus.
         if matches!(mark.kind, Kind::Voice | Kind::Not) && speaker_at(&spans, mark.at) == Some(speaker) {
             if mark.kind == Kind::Voice {
-                db.execute("UPDATE meeting_marks SET name = ?2, voice = ?3, remember = 0 WHERE id = ?1", params![mark.id, name, voice])?;
+                identity_store::rewrite_mark(db, mark.id, name, voice)?;
                 anchored = true;
             } else if voice.is_some() && mark.voice.as_deref() == voice {
                 remove_mark(db, mark.id)?;
@@ -411,7 +339,7 @@ pub fn name_voice(db: &Connection, meeting: &str, speaker: i64, name: &str, voic
         .collect();
     // Le nom s’écrit comme il vient d’être dit, aux passes suivantes aussi.
     for mark in marks(db, meeting)?.into_iter().filter(|mark| mark.kind == Kind::Voice && mark.name.as_ref().is_some_and(|known| known.trim().to_lowercase() == name.trim().to_lowercase())) {
-        db.execute("UPDATE meeting_marks SET name = ?2 WHERE id = ?1", params![mark.id, name])?;
+        identity_store::rename_mark(db, mark.id, name)?;
     }
     let kept = same.iter().copied().chain([speaker]).min().unwrap_or(speaker);
     for other in same.iter().copied().chain([speaker]).filter(|other| *other != kept) {
@@ -445,22 +373,6 @@ pub fn join(db: &Connection, meeting: &str, a: i64, b: i64) -> AppResult<i64> {
         name_voice(db, meeting, kept, &name, voice.as_deref())?;
     }
     Ok(kept)
-}
-
-/// `other` était la même personne que `kept` : ses passages et son temps de parole lui reviennent.
-fn absorb(db: &Connection, meeting: &str, other: i64, kept: i64) -> AppResult<()> {
-    db.execute("UPDATE meeting_segments SET speaker = ?3 WHERE meeting = ?1 AND speaker = ?2", params![meeting, other, kept])?;
-    // L’empreinte de celui qui a le plus parlé est la plus sûre.
-    db.execute(
-        "UPDATE meeting_speakers SET
-           embedding = (SELECT embedding FROM meeting_speakers WHERE meeting = ?1 AND speaker IN (?2, ?3) ORDER BY embedding IS NULL, speech_ms DESC LIMIT 1),
-           voice = COALESCE(voice, (SELECT voice FROM meeting_speakers WHERE meeting = ?1 AND speaker = ?2)),
-           speech_ms = (SELECT SUM(speech_ms) FROM meeting_speakers WHERE meeting = ?1 AND speaker IN (?2, ?3))
-         WHERE meeting = ?1 AND speaker = ?3",
-        params![meeting, other, kept],
-    )?;
-    db.execute("DELETE FROM meeting_speakers WHERE meeting = ?1 AND speaker = ?2", params![meeting, other])?;
-    Ok(())
 }
 
 /// Retire le nom de la voix `speaker`. Une voix enregistrée qu’Alfred avait reconnue est refusée : elle ne revient pas.
@@ -499,7 +411,7 @@ pub fn name_moment(db: &Connection, meeting: &str, at: Moment, name: &str, voice
 pub fn remember_moment(db: &Connection, meeting: &str, at: Moment, name: &str) -> AppResult<()> {
     let known = marks(db, meeting)?.into_iter().rev().find(|mark| mark.kind == Kind::Voice && mark.name.as_deref() == Some(name));
     match known {
-        Some(mark) => db.execute("UPDATE meeting_marks SET remember = 1 WHERE id = ?1", params![mark.id]).map(|_| ())?,
+        Some(mark) => identity_store::remember_mark(db, mark.id)?,
         None => add_mark(db, meeting, Kind::Voice, at, Some(name), None, true).map(|_| ())?,
     }
     Ok(())
@@ -522,9 +434,9 @@ pub fn name_passage(db: &Connection, meeting: &str, idx: i64, name: &str) -> App
 /// Ce passage est de `speaker` : son temps de parole le suit.
 fn give(db: &Connection, meeting: &str, span: &Span, before: Option<i64>, speaker: i64) -> AppResult<()> {
     let length = span.end.saturating_sub(span.start) as i64;
-    db.execute("UPDATE meeting_segments SET speaker = ?3 WHERE meeting = ?1 AND idx = ?2", params![meeting, span.idx, speaker])?;
-    db.execute("UPDATE meeting_speakers SET speech_ms = speech_ms + ?3 WHERE meeting = ?1 AND speaker = ?2", params![meeting, speaker, length])?;
-    db.execute("UPDATE meeting_speakers SET speech_ms = MAX(0, speech_ms - ?3) WHERE meeting = ?1 AND speaker = ?2", params![meeting, before, length])?;
+    identity_store::set_passage_speaker(db, meeting, span.idx, Some(speaker))?;
+    identity_store::add_speech(db, meeting, speaker, length)?;
+    identity_store::take_speech(db, meeting, before, length)?;
     Ok(())
 }
 
@@ -535,7 +447,7 @@ fn speaker_named(db: &Connection, meeting: &str, name: &str) -> AppResult<i64> {
         return Ok(row.speaker);
     }
     let speaker = rows.iter().map(|row| row.speaker + 1).max().unwrap_or(0).max(ADDED);
-    db.execute("INSERT INTO meeting_speakers (meeting, speaker, name, speech_ms) VALUES (?1, ?2, ?3, 0)", params![meeting, speaker, name])?;
+    identity_store::add_speaker(db, meeting, speaker, name)?;
     Ok(speaker)
 }
 
@@ -543,16 +455,9 @@ fn speaker_named(db: &Connection, meeting: &str, name: &str) -> AppResult<i64> {
 // Empreintes
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Une nouvelle réunion : ses empreintes s’effaceront à la fin du traitement.
-pub fn will_drop_prints(db: &Connection, meeting: &str) -> AppResult<()> {
-    db.execute("UPDATE meetings SET drops_prints = 1 WHERE id = ?1", params![meeting])?;
-    Ok(())
-}
-
 /// Efface d’un bloc, et marque le fichier de la base à nettoyer ([`scrub`]) : tout est écrit, ou rien. `secure_delete` met
 /// déjà des zéros sur la valeur effacée ; ses copies plus anciennes partent au démarrage suivant ([`scrub::at_start`]).
 pub fn erase<T>(db: &Connection, work: impl FnOnce(&Connection) -> AppResult<T>) -> AppResult<T> {
-    let secure = |on: bool| db.query_row(&format!("PRAGMA secure_delete = {}", if on { "ON" } else { "OFF" }), [], |_| Ok(()));
     let all = || {
         let tx = db.unchecked_transaction()?;
         let done = work(&tx)?;
@@ -560,9 +465,9 @@ pub fn erase<T>(db: &Connection, work: impl FnOnce(&Connection) -> AppResult<T>)
         tx.commit()?;
         Ok(done)
     };
-    secure(true)?;
+    identity_store::secure_delete(db, true)?;
     let done = all();
-    secure(false)?;
+    identity_store::secure_delete(db, false)?;
     done
 }
 
@@ -574,11 +479,7 @@ pub fn drop_prints(db: &Connection, meeting: &str) -> AppResult<()> {
         return Ok(());
     }
     erase(db, |tx| {
-        tx.execute(
-            "UPDATE meeting_speakers SET embedding = NULL WHERE meeting = ?1 AND embedding IS NOT NULL AND (SELECT drops_prints FROM meetings WHERE id = ?1) = 1",
-            params![meeting],
-        )?;
-        Ok(())
+        identity_store::drop_meeting_prints(tx, meeting)
     })
 }
 
@@ -592,11 +493,8 @@ pub fn erase_old_prints(db: &Connection) -> AppResult<Option<usize>> {
         return Ok(None);
     }
     let erased = erase(db, |tx| {
-        let erased = tx.execute(
-            "UPDATE meeting_speakers SET embedding = NULL WHERE embedding IS NOT NULL AND meeting IN (SELECT id FROM meetings WHERE drops_prints = 0)",
-            [],
-        )?;
-        tx.execute("UPDATE meetings SET drops_prints = 1 WHERE drops_prints = 0", [])?;
+        let erased = identity_store::drop_old_prints(tx)?;
+        identity_store::all_drop_prints(tx)?;
         Ok(erased)
     })?;
     Ok(Some(erased))
@@ -605,30 +503,18 @@ pub fn erase_old_prints(db: &Connection) -> AppResult<Option<usize>> {
 /// « Oublier Paul » : ses empreintes partent aussi de toutes les réunions, reconnues par sa voix ou par son nom. Son nom
 /// reste écrit. À appeler dans [`erase`].
 pub fn forget_prints(db: &Connection, voice: &str, name: &str) -> AppResult<()> {
-    let theirs: Vec<(String, i64)> = {
-        let mut statement = db.prepare("SELECT meeting, speaker, voice, name FROM meeting_speakers WHERE embedding IS NOT NULL")?;
-        let rows = statement
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, Option<String>>(2)?, row.get::<_, Option<String>>(3)?)))?
-            .collect::<Result<Vec<_>, _>>()?;
-        rows.into_iter()
-            .filter(|(_, _, known, called)| known.as_deref() == Some(voice) || called.as_ref().is_some_and(|called| called.trim().to_lowercase() == name.trim().to_lowercase()))
-            .map(|(meeting, speaker, ..)| (meeting, speaker))
-            .collect()
-    };
+    let theirs: Vec<(String, i64)> = identity_store::speakers_with_print(db)?
+        .into_iter()
+        .filter(|(_, _, known, called)| known.as_deref() == Some(voice) || called.as_ref().is_some_and(|called| called.trim().to_lowercase() == name.trim().to_lowercase()))
+        .map(|(meeting, speaker, ..)| (meeting, speaker))
+        .collect();
     for (meeting, speaker) in &theirs {
-        db.execute("UPDATE meeting_speakers SET embedding = NULL WHERE meeting = ?1 AND speaker = ?2", params![meeting, speaker])?;
+        identity_store::drop_print(db, meeting, *speaker)?;
     }
-    Ok(())
-}
-
-/// La voix demandée par cette marque est gardée.
-pub fn kept_voice(db: &Connection, mark: i64, voice: &str) -> AppResult<()> {
-    db.execute("UPDATE meeting_marks SET remember = 0, voice = ?2 WHERE id = ?1", params![mark, voice])?;
     Ok(())
 }
 
 /// Le nom d’un locuteur, s’il en a un.
 pub fn name_of(db: &Connection, meeting: &str, speaker: i64) -> AppResult<Option<String>> {
-    let name: Option<Option<String>> = db.query_row("SELECT name FROM meeting_speakers WHERE meeting = ?1 AND speaker = ?2", params![meeting, speaker], |row| row.get(0)).optional()?;
-    name.ok_or_else(|| AppError::new("Ce locuteur n’existe pas dans la réunion."))
+    identity_store::speaker_name(db, meeting, speaker)?.ok_or_else(|| AppError::new("Ce locuteur n’existe pas dans la réunion."))
 }
