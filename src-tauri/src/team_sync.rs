@@ -40,18 +40,7 @@ const EVERY: Duration = Duration::from_secs(120);
 /// Un envoi refusé parce que le dépôt a avancé entre-temps est rejoué quelques fois.
 const ATTEMPTS: usize = 3;
 
-/// Réglage d’un module partagé, propre à ce poste et à cet espace de travail.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Link {
-    pub url: String,
-    pub last_sync: Option<String>,
-    pub last_error: Option<String>,
-    /// Lignes reçues et envoyées à la dernière synchronisation, et conflits résolus.
-    pub received: usize,
-    pub sent: usize,
-    pub conflicts: usize,
-}
+pub use crate::functions::api::Link;
 
 /// Une ligne telle qu’elle est rangée dans le dépôt.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

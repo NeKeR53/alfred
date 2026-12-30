@@ -139,20 +139,7 @@ const MAX_PASSAGES: usize = 12;
 // Modèle
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Calcule des vecteurs normalisés. `query` : une question ; sinon un passage indexé.
-pub trait Embedder: Send + Sync {
-    fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>>;
-    /// Le modèle, noté avec l’index : un autre modèle fait tout recalculer.
-    fn model(&self) -> &str;
-    /// Le modèle `name`, celui d’un index d’avant, s’il peut encore répondre pendant que le nouvel index se prépare.
-    fn former(&self, _name: &str) -> Option<Arc<dyn Embedder>> {
-        None
-    }
-    /// Charge le modèle d’avance, s’il se charge.
-    fn warm(&self) {}
-    /// Rend la mémoire du modèle s’il n’a pas servi depuis `idle`.
-    fn rest(&self, _idle: Duration) {}
-}
+pub(crate) use crate::functions::api::Embedder;
 
 fn model_error(error: impl std::fmt::Display) -> AppError {
     AppError::new(format!("Modèle de recherche sémantique : {error}"))
