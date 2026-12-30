@@ -6,8 +6,5 @@
     "voice",
     "voice::api"
   ],
-  "remaining": [
-    "voice → agent_roster",
-    "voice → agent_traces"
-  ]
+  "remaining": []
 }

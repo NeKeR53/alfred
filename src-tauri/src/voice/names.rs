@@ -23,7 +23,7 @@ pub fn known(state: &AppState) -> Vec<String> {
         Ok(voices) => names.extend(voices),
         Err(error) => log::warn!("Dictée : noms des voix connues non lus : {}", error.message),
     }
-    match crate::agent_roster::all(state) {
+    match state.port::<dyn crate::agents::api::Roster>().all(state) {
         Ok(agents) => names.extend(agents.into_iter().map(|agent| agent.definition.name)),
         Err(error) => log::warn!("Dictée : noms des agents non lus : {}", error.message),
     }
