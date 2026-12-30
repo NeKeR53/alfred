@@ -24,6 +24,8 @@ const SOUND_EVERY: Duration = Duration::from_millis(100);
 #[cfg(windows)]
 const AUDIBLE: f32 = 0.001;
 
+pub use super::api::Hush;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Elsewhere {
     /// Une autre application a le micro ouvert : un appel, une dictée.
@@ -34,19 +36,6 @@ pub struct Elsewhere {
     pub call: bool,
     /// Windows est en « Ne pas déranger ». macOS ne le dit à aucune application sans l’accès complet au disque.
     pub quiet: bool,
-}
-
-/// Pourquoi une réponse attendue à la voix ne se dirait pas, pour l’écran (AP-89). « Ne pas déranger » n’en est pas une :
-/// elle se dit quand même (AP-134).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Hush {
-    /// Un appel est en cours.
-    Call,
-    /// Le micro est ouvert par une autre application.
-    Mic,
-    /// Du son sort des haut-parleurs.
-    Sound,
 }
 
 impl Elsewhere {
