@@ -30,7 +30,7 @@ import { currentLabel, isAgentConversation } from "./agentLabel";
 import { appliedAutonomy } from "./autonomy";
 import { backgroundNews, backgroundWorkOf, isAutomationRun, splitContract, threadShowing } from "./backgroundWork";
 import { followedCard } from "./cardSettings";
-import { createConversationLoading, idleRuntime, loadError, withoutTurns } from "./conversationLoading";
+import { createConversationLoading, idleRuntime, withoutTurns } from "./conversationLoading";
 import { createConversationSaving, withoutMoved } from "./conversationSaving";
 import { nextGeneration, tables } from "./conversationTables";
 import {
@@ -46,6 +46,7 @@ import {
   usableProvider,
 } from "./harness";
 import { createHarnessEvents, keepTasks } from "./harnessEvents";
+import { ahead, createMessageQueue, hasImmediate, nextWaiting, slideTurns, unsent } from "./messageQueue";
 import { MINUTE_MS, nextMinute } from "./minute";
 import {
   AUTOMATION_TURN,
@@ -283,7 +284,6 @@ const {
   shownAt,
   taskLoads,
   closings,
-  deliveries,
   launches,
   knownTeam,
   knownNews,
@@ -654,12 +654,6 @@ export const useAgents = create<AgentState>((set, get) => {
   const patchRuntime = (id: string, change: (runtime: ConversationRuntime) => ConversationRuntime) =>
     set((state) => ({ runtime: { ...state.runtime, [id]: change(state.runtime[id] ?? idleRuntime) } }));
 
-  /** Change la file d’une conversation ; elle est enregistrée avec la conversation, comme dans OneApp. */
-  const setQueue = (id: string, change: (queued: QueuedMessage[]) => QueuedMessage[]) => {
-    patchRuntime(id, (runtime) => ({ ...runtime, queued: change(runtime.queued) }));
-    if (get().loaded[id]) scheduleSave(id);
-  };
-
   const { save, scheduleSave } = createConversationSaving({
     current,
     queued: (id) => get().runtime[id]?.queued ?? [],
@@ -680,6 +674,16 @@ export const useAgents = create<AgentState>((set, get) => {
       set({ saveError: messages().agent.store.saveError(message(error)) });
     },
   });
+
+  const queue = createMessageQueue({
+    queued: (id) => get().runtime[id]?.queued ?? [],
+    patchRuntime,
+    changed: (id) => {
+      if (get().loaded[id]) scheduleSave(id);
+    },
+    deliver: (id, queuedId) => deliverNow(id, queuedId),
+  });
+  const { setQueue, inTurn, pump, poke } = queue;
 
   /**
    * Conversation affichée : ouverte sur la page Agent, ou dans le panneau d’agent visible de la page affichée. Comme
@@ -909,8 +913,7 @@ export const useAgents = create<AgentState>((set, get) => {
     heldEnds.delete(id);
     heldIdle.delete(id);
     // Après un arrêt ou une erreur, un message pas encore remis suit la règle de la file : visible, il attend.
-    if (status !== "done" && get().runtime[id]?.queued.some((item) => item.sending))
-      setQueue(id, (items) => items.map(({ id: queuedId, message: queued }) => ({ id: queuedId, message: queued })));
+    if (status !== "done" && get().runtime[id]?.queued.some((item) => item.sending)) setQueue(id, unsent);
     let question: string | undefined;
     // Le tour est fini dès que le harnais le dit. La photo de l’espace vient après et le complète : pendant ce temps,
     // un nouveau message commence son propre tour, au lieu de prendre celui-ci pour une réponse en cours.
@@ -979,8 +982,8 @@ export const useAgents = create<AgentState>((set, get) => {
     // Un message déjà en train de partir (glissé dans la réponse) n’est pas renvoyé : il deviendra son propre tour.
     // Les mots de l’utilisateur pas encore remis passent avant la file : ils partent maintenant (`poke`), la file
     // reprend à la fin de leur tour.
-    const pendingNow = get().runtime[id]?.queued.some((item) => item.immediate);
-    const next = get().runtime[id]?.queued.find((item) => !item.sending);
+    const pendingNow = hasImmediate(get().runtime[id]?.queued);
+    const next = nextWaiting(get().runtime[id]?.queued);
     if (next && !pendingNow && status === "done" && (get().runtime[id]?.status ?? "idle") === "idle") {
       setQueue(id, (queued) => queued.filter((item) => item.id !== next.id));
       speak();
@@ -1317,35 +1320,6 @@ export const useAgents = create<AgentState>((set, get) => {
     );
   };
 
-  /** Un envoi à la fois par conversation : les messages partent dans l’ordre où l’utilisateur les a envoyés. */
-  const inTurn = (id: string, work: () => Promise<unknown>): Promise<void> => {
-    const previous = deliveries.get(id) ?? Promise.resolve();
-    const delivery = previous
-      .catch(() => undefined)
-      .then(work)
-      .then(() => undefined);
-    deliveries.set(id, delivery);
-    const forget = () => {
-      if (deliveries.get(id) === delivery) deliveries.delete(id);
-    };
-    void delivery.then(forget, forget);
-    return delivery;
-  };
-
-  /** Remet les mots qui attendent, du plus ancien au plus récent, tant que le harnais les prend. */
-  const pump = async (id: string) => {
-    for (;;) {
-      const item = get().runtime[id]?.queued.find((queued) => queued.immediate);
-      if (!item || !(await deliverNow(id, item.id))) return;
-    }
-  };
-
-  /** Une occasion de remettre un message qui attend : par événement, sans minuterie. */
-  const poke = (id: string) => {
-    if (!get().runtime[id]?.queued.some((item) => item.immediate)) return;
-    void inTurn(id, () => pump(id)).catch((error: unknown) => console.warn("Message non remis :", error));
-  };
-
   const onEvent = createHarnessEvents({
     poke,
     restartFresh,
@@ -1368,12 +1342,6 @@ export const useAgents = create<AgentState>((set, get) => {
     announce,
     isViewed,
   });
-
-  /** Place des mots de l’utilisateur dans la file : devant tout le reste, derrière les siens déjà en route. */
-  const ahead = (queued: QueuedMessage[], item: QueuedMessage) => {
-    const at = queued.filter((other) => other.immediate).length;
-    return [...queued.slice(0, at), item, ...queued.slice(at)];
-  };
 
   /**
    * Le harnais a le message : la réponse en cours continue sous lui. `ended` : elle s’est finie pendant l’envoi.
@@ -1400,39 +1368,7 @@ export const useAgents = create<AgentState>((set, get) => {
       ...(ack === "processing" || covered ? {} : { delivery: ack ?? "sending" }),
     };
     setQueue(id, (items) => items.filter((item) => item.id !== queued.id));
-    patchConversation(id, (latest) => {
-      // La photo de début passe au nouveau tour : la fin de la réponse dira tout ce qui a changé depuis.
-      const last = latest.turns.at(-1);
-      const carried =
-        last?.status === "running" ? { snapshot: last.snapshot, undoUnavailable: last.undoUnavailable } : {};
-      // La suite répond aussi à la demande dictée qu’elle prolonge : elle se dit (AP-38). Une demande de la pastille
-      // est dite par le cœur : la marque l’en ferait dire deux fois.
-      const user =
-        last?.status === "running" && last.user.spoken && !isSpokenRequest(turn.user)
-          ? { ...turn.user, spoken: true }
-          : turn.user;
-      return {
-        ...latest,
-        turns: [
-          ...latest.turns.map((item, index) => {
-            if (index !== latest.turns.length - 1) return item;
-            const items = answer.length ? item.items.slice(0, -1) : item.items;
-            return item.status === "running"
-              ? {
-                  ...item,
-                  items,
-                  status: "done" as const,
-                  endedAt: Math.max(item.startedAt, Date.now()),
-                  snapshot: undefined,
-                  undoUnavailable: undefined,
-                }
-              : { ...item, items };
-          }),
-          { ...turn, user, ...carried },
-        ],
-        updatedAt: Date.now(),
-      };
-    });
+    patchConversation(id, (latest) => ({ ...latest, turns: slideTurns(latest, turn, answer), updatedAt: Date.now() }));
     if (covered) {
       await finishTurn(id, "done");
       return;
@@ -2315,7 +2251,7 @@ export const useAgents = create<AgentState>((set, get) => {
       // Le relevé se recolle en bas pour montrer le message envoyé.
       set((state) => ({ follow: { ...state.follow, [id]: (state.follow[id] ?? 0) + 1 } }));
       // Les mots de l’utilisateur (`now`) partent tout de suite, jamais derrière la file, et ne coupent jamais un travail.
-      const pending = runtime.queued.some((item) => item.immediate);
+      const pending = hasImmediate(runtime.queued);
       if (!busy && !pending && (options?.now || !runtime.queued.length)) {
         await startTurn(id, prepared, messageId);
         return;
@@ -2341,7 +2277,7 @@ export const useAgents = create<AgentState>((set, get) => {
       if (pending) return;
       // Comme OneApp, une file restée en attente (après une erreur ou un arrêt) part dans l’ordre : le message le plus
       // ancien d’abord, celui-ci à son tour.
-      const next = get().runtime[id]?.queued.find((item) => !item.sending);
+      const next = nextWaiting(get().runtime[id]?.queued);
       if (!next) return;
       setQueue(id, (queued) => queued.filter((item) => item.id !== next.id));
       await startTurn(id, next.message, next.id);
@@ -2436,48 +2372,11 @@ export const useAgents = create<AgentState>((set, get) => {
       return { id: created.id, ...(from === "user" ? { draft: structuredClone(source.turns[index].user) } : {}) };
     },
 
-    reorderQueued(id, queuedIds) {
-      const queue = get().runtime[id]?.queued ?? [];
-      const byId = new Map(queue.map((item) => [item.id, item]));
-      const ordered = queuedIds.flatMap((queuedId) => byId.get(queuedId) ?? []);
-      if (ordered.length !== queue.length || new Set(ordered).size !== queue.length) return;
-      setQueue(id, () => ordered);
-    },
-
-    moveQueued(id, queuedId, offset) {
-      const queue = [...(get().runtime[id]?.queued ?? [])];
-      const index = queue.findIndex((item) => item.id === queuedId);
-      if (index < 0 || index + offset < 0 || index + offset >= queue.length) return;
-      [queue[index], queue[index + offset]] = [queue[index + offset], queue[index]];
-      setQueue(id, () => queue);
-    },
-
-    sendQueuedNow(id, queuedId, options) {
-      // Une précision qui garde la réponse essaie une fois ; sinon elle reste un message ordinaire de la file.
-      if (options?.keepReply) return inTurn(id, () => deliverNow(id, queuedId));
-      setQueue(id, (queued) => {
-        const found = queued.find((item) => item.id === queuedId);
-        if (!found || found.immediate) return queued;
-        const rest = queued.filter((item) => item !== found);
-        return ahead(rest, { ...found, sending: true, immediate: true });
-      });
-      return inTurn(id, () => pump(id));
-    },
-
-    editQueued(id, queuedId, text) {
-      if (!text.trim()) throw new Error(messages().agent.store.typeMessage);
-      setQueue(id, (queued) =>
-        queued.map((item) =>
-          item.id === queuedId && !item.sending ? { ...item, message: { ...item.message, text } } : item,
-        ),
-      );
-    },
-
-    unqueue(id, queuedId) {
-      const found = get().runtime[id]?.queued.find((item) => item.id === queuedId);
-      if (found) setQueue(id, (queued) => queued.filter((item) => item.id !== queuedId));
-      return found?.message;
-    },
+    reorderQueued: queue.reorderQueued,
+    moveQueued: queue.moveQueued,
+    sendQueuedNow: queue.sendQueuedNow,
+    editQueued: queue.editQueued,
+    unqueue: queue.unqueue,
 
     async cancel(id, options) {
       // Le tour est arrêté tout de suite à l’écran, sans attendre la confirmation du CLI.
