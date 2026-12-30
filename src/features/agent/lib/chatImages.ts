@@ -1,4 +1,5 @@
-import { invoke } from "../../../lib/native";
+import { core } from "../core";
+
 import {
   citedLocalPaths,
   isAgentFileReference,
@@ -115,10 +116,12 @@ export function loadConversationImage(cwd: string, reference: string): Promise<s
     cache.set(key, known);
     return known;
   }
-  const loading = invoke<{ dataUrl: string }>("files.readImage", {
-    path: normalizeAgentFileReference(reference.trim()),
-    base: cwd || undefined,
-  }).then((result) => result.dataUrl);
+  const loading = core
+    .filesReadImage<{ dataUrl: string }>({
+      path: normalizeAgentFileReference(reference.trim()),
+      base: cwd || undefined,
+    })
+    .then((result) => result.dataUrl);
   loading.catch(() => cache.delete(key));
   cache.set(key, loading);
   while (cache.size > maxCachedImages) cache.delete(cache.keys().next().value as string);

@@ -3,7 +3,8 @@ import { create } from "zustand";
 import { messages } from "../../../i18n";
 import { intlLocale } from "../../../i18n/format";
 import { errorMessage } from "../../../lib/errors";
-import { invoke } from "../../../lib/native";
+import { core } from "../core";
+
 import { effortLabel } from "../effort";
 import {
   aliasName,
@@ -73,7 +74,7 @@ export const useAgentPreferences = create<PreferencesState>((set, get) => ({
     try {
       const keys = Object.keys(PREFERENCE_KEYS) as Array<keyof AgentPreferences>;
       // Toutes les préférences du panneau en un appel.
-      const read = await invoke<Record<string, unknown>>("settings.getMany", {
+      const read = await core.settingsGetMany<Record<string, unknown>>({
         keys: keys.map((key) => PREFERENCE_KEYS[key]),
       });
       const values = { ...EMPTY_PREFERENCES };
@@ -90,7 +91,7 @@ export const useAgentPreferences = create<PreferencesState>((set, get) => ({
     const previous = get().values;
     set({ values: { ...previous, [key]: value } });
     try {
-      await invoke("settings.set", { key: PREFERENCE_KEYS[key], value });
+      await core.settingsSet({ key: PREFERENCE_KEYS[key], value });
     } catch (error) {
       set({ values: { ...get().values, [key]: previous[key] } });
       throw error;

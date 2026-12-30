@@ -32,13 +32,14 @@ import { type AlfredMessages, messages, useT } from "../../i18n";
 import { formatNumber } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
 import { slugify } from "../../lib/fold";
-import { invoke, pickFiles, pickSaveFile } from "../../lib/native";
+import { pickFiles, pickSaveFile } from "../../lib/native";
 import { SECTION_COLORS, type SectionColor } from "../../lib/types";
 import { accentColor } from "../../runtime/accent";
 import { BASE_THEME, KEEP_MINUTES, useAppearanceStore } from "../../shell/appearance";
 import { notify } from "../../shell/notifications";
 import { soclePlatform } from "../../shell/socle";
 import { useShell } from "../../shell/store";
+import { core } from "./core";
 
 // L’éditeur de thème n’est chargé qu’à l’ouverture de sa fenêtre (AGENTS.md, « Montage »).
 const ThemeEditorModal = lazy(() => import("./ThemeEditorModal").then((m) => ({ default: m.ThemeEditorModal })));
@@ -102,7 +103,7 @@ export function useAppearance() {
 /** Écrit l’accent de l’espace ouvert (`default` : celui du thème). Un échec rejette la promesse. */
 export async function changeAccent(next: string): Promise<void> {
   const accent = next === "default" ? null : next;
-  await invoke("space.updateLayout", {
+  await core.spaceUpdateLayout({
     accent,
     message: accent ? `Couleur d’accent : ${accentLabel(messages(), accent)}` : "Couleur d’accent par défaut",
   });
@@ -179,7 +180,7 @@ export async function importTheme(): Promise<{ theme: SocleTheme; issues: string
   const [path] = await pickFiles(t.appearance.importDialog, { extensions: ["json"] });
   if (!path) return null;
   try {
-    const text = await invoke<string>("themes.read", { path });
+    const text = await core.themesRead<string>({ path });
     const parsed = parseTheme(text, socleMessages(useAppearanceStore.getState().locale));
     if (!parsed.theme) throw new Error([t.appearance.importNotTheme, ...parsed.issues].join(" "));
     return { theme: parsed.theme, issues: parsed.issues };
@@ -195,7 +196,7 @@ export async function exportTheme(theme: SocleTheme): Promise<void> {
   const destination = await pickSaveFile(t.appearance.exportDialog, `${theme.name}.json`);
   if (!destination) return;
   try {
-    await invoke("themes.export", { destination, content: serializeTheme(theme) });
+    await core.themesExport({ destination, content: serializeTheme(theme) });
     notify({ title: t.appearance.exported, description: destination, tone: "success" });
   } catch (failure) {
     notify({ title: t.appearance.notExported, description: errorMessage(failure), tone: "error" });

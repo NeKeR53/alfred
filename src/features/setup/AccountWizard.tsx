@@ -17,7 +17,7 @@ import { slugify } from "../../lib/fold";
 import { openExternal } from "../../lib/native";
 import type { ModuleSummary } from "../../lib/types";
 import { notify } from "../../shell/notifications";
-import { urlError } from "../clients/AccountEditor";
+import type { ClientsController } from "../clients/api";
 import {
   type AuthType,
   type ClientConfig,
@@ -25,14 +25,17 @@ import {
   type ClientInstanceItem,
   type ClientItem,
   type ClientMethod,
+  createFromTemplate,
   type FailureReason,
+  ParamFields,
+  paramErrors,
+  paramValues,
   probeAddress,
   saveInstance,
+  templateOf,
   testClient,
+  urlError,
 } from "../clients/api";
-import { createFromTemplate, templateOf } from "../clients/fromTemplate";
-import { ParamFields, paramErrors, paramValues } from "../clients/ParamFields";
-import type { ClientsController } from "../clients/useClients";
 import { listVault, saveVaultEntry, type VaultKind } from "../vault/api";
 import type { NeedPlan } from "./flow";
 

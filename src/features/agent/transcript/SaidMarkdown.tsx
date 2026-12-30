@@ -5,8 +5,7 @@
  * Chemin de chargement : le texte s’affiche tout de suite ; l’état de la voix se lit après, sans le déplacer.
  */
 import { useEffect } from "react";
-import { replaySaid } from "../../voice/api";
-import { useVoice } from "../../voice/store";
+import { replaySaid, useVoice } from "../../voice/api";
 import { AgentMarkdown } from "./AgentMarkdown";
 
 interface Props {

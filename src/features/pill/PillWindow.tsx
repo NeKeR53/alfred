@@ -12,9 +12,23 @@ import { Companion, type CompanionArea, Tuxedo } from "socle-ui";
 import { useT } from "../../i18n";
 import { useAppearanceStore } from "../../shell/appearance";
 import { soclePlatform } from "../../shell/socle";
-import { meterOf } from "../meetings/meter";
+import { meterOf } from "../meetings/light";
 import { useSpaceAccent } from "./accent";
 import { useActivities } from "./activities";
+import {
+  answerCard,
+  hushVoice,
+  openAgentThread,
+  openCard,
+  pickItem,
+  pressTool,
+  replyTo,
+  run,
+  seeContent,
+  shutCard,
+  stopWork,
+} from "./cardActions";
+import { agentCard, cardOf, picturesOf } from "./cards";
 import {
   bringFront,
   cancelMeetingReply,
@@ -37,21 +51,7 @@ import {
   undoAction,
   writeInCard,
   writeInstead,
-} from "./api";
-import {
-  answerCard,
-  hushVoice,
-  openAgentThread,
-  openCard,
-  pickItem,
-  pressTool,
-  replyTo,
-  run,
-  seeContent,
-  shutCard,
-  stopWork,
-} from "./cardActions";
-import { agentCard, cardOf, picturesOf } from "./cards";
+} from "./core";
 import { noticeId } from "./notices";
 import { escapePill, usePill } from "./store";
 import { checkRow, useSuite } from "./suite";

@@ -4,9 +4,14 @@ import { Button, Checkbox, EmptyState, Modal, SearchInput } from "socle-ui";
 import { useT } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { Stack } from "../../kit";
-import { effortLabel } from "../agent/effort";
-import { type HarnessModel, PROVIDER_LABEL, type Provider } from "../agent/harness";
-import { modelOptionLabel, type ShownModels } from "../agent/panel/agentPreferences";
+import {
+  effortLabel,
+  type HarnessModel,
+  modelOptionLabel,
+  PROVIDER_LABEL,
+  type Provider,
+  type ShownModels,
+} from "../agent/api";
 
 export function ShownModelsDialog({
   provider,

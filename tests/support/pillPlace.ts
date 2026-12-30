@@ -1,5 +1,12 @@
 import type { UserEvent } from "@testing-library/user-event";
-import type { PillNotice, PillPlace, PillQuestion, PillReport, PillStack, PillView } from "../../src/features/pill/api";
+import type {
+  PillNotice,
+  PillPlace,
+  PillQuestion,
+  PillReport,
+  PillStack,
+  PillView,
+} from "../../src/features/pill/core";
 import { noticeId } from "../../src/features/pill/notices";
 
 /** L’icône d’Alfred près de l’heure, sous Windows : la fenêtre de la pastille est à l’écran, le texte tient dans la barre. */

@@ -6,6 +6,7 @@
  * le disque se lit à l’ouverture (`agents.taskCourse`) et les complète. Lecture lente : squelette ; en panne : le dire
  * et « Réessayer », jamais un déroulé vide.
  */
+
 import { useEffect, useState } from "react";
 import {
   Accordion,
@@ -21,8 +22,8 @@ import {
 } from "socle-ui";
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
 import { type Activity, activityItems } from "./Activities";
+import { core } from "./core";
 import type { AgentTask, TaskActivity } from "./harness";
 import type { Conversation } from "./model";
 import { useAgents } from "./store";
@@ -65,7 +66,7 @@ export default function WorkView({ conversation, task }: { conversation: Convers
   // biome-ignore lint/correctness/useExhaustiveDependencies: « Réessayer » relit.
   useEffect(() => {
     let open = true;
-    void invoke<TaskCourse | null>("agents.taskCourse", { conversation: conversation.id, taskId: task.taskId }).then(
+    void core.agentsTaskCourse<TaskCourse | null>({ conversation: conversation.id, taskId: task.taskId }).then(
       (found) => open && setSaved(found?.items ? found : emptyCourse),
       (reason) => open && setError(errorMessage(reason)),
     );

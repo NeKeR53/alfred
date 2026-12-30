@@ -8,19 +8,19 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { App } from "../src/App";
+import { SUGGESTED_MARKETPLACE } from "../src/app/welcome/ModulesStep";
 import { useHarnesses } from "../src/features/agent/harness/installed";
 import { closeOnboarding } from "../src/features/setup/Onboarding";
 import { renderWithSocle as render, selectButton } from "../src/features/space/sections.test-helper";
 import { useShell } from "../src/shell/store";
-import { SUGGESTED_MARKETPLACE } from "../src/shell/welcome/ModulesStep";
-import { closeWelcome } from "../src/shell/welcome/store";
+import { closeWelcome } from "../src/shell/welcomeStore";
 import { FakeBackend } from "./support/fakeBackend";
 import { hoverRow } from "./support/rows";
 import { compileRubrics } from "./support/settings";
 import { findShellNavigation } from "./support/shell";
 
 beforeAll(async () => {
-  await Promise.all([compileRubrics(), import("../src/shell/welcome/Accueil")]);
+  await Promise.all([compileRubrics(), import("../src/app/welcome/Accueil")]);
 }, 60_000);
 
 beforeEach(() => {

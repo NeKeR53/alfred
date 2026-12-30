@@ -2,10 +2,9 @@
  * Ce qui attend l’utilisateur, à côté de chaque rubrique du menu. Lu dans ce qu’Alfred tient déjà en mémoire : aucune
  * commande. Un état pas encore lu ne montre aucun nombre.
  */
-import { useActivityAttention } from "../activity/useTracked";
+import { useActivityAttention } from "../activity/api";
 import type { ModuleUpdate } from "../modules/api";
-import { accountsToFix } from "../modules/page/accountRows";
-import { countPendingUpdates, type ModuleOverview, useModules } from "../modules/store";
+import { accountsToFix, countPendingUpdates, type ModuleOverview, useModules } from "../modules/api";
 
 /** Un module attend un geste : son réglage à finir, sa mise à jour à faire, son partage en échec. */
 function waitingModules(modules: readonly ModuleOverview[], updates: readonly ModuleUpdate[]): number {

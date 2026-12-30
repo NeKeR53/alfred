@@ -28,7 +28,7 @@ import {
   type PublishProblem,
   publishProblems,
   type UpdatePlan,
-} from "./api";
+} from "./core";
 import { Bullets, Facts } from "./lists";
 
 function AccessList({ accesses }: { accesses: ModuleAccess[] }) {

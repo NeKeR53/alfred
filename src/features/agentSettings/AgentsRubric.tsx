@@ -7,10 +7,9 @@ import { Bot, Folder, Globe } from "lucide-react";
 import { ChoiceDrawing } from "socle-ui";
 import { useT } from "../../i18n";
 import type { RubricView } from "../../shell/types";
-import type { Autonomy } from "../agent/harness";
-import { useAgentPreferences, usePreferences } from "../agent/panel/agentPreferences";
-import { sessionHoursOf } from "../agent/thread";
-import { useRosterRubric } from "../roster/RosterSettings";
+import type { Autonomy } from "../agent/api";
+import { sessionHoursOf, useAgentPreferences, usePreferences } from "../agent/api";
+import { useRosterRubric } from "../roster/api";
 import { useArchivedSection } from "./ArchivedConversations";
 import { useAgentDefaults } from "./defaults";
 

@@ -1,8 +1,8 @@
 /** AP-155, AP-156 : pour chaque genre de carte, une seule façon d’ouvrir, et chaque bouton dit ce qu’il fait. */
 import { describe, expect, it } from "vitest";
 import { messages } from "../../i18n";
-import type { PillNotice, PillQuestion } from "./api";
 import { cardOf, type Drawn } from "./cards";
+import type { PillNotice, PillQuestion } from "./core";
 import { askOf, contentsOf } from "./reading/ask";
 
 const drawn = (): Drawn => ({

@@ -7,7 +7,7 @@
  */
 import { useStore } from "zustand";
 import { createDomainStore, storeFamily, useRetain } from "../../shell/domainStore";
-import { type HeardPhrase, saidPhrases } from "./api";
+import { type HeardPhrase, saidPhrases } from "./core";
 import { useVoice } from "./store";
 
 export const heardStore = storeFamily((conversation: string) =>

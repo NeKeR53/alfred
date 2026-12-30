@@ -4,13 +4,14 @@
  * émet `automations:changed` ou `schedules:changed` au début et à la fin de chaque passage, `webhooks:changed` à
  * chaque appel reçu. Les actions (`model.ts`) ne relisent pas : elles attendent ces événements.
  */
+
 import { type AlfredMessages, messages } from "../../i18n";
-import { invoke } from "../../lib/native";
 import { createDomainStore } from "../../shell/domainStore";
-import type { RecentRuns } from "../journal/store";
+import type { RecentRuns } from "../journal/api";
 import type { ScheduleItem } from "../schedules/api";
 import type { WebhookItem } from "../webhooks/api";
-import type { AutomationsList } from "./api";
+import type { AutomationsList } from "./core";
+import { core } from "./core";
 import { type Automation, fromSchedule, fromSpace, fromWebhook } from "./model";
 
 export interface AutomationsData extends AutomationsList {
@@ -22,9 +23,9 @@ export const automationsStore = createDomainStore<AutomationsData>({
   name: "automatisations",
   read: async () => {
     const [space, schedules, webhooks] = await Promise.all([
-      invoke<AutomationsList>("automations.list"),
-      invoke<ScheduleItem[]>("schedules.list"),
-      invoke<WebhookItem[]>("webhooks.list"),
+      core.automationsList<AutomationsList>(),
+      core.schedulesList<ScheduleItem[]>(),
+      core.webhooksList<WebhookItem[]>(),
     ]);
     // Une réponse partielle (cœur plus ancien, test) ne casse pas la page : ce qui manque est vide.
     return {

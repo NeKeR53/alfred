@@ -6,7 +6,7 @@
 import type { CompanionSheet } from "socle-ui";
 import { create } from "zustand";
 import { errorMessage } from "../../lib/errors";
-import { onVoiceEvent } from "../voice/api";
+import { onVoiceEvent } from "../voice/light";
 import {
   CLOSED_VIEW,
   dismissPill,
@@ -21,7 +21,7 @@ import {
   readMuted,
   readPill,
   readPlace,
-} from "./api";
+} from "./core";
 
 interface PillStore {
   view: PillView;

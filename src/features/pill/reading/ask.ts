@@ -5,9 +5,9 @@
  */
 import type { SheetAsk } from "socle-ui";
 import { messages } from "../../../i18n";
-import { answerAction, answerChoice, answerItem, answerText, approveItem, type PillQuestion, showItem } from "../api";
 import { run } from "../cardActions";
 import { proposalOf } from "../cards";
+import { answerAction, answerChoice, answerItem, answerText, approveItem, type PillQuestion, showItem } from "../core";
 import type { Content } from "./useSheets";
 
 /** Début de l’identifiant d’un contenu annoncé (`contents.rs`) : il ne demande rien. */

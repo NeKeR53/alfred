@@ -1,6 +1,6 @@
 /** Le rangement d’un contenu pour la grande vue (AP-124) : rien ne se perd, un envoi reste mot pour mot. */
 import { describe, expect, it } from "vitest";
-import type { PillShow } from "../api";
+import type { PillShow } from "../core";
 import { arrangementOf, excerptOf, headOf, knownDomains, readingOf } from "./arrange";
 import { htmlToText, isHtml } from "./html";
 import { filesOf, peopleOf, roleOf, signedLine } from "./people";

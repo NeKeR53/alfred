@@ -3,8 +3,8 @@ import { Button, Code, Modal, TextArea } from "socle-ui";
 import { useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
 import type { ResolvedFunction } from "../../lib/types";
+import { core } from "./core";
 
 type Schema = {
   type?: string | string[];
@@ -83,7 +83,7 @@ export function TryDialog({ fn, onClose }: { fn: ResolvedFunction; onClose: () =
     setRunning(true);
     setResult(undefined);
     try {
-      const output = await invoke("functions.call", { function: fn.reference, input: parsed.value });
+      const output = await core.functionsCall({ function: fn.reference, input: parsed.value });
       setResult({ ok: true, output });
     } catch (failure) {
       setResult({ ok: false, message: errorMessage(failure) });

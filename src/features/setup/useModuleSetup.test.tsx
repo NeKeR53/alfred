@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("../../lib/native");
 
 import { invoke, onNativeEvent } from "../../lib/native";
-import type { SetupStep } from "./api";
+import type { SetupStep } from "./core";
 import { useModuleSetup, useReadyServicesReload } from "./useModuleSetup";
 
 let states: Record<string, SetupStep["state"]>;

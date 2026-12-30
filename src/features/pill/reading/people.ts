@@ -2,7 +2,7 @@
 
 import type { SheetPerson } from "socle-ui";
 import { fold } from "../../../lib/fold";
-import type { PillShow } from "../api";
+import type { PillShow } from "../core";
 
 export type Role = "from" | "to" | "cc" | "bcc" | "subject" | "date" | "files";
 export type Field = NonNullable<PillShow["fields"]>[number];

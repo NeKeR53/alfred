@@ -1,8 +1,8 @@
 /** Claude Code, Codex et OpenCode en cartes : la même dans Modèles et dans Premiers pas. */
 import type { Hue, ProgramCard } from "socle-ui";
 import { openExternal } from "../../lib/native";
-import type { Probe } from "../agent/harness/installed";
-import { PROVIDER_LABEL, type Provider } from "../agent/harness/types";
+import type { Probe } from "../agent/api";
+import { PROVIDER_LABEL, type Provider } from "../agent/api";
 
 /** Ce que l’utilisateur fait hors d’Alfred : prendre le programme, puis s’y connecter dans un terminal. */
 const PROGRAMS: Record<Provider, { site: string; login: string; hue: Hue; letter: string }> = {

@@ -3,11 +3,13 @@
  * modèle, API et modèle), et les modules dont les données ne passent que par eux. Le cœur fait respecter la règle ;
  * l’interface s’en sert pour ne proposer que des modèles secrets à un module secret, et pour le dire.
  */
+
 import { create } from "zustand";
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { AlfredError, invoke, onNativeEvent } from "../../lib/native";
-import type { Provider } from "../agent/harness/types";
+import { AlfredError } from "../../lib/native";
+import type { Provider } from "../agent/api";
+import { core, coreEvents } from "./core";
 
 /** Tous les modèles d’un hôte ou d’un harnais. */
 export const ANY_MODEL = "*";
@@ -32,16 +34,16 @@ export interface SecretListing {
   service: { name: string; secret: boolean } | null;
 }
 
-const readSecrets = () => invoke<SecretListing>("ai.secret.list");
+const readSecrets = () => core.aiSecretList<SecretListing>();
 
 export const setSecretModel = (
   args:
     | { kind: "harness"; provider: Provider; model?: string; secret: boolean }
     | { kind: "remote"; baseUrl?: string; host?: string; model?: string; secret: boolean },
-) => invoke<SecretListing>("ai.secret.setModel", args);
+) => core.aiSecretSetModel<SecretListing>(args);
 
 export const setModuleSecret = (module: string, secret: boolean) =>
-  invoke<SecretListing>("ai.secret.setModule", { module, secret });
+  core.aiSecretSetModule<SecretListing>({ module, secret });
 
 /** Même règle que le cœur : un harnais sans modèle (celui du CLI) n’est secret que si tout le harnais l’est. */
 export function harnessSecret(models: SecretModels | undefined, provider: Provider, model?: string): boolean {
@@ -111,7 +113,7 @@ export function secrets(): Promise<SecretListing> {
 
 /** Relit la liste quand le cœur annonce un changement (`ai:secret`) ; rend de quoi arrêter l’écoute. */
 export function followSecrets(): () => void {
-  return onNativeEvent("ai:secret", () => useSecrets.getState().refresh());
+  return coreEvents.aiSecret(() => useSecrets.getState().refresh());
 }
 
 /** Erreur « module secret » : la même forme que celle du cœur (`detail.code = "ai-secret"`). */

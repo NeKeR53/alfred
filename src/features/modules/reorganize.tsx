@@ -9,8 +9,8 @@ import { Alert, Button, Checkbox, CheckboxGroup, Modal, ProgressBar, Select, Tex
 import { useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
-import { invoke } from "../../lib/native";
 import type { ModuleSummary, ResolvedPage, Snapshot } from "../../lib/types";
+import { core } from "./core";
 import { Bullets, Facts } from "./lists";
 
 const closeOn = (onClose: () => void) => (open: boolean) => {
@@ -28,10 +28,10 @@ export interface SplitPlan {
 
 const reorganizeApi = {
   merge: (source: string, target: string) =>
-    invoke<{ module: string; commit: string | null }>("modules.merge", { source, target }),
-  splitPlan: (module: string, pages: string[]) => invoke<SplitPlan>("modules.splitPlan", { module, pages }),
+    core.modulesMerge<{ module: string; commit: string | null }>({ source, target }),
+  splitPlan: (module: string, pages: string[]) => core.modulesSplitPlan<SplitPlan>({ module, pages }),
   split: (module: string, pages: string[], name: string) =>
-    invoke<{ module: string; commit: string | null }>("modules.split", { module, pages, name }),
+    core.modulesSplit<{ module: string; commit: string | null }>({ module, pages, name }),
 };
 
 /** Pages d’un module : onglets, panneaux de droite et pages des Réglages. */

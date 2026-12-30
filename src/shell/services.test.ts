@@ -10,7 +10,7 @@ vi.mock("../lib/native", async (original) => ({
   }),
 }));
 
-const { claimCapture, HIDDEN_WINDOW, subjectLabel, toResource, withinHidden } = await import("./services");
+const { claimCapture, HIDDEN_WINDOW, subjectLabel, toResource, withinHidden } = await import("../app/services");
 const { useShell } = await import("./store");
 
 describe("demande d’accord", () => {

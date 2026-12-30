@@ -5,10 +5,11 @@
  * n’est prise qu’avec son accord, gardé par le cœur (`moduleAgent.consent`) ; le cœur applique la même règle à
  * l’ouverture de chaque session (`module_agent.rs`).
  */
+
 import { create } from "zustand";
-import { invoke } from "../../lib/native";
 import type { ModuleSummary } from "../../lib/types";
 import { useShell } from "../../shell/store";
+import { core } from "./core";
 import type { Autonomy, Provider } from "./harness/types";
 import { useModuleModels } from "./moduleModel";
 import { agentModel } from "./pageModel";
@@ -34,16 +35,16 @@ export const useModuleAgentConsents = create<ConsentsState>((set, get) => ({
   consented: {},
   async load(module) {
     if (module in get().consented) return get().consented[module] ?? null;
-    const read = await invoke<{ consented: Autonomy | null }>("moduleAgent.status", { module });
+    const read = await core.moduleAgentStatus<{ consented: Autonomy | null }>({ module });
     set({ consented: { ...get().consented, [module]: read.consented ?? null } });
     return read.consented ?? null;
   },
   async consent(module) {
-    const read = await invoke<{ consented: Autonomy }>("moduleAgent.consent", { module });
+    const read = await core.moduleAgentConsent<{ consented: Autonomy }>({ module });
     set({ consented: { ...get().consented, [module]: read.consented } });
   },
   async revoke(module) {
-    await invoke("moduleAgent.revoke", { module });
+    await core.moduleAgentRevoke({ module });
     set({ consented: { ...get().consented, [module]: null } });
   },
 }));
@@ -68,7 +69,7 @@ export async function setImposedAgent(module: string, agent: ImposedAgent): Prom
   const cleaned = Object.fromEntries(Object.entries(agent).filter(([, value]) => value)) as ImposedAgent;
   patch(Object.keys(cleaned).length ? cleaned : undefined);
   try {
-    const read = await invoke<{ consented: Autonomy | null }>("moduleAgent.set", { module, agent: cleaned });
+    const read = await core.moduleAgentSet<{ consented: Autonomy | null }>({ module, agent: cleaned });
     useModuleAgentConsents.setState((state) => ({
       consented: { ...state.consented, [module]: read.consented ?? null },
     }));

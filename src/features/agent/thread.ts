@@ -14,7 +14,7 @@
  *
  * Ce fichier ne contient que des règles pures ; le magasin (`store.ts`) les applique.
  */
-import { ALFRED_AGENT } from "../roster/store";
+import { ALFRED_AGENT } from "../roster/api";
 import type { Conversation, ConversationHeader, Turn } from "./model";
 import { replayedHistory, splitSubject, utf8Length } from "./model";
 

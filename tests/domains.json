@@ -1,0 +1,22 @@
+{
+  "kernel": ["lib", "i18n"],
+  "platform": ["kit", "sdk", "runtime"],
+  "shell": ["shell"],
+  "assembly": ["app", "App.tsx", "main.tsx", "vite-env.d.ts"],
+  "domains": {
+    "accounts": ["access", "clients", "vault"],
+    "agents": ["agent", "agentSettings", "roster"],
+    "ai": ["aiModels"],
+    "automations": ["automations"],
+    "entry": ["activity", "background", "palette", "settings"],
+    "functions": ["functions", "jobs", "journal", "schedules", "states", "teamSync", "webhooks"],
+    "marketplace": ["updates"],
+    "meetings": ["meetings"],
+    "memory": ["memory"],
+    "pill": ["pill"],
+    "skills": ["scripts", "skills"],
+    "space": ["navigation", "space"],
+    "studio": ["modules", "profile", "setup"],
+    "voice": ["voice"]
+  }
+}

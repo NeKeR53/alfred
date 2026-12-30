@@ -4,9 +4,10 @@
  * de la console de la page. Sans lui, l’agent cherchait ces fichiers (grep, find, ls), relisait module.json et appelait
  * `page_logs` : jusqu’à 50 appels pour une simple correction.
  */
-import { invoke } from "../../lib/native";
+
 import { frameErrors } from "../../shell/frameErrors";
 import { type FrameLogEntry, readFrameLogs } from "../../shell/frameLogs";
+import { core } from "./core";
 
 /** Lignes de console gardées : la fin, là où est la cause d’une erreur récente. */
 const CONSOLE_LINES = 15;
@@ -41,6 +42,6 @@ export function pageRuntime(reference: string): string {
 
 /** Dossier complet de la page ; si Alfred ne peut pas le préparer, seul l’état d’exécution part. */
 export async function pageBrief(reference: string): Promise<string> {
-  const files = await invoke<string>("page.brief", { page: reference }).catch(() => "");
+  const files = await core.pageBrief<string>({ page: reference }).catch(() => "");
   return [files, pageRuntime(reference)].filter(Boolean).join("\n\n");
 }

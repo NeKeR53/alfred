@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { errorMessage } from "../../lib/errors";
 import { useLastKnown } from "../../shell/lastKnown";
-import { type LiveSettings, readLiveSettings, saveLiveSettings } from "./api";
+import { type LiveSettings, readLiveSettings, saveLiveSettings } from "./core";
 
 /** Ce que le cœur garde tant que rien n’est réglé. */
 export const LIVE_DEFAULTS: LiveSettings = { endSilenceMs: 700, idleSeconds: 0, bargeIn: true };

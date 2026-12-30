@@ -5,15 +5,16 @@
  * focus, puis dit au cœur si le système l’a reçue. Sans fenêtre principale, personne ne la réserve : le cœur rend la
  * panne à l’agent à l’échéance, jamais un succès.
  */
+
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { plain } from "../../lib/inlineText";
-import { invoke, notifySystem, onNativeEvent } from "../../lib/native";
+import { notifySystem } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { openConversation } from "../automations/agentRuns";
-import { openAnnounced } from "../pill/api";
-import { bindBell, readInPill } from "../pill/bell";
+import { openConversation } from "../automations/api";
+import { bindBell, openAnnounced, readInPill } from "../pill/api";
+import { core, coreEvents } from "./core";
 import { openThread } from "./threadActions";
 
 export interface AgentNotifyRequest {
@@ -40,7 +41,7 @@ async function handle(request: AgentNotifyRequest) {
   handled.add(request.requestId);
   let claimed: boolean;
   try {
-    claimed = await invoke<boolean>("ui.claim", { requestId: request.requestId });
+    claimed = await core.uiClaim<boolean>({ requestId: request.requestId });
   } catch (error) {
     // Pas de réservation : le cœur dit la panne à l’agent à l’échéance.
     console.warn("Notification d’agent non réservée :", error);
@@ -65,7 +66,7 @@ async function handle(request: AgentNotifyRequest) {
         ...(card && !request.content && request.tone !== "error" ? { isPlain: true } : {}),
       });
     if (request.told) {
-      await invoke("ui.resolve", { requestId: request.requestId, result: { system: false } });
+      await core.uiResolve({ requestId: request.requestId, result: { system: false } });
       return;
     }
     // Une panne de la notification du système n’est pas « non reçue » : sa raison remonte à l’agent.
@@ -73,11 +74,11 @@ async function handle(request: AgentNotifyRequest) {
       (received) => ({ system: received }),
       (failure: unknown) => ({ system: false, systemError: errorMessage(failure) }),
     );
-    await invoke("ui.resolve", { requestId: request.requestId, result: system });
+    await core.uiResolve({ requestId: request.requestId, result: system });
   } catch (error) {
-    await invoke("ui.resolve", { requestId: request.requestId, error: errorMessage(error) }).catch((failure: unknown) =>
-      console.warn("Panne de notification non remise au cœur :", failure),
-    );
+    await core
+      .uiResolve({ requestId: request.requestId, error: errorMessage(error) })
+      .catch((failure: unknown) => console.warn("Panne de notification non remise au cœur :", failure));
   }
 }
 
@@ -108,7 +109,7 @@ function openAction({ agent, conversation, page, content }: Target) {
     if (page) {
       useShell.getState().openPage(page);
       // La pastille annonçait la même page : son icône ne la compte plus.
-      return invoke<unknown>("pill.seen", { conversation: `page:${page}` });
+      return core.pillSeen<unknown>({ conversation: `page:${page}` });
     }
     return agent ? openThread(agent) : conversation ? openConversation(conversation) : undefined;
   };
@@ -140,13 +141,13 @@ let bound = false;
 export function bindAgentNotify() {
   if (bound) return;
   bound = true;
-  onNativeEvent("pill:told", (payload) => keepTold(payload as PillTold));
-  onNativeEvent("pill:contentsRead", (payload) => readInPill((payload as { contents: string[] }).contents));
+  coreEvents.pillTold((payload) => keepTold(payload as PillTold));
+  coreEvents.pillContentsRead((payload) => readInPill((payload as { contents: string[] }).contents));
   bindBell();
-  onNativeEvent("agent:notify", (payload) => void handle(payload as AgentNotifyRequest));
+  coreEvents.agentNotify((payload) => void handle(payload as AgentNotifyRequest));
   // La même lecture rend les contenus annoncés que personne n’a ouverts (sans `requestId`) : après un redémarrage, la
   // cloche est vide.
-  void invoke<Array<AgentNotifyRequest | PillTold>>("ui.waiting", { name: "agent:notify" }).then(
+  void core.uiWaiting<Array<AgentNotifyRequest | PillTold>>({ name: "agent:notify" }).then(
     (waiting) => {
       for (const one of waiting ?? []) {
         if ("requestId" in one) void handle(one);

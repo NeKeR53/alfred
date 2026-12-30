@@ -19,7 +19,7 @@ import {
   stopSpeaking,
   type VoicePreferences,
   type VoiceStatus,
-} from "./api";
+} from "./core";
 
 type Dictation = "idle" | "starting" | "listening" | "transcribing";
 

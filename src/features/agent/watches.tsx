@@ -8,14 +8,15 @@
  * Un suivi « perdu » (AP-151) est une commande de fond morte avec sa session : le message, écrit ici dans la langue de
  * l’utilisateur, donne les commandes et leur cause d’arrêt, et laisse l’agent juger.
  */
+
 import { useEffect, useState } from "react";
 import { Button, Modal } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
-import { invoke, onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
+import { core, coreEvents } from "./core";
 import { requestTurn, WATCH_TURN } from "./model";
 import { useAgents } from "./store";
 
@@ -73,7 +74,7 @@ async function deliver(watch: AgentWatch) {
   // Connue mais illisible pour le moment : le suivi attend, il n’est pas perdu.
   if (!conversation && headers?.some((header) => header.id === watch.conversation && !header.archived)) return false;
   if (!conversation || conversation.archived) {
-    await invoke("agents.watches.cancelConversation", { conversation: watch.conversation });
+    await core.agentsWatchesCancelConversation({ conversation: watch.conversation });
     return true;
   }
   // Un suivi perdu prolonge la demande : dite à la voix, sa suite se dit.
@@ -92,14 +93,14 @@ async function deliver(watch: AgentWatch) {
 }
 
 async function deliverFired() {
-  const pending = await invoke<AgentWatch[] | null>("agents.watches.pending").catch((error: unknown) => {
+  const pending = await core.agentsWatchesPending<AgentWatch[] | null>().catch((error: unknown) => {
     failed(messages().agent.watches.unread, error);
     return null;
   });
   // Un envoi refusé n’arrête pas les autres : le suivi reste à livrer, et cela se dit.
   for (const watch of pending ?? []) {
     try {
-      if (await deliver(watch)) await invoke("agents.watches.delivered", { id: watch.id });
+      if (await deliver(watch)) await core.agentsWatchesDelivered({ id: watch.id });
     } catch (error) {
       failed(messages().agent.watches.unsent, error);
     }
@@ -113,7 +114,7 @@ async function deliverFired() {
 export function bindAgentWatches() {
   if (!bound) {
     bound = true;
-    onNativeEvent("agent:watches", (payload) => {
+    coreEvents.agentWatches((payload) => {
       if ((payload as { fired?: boolean } | null)?.fired) void deliverWatches().catch(() => undefined);
     });
     onCoreCatchUp(deliverWatches);
@@ -130,7 +131,8 @@ export function useWatches(conversationId: string | undefined) {
     if (!conversationId) return;
     let alive = true;
     const load = () =>
-      void invoke<AgentWatch[] | null>("agents.watches.list", { conversation: conversationId })
+      void core
+        .agentsWatchesList<AgentWatch[] | null>({ conversation: conversationId })
         .then((list) => {
           if (!alive) return;
           const watches = (list ?? []).filter((watch) => watch.status === "waiting");
@@ -146,7 +148,7 @@ export function useWatches(conversationId: string | undefined) {
           }));
         });
     load();
-    const stop = onNativeEvent("agent:watches", load);
+    const stop = coreEvents.agentWatches(load);
     const stopCatchUp = onCoreCatchUp(load);
     return () => {
       alive = false;
@@ -166,7 +168,8 @@ const time = (ms: number) =>
 export function WatchModal({ watch, onClose }: { watch: AgentWatch; onClose: () => void }) {
   const t = useT();
   const cancel = () =>
-    void invoke("agents.watches.cancel", { id: watch.id })
+    void core
+      .agentsWatchesCancel({ id: watch.id })
       .then(onClose)
       .catch((error: unknown) => failed(t.agent.watches.notCancelled, error));
   return (
