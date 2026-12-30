@@ -146,7 +146,7 @@ fn uv_missing_message() -> String {
     "Ce module déclare des paquets Python, qu’Alfred installe avec uv, introuvable sur cet ordinateur. Installer uv (`brew install uv` sur Mac, ou la méthode de https://docs.astral.sh/uv/getting-started/installation/), puis rouvrir Alfred.".to_string()
 }
 
-pub(crate) use crate::programs::{find_program, uv};
+pub(crate) use crate::programs::uv;
 
 /// Variables passées à uv en plus de l’environnement réduit des scripts : sa configuration, le réseau de
 /// l’entreprise (certificats, proxy, miroir), et des sorties sans couleur. `env` lit l’environnement d’Alfred.
