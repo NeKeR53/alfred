@@ -66,7 +66,7 @@ fn sources() -> Vec<(String, String)> {
 }
 
 /// Le code seul, en ASCII : commentaires et chaînes effacés, modules de test retirés.
-fn code(source: &str) -> String {
+pub(crate) fn code(source: &str) -> String {
     let chars: Vec<char> = source.chars().collect();
     let mut out = String::with_capacity(source.len());
     let mut at = 0;

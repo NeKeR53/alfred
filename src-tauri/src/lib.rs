@@ -74,6 +74,8 @@ mod libraries;
 mod links;
 mod listening_pass;
 #[cfg(test)]
+mod layering;
+#[cfg(test)]
 mod loading_ratchet;
 mod marketplace;
 mod meetings;
