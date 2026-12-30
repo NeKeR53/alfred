@@ -819,6 +819,30 @@ pub fn ocr_file(info: &FileInfo, bytes: &[u8], ocr: Option<&dyn Ocr>) -> AppResu
 // Commandes
 // ---------------------------------------------------------------------------------------------------------------
 
+/// Ce que `FileInfo` dit d’un fichier reçu par le contrat.
+pub(crate) fn info_of(file: &api::Source<'_>) -> FileInfo {
+    FileInfo {
+        id: String::new(),
+        name: file.name.to_string(),
+        mime: file.mime.to_string(),
+        size: file.bytes.len() as u64,
+        sha256: file.sha256.to_string(),
+        created_at: String::new(),
+    }
+}
+
+/// La lecture d’un fichier pour un agent (AP-14), avec l’OCR et la description réglés pour Alfred. Bloquant.
+pub(crate) fn read_for_agent(state: &AppState, file: &api::Source<'_>, ocr_only: bool) -> AppResult<Value> {
+    let info = info_of(file);
+    let ocr = crate::ocr::reader_any(state)?;
+    if ocr_only {
+        return ocr_file(&info, file.bytes, ocr.as_deref());
+    }
+    let describer = crate::vision::describer_any(state);
+    let vision = describer.as_ref().map(|found| found.as_ref().map(|d| d as &dyn crate::vision::Describe)).map_err(Clone::clone);
+    extract_text(&info, file.bytes, ocr.as_deref(), vision)
+}
+
 fn with_extension(name: &str, extension: &str) -> String {
     let name = name.trim();
     if name.to_ascii_lowercase().ends_with(&format!(".{extension}")) {

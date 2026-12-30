@@ -21,8 +21,7 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{AppError, AppResult};
 
-/// Dossier des librairies, à la racine du module.
-pub const DIR: &str = "vendor";
+pub use crate::studio::api::DIR;
 const LOCK: &str = "libraries.json";
 const SOURCE: &str = "https://esm.sh";
 const REGISTRY: &str = "https://registry.npmjs.org";

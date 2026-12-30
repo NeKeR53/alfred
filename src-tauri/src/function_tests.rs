@@ -15,8 +15,7 @@ use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::space::{Effect, Expect, FunctionDecl, FunctionTest, ModuleManifest, Space};
 use crate::state::AppState;
 
-/// Appelant inscrit au journal pour un test.
-pub const CALLER: &str = "vérification";
+pub use crate::studio::api::CALLER;
 /// Sortie gardée avec un résultat, pour la montrer à l’utilisateur : au-delà, elle est coupée.
 const MAX_OUTPUT: usize = 4000;
 

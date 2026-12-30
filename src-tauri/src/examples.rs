@@ -15,6 +15,8 @@ use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::space::{FunctionDecl, FunctionExample, Space};
 use crate::state::AppState;
 
+pub use crate::studio::api::blocked;
+
 fn key(space: &Space) -> String {
     format!("examples:{}", space.root.to_string_lossy())
 }
@@ -56,14 +58,6 @@ pub fn set(state: &AppState, module: &str, on: bool) -> AppResult<Vec<String>> {
     }
     state.emit("examples:changed", json!({ "module": module, "on": on }));
     Ok(list)
-}
-
-/// Erreur rendue à une fonction qui tente de joindre un service en mode exemple.
-pub fn blocked(client: &str) -> AppError {
-    AppError::new(format!(
-        "Données d’exemple : aucune requête ne part vers le service « {client} ». Une fonction de connecteur déclare \
-         ce service dans `uses.clients` et rend alors ses `examples` à la place."
-    ))
 }
 
 /// Exemple qui répond à `input` : celui dont l’entrée est identique, sinon celui qui partage le plus de champs
@@ -125,6 +119,12 @@ pub fn respond(state: &AppState, reference: &str, declared: &FunctionDecl, input
         ),
     }
     result.map(|(_, output)| output)
+}
+
+/// `respond` pour un appelant qui ne tient que les exemples (`studio::api::Trials`).
+pub fn respond_with(state: &AppState, reference: &str, examples: &[crate::studio::api::Example<'_>], input: &Value, caller: &str) -> AppResult<Value> {
+    let examples = examples.iter().map(|one| FunctionExample { name: one.name.to_string(), input: one.input.clone(), output: one.output.clone() }).collect();
+    respond(state, reference, &FunctionDecl { examples, ..Default::default() }, input, caller)
 }
 
 /// Pour `check` : chaque sortie d’exemple respecte le schéma `output`, et chaque fonction de connecteur a des

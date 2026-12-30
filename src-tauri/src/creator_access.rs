@@ -22,8 +22,7 @@ use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use crate::{git, git_network, marketplace};
 
-/// Préférence du profil choisi (`user` ou `creator`), écrite par l’interface.
-pub const PROFILE_SETTING: &str = "shell.profile";
+pub use crate::studio::api::PROFILE_SETTING;
 /// Le droit vient d’être vérifié : `Report`.
 pub const CHECKED: &str = "creator:access";
 
