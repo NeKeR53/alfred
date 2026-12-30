@@ -21,11 +21,16 @@ import {
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
-import { RoutingLine } from "../roster/RoutingLine";
-import { placeRouting, type Routing } from "../roster/routing";
-import { knownAgents, rosterStore } from "../roster/store";
-import { TraceLine } from "../roster/TraceLine";
-import { type AgentTrace, placeTraces } from "../roster/traces";
+import {
+  type AgentTrace,
+  knownAgents,
+  placeRouting,
+  placeTraces,
+  type Routing,
+  RoutingLine,
+  rosterStore,
+  TraceLine,
+} from "../roster/api";
 import { useHeard } from "../voice/heard";
 import { Activities, type Activity, activityItems, hasActivityOutput, isRunning } from "./Activities";
 import { conversationLabel, useConversationLabel } from "./agentLabel";

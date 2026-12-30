@@ -22,9 +22,8 @@ import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
-import { setComposerDraft } from "../agent/drafts";
-import { ensureThread, openThread } from "../agent/threadActions";
-import { ALFRED_AGENT, knownAgents, rosterStore } from "../roster/store";
+import { ensureThread, openThread, setComposerDraft } from "../agent/api";
+import { ALFRED_AGENT, knownAgents, rosterStore } from "../roster/api";
 import {
   type AutomationAction,
   type AutomationDraft,

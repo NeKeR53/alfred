@@ -3,7 +3,7 @@
  * fenêtre change elle-même par le chemin du menu (`app:conversation`), et les préférences, qu’elle relit
  * (`settings:changed`). La fenêtre principale seule répond : les autres suivent.
  */
-import { useAgents } from "./store";
+
 import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { useAppearanceStore } from "../../shell/appearance";
@@ -11,6 +11,7 @@ import { notify } from "../../shell/notifications";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { useShortcuts } from "../../shell/shortcuts";
 import { useShell } from "../../shell/store";
+import { useAgents } from "./store";
 
 interface ConversationRequest {
   requestId: string;

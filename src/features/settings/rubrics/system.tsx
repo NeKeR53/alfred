@@ -6,12 +6,12 @@
  */
 import { ChartColumn, Code, Hammer, Play, ReceiptText, ShieldCheck, Users } from "lucide-react";
 import { Alert, Button, ChoiceDrawing, type SettingsSection, Stack, Text } from "socle-ui";
+import { startWelcome } from "../../../app/welcome/store";
 import { useT } from "../../../i18n";
 import { AlfredIcon } from "../../../shell/AlfredIcon";
 import { creationBlocked } from "../../../shell/creatorAccess";
 import { listIcon } from "../../../shell/icons";
 import { useShell } from "../../../shell/store";
-import { startWelcome } from "../../../app/welcome/store";
 import { useBackgroundSettings } from "../../background/settings";
 import { useProfile } from "../../profile/profile";
 

@@ -7,7 +7,7 @@
 import type { Hue } from "socle-ui";
 import { create } from "zustand";
 import { invoke, onNativeEvent } from "../../lib/native";
-import { type AgentDrawing, withDrawing } from "../roster/agentDrawing";
+import { type AgentDrawing, withDrawing } from "../roster/light";
 
 export interface PillActivity {
   id: string;

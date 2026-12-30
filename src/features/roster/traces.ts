@@ -13,7 +13,7 @@ import { useEffect } from "react";
 import { useStore } from "zustand";
 import { invoke } from "../../lib/native";
 import { createDomainStore, storeFamily } from "../../shell/domainStore";
-import type { Turn } from "../agent/model";
+import type { Turn } from "../agent/api";
 
 export type TraceKind =
   | "question"

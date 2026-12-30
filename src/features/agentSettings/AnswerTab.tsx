@@ -21,15 +21,19 @@ import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import type { RubricView } from "../../shell/types";
-import { effortLabel } from "../agent/effort";
-import { ALL_PROVIDERS, checkHarnesses, PROVIDER_LABEL, type Provider, useHarnesses } from "../agent/harness";
 import {
+  ALL_PROVIDERS,
+  checkHarnesses,
+  effortLabel,
   type ModelChoice,
   modelOptionLabel,
+  PROVIDER_LABEL,
+  type Provider,
   shownModelsOf,
   useAgentPreferences,
+  useHarnesses,
   usePreferences,
-} from "../agent/panel/agentPreferences";
+} from "../agent/api";
 import { ANY_MODEL, setSecretModel, useSecrets } from "../aiModels/secret";
 import { useSecretModelsSection } from "../aiModels/secretSettings";
 import { useAgentDefaults } from "./defaults";

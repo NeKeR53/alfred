@@ -71,7 +71,6 @@ import {
   startMenuZones,
   useMenuZones,
 } from "../shell/menuZones";
-import { useNavigationEditor } from "./navigationEditing";
 import { findPage, isTabHidden } from "../shell/navigationLayout";
 import { notify } from "../shell/notifications";
 import { closeView, type OpenedView, startOpenViews, useSectionViews, viewKey } from "../shell/openViews";
@@ -89,6 +88,7 @@ import type {
   BuiltInTab,
   PageToolsRenderer,
 } from "../shell/types";
+import { useNavigationEditor } from "./navigationEditing";
 
 export type {
   AgentPageRenderer,

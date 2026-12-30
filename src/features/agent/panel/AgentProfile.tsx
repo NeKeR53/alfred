@@ -25,13 +25,20 @@ import { rhythmLabel } from "../../activity/track";
 import { fromSpace } from "../../automations/model";
 import { automationsStore } from "../../automations/store";
 import { isTimed } from "../../automations/timed";
-import { type FolderDraft, folderLabel, folderNote, useAgentFolders } from "../../roster/AgentFolders";
-import { AgentLogoIcon } from "../../roster/agentLogo";
-import { automationsOf } from "../../roster/automationsOf";
-import { AUTONOMIES, readSkills, useList } from "../../roster/cardChoices";
-import { openAgentCard } from "../../roster/editRequest";
-import { markHue } from "../../roster/markHue";
-import type { RosterAgent } from "../../roster/store";
+import type { RosterAgent } from "../../roster/api";
+import {
+  AgentLogoIcon,
+  AUTONOMIES,
+  automationsOf,
+  type FolderDraft,
+  folderLabel,
+  folderNote,
+  markHue,
+  openAgentCard,
+  readSkills,
+  useAgentFolders,
+  useList,
+} from "../../roster/api";
 import { appliedAutonomy } from "../autonomy";
 import { ALL_PROVIDERS, type Autonomy, PROVIDER_LABEL, type Provider, usableProvider } from "../harness";
 import { formatDateTimeShort } from "../lib/delivery";

@@ -7,9 +7,7 @@ import { AgentMessage, type AgentMessageNature } from "socle-ui";
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
-import { formatDateTimeShort } from "../agent/lib/delivery";
-import { splitReport, splitSubject } from "../agent/model";
-import { openThread } from "../agent/threadActions";
+import { formatDateTimeShort, openThread, splitReport, splitSubject } from "../agent/api";
 import { ALFRED_AGENT } from "./store";
 import type { AgentTrace, TraceKind } from "./traces";
 

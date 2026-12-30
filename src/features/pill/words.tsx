@@ -9,7 +9,7 @@ import { isValidElement } from "react";
 import type { CompanionAgent, CompanionSheet, CompanionState, CompanionTool } from "socle-ui";
 import type { AlfredMessages } from "../../i18n";
 import { headlineInline, type Inline, type Mark, plain, readInline, sliceInline } from "../../lib/inlineText";
-import { AgentIcon } from "../roster/agentIcon";
+import { AgentIcon } from "../roster/light";
 import type { PillPhase, PillView } from "./api";
 import { FormattedText } from "./FormattedText";
 import { type PillAgent, type PillTeam, WORKER_AGENT } from "./team";

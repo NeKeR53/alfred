@@ -1,8 +1,7 @@
 /** En-tête d’un travail ouvert au centre (AP-142) : retour au fil par le nom de l’agent, titre, durée. */
 import { Button, Stack, Text } from "socle-ui";
 import { useT } from "../../i18n";
-import { AgentIcon } from "../roster/agentIcon";
-import { ALFRED_AGENT, knownAgents, rosterStore } from "../roster/store";
+import { AgentIcon, ALFRED_AGENT, knownAgents, rosterStore } from "../roster/api";
 import { agentName } from "./agentLabel";
 import type { AgentTask } from "./harness";
 import type { Conversation } from "./model";

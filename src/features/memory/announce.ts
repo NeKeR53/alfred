@@ -3,10 +3,11 @@
  * qu’il la ferme. Le cœur la demande (`memory:announce`) tant que `announced` n’est pas écrit ; l’accueil, qui montre
  * déjà ce réglage, l’écrit lui-même.
  */
+
+import { useWelcome } from "../../app/welcome/store";
 import { messages } from "../../i18n";
 import { onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
-import { useWelcome } from "../../app/welcome/store";
 import { openSettings } from "../settings/open";
 import { markMemoryAnnounced } from "./api";
 

@@ -4,8 +4,7 @@
  */
 import { ALFRED_LOCALES, alfredMessages, messages } from "../../i18n";
 import { invoke } from "../../lib/native";
-import { ALFRED_AGENT } from "../roster/store";
-import { tracesStore } from "../roster/traces";
+import { ALFRED_AGENT, tracesStore } from "../roster/api";
 import { isAgentConversation } from "./agentLabel";
 import { backgroundNews } from "./backgroundWork";
 import { delegates, delegationLines } from "./briefing";

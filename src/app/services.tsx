@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { Button, Modal } from "socle-ui";
+import { bindAgentApp } from "../features/agent/agentApp";
 import { isAgentsWindow } from "../features/agent/agentsWindow";
 import { answerViewRequest, bindConversationViews, type ViewRequest } from "../features/agent/conversationViews";
 import { watchMemoryAnnounce } from "../features/memory/announce";
@@ -13,7 +14,6 @@ import { watchMeetingMic } from "../features/voice/meetingMic";
 import { messages, useT } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { catchUpRequests, inTauri, invoke, noteRequest, notifySystem, onNativeEvent } from "../lib/native";
-import { bindAgentApp } from "../features/agent/agentApp";
 import { answerThemeRequest } from "../shell/agentThemes";
 import { onCoreCatchUp } from "../shell/coreLag";
 import { frameErrors } from "../shell/frameErrors";

@@ -12,12 +12,21 @@
 import { messages } from "../../i18n";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { useShell } from "../../shell/store";
-import { actionOf, isAgentConversation, noteDeclared } from "../agent/agentLabel";
-import { workAgent } from "../agent/backgroundWork";
-import type { PlanStep } from "../agent/harness";
-import { AUTOMATION_TURN, type Conversation, type ConversationRuntime, PILL_TURN, requestTurn } from "../agent/model";
-import { isViewed, useAgents } from "../agent/store";
-import { ALFRED_AGENT, knownAgents, rosterStore } from "../roster/store";
+import type { PlanStep } from "../agent/api";
+import {
+  AUTOMATION_TURN,
+  actionOf,
+  type Conversation,
+  type ConversationRuntime,
+  isAgentConversation,
+  isViewed,
+  noteDeclared,
+  PILL_TURN,
+  requestTurn,
+  useAgents,
+  workAgent,
+} from "../agent/api";
+import { ALFRED_AGENT, knownAgents, rosterStore } from "../roster/api";
 import { asView } from "./activities";
 
 /** Limites du cœur (`MAX_LABEL`, `MAX_DETAIL`) : plus long, il refuse. */

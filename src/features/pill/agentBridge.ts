@@ -19,11 +19,20 @@ import { invoke, onNativeEvent } from "../../lib/native";
 import { windowOwned } from "../../lib/windowOwned";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
-import { stopEntrusted } from "../agent/delegation";
-import { aboutTurn, hasRunningWork, markedText, PILL_TURN, type Turn } from "../agent/model";
-import { useAgents, waitForTurn } from "../agent/store";
-import { ensureThread, openThread } from "../agent/threadActions";
-import { noteUserWords, sendUserMessage } from "../agent/userWords";
+import {
+  aboutTurn,
+  ensureThread,
+  hasRunningWork,
+  markedText,
+  noteUserWords,
+  openThread,
+  PILL_TURN,
+  sendUserMessage,
+  stopEntrusted,
+  type Turn,
+  useAgents,
+  waitForTurn,
+} from "../agent/api";
 import { letOwnerClaimFirst, openConversation, runsHere } from "../automations/agentRuns";
 import { openSettings } from "../settings/open";
 import { hush } from "../voice/api";

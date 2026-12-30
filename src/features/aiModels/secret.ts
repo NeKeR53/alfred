@@ -7,7 +7,7 @@ import { create } from "zustand";
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { AlfredError, invoke, onNativeEvent } from "../../lib/native";
-import type { Provider } from "../agent/harness/types";
+import type { Provider } from "../agent/api";
 
 /** Tous les modèles d’un hôte ou d’un harnais. */
 export const ANY_MODEL = "*";

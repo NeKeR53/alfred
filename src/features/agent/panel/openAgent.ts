@@ -20,7 +20,7 @@ import {
   type RosterAgent,
   rosterStore,
   workingAgents,
-} from "../../roster/store";
+} from "../../roster/api";
 import { workAgent } from "../backgroundWork";
 import { useAgents } from "../store";
 import { type AgentPanelData, agentPanelStore } from "./agentPanelData";

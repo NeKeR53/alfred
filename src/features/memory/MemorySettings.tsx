@@ -20,8 +20,7 @@ import type { RubricView } from "../../shell/types";
 import { readModuleProviders } from "../aiModels/api";
 import { configureModule } from "../aiModels/configure";
 import { moduleTile } from "../modules/moduleTile";
-import { AgentLogoIcon } from "../roster/agentLogo";
-import { ALFRED_AGENT, knownAgents, rosterStore } from "../roster/store";
+import { AgentLogoIcon, ALFRED_AGENT, knownAgents, rosterStore } from "../roster/api";
 import {
   consolidateMemory,
   describeMemoryModel,

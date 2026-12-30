@@ -20,10 +20,8 @@ import { invoke, onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import type { Provider } from "../agent/harness";
-import { LATERAL_TURN, MAX_QUEUED_MESSAGES } from "../agent/model";
-import { useAgents } from "../agent/store";
-import { ensureThread } from "../agent/threadActions";
+import type { Provider } from "../agent/api";
+import { ensureThread, LATERAL_TURN, MAX_QUEUED_MESSAGES, useAgents } from "../agent/api";
 import { ALFRED_AGENT } from "./ids";
 
 export interface LateralMessage {

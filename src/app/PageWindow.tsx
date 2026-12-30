@@ -2,13 +2,13 @@ import { FileText } from "lucide-react";
 import { useEffect } from "react";
 import { Alert, EmptyState, Sidebar, AppShell as SocleShell } from "socle-ui";
 import { useT } from "../i18n";
-import { useSectionFrame } from "./AppShell";
 import { detailOpen, detailZone } from "../shell/DetailZone";
 import { findPage } from "../shell/navigationLayout";
 import { cleanView, openView } from "../shell/openViews";
 import { pageWindowParams } from "../shell/pageWindowMode";
 import { useShell } from "../shell/store";
 import type { AgentPageRenderer, AgentPanelRenderer, PageToolsRenderer } from "../shell/types";
+import { useSectionFrame } from "./AppShell";
 
 export { pageWindowReference } from "../shell/pageWindowMode";
 

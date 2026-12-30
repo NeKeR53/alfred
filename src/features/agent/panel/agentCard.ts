@@ -11,8 +11,8 @@ import { invoke } from "../../../lib/native";
 import { notify } from "../../../shell/notifications";
 import { type AutomationItem, saveAutomation } from "../../automations/api";
 import { automationsStore } from "../../automations/store";
-import type { FolderDraft } from "../../roster/AgentFolders";
-import { type RosterAgent, rosterStore } from "../../roster/store";
+import type { FolderDraft } from "../../roster/api";
+import { type RosterAgent, rosterStore } from "../../roster/api";
 import type { Provider } from "../harness";
 import { useAgents } from "../store";
 

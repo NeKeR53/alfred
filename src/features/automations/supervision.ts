@@ -8,9 +8,7 @@ import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { openActivity } from "../activity/open";
-import { setComposerDraft } from "../agent/drafts";
-import { formatDateTimeShort } from "../agent/lib/delivery";
-import { ensureThread, openThread } from "../agent/threadActions";
+import { ensureThread, formatDateTimeShort, openThread, setComposerDraft } from "../agent/api";
 
 /** Compte rendu d’un passage, tel que le cœur le rend pour « Reprendre avec ». */
 export interface RunReport {

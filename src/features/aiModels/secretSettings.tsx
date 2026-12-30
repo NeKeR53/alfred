@@ -8,9 +8,7 @@ import { Alert, type FormField, type Setting, type SettingsSection, useOpenForm 
 import { useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
-import { knownModels } from "../agent/harness";
-import { ALL_PROVIDERS } from "../agent/harness/installed";
-import { PROVIDER_LABEL, type Provider } from "../agent/harness/types";
+import { ALL_PROVIDERS, knownModels, PROVIDER_LABEL, type Provider } from "../agent/api";
 import { ANY_MODEL, followSecrets, modelLabel, type SecretListing, setSecretModel, useSecrets } from "./secret";
 
 /** La liste partagée, lue à l’ouverture de l’écran ; la dernière valeur reste affichée pendant une relecture. */

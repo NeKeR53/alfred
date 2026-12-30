@@ -5,7 +5,7 @@
 import { invoke } from "../../lib/native";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
-import { ALFRED_AGENT } from "../roster/store";
+import { ALFRED_AGENT } from "../roster/api";
 import { loadError, withoutTurns } from "./conversationLoading";
 import { type ConversationHeader, validateHeaders } from "./model";
 import type { AgentDefaults, AgentState } from "./store";

@@ -8,7 +8,7 @@ import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
 import { useShortcut } from "../../shell/shortcuts";
 import { isCreator, useShell } from "../../shell/store";
-import { ALFRED_AGENT, agentOfConversation, knownAgents, rosterStore, workingAgents } from "../roster/store";
+import { ALFRED_AGENT, agentOfConversation, knownAgents, rosterStore, workingAgents } from "../roster/api";
 import { AgentChat } from "./AgentChat";
 import { conversationLabel } from "./agentLabel";
 import { openAgentsWindow } from "./agentsWindow";

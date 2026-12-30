@@ -13,29 +13,30 @@
  * Chemin de chargement : Alfred et Builder sont connus sans le cœur, les fiches arrivent avec `roster.list`, les
  * questions avec `pill.state`. Une panne garde les entrées connues.
  */
-import { workAgent } from "./backgroundWork";
-import { toggleAgentProfile, useAgentProfileOpen } from "./conversationViews";
-import type { ConversationHeader } from "./model";
-import { useAgents } from "./store";
-import { type ConversationState, conversationState } from "./summary";
-import { openThread } from "./threadActions";
-import { markFailuresSeen } from "../automations/supervision";
-import { pillViewStore, threadTarget, type WaitingQuestion } from "../pill/waiting";
-import { openAgentCard } from "../roster/editRequest";
-import {
-  ALFRED_AGENT,
-  agentOfConversation,
-  knownAgents,
-  type RosterAgent,
-  rosterStore,
-  workingAgents,
-} from "../roster/store";
+
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
 import { isCreator, useShell } from "../../shell/store";
 import type { AgentEntry, AgentZone } from "../../shell/types";
+import { markFailuresSeen } from "../automations/supervision";
+import { pillViewStore, threadTarget, type WaitingQuestion } from "../pill/waiting";
+import {
+  ALFRED_AGENT,
+  agentOfConversation,
+  knownAgents,
+  openAgentCard,
+  type RosterAgent,
+  rosterStore,
+  workingAgents,
+} from "../roster/api";
+import { workAgent } from "./backgroundWork";
+import { toggleAgentProfile, useAgentProfileOpen } from "./conversationViews";
+import type { ConversationHeader } from "./model";
+import { useAgents } from "./store";
+import { type ConversationState, conversationState } from "./summary";
+import { openThread } from "./threadActions";
 
 /** États d’une conversation qui font dire « En cours » à l’entrée de son agent. */
 const BUSY: readonly ConversationState[] = ["working", "waiting"];

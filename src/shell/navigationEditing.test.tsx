@@ -2,14 +2,14 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { hoverRow } from "../../tests/support/rows";
+import { AppShell } from "../app/AppShell";
+import { applyLayoutChange } from "../app/navigationEditing";
 import { useModulesPage } from "../features/modules/page/open";
 import { useNavigationSections } from "../features/navigation/NavigationSettings";
 import { loadModulePage } from "../features/settings/tabs";
 import { invoke, openPageWindow } from "../lib/native";
 import type { ResolvedPage, ResolvedSection, Snapshot } from "../lib/types";
-import { AppShell } from "../app/AppShell";
 import { useMenuZones } from "./menuZones";
-import { applyLayoutChange } from "../app/navigationEditing";
 import { type FullLayout, project, SETTINGS_SECTION, setPageHidden } from "./navigationLayout";
 import { useNotifications } from "./notifications";
 import { useShell } from "./store";

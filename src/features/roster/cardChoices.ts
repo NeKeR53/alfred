@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
-import type { Autonomy } from "../agent/harness";
+import type { Autonomy } from "../agent/api";
 import type { Skill, SkillsList } from "../skills/store";
 
 export const AUTONOMIES: Autonomy[] = ["auto", "ask", "strict", "workspace"];

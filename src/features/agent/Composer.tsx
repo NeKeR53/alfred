@@ -21,7 +21,7 @@ import { useRetain } from "../../shell/domainStore";
 import { dropIsWithin, pageTakesDrop } from "../../shell/fileDrop";
 import { notify } from "../../shell/notifications";
 import { isCreator, useShell } from "../../shell/store";
-import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, rosterStore, workingAgents } from "../roster/store";
+import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, rosterStore, workingAgents } from "../roster/api";
 import { openSettings } from "../settings/open";
 import { DictationButton } from "../voice/DictationButton";
 import { spokenContext } from "../voice/spokenRequest";

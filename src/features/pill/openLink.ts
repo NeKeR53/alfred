@@ -3,7 +3,7 @@
  * cœur la ferme, sans répondre à sa question (AP-166). Une vidéo ou un son du disque s’ouvre dans la grande vue, à la
  * place de la diapo, et la rend ensuite (AP-179). Rien d’autre.
  */
-import { markdownUrl } from "../agent/lib/markdown";
+import { markdownUrl } from "../agent/light";
 import { followPillLink, openVideo } from "./api";
 import { sayError } from "./store";
 

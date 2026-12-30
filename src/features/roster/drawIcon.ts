@@ -5,6 +5,7 @@
  */
 import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
+import { loadOneShot } from "../agent/api";
 import type { AgentDrawing } from "./agentDrawing";
 
 export interface LookPreview {
@@ -24,7 +25,7 @@ export async function drawIcon(
   signal: AbortSignal,
   notADrawing: string,
 ): Promise<LookPreview & { glyph: AgentDrawing }> {
-  const { oneShot } = await import("../agent/oneShot");
+  const { oneShot } = await loadOneShot();
   let reason = notADrawing;
   for (let attempt = 0; attempt < 2; attempt++) {
     const answer = (await oneShot(

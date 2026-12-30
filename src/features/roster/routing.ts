@@ -10,7 +10,7 @@
 import { useEffect } from "react";
 import { invoke } from "../../lib/native";
 import { createDomainStore, type DomainStore } from "../../shell/domainStore";
-import type { Turn } from "../agent/model";
+import type { Turn } from "../agent/api";
 import type { LearnedModel } from "../aiModels/api";
 
 interface Named {

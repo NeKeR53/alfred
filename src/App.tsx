@@ -1,9 +1,15 @@
 import "./app/register";
 import { lazy, Suspense, useEffect } from "react";
 import { ErrorBoundary, Stack } from "socle-ui";
+import { AppShell } from "./app/AppShell";
+import { PageWindow, pageWindowReference } from "./app/PageWindow";
+import { usePerformanceMonitor } from "./app/PerformanceMonitorHost";
+import { ShellServices } from "./app/services";
+import { useWelcome } from "./app/welcome/store";
 import { AgentPage, AgentTopBarActions, ConversationTracking, useAgentTitle } from "./features/agent/AgentPage";
 import { bindAgentNotify } from "./features/agent/agentNotify";
 import { isAgentsWindow, serveAgentsWindow } from "./features/agent/agentsWindow";
+import { useAgentZone } from "./features/agent/agentZone";
 import { useAgentDetailOpen, useAgentDetailTabs } from "./features/agent/conversationViews";
 import { checkHarnesses, useInstalledProviders } from "./features/agent/harness";
 import { ModuleAgentDetail, ModuleAgentPage } from "./features/agent/ModuleAgentPage";
@@ -19,18 +25,12 @@ import { bindBellCount } from "./features/pill/bell";
 import { buildSettingsTabs } from "./features/settings/tabs";
 import { OnboardingHost } from "./features/setup/Onboarding";
 import { useT } from "./i18n";
-import { AppShell } from "./app/AppShell";
-import { useAgentZone } from "./features/agent/agentZone";
 import { useNewConversationShortcut } from "./shell/newConversationShortcut";
-import { PageWindow, pageWindowReference } from "./app/PageWindow";
 import { isSecondaryWindow } from "./shell/pageWindowMode";
-import { usePerformanceMonitor } from "./app/PerformanceMonitorHost";
-import { ShellServices } from "./app/services";
 import { useShortcuts } from "./shell/shortcuts";
 import { startScreen } from "./shell/startScreen";
 import { useShell } from "./shell/store";
 import type { AgentPageRenderer } from "./shell/types";
-import { useWelcome } from "./app/welcome/store";
 
 // Accueil du premier lancement : chargé seulement quand il s’affiche.
 const Accueil = lazy(() => import("./app/welcome/Accueil").then((m) => ({ default: m.Accueil })));

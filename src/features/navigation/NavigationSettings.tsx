@@ -6,10 +6,10 @@
 import { ChevronDown, ChevronRight, Eye, EyeOff, Package, SquareArrowOutUpRight } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { Button, EmptyState, IconButton, InlineEdit, type SettingsSection, SortableList, Stack, Text } from "socle-ui";
+import { applyLayoutChange, IconDialog } from "../../app/navigationEditing";
 import { useT } from "../../i18n";
 import type { ModuleSummary, ResolvedPage, ResolvedSection, Snapshot } from "../../lib/types";
 import { isImageIcon, SectionIcon } from "../../shell/icons";
-import { applyLayoutChange, IconDialog } from "../../app/navigationEditing";
 import {
   findSection,
   isModuleHidden,

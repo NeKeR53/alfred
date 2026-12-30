@@ -45,7 +45,7 @@ import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import type { RubricView } from "../../shell/types";
-import { ALL_PROVIDERS, checkHarnesses, useHarnesses } from "../agent/harness/installed";
+import { ALL_PROVIDERS, checkHarnesses, useHarnesses } from "../agent/api";
 import { programCard } from "../agentSettings/programs";
 import { type AiProviders, readProviders, setProvider } from "../aiModels/api";
 import { moduleHue } from "../modules/moduleTile";

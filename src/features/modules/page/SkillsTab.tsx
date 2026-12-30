@@ -44,8 +44,7 @@ import { listIcon } from "../../../shell/icons";
 import { notify } from "../../../shell/notifications";
 import { useShell } from "../../../shell/store";
 import type { RubricView } from "../../../shell/types";
-import { AgentLogoIcon } from "../../roster/agentLogo";
-import { knownAgents, rosterStore } from "../../roster/store";
+import { AgentLogoIcon, knownAgents, rosterStore } from "../../roster/api";
 import { openSettings } from "../../settings/open";
 import { AddSkillsDialog } from "../../skills/AddSkillsDialog";
 import {

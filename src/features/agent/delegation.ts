@@ -35,7 +35,7 @@ import { extractJson } from "../../lib/jsonSchema";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
-import { ALFRED_AGENT, BUILDER_AGENT } from "../roster/ids";
+import { ALFRED_AGENT, BUILDER_AGENT } from "../roster/api";
 import { isSpokenRequest, spokenContext } from "../voice/spokenRequest";
 import { taskAction } from "./agentLabel";
 import type { Autonomy, Provider } from "./harness";

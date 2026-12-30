@@ -14,7 +14,7 @@
  */
 import { invoke } from "../../../lib/native";
 import { createDomainStore, storeFamily } from "../../../shell/domainStore";
-import { ALFRED_AGENT, BUILDER_AGENT } from "../../roster/store";
+import { ALFRED_AGENT, BUILDER_AGENT } from "../../roster/api";
 import type { Autonomy, Provider } from "../harness";
 import { type Conversation, replayedHistory, utf8Length } from "../model";
 import { MAX_SESSION_BYTES, MAX_SESSION_TURNS, sessionTurns } from "../thread";

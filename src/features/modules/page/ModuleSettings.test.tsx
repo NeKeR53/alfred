@@ -4,11 +4,11 @@ import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../../../lib/native");
 
+import { SettingsModal } from "../../../app/SettingsModal";
 import { invoke, onNativeEvent, pickFile, pickFolder } from "../../../lib/native";
 import type { ModuleSummary, ResolvedFunction, Snapshot } from "../../../lib/types";
 import { SETTINGS_SECTION } from "../../../shell/navigationLayout";
 import { useNotifications } from "../../../shell/notifications";
-import { SettingsModal } from "../../../app/SettingsModal";
 import { useShell } from "../../../shell/store";
 import { useModuleAgentConsents } from "../../agent/moduleAgent";
 import { useModuleModels } from "../../agent/moduleModel";

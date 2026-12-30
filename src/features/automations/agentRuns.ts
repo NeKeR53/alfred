@@ -18,16 +18,27 @@ import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
 import { useShell } from "../../shell/store";
-import { isBackgroundWork, workAgent } from "../agent/backgroundWork";
-import { AUTOMATION_TURN, type Conversation, lastAssistantText } from "../agent/model";
-import { moduleOf, moduleRule } from "../agent/moduleModel";
-import { loadPageChoice } from "../agent/pageChoices";
-import { declaredModel, modelSummary, pageAgentModelOf } from "../agent/pageModel";
-import { useAgentPreferences } from "../agent/panel/agentPreferences";
-import { useAgents, waitForTurn } from "../agent/store";
-import { openThread, runAutonomy } from "../agent/threadActions";
+import {
+  AUTOMATION_TURN,
+  type Conversation,
+  declaredModel,
+  isBackgroundWork,
+  lastAssistantText,
+  loadOneShot,
+  loadPageChoice,
+  modelSummary,
+  moduleOf,
+  moduleRule,
+  openThread,
+  pageAgentModelOf,
+  runAutonomy,
+  useAgentPreferences,
+  useAgents,
+  waitForTurn,
+  workAgent,
+} from "../agent/api";
 import { secretRefused } from "../aiModels/secret";
-import { rosterStore } from "../roster/store";
+import { rosterStore } from "../roster/api";
 
 /** Page dont l’agent tient une conversation neuve d’automatisation. */
 export interface AgentRunPage {
@@ -416,7 +427,7 @@ export interface OneShotRunRequest {
 async function handleOneShot(request: OneShotRunRequest) {
   if (!firstTime(request.requestId)) return;
   await answer(request.requestId, async () => {
-    const { oneShot } = await import("../agent/oneShot");
+    const { oneShot } = await loadOneShot();
     const caller = request.alfred ? "meetings" : `automation:${request.automation}`;
     return oneShot(request.request, caller, request.module ?? caller, request.alfred);
   });

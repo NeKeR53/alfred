@@ -36,15 +36,19 @@ import { errorMessage } from "../../lib/errors";
 import { invoke } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { ALL_PROVIDERS, type Autonomy, PROVIDER_LABEL, type Provider, usableProvider } from "../agent/harness";
 import {
+  ALL_PROVIDERS,
+  type Autonomy,
   modelOptionLabel,
+  PROVIDER_LABEL,
+  type Provider,
   shownModelsOf,
+  threadOf,
+  usableProvider,
   useAgentPreferences,
+  useAgents,
   useHarnessCatalog,
-} from "../agent/panel/agentPreferences";
-import { useAgents } from "../agent/store";
-import { threadOf } from "../agent/thread";
+} from "../agent/api";
 import { moduleSecret, useSecrets } from "../aiModels/secret";
 import type { AutomationItem, AutomationsList } from "../automations/api";
 import { AgentFolders, useAgentFolders } from "./AgentFolders";

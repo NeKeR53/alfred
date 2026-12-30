@@ -1,4 +1,3 @@
-import { slots, type UsePageReloads } from "./slots";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FrameView } from "socle-ui";
 import { messages } from "../i18n";
@@ -26,6 +25,7 @@ import { registerEntryActions } from "./menuZones";
 import { notify } from "./notifications";
 import { registerSnapshotTarget } from "./pageSnapshot";
 import { registerRefreshTarget } from "./refreshShortcut";
+import { slots, type UsePageReloads } from "./slots";
 import { useShell } from "./store";
 import { onTopBarAction } from "./topBarActions";
 import { onTopBarQuery, topBarQueryOf } from "./topBarSearchStore";

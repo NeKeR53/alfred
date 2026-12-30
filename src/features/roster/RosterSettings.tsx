@@ -16,7 +16,7 @@ import { useRetain } from "../../shell/domainStore";
 import { listIcon } from "../../shell/icons";
 import { notify } from "../../shell/notifications";
 import { isCreator, useShell } from "../../shell/store";
-import { openThread } from "../agent/threadActions";
+import { openThread } from "../agent/api";
 import { AgentForm } from "./AgentForm";
 import { AgentLogoIcon } from "./agentLogo";
 import { useAgentCardRequest } from "./editRequest";

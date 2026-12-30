@@ -9,12 +9,9 @@ import { type SettingsSection, useConfirm } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { localDateTime } from "../../i18n/format";
 import { notify } from "../../shell/notifications";
-import { conversationLabel } from "../agent/agentLabel";
-import { useComposerDrafts } from "../agent/drafts";
-import type { ConversationHeader } from "../agent/model";
-import { useAgents } from "../agent/store";
-import { AgentLogoIcon } from "../roster/agentLogo";
-import { ALFRED_AGENT, knownAgents, rosterStore } from "../roster/store";
+import type { ConversationHeader } from "../agent/api";
+import { conversationLabel, useAgents, useComposerDrafts } from "../agent/api";
+import { AgentLogoIcon, ALFRED_AGENT, knownAgents, rosterStore } from "../roster/api";
 
 /** « 4 nov. 2026 ». */
 const date = localDateTime({ day: "numeric", month: "short", year: "numeric" });

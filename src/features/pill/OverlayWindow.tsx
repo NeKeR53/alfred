@@ -11,8 +11,7 @@
 import { useEffect, useState } from "react";
 import { PreviewOverlay, type PreviewSheet } from "socle-ui";
 import { messages } from "../../i18n";
-import { loadConversationImage } from "../agent/lib/chatImages";
-import { useLoadedImages } from "../agent/transcript/LoadedImage";
+import { loadConversationImage, useLoadedImages } from "../agent/light";
 import { useMeetingSheets } from "../meetings/bigMeeting";
 import { CLOSED_VIEW, closePreview, type PillView, reduceMeeting, showInFront } from "./api";
 import { arrangementOf, isFile } from "./reading/arrange";

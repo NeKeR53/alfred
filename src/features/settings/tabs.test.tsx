@@ -5,11 +5,11 @@ import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/native");
 
+import { SettingsModal } from "../../app/SettingsModal";
 import { en } from "../../i18n/locales/en";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { ModuleSummary, ResolvedPage } from "../../lib/types";
 import { SETTINGS_SECTION } from "../../shell/navigationLayout";
-import { SettingsModal } from "../../app/SettingsModal";
 import { useShell } from "../../shell/store";
 import type { BuiltInTab } from "../../shell/types";
 import { openModules, useModulesPage } from "../modules/page/open";

@@ -4,12 +4,12 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../lib/native");
 
+import { useShortcutsRubric } from "../app/ShortcutSettings";
 import type { PillShortcuts } from "../features/pill/api";
 import { renderSections } from "../features/space/sections.test-helper";
 import { invoke } from "../lib/native";
 import { forgetLastKnown } from "./lastKnown";
 import { useNotifications } from "./notifications";
-import { useShortcutsRubric } from "../app/ShortcutSettings";
 import { isMac, shortcutOf, shortcutOwner, useShortcut, useShortcuts } from "./shortcuts";
 
 let stored: unknown;

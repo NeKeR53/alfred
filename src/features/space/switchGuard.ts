@@ -1,7 +1,6 @@
 import type { ConfirmOptions } from "socle-ui";
 import { invoke } from "../../lib/native";
-import { useAgents } from "../agent/store";
-import { conversationState } from "../agent/summary";
+import { conversationState, useAgents } from "../agent/api";
 
 /** Travail en cours que le passage à un autre espace interromprait. */
 interface BusyWork {
