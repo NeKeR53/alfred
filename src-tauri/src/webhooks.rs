@@ -19,7 +19,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::{valid_id, ModuleManifest, Space, WebhookDecl};
+use crate::space::{local_function, valid_id, ModuleManifest, Space, WebhookDecl};
 use crate::state::AppState;
 
 /// Taille maximale du corps d’un appel.
@@ -308,19 +308,6 @@ fn declared(space: &Space, hook: &str) -> AppResult<(ModuleManifest, WebhookDecl
     Ok((manifest, declaration))
 }
 
-fn writable(space: &Space, module: &str) -> AppResult<ModuleManifest> {
-    let manifest = space.module(module)?;
-    if manifest.read_only() {
-        return Err(AppError::new(crate::space::imported_refusal(&manifest)));
-    }
-    Ok(manifest)
-}
-
-fn function_exists(space: &Space, manifest: &ModuleManifest, function: &str) -> bool {
-    manifest.functions.iter().any(|declared| declared.id == function)
-        && space.function_file(&manifest.id, function).is_file()
-}
-
 fn hook_url(state: &AppState, hook: &str) -> Option<String> {
     state.server().ok().map(|server| format!("http://127.0.0.1:{}/hooks/{hook}", server.port))
 }
@@ -341,24 +328,11 @@ fn list(state: &AppState, only: Option<&str>) -> AppResult<Value> {
                 "function": webhook.function,
                 "url": hook_url(state, &hook),
                 "lastReceivedAt": last,
-                "functionExists": function_exists(&space, &manifest, &webhook.function),
+                "functionExists": space.has_function(&manifest, &webhook.function),
             }));
         }
     }
     Ok(Value::Array(items))
-}
-
-/// Accepte « fonction » ou « module/fonction » du même module : un webhook ne déclenche que son propre module.
-fn local_function(module: &str, function: &str) -> AppResult<String> {
-    let local = match function.split_once('/') {
-        Some((owner, local)) if owner == module => local,
-        Some(_) => return Err(AppError::new("Un webhook ne peut déclencher qu’une fonction de son propre module.")),
-        None => function,
-    };
-    if !valid_id(local) {
-        return Err(AppError::new(format!("Fonction invalide : « {function} ».")));
-    }
-    Ok(local.to_string())
 }
 
 fn declare(state: &AppState, args: &Value) -> AppResult<Value> {
@@ -368,9 +342,9 @@ fn declare(state: &AppState, args: &Value) -> AppResult<Value> {
     if !valid_id(&id) {
         return Err(AppError::new("Identifiant de webhook invalide : minuscules, chiffres et tirets uniquement."));
     }
-    let function = local_function(&module, &arg::<String>(args, "function")?)?;
+    let function = local_function(&module, &arg::<String>(args, "function")?, crate::i18n::fr("Un webhook ne peut déclencher qu’une fonction de son propre module."))?;
     let description = opt_arg::<String>(args, "description")?.unwrap_or_default();
-    let mut manifest = writable(&space, &module)?;
+    let mut manifest = space.writable_module(&module)?;
     let declaration = WebhookDecl { id: id.clone(), description, function };
     match manifest.webhooks.iter_mut().find(|declared| declared.id == id) {
         Some(existing) => *existing = declaration,
@@ -386,7 +360,7 @@ fn remove(state: &AppState, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
     let hook: String = arg(args, "hook")?;
     let (module, id) = split_hook(&hook)?;
-    let mut manifest = writable(&space, module)?;
+    let mut manifest = space.writable_module(module)?;
     manifest.webhooks.retain(|declared| declared.id != id);
     space.write_module(&manifest)?;
     // Un webhook recréé plus tard sous le même nom recevra un nouveau secret.

@@ -13,7 +13,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::space::{valid_id, ModuleManifest, ScheduleDecl, Space};
+#[cfg(test)]
+use crate::space::ModuleManifest;
+use crate::space::{local_function, valid_id, ScheduleDecl, Space};
 use crate::state::AppState;
 
 /// Intervalle de réveil de la boucle : une planification part au plus 30 secondes après son heure.
@@ -498,19 +500,6 @@ fn declared(space: &Space, schedule: &str) -> AppResult<(String, ScheduleDecl)> 
     Ok((module.to_string(), declaration))
 }
 
-fn writable(space: &Space, module: &str) -> AppResult<ModuleManifest> {
-    let manifest = space.module(module)?;
-    if manifest.read_only() {
-        return Err(AppError::new(crate::space::imported_refusal(&manifest)));
-    }
-    Ok(manifest)
-}
-
-fn function_exists(space: &Space, manifest: &ModuleManifest, function: &str) -> bool {
-    manifest.functions.iter().any(|declared| declared.id == function)
-        && space.function_file(&manifest.id, function).is_file()
-}
-
 fn list(state: &AppState, now: NaiveDateTime, only: Option<&str>) -> AppResult<Value> {
     let space = state.space()?;
     let key = space.key();
@@ -551,27 +540,12 @@ fn list(state: &AppState, now: NaiveDateTime, only: Option<&str>) -> AppResult<V
                 // Enregistrée en français ; montrée dans la langue de l’utilisateur.
                 "lastError": run_state.last_error.as_deref().map(crate::i18n::translate),
                 "nextRunAt": next,
-                "functionExists": function_exists(&space, &manifest, &declaration.function),
+                "functionExists": space.has_function(&manifest, &declaration.function),
                 "problem": trigger.err().map(|error| crate::i18n::translate(&error.message)),
             }));
         }
     }
     Ok(Value::Array(items))
-}
-
-/// Accepte « fonction » ou « module/fonction » du même module : une planification ne déclenche que son module.
-fn local_function(module: &str, function: &str) -> AppResult<String> {
-    let local = match function.split_once('/') {
-        Some((owner, local)) if owner == module => local,
-        Some(_) => {
-            return Err(AppError::new("Une planification ne peut déclencher qu’une fonction de son propre module."))
-        }
-        None => function,
-    };
-    if !valid_id(local) {
-        return Err(AppError::new(format!("Fonction invalide : « {function} ».")));
-    }
-    Ok(local.to_string())
 }
 
 fn declare(state: &AppState, args: &Value) -> AppResult<Value> {
@@ -586,14 +560,14 @@ fn declare(state: &AppState, args: &Value) -> AppResult<Value> {
     let declaration = ScheduleDecl {
         id: id.clone(),
         description: opt_arg::<String>(args, "description")?.unwrap_or_default(),
-        function: local_function(&module, &arg::<String>(args, "function")?)?,
+        function: local_function(&module, &arg::<String>(args, "function")?, crate::i18n::fr("Une planification ne peut déclencher qu’une fonction de son propre module."))?,
         every_minutes: opt_arg(args, "everyMinutes")?,
         every_seconds: opt_arg(args, "everySeconds")?,
         at: opt_arg(args, "at")?,
         input: args.get("input").cloned().unwrap_or(Value::Null),
     };
     Trigger::of(&declaration)?;
-    let mut manifest = writable(&space, &module)?;
+    let mut manifest = space.writable_module(&module)?;
     match manifest.schedules.iter_mut().find(|declared| declared.id == id) {
         Some(existing) => *existing = declaration,
         None => manifest.schedules.push(declaration),
@@ -608,7 +582,7 @@ fn remove(state: &AppState, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
     let schedule: String = arg(args, "schedule")?;
     let (module, id) = split_schedule(&schedule)?;
-    let mut manifest = writable(&space, module)?;
+    let mut manifest = space.writable_module(module)?;
     manifest.schedules.retain(|declared| declared.id != id);
     space.write_module(&manifest)?;
     lock_db(state)?.execute(
