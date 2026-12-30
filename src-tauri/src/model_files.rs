@@ -31,6 +31,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::accounts::api::{blocking, field, Secrets};
 use crate::error::{opt_arg, AppError, AppResult};
 use crate::state::AppState;
 
@@ -284,15 +285,15 @@ pub fn source(state: &AppState) -> AppResult<Source> {
     Ok(resolve_source(setting(state)?.as_deref(), env("HF_ENDPOINT").as_deref()))
 }
 
-async fn setting_token() -> AppResult<Option<String>> {
-    let secret = crate::vault::read_secret_async(TOKEN_SECRET).await?;
-    Ok(crate::vault::field(secret.as_ref(), "token").map(str::to_string))
+async fn setting_token(state: &AppState) -> AppResult<Option<String>> {
+    let secret = state.port::<dyn Secrets>().read_async(TOKEN_SECRET).await?;
+    Ok(field(secret.as_ref(), "token").map(str::to_string))
 }
 
 /// État de la source, pour Réglages : jamais la valeur d’un jeton, seulement sa présence.
 async fn source_status(state: &AppState) -> AppResult<Value> {
     let source = source(state)?;
-    let has_token = setting_token().await?.is_some();
+    let has_token = setting_token(state).await?.is_some();
     let login_file = token_file(env).is_file();
     Ok(json!({
         "endpoint": source.endpoint,
@@ -322,9 +323,10 @@ async fn set_source(state: &AppState, args: &Value) -> AppResult<Value> {
     let token = args.get("token");
     let clear = endpoint.is_none() || token.is_some_and(|token| token.as_str().is_none_or(|text| text.trim().is_empty()));
     if clear {
-        crate::vault::blocking(|| crate::vault::delete_secret(TOKEN_SECRET)).await?;
+        let secrets = state.port::<dyn Secrets>();
+        blocking(move || secrets.delete(TOKEN_SECRET)).await?;
     } else if let Some(text) = token.and_then(Value::as_str) {
-        crate::vault::write_secret_async(TOKEN_SECRET, json!({ "token": text.trim() })).await?;
+        state.port::<dyn Secrets>().write_async(TOKEN_SECRET, json!({ "token": text.trim() })).await?;
     }
     source_status(state).await
 }
@@ -459,7 +461,7 @@ pub async fn fetch(
     let source = source(state)?;
     // Le jeton du réglage ne sert qu’à la source du réglage : sans elle, le trousseau n’est pas lu, et sa panne ne retient
     // pas un modèle public.
-    let kept = if source.origin == Origin::Setting { setting_token().await? } else { None };
+    let kept = if source.origin == Origin::Setting { setting_token(state).await? } else { None };
     // Ni réglage ni variable : le fichier de `huggingface-cli login`.
     let token = resolve_token(&source, kept, env_token()).or_else(login_token);
     if source.origin == Origin::Default {

@@ -11,6 +11,7 @@ use crate::ai::api::*;
 use crate::error::{AppError, AppResult};
 use crate::learned::{actions, adresse, gestes, journal, model, pastille};
 use crate::ports::Ports;
+use crate::space::api::ModuleManifest;
 use crate::state::AppState;
 use crate::{ai_local, ai_providers, ai_secret, decisions, learned, model_files};
 
@@ -35,14 +36,14 @@ impl Engines for Providers {
     fn declares(&self, state: &AppState, module: &str, capability: Capability) -> bool {
         ai_providers::declares(state, module, capability)
     }
-    fn module_steps(&self, state: &AppState, manifest: &Value) -> AppResult<Vec<Value>> {
-        ai_providers::module_steps_of(state, manifest)
+    fn module_steps(&self, state: &AppState, manifest: &ModuleManifest) -> Vec<Value> {
+        ai_providers::module_steps(state, manifest)
     }
-    fn module_warnings(&self, manifest: &Value) -> AppResult<Vec<String>> {
-        ai_providers::module_warnings_of(manifest)
+    fn module_warnings(&self, manifest: &ModuleManifest) -> Vec<String> {
+        ai_providers::module_warnings(manifest)
     }
-    fn manifest_problems(&self, manifest: &Value) -> AppResult<Vec<String>> {
-        ai_providers::manifest_problems_of(manifest)
+    fn manifest_problems(&self, manifest: &ModuleManifest) -> Vec<String> {
+        ai_providers::manifest_problems(manifest)
     }
     fn memory_model(&self, state: &AppState) -> AppResult<Value> {
         ai_providers::memory_model(state)

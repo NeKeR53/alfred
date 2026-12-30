@@ -19,7 +19,7 @@ use sha2::Digest;
 
 use super::pastille::{option_text, ALFRED, FOLLOWS, ID};
 use super::store::{normal, Example, Source, Store, Written};
-use crate::agent_roster::Routable;
+use crate::agents::api::{Roster, Routable};
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
@@ -279,7 +279,7 @@ pub fn prune(store: &Store, agents: &[Routable]) -> AppResult<()> {
 /// `agent_examples` : Alfred écrit les exemples de départ d’un agent, d’après sa fiche.
 pub fn write(state: &AppState, args: &Value) -> AppResult<Value> {
     let id = crate::error::arg::<String>(args, "agent")?;
-    let agents = crate::agent_roster::routable(state)?;
+    let agents = state.port::<dyn Roster>().routable(state)?;
     let Some(agent) = agents.iter().find(|agent| agent.id == id) else {
         let known: Vec<&str> = agents.iter().map(|agent| agent.id.as_str()).collect();
         return Err(AppError::new(format!("« {id} » n’est pas un agent valide de l’aiguilleur ({}).", known.join(", "))));
