@@ -21,8 +21,5 @@
     "turn_photos",
     "user_themes"
   ],
-  "remaining": [
-    "reorganize → agent_pages",
-    "space → agent_pages"
-  ]
+  "remaining": []
 }
