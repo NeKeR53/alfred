@@ -23,7 +23,7 @@ use super::{model, pastille};
 use crate::error::{opt_arg, AppResult};
 use crate::state::AppState;
 
-pub use crate::ai::api::{Correction, Entry, GestureDone, Learned, Named, Rate, Solo, Status};
+pub use crate::ai::api::{Correction, Entry, Learned, Named, Rate, Solo, Status};
 
 /// Ce que le fil d’Alfred écoute pour relire le journal.
 pub const EVENT: &str = "learned:journal";

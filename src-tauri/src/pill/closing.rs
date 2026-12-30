@@ -65,7 +65,7 @@ impl Pill {
 fn asker(state: &AppState, question: &Question) -> String {
     match question.conversation.strip_prefix(super::tell::AGENT_TARGET) {
         Some(agent) => agent.to_string(),
-        None => crate::agent_roster::agent_of(state, &question.conversation),
+        None => state.port::<dyn crate::agents::api::Roster>().agent_of(state, &question.conversation),
     }
 }
 
@@ -78,8 +78,8 @@ fn is_mine(state: &AppState, question: &Question, conversation: &str, agent: &st
 fn within_reach(state: &AppState, conversation: &str) -> Vec<Question> {
     let open = pill().open_questions();
     crate::blocking::run(|| {
-        let agent = crate::agent_roster::agent_of(state, conversation);
-        let all = agent == crate::agent_roster::ALFRED;
+        let agent = state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation);
+        let all = agent == crate::agents::api::ALFRED;
         open.into_iter().filter(|question| all || is_mine(state, question, conversation, &agent)).collect()
     })
 }
@@ -93,7 +93,7 @@ fn listed(questions: &[Question]) -> Vec<Value> {
 pub(crate) fn with_open(state: &AppState, conversation: &str, client_id: Option<&str>, text: String) -> String {
     let from_elsewhere = client_id.is_some_and(|client| {
         client.starts_with("automation-")
-            || client.strip_prefix("lateral:").is_some_and(|message| crate::blocking::run(|| crate::agent_roster::lateral_informs(state, message)))
+            || client.strip_prefix("lateral:").is_some_and(|message| crate::blocking::run(|| state.port::<dyn crate::agents::api::Delegations>().lateral_informs(state, message)))
     });
     if !from_elsewhere || text.starts_with('/') {
         return text;
@@ -150,7 +150,7 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
     let mut told = json!({ "closed": true, "id": id, "question": question.question });
     // Répondue (ailleurs, ou dans ce fil) : la suite n’est pas à garder (AP-182). Remplacée ou dépassée, rien ne change.
     if said("answer").is_some() || said("reason").as_deref() == Some("answered") {
-        let turn = crate::agents::session::turn_of(state, conversation);
+        let turn = state.port::<dyn crate::agents::api::Sessions>().turn_of(state, conversation);
         let mut pill = pill();
         pill.settle_question(&question);
         if let Some(turn) = turn {
@@ -169,7 +169,7 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
 /// La question s’en va. La sienne : rien ne part, son agent n’est pas relancé. Celle d’un autre : sa réponse part à
 /// celui qui attend (`true`), sinon il apprend qu’elle est fermée, comme si elle était écartée.
 async fn retire(state: &Arc<AppState>, conversation: &str, question: Question, answer: Option<String>) -> bool {
-    let mine = crate::blocking::run(|| is_mine(state, &question, conversation, &crate::agent_roster::agent_of(state, conversation)));
+    let mine = crate::blocking::run(|| is_mine(state, &question, conversation, &state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation)));
     let nobody = mine || question.own.is_some() || question.is_announced();
     pill().drop_twin(&question);
     if let Some(words) = answer.clone().filter(|_| !nobody && question.automation.is_none()) {
@@ -181,7 +181,7 @@ async fn retire(state: &Arc<AppState>, conversation: &str, question: Question, a
     pill().forget(&question.id);
     if question.automation.is_some() {
         let sent = answer.is_some();
-        crate::agents::session::answer_own(&question.id, &answer.unwrap_or_else(|| crate::i18n::tr("Fermée sans réponse")));
+        state.port::<dyn crate::agents::api::Approvals>().answer(&question.id, &answer.unwrap_or_else(|| crate::i18n::tr("Fermée sans réponse")));
         super::publish(state, false);
         return sent;
     }

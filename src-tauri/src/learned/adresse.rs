@@ -19,7 +19,9 @@ use super::{Decided, Definition, Outcome, Owner, Waited, WAIT};
 use crate::error::AppError;
 use crate::state::AppState;
 
-pub use crate::ai::api::{calls_alfred, Action, Call, Choice, Speaker, ADDRESS_ID as ID};
+#[cfg(test)]
+pub use crate::ai::api::calls_alfred;
+pub use crate::ai::api::{Action, Call, Choice, Speaker, ADDRESS_ID as ID};
 
 /// Longueur la plus longue du texte lu, en caractères.
 pub const MAX_READ: usize = 400;

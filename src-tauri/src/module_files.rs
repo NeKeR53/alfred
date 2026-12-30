@@ -62,7 +62,7 @@ pub fn save(space: &Space, module: &str, name: &str, mime: Option<&str>, bytes: 
             MAX_SIZE / 1024 / 1024
         )));
     }
-    let name = crate::conversations::safe_name(name);
+    let name = crate::agents::api::safe_name(name);
     let id = uuid::Uuid::new_v4().simple().to_string();
     let dir = module_dir(space, module)?.join(&id);
     std::fs::create_dir_all(&dir)?;
@@ -97,7 +97,7 @@ pub struct Incoming {
 
 /// Réserve la place d’un fichier du module, à remplir en flux.
 pub fn begin(space: &Space, module: &str, name: &str, mime: Option<&str>) -> AppResult<Incoming> {
-    let name = crate::conversations::safe_name(name);
+    let name = crate::agents::api::safe_name(name);
     let id = uuid::Uuid::new_v4().simple().to_string();
     let dir = module_dir(space, module)?.join(&id);
     std::fs::create_dir_all(&dir)?;
@@ -312,7 +312,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             "frame.files.open" => {
                 interactive(&subject)?;
                 // Un fichier qui s’exécuterait est montré dans le Finder (ou l’Explorateur) au lieu d’être ouvert.
-                crate::conversations::open_with_system(&path_of(&space, module, &arg::<String>(args, "id")?)?, false)?;
+                crate::host_open::open_with_system(&path_of(&space, module, &arg::<String>(args, "id")?)?, false)?;
                 Value::Null
             }
             // Les trois suivantes ne viennent que de la coquille, jamais d’un cadre : après un sélecteur de fichiers montré

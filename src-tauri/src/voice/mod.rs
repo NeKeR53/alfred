@@ -8,7 +8,7 @@
 pub mod api;
 pub mod provide;
 
-pub(crate) use api::{audio, vad, PILL_OWNER};
+pub(crate) use api::{audio, PILL_OWNER};
 pub use api::{missing_model_message, DictationChoice};
 
 pub(crate) mod capture;

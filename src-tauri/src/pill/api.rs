@@ -5,6 +5,7 @@
 //! Aucun trait ne dit comment c’est montré : un Alfred sans écran les tient autrement.
 #![allow(dead_code)]
 
+pub(crate) use crate::text::{close, plain};
 use std::any::Any;
 use std::sync::Arc;
 use std::time::Duration;
@@ -66,6 +67,10 @@ pub trait Showing: Send + Sync {
     fn follow_up_ready(&self, state: &Arc<AppState>, meeting: &str, proposals: usize, failed: bool);
     /// Au lancement : la suite encore à choisir revient, sans s’ouvrir.
     fn restore_follow_up(&self, state: &AppState, meeting: &str);
+    /// Une phrase sur cette réunion ; un clic l’ouvre.
+    fn meeting_says(&self, state: &AppState, meeting: &str, phrase: &str);
+    /// Plus rien à choisir pour cette réunion.
+    fn withdraw_follow_up(&self, state: &AppState, meeting: &str);
     /// Les propositions cochées partent, les autres sont écartées.
     fn accept_follow_up<'a>(&'a self, state: &'a Arc<AppState>, meeting: String, checked: Vec<String>) -> BoxFuture<'a, AppResult<Value>>;
     /// Le compte rendu part en mail, préparé par un agent.
@@ -157,6 +162,9 @@ pub trait Exchanges: Send + Sync {
     /// Les mots d’une demande, sans politesses.
     fn order_words(&self, text: &str) -> String;
     fn names_music(&self, said: &str) -> bool;
+    /// Envoie une demande comme si l’utilisateur l’avait faite, avec ces contextes. `routed` : ce que l’aiguilleur en a
+    /// décidé (`None` : elle va à Alfred). Rend `true` quand elle est partie jusqu’au bout.
+    fn request_for_user(&self, state: Arc<AppState>, text: String, contexts: Vec<Value>, routed: Option<crate::ai::api::Routed>) -> BoxFuture<'static, bool>;
 }
 
 /// Ce qu’un travail de fond a trouvé.
@@ -374,36 +382,6 @@ pub enum Part {
     #[default]
     Transcript,
     Summary,
-}
-
-/// Mots d’une phrase, sans accents, ponctuation ni majuscules.
-pub(crate) fn plain(text: &str) -> Vec<String> {
-    let fold = |c: char| match c {
-        'à' | 'á' | 'â' | 'ä' | 'ã' => 'a',
-        'è' | 'é' | 'ê' | 'ë' => 'e',
-        'ì' | 'í' | 'î' | 'ï' => 'i',
-        'ò' | 'ó' | 'ô' | 'ö' => 'o',
-        'ù' | 'ú' | 'û' | 'ü' => 'u',
-        'ç' => 'c',
-        'ñ' => 'n',
-        other => other,
-    };
-    let text: String = text.to_lowercase().chars().filter(|c| !('\u{300}'..='\u{36f}').contains(c)).map(fold).collect();
-    text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_string).collect()
-}
-
-/// Une lettre d’écart au plus : la transcription écrit parfois un nom de travers.
-pub(crate) fn close(a: &str, b: &str) -> bool {
-    if a == b {
-        return true;
-    }
-    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    if a.len().min(b.len()) < 5 || a.len().abs_diff(b.len()) > 1 {
-        return false;
-    }
-    let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-    let end = a[start..].iter().rev().zip(b[start..].iter().rev()).take_while(|(x, y)| x == y).count();
-    a.len().max(b.len()) - start - end <= 1
 }
 
 /// Les mots des accords connus, pour [`may_agree`].

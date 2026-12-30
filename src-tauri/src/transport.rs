@@ -272,7 +272,7 @@ async fn receive_file(state: &Arc<AppState>, granted: &Granted, target: Target) 
             Ok(())
         })?;
         let id = uuid::Uuid::new_v4().simple().to_string();
-        (None, dir.join(format!("{id}-{}", crate::conversations::safe_name(&name))))
+        (None, dir.join(format!("{id}-{}", crate::agents::api::safe_name(&name))))
     } else {
         let data = state.port::<dyn ModuleData>();
         let incoming = crate::blocking::run(|| data.receive(&granted.space, &granted.subject.module, &name, mime.as_deref()))?;
