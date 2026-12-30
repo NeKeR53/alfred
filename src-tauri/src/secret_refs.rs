@@ -28,7 +28,8 @@ use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::permissions::Subject;
 use crate::state::AppState;
 
-pub const PREFIX: &str = "alfred-secret-ref:v1:";
+pub use crate::accounts::api::{contains_reference, PREFIX};
+
 /// Longueur du nonce : 32 octets aléatoires en base64 sans remplissage.
 const NONCE_LENGTH: usize = 43;
 /// Durée de vie d’une référence.
@@ -88,10 +89,6 @@ fn find_references(text: &str) -> Vec<String> {
         }
     }
     found
-}
-
-pub fn contains_reference(text: &str) -> bool {
-    text.contains(PREFIX)
 }
 
 /// Texte d’une valeur scellée : une chaîne telle quelle, toute autre valeur en JSON.

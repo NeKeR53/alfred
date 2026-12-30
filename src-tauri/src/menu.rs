@@ -17,6 +17,8 @@ use crate::space::{
 };
 pub use crate::space::api::{forget_module, rewrite};
 
+pub use crate::clients::compatible_clients;
+
 /// Page de l’utilisateur : une entrée du menu, avec ses onglets.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -108,44 +110,6 @@ pub struct NewTab {
     pub page: String,
     pub label: Option<String>,
     pub accounts: BTreeMap<String, String>,
-}
-
-/// Services dont un compte peut servir au besoin `need` du module `module` : le sien d’abord (sa liaison, ou le
-/// client de même nom), puis ceux du même type. Un service est du même type quand il porte l’identifiant du besoin,
-/// quand un autre module le reçoit pour un besoin de même identifiant, ou quand il a l’adresse que le module décrit
-/// pour ce service (`clients[].client.baseUrl`). Un compte Bitbucket connecté pour un module sert ainsi à un autre.
-pub fn compatible_clients(space: &Space, module: &str, need: &str) -> Vec<crate::clients::ClientDef> {
-    let (owner, id) = need.split_once('/').unwrap_or((module, need));
-    let own = crate::clients::client_for(space, module, need).ok();
-    let described = space
-        .module(owner)
-        .ok()
-        .and_then(|manifest| manifest.clients.into_iter().find(|candidate| candidate.id == id))
-        .and_then(|declared| declared.client)
-        .and_then(|client| client.get("baseUrl").and_then(|url| url.as_str()).map(str::to_string))
-        .filter(|url| !url.trim().is_empty());
-    let mut same_need: BTreeSet<String> = BTreeSet::new();
-    for other in space.module_ids() {
-        let Ok(manifest) = space.module(&other) else { continue };
-        for declared in manifest.clients.iter().filter(|declared| declared.id == id) {
-            if let Ok(client) = crate::clients::client_for(space, &other, &declared.id) {
-                same_need.insert(client.id);
-            }
-        }
-    }
-    let mut found: Vec<crate::clients::ClientDef> = own.clone().into_iter().collect();
-    for client in crate::clients::all(space) {
-        if found.iter().any(|known| known.id == client.id) {
-            continue;
-        }
-        let same_type = client.id == id
-            || same_need.contains(&client.id)
-            || described.as_deref().is_some_and(|url| url.trim_end_matches('/') == client.base_url.trim_end_matches('/'));
-        if same_type {
-            found.push(client);
-        }
-    }
-    found
 }
 
 /// Compte choisi pour un besoin : `instance` (un compte de son propre service) ou `client/instance` (le compte d’un

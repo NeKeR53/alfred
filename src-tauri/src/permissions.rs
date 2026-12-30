@@ -13,34 +13,7 @@ use crate::app_db;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
-/// Demandeur d’un accès, tel que la coquille l’identifie : `{ kind, module, reference }`.
-#[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
-pub struct Subject {
-    /// `page`, `panel`, `function`.
-    pub kind: String,
-    pub module: String,
-    /// `module/page` ou `module/fonction`.
-    pub reference: String,
-    /// Instance d’un client que montre la page (section par instance). Les accords ne dépendent pas d’elle.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub instance: Option<String>,
-    /// Comptes de la page qui a appelé la fonction, par besoin (`jira` → `acme`) : `client("jira")` vise d’office le
-    /// sien. Les accords ne dépendent pas d’eux.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub accounts: std::collections::BTreeMap<String, String>,
-    /// Le demandeur montre des données d’exemple (page ou fonction appelée depuis une page en mode exemple) : la
-    /// coquille le fixe, jamais le cadre. Aucune requête ne part alors vers un service.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub examples: bool,
-}
-
-impl Subject {
-    /// Clé de mémorisation : un panneau partage les accords de sa page, une fonction a les siens.
-    pub fn key(&self) -> String {
-        let kind = if self.kind == "function" { "function" } else { "page" };
-        format!("{kind}:{}", self.reference)
-    }
-}
+pub use crate::accounts::api::{Subject, GRANTS_CHANGED};
 
 /// Question d’accès pour un même demandeur et une même ressource. Deux cadres qui demandent le même accès en même
 /// temps (la page dans la fenêtre principale et dans sa fenêtre à part, deux copies par instance) n’ouvrent qu’une
@@ -118,9 +91,6 @@ pub async fn ensure(state: &Arc<AppState>, subject: &Subject, resource: &str, la
         Ok(_) => Err(refused(subject, label)),
     }
 }
-
-/// Événement émis quand un accord est donné ou retiré : Réglages › Accès se relit seul.
-pub const GRANTS_CHANGED: &str = "grants:changed";
 
 /// Oublie les accords d’une page supprimée (son panneau partage sa clé) : une page recréée sous le même nom
 /// redemandera.

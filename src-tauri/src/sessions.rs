@@ -21,6 +21,8 @@ use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use crate::vault;
 
+pub use crate::accounts::api::url_secrets;
+
 /// Un jeton est redemandé un peu avant son échéance, pour ne pas expirer pendant la requête.
 /// Champs du coffre que la session y range, à côté de l’identifiant et du mot de passe.
 pub const SESSION_FIELDS: [&str; 3] = ["accessToken", "expiresAt", "sessionKey"];
@@ -308,20 +310,6 @@ pub fn clear(secret: &mut Value) -> bool {
 // ---------------------------------------------------------------------------------------------------------------
 // Adresse secrète
 // ---------------------------------------------------------------------------------------------------------------
-
-/// Morceaux d’une adresse secrète à masquer partout : l’adresse entière, ses valeurs de paramètres et ses longs
-/// segments de chemin (un jeton s’y loge souvent : `…/private-<jeton>/basic.ics`).
-pub fn url_secrets(url: &Url) -> Vec<String> {
-    let mut secrets = vec![url.as_str().to_string()];
-    let mut bare = url.clone();
-    bare.set_query(None);
-    secrets.push(bare.as_str().to_string());
-    secrets.extend(url.query_pairs().map(|(_, value)| value.into_owned()).filter(|value| value.len() >= 4));
-    secrets.extend(
-        url.path_segments().into_iter().flatten().filter(|segment| segment.len() >= 12).map(str::to_string),
-    );
-    secrets
-}
 
 /// Adresse appelée pour un compte `secretUrl` : le chemin de la fonction reste sous l’adresse secrète, et les
 /// paramètres de celle-ci sont gardés devant ceux de la requête.

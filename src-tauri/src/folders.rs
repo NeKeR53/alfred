@@ -17,13 +17,16 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use base64::Engine;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::app_db;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::permissions::Subject;
 use crate::state::AppState;
+
+pub(crate) use crate::accounts::api::components;
+pub use crate::accounts::api::{plain, resolve, Folder};
 
 const SETTING: &str = "folders";
 /// Taille maximale d’un fichier lu ou écrit par une page ou une fonction.
@@ -36,21 +39,6 @@ const MAX_DEPTH: usize = 32;
 const MAX_FOLDERS: usize = 64;
 /// Dossiers surveillés en même temps, tous modules confondus.
 const MAX_WATCHES: usize = 64;
-
-/// Un dossier accordé à un module.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct Folder {
-    /// Identifiant stable dans le module (`alpha-api`), celui que les appels nomment.
-    pub id: String,
-    /// Chemin absolu, tel que le poste l’écrit (sans le préfixe `\\?\` de Windows).
-    pub path: String,
-    /// Nom montré à l’utilisateur (le nom du dossier par défaut).
-    pub label: String,
-    pub granted_at: String,
-    /// `user` (choisi dans le sélecteur) ou `agent` (`grant_access`).
-    pub granted_by: String,
-}
 
 /// Une entrée d’un dossier.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -117,20 +105,6 @@ pub fn get(state: &AppState, module: &str, id: &str) -> AppResult<Folder> {
             "Le dossier « {id} » n’est pas accordé à ce module : faites-le choisir par l’utilisateur (`folders.pick`)."
         ))
     })
-}
-
-/// Retire le préfixe `\\?\` qu’ajoute `canonicalize` sous Windows : git, un éditeur ou `cmd.exe` ne le lisent pas.
-pub fn plain(path: &Path) -> PathBuf {
-    let text = path.to_string_lossy();
-    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
-        return PathBuf::from(format!(r"\\{rest}"));
-    }
-    if let Some(rest) = text.strip_prefix(r"\\?\") {
-        if rest.as_bytes().get(1) == Some(&b':') {
-            return PathBuf::from(rest);
-        }
-    }
-    path.to_path_buf()
 }
 
 /// Identifiant d’un dossier tiré de son nom : minuscules, chiffres et tirets. Ses sorties sont enregistrées : voir
@@ -277,59 +251,6 @@ fn root_of(folder: &Folder) -> AppResult<PathBuf> {
             folder.label, folder.path
         ))
     })
-}
-
-/// Composants d’un chemin relatif donné par un module ; refuse tout ce qui sortirait du dossier.
-pub(crate) fn components(relative: &str) -> AppResult<Vec<String>> {
-    if relative.len() > 4096 || relative.contains('\0') {
-        return Err(AppError::new("Chemin invalide."));
-    }
-    let normalized = relative.replace('\\', "/");
-    if normalized.starts_with('/') || normalized.as_bytes().get(1) == Some(&b':') {
-        return Err(AppError::new(format!(
-            "Chemin invalide : « {relative} ». Donne un chemin relatif au dossier (« docs/index.md »)."
-        )));
-    }
-    let mut parts = Vec::new();
-    for part in normalized.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => return Err(AppError::new(format!("Chemin invalide : « {relative} » sort du dossier."))),
-            // `:` désigne un lecteur ou un flux de données alternatif sous Windows.
-            part if part.contains(':') => return Err(AppError::new(format!("Chemin invalide : « {relative} »."))),
-            part => parts.push(part.to_string()),
-        }
-    }
-    // Sous Windows, « fichier. » ou « fichier  » désignent « fichier » : on refuse ces noms ambigus partout.
-    if parts.iter().any(|part| part.ends_with(['.', ' '])) {
-        return Err(AppError::new(format!("Chemin invalide : « {relative} » (nom terminé par un point ou une espace).")));
-    }
-    Ok(parts)
-}
-
-/// Chemin réel de `relative` dans `root` (racine déjà résolue). Le chemin peut ne pas exister encore ; ce qui en
-/// existe déjà, liens symboliques résolus, doit rester dans `root`.
-pub fn resolve(root: &Path, relative: &str) -> AppResult<PathBuf> {
-    let mut path = root.to_path_buf();
-    for part in components(relative)? {
-        path.push(part);
-    }
-    // Le plus long préfixe existant, liens résolus, doit rester dans le dossier.
-    let mut existing = path.as_path();
-    loop {
-        if std::fs::symlink_metadata(existing).is_ok() {
-            break;
-        }
-        match existing.parent() {
-            Some(parent) => existing = parent,
-            None => break,
-        }
-    }
-    let real = existing.canonicalize().unwrap_or_else(|_| existing.to_path_buf());
-    if !real.starts_with(root) {
-        return Err(AppError::new(format!("Chemin invalide : « {relative} » mène hors du dossier.")));
-    }
-    Ok(path)
 }
 
 /// Un chemin destiné à être écrit : jamais dans `.git` (crochets, configuration), jamais la racine elle-même.

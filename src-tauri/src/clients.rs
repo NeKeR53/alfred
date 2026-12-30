@@ -3,7 +3,7 @@
 //! l’espace et ne contient donc aucun secret : seulement l’adresse, la façon de s’authentifier et l’identifiant de
 //! l’entrée du coffre à utiliser.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -23,10 +23,12 @@ use crate::space::{slug, valid_id, write_json, Space, CLIENTS_DIR};
 use crate::state::AppState;
 use crate::{oauth, vault};
 
+pub(crate) use crate::accounts::api::{written_forms, MASK};
+pub use crate::accounts::api::redact;
+
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// Taille maximale d’une réponse : au-delà, la page recevrait plus qu’elle ne peut raisonnablement traiter.
 const MAX_BODY: usize = 20 * 1024 * 1024;
-pub(crate) const MASK: &str = "[secret masqué]";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Modèle
@@ -1356,41 +1358,6 @@ async fn credential(state: &Arc<AppState>, client: &Client, stale: Option<&str>)
     }
 }
 
-/// Retire d’un texte toute valeur secrète qui s’y trouverait. Les valeurs très courtes sont laissées : les
-/// remplacer abîmerait le texte sans rien protéger.
-pub fn redact(text: &str, secrets: &[String]) -> String {
-    let mut text = text.to_string();
-    for secret in secrets.iter().filter(|secret| secret.len() >= 4) {
-        for form in written_forms(secret) {
-            if text.contains(form.as_str()) {
-                text = text.replace(form.as_str(), MASK);
-            }
-        }
-    }
-    text
-}
-
-/// Écritures sous lesquelles un service renvoie couramment une valeur : telle quelle, encodée dans une adresse,
-/// échappée dans du JSON, en base64. Les plus longues d’abord, pour qu’une forme n’en coupe pas une autre.
-pub(crate) fn written_forms(secret: &str) -> Vec<String> {
-    let engine = &base64::engine::general_purpose::STANDARD;
-    let form = url::form_urlencoded::byte_serialize(secret.as_bytes()).collect::<String>();
-    let json = serde_json::to_string(secret).unwrap_or_default();
-    let json = json.trim_matches('"').to_string();
-    let mut forms = vec![
-        secret.to_string(),
-        form.replace('+', "%20"),
-        form,
-        json.replace('/', "\\/"),
-        json,
-        engine.encode(secret),
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(secret),
-    ];
-    forms.sort_by_key(|form| std::cmp::Reverse(form.len()));
-    forms.dedup();
-    forms
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // Requête
 // ---------------------------------------------------------------------------------------------------------------
@@ -2287,7 +2254,7 @@ fn chosen_account(space: &Space, module: &str, name: &str, instance: Option<Stri
     if other == def.id {
         return Ok((def, Some(id.to_string()), false));
     }
-    let borrowed = crate::menu::compatible_clients(space, module, name)
+    let borrowed = compatible_clients(space, module, name)
         .into_iter()
         .find(|candidate| candidate.id == other)
         .ok_or_else(|| AppError::new(format!("Le compte « {other}/{id} » n’est pas un compte du type de « {name} ».")))?;
@@ -2536,7 +2503,7 @@ fn frame_clear_cache(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
 
 /// Instances d’un client, pour qu’une page propose de choisir : identifiant et nom seulement, jamais l’adresse ni
 /// l’entrée du coffre.
-fn frame_instances(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
+pub(crate) fn frame_instances(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let subject: Subject = arg(args, "subject")?;
     let name: String = arg(args, "client")?;
     let def = resolve(&state.space()?, &subject.module, &name)?;
@@ -2563,6 +2530,44 @@ fn frame_params(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let (def, instance, _) = chosen_account(&space, &subject.module, &name, instance)?;
     let client = def.effective(instance.as_deref())?;
     Ok(json!({ "instance": client.instance, "params": client.params }))
+}
+
+/// Services dont un compte peut servir au besoin `need` du module `module` : le sien d’abord (sa liaison, ou le
+/// client de même nom), puis ceux du même type. Un service est du même type quand il porte l’identifiant du besoin,
+/// quand un autre module le reçoit pour un besoin de même identifiant, ou quand il a l’adresse que le module décrit
+/// pour ce service (`clients[].client.baseUrl`). Un compte Bitbucket connecté pour un module sert ainsi à un autre.
+pub fn compatible_clients(space: &Space, module: &str, need: &str) -> Vec<ClientDef> {
+    let (owner, id) = need.split_once('/').unwrap_or((module, need));
+    let own = client_for(space, module, need).ok();
+    let described = space
+        .module(owner)
+        .ok()
+        .and_then(|manifest| manifest.clients.into_iter().find(|candidate| candidate.id == id))
+        .and_then(|declared| declared.client)
+        .and_then(|client| client.get("baseUrl").and_then(|url| url.as_str()).map(str::to_string))
+        .filter(|url| !url.trim().is_empty());
+    let mut same_need: BTreeSet<String> = BTreeSet::new();
+    for other in space.module_ids() {
+        let Ok(manifest) = space.module(&other) else { continue };
+        for declared in manifest.clients.iter().filter(|declared| declared.id == id) {
+            if let Ok(client) = client_for(space, &other, &declared.id) {
+                same_need.insert(client.id);
+            }
+        }
+    }
+    let mut found: Vec<ClientDef> = own.clone().into_iter().collect();
+    for client in all(space) {
+        if found.iter().any(|known| known.id == client.id) {
+            continue;
+        }
+        let same_type = client.id == id
+            || same_need.contains(&client.id)
+            || described.as_deref().is_some_and(|url| url.trim_end_matches('/') == client.base_url.trim_end_matches('/'));
+        if same_type {
+            found.push(client);
+        }
+    }
+    found
 }
 
 /// `dépendance/besoin`, quand les deux sont des identifiants valides ; tout autre nom est cherché tel quel.
