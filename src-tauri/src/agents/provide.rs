@@ -213,4 +213,5 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn Delegations>(Arc::new(Tasks));
     ports.provide::<dyn Traces>(Arc::new(Thread));
     ports.provide::<dyn Runs>(Arc::new(Unattended));
+    crate::space::api::plugs::RUNS.plug(Arc::new(Unattended));
 }

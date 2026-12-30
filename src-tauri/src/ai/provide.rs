@@ -247,6 +247,7 @@ impl Routing for Router {
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
     ports.provide::<dyn Engines>(Arc::new(Providers));
+    crate::space::api::plugs::ENGINES.plug(Arc::new(Providers));
     ports.provide::<dyn Inference>(Arc::new(Services));
     ports.provide::<dyn Secrecy>(Arc::new(Stamps));
     ports.provide::<dyn LocalModels>(Arc::new(Downloads));

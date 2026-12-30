@@ -15,8 +15,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::app_db::AgentScope;
-use crate::space::api::ModuleManifest;
 use crate::error::AppResult;
+use crate::space::api::ModuleManifest;
 use crate::space::types::{Space, LOCAL_DIR};
 use crate::state::AppState;
 

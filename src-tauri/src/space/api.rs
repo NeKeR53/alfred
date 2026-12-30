@@ -3,10 +3,13 @@
 //! Le contrat du domaine : ce que les autres peuvent lui demander, et les données échangées. Il ne cite que le noyau et
 //! d’autres contrats. Un appelant passe par `state.port::<dyn space::api::…>()` (`docs/domaines.md`).
 
-#![allow(dead_code, unused_imports)]
+
+// La base de l’espace attend ses appelants des autres domaines.
+#![allow(dead_code)]
 
 pub mod coquille;
 mod manifest;
+pub mod plugs;
 mod resolved;
 
 pub use manifest::*;
@@ -20,12 +23,6 @@ use serde_json::Value;
 
 use crate::error::AppResult;
 use crate::space::types::{MigrationProblem, Space};
-
-/// Le menu de l’utilisateur, vu des comptes.
-pub trait Menu: Send + Sync {
-    /// Services (leurs identifiants) dont un compte peut servir au besoin `need` du module : le sien d’abord.
-    fn compatible_services(&self, space: &Space, module: &str, need: &str) -> Vec<String>;
-}
 
 /// Une valeur passée à une requête de la base de l’espace.
 #[derive(Debug, Clone, PartialEq)]
