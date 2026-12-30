@@ -42,10 +42,12 @@ pub(super) async fn receive(
         .as_deref()
         .map(|raw| url::form_urlencoded::parse(raw.as_bytes()).into_owned().collect())
         .unwrap_or_default();
+    let functions = state.port::<dyn crate::functions::api::Functions>();
+    let received: Vec<(String, Vec<u8>)> = headers.iter().map(|(name, value)| (name.as_str().to_string(), value.as_bytes().to_vec())).collect();
     let proven = automation
         .secret
         .as_deref()
-        .is_some_and(|secret| crate::webhooks::verified(secret, &headers, &query, &body));
+        .is_some_and(|secret| functions.proven(secret, &received, &query, &body));
     if !proven {
         let _ = refuse(&state, &id, &Origin::Http, crate::i18n::fr("preuve du secret absente ou invalide"));
         return reply(StatusCode::UNAUTHORIZED, json!({ "error": "Non autorisé." }));
@@ -62,7 +64,7 @@ pub(super) async fn receive(
         let _ = refuse(&state, &id, &Origin::Http, crate::i18n::fr("le passage précédent n’est pas fini"));
         return reply(StatusCode::CONFLICT, json!({ "error": "Passage précédent en cours." }));
     }
-    let event = crate::webhooks::input_of(&method, &headers, &query, &body);
+    let event = functions.incoming_input(method.as_str(), &received, &query, &body);
     // L’action tourne dans sa propre tâche : si l’appelant n’attend plus, elle continue et se journalise seule.
     let task = crate::blocking::spawn({
         let state = state.clone();

@@ -387,7 +387,9 @@ async fn a_stopped_agent_step_is_a_stopped_run() {
 /// AP-66 : l’agent d’un passage s’arrête par la coquille ; la conversation arrêtée par l’utilisateur n’est pas un échec.
 #[test]
 fn a_stopped_conversation_is_not_a_failure() {
-    let answer = agent_outcome(Ok(json!({ "status": "cancelled", "text": "" })), "auto-arretee", 5);
+    let dir = tempfile::tempdir().unwrap();
+    let state = AppState::new(dir.path()).unwrap();
+    let answer = agent_outcome(&state, Ok(json!({ "status": "cancelled", "text": "" })), "auto-arretee", 5);
     assert!(answer.is_err());
     assert!(halted().lock().unwrap().remove("auto-arretee"));
 }

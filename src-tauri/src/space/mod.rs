@@ -23,5 +23,4 @@ pub use api::*;
 pub use snapshot::*;
 pub use store::*;
 pub use types::*;
-pub(crate) use types::dashed;
 use types::check_id;
