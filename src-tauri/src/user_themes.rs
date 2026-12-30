@@ -35,7 +35,7 @@ pub async fn handle(state: &AppState, command: &str, args: &Value) -> Option<App
         "themes.export" => (|| {
             let destination: String = arg(args, "destination")?;
             let content: String = arg(args, "content")?;
-            crate::memory::api::write_atomic(Path::new(&destination), &content)?;
+            crate::atomic::write_atomic(Path::new(&destination), &content)?;
             Ok(Value::Null)
         })(),
         _ => return None,
@@ -119,7 +119,7 @@ fn save(folder: &Path, name: &str, content: &str) -> AppResult<Value> {
         return Err(AppError::new("Ce thème est trop gros pour être enregistré (256 Ko au plus)."));
     }
     let path = folder.join(format!("{name}.json"));
-    crate::memory::api::write_atomic(&path, content)?;
+    crate::atomic::write_atomic(&path, content)?;
     Ok(json!({ "file": format!("{name}.json"), "path": path.to_string_lossy() }))
 }
 

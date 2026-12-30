@@ -9,7 +9,7 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use super::api::{AlfredInMeeting, Cutter, Followups, KeptVoice, Match, Models, Moment, Proposal, Recent, Recording, Unknown, View, Voices};
-use super::{alfred, asking, audio_file, capture, chunker, db, diarize, followup, naming, recognize, replay, store, suite};
+use super::{alfred, asking, audio_file, chunker, capture, db, diarize, followup, naming, recognize, replay, store, suite};
 use crate::error::AppResult;
 use crate::ports::Ports;
 use crate::state::AppState;
