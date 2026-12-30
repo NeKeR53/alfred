@@ -6,81 +6,19 @@
 //! `alfred` de cet agent (AP-113). Le fichier est relu à chaque passage : la version actuelle tourne.
 
 pub use crate::agents::api::parse;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::agent_roster::{agent_dir, built_in_id, note_path, notebook_dir, ALFRED, DIR};
+pub use crate::agents::api::scripts::{file, problem, qualify};
+use crate::agents::api::scripts::script_names;
+use crate::agent_roster::notebook_dir;
+#[cfg(test)]
+use crate::agent_roster::ALFRED;
 use crate::app_db::AgentScope;
 use crate::error::{AppError, AppResult};
-use crate::space::types::{valid_id, Space, LOCAL_DIR};
+use crate::space::types::Space;
 use crate::state::AppState;
-
-/// Forme gardée d’un script nommé par un agent : « scripts/<nom>.ts » est le sien ; le chemin que donnent ses consignes
-/// (`…/.alfred/agents/<agent>/carnet/scripts/<nom>.ts`) marche aussi. Alfred, sans script de ce nom, prend celui du seul
-/// agent qui l’a. Tout autre texte reste tel quel.
-pub fn qualify(space: &Space, caller: &str, reference: &str) -> String {
-    let text = reference.trim().replace('\\', "/");
-    if !text.ends_with(".ts") {
-        return reference.to_string();
-    }
-    let notebooks = format!("{LOCAL_DIR}/{DIR}/");
-    if let Some((agent, path)) = text.rfind(&notebooks).and_then(|at| text[at + notebooks.len()..].split_once("/carnet/")) {
-        return format!("{agent}/{path}");
-    }
-    let path = text.strip_prefix("./").unwrap_or(&text);
-    if !path.starts_with("scripts/") {
-        return text;
-    }
-    let has = |agent: &str| notebook_dir(space, agent).join(path).is_file();
-    if caller == ALFRED && !has(ALFRED) {
-        let owners: Vec<String> = notebooks_of(space).into_iter().filter(|agent| has(agent)).collect();
-        if let [owner] = owners.as_slice() {
-            return format!("{owner}/{path}");
-        }
-    }
-    format!("{caller}/{path}")
-}
-
-/// Agents qui ont un carnet sur ce poste.
-fn notebooks_of(space: &Space) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(space.root.join(LOCAL_DIR).join(DIR)) else { return Vec::new() };
-    let mut found: Vec<String> = entries.flatten().filter_map(|entry| entry.file_name().into_string().ok()).filter(|id| valid_id(id)).collect();
-    found.sort();
-    found
-}
-
-/// Fichier du script ; l’erreur dit ce qui manque : l’agent, ou le script (retiré, renommé).
-pub fn file(space: &Space, reference: &str) -> AppResult<PathBuf> {
-    let (agent, path) = parse(reference).ok_or_else(|| AppError::new(format!("Script gardé « {reference} » : « <agent>/scripts/<nom>.ts » attendu.")))?;
-    if !built_in_id(agent) && !agent_dir(space, agent).is_dir() {
-        return Err(AppError::new(format!("L’agent « {agent} » n’existe plus : son script « {path} » ne tourne plus. Choisissez le script d’un autre agent.")));
-    }
-    let dir = notebook_dir(space, agent);
-    let file = note_path(&dir, path)?;
-    if file.is_file() {
-        return Ok(file);
-    }
-    let known = names(&dir);
-    let known = if known.is_empty() { "aucun".to_string() } else { known.join(", ") };
-    Err(AppError::new(format!("Le script « {path} » est introuvable dans le carnet de l’agent « {agent} » : retiré, renommé ou jamais gardé. Scripts gardés : {known}.")))
-}
-
-/// Pourquoi le script ne peut pas tourner, ou `None`.
-pub fn problem(space: &Space, reference: &str) -> Option<String> {
-    file(space, reference).err().map(|error| error.message)
-}
-
-/// Scripts gardés d’un carnet, relatifs au carnet.
-fn names(notebook: &Path) -> Vec<String> {
-    crate::agent_roster::notes_of(notebook)
-        .iter()
-        .filter_map(|note| note["path"].as_str())
-        .filter(|path| path.starts_with("scripts/") && path.ends_with(".ts"))
-        .map(str::to_string)
-        .collect()
-}
 
 /// Les scripts gardés que propose la page Automatisations, avec les fonctions : un groupe par agent.
 pub fn catalog(state: &AppState, space: &Space) -> Vec<Value> {
@@ -89,7 +27,7 @@ pub fn catalog(state: &AppState, space: &Space) -> Vec<Value> {
     for agent in agents.iter().filter(|agent| agent.error.is_none()) {
         let id = &agent.definition.id;
         let dir = notebook_dir(space, id);
-        for path in names(&dir) {
+        for path in script_names(&dir) {
             let text = std::fs::read_to_string(dir.join(&path)).unwrap_or_default();
             let about = text.lines().next().and_then(|line| line.trim().strip_prefix("//")).map(str::trim).unwrap_or_default();
             found.push(json!({

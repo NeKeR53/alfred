@@ -92,7 +92,7 @@ pub struct Calendar {
 
 impl Calendar {
     pub fn check(&self) -> AppResult<()> {
-        if crate::agent_scripts::parse(&self.source).is_none() {
+        if crate::agents::api::parse(&self.source).is_none() {
             return Err(AppError::new(
                 "Source d’agenda : un script gardé d’un agent (« <agent>/scripts/agenda.ts » ou « scripts/agenda.ts »), qui rend { events: [...] }.",
             ));
@@ -517,9 +517,10 @@ fn read(state: &Arc<AppState>, space: &Space, source: &str, window: (DateTime<Ut
         let scope = super::space_scope(&space, &format!("agenda-{}", super::slug(&source)));
         let before = crate::blocking::run(|| lock_db(&state).and_then(|db| source_row(&db, &key, &source))).ok().and_then(|row| row.seen);
         let wide = now + Duration::days(WIDE_DAYS);
+        let runs = state.port::<dyn crate::agents::api::Runs>();
         let (events, modules) = loop {
             let input = json!({ "from": iso(from), "to": iso(to) });
-            let run = crate::listening_pass::within(Some(pass.clone()), crate::agent_scripts::run(&state, &space, &source, scope.clone(), input));
+            let run = crate::listening_pass::within(Some(pass.clone()), runs.run_script(&state, &space, &source, scope.clone(), input));
             let (outcome, modules) = Box::pin(run).await;
             let events = outcome.map_err(|error| error.message).and_then(|output| read_events(&output));
             // Disparu : une seconde lecture, large, dit s’il est annulé ou déplacé loin. En échec, elle ne dit rien.

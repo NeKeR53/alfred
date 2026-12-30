@@ -391,8 +391,9 @@ pub(super) async fn run_steps(
 /// Lance la fonction d’une étape, ou le script gardé d’un agent (AP-97), avec les droits de cet agent. Rend aussi les
 /// modules lus : ceux d’un script ne se connaissent qu’après lui.
 pub(super) async fn call_step(state: &Arc<AppState>, space: &Space, automation: &Automation, reference: &str, input: Value) -> (AppResult<Value>, Vec<String>) {
-    if crate::agent_scripts::parse(reference).is_some() {
-        return Box::pin(crate::agent_scripts::run(state, space, reference, space_scope(space, &automation.id), input)).await;
+    if crate::agents::api::parse(reference).is_some() {
+        let runs = state.port::<dyn crate::agents::api::Runs>();
+        return runs.run_script(state, space, reference, space_scope(space, &automation.id), input).await;
     }
     let module = reference.split('/').next().unwrap_or_default().to_string();
     (state.port::<dyn crate::functions::api::Functions>().call(state, reference, input, "automatisation", false).await, vec![module])
@@ -406,7 +407,7 @@ pub(super) fn unreadable(automation: &Automation, index: usize, output: &Value) 
         Action::Script { function, .. } => function,
         Action::Agent { .. } | Action::Unreadable => return None,
     };
-    crate::agent_scripts::parse(reference)?;
+    crate::agents::api::parse(reference)?;
     if output.is_object() || output.is_array() {
         return None;
     }
@@ -655,7 +656,7 @@ pub(super) async fn run_agent(
     net::expect(wait);
     let answer = state.ask_ui("automation:agent", payload, wait).await;
     // AP-25 : les délégués du passage s’arrêtent avec lui.
-    crate::agents::delegation::passage_ended(state, &conversation);
+    state.port::<dyn crate::agents::api::Delegations>().passage_ended(state, &conversation);
     (agent_outcome(state, answer, &conversation, max_minutes), Some(conversation))
 }
 
@@ -675,11 +676,9 @@ pub(super) async fn run_page_agent(
     let suffix: String = crate::hex::encode(&rand::random::<[u8; 8]>());
     let conversation = format!("auto-{suffix}");
     // Base d’Alfred et manifeste du module : hors du fil asynchrone.
-    let prepared = crate::blocking::run(|| -> AppResult<crate::agent_pages::AutomationPage> {
-        let db = lock_db(state)?;
-        let agent = crate::agent_pages::automation_page(&db, space, &page.reference)?;
-        crate::agent_pages::adopt(&db, space, &agent, &conversation)?;
-        db.execute(
+    let prepared = crate::blocking::run(|| -> AppResult<crate::agents::api::AutomationPage> {
+        let agent = state.port::<dyn crate::agents::api::Runs>().prepare_page_run(state, space, &page.reference, &conversation)?;
+        lock_db(state)?.execute(
             "UPDATE automations SET last_conversation = ?3 WHERE space = ?1 AND id = ?2",
             params![space.key(), automation.id, conversation],
         )?;
@@ -748,21 +747,21 @@ pub(super) fn conversation_problem(state: &AppState, space: &Space, id: &str, ru
     };
     // Un fil se nomme par son agent, jamais par son titre (AP-121).
     let title = if data["thread"] == json!(true) {
-        let agent = data["agent"].as_str().unwrap_or(crate::agent_roster::ALFRED);
-        crate::agent_roster::find(state, agent).ok().flatten().map_or_else(|| agent.to_string(), |found| found.definition.name)
+        let agent = data["agent"].as_str().unwrap_or(crate::agents::api::ALFRED);
+        state.port::<dyn crate::agents::api::Roster>().find(state, agent).ok().flatten().map_or_else(|| agent.to_string(), |found| found.definition.name)
     } else {
         data["title"].as_str().unwrap_or(id).to_string()
     };
     let owner = data["origin"]["reference"].as_str().map(|reference| reference.split('@').next().unwrap_or_default());
     let problem = if let Some(page) = page.filter(|page| data["origin"]["agent"] != json!(true) || owner != Some(page.reference.as_str())) {
         Some(crate::i18n::fr(format!("la conversation « {title} » n’est pas une conversation de la page {}", page.reference)))
-    } else if page.is_none() && data["agent"].as_str().filter(|agent| *agent != crate::agent_roster::ALFRED) != run.agent {
+    } else if page.is_none() && data["agent"].as_str().filter(|agent| *agent != crate::agents::api::ALFRED) != run.agent {
         // La conversation existante est celle de l’agent visé (absent : Alfred).
-        let agent = run.agent.unwrap_or(crate::agent_roster::ALFRED);
+        let agent = run.agent.unwrap_or(crate::agents::api::ALFRED);
         Some(crate::i18n::fr(format!("la conversation « {title} » n’est pas une conversation de l’agent {agent}")))
     } else if data["archived"] == json!(true) {
         Some(crate::i18n::fr(format!("la conversation « {title} » est archivée")))
-    } else if page.is_none() && crate::agent_roster::applied_autonomy(state, &data).as_deref() == Some("strict") {
+    } else if page.is_none() && state.port::<dyn crate::agents::api::Roster>().applied_autonomy(state, &data).as_deref() == Some("strict") {
         // AP-68 : un passage prend le mode de la conversation. Seul « Accord à chaque action » ne peut pas avancer sans
         // personne.
         Some(crate::i18n::fr(format!(
@@ -783,7 +782,7 @@ pub(super) fn agent_outcome(state: &AppState, answer: AppResult<Value>, conversa
     // AP-63 : l’agent a dit qu’il n’a pas pu faire son travail. Son tour est fini, le passage a échoué.
     let declared = state.port::<dyn crate::pill::api::Activity>().take_failure(conversation);
     // AP-68 : ce que le cœur a refusé pendant le passage se lit dans son compte rendu, même si l’agent ne le dit pas.
-    let refused = crate::agents::unattended::take(conversation)
+    let refused = state.port::<dyn crate::agents::api::Delegations>().take_refusals(conversation)
         .map(|lines| format!("\n\n{}\n{lines}", crate::i18n::tr("Refusé pendant le passage, faute de personne pour répondre :")));
     let refused = refused.unwrap_or_default();
     let answer = answer?;
@@ -869,7 +868,7 @@ pub(super) async fn run_agent_in(
     net::expect(wait);
     let answer = state.ask_ui("automation:agent", payload, wait).await;
     // AP-25 : les délégués du passage s’arrêtent avec lui.
-    crate::agents::delegation::passage_ended(state, target);
+    state.port::<dyn crate::agents::api::Delegations>().passage_ended(state, target);
     (agent_outcome(state, answer, target, max_minutes), Some(target.to_string()))
 }
 
@@ -1021,13 +1020,10 @@ pub(super) async fn hand_over(
     }
     // Un agent retiré avec un repreneur : son script le lance encore sous l’ancien nom (AP-165).
     if let Some(agent) = wanted.agent.take() {
-        wanted.agent = Some(crate::blocking::run(|| crate::agent_roster::trash::successor(state, &agent)));
+        wanted.agent = Some(crate::blocking::run(|| state.port::<dyn crate::agents::api::Roster>().successor(state, &agent)));
     }
     if let Some(agent) = wanted.agent.as_deref() {
-        let problem = crate::blocking::run(|| -> Option<String> {
-            let db = lock_db(state).ok()?;
-            crate::agent_roster::automation_problem(&db, space, agent)
-        });
+        let problem = crate::blocking::run(|| state.port::<dyn crate::agents::api::Roster>().automation_problem(state, space, agent).ok().flatten());
         if let Some(problem) = problem {
             return (Err(AppError::new(problem)), None);
         }
@@ -1113,7 +1109,7 @@ pub(super) async fn perform(state: &Arc<AppState>, opened: &Space, automation: &
     let noted = passage.conversation.lock().ok().and_then(|known| known.clone());
     let (mut result, conversation) = done.unwrap_or_else(|| {
         if let Some(conversation) = &noted {
-            crate::agents::delegation::passage_ended(state, conversation);
+            state.port::<dyn crate::agents::api::Delegations>().passage_ended(state, conversation);
         }
         (Ok(Value::Null), noted.clone())
     });

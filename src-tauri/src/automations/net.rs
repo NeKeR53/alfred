@@ -41,7 +41,7 @@ pub(super) fn dead() -> bool {
 /// Limite d’un appel de fonction ou de script, telle que le cœur l’applique déjà.
 pub(super) fn function_limit(space: &Space, reference: &str) -> Duration {
     // Script gardé d’un agent (Code Mode) : départ, puis quinze minutes au plus, accords compris.
-    if crate::agent_scripts::parse(reference).is_some() {
+    if crate::agents::api::parse(reference).is_some() {
         return Duration::from_secs(17 * 60);
     }
     let runtime = reference.split_once('/').and_then(|(module, id)| {
@@ -151,7 +151,7 @@ fn stuck(state: &Arc<AppState>, space: &str, automation: &Automation, since: &st
             "report": report,
         }),
     );
-    state.emit(crate::agent_roster::CHANGED, Value::Null);
+    state.emit(crate::agents::api::CHANGED, Value::Null);
     Some(Told { owner, title })
 }
 
@@ -245,7 +245,7 @@ fn bury(state: &Arc<AppState>, key: &str, passage: &Arc<Passage>, silent: Durati
     state.emit("automations:changed", Value::Null);
     if let Some(conversation) = &conversation {
         state.emit(STOP_EVENT, json!({ "automation": id, "conversation": conversation }));
-        crate::agents::delegation::passage_ended(state, conversation);
+        state.port::<dyn crate::agents::api::Delegations>().passage_ended(state, conversation);
         state.port::<dyn crate::pill::api::Activity>().turn_ended(state, conversation);
     }
     state.port::<dyn crate::pill::api::Attention>().withdraw(state, crate::pill::api::Gone::Automation(id));

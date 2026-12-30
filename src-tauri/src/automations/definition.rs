@@ -56,7 +56,7 @@ impl Trigger {
     /// Agent de la source d’agenda : il répond de l’automatisation si personne d’autre n’est choisi (A-38).
     pub(super) fn source_agent(&self) -> Option<&str> {
         let Self::Calendar(calendar) = self else { return None };
-        crate::agent_scripts::parse(&calendar.source).map(|(agent, _)| &calendar.source[..agent.len()])
+        crate::agents::api::parse(&calendar.source).map(|(agent, _)| &calendar.source[..agent.len()])
     }
 
     /// Écrit la forme rangée : l’instant exact d’un « une fois », la source en toutes lettres.
@@ -65,7 +65,7 @@ impl Trigger {
             Self::Once { at, .. } => *at = timed::iso(timed::parse_instant(at).ok_or_else(|| unreadable_time(at))?),
             Self::Calendar(calendar) => {
                 if let Some(caller) = caller {
-                    calendar.source = crate::agent_scripts::qualify(space, caller, &calendar.source);
+                    calendar.source = crate::agents::api::scripts::qualify(space, caller, &calendar.source);
                 }
                 calendar.event = calendar.event.take().filter(|id| !id.trim().is_empty());
                 calendar.title = calendar.title.take().map(|word| word.trim().to_string()).filter(|word| !word.is_empty());
@@ -329,8 +329,8 @@ pub(super) enum Purpose {
 
 /// Fichier d’une fonction de module ou d’un script gardé.
 pub(super) fn source_file(space: &Space, reference: &str) -> Option<std::path::PathBuf> {
-    if crate::agent_scripts::parse(reference).is_some() {
-        return crate::agent_scripts::file(space, reference).ok();
+    if crate::agents::api::parse(reference).is_some() {
+        return crate::agents::api::scripts::file(space, reference).ok();
     }
     reference.split_once('/').map(|(module, name)| space.function_file(module, name))
 }
@@ -345,7 +345,7 @@ impl Action {
             Self::Agent { .. } | Self::Unreadable => Vec::new(),
         };
         for reference in named {
-            *reference = crate::agent_scripts::qualify(space, caller, reference);
+            *reference = crate::agents::api::scripts::qualify(space, caller, reference);
         }
     }
 
@@ -380,7 +380,7 @@ impl Action {
 
     /// Agent du premier script gardé lancé (AP-97) : il répond de l’automatisation si personne d’autre ne le fait.
     pub(super) fn script_agent(&self) -> Option<&str> {
-        let owner = |reference: &str| -> Option<usize> { crate::agent_scripts::parse(reference).map(|(agent, _)| agent.len()) };
+        let owner = |reference: &str| -> Option<usize> { crate::agents::api::parse(reference).map(|(agent, _)| agent.len()) };
         match self {
             Self::Steps { steps } => steps.iter().find_map(|step| owner(&step.function).map(|end| &step.function[..end])),
             Self::Script { function, .. } => owner(function).map(|end| &function[..end]),
@@ -392,7 +392,7 @@ impl Action {
     pub(super) fn legacy_agent(&self) -> Option<&str> {
         let Self::Steps { steps } = self else { return None };
         let agent = steps.iter().rev().find_map(|step| step.agent.as_ref())?;
-        agent.id.as_deref().filter(|id| *id != crate::agent_roster::ALFRED)
+        agent.id.as_deref().filter(|id| *id != crate::agents::api::ALFRED)
     }
 
     /// Ce qu’on montre dans une ligne : la fonction, le script ou l’agent.
@@ -452,9 +452,9 @@ pub struct Automation {
 /// Empreinte du code d’un script : son fichier et sa déclaration. Elle dit si l’utilisateur a validé cette version-là
 /// (carte, « Accord à chaque action »).
 pub(super) fn code_hash(space: &Space, reference: &str) -> String {
-    if crate::agent_scripts::parse(reference).is_some() {
+    if crate::agents::api::parse(reference).is_some() {
         // Script gardé d’un agent (AP-97) : son fichier seul ; la version actuelle tourne, sans accord à redonner.
-        let code = crate::agent_scripts::file(space, reference).ok().and_then(|file| std::fs::read(file).ok());
+        let code = crate::agents::api::scripts::file(space, reference).ok().and_then(|file| std::fs::read(file).ok());
         return code.map_or_else(|| "absent".into(), |code| crate::hex::encode(&Sha256::digest(&code)));
     }
     let Some((module, function)) = reference.split_once('/') else { return "absent".into() };

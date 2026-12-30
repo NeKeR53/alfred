@@ -5,10 +5,7 @@ use super::*;
 /// État lisible : `active`, `paused`, `invalid`.
 pub(super) fn status_of(state: &AppState, space: &Space, automation: &Automation) -> (&'static str, Option<String>) {
     let stopped = launch::stop_reason(automation).map(str::to_string);
-    let problem = stopped.or_else(|| check(space, automation).err().map(|error| error.message)).or_else(|| {
-        let db = lock_db(state).ok()?;
-        page_problem(&db, space, automation)
-    });
+    let problem = stopped.or_else(|| check(space, automation).err().map(|error| error.message)).or_else(|| page_problem(state, space, automation));
     let status = if automation.done_at.is_some() {
         "done"
     } else if problem.is_some() {
@@ -23,8 +20,8 @@ pub(super) fn status_of(state: &AppState, space: &Space, automation: &Automation
 
 pub(super) fn script_file(space: &Space, automation: &Automation) -> Option<String> {
     let Action::Script { function, .. } = &automation.action else { return None };
-    if crate::agent_scripts::parse(function).is_some() {
-        return crate::agent_scripts::file(space, function).ok().map(|file| file.to_string_lossy().to_string());
+    if crate::agents::api::parse(function).is_some() {
+        return crate::agents::api::scripts::file(space, function).ok().map(|file| file.to_string_lossy().to_string());
     }
     let (module, name) = function.split_once('/')?;
     Some(space.function_file(module, name).to_string_lossy().to_string())
@@ -135,7 +132,7 @@ pub(super) async fn catalog(state: &Arc<AppState>, space: &Space) -> Vec<Value> 
             }));
         }
     }
-    items.extend(crate::agent_scripts::catalog(state, space));
+    items.extend(state.port::<dyn crate::agents::api::Runs>().script_catalog(state, space));
     items
 }
 
@@ -207,7 +204,7 @@ pub(super) fn from_args(args: &Value, previous: Option<&Automation>, created_by:
         Some(Value::Null) => None,
         Some(_) => opt_arg::<String>(args, "owner")?
             .map(|owner| owner.trim().to_string())
-            .filter(|owner| !owner.is_empty() && owner != crate::agent_roster::ALFRED),
+            .filter(|owner| !owner.is_empty() && owner != crate::agents::api::ALFRED),
     };
     let supervision: Supervision = match args.get("supervision") {
         None | Some(Value::Null) => previous.map(|previous| previous.supervision.clone()).unwrap_or_default(),
@@ -297,7 +294,7 @@ pub(super) fn save(state: &AppState, args: &Value) -> AppResult<Value> {
     launch::refuse_forms(&automation, previous.as_ref())?;
     keep_owner(args, previous.as_ref(), &mut automation, &owners);
     check(&space, &automation)?;
-    if let Some(problem) = page_problem(&db, &space, &automation) {
+    if let Some(problem) = page_problem(state, &space, &automation) {
         return Err(AppError::new(problem));
     }
     automation.validated = Some(automation.fingerprint(&space));
@@ -337,7 +334,7 @@ pub fn save_from(state: &AppState, caller: &str, args: &Value) -> AppResult<Valu
     launch::refuse_forms(&automation, previous.as_ref())?;
     keep_owner(args, previous.as_ref(), &mut automation, &owners);
     check(&space, &automation)?;
-    if let Some(problem) = page_problem(&db, &space, &automation) {
+    if let Some(problem) = page_problem(state, &space, &automation) {
         return Err(AppError::new(problem));
     }
     let print = automation.fingerprint(&space);
@@ -390,7 +387,7 @@ pub fn save_from(state: &AppState, caller: &str, args: &Value) -> AppResult<Valu
 /// Création ou modification par un agent, pour les tests.
 #[cfg(test)]
 pub fn agent_save(state: &AppState, args: &Value) -> AppResult<Value> {
-    save_from(state, crate::agent_roster::ALFRED, args)
+    save_from(state, crate::agents::api::ALFRED, args)
 }
 
 /// Retrait par l’agent, quel que soit son auteur (AP-101) ; le Journal garde ce qu’elle faisait.
@@ -415,8 +412,8 @@ pub fn agent_remove(state: &AppState, args: &Value) -> AppResult<Value> {
 /// voit toutes, comme une commande sans conversation d’agent.
 pub fn agent_list_of(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     let listed = agent_list(state)?;
-    let caller = crate::agent_roster::agent_of(state, conversation);
-    if opt_arg::<bool>(args, "all")?.unwrap_or(false) || caller == crate::agent_roster::BUILDER {
+    let caller = state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation);
+    if opt_arg::<bool>(args, "all")?.unwrap_or(false) || caller == crate::agents::api::BUILDER {
         return Ok(listed);
     }
     let Value::Array(all) = listed else { return Ok(listed) };
@@ -504,7 +501,7 @@ pub(super) fn stopped_notice(state: &Arc<AppState>) -> AppResult<Value> {
     state.port::<dyn crate::pill::api::Attention>().tell(
         state,
         crate::pill::api::News {
-            agent: crate::agent_roster::ALFRED,
+            agent: crate::agents::api::ALFRED,
             title: &crate::i18n::translate(&title),
             body: Some(&crate::i18n::translate(&body)),
             failed: true,

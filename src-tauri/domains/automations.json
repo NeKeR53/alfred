@@ -6,10 +6,5 @@
     "automations",
     "automations::api"
   ],
-  "remaining": [
-    "automations → agent_pages",
-    "automations → agent_roster",
-    "automations → agent_scripts",
-    "automations → agents"
-  ]
+  "remaining": []
 }

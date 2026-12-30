@@ -90,7 +90,7 @@ pub fn read(output: &Value) -> AppResult<Option<Launch>> {
         return Err(AppError::new(format!("`launch` sans `why` : dites le cas trouvé. Forme attendue : {FORM}.")));
     }
     let fields = object(launch, &FIELDS, "launch")?;
-    let agent = text(fields, "agent")?.filter(|agent| agent != crate::agent_roster::ALFRED);
+    let agent = text(fields, "agent")?.filter(|agent| agent != crate::agents::api::ALFRED);
     let instruction = text(fields, "instruction")?.unwrap_or_default();
     let max_minutes = match fields.get("maxMinutes") {
         None | Some(Value::Null) => DEFAULT_MINUTES,

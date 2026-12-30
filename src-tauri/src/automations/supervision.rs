@@ -35,7 +35,7 @@ pub struct Owners {
 }
 
 impl Owners {
-    fn from_roster(roster: &[crate::agent_roster::Agent]) -> Self {
+    fn from_roster(roster: &[crate::agents::api::Agent]) -> Self {
         let readable = roster.iter().filter(|agent| agent.error.is_none());
         Self::from_sheets(&readable.map(|agent| Responsible { id: agent.definition.id.clone(), built_in: agent.built_in, triggers: agent.definition.triggers.clone() }).collect::<Vec<_>>())
     }
@@ -57,7 +57,7 @@ impl Owners {
 
 /// Fiches de l’espace, lues sans tenir la base des automatisations (les fiches la prennent aussi).
 pub fn trigger_owners(state: &AppState) -> Owners {
-    crate::agent_roster::all(state).map(|roster| Owners::from_roster(&roster)).unwrap_or_default()
+    state.port::<dyn crate::agents::api::Roster>().all(state).map(|roster| Owners::from_roster(&roster)).unwrap_or_default()
 }
 
 /// Responsable en vigueur : celui choisi, sinon (ancienne forme) l’agent que nommait son étape, sinon l’agent dont elle
@@ -76,12 +76,12 @@ pub fn owner_of(automation: &Automation, owners: &Owners) -> String {
         .or_else(|| owners.triggers.get(&automation.id).cloned());
     match chosen {
         Some(owner) if owners.known.contains(&owner) => owner,
-        _ => crate::agent_roster::ALFRED.to_string(),
+        _ => crate::agents::api::ALFRED.to_string(),
     }
 }
 
 pub(super) fn owner_name(state: &AppState, owner: &str) -> String {
-    crate::agent_roster::find(state, owner).ok().flatten().map(|agent| agent.definition.name).unwrap_or_else(|| owner.to_string())
+    state.port::<dyn crate::agents::api::Roster>().find(state, owner).ok().flatten().map(|agent| agent.definition.name).unwrap_or_else(|| owner.to_string())
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -309,10 +309,10 @@ fn read_reports(db: &Connection, space: &str, automation: Option<&str>, owner: O
 /// Alfred ceux de toutes. Rien n’est lancé.
 pub fn reports_for_agent(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
-    let agent = crate::agent_roster::agent_of(state, conversation);
+    let agent = state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation);
     let automation: Option<String> = opt_arg(args, "automation")?;
     let limit = opt_arg::<i64>(args, "limit")?.unwrap_or(10).clamp(1, 50);
-    let owner = (agent != crate::agent_roster::ALFRED).then_some(agent.as_str());
+    let owner = (agent != crate::agents::api::ALFRED).then_some(agent.as_str());
     let db = lock_db(state)?;
     let reports = read_reports(&db, &space.key(), automation.as_deref(), owner, None, limit)?;
     Ok(json!({
@@ -477,7 +477,7 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
             if let Err(error) = flagged {
                 log::warn!("échec de l’automatisation {} non signalé : {}", automation.id, error.message);
             }
-            state.emit(crate::agent_roster::CHANGED, Value::Null);
+            state.emit(crate::agents::api::CHANGED, Value::Null);
             if !known {
                 alert("failure", Some(&error.message));
             }
@@ -527,11 +527,8 @@ fn wake(state: &Arc<AppState>, automation: &Automation, report: Report, why: Str
         // Le filet (AP-185) lui laisse le temps de son tour.
         _slot.1.expect(Duration::from_secs(u64::from(SUPERVISION_MINUTES) * 60 + 90));
         let owner = report.owner.clone();
-        if owner != crate::agent_roster::ALFRED {
-            let problem = crate::blocking::run(|| -> Option<String> {
-                let db = lock_db(&state).ok()?;
-                crate::agent_roster::automation_problem(&db, &space, &owner)
-            });
+        if owner != crate::agents::api::ALFRED {
+            let problem = crate::blocking::run(|| state.port::<dyn crate::agents::api::Roster>().automation_problem(&state, &space, &owner).ok().flatten());
             if let Some(problem) = problem {
                 let summary = crate::i18n::fr(format!("{what} non confiée à l’agent {owner}"));
                 log_line(&state, "automation", &automation.id, false, None, &summary, Some(&json!({ "error": problem })));
@@ -548,7 +545,7 @@ Si l’automatisation elle-même est à corriger, dis-le dans ton compte rendu :
             ),
         };
         let run = AgentRun {
-            agent: (owner != crate::agent_roster::ALFRED).then_some(owner.as_str()),
+            agent: (owner != crate::agents::api::ALFRED).then_some(owner.as_str()),
             instruction: &instruction,
             max_minutes: SUPERVISION_MINUTES,
             conversation: None,
@@ -690,7 +687,7 @@ pub fn apply_correction(state: &AppState, reviewer: &str, reviewed: &str, args: 
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Échecs pas encore vus, par responsable : le compteur de son entrée dans le menu.
-pub fn unseen_failures(state: &AppState, roster: &[crate::agent_roster::Agent]) -> HashMap<String, usize> {
+pub fn unseen_failures(state: &AppState, roster: &[crate::agents::api::Agent]) -> HashMap<String, usize> {
     counted(state, &Owners::from_roster(roster))
 }
 
@@ -722,7 +719,7 @@ pub fn seen(state: &AppState, space: &Space, owner: Option<&str>) -> AppResult<V
     }
     drop(db);
     if cleared > 0 {
-        state.emit(crate::agent_roster::CHANGED, Value::Null);
+        state.emit(crate::agents::api::CHANGED, Value::Null);
         state.emit("automations:changed", Value::Null);
     }
     Ok(json!({ "cleared": cleared }))
