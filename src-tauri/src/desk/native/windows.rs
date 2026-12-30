@@ -14,7 +14,7 @@ pub(crate) struct Native;
 
 /// COM ouvert pour la vie d’Alfred.
 fn com() -> AppResult<()> {
-    if crate::voice::elsewhere::keep_com_open() {
+    if crate::windows_env::keep_com_open() {
         Ok(())
     } else {
         Err(AppError::new("COM de Windows est indisponible."))

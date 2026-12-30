@@ -4,28 +4,16 @@
 //! dans l’espace (`alfred.json`, `createdSections`, avec le module d’origine), sans commit, et part avec
 //! le module. Ses entrées sont une zone du menu (`menu_zones.rs`, clé `section:<module>/<id>`), gardée sur le poste.
 
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::permissions::Subject;
 use crate::space::{valid_id, Space};
 use crate::state::AppState;
+pub use crate::space::api::CreatedSection;
 
 /// Sections qu’un module crée au plus : au-delà, le menu n’en est plus un.
 pub const MAX_PER_MODULE: usize = 50;
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct CreatedSection {
-    /// Module qui l’a créée ; elle part avec lui.
-    pub module: String,
-    /// Identifiant donné par le module (`atlas`), propre au module.
-    pub id: String,
-    pub title: String,
-    /// Page du module ouverte par une entrée qui ne nomme pas la sienne (identifiant de page, `projet`).
-    pub page: String,
-}
 
 /// Clé de la zone qui porte les entrées d’une section créée.
 pub fn zone_key(module: &str, id: &str) -> String {

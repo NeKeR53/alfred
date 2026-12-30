@@ -1,5 +1,4 @@
 use super::*;
-use crate::space::api::code_fingerprint;
 
 /// Un manifeste gardé ne cache rien : une écriture à la main, une autre version posée par git et un import inscrit dans
 /// `alfred.lock.json` se voient à la lecture suivante, sans surveillance du dossier.

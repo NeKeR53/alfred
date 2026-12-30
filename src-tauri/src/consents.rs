@@ -17,6 +17,7 @@
 //! validé (ses requêtes partent avec le secret vers l’hôte déclaré) ou un accès accordé. Le Journal note chaque
 //! accord et sa raison.
 
+pub use crate::agents::api::FREE_REASON;
 use serde_json::{json, Value};
 
 use crate::agents::session::Autonomy;
@@ -69,9 +70,6 @@ pub static TEST_AUTONOMY: std::sync::Mutex<Vec<(&'static str, Autonomy)>> = std:
 pub fn record(state: &AppState, conversation: &str, subject: &str, reason: &str) {
     crate::functions::journal(state, "agent", subject, true, None, reason, Some(&json!({ "conversation": conversation })));
 }
-
-/// Raison notée pour une écriture sans carte, hors d’« Accord à chaque action ».
-pub const FREE_REASON: &str = "sans carte, l’autonomie de la conversation ne la demande pas";
 
 /// Commandes de la CLI qui demandent l’accord en « Accord à chaque action ».
 pub const STRICT_COMMANDS: [&str; 3] = ["validate_client", "grant_access", "vault_store"];
