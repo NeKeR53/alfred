@@ -1,21 +1,80 @@
-//! Sens des dépendances du cœur. Relit les liens `crate::…` hors essais, module de premier niveau par module (un
-//! fichier joint par `#[path]` compte avec son parent), et refuse :
-//! - un lien d’un module de base vers le reste du cœur ;
-//! - un plus gros cycle plus grand qu’aujourd’hui ;
-//! - un fichier de plus qui cite Tauri.
+//! Architecture hexagonale du cœur (`docs/domaines.md`). `domains/<domaine>.json` dit à quel domaine appartient chaque
+//! module de premier niveau. L’essai relit les liens `crate::…` hors essais (un fichier joint par `#[path]` compte avec
+//! son parent) et refuse :
+//! - un lien direct d’un domaine vers un autre : il passe par le contrat (`<domaine>::api`) ;
+//! - un contrat qui cite autre chose que le noyau et d’autres contrats, ou que personne n’enregistre ;
+//! - un plus gros cycle plus grand qu’aujourd’hui, et un fichier de plus qui cite Tauri.
 //!
-//! Le plafond et la liste de Tauri ne font que baisser.
+//! `remaining` (liens directs encore là), le plafond et la liste de Tauri ne font que baisser. Un lien retiré sort de
+//! `remaining` : `ALFRED_BASELINE=write cargo test --lib layering` le fait, et n’ajoute jamais rien.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+use serde::{Deserialize, Serialize};
 
 use crate::loading_ratchet::code;
 
-/// Les modules que tous les autres peuvent citer sans entraîner un domaine avec eux.
-const BASE: [&str; 12] = ["app_db", "best_effort", "blocking", "busy", "error", "events", "held", "i18n", "layout", "parts", "space::types", "state"];
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Layer {
+    /// Cité par tous, ne cite que lui-même.
+    Kernel,
+    /// Outils du système, sans métier : ne cite que le noyau.
+    Platform,
+    Domain,
+    /// Ce qui appelle les domaines et les assemble : cite tout, n’est cité par aucun domaine.
+    Entry,
+}
 
-/// Les sous-modules comptés à part : on les cite sans prendre leur parent (`space/types.rs`).
-const APART: [(&str, &str); 1] = [("space", "types")];
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Domain {
+    name: String,
+    layer: Layer,
+    role: String,
+    modules: Vec<String>,
+    /// Liens directs vers un autre domaine qui restent à couper, « module → module ».
+    remaining: Vec<String>,
+}
+
+fn domains_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("domains")
+}
+
+static DOMAINS: LazyLock<Vec<Domain>> = LazyLock::new(|| {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(domains_dir()).unwrap().map(|entry| entry.unwrap().path()).collect();
+    files.sort();
+    files.iter().map(|file| serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap_or_else(|error| panic!("{} : {error}", file.display()))).collect()
+});
+
+/// Les sous-modules comptés à part : on les cite sans prendre leur parent (`space::types`, `<domaine>::api`).
+static APART: LazyLock<Vec<(&str, &str)>> =
+    LazyLock::new(|| DOMAINS.iter().flat_map(|domain| &domain.modules).filter_map(|module| module.split_once("::")).collect());
+
+/// Le domaine d’un module.
+fn home(module: &str) -> &'static Domain {
+    DOMAINS.iter().find(|domain| domain.modules.iter().any(|one| one == module)).unwrap_or_else(|| panic!("`{module}` n’est dans aucun fichier de `domains/`"))
+}
+
+fn is_contract(module: &str) -> bool {
+    module.ends_with("::api")
+}
+
+fn allowed(from: &str, to: &str) -> bool {
+    let (source, target) = (home(from), home(to));
+    if is_contract(from) {
+        return target.layer == Layer::Kernel || is_contract(to);
+    }
+    source.name == target.name
+        || match source.layer {
+            Layer::Kernel => false,
+            Layer::Platform => target.layer == Layer::Kernel,
+            Layer::Domain => matches!(target.layer, Layer::Kernel | Layer::Platform) || is_contract(to),
+            Layer::Entry => true,
+        }
+}
 
 /// Modules du plus gros cycle.
 const LARGEST_CYCLE: usize = 92;
@@ -59,6 +118,7 @@ fn modules(lib: &str) -> Vec<String> {
     code(lib)
         .lines()
         .filter_map(|line| line.trim().trim_start_matches("pub ").strip_prefix("mod ")?.strip_suffix(';').map(str::to_string))
+        .filter(|module| !["layering", "loading_ratchet", "no_commit_tests"].contains(&module.as_str()))
         .chain(APART.iter().map(|(parent, child)| format!("{parent}::{child}")))
         .collect()
 }
@@ -81,11 +141,12 @@ fn sources(root: &Path, module: &str) -> Vec<String> {
     let mut pending = vec![root.join(format!("{file}.rs"))];
     under(&root.join(file), &mut pending);
     // Un sous-module compté à part ne compte pas avec son parent.
-    let mut seen: BTreeSet<PathBuf> = APART.iter().filter(|(parent, _)| *parent == module).map(|(parent, child)| root.join(parent).join(format!("{child}.rs"))).collect();
+    let apart: Vec<PathBuf> = APART.iter().filter(|(parent, _)| *parent == module).map(|(parent, child)| root.join(parent).join(child)).collect();
+    let mut seen = BTreeSet::new();
     let mut found = Vec::new();
     while let Some(path) = pending.pop() {
         let name = path.file_name().unwrap().to_string_lossy().to_string();
-        if !name.ends_with(".rs") || name.contains("tests") || !seen.insert(path.clone()) {
+        if !name.ends_with(".rs") || name.contains("tests") || apart.iter().any(|one| path.starts_with(one) || path.with_extension("") == *one) || !seen.insert(path.clone()) {
             continue;
         }
         let Ok(source) = std::fs::read_to_string(&path) else { continue };
@@ -174,19 +235,72 @@ fn largest_cycle(graph: &Graph) -> usize {
         .unwrap_or(0)
 }
 
+fn core() -> Graph {
+    graph(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"))
+}
+
 #[test]
-fn base_modules_do_not_cite_the_rest_of_the_core() {
-    let graph = graph(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
-    let found: Vec<(&str, &str)> = BASE
-        .iter()
-        .flat_map(|base| graph[*base].iter().filter(|target| !BASE.contains(&target.as_str())).map(move |target| (*base, target.as_str())))
-        .collect();
-    assert!(found.is_empty(), "un module de base cite le reste du cœur : inverser le lien (`assembly.rs`, `parts.rs`) : {found:?}");
+fn every_module_belongs_to_one_domain() {
+    let graph = core();
+    let named: Vec<&String> = DOMAINS.iter().flat_map(|domain| &domain.modules).collect();
+    let twice: Vec<&&String> = named.iter().filter(|one| named.iter().filter(|other| other == one).count() > 1).collect();
+    assert!(twice.is_empty(), "modules rangés deux fois : {twice:?}");
+    let orphans: Vec<&String> = graph.keys().filter(|module| !named.contains(module)).collect();
+    assert!(orphans.is_empty(), "modules sans domaine : les ranger dans `src-tauri/domains/` : {orphans:?}");
+    let gone: Vec<&&String> = named.iter().filter(|module| !graph.contains_key(**module)).collect();
+    assert!(gone.is_empty(), "modules disparus, à retirer de `src-tauri/domains/` : {gone:?}");
+}
+
+#[test]
+fn a_domain_reaches_another_through_its_contract() {
+    let mut found: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    for (from, links) in &core() {
+        for to in links.iter().filter(|to| !allowed(from, to)) {
+            found.entry(&home(from).name).or_default().insert(format!("{from} → {to}"));
+        }
+    }
+    let write = std::env::var("ALFRED_BASELINE").is_ok_and(|value| value == "write");
+    let (mut added, mut gone) = (Vec::new(), Vec::new());
+    for domain in DOMAINS.iter() {
+        let now = found.remove(domain.name.as_str()).unwrap_or_default();
+        let known: BTreeSet<String> = domain.remaining.iter().cloned().collect();
+        added.extend(now.difference(&known).cloned());
+        let removed: Vec<String> = known.difference(&now).cloned().collect();
+        if write && !removed.is_empty() {
+            let left = Domain { remaining: known.intersection(&now).cloned().collect(), ..domain.clone() };
+            std::fs::write(domains_dir().join(format!("{}.json", domain.name)), serde_json::to_string_pretty(&left).unwrap() + "\n").unwrap();
+        } else {
+            gone.extend(removed);
+        }
+    }
+    assert!(added.is_empty(), "lien direct entre domaines : passer par le contrat (`<domaine>::api`, `docs/domaines.md`) :\n{}", added.join("\n"));
+    assert!(gone.is_empty(), "liens coupés, à retirer de `remaining` (`ALFRED_BASELINE=write cargo test --lib layering`) :\n{}", gone.join("\n"));
+}
+
+/// Un contrat que personne n’enregistre fermerait Alfred à son premier appel.
+#[test]
+fn every_contract_is_registered() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut missing = Vec::new();
+    for domain in DOMAINS.iter().filter(|domain| domain.modules.iter().any(|module| is_contract(module))) {
+        let joined = |files: Vec<PathBuf>| files.iter().filter_map(|file| std::fs::read_to_string(file).ok()).map(|source| code(&source)).collect::<Vec<_>>().join("\n");
+        let folder = src.join(&domain.name);
+        let mut contract = vec![folder.join("api.rs")];
+        under(&folder.join("api"), &mut contract);
+        let registered = joined(vec![folder.join("provide.rs")]);
+        let contract = joined(contract);
+        for name in contract.split("pub trait ").skip(1).map(word) {
+            if !registered.contains(&format!("provide::<dyn {name}>")) {
+                missing.push(format!("{}::api::{name}", domain.name));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "contrats à enregistrer dans `provide.rs` (`ports.provide::<dyn X>(…)`) : {missing:?}");
 }
 
 #[test]
 fn the_largest_cycle_does_not_grow() {
-    let size = largest_cycle(&graph(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src")));
+    let size = largest_cycle(&core());
     assert!(size <= LARGEST_CYCLE, "le plus gros cycle compte {size} modules, plafond {LARGEST_CYCLE} : ne pas le relever");
 }
 

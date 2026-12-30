@@ -1293,7 +1293,7 @@ fn process_config(options: &StartOptions) -> Vec<String> {
     // Alfred et ses workers gardent leurs skills (limite d’Alfred retirée le 2026-12-22) ; seul un profil de
     // permissions borne un agent à fiche.
     let hidden: Vec<String> = if options.fenced_agent.is_some() || !options.given_skills.is_empty() {
-        crate::agent_native_skills::codex_config(&options.given_skills, Path::new(&options.cwd), &crate::dispatch::home_dir())
+        crate::agent_native_skills::codex_config(&options.given_skills, Path::new(&options.cwd), &crate::layout::home_dir())
     } else if options.given_skills_only {
         ["skills.include_instructions=false", "skills.bundled.enabled=false"].map(String::from).to_vec()
     } else {
@@ -1333,7 +1333,7 @@ fn windows_sandbox(user: Option<&toml::Value>) -> Vec<String> {
 
 /// `config.toml` de l’utilisateur (`CODEX_HOME`, sinon `~/.codex`), lu seulement. `None` : absent ou illisible.
 fn user_config() -> Option<toml::Value> {
-    let home = std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).or_else(|| crate::dispatch::home_dir().map(|home| home.join(".codex")))?;
+    let home = std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).or_else(|| crate::layout::home_dir().map(|home| home.join(".codex")))?;
     toml::from_str(&std::fs::read_to_string(home.join("config.toml")).ok()?).ok()
 }
 

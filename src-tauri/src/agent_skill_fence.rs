@@ -146,7 +146,7 @@ pub fn given_skills(state: &AppState, agent: &str) -> AppResult<Option<Vec<crate
     }
     let found = crate::agent_roster::usable(state, agent)?;
     let space = state.space()?;
-    crate::skills::read_skills_named(&space, &crate::dispatch::home_dir(), &found.definition.skills).map(Some)
+    crate::skills::read_skills_named(&space, &crate::layout::home_dir(), &found.definition.skills).map(Some)
 }
 
 /// Clôture de la conversation, si elle appartient à un agent à fiche. `None` pour Alfred, Builder, une
@@ -165,7 +165,7 @@ pub fn skill_fence_of(state: &AppState, agent: &str) -> Option<SkillFence> {
     let space = state.space().ok()?;
     let folders = crate::agent_folders::fence_folders(state, agent);
     let removed = crate::agent_native_tools::Removed { tools: found.definition.removed_tools.clone(), servers: found.definition.removed_servers.clone() };
-    Some(SkillFence { agent: agent.to_string(), folders, removed, ..fence_of(&space, &found.definition.skills, &crate::dispatch::home_dir()) })
+    Some(SkillFence { agent: agent.to_string(), folders, removed, ..fence_of(&space, &found.definition.skills, &crate::layout::home_dir()) })
 }
 
 #[cfg(test)]

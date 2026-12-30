@@ -1,0 +1,13 @@
+{
+  "name": "desk",
+  "layer": "domain",
+  "role": "Commandes de l’ordinateur sans agent : son, minuteurs, applications.",
+  "modules": [
+    "desk",
+    "desk::api"
+  ],
+  "remaining": [
+    "desk → pill",
+    "desk → voice"
+  ]
+}

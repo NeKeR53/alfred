@@ -239,7 +239,7 @@ fn resolve_path(reference: &str, base: Option<&str>) -> PathBuf {
     // `/C:/…`, écrit par certains agents sous Windows, y serait relatif.
     let trimmed = trimmed.strip_prefix('/').filter(|rest| starts_with_drive(rest)).unwrap_or(trimmed);
     if let Some(rest) = trimmed.strip_prefix("~/").or_else(|| trimmed.strip_prefix("~\\")) {
-        if let Some(home) = crate::dispatch::home_dir() {
+        if let Some(home) = crate::layout::home_dir() {
             return home.join(rest);
         }
     }

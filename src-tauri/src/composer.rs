@@ -134,7 +134,7 @@ fn skill_reference(skill: crate::skills::Skill) -> Reference {
 }
 
 fn home_dir() -> Option<PathBuf> {
-    crate::dispatch::home_dir()
+    crate::layout::home_dir()
 }
 
 /// Fichiers et dossiers dont le chemin relatif contient la recherche, ou en reprend les lettres dans l’ordre (à

@@ -166,7 +166,7 @@ pub(crate) fn refuse_reserved(state: &AppState, canonical: &Path, agent: bool) -
     if canonical.parent().is_none() && !(agent && crate::reach::network(canonical)) {
         return Err(AppError::new("La racine d’un disque ne peut pas être accordée : choisissez un dossier précis."));
     }
-    let home = crate::dispatch::home_dir().and_then(|home| home.canonicalize().ok());
+    let home = crate::layout::home_dir().and_then(|home| home.canonicalize().ok());
     if home.as_deref() == Some(canonical) {
         return Err(AppError::new(
             "Le dossier personnel entier ne peut pas être accordé : choisissez le dossier du projet.",

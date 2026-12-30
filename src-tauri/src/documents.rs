@@ -6,6 +6,9 @@
 //! Le PDF est écrit ici, sans dépendance : police Helvetica du lecteur (aucune police à embarquer), encodage
 //! WinAnsi (français compris), mise en page en blocs (titres, paragraphes, listes, tableaux) sur des pages A4.
 
+pub mod api;
+pub mod provide;
+
 use std::io::Read;
 use std::sync::Arc;
 

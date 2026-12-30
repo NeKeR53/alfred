@@ -777,7 +777,7 @@ fn enclosed(launch: &Launch, server_dir: &Path) -> AppResult<Option<Enclosed>> {
         enclosure.agent = agent.unwrap_or_else(|| format!("alfred-{}", enclosure.key()));
         let key = enclosure.key();
         let mut writable = vec![enclosure::real(server_dir)];
-        writable.extend(enclosure::opencode_dirs(&crate::dispatch::home_dir()).iter().map(|dir| enclosure::real(dir)));
+        writable.extend(enclosure::opencode_dirs(&crate::layout::home_dir()).iter().map(|dir| enclosure::real(dir)));
         #[cfg(not(windows))]
         let (program, programs) = (launch.program.clone(), launch.program.parent().map(enclosure::real).into_iter().collect());
         // Windows : le vrai programme derrière le raccourci de l’installateur, et la CLI `alfred` (l’exécutable d’Alfred

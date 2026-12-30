@@ -1011,7 +1011,7 @@ pub(super) fn claude_options(options: &StartOptions, extra: Vec<String>) -> Clau
         settings: if options.fenced_agent.is_none() && options.given_skills.is_empty() {
             Default::default()
         } else {
-            let settings = crate::agent_native_skills::claude_settings(Path::new(&options.cwd), &crate::dispatch::home_dir());
+            let settings = crate::agent_native_skills::claude_settings(Path::new(&options.cwd), &crate::layout::home_dir());
             settings.as_object().cloned().unwrap_or_default()
         },
         given_skills: options.given_skills.clone(),
@@ -1314,7 +1314,7 @@ pub async fn models(program: &Path, cwd: &str) -> AppResult<Vec<Model>> {
 
 /// Serveurs MCP de Claude Code dans ce dossier, sans ceux des plugins : un agent à fiche ne les a pas.
 pub async fn servers(program: &Path, cwd: &str) -> AppResult<Vec<String>> {
-    let settings = crate::blocking::run(|| crate::agent_native_skills::claude_settings(Path::new(cwd), &crate::dispatch::home_dir()));
+    let settings = crate::blocking::run(|| crate::agent_native_skills::claude_settings(Path::new(cwd), &crate::layout::home_dir()));
     // Les plugins seuls : les réglages de centaines de skills ne tiendraient pas sur la ligne de commande de Windows.
     let plugins = [("enabledPlugins".to_string(), settings["enabledPlugins"].clone())].into_iter().filter(|(_, value)| value.is_object());
     let options = ClaudeOptions { settings: plugins.collect(), ..ClaudeOptions::default() };

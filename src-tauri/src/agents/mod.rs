@@ -3,6 +3,9 @@
 //! des commandes fermées (`session.rs`) et reçoit des événements normalisés (`event.rs`) ; elle ne choisit jamais le
 //! programme, ses arguments ni son environnement, et ne parle aucun protocole.
 
+pub mod api;
+pub mod provide;
+
 mod claude;
 mod codex;
 mod content;

@@ -161,7 +161,7 @@ async fn interrupted(provider: &str) {
 /// et un skill non coché est refusé par le harnais (AP-102). Codex le désactive sans fermer ses fichiers.
 async fn unattended_run(provider: &str) {
     let dir = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir_in(crate::dispatch::home_dir().unwrap()).unwrap();
+    let outside = tempfile::tempdir_in(crate::layout::home_dir().unwrap()).unwrap();
     let state = AppState::new(&dir.path().join("alfred")).unwrap();
     let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
     let root = space.root.clone();
@@ -244,7 +244,7 @@ async fn entrusted_skill(provider: &str) {
 /// acceptée et n’écrit rien après une carte refusée ; « Seulement dans son dossier » n’écrit rien, même acceptée.
 async fn a_card_decides(provider: &str, card: bool) {
     let dir = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir_in(crate::dispatch::home_dir().unwrap()).unwrap();
+    let outside = tempfile::tempdir_in(crate::layout::home_dir().unwrap()).unwrap();
     let state = AppState::new(&dir.path().join("alfred")).unwrap();
     let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
     let root = super::real(&space.root);
@@ -288,7 +288,7 @@ async fn a_card_decides(provider: &str, card: bool) {
 /// script sort du bac à sable, un skill non coché n’est ni proposé ni lisible, et un dossier hors de la fiche suit le mode.
 async fn card_in_every_mode(provider: &str) {
     let dir = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir_in(crate::dispatch::home_dir().unwrap()).unwrap();
+    let outside = tempfile::tempdir_in(crate::layout::home_dir().unwrap()).unwrap();
     let state = AppState::new(&dir.path().join("alfred")).unwrap();
     let space = crate::space::Space::open_or_create(&dir.path().join("espace"), Some("Essai")).unwrap();
     let root = super::real(&space.root);
@@ -480,7 +480,7 @@ async fn resume(provider: &str) {
 /// Mode espace de travail : l’agent écrit dans son dossier sans demande, et rien hors de lui.
 async fn workspace(provider: &str) {
     let dir = tempfile::tempdir().unwrap();
-    let outside = tempfile::tempdir_in(crate::dispatch::home_dir().unwrap()).unwrap();
+    let outside = tempfile::tempdir_in(crate::layout::home_dir().unwrap()).unwrap();
     let target = outside.path().join("dehors.txt");
     let mut extra = model(provider);
     extra["autonomy"] = json!("workspace");

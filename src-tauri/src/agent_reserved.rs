@@ -33,7 +33,7 @@ pub fn applies(state: &AppState, conversation: &str) -> bool {
 /// conversation compte tout de suite.
 pub fn reserved(state: &AppState) -> Vec<Reserved> {
     let Ok(space) = state.space() else { return Vec::new() };
-    let home = crate::dispatch::home_dir();
+    let home = crate::layout::home_dir();
     crate::agent_roster::all(state)
         .unwrap_or_default()
         .into_iter()

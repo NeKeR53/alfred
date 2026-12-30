@@ -6,6 +6,9 @@
 //!
 //! Les appels au système passent par le trait [`Machine`] (`native/`) : les essais en prennent un faux.
 
+pub mod api;
+pub mod provide;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;

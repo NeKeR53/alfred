@@ -2,6 +2,9 @@
 //! agents, les webhooks et la planification appellent de la même façon. Elles s’exécutent dans un cadre invisible de
 //! la coquille, avec le même pont que les pages : Rust transmet l’appel et attend le résultat.
 
+pub mod api;
+pub mod provide;
+
 use std::sync::Arc;
 use std::time::Duration;
 

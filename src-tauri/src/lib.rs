@@ -1,4 +1,8 @@
 mod agent_app;
+mod ai;
+mod accounts;
+mod studio;
+mod entry;
 mod agent_capabilities;
 mod agent_folders;
 mod agent_missions;
@@ -130,6 +134,7 @@ mod page_windows;
 mod pages;
 mod panics;
 mod parts;
+mod ports;
 mod permissions;
 mod pill;
 mod process_tree;

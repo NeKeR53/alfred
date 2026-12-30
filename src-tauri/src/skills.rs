@@ -8,6 +8,9 @@
 //! copie dans l’espace. Alfred ne modifie jamais un skill : un module en dépend (`skill`, `skills`), sans jamais le
 //! livrer ni l’écrire. Toutes les lectures et écritures passent hors des fils d’exécution (`spawn_blocking`).
 
+pub mod api;
+pub mod provide;
+
 use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
@@ -84,7 +87,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         let space = state.space()?;
         let args = args.clone();
         let command = command.to_string();
-        let home = crate::dispatch::home_dir();
+        let home = crate::layout::home_dir();
         let created = command == "skills.createModule";
         if created {
             crate::creator_access::require(state).await?;
@@ -502,7 +505,7 @@ pub fn set_local_active(space: &Space, home: &Option<PathBuf>, dir: &Path, activ
 fn active_skills(space: &Space) -> AppResult<Vec<Skill>> {
     let mut active: Vec<Skill> = space_skills(space)?.into_iter().filter(|skill| skill.active).collect();
     let names: HashSet<String> = active.iter().map(|skill| skill.name.clone()).collect();
-    let home = crate::dispatch::home_dir();
+    let home = crate::layout::home_dir();
     active.extend(
         local_skills(space, &home).into_iter().filter(|skill| skill.active && !names.contains(&skill.name)),
     );

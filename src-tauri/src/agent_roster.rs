@@ -444,7 +444,7 @@ fn checked(state: &AppState, args: &Value, previous: Option<(&Definition, &str)>
             kept.push(skill.to_string());
         }
     }
-    let installed = crate::skills::skills_named(space, &crate::dispatch::home_dir(), &kept);
+    let installed = crate::skills::skills_named(space, &crate::layout::home_dir(), &kept);
     if let Some(skill) = kept.iter().find(|skill| !installed.iter().any(|known| known.name == **skill)) {
         return Err(AppError::new(format!("Le skill « {skill} » n’est installé ni dans l’espace ni sur ce poste.")));
     }
@@ -1066,7 +1066,7 @@ fn instructions_for(space: &Space, agent: &Agent, delegate: bool) -> String {
     lines.push(if definition.skills.is_empty() {
         "Ta fiche ne nomme aucun skill.".to_string()
     } else {
-        let installed = crate::skills::skills_named(space, &crate::dispatch::home_dir(), &definition.skills);
+        let installed = crate::skills::skills_named(space, &crate::layout::home_dir(), &definition.skills);
         let paths: Vec<String> = definition
             .skills
             .iter()
@@ -1452,7 +1452,7 @@ const MAX_COVER: usize = 220;
 fn covers(state: &AppState, agents: &[Agent]) -> HashMap<String, Vec<String>> {
     let names: Vec<String> = agents.iter().flat_map(|agent| agent.definition.skills.iter().cloned()).collect();
     let Some(space) = state.try_space().filter(|_| !names.is_empty()) else { return HashMap::new() };
-    let known = crate::skills::skills_named(&space, &crate::dispatch::home_dir(), &names);
+    let known = crate::skills::skills_named(&space, &crate::layout::home_dir(), &names);
     let told = |skill: &String| match known.iter().find(|known| known.name == *skill).and_then(|known| known.description.as_deref()) {
         Some(description) => format!("{skill} ({})", excerpt(description, MAX_COVER)),
         None => skill.clone(),

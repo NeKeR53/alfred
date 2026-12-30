@@ -192,7 +192,7 @@ fn native(path: &Path) -> PathBuf {
 
 /// `~` et un chemin relatif au dossier de l’agent.
 pub(crate) fn absolute(path: &str, dir: &Path) -> PathBuf {
-    match path.strip_prefix('~').filter(|rest| rest.is_empty() || rest.starts_with(['/', '\\'])).zip(crate::dispatch::home_dir()) {
+    match path.strip_prefix('~').filter(|rest| rest.is_empty() || rest.starts_with(['/', '\\'])).zip(crate::layout::home_dir()) {
         Some((rest, home)) => home.join(rest.trim_start_matches(['/', '\\'])),
         None => dir.join(path),
     }
@@ -437,7 +437,7 @@ pub fn resolve(program: &str) -> Option<PathBuf> {
     if let Some(found) = crate::agents::resolve_program(program) {
         return Some(found);
     }
-    let home = crate::dispatch::home_dir()?;
+    let home = crate::layout::home_dir()?;
     let mut dirs = vec![home.join(".local").join("bin"), home.join(".cargo").join("bin")];
     if cfg!(windows) {
         dirs.extend(std::env::var_os("APPDATA").map(|appdata| PathBuf::from(appdata).join("npm")));

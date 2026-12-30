@@ -17,6 +17,9 @@
 //! les heures, ou à la demande (`memory.consolidate`). Rien ne bloque l’interface : disque et modèles hors du fil
 //! principal.
 
+pub mod api;
+pub mod provide;
+
 pub mod consolidate;
 pub mod facts;
 pub mod files;

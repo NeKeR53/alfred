@@ -104,7 +104,7 @@ fn cited_paths(command: &str, cwd: &Path, windows: bool) -> Option<Vec<PathBuf>>
         };
         if text.starts_with('~') {
             let rest = text[1..].strip_prefix(['/', '\\']).or(text[1..].is_empty().then_some(""))?;
-            found.push(crate::dispatch::home_dir()?.join(rest));
+            found.push(crate::layout::home_dir()?.join(rest));
         } else if absolute(text, windows) {
             if !(word.head && system_program(text)) && !text.starts_with("/dev/std") && !["/dev/null", "/dev/tty"].contains(&text) {
                 // Git Bash : `/c/Users` est `C:/Users`.

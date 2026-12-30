@@ -9,6 +9,9 @@
 //! de suite, dans tout mode ; un script modifié ne la met pas en attente (validation retirée le 2026-12-22,
 //! `docs/garde-fous.md`). Rien ne tourne quand Alfred est fermé ; une heure passée en veille est rattrapée (A-40).
 
+pub mod api;
+pub mod provide;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};

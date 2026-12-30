@@ -1,0 +1,27 @@
+{
+  "name": "automations",
+  "layer": "domain",
+  "role": "Déclencheurs, planning, passages.",
+  "modules": [
+    "automations",
+    "automations::api",
+    "listening_pass"
+  ],
+  "remaining": [
+    "automations → agent_pages",
+    "automations → agent_roster",
+    "automations → agent_scripts",
+    "automations → agents",
+    "automations → ai_secret",
+    "automations → clients",
+    "automations → decisions",
+    "automations → folders",
+    "automations → functions",
+    "automations → permissions",
+    "automations → pill",
+    "automations → scripts",
+    "automations → space",
+    "automations → states",
+    "automations → webhooks"
+  ]
+}

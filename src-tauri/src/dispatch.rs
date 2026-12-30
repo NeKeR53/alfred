@@ -55,7 +55,7 @@ async fn route(state: Arc<AppState>, command: &str, args: Value) -> AppResult<Va
                 "serverPort": server.port,
                 "pageBase": if cfg!(windows) { "http://alfred-page.localhost" } else { "alfred-page://localhost" },
                 "platform": std::env::consts::OS,
-                "home": home_dir().map(|path| path.to_string_lossy().to_string()),
+                "home": crate::layout::home_dir().map(|path| path.to_string_lossy().to_string()),
             }))
         }
         // Ouvre la fenêtre et va au bon endroit, par l’événement que suit déjà la pastille (AP-172).
@@ -445,10 +445,6 @@ pub fn menu_command(space: &Space, command: &str, args: &Value) -> AppResult<(St
         }
         _ => Err(AppError::new(format!("Commande inconnue : {command}"))),
     }
-}
-
-pub fn home_dir() -> Option<PathBuf> {
-    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
 }
 
 /// Ouvre (ou crée) l’espace, le mémorise pour le prochain lancement et surveille son dossier : toute écriture de

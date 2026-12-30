@@ -411,7 +411,7 @@ pub fn instruction_lines(state: &AppState, agent: &str) -> Vec<String> {
 
 /// Chemin court pour la carte : relatif au dossier personnel (« Documents/Factures »), sinon entier.
 fn short_path(path: &Path) -> String {
-    let home = crate::dispatch::home_dir().and_then(|home| home.canonicalize().ok());
+    let home = crate::layout::home_dir().and_then(|home| home.canonicalize().ok());
     match home.as_ref().and_then(|home| path.strip_prefix(home).ok()) {
         Some(relative) if !relative.as_os_str().is_empty() => relative.to_string_lossy().replace('\\', "/"),
         _ => path.to_string_lossy().to_string(),
@@ -588,7 +588,7 @@ mod tests {
         assert!(refused(&dir.path().join("absent").to_string_lossy()).contains("n’existe pas"));
         assert!(refused(&file.to_string_lossy()).contains("n’est pas un dossier"));
         assert!(refused(&state.data_dir.to_string_lossy()).contains("données d’Alfred"));
-        if let Some(home) = crate::dispatch::home_dir() {
+        if let Some(home) = crate::layout::home_dir() {
             assert!(refused(&home.to_string_lossy()).contains("dossier personnel"));
         }
         assert!(replace(&state, ALFRED, &[]).is_err() && replace(&state, BUILDER, &[]).is_err());

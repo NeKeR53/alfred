@@ -1,0 +1,25 @@
+{
+  "name": "platform",
+  "layer": "platform",
+  "role": "Outils du système sans métier : git, processus, exécution bloquante isolée, adresses, éditeur.",
+  "modules": [
+    "app_backups",
+    "compute_worker",
+    "editor_command",
+    "git",
+    "git_network",
+    "host_open",
+    "isolated",
+    "journal_local",
+    "links",
+    "onnx_runtime",
+    "panics",
+    "process_tree",
+    "socle_ui",
+    "system_notifications",
+    "system_roots",
+    "webview",
+    "windows_env"
+  ],
+  "remaining": []
+}

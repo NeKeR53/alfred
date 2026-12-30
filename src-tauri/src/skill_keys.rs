@@ -161,7 +161,7 @@ impl Change {
             return Err(AppError::new("Propriétaire d’une clé invalide : un skill est attendu."));
         };
         let space = state.space()?;
-        let dir = crate::skills::known_dir(&space, &crate::dispatch::home_dir(), Path::new(dir))?;
+        let dir = crate::skills::known_dir(&space, &crate::layout::home_dir(), Path::new(dir))?;
         Ok(Self::Give { owner: Owner::skill(Some(&space), &dir), take: args["take"] == true })
     }
 

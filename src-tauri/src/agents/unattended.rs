@@ -131,7 +131,7 @@ fn under(path: &str, dir: &Path, windows: bool) -> bool {
 /// Les façons d’écrire ce dossier dans une commande : absolu, par le dossier de l’utilisateur, relatif au dossier courant.
 fn spellings(dir: &Path, cwd: &Path, windows: bool) -> Vec<String> {
     let mut found = Vec::new();
-    let home = crate::dispatch::home_dir();
+    let home = crate::layout::home_dir();
     for dir in [dir.to_path_buf(), super::real(dir)] {
         let absolute = plain(&dir.to_string_lossy(), windows).trim_end_matches('/').to_string();
         if windows && absolute.as_bytes().get(1) == Some(&b':') {

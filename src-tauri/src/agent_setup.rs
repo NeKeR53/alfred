@@ -105,7 +105,7 @@ pub async fn store_secret(state: &Arc<AppState>, args: &Value) -> AppResult<Valu
     let skill = opt_arg::<String>(args, "skill")?;
     if let Some(name) = &skill {
         let space = state.space()?;
-        let found = crate::skills::skills_named(&space, &crate::dispatch::home_dir(), std::slice::from_ref(name));
+        let found = crate::skills::skills_named(&space, &crate::layout::home_dir(), std::slice::from_ref(name));
         let dir = found.first().map(|skill| skill.dir.clone()).ok_or_else(|| AppError::new(format!("Le skill « {name} » n’existe ni dans l’espace, ni sur ce poste.")))?;
         forwarded["owner"] = json!({ "kind": "skill", "dir": dir });
         forwarded["waits"] = json!(true);

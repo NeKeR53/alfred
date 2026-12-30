@@ -1,5 +1,5 @@
 //! Assemblage : le seul endroit qui connaît à la fois la base et les domaines. Il compose les migrations, ouvre
-//! l’état et fait ce qui va avec un changement d’espace. La base (`app_db`, `state`) ne cite aucun domaine (`layering.rs`).
+//! l’état, relie les contrats des domaines (`ports.rs`) et fait ce qui va avec un changement d’espace. La base (`app_db`, `state`) ne cite aucun domaine (`layering.rs`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -34,6 +34,26 @@ pub fn open_database(path: &Path) -> AppResult<(Connection, Option<Damaged>)> {
     app_db::open(path, prepare, crate::app_backups::restore)
 }
 
+/// Relie chaque domaine à son contrat.
+fn connect(ports: &crate::ports::Ports) {
+    crate::accounts::provide::register(ports);
+    crate::agents::provide::register(ports);
+    crate::ai::provide::register(ports);
+    crate::automations::provide::register(ports);
+    crate::desk::provide::register(ports);
+    crate::documents::provide::register(ports);
+    crate::entry::provide::register(ports);
+    crate::functions::provide::register(ports);
+    crate::marketplace::provide::register(ports);
+    crate::meetings::provide::register(ports);
+    crate::memory::provide::register(ports);
+    crate::pill::provide::register(ports);
+    crate::skills::provide::register(ports);
+    crate::space::provide::register(ports);
+    crate::studio::provide::register(ports);
+    crate::voice::provide::register(ports);
+}
+
 impl AppState {
     pub fn new(data_dir: &Path) -> AppResult<Arc<Self>> {
         std::fs::create_dir_all(data_dir)?;
@@ -46,7 +66,9 @@ impl AppState {
         crate::background::apply_setting(app_db::get_setting(&app_db, crate::background::KEEP_SETTING)?.as_ref());
         // Où vit Alfred sous Windows (AP-126) : près de l’heure, ou dans la barre.
         crate::background::apply_home(app_db::get_setting(&app_db, crate::pill::home_life::SETTING)?.as_ref());
-        Ok(Self::opened(PathBuf::from(data_dir), app_db, damaged_db))
+        let state = Self::opened(PathBuf::from(data_dir), app_db, damaged_db);
+        connect(&state.ports);
+        Ok(state)
     }
 
     pub fn set_space(&self, space: Option<Space>) {

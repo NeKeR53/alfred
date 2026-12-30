@@ -55,6 +55,8 @@ pub struct AppState {
     pub listening: crate::parts::Listening,
     /// Le reste de ce que les domaines gardent (`part`).
     parts: crate::parts::Parts,
+    /// Ce que chaque domaine offre aux autres (`port`).
+    pub ports: crate::ports::Ports,
     /// Nombre de changements d’espace : un changement se voit même si son événement est perdu (`SpaceSwitches`).
     switches: AtomicU64,
 }
@@ -124,6 +126,7 @@ impl AppState {
             delegate_closers: Mutex::new(HashMap::new()),
             running: Mutex::new(HashMap::new()),
             parts: Default::default(),
+            ports: Default::default(),
             frame_secret: random_secret(),
             listening: Default::default(),
             switches: AtomicU64::new(0),
@@ -133,6 +136,11 @@ impl AppState {
     /// Ce qu’un domaine garde dans cette instance.
     pub fn part<T: std::any::Any + Default + Send + Sync>(&self) -> Arc<T> {
         self.parts.get()
+    }
+
+    /// Ce qu’un autre domaine offre, par son contrat (`docs/domaines.md`).
+    pub fn port<T: ?Sized + Send + Sync + 'static>(&self) -> Arc<T> {
+        self.ports.get()
     }
 
     pub fn emit(&self, name: &str, payload: Value) {

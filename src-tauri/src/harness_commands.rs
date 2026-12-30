@@ -457,7 +457,7 @@ fn runs_granted_in(shell: Shell, script: &str, granted: &Granted, cwd: &str, hom
 /// harnais la lance.
 pub fn is_granted_command(command: &str, shell: Shell, granted: &Granted, cwd: &Path) -> bool {
     let (shell, script) = unwrapped(command, shell);
-    let home = crate::dispatch::home_dir().map(|home| home.to_string_lossy().to_string()).unwrap_or_default();
+    let home = crate::layout::home_dir().map(|home| home.to_string_lossy().to_string()).unwrap_or_default();
     runs_granted_in(shell, &script, granted, &cwd.to_string_lossy(), &home, cfg!(windows))
 }
 

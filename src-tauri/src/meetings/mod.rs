@@ -11,6 +11,9 @@
 //! **Mémoire bornée** : le son va dans un WAV écrit au fil de l’eau ; le découpeur ne garde que des niveaux ; la
 //! transcription relit chaque morceau (25 s au plus) dans le fichier.
 
+pub mod api;
+pub mod provide;
+
 pub mod alfred;
 pub mod asking;
 pub mod audio_file;

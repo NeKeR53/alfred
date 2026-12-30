@@ -9,6 +9,9 @@
 //! appartient à l’utilisateur : Alfred n’y commite rien, sauf le fichier verrouillé à la publication d’un module.
 //! Une opération sur plusieurs modules (une mise à jour avec ses dépendances) réussit en entier ou ne change rien.
 
+pub mod api;
+pub mod provide;
+
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -2620,7 +2623,7 @@ fn local_paths(space: &Space) -> Vec<String> {
     if let Ok(canonical) = space.root.canonicalize() {
         add(&canonical);
     }
-    if let Some(home) = crate::dispatch::home_dir() {
+    if let Some(home) = crate::layout::home_dir() {
         add(&home);
     }
     paths.into_iter().collect()

@@ -5,6 +5,9 @@
 //! ouvert peut le fermer. Une page de l’espace doit avoir l’accord de l’utilisateur (« le micro »), demandé une fois.
 //! La lecture, elle, est une file unique : une nouvelle lecture coupe la précédente.
 
+pub mod api;
+pub mod provide;
+
 pub(crate) mod audio;
 pub(crate) mod capture;
 mod config;

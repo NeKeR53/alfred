@@ -228,7 +228,7 @@ pub fn allow_online(state: &AppState) -> AppResult<()> {
 /// Alfred, reconnu au nom du dossier de ses données, écrit dans les documents de l’utilisateur.
 pub fn default_folder(state: &AppState) -> PathBuf {
     let real = !cfg!(test) && is_real_data_dir(&state.data_dir);
-    match crate::dispatch::home_dir().filter(|_| real) {
+    match crate::layout::home_dir().filter(|_| real) {
         Some(home) if home.is_dir() => home.join("Documents").join("Alfred").join("Memoire"),
         _ => state.data_dir.join("Memoire"),
     }
