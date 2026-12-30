@@ -1005,7 +1005,7 @@ impl World for Alfred {
 }
 
 /// La voix de ce nom est-elle celle de l’utilisateur ? `user` : son nom complet dans le système, dans n’importe quel
-/// ordre (« DUBOIS Alexandre » sur un poste d’entreprise). Son prénom seul suffit.
+/// ordre (« MARTIN Camille » sur un poste d’entreprise). Son prénom seul suffit.
 pub(crate) fn is_user(name: &str, user: &str) -> bool {
     let (name, user) = (plain(name), plain(user));
     let known: Vec<&str> = user.split_whitespace().collect();
