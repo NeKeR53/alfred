@@ -13,15 +13,13 @@ use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
 
+pub use crate::entry::api::BRIDGE_METHOD;
 use crate::error::{AppError, AppResult};
 use crate::pill::files;
 use crate::state::AppState;
 
 /// Argument qui fait de l’exécutable d’Alfred la CLI des agents.
 pub const CLI_FLAG: &str = "--alfred-cli";
-
-/// Méthode du pont du SDK qui reçoit les commandes de la CLI.
-pub const BRIDGE_METHOD: &str = "agent.cli";
 
 /// Une commande attend au plus ce temps : `wait_for_event` rend la main tout de suite, une capture prend quelques
 /// secondes, une délégation aussi.

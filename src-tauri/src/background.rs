@@ -19,6 +19,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_autostart::ManagerExt;
 
+pub use crate::entry::api::{Reason, TRAY_ID};
 use crate::error::{opt_arg, AppError, AppResult};
 use crate::i18n::tr;
 use crate::pill::home_life;
@@ -36,8 +37,6 @@ pub const TALK_EVENT: &str = "alfred:talk";
 const MAIN: &str = "main";
 /// Préfixe des étiquettes des fenêtres de page (`page_windows`) ; les capacités (`capabilities/default.json`) l’autorisent.
 pub const PAGE_PREFIX: &str = "page-";
-/// La seule icône d’Alfred près de l’heure.
-pub const TRAY_ID: &str = "alfred";
 const OPEN_ITEM: &str = "background.open";
 const TALK_ITEM: &str = "background.talk";
 const LIVE_ITEM: &str = "background.live";
@@ -92,27 +91,6 @@ where
     args.into_iter().skip(1).any(|arg| arg.as_ref() == HIDDEN_FLAG)
 }
 
-/// Pourquoi la grande fenêtre vient devant : un geste, jamais de soi-même (AP-149). Écrit au journal, sans donnée privée.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Reason {
-    /// L’icône du Dock, ou `open`.
-    #[cfg(target_os = "macos")]
-    Dock,
-    /// « Ouvrir Alfred », au menu de l’icône.
-    Menu,
-    SecondLaunch,
-    /// Double clic sur Alfred.
-    DoubleClick,
-    /// « Ouvrir la conversation », ou la page d’une carte.
-    Conversation,
-    /// « Ouvre Alfred », dit ou écrit.
-    Voice,
-    /// Une activité, au menu de l’icône ou sur sa carte.
-    Activity,
-    /// Une conversation choisie dans la fenêtre Agent détachée.
-    DetachedWindow,
-}
-
 /// Montre la fenêtre principale et la met au premier plan. La seule porte.
 pub fn reveal_main<R: Runtime>(app: &AppHandle<R>, reason: Reason) {
     crate::journal_local::main_window(&format!("ouverte, {reason:?}"), None);
@@ -153,6 +131,11 @@ fn tray_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     }
     menu.append(&quit)?;
     Ok(menu)
+}
+
+/// L’application, une fois l’icône posée.
+pub(crate) fn app() -> Option<&'static AppHandle> {
+    APP.get()
 }
 
 /// Montre la fenêtre principale, depuis la pastille.
