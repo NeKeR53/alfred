@@ -123,10 +123,6 @@ fn open(space: &Space) -> AppResult<Connection> {
     Ok(db)
 }
 
-fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
-}
-
 /// Modes d’un délégué : ceux des agents de page.
 fn valid_mode(mode: &str) -> bool {
     matches!(mode, "complet" | "espace-de-travail")
@@ -171,7 +167,7 @@ fn record_coordinator(state: &AppState, conversation: &str, on: bool, cwd: &str,
         "INSERT INTO _alfred_agent_coordinators (conversation, cwd, max_mode, since, marked) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (conversation) DO UPDATE SET cwd = excluded.cwd, max_mode = excluded.max_mode,
            marked = max(marked, excluded.marked)",
-        params![conversation, cwd, max_mode, now_ms(), marked],
+        params![conversation, cwd, max_mode, crate::clock::now_millis(), marked],
     )?;
     Ok(())
 }
@@ -793,7 +789,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
         [coordinator],
         |row| row.get(0),
     )?;
-    let now = now_ms();
+    let now = crate::clock::now_millis();
     let asked_in = super::session::turn_of(state, coordinator);
     let mut ids: BTreeMap<String, String> = BTreeMap::new();
     for (offset, &i) in order.iter().enumerate() {
@@ -957,7 +953,7 @@ fn claim_with(
     for id in running.iter().filter(|id| !here.contains(*id) && !busy.contains(id)) {
         db.execute(
             "UPDATE _alfred_agent_tasks SET status = 'interrupted', summary = ?2, updated_at = ?3 WHERE id = ?1",
-            params![id, STOPPED_REASON, now_ms()],
+            params![id, STOPPED_REASON, crate::clock::now_millis()],
         )?;
     }
     // Tâches d’un passage d’automatisation qu’aucune exécution en cours ne tient : son passage est fini (AP-25).
@@ -1030,7 +1026,7 @@ fn claim_with(
                 "UPDATE _alfred_agent_tasks SET status = 'ready', resumes = 0, updated_at = ?3,
                    instruction = CASE WHEN instruction IS NULL THEN ?2 ELSE instruction || char(10) || char(10) || ?2 END
                  WHERE id = ?1",
-                params![id, late.join("\n\n"), now_ms()],
+                params![id, late.join("\n\n"), crate::clock::now_millis()],
             )?;
         }
         set_actions(&db, &id, &kept)?;
@@ -1089,7 +1085,7 @@ fn claim_with(
         let module = task["module"].as_str().map(str::to_owned);
         let own = match module.as_deref().map(|module| module_task_harness(state, module)) {
             Some(Err(error)) => {
-                db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, now_ms()])?;
+                db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, crate::clock::now_millis()])?;
                 let reported = report(state, &id, &json!({ "status": "failed", "summary": error.message }), "")?;
                 if !reported["message"].is_null() {
                     claimed.push(json!({ "id": id, "coordinator": coordinator, "launch": "report", "message": reported["message"] }));
@@ -1105,7 +1101,7 @@ fn claim_with(
         };
         // Coordinatrice passée sur un modèle secret depuis le lot : le délégué public ne part pas (AP-22).
         if let Some(refused) = known.as_ref().and_then(|known| public_after_secret(state, known, &harness)) {
-            db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, now_ms()])?;
+            db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, crate::clock::now_millis()])?;
             let reported = report(state, &id, &json!({ "status": "failed", "summary": format!("La tâche ne part pas : {refused}") }), "")?;
             if !reported["message"].is_null() {
                 claimed.push(json!({ "id": id, "coordinator": coordinator, "launch": "report", "message": reported["message"] }));
@@ -1115,7 +1111,7 @@ fn claim_with(
         // L’agent qui mène la tâche ne peut plus travailler (fiche retirée, illisible) : le délégué ne part pas, plutôt
         // que de partir sans sa fiche.
         if let Some(Err(error)) = task["agent"].as_str().map(|agent| crate::agent_roster::usable(state, agent)) {
-            db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, now_ms()])?;
+            db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, crate::clock::now_millis()])?;
             let reported = report(state, &id, &json!({ "status": "failed", "summary": error.message }), "")?;
             if !reported["message"].is_null() {
                 claimed.push(json!({ "id": id, "coordinator": coordinator, "launch": "report", "message": reported["message"] }));
@@ -1134,7 +1130,7 @@ fn claim_with(
         db.execute(
             "UPDATE _alfred_agent_tasks SET status = 'running', resumes = resumes + ?3, instruction = NULL, updated_at = ?2
              WHERE id = ?1",
-            params![id, now_ms(), i64::from(resume)],
+            params![id, crate::clock::now_millis(), i64::from(resume)],
         )?;
         here.insert(id);
         task["provider"] = json!(harness.provider);
@@ -1210,7 +1206,7 @@ pub fn session_closed(state: &AppState, conversation: &str) {
         .execute(
             "UPDATE _alfred_agent_tasks SET status = 'interrupted', summary = ?2, updated_at = ?3
              WHERE conversation = ?1 AND status = 'running'",
-            params![conversation, CLOSED_REASON, now_ms()],
+            params![conversation, CLOSED_REASON, crate::clock::now_millis()],
         )
         .unwrap_or(0);
     if changed > 0 {
@@ -1361,7 +1357,7 @@ pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppRe
     db.execute(
         "UPDATE _alfred_agent_tasks SET status = ?2, summary = ?3, report = ?4, artifacts = ?5, questions = ?6, updated_at = ?7
          WHERE id = ?1",
-        params![id, status, summary, full, serde_json::to_string(&artifacts)?, serde_json::to_string(&questions)?, now_ms()],
+        params![id, status, summary, full, serde_json::to_string(&artifacts)?, serde_json::to_string(&questions)?, crate::clock::now_millis()],
     )?;
     settle_dependents(&db, &coordinator)?;
     state.emit("agent:tasks", json!({ "coordinator": coordinator }));
@@ -1581,7 +1577,7 @@ pub fn relaunch(state: &AppState, coordinator: &str, id: &str, extra: Option<&st
            instruction = CASE WHEN ?4 THEN ?3 ELSE NULL END,
            goal = CASE WHEN ?3 IS NULL THEN goal ELSE goal || char(10) || char(10) || 'Précision de la coordinatrice : ' || ?3 END
          WHERE id = ?1 AND coordinator = ?2",
-        params![id, coordinator, extra, in_place, now_ms()],
+        params![id, coordinator, extra, in_place, crate::clock::now_millis()],
     )?;
     // Elle suit désormais le tour qui la relance (AP-182).
     crate::pill::settled::asked_again(state, coordinator, id);
@@ -1614,7 +1610,7 @@ pub fn add_to_task(state: &AppState, coordinator: &str, id: &str, text: &str, as
         db.execute(
             "UPDATE _alfred_agent_tasks SET goal = goal || char(10) || char(10) || ?3, updated_at = ?4
              WHERE id = ?1 AND coordinator = ?2",
-            params![id, coordinator, message, now_ms()],
+            params![id, coordinator, message, crate::clock::now_millis()],
         )?;
     }
     crate::pill::settled::asked_again(state, coordinator, id);
@@ -1649,7 +1645,7 @@ fn stop_one(db: &Connection, coordinator: &str, id: &str) -> AppResult<Option<Ve
     db.execute(
         "UPDATE _alfred_agent_tasks SET status = 'cancelled', summary = ?3, instruction = NULL, updated_at = ?4
          WHERE id = ?1 AND coordinator = ?2",
-        params![id, coordinator, STOPPED_BY_COORDINATOR, now_ms()],
+        params![id, coordinator, STOPPED_BY_COORDINATOR, crate::clock::now_millis()],
     )?;
     // Ses précisions en attente n’ont plus d’objet ; son tour en cours s’arrête.
     let mut actions: Vec<Action> = actions_of(db, id)?.into_iter().filter(|action| action.kind != "message").collect();

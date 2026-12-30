@@ -27,6 +27,7 @@ mod best_effort;
 mod blocking;
 mod channels;
 mod client_cache;
+mod clock;
 mod client_reads;
 mod clients;
 mod tool_accounts;
@@ -141,6 +142,7 @@ mod setup;
 mod socle_ui;
 mod space;
 mod space_db;
+mod sql;
 mod space_snapshots;
 mod turn_photos;
 #[cfg(test)]

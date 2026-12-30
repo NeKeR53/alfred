@@ -39,7 +39,7 @@ pub(super) fn describe(state: &AppState, space: &Space, automation: &Automation,
         .is_some_and(|passage| listening.is_none() || passage.conversation.lock().is_ok_and(|conversation| conversation.is_some()));
     let next = match &automation.trigger {
         Trigger::Cron { cron } if status == "active" => {
-            Cron::parse(cron).ok().and_then(|cron| cron.next_after(now)).and_then(to_iso)
+            Cron::parse(cron).ok().and_then(|cron| cron.next_after(now)).and_then(crate::clock::to_iso)
         }
         _ => None,
     };
@@ -450,7 +450,7 @@ pub fn agent_list(state: &AppState) -> AppResult<Value> {
                     "createdBy": automation.created_by,
                     "listeningSince": state.listening.of(&key, &automation.id).flatten(),
                     "nextRunAt": ahead.next.map(timed::iso).or_else(|| match &automation.trigger {
-                        Trigger::Cron { cron } if status == "active" => Cron::parse(cron).ok().and_then(|cron| cron.next_after(Local::now().naive_local())).and_then(to_iso),
+                        Trigger::Cron { cron } if status == "active" => Cron::parse(cron).ok().and_then(|cron| cron.next_after(Local::now().naive_local())).and_then(crate::clock::to_iso),
                         _ => None,
                     }),
                     "nextEvent": ahead.event,

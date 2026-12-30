@@ -57,10 +57,6 @@ const INSTRUCTIONS: &str = "Quel agent doit traiter cette demande ? Réponds alf
 const ALFRED_TEXT: &str = "Alfred : une petite question, une demande floue, une demande pour plusieurs agents, ou créer un agent.";
 pub const FOLLOWS_TEXT: &str = "Suite de l’échange : une phrase courte qui ne se comprend qu’avec ce qui vient d’être dit ou montré.";
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
-}
-
 /// Le texte d’un agent lu par le modèle.
 pub fn option_text(name: &str, mission: &str, skills: &[String]) -> String {
     let mission = mission.trim().trim_end_matches('.');
@@ -174,7 +170,7 @@ fn remember(id: &str, text: &str, routed: Option<Target>, follows: bool) {
     let mut memory = memory();
     memory.seq += 1;
     let received = routed.iter().map(|target| target.id.clone()).collect();
-    let request = Request { id: id.to_string(), seq: memory.seq, text: text.to_string(), at: now_ms(), routed, received, maybe: Vec::new(), follows, missions: Vec::new() };
+    let request = Request { id: id.to_string(), seq: memory.seq, text: text.to_string(), at: crate::clock::now_millis(), routed, received, maybe: Vec::new(), follows, missions: Vec::new() };
     memory.recent.push_back(request);
     while memory.recent.len() > RECENT {
         memory.recent.pop_front();
@@ -183,7 +179,7 @@ fn remember(id: &str, text: &str, routed: Option<Target>, follows: bool) {
 
 fn recent(text: &str) -> Option<Request> {
     let wanted = normal(text);
-    let since = now_ms() - RECENT_MS;
+    let since = crate::clock::now_millis() - RECENT_MS;
     memory().recent.iter().rev().find(|request| request.at >= since && normal(&request.text) == wanted).cloned()
 }
 
@@ -200,7 +196,7 @@ impl Memory {
     /// La demande de rang `seq` met le sujet chez `agent`, ou le fait retomber.
     fn hold(&mut self, space: PathBuf, seq: u64, agent: Option<String>) {
         if self.subject.get(&space).is_none_or(|subject| seq >= subject.seq) {
-            self.subject.insert(space, Subject { agent, seq, at: now_ms() });
+            self.subject.insert(space, Subject { agent, seq, at: crate::clock::now_millis() });
         }
     }
 }
@@ -212,7 +208,7 @@ fn space_of(state: &AppState) -> PathBuf {
 /// L’agent du sujet en main, s’il existe encore.
 fn subject(state: &AppState) -> Option<Target> {
     let space = space_of(state);
-    let since = now_ms() - SUBJECT_MS;
+    let since = crate::clock::now_millis() - SUBJECT_MS;
     let agent = memory().subject.get(&space).filter(|subject| subject.at > since)?.agent.clone()?;
     crate::blocking::run(|| {
         let found = crate::agent_roster::find(state, &agent).ok().flatten()?;
@@ -272,7 +268,7 @@ pub async fn route(state: &Arc<AppState>, text: &str, speaking: Option<Target>) 
     let follows = looks && matches!(status, Status::Solo | Status::Alfred);
     remember(&request, text, target.clone(), looks);
     crate::blocking::run(|| {
-        let mut entry = Entry::new(&request, now_ms(), text, status);
+        let mut entry = Entry::new(&request, crate::clock::now_millis(), text, status);
         entry.error = error;
         if let Some(decided) = &decided {
             // Une suite se montre par l’agent qui la reçoit, ou par Alfred.
@@ -504,7 +500,7 @@ pub fn missing_examples(state: &AppState) -> Vec<(String, String)> {
 
 /// `current` : la demande qu’Alfred prend, avec l’identifiant qu’il passe en la confiant.
 pub fn alfred_context(current: Option<&str>, rerouted_from: Option<&str>, missing: &[(String, String)]) -> Option<Value> {
-    let since = now_ms() - RECENT_MS;
+    let since = crate::clock::now_millis() - RECENT_MS;
     let lines: Vec<String> = memory()
         .recent
         .iter()
@@ -551,7 +547,7 @@ pub fn alfred_context(current: Option<&str>, rerouted_from: Option<&str>, missin
 /// Une demande de la pastille part chez Alfred.
 pub fn sent_to_alfred(conversation: &str, request: &str, text: &str, started: i64, rerouted: bool) {
     let sent = WithAlfred { id: request.to_string(), text: text.to_string(), started, rerouted, agents: Vec::new(), unsure: false };
-    let since = now_ms() - RECENT_MS;
+    let since = crate::clock::now_millis() - RECENT_MS;
     let mut memory = memory();
     let waiting = memory.with_alfred.entry(conversation.to_string()).or_default();
     // Un tour jamais fini ne doit pas rendre douteuses toutes les demandes suivantes.
@@ -603,9 +599,9 @@ pub fn entrusted(state: &AppState, coordinator: &str, agent: &str, request: Opti
                 sent.id.clone()
             }).collect();
             if waiting.is_empty() {
-                let since = now_ms() - RECENT_MS;
+                let since = crate::clock::now_millis() - RECENT_MS;
                 memory.loose.retain(|_, missions| missions.iter().any(|(at, _)| *at >= since));
-                memory.loose.entry(coordinator.to_string()).or_default().push((now_ms(), agent_id));
+                memory.loose.entry(coordinator.to_string()).or_default().push((crate::clock::now_millis(), agent_id));
             } else {
                 for id in waiting {
                     if let Some(found) = memory.request(&id) {
@@ -693,7 +689,7 @@ pub fn alfred_finished(state: &AppState, asked_in: &str, request: &str, used: &s
         weight: learned.and_then(Result::ok).map(Source::weight),
         by_tool: false,
         rerouted,
-        at: now_ms(),
+        at: crate::clock::now_millis(),
     };
     journal::choose(state, &id, choice);
 }
@@ -795,7 +791,7 @@ pub fn correct_by_tool(state: &Arc<AppState>, conversation: &str, args: &Value) 
         weight: Some(source.weight()),
         by_tool: true,
         rerouted: false,
-        at: now_ms(),
+        at: crate::clock::now_millis(),
     };
     journal::choose(state, &request.id, choice);
     let name = definition.choices.iter().find(|(id, _, _)| *id == label).map(|(_, name, _)| name.clone()).unwrap_or_else(|| label.clone());
@@ -992,10 +988,10 @@ mod tests {
             let pending: Vec<(Vec<String>, bool)> = memory.with_alfred.get(conversation).into_iter().flatten().map(|sent| (sent.agents.clone(), sent.unsure)).collect();
             pending
         };
-        sent_to_alfred("c-un", "demande-un", "Lis mes mails", now_ms(), false);
+        sent_to_alfred("c-un", "demande-un", "Lis mes mails", crate::clock::now_millis(), false);
         assert!(entrusted(&state, "c-un", "mails", None, None));
         assert_eq!(pending("c-un"), [(vec!["mails".to_string()], false)], "la seule en cours");
-        sent_to_alfred("c-un", "demande-deux", "Mon agenda", now_ms(), false);
+        sent_to_alfred("c-un", "demande-deux", "Mon agenda", crate::clock::now_millis(), false);
         assert!(entrusted(&state, "c-un", "agenda", Some("demande-deux"), None));
         assert!(!entrusted(&state, "c-un", "veille", Some("inconnue"), None), "plusieurs en cours : à aucune");
         assert_eq!(pending("c-un"), [(vec!["mails".to_string()], true), (vec!["agenda".to_string()], true)]);

@@ -72,10 +72,6 @@ fn store() -> std::sync::MutexGuard<'static, Store> {
     STORE.get_or_init(Mutex::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or_default()
-}
-
 /// Portée d’une donnée : espace, mode exemple, compte.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scope {
@@ -215,7 +211,7 @@ fn set(changes: &mut Changes, key: String, value: Value, event: Option<(String, 
     if size > MAX_VALUE {
         return;
     }
-    let now = now_ms();
+    let now = crate::clock::now_ms();
     let mut store = store();
     crate::states_disk::mark(&key);
     if let Some(stored) = store.entries.get_mut(&key).filter(|stored| stored.value == value) {

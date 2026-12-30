@@ -67,10 +67,6 @@ pub(crate) fn successor(state: &AppState, id: &str) -> String {
     read().ok().flatten().unwrap_or_else(|| id.to_string())
 }
 
-fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
-}
-
 fn bin(state: &AppState, space: &Space) -> PathBuf {
     let key = crate::hex::encode(&Sha256::digest(space.key().as_bytes()));
     state.data_dir.join("trash").join("agents").join(&key[..16])
@@ -86,7 +82,7 @@ fn entries(state: &AppState, space: &Space) -> Vec<(PathBuf, Manifest)> {
             Some((entry.path(), serde_json::from_str::<Manifest>(&text).ok()?))
         })
         .filter(|(path, manifest)| {
-            let kept = now_ms() - manifest.at < KEPT_DAYS * DAY_MS;
+            let kept = crate::clock::now_millis() - manifest.at < KEPT_DAYS * DAY_MS;
             if !kept {
                 let _ = std::fs::remove_dir_all(path);
             }
@@ -301,7 +297,7 @@ pub(super) fn retire(state: &AppState, id: &str, heir: Option<&str>) -> AppResul
         let mut manifest = Manifest {
             id: id.into(),
             name: name.clone(),
-            at: now_ms(),
+            at: crate::clock::now_millis(),
             heir: heir.map(str::to_string),
             approval: approved,
             folders: crate::agent_folders::list(state, id)?.into_iter().map(|folder| (folder.path, folder.writable)).collect(),

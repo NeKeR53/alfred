@@ -463,7 +463,7 @@ pub(super) fn migrate(state: &AppState, config: VoiceConfig) -> VoiceConfig {
         }
     };
     let name = free_name(&config.voices, &crate::i18n::tr(crate::i18n::fr("Ma voix")), None);
-    config.voices.push(LibraryVoice { id: id.clone(), name, text, seconds, created_at: now_ms() });
+    config.voices.push(LibraryVoice { id: id.clone(), name, text, seconds, created_at: crate::clock::now_millis() });
     if config.qwen_reference.is_some() {
         config.main_voice = Some(id);
     }
@@ -476,10 +476,6 @@ pub(super) fn migrate(state: &AppState, config: VoiceConfig) -> VoiceConfig {
 
 fn new_id() -> String {
     format!("v{}", &uuid::Uuid::new_v4().simple().to_string()[..12])
-}
-
-fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
 }
 
 /// Un nom libre : « Ma voix », « Ma voix 2 »…
@@ -709,7 +705,7 @@ fn add(state: &AppState, draft: &str, name: &str, text: &str, id: Option<&str>) 
         std::fs::rename(&source, file_of(state, &id))?;
         // Refaite : son dernier échec ne compte plus.
         told_with(&id, true);
-        let voice = LibraryVoice { id, name, text, seconds, created_at: now_ms() };
+        let voice = LibraryVoice { id, name, text, seconds, created_at: crate::clock::now_millis() };
         match at {
             Some(at) => config.voices[at] = voice,
             None => config.voices.push(voice),

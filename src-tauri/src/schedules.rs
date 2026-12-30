@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Local, NaiveDateTime, NaiveTime, TimeZone, Utc};
+use chrono::{DateTime, Local, NaiveDateTime, NaiveTime};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
@@ -168,13 +168,6 @@ fn stays_calm(key: &str, declaration: &ScheduleDecl) -> bool {
 
 fn to_local(iso: &str) -> Option<NaiveDateTime> {
     DateTime::parse_from_rfc3339(iso).ok().map(|date| date.with_timezone(&Local).naive_local())
-}
-
-fn to_iso(local: NaiveDateTime) -> Option<String> {
-    Local
-        .from_local_datetime(&local)
-        .earliest()
-        .map(|date| date.with_timezone(&Utc).format("%Y-%m-%dT%H:%M:%SZ").to_string())
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -520,9 +513,9 @@ fn list(state: &AppState, now: NaiveDateTime, only: Option<&str>) -> AppResult<V
             let last = run_state.last_run_at.as_deref().and_then(to_local);
             let next = match &trigger {
                 Ok(Trigger::Every(_)) if run_state.enabled && requested_at(&key, &schedule).is_some() => {
-                    requested_at(&key, &schedule).map(|at| at.max(now)).and_then(to_iso)
+                    requested_at(&key, &schedule).map(|at| at.max(now)).and_then(crate::clock::to_iso)
                 }
-                Ok(trigger) if run_state.enabled => to_iso(next_run(*trigger, last, now)),
+                Ok(trigger) if run_state.enabled => crate::clock::to_iso(next_run(*trigger, last, now)),
                 _ => None,
             };
             items.push(json!({

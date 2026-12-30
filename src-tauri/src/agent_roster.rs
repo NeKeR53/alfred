@@ -1239,10 +1239,6 @@ fn lateral_db(space: &Space) -> AppResult<Connection> {
     Ok(db)
 }
 
-fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
-}
-
 /// Messages échangés entre `a` et `b` (dans les deux sens) depuis `since`.
 fn pair_count(db: &Connection, a: &str, b: &str, since: i64) -> AppResult<i64> {
     Ok(db.query_row(
@@ -1270,7 +1266,7 @@ pub(crate) fn queue_lateral(
     lateral_db(&space)?.execute(
         "INSERT INTO _alfred_agent_lateral (id, from_agent, from_conversation, to_agent, kind, text, reply_to, created_at, status)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'pending')",
-        params![id, from, from_conversation, to, kind, text, reply_to, now_ms()],
+        params![id, from, from_conversation, to, kind, text, reply_to, crate::clock::now_millis()],
     )?;
     state.emit(LATERAL_EVENT, json!({ "id": id }));
     Ok(())
@@ -1291,7 +1287,7 @@ fn send_lateral(state: &AppState, conversation: &str, kind: &str, args: &Value) 
     }
     let reply_to: Option<String> = opt_arg(args, "replyTo")?;
     let db = lateral_db(&space)?;
-    let now = now_ms();
+    let now = crate::clock::now_millis();
     let recent = pair_count(&db, &from, &to, now - LATERAL_WINDOW_MS)?;
     let hint = (recent >= LATERAL_BUSY).then(|| format!("{recent} messages entre vous en 10 minutes : n’en ajoute que s’il le faut."));
     // Un délégué finit avant la réponse : elle ira à la conversation en haut de la chaîne.

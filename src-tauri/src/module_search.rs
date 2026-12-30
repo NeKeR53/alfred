@@ -19,10 +19,6 @@ const MAX_RESULTS: usize = 200;
 const MARK_START: char = '\u{e000}';
 const MARK_END: char = '\u{e001}';
 
-fn quoted(name: &str) -> String {
-    format!("\"{}\"", name.replace('"', "\"\""))
-}
-
 /// Nom de la table FTS5 d’un index.
 pub fn fts_table(module: &str, index: &str) -> String {
     format!("_alfred_fts_{}{}", table_prefix(module), index.replace('-', "_"))
@@ -80,9 +76,9 @@ const FILES_COLUMN: &str = "_fichiers";
 fn drop_index(db: &Connection, module: &str, id: &str) -> AppResult<()> {
     let table = fts_table(module, id);
     for suffix in ["ai", "ad", "au"] {
-        db.execute_batch(&format!("DROP TRIGGER IF EXISTS {};", quoted(&format!("{table}_{suffix}"))))?;
+        db.execute_batch(&format!("DROP TRIGGER IF EXISTS {};", crate::sql::quoted(&format!("{table}_{suffix}"))))?;
     }
-    db.execute_batch(&format!("DROP TABLE IF EXISTS {};", quoted(&table)))?;
+    db.execute_batch(&format!("DROP TABLE IF EXISTS {};", crate::sql::quoted(&table)))?;
     db.execute("DELETE FROM _alfred_search WHERE module = ?1 AND id = ?2", params![module, id])?;
     Ok(())
 }
@@ -93,12 +89,12 @@ fn create_index(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<(
         return create_index_with_files(db, module, index);
     }
     let table = fts_table(module, &index.id);
-    let content = quoted(&index.table);
-    let columns: Vec<String> = index.columns.iter().map(|column| quoted(column)).collect();
+    let content = crate::sql::quoted(&index.table);
+    let columns: Vec<String> = index.columns.iter().map(|column| crate::sql::quoted(column)).collect();
     let list = columns.join(", ");
-    let new_values = index.columns.iter().map(|column| format!("new.{}", quoted(column))).collect::<Vec<_>>().join(", ");
-    let old_values = index.columns.iter().map(|column| format!("old.{}", quoted(column))).collect::<Vec<_>>().join(", ");
-    let fts = quoted(&table);
+    let new_values = index.columns.iter().map(|column| format!("new.{}", crate::sql::quoted(column))).collect::<Vec<_>>().join(", ");
+    let old_values = index.columns.iter().map(|column| format!("old.{}", crate::sql::quoted(column))).collect::<Vec<_>>().join(", ");
+    let fts = crate::sql::quoted(&table);
     db.execute_batch(&format!(
         "CREATE VIRTUAL TABLE {fts} USING fts5({list}, content={content}, content_rowid='rowid', tokenize='unicode61 remove_diacritics 2');
          CREATE TRIGGER {ai} AFTER INSERT ON {content} BEGIN
@@ -112,9 +108,9 @@ fn create_index(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<(
            INSERT INTO {fts} (rowid, {list}) VALUES (new.rowid, {new_values});
          END;
          INSERT INTO {fts} ({fts}) VALUES ('rebuild');",
-        ai = quoted(&format!("{table}_ai")),
-        ad = quoted(&format!("{table}_ad")),
-        au = quoted(&format!("{table}_au")),
+        ai = crate::sql::quoted(&format!("{table}_ai")),
+        ad = crate::sql::quoted(&format!("{table}_ad")),
+        au = crate::sql::quoted(&format!("{table}_au")),
     ))?;
     Ok(())
 }
@@ -125,14 +121,14 @@ fn create_index(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<(
 fn create_index_with_files(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<()> {
     crate::file_text::ensure_table(db)?;
     let table = fts_table(module, &index.id);
-    let fts = quoted(&table);
-    let content = quoted(&index.table);
-    let list = index.columns.iter().map(|column| quoted(column)).chain(std::iter::once(quoted(FILES_COLUMN))).collect::<Vec<_>>().join(", ");
+    let fts = crate::sql::quoted(&table);
+    let content = crate::sql::quoted(&index.table);
+    let list = index.columns.iter().map(|column| crate::sql::quoted(column)).chain(std::iter::once(crate::sql::quoted(FILES_COLUMN))).collect::<Vec<_>>().join(", ");
     let values = |row: &str| {
         index
             .columns
             .iter()
-            .map(|column| format!("{row}{}", quoted(column)))
+            .map(|column| format!("{row}{}", crate::sql::quoted(column)))
             .chain(std::iter::once(crate::file_text::text_sql(module, &index.files, row)))
             .collect::<Vec<_>>()
             .join(", ")
@@ -153,9 +149,9 @@ fn create_index_with_files(db: &Connection, module: &str, index: &IndexDecl) -> 
            INSERT INTO {fts} (rowid, {list}) VALUES (new.rowid, {new_values});
          END;
          INSERT INTO {fts} (rowid, {list}) SELECT t.rowid, {t_values} FROM {content} AS t;",
-        ai = quoted(&format!("{table}_ai")),
-        ad = quoted(&format!("{table}_ad")),
-        au = quoted(&format!("{table}_au")),
+        ai = crate::sql::quoted(&format!("{table}_ai")),
+        ad = crate::sql::quoted(&format!("{table}_ad")),
+        au = crate::sql::quoted(&format!("{table}_au")),
         new_values = values("new."),
         t_values = values("t."),
     ))?;
@@ -166,13 +162,13 @@ fn create_index_with_files(db: &Connection, module: &str, index: &IndexDecl) -> 
 /// Récrit dans l’index les lignes de la table choisies par `filter` (`WHERE …` sur `t`, paramètre `?1`), avec le
 /// texte de leurs fichiers tel qu’il est lu maintenant.
 pub fn refresh_rows(db: &Connection, module: &str, index: &IndexDecl, filter: &str, param: &str) -> AppResult<()> {
-    let fts = quoted(&fts_table(module, &index.id));
-    let content = quoted(&index.table);
-    let list = index.columns.iter().map(|column| quoted(column)).chain(std::iter::once(quoted(FILES_COLUMN))).collect::<Vec<_>>().join(", ");
+    let fts = crate::sql::quoted(&fts_table(module, &index.id));
+    let content = crate::sql::quoted(&index.table);
+    let list = index.columns.iter().map(|column| crate::sql::quoted(column)).chain(std::iter::once(crate::sql::quoted(FILES_COLUMN))).collect::<Vec<_>>().join(", ");
     let values = index
         .columns
         .iter()
-        .map(|column| format!("t.{}", quoted(column)))
+        .map(|column| format!("t.{}", crate::sql::quoted(column)))
         .chain(std::iter::once(crate::file_text::text_sql(module, &index.files, "t.")))
         .collect::<Vec<_>>()
         .join(", ");
@@ -328,7 +324,7 @@ pub fn query(space: &Space, module: &str, request: &Query<'_>) -> AppResult<Valu
         return Ok(json!({ "total": 0, "results": [] }));
     }
     let db = crate::space_db::open(space)?;
-    let fts = quoted(&fts_table(module, &index.id));
+    let fts = crate::sql::quoted(&fts_table(module, &index.id));
     let syntax = |error: rusqlite::Error| {
         let text = error.to_string();
         if text.contains("fts5") || text.contains("syntax") || text.contains("unterminated") || text.contains("no such column") {
@@ -344,8 +340,8 @@ pub fn query(space: &Space, module: &str, request: &Query<'_>) -> AppResult<Valu
         "SELECT t.{key}, bm25({fts}), snippet({fts}, -1, ?2, ?3, '…', 16)
          FROM {fts} JOIN {table} AS t ON t.rowid = {fts}.rowid
          WHERE {fts} MATCH ?1 ORDER BY bm25({fts}) LIMIT ?4 OFFSET ?5",
-        key = quoted(index.key()),
-        table = quoted(&index.table),
+        key = crate::sql::quoted(index.key()),
+        table = crate::sql::quoted(&index.table),
     );
     let mut statement = db.prepare(&sql).map_err(syntax)?;
     let rows = statement

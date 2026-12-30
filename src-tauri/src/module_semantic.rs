@@ -135,14 +135,6 @@ const PASSAGE_OVERLAP: usize = 150;
 /// Passages au plus par ligne (environ cinq pages) : un livre entier dans une ligne n’occupe pas l’index à lui seul.
 const MAX_PASSAGES: usize = 12;
 
-fn quoted(name: &str) -> String {
-    format!("\"{}\"", name.replace('"', "\"\""))
-}
-
-fn literal(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "''"))
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // Modèle
 // ---------------------------------------------------------------------------------------------------------------
@@ -1160,7 +1152,7 @@ fn enqueue_every_row(db: &Connection, queue: &str) -> AppResult<()> {
     for (module, id, definition) in indexes {
         let Ok(index) = serde_json::from_str::<IndexDecl>(&definition) else { continue };
         // Une table disparue (module en cours de migration) se remettra en file à la prochaine synchronisation.
-        let _ = db.execute(&format!("INSERT OR IGNORE INTO {queue} SELECT ?1, ?2, rowid FROM {}", quoted(&index.table)), params![module, id]);
+        let _ = db.execute(&format!("INSERT OR IGNORE INTO {queue} SELECT ?1, ?2, rowid FROM {}", crate::sql::quoted(&index.table)), params![module, id]);
     }
     Ok(())
 }
@@ -1202,7 +1194,7 @@ fn trigger_names(module: &str, index: &str) -> [String; 3] {
 
 fn drop_index(db: &Connection, module: &str, id: &str) -> AppResult<()> {
     for name in trigger_names(module, id) {
-        db.execute_batch(&format!("DROP TRIGGER IF EXISTS {};", quoted(&name)))?;
+        db.execute_batch(&format!("DROP TRIGGER IF EXISTS {};", crate::sql::quoted(&name)))?;
     }
     for table in ROW_TABLES {
         db.execute(&format!("DELETE FROM {table} WHERE module = ?1 AND idx = ?2"), params![module, id])?;
@@ -1214,7 +1206,7 @@ fn drop_index(db: &Connection, module: &str, id: &str) -> AppResult<()> {
 fn create_index(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<()> {
     create_triggers(db, module, index)?;
     db.execute(
-        &format!("INSERT OR IGNORE INTO _alfred_vector_queue SELECT ?1, ?2, rowid FROM {}", quoted(&index.table)),
+        &format!("INSERT OR IGNORE INTO _alfred_vector_queue SELECT ?1, ?2, rowid FROM {}", crate::sql::quoted(&index.table)),
         params![module, index.id],
     )?;
     crate::file_text::enqueue_existing(db, module, index)
@@ -1223,12 +1215,12 @@ fn create_index(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<(
 /// Les déclencheurs de l’index, à la place de ceux qui y sont.
 fn create_triggers(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<()> {
     for name in trigger_names(module, &index.id) {
-        db.execute_batch(&format!("DROP TRIGGER IF EXISTS {};", quoted(&name)))?;
+        db.execute_batch(&format!("DROP TRIGGER IF EXISTS {};", crate::sql::quoted(&name)))?;
     }
-    let [ai, au, ad] = trigger_names(module, &index.id).map(|name| quoted(&name));
-    let target = quoted(&index.table);
-    let (module_literal, id_literal) = (literal(module), literal(&index.id));
-    let watched = index.columns.iter().chain(&index.files).map(|column| quoted(column)).collect::<Vec<_>>().join(", ");
+    let [ai, au, ad] = trigger_names(module, &index.id).map(|name| crate::sql::quoted(&name));
+    let target = crate::sql::quoted(&index.table);
+    let (module_literal, id_literal) = (crate::sql::literal(module), crate::sql::literal(&index.id));
+    let watched = index.columns.iter().chain(&index.files).map(|column| crate::sql::quoted(column)).collect::<Vec<_>>().join(", ");
     // Les fichiers cités partent en file : leur texte s’ajoute à la ligne quand il est lu (`file_text.rs`).
     crate::file_text::ensure_table(db)?;
     let enqueue = crate::file_text::enqueue_sql(module, &index.files);
@@ -1442,13 +1434,13 @@ fn waiting(db: &Connection, queue: &str, excluded: &str) -> AppResult<Vec<RowId>
 fn read_rows<'a>(db: &Connection, space: &Space, rows: &'a [RowId]) -> Vec<(&'a RowId, String)> {
     let read = |(module, idx, row_id): &RowId| -> Option<String> {
         let index = space.module(module).ok()?.semantic.into_iter().find(|index| &index.id == idx)?;
-        let mut columns = index.columns.iter().map(|column| format!("COALESCE(CAST(t.{} AS TEXT), '')", quoted(column))).collect::<Vec<_>>();
+        let mut columns = index.columns.iter().map(|column| format!("COALESCE(CAST(t.{} AS TEXT), '')", crate::sql::quoted(column))).collect::<Vec<_>>();
         // Le texte des fichiers cités, une fois lu, suit celui des colonnes.
         if !index.files.is_empty() {
             columns.push(crate::file_text::text_sql(module, &index.files, "t."));
         }
         let columns = columns.join(" || char(10) || ");
-        let text: String = db.query_row(&format!("SELECT {columns} FROM {} AS t WHERE t.rowid = ?1", quoted(&index.table)), [row_id], |row| row.get(0)).ok()?;
+        let text: String = db.query_row(&format!("SELECT {columns} FROM {} AS t WHERE t.rowid = ?1", crate::sql::quoted(&index.table)), [row_id], |row| row.get(0)).ok()?;
         Some(text.trim().to_string())
     };
     rows.iter().map(|row| (row, read(row).unwrap_or_default())).collect()
@@ -1599,7 +1591,7 @@ pub fn search(space: &Space, module: &str, index: &str, text: &str, limit: usize
     let mut scored: Vec<(i64, f32)> = best.into_iter().collect();
     scored.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     scored.truncate(limit.min(MAX_RESULTS));
-    let key_sql = format!("SELECT {} FROM {} WHERE rowid = ?1", quoted(declaration.key()), quoted(&declaration.table));
+    let key_sql = format!("SELECT {} FROM {} WHERE rowid = ?1", crate::sql::quoted(declaration.key()), crate::sql::quoted(&declaration.table));
     let mut results = Vec::new();
     for (row_id, score) in scored {
         let key = db.query_row(&key_sql, [row_id], |row| {
@@ -2056,7 +2048,7 @@ for line in sys.stdin:
             let db = crate::space_db::open(&space).unwrap();
             db.execute_batch("INSERT INTO _alfred_vectors (module, idx, row_id, vector) SELECT module, idx, row_id, vector FROM _alfred_passages; DELETE FROM _alfred_passages;").unwrap();
             let name = &trigger_names("notes", "sens")[2];
-            db.execute_batch(&format!("DROP TRIGGER {0}; CREATE TRIGGER {0} AFTER DELETE ON notes_n BEGIN DELETE FROM _alfred_vectors WHERE row_id = old.rowid; END;", quoted(name))).unwrap();
+            db.execute_batch(&format!("DROP TRIGGER {0}; CREATE TRIGGER {0} AFTER DELETE ON notes_n BEGIN DELETE FROM _alfred_vectors WHERE row_id = old.rowid; END;", crate::sql::quoted(name))).unwrap();
             for name in &trigger_names("notes", "sens")[..2] {
                 let sql: String = db.query_row("SELECT sql FROM sqlite_master WHERE name = ?1", [name], |row| row.get(0)).unwrap();
                 assert!(!sql.contains("_alfred_vector_next"), "{sql}");

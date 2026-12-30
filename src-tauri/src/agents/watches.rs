@@ -40,10 +40,6 @@ fn open(space: &Space) -> AppResult<Connection> {
     Ok(db)
 }
 
-fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
-}
-
 /// Le contenu de l’événement correspond-il au filtre ? Chaque clé du filtre doit valoir la même chose.
 pub fn matches(filter: &Value, payload: &Value) -> bool {
     match filter.as_object() {
@@ -95,7 +91,7 @@ pub fn create(state: &AppState, conversation: &str, args: &Value) -> AppResult<V
     let space = state.space()?;
     let db = open(&space)?;
     let id = uuid::Uuid::new_v4().to_string();
-    let now = now_ms();
+    let now = crate::clock::now_millis();
     db.execute(
         "INSERT INTO _alfred_agent_watches (id, conversation, event, filter, label, deadline, status, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'waiting', ?7)",
@@ -243,7 +239,7 @@ fn track(space: &Space, id: &str, conversation: &str, task: &AgentTask) -> AppRe
     });
     let command: Option<String> = task.detail.as_deref().map(|command| command.chars().take(MAX_COMMAND).collect());
     let payload = json!({ "instance": instance(), "commands": [{ "title": task.title, "command": command }] });
-    let now = now_ms();
+    let now = crate::clock::now_millis();
     open(space)?.execute(
         "INSERT INTO _alfred_agent_watches (id, conversation, event, filter, label, deadline, status, payload, created_at)
          VALUES (?1, ?2, ?3, 'null', ?4, ?5, 'running', ?6, ?7)",
@@ -272,7 +268,7 @@ fn lose(space: &Space, ids: &[String], cause: &str) -> AppResult<()> {
             "UPDATE _alfred_agent_watches SET status = 'fired', reason = 'lost', fired_at = ?3,
                payload = json_set(payload, '$.commands[0].cause', ?2)
              WHERE id = ?1 AND status = 'running'",
-            params![id, cause, now_ms()],
+            params![id, cause, crate::clock::now_millis()],
         )?;
         held(|held| {
             held.remove(id);
@@ -350,7 +346,7 @@ pub fn delivered(state: &AppState, id: &str) -> AppResult<()> {
 fn fire(db: &Connection, id: &str, reason: &str, payload: Option<&Value>) -> AppResult<bool> {
     Ok(db.execute(
         "UPDATE _alfred_agent_watches SET status = 'fired', reason = ?2, payload = ?3, fired_at = ?4 WHERE id = ?1 AND status = 'waiting'",
-        params![id, reason, payload.map(Value::to_string), now_ms()],
+        params![id, reason, payload.map(Value::to_string), crate::clock::now_millis()],
     )? > 0)
 }
 
@@ -379,7 +375,7 @@ fn fire_matching(db: &Connection, event: &str, payload: &Value) -> AppResult<usi
     let mut statement =
         db.prepare("SELECT id, filter FROM _alfred_agent_watches WHERE status = 'waiting' AND event = ?1 AND deadline > ?2")?;
     let candidates: Vec<(String, String)> = statement
-        .query_map(params![event, now_ms()], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .query_map(params![event, crate::clock::now_millis()], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<_, _>>()?;
     let mut fired = 0;
     for (id, filter) in candidates {
@@ -404,7 +400,7 @@ pub fn expire(state: &AppState) -> AppResult<usize> {
     let Some(space) = state.try_space() else { return Ok(0) };
     let db = open(&space)?;
     let mut statement = db.prepare("SELECT id FROM _alfred_agent_watches WHERE status = 'waiting' AND deadline <= ?1")?;
-    let expired: Vec<String> = statement.query_map([now_ms()], |row| row.get(0))?.collect::<Result<_, _>>()?;
+    let expired: Vec<String> = statement.query_map([crate::clock::now_millis()], |row| row.get(0))?.collect::<Result<_, _>>()?;
     let mut fired = 0;
     for id in expired {
         if fire(&db, &id, "timeout", None)? {

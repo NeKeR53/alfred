@@ -175,10 +175,6 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<(String, PathBuf)>) {
     }
 }
 
-fn quoted(name: &str) -> String {
-    format!("\"{}\"", name.replace('"', "\"\""))
-}
-
 /// Ce que contient la base pour chaque module de l’espace : nombre de tables, de lignes et de fichiers.
 fn summarize(db: &Connection, space: &Space, schema: &str, files: &Path) -> AppResult<Vec<ModuleSummary>> {
     let mut summaries = Vec::new();
@@ -187,7 +183,7 @@ fn summarize(db: &Connection, space: &Space, schema: &str, files: &Path) -> AppR
         let mut rows = 0;
         for table in &tables {
             rows += db
-                .query_row(&format!("SELECT count(*) FROM {schema}.{}", quoted(table)), [], |row| row.get::<_, i64>(0))
+                .query_row(&format!("SELECT count(*) FROM {schema}.{}", crate::sql::quoted(table)), [], |row| row.get::<_, i64>(0))
                 .unwrap_or_default();
         }
         let file_count = count_files(&files.join(&module));
@@ -421,7 +417,7 @@ pub fn restore_module(space: &Space, id: &str, module: &str) -> AppResult<Backup
     let result: AppResult<()> = (|| {
         db.execute_batch("PRAGMA foreign_keys = OFF; BEGIN;")?;
         for table in owned_tables(&db, space, module)? {
-            db.execute_batch(&format!("DROP TABLE IF EXISTS main.{};", quoted(&table)))?;
+            db.execute_batch(&format!("DROP TABLE IF EXISTS main.{};", crate::sql::quoted(&table)))?;
         }
         let tables = tables_in(&db, space, module, "copie")?;
         let objects: Vec<(String, String)> = {
@@ -438,7 +434,7 @@ pub fn restore_module(space: &Space, id: &str, module: &str) -> AppResult<Backup
             db.execute_batch(sql)?;
         }
         for table in &tables {
-            db.execute_batch(&format!("INSERT INTO main.{0} SELECT * FROM copie.{0};", quoted(table)))?;
+            db.execute_batch(&format!("INSERT INTO main.{0} SELECT * FROM copie.{0};", crate::sql::quoted(table)))?;
         }
         for (_, sql) in objects.iter().filter(|(kind, _)| kind != "table") {
             db.execute_batch(sql)?;
@@ -473,16 +469,6 @@ pub fn restore_module(space: &Space, id: &str, module: &str) -> AppResult<Backup
     // Les index de recherche du module ont perdu leurs déclencheurs avec les tables : ils se reconstruisent.
     crate::space_db::sync_managed(space, module, &mut Vec::new());
     Ok(safety)
-}
-
-fn value_to_json(value: ValueRef<'_>) -> Value {
-    match value {
-        ValueRef::Null => Value::Null,
-        ValueRef::Integer(number) => json!(number),
-        ValueRef::Real(number) => json!(number),
-        ValueRef::Text(text) => Value::String(String::from_utf8_lossy(text).to_string()),
-        ValueRef::Blob(bytes) => json!({ "$blob": base64::engine::general_purpose::STANDARD.encode(bytes) }),
-    }
 }
 
 fn json_to_value(value: &Value) -> AppResult<SqlValue> {
@@ -520,12 +506,12 @@ pub fn export_module(space: &Space, module: &str) -> AppResult<Value> {
     let db = space_db::open(space)?;
     let mut tables = Map::new();
     for table in owned_tables(&db, space, module)? {
-        let mut statement = db.prepare(&format!("SELECT * FROM {}", quoted(&table)))?;
+        let mut statement = db.prepare(&format!("SELECT * FROM {}", crate::sql::quoted(&table)))?;
         let columns: Vec<String> = statement.column_names().iter().map(|name| name.to_string()).collect();
         let mut rows = Vec::new();
         let mut cursor = statement.query([])?;
         while let Some(row) = cursor.next()? {
-            rows.push(Value::Array((0..columns.len()).map(|index| value_to_json(row.get_ref(index).unwrap_or(ValueRef::Null))).collect()));
+            rows.push(Value::Array((0..columns.len()).map(|index| crate::sql::to_json(row.get_ref(index).unwrap_or(ValueRef::Null))).collect()));
         }
         tables.insert(table, json!({ "columns": columns, "rows": rows }));
     }
@@ -592,7 +578,7 @@ pub fn import_module(space: &Space, module: &str, data: &Value) -> AppResult<Bac
     let result: AppResult<()> = (|| {
         db.execute_batch("PRAGMA foreign_keys = OFF; BEGIN;")?;
         for table in &owned {
-            db.execute_batch(&format!("DELETE FROM {};", quoted(table)))?;
+            db.execute_batch(&format!("DELETE FROM {};", crate::sql::quoted(table)))?;
         }
         for (table, content) in &tables {
             let columns: Vec<String> = content
@@ -605,8 +591,8 @@ pub fn import_module(space: &Space, module: &str, data: &Value) -> AppResult<Bac
             }
             let sql = format!(
                 "INSERT INTO {} ({}) VALUES ({})",
-                quoted(table),
-                columns.iter().map(|column| quoted(column)).collect::<Vec<_>>().join(", "),
+                crate::sql::quoted(table),
+                columns.iter().map(|column| crate::sql::quoted(column)).collect::<Vec<_>>().join(", "),
                 (1..=columns.len()).map(|index| format!("?{index}")).collect::<Vec<_>>().join(", ")
             );
             let mut statement = db.prepare(&sql).map_err(|error| AppError::new(format!("Table « {table} » : {error}")))?;
