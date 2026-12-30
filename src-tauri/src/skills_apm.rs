@@ -508,13 +508,10 @@ fn setup(state: &AppState) -> AppResult<Value> {
 // Projet APM de l’espace
 // ---------------------------------------------------------------------------------------------------------------
 
+pub use crate::skills::api::apm_skills_root as skills_root;
+
 pub fn project_dir(space: &Space) -> PathBuf {
     space.local_dir().join(PROJECT)
-}
-
-/// Dossier où APM pose les skills de l’espace.
-pub fn skills_root(root: &Path) -> PathBuf {
-    root.join(crate::space::types::LOCAL_DIR).join(PROJECT).join(".agents").join("skills")
 }
 
 /// Dossier d’un skill APM de l’espace, s’il existe.
