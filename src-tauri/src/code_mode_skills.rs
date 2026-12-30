@@ -14,9 +14,10 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
-use crate::agent_outside::Watch;
-use crate::harness_commands::{Granted, Shell};
+use crate::agents::api::shell::{is_granted_command, names_a_program};
+use crate::agents::api::{Granted, Sessions, Shell, SkillWatch, Watch};
 use crate::skill_keys::Keys;
+use crate::state::AppState;
 pub use crate::skills::api::{absolute, Checked, Gate};
 use crate::skills::api::Grants;
 use crate::skill_python;
@@ -28,6 +29,20 @@ const MAX_STREAM: usize = 1_000_000;
 pub fn gate_of(watch: &Watch, homes: Vec<PathBuf>, free: bool) -> Gate {
     let Granted { scripts, programs, homes: known } = watch.granted().clone();
     Gate::new(Grants { scripts, programs, homes: known }, watch.cwd().to_path_buf(), watch.shell() == Shell::PowerShell, homes, free)
+}
+
+/// La garde de la session ouverte ; `None` sans session surveillée.
+pub(crate) fn skill_gate(state: &AppState, conversation: &str) -> Option<Gate> {
+    state.port::<dyn Sessions>().skill_watch(state, conversation).map(gate_from)
+}
+
+/// La même garde pour le script gardé d’un agent, lancé sans session (AP-97).
+pub(crate) fn agent_skill_gate(state: &AppState, agent: &str) -> AppResult<Gate> {
+    state.port::<dyn Sessions>().agent_skill_watch(state, agent).map(gate_from)
+}
+
+fn gate_from(SkillWatch { watch, homes, free }: SkillWatch) -> Gate {
+    gate_of(&watch, homes, free)
 }
 
 /// Le shell qui lira la ligne de cette garde.
@@ -112,7 +127,7 @@ pub fn check_keyed(gate: &Gate, home: &Path, program: &str, args: &[String]) -> 
             AppError::new(format!("« {program} » n’est pas une commande du skill « {name} », à qui appartient la clé demandée : la clé ne part pas.{}", examples(&only)))
         })?, args),
     };
-    let real = crate::agents::real;
+    let real = crate::programs::real;
     let (inside, work) = (real(home), real(&gate.cwd));
     let strays = |path: &Path| !real(path).starts_with(&inside);
     let (path, before, start) = &launch;
@@ -163,7 +178,7 @@ pub fn check_run(gate: &Gate, program: &str, args: &[String], cwd: Option<&str>)
         let start = if start == gate.cwd { dir } else { start };
         return Ok(ready(gate, program, (path, before, start), args));
     }
-    if crate::harness_commands::is_granted_command(&command_line(program, args, shell_of(gate)), shell_of(gate), &harness_granted(&gate.granted), &dir) {
+    if is_granted_command(&command_line(program, args, shell_of(gate)), shell_of(gate), &harness_granted(&gate.granted), &dir) {
         return Ok(ready(gate, program, raw(gate, program, &dir)?, args));
     }
     Err(unknown(gate, program))
@@ -209,7 +224,7 @@ fn python_module<'a>(gate: &Gate, program: &str, args: &'a [String], asked: Opti
     }
     let found = gate.homes.iter().find_map(|home| {
         let Some(dir) = asked else { return skill_python::root_of(home, module).map(|root| (home, root)) };
-        let within = crate::agents::real(dir).starts_with(crate::agents::real(home));
+        let within = crate::programs::real(dir).starts_with(crate::programs::real(home));
         let root = if skill_python::runs_from(dir, module) { Some(dir.to_path_buf()) } else { skill_python::root_of(dir, module) };
         root.filter(|_| within).map(|root| (home, root))
     });
@@ -277,7 +292,7 @@ fn skill_launch(gate: &Gate, name: &str) -> AppResult<Option<Launch>> {
         }
     }
     let known = || gate.granted.programs.iter().cloned().chain(gate.homes.iter().flat_map(|home| crate::skills::programs_of("", home))).any(|known| known.eq_ignore_ascii_case(name));
-    if crate::harness_commands::names_a_program(name) && (packaged.is_some() || known()) {
+    if names_a_program(name) && (packaged.is_some() || known()) {
         if let Some(path) = resolve(name) {
             return Ok(Some((path, Vec::new(), gate.cwd.clone())));
         }
@@ -352,7 +367,7 @@ fn skill_script(gate: &Gate, program: &str) -> AppResult<Option<Launch>> {
         .filter(|path| path.is_file() && path.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| stem.eq_ignore_ascii_case(program)))
         // Le même skill sous deux chemins (lien) compte une fois.
         .fold(Vec::new(), |mut kept: Vec<PathBuf>, path| {
-            if !kept.iter().any(|known| crate::agents::real(known) == crate::agents::real(&path)) {
+            if !kept.iter().any(|known| crate::programs::real(known) == crate::programs::real(&path)) {
                 kept.push(path);
             }
             kept
@@ -377,10 +392,10 @@ fn skill_script(gate: &Gate, program: &str) -> AppResult<Option<Launch>> {
 
 /// L’interpréteur d’un script, puis son chemin. `None` : un programme ordinaire.
 fn script_launch(script: &Path, home: Option<&Path>) -> AppResult<Option<(PathBuf, Vec<String>)>> {
-    use crate::scripts::Runtime;
+    use crate::functions::api::{interpreter_in, Runtime};
     let file = native(script).to_string_lossy().to_string();
     let with = |runtime: Runtime| -> AppResult<Option<(PathBuf, Vec<String>)>> {
-        let found = crate::scripts::interpreter(runtime).ok_or_else(|| AppError::new(runtime.missing_message()))?;
+        let found = interpreter_in(runtime, crate::programs::search_path()).ok_or_else(|| AppError::new(runtime.missing_message()))?;
         Ok(Some((found.program, found.args.iter().cloned().chain([file.clone()]).collect())))
     };
     match script.extension().and_then(|extension| extension.to_str()).unwrap_or_default() {
@@ -390,7 +405,7 @@ fn script_launch(script: &Path, home: Option<&Path>) -> AppResult<Option<(PathBu
         }
         "sh" => with(Runtime::Bash),
         "ps1" => with(Runtime::Pwsh),
-        "js" | "mjs" | "cjs" => match crate::agents::resolve_program("node") {
+        "js" | "mjs" | "cjs" => match crate::programs::resolve_program("node") {
             Some(node) => Ok(Some((node, vec![file]))),
             None => Err(AppError::new("Node.js est introuvable sur ce poste : ce script en a besoin.")),
         },
@@ -418,7 +433,7 @@ pub fn resolve(program: &str) -> Option<PathBuf> {
     if let Some(found) = TEST_DIRS.lock().ok()?.iter().rev().flat_map(|dir| ["", ".exe", ".cmd"].map(|end| dir.join(format!("{program}{end}")))).find(|candidate| candidate.is_file()) {
         return Some(found);
     }
-    if let Some(found) = crate::agents::resolve_program(program) {
+    if let Some(found) = crate::programs::resolve_program(program) {
         return Some(found);
     }
     let home = crate::layout::home_dir()?;
@@ -472,7 +487,7 @@ pub async fn execute(checked: &Checked, stdin: Option<&str>, timeout: Duration) 
 pub async fn execute_keyed(checked: &Checked, stdin: Option<&str>, timeout: Duration, keys: &Keys) -> AppResult<Value> {
     use tokio::io::AsyncWriteExt;
     let cwd = checked.cwd.is_dir().then(|| checked.cwd.to_string_lossy().to_string());
-    let mut command = tokio::process::Command::from(crate::agents::command(&checked.path, cwd.as_deref()));
+    let mut command = tokio::process::Command::from(crate::programs::command(&checked.path, cwd.as_deref()));
     command
         // Un script Python écrit ses accents en UTF-8, sous Windows aussi.
         .env("PYTHONUTF8", "1")

@@ -742,15 +742,6 @@ pub fn harness_of(state: &AppState, conversation: &str) -> Option<Harness> {
 /// Gardes du shell de la session ouverte pour `conversation`, pour une commande de skill lancée depuis Code Mode
 /// (AP-88) : les mêmes que pour la commande lancée par l’agent. `None` sans session, ou pour une conversation que le
 /// cœur ne surveille pas (page, appel unique), qui garde ses propres limites.
-pub fn skill_gate(state: &AppState, conversation: &str) -> Option<crate::code_mode_skills::Gate> {
-    skill_watch(state, conversation).map(gate)
-}
-
-fn gate(SkillWatch { watch, homes, free }: SkillWatch) -> crate::code_mode_skills::Gate {
-    crate::code_mode_skills::gate_of(&watch, homes, free)
-}
-
-/// Ce dont [`skill_gate`] est fait.
 pub(crate) fn skill_watch(state: &AppState, conversation: &str) -> Option<SkillWatch> {
     let entry = entry_of(state, conversation)?;
     let watch = entry.sink.watch.clone()?;
@@ -761,11 +752,6 @@ pub(crate) fn skill_watch(state: &AppState, conversation: &str) -> Option<SkillW
 
 /// Les mêmes gardes pour le script gardé d’un agent, lancé par une automatisation sans session (AP-97) : les skills de sa
 /// fiche, relus à chaque passage, comme à l’ouverture d’une session dans le dossier de l’espace.
-pub fn agent_skill_gate(state: &AppState, agent: &str) -> AppResult<crate::code_mode_skills::Gate> {
-    agent_skill_watch(state, agent).map(gate)
-}
-
-/// Ce dont [`agent_skill_gate`] est fait.
 pub(crate) fn agent_skill_watch(state: &AppState, agent: &str) -> AppResult<SkillWatch> {
     crate::agent_roster::usable(state, agent)?;
     let space = state.space()?;

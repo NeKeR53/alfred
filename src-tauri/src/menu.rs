@@ -17,7 +17,9 @@ use crate::space::{
     account_key, slug, valid_id, Override, Problem, ResolvedPage, ResolvedSection, Space, SpaceManifest,
 };
 pub use crate::space::api::{MenuPage, MenuTab, PageTemplate, SectionTemplate, PendingMenu};
-pub use crate::space::api::{forget_module, rewrite};
+#[cfg(test)]
+pub use crate::space::api::forget_module;
+pub use crate::space::api::rewrite;
 
 /// Une écriture d’`alfred.json` à la fois, de la lecture à l’écriture, entre les gestes de l’utilisateur et le menu
 /// calculé par une relecture.

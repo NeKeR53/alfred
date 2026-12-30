@@ -112,6 +112,10 @@ impl SkillCatalog for Catalog {
     fn space_scripts(&self, space_dir: &Path, closed: &[PathBuf]) -> Vec<String> {
         skills::space_scripts(space_dir, closed)
     }
+
+    fn retarget(&self, state: &AppState, space: &Space) -> AppResult<()> {
+        crate::skills_apm::retarget(state, space)
+    }
 }
 
 struct Modules;
@@ -145,12 +149,8 @@ impl ModuleSkills for Modules {
         skill_modules::create_module(space, skill)
     }
 
-    fn drop_bundle(&self, published: &Path) -> AppResult<()> {
-        skill_modules::drop_bundle(published)
-    }
-
     fn merge(&self, root: &Path, manifest: &mut ModuleManifest) {
-        crate::skill_modules::merge(root, manifest);
+        skill_modules::merge(root, manifest);
     }
 }
 

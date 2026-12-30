@@ -20,12 +20,12 @@ use base64::Engine;
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Map, Value};
 
-use crate::agents::real;
-use crate::clients::MASK;
+use crate::programs::real;
+use crate::accounts::api::{Secrets, ServiceSetup, Services, MASK};
 use crate::error::{AppError, AppResult};
 use crate::space::types::Space;
 use crate::state::AppState;
-use crate::vault::{self, Entry};
+use crate::accounts::api::{self as accounts, SecretEntry as Entry};
 
 /// Seul type de propriétaire écrit aujourd’hui.
 const SKILL: &str = "skill";
@@ -141,7 +141,7 @@ impl Change {
     /// Vérifie, avant toute écriture, que la clé peut changer de main.
     pub fn check(&self, state: &AppState, id: &str, kind: &str) -> AppResult<()> {
         let Self::Give { owner: next, take } = self else { return Ok(()) };
-        if kind == vault::KIND_OAUTH2 {
+        if kind == accounts::KIND_OAUTH2 {
             return Err(AppError::new("Une connexion OAuth 2 sert à un compte, pas à un skill : ses jetons se renouvellent par le service."));
         }
         if *take {
@@ -153,7 +153,7 @@ impl Change {
                 json!({ "reason": "owned" }),
             ));
         }
-        let accounts = state.try_space().map(|space| crate::clients::using_secret(&space, id)).unwrap_or_default();
+        let accounts = state.try_space().map(|space| state.port::<dyn Services>().using_secret(&space, id)).unwrap_or_default();
         if !accounts.is_empty() {
             return Err(AppError::with_detail(
                 format!("La clé « {id} » appartient déjà au compte « {} ». Seul l’utilisateur change son propriétaire, dans Réglages › Comptes : l’ancien ne s’en sert plus.", accounts.join(" », « ")),
@@ -175,7 +175,7 @@ impl Change {
                      ON CONFLICT (secret) DO UPDATE SET kind = excluded.kind, owner = excluded.owner",
                     params![id, owner.kind, serde_json::to_string(&owner)?],
                 )?;
-                crate::clients::release_secret(state, id)
+                state.port::<dyn ServiceSetup>().release_secret(state, id)
             }
         }
     }
@@ -193,7 +193,7 @@ pub fn wanted(value: Option<&Value>) -> AppResult<Wanted> {
     };
     let mut wanted = Wanted::new();
     for (variable, key) in fields {
-        crate::cli_account::check_variable(variable)?;
+        accounts::check_variable(variable)?;
         wanted.insert(variable.clone(), key.as_str().filter(|key| !key.trim().is_empty()).ok_or_else(shape)?.trim().to_string());
     }
     Ok(wanted)
@@ -228,13 +228,13 @@ pub fn home_of(state: &AppState, wanted: &Wanted, homes: &[PathBuf], free: bool,
     let space = state.try_space();
     let mut home: Option<Owner> = None;
     for id in wanted.values().map(|key| id_of(key)) {
-        if vault::entry(state, id)?.is_none() {
+        if state.port::<dyn Secrets>().entry(state, id)?.is_none() {
             let known = list(state, homes)?.into_iter().map(|key| format!("« {} » (skill « {} »)", key.id, key.skill)).collect::<Vec<_>>();
             let known = if known.is_empty() { String::new() } else { format!(" Clés de tes skills : {}.", known.join(", ")) };
             return Err(AppError::new(format!("La clé « {id} » n’est pas dans le coffre de ce poste. {}{known}", how(id, command))));
         }
         let Some(owner) = owner(state, id)? else {
-            let accounts = space.as_ref().map(|space| crate::clients::using_secret(space, id)).unwrap_or_default();
+            let accounts = space.as_ref().map(|space| state.port::<dyn Services>().using_secret(space, id)).unwrap_or_default();
             return Err(if accounts.is_empty() {
                 AppError::new(format!("La clé « {id} » n’est reliée à aucun skill. {}", how(id, command)))
             } else {
@@ -277,8 +277,8 @@ pub async fn open(state: &Arc<AppState>, wanted: &Wanted) -> AppResult<Keys> {
     let mut keys = Keys::default();
     for (variable, key) in wanted {
         let id = id_of(key);
-        let entry = vault::entry(state, id)?.ok_or_else(|| AppError::new(format!("La clé « {id} » n’est pas dans le coffre de ce poste.")))?;
-        let secret = vault::read_secret_async(id).await?;
+        let entry = state.port::<dyn Secrets>().entry(state, id)?.ok_or_else(|| AppError::new(format!("La clé « {id} » n’est pas dans le coffre de ce poste.")))?;
+        let secret = state.port::<dyn Secrets>().read_async(id).await?;
         let (value, is_secret) = value_of(&entry, secret.as_ref(), key.split_once('.').map(|(_, field)| field))?;
         if value.contains('\0') {
             return Err(AppError::new(format!("La clé « {id} » contient un caractère nul : une variable ne peut pas la porter.")));
@@ -294,8 +294,8 @@ pub async fn open(state: &Arc<AppState>, wanted: &Wanted) -> AppResult<Keys> {
 /// Un champ de la clé : `value` d’un jeton, `password` ou `username` d’un identifiant, `clientSecret` ou `clientId`.
 fn value_of(entry: &Entry, secret: Option<&Value>, field: Option<&str>) -> AppResult<(String, bool)> {
     let (secret_field, open_field) = match entry.kind.as_str() {
-        vault::KIND_TOKEN => ("value", None),
-        vault::KIND_BASIC => ("password", Some("username")),
+        accounts::KIND_TOKEN => ("value", None),
+        accounts::KIND_BASIC => ("password", Some("username")),
         _ => ("clientSecret", Some("clientId")),
     };
     let field = field.unwrap_or(secret_field);
@@ -306,7 +306,7 @@ fn value_of(entry: &Entry, secret: Option<&Value>, field: Option<&str>) -> AppRe
         let known = [Some(secret_field), open_field].into_iter().flatten().map(|field| format!("`{}.{field}`", entry.id)).collect::<Vec<_>>();
         return Err(AppError::new(format!("La clé « {} » n’a pas de champ « {field} » : {}.", entry.id, known.join(" ou "))));
     }
-    vault::field(secret, field).map(|value| (value.to_string(), true)).ok_or_else(|| {
+    accounts::field(secret, field).map(|value| (value.to_string(), true)).ok_or_else(|| {
         AppError::new(format!("La clé « {} » attend sa valeur : l’utilisateur la colle dans Réglages › Comptes, sur sa ligne.", entry.id))
     })
 }
@@ -330,7 +330,7 @@ impl Keys {
         // Une adresse secrète : ses morceaux, et le jeton d’un segment (`bot123:ABC…`).
         if let Ok(url) = url::Url::parse(value.trim()) {
             if url.has_host() {
-                let pieces = crate::sessions::url_secrets(&url);
+                let pieces = accounts::url_secrets(&url);
                 let target = &url[url::Position::BeforePath..];
                 parts.extend((target.len() >= MIN_PIECE).then(|| target.to_string()));
                 parts.extend(url.password().map(str::to_string));
@@ -382,7 +382,7 @@ impl Keys {
 /// Écritures courantes d’une valeur : celles des services (`clients::written_forms`), puis JSON en ASCII, adresse en
 /// minuscules, hexadécimal, base64 au milieu d’un autre texte (`utilisateur:clé`), et UTF-16 lu comme de l’UTF-8.
 fn forms(value: &str) -> Vec<String> {
-    let mut forms = crate::clients::written_forms(value);
+    let mut forms = accounts::written_forms(value);
     let lower = |text: &str| {
         let mut out = String::new();
         let mut code = 0;
@@ -449,7 +449,7 @@ fn list(state: &AppState, homes: &[PathBuf]) -> AppResult<Vec<Named>> {
         if !homes.iter().any(|home| real(home) == owner.dir) {
             continue;
         }
-        if let Some(entry) = vault::entry(state, &id)? {
+        if let Some(entry) = state.port::<dyn Secrets>().entry(state, &id)? {
             found.push(Named { id, label: entry.label, skill: owner.name });
         }
     }
@@ -462,9 +462,9 @@ pub fn lines(state: &AppState, conversation: &str) -> Vec<String> {
         if owned(state)?.is_empty() {
             return Ok(Vec::new());
         }
-        let gate = match crate::agents::session::skill_gate(state, conversation) {
+        let gate = match crate::code_mode_skills::skill_gate(state, conversation) {
             Some(gate) => gate,
-            None => crate::agents::session::agent_skill_gate(state, &crate::agent_roster::agent_of(state, conversation))?,
+            None => crate::code_mode_skills::agent_skill_gate(state, &state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation))?,
         };
         list(state, &gate.homes)
     };

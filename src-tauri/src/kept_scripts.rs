@@ -13,7 +13,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::error::{arg, AppError, AppResult};
-use crate::space::{FunctionDecl, ModuleManifest, Snapshot, Space};
+use crate::space::api::{FunctionDecl, ModuleManifest, Snapshot};
+use crate::space::types::Space;
 use crate::state::AppState;
 
 /// Durée de vie d’une exécution gardée.
@@ -564,7 +565,7 @@ fn input_schema(params: &[ScriptParam], run_input: &Value) -> Value {
 }
 
 /// Problème de `check` pour un script gardé : un paramètre sans description.
-pub fn param_problem(state: &AppState, space: &Space, function: &crate::space::ResolvedFunction) -> Option<String> {
+pub fn param_problem(state: &AppState, space: &Space, function: &crate::space::api::ResolvedFunction) -> Option<String> {
     status_of(state, space, &function.reference)?;
     let missing: Vec<&String> = function.input["properties"]
         .as_object()?
@@ -585,14 +586,14 @@ pub fn param_problem(state: &AppState, space: &Space, function: &crate::space::R
 pub static TEST_OLD_TESTS: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
 
 /// Après une mise à jour, les anciens tests de lecture doivent passer : rend les échecs.
-async fn old_tests_failures(state: &Arc<AppState>, reference: &str, tests: &[crate::space::FunctionTest]) -> AppResult<Vec<String>> {
+async fn old_tests_failures(state: &Arc<AppState>, reference: &str, tests: &[crate::space::api::FunctionTest]) -> AppResult<Vec<String>> {
     #[cfg(test)]
     if let Some(pass) = *TEST_OLD_TESTS.lock().unwrap() {
         return Ok(if pass { Vec::new() } else { tests.iter().map(|test| format!("{} : échec simulé", test.name)).collect() });
     }
     let mut failures = Vec::new();
     for test in tests {
-        let outcome = crate::function_tests::run(state, reference, &test.name, false, None).await?;
+        let outcome = state.port::<dyn crate::studio::api::Trials>().run_test(state, reference, &test.name).await?;
         if outcome["status"] == json!("failed") {
             failures.push(format!("{} : {}", test.name, outcome["message"].as_str().unwrap_or_default()));
         }
@@ -638,7 +639,7 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
     if !run.ok {
         return Err(AppError::new("Seule une exécution réussie se garde : corriger le code, le relancer, puis le garder."));
     }
-    if !by_user && crate::agent_tools::tool_scope(state, conversation).is_some() {
+    if !by_user && crate::conversation_scope::tool_scope(state, conversation).is_some() {
         return Err(AppError::new("Une conversation lancée par une page ne crée pas de fonction."));
     }
     let space = state.space()?;
@@ -646,7 +647,7 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
         Some((module, id)) => (module.to_string(), id.to_string()),
         None => (home_module(&run.calls), target.to_string()),
     };
-    if !crate::space::valid_id(&module) || !crate::space::valid_id(&id) {
+    if !crate::space::types::valid_id(&module) || !crate::space::types::valid_id(&id) {
         return Err(AppError::new("Nom invalide : « module/nom », minuscules, chiffres et tirets."));
     }
     let manifest = if module == PERSONAL_MODULE { personal_module(&space)? } else { space.module(&module)? };
@@ -701,18 +702,18 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
     }
     // Fonctions appelées pendant l’exécution, et celles des modules que le code nomme.
     let snapshot = space.snapshot()?;
-    let named: Vec<&crate::space::ResolvedFunction> = snapshot
+    let named: Vec<&crate::space::api::ResolvedFunction> = snapshot
         .functions
         .iter()
         // Les fonctions appelées, les lectures des modules que le code nomme, et les écritures qu’il nomme.
         .filter(|function| {
             let module = format!("api.{}.", crate::code_mode::ident(&function.module));
             called.contains(&function.reference)
-                || (function.effect == Some(crate::space::Effect::Read) && run.code.contains(&module))
+                || (function.effect == Some(crate::space::api::Effect::Read) && run.code.contains(&module))
                 || run.code.contains(&format!("{module}{}(", crate::code_mode::ident(&function.id)))
         })
         .collect();
-    let writes = named.iter().any(|function| function.effect != Some(crate::space::Effect::Read));
+    let writes = named.iter().any(|function| function.effect != Some(crate::space::api::Effect::Read));
     let mapped: Vec<(String, String, String)> =
         named.iter().map(|function| (function.module.clone(), function.id.clone(), function.reference.clone())).collect();
     let result = run.output.get("result").cloned().unwrap_or(Value::Null);
@@ -724,7 +725,7 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
         .unwrap_or_else(|| format!("Script gardé par l’agent : {} {}.", if writes { "appelle" } else { "lit" }, if called.is_empty() { "des données".to_string() } else { called.join(", ") }));
     let date = chrono::Local::now().format("%Y-%m-%d").to_string();
     // Les anciens tests restent ; un test s’ajoute pour l’entrée de cette exécution, s’il n’y en a pas déjà un.
-    let old_tests: Vec<crate::space::FunctionTest> = previous.as_ref().map(|declared| declared.tests.clone()).unwrap_or_default();
+    let old_tests: Vec<crate::space::api::FunctionTest> = previous.as_ref().map(|declared| declared.tests.clone()).unwrap_or_default();
     let mut tests: Vec<Value> = old_tests.iter().map(|test| serde_json::to_value(test).unwrap_or(Value::Null)).collect();
     if !old_tests.iter().any(|test| test.input == run.input) {
         let mut name = format!("Exécution du {date}");
@@ -751,10 +752,9 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
     }
     let file = space.function_file(&module, &id);
     let backup = crate::blocking::run(|| (std::fs::read(&file).ok(), space.module(&module).ok()));
-    let declared = crate::functions::handle(
+    let declared = state.port::<dyn crate::functions::api::Functions>().declare(
         state,
-        "functions.declare",
-        &json!({
+        json!({
             "module": module,
             "id": id,
             "description": description,
@@ -767,8 +767,7 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
             "tests": tests,
         }),
     )
-    .await
-    .unwrap_or_else(|| Err(AppError::new("Déclaration impossible.")))?;
+    .await?;
     let file = declared["file"].as_str().map(std::path::PathBuf::from).unwrap_or(file);
     crate::blocking::run(|| std::fs::write(&file, function_source(&run.code, &mapped, &date, writes, &params)))?;
     // Nouvelle version : les anciens tests de lecture doivent passer, sinon l’ancienne version revient.
@@ -793,7 +792,7 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
     let mut added = Vec::new();
     for other in called.iter().filter_map(|reference| reference.split_once('/').map(|(owner, _)| owner.to_string())) {
         if other != module && !manifest.requires_module(&other) && !added.contains(&other) {
-            manifest.requires.push(crate::space::Requirement { module: other.clone(), min_version: None });
+            manifest.requires.push(crate::space::api::Requirement { module: other.clone(), min_version: None });
             added.push(other);
         }
     }
@@ -818,7 +817,7 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
     }
     // Accepté d’office (2026-12-22, `docs/garde-fous.md`), sauf la première fois pour un script qui écrit, en « Accord à
     // chaque action » : ce mode montre une carte pour chaque écriture.
-    if !writes || trusted || !crate::consents::strict(state, conversation) {
+    if !writes || trusted || !state.port::<dyn crate::agents::api::Approvals>().strict(state, conversation) {
         accept_because(state, &space, &reference, "Script gardé accepté : demandé par l’agent, sans garde-fou d’Alfred")?;
         state.emit(
             "agent:notice",
@@ -836,7 +835,7 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
         }));
     }
     let title = format!("Fonction « {reference} » à valider");
-    crate::functions::journal(state, "agent", &reference, true, None, &title, Some(&json!({ "run": run.id })));
+    crate::skills::journal(state, "agent", &reference, true, None, &title, Some(&json!({ "run": run.id })));
     state.emit(
         "agent:notice",
         json!({ "title": title, "description": "Elle ne tournera qu’après votre accord, dans la page Activité." }),
@@ -893,7 +892,7 @@ pub fn status_of(state: &AppState, space: &Space, reference: &str) -> Option<&'s
 /// Un script gardé ne tourne qu’accepté ; seule la vérification (`check`) le lance avant.
 pub fn ensure_runnable(state: &AppState, reference: &str, caller: &str) -> AppResult<()> {
     let Ok(space) = state.space() else { return Ok(()) };
-    if caller != crate::function_tests::CALLER && status_of(state, &space, reference) == Some("toValidate") {
+    if caller != crate::studio::api::CALLER && status_of(state, &space, reference) == Some("toValidate") {
         return Err(AppError::new(format!(
             "La fonction « {reference} » est un script gardé par l’agent : elle attend l’accord de l’utilisateur (la page Activité)."
         )));
@@ -932,7 +931,7 @@ fn accept_because(state: &AppState, space: &Space, reference: &str, reason: &str
         "UPDATE kept_functions SET accepted = ?1 WHERE space = ?2 AND reference = ?3",
         params![print, space.key(), reference],
     )?;
-    crate::functions::journal(
+    crate::skills::journal(
         state,
         "function",
         reference,
@@ -995,7 +994,7 @@ fn kept_list(state: &AppState, space: &Space) -> AppResult<Vec<Value>> {
             "moduleName": manifest.name,
             "id": id,
             "description": declared.description,
-            "effect": if declared.effect == Some(crate::space::Effect::Read) { "read" } else { "write" },
+            "effect": if declared.effect == Some(crate::space::api::Effect::Read) { "read" } else { "write" },
             "status": status_of(state, space, &reference).unwrap_or("toValidate"),
             "conversation": conversation,
             "createdAt": created_at,
@@ -1088,13 +1087,7 @@ pub async fn handle(
                 if status_of(state, &space, &reference).is_none() {
                     return Err(AppError::new("Cette fonction n’est pas un script gardé."));
                 }
-                crate::functions::handle(
-                    state,
-                    "functions.remove",
-                    &json!({ "reference": reference }),
-                )
-                .await
-                .unwrap_or_else(|| Err(AppError::new("Suppression impossible.")))?;
+                state.port::<dyn crate::functions::api::Functions>().remove(state, &reference).await?;
                 crate::blocking::run(|| -> AppResult<usize> {
                     Ok(lock_db(state)?.execute(
                         "DELETE FROM kept_functions WHERE space = ?1 AND reference = ?2",

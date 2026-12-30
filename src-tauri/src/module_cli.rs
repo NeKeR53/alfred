@@ -15,10 +15,11 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{json, Value};
 
+pub use crate::functions::api::{declaration_problems, requirement, Op};
 use crate::accounts::api::OptionsFile;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
-use crate::space::types::{ClientNeed, Space};
+use crate::space::types::Space;
 use crate::space::api::ModuleManifest;
 use crate::state::AppState;
 pub use crate::space::api::CliDecl;
@@ -31,39 +32,6 @@ const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 /// Arguments au plus, et taille au plus de chacun.
 const MAX_ARGS: usize = 200;
 const MAX_ARG: usize = 32 * 1024;
-
-/// Problèmes de forme d’une déclaration (`check`, `structure`).
-pub fn declaration_problems(owner: &str, name: &str, decl: &CliDecl, needs: &[ClientNeed]) -> Vec<String> {
-    let mut problems = Vec::new();
-    if !crate::space::types::valid_id(name) {
-        problems.push(format!("{owner} : `cli` « {name} » n’est pas un nom valide (lettres minuscules, chiffres, tirets)."));
-    }
-    let program = decl.program(name);
-    if program.contains(['/', '\\', ' ']) || program.starts_with('-') || program.starts_with('.') {
-        problems.push(format!(
-            "{owner} : `cli.{name}.command` doit être un nom de programme (« {program} ») ; le chemin, Alfred le trouve, ou l’utilisateur le choisit."
-        ));
-    }
-    if let Some(version) = &decl.version {
-        if requirement(version).is_none() {
-            problems.push(format!("{owner} : `cli.{name}.version` « {version} » illisible (attendu : `>=0.4`, `^1.2`, `1.2.3`)."));
-        }
-    }
-    for first in &decl.allow {
-        if first.is_empty() || first.starts_with('-') || first.chars().any(|c| c.is_whitespace() || "*\"'`$;&|<>()".contains(c)) {
-            problems.push(format!("{owner} : `cli.{name}.allow` : « {first} » n’est pas un nom de sous-commande."));
-        }
-    }
-    for key in decl.install.keys() {
-        if !["mac", "windows", "linux"].contains(&key.as_str()) {
-            problems.push(format!("{owner} : `cli.{name}.install` : système inconnu « {key} » (mac, windows, linux)."));
-        }
-    }
-    if let Some(account) = &decl.account {
-        problems.extend(crate::accounts::api::problems(owner, name, account, needs));
-    }
-    problems
-}
 
 // --- Versions ------------------------------------------------------------------------------------------------------
 
@@ -85,28 +53,6 @@ pub fn version_in(text: &str) -> Option<Vec<u64>> {
         }
     }
     None
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Op {
-    AtLeast,
-    Above,
-    AtMost,
-    Below,
-    Exact,
-    Caret,
-    Tilde,
-}
-
-fn requirement(text: &str) -> Option<(Op, Vec<u64>)> {
-    let text = text.trim();
-    let (op, rest) = [(">=", Op::AtLeast), ("<=", Op::AtMost), (">", Op::Above), ("<", Op::Below), ("=", Op::Exact), ("^", Op::Caret), ("~", Op::Tilde)]
-        .into_iter()
-        .find_map(|(prefix, op)| text.strip_prefix(prefix).map(|rest| (op, rest)))
-        .unwrap_or((Op::AtLeast, text));
-    let rest = rest.trim().trim_start_matches('v');
-    let parts: Vec<u64> = rest.split('.').map(|part| part.parse().ok()).collect::<Option<_>>()?;
-    (!parts.is_empty()).then_some((op, parts))
 }
 
 fn compare(a: &[u64], b: &[u64]) -> std::cmp::Ordering {
