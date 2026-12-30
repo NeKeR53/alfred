@@ -7,18 +7,8 @@
     "meetings::api"
   ],
   "remaining": [
-    "meetings → ai_local",
-    "meetings → ai_providers",
-    "meetings → documents",
-    "meetings → learned",
-    "meetings → memory",
-    "meetings → model_files",
     "meetings → module_files",
     "meetings → module_search",
-    "meetings → office",
-    "meetings → permissions",
-    "meetings → pill",
-    "meetings → voice",
-    "meetings → watchman"
+    "meetings → voice"
   ]
 }

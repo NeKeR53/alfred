@@ -25,7 +25,7 @@ use super::{model_error, Ask, MIC, SYSTEM};
 use crate::error::{AppError, AppResult};
 use crate::meetings::audio_file;
 use crate::meetings::providers::{Diarization, Turn};
-use crate::model_files::ModelSpec;
+use crate::ai::api::ModelSpec;
 
 pub const VOICES: ModelSpec = ModelSpec {
     repo: "handy-computer/Nemotron-3-Diarization-gguf",
@@ -499,7 +499,7 @@ mod tests {
         let found = if std::env::var("ALFRED_DIAR_OLD").is_ok() {
             super::super::diarize_with_hub_models(&[wav]).remove(0).0
         } else {
-            let cache = crate::model_files::hub_cache();
+            let cache = crate::ai::api::hub_cache();
             let installed = |spec: &ModelSpec| spec.installed_in(Path::new("/nonexistent"), &cache).expect("modèle dans le cache").dir;
             let voices = std::env::var("ALFRED_DIAR_MODEL").map_or_else(|_| installed(&VOICES), PathBuf::from);
             let models = super::super::load_voices(&voices, &installed(&super::super::EMBEDDING)).unwrap();
