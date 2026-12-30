@@ -92,8 +92,8 @@ describe("la coquille d’Alfred suit le socle installé", () => {
   });
 
   it("les sortes de place de `place_page` sont celles de la coquille", () => {
-    const tools = read("src-tauri/src/agent_tools/mod.rs");
-    const placement = tools.slice(tools.indexOf('"oneOf": ['), tools.indexOf("let mut list = vec!["));
+    const tools = read("src-tauri/src/agent_tools/pages.rs");
+    const placement = tools.slice(tools.indexOf('"oneOf": ['), tools.indexOf("vec!["));
     const kinds = [...placement.matchAll(/"kind": \{ "const": "(\w+)" \}/g)].map((match) => match[1]);
     expect(kinds).toEqual(coquille.placements);
   });

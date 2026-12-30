@@ -54,7 +54,7 @@ pub(super) fn call(call: Call<'_>) -> Option<Run<'_>> {
     Some(match call.name {
         "db_schema" => Box::pin(async move {
             let module: Option<String> = opt_arg(args, "module")?;
-            space_db::schema(&space, module.as_deref())
+            space_db::schema(space, module.as_deref())
         }),
         "db_query" => Box::pin(db_query(call)),
         "wait_for_event" => Box::pin(async move {
@@ -70,8 +70,8 @@ pub(super) fn call(call: Call<'_>) -> Option<Run<'_>> {
         }),
         "read_journal" => Box::pin(async move {
             functions::handle(state, "journal.list", args)
-            .await
-            .unwrap_or_else(|| Err(AppError::new("Journal indisponible.")))
+                .await
+                .unwrap_or_else(|| Err(AppError::new("Journal indisponible.")))
         }),
         _ => return None,
     })
@@ -104,5 +104,4 @@ async fn db_query(call: Call<'_>) -> AppResult<Value> {
     // Sans durée limite : le harnais décide. Sa commande abandonnée, la requête s’arrête avec elle.
     let request = space_db::Request { module, actor: "agent".into(), sql, parameters, write: true, limit: None };
     space_db::run_watched(space.clone(), request).await
-
 }

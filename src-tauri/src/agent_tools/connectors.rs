@@ -304,17 +304,16 @@ async fn declare_function(call: Call<'_>) -> AppResult<Value> {
         "file": declared["file"],
         "runtime": runtime,
         "next": next.replace("api.module.fonction", &call),
-        "warning": if args.get("effect").is_none() && declared_effect(&space, &declared).is_none() {
+        "warning": if args.get("effect").is_none() && declared_effect(space, &declared).is_none() {
             Some("`effect` absent : la fonction compte comme une écriture et ses tests ne se lancent pas d’office. Redéclarer avec `effect: \"read\"` si elle ne fait que lire.")
-        } else if declared_tests(&space, &declared) == 0 {
+        } else if declared_tests(space, &declared) == 0 {
             Some("Aucun test : redéclarer avec `tests` (une entrée d’exemple et ce que la sortie doit montrer).")
-        } else if connector_without_examples(&space, &declared) {
+        } else if connector_without_examples(space, &declared) {
             Some("Fonction de connecteur sans données d’exemple : redéclarer avec deux ou trois `examples` réalistes, au format exact du service.")
         } else {
             None
         },
     }))
-
 }
 
 async fn declare_client(call: Call<'_>) -> AppResult<Value> {
@@ -346,7 +345,6 @@ async fn declare_client(call: Call<'_>) -> AppResult<Value> {
             _ => "Client enregistré. Le déclarer dans `clients` du module.json qui l’utilise, puis appeler `check`.",
         },
     }))
-
 }
 
 /// Déclaration enregistrée de la fonction `module/fonction` que `declare_function` vient d’écrire.

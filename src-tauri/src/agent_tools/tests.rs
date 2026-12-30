@@ -2,7 +2,9 @@
 
 use super::*;
 use super::agents::{page_autonomy};
+use super::check::{check_next, compact_check, pass_through_problem, used_needs, client_problems};
 use super::conversation::{plan_steps};
+use super::modules::{set_section_icon};
 use axum::http::header;
 use axum::Router;
 use crate::space::{ScheduleDecl, Space, WebhookDecl};
