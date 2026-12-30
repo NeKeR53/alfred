@@ -5233,3 +5233,22 @@ réel et les notifications réelles du système.
 - Une personne coupée en deux voix reste en deux : aucun seuil sûr.
 - Une télé ou une radio reste comptée comme une voix : aucun critère ne l’écarte sans retirer aussi une personne.
 - Non vérifié : les demandes « Alfred… » après la coupe, les réunions longues, une vraie réunion, Windows.
+
+### AP-186 (C5). La phrase finit aussi dans le bruit
+
+En conversation, un café ou une télévision dépassent sans cesse trois fois leur minimum : le silence de 700 ms
+n’arrivait pas, les phrases se collaient et la demande « Alfred… » se perdait au milieu.
+
+**Règle** (`chunker.rs`, conversation seulement ; les réunions ne changent pas). Une phrase finit aussi quand le niveau
+reste 900 ms sous trois fois le bruit de fond récent (le 10e centile des 15 dernières secondes), sans dépasser la moitié
+de la voix récente. Il faut 600 ms de voix nette, ou 2 s de fond après un mot bref. La règle ajoute des coupes et n’en
+retire aucune.
+
+**Mesuré** sur 8 montages à voix de synthèse (80 demandes ; réglée sur 4, jugée sur 4). Moitié jugée, phrase lue juste
+à la place de Laya : parties 34 → 38 sur 40, manquées 6 → 1 ; sans Laya : parties 12 → 13, manquées 15 → 13. Aucune
+fausse demande. Phrases rendues : 63 → 77 pour 81 dites.
+
+**Limite.** Une phrase courte, seule dans le bruit, est parfois moins bien transcrite qu’au milieu d’un long morceau :
+mots non écrits 407 → 453 sur 1 652. Retirer le bruit en tête de phrase n’y change rien (475).
+
+**Non prouvé.** Une vraie voix, un vrai micro, Windows.

@@ -4,6 +4,8 @@
 //! Le son reste dans le fichier WAV, relu au moment de la transcription : la mémoire reste bornée, même pour une
 //! réunion de plusieurs heures.
 
+use std::collections::VecDeque;
+
 /// Trame d’analyse : 30 ms à 16 kHz.
 pub const FRAME: usize = 480;
 /// Un morceau dure au moins 4 s : en deçà, Whisper manque de contexte.
@@ -20,6 +22,20 @@ const SPEECH_RATIO: f32 = 3.0;
 /// Un morceau qui n’a pas 300 ms de voix n’est pas transcrit : Whisper y invente des phrases.
 const MIN_VOICED_FRAMES: usize = 300 / 30;
 
+// La fin d’une phrase dans un bruit qui varie (AP-186), pour la conversation : café ou télévision dépassent sans cesse
+// trois fois leur minimum, donc le silence de `SPEECH_RATIO` seul n’arrive pas et les phrases se collent. Réglé sur
+// des voix de synthèse.
+/// Bruit de fond récent : le niveau dépassé par 9 trames sur 10 des 15 dernières secondes.
+const BACKGROUND_FRAMES: usize = 15_000 / 30;
+const BACKGROUND_SHARE: f32 = 0.1;
+/// La limite reste sous la moitié de la voix récente : sans bruit, une parole continue n’est pas prise pour du fond.
+const VOICE_SHARE: f32 = 0.95;
+const UNDER_VOICE: f32 = 0.5;
+/// Niveau médian sur 150 ms : un claquement ne relance pas la phrase.
+const SMOOTH_FRAMES: usize = 5;
+/// Cette fin de phrase est moins sûre qu’un vrai silence : elle en demande 200 ms de plus.
+const NOISY_EXTRA_FRAMES: usize = 200 / 30 + 1;
+
 /// Quand un morceau se coupe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cutting {
@@ -31,11 +47,14 @@ pub struct Cutting {
     last_silence: Option<usize>,
     /// Silence gardé avant la première voix ; le reste s’oublie.
     lead: Option<usize>,
+    /// Trames au niveau du bruit de fond qui finissent aussi une phrase. Cette règle ajoute des coupes et n’en retire
+    /// aucune.
+    noisy_silence: Option<usize>,
 }
 
 impl Cutting {
     /// Une réunion : des morceaux d’au moins 4 s, pour que Whisper ait son contexte.
-    pub const MEETING: Cutting = Cutting { min_frames: MIN_CHUNK_FRAMES, silence_frames: SILENCE_CUT_FRAMES, min_voiced: 0, last_silence: None, lead: None };
+    pub const MEETING: Cutting = Cutting { min_frames: MIN_CHUNK_FRAMES, silence_frames: SILENCE_CUT_FRAMES, min_voiced: 0, last_silence: None, lead: None, noisy_silence: None };
 
     /// La conversation continue (AP-146) : la phrase part dès son silence (`silence_ms`), si elle a 600 ms de voix.
     pub fn conversation(silence_ms: u32) -> Self {
@@ -46,7 +65,14 @@ impl Cutting {
             // Un mot bref (« Oui ») part après 2 s de silence.
             last_silence: Some(2_000 / 30),
             lead: Some(300 / 30),
+            noisy_silence: Some((silence_ms as usize / 30).max(1) + NOISY_EXTRA_FRAMES),
         }
+    }
+
+    /// Le découpage d’avant la règle du bruit, pour comparer au banc.
+    #[cfg(test)]
+    pub(crate) fn without_noise_rule(self) -> Self {
+        Self { noisy_silence: None, ..self }
     }
 }
 
@@ -67,6 +93,12 @@ pub struct Chunker {
     voiced: Vec<bool>,
     /// Trames de silence à la suite, à la fin du morceau en cours.
     silence_run: usize,
+    /// Trames à la suite au niveau du bruit de fond récent ([`Cutting::noisy_silence`]).
+    background_run: usize,
+    /// Pour chaque trame du morceau : de la voix, nettement au-dessus de ce fond.
+    clear: Vec<bool>,
+    /// Niveaux des dernières secondes, d’un morceau à l’autre.
+    recent: VecDeque<f32>,
     /// Bruit de fond estimé : suit les minima, remonte lentement.
     noise: f32,
     /// Trame partielle en attente.
@@ -88,7 +120,7 @@ impl Chunker {
     }
 
     pub fn cutting(cutting: Cutting) -> Self {
-        Self { start: 0, levels: Vec::new(), voiced: Vec::new(), silence_run: 0, noise: ABSOLUTE_FLOOR / SPEECH_RATIO, pending: Vec::with_capacity(FRAME), total: 0, cutting }
+        Self { start: 0, levels: Vec::new(), voiced: Vec::new(), silence_run: 0, background_run: 0, clear: Vec::new(), recent: VecDeque::new(), noise: ABSOLUTE_FLOOR / SPEECH_RATIO, pending: Vec::with_capacity(FRAME), total: 0, cutting }
     }
 
     /// Ajoute des échantillons (16 kHz mono) ; rend les morceaux terminés.
@@ -119,21 +151,35 @@ impl Chunker {
         self.levels.push(level);
         self.voiced.push(voiced);
         self.silence_run = if voiced { 0 } else { self.silence_run + 1 };
+        let background = self.cutting.noisy_silence.is_some() && self.at_background_level(level);
+        self.clear.push(voiced && !background);
+        self.background_run = if !voiced || background { self.background_run + 1 } else { 0 };
         if let Some(lead) = self.cutting.lead {
             if self.levels.len() > lead && !self.voiced.iter().any(|voiced| *voiced) {
                 self.levels.remove(0);
                 self.voiced.remove(0);
+                self.clear.remove(0);
                 self.start += 1;
                 self.silence_run = self.levels.len();
+                self.background_run = self.levels.len();
                 return None;
             }
         }
         let len = self.levels.len();
-        let Cutting { min_frames, silence_frames, min_voiced, last_silence, .. } = self.cutting;
+        let Cutting { min_frames, silence_frames, min_voiced, last_silence, noisy_silence, .. } = self.cutting;
         let silent = self.silence_run >= silence_frames && self.voiced.iter().filter(|voiced| **voiced).count() >= min_voiced;
         if len >= min_frames && (silent || last_silence.is_some_and(|last| self.silence_run >= last)) {
             // Coupe au milieu du silence.
             return self.cut(len - self.silence_run / 2);
+        }
+        if let Some(noisy_silence) = noisy_silence {
+            let clear = self.clear.iter().filter(|clear| **clear).count();
+            let ended = self.background_run >= noisy_silence && clear >= min_voiced;
+            // Un mot bref dans le bruit part comme au calme, après `last_silence`.
+            let brief = last_silence.is_some_and(|last| self.background_run >= last) && clear >= MIN_VOICED_FRAMES;
+            if ended || brief {
+                return self.cut(len - self.background_run / 2);
+            }
         }
         if len >= MAX_CHUNK_FRAMES {
             let from = len - QUIET_SEARCH_FRAMES;
@@ -141,6 +187,21 @@ impl Chunker {
             return self.cut(quiet + 1);
         }
         None
+    }
+
+    /// Les 150 dernières millisecondes sont-elles au niveau du bruit de fond des dernières secondes ?
+    fn at_background_level(&mut self, level: f32) -> bool {
+        self.recent.push_back(level);
+        if self.recent.len() > BACKGROUND_FRAMES {
+            self.recent.pop_front();
+        }
+        let mut sorted: Vec<f32> = self.recent.iter().copied().collect();
+        sorted.sort_by(f32::total_cmp);
+        let at = |share: f32| sorted[(share * (sorted.len() - 1) as f32) as usize];
+        let limit = (at(BACKGROUND_SHARE) * SPEECH_RATIO).min(at(VOICE_SHARE) * UNDER_VOICE);
+        let mut last: Vec<f32> = self.recent.iter().rev().take(SMOOTH_FRAMES).copied().collect();
+        last.sort_by(f32::total_cmp);
+        last[last.len() / 2] < limit
     }
 
     /// Début du morceau en cours, en échantillons : aucun morceau à venir ne commence avant.
@@ -155,7 +216,9 @@ impl Chunker {
         self.start += at as u64;
         self.levels.drain(..at);
         self.voiced.drain(..at);
+        self.clear.drain(..at.min(self.clear.len()));
         self.silence_run = self.silence_run.min(self.levels.len());
+        self.background_run = self.background_run.min(self.levels.len());
         (voiced >= MIN_VOICED_FRAMES).then_some(chunk)
     }
 
@@ -328,6 +391,34 @@ mod tests {
         assert!(chunker.push(&tone(0.4)).is_empty() && chunker.push(&silence(1.0)).is_empty());
         assert_eq!(chunker.push(&silence(1.1)).len(), 1);
         assert!(chunker.push(&silence(30.0)).is_empty() && chunker.finish().is_none());
+    }
+
+    /// Un bruit qui varie (café, télévision) : de rares creux, et le reste bien au-dessus de trois fois ces creux.
+    fn babble(seconds: f32) -> Vec<f32> {
+        (0..(seconds * 16_000.0) as usize)
+            .map(|i| {
+                let block = i / (3 * FRAME);
+                let level = if block % 16 == 0 { 0.006 } else if block % 2 == 0 { 0.022 } else { 0.028 };
+                if i % 2 == 0 { level } else { -level }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_conversation_ends_a_sentence_in_a_changing_noise() {
+        let mut chunker = Chunker::cutting(Cutting::conversation(700));
+        let mut chunks = chunker.push(&babble(6.0));
+        chunks.clear();
+        // Une hésitation de 500 ms reste dans la phrase.
+        chunks.extend(chunker.push(&tone(1.0)));
+        chunks.extend(chunker.push(&babble(0.5)));
+        chunks.extend(chunker.push(&tone(1.0)));
+        assert!(chunks.is_empty(), "{chunks:?}");
+        chunks.extend(chunker.push(&babble(1.5)));
+        assert_eq!(chunks.len(), 1, "la phrase part dans le bruit : {chunks:?}");
+        chunks.extend(chunker.push(&tone(2.0)));
+        chunks.extend(chunker.push(&babble(1.5)));
+        assert_eq!(chunks.len(), 2, "{chunks:?}");
     }
 
     #[test]
