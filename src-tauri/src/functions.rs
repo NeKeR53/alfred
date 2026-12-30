@@ -12,9 +12,10 @@ use serde_json::{json, Value};
 
 use crate::app_db::{self, JournalEntry};
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::permissions::{self, Subject};
+use crate::accounts::api::Subject;
 use crate::scripts::{self, Runtime, ScriptCall};
-use crate::space::{valid_id, FunctionDecl, ModuleManifest, Uses};
+use crate::space::types::valid_id;
+use crate::space::api::{FunctionDecl, ModuleManifest, Uses};
 use crate::state::AppState;
 
 #[track_caller]
@@ -43,7 +44,7 @@ pub async fn call_in(state: &Arc<AppState>, reference: &str, input: Value, calle
     let fed_input = input.clone();
     let result = call_unfed(state, reference, input, caller, examples).await;
     let space = state.space()?;
-    let examples = examples || split(reference).is_ok_and(|(module, _)| crate::examples::is_on(state, module));
+    let examples = examples || split(reference).is_ok_and(|(module, _)| state.port::<dyn crate::studio::api::Trials>().examples_on(state, module));
     // La sortie d’une lecture alimente l’état qu’elle déclare (`states.rs`), quel que soit l’appelant.
     if let Ok(output) = &result {
         if let Err(error) = crate::states::feed(state, &space, reference, &fed_input, None, examples, output) {
@@ -54,7 +55,7 @@ pub async fn call_in(state: &Arc<AppState>, reference: &str, input: Value, calle
     if let Ok((module, function)) = split(reference) {
         let write = space.module(module).ok().and_then(|manifest| {
             manifest.functions.iter().find(|declared| declared.id == function).map(|declared| {
-                declared.effect != Some(crate::space::Effect::Read) && declared.entity.is_none()
+                declared.effect != Some(crate::space::api::Effect::Read) && declared.entity.is_none()
             })
         });
         if write == Some(true) {
@@ -72,10 +73,16 @@ pub async fn call_unfed(state: &Arc<AppState>, reference: &str, input: Value, ca
     let Some(declared) = manifest.functions.iter().find(|declared| declared.id == function) else {
         return Err(AppError::new(format!("La fonction « {reference} » n’est pas déclarée dans son module.")));
     };
-    crate::kept_scripts::ensure_runnable(state, reference, caller)?;
-    let examples = examples || crate::examples::is_on(state, module);
+    state.port::<dyn crate::skills::api::CodeMode>().ensure_runnable(state, reference, caller)?;
+    let trials = state.port::<dyn crate::studio::api::Trials>();
+    let examples = examples || trials.examples_on(state, module);
     if examples && declared.is_connector() {
-        crate::examples::respond(state, reference, declared, &input, caller)
+        let answers: Vec<_> = declared
+            .examples
+            .iter()
+            .map(|example| crate::studio::api::Example { name: &example.name, input: &example.input, output: &example.output })
+            .collect();
+        trials.answer_from_examples(state, reference, &answers, &input, caller)
     } else if declared.runtime.is_script() {
         call_script(state, &space, &manifest, declared, input, caller, examples).await
     } else {
@@ -130,30 +137,49 @@ fn declaration_for(manifest: &ModuleManifest, id: &str) -> AppResult<FunctionDec
     manifest.functions.iter().find(|declared| declared.id == id).cloned().ok_or_else(|| AppError::new("Fonction inconnue."))
 }
 
+/// Fonction d’un skill : son script prend les arguments d’une ligne de commande.
+fn takes_args(manifest: &ModuleManifest, function: &str) -> bool {
+    manifest.skill_link.as_ref().is_some_and(|link| link.takes_args(function))
+}
+
+/// Script d’une fonction venue du skill du module.
+fn function_file(manifest: &ModuleManifest, function: &str) -> Option<std::path::PathBuf> {
+    manifest.skill_link.as_ref().and_then(|link| link.function_file(function))
+}
+
+/// Dossier courant d’une fonction : celui du skill pour une fonction du skill, sinon celui du module.
+fn function_dir(space: &crate::space::types::Space, manifest: &ModuleManifest, function: &str) -> std::path::PathBuf {
+    match manifest.skill_link.as_ref().and_then(|link| link.function_dir(function)) {
+        Some(dir) => dir.to_path_buf(),
+        None => space.module_dir(&manifest.id),
+    }
+}
+
 /// Clés que l’appel nomme pour un script du skill du module (AP-132) : `{ args, stdin, secrets: { VARIABLE: "cle" } }`. Le module
 /// lance la commande du skill, la clé va au script ; le module ne la reçoit pas. Une fonction du module lui-même n’en a pas.
-async fn skill_keys_of(state: &Arc<AppState>, manifest: &ModuleManifest, declared: &FunctionDecl, mut input: Value) -> AppResult<(Value, crate::skill_keys::Keys)> {
-    if !crate::skill_modules::takes_args(manifest, &declared.id) {
+async fn skill_keys_of(state: &Arc<AppState>, manifest: &ModuleManifest, declared: &FunctionDecl, mut input: Value) -> AppResult<(Value, crate::skills::api::Keys)> {
+    if !takes_args(manifest, &declared.id) {
         return Ok((input, Default::default()));
     }
     let asked = input.as_object_mut().and_then(|fields| fields.remove("secrets"));
-    let wanted = crate::skill_keys::wanted(asked.as_ref())?;
+    let skill_keys = state.port::<dyn crate::skills::api::SkillKeys>();
+    let wanted = skill_keys.wanted(asked.as_ref())?;
     if wanted.is_empty() {
         return Ok((input, Default::default()));
     }
     let skill = manifest.skill_link.as_ref().map(|link| link.dir.clone()).unwrap_or_default();
-    let home = crate::blocking::run(|| crate::skill_keys::home_of(state, &wanted, &[skill], false, &declared.id))?;
-    let file = crate::skill_modules::function_file(manifest, &declared.id).unwrap_or_default();
-    if !crate::agents::real(&file).starts_with(crate::agents::real(&home)) {
+    let home = crate::blocking::run(|| skill_keys.home_of(state, &wanted, &[skill], false, &declared.id))?;
+    let file = function_file(manifest, &declared.id).unwrap_or_default();
+    if !crate::programs::real(&file).starts_with(crate::programs::real(&home)) {
         return Err(AppError::new(format!("« {} » mène hors du dossier du skill, par un lien : la clé ne part pas.", declared.id)));
     }
-    Ok((input, crate::skill_keys::open(state, &wanted).await?))
+    Ok((input, skill_keys.open(state, &wanted).await?))
 }
 
 /// Lance une fonction écrite en script, sans passer par l’interface, et note l’appel au journal.
 async fn call_script(
     state: &Arc<AppState>,
-    space: &crate::space::Space,
+    space: &crate::space::types::Space,
     manifest: &ModuleManifest,
     declared: &FunctionDecl,
     input: Value,
@@ -166,8 +192,7 @@ async fn call_script(
         // Le noyau note lui-même au journal ses échecs et ce que le code écrit.
         let file = space.function_path(&manifest.id, declared);
         // Fonction d’un skill : le noyau du module, avec le dossier du skill comme dossier de travail.
-        let skill_dir = crate::skill_modules::function_file(manifest, &declared.id)
-            .map(|_| crate::skill_modules::function_dir(space, manifest, &declared.id));
+        let skill_dir = function_file(manifest, &declared.id).map(|_| function_dir(space, manifest, &declared.id));
         let result = crate::python::objects::run_function(state, &manifest.id, &file, skill_dir.as_deref(), input).await;
         let duration = Some(started.elapsed().as_millis() as u64);
         if result.is_ok() {
@@ -186,7 +211,7 @@ async fn call_script(
     ];
     env.extend(bridge.env.iter().cloned());
     // Python : l’interpréteur de l’environnement du module, installé au premier appel s’il déclare des paquets.
-    let interpreter = if declared.runtime == crate::space::Runtime::Python {
+    let interpreter = if declared.runtime == crate::functions::api::Runtime::Python {
         let (space, manifest) = (space.clone(), manifest.clone());
         match tokio::task::spawn_blocking(move || crate::python::env::interpreter(&space, &manifest)).await {
             Ok(Ok(interpreter)) => Ok(Some(interpreter)),
@@ -203,12 +228,12 @@ async fn call_script(
                 runtime: declared.runtime,
                 file: space.function_path(&manifest.id, declared),
                 // Fonction d’un skill : le dossier du skill, où sont ses scripts et ses références.
-                dir: crate::skill_modules::function_dir(space, manifest, &declared.id),
+                dir: function_dir(space, manifest, &declared.id),
                 env,
                 input,
                 timeout: scripts::TIMEOUT,
                 interpreter,
-                command_line: crate::skill_modules::takes_args(manifest, &declared.id),
+                command_line: takes_args(manifest, &declared.id),
                 keys,
             })
             .await
@@ -288,7 +313,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             }
             let mut manifest = space.module(&module)?;
             if manifest.read_only() {
-                return Err(AppError::new(crate::space::imported_refusal(&manifest)));
+                return Err(AppError::new(crate::space::api::imported_refusal(&manifest)));
             }
             let declaration = FunctionDecl {
                 id: id.clone(),
@@ -301,7 +326,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     .map_err(|_| AppError::new("Langage inconnu : `runtime` vaut ts, bash, pwsh ou python."))?
                     .unwrap_or_default(),
                 kernel: opt_arg::<bool>(args, "kernel")?.unwrap_or(false),
-                effect: opt_arg::<crate::space::Effect>(args, "effect")
+                effect: opt_arg::<crate::space::api::Effect>(args, "effect")
                     .map_err(|_| AppError::new("Effet inconnu : `effect` vaut read ou write."))?,
                 draft: opt_arg::<bool>(args, "draft")?.unwrap_or(false),
                 // État ou entité que la sortie alimente (`states.rs`), et champ de l’entrée qui porte la sous-clé.
@@ -309,10 +334,10 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 entity: opt_arg::<String>(args, "entity")?.filter(|value| !value.is_empty()),
                 param: opt_arg::<String>(args, "param")?.filter(|value| !value.is_empty()),
                 touches: opt_arg::<Vec<String>>(args, "touches")?,
-                tests: opt_arg::<Vec<crate::space::FunctionTest>>(args, "tests")
+                tests: opt_arg::<Vec<crate::space::api::FunctionTest>>(args, "tests")
                     .map_err(|error| AppError::new(format!("Tests illisibles : {}", error.message)))?
                     .unwrap_or_default(),
-                examples: opt_arg::<Vec<crate::space::FunctionExample>>(args, "examples")
+                examples: opt_arg::<Vec<crate::space::api::FunctionExample>>(args, "examples")
                     .map_err(|error| AppError::new(format!("Exemples illisibles : {}", error.message)))?
                     .unwrap_or_default(),
             };
@@ -330,7 +355,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                         declaration.effect = existing.effect;
                     }
                     if args.get("draft").is_none() {
-                        declaration.draft = existing.draft && declaration.effect == Some(crate::space::Effect::Write);
+                        declaration.draft = existing.draft && declaration.effect == Some(crate::space::api::Effect::Write);
                     }
                     if args.get("tests").is_none() {
                         declaration.tests = std::mem::take(&mut existing.tests);
@@ -383,7 +408,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     log::warn!("fichier de la fonction {reference} non supprimé ({}) : {error}", file.display());
                 }
             }
-            crate::permissions::forget_function(state, &reference)?;
+            state.port::<dyn crate::accounts::api::Consents>().forget_function(state, &reference)?;
             state.emit("space:changed", Value::Null);
             Ok(Value::Null)
         })(),
@@ -434,7 +459,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     if same_module || dependency {
                         Ok(Value::Null)
                     } else {
-                        permissions::ensure(
+                        state.port::<dyn crate::accounts::api::Consents>().ensure(
                             state,
                             &subject,
                             &format!("function:{function}"),
@@ -496,7 +521,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 let db = db(state)?;
                 app_db::revoke(&db, &space, &subject, &resource)?;
             }
-            state.emit(crate::permissions::GRANTS_CHANGED, Value::Null);
+            state.emit(crate::accounts::api::GRANTS_CHANGED, Value::Null);
             Ok(Value::Null)
         })(),
         // Réglages › Accès : « Annuler », juste après un retrait.
@@ -508,7 +533,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 let db = db(state)?;
                 app_db::grant(&db, &space, &subject, &resource)?;
             }
-            state.emit(crate::permissions::GRANTS_CHANGED, Value::Null);
+            state.emit(crate::accounts::api::GRANTS_CHANGED, Value::Null);
             Ok(Value::Null)
         })(),
         _ => return None,

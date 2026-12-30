@@ -53,7 +53,7 @@ pub const RESTARTED: &str =
 /// Interpréteur du noyau d’un module. Point d’entrée unique : celui de son environnement isolé s’il déclare
 /// `python.requirements` ou `python.version` (`python::env`, installé avec uv au premier usage), sinon le Python du
 /// PATH de connexion. Bloquant : appelé hors de la boucle asynchrone ; l’erreur dit à l’utilisateur quoi faire.
-pub fn interpreter(space: &crate::space::Space, module: &str) -> AppResult<Interpreter> {
+pub fn interpreter(space: &crate::space::types::Space, module: &str) -> AppResult<Interpreter> {
     crate::python::env::interpreter(space, &space.module(module)?)
 }
 
@@ -66,7 +66,7 @@ pub type KeepAlive = Vec<Box<dyn std::any::Any + Send + Sync>>;
 /// et un jeton propre au noyau, valable tant qu’il vit (le demandeur est « module/python »).
 pub fn environment(
     state: &crate::state::AppState,
-    space: &crate::space::Space,
+    space: &crate::space::types::Space,
     module: &str,
 ) -> AppResult<(Vec<(String, String)>, KeepAlive)> {
     let bridge = super::bridge::env(state, module, None, false)?;

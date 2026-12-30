@@ -23,7 +23,7 @@ pub use super::{
     FunctionExample, FunctionTest, IndexDecl, InstancesAs, Layout, ModuleManifest, ModuleSummary, PageDecl, PanelRole,
     ParamDecl, PlaceTarget, Placement, PythonDecl, RefreshDecl, RefreshMode, Requirement, ResolvedFunction, ResolvedPage,
     Runtime, ScheduleDecl, SectionDecl, SetupDecl, Snapshot, SpaceManifest, StateDecl, StateParam, SubscriptionDecl,
-    SyncDecl, TestTarget, WebhookDecl,
+    SyncDecl, TestTarget, Uses, WebhookDecl,
 };
 
 /// Le menu de l’utilisateur, vu des comptes.

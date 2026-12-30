@@ -15,10 +15,11 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::cli_account::{AccountDecl, OptionsFile};
+use crate::accounts::api::{AccountDecl, OptionsFile};
 use crate::error::{arg, opt_arg, AppError, AppResult};
-use crate::permissions::Subject;
-use crate::space::{ClientNeed, ModuleManifest, Space};
+use crate::accounts::api::Subject;
+use crate::space::types::{ClientNeed, Space};
+use crate::space::api::ModuleManifest;
 use crate::state::AppState;
 
 /// Délai d’un appel sans `timeout` donné, et délai maximal.
@@ -61,7 +62,7 @@ impl CliDecl {
 /// Problèmes de forme d’une déclaration (`check`, `structure`).
 pub fn declaration_problems(owner: &str, name: &str, decl: &CliDecl, needs: &[ClientNeed]) -> Vec<String> {
     let mut problems = Vec::new();
-    if !crate::space::valid_id(name) {
+    if !crate::space::types::valid_id(name) {
         problems.push(format!("{owner} : `cli` « {name} » n’est pas un nom valide (lettres minuscules, chiffres, tirets)."));
     }
     let program = decl.program(name);
@@ -86,7 +87,7 @@ pub fn declaration_problems(owner: &str, name: &str, decl: &CliDecl, needs: &[Cl
         }
     }
     if let Some(account) = &decl.account {
-        problems.extend(crate::cli_account::problems(owner, name, account, needs));
+        problems.extend(crate::accounts::api::problems(owner, name, account, needs));
     }
     problems
 }
@@ -183,7 +184,7 @@ fn locate(state: &AppState, space: &Space, module: &str, name: &str, decl: &CliD
     if let Some(path) = chosen_path(state, space, module, name) {
         return (path.is_file().then_some(path), true);
     }
-    (crate::agents::resolve_program(&decl.program(name)), false)
+    (crate::programs::resolve_program(&decl.program(name)), false)
 }
 
 /// État d’un outil : trouvé ou non, sa version, l’attente, la commande d’installation de ce système.
@@ -254,7 +255,7 @@ fn install_with_scoop(state: &AppState, module: &str, name: &str) -> AppResult<V
     let Some(package) = scoop_package(name, decl) else {
         return Err(AppError::new(format!("« {} » n’est pas un nom de paquet Scoop.", decl.program(name))));
     };
-    let Some(scoop) = crate::agents::resolve_program("scoop") else {
+    let Some(scoop) = crate::programs::resolve_program("scoop") else {
         return Err(AppError::new("Scoop est introuvable sur ce poste : l’installer (https://scoop.sh), puis réessayer."));
     };
     let started = Instant::now();
@@ -269,7 +270,7 @@ fn install_with_scoop(state: &AppState, module: &str, name: &str) -> AppResult<V
     })?;
     let duration = Some(started.elapsed().as_millis() as u64);
     // Scoop rend 0 même quand le paquet n’existe pas : seul le programme trouvé dit que c’est fait.
-    let found = output.success && crate::agents::resolve_program(&decl.program(name)).is_some();
+    let found = output.success && crate::programs::resolve_program(&decl.program(name)).is_some();
     let summary = format!("scoop install {package}");
     crate::functions::journal(state, "cli", module, found, duration, &summary, None);
     if found {
@@ -458,13 +459,13 @@ pub async fn run(state: &Arc<AppState>, subject: &Subject, args: &Value) -> AppR
                     "L’outil « {name} » ne déclare pas `account` dans module.json : il ne reçoit aucun compte."
                 )));
             };
-            if let Some(problem) = crate::cli_account::problems("module.json", &name, wanted, &manifest.clients).into_iter().next() {
+            if let Some(problem) = crate::accounts::api::problems("module.json", &name, wanted, &manifest.clients).into_iter().next() {
                 return Err(AppError::new(problem));
             }
             if let Some(unknown) = skip_env.iter().find(|variable| !wanted.env.contains_key(*variable)) {
                 return Err(AppError::new(format!("`skipEnv` : « {unknown} » n’est pas une variable de `cli.{name}.account.env`.")));
             }
-            let account = crate::clients::tool_account(state, subject, &wanted.client, id, &decl.program(&name)).await?;
+            let account = state.port::<dyn crate::accounts::api::Services>().lend(state, subject, &wanted.client, id, &decl.program(&name)).await?;
             env.extend(account.env(wanted, &skip_env)?);
             if let Some(file) = &wanted.file {
                 options = Some((file.clone(), account.content(&file.content)?.unwrap_or(Value::Null)));
@@ -494,7 +495,7 @@ pub async fn run(state: &Arc<AppState>, subject: &Subject, args: &Value) -> AppR
     let (shared, owner) = (state.clone(), module.to_string());
     let output = tokio::task::spawn_blocking(move || {
         if let Some((folder, path)) = cwd {
-            process.dir = crate::folders::resolve_dir(&shared, &owner, &folder, path.as_deref())?;
+            process.dir = shared.port::<dyn crate::accounts::api::Folders>().resolve_dir(&shared, &owner, &folder, path.as_deref())?;
         }
         // Gardé jusqu’à la fin de l’appel, puis effacé, même sur une erreur.
         let _options = match options {
@@ -513,7 +514,7 @@ pub async fn run(state: &Arc<AppState>, subject: &Subject, args: &Value) -> AppR
         // La fin de l’outil ferme le canal : la page sait que l’écoute est finie.
         let reason = match &output {
             Ok(_) => String::new(),
-            Err(error) => crate::clients::redact(&error.message, &secrets),
+            Err(error) => crate::accounts::api::redact(&error.message, &secrets),
         };
         crate::channels::finish(id, &reason, output.is_err());
     }
@@ -549,8 +550,8 @@ pub async fn run(state: &Arc<AppState>, subject: &Subject, args: &Value) -> AppR
         ),
         Some(&detail),
     );
-    let stdout = crate::clients::redact(&output.stdout, &secrets);
-    let stderr = crate::clients::redact(&output.stderr, &secrets);
+    let stdout = crate::accounts::api::redact(&output.stdout, &secrets);
+    let stderr = crate::accounts::api::redact(&output.stderr, &secrets);
     if output.stopped {
         // Une sortie coupée à 1 Mo s’arrête à sa dernière ligne entière : une valeur coupée ne serait pas masquée.
         let stdout = if output.overflow { &stdout[..stdout.rfind('\n').map_or(0, |end| end + 1)] } else { stdout.as_str() };
@@ -594,7 +595,7 @@ fn live_sink(id: String, stream: &'static str, secrets: Vec<String>) -> crate::s
             None => return true,
         };
         let lines: Vec<u8> = pending.drain(..end).collect();
-        let text = crate::clients::redact(&String::from_utf8_lossy(&lines), &secrets);
+        let text = crate::accounts::api::redact(&String::from_utf8_lossy(&lines), &secrets);
         crate::channels::push(&id, json!({ "type": "data", "data": text, "stream": stream }))
     })
 }

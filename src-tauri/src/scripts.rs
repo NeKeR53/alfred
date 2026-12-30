@@ -97,7 +97,7 @@ pub fn interpreter(runtime: Runtime) -> Option<Interpreter> {
             extra.push(PathBuf::from(&base).join("Programs").join("Git").join("bin"));
         }
     }
-    find_interpreter(runtime, crate::agents::search_path(), cfg!(windows), &extra)
+    find_interpreter(runtime, crate::programs::search_path(), cfg!(windows), &extra)
 }
 
 /// Un dossier que l’on n’utilise pas : le `bash.exe` de System32 lance WSL, et `WindowsApps` ne contient que des
@@ -160,7 +160,7 @@ pub struct ScriptCall {
     /// `input.stdin` son entrée standard, au lieu du JSON de l’entrée sur stdin.
     pub command_line: bool,
     /// Clés du skill (AP-132) : dans l’environnement de ce processus, et masquées dans ce qu’il écrit.
-    pub keys: crate::skill_keys::Keys,
+    pub keys: crate::skills::api::Keys,
 }
 
 pub(crate) struct Slot;
@@ -203,7 +203,7 @@ pub async fn run(call: ScriptCall) -> AppResult<Value> {
 /// Environnement réduit : de quoi trouver les programmes et le dossier de l’utilisateur, rien d’autre de la
 /// session d’Alfred.
 pub(crate) fn base_env() -> Vec<(String, String)> {
-    let mut env = vec![("PATH".to_string(), crate::agents::search_path().to_string())];
+    let mut env = vec![("PATH".to_string(), crate::programs::search_path().to_string())];
     let kept: &[&str] = if cfg!(windows) {
         &[
             "SystemRoot", "SystemDrive", "windir", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "USERNAME",

@@ -17,7 +17,7 @@ use crate::agents::session::Autonomy;
 use crate::agents::Provider;
 use crate::agents::PROVIDERS;
 use crate::error::{arg, AppError, AppResult};
-use crate::space::ModuleManifest;
+use crate::space::api::ModuleManifest;
 use crate::state::AppState;
 
 pub use crate::functions::api::ModuleAgent;

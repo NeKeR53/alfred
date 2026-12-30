@@ -52,22 +52,7 @@ pub struct Runtime {
     pub temp: PathBuf,
 }
 
-/// Chemin absolu tel que le système le compare : liens résolus (`/var` → `/private/var` sous macOS), sans préfixe
-/// `\\?\` sous Windows. Un chemin absent reste tel quel.
-pub fn real(path: &Path) -> PathBuf {
-    let Ok(resolved) = std::fs::canonicalize(path) else { return path.to_path_buf() };
-    #[cfg(windows)]
-    {
-        let text = resolved.to_string_lossy();
-        if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
-            return PathBuf::from(format!(r"\\{rest}"));
-        }
-        if let Some(rest) = text.strip_prefix(r"\\?\") {
-            return PathBuf::from(rest);
-        }
-    }
-    resolved
-}
+pub use crate::programs::real;
 
 /// Dossiers d’OpenCode (XDG ou leurs valeurs par défaut sous le dossier personnel), suivis de `opencode`.
 pub fn opencode_dirs(home: &Option<PathBuf>) -> Vec<PathBuf> {
