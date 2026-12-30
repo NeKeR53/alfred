@@ -7,10 +7,16 @@
 //! « Montre », « ouvre-le », « lis-moi ce mail » se lisent ici, mot à mot, sans modèle : Laya n’en apprend rien. Tout
 //! autre mot part à Alfred ; un accord ne vaut jamais pour une annonce.
 
-use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 
 use super::consent;
+use super::contents_store;
+pub use super::contents_store::migrate;
+pub(super) use super::contents_store::write;
+#[cfg(test)]
+use super::contents_store::KEPT;
+#[cfg(test)]
+pub(super) use super::contents_store::stored_in;
 use super::gestures::{self, Screen};
 use super::questions::{self, Item, Question, Show};
 use super::Pill;
@@ -19,8 +25,6 @@ use crate::kernel::state::AppState;
 
 /// Début de l’identifiant d’un contenu annoncé : il ne se confond avec aucune question.
 pub const PREFIX: &str = "content:";
-/// Contenus gardés dans la base.
-const KEPT: usize = 200;
 /// Contenus gardés en mémoire, pour les ouvrir sans attendre la base et les nommer à la voix.
 const AT_HAND: usize = 30;
 /// La cloche reprend au démarrage ce qui n’a pas été ouvert depuis ce temps.
@@ -37,15 +41,15 @@ pub struct Announced {
     /// La cloche en a une ligne : elle la reprendra au démarrage.
     pub bell: bool,
     /// Une carte le tient (AP-167) : il ne sort ni de la mémoire ni de la base.
-    card: bool,
+    pub(super) card: bool,
     /// Déjà dans la base.
-    saved: bool,
+    pub(super) saved: bool,
     /// Ouvert, ou lu dans son fil.
-    read: bool,
+    pub(super) read: bool,
     /// Le travail qui l’a montré : son contenu suivant s’y ajoute tant que l’utilisateur n’a pas ouvert celui-ci.
     pub(super) run: Option<String>,
     /// Les contenus qu’il réunit (« 3 nouvelles », `news.rs`) : ouvert, ils sont lus.
-    held: Vec<String>,
+    pub(super) held: Vec<String>,
 }
 
 impl Announced {
@@ -69,18 +73,6 @@ impl Announced {
         self.saved &= !new;
         new
     }
-}
-
-pub fn migrate(db: &rusqlite::Connection) -> AppResult<()> {
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS pill_contents (
-           id TEXT PRIMARY KEY, at INTEGER NOT NULL, bell INTEGER NOT NULL, read INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL);",
-    )?;
-    // Ajoutée par AP-145 : une ancienne annonce n’a pas de carte à rendre.
-    if db.prepare("SELECT card FROM pill_contents LIMIT 0").is_err() {
-        db.execute_batch("ALTER TABLE pill_contents ADD COLUMN card INTEGER NOT NULL DEFAULT 0;")?;
-    }
-    Ok(())
 }
 
 /// Le texte ne se lit pas d’un coup d’œil : c’est un contenu.
@@ -228,35 +220,15 @@ pub(super) fn save_later() {
     }));
 }
 
-pub(super) fn write(db: &rusqlite::Connection, known: &Announced) -> AppResult<()> {
-    let Announced { question, bell, card, read, .. } = known;
-    db.execute(
-        "INSERT INTO pill_contents (id, at, bell, read, data, card) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (id) DO UPDATE SET read = excluded.read, data = excluded.data, card = excluded.card",
-        params![question.id, question.asked_at, bell, read, serde_json::to_string(question)?, card],
-    )?;
-    db.execute(
-        "DELETE FROM pill_contents WHERE card = 0 AND id NOT IN (SELECT id FROM pill_contents ORDER BY at DESC, rowid DESC LIMIT ?1)",
-        params![KEPT as i64],
-    )?;
-    Ok(())
-}
-
 fn stored(state: &AppState, id: &str) -> AppResult<Option<Question>> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    let data: Option<String> = db.query_row("SELECT data FROM pill_contents WHERE id = ?1", params![id], |row| row.get(0)).optional()?;
+    let data = contents_store::data_of(&db, id)?;
     data.map(|data| serde_json::from_str(&data).map_err(AppError::from)).transpose()
-}
-
-/// Le contenu `id` de la base, et s’il est lu.
-pub(super) fn stored_in(db: &rusqlite::Connection, id: &str) -> AppResult<Option<(Question, bool)>> {
-    let found: Option<(String, bool)> = db.query_row("SELECT data, read FROM pill_contents WHERE id = ?1", params![id], |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
-    Ok(found.and_then(|(data, read)| serde_json::from_str(&data).ok().map(|question| (question, read))))
 }
 
 pub(super) fn read_in_base(state: &AppState, id: &str) -> AppResult<()> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    db.execute("UPDATE pill_contents SET read = 1 WHERE id = ?1", params![id])?;
-    Ok(())
+    contents_store::mark_read(&db, id)
 }
 
 /// « Ouvrir » : le contenu `id` se montre en grand. `false` : il n’est plus gardé, le fil le remplace.
@@ -285,9 +257,7 @@ pub(super) fn restore(db: &rusqlite::Connection, pill: &mut Pill) -> AppResult<(
 
 /// Annoncés et jamais ouverts, du plus récent au plus ancien.
 fn waiting(db: &rusqlite::Connection, cards: bool) -> AppResult<Vec<Question>> {
-    let mut rows = db.prepare("SELECT data FROM pill_contents WHERE bell = 1 AND read = 0 AND at > ?1 AND card >= ?3 ORDER BY at DESC, rowid DESC LIMIT ?2")?;
-    let data: Vec<String> = rows.query_map(params![super::now_ms() - BACK_FOR_MS, BACK_AT_MOST as i64, cards], |row| row.get(0))?.collect::<Result<_, _>>()?;
-    Ok(data.iter().filter_map(|data| serde_json::from_str(data).ok()).collect())
+    contents_store::waiting(db, super::now_ms() - BACK_FOR_MS, BACK_AT_MOST, cards)
 }
 
 /// Ce que la cloche avait et que personne n’a ouvert, du plus ancien au plus récent : elle le reprend au démarrage.

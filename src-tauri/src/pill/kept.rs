@@ -13,12 +13,11 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Instant;
 
-use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::opening::{self, Opening};
-use super::{activities, contents, now_ms, subject, triage, Phase, Pill, Report, NOT_ASKED};
+use super::{activities, contents, contents_store, conversations_store, now_ms, subject, triage, Phase, Pill, Report, NOT_ASKED};
 use crate::kernel::error::AppResult;
 
 /// Les cartes gardées d’un lancement à l’autre.
@@ -335,15 +334,15 @@ impl Pill {
     }
 
     fn restore_cards(&mut self, db: &rusqlite::Connection, saved: Vec<Saved>) -> AppResult<()> {
-        db.execute("UPDATE pill_contents SET card = 0 WHERE card = 1", [])?;
+        contents_store::release_cards(db)?;
         for one in saved {
             let opened = one.opened;
             let report = one.report();
             let content = report.content.clone().filter(|id| !self.holds_content(id));
             let stored = match &content {
                 Some(id) => {
-                    db.execute("UPDATE pill_contents SET card = 1 WHERE id = ?1", params![id])?;
-                    contents::stored_in(db, id)?
+                    contents_store::hold_card(db, id)?;
+                    contents_store::stored_in(db, id)?
                 }
                 None => None,
             };
@@ -378,10 +377,7 @@ pub(super) fn restore(db: &rusqlite::Connection, pill: &mut Pill) -> AppResult<(
 /// d’automatisation, ni un délégué, que sa coordinatrice reprend. Une seule fois.
 pub(super) fn cut_turns(db: &rusqlite::Connection) -> AppResult<Vec<Report>> {
     let space = crate::kernel::app_db::get_setting(db, "space.last")?.and_then(|value| value.as_str().map(str::to_string)).unwrap_or_default();
-    let mut statement = db.prepare(
-        "SELECT id, header, data FROM conversations WHERE space = ?1 AND header IS NOT NULL AND json_extract(header, '$.lastStatus') = 'running' ORDER BY updated_at",
-    )?;
-    let rows: Vec<(String, String, String)> = statement.query_map(params![space], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?.collect::<Result<_, _>>()?;
+    let rows = conversations_store::running(db, &space)?;
     let mut told: Vec<String> = crate::kernel::app_db::get_typed(db, CUT_SETTING)?.unwrap_or_default();
     let before = told.len();
     let mut cards = Vec::new();
