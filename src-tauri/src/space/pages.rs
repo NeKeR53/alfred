@@ -2,42 +2,6 @@
 
 use super::*;
 
-/// Emplacement demandé pour une nouvelle page.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum PlaceTarget {
-    /// Nouvelle entrée du menu de gauche : crée un module local et sa section.
-    Menu {
-        label: String,
-        #[serde(default)]
-        icon: Option<String>,
-        #[serde(default)]
-        color: Option<String>,
-        #[serde(default, rename = "hiddenByDefault", skip_serializing_if = "std::ops::Not::not")]
-        hidden_by_default: bool,
-    },
-    Tab { section: String },
-    Panel {
-        page: String,
-        #[serde(default)]
-        role: PanelRole,
-    },
-    Settings,
-    /// Vue de conversation du module `module` de `place_page` : ouverte par l’agent à droite d’une conversation.
-    Conversation,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlacedPage {
-    pub module: String,
-    pub page: String,
-    pub reference: String,
-    /// Chemin absolu du fichier que l’agent doit écrire.
-    pub file: String,
-    pub module_dir: String,
-}
-
 impl Space {
     /// Enregistre une page à l’emplacement demandé et renvoie le fichier à écrire. Le rangement par module suit
     /// l’emplacement : une entrée de menu crée un module (ou, avec `module_hint`, s’ajoute à ce module), un onglet
