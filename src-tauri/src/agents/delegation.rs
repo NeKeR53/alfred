@@ -38,13 +38,18 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::Connection;
+#[cfg(test)]
+use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::delegation_store as store;
 use super::session::Harness;
+use store::{actions_of, is_delegate, open, remember_harness, set_actions, tasks_of};
 use crate::kernel::app_db::{self, AgentScope};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
+#[cfg(test)]
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 
@@ -68,61 +73,6 @@ const ENDED_WITH_PASSAGE: &str = "Arrêtée à la fin du passage de l’automati
 const ENDED_WITH_DELEGATE: &str = "Arrêtée à la fin de la tâche du délégué qui l’a confiée.";
 /// Début de `passage` pour les tâches qu’un délégué confie : elles vivent le temps de sa propre tâche.
 const BY_DELEGATE: &str = "tache:";
-/// Colonnes ajoutées après coup (héritage du harnais, reprises) : une table d’avant les reçoit.
-const ADDED_COLUMNS: &[(&str, &str, &str)] = &[
-    ("_alfred_agent_coordinators", "provider", "TEXT"),
-    ("_alfred_agent_coordinators", "model", "TEXT"),
-    ("_alfred_agent_coordinators", "effort", "TEXT"),
-    ("_alfred_agent_tasks", "effort", "TEXT"),
-    ("_alfred_agent_tasks", "resumes", "INTEGER NOT NULL DEFAULT 0"),
-    // Actions de la coordinatrice que la coquille doit exécuter (`Action`, en JSON).
-    ("_alfred_agent_tasks", "actions", "TEXT"),
-    // Consigne envoyée au délégué relancé dans sa conversation.
-    ("_alfred_agent_tasks", "instruction", "TEXT"),
-    // Conversation du délégué archivée par la coordinatrice.
-    ("_alfred_agent_tasks", "archived", "INTEGER NOT NULL DEFAULT 0"),
-    // Module dont la tâche porte le travail : son harnais, son modèle, son périmètre (`module`).
-    ("_alfred_agent_tasks", "module", "TEXT"),
-    // Agent d’Alfred qui mène la tâche (`send_to_agent`, AP-8) : sa conversation est la sienne. Pour le délégué d’un
-    // agent à fiche, cet agent lui-même (AP-22).
-    ("_alfred_agent_tasks", "agent", "TEXT"),
-    // Automatisation dont un passage a confié la tâche (AP-25), ou `tache:<id>` du délégué qui l’a confiée ;
-    // `passage_done` quand ce passage ou cette tâche a fini.
-    ("_alfred_agent_tasks", "passage", "TEXT"),
-    ("_alfred_agent_tasks", "passage_done", "INTEGER NOT NULL DEFAULT 0"),
-    // Mission menée dans le fil unique de son agent (AP-46) : `conversation` est ce fil, pas celle d’un délégué.
-    ("_alfred_agent_tasks", "in_thread", "INTEGER NOT NULL DEFAULT 0"),
-    // Tour de la coordinatrice qui a confié la tâche : arrêter Alfred suit la chaîne par lui (AP-80). Absent : la
-    // tâche n’est rattachée à aucune mission.
-    ("_alfred_agent_tasks", "asked_in", "TEXT"),
-    // Coordinatrice marquée par l’utilisateur ou par une page (`agents.coordinator.set`), et non devenue coordinatrice à
-    // sa première mission : seule elle lance encore des workers en conversations à part (AP-87).
-    ("_alfred_agent_coordinators", "marked", "INTEGER NOT NULL DEFAULT 0"),
-];
-
-fn open(space: &Space) -> AppResult<Connection> {
-    let db = space.open_database()?;
-    // `provider`, `model`, `effort` : le harnais de la coordinatrice (`remember_harness`), ce que la tâche précise.
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS _alfred_agent_coordinators (
-           conversation TEXT PRIMARY KEY, cwd TEXT NOT NULL, max_mode TEXT NOT NULL, since INTEGER NOT NULL,
-           provider TEXT, model TEXT, effort TEXT);
-         CREATE TABLE IF NOT EXISTS _alfred_agent_tasks (
-           id TEXT PRIMARY KEY, coordinator TEXT NOT NULL, request_id TEXT, key TEXT NOT NULL, goal TEXT NOT NULL,
-           cwd TEXT NOT NULL, mode TEXT NOT NULL, depends TEXT NOT NULL, provider TEXT, model TEXT,
-           status TEXT NOT NULL, conversation TEXT, summary TEXT, report TEXT, artifacts TEXT, questions TEXT,
-           position INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, effort TEXT);
-         CREATE INDEX IF NOT EXISTS _alfred_agent_tasks_coordinator ON _alfred_agent_tasks (coordinator, position);",
-    )?;
-    for (table, column, kind) in ADDED_COLUMNS {
-        let query = format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = ?1");
-        if !db.prepare(&query)?.exists([column])? {
-            db.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind};"))?;
-        }
-    }
-    Ok(db)
-}
-
 /// Modes d’un délégué : ceux des agents de page.
 fn valid_mode(mode: &str) -> bool {
     matches!(mode, "complet" | "espace-de-travail")
@@ -136,15 +86,6 @@ fn autonomy_of(mode: &str) -> &'static str {
     }
 }
 
-/// Une conversation est-elle la tâche déléguée d’une autre ? Le fil d’un agent qui mène une mission (AP-46) n’en est
-/// pas une : il reste son fil, avec ses droits.
-fn is_delegate(db: &Connection, conversation: &str) -> AppResult<bool> {
-    Ok(db
-        .query_row("SELECT 1 FROM _alfred_agent_tasks WHERE conversation = ?1 AND in_thread = 0", [conversation], |_| Ok(()))
-        .optional()?
-        .is_some())
-}
-
 /// Marque (ou démarque) une conversation coordinatrice. `cwd` est son dossier de travail : les dossiers des tâches
 /// en sont des sous-dossiers, sauf dossier accordé au module. `max_mode` borne le mode de ses délégués.
 pub fn set_coordinator(state: &AppState, conversation: &str, on: bool, cwd: &str, max_mode: &str) -> AppResult<()> {
@@ -154,7 +95,7 @@ pub fn set_coordinator(state: &AppState, conversation: &str, on: bool, cwd: &str
 fn record_coordinator(state: &AppState, conversation: &str, on: bool, cwd: &str, max_mode: &str, marked: bool) -> AppResult<()> {
     let db = open(&state.space()?)?;
     if !on {
-        db.execute("DELETE FROM _alfred_agent_coordinators WHERE conversation = ?1", [conversation])?;
+        store::forget_coordinator(&db, conversation)?;
         return Ok(());
     }
     if !valid_mode(max_mode) {
@@ -163,12 +104,7 @@ fn record_coordinator(state: &AppState, conversation: &str, on: bool, cwd: &str,
     if !Path::new(cwd).is_dir() {
         return Err(AppError::new("Le dossier de la coordinatrice est introuvable."));
     }
-    db.execute(
-        "INSERT INTO _alfred_agent_coordinators (conversation, cwd, max_mode, since, marked) VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT (conversation) DO UPDATE SET cwd = excluded.cwd, max_mode = excluded.max_mode,
-           marked = max(marked, excluded.marked)",
-        params![conversation, cwd, max_mode, crate::kernel::clock::now_millis(), marked],
-    )?;
+    store::save_coordinator(&db, conversation, cwd, max_mode, marked)?;
     Ok(())
 }
 
@@ -196,24 +132,12 @@ pub fn is_delegate_conversation(state: &AppState, conversation: &str) -> bool {
 
 /// Conversations des délégués de l’espace, sauf les fils d’agents et les tâches portées par un module.
 pub fn delegate_conversations(state: &AppState) -> AppResult<Vec<String>> {
-    let db = open(&state.space()?)?;
-    let mut statement =
-        db.prepare("SELECT conversation FROM _alfred_agent_tasks WHERE conversation IS NOT NULL AND in_thread = 0 AND module IS NULL")?;
-    let rows = statement.query_map([], |row| row.get(0))?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    store::delegate_conversations(&open(&state.space()?)?)
 }
 
 /// Tâche que mène cette conversation de délégué (pas le fil d’un agent).
 fn task_of(state: &AppState, conversation: &str) -> Option<String> {
-    let db = open(&state.try_space()?).ok()?;
-    db.query_row(
-        "SELECT id FROM _alfred_agent_tasks WHERE conversation = ?1 AND in_thread = 0 ORDER BY created_at DESC LIMIT 1",
-        [conversation],
-        |row| row.get(0),
-    )
-    .optional()
-    .ok()
-    .flatten()
+    store::delegate_task(&open(&state.try_space()?).ok()?, conversation).ok().flatten()
 }
 
 /// Conversation à qui parle un délégué : la coordinatrice en haut de la chaîne, que l’utilisateur lit.
@@ -229,16 +153,7 @@ pub fn root_coordinator(state: &AppState, conversation: &str) -> Option<String> 
 /// Coordinatrice qui a confié sa tâche à cette conversation ; pour le fil d’un agent, seulement tant que la mission
 /// travaille.
 pub fn coordinator_of(state: &AppState, conversation: &str) -> Option<String> {
-    let db = open(&state.try_space()?).ok()?;
-    db.query_row(
-        "SELECT coordinator FROM _alfred_agent_tasks
-         WHERE conversation = ?1 AND (in_thread = 0 OR status IN ('running', 'interrupted')) ORDER BY created_at DESC LIMIT 1",
-        [conversation],
-        |row| row.get(0),
-    )
-    .optional()
-    .ok()
-    .flatten()
+    store::coordinator_of(&open(&state.try_space()?).ok()?, conversation).ok().flatten()
 }
 
 /// Pour les tests des autres domaines : la tâche `id` a été confiée pendant `turn`.
@@ -287,22 +202,7 @@ fn ensure_coordinator(state: &AppState, conversation: &str) -> AppResult<()> {
 }
 
 pub fn is_coordinator(state: &AppState, conversation: &str) -> bool {
-    state.try_space().and_then(|space| open(&space).ok()).is_some_and(|db| {
-        db.query_row("SELECT 1 FROM _alfred_agent_coordinators WHERE conversation = ?1", [conversation], |_| Ok(()))
-            .optional()
-            .ok()
-            .flatten()
-            .is_some()
-    })
-}
-
-/// Garde le harnais de la coordinatrice : ses tâches le reprennent même quand sa session est fermée.
-fn remember_harness(db: &Connection, coordinator: &str, harness: &Harness) -> AppResult<()> {
-    db.execute(
-        "UPDATE _alfred_agent_coordinators SET provider = ?2, model = ?3, effort = ?4 WHERE conversation = ?1",
-        params![coordinator, harness.provider, harness.model, harness.effort],
-    )?;
-    Ok(())
+    state.try_space().and_then(|space| open(&space).ok()).is_some_and(|db| store::is_coordinator(&db, conversation))
 }
 
 /// Harnais de la coordinatrice : celui de sa session ouverte (gardé au passage), sinon le dernier gardé ; `None` tant
@@ -312,14 +212,7 @@ fn coordinator_harness(state: &AppState, db: &Connection, coordinator: &str) -> 
         let _ = remember_harness(db, coordinator, &live);
         return Some(live);
     }
-    db.query_row(
-        "SELECT provider, model, effort FROM _alfred_agent_coordinators WHERE conversation = ?1 AND provider IS NOT NULL",
-        [coordinator],
-        |row| Ok(Harness { provider: row.get(0)?, model: row.get(1)?, effort: row.get(2)? }),
-    )
-    .optional()
-    .ok()
-    .flatten()
+    store::kept_harness(db, coordinator).ok().flatten()
 }
 
 /// Harnais d’un délégué : ce que sa tâche précise l’emporte, le reste vient de la coordinatrice. Le modèle ne se
@@ -449,34 +342,6 @@ fn topological(tasks: &[TaskInput]) -> AppResult<Vec<usize>> {
     Ok(order)
 }
 
-fn task_row(row: &rusqlite::Row) -> rusqlite::Result<Value> {
-    let parse = |text: Option<String>| text.and_then(|text| serde_json::from_str::<Value>(&text).ok());
-    Ok(json!({
-        "id": row.get::<_, String>(0)?,
-        "coordinator": row.get::<_, String>(1)?,
-        "key": row.get::<_, String>(2)?,
-        "goal": row.get::<_, String>(3)?,
-        "cwd": row.get::<_, String>(4)?,
-        "mode": row.get::<_, String>(5)?,
-        "dependsOn": parse(Some(row.get::<_, String>(6)?)).unwrap_or(json!([])),
-        "provider": row.get::<_, Option<String>>(7)?,
-        "model": row.get::<_, Option<String>>(8)?,
-        "status": row.get::<_, String>(9)?,
-        "conversation": row.get::<_, Option<String>>(10)?,
-        "summary": row.get::<_, Option<String>>(11)?,
-        "artifacts": parse(row.get(12)?).unwrap_or(json!([])),
-        "questions": parse(row.get(13)?).unwrap_or(json!([])),
-        "effort": row.get::<_, Option<String>>(14)?,
-        "archived": row.get::<_, Option<i64>>(15)?.unwrap_or(0) != 0,
-        "module": row.get::<_, Option<String>>(16)?,
-        "agent": row.get::<_, Option<String>>(17)?,
-        "thread": row.get::<_, i64>(18)? != 0,
-    }))
-}
-
-const TASK_COLUMNS: &str = "id, coordinator, key, goal, cwd, mode, depends, provider, model, status, conversation, \
-     summary, artifacts, questions, effort, archived, module, agent, in_thread";
-
 /// La mission part-elle dans le fil unique de son agent (AP-46) ? Oui quand Alfred la confie à un autre agent. Non pour
 /// le délégué d’un agent (lui-même), un travail tenu à un module, ou une coordinatrice bornée (page, automatisation) :
 /// leur périmètre ne se pose pas sur un fil.
@@ -485,14 +350,6 @@ fn goes_to_thread(state: &AppState, task: &Value) -> bool {
     task["module"].is_null()
         && task["agent"].as_str().is_some_and(|agent| agent != crate::agents::agent_roster::agent_of(state, coordinator))
         && crate::kernel::conversation_scope::scope_of(state, coordinator).is_none()
-}
-
-fn tasks_of(db: &Connection, coordinator: &str) -> AppResult<Vec<Value>> {
-    let mut statement = db.prepare(&format!(
-        "SELECT {TASK_COLUMNS} FROM _alfred_agent_tasks WHERE coordinator = ?1 ORDER BY position"
-    ))?;
-    let rows = statement.query_map([coordinator], task_row)?;
-    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Dossier d’une tâche : un sous-dossier de la coordinatrice, ou un dossier accordé au module qui l’a lancée.
@@ -610,25 +467,15 @@ fn delegate_ended(state: &AppState, db: &Connection, conversation: &str) -> AppR
 
 /// Arrête les tâches d’un passage de `coordinator` qui travaillent encore, et clôt ce passage.
 fn end_passage_tasks(db: &Connection, coordinator: &str, reason: &str) -> AppResult<usize> {
-    let ids: Vec<String> = {
-        let mut statement = db.prepare(
-            "SELECT id FROM _alfred_agent_tasks WHERE coordinator = ?1 AND passage IS NOT NULL AND passage_done = 0
-             ORDER BY position",
-        )?;
-        let rows = statement.query_map([coordinator], |row| row.get(0))?;
-        rows.collect::<Result<_, _>>()?
-    };
+    let ids = store::passage_tasks(db, coordinator)?;
     let mut stopped = 0;
     for id in &ids {
         if stop_one(db, coordinator, id)?.is_some() {
-            db.execute("UPDATE _alfred_agent_tasks SET summary = ?2 WHERE id = ?1", params![id, reason])?;
+            store::set_summary(db, id, reason)?;
             stopped += 1;
         }
     }
-    db.execute(
-        "UPDATE _alfred_agent_tasks SET passage_done = 1 WHERE coordinator = ?1 AND passage IS NOT NULL AND passage_done = 0",
-        [coordinator],
-    )?;
+    store::close_passage(db, coordinator)?;
     Ok(stopped)
 }
 
@@ -656,19 +503,11 @@ fn inherited_autonomy(state: &AppState, coordinator: &str) -> Option<&'static st
 pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
     let db = open(&space)?;
-    let (root, max_mode, marked): (String, String, bool) = db
-        .query_row("SELECT cwd, max_mode, marked FROM _alfred_agent_coordinators WHERE conversation = ?1", [coordinator], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-        })
-        .optional()?
+    let (root, max_mode, marked) = store::coordinator_settings(&db, coordinator)?
         .ok_or_else(|| AppError::new("Cette conversation ne répartit pas le travail : l’utilisateur doit la désigner coordinatrice."))?;
     let request_id: Option<String> = opt_arg(args, "requestId")?;
     if let Some(request) = &request_id {
-        let known: i64 = db.query_row(
-            "SELECT count(*) FROM _alfred_agent_tasks WHERE coordinator = ?1 AND request_id = ?2",
-            params![coordinator, request],
-            |row| row.get(0),
-        )?;
+        let known = store::request_count(&db, coordinator, request)?;
         if known > 0 {
             let tasks: Vec<Value> = masked(state, coordinator, tasks_of(&db, coordinator)?);
             return Ok(json!({ "repeated": true, "tasks": tasks }));
@@ -784,11 +623,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
             }
         }
     }
-    let start: i64 = db.query_row(
-        "SELECT coalesce(max(position), 0) FROM _alfred_agent_tasks WHERE coordinator = ?1",
-        [coordinator],
-        |row| row.get(0),
-    )?;
+    let start = store::last_position(&db, coordinator)?;
     let now = crate::kernel::clock::now_millis();
     let asked_in = super::session::turn_of(state, coordinator);
     let mut ids: BTreeMap<String, String> = BTreeMap::new();
@@ -798,30 +633,26 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
         let status = if task.depends_on.is_empty() { "ready" } else { "waiting" };
         let depends: Vec<&String> = task.depends_on.iter().map(|key| &ids[key]).collect();
         let harness = &chosen[i];
-        db.execute(
-            "INSERT INTO _alfred_agent_tasks (id, coordinator, request_id, key, goal, cwd, mode, depends, provider, model,
-               status, position, created_at, updated_at, effort, module, agent, passage, asked_in)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15, ?16, ?17, ?18)",
-            params![
-                id,
+        store::insert_task(
+            &db,
+            &store::NewTask {
+                id: &id,
                 coordinator,
-                request_id,
-                task.key,
-                task.goal,
-                dirs[i].to_string_lossy(),
-                task.mode.as_deref().filter(|mode| *mode != "complet" || max_mode == "complet").unwrap_or("espace-de-travail"),
-                serde_json::to_string(&depends)?,
-                harness.provider,
-                harness.model,
+                request_id: request_id.as_deref(),
+                key: &task.key,
+                goal: &task.goal,
+                cwd: &dirs[i].to_string_lossy(),
+                mode: task.mode.as_deref().filter(|mode| *mode != "complet" || max_mode == "complet").unwrap_or("espace-de-travail"),
+                depends: &serde_json::to_string(&depends)?,
+                harness,
                 status,
-                start + 1 + offset as i64,
+                position: start + 1 + offset as i64,
                 now,
-                harness.effort,
-                task.module,
-                perimeter.entrusted(task).or(perimeter.agent.as_deref()),
-                perimeter.passage,
-                asked_in,
-            ],
+                module: task.module.as_deref(),
+                agent: perimeter.entrusted(task).or(perimeter.agent.as_deref()),
+                passage: perimeter.passage.as_deref(),
+                asked_in: asked_in.as_deref(),
+            },
         )?;
         ids.insert(task.key.clone(), id);
     }
@@ -887,10 +718,7 @@ pub fn closing(state: &AppState, conversation: &str, owner: &str) {
 /// Interfaces qui tiennent la session de la coordinatrice ou d’un de ses délégués en cours : ses tâches partent chez
 /// elles. `live_owner` rend l’interface qui a ouvert la session d’une conversation.
 fn holders(db: &Connection, coordinator: &str, live_owner: &dyn Fn(&str) -> Option<String>) -> AppResult<Vec<String>> {
-    let mut statement = db.prepare(
-        "SELECT conversation FROM _alfred_agent_tasks WHERE coordinator = ?1 AND status = 'running' AND conversation IS NOT NULL",
-    )?;
-    let delegates: Vec<String> = statement.query_map([coordinator], |row| row.get(0))?.collect::<Result<_, _>>()?;
+    let delegates = store::running_delegates(db, coordinator)?;
     Ok(std::iter::once(coordinator.to_owned()).chain(delegates).filter_map(|conversation| live_owner(&conversation)).collect())
 }
 
@@ -898,22 +726,10 @@ fn holders(db: &Connection, coordinator: &str, live_owner: &dyn Fn(&str) -> Opti
 /// `message` (précision à déposer dans sa conversation), `stop` (arrêter son tour), `archive` (archiver sa
 /// conversation).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-struct Action {
+pub(super) struct Action {
     kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     text: Option<String>,
-}
-
-fn actions_of(db: &Connection, id: &str) -> AppResult<Vec<Action>> {
-    let text: Option<String> =
-        db.query_row("SELECT actions FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| row.get(0)).optional()?.flatten();
-    Ok(text.map(|text| serde_json::from_str(&text)).transpose()?.unwrap_or_default())
-}
-
-fn set_actions(db: &Connection, id: &str, actions: &[Action]) -> AppResult<()> {
-    let text = if actions.is_empty() { None } else { Some(serde_json::to_string(actions)?) };
-    db.execute("UPDATE _alfred_agent_tasks SET actions = ?2 WHERE id = ?1", params![id, text])?;
-    Ok(())
 }
 
 fn push_action(db: &Connection, id: &str, action: Action) -> AppResult<()> {
@@ -945,25 +761,12 @@ fn claim_with(
     let db = open(&state.space()?)?;
     let mut here = claimed_here().lock().map_err(|_| AppError::new("La délégation est indisponible."))?;
     // Une tâche « en cours » laissée par une exécution arrêtée d’Alfred : plus rien ne la fait avancer.
-    let running: Vec<String> = {
-        let mut statement = db.prepare("SELECT id FROM _alfred_agent_tasks WHERE status = 'running'")?;
-        let rows = statement.query_map([], |row| row.get(0))?;
-        rows.collect::<Result<_, _>>()?
-    };
+    let running = store::running_tasks(&db)?;
     for id in running.iter().filter(|id| !here.contains(*id) && !busy.contains(id)) {
-        db.execute(
-            "UPDATE _alfred_agent_tasks SET status = 'interrupted', summary = ?2, updated_at = ?3 WHERE id = ?1",
-            params![id, STOPPED_REASON, crate::kernel::clock::now_millis()],
-        )?;
+        store::interrupt_task(&db, id, STOPPED_REASON)?;
     }
     // Tâches d’un passage d’automatisation qu’aucune exécution en cours ne tient : son passage est fini (AP-25).
-    let orphans: Vec<String> = {
-        let mut statement = db.prepare(
-            "SELECT DISTINCT coordinator FROM _alfred_agent_tasks WHERE passage IS NOT NULL AND passage_done = 0",
-        )?;
-        let rows = statement.query_map([], |row| row.get(0))?;
-        rows.collect::<Result<_, _>>()?
-    };
+    let orphans = store::open_passage_coordinators(&db)?;
     let open_now = open_passages().lock().map(|open| open.clone()).unwrap_or_default();
     for coordinator in orphans.iter().filter(|coordinator| !open_now.contains(*coordinator)) {
         end_passage_tasks(&db, coordinator, ENDED_WITH_PASSAGE)?;
@@ -981,20 +784,13 @@ fn claim_with(
     // Actions de la coordinatrice. Arrêt et archivage partent chez l’interface qui tient la session du délégué ;
     // une précision, chez celle qui attend son tour. Une précision arrivée après le rapport relance le délégué dans
     // sa conversation ; celle d’une tâche interrompue part avec sa reprise.
-    let with_actions: Vec<(String, String, String, Option<String>)> = {
-        let mut statement = db.prepare(
-            "SELECT id, coordinator, status, conversation FROM _alfred_agent_tasks WHERE actions IS NOT NULL
-             ORDER BY coordinator, position",
-        )?;
-        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?;
-        rows.collect::<Result<_, _>>()?
-    };
+    let with_actions = store::tasks_with_actions(&db)?;
     for (id, coordinator, status, conversation) in with_actions {
         let Some(conversation) = conversation else {
             set_actions(&db, &id, &[])?;
             continue;
         };
-        let thread: bool = db.query_row("SELECT in_thread FROM _alfred_agent_tasks WHERE id = ?1", [&id], |row| row.get(0))?;
+        let thread = store::in_thread(&db, &id)?;
         let held_here = busy.contains(&id)
             || match live_owner(&conversation) {
                 Some(holder) => Some(holder.as_str()) == owner,
@@ -1022,30 +818,19 @@ fn claim_with(
             }));
         }
         if !late.is_empty() {
-            db.execute(
-                "UPDATE _alfred_agent_tasks SET status = 'ready', resumes = 0, updated_at = ?3,
-                   instruction = CASE WHEN instruction IS NULL THEN ?2 ELSE instruction || char(10) || char(10) || ?2 END
-                 WHERE id = ?1",
-                params![id, late.join("\n\n"), crate::kernel::clock::now_millis()],
-            )?;
+            store::ready_again(&db, &id, &late.join("\n\n"))?;
         }
         set_actions(&db, &id, &kept)?;
     }
 
-    let mut statement = db.prepare(&format!(
-        "SELECT {TASK_COLUMNS}, resumes, instruction FROM _alfred_agent_tasks WHERE status IN ('ready', 'interrupted')
-         ORDER BY coordinator, position"
-    ))?;
-    let pending: Vec<(Value, i64, Option<String>)> = statement
-        .query_map([], |row| Ok((task_row(row)?, row.get::<_, Option<i64>>(19)?.unwrap_or(0), row.get(20)?)))?
-        .collect::<Result<_, _>>()?;
+    let pending = store::pending_tasks(&db)?;
     let mut harnesses: HashMap<String, Option<Harness>> = HashMap::new();
     for (mut task, resumes, instruction) in pending {
         let id = task["id"].as_str().unwrap_or_default().to_owned();
         if busy.contains(&id) {
             // Un fil change de session entre deux tours (AP-15) : sa mission, que l’interface suit, continue.
             if task["thread"] == true && task["status"] == "interrupted" {
-                db.execute("UPDATE _alfred_agent_tasks SET status = 'running', summary = NULL WHERE id = ?1", [&id])?;
+                store::keep_running(&db, &id)?;
             }
             continue;
         }
@@ -1085,7 +870,7 @@ fn claim_with(
         let module = task["module"].as_str().map(str::to_owned);
         let own = match module.as_deref().map(|module| module_task_harness(state, module)) {
             Some(Err(error)) => {
-                db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, crate::kernel::clock::now_millis()])?;
+                store::mark_running(&db, &id)?;
                 let reported = report(state, &id, &json!({ "status": "failed", "summary": error.message }), "")?;
                 if !reported["message"].is_null() {
                     claimed.push(json!({ "id": id, "coordinator": coordinator, "launch": "report", "message": reported["message"] }));
@@ -1101,7 +886,7 @@ fn claim_with(
         };
         // Coordinatrice passée sur un modèle secret depuis le lot : le délégué public ne part pas (AP-22).
         if let Some(refused) = known.as_ref().and_then(|known| public_after_secret(state, known, &harness)) {
-            db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, crate::kernel::clock::now_millis()])?;
+            store::mark_running(&db, &id)?;
             let reported = report(state, &id, &json!({ "status": "failed", "summary": format!("La tâche ne part pas : {refused}") }), "")?;
             if !reported["message"].is_null() {
                 claimed.push(json!({ "id": id, "coordinator": coordinator, "launch": "report", "message": reported["message"] }));
@@ -1111,7 +896,7 @@ fn claim_with(
         // L’agent qui mène la tâche ne peut plus travailler (fiche retirée, illisible) : le délégué ne part pas, plutôt
         // que de partir sans sa fiche.
         if let Some(Err(error)) = task["agent"].as_str().map(|agent| crate::agents::agent_roster::usable(state, agent)) {
-            db.execute("UPDATE _alfred_agent_tasks SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, crate::kernel::clock::now_millis()])?;
+            store::mark_running(&db, &id)?;
             let reported = report(state, &id, &json!({ "status": "failed", "summary": error.message }), "")?;
             if !reported["message"].is_null() {
                 claimed.push(json!({ "id": id, "coordinator": coordinator, "launch": "report", "message": reported["message"] }));
@@ -1127,11 +912,7 @@ fn claim_with(
         } else {
             Vec::new()
         };
-        db.execute(
-            "UPDATE _alfred_agent_tasks SET status = 'running', resumes = resumes + ?3, instruction = NULL, updated_at = ?2
-             WHERE id = ?1",
-            params![id, crate::kernel::clock::now_millis(), i64::from(resume)],
-        )?;
+        store::start_task(&db, &id, resume)?;
         here.insert(id);
         task["provider"] = json!(harness.provider);
         task["model"] = json!(harness.model);
@@ -1190,25 +971,11 @@ pub fn session_closed(state: &AppState, conversation: &str) {
     let Some(db) = state.try_space().and_then(|space| open(&space).ok()) else {
         return;
     };
-    let coordinator: Option<String> = db
-        .query_row(
-            "SELECT coordinator FROM _alfred_agent_tasks WHERE conversation = ?1 AND status = 'running'",
-            [conversation],
-            |row| row.get(0),
-        )
-        .optional()
-        .ok()
-        .flatten();
+    let coordinator = store::running_coordinator(&db, conversation).ok().flatten();
     let Some(coordinator) = coordinator else {
         return;
     };
-    let changed = db
-        .execute(
-            "UPDATE _alfred_agent_tasks SET status = 'interrupted', summary = ?2, updated_at = ?3
-             WHERE conversation = ?1 AND status = 'running'",
-            params![conversation, CLOSED_REASON, crate::kernel::clock::now_millis()],
-        )
-        .unwrap_or(0);
+    let changed = store::interrupt_conversation(&db, conversation, CLOSED_REASON).unwrap_or(0);
     if changed > 0 {
         if let (Some(closer), Ok(mut closers)) = (closer, closers(state).lock()) {
             closers.insert(conversation.to_owned(), closer);
@@ -1225,10 +992,7 @@ fn agent_name(state: &AppState, agent: &str) -> String {
 /// coordinatrice sur un modèle secret n’y confie rien s’il est public.
 fn attach_thread(state: &AppState, id: &str, conversation: &str, harness: &Harness) -> AppResult<()> {
     let db = open(&state.space()?)?;
-    let (coordinator, agent): (String, Option<String>) = db
-        .query_row("SELECT coordinator, agent FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| Ok((row.get(0)?, row.get(1)?)))
-        .optional()?
-        .ok_or_else(|| AppError::new("Cette tâche n’existe pas."))?;
+    let (coordinator, agent) = store::coordinator_and_agent(&db, id)?.ok_or_else(|| AppError::new("Cette tâche n’existe pas."))?;
     let agent = agent.ok_or_else(|| AppError::new("Cette tâche n’a pas d’agent : elle n’a pas de fil."))?;
     if crate::kernel::conversation_scope::scope_of(state, conversation).is_some() || is_delegate(&db, conversation)? {
         return Err(AppError::new("Cette conversation n’est pas le fil d’un agent."));
@@ -1237,7 +1001,7 @@ fn attach_thread(state: &AppState, id: &str, conversation: &str, harness: &Harne
         return Err(AppError::new(format!("La tâche ne part pas : {refused}")));
     }
     crate::agents::agent_roster::bind_delegate(state, conversation, &agent)?;
-    db.execute("UPDATE _alfred_agent_tasks SET conversation = ?2, in_thread = 1 WHERE id = ?1", params![id, conversation])?;
+    store::set_conversation(&db, id, conversation, true)?;
     Ok(())
 }
 
@@ -1245,18 +1009,13 @@ fn attach_thread(state: &AppState, id: &str, conversation: &str, harness: &Harne
 /// imposées), si bien que la confidentialité d’un agent de page vaut pour toute la chaîne.
 pub fn attach(state: &AppState, id: &str, conversation: &str) -> AppResult<()> {
     let db = open(&state.space()?)?;
-    let (coordinator, module, agent): (String, Option<String>, Option<String>) = db
-        .query_row("SELECT coordinator, module, agent FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-        })
-        .optional()?
-        .ok_or_else(|| AppError::new("Cette tâche n’existe pas."))?;
+    let (coordinator, module, agent) = store::attachment(&db, id)?.ok_or_else(|| AppError::new("Cette tâche n’existe pas."))?;
     // L’agent qui mène la tâche tient la conversation dès maintenant, par le cœur (AP-22) : sa fiche borne le délégué
     // (skills, dossiers, capacités, permissions) même si la coquille ne l’a pas encore rattachée.
     if let Some(agent) = &agent {
         crate::agents::agent_roster::bind_delegate(state, conversation, agent)?;
     }
-    db.execute("UPDATE _alfred_agent_tasks SET conversation = ?2, in_thread = 0 WHERE id = ?1", params![id, conversation])?;
+    store::set_conversation(&db, id, conversation, false)?;
     let app = state.app_db()?;
     // Tâche portée par un module : le délégué n’atteint que lui (le périmètre de la coordinatrice, s’il est déjà tenu
     // à ce module) ; sa session s’ouvre sur le modèle du module, vérifié par `agents.start`.
@@ -1318,14 +1077,12 @@ fn answer_of(full: &str) -> (String, bool) {
 
 /// Le tour qui a confié cette tâche (AP-182).
 pub(crate) fn asked_in(state: &AppState, id: &str) -> Option<String> {
-    let db = open(&state.space().ok()?).ok()?;
-    db.query_row("SELECT asked_in FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| row.get(0)).ok().flatten()
+    store::asked_in(&open(&state.space().ok()?).ok()?, id).ok().flatten()
 }
 
 /// Le titre d’une tâche.
 pub fn key_of(state: &AppState, id: &str) -> Option<String> {
-    let db = open(&state.space().ok()?).ok()?;
-    db.query_row("SELECT key FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| row.get(0)).ok()
+    store::key_of(&open(&state.space().ok()?).ok()?, id).ok()
 }
 
 /// Un délégué a fini son tour : son contrat est gardé, ses dépendants partent ou sont annulés. Rend le message à
@@ -1333,18 +1090,9 @@ pub fn key_of(state: &AppState, id: &str) -> Option<String> {
 /// son statut : le rapport est ignoré (`ignored`) et la coordinatrice n’est pas relancée.
 pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppResult<Value> {
     let db = open(&state.space()?)?;
-    type Row = (String, String, String, String, Option<String>, Option<String>, Option<String>, i64);
-    let (coordinator, key, cwd, current, module, agent, passage, since): Row = db
-        .query_row("SELECT coordinator, key, cwd, status, module, agent, passage, created_at FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?))
-        })
-        .optional()?
-        .ok_or_else(|| AppError::new("Cette tâche n’existe pas."))?;
-    let conversation: Option<String> = db.query_row(
-        "SELECT conversation FROM _alfred_agent_tasks WHERE id = ?1 AND in_thread = 0",
-        [id],
-        |row| row.get(0),
-    ).optional()?.flatten();
+    let store::Reported { coordinator, key, cwd, status: current, module, agent, passage, since } =
+        store::reported(&db, id)?.ok_or_else(|| AppError::new("Cette tâche n’existe pas."))?;
+    let conversation = store::delegate_conversation(&db, id)?;
     // Ce que ce délégué a confié finit avec lui : plus personne n’en lirait le rapport.
     if let Some(conversation) = &conversation {
         delegate_ended(state, &db, conversation)?;
@@ -1354,11 +1102,7 @@ pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppRe
     }
     let root = Path::new(&cwd).canonicalize().unwrap_or_else(|_| PathBuf::from(&cwd));
     let (status, summary, artifacts, questions) = checked_contract(&root, contract);
-    db.execute(
-        "UPDATE _alfred_agent_tasks SET status = ?2, summary = ?3, report = ?4, artifacts = ?5, questions = ?6, updated_at = ?7
-         WHERE id = ?1",
-        params![id, status, summary, full, serde_json::to_string(&artifacts)?, serde_json::to_string(&questions)?, crate::kernel::clock::now_millis()],
-    )?;
+    store::keep_report(&db, id, &status, &summary, full, &serde_json::to_string(&artifacts)?, &serde_json::to_string(&questions)?)?;
     settle_dependents(&db, &coordinator)?;
     state.emit("agent:tasks", json!({ "coordinator": coordinator }));
     // Module secret et coordinatrice sur un modèle public : le statut seul, le résultat reste chez le délégué.
@@ -1386,11 +1130,7 @@ pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppRe
     if !questions.is_empty() && kept.is_none() {
         message.push_str(&format!("\n\nQuestions :\n- {}", questions.join("\n- ")));
     }
-    let remaining: i64 = db.query_row(
-        "SELECT count(*) FROM _alfred_agent_tasks WHERE coordinator = ?1 AND status IN ('waiting', 'ready', 'running', 'interrupted')",
-        [&coordinator],
-        |row| row.get(0),
-    )?;
+    let remaining = store::remaining_count(&db, &coordinator)?;
     message.push_str(&format!("\n\nTâches encore en cours ou en attente : {remaining}."));
     if kept.is_none() && !answered && !full.trim().is_empty() {
         message.push_str(&format!(" `read_report` lit le rapport complet (identifiant {id})."));
@@ -1411,12 +1151,7 @@ pub fn report(state: &AppState, id: &str, contract: &Value, full: &str) -> AppRe
 /// message à déposer dans la coordinatrice, avec ce qu’un module secret n’y laisse pas entrer.
 pub fn follow_up(state: &AppState, id: &str, text: &str) -> AppResult<Value> {
     let db = open(&state.space()?)?;
-    let (coordinator, key, module, since): (String, String, Option<String>, i64) = db
-        .query_row("SELECT coordinator, key, module, created_at FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-        })
-        .optional()?
-        .ok_or_else(|| AppError::new("Cette tâche n’existe pas."))?;
+    let (coordinator, key, module, since) = store::followed_up(&db, id)?.ok_or_else(|| AppError::new("Cette tâche n’existe pas."))?;
     let answer = match kept_result(state, &coordinator, module.as_deref()) {
         Some(kept) => kept,
         None => format!("<reponse>\n{}\n</reponse>", answer_of(text).0),
@@ -1431,32 +1166,21 @@ pub fn follow_up(state: &AppState, id: &str, text: &str) -> AppResult<Value> {
 /// l’une a fini sans succès. Rend les clés des tâches annulées.
 fn settle_dependents(db: &Connection, coordinator: &str) -> AppResult<Vec<String>> {
     let mut cancelled = Vec::new();
-    let waiting: Vec<(String, String, String)> = {
-        let mut statement =
-            db.prepare("SELECT id, depends, key FROM _alfred_agent_tasks WHERE coordinator = ?1 AND status = 'waiting'")?;
-        let rows = statement.query_map([coordinator], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
-        rows.collect::<Result<_, _>>()?
-    };
-    let status_of = |task: &str| -> AppResult<String> {
-        Ok(db.query_row("SELECT status FROM _alfred_agent_tasks WHERE id = ?1", [task], |row| row.get(0))?)
-    };
+    let waiting = store::waiting_tasks(db, coordinator)?;
     let mut cascade = true;
     while cascade {
         cascade = false;
         for (task, depends, key) in &waiting {
-            if status_of(task)? != "waiting" {
+            if store::status_of(db, task)? != "waiting" {
                 continue;
             }
             // Des dépendances illisibles ne valent pas « aucune » : la tâche partirait avant celles qu’elle attend.
             let depends: Vec<String> = serde_json::from_str(depends)?;
-            let statuses: Vec<String> = depends.iter().map(|dependency| status_of(dependency)).collect::<AppResult<_>>()?;
+            let statuses: Vec<String> = depends.iter().map(|dependency| store::status_of(db, dependency)).collect::<AppResult<_>>()?;
             if statuses.iter().all(|status| status == "success") {
-                db.execute("UPDATE _alfred_agent_tasks SET status = 'ready' WHERE id = ?1", [task])?;
+                store::mark_ready(db, task)?;
             } else if statuses.iter().any(|status| STATUSES.contains(&status.as_str()) && status != "success") {
-                db.execute(
-                    "UPDATE _alfred_agent_tasks SET status = 'cancelled', summary = 'Annulée : une tâche dont elle dépend n’a pas réussi.' WHERE id = ?1",
-                    [task],
-                )?;
+                store::cancel_dependent(db, task)?;
                 cancelled.push(key.clone());
                 cascade = true;
             }
@@ -1468,14 +1192,8 @@ fn settle_dependents(db: &Connection, coordinator: &str) -> AppResult<Vec<String
 /// Rapport complet d’une tâche, par pages de 4 000 caractères.
 pub fn read_report(state: &AppState, coordinator: &str, id: &str, page: usize) -> AppResult<Value> {
     let db = open(&state.space()?)?;
-    let (report, module): (Option<String>, Option<String>) = db
-        .query_row(
-            "SELECT report, module FROM _alfred_agent_tasks WHERE id = ?1 AND coordinator = ?2",
-            params![id, coordinator],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?
-        .ok_or_else(|| AppError::new("Cette tâche n’appartient pas à cette conversation."))?;
+    let (report, module) =
+        store::report_of(&db, coordinator, id)?.ok_or_else(|| AppError::new("Cette tâche n’appartient pas à cette conversation."))?;
     if let (Some(module), Some(_)) = (&module, kept_result(state, coordinator, module.as_deref())) {
         return Err(crate::ai::api::refused(
             module,
@@ -1494,30 +1212,15 @@ pub fn read_report(state: &AppState, coordinator: &str, id: &str, page: usize) -
 
 /// Statut, conversation et archivage d’une tâche de la coordinatrice ; une autre coordinatrice n’y touche pas.
 fn owned_task(state: &AppState, db: &Connection, coordinator: &str, id: &str) -> AppResult<(String, Option<String>, bool)> {
-    let (status, conversation, archived): (String, Option<String>, i64) = db
-        .query_row(
-            "SELECT status, conversation, archived FROM _alfred_agent_tasks WHERE id = ?1 AND coordinator = ?2",
-            params![id, coordinator],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, Option<i64>>(2)?.unwrap_or(0))),
-        )
-        .optional()?
-        .ok_or_else(|| AppError::new("Cette tâche n’appartient pas à cette conversation."))?;
+    let (status, conversation, archived) =
+        store::owned(db, coordinator, id)?.ok_or_else(|| AppError::new("Cette tâche n’appartient pas à cette conversation."))?;
     let archived = archived != 0 || conversation.as_deref().is_some_and(|conversation| conversation_archived(state, conversation));
     Ok((status, conversation, archived))
 }
 
 /// La conversation a-t-elle été archivée (par l’utilisateur ou par la coordinatrice) ?
 fn conversation_archived(state: &AppState, conversation: &str) -> bool {
-    state.app_db.lock().ok().is_some_and(|db| {
-        db.query_row("SELECT json_extract(data, '$.archived') FROM conversations WHERE id = ?1", [conversation], |row| {
-            row.get::<_, Option<i64>>(0)
-        })
-        .optional()
-        .ok()
-        .flatten()
-        .flatten()
-        .is_some_and(|archived| archived != 0)
-    })
+    state.app_db.lock().ok().is_some_and(|db| store::conversation_archived(&db, conversation))
 }
 
 /// Précision de la coordinatrice, ajoutée à l’objectif gardé de la tâche.
@@ -1562,7 +1265,7 @@ pub fn relaunch(state: &AppState, coordinator: &str, id: &str, extra: Option<&st
         ));
     }
     let in_place = !fresh && conversation.is_some();
-    let thread: bool = db.query_row("SELECT in_thread FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| row.get(0))?;
+    let thread = store::in_thread(&db, id)?;
     if in_place && archived {
         return Err(AppError::new(
             "La conversation de ce délégué est archivée : relance la tâche avec `fresh: true`, dans une conversation neuve.",
@@ -1570,15 +1273,7 @@ pub fn relaunch(state: &AppState, coordinator: &str, id: &str, extra: Option<&st
     }
     let messages: Vec<Action> = actions_of(&db, id)?.into_iter().filter(|action| action.kind != "message").collect();
     set_actions(&db, id, &messages)?;
-    db.execute(
-        "UPDATE _alfred_agent_tasks SET status = 'ready', resumes = 0, updated_at = ?5,
-           conversation = CASE WHEN ?4 THEN conversation ELSE NULL END,
-           archived = CASE WHEN ?4 THEN archived ELSE 0 END,
-           instruction = CASE WHEN ?4 THEN ?3 ELSE NULL END,
-           goal = CASE WHEN ?3 IS NULL THEN goal ELSE goal || char(10) || char(10) || 'Précision de la coordinatrice : ' || ?3 END
-         WHERE id = ?1 AND coordinator = ?2",
-        params![id, coordinator, extra, in_place, crate::kernel::clock::now_millis()],
-    )?;
+    store::relaunch_task(&db, coordinator, id, extra.as_deref(), in_place)?;
     // Elle suit désormais le tour qui la relance (AP-182).
     state.port::<dyn crate::pill::api::Exchanges>().mission_asked_again(state, coordinator, id);
     state.emit("agent:tasks", json!({ "coordinator": coordinator }));
@@ -1607,11 +1302,7 @@ pub fn add_to_task(state: &AppState, coordinator: &str, id: &str, text: &str, as
     let live = conversation.is_some() && (status == "running" || status == "interrupted");
     let message = if asked { question(text) } else { precision(text) };
     if !(asked && live) {
-        db.execute(
-            "UPDATE _alfred_agent_tasks SET goal = goal || char(10) || char(10) || ?3, updated_at = ?4
-             WHERE id = ?1 AND coordinator = ?2",
-            params![id, coordinator, message, crate::kernel::clock::now_millis()],
-        )?;
+        store::extend_goal(&db, coordinator, id, &message)?;
     }
     state.port::<dyn crate::pill::api::Exchanges>().mission_asked_again(state, coordinator, id);
     if live {
@@ -1634,19 +1325,11 @@ pub fn add_to_task(state: &AppState, coordinator: &str, id: &str, text: &str, as
 /// tour annulé est ignoré (`report`) : la coordinatrice n’est pas relancée. Rend `false` si la tâche ne travaillait
 /// pas (`None`), sinon les clés des dépendants annulés.
 fn stop_one(db: &Connection, coordinator: &str, id: &str) -> AppResult<Option<Vec<String>>> {
-    let (status, conversation, thread): (String, Option<String>, bool) = db.query_row(
-        "SELECT status, conversation, in_thread FROM _alfred_agent_tasks WHERE id = ?1 AND coordinator = ?2",
-        params![id, coordinator],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-    )?;
+    let (status, conversation, thread) = store::stoppable(db, coordinator, id)?;
     if !WORKING.contains(&status.as_str()) {
         return Ok(None);
     }
-    db.execute(
-        "UPDATE _alfred_agent_tasks SET status = 'cancelled', summary = ?3, instruction = NULL, updated_at = ?4
-         WHERE id = ?1 AND coordinator = ?2",
-        params![id, coordinator, STOPPED_BY_COORDINATOR, crate::kernel::clock::now_millis()],
-    )?;
+    store::cancel_task(db, coordinator, id, STOPPED_BY_COORDINATOR)?;
     // Ses précisions en attente n’ont plus d’objet ; son tour en cours s’arrête.
     let mut actions: Vec<Action> = actions_of(db, id)?.into_iter().filter(|action| action.kind != "message").collect();
     if (status == "running" || (thread && status == "interrupted")) && conversation.is_some() {
@@ -1663,11 +1346,7 @@ fn stop_one(db: &Connection, coordinator: &str, id: &str) -> AppResult<Option<Ve
 /// Tâches en cours que mène `agent` (AP-165) : coordinatrice, identifiant, titre.
 pub(crate) fn working_for(state: &AppState, agent: &str) -> AppResult<Vec<(String, String, String)>> {
     let db = open(&state.space()?)?;
-    let mut statement = db.prepare("SELECT coordinator, id, key, status FROM _alfred_agent_tasks WHERE agent = ?1 ORDER BY created_at")?;
-    let rows = statement.query_map([agent], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?))
-    })?;
-    let rows = rows.collect::<Result<Vec<_>, _>>()?;
+    let rows = store::tasks_of_agent(&db, agent)?;
     Ok(rows.into_iter().filter(|row| WORKING.contains(&row.3.as_str())).map(|row| (row.0, row.1, row.2)).collect())
 }
 
@@ -1691,9 +1370,9 @@ pub fn archive_task(state: &AppState, coordinator: &str, id: &str) -> AppResult<
     let db = open(&state.space()?)?;
     let (_, conversation, _) = owned_task(state, &db, coordinator, id)?;
     let stopped = stop_one(&db, coordinator, id)?;
-    db.execute("UPDATE _alfred_agent_tasks SET archived = 1 WHERE id = ?1", [id])?;
+    store::mark_archived(&db, id)?;
     // Le fil d’un agent ne s’archive jamais : seule la tâche est rangée (AP-46).
-    let thread: bool = db.query_row("SELECT in_thread FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| row.get(0))?;
+    let thread = store::in_thread(&db, id)?;
     if conversation.is_some() && !thread {
         push_action(&db, id, Action { kind: "archive".into(), text: None })?;
     }
@@ -1721,7 +1400,7 @@ fn status_of_tasks(state: &AppState, coordinator: &str) -> AppResult<Vec<Value>>
 /// la reprise, ou relance le délégué dans sa conversation si la tâche est finie.
 pub fn defer(state: &AppState, id: &str, text: &str) -> AppResult<()> {
     let db = open(&state.space()?)?;
-    let coordinator: String = db.query_row("SELECT coordinator FROM _alfred_agent_tasks WHERE id = ?1", [id], |row| row.get(0))?;
+    let coordinator = store::coordinator_of_task(&db, id)?;
     push_action(&db, id, Action { kind: "message".into(), text: Some(text.to_owned()) })?;
     state.emit("agent:tasks", json!({ "coordinator": coordinator }));
     Ok(())
@@ -1748,38 +1427,11 @@ pub struct StoppedTurn {
 /// chaîne se suit donc aussi par les tâches finies. Ne sont pas touchés : les passages d’automatisation, et ce que
 /// l’utilisateur a demandé lui-même à un agent dans son fil (AP-46).
 pub fn stop(state: &AppState, coordinator: &str) -> AppResult<Stopped> {
-    struct Known {
-        id: String,
-        coordinator: String,
-        working: bool,
-        running: bool,
-        conversation: Option<String>,
-        thread: bool,
-        asked_in: Option<String>,
-    }
     let mut db = open(&state.space()?)?;
     let db = db.transaction()?;
-    let known: Vec<Known> = {
-        let mut statement = db.prepare(
-            "SELECT id, coordinator, status, conversation, in_thread, asked_in FROM _alfred_agent_tasks
-             WHERE passage IS NULL OR passage LIKE 'tache:%'",
-        )?;
-        let rows = statement.query_map([], |row| {
-            let status: String = row.get(2)?;
-            Ok(Known {
-                id: row.get(0)?,
-                coordinator: row.get(1)?,
-                working: WORKING.contains(&status.as_str()),
-                running: status == "running",
-                conversation: row.get(3)?,
-                thread: row.get(4)?,
-                asked_in: row.get(5)?,
-            })
-        })?;
-        rows.collect::<Result<_, _>>()?
-    };
+    let known = store::chain_tasks(&db, WORKING)?;
     let mut stopped = Stopped::default();
-    let mut chain: Vec<&Known> = known.iter().filter(|task| task.coordinator == coordinator).collect();
+    let mut chain: Vec<&store::Known> = known.iter().filter(|task| task.coordinator == coordinator).collect();
     let mut seen: HashSet<&str> = chain.iter().map(|task| task.id.as_str()).collect();
     while let Some(task) = chain.pop() {
         // Les tours que cette tâche a ouverts : son compte rendu chez sa coordinatrice, sa mission dans un fil.
@@ -1815,15 +1467,8 @@ pub fn stop(state: &AppState, coordinator: &str) -> AppResult<Stopped> {
 /// Délégués d’une coordinatrice et coordinatrice d’un délégué, pour la liste des conversations.
 pub fn links(state: &AppState) -> AppResult<Value> {
     let db = open(&state.space()?)?;
-    let mut statement = db.prepare("SELECT conversation, coordinator, key, status FROM _alfred_agent_tasks WHERE conversation IS NOT NULL AND in_thread = 0")?;
-    let rows: Vec<Value> = statement
-        .query_map([], |row| {
-            Ok(json!({ "conversation": row.get::<_, String>(0)?, "coordinator": row.get::<_, String>(1)?,
-                       "key": row.get::<_, String>(2)?, "status": row.get::<_, String>(3)? }))
-        })?
-        .collect::<Result<_, _>>()?;
-    let mut statement = db.prepare("SELECT conversation FROM _alfred_agent_coordinators")?;
-    let coordinators: Vec<String> = statement.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
+    let rows = store::delegate_links(&db)?;
+    let coordinators = store::coordinators(&db)?;
     Ok(json!({ "delegates": rows, "coordinators": coordinators }))
 }
 
@@ -1915,13 +1560,7 @@ pub async fn call_waiting(state: &AppState, conversation: &str, name: &str, args
 /// Tâches de la coordinatrice qui travaillent ou vont travailler.
 fn working_count(state: &AppState, coordinator: &str) -> i64 {
     let Some(db) = state.try_space().and_then(|space| open(&space).ok()) else { return 0 };
-    let working = WORKING.iter().map(|status| format!("'{status}'")).collect::<Vec<_>>().join(", ");
-    db.query_row(
-        &format!("SELECT count(*) FROM _alfred_agent_tasks WHERE coordinator = ?1 AND status IN ({working})"),
-        [coordinator],
-        |row| row.get(0),
-    )
-    .unwrap_or(0)
+    store::working_count(&db, coordinator, WORKING).unwrap_or(0)
 }
 
 /// Appel d’un outil de délégation par la coordinatrice `conversation`.
@@ -1973,21 +1612,7 @@ pub fn call(state: &AppState, conversation: &str, name: &str, args: &Value) -> O
 /// Tâches au travail, par coordinatrice : (coordinatrice, finies, en tout), comptées depuis la plus ancienne tâche
 /// encore au travail (le lot en cours, pas tout l’historique).
 fn progress(state: &AppState) -> AppResult<Vec<(String, usize, usize)>> {
-    let db = open(&state.space()?)?;
-    let working = WORKING.iter().map(|status| format!("'{status}'")).collect::<Vec<_>>().join(", ");
-    let query = format!(
-        "SELECT coordinator, COUNT(*), SUM(CASE WHEN status IN ({working}) THEN 1 ELSE 0 END) FROM _alfred_agent_tasks AS task
-         WHERE created_at >= (SELECT MIN(created_at) FROM _alfred_agent_tasks AS other
-                              WHERE other.coordinator = task.coordinator AND other.status IN ({working}))
-         GROUP BY coordinator ORDER BY coordinator"
-    );
-    let mut statement = db.prepare(&query)?;
-    let rows = statement.query_map([], |row| {
-        let total: i64 = row.get(1)?;
-        let busy: i64 = row.get(2)?;
-        Ok((row.get::<_, String>(0)?, usize::try_from(total - busy).unwrap_or(0), usize::try_from(total).unwrap_or(0)))
-    })?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    store::progress(&open(&state.space()?)?, WORKING)
 }
 
 /// Les tâches déléguées en cours se voient dans la pastille (AP-10), d’après la base : une activité par coordinatrice.

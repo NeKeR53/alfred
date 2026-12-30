@@ -16,10 +16,11 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde_json::{json, Value};
 
 use super::event::{AgentTask, TaskKind};
+use super::watches_store::{self as store, open};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
@@ -27,18 +28,6 @@ use crate::kernel::state::AppState;
 /// Échéance par défaut et maximale d’un suivi.
 const DEFAULT_MINUTES: i64 = 60;
 const MAX_MINUTES: i64 = 7 * 24 * 60;
-
-fn open(space: &Space) -> AppResult<Connection> {
-    let db = space.open_database()?;
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS _alfred_agent_watches (
-           id TEXT PRIMARY KEY, conversation TEXT NOT NULL, event TEXT NOT NULL, filter TEXT NOT NULL,
-           label TEXT NOT NULL, deadline INTEGER NOT NULL, status TEXT NOT NULL, reason TEXT, payload TEXT,
-           created_at INTEGER NOT NULL, fired_at INTEGER);
-         CREATE INDEX IF NOT EXISTS _alfred_agent_watches_event ON _alfred_agent_watches (status, event);",
-    )?;
-    Ok(db)
-}
 
 /// Le contenu de l’événement correspond-il au filtre ? Chaque clé du filtre doit valoir la même chose.
 pub fn matches(filter: &Value, payload: &Value) -> bool {
@@ -51,24 +40,6 @@ pub fn matches(filter: &Value, payload: &Value) -> bool {
 fn valid_event(event: &str) -> bool {
     event.split_once('/').is_some_and(|(module, id)| crate::kernel::space::valid_id(module) && crate::kernel::space::valid_id(id))
 }
-
-fn row(row: &rusqlite::Row) -> rusqlite::Result<Value> {
-    let payload: Option<String> = row.get(8)?;
-    Ok(json!({
-        "id": row.get::<_, String>(0)?,
-        "conversation": row.get::<_, String>(1)?,
-        "event": row.get::<_, String>(2)?,
-        "match": serde_json::from_str::<Value>(&row.get::<_, String>(3)?).unwrap_or(Value::Null),
-        "label": row.get::<_, String>(4)?,
-        "deadline": row.get::<_, i64>(5)?,
-        "status": row.get::<_, String>(6)?,
-        "reason": row.get::<_, Option<String>>(7)?,
-        "payload": payload.and_then(|text| serde_json::from_str::<Value>(&text).ok()),
-        "createdAt": row.get::<_, i64>(9)?,
-    }))
-}
-
-const COLUMNS: &str = "id, conversation, event, filter, label, deadline, status, reason, payload, created_at";
 
 /// Crée un suivi ; rend sa description.
 pub fn create(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
@@ -92,36 +63,20 @@ pub fn create(state: &AppState, conversation: &str, args: &Value) -> AppResult<V
     let db = open(&space)?;
     let id = uuid::Uuid::new_v4().to_string();
     let now = crate::kernel::clock::now_millis();
-    db.execute(
-        "INSERT INTO _alfred_agent_watches (id, conversation, event, filter, label, deadline, status, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'waiting', ?7)",
-        params![id, conversation, event, filter.to_string(), label, now + minutes * 60_000, now],
-    )?;
+    store::insert_waiting(&db, &id, conversation, &event, &filter.to_string(), &label, now + minutes * 60_000, now)?;
     state.emit("agent:watches", json!({ "conversation": conversation }));
-    get(&db, &id)?.ok_or_else(|| AppError::new("Le suivi n’a pas pu être enregistré."))
-}
-
-fn get(db: &Connection, id: &str) -> AppResult<Option<Value>> {
-    Ok(db.query_row(&format!("SELECT {COLUMNS} FROM _alfred_agent_watches WHERE id = ?1"), [id], row).optional()?)
+    store::get(&db, &id)?.ok_or_else(|| AppError::new("Le suivi n’a pas pu être enregistré."))
 }
 
 /// Suivis d’une conversation encore utiles à montrer : en attente, ou déclenchés sans être livrés.
 pub fn list(state: &AppState, conversation: Option<&str>) -> AppResult<Vec<Value>> {
-    let db = open(&state.space()?)?;
-    let mut statement = db.prepare(&format!(
-        "SELECT {COLUMNS} FROM _alfred_agent_watches WHERE status IN ('waiting', 'fired') AND (?1 IS NULL OR conversation = ?1) ORDER BY created_at"
-    ))?;
-    let rows = statement.query_map(params![conversation], row)?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    store::useful(&open(&state.space()?)?, conversation)
 }
 
 /// Annule un suivi en attente ; avec `conversation`, seulement s’il lui appartient.
 pub fn cancel(state: &AppState, id: &str, conversation: Option<&str>) -> AppResult<()> {
     let db = open(&state.space()?)?;
-    let changed = db.execute(
-        "UPDATE _alfred_agent_watches SET status = 'cancelled' WHERE id = ?1 AND status = 'waiting' AND (?2 IS NULL OR conversation = ?2)",
-        params![id, conversation],
-    )?;
+    let changed = store::cancel_waiting(&db, id, conversation)?;
     if changed == 0 {
         return Err(AppError::new("Ce suivi n’attend plus rien."));
     }
@@ -239,20 +194,14 @@ fn track(space: &Space, id: &str, conversation: &str, task: &AgentTask) -> AppRe
     });
     let command: Option<String> = task.detail.as_deref().map(|command| command.chars().take(MAX_COMMAND).collect());
     let payload = json!({ "instance": instance(), "commands": [{ "title": task.title, "command": command }] });
-    let now = crate::kernel::clock::now_millis();
-    open(space)?.execute(
-        "INSERT INTO _alfred_agent_watches (id, conversation, event, filter, label, deadline, status, payload, created_at)
-         VALUES (?1, ?2, ?3, 'null', ?4, ?5, 'running', ?6, ?7)",
-        params![id, conversation, COMMAND, task.title, i64::MAX, payload.to_string(), now],
-    )?;
+    store::insert_running(&open(space)?, id, conversation, COMMAND, &task.title, &payload.to_string())?;
     Ok(())
 }
-
 /// Commande finie, ou arrêtée par l’utilisateur : sa trace s’efface.
 fn forget_traces(space: &Space, ids: &[String]) -> AppResult<()> {
     let db = open(space)?;
     for id in ids {
-        db.execute("DELETE FROM _alfred_agent_watches WHERE id = ?1 AND status = 'running'", [id])?;
+        store::forget_running(&db, id)?;
         held(|held| {
             held.remove(id);
         });
@@ -264,12 +213,7 @@ fn forget_traces(space: &Space, ids: &[String]) -> AppResult<()> {
 fn lose(space: &Space, ids: &[String], cause: &str) -> AppResult<()> {
     let db = open(space)?;
     for id in ids {
-        db.execute(
-            "UPDATE _alfred_agent_watches SET status = 'fired', reason = 'lost', fired_at = ?3,
-               payload = json_set(payload, '$.commands[0].cause', ?2)
-             WHERE id = ?1 AND status = 'running'",
-            params![id, cause, crate::kernel::clock::now_millis()],
-        )?;
+        store::lose_running(&db, id, cause)?;
         held(|held| {
             held.remove(id);
         });
@@ -279,12 +223,7 @@ fn lose(space: &Space, ids: &[String], cause: &str) -> AppResult<()> {
 
 /// Traces d’une exécution d’avant, ou d’un espace quitté : plus aucune session ne porte leur commande.
 fn sweep(space: &Space) -> AppResult<()> {
-    let ids: Vec<String> = {
-        let db = open(space)?;
-        let mut statement = db.prepare("SELECT id FROM _alfred_agent_watches WHERE status = 'running'")?;
-        let ids: Vec<String> = statement.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
-        ids
-    };
+    let ids = store::running_ids(&open(space)?)?;
     let orphans: Vec<String> = match HELD.lock() {
         Ok(held) => ids.into_iter().filter(|id| !held.contains(id)).collect(),
         Err(_) => Vec::new(),
@@ -316,11 +255,8 @@ pub fn pending(state: &AppState) -> AppResult<Vec<Value>> {
             known.extend(commands);
         }
         first["payload"]["commands"] = first["commands"].clone();
-        db.execute(
-            "UPDATE _alfred_agent_watches SET payload = ?2 WHERE id = ?1",
-            params![first["id"].as_str(), first["payload"].to_string()],
-        )?;
-        db.execute("DELETE FROM _alfred_agent_watches WHERE id = ?1", [watch["id"].as_str()])?;
+        store::set_payload(&db, first["id"].as_str(), &first["payload"].to_string())?;
+        store::delete(&db, watch["id"].as_str())?;
     }
     Ok(pending)
 }
@@ -328,10 +264,7 @@ pub fn pending(state: &AppState) -> AppResult<Vec<Value>> {
 /// Arrête tous les suivis d’une conversation (archivée, supprimée).
 pub fn cancel_conversation(state: &AppState, conversation: &str) -> AppResult<()> {
     let db = open(&state.space()?)?;
-    db.execute(
-        "UPDATE _alfred_agent_watches SET status = 'cancelled' WHERE conversation = ?1 AND status IN ('running', 'waiting', 'fired')",
-        [conversation],
-    )?;
+    store::cancel_conversation(&db, conversation)?;
     state.emit("agent:watches", json!({ "conversation": conversation }));
     Ok(())
 }
@@ -339,15 +272,8 @@ pub fn cancel_conversation(state: &AppState, conversation: &str) -> AppResult<()
 /// Le message déposé dans la conversation a été envoyé : le suivi ne relancera plus.
 pub fn delivered(state: &AppState, id: &str) -> AppResult<()> {
     let db = open(&state.space()?)?;
-    db.execute("UPDATE _alfred_agent_watches SET status = 'delivered' WHERE id = ?1 AND status = 'fired'", [id])?;
+    store::deliver(&db, id)?;
     Ok(())
-}
-
-fn fire(db: &Connection, id: &str, reason: &str, payload: Option<&Value>) -> AppResult<bool> {
-    Ok(db.execute(
-        "UPDATE _alfred_agent_watches SET status = 'fired', reason = ?2, payload = ?3, fired_at = ?4 WHERE id = ?1 AND status = 'waiting'",
-        params![id, reason, payload.map(Value::to_string), crate::kernel::clock::now_millis()],
-    )? > 0)
 }
 
 fn running() -> &'static std::sync::OnceLock<Arc<AppState>> {
@@ -372,14 +298,10 @@ fn on_event_quietly(space: &Space, event: &str, payload: &Value) -> AppResult<us
 }
 
 fn fire_matching(db: &Connection, event: &str, payload: &Value) -> AppResult<usize> {
-    let mut statement =
-        db.prepare("SELECT id, filter FROM _alfred_agent_watches WHERE status = 'waiting' AND event = ?1 AND deadline > ?2")?;
-    let candidates: Vec<(String, String)> = statement
-        .query_map(params![event, crate::kernel::clock::now_millis()], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<Result<_, _>>()?;
+    let candidates = store::waiting_for(db, event)?;
     let mut fired = 0;
     for (id, filter) in candidates {
-        if matches(&serde_json::from_str(&filter).unwrap_or(Value::Null), payload) && fire(db, &id, "event", Some(payload))? {
+        if matches(&serde_json::from_str(&filter).unwrap_or(Value::Null), payload) && store::fire(db, &id, "event", Some(payload))? {
             fired += 1;
         }
     }
@@ -399,11 +321,10 @@ pub fn on_event(state: &AppState, space: &Space, event: &str, payload: &Value) -
 pub fn expire(state: &AppState) -> AppResult<usize> {
     let Some(space) = state.try_space() else { return Ok(0) };
     let db = open(&space)?;
-    let mut statement = db.prepare("SELECT id FROM _alfred_agent_watches WHERE status = 'waiting' AND deadline <= ?1")?;
-    let expired: Vec<String> = statement.query_map([crate::kernel::clock::now_millis()], |row| row.get(0))?.collect::<Result<_, _>>()?;
+    let expired = store::overdue(&db)?;
     let mut fired = 0;
     for id in expired {
-        if fire(&db, &id, "timeout", None)? {
+        if store::fire(&db, &id, "timeout", None)? {
             fired += 1;
         }
     }
@@ -464,9 +385,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         }),
         "frame.agents.cancelWatch" => arg::<String>(args, "id").and_then(|id| {
             let db = open(&state.space()?)?;
-            let conversation: Option<String> = db
-                .query_row("SELECT conversation FROM _alfred_agent_watches WHERE id = ?1", [&id], |row| row.get(0))
-                .optional()?;
+            let conversation = store::conversation_of(&db, &id)?;
             let conversation = conversation.ok_or_else(|| AppError::new("Ce suivi n’existe pas."))?;
             ensure_owned(state, args, &conversation)?;
             cancel(state, &id, Some(&conversation)).map(|_| Value::Null)

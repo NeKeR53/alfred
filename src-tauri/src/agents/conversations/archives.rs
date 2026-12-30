@@ -10,10 +10,11 @@
 //! - **Retrouvé** : chaque archive a sa note dans la mémoire (`echanges/`), si elle est active pour cet agent.
 
 use chrono::{DateTime, Local};
-use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use rusqlite::TransactionBehavior;
 use serde_json::{json, Map, Value};
 
 use super::{header_of, save};
+use crate::agents::conversations_store::{self as store, data as read};
 use crate::kernel::error::{opt_arg, AppResult};
 use crate::kernel::state::AppState;
 
@@ -143,10 +144,6 @@ fn dated(archive: &Value) -> String {
     last.format("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
 
-fn read(db: &rusqlite::Connection, id: &str) -> AppResult<Option<String>> {
-    Ok(db.query_row("SELECT data FROM conversations WHERE id = ?1", [id], |row| row.get(0)).optional()?)
-}
-
 /// Range un fil. Rend les échanges partis et les en-têtes des archives ; `None` : rien à ranger, ou le fil vient de changer.
 fn tidy_one(state: &AppState, space: &str, id: &str, now: i64) -> AppResult<Option<Value>> {
     let before = read(&*state.app_db()?, id)?;
@@ -174,10 +171,10 @@ fn tidy_one(state: &AppState, space: &str, id: &str, now: i64) -> AppResult<Opti
     }
     for (archive, text, header, date) in &texts {
         save(&write, archive, space, text, header)?;
-        write.execute("UPDATE conversations SET updated_at = ?2 WHERE id = ?1", params![archive, date])?;
+        store::set_date(&write, archive, date)?;
     }
     // La date du fil ne change pas : il n’a rien reçu.
-    write.execute("UPDATE conversations SET data = ?2, header = ?3 WHERE id = ?1", params![id, text, header])?;
+    store::set_content(&write, id, &text, &header)?;
     write.commit()?;
     let headers: Vec<Value> = texts.iter().filter_map(|(_, _, header, _)| serde_json::from_str(header).ok()).collect();
     Ok(Some(json!({
@@ -188,25 +185,12 @@ fn tidy_one(state: &AppState, space: &str, id: &str, now: i64) -> AppResult<Opti
     })))
 }
 
-/// Les fils qui dépassent un plafond, sans découper leur texte ici : SQLite compte.
-fn full_threads(db: &rusqlite::Connection, space: &str, now: i64) -> AppResult<Vec<String>> {
-    let mut statement = db.prepare(
-        "SELECT id FROM conversations
-         WHERE space = ?1 AND json_extract(COALESCE(header, data), '$.thread') = 1
-           AND COALESCE(json_extract(COALESCE(header, data), '$.archived'), 0) = 0
-           AND (json_array_length(data, '$.turns') > ?2 OR length(CAST(data AS BLOB)) > ?3
-                OR json_extract(data, '$.turns[0].startedAt') < ?4)",
-    )?;
-    let rows = statement.query_map(params![space, KEPT_TURNS as i64, KEPT_BYTES as i64, now - KEPT_DAYS * DAY_MS], |row| row.get(0))?;
-    Ok(rows.collect::<Result<_, _>>()?)
-}
-
 /// `conversations.tidy` : range les fils de l’espace, sauf `busy` (un tour, une question ou un travail en cours). Un fil en
 /// panne ne retient pas les autres.
 pub(super) fn tidy(state: &AppState, args: &Value) -> AppResult<Value> {
     let busy: Vec<String> = opt_arg(args, "busy")?.unwrap_or_default();
     let (space, now) = (state.space()?.key(), chrono::Utc::now().timestamp_millis());
-    let threads = full_threads(&*state.app_db()?, &space, now)?;
+    let threads = store::threads_over(&*state.app_db()?, &space, KEPT_TURNS as i64, KEPT_BYTES as i64, now - KEPT_DAYS * DAY_MS)?;
     let mut moved = Vec::new();
     for id in threads.iter().filter(|id| !busy.contains(id)) {
         match tidy_one(state, &space, id, now) {
@@ -247,15 +231,7 @@ fn said(turn: &Value, exchanges: &dyn crate::pill::api::Exchanges) -> String {
 /// Note dans la mémoire chaque archive qui a des échanges pas encore notés (`noted`). Une note oubliée par l’utilisateur
 /// ne revient pas : seuls les échanges arrivés depuis y entrent.
 fn note_all(state: &AppState, space: &str) -> AppResult<()> {
-    let pending: Vec<(String, String)> = {
-        let db = state.app_db()?;
-        let mut statement = db.prepare(
-            "SELECT id, header FROM conversations WHERE space = ?1 AND json_extract(header, '$.archive.of') IS NOT NULL
-             AND COALESCE(json_extract(header, '$.archive.noted'), 0) < json_extract(header, '$.archive.turns')",
-        )?;
-        let rows = statement.query_map([space], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        rows.collect::<Result<_, _>>()?
-    };
+    let pending = store::unnoted_archives(&*state.app_db()?, space)?;
     if pending.is_empty() {
         return Ok(());
     }
@@ -281,10 +257,7 @@ fn note_all(state: &AppState, space: &str) -> AppResult<()> {
         let month = archive["archive"]["month"].as_str().unwrap_or_default();
         let known = state.port::<dyn crate::memory::api::Keeping>().has_file(state, &place)?;
         state.port::<dyn crate::memory::api::Keeping>().keep_exchanges(state, &source, &place, &format!("{name} · {month}"), month, &body(if known { 0 } else { noted }))?;
-        state.app_db()?.execute(
-            "UPDATE conversations SET data = json_set(data, '$.archive.noted', ?2), header = json_set(header, '$.archive.noted', ?2) WHERE id = ?1",
-            params![id, turns.len() as i64],
-        )?;
+        store::set_noted(&*state.app_db()?, &id, turns.len() as i64)?;
     }
     Ok(())
 }

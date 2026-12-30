@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine;
-use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 
+use crate::agents::conversations_store::{self as store, list, save};
 use crate::kernel::app_db;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
@@ -32,31 +32,6 @@ fn header_of(conversation: &Value) -> String {
     }
 }
 
-/// Enregistre une conversation et son en-tête.
-fn save(db: &rusqlite::Connection, id: &str, space: &str, text: &str, header: &str) -> AppResult<()> {
-    db.execute(
-        "INSERT INTO conversations (id, space, updated_at, data, header) VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT (id) DO UPDATE SET updated_at = excluded.updated_at, data = excluded.data, header = excluded.header",
-        params![id, space, app_db::now(), text, header],
-    )?;
-    Ok(())
-}
-
-/// En-têtes des conversations de l’espace, la plus récente d’abord. Ils sont lus seuls : avant, la liste relisait et
-/// découpait le texte entier de chaque conversation (jusqu’à 8 Mo chacune), et la base restait prise d’autant, ce qui
-/// faisait attendre l’ouverture d’une conversation de page. Une ligne sans en-tête (d’avant, ou écrite ailleurs) a le
-/// sien calculé une fois.
-fn list(db: &rusqlite::Connection, space: &str) -> AppResult<Vec<Value>> {
-    db.execute(
-        "UPDATE conversations SET header = json_remove(data, '$.turns') WHERE space = ?1 AND header IS NULL",
-        params![space],
-    )?;
-    let mut statement =
-        db.prepare("SELECT header FROM conversations WHERE space = ?1 AND header IS NOT NULL ORDER BY updated_at DESC")?;
-    let rows = statement.query_map(params![space], |row| row.get::<_, String>(0))?;
-    Ok(rows.filter_map(Result::ok).filter_map(|text| serde_json::from_str(&text).ok()).collect())
-}
-
 /// Limite « Écrire dans son dossier » posée d’office, avant AP-68, par la case « Écrire dans son dossier » d’une fiche, un
 /// passage d’automatisation ou une délégation : ces conversations prennent une fois le mode d’Alfred, sans recréer
 /// l’agent. Rien ne distingue, sur une fiche avec cette case, le mode posé d’office de celui choisi à la main : il compte
@@ -77,14 +52,7 @@ fn lift_imposed_limits(state: &AppState, space: &str) -> AppResult<()> {
     let mode = crate::agents::agent_roster::default_autonomy(state);
     let mut db = state.app_db()?;
     let write = db.transaction()?;
-    write.execute(
-        "UPDATE conversations
-         SET data = json_set(data, '$.autonomy', ?2), header = CASE WHEN header IS NULL THEN NULL ELSE json_set(header, '$.autonomy', ?2) END
-         WHERE space = ?1 AND json_extract(data, '$.autonomy') = 'workspace' AND COALESCE(json_extract(data, '$.origin.agent'), 0) = 0
-           AND json_extract(data, '$.module') IS NULL
-           AND (json_extract(data, '$.agent') IN (SELECT value FROM json_each(?3)) OR id IN (SELECT value FROM json_each(?4)) OR id LIKE 'auto-%')",
-        params![space, mode, json!(free).to_string(), json!(delegates).to_string()],
-    )?;
+    store::lift_workspace_limits(&write, space, &mode, &json!(free).to_string(), &json!(delegates).to_string())?;
     app_db::set_setting(&write, &marker, &json!(true))?;
     write.commit()?;
     Ok(())
@@ -230,9 +198,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         }),
         "conversations.get" => crate::kernel::blocking::run(|| {
             let id: String = arg(args, "id")?;
-            let text: Option<String> = state.app_db()?
-                .query_row("SELECT data FROM conversations WHERE id = ?1", params![id], |row| row.get(0))
-                .optional()?;
+            let text = store::data(&*state.app_db()?, &id)?;
             // Absente : `null`. Illisible : une erreur, sinon la coquille la croirait vide et l’écraserait.
             match text {
                 Some(text) => {
@@ -268,16 +234,14 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "conversations.tidy" => crate::kernel::blocking::run(|| archives::tidy(state, args)),
         "conversations.delete" => crate::kernel::blocking::run(|| {
             let id: String = arg(args, "id")?;
-            let header: Option<String> = state.app_db()?
-                .query_row("SELECT COALESCE(header, json_remove(data, '$.turns')) FROM conversations WHERE id = ?1", params![id], |row| row.get(0))
-                .optional()?;
+            let header = store::header(&*state.app_db()?, &id)?;
             // D’abord la mémoire : si elle refuse, la suppression se refait en entier.
             if let Some(header) = header {
                 archives::forget(state, &serde_json::from_str(&header)?)?;
             }
             {
                 let db = state.app_db()?;
-                db.execute("DELETE FROM conversations WHERE id = ?1", params![id])?;
+                store::delete(&db, &id)?;
             }
             state.port::<dyn crate::studio::api::Mockups>().forget(state, &id)?;
             crate::agents::task_course::forget(state, &id)?;

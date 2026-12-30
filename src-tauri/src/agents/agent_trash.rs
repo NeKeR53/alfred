@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -17,6 +16,7 @@ use super::{
     agent_dir, all, approval, built_in_id, emit_changed, find, fingerprint, lock_db, notebook_dir, set_approval, undo, write_files, Agent, ALFRED,
     BUILDER, CHANGED, FILE,
 };
+use crate::agents::agent_trash_store as store;
 use crate::automations::api::{Dependency, Handover, Moved};
 use crate::functions::api::{Functions, Line};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
@@ -51,7 +51,6 @@ struct Manifest {
     added_folders: Vec<String>,
 }
 
-const HEIRS: &str = "CREATE TABLE IF NOT EXISTS agent_heirs (space TEXT NOT NULL, id TEXT NOT NULL, heir TEXT NOT NULL, PRIMARY KEY (space, id));";
 
 /// L’agent qui reprend `id` s’il a été retiré avec un repreneur ; `id` sinon. Un script qui lance encore l’ancien nom
 /// continue ainsi sans être réécrit.
@@ -65,8 +64,8 @@ pub(crate) fn successor(state: &AppState, id: &str) -> String {
             return Ok(None);
         }
         let db = lock_db(state)?;
-        db.execute_batch(HEIRS)?;
-        Ok(db.query_row("SELECT heir FROM agent_heirs WHERE space = ?1 AND id = ?2", params![space.key(), id], |row| row.get(0)).optional()?)
+        store::create_table(&db)?;
+        store::heir_of(&db, &space.key(), id)
     };
     read().ok().flatten().unwrap_or_else(|| id.to_string())
 }
@@ -337,8 +336,8 @@ pub(super) fn retire(state: &AppState, id: &str, heir: Option<&str>) -> AppResul
         list(&manifest)?;
         if let Some(heir) = heir {
             let db = lock_db(state)?;
-            db.execute_batch(HEIRS)?;
-            db.execute("INSERT OR REPLACE INTO agent_heirs (space, id, heir) VALUES (?1, ?2, ?3)", params![space.key(), id, heir])?;
+            store::create_table(&db)?;
+            store::set_heir(&db, &space.key(), id, heir)?;
         }
         let paused: Vec<&Dependency> = depending.iter().filter(|item| heir.is_none() && item.active).collect();
         let moved: Vec<&Dependency> = depending.iter().filter(|_| heir.is_some()).collect();
@@ -383,7 +382,7 @@ pub(super) fn retire(state: &AppState, id: &str, heir: Option<&str>) -> AppResul
     }
     {
         let db = lock_db(state)?;
-        db.execute("DELETE FROM agent_roster WHERE space = ?1 AND id = ?2", params![space.key(), id])?;
+        crate::agents::agent_roster_store::delete_approval(&db, &space, id)?;
         undo::forget(&db, &space, id)?;
     }
     crate::agents::agent_folders::forget_agent(state, id)?;
@@ -417,8 +416,8 @@ pub fn restore(state: &AppState, id: &str) -> AppResult<Value> {
         }
         take_equipment(state, &space, heir, &manifest)?;
         let db = lock_db(state)?;
-        db.execute_batch(HEIRS)?;
-        db.execute("DELETE FROM agent_heirs WHERE space = ?1 AND id = ?2", params![space.key(), id])?;
+        store::create_table(&db)?;
+        store::forget_heir(&db, &space.key(), id)?;
     }
     if let Some((validated, created_by)) = &manifest.approval {
         set_approval(&*lock_db(state)?, &space, id, validated.as_deref(), created_by)?;
