@@ -591,7 +591,7 @@ pub fn open_in_editor(state: &AppState, path: &Path) -> AppResult<String> {
         }
     }
     if !cfg!(test) {
-        crate::conversations::open_with_system(path, false)?;
+        crate::host_open::open_with_system(path, false)?;
     }
     Ok("system".into())
 }
@@ -748,7 +748,7 @@ async fn frame(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<
                 "explorer" => {
                     if !cfg!(test) {
                         // Un dossier s’ouvre dans le Finder ou l’Explorateur ; un fichier y est montré, jamais lancé.
-                        crate::conversations::open_with_system(&target, !target.is_dir())?;
+                        crate::host_open::open_with_system(&target, !target.is_dir())?;
                     }
                     Ok(json!({ "opened": "explorer" }))
                 }

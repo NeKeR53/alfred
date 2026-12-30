@@ -20,8 +20,5 @@
     "transport",
     "vault"
   ],
-  "remaining": [
-    "folders → conversations",
-    "transport → conversations"
-  ]
+  "remaining": []
 }
