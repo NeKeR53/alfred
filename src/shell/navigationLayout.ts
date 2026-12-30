@@ -1,7 +1,7 @@
 /**
  * Réorganisation manuelle de la navigation : chaque geste de l’utilisateur produit le `layout` complet suivant et
  * sa description. `project` applique ce `layout` au snapshot affiché, pour un retour immédiat
- * avant la réponse du backend (voir `snapshot()` dans `src-tauri/src/space.rs`, qui fait le même calcul).
+ * avant la réponse du backend (voir `snapshot()` dans `src-tauri/src/space/snapshot.rs`, qui fait le même calcul).
  */
 import { messages } from "../i18n";
 import type { Layout, Override, ResolvedPage, ResolvedSection, Snapshot } from "../lib/types";

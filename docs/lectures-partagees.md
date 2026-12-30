@@ -197,7 +197,7 @@ publier autre chose, le cœur appelle `states::feed` (sortie d’une fonction) ;
 - `src-tauri/src/state_refresh.rs` : abonnés, boucle du fournisseur, garde-fous, `states.overview`.
 - `src-tauri/src/automations.rs` : déclencheur `state`, `state_watchers`, `state_changed`.
 - `src/features/states/store.ts` : ce que la page Activité montre des états.
-- `src-tauri/src/space.rs` : `entities`, `states` du manifeste ; `state`, `entity`, `param` des fonctions.
+- `src-tauri/src/space/` : `entities`, `states` du manifeste ; `state`, `entity`, `param` des fonctions.
 - `src-tauri/src/functions.rs` : `call_in` range la sortie ; `declare_function` reçoit `state`, `entity`, `param`.
 - `src-tauri/src/module_events.rs` : `publish_internal`, événements `etat.` et `entite.`.
 - `src-tauri/src/function_results.rs` : `clients:changed` et les contrôles de `check`.

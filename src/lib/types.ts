@@ -1,4 +1,4 @@
-/** Modèles partagés avec le backend (voir `src-tauri/src/space.rs`). */
+/** Modèles partagés avec le backend (voir `src-tauri/src/space/`). */
 
 export interface Diagnostic {
   message: string;
