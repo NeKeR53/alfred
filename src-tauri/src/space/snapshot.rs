@@ -1,6 +1,7 @@
 //! Calculer la vue de l’espace : modules, menu, pages, fonctions et problèmes.
 
-use crate::space::api::plugs::{CODE, ENGINES, PROGRAMS, SERVICES};
+use crate::agents::api::PageCheck;
+use crate::space::api::plugs::{CODE, ENGINES, PROGRAMS, RUNS, SERVICES};
 use super::*;
 use crate::studio::api::Diagnostic;
 pub use crate::space::api::{code_fingerprint, code_fingerprint_without};
@@ -415,7 +416,16 @@ impl Space {
                         let exists = |owner: &str, name: &str| {
                             modules.iter().any(|other| other.id == owner && other.functions.iter().any(|function| function.id == name))
                         };
-                        let found = crate::agent_pages::problems(module, page, &exists);
+                        let found = page.agent.as_ref().map_or_else(Vec::new, |agent| {
+                            let check = PageCheck {
+                                module: &module.id,
+                                functions: module.functions.iter().map(|function| function.id.as_str()).collect(),
+                                in_tab: matches!(page.placement, Placement::Tab { .. }),
+                                per_instance: page.per_instance.as_ref().is_some_and(|need| !need.trim().is_empty()),
+                                agent,
+                            };
+                            RUNS.get().page_problems(&check, &exists)
+                        });
                         (false, found.into_iter().map(|message| Diagnostic { message, line: None, column: None }).collect())
                     }
                     Ok(source) => (false, CODE.get().errors(&source, "page.tsx", 1, &libraries(&module.id))),
