@@ -6,6 +6,8 @@
 //! manifeste et les réglages (aucun accès au dossier surveillé, qui peut être sur un disque réseau) ; le dossier
 //! n’est vérifié qu’au premier message (`agentPages.authorize`), avec l’accord de l’utilisateur.
 
+use crate::agents::api::PageCheck;
+pub use crate::agents::api::{AgentPageDecl, AutomationPage};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -17,7 +19,6 @@ use crate::error::{arg, AppError, AppResult};
 use crate::permissions::Subject;
 use crate::space::{ModuleManifest, PageDecl, Placement, Space};
 use crate::state::AppState;
-pub use crate::space::api::AgentPageDecl;
 
 const MAX_INSTRUCTION: usize = 20_000;
 const MAX_FUNCTIONS: usize = 32;
@@ -55,16 +56,29 @@ fn model_problem(decl: &AgentPageDecl) -> Option<String> {
 /// autre module (« module/fonction ») existe dans l’espace.
 pub fn problems(module: &ModuleManifest, page: &PageDecl, exists: &dyn Fn(&str, &str) -> bool) -> Vec<String> {
     let Some(decl) = &page.agent else { return Vec::new() };
+    let check = PageCheck {
+        module: &module.id,
+        functions: module.functions.iter().map(|function| function.id.as_str()).collect(),
+        in_tab: matches!(page.placement, Placement::Tab { .. }),
+        per_instance: page.per_instance.as_ref().is_some_and(|need| !need.trim().is_empty()),
+        agent: decl,
+    };
+    declaration_problems(&check, exists)
+}
+
+/// Comme [`problems`], sur ce que la vérification lit du module et de la page.
+pub(crate) fn declaration_problems(page: &PageCheck<'_>, exists: &dyn Fn(&str, &str) -> bool) -> Vec<String> {
+    let decl = page.agent;
     let mut found = Vec::new();
     if decl.instruction.trim().is_empty() {
         found.push("`agent.instruction` est vide : écrire ce que fait l’agent de cette page.".to_string());
     } else if decl.instruction.len() > MAX_INSTRUCTION {
         found.push(format!("`agent.instruction` dépasse {MAX_INSTRUCTION} caractères."));
     }
-    if !matches!(page.placement, Placement::Tab { .. }) {
+    if !page.in_tab {
         found.push("Une page agent se place dans une section du menu (`placement.kind: \"tab\"`), ni en panneau ni dans les Réglages.".to_string());
     }
-    if page.per_instance.as_ref().is_some_and(|need| !need.trim().is_empty()) {
+    if page.per_instance {
         found.push("Une page agent ne suit pas les comptes d’un service : retirer `perInstance`.".to_string());
     }
     if decl.functions.len() > MAX_FUNCTIONS {
@@ -72,7 +86,7 @@ pub fn problems(module: &ModuleManifest, page: &PageDecl, exists: &dyn Fn(&str, 
     }
     let mut seen = BTreeSet::new();
     for offered in &decl.functions {
-        let reference = offered.reference(&module.id);
+        let reference = offered.reference(page.module);
         let Some((owner, name)) = reference.split_once('/').filter(|(owner, name)| crate::space::valid_id(owner) && crate::space::valid_id(name)) else {
             found.push(format!("`agent.functions` : « {reference} » n’est pas un nom de fonction."));
             continue;
@@ -80,7 +94,7 @@ pub fn problems(module: &ModuleManifest, page: &PageDecl, exists: &dyn Fn(&str, 
         if !seen.insert(reference.clone()) {
             found.push(format!("`agent.functions` : « {reference} » est donnée deux fois."));
         }
-        let known = if owner == module.id { module.functions.iter().any(|function| function.id == name) } else { exists(owner, name) };
+        let known = if owner == page.module { page.functions.contains(&name) } else { exists(owner, name) };
         if !known {
             found.push(format!("`agent.functions` : la fonction « {reference} » n’existe pas."));
         }
@@ -374,16 +388,6 @@ async fn authorize(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         "autonomy": autonomy,
         "instructions": instructions(&space, &manifest, &page, &decl),
     }))
-}
-
-/// Agent d’une page qu’une automatisation appelle : la page déclarée dans `module.json` (`agent`), ou une page qui
-/// place des conversations (`agents.create` du SDK), dont l’agent est celui de sa dernière conversation. Rend le titre
-/// de la page, son harnais, son modèle et son effort prévus, et l’agent à figer pour une conversation neuve (`None` :
-/// la déclaration de `module.json`, relue à chaque session).
-pub struct AutomationPage {
-    pub title: String,
-    pub declared: Value,
-    spec: Option<(String, String, String)>,
 }
 
 pub fn automation_page(db: &rusqlite::Connection, space: &Space, reference: &str) -> AppResult<AutomationPage> {
