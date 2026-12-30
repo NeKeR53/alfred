@@ -68,6 +68,22 @@ pub trait Sessions: Send + Sync {
     fn image_to_show(&self, reference: &str) -> AppResult<PathBuf>;
 }
 
+/// Les conversations gardées. Chaque lecture prend la base d’Alfred.
+pub trait Conversations: Send + Sync {
+    /// La conversation entière ; `None` si elle n’existe pas, ou pas dans `space`.
+    fn saved(&self, state: &AppState, id: &str, space: Option<&str>) -> Option<Value>;
+    /// Celles de l’espace dont le dernier tour est noté « en cours », la plus ancienne d’abord.
+    fn running(&self, state: &AppState, space: &str) -> AppResult<Vec<Running>>;
+}
+
+/// Une conversation dont le dernier tour est noté « en cours ».
+pub struct Running {
+    pub id: String,
+    /// La conversation sans ses tours.
+    pub header: Value,
+    pub data: Value,
+}
+
 /// Les accords demandés à l’utilisateur dans une conversation.
 pub trait Approvals: Send + Sync {
     /// « Accord à chaque action ».
@@ -148,6 +164,8 @@ pub trait Runs: Send + Sync {
     fn prepare_page_run(&self, state: &AppState, space: &Space, reference: &str, conversation: &str) -> AppResult<AutomationPage>;
     /// Les conversations d’une page renommée ou déplacée la suivent.
     fn carry_page_conversations(&self, state: &AppState, space: &Space, rename: &dyn Fn(&str) -> Option<String>) -> AppResult<()>;
+    /// Le module `source` a fusionné dans `target` : ses pages agent et ses périmètres suivent. Prend la base d’Alfred.
+    fn module_merged(&self, state: &AppState, space: &Space, source: &str, target: &str) -> AppResult<()>;
 }
 
 /// L’attente d’une réponse déjà inscrite : appelée avec la durée, elle rend l’option choisie. Lâchée, elle se retire.

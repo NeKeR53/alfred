@@ -75,3 +75,12 @@ pub(super) fn set_enabled(db: &Connection, space: &str, schedule: &str, enabled:
     )?;
     Ok(())
 }
+
+/// L’état de chaque tâche renommée (ancien nom, nouveau) la suit, sauf si le nouveau nom a déjà le sien.
+pub(super) fn rename(state: &AppState, space: &str, renames: &[(String, String)]) -> AppResult<()> {
+    let db = lock_db(state)?;
+    for (old, new) in renames {
+        db.execute("UPDATE OR IGNORE schedule_state SET schedule = ?3 WHERE space = ?1 AND schedule = ?2", params![space, old, new])?;
+    }
+    Ok(())
+}

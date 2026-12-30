@@ -1,6 +1,6 @@
 //! La base de l’agent d’une page (base d’Alfred) : `agent_page_specs`, et la référence de page des conversations.
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::kernel::error::AppResult;
 
@@ -73,6 +73,15 @@ pub(super) fn rename_origin(db: &Connection, space: &str, reference: &str, next:
                 header = json_set(header, '$.origin.reference', ?3)
          WHERE space = ?1 AND json_extract(data, '$.origin.reference') = ?2 AND json_extract(data, '$.origin.agent') = 1",
         [space, reference, next],
+    )?;
+    Ok(())
+}
+
+/// Les pages agent du module `source` passent à `target`. Une ligne déjà prise ne bouge pas.
+pub(super) fn move_module(db: &Connection, space: &str, source: &str, target: &str) -> AppResult<()> {
+    db.execute(
+        "UPDATE agent_page_specs SET module = ?2, page = ?2 || substr(page, length(?1) + 1) WHERE module = ?1 AND space = ?3",
+        params![source, target, space],
     )?;
     Ok(())
 }

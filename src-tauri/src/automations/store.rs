@@ -295,34 +295,6 @@ pub(super) fn clear_stuck(db: &Connection, space: &str, id: &str) -> AppResult<b
     )? == 1)
 }
 
-/// La conversation enregistrée de l’espace, telle quelle.
-pub(super) fn conversation_data(db: &Connection, id: &str, space: &str) -> Option<String> {
-    db.query_row(
-        "SELECT data FROM conversations WHERE id = ?1 AND space = ?2",
-        params![id, space],
-        |row| row.get(0),
-    )
-    .optional()
-    .ok()
-    .flatten()
-}
-
-/// Retire le périmètre posé sur une conversation.
-pub(super) fn drop_scope(db: &Connection, conversation: &str) -> AppResult<usize> {
-    Ok(db.execute(
-        "DELETE FROM agent_scopes WHERE conversation = ?1",
-        params![conversation],
-    )?)
-}
-
-/// Retire les périmètres restés sur des conversations qui existaient avant le passage.
-pub(super) fn drop_leftover_scopes(db: &Connection) -> AppResult<usize> {
-    Ok(db.execute(
-        "DELETE FROM agent_scopes WHERE module LIKE 'automatisation:%' AND conversation NOT LIKE 'auto-%'",
-        [],
-    )?)
-}
-
 pub(super) fn generate_secret() -> String {
     crate::kernel::hex::encode(&rand::random::<[u8; 32]>())
 }

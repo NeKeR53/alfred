@@ -47,7 +47,6 @@ mod dictation;
 pub(crate) mod consent;
 pub(crate) mod contents;
 mod contents_store;
-mod conversations_store;
 mod launch_store;
 mod exchange;
 mod face;
@@ -700,11 +699,7 @@ fn leaves(question: Question, answer: Answer) -> Effect {
 
 /// Les premiers mots de la demande à laquelle la question répond, quand l’agent ne l’a pas résumée (AP-145).
 fn request_of(state: &AppState, conversation: &str) -> Option<String> {
-    let data: Value = crate::kernel::blocking::run(|| {
-        let db = state.app_db.lock().ok()?;
-        let data = conversations_store::data_of(&db, conversation)?;
-        serde_json::from_str(&data).ok()
-    })?;
+    let data = crate::kernel::blocking::run(|| state.port::<dyn crate::agents::api::Conversations>().saved(state, conversation, None))?;
     let turn = data["turns"].as_array()?.iter().rev().find(|turn| !NOT_ASKED.iter().any(|start| turn["id"].as_str().is_some_and(|id| id.starts_with(start))))?;
     subject::clean_request(turn["user"]["text"].as_str()?)
 }
@@ -863,6 +858,8 @@ where
 pub fn install(app: &AppHandle, state: &Arc<AppState>) {
     let _ = APP.set(app.clone());
     state.runs();
+    // Avant que la fenêtre ne relance un tour : ce qui est « en cours » vient de l’arrêt.
+    let running = kept::running(state);
     let mut cut = Vec::new();
     let stored_questions = match state.app_db.lock() {
         Ok(db) => {
@@ -875,8 +872,7 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
             if let Err(error) = kept::restore(&db, &mut pill()) {
                 log::warn!("Cartes de la pile non reprises : {}", error.message);
             }
-            // Avant que la fenêtre ne relance un tour : ce qui est « en cours » vient de l’arrêt.
-            match kept::cut_turns(&db) {
+            match running.and_then(|running| kept::cut_turns(&db, running)) {
                 Ok(found) => cut = found,
                 Err(error) => log::warn!("Tours coupés par l’arrêt non relus : {}", error.message),
             }

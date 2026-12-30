@@ -8,8 +8,8 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 
 use super::api::{
-    Agent, Approvals, ApprovalOption, AutomationPage, Delegations, Harness, Kind, PageCheck, PendingAnswer, Roster, Routable,
-    ModuleAgents, Runs, Sessions, SkillWatch, Traces,
+    Agent, Approvals, ApprovalOption, AutomationPage, Conversations, Delegations, Harness, Kind, PageCheck, PendingAnswer, Roster, Routable,
+    ModuleAgents, Running, Runs, Sessions, SkillWatch, Traces,
 };
 use crate::kernel::app_db::AgentScope;
 use crate::kernel::error::AppResult;
@@ -76,6 +76,17 @@ impl Sessions for Harnesses {
     }
     fn image_to_show(&self, reference: &str) -> AppResult<PathBuf> {
         crate::agents::conversations::image_to_show(reference)
+    }
+}
+
+struct Kept;
+
+impl Conversations for Kept {
+    fn saved(&self, state: &AppState, id: &str, space: Option<&str>) -> Option<Value> {
+        crate::agents::conversations::saved(state, id, space)
+    }
+    fn running(&self, state: &AppState, space: &str) -> AppResult<Vec<Running>> {
+        crate::agents::conversations::running(&*state.app_db()?, space)
     }
 }
 
@@ -195,6 +206,9 @@ impl Runs for Unattended {
     fn carry_page_conversations(&self, state: &AppState, space: &Space, rename: &dyn Fn(&str) -> Option<String>) -> AppResult<()> {
         crate::agents::agent_pages::carry_conversations(state, space, rename)
     }
+    fn module_merged(&self, state: &AppState, space: &Space, source: &str, target: &str) -> AppResult<()> {
+        crate::agents::agent_pages::module_merged(state, space, source, target)
+    }
 }
 
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
@@ -212,6 +226,7 @@ impl ModuleAgents for PerModule {
 pub fn register(ports: &Ports) {
     ports.provide::<dyn Roster>(Arc::new(Fiches));
     ports.provide::<dyn Sessions>(Arc::new(Harnesses));
+    ports.provide::<dyn Conversations>(Arc::new(Kept));
     ports.provide::<dyn Approvals>(Arc::new(Cards));
     ports.provide::<dyn Delegations>(Arc::new(Tasks));
     ports.provide::<dyn Traces>(Arc::new(Thread));

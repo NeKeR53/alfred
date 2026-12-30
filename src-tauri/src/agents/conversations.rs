@@ -8,6 +8,7 @@ use std::sync::Arc;
 use base64::Engine;
 use serde_json::{json, Value};
 
+use crate::agents::api::Running;
 use crate::agents::conversations_store::{self as store, list, save};
 use crate::kernel::app_db;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
@@ -56,6 +57,27 @@ fn lift_imposed_limits(state: &AppState, space: &str) -> AppResult<()> {
     app_db::set_setting(&write, &marker, &json!(true))?;
     write.commit()?;
     Ok(())
+}
+
+/// La conversation entière ; `None` si elle n’existe pas, n’est pas dans `space` ou ne se lit pas.
+pub(crate) fn saved(state: &AppState, id: &str, space: Option<&str>) -> Option<Value> {
+    let text = {
+        let db = state.app_db().ok()?;
+        match space {
+            Some(space) => store::data_in(&db, id, space),
+            None => store::data(&db, id),
+        }
+    };
+    serde_json::from_str(&text.ok()??).ok()
+}
+
+/// Celles de l’espace dont le dernier tour est noté « en cours ». Une conversation illisible est passée.
+pub(crate) fn running(db: &rusqlite::Connection, space: &str) -> AppResult<Vec<Running>> {
+    let rows = store::running(db, space)?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(id, header, data)| Some(Running { id, header: serde_json::from_str(&header).ok()?, data: serde_json::from_str(&data).ok()? }))
+        .collect())
 }
 
 /// Dossier d’échange d’une conversation : collages longs, images collées, fichiers déposés sans chemin.

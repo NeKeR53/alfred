@@ -57,6 +57,7 @@ platform (git, processus, éditeur…) ──▶ kernel (erreurs, textes, état,
 
 Une règle n’écrit pas de SQL : elle appelle une fonction de stockage de son domaine (`store::load(db, id)`). Ces fichiers
 sont listés dans `layering.rs` (`SQL`). La règle prend le verrou et la transaction ; le stockage ne décide rien.
+Une table est à un seul domaine : un autre domaine la lit ou la change par le contrat de celui-ci, jamais par une requête.
 
 ## Une fonctionnalité a besoin d’un autre domaine
 

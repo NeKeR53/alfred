@@ -20,6 +20,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::agents::api::Runs;
+use crate::functions::api::Functions;
 use crate::kernel::error::{arg, AppError, AppResult};
 use crate::space::{self, ModuleManifest, Placement, Space, MODULE_FILE};
 use crate::space::space_db::{self, table_prefix};
@@ -649,14 +650,18 @@ pub fn merge(
                     .map(|rest| (format!("function:{target}/{rest}"), false))
             })
     })?;
-    if let Ok(db) = state.app_db.lock() {
-        let key = space.root.to_string_lossy().to_string();
-        let schedules: Vec<(String, String)> = absorbed
-            .schedules
-            .iter()
-            .map(|schedule| (format!("{source}/{}", schedule.id), format!("{target}/{}", schedule.id)))
-            .collect();
-        store::follow_merge(&db, &key, source, target, &schedules);
+    // Les fichiers et les tables ont déjà bougé : ce qui ne suit pas ici se dit dans le journal, sans arrêter la fusion.
+    let schedules: Vec<(String, String)> = absorbed
+        .schedules
+        .iter()
+        .map(|schedule| (format!("{source}/{}", schedule.id), format!("{target}/{}", schedule.id)))
+        .collect();
+    let followed = [
+        state.port::<dyn Functions>().schedules_renamed(state, space, &schedules),
+        state.port::<dyn Runs>().module_merged(state, space, source, target),
+    ];
+    for error in followed.into_iter().filter_map(Result::err) {
+        log::warn!("Fusion de {source} dans {target}, suite incomplète : {}", error.message);
     }
     state.port::<dyn Runs>().carry_page_conversations(state, space, &|page| {
         page.strip_prefix(&format!("{source}/")).map(|rest| format!("{target}/{rest}"))

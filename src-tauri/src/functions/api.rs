@@ -45,6 +45,8 @@ pub trait Functions: Send + Sync {
     fn declare<'a>(&'a self, state: &'a Arc<AppState>, args: Value) -> BoxFuture<'a, AppResult<Value>>;
     fn remove<'a>(&'a self, state: &'a Arc<AppState>, reference: &'a str) -> BoxFuture<'a, AppResult<()>>;
     fn record(&self, state: &AppState, line: Line<'_>);
+    /// Des tâches planifiées ont changé de nom (ancien, nouveau) : leur état suit. Prend la base d’Alfred.
+    fn schedules_renamed(&self, state: &AppState, space: &Space, renames: &[(String, String)]) -> AppResult<()>;
     /// Les tâches de fond de ces modules attendent.
     fn hold(&self, modules: &[String]) -> Held;
     /// Arrête les scripts et les noyaux lancés depuis ces dossiers, puis attend la fin des étapes en cours.

@@ -726,8 +726,7 @@ Si tu es bloqué, arrête-toi et dis pourquoi en une phrase. Termine par un comp
 /// Conversation enregistrée de l’espace ouvert : son titre, et pourquoi un passage ne peut pas y aller.
 pub(super) fn conversation_problem(state: &AppState, space: &Space, id: &str, run: AgentRun<'_>) -> (String, Option<String>) {
     let page = run.page;
-    let row: Option<String> = state.app_db.lock().ok().and_then(|db| conversation_data(&db, id, &space.key()));
-    let Some(data) = row.and_then(|text| serde_json::from_str::<Value>(&text).ok()) else {
+    let Some(data) = state.port::<dyn crate::agents::api::Conversations>().saved(state, id, Some(&space.key())) else {
         return (id.to_string(), Some(crate::kernel::i18n::fr(format!("la conversation « {id} » a été supprimée"))));
     };
     // Un fil se nomme par son agent, jamais par son titre (AP-121).
@@ -893,9 +892,7 @@ pub(super) fn agent_scope(state: &AppState, space: &Space, args: &Value) -> AppR
     } else if let Some(previous) = borrowed.remove(&conversation) {
         match previous {
             Some(scope) => crate::kernel::app_db::set_agent_scope(&db, &conversation, &scope)?,
-            None => {
-                drop_scope(&db, &conversation)?;
-            }
+            None => crate::kernel::app_db::drop_agent_scope(&db, &conversation)?,
         }
     }
     Ok(Value::Null)

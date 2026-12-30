@@ -136,21 +136,3 @@ pub(super) fn split_tables(
         Ok(())
     })
 }
-
-/// Après une fusion, la base d’Alfred désigne le module d’accueil. Une ligne qui ne suit pas ne l’arrête pas.
-pub(super) fn follow_merge(db: &Db, space: &str, source: &str, target: &str, schedules: &[(String, String)]) {
-    for (old, new) in schedules {
-        let _ = db.execute(
-            "UPDATE OR IGNORE schedule_state SET schedule = ?3 WHERE space = ?1 AND schedule = ?2",
-            params![space, old, new],
-        );
-    }
-    let _ = db.execute(
-        "UPDATE agent_scopes SET module = ?2 WHERE module = ?1",
-        params![source, target],
-    );
-    let _ = db.execute(
-        "UPDATE agent_page_specs SET module = ?2, page = ?2 || substr(page, length(?1) + 1) WHERE module = ?1 AND space = ?3",
-        params![source, target, space],
-    );
-}

@@ -362,6 +362,24 @@ pub fn set_agent_scope(db: &Connection, conversation: &str, scope: &AgentScope) 
     Ok(())
 }
 
+/// Retire le périmètre posé sur une conversation.
+pub fn drop_agent_scope(db: &Connection, conversation: &str) -> AppResult<()> {
+    db.execute("DELETE FROM agent_scopes WHERE conversation = ?1", params![conversation])?;
+    Ok(())
+}
+
+/// Retire les périmètres d’un passage restés sur des conversations qui existaient avant lui.
+pub fn drop_leftover_agent_scopes(db: &Connection) -> AppResult<()> {
+    db.execute("DELETE FROM agent_scopes WHERE module LIKE 'automatisation:%' AND conversation NOT LIKE 'auto-%'", [])?;
+    Ok(())
+}
+
+/// Le module `source` est devenu `target` : ses périmètres suivent.
+pub fn move_agent_scopes(db: &Connection, source: &str, target: &str) -> AppResult<()> {
+    db.execute("UPDATE agent_scopes SET module = ?2 WHERE module = ?1", params![source, target])?;
+    Ok(())
+}
+
 pub fn agent_scope(db: &Connection, conversation: &str) -> AppResult<Option<AgentScope>> {
     let row: Option<(String, String)> = db
         .query_row("SELECT module, functions FROM agent_scopes WHERE conversation = ?1", params![conversation], |row| {

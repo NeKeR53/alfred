@@ -103,3 +103,17 @@ pub(super) fn set_noted(db: &Connection, id: &str, turns: i64) -> AppResult<()> 
     )?;
     Ok(())
 }
+
+/// Le texte entier de la conversation, si elle est dans cet espace.
+pub(super) fn data_in(db: &Connection, id: &str, space: &str) -> AppResult<Option<String>> {
+    Ok(db.query_row("SELECT data FROM conversations WHERE id = ?1 AND space = ?2", [id, space], |row| row.get(0)).optional()?)
+}
+
+/// Identifiant, en-tête et contenu des conversations de l’espace dont le dernier tour est « en cours ».
+pub(super) fn running(db: &Connection, space: &str) -> AppResult<Vec<(String, String, String)>> {
+    let mut statement = db.prepare(
+        "SELECT id, header, data FROM conversations WHERE space = ?1 AND header IS NOT NULL AND json_extract(header, '$.lastStatus') = 'running' ORDER BY updated_at",
+    )?;
+    let rows = statement.query_map(params![space], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?.collect::<Result<_, _>>()?;
+    Ok(rows)
+}

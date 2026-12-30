@@ -113,7 +113,6 @@ const SQL: &[&str] = &[
     "meetings/scrub_store.rs",
     "meetings/store.rs",
     "pill/contents_store.rs",
-    "pill/conversations_store.rs",
     "pill/launch_store.rs",
     "platform/app_backups.rs",
     "skills/grant_store.rs",
@@ -340,4 +339,31 @@ fn only_the_storage_files_speak_sql() {
         CALLS.iter().any(|call| source.contains(call))
     }).map(|(file, _)| file).collect();
     assert_eq!(found, SQL, "SQL dans un fichier de stockage seulement ; retirer de la liste un fichier qui n’en a plus");
+}
+
+/// Les tables que le noyau crée pour un domaine. Les autres tables du noyau servent à tous.
+const KERNEL_MADE: [(&str, &str); 3] = [("agent_page_specs", "agents"), ("conversations", "agents"), ("mockup_gates", "studio")];
+
+/// Une table est à un seul domaine : un autre la lit ou la change par son contrat.
+#[test]
+fn a_domain_reads_only_its_own_tables() {
+    let mut owners: BTreeMap<&str, &str> = KERNEL_MADE.into();
+    for file in SQL.iter().filter(|file| place(file).0 != "kernel") {
+        for rest in SOURCES[*file].split("CREATE TABLE IF NOT EXISTS ").skip(1) {
+            owners.insert(word(rest), place(file).0);
+        }
+    }
+    let found: BTreeSet<String> = SQL
+        .iter()
+        .flat_map(|file| {
+            let owners = &owners;
+            ["FROM ", "JOIN ", "INTO ", "UPDATE ", "UPDATE OR IGNORE "].into_iter().flat_map(move |verb| {
+                SOURCES[*file].split(verb).skip(1).map(word).filter_map(move |table| {
+                    let owner = owners.get(table).filter(|owner| **owner != place(file).0)?;
+                    Some(format!("{file} touche {table}, qui est à {owner}"))
+                })
+            })
+        })
+        .collect();
+    assert!(found.is_empty(), "passer par le contrat du domaine :\n{}", found.into_iter().collect::<Vec<_>>().join("\n"));
 }

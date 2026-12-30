@@ -498,11 +498,11 @@ fn a_turn_cut_by_the_shutdown_gives_one_breakdown() {
     keep("delegue", "t1", "running", json!({ "parent": "direct" }));
     keep("mission", "mission-1", "running", json!({}));
     keep("archivee", "t1", "running", json!({ "archived": true }));
-    let cut = cut_turns(&db).unwrap();
+    let cut = cut_turns(&db, crate::agents::conversations::running(&db, "/espace").unwrap()).unwrap();
     assert_eq!(cut.len(), 1);
     assert_eq!((cut[0].conversation.as_str(), cut[0].failed, cut[0].title.as_deref()), ("direct", true, Some("Travail arrêté par le redémarrage")));
     assert_eq!(cut[0].reminder.as_ref().and_then(|reminder| reminder.request.clone()).as_deref(), Some("Trie mes mails."));
-    assert!(cut_turns(&db).unwrap().is_empty(), "une seule fois");
+    assert!(cut_turns(&db, crate::agents::conversations::running(&db, "/espace").unwrap()).unwrap().is_empty(), "une seule fois");
 }
 
 /// Le redémarrage du gardien (AP-185) ne ferme rien : la base est reprise telle qu’elle est sur le disque. Ce qui
@@ -540,7 +540,7 @@ fn a_forced_restart_finds_cards_conversations_and_the_cut_turn() {
     assert_eq!(cards(&back), cards(&pill));
     let kept: String = again.query_row("SELECT data FROM conversations WHERE id = 'c1'", [], |row| row.get(0)).unwrap();
     assert_eq!(serde_json::from_str::<Value>(&kept).unwrap(), data);
-    let cut = cut_turns(&again).unwrap();
+    let cut = cut_turns(&again, crate::agents::conversations::running(&again, "/espace").unwrap()).unwrap();
     assert_eq!(cut.len(), 1);
     assert_eq!(cut[0].conversation, "c1");
 }

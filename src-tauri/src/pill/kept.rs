@@ -17,8 +17,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::opening::{self, Opening};
-use super::{activities, contents, contents_store, conversations_store, now_ms, subject, triage, Phase, Pill, Report, NOT_ASKED};
+use super::{activities, contents, contents_store, now_ms, subject, triage, Phase, Pill, Report, NOT_ASKED};
+use crate::agents::api::{Conversations, Running};
 use crate::kernel::error::AppResult;
+use crate::kernel::state::AppState;
 
 /// Les cartes gardées d’un lancement à l’autre.
 pub(super) const CARDS_SETTING: &str = "pill.cards";
@@ -373,16 +375,20 @@ pub(super) fn restore(db: &rusqlite::Connection, pill: &mut Pill) -> AppResult<(
     }
 }
 
+/// Les conversations du dernier espace ouvert dont le tour est noté « en cours ».
+pub(super) fn running(state: &AppState) -> AppResult<Vec<Running>> {
+    let space = crate::kernel::app_db::get_setting(&*state.app_db()?, "space.last")?;
+    let space = space.and_then(|value| value.as_str().map(str::to_string)).unwrap_or_default();
+    state.port::<dyn Conversations>().running(state, &space)
+}
+
 /// Une panne pour chaque tour direct que l’arrêt a coupé : il était « en cours » dans la base. Ni un passage
 /// d’automatisation, ni un délégué, que sa coordinatrice reprend. Une seule fois.
-pub(super) fn cut_turns(db: &rusqlite::Connection) -> AppResult<Vec<Report>> {
-    let space = crate::kernel::app_db::get_setting(db, "space.last")?.and_then(|value| value.as_str().map(str::to_string)).unwrap_or_default();
-    let rows = conversations_store::running(db, &space)?;
+pub(super) fn cut_turns(db: &rusqlite::Connection, running: Vec<Running>) -> AppResult<Vec<Report>> {
     let mut told: Vec<String> = crate::kernel::app_db::get_typed(db, CUT_SETTING)?.unwrap_or_default();
     let before = told.len();
     let mut cards = Vec::new();
-    for (id, header, data) in rows {
-        let (Ok(header), Ok(data)) = (serde_json::from_str::<Value>(&header), serde_json::from_str::<Value>(&data)) else { continue };
+    for Running { id, header, data } in running {
         if id.starts_with("auto-") || header["archived"] == json!(true) || !header["parent"].is_null() {
             continue;
         }

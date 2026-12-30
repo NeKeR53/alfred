@@ -155,7 +155,7 @@ pub fn start(state: Arc<AppState>) {
     // Un tour d’automatisation interrompu par la fermeture d’Alfred a pu laisser le périmètre A-15 sur une
     // conversation existante : il est retiré. Les conversations neuves (`auto-…`) le gardent.
     if let Ok(db) = state.app_db.lock() {
-        let _ = drop_leftover_scopes(&db);
+        let _ = crate::kernel::app_db::drop_leftover_agent_scopes(&db);
     }
     watch_listening(state.clone());
     crate::kernel::blocking::spawn(async move {

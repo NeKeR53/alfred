@@ -507,6 +507,13 @@ pub fn check_new(decl: &Value) -> AppResult<AgentPageDecl> {
     }
 }
 
+/// Le module `source` a fusionné dans `target` : ses pages agent et les périmètres de ses conversations suivent.
+pub fn module_merged(state: &AppState, space: &Space, source: &str, target: &str) -> AppResult<()> {
+    let db = state.app_db()?;
+    app_db::move_agent_scopes(&db, source, target)?;
+    store::move_module(&db, &space.key(), source, target)
+}
+
 /// Les conversations d’une page renommée ou déplacée (fusion, scission de modules) la suivent.
 pub fn carry_conversations(state: &AppState, space: &Space, rename: &dyn Fn(&str) -> Option<String>) -> AppResult<()> {
     let key = space.root.to_string_lossy().to_string();
