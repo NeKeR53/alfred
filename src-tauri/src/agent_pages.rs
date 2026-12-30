@@ -6,14 +6,15 @@
 //! manifeste et les réglages (aucun accès au dossier surveillé, qui peut être sur un disque réseau) ; le dossier
 //! n’est vérifié qu’au premier message (`agentPages.authorize`), avec l’accord de l’utilisateur.
 
+use crate::agents::api::PageCheck;
+pub use crate::agents::api::{AgentPageDecl, AutomationPage};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use rusqlite::OptionalExtension;
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
-use crate::agent_tools::{grant_agent, GrantRequest, OfferedFunction};
+use crate::agent_tools::{grant_agent, GrantRequest};
 use crate::error::{arg, AppError, AppResult};
 use crate::permissions::Subject;
 use crate::space::{ModuleManifest, PageDecl, Placement, Space};
@@ -24,40 +25,6 @@ const MAX_FUNCTIONS: usize = 32;
 /// Pistes montrées par `EmptyState` de socle-ui : les suivantes seraient ignorées.
 const MAX_SUGGESTIONS: usize = 4;
 const MAX_SUGGESTION: usize = 200;
-
-/// Dossier de travail : un dossier accordé au module (`folders`) et un sous-dossier facultatif.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct AgentFolder {
-    pub id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub path: Option<String>,
-}
-
-/// Champ `agent` d’une page. Les valeurs fausses (harnais inconnu, mode inconnu) se lisent quand même : `check` et la
-/// page les signalent, sans rendre tout le module illisible.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct AgentPageDecl {
-    pub instruction: String,
-    /// Seules fonctions que l’agent peut appeler : un nom, ou `{ name, input }` (entrées imposées).
-    pub functions: Vec<OfferedFunction>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub folder: Option<AgentFolder>,
-    /// Choix initial ; celui de l’utilisateur l’emporte.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub provider: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub effort: Option<String>,
-    /// Autonomie initiale : `accord` (par défaut) ou `espace-de-travail`. L’autonomie totale reste un geste de
-    /// l’utilisateur.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mode: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub suggestions: Vec<String>,
-}
 
 /// Autonomie des harnais pour le mode initial d’une page agent.
 fn initial_autonomy(mode: Option<&str>) -> AppResult<&'static str> {
@@ -89,16 +56,29 @@ fn model_problem(decl: &AgentPageDecl) -> Option<String> {
 /// autre module (« module/fonction ») existe dans l’espace.
 pub fn problems(module: &ModuleManifest, page: &PageDecl, exists: &dyn Fn(&str, &str) -> bool) -> Vec<String> {
     let Some(decl) = &page.agent else { return Vec::new() };
+    let check = PageCheck {
+        module: &module.id,
+        functions: module.functions.iter().map(|function| function.id.as_str()).collect(),
+        in_tab: matches!(page.placement, Placement::Tab { .. }),
+        per_instance: page.per_instance.as_ref().is_some_and(|need| !need.trim().is_empty()),
+        agent: decl,
+    };
+    declaration_problems(&check, exists)
+}
+
+/// Comme [`problems`], sur ce que la vérification lit du module et de la page.
+pub(crate) fn declaration_problems(page: &PageCheck<'_>, exists: &dyn Fn(&str, &str) -> bool) -> Vec<String> {
+    let decl = page.agent;
     let mut found = Vec::new();
     if decl.instruction.trim().is_empty() {
         found.push("`agent.instruction` est vide : écrire ce que fait l’agent de cette page.".to_string());
     } else if decl.instruction.len() > MAX_INSTRUCTION {
         found.push(format!("`agent.instruction` dépasse {MAX_INSTRUCTION} caractères."));
     }
-    if !matches!(page.placement, Placement::Tab { .. }) {
+    if !page.in_tab {
         found.push("Une page agent se place dans une section du menu (`placement.kind: \"tab\"`), ni en panneau ni dans les Réglages.".to_string());
     }
-    if page.per_instance.as_ref().is_some_and(|need| !need.trim().is_empty()) {
+    if page.per_instance {
         found.push("Une page agent ne suit pas les comptes d’un service : retirer `perInstance`.".to_string());
     }
     if decl.functions.len() > MAX_FUNCTIONS {
@@ -106,7 +86,7 @@ pub fn problems(module: &ModuleManifest, page: &PageDecl, exists: &dyn Fn(&str, 
     }
     let mut seen = BTreeSet::new();
     for offered in &decl.functions {
-        let reference = offered.reference(&module.id);
+        let reference = offered.reference(page.module);
         let Some((owner, name)) = reference.split_once('/').filter(|(owner, name)| crate::space::valid_id(owner) && crate::space::valid_id(name)) else {
             found.push(format!("`agent.functions` : « {reference} » n’est pas un nom de fonction."));
             continue;
@@ -114,7 +94,7 @@ pub fn problems(module: &ModuleManifest, page: &PageDecl, exists: &dyn Fn(&str, 
         if !seen.insert(reference.clone()) {
             found.push(format!("`agent.functions` : « {reference} » est donnée deux fois."));
         }
-        let known = if owner == module.id { module.functions.iter().any(|function| function.id == name) } else { exists(owner, name) };
+        let known = if owner == page.module { page.functions.contains(&name) } else { exists(owner, name) };
         if !known {
             found.push(format!("`agent.functions` : la fonction « {reference} » n’existe pas."));
         }
@@ -410,16 +390,6 @@ async fn authorize(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     }))
 }
 
-/// Agent d’une page qu’une automatisation appelle : la page déclarée dans `module.json` (`agent`), ou une page qui
-/// place des conversations (`agents.create` du SDK), dont l’agent est celui de sa dernière conversation. Rend le titre
-/// de la page, son harnais, son modèle et son effort prévus, et l’agent à figer pour une conversation neuve (`None` :
-/// la déclaration de `module.json`, relue à chaque session).
-pub struct AutomationPage {
-    pub title: String,
-    pub declared: Value,
-    spec: Option<(String, String, String)>,
-}
-
 pub fn automation_page(db: &rusqlite::Connection, space: &Space, reference: &str) -> AppResult<AutomationPage> {
     let reference = reference.split('@').next().unwrap_or_default();
     let unknown = || AppError::new(format!("La page « {reference} » n’est pas dans l’espace : choisissez une page de la liste."));
@@ -530,34 +500,6 @@ pub fn carry_conversations(state: &AppState, space: &Space, rename: &dyn Fn(&str
         )?;
     }
     Ok(())
-}
-
-impl OfferedFunction {
-    /// Nom tel qu’il est écrit.
-    pub fn name(&self) -> &str {
-        match self {
-            OfferedFunction::Name(name) | OfferedFunction::Fixed { name, .. } => name,
-        }
-    }
-
-    pub fn name_mut(&mut self) -> &mut String {
-        match self {
-            OfferedFunction::Name(name) | OfferedFunction::Fixed { name, .. } => name,
-        }
-    }
-
-    /// `module/fonction`.
-    pub fn reference(&self, module: &str) -> String {
-        let name = self.name();
-        if name.contains('/') { name.to_string() } else { format!("{module}/{name}") }
-    }
-
-    pub fn input(&self) -> Option<&Map<String, Value>> {
-        match self {
-            OfferedFunction::Name(_) => None,
-            OfferedFunction::Fixed { input, .. } => Some(input),
-        }
-    }
 }
 
 #[cfg(test)]

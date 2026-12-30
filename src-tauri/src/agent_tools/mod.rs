@@ -33,7 +33,7 @@ mod pill;
 #[cfg(test)]
 mod tests;
 
-pub use agents::{handle, OfferedFunction};
+pub use agents::handle;
 pub(crate) use agents::{grant_agent, with_fixed_input, without_fixed_fields, GrantRequest};
 pub(crate) use pages::find_page;
 #[cfg(test)]

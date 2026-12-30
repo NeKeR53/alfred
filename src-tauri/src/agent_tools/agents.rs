@@ -62,13 +62,7 @@ pub(super) async fn call(state: &Shared, conversation: &str, name: &str, args: &
     None
 }
 
-/// Fonction offerte à un agent lancé par une page : son nom, et les entrées que le modèle ne peut pas changer.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(untagged)]
-pub enum OfferedFunction {
-    Name(String),
-    Fixed { name: String, input: serde_json::Map<String, Value> },
-}
+pub use crate::agents::api::OfferedFunction;
 
 /// Mode d’un agent lancé par une page : `complet` (sans aucune demande) ou `espace-de-travail` (seulement dans son
 /// dossier de travail, sans demande ; ce qui en sort est refusé). Traduit en autonomie des harnais.
