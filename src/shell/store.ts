@@ -227,7 +227,6 @@ interface ShellState {
   openEntry: (page: string, entry: OpenedEntry) => void;
   /** Efface l’entrée ouverte des pages d’une section (ouverte par son entrée du menu). */
   clearEntries: (pages: string[]) => void;
-  togglePanel: (page: string) => void;
   setPanelVisible: (page: string, visible: boolean) => void;
   showPageConversation: (page: string, conversation: string, forkedFrom?: string) => void;
   showEmbedded: (conversation: string, shown: boolean) => void;
@@ -563,7 +562,6 @@ export const useShell = create<ShellState>((set, get) => ({
       return { activeEntry };
     }),
 
-  togglePanel: (page) => set((state) => ({ panelHidden: { ...state.panelHidden, [page]: !state.panelHidden[page] } })),
   setPanelVisible: (page, visible) => set((state) => ({ panelHidden: { ...state.panelHidden, [page]: !visible } })),
 
   showPageConversation: (page, conversation, forkedFrom) =>

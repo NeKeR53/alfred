@@ -131,15 +131,6 @@ export const automations: typeof reference = {
   askAlfred: "Ask Alfred",
   alfredNotOpened: "Alfred did not open",
   minutesUnit: "minutes",
-  maxDurationExisting:
-    "Including the wait for its turn. Beyond that, the message leaves the queue or the turn is stopped, and the run counts as a failure.",
-  maxDurationNew: "Beyond that, the conversation is stopped and the run counts as a failure.",
-  newConversationOption: "A new conversation for each run",
-  existingConversationOption: "An existing conversation",
-  choose: "Choose…",
-  loading: "Loading…",
-  targetDescription:
-    "An existing conversation: the run uses its mode. “Always ask” does not work, since nobody answers.",
   trigger: "Trigger",
   cronOption: "Schedule",
   cronDescription: "At fixed times, in local time.",
@@ -190,8 +181,6 @@ export const automations: typeof reference = {
       example: `{\n  "title": "Important email",\n  "description": "$prev.sujet",\n  "tone": "info"\n}`,
     },
   },
-  stepAgentDescription:
-    "Alfred, one of your agents, or the agent of a page. Nobody is watching: same limits as an Agent action.",
   stepAskLabel: "question to the user",
   stepKindAsk: "A question to the user",
   askQuestion: "Question",

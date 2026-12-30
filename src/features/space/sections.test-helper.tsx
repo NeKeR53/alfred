@@ -80,14 +80,3 @@ export async function selectButton(label: string) {
   const pattern = new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   return screen.getByRole("button", { name: pattern });
 }
-
-/** Choisit une option d’un `Select` de Socle. */
-export async function pickOption(
-  user: { click: (element: Element) => Promise<void> },
-  label: string,
-  option: string | RegExp,
-) {
-  const { screen } = await import("@testing-library/react");
-  await user.click(await selectButton(label));
-  await user.click(await screen.findByRole("option", { name: option }));
-}

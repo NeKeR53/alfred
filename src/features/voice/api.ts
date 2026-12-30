@@ -110,7 +110,6 @@ export const setVoicePreferences = (preferences: VoicePreferences) =>
 
 export const startListening = () => invoke<void>("voice.listen.start");
 export const stopListening = () => invoke<{ text: string }>("voice.listen.stop");
-export const cancelListening = () => invoke<void>("voice.listen.cancel");
 /** Lit `text` (une nouvelle lecture coupe la précédente) ; se résout à la fin de la lecture. */
 export const speak = (text: string) => invoke<{ interrupted: boolean }>("voice.speak", { text });
 export const stopSpeaking = () => invoke<void>("voice.speak.stop");

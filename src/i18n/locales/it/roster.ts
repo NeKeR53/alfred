@@ -212,7 +212,6 @@ export const roster = {
     aloneLabel: "Affidate da solo",
     routerLabel: "Lo smistatore",
     exampleLabel: "Esempio",
-    examplesLabel: "Esempi",
     sentAlone: (agent: string) => `Affidata da solo a ${agent}, senza aspettare Alfred`,
     follows: "seguito dello scambio",
     followed: (agent: string) => `Il seguito di ciò che ${agent} aveva appena detto o mostrato`,
@@ -232,8 +231,6 @@ export const roster = {
     hadSent: (agent: string) => `Aveva affidato la richiesta a ${agent}`,
     tookTo: (agents: string) => `L’ha ripresa e affidata a ${agents}`,
     tookHimself: "L’ha ripresa e svolta da sé",
-    choseRow: (agents: string) => `Ha scelto ${agents}`,
-    himselfRow: "Se n’è occupato da sé",
     exampleState: (state: "kept" | "learned"): string =>
       state === "learned" ? "Appreso" : "Conservato, non ancora appreso",
     triple: (state: string) => `${state}, con peso triplo`,

@@ -109,12 +109,7 @@ export const voice: typeof reference = {
   qwenMissing: "La voce di Alfred non è installata: nel frattempo parla la voce di sistema.",
   stopVoice: "Ferma la voce",
   path: {
-    empty: (placeholder: string) => ` Vuoto: ${placeholder}.`,
-    edit: (label: string) => `Modifica: ${label}`,
     save: "Salva",
-    path: "Percorso",
-    pick: (label: string) => `Scegli un file: ${label}`,
-    clear: (label: string) => `Cancella: ${label}`,
   },
   button: {
     stopReading: "Ferma la lettura",

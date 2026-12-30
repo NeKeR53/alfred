@@ -23,7 +23,7 @@ import type { Conversation, ConversationRuntime, Turn } from "../agent/model";
 import { render } from "../agent/socle.test-helper";
 import { useAgents } from "../agent/store";
 import { Transcript } from "../agent/Transcript";
-import { type AgentTrace, placeTraces, useAlfredTraces } from "./traces";
+import { type AgentTrace, placeTraces, useThreadTraces } from "./traces";
 
 const idle: ConversationRuntime = { status: "idle", approvals: [], queued: [] };
 
@@ -123,12 +123,12 @@ describe("traces des échanges entre agents (AP-16)", () => {
       if (command === "roster.traces") return traces;
       throw new Error(`Commande inattendue : ${command}`);
     });
-    const other = renderHook(() => useAlfredTraces(false));
+    const other = renderHook(() => useThreadTraces(undefined, false));
     expect(other.result.current).toEqual([]);
     expect(native.invoke).not.toHaveBeenCalled();
     other.unmount();
 
-    const alfred = renderHook(() => useAlfredTraces(true));
+    const alfred = renderHook(() => useThreadTraces(undefined, true));
     await waitFor(() => expect(alfred.result.current.map(({ id }) => id)).toEqual(["a"]));
     expect(native.invoke).toHaveBeenCalledWith("roster.traces", { limit: 100 });
     traces = [trace("a", 1), trace("b", 2)];
@@ -143,7 +143,7 @@ describe("traces des échanges entre agents (AP-16)", () => {
 
   it("une lecture en panne garde les traces déjà lues", async () => {
     native.invoke.mockResolvedValueOnce([trace("a", 1)]).mockRejectedValue(new Error("base fermée"));
-    const alfred = renderHook(() => useAlfredTraces(true));
+    const alfred = renderHook(() => useThreadTraces(undefined, true));
     await waitFor(() => expect(alfred.result.current).toHaveLength(1));
     vi.useFakeTimers();
     act(() => native.listeners.get("roster:trace")?.({}));

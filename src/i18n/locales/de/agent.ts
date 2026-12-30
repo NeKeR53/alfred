@@ -220,10 +220,7 @@ export const agent: typeof reference = {
     entrusted: (harness: string, model: string, module: string, secret: boolean) =>
       `Aufgabe übergeben an ${harness} · ${model} (Modul ${module}${secret ? ", geheim" : ""})`,
     withRole: (label: string, role: string) => `${label} · ${role}`,
-    delegates: (count: number) => `${count} ${plural(count, "Delegierter", "Delegierte")}`,
-    awaitingAnswers: (count: number) => `${count} ${plural(count, "Antwort erwartet", "Antworten erwartet")}`,
     working: (count: number) => `${count} ${plural(count, "arbeitet", "arbeiten")}`,
-    failed: (count: number) => `${count} fehlgeschlagen`,
   },
   list: {
     taskNotStopped: "Aufgabe nicht angehalten",

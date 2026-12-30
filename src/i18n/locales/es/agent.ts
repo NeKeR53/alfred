@@ -218,10 +218,7 @@ export const agent: typeof reference = {
     entrusted: (harness: string, model: string, module: string, secret: boolean) =>
       `Tarea confiada a ${harness} · ${model} (módulo ${module}${secret ? ", secreto" : ""})`,
     withRole: (label: string, role: string) => `${label} · ${role.charAt(0).toLowerCase()}${role.slice(1)}`,
-    delegates: (count: number) => `${count} ${plural(count, "delegado", "delegados")}`,
-    awaitingAnswers: (count: number) => `${count} ${plural(count, "respuesta pendiente", "respuestas pendientes")}`,
     working: (count: number) => `${count} trabajando`,
-    failed: (count: number) => `${count} con error`,
   },
   list: {
     taskNotStopped: "Tarea no detenida",
