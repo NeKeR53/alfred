@@ -12,13 +12,12 @@
 //! reconnaît pas une clé que le programme transforme autrement, ni ce qu’il envoie ailleurs : relier une clé à un skill,
 //! c’est faire confiance à ses scripts.
 
-use std::collections::BTreeMap;
+pub use crate::skills::api::{Change, Keys, Owner, Wanted};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine;
 use rusqlite::{params, OptionalExtension};
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::agents::real;
@@ -30,23 +29,6 @@ use crate::vault::{self, Entry};
 
 /// Seul type de propriétaire écrit aujourd’hui.
 const SKILL: &str = "skill";
-
-/// Propriétaire d’une clé. `dir`, `born` et `package` sont l’identité du skill : son nom ne suffit pas, un autre skill du
-/// même nom n’hérite pas de la clé.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Owner {
-    pub kind: String,
-    /// Nom montré à l’utilisateur.
-    pub name: String,
-    /// Dossier réel du skill, liens résolus.
-    pub dir: PathBuf,
-    /// Naissance de ce dossier (ms) : supprimé puis recréé au même endroit, ce n’est plus le même skill. `None` : le
-    /// système ne la donne pas.
-    pub born: Option<i64>,
-    /// Paquet APM qui l’a posé : une mise à jour remplace le dossier sans changer de skill.
-    pub package: Option<String>,
-}
 
 fn born(dir: &Path) -> Option<i64> {
     let created = std::fs::metadata(dir).ok()?.created().ok()?;
@@ -140,15 +122,6 @@ pub fn refuse_account(state: &AppState, secret: &str) -> AppResult<()> {
     }
 }
 
-/// Un changement de propriétaire demandé avec une clé (`owner` de `vault.save`).
-pub enum Change {
-    /// Rien n’est dit du propriétaire : il reste.
-    Keep,
-    /// La clé redevient libre.
-    Free,
-    Give { owner: Owner, take: bool },
-}
-
 impl Change {
     /// `owner` absent : inchangé ; `null` : libre ; `{ kind: "skill", dir }` : ce skill. `take` : l’utilisateur a vu à qui il
     /// la retire. `dir` doit être un skill connu.
@@ -211,9 +184,6 @@ impl Change {
 // ---------------------------------------------------------------------------------------------------------------
 // Lancer une commande avec ses clés
 // ---------------------------------------------------------------------------------------------------------------
-
-/// `secrets` d’un appel : variable → clé (`telegram`, ou `compte.username`). Vide : aucun.
-pub type Wanted = BTreeMap<String, String>;
 
 pub fn wanted(value: Option<&Value>) -> AppResult<Wanted> {
     let fields = match value {
@@ -300,14 +270,6 @@ pub fn home_of(state: &AppState, wanted: &Wanted, homes: &[PathBuf], free: bool,
             owner.dir.display()
         ))),
     }
-}
-
-/// Valeurs d’un lancement. Pas de `Debug` : elles sont secrètes.
-#[derive(Default)]
-pub struct Keys {
-    env: Vec<(String, String)>,
-    /// Écritures à masquer, les plus longues d’abord.
-    forms: Vec<String>,
 }
 
 /// Lit les valeurs au coffre. L’appelant a vérifié le propriétaire (`home_of`).

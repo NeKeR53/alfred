@@ -4,50 +4,15 @@
 use crate::voice::audio::SAMPLE_RATE;
 use crate::voice::capture::CaptureSink;
 use crate::voice::engine::VoiceEvent;
-use crate::voice::VoiceError;
-use std::future::Future;
-use std::pin::Pin;
+pub(crate) use crate::voice::api::Transcriber;
+pub use crate::voice::api::{BoxFuture, Transcribed, Word};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::broadcast;
 use tokio::time::{Instant, MissedTickBehavior};
 
-/// Futur renvoyé par les backends ; `Send` pour tourner sur le runtime de Tauri.
-pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
-
 /// Pas d'hypothèse partielle sur moins d'une demi-seconde : Whisper y invente des mots.
 pub(crate) const MIN_PARTIAL_SAMPLES: usize = SAMPLE_RATE as usize / 2;
-
-/// Un mot et ses bornes en millisecondes depuis le début du son transcrit.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Word(pub u64, pub u64, pub String);
-
-/// Ce qu’un son dit : le texte, sa sûreté et, si le moteur les donne, le temps de chaque mot.
-#[derive(Clone, Debug, Default)]
-pub struct Transcribed {
-    pub text: String,
-    pub sure: Option<f32>,
-    pub words: Vec<Word>,
-}
-
-/// Un backend de reconnaissance : transcribe.cpp en local.
-pub trait Transcriber: Send + Sync {
-    /// Transcrit `samples` (16 kHz mono) et rend le texte nettoyé.
-    fn transcribe(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<String, VoiceError>>;
-
-    /// Le texte et, si le modèle la donne, la probabilité moyenne de ses mots (un service distant ne la donne pas).
-    fn transcribe_scored(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<(String, Option<f32>), VoiceError>> {
-        Box::pin(async move { Ok((self.transcribe(samples).await?, None)) })
-    }
-
-    /// Avec le temps de chaque mot (un service distant ne le donne pas).
-    fn transcribe_timed(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<Transcribed, VoiceError>> {
-        Box::pin(async move {
-            let (text, sure) = self.transcribe_scored(samples).await?;
-            Ok(Transcribed { text, sure, words: Vec::new() })
-        })
-    }
-}
 
 /// Un appui en cours, vu des hypothèses partielles. Une fois fermé (au relâchement),
 /// plus aucune partielle n'est publiée : la transcription finale est toujours la dernière.
@@ -125,6 +90,7 @@ pub(crate) async fn run_partials(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::voice::VoiceError;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// Faux backend : répond après `delay` par le nombre d'échantillons reçus, et
