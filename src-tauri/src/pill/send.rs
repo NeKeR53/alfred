@@ -344,6 +344,122 @@ pub(crate) fn follows(text: &str, agent: &str) {
 }
 
 /// Les flèches demandées, par texte : la pastille est commune à tous les tests, son état ne se lit pas entre eux.
+impl Pill {
+    /// L’utilisateur attend encore la réponse à cette demande dans la pastille.
+    pub(super) fn waits_for(&self, generation: u64) -> bool {
+        generation == self.generation && self.dismissed != Some(generation)
+    }
+
+    /// Alfred prend la demande, que Laya n’a confiée à personne. `true` : ce que montre la pastille change.
+    pub(super) fn takes(&mut self, generation: u64) -> bool {
+        let current = self.phase == Phase::Thinking;
+        if !current || !self.waits_for(generation) || self.took {
+            return false;
+        }
+        self.took = true;
+        self.thinks()
+    }
+
+    /// Alfred a confié le travail : il attend le compte rendu, au repos. `true` : ce que montre la pastille change.
+    pub(super) fn entrusts(&mut self) -> bool {
+        let thought = self.reflects();
+        self.took = false;
+        self.hand_over() || thought
+    }
+
+    /// La demande dont les mots se montrent : Alfred y réfléchit, ou un agent l’a reçue.
+    pub(super) fn sent(&self) -> Option<&Sent> {
+        self.sent.as_ref().filter(|sent| {
+            let handed = !sent.to.is_empty() || sent.given_back;
+            self.waits_for(sent.generation) && (self.phase == Phase::Thinking || (handed && self.phase == Phase::Closed))
+        })
+    }
+
+    /// La pastille attend la réponse à sa demande, chez Alfred ou chez l’agent qui l’a reçue.
+    pub(super) fn awaits_reply(&self) -> bool {
+        self.thinks() || self.sent().is_some()
+    }
+
+    /// L’utilisateur parle, écrit ou écoute déjà autre chose.
+    pub(super) fn is_taken(&self) -> bool {
+        matches!(self.phase, Phase::Listening | Phase::Typing { .. } | Phase::Meeting { .. })
+    }
+
+    /// La demande est confiée sans tour d’Alfred (aiguilleur sûr de lui, ou correction) : « → Mails », et la barre
+    /// d’Alfred se repose (AP-91).
+    pub(super) fn hand_to(&mut self, generation: u64, text: &str, id: &str, name: &str) {
+        if !self.waits_for(generation) || self.is_taken() {
+            return;
+        }
+        let to = vec![Handed { id: id.to_string(), name: name.to_string(), worked: false }];
+        self.sent = Some(Sent { generation, text: text.to_string(), to, given_back: false, told: false });
+        self.hand_over();
+    }
+
+    /// L’agent dit que la demande n’est pas pour lui : Alfred la reprend, la flèche s’en va.
+    pub(super) fn give_back(&mut self, generation: u64, text: &str) {
+        if !self.waits_for(generation) || self.is_taken() {
+            return;
+        }
+        self.sent = Some(Sent { generation, text: text.to_string(), to: Vec::new(), given_back: true, told: false });
+        if self.phase == Phase::Closed {
+            self.phase = Phase::Thinking;
+        }
+        self.took = true;
+    }
+
+    /// Alfred confie à un agent la demande qu’il a reprise : la flèche suit. `true` : ce que montre la pastille change.
+    pub(super) fn follow(&mut self, text: &str, id: &str, name: &str) -> bool {
+        let Some(sent) = self.sent.as_mut().filter(|sent| sent.given_back && sent.text == text) else { return false };
+        if sent.to.iter().any(|known| known.id == id) {
+            return false;
+        }
+        sent.to.push(Handed { id: id.to_string(), name: name.to_string(), worked: false });
+        sent.told = false;
+        true
+    }
+
+    /// L’agent a rendu sa réponse, ou s’est arrêté : il n’a plus la demande.
+    pub(super) fn settle(&mut self, id: &str) -> bool {
+        let Some(sent) = self.sent.as_mut() else { return false };
+        let before = sent.to.len();
+        sent.to.retain(|known| known.id != id);
+        let changed = sent.to.len() != before;
+        if changed && sent.to.is_empty() {
+            self.sent = None;
+        }
+        changed
+    }
+
+    /// Le travail d’un agent change. Celui à qui Alfred a confié la demande reprise et qui s’arrête a fini.
+    pub(super) fn agent_works(&mut self, id: &str, busy: bool) -> bool {
+        let Some(sent) = self.sent.as_mut().filter(|sent| sent.given_back) else { return false };
+        let Some(agent) = sent.to.iter_mut().find(|known| known.id == id) else { return false };
+        if busy {
+            agent.worked = true;
+            return false;
+        }
+        agent.worked && self.settle(id)
+    }
+
+    /// Le tour d’Alfred est fini : sans agent, la demande n’attend plus personne.
+    pub(super) fn alfred_done(&mut self, generation: u64) {
+        if self.sent.as_ref().is_some_and(|sent| sent.generation == generation && sent.to.is_empty()) {
+            self.sent = None;
+        }
+    }
+
+    /// Un autre agent travaille à la demande : Alfred ne réfléchit plus, sa barre attend, au repos. La réponse se
+    /// montrera quand même. Rend `true` si la pastille a changé.
+    pub(super) fn hand_over(&mut self) -> bool {
+        if self.phase != Phase::Thinking {
+            return false;
+        }
+        self.phase = Phase::Closed;
+        true
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod arrows {
     use std::sync::Mutex;
