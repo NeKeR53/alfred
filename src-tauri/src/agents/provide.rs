@@ -120,6 +120,9 @@ impl Delegations for Tasks {
     fn root_coordinator(&self, state: &AppState, conversation: &str) -> Option<String> {
         super::delegation::root_coordinator(state, conversation)
     }
+    fn answering_coordinator(&self, state: &AppState, conversation: &str) -> Option<String> {
+        super::delegation::coordinator_of(state, conversation).filter(|coordinator| !super::delegation::runs_for_another(state, coordinator))
+    }
     fn is_delegate(&self, state: &AppState, conversation: &str) -> bool {
         super::delegation::is_delegate_conversation(state, conversation)
     }

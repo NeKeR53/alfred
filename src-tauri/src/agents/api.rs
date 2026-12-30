@@ -90,6 +90,8 @@ pub trait Approvals: Send + Sync {
 pub trait Delegations: Send + Sync {
     /// La coordinatrice en haut de la chaîne d’un délégué.
     fn root_coordinator(&self, state: &AppState, conversation: &str) -> Option<String>;
+    /// La coordinatrice qui a confié sa tâche à cette conversation, si quelqu’un peut lui répondre : ni page, ni délégué.
+    fn answering_coordinator(&self, state: &AppState, conversation: &str) -> Option<String>;
     fn is_delegate(&self, state: &AppState, conversation: &str) -> bool;
     fn task_title(&self, state: &AppState, task: &str) -> Option<String>;
     /// Le tour qui a confié la tâche.
