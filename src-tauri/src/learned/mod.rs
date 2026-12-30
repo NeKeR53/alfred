@@ -582,7 +582,7 @@ fn schedule_fit(state: &AppState, id: &str) {
         return;
     }
     // Le fil de fond tient l’état partagé d’Alfred ; les tests apprennent à la demande (`fit`).
-    let Some(state) = crate::pill::shared().filter(|shared| std::ptr::eq(shared.as_ref(), state)) else {
+    let Some(state) = AppState::running().filter(|shared| std::ptr::eq(shared.as_ref(), state)) else {
         return;
     };
     let Ok(key) = memory_key(&state, id) else { return };
@@ -838,7 +838,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "learned.journal" => Some(blocking(journal::read).await),
         "learned.decide" => Some(blocking(decide_command).await),
         "learned.model" => Some(blocking(|state, _| Ok(model::status(state))).await),
-        "learned.download" => Some(match crate::pill::shared() {
+        "learned.download" => Some(match AppState::running() {
             Some(shared) => model::download(shared.clone()).map(|()| model::status(&shared)),
             None => Err(AppError::new("Alfred démarre : réessayez dans un instant.")),
         }),

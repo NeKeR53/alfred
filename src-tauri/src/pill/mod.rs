@@ -97,7 +97,7 @@ mod written;
 pub mod windows;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -176,7 +176,6 @@ const MAX_SHOWN: usize = 12_000;
 const MAX_TEXT: usize = 4_000;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
-static STATE: OnceLock<Weak<AppState>> = OnceLock::new();
 
 /// Ce que montre la pastille, en dehors de la question.
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
@@ -843,7 +842,7 @@ fn show_windows(change: windows::Change) {
 }
 
 pub(crate) fn shared() -> Option<Arc<AppState>> {
-    STATE.get().and_then(Weak::upgrade)
+    AppState::running()
 }
 
 /// Tâche de fond de la pastille. Elle part de n’importe quel fil (raccourci global, menu de l’icône) et cède son fil
@@ -859,7 +858,7 @@ where
 /// Branche la pastille au démarrage : questions gardées, raccourci, événement « Parler à Alfred ».
 pub fn install(app: &AppHandle, state: &Arc<AppState>) {
     let _ = APP.set(app.clone());
-    let _ = STATE.set(Arc::downgrade(state));
+    state.runs();
     let mut cut = Vec::new();
     let stored_questions = match state.app_db.lock() {
         Ok(db) => {

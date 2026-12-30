@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 
 use rusqlite::Connection;
 use serde_json::Value;
@@ -23,6 +23,9 @@ pub struct ServerInfo {
 
 /// Réponse attendue de l’interface (exécution d’une fonction, carte de placement, accord de permission).
 pub type Pending = oneshot::Sender<Result<Value, String>>;
+
+/// L’Alfred qui tourne dans ce programme (`AppState::running`). Un essai en ouvre plusieurs et n’en désigne aucun.
+static RUNNING: OnceLock<Weak<AppState>> = OnceLock::new();
 
 pub struct AppState {
     /// Données d’Alfred hors de l’espace : réglages, accords, journal, index des conversations, marketplaces.
@@ -131,6 +134,15 @@ impl AppState {
             listening: Default::default(),
             switches: AtomicU64::new(0),
         })
+    }
+
+    /// Celui-ci est l’Alfred de l’utilisateur : dit une fois, au démarrage.
+    pub fn runs(self: &Arc<Self>) {
+        let _ = RUNNING.set(Arc::downgrade(self));
+    }
+
+    pub fn running() -> Option<Arc<Self>> {
+        RUNNING.get().and_then(Weak::upgrade)
     }
 
     /// Ce qu’un domaine garde dans cette instance.
