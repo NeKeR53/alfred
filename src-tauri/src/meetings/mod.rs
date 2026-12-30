@@ -44,7 +44,7 @@ use crate::ai_providers::Capability;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::permissions::Subject;
 use crate::state::AppState;
-use crate::voice::stt::{Transcribed, Transcriber};
+use crate::voice::stt::{Transcribed, Transcriber, Word};
 
 use alfred::Item;
 use chunker::Chunker;
@@ -551,13 +551,21 @@ fn split_plan(db: &rusqlite::Connection, id: &str, diarization: &Diarization) ->
     Ok(plan)
 }
 
+/// Le dernier tour du modèle peut s’arrêter un peu avant la fin du dernier mot d’un passage qu’il a pourtant entendu.
+const HEARD_SLACK: f64 = 0.5;
+
+/// La séparation a entendu tous les mots d’un passage : `heard`, la fin de son dernier tour (secondes).
+fn heard_all(words: &[Word], heard: f64) -> bool {
+    words.last().is_some_and(|word| word.1 as f64 / 1000.0 <= heard + HEARD_SLACK)
+}
+
 /// Coupe aux mots les passages dits par plusieurs voix, du dernier au premier (une coupe renumérote ceux qui suivent).
-/// Rend leur nombre.
-fn cut_at_words(db: &mut rusqlite::Connection, id: &str, turns: &[Vec<providers::Turn>; 3]) -> AppResult<usize> {
+/// Un passage pas entendu jusqu’au bout attend : une coupe ne se défait pas. Rend le nombre de passages coupés.
+fn cut_at_words(db: &mut rusqlite::Connection, id: &str, turns: &[Vec<providers::Turn>; 3], heard: f64) -> AppResult<usize> {
     let timed = store::segment_words(db, id)?;
     let mut cut = 0;
     for store::Span { idx, start, end, track } in store::segment_spans(db, id)?.into_iter().rev() {
-        let Some(words) = timed.get(&idx) else { continue };
+        let Some(words) = timed.get(&idx).filter(|words| heard_all(words, heard)) else { continue };
         let parts = words::pieces(&turns[track.map_or(0, |t| t + 1)], words, start, end);
         if !parts.is_empty() {
             store::split_segment(db, id, idx, &parts)?;
@@ -642,11 +650,10 @@ pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization, 
     // En direct, la séparation est en retard sur le texte. Une phrase dite après son dernier tour attend la passe
     // suivante : donnée à la voix la plus proche, elle prêterait ses mots, puis son nom, à quelqu’un d’autre.
     let heard = if finished { f64::INFINITY } else { diarization.turns.iter().map(|turn| turn.end).fold(0.0, f64::max) };
-    if finished {
-        let cut = cut_at_words(&mut db, id, &turns)?;
-        if cut > 0 {
-            log::info!("Réunion {id} : {cut} passages coupés aux mots");
-        }
+    // La coupe aux mots ne coûte rien : elle suit chaque passe, sous le même verrou que l’attribution.
+    let cut = cut_at_words(&mut db, id, &turns, heard)?;
+    if cut > 0 {
+        log::info!("Réunion {id} : {cut} passages coupés aux mots");
     }
     let spans = store::segment_spans(&db, id)?;
     let timed = store::segment_words(&db, id)?;
@@ -655,10 +662,11 @@ pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization, 
         .map(|span| {
             let turns = &turns[span.track.map_or(0, |t| t + 1)];
             let (start, end) = (span.start as f64 / 1000.0, span.end as f64 / 1000.0);
-            let speaker = if start < heard {
-                timed.get(&span.idx).and_then(|words| words::speaker(turns, words)).or_else(|| diarization.speaker_of(turns, span.track, start, end))
-            } else {
-                None
+            // Sans temps de mots, un passage commencé avant le dernier tour est nommé, comme avant.
+            let speaker = match timed.get(&span.idx) {
+                Some(words) if heard_all(words, heard) => words::speaker(turns, words).or_else(|| diarization.speaker_of(turns, span.track, start, end)),
+                None if start < heard => diarization.speaker_of(turns, span.track, start, end),
+                _ => None,
             };
             (span.idx, speaker.map(|s| s as i64))
         })

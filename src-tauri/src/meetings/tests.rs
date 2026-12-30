@@ -1050,6 +1050,36 @@ async fn a_passage_of_two_voices_is_cut_between_its_words() {
     }
 }
 
+/// En direct, la coupe suit chaque passe. Un passage que le modèle n’a pas entendu jusqu’au bout reste entier et sans
+/// nom ; il est coupé à la passe qui l’entend.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_passage_not_yet_heard_waits_without_a_name() {
+    let (_dir, state) = state();
+    let id = "20261230-100000-d1d1d1";
+    store::create(&db(&state).unwrap(), &store::NewMeeting { id, title: "Point", source: "record", status: "recording", language: "fr", model: "parakeet-ultra" }).unwrap();
+    {
+        let db = db(&state).unwrap();
+        let word = |start, end, text: &str| crate::voice::stt::Word(start, end, text.into());
+        store::add_segment(&db, id, 0, 4_000, "Bonjour. Salut.").unwrap();
+        store::set_segment_words(&db, id, 0, &[word(200, 900, "Bonjour."), word(2_400, 3_000, "Salut.")]).unwrap();
+        store::add_segment(&db, id, 4_000, 9_000, "Je commence, d’accord.").unwrap();
+        store::set_segment_words(&db, id, 1, &[word(4_200, 5_000, "Je"), word(5_000, 6_000, "commence,"), word(8_000, 8_600, "d’accord.")]).unwrap();
+    }
+    let turn = |start, end, speaker| providers::Turn { start, end, speaker };
+    let read = || {
+        let segments = store::segments(&db(&state).unwrap(), id).unwrap();
+        segments.iter().map(|s| (s["text"].as_str().unwrap().to_string(), s["speaker"].as_i64())).collect::<Vec<_>>()
+    };
+    let text = |text: &str, speaker| (text.to_string(), speaker);
+    let embeddings = vec![vec![1.0, 0.0], vec![0.0, 1.0]];
+    let early = Diarization { turns: vec![turn(0.0, 1.0, 0), turn(2.3, 3.1, 1), turn(4.1, 5.5, 0)], embeddings: embeddings.clone(), ..Default::default() };
+    apply_diarization(&state, id, &early, Names::KeepNumbers, false).unwrap();
+    assert_eq!(read(), [text("Bonjour.", Some(0)), text("Salut.", Some(1)), text("Je commence, d’accord.", None)]);
+    let later = Diarization { turns: vec![turn(0.0, 1.0, 0), turn(2.3, 3.1, 1), turn(4.1, 6.1, 0), turn(7.9, 8.7, 1)], embeddings, ..Default::default() };
+    apply_diarization(&state, id, &later, Names::KeepNumbers, false).unwrap();
+    assert_eq!(read(), [text("Bonjour.", Some(0)), text("Salut.", Some(1)), text("Je commence,", Some(0)), text("d’accord.", Some(1))]);
+}
+
 /// Dit si le son reçu est une voix, un silence ou rien.
 #[derive(Default)]
 struct Levels(Mutex<Vec<&'static str>>);
