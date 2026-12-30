@@ -7,6 +7,8 @@
 //! L’interface ne choisit ni le programme, ni ses arguments, ni son environnement ; elle n’écrit jamais sur l’entrée
 //! d’un CLI et ne reçoit ni ligne du protocole, ni jeton, ni mot de passe, ni sortie d’erreur brute.
 
+use super::api::SkillWatch;
+pub use super::api::{Autonomy, Harness};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -30,32 +32,6 @@ const MAX_FILES: usize = 64;
 /// Texte remis au CLI pour un message qui n’a que des pièces jointes, faute de quoi Claude Code et Codex ignoraient un
 /// texte vide.
 pub const ATTACHMENTS_ONLY_TEXT: &str = "Analyse les fichiers joints.";
-
-/// Liberté d’action de l’agent.
-///
-/// - `ask` : libre dans ses dossiers, une carte d’accord pour le reste (page Agent, par défaut) ;
-/// - `strict` : une carte d’accord à chaque écriture et chaque commande ;
-/// - `auto` : le mode **complet** — l’agent fait ce qu’il veut, sans aucune demande ;
-/// - `workspace` : le mode **espace de travail** — l’agent n’agit que dans son dossier de travail, sans demande ;
-///   tout ce qui en sortirait est refusé, jamais proposé.
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub enum Autonomy {
-    #[default]
-    Ask,
-    Strict,
-    Auto,
-    Workspace,
-}
-
-/// Harnais, modèle et effort d’un agent. Ce qui manque revient au choix par défaut : pour une session, le modèle et
-/// l’effort par défaut du CLI.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Harness {
-    pub provider: Option<String>,
-    pub model: Option<String>,
-    pub effort: Option<String>,
-}
 
 /// Modèle proposé par un harnais : `id` est celui que garde la conversation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
@@ -767,16 +743,30 @@ pub fn harness_of(state: &AppState, conversation: &str) -> Option<Harness> {
 /// (AP-88) : les mêmes que pour la commande lancée par l’agent. `None` sans session, ou pour une conversation que le
 /// cœur ne surveille pas (page, appel unique), qui garde ses propres limites.
 pub fn skill_gate(state: &AppState, conversation: &str) -> Option<crate::code_mode_skills::Gate> {
+    skill_watch(state, conversation).map(gate)
+}
+
+fn gate(SkillWatch { watch, homes, free }: SkillWatch) -> crate::code_mode_skills::Gate {
+    crate::code_mode_skills::gate_of(&watch, homes, free)
+}
+
+/// Ce dont [`skill_gate`] est fait.
+pub(crate) fn skill_watch(state: &AppState, conversation: &str) -> Option<SkillWatch> {
     let entry = entry_of(state, conversation)?;
     let watch = entry.sink.watch.clone()?;
     // Les skills de la fiche se relisent : un skill coché pendant la session sert tout de suite.
     let homes = crate::agent_skill_fence::skill_fence(state, conversation).map(|fence| fence.allowed).unwrap_or_default();
-    Some(crate::code_mode_skills::gate_of(&watch, homes, entry.autonomy == Autonomy::Auto))
+    Some(SkillWatch { watch, homes, free: entry.autonomy == Autonomy::Auto })
 }
 
 /// Les mêmes gardes pour le script gardé d’un agent, lancé par une automatisation sans session (AP-97) : les skills de sa
 /// fiche, relus à chaque passage, comme à l’ouverture d’une session dans le dossier de l’espace.
 pub fn agent_skill_gate(state: &AppState, agent: &str) -> AppResult<crate::code_mode_skills::Gate> {
+    agent_skill_watch(state, agent).map(gate)
+}
+
+/// Ce dont [`agent_skill_gate`] est fait.
+pub(crate) fn agent_skill_watch(state: &AppState, agent: &str) -> AppResult<SkillWatch> {
     crate::agent_roster::usable(state, agent)?;
     let space = state.space()?;
     let root = space.root.to_string_lossy().to_string();
@@ -789,8 +779,8 @@ pub fn agent_skill_gate(state: &AppState, agent: &str) -> AppResult<crate::code_
         }
         None => options.add_skills(),
     }
-    let watch = crate::agent_outside::Watch::of(state, &options).ok_or_else(|| AppError::new("Les skills de l’agent sont illisibles."))?;
-    Ok(crate::code_mode_skills::gate_of(&watch, homes, crate::agent_roster::passage_is_free(state, agent)))
+    let watch = Arc::new(crate::agent_outside::Watch::of(state, &options).ok_or_else(|| AppError::new("Les skills de l’agent sont illisibles."))?);
+    Ok(SkillWatch { watch, homes, free: crate::agent_roster::passage_is_free(state, agent) })
 }
 
 /// Tour de la conversation auquel l’agent travaille (`TASK_TURN`, `MISSION_TURN`… de la coquille) ; `None` sans session.

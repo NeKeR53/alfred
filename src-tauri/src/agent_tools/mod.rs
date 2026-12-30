@@ -33,7 +33,7 @@ mod pill;
 #[cfg(test)]
 mod tests;
 
-pub use agents::{handle, OfferedFunction};
+pub use agents::handle;
 pub(crate) use agents::{grant_agent, GrantRequest};
 pub(crate) use crate::conversation_scope::{plain_passage_of, scope_of, tool_scope};
 #[cfg(test)]

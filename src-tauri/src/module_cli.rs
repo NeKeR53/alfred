@@ -15,14 +15,13 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{json, Value};
 
-pub use crate::functions::api::{declaration_problems, requirement, CliDecl, Op};
-#[cfg(test)]
-use crate::space::ClientNeed;
+pub use crate::functions::api::{declaration_problems, requirement, Op};
 use crate::cli_account::OptionsFile;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::permissions::Subject;
 use crate::space::{ModuleManifest, Space};
 use crate::state::AppState;
+pub use crate::space::api::CliDecl;
 
 /// Délai d’un appel sans `timeout` donné, et délai maximal.
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);

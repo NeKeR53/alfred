@@ -9,94 +9,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::error::{AppError, AppResult};
 use crate::space::{
     account_key, slug, valid_id, Override, Problem, ResolvedPage, ResolvedSection, Space, SpaceManifest,
 };
+pub use crate::space::api::{MenuPage, MenuTab, PageTemplate, SectionTemplate, PendingMenu};
 #[cfg(test)]
 pub use crate::space::api::forget_module;
 pub use crate::space::api::rewrite;
 
 pub use crate::clients::compatible_clients;
-
-/// Page de l’utilisateur : une entrée du menu, avec ses onglets.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct MenuPage {
-    /// `module/section`, ou `module/section@suffixe` pour une copie.
-    pub id: String,
-    /// Section déclarée qui donne son apparence par défaut (nom, icône, couleur).
-    pub section: String,
-    /// Nom choisi à la création ; un nom donné ensuite dans le menu (`layout.overrides`) passe devant.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub icon: Option<String>,
-    pub tabs: Vec<MenuTab>,
-}
-
-/// Onglet d’une page de l’utilisateur : un modèle de page avec ses comptes.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct MenuTab {
-    /// Référence de l’onglet : `module/page`, ou `module/page@suffixe`.
-    pub id: String,
-    /// Modèle : la page déclarée, `module/page`.
-    pub page: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub icon: Option<String>,
-    /// Compte choisi pour chaque besoin du modèle (`jira` → `acme`). Un besoin absent prend le compte par défaut.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub accounts: BTreeMap<String, String>,
-}
-
-/// Modèle de page proposé par un module.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PageTemplate {
-    /// `module/page`.
-    pub reference: String,
-    pub module: String,
-    pub title: String,
-    pub icon: Option<String>,
-    pub description: String,
-    /// Section déclarée où le module le range (`module/section`).
-    pub section: String,
-    /// Besoins clients du modèle (et de son panneau), dans l’ordre de déclaration.
-    pub needs: Vec<String>,
-    /// Besoin dont la page montre un compte (`perInstance`) : sans compte, elle attend.
-    pub per_instance: Option<String>,
-}
-
-/// Section déclarée par un module : l’apparence d’une page et ses onglets par défaut.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SectionTemplate {
-    pub id: String,
-    pub module: String,
-    pub label: String,
-    pub icon: Option<String>,
-    pub icon_url: Option<String>,
-    pub color: Option<String>,
-    /// Modèles rangés dans cette section, dans leur ordre de déclaration.
-    pub pages: Vec<String>,
-    /// Le module la propose hors du menu (`hiddenByDefault`) : elle s’ouvre par Ctrl+K ou par un lien.
-    pub hidden_by_default: bool,
-}
-
-/// Menu calculé, à écrire dans `alfred.json` quand il diffère de celui du disque.
-#[derive(Debug, Clone)]
-pub struct PendingMenu {
-    pub menu: Vec<MenuPage>,
-    /// Modèles déjà proposés à l’utilisateur (`layout.menuTemplates`).
-    pub known: Vec<String>,
-    /// Sections qui viennent d’arriver et que leur module propose hors du menu.
-    pub hidden: Vec<String>,
-}
 
 /// Une écriture d’`alfred.json` à la fois, de la lecture à l’écriture, entre les gestes de l’utilisateur et le menu
 /// calculé par une relecture.

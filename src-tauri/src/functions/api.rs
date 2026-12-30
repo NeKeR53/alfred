@@ -4,7 +4,7 @@
 //! d’autres contrats. Un appelant passe par `state.port::<dyn functions::api::…>()` (`docs/domaines.md`).
 #![allow(dead_code)]
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,8 +15,8 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
-use crate::accounts::api::AccountDecl;
 use crate::error::{AppError, AppResult};
+use crate::space::api::CliDecl;
 use crate::space::types::{ClientNeed, Space};
 use crate::state::AppState;
 
@@ -77,83 +77,7 @@ pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
 
 // --- Programmes et déclarations d’un module ----------------------------------------------------------------------
 
-/// Langage d’une fonction. `ts` (par défaut) s’exécute dans l’interface, les autres sont des scripts.
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum Runtime {
-    #[default]
-    Ts,
-    Bash,
-    Pwsh,
-    Python,
-}
-
-impl Runtime {
-    pub fn extension(self) -> &'static str {
-        match self {
-            Runtime::Ts => "ts",
-            Runtime::Bash => "sh",
-            Runtime::Pwsh => "ps1",
-            Runtime::Python => "py",
-        }
-    }
-
-    /// Le code ne contient que des commentaires et des lignes vides : il réussit sans rien faire.
-    pub fn does_nothing(self, code: &str) -> bool {
-        let (line, blocks): (&str, &[(&str, &str)]) = match self {
-            Runtime::Ts => ("//", &[("/*", "*/")]),
-            Runtime::Bash => ("#", &[]),
-            Runtime::Pwsh => ("#", &[("<#", "#>")]),
-            // Un texte seul en tête d’un fichier Python est sa description.
-            Runtime::Python => ("#", &[("\"\"\"", "\"\"\""), ("'''", "'''")]),
-        };
-        let mut rest = code.trim_start_matches('\u{feff}').trim_start();
-        while !rest.is_empty() {
-            rest = if let Some((open, close)) = blocks.iter().find(|(open, _)| rest.starts_with(open)) {
-                rest[open.len()..].split_once(close).map_or("", |(_, after)| after)
-            } else if rest.starts_with(line) {
-                rest.split_once('\n').map_or("", |(_, after)| after)
-            } else {
-                return false;
-            }
-            .trim_start();
-        }
-        true
-    }
-
-    pub fn is_script(self) -> bool {
-        self != Runtime::Ts
-    }
-
-    pub fn is_ts(&self) -> bool {
-        *self == Runtime::Ts
-    }
-
-    /// Nom de l’interpréteur et façon de l’installer, pour le message d’un interpréteur introuvable.
-    pub fn missing_message(self) -> String {
-        match self {
-            Runtime::Ts => String::new(),
-            Runtime::Bash => if cfg!(windows) {
-                "Interpréteur bash introuvable : installer Git for Windows (Git Bash). Le bash de WSL n’est pas utilisé."
-            } else {
-                "Interpréteur bash introuvable dans le PATH."
-            }
-            .to_string(),
-            Runtime::Pwsh => if cfg!(windows) {
-                "Interpréteur PowerShell introuvable (ni pwsh ni powershell.exe)."
-            } else {
-                "Interpréteur PowerShell introuvable : installer PowerShell 7 (`brew install --cask powershell`), qui fournit `pwsh`."
-            }
-            .to_string(),
-            Runtime::Python => if cfg!(windows) {
-                "Interpréteur Python introuvable : installer Python 3 depuis python.org (l’alias du Microsoft Store ne suffit pas)."
-            } else {
-                "Interpréteur Python introuvable : installer Python 3 (`python3`)."
-            }
-            .to_string(),
-        }
-    }
-}
+pub use crate::space::api::{ModuleAgent, Runtime};
 
 /// Délai maximal d’un appel, comme pour une fonction TypeScript.
 pub const TIMEOUT: Duration = Duration::from_secs(120);
@@ -161,27 +85,6 @@ pub const TIMEOUT: Duration = Duration::from_secs(120);
 pub struct Interpreter {
     pub program: PathBuf,
     pub args: Vec<String>,
-}
-
-/// `agent` de `module.json`. Vide : rien d’imposé.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct ModuleAgent {
-    /// `strict` (toujours demander), `workspace` (seulement son dossier) ou `ask` (demander hors de ses dossiers).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub autonomy: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub provider: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub effort: Option<String>,
-}
-
-impl ModuleAgent {
-    pub fn is_empty(&self) -> bool {
-        self.autonomy.is_none() && self.provider.is_none() && self.model.is_none() && self.effort.is_none()
-    }
 }
 
 /// Harnais, modèle et effort propres à un module.
@@ -265,34 +168,6 @@ pub fn find_interpreter(runtime: Runtime, path: &str, windows: bool, extra: &[Pa
 }
 
 // --- Outil en ligne de commande d’un module ----------------------------------------------------------------------
-
-/// Un outil en ligne de commande déclaré par un module.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct CliDecl {
-    /// Nom du programme, cherché dans le PATH (`gws`). Par défaut, le nom de l’outil.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub command: String,
-    /// Version attendue : `>=0.4`, `^1.2`, `1.2.3` (au moins celle-ci).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub version: Option<String>,
-    /// Commande d’installation par système : `mac`, `windows`, `linux`. Alfred la montre, ne la lance jamais ; sous
-    /// Windows, l’onboarding propose à la place `scoop install` (voir `scoop_package`).
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub install: BTreeMap<String, String>,
-    /// Premiers arguments permis (`["gmail", "drive"]`). Vide : tous.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub allow: Vec<String>,
-    /// Comment l’outil reçoit un compte du module, quand l’appel en nomme un.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub account: Option<AccountDecl>,
-}
-
-impl CliDecl {
-    pub fn program(&self, name: &str) -> String {
-        if self.command.trim().is_empty() { name.to_string() } else { self.command.trim().to_string() }
-    }
-}
 
 /// Problèmes de forme d’une déclaration (`check`, `structure`).
 pub fn declaration_problems(owner: &str, name: &str, decl: &CliDecl, needs: &[ClientNeed]) -> Vec<String> {

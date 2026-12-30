@@ -63,47 +63,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, OnceLock};
 
-use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::error::{arg, AppError, AppResult};
 use crate::state::AppState;
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub enum Provider {
-    Claude,
-    Codex,
-    Opencode,
-}
-
-/// Les identifiants des harnais ([`Provider::id`]).
-pub(crate) const PROVIDERS: [&str; 3] = ["claude", "codex", "opencode"];
-
 impl Provider {
-    /// Identifiant du harnais, celui que gardent les conversations et les tâches déléguées.
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::Claude => "claude",
-            Self::Codex => "codex",
-            Self::Opencode => "opencode",
-        }
-    }
-
-    /// Nom affiché du harnais.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Claude => "Claude Code",
-            Self::Codex => "Codex",
-            Self::Opencode => "OpenCode",
-        }
-    }
-
-    /// Nom affiché d’un identifiant de harnais ; inconnu, il se dit tel quel.
-    pub fn label_of(id: &str) -> &str {
-        [Self::Claude, Self::Codex, Self::Opencode].into_iter().find(|provider| provider.id() == id).map_or(id, |provider| provider.label())
-    }
-
     /// Programme du CLI : il porte le nom du harnais.
     fn program(self) -> &'static str {
         self.id()
@@ -299,16 +264,7 @@ pub(crate) fn checked_dir(path: &str) -> AppResult<&str> {
     }
 }
 
-pub(crate) fn simple_value(name: &str, value: &str) -> AppResult<()> {
-    let valid = !value.is_empty()
-        && value.len() <= 200
-        && value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '/' | '[' | ']'));
-    if valid {
-        Ok(())
-    } else {
-        Err(AppError::new(format!("Option d’agent invalide : {name}.")))
-    }
-}
+pub(crate) use api::{simple_value, Provider, PROVIDERS};
 
 /// Destination des sorties d’un agent. Dans la fenêtre, comme dans OneApp, un `Channel` Tauri propre à la session :
 /// rapide et sans perte. Le bus d’événements commun, borné, jette les messages quand la fenêtre prend du retard,

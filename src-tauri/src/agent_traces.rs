@@ -11,6 +11,7 @@
 //! lui-même, quand il en faut un (la question pour l’agent visé, la demande pour Alfred), passe par la file des échanges
 //! (`agent_roster::claim_lateral`), à part.
 
+pub use crate::agents::api::{Kind, USER, WORKER};
 use std::sync::Arc;
 
 use rusqlite::{params, Connection};
@@ -26,27 +27,6 @@ pub const EVENT: &str = "roster:trace";
 const KEPT: i64 = 500;
 /// Traces rendues au plus par une lecture.
 const MAX_READ: usize = 200;
-
-/// Celui qui fait un travail sans agent de métier : un délégué d’Alfred.
-pub const WORKER: &str = "worker";
-/// Celui à qui parle la voix.
-pub const USER: &str = "user";
-
-/// Nature d’une trace, celle que la vue montre (`AgentMessage` de socle-ui).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Question,
-    Information,
-    Answer,
-    MissionRequest,
-    MissionReport,
-    /// Travail qu’Alfred confie, à un agent ou à un worker (AP-46).
-    Mission,
-    /// Phrase dite à voix haute à l’utilisateur (AP-66), écrite nulle part ailleurs.
-    Spoken,
-    /// Question posée à l’utilisateur par `ask_user` (AP-159).
-    Asked,
-}
 
 impl Kind {
     fn as_str(self) -> &'static str {

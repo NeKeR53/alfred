@@ -1,6 +1,13 @@
 //! La vue calculée de l’espace, telle que l’interface et les agents la lisent.
 
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
 use super::*;
+use crate::space::types::{ClientNeed, Origin, Publication};
+use crate::studio::api::Diagnostic;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Vue calculée pour l’interface
@@ -26,11 +33,11 @@ pub struct Snapshot {
     /// commande qui envoie la vue à l’interface.
     pub examples: Vec<String>,
     /// Modèles de pages des modules, que l’utilisateur ajoute comme pages ou comme onglets.
-    pub templates: Vec<crate::menu::PageTemplate>,
+    pub templates: Vec<PageTemplate>,
     /// Sections déclarées : l’apparence d’une page et ses onglets par défaut.
-    pub section_templates: Vec<crate::menu::SectionTemplate>,
+    pub section_templates: Vec<SectionTemplate>,
     /// Sections créées par les modules installés (`menu.addSection`), dans l’ordre de création.
-    pub created_sections: Vec<crate::menu_sections::CreatedSection>,
+    pub created_sections: Vec<CreatedSection>,
     /// Onglets qui se servent de chaque compte (`client/instance` → références).
     pub account_usage: BTreeMap<String, Vec<String>>,
     /// Services dont les comptes peuvent servir à chaque besoin d’un modèle (`module/besoin` → clients), le sien
@@ -38,7 +45,7 @@ pub struct Snapshot {
     pub compatible_clients: BTreeMap<String, Vec<String>>,
     /// Menu calculé qui n’est pas encore sur le disque (espace d’avant, modèles nouveaux) : `persist_menu` l’écrit.
     #[serde(skip)]
-    pub pending_menu: Option<crate::menu::PendingMenu>,
+    pub pending_menu: Option<PendingMenu>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -101,7 +108,7 @@ pub struct ResolvedPage {
     pub waiting: Option<String>,
     /// Page agent : sa déclaration ; la coquille la rend elle-même.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub agent: Option<crate::agent_pages::AgentPageDecl>,
+    pub agent: Option<AgentPageDecl>,
 }
 
 /// Page qui est pour chaque compte d’un client : ce que la fiche d’un compte propose d’ajouter.
@@ -147,7 +154,7 @@ pub struct ModuleSummary {
     pub sync: Vec<String>,
     /// Agent des pages imposé par le module (`agent` de `module.json`) ; absent : rien d’imposé.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub agent: Option<crate::module_agent::ModuleAgent>,
+    pub agent: Option<ModuleAgent>,
     /// Ce que le module envoie dans la mémoire ; absent : rien, et pas de réglage.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory: Option<MemoryDecl>,
@@ -197,4 +204,84 @@ pub struct ResolvedFunction {
 pub struct Problem {
     pub module: String,
     pub message: String,
+}
+
+/// Modèle de page proposé par un module.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageTemplate {
+    /// `module/page`.
+    pub reference: String,
+    pub module: String,
+    pub title: String,
+    pub icon: Option<String>,
+    pub description: String,
+    /// Section déclarée où le module le range (`module/section`).
+    pub section: String,
+    /// Besoins clients du modèle (et de son panneau), dans l’ordre de déclaration.
+    pub needs: Vec<String>,
+    /// Besoin dont la page montre un compte (`perInstance`) : sans compte, elle attend.
+    pub per_instance: Option<String>,
+}
+
+/// Section déclarée par un module : l’apparence d’une page et ses onglets par défaut.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SectionTemplate {
+    pub id: String,
+    pub module: String,
+    pub label: String,
+    pub icon: Option<String>,
+    pub icon_url: Option<String>,
+    pub color: Option<String>,
+    /// Modèles rangés dans cette section, dans leur ordre de déclaration.
+    pub pages: Vec<String>,
+    /// Le module la propose hors du menu (`hiddenByDefault`) : elle s’ouvre par Ctrl+K ou par un lien.
+    pub hidden_by_default: bool,
+}
+
+/// Menu calculé, à écrire dans `alfred.json` quand il diffère de celui du disque.
+#[derive(Debug, Clone)]
+pub struct PendingMenu {
+    pub menu: Vec<MenuPage>,
+    /// Modèles déjà proposés à l’utilisateur (`layout.menuTemplates`).
+    pub known: Vec<String>,
+    /// Sections qui viennent d’arriver et que leur module propose hors du menu.
+    pub hidden: Vec<String>,
+}
+
+/// Emplacement demandé pour une nouvelle page.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum PlaceTarget {
+    /// Nouvelle entrée du menu de gauche : crée un module local et sa section.
+    Menu {
+        label: String,
+        #[serde(default)]
+        icon: Option<String>,
+        #[serde(default)]
+        color: Option<String>,
+        #[serde(default, rename = "hiddenByDefault", skip_serializing_if = "std::ops::Not::not")]
+        hidden_by_default: bool,
+    },
+    Tab { section: String },
+    Panel {
+        page: String,
+        #[serde(default)]
+        role: PanelRole,
+    },
+    Settings,
+    /// Vue de conversation du module `module` de `place_page` : ouverte par l’agent à droite d’une conversation.
+    Conversation,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlacedPage {
+    pub module: String,
+    pub page: String,
+    pub reference: String,
+    /// Chemin absolu du fichier que l’agent doit écrire.
+    pub file: String,
+    pub module_dir: String,
 }
