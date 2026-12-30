@@ -9,13 +9,14 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::held::Taken;
+use crate::liveness::recording;
+pub(crate) use crate::liveness::{forever, invented_sound, recording_beat, trial_sound};
 use crate::state::AppState;
 
 /// Redémarrer Alfred quand il est bloqué (l’utilisateur a dit oui). Éteint, il est seulement prévenu.
@@ -34,25 +35,7 @@ const TRIAL_ENV: &str = "ALFRED_TEST_FREEZE";
 const TRIAL_SOUND_ENV: &str = "ALFRED_TEST_SOUND";
 /// Redémarrages au plus par heure : pas de boucle.
 const PER_HOUR: usize = 2;
-/// Un enregistrement qui n’a rien reçu depuis ce temps n’avance plus.
-const RECORDING_ALIVE: Duration = Duration::from_secs(10);
 const FILE: &str = "restarts.json";
-
-/// Dernier son reçu d’une réunion ou d’une dictée, en millisecondes d’éveil. Sans verrou.
-static HEARD: AtomicU64 = AtomicU64::new(0);
-
-/// Copie d’essai au son inventé ([`TRIAL_SOUND_ENV`]).
-static TRIAL_SOUND: AtomicBool = AtomicBool::new(false);
-
-/// Une réunion ou une dictée vient de recevoir du son.
-pub fn recording_beat() {
-    HEARD.store(crate::awake::now().as_millis() as u64, Ordering::Relaxed);
-}
-
-fn recording(now: Duration) -> bool {
-    let heard = HEARD.load(Ordering::Relaxed);
-    heard != 0 && now.checked_sub(Duration::from_millis(heard)).is_some_and(|silent| silent < RECORDING_ALIVE)
-}
 
 /// Un verrou tenu depuis trop longtemps.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -246,23 +229,6 @@ fn trial_file(identifier: &str, value: Option<std::ffi::OsString>) -> Option<Pat
     value.filter(|value| !value.is_empty()).map(PathBuf::from)
 }
 
-/// Le micro se remplace-t-il par un son inventé ? Jamais dans l’Alfred de l’utilisateur.
-pub(crate) fn trial_sound() -> bool {
-    TRIAL_SOUND.load(Ordering::Relaxed)
-}
-
-/// Ce son inventé : un souffle, dix fois par seconde, jusqu’à l’arrêt.
-pub(crate) fn invented_sound(rate: u32, mut push: impl FnMut(&[f32]) + Send + 'static) -> (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>) {
-    let (stop, stopped) = std::sync::mpsc::channel::<()>();
-    let chunk: Vec<f32> = (0..rate / 10).map(|at| if at % 80 < 40 { 0.01 } else { -0.01 }).collect();
-    let thread = std::thread::spawn(move || {
-        while stopped.recv_timeout(Duration::from_millis(100)) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
-            push(&chunk);
-        }
-    });
-    (stop, thread)
-}
-
 /// Une dictée d’essai de `seconds` : la prise de son d’une vraie dictée, au son inventé.
 fn dictate(seconds: u64) {
     use crate::voice::capture::AudioSource;
@@ -301,15 +267,8 @@ fn freeze(name: &str, state: &AppState) {
     }
 }
 
-/// Endort le fil pour toujours : ce qu’il tient ne sera pas rendu.
-pub(crate) fn forever() -> ! {
-    loop {
-        std::thread::park();
-    }
-}
-
 fn watch_trial(identifier: &str, state: &Arc<AppState>) {
-    TRIAL_SOUND.store(trial_file(identifier, std::env::var_os(TRIAL_SOUND_ENV)).is_some(), Ordering::Relaxed);
+    crate::liveness::set_trial_sound(trial_file(identifier, std::env::var_os(TRIAL_SOUND_ENV)).is_some());
     let Some(file) = trial_file(identifier, std::env::var_os(TRIAL_ENV)) else { return };
     let state = state.clone();
     std::thread::spawn(move || loop {

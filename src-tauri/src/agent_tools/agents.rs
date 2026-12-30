@@ -158,37 +158,6 @@ pub(crate) async fn grant_agent(state: &Shared, request: GrantRequest) -> AppRes
     Ok(crate::folders::plain(&cwd))
 }
 
-/// Entrée d’une fonction appelée par l’agent : les entrées imposées par le demandeur l’emportent sur les siennes.
-pub(crate) fn with_fixed_input(scope: Option<&AgentScope>, reference: &str, input: Value) -> Value {
-    let Some(fixed) = scope.and_then(|scope| scope.inputs.get(reference)).and_then(Value::as_object) else {
-        return input;
-    };
-    let mut merged = match input {
-        Value::Object(object) => object,
-        _ => serde_json::Map::new(),
-    };
-    for (key, value) in fixed {
-        merged.insert(key.clone(), value.clone());
-    }
-    Value::Object(merged)
-}
-
-/// Schéma d’entrée montré au modèle (`alfred api`) : sans les champs imposés, qu’il n’a pas à fournir.
-pub(crate) fn without_fixed_fields(scope: Option<&AgentScope>, reference: &str, mut schema: Value) -> Value {
-    let Some(fixed) = scope.and_then(|scope| scope.inputs.get(reference)).and_then(Value::as_object) else {
-        return schema;
-    };
-    if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
-        for key in fixed.keys() {
-            properties.remove(key);
-        }
-    }
-    if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
-        required.retain(|name| name.as_str().is_none_or(|name| !fixed.contains_key(name)));
-    }
-    schema
-}
-
 pub async fn handle(state: &Shared, command: &str, args: &Value) -> Option<AppResult<Value>> {
     if command != "frame.agents.authorize" {
         return None;

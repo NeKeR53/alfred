@@ -4,8 +4,7 @@
   "role": "Déclencheurs, planning, passages.",
   "modules": [
     "automations",
-    "automations::api",
-    "listening_pass"
+    "automations::api"
   ],
   "remaining": [
     "automations → agent_pages",

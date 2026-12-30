@@ -6,6 +6,7 @@
 use chrono::Datelike;
 
 use super::*;
+use super::api::Responsible;
 
 /// Comptes rendus gardés par automatisation.
 const REPORTS_KEPT: i64 = 200;
@@ -35,17 +36,19 @@ pub struct Owners {
 
 impl Owners {
     fn from_roster(roster: &[crate::agent_roster::Agent]) -> Self {
+        let readable = roster.iter().filter(|agent| agent.error.is_none());
+        Self::from_sheets(&readable.map(|agent| Responsible { id: agent.definition.id.clone(), built_in: agent.built_in, triggers: agent.definition.triggers.clone() }).collect::<Vec<_>>())
+    }
+
+    fn from_sheets(agents: &[Responsible]) -> Self {
         let mut owners = Self::default();
-        for agent in roster {
-            if agent.error.is_some() {
-                continue;
-            }
-            owners.known.insert(agent.definition.id.clone());
+        for agent in agents {
+            owners.known.insert(agent.id.clone());
             if agent.built_in {
                 continue;
             }
-            for trigger in &agent.definition.triggers {
-                owners.triggers.entry(trigger.clone()).or_insert_with(|| agent.definition.id.clone());
+            for trigger in &agent.triggers {
+                owners.triggers.entry(trigger.clone()).or_insert_with(|| agent.id.clone());
             }
         }
         owners
@@ -686,12 +689,19 @@ pub fn apply_correction(state: &AppState, reviewer: &str, reviewed: &str, args: 
 
 /// Échecs pas encore vus, par responsable : le compteur de son entrée dans le menu.
 pub fn unseen_failures(state: &AppState, roster: &[crate::agent_roster::Agent]) -> HashMap<String, usize> {
+    counted(state, &Owners::from_roster(roster))
+}
+
+pub fn unseen_failures_of(state: &AppState, agents: &[Responsible]) -> HashMap<String, usize> {
+    counted(state, &Owners::from_sheets(agents))
+}
+
+fn counted(state: &AppState, owners: &Owners) -> HashMap<String, usize> {
     let mut counts = HashMap::new();
     let Some(space) = state.try_space() else { return counts };
-    let owners = Owners::from_roster(roster);
     let Ok(all) = lock_db(state).and_then(|db| load_all(&db, &space.key())) else { return counts };
     for automation in all.iter().filter(|automation| automation.unseen_failure) {
-        *counts.entry(owner_of(automation, &owners)).or_insert(0) += 1;
+        *counts.entry(owner_of(automation, owners)).or_insert(0) += 1;
     }
     counts
 }

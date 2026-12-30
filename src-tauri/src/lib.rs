@@ -37,6 +37,7 @@ mod clients;
 mod tool_accounts;
 mod code_mode;
 mod code_mode_skills;
+mod conversation_scope;
 mod desk;
 mod commands;
 mod composants;
@@ -84,6 +85,7 @@ mod layout;
 mod libraries;
 mod links;
 mod listening_pass;
+mod liveness;
 #[cfg(test)]
 mod layering;
 #[cfg(test)]
