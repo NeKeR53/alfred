@@ -356,20 +356,6 @@ fn merge_skill(root: &Path, manifest: &mut ModuleManifest) {
     manifest.skill_link = Some(link);
 }
 
-/// Le manifeste tel qu’il s’écrit dans `module.json` : sans ce que le skill y a ajouté en mémoire.
-pub fn stripped(manifest: &ModuleManifest) -> std::borrow::Cow<'_, ModuleManifest> {
-    let Some(link) = &manifest.skill_link else { return std::borrow::Cow::Borrowed(manifest) };
-    let mut written = manifest.clone();
-    written.functions.retain(|function| !link.files.contains_key(&function.id));
-    written.clients.retain(|client| !link.clients.contains(&client.id));
-    written.cli.retain(|tool, _| !link.cli.contains(tool));
-    if link.python {
-        written.python = PythonDecl::default();
-    }
-    written.skill_link = None;
-    std::borrow::Cow::Owned(written)
-}
-
 /// Fichier d’une fonction apportée par un skill.
 pub fn function_file(manifest: &ModuleManifest, function: &str) -> Option<PathBuf> {
     manifest.skill_link.as_ref()?.function_file(function)
@@ -544,6 +530,7 @@ pub fn warnings(manifest: &ModuleManifest) -> Vec<String> {
 }
 
 /// Problèmes du lien avec le skill, pour `check`.
+#[cfg(test)]
 pub fn problems(manifest: &ModuleManifest) -> Vec<String> {
     manifest.skill_link.as_ref().map(|link| link.problems.clone()).unwrap_or_default()
 }

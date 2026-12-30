@@ -24,8 +24,10 @@ use crate::{
 pub fn register(ports: &Ports) {
     ports.provide::<dyn Functions>(Arc::new(HeldFunctions));
     ports.provide::<dyn Programs>(Arc::new(HeldPrograms));
+    crate::space::api::plugs::PROGRAMS.plug(Arc::new(HeldPrograms));
     ports.provide::<dyn Live>(Arc::new(HeldLive));
     ports.provide::<dyn ModuleData>(Arc::new(HeldData));
+    crate::space::api::plugs::DATA.plug(Arc::new(HeldData));
     ports.provide::<dyn Embeddings>(Arc::new(HeldEmbeddings));
 }
 
@@ -126,6 +128,10 @@ impl Programs for HeldPrograms {
 
     fn agent_problems(&self, agent: &ModuleAgent) -> Vec<String> {
         module_agent::agent_problems(agent)
+    }
+
+    fn cli_problems(&self, owner: &str, name: &str, decl: &crate::space::api::CliDecl, needs: &[crate::space::types::ClientNeed]) -> Vec<String> {
+        crate::module_cli::declaration_problems(owner, name, decl, needs)
     }
 }
 

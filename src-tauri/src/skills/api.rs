@@ -16,6 +16,7 @@ use serde_json::Value;
 
 use crate::app_db::AgentScope;
 use crate::error::AppResult;
+use crate::space::api::ModuleManifest;
 use crate::space::types::{Space, LOCAL_DIR};
 use crate::state::AppState;
 
@@ -316,6 +317,9 @@ pub trait ModuleSkills: Send + Sync {
 
     /// Retire les skills qu’une version d’avant embarquait dans un module publié.
     fn drop_bundle(&self, published: &Path) -> AppResult<()>;
+
+    /// Ajoute au manifeste lu ce que ses skills apportent.
+    fn merge(&self, root: &Path, manifest: &mut ModuleManifest);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

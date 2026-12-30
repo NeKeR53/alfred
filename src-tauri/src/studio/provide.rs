@@ -94,5 +94,6 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn Creation>(Arc::new(Creating));
     ports.provide::<dyn Trials>(Arc::new(Trying));
     ports.provide::<dyn Code>(Arc::new(Compiling));
+    crate::space::api::plugs::CODE.plug(Arc::new(Compiling));
     ports.provide::<dyn Mockups>(Arc::new(Judging));
 }

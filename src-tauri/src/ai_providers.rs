@@ -821,17 +821,13 @@ fn manifest_of(manifest: &Value) -> AppResult<crate::space::ModuleManifest> {
     serde_json::from_value(manifest.clone()).map_err(AppError::from)
 }
 
-/// [`module_steps`], [`module_warnings`] et [`manifest_problems`] pour un `module.json` reçu en JSON (contrat).
+/// [`module_steps`] et [`module_warnings`] pour un `module.json` reçu en JSON (contrat).
 pub fn module_steps_of(state: &AppState, manifest: &Value) -> AppResult<Vec<Value>> {
     Ok(module_steps(state, &manifest_of(manifest)?))
 }
 
 pub fn module_warnings_of(manifest: &Value) -> AppResult<Vec<String>> {
     Ok(module_warnings(&manifest_of(manifest)?))
-}
-
-pub fn manifest_problems_of(manifest: &Value) -> AppResult<Vec<String>> {
-    Ok(manifest_problems(&manifest_of(manifest)?))
 }
 
 /// Où tourne `capability` pour `module`. Rien d’utilisable : l’erreur [`setup_needed`].

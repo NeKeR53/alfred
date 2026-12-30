@@ -285,3 +285,15 @@ pub struct PlacedPage {
     pub file: String,
     pub module_dir: String,
 }
+
+impl Snapshot {
+    /// La page de cette référence, dans une section, un panneau ou les réglages.
+    pub fn find_page(&self, reference: &str) -> Option<&ResolvedPage> {
+        self.sections
+            .iter()
+            .flat_map(|section| section.pages.iter())
+            .flat_map(|page| std::iter::once(page).chain(page.panel.as_deref()))
+            .chain(self.settings_pages.iter())
+            .find(|page| page.reference == reference)
+    }
+}

@@ -33,7 +33,7 @@ pub trait Engines: Send + Sync {
     /// Ce qu’il faut dire à l’utilisateur avant d’installer ce module.
     fn module_warnings(&self, manifest: &Value) -> AppResult<Vec<String>>;
     /// Les champs d’IA de `module.json` qui ne vont pas.
-    fn manifest_problems(&self, manifest: &Value) -> AppResult<Vec<String>>;
+    fn manifest_problems(&self, manifest: &crate::space::api::ModuleManifest) -> Vec<String>;
     /// Le modèle de la consolidation de la mémoire, et ce qui le décide. Hors d’un fil asynchrone.
     fn memory_model(&self, state: &AppState) -> AppResult<Value>;
     fn set_memory_model(&self, state: &AppState, args: &Value) -> AppResult<Value>;

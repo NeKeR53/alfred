@@ -1,7 +1,6 @@
 //! Ce que les fichiers de l’espace déclarent : `alfred.json` et `module.json`.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -997,4 +996,20 @@ pub struct MenuTab {
     /// Compte choisi pour chaque besoin du modèle (`jira` → `acme`). Un besoin absent prend le compte par défaut.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub accounts: BTreeMap<String, String>,
+}
+
+impl ModuleManifest {
+    /// Le manifeste tel qu’il s’écrit : sans ce qu’un skill y ajoute en mémoire.
+    pub fn as_written(&self) -> std::borrow::Cow<'_, Self> {
+        let Some(link) = &self.skill_link else { return std::borrow::Cow::Borrowed(self) };
+        let mut written = self.clone();
+        written.functions.retain(|function| !link.files.contains_key(&function.id));
+        written.clients.retain(|client| !link.clients.contains(&client.id));
+        written.cli.retain(|tool, _| !link.cli.contains(tool));
+        if link.python {
+            written.python = PythonDecl::default();
+        }
+        written.skill_link = None;
+        std::borrow::Cow::Owned(written)
+    }
 }
