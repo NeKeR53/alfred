@@ -113,12 +113,13 @@ fn passages(state: &AppState, id: &str) -> Value {
     let db = state.app_db.lock().unwrap();
     let segments = store::segments(&db, id).unwrap();
     let spans = store::segment_spans(&db, id).unwrap();
+    let words = store::segment_words(&db, id).unwrap();
     segments
         .iter()
         .map(|segment| {
             let idx = segment["idx"].as_i64().unwrap();
             let span = spans.iter().find(|span| span.idx == idx).unwrap();
-            json!([idx, span.start, span.end, span.track, segment["speaker"], segment["text"]])
+            json!([idx, span.start, span.end, span.track, segment["speaker"], segment["text"], words.get(&idx)])
         })
         .collect()
 }
@@ -437,6 +438,8 @@ fn live(state: &Arc<AppState>, source: &Path, models: Rc<Voiced>, transcribed: &
                 let s = &segments[added];
                 let idx = store::add_segment(&db, id, s[1].as_u64().unwrap(), s[2].as_u64().unwrap(), s[5].as_str().unwrap()).unwrap();
                 store::set_segment_track(&db, id, idx, s[3].as_u64().map(|track| track as usize)).unwrap();
+                let words: Vec<crate::voice::stt::Word> = serde_json::from_value(s[6].clone()).unwrap_or_default();
+                store::set_segment_words(&db, id, idx, &words).unwrap();
                 added += 1;
             }
         }

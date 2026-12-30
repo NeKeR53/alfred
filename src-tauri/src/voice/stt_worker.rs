@@ -15,6 +15,8 @@ use transcribe_cpp::{
     init_backends_with, Backend, BackendMask, CancelToken, Error, Feature, Model, RunOptions, SessionOptions,
 };
 
+use crate::voice::stt::Word;
+
 /// Premier argument qui fait de l'exécutable le processus de dictée ; suivent le modèle, puis `gpu` ou `cpu`.
 pub const WORKER_FLAG: &str = "--transcribe-worker";
 /// Une heure de son : au-delà, l'en-tête est tenu pour corrompu.
@@ -48,6 +50,8 @@ pub enum Reply {
         text: String,
         #[serde(default)]
         sure: Option<f32>,
+        #[serde(default)]
+        words: Vec<Word>,
     },
     Failed { id: u64, message: String },
 }
@@ -154,16 +158,20 @@ pub fn main(args: Vec<std::ffi::OsString>) -> i32 {
         match result {
             Ok(transcript) => {
                 let sure = mean(transcript.tokens.iter().map(|token| token.p)).filter(|_| parakeet);
-                send(&Reply::Text { id, text: transcript.text, sure })
+                send(&Reply::Text { id, text: transcript.text, sure, words: words(&transcript.words) })
             }
             // Coupé par la limite du modèle ou une répétition : ce qui est dit vaut mieux que rien.
             Err(Error::OutputTruncated { partial: Some(partial), .. } | Error::OutputRepetition { partial: Some(partial), .. }) => {
-                send(&Reply::Text { id, text: partial.text, sure: None })
+                send(&Reply::Text { id, text: partial.text, sure: None, words: words(&partial.words) })
             }
             Err(error) => send(&Reply::Failed { id, message: error.to_string() }),
         }
     }
     0
+}
+
+fn words(words: &[transcribe_cpp::Word]) -> Vec<Word> {
+    words.iter().map(|word| Word(word.t0_ms.max(0) as u64, word.t1_ms.max(0) as u64, word.text.trim().to_string())).collect()
 }
 
 fn mean(values: impl Iterator<Item = f32>) -> Option<f32> {

@@ -16,7 +16,7 @@ use tokio::process::{Child, Command};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
-use super::stt::{BoxFuture, Transcriber};
+use super::stt::{BoxFuture, Transcribed, Transcriber};
 use super::stt_worker::{Reply, Request, WORKER_FLAG};
 use super::{audio, VoiceConfig, VoiceError};
 
@@ -42,7 +42,7 @@ enum Failure {
     Refused(String),
 }
 
-type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<(String, Option<f32>), String>>>>>;
+type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Transcribed, String>>>>>;
 
 /// Un processus de dictée, modèle chargé. Le lâcher l'arrête.
 struct Worker {
@@ -134,7 +134,7 @@ impl Worker {
         crate::blocking::spawn(async move {
             while let Ok(Some(text)) = stdout.next_line().await {
                 let (id, result) = match serde_json::from_str(&text) {
-                    Ok(Reply::Text { id, text, sure }) => (id, Ok((text, sure))),
+                    Ok(Reply::Text { id, text, sure, words }) => (id, Ok(Transcribed { text, sure, words })),
                     Ok(Reply::Failed { id, message }) => (id, Err(message)),
                     _ => continue,
                 };
@@ -154,7 +154,7 @@ impl Worker {
         self.alive.load(Ordering::SeqCst)
     }
 
-    async fn run(&self, samples: &[f32], language: &str, names: Vec<String>) -> Result<(String, Option<f32>), Failure> {
+    async fn run(&self, samples: &[f32], language: &str, names: Vec<String>) -> Result<Transcribed, Failure> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let (reply, answer) = oneshot::channel();
@@ -282,17 +282,17 @@ impl LocalDictation {
     }
 
     async fn transcribe_samples(&self, samples: Vec<f32>) -> Result<String, VoiceError> {
-        Ok(self.scored(samples).await?.0)
+        Ok(self.scored(samples).await?.text)
     }
 
-    async fn scored(&self, samples: Vec<f32>) -> Result<(String, Option<f32>), VoiceError> {
+    async fn scored(&self, samples: Vec<f32>) -> Result<Transcribed, VoiceError> {
         let samples = audio::pad_short(&samples);
         let names = self.names.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let mut reason = String::new();
         for _ in 0..2 {
             let worker = self.ready().await?;
             match worker.run(&samples, &self.language, names.clone()).await {
-                Ok((text, sure)) => return Ok((clean_transcript(&text), sure)),
+                Ok(heard) => return Ok(Transcribed { text: clean_transcript(&heard.text), ..heard }),
                 Err(Failure::Refused(message)) => return Err(VoiceError::Transcription(message)),
                 Err(Failure::Crashed(message)) => {
                     log::warn!("Dictée : {message} ; le moteur est relancé sur le processeur seul");
@@ -330,6 +330,10 @@ impl Transcriber for LocalDictation {
     }
 
     fn transcribe_scored(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<(String, Option<f32>), VoiceError>> {
+        Box::pin(async move { self.scored(samples).await.map(|heard| (heard.text, heard.sure)) })
+    }
+
+    fn transcribe_timed(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<Transcribed, VoiceError>> {
         Box::pin(self.scored(samples))
     }
 }

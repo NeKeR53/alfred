@@ -15,7 +15,7 @@ use tokio::time::Instant;
 
 use super::audio::SAMPLE_RATE;
 use super::dictation::LocalDictation;
-use super::stt::{BoxFuture, Transcriber};
+use super::stt::{BoxFuture, Transcribed, Transcriber};
 use super::{VoiceConfig, VoiceError};
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::meetings::{audio_file, chunker};
@@ -36,6 +36,10 @@ const SCRATCH: &str = "transcription-";
 struct Owned(Arc<LocalDictation>);
 
 impl Transcriber for Owned {
+    fn transcribe_timed(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<Transcribed, VoiceError>> {
+        self.0.transcribe_timed(samples)
+    }
+
     fn transcribe_scored(&self, samples: Vec<f32>) -> BoxFuture<'_, Result<(String, Option<f32>), VoiceError>> {
         self.0.transcribe_scored(samples)
     }

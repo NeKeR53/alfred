@@ -1,10 +1,13 @@
 //! Les réunions dans la base d’Alfred (hors de l’espace : elles sont à l’utilisateur, pas à un module) : la réunion,
 //! ses segments transcrits, ses locuteurs, les voix nommées, et l’index plein texte (FTS5) de la recherche.
 
+use std::collections::HashMap;
+
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use crate::error::{AppError, AppResult};
+use crate::voice::stt::Word;
 
 pub fn migrate(db: &Connection) -> AppResult<()> {
     db.execute_batch(
@@ -61,6 +64,11 @@ pub fn migrate(db: &Connection) -> AppResult<()> {
     let has_followup: bool = db.query_row("SELECT COUNT(*) FROM pragma_table_info('meetings') WHERE name = 'followup'", [], |row| row.get::<_, i64>(0))? > 0;
     if !has_followup {
         db.execute_batch("ALTER TABLE meetings ADD COLUMN followup TEXT; ALTER TABLE meetings ADD COLUMN titled INTEGER NOT NULL DEFAULT 0;")?;
+    }
+    // Le temps de chaque mot d’un passage (AP-186), en JSON ; NULL : inconnu (service distant, réunion d’avant).
+    let has_words: bool = db.query_row("SELECT COUNT(*) FROM pragma_table_info('meeting_segments') WHERE name = 'words'", [], |row| row.get::<_, i64>(0))? > 0;
+    if !has_words {
+        db.execute_batch("ALTER TABLE meeting_segments ADD COLUMN words TEXT")?;
     }
     super::identity::migrate(db)
 }
@@ -238,6 +246,28 @@ pub fn set_segment_track(db: &Connection, meeting: &str, idx: i64, track: Option
     Ok(())
 }
 
+/// Note le temps de chaque mot d’un passage ; rien sans mots.
+pub fn set_segment_words(db: &Connection, meeting: &str, idx: i64, words: &[Word]) -> AppResult<()> {
+    let words = (!words.is_empty()).then(|| serde_json::to_string(words).expect("mots sérialisables"));
+    db.execute("UPDATE meeting_segments SET words = ?3 WHERE meeting = ?1 AND idx = ?2", params![meeting, idx, words])?;
+    Ok(())
+}
+
+/// Les mots des passages qui les ont, et dont ils redisent encore le texte ([`super::words::matches`]).
+pub fn segment_words(db: &Connection, meeting: &str) -> AppResult<HashMap<i64, Vec<Word>>> {
+    let mut statement = db.prepare("SELECT idx, text, words FROM meeting_segments WHERE meeting = ?1 AND words IS NOT NULL")?;
+    let rows = statement
+        .query_map(params![meeting], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(idx, text, words)| {
+            let words: Vec<Word> = serde_json::from_str(&words).ok()?;
+            super::words::matches(&text, &words).then_some((idx, words))
+        })
+        .collect())
+}
+
 /// Retire les passages du micro, entre `from` et `to` (ms), qui répètent la visio au même moment (l’écho des
 /// haut-parleurs, écrit avant d’être reconnu). Rend leur nombre.
 pub fn drop_repeats(db: &mut Connection, meeting: &str, from: u64, to: u64) -> AppResult<usize> {
@@ -291,6 +321,11 @@ pub fn split_segment(db: &mut Connection, meeting: &str, idx: i64, parts: &[(u64
         return Ok(());
     }
     let shift = parts.len() as i64 - 1;
+    let mut words = segment_words(db, meeting)?.remove(&idx).unwrap_or_default();
+    // Les morceaux se partagent les mots du passage, s’ils en redisent exactement le texte.
+    if !words.iter().map(|word| word.2.as_str()).eq(parts.iter().flat_map(|part| part.2.split_whitespace())) {
+        words.clear();
+    }
     let tx = db.transaction()?;
     let kept: Option<(Option<i64>, Option<i64>, Option<String>)> = tx
         .query_row("SELECT speaker, track, ask FROM meeting_segments WHERE meeting = ?1 AND idx = ?2", params![meeting, idx], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
@@ -312,6 +347,8 @@ pub fn split_segment(db: &mut Connection, meeting: &str, idx: i64, parts: &[(u64
             params![meeting, at, *start as i64, *end as i64, text, speaker, track, ask.as_ref().filter(|_| i == 0)],
         )?;
         tx.execute("INSERT INTO meeting_search (meeting, kind, ref, text) VALUES (?1, 'segment', ?2, ?3)", params![meeting, at, text])?;
+        let taken = text.split_whitespace().count().min(words.len());
+        set_segment_words(&tx, meeting, at, &words.drain(..taken).collect::<Vec<_>>())?;
     }
     tx.commit()?;
     Ok(())

@@ -1023,6 +1023,33 @@ async fn a_microphone_passage_never_goes_to_a_voice_of_the_call() {
     assert_eq!(speakers, [0, 1, 1]);
 }
 
+/// Un passage de deux voix, avec le temps de ses mots : à la fin, chaque mot va à sa voix, sans retranscrire. La demande
+/// à Alfred reste sur le premier morceau, et un passage sans temps de mots garde une seule voix.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_passage_of_two_voices_is_cut_between_its_words() {
+    let (_dir, state) = state();
+    let id = "20261230-100000-c0c0c0";
+    store::create(&db(&state).unwrap(), &store::NewMeeting { id, title: "Point", source: "record", status: "recording", language: "fr", model: "parakeet-ultra" }).unwrap();
+    {
+        let db = db(&state).unwrap();
+        store::add_segment(&db, id, 0, 4_000, "Tu viens ? Oui.").unwrap();
+        let word = |start, end, text: &str| crate::voice::stt::Word(start, end, text.into());
+        store::set_segment_words(&db, id, 0, &[word(200, 800, "Tu"), word(800, 1_900, "viens"), word(1_900, 2_000, "?"), word(2_400, 2_900, "Oui.")]).unwrap();
+        store::set_ask(&db, id, 0, "Alfred", "asked").unwrap();
+        store::add_segment(&db, id, 4_000, 8_000, "Sans temps de mots.").unwrap();
+    }
+    let turns = vec![providers::Turn { start: 0.0, end: 2.0, speaker: 0 }, providers::Turn { start: 2.3, end: 3.0, speaker: 1 }, providers::Turn { start: 4.0, end: 8.0, speaker: 0 }];
+    let diarization = Diarization { turns, embeddings: vec![vec![1.0, 0.0], vec![0.0, 1.0]], ..Default::default() };
+    for _ in 0..2 {
+        apply_diarization(&state, id, &diarization, Names::Fresh, true).unwrap();
+        let segments = store::segments(&db(&state).unwrap(), id).unwrap();
+        let read: Vec<(&str, i64, i64)> = segments.iter().map(|s| (s["text"].as_str().unwrap(), s["startMs"].as_i64().unwrap(), s["speaker"].as_i64().unwrap())).collect();
+        assert_eq!(read, [("Tu viens ?", 0, 0), ("Oui.", 2_150, 1), ("Sans temps de mots.", 4_000, 0)]);
+        assert_eq!(segments[0]["ask"]["agent"], "Alfred");
+        assert!(segments[1].get("ask").is_none());
+    }
+}
+
 /// Dit si le son reçu est une voix, un silence ou rien.
 #[derive(Default)]
 struct Levels(Mutex<Vec<&'static str>>);
