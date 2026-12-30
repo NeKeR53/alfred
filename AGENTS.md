@@ -83,16 +83,16 @@ performance ». Il exporte un rapport JSON.
 Règle d’Alexandre (2026-12-30) : elle s’applique sans demande à tout ajout et à toute correction. Détail et carte :
 `docs/domaines.md`.
 
-- Le cœur est découpé en domaines (`src-tauri/domains/*.json`). Avant de coder, dire à quel domaine appartient le besoin.
+- Le cœur est découpé en domaines : un dossier de `src-tauri/src`, son métier dans `src-tauri/domains/`. Avant de coder, dire à quel domaine appartient le besoin.
 - Un domaine ne cite jamais le code d’un autre. Il passe par son contrat : `state.port::<dyn <domaine>::api::X>()`.
 - Un contrat (`<domaine>/api.rs`) dit une intention avec des données simples : ni SQL, ni Tauri, ni HTTP. Il s’enregistre
   dans `<domaine>/provide.rs`.
 - Un lien vers un autre domaine se règle dans cet ordre : déplacer le code au bon endroit, annoncer un fait, puis
   seulement ajouter une méthode au contrat.
 - Le métier n’appelle ni la fenêtre, ni la base, ni le réseau au milieu d’une règle : ces accès restent dans des fichiers
-  à part du domaine.
+  à part du domaine. Une requête SQL va dans un fichier de stockage (`store.rs`, `<sujet>_store.rs`).
 - Pas de trait pour un seul usage à l’intérieur d’un domaine : le contrat sépare les domaines, pas les fichiers.
-- `src-tauri/src/layering.rs` le contrôle. Ne jamais ajouter une ligne à `remaining`, ni monter un plafond.
+- `src-tauri/src/layering.rs` le contrôle. Ne jamais y ajouter une exception, ni monter un plafond.
 
 ## Fonctionnalités des modules
 

@@ -6,12 +6,13 @@ aux autres.
 
 ## La carte
 
-`src-tauri/domains/<domaine>.json` range chaque module de premier niveau dans un domaine. C’est la seule source.
+Un dossier de `src-tauri/src` est un domaine. `src-tauri/domains/<domaine>.json` dit sa couche et son métier. Restent à la
+racine : `lib.rs`, `main.rs` et les essais qui relisent tout le cœur.
 
 | Domaine | Son métier |
 | --- | --- |
 | `kernel` | Ce que tout le monde peut citer : erreurs, textes, base du poste, état, événements, ports. |
-| `platform` | Outils du système sans métier : git, processus, exécution bloquante isolée, adresses, éditeur. |
+| `platform` | Outils du système sans métier : git, processus, exécution bloquante isolée, adresses, éditeur, images d’icône. |
 | `entry` | Ce qui appelle les domaines : fenêtre, serveur local, outils et ligne de commande des agents, démarrage, assemblage. |
 | `space` | L’espace de travail : ses modules, ses pages, son menu, sa base, ses photos et ses copies. |
 | `functions` | Faire tourner un module : fonctions, scripts, états, tâches, événements, fichiers, recherche. |
@@ -49,8 +50,13 @@ platform (git, processus, éditeur…) ──▶ kernel (erreurs, textes, état,
 - `<domaine>/api.rs` : des traits courts, nommés par l’intention (« demander à l’utilisateur »), pas par le moyen
   (« ouvrir la pastille »), et les données échangées. Ni SQL, ni Tauri, ni HTTP, ni type d’une librairie.
 - `<domaine>/provide.rs` : le domaine tient ses traits avec son propre code, et `register` les enregistre.
-- `assembly.rs` relie tous les domaines au démarrage.
+- `entry/assembly.rs` relie tous les domaines au démarrage.
 - L’appelant : `state.port::<dyn pill::api::Attention>().ask(state, …)`. Un essai enregistre un faux à la place.
+
+## La base
+
+Une règle n’écrit pas de SQL : elle appelle une fonction de stockage de son domaine (`store::load(db, id)`). Ces fichiers
+sont listés dans `layering.rs` (`SQL`). La règle prend le verrou et la transaction ; le stockage ne décide rien.
 
 ## Une fonctionnalité a besoin d’un autre domaine
 
@@ -61,12 +67,12 @@ Dans cet ordre :
 3. Sinon, une question ou un ordre : une méthode dans le contrat du domaine qui répond.
 
 Un nouveau module entre dans un domaine existant. Un nouveau domaine se justifie par un métier à part, et ajoute son
-fichier dans `domains/`, son `api.rs`, son `provide.rs` et sa ligne dans `assembly.rs`.
+dossier, son fichier dans `domains/`, son `api.rs`, son `provide.rs` et sa ligne dans `entry/assembly.rs`.
 
 ## Ce qui le garde
 
-`src-tauri/src/layering.rs` refuse un module sans domaine, un lien direct de plus entre deux domaines, un contrat impur ou
-jamais enregistré. `remaining` liste les liens directs d’avant la règle : la liste ne fait que baisser.
+`src-tauri/src/layering.rs` refuse un fichier hors d’un domaine, tout lien direct entre deux domaines, un contrat impur ou
+jamais enregistré, du SQL hors du stockage et un fichier de plus qui cite Tauri. Aucune exception aux liens.
 
 ## L’interface
 
