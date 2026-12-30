@@ -859,6 +859,11 @@ pub fn microphone(state: &AppState, agent: &str) -> bool {
     built_in_id(agent) || find(state, agent).ok().flatten().is_some_and(|found| found.definition.microphone == Some(true))
 }
 
+/// Attribue une conversation à un agent, sans espace ouvert : les essais de parcours commencent là.
+pub(crate) fn assign(state: &AppState, conversation: &str, agent: &str) -> AppResult<()> {
+    store::bind(&*lock_db(state)?, conversation, agent)
+}
+
 /// Rattache le délégué d’une tâche à l’agent qui la mène (AP-22), par le cœur et avant sa première session : sa fiche
 /// le borne (skills, dossiers, autorisations) sans attendre la coquille. Une fiche qui ne peut pas travailler
 /// refuse le délégué, qui ne part jamais sans elle.

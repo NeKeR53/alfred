@@ -41,7 +41,7 @@ const MAX_STAGES: usize = 40;
 /// Activités d’une même conversation d’agent, au plus.
 pub const MAX_PER_CONVERSATION: usize = 8;
 /// Activités en tout, au plus.
-const MAX_TOTAL: usize = 32;
+const MAX_TOTAL: usize = if cfg!(test) { 256 } else { 32 }; // Les essais se partagent un seul registre et y laissent leurs missions.
 /// Délai d’une activité de conversation sans nouvelles, par défaut et au plus (minutes).
 const DEFAULT_MINUTES: u32 = 30;
 const MAX_MINUTES: u32 = 8 * 60;
@@ -1273,8 +1273,7 @@ mod tests {
         let meeting = format!("m-{}", uuid::Uuid::new_v4().simple());
         meeting_started(&state, &meeting, "Point d’équipe", false);
         let owner = Owner::Meeting(meeting.clone());
-        let found = registry().find_owner(&owner).cloned();
-        let found = found.unwrap_or_else(|| panic!("registre plein : {:?}", registry().list.iter().map(|known| format!("{:?}", known.owner)).collect::<Vec<_>>()));
+        let found = registry().find_owner(&owner).cloned().unwrap();
         assert_eq!((found.kind, found.detail.as_deref()), (Kind::Listening, Some("Point d’équipe")));
         assert_eq!(found.label, crate::kernel::i18n::tr("J’écoute la réunion"));
         meeting_page(&state, &meeting, "reunions/direct");

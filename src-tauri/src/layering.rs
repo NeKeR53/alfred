@@ -89,7 +89,6 @@ const SQL: &[&str] = &[
     "agents/agent_trash_store.rs",
     "agents/agent_undo.rs",
     "agents/conversations_store.rs",
-    "agents/delegation.rs",
     "agents/delegation_store.rs",
     "agents/task_course.rs",
     "agents/watches_store.rs",
