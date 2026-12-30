@@ -30,28 +30,21 @@ use crate::permissions::Subject;
 use crate::space::{valid_id, Space};
 use crate::state::AppState;
 
-#[path = "automation_supervision.rs"]
 mod supervision;
 pub use supervision::{apply_correction, reports_for_agent, unseen_failures};
 
-#[path = "automation_launch.rs"]
 mod launch;
 
-#[path = "automation_listening.rs"]
 mod listening;
 pub use listening::Listening;
-#[path = "automation_handover.rs"]
 pub mod handover;
 
-#[path = "automation_timed.rs"]
 mod timed;
 
 /// Le rattrapage d’un planning au réveil (A-40).
-#[path = "automation_catch_up.rs"]
 mod catch_up;
 
 /// Le filet des passages qui n’avancent plus (AP-185).
-#[path = "automation_net.rs"]
 mod net;
 
 /// Réveil de la boucle du planning : un passage part au plus 15 secondes après sa minute.
@@ -245,7 +238,7 @@ pub enum Trigger {
         instance: Option<String>,
     },
     /// En continu (A-35) : tant qu’Alfred est ouvert, l’action repart dès que le passage d’avant finit
-    /// (`automation_listening.rs`).
+    /// (`automations/listening.rs`).
     Continuous,
     /// Une seule fois (A-37), à cet instant ; `lateMinutes` : au-delà de ce retard, elle est abandonnée.
     Once {
@@ -3518,7 +3511,6 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 }
 
 #[cfg(all(test, unix))]
-#[path = "automation_launch_tests.rs"]
 mod launch_tests;
 
 #[cfg(test)]

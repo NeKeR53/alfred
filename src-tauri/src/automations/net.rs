@@ -254,5 +254,5 @@ fn bury(state: &Arc<AppState>, key: &str, passage: &Arc<Passage>, silent: Durati
 }
 
 #[cfg(all(test, unix))]
-#[path = "automation_net_tests.rs"]
+#[path = "net_tests.rs"]
 mod tests;

@@ -896,5 +896,5 @@ pub fn ahead(db: &Connection, space: &str, automation: &Automation, now: DateTim
 }
 
 #[cfg(test)]
-#[path = "automation_timed_tests.rs"]
+#[path = "timed_tests.rs"]
 pub(super) mod tests;

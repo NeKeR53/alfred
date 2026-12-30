@@ -496,5 +496,5 @@ pub(super) fn hint(space: &Space, automation: &Automation) -> Option<String> {
 }
 
 #[cfg(test)]
-#[path = "automation_listening_tests.rs"]
+#[path = "listening_tests.rs"]
 mod tests;
