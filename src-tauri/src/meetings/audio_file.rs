@@ -6,6 +6,7 @@ use std::io::{BufWriter, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use crate::voice::audio::{downmix, Resampler, SAMPLE_RATE};
+pub use super::api::to_i16;
 
 /// Taille de l’en-tête écrit par hound pour du PCM 16 bits (sans bloc d’extension).
 const HEADER: u64 = 44;
@@ -18,10 +19,6 @@ pub fn spec(channels: u16) -> hound::WavSpec {
 
 pub fn create(path: &Path, channels: u16) -> Result<Writer, String> {
     hound::WavWriter::create(path, spec(channels)).map_err(|error| crate::i18n::fr(format!("écriture du son impossible : {error}")))
-}
-
-pub fn to_i16(sample: f32) -> i16 {
-    (sample.clamp(-1.0, 1.0) * 32_767.0) as i16
 }
 
 /// Lit les échantillons `[start, end)` d’un WAV mono 16 bits écrit par Alfred (même en cours d’écriture).

@@ -2,6 +2,7 @@
 //! voix (liaison moyenne, distance cosinus), puis vote image par image et tours de parole.
 
 use crate::meetings::providers::{Diarization, Turn};
+pub use crate::meetings::api::cosine;
 
 /// Un locuteur repéré par la segmentation dans une fenêtre de 10 s.
 #[derive(Clone, Debug)]
@@ -183,20 +184,6 @@ pub fn normalize(vector: &mut [f32]) {
     let norm = vector.iter().map(|v| v * v).sum::<f32>().sqrt();
     if norm > 0.0 {
         vector.iter_mut().for_each(|v| *v /= norm);
-    }
-}
-
-pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
-    let (mut dot, mut na, mut nb) = (0.0, 0.0, 0.0);
-    for (x, y) in a.iter().zip(b) {
-        dot += x * y;
-        na += x * x;
-        nb += y * y;
-    }
-    if na == 0.0 || nb == 0.0 {
-        0.0
-    } else {
-        dot / (na.sqrt() * nb.sqrt())
     }
 }
 

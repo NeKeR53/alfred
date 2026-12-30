@@ -23,6 +23,7 @@ use super::providers::{Diarization, Turn};
 use super::scrub;
 use super::store::{self, Span};
 use crate::error::{AppError, AppResult};
+pub use super::api::Moment;
 
 /// Les locuteurs créés pour un passage corrigé, quand la personne n’a pas d’autre voix dans la réunion. Loin des numéros
 /// de la séparation.
@@ -76,14 +77,6 @@ impl Kind {
             _ => Kind::Voice,
         }
     }
-}
-
-/// Un moment de la réunion, sur une piste.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Moment {
-    pub start: u64,
-    pub end: u64,
-    pub track: Option<usize>,
 }
 
 impl Moment {

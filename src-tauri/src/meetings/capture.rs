@@ -21,6 +21,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 
 use crate::voice::audio::{downmix, Resampler, SAMPLE_RATE};
+pub use super::api::mic_help;
 
 /// Sans permission, Core Audio peut bloquer l’ouverture d’un flux : on n’attend pas plus.
 const START_TIMEOUT: Duration = Duration::from_secs(8);
@@ -227,15 +228,6 @@ pub fn open(system: bool) -> Result<Opened, String> {
         }
     }
     Ok(opened)
-}
-
-/// Ce que l’utilisateur peut faire quand le micro ne s’ouvre pas.
-pub fn mic_help() -> &'static str {
-    if cfg!(windows) {
-        crate::i18n::fr("Vérifiez qu’un micro est branché et choisi par défaut (Paramètres Windows → Système → Son), et que les applications de bureau y ont accès (Paramètres Windows → Confidentialité et sécurité → Microphone).")
-    } else {
-        crate::i18n::fr("Vérifiez qu’un micro est branché et choisi comme entrée (Réglages du système → Son), et qu’Alfred y a accès (Réglages du système → Confidentialité et sécurité → Micro).")
-    }
 }
 
 /// Ce que l’utilisateur peut faire quand le son du système manque.
