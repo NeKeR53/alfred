@@ -448,7 +448,7 @@ fn write_note(function: &ResolvedFunction, scope: Option<&AgentScope>) -> &'stat
 }
 
 fn clipped(line: String) -> String {
-    if line.chars().count() > LINE_MAX { line.chars().take(LINE_MAX - 1).collect::<String>() + "…" } else { line }
+    crate::text::shorten(&line, LINE_MAX)
 }
 
 /// Première phrase d’une description, sans point final.

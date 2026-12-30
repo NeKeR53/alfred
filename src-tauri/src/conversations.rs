@@ -95,10 +95,6 @@ fn lift_imposed_limits(state: &AppState, space: &str) -> AppResult<()> {
     Ok(())
 }
 
-fn space_key(state: &AppState) -> AppResult<String> {
-    Ok(state.space()?.root.to_string_lossy().to_string())
-}
-
 /// Dossier d’échange d’une conversation : collages longs, images collées, fichiers déposés sans chemin.
 pub(crate) fn exchange_dir(state: &AppState, conversation: &str) -> AppResult<PathBuf> {
     let dir = exchange_path(state, conversation)?;
@@ -312,7 +308,7 @@ fn percent_decode(text: &str) -> String {
 pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Option<AppResult<Value>> {
     Some(match command {
         "conversations.list" => crate::blocking::run(|| {
-            let space = space_key(state)?;
+            let space = state.space()?.key();
             if let Err(error) = lift_imposed_limits(state, &space) {
                 log::warn!("mode des conversations d’agents non repris : {}", error.message);
             }
@@ -345,7 +341,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             if text.len() > MAX_CONVERSATION_BYTES {
                 return Err(AppError::new("Cette conversation est trop volumineuse pour être enregistrée."));
             }
-            let space = space_key(state)?;
+            let space = state.space()?.key();
             // Calculé avant de prendre la base : les autres commandes ne l’attendent pas.
             let header = header_of(&conversation);
             save(&*db(state)?, &id, &space, &text, &header)?;

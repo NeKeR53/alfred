@@ -113,7 +113,7 @@ pub(super) fn passage(space: &str, id: &str) -> Option<Arc<Passage>> {
 /// L’agent de ce passage travaille dans cette conversation : « Arrêter » sait laquelle couper.
 pub(super) fn note_conversation(space: &Space, id: &str, conversation: &str) {
     // Le sien d’abord : un passage libéré qui se réveille n’écrit pas dans le suivant.
-    if let Some(mut known) = net::current().or_else(|| passage(&space_key(space), id)).as_ref().and_then(|passage| passage.conversation.lock().ok()) {
+    if let Some(mut known) = net::current().or_else(|| passage(&space.key(), id)).as_ref().and_then(|passage| passage.conversation.lock().ok()) {
         *known = Some(conversation.to_string());
     }
 }
@@ -128,7 +128,7 @@ pub(super) fn halted() -> &'static Mutex<HashSet<String>> {
 pub fn name_of(state: &AppState, id: &str) -> Option<String> {
     let space = state.try_space()?;
     let db = lock_db(state).ok()?;
-    existing(&db, &space_key(&space), id).ok().map(|automation| automation.name)
+    existing(&db, &space.key(), id).ok().map(|automation| automation.name)
 }
 
 /// Ce que la coquille écoute pour arrêter l’agent d’un passage.
@@ -616,7 +616,7 @@ pub(super) async fn run_agent(
         if run.purpose == Purpose::Passage {
             db.execute(
                 "UPDATE automations SET last_conversation = ?3 WHERE space = ?1 AND id = ?2",
-                params![space_key(space), automation.id, conversation],
+                params![space.key(), automation.id, conversation],
             )?;
         }
         Ok(cwd)
@@ -681,7 +681,7 @@ pub(super) async fn run_page_agent(
         crate::agent_pages::adopt(&db, space, &agent, &conversation)?;
         db.execute(
             "UPDATE automations SET last_conversation = ?3 WHERE space = ?1 AND id = ?2",
-            params![space_key(space), automation.id, conversation],
+            params![space.key(), automation.id, conversation],
         )?;
         Ok(agent)
     });
@@ -736,7 +736,7 @@ pub(super) fn conversation_problem(state: &AppState, space: &Space, id: &str, ru
     let row: Option<String> = state.app_db.lock().ok().and_then(|db| {
         db.query_row(
             "SELECT data FROM conversations WHERE id = ?1 AND space = ?2",
-            params![id, space_key(space)],
+            params![id, space.key()],
             |row| row.get(0),
         )
         .optional()
@@ -836,7 +836,7 @@ pub(super) async fn run_agent_in(
     let noted = crate::blocking::run(|| -> AppResult<usize> {
         Ok(lock_db(state)?.execute(
             "UPDATE automations SET last_conversation = ?3 WHERE space = ?1 AND id = ?2",
-            params![space_key(space), automation.id, target],
+            params![space.key(), automation.id, target],
         )?)
     });
     if let Err(error) = noted {
@@ -898,9 +898,9 @@ pub(super) fn agent_scope(state: &AppState, space: &Space, args: &Value) -> AppR
     let mut borrowed = borrowed_scopes().lock().map_err(|_| AppError::new("Périmètres indisponibles."))?;
     if on {
         let id: String = arg(args, "automation")?;
-        let automation = existing(&db, &space_key(space), &id)?;
+        let automation = existing(&db, &space.key(), &id)?;
         // La conversation que le passage en cours a visée par son `launch`.
-        let aimed = passage(&space_key(space), &automation.id)
+        let aimed = passage(&space.key(), &automation.id)
             .is_some_and(|passage| passage.conversation.lock().is_ok_and(|known| known.as_deref() == Some(conversation.as_str())));
         if !aimed {
             return Err(AppError::new("Cette automatisation ne vise pas cette conversation."));

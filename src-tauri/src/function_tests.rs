@@ -20,10 +20,6 @@ pub const CALLER: &str = "vérification";
 /// Sortie gardée avec un résultat, pour la montrer à l’utilisateur : au-delà, elle est coupée.
 const MAX_OUTPUT: usize = 4000;
 
-fn space_key(space: &Space) -> String {
-    space.root.to_string_lossy().to_string()
-}
-
 #[track_caller]
 
 fn tests_db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection>> {
@@ -304,7 +300,7 @@ pub async fn run(
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT (space, function, test) DO UPDATE SET fingerprint = excluded.fingerprint,
                status = excluded.status, message = excluded.message, output = excluded.output, tested_at = excluded.tested_at",
-            params![space_key(&space), reference, key, fingerprint, status, message, output_text, tested_at],
+            params![space.key(), reference, key, fingerprint, status, message, output_text, tested_at],
         )?;
     }
     let outcome = json!({
@@ -336,7 +332,7 @@ fn last(db: &rusqlite::Connection, space: &str, reference: &str, key: &str, fing
 /// fonction), `failed`, `partial` (lectures réussies, écritures pas encore lancées) ou `passed`.
 pub fn status(state: &AppState, only: Option<&str>) -> AppResult<Value> {
     let space = state.space()?;
-    let key = space_key(&space);
+    let key = space.key();
     let db = tests_db(state)?;
     let mut functions = Vec::new();
     for id in space.module_ids() {

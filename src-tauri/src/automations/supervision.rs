@@ -258,7 +258,7 @@ pub(super) fn report(
     let stored = (|| -> AppResult<i64> {
         let db = lock_db(state)?;
         reports_table(&db)?;
-        let key = space_key(space);
+        let key = space.key();
         db.execute(
             "INSERT INTO automation_reports (space, automation, owner, at, status, report) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![key, automation.id, owner, value["at"].as_str(), status, value.to_string()],
@@ -311,7 +311,7 @@ pub fn reports_for_agent(state: &AppState, conversation: &str, args: &Value) -> 
     let limit = opt_arg::<i64>(args, "limit")?.unwrap_or(10).clamp(1, 50);
     let owner = (agent != crate::agent_roster::ALFRED).then_some(agent.as_str());
     let db = lock_db(state)?;
-    let reports = read_reports(&db, &space_key(&space), automation.as_deref(), owner, None, limit)?;
+    let reports = read_reports(&db, &space.key(), automation.as_deref(), owner, None, limit)?;
     Ok(json!({
         "reports": reports.iter().map(|report| json!({
             "id": report["id"],
@@ -333,7 +333,7 @@ pub fn reports_for_agent(state: &AppState, conversation: &str, args: &Value) -> 
 pub fn report_for_user(state: &AppState, space: &Space, id: &str, report: Option<i64>) -> AppResult<Value> {
     let owners = trigger_owners(state);
     let db = lock_db(state)?;
-    let key = space_key(space);
+    let key = space.key();
     let automation = existing(&db, &key, id)?;
     let owner = owner_of(&automation, &owners);
     let found = match report {
@@ -424,7 +424,7 @@ pub(super) fn after_run(state: &Arc<AppState>, space: &Space, automation: &Autom
     if trace.stopped {
         return;
     }
-    let key = space_key(space);
+    let key = space.key();
     let alert = |kind: &str, error: Option<&str>| alert(state, automation, &report, kind, error);
     // Alfred montre une action, sauf si le passage a déjà donné sa nouvelle ; et un échec, une fois tant qu’il
     // dure (AP-63) : le compteur de l’agent et l’Historique gardent les suivants.
@@ -512,7 +512,7 @@ fn wake(state: &Arc<AppState>, automation: &Automation, report: Report, why: Str
     let (state, automation) = (state.clone(), automation.clone());
     crate::blocking::spawn(async move {
         let Ok(space) = state.space() else { return };
-        let key = space_key(&space);
+        let key = space.key();
         let what = if purpose == Purpose::Review { crate::i18n::fr("revue") } else { crate::i18n::fr("exception") };
         let Some(_slot) = Slot::take(&key, &format!("{}:superviser", automation.id)) else {
             let summary = crate::i18n::fr(format!("{what} non confiée : l’agent responsable s’en occupe déjà"));
@@ -592,7 +592,7 @@ fn review_due(automation: &Automation, minute: NaiveDateTime) -> bool {
 /// Un réveil de la boucle du planning : lance la revue de chaque automatisation active dont c’est l’heure, si elle a
 /// tourné depuis la dernière. Une revue ne part qu’une fois par minute prévue, même après un redémarrage.
 pub(super) fn reviews(state: &Arc<AppState>, space: &Space, all: &[Automation], minute: NaiveDateTime) {
-    let key = space_key(space);
+    let key = space.key();
     for automation in all.iter().filter(|automation| automation.is_active() && review_due(automation, minute)) {
         let fired_key = format!("{key}\u{0}{}\u{0}revue", automation.id);
         let already = fired().lock().ok().and_then(|map| map.get(&fired_key).copied()) == Some(minute)
@@ -650,7 +650,7 @@ pub fn apply_correction(state: &AppState, reviewer: &str, reviewed: &str, args: 
     let space = state.space()?;
     let (previous, candidate) = {
         let db = lock_db(state)?;
-        let previous = existing(&db, &space_key(&space), reviewed)?;
+        let previous = existing(&db, &space.key(), reviewed)?;
         let mut candidate = from_args(args, Some(&previous), "agent", &[])?;
         candidate.action.qualify_scripts(&space, reviewer);
         (previous, candidate)
@@ -689,7 +689,7 @@ pub fn unseen_failures(state: &AppState, roster: &[crate::agent_roster::Agent]) 
     let mut counts = HashMap::new();
     let Some(space) = state.try_space() else { return counts };
     let owners = Owners::from_roster(roster);
-    let Ok(all) = lock_db(state).and_then(|db| load_all(&db, &space_key(&space))) else { return counts };
+    let Ok(all) = lock_db(state).and_then(|db| load_all(&db, &space.key())) else { return counts };
     for automation in all.iter().filter(|automation| automation.unseen_failure) {
         *counts.entry(owner_of(automation, &owners)).or_insert(0) += 1;
     }
@@ -700,7 +700,7 @@ pub fn unseen_failures(state: &AppState, roster: &[crate::agent_roster::Agent]) 
 pub fn seen(state: &AppState, space: &Space, owner: Option<&str>) -> AppResult<Value> {
     let owners = trigger_owners(state);
     let db = lock_db(state)?;
-    let key = space_key(space);
+    let key = space.key();
     let mut cleared = 0;
     for automation in load_all(&db, &key)?.iter().filter(|automation| automation.unseen_failure) {
         if owner.is_some_and(|owner| owner != owner_of(automation, &owners)) {

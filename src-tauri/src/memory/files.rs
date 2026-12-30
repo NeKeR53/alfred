@@ -200,15 +200,7 @@ pub fn summary_of(body: &str, max: usize) -> String {
         .map(str::trim)
         .find(|line| !line.is_empty() && !line.starts_with('#') && !line.starts_with("---") && !line.starts_with('_'))
         .unwrap_or_default();
-    shorten(line.trim_start_matches("- "), max)
-}
-
-pub fn shorten(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        text.to_string()
-    } else {
-        format!("{}…", text.chars().take(max.saturating_sub(1)).collect::<String>().trim_end())
-    }
+    crate::text::shorten(line.trim_start_matches("- "), max)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -338,9 +330,7 @@ pub fn write_atomic(path: &Path, content: &str) -> AppResult<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let temporary = path.with_extension(format!("tmp-{}", std::process::id()));
-    fs::write(&temporary, content)?;
-    fs::rename(&temporary, path)?;
+    crate::atomic::write(path, content.as_bytes(), false)?;
     Ok(())
 }
 

@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::{
-    agent_dir, all, approval, built_in_id, emit_changed, find, fingerprint, lock_db, notebook_dir, set_approval, space_key, undo, write_files, Agent, ALFRED,
+    agent_dir, all, approval, built_in_id, emit_changed, find, fingerprint, lock_db, notebook_dir, set_approval, undo, write_files, Agent, ALFRED,
     BUILDER, CHANGED, FILE,
 };
 use crate::automations::handover::{self, Dependency, Moved};
@@ -62,7 +62,7 @@ pub(crate) fn successor(state: &AppState, id: &str) -> String {
         }
         let db = lock_db(state)?;
         db.execute_batch(HEIRS)?;
-        Ok(db.query_row("SELECT heir FROM agent_heirs WHERE space = ?1 AND id = ?2", params![space_key(&space), id], |row| row.get(0)).optional()?)
+        Ok(db.query_row("SELECT heir FROM agent_heirs WHERE space = ?1 AND id = ?2", params![space.key(), id], |row| row.get(0)).optional()?)
     };
     read().ok().flatten().unwrap_or_else(|| id.to_string())
 }
@@ -72,7 +72,7 @@ fn now_ms() -> i64 {
 }
 
 fn bin(state: &AppState, space: &Space) -> PathBuf {
-    let key = crate::hex::encode(&Sha256::digest(space_key(space).as_bytes()));
+    let key = crate::hex::encode(&Sha256::digest(space.key().as_bytes()));
     state.data_dir.join("trash").join("agents").join(&key[..16])
 }
 
@@ -338,7 +338,7 @@ pub(super) fn retire(state: &AppState, id: &str, heir: Option<&str>) -> AppResul
         if let Some(heir) = heir {
             let db = lock_db(state)?;
             db.execute_batch(HEIRS)?;
-            db.execute("INSERT OR REPLACE INTO agent_heirs (space, id, heir) VALUES (?1, ?2, ?3)", params![space_key(&space), id, heir])?;
+            db.execute("INSERT OR REPLACE INTO agent_heirs (space, id, heir) VALUES (?1, ?2, ?3)", params![space.key(), id, heir])?;
         }
         let paused: Vec<&Dependency> = depending.iter().filter(|item| heir.is_none() && item.active).collect();
         let moved: Vec<&Dependency> = depending.iter().filter(|_| heir.is_some()).collect();
@@ -383,7 +383,7 @@ pub(super) fn retire(state: &AppState, id: &str, heir: Option<&str>) -> AppResul
     }
     {
         let db = lock_db(state)?;
-        db.execute("DELETE FROM agent_roster WHERE space = ?1 AND id = ?2", params![space_key(&space), id])?;
+        db.execute("DELETE FROM agent_roster WHERE space = ?1 AND id = ?2", params![space.key(), id])?;
         undo::forget(&db, &space, id)?;
     }
     crate::agent_folders::forget_agent(state, id)?;
@@ -418,7 +418,7 @@ pub fn restore(state: &AppState, id: &str) -> AppResult<Value> {
         take_equipment(state, &space, heir, &manifest)?;
         let db = lock_db(state)?;
         db.execute_batch(HEIRS)?;
-        db.execute("DELETE FROM agent_heirs WHERE space = ?1 AND id = ?2", params![space_key(&space), id])?;
+        db.execute("DELETE FROM agent_heirs WHERE space = ?1 AND id = ?2", params![space.key(), id])?;
     }
     if let Some((validated, created_by)) = &manifest.approval {
         set_approval(&*lock_db(state)?, &space, id, validated.as_deref(), created_by)?;

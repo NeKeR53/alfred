@@ -535,21 +535,8 @@ fn write_env_file(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
 
 /// Fichier lisible du seul utilisateur, écrit d’un bloc.
 fn write_private(path: &std::path::Path, bytes: &[u8]) -> AppResult<()> {
-    use std::io::Write;
     let fail = |error: std::io::Error| AppError::new(format!("Le fichier n’a pas pu être enregistré ({}).", error.kind()));
-    let temporary = path.with_extension("alfred-tmp");
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(&temporary).map_err(fail)?;
-    file.write_all(bytes).map_err(fail)?;
-    file.sync_all().map_err(fail)?;
-    drop(file);
-    std::fs::rename(&temporary, path).map_err(|error| {
-        crate::best_effort::remove_file(&temporary);
-        fail(error)
-    })
+    crate::atomic::write(path, bytes, true).map_err(fail)
 }
 
 /// Commandes réservées à la coquille (jamais `frame.*`, jamais au pont des scripts ni aux outils de l’agent) :

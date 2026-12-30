@@ -169,7 +169,7 @@ impl Desk {
 
     fn journal(&self) -> Vec<Value> {
         let db = self.state.app_db.lock().unwrap();
-        crate::app_db::read_journal(&db, &space_key(&self.space), None, 200).unwrap()
+        crate::app_db::read_journal(&db, &self.space.key(), None, 200).unwrap()
     }
 
     fn of_kind(&self, kind: &str) -> Vec<Value> {
@@ -454,7 +454,7 @@ async fn a_listening_stuck_on_the_pill_is_replaced() {
         let _ = released.recv();
     });
     taken.recv().unwrap();
-    let key = space_key(&desk.space);
+    let key = desk.space.key();
     desk.service.send("bonjour");
     until("le passage a lu le message", || locked(&desk.service.inbox).is_empty()).await;
     tokio::time::sleep(Duration::from_millis(500)).await;

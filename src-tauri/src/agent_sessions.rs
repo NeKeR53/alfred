@@ -47,12 +47,7 @@ fn sessions_note(state: &AppState, conversation: &str) -> AppResult<PathBuf> {
 }
 
 fn cut(text: &str, max: usize) -> String {
-    let text = text.trim();
-    if text.chars().count() <= max {
-        return text.to_string();
-    }
-    let kept: String = text.chars().take(max.saturating_sub(1)).collect();
-    format!("{}…", kept.trim_end())
+    crate::text::shorten(text.trim(), max)
 }
 
 /// Entrées de `sessions.md`, de la plus ancienne à la plus récente ; chacune commence par son titre `## `.

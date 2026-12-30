@@ -48,7 +48,7 @@ fn launches(code: &str, agent: &str) -> bool {
 /// Automatisations de l’espace qui dépendent de `agent` ; `card` : celles que nomme sa fiche.
 pub fn dependencies(state: &AppState, space: &Space, agent: &str, card: &[String]) -> AppResult<Vec<Dependency>> {
     let owners = supervision::trigger_owners(state);
-    let all = load_all(&*lock_db(state)?, &space_key(space))?;
+    let all = load_all(&*lock_db(state)?, &space.key())?;
     let script = format!("{agent}/scripts/");
     Ok(all
         .into_iter()
@@ -84,7 +84,7 @@ pub fn dependencies(state: &AppState, space: &Space, agent: &str, card: &[String
 /// Passe les automatisations `ids` au repreneur (scripts renommés selon `renames`), ou les met en pause sans lui.
 /// `depending` se lit avant que la fiche parte : après, l’agent n’est plus connu et n’aurait plus d’automatisation à lui.
 pub fn hand_over(state: &AppState, space: &Space, heir: Option<&str>, depending: &[Dependency], renames: &HashMap<String, String>) -> AppResult<Vec<Moved>> {
-    let key = space_key(space);
+    let key = space.key();
     let mut moved = Vec::new();
     {
         let db = lock_db(state)?;
@@ -126,7 +126,7 @@ pub fn hand_over(state: &AppState, space: &Space, heir: Option<&str>, depending:
 
 /// Coupe le passage en cours de ces automatisations ; rend celles qui tournaient.
 pub async fn stop_all(state: &Arc<AppState>, space: &Space, ids: &[String]) -> Vec<String> {
-    let key = space_key(space);
+    let key = space.key();
     let mut stopped = Vec::new();
     for id in ids {
         // Une écoute en attente n’est pas un travail : la mise en pause la finit.
@@ -141,7 +141,7 @@ pub async fn stop_all(state: &Arc<AppState>, space: &Space, ids: &[String]) -> V
 /// Rend les automatisations comme avant le retrait. Celle qui a changé depuis, ou supprimée, reste telle quelle : la
 /// réponse la nomme.
 pub fn take_back(state: &AppState, space: &Space, moved: &[Moved]) -> AppResult<Vec<String>> {
-    let key = space_key(space);
+    let key = space.key();
     let mut kept = Vec::new();
     {
         let db = lock_db(state)?;

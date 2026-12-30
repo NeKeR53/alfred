@@ -280,9 +280,7 @@ impl Store {
 
     pub(super) fn write_atomic(&self, name: &str, bytes: &[u8]) -> AppResult<()> {
         self.prepare()?;
-        let temporary = self.file(&format!(".{name}.tmp"));
-        std::fs::write(&temporary, bytes).map_err(io)?;
-        std::fs::rename(&temporary, self.file(name)).map_err(io)
+        crate::atomic::write(&self.file(name), bytes, false).map_err(io)
     }
 
     /// Un fichier JSON, vide s’il n’existe pas. Abîmé, il est mis de côté (`.abime`), jamais écrasé ; illisible, c’est

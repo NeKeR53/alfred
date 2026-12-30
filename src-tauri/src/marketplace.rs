@@ -936,24 +936,8 @@ fn windows_transient(error: &std::io::Error) -> bool {
     cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32 | 145))
 }
 
-fn retrying<T>(
-    transient: impl Fn(&std::io::Error) -> bool,
-    mut operation: impl FnMut() -> std::io::Result<T>,
-) -> std::io::Result<T> {
-    let mut attempt = 0;
-    loop {
-        match operation() {
-            Err(error) if attempt < 10 && transient(&error) => {
-                attempt += 1;
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
-            other => return other,
-        }
-    }
-}
-
 fn rename_dir(from: &Path, to: &Path) -> AppResult<()> {
-    Ok(retrying(windows_transient, || fs::rename(from, to))?)
+    Ok(crate::atomic::retrying(windows_transient, || fs::rename(from, to))?)
 }
 
 /// [`remove_tree`] pour un nettoyage dont l’échec ne change pas le résultat : il est noté au journal.
@@ -964,7 +948,7 @@ pub(crate) fn remove_tree_or_log(path: &Path) {
 }
 
 pub(crate) fn remove_tree(path: &Path) -> AppResult<()> {
-    match retrying(windows_transient, || fs::remove_dir_all(path)) {
+    match crate::atomic::retrying(windows_transient, || fs::remove_dir_all(path)) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => {
@@ -3111,7 +3095,7 @@ mod tests {
     fn a_briefly_locked_folder_is_retried() {
         let sharing_violation = |error: &std::io::Error| error.raw_os_error() == Some(32);
         let mut calls = 0;
-        let result = retrying(sharing_violation, || {
+        let result = crate::atomic::retrying(sharing_violation, || {
             calls += 1;
             if calls < 3 {
                 Err(std::io::Error::from_raw_os_error(32))
@@ -3121,7 +3105,7 @@ mod tests {
         });
         assert_eq!(result.unwrap(), 3);
         let mut calls = 0;
-        let result: std::io::Result<()> = retrying(sharing_violation, || {
+        let result: std::io::Result<()> = crate::atomic::retrying(sharing_violation, || {
             calls += 1;
             Err(std::io::Error::from(std::io::ErrorKind::NotFound))
         });

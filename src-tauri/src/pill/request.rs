@@ -19,7 +19,7 @@ const PREPARED: Duration = Duration::from_secs(30 * 60);
 
 /// Débuts des messages qu’Alfred envoie lui-même à un agent (`src/features/agent/model.ts`, `watches.tsx`) : retour d’une
 /// tâche, mission, passage d’automatisation, suivi, message d’un autre fil.
-const NOT_HIS: &[&str] = &["task:", "task-extra:", "mission-", "worker-", "automation-", "watch:", "lateral:"];
+pub(super) const NOT_HIS: &[&str] = &["task:", "task-extra:", "mission-", "worker-", "automation-", "watch:", "lateral:"];
 
 /// Ce que vaut sa demande.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

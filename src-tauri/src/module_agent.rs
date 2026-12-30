@@ -111,7 +111,7 @@ fn db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection
 }
 
 fn consents(state: &AppState) -> AppResult<serde_json::Map<String, Value>> {
-    Ok(crate::app_db::get_setting(&*db(state)?, SETTING)?.and_then(|value| value.as_object().cloned()).unwrap_or_default())
+    Ok(crate::app_db::get_typed(&*db(state)?, SETTING)?.unwrap_or_default())
 }
 
 /// Autorisation que l’utilisateur a acceptée pour ce module, dans l’espace ouvert.

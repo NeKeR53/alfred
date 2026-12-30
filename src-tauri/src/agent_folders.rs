@@ -77,7 +77,7 @@ fn remember_given(state: &AppState, agent: &str, given: &str, path: &Path) -> Ap
     if given == path {
         return Ok(());
     }
-    let space = space_key(state)?;
+    let space = state.space()?.key();
     lock_db(state)?.execute(
         "INSERT OR REPLACE INTO agent_folder_links (space, agent, given, path) VALUES (?1, ?2, ?3, ?4)",
         params![space, agent, given.to_string_lossy(), path.to_string_lossy()],
@@ -88,7 +88,7 @@ fn remember_given(state: &AppState, agent: &str, given: &str, path: &Path) -> Ap
 /// Les dossiers de la fiche par le chemin que l’utilisateur a donné (lien, jonction, lecteur monté), tant qu’il y mène.
 pub fn as_given(state: &AppState, agent: &str) -> Vec<AgentFolder> {
     let links = || -> AppResult<Vec<(String, bool)>> {
-        let space = space_key(state)?;
+        let space = state.space()?.key();
         let db = lock_db(state)?;
         let mut statement = db.prepare(
             "SELECT l.given, f.writable, f.path FROM agent_folder_links l JOIN agent_folders f
@@ -106,10 +106,6 @@ pub fn as_given(state: &AppState, agent: &str) -> Vec<AgentFolder> {
     links().unwrap_or_default().into_iter().map(|(path, writable)| AgentFolder { path: path.into(), writable }).collect()
 }
 
-fn space_key(state: &AppState) -> AppResult<String> {
-    Ok(state.space()?.root.to_string_lossy().to_string())
-}
-
 /// Un agent à fiche : ni Alfred, ni Builder, et un identifiant valide.
 fn checked_agent(agent: &str) -> AppResult<()> {
     if agent == ALFRED || agent == BUILDER {
@@ -123,7 +119,7 @@ fn checked_agent(agent: &str) -> AppResult<()> {
 
 /// Dossiers accordés à l’agent dans l’espace ouvert, dans l’ordre des chemins.
 pub fn list(state: &AppState, agent: &str) -> AppResult<Vec<GrantedFolder>> {
-    let space = space_key(state)?;
+    let space = state.space()?.key();
     let db = lock_db(state)?;
     let mut statement = db.prepare(
         "SELECT path, label, writable, granted_at, granted_by FROM agent_folders WHERE space = ?1 AND agent = ?2 ORDER BY path",
@@ -308,7 +304,7 @@ pub fn replace(state: &AppState, agent: &str, folders: &[(PathBuf, bool)]) -> Ap
     checked_agent(agent)?;
     let before = crate::agent_roster::undo::snapshot(state, agent)?;
     let previous = list(state, agent)?;
-    let space = space_key(state)?;
+    let space = state.space()?.key();
     {
         let mut db = lock_db(state)?;
         let transaction = db.transaction()?;
@@ -365,7 +361,7 @@ pub fn grant(state: &AppState, agent: &str, path: &str, writable: bool, by: &str
             granted_by: by.into(),
         });
     }
-    let space = space_key(state)?;
+    let space = state.space()?.key();
     {
         let db = lock_db(state)?;
         for folder in current.iter().filter(|folder| folder.path == text) {
@@ -383,7 +379,7 @@ pub fn grant(state: &AppState, agent: &str, path: &str, writable: bool, by: &str
 
 /// Oublie les dossiers d’une fiche supprimée : une fiche créée ensuite sous le même identifiant n’en hérite pas.
 pub fn forget_agent(state: &AppState, agent: &str) -> AppResult<()> {
-    let space = space_key(state)?;
+    let space = state.space()?.key();
     let db = lock_db(state)?;
     db.execute("DELETE FROM agent_folders WHERE space = ?1 AND agent = ?2", params![space, agent])?;
     db.execute("DELETE FROM agent_folder_links WHERE space = ?1 AND agent = ?2", params![space, agent])?;

@@ -43,7 +43,7 @@ impl Desk {
     }
 
     async fn idle(&self) {
-        let key = space_key(&self.space);
+        let key = self.space.key();
         let mut calm = 0;
         for _ in 0..600 {
             let busy = reading().lock().unwrap().iter().any(|(space, _)| space == &key)
@@ -434,7 +434,7 @@ async fn a_slow_source_holds_nothing_else() {
     desk.tick("2030-01-05T09:00:00+01:00");
     desk.tick("2030-01-05T09:05:00+01:00");
     assert!(started.elapsed() < Wait::from_secs(1), "la boucle n’attend pas la source");
-    assert_eq!(reading().lock().unwrap().iter().filter(|(space, _)| space == &space_key(&desk.space)).count(), 1);
+    assert_eq!(reading().lock().unwrap().iter().filter(|(space, _)| space == &desk.space.key()).count(), 1);
     for _ in 0..100 {
         if desk.passages(&once).len() == 1 {
             break;

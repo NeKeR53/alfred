@@ -1343,6 +1343,11 @@ pub struct Space {
 }
 
 impl Space {
+    /// Sous ce nom, la base d’Alfred range ce qui appartient à cet espace.
+    pub fn key(&self) -> String {
+        self.root.to_string_lossy().to_string()
+    }
+
     pub fn modules_dir(&self) -> PathBuf {
         self.root.join(MODULES_DIR)
     }
@@ -2456,7 +2461,9 @@ pub fn write_json<T: Serialize>(path: &Path, value: &T) -> AppResult<()> {
     }
     let mut text = serde_json::to_string_pretty(value)?;
     text.push('\n');
-    fs::write(path, text)?;
+    // Un lien symbolique reste un lien : c’est le fichier qu’il désigne qui est remplacé.
+    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    crate::atomic::write(&target, text.as_bytes(), false)?;
     Ok(())
 }
 

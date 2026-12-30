@@ -41,14 +41,7 @@ const MAX_NOTE_READ: usize = 200 * 1024;
 const COMMANDS: [&str; 2] = ["roster.panel", "roster.notebook"];
 
 fn clip(text: &str, max: usize) -> String {
-    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if flat.chars().count() <= max {
-        return flat;
-    }
-    let mut cut: String = flat.chars().take(max.saturating_sub(1)).collect();
-    cut = cut.trim_end().to_string();
-    cut.push('…');
-    cut
+    crate::text::shorten(&text.split_whitespace().collect::<Vec<_>>().join(" "), max)
 }
 
 fn checked_agent(agent: &str) -> AppResult<()> {

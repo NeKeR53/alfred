@@ -200,7 +200,7 @@ pub fn entry_from_event(module: &str, event: &str, description: &str, payload: &
         let used: Vec<&str> = TITLE_KEYS.iter().chain(&BODY_KEYS).chain(&RAW_KEYS).chain(&PEOPLE_KEYS).chain(&["projet", "project"]).copied().collect();
         for (key, value) in object.iter().filter(|(key, _)| !used.contains(&key.as_str())).take(20) {
             let shown = match value {
-                Value::String(text) if !text.trim().is_empty() => files::shorten(text.trim(), 300),
+                Value::String(text) if !text.trim().is_empty() => crate::text::shorten(text.trim(), 300),
                 Value::Number(number) => number.to_string(),
                 Value::Bool(flag) => if *flag { "oui".into() } else { "non".into() },
                 _ => continue,
@@ -259,7 +259,7 @@ fn note_entry(module: &str, source: &str, args: &Value) -> AppResult<Entry> {
     if text.len() + raw.as_deref().map(str::len).unwrap_or(0) > MAX_NOTE {
         return Err(AppError::new("Note trop longue (200 Ko au plus)."));
     }
-    let title = title.filter(|title| !title.trim().is_empty()).unwrap_or_else(|| files::shorten(text.lines().next().unwrap_or_default().trim(), 80));
+    let title = title.filter(|title| !title.trim().is_empty()).unwrap_or_else(|| crate::text::shorten(text.lines().next().unwrap_or_default().trim(), 80));
     Ok(Entry {
         module: module.to_string(),
         kind: opt_arg::<String>(args, "kind")?.filter(|kind| !kind.trim().is_empty()).unwrap_or_else(|| "note".into()),

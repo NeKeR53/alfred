@@ -322,7 +322,7 @@ async fn stop(state: &AppState, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
     let schedule: String = arg(args, "schedule")?;
     let (module, declaration) = split_schedule(&schedule).and_then(|_| declared(&space, &schedule))?;
-    let key = space_key(&space);
+    let key = space.key();
     let Some(passage) = passage(&key, &schedule) else { return Ok(json!({ "stopped": false, "ended": true })) };
     let script = space
         .module(&module)?
@@ -433,15 +433,11 @@ async fn run(
     result
 }
 
-fn space_key(space: &Space) -> String {
-    space.root.to_string_lossy().to_string()
-}
-
 /// Un réveil de la boucle : lance chaque planification due, chacune dans sa tâche. Renvoie celles lancées, et vrai
 /// quand la boucle doit se réveiller à la seconde (planification à la seconde, ou prochain passage demandé).
 fn tick(state: &Arc<AppState>, now: NaiveDateTime) -> (Vec<String>, bool) {
     let Some(space) = state.try_space() else { return (Vec::new(), false) };
-    let key = space_key(&space);
+    let key = space.key();
     let mut launched = Vec::new();
     let mut fast = false;
     for module in space.module_ids() {
@@ -517,7 +513,7 @@ fn function_exists(space: &Space, manifest: &ModuleManifest, function: &str) -> 
 
 fn list(state: &AppState, now: NaiveDateTime, only: Option<&str>) -> AppResult<Value> {
     let space = state.space()?;
-    let key = space_key(&space);
+    let key = space.key();
     let db = lock_db(state)?;
     let mut items = Vec::new();
     for module in space.module_ids().into_iter().filter(|module| only.is_none_or(|only| only == module)) {
@@ -617,9 +613,9 @@ fn remove(state: &AppState, args: &Value) -> AppResult<Value> {
     space.write_module(&manifest)?;
     lock_db(state)?.execute(
         "DELETE FROM schedule_state WHERE space = ?1 AND schedule = ?2",
-        params![space_key(&space), schedule],
+        params![space.key(), schedule],
     )?;
-    calm().remove(&passage_key(&space_key(&space), &schedule));
+    calm().remove(&passage_key(&space.key(), &schedule));
     state.emit("space:changed", Value::Null);
     Ok(Value::Null)
 }
@@ -632,7 +628,7 @@ fn set_enabled(state: &AppState, args: &Value) -> AppResult<Value> {
     lock_db(state)?.execute(
         "INSERT INTO schedule_state (space, schedule, enabled) VALUES (?1, ?2, ?3)
          ON CONFLICT (space, schedule) DO UPDATE SET enabled = excluded.enabled",
-        params![space_key(&space), schedule, i64::from(enabled)],
+        params![space.key(), schedule, i64::from(enabled)],
     )?;
     state.emit("schedules:changed", Value::Null);
     Ok(Value::Null)
@@ -642,7 +638,7 @@ async fn run_now(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let space = state.space()?;
     let schedule: String = arg(args, "schedule")?;
     let (module, declaration) = declared(&space, &schedule)?;
-    let key = space_key(&space);
+    let key = space.key();
     let slot = Slot::take(&key, &schedule)
         .ok_or_else(|| AppError::new("Cette planification est déjà en cours d’exécution."))?;
     Ok(match run(state, key, module, declaration, true, slot).await {
@@ -785,7 +781,7 @@ mod tests {
 
     fn last_journal(state: &AppState, space: &Space) -> Value {
         let db = state.app_db.lock().unwrap();
-        crate::app_db::read_journal(&db, &space_key(space), Some("schedule"), 1).unwrap()[0].clone()
+        crate::app_db::read_journal(&db, &space.key(), Some("schedule"), 1).unwrap()[0].clone()
     }
 
     fn stoppable(functions: Vec<FunctionDecl>) -> (Arc<AppState>, Space, tempfile::TempDir) {
@@ -803,7 +799,7 @@ mod tests {
 
     async fn wait_running(state: &AppState, space: &Space, schedule: &str) {
         for _ in 0..200 {
-            if is_running(&space_key(space), schedule) {
+            if is_running(&space.key(), schedule) {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -852,7 +848,7 @@ mod tests {
         let calls = fake_ui(&state, fail.clone());
         let lines = || {
             let db = state.app_db.lock().unwrap();
-            crate::app_db::read_journal(&db, &space_key(&space), Some("schedule"), 50).unwrap().len()
+            crate::app_db::read_journal(&db, &space.key(), Some("schedule"), 50).unwrap().len()
         };
         // L’interface écrit elle-même la ligne d’une fonction de page : elle apprend qu’une réussite n’en a pas.
         let quiet = || calls.lock().unwrap().last().unwrap()["quiet"] == json!(true);
@@ -919,7 +915,7 @@ mod tests {
     #[test]
     fn a_run_cut_by_closing_alfred_is_not_shown_as_running() {
         let (state, space, _dir) = stoppable(vec![FunctionDecl { id: "relever".into(), ..FunctionDecl::default() }]);
-        record(&state, &space_key(&space), "releves/relever", "running", None, Some(&crate::app_db::now()));
+        record(&state, &space.key(), "releves/relever", "running", None, Some(&crate::app_db::now()));
         let item = list(&state, Local::now().naive_local(), None).unwrap()[0].clone();
         assert_eq!((&item["running"], &item["lastStatus"]), (&json!(false), &json!("stopped")));
     }
@@ -1030,14 +1026,14 @@ mod tests {
         assert_eq!(item["lastError"], "Le service ne répond pas.");
 
         // Jamais deux exécutions simultanées.
-        let slot = Slot::take(&space_key(&space), "factures/relance").unwrap();
+        let slot = Slot::take(&space.key(), "factures/relance").unwrap();
         assert!(handle(&state, "schedules.runNow", &json!({ "schedule": "factures/relance" })).await.unwrap().is_err());
         drop(slot);
 
         // Journal.
         let journal = {
             let db = state.app_db.lock().unwrap();
-            crate::app_db::read_journal(&db, &space_key(&space), Some("schedule"), 10).unwrap()
+            crate::app_db::read_journal(&db, &space.key(), Some("schedule"), 10).unwrap()
         };
         assert_eq!(journal.len(), 3);
         assert_eq!(journal[0]["status"], "error");
@@ -1080,7 +1076,7 @@ mod tests {
             .unwrap();
             db.execute(
                 "INSERT INTO schedule_cadence (space, schedule, every_minutes, every_seconds, at) VALUES (?1, 'factures/relance', 60, NULL, NULL)",
-                params![space_key(&space)],
+                params![space.key()],
             )
             .unwrap();
         }
@@ -1136,7 +1132,7 @@ mod tests {
         assert!(fast, "une planification à la seconde réveille la boucle chaque seconde");
         settle(&state, "ci/sonde").await;
         assert_eq!(calls.lock().unwrap().len(), 1);
-        let key = space_key(&space);
+        let key = space.key();
         let asked = requested_at(&key, "ci/sonde").expect("prochain passage demandé");
         let delay = (asked - Local::now().naive_local()).num_seconds();
         assert!((3..=5).contains(&delay), "{delay}");

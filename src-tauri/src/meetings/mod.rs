@@ -94,8 +94,7 @@ fn db(state: &AppState) -> AppResult<crate::held::Guard<'_, rusqlite::Connection
 /// Les réglages des réunions. Un ancien modèle propre aux réunions est repris une fois comme modèle de transcription
 /// d’Alfred, si aucun n’était choisi (sinon le choix de Modèles d’IA l’emporte), puis oublié.
 pub fn settings(state: &AppState) -> AppResult<Settings> {
-    let mut settings: Settings =
-        crate::app_db::get_setting(&*db(state)?, SETTING)?.and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default();
+    let mut settings: Settings = crate::app_db::get_typed(&*db(state)?, SETTING)?.unwrap_or_default();
     if !settings.model.is_empty() {
         adopt_legacy_model(state, &settings.model)?;
         settings.model.clear();

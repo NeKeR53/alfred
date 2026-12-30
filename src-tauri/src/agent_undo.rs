@@ -7,7 +7,7 @@ use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{agent_dir, find, fingerprint, lock_db, look, set_approval, space_key, write_files, Definition, ALFRED, CHANGED};
+use super::{agent_dir, find, fingerprint, lock_db, look, set_approval, write_files, Definition, ALFRED, CHANGED};
 use crate::error::{AppError, AppResult};
 use crate::space::Space;
 use crate::state::AppState;
@@ -54,7 +54,7 @@ pub(crate) fn record(state: &AppState, id: &str, before: Option<Snapshot>) -> Ap
     db.execute_batch(TABLE)?;
     db.execute(
         "INSERT OR REPLACE INTO agent_undo (space, id, before, after) VALUES (?1, ?2, ?3, ?4)",
-        params![space_key(&space), id, serde_json::to_string(&before)?, serde_json::to_string(&after)?],
+        params![space.key(), id, serde_json::to_string(&before)?, serde_json::to_string(&after)?],
     )?;
     Ok(())
 }
@@ -62,7 +62,7 @@ pub(crate) fn record(state: &AppState, id: &str, before: Option<Snapshot>) -> Ap
 /// La fiche est retirée : un agent du même identifiant, créé plus tard, ne reprend rien d’elle.
 pub(super) fn forget(db: &rusqlite::Connection, space: &Space, id: &str) -> AppResult<()> {
     db.execute_batch(TABLE)?;
-    db.execute("DELETE FROM agent_undo WHERE space = ?1 AND id = ?2", params![space_key(space), id])?;
+    db.execute("DELETE FROM agent_undo WHERE space = ?1 AND id = ?2", params![space.key(), id])?;
     Ok(())
 }
 
@@ -72,7 +72,7 @@ pub(super) fn undo(state: &AppState, id: &str) -> AppResult<Value> {
     let kept: Option<(String, String)> = {
         let db = lock_db(state)?;
         db.execute_batch(TABLE)?;
-        db.query_row("SELECT before, after FROM agent_undo WHERE space = ?1 AND id = ?2", params![space_key(&space), id], |row| Ok((row.get(0)?, row.get(1)?)))
+        db.query_row("SELECT before, after FROM agent_undo WHERE space = ?1 AND id = ?2", params![space.key(), id], |row| Ok((row.get(0)?, row.get(1)?)))
             .optional()?
     };
     let Some((before, after)) = kept else {

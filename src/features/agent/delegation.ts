@@ -46,6 +46,7 @@ import {
   MISSION_TURN,
   requestTurn,
   splitReport,
+  TASK_EXTRA_TURN,
   TASK_TURN,
   type Turn,
 } from "./model";
@@ -107,7 +108,7 @@ export const RELAUNCH_MESSAGE =
   "La coordinatrice te relance : reprends ta tâche là où tu t’es arrêté, sans refaire ce qui est déjà fait.";
 
 /** Préfixe des messages de précision d’une tâche dans la conversation de son délégué. */
-const extraId = (taskId: string) => `task-extra:${taskId}:`;
+const extraId = (taskId: string) => `${TASK_EXTRA_TURN}${taskId}:`;
 
 /** Contrat lu dans le dernier message ; sans bloc lisible, la tâche est en échec. */
 function readContract(message: string): Record<string, unknown> {

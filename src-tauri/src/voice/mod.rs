@@ -229,10 +229,7 @@ pub fn load_config(state: &AppState) -> AppResult<VoiceConfig> {
 
 /// Les réglages tels qu’ils sont rangés.
 fn stored_config(state: &AppState) -> AppResult<VoiceConfig> {
-    let stored = app_db::get_setting(&*lock_db(state)?, SETTING)?;
-    Ok(stored
-        .and_then(|value| serde_json::from_value(value).ok())
-        .unwrap_or_default())
+    Ok(app_db::get_typed(&*lock_db(state)?, SETTING)?.unwrap_or_default())
 }
 
 /// Le moteur, construit au besoin, et la tâche qui relaie ses événements à l’interface.

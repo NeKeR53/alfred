@@ -46,7 +46,7 @@ pub fn tick(state: &Arc<AppState>, now: NaiveDateTime) -> Vec<String> {
 /// exact, que l’heure locale seule ne dit pas à l’heure répétée d’un retour à l’heure d’hiver.
 pub(super) fn tick_at(state: &Arc<AppState>, now: NaiveDateTime, instant: DateTime<Utc>) -> Vec<String> {
     let Some(space) = state.try_space() else { return Vec::new() };
-    let key = space_key(&space);
+    let key = space.key();
     let Some(all) = listed(state, &key) else { return Vec::new() };
     let minute = minute_of(now);
     // A-29 : les revues par l’agent responsable partent de la même boucle, à leur heure.
@@ -86,7 +86,7 @@ pub(super) fn tick_at(state: &Arc<AppState>, now: NaiveDateTime, instant: DateTi
 /// abonnées de cet état (`state_refresh.rs`).
 pub fn state_watchers(state: &AppState) -> Vec<(String, Value)> {
     let Some(space) = state.try_space() else { return Vec::new() };
-    let Some(all) = listed(state, &space_key(&space)) else { return Vec::new() };
+    let Some(all) = listed(state, &space.key()) else { return Vec::new() };
     all.into_iter()
         .filter(|automation| automation.is_active())
         .filter_map(|automation| match &automation.trigger {
@@ -117,7 +117,7 @@ pub fn state_changed(state: &Arc<AppState>, payload: &Value) {
         space.module(module).ok().and_then(|manifest| manifest.states.iter().find(|s| s.id == id).cloned())
     });
     let Some(declared) = declared else { return };
-    let space_id = space_key(&space);
+    let space_id = space.key();
     let Some(all) = listed(state, &space_id) else { return };
     for automation in all {
         let Trigger::State { state: watched, params, instance: wanted } = &automation.trigger else { continue };
@@ -145,7 +145,7 @@ pub fn testing_tick(state: &Arc<AppState>, minute: &str) -> Vec<String> {
 #[cfg(test)]
 pub fn testing_reap(state: &Arc<AppState>, after: Duration) -> usize {
     let Some(space) = state.try_space() else { return 0 };
-    let key = space_key(&space);
+    let key = space.key();
     let buried = net::reap_where(state, crate::awake::now() + after, |passage| passage.starts_with(&key));
     buried.into_iter().map(std::thread::JoinHandle::join).count()
 }
