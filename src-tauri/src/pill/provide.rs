@@ -80,7 +80,7 @@ impl Attention for Notices {
     }
 
     fn ask_consent(&self, state: &AppState, consent: Consent<'_>, always: bool) -> bool {
-        use crate::agents::event::{ApprovalOption, OptionKind};
+        use crate::agents::api::{ApprovalOption, OptionKind};
         let options: Vec<ApprovalOption> = consent
             .options
             .iter()
@@ -130,7 +130,7 @@ impl Showing for Shows {
         let mut shown = super::contents::of_shows(state, conversation, agent, title, args)?;
         if let Some(voice) = voice {
             let (id, name) = (voice.id.map(str::to_string), voice.name.map(str::to_string));
-            shown.told_by(&crate::voice::library::Wanted { id, name, hint: None });
+            shown.told_by(&crate::voice::api::Wanted { id, name, hint: None });
         }
         Ok(Content::new(shown))
     }
@@ -337,7 +337,7 @@ impl Exchanges for Talk {
     }
 
     fn closing_phrase(&self, state: &AppState, turn: TurnEnd<'_>) -> Option<String> {
-        use crate::voice::reply::Origin;
+        use crate::voice::api::Origin;
         let origin = match turn.origin {
             TurnOrigin::Voice => Origin::Voice,
             TurnOrigin::Typed => Origin::Typed,

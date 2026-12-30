@@ -1,6 +1,7 @@
 //! La dictée de la pastille : de l’appui sur le raccourci au texte envoyé.
 
 use super::*;
+use crate::voice::api::Microphone;
 use crate::meetings::api::Recording;
 
 /// Relevé du micro pendant la dictée mains libres (AP-41).
@@ -73,11 +74,11 @@ fn on_talk(state: &Arc<AppState>, slot: shortcut::Slot, pressed: bool) {
             let state = state.clone();
             background(async move {
                 // Une nouvelle dictée coupe la voix d’Alfred tout de suite (AP-11).
-                crate::voice::reply::stop().await;
+                super::ties::stop_voice().await;
                 // Pris avant l’attente : un relâchement, ou un second appui, passe après l’ouverture du micro.
                 let _voice = voice_lock().lock().await;
                 wait_until_free().await;
-                if let Err(error) = crate::voice::listen_start(&state, crate::voice::PILL_OWNER).await {
+                if let Err(error) = state.port::<dyn Microphone>().listen(&state, crate::voice::api::PILL_OWNER).await {
                     state.port::<dyn Recording>().dictation(false);
                     let generation = pill().generation;
                     pill().failed(generation, None, &error.message, None);
@@ -122,7 +123,7 @@ fn close_unspoken(state: &Arc<AppState>) {
             }
             // Le micro peut s’ouvrir après le relâchement (modèle à charger).
             if sink.is_none() {
-                sink = crate::voice::listen_sink(&state, crate::voice::PILL_OWNER).await;
+                sink = state.port::<dyn Microphone>().ear(&state, crate::voice::api::PILL_OWNER).await;
             }
             let Some(sink) = &sink else { continue };
             let samples = sink.since(read);
@@ -179,7 +180,7 @@ pub(super) fn send_dictation(state: &Arc<AppState>) {
         // Le verrou ne couvre que le micro : pendant une transcription longue, un nouvel appui l’ouvre tout de suite.
         let heard = {
             let _voice = voice_lock().lock().await;
-            crate::voice::listen_end(&state, crate::voice::PILL_OWNER).await
+            state.port::<dyn Microphone>().finish(&state, crate::voice::api::PILL_OWNER).await
         };
         let said = match heard {
             Ok(heard) => heard.text().await,
@@ -221,7 +222,7 @@ pub(crate) async fn listening_failed(state: &Arc<AppState>, message: &str) {
         }
         pill.generation
     };
-    let _ = crate::voice::listen_cancel(state, crate::voice::PILL_OWNER).await;
+    let _ = state.port::<dyn Microphone>().cancel(state, crate::voice::api::PILL_OWNER).await;
     pill().failed(generation, None, message, None);
     publish(state, false);
 }
@@ -230,7 +231,7 @@ pub(crate) async fn listening_failed(state: &Arc<AppState>, message: &str) {
 /// temps (AP-91, AP-120). Sa demande ne les attendra pas.
 pub(super) fn prepare_to_hear(state: &Arc<AppState>) {
     state.port::<dyn crate::ai::api::Decisions>().ready(state);
-    crate::module_semantic::warm(state);
+    state.port::<dyn crate::functions::api::Embeddings>().warm(state);
 }
 
 /// La pastille s’ouvre en saisie au clavier ; la voix d’Alfred et le micro se ferment.
@@ -245,9 +246,9 @@ pub(super) fn write(state: &Arc<AppState>) {
 pub(super) fn cancel_listening(state: &Arc<AppState>) {
     let state = state.clone();
     background(async move {
-        crate::voice::reply::stop().await;
+        super::ties::stop_voice().await;
         let _voice = voice_lock().lock().await;
-        let _ = crate::voice::listen_cancel(&state, crate::voice::PILL_OWNER).await;
+        let _ = state.port::<dyn Microphone>().cancel(&state, crate::voice::api::PILL_OWNER).await;
     });
 }
 

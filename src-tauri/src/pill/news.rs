@@ -190,7 +190,7 @@ impl Pill {
             let first = of(&members[0]);
             first.filter(|_| members.iter().all(|report| of(report) == first)).map(str::to_string)
         };
-        let conversation = same(|report| Some(&report.conversation)).unwrap_or_else(|| format!("{}{}", tell::AGENT_TARGET, crate::agent_roster::ALFRED));
+        let conversation = same(|report| Some(&report.conversation)).unwrap_or_else(|| format!("{}{}", tell::AGENT_TARGET, crate::agents::api::ALFRED));
         let agent = same(|report| report.agent.as_ref().map(|agent| agent.id.as_str())).and_then(|_| members[0].agent.clone());
         let count = members.len();
         let title = crate::i18n::tr(&crate::i18n::fr(format!("{count} nouvelles")));
@@ -388,7 +388,7 @@ fn counted_title(questions: &[&Question]) -> String {
 
 /// Un appel, une réunion écoutée ou un plein écran : une nouvelle attend la fin, sans se perdre.
 pub(super) async fn may_come() -> bool {
-    !crate::voice::elsewhere::now().await.call
+    !super::ties::in_call().await
         && !crate::state::AppState::running().is_some_and(|state| state.port::<dyn crate::meetings::api::Recording>().recording())
         && !tokio::task::spawn_blocking(stage::full_screen).await.unwrap_or(false)
 }

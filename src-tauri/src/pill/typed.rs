@@ -47,7 +47,7 @@ impl Pill {
     pub(super) fn typed(&mut self, typed: &Typed) -> Option<String> {
         let address = format!("{}{}", tell::AGENT_TARGET, typed.agent);
         let mine = |question: &Question| question.is_from(&typed.conversation) || question.is_from(&address);
-        let alfred = typed.thread && typed.agent == crate::agent_roster::ALFRED;
+        let alfred = typed.thread && typed.agent == crate::agents::api::ALFRED;
         let (answered, contexts) = self.answered_by(&typed.text, &typed.agent, mine, typed.since, alfred);
         for context in contexts {
             self.note(&typed.conversation, context);
@@ -57,7 +57,7 @@ impl Pill {
 
     /// Un ordre d’affichage écrit dans le fil d’Alfred (AP-171) : il se fait, et Alfred apprend qu’il est fait.
     pub(super) fn typed_order(&mut self, typed: &Typed, speaking: bool) -> Option<orders::Order> {
-        if typed.agent != crate::agent_roster::ALFRED {
+        if typed.agent != crate::agents::api::ALFRED {
             return None;
         }
         let read = orders::read(&typed.text, &self.voices)?;

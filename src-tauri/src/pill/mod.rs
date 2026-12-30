@@ -108,8 +108,8 @@ use tauri::AppHandle;
 use crate::error::{arg, opt_arg, AppError, AppResult};
 use crate::ai::api::By;
 use crate::state::AppState;
-use crate::voice::reply::Origin;
-use crate::voice::vad::{Endpointer, Endpointing, VadEvent};
+use crate::voice::api::Origin;
+use crate::voice::api::vad::{Endpointer, Endpointing, VadEvent};
 use commands::command_result;
 pub use aloud::end_of_turn;
 #[cfg(test)]
@@ -429,10 +429,10 @@ pub struct Pill {
     closed: Option<orders::Closed>,
     /// La bibliothèque de voix, pour lire « avec ma voix » (AP-171).
     /// La commande qui défait la dernière (« annule »).
-    undo: Option<crate::desk::Desk>,
+    undo: Option<crate::desk::api::Desk>,
     /// La dernière phrase dite à voix haute (« répète »).
     pub(crate) last_said: Option<String>,
-    voices: Vec<crate::voice::LibraryVoice>,
+    voices: Vec<crate::voice::api::LibraryVoice>,
     /// Les derniers mots se sont faits tout de suite (AP-174).
     acted: bool,
     /// Ce que Laya a lu pour son dernier geste (« non, pas ça »).
@@ -791,14 +791,14 @@ fn work_entrusted(conversation: &str) {
 fn other_leader(state: &AppState, conversation: &str) -> Option<(String, String)> {
     let agent = match conversation.strip_prefix(tell::AGENT_TARGET) {
         Some(agent) => agent.to_string(),
-        None => crate::agent_roster::agent_of(state, conversation),
+        None => state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation),
     };
-    if agent != crate::agent_roster::ALFRED {
-        let name = crate::agent_roster::find(state, &agent).ok().flatten().map(|found| found.definition.name);
+    if agent != crate::agents::api::ALFRED {
+        let name = state.port::<dyn crate::agents::api::Roster>().find(state, &agent).ok().flatten().map(|found| found.definition.name);
         return Some((agent.clone(), name.unwrap_or(agent)));
     }
-    crate::agents::delegation::is_delegate_conversation(state, conversation)
-        .then(|| (crate::agent_traces::WORKER.to_string(), crate::i18n::tr("Worker")))
+    state.port::<dyn crate::agents::api::Delegations>().is_delegate(state, conversation)
+        .then(|| (crate::agents::api::WORKER.to_string(), crate::i18n::tr("Worker")))
 }
 
 /// La réponse de cette conversation se lit-elle dans le fil d’Alfred (ni un autre agent, ni un délégué) ?
@@ -886,13 +886,13 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
     }
     // L’agent se lit hors du verrou de la base.
     for report in cut {
-        let agent = tell::worker(state, &crate::agent_roster::agent_of(state, &report.conversation));
+        let agent = tell::worker(state, &state.port::<dyn crate::agents::api::Roster>().agent_of(state, &report.conversation));
         pill().file(Report { agent, ..report });
     }
     shortcut::apply(app);
     activities::install(state);
     publish(state, false);
-    crate::desk::silence::restore(state);
+    state.port::<dyn crate::desk::api::Silence>().restore(state);
     // Programmé avant l’arrêt : à l’heure, ou en retard, il part ou le dit.
     launch::watch(state);
     // La page se charge cachée : le premier mot d’Alfred n’attendra pas.
@@ -1047,7 +1047,7 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
         match effect {
             Effect::None => publish(state, false),
             Effect::Approval { id, option } => {
-                crate::agents::session::answer_own(&id, &option);
+                state.port::<dyn crate::agents::api::Approvals>().answer(&id, &option);
                 publish(state, false);
             }
             Effect::Open { conversation } => {
@@ -1213,9 +1213,9 @@ fn view_value() -> Value {
 async fn stop_what_runs(state: &Arc<AppState>) -> bool {
     let stopped = meeting::stop();
     let listening = pill().phase == Phase::Listening;
-    crate::voice::reply::stop().await;
+    ties::stop_voice().await;
     if listening && !stopped {
-        let _ = crate::voice::listen_cancel(state, crate::voice::PILL_OWNER).await;
+        let _ = state.port::<dyn crate::voice::api::Microphone>().cancel(state, crate::voice::api::PILL_OWNER).await;
     }
     stopped
 }

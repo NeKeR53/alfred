@@ -37,7 +37,7 @@ pub(super) fn hovered(over: bool) {
     let running = activities::running();
     // Chez lui dans la barre, ses agents se voient déjà : il ne parle que de lui.
     let works = if home_life::spot().is_some() { running.alfred } else { running.anyone };
-    let busy = works || running.listens || crate::voice::reply::muted().is_some();
+    let busy = works || running.listens || super::ties::muted().is_some();
     let (changed, says, agents) = {
         let mut pill = pill();
         (pill.point(over, busy), pill.hover, pill.agents == Agents::Pointed)

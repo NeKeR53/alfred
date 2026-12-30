@@ -34,7 +34,7 @@ use crate::ai::api::{calls_alfred, Action, Call, Choice, Decisions, Source, Spea
 use crate::meetings::api::{cosine, AlfredInMeeting, Recording, Voices, NOT_HIM, REJOIN, VOICE_MATCH};
 pub(crate) use crate::meetings::api::{is_user, user_name};
 use crate::state::AppState;
-use crate::voice::vad::Endpointing;
+use crate::voice::api::vad::Endpointing;
 
 #[cfg(test)]
 pub(super) use super::heard_over::over_tale as over_of;
@@ -978,7 +978,7 @@ impl World for Alfred {
     }
 
     fn instant(&self, text: &str) -> bool {
-        super::pill().takes_order(text, crate::voice::reply::speaking())
+        super::pill().takes_order(text, super::ties::speaking())
     }
 
     fn over_tale(&self, sentence: &Sentence) -> bool {
@@ -1050,12 +1050,13 @@ pub(crate) fn heard(meeting: &str, start_ms: u64, end_ms: u64, track: usize, tex
 /// La voix d’Alfred, une phrase après l’autre : l’enregistrement écrit du silence pendant ce temps.
 async fn speak(state: Arc<AppState>, mut phrases: tokio::sync::mpsc::UnboundedReceiver<String>) {
     while let Some(phrase) = phrases.recv().await {
-        let headset = load(&state).barge_in && crate::blocking::run(crate::voice::output::headset);
+        let headset = load(&state).barge_in && crate::blocking::run(|| state.port::<dyn crate::voice::api::Microphone>().headset());
         // Au casque, le micro reste entendu : parler coupe la voix.
         let meeting = state.port::<dyn AlfredInMeeting>();
         let barge = meeting.speech_starts(&phrase, headset).ok().flatten();
         let (started, mut voiced) = tokio::sync::oneshot::channel();
-        let saying = crate::voice::reply::say_in_conversation(&state, &phrase, started);
+        let voice = state.port::<dyn crate::voice::api::Speech>();
+        let saying = voice.say_in_conversation(&state, &phrase, started);
         tokio::pin!(saying);
         let interrupted = async {
             let spoke = match barge {
@@ -1081,7 +1082,7 @@ async fn speak(state: Arc<AppState>, mut phrases: tokio::sync::mpsc::UnboundedRe
                     meeting.speech_heard();
                 }
                 _ = &mut interrupted => {
-                    crate::voice::reply::stop().await;
+                    super::ties::stop_voice().await;
                     break;
                 }
             }
@@ -1115,7 +1116,7 @@ pub fn start(state: &Arc<AppState>) {
             let state = state.clone();
             crate::blocking::run(move || load(&state))
         };
-        crate::voice::reply::stop().await;
+        super::ties::stop_voice().await;
         let created = state.port::<dyn Recording>().start_conversation(&state, settings.end_silence_ms).await;
         let meeting = match &created {
             Ok(created) => created["id"].as_str().map(str::to_string),
@@ -1199,7 +1200,7 @@ pub async fn command(state: &Arc<AppState>, command: &str, args: &Value) -> AppR
         }
         "pill.live.stop" => Ok(json!({ "active": false, "stopped": stop() })),
         "pill.live.silence" => {
-            crate::voice::reply::stop().await;
+            super::ties::stop_voice().await;
             Ok(Value::Null)
         }
         "pill.live.state" => Ok(json!({

@@ -52,7 +52,7 @@ impl Pill {
             Err(text) => text,
         };
         // Un ordre d’affichage se fait tout de suite, sans modèle (AP-171).
-        if let Some(effect) = self.ordered(&text, crate::voice::reply::speaking()) {
+        if let Some(effect) = self.ordered(&text, super::ties::speaking()) {
             return effect;
         }
         if let Some(effect) = self.heard_in_tale(&text, heard) {

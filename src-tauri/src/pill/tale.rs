@@ -21,7 +21,7 @@ use super::viewer::Kind;
 use super::{Effect, Phase, Pill};
 use crate::meetings::api::AlfredInMeeting;
 use crate::state::AppState;
-use crate::voice::reply::{Speaker, Told};
+use crate::voice::api::{Speaker, Told};
 
 /// Débit de la voix tant qu’aucune étape n’a été dite, en caractères par seconde, et ses bornes.
 const RATE: f32 = 14.5;
@@ -297,7 +297,7 @@ impl Pill {
             state: tale.state(),
             muted: tale.muted,
             voice: tale.step().voice.as_ref().and_then(|voice| voice.name.clone()),
-            voice_failed: tale.step().voice.as_ref().is_some_and(|voice| crate::voice::library::failed(&voice.id)),
+            voice_failed: tale.step().voice.as_ref().is_some_and(|voice| super::ties::voice_failed(&voice.id)),
         })
     }
 
@@ -700,7 +700,7 @@ pub(super) fn follow(state: &Arc<AppState>) {
     let state = state.clone();
     super::background(async move {
         if VOICED.load(Ordering::SeqCst) {
-            crate::voice::reply::stop().await;
+            super::ties::stop_voice().await;
         }
         let Some(run) = cue else { return };
         play(
@@ -735,13 +735,14 @@ const NOTHING_SAID: Duration = Duration::from_secs(6);
 /// une réunion où il demande le récit, l’enregistrement écrit du silence, comme pour « Dire ».
 async fn say_step(state: &Arc<AppState>, phrase: &str, speaker: &Speaker, started: oneshot::Sender<()>) -> Told {
     let live = super::live::active();
-    let headset = live && super::live::load(state).barge_in && crate::blocking::run(crate::voice::output::headset);
+    let headset = live && super::live::load(state).barge_in && crate::blocking::run(|| state.port::<dyn crate::voice::api::Microphone>().headset());
     let meeting = state.port::<dyn AlfredInMeeting>();
     let started_mask = (headset || speaker.aloud && !live).then(|| meeting.speech_starts(phrase, headset).ok()).flatten();
     let masked = started_mask.is_some();
     let barge = started_mask.flatten();
     let (voiced, mut heard) = oneshot::channel();
-    let saying = crate::voice::reply::tell(state, phrase, speaker, voiced);
+    let voice = state.port::<dyn crate::voice::api::Speech>();
+    let saying = voice.tell(state, phrase, speaker, voiced);
     tokio::pin!(saying);
     let interrupted = async {
         if let Some(barge) = barge {

@@ -20,6 +20,8 @@ use serde_json::{json, Value};
 
 use super::questions::{Answer, Question, Show};
 use super::shown::{self, Seen};
+use crate::agents::api::Sessions;
+use crate::skills::api::SkillCommands;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
@@ -155,11 +157,11 @@ fn button<'a>(question: &'a Question, key: &str) -> Vec<&'a str> {
 }
 
 /// La commande trouvée, si elle est bien ce qui est montré et si ce poste la passe sans l’abîmer.
-fn fit(gate: &crate::code_mode_skills::Gate, prepared: &Prepared, seen: &Seen, show: Option<&Show>, file: &str) -> AppResult<(crate::code_mode_skills::Checked, Option<String>)> {
+fn fit(commands: &dyn SkillCommands, gate: &crate::skills::api::Gate, prepared: &Prepared, seen: &Seen, show: Option<&Show>, file: &str) -> AppResult<(crate::skills::api::Checked, Option<String>)> {
     let compared = line(prepared, show, shown::BODY_FILE)?;
     shown::command(&compared.program, &compared.args, compared.stdin.as_deref(), seen, Some(&gate.cwd))?;
     let line = line(prepared, show, file)?;
-    let checked = crate::code_mode_skills::check_run(gate, &line.program, &line.args, None)?;
+    let checked = commands.check_run(gate, &line.program, &line.args, None)?;
     let body = show.filter(|_| names_body_file(prepared)).map(|show| show.body.as_str());
     match checked.spoils(line.stdin.as_deref(), body, cfg!(windows)) {
         Some(cause) => Err(problem(cause)),
@@ -168,11 +170,13 @@ fn fit(gate: &crate::code_mode_skills::Gate, prepared: &Prepared, seen: &Seen, s
 }
 
 /// Les droits de l’agent : sa session si elle est ouverte, sinon sa fiche.
-fn gate(state: &AppState, conversation: &str, agent: &str) -> AppResult<crate::code_mode_skills::Gate> {
-    match crate::agents::session::skill_gate(state, conversation) {
-        Some(gate) => Ok(gate),
-        None => crate::agents::session::agent_skill_gate(state, agent),
-    }
+fn gate(state: &AppState, conversation: &str, agent: &str) -> AppResult<crate::skills::api::Gate> {
+    let sessions = state.port::<dyn Sessions>();
+    let watched = match sessions.skill_watch(state, conversation) {
+        Some(watched) => watched,
+        None => sessions.agent_skill_watch(state, agent)?,
+    };
+    Ok(state.port::<dyn SkillCommands>().gate(watched))
 }
 
 /// Une action qu’on ne pourra pas lancer se dit à la proposition, pas après l’accord.
@@ -180,8 +184,8 @@ fn checked(state: &AppState, question: &Question, conversation: &str, agent: &st
     let seen = Seen::of(question, show, &button(question, key));
     if let Some(script) = &prepared.script {
         let space = state.space()?;
-        let reference = crate::agent_scripts::qualify(&space, agent, script);
-        let path = crate::agent_scripts::file(&space, &reference)?;
+        let reference = state.port::<dyn crate::agents::api::Runs>().qualify_script(&space, agent, script);
+        let path = state.port::<dyn crate::agents::api::Runs>().script_file(&space, &reference)?;
         let code = std::fs::read_to_string(&path).map_err(|error| problem(format!("Lecture de {} impossible : {error}", path.display())))?;
         if show.is_some() && !code.contains("shown") {
             return Err(problem(format!("Le script « {script} » n’utilise pas `input.shown`, le contenu montré : ce qui part doit en venir.")));
@@ -200,7 +204,7 @@ fn checked(state: &AppState, question: &Question, conversation: &str, agent: &st
             }
         }
     }
-    fit(&gate, &prepared, &seen, show, "corps.txt")?;
+    fit(&*state.port::<dyn SkillCommands>(), &gate, &prepared, &seen, show, "corps.txt")?;
     Ok(prepared)
 }
 
@@ -361,13 +365,13 @@ async fn command(state: &Arc<AppState>, plan: &Plan, question: &Question, key: &
             std::fs::write(file, &show.body)?;
         }
         let path = file.as_deref().map(|file| file.to_string_lossy().to_string()).unwrap_or_default();
-        fit(&gate(state, &plan.conversation, &plan.agent)?, prepared, &Seen::of(question, show, &button(question, key)), show, &path)
+        fit(&*state.port::<dyn SkillCommands>(), &gate(state, &plan.conversation, &plan.agent)?, prepared, &Seen::of(question, show, &button(question, key)), show, &path)
     });
     let outcome = match ready {
         Err(error) => Outcome::Failed(error.message),
         Ok((checked, stdin)) => {
             let begun = std::time::Instant::now();
-            match crate::code_mode_skills::execute(&checked, stdin.as_deref(), MAX_DURATION).await {
+            match state.port::<dyn crate::skills::api::SkillCommands>().execute(&checked, stdin.as_deref(), MAX_DURATION).await {
                 Err(error) if begun.elapsed() >= MAX_DURATION => Outcome::Unknown(error.message),
                 Err(error) => Outcome::Failed(error.message),
                 Ok(out) if out["code"] == 0 => Outcome::Done,
@@ -390,13 +394,13 @@ async fn script(state: &Arc<AppState>, plan: &Plan, code: &str, prepared: &Prepa
     let mut input = if prepared.input.is_object() { prepared.input.clone() } else { json!({ "value": prepared.input }) };
     input["shown"] = json!(show);
     let begun = std::time::Instant::now();
-    let open = crate::blocking::run(|| crate::agents::session::skill_gate(state, &plan.conversation)).is_some();
+    let open = crate::blocking::run(|| state.port::<dyn Sessions>().skill_watch(state, &plan.conversation)).is_some();
     let run = async {
         if open {
-            crate::code_mode::execute(state, &plan.conversation, code, input, false).await.0
+            state.port::<dyn crate::skills::api::CodeMode>().execute(state, &plan.conversation, code, input, false).await.0
         } else {
             let scope = crate::app_db::AgentScope { module: format!("pastille-{}", plan.agent), ..Default::default() };
-            crate::code_mode::execute_for_agent(state, &plan.agent, scope, &plan.conversation, code, input).await.0
+            state.port::<dyn crate::skills::api::CodeMode>().execute_for_agent(state, &plan.agent, scope, &plan.conversation, code, input).await.0
         }
     };
     match tokio::time::timeout(MAX_DURATION, run).await {

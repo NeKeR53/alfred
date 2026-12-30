@@ -49,7 +49,7 @@ pub(super) fn current(state: &AppState) -> Option<Target> {
     let conversation = pill().speaking()?;
     crate::blocking::run(|| {
         let (id, name) = other_leader(state, &conversation)?;
-        crate::agent_roster::find(state, &id).ok().flatten().map(|_| Target { id, name })
+        state.port::<dyn crate::agents::api::Roster>().find(state, &id).ok().flatten().map(|_| Target { id, name })
     })
 }
 

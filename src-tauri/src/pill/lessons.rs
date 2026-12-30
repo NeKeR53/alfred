@@ -402,7 +402,7 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
         value => value.as_str().map(|target| target.trim().to_string()).filter(|target| !target.is_empty()),
     };
     // La question d’un passage attend dans le fil de l’agent, sous son adresse.
-    let agent = crate::blocking::run(|| crate::agent_roster::agent_of(state, conversation));
+    let agent = crate::blocking::run(|| state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation));
     let thread = format!("{}{agent}", super::tell::AGENT_TARGET);
     let (unclear, effect, next) = {
         let mut pill = super::pill();

@@ -445,7 +445,7 @@ pub(super) async fn understand(state: &Arc<AppState>, text: &str) -> Option<Hear
         (screen, old)
     };
     // Un ordre d’affichage (AP-171) se fait sans attendre le modèle.
-    let ordered = super::pill().takes_order(text, crate::voice::reply::speaking());
+    let ordered = super::pill().takes_order(text, super::ties::speaking());
     if text.is_empty() || ordered || ruled(text, &screen) != Act::Words || !old && super::contents::asked_on(text, &screen).is_some() {
         return None;
     }

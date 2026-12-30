@@ -7,12 +7,12 @@ use super::*;
 pub(super) fn check_files(state: &AppState, question: &mut Question) -> AppResult<()> {
     for show in question.items.iter_mut().filter_map(|item| item.show.as_mut()) {
         if let Some(file) = &mut show.file {
-            let (path, size) = crate::conversations::file_to_show(&file.path)?;
+            let (path, size) = state.port::<dyn crate::agents::api::Sessions>().file_to_show(&file.path)?;
             (file.path, file.size) = (path.to_string_lossy().into_owned(), Some(size));
             viewer::warm(state.port(), file);
         }
         let Some(image) = &show.image else { continue };
-        let path = crate::conversations::image_to_show(image)?;
+        let path = state.port::<dyn crate::agents::api::Sessions>().image_to_show(image)?;
         show.image = Some(path.to_string_lossy().into_owned());
         let Some(title) = state.port::<dyn crate::studio::api::Mockups>().title_of_image(state, &path)? else { continue };
         let validates = |label: &str| label.to_lowercase().starts_with("valid") || label == crate::i18n::tr("Valider");
@@ -28,14 +28,14 @@ pub(super) fn check_files(state: &AppState, question: &mut Question) -> AppResul
 /// Outil `ask_user` : la question entre dans la file de la pastille ; la réponse reviendra comme un message.
 pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> AppResult<Value> {
     // `show` seul devient un élément, avant toute lecture : son `action.run` se prépare comme les autres.
-    let cwd = crate::agents::session::cwd_of(state, conversation).map(std::path::PathBuf::from);
+    let cwd = state.port::<dyn crate::agents::api::Sessions>().cwd_of(state, conversation).map(std::path::PathBuf::from);
     let given = crate::blocking::run(|| files::opened(args, cwd.as_deref()));
     let args = &questions::spread(&given);
     // Des éléments et des choix : `spread` a fait des choix des boutons.
     let buttons = given["choices"].as_array().is_some_and(|choices| !choices.is_empty()) && args["choices"].is_null();
     let ignored = questions::unknown(args);
-    let agent_id = crate::agent_roster::agent_of(state, conversation);
-    let agent = crate::agent_roster::find(state, &agent_id)
+    let agent_id = state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation);
+    let agent = state.port::<dyn crate::agents::api::Roster>().find(state, &agent_id)
         .ok()
         .flatten()
         .map(|agent| agent.definition.name)
@@ -43,12 +43,12 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
     // Un passage finit avant la réponse : elle ira au fil de l’agent (AP-53).
     let passage = tell::passage_of(state, conversation);
     // Un délégué finit aussi avant la réponse : elle ira à la conversation que l’utilisateur lit, en haut de la chaîne.
-    let coordinator = passage.is_none().then(|| crate::agents::delegation::root_coordinator(state, conversation)).flatten();
+    let coordinator = passage.is_none().then(|| state.port::<dyn crate::agents::api::Delegations>().root_coordinator(state, conversation)).flatten();
     let target = passage.as_ref().map(|_| format!("{}{agent_id}", tell::AGENT_TARGET)).or_else(|| coordinator.clone());
     let mut question = questions::parse(args, target.as_deref().unwrap_or(conversation), &agent, now_ms())?;
     crate::blocking::run(|| check_files(state, &mut question))?;
     // La voix du récit (AP-169) : un nom inconnu ne bloque rien, la réponse le dit.
-    let voice = crate::blocking::run(|| crate::voice::library::wanted(state, args["voice"].as_str().unwrap_or_default()));
+    let voice = crate::blocking::run(|| state.port::<dyn crate::voice::api::Voices>().wanted(state, args["voice"].as_str().unwrap_or_default()));
     question.told_by(&voice);
     if question.request.is_none() && passage.is_none() {
         question.request = request_of(state, conversation);
@@ -77,7 +77,7 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
         answer
     };
     question.passage.clone_from(&passage);
-    question.turn = crate::agents::session::turn_of(state, conversation);
+    question.turn = state.port::<dyn crate::agents::api::Sessions>().turn_of(state, conversation);
     let replaced = args["replaces"].as_str().map(str::trim).filter(|old| !old.is_empty());
     let asked_in = question.conversation.clone();
     let id = question.id.clone();
@@ -125,7 +125,7 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
         return Ok(told(json!({ "asked": shown, "shown": true, "announced": true, "opened": false, "next": "Annoncé : l’utilisateur a une notification et ouvre le contenu en grand quand il veut. Ne dis pas qu’il est ouvert. Rien à attendre, ne le recopie pas : une phrase suffit.", "why": why })));
     }
     // Le fil l’écrit comme un message (AP-159).
-    let name = (agent_id != crate::agent_roster::ALFRED).then_some(agent.as_str());
+    let name = (agent_id != crate::agents::api::ALFRED).then_some(agent.as_str());
     let written = questions::written(&question, name);
     pill().enqueue(question)?;
     // La nouvelle est entrée : l’ancienne peut partir (AP-158).
@@ -145,7 +145,7 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
     // Écrite avant la fin du tour : la voix saura où elle se lit.
     crate::blocking::run(|| {
         let source = passage.as_deref().and_then(|run| tell::source_of(state, run));
-        crate::agent_traces::record_asked(state, &agent_id, &asked_in, &written, source.as_deref());
+        state.port::<dyn crate::agents::api::Traces>().record_asked(state, &agent_id, &asked_in, &written, source.as_deref());
     });
     // La réponse sera peut-être dite : Laya se tient prêt à la lire (AP-110).
     if let Some(shared) = shared() {
@@ -170,12 +170,12 @@ pub async fn ask(state: &Arc<AppState>, conversation: &str, args: &Value) -> App
 /// cartes d’accord d’Alfred. Sans réponse à `wait` : rien, et la carte quitte la file.
 pub async fn ask_and_wait(state: &AppState, question: Question, wait: Duration) -> AppResult<Option<String>> {
     let id = question.id.clone();
-    let waiting = crate::agents::session::expect_own(&id).ok_or_else(|| AppError::new("La pastille est indisponible."))?;
+    let waiting = state.port::<dyn crate::agents::api::Approvals>().expect(&id).ok_or_else(|| AppError::new("La pastille est indisponible."))?;
     pill().enqueue(question)?;
     // Retirée quoi qu’il arrive : un passage arrêté pendant sa question ne la laisse pas affichée (AP-66).
     let _asked = Asked { state, id };
     publish(state, false);
-    Ok(waiting.answer(wait).await)
+    Ok(waiting(wait).await)
 }
 
 /// Question d’une automatisation tant que son passage l’attend.
@@ -235,7 +235,7 @@ pub fn mirror_approval(
     id: &str,
     title: &str,
     detail: &str,
-    options: &[crate::agents::event::ApprovalOption],
+    options: &[crate::agents::api::ApprovalOption],
     always: bool,
 ) -> bool {
     let Some(app) = APP.get() else { return false };
@@ -243,13 +243,13 @@ pub fn mirror_approval(
     if !pill().mirrors(id, focused) {
         return false;
     }
-    let kind = |kind: crate::agents::event::OptionKind| match kind {
-        crate::agents::event::OptionKind::Allow => "allow",
-        crate::agents::event::OptionKind::AllowAlways => "allowAlways",
-        crate::agents::event::OptionKind::Deny => "deny",
+    let kind = |kind: crate::agents::api::OptionKind| match kind {
+        crate::agents::api::OptionKind::Allow => "allow",
+        crate::agents::api::OptionKind::AllowAlways => "allowAlways",
+        crate::agents::api::OptionKind::Deny => "deny",
     };
-    let agent_id = crate::agent_roster::agent_of(state, conversation);
-    let agent = crate::agent_roster::find(state, &agent_id).ok().flatten().map(|agent| agent.definition.name).unwrap_or_else(|| "Alfred".into());
+    let agent_id = state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation);
+    let agent = state.port::<dyn crate::agents::api::Roster>().find(state, &agent_id).ok().flatten().map(|agent| agent.definition.name).unwrap_or_else(|| "Alfred".into());
     let question = Question {
         id: uuid::Uuid::new_v4().simple().to_string(),
         conversation: conversation.to_string(),
@@ -279,7 +279,7 @@ pub fn mirror_approval(
         room: None,
         note: None,
         problem: None,
-        turn: crate::agents::session::turn_of(state, conversation),
+        turn: state.port::<dyn crate::agents::api::Sessions>().turn_of(state, conversation),
     };
     let queued = pill().enqueue(question);
     match queued {

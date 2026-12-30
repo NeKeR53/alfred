@@ -82,6 +82,9 @@ impl Sessions for Harnesses {
     fn image_to_show(&self, reference: &str) -> AppResult<PathBuf> {
         crate::conversations::image_to_show(reference)
     }
+    fn open_with_system(&self, path: &std::path::Path, reveal: bool) -> AppResult<()> {
+        crate::conversations::open_with_system(path, reveal)
+    }
 }
 
 struct Cards;

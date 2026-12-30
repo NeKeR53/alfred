@@ -102,7 +102,7 @@ impl FreeRequest {
         routing.sent_to_alfred(conversation, &self.id, text, started, self.rerouted.is_some());
         // Le message garde cet identifiant dans le fil d’Alfred (`PILL_TURN`, `agentBridge.ts`).
         crate::blocking::run(|| routing.journal_in_turn(state, &self.id, &format!("pill-{turn}")));
-        pill().carried(text, crate::agent_roster::ALFRED);
+        pill().carried(text, crate::agents::api::ALFRED);
         context
     }
 
@@ -189,7 +189,7 @@ pub(super) async fn send_to_alfred(
             let other = crate::blocking::run(|| other_leader(state, &used));
             if let (Some((agent, _)), "done", false) = (&other, status, text.trim().is_empty()) {
                 crate::blocking::run(|| {
-                    crate::agent_traces::record(state, crate::agent_traces::Kind::Answer, agent, crate::agent_roster::ALFRED, text);
+                    state.port::<dyn crate::agents::api::Traces>().record(state, crate::agents::api::Kind::Answer, agent, crate::agents::api::ALFRED, text, None);
                 });
             }
             {
@@ -254,7 +254,7 @@ pub(super) async fn send_routed(
                 }
                 By::Alfred => crate::i18n::fr(format!("Confié à {name} par Alfred, qui corrige l’aiguilleur de la pastille : « {text} »")),
             };
-            crate::agent_traces::record_as(state, &trace, crate::agent_traces::Kind::Mission, crate::agent_roster::ALFRED, &target.id, &told, None);
+            state.port::<dyn crate::agents::api::Traces>().record_as(state, &trace, crate::agents::api::Kind::Mission, crate::agents::api::ALFRED, &target.id, &told, None);
         });
     }
     routing.routed_to(state, &target.id, &request);
@@ -285,7 +285,7 @@ pub(super) async fn send_routed(
             let about = subject::resolve(words);
             if status == "done" && !text.trim().is_empty() {
                 crate::blocking::run(|| {
-                    crate::agent_traces::record(state, crate::agent_traces::Kind::Answer, &target.id, crate::agent_roster::ALFRED, text);
+                    state.port::<dyn crate::agents::api::Traces>().record(state, crate::agents::api::Kind::Answer, &target.id, crate::agents::api::ALFRED, text, None);
                 });
             }
             if status == "done" {
@@ -340,7 +340,7 @@ pub(crate) fn follows(text: &str, agent: &str) {
     #[cfg(test)]
     arrows::note(text, Some(agent));
     let Some(state) = shared() else { return };
-    let name = crate::agent_roster::find(&state, agent).ok().flatten().map(|found| found.definition.name);
+    let name = state.port::<dyn crate::agents::api::Roster>().find(&state, agent).ok().flatten().map(|found| found.definition.name);
     if pill().follow(text, agent, name.as_deref().unwrap_or(agent)) {
         publish(&state, false);
     }
@@ -512,7 +512,7 @@ pub(super) async fn ask_agent(
     done: Option<&str>,
 ) -> AppResult<Value> {
     if let Some((image, accepted)) = &said.mockup {
-        let noted = crate::blocking::run(|| crate::mockup_gate::judged_by_image(state, std::path::Path::new(image), *accepted));
+        let noted = crate::blocking::run(|| state.port::<dyn crate::studio::api::Mockups>().judged_by_image(state, std::path::Path::new(image), *accepted));
         if let Err(error) = noted {
             // La réponse part quand même : `place_page` redemandera l’accord.
             log::warn!("Avis sur la maquette non noté : {}", error.message);

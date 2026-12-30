@@ -60,6 +60,8 @@ pub trait Sessions: Send + Sync {
     fn file_to_show(&self, reference: &str) -> AppResult<(PathBuf, u64)>;
     /// Chemin complet d’une image citée par un agent, si elle peut s’afficher.
     fn image_to_show(&self, reference: &str) -> AppResult<PathBuf>;
+    /// Ouvre un fichier avec l’app du système (`reveal` : le montre dans son dossier). Un exécutable n’est que montré.
+    fn open_with_system(&self, path: &std::path::Path, reveal: bool) -> AppResult<()>;
 }
 
 /// Les accords demandés à l’utilisateur dans une conversation.

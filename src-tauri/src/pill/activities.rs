@@ -556,7 +556,7 @@ impl Registry {
     fn running(&self) -> Running {
         let shown = || self.list.iter();
         let works = |activity: &Activity| activity.kind != Kind::Listening;
-        let own = [crate::agent_roster::ALFRED, crate::agent_traces::WORKER];
+        let own = [crate::agents::api::ALFRED, crate::agents::api::WORKER];
         Running {
             // Une tâche confiée et un passage d’automatisation sont à l’agent qui les mène : son tour le dit.
             alfred: self.workers.values().any(|(worker, _)| own.contains(&worker.id.as_str()))
@@ -683,7 +683,7 @@ pub fn install(state: &Arc<AppState>) {
         loop {
             tokio::time::sleep(SWEEP_EVERY).await;
             let Some(state) = weak.upgrade() else { return };
-            let alive = |conversation: &str| crate::agents::session::harness_of(&state, conversation).is_some();
+            let alive = |conversation: &str| state.port::<dyn crate::agents::api::Sessions>().harness_of(&state, conversation).is_some();
             let gone = {
                 let mut registry = registry();
                 let before = registry.workers.len();
@@ -816,9 +816,9 @@ pub fn meeting_ended(state: &AppState, meeting: &str) {
 /// Travail d’un agent suivi par la coquille : `step` absent, il a fini. Un délégué se montre dans l’activité de sa
 /// coordinatrice ; un agent dans son fil a la sienne. Rien ne se redessine si rien n’a changé.
 pub fn work(state: &AppState, mut work: Work) {
-    if work.coordinator.is_some() && work.worker.id == crate::agent_roster::ALFRED {
+    if work.coordinator.is_some() && work.worker.id == crate::agents::api::ALFRED {
         // Alfred ne fait pas ce travail lui-même : un worker le mène, avec son propre avatar (AP-58).
-        work.worker = Worker { id: crate::agent_traces::WORKER.to_string(), name: crate::i18n::tr("Worker"), icon: None };
+        work.worker = Worker { id: crate::agents::api::WORKER.to_string(), name: crate::i18n::tr("Worker"), icon: None };
     }
     let agent = work.worker.id.clone();
     let touched = {

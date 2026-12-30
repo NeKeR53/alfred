@@ -6,26 +6,5 @@
     "pill",
     "pill::api"
   ],
-  "remaining": [
-    "pill → agent_capabilities",
-    "pill → agent_roster",
-    "pill → agent_scripts",
-    "pill → agent_tools",
-    "pill → agent_traces",
-    "pill → agents",
-    "pill → automations",
-    "pill → background",
-    "pill → code_mode",
-    "pill → code_mode_skills",
-    "pill → conversations",
-    "pill → desk",
-    "pill → dispatch",
-    "pill → document_pages",
-    "pill → learned",
-    "pill → meetings",
-    "pill → mockup_gate",
-    "pill → module_semantic",
-    "pill → voice",
-    "pill → watchman"
-  ]
+  "remaining": []
 }

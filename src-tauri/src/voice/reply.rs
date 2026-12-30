@@ -31,8 +31,10 @@ use serde_json::{json, Value};
 use crate::error::{arg, opt_arg, AppResult};
 use crate::state::AppState;
 
-pub use super::api::spoken::{check, fallback, signal, spoken_context_text, MAX_SPOKEN, SPOKEN_CONTEXT_TITLE};
-pub(crate) use super::api::spoken::{sentences, speakable, unspeakable_word};
+pub use super::api::spoken::{check, fallback, MAX_SPOKEN, SPOKEN_CONTEXT_TITLE};
+pub(crate) use super::api::spoken::speakable;
+#[cfg(test)]
+use super::api::spoken::{sentences, signal};
 use super::api::spoken::first_sentence_end;
 #[cfg(test)]
 use super::api::spoken::{draft_phrase, long_phrase};
