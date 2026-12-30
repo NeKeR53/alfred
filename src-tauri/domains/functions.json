@@ -36,7 +36,6 @@
     "file_text → ocr",
     "file_text → space",
     "file_text → space_db",
-    "function_results → permissions",
     "function_results → space",
     "functions → agents",
     "functions → examples",

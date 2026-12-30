@@ -623,7 +623,7 @@ pub fn create_module(space: &Space, skill: &str) -> AppResult<String> {
 
 // Distribution par un marketplace. Un skill est une dépendance du module, jamais une partie : la publication ne
 // l’emporte pas, l’installation ne le pose pas, et Alfred n’écrit jamais dans `skills/`. Sans lui, le module n’est
-// pas utilisable (`missing_skills`) : l’utilisateur l’installe lui-même (Plugins → Skills).
+// pas utilisable (`missing_among`) : l’utilisateur l’installe lui-même (Plugins → Skills).
 
 /// Publication : retire du dossier publié (`published`, dans le clone du marketplace) une ancienne copie du skill.
 pub fn drop_bundle(published: &Path) -> AppResult<()> {
@@ -636,11 +636,6 @@ pub fn drop_bundle(published: &Path) -> AppResult<()> {
 
 /// Skills dont le module dépend (`skill`, puis `skills`) et qui manquent dans l’espace. Tant qu’il en manque un, le
 /// module n’est pas prêt et ses pages ne s’affichent pas.
-pub fn missing_skills(root: &Path, manifest: &ModuleManifest) -> Vec<String> {
-    missing_among(root, manifest.skill.as_deref(), &manifest.skills)
-}
-
-/// `missing_skills`, pour qui n’a que les noms.
 pub(crate) fn missing_among(root: &Path, skill: Option<&str>, skills: &[String]) -> Vec<String> {
     let mut missing: Vec<String> = Vec::new();
     for name in skill.into_iter().chain(skills.iter().map(String::as_str)) {

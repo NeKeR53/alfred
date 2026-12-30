@@ -2,7 +2,7 @@
 //! source de vérité des données : une fonction de lecture l’alimente par sa sortie, une page s’y abonne
 //! (`useAlfredState`). Ici :
 //!
-//! - [`client_changed`] : une fonction a écrit chez un service (vu par `clients::frame_request`) ; les coquilles
+//! - [`written`] : une fonction a écrit chez un service (vu par `clients::frame_request`) ; les coquilles
 //!   relisent les états affichés du module (`clients:changed`).
 //! - Les contrôles de `check` qui font respecter la règle : une page s’abonne à un état, elle n’appelle pas une
 //!   fonction pour afficher une donnée ; toute lecture d’un service alimente un état nommé ; un script passe par le
@@ -20,17 +20,6 @@ pub const CLIENT_CHANGED: &str = "clients:changed";
 /// (une recherche en `POST`) : sinon la relecture qu’elle déclenche la relancerait sans fin. Le nom de la fonction
 /// n’est connu que pour un script ; pour une fonction TypeScript (`module/*`), la coquille ignore l’événement tant
 /// qu’une fonction de ce module tourne chez elle, et invalide elle-même à la fin d’une écriture.
-pub fn client_changed(
-    state: &AppState,
-    space: &crate::space::Space,
-    subject: &crate::permissions::Subject,
-    client: &str,
-    instance: &str,
-) {
-    written(state, space, &subject.module, &subject.reference, client, instance);
-}
-
-/// `client_changed` pour qui n’a que le module et la référence de la fonction.
 pub fn written(state: &AppState, space: &crate::space::Space, module: &str, reference: &str, client: &str, instance: &str) {
     let function = reference.split_once('/').map(|(_, id)| id).filter(|id| *id != "*");
     if let Some(id) = function {
