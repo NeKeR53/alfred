@@ -255,3 +255,47 @@ fn voice_lock() -> &'static tokio::sync::Mutex<()> {
     static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
 }
+
+impl Pill {
+    /// Le raccourci est appuyé : la dictée commence, la question en attente revient.
+    pub fn start_listening(&mut self) {
+        self.set_news_aside();
+        self.talk_of_card();
+        self.hands_free = false;
+        self.generation += 1;
+        self.dismissed = None;
+        self.agents = Agents::Closed;
+        self.opened = false;
+        self.took = false;
+        self.phase = Phase::Listening;
+    }
+
+    /// Appui court (AP-34, AP-41) : le micro reste ouvert, un autre appui envoie.
+    pub fn keep_listening(&mut self) {
+        self.hands_free = self.phase == Phase::Listening;
+    }
+
+    /// La dictée tourne-t-elle sans touche tenue ?
+    pub fn is_hands_free(&self) -> bool {
+        self.hands_free && self.phase == Phase::Listening
+    }
+
+    /// Personne n’a parlé pendant cette dictée mains libres : la pastille se ferme, la question en attente reste.
+    pub(super) fn close_unheard(&mut self, generation: u64) -> bool {
+        let closes = self.generation == generation && self.is_hands_free();
+        if closes {
+            self.phase = Phase::Closed;
+        }
+        closes
+    }
+
+    /// « Écrire » ou « Parler à Alfred » : saisie au clavier.
+    pub fn start_typing(&mut self) {
+        self.set_news_aside();
+        self.generation += 1;
+        self.dismissed = None;
+        self.agents = Agents::Closed;
+        self.opened = false;
+        self.phase = Phase::Typing { change: None };
+    }
+}

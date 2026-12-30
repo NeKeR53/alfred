@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use super::exchange::Exchange;
 use super::questions::{Item, Question};
 use super::subject::{self, Reminder};
-use super::{activities, contents, pill, publish, stage, tell, Passing, Phase, Pill, Report};
+use super::{activities, contents, news, pill, publish, stage, tell, Passing, Phase, Pill, Report, BRIEF_MS, HEARING_MS, REPLY_MS};
 use crate::state::AppState;
 
 /// La phrase d’une nouvelle reste ce temps sous les yeux de l’utilisateur ; puis sa carte attend.
@@ -435,6 +435,164 @@ pub(super) fn release(state: &AppState) {
         }
         *running() = false;
     });
+}
+
+impl Pill {
+    /// Ce qui passe tout seul, et combien de temps. Ouvert d’un clic, ou en attente d’une réponse : il reste. Une
+    /// question ne passe jamais : elle reste dans sa pop-up jusqu’à un geste (AP-150).
+    pub(super) fn passing(&self) -> Option<(Passing, u64)> {
+        if self.done.is_some() {
+            return Some((Passing::Done, BRIEF_MS));
+        }
+        if self.hearing().is_some() {
+            return self.hearing_passes().then_some((Passing::Hearing, HEARING_MS));
+        }
+        match &self.phase {
+            _ if self.opened => None,
+            Phase::Reply { .. } => Some((Passing::Message, REPLY_MS)),
+            Phase::Report { .. } | Phase::Failed { .. } => Some((Passing::News, news::NEWS_MS)),
+            Phase::Confirmed { undo: None, .. } => Some((Passing::Message, BRIEF_MS)),
+            Phase::Closed => self.sent().filter(|sent| !sent.told && !sent.to.is_empty()).map(|_| (Passing::Sent, BRIEF_MS)),
+            _ => None,
+        }
+    }
+
+    /// Le temps de lecture est passé : une question, une nouvelle ou une panne attend dans la pile, une réponse se retrouve
+    /// d’un clic.
+    pub(super) fn pass(&mut self, what: Passing) {
+        match what {
+            Passing::Done => self.done = None,
+            Passing::Hearing => self.heard(),
+            Passing::Sent => {
+                if let Some(sent) = self.sent.as_mut() {
+                    sent.told = true;
+                }
+            }
+            Passing::Message | Passing::News => match std::mem::take(&mut self.phase) {
+                Phase::Reply { text, reminder } => self.recent = Some((text, reminder, std::time::Instant::now())),
+                news @ (Phase::Report { .. } | Phase::Failed { .. }) => self.keep(news),
+                _ => {}
+            },
+        }
+    }
+
+    /// Ce qui demande un geste attend dans la pile, sans limite. Le reste a été dit : il s’en va de l’écran (AP-145) et se
+    /// retrouve dans la pile (AP-167). Celles dites ensemble se séparent : une carte chacune.
+    pub(super) fn keep(&mut self, news: Phase) {
+        match news {
+            Phase::Report { report } if report.members.is_empty() => self.file(report),
+            Phase::Report { report } => {
+                self.contents.retain(|known| Some(&known.question.id) != report.content.as_ref());
+                for one in report.members {
+                    self.file(one);
+                }
+            }
+            Phase::Failed { message, conversation } => {
+                self.unread.push_back(Report { failed: true, ..Report::of(&conversation.unwrap_or_default(), &message) });
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn says_news(&self) -> bool {
+        matches!(self.phase, Phase::Report { .. } | Phase::Failed { .. })
+    }
+
+    /// Clic sur la phrase : la pile s’ouvre sur sa carte. Sans carte, le texte entier s’ouvre en grand ; une phrase
+    /// qui dit déjà tout s’efface.
+    pub(super) fn open_said(&mut self) {
+        match std::mem::take(&mut self.phase) {
+            Phase::Report { report } if !report.keeps() => self.open_said_text(report),
+            news => {
+                self.keep(news);
+                let front = self.unread.back().map(|report| report.stamp.id.clone());
+                self.open_stack(front);
+                self.uncover_stack();
+            }
+        }
+    }
+
+    /// Le texte d’une information en grand : sa carte suit la vue, et se retrouve à la fermeture.
+    fn open_said_text(&mut self, report: Report) {
+        self.open_text(report.clone());
+        let opened = self.preview.as_ref().map(|(question, _)| question.clone());
+        match self.opening.as_mut().filter(|opening| Some(&opening.question.id) == opened.as_ref()) {
+            Some(opening) => {
+                if opening.news.is_empty() && opening.kept.is_empty() {
+                    opening.news.push(Report { content: opened, ..report });
+                }
+            }
+            // La phrase disait déjà tout.
+            None => self.keep(Phase::Report { report }),
+        }
+    }
+
+    /// La conversation dont il est question : la nouvelle dite, sinon la question montrée ; vide : celle de la pastille.
+    pub(super) fn current_conversation(&self) -> String {
+        let told = self.news().first().map(|report| report.conversation.clone());
+        told.or_else(|| self.shown().map(|question| question.conversation.clone())).unwrap_or_default()
+    }
+
+    /// Le contenu de cette carte n’est plus gardé : son texte, entier, s’il dépasse la carte.
+    pub(super) fn open_gone(&mut self, content: &str) {
+        let report = self.all_news().find(|report| report.content.as_deref() == Some(content)).cloned();
+        if let Some(report) = report {
+            self.open_text(Report { content: None, ..report });
+        }
+    }
+
+    /// Le texte entier d’une nouvelle, au centre, même court : sa carte n’en montre que trois lignes (AP-155).
+    pub(super) fn open_news(&mut self, id: &str) {
+        let Some(report) = self.all_news().find(|report| report.stamp.id == id).cloned() else { return };
+        if report.content.is_some() || contents::is_long(&report.text) {
+            return self.open_text(report);
+        }
+        let agent = report.agent.as_ref().map_or("Alfred", |agent| agent.name.as_str());
+        let title = report.reminder.as_ref().map(|reminder| reminder.subject.clone()).or_else(|| report.title.clone()).unwrap_or_else(|| crate::i18n::tr("Réponse"));
+        let content = Some(self.announce(contents::of_text(&report.conversation, agent, &title, &report.text), false));
+        self.open_text(Report { content, ..report });
+    }
+
+    fn open_text(&mut self, report: Report) {
+        let title = report.reminder.as_ref().map(|reminder| reminder.subject.clone()).or_else(|| report.title.clone()).unwrap_or_else(|| crate::i18n::tr("Réponse"));
+        let agent = report.agent.as_ref().map(|agent| agent.name.as_str());
+        let id = report.content.clone().or_else(|| self.announce_text(&report.conversation, agent, &title, &report.text));
+        let Some(question) = id.and_then(|id| self.contents.iter().find(|known| known.question.id == id)).map(|known| known.question.clone()) else { return };
+        self.link(&report.stamp.id, &question.id);
+        self.open_content(question);
+    }
+
+    /// Cette nouvelle se lit dans ce contenu : lue au centre, sa carte quitte la pile (AP-162).
+    pub(super) fn link(&mut self, news: &str, content: &str) {
+        let shown = match &mut self.phase {
+            Phase::Report { report } => Some(report),
+            _ => None,
+        };
+        let later = self.later.iter_mut().map(|seen| &mut seen.report);
+        let opening = self.opening.iter_mut().flat_map(|opening| &mut opening.news);
+        for report in shown.into_iter().chain(&mut self.unread).chain(&mut self.reports).chain(later).chain(opening) {
+            if report.stamp.id == news {
+                report.content = Some(content.to_string());
+            }
+            for one in report.members.iter_mut().filter(|one| one.stamp.id == news) {
+                one.content = Some(content.to_string());
+            }
+        }
+    }
+
+    /// L’utilisateur regarde cette conversation dans Alfred : ses nouvelles sont lues.
+    pub(super) fn seen(&mut self, conversation: &str, agent: Option<&str>) -> bool {
+        let read = |known: &str| known == conversation || (agent.is_some() && known.strip_prefix(tell::AGENT_TARGET) == agent);
+        // Un contenu à ouvrir n’est pas dans le fil : il attend un geste, ici et dans la cloche.
+        let read: Vec<String> = self.news().into_iter().filter(|report| report.content.is_none() && read(&report.conversation)).map(|report| report.stamp.id.clone()).collect();
+        for id in &read {
+            self.read_news(id);
+        }
+        // Lue dans son fil, une carte sans contenu ne se retrouve plus.
+        let before = self.later.len();
+        self.later.retain(|kept| kept.report.content.is_some() || !(kept.report.conversation == conversation || (agent.is_some() && kept.report.conversation.strip_prefix(tell::AGENT_TARGET) == agent)));
+        !read.is_empty() || before != self.later.len()
+    }
 }
 
 #[cfg(test)]
