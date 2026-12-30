@@ -12,11 +12,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Local, NaiveDateTime, NaiveTime, TimeZone};
-use rusqlite::params;
 use serde_json::{json, Value};
 
 use super::questions::Question;
-use super::{contents, pill, tell};
+use super::{contents, launch_store, pill, tell};
+pub use super::launch_store::migrate;
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::state::AppState;
 
@@ -41,11 +41,6 @@ struct Launch {
     at: i64,
     agent: String,
     question: Question,
-}
-
-pub fn migrate(db: &rusqlite::Connection) -> AppResult<()> {
-    db.execute_batch("CREATE TABLE IF NOT EXISTS pill_launches (id TEXT PRIMARY KEY, at INTEGER NOT NULL, agent TEXT NOT NULL, data TEXT NOT NULL);")?;
-    Ok(())
 }
 
 /// « 14:00 », « 14h30 », « 2026-12-29T09:00 », avec ou sans fuseau. Une heure seule déjà passée est celle de demain.
@@ -83,8 +78,7 @@ pub(super) fn plan(state: &Arc<AppState>, agent: &str, question: Question, said:
     let question = contents::of_question(question);
     crate::kernel::blocking::run(|| -> AppResult<()> {
         let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-        db.execute("INSERT INTO pill_launches (id, at, agent, data) VALUES (?1, ?2, ?3, ?4)", params![id, at, agent, serde_json::to_string(&question)?])?;
-        Ok(())
+        launch_store::insert(&db, &id, at, agent, &serde_json::to_string(&question)?)
     })?;
     watch(state);
     let when = date_of(at);
@@ -104,8 +98,7 @@ pub(super) fn plan(state: &Arc<AppState>, agent: &str, question: Question, said:
 
 fn all(state: &AppState) -> AppResult<Vec<Launch>> {
     let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    let mut rows = db.prepare("SELECT id, at, agent, data FROM pill_launches ORDER BY at")?;
-    let found: Vec<(String, i64, String, String)> = rows.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?.collect::<Result<_, _>>()?;
+    let found = launch_store::all(&db)?;
     Ok(found.into_iter().filter_map(|(id, at, agent, data)| Some(Launch { id, at, agent, question: serde_json::from_str(&data).ok()? })).collect())
 }
 
@@ -126,7 +119,7 @@ pub(super) fn cancel(state: &AppState, id: &str) -> AppResult<Option<String>> {
 /// Le prend pour soi : un départ ne part qu’une fois.
 fn claim(state: &AppState, id: &str) -> bool {
     let Ok(db) = state.app_db.lock() else { return false };
-    db.execute("DELETE FROM pill_launches WHERE id = ?1", params![id]).is_ok_and(|gone| gone == 1)
+    launch_store::delete(&db, id)
 }
 
 /// Suit les départs programmés, s’il y en a : une seule tâche, qui s’arrête avec le dernier.

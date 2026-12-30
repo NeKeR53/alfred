@@ -46,6 +46,9 @@ mod commands;
 mod dictation;
 pub(crate) mod consent;
 pub(crate) mod contents;
+mod contents_store;
+mod conversations_store;
+mod launch_store;
 mod exchange;
 mod face;
 pub mod files;
@@ -699,7 +702,7 @@ fn leaves(question: Question, answer: Answer) -> Effect {
 fn request_of(state: &AppState, conversation: &str) -> Option<String> {
     let data: Value = crate::kernel::blocking::run(|| {
         let db = state.app_db.lock().ok()?;
-        let data: String = db.query_row("SELECT data FROM conversations WHERE id = ?1", [conversation], |row| row.get(0)).ok()?;
+        let data = conversations_store::data_of(&db, conversation)?;
         serde_json::from_str(&data).ok()
     })?;
     let turn = data["turns"].as_array()?.iter().rev().find(|turn| !NOT_ASKED.iter().any(|start| turn["id"].as_str().is_some_and(|id| id.starts_with(start))))?;
