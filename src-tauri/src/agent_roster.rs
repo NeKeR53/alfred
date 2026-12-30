@@ -21,12 +21,14 @@
 //!   Alfred, `agent:<id>` pour les autres), et chaque agent est une source réglable dans Réglages › Mémoire. Chaque agent
 //!   a aussi un carnet privé, un dossier Markdown local à l’espace (`.alfred/agents/<id>/carnet/`, jamais versionné).
 
+pub(crate) use crate::agents::api::built_in_id;
+pub use crate::agents::api::{Agent, Definition, Routable, ALFRED, BUILDER, CHANGED};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -48,14 +50,10 @@ mod glyph;
 #[path = "agent_old_limits.rs"]
 mod old_limits;
 
-pub const ALFRED: &str = "alfred";
-pub const BUILDER: &str = "builder";
 /// Dossier des fiches dans l’espace.
 pub const DIR: &str = "agents";
 const FILE: &str = "agent.json";
 const INSTRUCTIONS: &str = "instructions.md";
-/// Ce que l’interface écoute pour relire la liste.
-pub const CHANGED: &str = "roster:changed";
 /// Ce que la coquille écoute pour déposer les messages entre agents.
 const LATERAL_EVENT: &str = "agent:lateral";
 
@@ -70,65 +68,6 @@ const MAX_INSTRUCTIONS: usize = 20_000;
 const MAX_MESSAGE: usize = 4_000;
 const MAX_NOTE: usize = 200 * 1024;
 const READ_PART: usize = 60_000;
-
-/// Fiche d’un agent, telle qu’elle est rangée dans `agent.json` (les consignes à part, dans `instructions.md`).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Definition {
-    pub id: String,
-    pub name: String,
-    /// La mission, en une phrase.
-    pub mission: String,
-    /// Icône de son métier (`agentIcons.json`) ; absente : tirée de son nom et de sa mission (`Definition::icon`).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub icon: Option<String>,
-    /// Couleur de l’agent (D-722), une teinte d’identité de socle-ui ; absente : la couleur de l’app.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub hue: Option<String>,
-    /// Skills que l’agent peut utiliser, par leur nom : ceux de l’espace, puis ceux du poste (`skills::skills_named`).
-    pub skills: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub provider: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub model: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub effort: Option<String>,
-    /// Limites d’une fiche écrite avant AP-95 : lues, jamais réécrites. Ses consignes les reprennent (`old_limits`).
-    #[serde(skip_serializing)]
-    pub without_asking: Option<Vec<String>>,
-    /// Cases « Accès à Alfred » d’une fiche écrite avant AP-100 : lues pour le micro (`microphone`), jamais réécrites.
-    #[serde(skip_serializing)]
-    pub capabilities: Option<Vec<String>>,
-    /// Modules avec lesquels il travaille (AP-100), par leur identifiant : un guide, ils ne ferment rien.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub modules: Vec<String>,
-    /// Mode de permission du harnais (« Autorisations », AP-100) : `ask`, `auto`, `strict` ou `workspace`. Absent : celui
-    /// d’Alfred.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub autonomy: Option<String>,
-    /// « Accès au micro ». Toujours connu après la lecture (`read_custom`).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub microphone: Option<bool>,
-    /// Outils (`agent_native_tools::TOOLS`) et serveurs MCP retirés à l’agent par son harnais (AP-102). Vides : il a tout.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub removed_tools: Vec<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub removed_servers: Vec<String>,
-    /// Automatisations agentiques de l’espace qui le lancent.
-    pub triggers: Vec<String>,
-}
-
-/// Une fiche, ses consignes, et ce que le poste en sait.
-#[derive(Debug, Clone)]
-pub struct Agent {
-    pub definition: Definition,
-    pub instructions: String,
-    pub built_in: bool,
-    /// `user`, `agent`, ou `alfred` pour un agent fourni d’office.
-    pub created_by: String,
-    /// Fiche illisible : la raison.
-    pub error: Option<String>,
-}
 
 /// Icônes que peut prendre un agent, et les mots de son métier qui les choisissent : la même liste que l’interface.
 #[derive(Deserialize)]
@@ -198,11 +137,6 @@ impl Agent {
             "error": self.error,
         })
     }
-}
-
-/// Alfred ou Builder : fournis d’office, sans dossier dans l’espace.
-pub(crate) fn built_in_id(id: &str) -> bool {
-    id == ALFRED || id == BUILDER
 }
 
 fn built_in(id: &str) -> Option<Agent> {
@@ -1458,14 +1392,6 @@ fn covers(state: &AppState, agents: &[Agent]) -> HashMap<String, Vec<String>> {
         None => skill.clone(),
     };
     agents.iter().map(|agent| (agent.definition.id.clone(), agent.definition.skills.iter().map(told).collect())).collect()
-}
-
-/// Un agent à qui confier une demande : identifiant, nom, mission, et ce que couvrent ses skills.
-pub struct Routable {
-    pub id: String,
-    pub name: String,
-    pub mission: String,
-    pub skills: Vec<String>,
 }
 
 /// Les agents de métier valides, prêts à recevoir une demande (l’aiguilleur de la pastille, AP-91).
