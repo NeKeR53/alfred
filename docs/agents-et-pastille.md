@@ -5197,3 +5197,27 @@ dans son processus), gardien avec un témoin (`watchman_tests.rs`), relecture de
 
 **Non prouvé.** La vraie application, une vraie veille, Windows en marche (types vérifiés seulement), le redémarrage
 réel et les notifications réelles du système.
+
+### AP-186. Une phrase à deux voix se coupe entre ses mots
+
+**Règles.**
+- Les temps des mots se gardent avec le passage (colonne `words`). Ils ne valent que s’ils redisent le texte : un texte
+  corrigé les ignore.
+- Un passage à deux voix se coupe entre ses mots, sans retranscrire. Sans temps des mots (service distant, ancien
+  passage, autre modèle), la méthode d’avant reste. Les anciennes réunions ne changent pas.
+- Un mot sous deux voix garde celle du mot d’avant si elle en couvre au moins la moitié de la mieux placée. Un mot hors
+  de tout tour va à la voix la plus proche, à moins de 2 s.
+- En direct, la même coupe a lieu à chaque passe. Un passage pas encore entendu en entier attend sans nom.
+
+**Mesures** (72 sons inventés, avant → après, réglage | contrôle).
+- Mots écrits sous un mauvais nom : 4,37 → 4,11 % | 3,77 → 3,82 %.
+- Mots mal attribués hors parole en même temps : 8,39 → 7,31 % | 7,00 → 6,33 %.
+- Personnes justes : inchangé. Phrases perdues : 291 → 301 | 359 → 370.
+- En direct, mots faux au premier affichage : 24,9 → 12,0 % | 24,7 → 11,6 %. Attente d’un nom : 21 → 28 s | 23 → 27 s.
+
+**Limites.**
+- Les sons propres du lot de contrôle reculent un peu (mauvais nom 3,97 → 4,02 %, phrases perdues 212 → 221). Les
+  voix d’enfant reculent aussi.
+- Une personne coupée en deux voix reste en deux : aucun seuil sûr.
+- Une télé ou une radio reste comptée comme une voix : aucun critère ne l’écarte sans retirer aussi une personne.
+- Non vérifié : les demandes « Alfred… » après la coupe, une vraie réunion, Windows.
