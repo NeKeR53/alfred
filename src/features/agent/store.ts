@@ -5,7 +5,7 @@
  * remplacée par une session neuve qui reçoit l’historique à côté de ses consignes.
  */
 import { create } from "zustand";
-import { ALFRED_LOCALES, alfredMessages, messages } from "../../i18n";
+import { messages } from "../../i18n";
 import { intlLocale } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
 import { invoke, onNativeEvent } from "../../lib/native";
@@ -20,8 +20,8 @@ import { hush, speakReply } from "../voice/api";
 import { isSpokenRequest } from "../voice/spokenRequest";
 import { currentLabel, isAgentConversation } from "./agentLabel";
 import { appliedAutonomy } from "./autonomy";
-import { backgroundNews, backgroundWorkOf, isAutomationRun, splitContract, threadShowing } from "./backgroundWork";
-import { delegates, delegationLines, sessionInstructions } from "./briefing";
+import { backgroundWorkOf, isAutomationRun, splitContract, threadShowing } from "./backgroundWork";
+import { delegationLines, sessionInstructions } from "./briefing";
 import { followedCard } from "./cardSettings";
 import { createConversationLoading, idleRuntime, withoutTurns } from "./conversationLoading";
 import { createConversationSaving, withoutMoved } from "./conversationSaving";
@@ -48,26 +48,21 @@ import {
   type ConversationHeader,
   type ConversationRuntime,
   cleanConversationTitle,
-  conversationTitle,
   finalQuestion,
   hasRunningWork,
   isFollowUp,
   LATERAL_TURN,
   lastAssistantText,
-  MAX_INSTRUCTIONS_BYTES,
   MAX_QUEUED_MESSAGES,
   markedText,
   noticeItem,
-  outgoingText,
   PILL_TURN,
   plainText,
   preparedMessage,
   type QueuedMessage,
-  replayedHistory,
   requestTurn,
   type Turn,
   type UserMessage,
-  utf8Length,
   validateHeaders,
   WATCH_TURN,
   WORKER_TURN,
@@ -80,10 +75,7 @@ import { finishedPart, sameDisplay } from "./streamText";
 import { notifySystem } from "./systemNotification";
 import { addToCourse, type CourseItem } from "./taskCourse";
 import {
-  freshSessionText,
   lastExchange,
-  recentHistory,
-  type SessionBrief,
   type SessionReason,
   sessionDigest,
   sessionHoursOf,
@@ -93,6 +85,7 @@ import {
 } from "./thread";
 import { needsAutoTitle, type TitlingModel, watchConversationTitles } from "./titling";
 import { endSnapshot, startBaseline } from "./turnPhoto";
+import { createTurnText, openedTurn, resumedHistory } from "./turnPreparation";
 import { createSilenceWatch, type WatchedTurn } from "./watchdog";
 
 export { isPlanCall, MAX_KEPT_TASKS } from "./harnessEvents";
@@ -276,29 +269,11 @@ const {
   closings,
   launches,
   knownTeam,
-  knownNews,
 } = tables;
 
 /** Péremption des sessions du fil (Réglages › Agent) ; 6 h tant que les préférences ne sont pas lues. */
 function sessionHours(): number {
   return sessionHoursOf(useAgentPreferences.getState().values.sessionHours);
-}
-
-/**
- * Résumés et mémoire pour une session neuve du fil ; en panne, la session part sans. Le cœur borne la recherche dans
- * la mémoire (3 s, `agent_sessions.rs`) : une recherche lente ne retient pas le message.
- */
-function threadBrief(conversation: string, request: string): Promise<SessionBrief | undefined> {
-  return invoke<SessionBrief | null>("roster.session.brief", { conversation, request }).then(
-    (value) => {
-      if (value?.errors?.length) console.warn("Reprise de session incomplète :", value.errors.join(" ; "));
-      return value ?? undefined;
-    },
-    (error: unknown) => {
-      console.warn("Reprise de session sans résumés ni mémoire :", error);
-      return undefined;
-    },
-  );
 }
 
 /** Ce qui part dans les archives d’un fil (`conversations.tidy`). */
@@ -341,8 +316,6 @@ const STREAM_INTERVAL_MS = 120;
 
 /** Titre d’une conversation neuve, dans la langue en cours ; celui des autres langues reste reconnu. */
 export const newConversationTitle = () => messages().agent.newConversation;
-const isNewConversationTitle = (title: string) =>
-  ALFRED_LOCALES.some((locale) => alfredMessages(locale.id).agent.newConversation === title);
 
 /** États d’une activité close : une autre reste ouverte jusqu’à la fin du tour. */
 const SETTLED_ACTIVITY = new Set<string>(["completed", "failed", "cancelled", "stopped"]);
@@ -954,60 +927,7 @@ export const useAgents = create<AgentState>((set, get) => {
     unstarted: (id) => failUnstarted(id),
   });
 
-  /**
-   * Ce que l’agent a fait sans l’utilisateur depuis son dernier message, et ce qu’Alfred a dit au nom des autres : il
-   * sait de quoi parle « Et le deuxième ? » (AP-48). Rien de neuf : rien n’est ajouté.
-   */
-  const newsFor = (conversation: Conversation): string => {
-    if (!conversation.thread) return "";
-    const agent = conversation.agent ?? ALFRED_AGENT;
-    const since = knownNews.get(conversation.id) ?? conversation.turns.at(-2)?.startedAt ?? conversation.createdAt;
-    knownNews.set(conversation.id, Date.now());
-    const told =
-      agent === ALFRED_AGENT
-        ? (tracesStore.useStore.getState().data ?? [])
-            // La question d’un passage d’automatisation est une nouvelle d’un autre agent (AP-159).
-            .filter(
-              (trace) =>
-                (trace.kind === "information"
-                  ? trace.to === ALFRED_AGENT
-                  : trace.kind === "asked" && Boolean(trace.conversation?.startsWith("agent:"))) && trace.at > since,
-            )
-            .slice(-5)
-            .map((trace) => `- ${trace.fromName} : ${trace.text.slice(0, 4000)}`)
-            .join("\n")
-        : "";
-    const news = [backgroundNews(get().headers, agent, since), told].filter(Boolean).join("\n");
-    return news
-      ? `\n\n<contexte titre="Fait en arrière-plan depuis le dernier message, déjà visible dans le fil">\n${news}\n</contexte>`
-      : "";
-  };
-
-  /** Ce qu’Alfred a fait pour l’agent depuis son dernier tour, sur accord de l’utilisateur (AP-111). Dit une seule fois. */
-  const doneFor = (conversation: Conversation): string => {
-    const untold = conversation.turns.filter((turn) => turn.untold);
-    if (!untold.length) return "";
-    patchConversation(conversation.id, (latest) => ({
-      ...latest,
-      turns: latest.turns.map((turn) => (turn.untold ? { ...turn, untold: undefined } : turn)),
-    }));
-    const lines = untold.map((turn) => `- ${turn.user.text}\n  ${lastAssistantText(turn)}`).join("\n");
-    return `\n\n<contexte titre="Action préparée par toi, déjà faite par Alfred : ne la refais pas">\n${lines}\n</contexte>`;
-  };
-
-  /** Conversation où Alfred parle à l’utilisateur : il y dirige et reste disponible (AP-45). */
-  /**
-   * Texte du message, avec la règle de délégation si la session ne l’a pas : une session reprise garde les consignes de
-   * son début (`keep_first_instructions`), et un agent créé depuis n’y est pas. Elle ne part qu’une fois par changement.
-   */
-  const withTeam = (id: string, userMessage: UserMessage): string => {
-    const conversation = current(id);
-    const team = delegationLines(true);
-    const text = `${outgoingText(userMessage)}${conversation ? doneFor(conversation) + newsFor(conversation) : ""}`;
-    if (!conversation || !delegates(conversation) || knownTeam.get(id) === team) return text;
-    knownTeam.set(id, team);
-    return `${text}\n\n<contexte titre="Consigne d’Alfred à jour : elle remplace la précédente">\n${team}\n</contexte>`;
-  };
+  const withTeam = createTurnText({ current, headers: () => get().headers, patchConversation });
 
   /** Une reprise refusée par le CLI : la session est remplacée par une neuve qui rejoue l’historique. */
   const restartFresh = async (id: string, refusal: string) => {
@@ -1457,40 +1377,10 @@ export const useAgents = create<AgentState>((set, get) => {
         refused = message(error);
       }
     }
-    if (!session && conversation.thread) {
-      // Fil d’un agent (AP-15) : jamais toute l’ancienne conversation. La session en cours se rejoue (reprise refusée) ;
-      // une session neuve reçoit ses résumés, sa mémoire et les derniers messages.
-      const rotation = rotations.get(conversation.id);
-      rotations.delete(conversation.id);
-      const within = sessionTurns(conversation, currentTurnId);
-      const before = conversation.turns.some((turn) => turn.id !== currentTurnId);
-      let history: string;
-      if (!rotation && within.length) {
-        const replayed = replayedHistory(within, currentTurnId, MAX_INSTRUCTIONS_BYTES - utf8Length(sessionText ?? ""));
-        shortened = replayed.shortened;
-        history = replayed.text;
-      } else if (before) {
-        const request = conversation.turns.find((turn) => turn.id === currentTurnId)?.user.text ?? "";
-        const brief = await threadBrief(conversation.id, request);
-        if (generations.get(conversation.id) !== generation) throw new Error(messages().agent.store.sendStopped);
-        history = [
-          freshSessionText(rotation, lastExchange(conversation, currentTurnId), brief),
-          recentHistory(conversation.turns, currentTurnId),
-        ]
-          .filter(Boolean)
-          .join("\n\n");
-      } else history = "";
-      session = await open(undefined, history);
-    }
     if (!session) {
-      // L’historique prend la place que laissent les consignes : une longue conversation repart toujours.
-      const replayed = replayedHistory(
-        conversation.turns,
-        currentTurnId,
-        MAX_INSTRUCTIONS_BYTES - utf8Length(sessionText ?? ""),
-      );
-      shortened = replayed.shortened;
-      session = await open(undefined, replayed.text);
+      const resumed = await resumedHistory(conversation, currentTurnId, sessionText, generation);
+      shortened = resumed.shortened;
+      session = await open(undefined, resumed.history);
     }
     // Arrêtée ou remplacée pendant l’ouverture (« Arrêter », autre envoi) : ses événements seraient tous ignorés, et le
     // message suivant la reprendrait sans jamais recevoir de réponse. Elle est fermée.
@@ -1591,7 +1481,6 @@ export const useAgents = create<AgentState>((set, get) => {
     // la session de son tour.
     const rotation = retryOf ? null : sessionRotation(conversation, Date.now(), sessionHours());
     const previousTurn = conversation.turns.at(-1)?.id;
-    const first = conversation.turns.length === 0;
     const turn: Turn = {
       id: turnId,
       user: userMessage,
@@ -1602,24 +1491,7 @@ export const useAgents = create<AgentState>((set, get) => {
       ...(retryOf ? { retryOf } : {}),
     };
     itemTurns.set(id, new Map());
-    patchConversation(id, (latest) => {
-      // Un agent se nomme par son nom et son action (`agentLabel.ts`) : aucun titre tiré d’un message, ni d’un modèle.
-      const titled = first && !isAgentConversation(latest);
-      const title = titled && isNewConversationTitle(latest.title) ? conversationTitle(userMessage.text) : latest.title;
-      const siblings = get()
-        .headers.filter((header) => header.id !== id && header.started)
-        .map((header) => header.title);
-      return {
-        ...latest,
-        title,
-        // Un titre générique, tronqué ou en double est confié au modèle de nommage, comme dans OneApp.
-        ...(titled && !latest.forkedFrom && needsAutoTitle(title, siblings) ? { autoTitle: true } : {}),
-        turns: [...latest.turns, turn],
-        started: true,
-        updatedAt: Date.now(),
-        pendingQuestion: undefined,
-      };
-    });
+    patchConversation(id, (latest) => openedTurn(latest, turn, get().headers));
     if (rotation) rotate(id, conversation, turn.id, rotation);
     const live = sessions.get(id);
     const launching = live?.signature !== signature(current(id) ?? conversation);
