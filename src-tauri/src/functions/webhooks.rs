@@ -14,9 +14,9 @@ use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Json;
-use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Map, Value};
 
+use crate::functions::webhooks_store as store;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::space::{local_function, valid_id, Space};
 use crate::space::api::{ModuleManifest, WebhookDecl};
@@ -37,31 +37,12 @@ const HIDDEN_HEADERS: [&str; 5] =
 // Secrets
 // ---------------------------------------------------------------------------------------------------------------
 
-#[track_caller]
-
-fn lock_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, Connection>> {
-    let db = state.app_db()?;
-    // Table créée au premier usage : les webhooks n’imposent aucune migration au reste de la base.
-    db.execute(
-        "CREATE TABLE IF NOT EXISTS webhook_secrets (space TEXT, hook TEXT, secret TEXT, created_at TEXT, last_received_at TEXT, PRIMARY KEY (space, hook))",
-        [],
-    )?;
-    Ok(db)
-}
-
-
 fn generate_secret() -> String {
     crate::kernel::hex::encode(&rand::random::<[u8; 32]>())
 }
 
 fn read_secret(state: &AppState, space: &str, hook: &str) -> AppResult<Option<String>> {
-    let db = lock_db(state)?;
-    Ok(db
-        .query_row("SELECT secret FROM webhook_secrets WHERE space = ?1 AND hook = ?2", params![space, hook], |row| {
-            row.get::<_, Option<String>>(0)
-        })
-        .optional()?
-        .flatten())
+    store::secret(&*store::lock_db(state)?, space, hook)
 }
 
 /// Renvoie le secret du webhook, en le créant au premier appel.
@@ -69,51 +50,25 @@ fn ensure_secret(state: &AppState, space: &str, hook: &str) -> AppResult<String>
     if let Some(secret) = read_secret(state, space, hook)? {
         return Ok(secret);
     }
-    let db = lock_db(state)?;
-    db.execute(
-        "INSERT INTO webhook_secrets (space, hook, secret, created_at) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (space, hook) DO UPDATE SET secret = COALESCE(webhook_secrets.secret, excluded.secret)",
-        params![space, hook, generate_secret(), crate::kernel::app_db::now()],
-    )?;
+    let db = store::lock_db(state)?;
+    store::keep_or_set(&db, space, hook, &generate_secret())?;
     // Relu plutôt que renvoyé : si deux appels se croisent, tous deux obtiennent le secret réellement enregistré.
-    Ok(db.query_row(
-        "SELECT secret FROM webhook_secrets WHERE space = ?1 AND hook = ?2",
-        params![space, hook],
-        |row| row.get(0),
-    )?)
+    store::recorded(&db, space, hook)
 }
 
 fn rotate_secret(state: &AppState, space: &str, hook: &str) -> AppResult<String> {
     let secret = generate_secret();
-    let db = lock_db(state)?;
-    db.execute(
-        "INSERT INTO webhook_secrets (space, hook, secret, created_at) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (space, hook) DO UPDATE SET secret = excluded.secret, created_at = excluded.created_at",
-        params![space, hook, secret, crate::kernel::app_db::now()],
-    )?;
+    let db = store::lock_db(state)?;
+    store::replace(&db, space, hook, &secret)?;
     Ok(secret)
 }
 
 fn mark_received(state: &AppState, space: &str, hook: &str) {
-    if let Ok(db) = lock_db(state) {
-        let _ = db.execute(
-            "UPDATE webhook_secrets SET last_received_at = ?3 WHERE space = ?1 AND hook = ?2",
-            params![space, hook, crate::kernel::app_db::now()],
-        );
+    if let Ok(db) = store::lock_db(state) {
+        store::received(&db, space, hook);
     }
 }
 
-fn last_received(db: &Connection, space: &str, hook: &str) -> Option<String> {
-    db.query_row(
-        "SELECT last_received_at FROM webhook_secrets WHERE space = ?1 AND hook = ?2",
-        params![space, hook],
-        |row| row.get::<_, Option<String>>(0),
-    )
-    .optional()
-    .ok()
-    .flatten()
-    .flatten()
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Vérification
@@ -303,7 +258,7 @@ fn list(state: &AppState, only: Option<&str>) -> AppResult<Value> {
         let Ok(manifest) = space.module(&module) else { continue };
         for webhook in &manifest.webhooks {
             let hook = format!("{module}/{}", webhook.id);
-            let last = lock_db(state).ok().and_then(|db| last_received(&db, &key, &hook));
+            let last = store::lock_db(state).ok().and_then(|db| store::last_received(&db, &key, &hook));
             items.push(json!({
                 "module": module,
                 "id": webhook.id,
@@ -347,8 +302,7 @@ fn remove(state: &AppState, args: &Value) -> AppResult<Value> {
     manifest.webhooks.retain(|declared| declared.id != id);
     space.write_module(&manifest)?;
     // Un webhook recréé plus tard sous le même nom recevra un nouveau secret.
-    lock_db(state)?
-        .execute("DELETE FROM webhook_secrets WHERE space = ?1 AND hook = ?2", params![space.key(), hook])?;
+    store::delete(&*store::lock_db(state)?, &space.key(), &hook)?;
     state.emit("space:changed", Value::Null);
     Ok(Value::Null)
 }

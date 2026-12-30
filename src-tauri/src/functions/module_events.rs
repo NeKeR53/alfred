@@ -11,10 +11,10 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
 use crate::agents::api::Delegations;
+use crate::functions::module_events_store as store;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
 use crate::kernel::quiet::Quiet;
@@ -28,18 +28,6 @@ const RETRY_PAUSE: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 
 const KEEP: i64 = 2_000;
 /// Contenu d’un événement : 256 Ko au plus (un événement signale, il ne transporte pas un fichier).
 const MAX_PAYLOAD: usize = 256 * 1024;
-
-fn open(space: &Space) -> AppResult<Connection> {
-    let db = space.open_database()?;
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS _alfred_event_deliveries (
-           id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL, payload TEXT NOT NULL, subscriber TEXT NOT NULL,
-           status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, error TEXT,
-           published_at TEXT NOT NULL, updated_at TEXT NOT NULL);
-         CREATE INDEX IF NOT EXISTS _alfred_event_deliveries_status ON _alfred_event_deliveries (status, id);",
-    )?;
-    Ok(db)
-}
 
 /// « module/événement » d’un abonnement, l’événement local étant écrit sans module.
 fn qualified(module: &str, event: &str) -> String {
@@ -74,19 +62,12 @@ pub fn publish(delegations: &dyn Delegations, space: &Space, module: &str, id: &
     }
     let event = format!("{module}/{id}");
     let targets = subscribers(space, &event);
-    let db = open(space)?;
+    let db = store::open(space)?;
     let now = crate::kernel::app_db::now();
     for subscriber in &targets {
-        db.execute(
-            "INSERT INTO _alfred_event_deliveries (event, payload, subscriber, status, published_at, updated_at)
-             VALUES (?1, ?2, ?3, 'pending', ?4, ?4)",
-            params![event, text, subscriber, now],
-        )?;
+        store::add_pending(&db, &event, &text, subscriber, &now)?;
     }
-    db.execute(
-        "DELETE FROM _alfred_event_deliveries WHERE status != 'pending' AND id <= (SELECT max(id) FROM _alfred_event_deliveries) - ?1",
-        [KEEP],
-    )?;
+    store::prune_finished(&db, KEEP)?;
     // Les conversations d’agent qui attendent cet événement sont relancées (suivis, `ai.watch`).
     delegations.event_published(space, &event, payload);
     Ok(json!({ "event": event, "subscribers": targets.len() }))
@@ -99,15 +80,11 @@ pub fn publish_internal(space: &Space, event: &str, payload: &Value) -> AppResul
     if targets.is_empty() {
         return Ok(());
     }
-    let db = open(space)?;
+    let db = store::open(space)?;
     let now = crate::kernel::app_db::now();
     let text = payload.to_string();
     for subscriber in &targets {
-        db.execute(
-            "INSERT INTO _alfred_event_deliveries (event, payload, subscriber, status, published_at, updated_at)
-             VALUES (?1, ?2, ?3, 'pending', ?4, ?4)",
-            params![event, text, subscriber, now],
-        )?;
+        store::add_pending(&db, &event, &text, subscriber, &now)?;
     }
     Ok(())
 }
@@ -128,45 +105,8 @@ pub fn first_occurrence(space: &Space, event: &str, occurrence: &str) -> AppResu
     if occurrence.is_empty() || occurrence.len() > 200 {
         return Err(AppError::new("L’identifiant d’occurrence fait de 1 à 200 caractères."));
     }
-    let db = open(space)?;
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS _alfred_event_occurrences (
-           id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL, occurrence TEXT NOT NULL, UNIQUE (event, occurrence));",
-    )?;
-    let inserted = db.execute(
-        "INSERT OR IGNORE INTO _alfred_event_occurrences (event, occurrence) VALUES (?1, ?2)",
-        params![event, occurrence],
-    )?;
-    db.execute(
-        "DELETE FROM _alfred_event_occurrences WHERE id <= (SELECT max(id) FROM _alfred_event_occurrences) - 10000",
-        [],
-    )?;
-    Ok(inserted > 0)
-}
-
-/// Dernières livraisons, les plus récentes d’abord.
-pub fn list(space: &Space, limit: usize) -> AppResult<Vec<Value>> {
-    let db = open(space)?;
-    let mut statement = db.prepare(
-        "SELECT id, event, subscriber, status, attempts, error, published_at, updated_at
-         FROM _alfred_event_deliveries ORDER BY id DESC LIMIT ?1",
-    )?;
-    let rows = statement
-        .query_map([limit as i64], |row| {
-            Ok(json!({
-                "id": row.get::<_, i64>(0)?,
-                "event": row.get::<_, String>(1)?,
-                "subscriber": row.get::<_, String>(2)?,
-                "status": row.get::<_, String>(3)?,
-                "attempts": row.get::<_, i64>(4)?,
-                "error": row.get::<_, Option<String>>(5)?,
-                "publishedAt": row.get::<_, String>(6)?,
-                "updatedAt": row.get::<_, String>(7)?,
-            }))
-        })?
-        .filter_map(Result::ok)
-        .collect();
-    Ok(rows)
+    let db = store::open(space)?;
+    store::add_occurrence(&db, event, occurrence)
 }
 
 /// Problèmes de déclaration, pour `check` : abonnement à un événement que personne ne déclare, fonction absente.
@@ -241,10 +181,8 @@ pub fn start(state: Arc<AppState>) {
 
 /// Rend `true` si aucune livraison n’attend.
 fn dispatch_pending(state: &Arc<AppState>, space: &Space) -> AppResult<bool> {
-    let db = open(space)?;
-    let mut statement =
-        db.prepare("SELECT DISTINCT subscriber FROM _alfred_event_deliveries WHERE status = 'pending' ORDER BY id")?;
-    let waiting: Vec<String> = statement.query_map([], |row| row.get(0))?.filter_map(Result::ok).collect();
+    let db = store::open(space)?;
+    let waiting = store::waiting_subscribers(&db)?;
     let idle = waiting.is_empty();
     for subscriber in waiting {
         {
@@ -293,21 +231,12 @@ async fn deliver_all(state: &Arc<AppState>, space: &Space, subscriber: &str) -> 
             return Ok(());
         }
         let next: Option<(i64, String, String, String, i64)> = {
-            let db = open(space)?;
-            let mut statement = db.prepare(
-                "SELECT id, event, payload, published_at, attempts FROM _alfred_event_deliveries
-                 WHERE subscriber = ?1 AND status = 'pending' ORDER BY id LIMIT 1",
-            )?;
-            let mut rows = statement.query_map([subscriber], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)))?;
-            rows.next().transpose()?
+            let db = store::open(space)?;
+            store::next_pending(&db, subscriber)?
         };
         let Some((id, event, payload, published_at, attempts)) = next else { return Ok(()) };
         let mark = |status: &str, attempts: i64, error: Option<&str>| -> AppResult<()> {
-            open(space)?.execute(
-                "UPDATE _alfred_event_deliveries SET status = ?2, attempts = ?3, error = ?4, updated_at = ?5 WHERE id = ?1",
-                params![id, status, attempts, error, crate::kernel::app_db::now()],
-            )?;
-            Ok(())
+            store::mark(&store::open(space)?, id, status, attempts, error)
         };
         if let Err(error) = authorized(state, space, subscriber, &event).await {
             mark("refused", attempts, Some(&error.message))?;
@@ -381,7 +310,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         })(),
         "events.deliveries" => (|| {
             let limit: Option<usize> = opt_arg(args, "limit")?;
-            Ok(Value::Array(list(&state.space()?, limit.unwrap_or(200).min(1000))?))
+            Ok(Value::Array(store::recent(&state.space()?, limit.unwrap_or(200).min(1000))?))
         })(),
         _ => return None,
     };
@@ -441,7 +370,7 @@ mod tests {
         start(state.clone());
         kick();
         for _ in 0..150 {
-            let rows = list(&space, 10).unwrap();
+            let rows = store::recent(&space, 10).unwrap();
             if rows.iter().all(|row| row["status"] != "pending") {
                 break;
             }
@@ -454,7 +383,7 @@ mod tests {
         assert_eq!(lines[1]["payload"], json!({ "id": 2 }));
         assert_eq!(lines[0]["event"], "support/ticket-cree");
         assert_eq!(lines[0]["from"], "support");
-        let rows = list(&space, 10).unwrap();
+        let rows = store::recent(&space, 10).unwrap();
         let failed: Vec<&Value> = rows.iter().filter(|row| row["subscriber"] == "echecs/casser").collect();
         assert!(failed.iter().all(|row| row["status"] == "failed" && row["attempts"] == 3), "{failed:?}");
         assert!(failed[0]["error"].as_str().unwrap().contains("refus"));

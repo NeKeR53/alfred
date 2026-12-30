@@ -8,11 +8,11 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
+use crate::functions::jobs_store as store;
 use crate::kernel::quiet::Quiet;
 use crate::kernel::space::{valid_id, Space};
 use crate::kernel::state::AppState;
@@ -26,73 +26,8 @@ const MAX_STEPS: i64 = 100_000;
 /// Tâches terminées gardées par module.
 const KEEP_FINISHED: i64 = 200;
 
-fn open(space: &Space) -> AppResult<Connection> {
-    let db = space.open_database()?;
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS _alfred_jobs (
-           id TEXT PRIMARY KEY, module TEXT NOT NULL, function TEXT NOT NULL, title TEXT NOT NULL,
-           input TEXT NOT NULL, state TEXT, step INTEGER NOT NULL DEFAULT 0,
-           status TEXT NOT NULL, progress REAL, message TEXT, result TEXT, error TEXT,
-           attempts INTEGER NOT NULL DEFAULT 0, cancel INTEGER NOT NULL DEFAULT 0,
-           started_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT);
-         CREATE INDEX IF NOT EXISTS _alfred_jobs_status ON _alfred_jobs (status, created_at);",
-    )?;
-    Ok(db)
-}
-
-fn parse(text: Option<String>) -> Value {
-    text.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null)
-}
-
-const COLUMNS: &str =
-    "id, module, function, title, input, state, step, status, progress, message, result, error, attempts, cancel, started_by, created_at, updated_at, finished_at";
-
-fn row_to_json(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
-    Ok(json!({
-        "id": row.get::<_, String>(0)?,
-        "module": row.get::<_, String>(1)?,
-        "function": row.get::<_, String>(2)?,
-        "title": row.get::<_, String>(3)?,
-        "input": parse(row.get(4)?),
-        "step": row.get::<_, i64>(6)?,
-        "status": row.get::<_, String>(7)?,
-        "progress": row.get::<_, Option<f64>>(8)?,
-        "message": row.get::<_, Option<String>>(9)?.map(|message| crate::kernel::i18n::translate(&message)),
-        "result": parse(row.get(10)?),
-        // Enregistrée en français ; montrée dans la langue de l’utilisateur.
-        "error": row.get::<_, Option<String>>(11)?.map(|error| crate::kernel::i18n::translate(&error)),
-        "attempts": row.get::<_, i64>(12)?,
-        "cancelRequested": row.get::<_, i64>(13)? != 0,
-        "startedBy": row.get::<_, String>(14)?,
-        "createdAt": row.get::<_, String>(15)?,
-        "updatedAt": row.get::<_, String>(16)?,
-        "finishedAt": row.get::<_, Option<String>>(17)?,
-    }))
-}
-
 pub fn get(space: &Space, id: &str) -> AppResult<Value> {
-    let db = open(space)?;
-    db.query_row(&format!("SELECT {COLUMNS} FROM _alfred_jobs WHERE id = ?1"), [id], row_to_json)
-        .optional()?
-        .ok_or_else(|| AppError::new("Cette tâche de fond n’existe pas."))
-}
-
-/// Tâches de l’espace (ou d’un module), les plus récentes d’abord.
-/// Tâches lues sans plafond : celles d’un module, ou seulement celles qui demandent de l’attention (`open` : en
-/// attente, en cours ou en échec), pour la page Activité. `limit` absent : toutes.
-fn query(space: &Space, module: Option<&str>, status: Option<&str>, open_only: bool, limit: Option<usize>) -> AppResult<Vec<Value>> {
-    let db = open(space)?;
-    let mut statement = db.prepare(&format!(
-        "SELECT {COLUMNS} FROM _alfred_jobs WHERE (?1 IS NULL OR module = ?1) AND (?2 IS NULL OR status = ?2)
-           AND (?3 = 0 OR status IN ('queued', 'running', 'failed'))
-         ORDER BY created_at DESC, rowid DESC LIMIT ?4"
-    ))?;
-    let limit = limit.map_or(-1, |limit| limit as i64);
-    let rows = statement
-        .query_map(params![module, status, i64::from(open_only), limit], row_to_json)?
-        .filter_map(Result::ok)
-        .collect();
-    Ok(rows)
+    store::find(&store::open(space)?, id)?.ok_or_else(|| AppError::new("Cette tâche de fond n’existe pas."))
 }
 
 /// Crée une tâche ; elle démarre dès qu’un emplacement se libère.
@@ -110,19 +45,10 @@ pub fn create(space: &Space, module: &str, function: &str, input: Value, title: 
     });
     let id = uuid::Uuid::new_v4().simple().to_string();
     let now = crate::kernel::app_db::now();
-    let db = open(space)?;
-    db.execute(
-        "INSERT INTO _alfred_jobs (id, module, function, title, input, status, started_by, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6, ?7, ?7)",
-        params![id, module, function, title, input.to_string(), started_by, now],
-    )?;
+    let db = store::open(space)?;
+    store::insert(&db, &id, module, function, &title, &input, started_by, &now)?;
     // Les plus anciennes tâches terminées du module s’effacent.
-    db.execute(
-        "DELETE FROM _alfred_jobs WHERE module = ?1 AND status IN ('done', 'failed', 'cancelled') AND id NOT IN (
-           SELECT id FROM _alfred_jobs WHERE module = ?1 AND status IN ('done', 'failed', 'cancelled')
-           ORDER BY created_at DESC LIMIT ?2)",
-        params![module, KEEP_FINISHED],
-    )?;
+    store::prune_finished(&db, module, KEEP_FINISHED)?;
     get(space, &id)
 }
 
@@ -137,14 +63,10 @@ fn owned(space: &Space, id: &str, module: Option<&str>) -> AppResult<Value> {
 /// Annule une tâche : tout de suite si elle attend, après l’étape en cours sinon.
 pub fn cancel(space: &Space, id: &str, module: Option<&str>) -> AppResult<Value> {
     owned(space, id, module)?;
-    let db = open(space)?;
+    let db = store::open(space)?;
     let now = crate::kernel::app_db::now();
-    db.execute(
-        "UPDATE _alfred_jobs SET status = 'cancelled', message = 'Annulée', finished_at = ?2, updated_at = ?2
-         WHERE id = ?1 AND status = 'queued'",
-        params![id, now],
-    )?;
-    db.execute("UPDATE _alfred_jobs SET cancel = 1, updated_at = ?2 WHERE id = ?1 AND status = 'running'", params![id, now])?;
+    store::cancel_queued(&db, id, &now)?;
+    store::request_cancel(&db, id, &now)?;
     get(space, id)
 }
 
@@ -154,11 +76,7 @@ pub fn resume(space: &Space, id: &str, module: Option<&str>) -> AppResult<Value>
     if !matches!(job["status"].as_str(), Some("failed" | "cancelled")) {
         return Err(AppError::new("Seule une tâche en échec ou annulée se reprend."));
     }
-    open(space)?.execute(
-        "UPDATE _alfred_jobs SET status = 'queued', attempts = 0, cancel = 0, error = NULL, finished_at = NULL, updated_at = ?2
-         WHERE id = ?1",
-        params![id, crate::kernel::app_db::now()],
-    )?;
+    store::restart(&store::open(space)?, id)?;
     get(space, id)
 }
 
@@ -167,7 +85,7 @@ pub fn remove(space: &Space, id: &str) -> AppResult<()> {
     if matches!(job["status"].as_str(), Some("queued" | "running")) {
         return Err(AppError::new("Annulez la tâche avant de la retirer."));
     }
-    open(space)?.execute("DELETE FROM _alfred_jobs WHERE id = ?1", [id])?;
+    store::delete(&store::open(space)?, id)?;
     Ok(())
 }
 
@@ -294,21 +212,17 @@ pub fn start(state: Arc<AppState>) {
 
 /// Rend `true` si aucune tâche n’attend ni n’est en cours.
 fn dispatch_ready(state: &Arc<AppState>, space: &Space) -> AppResult<bool> {
-    let db = open(space)?;
+    let db = store::open(space)?;
     let (running_ids, busy_modules): (HashSet<String>, HashSet<String>) = {
         let running = runner().running.lock().map_err(|_| AppError::new("Tâches indisponibles."))?;
         (running.iter().map(|(id, _)| id.clone()).collect(), running.iter().map(|(_, module)| module.clone()).collect())
     };
     // Une tâche « en cours » qu’aucune exécution ne porte a été interrompue (Alfred fermé) : elle repart.
-    let mut statement = db.prepare("SELECT id FROM _alfred_jobs WHERE status = 'running'")?;
-    let stale: Vec<String> = statement.query_map([], |row| row.get(0))?.filter_map(Result::ok).collect();
+    let stale = store::running_ids(&db)?;
     for id in stale.iter().filter(|id| !running_ids.contains(*id)) {
-        db.execute("UPDATE _alfred_jobs SET status = 'queued' WHERE id = ?1", [id])?;
+        store::queue(&db, id)?;
     }
-    let mut statement =
-        db.prepare("SELECT id, module FROM _alfred_jobs WHERE status = 'queued' ORDER BY created_at, rowid")?;
-    let queued: Vec<(String, String)> =
-        statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.filter_map(Result::ok).collect();
+    let queued = store::queued(&db)?;
     let idle = stale.is_empty() && queued.is_empty();
     let mut busy = busy_modules;
     // Un module en cours de remplacement (mise à jour, retrait) ne relance aucune tâche avant la fin.
@@ -322,7 +236,7 @@ fn dispatch_ready(state: &Arc<AppState>, space: &Space) -> AppResult<bool> {
             continue;
         }
         // La base d’abord : si elle refuse, la tâche ne garde pas une place que rien ne rendrait.
-        db.execute("UPDATE _alfred_jobs SET status = 'running', updated_at = ?2 WHERE id = ?1", params![id, crate::kernel::app_db::now()])?;
+        store::mark_running(&db, &id)?;
         busy.insert(module.clone());
         slots -= 1;
         if let Ok(mut running) = runner().running.lock() {
@@ -345,22 +259,11 @@ fn dispatch_ready(state: &Arc<AppState>, space: &Space) -> AppResult<bool> {
     Ok(idle)
 }
 
-fn finish(space: &Space, id: &str, status: &str, message: Option<&str>, result: &Value, error: Option<&str>) -> AppResult<()> {
-    let now = crate::kernel::app_db::now();
-    open(space)?.execute(
-        "UPDATE _alfred_jobs SET status = ?2, message = COALESCE(?3, message), result = ?4, error = ?5,
-           progress = CASE WHEN ?2 = 'done' THEN 1.0 ELSE progress END, finished_at = ?6, updated_at = ?6, cancel = 0
-         WHERE id = ?1",
-        params![id, status, message, result.to_string(), error, now],
-    )?;
-    Ok(())
-}
-
 /// Fait avancer une tâche jusqu’à sa fin, son annulation, son échec ou un changement d’espace.
 async fn run_job(state: &Arc<AppState>, space: &Space, id: &str) {
     if let Err(error) = run_steps(state, space, id).await {
         log::error!("tâche de fond {id} : {}", error.message);
-        let _ = finish(space, id, "failed", None, &Value::Null, Some(&error.message));
+        let _ = store::finish(space, id, "failed", None, &Value::Null, Some(&error.message));
     }
 }
 
@@ -368,20 +271,20 @@ async fn run_steps(state: &Arc<AppState>, space: &Space, id: &str) -> AppResult<
     loop {
         // L’utilisateur a changé d’espace : la tâche attend sa réouverture.
         if state.try_space().is_none_or(|current| current.root != space.root) {
-            open(space)?.execute("UPDATE _alfred_jobs SET status = 'queued' WHERE id = ?1 AND status = 'running'", [id])?;
+            store::queue_if_running(&store::open(space)?, id)?;
             return Ok(());
         }
         let job = get(space, id)?;
         let module = job["module"].as_str().unwrap_or_default().to_string();
         // Son module va être remplacé : la tâche attend, et reprend à cette étape avec la nouvelle version.
         if held_modules().contains(&module) {
-            open(space)?.execute("UPDATE _alfred_jobs SET status = 'queued' WHERE id = ?1 AND status = 'running'", [id])?;
+            store::queue_if_running(&store::open(space)?, id)?;
             return Ok(());
         }
         let reference = format!("{module}/{}", job["function"].as_str().unwrap_or_default());
         let title = job["title"].as_str().unwrap_or_default().to_string();
         if job["cancelRequested"] == true {
-            finish(space, id, "cancelled", Some(crate::kernel::i18n::fr("Annulée")), &Value::Null, None)?;
+            store::finish(space, id, "cancelled", Some(crate::kernel::i18n::fr("Annulée")), &Value::Null, None)?;
             crate::functions::journal(state, "job", &reference, true, None, &crate::kernel::i18n::fr(format!("« {title} » annulée")), None);
             return Ok(());
         }
@@ -389,21 +292,17 @@ async fn run_steps(state: &Arc<AppState>, space: &Space, id: &str) -> AppResult<
         if step >= MAX_STEPS {
             return Err(AppError::new(format!("La tâche a dépassé {MAX_STEPS} étapes sans se terminer.")));
         }
-        let saved_state = parse(open(space)?.query_row("SELECT state FROM _alfred_jobs WHERE id = ?1", [id], |row| row.get(0))?);
+        let saved_state = store::saved_state(&store::open(space)?, id)?;
         let input = json!({ "input": job["input"], "state": saved_state, "step": step, "job": { "id": id, "title": title } });
         let started = std::time::Instant::now();
         match crate::functions::call(state, &reference, input, "tâche de fond").await {
             Ok(output) => {
                 let outcome = outcome(output);
-                let db = open(space)?;
-                db.execute(
-                    "UPDATE _alfred_jobs SET state = ?2, step = step + 1, attempts = 0, progress = COALESCE(?3, progress),
-                       message = COALESCE(?4, message), updated_at = ?5 WHERE id = ?1",
-                    params![id, outcome.state.to_string(), outcome.progress, outcome.message, crate::kernel::app_db::now()],
-                )?;
+                let db = store::open(space)?;
+                store::step_done(&db, id, &outcome.state, outcome.progress, outcome.message.as_deref())?;
                 state.emit("jobs:changed", json!({ "id": id }));
                 if outcome.done {
-                    finish(space, id, "done", None, &outcome.result, None)?;
+                    store::finish(space, id, "done", None, &outcome.result, None)?;
                     crate::functions::journal(
                         state,
                         "job",
@@ -423,13 +322,10 @@ async fn run_steps(state: &Arc<AppState>, space: &Space, id: &str) -> AppResult<
             }
             Err(error) => {
                 let attempts = job["attempts"].as_i64().unwrap_or_default() + 1;
-                let db = open(space)?;
-                db.execute(
-                    "UPDATE _alfred_jobs SET attempts = ?2, error = ?3, updated_at = ?4 WHERE id = ?1",
-                    params![id, attempts, error.message, crate::kernel::app_db::now()],
-                )?;
+                let db = store::open(space)?;
+                store::step_failed(&db, id, attempts, &error.message)?;
                 if attempts >= ATTEMPTS {
-                    finish(space, id, "failed", None, &Value::Null, Some(&error.message))?;
+                    store::finish(space, id, "failed", None, &Value::Null, Some(&error.message))?;
                     crate::functions::journal(
                         state,
                         "job",
@@ -488,7 +384,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 let open_only = subject.is_none() && opt_arg::<bool>(args, "open")?.unwrap_or(false);
                 let module = module.or(wanted.as_deref());
                 let limit = if module.is_some() || open_only { limit } else { Some(limit.unwrap_or(100).min(500)) };
-                Value::Array(query(&space, module, status.as_deref(), open_only, limit)?)
+                Value::Array(store::list(&space, module, status.as_deref(), open_only, limit)?)
             }
             "jobs.cancel" => cancel(&space, &id()?, module)?,
             "jobs.resume" => {
@@ -513,6 +409,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::store::open;
 
     #[test]
     fn a_step_says_whether_the_job_goes_on() {
@@ -546,7 +443,7 @@ mod tests {
         let id = job["id"].as_str().unwrap();
 
         assert!(owned(&space, id, Some("crm")).is_err(), "un autre module ne la voit pas");
-        assert_eq!(query(&space, Some("crm"), None, false, Some(10)).unwrap().len(), 0);
+        assert_eq!(store::list(&space, Some("crm"), None, false, Some(10)).unwrap().len(), 0);
         assert!(remove(&space, id).is_err(), "pas pendant qu’elle attend");
         assert!(resume(&space, id, None).is_err());
         assert_eq!(cancel(&space, id, Some("import")).unwrap()["status"], "cancelled");
@@ -568,9 +465,9 @@ mod tests {
         }
         let crm = create(&space, "crm", "lire", json!({}), None, "crm/page").unwrap();
         cancel(&space, crm["id"].as_str().unwrap(), None).unwrap();
-        assert_eq!(query(&space, Some("import"), None, false, None).unwrap().len(), 520);
-        assert_eq!(query(&space, Some("crm"), None, false, None).unwrap().len(), 1);
-        let open = query(&space, None, None, true, None).unwrap();
+        assert_eq!(store::list(&space, Some("import"), None, false, None).unwrap().len(), 520);
+        assert_eq!(store::list(&space, Some("crm"), None, false, None).unwrap().len(), 1);
+        let open = store::list(&space, None, None, true, None).unwrap();
         assert_eq!(open.len(), 520, "la tâche annulée n’est pas ouverte");
         assert!(open.iter().all(|job| job["module"] == "import"));
     }
