@@ -30,6 +30,7 @@ import { currentLabel, isAgentConversation } from "./agentLabel";
 import { appliedAutonomy } from "./autonomy";
 import { backgroundNews, backgroundWorkOf, isAutomationRun, splitContract, threadShowing } from "./backgroundWork";
 import { followedCard } from "./cardSettings";
+import { createConversationLoading, idleRuntime, loadError, withoutTurns } from "./conversationLoading";
 import { createConversationSaving, withoutMoved } from "./conversationSaving";
 import { nextGeneration, tables } from "./conversationTables";
 import {
@@ -58,7 +59,6 @@ import {
   finalQuestion,
   hasRunningWork,
   INSTRUCTIONS_SCOPE,
-  InvalidConversationError,
   isFollowUp,
   LATERAL_TURN,
   lastAssistantText,
@@ -77,7 +77,6 @@ import {
   type Turn,
   type UserMessage,
   utf8Length,
-  validateConversation,
   validateHeaders,
   WATCH_TURN,
   WORKER_TURN,
@@ -85,6 +84,7 @@ import {
 import { listedConversations } from "./pageOrigin";
 import { useAgentPreferences } from "./panel/agentPreferences";
 import { createSessionRelease } from "./sessionRelease";
+import { createSpaceLoading, DEFAULTS, rememberSelected } from "./spaceLoading";
 import { finishedPart, sameDisplay } from "./streamText";
 import { notifySystem } from "./systemNotification";
 import { addToCourse, type CourseItem } from "./taskCourse";
@@ -112,9 +112,6 @@ export interface AgentDefaults {
   /** Modèle et effort retenus pour chaque harnais. */
   models: Partial<Record<Provider, { model?: string; effort?: string }>>;
 }
-
-const DEFAULTS: AgentDefaults = { provider: "claude", autonomy: "ask", models: {} };
-const idleRuntime: ConversationRuntime = { status: "idle", approvals: [], queued: [] };
 
 export interface NewConversation {
   /** Identifiant choisi d’avance : la fenêtre Agent détachée crée la conversation chez elle et dans la principale. */
@@ -154,7 +151,7 @@ export interface SendOptions {
 /** Point de départ de « Repartir d’ici » : le message de l’utilisateur du tour, ou la réponse qui le termine. */
 export type ForkPoint = "user" | "reply";
 
-interface AgentState {
+export interface AgentState {
   headers: ConversationHeader[];
   loaded: Record<string, Conversation>;
   runtime: Record<string, ConversationRuntime>;
@@ -351,8 +348,6 @@ export const IDLE_SESSION_MS = 10 * 60_000;
 const WORKER_WAKE_MS = 2 * 60_000;
 /** Annonces regroupées pendant une réponse : au plus une mise à jour toutes les 120 ms (8 rendus par seconde). */
 const STREAM_INTERVAL_MS = 120;
-const SELECTED_KEY = "alfred.agents.selected";
-const loadError = () => messages().agent.store.loadError;
 
 /** Titre d’une conversation neuve, dans la langue en cours ; celui des autres langues reste reconnu. */
 export const newConversationTitle = () => messages().agent.newConversation;
@@ -533,29 +528,6 @@ function delegationLines(front: boolean): string {
     `La mission dit tout : besoin, noms, dates, choix. ${front ? "Confié : une phrase courte au plus, sans dire que c’est délégué, puis fin du tour, sans attendre (ni `task_status --wait`, ni le worker). Plusieurs demandes : missions en parallèle." : "Puis termine ton tour, sans dire que c’est délégué."} Le compte rendu revient ici (détail : \`alfred read_report <id>\`) : rends le résultat, un brouillon en entier. Suite ou correction : \`alfred relaunch_task\`. Un échec se dit avec sa raison, sans refaire.`,
     "Ton carnet privé : `alfred notebook_read`.",
   ].join("\n");
-}
-
-/** En-tête d’une conversation ; le statut du dernier tour y reste, pour la liste et la pastille du menu. */
-function withoutTurns(conversation: Conversation): ConversationHeader {
-  const { turns: _turns, ...header } = conversation;
-  return header;
-}
-
-function rememberSelected(id: string | null) {
-  try {
-    if (id) sessionStorage.setItem(SELECTED_KEY, id);
-    else sessionStorage.removeItem(SELECTED_KEY);
-  } catch {
-    // Stockage indisponible : la conversation ouverte n’est simplement pas retenue.
-  }
-}
-
-function rememberedSelected(): string | null {
-  try {
-    return sessionStorage.getItem(SELECTED_KEY);
-  } catch {
-    return null;
-  }
 }
 
 let backgroundStarted = false;
@@ -1984,10 +1956,6 @@ export const useAgents = create<AgentState>((set, get) => {
     void finishTurn(id, "error");
   };
 
-  /** Espace dont les conversations sont en mémoire ; `undefined` avant le premier chargement. */
-  let loadedSpace: string | null | undefined;
-  let loading: { space: string | null; promise: Promise<void> } | undefined;
-
   /** Tâches de fond, lancées au premier chargement : libération des CLI au repos, nommage, fermeture de la fenêtre. */
   const startBackground = () => {
     if (backgroundStarted) return;
@@ -2098,7 +2066,7 @@ export const useAgents = create<AgentState>((set, get) => {
    * seul coup. Un fil occupé attend le passage suivant ; un service lent ou en panne ne change rien à l’écran.
    */
   const tidyThreads = async () => {
-    const space = loadedSpace;
+    const space = spaceLoading.space();
     if (!get().ready || get().loadError) return;
     for (const id of [...movedTurns.keys()]) dropMoved(id);
     const threads = get().headers.filter((header) => header.thread && !header.archived);
@@ -2107,7 +2075,7 @@ export const useAgents = create<AgentState>((set, get) => {
     const answer = await invoke<{ moved?: ArchivedPart[] } | null>("conversations.tidy", {
       busy: threads.filter(isBusy).map(({ id }) => id),
     });
-    if (loadedSpace !== space) return;
+    if (spaceLoading.space() !== space) return;
     for (const { id, turns, archivedUntil, archives } of answer?.moved ?? []) {
       movedTurns.set(id, new Set([...(movedTurns.get(id) ?? []), ...turns]));
       const added = validateHeaders(archives);
@@ -2123,74 +2091,18 @@ export const useAgents = create<AgentState>((set, get) => {
     }
   };
 
-  /** Lit les conversations et les choix par défaut de l’espace `spacePath`, et les affiche. */
-  const loadSpace = async (spacePath: string | null) => {
-    let headers: ConversationHeader[];
-    let defaults: AgentDefaults | null;
-    let titling: TitlingModel | null;
-    try {
-      const [list, saved] = await Promise.all([
-        invoke<unknown>("conversations.list"),
-        invoke<Record<string, unknown> | null>("settings.getMany", { keys: ["agents.defaults", "agents.titling"] }),
-      ]);
-      // La file enregistrée revient à la session vivante à l’ouverture de la conversation, pas dans la liste.
-      headers = validateHeaders(list).map(
-        ({ queued: _queued, ...header }: ConversationHeader & { queued?: unknown }) => header,
-      );
-      defaults = (saved?.["agents.defaults"] as AgentDefaults | null | undefined) ?? null;
-      titling = (saved?.["agents.titling"] as TitlingModel | null | undefined) ?? null;
-    } catch {
-      if (loadedSpace === spacePath) set({ loadError: loadError() });
-      return;
-    }
-    // Un autre espace a été ouvert pendant la lecture : sa liste ne s’affiche pas par-dessus.
-    if (loadedSpace !== spacePath) return;
-    const showing = useShell.getState().view.kind === "agent" && !get().activeId;
-    let selected: string | undefined;
-    let adopted = false;
-    set((state) => {
-      // Une conversation déjà chargée garde son état vivant ; un tour resté « en cours » sur le disque est arrêté.
-      const known = new Set(headers.map((header) => header.id));
-      const unsaved = Object.values(state.loaded)
-        .filter((conversation) => !known.has(conversation.id))
-        .map(withoutTurns);
-      const merged = [
-        ...unsaved,
-        ...headers.map((header) => {
-          const live = state.loaded[header.id];
-          if (live) return withoutTurns(live);
-          return header.lastStatus === "running" ? { ...header, lastStatus: "cancelled" as const } : header;
-        }),
-      ];
-      // La conversation ouverte est retenue pour la session, sinon c’est la plus récente, comme dans OneApp.
-      if (showing) {
-        // Le fil de l’agent qui était affiché (AP-15, AP-17), Alfred par défaut : jamais une conversation de son
-        // historique (ancien échange, page, tâche), même retenue. Sans fil ni conversation à adopter, aucune n’est
-        // choisie ici : la page crée le fil d’Alfred (`ensureThread`).
-        const remembered = merged.find((header) => header.id === rememberedSelected() && !header.archived);
-        const shown = threadOf(merged, remembered?.agent ?? ALFRED_AGENT);
-        const { thread, adopt } = shown.thread || shown.adopt ? shown : threadOf(merged, ALFRED_AGENT);
-        adopted = !thread && !!adopt;
-        selected = thread?.id ?? adopt?.id;
-      }
-      return {
-        headers: merged,
-        defaults: { ...DEFAULTS, ...(defaults ?? {}) },
-        titling,
-        ready: true,
-        loadError: undefined,
-        ...(selected ? { activeId: selected } : {}),
-      };
-    });
-    startBackground();
-    // Suivis : une conversation qui attendait un événement de module est relancée quand il arrive ; à chaque espace
-    // ouvert, les suivis perdus avec leur session relancent aussi leur agent (AP-151).
-    if (!isSecondaryWindow()) void import("./watches").then(({ bindAgentWatches }) => bindAgentWatches());
-    if (selected) await get().open(selected);
-    // L’adoption n’écrit que dans la fenêtre principale : une fenêtre détachée ne marque pas le fil en même temps.
-    if (selected && adopted && !isSecondaryWindow() && get().loaded[selected] && !get().loaded[selected]?.thread)
-      get().update(selected, { thread: true });
-  };
+  const spaceLoading = createSpaceLoading({
+    get,
+    set,
+    leave: () => {
+      flushStream();
+      // Les CLI se ferment en arrière-plan : les conversations du nouvel espace ne les attendent pas.
+      void closeAllSessions();
+      movedTurns.clear();
+      nextTidy = 0;
+    },
+    loaded: () => startBackground(),
+  });
 
   engine = {
     flushStream,
@@ -2217,7 +2129,7 @@ export const useAgents = create<AgentState>((set, get) => {
       clearTimeout(streamTimer);
       streamTimer = undefined;
       silenceWatch.stop();
-      loading = undefined;
+      spaceLoading.forget();
     },
   };
 
@@ -2230,27 +2142,7 @@ export const useAgents = create<AgentState>((set, get) => {
     ready: false,
     follow: {},
 
-    async load() {
-      // Un autre espace ouvert : ses conversations remplacent celles de l’espace quitté, sans rien en garder.
-      const spacePath = useShell.getState().snapshot?.path ?? null;
-      if (loadedSpace !== undefined && loadedSpace !== spacePath) {
-        flushStream();
-        // Les CLI se ferment en arrière-plan : les conversations du nouvel espace ne les attendent pas.
-        void closeAllSessions();
-        rememberSelected(null);
-        movedTurns.clear();
-        nextTidy = 0;
-        set({ headers: [], loaded: {}, runtime: {}, activeId: null, follow: {}, ready: false });
-      }
-      loadedSpace = spacePath;
-      // Deux écrans qui chargent le même espace en même temps partagent la lecture.
-      if (loading?.space === spacePath) return loading.promise;
-      const promise = loadSpace(spacePath).finally(() => {
-        if (loading?.promise === promise) loading = undefined;
-      });
-      loading = { space: spacePath, promise };
-      return promise;
-    },
+    load: spaceLoading.load,
 
     retryLoad() {
       return get().load();
@@ -2296,49 +2188,7 @@ export const useAgents = create<AgentState>((set, get) => {
       await get().open(threadShowing(get().headers, id) ?? id);
     },
 
-    async ensureLoaded(id) {
-      if (current(id)) return;
-      let conversation: Conversation;
-      let works: { tasks?: readonly AgentTask[]; error?: string };
-      try {
-        const saved = await invoke<unknown>("conversations.get", { id });
-        if (saved === null || saved === undefined) return;
-        // Les travaux gardés accompagnent la lecture ; ils ne font pas partie de la conversation.
-        const { savedTasks, savedTasksError, ...data } = saved as Record<string, unknown>;
-        works = { tasks: savedTasks as AgentTask[] | undefined, error: savedTasksError as string | undefined };
-        conversation = validateConversation(data);
-      } catch (error) {
-        set({ loadError: error instanceof InvalidConversationError ? error.message : loadError() });
-        return;
-      }
-      if (current(id)) return;
-      // Un tour resté « en cours » vient d’une fermeture d’Alfred au milieu d’une réponse.
-      const turns = conversation.turns.map((turn) =>
-        turn.status === "running"
-          ? {
-              ...turn,
-              status: "cancelled" as const,
-              endedAt: turn.endedAt ?? Date.now(),
-              error: turn.error ?? messages().agent.store.interruptedAtClose,
-            }
-          : turn,
-      );
-      if (works.tasks?.length) restoreTasks(id, works.tasks);
-      if (works.error) tasksUnread(id, works.error);
-      const { queued, ...saved } = conversation;
-      const restored = { ...saved, turns, lastStatus: turns.at(-1)?.status };
-      set((state) => {
-        const runtime = state.runtime[id] ?? idleRuntime;
-        return {
-          loaded: { ...state.loaded, [id]: restored },
-          headers: state.headers.map((header) => (header.id === id ? withoutTurns(restored) : header)),
-          // La file d’avant la fermeture est rendue, comme dans OneApp ; elle attend l’utilisateur.
-          ...(queued?.length && !runtime.queued.length
-            ? { runtime: { ...state.runtime, [id]: { ...runtime, queued } } }
-            : {}),
-        };
-      });
-    },
+    ensureLoaded: createConversationLoading({ current, set, restoreTasks, tasksUnread }),
 
     create(options = {}) {
       const { defaults } = get();
