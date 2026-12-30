@@ -21,7 +21,9 @@ use std::sync::{Arc, RwLock, RwLockWriteGuard};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+use crate::agents::api::{PageCheck, Runs};
 use crate::error::{arg, opt_arg, AppError, AppResult};
+use crate::functions::api::{Functions, Held, Live};
 use crate::module_lock::{self, Lock, SKIPPED};
 use crate::space::api::{self as space_api, ModuleManifest, SpaceDatabase};
 use crate::space::types::{self, Origin, Space, MODULE_FILE};
@@ -892,19 +894,16 @@ struct Placement {
 /// et leur noyau Python s’arrêtent. Sous Windows, un processus qui tient un fichier ou le dossier d’un module en
 /// empêche le renommage. Les pages, servies fichier par fichier, ne tiennent rien ouvert : l’événement
 /// `modules:replacing` les prévient, `space:changed` les recharge ensuite. La garde rendue relâche les tâches.
-fn release_modules(state: &AppState, space: &Space, ids: &[String]) -> crate::jobs::Hold {
+fn release_modules(state: &AppState, space: &Space, ids: &[String]) -> Held {
     let existing: Vec<String> = ids.iter().filter(|id| space.module_dir(id).exists()).cloned().collect();
-    let hold = crate::jobs::hold(&existing);
+    let functions = state.port::<dyn Functions>();
+    let hold = functions.hold(&existing);
     if existing.is_empty() {
         return hold;
     }
     state.emit("modules:replacing", json!({ "modules": existing }));
-    for id in &existing {
-        let dir = space.module_dir(id);
-        crate::scripts::stop_under(&dir, std::time::Duration::from_secs(5));
-        crate::python::kernel::kernels().stop_under(&dir, crate::i18n::fr("Module remplacé ou retiré."));
-    }
-    crate::jobs::wait_idle(&existing, std::time::Duration::from_secs(10));
+    let dirs: Vec<PathBuf> = existing.iter().map(|id| space.module_dir(id)).collect();
+    functions.stop(&existing, &dirs, crate::i18n::fr("Module remplacé ou retiré."));
     hold
 }
 
@@ -1942,7 +1941,7 @@ fn uninstall(state: &AppState, module_id: &str, delete_data: bool) -> AppResult<
     state.port::<dyn crate::accounts::api::Folders>().forget_module(state, module_id)?;
     state.port::<dyn crate::accounts::api::Consents>().forget_module(state, module_id)?;
     // Ses états gardés (mémoire et disque) partent avec lui.
-    crate::states::forget_module(state, &space, module_id);
+    state.port::<dyn Live>().forget_module(state, &space, module_id);
 
     // La navigation et les liaisons de clients ne doivent plus désigner ce qui vient de disparaître.
     let prefix = format!("{module_id}/");
@@ -2166,7 +2165,17 @@ fn verify(state: &AppState, space: &Space, manifest: &ModuleManifest, published_
         if page.agent.is_some() {
             // Page agent : pas de TSX, sa déclaration part avec le manifeste.
             let exists = |owner: &str, name: &str| space.module(owner).is_ok_and(|other| other.functions.iter().any(|function| function.id == name));
-            for message in crate::agent_pages::problems(manifest, page, &exists) {
+            let found = page.agent.as_ref().map_or_else(Vec::new, |agent| {
+                let check = PageCheck {
+                    module: &manifest.id,
+                    functions: manifest.functions.iter().map(|function| function.id.as_str()).collect(),
+                    in_tab: matches!(page.placement, space_api::Placement::Tab { .. }),
+                    per_instance: page.per_instance.as_ref().is_some_and(|need| !need.trim().is_empty()),
+                    agent,
+                };
+                state.port::<dyn Runs>().page_problems(&check, &exists)
+            });
+            for message in found {
                 problems.push(Problem { file: "module.json".into(), line: None, column: None, message: format!("Page « {} » : {message}", page.title) });
             }
             continue;
