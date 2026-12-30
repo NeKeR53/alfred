@@ -187,14 +187,6 @@ impl Dictation for Models {
     fn transcriber(&self, state: &AppState, model: PathBuf, language: &str) -> AppResult<Arc<dyn Transcriber>> {
         super::files::own_transcriber(state, model, language)
     }
-
-    #[cfg(test)]
-    fn built_transcriber(&self, state: &AppState, model: PathBuf, language: &str, program: PathBuf) -> Arc<dyn Transcriber> {
-        let config = super::VoiceConfig { whisper_model: model, language: language.to_string(), ..Default::default() };
-        let dictation = super::dictation::LocalDictation::of_the_built_app(&config, program);
-        dictation.set_names(super::names::known(state));
-        Arc::new(dictation)
-    }
 }
 
 impl Voices for Library {

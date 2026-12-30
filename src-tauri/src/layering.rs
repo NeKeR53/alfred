@@ -3,9 +3,10 @@
 //! - un fichier hors d’un domaine ;
 //! - un lien direct d’un domaine vers un autre : il passe par le contrat (`<domaine>::api`) ;
 //! - un contrat qui cite autre chose que le noyau et d’autres contrats, ou que personne n’enregistre ;
+//! - une requête SQL hors des fichiers de stockage (`SQL`) ;
 //! - un plus gros cycle plus grand qu’aujourd’hui, et un fichier de plus qui cite Tauri.
 //!
-//! Aucune exception aux liens entre domaines. Le plafond du cycle et la liste de Tauri ne font que baisser.
+//! Aucune exception aux liens entre domaines. Le plafond du cycle, la liste de Tauri et celle du SQL ne font que baisser.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -71,6 +72,74 @@ const TAURI: &[&str] = &[
     "entry/verify.rs",
     "entry/watchman_desktop.rs",
     "platform/webview.rs",
+];
+
+/// Les seuls fichiers qui parlent à une base. Une règle appelle leur fonction (`store::load(…)`), elle n’écrit pas de SQL.
+const SQL: &[&str] = &[
+    "accounts/client_cache.rs",
+    "accounts/clients.rs",
+    "accounts/vault.rs",
+    "agents/agent_capabilities.rs",
+    "agents/agent_folders.rs",
+    "agents/agent_missions.rs",
+    "agents/agent_pages.rs",
+    "agents/agent_panel.rs",
+    "agents/agent_roster.rs",
+    "agents/agent_rules.rs",
+    "agents/agent_traces.rs",
+    "agents/agent_trash.rs",
+    "agents/agent_undo.rs",
+    "agents/consents.rs",
+    "agents/conversations.rs",
+    "agents/conversations/archives.rs",
+    "agents/delegation.rs",
+    "agents/task_course.rs",
+    "agents/watches.rs",
+    "ai/learned/model.rs",
+    "ai/learned/store.rs",
+    "automations/catch_up.rs",
+    "automations/clock.rs",
+    "automations/commands.rs",
+    "automations/execution.rs",
+    "automations/listening.rs",
+    "automations/net.rs",
+    "automations/store.rs",
+    "automations/supervision.rs",
+    "automations/timed.rs",
+    "desk/alarms.rs",
+    "functions/file_text.rs",
+    "functions/jobs.rs",
+    "functions/module_events.rs",
+    "functions/module_history.rs",
+    "functions/module_search.rs",
+    "functions/module_semantic.rs",
+    "functions/schedules.rs",
+    "functions/states_disk.rs",
+    "functions/team_sync.rs",
+    "functions/webhooks.rs",
+    "kernel/app_db.rs",
+    "kernel/space/database.rs",
+    "meetings/followup.rs",
+    "meetings/identity.rs",
+    "meetings/naming.rs",
+    "meetings/scrub.rs",
+    "meetings/store.rs",
+    "pill/contents.rs",
+    "pill/kept.rs",
+    "pill/launch.rs",
+    "pill/mod.rs",
+    "pill/prepared.rs",
+    "platform/app_backups.rs",
+    "skills/code_mode.rs",
+    "skills/kept_scripts.rs",
+    "skills/skill_keys.rs",
+    "space/backups.rs",
+    "space/reorganize.rs",
+    "space/space_db.rs",
+    "studio/mockup_gate.rs",
+    "voice/engine.rs",
+    "voice/said.rs",
+    "voice/tts.rs",
 ];
 
 type Graph = BTreeMap<String, BTreeSet<String>>;
@@ -268,4 +337,12 @@ fn only_the_listed_files_cite_tauri() {
     let mut found: Vec<String> = SOURCES.iter().filter(|(_, source)| source.contains("tauri::") || source.contains("tauri_plugin_")).map(|(file, _)| file.clone()).collect();
     found.sort();
     assert_eq!(found, TAURI, "Tauri se cite dans la coquille seulement ; retirer de la liste ce qui n’en a plus besoin");
+}
+
+/// Le métier ne parle pas à la base au milieu d’une règle : un nouveau besoin va dans un fichier de stockage du domaine.
+#[test]
+fn only_the_storage_files_speak_sql() {
+    const CALLS: [&str; 6] = [".execute(", ".execute_batch(", ".query_row(", ".query_map(", ".prepare(", ".prepare_cached("];
+    let found: Vec<&String> = SOURCES.iter().filter(|(_, source)| CALLS.iter().any(|call| source.contains(call))).map(|(file, _)| file).collect();
+    assert_eq!(found, SQL, "SQL dans un fichier de stockage seulement ; retirer de la liste un fichier qui n’en a plus");
 }

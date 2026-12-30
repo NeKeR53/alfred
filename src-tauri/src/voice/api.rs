@@ -104,9 +104,6 @@ pub trait Dictation: Send + Sync {
     fn reload<'a>(&'a self, state: &'a Arc<AppState>) -> BoxFuture<'a, ()>;
     /// Un transcripteur local à soi, sur ce modèle.
     fn transcriber(&self, state: &AppState, model: PathBuf, language: &str) -> AppResult<Arc<dyn Transcriber>>;
-    /// Bancs d’essai : le processus de dictée de l’application construite, avec les noms connus.
-    #[cfg(test)]
-    fn built_transcriber(&self, state: &AppState, model: PathBuf, language: &str, program: PathBuf) -> Arc<dyn Transcriber>;
 }
 
 /// La bibliothèque des voix.
