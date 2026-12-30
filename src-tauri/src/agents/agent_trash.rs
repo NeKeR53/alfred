@@ -471,10 +471,10 @@ async fn stop_work(state: &Arc<AppState>, conversation: &str, id: &str) -> Vec<S
     let mut stopped = Vec::new();
     let worker = state.clone();
     let agent = id.to_string();
-    let entrusted = crate::accounts::api::blocking(move || crate::agents::delegation::working_for(&worker, &agent)).await.unwrap_or_default();
+    let entrusted = crate::kernel::blocking::blocking(move || crate::agents::delegation::working_for(&worker, &agent)).await.unwrap_or_default();
     for (coordinator, task, key) in entrusted {
         let worker = state.clone();
-        if crate::accounts::api::blocking(move || crate::agents::delegation::stop_task(&worker, &coordinator, &task)).await.is_ok() {
+        if crate::kernel::blocking::blocking(move || crate::agents::delegation::stop_task(&worker, &coordinator, &task)).await.is_ok() {
             stopped.push(key);
         }
     }
@@ -493,7 +493,7 @@ pub async fn remove(state: &Arc<AppState>, conversation: &str, id: &str, heir: O
     let worker = state.clone();
     let (agent, wanted) = (id.to_string(), heir.clone());
     // Le repreneur se vérifie avant de rien arrêter.
-    let found = crate::accounts::api::blocking(move || {
+    let found = crate::kernel::blocking::blocking(move || {
         if let Some(heir) = &wanted {
             checked_heir(&worker, &agent, heir)?;
         }
@@ -510,7 +510,7 @@ pub async fn remove(state: &Arc<AppState>, conversation: &str, id: &str, heir: O
     }
     let worker = state.clone();
     let agent = id.to_string();
-    let mut report = crate::accounts::api::blocking(move || retire(&worker, &agent, heir.as_deref())).await?;
+    let mut report = crate::kernel::blocking::blocking(move || retire(&worker, &agent, heir.as_deref())).await?;
     if !stopped.is_empty() {
         report["stopped"] = json!(stopped);
     }
@@ -526,7 +526,7 @@ pub async fn remove_agent(state: &Arc<AppState>, conversation: &str, args: &Valu
     let worker = state.clone();
     let agent = id.clone();
     // Un agent inconnu est un fait technique, dit avant de rien faire.
-    let looked = crate::accounts::api::blocking(move || check(&worker, &agent)).await?;
+    let looked = crate::kernel::blocking::blocking(move || check(&worker, &agent)).await?;
     if dry {
         return Ok(looked);
     }
@@ -543,7 +543,7 @@ pub async fn remove_agent(state: &Arc<AppState>, conversation: &str, args: &Valu
 pub async fn restore_agent(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let id: String = arg(args, "agent")?;
     let worker = state.clone();
-    crate::accounts::api::blocking(move || restore(&worker, &id)).await
+    crate::kernel::blocking::blocking(move || restore(&worker, &id)).await
 }
 
 pub fn tools() -> Vec<Value> {

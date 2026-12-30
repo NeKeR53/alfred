@@ -752,7 +752,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         return None;
     }
     let (worker, command, args) = (state.clone(), command.to_string(), args.clone());
-    Some(crate::accounts::api::blocking(move || run(&worker, &command, &args)).await)
+    Some(crate::kernel::blocking::blocking(move || run(&worker, &command, &args)).await)
 }
 
 fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
@@ -959,7 +959,7 @@ mod tests {
         invoke("ai.setProvider", json!({ "capability": "embeddings", "mode": "remote", "remote": service("vecteurs") })).await;
         let at_work = |state: &Arc<AppState>| {
             let state = state.clone();
-            crate::accounts::api::blocking(move || {
+            crate::kernel::blocking::blocking(move || {
                 let settings = settings::load(&state)?;
                 let writer = crate::ai::ai_providers::memory_writer(&state)?.map(|remote| remote.model);
                 Ok((writer, embedder(&state, &settings).map(|embedder| embedder.model().to_string())))

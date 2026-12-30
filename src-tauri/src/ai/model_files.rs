@@ -31,7 +31,8 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::accounts::api::{blocking, field, Secrets};
+use crate::kernel::blocking::blocking;
+use crate::accounts::api::{field, Secrets};
 use crate::kernel::error::{opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 

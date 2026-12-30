@@ -544,7 +544,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "secrets.describe" => describe(state, args),
         "secrets.writeEnvFile" => {
             let (state, args) = (state.clone(), args.clone());
-            crate::accounts::vault::blocking(move || write_env_file(&state, &args)).await
+            crate::kernel::blocking::blocking(move || write_env_file(&state, &args)).await
         }
         _ => return None,
     };

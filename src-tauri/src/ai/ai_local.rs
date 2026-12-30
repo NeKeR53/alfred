@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 
 use crate::functions::api::Embeddings;
 use crate::voice::api::Dictation;
-use crate::accounts::api::blocking as blocking_vault;
+use crate::kernel::blocking::blocking as blocking_vault;
 use crate::documents::api::Models as Documents;
 use crate::meetings::api::Models as Meetings;
 use crate::ai::ai_providers::Capability;

@@ -495,7 +495,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         return None;
     }
     let (worker, command, args) = (state.clone(), command.to_string(), args.clone());
-    Some(crate::accounts::api::blocking(move || run(&worker, &command, &args)).await)
+    Some(crate::kernel::blocking::blocking(move || run(&worker, &command, &args)).await)
 }
 
 fn run(state: &AppState, command: &str, args: &Value) -> AppResult<Value> {

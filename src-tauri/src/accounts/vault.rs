@@ -16,7 +16,8 @@ use crate::skills::api::SkillKeys;
 use crate::kernel::space::{slug, valid_id};
 use crate::kernel::state::AppState;
 
-pub use crate::accounts::api::{blocking, field, SecretEntry as Entry, KIND_BASIC, KIND_CLIENT_CREDENTIALS, KIND_OAUTH2, KIND_TOKEN, SERVICE};
+pub use crate::kernel::blocking::blocking;
+pub use crate::accounts::api::{field, SecretEntry as Entry, KIND_BASIC, KIND_CLIENT_CREDENTIALS, KIND_OAUTH2, KIND_TOKEN, SERVICE};
 
 /// Champs gérés par Alfred lui-même (jetons obtenus) : jamais saisis ni lus par l’interface.
 pub const TOKEN_FIELDS: [&str; 3] = ["accessToken", "refreshToken", "expiresAt"];

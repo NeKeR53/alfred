@@ -27,7 +27,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             let (state, args) = (state.clone(), args.clone());
             // Lecture du trousseau : hors des fils asynchrones.
             Some(
-                crate::accounts::vault::blocking(move || {
+                crate::kernel::blocking::blocking(move || {
                     let only = opt_arg::<String>(&args, "module")?;
                     status(&state, only.as_deref())
                 })

@@ -1511,7 +1511,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             let id = arg::<String>(args, "id")?;
             let change = look::change_from(args, true).await?;
             let worker = state.clone();
-            crate::accounts::api::blocking(move || look::apply(&worker, &id, change)).await
+            crate::kernel::blocking::blocking(move || look::apply(&worker, &id, change)).await
         };
         return Some(run.await);
     }
@@ -1521,7 +1521,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         return Some(run.await);
     }
     let (worker, command, args) = (state.clone(), command.to_string(), args.clone());
-    Some(crate::accounts::api::blocking(move || run(&worker, &command, &args)).await)
+    Some(crate::kernel::blocking::blocking(move || run(&worker, &command, &args)).await)
 }
 
 fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {

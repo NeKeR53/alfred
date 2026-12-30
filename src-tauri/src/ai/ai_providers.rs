@@ -32,7 +32,8 @@ use crate::voice::api::Dictation;
 use crate::documents::api::Models as Documents;
 use crate::meetings::api::Models as Meetings;
 use crate::memory::api::Choices;
-use crate::accounts::api::{blocking, field, Secrets};
+use crate::kernel::blocking::blocking;
+use crate::accounts::api::{field, Secrets};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 

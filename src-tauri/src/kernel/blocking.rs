@@ -15,6 +15,8 @@ use std::sync::Arc;
 
 use tokio::runtime::{Handle, RuntimeFlavor};
 
+use crate::kernel::error::{AppError, AppResult};
+
 /// Exécute `work` en cédant le fil d’exécution courant aux autres tâches. Hors d’un runtime à plusieurs fils (tests à
 /// un fil, fil ordinaire), `work` s’exécute simplement sur place.
 pub fn run<T>(work: impl FnOnce() -> T) -> T {
@@ -43,6 +45,12 @@ where
             .inner()
             .spawn(off_workers(future)),
     }
+}
+
+/// Un travail qui peut attendre longtemps (disque, base, trousseau qui demande l’accord de l’utilisateur) part sur un fil
+/// à lui, pour ne pas figer le reste d’Alfred.
+pub async fn blocking<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
+    tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| Err(AppError::new("Le coffre n’a pas répondu.")))
 }
 
 /// Rassemble des annonces en rafale : la première part tout de suite, les suivantes au plus une fois par `every`, et

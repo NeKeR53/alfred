@@ -220,7 +220,7 @@ pub async fn set_agent_icon(state: &std::sync::Arc<AppState>, args: &Value, http
         .to_string();
     let change = change_from(args, https_only).await?;
     let worker = state.clone();
-    crate::accounts::api::blocking(move || apply(&worker, &id, change)).await
+    crate::kernel::blocking::blocking(move || apply(&worker, &id, change)).await
 }
 
 pub fn tool() -> Value {

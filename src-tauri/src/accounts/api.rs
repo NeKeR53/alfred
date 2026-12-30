@@ -183,12 +183,6 @@ impl SecretEntry {
     }
 }
 
-/// Le trousseau peut bloquer (le système demande parfois l’accord de l’utilisateur) : ses appels sortent des fils
-/// asynchrones pour ne pas figer le reste d’Alfred pendant ce temps.
-pub async fn blocking<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
-    tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| Err(AppError::new("Le coffre n’a pas répondu.")))
-}
-
 /// Champ texte non vide d’un secret.
 pub fn field<'a>(secret: Option<&'a Value>, name: &str) -> Option<&'a str> {
     secret?.get(name)?.as_str().filter(|value| !value.is_empty())

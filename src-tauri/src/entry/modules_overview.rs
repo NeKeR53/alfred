@@ -20,7 +20,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, _args: &Value) -> Opti
     }
     let state = state.clone();
     // Le parcours de configuration lit le trousseau ; les marketplaces lisent leurs clones : hors du fil asynchrone.
-    Some(crate::accounts::vault::blocking(move || overview(&state)).await)
+    Some(crate::kernel::blocking::blocking(move || overview(&state)).await)
 }
 
 /// `{ modules: [...] }`, dans l’ordre de l’espace ; vide sans espace ouvert.

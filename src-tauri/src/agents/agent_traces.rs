@@ -247,7 +247,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     };
     let worker = state.clone();
     let limit = limit.unwrap_or(100);
-    Some(crate::accounts::api::blocking(move || list_for(&worker, limit, conversation.as_deref()).map(Value::from)).await)
+    Some(crate::kernel::blocking::blocking(move || list_for(&worker, limit, conversation.as_deref()).map(Value::from)).await)
 }
 
 #[cfg(test)]

@@ -266,14 +266,14 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     let worker = state.clone();
     Some(match command {
         "roster.panel" => {
-            crate::accounts::api::blocking(move || panel(&worker, &agent, chrono::Utc::now().timestamp_millis())).await
+            crate::kernel::blocking::blocking(move || panel(&worker, &agent, chrono::Utc::now().timestamp_millis())).await
         }
         _ => {
             let path = match opt_arg::<String>(args, "path") {
                 Ok(path) => path,
                 Err(error) => return Some(Err(error)),
             };
-            crate::accounts::api::blocking(move || notebook_read(&worker, &agent, path)).await
+            crate::kernel::blocking::blocking(move || notebook_read(&worker, &agent, path)).await
         }
     })
 }

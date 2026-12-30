@@ -180,7 +180,7 @@ where
     let request = opt_arg::<String>(args, "request")?.unwrap_or_default();
     let mut errors: Vec<String> = Vec::new();
     let worker = state.clone();
-    let summaries = match crate::accounts::api::blocking(move || summaries(&worker, &conversation)).await {
+    let summaries = match crate::kernel::blocking::blocking(move || summaries(&worker, &conversation)).await {
         Ok(found) => found,
         Err(error) => {
             errors.push(error.message);
@@ -242,7 +242,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         return Some(brief(state, args, MEMORY_DEADLINE, memory_lines).await);
     }
     let (worker, args) = (state.clone(), args.clone());
-    Some(crate::accounts::api::blocking(move || close(&worker, &args)).await)
+    Some(crate::kernel::blocking::blocking(move || close(&worker, &args)).await)
 }
 
 #[cfg(test)]
