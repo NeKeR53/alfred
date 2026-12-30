@@ -43,9 +43,11 @@ mod verify_code;
 mod decisions;
 mod design_lint;
 mod dispatch;
+mod document_blocks;
 mod document_pages;
 mod documents;
 mod docs;
+mod edit_distance;
 mod error;
 mod events;
 mod examples;
@@ -64,12 +66,14 @@ mod git_network;
 mod harness_commands;
 mod held;
 mod hex;
+mod host_open;
 mod jobs;
 mod journal_local;
 mod kept_json;
 mod quiet;
 mod kept_scripts;
 mod learned;
+mod layout;
 mod libraries;
 mod links;
 mod listening_pass;
@@ -112,6 +116,7 @@ mod menu_sections;
 mod menu_zones;
 mod oauth;
 mod ocr;
+mod notify_command;
 mod onnx_runtime;
 mod vision;
 mod office;
@@ -131,6 +136,7 @@ mod reorganize;
 mod schedules;
 mod script_sdk;
 mod secret_refs;
+mod script_stop;
 mod scripts;
 mod section_icons;
 mod server;
@@ -157,6 +163,7 @@ mod state_refresh;
 mod states;
 mod states_disk;
 mod system_notifications;
+mod system_roots;
 mod team_sync;
 mod transpile;
 mod transport;
@@ -165,6 +172,7 @@ mod vault;
 mod verify;
 mod voice;
 mod watchman;
+mod watchman_desktop;
 mod webhooks;
 mod webview;
 #[cfg(windows)]
@@ -190,7 +198,10 @@ async fn alfred_agent_spawn(
     args: Value,
     on_event: tauri::ipc::Channel<Value>,
 ) -> Result<Value, AppError> {
-    blocking::off_workers(agents::spawn(&startup::state(&app).await, &args, agents::Output::Channel(on_event))).await
+    let send = Arc::new(move |event| {
+        let _ = on_event.send(event);
+    });
+    blocking::off_workers(agents::spawn(&startup::state(&app).await, &args, agents::Output::Channel(send))).await
 }
 
 /// Réponse du protocole `alfred-page`.
@@ -204,6 +215,14 @@ fn page_response(page: pages::PageResponse) -> tauri::http::Response<Vec<u8>> {
         response = response.header("Content-Security-Policy", csp);
     }
     response.body(page.body).unwrap_or_default()
+}
+
+/// Relance Alfred sur l’exécutable actuel (la nouvelle version, s’il a été remplacé). La demande passe par la fin
+/// normale de l’application : les agents et les noyaux Python s’arrêtent. `restart` se bloque ou les laisse tourner
+/// quand il part du fil principal.
+#[tauri::command]
+fn alfred_restart(app: tauri::AppHandle) {
+    app.request_restart();
 }
 
 /// Ouvre l’inspecteur web de la fenêtre qui appelle (Cmd+Option+I, ou Ctrl+Maj+I, dans l’interface). Seulement dans
@@ -233,8 +252,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         page_windows::alfred_open_window,
         agents::window::alfred_open_agents_window,
         agents::window::alfred_show_main_window,
-        system_notifications::alfred_notify_system,
-        app_update::alfred_restart,
+        notify_command::alfred_notify_system,
+        alfred_restart,
         background::alfred_close_hides,
         alfred_open_devtools
     ]
@@ -248,8 +267,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
         page_windows::alfred_open_window,
         agents::window::alfred_open_agents_window,
         agents::window::alfred_show_main_window,
-        system_notifications::alfred_notify_system,
-        app_update::alfred_restart,
+        notify_command::alfred_notify_system,
+        alfred_restart,
         background::alfred_close_hides,
         alfred_open_devtools,
         verify::verify_result
@@ -337,6 +356,16 @@ pub fn cli_main(args: Vec<String>) -> i32 {
     agent_cli::main(args)
 }
 
+/// Ce qui ouvre une adresse ou un fichier avec l’application du système (`host_open`).
+fn opener() -> host_open::Opener {
+    host_open::Opener {
+        url: |url| tauri_plugin_opener::open_url(url, None::<&str>).map_err(|error| error.to_string()),
+        path: |path| tauri_plugin_opener::open_path(path, None::<&str>).map_err(|error| error.to_string()),
+        #[cfg(windows)]
+        reveal: |path| tauri_plugin_opener::reveal_item_in_dir(path).map_err(|error| error.to_string()),
+    }
+}
+
 /// Ouvre la base et lance tout ce qui en dépend. Sur le fil principal.
 fn open(app: &tauri::AppHandle, data_dir: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
     let state = AppState::new(data_dir).unwrap_or_else(|error| startup::give_up(app, &error));
@@ -395,7 +424,7 @@ fn open(app: &tauri::AppHandle, data_dir: &std::path::Path) -> Result<(), Box<dy
     team_sync::start(state.clone());
     creator_access::start(state.clone());
     automations::start(state.clone());
-    watchman::start(app.clone(), state.clone(), data_dir);
+    watchman_desktop::start(app.clone(), state.clone(), data_dir);
     state_refresh::start(state.clone());
     app_update::start(state.clone());
     schedules::start(state);
@@ -479,7 +508,8 @@ pub fn run() {
             tauri::async_runtime::spawn_blocking(move || responder.respond(pill::shown_bytes(&query, range.as_deref())));
         })
         .setup(|app| {
-            busy::install(app.handle());
+            webview::keep_awake(app.handle());
+            host_open::install(opener());
             // D’abord : une panique plus tard laisse une trace (en release, elle ferme Alfred sans message).
             if let Ok(log_dir) = app.path().app_log_dir() {
                 panics::install(&log_dir);

@@ -25,6 +25,38 @@ pub unsafe fn disable_peer_connections(preferences: *mut AnyObject) -> bool {
     }
 }
 
+/// Tient les webviews au premier plan tant qu’Alfred travaille (`busy`, AP-148) : sur macOS seulement.
+pub fn keep_awake(app: &tauri::AppHandle) {
+    #[cfg(all(target_os = "macos", not(test)))]
+    {
+        let app = app.clone();
+        crate::busy::install(Box::new(move || apply_busy(&app)));
+    }
+    #[cfg(any(test, not(target_os = "macos")))]
+    let _ = app;
+}
+
+/// Sur le fil principal. L’état se lit au moment d’agir : deux demandes arrivées dans le désordre finissent au même
+/// point.
+#[cfg(all(target_os = "macos", not(test)))]
+fn apply_busy(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    extern "C" {
+        fn alfred_busy_process(busy: bool);
+        fn alfred_busy_webview(view: *mut std::ffi::c_void, busy: bool);
+    }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let busy = crate::busy::active();
+        // SAFETY : sur le fil principal.
+        unsafe { alfred_busy_process(busy) };
+        for window in handle.webview_windows().into_values() {
+            // SAFETY : `inner` est la WKWebView de la fenêtre, vivante pendant l’appel.
+            let _ = window.with_webview(move |webview| unsafe { alfred_busy_webview(webview.inner().cast(), busy) });
+        }
+    });
+}
+
 /// Coupe WebRTC dans la webview de la fenêtre. Sous Windows, c’est l’argument de WebView2 posé dans
 /// `tauri.conf.json` (`additionalBrowserArgs`) qui s’en charge ; WebKitGTK l’a coupé par défaut.
 pub fn harden(window: &tauri::WebviewWindow) {

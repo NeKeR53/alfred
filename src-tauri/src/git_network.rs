@@ -47,10 +47,10 @@ pub(crate) fn write_roots(path: &Path) -> bool {
         if !extra.is_empty() {
             let native = rustls_native_certs::load_native_certs().certs;
             let all = native.iter().map(|cert| cert.as_ref()).chain(extra.iter().map(Vec::as_slice));
-            return crate::model_files::write_pem(path, all).is_ok();
+            return crate::system_roots::write_pem(path, all).is_ok();
         }
     }
-    match crate::model_files::write_system_roots(path) {
+    match crate::system_roots::write_system_roots(path) {
         Ok(_) => true,
         Err(error) => {
             log::warn!("certificats du système non exportés pour git : {error}");

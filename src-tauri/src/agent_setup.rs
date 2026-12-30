@@ -324,7 +324,7 @@ pub async fn connect_client(state: &Arc<AppState>, args: &Value) -> AppResult<Va
         .effective(instance.as_deref())?;
     let url = crate::oauth::begin(state, &client).await?;
     if !cfg!(test) {
-        tauri_plugin_opener::open_url(&url, None::<&str>)
+        crate::host_open::url(&url)
             .map_err(|error| AppError::new(format!("Le navigateur n’a pas pu être ouvert : {error}.")))?;
     }
     notice(

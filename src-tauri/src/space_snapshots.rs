@@ -4,7 +4,7 @@
 //! touche pas à son index. Une photo est un arbre git écrit à partir d’un index temporaire (`.alfred/tmp`) : copie de
 //! l’index de l’utilisateur (pour ne pas relire chaque fichier), `git add -A` sur cette copie seulement, puis
 //! `git write-tree`. Le `.gitignore` est respecté ; `.alfred/` et ce qu’Alfred réécrit à chaque ouverture
-//! (`docs::GENERATED` : `AGENTS.md`, `CLAUDE.md`, `docs/alfred/`) sont exclus. L’arbre n’est référencé par rien : git le
+//! (`layout::GENERATED` : `AGENTS.md`, `CLAUDE.md`, `docs/alfred/`) sont exclus. L’arbre n’est référencé par rien : git le
 //! nettoie un jour (`gc`), et l’annulation le dit alors au lieu d’échouer sans raison.
 //!
 //! Annuler un tour remet seulement les fichiers que le tour a changés, dans leur état de l’arbre de début, et refuse
@@ -15,7 +15,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::error::{AppError, AppResult};
 use crate::git::{self, FileLines};
-use crate::space::LOCAL_DIR;
+use crate::layout::{GENERATED, LOCAL_DIR};
 
 /// Raison donnée quand l’espace n’a pas de dépôt git.
 pub const NO_GIT: &str =
@@ -121,12 +121,12 @@ pub fn take(root: &Path) -> AppResult<Option<String>> {
         }
     }
     // `.alfred/` (bases, sauvegardes, cet index) n’entre jamais dans la photo, ni la doc qu’Alfred réécrit à chaque
-    // ouverture (`docs::GENERATED`) : sans index de l’utilisateur qui la connaisse, elle serait relue à chaque photo,
+    // ouverture (`layout::GENERATED`) : sans index de l’utilisateur qui la connaisse, elle serait relue à chaque photo,
     // et une ouverture qui vient de l’écrire passe le budget de la photo sous Windows (plus de 5 s pour ses quelque
     // 200 fichiers, mesuré en CI). Un chemin déjà ignoré ne doit pas être nommé : git refuse un chemin ignoré cité
     // dans la commande. Un seul `check-ignore` les trie tous (code 1 : aucun n’est ignoré).
     let local = format!("{LOCAL_DIR}/");
-    let candidates: Vec<&str> = std::iter::once(local.as_str()).chain(crate::docs::GENERATED.iter().copied()).collect();
+    let candidates: Vec<&str> = std::iter::once(local.as_str()).chain(GENERATED.iter().copied()).collect();
     let mut check = vec!["check-ignore", "--"];
     check.extend(&candidates);
     let ignored = repo.text(&check).unwrap_or_default();
@@ -495,7 +495,7 @@ mod tests {
         );
     }
 
-    /// La doc qu’Alfred réécrit à chaque ouverture (`docs::GENERATED`) n’entre pas dans la photo : une mise à jour
+    /// La doc qu’Alfred réécrit à chaque ouverture (`layout::GENERATED`) n’entre pas dans la photo : une mise à jour
     /// d’Alfred pendant un tour n’est pas le travail de l’agent, et la photo ne la relit pas. Si l’utilisateur ignore
     /// déjà ces chemins, la photo se prend quand même.
     #[test]

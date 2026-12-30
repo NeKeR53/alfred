@@ -10,8 +10,7 @@ use crate::error::{AppError, AppResult};
 use crate::space::{valid_id, ResolvedPage, Snapshot};
 use crate::state::AppState;
 
-/// Préfixe des étiquettes de ces fenêtres ; les capacités (`capabilities/default.json`) l’autorisent.
-pub const PREFIX: &str = "page-";
+pub use crate::background::PAGE_PREFIX as PREFIX;
 
 /// Paramètres d’une fenêtre (`shell.openWindow(page, { params })`) : un objet JSON de 16 Kio au plus.
 const MAX_PARAMS: usize = 16 * 1024;

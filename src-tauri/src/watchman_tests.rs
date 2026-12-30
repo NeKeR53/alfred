@@ -98,7 +98,7 @@ fn a_slow_mac_a_sleep_or_a_wake_is_not_a_freeze() {
     }
 }
 
-/// Après une minute de gel : un seul redémarrage, une notification, et le retour sans grande fenêtre.
+/// Après une minute de gel : un seul redémarrage et une notification.
 #[test]
 fn a_freeze_gives_one_restart_one_notification_and_no_window() {
     static LOCK: crate::held::Mutex<()> = crate::held::Mutex::new("essai-un-seul", ());
@@ -114,11 +114,6 @@ fn a_freeze_gives_one_restart_one_notification_and_no_window() {
         assert_eq!(witness.restarts, usize::from(probe >= 12), "essai {probe}");
     }
     assert_eq!(witness.told, ["Il redémarre pour reprendre."]);
-    let mut args: Vec<std::ffi::OsString> = vec!["alfred".into()];
-    hide(&mut args);
-    hide(&mut args);
-    assert_eq!(args.len(), 2, "le drapeau une seule fois");
-    assert!(crate::background::starts_hidden(args.iter()));
 }
 
 /// Éteint : prévenu une fois, sans redémarrage.

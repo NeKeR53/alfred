@@ -27,35 +27,7 @@ const MAX_TEXT: usize = 2_000_000;
 // PDF
 // ---------------------------------------------------------------------------------------------------------------
 
-#[derive(Debug, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum Block {
-    Heading {
-        text: String,
-        #[serde(default = "one")]
-        level: u8,
-    },
-    Paragraph {
-        text: String,
-    },
-    List {
-        items: Vec<String>,
-        #[serde(default)]
-        ordered: bool,
-    },
-    Table {
-        columns: Vec<String>,
-        rows: Vec<Vec<Value>>,
-        /// Largeurs relatives des colonnes ; à défaut, égales.
-        #[serde(default)]
-        widths: Vec<f32>,
-    },
-    PageBreak,
-}
-
-fn one() -> u8 {
-    1
-}
+pub use crate::document_blocks::Block;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Font {

@@ -36,7 +36,7 @@ pub async fn handle(_state: &AppState, command: &str, args: &Value) -> Option<Ap
             };
             blocking(move || {
                 let directory = existing_directory(&path, "Le dossier à ouvrir")?;
-                tauri_plugin_opener::open_path(&directory, None::<&str>)
+                crate::host_open::path(&directory)
                     .map(|_| Value::Null)
                     .map_err(|_| AppError::new("Impossible d’ouvrir le dossier dans l’explorateur."))
             })

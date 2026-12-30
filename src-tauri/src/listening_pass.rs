@@ -37,7 +37,7 @@ pub struct ListeningPass {
     /// Celui de l’écoute, le même d’un passage à l’autre : le cadre de ses fonctions le garde.
     id: String,
     lines: Mutex<Vec<Line>>,
-    /// Lu par les scripts lancés par le passage (`scripts::with_stop`).
+    /// Lu par les scripts lancés par le passage (`script_stop::with_stop`).
     stop: Arc<AtomicBool>,
     /// Programmes lancés par le passage et pas encore finis.
     programs: AtomicUsize,
@@ -65,7 +65,7 @@ pub fn of(id: &str) -> Option<Arc<ListeningPass>> {
 /// Mène `work` au nom de ce passage. Sans passage, `work` garde celui de la tâche.
 pub async fn within<F: Future>(pass: Option<Arc<ListeningPass>>, work: F) -> F::Output {
     match pass {
-        Some(pass) => crate::scripts::with_stop(pass.stop.clone(), CURRENT.scope(Some(pass), work)).await,
+        Some(pass) => crate::script_stop::with_stop(pass.stop.clone(), CURRENT.scope(Some(pass), work)).await,
         None => work.await,
     }
 }

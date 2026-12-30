@@ -2,7 +2,7 @@
 //! (.pptx), et produire un document Word (.docx) ou une présentation (.pptx).
 //!
 //! Les classeurs se lisent avec calamine. Word et PowerPoint sont des archives zip de XML (OOXML) : Alfred les lit et
-//! les écrit lui-même, sans dépendance de plus. Les documents produits reprennent les blocs du PDF (`documents::Block`).
+//! les écrit lui-même, sans dépendance de plus. Les documents produits reprennent les blocs du PDF (`document_blocks::Block`).
 
 use std::io::{Read, Write};
 
@@ -10,7 +10,7 @@ use quick_xml::events::Event;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::documents::Block;
+use crate::document_blocks::Block;
 use crate::error::{AppError, AppResult};
 
 // ---------------------------------------------------------------------------------------------------------------

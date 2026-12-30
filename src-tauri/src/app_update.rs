@@ -66,14 +66,6 @@ pub fn start(state: std::sync::Arc<AppState>) {
     });
 }
 
-/// Relance Alfred sur l’exécutable actuel (la nouvelle version, s’il a été remplacé). La demande passe par la fin
-/// normale de l’application : les agents et les noyaux Python s’arrêtent. `restart` se bloque ou les laisse tourner
-/// quand il part du fil principal.
-#[tauri::command]
-pub fn alfred_restart(app: tauri::AppHandle) {
-    app.request_restart();
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
