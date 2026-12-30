@@ -19,7 +19,7 @@ fn jira(state: &AppState, conversation: &str, name: &str) {
     crate::agent_roster::bind(state, conversation, "jira").unwrap();
 }
 
-/// Les gardes de la session de `conversation`, comme `session::skill_gate` les rend pour une session ouverte.
+/// Les gardes de la session de `conversation`, comme `code_mode_skills::skill_gate` les rend pour une session ouverte.
 fn gate(state: &Arc<AppState>, conversation: &str) -> Gate {
     let space = state.space().unwrap();
     let mut options = StartOptions {

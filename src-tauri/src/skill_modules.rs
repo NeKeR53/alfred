@@ -17,7 +17,7 @@
 //! SDK (`import alfred`), avec les comptes du module. Un skill absent ou un `alfred.skill.json` illisible est signalé
 //! par `check` (`problems`), jamais par une panne.
 
-pub use crate::skills::api::{stripped, SKILL_MANIFEST};
+pub use crate::skills::api::SKILL_MANIFEST;
 pub use crate::space::api::SkillLink;
 use std::collections::BTreeMap;
 use std::fs;
@@ -349,11 +349,6 @@ fn merge_skill(root: &Path, manifest: &mut ModuleManifest) {
         }
     }
     manifest.skill_link = Some(link);
-}
-
-/// Fichier d’une fonction apportée par un skill.
-pub fn function_file(manifest: &ModuleManifest, function: &str) -> Option<PathBuf> {
-    manifest.skill_link.as_ref()?.function_file(function)
 }
 
 /// Une fonction déduite d’un script du skill : appelée avec ses arguments de ligne de commande.
