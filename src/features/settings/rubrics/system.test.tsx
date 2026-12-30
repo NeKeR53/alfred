@@ -7,7 +7,7 @@ vi.mock("../../../lib/native");
 import { invoke } from "../../../lib/native";
 import { forgetLastKnown } from "../../../shell/lastKnown";
 import { useShell } from "../../../shell/store";
-import { useWelcome } from "../../../shell/welcome/store";
+import { useWelcome } from "../../../app/welcome/store";
 import type { BackgroundSettings } from "../../background/settings";
 import { renderSections } from "../../space/sections.test-helper";
 import { useSystemRubric } from "./system";

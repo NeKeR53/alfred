@@ -11,7 +11,7 @@ import type { ResolvedPage, Snapshot } from "../lib/types";
 import { frameContext, frameServices, handleFrameRequest } from "./frameBridge";
 import { useMenuZones } from "./menuZones";
 import { useNotifications } from "./notifications";
-import { PageWindow } from "./PageWindow";
+import { PageWindow } from "../app/PageWindow";
 import { runZoneAction } from "./PageZones";
 import { useShell } from "./store";
 

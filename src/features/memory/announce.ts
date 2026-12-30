@@ -6,7 +6,7 @@
 import { messages } from "../../i18n";
 import { onNativeEvent } from "../../lib/native";
 import { notify } from "../../shell/notifications";
-import { useWelcome } from "../../shell/welcome/store";
+import { useWelcome } from "../../app/welcome/store";
 import { openSettings } from "../settings/open";
 import { markMemoryAnnounced } from "./api";
 

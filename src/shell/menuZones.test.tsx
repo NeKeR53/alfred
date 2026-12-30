@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hoverRow } from "../../tests/support/rows";
 import { invoke } from "../lib/native";
 import type { ResolvedPage, Snapshot } from "../lib/types";
-import { AppShell } from "./AppShell";
+import { AppShell } from "../app/AppShell";
 import { frameContext, handleFrameRequest } from "./frameBridge";
 import { entryTarget, type MenuZone, moveEntry, orderedEntries, useMenuZones } from "./menuZones";
 import { useShell } from "./store";

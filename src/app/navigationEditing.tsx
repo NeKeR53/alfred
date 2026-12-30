@@ -12,8 +12,8 @@ import { messages, useT } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { inTauri, invoke, openPageWindow } from "../lib/native";
 import type { Snapshot } from "../lib/types";
-import { IconPicker } from "./IconPicker";
-import { isImageIcon } from "./icons";
+import { IconPicker } from "../shell/IconPicker";
+import { isImageIcon } from "../shell/icons";
 import {
   baseReference,
   findPage,
@@ -32,9 +32,9 @@ import {
   setSectionHidden,
   setSectionIcon,
   shift,
-} from "./navigationLayout";
-import { notify } from "./notifications";
-import { holdSnapshot, useShell } from "./store";
+} from "../shell/navigationLayout";
+import { notify } from "../shell/notifications";
+import { holdSnapshot, useShell } from "../shell/store";
 
 // ---------------------------------------------------------------------------------------------------------------
 // Annonces aux lecteurs d’écran

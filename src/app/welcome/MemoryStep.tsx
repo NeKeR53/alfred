@@ -11,7 +11,7 @@ import { useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import { pickFolder } from "../../lib/native";
-import { notify } from "../notifications";
+import { notify } from "../../shell/notifications";
 
 type Choice = "off" | "all" | "some";
 

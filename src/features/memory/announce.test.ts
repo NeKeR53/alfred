@@ -6,7 +6,7 @@ import { invoke, onNativeEvent } from "../../lib/native";
 import { SETTINGS_SECTION } from "../../shell/navigationLayout";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { useWelcome } from "../../shell/welcome/store";
+import { useWelcome } from "../../app/welcome/store";
 import { watchMemoryAnnounce } from "./announce";
 
 let say: (payload: unknown) => void;

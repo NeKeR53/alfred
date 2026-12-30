@@ -5,7 +5,7 @@ import { messages, useT } from "../../i18n";
 import { Row, Stack } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import { inTauri, pickFolder } from "../../lib/native";
-import { useShell } from "../store";
+import { useShell } from "../../shell/store";
 
 export type SpaceMode = "create" | "open";
 

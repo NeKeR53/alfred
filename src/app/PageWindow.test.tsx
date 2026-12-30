@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "../lib/native";
 import type { ResolvedPage, Snapshot } from "../lib/types";
 import { PageWindow, pageWindowReference } from "./PageWindow";
-import { useShell } from "./store";
+import { useShell } from "../shell/store";
 
 vi.mock("../lib/native", () => ({
   invoke: vi.fn(),

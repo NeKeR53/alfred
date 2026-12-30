@@ -112,8 +112,8 @@ export default defineConfig({
       clientFiles: [
         "./src/features/modules/page/ModulesView.tsx",
         "./src/features/activity/ActivityPage.tsx",
-        "./src/shell/SettingsModal.tsx",
-        "./src/shell/welcome/Accueil.tsx",
+        "./src/app/SettingsModal.tsx",
+        "./src/app/welcome/Accueil.tsx",
       ],
     },
   },

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hoverRow } from "../../../tests/support/rows";
 import { invoke } from "../../lib/native";
 import type { Commit, ResolvedPage, Snapshot } from "../../lib/types";
-import { AppShell } from "../../shell/AppShell";
+import { AppShell } from "../../app/AppShell";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { renderWithSocle as render } from "../space/sections.test-helper";

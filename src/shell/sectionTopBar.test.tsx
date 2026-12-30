@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Sidebar, AppShell as SocleShell } from "socle-ui";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { ResolvedPage, Snapshot } from "../lib/types";
-import { useSectionFrame } from "./AppShell";
+import { useSectionFrame } from "../app/AppShell";
 import { setAgentPageBar } from "./agentPageBar";
 import { useShell } from "./store";
 import type { PageToolsRenderer } from "./types";

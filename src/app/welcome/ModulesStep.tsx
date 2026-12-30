@@ -6,7 +6,7 @@ import { type AlfredMessages, messages, useT } from "../../i18n";
 import { formatList } from "../../i18n/format";
 import { Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
-import { useShell } from "../store";
+import { useShell } from "../../shell/store";
 import { useWelcome } from "./store";
 
 /** Proposée, jamais imposée : le champ reste modifiable. */

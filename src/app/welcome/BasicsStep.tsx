@@ -8,7 +8,7 @@ import { useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import { openExternal } from "../../lib/native";
-import { notify } from "../notifications";
+import { notify } from "../../shell/notifications";
 
 /** Page d’installation de Claude Code, le premier harnais proposé. Rien ne s’installe depuis l’accueil. */
 const AGENT_INSTALL_URL = "https://code.claude.com/docs/fr/setup";

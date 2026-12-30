@@ -13,15 +13,15 @@
  * Chemin de chargement : Alfred et Builder sont connus sans le cœur, les fiches arrivent avec `roster.list`, les
  * questions avec `pill.state`. Une panne garde les entrées connues.
  */
-import { workAgent } from "../features/agent/backgroundWork";
-import { toggleAgentProfile, useAgentProfileOpen } from "../features/agent/conversationViews";
-import type { ConversationHeader } from "../features/agent/model";
-import { useAgents } from "../features/agent/store";
-import { type ConversationState, conversationState } from "../features/agent/summary";
-import { openThread } from "../features/agent/threadActions";
-import { markFailuresSeen } from "../features/automations/supervision";
-import { pillViewStore, threadTarget, type WaitingQuestion } from "../features/pill/waiting";
-import { openAgentCard } from "../features/roster/editRequest";
+import { workAgent } from "./backgroundWork";
+import { toggleAgentProfile, useAgentProfileOpen } from "./conversationViews";
+import type { ConversationHeader } from "./model";
+import { useAgents } from "./store";
+import { type ConversationState, conversationState } from "./summary";
+import { openThread } from "./threadActions";
+import { markFailuresSeen } from "../automations/supervision";
+import { pillViewStore, threadTarget, type WaitingQuestion } from "../pill/waiting";
+import { openAgentCard } from "../roster/editRequest";
 import {
   ALFRED_AGENT,
   agentOfConversation,
@@ -29,13 +29,13 @@ import {
   type RosterAgent,
   rosterStore,
   workingAgents,
-} from "../features/roster/store";
-import { messages } from "../i18n";
-import { errorMessage } from "../lib/errors";
-import { useRetain } from "./domainStore";
-import { notify } from "./notifications";
-import { isCreator, useShell } from "./store";
-import type { AgentEntry, AgentZone } from "./types";
+} from "../roster/store";
+import { messages } from "../../i18n";
+import { errorMessage } from "../../lib/errors";
+import { useRetain } from "../../shell/domainStore";
+import { notify } from "../../shell/notifications";
+import { isCreator, useShell } from "../../shell/store";
+import type { AgentEntry, AgentZone } from "../../shell/types";
 
 /** États d’une conversation qui font dire « En cours » à l’entrée de son agent. */
 const BUSY: readonly ConversationState[] = ["working", "waiting"];

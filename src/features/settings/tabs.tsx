@@ -41,7 +41,7 @@ const load = {
   speaks: () => import("../voice/SpeaksTab").then((m) => m.useSpeaksTab),
   listens: () => import("../voice/ListensTab").then((m) => m.useListensTab),
   meeting: () => import("../voice/MeetingTab").then((m) => m.useMeetingTab),
-  shortcuts: () => import("../../shell/ShortcutSettings").then((m) => m.useShortcutsRubric),
+  shortcuts: () => import("../../app/ShortcutSettings").then((m) => m.useShortcutsRubric),
   agents: () => import("../agentSettings/AgentsRubric").then((m) => m.useAgentsRubric),
   answer: () => import("../agentSettings/AnswerTab").then((m) => m.useAnswerTab),
   senses: () => import("../aiModels/SensesTab").then((m) => m.useSensesSections),

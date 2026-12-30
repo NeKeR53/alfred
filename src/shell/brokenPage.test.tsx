@@ -4,7 +4,7 @@ import { NotificationCenter } from "socle-ui";
 import { beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "../lib/native";
 import type { ResolvedPage, Snapshot } from "../lib/types";
-import { AppShell } from "./AppShell";
+import { AppShell } from "../app/AppShell";
 import { handleFrameRequest } from "./frameBridge";
 import { useNotifications } from "./notifications";
 import { useShell } from "./store";

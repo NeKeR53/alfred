@@ -8,7 +8,7 @@ import type { SetupStep } from "../features/setup/api";
 import { SetupGate } from "../features/setup/SetupGate";
 import { invoke, onNativeEvent } from "../lib/native";
 import type { ModuleSummary, ResolvedFunction, Snapshot } from "../lib/types";
-import { ExampleNotice } from "./AppShell";
+import { ExampleNotice } from "../app/AppShell";
 
 import { useShell } from "./store";
 

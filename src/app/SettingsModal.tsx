@@ -37,10 +37,10 @@ import { useStartProgress } from "../features/settings/startProgress";
 import { loadModulePage, loadSettingsPage, settingsTabs, shownRubrics } from "../features/settings/tabs";
 import { useT } from "../i18n";
 import type { ModuleSummary, ResolvedPage } from "../lib/types";
-import { listIcon, NamedIcon } from "./icons";
-import { SETTINGS_SECTION } from "./navigationLayout";
-import { isCreator, useShell } from "./store";
-import type { BuiltInTab, RubricHook, RubricLoader, RubricView } from "./types";
+import { listIcon, NamedIcon } from "../shell/icons";
+import { SETTINGS_SECTION } from "../shell/navigationLayout";
+import { isCreator, useShell } from "../shell/store";
+import type { BuiltInTab, RubricHook, RubricLoader, RubricView } from "../shell/types";
 
 const NO_MODULES: ModuleSummary[] = [];
 

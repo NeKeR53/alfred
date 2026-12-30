@@ -1,8 +1,8 @@
 import { lazy, Suspense } from "react";
-import { usePalette } from "../../features/palette/store";
+import { usePalette } from "../features/palette/store";
 
 /** Le moniteur n’est ni chargé ni monté avant d’être ouvert depuis la palette (Ctrl+K). */
-const PerformanceMonitor = lazy(() => import("./PerformanceView"));
+const PerformanceMonitor = lazy(() => import("../shell/performance/PerformanceView"));
 
 /**
  * Le moniteur, ou rien tant qu’il est fermé. Une fonction appelée par `App`, pas un composant : un composant hôte vide

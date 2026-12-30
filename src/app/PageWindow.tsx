@@ -3,14 +3,14 @@ import { useEffect } from "react";
 import { Alert, EmptyState, Sidebar, AppShell as SocleShell } from "socle-ui";
 import { useT } from "../i18n";
 import { useSectionFrame } from "./AppShell";
-import { detailOpen, detailZone } from "./DetailZone";
-import { findPage } from "./navigationLayout";
-import { cleanView, openView } from "./openViews";
-import { pageWindowParams } from "./pageWindowMode";
-import { useShell } from "./store";
-import type { AgentPageRenderer, AgentPanelRenderer, PageToolsRenderer } from "./types";
+import { detailOpen, detailZone } from "../shell/DetailZone";
+import { findPage } from "../shell/navigationLayout";
+import { cleanView, openView } from "../shell/openViews";
+import { pageWindowParams } from "../shell/pageWindowMode";
+import { useShell } from "../shell/store";
+import type { AgentPageRenderer, AgentPanelRenderer, PageToolsRenderer } from "../shell/types";
 
-export { pageWindowReference } from "./pageWindowMode";
+export { pageWindowReference } from "../shell/pageWindowMode";
 
 /**
  * Coquille d’une fenêtre de page : la page et son panneau, avec un menu réduit à la page elle-même. Elle suit le

@@ -14,7 +14,7 @@ vi.mock("../lib/native", async (importOriginal) => ({
 }));
 
 import type { ResolvedPage, Snapshot } from "../lib/types";
-import { useSectionFrame } from "./AppShell";
+import { useSectionFrame } from "../app/AppShell";
 import { type FrameIdentity, handleFrameRequest } from "./frameBridge";
 import { useShell } from "./store";
 

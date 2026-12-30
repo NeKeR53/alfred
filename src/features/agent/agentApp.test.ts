@@ -3,32 +3,32 @@
  * et une conversation changée par un agent l’est par le chemin du menu.
  */
 import { beforeEach, expect, it, vi } from "vitest";
-import { invoke } from "../lib/native";
+import { invoke } from "../../lib/native";
 
 const seen = vi.hoisted(() => ({ calls: [] as unknown[][], handlers: new Map<string, (payload: unknown) => void>() }));
 
-vi.mock("../lib/native", async (original) => ({
-  ...(await original<typeof import("../lib/native")>()),
+vi.mock("../../lib/native", async (original) => ({
+  ...(await original<typeof import("../../lib/native")>()),
   invoke: vi.fn(async (command: string) => (command === "ui.claim" ? true : null)),
   onNativeEvent: vi.fn((name: string, handler: (payload: unknown) => void) => {
     seen.handlers.set(name, handler);
     return () => {};
   }),
 }));
-vi.mock("../features/settings/open", () => ({ openSettings: (tab: string) => seen.calls.push(["settings", tab]) }));
-vi.mock("../features/agent/threadActions", () => ({
+vi.mock("../settings/open", () => ({ openSettings: (tab: string) => seen.calls.push(["settings", tab]) }));
+vi.mock("./threadActions", () => ({
   ensureThread: async () => "fil",
   openThread: async (agent: string) => void seen.calls.push(["agent", agent]),
 }));
-vi.mock("../features/automations/agentRuns", () => ({
+vi.mock("../automations/agentRuns", () => ({
   openConversation: async (id: string) => void seen.calls.push(["conversation", id]),
   letOwnerClaimFirst: async () => {},
   runsHere: () => false,
 }));
-vi.mock("./store", () => ({
+vi.mock("../../shell/store", () => ({
   useShell: { getState: () => ({ openPage: (page: string) => seen.calls.push(["page", page]) }), setState: vi.fn() },
 }));
-vi.mock("../features/agent/store", () => ({
+vi.mock("./store", () => ({
   waitForTurn: async () => null,
   useAgents: {
     getState: () => ({
@@ -42,9 +42,9 @@ vi.mock("../features/agent/store", () => ({
     subscribe: () => () => {},
   },
 }));
-vi.mock("../features/pill/work", () => ({ bindWork: () => {} }));
+vi.mock("../pill/work", () => ({ bindWork: () => {} }));
 
-const { bindPillAgent } = await import("../features/pill/agentBridge");
+const { bindPillAgent } = await import("../pill/agentBridge");
 const { bindAgentApp } = await import("./agentApp");
 bindPillAgent();
 bindAgentApp();

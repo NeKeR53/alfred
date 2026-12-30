@@ -10,7 +10,7 @@ import {
 } from "../features/pill/shortcutSection";
 import { messages, useT } from "../i18n";
 import { errorMessage } from "../lib/errors";
-import { notify } from "./notifications";
+import { notify } from "../shell/notifications";
 import {
   type CustomShortcuts,
   fixedShortcuts,
@@ -21,8 +21,8 @@ import {
   shortcutOwner,
   shortcutText,
   useShortcuts,
-} from "./shortcuts";
-import type { RubricView } from "./types";
+} from "../shell/shortcuts";
+import type { RubricView } from "../shell/types";
 
 const ICONS: Record<ShortcutId, ReactNode> = {
   palette: <Search aria-hidden="true" />,

@@ -7,9 +7,9 @@ import { useNavigationSections } from "../features/navigation/NavigationSettings
 import { loadModulePage } from "../features/settings/tabs";
 import { invoke, openPageWindow } from "../lib/native";
 import type { ResolvedPage, ResolvedSection, Snapshot } from "../lib/types";
-import { AppShell } from "./AppShell";
+import { AppShell } from "../app/AppShell";
 import { useMenuZones } from "./menuZones";
-import { applyLayoutChange } from "./navigationEditing";
+import { applyLayoutChange } from "../app/navigationEditing";
 import { type FullLayout, project, SETTINGS_SECTION, setPageHidden } from "./navigationLayout";
 import { useNotifications } from "./notifications";
 import { useShell } from "./store";
@@ -142,7 +142,7 @@ const renderShell = (settings = false) =>
 // d’un module. Chargées avant les tests, leur délai ne dépend ni de la charge du poste, ni du premier test qui les
 // ouvre. Sinon, tous les tests qui ouvrent les Réglages attendent ce chargement (6,6 s mesurées sur un poste chargé).
 beforeAll(async () => {
-  await Promise.all([import("./SettingsModal"), loadModulePage()]);
+  await Promise.all([import("../app/SettingsModal"), loadModulePage()]);
 }, 60_000);
 
 /** Ouvre Réglages › Menu et attend son contenu. */
@@ -304,7 +304,7 @@ describe("réorganisation de la navigation", () => {
     expect(mockedInvoke).not.toHaveBeenCalledWith("space.deletePage", expect.anything());
 
     // Refus du backend (état obsolète) : la page revient et l’erreur est notifiée.
-    const { deletePage } = await import("./navigationEditing");
+    const { deletePage } = await import("../app/navigationEditing");
     await act(async () => {
       expect(await deletePage("crm/contacts")).toBe(false);
     });

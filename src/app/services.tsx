@@ -13,11 +13,11 @@ import { watchMeetingMic } from "../features/voice/meetingMic";
 import { messages, useT } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { catchUpRequests, inTauri, invoke, noteRequest, notifySystem, onNativeEvent } from "../lib/native";
-import { bindAgentApp } from "./agentApp";
-import { answerThemeRequest } from "./agentThemes";
-import { onCoreCatchUp } from "./coreLag";
-import { frameErrors } from "./frameErrors";
-import { type FrameLogQuery, readFrameLogs } from "./frameLogs";
+import { bindAgentApp } from "../features/agent/agentApp";
+import { answerThemeRequest } from "../shell/agentThemes";
+import { onCoreCatchUp } from "../shell/coreLag";
+import { frameErrors } from "../shell/frameErrors";
+import { type FrameLogQuery, readFrameLogs } from "../shell/frameLogs";
 import {
   callFunction,
   cancelAgentCode,
@@ -25,9 +25,9 @@ import {
   receiveStatesChanged,
   rereadStates,
   runAgentCode,
-} from "./functionHost";
-import type { MockupRequest } from "./mockups";
-import { type NotificationInput, notify } from "./notifications";
+} from "../shell/functionHost";
+import type { MockupRequest } from "../shell/mockups";
+import { type NotificationInput, notify } from "../shell/notifications";
 import {
   capturePage,
   pressPrimaryAction,
@@ -35,9 +35,9 @@ import {
   SnapshotFrames,
   screenshotMockup,
   screenshotPage,
-} from "./pageSnapshot";
-import { pageWindowReference } from "./pageWindowMode";
-import { useShell } from "./store";
+} from "../shell/pageSnapshot";
+import { pageWindowReference } from "../shell/pageWindowMode";
+import { useShell } from "../shell/store";
 
 interface PermissionRequest {
   requestId: string;

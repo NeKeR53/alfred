@@ -40,7 +40,7 @@ import { Row, Stack } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import { withoutKey } from "../../lib/records";
 import type { ModuleSummary, NewTab } from "../../lib/types";
-import { applyLayoutChange } from "../../shell/navigationEditing";
+import { applyLayoutChange } from "../../app/navigationEditing";
 import { reorderSections, setSectionHidden } from "../../shell/navigationLayout";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";

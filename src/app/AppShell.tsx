@@ -11,6 +11,7 @@
  *   haut de la page (D-253).
  * - Panneau de droite : le panneau déclaré par la page, ou la conversation d’agent qu’elle a lancée.
  */
+import "./register";
 import { Activity, AppWindow, Boxes, MoreHorizontal, Plus } from "lucide-react";
 import {
   createRef,
@@ -51,16 +52,16 @@ import { spaceList, useSpaceActions } from "../features/space/spaceActions";
 import { messages, useT } from "../i18n";
 import { inTauri, openPageWindow } from "../lib/native";
 import type { CreatedSection, ResolvedPage, ResolvedSection, SectionColor } from "../lib/types";
-import { accountName } from "./accountName";
-import { useAgentPageBars } from "./agentPageBar";
-import { badgeText, sectionCount, startBadges, useBadges } from "./badges";
-import { useBuiltInTopBar } from "./builtInTopBar";
-import { type DetailTabs, detailOpen, detailZone } from "./DetailZone";
-import { setExampleMode, useExampleMode } from "./examples";
-import { onSelectionChange, selectionOf } from "./frameBridge";
-import { listIcon, NamedIcon, SectionIcon } from "./icons";
-import { emptyKept, type KeptState, keepPage } from "./keptPages";
-import type { ZoneRow } from "./MenuZone";
+import { accountName } from "../shell/accountName";
+import { useAgentPageBars } from "../shell/agentPageBar";
+import { badgeText, sectionCount, startBadges, useBadges } from "../shell/badges";
+import { useBuiltInTopBar } from "../shell/builtInTopBar";
+import { type DetailTabs, detailOpen, detailZone } from "../shell/DetailZone";
+import { setExampleMode, useExampleMode } from "../shell/examples";
+import { onSelectionChange, selectionOf } from "../shell/frameBridge";
+import { listIcon, NamedIcon, SectionIcon } from "../shell/icons";
+import { emptyKept, type KeptState, keepPage } from "../shell/keptPages";
+import type { ZoneRow } from "../shell/MenuZone";
 import {
   entryTarget,
   type MenuZone,
@@ -69,17 +70,17 @@ import {
   sectionZone,
   startMenuZones,
   useMenuZones,
-} from "./menuZones";
+} from "../shell/menuZones";
 import { useNavigationEditor } from "./navigationEditing";
-import { findPage, isTabHidden } from "./navigationLayout";
-import { notify } from "./notifications";
-import { closeView, type OpenedView, startOpenViews, useSectionViews, viewKey } from "./openViews";
-import { PageFrame } from "./PageFrame";
-import { openZoneEntry, runZoneAction } from "./PageZones";
-import { sectionHues } from "./sectionHues";
-import { useShortcutKeys } from "./shortcuts";
-import { useShell, type View } from "./store";
-import { activateTopBarAction, type TopBarActionDescriptor, useTopBarActionStore } from "./topBarActions";
+import { findPage, isTabHidden } from "../shell/navigationLayout";
+import { notify } from "../shell/notifications";
+import { closeView, type OpenedView, startOpenViews, useSectionViews, viewKey } from "../shell/openViews";
+import { PageFrame } from "../shell/PageFrame";
+import { openZoneEntry, runZoneAction } from "../shell/PageZones";
+import { sectionHues } from "../shell/sectionHues";
+import { useShortcutKeys } from "../shell/shortcuts";
+import { useShell, type View } from "../shell/store";
+import { activateTopBarAction, type TopBarActionDescriptor, useTopBarActionStore } from "../shell/topBarActions";
 import type {
   AgentEntry,
   AgentPageRenderer,
@@ -87,7 +88,7 @@ import type {
   AgentZone,
   BuiltInTab,
   PageToolsRenderer,
-} from "./types";
+} from "../shell/types";
 
 export type {
   AgentPageRenderer,
@@ -95,10 +96,10 @@ export type {
   AgentZone,
   BuiltInTab,
   PageToolsRenderer,
-} from "./types";
+} from "../shell/types";
 
 import { errorMessage } from "../lib/errors";
-import { useViewTiming } from "./performance/navigationTiming";
+import { useViewTiming } from "../shell/performance/navigationTiming";
 
 // Pages et modale chargées à leur ouverture : le bundle du démarrage ne les porte pas.
 const ActivityPage = lazy(() => import("../features/activity/ActivityPage").then((m) => ({ default: m.ActivityPage })));

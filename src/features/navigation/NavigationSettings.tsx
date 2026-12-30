@@ -9,7 +9,7 @@ import { Button, EmptyState, IconButton, InlineEdit, type SettingsSection, Sorta
 import { useT } from "../../i18n";
 import type { ModuleSummary, ResolvedPage, ResolvedSection, Snapshot } from "../../lib/types";
 import { isImageIcon, SectionIcon } from "../../shell/icons";
-import { applyLayoutChange, IconDialog } from "../../shell/navigationEditing";
+import { applyLayoutChange, IconDialog } from "../../app/navigationEditing";
 import {
   findSection,
   isModuleHidden,
