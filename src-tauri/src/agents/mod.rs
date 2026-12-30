@@ -184,7 +184,6 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
 
     #[test]
     fn claude_auth_status_gives_login_state() {

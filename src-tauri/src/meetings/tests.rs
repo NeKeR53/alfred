@@ -1207,8 +1207,8 @@ async fn with_a_headset_the_user_can_cut_alfred_off() {
     let mut cutter = cutter::Cutter::default();
     let mut seed = 3;
     // Une demi-seconde de calme d’abord : la détection apprend le bruit de la pièce.
-    let mut voice = crate::voice::vad::tests::noise(500, 0.003, &mut seed);
-    voice.extend(crate::voice::vad::tests::voice(1_500, &mut seed));
+    let mut voice = crate::voice::api::vad::tests::noise(500, 0.003, &mut seed);
+    voice.extend(crate::voice::api::vad::tests::voice(1_500, &mut seed));
     let (mut total, mut heard) = (0, 0.0_f32);
     for frame in voice.chunks(800) {
         let (mut mic, mut system) = (frame.to_vec(), frame.to_vec());

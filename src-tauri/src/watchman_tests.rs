@@ -1,6 +1,7 @@
 //! Le gardien des verrous (AP-185), sans attente réelle et avec un témoin à la place du système.
 
 use super::*;
+use crate::liveness::{recording_beat, RECORDING_ALIVE};
 
 const SECOND: Duration = Duration::from_secs(1);
 

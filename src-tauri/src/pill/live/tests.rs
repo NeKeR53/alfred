@@ -310,7 +310,7 @@ async fn a_long_conversation_stays_bounded_and_asks_no_agent_for_nothing() {
     }
     let seen = room.seen();
     assert_eq!(seen.reads.len(), 1_500);
-    assert!(seen.reads.iter().all(|read| read.chars().count() <= adresse::MAX_READ));
+    assert!(seen.reads.iter().all(|read| read.chars().count() <= crate::learned::adresse::MAX_READ));
     assert!(seen.direct.is_empty() && seen.helps.is_empty() && seen.proposals.is_empty());
     drop(seen);
     let inner = room.conversation.inner();
@@ -441,7 +441,7 @@ async fn banc_de_la_conversation() {
     let id = std::env::var("ALFRED_BANC_ID").expect("ALFRED_BANC_ID");
     let db = rusqlite::Connection::open_with_flags(root.join("reunions.sqlite"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
     let bench: Value = serde_json::from_str(&std::fs::read_to_string(out.join(format!("{id}.json"))).unwrap()).unwrap();
-    let saved = meetings::store::voices(&db).unwrap();
+    let saved = crate::meetings::store::voices(&db).unwrap();
     let me = std::env::var("ALFRED_BANC_MOI").expect("ALFRED_BANC_MOI");
     let user = saved.iter().find(|voice| voice.name == me).map(|voice| voice.embedding.clone());
     let others = saved.into_iter().filter(|voice| voice.name != me).map(|voice| (voice.name, voice.embedding)).collect();
@@ -467,7 +467,7 @@ async fn banc_de_la_conversation() {
         let measured = chunk(idx);
         let ps: Vec<f64> = measured.and_then(|c| c["tokens"].as_array()).into_iter().flatten().filter_map(|t| t[1].as_f64()).collect();
         let sure = (!ps.is_empty()).then(|| (ps.iter().sum::<f64>() / ps.len() as f64) as f32);
-        if meetings::chunker::is_noise(&text, "fr", sure) {
+        if crate::meetings::chunker::is_noise(&text, "fr", sure) {
             continue;
         }
         kept += 1;

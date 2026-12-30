@@ -19,6 +19,7 @@ use crate::agents::api::Kind;
 use super::questions::Question;
 use super::subject::Reminder;
 use crate::state::AppState;
+#[cfg(not(test))]
 use crate::voice::api::Speech;
 
 pub use super::api::{failure_answer, told_answer as answer, AGENT_TARGET, WHICH};

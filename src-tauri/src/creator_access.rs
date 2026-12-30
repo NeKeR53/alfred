@@ -479,7 +479,7 @@ mod tests {
         let system = [("GIT_CONFIG_SYSTEM", settings.to_string_lossy().into_owned())];
         let push = ["push", "--dry-run", "--quiet", "--no-verify", "--", url.as_str(), PROBE_REF];
         let called = |env: &[(&str, String)]| {
-            marketplace::remote_git_with(&probe, &push, env).unwrap_err();
+            crate::git_network::remote_git_with(&probe, &push, env).unwrap_err();
             probe.join("appels").exists()
         };
         assert!(!called(&[probe_env().as_slice(), &system].concat()));

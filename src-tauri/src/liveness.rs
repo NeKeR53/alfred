@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 /// Un enregistrement qui n’a rien reçu depuis ce temps n’avance plus.
-const RECORDING_ALIVE: Duration = Duration::from_secs(10);
+pub(crate) const RECORDING_ALIVE: Duration = Duration::from_secs(10);
 /// Dernier son reçu d’une réunion ou d’une dictée, en millisecondes d’éveil. Sans verrou.
 static HEARD: AtomicU64 = AtomicU64::new(0);
 

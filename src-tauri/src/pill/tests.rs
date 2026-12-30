@@ -517,7 +517,7 @@ fn a_hidden_question_comes_back_and_a_stopped_answer_takes_its_questions_away() 
 /// AP-71 : après un appui court, seul le second appui envoie ; sans parole, le micro se ferme sans rien envoyer.
 #[test]
 fn a_short_press_waits_for_the_second_one_and_closes_when_nobody_speaks() {
-    use crate::voice::vad::tests::{noise, voice};
+    use crate::voice::api::vad::tests::{noise, voice};
     let config = || Endpointing { idle_ms: NO_SPEECH_MS, ..live::Settings::default().endpointing() };
     let mut seed = 7;
     let mut vad = Endpointer::new(config());

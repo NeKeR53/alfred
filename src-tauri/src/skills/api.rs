@@ -33,7 +33,7 @@ pub const ALFRED_CALL: &str = "alfred:";
 /// Réponses données à la place de l’utilisateur dans les tests, par conversation : identifiant d’option ; absente,
 /// pas de réponse. Lues par `agents::session::ask_in_conversation`.
 #[cfg(test)]
-pub static TEST_ANSWERS: Mutex<Vec<(&'static str, &'static str)>> = Mutex::new(Vec::new());
+pub static TEST_ANSWERS: std::sync::Mutex<Vec<(&'static str, &'static str)>> = std::sync::Mutex::new(Vec::new());
 
 /// Exécuter un script de Code Mode, et suivre son exécution.
 pub trait CodeMode: Send + Sync {
