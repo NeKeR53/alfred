@@ -9,20 +9,5 @@
     "functions",
     "memory",
     "voice"
-  ],
-  "todo": {
-    "mixed": [
-      "api.rs",
-      "audio_file.rs",
-      "capture.rs",
-      "diarize/mod.rs",
-      "mod.rs",
-      "replay.rs",
-      "scrub.rs"
-    ],
-    "long": [
-      "diarize/mod.rs",
-      "mod.rs"
-    ]
-  }
+  ]
 }
