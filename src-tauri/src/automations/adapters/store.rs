@@ -1,5 +1,7 @@
 //! La lecture et l’enregistrement des automatisations dans la base d’Alfred.
 
+use rusqlite::{params, Connection, OptionalExtension};
+
 use crate::automations::*;
 
 #[track_caller]

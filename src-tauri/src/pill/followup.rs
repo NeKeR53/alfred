@@ -81,7 +81,7 @@ pub(super) fn dismiss_later(state: &AppState) {
         closed.iter().for_each(|id| dismiss(state, id));
         return;
     };
-    drop(tauri::async_runtime::spawn_blocking(move || closed.iter().for_each(|id| dismiss(&state, id))));
+    super::adapters::tasks::aside(move || closed.iter().for_each(|id| dismiss(&state, id)));
 }
 
 fn dismiss(state: &AppState, id: &str) {

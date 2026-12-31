@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
+use super::adapters::{programs, setup_command};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 use crate::kernel::app_db;
@@ -26,28 +27,9 @@ fn notice(state: &AppState, subject: &str, title: &str, description: &str) {
 /// quitte jamais Rust : elle va au trousseau, pas à l’agent.
 async fn command_output(state: &AppState, command: &str) -> AppResult<String> {
     let space = state.space()?;
-    let mut process = if cfg!(windows) {
-        let mut process = tokio::process::Command::new("cmd");
-        process.args(["/C", command]);
-        process
-    } else {
-        let mut process = tokio::process::Command::new("/bin/sh");
-        process.args(["-c", command]);
-        process
-    };
-    // Sous Windows, `cmd` sans fenêtre de console.
-    #[cfg(windows)]
-    process.creation_flags(0x0800_0000);
-    process
-        .current_dir(&space.root)
-        .env("PATH", crate::agents::search_path())
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true);
-    let output = tokio::time::timeout(COMMAND_TIMEOUT, process.output())
+    let output = setup_command::run_in_shell(&space.root, command, COMMAND_TIMEOUT)
         .await
-        .map_err(|_| AppError::new("La commande n’a pas répondu en 60 secondes."))?
+        .ok_or_else(|| AppError::new("La commande n’a pas répondu en 60 secondes."))?
         .map_err(|error| AppError::new(format!("La commande n’a pas pu être lancée : {error}.")))?;
     if !output.status.success() {
         // Seule la première ligne d’erreur, raccourcie : assez pour comprendre, trop peu pour faire sortir un secret.
@@ -256,7 +238,7 @@ pub fn grant_access(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         _ if agent => ("agent".to_string(), "un agent".to_string()),
         _ if command.is_some() => {
             let program = command.unwrap_or_default();
-            let path = crate::platform::programs::resolve(&program)?;
+            let path = programs::located(&program)?;
             (format!("command:{program}"), format!("le lancement du programme « {program} » ({})", path.display()))
         }
         _ if event.is_some() => {
@@ -320,7 +302,7 @@ pub async fn connect_client(state: &Arc<AppState>, args: &Value) -> AppResult<Va
     let client = state.port::<dyn crate::accounts::api::ServiceSetup>().sign_in(state, &id, instance.as_deref()).await?;
     let url = client.url;
     if !cfg!(test) {
-        crate::platform::host_open::url(&url)
+        programs::open_in_browser(&url)
             .map_err(|error| AppError::new(format!("Le navigateur n’a pas pu être ouvert : {error}.")))?;
     }
     notice(

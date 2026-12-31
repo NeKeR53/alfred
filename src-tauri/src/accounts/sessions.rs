@@ -9,8 +9,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use reqwest::header::{HeaderName, HeaderValue, ACCEPT, CONTENT_TYPE};
-use reqwest::Method;
+use axum::http::header::{HeaderName, HeaderValue, ACCEPT, CONTENT_TYPE};
+use axum::http::Method;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use url::Url;
@@ -184,7 +184,7 @@ async fn login(client: &Client, login: &SessionLogin, variables: &Variables<'_>,
     }
     let url = clients::build_url(&client.base()?, &path, None, None)?;
     let method = Method::from_bytes(login.method.as_bytes()).unwrap_or(Method::POST);
-    let mut request = clients::http_for(client)?.request(method, url).header(ACCEPT, "application/json");
+    let mut request = clients::http_for(client)?.draft(method, url).header(ACCEPT, HeaderValue::from_static("application/json"));
     for (name, value) in &client.headers {
         if let (Ok(name), Ok(value)) = (HeaderName::from_bytes(name.as_bytes()), HeaderValue::from_str(value)) {
             request = request.header(name, value);
@@ -200,9 +200,9 @@ async fn login(client: &Client, login: &SessionLogin, variables: &Variables<'_>,
                 .map(|(name, value)| (name.clone(), value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string())))
                 .collect();
             let encoded = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(&pairs).finish();
-            request.header(CONTENT_TYPE, "application/x-www-form-urlencoded").body(encoded)
+            request.header(CONTENT_TYPE, HeaderValue::from_static("application/x-www-form-urlencoded")).body(encoded.into_bytes())
         } else {
-            request.header(CONTENT_TYPE, "application/json").body(serde_json::to_vec(&filled)?)
+            request.header(CONTENT_TYPE, HeaderValue::from_static("application/json")).body(serde_json::to_vec(&filled)?)
         };
     }
     let response = request.send().await.map_err(|error| clients::network_error(error, secrets))?;

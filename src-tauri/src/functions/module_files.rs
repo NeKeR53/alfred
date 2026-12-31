@@ -62,7 +62,7 @@ pub fn save(space: &Space, module: &str, name: &str, mime: Option<&str>, bytes: 
             MAX_SIZE / 1024 / 1024
         )));
     }
-    let name = crate::agents::api::safe_name(name);
+    let name = crate::kernel::text::safe_name(name);
     let id = uuid::Uuid::new_v4().simple().to_string();
     let dir = module_dir(space, module)?.join(&id);
     std::fs::create_dir_all(&dir)?;
@@ -97,7 +97,7 @@ pub struct Incoming {
 
 /// Réserve la place d’un fichier du module, à remplir en flux.
 pub fn begin(space: &Space, module: &str, name: &str, mime: Option<&str>) -> AppResult<Incoming> {
-    let name = crate::agents::api::safe_name(name);
+    let name = crate::kernel::text::safe_name(name);
     let id = uuid::Uuid::new_v4().simple().to_string();
     let dir = module_dir(space, module)?.join(&id);
     std::fs::create_dir_all(&dir)?;

@@ -27,8 +27,21 @@
 //!   l’autre, et la ligne des agents.
 
 mod adapters;
+pub(crate) use adapters::screen::Screen;
+pub(crate) use adapters::view_protocol::shown_bytes;
 pub mod provide;
 
+mod startup;
+mod summon;
+mod effects;
+pub use startup::install;
+#[cfg(windows)]
+use startup::keep_icon_visible;
+pub(crate) use summon::{open_if_asked, has_tale};
+pub use summon::{on_escape, talk_live, show_news, talk};
+use summon::{meeting_show, meeting_ended, meeting_close};
+use effects::{pill_conversation, run, agent_works, open_target};
+pub(crate) use effects::{news_of, first_aloud};
 mod answers;
 pub mod activities;
 mod aloud;
@@ -71,8 +84,6 @@ pub(crate) mod launch;
 pub mod live;
 pub mod meeting;
 pub mod orders;
-#[cfg(windows)]
-mod promotion;
 mod publish;
 mod news;
 mod once;
@@ -90,12 +101,10 @@ mod tale;
 pub mod tell;
 pub(crate) mod typed;
 pub mod veil;
-#[cfg(windows)]
-mod veil_windows;
 pub mod viewer;
 pub mod voices;
 mod written;
-pub mod windows;
+pub mod panels;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -103,13 +112,13 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{json, Value};
-use tauri::AppHandle;
 
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::ai::api::By;
 use crate::kernel::state::AppState;
 use crate::voice::api::Origin;
 use crate::voice::api::vad::{Endpointer, Endpointing, VadEvent};
+use adapters::window;
 use commands::command_result;
 pub use aloud::end_of_turn;
 #[cfg(test)]
@@ -176,7 +185,7 @@ const MAX_SHOWN: usize = 12_000;
 /// Texte tapé ou dit, au plus.
 const MAX_TEXT: usize = 4_000;
 
-static APP: OnceLock<AppHandle> = OnceLock::new();
+static APP: OnceLock<Screen> = OnceLock::new();
 
 /// Ce que montre la pastille, en dehors de la question.
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
@@ -804,8 +813,8 @@ pub(crate) fn in_alfred_thread(state: &AppState, conversation: &str) -> bool {
 
 /// Une seule tâche touche les fenêtres, dans l’ordre des demandes. Une tâche par demande les croisait : une ancienne
 /// petite taille s’appliquait après la grande et la carte restait coupée, ou une fermeture suivait l’ouverture.
-fn show_windows(change: windows::Change) {
-    static WANTED: Mutex<windows::Change> = Mutex::new(windows::Change::NONE);
+fn show_windows(change: panels::Change) {
+    static WANTED: Mutex<panels::Change> = Mutex::new(panels::Change::NONE);
     static RUNNING: Mutex<bool> = Mutex::new(false);
     let Some(app) = APP.get().cloned() else { return };
     WANTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).merge(change);
@@ -833,7 +842,7 @@ fn show_windows(change: windows::Change) {
                 tokio::time::sleep(Duration::from_millis(250)).await;
                 change.merge(std::mem::take(&mut *WANTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner())));
             }
-            windows::apply(&app, change).await;
+            panels::apply(&app, change).await;
         }
     });
 }
@@ -849,307 +858,7 @@ where
     F: std::future::Future + Send + 'static,
     F::Output: Send + 'static,
 {
-    drop(tauri::async_runtime::spawn(crate::kernel::blocking::off_workers(future)));
-}
-
-/// Branche la pastille au démarrage : questions gardées, raccourci, événement « Parler à Alfred ».
-pub fn install(app: &AppHandle, state: &Arc<AppState>) {
-    let _ = APP.set(app.clone());
-    state.runs();
-    // Avant que la fenêtre ne relance un tour : ce qui est « en cours » vient de l’arrêt.
-    let running = kept::running(state);
-    let mut cut = Vec::new();
-    let stored_questions = match state.app_db.lock() {
-        Ok(db) => {
-            let read = |key: &str| crate::kernel::app_db::get_setting(&db, key).ok().flatten();
-            let wanted = shortcut::resolve(|slot| read(slot.setting()), read(WINDOW_SHORTCUTS).as_ref());
-            for slot in shortcut::Slot::ALL {
-                shortcut::remember(slot, &wanted[slot as usize]);
-            }
-            kept::set_keep(read(KEEP_SETTING).as_ref());
-            if let Err(error) = kept::restore(&db, &mut pill()) {
-                log::warn!("Cartes de la pile non reprises : {}", error.message);
-            }
-            match running.and_then(|running| kept::cut_turns(&db, running)) {
-                Ok(found) => cut = found,
-                Err(error) => log::warn!("Tours coupés par l’arrêt non relus : {}", error.message),
-            }
-            crate::kernel::app_db::get_setting(&db, QUESTIONS_SETTING).ok().flatten()
-        }
-        Err(_) => None,
-    };
-    if let Some(kept) = stored_questions.and_then(|value| serde_json::from_value::<Vec<Question>>(value).ok()) {
-        pill().restore_questions(kept);
-    }
-    // L’agent se lit hors du verrou de la base.
-    for report in cut {
-        let agent = tell::worker(state, &state.port::<dyn crate::agents::api::Roster>().agent_of(state, &report.conversation));
-        pill().file(Report { agent, ..report });
-    }
-    shortcut::apply(app);
-    activities::install(state);
-    publish(state, false);
-    state.port::<dyn crate::desk::api::Silence>().restore(state);
-    // Programmé avant l’arrêt : à l’heure, ou en retard, il part ou le dit.
-    launch::watch(state);
-    // La page se charge cachée : le premier mot d’Alfred n’attendra pas.
-    let prepared = app.clone();
-    background(async move { windows::prepare(&prepared) });
-    home_life::start(app);
-    #[cfg(windows)]
-    keep_icon_visible(state);
-    // L’aiguilleur télécharge son modèle s’il manque (AP-91).
-    state.port::<dyn crate::ai::api::Decisions>().ensure_after_startup(state);
-}
-
-/// Windows range toute nouvelle icône sous « ^ ». Alfred demande une fois qu’elle reste près de l’heure ; s’il la range
-/// ensuite, l’utilisateur décide.
-#[cfg(windows)]
-fn keep_icon_visible(state: &Arc<AppState>) {
-    let state = state.clone();
-    std::thread::spawn(move || {
-        let done = state.app_db.lock().ok().and_then(|db| crate::kernel::app_db::get_setting(&db, PROMOTED_SETTING).ok().flatten()).is_some();
-        promotion::promote_once(done, || {
-            if let Ok(db) = state.app_db.lock() {
-                let _ = crate::kernel::app_db::set_setting(&db, PROMOTED_SETTING, &json!(true));
-            }
-        });
-    });
-}
-
-/// La demande part à la voix (ou tapée, si le réglage le veut) : l’agent apprend qu’il doit donner sa phrase à dire
-/// (`alfred say`), et sa réponse sera dite.
-/// Le contenu annoncé `id` s’ouvre s’il vient de le demander (AP-171). Sans demande, ou devant un appel, une réunion ou
-/// des mots en cours, il reste annoncé.
-pub(crate) async fn open_if_asked(state: &Arc<AppState>, conversation: &str, id: &str, told: bool, now: bool) -> bool {
-    let opened = match request::take(state, conversation, told, now) {
-        Some(request::Asked::Launch) => pill().open_launched(id),
-        Some(request::Asked::See) => news::may_come().await && pill().open_asked(id),
-        None => false,
-    };
-    if opened {
-        run(state, Effect::None).await;
-    }
-    opened
-}
-
-/// Une présentation est ouverte : Laya reste chaude.
-pub(crate) fn has_tale() -> bool {
-    pill().tale.is_some()
-}
-
-/// Échap pris pour tout le système (AP-13, AP-34) : la réponse en réunion ou la dictée mains libres s’arrête.
-pub fn on_escape() {
-    meeting::stop();
-    let Some(state) = shared() else { return };
-    let dictating = {
-        let mut pill = pill();
-        let dictating = pill.is_hands_free();
-        if dictating {
-            pill.dismiss();
-        }
-        dictating
-    };
-    if dictating {
-        publish(&state, false);
-        cancel_listening(&state);
-    }
-}
-
-/// La pastille montre l’étape de « Répondre en réunion ».
-fn meeting_show(state: &AppState, view: meeting::View) {
-    {
-        let mut pill = pill();
-        if !matches!(pill.phase, Phase::Meeting { .. }) {
-            pill.set_news_aside();
-            pill.generation += 1;
-            pill.dismissed = None;
-            pill.agents = Agents::Closed;
-            pill.preview = None;
-        }
-        pill.phase = Phase::Meeting { view };
-    }
-    publish(state, false);
-}
-
-/// Le parcours est fini : la pastille se ferme, ou garde la panne affichée (« Ouvrir », « Fermer »).
-fn meeting_ended(state: &AppState, end: meeting::End) {
-    {
-        let mut pill = pill();
-        if !matches!(pill.phase, Phase::Meeting { .. }) {
-            return;
-        }
-        if !matches!(end, meeting::End::Failed(_)) {
-            pill.phase = Phase::Closed;
-        }
-    }
-    publish(state, false);
-}
-
-/// Ferme une carte de « Répondre en réunion » restée affichée.
-fn meeting_close(state: &AppState) {
-    {
-        let mut pill = pill();
-        if !matches!(pill.phase, Phase::Meeting { .. }) {
-            return;
-        }
-        pill.phase = Phase::Closed;
-    }
-    publish(state, false);
-}
-
-/// « Parler en continu » (menu de l’icône, AP-146) : la conversation commence.
-pub fn talk_live() {
-    if let Some(state) = shared() {
-        live::start(&state);
-    }
-}
-
-/// Un clic sur une notification du système : la pile s’ouvre sur sa carte la plus récente, sinon les agents (AP-149).
-#[cfg(target_os = "macos")]
-pub fn show_news() {
-    let Some(state) = shared() else { return };
-    {
-        let mut pill = pill();
-        if !pill.stack_seen() && !pill.holds_nothing() {
-            pill.open_kept();
-            pill.uncover_stack();
-        } else if !pill.stack.open {
-            pill.agents = Agents::Pointed;
-        }
-    }
-    publish(&state, false);
-}
-
-/// « Parler à Alfred » (menu de l’icône) : la pastille s’ouvre en saisie au clavier.
-pub fn talk() {
-    let Some(state) = shared() else { return };
-    write(&state);
-}
-
-/// Conversation « Pastille » de l’agent Alfred : celle gardée, ou un identifiant neuf que la coquille créera.
-fn pill_conversation(state: &AppState) -> AppResult<String> {
-    let db = state.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))?;
-    if let Some(id) = crate::kernel::app_db::get_setting(&db, CONVERSATION_SETTING)?.and_then(|value| value.as_str().map(str::to_string)) {
-        return Ok(id);
-    }
-    let id = format!("pastille-{}", uuid::Uuid::new_v4().simple());
-    crate::kernel::app_db::set_setting(&db, CONVERSATION_SETTING, &json!(id))?;
-    Ok(id)
-}
-
-/// Fait ce que le changement demande, hors du verrou.
-fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
-    Box::pin(async move {
-        match effect {
-            Effect::None => publish(state, false),
-            Effect::Approval { id, option } => {
-                state.port::<dyn crate::agents::api::Approvals>().answer(&id, &option);
-                publish(state, false);
-            }
-            Effect::Open { conversation } => {
-                // Une réunion annoncée se montre en grand, sans ouvrir l’application.
-                if let Some((meeting, view)) = hearing::offered(&conversation) {
-                    hearing::enlarge(state, Some(meeting), Some(view));
-                    return publish(state, false);
-                }
-                let conversation = match conversation {
-                    empty if empty.is_empty() => pill_conversation(state).unwrap_or(empty),
-                    known => known,
-                };
-                state.emit(OPEN_EVENT, open_target(&conversation));
-                state.port::<dyn crate::kernel::contracts::app::MainWindow>().open(crate::kernel::contracts::app::Reason::Conversation);
-                publish(state, false);
-            }
-            Effect::Reveal => {
-                publish(state, false);
-                state.port::<dyn crate::kernel::contracts::app::MainWindow>().open(crate::kernel::contracts::app::Reason::Voice);
-            }
-            Effect::Order(order) => {
-                publish(state, false);
-                orders::carry_out(state, order);
-            }
-            Effect::Closed { conversation, text } => {
-                publish(state, false);
-                let state = state.clone();
-                background(async move {
-                    let told = ask_agent(&state, uuid::Uuid::new_v4().to_string(), &conversation, false, text, Vec::new(), questions::Said::default(), None).await;
-                    if let Err(error) = told {
-                        log::warn!("Question fermée, sans trace chez l’agent : {}", error.message);
-                    }
-                });
-            }
-            Effect::Delay { id } => {
-                publish(state, false);
-                let state = state.clone();
-                background(async move {
-                    tokio::time::sleep(Duration::from_millis(UNDO_MS as u64)).await;
-                    let effect = pill().undo_expired(&id);
-                    run(&state, effect).await;
-                });
-            }
-            Effect::Own(step) => {
-                publish(state, false);
-                let state = state.clone();
-                background(async move { voices::perform(&state, step).await });
-            }
-            Effect::Run { question, answer, contexts } => {
-                publish(state, false);
-                let generation = pill().generation;
-                let state = state.clone();
-                background(async move {
-                    let voiced = voiced(&contexts);
-                    let started = now_ms();
-                    let (said, rest) = perform(&state, generation, *question, answer, contexts).await;
-                    if let (true, Some(said)) = (voiced, &said) {
-                        speak_reply(&state, generation, "", said, started, false, false, None, None).await;
-                    }
-                    if let Effect::Send { conversation, text, question, contexts, said } = rest {
-                        send(&state, generation, conversation, text, question, contexts, said).await;
-                    }
-                });
-            }
-            Effect::Send { conversation, text, question, contexts, said } => {
-                // La réponse va à l’agent qui a posé la question : c’est lui qui travaille, pas Alfred (AP-64).
-                if conversation.as_deref().is_some_and(|id| crate::kernel::blocking::run(|| other_leader(state, id)).is_some()) {
-                    pill().hand_over();
-                }
-                publish(state, false);
-                let generation = pill().generation;
-                let state = state.clone();
-                background(async move { send(&state, generation, conversation, text, question, contexts, said).await });
-            }
-        }
-    })
-}
-
-/// Un agent travaille, ou s’est arrêté (`activities::work`).
-fn agent_works(state: &AppState, agent: &str, busy: bool) {
-    let changed = pill().agent_works(agent, busy);
-    if changed {
-        publish(state, false);
-    }
-}
-
-/// Le numéro de la dernière nouvelle de cette conversation : sa ligne dans la cloche est la même (AP-130).
-pub(crate) fn news_of(conversation: &str) -> Option<String> {
-    pill().news_line(conversation, None)
-}
-
-/// La fin de ce tour ne se dit à voix haute qu’une fois (AP-161).
-pub(crate) fn first_aloud(conversation: &str, turn: Option<&str>) -> bool {
-    pill().says_first(conversation, turn)
-}
-
-/// Ce que la fenêtre principale ouvre : une conversation, ou le fil d’un agent.
-fn open_target(target: &str) -> Value {
-    if let Some(page) = target.strip_prefix(tell::PAGE_TARGET) {
-        return json!({ "page": page });
-    }
-    match target.strip_prefix(tell::AGENT_TARGET) {
-        Some(agent) => json!({ "agent": agent }),
-        None => json!({ "conversation": target }),
-    }
+    adapters::tasks::spawn(future);
 }
 
 /// Une conversation est effacée : la pastille n’en dit plus rien.
@@ -1162,7 +871,7 @@ pub(crate) fn conversation_deleted(state: &AppState, conversation: &str) {
 
 /// L’utilisateur a ce fil sous les yeux : ce qui y arrive ne passe pas en plus par la pastille.
 fn is_viewed(conversation: &str) -> bool {
-    pill().viewed.as_deref() == Some(conversation) && APP.get().is_none_or(windows::alfred_focused)
+    pill().viewed.as_deref() == Some(conversation) && APP.get().is_none_or(window::alfred_focused)
 }
 
 /// Le chemin d’un contenu ouvert en grand, et d’aucun autre.
@@ -1173,13 +882,9 @@ fn shown_path(question: &str, item: &str) -> Option<std::path::PathBuf> {
     viewer::path_of(item.show.as_ref()?).map(std::path::PathBuf::from)
 }
 
-/// Réponse du protocole de la grande vue ([`viewer::SCHEME`]).
-pub(crate) fn shown_bytes(query: &str, range: Option<&str>) -> tauri::http::Response<Vec<u8>> {
-    let Some(state) = shared() else {
-        let mut missing = tauri::http::Response::new(Vec::new());
-        *missing.status_mut() = tauri::http::StatusCode::NOT_FOUND;
-        return missing;
-    };
+/// Ce que répond le protocole de la grande vue.
+fn served(query: &str, range: Option<&str>) -> viewer::Served {
+    let Some(state) = shared() else { return viewer::refused(404) };
     viewer::respond(&*state.port::<dyn crate::documents::api::Showing>(), query, range, shown_path)
 }
 

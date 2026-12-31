@@ -4,16 +4,17 @@
 //! agent à fiche, ce sont les skills que son harnais reçoit (`agent_skill_fence::given_skills`), et rien d’autre.
 //! La recherche est bornée (profondeur, nombre d’entrées visitées, nombre de résultats) et ne sort jamais du dossier.
 
-pub(crate) use crate::agents::api::skill_files::{header_description, header_name, skill_roots};
-use crate::agents::api::skill_files::catalog_roots;
+pub(crate) use crate::skills::api::skill_files::{header_description, header_name, skill_roots};
+use crate::skills::api::skill_files::catalog_roots;
 use std::collections::HashSet;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::Value;
 
+use super::adapters::composer_files::{self, Step};
+use super::adapters::folders;
 use crate::kernel::error::{arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
@@ -99,7 +100,7 @@ pub async fn handle(
             }
             let found = tokio::task::spawn_blocking(move || {
                 let cwd = PathBuf::from(&cwd);
-                if !cwd.is_absolute() || !cwd.is_dir() {
+                if !cwd.is_absolute() || !folders::is_folder(&cwd) {
                     return Err(AppError::new(
                         "Le dossier de travail de la conversation est inaccessible.",
                     ));
@@ -144,66 +145,50 @@ fn home_dir() -> Option<PathBuf> {
 /// Fichiers et dossiers dont le chemin relatif contient la recherche, ou en reprend les lettres dans l’ordre (à
 /// partir de trois lettres : « sft » trouve « src/fichier.ts »). Les liens symboliques ne sont pas suivis.
 pub fn search_files(root: &Path, query: &str) -> AppResult<Vec<Reference>> {
-    let root = root
-        .canonicalize()
-        .map_err(|_| AppError::new("Le dossier de travail est inaccessible."))?;
+    let root = composer_files::resolved_folder(root).ok_or_else(|| AppError::new("Le dossier de travail est inaccessible."))?;
     let query = query.replace('\\', "/").to_lowercase();
-    let mut pending = vec![(root.clone(), 0)];
     let mut result = Vec::new();
     let mut visited = 0;
-    'walk: while let Some((directory, depth)) = pending.pop() {
-        let entries = match fs::read_dir(&directory) {
-            Ok(entries) => entries,
-            Err(_) if directory == root => {
-                return Err(AppError::new("Impossible de lire le dossier de travail."))
-            }
-            Err(_) => continue,
-        };
-        for entry in entries.flatten() {
-            visited += 1;
-            if visited > MAX_VISITED || result.len() >= MAX_FILES {
-                break 'walk;
-            }
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            if kind.is_symlink() {
-                continue;
-            }
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if IGNORED.contains(&name.as_str()) {
-                continue;
-            }
-            let path = entry.path();
-            let relative = path
-                .strip_prefix(&root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            let normalized = relative.to_lowercase();
-            let mut letters = query.chars().peekable();
-            for character in normalized.chars() {
-                if letters.peek() == Some(&character) {
-                    letters.next();
-                }
-            }
-            if normalized.contains(&query)
-                || (query.chars().count() >= 3 && letters.peek().is_none())
-            {
-                result.push(Reference {
-                    name: format!("{relative}{}", if kind.is_dir() { "/" } else { "" }),
-                    path: path.to_string_lossy().into_owned(),
-                    kind: ReferenceKind::File,
-                    description: None,
-                });
-            }
-            if kind.is_dir() && depth < MAX_DEPTH {
-                pending.push((path, depth + 1));
-            }
+    let read = composer_files::walk(&root, |found| {
+        visited += 1;
+        if visited > MAX_VISITED || result.len() >= MAX_FILES {
+            return Step::Stop;
         }
+        let Some(found) = found else { return Step::Pass };
+        if IGNORED.contains(&found.name.as_str()) {
+            return Step::Pass;
+        }
+        let relative = found.path.strip_prefix(&root).unwrap_or(&found.path).to_string_lossy().replace('\\', "/");
+        if matches(&relative.to_lowercase(), &query) {
+            result.push(Reference {
+                name: format!("{relative}{}", if found.is_dir { "/" } else { "" }),
+                path: found.path.to_string_lossy().into_owned(),
+                kind: ReferenceKind::File,
+                description: None,
+            });
+        }
+        if found.is_dir && found.depth < MAX_DEPTH {
+            Step::Enter
+        } else {
+            Step::Pass
+        }
+    });
+    if !read {
+        return Err(AppError::new("Impossible de lire le dossier de travail."));
     }
     result.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(result)
+}
+
+/// La recherche est dans ce chemin, ou ses lettres y sont dans l’ordre (à partir de trois).
+fn matches(path: &str, query: &str) -> bool {
+    let mut letters = query.chars().peekable();
+    for character in path.chars() {
+        if letters.peek() == Some(&character) {
+            letters.next();
+        }
+    }
+    path.contains(query) || (query.chars().count() >= 3 && letters.peek().is_none())
 }
 
 /// Dossiers où Claude Code lit ses commandes, pour un dossier de travail.
@@ -213,27 +198,24 @@ pub(crate) fn claude_command_roots(cwd: &Path, home: &Option<PathBuf>) -> Vec<Pa
 
 /// `description:` de l’en-tête YAML d’un fichier Markdown, pour la liste des suggestions.
 fn description_of(path: &Path) -> Option<String> {
-    header_description(&fs::read_to_string(path).ok()?)
+    header_description(&composer_files::markdown(path)?)
 }
 
 fn catalog(cwd: &Path, provider: &str, kind: &str, home: &Option<PathBuf>) -> Vec<Reference> {
     let mut result = Vec::new();
     let mut seen = HashSet::new();
     for root in catalog_roots(cwd, provider, kind, home) {
-        let Ok(entries) = fs::read_dir(root) else {
-            continue;
-        };
-        for entry in entries.flatten().take(MAX_CATALOG) {
+        for entry in composer_files::listed(&root, MAX_CATALOG) {
             let path = if kind == "skill" {
-                entry.path().join("SKILL.md")
+                entry.join("SKILL.md")
             } else {
-                entry.path()
+                entry.clone()
             };
-            if !path.is_file() || path.extension().is_none_or(|extension| extension != "md") {
+            if !composer_files::is_file(&path) || path.extension().is_none_or(|extension| extension != "md") {
                 continue;
             }
             let name = if kind == "skill" {
-                entry.file_name().to_string_lossy().into_owned()
+                entry.file_name().unwrap_or_default().to_string_lossy().into_owned()
             } else {
                 path.file_stem()
                     .unwrap_or_default()
@@ -265,6 +247,7 @@ fn catalog(cwd: &Path, provider: &str, kind: &str, home: &Option<PathBuf>) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     /// Conversation d’une page : `$` et `/` ne donnent que les skills de son module, pas ceux du harnais ni de
     /// l’espace. Une autre conversation garde le catalogue du harnais.

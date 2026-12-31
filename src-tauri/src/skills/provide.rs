@@ -1,6 +1,6 @@
 //! Le contrat du domaine (`api`), tenu par son propre code.
 
-use crate::ai::api::ModuleAdditions;
+use crate::space::api::plugs::{plugs, ModuleAdditions};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,6 +10,7 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 
 use super::api::*;
+use crate::accounts::api::{KeyChange, RequiredSkills, ReservedKeys};
 use crate::space::api::ModuleManifest;
 use crate::kernel::app_db::AgentScope;
 use crate::kernel::error::AppResult;
@@ -61,10 +62,6 @@ impl SkillCommands for Commands {
         Box::pin(code_mode_skills::execute(checked, stdin, timeout))
     }
 
-    fn gate(&self, watched: crate::agents::api::SkillWatch) -> Gate {
-        code_mode_skills::gate_of(&watched.watch, watched.homes, watched.free)
-    }
-
     fn script_commands(&self, scripts: &[String], cwd: &Path) -> Vec<String> {
         skills::script_commands(scripts, cwd)
     }
@@ -74,7 +71,7 @@ impl SkillCommands for Commands {
     }
 
     fn is_granted_command(&self, command: &str, granted: &Grants, cwd: &Path) -> bool {
-        skills::is_granted_command(command, &code_mode_skills::harness_granted(granted), cwd)
+        skills::is_granted_command(command, granted, cwd)
     }
 
     fn is_allowed_command(&self, command: &str, rules: &[String]) -> bool {
@@ -102,8 +99,7 @@ impl SkillCatalog for Catalog {
     }
 
     fn classic_grants(&self, space_dir: &Path, entrusted: &[(String, String)]) -> Grants {
-        let granted = skills::classic_grants(space_dir, entrusted);
-        Grants { scripts: granted.scripts, programs: granted.programs, homes: granted.homes }
+        skills::classic_grants(space_dir, entrusted)
     }
 
     fn instructions(&self, space_dir: &Path, entrusted: &[(String, String)], brief: bool) -> Option<String> {
@@ -191,21 +187,46 @@ impl SkillKeys for VaultKeys {
     }
 }
 
-struct Declarations;
+impl ReservedKeys for VaultKeys {
+    fn refuse_account(&self, state: &AppState, secret: &str) -> AppResult<()> {
+        SkillKeys::refuse_account(self, state, secret)
+    }
 
-impl ModuleAdditions for Declarations {
-    fn add(&self, root: &std::path::Path, manifest: &mut crate::space::api::ModuleManifest) {
-        ModuleSkills::merge(&Modules, root, manifest)
+    fn shown_owner(&self, state: &AppState, secret: &str) -> AppResult<Option<Value>> {
+        Ok(SkillKeys::owner(self, state, secret)?.map(|owner| owner.shown(state.try_space().as_ref())))
+    }
+
+    fn check_change(&self, state: &AppState, args: &Value, id: &str, kind: &str) -> AppResult<KeyChange> {
+        let change = SkillKeys::read_change(self, state, args)?;
+        SkillKeys::check_change(self, state, &change, id, kind)?;
+        Ok(Box::new(move |state, id| SkillKeys::apply_change(&VaultKeys, state, change, id)))
+    }
+
+    fn forget(&self, state: &AppState, secret: &str) -> AppResult<()> {
+        SkillKeys::forget(self, state, secret)
+    }
+}
+
+impl RequiredSkills for Modules {
+    fn missing(&self, root: &std::path::Path, skill: Option<&str>, skills: &[String]) -> Vec<String> {
+        ModuleSkills::missing(self, root, skill, skills)
     }
 }
 
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
+impl ModuleAdditions for Modules {
+    fn merge(&self, root: &Path, manifest: &mut ModuleManifest) {
+        ModuleSkills::merge(self, root, manifest);
+    }
+}
+
 pub fn register(ports: &Ports) {
-    ports.provide::<dyn ModuleAdditions>(Arc::new(Declarations));
     ports.provide::<dyn CodeMode>(Arc::new(Runs));
     ports.provide::<dyn SkillCommands>(Arc::new(Commands));
     ports.provide::<dyn SkillCatalog>(Arc::new(Catalog));
     ports.provide::<dyn ModuleSkills>(Arc::new(Modules));
-    crate::space::api::plugs::SKILLS.plug(Arc::new(Modules));
+    plugs().provide::<dyn ModuleAdditions>(Arc::new(Modules));
     ports.provide::<dyn SkillKeys>(Arc::new(VaultKeys));
+    ports.provide::<dyn ReservedKeys>(Arc::new(VaultKeys));
+    ports.provide::<dyn RequiredSkills>(Arc::new(Modules));
 }

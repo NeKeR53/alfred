@@ -11,97 +11,27 @@
 //! si l’un d’eux a changé depuis la fin du tour.
 
 use std::collections::BTreeSet;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
 
+use serde::Serialize;
+
+use super::adapters::snapshot_git::Repo;
 use crate::kernel::error::{AppError, AppResult};
-use crate::platform::git::{self, FileLines};
 use crate::kernel::layout::{GENERATED, LOCAL_DIR};
 
 /// Raison donnée quand l’espace n’a pas de dépôt git.
 pub const NO_GIT: &str =
     crate::kernel::i18n::fr("L’espace de travail n’est pas un dépôt git : Alfred ne peut pas annuler ce que l’agent y modifie.");
 
-/// Le dépôt qui contient l’espace, et le chemin de l’espace dans ce dépôt (`""` s’il en est la racine).
-struct Repo<'a> {
-    root: &'a Path,
-    prefix: String,
+/// Lignes ajoutées et retirées d’un fichier.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct FileLines {
+    pub added: u64,
+    pub removed: u64,
 }
 
-impl<'a> Repo<'a> {
-    fn open(root: &'a Path) -> AppResult<Option<Self>> {
-        if !root.is_dir() {
-            return Ok(None);
-        }
-        git::ensure_safe_config_allowing(root, &[])?;
-        // Hors d’un dépôt, `rev-parse` échoue : pas de photo possible.
-        match git::run_unchecked(root, &["rev-parse", "--show-prefix"], &[]) {
-            Ok(prefix) => Ok(Some(Self {
-                root,
-                prefix: String::from_utf8_lossy(&prefix).trim().to_string(),
-            })),
-            Err(_) => Ok(None),
-        }
-    }
-
-    fn git(&self, args: &[&str], env: &[(&str, String)]) -> AppResult<Vec<u8>> {
-        git::run_unchecked(self.root, args, env)
-    }
-
-    fn text(&self, args: &[&str]) -> AppResult<String> {
-        Ok(String::from_utf8_lossy(&self.git(args, &[])?)
-            .trim()
-            .to_string())
-    }
-
-    /// Index temporaire, retiré quand la valeur rendue est lâchée.
-    fn temporary_index(&self) -> AppResult<TemporaryIndex> {
-        let dir = self.root.join(LOCAL_DIR).join("tmp");
-        std::fs::create_dir_all(&dir)?;
-        Ok(TemporaryIndex(dir.join(format!(
-            "photo-{}.index",
-            uuid::Uuid::new_v4().simple()
-        ))))
-    }
-
-    /// Arbre d’un commit, ramené à l’espace quand il est dans un sous-dossier du dépôt.
-    fn tree_of(&self, commit: &str) -> AppResult<String> {
-        let spec = match self.prefix.trim_end_matches('/') {
-            "" => format!("{commit}^{{tree}}"),
-            prefix => format!("{commit}:{prefix}"),
-        };
-        self.text(&["rev-parse", "--verify", "-q", &spec])
-    }
-
-    fn empty_tree(&self) -> AppResult<String> {
-        Ok(String::from_utf8_lossy(&git::run_with_input_env(
-            self.root,
-            &["mktree", "-z"],
-            b"",
-            &[],
-        )?)
-        .trim()
-        .to_string())
-    }
-
-    fn has_tree(&self, tree: &str) -> bool {
-        self.git(&["cat-file", "-e", &format!("{tree}^{{tree}}")], &[])
-            .is_ok()
-    }
-}
-
-struct TemporaryIndex(PathBuf);
-
-impl TemporaryIndex {
-    fn env(&self) -> [(&'static str, String); 1] {
-        [("GIT_INDEX_FILE", self.0.to_string_lossy().to_string())]
-    }
-}
-
-impl Drop for TemporaryIndex {
-    fn drop(&mut self) {
-        crate::kernel::adapters::best_effort::remove_file(&self.0);
-        crate::kernel::adapters::best_effort::remove_file(&self.0.with_extension("index.lock"));
-    }
+fn repo(root: &Path) -> AppResult<Repo<'_>> {
+    Repo::open(root)?.ok_or_else(|| AppError::new(NO_GIT))
 }
 
 /// Photo de l’espace : l’identifiant d’un arbre git, ou `None` si l’espace n’a pas de dépôt git.
@@ -110,54 +40,33 @@ pub fn take(root: &Path) -> AppResult<Option<String>> {
         return Ok(None);
     };
     let index = repo.temporary_index()?;
-    let env = index.env();
-    // La copie de l’index de l’utilisateur évite de relire tous les fichiers ; elle seule est modifiée.
-    if let Ok(path) = repo.text(&["rev-parse", "--path-format=absolute", "--git-path", "index"]) {
-        // Sans copie, la photo relit tous les fichiers : plus lente, mais juste.
-        if let Err(error) = std::fs::copy(&path, &index.0) {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                log::warn!("index git non copié ({path}) : {error}");
-            }
-        }
+    // La copie de l’index de l’utilisateur évite de relire tous les fichiers ; elle seule est modifiée. Sans copie, la
+    // photo relit tous les fichiers : plus lente, mais juste.
+    if let Err((path, error)) = repo.copy_user_index(&index) {
+        log::warn!("index git non copié ({path}) : {error}");
     }
     // `.alfred/` (bases, sauvegardes, cet index) n’entre jamais dans la photo, ni la doc qu’Alfred réécrit à chaque
     // ouverture (`layout::GENERATED`) : sans index de l’utilisateur qui la connaisse, elle serait relue à chaque photo,
     // et une ouverture qui vient de l’écrire passe le budget de la photo sous Windows (plus de 5 s pour ses quelque
     // 200 fichiers, mesuré en CI). Un chemin déjà ignoré ne doit pas être nommé : git refuse un chemin ignoré cité
-    // dans la commande. Un seul `check-ignore` les trie tous (code 1 : aucun n’est ignoré).
+    // dans la commande. Un seul `check-ignore` les trie tous.
     let local = format!("{LOCAL_DIR}/");
     let candidates: Vec<&str> = std::iter::once(local.as_str()).chain(GENERATED.iter().copied()).collect();
-    let mut check = vec!["check-ignore", "--"];
-    check.extend(&candidates);
-    let ignored = repo.text(&check).unwrap_or_default();
-    let ignored: BTreeSet<&str> = ignored.lines().map(str::trim).collect();
-    let excludes: Vec<String> = candidates
-        .iter()
-        .filter(|path| !ignored.contains(**path))
-        .map(|path| format!(":(exclude){}", path.trim_end_matches('/')))
-        .collect();
-    let mut add = vec!["add", "-A", "--ignore-errors", "--", "."];
-    add.extend(excludes.iter().map(String::as_str));
-    let write = |repo: &Repo| -> AppResult<String> {
-        repo.git(&add, &env)?;
-        let prefix = format!("--prefix={}", repo.prefix);
-        let mut args = vec!["write-tree"];
-        if !repo.prefix.is_empty() {
-            args.push(&prefix);
-        }
-        Ok(String::from_utf8_lossy(&repo.git(&args, &env)?)
-            .trim()
-            .to_string())
-    };
-    match write(&repo) {
+    let excludes = excludes(&candidates, &repo.ignored(&candidates));
+    match repo.write_tree(&index, &excludes) {
         Ok(tree) => Ok(Some(tree)),
         // Un index de l’utilisateur en pleine fusion (entrées en conflit) : la photo repart d’un index vide.
         Err(_) => {
-            crate::kernel::adapters::best_effort::remove_file(&index.0);
-            repo.git(&["read-tree", "--empty"], &env)?;
-            write(&repo).map(Some)
+            repo.empty_index(&index)?;
+            repo.write_tree(&index, &excludes).map(Some)
         }
     }
+}
+
+/// Les exclusions à donner à git : les chemins `candidates` qu’il n’ignore pas déjà (`ignored`, un par ligne).
+fn excludes(candidates: &[&str], ignored: &str) -> Vec<String> {
+    let ignored: BTreeSet<&str> = ignored.lines().map(str::trim).collect();
+    candidates.iter().filter(|path| !ignored.contains(**path)).map(|path| format!(":(exclude){}", path.trim_end_matches('/'))).collect()
 }
 
 /// Fichiers changés entre deux photos, avec leurs lignes ajoutées et retirées (`None` pour un fichier binaire).
@@ -166,23 +75,14 @@ pub fn changes(
     before: &str,
     after: &str,
 ) -> AppResult<Vec<(String, Option<FileLines>)>> {
-    let repo = Repo::open(root)?.ok_or_else(|| AppError::new(NO_GIT))?;
+    let repo = repo(root)?;
     check_id(before)?;
     check_id(after)?;
-    let output = repo.git(
-        &[
-            "diff-tree",
-            "-r",
-            "-z",
-            "--numstat",
-            "--no-renames",
-            before,
-            after,
-        ],
-        &[],
-    )?;
-    let output = String::from_utf8_lossy(&output);
-    Ok(output
+    Ok(numstat(&repo.diff("--numstat", before, after)?))
+}
+
+fn numstat(output: &str) -> Vec<(String, Option<FileLines>)> {
+    output
         .split('\0')
         .filter(|entry| !entry.is_empty())
         .filter_map(|entry| {
@@ -195,12 +95,12 @@ pub fn changes(
                 .map(|(added, removed)| FileLines { added, removed });
             Some((path.to_string(), lines))
         })
-        .collect())
+        .collect()
 }
 
 /// Les deux photos d’un tour enregistré par un commit, du temps où Alfred commitait chaque tour.
 pub fn commit_trees(root: &Path, commit: &str) -> AppResult<(String, String)> {
-    let repo = Repo::open(root)?.ok_or_else(|| AppError::new(NO_GIT))?;
+    let repo = repo(root)?;
     check_id(commit)?;
     let after = repo.tree_of(commit).map_err(|_| gone())?;
     let before = match repo.tree_of(&format!("{commit}~1")) {
@@ -244,26 +144,14 @@ fn check_path(path: &str) -> AppResult<()> {
 /// contenu remis, fichier supprimé recréé). Refuse sans rien toucher si l’un d’eux a changé depuis `after`. Rend les
 /// fichiers remis.
 pub fn undo(root: &Path, before: &str, after: &str) -> AppResult<Vec<String>> {
-    let repo = Repo::open(root)?.ok_or_else(|| AppError::new(NO_GIT))?;
+    let repo = repo(root)?;
     check_id(before)?;
     check_id(after)?;
     if !repo.has_tree(before) || !repo.has_tree(after) {
         return Err(gone());
     }
     // Statut de chaque fichier du tour : `A` créé (à retirer), sinon modifié ou supprimé (à remettre).
-    let status = repo.git(
-        &[
-            "diff-tree",
-            "-r",
-            "-z",
-            "--name-status",
-            "--no-renames",
-            before,
-            after,
-        ],
-        &[],
-    )?;
-    let status = String::from_utf8_lossy(&status);
+    let status = repo.diff("--name-status", before, after)?;
     let mut fields = status.split('\0').filter(|field| !field.is_empty());
     let mut created = Vec::new();
     let mut restored = Vec::new();
@@ -280,27 +168,12 @@ pub fn undo(root: &Path, before: &str, after: &str) -> AppResult<Vec<String>> {
     }
     // Un fichier du tour modifié depuis : l’utilisateur ou un autre tour y a travaillé, on ne l’écrase pas.
     let now = take(root)?.ok_or_else(|| AppError::new(NO_GIT))?;
-    let since = repo.git(
-        &[
-            "diff-tree",
-            "-r",
-            "-z",
-            "--name-only",
-            "--no-renames",
-            after,
-            &now,
-        ],
-        &[],
-    )?;
-    let since: BTreeSet<String> = String::from_utf8_lossy(&since)
-        .split('\0')
-        .filter(|path| !path.is_empty())
-        .map(str::to_string)
-        .collect();
+    let since = repo.diff("--name-only", after, &now)?;
+    let since: BTreeSet<&str> = since.split('\0').filter(|path| !path.is_empty()).collect();
     let touched: Vec<&String> = created
         .iter()
         .chain(&restored)
-        .filter(|path| since.contains(*path))
+        .filter(|path| since.contains(path.as_str()))
         .collect();
     if !touched.is_empty() {
         let list = touched
@@ -314,15 +187,15 @@ pub fn undo(root: &Path, before: &str, after: &str) -> AppResult<Vec<String>> {
         ));
     }
     for path in &created {
-        remove_file(root, path)?;
+        repo.remove_created(path)?;
     }
-    checkout(&repo, before, &restored)?;
+    repo.checkout(before, &restored)?;
     Ok(created.into_iter().chain(restored).collect())
 }
 
 /// Remet un fichier dans son état d’avant `commit` (le contenu qu’il avait au commit parent), sans commit.
 pub fn restore_before(root: &Path, commit: &str, path: &str) -> AppResult<()> {
-    let repo = Repo::open(root)?.ok_or_else(|| AppError::new(NO_GIT))?;
+    let repo = repo(root)?;
     check_id(commit)?;
     check_path(path)?;
     let before = repo.tree_of(&format!("{commit}~1")).map_err(|_| {
@@ -330,71 +203,18 @@ pub fn restore_before(root: &Path, commit: &str, path: &str) -> AppResult<()> {
             "« {path} » n’existait pas avant ce commit : il n’y a pas d’ancien contenu à remettre."
         ))
     })?;
-    let listed = repo.git(&["ls-tree", "-z", "--name-only", &before, "--", path], &[])?;
-    if listed.is_empty() {
+    if !repo.lists(&before, path)? {
         return Err(AppError::new(format!(
             "« {path} » n’existait pas avant ce commit : il n’y a pas d’ancien contenu à remettre."
         )));
     }
-    checkout(&repo, &before, &[path.to_string()])
-}
-
-/// Écrit ces fichiers tels qu’ils sont dans l’arbre `tree`, par un index temporaire : l’index de l’utilisateur ne bouge
-/// pas.
-fn checkout(repo: &Repo, tree: &str, paths: &[String]) -> AppResult<()> {
-    if paths.is_empty() {
-        return Ok(());
-    }
-    let index = repo.temporary_index()?;
-    let env = index.env();
-    let prefix = format!("--prefix={}", repo.prefix);
-    let mut args = vec!["read-tree"];
-    if !repo.prefix.is_empty() {
-        args.push(&prefix);
-    }
-    args.push(tree);
-    repo.git(&args, &env)?;
-    // Un dossier à la place d’un fichier à remettre (ou l’inverse) : il part d’abord.
-    for path in paths {
-        let target = repo.root.join(path);
-        if target.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
-            std::fs::remove_dir_all(&target)?;
-        }
-    }
-    let input: Vec<u8> = paths
-        .iter()
-        .flat_map(|path| path.bytes().chain([0]))
-        .collect();
-    git::run_with_input_env(
-        repo.root,
-        &["checkout-index", "-f", "-z", "--stdin"],
-        &input,
-        &env,
-    )?;
-    Ok(())
-}
-
-/// Retire un fichier créé par le tour, puis ses dossiers devenus vides, sans remonter au-delà de l’espace.
-fn remove_file(root: &Path, path: &str) -> AppResult<()> {
-    let target = root.join(path);
-    match target.symlink_metadata() {
-        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(&target)?,
-        Ok(_) => std::fs::remove_file(&target)?,
-        Err(_) => return Ok(()),
-    }
-    let mut parent = target.parent();
-    while let Some(dir) = parent {
-        if dir == root || std::fs::remove_dir(dir).is_err() {
-            break;
-        }
-        parent = dir.parent();
-    }
-    Ok(())
+    repo.checkout(&before, &[path.to_string()])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::platform::git;
     use std::fs;
 
     fn repo() -> tempfile::TempDir {

@@ -49,15 +49,6 @@ pub struct Options<'a> {
     pub cache: PathBuf,
 }
 
-impl Default for Options<'static> {
-    fn default() -> Self {
-        Self { converters: &[Converter::LibreOffice, Converter::App], max_side: SHOW_MAX_SIDE, cache: std::env::temp_dir().join("alfred-pages") }
-    }
-}
-
-/// Plus grand côté d’une page montrée, en pixels.
-const SHOW_MAX_SIDE: f32 = 1_600.0;
-
 /// Lire le texte d’un fichier.
 pub trait Reading: Send + Sync {
     /// Lecture complète pour un agent : texte, OCR et description réglés pour Alfred. `ocr_only` : l’OCR seul. Bloquant.
@@ -74,6 +65,12 @@ pub trait Reading: Send + Sync {
     fn ask_for_module(&self, state: &AppState, module: &str, image: &[u8], question: &str) -> AppResult<Value>;
     /// Le moteur de vision d’un module : `{ ready, where, model }`. Bloquant.
     fn vision_for_module(&self, state: &AppState, module: &str) -> AppResult<Value>;
+}
+
+/// Ce qui attend qu’un fichier devienne lisible. Tenu par qui garde des fichiers en attente.
+pub trait TextWaiting: Send + Sync {
+    /// Le lecteur d’images est prêt.
+    fn reader_ready(&self);
 }
 
 /// Produire un document.

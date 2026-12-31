@@ -8,7 +8,7 @@ use super::*;
 use crate::accounts::clients::testing::test_state;
 
 /// Fichiers dont les littéraux à points ne sont pas des commandes (git, processus, événements d’un harnais).
-const NOT_DISPATCHERS: [&str; 4] = ["platform/git.rs", "accounts/folder_git.rs", "pill/stage_windows.rs", "agents/opencode/"];
+const NOT_DISPATCHERS: [&str; 4] = ["platform/git.rs", "accounts/folder_git.rs", "pill/adapters/bar_windows.rs", "agents/opencode/"];
 
 fn files(dir: &Path, extensions: &[&str], found: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap().flatten() {

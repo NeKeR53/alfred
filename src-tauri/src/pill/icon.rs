@@ -4,10 +4,11 @@
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
-use tauri::AppHandle;
 
 use super::face::{self, Badge, Face, Rgb};
-use crate::kernel::contracts::app::TRAY_ID;
+use super::adapters::tray;
+pub use super::adapters::tray::{first_image as first, with_icon};
+use super::Screen;
 
 /// Ce que l’icône doit montrer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -72,19 +73,6 @@ fn change(edit: impl FnOnce(&mut Wanted) -> bool) {
     }
 }
 
-/// Lit ou règle l’icône, sur le fil principal et nulle part ailleurs. `TrayIcon` compte ses copies sans verrou (`Rc`) : la
-/// cloner ou la rendre depuis un autre fil fausse le compte, libère l’icône trop tôt et ferme Alfred. Seul le résultat
-/// revient ; `None` : pas d’icône, rien de lu, ou Alfred qui se ferme.
-pub fn with_icon<T: Send + 'static>(app: &AppHandle, act: impl FnOnce(&tauri::tray::TrayIcon) -> Option<T> + Send + 'static) -> Option<T> {
-    let (sender, receiver) = std::sync::mpsc::channel();
-    let owner = app.clone();
-    app.run_on_main_thread(move || {
-        let _ = sender.send(owner.tray_by_id(TRAY_ID).and_then(|tray| act(&tray)));
-    })
-    .ok()?;
-    receiver.recv().ok().flatten()
-}
-
 /// Montre cet état, et ce qui attend l’utilisateur.
 pub fn show(look: Look, count: usize) {
     change(|wanted| {
@@ -115,14 +103,14 @@ fn colors(dark: bool, accent: Rgb) -> (Rgb, Rgb) {
 }
 
 /// Le fil de l’icône : il dort tant que rien ne change, et ne tourne que si l’anneau tourne.
-pub fn start(app: &AppHandle) {
+pub fn start(screen: &Screen) {
     if std::mem::replace(&mut wanted().running, true) {
         return;
     }
-    let app = app.clone();
+    let screen = screen.clone();
     std::thread::spawn(move || {
         let (mut step, mut last, mut kept) = (0u8, None, std::collections::HashMap::new());
-        let mut bar = look_of_bar(&app);
+        let mut bar = tray::look_of_bar(&screen);
         loop {
             let (look, badge, accent, round) = {
                 let wanted = wanted();
@@ -130,7 +118,7 @@ pub fn start(app: &AppHandle) {
             };
             // La barre change de couleur ou d’échelle : relue une fois par tour, ou par minute au repos.
             if step == 0 || look.step().is_none() {
-                bar = look_of_bar(&app);
+                bar = tray::look_of_bar(&screen);
             }
             let (ink, accent) = colors(bar.dark, accent);
             let face = look.face(step);
@@ -140,7 +128,7 @@ pub fn start(app: &AppHandle) {
                     kept.clear();
                 }
                 let image = kept.entry(picture).or_insert_with(|| face::draw(bar.size, &SHAPE, face, badge, ink, accent));
-                paint(&app, image, bar.size, badge.is_none() && (face == Face::Rest || face == Face::Muted));
+                tray::paint(&screen, image, bar.size, badge.is_none() && (face == Face::Rest || face == Face::Muted));
                 last = Some(picture);
             }
             step = (step + 1) % face::STEPS;
@@ -153,107 +141,16 @@ pub fn start(app: &AppHandle) {
     });
 }
 
-struct BarLook {
-    dark: bool,
-    /// Côté de l’image, en pixels.
-    size: u32,
-}
-
-#[cfg(target_os = "macos")]
-mod system {
-    use super::*;
-    use std::ffi::c_void;
-
-    pub const SHAPE: face::Shape = face::MAC;
-    /// 20 points, à deux pixels par point.
-    const SIDE: f64 = 20.0;
-    const SIZE: u32 = 40;
-
-    unsafe extern "C" {
-        fn alfred_bar_is_dark(item: *mut c_void) -> bool;
-        fn alfred_set_icon(item: *mut c_void, png: *const c_void, length: usize, side: f64, tinted: bool);
-    }
-
-    /// Lit ou règle l’icône (`NSStatusItem`) sur le fil principal ; `None` : pas d’icône, ou rien de lu.
-    pub fn with_status_item<T: Send + 'static>(app: &AppHandle, read: impl FnOnce(*mut c_void) -> Option<T> + Send + 'static) -> Option<T> {
-        with_icon(app, move |tray| {
-            tray.with_inner_tray_icon(move |tray| {
-                let item = tray.ns_status_item()?;
-                read(std::ptr::from_ref(&*item).cast_mut().cast())
-            })
-            .ok()
-            .flatten()
-        })
-    }
-
-    pub fn look_of_bar(app: &AppHandle) -> BarLook {
-        // SAFETY : sur le fil principal, avec l’icône vivante.
-        let dark = with_status_item(app, |item| Some(unsafe { alfred_bar_is_dark(item) }));
-        BarLook { dark: dark.unwrap_or(false), size: SIZE }
-    }
-
-    /// Seul, le smoking se laisse teinter par le système, comme les icônes voisines ; avec son anneau ou son compteur, il garde l’accent.
-    pub fn paint(app: &AppHandle, image: &[u8], size: u32, tinted: bool) {
-        let mut png = std::io::Cursor::new(Vec::new());
-        let written = image::RgbaImage::from_raw(size, size, image.to_vec()).map(|image| image.write_to(&mut png, image::ImageFormat::Png));
-        if !matches!(written, Some(Ok(()))) {
-            return;
-        }
-        let png = png.into_inner();
-        with_status_item(app, move |item| {
-            // SAFETY : sur le fil principal, avec l’icône vivante ; `png` vit pendant l’appel.
-            unsafe { alfred_set_icon(item, png.as_ptr().cast(), png.len(), SIDE, tinted) };
-            Some(())
-        });
-    }
-}
-
-#[cfg(windows)]
-mod system {
-    use super::*;
-    use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, SM_CXSMICON};
-
-    pub const SHAPE: face::Shape = face::WINDOWS;
-
-    /// Taille de la petite icône à l’échelle de la barre : l’image n’est jamais étirée.
-    pub fn look_of_bar(_app: &AppHandle) -> BarLook {
-        let class: Vec<u16> = "Shell_TrayWnd".encode_utf16().chain([0]).collect();
-        // SAFETY : lectures sans effet ; sans barre, l’échelle est celle de 100 %.
-        let size = unsafe {
-            let dpi = GetDpiForWindow(FindWindowW(class.as_ptr(), std::ptr::null()));
-            GetSystemMetricsForDpi(SM_CXSMICON, if dpi == 0 { 96 } else { dpi })
-        };
-        BarLook { dark: super::super::promotion::dark_bar(), size: size.clamp(16, 64) as u32 }
-    }
-
-    pub fn paint(app: &AppHandle, image: &[u8], size: u32, _tinted: bool) {
-        let image = tauri::image::Image::new_owned(image.to_vec(), size, size);
-        with_icon(app, move |tray| tray.set_icon(Some(image)).ok());
-    }
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-mod system {
-    use super::*;
-
-    pub const SHAPE: face::Shape = face::WINDOWS;
-
-    pub fn look_of_bar(_app: &AppHandle) -> BarLook {
-        BarLook { dark: false, size: 32 }
-    }
-    pub fn paint(_app: &AppHandle, _image: &[u8], _size: u32, _tinted: bool) {}
-}
-
-#[cfg(target_os = "macos")]
-pub use system::with_status_item;
-use system::{look_of_bar, paint, SHAPE};
-
-/// L’image de départ, avant que le fil ne lise la barre.
-pub fn first() -> tauri::image::Image<'static> {
+/// L’image de départ, avant que le fil ne lise la barre : ses pixels et son côté.
+pub(super) fn first_pixels() -> (Vec<u8>, u32) {
     const SIZE: u32 = 32;
-    tauri::image::Image::new_owned(face::draw(SIZE, &SHAPE, Face::Rest, None, colors(false, ACCENT).0, ACCENT), SIZE, SIZE)
+    (face::draw(SIZE, &SHAPE, Face::Rest, None, colors(false, ACCENT).0, ACCENT), SIZE)
 }
+
+#[cfg(target_os = "macos")]
+const SHAPE: face::Shape = face::MAC;
+#[cfg(not(target_os = "macos"))]
+const SHAPE: face::Shape = face::WINDOWS;
 
 #[cfg(test)]
 mod tests {

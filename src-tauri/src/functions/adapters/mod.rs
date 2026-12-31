@@ -4,6 +4,7 @@ pub(in crate::functions) mod file_text_store;
 pub(in crate::functions) mod jobs_store;
 pub(in crate::functions) mod module_events_store;
 pub(in crate::functions) mod module_semantic_store;
+pub(in crate::functions) mod options_file;
 pub(in crate::functions) mod schedules_store;
 pub(in crate::functions) mod team_sync_store;
 pub(in crate::functions) mod webhooks_store;

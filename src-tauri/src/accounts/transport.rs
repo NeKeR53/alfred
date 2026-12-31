@@ -11,15 +11,17 @@ use std::time::Instant;
 
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
-use reqwest::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
-use reqwest::Method;
+use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
+use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
+use crate::accounts::adapters::downloads;
+use crate::accounts::adapters::http::Reply;
 use crate::accounts::clients::{self, Granted, Profile, Sent};
-use crate::functions::api::{Live, ModuleData, Outgoing};
+use crate::accounts::api::{ModuleFiles, Outgoing, PageFeeds};
 use crate::kernel::error::{opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
@@ -171,7 +173,7 @@ pub fn disposition_name(header: &str) -> Option<String> {
 }
 
 /// Nom du fichier téléchargé : celui demandé, sinon celui du service, sinon le dernier segment du chemin.
-fn download_name(asked: Option<String>, response: &reqwest::Response, path: &str) -> String {
+fn download_name(asked: Option<String>, response: &Reply, path: &str) -> String {
     asked
         .filter(|name| !name.trim().is_empty())
         .or_else(|| {
@@ -220,36 +222,6 @@ fn temporary_dir(space: &crate::kernel::space::Space) -> std::path::PathBuf {
 /// Durée de vie d’un téléchargement temporaire que le code n’a pas déplacé.
 const TEMPORARY_LIFETIME: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
-/// Retire les téléchargements temporaires de plus d’un jour : le code devait les déplacer.
-fn sweep_temporary(dir: &std::path::Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let old = entry
-            .metadata()
-            .and_then(|meta| meta.modified())
-            .ok()
-            .and_then(|modified| modified.elapsed().ok())
-            .is_some_and(|age| age > TEMPORARY_LIFETIME);
-        if old {
-            crate::kernel::adapters::best_effort::remove_file(&entry.path());
-        }
-    }
-}
-
-/// Fichier en cours d’écriture : retiré s’il n’est pas terminé (échec, abandon, taille dépassée).
-struct Partial {
-    path: std::path::PathBuf,
-    done: bool,
-}
-
-impl Drop for Partial {
-    fn drop(&mut self) {
-        if !self.done {
-            crate::kernel::adapters::best_effort::remove_file(&self.path);
-        }
-    }
-}
-
 async fn receive_file(state: &Arc<AppState>, granted: &Granted, target: Target) -> AppResult<Value> {
     let sent = clients::send(state, &granted.client, &granted.call, Profile::Download).await?;
     if !sent.response.status().is_success() {
@@ -267,31 +239,32 @@ async fn receive_file(state: &Arc<AppState>, granted: &Granted, target: Target) 
     let (incoming, path) = if target.temporary {
         let dir = temporary_dir(&granted.space);
         crate::kernel::blocking::run(|| -> std::io::Result<()> {
-            std::fs::create_dir_all(&dir)?;
-            sweep_temporary(&dir);
+            downloads::create_folder(&dir)?;
+            // Le code devait déplacer les précédents : passé un jour, ils sont retirés.
+            downloads::remove_older_than(&dir, TEMPORARY_LIFETIME);
             Ok(())
         })?;
         let id = uuid::Uuid::new_v4().simple().to_string();
-        (None, dir.join(format!("{id}-{}", crate::agents::api::safe_name(&name))))
+        (None, dir.join(format!("{id}-{}", crate::kernel::text::safe_name(&name))))
     } else {
-        let data = state.port::<dyn ModuleData>();
+        let data = state.port::<dyn ModuleFiles>();
         let incoming = crate::kernel::blocking::run(|| data.receive(&granted.space, &granted.subject.module, &name, mime.as_deref()))?;
         let path = incoming.path.clone();
         (Some(incoming), path)
     };
-    let mut partial = Partial { path: path.with_extension("part"), done: false };
+    let mut partial = downloads::Partial { path: path.with_extension("part"), done: false };
     if incoming.is_some() {
         // Le fichier du module se nettoie lui-même (`Incoming`) : il s’écrit à sa place.
         partial.path = path.clone();
         partial.done = true;
     }
-    let mut file = tokio::fs::File::create(&partial.path).await?;
+    let mut file = downloads::create(&partial.path).await?;
     let mut redactor = Redactor::new(&secrets);
     let mut hasher = Sha256::new();
     let mut size: u64 = 0;
     loop {
         let (bytes, last) = match response.chunk().await.map_err(|error| clients::network_error(error, &secrets))? {
-            Some(chunk) => (redactor.push(&chunk), false),
+            Some(chunk) => (redactor.push(chunk.as_ref()), false),
             None => (redactor.finish(), true),
         };
         size += bytes.len() as u64;
@@ -314,7 +287,7 @@ async fn receive_file(state: &Arc<AppState>, granted: &Granted, target: Target) 
             Ok(json!({ "status": status.as_u16(), "ok": true, "headers": headers, "file": info }))
         }
         None => {
-            tokio::fs::rename(&partial.path, &path).await?;
+            downloads::rename(&partial.path, &path).await?;
             partial.done = true;
             let mime = mime.map(|mime| mime.split(';').next().unwrap_or_default().trim().to_string());
             let temporary = json!({
@@ -531,11 +504,11 @@ impl Decoder {
     }
 }
 
-async fn pump_stream(live: Arc<dyn Live>, id: String, mut response: reqwest::Response, mut decoder: Decoder, secrets: Vec<String>) {
+async fn pump_stream(live: Arc<dyn PageFeeds>, id: String, mut response: Reply, mut decoder: Decoder, secrets: Vec<String>) {
     loop {
         match response.chunk().await {
             Ok(Some(chunk)) => {
-                for event in decoder.feed(&chunk, false) {
+                for event in decoder.feed(chunk.as_ref(), false) {
                     if !live.push(&id, event) {
                         return;
                     }
@@ -570,7 +543,7 @@ async fn open_stream(state: &Arc<AppState>, granted: &Granted, format: Option<St
     let content_type = headers.get("content-type").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
     let format = Format::parse(format.as_deref(), &content_type)?;
     let space = granted.space.root.to_string_lossy().to_string();
-    let live = state.port::<dyn Live>();
+    let live = state.port::<dyn PageFeeds>();
     let id = live.open_channel(&space, &granted.subject.module, &granted.client.id, "stream", None)?;
     let decoder = Decoder::new(format, secrets.clone());
     let task = tokio::spawn(pump_stream(live.clone(), id.clone(), response, decoder, secrets));
@@ -593,7 +566,7 @@ pub async fn stream(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
 // ---------------------------------------------------------------------------------------------------------------
 
 async fn pump_socket<S>(
-    live: Arc<dyn Live>,
+    live: Arc<dyn PageFeeds>,
     id: String,
     socket: tokio_tungstenite::WebSocketStream<S>,
     mut outgoing: mpsc::Receiver<Outgoing>,
@@ -668,7 +641,7 @@ async fn open_socket(state: &Arc<AppState>, granted: &Granted) -> AppResult<Valu
         sealed: Default::default(),
     };
     let sent = clients::send(state, &granted.client, &call, Profile::Stream).await?;
-    if sent.response.status() != reqwest::StatusCode::SWITCHING_PROTOCOLS {
+    if sent.response.status() != StatusCode::SWITCHING_PROTOCOLS {
         return failed(sent, "channel").await;
     }
     let Sent { response, secrets } = sent;
@@ -684,7 +657,7 @@ async fn open_socket(state: &Arc<AppState>, granted: &Granted) -> AppResult<Valu
     let socket = tokio_tungstenite::WebSocketStream::from_raw_socket(upgraded, Role::Client, Some(config)).await;
     let (sender, receiver) = mpsc::channel(64);
     let space = granted.space.root.to_string_lossy().to_string();
-    let live = state.port::<dyn Live>();
+    let live = state.port::<dyn PageFeeds>();
     let id = live.open_channel(&space, &granted.subject.module, &granted.client.id, "socket", Some(sender))?;
     let task = tokio::spawn(pump_socket(live.clone(), id.clone(), socket, receiver, secrets));
     live.attach_channel(&id, task.abort_handle());

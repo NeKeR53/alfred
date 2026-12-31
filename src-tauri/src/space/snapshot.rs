@@ -1,10 +1,8 @@
 //! Calculer la vue de l’espace : modules, menu, pages, fonctions et problèmes.
 
-use crate::agents::api::PageCheck;
-use crate::space::api::plugs::{CODE, ENGINES, MODULE_AGENTS, PROGRAMS, RUNS, SERVICES};
+use crate::space::api::plugs::{held, AgentDeclarations, ModuleCode, ModuleModels, ModulePrograms, ModuleServices};
 use super::*;
-use crate::studio::api::Diagnostic;
-use crate::space::api::code_fingerprint;
+use super::adapters::page_files as files;
 
 /// Empreinte du code d’un module : chemin, taille et date de chaque fichier, dossiers cachés exceptés. Un fichier
 /// écrit, ajouté ou retiré la change ; les données (base, fichiers déposés) sont rangées ailleurs et n’y entrent pas.
@@ -210,7 +208,7 @@ impl Space {
                     ),
                 });
             }
-            let client = SERVICES.get().find(self, &section.module, &need);
+            let client = held::<dyn ModuleServices>().find(self, &section.module, &need);
             for page in section.pages.iter().filter(|page| page.per_instance.is_some()) {
                 account_pages.push(AccountPage {
                     reference: page.reference.clone(),
@@ -332,7 +330,7 @@ impl Space {
         // Chaque compte d’un client qui a des pages par compte figure, même sans page ajoutée.
         for page in &account_pages {
             if let Some(client) = page.client.as_deref() {
-                if let Ok(Some(def)) = SERVICES.get().get(self, client) {
+                if let Ok(Some(def)) = held::<dyn ModuleServices>().get(self, client) {
                     for instance in &def.accounts {
                         accounts.entry(account_key(client, &instance.id)).or_default();
                     }
@@ -372,10 +370,10 @@ impl Space {
 
         problems.extend(dependency_problems(&modules));
         for module in &modules {
-            for message in ENGINES.get().manifest_problems(module) {
+            for message in held::<dyn ModuleModels>().manifest_problems(module) {
                 problems.push(Problem { module: module.id.clone(), message });
             }
-            for message in PROGRAMS.get().python_problems(&module.python.requirements, module.python.version.as_deref(), &module.python.unknown.keys().cloned().collect::<Vec<_>>()) {
+            for message in held::<dyn ModulePrograms>().python_problems(&module.python.requirements, module.python.version.as_deref(), &module.python.unknown.keys().cloned().collect::<Vec<_>>()) {
                 problems.push(Problem { module: module.id.clone(), message });
             }
             for message in module.skill_link.iter().flat_map(|link| link.problems.clone()) {
@@ -383,11 +381,11 @@ impl Space {
             }
             let from_skill = |tool: &String| module.skill_link.as_ref().is_some_and(|link| link.cli.contains(tool));
             for (tool, decl) in module.cli.iter().filter(|(tool, _)| !from_skill(tool)) {
-                for message in PROGRAMS.get().cli_problems("module.json", tool, decl, &module.clients) {
+                for message in held::<dyn ModulePrograms>().cli_problems("module.json", tool, decl, &module.clients) {
                     problems.push(Problem { module: module.id.clone(), message });
                 }
             }
-            for message in MODULE_AGENTS.get().agent_problems(&module.agent) {
+            for message in held::<dyn AgentDeclarations>().agent_problems(&module.agent) {
                 problems.push(Problem { module: module.id.clone(), message });
             }
         }
@@ -404,13 +402,13 @@ impl Space {
         let module_hidden = |module: &str| hidden_modules.contains(module);
         let page_override = |reference: &str| manifest.layout.overrides.get(&format!("page:{reference}"));
         let mut pages: Vec<(ResolvedPage, Placement)> = Vec::new();
-        let libraries = |module: &str| CODE.get().libraries(&self.module_dir(module));
+        let libraries = |module: &str| held::<dyn ModuleCode>().libraries(&self.module_dir(module));
         for module in &modules {
             for page in &module.pages {
                 let reference = format!("{}/{}", module.id, page.id);
                 let overridden = page_override(&reference);
                 let file = self.page_file(&module.id, &page.id);
-                let (missing, errors) = match fs::read_to_string(&file) {
+                let (missing, errors) = match files::code(&file) {
                     // Page agent : pas de TSX ; sa déclaration se vérifie à la place.
                     _ if page.agent.is_some() => {
                         let exists = |owner: &str, name: &str| {
@@ -424,11 +422,11 @@ impl Space {
                                 per_instance: page.per_instance.as_ref().is_some_and(|need| !need.trim().is_empty()),
                                 agent,
                             };
-                            RUNS.get().page_problems(&check, &exists)
+                            held::<dyn AgentDeclarations>().page_problems(&check, &exists)
                         });
                         (false, found.into_iter().map(|message| Diagnostic { message, line: None, column: None }).collect())
                     }
-                    Ok(source) => (false, CODE.get().errors(&source, "page.tsx", 1, &libraries(&module.id))),
+                    Ok(source) => (false, held::<dyn ModuleCode>().errors(&source, "page.tsx", 1, &libraries(&module.id))),
                     Err(_) => (true, Vec::new()),
                 };
                 let placement = overridden
@@ -489,8 +487,8 @@ impl Space {
                 let id = format!("{}/{}", module.id, section.id);
                 let overridden = manifest.layout.overrides.get(&format!("section:{id}"));
                 let icon = overridden.and_then(|o| o.icon.clone()).or_else(|| section.icon.clone());
-                let icon_url = match icon.as_deref().filter(|icon| crate::platform::section_icons::is_image(icon)) {
-                    Some(image) => match crate::platform::section_icons::data_url(&self.module_dir(&module.id), image) {
+                let icon_url = match icon.as_deref().filter(|icon| files::names_image(icon)) {
+                    Some(image) => match files::icon_data_url(&self.module_dir(&module.id), image) {
                         Ok(url) => Some(url),
                         Err(reason) => {
                             problems.push(Problem {
@@ -560,7 +558,7 @@ impl Space {
             for need in &template.needs {
                 let key = if need.contains('/') { need.clone() } else { format!("{}/{need}", template.module) };
                 compatible_clients.entry(key).or_insert_with(|| {
-                    SERVICES.get().compatible(self, &template.module, need).into_iter().map(|client| client.id).collect()
+                    held::<dyn ModuleServices>().compatible(self, &template.module, need).into_iter().map(|client| client.id).collect()
                 });
             }
         }
@@ -608,12 +606,12 @@ impl Space {
         for module in &modules {
             for function in &module.functions {
                 let file = self.function_path(&module.id, function);
-                let (missing, mut errors) = match fs::read_to_string(&file) {
+                let (missing, mut errors) = match files::code(&file) {
                     Ok(_) if function.runtime.is_script() => (false, Vec::new()),
-                    Ok(source) => (false, CODE.get().errors(&source, "function.ts", 1, &libraries(&module.id))),
+                    Ok(source) => (false, held::<dyn ModuleCode>().errors(&source, "function.ts", 1, &libraries(&module.id))),
                     Err(_) => (true, Vec::new()),
                 };
-                if let Some(message) = PROGRAMS.get().missing(function.runtime) {
+                if let Some(message) = held::<dyn ModulePrograms>().missing(function.runtime) {
                     errors.push(Diagnostic { message, line: None, column: None });
                 }
                 functions.push(ResolvedFunction {
@@ -660,7 +658,7 @@ impl Space {
             sections,
             settings_pages,
             conversation_views,
-            modules: summaries(&modules, &module_hidden, |id| code_fingerprint(&self.module_dir(id))),
+            modules: summaries(&modules, &module_hidden, |id| files::module_print(&self.module_dir(id))),
             functions,
             bindings: manifest.bindings,
             problems,

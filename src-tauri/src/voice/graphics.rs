@@ -26,7 +26,7 @@ fn strong_enough(adapters: &[Adapter]) -> bool {
 /// La voix d’Alfred parle-t-elle sans attendre sur cet ordinateur ? Lu une fois : la carte ne change pas en route.
 pub fn fits_alfred_voice() -> bool {
     static FITS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *FITS.get_or_init(|| qwentts_sys::available() && has_card())
+    *FITS.get_or_init(|| super::adapters::qwen_engine::available() && has_card())
 }
 
 /// Les Mac pris en charge ont tous une puce graphique qui suffit.

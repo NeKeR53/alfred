@@ -17,10 +17,8 @@ use crate::kernel::space::{valid_id, Space};
 use crate::kernel::state::AppState;
 
 pub mod scripts;
-pub mod shell;
-pub mod skill_files;
 
-pub use shell::{Granted, Shell};
+pub use crate::skills::api::shell::{Granted, Shell};
 
 /// Les fiches des agents, et l’agent d’une conversation.
 pub trait Roster: Send + Sync {
@@ -52,10 +50,6 @@ pub trait Sessions: Send + Sync {
     fn harness_of(&self, state: &AppState, conversation: &str) -> Option<Harness>;
     fn turn_of(&self, state: &AppState, conversation: &str) -> Option<String>;
     fn cwd_of(&self, state: &AppState, conversation: &str) -> Option<String>;
-    /// Ce qu’il faut pour lancer une commande de skill comme la session ouverte ; `None` sans session surveillée.
-    fn skill_watch(&self, state: &AppState, conversation: &str) -> Option<SkillWatch>;
-    /// La même chose pour le script gardé d’un agent, sans session.
-    fn agent_skill_watch(&self, state: &AppState, agent: &str) -> AppResult<SkillWatch>;
     /// Chemin complet et taille d’un fichier cité par un agent.
     fn file_to_show(&self, reference: &str) -> AppResult<(PathBuf, u64)>;
     /// Chemin complet d’une image citée par un agent, si elle peut s’afficher.
@@ -162,26 +156,7 @@ pub trait Runs: Send + Sync {
 /// L’attente d’une réponse déjà inscrite : appelée avec la durée, elle rend l’option choisie. Lâchée, elle se retire.
 pub type PendingAnswer = Box<dyn FnOnce(Duration) -> BoxFuture<'static, Option<String>> + Send>;
 
-/// Les gardes du shell d’un agent : ce qu’une commande de skill lancée pour lui a le droit d’être.
-pub struct SkillWatch {
-    pub watch: Arc<Watch>,
-    /// Dossiers des skills de sa fiche.
-    pub homes: Vec<PathBuf>,
-    /// Il décide seul, sans demande.
-    pub free: bool,
-}
-
-/// Ce que la vérification d’une page agent lit de son module et d’elle.
-pub struct PageCheck<'a> {
-    pub module: &'a str,
-    /// Fonctions que le module déclare.
-    pub functions: Vec<&'a str>,
-    /// La page est dans une section du menu.
-    pub in_tab: bool,
-    /// La page suit les comptes d’un service.
-    pub per_instance: bool,
-    pub agent: &'a AgentPageDecl,
-}
+pub use crate::space::api::PageCheck;
 
 pub use crate::ai::api::simple_value;
 use crate::ai::api::harness_name;
@@ -195,7 +170,7 @@ pub enum Provider {
 }
 
 /// Les identifiants des harnais ([`Provider::id`]).
-pub(crate) use crate::ai::api::HARNESSES as PROVIDERS;
+pub(crate) use crate::skills::api::PROVIDERS;
 
 impl Provider {
     /// Identifiant du harnais, celui que gardent les conversations et les tâches déléguées.
@@ -388,24 +363,6 @@ pub struct AutomationPage {
     pub(crate) spec: Option<(String, String, String)>,
 }
 
-pub fn safe_name(name: &str) -> String {
-    let cleaned: String = name
-        .chars()
-        .map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') { c } else { '_' })
-        .collect();
-    let cleaned = cleaned.trim_matches(|c| c == '.' || c == ' ').to_string();
-    if cleaned.is_empty() {
-        "fichier".to_string()
-    } else if crate::kernel::space::windows_reserved(&cleaned) {
-        // `CON.txt`, `nul.png`… ne peuvent pas être créés sous Windows.
-        format!("_{}", cleaned.chars().take(119).collect::<String>())
-    } else {
-        cleaned.chars().take(120).collect()
-    }
-}
-
-/// Raison notée pour une écriture sans carte, hors d’« Accord à chaque action ».
-pub const FREE_REASON: &str = "sans carte, l’autonomie de la conversation ne la demande pas";
 
 /// Laquelle prendre, partout où un agent apprend à parler à l’utilisateur : l’aide de `notify` et de `ask_user`, les
 /// chartes, un passage, la pastille.

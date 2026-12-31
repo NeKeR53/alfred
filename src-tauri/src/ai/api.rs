@@ -4,7 +4,7 @@
 //! d’autres contrats. Un appelant passe par `state.port::<dyn ai::api::…>()` (`docs/domaines.md`).
 
 use std::collections::{BTreeSet, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
@@ -263,12 +263,6 @@ pub trait MemoryConsent: Send + Sync {
     fn uses_online(&self, state: &AppState) -> AppResult<bool>;
     /// L’utilisateur vient de choisir le modèle qui range.
     fn allow_online(&self, state: &AppState) -> AppResult<()>;
-}
-
-/// Ce que d’autres fichiers ajoutent à la déclaration d’un module.
-pub trait ModuleAdditions: Send + Sync {
-    /// Complète le manifeste, en mémoire.
-    fn add(&self, root: &Path, manifest: &mut ModuleManifest);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

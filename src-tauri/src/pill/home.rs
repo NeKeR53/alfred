@@ -1,6 +1,6 @@
 //! Alfred chez lui dans la barre des tâches de Windows (AP-126) : lui et tous ses agents en ligne, au milieu de la place
 //! libre. Tout est calcul ici : des rectangles entrent, une place sort. La lecture de la barre est dans
-//! `stage_windows.rs`, la fenêtre dans `stage.rs`.
+//! `adapters/bar_windows.rs`, la fenêtre dans `stage.rs`.
 //!
 //! - **Démarrer au centre** : au milieu, entre le bord gauche (ou la météo) et Démarrer.
 //! - **Démarrer à gauche** : au milieu, entre la dernière application et l’heure (ou la météo, si elle est là).

@@ -16,7 +16,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 pub use crate::functions::api::{declaration_problems, requirement, Op};
-use crate::accounts::api::OptionsFile;
+use crate::functions::adapters::options_file::OptionsFile;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
 use crate::kernel::space::Space;

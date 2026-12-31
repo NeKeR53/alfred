@@ -239,7 +239,7 @@ pub fn mirror_approval(
     always: bool,
 ) -> bool {
     let Some(app) = APP.get() else { return false };
-    let focused = !always && windows::alfred_focused(app);
+    let focused = !always && window::alfred_focused(app);
     if !pill().mirrors(id, focused) {
         return false;
     }

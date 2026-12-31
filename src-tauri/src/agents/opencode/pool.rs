@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use super::enclosure::{Runtime, Sandbox};
-use super::server::Server;
+use crate::agents::adapters::folders;
+use crate::agents::adapters::opencode_server::{user_config_content, Server};
 use crate::agents::pool::{Pool, Pooled};
 use crate::kernel::error::AppResult;
 
@@ -44,20 +45,20 @@ pub(super) async fn borrow(program: &Path, dir: &Path, flags: Vec<&'static str>,
     }
     key.extend(skills.iter().map(|skill| format!("skill={skill}")));
     POOL.borrow((program.to_owned(), key), async || {
-        tokio::fs::create_dir_all(dir).await?;
+        folders::create(dir).await?;
         let mut env: Vec<(&'static str, String)> = flags.into_iter().map(|flag| (flag, "1".to_string())).collect();
         if !skills.is_empty() {
-            env.push(("OPENCODE_CONFIG_CONTENT", with_skills(std::env::var("OPENCODE_CONFIG_CONTENT").ok().as_deref(), skills)));
+            env.push(("OPENCODE_CONFIG_CONTENT", with_skills(user_config_content().as_deref(), skills)));
         }
         if let Some(enclosed) = enclosed {
             for dir in enclosed.runtime.writable.iter().chain([&enclosed.runtime.temp]) {
-                tokio::fs::create_dir_all(dir).await?;
+                folders::create(dir).await?;
             }
             let temp = enclosed.runtime.temp.to_string_lossy().to_string();
             env.extend(["TMPDIR", "TEMP", "TMP"].map(|name| (name, temp.clone())));
             env.push(("TMPPREFIX", enclosed.runtime.temp.join("zsh").to_string_lossy().to_string()));
         }
-        Server::start(program, &dir.to_string_lossy(), env, enclosed.map(|enclosed| &enclosed.sandbox)).await
+        Ok(Server::start(program, &dir.to_string_lossy(), env, enclosed.map(|enclosed| &enclosed.sandbox)).await?)
     })
     .await
 }

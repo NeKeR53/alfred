@@ -2,15 +2,19 @@
 //! navigation affichée est calculée à partir des manifestes des modules et des réglages de l’espace.
 
 mod adapters;
+mod manifests;
 pub(crate) mod backups;
 pub(crate) mod badges;
 pub(crate) mod composants;
 pub(crate) mod coquille;
+mod db_rights;
 pub(crate) mod docs;
 pub(crate) mod menu;
 pub(crate) mod menu_sections;
 pub(crate) mod menu_zones;
 pub(crate) mod reorganize;
+mod reorganize_refs;
+mod reorganize_split;
 pub(crate) mod space_db;
 pub(crate) mod space_snapshots;
 pub(crate) mod spaces;
@@ -21,7 +25,6 @@ pub mod api;
 pub mod provide;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 
@@ -33,6 +36,6 @@ mod snapshot;
 mod tests;
 
 pub use api::*;
-pub use adapters::store::*;
+pub use manifests::forget_manifests;
 pub use crate::kernel::space::*;
 use crate::kernel::space::check_id;

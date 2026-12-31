@@ -427,7 +427,7 @@ mod tests {
     use super::*;
     use crate::space::ModuleManifest;
     use crate::space::space_db::{apply_migrations, run};
-    use rusqlite::types::Value as SqlValue;
+    use crate::space::api::SqlParam;
 
     fn setup() -> (tempfile::TempDir, Space) {
         let dir = tempfile::tempdir().unwrap();
@@ -452,7 +452,7 @@ mod tests {
     }
 
     fn insert(space: &Space, uid: &str, titre: &str, corps: &str) {
-        let values = [SqlValue::Text(uid.into()), SqlValue::Text(titre.into()), SqlValue::Text(corps.into())];
+        let values = [SqlParam::Text(uid.into()), SqlParam::Text(titre.into()), SqlParam::Text(corps.into())];
         run(space, "notes", "INSERT INTO notes_n (uid, titre, corps) VALUES (?1, ?2, ?3)", &values, true).unwrap();
     }
 

@@ -9,7 +9,7 @@
 use std::cmp::Reverse;
 use std::sync::Arc;
 
-use rusqlite::Connection;
+use crate::kernel::Base;
 
 use super::identity::{self, Kind, Moment};
 use super::{alfred, changed, db, diarize, naming, replay, adapters::store, valid_id, EXPECTED_VOICE_MATCH, VOICE_MATCH};
@@ -56,7 +56,7 @@ pub fn matched(said: &str, known: &[String]) -> Match {
 }
 
 /// Les noms connus ici : les voix gardées, puis les personnes déjà nommées dans la réunion.
-fn known(db: &Connection, id: &str) -> AppResult<Vec<String>> {
+fn known(db: &Base, id: &str) -> AppResult<Vec<String>> {
     let mut names: Vec<String> = store::voices(db)?.into_iter().map(|voice| voice.name).collect();
     for (_, (name, _)) in store::speaker_names(db, id)? {
         if !names.iter().any(|known| known.to_lowercase() == name.to_lowercase()) {
@@ -89,7 +89,7 @@ pub fn unknown(state: &AppState, id: &str, asked: &[Moment]) -> AppResult<Option
 }
 
 /// La voix gardée la plus proche, juste sous le seuil.
-fn resembles(db: &Connection, id: &str, speaker: i64, spans: &[(store::Span, Option<i64>)]) -> AppResult<Option<Guess>> {
+fn resembles(db: &Base, id: &str, speaker: i64, spans: &[(store::Span, Option<i64>)]) -> AppResult<Option<Guess>> {
     let Some(print) = store::speaker_embedding(db, id, speaker)? else { return Ok(None) };
     let refused: Vec<String> = identity::marks(db, id)?
         .into_iter()
@@ -114,7 +114,7 @@ fn resembles(db: &Connection, id: &str, speaker: i64, spans: &[(store::Span, Opt
 }
 
 /// La personne appelée juste avant que cette voix parle. Deux noms possibles : aucun.
-fn called(db: &Connection, id: &str, speaker: i64, known: &[String]) -> AppResult<Option<Guess>> {
+fn called(db: &Base, id: &str, speaker: i64, known: &[String]) -> AppResult<Option<Guess>> {
     let names = store::speaker_names(db, id)?;
     let segments = store::segments(db, id)?;
     let mut found: Vec<Guess> = Vec::new();
@@ -202,7 +202,7 @@ pub fn is_kept(state: &AppState, name: &str) -> AppResult<bool> {
     Ok(voice_of(&*db(state)?, name)?.is_some())
 }
 
-fn voice_of(db: &Connection, name: &str) -> AppResult<Option<String>> {
+fn voice_of(db: &Base, name: &str) -> AppResult<Option<String>> {
     Ok(store::voices(db)?.into_iter().find(|voice| voice.name.trim().to_lowercase() == name.trim().to_lowercase()).map(|voice| voice.id))
 }
 

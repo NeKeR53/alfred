@@ -7,7 +7,7 @@
 use serde_json::{json, Value};
 
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
-use crate::accounts::api::Subject;
+use crate::space::api::Subject;
 use crate::space::{valid_id, Space};
 use crate::kernel::state::AppState;
 pub use crate::space::api::CreatedSection;

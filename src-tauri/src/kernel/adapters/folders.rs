@@ -1,8 +1,19 @@
 //! Ce que le disque répond d’un dossier. Peut ne pas répondre : l’appelant borne l’attente (`reach`).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::kernel::reach::Answer;
+
+pub(in crate::kernel) fn real_prefix(path: &Path) -> PathBuf {
+    let mut existing = path;
+    while std::fs::symlink_metadata(existing).is_err() {
+        match existing.parent() {
+            Some(parent) => existing = parent,
+            None => break,
+        }
+    }
+    existing.canonicalize().unwrap_or_else(|_| existing.to_path_buf())
+}
 
 /// Ce qui surveille un dossier ; le lâcher arrête la surveillance.
 pub type Watcher = notify::RecommendedWatcher;

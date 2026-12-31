@@ -12,7 +12,7 @@
 
 use super::*;
 use crate::ai::adapters::module_manifests;
-use crate::ai::api::ModuleAdditions;
+use crate::space::api::plugs::{held, ModuleAdditions};
 
 /// Trace de la reprise : `{ "version": 1, "at": …, "before": { clé: ancienne valeur } }`.
 const DONE_SETTING: &str = "ai.upgrade";
@@ -155,7 +155,7 @@ fn known_modules(state: &AppState, before: &BTreeMap<String, Value>) -> Online {
     let mut spaces: BTreeSet<String> = recent.chain(before.get(LAST_SPACE).and_then(Value::as_str)).map(str::to_string).collect();
     spaces.extend(state.try_space().map(|space| space.root.to_string_lossy().into_owned()));
 
-    let skills = state.port::<dyn ModuleAdditions>();
+    let skills = held::<dyn ModuleAdditions>();
     // Chaque espace dans son fil : un disque réseau muet ne retient pas les autres.
     let (sender, receiver) = std::sync::mpsc::channel();
     for space in &spaces {
@@ -184,7 +184,7 @@ fn online_entries(skills: &dyn ModuleAdditions, root: &std::path::Path) -> Optio
     for (id, text) in manifests {
         let Ok(mut manifest) = serde_json::from_str::<crate::space::api::ModuleManifest>(&text) else { continue };
         manifest.id = id;
-        skills.add(root, &mut manifest);
+        skills.merge(root, &mut manifest);
         for need in &manifest.ai {
             let Ok(capability) = Capability::parse(&need.capability) else { continue };
             let offered = [recommended_remote(need), publisher(need)];
@@ -200,7 +200,7 @@ pub fn adopt_space(state: &AppState, root: &std::path::Path) -> AppResult<()> {
     if !read_online(&*state.app_db()?)?.is_some_and(|online| online.unread_spaces.contains(&path)) {
         return Ok(());
     }
-    let Some(entries) = online_entries(state.port::<dyn ModuleAdditions>().as_ref(), root) else { return Ok(()) };
+    let Some(entries) = online_entries(held::<dyn ModuleAdditions>().as_ref(), root) else { return Ok(()) };
     let db = state.app_db()?;
     let Some(mut online) = read_online(&db)? else { return Ok(()) };
     online.unread_spaces.remove(&path);

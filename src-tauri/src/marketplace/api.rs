@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::kernel::error::AppResult;
 use crate::kernel::space::{Origin, Publication, Space};
 use crate::kernel::state::AppState;
+use crate::space::api::{ModuleManifest, PageDecl};
 
 // ---------------------------------------------------------------------------------------------------------------
 // Modules partagés
@@ -29,8 +30,7 @@ pub trait SharedModules: Send + Sync {
 // `alfred.lock.json`
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Jamais copiés ni comptés dans l’empreinte : dépôt imbriqué et fichiers que le système d’exploitation sème.
-pub const SKIPPED: [&str; 3] = [".git", ".DS_Store", "Thumbs.db"];
+pub use crate::skills::api::SKIPPED;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -64,21 +64,14 @@ pub trait ModuleOrigins: Send + Sync {
 // Politique de mise à jour
 // ---------------------------------------------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Policy {
-    /// Ordre : la plus stricte d’abord (un paquet APM prend la plus stricte de ses skills).
-    Blocked,
-    Manual,
-    Auto,
-}
+pub use crate::skills::api::Policy;
 
-/// Ce qui peut se mettre à jour, et comment. `kind` : `modules` ou `skills`.
-pub trait UpdatePolicies: Send + Sync {
-    fn of_skill(&self, space: &Space, skill: &str, marketplace: Option<&str>) -> Policy;
+// ---------------------------------------------------------------------------------------------------------------
+// Ce que les marketplaces demandent aux autres
+// ---------------------------------------------------------------------------------------------------------------
 
-    fn of_marketplace(&self, space: &Space, kind: &str, id: Option<&str>) -> Policy;
-
-    /// Après un retour à la version d’avant : un élément en Automatique passe en Manuelle.
-    fn hold_after_rollback(&self, space: &Space, kind: &str, id: &str, current: Policy) -> AppResult<()>;
+/// La relecture d’une page agent, avant de la publier.
+pub trait PageAgents: Send + Sync {
+    /// Ce qui ne va pas dans la déclaration ; `exists(module, fonction)` dit si une fonction d’un module est là.
+    fn page_problems(&self, module: &ModuleManifest, page: &PageDecl, exists: &dyn Fn(&str, &str) -> bool) -> Vec<String>;
 }

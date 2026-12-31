@@ -3,6 +3,7 @@
 //!
 //! `publish` lit l’état sous le verrou de la pastille ; ce qui touche la base, l’icône ou le clavier se fait hors verrou.
 
+use super::adapters::tasks;
 use super::*;
 
 /// La page replie la pastille, puis le dit ; sans nouvelles, la fenêtre se cache quand même.
@@ -34,13 +35,13 @@ pub(super) fn publish(state: &AppState, focus: bool) {
         state.emit(STATE_EVENT, serde_json::to_value(&view).unwrap_or(Value::Null));
         // Alfred parle de lui-même : la notification posée dans son coin passe avant lui. Une pop-up n’attend pas (AP-150).
         let unasked = matches!(view.phase, Phase::Report { .. }) && view.stack.is_none();
-        show_windows(windows::Change { shown: Some((pill_window, overlay)), focus, patient: unasked && !focus && !stage::shown(), quiet });
+        show_windows(panels::Change { shown: Some((pill_window, overlay)), focus, patient: unasked && !focus && !stage::shown(), quiet });
         (view, kept, cards, marks, passing)
     };
     refresh_icon();
     if !matches!(view.phase, Phase::Typing { .. }) && view.question.is_none() && view.stack.is_none() {
         if let Some(app) = APP.get() {
-            windows::release_keyboard(app);
+            window::release_keyboard(app);
         }
     }
     pass_later(&view, passing);
@@ -231,15 +232,15 @@ fn persist(stored: &'static Stored, kept: Value) {
         *last = Some(kept);
     }
     let Some(state) = shared() else { return };
-    drop(tauri::async_runtime::spawn_blocking(move || {
+    tasks::aside(move || {
         let Ok(db) = state.app_db.lock() else { return stored.forget() };
         write(stored, &db);
-    }));
+    });
 }
 
 /// Écrit la dernière valeur, relue une fois la base libre : deux écritures croisées gardent la plus récente. Refusée,
 /// elle n’est pas tenue pour gardée : la publication suivante la réécrit.
-fn write(stored: &Stored, db: &rusqlite::Connection) {
+fn write(stored: &Stored, db: &crate::kernel::Base) {
     let last = stored.last.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
     if let Err(error) = crate::kernel::app_db::set_setting(db, stored.key, &last.unwrap_or(Value::Null)) {
         log::warn!("Réglage « {} » de la pastille non gardé : {}", stored.key, error.message);
