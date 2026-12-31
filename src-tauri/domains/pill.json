@@ -13,14 +13,5 @@
     "skills",
     "studio",
     "voice"
-  ],
-  "todo": {
-    "long": [
-      "activities.rs",
-      "live.rs",
-      "mod.rs",
-      "orders.rs",
-      "questions.rs"
-    ]
-  }
+  ]
 }
