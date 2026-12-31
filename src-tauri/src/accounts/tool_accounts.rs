@@ -8,15 +8,14 @@
 //!   passe du compte, réponse CONNACK lue), puis une déconnexion propre ; un refus d’identifiants se dit tel quel ;
 //! - tout autre schéma : l’hôte et le port répondent (connexion TCP, ou TLS quand le schéma finit par `s`).
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::TcpStream;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use url::Url;
 
+use crate::accounts::adapters::sockets::{self, Io, OpenError};
 use crate::kernel::error::{AppError, AppResult};
 
 /// Délai de chaque test : connexion, poignée de main et réponse du broker.
@@ -98,9 +97,6 @@ fn outcome(ok: bool, message: impl Into<String>, reason: Option<&str>) -> Value 
     json!({ "ok": ok, "status": null, "message": message, "reason": reason })
 }
 
-trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
-impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
-
 /// Teste un compte d’outil (voir l’en-tête du module). Un échec est un résultat, jamais une erreur.
 pub async fn test(url: &Url, login: Option<&Login>, insecure: bool) -> Value {
     match tokio::time::timeout(TIMEOUT, run_test(url, login, insecure)).await {
@@ -160,82 +156,17 @@ fn connack_outcome(code: u8) -> Value {
 
 /// Connexion TCP, puis TLS si le schéma est chiffré.
 async fn open(target: &Endpoint, insecure: bool) -> AppResult<Box<dyn Io>> {
-    let tcp = TcpStream::connect((target.host.as_str(), target.port)).await.map_err(|error| {
-        AppError::with_detail(
+    sockets::open(&target.host, target.port, encrypted(&target.scheme), insecure).await.map_err(|error| match error {
+        OpenError::Unreachable(error) => AppError::with_detail(
             crate::kernel::i18n::fr(format!("{}:{} ne répond pas : {error}", target.host, target.port)),
             json!({ "reason": "unreachable" }),
-        )
-    })?;
-    if !encrypted(&target.scheme) {
-        return Ok(Box::new(tcp));
-    }
-    let connector = tokio_rustls::TlsConnector::from(Arc::new(tls_config(insecure)));
-    let name = rustls::pki_types::ServerName::try_from(target.host.clone())
-        .map_err(|_| AppError::new(format!("Nom d’hôte invalide : « {} ».", target.host)))?;
-    let tls = connector.connect(name, tcp).await.map_err(|error| {
-        AppError::with_detail(
+        ),
+        OpenError::HostName => AppError::new(format!("Nom d’hôte invalide : « {} ».", target.host)),
+        OpenError::Encryption(error) => AppError::with_detail(
             crate::kernel::i18n::fr(format!("La connexion chiffrée avec {} a échoué : {error}", target.host)),
             json!({ "reason": "tls" }),
-        )
-    })?;
-    Ok(Box::new(tls))
-}
-
-fn tls_config(insecure: bool) -> rustls::ClientConfig {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()
-        .expect("versions TLS par défaut");
-    if insecure {
-        return builder
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(AcceptAll(provider)))
-            .with_no_client_auth();
-    }
-    let mut roots = rustls::RootCertStore::empty();
-    for cert in rustls_native_certs::load_native_certs().certs {
-        let _ = roots.add(cert);
-    }
-    builder.with_root_certificates(roots).with_no_client_auth()
-}
-
-/// Certificat accepté sans vérification : seulement pour un compte réglé ainsi (« certificat auto-signé »).
-#[derive(Debug)]
-struct AcceptAll(Arc<rustls::crypto::CryptoProvider>);
-
-impl rustls::client::danger::ServerCertVerifier for AcceptAll {
-    fn verify_server_cert(
-        &self,
-        _: &rustls::pki_types::CertificateDer<'_>,
-        _: &[rustls::pki_types::CertificateDer<'_>],
-        _: &rustls::pki_types::ServerName<'_>,
-        _: &[u8],
-        _: rustls::pki_types::UnixTime,
-    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-        Ok(rustls::client::danger::ServerCertVerified::assertion())
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &rustls::pki_types::CertificateDer<'_>,
-        dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(message, cert, dss, &self.0.signature_verification_algorithms)
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &rustls::pki_types::CertificateDer<'_>,
-        dss: &rustls::DigitallySignedStruct,
-    ) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.0.signature_verification_algorithms)
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        self.0.signature_verification_algorithms.supported_schemes()
-    }
+        ),
+    })
 }
 
 // --- MQTT 3.1.1 : CONNECT et CONNACK seulement -------------------------------------------------------------------

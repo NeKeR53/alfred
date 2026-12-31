@@ -4,16 +4,5 @@
   "role": "Joindre un service : clients, connexions, coffre, accords, dossiers du poste.",
   "uses": [
     "space"
-  ],
-  "todo": {
-    "mixed": [
-      "api/cli.rs",
-      "client_cache.rs",
-      "folder_git.rs",
-      "folders.rs",
-      "tool_accounts.rs",
-      "transport.rs",
-      "vault.rs"
-    ]
-  }
+  ]
 }

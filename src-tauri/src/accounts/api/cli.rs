@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
+use crate::accounts::adapters::scratch;
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::space::ClientNeed;
 
@@ -249,33 +250,14 @@ impl Account {
 
 /// Fichier d’options d’un appel : lisible par l’utilisateur seul, effacé avec son dossier quand l’appel finit.
 pub struct OptionsFile {
-    dir: PathBuf,
     pub path: PathBuf,
+    _file: scratch::PrivateFile,
 }
 
 impl OptionsFile {
     pub fn write(name: &str, content: &Value) -> AppResult<Self> {
-        let dir = std::env::temp_dir().join(format!("alfred-cli-{}", uuid::Uuid::new_v4().simple()));
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700).create(&dir)?;
-        #[cfg(not(unix))]
-        std::fs::create_dir(&dir)?;
-        // Dès ici, une erreur efface le dossier.
-        let file = Self { path: dir.join(name), dir };
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        std::io::Write::write_all(&mut options.open(&file.path)?, &serde_json::to_vec(content)?)?;
-        Ok(file)
-    }
-}
-
-impl Drop for OptionsFile {
-    fn drop(&mut self) {
-        if let Err(error) = std::fs::remove_dir_all(&self.dir) {
-            log::error!("fichier d’options d’un outil non effacé ({}) : {error}", self.dir.display());
-        }
+        let file = scratch::private_file("alfred-cli", name, &serde_json::to_vec(content)?)?;
+        Ok(Self { path: file.path.clone(), _file: file })
     }
 }
 
@@ -357,7 +339,7 @@ mod tests {
     #[test]
     fn the_options_file_is_private_and_erased() {
         let file = OptionsFile::write("options.json", &json!({ "a": 1 })).unwrap();
-        let (dir, path) = (file.dir.clone(), file.path.clone());
+        let (dir, path) = (file.path.parent().unwrap().to_path_buf(), file.path.clone());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"a\":1}");
         #[cfg(unix)]
         {

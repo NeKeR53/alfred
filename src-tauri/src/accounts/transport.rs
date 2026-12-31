@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
+use crate::accounts::adapters::downloads;
 use crate::accounts::adapters::http::Reply;
 use crate::accounts::clients::{self, Granted, Profile, Sent};
 use crate::accounts::api::{ModuleFiles, Outgoing, PageFeeds};
@@ -221,22 +222,6 @@ fn temporary_dir(space: &crate::kernel::space::Space) -> std::path::PathBuf {
 /// Durée de vie d’un téléchargement temporaire que le code n’a pas déplacé.
 const TEMPORARY_LIFETIME: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
-/// Retire les téléchargements temporaires de plus d’un jour : le code devait les déplacer.
-fn sweep_temporary(dir: &std::path::Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let old = entry
-            .metadata()
-            .and_then(|meta| meta.modified())
-            .ok()
-            .and_then(|modified| modified.elapsed().ok())
-            .is_some_and(|age| age > TEMPORARY_LIFETIME);
-        if old {
-            crate::kernel::best_effort::remove_file(&entry.path());
-        }
-    }
-}
-
 /// Fichier en cours d’écriture : retiré s’il n’est pas terminé (échec, abandon, taille dépassée).
 struct Partial {
     path: std::path::PathBuf,
@@ -268,8 +253,9 @@ async fn receive_file(state: &Arc<AppState>, granted: &Granted, target: Target) 
     let (incoming, path) = if target.temporary {
         let dir = temporary_dir(&granted.space);
         crate::kernel::blocking::run(|| -> std::io::Result<()> {
-            std::fs::create_dir_all(&dir)?;
-            sweep_temporary(&dir);
+            downloads::create_folder(&dir)?;
+            // Le code devait déplacer les précédents : passé un jour, ils sont retirés.
+            downloads::remove_older_than(&dir, TEMPORARY_LIFETIME);
             Ok(())
         })?;
         let id = uuid::Uuid::new_v4().simple().to_string();
@@ -286,7 +272,7 @@ async fn receive_file(state: &Arc<AppState>, granted: &Granted, target: Target) 
         partial.path = path.clone();
         partial.done = true;
     }
-    let mut file = tokio::fs::File::create(&partial.path).await?;
+    let mut file = downloads::create(&partial.path).await?;
     let mut redactor = Redactor::new(&secrets);
     let mut hasher = Sha256::new();
     let mut size: u64 = 0;
@@ -315,7 +301,7 @@ async fn receive_file(state: &Arc<AppState>, granted: &Granted, target: Target) 
             Ok(json!({ "status": status.as_u16(), "ok": true, "headers": headers, "file": info }))
         }
         None => {
-            tokio::fs::rename(&partial.path, &path).await?;
+            downloads::rename(&partial.path, &path).await?;
             partial.done = true;
             let mime = mime.map(|mime| mime.split(';').next().unwrap_or_default().trim().to_string());
             let temporary = json!({

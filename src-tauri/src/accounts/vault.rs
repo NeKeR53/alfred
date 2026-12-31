@@ -339,7 +339,7 @@ struct FileStore {
 
 impl FileStore {
     fn read_all(&self) -> AppResult<Map<String, Value>> {
-        match std::fs::read_to_string(&self.path) {
+        match store::dev_file_text(&self.path) {
             Ok(text) => serde_json::from_str(&text)
                 .map_err(|_| AppError::new("Le coffre de développement est illisible : supprimer dev-secrets.json.")),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Map::new()),
@@ -385,7 +385,7 @@ static DEV_FILE: OnceLock<std::path::PathBuf> = OnceLock::new();
 /// À appeler au démarrage, avant tout accès au coffre : un build de développement macOS range alors ses secrets
 /// dans `dev-secrets.json` plutôt que dans le trousseau. Sans effet dans un build publié.
 pub fn init(data_dir: &std::path::Path) {
-    let keychain_forced = std::env::var("ALFRED_DEV_KEYCHAIN").is_ok_and(|value| value == "1");
+    let keychain_forced = store::keychain_variable().is_some_and(|value| value == "1");
     if cfg!(all(debug_assertions, target_os = "macos")) && !keychain_forced {
         let _ = DEV_FILE.set(data_dir.join("dev-secrets.json"));
     }
