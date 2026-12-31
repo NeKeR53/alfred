@@ -53,15 +53,10 @@ pub mod look;
 mod glyph;
 #[path = "agent_old_limits.rs"]
 mod old_limits;
-#[path = "agent_proposals.rs"]
 mod proposals;
-#[path = "agent_charter.rs"]
 mod charter;
-#[path = "agent_notebook.rs"]
 mod notebook;
-#[path = "agent_lateral.rs"]
 mod lateral;
-#[path = "agent_tools.rs"]
 mod tools;
 
 pub use proposals::*;

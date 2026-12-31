@@ -53,15 +53,10 @@ use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 
-#[path = "delegation_coordinators.rs"]
 mod coordinators;
-#[path = "delegation_batch.rs"]
 mod batch;
-#[path = "delegation_sessions.rs"]
 mod sessions;
-#[path = "delegation_reports.rs"]
 mod reports;
-#[path = "delegation_pilot.rs"]
 mod pilot;
 
 pub use coordinators::*;
