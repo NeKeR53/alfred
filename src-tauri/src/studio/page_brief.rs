@@ -13,6 +13,7 @@ use serde_json::Value;
 use crate::kernel::error::{arg, AppError, AppResult};
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
+use crate::studio::adapters::page_sources;
 
 /// Au-delà, les imports suivants ne sont plus suivis : la liste dit qu’elle est tronquée.
 const MAX_FILES: usize = 25;
@@ -48,7 +49,7 @@ fn resolve(from: &Path, specifier: &str) -> Option<PathBuf> {
     ];
     // `with_extension` remplacerait un point du nom (`etats.jobs`) : on ajoute aussi l’extension à la suite.
     let appended = ["tsx", "ts"].map(|extension| crate::studio::design_lint::with_appended_extension(&base, extension));
-    candidates.into_iter().chain(appended).find(|path| path.is_file())
+    candidates.into_iter().chain(appended).find(|path| page_sources::is_file(path))
 }
 
 /// Imports relatifs d’un fichier source : `from "./…"`, `import "../…"` et `import("./…")`.
@@ -118,10 +119,10 @@ pub fn brief(space: &Space, reference: &str) -> AppResult<String> {
     let agent = space.module(module).is_ok_and(|manifest| manifest.pages.iter().any(|decl| decl.id == page && decl.agent.is_some()));
     if agent {
         lines.push("Page agent : pas de fichier ; elle se change dans module.json (champ `agent`).".to_string());
-    } else if !page_file.is_file() {
+    } else if !page_sources::is_file(&page_file) {
         lines.push(format!("Fichier de la page : {} (n’existe pas encore)", shown(root, &page_file)));
     } else {
-        match std::fs::read_to_string(&page_file) {
+        match page_sources::read(&page_file) {
             Ok(source) => lines.push(format!("Fichier de la page : {} ({} lignes)", shown(root, &page_file), source.lines().count())),
             Err(error) => lines.push(format!("Fichier de la page : {} (illisible : {error})", shown(root, &page_file))),
         }
@@ -130,7 +131,7 @@ pub fn brief(space: &Space, reference: &str) -> AppResult<String> {
         let mut queue = vec![page_file.clone()];
         let mut truncated = false;
         while let Some(file) = queue.pop() {
-            let text = match std::fs::read_to_string(&file) {
+            let text = match page_sources::read(&file) {
                 Ok(text) => text,
                 Err(error) => {
                     // L’erreur du fichier de la page est déjà dite plus haut.
@@ -142,9 +143,9 @@ pub fn brief(space: &Space, reference: &str) -> AppResult<String> {
             };
             for specifier in local_imports(&text) {
                 let Some(target) = resolve(&file, &specifier) else { continue };
-                let Ok(target) = target.canonicalize() else { continue };
-                let inside = module_dir.canonicalize().is_ok_and(|dir| target.starts_with(dir));
-                if !inside || target == page_file.canonicalize().unwrap_or_default() || files.contains(&target) {
+                let Some(target) = page_sources::real_path(&target) else { continue };
+                let inside = page_sources::real_path(&module_dir).is_some_and(|dir| target.starts_with(dir));
+                if !inside || target == page_sources::real_path(&page_file).unwrap_or_default() || files.contains(&target) {
                     continue;
                 }
                 if files.len() >= MAX_FILES {
@@ -156,11 +157,11 @@ pub fn brief(space: &Space, reference: &str) -> AppResult<String> {
             }
         }
         if !files.is_empty() {
-            let root = root.canonicalize().unwrap_or_else(|_| root.clone());
+            let root = page_sources::real_path(root).unwrap_or_else(|| root.clone());
             files.sort();
             lines.push("Fichiers locaux qu’elle importe (directement ou non) :".to_string());
             for file in &files {
-                let count = std::fs::read_to_string(file).map(|text| text.lines().count()).unwrap_or(0);
+                let count = page_sources::read(file).map(|text| text.lines().count()).unwrap_or(0);
                 lines.push(format!("- {} ({count} lignes)", shown(&root, file)));
             }
             if truncated {
@@ -168,8 +169,7 @@ pub fn brief(space: &Space, reference: &str) -> AppResult<String> {
             }
         }
     }
-    let manifest: Value = std::fs::read_to_string(module_dir.join("module.json"))
-        .ok()
+    let manifest: Value = page_sources::text(&module_dir.join("module.json"))
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or(Value::Null);
     if manifest.is_object() {

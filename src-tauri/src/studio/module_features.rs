@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use crate::kernel::error::{arg, AppResult};
 use crate::space::api::ModuleManifest;
 use crate::kernel::state::AppState;
+use crate::studio::adapters::page_sources;
 
 /// Au plus tant de fichiers lus, et tant d’octets par fichier : un module, pas un dépôt entier.
 const MAX_FILES: usize = 2000;
@@ -157,12 +158,11 @@ fn scan(dir: &Path) -> BTreeMap<&'static str, Vec<String>> {
     let mut stack = vec![dir.to_path_buf()];
     let mut read = 0;
     while let Some(folder) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&folder) else { continue };
-        for entry in entries.flatten() {
+        for entry in page_sources::entries(&folder) {
             let path = entry.path();
-            let name = entry.file_name().to_string_lossy().to_string();
-            let Ok(kind) = entry.file_type() else { continue };
-            if kind.is_dir() {
+            let name = entry.name();
+            let Some(is_folder) = entry.folder() else { continue };
+            if is_folder {
                 if !SKIPPED.contains(&name.as_str()) && !name.starts_with('.') {
                     stack.push(path);
                 }
@@ -172,10 +172,10 @@ fn scan(dir: &Path) -> BTreeMap<&'static str, Vec<String>> {
             if !code || name.ends_with(".d.ts") || read >= MAX_FILES {
                 continue;
             }
-            if entry.metadata().map(|meta| meta.len() > MAX_BYTES).unwrap_or(true) {
+            if entry.size().is_none_or(|size| size > MAX_BYTES) {
                 continue;
             }
-            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let Some(text) = page_sources::text(&path) else { continue };
             read += 1;
             let relative = path.strip_prefix(dir).unwrap_or(&path).to_string_lossy().replace('\\', "/");
             for feature in &catalog().features {

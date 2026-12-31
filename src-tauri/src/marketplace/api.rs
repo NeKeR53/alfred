@@ -9,22 +9,12 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::kernel::error::AppResult;
-use crate::kernel::space::{Origin, Publication, Space};
-use crate::kernel::state::AppState;
+use crate::kernel::space::{Origin, Publication};
 use crate::space::api::{ModuleManifest, PageDecl};
 
 // ---------------------------------------------------------------------------------------------------------------
 // Modules partagés
 // ---------------------------------------------------------------------------------------------------------------
-
-/// Les marketplaces, et ce que les modules de l’espace y ont pris ou publié.
-pub trait SharedModules: Send + Sync {
-    /// Adresses des marketplaces branchés : (nom, adresse git).
-    fn addresses(&self, state: &AppState) -> AppResult<Vec<(String, String)>>;
-
-    /// Fichiers du module qui diffèrent du marketplace `url` au commit `commit` ; `None` : contenu illisible.
-    fn changed_files_since(&self, state: &AppState, space: &Space, module: &str, url: &str, commit: &str) -> Option<Vec<String>>;
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // `alfred.lock.json`

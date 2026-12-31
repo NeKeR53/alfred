@@ -20,6 +20,7 @@ use std::time::{Duration, SystemTime};
 use serde_json::{json, Value};
 
 use crate::kernel::state::AppState;
+use crate::studio::adapters::{page_sources, socle};
 
 /// Pages examinées au plus par `check` : les plus récemment modifiées d’abord, les autres au `check` suivant.
 pub const MAX_PAGES: usize = 6;
@@ -62,14 +63,14 @@ fn key(root: &Path, reference: &str) -> String {
 /// mesurée et la version de socle-ui.
 fn fingerprint(candidate: &Candidate) -> u64 {
     let mut hasher = DefaultHasher::new();
-    crate::platform::socle_ui::VERSION.hash(&mut hasher);
+    socle::version().hash(&mut hasher);
     (candidate.panel, candidate.examples, candidate.reading).hash(&mut hasher);
     let mut files = Vec::new();
     collect_sources(&candidate.module_dir, 0, &mut files);
     files.sort();
     for file in files {
         file.hash(&mut hasher);
-        match std::fs::read(&file) {
+        match page_sources::bytes(&file) {
             Ok(bytes) => bytes.hash(&mut hasher),
             // Un fichier illisible ne doit pas retrouver une ancienne revue : l’empreinte ne se répète pas.
             Err(error) => {
@@ -82,11 +83,10 @@ fn fingerprint(candidate: &Candidate) -> u64 {
 }
 
 fn collect_sources(dir: &Path, depth: usize, files: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
+    for entry in page_sources::entries(dir) {
         let path = entry.path();
-        let name = entry.file_name().to_string_lossy().to_string();
-        if path.is_dir() {
+        let name = entry.name();
+        if page_sources::is_folder(&path) {
             // Le code d’une librairie installée (`vendor`) ne change qu’avec `set_libraries`, qui touche `module.json`.
             if depth < 6 && !name.starts_with('.') && name != "vendor" && name != "node_modules" {
                 collect_sources(&path, depth + 1, files);
@@ -262,7 +262,7 @@ pub fn findings(viewports: &[Value], reading: bool) -> Vec<String> {
 }
 
 fn modified(path: &Path) -> SystemTime {
-    std::fs::metadata(path).and_then(|meta| meta.modified()).unwrap_or(SystemTime::UNIX_EPOCH)
+    page_sources::modified(path).unwrap_or(SystemTime::UNIX_EPOCH)
 }
 
 /// Examine les pages, ou rend l’examen gardé d’une page dont les fichiers n’ont pas changé. Rend `pages` (une entrée

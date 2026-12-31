@@ -9,6 +9,7 @@ use std::time::Instant;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use super::adapters::page_sources;
 use super::adapters::trials_store::{self, Kept};
 use crate::kernel::app_db;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
@@ -26,7 +27,7 @@ pub fn fingerprint(space: &Space, module: &str, declared: &FunctionDecl) -> Stri
     let mut hasher = Sha256::new();
     hasher.update(serde_json::to_vec(declared).unwrap_or_default());
     hasher.update([0]);
-    hasher.update(std::fs::read(space.function_path(module, declared)).unwrap_or_default());
+    hasher.update(page_sources::bytes(&space.function_path(module, declared)).unwrap_or_default());
     format!("{:x}", hasher.finalize())
 }
 
@@ -295,7 +296,7 @@ pub async fn run(
 }
 
 /// Dernier résultat du test, s’il vaut encore pour la fonction telle qu’elle est.
-fn last(db: &rusqlite::Connection, space: &str, reference: &str, key: &str, fingerprint: &str) -> Option<Value> {
+fn last(db: &crate::kernel::Base, space: &str, reference: &str, key: &str, fingerprint: &str) -> Option<Value> {
     trials_store::last(db, space, reference, key)
         .filter(|kept| kept.fingerprint == fingerprint)
         .map(|kept| json!({ "status": kept.status, "message": kept.message, "output": kept.output, "testedAt": kept.tested_at }))

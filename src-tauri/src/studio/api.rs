@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 
 /// Préférence du profil choisi (`user` ou `creator`), écrite par l’interface.
@@ -87,4 +88,18 @@ pub trait Mockups: Send + Sync {
     fn judged_by_image(&self, state: &AppState, image: &Path, accepted: bool) -> AppResult<()>;
     /// La conversation part avec ses maquettes. L’appelant ne tient pas le verrou de la base.
     fn forget(&self, state: &AppState, conversation: &str) -> AppResult<()>;
+}
+
+/// Les sources de modules branchées, pour le droit de créer et le tableau du créateur. Le marketplace le tient.
+pub trait PublishedSources: Send + Sync {
+    /// Adresses des sources : (nom, adresse git).
+    fn addresses(&self, state: &AppState) -> AppResult<Vec<(String, String)>>;
+    /// Fichiers du module qui diffèrent de la source `url` au commit `commit` ; `None` : contenu illisible.
+    fn changed_files_since(&self, state: &AppState, space: &Space, module: &str, url: &str, commit: &str) -> Option<Vec<String>>;
+}
+
+/// Qui a confié le travail d’une conversation. Les agents le tiennent.
+pub trait Handover: Send + Sync {
+    /// La conversation de celui qui a confié la page : c’est là que l’utilisateur juge sa maquette. `None` : personne.
+    fn handed_by(&self, state: &AppState, conversation: &str) -> Option<String>;
 }

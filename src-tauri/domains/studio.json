@@ -7,27 +7,5 @@
     "functions",
     "skills",
     "space"
-  ],
-  "todo": {
-    "rising": [
-      "agents",
-      "marketplace"
-    ],
-    "mixed": [
-      "creator_access.rs",
-      "creator_status.rs",
-      "design_lint.rs",
-      "function_tests.rs",
-      "libraries.rs",
-      "module_features.rs",
-      "page_brief.rs",
-      "page_recipes.rs",
-      "page_review.rs",
-      "pages.rs"
-    ],
-    "long": [
-      "design_lint.rs",
-      "design_lint/layout.rs"
-    ]
-  }
+  ]
 }

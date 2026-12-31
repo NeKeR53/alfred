@@ -20,8 +20,8 @@ use serde_json::Value;
 
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::state::AppState;
-use crate::marketplace::api::SharedModules;
-use crate::{platform::git, platform::git_network};
+use crate::studio::adapters::{page_sources, probe_repo};
+use crate::studio::api::PublishedSources;
 
 pub use crate::studio::api::PROFILE_SETTING;
 /// Le droit vient d’être vérifié : `Report`.
@@ -191,7 +191,7 @@ pub async fn check(state: &Arc<AppState>) -> Report {
 
 async fn ask_all(state: &Arc<AppState>) -> Report {
     let unverified = Report { allowed: Some(false), reason: Some(Reason::Unreachable), marketplaces: BTreeMap::new() };
-    let marketplaces = match state.port::<dyn SharedModules>().addresses(state) {
+    let marketplaces = match state.port::<dyn PublishedSources>().addresses(state) {
         Ok(marketplaces) => marketplaces,
         // Une liste illisible n’est pas une liste vide : le droit n’a pas pu être vérifié.
         Err(error) => {
@@ -246,13 +246,10 @@ fn tell(state: &AppState, report: Report) {
 
 /// Dépôt d’un seul commit vide, d’où part l’essai : le clone d’un marketplace n’est ni lu ni retenu.
 fn prepare(dir: &Path) -> AppResult<()> {
-    if dir.join(".git").exists() && git::run(dir, &["rev-parse", "-q", "--verify", "HEAD"]).is_ok() {
+    if probe_repo::ready(dir) {
         return Ok(());
     }
-    crate::kernel::adapters::atomic::remove_tree(dir)?;
-    std::fs::create_dir_all(dir)?;
-    git::init(dir)?;
-    git::empty_commit(dir)
+    probe_repo::rebuild(dir)
 }
 
 /// Variables de git pendant l’essai. Aucune dans Alfred : les identifiants du poste servent. Dans les tests, aucun
@@ -270,10 +267,9 @@ fn probe_env() -> Vec<(&'static str, String)> {
 
 /// Demande au serveur le droit d’écrire, sans rien lui envoyer.
 fn ask(dir: &Path, url: &str, deadline: Instant) -> Right {
-    let push = ["push", "--dry-run", "--quiet", "--no-verify", "--", url, PROBE_REF];
-    match git_network::remote_git_until(dir, &push, &probe_env(), Some(deadline)) {
-        Ok(_) => Right::Writable,
-        Err(error) if unanswered(&git_network::stderr_of(&error)) => Right::Unreachable,
+    match probe_repo::dry_push(dir, url, PROBE_REF, &probe_env(), deadline) {
+        Ok(()) => Right::Writable,
+        Err(stderr) if unanswered(&stderr) => Right::Unreachable,
         Err(_) => Right::Refused,
     }
 }
@@ -281,8 +277,7 @@ fn ask(dir: &Path, url: &str, deadline: Instant) -> Right {
 /// Le serveur n’a pas répondu sur le droit : réseau, proxy, certificat ou panne du serveur.
 fn unanswered(stderr: &str) -> bool {
     let lower = stderr.to_lowercase();
-    git_network::connection_failure(stderr)
-        || git_network::certificate_failure(stderr)
+    probe_repo::network_failure(stderr)
         || ["proxy", "error: 407", "error: 5", "operation too slow", "early eof", "empty reply", "ssl connect error"]
             .iter()
             .any(|needle| lower.contains(needle))
@@ -333,7 +328,7 @@ pub async fn require_for_tool(state: &Arc<AppState>, tool: &str, args: &Value) -
 pub(crate) fn new_client(state: &AppState, args: &Value) -> bool {
     let id = args["client"]["id"].as_str().unwrap_or_default();
     let known: Option<PathBuf> = state.try_space().map(|space| crate::kernel::space::client_path(&space, id));
-    !known.is_some_and(|path| path.is_file())
+    !known.is_some_and(|path| page_sources::is_file(&path))
 }
 
 /// Ce que `space_overview` dit à l’agent quand la création est bloquée ; `None` sinon.
@@ -353,6 +348,7 @@ mod tests {
     use std::io::{Read, Write};
 
     use super::*;
+    use crate::platform::git;
     use crate::entry::dispatch::dispatch;
 
     /// Serveur git qui répond toujours `status` ; `None` : il accepte la connexion et ne répond jamais.
