@@ -114,7 +114,7 @@ struct Scratch(PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        crate::kernel::best_effort::remove_file(&self.0);
+        crate::kernel::adapters::best_effort::remove_file(&self.0);
     }
 }
 
@@ -132,7 +132,7 @@ fn sweep(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         if entry.file_name().to_string_lossy().starts_with(SCRATCH) {
-            crate::kernel::best_effort::remove_file(&entry.path());
+            crate::kernel::adapters::best_effort::remove_file(&entry.path());
         }
     }
 }

@@ -34,13 +34,13 @@ import { Row, Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import { useRetain } from "../../shell/domainStore";
 import { notify } from "../../shell/notifications";
+import { useActivityView } from "../../shell/openActivity";
 import { useShell } from "../../shell/store";
 import { AutomationForm, automationsStore, markFailuresSeen, resumeWithAgent } from "../automations/api";
 import { JOURNAL_KINDS, journalLines, journalStore, runsStore } from "../journal/api";
 import { acceptKept, removeKept } from "../scripts/api";
 import { ageOptions, chooseMaxAge, statesStore } from "../states/api";
 import { trackActions } from "./actions";
-import { useActivityView } from "./open";
 import {
   counts,
   filtered,

@@ -23,12 +23,12 @@ vi.mock("../../lib/native", async (importOriginal) => ({
 }));
 
 import { forgetDomainStores } from "../../shell/domainStore";
-import { type AgentTrace, useThreadTraces } from "../roster/traces";
 import { useVoice } from "../voice/store";
 import { AgentChat } from "./AgentChat";
 import { type Conversation, type ConversationRuntime, splitSubject, type Turn } from "./model";
 import { render } from "./socle.test-helper";
 import { Transcript } from "./Transcript";
+import { type AgentTrace, useThreadTraces } from "./traces";
 
 const idle: ConversationRuntime = { status: "idle", approvals: [], queued: [] };
 const QUESTION = "Je commande ?\n\n- A. Cette nuit — Personne ne travaille\n- B. Demain matin";

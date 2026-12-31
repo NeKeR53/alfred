@@ -5,7 +5,7 @@
 import { useLayoutEffect } from "react";
 import { EmptyState } from "socle-ui";
 import { useT } from "../../i18n";
-import { publishSelection } from "../../shell/frameBridge";
+import { publishSelection } from "../../shell/frameSelection";
 import { PageFrame } from "../../shell/PageFrame";
 import { useShell } from "../../shell/store";
 import { viewHost } from "./conversationViews";

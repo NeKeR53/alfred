@@ -19,7 +19,7 @@ vi.mock("../../lib/native", () => ({
 }));
 vi.mock("../agent/threadActions", () => ({ ensureThread: mocks.ensureThread, openThread: mocks.openThread }));
 vi.mock("../agent/drafts", () => ({ setComposerDraft: mocks.setComposerDraft }));
-vi.mock("../activity/open", () => ({ openActivity: mocks.openActivity }));
+vi.mock("../../shell/openActivity", () => ({ openActivity: mocks.openActivity }));
 
 import { useNotifications } from "../../shell/notifications";
 import { resumeWithAgent, sayStopped, showAlert } from "./supervision";

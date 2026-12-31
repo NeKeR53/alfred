@@ -16,7 +16,13 @@ export type Reveal = (request: {
 /** Compteur qui recharge une page quand un service dont elle dépend devient prêt. C’est un crochet. */
 export type UsePageReloads = (module: string, uses: Uses | undefined, enabled: boolean) => number;
 
-export const slots: { reveal: Reveal; usePageReloads: UsePageReloads } = {
+export const slots: {
+  reveal: Reveal;
+  usePageReloads: UsePageReloads;
+  /** Vrai si le module vient d’un marketplace. Un module encore inconnu vient d’être créé ici : faux. */
+  fromMarketplace: (module: string) => boolean;
+} = {
   reveal: () => Promise.resolve(false),
   usePageReloads: () => 0,
+  fromMarketplace: () => false,
 };

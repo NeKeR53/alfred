@@ -14,13 +14,12 @@ import { Row, Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import { listVault, saveVaultEntry, type VaultEntry, type VaultKind } from "../vault/api";
+import { AUTH_TYPES, methodLabel } from "./authTypes";
 import {
-  AUTH_TYPES,
   type AuthType,
   type ClientInstanceConfig,
   type ClientInstanceItem,
   type ClientItem,
-  methodLabel,
   saveInstance,
 } from "./core";
 import { ParamFields, paramErrors, paramValues } from "./ParamFields";

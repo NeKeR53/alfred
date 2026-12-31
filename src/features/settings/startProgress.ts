@@ -2,7 +2,9 @@
  * Avancée de « Premiers pas » : le menu des Réglages la lit sans ouvrir la rubrique et sans aucune commande. Gardée sur
  * cet ordinateur. Un parcours fini le reste : un compte ajouté plus tard ne fait pas revenir l’entrée.
  */
+
 import { create } from "zustand";
+import { localStore } from "../../lib/localStore";
 
 const KEY = "alfred.premiers-pas";
 
@@ -24,7 +26,7 @@ export type StartAnswer = "ai" | "copy";
 
 function read(): StartState {
   try {
-    const kept = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<StartState> | null;
+    const kept = JSON.parse(localStore.read(KEY) ?? "{}") as Partial<StartState> | null;
     return {
       progress: kept?.progress,
       finished: kept?.finished === true,
@@ -41,7 +43,7 @@ export const useStartProgress = create<StartState>(read);
 function keep(next: Partial<StartState>) {
   useStartProgress.setState(next);
   try {
-    localStorage.setItem(KEY, JSON.stringify(useStartProgress.getState()));
+    localStore.write(KEY, JSON.stringify(useStartProgress.getState()));
   } catch (error) {
     console.warn("Avancée des premiers pas non gardée :", error);
   }

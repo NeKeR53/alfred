@@ -742,7 +742,7 @@ pub fn clone(root: &Path, target_relative: &str, url: &str) -> AppResult<()> {
     }
     args.extend(["clone", "--quiet", "--", url, staging.as_str()]);
     if let Err(error) = remote_git_with(&parent, &args, &[]) {
-        crate::kernel::atomic::remove_tree_or_log(&parent.join(&staging));
+        crate::kernel::adapters::atomic::remove_tree_or_log(&parent.join(&staging));
         return Err(explain_remote(error, "clonage"));
     }
     std::fs::rename(parent.join(&staging), &target)?;

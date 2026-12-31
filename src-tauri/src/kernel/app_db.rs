@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde_json::Value;
 
 use crate::kernel::error::AppResult;
@@ -14,16 +14,17 @@ use crate::kernel::error::AppResult;
 /// remonte.
 /// `prepare` la met à jour : les tables des domaines se composent dans `assembly.rs`.
 pub fn open(path: &Path, prepare: Prepare, restore: Restore) -> AppResult<(Connection, Option<Damaged>)> {
-    let failure = match ready(path, prepare) {
+    let failure = match super::adapters::settings_db::ready(path, prepare) {
         Ok(db) => return Ok((db, None)),
         Err(error) => error,
     };
-    if !is_damaged(path) {
+    if !super::adapters::settings_db::is_damaged(path) {
         return Err(failure);
     }
-    let kept = set_aside(path)?;
+    let kept = path.with_file_name(format!("alfred-abime-{}.sqlite", chrono::Local::now().format("%Y-%m-%d-%H%M%S")));
+    super::adapters::settings_db::set_aside(path, &kept)?;
     let restored = restore(path);
-    Ok((ready(path, prepare)?, Some(Damaged { kept, restored })))
+    Ok((super::adapters::settings_db::ready(path, prepare)?, Some(Damaged { kept, restored })))
 }
 
 /// Ce que la base reçoit à l’ouverture : ses migrations.
@@ -40,78 +41,13 @@ pub struct Damaged {
     pub restored: Option<chrono::DateTime<chrono::Utc>>,
 }
 
-/// Base ouverte, à jour, et dont les réglages se lisent.
-fn ready(path: &Path, prepare: Prepare) -> AppResult<Connection> {
-    let db = Connection::open(path)?;
-    prepare(&db)?;
-    let mut settings = db.prepare("SELECT value FROM settings")?;
-    settings.query_map([], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
-    drop(settings);
-    Ok(db)
-}
-
-/// SQLite dit-il que le contenu du fichier est abîmé ?
-fn is_damaged(path: &Path) -> bool {
-    use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
-    match Connection::open(path).and_then(|db| db.query_row("PRAGMA quick_check(1)", [], |row| row.get::<_, String>(0))) {
-        Ok(answer) => answer != "ok",
-        Err(error) => matches!(error.sqlite_error_code(), Some(DatabaseCorrupt | NotADatabase)),
-    }
-}
-
-/// Renomme la base abîmée, avec ses fichiers `-wal` et `-shm` : eux d’abord, une base neuve ne doit pas les lire.
-fn set_aside(path: &Path) -> AppResult<PathBuf> {
-    let kept = path.with_file_name(format!("alfred-abime-{}.sqlite", chrono::Local::now().format("%Y-%m-%d-%H%M%S")));
-    let beside = |path: &Path, suffix: &str| {
-        let mut name = path.as_os_str().to_owned();
-        name.push(suffix);
-        PathBuf::from(name)
-    };
-    for suffix in ["-wal", "-shm"] {
-        crate::kernel::best_effort::missing_ok(std::fs::rename(beside(path, suffix), beside(&kept, suffix)))?;
-    }
-    std::fs::rename(path, &kept)?;
-    Ok(kept)
-}
-
 /// Les tables propres à la base ; la liste entière est `assembly::migrate`.
 pub fn migrate(db: &Connection) -> AppResult<()> {
-    db.execute_batch(
-        "PRAGMA journal_mode = WAL;
-         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-         CREATE TABLE IF NOT EXISTS grants (
-           space TEXT NOT NULL, subject TEXT NOT NULL, resource TEXT NOT NULL, granted_at TEXT NOT NULL,
-           PRIMARY KEY (space, subject, resource));
-         CREATE TABLE IF NOT EXISTS journal (
-           id INTEGER PRIMARY KEY AUTOINCREMENT, space TEXT NOT NULL, at TEXT NOT NULL, kind TEXT NOT NULL,
-           subject TEXT NOT NULL, status TEXT NOT NULL, duration_ms INTEGER, summary TEXT NOT NULL, detail TEXT);
-         CREATE INDEX IF NOT EXISTS journal_space_at ON journal (space, id DESC);
-         CREATE TABLE IF NOT EXISTS conversations (
-           id TEXT PRIMARY KEY, space TEXT NOT NULL, updated_at TEXT NOT NULL, data TEXT NOT NULL);
-         CREATE INDEX IF NOT EXISTS conversations_space ON conversations (space, updated_at DESC);
-         CREATE TABLE IF NOT EXISTS agent_page_specs (
-             conversation TEXT PRIMARY KEY,
-             space TEXT NOT NULL,
-             module TEXT NOT NULL,
-             page TEXT NOT NULL,
-             spec TEXT NOT NULL
-         );
-         CREATE TABLE IF NOT EXISTS mockup_gates (conversation TEXT PRIMARY KEY, data TEXT NOT NULL);
-         CREATE TABLE IF NOT EXISTS agent_scopes (
-           conversation TEXT PRIMARY KEY, module TEXT NOT NULL, functions TEXT NOT NULL);",
-    )?;
-    // En-tête de chaque conversation (elle sans ses tours), écrit avec elle : lister les conversations ne relit plus
-    // tout leur historique. Vide pour une ligne d’avant, rempli à la lecture suivante (`conversations::list`).
-    let has_header: bool = db.prepare("SELECT 1 FROM pragma_table_info('conversations') WHERE name = 'header'")?.exists([])?;
-    if !has_header {
-        db.execute_batch("ALTER TABLE conversations ADD COLUMN header TEXT;")?;
-    }
-    Ok(())
+    super::adapters::settings_db::create_tables(db)
 }
 
 pub fn get_setting(db: &Connection, key: &str) -> AppResult<Option<Value>> {
-    let text: Option<String> =
-        db.query_row("SELECT value FROM settings WHERE key = ?1", params![key], |row| row.get(0)).optional()?;
+    let text = super::adapters::settings_db::value(db, key)?;
     Ok(text.and_then(|text| serde_json::from_str(&text).ok()))
 }
 
@@ -123,8 +59,7 @@ pub fn get_typed<T: serde::de::DeserializeOwned>(db: &Connection, key: &str) -> 
 
 /// [`get_typed`], quand un réglage illisible ne vaut pas un réglage absent : `unreadable` dit ce qu’il donne.
 pub fn get_typed_or<T: serde::de::DeserializeOwned>(db: &Connection, key: &str, unreadable: impl FnOnce() -> Option<T>) -> AppResult<Option<T>> {
-    let text: Option<String> =
-        db.query_row("SELECT value FROM settings WHERE key = ?1", params![key], |row| row.get(0)).optional()?;
+    let text = super::adapters::settings_db::value(db, key)?;
     let Some(text) = text else { return Ok(None) };
     match serde_json::from_str::<Option<T>>(&text) {
         Ok(value) => Ok(value),
@@ -140,11 +75,11 @@ pub fn get_typed_or<T: serde::de::DeserializeOwned>(db: &Connection, key: &str, 
 fn keep_unreadable(db: &Connection, key: &str, text: &str, error: &serde_json::Error) -> AppResult<()> {
     let mut copy = format!("{key}.illisible");
     for rank in 2.. {
-        if db.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?1, ?2)", params![copy, text])? == 1 {
+        if super::adapters::settings_db::insert_if_absent(db, &copy, text)? {
             log::warn!("Réglage « {key} » illisible, mis de côté sous « {copy} » : {error}");
             break;
         }
-        if db.query_row("SELECT value FROM settings WHERE key = ?1", params![copy], |row| row.get::<_, String>(0))? == text {
+        if super::adapters::settings_db::value(db, &copy)?.as_deref() == Some(text) {
             break;
         }
         copy = format!("{key}.illisible.{rank}");
@@ -154,14 +89,10 @@ fn keep_unreadable(db: &Connection, key: &str, text: &str, error: &serde_json::E
 
 pub fn set_setting(db: &Connection, key: &str, value: &Value) -> AppResult<()> {
     if value.is_null() {
-        db.execute("DELETE FROM settings WHERE key = ?1", params![key])?;
+        super::adapters::settings_db::delete(db, key)
     } else {
-        db.execute(
-            "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-            params![key, value.to_string()],
-        )?;
+        super::adapters::settings_db::put(db, key, &value.to_string())
     }
-    Ok(())
 }
 
 /// Horodatage ISO 8601 en UTC, à la seconde : `2026-12-17T09:30:00Z`.
@@ -184,32 +115,16 @@ pub struct JournalEntry<'a> {
     pub detail: Option<&'a Value>,
 }
 
+/// Entrées du journal gardées par espace.
+const KEPT_ENTRIES: u32 = 5000;
+
 pub fn record_journal(db: &Connection, entry: &JournalEntry<'_>) -> AppResult<i64> {
     record_journal_at(db, entry, &now())
 }
 
 /// `record_journal`, à l’heure `at` : une ligne retenue pendant un passage d’écoute (`listening_pass.rs`).
 pub fn record_journal_at(db: &Connection, entry: &JournalEntry<'_>, at: &str) -> AppResult<i64> {
-    db.execute(
-        "INSERT INTO journal (space, at, kind, subject, status, duration_ms, summary, detail)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![
-            entry.space,
-            at,
-            entry.kind,
-            entry.subject,
-            entry.status,
-            entry.duration_ms.map(|value| value as i64),
-            entry.summary,
-            entry.detail.map(Value::to_string),
-        ],
-    )?;
-    // Le journal reste borné : seules les 5 000 dernières entrées de l’espace sont gardées.
-    db.execute(
-        "DELETE FROM journal WHERE space = ?1 AND id <= (SELECT id FROM journal WHERE space = ?1 ORDER BY id DESC LIMIT 1 OFFSET 5000)",
-        params![entry.space],
-    )?;
-    Ok(db.last_insert_rowid())
+    super::adapters::journal_db::record(db, entry, at, KEPT_ENTRIES)
 }
 
 /// Filtre d’une lecture du journal : sa source (`kind`), un sujet exact, ou les sujets d’un module (`module/…`).
@@ -226,119 +141,42 @@ pub fn read_journal(db: &Connection, space: &str, kind: Option<&str>, limit: u32
 }
 
 pub fn read_journal_filtered(db: &Connection, space: &str, filter: &JournalFilter<'_>, limit: u32) -> AppResult<Vec<Value>> {
-    let mut statement = db.prepare(
-        "SELECT id, at, kind, subject, status, duration_ms, summary, detail FROM journal
-         WHERE space = ?1 AND (?2 IS NULL OR kind = ?2) AND (?3 IS NULL OR subject = ?3)
-           AND (?4 IS NULL OR subject = ?4 OR substr(subject, 1, length(?4) + 1) = ?4 || '/')
-         ORDER BY id DESC LIMIT ?5",
-    )?;
-    let rows = statement.query_map(params![space, filter.kind, filter.subject, filter.module, limit], |row| {
-        let detail: Option<String> = row.get(7)?;
-        Ok(serde_json::json!({
-            "id": row.get::<_, i64>(0)?,
-            "at": row.get::<_, String>(1)?,
-            "kind": row.get::<_, String>(2)?,
-            "subject": row.get::<_, String>(3)?,
-            "status": row.get::<_, String>(4)?,
-            "durationMs": row.get::<_, Option<i64>>(5)?,
-            "summary": row.get::<_, String>(6)?,
-            "detail": detail.and_then(|text| serde_json::from_str::<Value>(&text).ok()),
-        }))
-    })?;
-    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    super::adapters::journal_db::read(db, space, filter, limit)
 }
 
 /// Dernières exécutions de chaque élément qui tourne seul (automatisation, planification, webhook, tâche,
 /// partage), en une lecture : par source et sujet, les `per` plus récentes, la plus ancienne d’abord.
 pub fn recent_runs(db: &Connection, space: &str, kinds: &[&str], per: u32) -> AppResult<Value> {
-    let placeholders = kinds.iter().enumerate().map(|(index, _)| format!("?{}", index + 3)).collect::<Vec<_>>().join(", ");
-    let mut statement = db.prepare(&format!(
-        "SELECT kind, subject, at, status, duration_ms FROM (
-           SELECT kind, subject, at, status, duration_ms, id,
-                  ROW_NUMBER() OVER (PARTITION BY kind, subject ORDER BY id DESC) AS rank
-           FROM journal WHERE space = ?1 AND kind IN ({placeholders})
-         ) WHERE rank <= ?2 ORDER BY id ASC"
-    ))?;
-    let mut values: Vec<&dyn rusqlite::ToSql> = vec![&space, &per];
-    for kind in kinds {
-        values.push(kind);
-    }
-    let mut runs = serde_json::Map::new();
-    let rows = statement.query_map(values.as_slice(), |row| {
-        Ok((
-            format!("{}:{}", row.get::<_, String>(0)?, row.get::<_, String>(1)?),
-            serde_json::json!({
-                "at": row.get::<_, String>(2)?,
-                "ok": row.get::<_, String>(3)? == "ok",
-                "durationMs": row.get::<_, Option<i64>>(4)?,
-            }),
-        ))
-    })?;
-    for row in rows {
-        let (key, run) = row?;
-        if let Value::Array(list) = runs.entry(key).or_insert_with(|| Value::Array(Vec::new())) {
-            list.push(run);
-        }
-    }
-    Ok(Value::Object(runs))
+    super::adapters::journal_db::recent_runs(db, space, kinds, per)
 }
 
 pub fn is_granted(db: &Connection, space: &str, subject: &str, resource: &str) -> AppResult<bool> {
-    Ok(db
-        .query_row(
-            "SELECT 1 FROM grants WHERE space = ?1 AND subject = ?2 AND resource = ?3",
-            params![space, subject, resource],
-            |_| Ok(()),
-        )
-        .optional()?
-        .is_some())
+    super::adapters::grants_db::exists(db, space, subject, resource)
 }
 
 pub fn grant(db: &Connection, space: &str, subject: &str, resource: &str) -> AppResult<()> {
-    db.execute(
-        "INSERT OR IGNORE INTO grants (space, subject, resource, granted_at) VALUES (?1, ?2, ?3, ?4)",
-        params![space, subject, resource, now()],
-    )?;
-    Ok(())
+    super::adapters::grants_db::insert(db, space, subject, resource, &now())
 }
 
 pub fn revoke(db: &Connection, space: &str, subject: &str, resource: &str) -> AppResult<()> {
-    db.execute(
-        "DELETE FROM grants WHERE space = ?1 AND subject = ?2 AND resource = ?3",
-        params![space, subject, resource],
-    )?;
-    Ok(())
+    super::adapters::grants_db::delete(db, space, subject, resource)
 }
 
 /// Retire tous les accords d’un module : ceux de ses pages, de ses panneaux et de ses fonctions. Un module installé
 /// plus tard sous le même identifiant repart de zéro.
 pub fn revoke_module(db: &Connection, space: &str, module: &str) -> AppResult<()> {
-    let escaped = like_escape(module);
-    // Les accords que le module a reçus (ses pages, ses fonctions)… et ceux que d’autres ont reçus sur ses
-    // fonctions : un module recréé sous le même identifiant ne doit hériter d’aucun des deux.
-    db.execute(
-        "DELETE FROM grants WHERE space = ?1
-           AND (subject LIKE ?2 ESCAPE '\\' OR subject = ?3 OR resource LIKE ?4 ESCAPE '\\')",
-        params![space, format!("page:{escaped}/%"), format!("function:{module}/*"), format!("function:{escaped}/%")],
-    )?;
-    Ok(())
+    super::adapters::grants_db::delete_of_module(db, space, module)
 }
 
 /// Oublie les accords portant sur une ressource retirée (une fonction supprimée) : celle qui reprendrait son nom
 /// redemandera.
 pub fn revoke_resource(db: &Connection, space: &str, resource: &str) -> AppResult<()> {
-    db.execute("DELETE FROM grants WHERE space = ?1 AND resource = ?2", params![space, resource])?;
-    Ok(())
+    super::adapters::grants_db::delete_on_resource(db, space, resource)
 }
 
 /// Retire les accords d’une page (et de son panneau, qui les partage).
 pub fn revoke_subject(db: &Connection, space: &str, subject: &str) -> AppResult<()> {
-    db.execute("DELETE FROM grants WHERE space = ?1 AND subject = ?2", params![space, subject])?;
-    Ok(())
-}
-
-fn like_escape(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+    super::adapters::grants_db::delete_of_subject(db, space, subject)
 }
 
 /// Périmètre d’une conversation lancée par une page ou par les fonctions d’un module : l’agent n’agit que sur ce
@@ -354,38 +192,26 @@ pub struct AgentScope {
 }
 
 pub fn set_agent_scope(db: &Connection, conversation: &str, scope: &AgentScope) -> AppResult<()> {
-    db.execute(
-        "INSERT INTO agent_scopes (conversation, module, functions) VALUES (?1, ?2, ?3)
-         ON CONFLICT (conversation) DO UPDATE SET module = excluded.module, functions = excluded.functions",
-        params![conversation, scope.module, scoped_functions(scope).to_string()],
-    )?;
-    Ok(())
+    super::adapters::scopes_db::put(db, conversation, &scope.module, &scoped_functions(scope).to_string())
 }
 
 /// Retire le périmètre posé sur une conversation.
 pub fn drop_agent_scope(db: &Connection, conversation: &str) -> AppResult<()> {
-    db.execute("DELETE FROM agent_scopes WHERE conversation = ?1", params![conversation])?;
-    Ok(())
+    super::adapters::scopes_db::delete(db, conversation)
 }
 
 /// Retire les périmètres d’un passage restés sur des conversations qui existaient avant lui.
 pub fn drop_leftover_agent_scopes(db: &Connection) -> AppResult<()> {
-    db.execute("DELETE FROM agent_scopes WHERE module LIKE 'automatisation:%' AND conversation NOT LIKE 'auto-%'", [])?;
-    Ok(())
+    super::adapters::scopes_db::delete_of_modules_outside(db, "automatisation:%", "auto-%")
 }
 
 /// Le module `source` est devenu `target` : ses périmètres suivent.
 pub fn move_agent_scopes(db: &Connection, source: &str, target: &str) -> AppResult<()> {
-    db.execute("UPDATE agent_scopes SET module = ?2 WHERE module = ?1", params![source, target])?;
-    Ok(())
+    super::adapters::scopes_db::rename_module(db, source, target)
 }
 
 pub fn agent_scope(db: &Connection, conversation: &str) -> AppResult<Option<AgentScope>> {
-    let row: Option<(String, String)> = db
-        .query_row("SELECT module, functions FROM agent_scopes WHERE conversation = ?1", params![conversation], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })
-        .optional()?;
+    let row = super::adapters::scopes_db::of(db, conversation)?;
     row.map(|(module, functions)| {
         let mut scope = AgentScope { module, ..AgentScope::default() };
         // Chaque fonction est son nom, ou `{ name, input }` quand le demandeur impose des entrées. Une liste abîmée
@@ -429,16 +255,7 @@ fn scoped_functions(scope: &AgentScope) -> serde_json::Value {
 }
 
 pub fn list_grants(db: &Connection, space: &str) -> AppResult<Vec<Value>> {
-    let mut statement =
-        db.prepare("SELECT subject, resource, granted_at FROM grants WHERE space = ?1 ORDER BY subject, resource")?;
-    let rows = statement.query_map(params![space], |row| {
-        Ok(serde_json::json!({
-            "subject": row.get::<_, String>(0)?,
-            "resource": row.get::<_, String>(1)?,
-            "grantedAt": row.get::<_, String>(2)?,
-        }))
-    })?;
-    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    super::adapters::grants_db::list(db, space)
 }
 
 #[cfg(test)]

@@ -18,7 +18,7 @@ import { messages, useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
-import { type CatalogEntry, moduleActions, useModules } from "../modules/api";
+import { type CatalogEntry, moduleActions, useModules } from "../moduleStore/api";
 import { openOnboarding } from "./Onboarding";
 
 interface InstallState {

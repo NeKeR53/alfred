@@ -17,26 +17,7 @@ impl Space {
     pub fn open_database(&self) -> AppResult<Connection> {
         #[cfg(test)]
         OPENED.with(|opened| opened.set(opened.get() + 1));
-        std::fs::create_dir_all(self.root.join(LOCAL_DIR))?;
-        let db = Connection::open(self.root.join(LOCAL_DIR).join("data.sqlite"))?;
-        db.execute_batch(
-            "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;
-             CREATE TABLE IF NOT EXISTS _alfred_migrations (
-               module TEXT NOT NULL, name TEXT NOT NULL, applied_at TEXT NOT NULL, PRIMARY KEY (module, name));",
-        )?;
-        // Empreinte du fichier appliqué : une migration réécrite après coup est signalée au lieu d’être ignorée.
-        let has_checksum = |db: &Connection| -> AppResult<bool> {
-            Ok(db.prepare("SELECT 1 FROM pragma_table_info('_alfred_migrations') WHERE name = 'checksum'")?.exists([])?)
-        };
-        if !has_checksum(&db)? {
-            // Deux ouvertures en même temps peuvent toutes deux voir la colonne absente : celle qui arrive en second la
-            // trouve ajoutée par l’autre (« duplicate column name »), ce n’est pas une erreur.
-            if let Err(error) = db.execute_batch("ALTER TABLE _alfred_migrations ADD COLUMN checksum TEXT;") {
-                if !has_checksum(&db)? {
-                    return Err(error.into());
-                }
-            }
-        }
+        let db = super::super::adapters::space_database::open(&self.root.join(LOCAL_DIR))?;
         // Auteur des écritures, lu par les déclencheurs de l’historique : Alfred lui-même, sauf si l’appel le précise.
         set_actor(&db, "alfred")?;
         Ok(db)
@@ -68,8 +49,7 @@ pub fn owned_tables(db: &Connection, space: &Space, module: &str) -> AppResult<V
     let own = table_prefix(module);
     let longer: Vec<String> =
         space.module_ids().iter().map(|id| table_prefix(id)).filter(|prefix| prefix.len() > own.len()).collect();
-    let mut statement = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'")?;
-    let tables: Vec<String> = statement.query_map([], |row| row.get(0))?.filter_map(Result::ok).collect();
+    let tables = super::super::adapters::space_database::table_names(db)?;
     Ok(tables
         .into_iter()
         .filter(|table| {
