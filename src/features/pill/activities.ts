@@ -6,7 +6,8 @@
 
 import type { Hue } from "socle-ui";
 import { create } from "zustand";
-import { type AgentDrawing, withDrawing } from "../roster/light";
+import type { AgentDrawing } from "../../lib/types";
+import { withDrawing } from "../roster/light";
 import { core, coreEvents, onCoreEvent } from "./core";
 
 export interface PillActivity {

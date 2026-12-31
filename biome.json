@@ -14,7 +14,7 @@
       "*.json",
       "*.ts",
       "!src/lib/databaseBindings.ts",
-      "!src/features/roster/iconWords.json",
+      "!src/features/agentSettings/iconWords.json",
       "!pnpm-lock.yaml"
     ]
   },

@@ -22,9 +22,15 @@ import {
 import { Modal, type SettingsCategory, type SettingsGroup, SettingsPage } from "socle-ui";
 import { create, createStore, type StoreApi, useStore } from "zustand";
 import { useInstalledProviders } from "../features/agent/harness/installed";
-import { moduleTile } from "../features/modules/moduleTile";
 import { askAlfred } from "../features/settings/askAlfred";
 import { useRubricCounts } from "../features/settings/counts";
+import { useStartProgress } from "../features/settings/startProgress";
+import { loadModulePage, loadSettingsPage, settingsTabs, shownRubrics } from "../features/settings/tabs";
+import { useT } from "../i18n";
+import type { ModuleSummary, ResolvedPage } from "../lib/types";
+import { listIcon, NamedIcon } from "../shell/icons";
+import { moduleTile } from "../shell/moduleTile";
+import { SETTINGS_SECTION } from "../shell/navigationLayout";
 import {
   currentSettingsTab,
   MODULE_SETTINGS_PREFIX,
@@ -32,13 +38,7 @@ import {
   openModuleSettings,
   openSettings,
   START_RUBRIC,
-} from "../features/settings/open";
-import { useStartProgress } from "../features/settings/startProgress";
-import { loadModulePage, loadSettingsPage, settingsTabs, shownRubrics } from "../features/settings/tabs";
-import { useT } from "../i18n";
-import type { ModuleSummary, ResolvedPage } from "../lib/types";
-import { listIcon, NamedIcon } from "../shell/icons";
-import { SETTINGS_SECTION } from "../shell/navigationLayout";
+} from "../shell/openSettings";
 import { isCreator, useShell } from "../shell/store";
 import type { BuiltInTab, RubricHook, RubricLoader, RubricView } from "../shell/types";
 

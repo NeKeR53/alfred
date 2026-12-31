@@ -39,7 +39,6 @@ import {
   Stack,
   type TabItem,
 } from "socle-ui";
-import { type ActivityTab, activityViews, useActivityView } from "../features/activity/open";
 import { useActivityAttention } from "../features/activity/useTracked";
 import { ModulesView, useModulesFrame } from "../features/modules/page/ModulesPage";
 import { useNavigationEditor } from "../features/navigation/navigationEditing";
@@ -47,7 +46,6 @@ import { usePalette } from "../features/palette/store";
 import { useIsCreator } from "../features/profile/profile";
 import { type AgentGlyph, agentIconOf } from "../features/roster/agentIcon";
 import { ALFRED_AGENT } from "../features/roster/store";
-import { openModuleSettings, openSettings } from "../features/settings/open";
 import { SetupGate } from "../features/setup/SetupGate";
 import { spaceList, useSpaceActions } from "../features/space/spaceActions";
 import { messages, useT } from "../i18n";
@@ -74,6 +72,8 @@ import {
 } from "../shell/menuZones";
 import { findPage, isTabHidden } from "../shell/navigationLayout";
 import { notify } from "../shell/notifications";
+import { type ActivityTab, activityViews, useActivityView } from "../shell/openActivity";
+import { openModuleSettings, openSettings } from "../shell/openSettings";
 import { closeView, type OpenedView, startOpenViews, useSectionViews, viewKey } from "../shell/openViews";
 import { PageFrame } from "../shell/PageFrame";
 import { openZoneEntry, runZoneAction } from "../shell/PageZones";
@@ -103,7 +103,7 @@ import { useViewTiming } from "../shell/performance/navigationTiming";
 
 // Pages et modale chargées à leur ouverture : le bundle du démarrage ne les porte pas.
 const ActivityPage = lazy(() => import("../features/activity/ActivityPage").then((m) => ({ default: m.ActivityPage })));
-const NewAgentPage = lazy(() => import("../features/roster/NewAgentPage"));
+const NewAgentPage = lazy(() => import("../features/agentSettings/NewAgentPage"));
 
 // Hors du composant : toujours le même élément, que la coquille ne redessine pas.
 const modulesPage = (

@@ -17,6 +17,7 @@ import { errorMessage } from "../../lib/errors";
 import { inTauri, toError } from "../../lib/native";
 import { isSecondaryWindow, pageWindowReference } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
+import { showAgentsWindow, showMainWindow, windowEvents, windowLabel } from "./core";
 import { type ComposerDraft, forwardComposerDrafts, useComposerDrafts } from "./drafts";
 import type { Conversation, Turn } from "./model";
 import { forwardTurnWaits, noteMirrors, useAgents, waitForTurn } from "./store";
@@ -66,11 +67,8 @@ export interface Transport {
 /** Transport entre les fenêtres ; `label` est celui de la fenêtre courante. Les envois arrivent dans l’ordre. */
 async function windowTransport(label: string): Promise<Transport> {
   if (inTauri) {
-    const { emit, emitTo } = await import("@tauri-apps/api/event");
-    const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
     // Seuls les événements adressés à cette fenêtre, ou à toutes.
-    const current = getCurrentWebviewWindow();
-    const listen = current.listen.bind(current);
+    const { emit, emitTo, listen } = await windowEvents();
     const stops: Array<() => void> = [];
     // Chaque envoi est un appel au cœur : sans cette file, deux envois rapprochés peuvent se croiser.
     let queue: Promise<unknown> = Promise.resolve();
@@ -281,13 +279,12 @@ export async function showOnAgentPage(id: string): Promise<void> {
 /** Ramène la fenêtre principale au premier plan. */
 async function focusMain() {
   if (!inTauri) return;
-  const { invoke: tauriInvoke } = await import("@tauri-apps/api/core");
-  await tauriInvoke("alfred_show_main_window").catch((error) => console.warn("Fenêtre principale :", error));
+  await showMainWindow().catch((error) => console.warn("Fenêtre principale :", error));
 }
 
 async function currentLabel(): Promise<string> {
   if (!inTauri) return `page-${crypto.randomUUID()}`;
-  return (await import("@tauri-apps/api/webviewWindow")).getCurrentWebviewWindow().label;
+  return windowLabel();
 }
 
 /**
@@ -450,9 +447,8 @@ export function mirrorAgents(transport?: Transport, page = pageWindowReference()
 /** Ouvre (ou ramène) la fenêtre Agent détachée. */
 export async function openAgentsWindow(): Promise<void> {
   if (!inTauri) throw new Error(messages().agent.window.desktopOnly);
-  const { invoke: tauriInvoke } = await import("@tauri-apps/api/core");
   try {
-    await tauriInvoke("alfred_open_agents_window");
+    await showAgentsWindow();
   } catch (error) {
     throw toError(error);
   }

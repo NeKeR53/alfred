@@ -10,8 +10,8 @@
 
 import type { Hue } from "socle-ui";
 import { messages } from "../../i18n";
+import type { Autonomy, Provider } from "../../lib/harnessTypes";
 import { createDomainStore } from "../../shell/domainStore";
-import type { Autonomy, Provider } from "../agent/api";
 import { type AgentDrawing, withDrawing } from "./agentDrawing";
 import { core } from "./core";
 import { ALFRED_AGENT, BUILDER_AGENT } from "./ids";

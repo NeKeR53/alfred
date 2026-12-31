@@ -1,8 +1,8 @@
 // L’interface suit le découpage du cœur (docs/domaines.md, « L’interface »), sur le modèle de
 // `src-tauri/src/layering.rs`. `tests/domains.json` range chaque dossier de `src/` ; ce test relit les imports hors
-// essais. `tests/domains.baseline.json` liste les écarts qui restent et le plus gros cycle : il ne fait que baisser
-// (`ALFRED_BASELINE=write` retire ce qui n’existe plus, et n’ajoute jamais rien).
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+// essais : aucun écart, aucun cercle entre fonctionnalités, aucune citation d’un domaine d’au-dessus (`order`). Aucune
+// exception.
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { posix } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -13,15 +13,12 @@ interface Map_ {
   shell: string[];
   assembly: string[];
   domains: Record<string, string[]>;
-}
-interface Baseline {
-  remaining: string[];
-  cycle: number;
+  /** Les domaines, du plus bas au plus haut : un domaine ne cite que ceux d’avant lui. */
+  order: string[];
 }
 
 const read = (path: string) => readFileSync(path, "utf8");
 const map: Map_ = JSON.parse(read("tests/domains.json"));
-const BASELINE = "tests/domains.baseline.json";
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -76,6 +73,7 @@ const unit = (file: string) => {
 };
 const featureNames = Object.values(map.domains).flat();
 const isFeature = (name: string) => featureNames.includes(name);
+const rank = (feature: string) => map.order.findIndex((domain) => map.domains[domain]?.includes(feature));
 const CONTRACT = /^src\/features\/[^/]+\/(api|light)\.ts$/;
 const CORE = /^src\/features\/[^/]+\/core\.ts$/;
 
@@ -101,16 +99,19 @@ function offences(files: { file: string; source: string }[]) {
       else if (map.assembly.includes(from)) allowed = true;
       else {
         allowed = !map.assembly.includes(to) && (!isFeature(to) || CONTRACT.test(target));
-        if (isFeature(to)) links.set(from, (links.get(from) ?? new Set()).add(to));
+        if (isFeature(to)) {
+          links.set(from, (links.get(from) ?? new Set()).add(to));
+          if (rank(from) < rank(to)) allowed = false;
+        }
       }
       if (!allowed) found.add(`${file} → ${target}`);
     }
   }
-  return { found: [...found].sort(), cycle: biggestCycle(links) };
+  return { found: [...found].sort(), cycles: inCycle(links) };
 }
 
-/** Taille du plus gros groupe de fonctionnalités qui se citent en rond. */
-function biggestCycle(links: Map<string, Set<string>>) {
+/** Les fonctionnalités qui se citent en rond. */
+function inCycle(links: Map<string, Set<string>>) {
   const reach = (start: string) => {
     const seen = new Set<string>();
     const todo = [start];
@@ -122,13 +123,7 @@ function biggestCycle(links: Map<string, Set<string>>) {
         }
     return seen;
   };
-  const reached = new Map([...links.keys()].map((name) => [name, reach(name)]));
-  return Math.max(
-    0,
-    ...[...reached].map(
-      ([name, others]) => 1 + [...others].filter((o) => o !== name && reached.get(o)?.has(name)).length,
-    ),
-  );
+  return [...links.keys()].filter((name) => reach(name).has(name)).sort();
 }
 
 const files = walk("src").map((file) => ({ file, source: read(file) }));
@@ -140,25 +135,14 @@ describe("domaines de l’interface", () => {
     expect(listed).toEqual(present.sort());
   });
 
-  it("aucun lien interdit de plus, aucun cycle plus grand (cliquet)", () => {
-    const current = offences(files);
-    const baseline: Baseline = JSON.parse(read(BASELINE));
-    if (process.env.ALFRED_BASELINE === "write") {
-      const kept = baseline.remaining.filter((line) => current.found.includes(line));
-      writeFileSync(
-        BASELINE,
-        `${JSON.stringify({ remaining: kept, cycle: Math.min(baseline.cycle, current.cycle) }, null, 2)}\n`,
-      );
-    }
-    expect(
-      current.found.filter((line) => !baseline.remaining.includes(line)),
-      "Passe par `features/<nom>/api.ts` ou `core.ts` (docs/domaines.md, « L’interface »).",
-    ).toEqual([]);
-    expect(
-      baseline.remaining.filter((line) => !current.found.includes(line)),
-      "Retire-le de la liste.",
-    ).toEqual([]);
-    expect(current.cycle).toBeLessThanOrEqual(baseline.cycle);
+  it("chaque domaine est rangé dans l’ordre", () => {
+    expect([...map.order].sort()).toEqual(Object.keys(map.domains).sort());
+  });
+
+  it("aucun lien interdit, aucun cercle", () => {
+    const { found, cycles } = offences(files);
+    expect(found, "Passe par `api.ts`, `core.ts` ou une prise (docs/domaines.md, « L’interface »).").toEqual([]);
+    expect(cycles).toEqual([]);
   });
 
   it("refuse chaque écart (contre-épreuve)", () => {
@@ -170,7 +154,13 @@ describe("domaines de l’interface", () => {
       ["src/features/roster/store.ts", 'import { a } from "../../app/AppShell";'],
       ["src/features/roster/store.ts", 'import { invoke } from "../../lib/native";'],
       ["src/features/roster/api.ts", 'export { a } from "../agent/api";'],
+      ["src/features/space/store.ts", 'import { a } from "../agent/api";'],
     ] as const)
       expect(offences([{ file, source: line }]).found, `${line} dans ${file}`).toHaveLength(1);
+    const circle = [
+      { file: "src/features/clients/a.ts", source: 'import { a } from "../vault/api";' },
+      { file: "src/features/vault/b.ts", source: 'import { b } from "../clients/api";' },
+    ];
+    expect(offences(circle).cycles).toEqual(["clients", "vault"]);
   });
 });

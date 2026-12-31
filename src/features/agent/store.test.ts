@@ -4,7 +4,6 @@ import { useNotifications } from "../../shell/notifications";
 import { clearPerformanceMonitor, readMonitor } from "../../shell/performance/performanceMonitor";
 import { useShell } from "../../shell/store";
 import { builtInAgents, type RosterAgent, rosterStore } from "../roster/store";
-import { tracesStore } from "../roster/traces";
 import { createSession, type HarnessEvent, type HarnessSession, type SessionOptions } from "./harness";
 import {
   type Conversation,
@@ -28,6 +27,7 @@ import {
   waitForTurn,
 } from "./store";
 import { runningLabel } from "./Transcript";
+import { tracesStore } from "./traces";
 
 const native = vi.hoisted(() => {
   return { invoke: vi.fn(), onNativeEvent: vi.fn() };
@@ -3596,10 +3596,10 @@ describe("messages entre agents : confirmation (le cœur les garde jusque-là)",
       return core(command, args);
     });
     useAgents.setState({ ready: true });
-    (await import("../roster/lateral")).resetLateral();
+    (await import("./lateral")).resetLateral();
   });
 
-  const pending = async () => (await import("../roster/lateral")).deliverPending();
+  const pending = async () => (await import("./lateral")).deliverPending();
   const thread = () => {
     const id = start();
     useAgents.getState().update(id, { thread: true });
@@ -3607,7 +3607,7 @@ describe("messages entre agents : confirmation (le cœur les garde jusque-là)",
   };
   /** Alfred redémarre : seules restent les conversations écrites sur le disque. */
   const restart = async () => {
-    (await import("../roster/lateral")).resetLateral();
+    (await import("./lateral")).resetLateral();
     const headers = useAgents.getState().headers;
     resetAgentEngine();
     useAgents.setState({ loaded: {}, runtime: {}, headers, ready: true });

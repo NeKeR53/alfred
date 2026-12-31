@@ -110,20 +110,23 @@ fonctionnalités (features/<nom>)  ──▶  contrat d’une autre (features/<a
 shell (états partagés, navigation)  ──▶  runtime, sdk, kit  ──▶  lib, i18n
 ```
 
-| Domaine | Fonctionnalités |
+| Domaine (du plus bas au plus haut) | Fonctionnalités |
 | --- | --- |
-| `agents` | agent, agentSettings, roster |
-| `accounts` | access, clients, vault |
-| `ai` | aiModels |
-| `automations` | automations |
-| `functions` | functions, jobs, journal, schedules, states, teamSync, webhooks |
-| `marketplace` | updates |
-| `meetings`, `memory`, `pill`, `voice` | la fonctionnalité du même nom |
-| `skills` | scripts, skills |
 | `space` | navigation, space |
-| `studio` | modules, profile, setup |
-| `entry` (écrans qui rassemblent) | activity, background, palette, settings |
+| `accounts` | clients, vault |
+| `ai` | aiModels |
+| `memory`, `functions`, `skills` | memory ; functions, jobs, journal, schedules, states, teamSync, webhooks ; scripts, skills |
+| `studio` | moduleStore, profile, setup |
+| `voice` | voice |
+| `agents` | agent, agentSettings, roster |
+| `automations`, `meetings`, `pill` | la fonctionnalité du même nom |
+| `entry` (écrans qui rassemblent) | access, activity, agentPanel, background, modules, palette, settings |
 
+- Une fonctionnalité ne cite que son domaine et ceux d’au-dessus d’elle dans ce tableau (`order`), et jamais en rond.
+  Quand le besoin va dans l’autre sens : la chose est mal placée (elle descend dans la fonctionnalité la plus basse,
+  `shell` ou `lib`), c’est un fait à annoncer, ou la fonctionnalité du dessous déclare une prise dans
+  `features/<nom>/slots.ts`, remplie par `app/register.ts`. La fenêtre de la pastille ne remplit aucune prise : elle
+  ne monte aucun écran qui en a besoin. Un essai qui rend un tel écran seul importe `app/register`.
 - `api.ts` est le contrat : il ne fait que reprendre ce que les autres citent. Une page s’offre par un chargeur
   (`loadX = () => import(…)`), jamais par un ré-export : elle reste hors du premier chargement.
 - Rollup ne garde d’un contrat que ce qui sert (`featureTreeShakingPlugin`, `vite.config.ts`). Un module d’une
@@ -133,8 +136,4 @@ shell (états partagés, navigation)  ──▶  runtime, sdk, kit  ──▶  l
   navigateur, loin du cœur, se fait là et dans `lib/native.ts`.
 - `shell` ne cite aucune fonctionnalité. Ce qu’il leur demande passe par `shell/slots.ts`, rempli par
   `app/register.ts`.
-- Restent listés dans `tests/domains.baseline.json` (la liste ne fait que baisser) : sept appels à une API de fenêtre
-  de Tauri (glisser-déposer, fenêtre des agents, canal du harnais, notification, « Enregistrer sous »). Ce ne sont pas
-  des commandes du cœur ; un navigateur demandera un remplaçant pour chacun.
-- Les contrats ne suppriment pas les cycles : des fonctionnalités se citent encore en rond par leurs contrats. Le test
-  plafonne le plus gros groupe.
+- Aucune API de Tauri hors d’un `core.ts` ou de `lib/native.ts`.

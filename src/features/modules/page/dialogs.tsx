@@ -6,7 +6,7 @@ import { Stack } from "../../../kit";
 import { errorMessage } from "../../../lib/errors";
 import type { ModuleSummary } from "../../../lib/types";
 import { notify } from "../../../shell/notifications";
-import { moduleActions, useModules } from "../store";
+import { moduleActions, useModules } from "../../moduleStore/api";
 
 /** Une adresse git et un bouton : la fenêtre reste ouverte et montre l’erreur si l’opération échoue. */
 function AddressDialog({

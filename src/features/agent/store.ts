@@ -14,15 +14,7 @@ import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { recordMonitorEvent } from "../../shell/performance/performanceMonitor";
 import { useShell } from "../../shell/store";
 import { bindMainWindowClose } from "../../shell/windowClose";
-import {
-  ALFRED_AGENT,
-  BUILDER_AGENT,
-  knownAgents,
-  loadLateral,
-  type RosterAgent,
-  rosterStore,
-  tracesStore,
-} from "../roster/api";
+import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, type RosterAgent, rosterStore } from "../roster/api";
 import { hush, isSpokenRequest } from "../voice/api";
 import { currentLabel, isAgentConversation } from "./agentLabel";
 import { appliedAutonomy } from "./autonomy";
@@ -84,6 +76,7 @@ import {
   threadOf,
 } from "./thread";
 import { needsAutoTitle, type TitlingModel, watchConversationTitles } from "./titling";
+import { tracesStore } from "./traces";
 import { createTurnAnnouncements } from "./turnAnnouncements";
 import { endSnapshot, startBaseline } from "./turnPhoto";
 import { createTurnText, openedTurn, resumedHistory } from "./turnPreparation";
@@ -1403,7 +1396,7 @@ export const useAgents = create<AgentState>((set, get) => {
       // Délégation : les tâches prêtes des coordinatrices partent dans leurs propres conversations.
       void import("./delegation").then(({ bindDelegation }) => bindDelegation());
       // Entre agents (AP-8) : les questions et informations partent dans la conversation de l’agent visé.
-      void loadLateral().then(({ bindLateral }) => bindLateral());
+      void import("./lateral").then(({ bindLateral }) => bindLateral());
     }
     watchConversationTitles(
       {
