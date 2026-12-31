@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use rusqlite::Connection;
+use crate::kernel::Base;
 use serde_json::{json, Value};
 
 use crate::functions::adapters::search_store::{self as store, MARK_END, MARK_START};
@@ -25,7 +25,7 @@ pub fn fts_table(module: &str, index: &str) -> String {
 }
 
 /// Vérifie une déclaration contre la structure réelle.
-fn validate(db: &Connection, space: &Space, module: &str, index: &IndexDecl) -> Result<(), String> {
+fn validate(db: &Base, space: &Space, module: &str, index: &IndexDecl) -> Result<(), String> {
     if !valid_id(&index.id) {
         return Err(format!("Identifiant d’index invalide : « {} ».", index.id));
     }
@@ -55,14 +55,14 @@ fn validate(db: &Connection, space: &Space, module: &str, index: &IndexDecl) -> 
 /// Colonne de l’index qui reçoit le texte des fichiers cités (`files`).
 const FILES_COLUMN: &str = "_fichiers";
 
-fn drop_index(db: &Connection, module: &str, id: &str) -> AppResult<()> {
+fn drop_index(db: &Base, module: &str, id: &str) -> AppResult<()> {
     store::drop_index(db, module, id, &fts_table(module, id))
 }
 
 /// Crée l’index et l’alimente avec les lignes existantes. Un index qui cite des fichiers garde son propre contenu
 /// (colonnes, plus `_fichiers`) : le texte des fichiers n’est pas dans la table du module. Les fichiers cités partent
 /// en file ; leur texte arrive quand la boucle de `file_text.rs` les a lus (`refresh_rows`).
-fn create_index(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<()> {
+fn create_index(db: &Base, module: &str, index: &IndexDecl) -> AppResult<()> {
     let table = fts_table(module, &index.id);
     if index.files.is_empty() {
         return store::create_index(db, &table, index);
@@ -77,7 +77,7 @@ fn create_index(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<(
 
 /// Récrit dans l’index les lignes de la table choisies par `filter` (`WHERE …` sur `t`, paramètre `?1`), avec le
 /// texte de leurs fichiers tel qu’il est lu maintenant.
-pub fn refresh_rows(db: &Connection, module: &str, index: &IndexDecl, filter: &str, param: &str) -> AppResult<()> {
+pub fn refresh_rows(db: &Base, module: &str, index: &IndexDecl, filter: &str, param: &str) -> AppResult<()> {
     let files_of = |row: &str| crate::functions::file_text::text_sql(module, &index.files, row);
     store::refresh_rows(db, &fts_table(module, &index.id), index, FILES_COLUMN, &files_of, filter, param)
 }
@@ -119,7 +119,7 @@ pub fn sync(space: &Space, module: &str, problems: &mut Vec<MigrationProblem>) -
 }
 
 /// Supprime tous les index d’un module (désinstallation).
-pub fn drop_module(db: &Connection, module: &str) -> AppResult<()> {
+pub fn drop_module(db: &Base, module: &str) -> AppResult<()> {
     store::ensure_registry(db)?;
     for id in store::ids(db, module)? {
         drop_index(db, module, &id)?;
@@ -211,12 +211,11 @@ pub fn query(space: &Space, module: &str, request: &Query<'_>) -> AppResult<Valu
     }
     let db = space.open_database()?;
     let table = fts_table(module, &index.id);
-    let syntax = |error: rusqlite::Error| {
-        let text = error.to_string();
+    let syntax = |store::Refused { text, error }: store::Refused| {
         if text.contains("fts5") || text.contains("syntax") || text.contains("unterminated") || text.contains("no such column") {
             AppError::new(format!("Recherche mal formée : {text}"))
         } else {
-            AppError::from(error)
+            error
         }
     };
     let total = store::count(&db, &table, &expression).map_err(syntax)?;

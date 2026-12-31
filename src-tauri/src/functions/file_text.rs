@@ -15,6 +15,7 @@ use std::time::Duration;
 #[cfg(test)]
 use serde_json::{json, Value};
 
+use crate::functions::adapters::host;
 use crate::functions::adapters::file_text_store as store;
 pub use crate::functions::adapters::file_text_store::{ensure_table, text_sql, enqueue_sql, enqueue_existing, drop_module, forget, counts};
 use crate::kernel::error::AppResult;
@@ -80,18 +81,8 @@ pub fn kick() {
 /// L’ordinateur est-il occupé ? Charge moyenne de la dernière minute au-delà des trois quarts des cœurs (Mac,
 /// Linux). Sous Windows, pas de mesure : la pause entre deux fichiers et la priorité basse du processus suffisent.
 fn busy() -> bool {
-    #[cfg(unix)]
-    {
-        let mut load = [0f64; 3];
-        // SAFETY : `getloadavg` écrit au plus 1 valeur dans le tableau donné.
-        let read = unsafe { libc::getloadavg(load.as_mut_ptr(), 1) };
-        let cores = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) as f64;
-        read == 1 && load[0] > cores * 0.75
-    }
-    #[cfg(not(unix))]
-    {
-        false
-    }
+    let cores = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) as f64;
+    host::load_average().is_some_and(|load| load > cores * 0.75)
 }
 
 /// Lit en fond le texte des fichiers en file, dans l’espace ouvert : un fichier à la fois, une pause entre deux, et

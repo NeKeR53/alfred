@@ -89,7 +89,7 @@ fn path_key(space: &Space, module: &str, name: &str) -> String {
 
 #[track_caller]
 
-fn db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, rusqlite::Connection>> {
+fn db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, crate::kernel::Base>> {
     state.app_db()
 }
 

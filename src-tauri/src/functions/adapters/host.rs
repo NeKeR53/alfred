@@ -67,3 +67,18 @@ pub(in crate::functions) fn system_proxy_for(url: &str, no_proxy: Option<&str>) 
 pub(in crate::functions) fn session_var(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
+
+/// Charge moyenne de la dernière minute ; Windows n’en donne pas.
+pub(in crate::functions) fn load_average() -> Option<f64> {
+    #[cfg(unix)]
+    {
+        let mut load = [0f64; 3];
+        // SAFETY : `getloadavg` écrit au plus 1 valeur dans le tableau donné.
+        let read = unsafe { libc::getloadavg(load.as_mut_ptr(), 1) };
+        (read == 1).then_some(load[0])
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
+}

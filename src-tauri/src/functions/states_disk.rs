@@ -15,7 +15,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
-use rusqlite::Connection;
+use crate::kernel::Base;
 
 use crate::functions::adapters::states_store as store;
 use crate::kernel::error::AppResult;
@@ -36,7 +36,7 @@ pub(crate) struct Row {
 }
 
 struct Disk {
-    connection: Connection,
+    connection: Base,
     overrides: HashMap<String, u64>,
 }
 

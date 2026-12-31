@@ -15,7 +15,7 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use rusqlite::Connection;
+use crate::kernel::Base;
 use serde_json::{json, Value};
 
 use crate::functions::adapters::module_semantic_store as store;
@@ -56,7 +56,7 @@ enum Stage {
 /// Met l’index en accord avec `model`. Un autre modèle que celui noté : toutes les lignes partent dans la file du nouvel
 /// index, et l’ancien reste en place jusqu’à [`finish`]. Le modèle noté revient (service coupé, modèle abîmé) : le nouvel
 /// index est abandonné, l’ancien n’a rien perdu.
-fn stage(db: &Connection, model: &dyn Embedder) -> AppResult<Stage> {
+fn stage(db: &Base, model: &dyn Embedder) -> AppResult<Stage> {
     let name = model.model();
     let set_noted = || store::set_noted_model(db, name);
     let Some(noted) = store::noted_model(db)? else {
@@ -83,7 +83,7 @@ fn stage(db: &Connection, model: &dyn Embedder) -> AppResult<Stage> {
     Ok(Stage::Building { noted, former })
 }
 
-fn validate(db: &Connection, space: &Space, module: &str, index: &IndexDecl) -> Result<(), String> {
+fn validate(db: &Base, space: &Space, module: &str, index: &IndexDecl) -> Result<(), String> {
     if !valid_id(&index.id) {
         return Err(format!("Identifiant d’index invalide : « {} ».", index.id));
     }
@@ -148,7 +148,7 @@ pub fn sync(space: &Space, module: &str, problems: &mut Vec<MigrationProblem>) -
     Ok(())
 }
 
-pub fn drop_module(db: &Connection, module: &str) -> AppResult<()> {
+pub fn drop_module(db: &Base, module: &str) -> AppResult<()> {
     store::ensure_tables(db)?;
     let ids = store::index_ids(db, module)?;
     for id in ids {
@@ -228,7 +228,7 @@ pub fn index_pending_except(space: &Space, model: &dyn Embedder, limit: usize, e
 pub(super) type RowId = (String, String, i64);
 
 /// Le texte de chaque ligne ; vide si elle n’a rien à calculer.
-fn read_rows<'a>(db: &Connection, space: &Space, rows: &'a [RowId]) -> Vec<(&'a RowId, String)> {
+fn read_rows<'a>(db: &Base, space: &Space, rows: &'a [RowId]) -> Vec<(&'a RowId, String)> {
     let read = |(module, idx, row_id): &RowId| -> Option<String> {
         let index = space.module(module).ok()?.semantic.into_iter().find(|index| &index.id == idx)?;
         let mut columns = index.columns.iter().map(|column| format!("COALESCE(CAST(t.{} AS TEXT), '')", crate::kernel::sql::quoted(column))).collect::<Vec<_>>();
@@ -275,7 +275,7 @@ fn passages(text: &str) -> Vec<String> {
 }
 
 /// Calcule et range les vecteurs de lignes pour un modèle ; une ligne sans texte n’en a plus.
-fn write_vectors(db: &Connection, name: &str, rows: &[(&RowId, String)], model: &dyn Embedder) -> AppResult<()> {
+fn write_vectors(db: &Base, name: &str, rows: &[(&RowId, String)], model: &dyn Embedder) -> AppResult<()> {
     let texts: Vec<Vec<String>> = rows.iter().map(|(_, text)| passages(text)).collect();
     let mut vectors = model.embed(&texts.concat(), false)?.into_iter();
     let noted = store::noted_model(db)?;
@@ -294,7 +294,7 @@ fn write_vectors(db: &Connection, name: &str, rows: &[(&RowId, String)], model: 
 }
 
 /// Calcule un lot, puis le retire de sa file. Une ligne changée pendant le calcul y reste : elle se refait.
-fn compute(db: &Connection, space: &Space, model: &dyn Embedder, batch: &[RowId], queue: &str) -> AppResult<()> {
+fn compute(db: &Base, space: &Space, model: &dyn Embedder, batch: &[RowId], queue: &str) -> AppResult<()> {
     let rows = read_rows(db, space, batch);
     write_vectors(db, model.model(), &rows, model)?;
     store::transaction(db, || {
@@ -309,7 +309,7 @@ fn compute(db: &Connection, space: &Space, model: &dyn Embedder, batch: &[RowId]
 }
 
 /// Lignes de l’index qui répond, et lignes qu’il attend.
-fn counts(db: &Connection, module: &str, index: &str) -> AppResult<(i64, i64)> {
+fn counts(db: &Base, module: &str, index: &str) -> AppResult<(i64, i64)> {
     let noted = store::noted_model(db)?.unwrap_or_default();
     // Le nouvel index répond déjà quand le modèle d’avant n’est plus là ; ses lignes manquantes attendent aussi.
     let building = store::next_model(db)?.filter(|(_, former)| !former).map(|(model, _)| model);

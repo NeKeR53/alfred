@@ -5,8 +5,7 @@
 
 use std::sync::Arc;
 
-use rusqlite::types::Value as SqlValue;
-use rusqlite::Connection;
+use crate::kernel::Base;
 use serde_json::{json, Map, Value};
 
 use crate::functions::adapters::history_store as store;
@@ -22,7 +21,7 @@ const KEEP_ROWS: i64 = 10_000;
 const KEEP_DAYS: i64 = 90;
 
 /// Colonnes d’une table et sa clé : la colonne de clé primaire si elle est seule, sinon `rowid`.
-fn structure(db: &Connection, table: &str) -> AppResult<(Vec<String>, String)> {
+fn structure(db: &Base, table: &str) -> AppResult<(Vec<String>, String)> {
     let rows = store::columns(db, table)?;
     let keys: Vec<&String> = rows.iter().filter(|(_, pk)| *pk > 0).map(|(name, _)| name).collect();
     let key = if keys.len() == 1 { keys[0].clone() } else { "rowid".to_string() };
@@ -70,7 +69,7 @@ pub fn sync(space: &Space, module: &str, problems: &mut Vec<MigrationProblem>) -
 }
 
 /// Retire les déclencheurs et l’historique d’un module désinstallé.
-pub fn drop_module(db: &Connection, module: &str) -> AppResult<()> {
+pub fn drop_module(db: &Base, module: &str) -> AppResult<()> {
     store::ensure_tables(db)?;
     for table in store::tables(db, module)? {
         store::drop_table(db, module, &table)?;
@@ -88,35 +87,24 @@ pub fn list(space: &Space, module: &str, table: Option<&str>, key: Option<&str>,
     store::changes(&db, module, table, key, limit)
 }
 
-fn to_sql(value: &Value) -> AppResult<SqlValue> {
+fn to_sql(value: &Value) -> AppResult<SqlParam> {
     Ok(match value {
-        Value::Null => SqlValue::Null,
-        Value::Bool(flag) => SqlValue::Integer(i64::from(*flag)),
+        Value::Null => SqlParam::Null,
+        Value::Bool(flag) => SqlParam::Integer(i64::from(*flag)),
         Value::Number(number) => {
-            number.as_i64().map(SqlValue::Integer).unwrap_or_else(|| SqlValue::Real(number.as_f64().unwrap_or_default()))
+            number.as_i64().map(SqlParam::Integer).unwrap_or_else(|| SqlParam::Real(number.as_f64().unwrap_or_default()))
         }
-        Value::String(text) => SqlValue::Text(text.clone()),
+        Value::String(text) => SqlParam::Text(text.clone()),
         Value::Object(object) if object.len() == 1 && object.contains_key("$blob") => {
             let hex = object["$blob"].as_str().unwrap_or_default();
             let bytes: Option<Vec<u8>> = (0..hex.len())
                 .step_by(2)
                 .map(|index| hex.get(index..index + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok()))
                 .collect();
-            SqlValue::Blob(bytes.ok_or_else(|| AppError::new("Valeur binaire illisible dans l’historique."))?)
+            SqlParam::Blob(bytes.ok_or_else(|| AppError::new("Valeur binaire illisible dans l’historique."))?)
         }
-        other => SqlValue::Text(other.to_string()),
+        other => SqlParam::Text(other.to_string()),
     })
-}
-
-/// La même valeur, dite au contrat de la base de l’espace.
-fn to_param(value: SqlValue) -> SqlParam {
-    match value {
-        SqlValue::Null => SqlParam::Null,
-        SqlValue::Integer(number) => SqlParam::Integer(number),
-        SqlValue::Real(number) => SqlParam::Real(number),
-        SqlValue::Text(text) => SqlParam::Text(text),
-        SqlValue::Blob(bytes) => SqlParam::Blob(bytes),
-    }
 }
 
 /// Remet la ligne d’un changement dans l’état d’avant ce changement : une insertion est retirée, une modification
@@ -134,15 +122,15 @@ pub fn revert(database: &dyn SpaceDatabase, space: &Space, module: &str, id: i64
     drop(db);
     let key_value = found["key"].clone();
     let key_param = match (&key_value, key.as_str()) {
-        (Value::String(text), "rowid") => SqlValue::Integer(text.parse().unwrap_or_default()),
+        (Value::String(text), "rowid") => SqlParam::Integer(text.parse().unwrap_or_default()),
         (Value::String(text), _) => {
             // La clé est gardée en texte : on retrouve son type dans l’état de la ligne.
             let typed = found["after"].get(&key).or_else(|| found["before"].get(&key)).cloned().unwrap_or(Value::String(text.clone()));
             to_sql(&typed)?
         }
-        _ => SqlValue::Null,
+        _ => SqlParam::Null,
     };
-    let assignments = |row: &Map<String, Value>| -> AppResult<(Vec<String>, Vec<SqlValue>)> {
+    let assignments = |row: &Map<String, Value>| -> AppResult<(Vec<String>, Vec<SqlParam>)> {
         let mut names = Vec::new();
         let mut values = Vec::new();
         for column in columns.iter().filter(|column| row.contains_key(*column)) {
@@ -151,8 +139,8 @@ pub fn revert(database: &dyn SpaceDatabase, space: &Space, module: &str, id: i64
         }
         Ok((names, values))
     };
-    let run = |sql: &str, values: Vec<SqlValue>| {
-        database.run_as(space, module, actor, sql, &values.into_iter().map(to_param).collect::<Vec<_>>(), true)
+    let run = |sql: &str, values: Vec<SqlParam>| {
+        database.run_as(space, module, actor, sql, &values, true)
     };
     match found["op"].as_str() {
         Some("insert") => {
@@ -164,7 +152,7 @@ pub fn revert(database: &dyn SpaceDatabase, space: &Space, module: &str, id: i64
             if names.is_empty() {
                 return Err(AppError::new("L’état d’avant ce changement est vide : rien à remettre."));
             }
-            let exists = database.run_as(space, module, actor, &store::count_statement(&table, &key), &[to_param(key_param.clone())], false)?[0]["n"]
+            let exists = database.run_as(space, module, actor, &store::count_statement(&table, &key), std::slice::from_ref(&key_param), false)?[0]["n"]
                 .as_i64()
                 .unwrap_or_default()
                 > 0;

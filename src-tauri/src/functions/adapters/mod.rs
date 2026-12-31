@@ -5,6 +5,7 @@ pub(in crate::functions) mod file_text_store;
 pub(in crate::functions) mod function_sources;
 pub(in crate::functions) mod history_store;
 pub(in crate::functions) mod host;
+pub(in crate::functions) mod http;
 pub(in crate::functions) mod jobs_store;
 pub(in crate::functions) mod module_events_store;
 pub(in crate::functions) mod module_file_store;

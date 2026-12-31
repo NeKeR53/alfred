@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rusqlite::Connection;
+use crate::kernel::Base;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -111,7 +111,7 @@ fn file_name(key: &str) -> String {
 }
 
 /// Colonne de clé primaire d’une table partagée ; une table sans clé sur une seule colonne ne se partage pas.
-fn key_column(db: &Connection, table: &str) -> AppResult<String> {
+fn key_column(db: &Base, table: &str) -> AppResult<String> {
     let columns = store::columns(db, table)?;
     if columns.is_empty() {
         return Err(AppError::new(format!("La table partagée « {table} » n’existe pas.")));

@@ -90,7 +90,7 @@ impl Model {
 
     /// Ce modèle se calcule-t-il sur cet ordinateur ?
     fn runs_here(&self) -> bool {
-        matches!(self.kind, Kind::Bert { .. }) || llamavl_sys::available()
+        matches!(self.kind, Kind::Bert { .. }) || engines::gguf_available()
     }
 
     /// Le modèle que « Télécharger » prend.
@@ -114,6 +114,19 @@ pub(in crate::functions) fn model_error(error: impl std::fmt::Display) -> AppErr
 /// Premier argument qui fait de l’exécutable le processus de la recherche par le sens ; suivent `gpu` ou `cpu`, le
 /// dépôt du modèle (`BAAI/bge-m3`… ; absent : multilingual-e5-small) et son dossier.
 pub const WORKER_FLAG: &str = "--embed-worker";
+
+#[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+pub(in crate::functions) fn unsupported_activation(activation: &str) -> AppError {
+    model_error(format!("activation {} non prise en charge", activation))
+}
+
+#[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+pub(in crate::functions) fn missing_words() -> AppError {
+    model_error("poids des jetons absents")
+}
+
+#[cfg(not(any(target_os = "macos", all(windows, target_arch = "x86_64"))))]
+pub(in crate::functions) const NO_ENGINE: &str = "moteur absent de cet ordinateur";
 
 /// L’exécutable lancé avec [`WORKER_FLAG`].
 pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {

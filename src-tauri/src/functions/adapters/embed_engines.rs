@@ -9,6 +9,10 @@ use serde_json::{json, Value};
 
 use crate::functions::api::Embedder;
 use crate::functions::semantic_models::{model_error, Kind, Model, FIRST_MODEL};
+#[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
+use crate::functions::semantic_models::{missing_words, unsupported_activation};
+#[cfg(not(any(target_os = "macos", all(windows, target_arch = "x86_64"))))]
+use crate::functions::semantic_models::NO_ENGINE;
 use crate::kernel::error::AppResult;
 use crate::platform::compute_worker::{Failure, Worker};
 
@@ -172,13 +176,13 @@ impl Ggml {
         use candle_core::DType;
         let (config, _) = Config::read(dir)?;
         if config.hidden_act != "gelu" {
-            return Err(model_error(format!("activation {} non prise en charge", config.hidden_act)));
+            return Err(unsupported_activation(&config.hidden_act));
         }
         let tokenizer = tokenizer(dir)?;
         let mut weights = weights(dir)?;
         let words = weights
             .remove("embeddings.word_embeddings.weight")
-            .ok_or_else(|| model_error("poids des jetons absents"))?
+            .ok_or_else(missing_words)?
             .to_dtype(DType::F16)
             .map_err(model_error)?;
         let shape = qwentts_sys::E5Shape {
@@ -307,8 +311,13 @@ pub(in crate::functions) fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
 
 #[cfg(not(any(target_os = "macos", all(windows, target_arch = "x86_64"))))]
 pub(in crate::functions) fn worker_main(_args: Vec<std::ffi::OsString>) -> i32 {
-    println!("{}", json!({ "error": "moteur absent de cet ordinateur" }));
+    println!("{}", json!({ "error": NO_ENGINE }));
     1
+}
+
+/// llama.cpp est-il dans cette construction ?
+pub(in crate::functions) fn gguf_available() -> bool {
+    llamavl_sys::available()
 }
 
 /// Calcul dans Alfred, sans processus à part.

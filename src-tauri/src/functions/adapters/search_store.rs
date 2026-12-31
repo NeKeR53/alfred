@@ -190,9 +190,21 @@ pub(in crate::functions) fn replace(
     Ok(Ok(()))
 }
 
-pub(in crate::functions) fn count(db: &Connection, table: &str, expression: &str) -> rusqlite::Result<i64> {
+/// Ce que la base a répondu à une expression refusée, et l’erreur telle qu’elle remonte.
+pub(in crate::functions) struct Refused {
+    pub text: String,
+    pub error: AppError,
+}
+
+impl From<rusqlite::Error> for Refused {
+    fn from(error: rusqlite::Error) -> Self {
+        Self { text: error.to_string(), error: error.into() }
+    }
+}
+
+pub(in crate::functions) fn count(db: &Connection, table: &str, expression: &str) -> Result<i64, Refused> {
     let fts = quoted(table);
-    db.query_row(&format!("SELECT count(*) FROM {fts} WHERE {fts} MATCH ?1"), [expression], |row| row.get(0))
+    Ok(db.query_row(&format!("SELECT count(*) FROM {fts} WHERE {fts} MATCH ?1"), [expression], |row| row.get(0))?)
 }
 
 /// Les lignes trouvées, la meilleure d’abord : clé, rang bm25, extrait marqué.
@@ -203,7 +215,7 @@ pub(in crate::functions) fn matches(
     expression: &str,
     limit: usize,
     offset: usize,
-) -> rusqlite::Result<Vec<(Value, f64, String)>> {
+) -> Result<Vec<(Value, f64, String)>, Refused> {
     let fts = quoted(table);
     let sql = format!(
         "SELECT t.{key}, bm25({fts}), snippet({fts}, -1, ?2, ?3, '…', 16)
@@ -227,5 +239,5 @@ pub(in crate::functions) fn matches(
             Ok((key, rank, snippet.unwrap_or_default()))
         },
     )?;
-    rows.collect()
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }

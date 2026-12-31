@@ -88,7 +88,10 @@ pub fn package_dir(state: &AppState) -> AppResult<PathBuf> {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     PACKAGE.hash(&mut hasher);
     let dir = state.data_dir.join("python").join(format!("sdk-{:016x}", hasher.finish()));
-    python_sdk::install(&dir, PACKAGE)?;
+    python_sdk::install(&dir, PACKAGE).map_err(|failure| match failure {
+        python_sdk::Failure::NoParent => AppError::new("Chemin du SDK Python invalide."),
+        python_sdk::Failure::Disk(error) => error.into(),
+    })?;
     Ok(dir)
 }
 
