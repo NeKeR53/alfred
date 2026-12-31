@@ -190,7 +190,7 @@ pub(super) fn settle_dependents(db: &Base, coordinator: &str) -> AppResult<Vec<S
             if statuses.iter().all(|status| status == "success") {
                 store::mark_ready(db, task)?;
             } else if statuses.iter().any(|status| STATUSES.contains(&status.as_str()) && status != "success") {
-                store::cancel_dependent(db, task)?;
+                store::cancel_dependent(db, task, "Annulée : une tâche dont elle dépend n’a pas réussi.")?;
                 cancelled.push(key.clone());
                 cascade = true;
             }
