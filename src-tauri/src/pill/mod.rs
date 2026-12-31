@@ -858,7 +858,7 @@ where
     F: std::future::Future + Send + 'static,
     F::Output: Send + 'static,
 {
-    adapters::tasks::spawn(crate::kernel::blocking::off_workers(future));
+    adapters::tasks::spawn(future);
 }
 
 /// Une conversation est effacée : la pastille n’en dit plus rien.

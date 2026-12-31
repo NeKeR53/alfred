@@ -3,12 +3,13 @@
 
 use std::future::Future;
 
+/// La tâche cède son fil d’exécution pendant un accès à la base ou au disque.
 pub(in crate::pill) fn spawn<F>(future: F)
 where
     F: Future + Send + 'static,
     F::Output: Send + 'static,
 {
-    drop(tauri::async_runtime::spawn(future));
+    drop(tauri::async_runtime::spawn(crate::kernel::blocking::off_workers(future)));
 }
 
 /// Un travail qui peut attendre (base, disque, conversion), sur un fil à part.
