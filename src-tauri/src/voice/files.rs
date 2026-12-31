@@ -4,7 +4,7 @@
 //!
 //! Un seul fichier à la fois, les suivants attendent leur tour ; entre deux morceaux, une dictée en cours passe devant.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, PoisonError};
 use std::time::Duration;
@@ -13,14 +13,15 @@ use serde_json::{json, Value};
 use tokio::sync::{watch, Mutex};
 use tokio::time::Instant;
 
-use super::audio::{read_range, SAMPLE_RATE};
+use super::adapters::disk;
+use super::audio::SAMPLE_RATE;
 use super::dictation::LocalDictation;
+use super::api::SoundReading;
 use super::stt::{BoxFuture, Transcribed, Transcriber};
 use super::{VoiceConfig, VoiceError};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
 use crate::functions::api::ModuleData;
-use crate::meetings::api::{Models, Recording};
 use crate::kernel::state::AppState;
 
 /// Un son plus court se transcrit d'un seul tenant ; au-delà, il est coupé sur ses silences, comme une réunion.
@@ -127,16 +128,6 @@ impl Drop for StopOnDrop {
     }
 }
 
-/// Retire un son décodé laissé par un arrêt brutal d'Alfred.
-fn sweep(dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        if entry.file_name().to_string_lossy().starts_with(SCRATCH) {
-            crate::kernel::best_effort::remove_file(&entry.path());
-        }
-    }
-}
-
 /// Laisse passer une dictée en cours.
 async fn yield_to(dictating: &(dyn Fn() -> bool + Sync)) {
     let since = Instant::now();
@@ -152,15 +143,16 @@ async fn read_out(
     input: PathBuf,
     dir: PathBuf,
     dictating: &(dyn Fn() -> bool + Sync),
-    meetings: Arc<dyn Recording>,
+    sounds: Arc<dyn SoundReading>,
 ) -> AppResult<Value> {
     let stop = StopOnDrop(Arc::new(AtomicBool::new(false)));
     let scratch = Arc::new(Scratch(dir.join(format!("{SCRATCH}{}.wav", uuid::Uuid::new_v4().simple()))));
     let (output, stopped) = (scratch.clone(), stop.0.clone());
-    let (mut cutter, decoder) = (meetings.cutter(), meetings.clone());
+    let (mut cutter, decoder) = (sounds.cutter(), sounds.clone());
     let decoded = tokio::task::spawn_blocking(move || {
-        std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-        sweep(&dir);
+        disk::make_folder(&dir).map_err(|error| error.to_string())?;
+        // Un son décodé laissé par un arrêt brutal d'Alfred.
+        disk::sweep(&dir, SCRATCH);
         let mut chunks = Vec::new();
         let total = decoder.read_sound(&input, &output.0, SAMPLE_RATE, &mut |samples| {
             chunks.extend(cutter(Some(samples)));
@@ -180,7 +172,7 @@ async fn read_out(
     let mut said: Vec<String> = Vec::new();
     for (start, end) in parts {
         let source = scratch.clone();
-        let samples = tokio::task::spawn_blocking(move || read_range(&source.0, start, end))
+        let samples = tokio::task::spawn_blocking(move || disk::read_slice(&source.0, start, end))
             .await
             .map_err(|_| AppError::new("La lecture du fichier audio s’est arrêtée."))?
             .map_err(|error| AppError::new(format!("Fichier audio illisible : {error}.")))?;
@@ -189,7 +181,7 @@ async fn read_out(
         }
         yield_to(dictating).await;
         let text = transcriber.transcribe(samples).await.map_err(super::voice_error)?;
-        if !meetings.invented(&text) {
+        if !sounds.invented(&text) {
             said.push(text.trim().to_string());
         }
     }
@@ -199,17 +191,17 @@ async fn read_out(
 /// Transcrit `input` pour `holder`. L'absence de modèle se dit tout de suite, sans lire le fichier.
 pub(super) async fn transcribe(state: &Arc<AppState>, input: PathBuf, holder: &str, file: &str) -> AppResult<Value> {
     static TURN: Mutex<()> = Mutex::const_new(());
-    if !input.is_file() {
+    if !disk::installed(&input) {
         return Err(AppError::new(format!("Fichier introuvable : {}.", input.display())));
     }
-    let (_, model) = state.port::<dyn Models>().transcription_model(state)?;
+    let (_, model) = state.port::<dyn SoundReading>().transcription_model(state)?;
     let language = super::load_config(state)?.language;
     let (_running, mut stopped) = enroll(holder, file);
     let work = async {
         let _turn = TURN.lock().await;
         let transcriber = own_transcriber(state, model, &language)?;
-        let meetings = state.port::<dyn Recording>();
-        read_out(transcriber.as_ref(), input, super::voice_dir(state), &|| super::owner().is_some(), meetings).await
+        let sounds = state.port::<dyn SoundReading>();
+        read_out(transcriber.as_ref(), input, super::voice_dir(state), &|| super::owner().is_some(), sounds).await
     };
     let cancelled = async {
         let _ = stopped.wait_for(|stopped| *stopped).await;
@@ -250,11 +242,13 @@ pub(super) async fn of_path(state: &Arc<AppState>, args: &Value) -> AppResult<Va
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
     use crate::meetings::audio_file;
 
-    fn meetings() -> Arc<dyn Recording> {
-        crate::accounts::clients::testing::test_state().0.port::<dyn Recording>()
+    fn meetings() -> Arc<dyn SoundReading> {
+        crate::accounts::clients::testing::test_state().0.port::<dyn SoundReading>()
     }
 
     /// Un vocal comme ceux de Telegram : OGG, Opus, 48 kHz mono, paquets de 20 ms. Deux secondes d'un son à 440 Hz.
