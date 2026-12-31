@@ -3,12 +3,14 @@
  * remplace tout ; deux écrans qui chargent le même partagent la lecture.
  */
 
+import { sessionStore } from "../../lib/localStore";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
 import { ALFRED_AGENT } from "../roster/api";
 import { loadError, withoutTurns } from "./conversationLoading";
+import { validateHeaders } from "./conversationValidation";
 import { core } from "./core";
-import { type ConversationHeader, validateHeaders } from "./model";
+import type { ConversationHeader } from "./model";
 import type { AgentDefaults, AgentState } from "./store";
 import { threadOf } from "./thread";
 import type { TitlingModel } from "./titling";
@@ -19,8 +21,8 @@ const SELECTED_KEY = "alfred.agents.selected";
 
 export function rememberSelected(id: string | null) {
   try {
-    if (id) sessionStorage.setItem(SELECTED_KEY, id);
-    else sessionStorage.removeItem(SELECTED_KEY);
+    if (id) sessionStore.write(SELECTED_KEY, id);
+    else sessionStore.remove(SELECTED_KEY);
   } catch {
     // Stockage indisponible : la conversation ouverte n’est simplement pas retenue.
   }
@@ -28,7 +30,7 @@ export function rememberSelected(id: string | null) {
 
 function rememberedSelected(): string | null {
   try {
-    return sessionStorage.getItem(SELECTED_KEY);
+    return sessionStore.read(SELECTED_KEY);
   } catch {
     return null;
   }

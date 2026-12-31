@@ -5,9 +5,9 @@
  */
 import { lazy, type ReactNode } from "react";
 import type { TabItem } from "socle-ui";
+import { openModules, useModulesDetail, useModulesPage } from "../../../shell/openModules";
 import { useShell } from "../../../shell/store";
-import { openModulesHook } from "../store";
-import { openModules, useModulesDetail, useModulesPage } from "./open";
+import { openModulesHook } from "../../moduleStore/api";
 
 export { useModulesDetail };
 

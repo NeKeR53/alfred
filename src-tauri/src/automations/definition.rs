@@ -360,7 +360,7 @@ impl Action {
 
     /// Code des fonctions et scripts lancés ; un fichier illisible n’y est pas.
     pub(super) fn sources(&self, space: &Space) -> Vec<String> {
-        self.scripts().into_iter().filter_map(|reference| std::fs::read_to_string(source_file(space, reference)?).ok()).collect()
+        self.scripts().into_iter().filter_map(|reference| files::script_code(&source_file(space, reference)?)).collect()
     }
 
     /// Fonctions et scripts lancés dont le fichier n’a aucun code, dans les quatre langages : le passage réussit sans rien
@@ -368,7 +368,7 @@ impl Action {
     pub(super) fn empty_scripts(&self, space: &Space) -> Vec<&str> {
         let empty = |reference: &str| {
             let file = source_file(space, reference);
-            let Some((file, code)) = file.and_then(|file| std::fs::read_to_string(&file).ok().map(|code| (file, code))) else { return false };
+            let Some((file, code)) = file.and_then(|file| files::script_code(&file).map(|code| (file, code))) else { return false };
             use crate::space::api::Runtime::{Bash, Pwsh, Python, Ts};
             [Ts, Bash, Pwsh, Python]
                 .into_iter()
@@ -454,7 +454,7 @@ pub struct Automation {
 pub(super) fn code_hash(space: &Space, reference: &str) -> String {
     if crate::agents::api::parse(reference).is_some() {
         // Script gardé d’un agent (AP-97) : son fichier seul ; la version actuelle tourne, sans accord à redonner.
-        let code = crate::agents::api::scripts::file(space, reference).ok().and_then(|file| std::fs::read(file).ok());
+        let code = crate::agents::api::scripts::file(space, reference).ok().and_then(|file| files::script_bytes(&file));
         return code.map_or_else(|| "absent".into(), |code| crate::kernel::hex::encode(&Sha256::digest(&code)));
     }
     let Some((module, function)) = reference.split_once('/') else { return "absent".into() };
@@ -464,9 +464,9 @@ pub(super) fn code_hash(space: &Space, reference: &str) -> String {
         .and_then(|manifest| manifest.functions.into_iter().find(|declared| declared.id == function));
     let mut hasher = Sha256::new();
     hasher.update(serde_json::to_string(&declaration).unwrap_or_default());
-    match std::fs::read(space.function_file(module, function)) {
-        Ok(bytes) => hasher.update(&bytes),
-        Err(_) => hasher.update(b"absent"),
+    match files::script_bytes(&space.function_file(module, function)) {
+        Some(bytes) => hasher.update(&bytes),
+        None => hasher.update(b"absent"),
     }
     crate::kernel::hex::encode(&hasher.finalize())
 }

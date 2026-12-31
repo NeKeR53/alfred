@@ -15,7 +15,8 @@ vi.mock("../lib/native", async (importOriginal) => ({
 }));
 
 import type { ModuleSummary, Snapshot } from "../lib/types";
-import { type FrameIdentity, handleFrameRequest, releaseFrame } from "./frameBridge";
+import { handleFrameRequest, releaseFrame } from "./frameBridge";
+import type { FrameIdentity } from "./frameIdentity";
 import { receiveStatesChanged, resetFunctionHosts, stateHub } from "./functionHost";
 import type { StatePush } from "./sharedStates";
 import { useShell } from "./store";

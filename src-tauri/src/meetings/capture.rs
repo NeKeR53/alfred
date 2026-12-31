@@ -17,10 +17,8 @@ use std::sync::mpsc as std_mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, SampleFormat, SizedSample};
-
-use crate::voice::api::audio::{downmix, Resampler, SAMPLE_RATE};
+use super::adapters::microphone::{self, Opening};
+use crate::voice::api::audio::SAMPLE_RATE;
 pub use super::api::mic_help;
 
 /// Sans permission, Core Audio peut bloquer l’ouverture d’un flux : on n’attend pas plus.
@@ -109,7 +107,7 @@ impl Opened {
         if self.tried_at.is_none_or(|at| at.elapsed() >= RETRY_EVERY) {
             self.tried_at = Some(Instant::now());
             let errors = self.errors.clone();
-            self.reopening = open_on_thread("alfred-meeting-mic", move |queue| open_mic(queue, errors)).ok();
+            self.reopening = microphone::mic(errors).ok();
         }
         false
     }
@@ -132,60 +130,13 @@ impl Opened {
     }
 }
 
-/// Réponse d’un fil d’ouverture, et de quoi fermer son flux.
-type Opening = (std_mpsc::Receiver<Result<Queue, String>>, std_mpsc::Sender<()>, std::thread::JoinHandle<()>);
-
-/// Ouvre un flux sur son propre fil, qui le garde jusqu’à la fermeture.
-fn open_on_thread(name: &str, open: impl FnOnce(Queue) -> Result<cpal::Stream, String> + Send + 'static) -> Result<Opening, String> {
-    let (ready, answer) = std_mpsc::channel();
-    let (stop, stopped) = std_mpsc::channel::<()>();
-    let thread = std::thread::Builder::new()
-        .name(name.into())
-        .spawn(move || {
-            let queue = Queue::default();
-            match open(queue.clone()) {
-                Ok(stream) => {
-                    if ready.send(Ok(queue)).is_ok() {
-                        let _ = stopped.recv();
-                    }
-                    drop(stream);
-                }
-                Err(error) => {
-                    let _ = ready.send(Err(error));
-                }
-            }
-        })
-        .map_err(|error| error.to_string())?;
-    Ok((answer, stop, thread))
-}
-
-/// Copie d’essai (AP-185) : une file remplie d’un son inventé, sans aucun appareil.
-fn invented_mic() -> Opening {
-    let queue = Queue::default();
-    let (ready, answer) = std_mpsc::channel();
-    let _ = ready.send(Ok(queue.clone()));
-    let (stop, thread) = crate::kernel::liveness::invented_sound(SAMPLE_RATE, move |samples| {
-        if let Ok(mut queue) = queue.lock() {
-            queue.extend(samples);
-        }
-    });
-    (answer, stop, thread)
-}
-
-/// Le micro par défaut du moment.
-fn open_mic(queue: Queue, errors: Arc<Mutex<Vec<String>>>) -> Result<cpal::Stream, String> {
-    let device = cpal::default_host().default_input_device().ok_or_else(|| crate::kernel::i18n::fr("aucun micro").to_string())?;
-    let config = device.default_input_config().map_err(|error| error.to_string())?;
-    open_stream(&device, config, queue, errors, "micro")
-}
-
 /// Ouvre le micro, puis, si `system`, le son du système. Le micro est indispensable : l’enregistrement commence dès
 /// qu’il répond. Le son du système non : il s’ouvre pendant ce temps, et sa lenteur ne retarde ni n’accuse le micro.
 pub fn open(system: bool) -> Result<Opened, String> {
     let errors: Arc<Mutex<Vec<String>>> = Arc::default();
     let stream_errors = errors.clone();
     let trial = crate::kernel::liveness::trial_sound();
-    let (answer, mic_stop, mic_thread) = if trial { invented_mic() } else { open_on_thread("alfred-meeting-mic", move |queue| open_mic(queue, stream_errors))? };
+    let (answer, mic_stop, mic_thread) = if trial { microphone::invented() } else { microphone::mic(stream_errors)? };
     let mic = match answer.recv_timeout(START_TIMEOUT) {
         Ok(Ok(mic)) => mic,
         Ok(Err(error)) => return Err(crate::kernel::i18n::fr(format!("le micro ne s’ouvre pas : {error}"))),
@@ -207,11 +158,7 @@ pub fn open(system: bool) -> Result<Opened, String> {
         _busy: crate::kernel::busy::hold(),
     };
     let opening = if system && !trial {
-        open_on_thread("alfred-meeting-system", move |queue| {
-            let device = cpal::default_host().default_output_device().ok_or_else(|| crate::kernel::i18n::fr("aucune sortie son").to_string())?;
-            let config = device.default_output_config().map_err(|error| error.to_string())?;
-            open_stream(&device, config, queue, errors, "son du système")
-        })
+        microphone::system_sound(errors)
     } else {
         Err(crate::kernel::i18n::fr("désactivé dans les réglages des réunions").to_string())
     };
@@ -237,65 +184,6 @@ pub fn system_help() -> &'static str {
     } else {
         crate::kernel::i18n::fr("Autorisez Alfred dans Réglages du système → Confidentialité et sécurité → Enregistrement de l’écran et de l’audio du système.")
     }
-}
-
-fn open_stream(
-    device: &cpal::Device,
-    supported: cpal::SupportedStreamConfig,
-    queue: Queue,
-    errors: Arc<Mutex<Vec<String>>>,
-    what: &'static str,
-) -> Result<cpal::Stream, String> {
-    let format = supported.sample_format();
-    let config: cpal::StreamConfig = supported.into();
-    let stream = match format {
-        SampleFormat::F32 => build::<f32>(device, &config, queue, errors, what),
-        SampleFormat::I16 => build::<i16>(device, &config, queue, errors, what),
-        SampleFormat::I32 => build::<i32>(device, &config, queue, errors, what),
-        SampleFormat::U16 => build::<u16>(device, &config, queue, errors, what),
-        other => return Err(crate::kernel::i18n::fr(format!("format d’échantillon non géré : {other}"))),
-    }
-    .map_err(|error| error.to_string())?;
-    stream.play().map_err(|error| error.to_string())?;
-    Ok(stream)
-}
-
-fn build<T>(
-    device: &cpal::Device,
-    config: &cpal::StreamConfig,
-    queue: Queue,
-    errors: Arc<Mutex<Vec<String>>>,
-    what: &'static str,
-) -> Result<cpal::Stream, cpal::Error>
-where
-    T: SizedSample,
-    f32: FromSample<T>,
-{
-    let channels = usize::from(config.channels);
-    let mut resampler = Resampler::new(config.sample_rate);
-    let (mut converted, mut mono, mut resampled) = (Vec::new(), Vec::new(), Vec::new());
-    device.build_input_stream(
-        *config,
-        move |data: &[T], _: &cpal::InputCallbackInfo| {
-            converted.clear();
-            converted.extend(data.iter().map(|&sample| sample.to_sample::<f32>()));
-            mono.clear();
-            downmix(&converted, channels, &mut mono);
-            resampled.clear();
-            resampler.process(&mono, &mut resampled);
-            if let Ok(mut queue) = queue.lock() {
-                queue.extend(resampled.iter().copied());
-            }
-        },
-        move |error| {
-            if let Ok(mut errors) = errors.lock() {
-                if errors.len() < 20 {
-                    errors.push(format!("{what} : {error}"));
-                }
-            }
-        },
-        None,
-    )
 }
 
 /// Prend ce que le micro a produit et autant de son du système. Rend (micro, système).

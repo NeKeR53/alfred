@@ -360,7 +360,7 @@ impl TempPdf {
 
 impl Drop for TempPdf {
     fn drop(&mut self) {
-        crate::kernel::best_effort::remove_file(&self.0);
+        crate::kernel::adapters::best_effort::remove_file(&self.0);
     }
 }
 
@@ -442,7 +442,7 @@ impl Ocr for Service {
             let found = rendered(&Wanted { pdf: path, dir: dir.clone(), pages, dpi: PDF_DPI, max_side: PDF_MAX_SIDE })?;
             found.images.into_iter().map(|(page, image)| Ok((page, self.read_png("image/png", std::fs::read(image)?)?))).collect()
         })();
-        crate::kernel::best_effort::remove_dir_all(&dir);
+        crate::kernel::adapters::best_effort::remove_dir_all(&dir);
         read
     }
 }

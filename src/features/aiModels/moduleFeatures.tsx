@@ -15,8 +15,8 @@ import { onCoreCatchUp } from "../../shell/coreLag";
 import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
 import { notify } from "../../shell/notifications";
-import type { AiSetupStep } from "../setup/api";
 import { configureModule } from "./configure";
+import type { AiSetupStep } from "./core";
 import {
   AI_EVENTS,
   coreEvents,

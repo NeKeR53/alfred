@@ -1,5 +1,6 @@
 //! Réglages vocaux d'Alfred, gardés en JSON dans les réglages de l'application (clé `voice`).
 
+use crate::voice::adapters::{disk, environment};
 use crate::voice::VoiceError;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -146,7 +147,7 @@ impl VoiceConfig {
                 crate::kernel::i18n::fr("aucun modèle de dictée n'est choisi (Réglages › Modèles › Voir, entendre, chercher)").into(),
             ));
         }
-        if !self.whisper_model.is_file() {
+        if !disk::installed(&self.whisper_model) {
             return Err(VoiceError::ModelMissing(self.whisper_model.clone()));
         }
         if self.partial_interval_ms < MIN_PARTIAL_INTERVAL_MS {
@@ -168,13 +169,13 @@ impl VoiceConfig {
                 if !qwentts_sys::available() {
                     return Err(VoiceError::Config(crate::kernel::i18n::fr("la voix d'Alfred n'existe pas pour cet ordinateur").into()));
                 }
-                if ![&self.qwen_talker, &self.qwen_codec].iter().all(|path| path.as_ref().is_some_and(|p| p.is_file())) {
+                if ![&self.qwen_talker, &self.qwen_codec].iter().all(|path| path.as_ref().is_some_and(|p| disk::installed(p))) {
                     return Err(VoiceError::Config(
                         crate::kernel::i18n::fr("la voix d'Alfred n'est pas installée (Réglages › Voix › Alfred parle)")
                             .into(),
                     ));
                 }
-                if !self.qwen_reference.as_ref().is_some_and(|p| p.is_file()) {
+                if !self.qwen_reference.as_ref().is_some_and(|p| disk::installed(p)) {
                     return Err(VoiceError::Config(
                         crate::kernel::i18n::fr("l'échantillon de la voix à cloner est introuvable").into(),
                     ));
@@ -192,7 +193,7 @@ impl VoiceConfig {
                     (crate::kernel::i18n::fr("le modèle Kokoro"), &self.kokoro_model),
                     (crate::kernel::i18n::fr("le fichier des voix Kokoro"), &self.kokoro_voices),
                 ] {
-                    if !path.as_ref().is_some_and(|p| p.is_file()) {
+                    if !path.as_ref().is_some_and(|p| disk::installed(p)) {
                         return Err(VoiceError::Config(crate::kernel::i18n::fr(format!(
                             "{name} est absent ou introuvable"
                         ))));
@@ -215,10 +216,7 @@ impl VoiceConfig {
 }
 
 pub(crate) fn expand_home(path: &Path) -> PathBuf {
-    match (
-        path.strip_prefix("~"),
-        std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")),
-    ) {
+    match (path.strip_prefix("~"), environment::home_dir()) {
         (Ok(rest), Some(home)) => PathBuf::from(home).join(rest),
         _ => path.to_path_buf(),
     }

@@ -413,7 +413,7 @@ pub fn write_bytes(root: &Path, relative: &str, bytes: &[u8]) -> AppResult<()> {
     }
     let parent = path.parent().ok_or_else(|| AppError::new("Chemin invalide."))?;
     std::fs::create_dir_all(parent)?;
-    Ok(crate::kernel::atomic::write(&path, bytes, false)?)
+    Ok(crate::kernel::adapters::atomic::write(&path, bytes, false)?)
 }
 
 pub fn mkdir(root: &Path, relative: &str) -> AppResult<()> {
@@ -452,7 +452,7 @@ pub fn rename(root: &Path, from: &str, to: &str) -> AppResult<()> {
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    Ok(crate::kernel::atomic::retrying(crate::kernel::atomic::held_by_windows, || std::fs::rename(&source, &target))?)
+    Ok(crate::kernel::adapters::atomic::retrying(crate::kernel::adapters::atomic::held_by_windows, || std::fs::rename(&source, &target))?)
 }
 
 // ---------------------------------------------------------------------------------------------------------------

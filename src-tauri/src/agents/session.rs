@@ -331,7 +331,7 @@ fn first_instructions_file(state: &AppState, conversation: &str) -> AppResult<Pa
 /// La conversation est supprimée : ses consignes aussi.
 pub fn forget_first_instructions(state: &AppState, conversation: &str) {
     if let Ok(path) = first_instructions_file(state, conversation) {
-        crate::kernel::best_effort::remove_file(&path);
+        instruction_files::forget(&path);
     }
 }
 
@@ -349,8 +349,8 @@ pub fn write_settings(state: &AppState, handle: &str, settings: &str) -> AppResu
 }
 
 fn forget(state: &AppState, handle: &str) {
-    crate::kernel::best_effort::remove_file(&prompt_file(state, handle));
-    crate::kernel::best_effort::remove_file(&prompt_file(state, handle).with_extension("settings.json"));
+    instruction_files::forget(&prompt_file(state, handle));
+    instruction_files::forget(&prompt_file(state, handle).with_extension("settings.json"));
     let removed = sessions().lock().ok().and_then(|mut sessions| sessions.remove(handle));
     if let Some(entry) = &removed {
         entry.sink.end_tasks(super::watches::Fate::Lost, "closed");
@@ -519,7 +519,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     let driver = match opened {
         Ok(driver) => driver,
         Err(error) => {
-            crate::kernel::best_effort::remove_file(&prompt_file(state, &handle));
+            instruction_files::forget(&prompt_file(state, &handle));
             if let Some(previous) = previous_instructions {
                 previous.restore();
             }

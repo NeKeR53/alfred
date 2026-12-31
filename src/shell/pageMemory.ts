@@ -1,4 +1,4 @@
-import { invoke } from "../lib/native";
+import { settingsCore } from "./core/settings";
 
 /**
  * Ce que chaque page a demandé à retenir (`usePageState` : recherche, filtres, vue, ligne ouverte), gardé par la
@@ -19,8 +19,8 @@ interface DurableStore {
   save(value: Stored): Promise<unknown>;
 }
 const settingsStore: DurableStore = {
-  load: () => invoke("settings.get", { key: SETTING }),
-  save: (value) => invoke("settings.set", { key: SETTING, value }),
+  load: () => settingsCore.settingsGet({ key: SETTING }),
+  save: (value) => settingsCore.settingsSet({ key: SETTING, value }),
 };
 let store: DurableStore = settingsStore;
 let loaded: Promise<boolean> | undefined;

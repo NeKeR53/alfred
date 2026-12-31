@@ -4,19 +4,33 @@
   "shell": ["shell"],
   "assembly": ["app", "App.tsx", "main.tsx", "vite-env.d.ts"],
   "domains": {
-    "accounts": ["access", "clients", "vault"],
-    "agents": ["agent", "agentSettings", "roster"],
-    "ai": ["aiModels"],
-    "automations": ["automations"],
-    "entry": ["activity", "background", "palette", "settings"],
-    "functions": ["functions", "jobs", "journal", "schedules", "states", "teamSync", "webhooks"],
-    "marketplace": ["updates"],
-    "meetings": ["meetings"],
-    "memory": ["memory"],
-    "pill": ["pill"],
-    "skills": ["scripts", "skills"],
     "space": ["navigation", "space"],
-    "studio": ["modules", "profile", "setup"],
-    "voice": ["voice"]
-  }
+    "accounts": ["clients", "vault"],
+    "ai": ["aiModels"],
+    "memory": ["memory"],
+    "functions": ["functions", "jobs", "journal", "schedules", "states", "teamSync", "webhooks"],
+    "skills": ["scripts", "skills"],
+    "studio": ["moduleStore", "profile", "setup"],
+    "voice": ["voice"],
+    "agents": ["agent", "agentSettings", "roster"],
+    "automations": ["automations"],
+    "meetings": ["meetings"],
+    "pill": ["pill"],
+    "entry": ["access", "activity", "agentPanel", "background", "modules", "palette", "settings"]
+  },
+  "order": [
+    "space",
+    "accounts",
+    "ai",
+    "memory",
+    "functions",
+    "skills",
+    "studio",
+    "voice",
+    "agents",
+    "automations",
+    "meetings",
+    "pill",
+    "entry"
+  ]
 }

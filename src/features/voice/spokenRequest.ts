@@ -3,18 +3,29 @@
  * (`<say>…</say>`, AP-145), au lieu de laisser lire toute sa réponse. Même texte que la pastille
  * (`spoken_context_text`, `src-tauri/src/voice/reply.rs`).
  */
-import type { PastedContext, UserMessage } from "../agent/api";
+
+/** Ce que la voix lit d’un message de l’utilisateur, et le contexte qu’elle y joint. */
+interface SpokenMessage {
+  spoken?: boolean;
+  contexts: readonly { title: string }[];
+}
+interface SpokenContext {
+  id: string;
+  title: string;
+  text: string;
+  hidden?: boolean;
+}
 
 const MAX_SPOKEN = 200;
 /** Titre du contexte joint à une demande vocale, le même que le cœur (`SPOKEN_CONTEXT_TITLE`). */
 const SPOKEN_TITLE = "Demande vocale";
 
 /** Demande faite à la voix : dictée dans la page Agent (`spoken`), ou dite à la pastille (contexte du cœur). */
-export function isSpokenRequest(message: UserMessage | undefined): boolean {
+export function isSpokenRequest(message: SpokenMessage | undefined): boolean {
   return Boolean(message?.spoken || message?.contexts.some((context) => context.title === SPOKEN_TITLE));
 }
 
-export function spokenContext(): PastedContext {
+export function spokenContext(): SpokenContext {
   return {
     id: `voix-${crypto.randomUUID()}`,
     title: SPOKEN_TITLE,

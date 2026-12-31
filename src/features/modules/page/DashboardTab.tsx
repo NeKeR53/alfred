@@ -11,10 +11,10 @@
 import { useEffect } from "react";
 import { ListPage, type ListPageColumn, type StatusMap } from "socle-ui";
 import { useT } from "../../../i18n";
+import { useModulesPage } from "../../../shell/openModules";
 import { useShell } from "../../../shell/store";
-import { useModules } from "../store";
+import { useModules } from "../../moduleStore/api";
 import { isOwn, PUBLICATION_TONES, type PublicationState, publicationState } from "./creation/facts";
-import { useModulesPage } from "./open";
 
 interface Row {
   id: string;

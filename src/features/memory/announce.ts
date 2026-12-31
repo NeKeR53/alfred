@@ -6,8 +6,8 @@
 
 import { messages } from "../../i18n";
 import { notify } from "../../shell/notifications";
+import { openSettings } from "../../shell/openSettings";
 import { useWelcome } from "../../shell/welcomeStore";
-import { openSettings } from "../settings/api";
 import { coreEvents, markMemoryAnnounced } from "./core";
 
 export function watchMemoryAnnounce() {

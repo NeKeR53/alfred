@@ -21,6 +21,7 @@ import type { Action } from "socle-ui";
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
+import { openModuleSettings } from "../../shell/openSettings";
 import {
   type Automation,
   automationsStore,
@@ -35,7 +36,6 @@ import {
   stopRun,
 } from "../automations/api";
 import { actOnJob } from "../jobs/api";
-import { openModuleSettings } from "../settings/api";
 import { core } from "./core";
 import type { Tracked } from "./track";
 

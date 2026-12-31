@@ -8,6 +8,7 @@ use super::api::{Computer, Desk, Done, Silence, Timers};
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
 use crate::kernel::state::AppState;
+use crate::voice::api::AskedSilence;
 
 struct Gestures;
 struct Clocks;
@@ -39,9 +40,16 @@ impl Silence for Quiet {
     }
 }
 
+impl AskedSilence for Quiet {
+    fn silenced(&self) -> bool {
+        super::silence::active()
+    }
+}
+
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
     ports.provide::<dyn Computer>(Arc::new(Gestures));
     ports.provide::<dyn Timers>(Arc::new(Clocks));
     ports.provide::<dyn Silence>(Arc::new(Quiet));
+    ports.provide::<dyn AskedSilence>(Arc::new(Quiet));
 }

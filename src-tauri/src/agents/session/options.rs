@@ -228,7 +228,7 @@ impl StartOptions {
                 instruction_files::keep(&path, text)?;
             }
             // Des consignes retirées qui resteraient sur le disque seraient encore lues : l’échec remonte.
-            None => crate::kernel::best_effort::missing_ok(instruction_files::discard(&path))?,
+            None => instruction_files::discard_if_there(&path)?,
         }
         Ok(Some(previous))
     }

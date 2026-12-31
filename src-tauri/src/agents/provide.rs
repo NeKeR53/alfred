@@ -9,13 +9,14 @@ use serde_json::Value;
 
 use super::api::{
     Agent, Approvals, ApprovalOption, AutomationPage, Conversations, Delegations, Harness, Kind, PageCheck, PendingAnswer, Roster, Routable,
-    ModuleAgents, Running, Runs, Sessions, SkillWatch, Traces,
+    ModuleAgents, Running, Runs, Sessions, SkillWatch, Traces, USER,
 };
 use crate::kernel::app_db::AgentScope;
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
+use crate::voice::api::Cast;
 
 struct Fiches;
 
@@ -164,11 +165,26 @@ impl Traces for Thread {
     fn record_asked(&self, state: &AppState, from: &str, conversation: &str, text: &str, source: Option<&str>) {
         crate::agents::agent_traces::record_asked(state, from, conversation, text, source)
     }
+}
+
+impl Cast for Thread {
+    fn agent_of(&self, state: &AppState, conversation: &str) -> String {
+        Roster::agent_of(&Fiches, state, conversation)
+    }
+    fn name_of(&self, state: &AppState, agent: &str) -> Option<String> {
+        crate::agents::agent_roster::find(state, agent).ok().flatten().map(|found| found.definition.name)
+    }
+    fn names(&self, state: &AppState) -> AppResult<Vec<String>> {
+        Ok(crate::agents::agent_roster::all(state)?.into_iter().map(|agent| agent.definition.name).collect())
+    }
     fn asked_since(&self, state: &AppState, since: i64) -> AppResult<Vec<(String, String)>> {
         crate::agents::agent_traces::asked_since(state, since)
     }
-    fn mark_said(&self, state: &AppState, id: &str, say: &str) -> AppResult<()> {
-        crate::agents::agent_traces::mark_said(state, id, say)
+    fn mark_said(&self, state: &AppState, id: &str, said: &str) -> AppResult<()> {
+        crate::agents::agent_traces::mark_said(state, id, said)
+    }
+    fn write_spoken(&self, state: &AppState, agent: &str, text: &str, source: Option<&str>) {
+        crate::agents::agent_traces::record_from(state, Kind::Spoken, agent, USER, text, source)
     }
 }
 
@@ -230,6 +246,7 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn Approvals>(Arc::new(Cards));
     ports.provide::<dyn Delegations>(Arc::new(Tasks));
     ports.provide::<dyn Traces>(Arc::new(Thread));
+    ports.provide::<dyn Cast>(Arc::new(Thread));
     ports.provide::<dyn Runs>(Arc::new(Unattended));
     crate::space::api::plugs::RUNS.plug(Arc::new(Unattended));
     ports.provide::<dyn ModuleAgents>(Arc::new(PerModule));

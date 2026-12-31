@@ -20,10 +20,10 @@ import {
   themeEditorIssues,
 } from "socle-ui";
 import { errorMessage } from "../lib/errors";
-import { invoke } from "../lib/native";
 import { accentColor } from "../runtime/accent";
 import { contrastRatio, type Rgba } from "../runtime/reviewPage";
 import { BASE_THEME, resolveTheme, useAppearanceStore } from "./appearance";
+import { spaceCore } from "./core/space";
 import { useShell } from "./store";
 
 /** Tokens que chaque mode d’un thème de l’agent donne, comme un thème prêt (doc de socle-ui, « Ajouter un thème prêt »). */
@@ -208,7 +208,7 @@ async function use(name: string, request: ThemeRequest) {
   await state.setThemeName(name);
   if (textScale !== undefined) await state.setTextScale(textScale);
   if (accent !== undefined) {
-    await invoke("space.updateLayout", {
+    await spaceCore.spaceUpdateLayout({
       accent,
       message: accent ? `Couleur d’accent : ${accent}` : "Couleur d’accent par défaut",
     });

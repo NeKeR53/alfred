@@ -29,17 +29,16 @@ import {
 import type { AlfredMessages } from "../../i18n";
 import { fr } from "../../i18n/locales/fr";
 import { listIcon } from "../../shell/icons";
+import { MODULES_RUBRIC, START_RUBRIC } from "../../shell/openSettings";
 import type { BuiltInTab, RubricLoader } from "../../shell/types";
 import { loadAccessSettings } from "../access/api";
 import { loadActivitySettings } from "../activity/api";
 import { loadAgentsRubric, loadAnswerTab } from "../agentSettings/api";
 import { loadSensesTab } from "../aiModels/api";
-import { loadMemorySettings } from "../memory/api";
 import { loadAccountsRubric, loadModulesRubric, loadSkillsTab } from "../modules/api";
 import { loadNavigationSettings } from "../navigation/api";
 import { loadAppearanceSettings, loadSpaceSettings } from "../space/api";
 import { loadListensTab, loadMeetingTab, loadSpeaksTab } from "../voice/api";
-import { MODULES_RUBRIC, START_RUBRIC } from "./open";
 import { settingsEntries } from "./search";
 
 /** Chargeurs des rubriques : écrits une fois, ils identifient une rubrique déjà chargée. */
@@ -54,7 +53,7 @@ const load = {
   agents: () => loadAgentsRubric().then((m) => m.useAgentsRubric),
   answer: () => loadAnswerTab().then((m) => m.useAnswerTab),
   senses: () => loadSensesTab().then((m) => m.useSensesSections),
-  memory: () => loadMemorySettings().then((m) => m.useMemoryRubric),
+  memory: () => import("./MemorySettings").then((m) => m.useMemoryRubric),
   automations: () => loadActivitySettings().then((m) => m.useActivitySections),
   installed: () => loadModulesRubric().then((m) => m.useInstalledView),
   discover: () => loadModulesRubric().then((m) => m.useDiscoverView),
@@ -156,4 +155,4 @@ export const shownRubrics = (tabs: BuiltInTab[], { creator, finished }: { creato
 /** Rubriques en français, la langue de référence (tests, recherche hors d’un composant). */
 export const settingsTabs: BuiltInTab[] = buildSettingsTabs(fr);
 
-export { openSettings } from "./open";
+export { openSettings } from "../../shell/openSettings";

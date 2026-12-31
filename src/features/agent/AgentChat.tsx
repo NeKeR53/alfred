@@ -21,7 +21,7 @@ import { Row, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { ALFRED_AGENT, useAlfredRouting, useThreadTraces } from "../roster/api";
+import { ALFRED_AGENT } from "../roster/api";
 import { useConversationLabel } from "./agentLabel";
 import { backgroundWorkOf } from "./backgroundWork";
 import { Composer, ComposerNotices, ConversationOptions } from "./Composer";
@@ -30,11 +30,13 @@ import { type Conversation, type ConversationHeader, type ConversationRuntime, M
 import { closeWork, openWork, useShownWork, workContext, workDraftKey } from "./openedWork";
 import { modelChoiceLabel, useHarnessCatalog } from "./panel/agentPreferences";
 import { livePlan } from "./panel/PlanSteps";
-import { useRunningPassages } from "./passages";
 import { ConversationQueue, isWaiting } from "./QueueList";
+import { useAlfredRouting } from "./routing";
+import { slots } from "./slots";
 import { useStopRunning } from "./stopRunning";
 import { useAgents } from "./store";
 import { ConversationQuestion, Transcript } from "./Transcript";
+import { useThreadTraces } from "./traces";
 import { agentQuestion } from "./transcript/agentQuestions";
 import { useWorkAgent, WorkClock, WorkTitle } from "./WorkHeader";
 
@@ -113,7 +115,11 @@ export function AgentChat({
   // Ses passages d’automatisation et ses sous-agents se lisent dans son fil, à leur heure (AP-48).
   const threadAgent = conversation?.thread ? (conversation.agent ?? ALFRED_AGENT) : undefined;
   const work = useAgents(useShallow((state) => (threadAgent ? backgroundWorkOf(state.headers, threadAgent) : NO_WORK)));
-  const passages = useRunningPassages(threadAgent, work, runtime.status === "idle" ? undefined : conversation?.id);
+  const passages = slots.useRunningPassages(
+    threadAgent,
+    work,
+    runtime.status === "idle" ? undefined : conversation?.id,
+  );
   // Travail d’un sous-agent ouvert à la place du fil (AP-142).
   const task = useShownWork(conversation?.id, shown);
   const stopTask = useAgents((state) => state.stopTask);

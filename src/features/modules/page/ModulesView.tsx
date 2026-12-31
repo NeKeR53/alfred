@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect } from "react";
 import { TopBarActionsProvider } from "socle-ui";
 import { setBuiltInTopBar } from "../../../shell/builtInTopBar";
+import { useModulesPage } from "../../../shell/openModules";
 import { useShell } from "../../../shell/store";
-import { useModulesPage } from "./open";
 
 const DashboardTab = lazy(() => import("./DashboardTab"));
 const ModulePage = lazy(() => import("./creation/ModulePage"));

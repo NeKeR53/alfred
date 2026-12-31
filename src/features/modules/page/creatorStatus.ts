@@ -15,7 +15,7 @@ import { messages } from "../../../i18n";
 import { errorMessage } from "../../../lib/errors";
 import { notify } from "../../../shell/notifications";
 import { type FunctionTests, functionTestsApi } from "../../functions/api";
-import { core } from "../core";
+import { core } from "../../moduleStore/api";
 
 interface CreatorModuleStatus {
   module: string;
