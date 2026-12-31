@@ -3,10 +3,11 @@
 //! l’interface valide chaque thème par `parseTheme` de socle-ui, à la lecture comme à l’import. Le choix du thème, de
 //! la langue et de la taille du texte sont des préférences ordinaires (`settings.set`, clés `appearance.*`).
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
+
+use super::adapters::themes_store as store;
 
 use crate::kernel::error::{arg, AppError, AppResult};
 use crate::kernel::state::AppState;
@@ -35,7 +36,7 @@ pub async fn handle(state: &AppState, command: &str, args: &Value) -> Option<App
         "themes.export" => (|| {
             let destination: String = arg(args, "destination")?;
             let content: String = arg(args, "content")?;
-            crate::kernel::adapters::atomic::write_atomic(Path::new(&destination), &content)?;
+            store::write(Path::new(&destination), &content)?;
             Ok(Value::Null)
         })(),
         _ => return None,
@@ -90,7 +91,7 @@ fn checked_name(name: &str) -> AppResult<&str> {
 /// Thèmes du dossier, triés par nom de fichier. Un fichier illisible est rendu avec son erreur, jamais tu.
 fn list(folder: &Path) -> AppResult<Value> {
     let mut themes = Vec::new();
-    let entries = match fs::read_dir(folder) {
+    let entries = match store::entries(folder) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Ok(json!({ "folder": folder.to_string_lossy(), "themes": themes }));
@@ -98,7 +99,7 @@ fn list(folder: &Path) -> AppResult<Value> {
         Err(error) => return Err(error.into()),
     };
     let mut paths: Vec<PathBuf> = entries
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .into_iter()
         .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("json"))
         .collect();
     paths.sort();
@@ -119,13 +120,13 @@ fn save(folder: &Path, name: &str, content: &str) -> AppResult<Value> {
         return Err(AppError::new("Ce thème est trop gros pour être enregistré (256 Ko au plus)."));
     }
     let path = folder.join(format!("{name}.json"));
-    crate::kernel::adapters::atomic::write_atomic(&path, content)?;
+    store::write(&path, content)?;
     Ok(json!({ "file": format!("{name}.json"), "path": path.to_string_lossy() }))
 }
 
 fn delete(folder: &Path, name: &str) -> AppResult<Value> {
     let name = checked_name(name)?;
-    match fs::remove_file(folder.join(format!("{name}.json"))) {
+    match store::remove(&folder.join(format!("{name}.json"))) {
         Ok(()) => Ok(Value::Null),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Value::Null),
         Err(error) => Err(error.into()),
@@ -134,20 +135,20 @@ fn delete(folder: &Path, name: &str) -> AppResult<Value> {
 
 /// Texte d’un fichier de thème choisi par l’utilisateur (import), refusé au-delà de 256 Ko.
 fn read_bounded(path: &Path) -> AppResult<String> {
-    let metadata =
-        fs::metadata(path).map_err(|_| AppError::new(format!("Fichier introuvable : {}", path.display())))?;
-    if metadata.is_dir() {
+    let found = store::facts(path).map_err(|_| AppError::new(format!("Fichier introuvable : {}", path.display())))?;
+    if found.folder {
         return Err(AppError::new("Ce chemin est un dossier."));
     }
-    if metadata.len() > MAX_THEME_BYTES {
+    if found.bytes > MAX_THEME_BYTES {
         return Err(AppError::new("Ce fichier est trop gros pour être un thème (256 Ko au plus)."));
     }
-    fs::read_to_string(path).map_err(|error| AppError::new(format!("Fichier illisible : {error}")))
+    store::text(path).map_err(|error| AppError::new(format!("Fichier illisible : {error}")))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn a_saved_theme_is_listed_then_deleted() {

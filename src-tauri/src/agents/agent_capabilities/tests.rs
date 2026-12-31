@@ -404,7 +404,7 @@ async fn each_tool_calls_the_service_the_sdk_already_uses() {
     std::fs::create_dir_all(space.module_dir("notes").join("migrations")).unwrap();
     std::fs::write(space.module_dir("notes").join("migrations/0001.sql"), "CREATE TABLE notes_n (uid TEXT PRIMARY KEY, corps TEXT);").unwrap();
     crate::space::space_db::apply_migrations(&space).unwrap();
-    let values = [rusqlite::types::Value::Text("a".into()), rusqlite::types::Value::Text("Réunion budget de l’été".into())];
+    let values = [crate::space::api::SqlParam::Text("a".into()), crate::space::api::SqlParam::Text("Réunion budget de l’été".into())];
     crate::space::space_db::run(&space, "notes", "INSERT INTO notes_n (uid, corps) VALUES (?1, ?2)", &values, true).unwrap();
     let found = run(&state, "outils", "search", json!({ "text": "budget ete" })).await.unwrap();
     assert_eq!(found["results"][0]["module"], "notes", "{found}");

@@ -1,5 +1,6 @@
 //! Le contrat du domaine (`api`), tenu par son propre code.
 
+use crate::space::api::plugs::{plugs, ModuleAdditions};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -186,11 +187,17 @@ impl SkillKeys for VaultKeys {
 }
 
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
+impl ModuleAdditions for Modules {
+    fn merge(&self, root: &Path, manifest: &mut ModuleManifest) {
+        ModuleSkills::merge(self, root, manifest);
+    }
+}
+
 pub fn register(ports: &Ports) {
     ports.provide::<dyn CodeMode>(Arc::new(Runs));
     ports.provide::<dyn SkillCommands>(Arc::new(Commands));
     ports.provide::<dyn SkillCatalog>(Arc::new(Catalog));
     ports.provide::<dyn ModuleSkills>(Arc::new(Modules));
-    crate::space::api::plugs::SKILLS.plug(Arc::new(Modules));
+    plugs().provide::<dyn ModuleAdditions>(Arc::new(Modules));
     ports.provide::<dyn SkillKeys>(Arc::new(VaultKeys));
 }

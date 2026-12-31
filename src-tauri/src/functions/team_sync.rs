@@ -502,7 +502,6 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rusqlite::types::Value as SqlValue;
     use crate::space::space_db;
     use crate::accounts::clients::testing::{invoke, test_state};
     use crate::space::SyncDecl;
@@ -532,7 +531,7 @@ mod tests {
     }
 
     fn sql(state: &Arc<AppState>, statement: &str, values: &[&str]) -> Value {
-        let parameters: Vec<SqlValue> = values.iter().map(|value| SqlValue::Text(value.to_string())).collect();
+        let parameters: Vec<crate::space::api::SqlParam> = values.iter().map(|value| crate::space::api::SqlParam::Text(value.to_string())).collect();
         space_db::run(&state.space().unwrap(), "carnet", statement, &parameters, true).unwrap()
     }
 

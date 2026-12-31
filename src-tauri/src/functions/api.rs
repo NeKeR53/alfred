@@ -80,8 +80,7 @@ pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
 
 pub use crate::space::api::Runtime;
 
-/// Délai maximal d’un appel, comme pour une fonction TypeScript.
-pub const TIMEOUT: Duration = Duration::from_secs(120);
+pub use crate::space::api::TIMEOUT;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Interpreter {
     pub program: PathBuf,

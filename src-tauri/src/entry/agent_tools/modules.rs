@@ -271,7 +271,7 @@ pub(super) async fn set_section_icon(
     }
     let downloaded = crate::platform::section_icons::download(url, https_only).await.map_err(failed)?;
     let (content, format) = crate::platform::section_icons::prepare(&downloaded).map_err(failed)?;
-    let (icon, _) = space.set_section_icon(section, &content, format)?;
+    let (icon, _) = space.set_section_icon(section, &content, format.extension())?;
     state.emit("space:changed", Value::Null);
     Ok(json!({
         "section": section,

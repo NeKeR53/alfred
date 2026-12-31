@@ -9,33 +9,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::space::ClientNeed;
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct AccountDecl {
-    /// Besoin du module (`clients[].id`) dont l’outil reçoit un compte.
-    pub client: String,
-    /// Variables d’environnement de l’outil, et leur modèle.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub env: BTreeMap<String, String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub file: Option<FileDecl>,
-}
-
-/// Fichier d’options JSON passé à l’outil : `[arg, chemin]` s’ajoute à la fin de ses arguments.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct FileDecl {
-    pub arg: String,
-    pub name: String,
-    pub content: Value,
-}
+use crate::space::api::AccountDecl;
 
 /// Variables qui changeraient le programme lancé, ce qu’il charge ou l’endroit où il envoie ses requêtes.
 const FORBIDDEN: [&str; 37] = [

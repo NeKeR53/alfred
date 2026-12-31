@@ -13,8 +13,7 @@ struct Database;
 
 impl SpaceDatabase for Database {
     fn run_as(&self, space: &Space, module: &str, actor: &str, sql: &str, parameters: &[SqlParam], write: bool) -> AppResult<Value> {
-        let parameters: Vec<_> = parameters.iter().map(crate::space::space_db::param).collect();
-        crate::space::space_db::run_as(space, module, actor, sql, &parameters, write)
+        crate::space::space_db::run_as(space, module, actor, sql, parameters, write)
     }
 
     fn drop_module(&self, space: &Space, module: &str) -> AppResult<()> {

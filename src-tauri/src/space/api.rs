@@ -14,14 +14,14 @@ mod resolved;
 pub use manifest::*;
 pub use resolved::*;
 
-use std::fs;
-use std::path::{Path, PathBuf};
-
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::kernel::error::AppResult;
 use crate::kernel::space::Space;
+
+/// Délai maximal d’un appel, comme pour une fonction TypeScript.
+pub const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// Une valeur passée à une requête de la base de l’espace.
 #[derive(Debug, Clone, PartialEq)]
@@ -70,64 +70,41 @@ pub fn rewrite(manifest: &mut SpaceManifest, map: &dyn Fn(&str) -> String) {
     manifest.layout.menu_templates = manifest.layout.menu_templates.iter().map(|template| map(template)).collect();
 }
 
-pub fn write_json<T: Serialize>(path: &Path, value: &T) -> AppResult<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let mut text = serde_json::to_string_pretty(value)?;
-    text.push('\n');
-    // Un lien symbolique reste un lien : c’est le fichier qu’il désigne qui est remplacé.
-    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    crate::kernel::adapters::atomic::write(&target, text.as_bytes(), false)?;
-    Ok(())
+/// Demandeur d’un accès, tel que la coquille l’identifie : `{ kind, module, reference }`.
+#[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
+pub struct Subject {
+    /// `page`, `panel`, `function`.
+    pub kind: String,
+    pub module: String,
+    /// `module/page` ou `module/fonction`.
+    pub reference: String,
+    /// Instance d’un client que montre la page (section par instance). Les accords ne dépendent pas d’elle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance: Option<String>,
+    /// Comptes de la page qui a appelé la fonction, par besoin (`jira` → `acme`) : `client("jira")` vise d’office le
+    /// sien. Les accords ne dépendent pas d’eux.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub accounts: std::collections::BTreeMap<String, String>,
+    /// Le demandeur montre des données d’exemple (page ou fonction appelée depuis une page en mode exemple) : la
+    /// coquille le fixe, jamais le cadre. Aucune requête ne part alors vers un service.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub examples: bool,
 }
 
-pub fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(to)?;
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        let target = to.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_dir(&entry.path(), &target)?;
-        } else {
-            std::fs::copy(entry.path(), &target)?;
-        }
+impl Subject {
+    /// Clé de mémorisation : un panneau partage les accords de sa page, une fonction a les siens.
+    pub fn key(&self) -> String {
+        let kind = if self.kind == "function" { "function" } else { "page" };
+        format!("{kind}:{}", self.reference)
     }
-    Ok(())
 }
 
-pub fn code_fingerprint(dir: &Path) -> String {
-    code_fingerprint_without(dir, &[])
-}
-
-/// Empreinte du code d’un module sans les fichiers `skipped` (chemins complets).
-pub fn code_fingerprint_without(dir: &Path, skipped: &[PathBuf]) -> String {
-    use std::hash::{Hash, Hasher};
-    fn walk(dir: &Path, base: &Path, skipped: &[PathBuf], hasher: &mut std::collections::hash_map::DefaultHasher) {
-        let Ok(entries) = fs::read_dir(dir) else { return };
-        let mut entries: Vec<_> = entries.flatten().collect();
-        entries.sort_by_key(|entry| entry.file_name());
-        for entry in entries {
-            if entry.file_name().to_string_lossy().starts_with('.') {
-                continue;
-            }
-            let path = entry.path();
-            if skipped.contains(&path) {
-                continue;
-            }
-            let Ok(meta) = entry.metadata() else { continue };
-            path.strip_prefix(base).unwrap_or(&path).hash(hasher);
-            if meta.is_dir() {
-                walk(&path, base, skipped, hasher);
-                continue;
-            }
-            meta.len().hash(hasher);
-            if let Ok(modified) = meta.modified() {
-                modified.hash(hasher);
-            }
-        }
-    }
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    walk(dir, dir, skipped, &mut hasher);
-    format!("{:016x}", hasher.finish())
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Diagnostic {
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub column: Option<u32>,
 }

@@ -1,5 +1,6 @@
 //! Le contrat du domaine (`api`), tenu par son propre code.
 
+use crate::space::api::plugs::{plugs, InstalledFrom};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -44,6 +45,24 @@ impl ModuleOrigins for Lockfile {
     }
 }
 
+impl InstalledFrom for Lockfile {
+    fn forget(&self) {
+        ModuleOrigins::forget(self);
+    }
+
+    fn entry(&self, root: &Path, module: &str) -> Option<(Option<Origin>, Vec<Publication>)> {
+        ModuleOrigins::entry(self, root, module).map(|entry| (entry.origin, entry.published))
+    }
+
+    fn record(&self, root: &Path, module: &str, origin: Option<&Origin>, published: &[Publication]) -> AppResult<()> {
+        ModuleOrigins::record(self, root, module, origin, published)
+    }
+
+    fn migrate_module(&self, root: &Path, module: &str) -> AppResult<bool> {
+        ModuleOrigins::migrate_module(self, root, module, &|_, _| None)
+    }
+}
+
 struct Policies;
 
 impl UpdatePolicies for Policies {
@@ -64,6 +83,6 @@ impl UpdatePolicies for Policies {
 pub fn register(ports: &Ports) {
     ports.provide::<dyn SharedModules>(Arc::new(Shared));
     ports.provide::<dyn ModuleOrigins>(Arc::new(Lockfile));
-    crate::space::api::plugs::ORIGINS.plug(Arc::new(Lockfile));
+    plugs().provide::<dyn InstalledFrom>(Arc::new(Lockfile));
     ports.provide::<dyn UpdatePolicies>(Arc::new(Policies));
 }

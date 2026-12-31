@@ -140,7 +140,7 @@ mod tests {
     use crate::functions::module_semantic::{index_pending, status, Embedder};
     use crate::space::ModuleManifest;
     use crate::space::space_db::{apply_migrations, run};
-    use rusqlite::types::Value as SqlValue;
+    use crate::space::api::SqlParam;
 
     /// OCR de test : chaque image lue est notée, son texte est fixe.
     fn reading() -> Arc<dyn Reading> {
@@ -211,7 +211,7 @@ mod tests {
         let note = crate::functions::module_files::save(&space, "pieces", "note.txt", None, "Relevé du compteur d’eau".as_bytes()).unwrap();
         let archive = crate::functions::module_files::save(&space, "pieces", "lot.zip", None, b"PK").unwrap();
         let insert = |uid: &str, titre: &str, fichier: String| {
-            let values = [SqlValue::Text(uid.into()), SqlValue::Text(titre.into()), SqlValue::Text(fichier)];
+            let values = [SqlParam::Text(uid.into()), SqlParam::Text(titre.into()), SqlParam::Text(fichier)];
             run(&space, "pieces", "INSERT INTO pieces_p (uid, titre, fichier) VALUES (?1, ?2, ?3)", &values, true).unwrap();
         };
         // Une ligne écrite avant l’index, puis des lignes suivies par ses déclencheurs ; une liste JSON compte aussi.
@@ -337,7 +337,7 @@ mod tests {
         for (number, path) in var("OCR_FILES").split(':').enumerate() {
             let name = std::path::Path::new(path).file_name().unwrap().to_string_lossy().to_string();
             let saved = crate::functions::module_files::save(&space, "pieces", &name, None, &std::fs::read(path).unwrap()).unwrap();
-            let values = [SqlValue::Text(number.to_string()), SqlValue::Text(name.clone()), SqlValue::Text(saved.id)];
+            let values = [SqlParam::Text(number.to_string()), SqlParam::Text(name.clone()), SqlParam::Text(saved.id)];
             run(&space, "pieces", "INSERT INTO pieces_p (uid, titre, fichier) VALUES (?1, ?2, ?3)", &values, true).unwrap();
             let started = std::time::Instant::now();
             assert_eq!(process_pending(&space, reading().as_ref(), Some(&ocr), 1).unwrap(), 1);
