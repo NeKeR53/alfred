@@ -15,10 +15,10 @@ pub fn home_dir() -> Option<PathBuf> {
 
 /// Le dossier de Codex, quand l’utilisateur l’a mis ailleurs que dans son dossier personnel.
 pub fn codex_home() -> Option<PathBuf> {
-    std::env::var_os("CODEX_HOME").map(PathBuf::from)
+    super::adapters::user_env::codex_home()
 }
 
 /// Le dossier des réglages, quand l’utilisateur l’a mis ailleurs que dans `.config`.
 pub fn config_home() -> Option<PathBuf> {
-    std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from)
+    super::adapters::user_env::config_home()
 }
