@@ -344,8 +344,6 @@ pub trait ModuleData: Send + Sync {
     /// Recherche, recherche par le sens et historique suivent la structure des tables.
     fn sync_indexes(&self, space: &Space, module: &str) -> Vec<IndexProblem>;
     fn forget_indexes(&self, space: &Space, module: &str) -> AppResult<()>;
-    /// Du texte est devenu lisible (modèle d’OCR prêt) : les fichiers en attente se relisent.
-    fn read_pending_files(&self);
     /// Recherche plein texte : mots libres et débuts de mots.
     fn search(&self, space: &Space, module: &str, index: &str, text: &str, limit: usize) -> AppResult<Value>;
     fn search_by_meaning(&self, space: &Space, module: &str, index: &str, text: &str, limit: usize, model: &dyn Embedder) -> AppResult<Value>;

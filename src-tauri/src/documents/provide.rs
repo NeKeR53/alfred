@@ -19,7 +19,7 @@ impl Reading for Reader {
     }
 
     fn extract(&self, file: &Source<'_>, ocr: Option<&dyn Ocr>) -> AppResult<Value> {
-        super::extract_text(&super::info_of(file), file.bytes, ocr, Ok(None))
+        super::extract_text(file, ocr, Ok(None))
     }
 
     fn local_ocr<'a>(&self, state: &'a AppState) -> Option<Box<dyn Ocr + 'a>> {

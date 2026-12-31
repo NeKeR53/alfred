@@ -12,6 +12,7 @@
 //!   secondes).
 
 use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -20,6 +21,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+use crate::documents::adapters::converters::{self, RunError};
+use crate::documents::adapters::files::{self, Stamp};
+use crate::documents::adapters::isolation;
 use crate::kernel::error::{AppError, AppResult};
 
 pub use crate::documents::api::{Converter, Options};
@@ -44,12 +48,12 @@ pub fn pages(path: &Path, from: usize, options: &Options) -> AppResult<Value> {
     if extension != "pdf" && !is_deck {
         return Err(AppError::new("Seuls un PDF ou une présentation (pptx, ppt, odp, key) se montrent en pages."));
     }
-    let metadata = std::fs::metadata(path).map_err(|error| AppError::new(format!("Ce fichier est illisible : {error}")))?;
-    let dir = cache_of(path, &metadata, options)?;
+    let stamp = files::stamp(path).map_err(|error| AppError::new(format!("Ce fichier est illisible : {error}")))?;
+    let dir = cache_of(path, &stamp, options)?;
     if !is_deck {
         return render(path, &dir, from, options, "pdf");
     }
-    match deck_pdf(path, &metadata, &dir, options) {
+    match deck_pdf(path, &stamp, &dir, options) {
         Ok((pdf, source)) => render(&pdf, &dir, from, options, source),
         Err(failures) => slides_as_text(path, &extension, from, &failures),
     }
@@ -58,14 +62,14 @@ pub fn pages(path: &Path, from: usize, options: &Options) -> AppResult<Value> {
 /// Le PDF d’une présentation, pour la montrer telle qu’elle est : le voisin, ou une conversion gardée. `None` : ce poste
 /// ne sait pas la convertir.
 pub fn as_pdf(path: &Path, options: &Options) -> AppResult<Option<PathBuf>> {
-    let metadata = std::fs::metadata(path).map_err(|error| AppError::new(format!("Ce fichier est illisible : {error}")))?;
-    let dir = cache_of(path, &metadata, options)?;
+    let stamp = files::stamp(path).map_err(|error| AppError::new(format!("Ce fichier est illisible : {error}")))?;
+    let dir = cache_of(path, &stamp, options)?;
     // Une conversion qui a échoué échouera encore : elle ne refait pas attendre.
     let has_failed = || failed().contains(&dir);
-    if pdf_beside(path, &metadata).is_none() && has_failed() {
+    if pdf_beside(path, &stamp).is_none() && has_failed() {
         return Ok(None);
     }
-    Ok(match deck_pdf(path, &metadata, &dir, options) {
+    Ok(match deck_pdf(path, &stamp, &dir, options) {
         Ok((pdf, _)) => Some(pdf),
         Err(failures) => {
             if !failures.is_empty() {
@@ -84,25 +88,25 @@ fn failed() -> MutexGuard<'static, HashSet<PathBuf>> {
 }
 
 /// Dossier du cache d’un fichier, prêt à écrire.
-fn cache_of(path: &Path, metadata: &std::fs::Metadata, options: &Options) -> AppResult<PathBuf> {
-    let dir = options.cache.join(fingerprint(path, metadata));
-    std::fs::create_dir_all(&dir).map_err(|error| AppError::new(format!("Le cache des pages n’a pas pu être créé : {error}")))?;
+fn cache_of(path: &Path, stamp: &Stamp, options: &Options) -> AppResult<PathBuf> {
+    let dir = options.cache.join(fingerprint(path, stamp));
+    files::create_folder(&dir).map_err(|error| AppError::new(format!("Le cache des pages n’a pas pu être créé : {error}")))?;
     Ok(dir)
 }
 
 /// Le PDF d’une présentation, et d’où il vient ; sinon les conversions échouées.
-fn deck_pdf(path: &Path, metadata: &std::fs::Metadata, dir: &Path, options: &Options) -> Result<(PathBuf, &'static str), Vec<String>> {
+fn deck_pdf(path: &Path, stamp: &Stamp, dir: &Path, options: &Options) -> Result<(PathBuf, &'static str), Vec<String>> {
     /// Une conversion à la fois : la seconde demande du même fichier trouve le PDF de la première.
     static ONE: Mutex<()> = Mutex::new(());
-    if let Some(beside) = pdf_beside(path, metadata) {
+    if let Some(beside) = pdf_beside(path, stamp) {
         return Ok((beside, "pdf-voisin"));
     }
     let converted = dir.join("presentation.pdf");
-    if converted.is_file() {
+    if files::is_file(&converted) {
         return Ok((converted, "conversion"));
     }
     let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
-    if converted.is_file() {
+    if files::is_file(&converted) {
         return Ok((converted, "conversion"));
     }
     // Écrit à côté puis renommé : personne ne lit un PDF à moitié écrit.
@@ -110,7 +114,7 @@ fn deck_pdf(path: &Path, metadata: &std::fs::Metadata, dir: &Path, options: &Opt
     let mut failures = Vec::new();
     for converter in options.converters {
         match convert(*converter, path, dir, &partial) {
-            Ok(Some(source)) => match std::fs::rename(&partial, &converted) {
+            Ok(Some(source)) => match files::rename(&partial, &converted) {
                 Ok(()) => return Ok((converted, source)),
                 Err(error) => failures.push(error.to_string()),
             },
@@ -122,20 +126,20 @@ fn deck_pdf(path: &Path, metadata: &std::fs::Metadata, dir: &Path, options: &Opt
 }
 
 /// Dossier du cache d’un fichier : son chemin, sa taille et sa date. Un fichier modifié est rendu à nouveau.
-fn fingerprint(path: &Path, metadata: &std::fs::Metadata) -> String {
-    let modified = metadata.modified().ok().and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |time| time.as_nanos());
-    let digest = Sha256::digest(format!("{}\n{}\n{modified}", path.display(), metadata.len()).as_bytes());
+fn fingerprint(path: &Path, stamp: &Stamp) -> String {
+    let modified = stamp.modified.and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |time| time.as_nanos());
+    let digest = Sha256::digest(format!("{}\n{}\n{modified}", path.display(), stamp.len).as_bytes());
     crate::kernel::hex::encode(&digest[..12])
 }
 
 /// Le PDF du même nom à côté de la présentation, s’il n’est pas plus ancien qu’elle.
-fn pdf_beside(path: &Path, metadata: &std::fs::Metadata) -> Option<PathBuf> {
+fn pdf_beside(path: &Path, stamp: &Stamp) -> Option<PathBuf> {
     let stem = path.file_stem()?.to_str()?.to_lowercase();
-    let deck_time = metadata.modified().ok()?;
-    std::fs::read_dir(path.parent()?).ok()?.flatten().map(|entry| entry.path()).find(|candidate| {
+    let deck_time = stamp.modified?;
+    files::children(path.parent()?).into_iter().find(|candidate| {
         let same_name = candidate.file_stem().and_then(|name| name.to_str()).is_some_and(|name| name.to_lowercase() == stem);
         let is_pdf = candidate.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"));
-        same_name && is_pdf && std::fs::metadata(candidate).and_then(|meta| meta.modified()).is_ok_and(|time| time >= deck_time)
+        same_name && is_pdf && files::stamp(candidate).ok().and_then(|found| found.modified).is_some_and(|time| time >= deck_time)
     })
 }
 
@@ -197,7 +201,7 @@ pub struct Rendered {
 /// erreur de ce fichier.
 #[cfg(not(test))]
 pub fn rendered(wanted: &Wanted) -> AppResult<Rendered> {
-    use crate::platform::isolated::{read, Failure};
+    use crate::documents::adapters::isolation::{read, Failure};
     let reply = read(RENDER_PDF_FLAG, serde_json::to_vec(wanted)?, RENDER_WAIT).map_err(|failure| match failure {
         Failure::Crashed => unreadable(),
         Failure::TooLong => AppError::new("Ce PDF est trop long à rendre : rendu arrêté après cinq minutes."),
@@ -213,13 +217,11 @@ pub fn rendered(wanted: &Wanted) -> AppResult<Rendered> {
 
 /// Point d’entrée du processus de rendu : rend le code de sortie.
 pub fn render_from_stdin() -> i32 {
-    use crate::platform::isolated;
-    isolated::end_on_panic();
-    isolated::answer(isolated::request().and_then(|bytes| Ok(serde_json::to_vec(&render_in_process(&serde_json::from_slice(&bytes)?)?)?)))
+    isolation::serve(|bytes| Ok(serde_json::to_vec(&render_in_process(&serde_json::from_slice(&bytes)?)?)?))
 }
 
 fn render_in_process(wanted: &Wanted) -> AppResult<Rendered> {
-    let bytes = std::fs::read(&wanted.pdf).map_err(|error| AppError::new(format!("Ce PDF est illisible : {error}")))?;
+    let bytes = files::content(&wanted.pdf).map_err(|error| AppError::new(format!("Ce PDF est illisible : {error}")))?;
     let pdf = crate::documents::ocr::open_pdf(bytes)?;
     let total = pdf.pages().len();
     let indexes: Vec<usize> = match &wanted.pages {
@@ -231,12 +233,12 @@ fn render_in_process(wanted: &Wanted) -> AppResult<Rendered> {
     let mut images = Vec::with_capacity(indexes.len());
     for index in indexes {
         let image = wanted.dir.join(format!("page-{:03}-{side}.png", index + 1));
-        if !image.is_file() {
+        if !files::is_file(&image) {
             let rendered = crate::documents::ocr::render_page_at(&pdf, index, wanted.dpi, wanted.max_side)?;
             let partial = image.with_extension("tmp");
             rendered
                 .save_with_format(&partial, image::ImageFormat::Png)
-                .and_then(|()| std::fs::rename(&partial, &image).map_err(image::ImageError::IoError))
+                .and_then(|()| files::rename(&partial, &image).map_err(image::ImageError::IoError))
                 .map_err(|error| AppError::new(format!("La page {} n’a pas pu être écrite : {error}", index + 1)))?;
         }
         images.push((index, image));
@@ -254,7 +256,7 @@ fn slides_as_text(path: &Path, extension: &str, from: usize, failures: &[String]
     if !["pptx", "pptm"].contains(&extension) {
         return Err(AppError::new(format!("Cette présentation n’a pas pu être convertie en images. {advice}")));
     }
-    let bytes = std::fs::read(path).map_err(|error| AppError::new(format!("Ce fichier est illisible : {error}")))?;
+    let bytes = files::content(path).map_err(|error| AppError::new(format!("Ce fichier est illisible : {error}")))?;
     let slides = crate::documents::office::pptx_slides(&bytes)?;
     let total = slides.len();
     if from >= total.max(1) {
@@ -279,38 +281,28 @@ fn slides_as_text(path: &Path, extension: &str, from: usize, failures: &[String]
 fn convert(converter: Converter, deck: &Path, dir: &Path, target: &Path) -> AppResult<Option<&'static str>> {
     match converter {
         Converter::LibreOffice => {
-            let Some(soffice) = libreoffice() else { return Ok(None) };
+            let Some(soffice) = converters::libreoffice() else { return Ok(None) };
             let profile = dir.join("profil-libreoffice");
             let profile_url = format!("file:///{}", profile.to_string_lossy().replace('\\', "/").trim_start_matches('/'));
-            let mut command = std::process::Command::new(soffice);
-            command
-                .arg("--headless")
-                .arg("--norestore")
-                .arg(format!("-env:UserInstallation={profile_url}"))
-                .args(["--convert-to", "pdf", "--outdir"])
-                .arg(dir)
-                .arg(deck);
-            run(command, "LibreOffice")?;
+            let outdir = dir.as_os_str();
+            let installation = format!("-env:UserInstallation={profile_url}");
+            let args: [&OsStr; 8] = [
+                "--headless".as_ref(),
+                "--norestore".as_ref(),
+                installation.as_ref(),
+                "--convert-to".as_ref(),
+                "pdf".as_ref(),
+                "--outdir".as_ref(),
+                outdir,
+                deck.as_os_str(),
+            ];
+            run(&soffice, &args, "LibreOffice").map_err(|(error, _)| error)?;
             let written = dir.join(deck.file_stem().unwrap_or_default()).with_extension("pdf");
-            std::fs::rename(&written, target).map_err(|_| AppError::new("LibreOffice n’a pas écrit de PDF."))?;
+            files::rename(&written, target).map_err(|_| AppError::new("LibreOffice n’a pas écrit de PDF."))?;
             Ok(Some("libreoffice"))
         }
         Converter::App => app_convert(deck, dir, target),
     }
-}
-
-/// LibreOffice du poste, s’il est installé.
-fn libreoffice() -> Option<PathBuf> {
-    let installed = [
-        "/Applications/LibreOffice.app/Contents/MacOS/soffice",
-        r"C:\Program Files\LibreOffice\program\soffice.exe",
-        r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
-        "/usr/bin/soffice",
-        "/usr/bin/libreoffice",
-    ];
-    installed.iter().map(PathBuf::from).find(|path| path.is_file()).or_else(|| {
-        crate::platform::programs::find_program("soffice", crate::platform::programs::search_path(), cfg!(windows), &[])
-    })
 }
 
 #[cfg(windows)]
@@ -322,14 +314,23 @@ $deck = $app.Presentations.Open($args[0], $true, $false, $false)
 try { $deck.SaveAs($args[1], 32) } finally { $deck.Close(); if ($app.Presentations.Count -eq 0) { $app.Quit() } }
 "#;
     let script = dir.join("vers-pdf.ps1");
-    std::fs::write(&script, SCRIPT).map_err(|error| AppError::new(error.to_string()))?;
-    let mut command = std::process::Command::new("powershell");
-    command.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script).arg(deck).arg(target);
-    match run(command, "PowerPoint") {
-        Ok(()) if target.is_file() => Ok(Some("powerpoint")),
+    files::write(&script, SCRIPT).map_err(|error| AppError::new(error.to_string()))?;
+    let args: [&OsStr; 8] = [
+        "-NoProfile".as_ref(),
+        "-NonInteractive".as_ref(),
+        "-ExecutionPolicy".as_ref(),
+        "Bypass".as_ref(),
+        "-File".as_ref(),
+        script.as_os_str(),
+        deck.as_os_str(),
+        target.as_os_str(),
+    ];
+    match run(Path::new("powershell"), &args, "PowerPoint") {
+        Ok(()) if files::is_file(target) => Ok(Some("powerpoint")),
         Ok(()) => Err(AppError::new("PowerPoint n’a pas écrit de PDF.")),
-        Err(error) if error.message.contains("code 3") => Ok(None),
-        Err(error) => Err(error),
+        // Code 3 : PowerPoint n’est pas sur ce poste.
+        Err((_, Some(3))) => Ok(None),
+        Err((error, _)) => Err(error),
     }
 }
 
@@ -340,26 +341,22 @@ fn app_convert(_deck: &Path, _dir: &Path, _target: &Path) -> AppResult<Option<&'
     Ok(None)
 }
 
-/// Lance un convertisseur sans fenêtre et l’arrête après `CONVERT_WAIT`.
-fn run(mut command: std::process::Command, name: &str) -> AppResult<()> {
-    command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let mut child = command.spawn().map_err(|error| AppError::new(format!("{name} n’a pas pu démarrer : {error}")))?;
-    let started = std::time::Instant::now();
-    loop {
-        if let Some(status) = child.try_wait().map_err(|error| AppError::new(error.to_string()))? {
-            return if status.success() { Ok(()) } else { Err(AppError::new(format!("{name} a échoué (code {}).", status.code().unwrap_or(-1)))) };
-        }
-        if started.elapsed() > CONVERT_WAIT {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(AppError::new(format!("{name} a mis plus de {} secondes : conversion arrêtée.", CONVERT_WAIT.as_secs())));
-        }
-        std::thread::sleep(Duration::from_millis(100));
+/// Lance un convertisseur et l’arrête après `CONVERT_WAIT`. En échec, l’erreur à dire et le code de sortie s’il y en a un.
+fn run(program: &Path, args: &[&OsStr], name: &str) -> Result<(), (AppError, Option<i32>)> {
+    converters::run_hidden(program, args, CONVERT_WAIT).map_err(|error| match error {
+        RunError::Start(error) => (AppError::new(format!("{name} n’a pas pu démarrer : {error}")), None),
+        RunError::Wait(error) => (AppError::new(error.to_string()), None),
+        RunError::Code(code) => (AppError::new(format!("{name} a échoué (code {code}).")), Some(code)),
+        RunError::TooLong => (AppError::new(format!("{name} a mis plus de {} secondes : conversion arrêtée.", CONVERT_WAIT.as_secs())), None),
+    })
+}
+
+/// Plus grand côté d’une page montrée, en pixels.
+const SHOW_MAX_SIDE: f32 = 1_600.0;
+
+impl Default for Options<'static> {
+    fn default() -> Self {
+        Self { converters: &[Converter::LibreOffice, Converter::App], max_side: SHOW_MAX_SIDE, cache: files::temporary("alfred-pages") }
     }
 }
 

@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
 use super::api::*;
+use crate::documents::api::TextWaiting;
 use crate::accounts::api::{GitJournal, Landing, ModuleFile, ModuleFiles, Outgoing as PageOutgoing, PageFeeds};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::ports::Ports;
@@ -73,8 +74,17 @@ impl ModuleFiles for HeldData {
     }
 }
 
+struct PendingText;
+
+impl TextWaiting for PendingText {
+    fn reader_ready(&self) {
+        file_text::kick();
+    }
+}
+
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
+    ports.provide::<dyn TextWaiting>(Arc::new(PendingText));
     ports.provide::<dyn Functions>(Arc::new(HeldFunctions));
     ports.provide::<dyn Programs>(Arc::new(HeldPrograms));
     crate::space::api::plugs::PROGRAMS.plug(Arc::new(HeldPrograms));
@@ -240,10 +250,6 @@ impl ModuleData for HeldData {
 
     fn forget_indexes(&self, space: &Space, module: &str) -> AppResult<()> {
         module_search::forget_indexes(space, module)
-    }
-
-    fn read_pending_files(&self) {
-        file_text::kick();
     }
 
     fn search(&self, space: &Space, module: &str, index: &str, text: &str, limit: usize) -> AppResult<Value> {

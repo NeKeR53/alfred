@@ -6,6 +6,7 @@
 //! Le PDF est écrit ici, sans dépendance : police Helvetica du lecteur (aucune police à embarquer), encodage
 //! WinAnsi (français compris), mise en page en blocs (titres, paragraphes, listes, tableaux) sur des pages A4.
 
+mod adapters;
 pub(crate) mod document_pages;
 pub(crate) mod ocr;
 pub(crate) mod office;
@@ -20,8 +21,10 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
-use crate::platform::isolated;
-use crate::functions::api::FileInfo;
+#[cfg(not(test))]
+use crate::documents::adapters::isolation::Failure;
+use crate::documents::adapters::isolation;
+use crate::documents::api::Source;
 use crate::documents::ocr::Ocr;
 use crate::kernel::state::AppState;
 
@@ -619,8 +622,7 @@ pub fn pdf_pages_in_process(bytes: &[u8]) -> AppResult<Vec<String>> {
 
 /// Point d’entrée du processus d’extraction : rend le code de sortie.
 pub fn extract_pdf_from_stdin() -> i32 {
-    isolated::end_on_panic();
-    isolated::answer(isolated::request().and_then(|bytes| Ok(serde_json::to_vec(&pdf_pages_in_process(&bytes)?)?)))
+    isolation::serve(|bytes| Ok(serde_json::to_vec(&pdf_pages_in_process(&bytes)?)?))
 }
 
 /// Texte d’un PDF, page par page, extrait dans un processus à part : un PDF piégé ou mal formé ne peut ni arrêter
@@ -628,10 +630,10 @@ pub fn extract_pdf_from_stdin() -> i32 {
 #[cfg(not(test))]
 pub fn pdf_pages(bytes: &[u8]) -> AppResult<Vec<String>> {
     let unreadable = || AppError::new("Ce PDF n’a pas pu être lu.");
-    let reply = isolated::read(EXTRACT_PDF_FLAG, bytes.to_vec(), EXTRACT_TIMEOUT).map_err(|failure| match failure {
-        isolated::Failure::Crashed => unreadable(),
-        isolated::Failure::TooLong => AppError::new("Ce PDF est trop long à lire : extraction arrêtée après 90 secondes."),
-        isolated::Failure::Told(message) => AppError::new(message),
+    let reply = isolation::read(EXTRACT_PDF_FLAG, bytes.to_vec(), EXTRACT_TIMEOUT).map_err(|failure| match failure {
+        Failure::Crashed => unreadable(),
+        Failure::TooLong => AppError::new("Ce PDF est trop long à lire : extraction arrêtée après 90 secondes."),
+        Failure::Told(message) => AppError::new(message),
     })?;
     serde_json::from_slice(&reply).map_err(|_| unreadable())
 }
@@ -644,19 +646,19 @@ pub fn pdf_pages(bytes: &[u8]) -> AppResult<Vec<String>> {
 /// Une page de PDF sans texte, ou presque (un numéro de page, un en-tête) : une page scannée, à lire par l’OCR.
 const SCANNED_PAGE_CHARS: usize = 20;
 
-fn is_image(info: &FileInfo, lower: &str) -> bool {
+fn is_image(info: &Source<'_>, lower: &str) -> bool {
     (info.mime.starts_with("image/") && info.mime != "image/svg+xml")
         || [".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff"].iter().any(|ext| lower.ends_with(ext))
 }
 
-fn is_spreadsheet(info: &FileInfo, lower: &str) -> bool {
+fn is_spreadsheet(info: &Source<'_>, lower: &str) -> bool {
     [".xlsx", ".xlsm", ".xls", ".xlsb", ".ods"].iter().any(|ext| lower.ends_with(ext))
         || info.mime.contains("spreadsheetml")
         || info.mime == "application/vnd.ms-excel"
         || info.mime == "application/vnd.oasis.opendocument.spreadsheet"
 }
 
-fn is_presentation(info: &FileInfo, lower: &str) -> bool {
+fn is_presentation(info: &Source<'_>, lower: &str) -> bool {
     lower.ends_with(".pptx") || info.mime.contains("presentationml")
 }
 
@@ -707,11 +709,11 @@ fn little_text(text: &str) -> bool {
 /// texte. `ocr` : la lecture des images, `None` si son modèle n’est pas installé. `vision` : la description des images
 /// presque sans texte, `Ok(None)` si aucun moteur n’est réglé, `Err` si son réglage n’a pas pu être lu.
 pub fn extract_text(
-    info: &FileInfo,
-    bytes: &[u8],
+    file: &Source<'_>,
     ocr: Option<&dyn Ocr>,
     vision: AppResult<Option<&dyn crate::documents::vision::Describe>>,
 ) -> AppResult<Value> {
+    let (info, bytes) = (file, file.bytes);
     let lower = info.name.to_ascii_lowercase();
     let mut extra = serde_json::Map::new();
     let (text, pages) = if info.mime == "application/pdf" || lower.ends_with(".pdf") || bytes.starts_with(b"%PDF") {
@@ -752,7 +754,7 @@ pub fn extract_text(
             (read, None)
         } else {
             match vision {
-                Ok(Some(vision)) => match vision.describe(bytes, &info.sha256) {
+                Ok(Some(vision)) => match vision.describe(bytes, info.sha256) {
                     Ok(description) => {
                         extra.insert("description".into(), json!(description));
                         let text = if read.trim().is_empty() {
@@ -775,7 +777,7 @@ pub fn extract_text(
                 }
             }
         }
-    } else if info.mime.starts_with("text/") || matches!(info.mime.as_str(), "application/json" | "application/xml") {
+    } else if info.mime.starts_with("text/") || matches!(info.mime, "application/json" | "application/xml") {
         (String::from_utf8_lossy(bytes).to_string(), None)
     } else {
         return Err(AppError::new(format!(
@@ -801,7 +803,8 @@ pub fn extract_text(
 }
 
 /// Lecture par l’OCR d’une image, ou de toutes les pages d’un PDF (même celles qui ont du texte).
-pub fn ocr_file(info: &FileInfo, bytes: &[u8], ocr: Option<&dyn Ocr>) -> AppResult<Value> {
+pub fn ocr_file(info: &Source<'_>, ocr: Option<&dyn Ocr>) -> AppResult<Value> {
+    let bytes = info.bytes;
     let lower = info.name.to_ascii_lowercase();
     let ocr = ocr.ok_or_else(crate::documents::ocr::missing_model)?;
     if info.mime == "application/pdf" || lower.ends_with(".pdf") || bytes.starts_with(b"%PDF") {
@@ -821,28 +824,15 @@ pub fn ocr_file(info: &FileInfo, bytes: &[u8], ocr: Option<&dyn Ocr>) -> AppResu
 // Commandes
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Ce que `FileInfo` dit d’un fichier reçu par le contrat.
-pub(crate) fn info_of(file: &api::Source<'_>) -> FileInfo {
-    FileInfo {
-        id: String::new(),
-        name: file.name.to_string(),
-        mime: file.mime.to_string(),
-        size: file.bytes.len() as u64,
-        sha256: file.sha256.to_string(),
-        created_at: String::new(),
-    }
-}
-
 /// La lecture d’un fichier pour un agent (AP-14), avec l’OCR et la description réglés pour Alfred. Bloquant.
 pub(crate) fn read_for_agent(state: &AppState, file: &api::Source<'_>, ocr_only: bool) -> AppResult<Value> {
-    let info = info_of(file);
     let ocr = crate::documents::ocr::reader_any(state)?;
     if ocr_only {
-        return ocr_file(&info, file.bytes, ocr.as_deref());
+        return ocr_file(file, ocr.as_deref());
     }
     let describer = crate::documents::vision::describer_any(state);
     let vision = describer.as_ref().map(|found| found.as_ref().map(|d| d as &dyn crate::documents::vision::Describe)).map_err(Clone::clone);
-    extract_text(&info, file.bytes, ocr.as_deref(), vision)
+    extract_text(file, ocr.as_deref(), vision)
 }
 
 fn with_extension(name: &str, extension: &str) -> String {
@@ -912,15 +902,14 @@ pub(crate) fn render_command(command: &str, args: &Value) -> AppResult<(String, 
 
 /// La lecture d’un fichier d’un module, avec l’OCR et la description réglés pour lui. Bloquant.
 pub(crate) fn read_for_module(state: &AppState, module: &str, file: &api::Source<'_>, ocr_only: bool) -> AppResult<Value> {
-    let info = info_of(file);
     let ocr = crate::documents::ocr::reader_for(state, module)?;
     if ocr_only {
-        return ocr_file(&info, file.bytes, ocr.as_deref());
+        return ocr_file(file, ocr.as_deref());
     }
     // La description n’est demandée que pour une image : le réglage n’est lu qu’alors.
-    let describer = if is_image(&info, &info.name.to_ascii_lowercase()) { crate::documents::vision::describer(state, module) } else { Ok(None) };
+    let describer = if is_image(file, &file.name.to_ascii_lowercase()) { crate::documents::vision::describer(state, module) } else { Ok(None) };
     let vision = describer.as_ref().map(|describer| describer.as_ref().map(|describer| describer as &dyn crate::documents::vision::Describe));
-    extract_text(&info, file.bytes, ocr.as_deref(), vision.map_err(Clone::clone))
+    extract_text(file, ocr.as_deref(), vision.map_err(Clone::clone))
 }
 
 #[cfg(test)]
@@ -1028,14 +1017,14 @@ mod tests {
         }
     }
 
-    fn file(name: &str, mime: &str) -> FileInfo {
-        FileInfo { id: "f".into(), name: name.into(), mime: mime.into(), size: 0, sha256: String::new(), created_at: String::new() }
+    fn file<'a>(name: &'a str, mime: &'a str, bytes: &'a [u8]) -> Source<'a> {
+        Source { name, mime, sha256: "", bytes }
     }
 
     #[test]
     fn images_and_scanned_pages_are_read_by_the_ocr() {
         let ocr = FakeOcr(Default::default());
-        let read = extract_text(&file("photo.JPG", "image/jpeg"), b"jpeg", Some(&ocr), Ok(None)).unwrap();
+        let read = extract_text(&file("photo.JPG", "image/jpeg", b"jpeg"), Some(&ocr), Ok(None)).unwrap();
         assert_eq!((read["text"].as_str().unwrap(), &read["ocrPages"]), ("Facture n° 12", &json!([1])));
         // Un PDF : la page presque sans texte (« 12 » et le pied de page) passe par l’OCR, l’autre garde son texte.
         let pdf = render_pdf(None, &blocks(json!([
@@ -1043,20 +1032,20 @@ mod tests {
             { "type": "pageBreak" },
             { "type": "paragraph", "text": "12" }
         ])));
-        let read = extract_text(&file("scan.pdf", "application/pdf"), &pdf, Some(&ocr), Ok(None)).unwrap();
+        let read = extract_text(&file("scan.pdf", "application/pdf", &pdf), Some(&ocr), Ok(None)).unwrap();
         let text = read["text"].as_str().unwrap();
         assert!(text.starts_with("Une vraie page") && text.ends_with("Page scannée 2"), "{text}");
         assert_eq!((read["pages"].as_u64(), &read["ocrPages"]), (Some(2), &json!([2])));
         assert_eq!(*ocr.0.borrow(), vec!["image 4".to_string(), "pdf Some([1])".to_string()]);
         // Sans modèle, la page scannée est signalée au lieu de passer pour vide.
-        let read = extract_text(&file("scan.pdf", "application/pdf"), &pdf, None, Ok(None)).unwrap();
+        let read = extract_text(&file("scan.pdf", "application/pdf", &pdf), None, Ok(None)).unwrap();
         assert_eq!(read["unreadPages"], json!([2]));
         // L’OCR d’un PDF lit toutes ses pages ; celui d’une image rend aussi ses lignes.
-        let read = ocr_file(&file("scan.pdf", "application/pdf"), &pdf, Some(&ocr)).unwrap();
+        let read = ocr_file(&file("scan.pdf", "application/pdf", &pdf), Some(&ocr)).unwrap();
         assert_eq!((read["text"].as_str().unwrap(), read["pages"].as_u64()), ("Page scannée 1\n\u{c}Page scannée 2", Some(2)));
-        assert_eq!(ocr_file(&file("a.png", "image/png"), b"png", Some(&ocr)).unwrap()["lines"][0]["box"], json!([1, 2, 3, 4]));
-        assert!(ocr_file(&file("a.txt", "text/plain"), b"x", Some(&ocr)).is_err());
-        assert!(ocr_file(&file("a.png", "image/png"), b"png", None).is_err());
+        assert_eq!(ocr_file(&file("a.png", "image/png", b"png"), Some(&ocr)).unwrap()["lines"][0]["box"], json!([1, 2, 3, 4]));
+        assert!(ocr_file(&file("a.txt", "text/plain", b"x"), Some(&ocr)).is_err());
+        assert!(ocr_file(&file("a.png", "image/png", b"png"), None).is_err());
     }
 
     /// Une description factice : elle compte ses appels, ou échoue.
@@ -1071,7 +1060,7 @@ mod tests {
 
     #[test]
     fn an_image_almost_without_text_is_described_to_be_found() {
-        let photo = file("visite.jpg", "image/jpeg");
+        let photo = file("visite.jpg", "image/jpeg", b"jpeg");
         let vision = FakeVision(Default::default(), false);
         // Une photo sans texte : l’OCR ne trouve rien, la description entre dans le texte.
         struct Blank;
@@ -1083,7 +1072,7 @@ mod tests {
                 Ok(Vec::new())
             }
         }
-        let read = extract_text(&photo, b"jpeg", Some(&Blank), Ok(Some(&vision))).unwrap();
+        let read = extract_text(&photo, Some(&Blank), Ok(Some(&vision))).unwrap();
         assert_eq!(read["text"], "12\n\nDescription de l’image : Un salon lumineux, canapé gris. Mots-clés : salon, canapé");
         assert_eq!(read["description"], "Un salon lumineux, canapé gris. Mots-clés : salon, canapé");
         // Une image pleine de texte : pas de description.
@@ -1096,19 +1085,19 @@ mod tests {
                 Ok(Vec::new())
             }
         }
-        let read = extract_text(&file("facture.png", "image/png"), b"png", Some(&Full), Ok(Some(&vision))).unwrap();
+        let read = extract_text(&file("facture.png", "image/png", b"png"), Some(&Full), Ok(Some(&vision))).unwrap();
         assert!(read.get("description").is_none());
         assert_eq!(vision.0.get(), 1);
         // Sans OCR, la description seule.
-        let read = extract_text(&photo, b"jpeg", None, Ok(Some(&vision))).unwrap();
+        let read = extract_text(&photo, None, Ok(Some(&vision))).unwrap();
         assert!(read["text"].as_str().unwrap().starts_with("Description de l’image : Un salon"));
         // Un échec est dit, pas pris pour une image vide.
         let failing = FakeVision(Default::default(), true);
-        let read = extract_text(&photo, b"jpeg", Some(&Blank), Ok(Some(&failing))).unwrap();
+        let read = extract_text(&photo, Some(&Blank), Ok(Some(&failing))).unwrap();
         assert_eq!(read["descriptionError"], "service injoignable");
-        let read = extract_text(&photo, b"jpeg", Some(&Blank), Err(AppError::new("trousseau fermé"))).unwrap();
+        let read = extract_text(&photo, Some(&Blank), Err(AppError::new("trousseau fermé"))).unwrap();
         assert_eq!(read["descriptionError"], "trousseau fermé");
         // Ni OCR ni vision : l’erreur dit où installer l’OCR.
-        assert!(extract_text(&photo, b"jpeg", None, Err(AppError::new("x"))).is_err());
+        assert!(extract_text(&photo, None, Err(AppError::new("x"))).is_err());
     }
 }

@@ -16,13 +16,15 @@
 //! Les pages d’un PDF y sont rendues en images par hayro (Rust pur, sans pdfium à embarquer). Une image ou un PDF
 //! piégé qui le fait tomber ne ferme pas Alfred : il est relancé une fois.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use base64::Engine as _;
 use serde_json::{json, Value};
 
-use crate::platform::compute_worker::{Failure, Worker};
+use crate::documents::adapters::files;
+use crate::documents::adapters::ocr_engine::{self, Failure, Process};
+use crate::documents::api::TextWaiting;
 use crate::kernel::error::{AppError, AppResult};
 use crate::ai::api::{short_revision, unsupported, Capability, ChatMessage, ChatOptions, Engines, Inference, Installed, LocalModels, ModelSpec, RemoteProvider};
 use crate::kernel::state::AppState;
@@ -56,7 +58,7 @@ const PDF_DPI: f32 = 200.0;
 /// Plus grand côté d’une page rendue, en pixels (une affiche A0 ne prend pas des centaines de Mo).
 const PDF_MAX_SIDE: f32 = 3_500.0;
 
-fn model_error(error: impl std::fmt::Display) -> AppError {
+pub(crate) fn model_error(error: impl std::fmt::Display) -> AppError {
     AppError::new(format!("Lecture des images (OCR) : {error}"))
 }
 
@@ -79,7 +81,7 @@ fn installed(state: &AppState) -> Option<(Installed, Installed)> {
 
 /// Le dictionnaire des caractères, dans `PostProcess.character_dict` d’`inference.yml` : une liste YAML d’un caractère
 /// par ligne, entre apostrophes quand il le faut (`''` pour l’apostrophe elle-même). Un caractère par ligne en sortie.
-pub fn character_dict(yaml: &str) -> Option<String> {
+pub(crate) fn character_dict(yaml: &str) -> Option<String> {
     let mut lines = yaml.lines().skip_while(|line| line.trim_end() != "  character_dict:").skip(1);
     let mut out = Vec::new();
     for line in lines.by_ref() {
@@ -104,40 +106,8 @@ pub fn character_dict(yaml: &str) -> Option<String> {
 /// celui du modèle de reconnaissance.
 pub const WORKER_FLAG: &str = "--ocr-worker";
 
-struct Reader {
-    ocr: oar_ocr::oarocr::OAROCR,
-    /// Le dernier PDF ouvert, gardé pour ses pages suivantes.
-    pdf: std::cell::RefCell<Option<(PathBuf, hayro::hayro_syntax::Pdf)>>,
-}
-
-fn load_reader(detection: &Path, recognition: &Path) -> AppResult<Reader> {
-    use oar_ocr::core::config::OrtSessionConfig;
-    use oar_ocr::domain::tasks::TextDetectionConfig;
-    crate::platform::onnx_runtime::ready().map_err(model_error)?;
-    let yaml = std::fs::read_to_string(recognition.join("inference.yml")).map_err(model_error)?;
-    let dict = character_dict(&yaml).ok_or_else(|| AppError::new("dictionnaire des caractères absent d’inference.yml"))?;
-    // La moitié des cœurs, entre 2 et 8 : le reste de l’ordinateur garde la main.
-    let threads = (std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) / 2).clamp(2, 8);
-    let mut session = OrtSessionConfig::new();
-    session.intra_threads = Some(threads);
-    let ocr = oar_ocr::oarocr::OAROCRBuilder::new(detection.join("inference.onnx"), recognition.join("inference.onnx"), "")
-        .character_dict_content(dict)
-        // Seuils officiels de PP-OCRv6 (`DBPostProcess` de PaddleOCR).
-        .text_detection_config(TextDetectionConfig {
-            score_threshold: 0.2,
-            box_threshold: 0.45,
-            unclip_ratio: 1.4,
-            max_candidates: 3000,
-            ..TextDetectionConfig::default()
-        })
-        .ort_session(session)
-        .build()
-        .map_err(|error| AppError::new(error.to_string()))?;
-    Ok(Reader { ocr, pdf: std::cell::RefCell::new(None) })
-}
-
 /// Décode une image en tenant compte de son orientation EXIF (photo de téléphone prise de côté).
-fn decode_image(bytes: &[u8]) -> AppResult<image::RgbImage> {
+pub(crate) fn decode_image(bytes: &[u8]) -> AppResult<image::RgbImage> {
     use image::ImageDecoder;
     let unreadable = |error: &dyn std::fmt::Display| AppError::new(format!("Cette image est illisible : {error}"));
     let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes))
@@ -156,7 +126,7 @@ pub(crate) fn open_pdf(bytes: Vec<u8>) -> AppResult<hayro::hayro_syntax::Pdf> {
 }
 
 /// Une page d’un PDF rendue en image, à 200 points par pouce sur fond blanc.
-fn render_page(pdf: &hayro::hayro_syntax::Pdf, index: usize) -> AppResult<image::RgbImage> {
+pub(crate) fn render_page(pdf: &hayro::hayro_syntax::Pdf, index: usize) -> AppResult<image::RgbImage> {
     render_page_at(pdf, index, PDF_DPI, PDF_MAX_SIDE)
 }
 
@@ -181,82 +151,9 @@ pub(crate) fn render_page_at(pdf: &hayro::hayro_syntax::Pdf, index: usize, dpi: 
     image::RgbImage::from_raw(w, h, rgb).ok_or_else(|| AppError::new("La page n’a pas pu être rendue."))
 }
 
-impl Reader {
-    /// Texte d’une image : les lignes dans l’ordre de lecture, avec leur certitude et leur cadre.
-    fn read(&self, image: image::RgbImage) -> AppResult<Value> {
-        let results = self.ocr.predict(vec![image]).map_err(|error| AppError::new(error.to_string()))?;
-        let mut lines = Vec::new();
-        let mut text = String::new();
-        for region in results.first().map(|result| result.text_regions.as_slice()).unwrap_or_default() {
-            let Some((line, confidence)) = region.text_with_confidence() else { continue };
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            let (x0, y0, x1, y1) = region.bounding_box.aabb();
-            text.push_str(line);
-            text.push('\n');
-            lines.push(json!({
-                "text": line,
-                "confidence": (f64::from(confidence) * 1000.0).round() / 1000.0,
-                "box": [x0.round(), y0.round(), x1.round(), y1.round()],
-            }));
-        }
-        Ok(json!({ "text": text.trim_end(), "lines": lines }))
-    }
-
-    fn pdf_page(&self, path: &Path, page: Option<usize>) -> AppResult<Value> {
-        let mut opened = self.pdf.borrow_mut();
-        if opened.as_ref().is_none_or(|(open, _)| open != path) {
-            let bytes = std::fs::read(path).map_err(|error| AppError::new(format!("PDF introuvable : {error}")))?;
-            *opened = Some((path.to_path_buf(), open_pdf(bytes)?));
-        }
-        let Some((_, pdf)) = opened.as_ref() else { return Err(AppError::new("Ce PDF n’a pas pu être lu.")) };
-        let Some(index) = page else { return Ok(json!({ "pages": pdf.pages().len() })) };
-        self.read(render_page(pdf, index)?)
-    }
-
-    /// Une demande : `{"image": base64}`, `{"pdf": chemin, "page": n}` (à partir de 0) ou `{"pdf": chemin}` (nombre de
-    /// pages). Une erreur du contenu (image illisible) est une réponse, pas une panne : `{"error": …}` dans le résultat.
-    fn answer(&self, args: &Value) -> Value {
-        let result = if let Some(data) = args["image"].as_str() {
-            base64::engine::general_purpose::STANDARD
-                .decode(data)
-                .map_err(|_| AppError::new("Image mal transmise."))
-                .and_then(|bytes| decode_image(&bytes))
-                .and_then(|image| self.read(image))
-        } else if let Some(path) = args["pdf"].as_str() {
-            self.pdf_page(Path::new(path), args["page"].as_u64().map(|page| page as usize))
-        } else {
-            Err(AppError::new("Demande inconnue."))
-        };
-        result.unwrap_or_else(|error| json!({ "error": error.message }))
-    }
-}
-
-/// La lecture passe après le reste de l’ordinateur : elle sert surtout en arrière-plan (index des fichiers).
-fn lower_priority() {
-    #[cfg(unix)]
-    // SAFETY : change seulement la priorité de ce processus.
-    unsafe {
-        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
-    }
-    #[cfg(windows)]
-    // SAFETY : pseudo-poignée du processus courant, toujours valide.
-    unsafe {
-        use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetPriorityClass, BELOW_NORMAL_PRIORITY_CLASS};
-        SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
-    }
-}
-
 /// Le processus de lecture, jusqu’à la fin de son entrée.
 pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
-    let [detection, recognition] = &args[..] else { return 2 };
-    lower_priority();
-    crate::platform::compute_worker::serve(
-        || Ok((load_reader(Path::new(detection), Path::new(recognition))?, "processeur".to_string())),
-        |reader, args| Ok(reader.answer(args)),
-    )
+    ocr_engine::worker_main(args)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -265,7 +162,7 @@ pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
 
 #[derive(Default)]
 struct ModelState {
-    loaded: Option<Arc<Worker>>,
+    loaded: Option<Arc<Process>>,
     downloading: Option<(u64, u64)>,
     /// Échec du dernier téléchargement.
     error: Option<String>,
@@ -288,7 +185,7 @@ fn starting() -> std::sync::MutexGuard<'static, ()> {
     START.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn worker(state: &AppState) -> AppResult<Arc<Worker>> {
+fn worker(state: &AppState) -> AppResult<Arc<Process>> {
     if let Some(worker) = lock().loaded.clone() {
         return Ok(worker);
     }
@@ -297,9 +194,8 @@ fn worker(state: &AppState) -> AppResult<Arc<Worker>> {
         return Ok(worker);
     }
     let (detection, recognition) = installed(state).ok_or_else(missing_model)?;
-    let exe = std::env::current_exe().map_err(model_error)?;
-    let detection_dir = detection.dir.to_string_lossy().to_string();
-    match Worker::start(&exe, &[WORKER_FLAG, &detection_dir], &recognition.dir) {
+    let exe = ocr_engine::own_program().map_err(model_error)?;
+    match Process::start(&exe, WORKER_FLAG, &detection.dir, &recognition.dir) {
         Ok(worker) => {
             let worker = Arc::new(worker);
             let mut current = lock();
@@ -347,23 +243,6 @@ fn call(state: &AppState, args: &Value) -> AppResult<Value> {
     Err(model_error("lecture impossible"))
 }
 
-/// Un PDF posé dans un fichier temporaire le temps de sa lecture par le processus.
-struct TempPdf(PathBuf);
-
-impl TempPdf {
-    fn new(bytes: &[u8]) -> AppResult<Self> {
-        let path = std::env::temp_dir().join(format!("alfred-ocr-{}.pdf", uuid::Uuid::new_v4()));
-        std::fs::write(&path, bytes).map_err(model_error)?;
-        Ok(Self(path))
-    }
-}
-
-impl Drop for TempPdf {
-    fn drop(&mut self) {
-        crate::kernel::adapters::best_effort::remove_file(&self.0);
-    }
-}
-
 /// La lecture par le processus d’Alfred.
 pub struct Local<'a>(&'a AppState);
 
@@ -373,7 +252,8 @@ impl Ocr for Local<'_> {
     }
 
     fn pdf(&self, bytes: &[u8], pages: Option<&[usize]>) -> AppResult<Vec<(usize, String)>> {
-        let file = TempPdf::new(bytes)?;
+        // Le PDF est posé dans un fichier passager le temps de sa lecture par le processus.
+        let file = files::TempFile::new(&format!("alfred-ocr-{}.pdf", uuid::Uuid::new_v4()), bytes).map_err(model_error)?;
         let path = file.0.to_string_lossy().to_string();
         let all: Vec<usize> = match pages {
             Some(pages) => pages.to_vec(),
@@ -433,17 +313,12 @@ impl Ocr for Service {
     fn pdf(&self, bytes: &[u8], pages: Option<&[usize]>) -> AppResult<Vec<(usize, String)>> {
         use crate::documents::document_pages::{rendered, Pages, Wanted};
         // Le rendu se fait dans un processus à part : un PDF abîmé ne ferme pas Alfred.
-        let dir = std::env::temp_dir().join(format!("alfred-ocr-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir)?;
-        let read = (|| {
-            let path = dir.join("document.pdf");
-            std::fs::write(&path, bytes)?;
-            let pages = pages.map_or(Pages::All, |pages| Pages::These(pages.to_vec()));
-            let found = rendered(&Wanted { pdf: path, dir: dir.clone(), pages, dpi: PDF_DPI, max_side: PDF_MAX_SIDE })?;
-            found.images.into_iter().map(|(page, image)| Ok((page, self.read_png("image/png", std::fs::read(image)?)?))).collect()
-        })();
-        crate::kernel::adapters::best_effort::remove_dir_all(&dir);
-        read
+        let folder = files::TempFolder::new(&format!("alfred-ocr-{}", uuid::Uuid::new_v4()))?;
+        let path = folder.0.join("document.pdf");
+        files::write(&path, bytes)?;
+        let pages = pages.map_or(Pages::All, |pages| Pages::These(pages.to_vec()));
+        let found = rendered(&Wanted { pdf: path, dir: folder.0.clone(), pages, dpi: PDF_DPI, max_side: PDF_MAX_SIDE })?;
+        found.images.into_iter().map(|(page, image)| Ok((page, self.read_png("image/png", files::content(image)?)?))).collect()
     }
 }
 
@@ -540,7 +415,7 @@ pub fn download(state: Arc<AppState>) -> AppResult<()> {
         state.emit("ocr:changed", Value::Null);
         if result.is_ok() {
             // Les fichiers des index qui attendaient l’OCR sont relus.
-            state.port::<dyn crate::functions::api::ModuleData>().read_pending_files();
+            state.port::<dyn TextWaiting>().reader_ready();
         }
     });
     Ok(())
