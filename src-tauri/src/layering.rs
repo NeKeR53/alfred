@@ -225,21 +225,26 @@ fn a_domain_reaches_another_through_its_contract() {
     assert!(found.is_empty(), "lien direct entre domaines : passer par le contrat (`<domaine>::api`, `docs/domaines.md`) :\n{}", found.join("\n"));
 }
 
-/// Un contrat que personne n’enregistre fermerait Alfred à son premier appel.
+/// Un contrat que personne n’enregistre fermerait Alfred à son premier appel. Le domaine qui le déclare le tient, ou un
+/// domaine d’au-dessus : l’enregistrement est dans l’un des `provide.rs`. Deux contrats du même nom : deux enregistrements.
 #[test]
 fn every_contract_is_registered() {
-    let mut missing = Vec::new();
-    for domain in DOMAINS.keys() {
-        let registered = SOURCES.get(&format!("{domain}/provide.rs")).cloned().unwrap_or_default();
-        for (_, contract) in SOURCES.iter().filter(|(file, _)| place(file) == (domain.as_str(), "api")) {
-            for name in contract.split("pub trait ").skip(1).map(word) {
-                if !registered.contains(&format!("provide::<dyn {name}>")) {
-                    missing.push(format!("{domain}::api::{name}"));
-                }
-            }
+    let registered: String = SOURCES.iter().filter(|(file, _)| file.ends_with("/provide.rs")).map(|(_, source)| source.as_str()).collect();
+    let mut declared: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (file, contract) in SOURCES.iter().filter(|(file, _)| place(file).1 == "api" || file.starts_with("kernel/contracts")) {
+        for name in contract.split("pub trait ").skip(1).map(word) {
+            declared.entry(name).or_default().push(place(file).0);
         }
     }
-    assert!(missing.is_empty(), "contrats à enregistrer dans `provide.rs` (`ports.provide::<dyn X>(…)`) : {missing:?}");
+    assert!(declared.len() > 60, "les contrats ne sont plus trouvés : {}", declared.len());
+    let missing: Vec<_> = declared
+        .iter()
+        .filter(|(name, domains)| {
+            let held = |verb: &str| ["", "api::"].iter().map(|path| registered.matches(&format!("{verb}::<dyn {path}{name}>")).count()).sum::<usize>();
+            held("provide") + held("join").min(1) < domains.len()
+        })
+        .collect();
+    assert!(missing.is_empty(), "contrats à enregistrer dans un `provide.rs` (`ports.provide::<dyn X>(…)`, ou `ports.join::<dyn X>(…)` si plusieurs domaines le tiennent) : {missing:?}");
 }
 
 /// Les modules d’un même domaine et leurs liens, sans les adaptateurs : le métier les appelle, ils ne décident rien.
