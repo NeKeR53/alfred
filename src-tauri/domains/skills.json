@@ -7,25 +7,5 @@
     "ai",
     "functions",
     "space"
-  ],
-  "todo": {
-    "rising": [
-      "entry"
-    ],
-    "mixed": [
-      "code_mode.rs",
-      "code_mode_skills.rs",
-      "kept_scripts.rs",
-      "mod.rs",
-      "skill_keys.rs",
-      "skill_modules.rs",
-      "skill_python.rs",
-      "skills_apm.rs"
-    ],
-    "long": [
-      "code_mode.rs",
-      "kept_scripts.rs",
-      "skills_apm.rs"
-    ]
-  }
+  ]
 }
