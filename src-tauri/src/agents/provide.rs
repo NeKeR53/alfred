@@ -13,6 +13,7 @@ use super::api::{
 };
 use crate::skills::api::{AgentDesk, Allow, Choice, Gate, SessionGates};
 use crate::kernel::app_db::AgentScope;
+use crate::marketplace::api::PageAgents;
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
 use crate::kernel::space::Space;
@@ -268,6 +269,22 @@ impl Runs for Unattended {
     }
 }
 
+struct MarketplacePages;
+
+impl PageAgents for MarketplacePages {
+    fn page_problems(&self, module: &crate::space::api::ModuleManifest, page: &crate::space::api::PageDecl, exists: &dyn Fn(&str, &str) -> bool) -> Vec<String> {
+        let Some(agent) = &page.agent else { return Vec::new() };
+        let check = PageCheck {
+            module: &module.id,
+            functions: module.functions.iter().map(|function| function.id.as_str()).collect(),
+            in_tab: matches!(page.placement, crate::space::api::Placement::Tab { .. }),
+            per_instance: page.per_instance.as_ref().is_some_and(|need| !need.trim().is_empty()),
+            agent,
+        };
+        crate::agents::agent_pages::declaration_problems(&check, exists)
+    }
+}
+
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 struct PerModule;
 
@@ -283,6 +300,7 @@ impl ModuleAgents for PerModule {
 pub fn register(ports: &Ports) {
     ports.provide::<dyn SessionGates>(Arc::new(Guards));
     ports.provide::<dyn AgentDesk>(Arc::new(Desk));
+    ports.provide::<dyn PageAgents>(Arc::new(MarketplacePages));
     ports.provide::<dyn Roster>(Arc::new(Fiches));
     ports.provide::<dyn Sessions>(Arc::new(Harnesses));
     ports.provide::<dyn Conversations>(Arc::new(Kept));
