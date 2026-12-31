@@ -7,6 +7,7 @@ pub(in crate::space) mod page_files;
 pub(in crate::space) mod reorganize_files;
 pub(in crate::space) mod reorganize_store;
 pub(in crate::space) mod snapshot_git;
+pub(in crate::space) mod space_db_rights;
 pub(in crate::space) mod space_db_store;
 pub(in crate::space) mod spaces_disk;
 pub(in crate::space) mod store;

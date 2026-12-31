@@ -5,19 +5,102 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use rusqlite::types::Value as SqlValue;
-use rusqlite::{params, Connection, OptionalExtension, Statement};
-use serde_json::{json, Value};
+use base64::Engine;
+use rusqlite::types::{Value as SqlValue, ValueRef};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Map, Value};
 
-use crate::kernel::error::AppResult;
+use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::sql::quoted;
+use crate::space::api::SqlParam;
 
-pub(in crate::space) fn statement<'a>(db: &'a Connection, sql: &str) -> rusqlite::Result<Statement<'a>> {
-    db.prepare(sql)
+/// Ce que SQLite a dit d’une requête refusée.
+pub(in crate::space) struct Failure {
+    pub text: String,
+    /// Arrêtée en cours de route par la surveillance posée avec [`watch`].
+    pub interrupted: bool,
 }
 
-pub(in crate::space) fn change(statement: &mut Statement<'_>, parameters: &[SqlValue]) -> rusqlite::Result<usize> {
-    statement.execute(rusqlite::params_from_iter(parameters.iter()))
+impl From<rusqlite::Error> for Failure {
+    fn from(error: rusqlite::Error) -> Self {
+        Self { text: error.to_string(), interrupted: error.sqlite_error_code() == Some(rusqlite::ErrorCode::OperationInterrupted) }
+    }
+}
+
+pub(in crate::space) enum RowsError {
+    Query(Failure),
+    /// Une valeur d’une ligne ne se lit pas.
+    Value(AppError),
+}
+
+/// Une requête compilée.
+pub(in crate::space) struct Statement<'a>(rusqlite::Statement<'a>);
+
+pub(in crate::space) fn statement<'a>(db: &'a Connection, sql: &str) -> Result<Statement<'a>, Failure> {
+    Ok(Statement(db.prepare(sql)?))
+}
+
+impl Statement<'_> {
+    pub(in crate::space) fn readonly(&self) -> bool {
+        self.0.readonly()
+    }
+
+    /// Rend des lignes : une lecture, ou une écriture avec `RETURNING`.
+    pub(in crate::space) fn reads(&self) -> bool {
+        self.0.readonly() || self.0.column_count() > 0
+    }
+
+    /// Les lignes ; `None` s’il y en a plus de `most`.
+    pub(in crate::space) fn rows(&mut self, parameters: &[SqlParam], most: usize) -> Result<Option<Vec<Value>>, RowsError> {
+        let query = |error: rusqlite::Error| RowsError::Query(error.into());
+        let names: Vec<String> = self.0.column_names().iter().map(|name| name.to_string()).collect();
+        let mut rows = self.0.query(rusqlite::params_from_iter(parameters.iter().map(sql_value))).map_err(query)?;
+        let mut result = Vec::new();
+        while let Some(row) = rows.next().map_err(query)? {
+            if result.len() >= most {
+                return Ok(None);
+            }
+            let mut object = Map::new();
+            for (index, name) in names.iter().enumerate() {
+                object.insert(name.clone(), from_sql(row.get_ref(index).map_err(|error| RowsError::Value(error.into()))?));
+            }
+            result.push(Value::Object(object));
+        }
+        Ok(Some(result))
+    }
+
+    pub(in crate::space) fn change(&mut self, parameters: &[SqlParam]) -> Result<usize, Failure> {
+        Ok(self.0.execute(rusqlite::params_from_iter(parameters.iter().map(sql_value)))?)
+    }
+}
+
+fn sql_value(value: &SqlParam) -> SqlValue {
+    match value {
+        SqlParam::Null => SqlValue::Null,
+        SqlParam::Integer(number) => SqlValue::Integer(*number),
+        SqlParam::Real(number) => SqlValue::Real(*number),
+        SqlParam::Text(text) => SqlValue::Text(text.clone()),
+        SqlParam::Blob(bytes) => SqlValue::Blob(bytes.clone()),
+    }
+}
+
+fn from_sql(value: ValueRef<'_>) -> Value {
+    match value {
+        ValueRef::Null => Value::Null,
+        ValueRef::Integer(number) => json!(number),
+        ValueRef::Real(number) => json!(number),
+        ValueRef::Text(text) => Value::String(String::from_utf8_lossy(text).to_string()),
+        ValueRef::Blob(bytes) => Value::String(base64::engine::general_purpose::STANDARD.encode(bytes)),
+    }
+}
+
+/// Demande `stop` toutes les `every` opérations de SQLite : `true` arrête la requête.
+pub(in crate::space) fn watch(db: &Connection, every: i32, stop: Option<Box<dyn FnMut() -> bool + Send>>) {
+    db.progress_handler(every, stop);
+}
+
+pub(in crate::space) fn last_id(db: &Connection) -> i64 {
+    db.last_insert_rowid()
 }
 
 /// Noms des fichiers d’un dossier ; `None` s’il ne se lit pas.
@@ -75,8 +158,8 @@ pub(in crate::space) fn begin(db: &Connection) -> AppResult<()> {
     Ok(())
 }
 
-pub(in crate::space) fn run_script(db: &Connection, sql: &str) -> rusqlite::Result<()> {
-    db.execute_batch(sql)
+pub(in crate::space) fn run_script(db: &Connection, sql: &str) -> Result<(), Failure> {
+    Ok(db.execute_batch(sql)?)
 }
 
 pub(in crate::space) fn commit(db: &Connection) -> AppResult<()> {

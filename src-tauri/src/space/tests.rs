@@ -1,3 +1,5 @@
+use std::fs;
+
 use super::*;
 
 /// Un manifeste gardé ne cache rien : une écriture à la main, une autre version posée par git et un import inscrit dans
