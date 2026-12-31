@@ -73,7 +73,7 @@ pub fn readable_sound(path: &Path) -> bool {
 }
 
 /// Les échantillons `[start, end)` d’un WAV mono 16 bits écrit par Alfred.
-pub fn read_slice(path: &Path, start: u64, end: u64) -> Result<Vec<f32>, String> {
+pub fn read_slice(path: &Path, start: u64, end: u64) -> io::Result<Vec<f32>> {
     crate::platform::wav::read_range(path, start, end)
 }
 

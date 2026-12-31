@@ -38,7 +38,7 @@ use serde_json::{json, Value};
 
 use crate::meetings::adapters::files;
 use crate::meetings::audio_file;
-use crate::meetings::adapters::voice_models::{self, load, load_voices, Models, VoiceProcess, Voiced};
+use crate::meetings::adapters::voice_models::{self, Models, VoiceProcess, Voiced};
 use crate::kernel::error::{AppError, AppResult};
 use crate::meetings::providers::{Diarization, Diarizer};
 use crate::ai::api::{short_revision, unsupported, Installed, LocalModels, ModelSpec};
@@ -79,6 +79,15 @@ pub const FRAME_SAMPLES: usize = 270;
 
 pub(in crate::meetings) fn model_error(error: impl std::fmt::Display) -> AppError {
     AppError::new(format!("Séparation des voix : {error}"))
+}
+
+fn load(segmentation: &Path, embedding: &Path) -> AppResult<Models> {
+    voice_models::load(segmentation, embedding).map_err(model_error)
+}
+
+fn load_voices(voices: &Path, embedding: &Path) -> AppResult<Voiced> {
+    let print = voice_models::load_print(embedding).map_err(model_error)?;
+    Ok(Voiced { listeners: listen::Listeners::load(voices)?, print })
 }
 
 pub fn missing_model() -> AppError {

@@ -5,7 +5,7 @@ use super::*;
 impl Voiced {
     pub(super) fn answer(&self, args: &Value) -> AppResult<Value> {
         if args["ranges"].is_array() {
-            return Ok(json!({ "embedding": self.print.embed(&listen::ranges_of(args)?)? }));
+            return Ok(json!({ "embedding": self.print.embed(&listen::ranges_of(args)?).map_err(model_error)? }));
         }
         self.listeners.listen(args)
     }
@@ -20,7 +20,7 @@ impl Models {
     /// piste lue ([`MIC`] ou [`SYSTEM`]).
     pub(super) fn answer(&self, args: &Value) -> AppResult<Value> {
         if args["ranges"].is_array() {
-            return Ok(json!({ "embedding": self.print.embed(&listen::ranges_of(args)?)? }));
+            return Ok(json!({ "embedding": self.print.embed(&listen::ranges_of(args)?).map_err(model_error)? }));
         }
         let wav = PathBuf::from(args["wav"].as_str().ok_or_else(|| AppError::new("wav manquant"))?);
         let (from, to) = (args["from"].as_f64().unwrap_or(0.0), args["to"].as_f64().unwrap_or(0.0));
@@ -40,7 +40,7 @@ impl Models {
                     Some(channel) => super::audio_file::read_channel(&wav, channel, first, last),
                     None => super::audio_file::read_range(&wav, first, last),
                 }
-                .map_err(model_error)?;
+                .map_err(|error| model_error(crate::meetings::unreadable_sound(error)))?;
                 samples.resize(WINDOW_SAMPLES, 0.0);
                 Ok(samples)
             })
@@ -48,7 +48,7 @@ impl Models {
         if windows.is_empty() {
             return Ok(json!({ "windows": [] }));
         }
-        let classes = self.segment(&windows)?;
+        let classes = self.segment(&windows).map_err(model_error)?;
         let mut out = Vec::new();
         for ((start, samples), classes) in starts.iter().zip(&windows).zip(&classes) {
             let mut locals = Vec::new();
@@ -65,7 +65,7 @@ impl Models {
                         let from = (i * FRAME_SAMPLES + 360).min(WINDOW_SAMPLES);
                         voice.extend_from_slice(&samples[from..(from + FRAME_SAMPLES).min(WINDOW_SAMPLES)]);
                     }
-                    Some(self.print.embed(&voice)?)
+                    Some(self.print.embed(&voice).map_err(model_error)?)
                 } else {
                     None
                 };

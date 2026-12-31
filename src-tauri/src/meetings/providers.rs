@@ -134,7 +134,7 @@ impl Diarizer for RemoteDiarizer {
             while start < total {
                 let end = (start + REMOTE_PART).min(total);
                 let path = wav.to_path_buf();
-                let samples = crate::kernel::blocking::run(move || super::audio_file::read_range(&path, start, end)).map_err(crate::kernel::error::AppError::new)?;
+                let samples = crate::kernel::blocking::run(move || super::audio_file::read_range(&path, start, end).map_err(super::unreadable_sound)).map_err(crate::kernel::error::AppError::new)?;
                 let offset = start as f64 / 16_000.0;
                 for segment in self.inference.diarize(&self.remote, wav_bytes(&samples, 16_000), language).await? {
                     let name = format!("{part}:{}", segment.speaker.unwrap_or_default());

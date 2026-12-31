@@ -87,7 +87,7 @@ pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization, 
     };
     // Personnes présentes données : seules leurs voix sont candidates, avec un seuil plus bas. Une voix absente n’est
     // jamais proposée.
-    let people = store::people(&db, id)?;
+    let people = known_people(&db, id)?;
     let threshold = if people.is_empty() { VOICE_MATCH } else { EXPECTED_VOICE_MATCH };
     let voices: Vec<store::Voice> =
         store::voices(&db)?.into_iter().filter(|voice| !taken(voice) && (people.is_empty() || people.contains(&voice.id))).collect();

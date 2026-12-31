@@ -53,7 +53,7 @@ pub(super) fn audio_slice(state: &AppState, id: &str, start: u64, end: u64) -> A
     valid_id(id)?;
     let rate = SAMPLE_RATE / 1000;
     let end = end.min(start.saturating_add(AUDIO_SLICE_MS));
-    let samples = audio_file::read_range(&audio_path(state, id), start.saturating_mul(rate), end.saturating_mul(rate)).map_err(AppError::new)?;
+    let samples = audio_file::read_range(&audio_path(state, id), start.saturating_mul(rate), end.saturating_mul(rate)).map_err(|error| AppError::new(unreadable_sound(error)))?;
     let bytes: Vec<u8> = samples.iter().flat_map(|sample| audio_file::to_i16(*sample).to_le_bytes()).collect();
     Ok(sample_value(start, start + samples.len() as u64 / rate, &bytes))
 }
@@ -79,7 +79,7 @@ pub(super) fn speaker_clip(state: &AppState, db: &crate::kernel::Base, id: &str,
     let length = end.saturating_sub(start).min(VOICE_SAMPLE_MS);
     let from = start + (end.saturating_sub(start) - length) / 2;
     let rate = SAMPLE_RATE / 1000;
-    let samples = audio_file::read_range(&audio_path(state, id), from * rate, (from + length) * rate).map_err(AppError::new)?;
+    let samples = audio_file::read_range(&audio_path(state, id), from * rate, (from + length) * rate).map_err(|error| AppError::new(unreadable_sound(error)))?;
     let bytes: Vec<u8> = samples.iter().flat_map(|sample| audio_file::to_i16(*sample).to_le_bytes()).collect();
     Ok((from, from + length, bytes))
 }

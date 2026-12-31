@@ -83,7 +83,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "meetings.rename" => match (arg::<String>(&args, "id"), arg::<String>(&args, "title")) {
             (Ok(id), Ok(title)) if !title.trim().is_empty() => blocking(state, move |state| {
                 valid_id(&id)?;
-                store::rename(&*db(state)?, &id, title.trim())?;
+                still_there(store::rename(&*db(state)?, &id, title.trim())?)?;
                 followup::set_titled(&*db(state)?, &id)?;
                 changed(state, &id);
                 get(state, &id)
@@ -147,7 +147,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             (Ok(id), Ok(summary)) => blocking(state, move |state| {
                 valid_id(&id)?;
                 check_summary(&summary)?;
-                store::set_summary(&*db(state)?, &id, &summary)?;
+                still_there(store::set_summary(&*db(state)?, &id, &summary)?)?;
                 changed(state, &id);
                 get(state, &id)
             })
