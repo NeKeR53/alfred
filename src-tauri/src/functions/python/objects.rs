@@ -208,7 +208,7 @@ pub async fn run_function(
     cwd: Option<&std::path::Path>,
     input: Value,
 ) -> AppResult<Value> {
-    if !file.is_file() {
+    if !crate::functions::adapters::host::file_at(file) {
         return Err(AppError::new("La fonction n’est pas encore écrite."));
     }
     let kernel = kernel_for(state, module).await?;

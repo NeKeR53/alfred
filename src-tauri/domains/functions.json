@@ -14,20 +14,10 @@
       "entry"
     ],
     "mixed": [
-      "commands.rs",
-      "function_results.rs",
-      "mod.rs",
       "module_cli.rs",
-      "module_files.rs",
-      "module_history.rs",
-      "module_search.rs",
       "module_semantic.rs",
-      "python/bridge.rs",
       "python/env.rs",
-      "python/kernel.rs",
-      "python/objects.rs",
-      "states_disk.rs",
-      "team_sync.rs"
+      "python/kernel.rs"
     ],
     "long": [
       "module_semantic.rs"

@@ -130,7 +130,7 @@ fn drain_to(stream: impl Read, limit: usize, tail: bool, sink: Option<Sink>, gon
 }
 
 #[cfg(unix)]
-fn kill_group(pid: u32) {
+pub(in crate::functions) fn kill_group(pid: u32) {
     // SAFETY: kill(2) on our own process group; a stale id only fails with ESRCH.
     unsafe {
         libc::kill(-(pid as i32), libc::SIGKILL);

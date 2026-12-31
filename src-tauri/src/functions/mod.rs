@@ -193,7 +193,7 @@ async fn skill_keys_of(state: &Arc<AppState>, manifest: &ModuleManifest, declare
     let skill = manifest.skill_link.as_ref().map(|link| link.dir.clone()).unwrap_or_default();
     let home = crate::kernel::blocking::run(|| script_keys.home_of(state, &wanted, skill, &declared.id))?;
     let file = function_file(manifest, &declared.id).unwrap_or_default();
-    if !crate::platform::programs::real(&file).starts_with(crate::platform::programs::real(&home)) {
+    if !adapters::host::leads_inside(&file, &home) {
         return Err(AppError::new(format!("« {} » mène hors du dossier du skill, par un lien : la clé ne part pas.", declared.id)));
     }
     Ok((input, script_keys.open(state, &wanted).await?))
@@ -408,9 +408,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             }
             space.write_module(&manifest)?;
             let file = space.function_path(&module, &declaration_for(&manifest, &id)?);
-            if let Some(parent) = file.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
+            adapters::function_sources::make_room(&file)?;
             state.emit("space:changed", Value::Null);
             Ok(json!({ "reference": format!("{module}/{id}"), "file": file.to_string_lossy() }))
         })(),
@@ -426,10 +424,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             manifest.functions.retain(|declared| declared.id != function);
             space.write_module(&manifest)?;
             // Le manifeste ne la déclare plus : un fichier qui reste est seulement noté.
-            if let Err(error) = std::fs::remove_file(&file) {
-                if error.kind() != std::io::ErrorKind::NotFound {
-                    log::warn!("fichier de la fonction {reference} non supprimé ({}) : {error}", file.display());
-                }
+            if let Err(error) = adapters::function_sources::delete(&file) {
+                log::warn!("fichier de la fonction {reference} non supprimé ({}) : {error}", file.display());
             }
             state.port::<dyn crate::accounts::api::Consents>().forget_function(state, &reference)?;
             state.emit("space:changed", Value::Null);

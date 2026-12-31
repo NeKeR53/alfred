@@ -332,7 +332,7 @@ fn forget(state: &AppState, root: &str, matches: impl Fn(&str, &Stored) -> bool)
 /// Oublie les valeurs d’un module (retiré de l’espace), en mémoire et sur le disque.
 pub fn forget_module(state: &AppState, space: &Space, module: &str) {
     let root = space.root.to_string_lossy().to_string();
-    crate::functions::states_disk::delete_where(&root, "module = ?1", &[module]);
+    crate::functions::states_disk::delete(&root, crate::functions::states_disk::Gone::Module(module));
     forget(state, &root, |_, stored| stored.module == module);
 }
 
@@ -341,11 +341,11 @@ pub fn forget_client(state: &AppState, space: &Space, client: &str, instance: Op
     let root = space.root.to_string_lossy().to_string();
     match instance {
         Some(instance) => {
-            crate::functions::states_disk::delete_where(&root, "client = ?1 AND instance = ?2", &[client, instance]);
+            crate::functions::states_disk::delete(&root, crate::functions::states_disk::Gone::Account(client, instance));
             forget(state, &root, |key, stored| stored.client == client && crate::functions::states_disk::instance_of(key) == Some(instance));
         }
         None => {
-            crate::functions::states_disk::delete_where(&root, "client = ?1", &[client]);
+            crate::functions::states_disk::delete(&root, crate::functions::states_disk::Gone::Client(client));
             forget(state, &root, |_, stored| stored.client == client);
         }
     }

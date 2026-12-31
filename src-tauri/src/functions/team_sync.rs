@@ -14,7 +14,6 @@
 //! d’Alfred ; les identifiants git déjà réglés sur le poste servent, comme pour les marketplaces.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -24,14 +23,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
+use crate::functions::adapters::team_repository as repository;
 use crate::functions::adapters::team_sync_store as store;
 use crate::kernel::error::{arg, AppError, AppResult};
-use crate::kernel::atomic::remove_tree;
-use crate::platform::git_network::{clone_into, commit_clone, explain_remote, fetch_and_align, remote_advanced, remote_branch, remote_git};
 use crate::kernel::space::{valid_id, Space};
 use crate::space::api::ModuleManifest;
 use crate::kernel::state::AppState;
-use crate::{kernel::app_db, platform::git};
+use crate::kernel::app_db;
 
 const SETTING: &str = "teamSync";
 /// Synchronisation automatique, tant qu’Alfred est ouvert.
@@ -160,17 +158,8 @@ pub fn problems(space: &Space, manifest: &ModuleManifest) -> Vec<String> {
 /// pour une absence, il ferait supprimer la ligne de la base locale.
 fn remote_rows(dir: &Path) -> AppResult<BTreeMap<String, (PathBuf, SharedRow)>> {
     let mut found = BTreeMap::new();
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(found),
-        Err(error) => return Err(error.into()),
-    };
-    for entry in entries {
-        let path = entry?.path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
-            continue;
-        }
-        let shared = serde_json::from_str::<SharedRow>(&fs::read_to_string(&path)?).map_err(|error| {
+    for (path, text) in repository::json_files(dir)? {
+        let shared = serde_json::from_str::<SharedRow>(&text).map_err(|error| {
             AppError::new(format!(
                 "Le fichier partagé « {} » est illisible ({error}) : rien n’a été synchronisé. Le corriger dans le dépôt de l’équipe.",
                 path.file_name().unwrap_or_default().to_string_lossy()
@@ -228,12 +217,11 @@ fn merge(space: &Space, manifest: &ModuleManifest, clone: &Path) -> AppResult<Ou
                     let path = remote.get(id).map(|(path, _)| path.clone()).unwrap_or_else(|| dir.join(file_name(id)));
                     match mine {
                         Some(row) => {
-                            fs::create_dir_all(&dir)?;
                             let shared = SharedRow { key: id.clone(), modified_at: now(), row: row.clone() };
-                            fs::write(&path, serde_json::to_string_pretty(&shared)? + "\n")?;
+                            repository::write_file(&dir, &path, &(serde_json::to_string_pretty(&shared)? + "\n"))?;
                         }
                         // Une ligne supprimée qui reste dans le dépôt reviendrait chez les autres : l’échec remonte.
-                        None => crate::kernel::best_effort::missing_ok(fs::remove_file(&path))?,
+                        None => repository::remove_file(&path)?,
                     }
                     outcome.sent += 1;
                     outcome.pending.push((table.clone(), id.clone(), mine_hash));
@@ -274,35 +262,32 @@ pub fn sync_module(state: &AppState, space: &Space, module: &str) -> AppResult<O
     let clone = clone_dir(state, space, module);
     let started = Instant::now();
     let result = (|| -> AppResult<Outcome> {
-        if !clone.join(".git").exists() {
-            remove_tree(&clone)?;
-            clone_into(&link.url, &clone)?;
+        if !repository::is_cloned(&clone) {
+            repository::clone_afresh(&link.url, &clone)?;
         }
         let mut total = Outcome::default();
         for attempt in 0..ATTEMPTS {
-            fetch_and_align(&clone)?;
+            repository::fetch_and_align(&clone)?;
             let mut outcome = merge(space, &manifest, &clone)?;
             let pending = std::mem::take(&mut outcome.pending);
             total.received += outcome.received;
             total.conflicts += outcome.conflicts;
             total.replaced.extend(outcome.replaced);
             let label = if manifest.name.is_empty() { &manifest.id } else { &manifest.name };
-            let Some(_) = commit_clone(&clone, &format!("Données de {label} : {} ligne(s)", outcome.sent))? else {
+            let Some(_) = repository::commit(&clone, &format!("Données de {label} : {} ligne(s)", outcome.sent))? else {
                 store::settle_sent(space, &manifest.id, &pending)?;
                 return Ok(total);
             };
-            let branch = remote_branch(&clone)
-                .or_else(|| git::run(&clone, &["symbolic-ref", "-q", "--short", "HEAD"]).ok())
-                .unwrap_or_else(|| "main".to_string());
-            match remote_git(&clone, &["push", "--quiet", "origin", &format!("HEAD:refs/heads/{branch}")]) {
-                Ok(_) => {
+            let branch = repository::branch(&clone).unwrap_or_else(|| "main".to_string());
+            match repository::push(&clone, &branch) {
+                Ok(()) => {
                     store::settle_sent(space, &manifest.id, &pending)?;
                     total.sent += outcome.sent;
                     return Ok(total);
                 }
                 // Le dépôt a avancé : on récupère et on refait la fusion par-dessus.
-                Err(error) if remote_advanced(&error) && attempt + 1 < ATTEMPTS => continue,
-                Err(error) => return Err(explain_remote(error, "envoi des données")),
+                Err(error) if repository::moved_on(&error) && attempt + 1 < ATTEMPTS => continue,
+                Err(error) => return Err(repository::explained(error, "envoi des données")),
             }
         }
         Err(AppError::new("Le dépôt de l’équipe change trop vite : réessayer dans un instant."))
@@ -502,6 +487,9 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::platform::git;
+    use crate::platform::git_network::{commit_clone, remote_git};
+    use std::fs;
     use rusqlite::types::Value as SqlValue;
     use crate::space::space_db;
     use crate::accounts::clients::testing::{invoke, test_state};
