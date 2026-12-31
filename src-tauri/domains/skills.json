@@ -10,13 +10,9 @@
   ],
   "todo": {
     "rising": [
-      "agents",
-      "entry",
-      "marketplace",
-      "studio"
+      "entry"
     ],
     "mixed": [
-      "api.rs",
       "code_mode.rs",
       "code_mode_skills.rs",
       "kept_scripts.rs",

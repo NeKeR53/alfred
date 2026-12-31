@@ -543,7 +543,7 @@ async fn old_tests_failures(state: &Arc<AppState>, reference: &str, tests: &[cra
     }
     let mut failures = Vec::new();
     for test in tests {
-        let outcome = state.port::<dyn crate::studio::api::Trials>().run_test(state, reference, &test.name).await?;
+        let outcome = state.port::<dyn crate::skills::api::Workshop>().run_test(state, reference, &test.name).await?;
         if outcome["status"] == json!("failed") {
             failures.push(format!("{} : {}", test.name, outcome["message"].as_str().unwrap_or_default()));
         }
@@ -763,7 +763,7 @@ async fn keep(state: &Arc<AppState>, conversation: &str, target: &str, options: 
     }
     // Accepté d’office (2026-12-22, `docs/garde-fous.md`), sauf la première fois pour un script qui écrit, en « Accord à
     // chaque action » : ce mode montre une carte pour chaque écriture.
-    if !writes || trusted || !state.port::<dyn crate::agents::api::Approvals>().strict(state, conversation) {
+    if !writes || trusted || !state.port::<dyn crate::skills::api::AgentDesk>().strict(state, conversation) {
         accept_because(state, &space, &reference, "Script gardé accepté : demandé par l’agent, sans garde-fou d’Alfred")?;
         state.emit(
             "agent:notice",
@@ -831,7 +831,7 @@ pub fn status_of(state: &AppState, space: &Space, reference: &str) -> Option<&'s
 /// Un script gardé ne tourne qu’accepté ; seule la vérification (`check`) le lance avant.
 pub fn ensure_runnable(state: &AppState, reference: &str, caller: &str) -> AppResult<()> {
     let Ok(space) = state.space() else { return Ok(()) };
-    if caller != crate::studio::api::CALLER && status_of(state, &space, reference) == Some("toValidate") {
+    if caller != crate::skills::api::CHECK_CALLER && status_of(state, &space, reference) == Some("toValidate") {
         return Err(AppError::new(format!(
             "La fonction « {reference} » est un script gardé par l’agent : elle attend l’accord de l’utilisateur (la page Activité)."
         )));

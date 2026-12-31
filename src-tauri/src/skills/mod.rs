@@ -30,13 +30,12 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::agents::api::shell::{self, Shell};
-use crate::agents::api::skill_files::{header_description, header_name, skill_roots};
-use crate::agents::api::Granted;
 use crate::kernel::error::{arg, AppError, AppResult};
-use crate::marketplace::api::SKIPPED;
 use crate::kernel::space::{slug, valid_id, Space};
 use crate::kernel::state::AppState;
+use crate::skills::api::shell::{self, Shell};
+use crate::skills::api::skill_files::{header_description, header_name, skill_roots};
+use crate::skills::api::{Grants, Workshop, SKIPPED};
 
 const SKILL_FILE: &str = "SKILL.md";
 /// Événement émis après un import, une activation ou un retrait.
@@ -63,7 +62,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         let home = crate::kernel::layout::home_dir();
         let created = command == "skills.createModule";
         if created {
-            state.port::<dyn crate::studio::api::Creation>().require(state).await?;
+            state.port::<dyn Workshop>().require_creation(state).await?;
         }
         let state2 = state.clone();
         let (value, changed) = tokio::task::spawn_blocking(move || -> AppResult<(Value, bool)> {
@@ -724,10 +723,10 @@ pub fn programs_of(name: &str, dir: &Path) -> Vec<String> {
 
 /// Ce qu’ouvrent les skills actifs sans module à une conversation sans fiche : scripts, commandes et dossiers. Ceux qui
 /// sont confiés à un agent n’ouvrent rien (AP-82).
-pub fn classic_grants(space_dir: &Path, entrusted: &[(String, String)]) -> Granted {
+pub fn classic_grants(space_dir: &Path, entrusted: &[(String, String)]) -> Grants {
     let space = Space { root: space_dir.to_path_buf() };
     let classic: Vec<Skill> = active_skills(&space).unwrap_or_default().into_iter().filter(|skill| skill.modules.is_empty() && !entrusted.iter().any(|(name, _)| *name == skill.name)).collect();
-    Granted {
+    Grants {
         scripts: classic_scripts(&classic),
         programs: classic.iter().flat_map(|skill| programs_of(&skill.name, Path::new(&skill.dir))).collect(),
         homes: classic.into_iter().map(|skill| skill.dir).collect(),
@@ -779,7 +778,7 @@ pub fn program_commands(programs: &[String], homes: &[String]) -> Vec<String> {
 
 /// La commande lance un script ou un programme accordé, sans rien d’autre qu’un filtre : ni enchaînement, ni redirection
 /// vers un fichier, ni substitution. Pour les harnais qui posent la question commande par commande (Codex).
-pub fn is_granted_command(command: &str, granted: &Granted, cwd: &Path) -> bool {
+pub fn is_granted_command(command: &str, granted: &Grants, cwd: &Path) -> bool {
     use shell::is_granted_command;
     // Sans enveloppe, Codex lance la commande dans le shell du système : sous Windows, `\` y est un caractère du chemin.
     let shell = if cfg!(windows) { Shell::PowerShell } else { Shell::Posix };
@@ -965,7 +964,7 @@ mod tests {
 
         let cwd = space.root.as_path();
         let is_script_command = |command: &str, scripts: &[String], cwd: &Path| {
-            is_granted_command(command, &Granted { scripts: scripts.to_vec(), ..Default::default() }, cwd)
+            is_granted_command(command, &Grants { scripts: scripts.to_vec(), ..Default::default() }, cwd)
         };
         assert!(is_script_command(&format!("python3 {relire} --texte bonjour"), &scripts, cwd));
         assert!(is_script_command("bash -lc 'python3 skills/relire/scripts/relire.py'", &scripts, cwd));

@@ -246,7 +246,7 @@ pub fn names_a_program(name: &str) -> bool {
     plain && !GENERAL_PROGRAMS.contains(&lower.as_str()) && !lower.starts_with("python")
 }
 
-pub use crate::skills::api::Grants as Granted;
+pub use super::Grants as Granted;
 
 /// La commande simple est-elle celle d’un skill coché : `olk …`, `olk.cmd …`, `uv run [--project <skill>] olk …` ?
 fn runs_program(words: &[String], granted: &Granted, cwd: &str, windows: bool) -> bool {

@@ -32,10 +32,10 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::marketplace::api::{Policy, UpdatePolicies};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::space::{valid_id, Space};
 use crate::kernel::state::AppState;
+use crate::skills::api::{Policy, UpdatePolicies};
 
 /// Version d’apm-cli installée par Alfred : celle qu’il connaît.
 pub const APM_VERSION: &str = "0.40.1";

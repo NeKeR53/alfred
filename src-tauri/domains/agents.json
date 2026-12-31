@@ -37,7 +37,6 @@
       "agent_undo.rs",
       "agent_workspace.rs",
       "api/scripts.rs",
-      "api/skill_files.rs",
       "codex/mod.rs",
       "codex/shared.rs",
       "composer.rs",

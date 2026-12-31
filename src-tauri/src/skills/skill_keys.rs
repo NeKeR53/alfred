@@ -445,7 +445,7 @@ pub fn lines(state: &AppState, conversation: &str) -> Vec<String> {
         }
         let gate = match crate::skills::code_mode_skills::skill_gate(state, conversation) {
             Some(gate) => gate,
-            None => crate::skills::code_mode_skills::agent_skill_gate(state, &state.port::<dyn crate::agents::api::Roster>().agent_of(state, conversation))?,
+            None => crate::skills::code_mode_skills::agent_skill_gate(state, &state.port::<dyn crate::skills::api::AgentDesk>().agent_of(state, conversation))?,
         };
         list(state, &gate.homes)
     };

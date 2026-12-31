@@ -26,7 +26,7 @@ use tokio::time::Instant;
 use serde_json::{json, Map, Value};
 
 use crate::skills::adapters::grant_store;
-use crate::agents::api::{ApprovalOption, Approvals, OptionKind, Roster, Runs};
+use crate::skills::api::{AgentDesk, Allow, Choice, Workshop, FREE_REASON};
 use crate::kernel::app_db::AgentScope;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::space::api::{Effect, ResolvedFunction};
@@ -761,9 +761,7 @@ fn source(state: &AppState, conversation: &str, positional: &[String], stdin: Op
             let named = file.replace('\\', "/");
             if !path.is_file() && named.trim_start_matches("./").starts_with("scripts/") {
                 let space = state.space()?;
-                let agent = state.port::<dyn Roster>().agent_of(state, conversation);
-                let runs = state.port::<dyn Runs>();
-                let kept = runs.script_file(&space, &runs.qualify_script(&space, &agent, &named))?;
+                let kept = state.port::<dyn AgentDesk>().script_file(state, &space, conversation, &named)?;
                 return std::fs::read_to_string(&kept).map_err(|error| AppError::new(format!("Lecture de {} impossible : {error}", kept.display())));
             }
             std::fs::read_to_string(&path).map_err(|error| AppError::new(format!("Lecture de {} impossible : {error}", path.display())))
@@ -782,7 +780,7 @@ pub fn wrap(state: &AppState, code: &str) -> AppResult<String> {
         ));
     }
     let source = format!("export default async function (api, input) {{\n{code}\n}}\n");
-    state.port::<dyn crate::studio::api::Code>().compile(&source, "alfred-run.ts", 0, &std::collections::BTreeMap::new()).map_err(|diagnostics| {
+    state.port::<dyn Workshop>().compile(&source, "alfred-run.ts").map_err(|diagnostics| {
         // Les lignes comptent depuis le code de l’agent, sans la ligne ajoutée.
         let shifted: Vec<Value> = diagnostics
             .iter()
@@ -1158,7 +1156,7 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
         approve_write(state, &run, function, &input).await?;
     }
     // Script gardé d’avant l’accord d’office : l’agent qui l’appelle l’a, sauf en « Accord à chaque action ».
-    if !state.port::<dyn Approvals>().strict(state, &run.conversation) {
+    if !state.port::<dyn AgentDesk>().strict(state, &run.conversation) {
         crate::skills::kept_scripts::accept_for_agent(state, &function.reference)?;
     }
     let reference = function.reference.clone();
@@ -1202,7 +1200,7 @@ async fn call_alfred(state: &Arc<AppState>, args: &Value, words: Vec<String>) ->
     let cwd: Option<String> = opt_arg(args, "cwd")?;
     let cwd = crate::kernel::blocking::run(|| {
         if let (Some(agent), Some(scope)) = (&run.owner, &run.passage) {
-            state.port::<dyn Roster>().bind_delegate(state, &run.thread, agent)?;
+            state.port::<dyn AgentDesk>().bind_delegate(state, &run.thread, agent)?;
             let passage = AgentScope { module: scope.module.clone(), ..AgentScope::default() };
             let db = state.app_db()?;
             crate::kernel::app_db::set_agent_scope(&db, &run.thread, &passage)?;
@@ -1325,27 +1323,19 @@ async fn ask_user(state: &AppState, conversation: &str, reference: &str, descrip
         shown = shown.chars().take(1500).collect::<String>() + "\n…";
     }
     let description = if description.is_empty() { String::new() } else { format!("{description}\n") };
-    state.port::<dyn Approvals>().ask(
-        state,
-        conversation,
-        &format!("Écrire avec {reference}"),
-        &format!("{description}Entrée :\n{shown}"),
-        vec![
-            ApprovalOption::new("once", "Autoriser", OptionKind::Allow),
-            ApprovalOption::new("conversation", "Autoriser pour cette conversation", OptionKind::AllowAlways),
-            ApprovalOption::new("deny", "Refuser", OptionKind::Deny),
-        ],
-        APPROVAL_WAIT,
-        None,
-    )
-    .await
+    const CHOICES: [Choice; 3] = [
+        Choice { id: "once", label: "Autoriser", allow: Allow::Once },
+        Choice { id: "conversation", label: "Autoriser pour cette conversation", allow: Allow::Always },
+        Choice { id: "deny", label: "Refuser", allow: Allow::Deny },
+    ];
+    state.port::<dyn AgentDesk>().ask(state, conversation, &format!("Écrire avec {reference}"), &format!("{description}Entrée :\n{shown}"), &CHOICES, APPROVAL_WAIT).await
 }
 
 /// Pourquoi une écriture passe sans carte d’accord ; `None` : la carte part. Seul « Accord à chaque action » (`asks`) en
 /// montre une, sauf accord déjà donné pour la conversation (« Toujours ici »). La fiche d’un agent n’y change rien (AP-95).
 fn write_without_card(asks: bool, granted: bool) -> Option<String> {
     if !asks {
-        return Some(format!("Écriture : {}", crate::agents::api::FREE_REASON));
+        return Some(format!("Écriture : {}", crate::skills::api::FREE_REASON));
     }
     granted.then(|| "Écriture : accord de l’utilisateur pour cette conversation".to_string())
 }
@@ -1362,7 +1352,7 @@ pub(crate) async fn approve_reference(state: &AppState, conversation: &str, refe
 }
 
 async fn approve(state: &AppState, conversation: &str, reference: &str, description: &str, input: &Value, run: Option<&Run>) -> AppResult<()> {
-    let approvals = state.port::<dyn Approvals>();
+    let approvals = state.port::<dyn AgentDesk>();
     let asks = approvals.strict(state, conversation);
     if let Some(reason) = write_without_card(asks, granted(state, conversation, reference)) {
         approvals.record(state, conversation, reference, &reason);
@@ -1754,7 +1744,7 @@ mod tests {
             assert_eq!(written(), 4 + count, "{conversation}");
         }
         let journal = crate::functions::handle(&state, "journal.list", &json!({ "limit": 50 })).await;
-        assert!(format!("{journal:?}").contains(crate::agents::api::FREE_REASON));
+        assert!(format!("{journal:?}").contains(crate::skills::api::FREE_REASON));
         crate::agents::consents::TEST_AUTONOMY.lock().unwrap().retain(|(conversation, _)| !conversation.starts_with("ecrit-"));
     }
 

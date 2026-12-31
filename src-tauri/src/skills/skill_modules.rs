@@ -563,7 +563,7 @@ pub fn create_module(space: &Space, skill: &str) -> AppResult<String> {
         return Err(AppError::new(format!("Le module « {existing} » s’appuie déjà sur le skill « {skill} ».")));
     }
     let head = fs::read_to_string(dir.join("SKILL.md"))?;
-    let description = crate::agents::api::skill_files::header_description(&head).unwrap_or_default();
+    let description = crate::skills::api::skill_files::header_description(&head).unwrap_or_default();
     // Sans description du skill, ses scripts suffisent ; une description abîmée ferait oublier ses fonctions.
     let declared: SkillManifest = match crate::kernel::best_effort::read_if_exists(&dir.join(SKILL_MANIFEST))? {
         None => SkillManifest::default(),

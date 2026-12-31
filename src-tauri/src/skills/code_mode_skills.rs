@@ -14,8 +14,8 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::kernel::error::{AppError, AppResult};
-use crate::agents::api::shell::{is_granted_command, names_a_program};
-use crate::agents::api::{Granted, Sessions, Shell, SkillWatch, Watch};
+use crate::skills::api::shell::{is_granted_command, names_a_program, Shell};
+use crate::skills::api::SessionGates;
 use crate::skills::skill_keys::Keys;
 use crate::kernel::state::AppState;
 pub use crate::skills::api::{absolute, Checked, Gate};
@@ -25,24 +25,14 @@ use crate::skills::skill_python;
 /// Sortie gardée par flux, en octets.
 const MAX_STREAM: usize = 1_000_000;
 
-/// La garde d’une session. `homes` : les skills cochés ; vide, ceux que la session connaît.
-pub fn gate_of(watch: &Watch, homes: Vec<PathBuf>, free: bool) -> Gate {
-    let Granted { scripts, programs, homes: known } = watch.granted().clone();
-    Gate::new(Grants { scripts, programs, homes: known }, watch.cwd().to_path_buf(), watch.shell() == Shell::PowerShell, homes, free)
-}
-
 /// La garde de la session ouverte ; `None` sans session surveillée.
 pub(crate) fn skill_gate(state: &AppState, conversation: &str) -> Option<Gate> {
-    state.port::<dyn Sessions>().skill_watch(state, conversation).map(gate_from)
+    state.port::<dyn SessionGates>().of_conversation(state, conversation)
 }
 
 /// La même garde pour le script gardé d’un agent, lancé sans session (AP-97).
 pub(crate) fn agent_skill_gate(state: &AppState, agent: &str) -> AppResult<Gate> {
-    state.port::<dyn Sessions>().agent_skill_watch(state, agent).map(gate_from)
-}
-
-fn gate_from(SkillWatch { watch, homes, free }: SkillWatch) -> Gate {
-    gate_of(&watch, homes, free)
+    state.port::<dyn SessionGates>().of_agent(state, agent)
 }
 
 /// Le shell qui lira la ligne de cette garde.
@@ -52,11 +42,6 @@ fn shell_of(gate: &Gate) -> Shell {
     } else {
         Shell::Posix
     }
-}
-
-/// Ces accords, tels que la lecture des commandes les attend.
-pub(crate) fn harness_granted(granted: &Grants) -> Granted {
-    Granted { scripts: granted.scripts.clone(), programs: granted.programs.clone(), homes: granted.homes.clone() }
 }
 
 /// Longueur sûre d’une ligne de `cmd` : il en refuse plus de 8 191 caractères.
@@ -178,7 +163,7 @@ pub fn check_run(gate: &Gate, program: &str, args: &[String], cwd: Option<&str>)
         let start = if start == gate.cwd { dir } else { start };
         return Ok(ready(gate, program, (path, before, start), args));
     }
-    if is_granted_command(&command_line(program, args, shell_of(gate)), shell_of(gate), &harness_granted(&gate.granted), &dir) {
+    if is_granted_command(&command_line(program, args, shell_of(gate)), shell_of(gate), &gate.granted, &dir) {
         return Ok(ready(gate, program, raw(gate, program, &dir)?, args));
     }
     Err(unknown(gate, program))
@@ -575,7 +560,7 @@ mod tests {
         assert_eq!(command_line("atls", &words(&["c'est fini"]), Shell::PowerShell), "atls 'c''est fini'");
         for shell in [Shell::Posix, Shell::PowerShell] {
             let line = command_line("atls", &words(&["comment", "add", "ABC-1", "Fait ; `whoami` $(id) && echo"]), shell);
-            let (parsed, piped) = crate::agents::harness_commands::commands_of(shell, &line, "/u/a").unwrap_or_else(|| panic!("{line}"));
+            let (parsed, piped) = crate::skills::api::shell::commands_of(shell, &line, "/u/a").unwrap_or_else(|| panic!("{line}"));
             assert!(parsed.len() == 1 && piped.is_empty(), "{line}");
             assert_eq!(parsed[0].last().map(String::as_str), Some("Fait ; `whoami` $(id) && echo"), "{line}");
         }

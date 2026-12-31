@@ -12,3 +12,13 @@ pub const GENERATED: &[&str] = &["AGENTS.md", "CLAUDE.md", "docs/alfred/"];
 pub fn home_dir() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
 }
+
+/// Le dossier de Codex, quand l’utilisateur l’a mis ailleurs que dans son dossier personnel.
+pub fn codex_home() -> Option<PathBuf> {
+    std::env::var_os("CODEX_HOME").map(PathBuf::from)
+}
+
+/// Le dossier des réglages, quand l’utilisateur l’a mis ailleurs que dans `.config`.
+pub fn config_home() -> Option<PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from)
+}

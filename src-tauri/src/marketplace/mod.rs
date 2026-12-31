@@ -2307,6 +2307,15 @@ fn release_changelog(marketplace_history: Option<String>, local_history: &str, v
     with_new_entry(&history, version, notes)
 }
 
+/// Retire les skills qu’une version d’avant embarquait dans un module publié.
+fn drop_bundle(published: &Path) -> AppResult<()> {
+    let old = published.join(crate::skills::api::BUNDLE_DIR);
+    if old.exists() {
+        fs::remove_dir_all(&old)?;
+    }
+    Ok(())
+}
+
 /// Écrit la publication dans le clone (déjà aligné sur le distant), la commite et la pousse. Si le distant a
 /// avancé entre-temps, le clone est réaligné et la publication rejouée une fois par-dessus. Rend le commit et le
 /// journal des versions publié. `before_push` n’existe que pour reproduire cette course dans les tests.
@@ -2330,7 +2339,7 @@ fn publish_into_clone(clone: &Path, release: &Release<'_>, before_push: &mut dyn
         fs::write(target.join(MODULE_FILE), release.manifest)?;
         fs::write(target.join(CHANGELOG), &changelog)?;
         // Le skill est une dépendance : il ne part jamais avec le module. Une ancienne copie livrée est retirée.
-        crate::skills::api::drop_bundle(&target)?;
+        drop_bundle(&target)?;
         let commit = commit_clone(clone, &format!("Publication du module {} v{version}", release.name))?
             .ok_or_else(|| AppError::new("Rien à publier : la source contient déjà exactement ce contenu."))?;
 
