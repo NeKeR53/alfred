@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { messages } from "../i18n";
 import { errorMessage } from "../lib/errors";
+import { localStore } from "../lib/localStore";
 import type { AppInfo, Snapshot } from "../lib/types";
 import { settingsCore } from "./core/settings";
 import { spaceCore } from "./core/space";
@@ -34,8 +35,8 @@ export const MODE_CACHE_KEY = "alfred.mode";
 
 function keepMode(theme: Theme | null) {
   try {
-    if (theme) localStorage.setItem(MODE_CACHE_KEY, theme);
-    else localStorage.removeItem(MODE_CACHE_KEY);
+    if (theme) localStore.write(MODE_CACHE_KEY, theme);
+    else localStore.remove(MODE_CACHE_KEY);
   } catch (error) {
     console.warn("Mode choisi non gardé pour les autres fenêtres :", error);
   }
@@ -70,7 +71,7 @@ function readStartCache(): StartCache | undefined {
   if (isSecondaryWindow()) return undefined;
   let text: string | null;
   try {
-    text = localStorage.getItem(START_CACHE_KEY);
+    text = localStore.read(START_CACHE_KEY);
   } catch (error) {
     console.warn("Dernier espace connu illisible :", error);
     return undefined;
@@ -82,14 +83,14 @@ function readStartCache(): StartCache | undefined {
   } catch (error) {
     console.warn("Dernier espace connu illisible, ignoré :", error);
   }
-  localStorage.removeItem(START_CACHE_KEY);
+  localStore.remove(START_CACHE_KEY);
   return undefined;
 }
 
 function keepStartCache(info: AppInfo | null, snapshot: Snapshot | null | undefined) {
   try {
-    if (snapshot && info) localStorage.setItem(START_CACHE_KEY, JSON.stringify({ info, snapshot }));
-    else if (snapshot === null) localStorage.removeItem(START_CACHE_KEY);
+    if (snapshot && info) localStore.write(START_CACHE_KEY, JSON.stringify({ info, snapshot }));
+    else if (snapshot === null) localStore.remove(START_CACHE_KEY);
   } catch (error) {
     // Vue web pleine ou fermée : le prochain lancement attendra le cœur, comme sans cache.
     console.warn("Dernier espace connu non gardé :", error);

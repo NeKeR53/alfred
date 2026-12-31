@@ -7,6 +7,7 @@
  * s’applique dès le premier rendu ; la réponse du cœur la remplace. Les autres fenêtres d’Alfred suivent un changement
  * par l’événement `storage` de cette même clé.
  */
+
 import {
   type CompanionAgentsLayout,
   clampTextScale,
@@ -22,6 +23,7 @@ import {
 import { create } from "zustand";
 import { messages, setLocale as setInterfaceLocale } from "../i18n";
 import { errorMessage } from "../lib/errors";
+import { localStore } from "../lib/localStore";
 import { settingsCore } from "./core/settings";
 import { notify } from "./notifications";
 
@@ -85,7 +87,7 @@ const isKeep = (value: unknown): value is number => typeof value === "number" &&
 
 function readCache(): Partial<Cached> {
   try {
-    const text = localStorage.getItem(CACHE_KEY);
+    const text = localStore.read(CACHE_KEY);
     if (!text) return {};
     const value = JSON.parse(text) as Partial<Cached>;
     const theme = value.theme ? (parseTheme(value.theme).theme ?? undefined) : undefined;
@@ -107,7 +109,7 @@ function writeCache(state: Cached) {
   try {
     const { locale, textScale, agentsLayout, keepMinutes, themeName, theme } = state;
     const kept = { locale, textScale, agentsLayout, keepMinutes, themeName, theme };
-    localStorage.setItem(CACHE_KEY, JSON.stringify(kept));
+    localStore.write(CACHE_KEY, JSON.stringify(kept));
   } catch (error) {
     console.warn("Dernière apparence connue non gardée :", error);
   }
