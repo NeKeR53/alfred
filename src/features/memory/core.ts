@@ -2,7 +2,6 @@
  * Mémoire d’Alfred (`src-tauri/src/memory/`) : ce que fait l’utilisateur dans l’application, gardé dans un dossier de
  * fichiers Markdown. Activée d’office, partout ; l’utilisateur la coupe, ou choisit ses modules.
  */
-import { messages } from "../../i18n";
 import { invoke, onNativeEvent } from "../../lib/native";
 
 /** Réglage d’une source : suit l’interrupteur global, toujours mémorisée, ou jamais. */
@@ -21,7 +20,7 @@ interface MemorySettings {
 }
 
 /** Une source réglable : un module de l’espace, ou l’agent. */
-interface MemorySource {
+export interface MemorySource {
   id: string;
   name: string;
   mode: MemoryMode;
@@ -109,31 +108,6 @@ export const consolidateMemory = () => invoke<{ started: boolean }>("memory.cons
 
 export const forgetMemory = (target: { module?: string; day?: string; path?: string }) =>
   invoke<{ removed: number }>("memory.forget", target);
-
-/** Le modèle de la consolidation en une phrase. */
-export function describeMemoryModel(model: MemoryModel | undefined): string {
-  if (!model) return "…";
-  const t = messages().memory.describe;
-  if (!model.ready) return t.noModel;
-  // Comme avant la traduction : une valeur absente s’écrit telle quelle.
-  const host = String(model.host);
-  const effective = String(model.effectiveModel);
-  if (model.via === "module") return t.ownApi(host, effective);
-  if (model.via === "service" && model.service) return t.service(model.service, effective);
-  return t.alfredModel(host, effective);
-}
-
-/** L’état de la mémoire en une phrase. */
-export function describeMemory(overview: MemoryOverview): string {
-  const { settings, sources, general } = overview;
-  const t = messages().memory.describe;
-  if (!general) return t.disabled;
-  if (settings.paused) return t.paused;
-  const names = (list: MemorySource[]) => list.map((source) => source.name).join(", ");
-  const silent = sources.filter((source) => !source.noted);
-  if (settings.enabled) return silent.length > 0 ? t.enabledExcept(names(silent)) : t.enabled;
-  return t.enabledFor(names(sources.filter((source) => source.noted)));
-}
 
 export const core = {
   filesReveal: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("files.reveal", ...args),

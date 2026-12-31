@@ -3,7 +3,6 @@ export {
   consolidateMemory,
   core,
   coreEvents,
-  describeMemoryModel,
   forgetMemory,
   MEMORY_CHANGED,
   MEMORY_SCOPE,
@@ -17,5 +16,6 @@ export {
   readMemoryWeeks,
   updateMemory,
 } from "./core";
+export { describeMemoryModel } from "./describe";
 export { useModuleMemory } from "./moduleMemory";
 export { useRememberedFacts } from "./RememberedFacts";

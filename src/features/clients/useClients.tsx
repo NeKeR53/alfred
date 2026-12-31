@@ -11,8 +11,8 @@ import { errorMessage } from "../../lib/errors";
 import { openExternal } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
+import { authTypeLabel } from "./authTypes";
 import {
-  authTypeLabel,
   bindNeed,
   type ClientInstanceItem,
   type ClientItem,
