@@ -3599,7 +3599,7 @@ describe("messages entre agents : confirmation (le cœur les garde jusque-là)",
     (await import("./lateral")).resetLateral();
   });
 
-  const pending = async () => (await import("./lateral")).deliverPending();
+  const pending = async () => (await import("./lateral")).deliverPending(useAgents);
   const thread = () => {
     const id = start();
     useAgents.getState().update(id, { thread: true });

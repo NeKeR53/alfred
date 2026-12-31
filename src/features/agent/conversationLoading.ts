@@ -5,7 +5,7 @@ import { InvalidConversationError, validateConversation } from "./conversationVa
 import { core } from "./core";
 import type { AgentTask } from "./harness";
 import type { Conversation, ConversationHeader, ConversationRuntime } from "./model";
-import type { AgentState } from "./store";
+import type { AgentState } from "./storeTypes";
 
 export const idleRuntime: ConversationRuntime = { status: "idle", approvals: [], queued: [] };
 

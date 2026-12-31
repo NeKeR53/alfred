@@ -14,18 +14,12 @@ vi.mock("../../../lib/native", async (importOriginal) => ({
 import { ErrorBoundary, MentionText } from "socle-ui";
 import { Markdown } from "socle-ui/markdown";
 import { Activities } from "../Activities";
+import { QUOTE_EVENT } from "../composerIncoming";
 import { referencedLocalImages } from "../lib/chatImages";
 import { mentionReferences } from "../lib/composerReferences";
 import { type Conversation, type ConversationRuntime, noticeItem, type Turn } from "../model";
 import { useAgents } from "../store";
-import {
-  ConversationQuestion,
-  finalMessage,
-  isLongChatText,
-  QUOTE_EVENT,
-  Transcript,
-  turnDelivery,
-} from "../Transcript";
+import { ConversationQuestion, finalMessage, isLongChatText, Transcript, turnDelivery } from "../Transcript";
 import { AgentQuestionCard } from "./AgentQuestionCard";
 import { agentQuestion, withoutAgentQuestion } from "./agentQuestions";
 import { FILES_KEPT_MS, latestFiles, latestFilesUntil, producedFiles, producedImages } from "./turnFiles";

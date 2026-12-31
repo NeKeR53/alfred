@@ -26,7 +26,7 @@ import { useHeard } from "../voice/api";
 import { Activities, type Activity, activityItems, hasActivityOutput, isRunning } from "./Activities";
 import { conversationLabel, useConversationLabel } from "./agentLabel";
 import { isAutomationRun, OPEN_REPORTS, splitContract, workAgent, workOutcome } from "./backgroundWork";
-import { isPasteTitle, restoreMessageDraft } from "./Composer";
+import { isPasteTitle, QUOTE_EVENT, restoreMessageDraft } from "./composerIncoming";
 import { followViewLink, openFileTab } from "./conversationViews";
 import { followLink } from "./files";
 import type { ApprovalRequest } from "./harness";
@@ -76,9 +76,6 @@ import { sendUserMessage, sendUserWords } from "./userWords";
  * dans le panneau (demande d’Alexandre, 2026-12-22). La question de l’agent ou l’autorisation attendue se pose dans une
  * carte au-dessus de la saisie.
  */
-
-/** Événement qui demande à la saisie d’une conversation d’ajouter une citation (« Citer dans la réponse »). */
-export const QUOTE_EVENT = "alfred:agent-quote";
 
 /** Un message de l’utilisateur long (2 000 caractères ou 20 lignes) s’affiche en pièce « Message », comme un collage. */
 export const isLongChatText = isLongPaste;

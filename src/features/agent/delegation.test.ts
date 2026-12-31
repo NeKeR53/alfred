@@ -24,24 +24,27 @@ vi.mock("../../lib/native", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/native")>()),
   invoke: mocks.invoke,
 }));
-vi.mock("./store", () => ({
-  useAgents: { getState: () => mocks.agents, subscribe: () => () => undefined },
-  waitForTurn: mocks.waitForTurn,
-}));
-vi.mock("./threadActions", () => ({ ensureThread: async (agent: string) => `fil-${agent}` }));
+vi.mock("./turnWaits", () => ({ waitForTurn: mocks.waitForTurn }));
+vi.mock("./threadSearch", () => ({ ensureThreadIn: async (_agents: unknown, agent: string) => `fil-${agent}` }));
 
 import { useNotifications } from "../../shell/notifications";
 import {
   RELAUNCH_MESSAGE,
   RESUME_MESSAGE,
   RETURN_CONTRACT,
-  runReadyTasks,
-  stopDelegates,
-  stopEntrusted,
+  runReadyTasks as runReadyTasksOf,
+  stopDelegates as stopDelegatesOf,
+  stopEntrusted as stopEntrustedOf,
 } from "./delegation";
 import { listModels } from "./harness";
 import { INTERFACE_ID } from "./harness/native";
 import { modelChoiceLabel } from "./panel/agentPreferences";
+import type { AgentStore } from "./storeTypes";
+
+const store = { getState: () => mocks.agents, subscribe: () => () => undefined } as unknown as AgentStore;
+const runReadyTasks = () => runReadyTasksOf(store);
+const stopDelegates = (coordinator: string) => stopDelegatesOf(store, coordinator);
+const stopEntrusted = (coordinator: string) => stopEntrustedOf(store, coordinator);
 
 /** Une tâche prête, telle que `agents.tasks.claim` la rend. */
 const claimed = (harness: Record<string, unknown>) => ({

@@ -38,10 +38,10 @@ import { createTurnEnd } from "./turnEnd";
 
 export { isPlanCall, MAX_KEPT_TASKS } from "./harnessEvents";
 export type { AgentDefaults, AgentState, ForkPoint, NewConversation, SendOptions } from "./storeTypes";
+export { forwardTurnWaits, waitForTurn } from "./turnWaits";
 
 const {
   sessions,
-  turnWaiters,
   saveTimers,
   movedTurns,
   failedSaves,
@@ -172,6 +172,7 @@ export const useAgents = create<AgentState>((set, get, store) => {
     createSessionRelease({ current, runtime: (id) => get().runtime[id] ?? idleRuntime, settleTasks });
 
   const turnEnd = createTurnEnd({
+    agents: store,
     get,
     writing,
     save,
@@ -229,8 +230,8 @@ export const useAgents = create<AgentState>((set, get, store) => {
 
   const upkeep = createThreadUpkeep({
     get,
+    agents: store,
     set,
-    subscribe: store.subscribe,
     writing,
     save,
     isViewed,
@@ -241,6 +242,7 @@ export const useAgents = create<AgentState>((set, get, store) => {
   const { dropMoved, tidyThreads } = upkeep;
 
   const spaceLoading = createSpaceLoading({
+    agents: store,
     get,
     set,
     leave: () => {
@@ -403,7 +405,7 @@ export const useAgents = create<AgentState>((set, get, store) => {
       await get().ensureLoaded(id);
       // Archivée, elle n’attend plus rien : ses suivis sont arrêtés, et une coordinatrice arrête ses délégués.
       void core.agentsWatchesCancelConversation({ conversation: id }).catch(() => undefined);
-      if (current(id)?.coordinator) void import("./delegation").then(({ stopDelegates }) => stopDelegates(id));
+      if (current(id)?.coordinator) void import("./delegation").then(({ stopDelegates }) => stopDelegates(store, id));
       const busy = (get().runtime[id]?.status ?? "idle") !== "idle" || current(id)?.turns.at(-1)?.status === "running";
       // Comme OneApp, elle est masquée avant l’arrêt : un tour arrêté par l’archivage n’est pas annoncé. Archivée,
       // elle n’est plus « à consulter » ; sa file reste, figée, et une session au repos libère son CLI.
@@ -608,7 +610,7 @@ export const useAgents = create<AgentState>((set, get, store) => {
         void hush().catch((error: unknown) => console.warn("Voix non coupée à l’arrêt de l’agent :", error));
       const [, entrusted] = await Promise.allSettled([
         get().cancel(id),
-        import("./delegation").then(({ stopEntrusted }) => stopEntrusted(id)),
+        import("./delegation").then(({ stopEntrusted }) => stopEntrusted(store, id)),
       ]);
       if (entrusted.status === "rejected") throw entrusted.reason;
     },
@@ -756,21 +758,6 @@ export function resetAgentEngine() {
   photoless.clear();
   for (const settle of interrupts.values()) settle(false);
   interrupts.clear();
-}
-
-let remoteWait: ((id: string) => Promise<Turn>) | undefined;
-
-/** Fenêtre secondaire : le tour se termine dans la fenêtre principale, qui l’attend pour elle. */
-export function forwardTurnWaits(wait: (id: string) => Promise<Turn>) {
-  remoteWait = wait;
-}
-
-/** Résout quand le tour en cours de la conversation se termine. */
-export function waitForTurn(id: string): Promise<Turn> {
-  if (remoteWait) return remoteWait(id);
-  return new Promise((resolve) => {
-    turnWaiters.set(id, [...(turnWaiters.get(id) ?? []), resolve]);
-  });
 }
 
 /** Un tour se défait par ses deux photos, ou par son commit s’il date d’avant les photos. */

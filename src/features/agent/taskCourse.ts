@@ -2,18 +2,9 @@
  * Déroulé d’un sous-agent (AP-142) : son texte et ses outils, dans l’ordre d’arrivée. La session le tient en mémoire ;
  * le cœur le garde sur le disque (`task_course.rs`) et le rend à l’ouverture d’un travail.
  */
-import type { TaskActivity } from "./harness";
-import { boundedActivityContent } from "./model";
+import { boundedActivityContent, type CourseItem, type TaskCourse } from "./model";
 
-export type CourseItem =
-  | { type: "text"; itemId: string; content: string; cut?: boolean }
-  | ({ type: "activity" } & TaskActivity);
-
-export interface TaskCourse {
-  items: readonly CourseItem[];
-  /** Le début n’est plus gardé. */
-  cut: boolean;
-}
+export type { CourseItem, TaskCourse } from "./model";
 
 /** Éléments gardés par travail : les derniers. */
 export const MAX_COURSE_ITEMS = 100;

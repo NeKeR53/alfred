@@ -17,7 +17,7 @@ import { useAgentPreferences } from "./panel/agentPreferences";
 import { noteCardChange } from "./sessionOpening";
 import type { createSessionRelease } from "./sessionRelease";
 import type { createSpaceLoading } from "./spaceLoading";
-import type { AgentDefaults, AgentState } from "./storeTypes";
+import type { AgentDefaults, AgentState, AgentStore } from "./storeTypes";
 import type { createThreadWriting } from "./threadWriting";
 import { type TitlingModel, watchConversationTitles } from "./titling";
 import { tracesStore } from "./traces";
@@ -57,8 +57,8 @@ function titlingModel(defaults: AgentDefaults, titling: TitlingModel | null | un
 /** Entretien des fils : tâches de fond du magasin, et rangement des vieux échanges dans leurs archives. */
 export function createThreadUpkeep({
   get,
+  agents,
   set,
-  subscribe,
   writing: { current, commit, flushStream, patchConversation },
   save,
   isViewed,
@@ -67,8 +67,8 @@ export function createThreadUpkeep({
   space: currentSpace,
 }: {
   get: () => AgentState;
+  agents: AgentStore;
   set: StoreApi<AgentState>["setState"];
-  subscribe: StoreApi<AgentState>["subscribe"];
   writing: ReturnType<typeof createThreadWriting>;
   save: (id: string) => Promise<boolean>;
   isViewed: (id: string) => boolean;
@@ -129,9 +129,9 @@ export function createThreadUpkeep({
       // Résultats que les agents passent à Alfred : il les connaît même si son fil n’a jamais été ouvert (AP-56).
       tracesStore.retain();
       // Délégation : les tâches prêtes des coordinatrices partent dans leurs propres conversations.
-      void import("./delegation").then(({ bindDelegation }) => bindDelegation());
+      void import("./delegation").then(({ bindDelegation }) => bindDelegation(agents));
       // Entre agents (AP-8) : les questions et informations partent dans la conversation de l’agent visé.
-      void import("./lateral").then(({ bindLateral }) => bindLateral());
+      void import("./lateral").then(({ bindLateral }) => bindLateral(agents));
     }
     watchConversationTitles(
       {
@@ -147,7 +147,7 @@ export function createThreadUpkeep({
           await save(id);
         },
         model: () => titlingModel(get().defaults, get().titling),
-        subscribe,
+        subscribe: agents.subscribe,
       },
       async (prompt, model, timeoutMs) => (await import("./oneShot")).complete(prompt, model, timeoutMs),
     );

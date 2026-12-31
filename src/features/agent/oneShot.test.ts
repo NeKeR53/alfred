@@ -4,9 +4,10 @@ import { useShell } from "../../shell/store";
 import { answerTurn, type FakeSession, fakeAgents } from "./harness/fakeNative.test-helper";
 import { useHarnesses } from "./harness/installed";
 import { useModuleModels } from "./moduleModel";
-import { complete, oneShot } from "./oneShot";
+import { complete } from "./oneShot";
 import { useAgentPreferences } from "./panel/agentPreferences";
 import { useAgents } from "./store";
+import { oneShot } from "./structuredCall";
 
 const native = vi.hoisted(() => {
   return { invoke: vi.fn(), onNativeEvent: vi.fn() };

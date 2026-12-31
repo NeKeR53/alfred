@@ -13,9 +13,20 @@ import type {
   LaunchedModel,
   PlanStep,
   Provider,
+  TaskActivity,
 } from "./harness";
 import { type ComposerReference, type ComposerReferenceMention, referenceInstructions } from "./lib/composerReferences";
-import type { TaskCourse } from "./taskCourse";
+
+/** Déroulé d’un sous-agent (`taskCourse.ts`). */
+export type CourseItem =
+  | { type: "text"; itemId: string; content: string; cut?: boolean }
+  | ({ type: "activity" } & TaskActivity);
+
+export interface TaskCourse {
+  items: readonly CourseItem[];
+  /** Le début n’est plus gardé. */
+  cut: boolean;
+}
 
 export interface Attachment {
   path: string;
