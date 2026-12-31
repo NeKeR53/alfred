@@ -5,15 +5,8 @@ use super::*;
 /// Le modèle local de la capacité est-il installé et prêt ?
 pub fn local_ready(state: &AppState, capability: Capability) -> bool {
     match capability {
-        Capability::Embeddings => state.port::<dyn Embeddings>().serving(state),
-        Capability::Ocr => state.port::<dyn Documents>().ocr_status(state)["status"] == "ready",
         Capability::Decisions => crate::ai::decisions::model_status(state)["status"] == "ready",
-        Capability::Transcription => state.port::<dyn Dictation>().ready(state),
-        // La voix du système parle toujours.
-        Capability::Speech => true,
-        Capability::Vision => state.port::<dyn Documents>().vision_ready(state),
-        Capability::Diarization => state.port::<dyn Meetings>().diarization_installed(state),
-        Capability::Llm => false,
+        _ => local_engine(state, capability).is_some_and(|engine| engine.ready(state, capability)),
     }
 }
 
@@ -124,7 +117,7 @@ pub(super) fn decide_for_module(state: &AppState, module: &str, capability: Capa
         }
     }
     // La mémoire est activée d’office (AP-131) : elle ne prend le modèle d’Alfred qu’une fois permis par l’utilisateur.
-    if module == MEMORY_SCOPE && chosen.mode() != "capability" && !state.port::<dyn Choices>().uses_online(state)? {
+    if module == MEMORY_SCOPE && chosen.mode() != "capability" && !state.port::<dyn MemoryConsent>().uses_online(state)? {
         return Ok((None, "none"));
     }
     let (general, via) = decide_global(state, capability)?;
@@ -143,7 +136,7 @@ pub(super) fn decide_for_module(state: &AppState, module: &str, capability: Capa
 /// Les estampilles « secret » ont changé : les fournisseurs déjà résolus sont relus, l’index du sens se revoit.
 pub fn secrets_changed(state: &AppState) {
     clear_cache(state);
-    state.port::<dyn Embeddings>().provider_changed();
+    state.ports.all::<dyn LocalEngine>().iter().for_each(|engine| engine.secrets_changed());
     state.emit("ai:providers", Value::Null);
 }
 
@@ -191,7 +184,7 @@ pub fn memory_model(state: &AppState) -> AppResult<Value> {
 /// Enregistre le modèle de la consolidation : `auto` (le modèle de langage d’Alfred), `remote` (adresse, modèle, clé).
 pub fn set_memory_model(state: &AppState, args: &Value) -> AppResult<Value> {
     save_choice(state, &Scope::Module(MEMORY_SCOPE.to_string(), Capability::Llm), args)?;
-    state.port::<dyn Choices>().allow_online(state)?;
+    state.port::<dyn MemoryConsent>().allow_online(state)?;
     state.emit("ai:providers", json!({ "capability": Capability::Llm.id() }));
     memory_model(state)
 }

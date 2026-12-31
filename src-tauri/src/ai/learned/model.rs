@@ -428,7 +428,7 @@ fn tell_once(state: &Arc<AppState>) {
         return;
     }
     let title = crate::kernel::i18n::tr("Le choix automatique de l’agent n’est pas encore prêt : son modèle n’a pas pu se télécharger. Alfred traite vos demandes comme avant et réessaiera seul.");
-    state.port::<dyn Attention>().tell(state, News { agent: crate::agents::api::ALFRED, title: &title, bell: true, ..Default::default() });
+    state.port::<dyn Attention>().tell(state, News { agent: crate::ai::api::ALFRED, title: &title, bell: true, ..Default::default() });
 }
 
 /// Télécharge le lecteur puis le moteur, fichier par fichier, vérifiés par la source.

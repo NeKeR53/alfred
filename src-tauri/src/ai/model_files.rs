@@ -36,14 +36,39 @@ use crate::accounts::api::{field, Secrets};
 use crate::kernel::error::{opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
-pub use crate::ai::api::{hub_cache, short_revision, unsupported, Installed, ModelSpec};
-use crate::ai::api::{env, hf_home};
-#[cfg(test)]
-use crate::ai::api::hub_cache_in;
+use crate::ai::adapters::hf_cache::{self, Incoming, Pointer};
+use crate::ai::adapters::hub::{self, Answer, HubFailure, Mirror};
+pub use crate::ai::api::{short_revision, unsupported, Installed, ModelSpec};
+
+/// Dossier de Hugging Face, comme ses bibliothèques le calculent : `HF_HOME`, puis `XDG_CACHE_HOME/huggingface`, puis
+/// `~/.cache/huggingface`. (hf-hub 1.0 ne lit que `HOME`, absente sous Windows : Alfred lui donne le cache.)
+fn hf_home(env: impl Fn(&str) -> Option<String>) -> PathBuf {
+    if let Some(home) = env("HF_HOME") {
+        return PathBuf::from(home);
+    }
+    if let Some(cache) = env("XDG_CACHE_HOME") {
+        return Path::new(&cache).join("huggingface");
+    }
+    let home = env("HOME").or_else(|| env("USERPROFILE")).map(PathBuf::from).unwrap_or_default();
+    home.join(".cache").join("huggingface")
+}
+
+fn hub_cache_in(env: impl Fn(&str) -> Option<String>) -> PathBuf {
+    env("HF_HUB_CACHE").or_else(|| env("HUGGINGFACE_HUB_CACHE")).map(PathBuf::from).unwrap_or_else(|| hf_home(env).join("hub"))
+}
+
+/// Cache Hugging Face : `HF_HUB_CACHE`, puis `HUGGINGFACE_HUB_CACHE`, puis `hub` dans le dossier de Hugging Face.
+pub fn hub_cache() -> PathBuf {
+    hub_cache_in(hf_cache::variable)
+}
+
+fn env(name: &str) -> Option<String> {
+    hf_cache::variable(name)
+}
 
 impl ModelSpec {
     fn complete(&self, dir: &Path) -> bool {
-        self.files.iter().all(|file| dir.join(file).is_file())
+        hf_cache::complete(dir, self.files)
     }
 
     /// `models--<org>--<nom>` dans un cache Hugging Face.
@@ -59,9 +84,8 @@ impl ModelSpec {
     /// Le modèle installé, s’il est complet, dans cet ordre : la révision notée dans le cache (`refs/main`), la
     /// copie du cache à l’ancienne révision figée, puis l’ancien dossier d’Alfred.
     pub fn installed_in(&self, data_dir: &Path, hub_cache: &Path) -> Option<Installed> {
-        let noted = std::fs::read_to_string(self.model_cache(hub_cache).join("refs/main")).ok();
+        let noted = hf_cache::noted_revision(&self.model_cache(hub_cache).join("refs/main"));
         let candidates = noted
-            .map(|text| text.trim().to_string())
             .filter(|revision| valid_revision(revision))
             .into_iter()
             .chain([self.legacy_revision.to_string()])
@@ -79,13 +103,23 @@ impl ModelSpec {
         self.installed_in(data_dir, &hub_cache())
     }
 
+    /// La même, dans le cache Hugging Face de ce poste.
+    pub fn downloaded(&self) -> Option<Installed> {
+        self.installed_in_any_snapshot(&hub_cache())
+    }
+
+    /// Retire les fichiers de ce modèle du cache de ce poste.
+    pub fn discard(&self) -> std::io::Result<u64> {
+        self.remove_from_cache(&hub_cache())
+    }
+
     /// Retire du cache les fichiers de ce modèle, dans toutes les révisions, et rend la place gagnée en octets. Le
     /// contenu (`blobs/<etag>`) n’est effacé que si plus aucune révision ne le désigne : les autres fichiers du même
     /// dépôt (les autres niveaux de Whisper) restent intacts.
     pub fn remove_from_cache(&self, hub_cache: &Path) -> std::io::Result<u64> {
         let model = self.model_cache(hub_cache);
-        let snapshots: Vec<PathBuf> = match std::fs::read_dir(model.join("snapshots")) {
-            Ok(entries) => entries.flatten().map(|entry| entry.path()).filter(|path| path.is_dir()).collect(),
+        let snapshots: Vec<PathBuf> = match hf_cache::snapshots(&model.join("snapshots")) {
+            Ok(entries) => entries.into_iter().map(|(_, path, _)| path).filter(|path| hf_cache::is_dir(path)).collect(),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
             Err(error) => return Err(error),
         };
@@ -94,37 +128,23 @@ impl ModelSpec {
         for snapshot in &snapshots {
             for file in self.files {
                 let pointer = snapshot.join(file);
-                let Ok(meta) = std::fs::symlink_metadata(&pointer) else { continue };
-                if meta.file_type().is_symlink() {
-                    if let Ok(blob) = std::fs::canonicalize(&pointer) {
-                        blobs.push(blob);
-                    }
-                } else {
+                match hf_cache::pointer(&pointer) {
+                    None => continue,
+                    Some(Pointer::Link(blob)) => blobs.extend(blob),
                     // Contenu rangé dans la révision elle-même (Windows sans lien) : effacé avec elle.
-                    freed += meta.len();
+                    Some(Pointer::Content(size)) => freed += size,
                 }
-                std::fs::remove_file(&pointer)?;
+                hf_cache::delete(&pointer)?;
             }
         }
         blobs.sort();
         blobs.dedup();
         // Ce que désignent encore les autres fichiers du dépôt.
-        let mut still_used = Vec::new();
-        let mut stack = snapshots;
-        while let Some(dir) = stack.pop() {
-            for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    stack.push(path);
-                } else if let Ok(target) = std::fs::canonicalize(&path) {
-                    still_used.push(target);
-                }
-            }
-        }
+        let still_used = hf_cache::targets(snapshots);
         for blob in blobs {
             if !still_used.contains(&blob) {
-                freed += std::fs::metadata(&blob).map(|meta| meta.len()).unwrap_or(0);
-                std::fs::remove_file(&blob)?;
+                freed += hf_cache::size(&blob);
+                hf_cache::delete(&blob)?;
             }
         }
         Ok(freed)
@@ -135,9 +155,7 @@ impl ModelSpec {
     /// niveau avance `refs/main`, et ceux déjà téléchargés restent dans leur révision.
     pub fn installed_in_any_snapshot(&self, hub_cache: &Path) -> Option<Installed> {
         let model = self.model_cache(hub_cache);
-        let noted = std::fs::read_to_string(model.join("refs/main"))
-            .ok()
-            .map(|text| text.trim().to_string())
+        let noted = hf_cache::noted_revision(&model.join("refs/main"))
             .filter(|revision| valid_revision(revision));
         if let Some(revision) = noted {
             let dir = self.snapshot_dir(hub_cache, &revision);
@@ -145,16 +163,12 @@ impl ModelSpec {
                 return Some(Installed { dir, revision });
             }
         }
-        let mut found: Vec<(std::time::SystemTime, Installed)> = std::fs::read_dir(model.join("snapshots"))
+        let mut found: Vec<(std::time::SystemTime, Installed)> = hf_cache::snapshots(&model.join("snapshots"))
             .ok()?
-            .flatten()
-            .filter_map(|entry| {
-                let revision = entry.file_name().to_str()?.to_string();
-                let dir = entry.path();
-                (valid_revision(&revision) && self.complete(&dir)).then(|| {
-                    let modified = entry.metadata().and_then(|meta| meta.modified()).unwrap_or(std::time::UNIX_EPOCH);
-                    (modified, Installed { dir, revision })
-                })
+            .into_iter()
+            .filter_map(|(name, dir, modified)| {
+                let revision = name?;
+                (valid_revision(&revision) && self.complete(&dir)).then_some((modified, Installed { dir, revision }))
             })
             .collect();
         found.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
@@ -190,7 +204,7 @@ fn login_token() -> Option<String> {
     if env_true(env("HF_HUB_DISABLE_IMPLICIT_TOKEN")) {
         return None;
     }
-    std::fs::read_to_string(token_file(env)).ok().map(|token| token.trim().to_string()).filter(|token| !token.is_empty())
+    hf_cache::kept_token(&token_file(env))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -295,7 +309,7 @@ async fn setting_token(state: &AppState) -> AppResult<Option<String>> {
 async fn source_status(state: &AppState) -> AppResult<Value> {
     let source = source(state)?;
     let has_token = setting_token(state).await?.is_some();
-    let login_file = token_file(env).is_file();
+    let login_file = hf_cache::has_file(&token_file(env));
     Ok(json!({
         "endpoint": source.endpoint,
         "host": host(&source.endpoint),
@@ -345,30 +359,31 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Un refus du serveur, en français.
-fn status_failure(status: reqwest::StatusCode, what: &str, host: &str) -> String {
-    match status.as_u16() {
+fn status_failure(code: u16, status: &str, what: &str, host: &str) -> String {
+    match code {
         401 | 403 => crate::kernel::i18n::fr(format!("{host} refuse l’accès ({status}) : jeton manquant ou refusé. Renseignez le jeton dans Réglages › Modèles › Voir, entendre, chercher.")),
         404 => crate::kernel::i18n::fr(format!("{what} est absent de {host} (404). Vérifiez l’adresse de la source et que le miroir donne accès à ce modèle.")),
         _ => crate::kernel::i18n::fr(format!("{host} a répondu {status} pour {what}.")),
     }
 }
 
-/// Une requête qui n’a pas abouti, en français, sans adresse complète.
-fn request_failure(failure: &reqwest::Error, what: &str, host: &str) -> String {
-    if let Some(status) = failure.status() {
-        return status_failure(status, what, host);
+/// Un téléchargement qui n’a pas abouti, en français, sans jeton ni adresse complète.
+fn hub_failure(failure: HubFailure, what: &str, host: &str) -> String {
+    match failure {
+        HubFailure::Status(code, status) => status_failure(code, &status, what, host),
+        HubFailure::Certificate(cause) => {
+            let detail = cause.map(|cause| format!(" Cause TLS : {cause}.")).unwrap_or_default();
+            format!("{}{detail}", certificate_failure(host))
+        }
+        HubFailure::Timeout => crate::kernel::i18n::fr(format!("{host} ne répond pas (délai dépassé).")),
+        HubFailure::Cut => format!("{host} a interrompu ou mal formé sa réponse pour {what}."),
+        HubFailure::Unreachable => unreachable_failure(host),
+        HubFailure::BadToken => crate::kernel::i18n::fr("le jeton contient des caractères interdits.").to_string(),
+        HubFailure::Cache(failure) => crate::kernel::i18n::fr(format!("écriture impossible dans le cache des modèles ({failure}).")),
+        HubFailure::Locked => crate::kernel::i18n::fr("un autre programme télécharge déjà ce modèle. Réessayez quand il a fini.").into(),
+        HubFailure::Interrupted => crate::kernel::i18n::fr(format!("{host} a interrompu le téléchargement de {what}. Réessayez.")),
+        HubFailure::Other(other) => crate::kernel::i18n::fr(format!("{host} n’a pas répondu comme attendu pour {what} ({other}).")),
     }
-    if certificate_refused(failure) {
-        let detail = certificate_diagnostic(failure).map(|cause| format!(" Cause TLS : {cause}.")).unwrap_or_default();
-        return format!("{}{detail}", certificate_failure(host));
-    }
-    if failure.is_timeout() {
-        return crate::kernel::i18n::fr(format!("{host} ne répond pas (délai dépassé)."));
-    }
-    if failure.is_decode() || failure.is_body() {
-        return format!("{host} a interrompu ou mal formé sa réponse pour {what}.");
-    }
-    unreachable_failure(host)
 }
 
 pub(crate) fn certificate_failure(host: &str) -> String {
@@ -377,7 +392,7 @@ pub(crate) fn certificate_failure(host: &str) -> String {
 
 /// Une cause TLS issue de la chaîne d'erreurs, sans URL, chemin ni jeton d'accès.
 /// La dernière erreur pertinente est la plus proche de l'échec de vérification.
-fn certificate_diagnostic(error: &(dyn std::error::Error + 'static)) -> Option<String> {
+pub(crate) fn certificate_diagnostic(error: &(dyn std::error::Error + 'static)) -> Option<String> {
     let mut current = Some(error);
     let mut detail = None;
     while let Some(failure) = current {
@@ -482,86 +497,13 @@ async fn download_with_library(
     report: Arc<dyn Fn(u64, u64) + Send + Sync>,
 ) -> AppResult<String> {
     let host = host(endpoint);
-    let agent = format!("alfred/{}; hf-hub/1.0.0", env!("CARGO_PKG_VERSION"));
-    let mut builder = hf_hub::HFClient::builder().endpoint(endpoint).cache_dir(cache).user_agent(agent);
-    // Sans jeton, la bibliothèque relirait elle-même les variables et le fichier : la même réponse.
-    if let Some(token) = token {
-        builder = builder.token(token);
-    }
-    let client = builder.build().map_err(|failure| error(library_failure(&failure, spec, &host)))?;
-    let (owner, name) = hf_hub::split_id(spec.repo);
-    let snapshot = client
-        .model(owner, name)
-        .snapshot_download()
-        .allow_patterns(spec.files.iter().map(|file| file.to_string()).collect::<Vec<_>>())
-        .progress(hf_hub::progress::Progress::new(LibraryProgress { report, state: Default::default() }))
-        .send()
-        .await
-        .map_err(|failure| error(library_failure(&failure, spec, &host)))?;
-    if let Some(file) = spec.files.iter().find(|file| !snapshot.join(file).is_file()) {
+    let what = crate::kernel::i18n::fr(format!("le modèle {}", spec.repo));
+    let snapshot = hub::snapshot(spec.repo, spec.files, endpoint, token, cache, report).await.map_err(|failure| error(hub_failure(failure, &what, &host)))?;
+    if let Some(file) = spec.files.iter().find(|file| !hf_cache::has_file(&snapshot.join(file))) {
         return Err(error(crate::kernel::i18n::fr(format!("{file} est absent du modèle {} sur {host} : cette version du modèle n’est pas prise en charge par Alfred.", spec.repo))));
     }
     verify_snapshot(spec, cache, &snapshot).await.map_err(error)?;
     Ok(snapshot.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default())
-}
-
-/// Avancement de la bibliothèque : par fichier (GET) et pour l’ensemble des fichiers Xet.
-struct LibraryProgress {
-    report: Arc<dyn Fn(u64, u64) + Send + Sync>,
-    state: std::sync::Mutex<LibraryBytes>,
-}
-
-#[derive(Default)]
-struct LibraryBytes {
-    total: u64,
-    xet: u64,
-    files: std::collections::HashMap<String, u64>,
-}
-
-impl hf_hub::progress::ProgressHandler for LibraryProgress {
-    fn on_progress(&self, event: &hf_hub::progress::ProgressEvent) {
-        use hf_hub::progress::{DownloadEvent, ProgressEvent};
-        let ProgressEvent::Download(event) = event else { return };
-        let Ok(mut state) = self.state.lock() else { return };
-        match event {
-            DownloadEvent::Start { total_bytes, .. } => state.total = state.total.max(*total_bytes),
-            DownloadEvent::Progress { files } => {
-                for file in files {
-                    state.files.insert(file.filename.clone(), file.bytes_completed);
-                }
-            }
-            DownloadEvent::AggregateProgress { bytes_completed, .. } => state.xet = *bytes_completed,
-            DownloadEvent::Complete => {
-                state.xet = state.total;
-                state.files.clear();
-            }
-        }
-        let received = state.xet + state.files.values().sum::<u64>();
-        let received = if state.total > 0 { received.min(state.total) } else { received };
-        (self.report)(received, state.total.max(received));
-    }
-}
-
-/// Un échec de la bibliothèque, en français, sans jeton.
-fn library_failure(failure: &hf_hub::HFError, spec: &ModelSpec, host: &str) -> String {
-    use hf_hub::HFError;
-    let what = crate::kernel::i18n::fr(format!("le modèle {}", spec.repo));
-    match failure {
-        HFError::AuthRequired { context } | HFError::Forbidden { context } | HFError::Http { context } | HFError::RateLimited { context, .. } => {
-            let status = reqwest::StatusCode::from_u16(context.status.as_u16()).unwrap_or(reqwest::StatusCode::BAD_GATEWAY);
-            status_failure(status, &what, host)
-        }
-        HFError::RepoNotFound { .. } | HFError::RevisionNotFound { .. } | HFError::EntryNotFound { .. } => {
-            status_failure(reqwest::StatusCode::NOT_FOUND, &what, host)
-        }
-        HFError::Io(failure) => crate::kernel::i18n::fr(format!("écriture impossible dans le cache des modèles ({failure}).")),
-        HFError::CacheLockTimeout { .. } => crate::kernel::i18n::fr("un autre programme télécharge déjà ce modèle. Réessayez quand il a fini.").into(),
-        other if certificate_refused(other) => certificate_failure(host),
-        HFError::Request { source, .. } if source.is_timeout() => crate::kernel::i18n::fr(format!("{host} ne répond pas (délai dépassé).")),
-        HFError::Request { .. } => unreachable_failure(host),
-        HFError::Xet { .. } => crate::kernel::i18n::fr(format!("{host} a interrompu le téléchargement de {what}. Réessayez.")),
-        other => crate::kernel::i18n::fr(format!("{host} n’a pas répondu comme attendu pour {what} ({other}).")),
-    }
 }
 
 /// Contrôle ce que la bibliothèque a rangé : un fichier LFS porte le nom de son empreinte SHA-256 dans `blobs/`.
@@ -572,10 +514,10 @@ async fn verify_snapshot(spec: &ModelSpec, cache: &Path, snapshot: &Path) -> Res
     let files: Vec<(String, PathBuf)> = spec.files.iter().map(|file| (file.to_string(), snapshot.join(file))).collect();
     tokio::task::spawn_blocking(move || {
         for (file, path) in files {
-            let digest = sha256_of(&path).map_err(|failure| crate::kernel::i18n::fr(format!("lecture impossible dans le cache des modèles ({failure}).")))?;
-            let expected = std::fs::canonicalize(&path).ok().and_then(|blob| blob.file_name().and_then(|name| sha256_like(&name.to_string_lossy())));
+            let digest = hf_cache::sha256_of(&path).map_err(|failure| crate::kernel::i18n::fr(format!("lecture impossible dans le cache des modèles ({failure}).")))?;
+            let expected = hf_cache::resolved(&path).and_then(|blob| blob.file_name().and_then(|name| sha256_like(&name.to_string_lossy())));
             if expected.is_some_and(|expected| expected != digest) {
-                if let Ok(blob) = std::fs::canonicalize(&path) {
+                if let Some(blob) = hf_cache::resolved(&path) {
                     crate::kernel::best_effort::remove_file(&blob);
                 }
                 crate::kernel::best_effort::remove_file(&path);
@@ -583,7 +525,7 @@ async fn verify_snapshot(spec: &ModelSpec, cache: &Path, snapshot: &Path) -> Res
             }
             if cfg!(windows) {
                 let copy = blobs.join(&digest);
-                if copy.is_file() && std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+                if hf_cache::has_file(&copy) && hf_cache::is_plain_file(&path) {
                     crate::kernel::best_effort::remove_file(&copy);
                 }
             }
@@ -594,25 +536,9 @@ async fn verify_snapshot(spec: &ModelSpec, cache: &Path, snapshot: &Path) -> Res
     .map_err(|failure| crate::kernel::i18n::fr(format!("contrôle du modèle interrompu : {failure}")))?
 }
 
-fn sha256_of(path: &Path) -> std::io::Result<String> {
-    use sha2::{Digest, Sha256};
-    use std::io::Read;
-    let mut file = std::fs::File::open(path)?;
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0u8; 1 << 20];
-    loop {
-        let read = file.read(&mut buffer)?;
-        if read == 0 {
-            break;
-        }
-        hasher.update(&buffer[..read]);
-    }
-    Ok(crate::kernel::hex::encode(&hasher.finalize()))
-}
-
-/// Le client HTTP d’un téléchargement depuis un miroir : le jeton ne part qu’à l’hôte de la source.
+/// Le client d’un téléchargement depuis un miroir : le jeton ne part qu’à l’hôte de la source.
 struct Client<'a> {
-    http: reqwest::Client,
+    mirror: Mirror,
     token: Option<String>,
     source: &'a Source,
     host: String,
@@ -620,7 +546,7 @@ struct Client<'a> {
 
 /// Réponse finale d’un fichier, et ce que la source en annonçait avant toute redirection.
 struct Fetched {
-    response: reqwest::Response,
+    response: Answer,
     linked_etag: Option<String>,
     linked_size: Option<u64>,
     etag: Option<String>,
@@ -629,45 +555,32 @@ struct Fetched {
 impl Client<'_> {
     fn new(source: &Source, token: Option<String>) -> Result<Client<'_>, String> {
         let host = host(&source.endpoint);
-        // Les redirections sont suivies à la main : les en-têtes `X-Linked-*` sont sur la première réponse, et le
-        // jeton ne doit pas suivre vers un autre hôte.
-        let http = reqwest::Client::builder()
-            .user_agent(format!("alfred/{}; hf-hub/0.5.0", env!("CARGO_PKG_VERSION")))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|failure| request_failure(&failure, crate::kernel::i18n::fr("le modèle"), &host))?;
-        Ok(Client { http, token, source, host })
+        let mirror = Mirror::new().map_err(|failure| hub_failure(failure, crate::kernel::i18n::fr("le modèle"), &host))?;
+        Ok(Client { mirror, token, source, host })
     }
 
-    async fn get(&self, url: &url::Url, what: &str) -> Result<reqwest::Response, String> {
-        let mut request = self.http.get(url.clone());
+    async fn get(&self, url: &url::Url, what: &str) -> Result<Answer, String> {
         let same_host = url::Url::parse(&self.source.endpoint).is_ok_and(|base| base.host_str() == url.host_str() && base.port_or_known_default() == url.port_or_known_default());
-        if let Some(token) = self.token.as_deref().filter(|_| same_host) {
-            let value = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}"))
-                .map_err(|_| crate::kernel::i18n::fr("le jeton contient des caractères interdits.").to_string())?;
-            request = request.header(reqwest::header::AUTHORIZATION, value);
-        }
-        request.send().await.map_err(|failure| request_failure(&failure, what, &request_host(url)))
+        let token = self.token.as_deref().filter(|_| same_host);
+        self.mirror.get(url, token).await.map_err(|failure| hub_failure(failure, what, &request_host(url)))
     }
 
     /// GET en suivant au plus 10 redirections. `Ok(Err(statut))` : la source refuse.
-    async fn follow(&self, address: &str, what: &str) -> Result<Result<Fetched, reqwest::StatusCode>, String> {
+    async fn follow(&self, address: &str, what: &str) -> Result<Result<Fetched, (u16, String)>, String> {
         let mut url = url::Url::parse(address).map_err(|_| crate::kernel::i18n::fr(format!("adresse illisible pour {what}.")))?;
         let (mut linked_etag, mut linked_size, mut etag) = (None, None, None);
         for _ in 0..10 {
             let response = self.get(&url, what).await?;
-            let header = |name: &str| response.headers().get(name).and_then(|value| value.to_str().ok()).map(str::to_string);
-            linked_etag = linked_etag.or_else(|| header("x-linked-etag"));
-            linked_size = linked_size.or_else(|| header("x-linked-size").and_then(|size| size.parse().ok()));
-            etag = etag.or_else(|| header("etag"));
-            let status = response.status();
-            if status.is_redirection() {
-                let location = header("location").ok_or_else(|| format!("{} redirige {what} sans adresse.", self.host))?;
+            linked_etag = linked_etag.or_else(|| response.header("x-linked-etag"));
+            linked_size = linked_size.or_else(|| response.header("x-linked-size").and_then(|size| size.parse().ok()));
+            etag = etag.or_else(|| response.header("etag"));
+            if response.redirects() {
+                let location = response.header("location").ok_or_else(|| format!("{} redirige {what} sans adresse.", self.host))?;
                 url = url.join(&location).map_err(|_| crate::kernel::i18n::fr(format!("{} redirige {what} vers une adresse illisible.", self.host)))?;
                 continue;
             }
-            if !status.is_success() {
-                return Ok(Err(status));
+            if let Some(refusal) = response.refusal() {
+                return Ok(Err(refusal));
             }
             return Ok(Ok(Fetched { response, linked_etag, linked_size, etag }));
         }
@@ -679,20 +592,25 @@ impl Client<'_> {
     async fn listing(&self, spec: &ModelSpec) -> Result<Listing, String> {
         let what = crate::kernel::i18n::fr(format!("le modèle {}", spec.repo));
         let base = format!("{}/api/models/{}/revision/main", self.source.endpoint, spec.repo);
-        let mut refused = reqwest::StatusCode::NOT_FOUND;
+        let mut refused = not_found();
         for address in [format!("{base}?blobs=true"), base] {
             match self.follow(&address, &what).await? {
                 Ok(fetched) => {
-                    let body = fetched.response.bytes().await.map_err(|failure| request_failure(&failure, &what, &self.host))?;
+                    let body = fetched.response.body().await.map_err(|failure| hub_failure(failure, &what, &self.host))?;
                     return serde_json::from_slice(&body)
                         .map_err(|_| crate::kernel::i18n::fr(format!("{} n’a pas répondu comme un dépôt Hugging Face pour {what} (liste des fichiers illisible).", self.host)));
                 }
-                Err(status) if matches!(status.as_u16(), 401 | 403) => return Err(status_failure(status, &what, &self.host)),
+                Err((code, status)) if matches!(code, 401 | 403) => return Err(status_failure(code, &status, &what, &self.host)),
                 Err(status) => refused = status,
             }
         }
-        Err(status_failure(refused, &what, &self.host))
+        Err(status_failure(refused.0, &refused.1, &what, &self.host))
     }
+}
+
+/// Ce qui est répondu tant qu’aucune adresse n’a refusé.
+fn not_found() -> (u16, String) {
+    (404, "404 Not Found".to_string())
 }
 
 /// Le téléchargement lui-même, vers le cache `cache`, comme `snapshot_download` de la bibliothèque Python : la liste
@@ -733,7 +651,7 @@ async fn download(
     }
     let dir = spec.snapshot_dir(cache, &revision);
     let blobs = spec.model_cache(cache).join("blobs");
-    let missing: Vec<usize> = crate::kernel::blocking::run(|| (0..spec.files.len()).filter(|index| !dir.join(spec.files[*index]).is_file()).collect());
+    let missing: Vec<usize> = crate::kernel::blocking::run(|| (0..spec.files.len()).filter(|index| !hf_cache::has_file(&dir.join(spec.files[*index]))).collect());
     let sizes: Option<u64> = missing.iter().map(|index| announced[*index].size).sum();
     let total = sizes.unwrap_or(total_hint);
     let mut before = 0u64;
@@ -744,20 +662,12 @@ async fn download(
         if let Some(sha) = &announced[index].sha256 {
             let blob = blobs.join(sha);
             // Le nom du contenu est son empreinte : comme Python, la taille suffit à l’accepter.
-            let same_size = crate::kernel::blocking::run(|| {
-                std::fs::metadata(&blob).is_ok_and(|meta| meta.is_file() && announced[index].size.is_none_or(|size| size == meta.len()))
-            });
+            let same_size = crate::kernel::blocking::run(|| hf_cache::content_size(&blob).is_some_and(|len| announced[index].size.is_none_or(|size| size == len)));
             if same_size {
                 let target = dir.join(file);
                 let io = |failure: std::io::Error| error(crate::kernel::i18n::fr(format!("écriture impossible dans le cache des modèles ({failure}).")));
                 // Une copie (Windows) peut peser des gigaoctets : hors du fil asynchrone.
-                crate::kernel::blocking::run(|| {
-                    if let Some(parent) = target.parent() {
-                        std::fs::create_dir_all(parent)?;
-                    }
-                    link_or_copy(&blob, &target)
-                })
-                .map_err(io)?;
+                crate::kernel::blocking::run(|| hf_cache::point_at(&blob, &target)).map_err(io)?;
                 before += announced[index].size.unwrap_or(0);
                 report(before, total.max(before));
                 continue;
@@ -771,12 +681,7 @@ async fn download(
     // Noté seulement une fois tous les fichiers en place : c’est la révision installée.
     let refs = spec.model_cache(cache).join("refs");
     let io = |failure: std::io::Error| error(crate::kernel::i18n::fr(format!("écriture impossible dans le cache des modèles ({failure}).")));
-    crate::kernel::blocking::run(|| {
-        std::fs::create_dir_all(&refs)?;
-        std::fs::write(refs.join("main.incomplete"), &revision)?;
-        std::fs::rename(refs.join("main.incomplete"), refs.join("main"))
-    })
-    .map_err(io)?;
+    crate::kernel::blocking::run(|| hf_cache::note_revision(&refs, &revision)).map_err(io)?;
     Ok(revision)
 }
 
@@ -797,10 +702,8 @@ async fn fetch_file(
     before: u64,
     report: &Arc<dyn Fn(u64, u64) + Send + Sync>,
 ) -> Result<u64, String> {
-    use sha2::{Digest, Sha256};
-    use tokio::io::AsyncWriteExt;
     let host = &client.host;
-    let mut refused = reqwest::StatusCode::NOT_FOUND;
+    let mut refused = not_found();
     let mut fetched = None;
     let mut attempts = vec![revision];
     if revision != "main" {
@@ -812,20 +715,17 @@ async fn fetch_file(
                 fetched = Some(found);
                 break;
             }
-            Err(status) if matches!(status.as_u16(), 401 | 403) => return Err(status_failure(status, file, host)),
+            Err((code, status)) if matches!(code, 401 | 403) => return Err(status_failure(code, &status, file, host)),
             Err(status) => refused = status,
         }
     }
     let Some(Fetched { mut response, linked_etag, linked_size, etag }) = fetched else {
-        return Err(status_failure(refused, file, host));
+        return Err(status_failure(refused.0, &refused.1, file, host));
     };
     let expected_sha = announced.sha256.clone().or_else(|| linked_etag.as_deref().and_then(sha256_like));
     let expected_size = announced.size.or(linked_size).or(response.content_length());
     let io = |failure: std::io::Error| crate::kernel::i18n::fr(format!("écriture impossible dans le cache des modèles ({failure})."));
-    tokio::fs::create_dir_all(blobs).await.map_err(io)?;
-    let partial = blobs.join(format!("{}.incomplete", file.replace(['/', '\\'], "_")));
-    let mut out = tokio::fs::File::create(&partial).await.map_err(io)?;
-    let mut hasher = Sha256::new();
+    let mut incoming = Incoming::create(blobs, &file.replace(['/', '\\'], "_")).await.map_err(io)?;
     let mut received = 0u64;
     let total = total.max(before + expected_size.unwrap_or(0));
     loop {
@@ -833,27 +733,25 @@ async fn fetch_file(
             Ok(Some(chunk)) => chunk,
             Ok(None) => break,
             Err(failure) => {
-                crate::kernel::best_effort::remove_file_async(&partial).await;
-                return Err(request_failure(&failure, file, host));
+                incoming.discard().await;
+                return Err(hub_failure(failure, file, host));
             }
         };
-        hasher.update(&chunk);
-        out.write_all(&chunk).await.map_err(io)?;
+        let chunk = chunk.as_ref();
+        incoming.write(chunk).await.map_err(io)?;
         received += chunk.len() as u64;
         report(before + received, total.max(before + received));
     }
-    out.flush().await.map_err(io)?;
-    drop(out);
-    let digest: String = crate::kernel::hex::encode(&hasher.finalize());
+    let (partial, digest) = incoming.close().await.map_err(io)?;
     if let Some(expected) = &expected_sha {
         if digest != *expected {
-            crate::kernel::best_effort::remove_file_async(&partial).await;
+            hf_cache::reject(&partial).await;
             return Err(crate::kernel::i18n::fr(format!(
                 "le fichier {file} reçu de {host} n’a pas l’empreinte que la source annonce : fichier écarté (téléchargement abîmé). Réessayez."
             )));
         }
     } else if let Some(size) = expected_size.filter(|size| *size != received) {
-        crate::kernel::best_effort::remove_file_async(&partial).await;
+        hf_cache::reject(&partial).await;
         return Err(crate::kernel::i18n::fr(format!("le fichier {file} reçu de {host} est incomplet ({received} octets sur {size}) : fichier écarté. Réessayez.")));
     }
     // Le nom du contenu, comme la bibliothèque Python : `X-Linked-Etag` (fichiers LFS), sinon `ETag`, sinon l’empreinte.
@@ -862,68 +760,14 @@ async fn fetch_file(
         .map(|etag| etag.trim_start_matches("W/").replace('"', ""))
         .filter(|etag| !etag.is_empty() && !etag.contains(['/', '\\', '.']))
         .unwrap_or(digest);
-    let blob = blobs.join(name);
-    tokio::fs::rename(&partial, &blob).await.map_err(io)?;
-    if let Some(parent) = target.parent() {
-        tokio::fs::create_dir_all(parent).await.map_err(io)?;
-    }
-    link(&blob, target).map_err(io)?;
+    hf_cache::store(&partial, &blobs.join(name), target).await.map_err(io)?;
     Ok(received)
-}
-
-/// Chemin de `blobs/<etag>` vu du dossier de `snapshots/<révision>/<fichier>` : remonter jusqu’au dossier du
-/// modèle, puis descendre dans `blobs`.
-fn relative_blob(blob: &Path, pointer: &Path) -> PathBuf {
-    let model = blob.parent().and_then(Path::parent).unwrap_or(Path::new("."));
-    let depth = pointer.parent().and_then(|parent| parent.strip_prefix(model).ok()).map_or(0, |rest| rest.components().count());
-    let mut relative = PathBuf::new();
-    for _ in 0..depth {
-        relative.push("..");
-    }
-    relative.push("blobs");
-    relative.push(blob.file_name().unwrap_or_default());
-    relative
-}
-
-/// `snapshots/<révision>/<fichier>` désigne `blobs/<etag>` par un lien relatif, comme la bibliothèque Python.
-/// Sous Windows, où un lien demande souvent des droits, le contenu est déplacé à la place.
-fn link(blob: &Path, pointer: &Path) -> std::io::Result<()> {
-    crate::kernel::best_effort::remove_file(pointer);
-    let relative = relative_blob(blob, pointer);
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(&relative, pointer)
-    }
-    #[cfg(windows)]
-    {
-        if std::os::windows::fs::symlink_file(&relative, pointer).is_ok() {
-            return Ok(());
-        }
-        std::fs::rename(blob, pointer)
-    }
-}
-
-/// Un deuxième lien vers un contenu que d’autres révisions désignent déjà : il ne doit pas être déplacé. Sous
-/// Windows sans droit de créer un lien symbolique, un lien physique, sinon une copie.
-fn link_or_copy(blob: &Path, pointer: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        link(blob, pointer)
-    }
-    #[cfg(windows)]
-    {
-        crate::kernel::best_effort::remove_file(pointer);
-        let relative = relative_blob(blob, pointer);
-        if std::os::windows::fs::symlink_file(&relative, pointer).is_ok() || std::fs::hard_link(blob, pointer).is_ok() {
-            return Ok(());
-        }
-        std::fs::copy(blob, pointer).map(|_| ())
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::adapters::hf_cache::{link, link_or_copy};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     fn source(endpoint: &str, origin: Origin) -> Source {

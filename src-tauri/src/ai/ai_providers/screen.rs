@@ -6,10 +6,8 @@ use crate::ai::adapters::service_http::Body;
 /// État local d’une capacité : le modèle téléchargé par Alfred, s’il en a un.
 pub(super) fn local_status(state: &AppState, capability: Capability) -> Value {
     let model = match capability {
-        Capability::Embeddings => Some(state.port::<dyn Embeddings>().status(state)),
-        Capability::Ocr => Some(state.port::<dyn Documents>().ocr_status(state)),
         Capability::Decisions => Some(crate::ai::decisions::model_status(state)),
-        _ => None,
+        _ => local_engine(state, capability).and_then(|engine| engine.status(state, capability)),
     };
     json!({
         "available": capability.has_local(),
@@ -43,14 +41,10 @@ pub(super) fn decide_shown(state: &AppState, capability: Capability) -> (Option<
 
 /// Le nom du modèle local d’une fonctionnalité (celui choisi, même s’il manque encore), pour le dire à l’écran.
 pub fn local_model_label(state: &AppState, capability: Capability) -> Option<String> {
-    match capability {
-        Capability::Transcription => {
-            let dictation = state.port::<dyn Dictation>();
-            let wanted = crate::ai::ai_local::read_wanted(state, capability)
-                .and_then(|id| dictation.model(&id).map(|level| level.label.to_string()));
-            wanted.or_else(|| dictation.choice(state).ok().map(|choice| choice.label))
-        }
-        _ => local_status(state, capability)["model"].as_str().map(str::to_string),
+    let wanted = crate::ai::ai_local::read_wanted(state, capability);
+    match local_engine(state, capability) {
+        Some(engine) => engine.model_name(state, capability, wanted.as_deref()),
+        None => local_status(state, capability)["model"].as_str().map(str::to_string),
     }
 }
 
@@ -168,7 +162,7 @@ pub(super) async fn set_module_provider(state: &Arc<AppState>, args: &Value) -> 
     let steps = blocking(move || {
         save_choice(&worker, &Scope::Module(module.clone(), capability), &args)?;
         if module == MEMORY_SCOPE {
-            worker.port::<dyn Choices>().allow_online(&worker)?;
+            worker.port::<dyn MemoryConsent>().allow_online(&worker)?;
         }
         if args["mode"] == "auto" {
             agree(&worker, &module, capability)?;
@@ -184,10 +178,8 @@ pub(super) async fn set_module_provider(state: &Arc<AppState>, args: &Value) -> 
 /// Ce qui suit un changement : la voix se refait avec le nouveau fournisseur, la recherche par le sens recalcule son
 /// index si le modèle a changé.
 pub(super) async fn changed(state: &Arc<AppState>, capability: Capability) {
-    match capability {
-        Capability::Transcription | Capability::Speech => state.port::<dyn Dictation>().reload(state).await,
-        Capability::Embeddings => state.port::<dyn Embeddings>().provider_changed(),
-        _ => {}
+    if let Some(engine) = local_engine(state, capability) {
+        engine.provider_changed(state, capability).await;
     }
     state.emit("ai:providers", json!({ "capability": capability.id() }));
 }

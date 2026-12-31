@@ -27,14 +27,14 @@ use serde_json::{json, Value};
 use super::journal::{self, Choice, Entry, Named, Status};
 use super::store::{normal, Source};
 use super::{model, Decided, Definition, Outcome, Owner, Reading, Waited, WAIT};
-use crate::agents::api::{Roster, Routable};
+use crate::ai::api::{Routable, Workforce};
 use crate::pill::api::{Activity, Exchanges};
 use crate::kernel::error::{arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
 pub use crate::ai::api::{By, Routed, Target, ROUTING_ID as ID};
 /// Le choix « Alfred s’en occupe ».
-pub const ALFRED: &str = crate::agents::api::ALFRED;
+pub use crate::ai::api::ALFRED;
 /// Le choix « la suite de l’échange en cours » (AP-127) : à l’agent qui vient de parler, sinon à Alfred. Le modèle lit ce
 /// nom ; aucun agent ne peut le porter (« : »).
 pub const FOLLOWS: &str = "alfred:suite";
@@ -69,7 +69,7 @@ pub fn option_text(name: &str, mission: &str, skills: &[String]) -> String {
 }
 
 pub fn definition(state: &AppState) -> AppResult<Definition> {
-    let mut choices: Vec<(String, String, String)> = state.port::<dyn Roster>().routable(state)?
+    let mut choices: Vec<(String, String, String)> = state.port::<dyn Workforce>().routable(state)?
         .into_iter()
         .map(|agent| {
             let text = option_text(&agent.name, &agent.mission, &agent.skills);
@@ -205,8 +205,8 @@ fn subject(state: &AppState) -> Option<Target> {
     let since = crate::kernel::clock::now_millis() - SUBJECT_MS;
     let agent = memory().subject.get(&space).filter(|subject| subject.at > since)?.agent.clone()?;
     crate::kernel::blocking::run(|| {
-        let found = state.port::<dyn Roster>().find(state, &agent).ok().flatten()?;
-        Some(Target { id: agent, name: found.definition.name })
+        let found = state.port::<dyn Workforce>().name_of(state, &agent)?;
+        Some(Target { id: agent, name: found })
     })
 }
 
@@ -409,7 +409,7 @@ fn judged(state: &Arc<AppState>, decided: Decided, speaking: Option<Target>, hel
     // La sortie est vérifiée contre les agents du moment : un agent retiré entre-temps ne reçoit rien.
     let choice = decided.choice.clone();
     let target = crate::kernel::blocking::run(|| {
-        let agents = state.port::<dyn Roster>().routable(state).ok()?;
+        let agents = state.port::<dyn Workforce>().routable(state).ok()?;
         let agent = agents.iter().find(|agent| agent.id == choice)?;
         trusted(state, &agents, agent).then(|| Target { id: agent.id.clone(), name: agent.name.clone() })
     });
@@ -425,7 +425,7 @@ fn named(state: &AppState, id: &str) -> Named {
     } else if id == FOLLOWS {
         crate::kernel::i18n::tr("Suite de l’échange")
     } else {
-        state.port::<dyn Roster>().find(state, id).ok().flatten().map_or_else(|| id.to_string(), |found| found.definition.name)
+        state.port::<dyn Workforce>().name_of(state, id).unwrap_or_else(|| id.to_string())
     };
     Named { id: id.to_string(), name }
 }
@@ -464,7 +464,7 @@ pub fn routed_context(by: By) -> Value {
 /// Les agents dont Alfred n’a pas encore écrit les exemples de départ pour leur fiche du moment : (identifiant, texte
 /// de la fiche). Deux au plus par tour, pour ne pas alourdir sa consigne.
 pub fn missing_examples(state: &AppState) -> Vec<(String, String)> {
-    let Ok(agents) = state.port::<dyn Roster>().routable(state) else { return Vec::new() };
+    let Ok(agents) = state.port::<dyn Workforce>().routable(state) else { return Vec::new() };
     let Ok(store) = super::store(state, ID) else { return Vec::new() };
     super::depart::missing(&store, &agents)
         .into_iter()
@@ -701,7 +701,7 @@ pub fn routed_finished(state: &AppState, agent: &str, request: &str) -> bool {
 
 /// `reroute` : l’agent dit que la demande confiée par l’aiguilleur n’est pas pour lui.
 pub fn reroute(state: &AppState, conversation: &str) -> AppResult<Value> {
-    let agent = state.port::<dyn Roster>().agent_of(state, conversation);
+    let agent = state.port::<dyn Workforce>().agent_of(state, conversation);
     let key = at_agent(state, &agent);
     let request = {
         let mut memory = memory();

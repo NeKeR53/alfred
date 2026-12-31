@@ -4,10 +4,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
-use serde_json::Value;
+use serde_json::{json, Value};
 
-use super::api::{Block, Models, Ocr, Options, Reading, Showing, Source, Writing};
-use crate::kernel::error::AppResult;
+use super::api::{Block, Ocr, Options, Reading, Showing, Source, Writing};
+use crate::ai::api::{Capability, LocalEngine};
+use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::ports::Ports;
 use crate::kernel::state::AppState;
 
@@ -73,21 +74,57 @@ impl Showing for Viewer {
 
 struct LocalModels;
 
-impl Models for LocalModels {
-    fn ocr_status(&self, state: &AppState) -> Value {
-        crate::documents::ocr::model_status(state)
-    }
+const READERS: [Capability; 2] = [Capability::Ocr, Capability::Vision];
 
-    fn download_ocr(&self, state: &Arc<AppState>) -> AppResult<Value> {
-        crate::documents::ocr::download(state.clone()).map(|()| crate::documents::ocr::model_status(state))
-    }
+async fn vision(state: &Arc<AppState>, command: &str, args: Value) -> AppResult<Value> {
+    crate::documents::vision::handle(state, command, &args).await.unwrap_or(Ok(Value::Null))
+}
 
-    fn vision_ready(&self, state: &AppState) -> bool {
-        crate::documents::vision::available() && crate::documents::vision::model_status(state)["status"] == "ready"
+impl LocalEngine for LocalModels {
+    fn capabilities(&self) -> &'static [Capability] {
+        &READERS
     }
-
-    fn vision_command<'a>(&'a self, state: &'a Arc<AppState>, command: &'a str, args: &'a Value) -> BoxFuture<'a, Option<AppResult<Value>>> {
-        Box::pin(crate::documents::vision::handle(state, command, args))
+    fn ready(&self, state: &AppState, capability: Capability) -> bool {
+        match capability {
+            Capability::Vision => crate::documents::vision::available() && crate::documents::vision::model_status(state)["status"] == "ready",
+            _ => crate::documents::ocr::model_status(state)["status"] == "ready",
+        }
+    }
+    fn status(&self, state: &AppState, capability: Capability) -> Option<Value> {
+        (capability == Capability::Ocr).then(|| crate::documents::ocr::model_status(state))
+    }
+    fn offer<'a>(&'a self, state: &'a Arc<AppState>, capability: Capability) -> BoxFuture<'a, AppResult<Value>> {
+        Box::pin(async move {
+            if capability == Capability::Vision {
+                return vision(state, "vision.model", Value::Null).await;
+            }
+            let state = state.clone();
+            tokio::task::spawn_blocking(move || crate::documents::ocr::model_status(&state)).await.map_err(|_| AppError::new("L’état du modèle n’a pas pu être lu."))
+        })
+    }
+    fn serve<'a>(&'a self, state: &'a Arc<AppState>, capability: Capability, model: &'a str) -> BoxFuture<'a, AppResult<()>> {
+        Box::pin(async move {
+            if capability == Capability::Vision {
+                vision(state, "vision.use", json!({ "level": model })).await?;
+            }
+            Ok(())
+        })
+    }
+    fn download<'a>(&'a self, state: &'a Arc<AppState>, capability: Capability, model: &'a str) -> BoxFuture<'a, Option<AppResult<Value>>> {
+        Box::pin(async move {
+            if capability == Capability::Vision {
+                return crate::documents::vision::handle(state, "vision.download", &json!({ "level": model })).await;
+            }
+            Some(crate::documents::ocr::download(state.clone()).map(|()| crate::documents::ocr::model_status(state)))
+        })
+    }
+    fn remove<'a>(&'a self, state: &'a Arc<AppState>, capability: Capability, model: &'a str) -> BoxFuture<'a, Option<AppResult<Value>>> {
+        Box::pin(async move {
+            if capability != Capability::Vision {
+                return None;
+            }
+            crate::documents::vision::handle(state, "vision.remove", &json!({ "level": model })).await
+        })
     }
 }
 
@@ -96,5 +133,5 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn Reading>(Arc::new(Reader));
     ports.provide::<dyn Writing>(Arc::new(Writer));
     ports.provide::<dyn Showing>(Arc::new(Viewer));
-    ports.provide::<dyn Models>(Arc::new(LocalModels));
+    ports.join::<dyn LocalEngine>(Arc::new(LocalModels));
 }

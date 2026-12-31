@@ -27,17 +27,12 @@ use base64::Engine as _;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::functions::api::Embeddings;
-use crate::voice::api::Dictation;
-use crate::documents::api::Models as Documents;
-use crate::meetings::api::Models as Meetings;
-use crate::memory::api::Choices;
 use crate::kernel::blocking::blocking;
 use crate::accounts::api::{field, Secrets};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
-pub use crate::ai::api::{json_in, setup_needed, wav_bytes, Audio, Capability, ChatMessage, ChatOptions, Part, Provider, RemoteProvider, Segment, Transcript};
+pub use crate::ai::api::{LocalEngine, MemoryConsent, json_in, setup_needed, wav_bytes, Audio, Capability, ChatMessage, ChatOptions, Part, Provider, RemoteProvider, Segment, Transcript};
 
 mod calls;
 mod choices;
@@ -196,6 +191,11 @@ pub fn normalize_base_url(text: &str) -> Result<String, String> {
         base = format!("{}/v1", base.trim_end_matches('/'));
     }
     Ok(base)
+}
+
+/// Le domaine dont un modèle de cet ordinateur sert `capability` ; `None` : les décisions, le modèle de langage.
+pub(crate) fn local_engine(state: &AppState, capability: Capability) -> Option<Arc<dyn LocalEngine>> {
+    state.ports.all::<dyn LocalEngine>().into_iter().find(|engine| engine.capabilities().contains(&capability))
 }
 
 #[cfg(test)]

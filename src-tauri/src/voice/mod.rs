@@ -770,7 +770,7 @@ async fn remove_whisper_level(state: &Arc<AppState>, id: &str) -> AppResult<Valu
     }
     level
         .spec
-        .remove_from_cache(&crate::ai::api::hub_cache())
+        .discard()
         .map_err(|error| AppError::new(format!("{id} n’a pas pu être supprimé : {error}.")))?;
     state.emit(dictation_models::EVENT, Value::Null);
     whisper_levels(state)

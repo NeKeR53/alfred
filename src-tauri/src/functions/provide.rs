@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
 use super::api::*;
+use crate::ai::api::{Capability, LocalEngine};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::ports::Ports;
 use crate::kernel::space::Space;
@@ -29,6 +30,7 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn ModuleData>(Arc::new(HeldData));
     crate::space::api::plugs::DATA.plug(Arc::new(HeldData));
     ports.provide::<dyn Embeddings>(Arc::new(HeldEmbeddings));
+    ports.join::<dyn LocalEngine>(Arc::new(HeldEmbeddings));
 }
 
 struct HeldFunctions;
@@ -216,27 +218,39 @@ impl Embeddings for HeldEmbeddings {
         module_semantic::excluded(state)
     }
 
-    fn serving(&self, state: &AppState) -> bool {
-        module_semantic::serving(state)
-    }
 
-    fn status(&self, state: &AppState) -> Value {
-        module_semantic::model_status(state)
-    }
 
-    fn download<'a>(&'a self, state: &'a Arc<AppState>) -> BoxFuture<'a, Option<AppResult<Value>>> {
-        Box::pin(async move { module_semantic::handle(state, "semantic.download", &Value::Null).await })
-    }
-
-    fn remove_former(&self, state: &AppState, repo: &str) -> AppResult<()> {
-        module_semantic::remove_former(state, repo)
-    }
-
-    fn provider_changed(&self) {
-        module_semantic::provider_changed();
-    }
 
     fn warm(&self, state: &Arc<AppState>) {
         module_semantic::warm(state);
+    }
+}
+
+impl LocalEngine for HeldEmbeddings {
+    fn capabilities(&self) -> &'static [Capability] {
+        &[Capability::Embeddings]
+    }
+    fn ready(&self, state: &AppState, _capability: Capability) -> bool {
+        module_semantic::serving(state)
+    }
+    fn status(&self, state: &AppState, _capability: Capability) -> Option<Value> {
+        Some(module_semantic::model_status(state))
+    }
+    fn offer<'a>(&'a self, state: &'a Arc<AppState>, _capability: Capability) -> BoxFuture<'a, AppResult<Value>> {
+        let state = state.clone();
+        Box::pin(async move { tokio::task::spawn_blocking(move || module_semantic::model_status(&state)).await.map_err(|_| AppError::new("L’état du modèle n’a pas pu être lu.")) })
+    }
+    fn download<'a>(&'a self, state: &'a Arc<AppState>, _capability: Capability, _model: &'a str) -> BoxFuture<'a, Option<AppResult<Value>>> {
+        Box::pin(async move { module_semantic::handle(state, "semantic.download", &Value::Null).await })
+    }
+    fn remove<'a>(&'a self, state: &'a Arc<AppState>, _capability: Capability, model: &'a str) -> BoxFuture<'a, Option<AppResult<Value>>> {
+        let (state, model) = (state.clone(), model.to_string());
+        Box::pin(async move { Some(crate::kernel::blocking::blocking(move || module_semantic::remove_former(&state, &model).map(|()| Value::Null)).await) })
+    }
+    fn provider_changed<'a>(&'a self, _state: &'a Arc<AppState>, _capability: Capability) -> BoxFuture<'a, ()> {
+        Box::pin(async { module_semantic::provider_changed() })
+    }
+    fn secrets_changed(&self) {
+        module_semantic::provider_changed()
     }
 }

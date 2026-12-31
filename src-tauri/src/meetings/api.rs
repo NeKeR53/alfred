@@ -88,10 +88,6 @@ pub trait Followups: Send + Sync {
 
 /// Les modèles dont les réunions se servent.
 pub trait Models: Send + Sync {
-    fn diarization_status(&self, state: &AppState) -> Value;
-    fn diarization_installed(&self, state: &AppState) -> bool;
-    /// Lance le téléchargement et rend l’état du modèle.
-    fn download_diarization(&self, state: &Arc<AppState>) -> Value;
     /// Le modèle de transcription local qui sert (identifiant, fichier).
     fn transcription_model(&self, state: &AppState) -> AppResult<(String, PathBuf)>;
 }

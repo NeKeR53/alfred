@@ -152,6 +152,124 @@ pub trait Routing: Send + Sync {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Ce que l’IA demande aux domaines d’au-dessus
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Un domaine dont un modèle de cet ordinateur sert une ou plusieurs capacités. Plusieurs le tiennent.
+pub trait LocalEngine: Send + Sync {
+    fn capabilities(&self) -> &'static [Capability];
+    /// Le modèle est là et prêt à servir.
+    fn ready(&self, state: &AppState, capability: Capability) -> bool;
+    /// L’état du modèle unique (`status`, `sizeMb`, `model`) ; `None` : la capacité n’en a pas un seul à montrer.
+    fn status(&self, _state: &AppState, _capability: Capability) -> Option<Value> {
+        None
+    }
+    /// Ce qu’il faut pour montrer le choix des modèles : l’état du modèle, ses niveaux ou ses voix.
+    fn offer<'a>(&'a self, state: &'a Arc<AppState>, capability: Capability) -> BoxFuture<'a, AppResult<Value>>;
+    /// Le nom du modèle qui sert ou qui est choisi (`wanted`), même absent.
+    fn model_name(&self, state: &AppState, capability: Capability, _wanted: Option<&str>) -> Option<String> {
+        self.status(state, capability)?["model"].as_str().map(str::to_string)
+    }
+    /// Sert ce modèle, qui est là.
+    fn serve<'a>(&'a self, _state: &'a Arc<AppState>, _capability: Capability, _model: &'a str) -> BoxFuture<'a, AppResult<()>> {
+        Box::pin(async { Ok(()) })
+    }
+    /// Sert le modèle d’un fichier indiqué à la main.
+    fn serve_file<'a>(&'a self, state: &'a Arc<AppState>, capability: Capability, _path: &'a str) -> BoxFuture<'a, AppResult<()>> {
+        self.serve(state, capability, "file")
+    }
+    /// Lance le téléchargement de `model` ; `None` : rien à télécharger.
+    fn download<'a>(&'a self, state: &'a Arc<AppState>, capability: Capability, model: &'a str) -> BoxFuture<'a, Option<AppResult<Value>>>;
+    /// Efface un modèle téléchargé ; `None` : il ne se supprime pas d’ici.
+    fn remove<'a>(&'a self, _state: &'a Arc<AppState>, _capability: Capability, _model: &'a str) -> BoxFuture<'a, Option<AppResult<Value>>> {
+        Box::pin(async { None })
+    }
+    /// Le fournisseur de la capacité vient de changer.
+    fn provider_changed<'a>(&'a self, _state: &'a Arc<AppState>, _capability: Capability) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+    /// Ce qui est secret vient de changer.
+    fn secrets_changed(&self) {}
+}
+
+/// Les harnais d’agent : l’identifiant que gardent les réglages et les conversations.
+pub const HARNESSES: [&str; 3] = ["claude", "codex", "opencode"];
+
+/// Nom affiché d’un identifiant de harnais ; inconnu, il se dit tel quel.
+pub fn harness_name(id: &str) -> &str {
+    match id {
+        "claude" => "Claude Code",
+        "codex" => "Codex",
+        "opencode" => "OpenCode",
+        other => other,
+    }
+}
+
+/// Une valeur d’option de harnais (modèle, effort) sans rien qui puisse sortir de son argument.
+pub fn simple_value(name: &str, value: &str) -> AppResult<()> {
+    let valid = !value.is_empty()
+        && value.len() <= 200
+        && value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '/' | '[' | ']'));
+    if valid {
+        Ok(())
+    } else {
+        Err(AppError::new(format!("Option d’agent invalide : {name}.")))
+    }
+}
+
+/// Le harnais et le modèle sur lesquels travaille un agent ; ce qui manque est le choix par défaut.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModelChoice {
+    pub provider: Option<String>,
+    pub model: Option<String>,
+}
+
+/// Sur quel modèle travaille un agent : ce qu’il faut savoir pour garder un secret.
+pub trait AgentModels: Send + Sync {
+    /// La session ouverte de cette conversation ; `None` sans session.
+    fn of_conversation(&self, state: &AppState, conversation: &str) -> Option<ModelChoice>;
+    /// Le modèle propre d’un module ; `None` s’il n’en a pas.
+    fn of_module(&self, state: &AppState, module: &str) -> Option<ModelChoice>;
+    /// Le modèle réglé sur la fiche d’un agent qui peut travailler.
+    fn of_agent(&self, state: &AppState, agent: &str) -> AppResult<ModelChoice>;
+}
+
+/// Un agent à qui confier une demande : identifiant, nom, mission, et ce que couvrent ses skills.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Routable {
+    pub id: String,
+    pub name: String,
+    pub mission: String,
+    pub skills: Vec<String>,
+}
+
+/// L’identifiant d’Alfred parmi les agents.
+pub const ALFRED: &str = "alfred";
+
+/// Ceux à qui une demande peut aller.
+pub trait Workforce: Send + Sync {
+    /// Les agents de métier.
+    fn routable(&self, state: &AppState) -> AppResult<Vec<Routable>>;
+    /// Le nom d’un agent, s’il existe.
+    fn name_of(&self, state: &AppState, agent: &str) -> Option<String>;
+    /// L’agent d’une conversation, Alfred sinon.
+    fn agent_of(&self, state: &AppState, conversation: &str) -> String;
+}
+
+/// La mémoire peut-elle faire travailler un service en ligne ?
+pub trait MemoryConsent: Send + Sync {
+    fn uses_online(&self, state: &AppState) -> AppResult<bool>;
+    /// L’utilisateur vient de choisir le modèle qui range.
+    fn allow_online(&self, state: &AppState) -> AppResult<()>;
+}
+
+/// Ce que d’autres fichiers ajoutent à la déclaration d’un module.
+pub trait ModuleAdditions: Send + Sync {
+    /// Complète le manifeste, en mémoire.
+    fn add(&self, root: &Path, manifest: &mut ModuleManifest);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Capacités
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -338,30 +456,10 @@ pub fn unsupported(spec: &ModelSpec, installed: &Installed, detail: &str) -> Str
     ))
 }
 
-/// Dossier de Hugging Face, comme ses bibliothèques le calculent : `HF_HOME`, puis `XDG_CACHE_HOME/huggingface`, puis
-/// `~/.cache/huggingface`. (hf-hub 1.0 ne lit que `HOME`, absente sous Windows : Alfred lui donne le cache.)
-pub(crate) fn hf_home(env: impl Fn(&str) -> Option<String>) -> PathBuf {
-    if let Some(home) = env("HF_HOME") {
-        return PathBuf::from(home);
-    }
-    if let Some(cache) = env("XDG_CACHE_HOME") {
-        return Path::new(&cache).join("huggingface");
-    }
-    let home = env("HOME").or_else(|| env("USERPROFILE")).map(PathBuf::from).unwrap_or_default();
-    home.join(".cache").join("huggingface")
-}
-
-pub(crate) fn hub_cache_in(env: impl Fn(&str) -> Option<String>) -> PathBuf {
-    env("HF_HUB_CACHE").or_else(|| env("HUGGINGFACE_HUB_CACHE")).map(PathBuf::from).unwrap_or_else(|| hf_home(env).join("hub"))
-}
-
-/// Cache Hugging Face : `HF_HUB_CACHE`, puis `HUGGINGFACE_HUB_CACHE`, puis `hub` dans le dossier de Hugging Face.
+/// Le cache Hugging Face de ce poste, pour les essais qui lisent un vrai modèle.
+#[cfg(test)]
 pub fn hub_cache() -> PathBuf {
-    hub_cache_in(env)
-}
-
-pub(crate) fn env(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|value| !value.trim().is_empty())
+    crate::ai::model_files::hub_cache()
 }
 
 /// La décision « à quel agent va cette demande ».

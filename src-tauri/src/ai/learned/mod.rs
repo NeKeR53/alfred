@@ -138,7 +138,7 @@ fn starts(state: &AppState, id: &str) -> AppResult<Vec<Example>> {
     if id != pastille::ID {
         return Ok(Vec::new());
     }
-    let agents = state.port::<dyn crate::agents::api::Roster>().routable(state)?;
+    let agents = state.port::<dyn crate::ai::api::Workforce>().routable(state)?;
     let store = store(state, id)?;
     depart::prune(&store, &agents)?;
     Ok(depart::examples(&store, &agents))

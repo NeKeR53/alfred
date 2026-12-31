@@ -943,7 +943,7 @@ pub fn remove_former(state: &AppState, repo: &str) -> AppResult<()> {
         current.former.take_if(|former| former.model() == repo);
     }
     let failed = |error: std::io::Error| AppError::new(format!("{repo} n’a pas pu être supprimé : {error}."));
-    model.spec.remove_from_cache(&crate::ai::api::hub_cache()).map_err(failed)?;
+    model.spec.discard().map_err(failed)?;
     // La copie des premières versions d’Alfred, dans ses données.
     for file in model.spec.files {
         crate::kernel::best_effort::missing_ok(std::fs::remove_file(state.data_dir.join("models").join(model.spec.legacy_dir).join(file))).map_err(failed)?;

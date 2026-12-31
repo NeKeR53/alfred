@@ -79,14 +79,6 @@ pub trait Microphone: Send + Sync {
 
 /// Les modèles de dictée et de voix, et leurs réglages.
 pub trait Dictation: Send + Sync {
-    /// Une commande `voice.*`, telle que l’écran l’envoie ; `None` : inconnue.
-    fn command<'a>(&'a self, state: &'a Arc<AppState>, command: &'a str, args: &'a Value) -> BoxFuture<'a, Option<AppResult<Value>>>;
-    /// Les réglages de la voix, tels qu’ils sont rangés.
-    fn settings(&self, state: &AppState) -> AppResult<Value>;
-    /// De quoi montrer la voix d’Alfred parmi les modèles.
-    fn speech_setup(&self, state: &AppState) -> AppResult<SpeechSetup>;
-    /// La dictée locale est prête : modèle choisi et présent.
-    fn ready(&self, state: &AppState) -> bool;
     /// Le modèle de transcription choisi, présent ou non.
     fn choice(&self, state: &AppState) -> AppResult<DictationChoice>;
     fn model(&self, id: &str) -> Option<Model>;
@@ -100,8 +92,6 @@ pub trait Dictation: Send + Sync {
     fn download(&self, state: &Arc<AppState>, id: &str, done: Downloaded) -> AppResult<()>;
     /// La dictée se sert tout de suite de `id`, déjà téléchargé.
     fn use_model<'a>(&'a self, state: &'a Arc<AppState>, id: &'a str) -> BoxFuture<'a, AppResult<()>>;
-    /// Un fournisseur de la dictée ou de la voix a changé.
-    fn reload<'a>(&'a self, state: &'a Arc<AppState>) -> BoxFuture<'a, ()>;
     /// Un transcripteur local à soi, sur ce modèle.
     fn transcriber(&self, state: &AppState, model: PathBuf, language: &str) -> AppResult<Arc<dyn Transcriber>>;
 }
@@ -146,19 +136,6 @@ pub struct Model {
     pub label: &'static str,
     /// Son fichier, s’il est sur cet ordinateur.
     pub path: Option<PathBuf>,
-}
-
-/// La voix d’Alfred : ce qui sert, ce qu’il lui faut, et les fichiers Kokoro indiqués.
-#[derive(Debug, Clone)]
-pub struct SpeechSetup {
-    pub backend: String,
-    /// La carte graphique suffit à la voix d’Alfred.
-    pub fits: bool,
-    /// Taille du modèle de la voix d’Alfred.
-    pub bytes: u64,
-    pub kokoro_python: Option<PathBuf>,
-    pub kokoro_model: Option<PathBuf>,
-    pub kokoro_voices: Option<PathBuf>,
 }
 
 /// Les voix qui ne sont pas dans la bibliothèque.

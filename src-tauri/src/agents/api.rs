@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::kernel::app_db::AgentScope;
-use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::error::AppResult;
 use crate::kernel::space::{valid_id, Space};
 use crate::kernel::state::AppState;
 
@@ -27,10 +27,6 @@ pub trait Roster: Send + Sync {
     /// Alfred, Builder, puis les fiches de l’espace.
     fn all(&self, state: &AppState) -> AppResult<Vec<Agent>>;
     fn find(&self, state: &AppState, id: &str) -> AppResult<Option<Agent>>;
-    /// La fiche, si l’agent peut travailler ; sinon l’erreur dit pourquoi.
-    fn usable(&self, state: &AppState, id: &str) -> AppResult<Agent>;
-    /// Les agents de métier à qui confier une demande.
-    fn routable(&self, state: &AppState) -> AppResult<Vec<Routable>>;
     /// Agent d’une conversation, Alfred sinon.
     fn agent_of(&self, state: &AppState, conversation: &str) -> String;
     fn bind_delegate(&self, state: &AppState, conversation: &str, agent: &str) -> AppResult<()>;
@@ -46,8 +42,6 @@ pub trait Roster: Send + Sync {
 
 /// Ce qu’un module dit de ses agents dans `module.json` et dans ses réglages (`module_agent`).
 pub trait ModuleAgents: Send + Sync {
-    /// Harnais, modèle et effort propres au module ; `None` s’il n’en a pas.
-    fn module_harness(&self, state: &AppState, module: &str) -> Option<Harness>;
     /// Ce que `check` dit de `agent` dans `module.json`.
     fn agent_problems(&self, agent: &crate::space::api::ModuleAgent) -> Vec<String>;
 }
@@ -192,17 +186,8 @@ pub struct PageCheck<'a> {
     pub agent: &'a AgentPageDecl,
 }
 
-/// Une valeur d’option de harnais (modèle, effort) sans rien qui puisse sortir de son argument.
-pub fn simple_value(name: &str, value: &str) -> AppResult<()> {
-    let valid = !value.is_empty()
-        && value.len() <= 200
-        && value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '/' | '[' | ']'));
-    if valid {
-        Ok(())
-    } else {
-        Err(AppError::new(format!("Option d’agent invalide : {name}.")))
-    }
-}
+pub use crate::ai::api::simple_value;
+use crate::ai::api::harness_name;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -213,7 +198,7 @@ pub enum Provider {
 }
 
 /// Les identifiants des harnais ([`Provider::id`]).
-pub(crate) const PROVIDERS: [&str; 3] = ["claude", "codex", "opencode"];
+pub(crate) use crate::ai::api::HARNESSES as PROVIDERS;
 
 impl Provider {
     /// Identifiant du harnais, celui que gardent les conversations et les tâches déléguées.
@@ -227,16 +212,7 @@ impl Provider {
 
     /// Nom affiché du harnais.
     pub fn label(self) -> &'static str {
-        match self {
-            Self::Claude => "Claude Code",
-            Self::Codex => "Codex",
-            Self::Opencode => "OpenCode",
-        }
-    }
-
-    /// Nom affiché d’un identifiant de harnais ; inconnu, il se dit tel quel.
-    pub fn label_of(id: &str) -> &str {
-        [Self::Claude, Self::Codex, Self::Opencode].into_iter().find(|provider| provider.id() == id).map_or(id, |provider| provider.label())
+        harness_name(self.id())
     }
 }
 
@@ -310,7 +286,7 @@ impl Watch {
     }
 }
 
-pub const ALFRED: &str = "alfred";
+pub use crate::ai::api::ALFRED;
 
 pub const BUILDER: &str = "builder";
 
@@ -381,13 +357,7 @@ pub struct Agent {
     pub error: Option<String>,
 }
 
-/// Un agent à qui confier une demande : identifiant, nom, mission, et ce que couvrent ses skills.
-pub struct Routable {
-    pub id: String,
-    pub name: String,
-    pub mission: String,
-    pub skills: Vec<String>,
-}
+pub use crate::ai::api::Routable;
 
 /// Celui qui fait un travail sans agent de métier : un délégué d’Alfred.
 pub const WORKER: &str = "worker";
