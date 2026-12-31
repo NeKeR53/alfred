@@ -2,7 +2,8 @@
 
 use chrono::{DateTime, Local, TimeZone};
 
-use super::{clock, Done, Machine};
+use super::{clock, Done};
+use super::machine::Machine;
 use crate::kernel::error::AppResult;
 use crate::kernel::i18n::tr;
 

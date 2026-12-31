@@ -1,6 +1,7 @@
 //! La musique, dans l’application qui joue, quelle qu’elle soit.
 
-use super::{Desk, Done, Machine, Playback};
+use super::{Desk, Done};
+use super::machine::{Machine, Playback};
 use crate::kernel::error::AppResult;
 use crate::kernel::i18n::tr;
 
