@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 
-use rusqlite::Connection;
 use serde_json::Value;
 use tokio::sync::{broadcast, oneshot};
 
@@ -32,7 +31,7 @@ pub struct AppState {
     pub data_dir: PathBuf,
     pub events: broadcast::Sender<AppEvent>,
     space: RwLock<Option<Space>>,
-    pub app_db: crate::kernel::held::Mutex<Connection>,
+    pub app_db: crate::kernel::held::Mutex<crate::kernel::Base>,
     /// Où est gardée la base du poste trouvée abîmée à ce lancement : l’utilisateur en est prévenu.
     pub damaged_db: Option<crate::kernel::app_db::Damaged>,
     pub server: OnceLock<ServerInfo>,
@@ -46,7 +45,7 @@ pub struct AppState {
     /// Conversations qui tournent (tour ou file), par interface ouverte : une demande pour une conversation au repos
     /// partout part tout de suite, sans laisser à une autre interface le temps de la réserver.
     running: Mutex<HashMap<String, HashSet<String>>>,
-    pub watcher: Mutex<Option<notify::RecommendedWatcher>>,
+    pub watcher: Mutex<Option<super::adapters::folders::Watcher>>,
     /// Jeton des outils d’Alfred remis à chaque processus d’agent → conversation qui l’a lancé.
     pub agent_tokens: Mutex<HashMap<String, String>>,
     /// Session de délégué fermée à la demande d’une interface → cette interface : sa tâche y reprendra
@@ -112,7 +111,7 @@ fn random_secret() -> [u8; 32] {
 
 impl AppState {
     /// L’état d’une base ouverte : le reste part vide. `AppState::new` est dans `assembly.rs`.
-    pub(crate) fn opened(data_dir: PathBuf, app_db: Connection, damaged_db: Option<crate::kernel::app_db::Damaged>) -> Arc<Self> {
+    pub(crate) fn opened(data_dir: PathBuf, app_db: crate::kernel::Base, damaged_db: Option<crate::kernel::app_db::Damaged>) -> Arc<Self> {
         let (events, _) = broadcast::channel(1024);
         Arc::new(Self {
             data_dir,
@@ -165,7 +164,7 @@ impl AppState {
 
     /// La base d’Alfred, tenue tant que la garde vit. Le verrou retient le lieu de l’appelant.
     #[track_caller]
-    pub fn app_db(&self) -> AppResult<crate::kernel::held::Guard<'_, rusqlite::Connection>> {
+    pub fn app_db(&self) -> AppResult<crate::kernel::held::Guard<'_, crate::kernel::Base>> {
         self.app_db.lock().map_err(|_| AppError::new("La base d’Alfred est indisponible."))
     }
 

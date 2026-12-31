@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
-use rusqlite::Connection;
+use crate::kernel::Base;
 use serde_json::Value;
 
 use crate::kernel::app_db::{self, JournalEntry};
@@ -139,7 +139,7 @@ impl ListeningPass {
     }
 
     /// Écrit les lignes retenues, chacune à son heure : le passage a agi ou échoué.
-    pub fn write(&self, db: &Connection) {
+    pub fn write(&self, db: &Base) {
         for line in std::mem::take(&mut *self.lines.lock().unwrap_or_else(PoisonError::into_inner)) {
             let entry = JournalEntry {
                 space: &line.space,
