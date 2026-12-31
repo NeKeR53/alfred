@@ -20,6 +20,7 @@ use crate::kernel::ports::Ports;
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 use crate::voice::api::Cast;
+use crate::memory::api::AgentSources;
 
 use crate::ai::api::{AgentModels, ModelChoice, Workforce};
 
@@ -37,9 +38,6 @@ impl Roster for Fiches {
     }
     fn bind_delegate(&self, state: &AppState, conversation: &str, agent: &str) -> AppResult<()> {
         crate::agents::agent_roster::bind_delegate(state, conversation, agent)
-    }
-    fn memory_sources(&self, state: &AppState) -> Vec<(String, String)> {
-        crate::agents::agent_roster::memory_sources(state)
     }
     fn automation_problem(&self, state: &AppState, space: &Space, id: &str) -> AppResult<Option<String>> {
         let _ = state;
@@ -283,6 +281,12 @@ impl PageAgents for MarketplacePages {
 }
 
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
+impl AgentSources for Fiches {
+    fn memory_sources(&self, state: &AppState) -> Vec<(String, String)> {
+        crate::agents::agent_roster::memory_sources(state)
+    }
+}
+
 struct PerModule;
 
 impl ModuleAgents for PerModule {
@@ -349,6 +353,7 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn AgentDesk>(Arc::new(Desk));
     ports.provide::<dyn PageAgents>(Arc::new(MarketplacePages));
     ports.provide::<dyn Roster>(Arc::new(Fiches));
+    ports.provide::<dyn AgentSources>(Arc::new(Fiches));
     ports.provide::<dyn Sessions>(Arc::new(Harnesses));
     ports.provide::<dyn Conversations>(Arc::new(Kept));
     ports.provide::<dyn Approvals>(Arc::new(Cards));

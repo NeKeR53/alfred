@@ -3,16 +3,14 @@
 //! tout index se reconstruit à partir d’eux.
 
 use std::collections::BTreeMap;
-use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use chrono::{Datelike, NaiveDate};
 
+use super::adapters::documents;
 use crate::kernel::error::{AppError, AppResult};
 pub use super::api::Entry;
-pub use crate::kernel::adapters::atomic::write_atomic;
 
 /// Une écriture à la fois : deux événements du même instant n’entremêlent pas leurs lignes.
 static WRITE: Mutex<()> = Mutex::new(());
@@ -282,10 +280,8 @@ pub fn inside(folder: &Path, relative: &str) -> AppResult<PathBuf> {
         return Err(AppError::new(format!("« {relative} » n’est pas un fichier de la mémoire.")));
     }
     // Un lien qui sortirait du dossier est refusé.
-    if let (Ok(real), Ok(root)) = (fs::canonicalize(&full), fs::canonicalize(folder)) {
-        if !real.starts_with(&root) {
-            return Err(AppError::new(format!("« {relative} » sort du dossier de la mémoire.")));
-        }
+    if documents::leads_outside(&full, folder) {
+        return Err(AppError::new(format!("« {relative} » sort du dossier de la mémoire.")));
     }
     Ok(full)
 }
@@ -300,7 +296,7 @@ pub fn write_exchanges(folder: &Path, relative: &str, module: &str, title: &str,
         ("debut", Field::Text(format!("{month}-01"))),
         ("source", Field::Text("fil".into())),
     ]);
-    write_atomic(&inside(folder, relative)?, &format!("{fields}# {title}\n\n{}", redact(body)))
+    documents::save(&inside(folder, relative)?, &format!("{fields}# {title}\n\n{}", redact(body)))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -329,7 +325,7 @@ fn event_dir(folder: &Path, entry: &Entry) -> PathBuf {
     let stem = format!("{}_{}_{}", day_id(date), entry.at.format("%H%M"), slug);
     let mut candidate = base.join(&stem);
     let mut count = 2;
-    while candidate.exists() {
+    while documents::taken(&candidate) {
         candidate = base.join(format!("{stem}-{count}"));
         count += 1;
     }
@@ -356,7 +352,7 @@ pub fn write_entry(folder: &Path, entry: &Entry) -> AppResult<PathBuf> {
     let mut written = journal_path(folder, date);
     if !body.is_empty() || raw.is_some() {
         let dir = event_dir(folder, entry);
-        fs::create_dir_all(&dir)?;
+        documents::create_folder(&dir)?;
         let mut fields = vec![
             ("type", Field::Text(entry.kind.clone())),
             ("titre", Field::Text(title.clone())),
@@ -370,14 +366,14 @@ pub fn write_entry(folder: &Path, entry: &Entry) -> AppResult<PathBuf> {
             fields.push(("brut", Field::Text("brut.md".into())));
         }
         let note = format!("{}# {title}\n\n{}\n", front_matter(&fields), if body.is_empty() { "_Texte brut joint._" } else { &body });
-        write_atomic(&dir.join("note.md"), &note)?;
+        documents::save(&dir.join("note.md"), &note)?;
         if let Some(raw) = &raw {
             let header = front_matter(&[
                 ("type", Field::Text("brut".into())),
                 ("module", Field::Text(entry.module.clone())),
                 ("debut", Field::Text(entry.at.format("%Y-%m-%dT%H:%M").to_string())),
             ]);
-            write_atomic(&dir.join("brut.md"), &format!("{header}# {title} (texte brut)\n\n{raw}\n"))?;
+            documents::save(&dir.join("brut.md"), &format!("{header}# {title} (texte brut)\n\n{raw}\n"))?;
         }
         let target = dir.join("note.md");
         link = journal_link(folder, date, &target);
@@ -391,17 +387,8 @@ pub fn write_entry(folder: &Path, entry: &Entry) -> AppResult<PathBuf> {
 /// Ajoute la ligne de l’entrée au journal du jour. `WRITE` est déjà pris par l’appelant.
 fn append_journal(folder: &Path, entry: &Entry, title: &str, link: &str) -> AppResult<()> {
     let date = entry.at.date_naive();
-    let journal = journal_path(folder, date);
-    if let Some(parent) = journal.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let new = !journal.exists();
-    let mut file = fs::OpenOptions::new().create(true).append(true).open(&journal)?;
-    if new {
-        file.write_all(journal_header(date).as_bytes())?;
-    }
     let line = format!("- {} [{}] {}{}{}\n", entry.at.format("%H:%M"), entry.module, title, people_links(&entry.people), link);
-    file.write_all(line.as_bytes())?;
+    documents::add_line(&journal_path(folder, date), &journal_header(date), &line)?;
     Ok(())
 }
 
@@ -423,7 +410,7 @@ fn module_file_path(folder: &Path, module: &str, name: &str) -> PathBuf {
     }
     let mut candidate = dir.join(format!("{slug}.md"));
     let mut count = 2;
-    while candidate.exists() && name_of_file(&candidate).as_deref() != Some(name) {
+    while documents::taken(&candidate) && name_of_file(&candidate).as_deref() != Some(name) {
         candidate = dir.join(format!("{slug}-{count}.md"));
         count += 1;
     }
@@ -431,7 +418,7 @@ fn module_file_path(folder: &Path, module: &str, name: &str) -> PathBuf {
 }
 
 fn name_of_file(path: &Path) -> Option<String> {
-    let content = fs::read_to_string(path).ok()?;
+    let content = documents::content(path).ok()?;
     parse(&content).0.get("fichier").and_then(Field::text).map(str::to_string)
 }
 
@@ -456,13 +443,13 @@ pub fn write_module_file(folder: &Path, entry: &Entry, name: &str) -> AppResult<
         ];
         format!("{}# {title}\n\n{}\n", front_matter(&fields), redact(entry.body.trim()))
     };
-    if let Ok(current) = fs::read_to_string(&path) {
+    if let Ok(current) = documents::content(&path) {
         let since = parse(&current).0.get("debut").and_then(Field::text).unwrap_or_default().to_string();
         if current == content(&since) {
             return Ok((path, false));
         }
     }
-    write_atomic(&path, &content(&entry.at.format("%Y-%m-%dT%H:%M").to_string()))?;
+    documents::save(&path, &content(&entry.at.format("%Y-%m-%dT%H:%M").to_string()))?;
     append_journal(folder, entry, &title, &journal_link(folder, date, &path))?;
     Ok((path, true))
 }
@@ -479,7 +466,7 @@ pub struct JournalLine {
 
 pub fn journal_lines(folder: &Path, date: NaiveDate) -> Vec<JournalLine> {
     let path = journal_path(folder, date);
-    let Ok(content) = fs::read_to_string(&path) else { return Vec::new() };
+    let Ok(content) = documents::content(&path) else { return Vec::new() };
     let (_, body) = parse(&content);
     body.lines().filter_map(|line| parse_journal_line(folder, &path, line)).collect()
 }
@@ -522,7 +509,7 @@ fn normalize(path: &Path) -> PathBuf {
 /// Retire du journal les lignes que `drop` désigne ; le fichier disparaît s’il ne reste aucune ligne.
 pub fn rewrite_journal(folder: &Path, journal: &Path, drop: impl Fn(&JournalLine) -> bool) -> AppResult<usize> {
     let _guard = WRITE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let Ok(content) = fs::read_to_string(journal) else { return Ok(0) };
+    let Ok(content) = documents::content(journal) else { return Ok(0) };
     let mut kept = String::new();
     let (mut removed, mut lines) = (0, 0);
     for line in content.split_inclusive('\n') {
@@ -537,9 +524,9 @@ pub fn rewrite_journal(folder: &Path, journal: &Path, drop: impl Fn(&JournalLine
     }
     if removed > 0 {
         if lines == 0 {
-            fs::remove_file(journal)?;
+            documents::remove(journal)?;
         } else {
-            write_atomic(journal, &kept)?;
+            documents::save(journal, &kept)?;
         }
     }
     Ok(removed)
@@ -547,27 +534,11 @@ pub fn rewrite_journal(folder: &Path, journal: &Path, drop: impl Fn(&JournalLine
 
 /// Les fichiers Markdown du dossier, hors caches et fichiers cachés, en chemins relatifs triés.
 pub fn markdown_files(folder: &Path) -> Vec<String> {
-    fn walk(folder: &Path, dir: &Path, found: &mut Vec<String>, depth: usize) {
-        if depth > 8 {
-            return;
-        }
-        let Ok(entries) = fs::read_dir(dir) else { return };
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') {
-                continue;
-            }
-            let path = entry.path();
-            let Ok(kind) = entry.file_type() else { continue };
-            if kind.is_dir() {
-                walk(folder, &path, found, depth + 1);
-            } else if kind.is_file() && name.ends_with(".md") && name != FOLDER_INDEX && !name.contains(".tmp-") {
-                found.push(relative(folder, &path));
-            }
-        }
-    }
-    let mut found = Vec::new();
-    walk(folder, folder, &mut found, 0);
+    let mut found: Vec<String> = documents::visible_files(folder, 8)
+        .into_iter()
+        .filter(|(name, _)| name.ends_with(".md") && name != FOLDER_INDEX && !name.contains(".tmp-"))
+        .map(|(_, path)| relative(folder, &path))
+        .collect();
     found.sort();
     found
 }
@@ -575,6 +546,7 @@ pub fn markdown_files(folder: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use chrono::{DateTime, Local, TimeZone};
 
     fn at(hour: u32, minute: u32) -> DateTime<Local> {

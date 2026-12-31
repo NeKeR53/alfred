@@ -2,6 +2,7 @@
 //! coupe tout, le dossier et la durée de conservation des textes bruts. Rangés dans la base d’Alfred (`memory.settings`),
 //! comme les autres préférences du poste. Rien de rangé : la mémoire est activée partout (AP-131).
 
+use super::adapters::documents;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -172,7 +173,7 @@ fn closed() -> Settings {
     Settings { general: Some(false), announced: true, ..Default::default() }
 }
 
-fn stored(db: &rusqlite::Connection) -> AppResult<Settings> {
+fn stored(db: &crate::kernel::Base) -> AppResult<Settings> {
     // Lus, les réglages d’avant passent par la reprise ([`upgraded`]).
     let kept = crate::kernel::app_db::get_typed_or(db, SETTING, || Some(closed()))?;
     Ok(kept.map(upgraded).unwrap_or_default())
@@ -229,7 +230,7 @@ pub fn allow_online(state: &AppState) -> AppResult<()> {
 pub fn default_folder(state: &AppState) -> PathBuf {
     let real = !cfg!(test) && is_real_data_dir(&state.data_dir);
     match crate::kernel::layout::home_dir().filter(|_| real) {
-        Some(home) if home.is_dir() => home.join("Documents").join("Alfred").join("Memoire"),
+        Some(home) if documents::is_folder(&home) => home.join("Documents").join("Alfred").join("Memoire"),
         _ => state.data_dir.join("Memoire"),
     }
 }

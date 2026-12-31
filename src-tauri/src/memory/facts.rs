@@ -8,6 +8,7 @@
 //! L’agent les reçoit avec un message (`context`, posé par `agents::session`), pas dans ses consignes : un souvenir ajouté
 //! ou supprimé vaut dès le message suivant, de la même façon pour Claude Code, Codex et OpenCode.
 
+use super::adapters::documents;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -68,15 +69,14 @@ fn parse_line(line: &str) -> Option<Fact> {
 
 /// Le fichier ligne à ligne. Absent : aucun souvenir. Illisible : une erreur, jamais une liste vide.
 fn read_lines(folder: &Path) -> AppResult<Vec<String>> {
-    match std::fs::read_to_string(folder.join(FILE)) {
-        Ok(content) => Ok(content.lines().map(str::to_string).collect()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+    match documents::content_if_present(&folder.join(FILE)) {
+        Ok(content) => Ok(content.unwrap_or_default().lines().map(str::to_string).collect()),
         Err(error) => Err(AppError::new(format!("Les souvenirs sont illisibles ({}) : {error}", folder.join(FILE).display()))),
     }
 }
 
 fn write_lines(folder: &Path, lines: &[String]) -> AppResult<()> {
-    files::write_atomic(&folder.join(FILE), &format!("{}\n", lines.join("\n").trim_end()))
+    documents::save(&folder.join(FILE), &format!("{}\n", lines.join("\n").trim_end()))
 }
 
 /// Les souvenirs et la ligne de chacun. L’identifiant tient à la ligne : deux lignes pareilles ont chacune le leur.

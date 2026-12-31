@@ -14,6 +14,7 @@ use tokio::sync::mpsc;
 use super::api::*;
 use crate::ai::api::{Capability, LocalEngine};
 use crate::documents::api::TextWaiting;
+use crate::memory::api::{MeaningModels, SentFiles};
 use crate::accounts::api::{GitJournal, Landing, ModuleFile, ModuleFiles, Outgoing as PageOutgoing, PageFeeds};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::ports::Ports;
@@ -99,6 +100,24 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn GitJournal>(Arc::new(HeldFunctions));
     ports.provide::<dyn PageFeeds>(Arc::new(HeldLive));
     ports.provide::<dyn ModuleFiles>(Arc::new(HeldData));
+    ports.provide::<dyn MeaningModels>(Arc::new(HeldEmbeddings));
+    ports.provide::<dyn SentFiles>(Arc::new(HeldData));
+}
+
+impl MeaningModels for HeldEmbeddings {
+    fn embedder(&self, state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>> {
+        Embeddings::embedder(self, state)
+    }
+
+    fn local(&self, state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>> {
+        Embeddings::local(self, state)
+    }
+}
+
+impl SentFiles for HeldData {
+    fn read(&self, space: &Space, module: &str, id: &str) -> AppResult<(String, Vec<u8>)> {
+        ModuleData::read(self, space, module, id).map(|(info, bytes)| (info.name, bytes))
+    }
 }
 
 struct HeldFunctions;

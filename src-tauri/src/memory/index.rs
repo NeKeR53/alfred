@@ -12,7 +12,6 @@
 //! Une recherche filtre, puis classe : le sens d’abord, avec un bonus pour les mots exacts et la date (`rank`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -20,22 +19,17 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use tantivy::collector::TopDocs;
-use tantivy::query::QueryParser;
-use tantivy::schema::{Schema, TextFieldIndexing, TextOptions, Value as _, STORED, STRING};
-use tantivy::tokenizer::{AsciiFoldingFilter, Language, LowerCaser, RemoveLongFilter, SimpleTokenizer, Stemmer, TextAnalyzer, TokenStream as _};
-use tantivy::{doc, Index, IndexWriter, TantivyDocument, Term};
-
+use super::adapters::documents::{self, Stamp};
+use super::adapters::full_text::{Document, Failure, FullText, Roots};
 use super::files::{self, Field, CACHE_DIR, EVENTS_DIR, FOLDER_INDEX};
 use crate::kernel::error::{AppError, AppResult};
-use crate::functions::api::Embedder;
+use crate::ai::api::Embedder;
 
 const MANIFEST: &str = "manifeste.json";
 const FULL_TEXT: &str = "plein-texte";
 const VECTORS: &str = "vecteurs.json";
 /// Les vecteurs du nouveau modèle, tant qu’ils ne sont pas tous là.
 const NEXT_VECTORS: &str = "vecteurs-suivants.json";
-const TOKENIZER: &str = "fr_memoire";
 /// Version du format des caches : une autre version les reconstruit en entier.
 const VERSION: u32 = 1;
 /// Longueur d’un passage pour les vecteurs.
@@ -103,7 +97,7 @@ fn cache(folder: &Path) -> PathBuf {
 }
 
 pub fn load_manifest(folder: &Path) -> Manifest {
-    fs::read_to_string(cache(folder).join(MANIFEST))
+    documents::content(&cache(folder).join(MANIFEST))
         .ok()
         .and_then(|text| serde_json::from_str::<Manifest>(&text).ok())
         .filter(|manifest| manifest.version == VERSION)
@@ -138,23 +132,12 @@ pub fn weeks(folder: &Path, today: chrono::NaiveDate) -> Weeks {
     weeks
 }
 
-fn remove_file(path: &Path) -> AppResult<()> {
-    match fs::remove_file(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
-        _ => Ok(()),
-    }
-}
-
 fn save_json(path: &Path, value: &impl Serialize) -> AppResult<()> {
-    files::write_atomic(path, &serde_json::to_string(value)?)
+    documents::save(path, &serde_json::to_string(value)?)
 }
 
 fn hash(content: &[u8]) -> String {
     crate::kernel::hex::encode(&Sha256::digest(content)[..12])
-}
-
-fn modified(meta: &fs::Metadata) -> u64 {
-    meta.modified().ok().and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok()).map(|duration| duration.as_millis() as u64).unwrap_or(0)
 }
 
 /// Date d’un fichier : son front-matter, sinon un `AAAA-MM-JJ` dans son chemin.
@@ -177,7 +160,7 @@ fn date_of(relative: &str, fields: &BTreeMap<String, Field>) -> String {
         .unwrap_or_default()
 }
 
-fn meta_of(relative: &str, content: &str, hash: String, file: &fs::Metadata) -> FileMeta {
+fn meta_of(relative: &str, content: &str, hash: String, file: Stamp) -> FileMeta {
     let (fields, body) = files::parse(content);
     let text = |key: &str| fields.get(key).and_then(Field::text).unwrap_or_default().to_string();
     let title = fields
@@ -188,8 +171,8 @@ fn meta_of(relative: &str, content: &str, hash: String, file: &fs::Metadata) -> 
         .unwrap_or_else(|| relative.rsplit('/').next().unwrap_or(relative).trim_end_matches(".md").to_string());
     FileMeta {
         hash,
-        mtime: modified(file),
-        size: file.len(),
+        mtime: file.mtime,
+        size: file.size,
         kind: text("type"),
         title,
         date: date_of(relative, &fields),
@@ -201,72 +184,19 @@ fn meta_of(relative: &str, content: &str, hash: String, file: &fs::Metadata) -> 
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Tantivy
+// Plein texte
 // ---------------------------------------------------------------------------------------------------------------
 
-struct FullText {
-    index: Index,
-    path: tantivy::schema::Field,
-    title: tantivy::schema::Field,
-    body: tantivy::schema::Field,
-}
-
-fn schema() -> Schema {
-    let mut builder = Schema::builder();
-    let text = TextOptions::default().set_indexing_options(
-        TextFieldIndexing::default().set_tokenizer(TOKENIZER).set_index_option(tantivy::schema::IndexRecordOption::WithFreqsAndPositions),
-    );
-    builder.add_text_field("path", STRING | STORED);
-    builder.add_text_field("title", text.clone());
-    builder.add_text_field("body", text);
-    builder.build()
-}
-
-fn analyzer() -> TextAnalyzer {
-    TextAnalyzer::builder(SimpleTokenizer::default())
-        .filter(RemoveLongFilter::limit(40))
-        .filter(LowerCaser)
-        .filter(Stemmer::new(Language::French))
-        .filter(AsciiFoldingFilter)
-        .build()
-}
-
-fn tantivy_error(error: impl std::fmt::Display) -> AppError {
-    AppError::new(format!("Index de la mémoire : {error}"))
-}
-
-/// Attente du verrou de l’index. [`LOCK`] garde un seul écrivain ici, mais un programme lancé pendant une écriture hérite
-/// du fichier verrouillé et le garde un court instant après elle.
-const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
-
-fn writer(index: &Index) -> AppResult<IndexWriter<TantivyDocument>> {
-    let started = std::time::Instant::now();
-    loop {
-        match index.writer(30_000_000) {
-            Err(tantivy::TantivyError::LockFailure(tantivy::directory::error::LockError::LockBusy, _)) if started.elapsed() < LOCK_WAIT => {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            writer => return writer.map_err(tantivy_error),
-        }
+fn full_text_error(failure: Failure) -> AppError {
+    match failure {
+        Failure::Index(error) => AppError::new(format!("Index de la mémoire : {error}")),
+        Failure::Disk(error) => error.into(),
     }
 }
 
-/// Ouvre l’index plein texte ; `fresh` : il vient d’être créé (tout est à indexer).
+/// Ouvre l’index plein texte ; `true` : il vient d’être créé (tout est à indexer).
 fn open_full_text(folder: &Path) -> AppResult<(FullText, bool)> {
-    let dir = cache(folder).join(FULL_TEXT);
-    let opened = if dir.join("meta.json").is_file() { Index::open_in_dir(&dir).ok().filter(|index| index.schema() == schema()) } else { None };
-    let (index, fresh) = match opened {
-        Some(index) => (index, false),
-        None => {
-            crate::kernel::adapters::best_effort::missing_ok(fs::remove_dir_all(&dir))?;
-            fs::create_dir_all(&dir)?;
-            (Index::create_in_dir(&dir, schema()).map_err(tantivy_error)?, true)
-        }
-    };
-    index.tokenizers().register(TOKENIZER, analyzer());
-    let schema = index.schema();
-    let field = |name: &str| schema.get_field(name).map_err(tantivy_error);
-    Ok((FullText { path: field("path")?, title: field("title")?, body: field("body")?, index }, fresh))
+    FullText::open(&cache(folder).join(FULL_TEXT)).map_err(full_text_error)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -319,7 +249,7 @@ fn chunks_of(title: &str, body: &str) -> Vec<String> {
 
 /// Les vecteurs d’un fichier du cache ; aucun s’il manque, s’il est abîmé ou d’une autre version.
 fn load_vectors(folder: &Path, file: &str) -> Vectors {
-    fs::read_to_string(cache(folder).join(file))
+    documents::content(&cache(folder).join(file))
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .filter(|vectors: &Vectors| vectors.version == VERSION)
@@ -328,15 +258,7 @@ fn load_vectors(folder: &Path, file: &str) -> Vectors {
 
 /// Le modèle des vecteurs qui répondent, lu dans les premiers octets du cache (il pèse vite plusieurs mégaoctets).
 pub fn vector_model(folder: &Path) -> AppResult<Option<String>> {
-    use std::io::Read as _;
-    let file = match fs::File::open(cache(folder).join(VECTORS)) {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.into()),
-    };
-    let mut head = Vec::new();
-    file.take(400).read_to_end(&mut head)?;
-    let head = String::from_utf8_lossy(&head);
+    let Some(head) = documents::head(&cache(folder).join(VECTORS), 400)? else { return Ok(None) };
     let model = head.split_once("\"model\"").and_then(|(_, rest)| rest.split('"').nth(1)).unwrap_or_default();
     Ok(Some(model.to_string()).filter(|model| !model.is_empty()))
 }
@@ -399,7 +321,7 @@ fn write_folder_indexes(folder: &Path, manifest: &Manifest, dirs: &BTreeSet<Stri
             manifest.files.iter().filter(|(path, meta)| index_dir(path).as_deref() == Some(dir.as_str()) && meta.kind != "brut").collect();
         let path = folder.join(dir).join(FOLDER_INDEX);
         if rows.is_empty() {
-            crate::kernel::adapters::best_effort::missing_ok(fs::remove_file(&path))?;
+            documents::remove_if_present(&path)?;
             continue;
         }
         rows.sort_by(|left, right| right.1.date.cmp(&left.1.date).then_with(|| right.0.cmp(left.0)));
@@ -416,8 +338,8 @@ fn write_folder_indexes(folder: &Path, manifest: &Manifest, dirs: &BTreeSet<Stri
             text.push_str(&line);
             text.push('\n');
         }
-        if fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
-            files::write_atomic(&path, &text)?;
+        if documents::content(&path).ok().as_deref() != Some(text.as_str()) {
+            documents::save(&path, &text)?;
         }
     }
     Ok(())
@@ -428,7 +350,7 @@ fn write_folder_indexes(folder: &Path, manifest: &Manifest, dirs: &BTreeSet<Stri
 pub fn update(folder: &Path, embedder: Option<&dyn Embedder>) -> AppResult<Report> {
     let _update = UPDATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let guard = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if !folder.is_dir() {
+    if !documents::is_folder(folder) {
         return Ok(Report::default());
     }
     let mut manifest = load_manifest(folder);
@@ -455,15 +377,15 @@ pub fn update(folder: &Path, embedder: Option<&dyn Embedder>) -> AppResult<Repor
     let mut next = BTreeMap::new();
     for relative in &present {
         let path = folder.join(relative);
-        let Ok(file) = fs::metadata(&path) else { continue };
+        let Some(file) = documents::stamp(&path) else { continue };
         let known = manifest.files.get(relative);
-        if let Some(known) = known.filter(|known| known.mtime == modified(&file) && known.size == file.len()) {
+        if let Some(known) = known.filter(|known| known.mtime == file.mtime && known.size == file.size) {
             next.insert(relative.clone(), known.clone());
             continue;
         }
-        let Ok(content) = fs::read_to_string(&path) else { continue };
+        let Ok(content) = documents::content(&path) else { continue };
         let digest = hash(content.as_bytes());
-        let meta = meta_of(relative, &content, digest.clone(), &file);
+        let meta = meta_of(relative, &content, digest.clone(), file);
         if known.is_some_and(|known| known.hash == digest) {
             next.insert(relative.clone(), meta);
             continue;
@@ -484,18 +406,12 @@ pub fn update(folder: &Path, embedder: Option<&dyn Embedder>) -> AppResult<Repor
     report.removed = removed.len();
 
     if !changed.is_empty() || !removed.is_empty() {
-        let mut writer: IndexWriter<TantivyDocument> = writer(&full_text.index)?;
-        for path in removed.iter().chain(changed.iter().map(|(path, _)| path)) {
-            writer.delete_term(Term::from_field_text(full_text.path, path));
-        }
-        for (path, content) in &changed {
-            let (_, body) = files::parse(content);
-            let title = next.get(path).map(|meta| meta.title.clone()).unwrap_or_default();
-            writer
-                .add_document(doc!(full_text.path => path.as_str(), full_text.title => title, full_text.body => body))
-                .map_err(tantivy_error)?;
-        }
-        writer.commit().map_err(tantivy_error)?;
+        let added: Vec<Document> = changed
+            .iter()
+            .map(|(path, content)| Document { path, title: next.get(path).map(|meta| meta.title.clone()).unwrap_or_default(), body: files::parse(content).1 })
+            .collect();
+        let gone = removed.iter().chain(changed.iter().map(|(path, _)| path)).map(String::as_str);
+        full_text.rewrite(gone, &added).map_err(full_text_error)?;
     }
 
     manifest.version = VERSION;
@@ -512,7 +428,7 @@ pub fn update(folder: &Path, embedder: Option<&dyn Embedder>) -> AppResult<Repor
         let mut todo: Vec<(String, String)> = changed.iter().filter(|(path, _)| !path.ends_with("brut.md")).cloned().collect();
         for (path, meta) in &manifest.files {
             if meta.kind != "brut" && !todo.iter().any(|(todo, _)| todo == path) && !embedded_paths.contains(path) {
-                if let Ok(content) = fs::read_to_string(folder.join(path)) {
+                if let Ok(content) = documents::content(&folder.join(path)) {
                     todo.push((path.clone(), content));
                 }
             }
@@ -527,7 +443,7 @@ pub fn update(folder: &Path, embedder: Option<&dyn Embedder>) -> AppResult<Repor
             old.chunks.retain(|chunk| !gone.contains(&chunk.path));
             save_json(&cache(folder).join(VECTORS), old)?;
         } else {
-            remove_file(&cache(folder).join(NEXT_VECTORS))?;
+            documents::remove_if_present(&cache(folder).join(NEXT_VECTORS))?;
         }
         // Une recherche passe pendant le calcul : par les mots pour ces notes, par le sens pour toutes les autres.
         drop(guard);
@@ -551,7 +467,7 @@ pub fn update(folder: &Path, embedder: Option<&dyn Embedder>) -> AppResult<Repor
         if former.is_some() && report.semantic_error.is_none() {
             // Le nouvel index est complet : il remplace l’ancien.
             save_json(&cache(folder).join(VECTORS), &vectors)?;
-            remove_file(&cache(folder).join(NEXT_VECTORS))?;
+            documents::remove_if_present(&cache(folder).join(NEXT_VECTORS))?;
         } else if report.embedded > 0 {
             save_json(&cache(folder).join(file), &vectors)?;
         }
@@ -602,23 +518,13 @@ impl Filters {
     }
 }
 
+/// Un mot exact dans le titre pèse deux fois celui du texte.
+const TITLE_BOOST: f32 = 2.0;
+
 /// Les notes trouvées par les mots, la meilleure d’abord, avec leur score BM25.
 fn keyword_scores(folder: &Path, query: &str, limit: usize) -> AppResult<Vec<(String, f32)>> {
     let (full_text, _) = open_full_text(folder)?;
-    let reader = full_text.index.reader().map_err(tantivy_error)?;
-    let searcher = reader.searcher();
-    let mut parser = QueryParser::for_index(&full_text.index, vec![full_text.title, full_text.body]);
-    parser.set_field_boost(full_text.title, 2.0);
-    let (query, _) = parser.parse_query_lenient(query);
-    let top = searcher.search(&query, &TopDocs::with_limit(limit).order_by_score()).map_err(tantivy_error)?;
-    let mut found = Vec::new();
-    for (score, address) in top {
-        let document: TantivyDocument = searcher.doc(address).map_err(tantivy_error)?;
-        if let Some(path) = document.get_first(full_text.path).and_then(|value| value.as_str()) {
-            found.push((path.to_string(), score));
-        }
-    }
-    Ok(found)
+    full_text.search(query, TITLE_BOOST, limit).map_err(full_text_error)
 }
 
 /// La similarité de chaque note avec la question : celle de son passage le plus proche.
@@ -626,9 +532,9 @@ fn semantic_scores(folder: &Path, query: &str, embedder: &dyn Embedder) -> AppRe
     // Pas encore de cache : l’index ne l’a pas encore calculé. Illisible : une erreur, rendue dans `semanticError`, et
     // le prochain index le reconstruit (`update` repart de zéro sur un cache abîmé).
     let path = cache(folder).join(VECTORS);
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+    let text = match documents::content_if_present(&path) {
+        Ok(Some(text)) => text,
+        Ok(None) => return Ok(Vec::new()),
         Err(error) => return Err(AppError::new(format!("Le cache de la recherche par le sens est illisible ({}) : {error}", path.display()))),
     };
     let vectors: Vectors = serde_json::from_str(&text).map_err(|error| {
@@ -694,14 +600,10 @@ fn rank(words: Vec<(String, f32)>, meaning: Vec<(String, f32)>, manifest: &Manif
     ranked
 }
 
-/// Les mots d’un texte comme l’index les voit (racine, sans accent), sans les mots de deux lettres.
-fn word_roots(analyzer: &mut TextAnalyzer, text: &str) -> BTreeSet<String> {
+/// Les mots d’un texte comme l’index les voit, sans les mots de deux lettres.
+fn word_roots(roots: &mut Roots, text: &str) -> BTreeSet<String> {
     let long: Vec<&str> = text.split(|letter: char| !letter.is_alphanumeric()).filter(|word| word.chars().count() > 2).collect();
-    let mut roots = BTreeSet::new();
-    analyzer.token_stream(&long.join(" ")).process(&mut |token| {
-        roots.insert(token.text.clone());
-    });
-    roots
+    roots.of(&long.join(" "))
 }
 
 /// La ligne qui répond le mieux à la question : un mot rare dans la note compte plus qu’un mot présent partout, et un
@@ -710,14 +612,14 @@ fn word_roots(analyzer: &mut TextAnalyzer, text: &str) -> BTreeSet<String> {
 /// Mesuré sur `docs/bancs/extraits.json` : l’agent reçoit la réponse bien plus souvent qu’avec la première ligne qui
 /// contient un mot de la question, même « les » ou « que ».
 fn best_line<'a>(body: &'a str, query: &str) -> Option<&'a str> {
-    let mut analyzer = analyzer();
-    let asked = word_roots(&mut analyzer, query);
+    let mut roots = Roots::new();
+    let asked = word_roots(&mut roots, query);
     let lines: Vec<(&str, BTreeSet<String>)> = body
         .lines()
         .take(5_000)
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .map(|line| (line, word_roots(&mut analyzer, line)))
+        .map(|line| (line, word_roots(&mut roots, line)))
         .collect();
     let mut found: HashMap<&String, f32> = HashMap::new();
     for word in lines.iter().flat_map(|(_, words)| words.intersection(&asked)) {
@@ -736,7 +638,7 @@ fn best_line<'a>(body: &'a str, query: &str) -> Option<&'a str> {
 
 /// L’extrait d’un fichier : la ligne qui répond le mieux à la question ; sinon son résumé.
 fn excerpt(folder: &Path, relative: &str, query: &str, meta: &FileMeta) -> String {
-    let content = fs::read_to_string(folder.join(relative)).unwrap_or_default();
+    let content = documents::content(&folder.join(relative)).unwrap_or_default();
     match best_line(files::parse(&content).1, query) {
         Some(line) => crate::kernel::text::shorten(line, 200),
         None => meta.summary.clone(),
@@ -761,7 +663,7 @@ pub fn search(folder: &Path, query: &str, filters: &Filters, limit: usize, embed
             list.into_iter().filter(|(path, _)| manifest.files.get(path).is_some_and(|meta| filters.accepts(meta))).collect()
         };
         let all = manifest.files.len().max(1);
-        let words = if folder.join(CACHE_DIR).join(FULL_TEXT).is_dir() { kept(keyword_scores(folder, query, all)?) } else { Vec::new() };
+        let words = if documents::is_folder(&folder.join(CACHE_DIR).join(FULL_TEXT)) { kept(keyword_scores(folder, query, all)?) } else { Vec::new() };
         let mut meaning = Vec::new();
         if let Some(embedder) = embedder {
             match semantic_scores(folder, query, embedder) {
@@ -798,6 +700,7 @@ pub fn search(folder: &Path, query: &str, filters: &Filters, limit: usize, embed
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use crate::memory::files::{write_entry, Entry};
     use chrono::{Local, TimeZone};
 
@@ -865,21 +768,6 @@ mod tests {
         assert!(fs::read_to_string(folder.join("journal/2026/12/_index.md")).unwrap().contains("2026-12-09"));
         let again = update(folder, None).unwrap();
         assert_eq!((again.changed, again.removed), (0, 0));
-    }
-
-    /// Le verrou de l’index est gardé un instant de plus par un programme lancé au même moment : l’index l’attend.
-    #[test]
-    fn a_lock_held_for_a_moment_does_not_fail_the_index() {
-        let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path();
-        let (full_text, _) = open_full_text(folder).unwrap();
-        let held: IndexWriter<TantivyDocument> = full_text.index.writer(30_000_000).unwrap();
-        let release = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(400));
-            drop(held);
-        });
-        assert!(writer(&full_text.index).is_ok());
-        release.join().unwrap();
     }
 
     #[test]
@@ -982,7 +870,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let write = |id: &str, module: &str, body: &str| {
             let head = files::front_matter(&[("type", Field::Text("note".into())), ("date", Field::Text("2026-05-19".into())), ("module", Field::Text(module.into()))]);
-            files::write_atomic(&dir.path().join(format!("evenements/2026/05/19/{id}.md")), &format!("{head}{body}\n")).unwrap();
+            documents::save(&dir.path().join(format!("evenements/2026/05/19/{id}.md")), &format!("{head}{body}\n")).unwrap();
         };
         for i in 0..80 {
             write(&format!("suivi-{i}"), "taches", "Budget budget budget.");
@@ -1134,7 +1022,7 @@ mod tests {
                 ("personnes", Field::List(people)),
                 ("projet", Field::Text(text(&note["projet"]))),
             ]);
-            files::write_atomic(&folder.join(format!("evenements/{}/{}/{}/{id}.md", &date[..4], &date[5..7], &date[8..10])), &format!("{head}{body}\n")).unwrap();
+            documents::save(&folder.join(format!("evenements/{}/{}/{}/{id}.md", &date[..4], &date[5..7], &date[8..10])), &format!("{head}{body}\n")).unwrap();
         };
         for note in bench["notes"].as_array().unwrap() {
             write(note["id"].as_str().unwrap(), note);

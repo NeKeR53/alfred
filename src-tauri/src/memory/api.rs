@@ -4,10 +4,14 @@
 //! d’autres contrats. Un appelant passe par `state.port::<dyn memory::api::…>()` (`docs/domaines.md`).
 
 
+use std::sync::Arc;
+
 use chrono::{DateTime, Local};
 use serde_json::Value;
 
+use crate::ai::api::Embedder;
 use crate::kernel::error::AppResult;
+use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 
 /// Source des notes de l’agent (pas un module de l’espace).
@@ -55,6 +59,26 @@ pub trait Index: Send + Sync {
     fn vector_model(&self, state: &AppState) -> AppResult<Option<String>>;
     /// L’index est à mettre à jour.
     fn refresh(&self);
+}
+
+/// Les agents, comme sources de la mémoire.
+pub trait AgentSources: Send + Sync {
+    /// Identifiant et nom de chaque source.
+    fn memory_sources(&self, state: &AppState) -> Vec<(String, String)>;
+}
+
+/// Le modèle des vecteurs d’Alfred, pour la recherche par le sens.
+pub trait MeaningModels: Send + Sync {
+    /// Le modèle choisi, local ou en ligne ; `None` : aucun.
+    fn embedder(&self, state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>>;
+    /// Seulement un modèle installé sur cet ordinateur.
+    fn local(&self, state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>>;
+}
+
+/// Un fichier d’un module, à envoyer dans la mémoire.
+pub trait SentFiles: Send + Sync {
+    /// Son nom et son contenu.
+    fn read(&self, space: &Space, module: &str, id: &str) -> AppResult<(String, Vec<u8>)>;
 }
 
 /// Ce qu’un module, l’agent ou l’utilisateur demande de mémoriser.

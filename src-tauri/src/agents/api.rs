@@ -28,8 +28,6 @@ pub trait Roster: Send + Sync {
     /// Agent d’une conversation, Alfred sinon.
     fn agent_of(&self, state: &AppState, conversation: &str) -> String;
     fn bind_delegate(&self, state: &AppState, conversation: &str, agent: &str) -> AppResult<()>;
-    /// Sources de mémoire des agents : identifiant et nom.
-    fn memory_sources(&self, state: &AppState) -> Vec<(String, String)>;
     /// Pourquoi cet agent ne peut pas tenir une automatisation. Lit la fiche dans l’espace, sans la base.
     fn automation_problem(&self, state: &AppState, space: &Space, id: &str) -> AppResult<Option<String>>;
     /// Qui reprend le travail d’un agent retiré.

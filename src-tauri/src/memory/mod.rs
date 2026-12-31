@@ -17,6 +17,7 @@
 //! les heures, ou à la demande (`memory.consolidate`). Rien ne bloque l’interface : disque et modèles hors du fil
 //! principal.
 
+mod adapters;
 pub mod api;
 pub mod provide;
 
@@ -34,11 +35,11 @@ use std::time::{Duration, Instant};
 use chrono::Local;
 use serde_json::{json, Value};
 
-use crate::agents::api::Roster;
-use crate::functions::api::{Embedder, Embeddings, ModuleData};
+use adapters::documents;
+use api::{AgentSources, MeaningModels, SentFiles};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
-use crate::ai::api::{Engines, Inference, Secrecy};
+use crate::ai::api::{Embedder, Engines, Inference, Secrecy};
 use crate::kernel::state::AppState;
 use files::Entry;
 use settings::Settings;
@@ -137,7 +138,7 @@ pub fn remember(state: &AppState, entry: &Entry) -> AppResult<Option<String>> {
 pub fn forget_entry(state: &AppState, relative: &str) -> AppResult<()> {
     let folder = folder_of(state)?.1;
     // Seulement le dossier d’un événement : un journal entier ne s’efface pas par ici.
-    if !relative.starts_with(&format!("{}/", files::EVENTS_DIR)) || !files::inside(&folder, relative)?.is_file() {
+    if !relative.starts_with(&format!("{}/", files::EVENTS_DIR)) || !documents::is_document(&files::inside(&folder, relative)?) {
         return Ok(());
     }
     forget(&folder, &json!({ "path": relative }))?;
@@ -152,7 +153,7 @@ pub fn notes(state: &AppState, source: &str) -> AppResult<bool> {
 }
 
 pub fn has_file(state: &AppState, relative: &str) -> AppResult<bool> {
-    Ok(files::inside(&folder_of(state)?.1, relative)?.is_file())
+    Ok(documents::is_document(&files::inside(&folder_of(state)?.1, relative)?))
 }
 
 /// Garde les anciens échanges d’un agent (AP-122) : la recherche les trouve, l’agent les lit.
@@ -165,7 +166,7 @@ pub fn keep_exchanges(state: &AppState, source: &str, relative: &str, title: &st
 
 /// Retire un fichier de la mémoire ; déjà absent, rien à faire.
 pub fn drop_file(state: &AppState, relative: &str) -> AppResult<()> {
-    crate::kernel::adapters::best_effort::missing_ok(std::fs::remove_file(files::inside(&folder_of(state)?.1, relative)?))?;
+    documents::remove_if_present(&files::inside(&folder_of(state)?.1, relative)?)?;
     kick();
     state.emit(CHANGED, Value::Null);
     Ok(())
@@ -308,10 +309,10 @@ pub fn add_file(state: &AppState, subject: &Subject, args: &Value) -> AppResult<
     let given: Option<String> = opt_arg(args, "name")?;
     let (stored_name, text) = match opt_arg::<String>(args, "file")? {
         Some(id) => {
-            let (info, bytes) = state.port::<dyn ModuleData>().read(&space, module, &id)?;
+            let (name, bytes) = state.port::<dyn SentFiles>().read(&space, module, &id)?;
             let text = String::from_utf8(bytes)
-                .map_err(|_| AppError::new(format!("« {} » n’est pas un fichier texte : donnez son texte dans `text`.", info.name)))?;
-            (Some(info.name), text)
+                .map_err(|_| AppError::new(format!("« {name} » n’est pas un fichier texte : donnez son texte dans `text`.")))?;
+            (Some(name), text)
         }
         None => (None, opt_arg::<String>(args, "text")?.unwrap_or_default()),
     };
@@ -366,11 +367,11 @@ pub fn forget(folder: &Path, args: &Value) -> AppResult<usize> {
                     days.extend(journal.file_stem().map(|stem| stem.to_string_lossy().to_string()));
                 }
             }
-            if dir.is_dir() {
-                std::fs::remove_dir_all(&dir)?;
+            if documents::is_folder(&dir) {
+                documents::remove_folder(&dir)?;
                 removed += 1;
             }
-        } else if path.is_file() {
+        } else if documents::is_document(&path) {
             // Un fichier envoyé par un module : ses lignes du journal partent avec lui.
             if relative.starts_with(&format!("{}/", files::FILES_DIR)) {
                 for journal in files::markdown_files(folder).into_iter().filter(|file| file.starts_with(&format!("{}/", files::JOURNAL_DIR))) {
@@ -380,7 +381,7 @@ pub fn forget(folder: &Path, args: &Value) -> AppResult<usize> {
                     }
                 }
             }
-            std::fs::remove_file(&path)?;
+            documents::remove(&path)?;
             removed += 1;
         } else {
             return Err(AppError::new(format!("« {relative} » n’existe pas dans la mémoire.")));
@@ -394,25 +395,21 @@ pub fn forget(folder: &Path, args: &Value) -> AppResult<usize> {
                 let sent = folder.join(&detail);
                 if detail.starts_with(&format!("{}/", files::FILES_DIR)) {
                     // Déjà retiré ou remplacé : rien à oublier. Illisible : l’oubli ne passe pas pour fait.
-                    let content = match std::fs::read_to_string(&sent) {
-                        Ok(content) => content,
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                        Err(error) => return Err(error.into()),
-                    };
+                    let Some(content) = documents::content_if_present(&sent)? else { continue };
                     if files::parse(&content).0.get("debut").and_then(files::Field::text).is_some_and(|start| start.starts_with(&day)) {
-                        std::fs::remove_file(&sent)?;
+                        documents::remove(&sent)?;
                         removed += 1;
                     }
                 } else if let Some(dir) = sent.parent().filter(|dir| dir.starts_with(folder.join(files::EVENTS_DIR))) {
                     // Un oubli compté sans être fait serait un mensonge : l’échec remonte.
-                    crate::kernel::adapters::best_effort::missing_ok(std::fs::remove_dir_all(dir))?;
+                    documents::remove_folder_if_present(dir)?;
                     removed += 1;
                 }
             }
         }
         for path in [files::journal_path(folder, date), folder.join(files::SYNTHESES_DIR).join("jours").join(format!("{day}.md"))] {
-            if path.is_file() {
-                std::fs::remove_file(path)?;
+            if documents::is_document(&path) {
+                documents::remove(&path)?;
                 removed += 1;
             }
         }
@@ -426,18 +423,18 @@ pub fn forget(folder: &Path, args: &Value) -> AppResult<usize> {
                     days.extend(path.file_stem().map(|stem| stem.to_string_lossy().to_string()));
                 }
             } else if relative.starts_with(&format!("{}/", files::EVENTS_DIR)) && relative.ends_with("/note.md") {
-                let content = std::fs::read_to_string(&path)?;
+                let content = documents::content(&path)?;
                 let (fields, _) = files::parse(&content);
                 if fields.get("module").and_then(files::Field::text) == Some(module.as_str()) {
                     if let Some(dir) = path.parent() {
-                        std::fs::remove_dir_all(dir)?;
+                        documents::remove_folder(dir)?;
                         removed += 1;
                     }
                 }
             } else if relative.starts_with(&format!("{}/", files::FILES_DIR)) {
-                let content = std::fs::read_to_string(&path)?;
+                let content = documents::content(&path)?;
                 if files::parse(&content).0.get("module").and_then(files::Field::text) == Some(module.as_str()) {
-                    std::fs::remove_file(&path)?;
+                    documents::remove(&path)?;
                     removed += 1;
                 }
             }
@@ -446,7 +443,7 @@ pub fn forget(folder: &Path, args: &Value) -> AppResult<usize> {
     for day in days {
         consolidate::reset_day(folder, &day)?;
         // La synthèse du jour sera réécrite sans ce qui a été oublié.
-        crate::kernel::adapters::best_effort::missing_ok(std::fs::remove_file(folder.join(files::SYNTHESES_DIR).join("jours").join(format!("{day}.md"))))?;
+        documents::remove_if_present(&folder.join(files::SYNTHESES_DIR).join("jours").join(format!("{day}.md")))?;
     }
     Ok(removed)
 }
@@ -458,7 +455,7 @@ pub fn purge_raw(folder: &Path, days: u32, today: chrono::NaiveDate) -> AppResul
     for relative in files::markdown_files(folder).into_iter().filter(|file| file.ends_with("/brut.md")) {
         let path = folder.join(&relative);
         // Un texte brut illisible ne passe pas pour « à garder » : la durée de conservation doit s’appliquer.
-        let content = std::fs::read_to_string(&path)?;
+        let content = documents::content(&path)?;
         let (fields, _) = files::parse(&content);
         let Some(start) = fields.get("debut").and_then(files::Field::text).and_then(|text| chrono::NaiveDate::parse_from_str(text.get(..10)?, "%Y-%m-%d").ok()) else {
             continue;
@@ -466,11 +463,11 @@ pub fn purge_raw(folder: &Path, days: u32, today: chrono::NaiveDate) -> AppResul
         if start >= limit {
             continue;
         }
-        std::fs::remove_file(&path)?;
+        documents::remove(&path)?;
         let note = path.with_file_name("note.md");
-        if let Ok(text) = std::fs::read_to_string(&note) {
+        if let Ok(text) = documents::content(&note) {
             let text = text.replacen("brut: brut.md\n", "", 1);
-            files::write_atomic(&note, &format!("{}\n_Texte brut effacé le {} (conservation : {days} jours)._\n", text.trim_end(), files::day_id(today)))?;
+            documents::save(&note, &format!("{}\n_Texte brut effacé le {} (conservation : {days} jours)._\n", text.trim_end(), files::day_id(today)))?;
         }
         purged += 1;
     }
@@ -484,7 +481,7 @@ pub fn purge_raw(folder: &Path, days: u32, today: chrono::NaiveDate) -> AppResul
 /// Le modèle des vecteurs : celui d’Alfred, service en ligne compris si l’utilisateur l’a permis à la mémoire ; sinon
 /// seulement un modèle déjà installé sur cet ordinateur. Aucun téléchargement.
 fn embedder(state: &AppState, settings: &Settings) -> Option<Arc<dyn Embedder>> {
-    let embeddings = state.port::<dyn Embeddings>();
+    let embeddings = state.port::<dyn MeaningModels>();
     let found = if settings.online { embeddings.embedder(state) } else { embeddings.local(state) };
     match found {
         Ok(found) => found,
@@ -502,7 +499,7 @@ fn tick(state: &AppState, catch_up: bool) {
         return;
     }
     let Ok((settings, folder)) = folder_of(state) else { return };
-    if !folder.is_dir() {
+    if !documents::is_folder(&folder) {
         background().consolidate.store(false, Ordering::SeqCst);
         return;
     }
@@ -614,7 +611,7 @@ fn sources(state: &AppState, settings: &Settings) -> Vec<Value> {
     }
     list.push(json!({ "id": AGENT_SOURCE, "name": "Notes de l’agent", "mode": settings.mode(AGENT_SOURCE), "noted": settings.noted(AGENT_SOURCE), "active": settings.active(AGENT_SOURCE) }));
     // Chaque agent est une source réglable (AP-9) : ses notes sont signées `agent:<id>`.
-    for (id, name) in state.port::<dyn Roster>().memory_sources(state) {
+    for (id, name) in state.port::<dyn AgentSources>().memory_sources(state) {
         list.push(json!({ "id": id, "name": format!("Notes de l’agent {name}"), "mode": settings.mode(&id), "noted": settings.noted(&id), "active": settings.active(&id), "agent": true }));
     }
     list
@@ -634,7 +631,7 @@ fn overview(state: &AppState) -> AppResult<Value> {
         "general": settings.general(),
         "folder": folder.to_string_lossy(),
         "defaultFolder": settings::default_folder(state).to_string_lossy(),
-        "folderExists": folder.is_dir(),
+        "folderExists": documents::is_folder(&folder),
         "sources": sources(state, &settings),
         "status": {
             "indexing": status.indexing,
@@ -660,7 +657,7 @@ pub fn search(state: &AppState, args: &Value) -> AppResult<Value> {
     let query: String = opt_arg::<String>(args, "query")?.unwrap_or_default();
     let filters: index::Filters = serde_json::from_value(args.clone()).unwrap_or_default();
     let limit: usize = opt_arg(args, "limit")?.unwrap_or(20);
-    if !folder.is_dir() {
+    if !documents::is_folder(&folder) {
         return Ok(json!({ "hits": [], "semanticError": null }));
     }
     let model = if query.trim().is_empty() { None } else { embedder(state, &settings) };
@@ -671,7 +668,7 @@ pub fn read(state: &AppState, args: &Value) -> AppResult<Value> {
     let (_, folder) = folder_of(state)?;
     let relative: String = opt_arg::<String>(args, "path")?.unwrap_or_else(|| files::ROOT_INDEX.to_string());
     let path = files::inside(&folder, &relative)?;
-    let content = std::fs::read_to_string(&path).map_err(|_| AppError::new(format!("« {relative} » n’existe pas dans la mémoire.")))?;
+    let content = documents::content(&path).map_err(|_| AppError::new(format!("« {relative} » n’existe pas dans la mémoire.")))?;
     // Un long fichier (une transcription) se lit par parties : `next` donne l’`offset` de la suite.
     let offset: usize = opt_arg(args, "offset")?.unwrap_or(0);
     let total = content.chars().count();
@@ -766,7 +763,7 @@ fn run(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<Value> {
                 background().consolidate.store(current.any_active(), Ordering::SeqCst);
             }
             if current.any_active() {
-                std::fs::create_dir_all(settings::folder(state, &current))?;
+                documents::create_folder(&settings::folder(state, &current))?;
             }
             kick();
             state.emit(CHANGED, Value::Null);

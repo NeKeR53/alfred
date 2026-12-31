@@ -6,7 +6,6 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
@@ -14,6 +13,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
+pub(crate) use crate::ai::api::Embedder;
 use crate::kernel::error::{AppError, AppResult};
 use crate::space::api::CliDecl;
 use crate::kernel::space::{ClientNeed, Space};
@@ -349,23 +349,6 @@ pub trait ModuleData: Send + Sync {
 }
 
 // --- Modèle de la recherche par le sens --------------------------------------------------------------------------
-
-/// Un objet rendu par `Embeddings`, pas un port : il n’a rien à enregistrer.
-///
-/// Calcule des vecteurs normalisés. `query` : une question ; sinon un passage indexé.
-pub(crate) trait Embedder: Send + Sync {
-    fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>>;
-    /// Le modèle, noté avec l’index : un autre modèle fait tout recalculer.
-    fn model(&self) -> &str;
-    /// Le modèle `name`, celui d’un index d’avant, s’il peut encore répondre pendant que le nouvel index se prépare.
-    fn former(&self, _name: &str) -> Option<Arc<dyn Embedder>> {
-        None
-    }
-    /// Charge le modèle d’avance, s’il se charge.
-    fn warm(&self) {}
-    /// Rend la mémoire du modèle s’il n’a pas servi depuis `idle`.
-    fn rest(&self, _idle: Duration) {}
-}
 
 /// Le modèle des vecteurs : son état, son téléchargement et son usage.
 pub trait Embeddings: Send + Sync {

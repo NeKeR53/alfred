@@ -5,19 +5,5 @@
   "uses": [
     "accounts",
     "ai"
-  ],
-  "todo": {
-    "rising": [
-      "agents",
-      "functions"
-    ],
-    "mixed": [
-      "consolidate.rs",
-      "facts.rs",
-      "files.rs",
-      "index.rs",
-      "mod.rs",
-      "settings.rs"
-    ]
-  }
+  ]
 }

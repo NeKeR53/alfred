@@ -6,6 +6,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,23 @@ use crate::space::api::ModuleManifest;
 use crate::kernel::state::AppState;
 use crate::kernel::text::plain;
 pub use crate::kernel::contracts::user::{Routed, Target};
+
+/// Un objet rendu par la recherche par le sens, pas un port : il n’a rien à enregistrer.
+///
+/// Calcule des vecteurs normalisés. `query` : une question ; sinon un passage indexé.
+pub(crate) trait Embedder: Send + Sync {
+    fn embed(&self, texts: &[String], query: bool) -> AppResult<Vec<Vec<f32>>>;
+    /// Le modèle, noté avec l’index : un autre modèle fait tout recalculer.
+    fn model(&self) -> &str;
+    /// Le modèle `name`, celui d’un index d’avant, s’il peut encore répondre pendant que le nouvel index se prépare.
+    fn former(&self, _name: &str) -> Option<Arc<dyn Embedder>> {
+        None
+    }
+    /// Charge le modèle d’avance, s’il se charge.
+    fn warm(&self) {}
+    /// Rend la mémoire du modèle s’il n’a pas servi depuis `idle`.
+    fn rest(&self, _idle: Duration) {}
+}
 
 /// Où tourne une capacité d’IA, pour le cœur, un module ou la mémoire.
 pub trait Engines: Send + Sync {
