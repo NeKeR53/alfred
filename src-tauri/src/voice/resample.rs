@@ -3,6 +3,8 @@
 
 use std::path::Path;
 
+use super::adapters::disk;
+
 /// Passages par zéro du sinus cardinal de chaque côté.
 const ZEROS: usize = 24;
 
@@ -87,19 +89,13 @@ fn gcd(a: u32, b: u32) -> u32 {
 /// Un fichier WAV (PCM ou flottant, tout taux, toutes voies), en mono à `rate`.
 pub fn read_wav(path: &Path, rate: u32) -> Result<Vec<f32>, String> {
     let failed = |error: hound::Error| crate::kernel::i18n::fr(format!("l'enregistrement à cloner n'est pas un fichier WAV lisible ({error})"));
-    let mut reader = hound::WavReader::open(path).map_err(failed)?;
-    let spec = reader.spec();
+    let wav = disk::open_wav(path).map_err(failed)?;
+    let spec = wav.spec();
     // Un taux nul ferait tourner le calcul sans fin, en prenant toute la mémoire.
     if !(1_000..=768_000).contains(&spec.sample_rate) {
         return Err(failed(hound::Error::FormatError("taux d'échantillonnage")));
     }
-    let samples: Vec<f32> = match spec.sample_format {
-        hound::SampleFormat::Float => reader.samples::<f32>().collect::<Result<_, _>>().map_err(failed)?,
-        hound::SampleFormat::Int => {
-            let scale = 1.0 / (1i64 << (spec.bits_per_sample.clamp(1, 32) - 1)) as f32;
-            reader.samples::<i32>().map(|sample| sample.map(|sample| sample as f32 * scale)).collect::<Result<_, _>>().map_err(failed)?
-        }
-    };
+    let samples = wav.samples().map_err(failed)?;
     let channels = usize::from(spec.channels).max(1);
     let mono: Vec<f32> = samples.chunks(channels).map(|frame| frame.iter().sum::<f32>() / channels as f32).collect();
     let mut resampler = Upsampler::new(spec.sample_rate, rate);

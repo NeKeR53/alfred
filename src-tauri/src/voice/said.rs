@@ -3,19 +3,19 @@
 //! La conversation s’y lit après son affichage : une phrase dite sans marque `<say>` y garde son haut-parleur, après la
 //! phrase suivante et après un redémarrage. Une réécoute n’y ajoute rien.
 
-use rusqlite::Connection;
 use serde_json::Value;
 
 use super::adapters::said_store;
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;
+use crate::kernel::Base;
 
 /// Phrases gardées au plus : les plus anciennes partent.
 const KEPT: i64 = 500;
 /// Phrases rendues au plus par une lecture.
 const READ: i64 = 50;
 
-pub fn migrate(db: &Connection) -> AppResult<()> {
+pub fn migrate(db: &Base) -> AppResult<()> {
     said_store::migrate(db)
 }
 

@@ -166,7 +166,7 @@ impl VoiceConfig {
         match self.tts_backend.as_str() {
             TTS_SYSTEM => Ok(()),
             TTS_QWEN => {
-                if !qwentts_sys::available() {
+                if !super::adapters::qwen_engine::available() {
                     return Err(VoiceError::Config(crate::kernel::i18n::fr("la voix d'Alfred n'existe pas pour cet ordinateur").into()));
                 }
                 if ![&self.qwen_talker, &self.qwen_codec].iter().all(|path| path.as_ref().is_some_and(|p| disk::installed(p))) {
