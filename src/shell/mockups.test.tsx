@@ -7,7 +7,7 @@ vi.mock("./PageFrame", () => ({
   PageFrame({ page, token }: { page: { reference: string }; token?: string }) {
     useEffect(() => {
       let dispose: () => void = () => undefined;
-      void import("./pageSnapshot").then(({ registerSnapshotTarget }) => {
+      void import("./snapshotTargets").then(({ registerSnapshotTarget }) => {
         const target = registerSnapshotTarget(
           page.reference,
           (message) => {

@@ -28,7 +28,8 @@ import { type SkillsList, useSkills } from "../skills/store";
 import type { VaultEntry } from "../vault/core";
 import type { ModuleSetup, SetupStep } from "./core";
 import { useInstall } from "./install";
-import { closeOnboarding, OnboardingHost, type OnboardingStart, openOnboarding } from "./Onboarding";
+import { OnboardingHost } from "./Onboarding";
+import { closeOnboarding, type OnboardingStart, openOnboarding } from "./onboardingStore";
 
 /**
  * Parcours de configuration d’un module, de la page vers le compte, contre un faux backend qui tient le menu

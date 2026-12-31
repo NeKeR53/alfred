@@ -19,7 +19,7 @@ import { Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import { type CatalogEntry, moduleActions, useModules } from "../moduleStore/api";
-import { openOnboarding } from "./Onboarding";
+import { openOnboarding } from "./onboardingStore";
 
 interface InstallState {
   /** Module en cours d’installation (ou dont l’installation a échoué), sinon `null`. */

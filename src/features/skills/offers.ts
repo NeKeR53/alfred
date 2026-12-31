@@ -10,16 +10,10 @@ import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import { useModulesPage } from "../../shell/openModules";
-import { failedOutcome } from "./AddSkillsDialog";
-import { type ApmMarketplace, type ApmPlugin, apmApi } from "./apm";
-import { type SkillRow, spaceRowId } from "./model";
+import { type ApmMarketplace, apmApi } from "./apm";
+import { type SkillOffer, type SkillRow, spaceRowId } from "./model";
+import { failedOutcome } from "./outcome";
 import { type Skill, useSkills } from "./store";
-
-export interface SkillOffer {
-  skill: string;
-  market: ApmMarketplace;
-  plugin: ApmPlugin;
-}
 
 const offerRowId = (offer: SkillOffer) => `offer:${offer.market.name}/${offer.plugin.name}/${offer.skill}`;
 

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useReread } from "./async";
 import { AlfredSdkError, onShellEvent, request } from "./bridge";
 import { shell } from "./page";
+import { CHANGED } from "./peerChange";
 
 // --- États partagés --------------------------------------------------------------------------------------------
 
@@ -241,12 +242,6 @@ export const states = {
 };
 
 // --- Entre la page et son panneau ------------------------------------------------------------------------------
-
-const CHANGED = { alfred: "changed" } as const;
-
-export function isChangeMessage(message: unknown) {
-  return typeof message === "object" && message !== null && (message as { alfred?: unknown }).alfred === "changed";
-}
 
 /**
  * Prévient l’autre cadre de la page qu’une donnée a changé (après une écriture dans le panneau, ou dans la liste) :

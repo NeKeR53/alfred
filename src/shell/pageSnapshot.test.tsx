@@ -25,7 +25,7 @@ vi.mock("./PageFrame", () => ({
     useEffect(() => {
       let dispose: () => void = () => undefined;
       // Import différé : pageSnapshot importe ce module simulé, l’inverse au chargement bloquerait.
-      void import("./pageSnapshot").then(({ registerSnapshotTarget }) => {
+      void import("./snapshotTargets").then(({ registerSnapshotTarget }) => {
         const target = registerSnapshotTarget(
           page.reference,
           (message: FrameMessage) => {
