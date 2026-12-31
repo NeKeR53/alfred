@@ -312,7 +312,7 @@ impl Router {
     fn new(config: &VoiceConfig, usual: Arc<dyn Speaker>, qwen: Option<QwenSpeaker>) -> Self {
         // Son processus ne démarre qu’à la première phrase d’une de ces voix.
         let qwen = qwen.or_else(|| {
-            let there = |path: &Option<std::path::PathBuf>| path.as_ref().is_some_and(|path| path.is_file());
+            let there = |path: &Option<std::path::PathBuf>| path.as_ref().is_some_and(|path| super::adapters::disk::installed(path));
             (qwentts_sys::available() && there(&config.qwen_talker) && there(&config.qwen_codec)).then(|| qwen_speaker(config).ok()).flatten()
         });
         Self { usual, qwen, system: SystemSpeaker::new(&config.voice, config.rate), kokoro: kokoro_speaker(config).ok() }

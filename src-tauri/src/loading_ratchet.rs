@@ -3,10 +3,11 @@
 //! - le protocole `alfred-page` synchrone, pour la même raison ;
 //! - une commande ou une route locale qui ne passe plus par `blocking::off_workers` ;
 //! - un appel bloquant (disque, git, processus, SQLite, sommeil) de plus dans un chemin asynchrone, et une tâche lancée
-//!   sans `blocking::spawn` de plus : le nombre actuel de chaque fichier est figé (`loading_ratchet.baseline.json`).
+//!   sans `blocking::spawn` de plus : le nombre actuel de chaque domaine est figé (`loading_ratchet.baseline.json`, par
+//!   fichier).
 //!
-//! Un nombre ne monte jamais. Quand il baisse : `ALFRED_BASELINE=write cargo test --lib loading_ratchet` resserre le
-//! fichier (il ne sait que baisser).
+//! Le total d’un domaine ne monte jamais. Quand il baisse, ou qu’un appel change de fichier dans son domaine (il part dans
+//! `adapters/`) : `ALFRED_BASELINE=write cargo test --lib loading_ratchet` met le relevé à jour (il ne sait que baisser).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -205,6 +206,35 @@ fn synchronous_commands(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Les domaines dont le total monte.
+fn raised_domains(now: &Counts, before: &Counts) -> Vec<String> {
+    let total = |counts: &Counts| {
+        let mut sums = Counts::new();
+        for (file, count) in counts {
+            *sums.entry(file.split('/').next().unwrap_or_default().to_string()).or_default() += count;
+        }
+        sums
+    };
+    let frozen = total(before);
+    total(now)
+        .into_iter()
+        .filter_map(|(domain, count)| {
+            let kept = frozen.get(&domain).copied().unwrap_or(0);
+            (count > kept).then(|| format!("{domain} {kept} → {count}"))
+        })
+        .collect()
+}
+
+#[test]
+fn a_call_may_change_file_but_never_be_added() {
+    let counts = |files: &[(&str, usize)]| files.iter().map(|(file, count)| (file.to_string(), *count)).collect::<Counts>();
+    let before = counts(&[("voice/mod.rs", 2), ("ai/mod.rs", 1)]);
+    assert!(raised_domains(&counts(&[("voice/adapters/say.rs", 2), ("ai/mod.rs", 1)]), &before).is_empty());
+    assert_eq!(raised_domains(&counts(&[("voice/mod.rs", 2), ("voice/adapters/say.rs", 1)]), &before), ["voice 2 → 3"]);
+    // D’un domaine à l’autre, c’est un ajout.
+    assert_eq!(raised_domains(&counts(&[("voice/mod.rs", 1), ("ai/mod.rs", 2)]), &before), ["ai 1 → 2"]);
+}
+
 #[test]
 fn nothing_blocks_the_main_thread_and_blocking_calls_never_increase() {
     let sources = sources();
@@ -232,15 +262,14 @@ fn nothing_blocks_the_main_thread_and_blocking_calls_never_increase() {
     let baseline: BTreeMap<String, Counts> =
         std::fs::read_to_string(&file).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
     let mut raised = Vec::new();
-    let mut lowered = Vec::new();
+    let mut changed = Vec::new();
     for (rule, counts) in &current {
         let frozen = baseline.get(rule).cloned().unwrap_or_default();
+        raised.extend(raised_domains(counts, &frozen).into_iter().map(|line| format!("{rule} : {line}")));
         for name in counts.keys().chain(frozen.keys()).collect::<std::collections::BTreeSet<_>>() {
             let (now, before) = (counts.get(name).copied().unwrap_or(0), frozen.get(name).copied().unwrap_or(0));
-            match now.cmp(&before) {
-                std::cmp::Ordering::Greater => raised.push(format!("{rule} : {name} {before} → {now}")),
-                std::cmp::Ordering::Less => lowered.push(format!("{rule} : {name} {before} → {now}")),
-                std::cmp::Ordering::Equal => {}
+            if now != before {
+                changed.push(format!("{rule} : {name} {before} → {now}"));
             }
         }
     }
@@ -251,10 +280,11 @@ fn nothing_blocks_the_main_thread_and_blocking_calls_never_increase() {
     }
     assert!(
         raised.is_empty(),
-        "travail bloquant ajouté dans un chemin asynchrone :\n{}\nLe mettre dans `spawn_blocking` ou `blocking::run` ; lancer une tâche de fond par `blocking::spawn`. Ne jamais relever le compte.",
-        raised.join("\n")
+        "travail bloquant ajouté dans un chemin asynchrone :\n{}\nFichiers :\n{}\nLe mettre dans `spawn_blocking` ou `blocking::run` ; lancer une tâche de fond par `blocking::spawn`. Ne jamais relever le compte.",
+        raised.join("\n"),
+        changed.join("\n")
     );
-    assert!(lowered.is_empty(), "compte en baisse, à resserrer (ALFRED_BASELINE=write) :\n{}", lowered.join("\n"));
+    assert!(changed.is_empty(), "compte en baisse ou déplacé, à mettre à jour (ALFRED_BASELINE=write) :\n{}", changed.join("\n"));
 }
 
 /// Le relevé voit ce qu’il doit voir, et seulement cela.

@@ -1,17 +1,15 @@
 //! Synthèse vocale en streaming : une file qui reçoit le texte par fragments, prononce
 //! chaque phrase dès qu'elle est complète, et se coupe net au barge-in.
 
+use crate::voice::adapters::{kokoro, qwen_process, system_voice};
 use crate::voice::engine::VoiceEvent;
 use crate::voice::sentences::SentenceSplitter;
 use crate::voice::stt::BoxFuture;
 use crate::voice::VoiceError;
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, PoisonError};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::{broadcast, mpsc};
 
 /// Une voix à imiter : son enregistrement et ce qu’il dit (AP-169).
@@ -86,78 +84,14 @@ impl SystemSpeaker {
             rate,
         }
     }
-
-    fn command(&self, text: &str) -> (String, Command) {
-        #[cfg(target_os = "macos")]
-        {
-            let mut command = Command::new("say");
-            if !self.voice.is_empty() {
-                command.args(["-v", &self.voice]);
-            }
-            if self.rate > 0 {
-                command.args(["-r", &self.rate.to_string()]);
-            }
-            // `--` : un texte qui commence par un tiret n'est pas pris pour une option.
-            command.args(["--", text]);
-            ("say".into(), command)
-        }
-        #[cfg(windows)]
-        {
-            // Texte et voix passent par l'environnement : rien n'est interprété par PowerShell.
-            const SCRIPT: &str = "Add-Type -AssemblyName System.Speech; \
-                $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \
-                if ($env:ALFRED_VOICE) { $s.SelectVoice($env:ALFRED_VOICE) } \
-                else { try { $s.SelectVoiceByHints('Male', 'Senior') } catch {} }; \
-                if ($env:ALFRED_RATE) { $s.Rate = [int]$env:ALFRED_RATE }; \
-                $s.Speak($env:ALFRED_SPEECH)";
-            let mut command = Command::new("powershell.exe");
-            command
-                .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
-                .env("ALFRED_SPEECH", text)
-                .env("ALFRED_VOICE", &self.voice)
-                // SAPI : de -10 à 10, 0 valant environ 180 mots par minute.
-                .env(
-                    "ALFRED_RATE",
-                    if self.rate > 0 {
-                        ((self.rate as i32 - 180) / 20).clamp(-10, 10).to_string()
-                    } else {
-                        String::new()
-                    },
-                )
-                .creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-            ("powershell.exe".into(), command)
-        }
-        #[cfg(not(any(target_os = "macos", windows)))]
-        {
-            let mut command = Command::new("spd-say");
-            command.arg("--wait");
-            if self.rate > 0 {
-                command.args([
-                    "--rate",
-                    &((self.rate as i32 - 180) / 2).clamp(-100, 100).to_string(),
-                ]);
-            }
-            if !self.voice.is_empty() {
-                command.args(["--synthesis-voice", &self.voice]);
-            }
-            command.args(["--", text]);
-            ("spd-say".into(), command)
-        }
-    }
 }
 
 impl Speaker for SystemSpeaker {
     fn speak(&self, text: String) -> BoxFuture<'static, Result<(), VoiceError>> {
-        let (program, mut command) = self.command(&text);
-        command
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            // Le futur lâché tue le processus : le son s'arrête aussitôt.
-            .kill_on_drop(true);
+        let (program, spoken) = system_voice::say(&self.voice, self.rate, &text);
         Box::pin(async move {
-            let output = command.output().await.map_err(|source| VoiceError::Spawn {
-                program: program.clone(),
+            let output = spoken.await.map_err(|source| VoiceError::Spawn {
+                program: program.to_string(),
                 source,
             })?;
             if output.status.success() {
@@ -198,56 +132,28 @@ impl KokoroSpeaker {
     }
 }
 
-/// Le processus Python de Kokoro et ses tubes.
+/// Le processus Python de Kokoro.
 pub struct KokoroWorker {
-    child: Child,
-    input: ChildStdin,
-    output: Lines<BufReader<ChildStdout>>,
+    process: kokoro::Process,
 }
 
 impl std::fmt::Debug for KokoroWorker {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("KokoroWorker")
-            .field("pid", &self.child.id())
+            .field("pid", &self.process.pid())
             .finish()
     }
 }
 
 impl KokoroWorker {
     async fn start(speaker: &KokoroSpeaker) -> Result<Self, VoiceError> {
-        let program = speaker.python.display().to_string();
-        let mut command = Command::new(&speaker.python);
-        command
-            // Mode UTF-8 : sous Windows, stdin et stdout suivraient sinon la page de code
-            // locale (cp1252) — accents écorchés à l'aller, réponses non UTF-8 au retour.
-            .args(["-X", "utf8", "-c"])
-            .arg(include_str!("kokoro_worker.py"))
-            .arg(&speaker.model)
-            .arg(&speaker.voices)
-            .arg(&speaker.voice)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            // Les traces de Kokoro (chargement, erreurs) restent visibles dans le terminal.
-            .stderr(Stdio::inherit())
-            .kill_on_drop(true);
-        #[cfg(windows)]
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        let mut child = command
-            .spawn()
-            .map_err(|source| VoiceError::Spawn { program, source })?;
-        let input = child
-            .stdin
-            .take()
-            .ok_or_else(|| VoiceError::Speech(crate::kernel::i18n::fr("entrée Kokoro indisponible").into()))?;
-        let output = child
-            .stdout
-            .take()
-            .ok_or_else(|| VoiceError::Speech("sortie Kokoro indisponible".into()))?;
-        Ok(Self {
-            child,
-            input,
-            output: BufReader::new(output).lines(),
-        })
+        let process = kokoro::Process::start(&speaker.python, include_str!("kokoro_worker.py"), &speaker.model, &speaker.voices, &speaker.voice)
+            .map_err(|fault| match fault {
+                kokoro::Fault::Spawn(source) => VoiceError::Spawn { program: speaker.python.display().to_string(), source },
+                kokoro::Fault::NoInput => VoiceError::Speech(crate::kernel::i18n::fr("entrée Kokoro indisponible").into()),
+                kokoro::Fault::NoOutput => VoiceError::Speech("sortie Kokoro indisponible".into()),
+            })?;
+        Ok(Self { process })
     }
 
     /// Envoie une phrase et attend qu'elle soit dite. `Ok(Err(message))` : Kokoro n'a pas pu
@@ -257,14 +163,10 @@ impl KokoroWorker {
         // Une phrase tient sur une ligne : les retours à la ligne deviennent des espaces.
         let line = serde_json::to_string(&sentence.replace(['\n', '\r'], " "))
             .map_err(|e| VoiceError::Speech(e.to_string()))?;
-        self.input
-            .write_all(format!("{line}\n").as_bytes())
-            .await
-            .map_err(io)?;
-        self.input.flush().await.map_err(io)?;
+        self.process.send(&line).await.map_err(io)?;
         let reply = self
-            .output
-            .next_line()
+            .process
+            .reply()
             .await
             .map_err(io)?
             .ok_or_else(|| VoiceError::Speech(crate::kernel::i18n::fr("Kokoro s'est arrêté").into()))?;
@@ -427,10 +329,10 @@ impl Speaker for QwenSpeaker {
 type Pending = (Option<VoiceRef>, tokio::sync::oneshot::Sender<Result<(), VoiceError>>);
 type Waiting = Arc<StdMutex<std::collections::HashMap<u64, Pending>>>;
 
-/// Le processus Qwen et ses tubes ; refait s'il meurt.
+/// Le processus Qwen ; refait s'il meurt.
 struct QwenProcess {
-    _child: Child,
-    input: ChildStdin,
+    _child: qwen_process::Running,
+    input: qwen_process::Input,
     /// Phrases envoyées à ce processus-ci et pas encore dites.
     waiting: Waiting,
     /// Le processus est sorti ; changé sous le verrou de `waiting`.
@@ -447,37 +349,14 @@ impl QwenProcess {
         let dead = Arc::new(AtomicBool::new(false));
         let (died, failed_on_gpu) = (Arc::clone(&dead), Arc::clone(cpu_only));
         let reader_waiting = Arc::clone(&waiting);
-        let program = settings.program.display().to_string();
-        let mut command = Command::new(&settings.program);
-        command
-            .arg(&settings.flag)
-            .arg(&settings.talker)
-            .arg(&settings.codec)
-            .arg(&settings.reference)
-            .arg(&settings.reference_text)
-            .arg(&settings.language)
-            .arg(if cpu_only.load(Ordering::SeqCst) { "cpu" } else { "gpu" })
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true);
-        #[cfg(windows)]
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        let mut child = command
-            .spawn()
-            .map_err(|source| VoiceError::Spawn { program, source })?;
-        let input = child
-            .stdin
-            .take()
-            .ok_or_else(|| VoiceError::Speech(crate::kernel::i18n::fr("entrée de Qwen indisponible").into()))?;
-        let output = child
-            .stdout
-            .take()
-            .ok_or_else(|| VoiceError::Speech(crate::kernel::i18n::fr("sortie de Qwen indisponible").into()))?;
+        let (child, input, mut lines) = qwen_process::start(settings, cpu_only.load(Ordering::SeqCst)).map_err(|fault| match fault {
+            qwen_process::Fault::Spawn(source) => VoiceError::Spawn { program: settings.program.display().to_string(), source },
+            qwen_process::Fault::NoInput => VoiceError::Speech(crate::kernel::i18n::fr("entrée de Qwen indisponible").into()),
+            qwen_process::Fault::NoOutput => VoiceError::Speech(crate::kernel::i18n::fr("sortie de Qwen indisponible").into()),
+        })?;
         tokio::spawn(async move {
-            let mut lines = BufReader::new(output).lines();
             let mut load_error: Option<String> = None;
-            while let Ok(Some(line)) = lines.next_line().await {
+            while let Some(line) = lines.next().await {
                 let Ok(message) = serde_json::from_str::<serde_json::Value>(&line) else {
                     continue;
                 };
@@ -530,13 +409,6 @@ impl QwenProcess {
             dead,
         })
     }
-
-    async fn send(&mut self, message: serde_json::Value) -> std::io::Result<()> {
-        self.input
-            .write_all(format!("{message}\n").as_bytes())
-            .await?;
-        self.input.flush().await
-    }
 }
 
 async fn run_qwen(settings: QwenSettings, mut commands: mpsc::UnboundedReceiver<QwenCommand>) {
@@ -581,7 +453,7 @@ async fn run_qwen(settings: QwenSettings, mut commands: mpsc::UnboundedReceiver<
             if process.is_none() {
                 match QwenProcess::start(&settings, &cpu_only) {
                     Ok(mut started) => {
-                        if route.is_some() && started.send(serde_json::json!({ "op": "route", "also": route })).await.is_err() {
+                        if route.is_some() && started.input.send(serde_json::json!({ "op": "route", "also": route })).await.is_err() {
                             failure = Some(VoiceError::Speech(qwen_message(crate::kernel::i18n::fr("le processus s'est arrêté"))));
                             break;
                         }
@@ -607,7 +479,7 @@ async fn run_qwen(settings: QwenSettings, mut commands: mpsc::UnboundedReceiver<
                 }
                 done = None;
                 failure = None;
-                if let Err(error) = running.send(message.clone()).await {
+                if let Err(error) = running.input.send(message.clone()).await {
                     // Repris du processus mort pour le confier au suivant.
                     let sender = running.waiting.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
                     process = None;
@@ -617,7 +489,7 @@ async fn run_qwen(settings: QwenSettings, mut commands: mpsc::UnboundedReceiver<
                 }
                 break;
             }
-            match running.send(message.clone()).await {
+            match running.input.send(message.clone()).await {
                 Ok(()) => {
                     failure = None;
                     break;
@@ -1011,13 +883,13 @@ pub(crate) mod tests {
         speaker.speak("Première.".into()).await.unwrap();
         // Le processus en réserve meurt pendant la pause.
         let mut idle = speaker.worker.lock().unwrap().take().unwrap();
-        idle.child.kill().await.unwrap();
+        idle.process.kill().await.unwrap();
         *speaker.worker.lock().unwrap() = Some(idle);
 
         speaker.speak("Après la pause.".into()).await.unwrap();
         let worker = speaker.worker.lock().unwrap().take().unwrap();
         assert!(
-            worker.child.id().is_some(),
+            worker.process.pid().is_some(),
             "un processus neuf a pris le relais"
         );
     }
