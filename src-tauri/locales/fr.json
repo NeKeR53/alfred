@@ -175,7 +175,7 @@
   "{MAX_WATCHES} dossiers surveillés au plus.",
   "{name} « {value} » hors de {min} à {max}",
   "{name} a dit",
-  "{name} a échoué (code {code}).",
+  "{name} a échoué (code {0}).",
   "{name} a mis plus de {0} secondes : conversion arrêtée.",
   "{name} est absent ou introuvable",
   "{name} n’a pas pu démarrer : {error}",
