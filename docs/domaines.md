@@ -89,6 +89,28 @@ La base : une règle n’écrit pas de SQL, elle appelle une fonction de stockag
 prend le verrou et la transaction ; le stockage ne décide rien. Une table est à un seul domaine : un autre domaine la lit
 ou la change par le contrat de celui-ci, jamais par une requête.
 
+## Des étages dans un domaine
+
+Un fichier ne cite que plus bas que lui. Aucune boucle, même entre un parent et son enfant.
+
+```
+commandes, outils d’agent, service       l’enchaînement complet
+  ▼
+ce qui agit                              lancer, envoyer, publier, exécuter
+  ▼
+l’état et ses lectures
+  ▼
+les règles                               des données entrent, des données sortent
+  ▼
+les mots                                 types et constantes, un fichier par sujet
+```
+
+- `mod.rs` et un fichier parent déclarent et reprennent leurs enfants. Ce que les enfants partagent vit dans un fichier
+  nommé, sous eux.
+- Une boucle se coupe dans cet ordre : descendre la chose partagée ; faire rendre un résultat au bas, que le haut applique ;
+  donner au bas la fonction à appeler, en paramètre. Un trait en dernier, s’il y a plusieurs façons de faire.
+- Un contrat, un événement ou une variable globale entre deux fichiers d’un même domaine cache la boucle : c’est interdit.
+
 ## Une fonctionnalité a besoin d’un autre domaine
 
 Dans cet ordre :
@@ -106,8 +128,9 @@ dossier, son fichier dans `domains/`, son `api.rs`, son `provide.rs` et sa ligne
 domaines, un cercle, un contrat impur, jamais enregistré ou jamais demandé, la technique hors d’`adapters/`, un adaptateur
 qui décide et un adaptateur qui choisit une phrase. Aucune exception, aucune liste d’attente.
 
-À l’intérieur d’un domaine, des fichiers se citent encore en rond. Le plafond `LARGEST_CYCLE` (23 modules, la pastille) ne
-monte pas. Il compte aussi les chemins `super::`.
+`src-tauri/src/circle_tests.rs` refuse les fichiers d’un domaine qui se citent en rond, quelle que soit l’écriture du lien
+(`crate::`, `super::`, `self::`, module enfant, `use … as`, `*`). Une reprise n’est pas un lien : elle mène au fichier qui
+définit le nom. Les adaptateurs n’en font pas partie : ils connaissent les types de leur domaine, et le métier les appelle.
 
 ## L’interface
 

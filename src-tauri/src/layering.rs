@@ -6,10 +6,9 @@
 //! - un contrat qui cite autre chose que le noyau et d’autres contrats, que personne n’enregistre ou que personne ne demande ;
 //! - la technique (base, disque, réseau, programme, fenêtre, système) hors de `<domaine>/adapters/` ;
 //! - un adaptateur qui demande un contrat, annonce un événement ou choisit une phrase pour l’utilisateur : il ne décide rien ;
-//! - une requête sur la table d’un autre domaine ;
-//! - un plus gros cycle plus grand qu’aujourd’hui à l’intérieur d’un domaine.
+//! - une requête sur la table d’un autre domaine.
 //!
-//! Aucune exception.
+//! `circle_tests.rs` refuse les fichiers qui se citent en rond. Aucune exception.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -42,13 +41,8 @@ struct Domain {
     uses: BTreeSet<String>,
 }
 
-
 /// Les fichiers de `src/` qui n’appartiennent à aucun domaine : le programme, et les essais qui relisent tout le cœur.
-const OUTSIDE: [&str; 6] = ["layering.rs", "lib.rs", "loading_ratchet.baseline.json", "loading_ratchet.rs", "main.rs", "no_commit_tests.rs"];
-
-/// Modules du plus gros cycle, à l’intérieur d’un domaine. Mesure du 2026-12-31, avec les chemins `super::` : avant, la
-/// mesure ne les voyait pas et disait 15.
-const LARGEST_CYCLE: usize = 23;
+const OUTSIDE: [&str; 7] = ["circle_tests.rs", "layering.rs", "lib.rs", "loading_ratchet.baseline.json", "loading_ratchet.rs", "main.rs", "no_commit_tests.rs"];
 
 /// Un fichier plus long porte plusieurs sujets : il se coupe. Hors essais et code généré.
 const LONGEST: usize = 1000;
@@ -93,7 +87,7 @@ fn under(dir: &Path, found: &mut Vec<PathBuf>) {
 }
 
 /// Le code hors essais de chaque fichier Rust, par chemin relatif à `src/`.
-static SOURCES: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
+pub(crate) static SOURCES: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
     let mut files = Vec::new();
     under(&root(), &mut files);
     files
@@ -252,46 +246,6 @@ fn every_contract_is_asked_for() {
     none(idle, "contrat que personne ne demande : à retirer");
 }
 
-/// Les modules du même domaine cités par un chemin `super::`.
-fn neighbours<'a>(file: &'a str, source: &'a str) -> Vec<&'a str> {
-    let mut here: Vec<&str> = file.trim_end_matches(".rs").split('/').collect();
-    if here.last() == Some(&"mod") {
-        here.pop();
-    }
-    let starts = source.match_indices("super::").filter(|(at, _)| !source[..*at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_' || c == ':'));
-    starts
-        .flat_map(|(at, _)| {
-            let (mut path, mut up) = (&source[at..], 0);
-            while let Some(rest) = path.strip_prefix("super::") {
-                (path, up) = (rest, up + 1);
-            }
-            match here.get(1).filter(|_| here.len() > up + 1) {
-                Some(module) => vec![*module],
-                None => segments(path).into_iter().map(|(module, _)| module).collect(),
-            }
-        })
-        .collect()
-}
-
-/// Les modules d’un même domaine et leurs liens, sans les adaptateurs : le métier les appelle, ils ne décident rien.
-fn graph() -> Graph {
-    let known: BTreeSet<String> = SOURCES.keys().filter(|file| file.contains('/') && !adapter(file)).map(|file| place(file)).map(|(domain, module)| format!("{domain}::{module}")).collect();
-    let mut graph: Graph = known.iter().map(|module| (module.clone(), BTreeSet::new())).collect();
-    for (file, source) in SOURCES.iter().filter(|(file, _)| file.contains('/') && !adapter(file)) {
-        let (domain, module) = place(file);
-        let from = format!("{domain}::{module}");
-        let inside = cited(source).filter(|(target, _)| *target == domain).map(|(_, inner)| inner).chain(neighbours(file, source));
-        for inner in inside.filter(|inner| *inner != "adapters") {
-            let to = format!("{domain}::{inner}");
-            let to = if known.contains(&to) { to } else { format!("{domain}::") };
-            if to != from {
-                graph.get_mut(&from).unwrap().insert(to);
-            }
-        }
-    }
-    graph
-}
-
 fn reached<'a>(graph: &'a Graph, from: &'a str) -> BTreeSet<&'a str> {
     let (mut seen, mut pending) = (BTreeSet::new(), vec![from]);
     while let Some(module) = pending.pop() {
@@ -304,16 +258,7 @@ fn reached<'a>(graph: &'a Graph, from: &'a str) -> BTreeSet<&'a str> {
     seen
 }
 
-#[test]
-fn the_largest_cycle_does_not_grow() {
-    let graph = graph();
-    let reach: BTreeMap<&str, BTreeSet<&str>> = graph.keys().map(|module| (module.as_str(), reached(&graph, module))).collect();
-    let cycle = |module: &str| reach[module].iter().copied().filter(|other| *other != module && reach[other].contains(module)).collect::<Vec<_>>();
-    let largest = graph.keys().map(|module| cycle(module)).max_by_key(Vec::len).unwrap_or_default();
-    assert!(largest.len() < LARGEST_CYCLE, "le plus gros cycle compte {} modules, plafond {LARGEST_CYCLE} : ne pas le relever. {largest:?}", largest.len() + 1);
-}
-
-fn adapter(file: &str) -> bool {
+pub(crate) fn adapter(file: &str) -> bool {
     file.split('/').nth(1) == Some("adapters")
 }
 
