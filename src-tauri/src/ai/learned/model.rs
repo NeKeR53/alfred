@@ -15,10 +15,11 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::model_store;
+use crate::ai::adapters::model_store;
 use super::vega::{self, EngineAnswer, Question};
 use crate::kernel::contracts::user::{Attention, News, Presence};
-use crate::platform::compute_worker::{Failure, Worker};
+use crate::ai::adapters::compute_process::{self, Process, Stopped};
+use crate::ai::adapters::reader::{self, Reader};
 use crate::kernel::error::{AppError, AppResult};
 use crate::ai::model_files::{short_revision, unsupported, Installed, ModelSpec};
 use crate::kernel::state::AppState;
@@ -120,7 +121,7 @@ fn read_of(value: &Value) -> Result<Read, String> {
 
 /// Le lecteur et le moteur, chargés ensemble.
 pub struct Laya {
-    reader: llamavl_sys::Reader,
+    reader: Reader,
     engine: vega::Engine,
 }
 
@@ -128,8 +129,8 @@ impl Laya {
     pub fn load(gguf: &Path, engine_dir: &Path, cpu_only: bool) -> Result<Self, String> {
         let engine = vega::Engine::load(engine_dir)?;
         let threads = (std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) / 2).clamp(2, 8) as i32;
-        let reader = llamavl_sys::Reader::load(gguf, llamavl_sys::ReaderOptions { cpu_only, threads, context: CONTEXT as i32 })?;
-        if reader.width() as usize != engine.config.d_model {
+        let reader = Reader::load(gguf, cpu_only, threads, CONTEXT as i32)?;
+        if reader.width() != engine.config.d_model {
             return Err(format!("le lecteur a {} dimensions, le moteur en attend {}", reader.width(), engine.config.d_model));
         }
         Ok(Self { reader, engine })
@@ -167,7 +168,7 @@ pub const WORKER_FLAG: &str = "--learned-worker";
 /// Le processus, jusqu’à la fin de son entrée.
 pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
     let [mode, gguf, dir] = &args[..] else { return 2 };
-    crate::platform::compute_worker::serve(
+    compute_process::serve(
         || {
             let mut laya = Laya::load(Path::new(gguf), Path::new(dir), mode == "cpu").map_err(AppError::new)?;
             // Une lecture à blanc : la carte y prépare ses programmes, et un pilote qui ne va pas se voit.
@@ -192,7 +193,7 @@ pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
 #[derive(Default)]
 struct ModelState {
     /// Le processus, et s’il calcule sur le processeur seul.
-    loaded: Option<(Arc<Worker>, bool)>,
+    loaded: Option<(Arc<Process>, bool)>,
     last_use: Option<Instant>,
     downloading: Option<(u64, u64)>,
     error: Option<String>,
@@ -254,7 +255,7 @@ fn watch_idle(presence: Arc<dyn Presence>) {
     });
 }
 
-fn worker(state: &AppState, cpu_only: bool) -> AppResult<Arc<Worker>> {
+fn worker(state: &AppState, cpu_only: bool) -> AppResult<Arc<Process>> {
     let reuse = |current: &ModelState| current.loaded.as_ref().filter(|(_, cpu)| *cpu || !cpu_only).map(|(worker, _)| worker.clone());
     if let Some(worker) = reuse(&lock()) {
         return Ok(worker);
@@ -265,11 +266,11 @@ fn worker(state: &AppState, cpu_only: bool) -> AppResult<Arc<Worker>> {
     }
     lock().loaded = None;
     let (reader, engine) = installed(state).ok_or_else(missing_model)?;
-    let exe = std::env::current_exe().map_err(model_error)?;
+    let exe = compute_process::own_program().map_err(model_error)?;
     let gguf = reader.dir.join(READER.files[0]);
     let mode = if cpu_only { "cpu" } else { "gpu" };
     let started = Instant::now();
-    match Worker::start(&exe, &[WORKER_FLAG, mode, &gguf.to_string_lossy()], &engine.dir) {
+    match Process::start(&exe, &[WORKER_FLAG, mode, &gguf.to_string_lossy()], &engine.dir) {
         Ok(worker) => {
             log::info!("Décisions apprises : processus prêt en {} ms", started.elapsed().as_millis());
             let worker = Arc::new(worker);
@@ -302,7 +303,7 @@ pub fn read(state: &AppState, text: &str, question: &Question) -> AppResult<Read
         return Err(missing_model());
     }
     let args = json!({ "text": text, "question": Asked::of(question) });
-    let mut cpu_only = !llamavl_sys::available();
+    let mut cpu_only = !reader::available();
     for attempt in 0..2 {
         let worker = worker(state, cpu_only)?;
         lock().last_use = Some(Instant::now());
@@ -317,8 +318,8 @@ pub fn read(state: &AppState, text: &str, question: &Question) -> AppResult<Read
                 }
                 drop(current);
                 let reason = match &failure {
-                    Failure::Crashed(reason) => reason.clone(),
-                    Failure::Refused(error) => error.message.clone(),
+                    Stopped::Crashed(reason) => reason.clone(),
+                    Stopped::Refused(error) => error.message.clone(),
                 };
                 if attempt == 1 || cpu_only {
                     return Err(model_error(reason));
@@ -340,7 +341,7 @@ pub fn preload(state: &Arc<AppState>) {
     }
     let state = state.clone();
     let spawned = std::thread::Builder::new().name("learned-preload".into()).spawn(move || {
-        if let Err(error) = worker(&state, !llamavl_sys::available()) {
+        if let Err(error) = worker(&state, !reader::available()) {
             log::warn!("{}", error.message);
         }
         PRELOADING.store(false, Ordering::Release);

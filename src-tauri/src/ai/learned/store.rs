@@ -11,7 +11,6 @@
 //! - `depart.json` : les exemples de départ écrits par Alfred, par choix, avec l’empreinte de la fiche lue.
 
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -21,6 +20,7 @@ use super::calibrate::Calibration;
 use super::head::Head;
 use super::model::{decode_f32, encode_f32, Asked};
 use super::vega::EngineAnswer;
+use crate::ai::adapters::decision_store;
 use crate::kernel::error::{AppError, AppResult};
 
 pub use crate::ai::api::Source;
@@ -257,24 +257,20 @@ impl Store {
     /// Crée le dossier, fermé à git : ces données privées ne partent jamais avec l’espace, même si son `.gitignore`
     /// n’écarte pas `.alfred/` (espace importé).
     fn make_dir(&self) -> AppResult<()> {
-        std::fs::create_dir_all(&self.dir).map_err(io)?;
-        let ignore = self.dir.join(".gitignore");
-        if !ignore.exists() {
-            std::fs::write(&ignore, "*\n").map_err(io)?;
-        }
-        Ok(())
+        decision_store::make_dir(&self.dir).map_err(io)?;
+        decision_store::write_if_missing(&self.dir.join(".gitignore"), "*\n").map_err(io)
     }
 
     pub(super) fn write_atomic(&self, name: &str, bytes: &[u8]) -> AppResult<()> {
         self.make_dir()?;
-        crate::kernel::adapters::atomic::write(&self.file(name), bytes, false).map_err(io)
+        decision_store::replace(&self.file(name), bytes).map_err(io)
     }
 
     /// Un fichier JSON, vide s’il n’existe pas. Abîmé, il est mis de côté (`.abime`), jamais écrasé ; illisible, c’est
     /// une erreur.
     pub(super) fn read_json<T: Default + serde::de::DeserializeOwned>(&self, name: &str) -> AppResult<T> {
         let path = self.file(name);
-        let bytes = match std::fs::read(&path) {
+        let bytes = match decision_store::bytes(&path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
             Err(error) => return Err(io(error)),
@@ -283,14 +279,14 @@ impl Store {
             Ok(value) => Ok(value),
             Err(error) => {
                 log::warn!("Décisions apprises : {name} abîmé, mis de côté : {error}");
-                std::fs::rename(&path, path.with_extension("abime")).map_err(io)?;
+                decision_store::rename(&path, &path.with_extension("abime")).map_err(io)?;
                 Ok(T::default())
             }
         }
     }
 
     pub fn examples(&self) -> AppResult<Vec<Example>> {
-        match std::fs::read_to_string(self.file("exemples.jsonl")) {
+        match decision_store::text(&self.file("exemples.jsonl")) {
             // Une ligne abîmée (arrêt pendant l’écriture) est sautée : les autres restent.
             Ok(text) => Ok(text.lines().filter_map(|line| serde_json::from_str(line).ok()).collect()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
@@ -300,12 +296,11 @@ impl Store {
 
     pub fn add(&self, example: &Example) -> AppResult<()> {
         self.make_dir()?;
-        let mut file = std::fs::OpenOptions::new().create(true).append(true).open(self.file("exemples.jsonl")).map_err(io)?;
-        writeln!(file, "{}", serde_json::to_string(example)?).map_err(io)
+        decision_store::append_line(&self.file("exemples.jsonl"), &serde_json::to_string(example)?).map_err(io)
     }
 
     pub fn trained(&self) -> AppResult<Option<Trained>> {
-        let text = match std::fs::read_to_string(self.file("tete.json")) {
+        let text = match decision_store::text(&self.file("tete.json")) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(io(error)),
@@ -330,7 +325,7 @@ impl Store {
     }
 
     pub fn reads(&self) -> HashMap<String, Kept> {
-        let Ok(text) = std::fs::read_to_string(self.file("lectures.jsonl")) else { return HashMap::new() };
+        let Ok(text) = decision_store::text(&self.file("lectures.jsonl")) else { return HashMap::new() };
         text.lines()
             .filter_map(|line| serde_json::from_str::<StoredRead>(line).ok())
             .filter_map(|read| Some((read.key, Kept { features: decode_f32(&read.features).ok()?, engine: read.engine })))
@@ -349,7 +344,7 @@ impl Store {
 
     /// Exemples de départ écrits par Alfred, par choix (`depart.json`).
     pub fn written(&self) -> HashMap<String, Written> {
-        std::fs::read_to_string(self.file("depart.json")).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+        decision_store::text(&self.file("depart.json")).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
     }
 
     pub fn save_written(&self, written: &HashMap<String, Written>) -> AppResult<()> {
@@ -357,7 +352,7 @@ impl Store {
     }
 
     pub fn measures(&self) -> Measures {
-        std::fs::read_to_string(self.file("mesures.json")).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+        decision_store::text(&self.file("mesures.json")).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
     }
 
     pub fn save_measures(&self, measures: &Measures) -> AppResult<()> {

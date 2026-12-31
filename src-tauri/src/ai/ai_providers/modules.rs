@@ -53,7 +53,7 @@ pub(super) fn online_entry(module: &str, capability: Capability, remote: &Remote
     format!("{module}/{}@{}", capability.id(), remote.host())
 }
 
-pub(super) fn read_online(db: &rusqlite::Connection) -> AppResult<Option<Online>> {
+pub(super) fn read_online(db: &crate::kernel::Base) -> AppResult<Option<Online>> {
     // Illisible n’est pas absent : sans ce réglage tout service proposé sert, illisible il attend le clic.
     crate::kernel::app_db::get_typed_or(db, ONLINE_SETTING, || Some(Online::default()))
 }

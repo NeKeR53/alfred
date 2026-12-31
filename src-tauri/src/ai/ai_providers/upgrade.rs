@@ -11,6 +11,7 @@
 //! Une version plus ancienne relit les mêmes clés : `here` y vaut « jamais réglé ».
 
 use super::*;
+use crate::ai::adapters::module_manifests;
 use crate::ai::api::ModuleAdditions;
 
 /// Trace de la reprise : `{ "version": 1, "at": …, "before": { clé: ancienne valeur } }`.
@@ -49,7 +50,7 @@ pub(super) fn run(state: &AppState) -> AppResult<bool> {
 }
 
 /// Les réglages dont la reprise dépend, tels qu’ils sont rangés. `None` : la reprise est déjà faite.
-fn snapshot(db: &rusqlite::Connection) -> AppResult<Option<BTreeMap<String, Value>>> {
+fn snapshot(db: &crate::kernel::Base) -> AppResult<Option<BTreeMap<String, Value>>> {
     if crate::kernel::app_db::get_setting(db, DONE_SETTING)?.is_some() {
         return Ok(None);
     }
@@ -178,16 +179,9 @@ fn known_modules(state: &AppState, before: &BTreeMap<String, Value>) -> Online {
 
 /// Les services en ligne proposés par les modules d’un espace, sans rien y écrire. `None` : dossier injoignable.
 fn online_entries(skills: &dyn ModuleAdditions, root: &std::path::Path) -> Option<BTreeSet<String>> {
-    let modules = std::fs::read_dir(root.join(crate::kernel::space::MODULES_DIR)).ok()?;
+    let manifests = module_manifests::read(&root.join(crate::kernel::space::MODULES_DIR), crate::kernel::space::MODULE_FILE)?;
     let mut entries = BTreeSet::new();
-    for dir in modules {
-        let dir = dir.ok()?;
-        let id = dir.file_name().to_string_lossy().into_owned();
-        let text = match std::fs::read_to_string(dir.path().join(crate::kernel::space::MODULE_FILE)) {
-            Ok(text) => text,
-            Err(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => continue,
-            Err(_) => return None,
-        };
+    for (id, text) in manifests {
         let Ok(mut manifest) = serde_json::from_str::<crate::space::api::ModuleManifest>(&text) else { continue };
         manifest.id = id;
         skills.add(root, &mut manifest);
