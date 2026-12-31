@@ -177,7 +177,7 @@ fn host_import(path: &str) -> Option<Result<&'static str, String>> {
 
 /// Imports d’un fichier ES : leur texte et la place de la chaîne (guillemets compris) dans la source.
 fn imports(source: &str) -> Result<Vec<(String, u32, u32)>, String> {
-    crate::studio::transpile::on_a_deep_stack(|| imports_here(source))
+    crate::studio::deep_stack::on_a_deep_stack(|| imports_here(source))
 }
 
 fn imports_here(source: &str) -> Result<Vec<(String, u32, u32)>, String> {

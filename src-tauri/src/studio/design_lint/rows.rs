@@ -28,7 +28,8 @@ use oxc::parser::Parser;
 use oxc::span::SourceType;
 use oxc::syntax::scope::ScopeFlags;
 
-use super::{attribute, attribute_name, element_name, SOCLE_ENTRIES};
+use super::catalog::SOCLE_ENTRIES;
+use super::elements::{attribute, attribute_name, element_name};
 
 /// Champs de saisie de socle-ui, anciens noms compris (`TextField`, `RadioGroup`, `SearchField`).
 pub const INPUTS: [&str; 20] = [

@@ -19,7 +19,7 @@ use oxc::span::{GetSpan, SourceType};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{expression_body, Body, Returns};
+use super::bodies::{expression_body, Body, Returns};
 use crate::kernel::edit_distance::distance;
 use crate::studio::transpile::Diagnostic;
 
@@ -548,7 +548,7 @@ impl<'a> Reader<'_, 'a> {
         };
         self.judge.object(&written, &shape(*index).o, &place, opening.span.start, 0, &mut self.found);
         // Une option obligatoire absente ; un nom accessible absent a déjà sa remarque (`NAMED`).
-        let told = super::NAMED.iter().any(|(component, ..)| *component == name);
+        let told = super::catalog::NAMED.iter().any(|(component, ..)| *component == name);
         if let ([object], false, false) = (shape(*index).o.as_slice(), partial, told) {
             let missing: Vec<&str> =
                 object.r.iter().map(String::as_str).filter(|wanted| !known.iter().any(|(option, ..)| option == wanted)).collect();

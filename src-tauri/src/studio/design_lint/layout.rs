@@ -20,15 +20,16 @@ use std::collections::BTreeMap;
 
 use oxc::ast::ast::{
     ArrayExpressionElement, Argument, CallExpression, ChainElement, ConditionalExpression, Declaration, Expression,
-    ImportDeclarationSpecifier, JSXAttribute, JSXAttributeValue, JSXChild, JSXElement, JSXElementName,
+    JSXAttribute, JSXAttributeValue, JSXChild, JSXElement, JSXElementName,
     JSXMemberExpressionObject, LogicalExpression, LogicalOperator, ObjectExpression, ObjectPropertyKind, Program,
     Statement,
 };
 use oxc::ast_visit::{walk, Visit};
 use oxc::span::GetSpan;
 
+use super::bodies::{components, expression_body, Body, DefaultExport, Returns};
+use super::elements::{attribute, attribute_name, element_name, imported, literal};
 use super::reading::{Reading, READING_PARAGRAPHS};
-use super::{attribute, attribute_name, components, element_name, Body, DefaultExport, Returns};
 
 /// Blocs l’un sous l’autre dans une `Page` à partir desquels la pile est longue. D-404 ne fixe pas de nombre (« le
 /// bon nombre dépend de leur hauteur ») : quatre blocs empilés dépassent presque toujours un écran de 862 px
@@ -110,23 +111,6 @@ fn is_handler(name: &str) -> bool {
     name.strip_prefix("on").and_then(|rest| rest.chars().next()).is_some_and(char::is_uppercase)
 }
 
-/// Noms importés d’une entrée (local → exporté).
-pub(super) fn imported(program: &Program, from: &str) -> BTreeMap<String, String> {
-    let mut names = BTreeMap::new();
-    for statement in &program.body {
-        let Statement::ImportDeclaration(import) = statement else { continue };
-        if import.source.value.as_str() != from {
-            continue;
-        }
-        for specifier in import.specifiers.iter().flatten() {
-            if let ImportDeclarationSpecifier::ImportSpecifier(named) = specifier {
-                names.insert(named.local.name.to_string(), named.imported.name().to_string());
-            }
-        }
-    }
-    names
-}
-
 /// Constantes d’une liste d’instructions (nom → valeur), sans entrer dans les blocs.
 fn declarators<'b, 'a>(statements: &'b [Statement<'a>], found: &mut BTreeMap<String, &'b Expression<'a>>) {
     for statement in statements {
@@ -143,18 +127,6 @@ fn declarators<'b, 'a>(statements: &'b [Statement<'a>], found: &mut BTreeMap<Str
                 found.entry(id.name.to_string()).or_insert(init);
             }
         }
-    }
-}
-
-/// Une valeur d’attribut écrite en texte : `"text"` ou `{"text"}`.
-pub(super) fn literal(value: Option<&JSXAttributeValue>) -> Option<String> {
-    match value? {
-        JSXAttributeValue::StringLiteral(text) => Some(text.value.to_string()),
-        JSXAttributeValue::ExpressionContainer(container) => match container.expression.as_expression()?.without_parentheses() {
-            Expression::StringLiteral(text) => Some(text.value.to_string()),
-            _ => None,
-        },
-        _ => None,
     }
 }
 
@@ -354,7 +326,7 @@ impl<'b, 'a> Layout<'b, 'a> {
     }
 
     fn callback_pile(&self, callback: &Expression<'a>, depth: usize) -> u32 {
-        let Some(body) = super::expression_body(callback) else { return 0 };
+        let Some(body) = expression_body(callback) else { return 0 };
         Returns::of(&body).into_iter().map(|returned| self.pile_expression(returned, depth)).max().unwrap_or(0)
     }
 
@@ -416,7 +388,7 @@ impl<'b, 'a> Layout<'b, 'a> {
         if let Some(call) = as_call(expression) {
             return match map_call(call) {
                 Some((_, Some(callback))) => {
-                    let Some(body) = super::expression_body(callback) else { return Vec::new() };
+                    let Some(body) = expression_body(callback) else { return Vec::new() };
                     let once = Returns::of(&body)
                         .into_iter()
                         .map(|returned| self.primaries(returned, depth))
@@ -512,7 +484,7 @@ impl<'b, 'a> Layout<'b, 'a> {
             if let Some(member) = call.callee.without_parentheses().as_member_expression() {
                 return self.action_primaries(member.object(), depth);
             }
-            if let Some(body) = call.arguments.first().and_then(Argument::as_expression).and_then(super::expression_body) {
+            if let Some(body) = call.arguments.first().and_then(Argument::as_expression).and_then(expression_body) {
                 return Returns::of(&body).into_iter().map(|returned| self.action_primaries(returned, depth)).fold(Vec::new(), longer);
             }
             return Vec::new();
@@ -703,7 +675,7 @@ impl<'b, 'a> Layout<'b, 'a> {
     fn tasks_expression(&self, expression: &Expression<'a>, depth: usize, found: &mut BTreeMap<Task, String>) {
         if let Some(call) = as_call(expression) {
             if let Some((_, Some(callback))) = map_call(call) {
-                if let Some(body) = super::expression_body(callback) {
+                if let Some(body) = expression_body(callback) {
                     for returned in Returns::of(&body) {
                         self.tasks_expression(returned, depth, found);
                     }

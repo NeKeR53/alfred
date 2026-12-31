@@ -2,14 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use oxc::ast::ast::{Expression, JSXAttribute, JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild, JSXElement, JSXElementName, JSXExpression, JSXOpeningElement, ObjectExpression, StringLiteral, TemplateLiteral};
+use oxc::ast::ast::{Expression, JSXAttribute, JSXAttributeValue, JSXChild, JSXElement, JSXExpression, ObjectExpression, StringLiteral, TemplateLiteral};
 use oxc::ast_visit::{walk, Visit};
 
 use super::catalog::*;
-use super::roots::PANEL_ROOTS;
-use super::Placement;
+use super::elements::{attribute, attribute_name, element_name};
+use super::placement::Placement;
 use crate::studio::transpile::Diagnostic;
-
 
 pub(super) struct Lint<'s> {
     pub(super) source: &'s str,
@@ -40,31 +39,6 @@ pub(super) struct Lint<'s> {
     /// balise ouvrante et son texte direct). Le dernier est l’action ou le bouton qui porte une icône.
     pub(super) contexts: Vec<String>,
     pub(super) found: Vec<Diagnostic>,
-}
-
-pub(super) fn element_name(name: &JSXElementName) -> Option<(String, bool)> {
-    match name {
-        JSXElementName::Identifier(identifier) => Some((identifier.name.to_string(), true)),
-        JSXElementName::IdentifierReference(reference) => Some((reference.name.to_string(), false)),
-        JSXElementName::MemberExpression(member) => Some((member.property.name.to_string(), false)),
-        JSXElementName::NamespacedName(_) | JSXElementName::ThisExpression(_) => None,
-    }
-}
-
-pub(super) fn attribute_name(attribute: &JSXAttribute) -> Option<String> {
-    match &attribute.name {
-        JSXAttributeName::Identifier(identifier) => Some(identifier.name.to_string()),
-        JSXAttributeName::NamespacedName(_) => None,
-    }
-}
-
-pub(super) fn attribute<'b, 'a>(opening: &'b JSXOpeningElement<'a>, wanted: &str) -> Option<&'b JSXAttribute<'a>> {
-    opening.attributes.iter().find_map(|item| match item {
-        JSXAttributeItem::Attribute(attribute) if attribute_name(attribute).as_deref() == Some(wanted) => {
-            Some(&**attribute)
-        }
-        _ => None,
-    })
 }
 
 /// Texte écrit dans un élément JSX (ses enfants texte et ses chaînes), pour juger son libellé.

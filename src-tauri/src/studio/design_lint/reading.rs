@@ -6,8 +6,8 @@ use oxc::ast::ast::{JSXElement, JSXElementName};
 use oxc::ast_visit::{walk, Visit};
 use oxc::ast::ast::Program;
 
-use super::layout::{imported, literal};
-use super::{attribute, SOCLE_ENTRIES};
+use super::catalog::SOCLE_ENTRIES;
+use super::elements::{attribute, imported, literal};
 
 /// Ce qui fait d’une page un texte à lire ou une conversation : la colonne de 760 px lui convient (D-214, D-404).
 pub(super) const READING: [&str; 7] =

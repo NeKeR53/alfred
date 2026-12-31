@@ -27,7 +27,8 @@ use oxc::syntax::operator::UnaryOperator;
 use oxc::ast_visit::{walk, Visit};
 use oxc::span::GetSpan;
 
-use super::{attribute, components, element_name, Body, DefaultExport};
+use super::bodies::{components, Body, DefaultExport};
+use super::elements::{attribute, element_name};
 
 /// Noms d’un drapeau de chargement : un retour anticipé sur l’un d’eux remplace toute la page.
 const LOADING: [&str; 6] = ["loading", "isLoading", "pending", "isPending", "isFetching", "chargement"];
