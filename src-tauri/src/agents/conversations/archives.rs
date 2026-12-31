@@ -10,7 +10,6 @@
 //! - **Retrouvé** : chaque archive a sa note dans la mémoire (`echanges/`), si elle est active pour cet agent.
 
 use chrono::{DateTime, Local};
-use rusqlite::TransactionBehavior;
 use serde_json::{json, Map, Value};
 
 use super::{header_of, save};
@@ -164,7 +163,7 @@ fn tidy_one(state: &AppState, space: &str, id: &str, now: i64) -> AppResult<Opti
     let (text, header) = (thread.to_string(), header_of(&thread));
 
     let mut db = state.app_db()?;
-    let write = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let write = store::begin_write(&mut db)?;
     // Un message est arrivé pendant le découpage : le fil attend le passage suivant.
     if read(&write, id)?.as_deref() != Some(before.as_str()) {
         return Ok(None);

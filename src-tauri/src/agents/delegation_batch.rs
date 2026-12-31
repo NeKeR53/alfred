@@ -13,7 +13,7 @@ pub(super) fn autonomy_of(mode: &str) -> &'static str {
 
 /// Harnais de la coordinatrice : celui de sa session ouverte (gardé au passage), sinon le dernier gardé ; `None` tant
 /// qu’aucun n’est connu.
-pub(super) fn coordinator_harness(state: &AppState, db: &Connection, coordinator: &str) -> Option<Harness> {
+pub(super) fn coordinator_harness(state: &AppState, db: &Base, coordinator: &str) -> Option<Harness> {
     if let Some(live) = crate::agents::session::harness_of(state, coordinator) {
         let _ = remember_harness(db, coordinator, &live);
         return Some(live);

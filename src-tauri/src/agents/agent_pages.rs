@@ -124,7 +124,7 @@ pub(crate) fn declaration_problems(page: &PageCheck<'_>, exists: &dyn Fn(&str, &
 
 #[track_caller]
 
-fn specs_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, rusqlite::Connection>> {
+fn specs_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, crate::kernel::Base>> {
     state.app_db()
 }
 
@@ -376,7 +376,7 @@ async fn authorize(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     }))
 }
 
-pub fn automation_page(db: &rusqlite::Connection, space: &Space, reference: &str) -> AppResult<AutomationPage> {
+pub fn automation_page(db: &crate::kernel::Base, space: &Space, reference: &str) -> AppResult<AutomationPage> {
     let reference = reference.split('@').next().unwrap_or_default();
     let unknown = || AppError::new(format!("La page « {reference} » n’est pas dans l’espace : choisissez une page de la liste."));
     let (module, id) = reference.split_once('/').ok_or_else(unknown)?;
@@ -412,7 +412,7 @@ pub fn automation_page(db: &rusqlite::Connection, space: &Space, reference: &str
 }
 
 /// Fige pour une conversation neuve d’automatisation l’agent de sa page, comme `agents.create` le fait pour la page.
-pub fn adopt(db: &rusqlite::Connection, space: &Space, page: &AutomationPage, conversation: &str) -> AppResult<()> {
+pub fn adopt(db: &crate::kernel::Base, space: &Space, page: &AutomationPage, conversation: &str) -> AppResult<()> {
     if let Some((module, reference, spec)) = &page.spec {
         store::replace_spec(db, conversation, &space.key(), module, reference, spec)?;
     }

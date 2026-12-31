@@ -24,7 +24,7 @@ pub fn closing(state: &AppState, conversation: &str, owner: &str) {
 
 /// Interfaces qui tiennent la session de la coordinatrice ou d’un de ses délégués en cours : ses tâches partent chez
 /// elles. `live_owner` rend l’interface qui a ouvert la session d’une conversation.
-pub(super) fn holders(db: &Connection, coordinator: &str, live_owner: &dyn Fn(&str) -> Option<String>) -> AppResult<Vec<String>> {
+pub(super) fn holders(db: &Base, coordinator: &str, live_owner: &dyn Fn(&str) -> Option<String>) -> AppResult<Vec<String>> {
     let delegates = store::running_delegates(db, coordinator)?;
     Ok(std::iter::once(coordinator.to_owned()).chain(delegates).filter_map(|conversation| live_owner(&conversation)).collect())
 }
@@ -39,7 +39,7 @@ pub(in crate::agents) struct Action {
     pub(in crate::agents) text: Option<String>,
 }
 
-pub(super) fn push_action(db: &Connection, id: &str, action: Action) -> AppResult<()> {
+pub(super) fn push_action(db: &Base, id: &str, action: Action) -> AppResult<()> {
     let mut actions = actions_of(db, id)?;
     actions.push(action);
     set_actions(db, id, &actions)

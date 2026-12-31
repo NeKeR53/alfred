@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rusqlite::Connection;
+use crate::kernel::Base;
 use serde_json::{json, Value};
 
 use super::event::{AgentTask, HarnessEvent, TaskKind};
@@ -49,12 +49,12 @@ fn courses(state: &AppState) -> Arc<Courses> {
     state.part()
 }
 
-pub fn migrate(db: &Connection) -> AppResult<()> {
+pub fn migrate(db: &Base) -> AppResult<()> {
     store::create_table(db)
 }
 
 /// À l’ouverture d’Alfred, un travail resté « en cours » est arrêté : son processus est parti avec l’instance d’avant.
-pub fn interrupt(db: &Connection) -> AppResult<()> {
+pub fn interrupt(db: &Base) -> AppResult<()> {
     store::stop_running(db)
 }
 
@@ -206,7 +206,7 @@ fn unavailable() -> AppError {
 }
 
 /// Faux : la conversation n’est pas enregistrée, rien n’est écrit.
-fn write(db: &Connection, conversation: &str, task_id: &str, waiting: &Waiting) -> AppResult<bool> {
+fn write(db: &Base, conversation: &str, task_id: &str, waiting: &Waiting) -> AppResult<bool> {
     if !store::conversation_saved(db, conversation)? {
         return Ok(false);
     }

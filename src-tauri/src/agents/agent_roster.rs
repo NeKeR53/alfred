@@ -29,7 +29,7 @@ pub use crate::agents::api::{Agent, Definition, Routable, ALFRED, BUILDER, CHANG
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use rusqlite::Connection;
+use crate::kernel::Base;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -219,14 +219,14 @@ fn custom_ids(space: &Space) -> Vec<String> {
 
 #[track_caller]
 
-fn lock_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, Connection>> {
+fn lock_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, Base>> {
     let db = state.app_db()?;
     // Tables créées au premier usage, dans la base d’Alfred : hors de portée d’une écriture dans l’espace.
     store::create_tables(&db)?;
     Ok(db)
 }
 
-fn custom(db: &Connection, space: &Space, id: &str) -> Option<Agent> {
+fn custom(db: &Base, space: &Space, id: &str) -> Option<Agent> {
     let (definition, instructions, error) = read_custom(space, id)?;
     let created_by = approval(db, space, id).ok().flatten().map(|(_, by)| by).unwrap_or_else(|| "agent".into());
     Some(Agent { definition, instructions, built_in: false, created_by, error })

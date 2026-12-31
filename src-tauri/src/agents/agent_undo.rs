@@ -55,7 +55,7 @@ pub(crate) fn record(state: &AppState, id: &str, before: Option<Snapshot>) -> Ap
 }
 
 /// La fiche est retirée : un agent du même identifiant, créé plus tard, ne reprend rien d’elle.
-pub(super) fn forget(db: &rusqlite::Connection, space: &Space, id: &str) -> AppResult<()> {
+pub(super) fn forget(db: &crate::kernel::Base, space: &Space, id: &str) -> AppResult<()> {
     store::forget(db, &space.key(), id)
 }
 

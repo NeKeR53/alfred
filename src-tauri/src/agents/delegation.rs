@@ -38,7 +38,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-use rusqlite::Connection;
+use crate::kernel::Base;
 #[cfg(test)]
 use rusqlite::params;
 use serde::{Deserialize, Serialize};

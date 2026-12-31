@@ -16,7 +16,7 @@ pub fn passage_ended(state: &AppState, conversation: &str) -> usize {
 }
 
 /// Fin de la tâche d’un délégué : ce qu’il a confié et qui travaille encore s’arrête.
-pub(super) fn delegate_ended(state: &AppState, db: &Connection, conversation: &str) -> AppResult<()> {
+pub(super) fn delegate_ended(state: &AppState, db: &Base, conversation: &str) -> AppResult<()> {
     if let Ok(mut open) = open_passages().lock() {
         open.remove(conversation);
     }
@@ -27,7 +27,7 @@ pub(super) fn delegate_ended(state: &AppState, db: &Connection, conversation: &s
 }
 
 /// Arrête les tâches d’un passage de `coordinator` qui travaillent encore, et clôt ce passage.
-pub(super) fn end_passage_tasks(db: &Connection, coordinator: &str, reason: &str) -> AppResult<usize> {
+pub(super) fn end_passage_tasks(db: &Base, coordinator: &str, reason: &str) -> AppResult<usize> {
     let ids = store::passage_tasks(db, coordinator)?;
     let mut stopped = 0;
     for id in &ids {
@@ -174,7 +174,7 @@ pub fn follow_up(state: &AppState, id: &str, text: &str) -> AppResult<Value> {
 
 /// Les tâches en attente d’une coordinatrice : prêtes quand toutes leurs dépendances ont réussi, annulées dès que
 /// l’une a fini sans succès. Rend les clés des tâches annulées.
-pub(super) fn settle_dependents(db: &Connection, coordinator: &str) -> AppResult<Vec<String>> {
+pub(super) fn settle_dependents(db: &Base, coordinator: &str) -> AppResult<Vec<String>> {
     let mut cancelled = Vec::new();
     let waiting = store::waiting_tasks(db, coordinator)?;
     let mut cascade = true;

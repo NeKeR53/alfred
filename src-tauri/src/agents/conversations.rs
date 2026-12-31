@@ -73,7 +73,7 @@ pub(crate) fn saved(state: &AppState, id: &str, space: Option<&str>) -> Option<V
 }
 
 /// Celles de l’espace dont le dernier tour est noté « en cours ». Une conversation illisible est passée.
-pub(crate) fn running(db: &rusqlite::Connection, space: &str) -> AppResult<Vec<Running>> {
+pub(crate) fn running(db: &crate::kernel::Base, space: &str) -> AppResult<Vec<Running>> {
     let rows = store::running(db, space)?;
     Ok(rows
         .into_iter()

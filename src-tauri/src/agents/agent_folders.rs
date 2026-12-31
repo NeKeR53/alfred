@@ -26,7 +26,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rusqlite::Connection;
+use crate::kernel::Base;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -60,7 +60,7 @@ pub struct GrantedFolder {
 
 #[track_caller]
 
-fn lock_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, Connection>> {
+fn lock_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, Base>> {
     let db = state.app_db()?;
     store::create_tables(&db)?;
     Ok(db)

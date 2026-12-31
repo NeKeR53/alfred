@@ -3,7 +3,7 @@
 use super::*;
 
 /// Statut, conversation et archivage d’une tâche de la coordinatrice ; une autre coordinatrice n’y touche pas.
-pub(super) fn owned_task(state: &AppState, db: &Connection, coordinator: &str, id: &str) -> AppResult<(String, Option<String>, bool)> {
+pub(super) fn owned_task(state: &AppState, db: &Base, coordinator: &str, id: &str) -> AppResult<(String, Option<String>, bool)> {
     let (status, conversation, archived) =
         store::owned(db, coordinator, id)?.ok_or_else(|| AppError::new("Cette tâche n’appartient pas à cette conversation."))?;
     let archived = archived != 0 || conversation.as_deref().is_some_and(|conversation| conversation_archived(state, conversation));
@@ -116,7 +116,7 @@ pub fn add_to_task(state: &AppState, coordinator: &str, id: &str, text: &str, as
 /// coordinatrice »), ses dépendants sont annulés comme après un échec, et son tour est interrompu. Le rapport de ce
 /// tour annulé est ignoré (`report`) : la coordinatrice n’est pas relancée. Rend `false` si la tâche ne travaillait
 /// pas (`None`), sinon les clés des dépendants annulés.
-pub(super) fn stop_one(db: &Connection, coordinator: &str, id: &str) -> AppResult<Option<Vec<String>>> {
+pub(super) fn stop_one(db: &Base, coordinator: &str, id: &str) -> AppResult<Option<Vec<String>>> {
     let (status, conversation, thread) = store::stoppable(db, coordinator, id)?;
     if !WORKING.contains(&status.as_str()) {
         return Ok(None);
