@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{first_instructions_file, Autonomy, MAX_INSTRUCTIONS_BYTES};
+use super::instructions::{first_instructions_file, MAX_INSTRUCTIONS_BYTES};
+use super::Autonomy;
 use crate::agents::adapters::{folders, instruction_files};
 use super::super::Provider;
 use crate::kernel::error::{AppError, AppResult};
