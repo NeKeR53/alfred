@@ -767,7 +767,9 @@ async fn fetch_file(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ai::adapters::hf_cache::{link, link_or_copy};
+    #[cfg(unix)]
+    use crate::ai::adapters::hf_cache::link;
+    use crate::ai::adapters::hf_cache::link_or_copy;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     fn source(endpoint: &str, origin: Origin) -> Source {

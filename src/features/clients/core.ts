@@ -1,4 +1,4 @@
-/** Commandes `clients.*` du backend (voir `src-tauri/src/accounts/clients.rs`) et leurs modèles. */
+/** Commandes `clients.*` du backend (voir `src-tauri/src/accounts/clients/mod.rs`) et leurs modèles. */
 import { invoke, onNativeEvent } from "../../lib/native";
 
 export type AuthType =

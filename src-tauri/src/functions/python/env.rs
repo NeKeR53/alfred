@@ -517,6 +517,7 @@ pub async fn explain_failure(space: &Space, module: &ModuleManifest, error: AppE
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::fs;
 
     fn module(requirements: &[&str], version: Option<&str>) -> ModuleManifest {

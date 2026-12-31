@@ -77,9 +77,9 @@ function sdkSurface(): { name: string; namespace?: string }[] {
   return [...new Map(surface.map((entry) => [`${entry.namespace ?? ""}.${entry.name}`, entry])).values()];
 }
 
-/** Champs de `ModuleManifest` (src-tauri/src/space/api/manifest.rs) tels qu’écrits dans module.json, sans ceux jamais lus. */
+/** Champs de `ModuleManifest` (src-tauri/src/space/api/manifest/module.rs) tels qu’écrits dans module.json, sans ceux jamais lus. */
 function manifestFields(): string[] {
-  const text = read("src-tauri/src/space/api/manifest.rs");
+  const text = read("src-tauri/src/space/api/manifest/module.rs");
   const body = text.slice(text.indexOf("pub struct ModuleManifest {"));
   const struct = body.slice(0, body.indexOf("\n}\n"));
   const fields: string[] = [];

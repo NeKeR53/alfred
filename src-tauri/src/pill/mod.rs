@@ -35,10 +35,10 @@ mod startup;
 mod summon;
 mod effects;
 pub use startup::install;
-#[cfg(windows)]
-use startup::keep_icon_visible;
 pub(crate) use summon::{open_if_asked, has_tale};
-pub use summon::{on_escape, talk_live, show_news, talk};
+#[cfg(target_os = "macos")]
+pub use summon::show_news;
+pub use summon::{on_escape, talk_live, talk};
 use summon::{meeting_show, meeting_ended, meeting_close};
 use effects::{pill_conversation, run, agent_works, open_target};
 pub(crate) use effects::{news_of, first_aloud};

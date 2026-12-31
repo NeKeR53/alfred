@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -10,7 +11,10 @@ use super::auto_update::auto_update;
 use super::catalog::{accesses, catalog_ids, describe};
 use super::local_changes::locally_modified;
 use super::leaks::scan_line;
-use super::module_lock::{self, Lock};
+use super::module_lock;
+#[cfg(unix)]
+use super::module_lock::Lock;
+#[cfg(unix)]
 use super::placement::{replace_modules, Placement};
 use super::publish::{publish_into_clone, Release};
 use super::sources::{clone_dir, load, sync_clone};
@@ -18,11 +22,15 @@ use super::versions::{changelog_entries, is_major_step, is_newer, parse_version,
 use super::{handle, refuse_as_workspace};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::app_db;
-use crate::kernel::space::{Origin, Space, MODULE_FILE};
+#[cfg(unix)]
+use crate::kernel::space::Origin;
+use crate::kernel::space::{Space, MODULE_FILE};
 use crate::space::api::ModuleManifest;
 use crate::kernel::state::AppState;
 use crate::platform::git;
-use crate::platform::git_network::{self, align, clone_into, commit_clone, fetch_and_align, remote_branch};
+#[cfg(unix)]
+use crate::platform::git_network;
+use crate::platform::git_network::{align, clone_into, commit_clone, fetch_and_align, remote_branch};
 #[cfg(unix)]
 use std::process::{Command, Stdio};
 use crate::space::{ClientNeed, FunctionDecl, PlaceTarget};

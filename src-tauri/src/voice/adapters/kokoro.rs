@@ -58,7 +58,7 @@ impl Process {
         self.output.next_line().await
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub async fn kill(&mut self) -> io::Result<()> {
         self.child.kill().await
     }

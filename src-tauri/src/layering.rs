@@ -361,7 +361,7 @@ fn an_adapter_decides_nothing() {
 #[test]
 fn an_adapter_speaks_to_nobody() {
     let says = |source: &str| {
-        source.contains("i18n::fr(")
+        source.contains(concat!("i18n", "::fr("))
             || source.split(concat!("App", "Error::")).skip(1).any(|call| {
                 let call = call[word(call).len()..].strip_prefix('(').unwrap_or_default();
                 call.trim_start().trim_start_matches(concat!("format", "!(")).trim_start().starts_with('\x22')

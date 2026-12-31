@@ -55,7 +55,7 @@ pub fn install(app: &Screen, state: &Arc<AppState>) {
 /// Windows range toute nouvelle icône sous « ^ ». Alfred demande une fois qu’elle reste près de l’heure ; s’il la range
 /// ensuite, l’utilisateur décide.
 #[cfg(windows)]
-pub(super) fn keep_icon_visible(state: &Arc<AppState>) {
+fn keep_icon_visible(state: &Arc<AppState>) {
     let state = state.clone();
     std::thread::spawn(move || {
         let done = state.app_db.lock().ok().and_then(|db| crate::kernel::app_db::get_setting(&db, PROMOTED_SETTING).ok().flatten()).is_some();

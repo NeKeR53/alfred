@@ -330,6 +330,7 @@ fn run_blocking(call: &ScriptCall, stop: Option<Arc<AtomicBool>>) -> AppResult<V
 mod tests {
     use super::*;
     use std::path::Path;
+    #[cfg(unix)]
     use std::time::Instant;
 
     fn script(dir: &Path, name: &str, body: &str) -> PathBuf {

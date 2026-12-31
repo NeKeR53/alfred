@@ -432,6 +432,7 @@ elif args[0] == "marketplace":
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use std::fs;
     use std::time::Instant;
     use super::testing::{fake, publish, tag};

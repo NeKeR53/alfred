@@ -44,7 +44,7 @@ pub(in crate::accounts) fn with_system(path: &Path, reveal: bool) -> crate::kern
 }
 
 /// Pourquoi aucun terminal ne s’est ouvert.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[cfg_attr(any(target_os = "macos", windows), allow(dead_code))]
 pub(in crate::accounts) enum TerminalError {
     Program(PathBuf, std::io::Error),
     Prompt(std::io::Error),

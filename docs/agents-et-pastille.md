@@ -128,7 +128,7 @@ Raison : parler à Alfred sans quitter ce qu’on fait, sans ouvrir la grande fe
 - Réglages › Raccourcis › Pastille et voix (déplacé par AP-34, avant dans Arrière-plan) : réglage `shortcut` de socle-ui, effet immédiat, « Rétablir » remet Alt+Espace.
   Un raccourci déjà pris par une action d’Alfred est refusé en la nommant ; un raccourci que le système refuse est dit
   dans un encart (« Le raccourci n’est pas actif »), avec la raison.
-- Fenêtres (`src-tauri/src/pill/windows.rs`) : « pastille » et « calque », créées à l’ouverture et détruites quand
+- Fenêtres (`src-tauri/src/pill/adapters/`) : « pastille » et « calque », créées à l’ouverture et détruites quand
   rien n’attend. Transparentes (`macOSPrivateApi`), sans décor, au premier plan, hors barre des tâches, sur tous les
   bureaux, `focused(false)` pendant la dictée, `accept_first_mouse` sous macOS. Elles reprennent les arguments GPU de
   la fenêtre principale. La pastille se pose en bas au centre de l’écran du pointeur, à 16 px du bas ; sa taille suit
