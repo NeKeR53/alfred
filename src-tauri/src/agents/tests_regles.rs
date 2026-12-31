@@ -7,7 +7,8 @@ use serde_json::json;
 
 use super::session::{apply_agent_fence, Autonomy, StartOptions};
 use crate::accounts::clients::testing::test_state;
-use crate::skills::code_mode_skills::{check, gate_of, Gate};
+use crate::agents::agent_outside::gate_of;
+use crate::skills::code_mode_skills::{check, Gate};
 use crate::kernel::state::AppState;
 
 /// Agent « Jira », avec un skill de tickets coché (`name`).

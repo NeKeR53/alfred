@@ -19,6 +19,111 @@ use crate::space::api::ModuleManifest;
 use crate::kernel::space::{Space, LOCAL_DIR};
 use crate::kernel::state::AppState;
 
+pub mod shell;
+pub mod skill_files;
+
+/// Les identifiants des harnais, dans l’ordre où leurs dossiers de skills se lisent.
+pub const PROVIDERS: [&str; 3] = ["claude", "codex", "opencode"];
+
+/// Pourquoi une écriture part sans carte.
+pub const FREE_REASON: &str = "sans carte, l’autonomie de la conversation ne la demande pas";
+
+/// Appelant d’une fonction lancée par ses tests.
+pub const CHECK_CALLER: &str = "vérification";
+
+/// Jamais copiés ni comptés dans l’empreinte : dépôt imbriqué et fichiers que le système d’exploitation sème.
+pub const SKIPPED: [&str; 3] = [".git", ".DS_Store", "Thumbs.db"];
+
+// ---------------------------------------------------------------------------------------------------------------
+// Ce que les skills demandent aux agents, à la construction des modules et aux mises à jour
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Les gardes du shell d’un agent, pour lancer une commande de skill comme lui.
+pub trait SessionGates: Send + Sync {
+    /// Celles de la session ouverte ; `None` sans session surveillée.
+    fn of_conversation(&self, state: &AppState, conversation: &str) -> Option<Gate>;
+
+    /// Les mêmes pour le script gardé d’un agent, lancé sans session.
+    fn of_agent(&self, state: &AppState, agent: &str) -> AppResult<Gate>;
+}
+
+/// Ce que vaut la réponse choisie sur une carte.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Allow {
+    Once,
+    Always,
+    Deny,
+}
+
+/// Une réponse proposée sur une carte.
+#[derive(Debug, Clone, Copy)]
+pub struct Choice {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub allow: Allow,
+}
+
+/// L’agent qui mène une conversation : qui il est, son carnet de scripts, ses accords.
+pub trait AgentDesk: Send + Sync {
+    fn agent_of(&self, state: &AppState, conversation: &str) -> String;
+
+    fn bind_delegate(&self, state: &AppState, conversation: &str, agent: &str) -> AppResult<()>;
+
+    /// Fichier d’un script que l’agent de la conversation nomme ; l’erreur dit ce qui manque.
+    fn script_file(&self, state: &AppState, space: &Space, conversation: &str, named: &str) -> AppResult<PathBuf>;
+
+    /// « Accord à chaque action ».
+    fn strict(&self, state: &AppState, conversation: &str) -> bool;
+
+    /// Note pourquoi une action est passée.
+    fn record(&self, state: &AppState, conversation: &str, subject: &str, reason: &str);
+
+    /// Une carte dans le tour en cours : l’identifiant choisi, `None` sans réponse.
+    fn ask<'a>(&'a self, state: &'a AppState, conversation: &'a str, title: &'a str, detail: &'a str, choices: &'a [Choice], wait: Duration) -> BoxFuture<'a, Option<String>>;
+}
+
+/// Une erreur de compilation.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Flaw {
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub column: Option<u32>,
+}
+
+/// La construction des modules : le droit de créer, la compilation et les tests.
+pub trait Workshop: Send + Sync {
+    /// Refuse si la personne n’a pas le droit de créer.
+    fn require_creation<'a>(&'a self, state: &'a Arc<AppState>) -> BoxFuture<'a, AppResult<()>>;
+
+    /// TypeScript vers JavaScript, pour un fichier sans librairie à la racine d’un module.
+    fn compile(&self, source: &str, file_name: &str) -> Result<String, Vec<Flaw>>;
+
+    /// Lance un test sans accord ni cible.
+    fn run_test<'a>(&'a self, state: &'a Arc<AppState>, reference: &'a str, test: &'a str) -> BoxFuture<'a, AppResult<Value>>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Policy {
+    /// Ordre : la plus stricte d’abord (un paquet APM prend la plus stricte de ses skills).
+    Blocked,
+    Manual,
+    Auto,
+}
+
+/// Ce qui peut se mettre à jour, et comment. `kind` : `modules` ou `skills`.
+pub trait UpdatePolicies: Send + Sync {
+    fn of_skill(&self, space: &Space, skill: &str, marketplace: Option<&str>) -> Policy;
+
+    fn of_marketplace(&self, space: &Space, kind: &str, id: Option<&str>) -> Policy;
+
+    /// Après un retour à la version d’avant : un élément en Automatique passe en Manuelle.
+    fn hold_after_rollback(&self, space: &Space, kind: &str, id: &str, current: Policy) -> AppResult<()>;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Code Mode et scripts gardés
 // ---------------------------------------------------------------------------------------------------------------
@@ -120,9 +225,6 @@ pub fn prefix_commands(prefixes: &[String]) -> Vec<String> {
 
 /// Lancer la commande d’un skill, et dire aux harnais ce qui passe sans demande.
 pub trait SkillCommands: Send + Sync {
-    /// La garde faite de ce qu’un agent a coché.
-    fn gate(&self, watched: crate::agents::api::SkillWatch) -> Gate;
-
     /// La commande telle que l’agent l’écrit dans son shell, prête à partir si les gardes la passent.
     fn check_run(&self, gate: &Gate, program: &str, args: &[String], cwd: Option<&str>) -> AppResult<Checked>;
 
@@ -237,15 +339,6 @@ pub fn overview(skill: Option<&str>, link: Option<&SkillLink>) -> Value {
     // Le skill a-t-il un `alfred.skill.json` lisible ? Sans lui, ses scripts ne deviennent pas des fonctions.
     let described = link.is_some_and(|link| link.described);
     serde_json::json!({ "name": name, "problems": problems, "functions": functions, "described": described })
-}
-
-/// Retire les skills qu’une version d’avant embarquait dans un module publié.
-pub fn drop_bundle(published: &Path) -> AppResult<()> {
-    let old = published.join(BUNDLE_DIR);
-    if old.exists() {
-        std::fs::remove_dir_all(&old)?;
-    }
-    Ok(())
 }
 
 /// Ce que les skills apportent aux modules et à leurs pages.

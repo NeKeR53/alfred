@@ -20,7 +20,6 @@
 pub use crate::skills::api::SKILL_MANIFEST;
 pub use crate::space::api::SkillLink;
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -29,6 +28,7 @@ use serde_json::Value;
 use crate::kernel::error::{AppError, AppResult};
 use crate::space::api::{FunctionDecl, ModuleManifest, PythonDecl, SetupDecl};
 use crate::kernel::space::{valid_id, ClientNeed, Space};
+use crate::skills::adapters::skill_dirs;
 
 
 #[derive(Debug, Default, Deserialize)]
@@ -106,7 +106,7 @@ pub fn page_guide(space: &Space, module: &str, functions: &[String]) -> Option<S
         .iter()
         .map(|(name, dir)| {
             let file = dir.join("SKILL.md");
-            match fs::read_to_string(&file) {
+            match skill_dirs::source(&file) {
                 Ok(text) if text.len() <= budget => {
                     budget -= text.len();
                     format!(
@@ -264,7 +264,7 @@ fn merge_skill(root: &Path, manifest: &mut ModuleManifest) {
     };
     link.dir = dir.clone();
     let path = dir.join(SKILL_MANIFEST);
-    let declared = match fs::read_to_string(&path) {
+    let declared = match skill_dirs::source(&path) {
         Err(_) => SkillManifest::default(),
         Ok(text) => match serde_json::from_str::<SkillManifest>(&text) {
             Ok(declared) => {
@@ -313,7 +313,7 @@ fn merge_skill(root: &Path, manifest: &mut ModuleManifest) {
             ));
             decl.kernel = false;
         }
-        if decl.kernel && script.is_file() && !runs_alone(&script) {
+        if decl.kernel && skill_dirs::has_file(&script) && !runs_alone(&script) {
             link.warnings.push(format!(
                 "Skill « {name} », fonction « {id} » : {relative} passe par le noyau (`def main(input)`) mais n’a pas de bloc `if __name__ == \"__main__\":` qui lit le JSON de stdin et écrit `main(...)` sur stdout. Hors d’Alfred, le skill ne peut pas lancer ce script seul."
             ));
@@ -388,7 +388,7 @@ fn infer_functions(name: &str, dir: &Path, manifest: &mut ModuleManifest, link: 
             continue;
         }
         // Un script illisible donnerait une fonction sans options ni description : il est refusé, avec la raison.
-        let text = match fs::read_to_string(&script) {
+        let text = match skill_dirs::source(&script) {
             Ok(text) => text,
             Err(error) => {
                 link.refuse(&id, format!("Skill « {name} », script « {relative} » illisible : {error}"));
@@ -509,7 +509,7 @@ fn function_dir(space: &Space, manifest: &ModuleManifest, function: &str) -> Pat
 
 /// Le script d’une fonction `kernel` garde un bloc `if __name__ == "__main__":`, pour se lancer seul hors d’Alfred.
 fn runs_alone(script: &Path) -> bool {
-    let Ok(text) = fs::read_to_string(script) else { return true };
+    let Ok(text) = skill_dirs::source(script) else { return true };
     text.lines().any(|line| {
         let line: String = line.chars().filter(|c| !c.is_whitespace()).collect();
         line.starts_with("if__name__==\"__main__\"") || line.starts_with("if__name__=='__main__'")
@@ -538,7 +538,7 @@ pub fn modules_of(space: &Space, skill: &str) -> Vec<String> {
 
 /// Champ `skill` d’un `module.json`, lu sans le reste (ni verrou, ni skill).
 pub(crate) fn module_skill(space: &Space, id: &str) -> Option<String> {
-    let text = fs::read_to_string(space.module_dir(id).join("module.json")).ok()?;
+    let text = skill_dirs::module_manifest(&space.module_dir(id)).ok()?;
     let value: Value = serde_json::from_str(&text).ok()?;
     value.get("skill")?.as_str().map(str::to_string)
 }
@@ -562,10 +562,10 @@ pub fn create_module(space: &Space, skill: &str) -> AppResult<String> {
     if let Some(existing) = modules_of(space, skill).into_iter().next() {
         return Err(AppError::new(format!("Le module « {existing} » s’appuie déjà sur le skill « {skill} ».")));
     }
-    let head = fs::read_to_string(dir.join("SKILL.md"))?;
-    let description = crate::agents::api::skill_files::header_description(&head).unwrap_or_default();
+    let head = skill_dirs::card(&dir)?;
+    let description = crate::skills::api::skill_files::header_description(&head).unwrap_or_default();
     // Sans description du skill, ses scripts suffisent ; une description abîmée ferait oublier ses fonctions.
-    let declared: SkillManifest = match crate::kernel::adapters::best_effort::read_if_exists(&dir.join(SKILL_MANIFEST))? {
+    let declared: SkillManifest = match skill_dirs::text_if_exists(&dir.join(SKILL_MANIFEST))? {
         None => SkillManifest::default(),
         Some(text) => serde_json::from_str(&text)
             .map_err(|error| AppError::new(format!("Le fichier {SKILL_MANIFEST} du skill « {skill} » est abîmé : {error}")))?,
@@ -594,9 +594,7 @@ pub fn create_module(space: &Space, skill: &str) -> AppResult<String> {
     space.write_module(&manifest)?;
     // Un module sans page n’a pas de dossier `pages/` à garder.
     let pages = space.module_dir(&id).join("pages");
-    if fs::read_dir(&pages).is_ok_and(|mut entries| entries.next().is_none()) {
-        crate::kernel::adapters::best_effort::remove_empty_dir(&pages);
-    }
+    skill_dirs::remove_if_empty(&pages);
     Ok(id)
 }
 
@@ -640,6 +638,7 @@ pub fn skill_functions(manifest: &ModuleManifest) -> Vec<Value> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use serde_json::json;
 
     use super::*;
