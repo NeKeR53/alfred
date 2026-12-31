@@ -60,10 +60,6 @@ impl SkillCommands for Commands {
         Box::pin(code_mode_skills::execute(checked, stdin, timeout))
     }
 
-    fn gate(&self, watched: crate::agents::api::SkillWatch) -> Gate {
-        code_mode_skills::gate_of(&watched.watch, watched.homes, watched.free)
-    }
-
     fn script_commands(&self, scripts: &[String], cwd: &Path) -> Vec<String> {
         skills::script_commands(scripts, cwd)
     }
@@ -73,7 +69,7 @@ impl SkillCommands for Commands {
     }
 
     fn is_granted_command(&self, command: &str, granted: &Grants, cwd: &Path) -> bool {
-        skills::is_granted_command(command, &code_mode_skills::harness_granted(granted), cwd)
+        skills::is_granted_command(command, granted, cwd)
     }
 
     fn is_allowed_command(&self, command: &str, rules: &[String]) -> bool {
@@ -101,8 +97,7 @@ impl SkillCatalog for Catalog {
     }
 
     fn classic_grants(&self, space_dir: &Path, entrusted: &[(String, String)]) -> Grants {
-        let granted = skills::classic_grants(space_dir, entrusted);
-        Grants { scripts: granted.scripts, programs: granted.programs, homes: granted.homes }
+        skills::classic_grants(space_dir, entrusted)
     }
 
     fn instructions(&self, space_dir: &Path, entrusted: &[(String, String)], brief: bool) -> Option<String> {

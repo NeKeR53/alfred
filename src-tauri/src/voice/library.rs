@@ -256,7 +256,7 @@ pub fn wanted(state: &AppState, said: &str) -> Wanted {
         let name = &voice.name;
         if !config.enabled || !config.read_replies {
             Some(format!("La voix d’Alfred est coupée (Réglages › Voix) : le récit avec « {name} » se lira sans être dit."))
-        } else if super::speech_model::paths().is_none() || !qwentts_sys::available() {
+        } else if super::speech_model::paths().is_none() || !super::adapters::qwen_engine::available() {
             Some(format!("La voix « {name} » ne peut pas servir : le modèle de la voix d’Alfred n’est pas téléchargé (Réglages › Voix › Alfred parle). La voix habituelle parlera. Dis-le à l’utilisateur."))
         } else if !disk::readable_sound(&file_of(state, &voice.id)) {
             Some(format!("La voix « {name} » ne peut pas servir : son enregistrement est absent ou illisible. Une autre voix parlera. Dis-le à l’utilisateur : il peut la refaire dans Réglages › Voix › Alfred parle."))

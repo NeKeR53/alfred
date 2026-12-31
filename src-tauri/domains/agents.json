@@ -18,7 +18,6 @@
       "agent_native_skills.rs",
       "agent_setup.rs",
       "agent_skill_fence.rs",
-      "api/skill_files.rs",
       "codex/mod.rs",
       "codex/shared.rs",
       "composer.rs",
