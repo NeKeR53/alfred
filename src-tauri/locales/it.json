@@ -175,7 +175,7 @@
   "{MAX_WATCHES} dossiers surveillés au plus.": "Al massimo {MAX_WATCHES} cartelle monitorate.",
   "{name} « {value} » hors de {min} à {max}": "{name} «{value}» fuori da {min} a {max}",
   "{name} a dit": "{name} ha detto",
-  "{name} a échoué (code {0}).": "{name} non è riuscito (codice {0}).",
+  "{name} a échoué (code {code}).": "{name} non è riuscito (codice {code}).",
   "{name} a mis plus de {0} secondes : conversion arrêtée.": "{name} ha impiegato più di {0} secondi: conversione interrotta.",
   "{name} est absent ou introuvable": "{name} manca o non si trova",
   "{name} n’a pas pu démarrer : {error}": "Impossibile avviare {name}: {error}",

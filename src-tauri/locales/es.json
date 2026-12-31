@@ -175,7 +175,7 @@
   "{MAX_WATCHES} dossiers surveillés au plus.": "{MAX_WATCHES} carpetas vigiladas como máximo.",
   "{name} « {value} » hors de {min} à {max}": "{name} «{value}» fuera de {min} a {max}",
   "{name} a dit": "{name} ha dicho",
-  "{name} a échoué (code {0}).": "{name} ha fallado (código {0}).",
+  "{name} a échoué (code {code}).": "{name} ha fallado (código {code}).",
   "{name} a mis plus de {0} secondes : conversion arrêtée.": "{name} ha tardado más de {0} segundos: conversión detenida.",
   "{name} est absent ou introuvable": "{name} falta o no se encuentra",
   "{name} n’a pas pu démarrer : {error}": "{name} no ha podido iniciarse: {error}",

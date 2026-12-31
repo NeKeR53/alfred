@@ -175,7 +175,7 @@
   "{MAX_WATCHES} dossiers surveillés au plus.": "Höchstens {MAX_WATCHES} überwachte Ordner.",
   "{name} « {value} » hors de {min} à {max}": "{name} „{value}“ außerhalb von {min} bis {max}",
   "{name} a dit": "{name} hat gesagt",
-  "{name} a échoué (code {0}).": "{name} ist fehlgeschlagen (Code {0}).",
+  "{name} a échoué (code {code}).": "{name} ist fehlgeschlagen (Code {code}).",
   "{name} a mis plus de {0} secondes : conversion arrêtée.": "{name} hat mehr als {0} Sekunden gebraucht: Umwandlung abgebrochen.",
   "{name} est absent ou introuvable": "{name} fehlt oder wurde nicht gefunden",
   "{name} n’a pas pu démarrer : {error}": "{name} konnte nicht starten: {error}",
