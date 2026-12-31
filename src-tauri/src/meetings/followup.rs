@@ -149,7 +149,7 @@ const EXCERPT: usize = 6;
 
 /// Les noms des voix, celle de l’utilisateur écrite « Vous ».
 fn voices(meeting: &Value) -> std::collections::HashMap<i64, (String, bool)> {
-    let user = super::api::user_name();
+    let user = super::adapters::system_user::user_name();
     let speakers = meeting["speakers"].as_array().into_iter().flatten();
     speakers
         .filter_map(|speaker| {

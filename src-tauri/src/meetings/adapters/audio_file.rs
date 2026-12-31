@@ -6,7 +6,7 @@ use std::io::{BufWriter, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use crate::voice::api::audio::{downmix, Resampler, SAMPLE_RATE};
-pub use super::api::to_i16;
+pub use crate::meetings::api::to_i16;
 
 pub use crate::platform::wav::read_range;
 use crate::platform::wav::WAV_HEADER as HEADER;

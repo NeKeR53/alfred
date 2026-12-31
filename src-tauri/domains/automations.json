@@ -8,15 +8,5 @@
     "ai",
     "functions",
     "space"
-  ],
-  "todo": {
-    "mixed": [
-      "commands.rs",
-      "definition.rs",
-      "execution.rs"
-    ],
-    "long": [
-      "execution.rs"
-    ]
-  }
+  ]
 }
