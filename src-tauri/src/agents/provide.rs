@@ -165,12 +165,6 @@ impl Traces for Thread {
     fn record_asked(&self, state: &AppState, from: &str, conversation: &str, text: &str, source: Option<&str>) {
         crate::agents::agent_traces::record_asked(state, from, conversation, text, source)
     }
-    fn asked_since(&self, state: &AppState, since: i64) -> AppResult<Vec<(String, String)>> {
-        crate::agents::agent_traces::asked_since(state, since)
-    }
-    fn mark_said(&self, state: &AppState, id: &str, say: &str) -> AppResult<()> {
-        crate::agents::agent_traces::mark_said(state, id, say)
-    }
 }
 
 impl Cast for Thread {

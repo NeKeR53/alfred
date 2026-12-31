@@ -8,12 +8,12 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio::sync::oneshot;
 
-use super::api::{AlfredInMeeting, Cutter, Followups, Match, Models, Moment, Proposal, Recent, Recording, Unknown, View, Voices};
+use super::api::{AlfredInMeeting, Followups, Match, Models, Moment, Proposal, Recent, Recording, Unknown, View, Voices};
 use super::{alfred, asking, audio_file, chunker, capture, db, diarize, followup, naming, recognize, replay, adapters::store};
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
 use crate::kernel::state::AppState;
-use crate::voice::api::{Gathering, SoundReading};
+use crate::voice::api::{Cutter, Gathering, SoundReading};
 
 struct Listening;
 
@@ -38,25 +38,6 @@ impl Recording for Listening {
     fn note_ask(&self, state: &AppState, meeting: &str, start_ms: u64, agent: &str, ask: &str) -> AppResult<()> {
         store::set_ask(&*db(state)?, meeting, start_ms, agent, ask)
     }
-
-    fn read_sound(&self, input: &Path, scratch: &Path, rate: u32, each: &mut dyn FnMut(&[f32]) -> bool) -> Result<u64, String> {
-        audio_file::import_at(input, scratch, rate, each)
-    }
-
-    fn cutter(&self) -> Cutter {
-        let mut chunker = chunker::Chunker::new();
-        Box::new(move |samples| {
-            let chunks = match samples {
-                Some(samples) => chunker.push(samples),
-                None => chunker.finish().into_iter().collect(),
-            };
-            chunks.into_iter().map(|chunk| (chunk.start, chunk.end)).collect()
-        })
-    }
-
-    fn invented(&self, text: &str) -> bool {
-        chunker::is_hallucination(text)
-    }
 }
 
 impl Gathering for Listening {
@@ -79,7 +60,14 @@ impl SoundReading for Listening {
     }
 
     fn cutter(&self) -> Cutter {
-        Recording::cutter(self)
+        let mut chunker = chunker::Chunker::new();
+        Box::new(move |samples| {
+            let chunks = match samples {
+                Some(samples) => chunker.push(samples),
+                None => chunker.finish().into_iter().collect(),
+            };
+            chunks.into_iter().map(|chunk| (chunk.start, chunk.end)).collect()
+        })
     }
 
     fn invented(&self, text: &str) -> bool {
@@ -118,10 +106,6 @@ impl AlfredInMeeting for InMeeting {
 struct Speakers;
 
 impl Voices for Speakers {
-    fn names(&self, state: &AppState) -> AppResult<Vec<String>> {
-        super::voice_names(state)
-    }
-
     fn print(&self, state: &AppState, meeting: &str, track: usize, start_ms: u64, end_ms: u64) -> AppResult<Vec<f32>> {
         recognize::print(state, meeting, track, start_ms, end_ms)
     }
@@ -205,10 +189,6 @@ impl Models for Computing {
     fn download_diarization(&self, state: &Arc<AppState>) -> Value {
         diarize::download(state.clone());
         diarize::model_status(state)
-    }
-
-    fn transcription_model(&self, state: &AppState) -> AppResult<(String, PathBuf)> {
-        super::transcription_model(state)
     }
 }
 
