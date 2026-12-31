@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 
 use crate::ai::api::{short_revision, unsupported, Capability, ChatMessage, ChatOptions, Engines, Inference, Installed, LocalModels, ModelSpec, Provider, RemoteProvider};
 use crate::documents::adapters::files;
-use crate::documents::adapters::vision_engine::{self, Failure, Process};
+use crate::documents::adapters::vision_engine::{self, Engine, Failure, Process};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
@@ -221,16 +221,16 @@ pub const WORKER_FLAG: &str = "--vision-worker";
 /// jetons d’image).
 const MAX_SIDE: u32 = 1_536;
 /// Jetons d’une image, au plus : assez pour lire une capture d’écran, sans y passer une minute sur le processeur.
-pub(crate) const IMAGE_MAX_TOKENS: i32 = 1_280;
-pub(crate) const CONTEXT: i32 = 4_096;
-pub(crate) const MAX_ANSWER_TOKENS: i32 = 700;
+const IMAGE_MAX_TOKENS: i32 = 1_280;
+const CONTEXT: i32 = 4_096;
+const MAX_ANSWER_TOKENS: i32 = 700;
 /// Une réponse sur la carte graphique prend quelques secondes ; sur le processeur, jusqu’à quelques minutes.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(300);
 /// Sans usage pendant ce temps, le processus s’arrête et rend sa mémoire (2 à 6 Go).
 pub const IDLE: Duration = Duration::from_secs(300);
 
 /// Décode une image en tenant compte de son orientation EXIF, et la réduit à [`MAX_SIDE`].
-pub(crate) fn decode_image(bytes: &[u8]) -> AppResult<image::RgbImage> {
+fn decode_image(bytes: &[u8]) -> AppResult<image::RgbImage> {
     use image::ImageDecoder;
     let unreadable = |error: &dyn std::fmt::Display| AppError::new(format!("Cette image est illisible : {error}"));
     let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes))
@@ -249,7 +249,44 @@ pub(crate) fn decode_image(bytes: &[u8]) -> AppResult<image::RgbImage> {
 
 /// Le processus de compréhension des images, jusqu’à la fin de son entrée.
 pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
-    vision_engine::worker_main(args)
+    let [mode, model, mmproj, dir] = &args[..] else { return 2 };
+    let cpu_only = mode == "cpu";
+    let dir = Path::new(dir);
+    let (model, mmproj) = (dir.join(model), dir.join(mmproj));
+    vision_engine::serve(
+        || {
+            let threads = (std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) / 2).clamp(2, 8) as i32;
+            let (engine, device) =
+                vision_engine::load(&model, &mmproj, cpu_only, threads, CONTEXT, IMAGE_MAX_TOKENS).map_err(AppError::new)?;
+            let device = match device.as_str() {
+                "CPU" => "processeur".to_string(),
+                gpu => gpu.to_string(),
+            };
+            Ok((engine, device))
+        },
+        answer,
+    )
+}
+
+fn answer(engine: &Engine, args: &Value) -> AppResult<Value> {
+    let data = args["image"].as_str().ok_or_else(|| AppError::new("Image manquante."))?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|_| AppError::new("Image mal transmise."))?;
+    let image = match decode_image(&bytes) {
+        Ok(image) => image,
+        // Une image illisible est une réponse, pas une panne du moteur.
+        Err(error) => return Ok(json!({ "error": error.message })),
+    };
+    let question = args["question"].as_str().unwrap_or_default();
+    let system = args["system"].as_str();
+    let max_tokens = args["maxTokens"].as_i64().map_or(MAX_ANSWER_TOKENS, |max| max.clamp(16, 2_000) as i32);
+    let start = std::time::Instant::now();
+    let reply = engine.ask(&image, system, question, max_tokens).map_err(AppError::new)?;
+    Ok(json!({
+        "text": reply.text.trim(),
+        "imageTokens": reply.image_tokens,
+        "answerTokens": reply.answer_tokens,
+        "seconds": (start.elapsed().as_secs_f64() * 100.0).round() / 100.0,
+    }))
 }
 
 // ---------------------------------------------------------------------------------------------------------------

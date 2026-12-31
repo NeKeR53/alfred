@@ -15,8 +15,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
-use rusqlite::{params, Connection};
+use crate::kernel::Base;
 
+use crate::functions::adapters::states_store as store;
 use crate::kernel::error::AppResult;
 
 pub const FILE: &str = "etats.sqlite";
@@ -35,7 +36,7 @@ pub(crate) struct Row {
 }
 
 struct Disk {
-    connection: Connection,
+    connection: Base,
     overrides: HashMap<String, u64>,
 }
 
@@ -75,72 +76,29 @@ pub(crate) fn instance_of(key: &str) -> Option<&str> {
     key.split(SEPARATOR).nth(4)
 }
 
-fn schema(connection: &Connection) -> rusqlite::Result<()> {
-    connection.execute_batch(
-        "PRAGMA journal_mode = WAL;
-         PRAGMA synchronous = NORMAL;
-         CREATE TABLE IF NOT EXISTS entries (
-           key TEXT PRIMARY KEY,
-           module TEXT NOT NULL,
-           client TEXT NOT NULL DEFAULT '',
-           instance TEXT NOT NULL DEFAULT '',
-           version TEXT NOT NULL DEFAULT '',
-           value TEXT NOT NULL,
-           at INTEGER NOT NULL,
-           checked INTEGER
-         );
-         CREATE INDEX IF NOT EXISTS entries_module ON entries (module);
-         CREATE TABLE IF NOT EXISTS overrides (name TEXT PRIMARY KEY, max_age INTEGER NOT NULL);",
-    )
-}
-
 /// Ouvre la base de l’espace et rend ses lignes. `keep` dit si une ligne vaut encore (module présent, même version) :
 /// les autres sont effacées.
 pub(crate) fn open(root: &str, dir: &std::path::Path, keep: impl Fn(&Row) -> bool) -> AppResult<Vec<Row>> {
-    std::fs::create_dir_all(dir)?;
-    let connection = Connection::open(dir.join(FILE))?;
-    schema(&connection)?;
+    let connection = store::open(dir, FILE)?;
     let mut rows = Vec::new();
     let mut dropped = Vec::new();
-    {
-        let mut statement = connection.prepare("SELECT key, module, client, version, value, at, checked FROM entries")?;
-        let found = statement.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, i64>(5)?,
-                row.get::<_, Option<i64>>(6)?,
-            ))
-        })?;
-        for item in found {
-            let (stored, module, client, version, value, at, checked) = item?;
-            let Some(key) = full_key(root, &stored) else {
-                dropped.push(stored);
-                continue;
-            };
-            let row = Row { key, module, client, version, value, at: at.max(0) as u64, checked: checked.map(|at| at.max(0) as u64) };
-            if keep(&row) {
-                rows.push(row);
-            } else {
-                dropped.push(stored);
-            }
+    for row in store::entries(&connection)? {
+        let Some(key) = full_key(root, &row.key) else {
+            dropped.push(row.key);
+            continue;
+        };
+        let stored = row.key.clone();
+        let row = Row { key, ..row };
+        if keep(&row) {
+            rows.push(row);
+        } else {
+            dropped.push(stored);
         }
     }
     if !dropped.is_empty() {
-        let transaction = connection.unchecked_transaction()?;
-        for stored in &dropped {
-            transaction.execute("DELETE FROM entries WHERE key = ?1", [stored])?;
-        }
-        transaction.commit()?;
+        store::delete(&connection, &dropped)?;
     }
-    let overrides = {
-        let mut statement = connection.prepare("SELECT name, max_age FROM overrides")?;
-        let found = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))?;
-        found.filter_map(Result::ok).map(|(name, seconds)| (name, seconds.max(0) as u64)).collect()
-    };
+    let overrides = store::overrides(&connection)?;
     disks().open.insert(root.to_string(), Disk { connection, overrides });
     Ok(rows)
 }
@@ -180,48 +138,29 @@ pub(crate) fn flush(rows: impl Fn(&str) -> Option<Option<Row>>) {
     let disks = disks();
     for (space, rows) in by_space {
         let Some(disk) = disks.open.get(&space) else { continue };
-        if let Err(error) = write(&disk.connection, &rows) {
+        if let Err(error) = store::write(&disk.connection, &rows) {
             log::error!("états gardés sur le disque, {space} : {error}");
         }
     }
 }
 
-fn write(connection: &Connection, rows: &[(String, Option<Row>)]) -> rusqlite::Result<()> {
-    let transaction = connection.unchecked_transaction()?;
-    for (stored, row) in rows {
-        match row {
-            Some(row) => {
-                transaction.execute(
-                    "INSERT INTO entries (key, module, client, instance, version, value, at, checked)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-                     ON CONFLICT (key) DO UPDATE SET module = ?2, client = ?3, instance = ?4, version = ?5, value = ?6,
-                       at = ?7, checked = ?8",
-                    params![
-                        stored,
-                        row.module,
-                        row.client,
-                        instance_of(&row.key).unwrap_or_default(),
-                        row.version,
-                        row.value,
-                        row.at as i64,
-                        row.checked.map(|at| at as i64)
-                    ],
-                )?;
-            }
-            None => {
-                transaction.execute("DELETE FROM entries WHERE key = ?1", [stored])?;
-            }
-        }
-    }
-    transaction.commit()
+/// Les lignes gardées d’un espace que l’on oublie.
+pub(crate) enum Gone<'a> {
+    Module(&'a str),
+    Client(&'a str),
+    Account(&'a str, &'a str),
 }
 
-/// Efface sur le disque les lignes d’un espace qui répondent à `filter` (`module = ?`, compte supprimé…).
-pub(crate) fn delete_where(root: &str, filter: &str, values: &[&str]) {
+/// Efface sur le disque les lignes d’un espace.
+pub(crate) fn delete(root: &str, gone: Gone<'_>) {
     let disks = disks();
     let Some(disk) = disks.open.get(root) else { return };
-    let sql = format!("DELETE FROM entries WHERE {filter}");
-    if let Err(error) = disk.connection.execute(&sql, rusqlite::params_from_iter(values.iter())) {
+    let deleted = match gone {
+        Gone::Module(module) => store::delete_module(&disk.connection, module),
+        Gone::Client(client) => store::delete_client(&disk.connection, client),
+        Gone::Account(client, instance) => store::delete_account(&disk.connection, client, instance),
+    };
+    if let Err(error) = deleted {
         log::error!("états gardés sur le disque, {root} : {error}");
     }
 }
@@ -241,18 +180,10 @@ pub(crate) fn set_override(root: &str, name: &str, seconds: Option<u64>) -> AppR
     let Some(disk) = disks.open.get_mut(root) else {
         return Err(crate::kernel::error::AppError::new("Aucun espace de travail ouvert."));
     };
+    store::set_override(&disk.connection, name, seconds)?;
     match seconds {
-        Some(seconds) => {
-            disk.connection.execute(
-                "INSERT INTO overrides (name, max_age) VALUES (?1, ?2) ON CONFLICT (name) DO UPDATE SET max_age = ?2",
-                params![name, seconds as i64],
-            )?;
-            disk.overrides.insert(name.to_string(), seconds);
-        }
-        None => {
-            disk.connection.execute("DELETE FROM overrides WHERE name = ?1", [name])?;
-            disk.overrides.remove(name);
-        }
-    }
+        Some(seconds) => disk.overrides.insert(name.to_string(), seconds),
+        None => disk.overrides.remove(name),
+    };
     Ok(())
 }

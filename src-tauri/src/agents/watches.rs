@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use rusqlite::Connection;
+use crate::kernel::Base;
 use serde_json::{json, Value};
 
 use super::event::{AgentTask, TaskKind};
@@ -297,7 +297,7 @@ fn on_event_quietly(space: &Space, event: &str, payload: &Value) -> AppResult<us
     fire_matching(&open(space)?, event, payload)
 }
 
-fn fire_matching(db: &Connection, event: &str, payload: &Value) -> AppResult<usize> {
+fn fire_matching(db: &Base, event: &str, payload: &Value) -> AppResult<usize> {
     let candidates = store::waiting_for(db, event)?;
     let mut fired = 0;
     for (id, filter) in candidates {
@@ -337,14 +337,14 @@ pub fn expire(state: &AppState) -> AppResult<usize> {
 /// Surveille les échéances tant qu’Alfred tourne.
 pub fn start(state: Arc<AppState>) {
     let _ = running().set(state.clone());
-    tauri::async_runtime::spawn(crate::kernel::blocking::off_workers(async move {
+    crate::kernel::blocking::spawn(async move {
         loop {
             if let Err(error) = expire(&state) {
                 log::warn!("échéances des suivis d’agent : {error}");
             }
             tokio::time::sleep(Duration::from_secs(30)).await;
         }
-    }));
+    });
 }
 
 /// Message déposé dans la conversation à la relance.

@@ -60,12 +60,12 @@ impl Trigger {
     }
 
     /// Écrit la forme rangée : l’instant exact d’un « une fois », la source en toutes lettres.
-    pub(super) fn settle(&mut self, space: &Space, caller: Option<&str>) -> AppResult<()> {
+    pub(super) fn settle(&mut self, kept: &dyn Runs, space: &Space, caller: Option<&str>) -> AppResult<()> {
         match self {
             Self::Once { at, .. } => *at = timed::iso(timed::parse_instant(at).ok_or_else(|| unreadable_time(at))?),
             Self::Calendar(calendar) => {
                 if let Some(caller) = caller {
-                    calendar.source = crate::agents::api::scripts::qualify(space, caller, &calendar.source);
+                    calendar.source = kept.qualify_script(space, caller, &calendar.source);
                 }
                 calendar.event = calendar.event.take().filter(|id| !id.trim().is_empty());
                 calendar.title = calendar.title.take().map(|word| word.trim().to_string()).filter(|word| !word.is_empty());
@@ -328,9 +328,9 @@ pub(super) enum Purpose {
 }
 
 /// Fichier d’une fonction de module ou d’un script gardé.
-pub(super) fn source_file(space: &Space, reference: &str) -> Option<std::path::PathBuf> {
+pub(super) fn source_file(kept: &dyn Runs, space: &Space, reference: &str) -> Option<std::path::PathBuf> {
     if crate::agents::api::parse(reference).is_some() {
-        return crate::agents::api::scripts::file(space, reference).ok();
+        return kept.script_file(space, reference).ok();
     }
     reference.split_once('/').map(|(module, name)| space.function_file(module, name))
 }
@@ -338,14 +338,14 @@ pub(super) fn source_file(space: &Space, reference: &str) -> Option<std::path::P
 impl Action {
     /// Écrit en toutes lettres les scripts gardés que nomme l’agent `caller` : « scripts/<nom>.ts » devient
     /// « <agent>/scripts/<nom>.ts » (AP-97).
-    pub(super) fn qualify_scripts(&mut self, space: &Space, caller: &str) {
+    pub(super) fn qualify_scripts(&mut self, kept: &dyn Runs, space: &Space, caller: &str) {
         let named: Vec<&mut String> = match self {
             Self::Steps { steps } => steps.iter_mut().map(|step| &mut step.function).collect(),
             Self::Script { function, .. } => vec![function],
             Self::Agent { .. } | Self::Unreadable => Vec::new(),
         };
         for reference in named {
-            *reference = crate::agents::api::scripts::qualify(space, caller, reference);
+            *reference = kept.qualify_script(space, caller, reference);
         }
     }
 
@@ -359,15 +359,15 @@ impl Action {
     }
 
     /// Code des fonctions et scripts lancés ; un fichier illisible n’y est pas.
-    pub(super) fn sources(&self, space: &Space) -> Vec<String> {
-        self.scripts().into_iter().filter_map(|reference| files::script_code(&source_file(space, reference)?)).collect()
+    pub(super) fn sources(&self, kept: &dyn Runs, space: &Space) -> Vec<String> {
+        self.scripts().into_iter().filter_map(|reference| files::script_code(&source_file(kept, space, reference)?)).collect()
     }
 
     /// Fonctions et scripts lancés dont le fichier n’a aucun code, dans les quatre langages : le passage réussit sans rien
     /// faire (AP-113).
-    pub(super) fn empty_scripts(&self, space: &Space) -> Vec<&str> {
+    pub(super) fn empty_scripts<'a>(&'a self, kept: &dyn Runs, space: &Space) -> Vec<&'a str> {
         let empty = |reference: &str| {
-            let file = source_file(space, reference);
+            let file = source_file(kept, space, reference);
             let Some((file, code)) = file.and_then(|file| files::script_code(&file).map(|code| (file, code))) else { return false };
             use crate::space::api::Runtime::{Bash, Pwsh, Python, Ts};
             [Ts, Bash, Pwsh, Python]
@@ -451,10 +451,10 @@ pub struct Automation {
 
 /// Empreinte du code d’un script : son fichier et sa déclaration. Elle dit si l’utilisateur a validé cette version-là
 /// (carte, « Accord à chaque action »).
-pub(super) fn code_hash(space: &Space, reference: &str) -> String {
+pub(super) fn code_hash(kept: &dyn Runs, space: &Space, reference: &str) -> String {
     if crate::agents::api::parse(reference).is_some() {
         // Script gardé d’un agent (AP-97) : son fichier seul ; la version actuelle tourne, sans accord à redonner.
-        let code = crate::agents::api::scripts::file(space, reference).ok().and_then(|file| files::script_bytes(&file));
+        let code = kept.script_file(space, reference).ok().and_then(|file| files::script_bytes(&file));
         return code.map_or_else(|| "absent".into(), |code| crate::kernel::hex::encode(&Sha256::digest(&code)));
     }
     let Some((module, function)) = reference.split_once('/') else { return "absent".into() };
@@ -474,7 +474,7 @@ pub(super) fn code_hash(space: &Space, reference: &str) -> String {
 impl Automation {
     /// Ce que l’utilisateur valide : l’action (et le code d’un script) et le déclencheur. Le nom n’en fait pas
     /// partie.
-    pub(super) fn fingerprint(&self, space: &Space) -> String {
+    pub(super) fn fingerprint(&self, kept: &dyn Runs, space: &Space) -> String {
         // Une fonction seule, sans condition : la forme des premières automatisations, validations comprises.
         if let Action::Steps { steps } = &self.action {
             if let [step] = steps.as_slice() {
@@ -493,7 +493,7 @@ impl Automation {
         }
         let mut print = json!({ "action": self.action, "trigger": self.trigger });
         if let Action::Script { function, .. } = &self.action {
-            print["code"] = json!(code_hash(space, function));
+            print["code"] = json!(code_hash(kept, space, function));
         }
         // A-27 : le responsable n’entre dans l’empreinte que s’il tourne pour elle (exceptions, revue) ; prévenir
         // l’utilisateur n’exécute rien. Sans supervision, l’empreinte reste celle d’avant.

@@ -10,24 +10,26 @@ use crate::accounts::clients::{
     follows_redirect, proxy_exemptions, FilePart, MultipartValue, Payload, Profile, CONNECT_TIMEOUT, DOWNLOAD_STALL,
     REQUEST_TIMEOUT,
 };
-use crate::kernel::error::{AppError, AppResult};
 
 /// Client HTTP partagé pour ce profil ; `insecure` accepte un certificat non vérifié.
 ///
 /// Réseau d’entreprise : les certificats viennent du magasin du système (Trousseau, magasin de Windows), le proxy
 /// des variables d’environnement puis des réglages du système (macOS, « Paramètres Internet » de Windows). Sous
 /// Windows, un fichier PAC qui ne nomme qu’un proxy est suivi comme pour git (`git_network.rs`).
-pub(in crate::accounts) fn shared(insecure: bool, profile: Profile) -> AppResult<Http> {
+/// Le client HTTP n’a pas pu se construire, avec la raison de la bibliothèque.
+pub(crate) struct BuildError(pub String);
+
+pub(in crate::accounts) fn shared(insecure: bool, profile: Profile) -> Result<Http, BuildError> {
     client(insecure, profile).map(Http)
 }
 
 /// Le client partagé d’une requête ordinaire, certificats vérifiés, pour qui envoie lui-même.
-pub fn shared_default() -> AppResult<reqwest::Client> {
+pub fn shared_default() -> Result<reqwest::Client, BuildError> {
     client(false, Profile::Request)
 }
 
-fn client(insecure: bool, profile: Profile) -> AppResult<reqwest::Client> {
-    let build = || -> AppResult<reqwest::Client> {
+fn client(insecure: bool, profile: Profile) -> Result<reqwest::Client, BuildError> {
+    let build = || -> Result<reqwest::Client, BuildError> {
         let mut builder = reqwest::Client::builder()
             .danger_accept_invalid_certs(insecure)
             .user_agent(concat!("Alfred/", env!("CARGO_PKG_VERSION")))
@@ -45,7 +47,7 @@ fn client(insecure: bool, profile: Profile) -> AppResult<reqwest::Client> {
             Profile::Stream => builder.connect_timeout(CONNECT_TIMEOUT).http1_only(),
         };
         builder = windows_pac_proxy(builder);
-        builder.build().map_err(|error| AppError::new(format!("Le client HTTP d’Alfred n’a pas pu démarrer : {error}")))
+        builder.build().map_err(|error| BuildError(error.to_string()))
     };
     // Chaque test a son propre exécuteur : un client partagé y garderait des connexions d’un exécuteur arrêté.
     if cfg!(test) {

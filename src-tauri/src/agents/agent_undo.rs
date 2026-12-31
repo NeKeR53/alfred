@@ -3,11 +3,12 @@
 //! Réglages › Agents). La fiche d’avant est gardée entière : réglages, consignes, image, dossiers, mémoire.
 
 use base64::Engine;
-use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{agent_dir, find, fingerprint, lock_db, look, set_approval, write_files, Definition, ALFRED, CHANGED};
+use crate::agents::adapters::agent_images as images;
+use crate::agents::adapters::agent_undo_store as store;
 use crate::functions::api::{Functions, Line};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::space::Space;
@@ -25,15 +26,12 @@ pub(crate) struct Snapshot {
     noted: bool,
 }
 
-const TABLE: &str = "CREATE TABLE IF NOT EXISTS agent_undo (
-    space TEXT NOT NULL, id TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL, PRIMARY KEY (space, id));";
-
 /// La fiche telle qu’elle est ; `None` : pas de fiche lisible.
 pub(crate) fn snapshot(state: &AppState, id: &str) -> AppResult<Option<Snapshot>> {
     let Some(agent) = find(state, id)?.filter(|agent| !agent.built_in && agent.error.is_none()) else { return Ok(None) };
     let space = state.space()?;
     let image = agent.definition.icon.as_deref().filter(|icon| look::is_image(icon)).and_then(|name| {
-        let content = std::fs::read(agent_dir(&space, id).join(name)).ok()?;
+        let content = images::kept(&agent_dir(&space, id), name)?;
         Some((name.to_string(), base64::engine::general_purpose::STANDARD.encode(content)))
     });
     Ok(Some(Snapshot {
@@ -53,30 +51,18 @@ pub(crate) fn record(state: &AppState, id: &str, before: Option<Snapshot>) -> Ap
     }
     let space = state.space()?;
     let db = lock_db(state)?;
-    db.execute_batch(TABLE)?;
-    db.execute(
-        "INSERT OR REPLACE INTO agent_undo (space, id, before, after) VALUES (?1, ?2, ?3, ?4)",
-        params![space.key(), id, serde_json::to_string(&before)?, serde_json::to_string(&after)?],
-    )?;
-    Ok(())
+    store::keep(&db, &space.key(), id, &serde_json::to_string(&before)?, &serde_json::to_string(&after)?)
 }
 
 /// La fiche est retirée : un agent du même identifiant, créé plus tard, ne reprend rien d’elle.
-pub(super) fn forget(db: &rusqlite::Connection, space: &Space, id: &str) -> AppResult<()> {
-    db.execute_batch(TABLE)?;
-    db.execute("DELETE FROM agent_undo WHERE space = ?1 AND id = ?2", params![space.key(), id])?;
-    Ok(())
+pub(super) fn forget(db: &crate::kernel::Base, space: &Space, id: &str) -> AppResult<()> {
+    store::forget(db, &space.key(), id)
 }
 
 /// Rend la fiche d’avant la dernière modification, entière.
 pub(super) fn undo(state: &AppState, id: &str) -> AppResult<Value> {
     let space = state.space()?;
-    let kept: Option<(String, String)> = {
-        let db = lock_db(state)?;
-        db.execute_batch(TABLE)?;
-        db.query_row("SELECT before, after FROM agent_undo WHERE space = ?1 AND id = ?2", params![space.key(), id], |row| Ok((row.get(0)?, row.get(1)?)))
-            .optional()?
-    };
+    let kept = store::kept(&*lock_db(state)?, &space.key(), id)?;
     let Some((before, after)) = kept else {
         return Err(AppError::new("Aucune modification à annuler pour cet agent."));
     };
@@ -92,7 +78,7 @@ pub(super) fn undo(state: &AppState, id: &str) -> AppResult<Value> {
     let dir = agent_dir(&space, id);
     if let Some((name, content)) = &before.image {
         let content = base64::engine::general_purpose::STANDARD.decode(content).map_err(|_| AppError::new("L’image d’avant est illisible."))?;
-        std::fs::write(dir.join(name), content)?;
+        images::keep(&dir, name, &content)?;
     }
     look::keep_only_image(&dir, before.definition.icon.as_deref());
     let folders: Vec<(std::path::PathBuf, bool)> = before.folders.iter().map(|(path, writable)| (path.into(), *writable)).collect();

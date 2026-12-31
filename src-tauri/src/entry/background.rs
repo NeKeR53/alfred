@@ -385,7 +385,7 @@ mod tests {
             ("pill/commands.rs", "MainWindow>().open(", 1, "le double clic sur Alfred dans la pastille"),
             ("pill/effects.rs", "MainWindow>().open(", 2, "« Ouvrir la conversation » et « Ouvre Alfred »"),
             ("agents/window.rs", "MainWindow>().open(", 1, "une conversation choisie dans la fenêtre Agent"),
-            ("agents/window.rs", ".set_focus()", 1, "la fenêtre Agent, demandée"),
+            ("agents/adapters/agents_window.rs", ".set_focus()", 1, "la fenêtre Agent, demandée"),
             ("entry/page_windows.rs", ".set_focus()", 1, "une fenêtre de page, demandée"),
             ("pill/adapters/window.rs", ".set_focus()", 2, "hors macOS : saisie dans la pastille et grande vue, jamais la grande fenêtre"),
         ];

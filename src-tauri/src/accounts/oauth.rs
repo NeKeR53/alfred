@@ -5,9 +5,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-use axum::extract::{Query, State};
 use axum::http::{header, HeaderValue, Method, StatusCode};
-use axum::response::Response;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
 use serde_json::{json, Map, Value};
@@ -399,7 +397,13 @@ fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
 }
 
-fn page(status: StatusCode, title: &str, message: &str) -> Response {
+/// La page montrée au navigateur à son retour.
+pub(super) struct Page {
+    pub(super) status: StatusCode,
+    pub(super) html: String,
+}
+
+fn page(status: StatusCode, title: &str, message: &str) -> Page {
     let html = format!(
         r#"<!doctype html>
 <html lang="{lang}">
@@ -421,22 +425,12 @@ fn page(status: StatusCode, title: &str, message: &str) -> Response {
         title = escape(&crate::kernel::i18n::tr(title)),
         message = escape(&crate::kernel::i18n::translate(message)),
     );
-    let mut response = Response::new(html.into());
-    *response.status_mut() = status;
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    // Le texte du fournisseur est échappé ; cette politique interdit en plus tout script sur la page.
-    headers.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'"),
-    );
-    response
+    Page { status, html }
 }
 
 /// `GET /oauth/callback` : retour du navigateur après la connexion. Le paramètre `state`, aléatoire et à usage
 /// unique, est la seule preuve que ce retour répond à une demande d’Alfred.
-pub async fn callback(State(state): State<Arc<AppState>>, Query(params): Query<HashMap<String, String>>) -> Response {
+pub(super) async fn finish(state: &Arc<AppState>, params: &HashMap<String, String>) -> Page {
     let flow = params.get("state").and_then(|key| flows().remove(key)).filter(|flow| flow.started + FLOW_TTL > crate::kernel::clock::now_secs());
     let Some(flow) = flow else {
         return page(
@@ -445,7 +439,7 @@ pub async fn callback(State(state): State<Arc<AppState>>, Query(params): Query<H
             crate::kernel::i18n::fr("Cette demande de connexion est inconnue, déjà utilisée ou a expiré (10 minutes). Relancez la connexion depuis Alfred."),
         );
     };
-    match exchange(&flow, &params).await {
+    match exchange(&flow, params).await {
         Ok(()) => {
             state.emit("clients:changed", json!({ "client": flow.client, "instance": flow.instance, "connected": true }));
             // Le compte vient d’être connecté : on le teste aussitôt, pour qu’un module qui l’attend devienne prêt

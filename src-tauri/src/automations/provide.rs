@@ -6,8 +6,10 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 
-use super::api::{AutomationDirectory, Dependency, Handover, Moved, Responsible, StateTriggers};
+use super::api::AutomationDirectory;
 use super::handover;
+use crate::agents::api::{Assignments, Dependency, Handover, Moved, Responsible};
+use crate::functions::api::StateWatchers;
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
 use crate::kernel::space::Space;
@@ -15,7 +17,7 @@ use crate::kernel::state::AppState;
 
 struct Watchers;
 
-impl StateTriggers for Watchers {
+impl StateWatchers for Watchers {
     fn watched_states(&self, state: &AppState) -> Vec<(String, Value)> {
         super::state_watchers(state)
     }
@@ -28,16 +30,18 @@ impl StateTriggers for Watchers {
 struct Directory;
 
 impl AutomationDirectory for Directory {
+    fn name_of(&self, state: &AppState, id: &str) -> Option<String> {
+        super::name_of(state, id)
+    }
+}
+
+impl Assignments for Directory {
     fn names(&self, state: &AppState) -> AppResult<Vec<(String, String)>> {
         super::agent_automations(state)
     }
 
     fn list(&self, state: &AppState) -> AppResult<Value> {
         super::agent_list(state)
-    }
-
-    fn name_of(&self, state: &AppState, id: &str) -> Option<String> {
-        super::name_of(state, id)
     }
 
     fn unseen_failures(&self, state: &AppState, agents: &[Responsible]) -> HashMap<String, usize> {
@@ -67,7 +71,8 @@ impl Handover for Successions {
 
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
-    ports.provide::<dyn StateTriggers>(Arc::new(Watchers));
+    ports.provide::<dyn StateWatchers>(Arc::new(Watchers));
     ports.provide::<dyn AutomationDirectory>(Arc::new(Directory));
+    ports.provide::<dyn Assignments>(Arc::new(Directory));
     ports.provide::<dyn Handover>(Arc::new(Successions));
 }

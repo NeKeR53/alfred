@@ -24,6 +24,7 @@ pub mod alarms;
 mod agenda;
 mod apps;
 mod clock;
+mod fault;
 mod media;
 mod screen;
 pub mod silence;
@@ -32,6 +33,7 @@ mod tool;
 
 pub(crate) use api::slots;
 pub use api::{Desk, Done, ACTIONS};
+pub use fault::Fault;
 pub use tool::{agent_tool, definition};
 
 /// Ce qu’un geste peut retenir son appelant.
@@ -79,24 +81,24 @@ pub struct Event {
 
 /// Les appels au système. Chacun est bloquant : [`make`] les sort du fil appelant.
 pub trait Machine: Send + Sync + 'static {
-    fn sound(&self) -> AppResult<Sound>;
-    fn set_level(&self, level: u8) -> AppResult<()>;
-    fn set_muted(&self, muted: bool) -> AppResult<()>;
-    fn playback(&self, key: Playback) -> AppResult<()>;
-    fn apps(&self) -> AppResult<Vec<App>>;
-    fn open(&self, app: &App) -> AppResult<()>;
-    fn lock(&self) -> AppResult<()>;
-    fn brightness(&self) -> AppResult<u8>;
-    fn set_brightness(&self, level: u8) -> AppResult<()>;
+    fn sound(&self) -> Result<Sound, Fault>;
+    fn set_level(&self, level: u8) -> Result<(), Fault>;
+    fn set_muted(&self, muted: bool) -> Result<(), Fault>;
+    fn playback(&self, key: Playback) -> Result<(), Fault>;
+    fn apps(&self) -> Result<Vec<App>, Fault>;
+    fn open(&self, app: &App) -> Result<(), Fault>;
+    fn lock(&self) -> Result<(), Fault>;
+    fn brightness(&self) -> Result<u8, Fault>;
+    fn set_brightness(&self, level: u8) -> Result<(), Fault>;
     /// L’autorisation de capturer, demandée au système si elle manque.
-    fn may_capture(&self) -> AppResult<()>;
+    fn may_capture(&self) -> Result<(), Fault>;
     /// Le dossier où le système range ses captures.
-    fn capture_folder(&self) -> AppResult<PathBuf>;
-    fn capture(&self, to: &std::path::Path) -> AppResult<()>;
+    fn capture_folder(&self) -> Result<PathBuf, Fault>;
+    fn capture(&self, to: &std::path::Path) -> Result<(), Fault>;
     /// `None` : pas de batterie.
-    fn battery(&self) -> AppResult<Option<Battery>>;
+    fn battery(&self) -> Result<Option<Battery>, Fault>;
     /// Le prochain rendez-vous à venir. `None` : aucun dans les deux semaines.
-    fn next_event(&self) -> AppResult<Option<Event>>;
+    fn next_event(&self) -> Result<Option<Event>, Fault>;
     /// Le son d’un minuteur qui sonne.
     fn chime(&self);
 }

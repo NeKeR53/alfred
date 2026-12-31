@@ -1018,10 +1018,10 @@ async fn the_fingerprint_covers_capability_steps() {
     let mut automation = existing(&db, &space.key(), &id).unwrap();
     drop(db);
     automation.action = Action::Steps { steps: vec![Step { capability: Some("shell.notify".into()), input: json!({ "title": "x" }), ..Step::default() }] };
-    assert!(automation.fingerprint(&space).contains("shell.notify"));
+    assert!(automation.fingerprint(state.port::<dyn crate::agents::api::Runs>().as_ref(), &space).contains("shell.notify"));
     // Une fonction seule garde la forme des premières automatisations : leurs validations tiennent.
     automation.action = Action::Steps { steps: vec![Step::function("outils/echo".into(), json!({}), None)] };
-    assert!(automation.fingerprint(&space).starts_with("{\"function\":\"outils/echo\""), "{}", automation.fingerprint(&space));
+    assert!(automation.fingerprint(state.port::<dyn crate::agents::api::Runs>().as_ref(), &space).starts_with("{\"function\":\"outils/echo\""), "{}", automation.fingerprint(state.port::<dyn crate::agents::api::Runs>().as_ref(), &space));
 }
 
 /// A-22 : tout se vérifie à l’enregistrement, avec un refus clair.

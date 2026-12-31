@@ -316,7 +316,7 @@ fn legacy(state: &AppState, args: Value) -> String {
     let space = state.space().unwrap();
     let mut automation = from_args(&args, None, "agent", &[]).unwrap();
     automation.enabled = true;
-    automation.validated = Some(automation.fingerprint(&space));
+    automation.validated = Some(automation.fingerprint(state.port::<dyn crate::agents::api::Runs>().as_ref(), &space));
     let db = lock_db(state).unwrap();
     store(&db, &space.key(), &automation).unwrap();
     automation.id

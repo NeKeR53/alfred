@@ -3,6 +3,7 @@
 //! puisse ni le lire ni le réécrire en éditant un fichier. Aucune commande ne renvoie jamais une valeur secrète :
 //! l’interface ne reçoit que la présence d’un secret.
 
+use super::adapters::keychain::{self, KeychainError};
 use super::adapters::vault_store::{self as store, lock_db};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -33,44 +34,32 @@ pub trait SecretStore: Send + Sync {
     fn delete(&self, account: &str) -> AppResult<()>;
 }
 
-/// Trousseau du système (Trousseau d’accès de macOS, Gestionnaire d’identification de Windows).
+/// Le trousseau du système.
 struct KeyringStore;
 
-/// Les messages de `keyring` sont repris sans leurs données attachées : `BadEncoding` porte les octets du secret. La
-/// cause donnée par le système (en anglais) va au journal technique, jamais à l’écran.
-fn keyring_error(error: keyring::Error) -> AppError {
-    if let keyring::Error::NoStorageAccess(cause) | keyring::Error::PlatformFailure(cause) = &error {
-        log::warn!("trousseau : {cause}");
-    }
+fn keyring_error(error: KeychainError) -> AppError {
     let reason = match error {
-        keyring::Error::NoStorageAccess(_) => crate::kernel::i18n::fr("accès refusé ou trousseau verrouillé").to_string(),
-        keyring::Error::PlatformFailure(_) => crate::kernel::i18n::fr("erreur du système").to_string(),
-        keyring::Error::BadEncoding(_) => crate::kernel::i18n::fr("la valeur enregistrée est illisible").to_string(),
-        keyring::Error::TooLong(_, limit) => crate::kernel::i18n::fr(format!("valeur trop longue (limite du système : {limit} caractères)")),
-        keyring::Error::Ambiguous(_) => crate::kernel::i18n::fr("plusieurs entrées du trousseau portent ce nom").to_string(),
-        _ => crate::kernel::i18n::fr("opération refusée").to_string(),
+        KeychainError::NoAccess => crate::kernel::i18n::fr("accès refusé ou trousseau verrouillé").to_string(),
+        KeychainError::Platform => crate::kernel::i18n::fr("erreur du système").to_string(),
+        KeychainError::Unreadable => crate::kernel::i18n::fr("la valeur enregistrée est illisible").to_string(),
+        KeychainError::TooLong(limit) => crate::kernel::i18n::fr(format!("valeur trop longue (limite du système : {limit} caractères)")),
+        KeychainError::Ambiguous => crate::kernel::i18n::fr("plusieurs entrées du trousseau portent ce nom").to_string(),
+        KeychainError::Other => crate::kernel::i18n::fr("opération refusée").to_string(),
     };
     AppError::new(format!("Le trousseau du système n’a pas pu être utilisé : {reason}."))
 }
 
 impl SecretStore for KeyringStore {
     fn get(&self, account: &str) -> AppResult<Option<String>> {
-        match keyring::Entry::new(SERVICE, account).and_then(|entry| entry.get_password()) {
-            Ok(value) => Ok(Some(value)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(error) => Err(keyring_error(error)),
-        }
+        keychain::get(SERVICE, account).map_err(keyring_error)
     }
 
     fn set(&self, account: &str, value: &str) -> AppResult<()> {
-        keyring::Entry::new(SERVICE, account).and_then(|entry| entry.set_password(value)).map_err(keyring_error)
+        keychain::set(SERVICE, account, value).map_err(keyring_error)
     }
 
     fn delete(&self, account: &str) -> AppResult<()> {
-        match keyring::Entry::new(SERVICE, account).and_then(|entry| entry.delete_credential()) {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(error) => Err(keyring_error(error)),
-        }
+        keychain::delete(SERVICE, account).map_err(keyring_error)
     }
 }
 

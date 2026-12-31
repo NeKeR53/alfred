@@ -10,12 +10,12 @@
 
 use std::time::Duration;
 
-use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use url::Url;
 
 use crate::accounts::adapters::sockets::{self, Io, OpenError};
+use crate::accounts::adapters::websocket::{self, HandshakeError, Incoming};
 use crate::kernel::error::{AppError, AppResult};
 
 /// Délai de chaque test : connexion, poignée de main et réponse du broker.
@@ -251,43 +251,37 @@ async fn mqtt_over_stream(mut stream: Box<dyn Io>, packet: &[u8]) -> AppResult<u
 }
 
 async fn mqtt_over_websocket(stream: Box<dyn Io>, target: &Endpoint, packet: &[u8]) -> AppResult<u8> {
-    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-    use tokio_tungstenite::tungstenite::Message;
     let path = if target.path.is_empty() || target.path == "/" { "/mqtt" } else { target.path.as_str() };
     let host = if target.host.contains(':') { format!("[{}]", target.host) } else { target.host.clone() };
     let address = format!("{}://{host}:{}{path}", target.scheme, target.port);
-    let mut request = address
-        .as_str()
-        .into_client_request()
-        .map_err(|error| AppError::new(format!("Adresse WebSocket invalide : {error}")))?;
-    request.headers_mut().insert("Sec-WebSocket-Protocol", "mqtt".parse().expect("en-tête valide"));
-    let (mut socket, _) = tokio_tungstenite::client_async(request, stream).await.map_err(|error| {
-        AppError::with_detail(
+    let mut socket = websocket::connect(&address, "mqtt", stream).await.map_err(|error| match error {
+        HandshakeError::Address(error) => AppError::new(format!("Adresse WebSocket invalide : {error}")),
+        HandshakeError::Refused(error) => AppError::with_detail(
             crate::kernel::i18n::fr(format!("La poignée de main WebSocket a échoué : {error}")),
             json!({ "reason": "error" }),
-        )
+        ),
     })?;
-    let cut = |error: tokio_tungstenite::tungstenite::Error| {
+    let cut = |error: String| {
         AppError::with_detail(crate::kernel::i18n::fr(format!("La connexion au broker a été coupée : {error}")), json!({ "reason": "error" }))
     };
-    socket.send(Message::Binary(packet.to_vec().into())).await.map_err(cut)?;
+    socket.send_binary(packet.to_vec()).await.map_err(cut)?;
     let code = loop {
-        match socket.next().await {
-            Some(Ok(Message::Binary(bytes))) => break connack_code(&bytes)?,
-            Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_) | Message::Text(_))) => continue,
-            Some(Ok(Message::Close(_))) | None => {
+        match socket.receive().await {
+            Incoming::Binary(bytes) => break connack_code(&bytes)?,
+            Incoming::Other | Incoming::Text(_) => continue,
+            Incoming::Closed(_) | Incoming::Ended => {
                 return Err(AppError::with_detail(
                     crate::kernel::i18n::fr("Le broker a fermé la connexion sans répondre."),
                     json!({ "reason": "error" }),
                 ))
             }
-            Some(Err(error)) => return Err(cut(error)),
+            Incoming::Failed(error) => return Err(cut(error)),
         }
     };
     if code == 0 {
-        let _ = socket.send(Message::Binary(DISCONNECT.to_vec().into())).await;
+        let _ = socket.send_binary(DISCONNECT.to_vec()).await;
     }
-    let _ = socket.close(None).await;
+    socket.close().await;
     Ok(code)
 }
 

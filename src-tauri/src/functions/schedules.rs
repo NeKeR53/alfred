@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, NaiveDateTime, NaiveTime};
-use rusqlite::Connection;
+use crate::kernel::Base;
 use serde_json::{json, Value};
 
 use crate::functions::adapters::schedules_store::{self as store, RunState};
@@ -176,7 +176,7 @@ fn to_local(iso: &str) -> Option<NaiveDateTime> {
 // État, rangé dans la base d’Alfred : pause et dernière exécution sont propres au poste, pas à l’espace.
 // ---------------------------------------------------------------------------------------------------------------
 
-fn read_state(db: &Connection, space: &str, schedule: &str) -> AppResult<RunState> {
+fn read_state(db: &Base, space: &str, schedule: &str) -> AppResult<RunState> {
     let mut state = store::find(db, space, schedule)?
         .unwrap_or(RunState { enabled: true, last_run_at: None, last_status: None, last_error: None });
     // Un passage réussi depuis, gardé en mémoire (les dates ISO se comparent comme du texte).

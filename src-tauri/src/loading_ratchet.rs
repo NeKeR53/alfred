@@ -57,7 +57,10 @@ fn sources() -> Vec<(String, String)> {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().to_string();
             if path.is_dir() {
-                pending.push(path);
+                // `tests/` : des essais, comme `x_tests.rs`.
+                if name != "tests" {
+                    pending.push(path);
+                }
             } else if name.ends_with(".rs") && !name.contains("tests") && name != "generated.rs" && name != "loading_ratchet.rs" {
                 let relative = path.strip_prefix(root()).unwrap().to_string_lossy().replace('\\', "/");
                 found.push((relative, code(&std::fs::read_to_string(&path).unwrap())));

@@ -1,6 +1,5 @@
 {
   "blocking": {
-    "accounts/folders.rs": 1,
     "accounts/permissions.rs": 1,
     "agents/adapters/setup_command.rs": 3,
     "entry/agent_tools/check.rs": 4,

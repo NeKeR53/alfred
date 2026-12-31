@@ -1,9 +1,10 @@
 //! Sortie d’une commande de fond, dans le fichier où le harnais l’écrit (Claude Code, OpenCode). L’interface ne donne
 //! que l’identifiant de la tâche : le chemin vient du harnais et porte cet identifiant.
 
-use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+use crate::agents::adapters::task_output_files as files;
 
 /// Fin de la sortie montrée : une commande bavarde (un serveur) ne charge pas l’interface.
 const MAX_TAIL: u64 = 24 * 1024;
@@ -24,7 +25,7 @@ const LOOK: Duration = Duration::from_millis(700);
 pub(super) async fn changed(path: PathBuf, known: Option<u64>) -> std::io::Result<(String, u64)> {
     let deadline = tokio::time::Instant::now() + WAIT;
     loop {
-        let size = tokio::fs::metadata(&path).await?.len();
+        let size = files::size(&path).await?;
         if known != Some(size) || tokio::time::Instant::now() >= deadline {
             let text = tokio::task::spawn_blocking(move || tail(&path)).await.map_err(std::io::Error::other)??;
             return Ok((text, size));
@@ -35,15 +36,10 @@ pub(super) async fn changed(path: PathBuf, known: Option<u64>) -> std::io::Resul
 
 /// Fin du fichier, sans séquences de couleur. Bloquant : hors du fil principal.
 pub(super) fn tail(path: &Path) -> std::io::Result<String> {
-    let mut file = std::fs::File::open(path)?;
-    let size = file.metadata()?.len();
-    let start = size.saturating_sub(MAX_TAIL);
-    file.seek(SeekFrom::Start(start))?;
-    let mut bytes = Vec::new();
-    file.take(MAX_TAIL).read_to_end(&mut bytes)?;
+    let (bytes, cut) = files::end(path, MAX_TAIL)?;
     let text = plain(&String::from_utf8_lossy(&bytes));
     // Coupé au milieu d’une ligne : elle n’est pas montrée à moitié.
-    Ok(match (start > 0, text.find('\n')) {
+    Ok(match (cut, text.find('\n')) {
         (true, Some(end)) => format!("…\n{}", &text[end + 1..]),
         _ => text,
     })

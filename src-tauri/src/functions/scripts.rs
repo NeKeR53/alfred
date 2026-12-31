@@ -3,95 +3,77 @@
 //! l’utilisateur. Contrat : l’entrée arrive en JSON sur stdin ; stdout est la sortie (du JSON, sinon le texte tel
 //! quel) ; un code de sortie non nul est une erreur dont le message est la fin de stderr.
 
-use std::io::{Read, Write};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
-#[cfg(test)]
-use crate::functions::api::find_interpreter;
-use crate::functions::api::interpreter_in;
+use crate::functions::adapters::{host, script_process};
+use crate::functions::adapters::script_process::ProcessFailure;
 use crate::kernel::error::{AppError, AppResult};
-use crate::platform::process_tree;
 pub use crate::functions::api::{Interpreter, TIMEOUT};
 pub use crate::space::api::Runtime;
 
 /// Taille maximale de la sortie standard.
-const MAX_STDOUT: usize = 1024 * 1024;
+pub(in crate::functions) const MAX_STDOUT: usize = 1024 * 1024;
 /// Fin de stderr gardée pour le message d’erreur et le journal.
-const MAX_STDERR: usize = 64 * 1024;
+pub(in crate::functions) const MAX_STDERR: usize = 64 * 1024;
 /// Au-delà, les appels suivants sont refusés (un script qui s’appelle en boucle, par exemple).
 const MAX_ACTIVE: usize = 40;
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 
-/// Programmes en cours et leur dossier courant : un module remplacé ou retiré arrête d’abord les siens. Sous
-/// Windows, un processus dont le dossier courant est celui du module en empêche le renommage.
-type Running = Mutex<HashMap<u64, (PathBuf, Arc<AtomicBool>)>>;
-
-fn running() -> &'static Running {
-    static RUNNING: OnceLock<Running> = OnceLock::new();
-    RUNNING.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-/// Inscription d’un programme en cours, retirée à sa fin.
-struct Registered(u64);
-
-impl Registered {
-    fn new(dir: &Path) -> (Self, Arc<AtomicBool>) {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        let id = NEXT.fetch_add(1, Ordering::SeqCst);
-        let stop = Arc::new(AtomicBool::new(false));
-        if let Ok(mut running) = running().lock() {
-            running.insert(id, (dir.to_path_buf(), stop.clone()));
-        }
-        (Self(id), stop)
-    }
-}
-
-impl Drop for Registered {
-    fn drop(&mut self) {
-        if let Ok(mut running) = running().lock() {
-            running.remove(&self.0);
-        }
-    }
-}
-
-/// Arrête les programmes lancés depuis `dir` ou un de ses sous-dossiers, et attend leur fin jusqu’à `wait`. Rend
-/// le nombre de programmes arrêtés.
-pub fn stop_under(dir: &Path, wait: Duration) -> usize {
-    let concerned: Vec<u64> = running()
-        .lock()
-        .map(|running| {
-            running
-                .iter()
-                .filter(|(_, (cwd, _))| cwd.starts_with(dir))
-                .map(|(id, (_, stop))| {
-                    stop.store(true, Ordering::SeqCst);
-                    *id
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let deadline = Instant::now() + wait;
-    while Instant::now() < deadline {
-        let left = running().lock().map(|running| concerned.iter().any(|id| running.contains_key(id))).unwrap_or(false);
-        if !left {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    concerned.len()
-}
-
-/// Interpréteur d’un langage, cherché dans le PATH du shell de connexion (comme les CLI d’agent).
+/// Interpréteur d’un langage, cherché dans le PATH du shell de connexion (comme les CLI d’agent), puis, sous Windows,
+/// dans les dossiers de Git.
 pub fn interpreter(runtime: Runtime) -> Option<Interpreter> {
-    interpreter_in(runtime, crate::platform::programs::search_path())
+    #[allow(unused_mut)]
+    let mut extra = Vec::new();
+    #[cfg(windows)]
+    for (_, base) in host::inherited(&["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"]) {
+        extra.push(PathBuf::from(&base).join("Git").join("bin"));
+        extra.push(PathBuf::from(&base).join("Programs").join("Git").join("bin"));
+    }
+    find_interpreter(runtime, host::search_path(), cfg!(windows), &extra, &host::file_at)
+}
+
+/// Un dossier que l’on n’utilise pas : le `bash.exe` de System32 lance WSL, et `WindowsApps` ne contient que des
+/// alias qui ouvrent le Microsoft Store.
+fn excluded(dir: &str, windows: bool) -> bool {
+    let lower = dir.to_ascii_lowercase().replace('/', "\\");
+    windows && (lower.ends_with("\\windows\\system32") || lower.contains("\\windowsapps"))
+}
+
+pub fn find_interpreter(runtime: Runtime, path: &str, windows: bool, extra: &[PathBuf], present: &dyn Fn(&Path) -> bool) -> Option<Interpreter> {
+    let separator = if windows { ';' } else { ':' };
+    let lookup = |name: &str, skip_system: bool| -> Option<PathBuf> {
+        let file = if windows { format!("{name}.exe") } else { name.to_string() };
+        path.split(separator)
+            .filter(|dir| !dir.is_empty())
+            .filter(|dir| !(skip_system && excluded(dir, windows)))
+            .map(PathBuf::from)
+            .chain(extra.iter().cloned())
+            .map(|dir| dir.join(&file))
+            .find(|candidate| present(candidate))
+    };
+    let found = |program: PathBuf, args: &[&str]| Interpreter {
+        program,
+        args: args.iter().map(|arg| arg.to_string()).collect(),
+    };
+    match runtime {
+        Runtime::Ts => None,
+        Runtime::Bash => lookup("bash", true).map(|program| found(program, &[])),
+        Runtime::Pwsh => {
+            let args = ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"];
+            lookup("pwsh", false)
+                .or_else(|| if windows { lookup("powershell", false) } else { None })
+                .map(|program| found(program, &args))
+        }
+        Runtime::Python => lookup("python3", true)
+            .or_else(|| lookup("python", true))
+            .map(|program| found(program, &[]))
+            .or_else(|| if windows { lookup("py", false).map(|program| found(program, &["-3"])) } else { None }),
+    }
 }
 
 /// Problème à signaler dans `check` pour une fonction en script, ou rien.
@@ -115,7 +97,7 @@ pub struct ScriptCall {
     /// `input.stdin` son entrée standard, au lieu du JSON de l’entrée sur stdin.
     pub command_line: bool,
     /// Clés du skill (AP-132) : dans l’environnement de ce processus, et masquées dans ce qu’il écrit.
-    pub keys: crate::skills::api::Keys,
+    pub keys: crate::functions::api::Keys,
 }
 
 pub(crate) struct Slot;
@@ -158,7 +140,7 @@ pub async fn run(call: ScriptCall) -> AppResult<Value> {
 /// Environnement réduit : de quoi trouver les programmes et le dossier de l’utilisateur, rien d’autre de la
 /// session d’Alfred.
 pub(crate) fn base_env() -> Vec<(String, String)> {
-    let mut env = vec![("PATH".to_string(), crate::platform::programs::search_path().to_string())];
+    let mut env = vec![("PATH".to_string(), host::search_path().to_string())];
     let kept: &[&str] = if cfg!(windows) {
         &[
             "SystemRoot", "SystemDrive", "windir", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERPROFILE", "USERNAME",
@@ -169,69 +151,15 @@ pub(crate) fn base_env() -> Vec<(String, String)> {
     } else {
         &["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE"]
     };
-    for name in kept {
-        if let Ok(value) = std::env::var(name) {
-            env.push((name.to_string(), value));
-        }
-    }
+    env.extend(host::inherited(kept));
     // Une application ouverte depuis le Finder n’a pas de langue : les scripts liraient l’UTF-8 comme de l’ASCII.
-    if !cfg!(windows) && std::env::var_os("LANG").is_none() {
+    if !cfg!(windows) && !host::session_has("LANG") {
         env.push(("LANG".to_string(), "en_US.UTF-8".to_string()));
     }
     for (name, value) in [("PYTHONUTF8", "1"), ("PYTHONIOENCODING", "utf-8"), ("PYTHONDONTWRITEBYTECODE", "1")] {
         env.push((name.to_string(), value.to_string()));
     }
     env
-}
-
-/// Lit tout le flux, n’en garde que `limit` octets (le début, ou la fin avec `tail`), et dit s’il a débordé.
-fn drain(mut stream: impl Read, limit: usize, tail: bool) -> (Vec<u8>, bool) {
-    let mut kept = Vec::new();
-    let mut overflow = false;
-    let mut buffer = [0u8; 16 * 1024];
-    loop {
-        match stream.read(&mut buffer) {
-            Ok(0) | Err(_) => break,
-            Ok(read) => {
-                kept.extend_from_slice(&buffer[..read]);
-                if kept.len() > limit {
-                    overflow = true;
-                    if tail {
-                        kept.drain(..kept.len() - limit);
-                    } else {
-                        kept.truncate(limit);
-                    }
-                }
-            }
-        }
-    }
-    (kept, overflow)
-}
-
-/// Lecture d’une sortie qui en donne aussi chaque morceau au lecteur du fil de l’eau, puis un morceau vide à la fin.
-struct Tee<'a, R: Read> {
-    inner: R,
-    sink: &'a mut Sink,
-    gone: &'a AtomicBool,
-}
-
-impl<R: Read> Read for Tee<'_, R> {
-    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        let read = self.inner.read(buffer)?;
-        let open = self.gone.load(Ordering::SeqCst) || (self.sink)(&buffer[..read]);
-        if read > 0 && !open {
-            self.gone.store(true, Ordering::SeqCst);
-        }
-        Ok(read)
-    }
-}
-
-/// `drain`, en donnant chaque morceau à `sink` s’il y en a un ; `gone` passe à vrai quand le lecteur est parti.
-fn drain_to(stream: impl Read, limit: usize, tail: bool, sink: Option<Sink>, gone: &AtomicBool) -> (Vec<u8>, bool) {
-    match sink {
-        Some(mut sink) => drain(Tee { inner: stream, sink: &mut sink, gone }, limit, tail),
-        None => drain(stream, limit, tail),
-    }
 }
 
 /// Fin lisible de stderr, pour le message d’erreur.
@@ -258,14 +186,6 @@ pub fn parse_output(stdout: &str) -> Value {
         return Value::Null;
     }
     serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.to_string()))
-}
-
-#[cfg(unix)]
-fn kill_group(pid: u32) {
-    // SAFETY: kill(2) on our own process group; a stale id only fails with ESRCH.
-    unsafe {
-        libc::kill(-(pid as i32), libc::SIGKILL);
-    }
 }
 
 /// Un programme à lancer, sans shell : le programme et ses arguments tels quels.
@@ -319,120 +239,13 @@ pub fn execute_streaming(
     err_sink: Option<Sink>,
     alive: Option<Box<dyn Fn() -> bool + Send>>,
 ) -> AppResult<ProcessOutput> {
-    let mut command = Command::new(&process.program);
-    command
-        .args(&process.args)
-        .current_dir(&process.dir)
-        .env_clear()
-        .envs(base_env())
-        .envs(process.env.iter().cloned())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    // Un groupe de processus à lui : on arrête aussi ce que le programme a lancé en arrière-plan.
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    let (mut child, owned) = process_tree::spawn(&mut command)
-        .map_err(|error| AppError::new(format!("Impossible de lancer {} : {error}", process.program.display())))?;
-    let pid = child.id();
-    #[cfg(not(unix))]
-    let _ = pid;
-    let (_registered, halted) = Registered::new(&process.dir);
-    let stop = || {
-        let _ = owned.terminate();
-        #[cfg(unix)]
-        kill_group(pid);
-    };
-
-    let input = process.input.clone();
-    if let Some(mut stdin) = child.stdin.take() {
-        std::thread::spawn(move || {
-            // Un programme qui ne lit pas son entrée ferme le tube : l’erreur d’écriture est sans importance.
-            let _ = stdin.write_all(&input);
-        });
-    }
-    let (out_tx, out_rx) = mpsc::channel();
-    let gone = Arc::new(AtomicBool::new(false));
-    if let Some(stdout) = child.stdout.take() {
-        let gone = gone.clone();
-        std::thread::spawn(move || {
-            let _ = out_tx.send(drain_to(stdout, MAX_STDOUT, false, sink, &gone));
-        });
-    }
-    let (err_tx, err_rx) = mpsc::channel();
-    if let Some(stderr) = child.stderr.take() {
-        let gone = gone.clone();
-        std::thread::spawn(move || {
-            let _ = err_tx.send(drain_to(stderr, MAX_STDERR, true, err_sink, &gone));
-        });
-    }
-
-    let started = Instant::now();
-    let deadline = started + process.timeout;
-    let stop_at = stop_after.map(|after| started + after);
-    let mut stopped = false;
-    let mut checked = Instant::now();
-    // La sortie, dès que le programme la ferme : il finit presque toujours à cet instant.
-    let mut closed = None;
-    let status = loop {
-        if let Some(alive) = &alive {
-            if checked.elapsed() >= Duration::from_millis(100) {
-                checked = Instant::now();
-                if !alive() {
-                    gone.store(true, Ordering::SeqCst);
-                }
-            }
-        }
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if halted.load(Ordering::SeqCst) => {
-                stop();
-                let _ = child.wait();
-                return Err(AppError::new("La fonction a été arrêtée : son module est remplacé ou retiré."));
-            }
-            Ok(None) if stop_at.is_some_and(|at| Instant::now() >= at) || gone.load(Ordering::SeqCst) => {
-                stop();
-                stopped = true;
-                match child.wait() {
-                    Ok(status) => break status,
-                    Err(error) => return Err(AppError::new(format!("Attente du programme impossible : {error}"))),
-                }
-            }
-            Ok(None) if Instant::now() >= deadline => {
-                stop();
-                let _ = child.wait();
-                return Err(AppError::new(process.timeout_message.clone()));
-            }
-            // Un programme qui attend ne réveille Alfred que dix fois par seconde ; sa fin se voit tout de suite.
-            Ok(None) if closed.is_none() => {
-                let next = stop_at.map_or(deadline, |at| at.min(deadline)).saturating_duration_since(Instant::now());
-                closed = out_rx.recv_timeout(next.min(Duration::from_millis(100))).ok();
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-            Err(error) => {
-                stop();
-                return Err(AppError::new(format!("Attente du programme impossible : {error}")));
-            }
-        }
-    };
-    // Un processus resté en arrière-plan garde les tubes ouverts : on lui laisse un instant, puis on l’arrête.
-    let collect = |rx: &mpsc::Receiver<(Vec<u8>, bool)>| {
-        rx.recv_timeout(Duration::from_secs(2)).ok().or_else(|| {
-            stop();
-            rx.recv_timeout(Duration::from_secs(2)).ok()
+    script_process::run(process, base_env(), stop_after, sink, err_sink, alive).map_err(|failure| {
+        AppError::new(match failure {
+            ProcessFailure::Start(error) => format!("Impossible de lancer {} : {error}", process.program.display()),
+            ProcessFailure::Halted => "La fonction a été arrêtée : son module est remplacé ou retiré.".to_string(),
+            ProcessFailure::TimedOut => process.timeout_message.clone(),
+            ProcessFailure::Wait(error) => format!("Attente du programme impossible : {error}"),
         })
-    };
-    let (stdout, overflow) = closed.or_else(|| collect(&out_rx)).unwrap_or_default();
-    let (stderr, _) = collect(&err_rx).unwrap_or_default();
-    #[cfg(unix)]
-    kill_group(pid);
-    Ok(ProcessOutput {
-        success: status.success() && !stopped,
-        code: status.code().filter(|_| !stopped),
-        stdout: String::from_utf8_lossy(&stdout).to_string(),
-        stderr: String::from_utf8_lossy(&stderr).to_string(),
-        overflow,
-        stopped,
     })
 }
 
@@ -457,7 +270,7 @@ fn run_blocking(call: &ScriptCall, stop: Option<Arc<AtomicBool>>) -> AppResult<V
         Some(chosen) => chosen.clone(),
         None => interpreter(call.runtime).ok_or_else(|| AppError::new(call.runtime.missing_message()))?,
     };
-    if !call.file.is_file() {
+    if !host::file_at(&call.file) {
         return Err(AppError::new("La fonction n’est pas encore écrite."));
     }
     let mut args = interpreter.args.clone();
@@ -517,6 +330,7 @@ fn run_blocking(call: &ScriptCall, stop: Option<Arc<AtomicBool>>) -> AppResult<V
 mod tests {
     use super::*;
     use std::path::Path;
+    use std::time::Instant;
 
     fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
         let file = dir.join(name);
@@ -604,17 +418,17 @@ mod tests {
         let powershell = make("WindowsPowerShell/v1.0", "powershell.exe");
         let path = [wsl.as_str(), store.as_str(), launcher.as_str(), powershell.as_str()].join(";");
 
-        assert_eq!(find_interpreter(Runtime::Bash, &path, true, &[]), None);
-        let bash = find_interpreter(Runtime::Bash, &path, true, &[PathBuf::from(&git)]).unwrap();
+        assert_eq!(find_interpreter(Runtime::Bash, &path, true, &[], &|file| file.is_file()), None);
+        let bash = find_interpreter(Runtime::Bash, &path, true, &[PathBuf::from(&git)], &|file| file.is_file()).unwrap();
         assert_eq!(bash.program, PathBuf::from(&git).join("bash.exe"));
-        let python = find_interpreter(Runtime::Python, &path, true, &[]).unwrap();
+        let python = find_interpreter(Runtime::Python, &path, true, &[], &|file| file.is_file()).unwrap();
         assert_eq!(python.program, PathBuf::from(&launcher).join("py.exe"));
         assert_eq!(python.args, vec!["-3"]);
-        let pwsh = find_interpreter(Runtime::Pwsh, &path, true, &[]).unwrap();
+        let pwsh = find_interpreter(Runtime::Pwsh, &path, true, &[], &|file| file.is_file()).unwrap();
         assert_eq!(pwsh.program, PathBuf::from(&powershell).join("powershell.exe"));
         assert_eq!(pwsh.args.last().map(String::as_str), Some("-File"));
         // Hors Windows, pas de repli sur powershell.exe ni py.
-        assert_eq!(find_interpreter(Runtime::Pwsh, &powershell, false, &[]), None);
+        assert_eq!(find_interpreter(Runtime::Pwsh, &powershell, false, &[], &|file| file.is_file()), None);
     }
 
     #[cfg(unix)]
