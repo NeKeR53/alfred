@@ -5,6 +5,7 @@
 //! `ai.oneShot` — jamais dans le fil d’Alfred. Elle attend en base (`pending`) : fermé pendant elle, Alfred la reprend au
 //! lancement, une fois. La transcription est une donnée : la consigne le dit, et rien ne part sans le clic.
 
+use crate::meetings::api::MeetingScreen;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,7 +15,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{alfred, changed, clock, db, providers::MODULE, adapters::store, valid_id};
-use crate::pill::api::Showing;
 use crate::kernel::error::{AppError, AppResult};
 use crate::memory::api::{Entry, Keeping};
 use crate::kernel::state::AppState;
@@ -259,7 +259,7 @@ pub(super) fn start(state: &Arc<AppState>, id: &str) {
 /// Au lancement : les cartes restées sans réponse reviennent, et les analyses qu’une fermeture a coupées reprennent.
 pub(super) fn resume(state: &Arc<AppState>) {
     for id in waiting(state) {
-        state.port::<dyn Showing>().restore_follow_up(state, &id);
+        state.port::<dyn MeetingScreen>().restore_follow_up(state, &id);
     }
     for id in ids_where(state, "%\"status\":\"pending\"%") {
         start(state, &id);
@@ -327,7 +327,7 @@ pub(super) async fn run(state: Arc<AppState>, id: String) {
         tokio::task::spawn_blocking(move || apply(&state, &id, found, analysis)).await
     };
     if let Ok(Some(told)) = applied {
-        state.port::<dyn Showing>().follow_up_ready(&state, &id, told.proposals, told.failed);
+        state.port::<dyn MeetingScreen>().follow_up_ready(&state, &id, told.proposals, told.failed);
     }
 }
 

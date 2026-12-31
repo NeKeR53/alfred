@@ -125,7 +125,7 @@ pub fn record_asked(state: &AppState, from: &str, conversation: &str, text: &str
 /// Une question d’Alfred posée hors de son fil n’y paraît pas ; celle d’un autre agent y paraît (AP-159).
 fn in_alfred_thread(state: &AppState, from: &str, conversation: Option<&str>) -> bool {
     from != crate::agents::agent_roster::ALFRED
-        || conversation.is_none_or(|conversation| state.port::<dyn crate::pill::api::Exchanges>().in_alfred_thread(state, conversation))
+        || conversation.is_none_or(|conversation| state.port::<dyn crate::kernel::contracts::user::Exchanges>().in_alfred_thread(state, conversation))
 }
 
 /// Les questions posées depuis `since` qui se lisent dans le fil d’Alfred : leur identifiant et leur texte.
@@ -209,7 +209,7 @@ pub fn list_for(state: &AppState, limit: usize, conversation: Option<&str>) -> A
     let passages = conversation
         .map(|conversation| crate::agents::agent_roster::agent_of(state, conversation))
         .filter(|agent| agent != crate::agents::agent_roster::ALFRED)
-        .map(|agent| format!("{}{agent}", crate::pill::api::AGENT_TARGET));
+        .map(|agent| format!("{}{agent}", crate::kernel::contracts::user::AGENT_TARGET));
     let mut traces = Vec::new();
     for row in rows {
         let row = row?;

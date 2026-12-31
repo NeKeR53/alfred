@@ -1,8 +1,7 @@
-//! Ce qui appelle les domaines : fenêtre, serveur local, outils et ligne de commande des agents, démarrage, assemblage.
+//! Ce que seule l’application sait faire : ses commandes, la CLI des agents, la grande fenêtre, l’icône près de l’heure.
 //!
-//! Le contrat du domaine : ce que seule l’application sait faire, et les données échangées. Il ne cite que le noyau et
-//! d’autres contrats. Un appelant passe par `state.port::<dyn entry::api::…>()` (`docs/domaines.md`). Un Alfred sans
-//! fenêtre tient `MainWindow` et `TrayMenu` sans rien faire.
+//! `entry` tient ces contrats : `state.port::<dyn contracts::app::X>()`. Un Alfred sans fenêtre tient `MainWindow` et
+//! `TrayMenu` sans rien faire.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

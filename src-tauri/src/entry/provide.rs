@@ -6,7 +6,7 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 
-use super::api::{AlfredCli, Commands, MainWindow, Reason, TrayMenu};
+use crate::kernel::contracts::app::{AlfredCli, Commands, MainWindow, Reason, TrayMenu};
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
 use crate::kernel::state::AppState;

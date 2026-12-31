@@ -11,9 +11,6 @@
     "voice"
   ],
   "todo": {
-    "rising": [
-      "pill"
-    ],
     "mixed": [
       "api.rs",
       "audio_file.rs",

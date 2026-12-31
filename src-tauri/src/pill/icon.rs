@@ -7,7 +7,7 @@ use std::time::Duration;
 use tauri::AppHandle;
 
 use super::face::{self, Badge, Face, Rgb};
-use crate::entry::api::TRAY_ID;
+use crate::kernel::contracts::app::TRAY_ID;
 
 /// Ce que l’icône doit montrer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

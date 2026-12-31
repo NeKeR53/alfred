@@ -1,17 +1,15 @@
-//! Ce qu’Alfred montre et demande hors de sa fenêtre.
+//! Parler à l’utilisateur : lui dire et lui demander, savoir s’il est occupé, suivre ce qui se fait et ce qui se dit.
 //!
-//! Le contrat du domaine : ce que les autres peuvent lui demander, et les données échangées. Il ne cite que le noyau et
-//! d’autres contrats. Un appelant passe par `state.port::<dyn pill::api::…>()` (`docs/domaines.md`).
+//! La pastille tient ces contrats ; presque tous les domaines les demandent : `state.port::<dyn contracts::user::X>()`.
 //! Aucun trait ne dit comment c’est montré : un Alfred sans écran les tient autrement.
 
-pub(crate) use crate::kernel::text::{close, plain};
 use std::any::Any;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;
@@ -47,29 +45,13 @@ pub trait Attention: Send + Sync {
     fn listening_refused(&self, state: &Arc<AppState>, conversation: &str, reason: &str);
 }
 
-/// Montrer un contenu : un document joint à une annonce, une réunion, la suite d’une réunion.
+/// Montrer un contenu : un document joint à une annonce, ou une réunion qu’il demande.
 pub trait Showing: Send + Sync {
     /// Lit et vérifie le contenu joint à une annonce (`show` de `args`). `voice` : qui le raconte.
     fn prepare(&self, state: &AppState, conversation: &str, agent: &str, title: &str, args: &Value, voice: Option<Teller<'_>>) -> AppResult<Content>;
     /// Montre la réunion : ouverte s’il vient de le demander dans `conversation`, sinon annoncée. `true` : ouverte.
     fn show_meeting(&self, state: &AppState, conversation: &str, meeting: &str, title: &str, part: Option<Part>) -> bool;
     fn close_meeting(&self, state: &AppState);
-    /// La réunion a changé, ou vient de se montrer : ses questions sur les voix se revoient.
-    fn meeting_changed(&self, state: &AppState, meeting: &str);
-    /// Propose de garder la voix qui vient d’être nommée.
-    fn offer_voice(&self, state: &Arc<AppState>, meeting: &str, name: &str);
-    /// Une réunion effacée ne reste pas à l’écran.
-    fn forget_meeting(&self, state: &AppState, meeting: &str);
-    /// L’enregistrement est fini : dit ce qui est gardé, avant toute analyse.
-    fn recording_kept(&self, state: &AppState, meeting: &str);
-    /// La suite de la réunion est préparée : un choix à faire, une panne, ou rien.
-    fn follow_up_ready(&self, state: &Arc<AppState>, meeting: &str, proposals: usize, failed: bool);
-    /// Au lancement : la suite encore à choisir revient, sans s’ouvrir.
-    fn restore_follow_up(&self, state: &AppState, meeting: &str);
-    /// Une phrase sur cette réunion ; un clic l’ouvre.
-    fn meeting_says(&self, state: &AppState, meeting: &str, phrase: &str);
-    /// Plus rien à choisir pour cette réunion.
-    fn withdraw_follow_up(&self, state: &AppState, meeting: &str);
 }
 
 /// Savoir si l’utilisateur est occupé.
@@ -146,7 +128,7 @@ pub trait Exchanges: Send + Sync {
     fn without_marks(&self, reply: &str) -> String;
     /// Envoie une demande comme si l’utilisateur l’avait faite, avec ces contextes. `routed` : ce que l’aiguilleur en a
     /// décidé (`None` : elle va à Alfred). Rend `true` quand elle est partie jusqu’au bout.
-    fn request_for_user(&self, state: Arc<AppState>, text: String, contexts: Vec<Value>, routed: Option<crate::ai::api::Routed>) -> BoxFuture<'static, bool>;
+    fn request_for_user(&self, state: Arc<AppState>, text: String, contexts: Vec<Value>, routed: Option<Routed>) -> BoxFuture<'static, bool>;
 }
 
 /// Ce qu’un travail de fond a trouvé.
@@ -232,8 +214,6 @@ pub struct ConsentOption<'a> {
     pub kind: ConsentKind,
 }
 
-pub use crate::agents::api::OptionKind as ConsentKind;
-
 /// Ce qui attendait une réponse et n’existe plus.
 #[derive(Debug, Clone, Copy)]
 pub enum Gone<'a> {
@@ -261,8 +241,6 @@ pub enum MeetingSign<'a> {
     Ended,
 }
 
-pub use crate::voice::api::Origin as TurnOrigin;
-
 /// La fin d’un tour d’agent.
 #[derive(Debug, Clone, Copy)]
 pub struct TurnEnd<'a> {
@@ -276,39 +254,8 @@ pub struct TurnEnd<'a> {
     pub working: bool,
 }
 
-/// Silence qui finit une phrase en conversation à voix haute, tant qu’il n’est pas réglé.
-pub const LIVE_END_SILENCE_MS: u32 = 700;
-
 /// Destination d’un compte rendu dans la pastille : le fil d’un agent, pas une conversation.
 pub const AGENT_TARGET: &str = "agent:";
-
-/// Laquelle prendre, partout où un agent apprend à parler à l’utilisateur : l’aide de `notify` et de `ask_user`, les
-/// chartes, un passage, la pastille.
-pub const WHICH: &str = "Annoncer un fait : `alfred notify \"<titre>\"`, une carte courte. Montrer un contenu (mail, ticket, document, image), ou répondre à « montre », « affiche », « ouvre », « lis-moi » : `alfred ask_user \"<titre>\" --show \"<le texte entier en Markdown, ou le chemin d’un fichier>\"`. S’il vient de demander à le voir, Alfred l’ouvre en grand tout de suite et la réponse dit `opened: true` ; sinon il l’annonce, et il l’ouvre quand il veut. Ne dis qu’il est ouvert que si `opened` est vrai. Une question s’affiche aussitôt devant lui : elle a toujours ses choix, ou finit par « ? ». Pas de question de politesse (« Autre chose ? », « Ça vous va ? ») : une réponse dont la dernière phrase finit par « ? » devient une question à laquelle il doit répondre. Il veut l’entendre (« raconte », « à voix haute ») : ajoute `--say \"<tes mots>\"`, ou, pour une phrase, marque-la `<say aloud>…</say>` dans ta réponse écrite.";
-
-/// Consigne d’un passage sans l’utilisateur : comment lui faire dire un retour.
-pub const HOW_TO_TELL: &str = "Si l’utilisateur doit savoir quelque chose (un résultat demandé, une décision à prendre, un problème), appelle une seule fois, à la fin, `alfred notify \"<titre court>\" --body \"<l’essentiel>\"` : Alfred le lui montre, sans voix. Ajoute `--say \"<une phrase>\"` seulement s’il a demandé à cette automatisation de lui parler. Il doit lire un contenu (mail, ticket, document, long rapport) : ajoute `--show \"<le texte entier en Markdown>\"`, ou `--show rapport.md`, « Ouvrir » le montre en grand. Rien à attendre : le passage finit normalement. Une action à valider (envoyer la réponse que tu as préparée) : à la place, `alfred ask_user` avec l’élément à montrer (`show` : destinataire, texte entier, `action` « Envoyer »), puis termine ton tour ; tu recevras la réponse dans ton fil. Rien de neuf : n’appelle ni l’un ni l’autre. Tu n’as pas pu faire ton travail (connexion refusée, script introuvable, accès manquant) : n’écris pas de compte rendu, appelle `alfred notify \"<la cause en une phrase>\" --failed`, puis termine ton tour : Alfred le montre comme une erreur, une seule fois tant que ça dure.";
-
-/// Ce que `notify --failed` rend à un agent de fond.
-pub fn failure_answer() -> serde_json::Value {
-    json!({ "shown": true, "failed": true, "next": "Le passage est noté en échec avec cette cause. Termine ton tour, sans rien ajouter." })
-}
-
-/// Ce que `notify` rend à un agent de fond.
-pub fn told_answer(content: bool) -> serde_json::Value {
-    let next = if content {
-        "Alfred le montre à l’utilisateur ; « Ouvrir » lui montre le contenu en grand. Rien à attendre, ne le répète pas."
-    } else {
-        "Alfred le montre à l’utilisateur. Ne le répète pas."
-    };
-    json!({ "shown": true, "told": true, "next": next })
-}
-
-/// La consigne, écrite une fois : la pastille et la charte d’un agent la donnent.
-pub const INSTRUCTION: &str = "Commence ta réponse finale par une ligne que l’utilisateur ne voit pas : `<!-- sujet : Icônes des agents | Vous avez demandé des icônes sans fond. -->`. Avant la barre, ce dont tu parles en 2 à 5 mots, sans verbe ni ponctuation finale ; après la barre, une phrase qui résume sa demande, en le vouvoyant ; le tout dans sa langue. Garde le même sujet pour la suite d’une même demande, et, au retour d’une mission, celui de la demande d’origine. Ne parle jamais de cette ligne ; elle ne compte pas dans la longueur de ta réponse.";
-
-/// Demande à la coquille : arrêter le tour de cette conversation, et dire s’il tournait.
-pub const STOP_REQUEST: &str = "pill:stop";
 
 /// Une tâche en cours : une conversation qui travaille, vue par l’utilisateur comme une tâche de son agent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -336,16 +283,6 @@ pub struct Stage {
     pub status: String,
 }
 
-pub const MAX_QUESTION: usize = 120;
-
-pub const MAX_CONTEXT: usize = 40;
-
-pub const MAX_TITLE: usize = 50;
-
-pub const MAX_CHOICES: usize = 4;
-
-pub const MAX_LABEL: usize = 20;
-
 /// Ce qui se lit d’abord, en grand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -355,90 +292,39 @@ pub enum Part {
     Summary,
 }
 
-/// Les mots des accords connus, pour [`may_agree`].
-pub fn vocabulary<'a>(agreements: impl Iterator<Item = &'a str>) -> std::collections::HashSet<String> {
-    agreements.flat_map(plain).collect()
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConsentKind {
+    Allow,
+    AllowAlways,
+    Deny,
 }
 
-/// Politesses et tours qui ne changent pas l’ordre. Les plus longs d’abord.
-pub(crate) const POLITE: &[&str] = &[
-    "est ce que tu peux", "s il te plait", "s il vous plait", "tu veux bien", "vous pouvez", "tu peux", "vas y", "allez y", "du coup", "can you",
-    "por favor", "per favore", "please", "thanks", "thank you", "merci", "bitte", "danke", "gracias", "grazie", "stp", "svp", "alfred", "allez",
-    "okay", "ok", "juste", "alors", "donc", "maintenant", "bon", "now", "go fais le", "fais le", "fais ca", "let s",
-];
-
-/// Tours de plusieurs mots, lus comme un seul.
-const IDIOMS: &[(&str, &str)] = &[
-    ("ce que tu viens de fermer", "lastclosed"),
-    ("ce que je viens de fermer", "lastclosed"),
-    ("ce que j ai ferme", "lastclosed"),
-    ("ce que tu as ferme", "lastclosed"),
-    ("what i closed", "lastclosed"),
-    ("depuis le debut", "depuis"),
-    ("from the beginning", "depuis"),
-    ("conversation continue", "conversation continu"),
-    ("discussion continue", "conversation continu"),
-    ("continuous conversation", "conversation continu"),
-    ("conversacion continua", "conversacion continu"),
-    ("conversazione continua", "conversazione continu"),
-    ("en continu", "continu"),
-    ("de continu", "continu"),
-    ("de manera continua", "continu"),
-    ("in continuo", "continu"),
-    ("conversation vocale", "conversation"),
-    ("d apres", "suivante"),
-    ("d avant", "precedente"),
-    ("en arriere", "precedente"),
-    ("vuelve atras", "precedente"),
-    ("torna indietro", "precedente"),
-    ("go back", "precedente"),
-    ("en grand", "grand"),
-    ("full screen", "grand"),
-    ("en cours", "cours"),
-    ("tais toi", "tais"),
-    ("shut up", "tais"),
-    ("be quiet", "tais"),
-    ("sei still", "tais"),
-    ("stop talking", "tais"),
-    ("de parler", "parler"),
-    ("start over", "restart"),
-    ("mach weiter", "machweiter"),
-    ("hor auf", "arrete"),
-    ("deja de", "arrete"),
-    ("smetti di", "arrete"),
-    ("show me", "show"),
-];
-
-/// Les mots sans politesses, tours remplacés.
-pub(crate) fn bare_words(text: &str) -> Vec<String> {
-    let words = plain(text);
-    let mut out: Vec<String> = Vec::new();
-    let mut at = 0;
-    let starts = |at: usize, phrase: &str| {
-        let length = phrase.split(' ').count();
-        (words.len() >= at + length && phrase.split(' ').zip(&words[at..]).all(|(expected, word)| expected == word)).then_some(length)
-    };
-    while at < words.len() {
-        if let Some((length, token)) = IDIOMS.iter().find_map(|(phrase, token)| starts(at, phrase).map(|length| (length, *token))) {
-            out.extend(token.split(' ').map(str::to_string));
-            at += length;
-        } else if let Some(length) = POLITE.iter().find_map(|phrase| starts(at, phrase)) {
-            at += length;
-        } else {
-            out.push(words[at].clone());
-            at += 1;
-        }
-    }
-    out
+/// D’où vient la demande à laquelle un tour répond (AP-134).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TurnOrigin {
+    /// L’utilisateur a parlé : il attend sa réponse à voix haute.
+    Voice,
+    /// L’utilisateur a écrit : sa réponse se lit.
+    Typed,
+    /// Personne ne l’attend : automatisation, message d’un autre agent.
+    Background,
 }
 
-/// Les mots sans politesses, pour relire un nom (« tu peux me montrer la photo de Boris »).
-pub fn bare(text: &str) -> String {
-    bare_words(text).join(" ")
+/// Un agent choisi par l’aiguilleur.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub id: String,
+    pub name: String,
 }
 
-/// La musique est-elle nommée ? « Pause », « suivante » seuls visent l’écran.
-pub fn names_music(said: &str) -> bool {
-    const MUSIC: &str = "musique chanson chansons morceau morceaux piste titre playlist album zik spotify podcast radio disque lecture son music song songs track tracks playback musik lied titel wiedergabe musica cancion tema pista reproduccion canzone brano pezzo riproduzione";
-    plain(said).iter().any(|word| MUSIC.split(' ').any(|known| known == word))
+/// Ce que l’aiguilleur a fait d’une demande : sa ligne dans le journal, et l’agent qui la reçoit seul (`None` : Alfred
+/// la traite).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Routed {
+    pub request: String,
+    pub target: Option<Target>,
+    /// La suite de l’échange en cours, sans aucun doute : il continue.
+    pub follows: bool,
 }

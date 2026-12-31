@@ -23,7 +23,8 @@ use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::layout::LOCAL_DIR;
 use crate::kernel::space::{valid_id, Space};
 use crate::kernel::state::AppState;
-use crate::pill::api::{Activity, Attention, Gone, STOP_REQUEST};
+use crate::kernel::contracts::user::{Activity, Attention, Gone};
+use crate::agents::api::STOP_REQUEST;
 use crate::skills::api::SkillKeys;
 
 /// Durée de la corbeille.

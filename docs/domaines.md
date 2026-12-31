@@ -59,7 +59,9 @@ platform (git, processus, éditeur…) ──▶ kernel (erreurs, textes, état,
   (« ouvrir la pastille »), et les données échangées. Ni SQL, ni Tauri, ni HTTP, ni type d’une librairie.
 - `<domaine>/provide.rs` : le domaine tient ses traits avec son propre code, et `register` les enregistre.
 - `entry/assembly.rs` relie tous les domaines au démarrage.
-- L’appelant : `state.port::<dyn pill::api::Attention>().ask(state, …)`. Un essai enregistre un faux à la place.
+- L’appelant : `state.port::<dyn agents::api::Roster>().agent_of(state, …)`. Un essai enregistre un faux à la place.
+- Ce que presque tous les domaines demandent à ceux d’au-dessus est dans le noyau, `kernel/contracts/` : parler à
+  l’utilisateur (`user`, tenu par `pill`) et ce que seule l’application sait faire (`app`, tenu par `entry`).
 
 ## Le métier et la technique
 

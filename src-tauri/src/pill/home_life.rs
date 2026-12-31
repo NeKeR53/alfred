@@ -180,7 +180,7 @@ async fn settle(app: &AppHandle, lives: Lives, moved: bool, icon: &mut Icon) {
         let mut show_icon = |shown: bool| {
             if is_hidden == shown {
                 let Some(state) = AppState::running() else { return };
-                state.port::<dyn crate::entry::api::TrayMenu>().show_icon(shown);
+                state.port::<dyn crate::kernel::contracts::app::TrayMenu>().show_icon(shown);
                 is_hidden = !shown;
             }
         };

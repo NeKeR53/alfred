@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 
-use crate::pill::api::Attention;
+use crate::kernel::contracts::user::Attention;
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::i18n::tr;
 use crate::kernel::state::AppState;

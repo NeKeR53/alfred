@@ -14,7 +14,7 @@ use rusqlite::Connection;
 use super::identity::{self, Kind, Moment};
 use super::{alfred, changed, db, diarize, naming, replay, adapters::store, valid_id, EXPECTED_VOICE_MATCH, VOICE_MATCH};
 use crate::kernel::error::{AppError, AppResult};
-use crate::pill::api::{close, plain};
+use crate::kernel::text::{close, plain};
 use crate::kernel::state::AppState;
 pub use super::api::{is_name_word, Guess, Match, Unknown, Why};
 
