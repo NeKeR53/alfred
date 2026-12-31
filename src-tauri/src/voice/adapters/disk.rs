@@ -27,12 +27,17 @@ pub fn keep_as(draft: &Path, voice: &Path) -> io::Result<()> {
     std::fs::rename(draft, voice)
 }
 
+/// Jette un fichier de travail ; un échec va au journal.
+pub fn discard(path: &Path) {
+    crate::kernel::adapters::best_effort::remove_file(path);
+}
+
 /// Retire les fichiers de `dir` dont le nom commence par `prefix`.
 pub fn sweep(dir: &Path, prefix: &str) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         if entry.file_name().to_string_lossy().starts_with(prefix) {
-            crate::kernel::best_effort::remove_file(&entry.path());
+            crate::kernel::adapters::best_effort::remove_file(&entry.path());
         }
     }
 }

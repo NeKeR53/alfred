@@ -2,7 +2,7 @@
 
 use crate::voice::graphics::Adapter;
 
-pub fn list() -> windows::core::Result<Vec<Adapter>> {
+pub(in crate::voice) fn list() -> windows::core::Result<Vec<Adapter>> {
     use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_ERROR_NOT_FOUND};
     // SAFETY : interfaces COM rendues par DXGI, libérées avec leur valeur ; aucun pointeur gardé.
     unsafe {
