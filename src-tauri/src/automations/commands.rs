@@ -547,7 +547,7 @@ pub(super) async fn new_script(state: &Arc<AppState>, args: &Value) -> AppResult
             "runtime": runtime,
         })).await?;
     let file = std::path::PathBuf::from(declared["file"].as_str().unwrap_or_default());
-    if !file.exists() {
+    if !files::has_script(&file) {
         let template = if runtime == "python" {
             format!(
                 "# Script de l’automatisation « {name} » : il enchaîne des fonctions de l’espace.\n\
@@ -569,12 +569,7 @@ export default async function (entree: {{ event?: unknown }}) {{\n\
   void functions;\n  return {{ ok: true }};\n}}\n"
             )
         };
-        crate::kernel::blocking::run(|| -> AppResult<()> {
-            if let Some(parent) = file.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            Ok(std::fs::write(&file, template)?)
-        })?;
+        crate::kernel::blocking::run(|| files::write_script(&file, &template))?;
     }
     state.emit("space:changed", Value::Null);
     Ok(json!({ "reference": format!("{SCRIPTS_MODULE}/{id}"), "file": file.to_string_lossy() }))

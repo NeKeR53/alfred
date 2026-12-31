@@ -8,6 +8,7 @@
 
 use std::collections::HashSet;
 
+use super::api::{Cast, Gathering};
 use crate::kernel::state::AppState;
 
 /// Au-delà, les noms suivants sont laissés : 238 ont été mesurés sans effet sur le reste du texte.
@@ -19,12 +20,12 @@ const MIN_WORD: usize = 4;
 /// en panne laisse seulement ses noms de côté, la dictée n’en dépend pas.
 pub fn known(state: &AppState) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
-    match state.port::<dyn crate::meetings::api::Voices>().names(state) {
+    match state.port::<dyn Gathering>().known_people(state) {
         Ok(voices) => names.extend(voices),
         Err(error) => log::warn!("Dictée : noms des voix connues non lus : {}", error.message),
     }
-    match state.port::<dyn crate::agents::api::Roster>().all(state) {
-        Ok(agents) => names.extend(agents.into_iter().map(|agent| agent.definition.name)),
+    match state.port::<dyn Cast>().names(state) {
+        Ok(agents) => names.extend(agents),
         Err(error) => log::warn!("Dictée : noms des agents non lus : {}", error.message),
     }
     if let Some(space) = state.try_space() {

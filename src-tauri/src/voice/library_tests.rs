@@ -124,7 +124,7 @@ fn a_draft_is_added_or_removed() {
 
     let short = keep_draft(&drafts, &tone(3.0, 0.3)).unwrap();
     assert!(add(&state, short["draft"].as_str().unwrap(), "Paul", "Bonjour.", None).is_err());
-    sweep(&drafts);
+    disk::sweep(&drafts, DRAFT);
     assert_eq!(std::fs::read_dir(&drafts).unwrap().count(), 1);
 }
 

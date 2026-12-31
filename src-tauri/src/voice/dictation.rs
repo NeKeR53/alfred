@@ -6,16 +6,14 @@
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, Command};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
+use super::adapters::{dictation_process, disk};
 use super::stt::{BoxFuture, Transcribed, Transcriber};
 use super::stt_worker::{Reply, Request, WORKER_FLAG};
 use super::{audio, VoiceConfig, VoiceError};
@@ -46,7 +44,7 @@ type Pending = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Transcribed, String
 
 /// Un processus de dictée, modèle chargé. Le lâcher l'arrête.
 struct Worker {
-    _child: Child,
+    _child: dictation_process::Running,
     input: mpsc::UnboundedSender<Vec<u8>>,
     pending: Pending,
     alive: Arc<AtomicBool>,
@@ -77,28 +75,13 @@ fn line(request: &Request) -> Vec<u8> {
 impl Worker {
     async fn start(launch: &Launch, model: &std::path::Path, cpu_only: bool) -> Result<Self, Failure> {
         // Lancer un processus occupe le fil : hors des fils d’exécution asynchrones.
-        let mut child = crate::kernel::blocking::run(|| {
-            let mut command = Command::new(&launch.program);
-            command
-                .args(&launch.args)
-                .arg(model)
-                .arg(if cpu_only { "cpu" } else { "gpu" })
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .kill_on_drop(true);
-            #[cfg(windows)]
-            command.creation_flags(0x0800_0000);
-            command.spawn()
-        })
-        .map_err(|error| Failure::Refused(format!("lancement impossible : {error}")))?;
-        let mut stdin = child.stdin.take().expect("stdin est redirigé");
-        let mut stdout = BufReader::new(child.stdout.take().expect("stdout est redirigé")).lines();
-        let mut log = BufReader::new(child.stderr.take().expect("stderr est redirigé")).split(b'\n');
+        let (child, mut stdin, mut stdout, mut log) =
+            crate::kernel::blocking::run(|| dictation_process::start(&launch.program, &launch.args, model, cpu_only))
+                .map_err(|error| Failure::Refused(format!("lancement impossible : {error}")))?;
         let stderr = Arc::new(Mutex::new(VecDeque::new()));
         let tail = Arc::clone(&stderr);
         crate::kernel::blocking::spawn(async move {
-            while let Ok(Some(bytes)) = log.next_segment().await {
+            while let Ok(Some(bytes)) = log.next().await {
                 let text = String::from_utf8_lossy(&bytes).trim().to_string();
                 let mut tail = tail.lock().unwrap_or_else(PoisonError::into_inner);
                 if tail.len() == STDERR_TAIL {
@@ -107,7 +90,7 @@ impl Worker {
                 tail.push_back(text);
             }
         });
-        let ready = timeout(READY_TIMEOUT, stdout.next_line()).await;
+        let ready = timeout(READY_TIMEOUT, stdout.next()).await;
         match ready {
             Ok(Ok(Some(text))) => match serde_json::from_str(&text) {
                 Ok(Reply::Ready { backend }) => log::info!("Dictée : modèle chargé ({backend})"),
@@ -123,7 +106,7 @@ impl Worker {
         let (input, mut lines) = mpsc::unbounded_channel::<Vec<u8>>();
         crate::kernel::blocking::spawn(async move {
             while let Some(bytes) = lines.recv().await {
-                if stdin.write_all(&bytes).await.is_err() || stdin.flush().await.is_err() {
+                if stdin.send(&bytes).await.is_err() {
                     return;
                 }
             }
@@ -132,7 +115,7 @@ impl Worker {
         let alive = Arc::new(AtomicBool::new(true));
         let (waiting, living) = (Arc::clone(&pending), Arc::clone(&alive));
         crate::kernel::blocking::spawn(async move {
-            while let Ok(Some(text)) = stdout.next_line().await {
+            while let Ok(Some(text)) = stdout.next().await {
                 let (id, result) = match serde_json::from_str(&text) {
                     Ok(Reply::Text { id, text, sure, words }) => (id, Ok(Transcribed { text, sure, words })),
                     Ok(Reply::Failed { id, message }) => (id, Err(message)),
@@ -241,7 +224,7 @@ impl LocalDictation {
 
     /// Le fichier du modèle est-il là ? Dit tout de suite, sans rien charger.
     pub fn check(&self) -> Result<(), VoiceError> {
-        if self.model.is_file() { Ok(()) } else { Err(VoiceError::ModelMissing(self.model.clone())) }
+        if disk::installed(&self.model) { Ok(()) } else { Err(VoiceError::ModelMissing(self.model.clone())) }
     }
 
     /// Les noms à savoir écrire, dès la prochaine transcription.

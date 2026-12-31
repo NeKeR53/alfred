@@ -77,9 +77,9 @@ fn quit() -> ! {
 
 /// Cœurs donnés au calcul sur le processeur : la moitié des cœurs logiques, entre 4 et 8.
 fn threads() -> i32 {
-    // Le banc d’essai limite la charge de la machine ; la version livrée ignore la variable.
+    // Le banc d’essai limite la charge de la machine.
     #[cfg(debug_assertions)]
-    if let Some(threads) = std::env::var("ALFRED_BANC_FILS").ok().and_then(|n| n.parse().ok()) {
+    if let Some(threads) = crate::voice::adapters::environment::bench_threads() {
         return threads;
     }
     let logical = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get);
