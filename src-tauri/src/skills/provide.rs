@@ -10,6 +10,7 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 
 use super::api::*;
+use crate::accounts::api::{KeyChange, RequiredSkills, ReservedKeys};
 use crate::space::api::ModuleManifest;
 use crate::kernel::app_db::AgentScope;
 use crate::kernel::error::AppResult;
@@ -186,6 +187,32 @@ impl SkillKeys for VaultKeys {
     }
 }
 
+impl ReservedKeys for VaultKeys {
+    fn refuse_account(&self, state: &AppState, secret: &str) -> AppResult<()> {
+        SkillKeys::refuse_account(self, state, secret)
+    }
+
+    fn shown_owner(&self, state: &AppState, secret: &str) -> AppResult<Option<Value>> {
+        Ok(SkillKeys::owner(self, state, secret)?.map(|owner| owner.shown(state.try_space().as_ref())))
+    }
+
+    fn check_change(&self, state: &AppState, args: &Value, id: &str, kind: &str) -> AppResult<KeyChange> {
+        let change = SkillKeys::read_change(self, state, args)?;
+        SkillKeys::check_change(self, state, &change, id, kind)?;
+        Ok(Box::new(move |state, id| SkillKeys::apply_change(&VaultKeys, state, change, id)))
+    }
+
+    fn forget(&self, state: &AppState, secret: &str) -> AppResult<()> {
+        SkillKeys::forget(self, state, secret)
+    }
+}
+
+impl RequiredSkills for Modules {
+    fn missing(&self, root: &std::path::Path, skill: Option<&str>, skills: &[String]) -> Vec<String> {
+        ModuleSkills::missing(self, root, skill, skills)
+    }
+}
+
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 impl ModuleAdditions for Modules {
     fn merge(&self, root: &Path, manifest: &mut ModuleManifest) {
@@ -200,4 +227,6 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn ModuleSkills>(Arc::new(Modules));
     plugs().provide::<dyn ModuleAdditions>(Arc::new(Modules));
     ports.provide::<dyn SkillKeys>(Arc::new(VaultKeys));
+    ports.provide::<dyn ReservedKeys>(Arc::new(VaultKeys));
+    ports.provide::<dyn RequiredSkills>(Arc::new(Modules));
 }

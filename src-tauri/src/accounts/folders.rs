@@ -20,6 +20,8 @@ use base64::Engine;
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use crate::accounts::adapters::openers::TerminalError;
+use crate::accounts::adapters::{disk, openers};
 use crate::kernel::app_db;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::permissions::Subject;
@@ -140,7 +142,7 @@ pub(crate) fn refuse_reserved(state: &AppState, canonical: &Path, agent: bool) -
     if canonical.parent().is_none() && !(agent && crate::kernel::reach::network(canonical)) {
         return Err(AppError::new("La racine d’un disque ne peut pas être accordée : choisissez un dossier précis."));
     }
-    let home = crate::kernel::layout::home_dir().and_then(|home| home.canonicalize().ok());
+    let home = crate::kernel::layout::home_dir().and_then(|home| disk::real_path(&home));
     if home.as_deref() == Some(canonical) {
         return Err(AppError::new(
             "Le dossier personnel entier ne peut pas être accordé : choisissez le dossier du projet.",
@@ -150,9 +152,9 @@ pub(crate) fn refuse_reserved(state: &AppState, canonical: &Path, agent: bool) -
     if !agent {
         reserved.insert(0, ("l’espace de travail", state.space()?.root.clone()));
     }
-    reserved.retain(|(_, path)| path.exists());
     for (what, path) in reserved {
-        let Ok(path) = path.canonicalize() else { continue };
+        // Un dossier absent ne réserve rien.
+        let Some(path) = disk::real_path(&path) else { continue };
         if canonical.starts_with(&path) || path.starts_with(canonical) {
             let shown = plain(canonical).display().to_string();
             return Err(AppError::new(if agent {
@@ -173,10 +175,9 @@ pub fn grant(state: &AppState, module: &str, path: &Path, label: Option<&str>, b
     if !path.is_absolute() {
         return Err(AppError::new(format!("Chemin absolu attendu : « {} ».", path.display())));
     }
-    let canonical = path
-        .canonicalize()
-        .map_err(|_| AppError::new(format!("Le dossier « {} » n’existe pas.", path.display())))?;
-    if !canonical.is_dir() {
+    let canonical = disk::real_path(path)
+        .ok_or_else(|| AppError::new(format!("Le dossier « {} » n’existe pas.", path.display())))?;
+    if !disk::is_folder(&canonical) {
         return Err(AppError::new(format!("« {} » n’est pas un dossier.", path.display())));
     }
     refuse_reserved(state, &canonical, false)?;
@@ -245,7 +246,7 @@ pub fn forget_module(state: &AppState, module: &str) -> AppResult<()> {
 /// Racine réelle (liens résolus) d’un dossier accordé, et vérifiée encore présente.
 fn root_of(folder: &Folder) -> AppResult<PathBuf> {
     let root = Path::new(&folder.path);
-    root.canonicalize().ok().filter(|root| root.is_dir()).ok_or_else(|| {
+    disk::real_path(root).filter(|root| disk::is_folder(root)).ok_or_else(|| {
         AppError::new(format!(
             "Le dossier « {} » ({}) n’existe plus : il a été déplacé ou supprimé.",
             folder.label, folder.path
@@ -271,7 +272,7 @@ pub fn resolve_dir(state: &AppState, module: &str, id: &str, sub: Option<&str>) 
     let folder = get(state, module, id)?;
     let root = root_of(&folder)?;
     let path = resolve(&root, sub.unwrap_or_default())?;
-    if !path.is_dir() {
+    if !disk::is_folder(&path) {
         return Err(AppError::new(format!(
             "« {} » n’est pas un dossier de « {} ».",
             sub.unwrap_or_default(),
@@ -295,20 +296,20 @@ fn relative_text(root: &Path, path: &Path) -> String {
 // ---------------------------------------------------------------------------------------------------------------
 
 fn entry_of(root: &Path, path: &Path) -> Option<Entry> {
-    let meta = std::fs::symlink_metadata(path).ok()?;
-    let kind = if meta.file_type().is_symlink() {
+    let stat = disk::entry(path)?;
+    let kind = if stat.link {
         "link"
-    } else if meta.is_dir() {
+    } else if stat.dir {
         "dir"
     } else {
         "file"
     };
-    let modified_at = meta.modified().ok().map(|time| chrono::DateTime::<chrono::Utc>::from(time).to_rfc3339());
+    let modified_at = stat.modified.map(|time| chrono::DateTime::<chrono::Utc>::from(time).to_rfc3339());
     Some(Entry {
         path: relative_text(root, path),
         name: path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default(),
         kind,
-        size: if kind == "file" { meta.len() } else { 0 },
+        size: if kind == "file" { stat.len } else { 0 },
         modified_at,
     })
 }
@@ -349,16 +350,14 @@ pub fn glob_matches(pattern: &str, path: &str) -> bool {
 /// `glob`. Triées par chemin.
 pub fn entries(root: &Path, relative: &str, recursive: bool, glob: Option<&str>) -> AppResult<(Vec<Entry>, bool)> {
     let start = resolve(root, relative)?;
-    if !start.is_dir() {
+    if !disk::is_folder(&start) {
         return Err(AppError::new(format!("« {relative} » n’est pas un dossier.")));
     }
     let mut found = Vec::new();
     let mut truncated = false;
     let mut pending = vec![(start, 0usize)];
     while let Some((dir, depth)) = pending.pop() {
-        let Ok(read) = std::fs::read_dir(&dir) else { continue };
-        for item in read.flatten() {
-            let path = item.path();
+        for path in disk::children(&dir) {
             let Some(entry) = entry_of(root, &path) else { continue };
             if recursive && entry.kind == "dir" && entry.name != ".git" && depth + 1 < MAX_DEPTH {
                 pending.push((path, depth + 1));
@@ -381,14 +380,14 @@ pub fn entries(root: &Path, relative: &str, recursive: bool, glob: Option<&str>)
 
 pub fn read_bytes(root: &Path, relative: &str) -> AppResult<Vec<u8>> {
     let path = resolve(root, relative)?;
-    let meta = std::fs::metadata(&path).map_err(|_| AppError::new(format!("Le fichier « {relative} » n’existe pas.")))?;
-    if !meta.is_file() {
+    let stat = disk::target(&path).ok_or_else(|| AppError::new(format!("Le fichier « {relative} » n’existe pas.")))?;
+    if !stat.file {
         return Err(AppError::new(format!("« {relative} » n’est pas un fichier.")));
     }
-    if meta.len() as usize > MAX_FILE {
+    if stat.len as usize > MAX_FILE {
         return Err(AppError::new(format!("« {relative} » dépasse {} Mo.", MAX_FILE / 1024 / 1024)));
     }
-    Ok(std::fs::read(&path)?)
+    Ok(disk::content(&path)?)
 }
 
 /// Texte UTF-8 (BOM retiré).
@@ -405,54 +404,40 @@ pub fn write_bytes(root: &Path, relative: &str, bytes: &[u8]) -> AppResult<()> {
         return Err(AppError::new(format!("Contenu trop gros : {} Mo au plus.", MAX_FILE / 1024 / 1024)));
     }
     let path = writable(root, relative)?;
-    if path.is_dir() {
+    if disk::is_folder(&path) {
         return Err(AppError::new(format!("« {relative} » est un dossier.")));
     }
-    if std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_symlink()) {
+    if disk::entry(&path).is_some_and(|stat| stat.link) {
         return Err(AppError::new(format!("« {relative} » est un lien symbolique : Alfred ne l’écrase pas.")));
     }
     let parent = path.parent().ok_or_else(|| AppError::new("Chemin invalide."))?;
-    std::fs::create_dir_all(parent)?;
-    Ok(crate::kernel::adapters::atomic::write(&path, bytes, false)?)
+    Ok(disk::replace(&path, parent, bytes)?)
 }
 
 pub fn mkdir(root: &Path, relative: &str) -> AppResult<()> {
-    Ok(std::fs::create_dir_all(writable(root, relative)?)?)
+    Ok(disk::create_folders(&writable(root, relative)?)?)
 }
 
 /// Envoie un fichier ou un dossier à la corbeille du système (supprimé directement dans les tests).
 pub fn remove(root: &Path, relative: &str) -> AppResult<()> {
     let path = writable(root, relative)?;
-    if std::fs::symlink_metadata(&path).is_err() {
+    if disk::entry(&path).is_none() {
         return Err(AppError::new(format!("« {relative} » n’existe pas.")));
     }
-    #[cfg(test)]
-    {
-        if path.is_dir() {
-            std::fs::remove_dir_all(&path)?;
-        } else {
-            std::fs::remove_file(&path)?;
-        }
-        Ok(())
-    }
-    #[cfg(not(test))]
-    trash::delete(plain(&path)).map_err(|error| AppError::new(format!("« {relative} » n’a pas pu aller à la corbeille : {error}")))
+    disk::discard(&plain(&path)).map_err(|error| AppError::new(format!("« {relative} » n’a pas pu aller à la corbeille : {error}")))
 }
 
 /// Renomme ou déplace dans le dossier ; refuse d’écraser une entrée existante.
 pub fn rename(root: &Path, from: &str, to: &str) -> AppResult<()> {
     let source = writable(root, from)?;
     let target = writable(root, to)?;
-    if std::fs::symlink_metadata(&source).is_err() {
+    if disk::entry(&source).is_none() {
         return Err(AppError::new(format!("« {from} » n’existe pas.")));
     }
-    if std::fs::symlink_metadata(&target).is_ok() {
+    if disk::entry(&target).is_some() {
         return Err(AppError::new(format!("« {to} » existe déjà.")));
     }
-    if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    Ok(crate::kernel::adapters::atomic::retrying(crate::kernel::adapters::atomic::held_by_windows, || std::fs::rename(&source, &target))?)
+    Ok(disk::relocate(&source, &target)?)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -462,8 +447,8 @@ pub fn rename(root: &Path, from: &str, to: &str) -> AppResult<()> {
 /// Délai pendant lequel les changements sont regroupés avant d’être signalés.
 const SETTLE: Duration = Duration::from_millis(300);
 
-fn watches() -> &'static Mutex<HashMap<String, notify::RecommendedWatcher>> {
-    static WATCHES: OnceLock<Mutex<HashMap<String, notify::RecommendedWatcher>>> = OnceLock::new();
+fn watches() -> &'static Mutex<HashMap<String, disk::Watcher>> {
+    static WATCHES: OnceLock<Mutex<HashMap<String, disk::Watcher>>> = OnceLock::new();
     WATCHES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -513,17 +498,7 @@ pub fn watch(state: &Arc<AppState>, module: &str, id: &str) -> AppResult<()> {
         return Err(AppError::new(format!("{MAX_WATCHES} dossiers surveillés au plus.")));
     }
     let (sender, receiver) = std::sync::mpsc::channel::<PathBuf>();
-    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-        let Ok(event) = event else { return };
-        if matches!(event.kind, notify::EventKind::Access(_)) {
-            return;
-        }
-        for path in event.paths {
-            let _ = sender.send(path);
-        }
-    })
-    .map_err(|error| AppError::new(format!("Surveillance du dossier impossible : {error}")))?;
-    notify::Watcher::watch(&mut watcher, &root, notify::RecursiveMode::Recursive)
+    let watcher = disk::watch_tree(&root, sender)
         .map_err(|error| AppError::new(format!("Surveillance du dossier impossible : {error}")))?;
     let weak = Arc::downgrade(state);
     let (module, id) = (module.to_string(), id.to_string());
@@ -554,84 +529,54 @@ pub fn watch(state: &Arc<AppState>, module: &str, id: &str) -> AppResult<()> {
 /// Éditeurs de code cherchés dans le PATH, dans cet ordre.
 const EDITORS: [&str; 4] = ["code", "cursor", "zed", "subl"];
 
-fn spawn(program: &Path, args: &[&std::ffi::OsStr], dir: &Path) -> AppResult<()> {
-    let mut command = std::process::Command::new(program);
-    command.args(args).current_dir(dir).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    command.spawn().map(|_| ()).map_err(|error| AppError::new(format!("« {} » n’a pas pu être lancé : {error}", program.display())))
+fn unstarted(program: &Path, error: std::io::Error) -> AppError {
+    AppError::new(format!("« {} » n’a pas pu être lancé : {error}", program.display()))
 }
 
 /// L’éditeur choisi dans Réglages › Atelier, prêt à ouvrir `path`, avec son nom. `None` : aucun choix, ou une commande
 /// que ce poste ne sait pas lancer.
-fn chosen_editor(state: &AppState, path: &Path) -> Option<(String, std::process::Command)> {
+fn chosen_editor(state: &AppState, path: &Path) -> Option<openers::Editor> {
     let setting = state.app_db.lock().ok().and_then(|db| app_db::get_setting(&db, "agents.textEditor").ok().flatten())?;
-    let command = crate::platform::editor_command::text_editor_command(setting["command"].as_str()?, path).ok()?;
-    let name = Path::new(command.get_program()).file_stem()?.to_string_lossy().to_string();
-    Some((name, command))
+    openers::editor(setting["command"].as_str()?, path)
 }
 
 /// Ouvre `path` (absolu, déjà confiné) dans l’éditeur choisi ; à défaut, dans le premier éditeur de code du poste ; à
 /// défaut, avec le système.
 pub fn open_in_editor(state: &AppState, path: &Path) -> AppResult<String> {
-    let dir = if path.is_dir() { path.to_path_buf() } else { path.parent().map(Path::to_path_buf).unwrap_or_default() };
-    if let Some((name, mut command)) = chosen_editor(state, path) {
-        command.current_dir(&dir).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-        match if cfg!(test) { Ok(()) } else { command.spawn().map(drop) } {
-            Ok(()) => return Ok(name),
-            Err(error) => log::warn!("éditeur choisi non lancé ({name}) : {error}"),
+    let dir = if disk::is_folder(path) { path.to_path_buf() } else { path.parent().map(Path::to_path_buf).unwrap_or_default() };
+    if let Some(mut editor) = chosen_editor(state, path) {
+        match if cfg!(test) { Ok(()) } else { editor.open_from(&dir) } {
+            Ok(()) => return Ok(editor.name),
+            Err(error) => log::warn!("éditeur choisi non lancé ({}) : {error}", editor.name),
         }
     }
     for editor in EDITORS {
-        if let Ok(program) = crate::platform::programs::resolve(editor) {
+        if let Some(program) = openers::program(editor) {
             if !cfg!(test) {
-                spawn(&program, &[path.as_os_str()], &dir)?;
+                openers::launch(&program, &[path.as_os_str()], &dir).map_err(|error| unstarted(&program, error))?;
             }
             return Ok(editor.into());
         }
     }
     if !cfg!(test) {
-        crate::platform::host_open::open_with_system(path, false)?;
+        openers::with_system(path, false)?;
     }
     Ok("system".into())
 }
 
-/// Ouvre un terminal du poste dans `dir` : Terminal sur Mac ; Windows Terminal, à défaut Git Bash, à défaut l’invite
-/// de commandes sous Windows ; l’émulateur par défaut sous Linux.
+/// Ouvre un terminal du poste dans `dir`.
 pub fn open_terminal(dir: &Path) -> AppResult<()> {
-    if !dir.is_dir() {
+    if !disk::is_folder(dir) {
         return Err(AppError::new(format!("« {} » n’est pas un dossier.", dir.display())));
     }
     if cfg!(test) {
         return Ok(());
     }
-    #[cfg(target_os = "macos")]
-    {
-        spawn(Path::new("open"), &["-a".as_ref(), "Terminal".as_ref(), dir.as_os_str()], dir)
-    }
-    #[cfg(target_os = "windows")]
-    {
-        if let Ok(wt) = crate::platform::programs::resolve("wt") {
-            return spawn(&wt, &["-d".as_ref(), dir.as_os_str()], dir);
-        }
-        // Git Bash est à côté de `cmd\git.exe` dans le dossier de Git for Windows (jamais le git de WSL).
-        if let Ok(git) = crate::platform::programs::resolve("git") {
-            if let Some(bash) = git.parent().and_then(Path::parent).map(|root| root.join("git-bash.exe")).filter(|bash| bash.is_file()) {
-                let cd = std::ffi::OsString::from(format!("--cd={}", dir.display()));
-                return spawn(&bash, &[cd.as_os_str()], dir);
-            }
-        }
-        let mut command = std::process::Command::new("cmd.exe");
-        command.args(["/c", "start", "", "/D"]).arg(dir).arg("cmd.exe").current_dir(dir);
-        command.spawn().map(|_| ()).map_err(|error| AppError::new(format!("Le terminal n’a pas pu être ouvert : {error}")))
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    {
-        for terminal in ["x-terminal-emulator", "gnome-terminal", "konsole", "xterm"] {
-            if let Ok(program) = crate::platform::programs::resolve(terminal) {
-                return spawn(&program, &[], dir);
-            }
-        }
-        Err(AppError::new("Aucun terminal trouvé sur ce poste."))
-    }
+    openers::terminal(dir).map_err(|error| match error {
+        TerminalError::Program(program, error) => unstarted(&program, error),
+        TerminalError::Prompt(error) => AppError::new(format!("Le terminal n’a pas pu être ouvert : {error}")),
+        TerminalError::Missing => AppError::new("Aucun terminal trouvé sur ce poste."),
+    })
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -730,20 +675,20 @@ async fn frame(state: &Arc<AppState>, command: &str, args: &Value) -> AppResult<
             interactive(&subject)?;
             let app = opt_arg::<String>(&args, "app")?.unwrap_or_else(|| "explorer".into());
             let target = plain(&resolve(&root, &path)?);
-            if std::fs::symlink_metadata(&target).is_err() {
+            if disk::entry(&target).is_none() {
                 return Err(AppError::new(format!("« {path} » n’existe pas dans « {} ».", folder.label)));
             }
             match app.as_str() {
                 "editor" => Ok(json!({ "opened": open_in_editor(state, &target)? })),
                 "terminal" => {
-                    let dir = if target.is_dir() { target } else { target.parent().map(Path::to_path_buf).unwrap_or(target) };
+                    let dir = if disk::is_folder(&target) { target } else { target.parent().map(Path::to_path_buf).unwrap_or(target) };
                     open_terminal(&dir)?;
                     Ok(json!({ "opened": "terminal" }))
                 }
                 "explorer" => {
                     if !cfg!(test) {
                         // Un dossier s’ouvre dans le Finder ou l’Explorateur ; un fichier y est montré, jamais lancé.
-                        crate::platform::host_open::open_with_system(&target, !target.is_dir())?;
+                        openers::with_system(&target, !disk::is_folder(&target))?;
                     }
                     Ok(json!({ "opened": "explorer" }))
                 }

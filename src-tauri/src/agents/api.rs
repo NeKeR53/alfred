@@ -393,21 +393,6 @@ pub struct AutomationPage {
     pub(crate) spec: Option<(String, String, String)>,
 }
 
-pub fn safe_name(name: &str) -> String {
-    let cleaned: String = name
-        .chars()
-        .map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') { c } else { '_' })
-        .collect();
-    let cleaned = cleaned.trim_matches(|c| c == '.' || c == ' ').to_string();
-    if cleaned.is_empty() {
-        "fichier".to_string()
-    } else if crate::kernel::space::windows_reserved(&cleaned) {
-        // `CON.txt`, `nul.png`… ne peuvent pas être créés sous Windows.
-        format!("_{}", cleaned.chars().take(119).collect::<String>())
-    } else {
-        cleaned.chars().take(120).collect()
-    }
-}
 
 /// Laquelle prendre, partout où un agent apprend à parler à l’utilisateur : l’aide de `notify` et de `ask_user`, les
 /// chartes, un passage, la pastille.

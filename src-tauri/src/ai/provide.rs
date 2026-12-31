@@ -8,6 +8,7 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 
+use crate::accounts::api::ModuleEngines;
 use crate::ai::api::*;
 use crate::kernel::error::{AppError, AppResult};
 use crate::ai::learned::{actions, adresse, gestes, journal, model, pastille};
@@ -251,6 +252,16 @@ impl Routing for Router {
     }
 }
 
+impl ModuleEngines for Providers {
+    fn setup_steps(&self, state: &AppState, manifest: &crate::space::api::ModuleManifest) -> Vec<serde_json::Value> {
+        Engines::module_steps(self, state, manifest)
+    }
+
+    fn setup_warnings(&self, manifest: &crate::space::api::ModuleManifest) -> Vec<String> {
+        Engines::module_warnings(self, manifest)
+    }
+}
+
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
     ports.provide::<dyn Engines>(Arc::new(Providers));
@@ -260,4 +271,5 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn LocalModels>(Arc::new(Downloads));
     ports.provide::<dyn Decisions>(Arc::new(Laya));
     ports.provide::<dyn Routing>(Arc::new(Router));
+    ports.provide::<dyn ModuleEngines>(Arc::new(Providers));
 }

@@ -1,7 +1,7 @@
 //! Conversations d’agents et fichiers échangés avec eux. Alfred garde un relevé compact de chaque conversation dans
 //! sa propre base ; le détail complet reste dans l’historique du harnais.
 
-pub(crate) use crate::agents::api::safe_name;
+pub(crate) use crate::kernel::text::safe_name;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 

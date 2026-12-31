@@ -18,10 +18,12 @@ use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 
 mod cli;
+mod needs;
 
-pub use cli::{check_variable, problems, Account, OptionsFile};
+pub use cli::{check_variable, problems, Account};
 #[allow(unused_imports)] // `FileDecl` : le type du champ `AccountDecl::file`
 pub use crate::space::api::{AccountDecl, FileDecl};
+pub use needs::*;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Services et leurs comptes
@@ -318,18 +320,7 @@ pub fn resolve(root: &Path, relative: &str) -> AppResult<PathBuf> {
         path.push(part);
     }
     // Le plus long préfixe existant, liens résolus, doit rester dans le dossier.
-    let mut existing = path.as_path();
-    loop {
-        if std::fs::symlink_metadata(existing).is_ok() {
-            break;
-        }
-        match existing.parent() {
-            Some(parent) => existing = parent,
-            None => break,
-        }
-    }
-    let real = existing.canonicalize().unwrap_or_else(|_| existing.to_path_buf());
-    if !real.starts_with(root) {
+    if !crate::kernel::reach::real_prefix(&path).starts_with(root) {
         return Err(AppError::new(format!("Chemin invalide : « {relative} » mène hors du dossier.")));
     }
     Ok(path)

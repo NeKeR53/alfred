@@ -23,11 +23,11 @@ use serde_json::{json, Value};
 
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::folders::{self, plain};
-use crate::functions::api::{Functions, Line};
-use crate::platform::git_network::{explain_remote, remote_git_with, stderr_of};
+use crate::accounts::api::GitJournal;
+use crate::accounts::adapters::repository::{self as git, explain_remote, stderr_of};
+use crate::accounts::adapters::disk;
 use crate::accounts::permissions::Subject;
 use crate::kernel::state::AppState;
-use crate::{platform::git, platform::git_network};
 
 /// Clés de configuration du dépôt permises bien qu’elles nomment un programme : Alfred les neutralise lui-même.
 const NEUTRALIZED: [&str; 5] = ["core.hookspath", "core.fsmonitor", "core.editor", "sequence.editor", "core.pager"];
@@ -45,7 +45,7 @@ impl Repo {
     /// Dépôt (ou sous-dossier d’un dépôt) `repo`, relatif au dossier accordé `root`.
     pub fn open(root: &Path, repo: &str) -> AppResult<Self> {
         let dir = plain(&folders::resolve(root, repo)?);
-        if !dir.is_dir() {
+        if !disk::is_folder(&dir) {
             return Err(AppError::new(format!("« {repo} » n’est pas un dossier.")));
         }
         Ok(Self { dir, root: plain(root) })
@@ -69,7 +69,7 @@ impl Repo {
         // reçoit ici (`core.autocrlf=false`), et jamais le réglage de l’utilisateur.
         let read = |key: &str| {
             ["--local", "--global", "--system"].iter().find_map(|scope| {
-                git::run_unchecked(&self.dir, &["config", scope, "--get", key], &self.env())
+                git::run(&self.dir, &["config", scope, "--get", key], &self.env())
                     .ok()
                     .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_string())
                     .filter(|value| !value.is_empty() && value.chars().all(|c| c.is_ascii_alphanumeric()))
@@ -89,7 +89,7 @@ impl Repo {
     }
 
     fn check(&self) -> AppResult<()> {
-        git::ensure_safe_config_allowing(&self.dir, &NEUTRALIZED)
+        git::ensure_safe_config(&self.dir, &NEUTRALIZED)
     }
 
     /// git local ; rend la sortie standard en octets.
@@ -98,13 +98,13 @@ impl Repo {
         let settings = self.user_settings();
         let mut full: Vec<&str> = settings.iter().map(String::as_str).collect();
         full.extend(args);
-        match git::run_unchecked(&self.dir, &full, &self.env()) {
-            Err(error) => match git_network::dubious_repository(&stderr_of(&error)) {
+        match git::run(&self.dir, &full, &self.env()) {
+            Err(error) => match git::dubious_repository(&stderr_of(&error)) {
                 Some(repository) => {
                     let safe = format!("safe.directory={repository}");
                     let mut again = vec!["-c", safe.as_str()];
                     again.extend(&full);
-                    git::run_unchecked(&self.dir, &again, &self.env())
+                    git::run(&self.dir, &again, &self.env())
                 }
                 None => Err(error),
             },
@@ -123,7 +123,7 @@ impl Repo {
         let settings = self.user_settings();
         let mut full: Vec<&str> = settings.iter().map(String::as_str).collect();
         full.extend(args);
-        remote_git_with(&self.dir, &full, &self.env()).map_err(|error| explain_remote(error, action))
+        git::over_network(&self.dir, &full, &self.env()).map_err(|error| explain_remote(error, action))
     }
 
     /// Le dossier est-il dans un dépôt (qui ne dépasse pas le dossier accordé) ?
@@ -182,8 +182,8 @@ fn remote_name(text: &str) -> AppResult<&str> {
 
 /// Chemins relatifs au dépôt, confinés au dossier accordé.
 fn pathspecs(repo: &Repo, paths: &[String]) -> AppResult<Vec<String>> {
-    let real_dir = repo.dir.canonicalize()?;
-    let real_root = repo.root.canonicalize()?;
+    let real_dir = disk::resolved(&repo.dir)?;
+    let real_root = disk::resolved(&repo.root)?;
     paths
         .iter()
         .map(|path| {
@@ -311,10 +311,8 @@ pub fn status(repo: &Repo) -> AppResult<Status> {
     let output = repo.raw(&["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal"])?;
     let mut status = parse_status(&output);
     let top = repo.run(&["rev-parse", "--show-toplevel"]).map(PathBuf::from).unwrap_or_else(|_| repo.dir.clone());
-    let real_root = repo.root.canonicalize().unwrap_or_else(|_| repo.root.clone());
-    status.repo = top
-        .canonicalize()
-        .ok()
+    let real_root = disk::real_path(&repo.root).unwrap_or_else(|| repo.root.clone());
+    status.repo = disk::real_path(&top)
         .and_then(|top| top.strip_prefix(&real_root).ok().map(|p| p.to_string_lossy().replace('\\', "/")))
         .unwrap_or_default();
     let git_dir = repo.run(&["rev-parse", "--absolute-git-dir"]).map(PathBuf::from).unwrap_or_default();
@@ -326,7 +324,7 @@ pub fn status(repo: &Repo) -> AppResult<Status> {
         ("REVERT_HEAD", "revert"),
     ]
     .iter()
-    .find(|(file, _)| git_dir.join(file).exists())
+    .find(|(file, _)| disk::target(&git_dir.join(file)).is_some())
     .map(|(_, name)| *name);
     Ok(status)
 }
@@ -515,7 +513,7 @@ pub fn repositories(root: &Path) -> Vec<Value> {
     let mut found = Vec::new();
     let mut pending = vec![(root.to_path_buf(), 0usize)];
     while let Some((dir, depth)) = pending.pop() {
-        if dir.join(".git").exists() {
+        if disk::target(&dir.join(".git")).is_some() {
             let relative = dir.strip_prefix(root).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
             let name = if relative.is_empty() {
                 root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
@@ -527,12 +525,10 @@ pub fn repositories(root: &Path) -> Vec<Value> {
         if depth >= 3 {
             continue;
         }
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
+        for (name, path) in disk::subfolders(&dir) {
             let skip = name.starts_with('.') || matches!(name.as_str(), "node_modules" | "target" | "dist" | "build" | "vendor");
-            if !skip && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                pending.push((entry.path(), depth + 1));
+            if !skip {
+                pending.push((path, depth + 1));
             }
         }
     }
@@ -569,7 +565,7 @@ pub fn commit(repo: &Repo, message: &str, paths: Option<&[String]>) -> AppResult
     if !staged(specs.as_deref().unwrap_or_default()) {
         return Ok(None);
     }
-    let mut args = git::user_identity_args(&repo.dir);
+    let mut args = git::user_identity(&repo.dir);
     args.extend(["commit", "-q", "--no-verify", "-m", message]);
     if let Some(specs) = &specs {
         // Seulement ces chemins, même si d’autres changements étaient déjà indexés.
@@ -600,7 +596,7 @@ pub fn switch(repo: &Repo, branch: &str, create: bool, start: Option<&str>) -> A
 pub fn create_tag(repo: &Repo, name: &str, rev: Option<&str>, message: Option<&str>) -> AppResult<()> {
     repo.require()?;
     let name = ref_name(repo, name, "tag")?;
-    let mut args = git::user_identity_args(&repo.dir);
+    let mut args = git::user_identity(&repo.dir);
     args.push("tag");
     let message = message.map(str::trim).filter(|message| !message.is_empty());
     if let Some(message) = message {
@@ -636,7 +632,7 @@ pub fn pull(repo: &Repo, rebase: bool) -> AppResult<()> {
             status.branch.unwrap_or_default()
         )));
     }
-    let identity = git::user_identity_args(&repo.dir);
+    let identity = git::user_identity(&repo.dir);
     let mut args = identity.clone();
     if rebase {
         args.extend(["pull", "--rebase", "--autostash", "--quiet"]);
@@ -647,7 +643,7 @@ pub fn pull(repo: &Repo, rebase: bool) -> AppResult<()> {
         Ok(_) => Ok(()),
         Err(error) => {
             let stderr = stderr_of(&error).to_lowercase();
-            if rebase && repo.run(&["rev-parse", "--absolute-git-dir"]).is_ok_and(|dir| Path::new(&dir).join("rebase-merge").exists() || Path::new(&dir).join("rebase-apply").exists()) {
+            if rebase && repo.run(&["rev-parse", "--absolute-git-dir"]).is_ok_and(|dir| disk::target(&Path::new(&dir).join("rebase-merge")).is_some() || disk::target(&Path::new(&dir).join("rebase-apply")).is_some()) {
                 let _ = repo.run(&["rebase", "--abort"]);
                 return Err(AppError::with_detail(
                     "Vos commits locaux entrent en conflit avec ceux de la branche distante : rien n’a été changé. Résolvez le conflit dans votre éditeur.",
@@ -722,16 +718,16 @@ pub fn push(repo: &Repo, query: &PushQuery) -> AppResult<Value> {
 pub fn clone(root: &Path, target_relative: &str, url: &str) -> AppResult<()> {
     let url = clone_url(url)?;
     let target = folders::resolve(root, target_relative)?;
-    if target_relative.trim_matches(['/', '\\', '.']).is_empty() || std::fs::symlink_metadata(&target).is_ok() {
+    if target_relative.trim_matches(['/', '\\', '.']).is_empty() || disk::entry(&target).is_some() {
         return Err(AppError::new(format!("« {target_relative} » existe déjà : choisissez un dossier neuf.")));
     }
     let parent = target.parent().ok_or_else(|| AppError::new("Chemin invalide."))?;
-    std::fs::create_dir_all(parent)?;
+    disk::create_folders(parent)?;
     let parent = plain(parent);
     let staging = format!(".clone-{}", uuid::Uuid::new_v4().simple());
     // Les fins de ligne du clone suivent la configuration de l’utilisateur (`core.autocrlf` de Git for Windows).
-    let autocrlf = git::run(&parent, &["config", "--global", "--get", "core.autocrlf"])
-        .or_else(|_| git::run(&parent, &["config", "--system", "--get", "core.autocrlf"]))
+    let autocrlf = git::run_checked(&parent, &["config", "--global", "--get", "core.autocrlf"])
+        .or_else(|_| git::run_checked(&parent, &["config", "--system", "--get", "core.autocrlf"]))
         .ok()
         .filter(|value| value.chars().all(|c| c.is_ascii_alphanumeric()) && !value.is_empty())
         .unwrap_or_else(|| "false".into());
@@ -741,11 +737,11 @@ pub fn clone(root: &Path, target_relative: &str, url: &str) -> AppResult<()> {
         args.extend(["-c", "core.longpaths=true"]);
     }
     args.extend(["clone", "--quiet", "--", url, staging.as_str()]);
-    if let Err(error) = remote_git_with(&parent, &args, &[]) {
-        crate::kernel::adapters::atomic::remove_tree_or_log(&parent.join(&staging));
+    if let Err(error) = git::over_network(&parent, &args, &[]) {
+        disk::remove_tree(&parent.join(&staging));
         return Err(explain_remote(error, "clonage"));
     }
-    std::fs::rename(parent.join(&staging), &target)?;
+    disk::rename(&parent.join(&staging), &target)?;
     Ok(())
 }
 
@@ -766,7 +762,7 @@ fn explain_local(error: AppError, action: &str) -> AppError {
     } else {
         return error;
     };
-    AppError::with_detail(message, json!({ "stderr": git_network::redact(&stderr) }))
+    AppError::with_detail(message, json!({ "stderr": git::redact(&stderr) }))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -784,7 +780,7 @@ struct RepoLock {
 
 fn repo_lock(dir: &Path) -> Arc<RepoLock> {
     static LOCKS: OnceLock<crate::kernel::blocking::Keyed<RepoLock>> = OnceLock::new();
-    LOCKS.get_or_init(Default::default).of(&dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf()))
+    LOCKS.get_or_init(Default::default).of(&disk::real_path(dir).unwrap_or_else(|| dir.to_path_buf()))
 }
 
 /// Ce qu’une commande attend dans son dépôt.
@@ -885,11 +881,10 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 let repo = args.get("repo").and_then(Value::as_str).unwrap_or_default();
                 let summary = crate::kernel::i18n::fr(format!("git {action} dans {}{}{repo}", folder.label, if repo.is_empty() { "" } else { "/" }));
                 let duration = Some(started.elapsed().as_millis() as u64);
-                let functions = state.port::<dyn Functions>();
-                let line = |ok, summary, detail| Line { kind: "git", subject: &subject.reference, ok, duration_ms: duration, summary, detail };
+                let journal = state.port::<dyn GitJournal>();
                 match &result {
-                    Ok(_) => functions.record(state, line(true, &summary, None)),
-                    Err(error) => functions.record(state, line(false, &format!("{summary} : {}", error.message), error.detail.as_ref())),
+                    Ok(_) => journal.record(state, &subject.reference, true, duration, &summary, None),
+                    Err(error) => journal.record(state, &subject.reference, false, duration, &format!("{summary} : {}", error.message), error.detail.as_ref()),
                 }
             }
             result
