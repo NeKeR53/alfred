@@ -5,7 +5,7 @@
 use serde_json::Value;
 
 use super::questions::{Choice, Item, MAX_CHOICES, MAX_LABEL};
-use super::{activities, now_ms, shown_text, subject, windows, Pill, APP};
+use super::{activities, now_ms, shown_text, subject, window, Pill, APP};
 
 /// Le bloc `alfred-question` qui termine une réponse (`QUESTION_INSTRUCTIONS`, `src/features/agent/model.ts`).
 struct Block {
@@ -60,7 +60,7 @@ impl Pill {
             None => (if asked { Some(text.to_string()) } else { final_question(text) }, text.to_string(), Vec::new()),
         };
         let Some(title) = title.filter(|title| !title.is_empty()) else { return false };
-        if self.viewed.as_deref() == Some(conversation) && APP.get().is_none_or(windows::alfred_focused) {
+        if self.viewed.as_deref() == Some(conversation) && APP.get().is_none_or(window::alfred_focused) {
             return false;
         }
         let whole = shown_text(&whole);

@@ -15,30 +15,6 @@
     "voice"
   ],
   "todo": {
-    "mixed": [
-      "asking.rs",
-      "clipboard.rs",
-      "commands.rs",
-      "contents.rs",
-      "files.rs",
-      "followup.rs",
-      "home_life.rs",
-      "icon.rs",
-      "mod.rs",
-      "opening.rs",
-      "prepared.rs",
-      "publish.rs",
-      "shortcut.rs",
-      "shown.rs",
-      "stage.rs",
-      "stage_mac.rs",
-      "stage_windows.rs",
-      "veil.rs",
-      "veil_windows.rs",
-      "viewer.rs",
-      "windows.rs",
-      "written.rs"
-    ],
     "long": [
       "activities.rs",
       "live.rs",

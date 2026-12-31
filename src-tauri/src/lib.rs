@@ -222,7 +222,7 @@ fn open(app: &tauri::AppHandle, data_dir: &std::path::Path) -> Result<(), Box<dy
         log::error!("Icône de la barre des menus impossible : {error}");
     }
     // La pastille : questions gardées, raccourci global. Un raccourci refusé est dit dans les réglages.
-    pill::install(app, &state);
+    pill::install(&pill::Screen::new(app), &state);
     // La voix d’Alfred se charge pendant que la fenêtre s’ouvre.
     {
         let state = state.clone();
@@ -283,7 +283,7 @@ fn builder() -> tauri::Builder<tauri::Wry> {
     #[cfg(target_os = "macos")]
     let builder = builder.on_web_content_process_terminate(|webview| {
         log::error!("Page de la fenêtre « {} » arrêtée par le système", webview.label());
-        if webview.label() == pill::windows::OVERLAY {
+        if webview.label() == pill::panels::OVERLAY {
             pill::background(async { pill::opening::failed("le système a arrêté la page", "") });
         }
     });
@@ -317,9 +317,9 @@ pub fn run() {
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|_app, shortcut, event| {
                     let pressed = event.state() == tauri_plugin_global_shortcut::ShortcutState::Pressed;
-                    if let Some(slot) = pill::shortcut::slot_of(shortcut) {
+                    if let Some(slot) = pill::shortcut::slot_of(shortcut.id()) {
                         pill::on_shortcut(slot, pressed);
-                    } else if pressed && pill::shortcut::is_escape(shortcut) {
+                    } else if pressed && pill::shortcut::is_escape(shortcut.id()) {
                         // Échap pendant la conversation vocale (AP-12), la réponse en réunion (AP-13) ou la dictée mains libres.
                         pill::on_escape();
                     }
@@ -347,7 +347,7 @@ pub fn run() {
         // Les fichiers de la grande vue, pour elle seule. Un son, une vidéo ou un document lourd ne passe pas par une
         // commande : il se lit par morceaux.
         .register_asynchronous_uri_scheme_protocol(pill::viewer::SCHEME, |context, request, responder| {
-            let is_overlay = context.webview_label() == pill::windows::OVERLAY;
+            let is_overlay = context.webview_label() == pill::panels::OVERLAY;
             let query = request.uri().query().filter(|_| is_overlay).unwrap_or_default().to_string();
             let range = request.headers().get("Range").and_then(|range| range.to_str().ok()).map(str::to_string);
             tauri::async_runtime::spawn_blocking(move || responder.respond(pill::shown_bytes(&query, range.as_deref())));

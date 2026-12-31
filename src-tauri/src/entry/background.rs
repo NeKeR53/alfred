@@ -238,7 +238,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             _ => {}
         });
     builder.build(app)?;
-    crate::pill::icon::start(app);
+    crate::pill::icon::start(&crate::pill::Screen::new(app));
     Ok(())
 }
 
@@ -333,7 +333,7 @@ pub async fn handle(state: &AppState, command: &str, args: &Value) -> Option<App
 pub fn apply_home(value: Option<&Value>) {
     home_life::apply_setting(value);
     if let Some(app) = APP.get() {
-        home_life::start(app);
+        home_life::start(&crate::pill::Screen::new(app));
     }
 }
 

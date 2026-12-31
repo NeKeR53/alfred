@@ -15,10 +15,11 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
 
 use super::home::{Button, Spot};
-use super::windows::PILL;
+use super::adapters::{bar as native, window};
+use super::adapters::window::PillWindow;
+use super::Screen;
 
 /// La place, vers la fenêtre de la pastille.
 pub const PLACE_EVENT: &str = "pill:place";
@@ -119,6 +120,31 @@ pub struct Glance {
     pub covered: bool,
     /// La fenêtre active : une application s’ouvre ou se ferme.
     pub front: isize,
+}
+
+/// Ce que la lecture de la barre demande au reste de la pastille.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct Asked {
+    /// Sa place dans la barre, s’il y vit.
+    pub home: Option<Spot>,
+    /// Centre de l’icône près de l’heure, si elle se voit.
+    pub icon: fn() -> Option<f64>,
+}
+
+#[cfg(windows)]
+fn shown_icon() -> Option<f64> {
+    crate::kernel::state::AppState::running()
+        .and_then(|state| state.port::<dyn crate::kernel::contracts::app::TrayMenu>().icon_center())
+        .filter(|_| super::adapters::promotion::visible())
+}
+
+#[cfg(not(windows))]
+fn shown_icon() -> Option<f64> {
+    None
+}
+
+fn read(screen: &Screen, fresh: bool) -> Option<Bar> {
+    native::read(screen, fresh, Asked { home: super::home_life::spot(), icon: shown_icon })
 }
 
 /// Les boutons de la barre principale et la zone de l’heure, ou pourquoi ils n’ont pas été lus.
@@ -241,33 +267,33 @@ pub fn shown() -> bool {
 }
 
 /// Lit la place, y met la fenêtre et la montre, sans prendre le clavier. À appeler hors du fil principal.
-pub fn show(app: &AppHandle) {
-    let Some(window) = app.get_webview_window(PILL) else { return };
-    let Some(bar) = native::read(app, true) else {
+pub fn show(screen: &Screen) {
+    let Some(window) = window::pill_window(screen) else { return };
+    let Some(bar) = read(screen, true) else {
         log::warn!("Barre du système illisible : la pastille ne se montre pas");
         return;
     };
     put(&window, &bar, true);
     // Refermée pendant cette lecture : personne ne la cachait, elle n’était pas encore à l’écran.
     if !super::stays() {
-        return hide(app);
+        return hide(screen);
     }
     if !WATCHED.swap(true, Ordering::Relaxed) {
-        let app = app.clone();
-        super::background(async move { watch(app).await });
+        let screen = screen.clone();
+        super::background(async move { watch(screen).await });
     }
 }
 
 /// La place a changé : la fenêtre ouverte la prend tout de suite. À appeler hors du fil principal.
-pub fn refresh(app: &AppHandle) {
-    if let Some((window, bar)) = app.get_webview_window(PILL).zip(native::read(app, false)) {
+pub fn refresh(screen: &Screen) {
+    if let Some((window, bar)) = window::pill_window(screen).zip(read(screen, false)) {
         put(&window, &bar, false);
     }
 }
 
 /// Met la fenêtre à sa place. `opens` : elle s’ouvre ; sinon elle suit la barre, si elle est toujours à l’écran. L’ordre
 /// part sous le même verrou que l’état : une fermeture arrivée pendant la lecture de la barre passe après, jamais avant.
-fn put(window: &tauri::WebviewWindow, bar: &Bar, opens: bool) {
+fn put(window: &PillWindow, bar: &Bar, opens: bool) {
     let mut state = state();
     let Some((frame, place, changed)) = state.settle(bar, opens) else { return };
     native::place(window, Some(frame));
@@ -305,7 +331,7 @@ fn tell(place: Place) {
 }
 
 /// Cache la fenêtre, sans la fermer.
-pub fn hide(app: &AppHandle) {
+pub fn hide(screen: &Screen) {
     let place = {
         let mut state = state();
         if !state.shown {
@@ -314,7 +340,7 @@ pub fn hide(app: &AppHandle) {
         state.shown = false;
         state.zones.clear();
         // Sous le verrou, comme `put` : les deux ordres partent dans l’ordre de l’état.
-        if let Some(window) = app.get_webview_window(PILL) {
+        if let Some(window) = window::pill_window(screen) {
             native::place(&window, None);
         }
         state.place.as_mut().map(|place| {
@@ -345,12 +371,12 @@ fn pace(rests: bool, by_the_bar: bool, idle: Duration) -> Duration {
 }
 
 /// La ronde, tant que la scène est là.
-async fn watch(app: AppHandle) {
+async fn watch(screen: Screen) {
     let (mut catching, mut on_face, mut pause) = (None, false, TICK);
     let (mut left, mut read_at) = (Some(Instant::now()), Instant::now());
     loop {
         tokio::time::sleep(pause).await;
-        let Some(window) = app.get_webview_window(PILL) else { break };
+        let Some(window) = window::pill_window(&screen) else { break };
         let (over, near, face, by_the_bar) = {
             let state = state();
             if !state.shown {
@@ -367,7 +393,7 @@ async fn watch(app: AppHandle) {
         // Un bouton tenu garde la souris : un texte se sélectionne jusque hors de la bulle.
         if catching != Some(over) && !(catching == Some(true) && native::pointer().1) {
             catching = Some(over);
-            let _ = window.set_ignore_cursor_events(!over);
+            window.let_clicks_through(!over);
             native::hover(&window, over);
             if let Some(state) = super::shared() {
                 state.emit(POINTER_EVENT, serde_json::json!({ "away": !over }));
@@ -383,8 +409,8 @@ async fn watch(app: AppHandle) {
         pause = pace(face.is_some() && !super::wants_window(), by_the_bar, idle());
         if read_at.elapsed() >= REREAD.max(12 * pause) {
             read_at = Instant::now();
-            let app = app.clone();
-            let read = tokio::task::spawn_blocking(move || native::read(&app, false)).await;
+            let screen = screen.clone();
+            let read = tokio::task::spawn_blocking(move || read(&screen, false)).await;
             // Elle a pu se cacher pendant la lecture : `put` ne la remontre pas.
             if let Ok(Some(bar)) = read {
                 put(&window, &bar, false);
@@ -392,13 +418,13 @@ async fn watch(app: AppHandle) {
         }
     }
     // Cachée, elle n’a plus de souris sur elle.
-    if let Some(window) = app.get_webview_window(PILL) {
+    if let Some(window) = window::pill_window(&screen) {
         native::hover(&window, false);
     }
     WATCHED.store(false, Ordering::Relaxed);
     // Remontrée pendant que la ronde finissait.
     if shown() && !WATCHED.swap(true, Ordering::Relaxed) {
-        Box::pin(watch(app)).await;
+        Box::pin(watch(screen)).await;
     }
 }
 
@@ -413,53 +439,12 @@ pub fn pointed(icon: Rect) {
     });
 }
 
-#[cfg(target_os = "macos")]
-#[path = "stage_mac.rs"]
-mod native;
-#[cfg(windows)]
-#[path = "stage_windows.rs"]
-mod native;
-#[cfg(not(any(target_os = "macos", windows)))]
-mod native {
-    use super::*;
-
-    pub fn read(_app: &AppHandle, _fresh: bool) -> Option<Bar> {
-        None
-    }
-    pub fn place(_window: &tauri::WebviewWindow, _frame: Option<Rect>) {}
-    pub fn pointer() -> ((f64, f64), bool) {
-        ((0.0, 0.0), false)
-    }
-    pub fn keep_in_front(_window: &tauri::WebviewWindow) {}
-    pub fn hover(_window: &tauri::WebviewWindow, _over: bool) {}
-    pub fn glance() -> Option<Glance> {
-        None
-    }
-    pub fn buttons() -> Buttons {
-        Err(String::new())
-    }
-    pub fn idle() -> Duration {
-        Duration::ZERO
-    }
-    pub fn noticed() -> bool {
-        false
-    }
-    #[cfg_attr(test, allow(dead_code))]
-    pub fn full_screen(_app: &AppHandle) -> bool {
-        false
-    }
-    #[cfg_attr(test, allow(dead_code))]
-    pub fn away() -> bool {
-        false
-    }
-}
-
 /// Depuis quand ni souris ni clavier n’ont bougé.
 pub fn idle() -> Duration {
     native::idle()
 }
 
-pub use native::{buttons, glance, noticed};
+pub use super::adapters::bar::{buttons, glance, noticed};
 
 /// Une autre application occupe tout l’écran où l’on travaille : un film, une présentation, un partage. À appeler hors du
 /// fil principal.

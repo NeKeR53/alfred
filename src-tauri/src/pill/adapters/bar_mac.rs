@@ -3,9 +3,10 @@
 use std::ffi::c_void;
 use std::time::Duration;
 
-use tauri::AppHandle;
 
-use super::{Bar, Rect, Side};
+use super::screen::Screen;
+use super::window::PillWindow;
+use crate::pill::stage::{Asked, Bar, Buttons, Glance, Rect, Side};
 
 #[repr(C)]
 #[derive(Default)]
@@ -30,8 +31,8 @@ unsafe extern "C" {
 }
 
 /// `_fresh` : rien n’est gardé d’une lecture à l’autre.
-pub fn read(app: &AppHandle, _fresh: bool) -> Option<Bar> {
-    let found = super::super::icon::with_status_item(app, |item| {
+pub fn read(screen: &Screen, _fresh: bool, _asked: Asked) -> Option<Bar> {
+    let found = super::tray::with_status_item(screen, |item| {
         let mut found = AlfredBar::default();
         // SAFETY : sur le fil principal ; `item` est l’icône vivante ou nul, `found` a la forme attendue.
         unsafe { alfred_read_bar(item, &mut found) }.then_some(found)
@@ -51,10 +52,10 @@ pub fn read(app: &AppHandle, _fresh: bool) -> Option<Bar> {
 /// La barre des menus est cachée : une application est en plein écran. Si l’utilisateur la masque toujours, elle ne dit
 /// rien : aucune nouvelle n’attend alors un plein écran sans fin.
 #[cfg_attr(test, allow(dead_code))]
-pub fn full_screen(app: &AppHandle) -> bool {
+pub fn full_screen(screen: &Screen) -> bool {
     // SAFETY : lecture d’un réglage du système, de n’importe quel fil.
     let hides_itself = unsafe { alfred_bar_hides_itself() };
-    !hides_itself && read(app, false).is_some_and(|bar| bar.thickness <= 0.0)
+    !hides_itself && read(screen, false, Asked { home: None, icon: || None }).is_some_and(|bar| bar.thickness <= 0.0)
 }
 
 /// Depuis quand ni souris ni clavier n’ont bougé.
@@ -71,9 +72,9 @@ pub fn away() -> bool {
 }
 
 /// Pose et montre la fenêtre ; `None` : la cache.
-pub fn place(window: &tauri::WebviewWindow, frame: Option<Rect>) {
-    let placed = window.clone();
-    let _ = window.run_on_main_thread(move || {
+pub fn place(window: &PillWindow, frame: Option<Rect>) {
+    let placed = window.0.clone();
+    let _ = window.0.run_on_main_thread(move || {
         let Ok(handle) = placed.ns_window() else { return };
         let at = frame.unwrap_or_default();
         if !handle.is_null() {
@@ -92,9 +93,9 @@ pub fn pointer() -> ((f64, f64), bool) {
 }
 
 /// La souris arrive sur ce que la pastille montre, ou le quitte : WebKit doit suivre le survol sans le clavier.
-pub fn hover(window: &tauri::WebviewWindow, over: bool) {
-    let held = window.clone();
-    let _ = window.run_on_main_thread(move || {
+pub fn hover(window: &PillWindow, over: bool) {
+    let held = window.0.clone();
+    let _ = window.0.run_on_main_thread(move || {
         if let Ok(handle) = held.ns_window() {
             if !handle.is_null() {
                 // SAFETY : fenêtre AppKit vivante (tenue par `held`), sur le fil principal.
@@ -105,7 +106,7 @@ pub fn hover(window: &tauri::WebviewWindow, over: bool) {
 }
 
 /// Le niveau du panneau suffit : il est au-dessus de la barre des menus.
-pub fn keep_in_front(_window: &tauri::WebviewWindow) {}
+pub fn keep_in_front(_window: &PillWindow) {}
 
 /// Sur le Mac, la pastille est au centre de son icône, à côté des notifications : elle n’attend pas.
 pub fn noticed() -> bool {
@@ -113,10 +114,10 @@ pub fn noticed() -> bool {
 }
 
 /// La barre des menus n’a pas de place à lui : Alfred y vit par son icône (AP-126).
-pub fn glance() -> Option<super::Glance> {
+pub fn glance() -> Option<Glance> {
     None
 }
 
-pub fn buttons() -> super::Buttons {
+pub fn buttons() -> Buttons {
     Err(String::new())
 }

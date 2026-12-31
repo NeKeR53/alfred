@@ -9,6 +9,7 @@
 
 use serde_json::{json, Value};
 
+use super::adapters::tasks;
 use super::consent;
 use super::adapters::contents_store;
 pub use super::adapters::contents_store::migrate;
@@ -210,14 +211,14 @@ pub(super) fn save_later() {
     if changed.is_empty() {
         return;
     }
-    drop(tauri::async_runtime::spawn_blocking(move || {
+    tasks::aside(move || {
         let Ok(db) = state.app_db.lock() else { return };
         for known in &changed {
             if let Err(error) = write(&db, known) {
                 log::warn!("Contenu annoncé non gardé : {}", error.message);
             }
         }
-    }));
+    });
 }
 
 fn stored(state: &AppState, id: &str) -> AppResult<Option<Question>> {

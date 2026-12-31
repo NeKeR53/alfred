@@ -9,14 +9,12 @@
 //!   lui-même.
 
 use crate::documents::api::Showing;
-use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tauri::http::{Response, StatusCode};
 
+use super::adapters::{shown_files, tasks};
 use super::questions::Show;
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::i18n::fr;
@@ -143,8 +141,7 @@ fn unreadable(error: &std::io::Error) -> AppError {
 
 /// Un document Office chiffré n’est plus une archive : il prend l’ancien format binaire.
 fn is_locked(path: &Path) -> bool {
-    let mut start = [0u8; 8];
-    std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut start)).is_ok() && start == [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]
+    shown_files::signature(path) == Some([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
 }
 
 /// Ce que la page doit savoir avant de montrer ce fichier : son adresse et son type, ou son texte. L’erreur est la raison
@@ -154,8 +151,8 @@ pub fn prepare(showing: &dyn Showing, question: &str, item: &str, path: &Path) -
 }
 
 fn prepare_with(showing: &dyn Showing, question: &str, item: &str, path: &Path, options: &crate::documents::api::Options) -> AppResult<Value> {
-    let metadata = std::fs::metadata(path).map_err(|error| unreadable(&error))?;
-    if metadata.is_dir() {
+    let facts = shown_files::facts(path).map_err(|error| unreadable(&error))?;
+    if facts.folder {
         return Err(AppError::new("C’est un dossier."));
     }
     let Some(kind) = shown_as(&path.to_string_lossy()) else { return Ok(json!({})) };
@@ -165,10 +162,10 @@ fn prepare_with(showing: &dyn Showing, question: &str, item: &str, path: &Path, 
         Kind::Audio | Kind::Video => u64::MAX,
         _ => MAX_DOCUMENT,
     };
-    if metadata.len() > limit {
+    if facts.len > limit {
         return Err(AppError::new("Ce fichier est trop lourd pour se lire ici."));
     }
-    if metadata.len() == 0 {
+    if facts.len == 0 {
         return Err(AppError::new("Ce fichier est vide."));
     }
     if matches!(kind, Kind::Markdown | Kind::Text | Kind::Code | Kind::Html) {
@@ -177,7 +174,6 @@ fn prepare_with(showing: &dyn Showing, question: &str, item: &str, path: &Path, 
     if matches!(kind, Kind::Word | Kind::Sheet | Kind::Deck) && is_locked(path) {
         return Err(AppError::new("Ce fichier est protégé par un mot de passe."));
     }
-    let stamp = metadata.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map_or(0, |time| time.as_millis());
     let mut found = json!({ "type": mime_of(path) });
     let mut as_pdf = false;
     if kind == Kind::Deck {
@@ -185,7 +181,7 @@ fn prepare_with(showing: &dyn Showing, question: &str, item: &str, path: &Path, 
         as_pdf = showing.as_pdf(path, options)?.is_some();
         found = if as_pdf { json!({ "type": PDF }) } else { json!({ "type": mime_of(path), "rough": true }) };
     }
-    found["src"] = json!(address(question, item, path, stamp, as_pdf));
+    found["src"] = json!(address(question, item, path, facts.stamp, as_pdf));
     Ok(found)
 }
 
@@ -195,11 +191,11 @@ pub fn warm(showing: std::sync::Arc<dyn Showing>, file: &ShownFile) {
         return;
     }
     let path = PathBuf::from(&file.path);
-    drop(tauri::async_runtime::spawn_blocking(move || {
+    tasks::aside(move || {
         if !is_locked(&path) {
             let _ = showing.as_pdf(&path, &Default::default());
         }
-    }));
+    });
 }
 
 /// L’adresse d’un contenu montré. Son nom est dans le chemin : certains lecteurs s’y fient. `v` change avec le fichier.
@@ -222,8 +218,22 @@ fn asked(query: &str) -> Option<(String, String, bool)> {
     Some((find("question")?, find("item")?, find("as").as_deref() == Some("pdf")))
 }
 
+/// La réponse du protocole : son code HTTP, ses en-têtes, ses octets.
+pub struct Served {
+    pub status: u16,
+    pub headers: Vec<(&'static str, String)>,
+    pub body: Vec<u8>,
+}
+
+const OK: u16 = 200;
+const PARTIAL: u16 = 206;
+const NOT_FOUND: u16 = 404;
+const TOO_LARGE: u16 = 413;
+const OUT_OF_RANGE: u16 = 416;
+const FAILED: u16 = 500;
+
 /// Réponse du protocole : les octets du contenu affiché, et d’aucun autre fichier. `path_of` rend son chemin.
-pub fn respond(showing: &dyn Showing, query: &str, range: Option<&str>, path_of: impl Fn(&str, &str) -> Option<PathBuf>) -> Response<Vec<u8>> {
+pub fn respond(showing: &dyn Showing, query: &str, range: Option<&str>, path_of: impl Fn(&str, &str) -> Option<PathBuf>) -> Served {
     respond_with(showing, query, range, path_of, &Default::default())
 }
 
@@ -233,62 +243,54 @@ fn respond_with(
     range: Option<&str>,
     path_of: impl Fn(&str, &str) -> Option<PathBuf>,
     options: &crate::documents::api::Options,
-) -> Response<Vec<u8>> {
+) -> Served {
     let Some((path, as_pdf)) = asked(query).and_then(|(question, item, as_pdf)| Some((path_of(&question, &item)?, as_pdf))) else {
-        return refused(StatusCode::NOT_FOUND);
+        return refused(NOT_FOUND);
     };
     // Déjà convertie par `prepare` : elle vient du cache.
     let path = if as_pdf { showing.as_pdf(&path, options).ok().flatten().unwrap_or(path) } else { path };
     match read(&path, range) {
         Ok(response) => response,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => refused(StatusCode::NOT_FOUND),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => refused(NOT_FOUND),
         Err(error) => {
             log::warn!("Contenu non lu pour la grande vue : {error}");
-            refused(StatusCode::INTERNAL_SERVER_ERROR)
+            refused(FAILED)
         }
     }
 }
 
-fn refused(status: StatusCode) -> Response<Vec<u8>> {
-    let mut response = Response::new(Vec::new());
-    *response.status_mut() = status;
-    response.headers_mut().insert("Access-Control-Allow-Origin", tauri::http::HeaderValue::from_static("*"));
-    response
+pub fn refused(status: u16) -> Served {
+    Served { status, headers: vec![("Access-Control-Allow-Origin", "*".to_string())], body: Vec::new() }
 }
 
 /// Le fichier entier, ou le morceau demandé (`Range`), au plus [`CHUNK`].
-fn read(path: &Path, range: Option<&str>) -> std::io::Result<Response<Vec<u8>>> {
-    let mut file = std::fs::File::open(path)?;
-    let size = file.metadata()?.len();
-    let headers = Response::builder()
-        .header("Content-Type", mime_of(path))
-        .header("Accept-Ranges", "bytes")
-        .header("Cache-Control", "no-store")
-        .header("X-Content-Type-Options", "nosniff")
-        .header("Access-Control-Allow-Origin", "*");
-    let built = |response: tauri::http::Result<Response<Vec<u8>>>| response.map_err(std::io::Error::other);
+fn read(path: &Path, range: Option<&str>) -> std::io::Result<Served> {
+    let file = shown_files::open(path)?;
+    let size = file.size;
+    let mut headers = vec![
+        ("Content-Type", mime_of(path).to_string()),
+        ("Accept-Ranges", "bytes".to_string()),
+        ("Cache-Control", "no-store".to_string()),
+        ("X-Content-Type-Options", "nosniff".to_string()),
+        ("Access-Control-Allow-Origin", "*".to_string()),
+    ];
     let Some(range) = range else {
         // Un son ou une vidéo se demande toujours par morceaux ; un document est déjà borné par `prepare`.
         if size > MAX_DOCUMENT {
-            return Ok(refused(StatusCode::PAYLOAD_TOO_LARGE));
+            return Ok(refused(TOO_LARGE));
         }
-        let mut bytes = Vec::with_capacity(size as usize);
-        file.read_to_end(&mut bytes)?;
-        return built(headers.status(StatusCode::OK).header("Content-Length", bytes.len()).body(bytes));
+        let body = file.whole()?;
+        headers.push(("Content-Length", body.len().to_string()));
+        return Ok(Served { status: OK, headers, body });
     };
     let Some((start, end)) = part_of(range, size) else {
-        return built(headers.status(StatusCode::RANGE_NOT_SATISFIABLE).header("Content-Range", format!("bytes */{size}")).body(Vec::new()));
+        headers.push(("Content-Range", format!("bytes */{size}")));
+        return Ok(Served { status: OUT_OF_RANGE, headers, body: Vec::new() });
     };
-    file.seek(SeekFrom::Start(start))?;
-    let mut bytes = Vec::with_capacity((end - start + 1) as usize);
-    file.take(end - start + 1).read_to_end(&mut bytes)?;
-    built(
-        headers
-            .status(StatusCode::PARTIAL_CONTENT)
-            .header("Content-Range", format!("bytes {start}-{end}/{size}"))
-            .header("Content-Length", bytes.len())
-            .body(bytes),
-    )
+    let body = file.part(start, end)?;
+    headers.push(("Content-Range", format!("bytes {start}-{end}/{size}")));
+    headers.push(("Content-Length", body.len().to_string()));
+    Ok(Served { status: PARTIAL, headers, body })
 }
 
 /// Premier et dernier octets demandés (« bytes=0-1 », « bytes=500- », « bytes=-200 ») ; `None` : hors du fichier.
@@ -306,10 +308,10 @@ fn part_of(range: &str, size: u64) -> Option<(u64, u64)> {
 /// Un geste de l’utilisateur sur le fichier montré.
 pub fn act_on(path: &Path, gesture: &str) -> AppResult<()> {
     match gesture {
-        "open" => crate::platform::host_open::open_with_system(path, false),
-        "reveal" => crate::platform::host_open::open_with_system(path, true),
+        "open" => shown_files::open_with_system(path),
+        "reveal" => shown_files::reveal(path),
         "copy" => {
-            std::fs::metadata(path).map_err(|error| unreadable(&error))?;
+            shown_files::facts(path).map_err(|error| unreadable(&error))?;
             super::clipboard::copy_files(&[path])
         }
         other => Err(AppError::new(format!("Action inconnue : « {other} »."))),
@@ -319,6 +321,11 @@ pub fn act_on(path: &Path, gesture: &str) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tauri::http::{Response, StatusCode};
+
+    fn answered(served: Served) -> Response<Vec<u8>> {
+        crate::pill::adapters::view_protocol::response(served)
+    }
 
     fn showing() -> std::sync::Arc<dyn Showing> {
         crate::accounts::clients::testing::test_state().0.ports.get()
@@ -416,7 +423,7 @@ mod tests {
         let shown = ready();
         assert_eq!((shown["type"].as_str(), shown.get("rough")), (Some(PDF), None));
         let src = url::Url::parse(shown["src"].as_str().unwrap()).unwrap();
-        let answer = respond_with(&*showing(), src.query().unwrap(), None, |_, _| Some(deck.clone()), &options(folder.path()));
+        let answer = answered(respond_with(&*showing(), src.query().unwrap(), None, |_, _| Some(deck.clone()), &options(folder.path())));
         assert_eq!(answer.headers()["Content-Type"], PDF);
         assert_eq!(answer.body(), b"%PDF-1.7 voisin");
     }
@@ -427,7 +434,7 @@ mod tests {
         let path = folder.path().join("son.wav");
         std::fs::write(&path, b"0123456789").unwrap();
         let known = |question: &str, item: &str| (question == "q" && item == "1").then(|| path.clone());
-        let get = |query: &str, range: Option<&str>| respond_with(&*showing(), query, range, known, &options(folder.path()));
+        let get = |query: &str, range: Option<&str>| answered(respond_with(&*showing(), query, range, known, &options(folder.path())));
         assert_eq!(get("question=q&item=1", None).body(), b"0123456789");
         for (range, bytes, said) in [("bytes=0-1", &b"01"[..], "bytes 0-1/10"), ("bytes=7-", b"789", "bytes 7-9/10"), ("bytes=-2", b"89", "bytes 8-9/10"), ("bytes=5-99", b"56789", "bytes 5-9/10")] {
             let part = get("question=q&item=1", Some(range));
@@ -450,7 +457,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let film = folder.path().join("long.mp4");
         std::fs::File::create(&film).unwrap().set_len(SIZE).unwrap();
-        let get = |range: &str| respond_with(&*showing(), "question=q&item=1", Some(range), |_, _| Some(film.clone()), &options(folder.path()));
+        let get = |range: &str| answered(respond_with(&*showing(), "question=q&item=1", Some(range), |_, _| Some(film.clone()), &options(folder.path())));
         let started = std::time::Instant::now();
         for (range, said, bytes) in [("bytes=0-", format!("bytes 0-{}/{SIZE}", CHUNK - 1), CHUNK), ("bytes=4294967296-", format!("bytes 4294967296-{}/{SIZE}", 4_294_967_296 + CHUNK - 1), CHUNK), ("bytes=-100", format!("bytes {}-{}/{SIZE}", SIZE - 100, SIZE - 1), 100)] {
             let part = get(range);

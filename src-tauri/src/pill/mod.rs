@@ -27,6 +27,8 @@
 //!   l’autre, et la ligne des agents.
 
 mod adapters;
+pub(crate) use adapters::screen::Screen;
+pub(crate) use adapters::view_protocol::shown_bytes;
 pub mod provide;
 
 mod answers;
@@ -71,8 +73,6 @@ pub(crate) mod launch;
 pub mod live;
 pub mod meeting;
 pub mod orders;
-#[cfg(windows)]
-mod promotion;
 mod publish;
 mod news;
 mod once;
@@ -90,12 +90,10 @@ mod tale;
 pub mod tell;
 pub(crate) mod typed;
 pub mod veil;
-#[cfg(windows)]
-mod veil_windows;
 pub mod viewer;
 pub mod voices;
 mod written;
-pub mod windows;
+pub mod panels;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -103,13 +101,13 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{json, Value};
-use tauri::AppHandle;
 
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::ai::api::By;
 use crate::kernel::state::AppState;
 use crate::voice::api::Origin;
 use crate::voice::api::vad::{Endpointer, Endpointing, VadEvent};
+use adapters::window;
 use commands::command_result;
 pub use aloud::end_of_turn;
 #[cfg(test)]
@@ -176,7 +174,7 @@ const MAX_SHOWN: usize = 12_000;
 /// Texte tapé ou dit, au plus.
 const MAX_TEXT: usize = 4_000;
 
-static APP: OnceLock<AppHandle> = OnceLock::new();
+static APP: OnceLock<Screen> = OnceLock::new();
 
 /// Ce que montre la pastille, en dehors de la question.
 #[derive(Debug, Clone, PartialEq, Serialize, Default)]
@@ -804,8 +802,8 @@ pub(crate) fn in_alfred_thread(state: &AppState, conversation: &str) -> bool {
 
 /// Une seule tâche touche les fenêtres, dans l’ordre des demandes. Une tâche par demande les croisait : une ancienne
 /// petite taille s’appliquait après la grande et la carte restait coupée, ou une fermeture suivait l’ouverture.
-fn show_windows(change: windows::Change) {
-    static WANTED: Mutex<windows::Change> = Mutex::new(windows::Change::NONE);
+fn show_windows(change: panels::Change) {
+    static WANTED: Mutex<panels::Change> = Mutex::new(panels::Change::NONE);
     static RUNNING: Mutex<bool> = Mutex::new(false);
     let Some(app) = APP.get().cloned() else { return };
     WANTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).merge(change);
@@ -833,7 +831,7 @@ fn show_windows(change: windows::Change) {
                 tokio::time::sleep(Duration::from_millis(250)).await;
                 change.merge(std::mem::take(&mut *WANTED.lock().unwrap_or_else(|poisoned| poisoned.into_inner())));
             }
-            windows::apply(&app, change).await;
+            panels::apply(&app, change).await;
         }
     });
 }
@@ -849,11 +847,11 @@ where
     F: std::future::Future + Send + 'static,
     F::Output: Send + 'static,
 {
-    drop(tauri::async_runtime::spawn(crate::kernel::blocking::off_workers(future)));
+    adapters::tasks::spawn(crate::kernel::blocking::off_workers(future));
 }
 
 /// Branche la pastille au démarrage : questions gardées, raccourci, événement « Parler à Alfred ».
-pub fn install(app: &AppHandle, state: &Arc<AppState>) {
+pub fn install(app: &Screen, state: &Arc<AppState>) {
     let _ = APP.set(app.clone());
     state.runs();
     // Avant que la fenêtre ne relance un tour : ce qui est « en cours » vient de l’arrêt.
@@ -894,7 +892,7 @@ pub fn install(app: &AppHandle, state: &Arc<AppState>) {
     launch::watch(state);
     // La page se charge cachée : le premier mot d’Alfred n’attendra pas.
     let prepared = app.clone();
-    background(async move { windows::prepare(&prepared) });
+    background(async move { panels::prepare(&prepared) });
     home_life::start(app);
     #[cfg(windows)]
     keep_icon_visible(state);
@@ -909,7 +907,7 @@ fn keep_icon_visible(state: &Arc<AppState>) {
     let state = state.clone();
     std::thread::spawn(move || {
         let done = state.app_db.lock().ok().and_then(|db| crate::kernel::app_db::get_setting(&db, PROMOTED_SETTING).ok().flatten()).is_some();
-        promotion::promote_once(done, || {
+        adapters::promotion::promote_once(done, || {
             if let Ok(db) = state.app_db.lock() {
                 let _ = crate::kernel::app_db::set_setting(&db, PROMOTED_SETTING, &json!(true));
             }
@@ -1162,7 +1160,7 @@ pub(crate) fn conversation_deleted(state: &AppState, conversation: &str) {
 
 /// L’utilisateur a ce fil sous les yeux : ce qui y arrive ne passe pas en plus par la pastille.
 fn is_viewed(conversation: &str) -> bool {
-    pill().viewed.as_deref() == Some(conversation) && APP.get().is_none_or(windows::alfred_focused)
+    pill().viewed.as_deref() == Some(conversation) && APP.get().is_none_or(window::alfred_focused)
 }
 
 /// Le chemin d’un contenu ouvert en grand, et d’aucun autre.
@@ -1173,13 +1171,9 @@ fn shown_path(question: &str, item: &str) -> Option<std::path::PathBuf> {
     viewer::path_of(item.show.as_ref()?).map(std::path::PathBuf::from)
 }
 
-/// Réponse du protocole de la grande vue ([`viewer::SCHEME`]).
-pub(crate) fn shown_bytes(query: &str, range: Option<&str>) -> tauri::http::Response<Vec<u8>> {
-    let Some(state) = shared() else {
-        let mut missing = tauri::http::Response::new(Vec::new());
-        *missing.status_mut() = tauri::http::StatusCode::NOT_FOUND;
-        return missing;
-    };
+/// Ce que répond le protocole de la grande vue.
+fn served(query: &str, range: Option<&str>) -> viewer::Served {
+    let Some(state) = shared() else { return viewer::refused(404) };
     viewer::respond(&*state.port::<dyn crate::documents::api::Showing>(), query, range, shown_path)
 }
 
