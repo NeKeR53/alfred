@@ -3,8 +3,8 @@
  * l’onglet de la page. Rust les garde par espace ; toutes les fenêtres suivent l’événement `badges:changed`.
  */
 import { create } from "zustand";
-import { invoke, onNativeEvent } from "../lib/native";
 import type { ResolvedPage, Snapshot } from "../lib/types";
+import { pagesCore } from "./core/pages";
 import { onCoreCatchUp } from "./coreLag";
 import { useShell } from "./store";
 
@@ -25,7 +25,7 @@ export function startBadges() {
   let version = 0;
   const load = () => {
     const read = ++version;
-    void invoke<Record<string, number>>("badges.list").then(
+    void pagesCore.badgesList<Record<string, number>>().then(
       (counts) => {
         if (read === version) useBadges.setState({ counts: counts ?? {} });
       },
@@ -33,7 +33,7 @@ export function startBadges() {
       (error: unknown) => console.warn("badges.list :", error),
     );
   };
-  onNativeEvent("badges:changed", (payload) => {
+  pagesCore.onBadgesChanged((payload) => {
     version++;
     useBadges.setState({ counts: (payload as Record<string, number> | null) ?? {} });
   });

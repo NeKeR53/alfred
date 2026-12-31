@@ -36,18 +36,16 @@ import {
   coreEvents,
   downloadLocalModel,
   type FeatureStatus,
-  hostOf,
   type LocalModels,
   type LocalOption,
   listModels,
   type ModelList,
   onCoreEvent,
-  PROVIDERS,
-  providerOf,
   readLocalModels,
   readProviders,
   setProvider,
 } from "./core";
+import { hostOf, PROVIDERS, providerOf } from "./providers";
 
 /** Entrée « Autre service… » du choix du service, et « Autres modèles… » du menu. */
 const OTHER = "other";

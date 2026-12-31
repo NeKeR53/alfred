@@ -1,0 +1,470 @@
+/**
+ * Fiche d’un agent (AP-6, AP-55), en modale depuis Réglages › Agents, dans l’ordre où on y pense : nom, icône, mission,
+ * consignes, skills (de l’espace et du poste, sans import, AP-40) et modules (AP-100), dossiers (AP-16,
+ * `AgentFolders.tsx`), outils et serveurs MCP du harnais (AP-102), autorisations et micro, automatisations, modèle. Les modules disent avec quoi il travaille, ils ne
+ * ferment rien. Un skill non coché est fermé par le harnais. Les autorisations sont le mode du harnais, celui d’Alfred d’office. Tout est visible, sans texte
+ * d’explication (AP-42). Une demande d’accord avant un envoi s’écrit dans les consignes (AP-95). Enregistrer vaut accord
+ * (`roster.save`).
+ *
+ * Chemin de chargement : la fiche s’affiche tout de suite avec les champs à saisir et les modules (l’espace ouvert, déjà
+ * en mémoire) ; les skills et les automatisations se lisent en parallèle et remplissent leurs listes à leur arrivée. Les
+ * modèles se lisent quand un harnais est choisi, une fois par lancement ; les serveurs MCP, à l’ouverture et au changement
+ * de harnais, dans un champ qui n’apparaît que s’il y en a. Une liste qui ne répond pas laisse le reste de
+ * la fiche utilisable ; une liste en panne se dit sous son libellé, jamais comme une liste vide.
+ */
+
+import { Trash2 } from "lucide-react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import {
+  Alert,
+  Avatar,
+  Button,
+  Checkbox,
+  CheckboxGroup,
+  ComboBox,
+  type Hue,
+  Modal,
+  Popover,
+  Select,
+  Spinner,
+  Stack,
+  Text,
+  TextArea,
+  TextInput,
+} from "socle-ui";
+import { useT } from "../../i18n";
+import type { AutomationItem, AutomationsList } from "../../lib/automationTypes";
+import { errorMessage } from "../../lib/errors";
+import type { Autonomy, Provider } from "../../lib/harnessTypes";
+import { notify } from "../../shell/notifications";
+import { useShell } from "../../shell/store";
+import {
+  ALL_PROVIDERS,
+  modelOptionLabel,
+  PROVIDER_LABEL,
+  shownModelsOf,
+  threadOf,
+  usableProvider,
+  useAgentPreferences,
+  useAgents,
+  useHarnessCatalog,
+} from "../agent/api";
+import { moduleSecret, useSecrets } from "../aiModels/api";
+import {
+  AgentFolders,
+  AgentIcon,
+  AUTONOMIES,
+  automationsOf,
+  type Choice,
+  core,
+  guessIcon,
+  type HarnessTool,
+  type Loadable,
+  type RosterAgent,
+  readSkills,
+  useAgentFolders,
+  useList,
+} from "../roster/api";
+import type { LookChoice } from "./AgentIconPanel";
+
+const DEFAULT = "default";
+const TOOLS: HarnessTool[] = ["web", "subagents"];
+
+// Le volet d’icône, ses mots de recherche et les dessins de Lucide ne se chargent qu’à son ouverture.
+const AgentIconPanel = lazy(() => import("./AgentIconPanel"));
+
+const readAutomations = async (): Promise<AutomationItem[]> =>
+  (await core.automationsList<AutomationsList | null>())?.automations ?? [];
+
+const nameOf = (choice: LookChoice) => (choice.kind === "list" || choice.kind === "drawing" ? choice.name : undefined);
+
+/** Les choix déjà cochés restent, même absents de la liste lue (skill retiré) : rien ne se perd sans le voir. */
+function withChecked(list: readonly Choice[], checked: readonly string[]): Choice[] {
+  return [...list, ...checked.filter((id) => !list.some((item) => item.id === id)).map((id) => ({ id, label: id }))];
+}
+
+/**
+ * Modèle de l’agent, parmi ceux du harnais choisi que les Réglages affichent. Une liste lente ou en panne n’empêche pas
+ * de garder le modèle de la fiche, ni d’en taper un.
+ */
+function ModelField({
+  provider,
+  value,
+  onChange,
+}: {
+  provider: Provider;
+  value: string;
+  onChange: (model: string) => void;
+}) {
+  const f = useT().roster.form;
+  const cwd = useShell((state) => state.snapshot?.path ?? state.info?.home ?? "");
+  const shown = useAgentPreferences((state) => state.values.shownModels[provider]);
+  const { models, loading, error } = useHarnessCatalog(provider, cwd);
+  const choices: Choice[] = shownModelsOf(models, shown, value || undefined).map((model) => ({
+    id: model.id,
+    label: modelOptionLabel(model),
+    // OpenCode passe par plusieurs services, qui peuvent offrir le même modèle.
+    ...(provider === "opencode" && model.id.includes("/") ? { section: model.id.slice(0, model.id.indexOf("/")) } : {}),
+  }));
+  return (
+    <ComboBox
+      label={f.model}
+      items={withChecked([{ id: DEFAULT, label: f.providerDefault }, ...choices], value ? [value] : [])}
+      value={value || DEFAULT}
+      onChange={(id) => onChange(id && id !== DEFAULT ? id : "")}
+      allowsCustomValue
+      onCreate={(text) => ({ id: text, label: text })}
+      isLoading={loading}
+      loadError={error}
+    />
+  );
+}
+
+/**
+ * Serveurs MCP que ce harnais donne à l’agent, tous d’office. La fiche garde ceux qu’on retire : un serveur ajouté plus
+ * tard est donné. Sans serveur, ou tant que la liste n’est pas lue, le champ n’apparaît pas, sauf si la fiche en retire.
+ */
+function ServersField({
+  provider,
+  removed,
+  onChange,
+}: {
+  provider: Provider;
+  removed: string[];
+  onChange: (removed: string[]) => void;
+}) {
+  const f = useT().roster.form;
+  const cwd = useShell((state) => state.snapshot?.path ?? state.info?.home ?? "");
+  const [servers, setServers] = useState<Loadable<string[]>>({ status: "loading" });
+  useEffect(() => {
+    if (!cwd) return;
+    let alive = true;
+    core.agentsServers<string[] | null>({ provider, cwd }).then(
+      (value) => alive && setServers({ status: "ready", value: value ?? [] }),
+      (error: unknown) => alive && setServers({ status: "error", error: errorMessage(error) }),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [provider, cwd]);
+  const all = [...new Set([...(servers.status === "ready" ? servers.value : []), ...removed])];
+  if (all.length === 0 && servers.status !== "error") return null;
+  return (
+    <ComboBox
+      label={f.servers}
+      selectionMode="multiple"
+      items={all.map((id) => ({ id, label: id }))}
+      value={all.filter((id) => !removed.includes(id))}
+      onChange={(given) => onChange(all.filter((id) => !given.includes(id)))}
+      isLoading={servers.status === "loading"}
+      description={servers.status === "error" ? f.serversFailed(servers.error) : undefined}
+    />
+  );
+}
+
+export function AgentForm({
+  initial,
+  onClose,
+  onRemove,
+}: {
+  initial?: RosterAgent;
+  onClose: () => void;
+  /** Supprime l’agent ; la fiche demande d’abord confirmation. */
+  onRemove?: () => Promise<void>;
+}) {
+  const t = useT();
+  const f = t.roster.form;
+  const [name, setName] = useState(initial?.name ?? "");
+  // L’icône choisie dans le volet ; absente : celle qu’il a.
+  const [chosen, setChosen] = useState<LookChoice>();
+  const [picking, setPicking] = useState(false);
+  const [hue, setHue] = useState<Hue | null>(initial?.hue ?? null);
+  const [mission, setMission] = useState(initial?.mission ?? "");
+  const [instructions, setInstructions] = useState(initial?.instructions ?? "");
+  const [skills, setSkills] = useState<string[]>(initial?.skills ?? []);
+  const [modules, setModules] = useState<string[]>(initial?.modules ?? []);
+  const [removedTools, setRemovedTools] = useState<HarnessTool[]>(initial?.removedTools ?? []);
+  const [removedServers, setRemovedServers] = useState<string[]>(initial?.removedServers ?? []);
+  const alfredProvider = useAgents((state) => state.defaults.provider);
+  const [autonomy, setAutonomy] = useState<string>(initial?.autonomy ?? DEFAULT);
+  const [microphone, setMicrophone] = useState(initial?.microphone ?? !initial);
+  const [provider, setProvider] = useState<string>(initial?.provider ?? DEFAULT);
+  const [model, setModel] = useState(initial?.model ?? "");
+  const [triggers, setTriggers] = useState<string[]>(initial?.triggers ?? []);
+  // Nouvel agent déjà enregistré, dont le logo a échoué : un second essai change sa fiche au lieu de le recréer.
+  const [savedId, setSavedId] = useState(initial?.id);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const listIcon = initial?.icon ?? guessIcon(name, mission);
+  const shownName = name.trim() || f.newTitle;
+  // Ce que la fiche montre : le choix, sinon ce qu’il a. Un logo de marque pas encore cherché garde celui d’avant.
+  const kept = !chosen || chosen.kind === "brand";
+  const shownIcon = chosen?.kind === "list" ? chosen.name : listIcon;
+  const shownGlyph = chosen?.kind === "drawing" ? chosen.glyph : kept ? initial?.glyph : undefined;
+  const shownLogo = chosen?.kind === "image" ? chosen.data : kept ? initial?.iconUrl : undefined;
+  const skillChoices = useList(readSkills);
+  const automations = useList(readAutomations);
+  const read = automations.status === "ready" ? automations.value : [];
+  // Les siennes sans passer par sa fiche (responsable) : montrées cochées, comme dans son panneau.
+  // Elles se changent dans Activité.
+  const linked = initial ? automationsOf(initial.id, read).filter((item) => !initial.triggers.includes(item.id)) : [];
+  const linkedIds = linked.map((item) => item.id);
+  const automationChoices = withChecked(
+    [...linked, ...read.filter((item) => !linkedIds.includes(item.id))].map((item) => ({
+      id: item.id,
+      label: item.name,
+      isDisabled: linkedIds.includes(item.id),
+    })),
+    triggers,
+  );
+  const folders = useAgentFolders(initial?.id);
+  const threadFolder = useAgents((state) => (initial ? threadOf(state.headers, initial.id).thread?.cwd : undefined));
+  const spaceFolder = useShell((state) => state.snapshot?.path ?? "");
+  const installed = useShell((state) => state.snapshot?.modules);
+  const secrets = useSecrets((state) => state.listing);
+  // La mention « Secret » arrive en arrière-plan ; sans réponse, les modules se choisissent quand même.
+  useEffect(() => useSecrets.getState().refresh(), []);
+  const moduleChoices: Choice[] = (installed ?? []).map((module) => ({
+    id: module.id,
+    label: module.name || module.id,
+    ...(moduleSecret(secrets, module.id) ? { description: f.moduleSecret } : {}),
+  }));
+  const goneModules = installed ? modules.filter((id) => !installed.some((module) => module.id === id)) : [];
+
+  // « Celui d’Alfred » : le harnais qu’Alfred lance ici.
+  const harness = provider === DEFAULT ? usableProvider(alfredProvider) : (provider as Provider);
+
+  const submit = async () => {
+    setBusy(true);
+    setError(undefined);
+    const card = {
+      ...(savedId ? { id: savedId, existing: true } : {}),
+      name: name.trim(),
+      // Pas choisie : le cœur garde la sienne (logo compris), ou la tire du métier.
+      ...(chosen?.kind === "list" ? { icon: chosen.name } : {}),
+      hue,
+      mission: mission.trim(),
+      instructions,
+      skills,
+      modules,
+      removedTools,
+      removedServers,
+      autonomy: autonomy === DEFAULT ? null : (autonomy as Autonomy),
+      microphone,
+      provider: provider === DEFAULT ? null : (provider as Provider),
+      model: provider === DEFAULT || !model.trim() ? null : model.trim(),
+      triggers,
+      // Absent tant que la liste n’est pas lue et changée : le cœur garde alors les dossiers tels quels (AP-16).
+      ...(folders.toSave ? { folders: folders.toSave } : {}),
+    };
+    // Logo, image, dessin, ou retour à une icône de la liste (D-722) : après l’enregistrement, qui donne l’identifiant.
+    const look =
+      chosen?.kind === "brand"
+        ? { brand: chosen.brand }
+        : chosen?.kind === "drawing" || chosen?.kind === "image"
+          ? { data: chosen.data }
+          : chosen?.kind === "list" && (initial?.iconUrl || initial?.glyph)
+            ? { icon: chosen.name }
+            : null;
+    const attempt = async () => {
+      const saved = await core.rosterSave<{ id: string }>(card);
+      setSavedId(saved.id);
+      if (look) await core.rosterSetLook({ id: saved.id, ...look });
+      notify({ title: f.saved(card.name), tone: "success" });
+      onClose();
+    };
+    await attempt().catch((failure) => setError(errorMessage(failure)));
+    setBusy(false);
+  };
+
+  const listHelp = (
+    state: Loadable<unknown[]>,
+    loading: string,
+    none: string | undefined,
+    failed: (reason: string) => string,
+  ) =>
+    state.status === "loading"
+      ? loading
+      : state.status === "error"
+        ? failed(state.error)
+        : state.value.length === 0
+          ? none
+          : undefined;
+
+  return (
+    <Modal
+      isOpen
+      size="lg"
+      title={initial ? f.editTitle(initial.name) : f.newTitle}
+      isBusy={busy}
+      actions={
+        initial && onRemove
+          ? [
+              {
+                id: "remove",
+                label: t.roster.settings.remove,
+                icon: <Trash2 size={16} aria-hidden="true" />,
+                danger: true,
+                isDisabled: busy,
+                confirm: {
+                  title: t.roster.settings.removeTitle(initial.name),
+                  message: t.roster.settings.removeMessage,
+                  confirmLabel: t.roster.settings.remove,
+                },
+                onPress: onRemove,
+              },
+            ]
+          : undefined
+      }
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      footer={
+        <>
+          <Button isDisabled={busy} onPress={onClose}>
+            {f.cancel}
+          </Button>
+          <Button
+            variant="primary"
+            isPending={busy}
+            isDisabled={!name.trim() || !mission.trim()}
+            onPress={() => void submit()}
+          >
+            {f.save}
+          </Button>
+        </>
+      }
+    >
+      {error ? (
+        <Alert tone="danger" announce>
+          {error}
+        </Alert>
+      ) : null}
+      {/* Aperçu : l’agent tel que la pastille le montre. L’icône est le bouton qui ouvre son volet (AP-164). */}
+      <Stack direction="row" gap={12} align="center">
+        <Popover
+          isOpen={picking}
+          onOpenChange={setPicking}
+          placement="bottom start"
+          title={f.icon}
+          width="md"
+          trigger={
+            <Avatar
+              isAgent
+              name={shownName}
+              label={f.look.change}
+              onPress={() => undefined}
+              size="lg"
+              icon={<AgentIcon id="" icon={shownIcon} glyph={shownGlyph} size={20} />}
+              {...(hue ? { hue } : {})}
+              {...(shownLogo ? { logo: shownLogo } : {})}
+            />
+          }
+        >
+          <Suspense fallback={<Spinner label={f.look.loading} />}>
+            <AgentIconPanel
+              agentName={name.trim()}
+              value={chosen ? nameOf(chosen) : initial?.iconUrl || initial?.glyph ? undefined : listIcon}
+              current={shownGlyph ?? undefined}
+              hue={hue}
+              onHue={setHue}
+              onChoose={setChosen}
+              onDone={() => setPicking(false)}
+            />
+          </Suspense>
+        </Popover>
+        <Text weight="strong">{shownName}</Text>
+      </Stack>
+      {chosen?.kind === "brand" ? (
+        <Text size="meta" tone="muted">
+          {f.look.brandChosen(chosen.brand)}
+        </Text>
+      ) : null}
+      <TextInput label={f.name} isRequired autoFocus value={name} onChange={setName} placeholder={f.namePlaceholder} />
+      <TextInput label={f.mission} isRequired value={mission} onChange={setMission} />
+      <TextArea label={f.instructions} value={instructions} onChange={setInstructions} minRows={4} />
+      <ComboBox
+        label={f.skills}
+        selectionMode="multiple"
+        items={withChecked(skillChoices.status === "ready" ? skillChoices.value : [], skills)}
+        value={skills}
+        onChange={setSkills}
+        placeholder={f.skillsPlaceholder}
+        isLoading={skillChoices.status === "loading"}
+        description={listHelp(skillChoices, f.skillsLoading, f.skillsNone, f.skillsFailed)}
+      />
+      <ComboBox
+        label={f.modules}
+        selectionMode="multiple"
+        items={withChecked(moduleChoices, modules)}
+        value={modules}
+        onChange={setModules}
+        placeholder={f.modulesPlaceholder}
+        description={goneModules.length ? f.modulesGone(goneModules) : undefined}
+      />
+      <AgentFolders
+        name={name}
+        state={folders.state}
+        draft={folders.draft}
+        troubles={folders.troubles}
+        home={threadFolder || spaceFolder}
+        onChange={folders.edit}
+      />
+      <CheckboxGroup
+        label={f.tools}
+        orientation="horizontal"
+        value={TOOLS.filter((tool) => !removedTools.includes(tool))}
+        onChange={(given) => setRemovedTools(TOOLS.filter((tool) => !given.includes(tool)))}
+      >
+        {TOOLS.map((tool) => (
+          <Checkbox key={tool} value={tool}>
+            {f.toolNames[tool]}
+          </Checkbox>
+        ))}
+      </CheckboxGroup>
+      <ServersField
+        key={`servers-${harness}`}
+        provider={harness}
+        removed={removedServers}
+        onChange={setRemovedServers}
+      />
+      <Select
+        label={f.autonomy}
+        options={[
+          { id: DEFAULT, label: f.autonomyOfAlfred },
+          ...AUTONOMIES.map((id) => ({ id, label: t.agent.composer.autonomies[id] })),
+        ]}
+        value={autonomy}
+        onChange={(id) => setAutonomy(id ?? DEFAULT)}
+      />
+      <Checkbox isSelected={microphone} onChange={setMicrophone}>
+        {f.microphone}
+      </Checkbox>
+      <ComboBox
+        label={f.triggers}
+        selectionMode="multiple"
+        items={automationChoices}
+        value={[...new Set([...linkedIds, ...triggers])]}
+        onChange={(chosen) => setTriggers(chosen.filter((id) => !linkedIds.includes(id)))}
+        isLoading={automations.status === "loading"}
+        description={listHelp(automations, f.triggersLoading, undefined, f.triggersFailed)}
+      />
+      <Select
+        label={f.provider}
+        options={[
+          { id: DEFAULT, label: f.sameAsAlfred },
+          ...ALL_PROVIDERS.map((id) => ({ id, label: PROVIDER_LABEL[id] })),
+        ]}
+        value={provider}
+        onChange={(id) => {
+          setProvider(id ?? DEFAULT);
+          // Un modèle n’existe que chez son harnais ; revenir au harnais de la fiche rend le sien.
+          setModel(id === initial?.provider ? (initial?.model ?? "") : "");
+        }}
+      />
+      {provider === DEFAULT ? null : (
+        <ModelField key={provider} provider={provider as Provider} value={model} onChange={setModel} />
+      )}
+    </Modal>
+  );
+}

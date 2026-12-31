@@ -9,12 +9,12 @@ vi.mock("../../../lib/native");
 
 import { invoke, onNativeEvent, pickFolder } from "../../../lib/native";
 import { SETTINGS_SECTION } from "../../../shell/navigationLayout";
+import { useModulesPage } from "../../../shell/openModules";
 import { useShell } from "../../../shell/store";
+import { type UpdatePolicies, usePolicies } from "../../../shell/updatePolicy";
 import { useApm } from "../../skills/apm";
 import { type SkillsList, useSkills } from "../../skills/store";
 import { pressRowAction, renderSections } from "../../space/sections.test-helper";
-import { type UpdatePolicies, usePolicies } from "../../updates/policy";
-import { useModulesPage } from "./open";
 import { skillBody, useComputerSkillsView, useOfferedSkillsView, useSpaceSkillsView } from "./SkillsTab";
 
 let list: SkillsList;

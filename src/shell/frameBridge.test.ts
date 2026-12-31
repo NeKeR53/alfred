@@ -12,7 +12,8 @@ vi.mock("../lib/native", async (importOriginal) => ({
   pickSaveFile: native.pickSaveFile,
 }));
 
-import { type FrameIdentity, handleFrameRequest, releaseFrame } from "./frameBridge";
+import { handleFrameRequest, releaseFrame } from "./frameBridge";
+import type { FrameIdentity } from "./frameIdentity";
 
 const page: FrameIdentity = { kind: "page", module: "notes", reference: "notes/liste" };
 const own = { kind: "page", module: "notes", reference: "notes/liste" };

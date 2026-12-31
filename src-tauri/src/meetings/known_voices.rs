@@ -117,7 +117,7 @@ pub(super) fn keep_voice_clip(state: &AppState, db: &rusqlite::Connection, voice
         Err(error) => {
             log::warn!("Réunion {id} : extrait de la voix {voice} non gardé ({})", error.message);
             if new_source {
-                crate::kernel::best_effort::remove_file(&path);
+                files::remove_voice_clip(&path);
             }
         }
     }
@@ -157,7 +157,7 @@ pub(super) fn rename_voice(state: &AppState, voice: &str, name: &str) -> AppResu
 pub(super) fn forget_known_voice(state: &AppState, voice: &str) -> AppResult<Value> {
     let path = voice_clip_path(state, voice)?;
     store::forget_voice(&*db(state)?, voice)?;
-    crate::kernel::best_effort::remove_file(&path);
+    files::remove_voice_clip(&path);
     live::emit(state, CHANGED, json!({ "voices": true }));
     voices_list(state)
 }

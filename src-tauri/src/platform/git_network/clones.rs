@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use super::{explain_remote, remote_git, stderr_of};
-use crate::kernel::atomic::{remove_tree, remove_tree_or_log, rename_dir};
+use crate::kernel::adapters::atomic::{remove_tree, remove_tree_or_log, rename_dir};
 use crate::kernel::error::{AppError, AppResult};
 use crate::{platform::git, platform::git_network};
 

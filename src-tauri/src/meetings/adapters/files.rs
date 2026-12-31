@@ -20,6 +20,14 @@ pub(in crate::meetings) fn has_any_sound(files: &[PathBuf]) -> bool {
     files.iter().any(|file| file.exists())
 }
 
+pub(in crate::meetings) fn remove_sound(file: &Path) {
+    crate::kernel::adapters::best_effort::remove_file(file);
+}
+
+pub(in crate::meetings) fn remove_voice_clip(file: &Path) {
+    crate::kernel::adapters::best_effort::remove_file(file);
+}
+
 pub(in crate::meetings) fn is_file(path: &Path) -> bool {
     path.is_file()
 }

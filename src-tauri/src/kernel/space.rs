@@ -1,7 +1,6 @@
 //! Ce que les autres modules peuvent citer sans prendre tout l’espace avec eux : son dossier et ses chemins, les noms
 //! de ses fichiers, la règle des identifiants, l’ouverture de sa base. Rien ici ne cite le reste du cœur (`layering.rs`).
 
-use std::fs;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -201,13 +200,8 @@ impl Space {
     }
 
     pub fn module_ids(&self) -> Vec<String> {
-        let Ok(entries) = fs::read_dir(self.modules_dir()) else { return Vec::new() };
-        let mut ids: Vec<String> = entries
-            .flatten()
-            .filter(|entry| entry.path().join(MODULE_FILE).is_file())
-            .filter_map(|entry| entry.file_name().into_string().ok())
-            .filter(|id| valid_id(id))
-            .collect();
+        let mut ids = super::adapters::space_disk::folders_with(&self.modules_dir(), MODULE_FILE);
+        ids.retain(|id| valid_id(id));
         ids.sort();
         ids
     }

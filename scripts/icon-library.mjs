@@ -1,5 +1,5 @@
 // La bibliothèque d’icônes des agents (AP-164), générée une fois et gardée dans le dépôt :
-// - src/features/roster/iconWords.json : nom Lucide → [mots du nom, mots des étiquettes], en français et en anglais,
+// - src/features/agentSettings/iconWords.json : nom Lucide → [mots du nom, mots des étiquettes], en français et en anglais,
 //   sans accent ni majuscule ; la fiche d’un agent le charge à l’ouverture du panneau seulement ;
 // - src-tauri/src/agents/agent_icon_library.json : nom Lucide → ses formes, pour `set_agent_icon`.
 // Sources : les dessins de lucide-react ; les étiquettes de Lucide (`lucide-tags.json`, le `tags.json` de lucide-static
@@ -56,7 +56,7 @@ for (const name of [...Object.keys(tags), ...Object.keys(extra)].sort()) {
 }
 
 const files = {
-  "src/features/roster/iconWords.json": words,
+  "src/features/agentSettings/iconWords.json": words,
   "src-tauri/src/agents/agent_icon_library.json": drawings,
 };
 const check = process.argv.includes("--check");

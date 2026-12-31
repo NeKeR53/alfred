@@ -165,7 +165,7 @@ pub fn keep_exchanges(state: &AppState, source: &str, relative: &str, title: &st
 
 /// Retire un fichier de la mémoire ; déjà absent, rien à faire.
 pub fn drop_file(state: &AppState, relative: &str) -> AppResult<()> {
-    crate::kernel::best_effort::missing_ok(std::fs::remove_file(files::inside(&folder_of(state)?.1, relative)?))?;
+    crate::kernel::adapters::best_effort::missing_ok(std::fs::remove_file(files::inside(&folder_of(state)?.1, relative)?))?;
     kick();
     state.emit(CHANGED, Value::Null);
     Ok(())
@@ -405,7 +405,7 @@ pub fn forget(folder: &Path, args: &Value) -> AppResult<usize> {
                     }
                 } else if let Some(dir) = sent.parent().filter(|dir| dir.starts_with(folder.join(files::EVENTS_DIR))) {
                     // Un oubli compté sans être fait serait un mensonge : l’échec remonte.
-                    crate::kernel::best_effort::missing_ok(std::fs::remove_dir_all(dir))?;
+                    crate::kernel::adapters::best_effort::missing_ok(std::fs::remove_dir_all(dir))?;
                     removed += 1;
                 }
             }
@@ -446,7 +446,7 @@ pub fn forget(folder: &Path, args: &Value) -> AppResult<usize> {
     for day in days {
         consolidate::reset_day(folder, &day)?;
         // La synthèse du jour sera réécrite sans ce qui a été oublié.
-        crate::kernel::best_effort::missing_ok(std::fs::remove_file(folder.join(files::SYNTHESES_DIR).join("jours").join(format!("{day}.md"))))?;
+        crate::kernel::adapters::best_effort::missing_ok(std::fs::remove_file(folder.join(files::SYNTHESES_DIR).join("jours").join(format!("{day}.md"))))?;
     }
     Ok(removed)
 }

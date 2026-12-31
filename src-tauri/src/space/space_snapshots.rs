@@ -99,8 +99,8 @@ impl TemporaryIndex {
 
 impl Drop for TemporaryIndex {
     fn drop(&mut self) {
-        crate::kernel::best_effort::remove_file(&self.0);
-        crate::kernel::best_effort::remove_file(&self.0.with_extension("index.lock"));
+        crate::kernel::adapters::best_effort::remove_file(&self.0);
+        crate::kernel::adapters::best_effort::remove_file(&self.0.with_extension("index.lock"));
     }
 }
 
@@ -153,7 +153,7 @@ pub fn take(root: &Path) -> AppResult<Option<String>> {
         Ok(tree) => Ok(Some(tree)),
         // Un index de l’utilisateur en pleine fusion (entrées en conflit) : la photo repart d’un index vide.
         Err(_) => {
-            crate::kernel::best_effort::remove_file(&index.0);
+            crate::kernel::adapters::best_effort::remove_file(&index.0);
             repo.git(&["read-tree", "--empty"], &env)?;
             write(&repo).map(Some)
         }

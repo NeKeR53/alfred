@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Code, Modal, Stack as SocleStack } from "socle-ui";
 import { useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
+import { copyText } from "../../lib/clipboard";
 import { errorMessage } from "../../lib/errors";
 import { core } from "./core";
 
@@ -100,7 +101,7 @@ function SecretRevealDialog({ request, onClose }: { request: RevealRequest; onCl
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(await fetchValue());
+      await copyText(await fetchValue());
       setCopied(true);
     } catch (failed) {
       setError(errorMessage(failed));

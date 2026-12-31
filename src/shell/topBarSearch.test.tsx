@@ -5,7 +5,8 @@ vi.mock("../lib/native", async (importOriginal) => ({
   invoke: vi.fn().mockResolvedValue(null),
 }));
 
-import { type FrameIdentity, handleFrameRequest, releaseFrame } from "./frameBridge";
+import { handleFrameRequest, releaseFrame } from "./frameBridge";
+import type { FrameIdentity } from "./frameIdentity";
 import { clearTopBarSearches, topBarQueryOf, useTopBarSearches } from "./topBarSearchStore";
 
 const page: FrameIdentity = { kind: "page", module: "suivi", reference: "suivi/taches" };

@@ -4,7 +4,7 @@
  */
 
 import type { SoundMeter, SoundMeterReading } from "socle-ui";
-import { levelOf } from "../pill/light";
+import { levelOf } from "../../lib/level";
 import { coreEvents } from "./core";
 
 /** Ce que l’onde montre au plus. */

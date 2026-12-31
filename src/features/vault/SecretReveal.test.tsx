@@ -19,7 +19,8 @@ vi.mock("../../lib/native", async (importOriginal) => ({
   pickSaveFile: native.pickSaveFile,
 }));
 
-import { type FrameIdentity, handleFrameRequest } from "../../shell/frameBridge";
+import { handleFrameRequest } from "../../shell/frameBridge";
+import type { FrameIdentity } from "../../shell/frameIdentity";
 import { SecretRevealHost } from "./SecretReveal";
 
 const REF = `alfred-secret-ref:v1:${"a".repeat(43)}`;

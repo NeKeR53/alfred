@@ -4,16 +4,15 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useConfirm } from "socle-ui";
+import { DescriptionList, useConfirm } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import { openExternal } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
-import { KeyValues } from "../modules/api";
+import { authTypeLabel } from "./authTypes";
 import {
-  authTypeLabel,
   bindNeed,
   type ClientInstanceItem,
   type ClientItem,
@@ -161,7 +160,7 @@ export function useClients() {
       message: (
         <Stack gap="md">
           <Text tone="muted">{validation.everValidated ? t.approveModified : t.approveCreated}</Text>
-          <KeyValues
+          <DescriptionList
             items={validation.changes.map((change) => ({
               label: change.instanceLabel ? `${change.instanceLabel} · ${change.label}` : change.label,
               value: validation.everValidated ? (

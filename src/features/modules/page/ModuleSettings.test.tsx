@@ -9,18 +9,18 @@ import { invoke, onNativeEvent, pickFile, pickFolder } from "../../../lib/native
 import type { ModuleSummary, ResolvedFunction, Snapshot } from "../../../lib/types";
 import { SETTINGS_SECTION } from "../../../shell/navigationLayout";
 import { useNotifications } from "../../../shell/notifications";
+import { openModules, useModulesPage } from "../../../shell/openModules";
+import { openModuleSettings, openSettings } from "../../../shell/openSettings";
 import { useShell } from "../../../shell/store";
 import { useModuleAgentConsents } from "../../agent/moduleAgent";
 import { useModuleModels } from "../../agent/moduleModel";
 import { useAgents } from "../../agent/store";
-import { openModuleSettings, openSettings } from "../../settings/open";
+import { type ModuleOverview, useModules } from "../../moduleStore/store";
 import { loadModulePage, settingsTabs } from "../../settings/tabs";
 import type { AiSetupStep } from "../../setup/core";
 import { useOnboarding } from "../../setup/Onboarding";
 import { renderWithSocle } from "../settingsHarness";
-import { type ModuleOverview, useModules } from "../store";
 import ModulePage from "./creation/ModulePage";
-import { openModules, useModulesPage } from "./open";
 
 /**
  * La page d’un module, dans Réglages › Modules : ce qui l’attend, son agent, ses comptes, ce qu’il peut toucher, l’IA

@@ -27,10 +27,10 @@ import type { Commit } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
+import { moduleHue, moduleTile } from "../../shell/moduleTile";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import type { RubricView } from "../../shell/types";
-import { moduleHue, moduleTile } from "../modules/api";
 import { callCore, core, onCoreEvent } from "./core";
 import { parentName, spaceList, useSpaceActions } from "./spaceActions";
 

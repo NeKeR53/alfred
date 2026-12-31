@@ -22,7 +22,7 @@ pub(crate) fn erase_old_sound(state: &AppState, now: chrono::DateTime<chrono::Ut
         let folder = dir(state, &id);
         let sounds = [folder.join("audio.wav"), folder.join("tracks.wav")];
         if files::has_any_sound(&sounds) {
-            sounds.iter().for_each(|file| crate::kernel::best_effort::remove_file(file));
+            sounds.iter().for_each(|file| files::remove_sound(file));
             erased += 1;
             changed(state, &id);
         }

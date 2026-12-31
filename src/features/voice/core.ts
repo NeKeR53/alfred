@@ -1,6 +1,6 @@
 /** Voix d’Alfred : dictée (modèle local) et lecture à voix haute, servies par le backend (`voice.*`). */
 
-import { invoke, onNativeEvent } from "../../lib/native";
+import { invoke, notifySystem, onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 
 /** `qwen` : la voix d’Alfred (Qwen3-TTS en local, voix clonée). */
@@ -73,6 +73,17 @@ export type VoiceEvent =
 
 export const getVoiceSettings = () => invoke<VoiceConfig>("voice.settings.get");
 export const saveVoiceSettings = (config: VoiceConfig) => invoke<VoiceStatus>("voice.settings.set", { config });
+/** Fait parler Alfred avec Kokoro, depuis ces fichiers. */
+export async function chooseKokoro(files: { python: string; model: string; voices: string }) {
+  const config = await getVoiceSettings();
+  return saveVoiceSettings({
+    ...config,
+    ttsBackend: "kokoro",
+    kokoroPython: files.python,
+    kokoroModel: files.model,
+    kokoroVoices: files.voices,
+  });
+}
 export const getVoiceStatus = () => invoke<VoiceStatus>("voice.status");
 
 export interface SystemVoice {
@@ -195,7 +206,21 @@ export const core = {
     invoke<Result>("voice.meetingMic.set", ...args),
   voiceMeetingMicState: <Result = unknown>(...args: [Record<string, unknown>?]) =>
     invoke<Result>("voice.meetingMic.state", ...args),
+  notifySystem: (...args: Parameters<typeof notifySystem>) => notifySystem(...args),
 };
 
 /** Nom choisi par l’appelant (événement qui dépend d’une donnée). */
 export { onNativeEvent as onCoreEvent } from "../../lib/native";
+
+/** Réglages de la conversation vocale continue (AP-12, `src-tauri/src/pill/live.rs`). */
+export interface LiveSettings {
+  /** Silence qui finit une phrase, en millisecondes. */
+  endSilenceMs: number;
+  /** Silence qui finit la conversation, en secondes ; 0 : jamais. */
+  idleSeconds: number;
+  /** Parler pendant qu’Alfred parle coupe sa voix (au casque seulement). */
+  bargeIn: boolean;
+}
+
+export const readLiveSettings = () => invoke<LiveSettings>("pill.live.settings");
+export const saveLiveSettings = (patch: Partial<LiveSettings>) => invoke<LiveSettings>("pill.live.setSettings", patch);

@@ -5,6 +5,7 @@
 import { messages } from "../../i18n";
 import { stopSpeaking } from "../voice/light";
 import { openActivity, stopActivity, stopTask } from "./activities";
+import { openAnnounced } from "./announced";
 import { ANSWER, CARD_TOOL, CHOICE, pathsOf, proposalOf } from "./cards";
 import {
   answerAction,
@@ -17,7 +18,6 @@ import {
   copyFiles,
   copyText,
   openAgent,
-  openAnnounced,
   openConversation,
   openFile,
   openNews,
