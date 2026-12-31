@@ -173,8 +173,8 @@ pub(super) async fn record_opened(
         if matches!(new.kind, Kind::Conversation { .. }) {
             store::set_kind(&db, &id, "conversation")?;
         }
-        store::set_participants(&db, &id, new.participants)?;
-        store::set_people(&db, &id, &new.people)?;
+        still_there(store::set_participants(&db, &id, new.participants)?)?;
+        still_there(store::set_people(&db, &id, &new.people)?)?;
         if new.titled {
             followup::set_titled(&db, &id)?;
         }
@@ -229,7 +229,7 @@ pub(super) async fn record_opened(
     // AP-10 : l’enregistrement se voit dans la pastille, avec les niveaux du son, jusqu’à son arrêt.
     state.port::<dyn Signs>().meeting(state, &id, MeetingSign::Started { title: &new.title, continuous: new.kind != Kind::Meeting });
     let _ = tokio::time::timeout(KNOWN_WAIT, async { tokio::join!(transcriber_known, system_known) }).await;
-    store::get(&*db(state)?, &id)
+    meeting_of(&*db(state)?, &id)
 }
 
 /// Après la boucle d’enregistrement, sur son fil (hors de Tokio) : la réunion passe en transcription, puis la
@@ -285,5 +285,5 @@ pub(super) fn stop_recording(state: &AppState) -> AppResult<Value> {
         return Err(AppError::new("Aucune réunion n’est en cours d’enregistrement."));
     };
     stop.store(true, Ordering::SeqCst);
-    store::get(&*db(state)?, &id)
+    meeting_of(&*db(state)?, &id)
 }

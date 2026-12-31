@@ -514,3 +514,7 @@ impl Automation {
         self.enabled && self.done_at.is_none() && launch::stop_reason(self).is_none()
     }
 }
+
+pub(super) fn existing(db: &crate::kernel::Base, space: &str, id: &str) -> AppResult<Automation> {
+    load(db, space, id)?.ok_or_else(|| AppError::new(format!("L’automatisation « {id} » n’existe pas.")))
+}

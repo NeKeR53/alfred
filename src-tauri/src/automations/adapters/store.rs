@@ -93,10 +93,6 @@ pub(in crate::automations) fn load(db: &Connection, space: &str, id: &str) -> Ap
         .optional()?)
 }
 
-pub(in crate::automations) fn existing(db: &Connection, space: &str, id: &str) -> AppResult<Automation> {
-    load(db, space, id)?.ok_or_else(|| AppError::new(format!("L’automatisation « {id} » n’existe pas.")))
-}
-
 pub(in crate::automations) fn store(db: &Connection, space: &str, automation: &Automation) -> AppResult<()> {
     db.execute(
         "INSERT INTO automations (space, id, name, function, input, instance, trigger, enabled, validated, created_by, created_at, updated_at, secret, action, owner, supervision)

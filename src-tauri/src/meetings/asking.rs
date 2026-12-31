@@ -12,7 +12,7 @@ use std::sync::Arc;
 use crate::kernel::Base;
 
 use super::identity::{self, Kind, Moment};
-use super::{alfred, changed, db, diarize, naming, replay, adapters::store, valid_id, EXPECTED_VOICE_MATCH, VOICE_MATCH};
+use super::{alfred, changed, db, diarize, naming, replay, adapters::store, valid_id, meeting_of, known_people, voice_print, EXPECTED_VOICE_MATCH, VOICE_MATCH};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::text::{close, plain};
 use crate::kernel::state::AppState;
@@ -90,14 +90,14 @@ pub fn unknown(state: &AppState, id: &str, asked: &[Moment]) -> AppResult<Option
 
 /// La voix gardée la plus proche, juste sous le seuil.
 fn resembles(db: &Base, id: &str, speaker: i64, spans: &[(store::Span, Option<i64>)]) -> AppResult<Option<Guess>> {
-    let Some(print) = store::speaker_embedding(db, id, speaker)? else { return Ok(None) };
+    let Some(print) = voice_print(db, id, speaker)? else { return Ok(None) };
     let refused: Vec<String> = identity::marks(db, id)?
         .into_iter()
         .filter(|mark| mark.kind == Kind::Not && identity::speaker_at(spans, mark.at) == Some(speaker))
         .filter_map(|mark| mark.voice)
         .collect();
     let taken: Vec<String> = store::speaker_names(db, id)?.into_iter().map(|(_, (name, _))| name.to_lowercase()).collect();
-    let people = store::people(db, id)?;
+    let people = known_people(db, id)?;
     let threshold = if people.is_empty() { VOICE_MATCH } else { EXPECTED_VOICE_MATCH };
     let mut near: Vec<(f32, store::Voice)> = store::voices(db)?
         .into_iter()
@@ -178,7 +178,7 @@ fn call_in(text: &str, known: &[String]) -> Option<String> {
 /// Le nom que porte la voix de ce moment ; `None` : elle n’en a pas, ou n’est pas encore séparée.
 pub fn name_at(state: &AppState, id: &str, at: Moment) -> AppResult<Option<String>> {
     let db = db(state)?;
-    store::get(&db, id)?;
+    meeting_of(&db, id)?;
     match identity::speaker_at(&identity::spoken(&db, id)?, at) {
         Some(speaker) => identity::name_of(&db, id, speaker),
         None => Ok(identity::marks(&db, id)?.into_iter().rev().find(|mark| mark.kind == Kind::Voice && mark.at == at).and_then(|mark| mark.name)),
@@ -211,7 +211,7 @@ pub fn give(state: &AppState, id: &str, at: Moment, name: &str) -> AppResult<()>
     valid_id(id)?;
     {
         let db = db(state)?;
-        store::get(&db, id)?;
+        meeting_of(&db, id)?;
         let before = identity::Before::read(&db, id)?;
         let voice = voice_of(&db, name)?;
         identity::name_moment(&db, id, at, name, voice.as_deref(), false)?;

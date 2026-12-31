@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
-use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::error::AppResult;
 use crate::voice::api::Word;
 pub use crate::meetings::api::KeptVoice as Voice;
 
@@ -79,32 +79,32 @@ fn people_of(text: Option<String>) -> Vec<String> {
 }
 
 /// Les personnes présentes à une réunion (identifiants de voix enregistrées), vide si rien n’a été dit.
-pub fn people(db: &Connection, id: &str) -> AppResult<Vec<String>> {
+pub fn people(db: &Connection, id: &str) -> AppResult<Option<Vec<String>>> {
     let text: Option<Option<String>> = db.query_row("SELECT people FROM meetings WHERE id = ?1", params![id], |row| row.get(0)).optional()?;
-    text.ok_or_else(not_found).map(people_of)
+    Ok(text.map(people_of))
 }
 
-pub fn set_people(db: &Connection, id: &str, people: &[String]) -> AppResult<()> {
+pub fn set_people(db: &Connection, id: &str, people: &[String]) -> AppResult<bool> {
     let text = (!people.is_empty()).then(|| json!(people).to_string());
     let changed = db.execute("UPDATE meetings SET people = ?2 WHERE id = ?1", params![id, text])?;
     if changed == 0 {
-        return Err(not_found());
+        return Ok(false);
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Le nombre de participants d’une réunion, s’il est connu.
-pub fn participants(db: &Connection, id: &str) -> AppResult<Option<usize>> {
+pub fn participants(db: &Connection, id: &str) -> AppResult<Option<Option<usize>>> {
     let count: Option<Option<i64>> = db.query_row("SELECT participants FROM meetings WHERE id = ?1", params![id], |row| row.get(0)).optional()?;
-    count.ok_or_else(not_found).map(|count| count.map(|c| c.max(1) as usize))
+    Ok(count.map(|count| count.map(|c| c.max(1) as usize)))
 }
 
-pub fn set_participants(db: &Connection, id: &str, count: Option<u32>) -> AppResult<()> {
+pub fn set_participants(db: &Connection, id: &str, count: Option<u32>) -> AppResult<bool> {
     let changed = db.execute("UPDATE meetings SET participants = ?2 WHERE id = ?1", params![id, count])?;
     if changed == 0 {
-        return Err(not_found());
+        return Ok(false);
     }
-    Ok(())
+    Ok(true)
 }
 
 pub fn embedding_to_blob(values: &[f32]) -> Vec<u8> {
@@ -177,17 +177,13 @@ pub fn set_duration(db: &Connection, id: &str, duration_ms: u64) -> AppResult<()
     Ok(())
 }
 
-pub fn rename(db: &Connection, id: &str, title: &str) -> AppResult<()> {
+pub fn rename(db: &Connection, id: &str, title: &str) -> AppResult<bool> {
     let changed = db.execute("UPDATE meetings SET title = ?2 WHERE id = ?1", params![id, title])?;
     if changed == 0 {
-        return Err(not_found());
+        return Ok(false);
     }
     db.execute("UPDATE meeting_search SET text = ?2 WHERE meeting = ?1 AND kind = 'title'", params![id, title])?;
-    Ok(())
-}
-
-pub fn not_found() -> AppError {
-    AppError::new("Cette réunion n’existe plus.")
+    Ok(true)
 }
 
 /// Ajoute un segment transcrit ; rend son numéro.
@@ -326,9 +322,9 @@ pub fn segment_spans(db: &Connection, meeting: &str) -> AppResult<Vec<Span>> {
 
 /// Remplace le segment `idx` par plusieurs `(début, fin, texte)`, à sa place : les segments suivants sont
 /// renumérotés, pour que les numéros restent uniques et dans l’ordre du temps (la page les prend pour clés).
-pub fn split_segment(db: &mut Connection, meeting: &str, idx: i64, parts: &[(u64, u64, String)]) -> AppResult<()> {
+pub fn split_segment(db: &mut Connection, meeting: &str, idx: i64, parts: &[(u64, u64, String)]) -> AppResult<bool> {
     if parts.is_empty() {
-        return Ok(());
+        return Ok(true);
     }
     let shift = parts.len() as i64 - 1;
     let mut words = words_of(db, meeting, idx)?;
@@ -340,7 +336,7 @@ pub fn split_segment(db: &mut Connection, meeting: &str, idx: i64, parts: &[(u64
     let kept: Option<(Option<i64>, Option<i64>, Option<String>)> = tx
         .query_row("SELECT speaker, track, ask FROM meeting_segments WHERE meeting = ?1 AND idx = ?2", params![meeting, idx], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
         .optional()?;
-    let Some((speaker, track, ask)) = kept else { return Err(AppError::new("Ce passage n’existe plus.")) };
+    let Some((speaker, track, ask)) = kept else { return Ok(false) };
     // En deux temps, par des numéros négatifs : la clé (réunion, numéro) reste unique à chaque ligne modifiée.
     tx.execute("UPDATE meeting_segments SET idx = -(idx + ?3) - 1 WHERE meeting = ?1 AND idx > ?2", params![meeting, idx, shift])?;
     tx.execute("UPDATE meeting_segments SET idx = -idx - 1 WHERE meeting = ?1 AND idx < 0", params![meeting])?;
@@ -361,7 +357,7 @@ pub fn split_segment(db: &mut Connection, meeting: &str, idx: i64, parts: &[(u64
         set_segment_words(&tx, meeting, at, &words.drain(..taken).collect::<Vec<_>>())?;
     }
     tx.commit()?;
-    Ok(())
+    Ok(true)
 }
 
 pub struct Speaker {
@@ -444,7 +440,7 @@ pub fn named_speakers(db: &Connection, meeting: &str) -> AppResult<Vec<NamedSpea
     Ok(rows)
 }
 
-pub fn speaker_embedding(db: &Connection, meeting: &str, speaker: i64) -> AppResult<Option<Vec<f32>>> {
+pub fn speaker_embedding(db: &Connection, meeting: &str, speaker: i64) -> AppResult<Option<Option<Vec<f32>>>> {
     let blob: Option<Option<Vec<u8>>> = db
         .query_row(
             "SELECT embedding FROM meeting_speakers WHERE meeting = ?1 AND speaker = ?2",
@@ -452,10 +448,7 @@ pub fn speaker_embedding(db: &Connection, meeting: &str, speaker: i64) -> AppRes
             |row| row.get(0),
         )
         .optional()?;
-    match blob {
-        None => Err(AppError::new("Ce locuteur n’existe pas dans la réunion.")),
-        Some(blob) => Ok(blob.map(|bytes| blob_to_embedding(&bytes)).filter(|e| !e.is_empty())),
-    }
+    Ok(blob.map(|blob| blob.map(|bytes| blob_to_embedding(&bytes)).filter(|e| !e.is_empty())))
 }
 
 pub fn set_speaker(db: &Connection, meeting: &str, speaker: i64, name: Option<&str>, voice: Option<&str>) -> AppResult<()> {
@@ -466,17 +459,17 @@ pub fn set_speaker(db: &Connection, meeting: &str, speaker: i64, name: Option<&s
     Ok(())
 }
 
-pub fn set_summary(db: &Connection, meeting: &str, summary: &Value) -> AppResult<()> {
+pub fn set_summary(db: &Connection, meeting: &str, summary: &Value) -> AppResult<bool> {
     let changed = db.execute("UPDATE meetings SET summary = ?2 WHERE id = ?1", params![meeting, summary.to_string()])?;
     if changed == 0 {
-        return Err(not_found());
+        return Ok(false);
     }
     db.execute("DELETE FROM meeting_search WHERE meeting = ?1 AND kind = 'summary'", params![meeting])?;
     db.execute(
         "INSERT INTO meeting_search (meeting, kind, ref, text) VALUES (?1, 'summary', NULL, ?2)",
         params![meeting, summary_text(summary)],
     )?;
-    Ok(())
+    Ok(true)
 }
 
 /// Le texte d’un compte rendu, pour la recherche.
@@ -556,8 +549,8 @@ pub fn list(db: &Connection) -> AppResult<Vec<Value>> {
     Ok(rows)
 }
 
-pub fn get(db: &Connection, id: &str) -> AppResult<Value> {
-    db.query_row(&format!("{SELECT} WHERE id = ?1"), params![id], meeting_row).optional()?.ok_or_else(not_found)
+pub fn get(db: &Connection, id: &str) -> AppResult<Option<Value>> {
+    Ok(db.query_row(&format!("{SELECT} WHERE id = ?1"), params![id], meeting_row).optional()?)
 }
 
 pub fn delete(db: &Connection, id: &str) -> AppResult<()> {
@@ -721,7 +714,7 @@ mod tests {
         )
         .unwrap();
         set_summary(&db, "r1", &json!({ "summary": "Réunion sur le budget.", "decisions": ["Valider le prévisionnel"], "actions": [{ "owner": "Marie", "task": "Envoyer le tableau", "due": "vendredi" }] })).unwrap();
-        let meeting = get(&db, "r1").unwrap();
+        let meeting = get(&db, "r1").unwrap().unwrap();
         assert_eq!((meeting["segments"].as_i64(), meeting["speakers"].as_i64()), (Some(2), Some(1)));
         assert!(meeting["diarized"].as_bool().unwrap());
         assert_eq!(speakers(&db, "r1").unwrap()[0]["name"], "Locuteur 1");
@@ -734,7 +727,7 @@ mod tests {
         assert_eq!(search(&db, "comité", 10).unwrap()[0]["kind"], "title");
         delete(&db, "r1").unwrap();
         assert!(search(&db, "budget", 10).unwrap().is_empty());
-        assert!(get(&db, "r1").is_err());
+        assert!(get(&db, "r1").unwrap().is_none());
     }
 
     #[test]
@@ -756,6 +749,6 @@ mod tests {
         assert_eq!(search(&db, "budgetaire", 10).unwrap()[0]["startMs"], 20_000);
         assert_eq!(search(&db, "courte", 10).unwrap()[0]["segment"], 2);
         assert!(search(&db, "long passage", 10).unwrap().is_empty());
-        assert!(split_segment(&mut db, "r1", 9, &parts).is_err());
+        assert!(!split_segment(&mut db, "r1", 9, &parts).unwrap());
     }
 }

@@ -24,8 +24,9 @@ pub(super) fn record(
     control: &alfred::Control,
     settled: tokio::sync::oneshot::Sender<()>,
 ) -> Result<(), String> {
-    let mut mix = audio_file::create(&audio_path(state, id), 1)?;
-    let mut tracks = audio_file::create(&dir(state, id).join("tracks.wav"), 2)?;
+    let unwritable = |error: hound::Error| crate::kernel::i18n::fr(format!("écriture du son impossible : {error}"));
+    let mut mix = audio_file::create(&audio_path(state, id), 1).map_err(unwritable)?;
+    let mut tracks = audio_file::create(&dir(state, id).join("tracks.wav"), 2).map_err(unwritable)?;
     // Le micro sans l’écho des haut-parleurs, et le son du système au même instant, un peu en retard sur le mélange.
     let mut echo = echo::Echo::default();
     let (mut clean, mut far) = (Vec::new(), Vec::new());

@@ -123,9 +123,40 @@ pub fn audio_path(state: &AppState, id: &str) -> PathBuf {
     dir(state, id).join("audio.wav")
 }
 
+fn unreadable_sound(error: std::io::Error) -> String {
+    crate::kernel::i18n::fr(format!("lecture du son impossible : {error}"))
+}
+
+fn not_found() -> AppError {
+    AppError::new("Cette réunion n’existe plus.")
+}
+
+/// Une écriture qui n’a touché aucune ligne : la réunion n’existe plus.
+fn still_there(changed: bool) -> AppResult<()> {
+    changed.then_some(()).ok_or_else(not_found)
+}
+
+/// La réunion telle que la page la lit.
+fn meeting_of(db: &crate::kernel::Base, id: &str) -> AppResult<Value> {
+    store::get(db, id)?.ok_or_else(not_found)
+}
+
+fn known_people(db: &crate::kernel::Base, id: &str) -> AppResult<Vec<String>> {
+    store::people(db, id)?.ok_or_else(not_found)
+}
+
+fn known_participants(db: &crate::kernel::Base, id: &str) -> AppResult<Option<usize>> {
+    store::participants(db, id)?.ok_or_else(not_found)
+}
+
+/// L’empreinte d’un locuteur de la réunion, s’il en a une.
+fn voice_print(db: &crate::kernel::Base, id: &str, speaker: i64) -> AppResult<Option<Vec<f32>>> {
+    store::speaker_embedding(db, id, speaker)?.ok_or_else(|| AppError::new("Ce locuteur n’existe pas dans la réunion."))
+}
+
 fn valid_id(id: &str) -> AppResult<()> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        return Err(store::not_found());
+        return Err(not_found());
     }
     Ok(())
 }
@@ -179,7 +210,7 @@ fn set_status(state: &AppState, id: &str, status: &str, error: Option<&str>) {
 
 fn add_notice(state: &AppState, id: &str, notice: &str) {
     if let Ok(db) = db(state) {
-        let current: Option<String> = store::get(&db, id).ok().and_then(|m| m["notice"].as_str().map(str::to_string));
+        let current: Option<String> = meeting_of(&db, id).ok().and_then(|m| m["notice"].as_str().map(str::to_string));
         let text = match current {
             Some(current) if current.contains(notice) => current,
             Some(current) => format!("{current}\n{notice}"),
