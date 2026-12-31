@@ -423,11 +423,5 @@ pub trait Embeddings: Send + Sync {
     fn missing_model(&self) -> AppError;
     /// Les modules que la recherche par le sens ne lit pas.
     fn excluded(&self, state: &AppState) -> AppResult<BTreeSet<String>>;
-    fn serving(&self, state: &AppState) -> bool;
-    fn status(&self, state: &AppState) -> Value;
-    /// La commande `semantic.download`.
-    fn download<'a>(&'a self, state: &'a Arc<AppState>) -> BoxFuture<'a, Option<AppResult<Value>>>;
-    fn remove_former(&self, state: &AppState, repo: &str) -> AppResult<()>;
-    fn provider_changed(&self);
     fn warm(&self, state: &Arc<AppState>);
 }

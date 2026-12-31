@@ -27,9 +27,8 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::agents::api::{Harness, ModuleAgents};
+use crate::ai::api::{harness_name, simple_value, AgentModels, ModelChoice, HARNESSES};
 use crate::ai::ai_providers::{Provider, RemoteProvider};
-use crate::agents::api::{simple_value, Provider as Harnais, Roster, Sessions, PROVIDERS};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
@@ -143,7 +142,7 @@ pub fn harness_secret(state: &AppState, provider: &str, model: Option<&str>) -> 
 // ---------------------------------------------------------------------------------------------------------------
 
 fn harness_label(provider: &str, model: Option<&str>) -> String {
-    let name = Harnais::label_of(provider);
+    let name = harness_name(provider);
     match model.filter(|model| !model.trim().is_empty()) {
         Some(model) => format!("{name} ({model})"),
         None => format!("{name} (modèle par défaut)"),
@@ -163,14 +162,14 @@ pub fn check_start(state: &AppState, provider: &str, model: Option<&str>, module
 
 /// La conversation tourne-t-elle sur un modèle secret ? Sans session vivante, non : rien ne le garantit.
 pub fn conversation_secret(state: &AppState, conversation: &str) -> bool {
-    state.port::<dyn Sessions>().harness_of(state, conversation).is_some_and(|harness| {
+    state.port::<dyn AgentModels>().of_conversation(state, conversation).is_some_and(|harness| {
         harness.provider.as_deref().is_some_and(|provider| harness_secret(state, provider, harness.model.as_deref()))
     })
 }
 
 /// « OpenCode · qwen3 », « Codex · modèle par défaut ».
 pub fn harness_title(provider: &str, model: Option<&str>) -> String {
-    let name = Harnais::label_of(provider);
+    let name = harness_name(provider);
     format!("{name} · {}", plain_model(model).unwrap_or("modèle par défaut"))
 }
 
@@ -181,7 +180,7 @@ fn plain_model(model: Option<&str>) -> Option<&str> {
 
 /// Consigne rendue à l’agent qui touche un module secret au modèle propre : confier le travail à un délégué de ce module.
 /// `detail.code = "module-model"`.
-fn delegate_instead(module: &str, harness: &Harness) -> AppError {
+fn delegate_instead(module: &str, harness: &ModelChoice) -> AppError {
     let title = harness_title(harness.provider.as_deref().unwrap_or_default(), harness.model.as_deref());
     let detail = json!({ "code": "module-model", "module": module, "provider": harness.provider, "model": harness.model, "secret": true });
     AppError::with_detail(
@@ -197,7 +196,7 @@ pub fn guard_module(state: &AppState, conversation: &str, module: &str) -> AppRe
     if !module_secret(state, module) || conversation_secret(state, conversation) {
         return Ok(());
     }
-    match state.port::<dyn ModuleAgents>().module_harness(state, module) {
+    match state.port::<dyn AgentModels>().of_module(state, module) {
         Some(harness) if harness.provider.as_deref().is_some_and(|provider| harness_secret(state, provider, harness.model.as_deref())) => {
             Err(delegate_instead(module, &harness))
         }
@@ -212,7 +211,7 @@ pub fn guard_module_for_agent(state: &AppState, agent: &str, module: &str) -> Ap
     if !module_secret(state, module) {
         return Ok(());
     }
-    let definition = state.port::<dyn Roster>().usable(state, agent)?.definition;
+    let definition = state.port::<dyn AgentModels>().of_agent(state, agent)?;
     if definition.provider.as_deref().is_some_and(|provider| harness_secret(state, provider, definition.model.as_deref())) {
         return Ok(());
     }
@@ -286,7 +285,7 @@ fn set_model(state: &AppState, args: &Value) -> AppResult<Value> {
         }
         "harness" => {
             let provider: String = arg(args, "provider")?;
-            if !PROVIDERS.contains(&provider.as_str()) {
+            if !HARNESSES.contains(&provider.as_str()) {
                 return Err(AppError::new(format!("Harnais inconnu : « {provider} ».")));
             }
             if model != ANY_MODEL {

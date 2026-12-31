@@ -11,7 +11,8 @@
 //! Une version plus ancienne relit les mêmes clés : `here` y vaut « jamais réglé ».
 
 use super::*;
-use crate::skills::api::ModuleSkills;
+use crate::ai::adapters::module_manifests;
+use crate::space::api::plugs::{held, ModuleAdditions};
 
 /// Trace de la reprise : `{ "version": 1, "at": …, "before": { clé: ancienne valeur } }`.
 const DONE_SETTING: &str = "ai.upgrade";
@@ -49,7 +50,7 @@ pub(super) fn run(state: &AppState) -> AppResult<bool> {
 }
 
 /// Les réglages dont la reprise dépend, tels qu’ils sont rangés. `None` : la reprise est déjà faite.
-fn snapshot(db: &rusqlite::Connection) -> AppResult<Option<BTreeMap<String, Value>>> {
+fn snapshot(db: &crate::kernel::Base) -> AppResult<Option<BTreeMap<String, Value>>> {
     if crate::kernel::app_db::get_setting(db, DONE_SETTING)?.is_some() {
         return Ok(None);
     }
@@ -154,7 +155,7 @@ fn known_modules(state: &AppState, before: &BTreeMap<String, Value>) -> Online {
     let mut spaces: BTreeSet<String> = recent.chain(before.get(LAST_SPACE).and_then(Value::as_str)).map(str::to_string).collect();
     spaces.extend(state.try_space().map(|space| space.root.to_string_lossy().into_owned()));
 
-    let skills = state.port::<dyn ModuleSkills>();
+    let skills = held::<dyn ModuleAdditions>();
     // Chaque espace dans son fil : un disque réseau muet ne retient pas les autres.
     let (sender, receiver) = std::sync::mpsc::channel();
     for space in &spaces {
@@ -177,17 +178,10 @@ fn known_modules(state: &AppState, before: &BTreeMap<String, Value>) -> Online {
 }
 
 /// Les services en ligne proposés par les modules d’un espace, sans rien y écrire. `None` : dossier injoignable.
-fn online_entries(skills: &dyn ModuleSkills, root: &std::path::Path) -> Option<BTreeSet<String>> {
-    let modules = std::fs::read_dir(root.join(crate::kernel::space::MODULES_DIR)).ok()?;
+fn online_entries(skills: &dyn ModuleAdditions, root: &std::path::Path) -> Option<BTreeSet<String>> {
+    let manifests = module_manifests::read(&root.join(crate::kernel::space::MODULES_DIR), crate::kernel::space::MODULE_FILE)?;
     let mut entries = BTreeSet::new();
-    for dir in modules {
-        let dir = dir.ok()?;
-        let id = dir.file_name().to_string_lossy().into_owned();
-        let text = match std::fs::read_to_string(dir.path().join(crate::kernel::space::MODULE_FILE)) {
-            Ok(text) => text,
-            Err(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => continue,
-            Err(_) => return None,
-        };
+    for (id, text) in manifests {
         let Ok(mut manifest) = serde_json::from_str::<crate::space::api::ModuleManifest>(&text) else { continue };
         manifest.id = id;
         skills.merge(root, &mut manifest);
@@ -206,7 +200,7 @@ pub fn adopt_space(state: &AppState, root: &std::path::Path) -> AppResult<()> {
     if !read_online(&*state.app_db()?)?.is_some_and(|online| online.unread_spaces.contains(&path)) {
         return Ok(());
     }
-    let Some(entries) = online_entries(state.port::<dyn ModuleSkills>().as_ref(), root) else { return Ok(()) };
+    let Some(entries) = online_entries(held::<dyn ModuleAdditions>().as_ref(), root) else { return Ok(()) };
     let db = state.app_db()?;
     let Some(mut online) = read_online(&db)? else { return Ok(()) };
     online.unread_spaces.remove(&path);

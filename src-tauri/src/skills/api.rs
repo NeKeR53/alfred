@@ -23,7 +23,7 @@ pub mod shell;
 pub mod skill_files;
 
 /// Les identifiants des harnais, dans l’ordre où leurs dossiers de skills se lisent.
-pub const PROVIDERS: [&str; 3] = ["claude", "codex", "opencode"];
+pub use crate::ai::api::HARNESSES as PROVIDERS;
 
 /// Pourquoi une écriture part sans carte.
 pub const FREE_REASON: &str = "sans carte, l’autonomie de la conversation ne la demande pas";

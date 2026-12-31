@@ -22,6 +22,8 @@ use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 use crate::voice::api::Cast;
 
+use crate::ai::api::{AgentModels, ModelChoice, Workforce};
+
 struct Fiches;
 
 impl Roster for Fiches {
@@ -30,12 +32,6 @@ impl Roster for Fiches {
     }
     fn find(&self, state: &AppState, id: &str) -> AppResult<Option<Agent>> {
         crate::agents::agent_roster::find(state, id)
-    }
-    fn usable(&self, state: &AppState, id: &str) -> AppResult<Agent> {
-        crate::agents::agent_roster::usable(state, id)
-    }
-    fn routable(&self, state: &AppState) -> AppResult<Vec<Routable>> {
-        crate::agents::agent_roster::routable(state)
     }
     fn agent_of(&self, state: &AppState, conversation: &str) -> String {
         crate::agents::agent_roster::agent_of(state, conversation)
@@ -295,9 +291,6 @@ impl PageAgents for MarketplacePages {
 struct PerModule;
 
 impl ModuleAgents for PerModule {
-    fn module_harness(&self, state: &AppState, module: &str) -> Option<Harness> {
-        crate::agents::module_agent::module_harness(state, module)
-    }
     fn agent_problems(&self, agent: &crate::space::api::ModuleAgent) -> Vec<String> {
         crate::agents::module_agent::agent_problems(agent)
     }
@@ -321,10 +314,45 @@ impl PageFollowers for Unattended {
     }
 }
 
+struct Stamped;
+
+fn choice(harness: Harness) -> ModelChoice {
+    ModelChoice { provider: harness.provider, model: harness.model }
+}
+
+impl AgentModels for Stamped {
+    fn of_conversation(&self, state: &AppState, conversation: &str) -> Option<ModelChoice> {
+        super::session::harness_of(state, conversation).map(choice)
+    }
+    fn of_module(&self, state: &AppState, module: &str) -> Option<ModelChoice> {
+        crate::agents::module_agent::module_harness(state, module).map(choice)
+    }
+    fn of_agent(&self, state: &AppState, agent: &str) -> AppResult<ModelChoice> {
+        let definition = crate::agents::agent_roster::usable(state, agent)?.definition;
+        Ok(ModelChoice { provider: definition.provider, model: definition.model })
+    }
+}
+
+struct Crew;
+
+impl Workforce for Crew {
+    fn routable(&self, state: &AppState) -> AppResult<Vec<Routable>> {
+        crate::agents::agent_roster::routable(state)
+    }
+    fn name_of(&self, state: &AppState, agent: &str) -> Option<String> {
+        crate::agents::agent_roster::find(state, agent).ok().flatten().map(|found| found.definition.name)
+    }
+    fn agent_of(&self, state: &AppState, conversation: &str) -> String {
+        crate::agents::agent_roster::agent_of(state, conversation)
+    }
+}
+
 pub fn register(ports: &Ports) {
     ports.provide::<dyn SessionGates>(Arc::new(Guards));
     ports.provide::<dyn AgentDesk>(Arc::new(Desk));
     ports.provide::<dyn PageAgents>(Arc::new(MarketplacePages));
+    ports.provide::<dyn AgentModels>(Arc::new(Stamped));
+    ports.provide::<dyn Workforce>(Arc::new(Crew));
     ports.provide::<dyn Roster>(Arc::new(Fiches));
     ports.provide::<dyn Sessions>(Arc::new(Harnesses));
     ports.provide::<dyn Conversations>(Arc::new(Kept));

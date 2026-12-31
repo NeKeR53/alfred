@@ -4,9 +4,7 @@
 //! d’autres contrats. Un appelant passe par `state.port::<dyn documents::api::…>()` (`docs/domaines.md`).
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use futures_util::future::BoxFuture;
 use serde_json::Value;
 
 use crate::kernel::error::{AppError, AppResult};
@@ -91,13 +89,3 @@ pub trait Showing: Send + Sync {
     fn as_pdf(&self, path: &Path, options: &Options<'_>) -> AppResult<Option<PathBuf>>;
 }
 
-/// Les modèles locaux de lecture d’image (OCR et vision).
-pub trait Models: Send + Sync {
-    fn ocr_status(&self, state: &AppState) -> Value;
-    /// Lance le téléchargement et rend l’état.
-    fn download_ocr(&self, state: &Arc<AppState>) -> AppResult<Value>;
-    /// Le moteur de vision local est là et son modèle est prêt.
-    fn vision_ready(&self, state: &AppState) -> bool;
-    /// Les commandes `vision.*` de l’interface.
-    fn vision_command<'a>(&'a self, state: &'a Arc<AppState>, command: &'a str, args: &'a Value) -> BoxFuture<'a, Option<AppResult<Value>>>;
-}
