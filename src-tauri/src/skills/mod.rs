@@ -23,8 +23,6 @@ pub mod provide;
 pub use api::{prefix_commands, Skill, SKILLS_DIR};
 
 use std::collections::HashSet;
-use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -33,6 +31,7 @@ use serde_json::{json, Value};
 use crate::kernel::error::{arg, AppError, AppResult};
 use crate::kernel::space::{slug, valid_id, Space};
 use crate::kernel::state::AppState;
+use crate::skills::adapters::{skill_dirs, tree};
 use crate::skills::api::shell::{self, Shell};
 use crate::skills::api::skill_files::{header_description, header_name, skill_roots};
 use crate::skills::api::{Grants, Workshop, SKIPPED};
@@ -110,23 +109,10 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
     Some(result)
 }
 
-/// Début d’un fichier texte : assez pour son en-tête YAML.
-fn read_head(path: &Path, limit: u64) -> Option<String> {
-    let mut text = Vec::new();
-    fs::File::open(path).ok()?.take(limit).read_to_end(&mut text).ok()?;
-    Some(String::from_utf8_lossy(&text).into_owned())
-}
-
-/// `SKILL.md` d’un dossier, s’il est un vrai fichier (pas un lien symbolique).
-fn skill_file(dir: &Path) -> Option<PathBuf> {
-    let file = dir.join(SKILL_FILE);
-    fs::symlink_metadata(&file).ok()?.is_file().then_some(file)
-}
-
 fn describe(dir: &Path, file: &Path) -> Skill {
     Skill {
         name: dir.file_name().unwrap_or_default().to_string_lossy().into_owned(),
-        description: read_head(file, HEAD_BYTES).as_deref().and_then(header_description),
+        description: skill_dirs::head(file, HEAD_BYTES).as_deref().and_then(header_description),
         dir: dir.to_string_lossy().into_owned(),
         path: file.to_string_lossy().into_owned(),
         active: false,
@@ -145,17 +131,12 @@ fn describe(dir: &Path, file: &Path) -> Skill {
 /// Dossier d’un skill de `skills/`, s’il existe (un `SKILL.md`, vrai fichier).
 pub fn space_skill_dir(root: &Path, name: &str) -> Option<PathBuf> {
     let dir = root.join(SKILLS_DIR).join(name);
-    (valid_id(name) && skill_file(&dir).is_some()).then_some(dir)
+    (valid_id(name) && skill_dirs::own_card(&dir).is_some()).then_some(dir)
 }
 
-fn skill_dirs(root: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(root) else { return Vec::new() };
-    entries
-        .flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-        .filter(|entry| entry.file_name().to_str().is_some_and(valid_id))
-        .map(|entry| entry.path())
-        .collect()
+/// Les dossiers de `root` dont le nom est celui d’un skill.
+fn named_folders(root: &Path) -> Vec<PathBuf> {
+    skill_dirs::folders(root).into_iter().filter(|dir| dir.file_name().and_then(|name| name.to_str()).is_some_and(valid_id)).collect()
 }
 
 /// Skills de l’espace (`skills/<nom>/SKILL.md`), puis ceux posés par APM (`.alfred/apm/.agents/skills/`) dont le nom
@@ -163,20 +144,20 @@ fn skill_dirs(root: &Path) -> Vec<PathBuf> {
 pub fn space_skills(space: &Space) -> AppResult<Vec<Skill>> {
     let active: HashSet<String> = space.manifest()?.active_skills.into_iter().collect();
     let mut modules = crate::skills::skill_modules::modules_by_skill(space);
-    let mut skills: Vec<Skill> = skill_dirs(&space.root.join(SKILLS_DIR))
+    let mut skills: Vec<Skill> = named_folders(&space.root.join(SKILLS_DIR))
         .into_iter()
         .filter_map(|dir| {
-            let file = skill_file(&dir)?;
+            let file = skill_dirs::own_card(&dir)?;
             Some(describe(&dir, &file))
         })
         .take(MAX_LISTED)
         .collect();
     let taken: HashSet<String> = skills.iter().map(|skill| skill.name.clone()).collect();
-    let apm_dirs = skill_dirs(&crate::skills::skills_apm::skills_root(&space.root));
+    let apm_dirs = named_folders(&crate::skills::skills_apm::skills_root(&space.root));
     if !apm_dirs.is_empty() {
         let packages = crate::skills::skills_apm::packages(&crate::skills::skills_apm::project_dir(space)).unwrap_or_default();
         for dir in apm_dirs.into_iter().take(MAX_LISTED.saturating_sub(skills.len())) {
-            let Some(file) = skill_file(&dir) else { continue };
+            let Some(file) = skill_dirs::own_card(&dir) else { continue };
             let mut skill = describe(&dir, &file);
             if taken.contains(&skill.name) {
                 continue;
@@ -199,11 +180,11 @@ pub fn space_skills(space: &Space) -> AppResult<Vec<Skill>> {
 }
 
 /// Harnais qui lit un dossier de skills, d’après son chemin.
-fn origin_of(root: &Path) -> &'static str {
+fn origin_of(root: &Path, codex_home: Option<&Path>) -> &'static str {
     let text = root.to_string_lossy().replace('\\', "/");
     if text.contains("/.claude/") {
         "Claude Code"
-    } else if text.contains("/.codex/") || std::env::var_os("CODEX_HOME").is_some_and(|codex| root.starts_with(codex)) {
+    } else if text.contains("/.codex/") || codex_home.is_some_and(|codex| root.starts_with(codex)) {
         "Codex"
     } else if text.contains("/.agents/") {
         "Agents"
@@ -230,22 +211,13 @@ pub fn local_skills(space: &Space, home: &Option<PathBuf>) -> Vec<Skill> {
     let mut seen = HashSet::new();
     let mut skills = Vec::new();
     for root in skill_roots(&space.root, home) {
-        let Ok(entries) = fs::read_dir(&root) else { continue };
-        for entry in entries.flatten().take(MAX_LISTED) {
-            // Un skill installé par lien symbolique (gestionnaire de paquets) reste un skill du poste.
-            let dir = entry.path();
-            if !dir.is_dir() {
-                continue;
-            }
-            let file = dir.join(SKILL_FILE);
-            if !file.is_file() {
-                continue;
-            }
+        // Un skill installé par lien symbolique (gestionnaire de paquets) reste un skill du poste.
+        for (dir, file) in skill_dirs::linked_skills(&root, MAX_LISTED) {
             let mut skill = describe(&dir, &file);
             if !seen.insert(skill.name.clone()) {
                 continue;
             }
-            skill.origin = Some(origin_of(&root).to_string());
+            skill.origin = Some(origin_of(&root, crate::kernel::layout::codex_home().as_deref()).to_string());
             skill.folder = Some(shown_folder(&root, home));
             skill.in_space = in_space.contains(&import_name(&dir, &file));
             skill.active = active.contains(&skill.dir);
@@ -268,8 +240,8 @@ pub fn skills_named(space: &Space, home: &Option<PathBuf>, names: &[String]) -> 
 /// Les mêmes, pour les montrer à l’utilisateur : un dossier de skills illisible est une erreur, pas une absence.
 pub fn read_skills_named(space: &Space, home: &Option<PathBuf>, names: &[String]) -> AppResult<Vec<Skill>> {
     for root in [space.root.join(SKILLS_DIR), crate::skills::skills_apm::skills_root(&space.root)] {
-        match fs::read_dir(&root) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+        match skill_dirs::listing_error(&root) {
+            Some(error) if error.kind() != std::io::ErrorKind::NotFound => {
                 return Err(AppError::new(format!("Le dossier de skills « {} » est illisible : {error}", root.display())));
             }
             _ => {}
@@ -293,12 +265,12 @@ fn named_among(mut found: Vec<Skill>, space: &Space, home: &Option<PathBuf>, nam
 
 /// Le dossier d’un skill connu (de l’espace, d’APM ou du poste), tel que la liste le donne.
 pub fn known_dir(space: &Space, home: &Option<PathBuf>, dir: &Path) -> AppResult<PathBuf> {
-    let wanted = crate::platform::programs::real(dir);
+    let wanted = skill_dirs::real(dir);
     space_skills(space)?
         .into_iter()
         .chain(local_skills(space, home))
         .map(|skill| PathBuf::from(skill.dir))
-        .find(|known| crate::platform::programs::real(known) == wanted)
+        .find(|known| skill_dirs::real(known) == wanted)
         .ok_or_else(|| AppError::new("Ce dossier n’est pas un skill connu d’Alfred."))
 }
 
@@ -306,14 +278,14 @@ pub fn known_dir(space: &Space, home: &Option<PathBuf>, dir: &Path) -> AppResult
 fn readable_dir(space: &Space, home: &Option<PathBuf>, dir: &Path) -> AppResult<PathBuf> {
     let refused = || AppError::new("Ce dossier n’est pas un skill connu d’Alfred.");
     let parent = dir.parent().ok_or_else(refused)?;
-    let parent = parent.canonicalize().map_err(|_| refused())?;
+    let parent = skill_dirs::canonical(parent).map_err(|_| refused())?;
     // Le chemin rendu est celui que donne la liste (`racine/nom`) : sous Windows, un chemin reçu peut mêler « / » et
     // « \ » et ne serait pas reconnu comme le même skill.
     let root = std::iter::once(space.root.join(SKILLS_DIR))
         .chain(skill_roots(&space.root, home))
-        .find(|root| root.canonicalize().is_ok_and(|root| root == parent));
+        .find(|root| skill_dirs::canonical(root).is_ok_and(|root| root == parent));
     let (Some(root), Some(name)) = (root, dir.file_name()) else { return Err(refused()) };
-    if !dir.join(SKILL_FILE).is_file() {
+    if !skill_dirs::has_card(dir) {
         return Err(refused());
     }
     Ok(root.join(name))
@@ -323,34 +295,10 @@ fn readable_dir(space: &Space, home: &Option<PathBuf>, dir: &Path) -> AppResult<
 fn read(space: &Space, home: &Option<PathBuf>, dir: &Path) -> AppResult<Value> {
     let dir = readable_dir(space, home, dir)?;
     let file = dir.join(SKILL_FILE);
-    let size = fs::metadata(&file)?.len();
-    let body = read_head(&file, BODY_BYTES).ok_or_else(|| AppError::new("Le fichier SKILL.md est illisible."))?;
-    let mut files = Vec::new();
-    let mut pending = vec![dir.clone()];
-    let mut complete = true;
-    'walk: while let Some(folder) = pending.pop() {
-        let Ok(entries) = fs::read_dir(&folder) else { continue };
-        let mut entries: Vec<_> = entries.flatten().collect();
-        entries.sort_by_key(|entry| entry.file_name());
-        for entry in entries {
-            let name = entry.file_name();
-            if SKIPPED.iter().any(|skipped| name == *skipped) {
-                continue;
-            }
-            let Ok(kind) = entry.file_type() else { continue };
-            if kind.is_dir() {
-                pending.push(entry.path());
-            } else if kind.is_file() {
-                if files.len() >= MAX_FILES_SHOWN {
-                    complete = false;
-                    break 'walk;
-                }
-                let path = entry.path();
-                let relative = path.strip_prefix(&dir).unwrap_or(&path).to_string_lossy().replace('\\', "/");
-                files.push(json!({ "path": relative, "size": entry.metadata().map(|meta| meta.len()).unwrap_or(0) }));
-            }
-        }
-    }
+    let size = skill_dirs::size(&file)?;
+    let body = skill_dirs::head(&file, BODY_BYTES).ok_or_else(|| AppError::new("Le fichier SKILL.md est illisible."))?;
+    let (found, complete) = skill_dirs::files(&dir, &SKIPPED, MAX_FILES_SHOWN);
+    let mut files: Vec<Value> = found.into_iter().map(|(path, size)| json!({ "path": path, "size": size })).collect();
     files.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
     Ok(json!({ "body": body, "truncated": size > BODY_BYTES, "files": files, "complete": complete }))
 }
@@ -358,35 +306,19 @@ fn read(space: &Space, home: &Option<PathBuf>, dir: &Path) -> AppResult<Value> {
 /// Nom du skill une fois dans l’espace : le `name` de son en-tête s’il est un identifiant valable, sinon le nom de
 /// son dossier, mis en minuscules et en tirets.
 fn import_name(dir: &Path, file: &Path) -> String {
-    read_head(file, HEAD_BYTES)
+    skill_dirs::head(file, HEAD_BYTES)
         .as_deref()
         .and_then(header_name)
         .filter(|name| valid_id(name))
         .unwrap_or_else(|| slug(&dir.file_name().unwrap_or_default().to_string_lossy()))
 }
 
-/// Copie `from` dans `to`, sans liens symboliques ni fichiers système, dans les limites de l’import.
-fn copy_bounded(from: &Path, to: &Path, files: &mut usize, bytes: &mut u64) -> AppResult<()> {
-    fs::create_dir_all(to)?;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        if SKIPPED.iter().any(|skipped| name == *skipped) {
-            continue;
-        }
-        let kind = entry.file_type()?;
-        if kind.is_dir() {
-            copy_bounded(&entry.path(), &to.join(&name), files, bytes)?;
-        } else if kind.is_file() {
-            *files += 1;
-            *bytes += entry.metadata()?.len();
-            if *files > MAX_IMPORT_FILES || *bytes > MAX_IMPORT_BYTES {
-                return Err(AppError::new(format!(
-                    "Ce skill est trop gros pour être importé : {MAX_IMPORT_FILES} fichiers et 1 Go au plus."
-                )));
-            }
-            fs::copy(entry.path(), to.join(&name))?;
-        }
+/// Compte un fichier de plus à importer, et refuse au-delà des limites.
+fn within_import(files: &mut usize, bytes: &mut u64, size: u64) -> AppResult<()> {
+    *files += 1;
+    *bytes += size;
+    if *files > MAX_IMPORT_FILES || *bytes > MAX_IMPORT_BYTES {
+        return Err(AppError::new(format!("Ce skill est trop gros pour être importé : {MAX_IMPORT_FILES} fichiers et 1 Go au plus.")));
     }
     Ok(())
 }
@@ -395,35 +327,30 @@ fn copy_bounded(from: &Path, to: &Path, files: &mut usize, bytes: &mut u64) -> A
 /// pris, un dossier qui contient l’espace. Les liens symboliques ne sont pas copiés. La copie se fait à côté, puis
 /// prend son nom : un échec ne laisse pas de skill à moitié. Le skill importé est inactif.
 pub fn import(space: &Space, from: &Path) -> AppResult<Skill> {
-    if !from.is_absolute() || !from.is_dir() {
+    if !from.is_absolute() || !skill_dirs::has_folder(from) {
         return Err(AppError::new("Le dossier du skill est introuvable."));
     }
-    let Some(file) = skill_file(from) else {
+    let Some(file) = skill_dirs::own_card(from) else {
         return Err(AppError::new(
             "Ce dossier n’est pas un skill : il n’a pas de fichier SKILL.md (avec un en-tête name et description).",
         ));
     };
-    let source = from.canonicalize()?;
-    let root = space.root.canonicalize()?;
+    let source = skill_dirs::canonical(from)?;
+    let root = skill_dirs::canonical(&space.root)?;
     if root.starts_with(&source) {
         return Err(AppError::new("Ce dossier contient l’espace de travail : il ne peut pas être importé comme skill."));
     }
     let skills = space.root.join(SKILLS_DIR);
-    if source.parent().is_some_and(|parent| skills.canonicalize().is_ok_and(|skills| skills == parent)) {
+    if source.parent().is_some_and(|parent| skill_dirs::canonical(&skills).is_ok_and(|skills| skills == parent)) {
         return Err(AppError::new("Ce skill est déjà dans l’espace de travail."));
     }
     let name = import_name(from, &file);
     let target = skills.join(&name);
-    if target.exists() {
+    if skill_dirs::taken(&target) {
         return Err(AppError::new(format!("Un skill « {name} » est déjà dans l’espace de travail.")));
     }
-    fs::create_dir_all(&skills)?;
-    let staging = skills.join(format!(".import-{}", uuid::Uuid::new_v4().simple()));
-    let copied = copy_bounded(from, &staging, &mut 0, &mut 0).and_then(|()| Ok(fs::rename(&staging, &target)?));
-    if let Err(error) = copied {
-        crate::kernel::best_effort::remove_dir_all(&staging);
-        return Err(error);
-    }
+    let (mut files, mut bytes) = (0, 0);
+    skill_dirs::install_copy(from, &skills, &target, &SKIPPED, &mut |size| within_import(&mut files, &mut bytes, size))?;
     let file = target.join(SKILL_FILE);
     Ok(describe(&target, &file))
 }
@@ -454,7 +381,7 @@ pub fn set_active(space: &Space, name: &str, active: bool) -> AppResult<()> {
 /// harnais), et les agents d’Alfred le reçoivent dans leurs consignes comme un skill de l’espace.
 pub fn set_local_active(space: &Space, home: &Option<PathBuf>, dir: &Path, active: bool) -> AppResult<()> {
     let dir = readable_dir(space, home, dir)?;
-    if dir.parent().and_then(|parent| parent.canonicalize().ok()) == space.root.join(SKILLS_DIR).canonicalize().ok() {
+    if dir.parent().and_then(|parent| skill_dirs::canonical(parent).ok()) == skill_dirs::canonical(&space.root.join(SKILLS_DIR)).ok() {
         return Err(AppError::new("Ce skill est dans l’espace : il s’active par son nom."));
     }
     let key = dir.to_string_lossy().into_owned();
@@ -497,7 +424,7 @@ pub fn remove(state: &AppState, space: &Space, name: &str) -> AppResult<()> {
         )));
     }
     if space_skill_dir(&space.root, name).is_some() {
-        trash::delete(&dir)
+        skill_dirs::to_trash(&dir)
             .map_err(|error| AppError::new(format!("Le skill « {name} » n’a pas pu aller à la corbeille : {error}")))?;
     } else {
         crate::skills::skills_apm::remove(state, space, name)?;
@@ -596,7 +523,7 @@ fn classic_scripts(skills: &[Skill]) -> Vec<String> {
     let mut scripts = Vec::new();
     for skill in skills {
         let mut found = Vec::new();
-        collect_scripts(Path::new(&skill.dir), 0, &mut found);
+        collect_scripts(Path::new(&skill.dir), &mut found);
         found.sort();
         scripts.extend(found.into_iter().take(MAX_SCRIPTS_PER_SKILL).map(|path| path.to_string_lossy().to_string()));
         if scripts.len() >= MAX_SCRIPTS {
@@ -610,28 +537,27 @@ fn classic_scripts(skills: &[Skill]) -> Vec<String> {
 /// Scripts d’un dossier de skill (`harness_commands::SCRIPT_EXTENSIONS`), triés, au plus `MAX_SCRIPTS_PER_SKILL`.
 pub fn scripts_of(dir: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
-    collect_scripts(dir, 0, &mut found);
+    collect_scripts(dir, &mut found);
     found.sort();
     found.truncate(MAX_SCRIPTS_PER_SKILL);
     found
 }
 
-fn collect_scripts(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with('.') || name == "node_modules" || name == "__pycache__" {
-            continue;
+/// Un dossier ou un fichier qui ne porte jamais un script à lancer.
+fn set_aside(name: &str) -> bool {
+    name.starts_with('.') || name == "node_modules" || name == "__pycache__"
+}
+
+fn collect_scripts(dir: &Path, found: &mut Vec<PathBuf>) {
+    tree::walk(dir, |entry| match entry.kind {
+        _ if set_aside(&entry.name) => tree::Step::Next,
+        tree::Kind::Folder if entry.depth < SCRIPT_DEPTH => tree::Step::Enter,
+        tree::Kind::File if script_interpreters(&entry.path).is_some() => {
+            found.push(entry.path.clone());
+            tree::Step::Next
         }
-        let Ok(kind) = entry.file_type() else { continue };
-        let path = entry.path();
-        if kind.is_dir() && depth < SCRIPT_DEPTH {
-            collect_scripts(&path, depth + 1, found);
-        } else if kind.is_file() && script_interpreters(&path).is_some() {
-            found.push(path);
-        }
-    }
+        _ => tree::Step::Next,
+    });
 }
 
 /// Façons permises de lancer un script de skill, selon son extension (la dernière : le lancer directement).
@@ -653,7 +579,7 @@ fn script_spellings(script: &str, cwd: &Path) -> Vec<String> {
     let slashed = |text: &str| if cfg!(windows) { text.replace('\\', "/") } else { text.to_string() };
     let mut spellings = vec![script.to_string()];
     // Un skill est souvent un lien : le harnais annonce alors le chemin réel de son dossier.
-    let resolved = crate::platform::programs::real(Path::new(script)).to_string_lossy().into_owned();
+    let resolved = skill_dirs::real(Path::new(script)).to_string_lossy().into_owned();
     if resolved != script {
         spellings.push(resolved);
     }
@@ -707,12 +633,12 @@ pub fn programs_of(name: &str, dir: &Path) -> Vec<String> {
             found.push(stem.to_string());
         }
     }
-    let card = fs::read_to_string(dir.join("SKILL.md")).unwrap_or_default();
+    let card = skill_dirs::card(dir).unwrap_or_default();
     let header = card.strip_prefix("---").and_then(|text| text.split("\n---").next()).unwrap_or_default();
     if let Some((_, tools)) = header.split_once("allowed-tools:") {
         found.extend(tools.split("Bash(").skip(1).filter_map(|rule| rule.split([':', ' ', ')', '*']).next()).map(str::to_string));
     }
-    let project = fs::read_to_string(dir.join("pyproject.toml")).unwrap_or_default();
+    let project = skill_dirs::project(dir).unwrap_or_default();
     let declared = project.lines().map(str::trim).skip_while(|line| *line != "[project.scripts]").skip(1).take_while(|line| !line.starts_with('['));
     found.extend(declared.filter_map(|line| line.split_once('=')).map(|(name, _)| name.trim().trim_matches('"').to_string()));
     found.retain(|name| shell::names_a_program(name));
@@ -741,30 +667,28 @@ const MAX_SPACE_ENTRIES: usize = 5_000;
 pub fn space_scripts(space_dir: &Path, closed: &[PathBuf]) -> Vec<String> {
     let mut left = MAX_SPACE_ENTRIES;
     let mut found = Vec::new();
-    let mut waiting = vec![(space_dir.to_path_buf(), 0)];
-    while let Some((dir, depth)) = waiting.pop() {
-        if closed.iter().any(|closed| dir.starts_with(closed)) {
-            continue;
-        }
-        let Ok(entries) = fs::read_dir(&dir) else { continue };
-        for entry in entries.flatten() {
-            if left == 0 || found.len() >= MAX_SCRIPTS_PER_SKILL {
-                return found;
-            }
-            left -= 1;
-            let name = entry.file_name().to_string_lossy().to_string();
-            let reserved = depth == 0 && matches!(name.as_str(), crate::kernel::space::MODULES_DIR | SKILLS_DIR);
-            if reserved || name.starts_with('.') || name == "node_modules" || name == "__pycache__" {
-                continue;
-            }
-            let (Ok(kind), path) = (entry.file_type(), entry.path()) else { continue };
-            if kind.is_dir() && depth < SCRIPT_DEPTH {
-                waiting.push((path, depth + 1));
-            } else if kind.is_file() && script_interpreters(&path).is_some() {
-                found.push(path.to_string_lossy().to_string());
-            }
-        }
+    let shut = |dir: &Path| closed.iter().any(|closed| dir.starts_with(closed));
+    if shut(space_dir) {
+        return found;
     }
+    tree::walk(space_dir, |entry| {
+        if left == 0 || found.len() >= MAX_SCRIPTS_PER_SKILL {
+            return tree::Step::Stop;
+        }
+        left -= 1;
+        let reserved = entry.depth == 0 && matches!(entry.name.as_str(), crate::kernel::space::MODULES_DIR | SKILLS_DIR);
+        if reserved || set_aside(&entry.name) {
+            return tree::Step::Next;
+        }
+        match entry.kind {
+            tree::Kind::Folder if entry.depth < SCRIPT_DEPTH && !shut(&entry.path) => tree::Step::Enter,
+            tree::Kind::File if script_interpreters(&entry.path).is_some() => {
+                found.push(entry.path.to_string_lossy().to_string());
+                tree::Step::Next
+            }
+            _ => tree::Step::Next,
+        }
+    });
     found
 }
 
@@ -816,6 +740,7 @@ pub(crate) fn journal(state: &AppState, kind: &str, subject: &str, ok: bool, dur
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use super::*;
 
     #[test]
@@ -1039,5 +964,13 @@ mod tests {
         let other = dir.path().join("ailleurs/skill");
         write_skill(&other, "ailleurs", "Hors des dossiers");
         assert!(read(&space, &home, &other).is_err());
+    }
+
+    #[test]
+    fn a_skills_folder_names_the_harness_that_reads_it() {
+        assert_eq!(origin_of(Path::new("/home/a/.claude/skills"), None), "Claude Code");
+        assert_eq!(origin_of(Path::new("/home/a/.agents/skills"), None), "Agents");
+        assert_eq!(origin_of(Path::new("/opt/codex/skills"), Some(Path::new("/opt/codex"))), "Codex");
+        assert_eq!(origin_of(Path::new("/home/a/.config/opencode/skills"), None), "OpenCode");
     }
 }

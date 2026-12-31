@@ -8,8 +8,6 @@
 //! Une commande ne passe que si elle est comprise en entier. Un enchaînement, une redirection, une substitution ou un
 //! interpréteur rangé ailleurs que chez le système ne passent jamais.
 
-#[cfg(test)]
-pub(crate) use crate::skills::api::shell::commands_of;
 pub use crate::skills::api::shell::{is_granted_command, unwrapped, Granted, Shell};
 
 /// La commande est la CLI `alfred` seule : le cœur vérifie lui-même chacun de ses appels.
