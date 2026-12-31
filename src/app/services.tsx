@@ -343,15 +343,15 @@ export function subjectLabel(request: Pick<PermissionRequest, "subject">): strin
     : text.pageSubjectId(request.subject.reference);
 }
 
-/**
- * Demande d’accord : la première fois qu’une page ou les fonctions d’un module utilisent un client ou une fonction
- * d’un autre module, l’utilisateur décide. La réponse est mémorisée par Alfred, hors de l’espace.
- */
 /** Événements du cœur perdus : l’espace affiché est relu, sur tous les écrans de la fenêtre. */
 export function useSpaceCatchUp() {
   useEffect(() => onCoreCatchUp(catchUpSpace), []);
 }
 
+/**
+ * Demande d’accord : la première fois qu’une page ou les fonctions d’un module utilisent un client ou une fonction
+ * d’un autre module, l’utilisateur décide. La réponse est mémorisée par Alfred, hors de l’espace.
+ */
 export function ShellServices() {
   const t = useT();
   const [queue, setQueue] = useState<PermissionRequest[]>([]);
