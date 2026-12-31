@@ -56,6 +56,7 @@ use self::cron::*;
 mod definition;
 use self::definition::*;
 
+use self::adapters::files;
 use self::adapters::store::*;
 pub use self::adapters::store::agent_automations;
 pub(crate) use self::adapters::store::slug;
@@ -68,7 +69,11 @@ use self::check::*;
 
 mod execution;
 use self::execution::*;
-pub use self::execution::{name_of, reviewed, running_ids};
+pub use self::execution::{name_of, running_ids};
+
+mod agent_turn;
+use self::agent_turn::*;
+pub use self::agent_turn::reviewed;
 
 mod clock;
 use self::clock::*;
