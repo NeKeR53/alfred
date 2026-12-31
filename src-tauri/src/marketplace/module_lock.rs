@@ -40,7 +40,7 @@ impl Entry {
 static WRITING: Mutex<()> = Mutex::new(());
 
 /// Fichiers déjà lus, pour les lectures module par module ; relus dès qu’ils changent.
-static LOCKS: crate::kernel::kept_json::Kept<Lock> = crate::kernel::kept_json::Kept::new();
+static LOCKS: crate::kernel::adapters::kept_json::Kept<Lock> = crate::kernel::adapters::kept_json::Kept::new();
 
 pub fn forget() {
     LOCKS.forget();
@@ -86,10 +86,10 @@ fn write(root: &Path, lock: &Lock) -> AppResult<()> {
     }
     let staging = root.join(LOCAL_DIR).join("tmp");
     fs::create_dir_all(&staging)?;
-    let temporary = staging.join(crate::kernel::atomic::temporary_name(LOCK_FILE));
+    let temporary = staging.join(crate::kernel::adapters::atomic::temporary_name(LOCK_FILE));
     let mut text = serde_json::to_string_pretty(&lock)?;
     text.push('\n');
-    Ok(crate::kernel::atomic::write_through(&temporary, &path, text.as_bytes(), false)?)
+    Ok(crate::kernel::adapters::atomic::write_through(&temporary, &path, text.as_bytes(), false)?)
 }
 
 /// Lit le fichier, le change, et ne l’écrit que s’il a changé.

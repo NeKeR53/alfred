@@ -9,7 +9,8 @@ vi.hoisted(() => {
 });
 
 import { invoke, notifySystem, onNativeEvent } from "../../lib/native";
-import { type FrameIdentity, handleFrameRequest } from "../../shell/frameBridge";
+import { handleFrameRequest } from "../../shell/frameBridge";
+import type { FrameIdentity } from "../../shell/frameIdentity";
 import { useNotifications } from "../../shell/notifications";
 import { renderSections, renderWithSocle } from "../space/sections.test-helper";
 import { DictationButton } from "./DictationButton";

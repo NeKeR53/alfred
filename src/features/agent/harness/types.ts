@@ -1,6 +1,8 @@
+import type { Autonomy, Provider } from "../../../lib/harnessTypes";
+
 /** Contrat commun aux trois harnais (Claude Code, Codex, OpenCode) : mêmes événements, même session. */
 
-export type Provider = "claude" | "codex" | "opencode";
+export type { Autonomy, Provider };
 
 export const PROVIDER_LABEL: Record<Provider, string> = {
   claude: "Claude Code",
@@ -128,7 +130,6 @@ export type InputFile = { path: string; name: string; mimeType?: string };
  * jamais), `strict` (accord à chaque écriture et chaque commande), `workspace` (mode espace de travail : n’agit que
  * dans son dossier de travail, sans demande ; ce qui en sortirait est refusé).
  */
-export type Autonomy = "ask" | "auto" | "strict" | "workspace";
 
 /**
  * Sort des commandes de fond qui meurent avec la session (AP-151). `lost` : l’utilisateur n’a rien demandé, l’agent

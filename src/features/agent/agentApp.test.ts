@@ -15,7 +15,7 @@ vi.mock("../../lib/native", async (original) => ({
     return () => {};
   }),
 }));
-vi.mock("../settings/open", () => ({ openSettings: (tab: string) => seen.calls.push(["settings", tab]) }));
+vi.mock("../../shell/openSettings", () => ({ openSettings: (tab: string) => seen.calls.push(["settings", tab]) }));
 vi.mock("./threadActions", () => ({
   ensureThread: async () => "fil",
   openThread: async (agent: string) => void seen.calls.push(["agent", agent]),

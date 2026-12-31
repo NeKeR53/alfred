@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 
 use crate::functions::adapters::team_sync_store as store;
 use crate::kernel::error::{arg, AppError, AppResult};
-use crate::kernel::atomic::remove_tree;
+use crate::kernel::adapters::atomic::remove_tree;
 use crate::platform::git_network::{clone_into, commit_clone, explain_remote, fetch_and_align, remote_advanced, remote_branch, remote_git};
 use crate::kernel::space::{valid_id, Space};
 use crate::space::api::ModuleManifest;
@@ -233,7 +233,7 @@ fn merge(space: &Space, manifest: &ModuleManifest, clone: &Path) -> AppResult<Ou
                             fs::write(&path, serde_json::to_string_pretty(&shared)? + "\n")?;
                         }
                         // Une ligne supprimée qui reste dans le dépôt reviendrait chez les autres : l’échec remonte.
-                        None => crate::kernel::best_effort::missing_ok(fs::remove_file(&path))?,
+                        None => crate::kernel::adapters::best_effort::missing_ok(fs::remove_file(&path))?,
                     }
                     outcome.sent += 1;
                     outcome.pending.push((table.clone(), id.clone(), mine_hash));
@@ -460,7 +460,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 }
                 let lock = running(&clone_dir(&state, &space, &module));
                 let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                crate::kernel::atomic::remove_tree_or_log(&clone_dir(&state, &space, &module));
+                crate::kernel::adapters::atomic::remove_tree_or_log(&clone_dir(&state, &space, &module));
                 // La première synchronisation dit tout de suite si l’adresse et les accès sont bons.
                 let first = sync_module(&state, &space, &module);
                 let mut current = status(&state, &space, &module)?;
@@ -476,7 +476,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     all.remove(&link_key(&space, &module));
                     save_links(&state, &all)?;
                 }
-                crate::kernel::atomic::remove_tree_or_log(&clone_dir(&state, &space, &module));
+                crate::kernel::adapters::atomic::remove_tree_or_log(&clone_dir(&state, &space, &module));
                 // Sans dépôt, l’état de référence n’a plus de sens : il repartira de zéro au prochain lien.
                 if let Ok(db) = space.open_database() {
                     let _ = store::ensure_state_table(&db);

@@ -182,7 +182,7 @@ fn read_day(folder: &Path, date: NaiveDate, settings: &Settings) -> Day {
 /// La fiche d’une personne ou d’un projet : ses faits actuels.
 /// Sert seulement de contexte au modèle : une fiche absente n’a pas de faits, une fiche illisible est notée au journal.
 fn current_facts(path: &Path) -> Vec<String> {
-    crate::kernel::best_effort::read_if_exists(path)
+    crate::kernel::adapters::best_effort::read_if_exists(path)
         .inspect_err(|error| log::warn!("fiche illisible ({}) : {error}", path.display()))
         .ok()
         .flatten()
@@ -533,7 +533,7 @@ pub fn run(folder: &Path, settings: &Settings, writer: Option<&dyn Writer>, toda
         let path = day_synthesis_path(folder, *date);
         if day.lines.is_empty() {
             // Une synthèse restée en place serait prise pour celle du jour : l’échec remonte avant de noter la journée.
-            crate::kernel::best_effort::missing_ok(fs::remove_file(&path))?;
+            crate::kernel::adapters::best_effort::missing_ok(fs::remove_file(&path))?;
             state.days.insert(id, hash);
             save_state(folder, &state)?;
             continue;
@@ -580,7 +580,7 @@ pub fn run(folder: &Path, settings: &Settings, writer: Option<&dyn Writer>, toda
             let mut probe = String::new();
             for date in &dates {
                 // Une journée vide n’a pas de synthèse ; une synthèse illisible est une erreur.
-                probe.push_str(&crate::kernel::best_effort::read_if_exists(&day_synthesis_path(folder, *date))?.unwrap_or_default());
+                probe.push_str(&crate::kernel::adapters::best_effort::read_if_exists(&day_synthesis_path(folder, *date))?.unwrap_or_default());
             }
             let probe = digest(&probe);
             if state_map.get(&id) == Some(&probe) {

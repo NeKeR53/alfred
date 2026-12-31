@@ -3,13 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/native");
-vi.mock("../settings/open", () => ({ openSettings: vi.fn() }));
+vi.mock("../../shell/openSettings", () => ({ openSettings: vi.fn() }));
 
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { ModuleSummary } from "../../lib/types";
 import { forgetLastKnown } from "../../shell/lastKnown";
+import { openSettings } from "../../shell/openSettings";
 import { renderSections } from "../modules/settingsHarness";
-import { openSettings } from "../settings/open";
 import type { MemoryOverview, MemoryPatch } from "./core";
 import { useModuleMemory } from "./moduleMemory";
 

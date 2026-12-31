@@ -110,7 +110,7 @@ pub fn files_root(space: &Space) -> PathBuf {
 /// élaguer des sauvegardes que l’utilisateur garde, puis écraseraient les siens.
 pub fn read_settings(space: &Space) -> AppResult<Settings> {
     let path = local(space).join(SETTINGS_FILE);
-    match crate::kernel::best_effort::read_if_exists(&path)? {
+    match crate::kernel::adapters::best_effort::read_if_exists(&path)? {
         None => Ok(Settings::default()),
         Some(text) => serde_json::from_str(&text)
             .map_err(|error| AppError::new(format!("Les réglages des sauvegardes sont abîmés ({}) : {error}", path.display()))),
@@ -241,7 +241,7 @@ pub fn create(space: &Space, reason: Reason, note: Option<&str>) -> AppResult<Ba
         Ok(info)
     })();
     if result.is_err() {
-        crate::kernel::best_effort::remove_dir_all(&dir);
+        crate::kernel::adapters::best_effort::remove_dir_all(&dir);
     }
     result
 }
@@ -282,7 +282,7 @@ fn prune(root: &Path, settings: &Settings) {
     for reason in [Reason::Quotidienne, Reason::Migration, Reason::Restauration, Reason::Import] {
         let keep = if reason == Reason::Quotidienne { settings.keep } else { KEEP_OTHERS };
         for old in backups.iter().filter(|backup| backup.reason == reason).skip(keep) {
-            crate::kernel::best_effort::remove_dir_all(&root.join(&old.id));
+            crate::kernel::adapters::best_effort::remove_dir_all(&root.join(&old.id));
         }
     }
 }

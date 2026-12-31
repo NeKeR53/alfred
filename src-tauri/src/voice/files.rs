@@ -115,7 +115,7 @@ struct Scratch(PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        crate::kernel::best_effort::remove_file(&self.0);
+        crate::kernel::adapters::best_effort::remove_file(&self.0);
     }
 }
 

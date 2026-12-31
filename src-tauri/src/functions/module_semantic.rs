@@ -946,7 +946,7 @@ pub fn remove_former(state: &AppState, repo: &str) -> AppResult<()> {
     model.spec.remove_from_cache(&crate::ai::api::hub_cache()).map_err(failed)?;
     // La copie des premières versions d’Alfred, dans ses données.
     for file in model.spec.files {
-        crate::kernel::best_effort::missing_ok(std::fs::remove_file(state.data_dir.join("models").join(model.spec.legacy_dir).join(file))).map_err(failed)?;
+        crate::kernel::adapters::best_effort::missing_ok(std::fs::remove_file(state.data_dir.join("models").join(model.spec.legacy_dir).join(file))).map_err(failed)?;
     }
     state.emit("semantic:changed", Value::Null);
     Ok(())

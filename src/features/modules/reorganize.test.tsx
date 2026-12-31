@@ -5,10 +5,10 @@ import { invoke } from "../../lib/native";
 import type { ModuleSummary, ResolvedPage, Snapshot } from "../../lib/types";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
+import { resetModules, useModules } from "../moduleStore/store";
 import { renderSections } from "../space/sections.test-helper";
 import { useModulePage } from "./page/ModuleSettings";
 import type { SplitPlan } from "./reorganize";
-import { resetModules, useModules } from "./store";
 
 vi.mock("../../lib/native", () => ({
   invoke: vi.fn(),

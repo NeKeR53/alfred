@@ -1,16 +1,10 @@
 /** Lecture d’une conversation enregistrée, à sa première ouverture : travaux gardés et file d’avant la fermeture compris. */
 
 import { messages } from "../../i18n";
+import { InvalidConversationError, validateConversation } from "./conversationValidation";
 import { core } from "./core";
-
 import type { AgentTask } from "./harness";
-import {
-  type Conversation,
-  type ConversationHeader,
-  type ConversationRuntime,
-  InvalidConversationError,
-  validateConversation,
-} from "./model";
+import type { Conversation, ConversationHeader, ConversationRuntime } from "./model";
 import type { AgentState } from "./store";
 
 export const idleRuntime: ConversationRuntime = { status: "idle", approvals: [], queued: [] };

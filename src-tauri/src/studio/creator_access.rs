@@ -249,7 +249,7 @@ fn prepare(dir: &Path) -> AppResult<()> {
     if dir.join(".git").exists() && git::run(dir, &["rev-parse", "-q", "--verify", "HEAD"]).is_ok() {
         return Ok(());
     }
-    crate::kernel::atomic::remove_tree(dir)?;
+    crate::kernel::adapters::atomic::remove_tree(dir)?;
     std::fs::create_dir_all(dir)?;
     git::init(dir)?;
     git::empty_commit(dir)

@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { hoverRow } from "../../tests/support/rows";
 import { AppShell } from "../app/AppShell";
-import { useModulesPage } from "../features/modules/page/open";
 import { useNavigationSections } from "../features/navigation/NavigationSettings";
 import { applyLayoutChange } from "../features/navigation/navigationEditing";
 import { loadModulePage } from "../features/settings/tabs";
@@ -12,6 +11,7 @@ import type { ResolvedPage, ResolvedSection, Snapshot } from "../lib/types";
 import { useMenuZones } from "./menuZones";
 import { type FullLayout, project, SETTINGS_SECTION, setPageHidden } from "./navigationLayout";
 import { useNotifications } from "./notifications";
+import { useModulesPage } from "./openModules";
 import { useShell } from "./store";
 
 vi.mock("../lib/native", () => ({

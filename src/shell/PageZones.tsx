@@ -1,7 +1,7 @@
 import { messages } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { openPageWindow } from "../lib/native";
-import { frameServices } from "./frameBridge";
+import { frameServices } from "./frameServices";
 import { deliverEntryAction, entryTarget, type MenuEntry, SECTION_ZONE, zoneModule } from "./menuZones";
 import { notify } from "./notifications";
 import { useShell } from "./store";

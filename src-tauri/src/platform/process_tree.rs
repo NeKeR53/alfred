@@ -63,7 +63,7 @@ fn seconds(time: std::time::SystemTime) -> u64 {
 
 fn read_registry(path: &std::path::Path) -> Vec<Tracked> {
     // Sans registre lisible, les processus d’une instance disparue ne sont pas retrouvés : l’échec est noté.
-    let text = crate::kernel::best_effort::read_if_exists(path).unwrap_or_else(|error| {
+    let text = crate::kernel::adapters::best_effort::read_if_exists(path).unwrap_or_else(|error| {
         log::warn!("registre des processus illisible ({}) : {error}", path.display());
         None
     });
@@ -82,7 +82,7 @@ fn write_registry(path: &std::path::Path, entries: &[Tracked]) {
         .map(|Tracked { pid, owner, at }| at.map_or_else(|| format!("{pid} {owner}\n"), |at| format!("{pid} {owner} {at}\n")))
         .collect();
     // Sans ce registre, les processus d’une instance disparue ne seraient pas retrouvés : l’échec est noté.
-    crate::kernel::best_effort::write(path, text);
+    crate::kernel::adapters::best_effort::write(path, text);
 }
 
 /// Processus d’une instance d’Alfred disparue, encore vivants : son parent est cette instance (Windows garde le

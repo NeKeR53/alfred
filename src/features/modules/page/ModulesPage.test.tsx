@@ -5,11 +5,12 @@
 import { act, render, screen } from "@testing-library/react";
 import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import "../../../app/register";
 import { SETTINGS_SECTION } from "../../../shell/navigationLayout";
+import { openModules, useModulesPage } from "../../../shell/openModules";
 import { useShell } from "../../../shell/store";
-import { useModules } from "../store";
+import { useModules } from "../../moduleStore/store";
 import { useModulesDetail, useModulesFrame } from "./ModulesPage";
-import { openModules, useModulesPage } from "./open";
 
 beforeEach(() => useShell.setState({ view: { kind: "modules" } }));
 afterEach(() => useModulesDetail.setState({ detail: null, open: false }));

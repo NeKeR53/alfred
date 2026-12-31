@@ -7,7 +7,7 @@ import "./support/dom";
 import { act, cleanup, configure, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
-import { resetModules } from "../src/features/modules/store";
+import { resetModules } from "../src/features/moduleStore/store";
 import { useBadges } from "../src/shell/badges";
 import { resetOpenViews } from "../src/shell/openViews";
 import { clearPageMemory } from "../src/shell/pageMemory";

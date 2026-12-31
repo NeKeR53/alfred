@@ -1,6 +1,6 @@
 import type { ConfirmOptions } from "socle-ui";
-import { conversationState, useAgents } from "../agent/api";
 import { core } from "./core";
+import { slots } from "./slots";
 
 /** Travail en cours que le passage à un autre espace interromprait. */
 interface BusyWork {
@@ -12,14 +12,7 @@ interface BusyWork {
 
 /** Conversations au travail et tâches de fond de l’espace ouvert. */
 async function busyWork(): Promise<BusyWork> {
-  const { headers, runtime } = useAgents.getState();
-  const conversations = headers
-    .filter((header) => !header.archived)
-    .filter((header) => {
-      const state = conversationState(header, runtime[header.id]);
-      return state === "working" || state === "attention";
-    })
-    .map((header) => header.id);
+  const conversations = slots.busyConversations();
   const count = (status: string) =>
     core.jobsList<unknown[]>({ status, limit: 100 }).then(
       (jobs) => (Array.isArray(jobs) ? jobs.length : 0),
@@ -67,9 +60,7 @@ export async function confirmLeaving(
   const busy = await busyWork();
   const options = switchConfirmation(busy, target);
   if (options && !(await confirm(options))) return false;
-  const agents = useAgents.getState();
-  await Promise.all(busy.conversations.map((id) => agents.cancel(id, { tasks: "later" }).catch(() => undefined)));
   // Les conversations s’enregistrent dans l’espace quitté avant que le suivant ne s’ouvre.
-  await agents.flush().catch(() => undefined);
+  await slots.leaveConversations(busy.conversations);
   return true;
 }

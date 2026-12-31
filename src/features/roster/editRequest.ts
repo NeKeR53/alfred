@@ -6,7 +6,7 @@
  * « Remplir la fiche », sur la page « Nouvel agent » (AP-105) : la même rubrique, avec une fiche vide.
  */
 import { create } from "zustand";
-import { openSettings } from "../settings/api";
+import { openSettings } from "../../shell/openSettings";
 
 export const useAgentCardRequest = create<{ agent: string | null; creating: boolean }>(() => ({
   agent: null,
