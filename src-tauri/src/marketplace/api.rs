@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::kernel::error::AppResult;
 use crate::kernel::space::{Origin, Publication, Space};
 use crate::kernel::state::AppState;
+use crate::space::api::{ModuleManifest, PageDecl};
 
 // ---------------------------------------------------------------------------------------------------------------
 // Modules partagés
@@ -81,4 +82,14 @@ pub trait UpdatePolicies: Send + Sync {
 
     /// Après un retour à la version d’avant : un élément en Automatique passe en Manuelle.
     fn hold_after_rollback(&self, space: &Space, kind: &str, id: &str, current: Policy) -> AppResult<()>;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Ce que les marketplaces demandent aux autres
+// ---------------------------------------------------------------------------------------------------------------
+
+/// La relecture d’une page agent, avant de la publier.
+pub trait PageAgents: Send + Sync {
+    /// Ce qui ne va pas dans la déclaration ; `exists(module, fonction)` dit si une fonction d’un module est là.
+    fn page_problems(&self, module: &ModuleManifest, page: &PageDecl, exists: &dyn Fn(&str, &str) -> bool) -> Vec<String>;
 }
