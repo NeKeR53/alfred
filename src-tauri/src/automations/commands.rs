@@ -5,7 +5,7 @@ use super::*;
 /// État lisible : `active`, `paused`, `invalid`.
 pub(super) fn status_of(state: &AppState, space: &Space, automation: &Automation) -> (&'static str, Option<String>) {
     let stopped = launch::stop_reason(automation).map(str::to_string);
-    let problem = stopped.or_else(|| check(space, automation).err().map(|error| error.message)).or_else(|| page_problem(state, space, automation));
+    let problem = stopped.or_else(|| check(state.port::<dyn Runs>().as_ref(), space, automation).err().map(|error| error.message)).or_else(|| page_problem(state, space, automation));
     let status = if automation.done_at.is_some() {
         "done"
     } else if problem.is_some() {
@@ -18,10 +18,10 @@ pub(super) fn status_of(state: &AppState, space: &Space, automation: &Automation
     (status, problem)
 }
 
-pub(super) fn script_file(space: &Space, automation: &Automation) -> Option<String> {
+pub(super) fn script_file(kept: &dyn Runs, space: &Space, automation: &Automation) -> Option<String> {
     let Action::Script { function, .. } = &automation.action else { return None };
     if crate::agents::api::parse(function).is_some() {
-        return crate::agents::api::scripts::file(space, function).ok().map(|file| file.to_string_lossy().to_string());
+        return kept.script_file(space, function).ok().map(|file| file.to_string_lossy().to_string());
     }
     let (module, name) = function.split_once('/')?;
     Some(space.function_file(module, name).to_string_lossy().to_string())
@@ -69,7 +69,7 @@ pub(super) fn describe(state: &AppState, space: &Space, automation: &Automation,
         "sourceError": ahead.source_error.as_deref().map(crate::kernel::i18n::translate),
         "doneAt": automation.done_at,
         "doneStatus": done_status(&key, automation),
-        "scriptFile": script_file(space, automation),
+        "scriptFile": script_file(state.port::<dyn Runs>().as_ref(), space, automation),
         "url": (automation.trigger == Trigger::Webhook).then(|| url_of(state, &automation.id)).flatten(),
         // A-27 : le responsable en vigueur (donné, sinon l’agent lancé, sinon Alfred), et celui choisi s’il l’est.
         "owner": supervision::owner_of(automation, owners),
@@ -132,7 +132,7 @@ pub(super) async fn catalog(state: &Arc<AppState>, space: &Space) -> Vec<Value> 
             }));
         }
     }
-    items.extend(state.port::<dyn crate::agents::api::Runs>().script_catalog(state, space));
+    items.extend(state.port::<dyn Runs>().script_catalog(state, space));
     items
 }
 
@@ -247,8 +247,8 @@ pub(super) fn from_args(args: &Value, previous: Option<&Automation>, created_by:
 
 /// Déclencheur daté : ce qui change à l’enregistrement. Rend vrai si le déclencheur est neuf : un « une fois » passé
 /// est alors une erreur, et une « faite » redevient active.
-pub(super) fn timing(automation: &mut Automation, previous: Option<&Automation>, space: &Space, caller: Option<&str>) -> AppResult<bool> {
-    automation.trigger.settle(space, caller)?;
+pub(super) fn timing(automation: &mut Automation, previous: Option<&Automation>, kept: &dyn Runs, space: &Space, caller: Option<&str>) -> AppResult<bool> {
+    automation.trigger.settle(kept, space, caller)?;
     let fresh = previous.is_none_or(|previous| previous.trigger != automation.trigger);
     if let Trigger::Once { at, .. } = &automation.trigger {
         if fresh && timed::parse_instant(at).is_some_and(|at| at <= Utc::now()) {
@@ -280,6 +280,7 @@ pub(super) fn keep_owner(args: &Value, previous: Option<&Automation>, automation
 
 /// Création ou modification par l’utilisateur (page Automatisations) : son geste vaut validation.
 pub(super) fn save(state: &AppState, args: &Value) -> AppResult<Value> {
+    let kept = state.port::<dyn Runs>();
     let space = state.space()?;
     let key = space.key();
     let owners = supervision::trigger_owners(state);
@@ -290,14 +291,14 @@ pub(super) fn save(state: &AppState, args: &Value) -> AppResult<Value> {
     };
     let taken: Vec<String> = load_all(&db, &key)?.into_iter().map(|automation| automation.id).collect();
     let mut automation = from_args(args, previous.as_ref(), "user", &taken)?;
-    let fresh = timing(&mut automation, previous.as_ref(), &space, None)?;
+    let fresh = timing(&mut automation, previous.as_ref(), kept.as_ref(), &space, None)?;
     launch::refuse_forms(&automation, previous.as_ref())?;
     keep_owner(args, previous.as_ref(), &mut automation, &owners);
-    check(&space, &automation)?;
+    check(kept.as_ref(), &space, &automation)?;
     if let Some(problem) = page_problem(state, &space, &automation) {
         return Err(AppError::new(problem));
     }
-    automation.validated = Some(automation.fingerprint(&space));
+    automation.validated = Some(automation.fingerprint(kept.as_ref(), &space));
     automation.enabled = opt_arg::<bool>(args, "enabled")?.unwrap_or(previous.is_none() || automation.enabled);
     let resumed = automation.enabled && previous.as_ref().is_some_and(|previous| !previous.enabled);
     if resumed && !fresh {
@@ -318,6 +319,7 @@ pub(super) fn save(state: &AppState, args: &Value) -> AppResult<Value> {
 /// `docs/garde-fous.md`). Aucune carte, aucun état « à valider ». Celle que l’utilisateur avait mise en pause y reste.
 /// `caller` : l’agent qui la crée ; « scripts/<nom>.ts » est son script gardé (AP-97).
 pub fn save_from(state: &AppState, caller: &str, args: &Value) -> AppResult<Value> {
+    let kept = state.port::<dyn Runs>();
     let space = state.space()?;
     let key = space.key();
     let owners = supervision::trigger_owners(state);
@@ -329,16 +331,16 @@ pub fn save_from(state: &AppState, caller: &str, args: &Value) -> AppResult<Valu
     };
     let taken: Vec<String> = load_all(&db, &key)?.into_iter().map(|automation| automation.id).collect();
     let mut automation = from_args(args, previous.as_ref(), "agent", &taken)?;
-    automation.action.qualify_scripts(&space, caller);
-    let fresh = timing(&mut automation, previous.as_ref(), &space, Some(caller))?;
+    automation.action.qualify_scripts(kept.as_ref(), &space, caller);
+    let fresh = timing(&mut automation, previous.as_ref(), kept.as_ref(), &space, Some(caller))?;
     launch::refuse_forms(&automation, previous.as_ref())?;
     keep_owner(args, previous.as_ref(), &mut automation, &owners);
-    check(&space, &automation)?;
+    check(kept.as_ref(), &space, &automation)?;
     if let Some(problem) = page_problem(state, &space, &automation) {
         return Err(AppError::new(problem));
     }
-    let print = automation.fingerprint(&space);
-    let unchanged = previous.as_ref().is_some_and(|previous| previous.fingerprint(&space) == print);
+    let print = automation.fingerprint(kept.as_ref(), &space);
+    let unchanged = previous.as_ref().is_some_and(|previous| previous.fingerprint(kept.as_ref(), &space) == print);
     let paused = previous.as_ref().is_some_and(|previous| !previous.enabled && previous.validated.is_some());
     automation.validated = Some(print);
     automation.enabled = !paused;
@@ -365,10 +367,10 @@ pub fn save_from(state: &AppState, caller: &str, args: &Value) -> AppResult<Valu
     let hint = mixed.map(|(step, text)| {
         format!("Étape {step} : « {text} » part tel quel, la référence n’y est pas remplacée. Une référence est tout le texte : la fonction d’avant compose le message et le rend (`return {{ message }}`), et l’étape écrit `\"$prev.message\"`.")
     });
-    let empty = automation.action.empty_scripts(&space);
+    let empty = automation.action.empty_scripts(kept.as_ref(), &space);
     let empty = (!empty.is_empty())
         .then(|| format!("Sans aucun code, seulement des commentaires : {}. Le passage réussira sans rien faire. Écris le code entier, puis essaie-le par `alfred run`.", empty.join(", ")));
-    let listening = listening::hint(&space, &automation).filter(|_| empty.is_none());
+    let listening = listening::hint(kept.as_ref(), &space, &automation).filter(|_| empty.is_none());
     let hint = Some([hint, empty, listening].into_iter().flatten().collect::<Vec<_>>().join(" ")).filter(|hint| !hint.is_empty());
     Ok(json!({
         "id": automation.id,

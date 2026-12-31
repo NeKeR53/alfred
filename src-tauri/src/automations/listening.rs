@@ -483,11 +483,11 @@ pub(super) fn pause(state: &AppState, space: &str, id: &str) -> AppResult<bool> 
 }
 
 /// Ce qu’il faut savoir en créant une écoute ; rien si le script dit ses passages vides.
-pub(super) fn hint(space: &Space, automation: &Automation) -> Option<String> {
+pub(super) fn hint(kept: &dyn Runs, space: &Space, automation: &Automation) -> Option<String> {
     if automation.trigger != Trigger::Continuous {
         return None;
     }
-    let says = automation.action.sources(space).iter().any(|code| code.contains("idle"));
+    let says = automation.action.sources(kept, space).iter().any(|code| code.contains("idle"));
     (!says).then(|| "Aucun script ne rend `idle` : chaque passage, même vide, s’écrira au Journal et dans l’Historique. Quand il n’a rien reçu, le script finit par `return { idle: true }`.".to_string())
 }
 

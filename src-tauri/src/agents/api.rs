@@ -201,6 +201,10 @@ pub trait Runs: Send + Sync {
     fn script_file(&self, space: &Space, reference: &str) -> AppResult<PathBuf>;
     /// Forme gardée d’un script nommé par un agent.
     fn qualify_script(&self, space: &Space, caller: &str, reference: &str) -> String;
+    /// Pourquoi le script gardé ne peut pas tourner, ou `None`.
+    fn script_problem(&self, space: &Space, reference: &str) -> Option<String> {
+        self.script_file(space, reference).err().map(|error| error.message)
+    }
     /// Lance le script : sa sortie, et les modules lus.
     fn run_script<'a>(
         &'a self,

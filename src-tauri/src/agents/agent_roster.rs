@@ -22,7 +22,8 @@
 //!   a aussi un carnet privé, un dossier Markdown local à l’espace (`.alfred/agents/<id>/carnet/`, jamais versionné).
 
 pub use crate::agents::api::scripts::{notebook_dir, DIR};
-pub(crate) use crate::agents::api::scripts::{agent_dir, note_path, notes_of};
+pub(crate) use crate::agents::agent_scripts::{note_path, notes_of};
+pub(crate) use crate::agents::api::scripts::agent_dir;
 pub(crate) use crate::agents::api::built_in_id;
 pub use crate::agents::api::{Agent, Definition, Routable, ALFRED, BUILDER, CHANGED};
 use std::collections::HashMap;

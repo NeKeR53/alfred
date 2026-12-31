@@ -585,15 +585,16 @@ pub(super) fn reviews(state: &Arc<AppState>, space: &Space, all: &[Automation], 
 pub fn apply_correction(state: &AppState, reviewer: &str, reviewed: &str, args: &Value) -> AppResult<Value> {
     // La raison va au Journal ; absente, elle ne retient pas la correction.
     let reason: String = opt_arg::<String>(args, "reason")?.unwrap_or_default().trim().chars().take(300).collect();
+    let kept = state.port::<dyn Runs>();
     let space = state.space()?;
     let (previous, candidate) = {
         let db = lock_db(state)?;
         let previous = existing(&db, &space.key(), reviewed)?;
         let mut candidate = from_args(args, Some(&previous), "agent", &[])?;
-        candidate.action.qualify_scripts(&space, reviewer);
+        candidate.action.qualify_scripts(kept.as_ref(), &space, reviewer);
         (previous, candidate)
     };
-    if candidate.fingerprint(&space) == previous.fingerprint(&space) && candidate.name == previous.name && candidate.supervision == previous.supervision {
+    if candidate.fingerprint(kept.as_ref(), &space) == previous.fingerprint(kept.as_ref(), &space) && candidate.name == previous.name && candidate.supervision == previous.supervision {
         return Ok(json!({ "status": "unchanged", "next": "La correction ne change rien : l’automatisation garde son état." }));
     }
     save(state, &json!({
