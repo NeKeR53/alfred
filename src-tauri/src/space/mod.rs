@@ -11,6 +11,8 @@ pub(crate) mod menu;
 pub(crate) mod menu_sections;
 pub(crate) mod menu_zones;
 pub(crate) mod reorganize;
+mod reorganize_refs;
+mod reorganize_split;
 pub(crate) mod space_db;
 pub(crate) mod space_snapshots;
 pub(crate) mod spaces;

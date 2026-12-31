@@ -3,8 +3,7 @@
 //! de la version installée au build (`socle_ui::DOCS`, et les captures des recettes de pages, `socle_ui::IMAGES`) :
 //! un fichier qui n’en fait plus partie est retiré.
 
-use std::fs;
-use std::path::Path;
+use super::adapters::docs_store as store;
 
 use crate::kernel::error::AppResult;
 use crate::kernel::space::Space;
@@ -302,88 +301,46 @@ fn page_bundles(sections: &[(String, String)]) -> Vec<(String, String)> {
         .collect()
 }
 
-fn write_if_changed(path: &Path, content: impl AsRef<[u8]>) -> AppResult<()> {
-    let content = content.as_ref();
-    if fs::read(path).is_ok_and(|current| current == content) {
-        return Ok(());
-    }
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(path, content)?;
-    Ok(())
-}
-
-/// Retire de `dir` les fichiers que la version courante ne livre plus (`keep` : chemins relatifs à `base`).
-fn remove_stale(base: &Path, dir: &Path, keep: &[&str]) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            remove_stale(base, &path, keep);
-            crate::kernel::best_effort::remove_empty_dir(&path);
-        } else if let Ok(relative) = path.strip_prefix(base) {
-            let relative = relative.to_string_lossy().replace('\\', "/");
-            if !keep.contains(&relative.as_str()) {
-                crate::kernel::best_effort::remove_file(&path);
-            }
-        }
-    }
-}
-
 /// `AGENTS.md` tel qu’il part dans l’espace : l’index des marches à suivre à la place de son repère.
 fn agents_md() -> String {
     GUIDE.replacen(MARCHES_INDEX, &marches_index(), 1)
 }
 
 pub fn materialize(space: &Space) -> AppResult<()> {
-    write_if_changed(&space.root.join("AGENTS.md"), agents_md())?;
+    store::publish(&space.root.join("AGENTS.md"), agents_md())?;
     // Claude Code lit CLAUDE.md : il renvoie vers le même guide.
-    write_if_changed(&space.root.join("CLAUDE.md"), "@AGENTS.md\n")?;
-    write_if_changed(&space.root.join("docs/alfred/PLACEMENT.md"), PLACEMENT)?;
-    write_if_changed(&space.root.join("docs/alfred/DESIGN.md"), DESIGN)?;
-    write_if_changed(&space.root.join("docs/alfred/SDK.md"), SDK)?;
+    store::publish(&space.root.join("CLAUDE.md"), "@AGENTS.md\n")?;
+    store::publish(&space.root.join("docs/alfred/PLACEMENT.md"), PLACEMENT)?;
+    store::publish(&space.root.join("docs/alfred/DESIGN.md"), DESIGN)?;
+    store::publish(&space.root.join("docs/alfred/SDK.md"), SDK)?;
     let guides = space.root.join("docs/alfred/guides");
     for (name, content) in GUIDES {
-        write_if_changed(&guides.join(name), content)?;
+        store::publish(&guides.join(name), content)?;
     }
     let names: Vec<&str> = GUIDES.iter().map(|(name, _)| *name).collect();
-    remove_stale(&guides, &guides, &names);
+    store::prune(&guides, &names);
     let split = space.root.join("docs/alfred/sections");
     let mut files = section_files();
     files.extend(page_bundles(&files));
     for (name, content) in &files {
-        write_if_changed(&split.join(name), content)?;
+        store::publish(&split.join(name), content)?;
     }
     let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
-    remove_stale(&split, &split, &names);
+    store::prune(&split, &names);
     let components = space.root.join("docs/alfred/composants");
     let files = crate::space::composants::files();
     for (name, content) in &files {
-        write_if_changed(&components.join(name), content)?;
+        store::publish(&components.join(name), content)?;
     }
     let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
-    remove_stale(&components, &components, &names);
-    let socle = space.root.join("docs/alfred/socle");
-    for (relative, content) in crate::platform::socle_ui::DOCS {
-        write_if_changed(&socle.join(relative), content)?;
-    }
-    // Les recettes de pages citent leurs captures, rangées à côté d’elles (`recipes/<Nom>-clair.png`).
-    for (relative, bytes) in crate::platform::socle_ui::IMAGES {
-        write_if_changed(&socle.join(relative), bytes)?;
-    }
-    let keep: Vec<&str> = crate::platform::socle_ui::DOCS
-        .iter()
-        .map(|(relative, _)| *relative)
-        .chain(crate::platform::socle_ui::IMAGES.iter().map(|(relative, _)| *relative))
-        .collect();
-    remove_stale(&socle, &socle, &keep);
-    Ok(())
+    store::prune(&components, &names);
+    store::install_socle(&space.root.join("docs/alfred/socle"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn la_doc_de_socle_suit_la_version_installee() {
@@ -392,10 +349,10 @@ mod tests {
         fs::create_dir_all(socle.join("specs")).unwrap();
         fs::write(socle.join("specs/Ancien.md"), "retiré").unwrap();
         for (relative, content) in crate::platform::socle_ui::DOCS {
-            write_if_changed(&socle.join(relative), content).unwrap();
+            store::publish(&socle.join(relative), content).unwrap();
         }
         let keep: Vec<&str> = crate::platform::socle_ui::DOCS.iter().map(|(relative, _)| *relative).collect();
-        remove_stale(&socle, &socle, &keep);
+        store::prune(&socle, &keep);
         assert!(!socle.join("specs/Ancien.md").exists());
         assert!(socle.join("AI.md").exists());
         assert!(socle.join("specs/Drawer.md").exists());

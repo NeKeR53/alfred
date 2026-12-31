@@ -70,17 +70,17 @@ fn the_code_fingerprint_changes_only_with_the_module_files() {
     let module = dir.path().join("suivi");
     fs::create_dir_all(module.join("pages")).unwrap();
     fs::write(module.join("pages/taches.tsx"), "export default function Page() { return null; }").unwrap();
-    let first = code_fingerprint(&module);
-    assert_eq!(first, code_fingerprint(&module), "rien n’a changé");
+    let first = crate::platform::files::code_fingerprint(&module);
+    assert_eq!(first, crate::platform::files::code_fingerprint(&module), "rien n’a changé");
     // Un dossier caché (git) n’est pas du code de page.
     fs::create_dir_all(module.join(".git")).unwrap();
     fs::write(module.join(".git/HEAD"), "ref: refs/heads/main").unwrap();
-    assert_eq!(first, code_fingerprint(&module));
+    assert_eq!(first, crate::platform::files::code_fingerprint(&module));
     fs::write(module.join("pages/liste.tsx"), "export default function Liste() { return null; }").unwrap();
-    let added = code_fingerprint(&module);
+    let added = crate::platform::files::code_fingerprint(&module);
     assert_ne!(first, added, "un fichier ajouté");
     fs::write(module.join("pages/liste.tsx"), "export default function Liste() { return <p />; }").unwrap();
-    assert_ne!(added, code_fingerprint(&module), "un fichier réécrit");
+    assert_ne!(added, crate::platform::files::code_fingerprint(&module), "un fichier réécrit");
 }
 
 #[test]

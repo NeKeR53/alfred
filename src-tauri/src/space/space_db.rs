@@ -8,12 +8,13 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::types::{Value as SqlValue, ValueRef};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 
+use super::adapters::space_db_store as store;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
-use crate::accounts::api::Subject;
-use crate::space::api::plugs::DATA;
+use crate::space::api::Subject;
+use crate::space::api::plugs::{held, ModuleIndexes};
 use crate::space::api::SqlParam;
 use crate::kernel::space::{valid_id, Space};
 pub(crate) use crate::kernel::space::{checksum, owned_tables, set_actor};
@@ -219,7 +220,7 @@ fn execute(space: &Space, module: &str, actor: &str, sql: &str, parameters: &[Sq
     set_actor(&db, actor)?;
     restrict(&db, space, module, Scope::Data);
     db.progress_handler(WATCH_EVERY, watch);
-    let mut statement = db.prepare(sql).map_err(|error| sql_error(error, module))?;
+    let mut statement = store::statement(&db, sql).map_err(|error| sql_error(error, module))?;
     if statement.readonly() || statement.column_count() > 0 {
         if !statement.readonly() && !write {
             return Err(AppError::new("Cette requête modifie des données : utiliser `db.execute`."));
@@ -246,8 +247,7 @@ fn execute(space: &Space, module: &str, actor: &str, sql: &str, parameters: &[Sq
     if !write {
         return Err(AppError::new("Cette requête modifie des données : utiliser `db.execute`."));
     }
-    let changes =
-        statement.execute(rusqlite::params_from_iter(parameters.iter())).map_err(|error| sql_error(error, module))?;
+    let changes = store::change(&mut statement, parameters).map_err(|error| sql_error(error, module))?;
     Ok(json!({ "changes": changes, "lastInsertId": db.last_insert_rowid() }))
 }
 
@@ -270,21 +270,14 @@ pub fn has_pending_migrations(space: &Space) -> bool {
         .module_ids()
         .into_iter()
         .flat_map(|module| {
-            let names: Vec<String> = std::fs::read_dir(space.module_dir(&module).join("migrations"))
-                .map(|entries| entries.flatten().filter_map(|entry| entry.file_name().into_string().ok()).collect())
-                .unwrap_or_default();
+            let names = store::file_names(&space.module_dir(&module).join("migrations")).unwrap_or_default();
             names.into_iter().filter(|name| name.ends_with(".sql")).map(move |name| (module.clone(), name))
         })
         .collect();
     if files.is_empty() {
         return false;
     }
-    let applied = || -> AppResult<std::collections::HashSet<(String, String)>> {
-        let db = open(space)?;
-        let mut statement = db.prepare("SELECT module, name FROM _alfred_migrations")?;
-        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    };
+    let applied = || store::all_applied(&open(space)?);
     applied().map_or(true, |applied| files.iter().any(|file| !applied.contains(file)))
 }
 
@@ -293,7 +286,7 @@ pub fn has_pending_migrations(space: &Space) -> bool {
 /// l’interface ni un `check` de l’agent. Une migration en échec reste signalée par `check`.
 fn apply_pending_for(space: &Space, module: &str, db: &mut Option<Connection>) -> AppResult<()> {
     for target in std::iter::once(module).chain(module.strip_suffix("-ajouts")) {
-        if space.module_dir(target).is_dir() && apply_module_migrations(space, target, db, &mut Vec::new())? {
+        if store::is_folder(&space.module_dir(target)) && apply_module_migrations(space, target, db, &mut Vec::new())? {
             sync_managed(space, target, &mut Vec::new());
         }
     }
@@ -303,7 +296,7 @@ fn apply_pending_for(space: &Space, module: &str, db: &mut Option<Connection>) -
 /// Index de recherche et historique : ce qu’Alfred pose sur les tables d’un module suit leur structure (reconstruit
 /// si une migration a recréé une table).
 pub(crate) fn sync_managed(space: &Space, module: &str, problems: &mut Vec<MigrationProblem>) {
-    for problem in DATA.get().sync_indexes(space, module) {
+    for problem in held::<dyn ModuleIndexes>().sync(space, module) {
         problems.push(MigrationProblem { module: module.to_string(), file: problem.file, message: problem.message });
     }
 }
@@ -312,11 +305,10 @@ pub(crate) fn sync_managed(space: &Space, module: &str, problems: &mut Vec<Migra
 /// ouverte ici seulement si le module a des migrations et que l’appelant n’en a pas.
 fn apply_module_migrations(space: &Space, module: &str, kept: &mut Option<Connection>, problems: &mut Vec<MigrationProblem>) -> AppResult<bool> {
     let dir = space.module_dir(module).join("migrations");
-    let Ok(entries) = std::fs::read_dir(&dir) else { return Ok(false) };
+    let Some(names) = store::file_names(&dir) else { return Ok(false) };
     let mut applied_any = false;
-    let mut files: Vec<String> = entries
-        .flatten()
-        .filter_map(|entry| entry.file_name().into_string().ok())
+    let mut files: Vec<String> = names
+        .into_iter()
         .filter(|name| name.ends_with(".sql"))
         .collect();
     if files.is_empty() {
@@ -329,7 +321,7 @@ fn apply_module_migrations(space: &Space, module: &str, kept: &mut Option<Connec
         None => &*kept.insert(open(space)?),
     };
     for file in files {
-        let sql = match std::fs::read_to_string(dir.join(&file)) {
+        let sql = match store::migration_sql(&dir.join(&file)) {
             Ok(sql) => sql,
             Err(error) => {
                 problems.push(MigrationProblem { module: module.to_string(), file, message: error.to_string() });
@@ -337,21 +329,11 @@ fn apply_module_migrations(space: &Space, module: &str, kept: &mut Option<Connec
             }
         };
         let digest = checksum(&sql);
-        let applied: Option<Option<String>> = db
-            .query_row(
-                "SELECT checksum FROM _alfred_migrations WHERE module = ?1 AND name = ?2",
-                params![module, file],
-                |row| row.get(0),
-            )
-            // Une base occupée n’est pas une migration jamais passée : elle repasserait.
-            .optional()?;
+        let applied = store::recorded_checksum(db, module, &file)?;
         match applied {
             // Appliquée avant que les empreintes existent : celle du fichier actuel est adoptée.
             Some(None) => {
-                db.execute(
-                    "UPDATE _alfred_migrations SET checksum = ?3 WHERE module = ?1 AND name = ?2",
-                    params![module, file, digest],
-                )?;
+                store::adopt_checksum(db, module, &file, &digest)?;
                 continue;
             }
             Some(Some(recorded)) if recorded == digest => continue,
@@ -374,25 +356,21 @@ fn apply_module_migrations(space: &Space, module: &str, kept: &mut Option<Connec
         let db = open(space)?;
         // La transaction est ouverte et close par Alfred : la migration ne peut pas la terminer elle-même (son
         // autoriseur refuse `BEGIN`/`COMMIT`), si bien qu’un refus l’annule toujours en entier.
-        db.execute_batch("BEGIN;")?;
+        store::begin(&db)?;
         restrict(&db, space, module, Scope::Schema);
-        let result = db.execute_batch(&sql);
+        let result = store::run_script(&db, &sql);
         db.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
         let result = result.map_err(|error| sql_error(error, module)).and_then(|()| {
             foreign_references(&db, space, module)?;
-            db.execute(
-                "INSERT INTO _alfred_migrations (module, name, applied_at, checksum) VALUES (?1, ?2, ?3, ?4)",
-                params![module, file, crate::kernel::app_db::now(), digest],
-            )?;
-            Ok(())
+            store::record_applied(&db, module, &file, &digest)
         });
         match result {
             Ok(()) => {
-                db.execute_batch("COMMIT;")?;
+                store::commit(&db)?;
                 applied_any = true;
             }
             Err(error) => {
-                let _ = db.execute_batch("ROLLBACK;");
+                store::rollback(&db);
                 problems.push(MigrationProblem { module: module.to_string(), file, message: error.message });
                 return Ok(applied_any);
             }
@@ -407,8 +385,7 @@ fn apply_module_migrations(space: &Space, module: &str, kept: &mut Option<Connec
 fn foreign_references(db: &Connection, space: &Space, module: &str) -> AppResult<()> {
     let owned = owned_tables(db, space, module)?;
     for table in &owned {
-        let mut statement = db.prepare("SELECT \"table\" FROM pragma_foreign_key_list(?1)")?;
-        let parents: Vec<String> = statement.query_map([table], |row| row.get(0))?.filter_map(Result::ok).collect();
+        let parents = super::adapters::reorganize_store::referenced_by(db, table)?;
         if let Some(parent) = parents.iter().find(|parent| !owned.iter().any(|own| own.eq_ignore_ascii_case(parent))) {
             return Err(AppError::new(format!(
                 "Requête refusée : la table « {table} » référence « {parent} », qui n’appartient pas au module « {module} ». Une clé étrangère ne vise que les tables du module."
@@ -421,32 +398,15 @@ fn foreign_references(db: &Connection, space: &Space, module: &str) -> AppResult
 /// Tables de l’espace et leurs colonnes, limitées à un module si demandé.
 pub fn schema(space: &Space, module: Option<&str>) -> AppResult<Value> {
     let db = open(space)?;
-    let mut statement = db.prepare(
-        "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_alfred\\_%' ESCAPE '\\' ORDER BY name",
-    )?;
-    let tables: Vec<(String, Option<String>)> =
-        statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.filter_map(Result::ok).collect();
+    let tables = store::user_tables(&db)?;
     let prefix = module.map(table_prefix);
     let mut result = Vec::new();
     for (name, sql) in tables {
         if prefix.as_deref().is_some_and(|prefix| !name.starts_with(prefix)) {
             continue;
         }
-        let mut columns = db.prepare(&format!("PRAGMA table_info(\"{}\")", name.replace('"', "\"\"")))?;
-        let columns: Vec<Value> = columns
-            .query_map([], |row| {
-                Ok(json!({
-                    "name": row.get::<_, String>(1)?,
-                    "type": row.get::<_, String>(2)?,
-                    "notNull": row.get::<_, i64>(3)? != 0,
-                    "primaryKey": row.get::<_, i64>(5)? != 0,
-                }))
-            })?
-            .filter_map(Result::ok)
-            .collect();
-        let rows: i64 = db
-            .query_row(&format!("SELECT count(*) FROM \"{}\"", name.replace('"', "\"\"")), [], |row| row.get(0))
-            .unwrap_or_default();
+        let columns = store::columns(&db, &name)?;
+        let rows = store::row_count(&db, &name);
         result.push(json!({ "table": name, "columns": columns, "rows": rows, "sql": sql }));
     }
     Ok(Value::Array(result))
@@ -456,22 +416,21 @@ pub fn schema(space: &Space, module: Option<&str>) -> AppResult<Value> {
 pub fn drop_module(space: &Space, module: &str) -> AppResult<()> {
     let db = open(space)?;
     let prefix = table_prefix(module);
-    let mut statement = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'")?;
-    let tables: Vec<String> = statement.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
+    let tables = store::table_names(&db)?;
     let longer: Vec<String> =
         space.module_ids().iter().filter(|id| id.as_str() != module).map(|id| table_prefix(id)).filter(|other| other.starts_with(&prefix)).collect();
     for table in tables
         .iter()
         .filter(|table| table.starts_with(&prefix) && !longer.iter().any(|other| table.starts_with(other.as_str())))
     {
-        db.execute_batch(&format!("DROP TABLE IF EXISTS \"{}\";", table.replace('"', "\"\"")))?;
+        store::drop_table(&db, table)?;
     }
-    db.execute("DELETE FROM _alfred_migrations WHERE module = ?1", params![module])?;
-    DATA.get().forget_indexes(space, module)?;
+    store::forget_migrations(&db, module)?;
+    held::<dyn ModuleIndexes>().forget(space, module)?;
     // Ses fichiers partent avec ses tables ; les sauvegardes les gardent.
     let files = crate::space::backups::files_root(space).join(module);
-    if valid_id(module) && files.is_dir() {
-        std::fs::remove_dir_all(files)?;
+    if valid_id(module) && store::is_folder(&files) {
+        store::remove_module_files(&files)?;
     }
     Ok(())
 }
@@ -488,7 +447,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     parameters: bind(args),
                     write: command == "frame.db.execute",
                     // Une page fermée n’abandonne pas ses appels. La durée est celle d’une fonction entière.
-                    limit: Some(crate::functions::api::TIMEOUT),
+                    limit: Some(crate::space::api::TIMEOUT),
                 };
                 Ok((state.space()?, request))
             };

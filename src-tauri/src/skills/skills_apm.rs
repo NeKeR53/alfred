@@ -850,7 +850,7 @@ fn carry_skills(project: &Path, staged: &Path, key: &str) -> AppResult<()> {
         if target.exists() {
             fs::remove_dir_all(&target)?;
         }
-        crate::space::api::copy_dir(&entry.path(), &target)?;
+        crate::platform::files::copy_dir(&entry.path(), &target)?;
     }
     Ok(())
 }

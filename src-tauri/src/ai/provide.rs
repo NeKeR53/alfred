@@ -1,5 +1,6 @@
 //! Le contrat du domaine (`api`), tenu par son propre code.
 
+use crate::space::api::plugs::{plugs, ModuleModels};
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -53,6 +54,12 @@ impl Engines for Providers {
     }
     fn memory_writer(&self, state: &AppState) -> AppResult<Option<RemoteProvider>> {
         ai_providers::memory_writer(state)
+    }
+}
+
+impl ModuleModels for Providers {
+    fn manifest_problems(&self, manifest: &ModuleManifest) -> Vec<String> {
+        Engines::manifest_problems(self, manifest)
     }
 }
 
@@ -247,7 +254,7 @@ impl Routing for Router {
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
     ports.provide::<dyn Engines>(Arc::new(Providers));
-    crate::space::api::plugs::ENGINES.plug(Arc::new(Providers));
+    plugs().provide::<dyn ModuleModels>(Arc::new(Providers));
     ports.provide::<dyn Inference>(Arc::new(Services));
     ports.provide::<dyn Secrecy>(Arc::new(Stamps));
     ports.provide::<dyn LocalModels>(Arc::new(Downloads));

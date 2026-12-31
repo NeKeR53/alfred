@@ -180,17 +180,7 @@ pub struct SkillWatch {
     pub free: bool,
 }
 
-/// Ce que la vérification d’une page agent lit de son module et d’elle.
-pub struct PageCheck<'a> {
-    pub module: &'a str,
-    /// Fonctions que le module déclare.
-    pub functions: Vec<&'a str>,
-    /// La page est dans une section du menu.
-    pub in_tab: bool,
-    /// La page suit les comptes d’un service.
-    pub per_instance: bool,
-    pub agent: &'a AgentPageDecl,
-}
+pub use crate::space::api::PageCheck;
 
 /// Une valeur d’option de harnais (modèle, effort) sans rien qui puisse sortir de son argument.
 pub fn simple_value(name: &str, value: &str) -> AppResult<()> {

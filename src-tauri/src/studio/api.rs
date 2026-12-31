@@ -8,7 +8,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
-use serde::Serialize;
 use serde_json::Value;
 
 use crate::kernel::error::{AppError, AppResult};
@@ -23,15 +22,7 @@ pub const CALLER: &str = "vérification";
 /// Dossier des librairies d’un module.
 pub const DIR: &str = "vendor";
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct Diagnostic {
-    pub message: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub line: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub column: Option<u32>,
-}
+pub use crate::space::api::Diagnostic;
 
 /// Une réponse d’exemple déclarée par une fonction.
 pub struct Example<'a> {

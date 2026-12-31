@@ -1,5 +1,6 @@
 //! Le contrat du domaine (`api`), tenu par son propre code.
 
+use crate::space::api::plugs::{plugs, AgentDeclarations, PageFollowers};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -223,6 +224,24 @@ impl ModuleAgents for PerModule {
     }
 }
 
+impl AgentDeclarations for PerModule {
+    fn page_problems(&self, page: &PageCheck<'_>, exists: &dyn Fn(&str, &str) -> bool) -> Vec<String> {
+        Runs::page_problems(&Unattended, page, exists)
+    }
+    fn agent_problems(&self, agent: &crate::space::api::ModuleAgent) -> Vec<String> {
+        ModuleAgents::agent_problems(self, agent)
+    }
+}
+
+impl PageFollowers for Unattended {
+    fn carry_page_conversations(&self, state: &AppState, space: &Space, rename: &dyn Fn(&str) -> Option<String>) -> AppResult<()> {
+        Runs::carry_page_conversations(self, state, space, rename)
+    }
+    fn module_merged(&self, state: &AppState, space: &Space, source: &str, target: &str) -> AppResult<()> {
+        Runs::module_merged(self, state, space, source, target)
+    }
+}
+
 pub fn register(ports: &Ports) {
     ports.provide::<dyn Roster>(Arc::new(Fiches));
     ports.provide::<dyn Sessions>(Arc::new(Harnesses));
@@ -231,7 +250,7 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn Delegations>(Arc::new(Tasks));
     ports.provide::<dyn Traces>(Arc::new(Thread));
     ports.provide::<dyn Runs>(Arc::new(Unattended));
-    crate::space::api::plugs::RUNS.plug(Arc::new(Unattended));
+    ports.provide::<dyn PageFollowers>(Arc::new(Unattended));
     ports.provide::<dyn ModuleAgents>(Arc::new(PerModule));
-    crate::space::api::plugs::MODULE_AGENTS.plug(Arc::new(PerModule));
+    plugs().provide::<dyn AgentDeclarations>(Arc::new(PerModule));
 }

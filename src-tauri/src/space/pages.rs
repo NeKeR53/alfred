@@ -1,6 +1,7 @@
 //! Ajouter, retirer, masquer et habiller les pages.
 
 use super::*;
+use super::adapters::page_files as files;
 
 impl Space {
     /// Enregistre une page à l’emplacement demandé et renvoie le fichier à écrire. Le rangement par module suit
@@ -176,10 +177,10 @@ impl Space {
             && module.webhooks.is_empty()
             && module.schedules.is_empty()
             && module.clients.is_empty()
-            && !dir.join("migrations").exists()
-            && !dir.join("lib").exists();
+            && !files::has_folder_entry(&dir, "migrations")
+            && !files::has_folder_entry(&dir, "lib");
         if empty {
-            fs::remove_dir_all(dir)?;
+            files::remove_module(&dir)?;
         } else {
             self.write_module(&module)?;
         }
@@ -263,7 +264,7 @@ impl Space {
         &self,
         reference: &str,
         content: &[u8],
-        format: crate::platform::section_icons::Format,
+        extension: &str,
     ) -> AppResult<(String, String)> {
         let (module_id, id) = reference
             .split_once('/')
@@ -281,14 +282,14 @@ impl Space {
             .find(|section| section.id == id)
             .ok_or_else(|| AppError::new(format!("La section « {reference} » n’existe pas.")))?;
         let label = section.label.clone();
-        let icon = format!("{}/{id}.{}", crate::platform::section_icons::ICONS_DIR, format.extension());
+        let icons = files::icons_folder();
+        let icon = format!("{icons}/{id}.{extension}");
         let previous = section.icon.replace(icon.clone());
         let dir = self.module_dir(module_id);
-        fs::create_dir_all(dir.join(crate::platform::section_icons::ICONS_DIR))?;
-        fs::write(dir.join(&icon), content)?;
+        files::write_icon(&dir, &icon, content)?;
         if let Some(previous) = previous.filter(|previous| {
             previous != &icon
-                && previous.starts_with(&format!("{}/", crate::platform::section_icons::ICONS_DIR))
+                && previous.starts_with(&format!("{icons}/"))
                 && !previous.contains("..")
         }) {
             if !module.sections.iter().any(|section| section.icon.as_deref() == Some(previous.as_str())) {

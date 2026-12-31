@@ -1,8 +1,8 @@
 //! Lire et écrire les manifestes de l’espace.
 
 use crate::space::*;
-use crate::space::api::plugs::{ORIGINS, SKILLS};
-pub use crate::space::api::write_json;
+use crate::space::api::plugs::{held, InstalledFrom, ModuleAdditions};
+use crate::platform::files::write_json;
 
 /// Manifestes déjà lus, relus dès que leur fichier change.
 static MANIFESTS: crate::kernel::kept_json::Kept<ModuleManifest> = crate::kernel::kept_json::Kept::new();
@@ -21,7 +21,7 @@ impl From<std::io::Error> for Unread {
 /// Un fichier de l’espace a changé, ou un autre espace s’ouvre : tout se relit.
 pub fn forget_manifests() {
     MANIFESTS.forget();
-    ORIGINS.get().forget();
+    held::<dyn InstalledFrom>().forget();
 }
 
 impl Space {
@@ -112,17 +112,17 @@ impl Space {
         if manifest.origin.is_some() || !manifest.published.is_empty() {
             // Ancien format : l’origine et les publications passent dans `alfred.lock.json`. L’ouverture de l’espace
             // l’a d’ordinaire déjà fait, avec le contenu du marketplace pour référence (`marketplace::migrate_space`).
-            if let Err(error) = ORIGINS.get().migrate_module(&self.root, id, &|_, _| None) {
+            if let Err(error) = held::<dyn InstalledFrom>().migrate_module(&self.root, id) {
                 log::warn!("module « {id} » : origin et published non migrés ({})", error.message);
             }
         }
-        if let Some(entry) = ORIGINS.get().entry(&self.root, id) {
-            manifest.origin = entry.origin.or(manifest.origin);
-            if !entry.published.is_empty() {
-                manifest.published = entry.published;
+        if let Some((origin, published)) = held::<dyn InstalledFrom>().entry(&self.root, id) {
+            manifest.origin = origin.or(manifest.origin);
+            if !published.is_empty() {
+                manifest.published = published;
             }
         }
-        SKILLS.get().merge(&self.root, &mut manifest);
+        held::<dyn ModuleAdditions>().merge(&self.root, &mut manifest);
         Ok(manifest)
     }
 
@@ -135,7 +135,7 @@ impl Space {
         // Ce qu’un skill ajoute en mémoire ne s’écrit pas : il reste dans `alfred.skill.json`.
         write_json(&dir.join(MODULE_FILE), manifest.as_written().as_ref())?;
         if manifest.origin.is_some() || !manifest.published.is_empty() {
-            ORIGINS.get().record(&self.root, &manifest.id, manifest.origin.as_ref(), &manifest.published)?;
+            held::<dyn InstalledFrom>().record(&self.root, &manifest.id, manifest.origin.as_ref(), &manifest.published)?;
         }
         Ok(())
     }

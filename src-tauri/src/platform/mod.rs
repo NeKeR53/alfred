@@ -3,6 +3,7 @@
 pub(crate) mod app_backups;
 pub(crate) mod compute_worker;
 pub(crate) mod editor_command;
+pub(crate) mod files;
 pub(crate) mod git;
 pub(crate) mod git_network;
 pub(crate) mod host_open;

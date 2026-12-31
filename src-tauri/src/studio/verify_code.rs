@@ -31,5 +31,5 @@ pub fn page_code(space: &Space, snapshot: &Snapshot, page: &ResolvedPage) -> Str
         .filter(|other| other.module == page.module && other.id != page.id)
         .map(|other| space.page_file(&other.module, &other.id))
         .collect();
-    crate::space::api::code_fingerprint_without(&space.module_dir(&page.module), &others)
+    super::adapters::code_prints::without(&space.module_dir(&page.module), &others)
 }

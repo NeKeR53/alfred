@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine;
+use super::adapters::backups_files as disk;
 use super::adapters::backups_store as store;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -18,7 +19,6 @@ use crate::space::{valid_id, Space, LOCAL_DIR};
 use crate::space::space_db::{self, owned_tables};
 use crate::kernel::state::AppState;
 use crate::kernel::space::FILES_DIR;
-pub(crate) use crate::space::api::copy_dir;
 
 const BACKUPS_DIR: &str = "backups";
 const META_FILE: &str = "backup.json";
@@ -122,43 +122,12 @@ pub fn write_settings(space: &Space, settings: &Settings) -> AppResult<()> {
         return Err(AppError::new("Le nombre de sauvegardes gardées va de 1 à 365."));
     }
     if let Some(dir) = &settings.copy_dir {
-        if !Path::new(dir).is_dir() {
+        if !disk::is_folder(Path::new(dir)) {
             return Err(AppError::new(format!("Le dossier « {dir} » n’existe pas.")));
         }
     }
-    std::fs::create_dir_all(local(space))?;
-    std::fs::write(local(space).join(SETTINGS_FILE), serde_json::to_string_pretty(settings)?)?;
+    disk::store_settings(&local(space), SETTINGS_FILE, &serde_json::to_string_pretty(settings)?)?;
     Ok(())
-}
-
-fn dir_size(path: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(path) else { return 0 };
-    entries
-        .flatten()
-        .map(|entry| match entry.file_type() {
-            Ok(kind) if kind.is_dir() => dir_size(&entry.path()),
-            _ => entry.metadata().map(|meta| meta.len()).unwrap_or(0),
-        })
-        .sum()
-}
-
-/// Fichiers d’un module : un dossier par fichier (`<id>/<nom>` et `meta.json`).
-fn count_files(dir: &Path) -> usize {
-    std::fs::read_dir(dir).map(|entries| entries.flatten().filter(|entry| entry.path().is_dir()).count()).unwrap_or(0)
-}
-
-/// Chemins relatifs (avec `/`) de tous les fichiers sous `dir`.
-fn walk(dir: &Path, prefix: &str, out: &mut Vec<(String, PathBuf)>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        let relative = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
-        if entry.path().is_dir() {
-            walk(&entry.path(), &relative, out);
-        } else {
-            out.push((relative, entry.path()));
-        }
-    }
 }
 
 /// Ce que contient la base pour chaque module de l’espace : nombre de tables, de lignes et de fichiers.
@@ -170,7 +139,7 @@ fn summarize(db: &store::Db, space: &Space, schema: &str, files: &Path) -> AppRe
         for table in &tables {
             rows += store::count_rows(db, schema, table).unwrap_or_default();
         }
-        let file_count = count_files(&files.join(&module));
+        let file_count = disk::count_folders(&files.join(&module));
         if !tables.is_empty() || file_count > 0 {
             summaries.push(ModuleSummary { id: module, tables: tables.len(), rows, files: file_count });
         }
@@ -202,23 +171,23 @@ fn stamp() -> String {
 /// Fait une copie de la base et des fichiers des modules.
 pub fn create(space: &Space, reason: Reason, note: Option<&str>) -> AppResult<BackupInfo> {
     let root = backups_dir(space);
-    std::fs::create_dir_all(&root)?;
+    disk::make_folder(&root)?;
     let base = format!("{}-{}", stamp(), reason.as_str());
     let mut id = base.clone();
     let mut suffix = 2;
-    while root.join(&id).exists() {
+    while disk::taken(&root.join(&id)) {
         id = format!("{base}-{suffix}");
         suffix += 1;
     }
     let dir = root.join(&id);
-    std::fs::create_dir_all(&dir)?;
+    disk::make_folder(&dir)?;
     let result: AppResult<BackupInfo> = (|| {
         let db = space_db::open(space)?;
         // `VACUUM INTO` écrit une copie cohérente, même pendant que d’autres connexions écrivent.
         store::vacuum_into(&db, &dir.join("data.sqlite"))?;
         let files = files_root(space);
-        if files.is_dir() {
-            copy_dir(&files, &dir.join(FILES_DIR))?;
+        if disk::is_folder(&files) {
+            disk::copy_folder(&files, &dir.join(FILES_DIR))?;
         }
         let modules = summarize(&db, space, "main", &files)?;
         let mut info = BackupInfo {
@@ -226,11 +195,11 @@ pub fn create(space: &Space, reason: Reason, note: Option<&str>) -> AppResult<Ba
             created_at: crate::kernel::app_db::now(),
             reason,
             note: note.map(str::to_string),
-            size: dir_size(&dir),
+            size: disk::size_of(&dir),
             modules,
             copy_error: None,
         };
-        std::fs::write(dir.join(META_FILE), serde_json::to_string_pretty(&info)?)?;
+        disk::write_manifest_of_copy(&dir, META_FILE, &serde_json::to_string_pretty(&info)?)?;
         let settings = read_settings(space)?;
         prune(&root, &settings);
         if let Some(target) = &settings.copy_dir {
@@ -249,24 +218,19 @@ pub fn create(space: &Space, reason: Reason, note: Option<&str>) -> AppResult<Ba
 /// Recopie une sauvegarde dans le dossier choisi par l’utilisateur, sous un dossier au nom de l’espace.
 fn copy_out(space: &Space, dir: &Path, id: &str, target: &str, settings: &Settings) -> AppResult<()> {
     let target = Path::new(target);
-    if !target.is_dir() {
+    if !disk::is_folder(target) {
         return Err(AppError::new(format!("Le dossier de copie « {} » est introuvable.", target.display())));
     }
     let name = space.manifest().map(|manifest| manifest.name).unwrap_or_else(|_| "Espace".into());
     let safe: String = name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
     let folder = target.join(format!("Alfred - {}", safe.trim()));
-    copy_dir(dir, &folder.join(id)).map_err(|error| AppError::new(format!("Copie vers {} impossible : {error}", folder.display())))?;
+    disk::copy_folder(dir, &folder.join(id)).map_err(|error| AppError::new(format!("Copie vers {} impossible : {error}", folder.display())))?;
     prune(&folder, settings);
     Ok(())
 }
 
 pub fn list_in(root: &Path) -> Vec<BackupInfo> {
-    let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
-    let mut backups: Vec<BackupInfo> = entries
-        .flatten()
-        .filter_map(|entry| std::fs::read_to_string(entry.path().join(META_FILE)).ok())
-        .filter_map(|text| serde_json::from_str(&text).ok())
-        .collect();
+    let mut backups: Vec<BackupInfo> = disk::copy_manifests(root, META_FILE).iter().filter_map(|text| serde_json::from_str(text).ok()).collect();
     backups.sort_by(|a, b| b.id.cmp(&a.id));
     backups
 }
@@ -278,26 +242,32 @@ pub fn list(space: &Space) -> Vec<BackupInfo> {
 /// Garde les `keep` dernières copies quotidiennes et les dix dernières de chaque autre raison automatique ; les
 /// copies manuelles restent jusqu’à ce que l’utilisateur les supprime.
 fn prune(root: &Path, settings: &Settings) {
-    let backups = list_in(root);
+    for id in expired(&list_in(root), settings) {
+        crate::kernel::best_effort::remove_dir_all(&root.join(id));
+    }
+}
+
+/// Les copies à effacer, parmi `backups` rangées de la plus récente à la plus ancienne.
+fn expired<'a>(backups: &'a [BackupInfo], settings: &Settings) -> Vec<&'a str> {
+    let mut old = Vec::new();
     for reason in [Reason::Quotidienne, Reason::Migration, Reason::Restauration, Reason::Import] {
         let keep = if reason == Reason::Quotidienne { settings.keep } else { KEEP_OTHERS };
-        for old in backups.iter().filter(|backup| backup.reason == reason).skip(keep) {
-            crate::kernel::best_effort::remove_dir_all(&root.join(&old.id));
-        }
+        old.extend(backups.iter().filter(|backup| backup.reason == reason).skip(keep).map(|backup| backup.id.as_str()));
     }
+    old
 }
 
 fn backup_dir(space: &Space, id: &str) -> AppResult<PathBuf> {
     let valid = !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
     let dir = backups_dir(space).join(id);
-    if !valid || !dir.join("data.sqlite").is_file() {
+    if !valid || !disk::is_file(&dir.join("data.sqlite")) {
         return Err(AppError::new("Cette sauvegarde est introuvable."));
     }
     Ok(dir)
 }
 
 pub fn delete(space: &Space, id: &str) -> AppResult<()> {
-    std::fs::remove_dir_all(backup_dir(space, id)?)?;
+    disk::remove_folder(&backup_dir(space, id)?)?;
     Ok(())
 }
 
@@ -330,7 +300,7 @@ pub fn daily_in_background(state: &Arc<AppState>, space: &Space) {
 
 /// Rien à sauvegarder dans un espace sans aucune donnée de module.
 fn has_data(space: &Space) -> bool {
-    if std::fs::read_dir(files_root(space)).is_ok_and(|mut dirs| dirs.next().is_some()) {
+    if disk::holds_something(&files_root(space)) {
         return true;
     }
     let Ok(db) = space_db::open(space) else { return false };
@@ -377,11 +347,11 @@ pub fn restore_all(space: &Space, id: &str) -> AppResult<BackupInfo> {
         store::replace_with(&mut target, &source)?;
     }
     let files = files_root(space);
-    if files.exists() {
-        std::fs::remove_dir_all(&files)?;
+    if disk::taken(&files) {
+        disk::remove_folder(&files)?;
     }
-    if dir.join(FILES_DIR).is_dir() {
-        copy_dir(&dir.join(FILES_DIR), &files)?;
+    if disk::is_folder(&dir.join(FILES_DIR)) {
+        disk::copy_folder(&dir.join(FILES_DIR), &files)?;
     }
     Ok(safety)
 }
@@ -423,12 +393,12 @@ pub fn restore_module(space: &Space, id: &str, module: &str) -> AppResult<Backup
     store::detach_copy(&db);
     result?;
     let files = files_root(space).join(module);
-    if files.exists() {
-        std::fs::remove_dir_all(&files)?;
+    if disk::taken(&files) {
+        disk::remove_folder(&files)?;
     }
     let saved = dir.join(FILES_DIR).join(module);
-    if saved.is_dir() {
-        copy_dir(&saved, &files)?;
+    if disk::is_folder(&saved) {
+        disk::copy_folder(&saved, &files)?;
     }
     // Les index de recherche du module ont perdu leurs déclencheurs avec les tables : ils se reconstruisent.
     crate::space::space_db::sync_managed(space, module, &mut Vec::new());
@@ -437,7 +407,7 @@ pub fn restore_module(space: &Space, id: &str, module: &str) -> AppResult<Backup
 
 /// Les données d’un module en JSON : ses migrations appliquées, chaque table (colonnes et lignes) et ses fichiers.
 pub fn export_module(space: &Space, module: &str) -> AppResult<Value> {
-    if !valid_id(module) || !space.module_dir(module).is_dir() {
+    if !valid_id(module) || !disk::is_folder(&space.module_dir(module)) {
         return Err(AppError::new("Module inconnu."));
     }
     let manifest = space.module(module)?;
@@ -447,12 +417,11 @@ pub fn export_module(space: &Space, module: &str) -> AppResult<Value> {
         let (columns, rows) = store::content(&db, &table)?;
         tables.insert(table, json!({ "columns": columns, "rows": rows }));
     }
-    let mut found = Vec::new();
-    walk(&files_root(space).join(module), "", &mut found);
+    let mut found = disk::files_of(&files_root(space).join(module));
     found.sort();
     let mut files = Vec::new();
     for (name, path) in found {
-        files.push(json!({ "name": name, "data": base64::engine::general_purpose::STANDARD.encode(std::fs::read(path)?) }));
+        files.push(json!({ "name": name, "data": base64::engine::general_purpose::STANDARD.encode(disk::module_file(&path)?) }));
     }
     let migrations: Vec<Value> = store::applied_migrations(&db, module)?
         .into_iter()
@@ -482,7 +451,7 @@ pub fn import_module(space: &Space, module: &str, data: &Value) -> AppResult<Bac
             "Ce fichier contient les données du module « {source} », pas de « {module} »."
         )));
     }
-    if !valid_id(module) || !space.module_dir(module).is_dir() {
+    if !valid_id(module) || !disk::is_folder(&space.module_dir(module)) {
         return Err(AppError::new("Module inconnu."));
     }
     // Les migrations du module qui attendent passent d’abord, pour comparer avec la structure réelle.
@@ -537,8 +506,8 @@ pub fn import_module(space: &Space, module: &str, data: &Value) -> AppResult<Bac
     result?;
     let file_dir = files_root(space).join(module);
     if let Some(files) = data.get("files").and_then(Value::as_array) {
-        if file_dir.exists() {
-            std::fs::remove_dir_all(&file_dir)?;
+        if disk::taken(&file_dir) {
+            disk::remove_folder(&file_dir)?;
         }
         for file in files {
             let name = file.get("name").and_then(Value::as_str).unwrap_or_default();
@@ -549,11 +518,7 @@ pub fn import_module(space: &Space, module: &str, data: &Value) -> AppResult<Bac
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(file.get("data").and_then(Value::as_str).unwrap_or_default())
                 .map_err(|_| AppError::new(format!("Fichier « {name} » illisible dans l’export.")))?;
-            let target = file_dir.join(name);
-            if let Some(parent) = target.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            std::fs::write(target, bytes)?;
+            disk::restore_file(&file_dir.join(name), &bytes)?;
         }
     }
     Ok(safety)
@@ -639,14 +604,14 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             let module: String = arg(args, "module")?;
             let path: String = arg(args, "path")?;
             let data = export_module(&state.space()?, &module)?;
-            std::fs::write(&path, serde_json::to_vec_pretty(&data)?)?;
+            disk::write_export(Path::new(&path), &serde_json::to_vec_pretty(&data)?)?;
             Ok(json!({ "path": path }))
         }),
         "backups.importModule" => {
             let result = crate::kernel::blocking::run(|| {
                 let module: String = arg(args, "module")?;
                 let path: String = arg(args, "path")?;
-                let text = std::fs::read_to_string(&path)
+                let text = disk::export_text(Path::new(&path))
                     .map_err(|error| AppError::new(format!("Le fichier n’a pas pu être lu : {error}")))?;
                 let data: Value = serde_json::from_str(&text)
                     .map_err(|_| AppError::new("Ce fichier n’est pas un export de données de module d’Alfred."))?;
@@ -811,5 +776,12 @@ mod tests {
         let refused = import_module(&target, "notes", &export).unwrap_err();
         assert!(refused.message.contains("structure"), "{}", refused.message);
         assert_eq!(rows(&target, "notes", "SELECT count(*) AS n FROM notes_n"), json!([{ "n": 1 }]));
+    }
+
+    #[test]
+    fn manual_copies_never_expire_and_daily_ones_keep_the_newest() {
+        let copy = |id: &str, reason| BackupInfo { id: id.into(), created_at: String::new(), reason, note: None, size: 0, modules: Vec::new(), copy_error: None };
+        let backups = [copy("5", Reason::Quotidienne), copy("4", Reason::Manuelle), copy("3", Reason::Quotidienne), copy("2", Reason::Manuelle), copy("1", Reason::Quotidienne)];
+        assert_eq!(expired(&backups, &Settings { keep: 1, copy_dir: None }), ["3", "1"]);
     }
 }

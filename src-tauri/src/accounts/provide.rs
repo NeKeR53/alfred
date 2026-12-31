@@ -1,5 +1,6 @@
 //! Le contrat du domaine (`api`), tenu par son propre code.
 
+use crate::space::api::plugs::{plugs, ModuleServices, SpaceAccount, SpaceService};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -19,7 +20,7 @@ use crate::{accounts::clients, accounts::folders, accounts::oauth, accounts::per
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
     ports.provide::<dyn Services>(Arc::new(Clients));
-    crate::space::api::plugs::SERVICES.plug(Arc::new(Clients));
+    plugs().provide::<dyn ModuleServices>(Arc::new(Clients));
     ports.provide::<dyn ServiceSetup>(Arc::new(Setup));
     ports.provide::<dyn Secrets>(Arc::new(Vault));
     ports.provide::<dyn Folders>(Arc::new(Granted));
@@ -80,6 +81,25 @@ impl Services for Clients {
         tool: &'a str,
     ) -> BoxFuture<'a, AppResult<Account>> {
         clients::tool_account(state, subject, need, instance, tool).boxed()
+    }
+}
+
+fn space_service(service: Service) -> SpaceService {
+    let accounts = service.accounts.into_iter().map(|account| SpaceAccount { id: account.id, label: account.label }).collect();
+    SpaceService { id: service.id, label: service.label, accounts }
+}
+
+impl ModuleServices for Clients {
+    fn find(&self, space: &Space, module: &str, need: &str) -> AppResult<SpaceService> {
+        Services::find(self, space, module, need).map(space_service)
+    }
+
+    fn get(&self, space: &Space, id: &str) -> AppResult<Option<SpaceService>> {
+        Ok(Services::get(self, space, id)?.map(space_service))
+    }
+
+    fn compatible(&self, space: &Space, module: &str, need: &str) -> Vec<SpaceService> {
+        Services::compatible(self, space, module, need).into_iter().map(space_service).collect()
     }
 }
 

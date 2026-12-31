@@ -1,5 +1,6 @@
 //! Le contrat du domaine (`api`), tenu par son propre code.
 
+use crate::space::api::plugs::{plugs, BrokenIndex, ModuleIndexes, ModulePrograms, ScheduleFollowers};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -24,10 +25,11 @@ use crate::{
 pub fn register(ports: &Ports) {
     ports.provide::<dyn Functions>(Arc::new(HeldFunctions));
     ports.provide::<dyn Programs>(Arc::new(HeldPrograms));
-    crate::space::api::plugs::PROGRAMS.plug(Arc::new(HeldPrograms));
+    plugs().provide::<dyn ModulePrograms>(Arc::new(HeldPrograms));
     ports.provide::<dyn Live>(Arc::new(HeldLive));
     ports.provide::<dyn ModuleData>(Arc::new(HeldData));
-    crate::space::api::plugs::DATA.plug(Arc::new(HeldData));
+    plugs().provide::<dyn ModuleIndexes>(Arc::new(HeldData));
+    ports.provide::<dyn ScheduleFollowers>(Arc::new(HeldFunctions));
     ports.provide::<dyn Embeddings>(Arc::new(HeldEmbeddings));
 }
 
@@ -111,6 +113,36 @@ impl Programs for HeldPrograms {
 
     fn cli_problems(&self, owner: &str, name: &str, decl: &crate::space::api::CliDecl, needs: &[crate::kernel::space::ClientNeed]) -> Vec<String> {
         crate::functions::module_cli::declaration_problems(owner, name, decl, needs)
+    }
+}
+
+impl ModulePrograms for HeldPrograms {
+    fn missing(&self, runtime: Runtime) -> Option<String> {
+        Programs::missing(self, runtime)
+    }
+
+    fn python_problems(&self, requirements: &[String], version: Option<&str>, unknown: &[String]) -> Vec<String> {
+        Programs::python_problems(self, requirements, version, unknown)
+    }
+
+    fn cli_problems(&self, owner: &str, name: &str, decl: &crate::space::api::CliDecl, needs: &[crate::kernel::space::ClientNeed]) -> Vec<String> {
+        Programs::cli_problems(self, owner, name, decl, needs)
+    }
+}
+
+impl ModuleIndexes for HeldData {
+    fn sync(&self, space: &Space, module: &str) -> Vec<BrokenIndex> {
+        ModuleData::sync_indexes(self, space, module).into_iter().map(|problem| BrokenIndex { file: problem.file, message: problem.message }).collect()
+    }
+
+    fn forget(&self, space: &Space, module: &str) -> AppResult<()> {
+        ModuleData::forget_indexes(self, space, module)
+    }
+}
+
+impl ScheduleFollowers for HeldFunctions {
+    fn schedules_renamed(&self, state: &AppState, space: &Space, renames: &[(String, String)]) -> AppResult<()> {
+        Functions::schedules_renamed(self, state, space, renames)
     }
 }
 

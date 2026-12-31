@@ -1,5 +1,6 @@
 //! Le contrat du domaine (`api`), tenu par son propre code.
 
+use crate::space::api::plugs::{plugs, ModuleCode};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -64,6 +65,16 @@ impl Code for Compiling {
     }
 }
 
+impl ModuleCode for Compiling {
+    fn errors(&self, source: &str, file_name: &str, depth: usize, libraries: &BTreeMap<String, String>) -> Vec<Diagnostic> {
+        Code::errors(self, source, file_name, depth, libraries)
+    }
+
+    fn libraries(&self, module_dir: &Path) -> BTreeMap<String, String> {
+        Code::libraries(self, module_dir)
+    }
+}
+
 struct Judging;
 
 impl Mockups for Judging {
@@ -86,6 +97,6 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn Creation>(Arc::new(Creating));
     ports.provide::<dyn Trials>(Arc::new(Trying));
     ports.provide::<dyn Code>(Arc::new(Compiling));
-    crate::space::api::plugs::CODE.plug(Arc::new(Compiling));
+    plugs().provide::<dyn ModuleCode>(Arc::new(Compiling));
     ports.provide::<dyn Mockups>(Arc::new(Judging));
 }
