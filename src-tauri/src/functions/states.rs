@@ -506,7 +506,7 @@ pub(crate) fn announce(state: &std::sync::Arc<AppState>, space: &Space, changes:
             log::error!("bus d’événements, {event} : {}", error.message);
         }
         if event.contains("/etat.") {
-            state.port::<dyn crate::automations::api::StateTriggers>().state_changed(state, &payload);
+            state.port::<dyn crate::functions::api::StateWatchers>().state_changed(state, &payload);
         }
     }
     crate::functions::module_events::kick();
@@ -530,7 +530,7 @@ pub fn feed(
     if declared.state.is_none() && declared.entity.is_none() {
         return Ok(());
     }
-    let examples = examples || state.port::<dyn crate::studio::api::Trials>().examples_on(state, owner);
+    let examples = examples || state.port::<dyn crate::functions::api::Examples>().examples_on(state, owner);
     let wanted = |need: Option<&str>| -> Option<String> {
         input
             .get("instance")
@@ -596,7 +596,7 @@ pub(crate) fn subject_scope(state: &AppState, space: &Space, subject: &Subject, 
     let (client, instance) = resolve_instance(state, space, &manifest.id, need.as_deref(), wanted);
     Ok(Scope {
         space: space.root.to_string_lossy().to_string(),
-        examples: subject.examples || state.port::<dyn crate::studio::api::Trials>().examples_on(state, &manifest.id),
+        examples: subject.examples || state.port::<dyn crate::functions::api::Examples>().examples_on(state, &manifest.id),
         instance,
         client,
     })

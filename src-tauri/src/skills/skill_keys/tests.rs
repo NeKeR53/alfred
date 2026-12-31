@@ -1,5 +1,6 @@
 //! Une clé de skill (AP-132) : elle sert aux commandes de son skill, et à rien d’autre. Clés inventées, coffre en mémoire.
 
+use crate::accounts::api::MASK;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 

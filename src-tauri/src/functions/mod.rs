@@ -67,7 +67,7 @@ pub async fn call_in(state: &Arc<AppState>, reference: &str, input: Value, calle
     let fed_input = input.clone();
     let result = call_unfed(state, reference, input, caller, examples).await;
     let space = state.space()?;
-    let examples = examples || split(reference).is_ok_and(|(module, _)| state.port::<dyn crate::studio::api::Trials>().examples_on(state, module));
+    let examples = examples || split(reference).is_ok_and(|(module, _)| state.port::<dyn crate::functions::api::Examples>().examples_on(state, module));
     // La sortie d’une lecture alimente l’état qu’elle déclare (`states.rs`), quel que soit l’appelant.
     if let Ok(output) = &result {
         if let Err(error) = crate::functions::states::feed(state, &space, reference, &fed_input, None, examples, output) {
@@ -96,16 +96,16 @@ pub async fn call_unfed(state: &Arc<AppState>, reference: &str, input: Value, ca
     let Some(declared) = manifest.functions.iter().find(|declared| declared.id == function) else {
         return Err(AppError::new(format!("La fonction « {reference} » n’est pas déclarée dans son module.")));
     };
-    state.port::<dyn crate::skills::api::CodeMode>().ensure_runnable(state, reference, caller)?;
-    let trials = state.port::<dyn crate::studio::api::Trials>();
-    let examples = examples || trials.examples_on(state, module);
+    state.port::<dyn crate::functions::api::Runnable>().ensure_runnable(state, reference, caller)?;
+    let answered = state.port::<dyn crate::functions::api::Examples>();
+    let examples = examples || answered.examples_on(state, module);
     if examples && declared.is_connector() {
         let answers: Vec<_> = declared
             .examples
             .iter()
-            .map(|example| crate::studio::api::Example { name: &example.name, input: &example.input, output: &example.output })
+            .map(|example| crate::functions::api::Example { name: &example.name, input: &example.input, output: &example.output })
             .collect();
-        trials.answer_from_examples(state, reference, &answers, &input, caller)
+        answered.answer_from_examples(state, reference, &answers, &input, caller)
     } else if declared.runtime.is_script() {
         call_script(state, &space, &manifest, declared, input, caller, examples).await
     } else {
@@ -180,23 +180,23 @@ fn function_dir(space: &crate::kernel::space::Space, manifest: &ModuleManifest, 
 
 /// Clés que l’appel nomme pour un script du skill du module (AP-132) : `{ args, stdin, secrets: { VARIABLE: "cle" } }`. Le module
 /// lance la commande du skill, la clé va au script ; le module ne la reçoit pas. Une fonction du module lui-même n’en a pas.
-async fn skill_keys_of(state: &Arc<AppState>, manifest: &ModuleManifest, declared: &FunctionDecl, mut input: Value) -> AppResult<(Value, crate::skills::api::Keys)> {
+async fn skill_keys_of(state: &Arc<AppState>, manifest: &ModuleManifest, declared: &FunctionDecl, mut input: Value) -> AppResult<(Value, crate::functions::api::Keys)> {
     if !takes_args(manifest, &declared.id) {
         return Ok((input, Default::default()));
     }
     let asked = input.as_object_mut().and_then(|fields| fields.remove("secrets"));
-    let skill_keys = state.port::<dyn crate::skills::api::SkillKeys>();
-    let wanted = skill_keys.wanted(asked.as_ref())?;
+    let script_keys = state.port::<dyn crate::functions::api::ScriptKeys>();
+    let wanted = script_keys.wanted(asked.as_ref())?;
     if wanted.is_empty() {
         return Ok((input, Default::default()));
     }
     let skill = manifest.skill_link.as_ref().map(|link| link.dir.clone()).unwrap_or_default();
-    let home = crate::kernel::blocking::run(|| skill_keys.home_of(state, &wanted, &[skill], false, &declared.id))?;
+    let home = crate::kernel::blocking::run(|| script_keys.home_of(state, &wanted, skill, &declared.id))?;
     let file = function_file(manifest, &declared.id).unwrap_or_default();
     if !crate::platform::programs::real(&file).starts_with(crate::platform::programs::real(&home)) {
         return Err(AppError::new(format!("« {} » mène hors du dossier du skill, par un lien : la clé ne part pas.", declared.id)));
     }
-    Ok((input, skill_keys.open(state, &wanted).await?))
+    Ok((input, script_keys.open(state, &wanted).await?))
 }
 
 /// Lance une fonction écrite en script, sans passer par l’interface, et note l’appel au journal.

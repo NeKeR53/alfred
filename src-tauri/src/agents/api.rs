@@ -124,8 +124,6 @@ pub trait Delegations: Send + Sync {
     fn take_refusals(&self, conversation: &str) -> Option<String>;
     /// Ce message entre agents informe son destinataire ou lui rend une réponse.
     fn lateral_informs(&self, state: &AppState, message: &str) -> bool;
-    /// Un module a publié un événement : les suivis qui l’attendent partent.
-    fn event_published(&self, space: &Space, event: &str, payload: &Value);
 }
 
 /// Ce que le fil d’Alfred garde des échanges entre agents et avec l’utilisateur.
@@ -426,22 +424,6 @@ pub struct AutomationPage {
     pub title: String,
     pub declared: Value,
     pub(crate) spec: Option<(String, String, String)>,
-}
-
-pub fn safe_name(name: &str) -> String {
-    let cleaned: String = name
-        .chars()
-        .map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') { c } else { '_' })
-        .collect();
-    let cleaned = cleaned.trim_matches(|c| c == '.' || c == ' ').to_string();
-    if cleaned.is_empty() {
-        "fichier".to_string()
-    } else if crate::kernel::space::windows_reserved(&cleaned) {
-        // `CON.txt`, `nul.png`… ne peuvent pas être créés sous Windows.
-        format!("_{}", cleaned.chars().take(119).collect::<String>())
-    } else {
-        cleaned.chars().take(120).collect()
-    }
 }
 
 /// Raison notée pour une écriture sans carte, hors d’« Accord à chaque action ».

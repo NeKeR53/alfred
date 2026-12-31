@@ -3,17 +3,18 @@
 //! Le contrat du domaine : ce que les autres peuvent lui demander, et les données échangées. Il ne cite que le noyau et
 //! d’autres contrats. Un appelant passe par `state.port::<dyn functions::api::…>()` (`docs/domaines.md`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
+use crate::accounts::api::MASK;
 use crate::kernel::error::{AppError, AppResult};
 use crate::space::api::CliDecl;
 use crate::kernel::space::{ClientNeed, Space};
@@ -74,6 +75,103 @@ pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
     let pad = |byte: u8| block.map(|value| value ^ byte);
     let inner = Sha256::new().chain_update(pad(0x36)).chain_update(message).finalize();
     Sha256::new().chain_update(pad(0x5c)).chain_update(inner).finalize().into()
+}
+
+// --- Clés et réponses d’exemple d’un appel -----------------------------------------------------------------------
+
+/// Valeurs d’un lancement. Pas de `Debug` : elles sont secrètes.
+#[derive(Default)]
+pub struct Keys {
+    pub(crate) env: Vec<(String, String)>,
+    /// Écritures à masquer, les plus longues d’abord.
+    pub(crate) forms: Vec<String>,
+}
+
+impl Keys {
+    pub fn is_empty(&self) -> bool {
+        self.env.is_empty()
+    }
+
+    pub fn env(&self) -> &[(String, String)] {
+        &self.env
+    }
+
+    pub fn redact(&self, text: &str) -> String {
+        let mut text = text.to_string();
+        for form in &self.forms {
+            if text.contains(form.as_str()) {
+                text = text.replace(form.as_str(), MASK);
+            }
+        }
+        text
+    }
+
+    /// Fin d’un texte coupé en tête : un bout de clé peut y rester, sans pouvoir être reconnu.
+    pub fn redact_tail(&self, text: &str) -> String {
+        let longest = self.forms.first().map_or(0, String::len);
+        let start = (longest.min(text.len())..=text.len()).find(|at| text.is_char_boundary(*at)).unwrap_or(text.len());
+        self.redact(&text[start..])
+    }
+
+    pub fn redact_value(&self, value: Value) -> Value {
+        if self.forms.is_empty() {
+            return value;
+        }
+        match value {
+            Value::String(text) => Value::String(self.redact(&text)),
+            Value::Array(items) => items.into_iter().map(|item| self.redact_value(item)).collect(),
+            Value::Object(fields) => Value::Object(fields.into_iter().map(|(name, field)| (self.redact(&name), self.redact_value(field))).collect::<Map<_, _>>()),
+            // Une clé faite de chiffres revient parfois en nombre.
+            Value::Number(number) if self.redact(&number.to_string()) != number.to_string() => json!(MASK),
+            other => other,
+        }
+    }
+}
+
+/// Les clés du coffre qu’un appel nomme pour un script du skill du module.
+pub trait ScriptKeys: Send + Sync {
+    /// `secrets` d’un appel, vérifié : variable → clé.
+    fn wanted(&self, value: Option<&Value>) -> AppResult<BTreeMap<String, String>>;
+    /// Dossier du skill à qui appartiennent toutes ces clés.
+    fn home_of(&self, state: &AppState, wanted: &BTreeMap<String, String>, skill: PathBuf, function: &str) -> AppResult<PathBuf>;
+    /// Lit les valeurs au coffre, après `home_of`.
+    fn open<'a>(&'a self, state: &'a Arc<AppState>, wanted: &'a BTreeMap<String, String>) -> BoxFuture<'a, AppResult<Keys>>;
+}
+
+/// Ce qui dit si une fonction peut être lancée.
+pub trait Runnable: Send + Sync {
+    /// Un script gardé ne tourne qu’accepté.
+    fn ensure_runnable(&self, state: &AppState, reference: &str, caller: &str) -> AppResult<()>;
+}
+
+/// Une réponse d’exemple déclarée par une fonction.
+pub struct Example<'a> {
+    pub name: &'a str,
+    pub input: &'a Value,
+    pub output: &'a Value,
+}
+
+/// Les réponses d’exemple données à la place d’un service.
+pub trait Examples: Send + Sync {
+    /// Le module est réglé en mode « données d’exemple ».
+    fn examples_on(&self, state: &AppState, module: &str) -> bool;
+    /// Répond à l’appel par un exemple, et le note au journal.
+    fn answer_from_examples(&self, state: &AppState, reference: &str, examples: &[Example<'_>], input: &Value, caller: &str) -> AppResult<Value>;
+}
+
+// --- Faits annoncés ----------------------------------------------------------------------------------------------
+
+/// Ceux que les changements d’un état intéressent.
+pub trait StateWatchers: Send + Sync {
+    /// Les états qu’ils attendent, même sans page : `(identifiant, { name, params, instance })`.
+    fn watched_states(&self, state: &AppState) -> Vec<(String, Value)>;
+    /// Un état annoncé a changé.
+    fn state_changed(&self, state: &Arc<AppState>, payload: &Value);
+}
+
+/// Ceux qui attendent les événements des modules.
+pub trait EventFollowers: Send + Sync {
+    fn event_published(&self, space: &Space, event: &str, payload: &Value);
 }
 
 // --- Programmes et déclarations d’un module ----------------------------------------------------------------------

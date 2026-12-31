@@ -11,11 +11,7 @@
   ],
   "todo": {
     "rising": [
-      "agents",
-      "automations",
-      "entry",
-      "skills",
-      "studio"
+      "entry"
     ],
     "mixed": [
       "api.rs",

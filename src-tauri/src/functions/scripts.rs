@@ -115,7 +115,7 @@ pub struct ScriptCall {
     /// `input.stdin` son entrée standard, au lieu du JSON de l’entrée sur stdin.
     pub command_line: bool,
     /// Clés du skill (AP-132) : dans l’environnement de ce processus, et masquées dans ce qu’il écrit.
-    pub keys: crate::skills::api::Keys,
+    pub keys: crate::functions::api::Keys,
 }
 
 pub(crate) struct Slot;

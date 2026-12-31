@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use super::api::*;
 use crate::space::api::ModuleManifest;
+use crate::functions::api::{Runnable, ScriptKeys};
 use crate::kernel::app_db::AgentScope;
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
@@ -43,7 +44,9 @@ impl CodeMode for Runs {
     fn script(&self, run: &str) -> Option<String> {
         code_mode::script(run)
     }
+}
 
+impl Runnable for Runs {
     fn ensure_runnable(&self, state: &AppState, reference: &str, caller: &str) -> AppResult<()> {
         kept_scripts::ensure_runnable(state, reference, caller)
     }
@@ -148,19 +151,21 @@ impl ModuleSkills for Modules {
 
 struct VaultKeys;
 
-impl SkillKeys for VaultKeys {
+impl ScriptKeys for VaultKeys {
     fn wanted(&self, value: Option<&Value>) -> AppResult<Wanted> {
         skill_keys::wanted(value)
     }
 
-    fn home_of(&self, state: &AppState, wanted: &Wanted, homes: &[PathBuf], free: bool, command: &str) -> AppResult<PathBuf> {
-        skill_keys::home_of(state, wanted, homes, free, command)
+    fn home_of(&self, state: &AppState, wanted: &Wanted, skill: PathBuf, function: &str) -> AppResult<PathBuf> {
+        skill_keys::home_of(state, wanted, &[skill], false, function)
     }
 
     fn open<'a>(&'a self, state: &'a Arc<AppState>, wanted: &'a Wanted) -> BoxFuture<'a, AppResult<Keys>> {
         Box::pin(skill_keys::open(state, wanted))
     }
+}
 
+impl SkillKeys for VaultKeys {
     fn owner(&self, state: &AppState, secret: &str) -> AppResult<Option<Owner>> {
         skill_keys::owner(state, secret)
     }
@@ -193,9 +198,11 @@ impl SkillKeys for VaultKeys {
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
     ports.provide::<dyn CodeMode>(Arc::new(Runs));
+    ports.provide::<dyn Runnable>(Arc::new(Runs));
     ports.provide::<dyn SkillCommands>(Arc::new(Commands));
     ports.provide::<dyn SkillCatalog>(Arc::new(Catalog));
     ports.provide::<dyn ModuleSkills>(Arc::new(Modules));
     crate::space::api::plugs::SKILLS.plug(Arc::new(Modules));
     ports.provide::<dyn SkillKeys>(Arc::new(VaultKeys));
+    ports.provide::<dyn ScriptKeys>(Arc::new(VaultKeys));
 }

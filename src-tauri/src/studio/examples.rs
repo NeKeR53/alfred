@@ -107,8 +107,8 @@ pub fn respond(state: &AppState, reference: &str, declared: &FunctionDecl, input
     result.map(|(_, output)| output)
 }
 
-/// `respond` pour un appelant qui ne tient que les exemples (`studio::api::Trials`).
-pub fn respond_with(state: &AppState, reference: &str, examples: &[crate::studio::api::Example<'_>], input: &Value, caller: &str) -> AppResult<Value> {
+/// `respond` pour un appelant qui ne tient que les exemples (`functions::api::Examples`).
+pub fn respond_with(state: &AppState, reference: &str, examples: &[crate::functions::api::Example<'_>], input: &Value, caller: &str) -> AppResult<Value> {
     let examples = examples.iter().map(|one| FunctionExample { name: one.name.to_string(), input: one.input.clone(), output: one.output.clone() }).collect();
     respond(state, reference, &FunctionDecl { examples, ..Default::default() }, input, caller)
 }
