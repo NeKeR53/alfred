@@ -136,9 +136,6 @@ pub trait Traces: Send + Sync {
     #[allow(clippy::too_many_arguments)]
     fn record_as(&self, state: &AppState, id: &str, kind: Kind, from: &str, to: &str, text: &str, source: Option<&str>);
     fn record_asked(&self, state: &AppState, from: &str, conversation: &str, text: &str, source: Option<&str>);
-    /// Les questions posées depuis `since` lisibles dans le fil d’Alfred : identifiant et texte.
-    fn asked_since(&self, state: &AppState, since: i64) -> AppResult<Vec<(String, String)>>;
-    fn mark_said(&self, state: &AppState, id: &str, say: &str) -> AppResult<()>;
 }
 
 /// Ce qu’un agent fait hors d’une conversation : ses scripts gardés, et les pages qui ont un agent.

@@ -12,10 +12,10 @@ const MIN_MEMORY_MB: u64 = 3_000;
 
 /// Une carte vue par Windows.
 #[cfg(any(windows, test))]
-struct Adapter {
+pub(super) struct Adapter {
     /// Carte simulée par le processeur (« Microsoft Basic Render Driver »).
-    software: bool,
-    memory_mb: u64,
+    pub(super) software: bool,
+    pub(super) memory_mb: u64,
 }
 
 #[cfg(any(windows, test))]
@@ -37,34 +37,12 @@ fn has_card() -> bool {
 
 #[cfg(windows)]
 fn has_card() -> bool {
-    match adapters() {
+    match super::adapters::graphics_cards::list() {
         Ok(adapters) => strong_enough(&adapters),
         Err(error) => {
             // Une lecture impossible n’est pas une absence : le réglage de départ reste celui de toujours.
             log::warn!("[voix] cartes graphiques illisibles : {error}");
             true
-        }
-    }
-}
-
-#[cfg(windows)]
-fn adapters() -> windows::core::Result<Vec<Adapter>> {
-    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_ERROR_NOT_FOUND};
-    // SAFETY : interfaces COM rendues par DXGI, libérées avec leur valeur ; aucun pointeur gardé.
-    unsafe {
-        let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
-        let mut found = Vec::new();
-        loop {
-            let adapter = match factory.EnumAdapters1(found.len() as u32) {
-                Ok(adapter) => adapter,
-                Err(error) if error.code() == DXGI_ERROR_NOT_FOUND => return Ok(found),
-                Err(error) => return Err(error),
-            };
-            let desc = adapter.GetDesc1()?;
-            found.push(Adapter {
-                software: desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0,
-                memory_mb: desc.DedicatedVideoMemory as u64 / (1024 * 1024),
-            });
         }
     }
 }
@@ -105,7 +83,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_lists_its_graphics_cards() {
-        for adapter in adapters().unwrap() {
+        for adapter in crate::voice::adapters::graphics_cards::list().unwrap() {
             println!("carte : simulée {}, {} Mo", adapter.software, adapter.memory_mb);
         }
     }

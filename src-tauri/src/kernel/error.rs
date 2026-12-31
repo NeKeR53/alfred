@@ -53,12 +53,6 @@ impl From<serde_json::Error> for AppError {
     }
 }
 
-impl From<rusqlite::Error> for AppError {
-    fn from(error: rusqlite::Error) -> Self {
-        Self::new(crate::kernel::i18n::fr(format!("Base de données : {error}")))
-    }
-}
-
 /// Lit un champ obligatoire des arguments d’une commande.
 pub fn arg<T: serde::de::DeserializeOwned>(args: &serde_json::Value, name: &str) -> AppResult<T> {
     let value = args.get(name).cloned().unwrap_or(serde_json::Value::Null);

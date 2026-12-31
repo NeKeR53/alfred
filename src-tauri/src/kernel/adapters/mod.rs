@@ -3,6 +3,8 @@
 
 pub(in crate::kernel) mod app_runtime;
 pub(crate) mod atomic;
+pub(in crate::kernel) mod awake;
+pub(crate) mod base;
 pub(crate) mod best_effort;
 pub(in crate::kernel) mod database_stamp;
 pub(in crate::kernel) mod folders;

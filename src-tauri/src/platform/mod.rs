@@ -18,6 +18,7 @@ pub(crate) mod section_icons;
 pub(crate) mod socle_ui;
 pub(crate) mod system_notifications;
 pub(crate) mod system_roots;
+pub(crate) mod wav;
 pub(crate) mod webview;
 #[cfg(windows)]
 pub(crate) mod windows_env;

@@ -4,6 +4,9 @@ use std::path::Path;
 
 use crate::kernel::reach::Answer;
 
+/// Ce qui surveille un dossier ; le lâcher arrête la surveillance.
+pub type Watcher = notify::RecommendedWatcher;
+
 pub(in crate::kernel) fn probe(path: &Path) -> Answer {
     let metadata = match std::fs::metadata(path) {
         Ok(metadata) => metadata,

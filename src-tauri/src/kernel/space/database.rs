@@ -1,7 +1,7 @@
 //! La base SQLite de l’espace (`.alfred/data.sqlite`) : son ouverture et ce que ses lecteurs partagent. Les requêtes d’un
 //! module, les migrations et leurs droits restent à `space_db`, derrière le contrat (`space::api::SpaceDatabase`).
 
-use rusqlite::Connection;
+use crate::kernel::Base;
 
 use super::{Space, LOCAL_DIR};
 use crate::kernel::error::AppResult;
@@ -14,7 +14,7 @@ thread_local! {
 
 impl Space {
     /// La base de l’espace, prête à servir. L’auteur des écritures est Alfred (`set_actor` pour un autre).
-    pub fn open_database(&self) -> AppResult<Connection> {
+    pub fn open_database(&self) -> AppResult<Base> {
         #[cfg(test)]
         OPENED.with(|opened| opened.set(opened.get() + 1));
         let db = super::super::adapters::space_database::open(&self.root.join(LOCAL_DIR))?;
@@ -25,11 +25,8 @@ impl Space {
 }
 
 /// Fixe l’auteur rendu par `alfred_actor()` sur cette connexion.
-pub fn set_actor(db: &Connection, actor: &str) -> AppResult<()> {
-    use rusqlite::functions::FunctionFlags;
-    let actor = actor.to_string();
-    db.create_scalar_function("alfred_actor", 0, FunctionFlags::SQLITE_UTF8, move |_| Ok(actor.clone()))?;
-    Ok(())
+pub fn set_actor(db: &Base, actor: &str) -> AppResult<()> {
+    super::super::adapters::base::set_actor(db, actor)
 }
 
 /// Empreinte d’une migration, insensible aux fins de ligne et aux espaces en fin de fichier.
@@ -45,7 +42,7 @@ pub fn table_prefix(module: &str) -> String {
 }
 
 /// Tables du module qui ne sont à aucun module plus précis (celles de « suivi-ajouts » ne sont pas à « suivi »).
-pub fn owned_tables(db: &Connection, space: &Space, module: &str) -> AppResult<Vec<String>> {
+pub fn owned_tables(db: &Base, space: &Space, module: &str) -> AppResult<Vec<String>> {
     let own = table_prefix(module);
     let longer: Vec<String> =
         space.module_ids().iter().map(|id| table_prefix(id)).filter(|prefix| prefix.len() > own.len()).collect();

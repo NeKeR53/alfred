@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-use super::adapters::scrub_store;
+use super::adapters::{disk, scrub_store};
 use crate::kernel::app_db::{get_setting, now, set_setting};
 use crate::kernel::error::{AppError, AppResult};
 
@@ -38,7 +38,7 @@ pub fn mark(db: &Connection) -> AppResult<()> {
 
 /// Un effacement attend-il son nettoyage ? Une base absente, neuve ou abîmée : non, `assembly::open_database` s’en occupe.
 pub fn needed(path: &Path) -> bool {
-    path.exists() && scrub_store::open(path, PATIENCE).is_ok_and(|db| matches!(get_setting(&db, TO_CLEAN), Ok(Some(_))))
+    disk::exists(path) && scrub_store::open(path, PATIENCE).is_ok_and(|db| matches!(get_setting(&db, TO_CLEAN), Ok(Some(_))))
 }
 
 /// Nettoie la base, avant qu’Alfred l’ouvre. Rend `true` si c’est fait. Bloquant : hors du fil principal.
@@ -60,42 +60,12 @@ pub fn at_start(path: &Path) -> bool {
     }
 }
 
-/// Place libre pour Alfred sur le disque de ce dossier, en octets.
-#[cfg(unix)]
-#[allow(clippy::unnecessary_cast)] // Les largeurs de `statvfs` changent d’un système à l’autre.
-fn free(folder: &Path) -> std::io::Result<u64> {
-    use std::os::unix::ffi::OsStrExt;
-    let folder = std::ffi::CString::new(folder.as_os_str().as_bytes())?;
-    let mut told = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-    // SAFETY : chemin terminé par un zéro, et place réservée pour la réponse, lue seulement en cas de réussite.
-    if unsafe { libc::statvfs(folder.as_ptr(), told.as_mut_ptr()) } != 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    let told = unsafe { told.assume_init() };
-    Ok(told.f_bavail as u64 * told.f_frsize as u64)
-}
-
-#[cfg(windows)]
-fn free(folder: &Path) -> std::io::Result<u64> {
-    use std::os::windows::ffi::OsStrExt;
-    let folder: Vec<u16> = folder.as_os_str().encode_wide().chain(Some(0)).collect();
-    let mut free = 0u64;
-    // SAFETY : chemin terminé par un zéro ; les deux réponses inutiles sont facultatives.
-    let told = unsafe {
-        windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(folder.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut())
-    };
-    if told == 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(free)
-}
-
 fn clean(path: &Path) -> AppResult<bool> {
     // Le journal reçoit toute la base, et le dossier temporaire aussi. Un disque rempli en route empêcherait Alfred de
     // s’ouvrir juste après : sans la place, rien ne commence.
-    let size = std::fs::metadata(path)?.len();
-    for (folder, copies) in [(path.parent().unwrap_or(path), 2), (std::env::temp_dir().as_path(), 1)] {
-        if free(folder)? < size * copies + SPARE {
+    let size = disk::size(path)?;
+    for (folder, copies) in [(path.parent().unwrap_or(path), 2), (disk::temporary_folder().as_path(), 1)] {
+        if disk::free(folder)? < size * copies + SPARE {
             return Err(AppError::new("Il n’y a pas assez de place sur le disque."));
         }
     }

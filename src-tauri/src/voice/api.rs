@@ -9,7 +9,7 @@ pub mod spoken;
 pub mod vad;
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
@@ -76,6 +76,50 @@ pub trait Microphone: Send + Sync {
     fn in_call(&self) -> BoxFuture<'_, bool>;
     /// La sortie son est un casque. Lit le système : hors du fil principal.
     fn headset(&self) -> bool;
+}
+
+/// La réunion à côté de la voix. Tenu par `meetings`.
+pub trait Gathering: Send + Sync {
+    /// Une écoute tourne-t-elle ?
+    fn recording(&self) -> bool;
+    /// L’utilisateur parle à Alfred (`on`) : l’enregistrement n’écrit pas ces mots.
+    fn dictation(&self, on: bool);
+    /// Les personnes dont Alfred connaît la voix.
+    fn known_people(&self, state: &AppState) -> AppResult<Vec<String>>;
+}
+
+/// Voir [`SoundReading::cutter`].
+pub type Cutter = Box<dyn FnMut(Option<&[f32]>) -> Vec<(u64, u64)> + Send>;
+
+/// Lire un son comme une réunion le fait. Tenu par `meetings`.
+pub trait SoundReading: Send + Sync {
+    /// Décode un fichier audio à `rate` Hz, morceau par morceau, tant que `each` rend `true`. `scratch` : fichier de travail.
+    fn read_sound(&self, input: &Path, scratch: &Path, rate: u32, each: &mut dyn FnMut(&[f32]) -> bool) -> Result<u64, String>;
+    /// La découpe d’un son (16 kHz mono) sur ses silences : avec du son, rend les morceaux terminés (bornes en
+    /// échantillons) ; sans, le dernier.
+    fn cutter(&self) -> Cutter;
+    /// Une phrase qu’un modèle invente sur du bruit ou de la musique, à ne pas garder.
+    fn invented(&self, text: &str) -> bool;
+    /// Le modèle de transcription local qui sert (identifiant, fichier).
+    fn transcription_model(&self, state: &AppState) -> AppResult<(String, PathBuf)>;
+}
+
+/// Les agents qui parlent par la voix, et le fil où leurs phrases s’écrivent. Tenu par `agents`.
+pub trait Cast: Send + Sync {
+    /// Agent d’une conversation.
+    fn agent_of(&self, state: &AppState, conversation: &str) -> String;
+    fn name_of(&self, state: &AppState, agent: &str) -> Option<String>;
+    fn names(&self, state: &AppState) -> AppResult<Vec<String>>;
+    /// Les questions posées depuis `since` lisibles dans le fil : identifiant et texte.
+    fn asked_since(&self, state: &AppState, since: i64) -> AppResult<Vec<(String, String)>>;
+    fn mark_said(&self, state: &AppState, id: &str, said: &str) -> AppResult<()>;
+    /// Écrit dans le fil une phrase dite à l’utilisateur ; `source` : ce qui l’a déclenchée.
+    fn write_spoken(&self, state: &AppState, agent: &str, text: &str, source: Option<&str>);
+}
+
+/// Le silence que l’utilisateur a demandé. Tenu par `desk`.
+pub trait AskedSilence: Send + Sync {
+    fn silenced(&self) -> bool;
 }
 
 /// Les modèles de dictée et de voix, et leurs réglages.
@@ -162,7 +206,7 @@ pub struct SpeechSetup {
     pub kokoro_voices: Option<PathBuf>,
 }
 
-/// Les voix qui ne sont pas dans la bibliothèque.
+/// Les voix qui ne sont pas dans la bibliothèque. `ALFRED` est aussi celui qui parle quand personne d’autre n’est nommé.
 pub const ALFRED: &str = "alfred";
 /// La voix du démarrage, jamais une voix de la bibliothèque : « Répondre en réunion ».
 pub const USUAL: &str = "usual";
