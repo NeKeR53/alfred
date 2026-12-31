@@ -224,11 +224,11 @@ impl ModulePrograms for HeldPrograms {
 
 impl ModuleIndexes for HeldData {
     fn sync(&self, space: &Space, module: &str) -> Vec<BrokenIndex> {
-        ModuleData::sync_indexes(self, space, module).into_iter().map(|problem| BrokenIndex { file: problem.file, message: problem.message }).collect()
+        module_search::sync_indexes(space, module).into_iter().map(|problem| BrokenIndex { file: problem.file, message: problem.message }).collect()
     }
 
     fn forget(&self, space: &Space, module: &str) -> AppResult<()> {
-        ModuleData::forget_indexes(self, space, module)
+        module_search::forget_indexes(space, module)
     }
 }
 
@@ -300,14 +300,6 @@ impl ModuleData for HeldData {
     fn receive(&self, space: &Space, module: &str, name: &str, mime: Option<&str>) -> AppResult<IncomingFile> {
         let incoming = module_files::begin(space, module, name, mime)?;
         Ok(IncomingFile { path: incoming.path.clone(), finish: Box::new(move |size, sha256| incoming.finish(size, sha256)) })
-    }
-
-    fn sync_indexes(&self, space: &Space, module: &str) -> Vec<IndexProblem> {
-        module_search::sync_indexes(space, module)
-    }
-
-    fn forget_indexes(&self, space: &Space, module: &str) -> AppResult<()> {
-        module_search::forget_indexes(space, module)
     }
 
     fn search(&self, space: &Space, module: &str, index: &str, text: &str, limit: usize) -> AppResult<Value> {

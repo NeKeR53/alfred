@@ -186,7 +186,7 @@ fn blocking_calls(text: &str) -> usize {
 /// Tâches lancées sans céder les fils d’exécution : par une fonction, ou par une méthode (`handle.spawn(…)`,
 /// `runtime.spawn(…)`, `JoinSet`). Un processus (`.spawn()`) et un fil (`.spawn(move || …)`) ne sont pas des tâches.
 fn bare_spawns(text: &str) -> usize {
-    ["tokio::spawn(", "tokio::task::spawn(", "async_runtime::spawn(", ".spawn("]
+    ["tokio::spawn(", "tokio::task::spawn(", "async_runtime::spawn(", "app_runtime::spawn(", ".spawn("]
         .iter()
         .flat_map(|pattern| positions(text, pattern).map(move |at| (pattern, text[at + pattern.len()..].trim_start())))
         .filter(|(pattern, inside)| {

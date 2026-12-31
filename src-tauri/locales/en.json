@@ -22,7 +22,7 @@
   "« {0} » n’est pas un dépôt Git.": "“{0}” is not a Git repository.",
   "« {0} » n’est pas un dossier de « {1} ».": "“{0}” is not a folder of “{1}”.",
   "« {0} » n’est pas un dossier.": "“{0}” is not a folder.",
-  "« {0} » n’est pas un fichier texte : donnez son texte dans `text`.": "“{0}” is not a text file: give its text in `text`.",
+  "« {name} » n’est pas un fichier texte : donnez son texte dans `text`.": "“{name}” is not a text file: give its text in `text`.",
   "« {0} » n’est pas un fichier.": "“{0}” is not a file.",
   "« {0} » n’est pas un nom de paquet Scoop.": "“{0}” is not a Scoop package name.",
   "« {0} » ne peut pas être en mode complet : la coordinatrice ne l’est pas.": "“{0}” cannot be in full mode: the coordinator is not.",

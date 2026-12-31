@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use super::api::{
     Agent, Approvals, ApprovalOption, AutomationPage, Conversations, Delegations, Harness, Kind, PageCheck, PendingAnswer, Roster, Routable,
-    ModuleAgents, OptionKind, Running, Runs, Sessions, Traces, BUILDER, USER,
+    OptionKind, Running, Runs, Sessions, Traces, BUILDER, USER,
 };
 use crate::functions::api::EventFollowers;
 use crate::skills::api::{AgentDesk, Allow, Choice, Gate, SessionGates};
@@ -166,9 +166,6 @@ impl Delegations for Tasks {
     fn root_coordinator(&self, state: &AppState, conversation: &str) -> Option<String> {
         super::delegation::root_coordinator(state, conversation)
     }
-    fn answering_coordinator(&self, state: &AppState, conversation: &str) -> Option<String> {
-        super::delegation::coordinator_of(state, conversation).filter(|coordinator| !super::delegation::runs_for_another(state, coordinator))
-    }
     fn is_delegate(&self, state: &AppState, conversation: &str) -> bool {
         super::delegation::is_delegate_conversation(state, conversation)
     }
@@ -201,7 +198,8 @@ impl Handover for Tasks {
         if Roster::agent_of(&Fiches, state, conversation) != BUILDER {
             return None;
         }
-        self.answering_coordinator(state, conversation)
+        // Si quelqu’un peut lui répondre : ni page, ni délégué.
+        super::delegation::coordinator_of(state, conversation).filter(|coordinator| !super::delegation::runs_for_another(state, coordinator))
     }
 }
 
@@ -303,18 +301,12 @@ impl AgentSources for Fiches {
 
 struct PerModule;
 
-impl ModuleAgents for PerModule {
-    fn agent_problems(&self, agent: &crate::space::api::ModuleAgent) -> Vec<String> {
-        crate::agents::module_agent::agent_problems(agent)
-    }
-}
-
 impl AgentDeclarations for PerModule {
     fn page_problems(&self, page: &PageCheck<'_>, exists: &dyn Fn(&str, &str) -> bool) -> Vec<String> {
         Runs::page_problems(&Unattended, page, exists)
     }
     fn agent_problems(&self, agent: &crate::space::api::ModuleAgent) -> Vec<String> {
-        ModuleAgents::agent_problems(self, agent)
+        crate::agents::module_agent::agent_problems(agent)
     }
 }
 
@@ -379,6 +371,5 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn Cast>(Arc::new(Thread));
     ports.provide::<dyn Runs>(Arc::new(Unattended));
     ports.provide::<dyn PageFollowers>(Arc::new(Unattended));
-    ports.provide::<dyn ModuleAgents>(Arc::new(PerModule));
     plugs().provide::<dyn AgentDeclarations>(Arc::new(PerModule));
 }

@@ -3,13 +3,13 @@
 //! - un fichier hors d’un domaine, ou de plus de 1 000 lignes ;
 //! - un lien direct d’un domaine vers un autre : il passe par le contrat (`<domaine>::api`) ;
 //! - un domaine cité sans être dans `uses`, et un cercle entre domaines ;
-//! - un contrat qui cite autre chose que le noyau et d’autres contrats, ou que personne n’enregistre ;
+//! - un contrat qui cite autre chose que le noyau et d’autres contrats, que personne n’enregistre ou que personne ne demande ;
 //! - la technique (base, disque, réseau, programme, fenêtre, système) hors de `<domaine>/adapters/` ;
-//! - un adaptateur qui demande un contrat ou annonce un événement : il ne décide rien ;
+//! - un adaptateur qui demande un contrat, annonce un événement ou choisit une phrase pour l’utilisateur : il ne décide rien ;
 //! - une requête sur la table d’un autre domaine ;
 //! - un plus gros cycle plus grand qu’aujourd’hui à l’intérieur d’un domaine.
 //!
-//! Aucune exception. `todo` dit ce qui reste d’avant la règle (2026-12-31) : il ne fait que baisser.
+//! Aucune exception.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -40,39 +40,29 @@ struct Domain {
     /// Les domaines dont il cite le contrat. Sans cercle : le premier appelé ne connaît pas ceux qui l’appellent.
     #[serde(default)]
     uses: BTreeSet<String>,
-    #[serde(default)]
-    todo: Todo,
 }
 
-/// Ce qui reste d’avant la règle. Une ligne en sort quand elle est réglée ; aucune n’y entre.
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-struct Todo {
-    /// Domaines encore cités à contresens.
-    rising: BTreeSet<String>,
-    /// Fichiers qui mêlent métier et technique.
-    mixed: BTreeSet<String>,
-    /// Adaptateurs qui décident encore.
-    deciding: BTreeSet<String>,
-    /// Fichiers trop longs.
-    long: BTreeSet<String>,
-}
 
 /// Les fichiers de `src/` qui n’appartiennent à aucun domaine : le programme, et les essais qui relisent tout le cœur.
 const OUTSIDE: [&str; 6] = ["layering.rs", "lib.rs", "loading_ratchet.baseline.json", "loading_ratchet.rs", "main.rs", "no_commit_tests.rs"];
 
-/// Modules du plus gros cycle, à l’intérieur d’un domaine.
-const LARGEST_CYCLE: usize = 15;
+/// Modules du plus gros cycle, à l’intérieur d’un domaine. Mesure du 2026-12-31, avec les chemins `super::` : avant, la
+/// mesure ne les voyait pas et disait 15.
+const LARGEST_CYCLE: usize = 23;
 
 /// Un fichier plus long porte plusieurs sujets : il se coupe. Hors essais et code généré.
 const LONGEST: usize = 1000;
 
 /// Ce qui touche au monde. Un domaine ne l’écrit que dans `adapters/`.
-const TECHNIQUE: [&str; 33] = [
+const TECHNIQUE: [&str; 63] = [
     "fs::", "File::open(", "File::create(", "OpenOptions", ".exists()", ".is_file()", ".is_dir()", ".canonicalize()", ".metadata()", "env::var", "env::temp_dir", "env::home_dir",
     "Command::new", "process::Command", "process::Child", "process::Stdio", "reqwest::", "TcpStream", "TcpListener",
     "tauri::", "tauri_plugin_", "cpal::", "objc2", "windows::", "platform::", "kernel::adapters::",
     ".execute(", ".execute_batch(", ".query_row(", ".query_map(", ".prepare(", ".prepare_cached(", "Connection::open",
+    "rusqlite::", "windows_sys::", "winreg::", "keyring::", "trash::delete", "arboard::", "notify::", "notify_rust::", "axum::", "rustls::",
+    "rustls_native_certs::", "tokio_rustls::", "tokio_tungstenite::", "reqwest013::", "llamavl_sys::", "transcribe_cpp::", "qwentts_sys::",
+    "laya_tete::", "candle_core::", "candle_nn::", "candle_transformers::", "tokenizers::", "hf_hub::", "ort::", "oar_ocr::", "tantivy::", "libc::",
+    "rfd::", "WavReader::open", "WavWriter::create",
 ];
 
 type Graph = BTreeMap<String, BTreeSet<String>>;
@@ -247,6 +237,42 @@ fn every_contract_is_registered() {
     assert!(missing.is_empty(), "contrats à enregistrer dans un `provide.rs` (`ports.provide::<dyn X>(…)`, ou `ports.join::<dyn X>(…)` si plusieurs domaines le tiennent) : {missing:?}");
 }
 
+/// Un contrat que personne ne demande est du code mort : le compilateur ne le voit pas, son enregistrement le garde.
+#[test]
+fn every_contract_is_asked_for() {
+    let users: Vec<&str> = SOURCES.iter().filter(|(file, _)| !file.ends_with("/provide.rs")).map(|(_, source)| source.as_str()).collect();
+    let asked = |name: &str| {
+        users.iter().any(|source| source.split("dyn ").skip(1).any(|path| {
+            let path = &path[..path.find(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != ':').unwrap_or(path.len())];
+            path.rsplit("::").next() == Some(name)
+        }))
+    };
+    let contracts = SOURCES.iter().filter(|(file, _)| place(file).1 == "api" || file.starts_with("kernel/contracts"));
+    let idle = contracts.flat_map(|(file, source)| source.split("pub trait ").skip(1).map(word).filter(|name| !asked(name)).map(move |name| format!("{file} : {name}")));
+    none(idle, "contrat que personne ne demande : à retirer");
+}
+
+/// Les modules du même domaine cités par un chemin `super::`.
+fn neighbours<'a>(file: &'a str, source: &'a str) -> Vec<&'a str> {
+    let mut here: Vec<&str> = file.trim_end_matches(".rs").split('/').collect();
+    if here.last() == Some(&"mod") {
+        here.pop();
+    }
+    let starts = source.match_indices("super::").filter(|(at, _)| !source[..*at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_' || c == ':'));
+    starts
+        .flat_map(|(at, _)| {
+            let (mut path, mut up) = (&source[at..], 0);
+            while let Some(rest) = path.strip_prefix("super::") {
+                (path, up) = (rest, up + 1);
+            }
+            match here.get(1).filter(|_| here.len() > up + 1) {
+                Some(module) => vec![*module],
+                None => segments(path).into_iter().map(|(module, _)| module).collect(),
+            }
+        })
+        .collect()
+}
+
 /// Les modules d’un même domaine et leurs liens, sans les adaptateurs : le métier les appelle, ils ne décident rien.
 fn graph() -> Graph {
     let known: BTreeSet<String> = SOURCES.keys().filter(|file| file.contains('/') && !adapter(file)).map(|file| place(file)).map(|(domain, module)| format!("{domain}::{module}")).collect();
@@ -254,9 +280,10 @@ fn graph() -> Graph {
     for (file, source) in SOURCES.iter().filter(|(file, _)| file.contains('/') && !adapter(file)) {
         let (domain, module) = place(file);
         let from = format!("{domain}::{module}");
-        for (target, inner) in cited(source).filter(|(target, inner)| *target == domain && *inner != "adapters") {
-            let to = format!("{target}::{inner}");
-            let to = if known.contains(&to) { to } else { format!("{target}::") };
+        let inside = cited(source).filter(|(target, _)| *target == domain).map(|(_, inner)| inner).chain(neighbours(file, source));
+        for inner in inside.filter(|inner| *inner != "adapters") {
+            let to = format!("{domain}::{inner}");
+            let to = if known.contains(&to) { to } else { format!("{domain}::") };
             if to != from {
                 graph.get_mut(&from).unwrap().insert(to);
             }
@@ -304,13 +331,11 @@ fn business() -> impl Iterator<Item = (&'static String, &'static String)> {
     SOURCES.iter().filter(|(file, _)| file.contains('/') && matches!(DOMAINS[place(file).0].layer, Layer::Domain | Layer::Kernel) && !generated(file))
 }
 
-/// Compare ce qui est trouvé à ce qui reste (`todo`), domaine par domaine.
-fn only_what_remains(found: impl Iterator<Item = String>, remaining: fn(&Todo) -> &BTreeSet<String>, rule: &str) {
+/// Rien n’est toléré : le message donne la règle et chaque écart.
+fn none(found: impl Iterator<Item = String>, rule: &str) {
     let found: BTreeSet<String> = found.collect();
-    let listed: BTreeSet<String> = DOMAINS.values().flat_map(|domain| remaining(&domain.todo).iter().map(|file| format!("{}/{file}", domain.name))).collect();
-    let (new, done): (Vec<_>, Vec<_>) = (found.difference(&listed).collect(), listed.difference(&found).collect());
-    assert!(new.is_empty(), "{rule} :\n{new:#?}");
-    assert!(done.is_empty(), "réglé, à retirer de `todo` (`src-tauri/domains/`) :\n{done:#?}");
+    assert!(found.is_empty(), "{rule} :
+{found:#?}");
 }
 
 /// Le métier ne touche pas au monde au milieu d’une règle : il appelle une fonction d’`adapters/`, nommée par l’intention.
@@ -318,23 +343,38 @@ fn only_what_remains(found: impl Iterator<Item = String>, remaining: fn(&Todo) -
 fn the_technique_lives_in_the_adapters() {
     let mixed = business().filter(|(file, _)| !adapter(file)).filter(|(_, source)| {
         // Un contrat a aussi son `execute` : `state.port::<dyn CodeMode>().execute(…)`.
-        let source = source.replace(">().execute(", "").replace(">().prepare(", "");
+        // `axum::http` : les types d’une requête, sans serveur.
+        let source = source.replace(">().execute(", "").replace(">().prepare(", "").replace("axum::http::", "");
         TECHNIQUE.iter().any(|call| touches(&source, call))
     });
-    only_what_remains(mixed.map(|(file, _)| file.clone()), |todo| &todo.mixed, "la technique va dans `<domaine>/adapters/` (`docs/domaines.md`, « Le métier et la technique »)");
+    none(mixed.map(|(file, _)| file.clone()), "la technique va dans `<domaine>/adapters/` (`docs/domaines.md`, « Le métier et la technique »)");
 }
 
 /// Un adaptateur exécute. Demander un autre domaine ou annoncer un fait est une décision : elle revient à qui l’appelle.
 #[test]
 fn an_adapter_decides_nothing() {
-    let deciding = business().filter(|(file, source)| adapter(file) && [".port::<", ".emit(", ".emit_to("].iter().any(|call| source.contains(call)));
-    only_what_remains(deciding.map(|(file, _)| file.clone()), |todo| &todo.deciding, "un adaptateur ne demande aucun contrat et n’annonce rien : l’appelant le fait");
+    let deciding = business().filter(|(file, source)| adapter(file) && [".port::<", "plugs()", ".emit(", ".emit_to("].iter().any(|call| touches(source, call)));
+    none(deciding.map(|(file, _)| file.clone()), "un adaptateur ne demande aucun contrat et n’annonce rien : l’appelant le fait");
+}
+
+/// L’adaptateur rend une cause ; le métier choisit la phrase. Le noyau traduit lui-même les erreurs de la base.
+#[test]
+fn an_adapter_speaks_to_nobody() {
+    let says = |source: &str| {
+        source.contains("i18n::fr(")
+            || source.split(concat!("App", "Error::")).skip(1).any(|call| {
+                let call = call[word(call).len()..].strip_prefix('(').unwrap_or_default();
+                call.trim_start().trim_start_matches(concat!("format", "!(")).trim_start().starts_with('\x22')
+            })
+    };
+    let speaking = business().filter(|(file, source)| adapter(file) && DOMAINS[place(file).0].layer == Layer::Domain && says(source));
+    none(speaking.map(|(file, _)| file.clone()), "une phrase pour l’utilisateur se choisit dans le métier : l’adaptateur rend une cause");
 }
 
 #[test]
 fn no_file_is_too_long() {
     let long = SOURCES.iter().filter(|(file, source)| file.contains('/') && !generated(file) && source.lines().count() > LONGEST);
-    only_what_remains(long.map(|(file, _)| file.clone()), |todo| &todo.long, "plus de 1 000 lignes : un fichier par sujet");
+    none(long.map(|(file, _)| file.clone()), "plus de 1 000 lignes : un fichier par sujet");
 }
 
 /// Un domaine se sert de ceux d’en dessous, jamais de ceux qui se servent de lui. Le besoin inverse est un contrat que le
@@ -352,7 +392,7 @@ fn no_circle_between_domains() {
         assert!(domain.uses.iter().all(|used| DOMAINS[used].layer == Layer::Domain), "`uses` de {} : un domaine métier seulement", domain.name);
     }
     let rising = cited_by.iter().flat_map(|(from, to)| to.iter().filter(|to| !DOMAINS[*from].uses.contains(*to)).map(move |to| format!("{from}/{to}")));
-    only_what_remains(rising, |todo| &todo.rising, "lien à contresens (absent de `uses`) : déclarer le besoin dans son propre `api.rs`, l’autre domaine le tient dans son `provide.rs`");
+    none(rising, "lien à contresens (absent de `uses`) : déclarer le besoin dans son propre `api.rs`, l’autre domaine le tient dans son `provide.rs`");
 }
 
 /// Les tables que le noyau crée pour un domaine. Les autres tables du noyau servent à tous.

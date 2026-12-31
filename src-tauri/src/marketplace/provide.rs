@@ -4,7 +4,6 @@ use crate::space::api::plugs::{plugs, InstalledFrom};
 use std::path::Path;
 use std::sync::Arc;
 
-
 use super::api::*;
 use crate::skills::api::UpdatePolicies;
 use crate::studio::api::PublishedSources;
@@ -28,39 +27,21 @@ impl PublishedSources for Shared {
 
 struct Lockfile;
 
-impl ModuleOrigins for Lockfile {
+impl InstalledFrom for Lockfile {
     fn forget(&self) {
         module_lock::forget();
     }
 
-    fn entry(&self, root: &Path, module: &str) -> Option<Entry> {
-        module_lock::entry(root, module)
+    fn entry(&self, root: &Path, module: &str) -> Option<(Option<Origin>, Vec<Publication>)> {
+        module_lock::entry(root, module).map(|entry| (entry.origin, entry.published))
     }
 
     fn record(&self, root: &Path, module: &str, origin: Option<&Origin>, published: &[Publication]) -> AppResult<()> {
         module_lock::record(root, module, origin, published)
     }
 
-    fn migrate_module(&self, root: &Path, module: &str, reference: &dyn Fn(&str, &str) -> Option<Files>) -> AppResult<bool> {
-        module_lock::migrate_module(root, module, reference)
-    }
-}
-
-impl InstalledFrom for Lockfile {
-    fn forget(&self) {
-        ModuleOrigins::forget(self);
-    }
-
-    fn entry(&self, root: &Path, module: &str) -> Option<(Option<Origin>, Vec<Publication>)> {
-        ModuleOrigins::entry(self, root, module).map(|entry| (entry.origin, entry.published))
-    }
-
-    fn record(&self, root: &Path, module: &str, origin: Option<&Origin>, published: &[Publication]) -> AppResult<()> {
-        ModuleOrigins::record(self, root, module, origin, published)
-    }
-
     fn migrate_module(&self, root: &Path, module: &str) -> AppResult<bool> {
-        ModuleOrigins::migrate_module(self, root, module, &|_, _| None)
+        module_lock::migrate_module(root, module, &|_, _| None)
     }
 }
 
@@ -83,7 +64,6 @@ impl UpdatePolicies for Policies {
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
     ports.provide::<dyn PublishedSources>(Arc::new(Shared));
-    ports.provide::<dyn ModuleOrigins>(Arc::new(Lockfile));
     plugs().provide::<dyn InstalledFrom>(Arc::new(Lockfile));
     ports.provide::<dyn UpdatePolicies>(Arc::new(Policies));
 }

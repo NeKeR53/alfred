@@ -265,7 +265,7 @@ impl OpenCode {
             self.finish(end);
         }
         if gap {
-            app_runtime::spawn(resync(self.clone()));
+            app_runtime::spawn(crate::kernel::blocking::off_workers(resync(self.clone())));
         }
     }
 
@@ -443,9 +443,9 @@ impl OpenCode {
                     self.log_permission(data, "refus");
                 }
                 let session = self.clone();
-                app_runtime::spawn(async move {
+                app_runtime::spawn(crate::kernel::blocking::off_workers(async move {
                     let _ = session.decide(&asker, &request.id, decision, reason).await;
-                });
+                }));
             }
             None => {
                 let fresh = self.state.lock().map(|mut state| state.permissions.insert(request.id.clone(), asker).is_none()).unwrap_or(false);
@@ -796,14 +796,14 @@ async fn watch_events(session: Weak<OpenCode>, on_exit: impl FnOnce() + Send + '
         let session = session.upgrade().ok_or_else(unavailable)?;
         session.server.stream.event_subscribe().await.map_err(|_| unavailable())?
     };
-    app_runtime::spawn(async move {
+    app_runtime::spawn(crate::kernel::blocking::off_workers(async move {
         let mut response = Some(first);
         let mut reconnected = false;
         loop {
             if let Some(stream) = response.take() {
                 if reconnected {
                     if let Some(session) = session.upgrade() {
-                        app_runtime::spawn(resync(session));
+                        app_runtime::spawn(crate::kernel::blocking::off_workers(resync(session)));
                     }
                 }
                 let mut stream = stream.into_inner().into_inner();
@@ -849,7 +849,7 @@ async fn watch_events(session: Weak<OpenCode>, on_exit: impl FnOnce() + Send + '
             let Some(live) = session.upgrade() else { return };
             response = live.server.stream.event_subscribe().await.ok();
         }
-    });
+    }));
     Ok(())
 }
 

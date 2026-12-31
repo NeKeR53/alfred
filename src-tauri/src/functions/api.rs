@@ -374,12 +374,6 @@ pub struct IncomingFile {
     pub finish: Box<dyn FnOnce(u64, String) -> AppResult<FileInfo> + Send>,
 }
 
-/// Ce qu’un index refuse.
-pub struct IndexProblem {
-    pub file: String,
-    pub message: String,
-}
-
 /// Les fichiers d’un module et les index qu’Alfred tient sur ses données.
 pub trait ModuleData: Send + Sync {
     fn file(&self, space: &Space, module: &str, id: &str) -> AppResult<FileInfo>;
@@ -387,9 +381,6 @@ pub trait ModuleData: Send + Sync {
     fn read(&self, space: &Space, module: &str, id: &str) -> AppResult<(FileInfo, Vec<u8>)>;
     fn save(&self, space: &Space, module: &str, name: &str, mime: Option<&str>, bytes: &[u8]) -> AppResult<FileInfo>;
     fn receive(&self, space: &Space, module: &str, name: &str, mime: Option<&str>) -> AppResult<IncomingFile>;
-    /// Recherche, recherche par le sens et historique suivent la structure des tables.
-    fn sync_indexes(&self, space: &Space, module: &str) -> Vec<IndexProblem>;
-    fn forget_indexes(&self, space: &Space, module: &str) -> AppResult<()>;
     /// Recherche plein texte : mots libres et débuts de mots.
     fn search(&self, space: &Space, module: &str, index: &str, text: &str, limit: usize) -> AppResult<Value>;
     fn search_by_meaning(&self, space: &Space, module: &str, index: &str, text: &str, limit: usize, model: &dyn Embedder) -> AppResult<Value>;

@@ -89,7 +89,7 @@ Entre les domaines :
   dire à quel domaine appartient le besoin.
 - Un domaine ne cite jamais le code d’un autre. Il passe par son contrat : `state.port::<dyn <domaine>::api::X>()`.
 - Un contrat (`<domaine>/api.rs`) dit une intention avec des données simples : ni SQL, ni Tauri, ni HTTP. Il s’enregistre
-  dans `<domaine>/provide.rs`.
+  dans `<domaine>/provide.rs`. Un contrat que personne ne demande se retire.
 - Aucun cercle : un domaine ne se sert que des domaines de son `uses` (sa fiche), jamais de ceux qui se servent de lui.
   Besoin inverse : il déclare le contrat dans son propre `api.rs`, et l’autre domaine le tient dans son `provide.rs`.
 - Un lien vers un autre domaine se règle dans cet ordre : déplacer le code au bon endroit, annoncer un fait, puis
@@ -101,6 +101,7 @@ Dans un domaine :
   variable d’environnement ne s’écrivent que dans `adapters/`.
 - Le métier appelle un adaptateur par une fonction qui dit l’intention (`cards::save(…)`), pas le moyen (`write_file`).
 - Un adaptateur ne décide rien : aucun contrat demandé, aucun événement annoncé, aucun texte choisi pour l’utilisateur.
+  Il rend une cause (`Failure::Disk`) ; le métier choisit la phrase.
   Déplacer un fichier mêlé entier dans `adapters/` ne règle rien : la règle en sort d’abord.
 - Une règle se prouve sans disque ni réseau : une fonction qui reçoit des données et en rend.
 - Un trait seulement s’il y a deux façons de faire (Mac et Windows, trois harnais, plusieurs services) ou un faux pour un
@@ -109,8 +110,8 @@ Dans un domaine :
 
 L’interface suit les mêmes règles : `core.ts` est l’adaptateur d’une fonctionnalité, `api.ts` son contrat.
 
-`src-tauri/src/layering.rs` et `tests/domains.test.ts` le contrôlent. Ne jamais y ajouter une exception, ni monter un
-plafond, ni ajouter une ligne à `todo` : cette liste d’avant la règle ne fait que baisser.
+`src-tauri/src/layering.rs` et `tests/domains.test.ts` le contrôlent. Ne jamais y ajouter une exception ni
+monter un plafond : tout le code suit la règle depuis le 2026-12-31, il n’y a plus de liste d’attente.
 
 ## Fonctionnalités des modules
 

@@ -10,7 +10,6 @@ use serde_json::{json, Value};
 
 use crate::functions::adapters::search_store::{self as store, MARK_END, MARK_START};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
-use crate::functions::api::IndexProblem;
 use crate::accounts::api::Subject;
 use crate::kernel::space::{valid_id, Space};
 use crate::space::api::IndexDecl;
@@ -128,6 +127,12 @@ pub fn drop_module(db: &Base, module: &str) -> AppResult<()> {
 }
 
 pub use crate::functions::api::free_text_query;
+
+/// Ce qu’un index refuse.
+pub struct IndexProblem {
+    pub file: String,
+    pub message: String,
+}
 
 /// Ce que `space_db::sync_managed` fait, pour le contrat du domaine : même ordre, mêmes messages.
 pub fn sync_indexes(space: &Space, module: &str) -> Vec<IndexProblem> {

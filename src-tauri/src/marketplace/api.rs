@@ -4,11 +4,9 @@
 //! d’autres contrats. Un appelant passe par `state.port::<dyn marketplace::api::…>()` (`docs/domaines.md`).
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::kernel::error::AppResult;
 use crate::kernel::space::{Origin, Publication};
 use crate::space::api::{ModuleManifest, PageDecl};
 
@@ -35,20 +33,6 @@ pub struct Entry {
 
 /// Contenu d’un dossier de module : chemin relatif (barres obliques) → octets.
 pub type Files = BTreeMap<String, Vec<u8>>;
-
-/// D’où vient chaque module de l’espace, et où il a été publié.
-pub trait ModuleOrigins: Send + Sync {
-    /// Oublie les fichiers gardés en mémoire.
-    fn forget(&self);
-
-    fn entry(&self, root: &Path, module: &str) -> Option<Entry>;
-
-    fn record(&self, root: &Path, module: &str, origin: Option<&Origin>, published: &[Publication]) -> AppResult<()>;
-
-    /// Reprend les informations qu’un ancien `module.json` portait encore. `reference(marketplace, commit)` : les
-    /// fichiers publiés, s’ils sont connus.
-    fn migrate_module(&self, root: &Path, module: &str, reference: &dyn Fn(&str, &str) -> Option<Files>) -> AppResult<bool>;
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Politique de mise à jour

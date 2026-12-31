@@ -163,52 +163,28 @@ impl ScriptKeys for VaultKeys {
 }
 
 impl SkillKeys for VaultKeys {
-    fn owner(&self, state: &AppState, secret: &str) -> AppResult<Option<Owner>> {
-        skill_keys::owner(state, secret)
-    }
-
-    fn forget(&self, state: &AppState, secret: &str) -> AppResult<()> {
-        skill_keys::forget(state, secret)
-    }
-
-    fn refuse_account(&self, state: &AppState, secret: &str) -> AppResult<()> {
-        skill_keys::refuse_account(state, secret)
-    }
-
     fn with_keys(&self, state: &AppState, skills: &[String]) -> AppResult<Vec<String>> {
         skill_keys::skills_with_keys(state, skills)
-    }
-
-    fn read_change(&self, state: &AppState, args: &Value) -> AppResult<Change> {
-        Change::read(state, args)
-    }
-
-    fn check_change(&self, state: &AppState, change: &Change, id: &str, kind: &str) -> AppResult<()> {
-        change.check(state, id, kind)
-    }
-
-    fn apply_change(&self, state: &Arc<AppState>, change: Change, id: &str) -> AppResult<()> {
-        change.apply(state, id)
     }
 }
 
 impl ReservedKeys for VaultKeys {
     fn refuse_account(&self, state: &AppState, secret: &str) -> AppResult<()> {
-        SkillKeys::refuse_account(self, state, secret)
+        skill_keys::refuse_account(state, secret)
     }
 
     fn shown_owner(&self, state: &AppState, secret: &str) -> AppResult<Option<Value>> {
-        Ok(SkillKeys::owner(self, state, secret)?.map(|owner| owner.shown(state.try_space().as_ref())))
+        Ok(skill_keys::owner(state, secret)?.map(|owner| owner.shown(state.try_space().as_ref())))
     }
 
     fn check_change(&self, state: &AppState, args: &Value, id: &str, kind: &str) -> AppResult<KeyChange> {
-        let change = SkillKeys::read_change(self, state, args)?;
-        SkillKeys::check_change(self, state, &change, id, kind)?;
-        Ok(Box::new(move |state, id| SkillKeys::apply_change(&VaultKeys, state, change, id)))
+        let change = Change::read(state, args)?;
+        change.check(state, id, kind)?;
+        Ok(Box::new(move |state, id| change.apply(state, id)))
     }
 
     fn forget(&self, state: &AppState, secret: &str) -> AppResult<()> {
-        SkillKeys::forget(self, state, secret)
+        skill_keys::forget(state, secret)
     }
 }
 

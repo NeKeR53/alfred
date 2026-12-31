@@ -90,12 +90,6 @@ pub trait Roster: Send + Sync {
     fn applied_autonomy(&self, state: &AppState, conversation: &Value) -> Option<String>;
 }
 
-/// Ce qu’un module dit de ses agents dans `module.json` et dans ses réglages (`module_agent`).
-pub trait ModuleAgents: Send + Sync {
-    /// Ce que `check` dit de `agent` dans `module.json`.
-    fn agent_problems(&self, agent: &crate::space::api::ModuleAgent) -> Vec<String>;
-}
-
 /// Les sessions des harnais : leur tour, leur dossier, ce que leurs commandes peuvent lancer, les fichiers qu’elles citent.
 pub trait Sessions: Send + Sync {
     /// Harnais, modèle et effort de la session ouverte ; `None` sans session.
@@ -152,8 +146,6 @@ pub trait Approvals: Send + Sync {
 pub trait Delegations: Send + Sync {
     /// La coordinatrice en haut de la chaîne d’un délégué.
     fn root_coordinator(&self, state: &AppState, conversation: &str) -> Option<String>;
-    /// La coordinatrice qui a confié sa tâche à cette conversation, si quelqu’un peut lui répondre : ni page, ni délégué.
-    fn answering_coordinator(&self, state: &AppState, conversation: &str) -> Option<String>;
     fn is_delegate(&self, state: &AppState, conversation: &str) -> bool;
     fn task_title(&self, state: &AppState, task: &str) -> Option<String>;
     /// Le tour qui a confié la tâche.

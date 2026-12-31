@@ -38,12 +38,6 @@ impl Engines for Providers {
     fn declares(&self, state: &AppState, module: &str, capability: Capability) -> bool {
         ai_providers::declares(state, module, capability)
     }
-    fn module_steps(&self, state: &AppState, manifest: &ModuleManifest) -> Vec<Value> {
-        ai_providers::module_steps(state, manifest)
-    }
-    fn module_warnings(&self, manifest: &ModuleManifest) -> Vec<String> {
-        ai_providers::module_warnings(manifest)
-    }
     fn manifest_problems(&self, manifest: &ModuleManifest) -> Vec<String> {
         ai_providers::manifest_problems(manifest)
     }
@@ -254,11 +248,11 @@ impl Routing for Router {
 
 impl ModuleEngines for Providers {
     fn setup_steps(&self, state: &AppState, manifest: &crate::space::api::ModuleManifest) -> Vec<serde_json::Value> {
-        Engines::module_steps(self, state, manifest)
+        ai_providers::module_steps(state, manifest)
     }
 
     fn setup_warnings(&self, manifest: &crate::space::api::ModuleManifest) -> Vec<String> {
-        Engines::module_warnings(self, manifest)
+        ai_providers::module_warnings(manifest)
     }
 }
 

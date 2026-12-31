@@ -60,6 +60,9 @@ platform (git, processus, éditeur…) ──▶ kernel (erreurs, textes, état,
 - `<domaine>/provide.rs` : le domaine tient ses traits avec son propre code, et `register` les enregistre.
 - `entry/assembly.rs` relie tous les domaines au démarrage.
 - L’appelant : `state.port::<dyn agents::api::Roster>().agent_of(state, …)`. Un essai enregistre un faux à la place.
+- Une règle qui n’a pas l’état d’Alfred en main (lecture d’un `module.json`) demande `space::api::plugs::held::<dyn X>()`.
+  L’autre domaine tient ce contrat par `plugs().provide` dans son `provide.rs`. À réserver à ce cas.
+- Un contrat, ou une méthode, que personne ne demande se retire : l’enregistrement cache ce code mort au compilateur.
 - Ce que presque tous les domaines demandent à ceux d’au-dessus est dans le noyau, `kernel/contracts/` : parler à
   l’utilisateur (`user`, tenu par `pill`) et ce que seule l’application sait faire (`app`, tenu par `entry`).
 - La technique du noyau est dans `kernel/adapters/`. `atomic`, `best_effort` et `kept_json` servent aux adaptateurs de
@@ -76,9 +79,10 @@ platform (git, processus, éditeur…) ──▶ kernel (erreurs, textes, état,
 
 - Le métier décide. Il lit par un adaptateur, applique sa règle sur des données simples, puis écrit par un adaptateur.
 - Un adaptateur exécute. Il ne demande aucun contrat, n’annonce aucun événement et ne choisit aucun texte pour
-  l’utilisateur. Il peut connaître les types de son domaine.
+  l’utilisateur : il rend une cause, le métier choisit la phrase. Il peut connaître les types de son domaine.
 - Le métier appelle la fonction de l’adaptateur directement. Un trait ne se justifie que par deux façons de faire (Mac et
   Windows, trois harnais, plusieurs services), ou par un faux dans un essai.
+- Le métier passe la base à un adaptateur par `kernel::Base`, sans l’ouvrir. Il ne cite jamais `rusqlite`.
 - `platform` offre la technique commune (git, programmes, exécution isolée). Seuls les adaptateurs et `entry` la citent.
 
 La base : une règle n’écrit pas de SQL, elle appelle une fonction de stockage (`adapters/<sujet>_store.rs`). La règle
@@ -99,8 +103,11 @@ dossier, son fichier dans `domains/`, son `api.rs`, son `provide.rs` et sa ligne
 ## Ce qui le garde
 
 `src-tauri/src/layering.rs` refuse un fichier hors d’un domaine ou de plus de 1 000 lignes, tout lien direct entre deux
-domaines, un cercle, un contrat impur ou jamais enregistré, la technique hors d’`adapters/` et un adaptateur qui décide.
-Aucune exception. `todo`, dans la fiche d’un domaine, liste ce qui reste d’avant la règle : il ne fait que baisser.
+domaines, un cercle, un contrat impur, jamais enregistré ou jamais demandé, la technique hors d’`adapters/`, un adaptateur
+qui décide et un adaptateur qui choisit une phrase. Aucune exception, aucune liste d’attente.
+
+À l’intérieur d’un domaine, des fichiers se citent encore en rond. Le plafond `LARGEST_CYCLE` (23 modules, la pastille) ne
+monte pas. Il compte aussi les chemins `super::`.
 
 ## L’interface
 

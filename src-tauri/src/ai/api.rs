@@ -48,10 +48,6 @@ pub trait Engines: Send + Sync {
     fn uses_service(&self, state: &AppState, capability: Capability) -> bool;
     /// Le module déclare-t-il cette capacité ?
     fn declares(&self, state: &AppState, module: &str, capability: Capability) -> bool;
-    /// Les étapes « IA » de la configuration d’un module.
-    fn module_steps(&self, state: &AppState, manifest: &ModuleManifest) -> Vec<Value>;
-    /// Ce qu’il faut dire à l’utilisateur avant d’installer ce module.
-    fn module_warnings(&self, manifest: &ModuleManifest) -> Vec<String>;
     /// Les champs d’IA de `module.json` qui ne vont pas.
     fn manifest_problems(&self, manifest: &ModuleManifest) -> Vec<String>;
     /// Le modèle de la consolidation de la mémoire, et ce qui le décide. Hors d’un fil asynchrone.

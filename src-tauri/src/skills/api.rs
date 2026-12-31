@@ -396,21 +396,6 @@ pub use crate::functions::api::Keys;
 
 /// Les clés du coffre reliées à un skill.
 pub trait SkillKeys: Send + Sync {
-    fn owner(&self, state: &AppState, secret: &str) -> AppResult<Option<Owner>>;
-
-    fn forget(&self, state: &AppState, secret: &str) -> AppResult<()>;
-
-    /// Refus d’un compte qui nomme la clé d’un skill.
-    fn refuse_account(&self, state: &AppState, secret: &str) -> AppResult<()>;
-
     /// Parmi `skills`, ceux à qui des clés sont reliées.
     fn with_keys(&self, state: &AppState, skills: &[String]) -> AppResult<Vec<String>>;
-
-    /// Le changement de propriétaire demandé avec une clé.
-    fn read_change(&self, state: &AppState, args: &Value) -> AppResult<Change>;
-
-    /// Avant toute écriture : la clé peut-elle changer de main ?
-    fn check_change(&self, state: &AppState, change: &Change, id: &str, kind: &str) -> AppResult<()>;
-
-    fn apply_change(&self, state: &Arc<AppState>, change: Change, id: &str) -> AppResult<()>;
 }
