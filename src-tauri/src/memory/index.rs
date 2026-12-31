@@ -258,7 +258,7 @@ fn open_full_text(folder: &Path) -> AppResult<(FullText, bool)> {
     let (index, fresh) = match opened {
         Some(index) => (index, false),
         None => {
-            crate::kernel::best_effort::missing_ok(fs::remove_dir_all(&dir))?;
+            crate::kernel::adapters::best_effort::missing_ok(fs::remove_dir_all(&dir))?;
             fs::create_dir_all(&dir)?;
             (Index::create_in_dir(&dir, schema()).map_err(tantivy_error)?, true)
         }
@@ -399,7 +399,7 @@ fn write_folder_indexes(folder: &Path, manifest: &Manifest, dirs: &BTreeSet<Stri
             manifest.files.iter().filter(|(path, meta)| index_dir(path).as_deref() == Some(dir.as_str()) && meta.kind != "brut").collect();
         let path = folder.join(dir).join(FOLDER_INDEX);
         if rows.is_empty() {
-            crate::kernel::best_effort::missing_ok(fs::remove_file(&path))?;
+            crate::kernel::adapters::best_effort::missing_ok(fs::remove_file(&path))?;
             continue;
         }
         rows.sort_by(|left, right| right.1.date.cmp(&left.1.date).then_with(|| right.0.cmp(left.0)));

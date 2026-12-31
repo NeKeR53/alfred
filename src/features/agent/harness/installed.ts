@@ -3,8 +3,10 @@
  * demande (Réglages → Agent). Un harnais absent n’est proposé nulle part ; sans aucun harnais, l’entrée Agent du
  * menu disparaît.
  */
+
 import { create } from "zustand";
 import { errorMessage } from "../../../lib/errors";
+import { localStore } from "../../../lib/localStore";
 import { type ProbeResult, probe } from "./native";
 import type { Provider } from "./types";
 
@@ -26,7 +28,7 @@ const REMEMBERED_KEY = "alfred.agents.installed";
 
 function rememberedProviders(): Provider[] {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(REMEMBERED_KEY) ?? "[]");
+    const value: unknown = JSON.parse(localStore.read(REMEMBERED_KEY) ?? "[]");
     return Array.isArray(value) ? ALL_PROVIDERS.filter((provider) => value.includes(provider)) : [];
   } catch {
     // Stockage indisponible : comme au premier lancement, la vérification décide.
@@ -41,7 +43,7 @@ function rememberProviders(probes: Partial<Record<Provider, Probe>>) {
     return state?.status === "ready" ? state.value.installed : before.includes(provider);
   });
   try {
-    localStorage.setItem(REMEMBERED_KEY, JSON.stringify(next));
+    localStore.write(REMEMBERED_KEY, JSON.stringify(next));
   } catch {
     // Sans stockage, le prochain lancement vérifie d’abord.
   }

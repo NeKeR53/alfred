@@ -9,7 +9,7 @@ import { type Action, Button, DropdownMenu, Modal, useConfirm, useOpenForm, Visu
 import { create } from "zustand";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { inTauri, openPageWindow } from "../../lib/native";
+import { inTauri } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
 import { IconPicker } from "../../shell/IconPicker";
 import { isImageIcon } from "../../shell/icons";
@@ -407,7 +407,7 @@ export function useNavigationEditor() {
         id: "page-window",
         label: t.shell.openInWindow,
         isHidden: !inTauri,
-        onPress: () => void openPageWindow(page.reference).catch(windowError),
+        onPress: () => void core.openPageWindow(page.reference).catch(windowError),
       },
       {
         id: "page-left",

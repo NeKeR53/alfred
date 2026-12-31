@@ -21,18 +21,15 @@ import {
   chooseLocalModel,
   downloadLocalModel,
   type FeatureStatus,
-  hostOf,
   type LocalModels,
   type LocalOption,
   listModels,
   type ModelList,
-  PROVIDERS,
-  providerName,
-  providerOf,
   setModuleProvider,
   setProvider,
   testProvider,
 } from "./core";
+import { hostOf, PROVIDERS, providerName, providerOf } from "./providers";
 import { slots } from "./slots";
 
 /** Valeur du fournisseur « Service IA d’Alfred » dans la liste. */

@@ -1,5 +1,6 @@
 import { messages } from "../../i18n";
-import { inTauri, invoke, pickSaveFile } from "../../lib/native";
+import { inTauri, pickSaveFile } from "../../lib/native";
+import { settingsCore } from "../core/settings";
 import type { MonitorSnapshot } from "./performanceMonitor";
 import { graphicsRenderer, type RenderingAudit } from "./renderingAudit";
 
@@ -94,6 +95,6 @@ export async function savePerformanceReport(contents: string, filename: string):
   let binary = "";
   for (let index = 0; index < bytes.length; index += 0x8000)
     binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-  await invoke("files.saveCopy", { destination: path, base64: btoa(binary) });
+  await settingsCore.filesSaveCopy({ destination: path, base64: btoa(binary) });
   return true;
 }

@@ -22,7 +22,7 @@ export function useLoadedImages(wanted: readonly string[], load?: (reference: st
     started.current = new Set();
     setEntries({});
   }, [load]);
-  const fetch = useCallback(
+  const ask = useCallback(
     (reference: string) => {
       if (!load || imageDataUrl(reference) || started.current.has(reference)) return;
       started.current.add(reference);
@@ -35,12 +35,12 @@ export function useLoadedImages(wanted: readonly string[], load?: (reference: st
   );
   const key = wanted.join("\n");
   useEffect(() => {
-    for (const reference of key ? key.split("\n") : []) fetch(reference);
-  }, [key, fetch]);
+    for (const reference of key ? key.split("\n") : []) ask(reference);
+  }, [key, ask]);
   const retry = (reference: string) => {
     started.current.delete(reference);
     setEntries((current) => withoutKey(current, reference));
-    fetch(reference);
+    ask(reference);
   };
   /** Adresse et état d’une image pour Socle : en ligne, lue, en lecture ou en échec, avec sa raison en légende. */
   const source = (reference: string): Pick<ImageSource, "src" | "status" | "onRetry" | "caption"> => {
@@ -51,7 +51,7 @@ export function useLoadedImages(wanted: readonly string[], load?: (reference: st
     if ("url" in entry) return { src: entry.url };
     return { status: "error", caption: entry.failure, onRetry: () => retry(reference) };
   };
-  return { source, fetch };
+  return { source, ask };
 }
 
 /** Image citée dans le Markdown d’un message : lue à la demande, agrandie d’un clic. */

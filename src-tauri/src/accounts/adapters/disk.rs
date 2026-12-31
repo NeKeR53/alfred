@@ -56,6 +56,11 @@ pub(in crate::accounts) fn subfolders(dir: &Path) -> Vec<(String, PathBuf)> {
         .collect()
 }
 
+/// Retire un dossier entier ; un échec est noté au journal.
+pub(in crate::accounts) fn remove_tree(path: &Path) {
+    crate::kernel::adapters::atomic::remove_tree_or_log(path);
+}
+
 pub(in crate::accounts) fn rename(source: &Path, target: &Path) -> std::io::Result<()> {
     std::fs::rename(source, target)
 }
@@ -73,7 +78,7 @@ pub(in crate::accounts) fn content(path: &Path) -> std::io::Result<Vec<u8>> {
 /// Écrit d’un seul geste (fichier voisin puis renommage), dossiers parents créés.
 pub(in crate::accounts) fn replace(path: &Path, parent: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::create_dir_all(parent)?;
-    crate::kernel::atomic::write(path, bytes, false)
+    crate::kernel::adapters::atomic::write(path, bytes, false)
 }
 
 pub(in crate::accounts) fn create_folders(path: &Path) -> std::io::Result<()> {
@@ -96,7 +101,7 @@ pub(in crate::accounts) fn relocate(source: &Path, target: &Path) -> std::io::Re
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    crate::kernel::atomic::retrying(crate::kernel::atomic::held_by_windows, || std::fs::rename(source, target))
+    crate::kernel::adapters::atomic::retrying(crate::kernel::adapters::atomic::held_by_windows, || std::fs::rename(source, target))
 }
 
 /// Une surveillance : elle s’arrête quand elle est abandonnée.

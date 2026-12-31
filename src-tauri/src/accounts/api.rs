@@ -20,7 +20,7 @@ use crate::kernel::state::AppState;
 mod cli;
 mod needs;
 
-pub use cli::{check_variable, problems, Account, AccountDecl, OptionsFile};
+pub use cli::{check_variable, problems, Account, AccountDecl};
 #[allow(unused_imports)] // le type du champ `AccountDecl::file`
 pub use cli::FileDecl;
 pub use needs::*;

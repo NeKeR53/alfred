@@ -1,6 +1,6 @@
 /** Voix d’Alfred : dictée (modèle local) et lecture à voix haute, servies par le backend (`voice.*`). */
 
-import { invoke, onNativeEvent } from "../../lib/native";
+import { invoke, notifySystem, onNativeEvent } from "../../lib/native";
 import { onCoreCatchUp } from "../../shell/coreLag";
 
 /** `qwen` : la voix d’Alfred (Qwen3-TTS en local, voix clonée). */
@@ -206,6 +206,7 @@ export const core = {
     invoke<Result>("voice.meetingMic.set", ...args),
   voiceMeetingMicState: <Result = unknown>(...args: [Record<string, unknown>?]) =>
     invoke<Result>("voice.meetingMic.state", ...args),
+  notifySystem: (...args: Parameters<typeof notifySystem>) => notifySystem(...args),
 };
 
 /** Nom choisi par l’appelant (événement qui dépend d’une donnée). */

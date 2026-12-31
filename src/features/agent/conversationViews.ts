@@ -10,10 +10,12 @@
  * reviennent quand on la rouvre. Les données d’un élément arrivent dans son cadre comme la sélection de son hôte,
  * `conversation:<id>:<clé>` (`useConversationView` du SDK) ; un nouvel envoi sous la même clé les remplace sur place.
  */
+
 import type { TabItem } from "socle-ui";
 import { create } from "zustand";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
+import { localStore } from "../../lib/localStore";
 import type { FrameIdentity } from "../../shell/frameIdentity";
 import { publishSelection } from "../../shell/frameSelection";
 import { frameServices } from "../../shell/frameServices";
@@ -263,11 +265,11 @@ const DETAILS_OPEN_KEY = "alfred.agents.detailsOpen";
 
 /** Ouverture choisie du panneau ; ouvert tant que l’utilisateur ne l’a pas fermé (demande d’Alexandre, 2026-12-22). */
 export const useAgentDetailsOpen = create<{ open: boolean }>(() => ({
-  open: localStorage.getItem(DETAILS_OPEN_KEY) !== "false",
+  open: localStore.read(DETAILS_OPEN_KEY) !== "false",
 }));
 
 function setDetailsOpen(open: boolean) {
-  localStorage.setItem(DETAILS_OPEN_KEY, String(open));
+  localStore.write(DETAILS_OPEN_KEY, String(open));
   useAgentDetailsOpen.setState({ open });
 }
 

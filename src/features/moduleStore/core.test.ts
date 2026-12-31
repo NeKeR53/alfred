@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { catalogAccesses } from "./core";
+import { catalogAccesses } from "./accesses";
 
 describe("accès demandés par un module", () => {
   it("annonce la lecture des données du module qu’un module d’ajouts complète", () => {

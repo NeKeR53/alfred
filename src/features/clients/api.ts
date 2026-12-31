@@ -1,8 +1,8 @@
 /** Contrat de `clients` : tout ce que le reste de l’interface peut citer (docs/domaines.md, « L’interface »). */
 export { AccountEditor, accountEditorHeading, urlError } from "./AccountEditor";
 export { accountUsers, usageSentence } from "./accountPages";
+export { AUTH_TYPES } from "./authTypes";
 export {
-  AUTH_TYPES,
   type AuthType,
   type ClientConfig,
   type ClientInstanceConfig,

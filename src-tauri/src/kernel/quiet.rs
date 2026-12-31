@@ -5,35 +5,14 @@
 //! Dans le doute, le passage a lieu : réveil demandé, écriture récente, fichier illisible, autre espace, autre contexte.
 //! Rien ne reste plus de [`FULL_EVERY`] sans passage entier.
 
-use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::kernel::kept_json::Signature;
+use super::adapters::database_stamp::Stamp;
 use crate::kernel::space::Space;
 
 const FULL_EVERY: Duration = Duration::from_secs(60);
-
-/// La base et son journal WAL : une écriture change l’un ou l’autre.
-#[derive(Clone, PartialEq)]
-struct Stamp {
-    base: Signature,
-    journal: Option<Signature>,
-}
-
-impl Stamp {
-    /// `None` : un fichier illisible, ou écrit à l’instant (l’écriture suivante pourrait porter la même date).
-    fn of(space: &Space) -> Option<Self> {
-        let known = |path: &Path| match std::fs::metadata(path) {
-            Ok(known) => Signature::of(&known).filter(Signature::settled).map(Some),
-            Err(error) if error.kind() == ErrorKind::NotFound => Some(None),
-            Err(_) => None,
-        };
-        let base = space.local_dir().join("data.sqlite");
-        Some(Self { base: known(&base)??, journal: known(&base.with_extension("sqlite-wal"))? })
-    }
-}
 
 struct Idle {
     space: PathBuf,
@@ -54,7 +33,7 @@ impl Quiet {
     /// `context` : ce dont le passage dépend hors de la base (modèle installé, modules exclus).
     pub fn look<E>(&self, space: &Space, context: &str, woken: bool, look: impl FnOnce() -> Result<bool, E>) -> Result<(), E> {
         // Avant le passage : une écriture survenue pendant laisse une marque périmée, donc un autre passage.
-        let stamp = Stamp::of(space);
+        let stamp = Stamp::of(&space.local_dir());
         {
             let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
             let same = last.as_ref().is_some_and(|idle| {

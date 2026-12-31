@@ -18,10 +18,11 @@ import {
 import { SetupGate } from "../features/setup/SetupGate";
 import { messages, useT } from "../i18n";
 import { errorMessage } from "../lib/errors";
-import { inTauri, openPageWindow } from "../lib/native";
+import { inTauri } from "../lib/native";
 import type { ResolvedPage } from "../lib/types";
 import { useAgentPageBars } from "../shell/agentPageBar";
 import { badgeText, useBadges } from "../shell/badges";
+import { deskCore } from "../shell/core/desk";
 import { setExampleMode, useExampleMode } from "../shell/examples";
 import { onSelectionChange, selectionOf } from "../shell/frameSelection";
 import { NamedIcon } from "../shell/icons";
@@ -360,18 +361,20 @@ export function useSectionFrame({
             onPress={() => {
               // Un onglet ouvert sur un élément, ou une entrée de zone ouverte, suit la page dans sa fenêtre.
               const entry = useShell.getState().activeEntry[page.reference];
-              void openPageWindow(
-                page.reference,
-                openedView
-                  ? {
-                      params: { view: { id: openedView.id, label: openedView.label, params: openedView.params } },
-                      key: `view:${openedView.id}`,
-                      title: openedView.label,
-                    }
-                  : entry
-                    ? { params: { entry }, key: `entry:${entry.zone}:${entry.id}`, title: entry.label }
-                    : {},
-              ).catch(windowError);
+              void deskCore
+                .openPageWindow(
+                  page.reference,
+                  openedView
+                    ? {
+                        params: { view: { id: openedView.id, label: openedView.label, params: openedView.params } },
+                        key: `view:${openedView.id}`,
+                        title: openedView.label,
+                      }
+                    : entry
+                      ? { params: { entry }, key: `entry:${entry.zone}:${entry.id}`, title: entry.label }
+                      : {},
+                )
+                .catch(windowError);
             }}
           />
         ) : null}

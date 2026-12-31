@@ -12,8 +12,8 @@
  *   d’un lancement à l’autre. Les fenêtres de page gardent les leurs le temps de la fenêtre.
  */
 import { create } from "zustand";
-import { invoke } from "../lib/native";
 import type { OpenedView as PageView } from "../sdk";
+import { settingsCore } from "./core/settings";
 import { useShell } from "./store";
 
 /**
@@ -85,9 +85,9 @@ function save() {
     if (!remembered(section) || !list.length) continue;
     stored[section] = { views: list, ...(active[section] ? { active: active[section] } : {}) };
   }
-  void invoke("settings.set", { key: `shell.views:${path}`, value: Object.keys(stored).length ? stored : null }).catch(
-    (error: unknown) => console.warn("Onglets ouverts non enregistrés :", error),
-  );
+  void settingsCore
+    .settingsSet({ key: `shell.views:${path}`, value: Object.keys(stored).length ? stored : null })
+    .catch((error: unknown) => console.warn("Onglets ouverts non enregistrés :", error));
 }
 
 /** Ouvre (ou active) l’onglet d’un élément dans une section, et l’affiche. */
@@ -157,40 +157,42 @@ export function startOpenViews() {
   started = true;
   const load = (path: string) => {
     persisted = null;
-    void invoke<Record<string, { views?: OpenedView[]; active?: string }> | null>("settings.get", {
-      key: `shell.views:${path}`,
-    }).then(
-      (stored) => {
-        if (useShell.getState().snapshot?.path !== path) return;
-        const views: Record<string, OpenedView[]> = {};
-        const active: Record<string, string> = {};
-        for (const [section, entry] of Object.entries(stored ?? {})) {
-          const list = (entry?.views ?? [])
-            .filter((view) => view && typeof view.id === "string" && typeof view.page === "string")
-            .slice(-VIEW_LIMIT);
-          if (!list.length) continue;
-          views[section] = list;
-          if (entry.active && list.some((view) => viewKey(view) === entry.active)) active[section] = entry.active;
-        }
-        // Ouvert pendant la lecture : l’onglet reste, et celui que l’utilisateur regarde n’est pas changé.
-        const opened = useOpenViews.getState().views;
-        for (const [section, list] of Object.entries(opened)) {
-          const keys = new Set(list.map(viewKey));
-          views[section] = [...(views[section] ?? []).filter((view) => !keys.has(viewKey(view))), ...list].slice(
-            -VIEW_LIMIT,
-          );
-        }
-        useOpenViews.setState({ views });
-        for (const [section, key] of Object.entries(active)) {
-          const view = findView(section, key);
-          if (view && !opened[section]?.length) useShell.getState().showView(section, key, view.page);
-        }
-        persisted = path;
-        if (Object.values(opened).some((list) => list.length > 0)) save();
-      },
-      // Les onglets mémorisés n’ont pas pu être lus : rien n’est enregistré par-dessus.
-      (error: unknown) => console.warn("Onglets mémorisés non lus :", error),
-    );
+    void settingsCore
+      .settingsGet<Record<string, { views?: OpenedView[]; active?: string }> | null>({
+        key: `shell.views:${path}`,
+      })
+      .then(
+        (stored) => {
+          if (useShell.getState().snapshot?.path !== path) return;
+          const views: Record<string, OpenedView[]> = {};
+          const active: Record<string, string> = {};
+          for (const [section, entry] of Object.entries(stored ?? {})) {
+            const list = (entry?.views ?? [])
+              .filter((view) => view && typeof view.id === "string" && typeof view.page === "string")
+              .slice(-VIEW_LIMIT);
+            if (!list.length) continue;
+            views[section] = list;
+            if (entry.active && list.some((view) => viewKey(view) === entry.active)) active[section] = entry.active;
+          }
+          // Ouvert pendant la lecture : l’onglet reste, et celui que l’utilisateur regarde n’est pas changé.
+          const opened = useOpenViews.getState().views;
+          for (const [section, list] of Object.entries(opened)) {
+            const keys = new Set(list.map(viewKey));
+            views[section] = [...(views[section] ?? []).filter((view) => !keys.has(viewKey(view))), ...list].slice(
+              -VIEW_LIMIT,
+            );
+          }
+          useOpenViews.setState({ views });
+          for (const [section, key] of Object.entries(active)) {
+            const view = findView(section, key);
+            if (view && !opened[section]?.length) useShell.getState().showView(section, key, view.page);
+          }
+          persisted = path;
+          if (Object.values(opened).some((list) => list.length > 0)) save();
+        },
+        // Les onglets mémorisés n’ont pas pu être lus : rien n’est enregistré par-dessus.
+        (error: unknown) => console.warn("Onglets mémorisés non lus :", error),
+      );
   };
   let path = useShell.getState().snapshot?.path;
   if (path) load(path);

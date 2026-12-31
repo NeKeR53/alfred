@@ -222,20 +222,6 @@ fn temporary_dir(space: &crate::kernel::space::Space) -> std::path::PathBuf {
 /// Durée de vie d’un téléchargement temporaire que le code n’a pas déplacé.
 const TEMPORARY_LIFETIME: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 
-/// Fichier en cours d’écriture : retiré s’il n’est pas terminé (échec, abandon, taille dépassée).
-struct Partial {
-    path: std::path::PathBuf,
-    done: bool,
-}
-
-impl Drop for Partial {
-    fn drop(&mut self) {
-        if !self.done {
-            crate::kernel::best_effort::remove_file(&self.path);
-        }
-    }
-}
-
 async fn receive_file(state: &Arc<AppState>, granted: &Granted, target: Target) -> AppResult<Value> {
     let sent = clients::send(state, &granted.client, &granted.call, Profile::Download).await?;
     if !sent.response.status().is_success() {
@@ -266,7 +252,7 @@ async fn receive_file(state: &Arc<AppState>, granted: &Granted, target: Target) 
         let path = incoming.path.clone();
         (Some(incoming), path)
     };
-    let mut partial = Partial { path: path.with_extension("part"), done: false };
+    let mut partial = downloads::Partial { path: path.with_extension("part"), done: false };
     if incoming.is_some() {
         // Le fichier du module se nettoie lui-même (`Incoming`) : il s’écrit à sa place.
         partial.path = path.clone();

@@ -18,7 +18,21 @@ pub(in crate::accounts) fn remove_older_than(dir: &Path, age: Duration) {
             .and_then(|modified| modified.elapsed().ok())
             .is_some_and(|elapsed| elapsed > age);
         if old {
-            crate::kernel::best_effort::remove_file(&entry.path());
+            crate::kernel::adapters::best_effort::remove_file(&entry.path());
+        }
+    }
+}
+
+/// Fichier en cours d’écriture : retiré s’il n’est pas terminé (`done` faux).
+pub(in crate::accounts) struct Partial {
+    pub path: std::path::PathBuf,
+    pub done: bool,
+}
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        if !self.done {
+            crate::kernel::adapters::best_effort::remove_file(&self.path);
         }
     }
 }

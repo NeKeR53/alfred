@@ -3,12 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { createElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { notify } from "../../../shell/notifications";
-import { openAnnounced } from "../../pill/core";
+import { openAnnounced } from "../../pill/announced";
 import { slots } from "../slots";
 import { AgentMarkdown } from "../transcript/AgentMarkdown";
 import { contentFromLink, openContent } from "./contentLinks";
 
-vi.mock("../../pill/core", () => ({ openAnnounced: vi.fn() }));
+vi.mock("../../pill/announced", () => ({ openAnnounced: vi.fn() }));
 vi.mock("../../../shell/notifications", () => ({ notify: vi.fn() }));
 
 // La prise que `app/register.ts` remplit dans l’application.

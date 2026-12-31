@@ -184,7 +184,7 @@ fn files_under(dir: &Path) -> Vec<PathBuf> {
 /// Le code d’un fichier ; absent (page agent sans TSX), vide. Illisible : une erreur, jamais un fichier vide qui serait
 /// réécrit ou analysé comme tel.
 fn read_source(path: &Path) -> AppResult<String> {
-    Ok(crate::kernel::best_effort::read_if_exists(path)?.unwrap_or_default())
+    Ok(crate::kernel::adapters::best_effort::read_if_exists(path)?.unwrap_or_default())
 }
 
 /// Réécrit un fichier source du module s’il change.
@@ -560,7 +560,7 @@ pub fn merge(
     let applied = store::absorb_tables(&db, source, target, &renames, &written);
     if let Err(error) = applied {
         for (name, _) in &written {
-            crate::kernel::best_effort::remove_file(&target_dir.join("migrations").join(name));
+            crate::kernel::adapters::best_effort::remove_file(&target_dir.join("migrations").join(name));
         }
         return Err(AppError::new(format!(
             "Les tables n’ont pas pu être renommées : {}",

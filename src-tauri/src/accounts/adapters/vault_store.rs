@@ -7,6 +7,11 @@ use crate::accounts::vault::Entry;
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;
 
+/// Écrit d’un bloc un fichier que l’utilisateur seul peut lire.
+pub(in crate::accounts) fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    crate::kernel::adapters::atomic::write(path, bytes, true)
+}
+
 /// Le fichier du coffre de développement.
 pub(in crate::accounts) fn dev_file_text(path: &std::path::Path) -> std::io::Result<String> {
     std::fs::read_to_string(path)

@@ -6,9 +6,11 @@
  * En arrière-plan (AP-1, réglage allumé par défaut) : le cœur cache la fenêtre au lieu de la fermer. La croix enregistre
  * alors les conversations, sans question, et ne ferme rien : les agents, les suivis et la délégation continuent.
  */
+
 import { messages } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { inTauri } from "../lib/native";
+import { tauriCore } from "./core/tauri";
 import { notify } from "./notifications";
 
 /** Fenêtre principale réduite à ce dont la fermeture a besoin. */
@@ -92,9 +94,8 @@ export function registerMainWindowClose(window: ClosableWindow, steps: MainWindo
 
 /** Question posée quand les conversations n’ont pas pu être enregistrées. */
 async function confirmCloseUnsaved(reason: string): Promise<boolean> {
-  const { ask } = await import("@tauri-apps/plugin-dialog");
   const text = messages().shell.window;
-  return ask(text.unsaved(reason), {
+  return tauriCore.ask(text.unsaved(reason), {
     title: text.closeTitle,
     kind: "warning",
     okLabel: text.closeAnyway,
@@ -113,13 +114,11 @@ export async function bindMainWindowClose(
 ): Promise<void> {
   if (bound || !inTauri) return;
   bound = true;
-  const { getCurrentWindow } = await import("@tauri-apps/api/window");
-  const window = getCurrentWindow();
+  const window = await tauriCore.currentWindow();
   if (window.label !== "main") return;
-  const { invoke } = await import("@tauri-apps/api/core");
   await registerMainWindowClose(window, {
     ...steps,
-    hidesInstead: () => invoke<boolean>("alfred_close_hides"),
+    hidesInstead: tauriCore.closeHides,
     confirmUnsaved: confirmCloseUnsaved,
     reportUnsaved: (reason) => notify({ title: messages().shell.window.notSaved, description: reason, tone: "error" }),
   });

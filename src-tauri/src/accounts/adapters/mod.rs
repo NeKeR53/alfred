@@ -8,6 +8,5 @@ pub(in crate::accounts) mod disk;
 pub(in crate::accounts) mod openers;
 pub(in crate::accounts) mod repository;
 pub(in crate::accounts) mod downloads;
-pub(in crate::accounts) mod scratch;
 pub(in crate::accounts) mod sockets;
 pub(in crate::accounts) mod vault_store;

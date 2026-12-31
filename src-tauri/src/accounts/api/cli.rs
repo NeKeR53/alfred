@@ -7,13 +7,11 @@
 //! écrit est masqué avant de revenir à la page (`redact`).
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::Url;
 
-use crate::accounts::adapters::scratch;
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::space::ClientNeed;
 
@@ -248,19 +246,6 @@ impl Account {
     }
 }
 
-/// Fichier d’options d’un appel : lisible par l’utilisateur seul, effacé avec son dossier quand l’appel finit.
-pub struct OptionsFile {
-    pub path: PathBuf,
-    _file: scratch::PrivateFile,
-}
-
-impl OptionsFile {
-    pub fn write(name: &str, content: &Value) -> AppResult<Self> {
-        let file = scratch::private_file("alfred-cli", name, &serde_json::to_vec(content)?)?;
-        Ok(Self { path: file.path.clone(), _file: file })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -334,20 +319,5 @@ mod tests {
         }
         let bad: AccountDecl = serde_json::from_value(json!({ "client": "autre", "file": { "arg": "fichier", "name": "../x" } })).unwrap();
         assert_eq!(problems("module.json", "hurl", &bad, &needs()).len(), 4);
-    }
-
-    #[test]
-    fn the_options_file_is_private_and_erased() {
-        let file = OptionsFile::write("options.json", &json!({ "a": 1 })).unwrap();
-        let (dir, path) = (file.path.parent().unwrap().to_path_buf(), file.path.clone());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"a\":1}");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
-            assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
-        }
-        drop(file);
-        assert!(!dir.exists());
     }
 }

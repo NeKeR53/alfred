@@ -533,7 +533,7 @@ fn write_env_file(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
 /// Fichier lisible du seul utilisateur, écrit d’un bloc.
 fn write_private(path: &std::path::Path, bytes: &[u8]) -> AppResult<()> {
     let fail = |error: std::io::Error| AppError::new(format!("Le fichier n’a pas pu être enregistré ({}).", error.kind()));
-    crate::kernel::atomic::write(path, bytes, true).map_err(fail)
+    crate::accounts::adapters::vault_store::write_private(path, bytes).map_err(fail)
 }
 
 /// Commandes réservées à la coquille (jamais `frame.*`, jamais au pont des scripts ni aux outils de l’agent) :

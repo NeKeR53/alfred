@@ -738,7 +738,7 @@ pub fn clone(root: &Path, target_relative: &str, url: &str) -> AppResult<()> {
     }
     args.extend(["clone", "--quiet", "--", url, staging.as_str()]);
     if let Err(error) = git::over_network(&parent, &args, &[]) {
-        crate::kernel::atomic::remove_tree_or_log(&parent.join(&staging));
+        disk::remove_tree(&parent.join(&staging));
         return Err(explain_remote(error, "clonage"));
     }
     disk::rename(&parent.join(&staging), &target)?;
