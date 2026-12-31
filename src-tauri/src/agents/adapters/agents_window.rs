@@ -9,6 +9,9 @@ use crate::kernel::state::AppState;
 
 pub const LABEL: &str = "page-agents";
 
+/// La fenêtre ne s’est pas ouverte : ce que le système en dit.
+pub(in crate::agents) struct NotOpened(pub String);
+
 /// Ouvre la fenêtre Agent détachée, ou la ramène au premier plan.
 #[tauri::command]
 pub async fn alfred_open_agents_window(app: AppHandle) -> Result<(), AppError> {
@@ -26,7 +29,7 @@ pub async fn alfred_open_agents_window(app: AppHandle) -> Result<(), AppError> {
         // La coquille lit son rôle au démarrage, avant tout script de l’application.
         .initialization_script("window.__ALFRED_AGENTS_WINDOW__ = true;");
     builder = crate::platform::webview::like_main(&app, builder);
-    let window = builder.build().map_err(|error| AppError::new(format!("La fenêtre Agent n’a pas pu s’ouvrir : {error}")))?;
+    let window = builder.build().map_err(|error| NotOpened(error.to_string()))?;
     crate::platform::webview::harden(&window);
     Ok(())
 }

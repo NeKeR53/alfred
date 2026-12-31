@@ -380,7 +380,7 @@ fn set_entries(path: &Path, sid: PSID, entries: &[EXPLICIT_ACCESS_W], propagate:
 
 /// Donne cet accès au SID sur ce dossier, s’il ne l’a pas déjà (une ACE posée hier n’est pas reposée : la propagation
 /// sur un gros dossier coûte).
-pub fn grant(path: &Path, sid: PSID, access: Access) -> Result<(), String> {
+pub fn grant(path: &Path, sid: PSID, access: Access) -> Result<(), u32> {
     let wanted = (SET_ACCESS, mask(access));
     let mode_of = |mode: i32| if mode == DENY_ACCESS { DENY_ACCESS } else { SET_ACCESS };
     if let Ok(current) = explicit_entries(path, sid) {
@@ -388,7 +388,28 @@ pub fn grant(path: &Path, sid: PSID, access: Access) -> Result<(), String> {
             return Ok(());
         }
     }
-    set_entries(path, sid, &[entry(sid, wanted.0, wanted.1)], access != Access::Traverse).map_err(|error| enclosure::refusal(path, error))
+    set_entries(path, sid, &[entry(sid, wanted.0, wanted.1)], access != Access::Traverse)
+}
+
+/// Pourquoi la clôture d’un agent ne se prépare pas.
+#[derive(Debug)]
+pub enum Closed {
+    Sid(String),
+    Folder { path: PathBuf, error: u32 },
+    Desktop(String),
+}
+
+/// Pourquoi un processus n’est pas lancé.
+#[derive(Debug)]
+pub enum Unlaunched {
+    Setup(String),
+    Refused(u32),
+}
+
+impl From<String> for Unlaunched {
+    fn from(error: String) -> Self {
+        Unlaunched::Setup(error)
+    }
 }
 
 /// Retire les ACE du SID sur ce chemin.
@@ -407,7 +428,7 @@ pub fn granted(path: &Path, sid: PSID) -> Vec<(i32, u32)> {
 /// Pose les accès du plan et retire ceux d’un plan précédent qui n’y sont plus (`noted` : liste tenue sur le disque,
 /// et à côté les listes d’origine des dossiers refusés). `enclosure::posting` dit quels accès se posent,
 /// `enclosure::when_refused` ce que vaut un refus de Windows ; `given` : dossiers choisis par l’utilisateur.
-pub fn reconcile(noted: &Path, sid: PSID, plan: &[(PathBuf, Access)], given: &[PathBuf]) -> Result<(), String> {
+pub fn reconcile(noted: &Path, sid: PSID, plan: &[(PathBuf, Access)], given: &[PathBuf]) -> Result<(), Closed> {
     let originals_file = noted.with_extension("refus.json");
     let previous: Vec<PathBuf> = std::fs::read(noted).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
     let mut originals: std::collections::BTreeMap<PathBuf, String> =
@@ -451,22 +472,25 @@ pub fn reconcile(noted: &Path, sid: PSID, plan: &[(PathBuf, Access)], given: &[P
                     originals.entry(path.clone()).or_insert(original);
                     Ok(())
                 }
-                Err(error) => Err(enclosure::refusal(path, error)),
+                Err(error) => Err(error),
             },
             _ => grant(path, sid, *access),
         };
         match result {
             Ok(()) if *access == Access::Deny => {}
             Ok(()) => applied.push(path.clone()),
-            Err(error) => match enclosure::when_refused(path, *access, plan, given) {
-                Refused::Noted => log::info!("{error}"),
-                Refused::Warned => log::warn!("{error}"),
-                Refused::Unreached => log::info!("{error} : hors des dossiers accordés, le conteneur ne l’ouvre pas"),
-                Refused::Stops => {
-                    failure = Some(error);
-                    break;
+            Err(error) => {
+                let refused = format!("Accès de l’agent non posé sur {} (erreur Windows {error})", path.display());
+                match enclosure::when_refused(path, *access, plan, given) {
+                    Refused::Noted => log::info!("{refused}."),
+                    Refused::Warned => log::warn!("{refused}."),
+                    Refused::Unreached => log::info!("{refused} : hors des dossiers accordés, le conteneur ne l’ouvre pas"),
+                    Refused::Stops => {
+                        failure = Some(Closed::Folder { path: path.clone(), error });
+                        break;
+                    }
                 }
-            },
+            }
         }
     }
     // Ce qui a été posé est noté, même après un échec : la session suivante le retirera s’il le faut.
@@ -489,10 +513,10 @@ fn in_profile(path: &Path) -> bool {
 
 /// Prépare la clôture d’un agent, avant son serveur : les accès du plan pour le SID de l’agent, et la station et le
 /// bureau de la session, sans lesquels un processus au jeton restreint ne s’initialise pas.
-pub fn prepare(noted: &Path, agent: &str, plan: &[(PathBuf, Access)], given: &[PathBuf]) -> Result<(), String> {
-    let sid = Sid::parse(&enclosure::agent_sid(agent))?;
+pub fn prepare(noted: &Path, agent: &str, plan: &[(PathBuf, Access)], given: &[PathBuf]) -> Result<(), Closed> {
+    let sid = Sid::parse(&enclosure::agent_sid(agent)).map_err(Closed::Sid)?;
     reconcile(noted, sid.as_ptr(), plan, given)?;
-    open_desktop(&sid).map_err(|error| enclosure::desktop_refused(&error))
+    open_desktop(&sid).map_err(Closed::Desktop)
 }
 
 /// Ligne de commande Windows : chaque argument entre guillemets s’il le faut, barres obliques inverses doublées devant
@@ -554,12 +578,12 @@ fn inheritable_null() -> Result<std::fs::File, String> {
 
 /// Lance un processus sans fenêtre, sortie standard lue par Alfred, entrée et erreurs vers `NUL`. Seuls ces trois
 /// handles sont transmis (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`).
-pub fn spawn(launch: Launch) -> Result<Spawned, String> {
+pub fn spawn(launch: Launch) -> Result<Spawned, Unlaunched> {
     use std::os::windows::io::AsRawHandle;
     let attributes = SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: null_mut(), bInheritHandle: 1 };
     let (mut read, mut write): (HANDLE, HANDLE) = (null_mut(), null_mut());
     if unsafe { CreatePipe(&mut read, &mut write, &attributes, 0) } == 0 {
-        return Err(format!("tube de sortie impossible (erreur {})", last_error()));
+        return Err(format!("tube de sortie impossible (erreur {})", last_error()).into());
     }
     unsafe { SetHandleInformation(read, HANDLE_FLAG_INHERIT, 0) };
     let stdout = unsafe { std::fs::File::from_raw_handle(read as _) };
@@ -587,7 +611,7 @@ pub fn spawn(launch: Launch) -> Result<Spawned, String> {
     let mut buffer = vec![0u8; size];
     let list = buffer.as_mut_ptr() as LPPROC_THREAD_ATTRIBUTE_LIST;
     if unsafe { InitializeProcThreadAttributeList(list, count, 0, &mut size) } == 0 {
-        return Err(format!("attributs du processus impossibles (erreur {})", last_error()));
+        return Err(format!("attributs du processus impossibles (erreur {})", last_error()).into());
     }
     let mut ok = unsafe {
         UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize, handles.as_mut_ptr() as _, handles.len() * size_of::<HANDLE>(), null_mut(), null())
@@ -600,7 +624,7 @@ pub fn spawn(launch: Launch) -> Result<Spawned, String> {
     if !ok {
         let error = last_error();
         unsafe { DeleteProcThreadAttributeList(list) };
-        return Err(format!("attributs du processus refusés (erreur {error})"));
+        return Err(format!("attributs du processus refusés (erreur {error})").into());
     }
     let mut info: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
     info.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
@@ -633,7 +657,7 @@ pub fn spawn(launch: Launch) -> Result<Spawned, String> {
     unsafe { DeleteProcThreadAttributeList(list) };
     drop((write, input, errors));
     if created == 0 {
-        return Err(enclosure::launch_refused(error));
+        return Err(Unlaunched::Refused(error));
     }
     unsafe { CloseHandle(process.hThread) };
     Ok(Spawned { pid: process.dwProcessId, stdout, process: unsafe { OwnedHandle::from_raw_handle(process.hProcess as _) } })
@@ -794,8 +818,8 @@ mod tests {
         let mut spawned = match spawn(Launch { container, token: None, command_line: line.to_string(), cwd, env: env.to_vec(), merge_errors: true }) {
             Ok(spawned) => spawned,
             Err(error) => {
-                println!("| Lancement de « {line} » | ÉCHEC ({error}) |");
-                panic!("{line} : {error}");
+                println!("| Lancement de « {line} » | ÉCHEC ({error:?}) |");
+                panic!("{line} : {error:?}");
             }
         };
         let mut output = String::new();
@@ -819,7 +843,7 @@ mod tests {
         let token = standard_user_token();
         let cwd = std::env::current_dir().unwrap();
         let mut spawned = spawn(Launch { container: None, token: Some(token), command_line: command_line(&exe, &args), cwd: &cwd, env, merge_errors: true })
-            .unwrap_or_else(|error| panic!("relance en utilisateur standard impossible : {error}"));
+            .unwrap_or_else(|error| panic!("relance en utilisateur standard impossible : {error:?}"));
         let mut output = String::new();
         let _ = spawned.stdout.read_to_string(&mut output);
         let code = wait(&spawned.process);
@@ -1059,7 +1083,7 @@ mod tests {
                     let _ = spawned.stdout.read_to_string(&mut output);
                     (wait(&spawned.process), output)
                 }
-                Err(error) => (u32::MAX, error),
+                Err(error) => (u32::MAX, format!("{error:?}")),
             }
         };
         let cmd = system32("cmd.exe");
@@ -1145,7 +1169,7 @@ mod tests {
                     unsafe { windows_sys::Win32::System::Threading::TerminateProcess(server.process.as_raw_handle() as HANDLE, 1) };
                     let _ = &mut server;
                 }
-                Err(error) => check("Jeton restreint : serveur OpenCode démarré", false, error),
+                Err(error) => check("Jeton restreint : serveur OpenCode démarré", false, format!("{error:?}")),
             }
         }
         drop(owned);

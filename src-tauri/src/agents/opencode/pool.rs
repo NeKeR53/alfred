@@ -58,7 +58,7 @@ pub(super) async fn borrow(program: &Path, dir: &Path, flags: Vec<&'static str>,
             env.extend(["TMPDIR", "TEMP", "TMP"].map(|name| (name, temp.clone())));
             env.push(("TMPPREFIX", enclosed.runtime.temp.join("zsh").to_string_lossy().to_string()));
         }
-        Server::start(program, &dir.to_string_lossy(), env, enclosed.map(|enclosed| &enclosed.sandbox)).await
+        Ok(Server::start(program, &dir.to_string_lossy(), env, enclosed.map(|enclosed| &enclosed.sandbox)).await?)
     })
     .await
 }

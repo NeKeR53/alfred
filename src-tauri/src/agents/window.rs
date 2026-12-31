@@ -2,10 +2,18 @@
 //! Son libellé commence par celui des fenêtres de page : elle a leurs droits, et se ferme avec la fenêtre principale
 //! ou au changement d’espace, comme elles.
 
+use super::adapters::agents_window::NotOpened;
 use crate::kernel::contracts::app::{MainWindow, Reason};
+use crate::kernel::error::AppError;
 use crate::kernel::state::AppState;
 
 pub use super::adapters::agents_window::*;
+
+impl From<NotOpened> for AppError {
+    fn from(NotOpened(error): NotOpened) -> Self {
+        AppError::new(format!("La fenêtre Agent n’a pas pu s’ouvrir : {error}"))
+    }
+}
 
 /// Ramène la fenêtre principale au premier plan.
 pub(super) fn show_main(state: &AppState) {

@@ -12,314 +12,28 @@ use super::event::{
     with_reason, ActionType, Activity, ActivityAction, ActivityKind, ActivityStatus, ApprovalOption, ApprovalRequest,
     plan_from_todos, AgentTask, DeliveryState, HarnessEvent, OptionKind, SessionStatus, TaskKind, TaskStatus,
 };
-use super::adapters::process::{unavailable, LineProcess};
+use super::adapters::process::LineProcess;
+use super::unavailable;
 use super::session::{attached_list, message_text, write_prompt, write_settings, Autonomy, InputFile, Launch, Model, Sink, StartOptions};
 use super::{checked_dir, command, simple_value};
 use crate::kernel::error::{AppError, AppResult};
-
-/// Liste de tâches de Claude Code : son plan, montré dans le panneau de la conversation et non dans le relevé.
-const PLAN_TOOL: &str = "TodoWrite";
-
-/// Ce que devient un appel d’outil de Claude Code.
-#[derive(Debug, PartialEq)]
-pub(super) enum ToolUse {
-    Activity(Activity),
-    /// Mise à jour du plan (`TodoWrite`).
-    Plan(HarnessEvent),
-    /// Appel sans intérêt pour l’utilisateur : le chargement de l’outil de plan (`ToolSearch` « select:TodoWrite »).
-    Hidden,
-}
-
-pub(super) fn tool_use(id: &str, name: &str, input: &Value) -> ToolUse {
-    if name == PLAN_TOOL {
-        return match plan_from_todos(input) {
-            Some(steps) => ToolUse::Plan(HarnessEvent::Plan { steps }),
-            None => ToolUse::Hidden,
-        };
-    }
-    if name == "ToolSearch" && input["query"].as_str().is_some_and(|query| query.contains(PLAN_TOOL)) {
-        return ToolUse::Hidden;
-    }
-    ToolUse::Activity(tool_activity(id, name, input))
-}
-
-/// Options de lancement de Claude Code, construites par Rust depuis les options validées de la session.
-#[derive(Debug, Default)]
-pub(super) struct ClaudeOptions {
-    pub model: Option<String>,
-    pub effort: Option<String>,
-    /// Session à reprendre.
-    pub resume: Option<String>,
-    /// `manual`, `acceptEdits`, `bypassPermissions`, `plan`, `dontAsk`.
-    pub permission_mode: Option<String>,
-    pub add_dirs: Vec<String>,
-    pub append_system_prompt: Option<String>,
-    /// Appel unique : aucun outil, aucune demande d’autorisation, rien n’est gardé dans l’historique du CLI.
-    pub one_shot: bool,
-    pub json_schema: Option<Value>,
-    /// Mode espace de travail : les commandes passent par le bac à sable de Claude Code, bornées au dossier.
-    pub sandbox: bool,
-    /// Conversation d’une page, tenue à son module : son bac à sable ne joint que le cœur. Un agent a tout le réseau.
-    pub core_only: bool,
-    /// Commandes qui lancent un script d’un skill classique (`skills::script_commands`) : permises sans demande.
-    pub skill_commands: Vec<String>,
-    /// Ne charge pas les CLAUDE.md du dossier et de ses parents (guide de l’espace) : `--setting-sources user`.
-    pub without_project: bool,
-    /// Aucun skill ni commande du harnais (personnels, de plugins, du projet) : `--disable-slash-commands`, et l’outil
-    /// `Skill` refusé. Les skills permis arrivent par les consignes.
-    pub without_skills: bool,
-    /// Skills de la fiche d’un agent, que Claude Code charge depuis leur dossier (`--plugin-dir`, AP-102).
-    pub given_skills: Vec<String>,
-    /// Réglages passés par `--settings` : ils retirent les autres skills (`agent_native_skills::claude_settings`).
-    pub settings: serde_json::Map<String, Value>,
-    /// Skills non cochés : règles `Read` et `Edit` refusées, et `denyRead` sous bac à sable.
-    pub closed_dirs: Vec<String>,
-    /// Outils et serveurs MCP retirés par la fiche (`--disallowedTools`).
-    pub removed_tools: Vec<String>,
-    /// Dossiers que l’agent lit sans demande (skills d’une conversation de page) : `Read`, `Glob`, `Grep`, sans écrire.
-    pub read_dirs: Vec<String>,
-    /// Dossiers où l’agent lit et écrit sans demande (dossiers accordés au module d’une page).
-    pub write_dirs: Vec<String>,
-    /// Dossiers accordés en lecture seule par la fiche d’un agent (AP-16) : lus sans demande (`read_dirs`), `Edit`
-    /// refusé (qui passe avant toute permission) et, sous bac à sable, écriture refusée aux commandes (`denyWrite`).
-    pub read_only_dirs: Vec<String>,
-    /// Dossiers accordés en lecture et écriture par la fiche d’un agent (AP-16) : sous bac à sable, les commandes y
-    /// écrivent (`allowWrite`).
-    pub sandbox_write_dirs: Vec<String>,
-}
-
-/// Chemin absolu d’une règle de permission de Claude Code : `//chemin/**` depuis la racine. Un chemin Windows
-/// (`C:\dossier`) s’écrit `//c/dossier/**`.
-pub(in crate::agents) fn absolute_rule(dir: &str) -> String {
-    let path = dir.replace('\\', "/");
-    let path = path.trim_end_matches('/');
-    let mut chars = path.chars();
-    let path = match (chars.next(), chars.next()) {
-        (Some(drive), Some(':')) if drive.is_ascii_alphabetic() => format!("/{}{}", drive.to_ascii_lowercase(), &path[2..]),
-        _ => path.to_string(),
-    };
-    format!("//{}/**", path.trim_start_matches('/'))
-}
-
-/// Mode d’autorisation de Claude Code pour une autonomie.
-pub(super) fn permission_mode(autonomy: Autonomy) -> &'static str {
-    match autonomy {
-        Autonomy::Auto => "bypassPermissions",
-        Autonomy::Strict => "manual",
-        // Les écritures dans les dossiers de travail passent ; le reste demande un accord (ou est refusé).
-        Autonomy::Ask | Autonomy::Workspace => "acceptEdits",
-    }
-}
-
-pub(super) fn claude_arguments(
-    options: &ClaudeOptions,
-    cli_port: Option<u16>,
-    prompt_file: Option<&Path>,
-) -> AppResult<Vec<String>> {
-    let mut args: Vec<String> = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
-        .iter()
-        .map(|value| value.to_string())
-        .collect();
-    if let Some(model) = &options.model {
-        simple_value("modèle", model)?;
-        args.extend(["--model".to_string(), model.clone()]);
-    }
-    if let Some(effort) = &options.effort {
-        if !["low", "medium", "high", "xhigh", "max"].contains(&effort.as_str()) {
-            return Err(AppError::new("Niveau d’effort inconnu."));
-        }
-        args.extend(["--effort".to_string(), effort.clone()]);
-    }
-    // La taille est contrôlée avant (`StartOptions::validate`) : la liste des skills, ajoutée ensuite par le cœur, ne
-    // refuse pas une session. Le texte part par fichier : la ligne de commande ne le borne pas.
-    if options.append_system_prompt.is_some() {
-        let file = prompt_file.ok_or_else(|| AppError::new("Les consignes de l’agent n’ont pas pu être préparées."))?;
-        args.extend(["--append-system-prompt-file".to_string(), file.to_string_lossy().to_string()]);
-    }
-    if options.one_shot {
-        // Aucun outil, aucune question, aucune trace : une transformation bornée, en un tour.
-        args.extend(
-            ["--tools", "", "--strict-mcp-config", "--permission-prompts", "none", "--no-session-persistence"]
-                .iter()
-                .map(|value| value.to_string()),
-        );
-        if let Some(schema) = &options.json_schema {
-            args.extend(["--json-schema".to_string(), schema.to_string()]);
-        }
-        return Ok(args);
-    }
-    // `--replay-user-messages` : le CLI renvoie chaque message reçu (`isReplay`), son accusé de réception.
-    args.extend(
-        ["--include-partial-messages", "--replay-user-messages", "--permission-prompt-tool", "stdio"]
-            .iter()
-            .map(|v| v.to_string()),
-    );
-    if let Some(resume) = &options.resume {
-        if uuid::Uuid::parse_str(resume).is_err() {
-            return Err(AppError::new("Identifiant de session Claude Code invalide."));
-        }
-        args.extend(["--resume".to_string(), resume.clone()]);
-    }
-    let mode = options.permission_mode.as_deref().unwrap_or("manual");
-    if !["manual", "acceptEdits", "bypassPermissions", "plan", "dontAsk"].contains(&mode) {
-        return Err(AppError::new("Mode d’autorisation inconnu."));
-    }
-    args.extend(["--permission-mode".to_string(), mode.to_string()]);
-    if options.without_project {
-        // Les CLAUDE.md du projet (celui de l’espace importe AGENTS.md) ne se chargent qu’avec la source `project` ;
-        // les réglages de l’utilisateur restent.
-        args.extend(["--setting-sources".to_string(), "user".to_string()]);
-    }
-    if options.without_skills {
-        args.extend(["--disable-slash-commands".to_string(), "--disallowedTools".to_string(), "Skill".to_string()]);
-    }
-    for tool in &options.removed_tools {
-        args.extend(["--disallowedTools".to_string(), tool.clone()]);
-    }
-    for dir in &options.given_skills {
-        args.extend(["--plugin-dir".to_string(), checked_dir(dir)?.to_string()]);
-    }
-    let mut settings = options.settings.clone();
-    // Un agent à fiche a ses règles dans ses réglages, écrits dans un fichier : la ligne de commande de Windows (32 Kio) ne
-    // tiendrait pas toutes les formes des commandes de ses skills.
-    let commands_in_settings = !options.given_skills.is_empty();
-    if commands_in_settings || !options.closed_dirs.is_empty() {
-        let deny: Vec<String> = options.closed_dirs.iter().map(|dir| absolute_rule(dir)).flat_map(|rule| [format!("Read({rule})"), format!("Edit({rule})")]).collect();
-        let commands = options.skill_commands.iter().filter(|_| commands_in_settings && cli_port.is_some());
-        let allow: Vec<String> = commands.map(|command| format!("Bash({command})")).collect();
-        settings.insert("permissions".into(), json!({ "allow": allow, "deny": deny }));
-    }
-    for dir in &options.add_dirs {
-        args.extend(["--add-dir".to_string(), checked_dir(dir)?.to_string()]);
-    }
-    if options.sandbox {
-        // Bac à sable du système (Seatbelt sous macOS) : les commandes n’écrivent que dans le dossier de travail et
-        // passent sans demande ; ce qui en sortirait reste refusé. Le réseau y passe par le proxy du bac à sable, que
-        // la CLI `alfred` prend aussi pour joindre le cœur. Il est ouvert en entier, comme avec Codex et OpenCode
-        // (vérifié avec Claude Code 2.1.355 : `*` ouvre tout hôte, l’écriture hors des dossiers reste refusée). Une page
-        // ne joint que le cœur (127.0.0.1, son port seul).
-        let mut sandbox = json!({ "enabled": true, "autoAllowBashIfSandboxed": true, "allowUnsandboxedCommands": false });
-        if !options.core_only {
-            sandbox["network"] = json!({ "allowedDomains": ["*"] });
-        } else if let Some(port) = cli_port {
-            sandbox["network"] = json!({ "allowedDomains": [format!("127.0.0.1:{port}")] });
-        }
-        // Dossiers accordés à un agent (AP-16) : les commandes écrivent dans ceux en lecture et écriture, jamais dans ceux
-        // en lecture seule (`sandbox.filesystem`, Claude Code 2.1.350).
-        let closed = options.read_only_dirs.clone();
-        if !options.sandbox_write_dirs.is_empty() || !closed.is_empty() || !options.closed_dirs.is_empty() {
-            sandbox["filesystem"] = json!({ "allowWrite": options.sandbox_write_dirs, "denyWrite": closed, "denyRead": options.closed_dirs });
-        }
-        // Le script d’un skill permis joint son service (mails, tickets) : lancé hors du bac à sable, comme sous Codex
-        // (AP-59). Vérifié avec Claude Code : sans cette liste, son réseau est coupé.
-        if !options.skill_commands.is_empty() {
-            sandbox["excludedCommands"] = json!(options.skill_commands);
-        }
-        settings.insert("sandbox".into(), sandbox);
-    }
-    if !settings.is_empty() {
-        args.extend(["--settings".to_string(), Value::Object(settings).to_string()]);
-    }
-    let tools = |dir: &String, tools: &[&str]| -> Vec<String> {
-        let rule = absolute_rule(dir);
-        tools.iter().flat_map(|tool| ["--allowedTools".to_string(), format!("{tool}({rule})")]).collect()
-    };
-    for dir in &options.read_dirs {
-        args.extend(tools(dir, &["Read", "Glob", "Grep"]));
-    }
-    // `Edit` vaut pour tous les outils qui écrivent un fichier (Edit, Write, NotebookEdit).
-    for dir in &options.write_dirs {
-        args.extend(tools(dir, &["Read", "Glob", "Grep", "Edit"]));
-    }
-    for dir in &options.read_only_dirs {
-        args.extend(["--disallowedTools".to_string(), format!("Edit({})", absolute_rule(dir))]);
-    }
-    if cli_port.is_some() {
-        // La CLI `alfred` passe sans demande : chaque commande est vérifiée par le cœur.
-        args.extend(["--allowedTools".to_string(), "Bash(alfred:*)".to_string()]);
-        // Skills classiques (sans module) : leurs scripts se lancent comme hors d’Alfred. Un skill avec module n’y
-        // est pas : l’agent passe par `alfred`. Rien d’autre n’est permis.
-        for command in options.skill_commands.iter().filter(|_| !commands_in_settings) {
-            args.extend(["--allowedTools".to_string(), format!("Bash({command})")]);
-        }
-    }
-    Ok(args)
-}
-
-fn text(value: &Value) -> Option<&str> {
-    value.as_str()
-}
-
-/// Activité affichée pour un appel d’outil de Claude Code.
-pub(super) fn tool_activity(id: &str, name: &str, input: &Value) -> Activity {
-    let path = text(&input["file_path"]).or(text(&input["path"])).or(text(&input["notebook_path"]));
-    let pattern = text(&input["pattern"]);
-    let running = |kind, title: &str| Activity::new(id, kind, title, ActivityStatus::Running);
-    match name {
-        "Bash" | "PowerShell" => running(ActivityKind::Command, "Commande").detail(text(&input["command"])).actions(vec![]),
-        "Read" => running(ActivityKind::Command, "Lecture")
-            .detail(path)
-            .actions(vec![ActivityAction::new(ActionType::Read).with_path(path)]),
-        "Glob" | "LS" => running(ActivityKind::Command, "Recherche")
-            .detail(pattern.or(path))
-            .actions(vec![ActivityAction::new(ActionType::ListFiles).with_path(path).with_query(pattern)]),
-        "Grep" => {
-            let detail = [pattern, path].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-            running(ActivityKind::Command, "Recherche")
-                .detail(Some(detail))
-                .actions(vec![ActivityAction::new(ActionType::Search).with_query(pattern).with_path(path)])
-        }
-        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => running(ActivityKind::File, "Modification de fichiers")
-            .detail(path)
-            .actions(path.map(|path| vec![ActivityAction::new(ActionType::Edit).with_path(Some(path))]).unwrap_or_default()),
-        "WebSearch" | "WebFetch" => {
-            running(ActivityKind::Search, "Recherche web").detail(text(&input["query"]).or(text(&input["url"])))
-        }
-        "Task" | "Agent" => {
-            running(ActivityKind::Agent, "Agent · délégation").detail(text(&input["description"]).or(text(&input["prompt"])))
-        }
-        _ => {
-            // Outil d’un serveur MCP de l’utilisateur (`mcp__<serveur>__<outil>`) ; Alfred passe par la CLI `alfred`.
-            let title = if let Some((server, tool)) = name.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")) {
-                format!("Outil · {server} / {tool}")
-            } else {
-                format!("Outil · {name}")
-            };
-            running(ActivityKind::Tool, &title).detail(super::content::pretty(input))
-        }
-    }
-}
-
-fn result_text(content: &Value) -> Option<String> {
-    match content {
-        Value::String(text) => Some(text.clone()),
-        Value::Array(blocks) => {
-            let parts: Vec<&str> =
-                blocks.iter().filter(|block| block["type"] == "text").filter_map(|block| block["text"].as_str()).collect();
-            (!parts.is_empty()).then(|| parts.join("\n"))
-        }
-        _ => None,
-    }
-}
-
-fn approval_for(id: &str, tool: &str, input: &Value, can_remember: bool) -> ApprovalRequest {
-    let path = text(&input["file_path"]).or(text(&input["path"]));
-    let title = match tool {
-        "Bash" | "PowerShell" => "Exécuter une commande".to_string(),
-        "Edit" | "MultiEdit" | "Write" | "NotebookEdit" if path.is_some() => {
-            "Modifier un fichier".to_string()
-        }
-        "WebFetch" | "WebSearch" => "Accéder au web".to_string(),
-        _ => format!("Utiliser l’outil {tool}"),
-    };
-    let detail = text(&input["command"]).or(path).or(text(&input["url"])).map(str::to_owned).or_else(|| super::content::pretty(input));
-    let mut options = vec![ApprovalOption::new("allow", "Autoriser", OptionKind::Allow)];
-    if can_remember {
-        options.push(ApprovalOption::new("allowAlways", "Toujours autoriser", OptionKind::AllowAlways));
-    }
-    options.push(ApprovalOption::new("deny", "Refuser", OptionKind::Deny));
-    ApprovalRequest { id: id.into(), title, detail, options, in_pill: false }
-}
+mod translation;
+use translation::{PLAN_TOOL, approval_for, child_events, result_text, result_usage, text};
+pub(super) use translation::{ToolUse, tool_use, track_task};
+#[cfg(test)]
+pub(super) use translation::tool_activity;
+mod arguments;
+pub(super) use arguments::{ClaudeOptions, claude_arguments, claude_options};
+#[cfg(test)]
+pub(super) use arguments::permission_mode;
+#[cfg(test)]
+pub(in crate::agents) use arguments::absolute_rule;
+use arguments::RULE_HOOK;
+mod catalog;
+use catalog::exact_model;
+#[cfg(test)]
+use catalog::catalog;
+pub use catalog::{models, servers};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Block {
@@ -399,68 +113,6 @@ impl State {
     }
 }
 
-/// État d’une tâche lu dans Claude Code : `completed`, `failed`, `stopped` (ou `killed` dans un `task_updated`).
-fn task_status(status: &str) -> Option<TaskStatus> {
-    match status {
-        "running" | "pending" => Some(TaskStatus::Running),
-        "completed" => Some(TaskStatus::Completed),
-        "failed" => Some(TaskStatus::Failed),
-        "stopped" | "killed" => Some(TaskStatus::Stopped),
-        _ => None,
-    }
-}
-
-/// Suit les tâches de Claude Code 2.1 (`system` : `task_started`, `task_updated`, `task_notification`) et rend la tâche
-/// changée. Une commande lancée avec `run_in_background`, un sous-agent (`Agent`) et toute commande Bash sont des
-/// tâches ; celles d’un sous-agent (`parent_task_id`) restent avec lui et ne sont pas suivies. Format relevé le
-/// 2026-11-25 avec `claude` 2.1.323 (`tests_reel::claude_taches_de_fond`).
-pub(super) fn track_task(tasks: &mut HashMap<String, AgentTask>, message: &Value) -> Option<AgentTask> {
-    let id = message["task_id"].as_str()?;
-    match message["subtype"].as_str()? {
-        "task_started" => {
-            if message["parent_task_id"].is_string() || message["owned_by_subagent"] == true {
-                return None;
-            }
-            let kind = if message["task_type"] == "local_agent" { TaskKind::Agent } else { TaskKind::Command };
-            let mut task = AgentTask::new(id, kind, message["description"].as_str().unwrap_or_default());
-            task.background = message["is_backgrounded"] == true;
-            task.stoppable = true;
-            task.detail = message["prompt"].as_str().map(str::to_owned);
-            task.item_id = message["tool_use_id"].as_str().map(str::to_owned);
-            tasks.insert(id.to_owned(), task.clone());
-            Some(task)
-        }
-        "task_updated" => {
-            let patch = &message["patch"];
-            let task = tasks.get_mut(id)?;
-            let before = task.clone();
-            if let Some(background) = patch["is_backgrounded"].as_bool() {
-                task.background = background;
-            }
-            if let Some(status) = patch["status"].as_str().and_then(task_status).filter(|status| status.finished()) {
-                if !task.status.finished() {
-                    task.finish(status, patch["end_time"].as_u64());
-                }
-            }
-            // Finie, elle attend encore son `task_notification`, qui porte le compte rendu.
-            (*task != before).then(|| task.clone())
-        }
-        "task_notification" => {
-            let mut task = tasks.remove(id)?;
-            let before = task.clone();
-            let status = message["status"].as_str().and_then(task_status).unwrap_or(TaskStatus::Completed);
-            if !task.status.finished() {
-                task.finish(if status.finished() { status } else { TaskStatus::Completed }, None);
-            }
-            if task.kind == TaskKind::Agent {
-                task.result = message["summary"].as_str().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
-            }
-            (task != before).then_some(task)
-        }
-        _ => None,
-    }
-}
-
 /// Décision de Rust sur une demande d’autorisation, avant toute carte.
 #[derive(Debug, PartialEq)]
 enum Decision {
@@ -502,44 +154,6 @@ fn user_message(text: &str, client_id: Option<&str>) -> Value {
     message
 }
 
-/// Outils et texte d’un sous-agent, montrés dans sa tâche (AP-142). Son analyse et ses listes de tâches restent à lui ;
-/// son compte rendu arrive avec la fin de la tâche (`task_notification`).
-fn child_events(state: &mut State, message: &Value) -> Vec<HarnessEvent> {
-    let mut out = Vec::new();
-    let owner = message["parent_tool_use_id"].as_str().and_then(|id| state.owners.get(id).cloned());
-    let Some(task_id) = owner else { return out };
-    for (index, block) in message["message"]["content"].as_array().into_iter().flatten().enumerate() {
-        match block["type"].as_str() {
-            // Claude Code écrit un message par bloc, sous le même `message.id` : le `uuid` de la ligne les sépare.
-            Some("text") if message["type"] == "assistant" => {
-                let text = block["text"].as_str().unwrap_or_default();
-                let id = message["uuid"].as_str().or_else(|| message["message"]["id"].as_str()).unwrap_or_default();
-                if !text.trim().is_empty() {
-                    out.push(HarnessEvent::task_text(task_id.clone(), format!("{id}-{index}"), text, true));
-                }
-            }
-            Some("tool_use") => {
-                let Some(id) = block["id"].as_str() else { continue };
-                let name = block["name"].as_str().unwrap_or("outil");
-                if let ToolUse::Activity(activity) = tool_use(id, name, &block["input"]) {
-                    state.child_activities.insert(id.to_owned(), (task_id.clone(), activity.clone()));
-                    out.push(HarnessEvent::TaskActivity { task_id: task_id.clone(), activity });
-                }
-            }
-            Some("tool_result") => {
-                let Some(id) = block["tool_use_id"].as_str() else { continue };
-                let Some((task_id, mut activity)) = state.child_activities.remove(id) else { continue };
-                activity.content = result_text(&block["content"]).or(activity.content);
-                activity.status =
-                    if block["is_error"] == true { ActivityStatus::Failed } else { ActivityStatus::Completed };
-                out.push(HarnessEvent::TaskActivity { task_id, activity });
-            }
-            _ => {}
-        }
-    }
-    out
-}
-
 pub struct Claude {
     process: Arc<LineProcess>,
     inner: Arc<Inner>,
@@ -565,7 +179,7 @@ impl Inner {
 
     fn write(&self, message: &Value) -> AppResult<()> {
         let process = self.process.lock().ok().and_then(|process| process.clone()).and_then(|weak| weak.upgrade());
-        process.ok_or_else(unavailable)?.write(message)
+        Ok(process.ok_or_else(unavailable)?.write(message)?)
     }
 
     /// Modèle déclaré par le CLI (message `init`, réponse) : annoncé quand il change.
@@ -971,59 +585,6 @@ impl Inner {
     }
 }
 
-const RULE_HOOK: &str = "alfred-regle";
-
-/// Options du CLI pour une session : `extra` s’ajoute aux dossiers ouverts (le dossier d’échange de la conversation).
-/// Les dossiers accordés par la fiche d’un agent (AP-16) y entrent chacun à son niveau : ouverts (`--add-dir`), lus sans
-/// demande ; écrits sans demande s’ils sont en lecture et écriture, `Edit` refusé et `denyWrite` sinon.
-pub(super) fn claude_options(commands: &dyn crate::skills::api::SkillCommands, options: &StartOptions, extra: Vec<String>) -> ClaudeOptions {
-    let mut roots = options.roots();
-    let (writable, read_only): (Vec<_>, Vec<_>) = options.agent_folders.iter().partition(|folder| folder.writable);
-    let text = |folders: &[&crate::agents::agent_skill_fence::AgentFolder]| -> Vec<String> {
-        folders.iter().map(|folder| folder.path.to_string_lossy().to_string()).collect()
-    };
-    let (writable, read_only) = (text(&writable), text(&read_only));
-    for dir in writable.iter().chain(&read_only).chain(&extra) {
-        if !roots.contains(dir) {
-            roots.push(dir.clone());
-        }
-    }
-    ClaudeOptions {
-        model: options.model.clone(),
-        effort: options.effort.clone(),
-        resume: options.resume_session_id.clone(),
-        permission_mode: Some(permission_mode(options.autonomy).into()),
-        add_dirs: roots.into_iter().filter(|root| *root != options.cwd).collect(),
-        append_system_prompt: options.instructions.clone(),
-        one_shot: options.one_shot,
-        json_schema: options.output_schema.clone(),
-        sandbox: options.autonomy == Autonomy::Workspace,
-        core_only: options.given_skills_only && options.fenced_agent.is_none(),
-        skill_commands: [
-            commands.script_commands(&options.skill_scripts, Path::new(&options.cwd)),
-            commands.program_commands(&options.skill_programs, &options.skill_homes),
-            crate::skills::api::prefix_commands(&options.cli_commands),
-        ]
-        .concat(),
-        without_project: options.without_space_guide,
-        without_skills: options.given_skills_only && options.given_skills.is_empty(),
-        // Sans skill coché aussi : les plugins, et leurs serveurs MCP, ne sont donnés à aucun agent à fiche.
-        settings: if options.fenced_agent.is_none() && options.given_skills.is_empty() {
-            Default::default()
-        } else {
-            let settings = crate::agents::agent_native_skills::claude_settings(Path::new(&options.cwd), &crate::kernel::layout::home_dir());
-            settings.as_object().cloned().unwrap_or_default()
-        },
-        given_skills: options.given_skills.clone(),
-        closed_dirs: options.closed_dirs.clone(),
-        removed_tools: crate::agents::agent_native_tools::claude_rules(&options.removed),
-        read_dirs: [options.skill_dirs.clone(), read_only.clone()].concat(),
-        write_dirs: [options.work_dirs.clone(), writable.clone()].concat(),
-        read_only_dirs: read_only,
-        sandbox_write_dirs: writable,
-    }
-}
-
 impl Claude {
     pub fn start(launch: Launch) -> AppResult<Arc<Self>> {
         let options = &launch.options;
@@ -1077,7 +638,6 @@ impl Claude {
         let forget = launch.on_exit();
         let process = LineProcess::spawn(
             &mut command,
-            "claude",
             move |line| reader.handle_line(line),
             move |_| {
                 let process = exiting.process.lock().ok().and_then(|slot| slot.clone()).and_then(|weak| weak.upgrade());
@@ -1085,7 +645,8 @@ impl Claude {
                 exiting.handle_exit(reason);
                 forget();
             },
-        )?;
+        )
+        .map_err(|error| super::not_launched("claude", error))?;
         if let Ok(mut slot) = inner.process.lock() {
             *slot = Some(Arc::downgrade(&process));
         }
@@ -1126,7 +687,7 @@ impl Claude {
                 state.responding = false;
             }
         }
-        written
+        Ok(written?)
     }
 
     /// Message envoyé pendant que Claude Code travaille : il est écrit tout de suite dans le flux, sans arrêter le
@@ -1149,7 +710,7 @@ impl Claude {
             }
         }
         let attached = attached_list(&files.iter().collect::<Vec<_>>());
-        self.process.write(&user_message(&format!("{body}{attached}"), client_id))
+        Ok(self.process.write(&user_message(&format!("{body}{attached}"), client_id))?)
     }
 
     pub fn answer(&self, approval: &str, option: &str) -> AppResult<()> {
@@ -1251,127 +812,6 @@ impl Claude {
             self.inner.emit(HarnessEvent::status(SessionStatus::Closed));
         }
     }
-}
-
-/// Identifiant exact d’un modèle déclaré par le CLI, sans l’option de contexte (`claude-opus-5-5[1m]`) que seul le message
-/// `init` porte. `None` pour un message fabriqué par le CLI (`<synthetic>`).
-fn exact_model(model: &str) -> Option<&str> {
-    let model = model.split('[').next().unwrap_or(model).trim();
-    (!model.is_empty() && !model.starts_with('<')).then_some(model)
-}
-
-/// Délai de lecture du catalogue : le CLI répond en une seconde, plus lentement sous Windows.
-const CATALOG_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
-
-/// Réponse de Claude Code à la demande `subtype`, dans un processus de service : aucun modèle n’est appelé, et une lecture ne
-/// lance pas les hooks de l’utilisateur. `None` : il s’est arrêté sans répondre ; le texte dit sa raison.
-async fn control(program: &Path, cwd: &str, mut options: ClaudeOptions, subtype: &str) -> AppResult<(Option<Value>, Option<String>)> {
-    options.settings.insert("disableAllHooks".into(), json!(true));
-    let args = claude_arguments(&options, None, None)?;
-    let mut command = command(program, Some(cwd));
-    command.args(args);
-    let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
-    let process = LineProcess::spawn(
-        &mut command,
-        "claude",
-        move |line| {
-            if let Ok(message) = serde_json::from_str::<Value>(line) {
-                if message["type"] == "control_response" && message["response"]["request_id"] == "alfred" {
-                    let _ = sender.send(message["response"]["response"].clone());
-                }
-            }
-        },
-        |_| {},
-    )?;
-    let ask = |id: &str, subtype: &str| process.write(&json!({ "type": "control_request", "request_id": id, "request": { "subtype": subtype } }));
-    // Toute demande vient après `initialize`.
-    let asked = if subtype == "initialize" { Ok(()) } else { ask("alfred-debut", "initialize") }.and_then(|()| ask("alfred", subtype));
-    let answer = match asked {
-        Ok(()) => tokio::time::timeout(CATALOG_WAIT, receiver.recv()).await,
-        Err(_) => Ok(None),
-    };
-    let reason = process.stderr_reason();
-    process.terminate();
-    match answer {
-        Ok(answer) => Ok((answer, reason)),
-        Err(_) => Err(AppError::new("Claude Code n’a pas répondu à temps.")),
-    }
-}
-
-/// Catalogue des modèles du compte, donné par Claude Code en réponse à `initialize` (celui de son menu `/model`) : chaque
-/// alias avec la version qu’il lance aujourd’hui.
-pub async fn models(program: &Path, cwd: &str) -> AppResult<Vec<Model>> {
-    let (answer, reason) = control(program, cwd, ClaudeOptions { one_shot: true, ..ClaudeOptions::default() }, "initialize").await?;
-    let Some(answer) = answer else {
-        return Err(AppError::new(with_reason("Claude Code n’a pas donné la liste de ses modèles", reason.as_deref())));
-    };
-    let models = catalog(&answer["models"]);
-    if models.is_empty() {
-        return Err(AppError::new("Cette version de Claude Code ne donne pas la liste de ses modèles."));
-    }
-    Ok(models)
-}
-
-/// Serveurs MCP de Claude Code dans ce dossier, sans ceux des plugins : un agent à fiche ne les a pas.
-pub async fn servers(program: &Path, cwd: &str) -> AppResult<Vec<String>> {
-    let settings = crate::kernel::blocking::run(|| crate::agents::agent_native_skills::claude_settings(Path::new(cwd), &crate::kernel::layout::home_dir()));
-    // Les plugins seuls : les réglages de centaines de skills ne tiendraient pas sur la ligne de commande de Windows.
-    let plugins = [("enabledPlugins".to_string(), settings["enabledPlugins"].clone())].into_iter().filter(|(_, value)| value.is_object());
-    let options = ClaudeOptions { settings: plugins.collect(), ..ClaudeOptions::default() };
-    let (answer, reason) = control(program, cwd, options, "mcp_status").await?;
-    let listed = answer.as_ref().and_then(|answer| answer["mcpServers"].as_array());
-    let Some(listed) = listed else {
-        return Err(AppError::new(with_reason("Claude Code n’a pas donné la liste de ses serveurs MCP", reason.as_deref())));
-    };
-    let given = listed.iter().filter(|server| server["status"] != "disabled");
-    Ok(given.filter_map(|server| server["name"].as_str().map(str::to_owned)).collect())
-}
-
-/// Nom avec sa version, tel que le CLI l’écrit : `displayName` (« Opus 5.6 »), ou le début de la description quand le nom
-/// n’a pas de version (« Opus », « Opus 5.6 · For complex work »). Sans version écrite : le nom seul.
-fn versioned_name(item: &Value) -> String {
-    let versioned = |name: &&str| name.contains(|c: char| c.is_ascii_digit());
-    let name = item["displayName"].as_str().unwrap_or_default().trim();
-    let described = item["description"].as_str().and_then(|text| text.split_once(" · ")).map(|(start, _)| start.trim());
-    Some(name).filter(versioned).or(described.filter(versioned)).unwrap_or(name).to_owned()
-}
-
-/// Modèles proposés : chaque alias, puis la version exacte qu’il lance, pour pouvoir la garder quand l’alias avance.
-fn catalog(listed: &Value) -> Vec<Model> {
-    let items = listed.as_array().map(Vec::as_slice).unwrap_or_default();
-    let mut models: Vec<Model> = Vec::new();
-    for item in items {
-        let Some(id) = item["value"].as_str().filter(|id| !id.is_empty()) else { continue };
-        let resolved = item["resolvedModel"].as_str().and_then(exact_model).map(str::to_owned);
-        let model = Model {
-            id: id.to_owned(),
-            name: versioned_name(item),
-            efforts: item["supportedEffortLevels"].as_array().into_iter().flatten().filter_map(|level| level.as_str().map(str::to_owned)).collect(),
-            alias: resolved.as_deref().map_or(!id.contains(|c: char| c.is_ascii_digit()), |resolved| exact_model(id) != Some(resolved)),
-            resolved,
-            older: item["overflow"] == true,
-        };
-        let exact = model.resolved.clone().filter(|exact| {
-            model.alias && id != "default" && !items.iter().any(|other| other["value"] == **exact) && !models.iter().any(|other| other.id == *exact)
-        });
-        models.push(model.clone());
-        if let Some(exact) = exact {
-            models.push(Model { id: exact, alias: false, ..model });
-        }
-    }
-    models
-}
-
-/// Jetons du tour, d’après l’usage du message `result` de Claude Code (AP-17) : l’entrée compte aussi le cache (lu et
-/// écrit), qui passe par le modèle ; sans champ `usage` lisible, rien n’est envoyé (jamais un zéro supposé).
-fn result_usage(message: &Value) -> Option<HarnessEvent> {
-    let usage = message.get("usage")?.as_object()?;
-    let count = |key: &str| usage.get(key).and_then(Value::as_u64);
-    let output = count("output_tokens")?;
-    let input = count("input_tokens")?
-        + count("cache_creation_input_tokens").unwrap_or(0)
-        + count("cache_read_input_tokens").unwrap_or(0);
-    Some(HarnessEvent::Usage { input, output })
 }
 
 // Ce que la session demande à ce harnais. `Claude::send` et non `self.send` : sur un `Arc`, la méthode du trait

@@ -293,6 +293,18 @@ pub fn desktop_refused(error: &str) -> String {
     crate::kernel::i18n::fr(format!("Windows refuse d’ouvrir le bureau à l’agent ({error})."))
 }
 
+#[cfg(windows)]
+impl From<crate::agents::adapters::enclosure_windows::Closed> for crate::kernel::error::AppError {
+    fn from(cause: crate::agents::adapters::enclosure_windows::Closed) -> Self {
+        use crate::agents::adapters::enclosure_windows::Closed;
+        Self::new(match cause {
+            Closed::Sid(error) => error,
+            Closed::Folder { path, error } => refusal(&path, error),
+            Closed::Desktop(error) => desktop_refused(&error),
+        })
+    }
+}
+
 /// Chaîne SBPL : guillemets et barres obliques inverses échappés.
 #[cfg_attr(windows, allow(dead_code))]
 fn sbpl_string(path: &Path) -> String {

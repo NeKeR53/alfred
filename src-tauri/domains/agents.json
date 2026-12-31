@@ -41,10 +41,7 @@
     ],
     "long": [
       "agent_roster.rs",
-      "claude.rs",
-      "codex/mod.rs",
-      "delegation.rs",
-      "opencode/mod.rs"
+      "delegation.rs"
     ]
   }
 }

@@ -164,7 +164,7 @@ async fn probe(args: &Value) -> AppResult<Value> {
     };
     let codex_program = program.clone();
     let run = move |arguments: &'static [&'static str]| adapters::programs::answer_of(program.clone(), arguments);
-    let version = run(&["--version"]).await.map_err(|_| adapters::process::unavailable())?;
+    let version = run(&["--version"]).await.map_err(|_| unavailable())?;
     let version = version
         .ok()
         .filter(|output| output.status.success())
@@ -205,6 +205,20 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         return watches::handle(state, command, args).await;
     }
     session::handle(state, command, args).await
+}
+
+pub(in crate::agents) fn unavailable() -> AppError {
+    AppError::new("Le processus de l’agent n’est plus disponible.")
+}
+
+fn not_launched(label: &str, error: std::io::Error) -> AppError {
+    AppError::new(format!("Impossible de lancer {label} : {error}"))
+}
+
+impl From<adapters::process::Gone> for AppError {
+    fn from(_: adapters::process::Gone) -> Self {
+        unavailable()
+    }
 }
 
 #[cfg(test)]
