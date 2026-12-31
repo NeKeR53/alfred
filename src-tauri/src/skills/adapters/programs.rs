@@ -54,3 +54,21 @@ pub(in crate::skills) fn subfolders(dir: &Path) -> Vec<PathBuf> {
     found.sort();
     found
 }
+
+/// APM sur ce poste : dans ce PATH, puis dans ces dossiers.
+pub(in crate::skills) fn apm(path: &str, windows: bool, extra: &[PathBuf]) -> Option<PathBuf> {
+    crate::platform::programs::find_program("apm", path, windows, extra)
+}
+
+pub(in crate::skills) fn uv() -> Option<PathBuf> {
+    crate::platform::programs::uv()
+}
+
+/// Le PATH de connexion.
+pub(in crate::skills) fn search_path() -> &'static str {
+    crate::platform::programs::search_path()
+}
+
+pub(in crate::skills) fn variable(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
