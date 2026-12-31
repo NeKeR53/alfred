@@ -9,6 +9,7 @@
 mod adapters;
 pub(crate) mod document_pages;
 pub(crate) mod ocr;
+mod pdf_render;
 pub(crate) mod office;
 pub(crate) mod vision;
 

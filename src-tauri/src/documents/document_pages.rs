@@ -24,6 +24,7 @@ use sha2::{Digest, Sha256};
 use crate::documents::adapters::converters::{self, RunError};
 use crate::documents::adapters::files::{self, Stamp};
 use crate::documents::adapters::isolation;
+use crate::documents::pdf_render::{open_pdf, render_page_at};
 use crate::kernel::error::{AppError, AppResult};
 
 pub use crate::documents::api::{Converter, Options};
@@ -222,7 +223,7 @@ pub fn render_from_stdin() -> i32 {
 
 fn render_in_process(wanted: &Wanted) -> AppResult<Rendered> {
     let bytes = files::content(&wanted.pdf).map_err(|error| AppError::new(format!("Ce PDF est illisible : {error}")))?;
-    let pdf = crate::documents::ocr::open_pdf(bytes)?;
+    let pdf = open_pdf(bytes)?;
     let total = pdf.pages().len();
     let indexes: Vec<usize> = match &wanted.pages {
         Pages::From(from) => (*from..from.saturating_add(MAX_PAGES).min(total)).collect(),
@@ -234,7 +235,7 @@ fn render_in_process(wanted: &Wanted) -> AppResult<Rendered> {
     for index in indexes {
         let image = wanted.dir.join(format!("page-{:03}-{side}.png", index + 1));
         if !files::is_file(&image) {
-            let rendered = crate::documents::ocr::render_page_at(&pdf, index, wanted.dpi, wanted.max_side)?;
+            let rendered = render_page_at(&pdf, index, wanted.dpi, wanted.max_side)?;
             let partial = image.with_extension("tmp");
             rendered
                 .save_with_format(&partial, image::ImageFormat::Png)
