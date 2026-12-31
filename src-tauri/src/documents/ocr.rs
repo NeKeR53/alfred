@@ -23,7 +23,7 @@ use base64::Engine as _;
 use serde_json::{json, Value};
 
 use crate::documents::adapters::files;
-use crate::documents::adapters::ocr_engine::{self, Failure, Process};
+use crate::documents::adapters::ocr_engine::{self, Failure, PdfError, Process, Reader, Settings};
 use crate::documents::api::TextWaiting;
 use crate::kernel::error::{AppError, AppResult};
 use crate::ai::api::{short_revision, unsupported, Capability, ChatMessage, ChatOptions, Engines, Inference, Installed, LocalModels, ModelSpec, RemoteProvider};
@@ -58,7 +58,7 @@ const PDF_DPI: f32 = 200.0;
 /// Plus grand côté d’une page rendue, en pixels (une affiche A0 ne prend pas des centaines de Mo).
 const PDF_MAX_SIDE: f32 = 3_500.0;
 
-pub(crate) fn model_error(error: impl std::fmt::Display) -> AppError {
+fn model_error(error: impl std::fmt::Display) -> AppError {
     AppError::new(format!("Lecture des images (OCR) : {error}"))
 }
 
@@ -81,7 +81,7 @@ fn installed(state: &AppState) -> Option<(Installed, Installed)> {
 
 /// Le dictionnaire des caractères, dans `PostProcess.character_dict` d’`inference.yml` : une liste YAML d’un caractère
 /// par ligne, entre apostrophes quand il le faut (`''` pour l’apostrophe elle-même). Un caractère par ligne en sortie.
-pub(crate) fn character_dict(yaml: &str) -> Option<String> {
+fn character_dict(yaml: &str) -> Option<String> {
     let mut lines = yaml.lines().skip_while(|line| line.trim_end() != "  character_dict:").skip(1);
     let mut out = Vec::new();
     for line in lines.by_ref() {
@@ -107,7 +107,7 @@ pub(crate) fn character_dict(yaml: &str) -> Option<String> {
 pub const WORKER_FLAG: &str = "--ocr-worker";
 
 /// Décode une image en tenant compte de son orientation EXIF (photo de téléphone prise de côté).
-pub(crate) fn decode_image(bytes: &[u8]) -> AppResult<image::RgbImage> {
+fn decode_image(bytes: &[u8]) -> AppResult<image::RgbImage> {
     use image::ImageDecoder;
     let unreadable = |error: &dyn std::fmt::Display| AppError::new(format!("Cette image est illisible : {error}"));
     let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes))
@@ -126,7 +126,7 @@ pub(crate) fn open_pdf(bytes: Vec<u8>) -> AppResult<hayro::hayro_syntax::Pdf> {
 }
 
 /// Une page d’un PDF rendue en image, à 200 points par pouce sur fond blanc.
-pub(crate) fn render_page(pdf: &hayro::hayro_syntax::Pdf, index: usize) -> AppResult<image::RgbImage> {
+fn render_page(pdf: &hayro::hayro_syntax::Pdf, index: usize) -> AppResult<image::RgbImage> {
     render_page_at(pdf, index, PDF_DPI, PDF_MAX_SIDE)
 }
 
@@ -153,7 +153,68 @@ pub(crate) fn render_page_at(pdf: &hayro::hayro_syntax::Pdf, index: usize, dpi: 
 
 /// Le processus de lecture, jusqu’à la fin de son entrée.
 pub fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
-    ocr_engine::worker_main(args)
+    let [detection, recognition] = &args[..] else { return 2 };
+    ocr_engine::serve(|| Ok((load_reader(Path::new(detection), Path::new(recognition))?, "processeur".to_string())), answer)
+}
+
+fn load_reader(detection: &Path, recognition: &Path) -> AppResult<Reader> {
+    ocr_engine::runtime_ready().map_err(model_error)?;
+    let yaml = ocr_engine::recognition_settings(recognition).map_err(model_error)?;
+    let dictionary = character_dict(&yaml).ok_or_else(|| AppError::new("dictionnaire des caractères absent d’inference.yml"))?;
+    // La moitié des cœurs, entre 2 et 8 : le reste de l’ordinateur garde la main.
+    let threads = (std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) / 2).clamp(2, 8);
+    // Seuils officiels de PP-OCRv6 (`DBPostProcess` de PaddleOCR).
+    let settings = Settings { dictionary, threads, score_threshold: 0.2, box_threshold: 0.45, unclip_ratio: 1.4, max_candidates: 3000 };
+    ocr_engine::load(detection, recognition, settings).map_err(AppError::new)
+}
+
+/// Texte d’une image : les lignes dans l’ordre de lecture, avec leur certitude et leur cadre.
+fn read_image(reader: &Reader, image: image::RgbImage) -> AppResult<Value> {
+    let regions = reader.regions(image).map_err(AppError::new)?;
+    let mut lines = Vec::new();
+    let mut text = String::new();
+    for region in regions {
+        let line = region.text.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (x0, y0, x1, y1) = region.bounds;
+        text.push_str(line);
+        text.push('\n');
+        lines.push(json!({
+            "text": line,
+            "confidence": (f64::from(region.confidence) * 1000.0).round() / 1000.0,
+            "box": [x0.round(), y0.round(), x1.round(), y1.round()],
+        }));
+    }
+    Ok(json!({ "text": text.trim_end(), "lines": lines }))
+}
+
+fn read_pdf_page(reader: &Reader, path: &Path, page: Option<usize>) -> AppResult<Value> {
+    let opened = reader.pdf(path, open_pdf).map_err(|error| match error {
+        PdfError::Missing(error) => AppError::new(format!("PDF introuvable : {error}")),
+        PdfError::Unreadable(error) => error,
+    })?;
+    let Some(pdf) = opened else { return Err(AppError::new("Ce PDF n’a pas pu être lu.")) };
+    let Some(index) = page else { return Ok(json!({ "pages": pdf.pages().len() })) };
+    read_image(reader, render_page(&pdf, index)?)
+}
+
+/// Une demande : `{"image": base64}`, `{"pdf": chemin, "page": n}` (à partir de 0) ou `{"pdf": chemin}` (nombre de
+/// pages). Une erreur du contenu (image illisible) est une réponse, pas une panne : `{"error": …}` dans le résultat.
+fn answer(reader: &Reader, args: &Value) -> Value {
+    let result = if let Some(data) = args["image"].as_str() {
+        base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .map_err(|_| AppError::new("Image mal transmise."))
+            .and_then(|bytes| decode_image(&bytes))
+            .and_then(|image| read_image(reader, image))
+    } else if let Some(path) = args["pdf"].as_str() {
+        read_pdf_page(reader, Path::new(path), args["page"].as_u64().map(|page| page as usize))
+    } else {
+        Err(AppError::new("Demande inconnue."))
+    };
+    result.unwrap_or_else(|error| json!({ "error": error.message }))
 }
 
 // ---------------------------------------------------------------------------------------------------------------

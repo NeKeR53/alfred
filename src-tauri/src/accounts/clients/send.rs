@@ -25,9 +25,15 @@ pub(crate) const DOWNLOAD_STALL: Duration = Duration::from_secs(120);
 /// Alfred ne doit jamais partir vers un autre hôte que celui que l’utilisateur a déclaré.
 pub use crate::accounts::adapters::http::shared_default as http;
 
+impl From<adapter::BuildError> for AppError {
+    fn from(adapter::BuildError(error): adapter::BuildError) -> Self {
+        AppError::new(format!("Le client HTTP d’Alfred n’a pas pu démarrer : {error}"))
+    }
+}
+
 /// Client HTTP d’un compte : celui qui accepte un certificat non vérifié si le compte le demande.
 pub(in crate::accounts) fn http_for(client: &Client) -> AppResult<Http> {
-    adapter::shared(client.insecure_tls, Profile::Request)
+    Ok(adapter::shared(client.insecure_tls, Profile::Request)?)
 }
 
 /// Taille maximale d’une réponse : au-delà, la page recevrait plus qu’elle ne peut raisonnablement traiter.

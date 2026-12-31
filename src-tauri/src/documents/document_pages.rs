@@ -346,7 +346,7 @@ fn run(program: &Path, args: &[&OsStr], name: &str) -> Result<(), (AppError, Opt
     converters::run_hidden(program, args, CONVERT_WAIT).map_err(|error| match error {
         RunError::Start(error) => (AppError::new(format!("{name} n’a pas pu démarrer : {error}")), None),
         RunError::Wait(error) => (AppError::new(error.to_string()), None),
-        RunError::Code(code) => (AppError::new(format!("{name} a échoué (code {code}).")), Some(code)),
+        RunError::Code(code) => (AppError::new(format!("{name} a échoué (code {}).", code)), Some(code)),
         RunError::TooLong => (AppError::new(format!("{name} a mis plus de {} secondes : conversion arrêtée.", CONVERT_WAIT.as_secs())), None),
     })
 }

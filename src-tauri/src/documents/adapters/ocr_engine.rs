@@ -2,11 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use base64::Engine as _;
-use serde_json::{json, Value};
+use serde_json::Value;
 
-use crate::documents::ocr::{character_dict, decode_image, model_error, open_pdf, render_page};
-use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::error::AppResult;
 use crate::platform::compute_worker::Worker;
 
 pub(in crate::documents) use crate::platform::compute_worker::Failure;
@@ -31,88 +29,97 @@ pub(in crate::documents) fn own_program() -> std::io::Result<PathBuf> {
     std::env::current_exe()
 }
 
-struct Reader {
+/// Le moteur chargé.
+pub(in crate::documents) struct Reader {
     ocr: oar_ocr::oarocr::OAROCR,
     /// Le dernier PDF ouvert, gardé pour ses pages suivantes.
     pdf: std::cell::RefCell<Option<(PathBuf, hayro::hayro_syntax::Pdf)>>,
 }
 
-fn load_reader(detection: &Path, recognition: &Path) -> AppResult<Reader> {
+/// Les réglages du moteur, choisis par le métier.
+pub(in crate::documents) struct Settings {
+    pub dictionary: String,
+    pub threads: usize,
+    pub score_threshold: f32,
+    pub box_threshold: f32,
+    pub unclip_ratio: f32,
+    pub max_candidates: usize,
+}
+
+/// Une région lue : son texte, sa certitude, son cadre (gauche, haut, droite, bas).
+pub(in crate::documents) struct Region {
+    pub text: String,
+    pub confidence: f32,
+    pub bounds: (f32, f32, f32, f32),
+}
+
+/// Pourquoi un PDF n’est pas ouvert : le fichier, ou son contenu (l’erreur de `open`).
+pub(in crate::documents) enum PdfError<E> {
+    Missing(std::io::Error),
+    Unreadable(E),
+}
+
+/// ONNX Runtime est prêt à charger un modèle.
+pub(in crate::documents) fn runtime_ready() -> Result<(), String> {
+    crate::platform::onnx_runtime::ready().map_err(|error| error.to_string())
+}
+
+/// Le fichier de réglages du modèle de reconnaissance, qui porte son dictionnaire.
+pub(in crate::documents) fn recognition_settings(recognition: &Path) -> std::io::Result<String> {
+    std::fs::read_to_string(recognition.join("inference.yml"))
+}
+
+pub(in crate::documents) fn load(detection: &Path, recognition: &Path, settings: Settings) -> Result<Reader, String> {
     use oar_ocr::core::config::OrtSessionConfig;
     use oar_ocr::domain::tasks::TextDetectionConfig;
-    crate::platform::onnx_runtime::ready().map_err(model_error)?;
-    let yaml = std::fs::read_to_string(recognition.join("inference.yml")).map_err(model_error)?;
-    let dict = character_dict(&yaml).ok_or_else(|| AppError::new("dictionnaire des caractères absent d’inference.yml"))?;
-    // La moitié des cœurs, entre 2 et 8 : le reste de l’ordinateur garde la main.
-    let threads = (std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) / 2).clamp(2, 8);
     let mut session = OrtSessionConfig::new();
-    session.intra_threads = Some(threads);
+    session.intra_threads = Some(settings.threads);
     let ocr = oar_ocr::oarocr::OAROCRBuilder::new(detection.join("inference.onnx"), recognition.join("inference.onnx"), "")
-        .character_dict_content(dict)
-        // Seuils officiels de PP-OCRv6 (`DBPostProcess` de PaddleOCR).
+        .character_dict_content(settings.dictionary)
         .text_detection_config(TextDetectionConfig {
-            score_threshold: 0.2,
-            box_threshold: 0.45,
-            unclip_ratio: 1.4,
-            max_candidates: 3000,
+            score_threshold: settings.score_threshold,
+            box_threshold: settings.box_threshold,
+            unclip_ratio: settings.unclip_ratio,
+            max_candidates: settings.max_candidates,
             ..TextDetectionConfig::default()
         })
         .ort_session(session)
         .build()
-        .map_err(|error| AppError::new(error.to_string()))?;
+        .map_err(|error| error.to_string())?;
     Ok(Reader { ocr, pdf: std::cell::RefCell::new(None) })
 }
 
 impl Reader {
-    /// Texte d’une image : les lignes dans l’ordre de lecture, avec leur certitude et leur cadre.
-    fn read(&self, image: image::RgbImage) -> AppResult<Value> {
-        let results = self.ocr.predict(vec![image]).map_err(|error| AppError::new(error.to_string()))?;
-        let mut lines = Vec::new();
-        let mut text = String::new();
-        for region in results.first().map(|result| result.text_regions.as_slice()).unwrap_or_default() {
-            let Some((line, confidence)) = region.text_with_confidence() else { continue };
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
+    /// Les régions d’une image, dans l’ordre de lecture.
+    pub fn regions(&self, image: image::RgbImage) -> Result<Vec<Region>, String> {
+        let results = self.ocr.predict(vec![image]).map_err(|error| error.to_string())?;
+        Ok(results
+            .first()
+            .map(|result| result.text_regions.as_slice())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|region| {
+                let (text, confidence) = region.text_with_confidence()?;
+                let (x0, y0, x1, y1) = region.bounding_box.aabb();
+                Some(Region { text: text.to_string(), confidence, bounds: (x0, y0, x1, y1) })
+            })
+            .collect())
+    }
+
+    /// Le PDF de `path`, ouvert par `open` s’il ne l’est pas déjà.
+    pub fn pdf<E>(
+        &self,
+        path: &Path,
+        open: impl FnOnce(Vec<u8>) -> Result<hayro::hayro_syntax::Pdf, E>,
+    ) -> Result<Option<std::cell::Ref<'_, hayro::hayro_syntax::Pdf>>, PdfError<E>> {
+        {
+            let mut opened = self.pdf.borrow_mut();
+            if opened.as_ref().is_none_or(|(open, _)| open != path) {
+                let bytes = std::fs::read(path).map_err(PdfError::Missing)?;
+                *opened = Some((path.to_path_buf(), open(bytes).map_err(PdfError::Unreadable)?));
             }
-            let (x0, y0, x1, y1) = region.bounding_box.aabb();
-            text.push_str(line);
-            text.push('\n');
-            lines.push(json!({
-                "text": line,
-                "confidence": (f64::from(confidence) * 1000.0).round() / 1000.0,
-                "box": [x0.round(), y0.round(), x1.round(), y1.round()],
-            }));
         }
-        Ok(json!({ "text": text.trim_end(), "lines": lines }))
-    }
-
-    fn pdf_page(&self, path: &Path, page: Option<usize>) -> AppResult<Value> {
-        let mut opened = self.pdf.borrow_mut();
-        if opened.as_ref().is_none_or(|(open, _)| open != path) {
-            let bytes = std::fs::read(path).map_err(|error| AppError::new(format!("PDF introuvable : {error}")))?;
-            *opened = Some((path.to_path_buf(), open_pdf(bytes)?));
-        }
-        let Some((_, pdf)) = opened.as_ref() else { return Err(AppError::new("Ce PDF n’a pas pu être lu.")) };
-        let Some(index) = page else { return Ok(json!({ "pages": pdf.pages().len() })) };
-        self.read(render_page(pdf, index)?)
-    }
-
-    /// Une demande : `{"image": base64}`, `{"pdf": chemin, "page": n}` (à partir de 0) ou `{"pdf": chemin}` (nombre de
-    /// pages). Une erreur du contenu (image illisible) est une réponse, pas une panne : `{"error": …}` dans le résultat.
-    fn answer(&self, args: &Value) -> Value {
-        let result = if let Some(data) = args["image"].as_str() {
-            base64::engine::general_purpose::STANDARD
-                .decode(data)
-                .map_err(|_| AppError::new("Image mal transmise."))
-                .and_then(|bytes| decode_image(&bytes))
-                .and_then(|image| self.read(image))
-        } else if let Some(path) = args["pdf"].as_str() {
-            self.pdf_page(Path::new(path), args["page"].as_u64().map(|page| page as usize))
-        } else {
-            Err(AppError::new("Demande inconnue."))
-        };
-        result.unwrap_or_else(|error| json!({ "error": error.message }))
+        Ok(std::cell::Ref::filter_map(self.pdf.borrow(), |opened| opened.as_ref().map(|(_, pdf)| pdf)).ok())
     }
 }
 
@@ -131,12 +138,8 @@ fn lower_priority() {
     }
 }
 
-/// Le processus de lecture, jusqu’à la fin de son entrée.
-pub(in crate::documents) fn worker_main(args: Vec<std::ffi::OsString>) -> i32 {
-    let [detection, recognition] = &args[..] else { return 2 };
+/// Sert les demandes du processus de lecture, à priorité basse, jusqu’à la fin de son entrée.
+pub(in crate::documents) fn serve<M>(load: impl FnOnce() -> AppResult<(M, String)>, answer: impl Fn(&M, &Value) -> Value) -> i32 {
     lower_priority();
-    crate::platform::compute_worker::serve(
-        || Ok((load_reader(Path::new(detection), Path::new(recognition))?, "processeur".to_string())),
-        |reader, args| Ok(reader.answer(args)),
-    )
+    crate::platform::compute_worker::serve(load, |model, args| Ok(answer(model, args)))
 }

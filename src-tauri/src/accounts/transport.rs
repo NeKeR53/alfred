@@ -10,7 +10,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use base64::Engine;
-use futures_util::{SinkExt, StreamExt};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
@@ -20,6 +19,7 @@ use tokio::sync::mpsc;
 
 use crate::accounts::adapters::downloads;
 use crate::accounts::adapters::http::Reply;
+use crate::accounts::adapters::websocket::{self, Incoming};
 use crate::accounts::clients::{self, Granted, Profile, Sent};
 use crate::accounts::api::{ModuleFiles, Outgoing, PageFeeds};
 use crate::kernel::error::{opt_arg, AppError, AppResult};
@@ -568,56 +568,54 @@ pub async fn stream(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
 async fn pump_socket<S>(
     live: Arc<dyn PageFeeds>,
     id: String,
-    socket: tokio_tungstenite::WebSocketStream<S>,
+    socket: websocket::Socket<S>,
     mut outgoing: mpsc::Receiver<Outgoing>,
     secrets: Vec<String>,
 ) where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
 {
-    use tokio_tungstenite::tungstenite::Message;
     let (mut sink, mut incoming) = socket.split();
     loop {
         tokio::select! {
-            received = incoming.next() => match received {
-                Some(Ok(Message::Text(text))) => {
-                    if !live.push(&id, json!({ "type": "data", "data": clients::redact(text.as_str(), &secrets) })) {
+            received = incoming.receive() => match received {
+                Incoming::Text(text) => {
+                    if !live.push(&id, json!({ "type": "data", "data": clients::redact(&text, &secrets) })) {
                         return;
                     }
                 }
-                Some(Ok(Message::Binary(bytes))) => {
+                Incoming::Binary(bytes) => {
                     let data = base64::engine::general_purpose::STANDARD.encode(Redactor::all(&secrets, &bytes));
                     if !live.push(&id, json!({ "type": "data", "data": data, "base64": true })) {
                         return;
                     }
                 }
-                Some(Ok(Message::Close(frame))) => {
+                Incoming::Closed(frame) => {
                     let reason = frame
-                        .map(|frame| format!("fermé par le service ({}{})", u16::from(frame.code), if frame.reason.is_empty() { String::new() } else { format!(" : {}", clients::redact(frame.reason.as_str(), &secrets)) }))
+                        .map(|(code, reason)| format!("fermé par le service ({}{})", code, if reason.is_empty() { String::new() } else { format!(" : {}", clients::redact(&reason, &secrets)) }))
                         .unwrap_or_else(|| "fermé par le service".to_string());
                     live.finish(&id, &reason, false);
                     return;
                 }
-                Some(Ok(_)) => {}
-                Some(Err(error)) => {
+                Incoming::Other => {}
+                Incoming::Failed(error) => {
                     live.finish(&id, &clients::redact(&format!("connexion interrompue : {error}"), &secrets), true);
                     return;
                 }
-                None => {
+                Incoming::Ended => {
                     live.finish(&id, "fermé par le service", false);
                     return;
                 }
             },
             sent = outgoing.recv() => {
-                let message = match sent {
-                    Some(Outgoing::Text(text)) => Message::text(text),
-                    Some(Outgoing::Binary(bytes)) => Message::binary(bytes),
+                let sent = match sent {
+                    Some(Outgoing::Text(text)) => sink.send_text(text).await,
+                    Some(Outgoing::Binary(bytes)) => sink.send_binary(bytes).await,
                     Some(Outgoing::Close) | None => {
-                        let _ = sink.send(Message::Close(None)).await;
-                        let _ = sink.close().await;
+                        sink.close().await;
                         return;
                     }
                 };
-                if let Err(error) = sink.send(message).await {
+                if let Err(error) = sent {
                     live.finish(&id, &clients::redact(&format!("envoi impossible : {error}"), &secrets), true);
                     return;
                 }
@@ -627,9 +625,7 @@ async fn pump_socket<S>(
 }
 
 async fn open_socket(state: &Arc<AppState>, granted: &Granted) -> AppResult<Value> {
-    use tokio_tungstenite::tungstenite::handshake::{client::generate_key, derive_accept_key};
-    use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
-    let key = generate_key();
+    let key = websocket::new_key();
     let call = clients::Call {
         method: Method::GET,
         path: granted.call.path.clone(),
@@ -648,13 +644,12 @@ async fn open_socket(state: &Arc<AppState>, granted: &Granted) -> AppResult<Valu
     let status = response.status();
     let headers = clients::response_headers(&response, &secrets);
     let accept = response.headers().get("sec-websocket-accept").and_then(|value| value.to_str().ok()).unwrap_or_default();
-    if accept != derive_accept_key(key.as_bytes()) {
+    if accept != websocket::accept_for(&key) {
         return Err(AppError::new("Le service n’a pas accepté le WebSocket comme le veut le protocole (réponse « Sec-WebSocket-Accept » inattendue)."));
     }
     let protocol = headers.get("sec-websocket-protocol").cloned().unwrap_or(Value::Null);
     let upgraded = response.upgrade().await.map_err(|error| clients::network_error(error, &secrets))?;
-    let config = WebSocketConfig::default().max_message_size(Some(MAX_MESSAGE)).max_frame_size(Some(MAX_MESSAGE));
-    let socket = tokio_tungstenite::WebSocketStream::from_raw_socket(upgraded, Role::Client, Some(config)).await;
+    let socket = websocket::upgraded(upgraded, MAX_MESSAGE).await;
     let (sender, receiver) = mpsc::channel(64);
     let space = granted.space.root.to_string_lossy().to_string();
     let live = state.port::<dyn PageFeeds>();
@@ -679,6 +674,7 @@ pub async fn socket(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures_util::{SinkExt, StreamExt};
 
     use crate::accounts::clients::testing::{function_subject, grant, invoke, page_subject, test_state, unique};
     use axum::body::Body;
