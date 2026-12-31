@@ -22,7 +22,7 @@ import {
 import { create } from "zustand";
 import { messages, setLocale as setInterfaceLocale } from "../i18n";
 import { errorMessage } from "../lib/errors";
-import { invoke } from "../lib/native";
+import { settingsCore } from "./core/settings";
 import { notify } from "./notifications";
 
 const APPEARANCE_KEYS = {
@@ -127,7 +127,7 @@ function activeTheme(state: Cached & { userThemes?: UserTheme[] }): SocleTheme |
 }
 
 const keep = (key: string, value: unknown, title: string) =>
-  invoke("settings.set", { key, value }).catch((error: unknown) => {
+  settingsCore.settingsSet({ key, value }).catch((error: unknown) => {
     notify({ title, description: errorMessage(error), tone: "error", dedupeKey: `préférence:${key}` });
   });
 
@@ -168,7 +168,7 @@ export const useAppearanceStore = create<AppearanceState>((set, get) => {
       const started = get();
       const themes = get().reloadThemes();
       try {
-        const values = await invoke<Record<string, unknown>>("settings.getMany", {
+        const values = await settingsCore.settingsGetMany<Record<string, unknown>>({
           keys: Object.values(APPEARANCE_KEYS),
         });
         // Choisi entre-temps par l’utilisateur : ce qui est à l’écran reste.
@@ -196,7 +196,7 @@ export const useAppearanceStore = create<AppearanceState>((set, get) => {
 
     async reloadThemes() {
       try {
-        const list = await invoke<ThemeList>("themes.list");
+        const list = await settingsCore.themesList<ThemeList>();
         const userThemes = list.themes.map((entry): UserTheme => {
           if (entry.error) return { file: entry.file, theme: null, issues: [entry.error] };
           const parsed = parseTheme(entry.content, socleMessages(get().locale));
@@ -236,7 +236,7 @@ export const useAppearanceStore = create<AppearanceState>((set, get) => {
     },
 
     async saveTheme(theme) {
-      await invoke("themes.save", { name: theme.name, content: serializeTheme(theme) });
+      await settingsCore.themesSave({ name: theme.name, content: serializeTheme(theme) });
       // Effet visible tout de suite : la liste prend le thème avant la relecture du dossier.
       const others = (get().userThemes ?? []).filter((entry) => entry.theme?.name !== theme.name);
       set({ userThemes: [...others, { file: `${theme.name}.json`, theme, issues: [] }] });
@@ -250,7 +250,7 @@ export const useAppearanceStore = create<AppearanceState>((set, get) => {
       set({ userThemes: before?.filter((entry) => entry.theme?.name !== name) });
       if (wasActive) apply({ themeName: BASE_THEME });
       try {
-        await invoke("themes.delete", { name });
+        await settingsCore.themesDelete({ name });
         if (wasActive) await keep(APPEARANCE_KEYS.theme, BASE_THEME, messages().appearance.notSaved);
       } catch (error) {
         // Refusé : le thème revient, et le choix d’avant aussi.

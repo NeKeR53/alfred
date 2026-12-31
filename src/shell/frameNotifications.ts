@@ -2,7 +2,8 @@
 
 import { messages } from "../i18n";
 import { errorMessage } from "../lib/errors";
-import { AlfredError, openPageWindow } from "../lib/native";
+import { AlfredError } from "../lib/native";
+import { deskCore } from "./core/desk";
 import type { FrameIdentity, Params } from "./frameIdentity";
 import { frameServices } from "./frameServices";
 import { namedPage, windowOptions } from "./frameTargets";
@@ -49,7 +50,7 @@ export function notificationActions(identity: FrameIdentity, raw: unknown): Noti
       const options = windowOptions(target);
       return {
         label,
-        run: () => void openPageWindow(page, options).catch(failed(messages().shell.windowNotOpened)),
+        run: () => void deskCore.openPageWindow(page, options).catch(failed(messages().shell.windowNotOpened)),
       };
     }
     if (item.function && typeof item.function === "object") {

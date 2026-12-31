@@ -14,7 +14,7 @@
 import { useEffect } from "react";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import { errorMessage } from "../lib/errors";
-import { onNativeEvent } from "../lib/native";
+import { spaceCore } from "./core/space";
 import { useShell } from "./store";
 
 /** Délai de regroupement des événements, en millisecondes. */
@@ -176,12 +176,12 @@ export function createDomainStore<T>(options: DomainOptions<T>): DomainStore<T> 
     forgetIfMoved();
     void read();
     stops = options.events.map((event) =>
-      onNativeEvent(event, (payload) => {
+      spaceCore.onEvent(event, (payload) => {
         if (!options.accept || options.accept(event, payload)) schedule();
       }),
     );
     // Des événements ont été perdus pour cette interface, les siens peut-être.
-    if (!options.events.includes(LAGGED)) stops.push(onNativeEvent(LAGGED, schedule));
+    if (!options.events.includes(LAGGED)) stops.push(spaceCore.onEvent(LAGGED, schedule));
     stops.push(
       useShell.subscribe((state, before) => {
         if (state.snapshot?.path !== before.snapshot?.path && forgetIfMoved()) void read();

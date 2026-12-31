@@ -4,7 +4,7 @@
  * l’utilisateur. Le raccourci global et le micro sont tenus par le cœur : une fenêtre qui charge encore ne perd rien.
  */
 import type { CompanionArea, CompanionPlace, CompanionSheet } from "socle-ui";
-import { invoke, onNativeEvent } from "../../lib/native";
+import { invoke, notifySystem, onNativeEvent } from "../../lib/native";
 
 export interface PillStatus {
   label: string;
@@ -483,6 +483,7 @@ export const core = {
   uiClaim: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.claim", ...args),
   uiResolve: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.resolve", ...args),
   uiWaiting: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.waiting", ...args),
+  notifySystem: (...args: Parameters<typeof notifySystem>) => notifySystem(...args),
 };
 
 export const coreEvents = {

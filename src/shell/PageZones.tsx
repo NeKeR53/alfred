@@ -1,6 +1,6 @@
 import { messages } from "../i18n";
 import { errorMessage } from "../lib/errors";
-import { openPageWindow } from "../lib/native";
+import { deskCore } from "./core/desk";
 import { frameServices } from "./frameServices";
 import { deliverEntryAction, entryTarget, type MenuEntry, SECTION_ZONE, zoneModule } from "./menuZones";
 import { notify } from "./notifications";
@@ -8,17 +8,19 @@ import { useShell } from "./store";
 
 /** Ouvre la page d’une entrée seule dans sa fenêtre, sur cette entrée : une fenêtre par entrée. */
 function openZoneEntryWindow(zonePage: string, entry: MenuEntry) {
-  void openPageWindow(entryTarget(zonePage, entry), {
-    params: { entry: { id: entry.id, label: entry.label, zone: zonePage } },
-    key: `entry:${zonePage}:${entry.id}`,
-    title: entry.label,
-  }).catch((error: unknown) =>
-    notify({
-      title: messages().shell.windowNotOpened,
-      description: errorMessage(error),
-      tone: "error",
-    }),
-  );
+  void deskCore
+    .openPageWindow(entryTarget(zonePage, entry), {
+      params: { entry: { id: entry.id, label: entry.label, zone: zonePage } },
+      key: `entry:${zonePage}:${entry.id}`,
+      title: entry.label,
+    })
+    .catch((error: unknown) =>
+      notify({
+        title: messages().shell.windowNotOpened,
+        description: errorMessage(error),
+        tone: "error",
+      }),
+    );
 }
 
 /** Ouvre la page d’une entrée avec cette entrée ; la page la lit dans `usePageContext().entry`. */

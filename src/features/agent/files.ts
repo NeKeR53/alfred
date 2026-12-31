@@ -2,7 +2,7 @@
 
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { openLink } from "../../lib/native";
+
 import { notify } from "../../shell/notifications";
 import { core } from "./core";
 import { isAgentFileReference } from "./lib/agentFileLinks";
@@ -120,7 +120,7 @@ export async function attachmentsFromPaths(paths: readonly string[]): Promise<Pr
 /** Suit un lien d’un message : une adresse web s’ouvre dans l’application qui la prend ou le navigateur, un fichier cité dans son application. */
 export async function followLink(href: string, cwd: string) {
   try {
-    if (/^https?:\/\//i.test(href) || /^mailto:/i.test(href)) await openLink(href);
+    if (/^https?:\/\//i.test(href) || /^mailto:/i.test(href)) await core.openLink(href);
     else if (isAgentFileReference(href)) await core.filesOpen({ path: href, base: cwd });
   } catch (error) {
     notify({
