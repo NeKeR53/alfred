@@ -1,5 +1,6 @@
 //! Les essais des automatisations.
 
+use rusqlite::{params, OptionalExtension};
 use super::*;
 use crate::functions::scripts::Runtime;
 use crate::space::{FunctionDecl, ModuleManifest};

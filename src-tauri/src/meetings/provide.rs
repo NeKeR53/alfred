@@ -56,7 +56,7 @@ impl Gathering for Listening {
 
 impl SoundReading for Listening {
     fn read_sound(&self, input: &Path, scratch: &Path, rate: u32, each: &mut dyn FnMut(&[f32]) -> bool) -> Result<u64, String> {
-        audio_file::import_at(input, scratch, rate, each)
+        audio_file::import_at(input, scratch, rate, each).map_err(super::why_not_decoded)
     }
 
     fn cutter(&self) -> Cutter {

@@ -16,7 +16,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use rusqlite::Connection;
+use crate::kernel::Base;
 use serde_json::{json, Value};
 
 use super::adapters::{disk, scrub_store};
@@ -32,7 +32,7 @@ const PATIENCE: Duration = Duration::from_secs(1);
 const SPARE: u64 = 64_000_000;
 
 /// Le fichier est à nettoyer au prochain démarrage. S’écrit avec l’effacement, dans la même transaction.
-pub fn mark(db: &Connection) -> AppResult<()> {
+pub fn mark(db: &Base) -> AppResult<()> {
     set_setting(db, TO_CLEAN, &json!(true))
 }
 

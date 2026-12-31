@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use chrono::{DateTime, Duration, Local, NaiveDate, NaiveDateTime, SecondsFormat, TimeZone, Utc};
-use rusqlite::Connection;
+use crate::kernel::Base;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -257,7 +257,7 @@ pub(super) struct SourceRow {
 /// L’automatisation part (ou repart) sous ce déclencheur : rien de ce qui attendait ne reste (A-40 compris). `armed` : l’instant à
 /// partir duquel un départ d’agenda la concerne. `fresh` : son déclencheur a changé, elle n’est plus « faite » et son
 /// repère d’agenda repart.
-pub fn arm(db: &Connection, space: &str, id: &str, armed: DateTime<Utc>, fresh: bool) -> AppResult<()> {
+pub fn arm(db: &Base, space: &str, id: &str, armed: DateTime<Utc>, fresh: bool) -> AppResult<()> {
     set_armed(db, space, id, &iso(armed))?;
     drop_due_departures(db, space, id)?;
     if fresh {
@@ -270,7 +270,7 @@ pub fn arm(db: &Connection, space: &str, id: &str, armed: DateTime<Utc>, fresh: 
 }
 
 /// L’automatisation est supprimée : ses départs et son repère avec elle.
-pub fn forget(db: &Connection, space: &str, id: &str) -> AppResult<()> {
+pub fn forget(db: &Base, space: &str, id: &str) -> AppResult<()> {
     drop_departures(db, space, id)?;
     drop_mark(db, space, id)?;
     Ok(())
@@ -517,7 +517,7 @@ impl Drop for Claim {
 
 /// Range l’issue d’une lecture ; vrai si l’écran doit se relire.
 fn record_read(
-    db: &Connection,
+    db: &Base,
     space: &str,
     source: &str,
     events: Result<Vec<Event>, String>,
@@ -773,7 +773,7 @@ pub struct Ahead {
     pub source_error: Option<String>,
 }
 
-pub fn ahead(db: &Connection, space: &str, automation: &Automation, now: DateTime<Utc>) -> Ahead {
+pub fn ahead(db: &Base, space: &str, automation: &Automation, now: DateTime<Utc>) -> Ahead {
     let mut ahead = Ahead::default();
     match &automation.trigger {
         Trigger::Once { at, .. } => ahead.next = parsed(Some(at.clone())).filter(|_| automation.is_active()),

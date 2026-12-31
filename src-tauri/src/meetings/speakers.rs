@@ -173,7 +173,7 @@ pub fn apply_diarization(state: &AppState, id: &str, diarization: &Diarization, 
 /// À la fin de la séparation d’une réunion : une voix nommée en dernier dans cette réunion prend l’empreinte finale de
 /// son locuteur (sur tout le son, plus sûre que celle du direct, prise après quelques secondes). Une voix nommée depuis
 /// dans une autre réunion n’est pas touchée : relancer une vieille réunion n’écrase pas un nommage plus récent.
-pub(super) fn refresh_named_voices(state: &AppState, db: &rusqlite::Connection, id: &str, speakers: &[store::Speaker]) -> AppResult<()> {
+pub(super) fn refresh_named_voices(state: &AppState, db: &crate::kernel::Base, id: &str, speakers: &[store::Speaker]) -> AppResult<()> {
     for mut voice in store::voices(db)?.into_iter().filter(|voice| voice.source_meeting.as_deref() == Some(id)) {
         // Le locuteur qui porte la voix et a le plus parlé (une même voix peut être scindée en deux locuteurs).
         let Some(speaker) = speakers
