@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use super::{agent_dir, glyph, find, fingerprint, icon_names, lock_db, set_approval, write_files, Definition, ALFRED, BUILDER, CHANGED};
 use crate::kernel::error::{AppError, AppResult};
-use crate::platform::section_icons::{self, Format};
+use crate::agents::adapters::agent_images::{self as images, Picture};
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 
@@ -24,7 +24,7 @@ pub fn is_image(icon: &str) -> bool {
 
 /// L’icône est acceptable : un nom de la liste, ou l’image déjà rangée dans le dossier de l’agent.
 pub fn checked_icon(space: &Space, id: &str, icon: &str) -> AppResult<()> {
-    if icon_names().contains(&icon) || (is_image(icon) && agent_dir(space, id).join(icon).is_file()) {
+    if icon_names().contains(&icon) || (is_image(icon) && images::is_kept(&agent_dir(space, id), icon)) {
         return Ok(());
     }
     Err(AppError::new(format!(
@@ -43,28 +43,28 @@ pub fn checked_hue(hue: &str) -> AppResult<()> {
 /// Adresse `data:` de l’image d’un agent, pour la coquille ; `None` pour une icône de la liste ou une image illisible.
 pub fn image_url(space: &Space, definition: &Definition) -> Option<String> {
     let icon = definition.icon.as_deref().filter(|icon| is_image(icon))?;
-    section_icons::data_url(&agent_dir(space, &definition.id), icon).ok()
+    images::data_url(&agent_dir(space, &definition.id), icon).ok()
 }
 
 /// Le dessin de l’image d’un agent (AP-164) : un SVG d’une seule couleur, montré comme une icône de la liste.
 pub fn glyph(space: &Space, definition: &Definition) -> Option<Value> {
     let icon = definition.icon.as_deref().filter(|icon| is_image(icon) && icon.ends_with(".svg"))?;
-    let path = agent_dir(space, &definition.id).join(icon);
-    if std::fs::metadata(&path).ok()?.len() > section_icons::MAX_BYTES as u64 {
+    let dir = agent_dir(space, &definition.id);
+    if images::kept_size(&dir, icon)? > images::MAX_BYTES as u64 {
         return None;
     }
-    glyph::glyph_of(&std::fs::read(path).ok()?)
+    glyph::glyph_of(&images::kept(&dir, icon)?)
 }
 
 /// Ce que donnerait une image sans l’enregistrer : son adresse `data:` nettoyée et son dessin (la fiche l’aperçoit).
 pub async fn preview(args: &Value, https_only: bool) -> AppResult<Value> {
-    let Some((content, format)) = image_from(args, https_only).await? else {
+    let Some(picture) = image_from(args, https_only).await? else {
         return Err(AppError::new("Rien à montrer : donne `svg`, `data`, `path`, `url` ou `brand`."));
     };
     use base64::Engine;
-    let data = base64::engine::general_purpose::STANDARD.encode(&content);
-    let glyph = (format == Format::Svg).then(|| glyph::glyph_of(&content)).flatten();
-    Ok(json!({ "data": format!("data:{};base64,{data}", format.mime()), "glyph": glyph }))
+    let data = base64::engine::general_purpose::STANDARD.encode(&picture.content);
+    let glyph = (picture.extension == "svg").then(|| glyph::glyph_of(&picture.content)).flatten();
+    Ok(json!({ "data": format!("data:{};base64,{data}", picture.mime), "glyph": glyph }))
 }
 
 /// Adresse du logo d’une marque chez Simple Icons, en couleur de marque : « Google Drive » → `googledrive`.
@@ -80,7 +80,7 @@ fn brand_url(brand: &str) -> AppResult<String> {
 #[derive(Default)]
 pub struct Change {
     /// Nouvelle image, déjà vérifiée et nettoyée.
-    pub image: Option<(Vec<u8>, Format)>,
+    pub image: Option<Picture>,
     /// Icône de la liste ; `Some(None)` revient à l’icône tirée de son métier.
     pub icon: Option<Option<String>>,
     /// Couleur ; `Some(None)` revient à la couleur de l’app.
@@ -89,14 +89,14 @@ pub struct Change {
 
 /// Image d’une adresse https:// (`url`), d’une marque (`brand`), d’un fichier local (`path`) ou d’un SVG écrit
 /// (`svg`), vérifiée et nettoyée.
-async fn image_from(args: &Value, https_only: bool) -> AppResult<Option<(Vec<u8>, Format)>> {
+async fn image_from(args: &Value, https_only: bool) -> AppResult<Option<Picture>> {
     let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty()).map(str::to_string);
     let failed = |error: AppError| AppError::new(format!("Icône inchangée. {}", error.message));
     let bytes = if let Some(url) = text("url") {
-        section_icons::download(&url, https_only).await.map_err(failed)?
+        images::download(&url, https_only).await.map_err(failed)?
     } else if let Some(brand) = text("brand") {
         let url = brand_url(&brand)?;
-        section_icons::download(&url, https_only)
+        images::download(&url, https_only)
             .await
             .map_err(|_| AppError::new(format!("Icône inchangée. Pas de logo « {brand} » chez Simple Icons : donne l’adresse https:// du logo officiel (`url`).")))?
     } else if let Some(svg) = text("svg") {
@@ -106,15 +106,15 @@ async fn image_from(args: &Value, https_only: bool) -> AppResult<Option<(Vec<u8>
         let data = data.split_once("base64,").map_or(data.as_str(), |(_, rest)| rest);
         base64::engine::general_purpose::STANDARD.decode(data).map_err(|_| AppError::new("Icône inchangée. Image illisible."))?
     } else if let Some(file) = text("path") {
-        let metadata = tokio::fs::metadata(&file).await.map_err(|_| AppError::new(format!("Icône inchangée. Fichier « {file} » introuvable.")))?;
-        if metadata.len() > section_icons::MAX_BYTES as u64 {
-            return Err(AppError::new(format!("Icône inchangée. L’image dépasse {} Ko.", section_icons::MAX_BYTES / 1024)));
+        let size = images::offered_size(&file).await.map_err(|_| AppError::new(format!("Icône inchangée. Fichier « {file} » introuvable.")))?;
+        if size > images::MAX_BYTES as u64 {
+            return Err(AppError::new(format!("Icône inchangée. L’image dépasse {} Ko.", images::MAX_BYTES / 1024)));
         }
-        tokio::fs::read(&file).await?
+        images::offered(&file).await?
     } else {
         return Ok(None);
     };
-    Ok(Some(section_icons::prepare(&bytes).map_err(failed)?))
+    Ok(Some(images::prepare(&bytes).map_err(failed)?))
 }
 
 /// Lit un changement d’apparence : `url`, `brand`, `data`, `svg` ou `path` pour une image ; `icon` pour une icône de la
@@ -134,7 +134,7 @@ pub async fn change_from(args: &Value, https_only: bool) -> AppResult<Change> {
     if change.image.is_none() {
         if let Some(Some(name)) = &change.icon {
             if let Some(svg) = (!icon_names().contains(&name.as_str())).then(|| glyph::library_svg(name)).flatten() {
-                change.image = Some((svg.into_bytes(), Format::Svg));
+                change.image = Some(Picture { content: svg.into_bytes(), extension: "svg", mime: "image/svg+xml" });
                 change.icon = None;
             }
         }
@@ -150,7 +150,7 @@ pub(super) fn keep_only_image(dir: &std::path::Path, kept: Option<&str>) {
     for extension in ["svg", "png", "webp", "ico"] {
         let name = format!("{IMAGE}.{extension}");
         if kept != Some(name.as_str()) {
-            let _ = std::fs::remove_file(dir.join(&name));
+            images::erase(dir, &name);
         }
     }
 }
@@ -183,10 +183,9 @@ pub fn apply(state: &AppState, id: &str, change: Change) -> AppResult<Value> {
         definition.hue = hue;
     }
     let mut written = None;
-    if let Some((content, format)) = &change.image {
-        let name = format!("{IMAGE}.{}", format.extension());
-        std::fs::create_dir_all(&dir)?;
-        std::fs::write(dir.join(&name), content)?;
+    if let Some(picture) = &change.image {
+        let name = format!("{IMAGE}.{}", picture.extension);
+        images::keep(&dir, &name, &picture.content)?;
         written = Some(name.clone());
         definition.icon = Some(name);
     }
@@ -343,9 +342,9 @@ mod tests {
     #[ignore = "réseau : cdn.simpleicons.org"]
     async fn real_brand_logo_is_downloaded_and_checked() {
         let change = change_from(&json!({ "brand": "Telegram" }), true).await.unwrap();
-        let (content, format) = change.image.unwrap();
-        assert_eq!(format.extension(), "svg");
-        assert!(String::from_utf8(content).unwrap().to_uppercase().contains("#26A5E4"), "la couleur de la marque");
+        let picture = change.image.unwrap();
+        assert_eq!(picture.extension, "svg");
+        assert!(String::from_utf8(picture.content).unwrap().to_uppercase().contains("#26A5E4"), "la couleur de la marque");
         let unknown = change_from(&json!({ "brand": "marque qui n’existe pas" }), true).await.err().unwrap();
         assert!(unknown.message.starts_with("Icône inchangée."), "{}", unknown.message);
     }

@@ -14,9 +14,9 @@
 pub use crate::agents::api::{Kind, USER, WORKER};
 use std::sync::Arc;
 
-use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
+use crate::agents::adapters::agent_traces_store::{self as store, open, Entry, Row};
 use crate::kernel::error::{opt_arg, AppResult};
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
@@ -43,53 +43,12 @@ impl Kind {
     }
 }
 
-fn open(space: &Space) -> AppResult<Connection> {
-    let db = space.open_database()?;
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS _alfred_agent_traces (
-           id TEXT PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, from_agent TEXT NOT NULL, to_agent TEXT NOT NULL,
-           text TEXT NOT NULL);
-         CREATE INDEX IF NOT EXISTS _alfred_agent_traces_at ON _alfred_agent_traces (at);",
-    )?;
-    // D’où vient la trace (AP-66), la conversation d’une question et sa forme dite (AP-159) : absentes des bases d’avant.
-    for column in ["source", "conversation", "say"] {
-        let probe = format!("SELECT {column} FROM _alfred_agent_traces LIMIT 0");
-        if db.prepare(&probe).is_err() {
-            if let Err(error) = db.execute_batch(&format!("ALTER TABLE _alfred_agent_traces ADD COLUMN {column} TEXT;")) {
-                // Une autre lecture a pu l’ajouter entre-temps.
-                db.prepare(&probe).map_err(|_| error)?;
-            }
-        }
-    }
-    Ok(db)
-}
-
-/// Une trace à écrire.
-struct Entry<'a> {
-    id: &'a str,
-    kind: Kind,
-    from: &'a str,
-    to: &'a str,
-    text: &'a str,
-    source: Option<&'a str>,
-    /// La conversation où la question attend sa réponse (AP-159).
-    conversation: Option<&'a str>,
-}
-
 fn write(space: &Space, entry: &Entry<'_>) -> AppResult<()> {
-    let db = open(space)?;
-    let at = chrono::Utc::now().timestamp_millis();
-    let Entry { id, kind, from, to, text, source, conversation } = entry;
-    db.execute(
-        "INSERT INTO _alfred_agent_traces (id, at, kind, from_agent, to_agent, text, source, conversation)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![id, at, kind.as_str(), from, to, text, source, conversation],
-    )?;
-    db.execute(
-        "DELETE FROM _alfred_agent_traces WHERE id NOT IN (SELECT id FROM _alfred_agent_traces ORDER BY at DESC LIMIT ?1)",
-        [KEPT],
-    )?;
-    Ok(())
+    store::write(&open(space)?, entry, KEPT)
+}
+
+fn now() -> i64 {
+    chrono::Utc::now().timestamp_millis()
 }
 
 fn keep(state: &AppState, entry: Entry<'_>) {
@@ -113,13 +72,13 @@ pub fn record_from(state: &AppState, kind: Kind, from: &str, to: &str, text: &st
 
 /// Comme [`record_from`], sous un identifiant déjà connu de l’appelant (journal de l’aiguilleur, AP-91).
 pub fn record_as(state: &AppState, id: &str, kind: Kind, from: &str, to: &str, text: &str, source: Option<&str>) {
-    keep(state, Entry { id, kind, from, to, text, source, conversation: None });
+    keep(state, Entry { id, at: now(), kind: kind.as_str(), from, to, text, source, conversation: None });
 }
 
 /// Écrit dans le fil la question que `from` pose dans `conversation` (AP-159), en Markdown.
 pub fn record_asked(state: &AppState, from: &str, conversation: &str, text: &str, source: Option<&str>) {
     let id = uuid::Uuid::new_v4().to_string();
-    keep(state, Entry { id: &id, kind: Kind::Asked, from, to: USER, text, source, conversation: Some(conversation) });
+    keep(state, Entry { id: &id, at: now(), kind: Kind::Asked.as_str(), from, to: USER, text, source, conversation: Some(conversation) });
 }
 
 /// Une question d’Alfred posée hors de son fil n’y paraît pas ; celle d’un autre agent y paraît (AP-159).
@@ -132,14 +91,7 @@ fn in_alfred_thread(state: &AppState, from: &str, conversation: Option<&str>) ->
 pub fn asked_since(state: &AppState, since: i64) -> AppResult<Vec<(String, String)>> {
     let Some(space) = state.try_space() else { return Ok(Vec::new()) };
     let db = open(&space)?;
-    let mut statement = db.prepare(
-        "SELECT id, text, from_agent, conversation FROM _alfred_agent_traces WHERE kind = ?1 AND at >= ?2 ORDER BY at",
-    )?;
-    let rows = statement
-        .query_map(params![Kind::Asked.as_str(), since], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, Option<String>>(3)?))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
+    let rows = store::since(&db, Kind::Asked.as_str(), since)?;
     Ok(rows
         .into_iter()
         .filter(|(_, _, from, conversation)| in_alfred_thread(state, from, conversation.as_deref()))
@@ -151,7 +103,7 @@ pub fn asked_since(state: &AppState, since: i64) -> AppResult<Vec<(String, Strin
 pub fn mark_said(state: &AppState, id: &str, say: &str) -> AppResult<()> {
     let Some(space) = state.try_space() else { return Ok(()) };
     let db = open(&space)?;
-    if db.execute("UPDATE _alfred_agent_traces SET say = ?2 WHERE id = ?1 AND say IS NULL", params![id, say])? > 0 {
+    if store::set_said(&db, id, say)? {
         state.emit(EVENT, json!({ "id": id }));
     }
     Ok(())
@@ -161,18 +113,6 @@ pub fn mark_said(state: &AppState, id: &str, say: &str) -> AppResult<()> {
 #[cfg(test)]
 pub(crate) fn list(state: &AppState, limit: usize) -> AppResult<Vec<Value>> {
     list_for(state, limit, None)
-}
-
-struct Row {
-    id: String,
-    at: i64,
-    kind: String,
-    from: String,
-    to: String,
-    text: String,
-    source: Option<String>,
-    conversation: Option<String>,
-    say: Option<String>,
 }
 
 /// Sans `conversation` : le fil d’Alfred. Avec : les seules questions posées dans cette conversation, et celles des
@@ -188,23 +128,7 @@ pub fn list_for(state: &AppState, limit: usize, conversation: Option<&str>) -> A
         WORKER => crate::kernel::i18n::tr("Worker"),
         _ => id.to_string(),
     });
-    let mut statement = db.prepare(
-        "SELECT id, at, kind, from_agent, to_agent, text, source, conversation, say
-         FROM _alfred_agent_traces ORDER BY at DESC, rowid DESC",
-    )?;
-    let rows = statement.query_map([], |row| {
-        Ok(Row {
-            id: row.get(0)?,
-            at: row.get(1)?,
-            kind: row.get(2)?,
-            from: row.get(3)?,
-            to: row.get(4)?,
-            text: row.get(5)?,
-            source: row.get(6)?,
-            conversation: row.get(7)?,
-            say: row.get(8)?,
-        })
-    })?;
+    let rows = store::newest_first(&db)?;
     // Les passages d’un autre agent posent dans `agent:<id>` : son fil les montre.
     let passages = conversation
         .map(|conversation| crate::agents::agent_roster::agent_of(state, conversation))

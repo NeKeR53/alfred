@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
+use crate::agents::adapters::agent_notebook_files as notebook_files;
 use crate::agents::adapters::agent_panel_store as store;
 use crate::agents::agent_roster::{ALFRED, BUILDER};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
@@ -158,8 +159,7 @@ fn notes(dir: &Path) -> Vec<(String, i64)> {
         .iter()
         .filter_map(|note| note["path"].as_str().map(str::to_string))
         .map(|path| {
-            let modified = std::fs::metadata(dir.join(&path))
-                .and_then(|meta| meta.modified())
+            let modified = notebook_files::modified(&dir.join(&path))
                 .ok()
                 .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
                 .map(|elapsed| elapsed.as_millis() as i64)
@@ -175,7 +175,7 @@ fn notebook(space: &Space, agent: &str) -> AppResult<Value> {
     let dir = crate::agents::agent_roster::notebook_dir(space, agent);
     let all = notes(&dir);
     let Some((path, at)) = all.first().cloned() else { return Ok(json!({ "notes": 0 })) };
-    let content = std::fs::read_to_string(dir.join(&path))?;
+    let content = notebook_files::read_note(&dir.join(&path))?;
     // La dernière ligne écrite : une note s’allonge par le bas (`notebook_write` en ajout).
     let excerpt = content
         .lines()
@@ -195,7 +195,7 @@ fn notebook_read(state: &AppState, agent: &str, path: Option<String>) -> AppResu
         return Ok(json!({ "notes": list }));
     };
     let file = crate::agents::agent_roster::note_path(&dir, &relative)?;
-    let content = match std::fs::read(&file) {
+    let content = match notebook_files::note_bytes(&file) {
         Ok(bytes) => String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_NOTE_READ)]).to_string(),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Err(AppError::new(format!("Le carnet n’a pas de note « {relative} ».")));

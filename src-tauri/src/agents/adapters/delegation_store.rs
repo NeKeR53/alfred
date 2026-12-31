@@ -650,10 +650,10 @@ pub(in crate::agents) fn mark_ready(db: &Connection, id: &str) -> AppResult<()> 
     Ok(())
 }
 
-pub(in crate::agents) fn cancel_dependent(db: &Connection, id: &str) -> AppResult<()> {
+pub(in crate::agents) fn cancel_dependent(db: &Connection, id: &str, summary: &str) -> AppResult<()> {
     db.execute(
-        "UPDATE _alfred_agent_tasks SET status = 'cancelled', summary = 'Annulée : une tâche dont elle dépend n’a pas réussi.' WHERE id = ?1",
-        [id],
+        "UPDATE _alfred_agent_tasks SET status = 'cancelled', summary = ?2 WHERE id = ?1",
+        [id, summary],
     )?;
     Ok(())
 }

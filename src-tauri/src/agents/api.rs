@@ -3,6 +3,7 @@
 //! Le contrat du domaine : ce que les autres peuvent lui demander, et les données échangées. Il ne cite que le noyau et
 //! d’autres contrats. Un appelant passe par `state.port::<dyn agents::api::…>()` (`docs/domaines.md`).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,6 +20,59 @@ use crate::kernel::state::AppState;
 pub mod scripts;
 
 pub use crate::skills::api::shell::{Granted, Shell};
+
+/// Une fiche d’agent lisible, vue comme responsable d’automatisations.
+#[derive(Debug, Clone)]
+pub struct Responsible {
+    pub id: String,
+    /// Un agent fourni d’office ne répond d’aucune automatisation par sa fiche.
+    pub built_in: bool,
+    /// Automatisations que la fiche nomme.
+    pub triggers: Vec<String>,
+}
+
+/// Une automatisation qui dépend d’un agent, et pourquoi.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Dependency {
+    pub id: String,
+    pub name: String,
+    pub active: bool,
+    pub continuous: bool,
+    /// `owner` : il en répond ; `script` : elle lance un script de son carnet ; `launch` : son script le lance ;
+    /// `card` : sa fiche la nomme.
+    pub because: Vec<&'static str>,
+}
+
+/// Ce qu’un retrait change sur une automatisation, et de quoi le défaire.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Moved {
+    pub id: String,
+    pub name: String,
+    pub before: Value,
+    pub after: Value,
+}
+
+/// Les automatisations de l’espace, vues par les agents qui en répondent. Ce que les agents attendent de qui les tient.
+pub trait Assignments: Send + Sync {
+    /// `(id, nom)`.
+    fn names(&self, state: &AppState) -> AppResult<Vec<(String, String)>>;
+    /// La liste montrée à un agent : sans secret ni adresse d’appel.
+    fn list(&self, state: &AppState) -> AppResult<Value>;
+    /// Échecs pas encore vus, par responsable.
+    fn unseen_failures(&self, state: &AppState, agents: &[Responsible]) -> HashMap<String, usize>;
+}
+
+/// Les automatisations d’un agent qu’on retire : elles passent au repreneur ou en pause, jamais effacées.
+pub trait Handover: Send + Sync {
+    /// Celles qui dépendent de `agent` ; `card` : celles que nomme sa fiche. Se lit avant que la fiche parte.
+    fn dependencies(&self, state: &AppState, space: &Space, agent: &str, card: &[String]) -> AppResult<Vec<Dependency>>;
+    /// Passe `depending` au repreneur (scripts renommés selon `renames`), ou les met en pause sans lui.
+    fn hand_over(&self, state: &AppState, space: &Space, heir: Option<&str>, depending: &[Dependency], renames: &HashMap<String, String>) -> AppResult<Vec<Moved>>;
+    /// Rend les automatisations comme avant le retrait ; dit celles qui sont laissées telles quelles.
+    fn take_back(&self, state: &AppState, space: &Space, moved: &[Moved]) -> AppResult<Vec<String>>;
+    /// Coupe le passage en cours de ces automatisations ; rend celles qui tournaient.
+    fn stop_all<'a>(&'a self, state: &'a Arc<AppState>, space: &'a Space, ids: &'a [String]) -> BoxFuture<'a, Vec<String>>;
+}
 
 /// Les fiches des agents, et l’agent d’une conversation.
 pub trait Roster: Send + Sync {
@@ -130,6 +184,10 @@ pub trait Runs: Send + Sync {
     fn script_file(&self, space: &Space, reference: &str) -> AppResult<PathBuf>;
     /// Forme gardée d’un script nommé par un agent.
     fn qualify_script(&self, space: &Space, caller: &str, reference: &str) -> String;
+    /// Pourquoi le script gardé ne peut pas tourner, ou `None`.
+    fn script_problem(&self, space: &Space, reference: &str) -> Option<String> {
+        self.script_file(space, reference).err().map(|error| error.message)
+    }
     /// Lance le script : sa sortie, et les modules lus.
     fn run_script<'a>(
         &'a self,

@@ -6,6 +6,7 @@
 //! manifeste et les réglages (aucun accès au dossier surveillé, qui peut être sur un disque réseau) ; le dossier
 //! n’est vérifié qu’au premier message (`agentPages.authorize`), avec l’accord de l’utilisateur.
 
+use crate::agents::adapters::folder_files as files;
 use crate::agents::adapters::agent_pages_store as store;
 use crate::agents::api::PageCheck;
 pub use crate::agents::api::{AgentPageDecl, AutomationPage};
@@ -123,7 +124,7 @@ pub(crate) fn declaration_problems(page: &PageCheck<'_>, exists: &dyn Fn(&str, &
 
 #[track_caller]
 
-fn specs_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, rusqlite::Connection>> {
+fn specs_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, crate::kernel::Base>> {
     state.app_db()
 }
 
@@ -375,7 +376,7 @@ async fn authorize(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     }))
 }
 
-pub fn automation_page(db: &rusqlite::Connection, space: &Space, reference: &str) -> AppResult<AutomationPage> {
+pub fn automation_page(db: &crate::kernel::Base, space: &Space, reference: &str) -> AppResult<AutomationPage> {
     let reference = reference.split('@').next().unwrap_or_default();
     let unknown = || AppError::new(format!("La page « {reference} » n’est pas dans l’espace : choisissez une page de la liste."));
     let (module, id) = reference.split_once('/').ok_or_else(unknown)?;
@@ -411,7 +412,7 @@ pub fn automation_page(db: &rusqlite::Connection, space: &Space, reference: &str
 }
 
 /// Fige pour une conversation neuve d’automatisation l’agent de sa page, comme `agents.create` le fait pour la page.
-pub fn adopt(db: &rusqlite::Connection, space: &Space, page: &AutomationPage, conversation: &str) -> AppResult<()> {
+pub fn adopt(db: &crate::kernel::Base, space: &Space, page: &AutomationPage, conversation: &str) -> AppResult<()> {
     if let Some((module, reference, spec)) = &page.spec {
         store::replace_spec(db, conversation, &space.key(), module, reference, spec)?;
     }
@@ -438,7 +439,7 @@ pub(crate) async fn grant_agent(state: &Arc<AppState>, request: GrantRequest) ->
         None => state.space()?.root.join("modules").join(&subject.module),
     };
     let consents = state.port::<dyn crate::accounts::api::Consents>();
-    if !cwd.is_dir() {
+    if !files::is_folder(&cwd) {
         return Err(AppError::new("Le dossier de travail de l’agent est introuvable."));
     }
     consents.ensure(

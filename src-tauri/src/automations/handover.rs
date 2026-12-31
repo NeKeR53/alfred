@@ -44,7 +44,7 @@ pub fn dependencies(state: &AppState, space: &Space, agent: &str, card: &[String
             if references(&automation.action).iter().copied().chain(source).any(|reference| reference.starts_with(&script)) {
                 because.push("script");
             }
-            if automation.action.sources(space).iter().any(|code| launches(code, agent)) {
+            if automation.action.sources(state.port::<dyn Runs>().as_ref(), space).iter().any(|code| launches(code, agent)) {
                 because.push("launch");
             }
             if card.contains(&automation.id) {

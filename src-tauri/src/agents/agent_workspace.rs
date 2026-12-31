@@ -5,7 +5,8 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
-use crate::platform::editor_command::text_editor_command;
+use crate::agents::adapters::folder_files as files;
+use crate::agents::adapters::workspace_open as open;
 use crate::kernel::error::{arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
@@ -18,9 +19,7 @@ pub async fn handle(_state: &AppState, command: &str, args: &Value) -> Option<Ap
             };
             blocking(move || {
                 let directory = existing_directory(&path, "Le dossier à ouvrir dans l’éditeur")?;
-                let mut editor = text_editor_command(&command, &directory).map_err(AppError::new)?;
-                editor.current_dir(&directory);
-                editor.spawn().map(|_| Value::Null).map_err(|_| {
+                open::editor(&command, &directory).map_err(AppError::new)?.map(|()| Value::Null).map_err(|_| {
                     AppError::new("Impossible de lancer l’éditeur. Vérifiez la commande et son installation.")
                 })
             })
@@ -33,8 +32,8 @@ pub async fn handle(_state: &AppState, command: &str, args: &Value) -> Option<Ap
             };
             blocking(move || {
                 let directory = existing_directory(&path, "Le dossier à ouvrir")?;
-                crate::platform::host_open::path(&directory)
-                    .map(|_| Value::Null)
+                open::explorer(&directory)
+                    .map(|()| Value::Null)
                     .map_err(|_| AppError::new("Impossible d’ouvrir le dossier dans l’explorateur."))
             })
             .await
@@ -52,7 +51,7 @@ async fn blocking(work: impl FnOnce() -> AppResult<Value> + Send + 'static) -> A
 
 fn existing_directory(path: &str, subject: &str) -> AppResult<PathBuf> {
     let directory = PathBuf::from(path.trim());
-    if path.trim().is_empty() || !directory.is_dir() {
+    if path.trim().is_empty() || !files::is_folder(&directory) {
         return Err(AppError::new(format!("{subject} est introuvable : {path}")));
     }
     Ok(directory)

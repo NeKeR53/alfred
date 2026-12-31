@@ -3,9 +3,9 @@
 use super::*;
 
 /// Ce qui empêche la fonction de partir, ou `None`.
-pub(super) fn function_problem(space: &Space, reference: &str) -> Option<String> {
+pub(super) fn function_problem(kept: &dyn Runs, space: &Space, reference: &str) -> Option<String> {
     if crate::agents::api::parse(reference).is_some() {
-        return crate::agents::api::scripts::problem(space, reference);
+        return kept.script_problem(space, reference);
     }
     let Some((module, function)) = reference.split_once('/').filter(|(m, f)| valid_id(m) && valid_id(f)) else {
         return Some(format!(
@@ -52,7 +52,7 @@ pub(super) fn page_problem(state: &AppState, space: &Space, automation: &Automat
 }
 
 /// Vérifie la définition contre l’espace ouvert.
-pub(super) fn check(space: &Space, automation: &Automation) -> AppResult<()> {
+pub(super) fn check(kept: &dyn Runs, space: &Space, automation: &Automation) -> AppResult<()> {
     if let Trigger::State { state, params, .. } = &automation.trigger {
         let declared = state.split_once('/').and_then(|(module, id)| {
             space.module(module).ok().and_then(|manifest| manifest.states.iter().find(|s| s.id == id).cloned())
@@ -69,7 +69,7 @@ pub(super) fn check(space: &Space, automation: &Automation) -> AppResult<()> {
     }
     if let Trigger::Calendar(calendar) = &automation.trigger {
         calendar.check()?;
-        if let Some(problem) = crate::agents::api::scripts::problem(space, &calendar.source) {
+        if let Some(problem) = kept.script_problem(space, &calendar.source) {
             return Err(AppError::new(format!("Source d’agenda : {problem}")));
         }
     }
@@ -98,7 +98,7 @@ pub(super) fn check(space: &Space, automation: &Automation) -> AppResult<()> {
                     check_ask(ask).map_err(|error| AppError::new(format!("{label} : {}", error.message)))?;
                 } else if let Some(capability) = &step.capability {
                     check_capability(capability, &step.input, &label)?;
-                } else if let Some(problem) = function_problem(space, &step.function) {
+                } else if let Some(problem) = function_problem(kept, space, &step.function) {
                     return Err(AppError::new(format!("{label} : {problem}")));
                 }
                 check_input(&step.input, index, &label)?;
@@ -121,7 +121,7 @@ pub(super) fn check(space: &Space, automation: &Automation) -> AppResult<()> {
             }
         }
         Action::Script { function, input } => {
-            if let Some(problem) = function_problem(space, function) {
+            if let Some(problem) = function_problem(kept, space, function) {
                 return Err(AppError::new(format!("Script : {problem}")));
             }
             check_input(input, 0, "Script")?;

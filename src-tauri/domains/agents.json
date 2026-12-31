@@ -13,35 +13,5 @@
     "space",
     "studio",
     "voice"
-  ],
-  "todo": {
-    "rising": [
-      "automations"
-    ],
-    "mixed": [
-      "agent_capabilities.rs",
-      "agent_folders.rs",
-      "agent_look.rs",
-      "agent_pages.rs",
-      "agent_panel.rs",
-      "agent_roster.rs",
-      "agent_rules.rs",
-      "agent_scripts.rs",
-      "agent_sessions.rs",
-      "agent_traces.rs",
-      "agent_trash.rs",
-      "agent_undo.rs",
-      "agent_workspace.rs",
-      "api/scripts.rs",
-      "conversations.rs",
-      "delegation.rs",
-      "task_course.rs",
-      "task_output.rs",
-      "watches.rs"
-    ],
-    "long": [
-      "agent_roster.rs",
-      "delegation.rs"
-    ]
-  }
+  ]
 }

@@ -1,6 +1,6 @@
 //! La table `conversations` (base d’Alfred), sans rien décider.
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde_json::Value;
 
 use crate::kernel::app_db;
@@ -116,4 +116,9 @@ pub(in crate::agents) fn running(db: &Connection, space: &str) -> AppResult<Vec<
     )?;
     let rows = statement.query_map(params![space], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?.collect::<Result<_, _>>()?;
     Ok(rows)
+}
+
+/// Une transaction qui retient l’écriture dès son début : rien n’entre entre sa relecture et ses écritures.
+pub(in crate::agents) fn begin_write(db: &mut Connection) -> AppResult<Transaction<'_>> {
+    Ok(db.transaction_with_behavior(TransactionBehavior::Immediate)?)
 }

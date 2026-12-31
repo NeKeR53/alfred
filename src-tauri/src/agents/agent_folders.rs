@@ -26,10 +26,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rusqlite::Connection;
+use crate::kernel::Base;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::agents::adapters::folder_files as files;
 use crate::agents::adapters::agent_folders_store as store;
 use crate::agents::agent_roster::{ALFRED, BUILDER};
 use crate::agents::agent_skill_fence::AgentFolder;
@@ -59,7 +60,7 @@ pub struct GrantedFolder {
 
 #[track_caller]
 
-fn lock_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, Connection>> {
+fn lock_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, Base>> {
     let db = state.app_db()?;
     store::create_tables(&db)?;
     Ok(db)
@@ -123,7 +124,7 @@ pub fn fence_folders(state: &AppState, agent: &str) -> Vec<AgentFolder> {
     folders
         .into_iter()
         .zip(found)
-        .filter(|(_, answer)| answer.is_dir())
+        .filter(|(_, answer)| matches!(answer, Answer::Found { dir: true, .. }))
         .map(|(folder, _)| AgentFolder { path: PathBuf::from(folder.path), writable: folder.writable })
         .collect()
 }
@@ -376,7 +377,7 @@ pub fn instruction_lines(state: &AppState, agent: &str) -> Vec<String> {
 
 /// Chemin court pour la carte : relatif au dossier personnel (« Documents/Factures »), sinon entier.
 fn short_path(path: &Path) -> String {
-    let home = crate::kernel::layout::home_dir().and_then(|home| home.canonicalize().ok());
+    let home = crate::kernel::layout::home_dir().and_then(|home| files::real_path(&home).ok());
     match home.as_ref().and_then(|home| path.strip_prefix(home).ok()) {
         Some(relative) if !relative.as_os_str().is_empty() => relative.to_string_lossy().replace('\\', "/"),
         _ => path.to_string_lossy().to_string(),
@@ -404,7 +405,7 @@ async fn request_folder(state: &AppState, conversation: &str, args: &Value) -> A
     let already = "Ce dossier t’est déjà accordé : sers-t’en.";
     let inside = |dir: &Path| {
         let found = reach::answer(Path::new(wanted.trim()), reach::SHOWN);
-        matches!(found, Answer::Found { real, .. } if dir.canonicalize().is_ok_and(|dir| real.starts_with(dir)))
+        matches!(found, Answer::Found { real, .. } if files::real_path(dir).is_ok_and(|dir| real.starts_with(dir)))
     };
     if crate::kernel::blocking::run(|| state.space().is_ok_and(|space| inside(&space.root))) {
         return Ok(json!({ "already": true, "next": already }));
