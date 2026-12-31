@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use windows::core::{w, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL};
 
-use super::super::{App, Battery, Event, Machine, Playback, Sound};
+use crate::desk::{App, Battery, Event, Machine, Playback, Sound};
 use crate::kernel::error::{AppError, AppResult};
 
 pub(crate) struct Native;
