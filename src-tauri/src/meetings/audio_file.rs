@@ -8,8 +8,8 @@ use std::path::Path;
 use crate::voice::api::audio::{downmix, Resampler, SAMPLE_RATE};
 pub use super::api::to_i16;
 
-pub use crate::voice::api::audio::read_range;
-use crate::voice::api::audio::WAV_HEADER as HEADER;
+pub use crate::platform::wav::read_range;
+use crate::platform::wav::WAV_HEADER as HEADER;
 
 pub type Writer = hound::WavWriter<BufWriter<File>>;
 

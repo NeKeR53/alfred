@@ -4,7 +4,6 @@
 //! d’autres contrats. Un appelant passe par `state.port::<dyn meetings::api::…>()` (`docs/domaines.md`).
 
 
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,10 +15,7 @@ use tokio::sync::oneshot;
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;
 
-/// Voir [`Recording::cutter`].
-pub type Cutter = Box<dyn FnMut(Option<&[f32]>) -> Vec<(u64, u64)> + Send>;
-
-/// L’écoute en cours (réunion ou conversation continue), et le son que les réunions savent lire.
+/// L’écoute en cours (réunion ou conversation continue).
 pub trait Recording: Send + Sync {
     /// Une écoute tourne-t-elle ?
     fn recording(&self) -> bool;
@@ -30,13 +26,6 @@ pub trait Recording: Send + Sync {
     fn dictation(&self, on: bool);
     /// Note sur le passage qui commence à `start_ms` ce qu’il a demandé à `agent`, et où cela en est.
     fn note_ask(&self, state: &AppState, meeting: &str, start_ms: u64, agent: &str, ask: &str) -> AppResult<()>;
-    /// Décode un fichier audio à `rate` Hz, morceau par morceau, tant que `each` rend `true`. `scratch` : fichier de travail.
-    fn read_sound(&self, input: &Path, scratch: &Path, rate: u32, each: &mut dyn FnMut(&[f32]) -> bool) -> Result<u64, String>;
-    /// La découpe d’un son (16 kHz mono) sur ses silences, comme une réunion : avec du son, rend les morceaux terminés
-    /// (bornes en échantillons) ; sans, le dernier.
-    fn cutter(&self) -> Cutter;
-    /// Une phrase qu’un modèle invente sur du bruit ou de la musique, à ne pas garder.
-    fn invented(&self, text: &str) -> bool;
 }
 
 /// Alfred dans l’écoute en cours : ce qu’il vient d’entendre, et le silence écrit pendant qu’il parle.
@@ -54,7 +43,6 @@ pub trait AlfredInMeeting: Send + Sync {
 
 /// Les voix : celles qui sont gardées, et le nom à donner à celles d’une réunion.
 pub trait Voices: Send + Sync {
-    fn names(&self, state: &AppState) -> AppResult<Vec<String>>;
     /// L’empreinte de la voix entendue sur cette piste entre ces instants. Calcul bloquant.
     fn print(&self, state: &AppState, meeting: &str, track: usize, start_ms: u64, end_ms: u64) -> AppResult<Vec<f32>>;
     /// La voix sans nom à demander, hors de celles déjà demandées.
@@ -92,8 +80,6 @@ pub trait Models: Send + Sync {
     fn diarization_installed(&self, state: &AppState) -> bool;
     /// Lance le téléchargement et rend l’état du modèle.
     fn download_diarization(&self, state: &Arc<AppState>) -> Value;
-    /// Le modèle de transcription local qui sert (identifiant, fichier).
-    fn transcription_model(&self, state: &AppState) -> AppResult<(String, PathBuf)>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
