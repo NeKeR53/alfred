@@ -1,9 +1,10 @@
 //! `opencode serve` privé à Alfred : 127.0.0.1, port libre, mot de passe aléatoire passé par l'environnement (jamais
 //! en argument ni dans un journal), appairage dont le jeton reste dans le client Rust. Ce n'est pas le service
 //! d'arrière-plan de l'utilisateur. Repris de OneApp (ADR 0022). `pool.rs` le partage entre les conversations.
-use super::enclosure::Sandbox;
-use super::generated::Client;
-use crate::kernel::error::AppError;
+#[cfg(windows)]
+use crate::agents::opencode::enclosure;
+use crate::agents::opencode::enclosure::Sandbox;
+use crate::agents::opencode::generated::Client;
 use crate::platform::process_tree::OwnedProcess;
 use std::io::{BufRead, BufReader};
 use std::collections::{HashMap, VecDeque};
@@ -14,7 +15,22 @@ use std::{path::Path, process::Stdio, time::{Duration, Instant}};
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
-pub(super) struct Server {
+/// Pourquoi le serveur ne sert pas.
+#[derive(Debug)]
+pub(in crate::agents) enum Failed {
+    /// Il n’a pas été lancé : ce que le système en dit.
+    NotLaunched(String),
+    /// Windows refuse le processus au jeton restreint.
+    #[cfg(windows)]
+    Refused(u32),
+    NoPort,
+    /// Il ne répond pas.
+    Silent,
+    /// Lancé, jamais prêt. `code` : `None` s’il tournait encore, `Some(None)` s’il a été tué.
+    NotStarted { code: Option<Option<i64>>, said: String },
+}
+
+pub(in crate::agents) struct Server {
     pub base_url: String,
     /// Client des requêtes courtes, avec un délai.
     pub api: Client,
@@ -38,7 +54,7 @@ struct Launched {
     base_url: String,
 }
 
-async fn launch(program: &Path, cwd: &str, env: Vec<(&'static str, String)>, password: &str, sandbox: Option<&Sandbox>) -> Result<Launched, AppError> {
+async fn launch(program: &Path, cwd: &str, env: Vec<(&'static str, String)>, password: &str, sandbox: Option<&Sandbox>) -> Result<Launched, Failed> {
     #[cfg(windows)]
     if let Some(Sandbox::Restricted { agent }) = sandbox {
         return restricted(program, cwd, env, password, agent);
@@ -47,15 +63,15 @@ async fn launch(program: &Path, cwd: &str, env: Vec<(&'static str, String)>, pas
 }
 
 /// Lance `opencode serve` par une commande, sous le bac à sable s’il l’enveloppe (Seatbelt, bubblewrap).
-fn direct(program: &Path, cwd: &str, env: Vec<(&'static str, String)>, password: &str, sandbox: Option<&Sandbox>) -> Result<Launched, AppError> {
+fn direct(program: &Path, cwd: &str, env: Vec<(&'static str, String)>, password: &str, sandbox: Option<&Sandbox>) -> Result<Launched, Failed> {
     let port = free_port()?;
     let mut command = match sandbox {
         Some(Sandbox::Wrapped { program: wrapper, args }) => {
-            let mut command = crate::agents::command(wrapper, Some(cwd));
+            let mut command = super::programs::command(wrapper, Some(cwd));
             command.args(args).arg(program);
             command
         }
-        _ => crate::agents::command(program, Some(cwd)),
+        _ => super::programs::command(program, Some(cwd)),
     };
     command
         .args(["serve", "--hostname", "127.0.0.1", "--port", &port.to_string()])
@@ -65,9 +81,9 @@ fn direct(program: &Path, cwd: &str, env: Vec<(&'static str, String)>, password:
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let (mut child, process) = crate::platform::process_tree::spawn(&mut command)
-        .map_err(|error| AppError::new(format!("Impossible de lancer opencode : {error}")))?;
-    let stdout = child.stdout.take().ok_or_else(unavailable)?;
-    let stderr = child.stderr.take().ok_or_else(unavailable)?;
+        .map_err(|error| Failed::NotLaunched(error.to_string()))?;
+    let stdout = child.stdout.take().ok_or(Failed::Silent)?;
+    let stderr = child.stderr.take().ok_or(Failed::Silent)?;
     Ok(Launched {
         process,
         outputs: vec![Box::new(stdout), Box::new(stderr)],
@@ -79,11 +95,11 @@ fn direct(program: &Path, cwd: &str, env: Vec<(&'static str, String)>, password:
 /// Windows : lance `opencode serve` avec le jeton restreint de l’agent (`enclosure_windows.rs`) ; ses commandes en
 /// héritent. Alfred le joint sur la boucle locale, comme un serveur partagé.
 #[cfg(windows)]
-fn restricted(program: &Path, cwd: &str, env: Vec<(&'static str, String)>, password: &str, agent: &str) -> Result<Launched, AppError> {
+fn restricted(program: &Path, cwd: &str, env: Vec<(&'static str, String)>, password: &str, agent: &str) -> Result<Launched, Failed> {
     use super::enclosure_windows as windows;
     let port = free_port()?;
-    let failed = |error: String| AppError::new(format!("Impossible de lancer opencode : {error}"));
-    let sid = windows::Sid::parse(&super::enclosure::agent_sid(agent)).map_err(failed)?;
+    let failed = Failed::NotLaunched;
+    let sid = windows::Sid::parse(&enclosure::agent_sid(agent)).map_err(failed)?;
     let token = windows::restricted_token(&sid).map_err(failed)?;
     // L’environnement complet d’Alfred, puis celui du serveur. Git Bash (msys) ne démarre pas sous un jeton restreint :
     // les commandes de l’agent passent par PowerShell, qu’OpenCode sait conduire (`SHELL`).
@@ -106,7 +122,10 @@ fn restricted(program: &Path, cwd: &str, env: Vec<(&'static str, String)>, passw
     };
     let spawned = windows::spawn(launch);
     drop(token);
-    let spawned = spawned.map_err(failed)?;
+    let spawned = spawned.map_err(|cause| match cause {
+        windows::Unlaunched::Setup(error) => Failed::NotLaunched(error),
+        windows::Unlaunched::Refused(error) => Failed::Refused(error),
+    })?;
     let process = crate::platform::process_tree::adopt(spawned.pid);
     let handle = spawned.process;
     Ok(Launched {
@@ -134,22 +153,18 @@ fn random_secret() -> String {
     )
 }
 
-fn free_port() -> Result<u16, AppError> {
+fn free_port() -> Result<u16, Failed> {
     std::net::TcpListener::bind("127.0.0.1:0")
         .and_then(|listener| listener.local_addr())
         .map(|address| address.port())
-        .map_err(|_| AppError::new("Aucun port local n’est disponible."))
+        .map_err(|_| Failed::NoPort)
 }
 
-pub(super) fn unavailable() -> AppError {
-    AppError::new("Le serveur OpenCode d’Alfred ne répond pas.")
-}
-
-fn http(secret: &str, timeout: Option<Duration>) -> Result<reqwest013::Client, AppError> {
+fn http(secret: &str, timeout: Option<Duration>) -> Result<reqwest013::Client, Failed> {
     use base64::Engine;
     let basic = base64::engine::general_purpose::STANDARD.encode(format!("opencode:{secret}"));
     let mut value = reqwest013::header::HeaderValue::from_str(&format!("Basic {basic}"))
-        .map_err(|_| unavailable())?;
+        .map_err(|_| Failed::Silent)?;
     value.set_sensitive(true);
     let mut headers = reqwest013::header::HeaderMap::new();
     headers.insert(reqwest013::header::AUTHORIZATION, value);
@@ -160,7 +175,7 @@ fn http(secret: &str, timeout: Option<Duration>) -> Result<reqwest013::Client, A
     if let Some(timeout) = timeout {
         builder = builder.timeout(timeout);
     }
-    builder.build().map_err(|_| unavailable())
+    builder.build().map_err(|_| Failed::Silent)
 }
 
 /// Garde les dernières lignes dites par le serveur, bornées.
@@ -176,24 +191,6 @@ fn keep_line(said: &Mutex<VecDeque<String>>, line: String) {
     }
 }
 
-/// Le serveur n’a pas démarré : ce qui s’est passé, et ce qu’OpenCode en a dit. `code` : `None` s’il tournait encore,
-/// `Some(None)` s’il a été tué.
-fn not_started(code: Option<Option<i64>>, said: &str) -> AppError {
-    let reason = match code {
-        None => crate::kernel::i18n::fr("aucune réponse en 30 secondes").to_string(),
-        Some(None) => crate::kernel::i18n::fr("arrêté par le système").to_string(),
-        // Codes NTSTATUS de Windows : lisibles en hexadécimal.
-        Some(Some(code)) => {
-            let code = if code > 0xFFFF { format!("0x{code:08X}") } else { code.to_string() };
-            crate::kernel::i18n::fr(format!("arrêté avec le code {code}"))
-        }
-    };
-    if said.is_empty() {
-        return AppError::new(format!("OpenCode n’a pas démarré son serveur local : {reason}."));
-    }
-    AppError::new(format!("OpenCode n’a pas démarré son serveur local : {reason}. OpenCode dit : {said}"))
-}
-
 impl Server {
     /// Lance le serveur avec `env` (réglages communs à ses sessions) et l'appaire. Avec `sandbox`, le serveur et tout ce
     /// qu’il lance restent dans le bac à sable de la clôture (`enclosure.rs`).
@@ -202,7 +199,7 @@ impl Server {
         cwd: &str,
         env: Vec<(&'static str, String)>,
         sandbox: Option<&Sandbox>,
-    ) -> Result<Self, AppError> {
+    ) -> Result<Self, Failed> {
         let password = random_secret();
         let launched = launch(program, cwd, env, &password, sandbox).await?;
         let (ready_sender, mut ready) = tokio::sync::mpsc::unbounded_channel::<()>();
@@ -249,7 +246,7 @@ impl Server {
             server.stop();
             let said = said.lock().map(|lines| lines.iter().cloned().collect::<Vec<_>>().join("\n")).unwrap_or_default().replace(&password, "***");
             log::warn!("opencode serve non démarré ({}, bac à sable : {}) : fin {code:?}, sortie : {said}", program.display(), sandbox.is_some());
-            return Err(not_started(code, &said));
+            return Err(Failed::NotStarted { code, said });
         }
         if let Err(error) = server.pair(&password).await {
             server.stop();
@@ -260,13 +257,13 @@ impl Server {
 
     /// `POST /api/pair` (mot de passe) puis `GET /auth/connect/{code}` : le jeton de session
     /// rendu remplace le mot de passe dans les clients.
-    async fn pair(&mut self, password: &str) -> Result<(), AppError> {
+    async fn pair(&mut self, password: &str) -> Result<(), Failed> {
         let authed =
             Client::new_with_client(&self.base_url, http(password, Some(REQUEST_TIMEOUT))?);
         let code = authed
             .server_pair()
             .await
-            .map_err(|_| unavailable())?
+            .map_err(|_| Failed::Silent)?
             .into_inner();
         let mut headers = reqwest013::header::HeaderMap::new();
         headers.insert(
@@ -278,11 +275,11 @@ impl Server {
             .no_proxy()
             .timeout(REQUEST_TIMEOUT)
             .build()
-            .map_err(|_| unavailable())?;
+            .map_err(|_| Failed::Silent)?;
         let session = Client::new_with_client(&self.base_url, anonymous)
             .server_connect(&code.code)
             .await
-            .map_err(|_| unavailable())?
+            .map_err(|_| Failed::Silent)?
             .into_inner();
         self.api =
             Client::new_with_client(&self.base_url, http(&session.token, Some(REQUEST_TIMEOUT))?);
@@ -310,6 +307,11 @@ impl Server {
     }
 }
 
+/// Configuration en ligne d’OpenCode que l’utilisateur a dans son environnement.
+pub(in crate::agents) fn user_config_content() -> Option<String> {
+    std::env::var("OPENCODE_CONFIG_CONTENT").ok()
+}
+
 #[cfg(test)]
 #[cfg(unix)]
 mod tests {
@@ -324,7 +326,7 @@ mod tests {
         std::fs::write(&program, "#!/bin/sh\necho \"EPERM $OPENCODE_SERVER_PASSWORD\" >&2\nexit 3\n").unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         let started = Instant::now();
-        let error = Server::start(&program, &dir.path().to_string_lossy(), Vec::new(), None).await.unwrap_err();
+        let error = crate::kernel::error::AppError::from(Server::start(&program, &dir.path().to_string_lossy(), Vec::new(), None).await.unwrap_err());
         assert!(error.message.contains("arrêté avec le code 3") && error.message.contains("EPERM ***"), "{}", error.message);
         assert!(started.elapsed() < Duration::from_secs(10));
     }

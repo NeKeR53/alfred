@@ -4,7 +4,7 @@
 //! (`.bun\bin\opencode.exe`), npm et pnpm (`opencode.cmd`), WinGet (lien). Un serveur partagé s’en contente. Sous le
 //! jeton restreint d’un agent, le raccourci se lance mais n’a pas le droit de lire le vrai programme, rangé dans un
 //! autre dossier : le serveur meurt aussitôt. Alfred lance donc le vrai programme et ouvre son dossier.
-use super::enclosure::real;
+use super::programs::real;
 use std::path::{Path, PathBuf};
 
 /// Vrai programme derrière `program`, liens suivis. Un raccourci inconnu reste tel quel.

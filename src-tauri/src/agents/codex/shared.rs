@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 use tokio::sync::watch;
 
 use super::{connect, Inner, Rpc};
+use crate::agents::adapters::{app_runtime, folders};
 use crate::agents::pool::{Pool, Pooled};
 use crate::kernel::error::AppResult;
 
@@ -184,7 +185,7 @@ impl Router {
             router.unloaded(&thread);
         };
         // Hors d’un runtime aussi : la fermeture d’Alfred ferme ses conversations.
-        drop(tauri::async_runtime::spawn(crate::kernel::blocking::off_workers(work)));
+        app_runtime::spawn(crate::kernel::blocking::off_workers(work));
     }
 }
 
@@ -193,7 +194,7 @@ impl Router {
 /// `env` : le même pour toutes les conversations de ces réglages.
 pub(super) async fn borrow(program: &Path, dir: &Path, config: Vec<String>, env: Vec<(&'static str, String)>) -> AppResult<Lease> {
     POOL.borrow((program.to_owned(), config.clone()), async || {
-        tokio::fs::create_dir_all(dir).await?;
+        folders::create(dir).await?;
         let router = Arc::new(Router::default());
         let (dispatching, exiting) = (router.clone(), router.clone());
         let rpc = connect(
