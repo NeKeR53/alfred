@@ -2,6 +2,7 @@
 //! navigation affichée est calculée à partir des manifestes des modules et des réglages de l’espace.
 
 mod adapters;
+mod manifests;
 pub(crate) mod backups;
 pub(crate) mod badges;
 pub(crate) mod composants;
@@ -35,6 +36,6 @@ mod snapshot;
 mod tests;
 
 pub use api::*;
-pub use adapters::store::*;
+pub use manifests::forget_manifests;
 pub use crate::kernel::space::*;
 use crate::kernel::space::check_id;
