@@ -31,6 +31,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::adapters::speaker::{Fault, Output};
+use super::adapters::worker_exit::quit;
 use super::tts::VoiceRef;
 
 /// Premier argument ; suivent le modèle, son codec, l'enregistrement, son texte, la langue, puis `gpu` ou `cpu`.
@@ -153,17 +154,6 @@ fn reply(message: Value) {
     }
 }
 
-/// Sort sans passer par les destructeurs globaux du moteur : un calcul peut encore être en cours.
-fn quit() -> ! {
-    #[cfg(unix)]
-    // SAFETY : termine le processus, sans rien d'autre.
-    unsafe {
-        libc::_exit(0)
-    }
-    #[cfg(not(unix))]
-    std::process::exit(0)
-}
-
 /// Le processus, jusqu'à la fin de son entrée.
 pub fn main(args: Vec<std::ffi::OsString>) -> i32 {
     let [talker, codec, reference, text, language, mode] = &args[..] else { return 2 };
@@ -194,17 +184,18 @@ impl Synthesis for Broken {
 
 #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
 fn load(talker: &Path, codec: &Path, reference: &Path, text: &str, language: String, cpu_only: bool) -> Result<Box<dyn Synthesis + Send>, String> {
+    use super::adapters::qwen_engine::{self, Engine, Voice};
     struct Qwen {
-        engine: qwentts_sys::Engine,
-        voice: qwentts_sys::Voice,
+        engine: Engine,
+        voice: Voice,
         language: String,
-        cloned: Mutex<Cloned<qwentts_sys::Voice>>,
+        cloned: Mutex<Cloned<Voice>>,
     }
     impl Synthesis for Qwen {
         fn speak(&self, sentence: &Sentence) -> Result<(), String> {
             let mut cloned = self.cloned.lock().map_err(|_| crate::kernel::i18n::fr("synthèse interrompue").to_string())?;
             let voice = cloned.voice_of(&self.voice, sentence, |wanted| {
-                let samples = super::resample::read_wav(&wanted.reference, qwentts_sys::RATE)?;
+                let samples = super::resample::read_wav(&wanted.reference, qwen_engine::RATE)?;
                 self.engine.clone_voice(&samples, &wanted.text)
             });
             self.engine
@@ -218,11 +209,10 @@ fn load(talker: &Path, codec: &Path, reference: &Path, text: &str, language: Str
                     },
                     || sentence.cancelled.load(Ordering::SeqCst),
                 )
-                .map(|_| ())
         }
     }
-    let samples = super::resample::read_wav(reference, qwentts_sys::RATE)?;
-    let engine = qwentts_sys::Engine::load(talker, codec, cpu_only)?;
+    let samples = super::resample::read_wav(reference, qwen_engine::RATE)?;
+    let engine = Engine::load(talker, codec, cpu_only)?;
     let voice = engine.clone_voice(&samples, text)?;
     let qwen = Qwen { engine, voice, language, cloned: Mutex::default() };
     // Préchauffage : la première génération compile le calcul de la carte graphique.
@@ -627,7 +617,7 @@ mod tests {
     #[test]
     fn the_engine_loads_with_the_application() {
         for cpu_only in [true, false] {
-            let error = qwentts_sys::Engine::load(Path::new("absent.gguf"), Path::new("absent.gguf"), cpu_only).err().unwrap();
+            let error = crate::voice::adapters::qwen_engine::Engine::load(Path::new("absent.gguf"), Path::new("absent.gguf"), cpu_only).err().unwrap();
             assert!(!error.contains("dll") && !error.contains("introuvable") && !error.contains("inattendue"), "{error}");
         }
     }

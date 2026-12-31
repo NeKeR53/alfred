@@ -11,10 +11,9 @@ use std::io::{BufRead, BufReader, Write};
 use std::sync::{mpsc, Arc, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
-use transcribe_cpp::{
-    init_backends_with, Backend, BackendMask, CancelToken, Error, Feature, Model, RunOptions, SessionOptions,
-};
 
+use crate::voice::adapters::dictation_engine::{self, Cancel, Engine, Heard, Outcome};
+use crate::voice::adapters::worker_exit::quit;
 use crate::voice::stt::Word;
 
 /// Premier argument qui fait de l'exécutable le processus de dictée ; suivent le modèle, puis `gpu` ou `cpu`.
@@ -64,17 +63,6 @@ fn send(reply: &Reply) {
     }
 }
 
-/// Sort sans passer par les destructeurs globaux du moteur : un calcul peut encore être en cours.
-fn quit() -> ! {
-    #[cfg(unix)]
-    // SAFETY : termine le processus, sans rien d'autre.
-    unsafe {
-        libc::_exit(0)
-    }
-    #[cfg(not(unix))]
-    std::process::exit(0)
-}
-
 /// Cœurs donnés au calcul sur le processeur : la moitié des cœurs logiques, entre 4 et 8.
 fn threads() -> i32 {
     // Le banc d’essai limite la charge de la machine.
@@ -86,16 +74,10 @@ fn threads() -> i32 {
     (logical / 2).clamp(4, 8) as i32
 }
 
-/// Charge les moteurs : tous, ou le processeur seul (aucun pilote graphique n'est alors touché).
-fn init(cpu_only: bool) -> Result<(), Error> {
-    let mask = if cpu_only { BackendMask::for_backend(Backend::Cpu) } else { BackendMask::ALL };
-    init_backends_with(None::<&std::path::Path>, mask)
-}
-
 /// Ce que l'audio en cours et les audios en attente ont d'annulé.
 #[derive(Default)]
 struct Cancels {
-    running: Option<(u64, CancelToken)>,
+    running: Option<(u64, Cancel)>,
     ids: HashSet<u64>,
 }
 
@@ -112,26 +94,22 @@ struct Job {
 pub fn main(args: Vec<std::ffi::OsString>) -> i32 {
     let Some(path) = args.first() else { return 2 };
     let cpu_only = args.get(1).is_some_and(|mode| mode == "cpu");
-    let fatal = |error: Error| {
-        send(&Reply::Fatal { message: error.to_string() });
+    let fatal = |message: String| {
+        send(&Reply::Fatal { message });
         1
     };
-    if let Err(error) = init(cpu_only) {
+    if let Err(error) = dictation_engine::init(cpu_only) {
         return fatal(error);
     }
-    let model = match Model::load(path) {
-        Ok(model) => model,
+    let mut engine = match Engine::load(std::path::Path::new(path), threads()) {
+        Ok(engine) => engine,
         Err(error) => return fatal(error),
     };
-    let mut session = match model.session_with(&SessionOptions { n_threads: threads(), ..Default::default() }) {
-        Ok(session) => session,
-        Err(error) => return fatal(error),
-    };
-    let languages = model.capabilities().map(|capabilities| capabilities.languages).unwrap_or_default();
+    let languages = engine.languages();
     // Parakeet seul : mesuré, vocabulaire ou texte soufflé doublent presque le temps de Whisper ; Parakeet n'en perd pas.
-    let parakeet = model.arch() == "parakeet";
-    let takes_names = parakeet && model.supports(Feature::Vocabulary);
-    send(&Reply::Ready { backend: model.backend() });
+    let parakeet = engine.architecture() == "parakeet";
+    let takes_names = parakeet && engine.takes_vocabulary();
+    send(&Reply::Ready { backend: engine.backend() });
 
     let cancels = Arc::new(Mutex::new(Cancels::default()));
     let (queue, jobs) = mpsc::channel::<Job>();
@@ -142,7 +120,7 @@ pub fn main(args: Vec<std::ffi::OsString>) -> i32 {
         quit();
     });
     for Job { id, language, names, samples } in jobs {
-        let token = CancelToken::new();
+        let token = Cancel::new();
         {
             let mut cancels = cancels.lock().unwrap_or_else(PoisonError::into_inner);
             if cancels.ids.remove(&id) {
@@ -150,28 +128,29 @@ pub fn main(args: Vec<std::ffi::OsString>) -> i32 {
             }
             cancels.running = Some((id, token.clone()));
         }
-        session.set_cancel_token(&token);
         let vocabulary = if takes_names { names } else { Vec::new() };
-        let options = RunOptions { language: hint(&language, &languages), vocabulary, ..Default::default() };
-        let result = session.run(&samples, &options);
+        let result = engine.run(&samples, hint(&language, &languages), vocabulary, &token);
         cancels.lock().unwrap_or_else(PoisonError::into_inner).running = None;
-        match result {
-            Ok(transcript) => {
-                let sure = mean(transcript.tokens.iter().map(|token| token.p)).filter(|_| parakeet);
-                send(&Reply::Text { id, text: transcript.text, sure, words: words(&transcript.words) })
-            }
-            // Coupé par la limite du modèle ou une répétition : ce qui est dit vaut mieux que rien.
-            Err(Error::OutputTruncated { partial: Some(partial), .. } | Error::OutputRepetition { partial: Some(partial), .. }) => {
-                send(&Reply::Text { id, text: partial.text, sure: None, words: words(&partial.words) })
-            }
-            Err(error) => send(&Reply::Failed { id, message: error.to_string() }),
-        }
+        send(&answer(id, result, parakeet));
     }
     0
 }
 
-fn words(words: &[transcribe_cpp::Word]) -> Vec<Word> {
-    words.iter().map(|word| Word(word.t0_ms.max(0) as u64, word.t1_ms.max(0) as u64, word.text.trim().to_string())).collect()
+/// La réponse à une demande. `parakeet` : sa sûreté se mesure.
+fn answer(id: u64, result: Outcome, parakeet: bool) -> Reply {
+    match result {
+        Outcome::Whole(heard) => {
+            let sure = mean(heard.probabilities.iter().copied()).filter(|_| parakeet);
+            Reply::Text { id, sure, words: words(&heard), text: heard.text }
+        }
+        // Coupé par la limite du modèle ou une répétition : ce qui est dit vaut mieux que rien.
+        Outcome::Cut(heard) => Reply::Text { id, sure: None, words: words(&heard), text: heard.text },
+        Outcome::Failed(message) => Reply::Failed { id, message },
+    }
+}
+
+fn words(heard: &Heard) -> Vec<Word> {
+    heard.words.iter().map(|(from, to, text)| Word((*from).max(0) as u64, (*to).max(0) as u64, text.trim().to_string())).collect()
 }
 
 fn mean(values: impl Iterator<Item = f32>) -> Option<f32> {
@@ -224,8 +203,8 @@ mod tests {
     /// Les moteurs se chargent avec l'application, DLL comprises sous Windows.
     #[test]
     fn the_engines_load_with_the_application() {
-        init(true).unwrap();
-        assert!(transcribe_cpp::backend_available(Backend::Cpu));
+        dictation_engine::init(true).unwrap();
+        assert!(dictation_engine::processor_available());
     }
 
     #[test]
