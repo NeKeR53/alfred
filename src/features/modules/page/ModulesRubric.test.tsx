@@ -11,14 +11,14 @@ vi.mock("../../../lib/native");
 import { SocleProvider } from "socle-ui";
 import { invoke, onNativeEvent } from "../../../lib/native";
 import { SETTINGS_SECTION } from "../../../shell/navigationLayout";
+import { useModulesPage } from "../../../shell/openModules";
 import { useShell } from "../../../shell/store";
+import { type UpdatePolicies, usePolicies } from "../../../shell/updatePolicy";
+import { useModules } from "../../moduleStore/store";
 import { InstallPanel, useInstall } from "../../setup/install";
 import { useOnboarding } from "../../setup/Onboarding";
 import { renderSections } from "../../space/sections.test-helper";
-import { type UpdatePolicies, usePolicies } from "../../updates/policy";
-import { useModules } from "../store";
 import { useDiscoverView, useInstalledView } from "./ModulesRubric";
-import { useModulesPage } from "./open";
 
 let calls: Array<{ command: string; args: Record<string, unknown> }>;
 let moduleInstall: () => Promise<unknown>;

@@ -8,7 +8,7 @@
  */
 
 import type { Hue } from "socle-ui";
-import type { AgentDrawing } from "../roster/light";
+import type { AgentDrawing } from "../../lib/types";
 import { ALFRED_AGENT } from "../roster/light";
 import type { ActivitiesView, PillActivity, PillCard, PillTask } from "./activities";
 

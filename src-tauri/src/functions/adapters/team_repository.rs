@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::kernel::atomic::remove_tree;
+use crate::kernel::adapters::atomic::remove_tree;
 use crate::kernel::error::{AppError, AppResult};
 use crate::platform::{git, git_network};
 
@@ -33,7 +33,7 @@ pub(in crate::functions) fn write_file(dir: &Path, file: &Path, text: &str) -> A
 
 /// Retire un fichier ; déjà absent, rien à faire.
 pub(in crate::functions) fn remove_file(file: &Path) -> std::io::Result<()> {
-    crate::kernel::best_effort::missing_ok(std::fs::remove_file(file))
+    crate::kernel::adapters::best_effort::missing_ok(std::fs::remove_file(file))
 }
 
 pub(in crate::functions) fn is_cloned(clone: &Path) -> bool {
@@ -72,4 +72,9 @@ pub(in crate::functions) fn moved_on(error: &AppError) -> bool {
 /// L’erreur de git, dite avec ce qu’Alfred faisait.
 pub(in crate::functions) fn explained(error: AppError, action: &str) -> AppError {
     git_network::explain_remote(error, action)
+}
+
+/// Retire la copie du dépôt d’un module ; un échec est journalisé.
+pub(in crate::functions) fn discard_clone(dir: &Path) {
+    crate::kernel::adapters::atomic::remove_tree_or_log(dir);
 }

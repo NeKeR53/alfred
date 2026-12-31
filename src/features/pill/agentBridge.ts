@@ -17,6 +17,7 @@
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { windowOwned } from "../../lib/windowOwned";
+import { openSettings } from "../../shell/openSettings";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
 import {
@@ -34,7 +35,6 @@ import {
   waitForTurn,
 } from "../agent/api";
 import { letOwnerClaimFirst, openConversation, runsHere } from "../automations/api";
-import { openSettings } from "../settings/api";
 import { hush, isSpokenRequest } from "../voice/api";
 import { core, coreEvents } from "./core";
 import { threadTarget } from "./waiting";

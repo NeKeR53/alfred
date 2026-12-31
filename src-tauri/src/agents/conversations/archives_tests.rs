@@ -300,6 +300,6 @@ fn the_hidden_subject_line_stays_out_of_memory() {
     });
     let ports = crate::kernel::ports::Ports::default();
     crate::entry::assembly::connect(&ports);
-    let note = super::said(&turn, ports.get::<dyn crate::pill::api::Exchanges>().as_ref());
+    let note = super::said(&turn, ports.get::<dyn crate::kernel::contracts::user::Exchanges>().as_ref());
     assert!(note.ends_with("3 images sont prêtes.\n") && !note.contains("sujet"), "{note}");
 }

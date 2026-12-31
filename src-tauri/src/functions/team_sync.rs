@@ -445,7 +445,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 }
                 let lock = running(&clone_dir(&state, &space, &module));
                 let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                crate::kernel::atomic::remove_tree_or_log(&clone_dir(&state, &space, &module));
+                repository::discard_clone(&clone_dir(&state, &space, &module));
                 // La première synchronisation dit tout de suite si l’adresse et les accès sont bons.
                 let first = sync_module(&state, &space, &module);
                 let mut current = status(&state, &space, &module)?;
@@ -461,7 +461,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     all.remove(&link_key(&space, &module));
                     save_links(&state, &all)?;
                 }
-                crate::kernel::atomic::remove_tree_or_log(&clone_dir(&state, &space, &module));
+                repository::discard_clone(&clone_dir(&state, &space, &module));
                 // Sans dépôt, l’état de référence n’a plus de sens : il repartira de zéro au prochain lien.
                 if let Ok(db) = space.open_database() {
                     let _ = store::ensure_state_table(&db);

@@ -4,7 +4,7 @@
  */
 import { isAutomationRun } from "./backgroundWork";
 import { type Conversation, type ConversationHeader, hasNativeAgent } from "./model";
-import type { RunningPassage } from "./passages";
+import type { RunningPassage } from "./slots";
 import { stopPassage, stopWork } from "./stopWork";
 import { useAgents } from "./store";
 

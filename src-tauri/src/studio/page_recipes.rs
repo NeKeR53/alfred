@@ -371,10 +371,10 @@ struct StoredPlan {
 pub fn mark_placed(space: &crate::kernel::space::Space, reference: &str, plan: Option<LayoutPlan>) {
     let file = plan_file(space, reference);
     if let Some(parent) = file.parent() {
-        crate::kernel::best_effort::create_dir_all(parent);
+        crate::kernel::adapters::best_effort::create_dir_all(parent);
     }
     if let Ok(text) = serde_json::to_string_pretty(&StoredPlan { plan }) {
-        crate::kernel::best_effort::write(&file, text);
+        crate::kernel::adapters::best_effort::write(&file, text);
     }
 }
 

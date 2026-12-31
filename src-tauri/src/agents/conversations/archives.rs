@@ -213,7 +213,7 @@ fn note_place(header: &Value) -> (String, String, String) {
 }
 
 /// Les messages d’un échange, sans l’activité : ce que l’utilisateur et l’agent se sont dit.
-fn said(turn: &Value, exchanges: &dyn crate::pill::api::Exchanges) -> String {
+fn said(turn: &Value, exchanges: &dyn crate::kernel::contracts::user::Exchanges) -> String {
     let when = DateTime::from_timestamp_millis(at(turn)).unwrap_or_default().with_timezone(&Local);
     let replies: Vec<String> = turn["items"]
         .as_array()
@@ -236,7 +236,7 @@ fn note_all(state: &AppState, space: &str) -> AppResult<()> {
         return Ok(());
     }
     let has_secret_module = !state.port::<dyn crate::ai::api::Secrecy>().secret_modules(state).is_empty();
-    let exchanges = state.port::<dyn crate::pill::api::Exchanges>();
+    let exchanges = state.port::<dyn crate::kernel::contracts::user::Exchanges>();
     for (id, header) in pending {
         let header: Value = serde_json::from_str(&header)?;
         let (agent, source, place) = note_place(&header);

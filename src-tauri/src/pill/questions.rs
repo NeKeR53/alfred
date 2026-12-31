@@ -18,7 +18,7 @@ use super::{consent, gestures, prepared, voices};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::i18n;
 
-pub use super::api::{MAX_CHOICES, MAX_CONTEXT, MAX_LABEL, MAX_QUESTION, MAX_TITLE};
+pub use crate::automations::api::{MAX_CHOICES, MAX_CONTEXT, MAX_LABEL, MAX_QUESTION, MAX_TITLE};
 pub const MAX_DETAIL: usize = 70;
 pub const MAX_ITEMS: usize = 4;
 /// Une suite à lire, sans bouton (photos, diapositives, AP-92) : elle se montre en présentation.

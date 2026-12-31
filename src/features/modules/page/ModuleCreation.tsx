@@ -6,13 +6,13 @@ import { RefreshCw } from "lucide-react";
 import type { SettingsSection } from "socle-ui";
 import { useT } from "../../../i18n";
 import { errorMessage } from "../../../lib/errors";
+import type { Provider } from "../../../lib/harnessTypes";
 import type { ModuleSummary } from "../../../lib/types";
 import { notify } from "../../../shell/notifications";
-import type { ModelChoice, Provider } from "../../agent/api";
-import { type ImposedAgent, setImposedAgent } from "../../agent/api";
+import { type UpdatePolicy, usePolicies } from "../../../shell/updatePolicy";
+import { type ImposedAgent, type ModelChoice, setImposedAgent } from "../../agent/api";
 import { useAgentChoiceRow } from "../../agentSettings/api";
-import { type UpdatePolicy, usePolicies } from "../../updates/api";
-import { moduleActions, useModules } from "../store";
+import { moduleActions, useModules } from "../../moduleStore/api";
 
 const icon = { size: 16, "aria-hidden": true } as const;
 

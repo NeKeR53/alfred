@@ -12,13 +12,13 @@ import { Row, Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import {
+  type AiSetupStep,
   configureModule,
   describeRecommended,
   downloadLocalModel,
   readLocalModels,
   setModuleProvider,
 } from "../aiModels/api";
-import type { AiSetupStep } from "./core";
 
 /** Ce qui fait tourner la fonctionnalité, en une phrase. */
 export function describeAiStep(step: AiSetupStep): string {

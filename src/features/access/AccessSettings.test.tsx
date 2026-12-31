@@ -8,7 +8,7 @@ import { invoke, onNativeEvent } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { useModules } from "../modules/store";
+import { useModules } from "../moduleStore/store";
 import type { Grant } from "../space/SpaceSettings";
 import { renderSections } from "../space/sections.test-helper";
 import { useAccessSections } from "./AccessSettings";

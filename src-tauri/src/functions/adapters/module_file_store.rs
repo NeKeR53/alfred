@@ -67,3 +67,8 @@ pub(in crate::functions) fn copy_out(file: &Path, target: &str) -> std::io::Resu
 pub(in crate::functions) fn open_with_system(path: &Path) -> AppResult<()> {
     crate::platform::host_open::open_with_system(path, false)
 }
+
+/// Retire le dossier d’un fichier dont l’écriture a échoué.
+pub(in crate::functions) fn discard_folder(dir: &Path) {
+    crate::kernel::adapters::best_effort::remove_dir_all(dir);
+}

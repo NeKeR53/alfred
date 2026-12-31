@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { isSecondaryWindow } from "../../shell/pageWindowMode";
-import { countPendingUpdates, startModules, useModules } from "./store";
+import { countPendingUpdates, startModules, useModules } from "../moduleStore/api";
 
 /**
  * Nombre de mises à jour disponibles, hors modules figés et bloqués. Démarre la couche de données des modules : une

@@ -59,7 +59,11 @@ platform (git, processus, éditeur…) ──▶ kernel (erreurs, textes, état,
   (« ouvrir la pastille »), et les données échangées. Ni SQL, ni Tauri, ni HTTP, ni type d’une librairie.
 - `<domaine>/provide.rs` : le domaine tient ses traits avec son propre code, et `register` les enregistre.
 - `entry/assembly.rs` relie tous les domaines au démarrage.
-- L’appelant : `state.port::<dyn pill::api::Attention>().ask(state, …)`. Un essai enregistre un faux à la place.
+- L’appelant : `state.port::<dyn agents::api::Roster>().agent_of(state, …)`. Un essai enregistre un faux à la place.
+- Ce que presque tous les domaines demandent à ceux d’au-dessus est dans le noyau, `kernel/contracts/` : parler à
+  l’utilisateur (`user`, tenu par `pill`) et ce que seule l’application sait faire (`app`, tenu par `entry`).
+- La technique du noyau est dans `kernel/adapters/`. `atomic`, `best_effort` et `kept_json` servent aux adaptateurs de
+  tous les domaines : le métier ne les cite pas.
 
 ## Le métier et la technique
 
@@ -110,31 +114,40 @@ fonctionnalités (features/<nom>)  ──▶  contrat d’une autre (features/<a
 shell (états partagés, navigation)  ──▶  runtime, sdk, kit  ──▶  lib, i18n
 ```
 
-| Domaine | Fonctionnalités |
+| Domaine (du plus bas au plus haut) | Fonctionnalités |
 | --- | --- |
-| `agents` | agent, agentSettings, roster |
-| `accounts` | access, clients, vault |
-| `ai` | aiModels |
-| `automations` | automations |
-| `functions` | functions, jobs, journal, schedules, states, teamSync, webhooks |
-| `marketplace` | updates |
-| `meetings`, `memory`, `pill`, `voice` | la fonctionnalité du même nom |
-| `skills` | scripts, skills |
 | `space` | navigation, space |
-| `studio` | modules, profile, setup |
-| `entry` (écrans qui rassemblent) | activity, background, palette, settings |
+| `accounts` | clients, vault |
+| `ai` | aiModels |
+| `memory`, `functions`, `skills` | memory ; functions, jobs, journal, schedules, states, teamSync, webhooks ; scripts, skills |
+| `studio` | moduleStore, profile, setup |
+| `voice` | voice |
+| `agents` | agent, agentSettings, roster |
+| `automations`, `meetings`, `pill` | la fonctionnalité du même nom |
+| `entry` (écrans qui rassemblent) | access, activity, agentPanel, background, modules, palette, settings |
 
+- Une fonctionnalité ne cite que son domaine et ceux d’au-dessus d’elle dans ce tableau (`order`), et jamais en rond.
+  Quand le besoin va dans l’autre sens : la chose est mal placée (elle descend dans la fonctionnalité la plus basse,
+  `shell` ou `lib`), c’est un fait à annoncer, ou la fonctionnalité du dessous déclare une prise dans
+  `features/<nom>/slots.ts`, remplie par `app/register.ts`. La fenêtre de la pastille ne remplit aucune prise : elle
+  ne monte aucun écran qui en a besoin. Un essai qui rend un tel écran seul importe `app/register`.
 - `api.ts` est le contrat : il ne fait que reprendre ce que les autres citent. Une page s’offre par un chargeur
   (`loadX = () => import(…)`), jamais par un ré-export : elle reste hors du premier chargement.
 - Rollup ne garde d’un contrat que ce qui sert (`featureTreeShakingPlugin`, `vite.config.ts`). Un module d’une
   fonctionnalité n’est donc jamais importé pour son seul effet.
 - `light.ts` est le contrat de la fenêtre de la pastille, qui a son propre paquet : rien de lourd n’y entre.
-- `core.ts` est la seule prise d’une fonctionnalité sur le cœur (commandes et événements). Ouvrir l’interface dans un
-  navigateur, loin du cœur, se fait là et dans `lib/native.ts`.
+- `core.ts` est l’adaptateur : commandes et événements du cœur, Tauri, navigateur. Une fonctionnalité a le sien, la
+  fenêtre principale a `app/core.ts`, la coquille en a un par sujet dans `shell/core/`. Une fonction par intention. Il
+  ne décide rien : une règle vit dans un fichier à côté et se prouve sans le cœur.
+- `lib` est l’adaptateur commun : `lib/native.ts` (le cœur), `lib/localStore.ts` (ce qui reste d’un lancement à
+  l’autre ou le temps de la fenêtre), `lib/clipboard.ts` (presse-papiers).
+- Aucun `invoke`, `onNativeEvent`, API de Tauri, `localStorage`, `sessionStorage`, `fetch(`, `navigator.clipboard`,
+  `Worker` ni `Audio*` hors d’un `core.ts` ou de `lib`.
+- Permis partout, pris à `lib/native` : les choix de fichier et de dossier, `openExternal`, `inTauri`, `AlfredError`
+  et les types.
+- `sdk`, `kit` et `runtime` sont à part : ils tournent dans la page d’un module, un document isolé qui ne parle qu’à
+  sa fenêtre hôte.
 - `shell` ne cite aucune fonctionnalité. Ce qu’il leur demande passe par `shell/slots.ts`, rempli par
   `app/register.ts`.
-- Restent listés dans `tests/domains.baseline.json` (la liste ne fait que baisser) : sept appels à une API de fenêtre
-  de Tauri (glisser-déposer, fenêtre des agents, canal du harnais, notification, « Enregistrer sous »). Ce ne sont pas
-  des commandes du cœur ; un navigateur demandera un remplaçant pour chacun.
-- Les contrats ne suppriment pas les cycles : des fonctionnalités se citent encore en rond par leurs contrats. Le test
-  plafonne le plus gros groupe.
+- Un fichier porte un sujet et reste sous 1 000 lignes, hors essais. `sdk/index.ts` ne fait que reprendre ce que ses
+  fichiers offrent.

@@ -102,3 +102,12 @@ pub(in crate::functions) fn newest(dir: &Path, extension: &str, skipped: &[&str]
     }
     newest
 }
+
+/// Le journal d’installation ; un échec d’écriture ne change rien à l’installation.
+pub(in crate::functions) fn write_log(file: &Path, log: &str) {
+    crate::kernel::adapters::best_effort::write(file, log);
+}
+
+pub(in crate::functions) fn forget_marker(file: &Path) {
+    crate::kernel::adapters::best_effort::remove_file(file);
+}

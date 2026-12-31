@@ -1,6 +1,6 @@
 /** Les appels de `agent` au cœur : la seule prise de la fonctionnalité sur lui. */
 
-import { invoke, onNativeEvent } from "../../lib/native";
+import { invoke, onNativeEvent, openLink, toError } from "../../lib/native";
 
 export const core = {
   agentModulesBind: <Result = unknown>(...args: [Record<string, unknown>?]) =>
@@ -125,6 +125,8 @@ export const core = {
   uiClaim: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.claim", ...args),
   uiResolve: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.resolve", ...args),
   uiWaiting: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.waiting", ...args),
+  toError: (...args: Parameters<typeof toError>) => toError(...args),
+  openLink: (...args: Parameters<typeof openLink>) => openLink(...args),
 };
 
 export const coreEvents = {
@@ -144,3 +146,56 @@ export const coreEvents = {
 
 /** Nom choisi par l’appelant (événement qui dépend d’une donnée). */
 export { onNativeEvent as onCoreEvent } from "../../lib/native";
+
+/*
+ * La fenêtre Tauri : chargée à la demande, et seulement dans l’application (un navigateur n’en a pas).
+ */
+
+/** Vue de la fenêtre : le glisser-déposer de fichiers sur la saisie. */
+export async function currentWebview() {
+  const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+  return getCurrentWebview();
+}
+
+/** Événements d’une fenêtre à l’autre : à toutes, à une seule, et ceux adressés à celle-ci. */
+export async function windowEvents() {
+  const { emit, emitTo } = await import("@tauri-apps/api/event");
+  const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+  const current = getCurrentWebviewWindow();
+  return { emit, emitTo, listen: current.listen.bind(current) };
+}
+
+export async function windowLabel(): Promise<string> {
+  return (await import("@tauri-apps/api/webviewWindow")).getCurrentWebviewWindow().label;
+}
+
+export async function showMainWindow() {
+  const { invoke: tauriInvoke } = await import("@tauri-apps/api/core");
+  await tauriInvoke("alfred_show_main_window");
+}
+
+export async function showAgentsWindow() {
+  const { invoke: tauriInvoke } = await import("@tauri-apps/api/core");
+  await tauriInvoke("alfred_open_agents_window");
+}
+
+/** Ouvre une session dont les événements arrivent à `deliver` par un `Channel` qui lui est propre. */
+export async function spawnAgentSession<Event, Opened>(
+  args: Record<string, unknown>,
+  deliver: (event: Event) => void,
+): Promise<Opened> {
+  const { Channel, invoke: tauriInvoke } = await import("@tauri-apps/api/core");
+  const channel = new Channel<Event>();
+  channel.onmessage = deliver;
+  return tauriInvoke<Opened>("alfred_agent_spawn", { args, onEvent: channel });
+}
+
+/** Module de notifications du système (`tauri-plugin-notification`, permission `notification:default`). */
+export async function systemNotifications() {
+  const { invoke: tauriInvoke } = await import("@tauri-apps/api/core");
+  return {
+    granted: () => tauriInvoke<boolean | null>("plugin:notification|is_permission_granted"),
+    request: () => tauriInvoke<string>("plugin:notification|request_permission"),
+    notify: (options: { title: string; body?: string }) => tauriInvoke("plugin:notification|notify", { options }),
+  };
+}

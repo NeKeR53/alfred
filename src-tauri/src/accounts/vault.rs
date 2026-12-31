@@ -349,7 +349,7 @@ impl FileStore {
 
     fn write_all(&self, entries: &Map<String, Value>) -> AppResult<()> {
         let fail = |error: std::io::Error| AppError::new(format!("Le coffre de développement n’a pas pu être écrit ({error})."));
-        crate::kernel::atomic::write(&self.path, Value::Object(entries.clone()).to_string().as_bytes(), true).map_err(fail)
+        crate::kernel::adapters::atomic::write(&self.path, Value::Object(entries.clone()).to_string().as_bytes(), true).map_err(fail)
     }
 
     fn guard(&self) -> AppResult<std::sync::MutexGuard<'_, ()>> {

@@ -9,7 +9,7 @@
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
-import { useModulesPage } from "../modules/api";
+import { useModulesPage } from "../../shell/openModules";
 import { failedOutcome } from "./AddSkillsDialog";
 import { type ApmMarketplace, type ApmPlugin, apmApi } from "./apm";
 import { type SkillRow, spaceRowId } from "./model";

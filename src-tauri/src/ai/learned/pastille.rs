@@ -28,7 +28,7 @@ use super::journal::{self, Choice, Entry, Named, Status};
 use super::store::{normal, Source};
 use super::{model, Decided, Definition, Outcome, Owner, Reading, Waited, WAIT};
 use crate::agents::api::{Roster, Routable};
-use crate::pill::api::{Activity, Exchanges};
+use crate::kernel::contracts::user::{Activity, Exchanges};
 use crate::kernel::error::{arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 

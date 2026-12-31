@@ -20,14 +20,15 @@ import { setCoordinator } from "./delegation";
 import type { ConversationHeader } from "./model";
 import { listedConversations } from "./pageOrigin";
 import { usePreferences } from "./panel/agentPreferences";
+import { slots } from "./slots";
 import { useAgents } from "./store";
 import { ensureThread, openThread, threadNow } from "./threadActions";
 import { useRenameConversation } from "./useRenameConversation";
 
 // Suivi d’une conversation, fiche d’un agent, fichier produit : chargés à leur première ouverture, hors du bundle
 // principal.
-const AgentActivity = lazy(() => import("./panel/AgentActivity").then((module) => ({ default: module.AgentActivity })));
-const AgentProfile = lazy(() => import("./panel/AgentProfile").then((module) => ({ default: module.AgentProfile })));
+const AgentActivity = lazy(() => slots.loadActivity().then((panel) => ({ default: panel })));
+const AgentProfile = lazy(() => slots.loadProfile().then((panel) => ({ default: panel })));
 const PastExchanges = lazy(() => import("./PastExchanges").then((module) => ({ default: module.PastExchanges })));
 const FilePanel = lazy(() => import("./panel/FilePanel").then((module) => ({ default: module.FilePanel })));
 

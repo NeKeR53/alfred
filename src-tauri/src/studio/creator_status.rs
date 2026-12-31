@@ -140,7 +140,7 @@ fn modules_prefix(space: &Space) -> String {
 async fn check(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
     let module: String = arg(args, "module")?;
     let arguments = json!({ "module": module });
-    let report = state.port::<dyn crate::entry::api::Commands>().tool(state, CHECKER, "check", &arguments).await?;
+    let report = state.port::<dyn crate::kernel::contracts::app::Commands>().tool(state, CHECKER, "check", &arguments).await?;
     let count = |key: &str| report[key].as_array().map_or(0, Vec::len);
     let failed_tests = report["tests"]["failed"].as_array().map_or(0, Vec::len);
     let problems = ["pages", "functions", "files", "webhooks", "schedules", "events", "clients", "migrations", "structure", "runtimeErrors"]

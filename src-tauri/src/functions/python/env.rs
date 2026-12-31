@@ -370,7 +370,7 @@ fn install(uv: &Path, paths: &Paths, decl: &PythonDecl, base: Option<&Path>, pri
         Ok(()) => log.push_str("Environnement prêt.\n"),
         Err(_) => log.push_str("Échec.\n"),
     }
-    crate::kernel::best_effort::write(&paths.log, &log);
+    files::write_log(&paths.log, &log);
     match result {
         Ok(()) => {
             let mut marker = json!({
@@ -493,7 +493,7 @@ fn discard_if_damaged(space: &Space, module: &ModuleManifest) -> bool {
         return false;
     }
     log::warn!("environnement Python du module « {} » abîmé : refait au prochain appel", module.id);
-    crate::kernel::best_effort::remove_file(&paths.env.join(MARKER));
+    files::forget_marker(&paths.env.join(MARKER));
     crate::functions::python::kernel::kernels().stop(
         &space.module_dir(&module.id),
         "L’environnement Python du module est abîmé : le noyau s’arrête et repartira sur un environnement neuf. Les objets créés avant sont perdus.",

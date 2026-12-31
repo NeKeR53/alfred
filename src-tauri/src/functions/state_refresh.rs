@@ -866,7 +866,7 @@ mod tests {
         let (state, space) = setup(dir.path());
         let call = |command: &'static str, args: Value| {
             let state = state.clone();
-            async move { state.port::<dyn crate::entry::api::Commands>().command(&state, command, args).await }
+            async move { state.port::<dyn crate::kernel::contracts::app::Commands>().command(&state, command, args).await }
         };
         let created = call(
             "automations.save",

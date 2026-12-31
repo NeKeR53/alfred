@@ -10,14 +10,8 @@
     "space"
   ],
   "todo": {
-    "rising": [
-      "entry"
-    ],
     "mixed": [
-      "module_cli.rs",
-      "module_semantic.rs",
-      "python/env.rs",
-      "python/kernel.rs"
+      "module_semantic.rs"
     ],
     "long": [
       "module_semantic.rs"

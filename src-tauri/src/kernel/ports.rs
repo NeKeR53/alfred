@@ -1,6 +1,6 @@
 //! Les contrats des domaines (`docs/domaines.md`). Chaque domaine décrit ce qu’il offre par des traits dans son `api` et
 //! les enregistre au démarrage (`provide.rs`, appelé par `assembly.rs`). Un autre domaine les demande à l’état, sans
-//! connaître qui les tient : `state.port::<dyn pill::api::Attention>()`.
+//! connaître qui les tient : `state.port::<dyn agents::api::Roster>()`.
 
 use std::any::{type_name, Any, TypeId};
 use std::collections::HashMap;

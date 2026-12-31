@@ -12,7 +12,7 @@ use chrono::{Datelike, NaiveDate};
 
 use crate::kernel::error::{AppError, AppResult};
 pub use super::api::Entry;
-pub use crate::kernel::atomic::write_atomic;
+pub use crate::kernel::adapters::atomic::write_atomic;
 
 /// Une écriture à la fois : deux événements du même instant n’entremêlent pas leurs lignes.
 static WRITE: Mutex<()> = Mutex::new(());

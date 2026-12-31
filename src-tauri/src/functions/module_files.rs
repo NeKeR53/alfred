@@ -75,7 +75,7 @@ pub fn save(space: &Space, module: &str, name: &str, mime: Option<&str>, bytes: 
         created_at: crate::kernel::app_db::now(),
     };
     if let Err(error) = store::write(&dir, &info, bytes) {
-        crate::kernel::best_effort::remove_dir_all(&dir);
+        store::discard_folder(&dir);
         return Err(error.into());
     }
     Ok(info)
@@ -127,7 +127,7 @@ impl Incoming {
 impl Drop for Incoming {
     fn drop(&mut self) {
         if !self.done {
-            crate::kernel::best_effort::remove_dir_all(&self.dir);
+            store::discard_folder(&self.dir);
         }
     }
 }

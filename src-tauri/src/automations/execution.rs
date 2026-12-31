@@ -163,16 +163,16 @@ pub(super) async fn stop_passage(state: &Arc<AppState>, space: &str, id: &str, a
         wait(STOP_GRACE).await;
     }
     // Ce que ce passage demandait n’a plus d’objet (AP-158).
-    state.port::<dyn crate::pill::api::Attention>().withdraw(state, crate::pill::api::Gone::Automation(id));
+    state.port::<dyn crate::kernel::contracts::user::Attention>().withdraw(state, crate::kernel::contracts::user::Gone::Automation(id));
     true
 }
 
 /// Place d’une automatisation en cours : une même automatisation ne tourne jamais deux fois à la fois.
-pub(super) struct Slot(pub(super) String, pub(super) Arc<Passage>, Arc<dyn crate::pill::api::Activity>);
+pub(super) struct Slot(pub(super) String, pub(super) Arc<Passage>, Arc<dyn crate::kernel::contracts::user::Activity>);
 
 impl Slot {
     pub(super) fn take(state: &AppState, space: &str, id: &str) -> Option<Self> {
-        let activity = state.port::<dyn crate::pill::api::Activity>();
+        let activity = state.port::<dyn crate::kernel::contracts::user::Activity>();
         let key = passage_key(space, id);
         let mut running = running().lock().ok()?;
         if running.contains_key(&key) {
@@ -451,7 +451,7 @@ pub(super) async fn ask_user(state: &Arc<AppState>, automation: &Automation, ask
     let question = read(&ask.question);
     let mut args = json!({ "question": question });
     // Le nom de l’automatisation suit celui d’Alfred dans la carte, s’il y tient.
-    if automation.name.chars().count() <= crate::pill::api::MAX_CONTEXT {
+    if automation.name.chars().count() <= crate::automations::api::MAX_CONTEXT {
         args["context"] = json!(automation.name);
     }
     match &ask.show {
@@ -462,7 +462,7 @@ pub(super) async fn ask_user(state: &Arc<AppState>, automation: &Automation, ask
         None => args["choices"] = json!(ask.choices.iter().map(|choice| choice.trim()).collect::<Vec<_>>()),
     }
     let wait = if cfg!(test) { Duration::from_millis(300) * ask.max_minutes } else { Duration::from_secs(60) * ask.max_minutes };
-    let attention = state.port::<dyn crate::pill::api::Attention>();
+    let attention = state.port::<dyn crate::kernel::contracts::user::Attention>();
     let Some(answer) = attention.ask_for_automation(state, &automation.id, &args, wait).await? else { return Ok(None) };
     let choice = ask.choices.iter().position(|choice| choice.trim() == answer).map(|rank| rank + 1);
     Ok(Some(json!({ "answer": answer, "choice": choice })))
@@ -554,12 +554,12 @@ pub(super) async fn call_capability(
             // AP-51 : la nouvelle d’une automatisation, Alfred la montre, au nom de son responsable, sans voix (AP-134).
             let owner = supervision::owner_of(automation, &supervision::trigger_owners(state));
             let shows = args.get("show").is_some_and(|show| !show.is_null());
-            let target = format!("{}{owner}", crate::pill::api::AGENT_TARGET);
-            let show = if shows { Some(state.port::<dyn crate::pill::api::Showing>().prepare(state, &target, &automation.name, &title, &Value::Object(args.clone()), None)?) } else { None };
-            let attention = state.port::<dyn crate::pill::api::Attention>();
+            let target = format!("{}{owner}", crate::kernel::contracts::user::AGENT_TARGET);
+            let show = if shows { Some(state.port::<dyn crate::kernel::contracts::user::Showing>().prepare(state, &target, &automation.name, &title, &Value::Object(args.clone()), None)?) } else { None };
+            let attention = state.port::<dyn crate::kernel::contracts::user::Attention>();
             let content = attention.tell(
                 state,
-                crate::pill::api::News { show, agent: &owner, title: &title, body: body.as_deref(), say: None, run: Some(&automation.id), ..Default::default() },
+                crate::kernel::contracts::user::News { show, agent: &owner, title: &title, body: body.as_deref(), say: None, run: Some(&automation.id), ..Default::default() },
             );
             let payload = json!({ "title": title, "body": body, "tone": tone, "source": automation.name, "told": true, "content": content, "news": attention.news_of(&target) });
             let shown = state.ask_ui("agent:notify", payload, NOTIFY_WAIT).await?;
@@ -586,7 +586,7 @@ pub(super) fn unattended(name: &str, minutes: u32) -> String {
         "Tu es lancé par l’automatisation « {name} » d’Alfred. Personne ne regarde : ne pose aucune question et n’attends aucun accord. \
 {HOW_TO_RUN} Tu as {minutes} minutes au plus. \
 Si tu es bloqué, arrête-toi et dis pourquoi en une phrase. Termine par un compte rendu court de ce que tu as fait. {}",
-        crate::pill::api::HOW_TO_TELL
+        crate::automations::api::HOW_TO_TELL
     )
 }
 
@@ -642,7 +642,7 @@ pub(super) async fn run_agent(
     // La coquille coupe la conversation à la durée maximale ; une marge couvre son démarrage.
     let wait = Duration::from_secs(u64::from(max_minutes) * 60 + 90);
     // AP-10 : le passage se voit dans la pastille tant que la coquille ne rend pas la main.
-    let _activity = state.port::<dyn crate::pill::api::Activity>().automation_running(state, &automation.id, &automation.name, &conversation);
+    let _activity = state.port::<dyn crate::kernel::contracts::user::Activity>().automation_running(state, &automation.id, &automation.name, &conversation);
     if run.purpose == Purpose::Passage {
         note_conversation(space, &automation.id, &conversation);
     }
@@ -703,7 +703,7 @@ pub(super) async fn run_page_agent(
     });
     let wait = Duration::from_secs(u64::from(max_minutes) * 60 + 90);
     // AP-10 : le passage se voit dans la pastille tant que la coquille ne rend pas la main.
-    let _activity = state.port::<dyn crate::pill::api::Activity>().automation_running(state, &automation.id, &automation.name, &conversation);
+    let _activity = state.port::<dyn crate::kernel::contracts::user::Activity>().automation_running(state, &automation.id, &automation.name, &conversation);
     note_conversation(space, &automation.id, &conversation);
     // Libéré pendant la préparation (AP-185) : aucun agent ne part d’un passage mort.
     if net::dead() {
@@ -764,7 +764,7 @@ pub(super) fn conversation_problem(state: &AppState, space: &Space, id: &str, ru
 /// Issue d’un passage agentique rendue par la coquille.
 pub(super) fn agent_outcome(state: &AppState, answer: AppResult<Value>, conversation: &str, max_minutes: u32) -> AppResult<Value> {
     // AP-63 : l’agent a dit qu’il n’a pas pu faire son travail. Son tour est fini, le passage a échoué.
-    let declared = state.port::<dyn crate::pill::api::Activity>().take_failure(conversation);
+    let declared = state.port::<dyn crate::kernel::contracts::user::Activity>().take_failure(conversation);
     // AP-68 : ce que le cœur a refusé pendant le passage se lit dans son compte rendu, même si l’agent ne le dit pas.
     let refused = state.port::<dyn crate::agents::api::Delegations>().take_refusals(conversation)
         .map(|lines| format!("\n\n{}\n{lines}", crate::kernel::i18n::tr("Refusé pendant le passage, faute de personne pour répondre :")));
@@ -840,7 +840,7 @@ pub(super) async fn run_agent_in(
     });
     let wait = Duration::from_secs(u64::from(max_minutes) * 60 + 90);
     // AP-10 : le passage se voit dans la pastille tant que la coquille ne rend pas la main.
-    let _activity = state.port::<dyn crate::pill::api::Activity>().automation_running(state, &automation.id, &automation.name, target);
+    let _activity = state.port::<dyn crate::kernel::contracts::user::Activity>().automation_running(state, &automation.id, &automation.name, target);
     note_conversation(space, &automation.id, target);
     // Libéré pendant la préparation (AP-185) : aucun agent ne part d’un passage mort.
     if net::dead() {
@@ -859,7 +859,7 @@ pub(super) fn unattended_here(name: &str, minutes: u32) -> String {
         "Ce message vient de l’automatisation « {name} » d’Alfred, pas de l’utilisateur. Personne ne regarde : ne pose aucune question et n’attends aucun accord. \
 {HOW_TO_RUN} Tu as {minutes} minutes au plus. \
 Si tu es bloqué, arrête-toi et dis pourquoi en une phrase. Termine par un compte rendu court de ce que tu as fait. {}",
-        crate::pill::api::HOW_TO_TELL
+        crate::automations::api::HOW_TO_TELL
     )
 }
 

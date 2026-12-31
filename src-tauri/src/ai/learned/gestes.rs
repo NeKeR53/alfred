@@ -103,7 +103,7 @@ pub fn agreements(state: &AppState) -> HashSet<String> {
     let learned = super::store(state, ID).and_then(|store| store.examples()).unwrap_or_default();
     let known = starts().into_iter().chain(learned);
     let texts: Vec<String> = known.filter(|example| example.label == Gesture::Agree.id()).map(|example| example.text).collect();
-    crate::pill::api::vocabulary(texts.iter().map(String::as_str))
+    crate::ai::api::vocabulary(texts.iter().map(String::as_str))
 }
 
 /// Une panne de lecture se dit une fois dans le journal ; les mots vont à l’agent.
@@ -200,7 +200,7 @@ mod tests {
     #[test]
     fn no_trap_of_the_test_set_ever_agrees() {
         let test: serde_json::Value = serde_json::from_str(include_str!("essai_gestes.json")).unwrap();
-        let known = crate::pill::api::vocabulary(written()["accord"].values().flatten().map(String::as_str));
+        let known = crate::ai::api::vocabulary(written()["accord"].values().flatten().map(String::as_str));
         for traps in [&test["pieges"], &test["verification"]["pieges"]] {
             for text in traps.as_array().unwrap().iter().filter_map(|text| text.as_str()) {
                 assert!(!crate::pill::consent::agrees(text) && !crate::pill::consent::may_agree(text, &known, "Envoyer"), "{text}");

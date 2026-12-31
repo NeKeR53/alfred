@@ -657,7 +657,7 @@ pub fn delegate(state: &AppState, coordinator: &str, args: &Value) -> AppResult<
         ids.insert(task.key.clone(), id);
     }
     state.emit("agent:tasks", json!({ "coordinator": coordinator }));
-    state.port::<dyn crate::pill::api::Activity>().entrusted(coordinator);
+    state.port::<dyn crate::kernel::contracts::user::Activity>().entrusted(coordinator);
     // Le départ se voit dans le fil d’Alfred : à qui, et quoi (AP-46).
     // La demande de la pastille qu’Alfred confie (AP-141). Elle ne fait jamais échouer l’envoi.
     let pill_request = args.get("request").and_then(Value::as_str);
@@ -1275,9 +1275,9 @@ pub fn relaunch(state: &AppState, coordinator: &str, id: &str, extra: Option<&st
     set_actions(&db, id, &messages)?;
     store::relaunch_task(&db, coordinator, id, extra.as_deref(), in_place)?;
     // Elle suit désormais le tour qui la relance (AP-182).
-    state.port::<dyn crate::pill::api::Exchanges>().mission_asked_again(state, coordinator, id);
+    state.port::<dyn crate::kernel::contracts::user::Exchanges>().mission_asked_again(state, coordinator, id);
     state.emit("agent:tasks", json!({ "coordinator": coordinator }));
-    state.port::<dyn crate::pill::api::Activity>().entrusted(coordinator);
+    state.port::<dyn crate::kernel::contracts::user::Activity>().entrusted(coordinator);
     Ok(json!({
         "relaunched": id,
         "conversation": if in_place || thread { "same" } else { "new" },
@@ -1304,7 +1304,7 @@ pub fn add_to_task(state: &AppState, coordinator: &str, id: &str, text: &str, as
     if !(asked && live) {
         store::extend_goal(&db, coordinator, id, &message)?;
     }
-    state.port::<dyn crate::pill::api::Exchanges>().mission_asked_again(state, coordinator, id);
+    state.port::<dyn crate::kernel::contracts::user::Exchanges>().mission_asked_again(state, coordinator, id);
     if live {
         push_action(&db, id, Action { kind: "message".into(), text: Some(message) })?;
         state.emit("agent:tasks", json!({ "coordinator": coordinator }));
@@ -1619,7 +1619,7 @@ fn progress(state: &AppState) -> AppResult<Vec<(String, usize, usize)>> {
 fn sync_pill(state: &AppState) {
     match progress(state) {
         #[cfg(not(test))]
-        Ok(working) => state.port::<dyn crate::pill::api::Activity>().delegations(state, working),
+        Ok(working) => state.port::<dyn crate::kernel::contracts::user::Activity>().delegations(state, working),
         #[cfg(test)]
         Ok(working) => tests_pill::sync(state, working),
         Err(error) => log::warn!("Tâches déléguées non montrées dans la pastille : {}", error.message),
@@ -1652,7 +1652,7 @@ mod tests_pill {
                 working.push((coordinator.clone(), *done, *total));
             }
         }
-        state.port::<dyn crate::pill::api::Activity>().delegations(state, working);
+        state.port::<dyn crate::kernel::contracts::user::Activity>().delegations(state, working);
     }
 }
 

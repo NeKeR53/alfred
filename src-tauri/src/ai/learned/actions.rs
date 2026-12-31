@@ -235,8 +235,8 @@ pub(crate) fn desk_phrases() -> &'static [(&'static str, String, String)] {
             let Some((id, ..)) = ACTIONS.iter().find(|(id, ..)| *id == action) else { continue };
             for (language, list) in languages.as_object().into_iter().flatten().filter_map(|(language, list)| Some((language, list.as_array()?))) {
                 let mut kept: BTreeMap<String, &str> = BTreeMap::new();
-                for said in list.iter().filter(|entry| entry["cote"] != true).filter_map(|entry| entry["text"].as_str()).filter(|said| !id.starts_with("music_") || crate::pill::api::names_music(said)) {
-                    let shortest = kept.entry(crate::pill::api::bare(said)).or_insert(said);
+                for said in list.iter().filter(|entry| entry["cote"] != true).filter_map(|entry| entry["text"].as_str()).filter(|said| !id.starts_with("music_") || crate::ai::api::names_music(said)) {
+                    let shortest = kept.entry(crate::ai::api::bare(said)).or_insert(said);
                     if said.len() < shortest.len() {
                         *shortest = said;
                     }
@@ -525,7 +525,7 @@ fn likeness(a: &[f32], b: &[f32]) -> f64 {
 /// Ce qu’une correction, ou un geste fait par l’agent, a dit de ces mêmes mots sur son poste, quel que soit l’écran.
 fn remembered(state: &AppState, text: &str) -> Option<String> {
     // Les politesses ôtées : « avance donc, s’il te plaît » est la même demande.
-    let words = |text: &str| crate::pill::api::bare(&store::normal(text.lines().next().unwrap_or_default()));
+    let words = |text: &str| crate::ai::api::bare(&store::normal(text.lines().next().unwrap_or_default()));
     let said = words(text);
     let examples: Vec<Example> = [ID, VIDEO_ID].iter().filter_map(|id| super::store(state, id).ok()?.examples().ok()).flatten().collect();
     let mine: Vec<_> = examples.into_iter().filter(|example| words(&example.text) == said).collect();
