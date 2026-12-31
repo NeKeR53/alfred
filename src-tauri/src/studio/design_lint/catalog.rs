@@ -152,3 +152,6 @@ pub(super) const DROP_TEMPLATES: [&str; 3] = ["ListPage", "Page", "ChatPage"];
 /// Attributs où un `Button` de socle-ui est à sa place : (élément, attribut). Ailleurs, une `Action` passée au
 /// gabarit (DESIGN.md, règle 2 ; spec Button, Modal, EmptyState, Drawer).
 pub(super) const BUTTON_SLOTS: [(&str, &str); 4] = [("Modal", "footer"), ("Dialog", "footer"), ("EmptyState", "action"), ("Section", "footer")];
+
+/// Ce qu’une page placée en panneau rend à sa racine.
+pub(super) const PANEL_ROOTS: [&str; 2] = ["Drawer", "DetailPanel"];

@@ -10,16 +10,20 @@
 //! socle-ui et du SDK (`shapes`). Une action d’arrêt a une icône pleine, et une
 //! courbe (`Sparkline`) porte sa valeur (D-435, D-437). Chaque remarque dit quoi écrire à la place.
 
+mod bodies;
 mod catalog;
 mod element_rules;
+mod elements;
 mod layout;
 mod loading;
 mod mount;
+mod placement;
 mod reading;
 mod roots;
 mod rows;
 mod shapes;
 pub(crate) use rows::with_appended_extension;
+pub use placement::Placement;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -36,19 +40,8 @@ use oxc::span::SourceType;
 use crate::studio::adapters::{page_sources, socle};
 use crate::studio::transpile::Diagnostic;
 use catalog::*;
-use element_rules::{attribute, attribute_name, element_name, Lint};
-use roots::{components, expression_body, panel_root_problem, Body, DefaultExport, Returns};
-
-/// Où la page est placée : ses règles en dépendent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Placement {
-    /// Une page d’une section, dans la zone principale.
-    Page,
-    /// Une page des Réglages (`placement: { kind: "settings" }`).
-    Settings,
-    /// Une page du panneau de droite d’une autre page (`placement: { kind: "panel" }`).
-    Panel,
-}
+use element_rules::Lint;
+use roots::panel_root_problem;
 
 fn matches_library(source: &str, library: &str) -> bool {
     source == library || source.starts_with(&format!("{library}/"))
@@ -58,7 +51,7 @@ fn matches_library(source: &str, library: &str) -> bool {
 /// `placement` : où la page est placée (zone principale, Réglages ou panneau de droite). Sans le chemin du fichier,
 /// les composants importés d’un autre fichier du module ne sont pas suivis : voir `lint_file`.
 pub fn lint(source: &str, placement: Placement) -> Vec<Diagnostic> {
-    crate::studio::transpile::on_a_deep_stack(|| {
+    crate::studio::deep_stack::on_a_deep_stack(|| {
         let none = |_: &Path| None;
         lint_with(source, placement, Path::new("page.tsx"), &rows::Sources::new(&none))
     })
@@ -67,7 +60,7 @@ pub fn lint(source: &str, placement: Placement) -> Vec<Diagnostic> {
 /// Remarques de design sur le fichier d’une page, en suivant les composants qu’elle importe du module (`./…`).
 pub fn lint_file(path: &Path, placement: Placement) -> Vec<Diagnostic> {
     let Some(source) = page_sources::text(path) else { return Vec::new() };
-    crate::studio::transpile::on_a_deep_stack(|| {
+    crate::studio::deep_stack::on_a_deep_stack(|| {
         let read = |file: &Path| page_sources::text(file);
         lint_with(&source, placement, path, &rows::Sources::new(&read))
     })
@@ -75,7 +68,7 @@ pub fn lint_file(path: &Path, placement: Placement) -> Vec<Diagnostic> {
 
 /// Sources des fichiers du module que la page importe (`../lib/…`), de proche en proche.
 pub fn imported_sources(path: &Path) -> Vec<String> {
-    crate::studio::transpile::on_a_deep_stack(|| {
+    crate::studio::deep_stack::on_a_deep_stack(|| {
         let read = |file: &Path| page_sources::text(file);
         mount::imported_sources(path, &read)
     })
@@ -84,7 +77,7 @@ pub fn imported_sources(path: &Path) -> Vec<String> {
 /// La page est un texte à lire ou une conversation : l’examen de sa capture ne juge ni sa hauteur ni sa largeur.
 pub fn is_reading_file(path: &Path) -> bool {
     let Some(source) = page_sources::text(path) else { return false };
-    crate::studio::transpile::on_a_deep_stack(|| {
+    crate::studio::deep_stack::on_a_deep_stack(|| {
         let allocator = Allocator::default();
         let parsed = Parser::new(&allocator, &source, SourceType::tsx()).parse();
         !parsed.fatal_error && reading::is_reading(&parsed.program)
@@ -279,8 +272,6 @@ fn lint_with(source: &str, placement: Placement, path: &Path, sources: &rows::So
     }
     lint.found
 }
-
-/// Corps d’une fonction de composant du fichier : sa liste d’instructions, ou l’expression rendue d’une flèche.
 
 #[cfg(test)]
 mod tests {

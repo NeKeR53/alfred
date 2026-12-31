@@ -133,7 +133,7 @@ pub fn problems(space: &Space, keep: &dyn Fn(&str) -> bool) -> Vec<Value> {
             for (index, example) in declared.examples.iter().enumerate() {
                 let name = if example.name.trim().is_empty() { format!("#{}", index + 1) } else { example.name.clone() };
                 let mut errors = Vec::new();
-                crate::studio::function_tests::schema_errors(&declared.output, &example.output, "", &mut errors);
+                crate::studio::output_schema::schema_errors(&declared.output, &example.output, "", &mut errors);
                 if !errors.is_empty() {
                     found.push(json!({
                         "function": reference,
