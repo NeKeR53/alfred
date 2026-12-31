@@ -17,6 +17,18 @@ pub const OPENED: Duration = Duration::from_secs(1);
 /// Une réponse tardive sert encore ce temps : un partage lent entre dans la session suivante.
 const KEPT: Duration = Duration::from_secs(600);
 
+/// Le plus long début existant de `path`, liens résolus.
+pub fn real_prefix(path: &Path) -> PathBuf {
+    let mut existing = path;
+    while std::fs::symlink_metadata(existing).is_err() {
+        match existing.parent() {
+            Some(parent) => existing = parent,
+            None => break,
+        }
+    }
+    existing.canonicalize().unwrap_or_else(|_| existing.to_path_buf())
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Answer {
     /// Il existe : son vrai chemin, liens suivis, s’il est un dossier, et ce que le système y permet.

@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::folders::{self, plain};
-use crate::functions::api::{Functions, Line};
+use crate::accounts::api::GitJournal;
 use crate::platform::git_network::{explain_remote, remote_git_with, stderr_of};
 use crate::accounts::permissions::Subject;
 use crate::kernel::state::AppState;
@@ -885,11 +885,10 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 let repo = args.get("repo").and_then(Value::as_str).unwrap_or_default();
                 let summary = crate::kernel::i18n::fr(format!("git {action} dans {}{}{repo}", folder.label, if repo.is_empty() { "" } else { "/" }));
                 let duration = Some(started.elapsed().as_millis() as u64);
-                let functions = state.port::<dyn Functions>();
-                let line = |ok, summary, detail| Line { kind: "git", subject: &subject.reference, ok, duration_ms: duration, summary, detail };
+                let journal = state.port::<dyn GitJournal>();
                 match &result {
-                    Ok(_) => functions.record(state, line(true, &summary, None)),
-                    Err(error) => functions.record(state, line(false, &format!("{summary} : {}", error.message), error.detail.as_ref())),
+                    Ok(_) => journal.record(state, &subject.reference, true, duration, &summary, None),
+                    Err(error) => journal.record(state, &subject.reference, false, duration, &format!("{summary} : {}", error.message), error.detail.as_ref()),
                 }
             }
             result

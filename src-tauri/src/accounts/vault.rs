@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 
 use crate::kernel::app_db;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
-use crate::skills::api::SkillKeys;
+use crate::accounts::api::ReservedKeys;
 use crate::kernel::space::{slug, valid_id};
 use crate::kernel::state::AppState;
 
@@ -524,8 +524,8 @@ fn describe(state: &AppState, entry: &Entry) -> Value {
             item["problem"] = json!(error.message);
         }
     }
-    match state.port::<dyn SkillKeys>().owner(state, &entry.id) {
-        Ok(Some(owner)) => item["owner"] = owner.shown(state.try_space().as_ref()),
+    match state.port::<dyn ReservedKeys>().shown_owner(state, &entry.id) {
+        Ok(Some(owner)) => item["owner"] = owner,
         Ok(None) => {}
         Err(error) => item["problem"] = json!(error.message),
     }
@@ -603,9 +603,8 @@ fn save(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         }
     };
 
-    let keys = state.port::<dyn SkillKeys>();
-    let change = keys.read_change(state, args)?;
-    keys.check_change(state, &change, &id, &kind)?;
+    let keys = state.port::<dyn ReservedKeys>();
+    let change = keys.check_change(state, args, &id, &kind)?;
     // Une ligne préparée par l’agent (`vault_store` avec un skill, sans valeur) : l’utilisateur y colle la clé ensuite.
     let waits = opt_arg::<bool>(args, "waits")?.unwrap_or(false);
 
@@ -667,7 +666,7 @@ fn save(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         let db = lock_db(state)?;
         store::save(&db, &saved)?;
     }
-    keys.apply_change(state, change, &saved.id)?;
+    change(state, &saved.id)?;
     state.emit("vault:changed", json!({ "id": saved.id }));
     Ok(describe(state, &saved))
 }
@@ -693,7 +692,7 @@ fn delete(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         let db = lock_db(state)?;
         store::delete(&db, &id)?;
     }
-    state.port::<dyn SkillKeys>().forget(state, &id)?;
+    state.port::<dyn ReservedKeys>().forget(state, &id)?;
     state.emit("vault:changed", json!({ "id": id }));
     Ok(Value::Null)
 }

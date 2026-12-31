@@ -1,4 +1,4 @@
-//! Couper un texte trop long pour l’endroit où il s’affiche.
+//! Couper un texte trop long pour l’endroit où il s’affiche, ou le rendre propre à nommer un fichier.
 
 /// Au plus `max` caractères, « … » compris, sans espace avant lui. Les retours à la ligne restent à l’appelant.
 pub fn shorten(text: &str, max: usize) -> String {
@@ -6,6 +6,23 @@ pub fn shorten(text: &str, max: usize) -> String {
         text.to_string()
     } else {
         format!("{}…", text.chars().take(max.saturating_sub(1)).collect::<String>().trim_end())
+    }
+}
+
+/// Nom de fichier sûr sur tous les systèmes, tiré d’un nom venu d’ailleurs.
+pub fn safe_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') { c } else { '_' })
+        .collect();
+    let cleaned = cleaned.trim_matches(|c| c == '.' || c == ' ').to_string();
+    if cleaned.is_empty() {
+        "fichier".to_string()
+    } else if crate::kernel::space::windows_reserved(&cleaned) {
+        // `CON.txt`, `nul.png`… ne peuvent pas être créés sous Windows.
+        format!("_{}", cleaned.chars().take(119).collect::<String>())
+    } else {
+        cleaned.chars().take(120).collect()
     }
 }
 

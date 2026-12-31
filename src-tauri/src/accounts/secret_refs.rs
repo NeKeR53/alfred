@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use reqwest::Method;
+use axum::http::Method;
 use serde_json::{json, Map, Value};
 
 use crate::kernel::app_db::{self, JournalEntry};

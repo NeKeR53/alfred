@@ -227,13 +227,7 @@ pub fn params_key(names: &[&str], source: &Value) -> String {
     Value::Object(chosen).to_string()
 }
 
-/// Ce que la page envoie par un WebSocket.
-#[derive(Debug)]
-pub enum Outgoing {
-    Text(String),
-    Binary(Vec<u8>),
-    Close,
-}
+pub use crate::accounts::api::Outgoing;
 
 /// Texte ou binaire envoyé par une écriture.
 pub const MAX_WRITE: usize = 64 * 1024;

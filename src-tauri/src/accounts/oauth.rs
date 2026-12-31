@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use axum::extract::{Query, State};
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
@@ -18,6 +18,7 @@ use crate::kernel::clock::EXPIRY_MARGIN;
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::state::AppState;
 use crate::accounts::vault;
+use crate::accounts::adapters::http as adapter;
 
 /// Durée de vie d’une demande de connexion : au-delà, le retour du navigateur est refusé.
 const FLOW_TTL: u64 = 600;
@@ -136,10 +137,10 @@ async fn token_attempt(
 ) -> AppResult<Tokens> {
     let url = check_url(token_url, "L’adresse du serveur de jetons", true)?;
     let mut form: Vec<(&str, &str)> = grant.to_vec();
-    let mut request = clients::http()?
-        .post(url)
+    let mut request = adapter::shared(false, clients::Profile::Request)?
+        .draft(Method::POST, url)
         // Certains serveurs répondent en formulaire tant qu’on ne demande pas du JSON.
-        .header(header::ACCEPT, "application/json");
+        .header(header::ACCEPT, HeaderValue::from_static("application/json"));
     match application.secret.filter(|_| basic) {
         Some(secret) => {
             // RFC 6749 §2.3.1 : identifiant et secret sont encodés comme un formulaire avant le Base64.

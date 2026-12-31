@@ -6,29 +6,14 @@
     "space"
   ],
   "todo": {
-    "rising": [
-      "agents",
-      "ai",
-      "functions",
-      "skills",
-      "studio"
-    ],
     "mixed": [
-      "api.rs",
       "api/cli.rs",
       "client_cache.rs",
-      "client_reads.rs",
-      "clients.rs",
       "folder_git.rs",
       "folders.rs",
-      "secret_refs.rs",
-      "sessions.rs",
       "tool_accounts.rs",
       "transport.rs",
       "vault.rs"
-    ],
-    "long": [
-      "clients.rs"
     ]
   }
 }

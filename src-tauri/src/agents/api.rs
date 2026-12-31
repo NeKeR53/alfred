@@ -428,21 +428,5 @@ pub struct AutomationPage {
     pub(crate) spec: Option<(String, String, String)>,
 }
 
-pub fn safe_name(name: &str) -> String {
-    let cleaned: String = name
-        .chars()
-        .map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') { c } else { '_' })
-        .collect();
-    let cleaned = cleaned.trim_matches(|c| c == '.' || c == ' ').to_string();
-    if cleaned.is_empty() {
-        "fichier".to_string()
-    } else if crate::kernel::space::windows_reserved(&cleaned) {
-        // `CON.txt`, `nul.png`… ne peuvent pas être créés sous Windows.
-        format!("_{}", cleaned.chars().take(119).collect::<String>())
-    } else {
-        cleaned.chars().take(120).collect()
-    }
-}
-
 /// Raison notée pour une écriture sans carte, hors d’« Accord à chaque action ».
 pub const FREE_REASON: &str = "sans carte, l’autonomie de la conversation ne la demande pas";

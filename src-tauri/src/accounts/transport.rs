@@ -11,15 +11,16 @@ use std::time::Instant;
 
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
-use reqwest::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
-use reqwest::Method;
+use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
+use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
+use crate::accounts::adapters::http::Reply;
 use crate::accounts::clients::{self, Granted, Profile, Sent};
-use crate::functions::api::{Live, ModuleData, Outgoing};
+use crate::accounts::api::{ModuleFiles, Outgoing, PageFeeds};
 use crate::kernel::error::{opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
@@ -171,7 +172,7 @@ pub fn disposition_name(header: &str) -> Option<String> {
 }
 
 /// Nom du fichier téléchargé : celui demandé, sinon celui du service, sinon le dernier segment du chemin.
-fn download_name(asked: Option<String>, response: &reqwest::Response, path: &str) -> String {
+fn download_name(asked: Option<String>, response: &Reply, path: &str) -> String {
     asked
         .filter(|name| !name.trim().is_empty())
         .or_else(|| {
@@ -272,9 +273,9 @@ async fn receive_file(state: &Arc<AppState>, granted: &Granted, target: Target) 
             Ok(())
         })?;
         let id = uuid::Uuid::new_v4().simple().to_string();
-        (None, dir.join(format!("{id}-{}", crate::agents::api::safe_name(&name))))
+        (None, dir.join(format!("{id}-{}", crate::kernel::text::safe_name(&name))))
     } else {
-        let data = state.port::<dyn ModuleData>();
+        let data = state.port::<dyn ModuleFiles>();
         let incoming = crate::kernel::blocking::run(|| data.receive(&granted.space, &granted.subject.module, &name, mime.as_deref()))?;
         let path = incoming.path.clone();
         (Some(incoming), path)
@@ -291,7 +292,7 @@ async fn receive_file(state: &Arc<AppState>, granted: &Granted, target: Target) 
     let mut size: u64 = 0;
     loop {
         let (bytes, last) = match response.chunk().await.map_err(|error| clients::network_error(error, &secrets))? {
-            Some(chunk) => (redactor.push(&chunk), false),
+            Some(chunk) => (redactor.push(chunk.as_ref()), false),
             None => (redactor.finish(), true),
         };
         size += bytes.len() as u64;
@@ -531,11 +532,11 @@ impl Decoder {
     }
 }
 
-async fn pump_stream(live: Arc<dyn Live>, id: String, mut response: reqwest::Response, mut decoder: Decoder, secrets: Vec<String>) {
+async fn pump_stream(live: Arc<dyn PageFeeds>, id: String, mut response: Reply, mut decoder: Decoder, secrets: Vec<String>) {
     loop {
         match response.chunk().await {
             Ok(Some(chunk)) => {
-                for event in decoder.feed(&chunk, false) {
+                for event in decoder.feed(chunk.as_ref(), false) {
                     if !live.push(&id, event) {
                         return;
                     }
@@ -570,7 +571,7 @@ async fn open_stream(state: &Arc<AppState>, granted: &Granted, format: Option<St
     let content_type = headers.get("content-type").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
     let format = Format::parse(format.as_deref(), &content_type)?;
     let space = granted.space.root.to_string_lossy().to_string();
-    let live = state.port::<dyn Live>();
+    let live = state.port::<dyn PageFeeds>();
     let id = live.open_channel(&space, &granted.subject.module, &granted.client.id, "stream", None)?;
     let decoder = Decoder::new(format, secrets.clone());
     let task = tokio::spawn(pump_stream(live.clone(), id.clone(), response, decoder, secrets));
@@ -593,7 +594,7 @@ pub async fn stream(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
 // ---------------------------------------------------------------------------------------------------------------
 
 async fn pump_socket<S>(
-    live: Arc<dyn Live>,
+    live: Arc<dyn PageFeeds>,
     id: String,
     socket: tokio_tungstenite::WebSocketStream<S>,
     mut outgoing: mpsc::Receiver<Outgoing>,
@@ -668,7 +669,7 @@ async fn open_socket(state: &Arc<AppState>, granted: &Granted) -> AppResult<Valu
         sealed: Default::default(),
     };
     let sent = clients::send(state, &granted.client, &call, Profile::Stream).await?;
-    if sent.response.status() != reqwest::StatusCode::SWITCHING_PROTOCOLS {
+    if sent.response.status() != StatusCode::SWITCHING_PROTOCOLS {
         return failed(sent, "channel").await;
     }
     let Sent { response, secrets } = sent;
@@ -684,7 +685,7 @@ async fn open_socket(state: &Arc<AppState>, granted: &Granted) -> AppResult<Valu
     let socket = tokio_tungstenite::WebSocketStream::from_raw_socket(upgraded, Role::Client, Some(config)).await;
     let (sender, receiver) = mpsc::channel(64);
     let space = granted.space.root.to_string_lossy().to_string();
-    let live = state.port::<dyn Live>();
+    let live = state.port::<dyn PageFeeds>();
     let id = live.open_channel(&space, &granted.subject.module, &granted.client.id, "socket", Some(sender))?;
     let task = tokio::spawn(pump_socket(live.clone(), id.clone(), socket, receiver, secrets));
     live.attach_channel(&id, task.abort_handle());

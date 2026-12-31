@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
 use super::api::*;
+use crate::accounts::api::{GitJournal, Landing, ModuleFile, ModuleFiles, Outgoing as PageOutgoing, PageFeeds};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::ports::Ports;
 use crate::kernel::space::Space;
@@ -19,6 +20,58 @@ use crate::{
     functions::channels, functions::file_text, functions::function_results, functions::jobs, functions::module_cli, functions::module_files, functions::module_search,
     functions::module_semantic, functions::python, functions::scripts, functions::states, functions::webhooks,
 };
+
+impl GitJournal for HeldFunctions {
+    fn record(&self, state: &AppState, reference: &str, ok: bool, duration_ms: Option<u64>, summary: &str, detail: Option<&serde_json::Value>) {
+        Functions::record(self, state, Line { kind: "git", subject: reference, ok, duration_ms, summary, detail })
+    }
+}
+
+impl PageFeeds for HeldLive {
+    fn client_changed(&self, state: &AppState, space: &Space, module: &str, reference: &str, client: &str, instance: &str) {
+        Live::client_changed(self, state, space, module, reference, client, instance)
+    }
+
+    fn forget_client(&self, state: &AppState, space: &Space, client: &str, instance: Option<&str>) {
+        Live::forget_client(self, state, space, client, instance)
+    }
+
+    fn channel_command<'a>(&'a self, state: &'a std::sync::Arc<AppState>, command: &'a str, args: &'a serde_json::Value) -> futures_util::future::BoxFuture<'a, Option<AppResult<serde_json::Value>>> {
+        Live::channels(self, state, command, args)
+    }
+
+    fn open_channel(&self, space: &str, module: &str, client: &str, kind: &'static str, outgoing: Option<tokio::sync::mpsc::Sender<PageOutgoing>>) -> AppResult<String> {
+        Live::open_channel(self, space, module, client, kind, outgoing)
+    }
+
+    fn attach_channel(&self, id: &str, task: tokio::task::AbortHandle) {
+        Live::attach_channel(self, id, task)
+    }
+
+    fn push(&self, id: &str, event: serde_json::Value) -> bool {
+        Live::push(self, id, event)
+    }
+
+    fn finish(&self, id: &str, reason: &str, error: bool) {
+        Live::finish(self, id, reason, error)
+    }
+}
+
+impl ModuleFiles for HeldData {
+    fn file(&self, space: &Space, module: &str, id: &str) -> AppResult<ModuleFile> {
+        ModuleData::file(self, space, module, id).map(|info| ModuleFile { name: info.name, mime: info.mime, size: info.size })
+    }
+
+    fn file_path(&self, space: &Space, module: &str, id: &str) -> AppResult<std::path::PathBuf> {
+        ModuleData::file_path(self, space, module, id)
+    }
+
+    fn receive(&self, space: &Space, module: &str, name: &str, mime: Option<&str>) -> AppResult<Landing> {
+        let incoming = ModuleData::receive(self, space, module, name, mime)?;
+        let finish = incoming.finish;
+        Ok(Landing { path: incoming.path, finish: Box::new(move |size, digest| Ok(serde_json::to_value(finish(size, digest)?)?)) })
+    }
+}
 
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
@@ -29,6 +82,9 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn ModuleData>(Arc::new(HeldData));
     crate::space::api::plugs::DATA.plug(Arc::new(HeldData));
     ports.provide::<dyn Embeddings>(Arc::new(HeldEmbeddings));
+    ports.provide::<dyn GitJournal>(Arc::new(HeldFunctions));
+    ports.provide::<dyn PageFeeds>(Arc::new(HeldLive));
+    ports.provide::<dyn ModuleFiles>(Arc::new(HeldData));
 }
 
 struct HeldFunctions;

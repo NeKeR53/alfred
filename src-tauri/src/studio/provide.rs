@@ -8,6 +8,7 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 
 use super::api::{Code, Creation, Diagnostic, Example, Mockups, Trials};
+use crate::accounts::api::ExampleData;
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
 use crate::kernel::state::AppState;
@@ -81,6 +82,16 @@ impl Mockups for Judging {
     }
 }
 
+impl ExampleData for Trying {
+    fn on(&self, state: &AppState, module: &str) -> bool {
+        crate::studio::examples::is_on(state, module)
+    }
+
+    fn refusal(&self, client: &str) -> crate::kernel::error::AppError {
+        crate::studio::api::blocked(client)
+    }
+}
+
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
     ports.provide::<dyn Creation>(Arc::new(Creating));
@@ -88,4 +99,5 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn Code>(Arc::new(Compiling));
     crate::space::api::plugs::CODE.plug(Arc::new(Compiling));
     ports.provide::<dyn Mockups>(Arc::new(Judging));
+    ports.provide::<dyn ExampleData>(Arc::new(Trying));
 }
