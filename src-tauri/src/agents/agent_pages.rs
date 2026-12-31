@@ -6,6 +6,7 @@
 //! manifeste et les réglages (aucun accès au dossier surveillé, qui peut être sur un disque réseau) ; le dossier
 //! n’est vérifié qu’au premier message (`agentPages.authorize`), avec l’accord de l’utilisateur.
 
+use crate::agents::adapters::folder_files as files;
 use crate::agents::adapters::agent_pages_store as store;
 use crate::agents::api::PageCheck;
 pub use crate::agents::api::{AgentPageDecl, AutomationPage};
@@ -438,7 +439,7 @@ pub(crate) async fn grant_agent(state: &Arc<AppState>, request: GrantRequest) ->
         None => state.space()?.root.join("modules").join(&subject.module),
     };
     let consents = state.port::<dyn crate::accounts::api::Consents>();
-    if !cwd.is_dir() {
+    if !files::is_folder(&cwd) {
         return Err(AppError::new("Le dossier de travail de l’agent est introuvable."));
     }
     consents.ensure(

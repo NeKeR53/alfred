@@ -1,4 +1,4 @@
-//! Les dossiers des tâches déléguées et leurs livrables sur le disque, sans rien décider.
+//! Les dossiers d’un agent ou d’une tâche sur le disque, sans rien décider.
 
 use std::path::{Path, PathBuf};
 

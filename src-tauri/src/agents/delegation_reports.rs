@@ -1,7 +1,7 @@
 //! La fin d’une tâche : son contrat de retour, ses dépendantes, la lecture de son rapport, la fin d’un passage.
 
 use super::*;
-use crate::agents::adapters::delegation_files as files;
+use crate::agents::adapters::folder_files as files;
 
 /// Fin d’un passage d’automatisation (AP-25), quelle que soit son issue : ses tâches encore au travail s’arrêtent,
 /// comme par `stop_task`. Rend le nombre de tâches arrêtées.

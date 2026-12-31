@@ -29,6 +29,7 @@ pub enum Answer {
 }
 
 impl Answer {
+    #[cfg(test)]
     pub fn is_dir(&self) -> bool {
         matches!(self, Answer::Found { dir: true, .. })
     }

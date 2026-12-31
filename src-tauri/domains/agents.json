@@ -15,15 +15,9 @@
   ],
   "todo": {
     "mixed": [
-      "agent_capabilities.rs",
-      "agent_folders.rs",
       "agent_native_skills.rs",
-      "agent_pages.rs",
-      "agent_panel.rs",
-      "agent_sessions.rs",
       "agent_setup.rs",
       "agent_skill_fence.rs",
-      "agent_workspace.rs",
       "api/skill_files.rs",
       "codex/mod.rs",
       "codex/shared.rs",
@@ -38,9 +32,7 @@
       "pool.rs",
       "process.rs",
       "session.rs",
-      "task_output.rs",
       "unattended.rs",
-      "watches.rs",
       "window.rs"
     ],
     "long": [

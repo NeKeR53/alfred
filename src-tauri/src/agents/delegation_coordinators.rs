@@ -1,7 +1,7 @@
 //! Qui coordonne : marquer une coordinatrice, et dire de qui une conversation est le délégué.
 
 use super::*;
-use crate::agents::adapters::delegation_files as files;
+use crate::agents::adapters::folder_files as files;
 
 /// Modes d’un délégué : ceux des agents de page.
 pub(super) fn valid_mode(mode: &str) -> bool {

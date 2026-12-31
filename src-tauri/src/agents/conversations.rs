@@ -266,7 +266,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             state.port::<dyn crate::studio::api::Mockups>().forget(state, &id)?;
             crate::agents::task_course::forget(state, &id)?;
             if let Ok(dir) = exchange_path(state, &id) {
-                crate::kernel::adapters::best_effort::remove_dir_all(&dir);
+                files::erase_dir(&dir);
             }
             crate::agents::session::forget_first_instructions(state, &id);
             state.port::<dyn crate::kernel::contracts::user::Exchanges>().conversation_deleted(state, &id);
@@ -362,7 +362,7 @@ fn shown_image(path: &Path) -> AppResult<&'static str> {
     if !mime.starts_with("image/") {
         return Err(AppError::new("Ce fichier n’est pas une image affichable."));
     }
-    let found = files::found(path).ok_or_else(|| AppError::new(format!("Image introuvable : {}", path.display())))?;
+    let found = files::found(path).map_err(|_| AppError::new(format!("Image introuvable : {}", path.display())))?;
     if found.size > 8 * 1024 * 1024 {
         return Err(AppError::new("Cette image est trop volumineuse pour être affichée."));
     }
@@ -385,7 +385,7 @@ pub(crate) fn file_to_show(reference: &str) -> AppResult<(PathBuf, u64)> {
     if !path.is_absolute() {
         return Err(AppError::new(format!("Fichier « {reference} » : donne son chemin complet.")));
     }
-    let found = files::found(&path).ok_or_else(|| AppError::new(format!("Fichier introuvable : {}", path.display())))?;
+    let found = files::found(&path).map_err(|_| AppError::new(format!("Fichier introuvable : {}", path.display())))?;
     if found.folder {
         return Err(AppError::new("Ce chemin est un dossier."));
     }
@@ -394,7 +394,7 @@ pub(crate) fn file_to_show(reference: &str) -> AppResult<(PathBuf, u64)> {
 
 /// Contenu d’un fichier cité, refusé au-delà de 20 Mo ou s’il s’agit d’un dossier.
 fn read_bounded(path: &Path) -> AppResult<Vec<u8>> {
-    let found = files::found(path).ok_or_else(|| AppError::new(format!("Fichier introuvable : {}", path.display())))?;
+    let found = files::found(path).map_err(|_| AppError::new(format!("Fichier introuvable : {}", path.display())))?;
     if found.folder {
         return Err(AppError::new("Ce chemin est un dossier."));
     }
@@ -417,7 +417,7 @@ fn save_copy(destination: &Path, bytes: &[u8]) -> AppResult<()> {
 
 /// Ce que l’interface sait d’un fichier avant de le joindre : existence, nature, taille, type.
 fn file_stat(path: &std::path::Path) -> Value {
-    let found = files::found(path);
+    let found = files::found(path).ok();
     json!({
         "path": path.to_string_lossy(),
         "name": path.file_name().map(|name| name.to_string_lossy()),

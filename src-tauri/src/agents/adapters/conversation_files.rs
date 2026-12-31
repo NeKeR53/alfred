@@ -7,12 +7,13 @@ use crate::kernel::error::AppResult;
 /// Ce que le disque dit d’un chemin.
 pub(in crate::agents) struct Found {
     pub folder: bool,
+    pub file: bool,
     pub size: u64,
 }
 
-pub(in crate::agents) fn found(path: &Path) -> Option<Found> {
-    let metadata = std::fs::metadata(path).ok()?;
-    Some(Found { folder: metadata.is_dir(), size: metadata.len() })
+pub(in crate::agents) fn found(path: &Path) -> std::io::Result<Found> {
+    let metadata = std::fs::metadata(path)?;
+    Ok(Found { folder: metadata.is_dir(), file: metadata.is_file(), size: metadata.len() })
 }
 
 pub(in crate::agents) fn create_dir(dir: &Path) -> AppResult<()> {
@@ -45,4 +46,9 @@ pub(in crate::agents) fn open_with_system(path: &Path, reveal: bool) -> AppResul
 
 pub(in crate::agents) async fn open_link(url: &str) -> AppResult<()> {
     crate::platform::links::open(url).await
+}
+
+/// Efface le dossier des échanges d’une conversation supprimée ; un échec est noté au journal.
+pub(in crate::agents) fn erase_dir(dir: &Path) {
+    crate::kernel::adapters::best_effort::remove_dir_all(dir);
 }

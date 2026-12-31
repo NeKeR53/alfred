@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+use crate::agents::adapters::agent_notebook_files as notes;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
@@ -66,7 +67,7 @@ fn entries(content: &str) -> Vec<String> {
 
 /// Ajoute une entrée datée à `sessions.md` et ne garde que les 40 dernières.
 fn record(path: &Path, reason: &str, text: &str) -> AppResult<()> {
-    let before = match std::fs::read_to_string(path) {
+    let before = match notes::read_note(path) {
         Ok(content) => content,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error.into()),
@@ -75,11 +76,7 @@ fn record(path: &Path, reason: &str, text: &str) -> AppResult<()> {
     let mut all = entries(&before);
     all.push(format!("## {when} — {}\n\n{}", cut(reason, MAX_REASON), cut(text, MAX_SUMMARY)));
     let start = all.len().saturating_sub(KEPT_ENTRIES);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, format!("{}\n", all[start..].join("\n\n")))?;
-    Ok(())
+    notes::write_note(path, &format!("{}\n", all[start..].join("\n\n")))
 }
 
 fn reason_of(args: &Value) -> AppResult<String> {
@@ -147,7 +144,7 @@ fn memory_lines(state: &AppState, request: &str) -> AppResult<Option<String>> {
 
 /// Les deux derniers résumés du carnet, le plus récent gardé d’abord quand la limite coupe.
 fn summaries(state: &AppState, conversation: &str) -> AppResult<Option<String>> {
-    let content = match std::fs::read_to_string(sessions_note(state, conversation)?) {
+    let content = match notes::read_note(&sessions_note(state, conversation)?) {
         Ok(content) => content,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),

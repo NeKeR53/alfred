@@ -74,3 +74,11 @@ pub(in crate::agents) fn files_below(root: &Path, depth: usize, limit: usize, wa
     walk(root, root, &mut found, 0, depth, limit, wanted);
     found
 }
+
+pub(in crate::agents) fn modified(path: &Path) -> std::io::Result<std::time::SystemTime> {
+    std::fs::metadata(path)?.modified()
+}
+
+pub(in crate::agents) fn note_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
+    std::fs::read(path)
+}

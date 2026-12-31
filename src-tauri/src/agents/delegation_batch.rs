@@ -1,7 +1,7 @@
 //! `delegate` : un lot de tâches vérifié en entier avant tout lancement, avec son périmètre, son harnais et son dossier.
 
 use super::*;
-use crate::agents::adapters::delegation_files as files;
+use crate::agents::adapters::folder_files as files;
 
 pub(super) fn autonomy_of(mode: &str) -> &'static str {
     if mode == "complet" {

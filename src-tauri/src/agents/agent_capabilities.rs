@@ -23,6 +23,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tokio::sync::watch;
 
+use crate::agents::adapters::conversation_files as files;
 use crate::agents::agent_roster::ALFRED;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
@@ -508,14 +509,14 @@ async fn transcribe_audio(state: &Shared, args: &Value) -> AppResult<Value> {
 /// Le fichier, sous la forme qu’attend la lecture des documents des modules.
 fn document_file(path: &Path) -> AppResult<(String, &'static str, String, Vec<u8>)> {
     use sha2::{Digest, Sha256};
-    let metadata = std::fs::metadata(path).map_err(|error| AppError::new(format!("Fichier introuvable ({}) : {error}", path.display())))?;
-    if !metadata.is_file() {
+    let found = files::found(path).map_err(|error| AppError::new(format!("Fichier introuvable ({}) : {error}", path.display())))?;
+    if !found.file {
         return Err(AppError::new(format!("« {} » n’est pas un fichier.", path.display())));
     }
-    if metadata.len() > MAX_DOCUMENT {
+    if found.size > MAX_DOCUMENT {
         return Err(AppError::new("Fichier trop gros pour être lu d’un coup (100 Mo au plus)."));
     }
-    let bytes = std::fs::read(path)?;
+    let bytes = files::contents(path)?;
     let name = path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
     let sha256 = crate::kernel::hex::encode(&Sha256::digest(&bytes));
     let mime = crate::functions::api::mime_for(&name);
