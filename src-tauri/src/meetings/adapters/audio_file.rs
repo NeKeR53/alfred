@@ -85,6 +85,24 @@ pub fn samples(path: &Path) -> u64 {
 /// (`f32`) sur sa sortie, à la fréquence du troisième (16 kHz sans lui).
 pub const DECODE_FLAG: &str = "--alfred-decoder-son";
 
+/// Pourquoi un son ne se décode pas, avec ce qu’en dit la bibliothèque. Passe tel quel du processus de décodage à
+/// Alfred.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub enum Cause {
+    Unreadable(String),
+    UnknownFormat(String),
+    NoTrack,
+    Codec(String),
+    Writing(String),
+    Reading(String),
+    Decoding(String),
+    Cancelled,
+    NoSound,
+    /// Le processus de décodage est tombé, ou a dépassé son temps.
+    Damaged,
+    Other(String),
+}
+
 /// Point d’entrée du processus de décodage : rend le code de sortie.
 pub fn decode_main() -> i32 {
     use crate::platform::isolated;
@@ -99,19 +117,20 @@ pub fn decode_main() -> i32 {
         // Personne ne lit plus : import annulé, ou Alfred fermé.
         out.write_all(&bytes).is_ok()
     });
-    isolated::answer(decoded.map(|_| Vec::new()).map_err(crate::kernel::error::AppError::new))
+    let told = |cause: Cause| crate::kernel::error::AppError::new(serde_json::to_string(&cause).unwrap_or_default());
+    isolated::answer(decoded.map(|_| Vec::new()).map_err(told))
 }
 
 /// Décode `input` (audio ou vidéo) vers `output`, WAV 16 kHz mono. `each` reçoit les échantillons décodés ; il rend
 /// `false` pour arrêter. Rend la durée en échantillons. Le décodage se fait dans un processus à part : un en-tête
 /// abîmé (taux de 0) fait paniquer symphonia, ce qui fermait Alfred.
-pub fn import(input: &Path, output: &Path, each: impl FnMut(&[f32]) -> bool) -> Result<u64, String> {
+pub fn import(input: &Path, output: &Path, each: impl FnMut(&[f32]) -> bool) -> Result<u64, Cause> {
     import_at(input, output, SAMPLE_RATE, each)
 }
 
 /// Comme [`import`], à une autre fréquence : une voix à imiter garde ses aigus (AP-169).
 #[cfg(not(test))]
-pub fn import_at(input: &Path, output: &Path, rate: u32, mut each: impl FnMut(&[f32]) -> bool) -> Result<u64, String> {
+pub fn import_at(input: &Path, output: &Path, rate: u32, mut each: impl FnMut(&[f32]) -> bool) -> Result<u64, Cause> {
     use crate::platform::isolated::{stream, Failure};
     let (mut total, mut pending) = (0u64, Vec::new());
     let done = stream(&[DECODE_FLAG.as_ref(), input.as_os_str(), output.as_os_str(), rate.to_string().as_ref()], |bytes| {
@@ -124,14 +143,15 @@ pub fn import_at(input: &Path, output: &Path, rate: u32, mut each: impl FnMut(&[
     });
     match done {
         Ok(true) => Ok(total),
-        Ok(false) => Err(crate::kernel::i18n::fr("import annulé").into()),
-        Err(Failure::Told(message)) => Err(message),
-        Err(Failure::Crashed | Failure::TooLong) => Err(crate::kernel::i18n::fr("ce fichier est abîmé").into()),
+        Ok(false) => Err(Cause::Cancelled),
+        // Un message qui n’est pas une cause : le processus n’a pas démarré.
+        Err(Failure::Told(message)) => Err(serde_json::from_str(&message).unwrap_or(Cause::Other(message))),
+        Err(Failure::Crashed | Failure::TooLong) => Err(Cause::Damaged),
     }
 }
 
 #[cfg(test)]
-pub fn import_at(input: &Path, output: &Path, rate: u32, each: impl FnMut(&[f32]) -> bool) -> Result<u64, String> {
+pub fn import_at(input: &Path, output: &Path, rate: u32, each: impl FnMut(&[f32]) -> bool) -> Result<u64, Cause> {
     decode(input, output, rate, each)
 }
 
@@ -146,7 +166,7 @@ fn codecs() -> &'static symphonia::core::codecs::CodecRegistry {
     })
 }
 
-fn decode(input: &Path, output: &Path, to: u32, mut each: impl FnMut(&[f32]) -> bool) -> Result<u64, String> {
+fn decode(input: &Path, output: &Path, to: u32, mut each: impl FnMut(&[f32]) -> bool) -> Result<u64, Cause> {
     use symphonia::core::audio::SampleBuffer;
     use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
     use symphonia::core::errors::Error;
@@ -155,7 +175,7 @@ fn decode(input: &Path, output: &Path, to: u32, mut each: impl FnMut(&[f32]) -> 
     use symphonia::core::meta::MetadataOptions;
     use symphonia::core::probe::Hint;
 
-    let file = File::open(input).map_err(|error| format!("fichier illisible : {error}"))?;
+    let file = File::open(input).map_err(|error| Cause::Unreadable(error.to_string()))?;
     let stream = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
     if let Some(extension) = input.extension().and_then(|e| e.to_str()) {
@@ -163,20 +183,20 @@ fn decode(input: &Path, output: &Path, to: u32, mut each: impl FnMut(&[f32]) -> 
     }
     let probed = symphonia::default::get_probe()
         .format(&hint, stream, &FormatOptions::default(), &MetadataOptions::default())
-        .map_err(|error| crate::kernel::i18n::fr(format!("format non reconnu ({error}) : wav, mp3, m4a, mp4, flac ou ogg")))?;
+        .map_err(|error| Cause::UnknownFormat(error.to_string()))?;
     let mut format = probed.format;
     let track = format
         .tracks()
         .iter()
         .find(|track| track.codec_params.codec != CODEC_TYPE_NULL && track.codec_params.sample_rate.is_some())
-        .ok_or(crate::kernel::i18n::fr("aucune piste audio dans ce fichier"))?;
+        .ok_or(Cause::NoTrack)?;
     let track_id = track.id;
     let rate = track.codec_params.sample_rate.unwrap_or(SAMPLE_RATE);
     let mut decoder = codecs()
         .make(&track.codec_params, &DecoderOptions::default())
-        .map_err(|error| format!("codec non pris en charge : {error}"))?;
+        .map_err(|error| Cause::Codec(error.to_string()))?;
     let spec = hound::WavSpec { sample_rate: to, ..spec(1) };
-    let mut writer = hound::WavWriter::create(output, spec).map_err(|error| crate::kernel::i18n::fr(format!("écriture du son impossible : {error}")))?;
+    let mut writer = hound::WavWriter::create(output, spec).map_err(|error| Cause::Writing(error.to_string()))?;
     let mut resampler = Resampler::to(rate, to);
     let (mut mono, mut resampled) = (Vec::new(), Vec::new());
     let mut buffer: Option<SampleBuffer<f32>> = None;
@@ -186,7 +206,7 @@ fn decode(input: &Path, output: &Path, to: u32, mut each: impl FnMut(&[f32]) -> 
             Ok(packet) => packet,
             Err(Error::IoError(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
             Err(Error::ResetRequired) => break,
-            Err(error) => return Err(format!("lecture interrompue : {error}")),
+            Err(error) => return Err(Cause::Reading(error.to_string())),
         };
         if packet.track_id() != track_id {
             continue;
@@ -195,7 +215,7 @@ fn decode(input: &Path, output: &Path, to: u32, mut each: impl FnMut(&[f32]) -> 
             Ok(decoded) => decoded,
             // Un paquet abîmé est sauté, comme le ferait un lecteur.
             Err(Error::DecodeError(_)) => continue,
-            Err(error) => return Err(crate::kernel::i18n::fr(format!("décodage impossible : {error}"))),
+            Err(error) => return Err(Cause::Decoding(error.to_string())),
         };
         let channels = decoded.spec().channels.count();
         let buffer = buffer.get_or_insert_with(|| SampleBuffer::new(decoded.capacity() as u64, *decoded.spec()));
@@ -208,16 +228,16 @@ fn decode(input: &Path, output: &Path, to: u32, mut each: impl FnMut(&[f32]) -> 
         resampled.clear();
         resampler.process(&mono, &mut resampled);
         for &sample in &resampled {
-            writer.write_sample(to_i16(sample)).map_err(|error| error.to_string())?;
+            writer.write_sample(to_i16(sample)).map_err(|error| Cause::Other(error.to_string()))?;
         }
         total += resampled.len() as u64;
         if !each(&resampled) {
-            return Err(crate::kernel::i18n::fr("import annulé").into());
+            return Err(Cause::Cancelled);
         }
     }
-    writer.finalize().map_err(|error| error.to_string())?;
+    writer.finalize().map_err(|error| Cause::Other(error.to_string()))?;
     if total == 0 {
-        return Err(crate::kernel::i18n::fr("le fichier ne contient pas de son").into());
+        return Err(Cause::NoSound);
     }
     Ok(total)
 }

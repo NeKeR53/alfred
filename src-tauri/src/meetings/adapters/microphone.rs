@@ -84,7 +84,7 @@ fn open_stream(
         SampleFormat::I16 => build::<i16>(device, &config, queue, errors, what),
         SampleFormat::I32 => build::<i32>(device, &config, queue, errors, what),
         SampleFormat::U16 => build::<u16>(device, &config, queue, errors, what),
-        other => return Err(crate::kernel::i18n::fr(format!("format d’échantillon non géré : {other}"))),
+        format => return Err(crate::kernel::i18n::fr(format!("format d’échantillon non géré : {format}"))),
     }
     .map_err(|error| error.to_string())?;
     stream.play().map_err(|error| error.to_string())?;

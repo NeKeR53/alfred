@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rusqlite::Connection;
+use crate::kernel::Base;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -56,17 +56,17 @@ pub struct Followup {
 
 pub use super::adapters::store::set_titled;
 
-pub fn load(db: &Connection, id: &str) -> AppResult<Option<Followup>> {
+pub fn load(db: &Base, id: &str) -> AppResult<Option<Followup>> {
     let text = store::followup_text(db, id)?;
     Ok(text.ok_or_else(store::not_found)?.and_then(|text| serde_json::from_str(&text).ok()))
 }
 
-fn save(db: &Connection, id: &str, followup: &Followup) -> AppResult<()> {
+fn save(db: &Base, id: &str, followup: &Followup) -> AppResult<()> {
     store::set_followup(db, id, &serde_json::to_string(followup)?)
 }
 
 /// Ajoute à `meetings.get` l’état de la suite et ses propositions.
-pub(super) fn show(db: &Connection, id: &str, meeting: &mut Value) -> AppResult<()> {
+pub(super) fn show(db: &Base, id: &str, meeting: &mut Value) -> AppResult<()> {
     if let Some(followup) = load(db, id)? {
         meeting["followup"] = json!(followup.status);
         meeting["proposals"] = json!(followup.proposals);
