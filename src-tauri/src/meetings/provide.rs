@@ -8,12 +8,13 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio::sync::oneshot;
 
-use super::api::{AlfredInMeeting, Cutter, Followups, Match, Models, Moment, Proposal, Recent, Recording, Unknown, View, Voices};
+use super::api::{AlfredInMeeting, Followups, Match, Moment, Proposal, Recent, Recording, Unknown, View, Voices};
 use super::{alfred, asking, audio_file, chunker, capture, db, diarize, followup, naming, recognize, replay, adapters::store};
 use crate::ai::api::{Capability, LocalEngine};
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
 use crate::kernel::state::AppState;
+use crate::voice::api::{Cutter, Gathering, SoundReading};
 
 struct Listening;
 
@@ -38,7 +39,23 @@ impl Recording for Listening {
     fn note_ask(&self, state: &AppState, meeting: &str, start_ms: u64, agent: &str, ask: &str) -> AppResult<()> {
         store::set_ask(&*db(state)?, meeting, start_ms, agent, ask)
     }
+}
 
+impl Gathering for Listening {
+    fn recording(&self) -> bool {
+        alfred::recording()
+    }
+
+    fn dictation(&self, on: bool) {
+        alfred::dictation(on);
+    }
+
+    fn known_people(&self, state: &AppState) -> AppResult<Vec<String>> {
+        super::voice_names(state)
+    }
+}
+
+impl SoundReading for Listening {
     fn read_sound(&self, input: &Path, scratch: &Path, rate: u32, each: &mut dyn FnMut(&[f32]) -> bool) -> Result<u64, String> {
         audio_file::import_at(input, scratch, rate, each)
     }
@@ -56,6 +73,10 @@ impl Recording for Listening {
 
     fn invented(&self, text: &str) -> bool {
         chunker::is_hallucination(text)
+    }
+
+    fn transcription_model(&self, state: &AppState) -> AppResult<(String, PathBuf)> {
+        super::transcription_model(state)
     }
 }
 
@@ -86,10 +107,6 @@ impl AlfredInMeeting for InMeeting {
 struct Speakers;
 
 impl Voices for Speakers {
-    fn names(&self, state: &AppState) -> AppResult<Vec<String>> {
-        super::voice_names(state)
-    }
-
     fn print(&self, state: &AppState, meeting: &str, track: usize, start_ms: u64, end_ms: u64) -> AppResult<Vec<f32>> {
         recognize::print(state, meeting, track, start_ms, end_ms)
     }
@@ -161,12 +178,6 @@ impl Followups for Suites {
 
 struct Computing;
 
-impl Models for Computing {
-    fn transcription_model(&self, state: &AppState) -> AppResult<(String, PathBuf)> {
-        super::transcription_model(state)
-    }
-}
-
 impl LocalEngine for Computing {
     fn capabilities(&self) -> &'static [Capability] {
         &[Capability::Diarization]
@@ -192,9 +203,10 @@ pub fn register(ports: &Ports) {
         replay::stop();
     });
     ports.provide::<dyn Recording>(Arc::new(Listening));
+    ports.provide::<dyn Gathering>(Arc::new(Listening));
+    ports.provide::<dyn SoundReading>(Arc::new(Listening));
     ports.provide::<dyn AlfredInMeeting>(Arc::new(InMeeting));
     ports.provide::<dyn Voices>(Arc::new(Speakers));
     ports.provide::<dyn Followups>(Arc::new(Suites));
-    ports.provide::<dyn Models>(Arc::new(Computing));
     ports.join::<dyn LocalEngine>(Arc::new(Computing));
 }

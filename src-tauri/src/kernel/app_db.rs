@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rusqlite::Connection;
+use crate::kernel::Base;
 use serde_json::Value;
 
 use crate::kernel::error::AppResult;
@@ -13,7 +13,7 @@ use crate::kernel::error::AppResult;
 /// neuve. Une autre panne (disque plein, base verrouillée, droits) ne dit rien du fichier : il reste en place et l’erreur
 /// remonte.
 /// `prepare` la met à jour : les tables des domaines se composent dans `assembly.rs`.
-pub fn open(path: &Path, prepare: Prepare, restore: Restore) -> AppResult<(Connection, Option<Damaged>)> {
+pub fn open(path: &Path, prepare: Prepare, restore: Restore) -> AppResult<(Base, Option<Damaged>)> {
     let failure = match super::adapters::settings_db::ready(path, prepare) {
         Ok(db) => return Ok((db, None)),
         Err(error) => error,
@@ -28,7 +28,7 @@ pub fn open(path: &Path, prepare: Prepare, restore: Restore) -> AppResult<(Conne
 }
 
 /// Ce que la base reçoit à l’ouverture : ses migrations.
-pub type Prepare = fn(&Connection) -> AppResult<()>;
+pub type Prepare = fn(&Base) -> AppResult<()>;
 
 /// Remet la dernière copie saine à la place d’une base mise de côté ; sa date, `None` sans copie (`app_backups`).
 pub type Restore = fn(&Path) -> Option<chrono::DateTime<chrono::Utc>>;
@@ -42,23 +42,23 @@ pub struct Damaged {
 }
 
 /// Les tables propres à la base ; la liste entière est `assembly::migrate`.
-pub fn migrate(db: &Connection) -> AppResult<()> {
+pub fn migrate(db: &Base) -> AppResult<()> {
     super::adapters::settings_db::create_tables(db)
 }
 
-pub fn get_setting(db: &Connection, key: &str) -> AppResult<Option<Value>> {
+pub fn get_setting(db: &Base, key: &str) -> AppResult<Option<Value>> {
     let text = super::adapters::settings_db::value(db, key)?;
     Ok(text.and_then(|text| serde_json::from_str(&text).ok()))
 }
 
 /// Un réglage lu dans son type. Absent : `None`. Présent mais illisible (version plus ancienne, base abîmée) : mis de
 /// côté, et lu comme absent ; la clé ne change qu’à la prochaine écriture, la copie reste.
-pub fn get_typed<T: serde::de::DeserializeOwned>(db: &Connection, key: &str) -> AppResult<Option<T>> {
+pub fn get_typed<T: serde::de::DeserializeOwned>(db: &Base, key: &str) -> AppResult<Option<T>> {
     get_typed_or(db, key, || None)
 }
 
 /// [`get_typed`], quand un réglage illisible ne vaut pas un réglage absent : `unreadable` dit ce qu’il donne.
-pub fn get_typed_or<T: serde::de::DeserializeOwned>(db: &Connection, key: &str, unreadable: impl FnOnce() -> Option<T>) -> AppResult<Option<T>> {
+pub fn get_typed_or<T: serde::de::DeserializeOwned>(db: &Base, key: &str, unreadable: impl FnOnce() -> Option<T>) -> AppResult<Option<T>> {
     let text = super::adapters::settings_db::value(db, key)?;
     let Some(text) = text else { return Ok(None) };
     match serde_json::from_str::<Option<T>>(&text) {
@@ -72,7 +72,7 @@ pub fn get_typed_or<T: serde::de::DeserializeOwned>(db: &Connection, key: &str, 
 
 /// Copie la valeur brute sous `<clé>.illisible` (puis `.illisible.2`…) : aucune copie n’en remplace une autre. Le
 /// journal technique le dit une fois par valeur.
-fn keep_unreadable(db: &Connection, key: &str, text: &str, error: &serde_json::Error) -> AppResult<()> {
+fn keep_unreadable(db: &Base, key: &str, text: &str, error: &serde_json::Error) -> AppResult<()> {
     let mut copy = format!("{key}.illisible");
     for rank in 2.. {
         if super::adapters::settings_db::insert_if_absent(db, &copy, text)? {
@@ -87,7 +87,7 @@ fn keep_unreadable(db: &Connection, key: &str, text: &str, error: &serde_json::E
     Ok(())
 }
 
-pub fn set_setting(db: &Connection, key: &str, value: &Value) -> AppResult<()> {
+pub fn set_setting(db: &Base, key: &str, value: &Value) -> AppResult<()> {
     if value.is_null() {
         super::adapters::settings_db::delete(db, key)
     } else {
@@ -118,12 +118,12 @@ pub struct JournalEntry<'a> {
 /// Entrées du journal gardées par espace.
 const KEPT_ENTRIES: u32 = 5000;
 
-pub fn record_journal(db: &Connection, entry: &JournalEntry<'_>) -> AppResult<i64> {
+pub fn record_journal(db: &Base, entry: &JournalEntry<'_>) -> AppResult<i64> {
     record_journal_at(db, entry, &now())
 }
 
 /// `record_journal`, à l’heure `at` : une ligne retenue pendant un passage d’écoute (`listening_pass.rs`).
-pub fn record_journal_at(db: &Connection, entry: &JournalEntry<'_>, at: &str) -> AppResult<i64> {
+pub fn record_journal_at(db: &Base, entry: &JournalEntry<'_>, at: &str) -> AppResult<i64> {
     super::adapters::journal_db::record(db, entry, at, KEPT_ENTRIES)
 }
 
@@ -136,46 +136,46 @@ pub struct JournalFilter<'a> {
 }
 
 #[cfg(test)]
-pub fn read_journal(db: &Connection, space: &str, kind: Option<&str>, limit: u32) -> AppResult<Vec<Value>> {
+pub fn read_journal(db: &Base, space: &str, kind: Option<&str>, limit: u32) -> AppResult<Vec<Value>> {
     read_journal_filtered(db, space, &JournalFilter { kind, ..JournalFilter::default() }, limit)
 }
 
-pub fn read_journal_filtered(db: &Connection, space: &str, filter: &JournalFilter<'_>, limit: u32) -> AppResult<Vec<Value>> {
+pub fn read_journal_filtered(db: &Base, space: &str, filter: &JournalFilter<'_>, limit: u32) -> AppResult<Vec<Value>> {
     super::adapters::journal_db::read(db, space, filter, limit)
 }
 
 /// Dernières exécutions de chaque élément qui tourne seul (automatisation, planification, webhook, tâche,
 /// partage), en une lecture : par source et sujet, les `per` plus récentes, la plus ancienne d’abord.
-pub fn recent_runs(db: &Connection, space: &str, kinds: &[&str], per: u32) -> AppResult<Value> {
+pub fn recent_runs(db: &Base, space: &str, kinds: &[&str], per: u32) -> AppResult<Value> {
     super::adapters::journal_db::recent_runs(db, space, kinds, per)
 }
 
-pub fn is_granted(db: &Connection, space: &str, subject: &str, resource: &str) -> AppResult<bool> {
+pub fn is_granted(db: &Base, space: &str, subject: &str, resource: &str) -> AppResult<bool> {
     super::adapters::grants_db::exists(db, space, subject, resource)
 }
 
-pub fn grant(db: &Connection, space: &str, subject: &str, resource: &str) -> AppResult<()> {
+pub fn grant(db: &Base, space: &str, subject: &str, resource: &str) -> AppResult<()> {
     super::adapters::grants_db::insert(db, space, subject, resource, &now())
 }
 
-pub fn revoke(db: &Connection, space: &str, subject: &str, resource: &str) -> AppResult<()> {
+pub fn revoke(db: &Base, space: &str, subject: &str, resource: &str) -> AppResult<()> {
     super::adapters::grants_db::delete(db, space, subject, resource)
 }
 
 /// Retire tous les accords d’un module : ceux de ses pages, de ses panneaux et de ses fonctions. Un module installé
 /// plus tard sous le même identifiant repart de zéro.
-pub fn revoke_module(db: &Connection, space: &str, module: &str) -> AppResult<()> {
+pub fn revoke_module(db: &Base, space: &str, module: &str) -> AppResult<()> {
     super::adapters::grants_db::delete_of_module(db, space, module)
 }
 
 /// Oublie les accords portant sur une ressource retirée (une fonction supprimée) : celle qui reprendrait son nom
 /// redemandera.
-pub fn revoke_resource(db: &Connection, space: &str, resource: &str) -> AppResult<()> {
+pub fn revoke_resource(db: &Base, space: &str, resource: &str) -> AppResult<()> {
     super::adapters::grants_db::delete_on_resource(db, space, resource)
 }
 
 /// Retire les accords d’une page (et de son panneau, qui les partage).
-pub fn revoke_subject(db: &Connection, space: &str, subject: &str) -> AppResult<()> {
+pub fn revoke_subject(db: &Base, space: &str, subject: &str) -> AppResult<()> {
     super::adapters::grants_db::delete_of_subject(db, space, subject)
 }
 
@@ -191,26 +191,26 @@ pub struct AgentScope {
     pub only: bool,
 }
 
-pub fn set_agent_scope(db: &Connection, conversation: &str, scope: &AgentScope) -> AppResult<()> {
+pub fn set_agent_scope(db: &Base, conversation: &str, scope: &AgentScope) -> AppResult<()> {
     super::adapters::scopes_db::put(db, conversation, &scope.module, &scoped_functions(scope).to_string())
 }
 
 /// Retire le périmètre posé sur une conversation.
-pub fn drop_agent_scope(db: &Connection, conversation: &str) -> AppResult<()> {
+pub fn drop_agent_scope(db: &Base, conversation: &str) -> AppResult<()> {
     super::adapters::scopes_db::delete(db, conversation)
 }
 
 /// Retire les périmètres d’un passage restés sur des conversations qui existaient avant lui.
-pub fn drop_leftover_agent_scopes(db: &Connection) -> AppResult<()> {
+pub fn drop_leftover_agent_scopes(db: &Base) -> AppResult<()> {
     super::adapters::scopes_db::delete_of_modules_outside(db, "automatisation:%", "auto-%")
 }
 
 /// Le module `source` est devenu `target` : ses périmètres suivent.
-pub fn move_agent_scopes(db: &Connection, source: &str, target: &str) -> AppResult<()> {
+pub fn move_agent_scopes(db: &Base, source: &str, target: &str) -> AppResult<()> {
     super::adapters::scopes_db::rename_module(db, source, target)
 }
 
-pub fn agent_scope(db: &Connection, conversation: &str) -> AppResult<Option<AgentScope>> {
+pub fn agent_scope(db: &Base, conversation: &str) -> AppResult<Option<AgentScope>> {
     let row = super::adapters::scopes_db::of(db, conversation)?;
     row.map(|(module, functions)| {
         let mut scope = AgentScope { module, ..AgentScope::default() };
@@ -254,12 +254,14 @@ fn scoped_functions(scope: &AgentScope) -> serde_json::Value {
     )
 }
 
-pub fn list_grants(db: &Connection, space: &str) -> AppResult<Vec<Value>> {
+pub fn list_grants(db: &Base, space: &str) -> AppResult<Vec<Value>> {
     super::adapters::grants_db::list(db, space)
 }
 
 #[cfg(test)]
 mod tests {
+    use rusqlite::Connection;
+
     use super::*;
 
     #[test]
