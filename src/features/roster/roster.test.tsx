@@ -621,7 +621,7 @@ describe("messages entre agents", () => {
     const ensureLoaded = vi.fn(async () => undefined);
     // Aucune conversation de Veille : son fil est créé (AP-15), plus de conversation « Échanges avec … ».
     useAgents.setState({ create, send, ensureLoaded, persist: async () => true, ready: true, headers: [] } as never);
-    await deliverPending();
+    await deliverPending(useAgents);
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({ agent: "veille", thread: true, title: "Veille", provider: "codex" }),
     );
@@ -679,7 +679,13 @@ describe("messages entre agents", () => {
         runtime: {},
         loaded: { c1: { id: "c1", turns } },
       } as never);
-      return { deliverPending, send, delivered, release: () => release(), claims: () => claims };
+      return {
+        deliverPending: () => deliverPending(useAgents),
+        send,
+        delivered,
+        release: () => release(),
+        claims: () => claims,
+      };
     }
 
     it("la file est relue : B arrivé pendant le dépôt de A est déposé, une fois, après A", async () => {

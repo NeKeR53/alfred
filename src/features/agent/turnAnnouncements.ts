@@ -27,7 +27,7 @@ import {
   type Turn,
   WATCH_TURN,
 } from "./model";
-import type { AgentState } from "./store";
+import type { AgentState } from "./storeTypes";
 import { notifySystem } from "./systemNotification";
 
 /** Ce qui s’est passé à la fin d’un tour. */

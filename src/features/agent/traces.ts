@@ -14,7 +14,7 @@ import { useEffect } from "react";
 import { useStore } from "zustand";
 import { createDomainStore, storeFamily } from "../../shell/domainStore";
 import { core } from "../roster/api";
-import type { Turn } from "./api";
+import type { Turn } from "./model";
 
 export type TraceKind =
   | "question"

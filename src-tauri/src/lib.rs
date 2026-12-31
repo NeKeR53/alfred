@@ -17,6 +17,8 @@ mod space;
 mod studio;
 mod voice;
 #[cfg(test)]
+mod circle_tests;
+#[cfg(test)]
 mod layering;
 #[cfg(test)]
 mod loading_ratchet;

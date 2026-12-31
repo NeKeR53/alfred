@@ -21,12 +21,12 @@ import { core } from "./core";
 import type { Autonomy, Provider } from "./harness";
 import { type ConversationRuntime, lastAssistantText } from "./model";
 import { moduleRule } from "./moduleModel";
-import { oneShot } from "./oneShot";
 import { declaredModel, modelSummary, pageAgentModelOf, resolvePageModel } from "./pageModel";
 import { useAgentPreferences } from "./panel/agentPreferences";
 import { livePlan } from "./panel/PlanSteps";
 import { ConversationQueue } from "./QueueList";
 import { useAgents, waitForTurn } from "./store";
+import { oneShot } from "./structuredCall";
 import { conversationState } from "./summary";
 import { ConversationQuestion, Transcript } from "./Transcript";
 

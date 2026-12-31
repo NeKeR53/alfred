@@ -80,7 +80,7 @@ performance ». Il exporte un rapport JSON.
 
 ## Architecture hexagonale
 
-Règle d’Alexandre (2026-12-30, étendue le 2026-12-31 : « 100 % ») : elle s’applique sans demande à tout ajout et à
+Règle d’Alexandre (2026-12-30, étendue le 2026-12-31 : « 100 % », puis le 2027-01-01 : « Corrige tout ») : elle s’applique sans demande à tout ajout et à
 toute correction. Détail et carte : `docs/domaines.md`.
 
 Entre les domaines :
@@ -107,11 +107,16 @@ Dans un domaine :
 - Un trait seulement s’il y a deux façons de faire (Mac et Windows, trois harnais, plusieurs services) ou un faux pour un
   essai. Pas de trait pour un seul usage.
 - Un fichier porte un sujet et reste sous 1 000 lignes, hors essais.
+- Aucune boucle entre fichiers, parent et enfant compris : un fichier ne cite que plus bas que lui. Les mots (types,
+  constantes) en bas, puis les règles, puis l’état, puis ce qui agit ; commandes et outils tout en haut. `mod.rs` déclare
+  et reprend ses enfants : aucun enfant ne s’en sert.
+- Pour couper une boucle : descendre ce qui est partagé ; sinon, le bas rend un résultat et le haut agit. Jamais par un
+  contrat, un événement ou une variable globale dans le même domaine : la boucle serait cachée, pas partie.
 
 L’interface suit les mêmes règles : `core.ts` est l’adaptateur d’une fonctionnalité, `api.ts` son contrat.
 
-`src-tauri/src/layering.rs` et `tests/domains.test.ts` le contrôlent. Ne jamais y ajouter une exception ni
-monter un plafond : tout le code suit la règle depuis le 2026-12-31, il n’y a plus de liste d’attente.
+`src-tauri/src/layering.rs`, `src-tauri/src/circle_tests.rs` et `tests/domains.test.ts` le contrôlent. Ne jamais y ajouter
+une exception ni un plafond : tout le code suit la règle depuis le 2027-01-01, il n’y a plus de liste d’attente.
 
 ## Fonctionnalités des modules
 

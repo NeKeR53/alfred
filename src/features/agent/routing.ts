@@ -12,7 +12,7 @@ import { useEffect } from "react";
 import { createDomainStore, type DomainStore } from "../../shell/domainStore";
 import type { LearnedModel } from "../aiModels/api";
 import { core } from "../roster/api";
-import type { Turn } from "./api";
+import type { Turn } from "./model";
 
 interface Named {
   id: string;

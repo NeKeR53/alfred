@@ -2,23 +2,19 @@
  * Suivis : une conversation qui attend un événement de module (fin d’une CI, d’une automatisation) est relancée
  * quand il arrive, ou à l’échéance. Rust garde les suivis dans la base de l’espace et les déclenche
  * (`src-tauri/src/agents/watches.rs`) ; la coquille dépose le message dans la conversation, une seule fois, puis le
- * marque livré. Ce que la conversation attend se lit dans le panneau de droite (`panel/AgentActivity.tsx`), jamais dans la
- * conversation ni au-dessus de la saisie (demande d’Alexandre, 2026-12-28).
+ * marque livré.
  *
  * Un suivi « perdu » (AP-151) est une commande de fond morte avec sa session : le message, écrit ici dans la langue de
  * l’utilisateur, donne les commandes et leur cause d’arrêt, et laisse l’agent juger.
  */
 
-import { useEffect, useState } from "react";
-import { Button, Modal } from "socle-ui";
-import { messages, useT } from "../../i18n";
-import { intlLocale } from "../../i18n/format";
+import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
 import { core, coreEvents } from "./core";
 import { requestTurn, WATCH_TURN } from "./model";
-import { useAgents } from "./store";
+import type { AgentStore } from "./storeTypes";
 
 export interface AgentWatch {
   id: string;
@@ -39,13 +35,13 @@ let delivering: Promise<void> | undefined;
 let again = false;
 
 /** Relance les conversations dont un suivi s’est déclenché, chacune une fois (`watch:<id>`). */
-function deliverWatches(): Promise<void> {
+function deliverWatches(agents: AgentStore): Promise<void> {
   again = true;
   delivering ??= (async () => {
     try {
       while (again) {
         again = false;
-        await deliverFired();
+        await deliverFired(agents);
       }
     } finally {
       delivering = undefined;
@@ -63,13 +59,13 @@ function lostMessage(commands: NonNullable<AgentWatch["commands"]>) {
   return t.lost(lines.join("\n"));
 }
 
-const failed = (title: string, error: unknown) =>
+export const failed = (title: string, error: unknown) =>
   notify({ title, description: errorMessage(error), tone: "error", dedupeKey: `watches:${title}` });
 
 /** La relance du suivi, dans sa conversation. `false` : elle attend encore. */
-async function deliver(watch: AgentWatch) {
-  await useAgents.getState().ensureLoaded(watch.conversation);
-  const { loaded, headers } = useAgents.getState();
+async function deliver(agents: AgentStore, watch: AgentWatch) {
+  await agents.getState().ensureLoaded(watch.conversation);
+  const { loaded, headers } = agents.getState();
   const conversation = loaded[watch.conversation];
   // Connue mais illisible pour le moment : le suivi attend, il n’est pas perdu.
   if (!conversation && headers?.some((header) => header.id === watch.conversation && !header.archived)) return false;
@@ -79,7 +75,7 @@ async function deliver(watch: AgentWatch) {
   }
   // Un suivi perdu prolonge la demande : dite à la voix, sa suite se dit.
   const spoken = watch.commands ? requestTurn(conversation.turns ?? [])?.user.spoken : false;
-  await useAgents.getState().send(
+  await agents.getState().send(
     watch.conversation,
     {
       text: watch.commands ? lostMessage(watch.commands) : (watch.message ?? ""),
@@ -92,7 +88,7 @@ async function deliver(watch: AgentWatch) {
   return true;
 }
 
-async function deliverFired() {
+async function deliverFired(agents: AgentStore) {
   const pending = await core.agentsWatchesPending<AgentWatch[] | null>().catch((error: unknown) => {
     failed(messages().agent.watches.unread, error);
     return null;
@@ -100,7 +96,7 @@ async function deliverFired() {
   // Un envoi refusé n’arrête pas les autres : le suivi reste à livrer, et cela se dit.
   for (const watch of pending ?? []) {
     try {
-      if (await deliver(watch)) await core.agentsWatchesDelivered({ id: watch.id });
+      if (await deliver(agents, watch)) await core.agentsWatchesDelivered({ id: watch.id });
     } catch (error) {
       failed(messages().agent.watches.unsent, error);
     }
@@ -111,84 +107,13 @@ async function deliverFired() {
  * Appelée quand les conversations d’un espace sont chargées : relance ce qui s’est déclenché ou perdu. La première fois,
  * écoute aussi la suite.
  */
-export function bindAgentWatches() {
+export function bindAgentWatches(agents: AgentStore) {
   if (!bound) {
     bound = true;
     coreEvents.agentWatches((payload) => {
-      if ((payload as { fired?: boolean } | null)?.fired) void deliverWatches().catch(() => undefined);
+      if ((payload as { fired?: boolean } | null)?.fired) void deliverWatches(agents).catch(() => undefined);
     });
-    onCoreCatchUp(deliverWatches);
+    onCoreCatchUp(() => deliverWatches(agents));
   }
-  void deliverWatches().catch(() => undefined);
-}
-
-/** Suivis en attente d’une conversation, avec la panne de leur lecture. La dernière liste connue reste affichée. */
-export function useWatches(conversationId: string | undefined) {
-  const [read, setRead] = useState<{ conversation?: string; watches: AgentWatch[]; error?: string }>({ watches: [] });
-  const [attempt, setAttempt] = useState(0);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` relance la lecture (« Réessayer »).
-  useEffect(() => {
-    if (!conversationId) return;
-    let alive = true;
-    const load = () =>
-      void core
-        .agentsWatchesList<AgentWatch[] | null>({ conversation: conversationId })
-        .then((list) => {
-          if (!alive) return;
-          const watches = (list ?? []).filter((watch) => watch.status === "waiting");
-          setRead({ conversation: conversationId, watches });
-        })
-        .catch((error: unknown) => {
-          if (!alive) return;
-          const reason = errorMessage(error);
-          setRead((known) => ({
-            conversation: conversationId,
-            watches: known.conversation === conversationId ? known.watches : [],
-            error: reason,
-          }));
-        });
-    load();
-    const stop = coreEvents.agentWatches(load);
-    const stopCatchUp = onCoreCatchUp(load);
-    return () => {
-      alive = false;
-      stop();
-      stopCatchUp();
-    };
-  }, [conversationId, attempt]);
-  // Une autre conversation vient de s’ouvrir : ses suivis ne sont pas encore lus.
-  const own = read.conversation === conversationId ? read : undefined;
-  return { watches: own?.watches ?? [], error: own?.error, retry: () => setAttempt((count) => count + 1) };
-}
-
-const time = (ms: number) =>
-  new Date(ms).toLocaleString(intlLocale(), { weekday: "short", hour: "2-digit", minute: "2-digit" });
-
-/** Une relance prévue, ouverte depuis le panneau de droite : ce qu’elle attend, jusqu’à quand, et de quoi l’annuler. */
-export function WatchModal({ watch, onClose }: { watch: AgentWatch; onClose: () => void }) {
-  const t = useT();
-  const cancel = () =>
-    void core
-      .agentsWatchesCancel({ id: watch.id })
-      .then(onClose)
-      .catch((error: unknown) => failed(t.agent.watches.notCancelled, error));
-  return (
-    <Modal
-      isOpen
-      size="sm"
-      title={t.agent.watches.title(watch.label)}
-      description={t.agent.watches.latest(time(watch.deadline))}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      footer={
-        <>
-          <Button onPress={onClose}>{t.common.close}</Button>
-          <Button variant="danger" onPress={cancel}>
-            {t.agent.watches.cancel}
-          </Button>
-        </>
-      }
-    />
-  );
+  void deliverWatches(agents).catch(() => undefined);
 }

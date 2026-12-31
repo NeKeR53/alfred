@@ -8,7 +8,9 @@ import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import { ALFRED_AGENT } from "../roster/api";
-import { formatDateTimeShort, openThread, splitReport, splitSubject } from "./api";
+import { formatDateTimeShort } from "./lib/delivery";
+import { splitReport, splitSubject } from "./model";
+import { openThread } from "./threadActions";
 import type { AgentTrace, TraceKind } from "./traces";
 
 /** Les échanges entre agents ; une question posée et une phrase dite sont des messages (AP-159). */
