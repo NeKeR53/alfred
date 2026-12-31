@@ -28,7 +28,8 @@ import {
   widens,
 } from "../agent/api";
 import { harnessSecret, setModuleSecret, useSecrets } from "../aiModels/api";
-import { modelPart, useAgentDefaults, useHarnessCatalog } from "./api";
+import { useAgentDefaults } from "./defaults";
+import { modelPart, useHarnessCatalog } from "./modelChoice";
 import { useSecretListing } from "./secretSettings";
 
 const INHERIT = "inherit";

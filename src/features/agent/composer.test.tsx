@@ -9,7 +9,8 @@ import { ChatDock, clipboardImages, isLongPaste as isLongChatText } from "socle-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Snapshot } from "../../lib/types";
 import { useShell } from "../../shell/store";
-import { Composer, ComposerNotices, ConversationOptions, mergeIntoDraft, numberPastes } from "./Composer";
+import { Composer, ComposerNotices, ConversationOptions } from "./Composer";
+import { mergeIntoDraft, numberPastes } from "./composerIncoming";
 import {
   blankDraft,
   DRAFTS_KEY,

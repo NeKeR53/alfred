@@ -11,7 +11,7 @@ import { loadError, withoutTurns } from "./conversationLoading";
 import { validateHeaders } from "./conversationValidation";
 import { core } from "./core";
 import type { ConversationHeader } from "./model";
-import type { AgentDefaults, AgentState } from "./store";
+import type { AgentDefaults, AgentState, AgentStore } from "./storeTypes";
 import { threadOf } from "./thread";
 import type { TitlingModel } from "./titling";
 
@@ -37,6 +37,7 @@ function rememberedSelected(): string | null {
 }
 
 interface SpaceLoadingDeps {
+  agents: AgentStore;
   get: () => AgentState;
   set: (change: Partial<AgentState> | ((state: AgentState) => Partial<AgentState>)) => void;
   /** L’espace affiché est quitté : ce qui lui appartient se range avant que l’écran se vide. */
@@ -45,7 +46,7 @@ interface SpaceLoadingDeps {
   loaded: () => void;
 }
 
-export function createSpaceLoading({ get, set, leave, loaded }: SpaceLoadingDeps) {
+export function createSpaceLoading({ agents, get, set, leave, loaded }: SpaceLoadingDeps) {
   /** Espace dont les conversations sont en mémoire ; `undefined` avant le premier chargement. */
   let loadedSpace: string | null | undefined;
   let loading: { space: string | null; promise: Promise<void> } | undefined;
@@ -112,7 +113,7 @@ export function createSpaceLoading({ get, set, leave, loaded }: SpaceLoadingDeps
     loaded();
     // Suivis : une conversation qui attendait un événement de module est relancée quand il arrive ; à chaque espace
     // ouvert, les suivis perdus avec leur session relancent aussi leur agent (AP-151).
-    if (!isSecondaryWindow()) void import("./watches").then(({ bindAgentWatches }) => bindAgentWatches());
+    if (!isSecondaryWindow()) void import("./watches").then(({ bindAgentWatches }) => bindAgentWatches(agents));
     if (selected) await get().open(selected);
     // L’adoption n’écrit que dans la fenêtre principale : une fenêtre détachée ne marque pas le fil en même temps.
     if (selected && adopted && !isSecondaryWindow() && get().loaded[selected] && !get().loaded[selected]?.thread)

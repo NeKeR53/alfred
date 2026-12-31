@@ -21,8 +21,10 @@ import { onCoreCatchUp } from "../../shell/coreLag";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { ALFRED_AGENT, core, coreEvents } from "../roster/api";
-import type { Provider } from "./api";
-import { ensureThread, LATERAL_TURN, MAX_QUEUED_MESSAGES, useAgents } from "./api";
+import type { Provider } from "./harness";
+import { LATERAL_TURN, MAX_QUEUED_MESSAGES } from "./model";
+import type { AgentStore } from "./storeTypes";
+import { ensureThreadIn } from "./threadSearch";
 
 export interface LateralMessage {
   id: string;
@@ -43,15 +45,16 @@ export interface LateralMessage {
 }
 
 /** Conversation encore ouverte (chargée, non archivée) ; sinon `undefined`. */
-async function usable(id: string | null): Promise<string | undefined> {
+async function usable(agents: AgentStore, id: string | null): Promise<string | undefined> {
   if (!id) return undefined;
   // Une conversation illisible fait échouer le dépôt (notifié) : elle n’est pas prise pour une conversation retirée.
-  await useAgents.getState().ensureLoaded(id);
-  const conversation = useAgents.getState().loaded[id];
+  await agents.getState().ensureLoaded(id);
+  const conversation = agents.getState().loaded[id];
   return conversation && !conversation.archived ? id : undefined;
 }
 
-const queueFull = (id: string) => (useAgents.getState().runtime[id]?.queued.length ?? 0) >= MAX_QUEUED_MESSAGES;
+const queueFull = (agents: AgentStore, id: string) =>
+  (agents.getState().runtime[id]?.queued.length ?? 0) >= MAX_QUEUED_MESSAGES;
 
 /** La file de la conversation visée est pleine : le message attend, ce n’est pas une panne. */
 class Waiting {
@@ -59,9 +62,9 @@ class Waiting {
 }
 
 /** La conversation a ce message, dans un tour ou dans sa file. */
-async function holds(id: string, messageId: string): Promise<boolean> {
-  await useAgents.getState().ensureLoaded(id);
-  const { loaded, runtime } = useAgents.getState();
+async function holds(agents: AgentStore, id: string, messageId: string): Promise<boolean> {
+  await agents.getState().ensureLoaded(id);
+  const { loaded, runtime } = agents.getState();
   return Boolean(
     loaded[id]?.turns.some((turn) => turn.id === messageId) ||
       runtime[id]?.queued.some((item) => item.id === messageId),
@@ -73,31 +76,31 @@ async function holds(id: string, messageId: string): Promise<boolean> {
  * l’agent. La cible a pu changer depuis (conversation archivée, fil remplacé). Charger d’anciens fils coûte : pas pour
  * un message neuf.
  */
-async function received(message: LateralMessage, messageId: string): Promise<string | undefined> {
-  if (!useAgents.getState().ready) await useAgents.getState().load();
-  const threads = useAgents
+async function received(agents: AgentStore, message: LateralMessage, messageId: string): Promise<string | undefined> {
+  if (!agents.getState().ready) await agents.getState().load();
+  const threads = agents
     .getState()
     .headers.filter((header) => header.thread && (header.agent ?? ALFRED_AGENT) === message.agent)
     .map((header) => header.id);
   for (const id of message.conversation ? [message.conversation, ...threads] : threads)
-    if (await holds(id, messageId)) return id;
+    if (await holds(agents, id, messageId)) return id;
   return undefined;
 }
 
 /** Envoie un message : une réponse dans la conversation qui a demandé si elle est encore là, sinon le fil de l’agent. */
-async function send(message: LateralMessage, messageId: string): Promise<string> {
-  let target = message.reply ? await usable(message.conversation) : undefined;
+async function send(agents: AgentStore, message: LateralMessage, messageId: string): Promise<string> {
+  let target = message.reply ? await usable(agents, message.conversation) : undefined;
   if (!target) {
-    target = await ensureThread(message.agent, {
+    target = await ensureThreadIn(agents, message.agent, {
       name: message.agentName,
       provider: message.provider,
       model: message.model,
       effort: message.effort,
     });
-    await useAgents.getState().ensureLoaded(target);
+    await agents.getState().ensureLoaded(target);
   }
-  if (queueFull(target)) throw new Waiting(target);
-  await useAgents.getState().send(target, { text: message.text, attachments: [], contexts: [] }, { messageId });
+  if (queueFull(agents, target)) throw new Waiting(target);
+  await agents.getState().send(target, { text: message.text, attachments: [], contexts: [] }, { messageId });
   return target;
 }
 
@@ -105,13 +108,13 @@ async function send(message: LateralMessage, messageId: string): Promise<string>
  * Dépose un message et l’écrit sur le disque ; une erreur le laisse en attente dans le cœur. `missed` : sa confirmation
  * a pu manquer. Sinon sa cible suffit, et `send` y écarte le doublon.
  */
-async function deliver(message: LateralMessage, missed: boolean): Promise<void> {
+async function deliver(agents: AgentStore, message: LateralMessage, missed: boolean): Promise<void> {
   const messageId = `${LATERAL_TURN}${message.id}`;
-  const earlier = missed ? await received(message, messageId) : undefined;
-  const target = earlier ?? (await send(message, messageId));
+  const earlier = missed ? await received(agents, message, messageId) : undefined;
+  const target = earlier ?? (await send(agents, message, messageId));
   // `send` ne dit rien d’une conversation qui ne se charge pas : le message doit y être, et être écrit.
-  if (!(await holds(target, messageId)) || !(await useAgents.getState().persist(target))) {
-    const { loadError, saveError } = useAgents.getState();
+  if (!(await holds(agents, target, messageId)) || !(await agents.getState().persist(target))) {
+    const { loadError, saveError } = agents.getState();
     throw new Error(loadError ?? saveError ?? messages().roster.notDelivered);
   }
 }
@@ -136,14 +139,14 @@ const notDelivered = (error: unknown) =>
 const watched = new Set<string>();
 
 /** Reprend la livraison dès que la file de `conversation` a une place, après la passe en cours. */
-function resumeWhenFree(conversation: string) {
+function resumeWhenFree(agents: AgentStore, conversation: string) {
   if (watched.has(conversation)) return;
   watched.add(conversation);
-  const stop = useAgents.subscribe(() => {
-    if (queueFull(conversation)) return;
+  const stop = agents.subscribe(() => {
+    if (queueFull(agents, conversation)) return;
     stop();
     watched.delete(conversation);
-    void (running ?? Promise.resolve()).then(deliverPending);
+    void (running ?? Promise.resolve()).then(() => deliverPending(agents));
   });
 }
 
@@ -152,7 +155,7 @@ function resumeWhenFree(conversation: string) {
  * pendant un dépôt, la file est relue ensuite : la lecture en cours a pu précéder le nouveau message. Un message n’est
  * essayé qu’une fois par passe : raté, il repart au signal suivant ou au prochain lancement.
  */
-export function deliverPending(): Promise<void> {
+export function deliverPending(agents: AgentStore): Promise<void> {
   again = true;
   running ??= (async () => {
     const tried = new Set<string>();
@@ -175,12 +178,12 @@ export function deliverPending(): Promise<void> {
           const missed = first || attempted.has(message.id);
           attempted.add(message.id);
           try {
-            await deliver(message, missed);
+            await deliver(agents, message, missed);
             await core.rosterLateralDelivered({ id: message.id });
           } catch (error) {
             if (error instanceof Waiting) {
               full.add(message.agent);
-              resumeWhenFree(error.conversation);
+              resumeWhenFree(agents, error.conversation);
               continue;
             }
             const failure = `${message.id}:${errorMessage(error)}`;
@@ -209,10 +212,10 @@ export function resetLateral() {
 
 let bound = false;
 
-export function bindLateral() {
+export function bindLateral(agents: AgentStore) {
   if (bound) return;
   bound = true;
-  coreEvents.agentLateral(() => void deliverPending());
-  onCoreCatchUp(deliverPending);
-  void deliverPending();
+  coreEvents.agentLateral(() => void deliverPending(agents));
+  onCoreCatchUp(() => deliverPending(agents));
+  void deliverPending(agents);
 }

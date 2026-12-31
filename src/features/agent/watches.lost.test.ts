@@ -11,11 +11,12 @@ const state = {
   headers: [{ id: "c1" }, { id: "illisible" }],
   send,
 };
-vi.mock("./store", () => ({ useAgents: { getState: () => state } }));
+const agents = { getState: () => state } as unknown as AgentStore;
 const notify = vi.hoisted(() => vi.fn());
 vi.mock("../../shell/notifications", () => ({ notify }));
 
 import { invoke } from "../../lib/native";
+import type { AgentStore } from "./storeTypes";
 import { bindAgentWatches } from "./watches";
 
 const lost = (id: string, conversation = "c1") => ({
@@ -43,7 +44,7 @@ it("un suivi perdu part en un message : commandes, causes et consigne (AP-151)",
     if (command === "agents.watches.cancelConversation") cancelled = true;
     return null as never;
   });
-  bindAgentWatches();
+  bindAgentWatches(agents);
   await vi.waitFor(() => expect(delivered).toEqual(["lost-1"]));
   expect(send).toHaveBeenCalledTimes(1);
   const [, message, options] = send.mock.calls[0] as unknown as [string, { text: string; spoken?: boolean }, object];
@@ -64,11 +65,11 @@ it("une lecture ou un envoi en panne se dit, et le suivi reste à livrer (AP-151
     if (command === "agents.watches.delivered") delivered.push((args as { id: string }).id);
     return null as never;
   });
-  bindAgentWatches();
+  bindAgentWatches(agents);
   await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
   expect(delivered).toEqual([]);
   vi.mocked(invoke).mockRejectedValue(new Error("base illisible"));
-  bindAgentWatches();
+  bindAgentWatches(agents);
   await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(2));
   expect(notify.mock.calls[1][0].description).toContain("base illisible");
 });

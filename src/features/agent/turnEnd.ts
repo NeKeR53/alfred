@@ -11,7 +11,7 @@ import {
   type UserMessage,
 } from "./model";
 import type { createSessionRelease } from "./sessionRelease";
-import type { AgentState } from "./storeTypes";
+import type { AgentState, AgentStore } from "./storeTypes";
 import type { createThreadWriting } from "./threadWriting";
 import type { createTurnAnnouncements } from "./turnAnnouncements";
 import { endSnapshot } from "./turnPhoto";
@@ -43,6 +43,7 @@ const {
  * les arguments.
  */
 export function createTurnEnd({
+  agents,
   get,
   writing: { current, flushStream, patchConversation, patchRuntime, patchTurn },
   save,
@@ -52,6 +53,7 @@ export function createTurnEnd({
   startTurn,
   failUnstarted,
 }: {
+  agents: AgentStore;
   get: () => AgentState;
   writing: ThreadWriting;
   save: (id: string) => Promise<boolean>;
@@ -210,7 +212,7 @@ export function createTurnEnd({
     if (pendingNow) poke(id);
     if (!silent && followed && finished && status !== "cancelled")
       void import("./delegation")
-        .then(({ reportFollowUp }) => reportFollowUp(followed.task, finished))
+        .then(({ reportFollowUp }) => reportFollowUp(agents, followed.task, finished))
         .catch((error: unknown) => console.warn("Suite de la mission non rendue à Alfred :", error));
   };
 

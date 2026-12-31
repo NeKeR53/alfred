@@ -1,3 +1,4 @@
+import type { StoreApi } from "zustand";
 import type { Autonomy, Provider, TaskFate, TaskOutput } from "./harness";
 import type { CardSettings, Conversation, ConversationHeader, ConversationRuntime, UserMessage } from "./model";
 import type { TitlingModel } from "./titling";
@@ -46,6 +47,9 @@ export interface SendOptions {
 
 /** Point de départ de « Repartir d’ici » : le message de l’utilisateur du tour, ou la réponse qui le termine. */
 export type ForkPoint = "user" | "reply";
+
+/** Le magasin des conversations, reçu en paramètre par ce qu’il lance. */
+export type AgentStore = StoreApi<AgentState>;
 
 export interface AgentState {
   headers: ConversationHeader[];

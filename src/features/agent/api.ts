@@ -1,15 +1,15 @@
 /** Contrat de `agent` : tout ce que le reste de l’interface peut citer (docs/domaines.md, « L’interface »). */
 export const loadNotebookModal = () => import("./panel/NotebookModal");
-export const loadOneShot = () => import("./oneShot");
+export const loadOneShot = () => import("./structuredCall");
 export { actionOf, conversationLabel, isAgentConversation, noteDeclared } from "./agentLabel";
 export { appliedAutonomy } from "./autonomy";
 export { isBackgroundWork, workAgent } from "./backgroundWork";
 export { useConversationTasks } from "./ConversationList";
 export { openFileTab, toggleAgentProfile, useAgentProfileOpen, useShownFile } from "./conversationViews";
 export { core, coreEvents } from "./core";
-export { stopEntrusted } from "./delegation";
 export { setComposerDraft, useComposerDrafts } from "./drafts";
 export { effortLabel } from "./effort";
+export { stopEntrusted } from "./entrusted";
 export {
   type Autonomy,
   type HarnessModel,
@@ -82,4 +82,4 @@ export { alfredAutonomy, ensureThread, openThread, runAutonomy } from "./threadA
 export { LoadedImage, useLoadedImages } from "./transcript/LoadedImage";
 export { latestFiles, latestFilesUntil } from "./transcript/turnFiles";
 export { noteUserWords, sendUserMessage } from "./userWords";
-export { useWatches, WatchModal } from "./watches";
+export { useWatches, WatchModal } from "./watchViews";

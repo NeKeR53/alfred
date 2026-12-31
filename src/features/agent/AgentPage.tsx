@@ -240,7 +240,9 @@ function useConversationActions({
       isHidden: !conversation || Boolean(conversation.parent) || Boolean(conversation.archive),
       onPress: () =>
         conversation &&
-        void setCoordinator(conversation.id, !conversation.coordinator).catch(failed(t.agent.page.delegateFailed)),
+        void setCoordinator(useAgents, conversation.id, !conversation.coordinator).catch(
+          failed(t.agent.page.delegateFailed),
+        ),
     },
   ];
 }
