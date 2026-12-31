@@ -4,7 +4,7 @@
 //! dont le skill lit aussi l’agenda), il l’élargit et renomme la fiche au lieu de créer un doublon. Seuls le nom, la mission
 //! et l’icône changent : identifiant, fil, mémoire, automatisations, skills, capacités, dossiers, accords et consignes
 //! restent. Aucun droit n’est donné, donc aucune carte. `undo` annule la dernière modification de la fiche, quelle
-//! qu’elle soit (`agent_undo.rs`).
+//! qu’elle soit (`agent_roster/undo.rs`).
 //!
 //! Pendant une demande comme pendant une mission confiée (garde-fou retiré le 2026-12-22, `docs/garde-fous.md`), sauf
 //! en « Accord à chaque action ».

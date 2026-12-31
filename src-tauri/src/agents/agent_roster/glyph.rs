@@ -293,7 +293,7 @@ pub fn glyph_of(svg: &[u8]) -> Option<Value> {
 fn library() -> &'static BTreeMap<String, Vec<(String, BTreeMap<String, String>)>> {
     static LIBRARY: OnceLock<BTreeMap<String, Vec<(String, BTreeMap<String, String>)>>> = OnceLock::new();
     // Écrit par `scripts/icon-library.mjs`, que `pnpm check` relit.
-    LIBRARY.get_or_init(|| serde_json::from_str(include_str!("agent_icon_library.json")).unwrap_or_default())
+    LIBRARY.get_or_init(|| serde_json::from_str(include_str!("../agent_icon_library.json")).unwrap_or_default())
 }
 
 /// Le SVG d’une icône Lucide, par son nom (« bike », « shuttlecock »).

@@ -41,17 +41,11 @@ use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::space::{valid_id, Space};
 use crate::kernel::state::AppState;
 
-#[path = "agent_widen.rs"]
 mod widen;
-#[path = "agent_undo.rs"]
 pub(crate) mod undo;
-#[path = "agent_trash.rs"]
 pub mod trash;
-#[path = "agent_look.rs"]
 pub mod look;
-#[path = "agent_glyph.rs"]
 mod glyph;
-#[path = "agent_old_limits.rs"]
 mod old_limits;
 mod proposals;
 mod charter;
@@ -312,7 +306,7 @@ fn excerpt(text: &str, limit: usize) -> String {
     crate::kernel::text::shorten(&text.split_whitespace().collect::<Vec<_>>().join(" "), limit)
 }
 
-/// Retire une fiche : elle part à la corbeille, ses automatisations en pause (`agent_trash.rs`).
+/// Retire une fiche : elle part à la corbeille, ses automatisations en pause (`agent_roster/trash.rs`).
 #[cfg(test)]
 pub fn remove(state: &AppState, id: &str) -> AppResult<Value> {
     trash::retire(state, id, None)

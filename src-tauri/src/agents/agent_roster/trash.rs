@@ -525,5 +525,5 @@ pub fn tools() -> Vec<Value> {
 }
 
 #[cfg(test)]
-#[path = "agent_trash_tests.rs"]
+#[path = "trash_tests.rs"]
 mod tests;
