@@ -27,6 +27,31 @@ pub fn keep_as(draft: &Path, voice: &Path) -> io::Result<()> {
     std::fs::rename(draft, voice)
 }
 
+/// Un WAV ouvert : son format, puis ses échantillons.
+pub struct Wav(hound::WavReader<std::io::BufReader<std::fs::File>>);
+
+pub fn open_wav(path: &Path) -> Result<Wav, hound::Error> {
+    hound::WavReader::open(path).map(Wav)
+}
+
+impl Wav {
+    pub fn spec(&self) -> hound::WavSpec {
+        self.0.spec()
+    }
+
+    /// Entrelacés, entre -1 et 1.
+    pub fn samples(mut self) -> Result<Vec<f32>, hound::Error> {
+        let spec = self.0.spec();
+        match spec.sample_format {
+            hound::SampleFormat::Float => self.0.samples::<f32>().collect(),
+            hound::SampleFormat::Int => {
+                let scale = 1.0 / (1i64 << (spec.bits_per_sample.clamp(1, 32) - 1)) as f32;
+                self.0.samples::<i32>().map(|sample| sample.map(|sample| sample as f32 * scale)).collect()
+            }
+        }
+    }
+}
+
 /// Jette un fichier de travail ; un échec va au journal.
 pub fn discard(path: &Path) {
     crate::kernel::adapters::best_effort::remove_file(path);

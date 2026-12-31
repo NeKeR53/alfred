@@ -4,8 +4,8 @@
 //! agent à fiche, ce sont les skills que son harnais reçoit (`agent_skill_fence::given_skills`), et rien d’autre.
 //! La recherche est bornée (profondeur, nombre d’entrées visitées, nombre de résultats) et ne sort jamais du dossier.
 
-pub(crate) use crate::agents::api::skill_files::{header_description, header_name, skill_roots};
-use crate::agents::api::skill_files::catalog_roots;
+pub(crate) use crate::skills::api::skill_files::{header_description, header_name, skill_roots};
+use crate::skills::api::skill_files::catalog_roots;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
