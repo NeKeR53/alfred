@@ -12,17 +12,13 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
 
 use serde_json::{json, Value};
-use transcribe_cpp::{
-    init_backends_with, Backend, BackendMask, DiarizeExtension, DiarizeOptions, DiarizeSessionOptions, Model, ModelOptions, Nemotron3DiarDiarizeOptions,
-    Nemotron3DiarPreset,
-};
 
 use super::cluster::{self, Source};
 use super::{model_error, Ask, MIC, SYSTEM};
 use crate::kernel::error::{AppError, AppResult};
+use crate::meetings::adapters::voice_listener;
 use crate::meetings::audio_file;
 use crate::meetings::providers::{Diarization, Turn};
 use crate::ai::api::ModelSpec;
@@ -48,13 +44,12 @@ const MAX_PRINT: f64 = 30.0;
 // Dans le processus de séparation
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Une piste écoutée. Le flux du moteur emprunte sa session : il vit sur son fil, avec son modèle.
+/// Une piste écoutée, et son flux dans le moteur.
 struct Listener {
     wav: PathBuf,
     channel: Option<usize>,
     fed: u64,
-    sound: mpsc::Sender<Option<Vec<f32>>>,
-    heard: mpsc::Receiver<Result<Value, String>>,
+    stream: voice_listener::Stream,
 }
 
 pub struct Listeners {
@@ -64,10 +59,9 @@ pub struct Listeners {
 
 impl Listeners {
     pub fn load(dir: &Path) -> AppResult<Self> {
-        init_backends_with(None::<&Path>, BackendMask::for_backend(Backend::Cpu)).map_err(model_error)?;
         let model = dir.join(VOICES.files[0]);
         // Un fichier abîmé se dit au chargement, pas au milieu d’une réunion.
-        open_model(&model)?;
+        voice_listener::check(&model)?;
         Ok(Self { model, open: RefCell::default() })
     }
 
@@ -93,7 +87,7 @@ impl Listeners {
         let fed = listener.fed;
         let mut answer = Err("l’écoute s’est arrêtée".to_string());
         for sound in std::iter::once(Some(samples)).chain(done.then_some(None)) {
-            answer = listener.sound.send(sound).ok().and_then(|()| listener.heard.recv().ok()).unwrap_or_else(|| Err("l’écoute s’est arrêtée".into()));
+            answer = listener.stream.feed(sound).unwrap_or_else(|| Err("l’écoute s’est arrêtée".into()));
         }
         if done || answer.is_err() {
             open.remove(at);
@@ -104,52 +98,9 @@ impl Listeners {
     }
 
     fn start(&self, wav: PathBuf, channel: Option<usize>) -> AppResult<Listener> {
-        let (sound, sounds) = mpsc::channel::<Option<Vec<f32>>>();
-        let (answers, heard) = mpsc::channel();
-        let path = self.model.clone();
-        std::thread::Builder::new()
-            .name("alfred-voices".into())
-            .spawn(move || {
-                if let Err(error) = follow(&path, &sounds, &answers) {
-                    let _ = answers.send(Err(error));
-                }
-            })
-            .map_err(model_error)?;
-        Ok(Listener { wav, channel, fed: 0, sound, heard })
+        let threads = (std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) / 2).clamp(2, 4);
+        Ok(Listener { wav, channel, fed: 0, stream: voice_listener::Stream::open(self.model.clone(), threads)? })
     }
-}
-
-fn open_model(path: &Path) -> AppResult<Model> {
-    Model::load_with(path, &ModelOptions { backend: Backend::Cpu, ..Default::default() }).map_err(model_error)
-}
-
-/// Le fil d’une piste : chaque son reçu donne une réponse ; `None` finit l’écoute.
-fn follow(path: &Path, sounds: &mpsc::Receiver<Option<Vec<f32>>>, answers: &mpsc::Sender<Result<Value, String>>) -> Result<(), String> {
-    let text = |error: transcribe_cpp::Error| error.to_string();
-    let model = open_model(path).map_err(|error| error.message)?;
-    let threads = (std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get) / 2).clamp(2, 4);
-    #[cfg(test)]
-    let threads = std::env::var("ALFRED_BANC_FILS").ok().and_then(|n| n.parse().ok()).unwrap_or(threads);
-    let mut session = model.diarize_session_with(&DiarizeSessionOptions { n_threads: threads as i32, ..Default::default() }).map_err(text)?;
-    let mut preset = Nemotron3DiarDiarizeOptions::default();
-    // Le plus précis : il rend les tours par blocs de 27 s.
-    preset.preset = Some(Nemotron3DiarPreset::VeryHighLatency);
-    let mut options = DiarizeOptions::default();
-    options.family = Some(DiarizeExtension::Nemotron3Diar(preset));
-    let mut stream = session.stream(&options).map_err(text)?;
-    for sound in sounds {
-        let last = sound.is_none();
-        let update = match sound {
-            Some(samples) => stream.feed(&samples),
-            None => stream.flush(),
-        }
-        .map_err(text)?;
-        let turns: Vec<Value> = update.segments.iter().map(|turn| json!([turn.t0_ms, turn.t1_ms, turn.speaker_id])).collect();
-        if answers.send(Ok(json!({ "turns": turns }))).is_err() || last {
-            break;
-        }
-    }
-    Ok(())
 }
 
 fn source(args: &Value) -> AppResult<(PathBuf, Option<usize>)> {

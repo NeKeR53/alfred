@@ -3,56 +3,39 @@
 //! La conversation s’y lit après son affichage : une phrase dite sans marque `<say>` y garde son haut-parleur, après la
 //! phrase suivante et après un redémarrage. Une réécoute n’y ajoute rien.
 
-use rusqlite::{params, Connection};
-use serde_json::{json, Value};
+use serde_json::Value;
 
+use super::adapters::said_store;
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;
+use crate::kernel::Base;
 
 /// Phrases gardées au plus : les plus anciennes partent.
 const KEPT: i64 = 500;
 /// Phrases rendues au plus par une lecture.
 const READ: i64 = 50;
 
-pub fn migrate(db: &Connection) -> AppResult<()> {
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS voice_said (
-           id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, conversation TEXT NOT NULL, agent TEXT NOT NULL,
-           phrase TEXT NOT NULL);
-         CREATE INDEX IF NOT EXISTS voice_said_conversation ON voice_said (conversation, id DESC);",
-    )?;
-    Ok(())
+pub fn migrate(db: &Base) -> AppResult<()> {
+    said_store::migrate(db)
 }
 
 /// Garde une phrase qui se fait entendre. `conversation` : celle qui répond, vide si aucune.
 pub fn record(state: &AppState, conversation: &str, agent: &str, phrase: &str) -> AppResult<()> {
     let db = state.app_db()?;
-    db.execute(
-        "INSERT INTO voice_said (at, conversation, agent, phrase) VALUES (?1, ?2, ?3, ?4)",
-        params![chrono::Utc::now().timestamp_millis(), conversation, agent, phrase],
-    )?;
-    db.execute("DELETE FROM voice_said WHERE id <= ?1", [db.last_insert_rowid() - KEPT])?;
-    Ok(())
+    let id = said_store::insert(&db, chrono::Utc::now().timestamp_millis(), conversation, agent, phrase)?;
+    said_store::delete_up_to(&db, id - KEPT)
 }
 
 /// Les dernières phrases dites d’une conversation, de la plus ancienne à la plus récente.
 pub fn list(state: &AppState, conversation: &str) -> AppResult<Vec<Value>> {
     let db = state.app_db()?;
-    let mut statement = db.prepare(
-        "SELECT at, agent, phrase FROM (
-           SELECT id, at, agent, phrase FROM voice_said WHERE conversation = ?1 ORDER BY id DESC LIMIT ?2) ORDER BY id",
-    )?;
-    let rows = statement.query_map(params![conversation, READ], |row| {
-        Ok(json!({
-            "at": row.get::<_, i64>(0)?, "conversation": conversation,
-            "agent": row.get::<_, String>(1)?, "phrase": row.get::<_, String>(2)?,
-        }))
-    })?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    said_store::last_of(&db, conversation, READ)
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]

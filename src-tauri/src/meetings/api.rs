@@ -4,7 +4,6 @@
 //! d’autres contrats. Un appelant passe par `state.port::<dyn meetings::api::…>()` (`docs/domaines.md`).
 
 
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,10 +15,7 @@ use tokio::sync::oneshot;
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;
 
-/// Voir [`Recording::cutter`].
-pub type Cutter = Box<dyn FnMut(Option<&[f32]>) -> Vec<(u64, u64)> + Send>;
-
-/// L’écoute en cours (réunion ou conversation continue), et le son que les réunions savent lire.
+/// L’écoute en cours (réunion ou conversation continue).
 pub trait Recording: Send + Sync {
     /// Une écoute tourne-t-elle ?
     fn recording(&self) -> bool;
@@ -30,13 +26,6 @@ pub trait Recording: Send + Sync {
     fn dictation(&self, on: bool);
     /// Note sur le passage qui commence à `start_ms` ce qu’il a demandé à `agent`, et où cela en est.
     fn note_ask(&self, state: &AppState, meeting: &str, start_ms: u64, agent: &str, ask: &str) -> AppResult<()>;
-    /// Décode un fichier audio à `rate` Hz, morceau par morceau, tant que `each` rend `true`. `scratch` : fichier de travail.
-    fn read_sound(&self, input: &Path, scratch: &Path, rate: u32, each: &mut dyn FnMut(&[f32]) -> bool) -> Result<u64, String>;
-    /// La découpe d’un son (16 kHz mono) sur ses silences, comme une réunion : avec du son, rend les morceaux terminés
-    /// (bornes en échantillons) ; sans, le dernier.
-    fn cutter(&self) -> Cutter;
-    /// Une phrase qu’un modèle invente sur du bruit ou de la musique, à ne pas garder.
-    fn invented(&self, text: &str) -> bool;
 }
 
 /// Alfred dans l’écoute en cours : ce qu’il vient d’entendre, et le silence écrit pendant qu’il parle.
@@ -54,7 +43,6 @@ pub trait AlfredInMeeting: Send + Sync {
 
 /// Les voix : celles qui sont gardées, et le nom à donner à celles d’une réunion.
 pub trait Voices: Send + Sync {
-    fn names(&self, state: &AppState) -> AppResult<Vec<String>>;
     /// L’empreinte de la voix entendue sur cette piste entre ces instants. Calcul bloquant.
     fn print(&self, state: &AppState, meeting: &str, track: usize, start_ms: u64, end_ms: u64) -> AppResult<Vec<f32>>;
     /// La voix sans nom à demander, hors de celles déjà demandées.
@@ -92,8 +80,6 @@ pub trait Models: Send + Sync {
     fn diarization_installed(&self, state: &AppState) -> bool;
     /// Lance le téléchargement et rend l’état du modèle.
     fn download_diarization(&self, state: &Arc<AppState>) -> Value;
-    /// Le modèle de transcription local qui sert (identifiant, fichier).
-    fn transcription_model(&self, state: &AppState) -> AppResult<(String, PathBuf)>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -205,59 +191,6 @@ pub fn is_user(name: &str, user: &str) -> bool {
     let (name, user) = (folded(name), folded(user));
     let known: Vec<&str> = user.split_whitespace().collect();
     name == "moi" || name == "vous" || (!name.trim().is_empty() && name.split_whitespace().all(|word| known.contains(&word)))
-}
-
-/// Le nom de l’utilisateur dans le système : la voix gardée sous ce nom est la sienne. Lu une fois : un annuaire
-/// d’entreprise peut être lent.
-pub fn user_name() -> String {
-    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    NAME.get_or_init(|| shown_name().unwrap_or_else(|| std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default())).clone()
-}
-
-#[cfg(target_os = "macos")]
-fn shown_name() -> Option<String> {
-    let output = std::process::Command::new("/usr/bin/id").arg("-F").output().ok()?;
-    Some(String::from_utf8_lossy(&output.stdout).trim().to_string()).filter(|name| !name.is_empty())
-}
-
-/// Le nom affiché du compte : celui de l’annuaire (compte d’entreprise ou Microsoft), sinon celui du compte local.
-#[cfg(windows)]
-fn shown_name() -> Option<String> {
-    use windows_sys::Win32::NetworkManagement::NetManagement::{NetApiBufferFree, NetUserGetInfo, USER_INFO_10};
-    use windows_sys::Win32::Security::Authentication::Identity::{GetUserNameExW, NameDisplay};
-
-    let mut buffer = [0u16; 256];
-    let mut size = buffer.len() as u32;
-    // SAFETY : `size` donne la place de `buffer`, et reçoit la longueur écrite.
-    if unsafe { GetUserNameExW(NameDisplay, buffer.as_mut_ptr(), &mut size) } {
-        let name = String::from_utf16_lossy(&buffer[..(size as usize).min(buffer.len())]).trim_matches(['\0', ' ']).to_string();
-        if !name.is_empty() {
-            return Some(name);
-        }
-    }
-    let account: Vec<u16> = std::env::var("USERNAME").ok()?.encode_utf16().chain([0]).collect();
-    let mut info: *mut u8 = std::ptr::null_mut();
-    // SAFETY : `account` finit par zéro ; au succès, `info` est un USER_INFO_10 à rendre par NetApiBufferFree.
-    let name = unsafe {
-        let found = NetUserGetInfo(std::ptr::null(), account.as_ptr(), 10, &mut info) == 0 && !info.is_null();
-        let full = if found { (*info.cast::<USER_INFO_10>()).usri10_full_name } else { std::ptr::null_mut() };
-        let name = if full.is_null() {
-            String::new()
-        } else {
-            let length = (0..).take_while(|&at| *full.add(at) != 0).count();
-            String::from_utf16_lossy(std::slice::from_raw_parts(full, length))
-        };
-        if !info.is_null() {
-            NetApiBufferFree(info.cast());
-        }
-        name
-    };
-    Some(name.trim().to_string()).filter(|name| !name.is_empty())
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-fn shown_name() -> Option<String> {
-    None
 }
 
 /// Un mot écrit comme un nom : une majuscule, puis des lettres (« Jean-Luc », « O’Neill »).

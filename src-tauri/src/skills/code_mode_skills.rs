@@ -14,35 +14,26 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::kernel::error::{AppError, AppResult};
-use crate::agents::api::shell::{is_granted_command, names_a_program};
-use crate::agents::api::{Granted, Sessions, Shell, SkillWatch, Watch};
+use crate::skills::api::shell::{is_granted_command, names_a_program, Shell};
+use crate::skills::api::SessionGates;
 use crate::skills::skill_keys::Keys;
 use crate::kernel::state::AppState;
 pub use crate::skills::api::{absolute, Checked, Gate};
 use crate::skills::api::Grants;
+use crate::skills::adapters::{command_run, programs, skill_dirs};
 use crate::skills::skill_python;
 
 /// Sortie gardée par flux, en octets.
 const MAX_STREAM: usize = 1_000_000;
 
-/// La garde d’une session. `homes` : les skills cochés ; vide, ceux que la session connaît.
-pub fn gate_of(watch: &Watch, homes: Vec<PathBuf>, free: bool) -> Gate {
-    let Granted { scripts, programs, homes: known } = watch.granted().clone();
-    Gate::new(Grants { scripts, programs, homes: known }, watch.cwd().to_path_buf(), watch.shell() == Shell::PowerShell, homes, free)
-}
-
 /// La garde de la session ouverte ; `None` sans session surveillée.
 pub(crate) fn skill_gate(state: &AppState, conversation: &str) -> Option<Gate> {
-    state.port::<dyn Sessions>().skill_watch(state, conversation).map(gate_from)
+    state.port::<dyn SessionGates>().of_conversation(state, conversation)
 }
 
 /// La même garde pour le script gardé d’un agent, lancé sans session (AP-97).
 pub(crate) fn agent_skill_gate(state: &AppState, agent: &str) -> AppResult<Gate> {
-    state.port::<dyn Sessions>().agent_skill_watch(state, agent).map(gate_from)
-}
-
-fn gate_from(SkillWatch { watch, homes, free }: SkillWatch) -> Gate {
-    gate_of(&watch, homes, free)
+    state.port::<dyn SessionGates>().of_agent(state, agent)
 }
 
 /// Le shell qui lira la ligne de cette garde.
@@ -52,11 +43,6 @@ fn shell_of(gate: &Gate) -> Shell {
     } else {
         Shell::Posix
     }
-}
-
-/// Ces accords, tels que la lecture des commandes les attend.
-pub(crate) fn harness_granted(granted: &Grants) -> Granted {
-    Granted { scripts: granted.scripts.clone(), programs: granted.programs.clone(), homes: granted.homes.clone() }
 }
 
 /// Longueur sûre d’une ligne de `cmd` : il en refuse plus de 8 191 caractères.
@@ -127,13 +113,13 @@ pub fn check_keyed(gate: &Gate, home: &Path, program: &str, args: &[String]) -> 
             AppError::new(format!("« {program} » n’est pas une commande du skill « {name} », à qui appartient la clé demandée : la clé ne part pas.{}", examples(&only)))
         })?, args),
     };
-    let real = crate::platform::programs::real;
+    let real = skill_dirs::real;
     let (inside, work) = (real(home), real(&gate.cwd));
     let strays = |path: &Path| !real(path).starts_with(&inside);
     let (path, before, start) = &launch;
     let module = before.iter().position(|word| word == "-m").and_then(|at| before.get(at + 1)).map(|name| name.split('.').fold(start.clone(), |path, part| path.join(part)));
     let code = module.into_iter().flat_map(|path| [path.join("__main__.py"), path.with_extension("py"), path]);
-    let files = before.iter().map(PathBuf::from).filter(|path| path.is_absolute()).chain(code).filter(|path| path.exists());
+    let files = before.iter().map(PathBuf::from).filter(|path| path.is_absolute()).chain(code).filter(|path| skill_dirs::taken(path));
     if let Some(file) = files.into_iter().find(|file| strays(file)) {
         return Err(AppError::new(format!("« {program} » mène hors du dossier du skill, par un lien ({}) : la clé ne part pas.", file.display())));
     }
@@ -178,7 +164,7 @@ pub fn check_run(gate: &Gate, program: &str, args: &[String], cwd: Option<&str>)
         let start = if start == gate.cwd { dir } else { start };
         return Ok(ready(gate, program, (path, before, start), args));
     }
-    if is_granted_command(&command_line(program, args, shell_of(gate)), shell_of(gate), &harness_granted(&gate.granted), &dir) {
+    if is_granted_command(&command_line(program, args, shell_of(gate)), shell_of(gate), &gate.granted, &dir) {
         return Ok(ready(gate, program, raw(gate, program, &dir)?, args));
     }
     Err(unknown(gate, program))
@@ -200,7 +186,7 @@ fn native(path: &Path) -> PathBuf {
 /// Le dossier de départ `cwd` d’une commande de script, lu depuis `dir`.
 pub fn folder(dir: &Path, cwd: &str) -> AppResult<PathBuf> {
     let path = absolute(cwd, dir);
-    if path.is_dir() {
+    if skill_dirs::has_folder(&path) {
         return Ok(path);
     }
     Err(AppError::new(format!("Le dossier de départ « {cwd} » est introuvable. Dans un script, écris un chemin Windows avec des « / » : `C:/dossier`.")))
@@ -224,7 +210,7 @@ fn python_module<'a>(gate: &Gate, program: &str, args: &'a [String], asked: Opti
     }
     let found = gate.homes.iter().find_map(|home| {
         let Some(dir) = asked else { return skill_python::root_of(home, module).map(|root| (home, root)) };
-        let within = crate::platform::programs::real(dir).starts_with(crate::platform::programs::real(home));
+        let within = skill_dirs::real(dir).starts_with(skill_dirs::real(home));
         let root = if skill_python::runs_from(dir, module) { Some(dir.to_path_buf()) } else { skill_python::root_of(dir, module) };
         root.filter(|_| within).map(|root| (home, root))
     });
@@ -306,7 +292,7 @@ fn raw(gate: &Gate, program: &str, dir: &Path) -> AppResult<Launch> {
     if program.contains(['/', '\\']) || program.starts_with('~') {
         let path = absolute(program, dir);
         let ended = ["exe", "cmd", "bat"].iter().map(|end| PathBuf::from(format!("{}.{end}", path.display())));
-        let Some(file) = std::iter::once(path.clone()).chain(ended.filter(|_| cfg!(windows))).find(|path| path.is_file()) else {
+        let Some(file) = std::iter::once(path.clone()).chain(ended.filter(|_| cfg!(windows))).find(|path| skill_dirs::has_file(path)) else {
             return Err(AppError::new(format!("Le programme « {program} » est introuvable. Dans un script, écris un chemin Windows avec des « / ».")));
         };
         return Ok(match script_launch(&file, None)? {
@@ -364,10 +350,10 @@ fn skill_script(gate: &Gate, program: &str) -> AppResult<Option<Launch>> {
     let own = gate.homes.iter().flat_map(|home| crate::skills::scripts_of(home));
     let named: Vec<PathBuf> = own
         .chain(gate.granted.scripts.iter().map(PathBuf::from))
-        .filter(|path| path.is_file() && path.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| stem.eq_ignore_ascii_case(program)))
+        .filter(|path| skill_dirs::has_file(path) && path.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| stem.eq_ignore_ascii_case(program)))
         // Le même skill sous deux chemins (lien) compte une fois.
         .fold(Vec::new(), |mut kept: Vec<PathBuf>, path| {
-            if !kept.iter().any(|known| crate::platform::programs::real(known) == crate::platform::programs::real(&path)) {
+            if !kept.iter().any(|known| skill_dirs::real(known) == skill_dirs::real(&path)) {
                 kept.push(path);
             }
             kept
@@ -392,10 +378,10 @@ fn skill_script(gate: &Gate, program: &str) -> AppResult<Option<Launch>> {
 
 /// L’interpréteur d’un script, puis son chemin. `None` : un programme ordinaire.
 fn script_launch(script: &Path, home: Option<&Path>) -> AppResult<Option<(PathBuf, Vec<String>)>> {
-    use crate::functions::api::{interpreter_in, Runtime};
+    use crate::functions::api::Runtime;
     let file = native(script).to_string_lossy().to_string();
     let with = |runtime: Runtime| -> AppResult<Option<(PathBuf, Vec<String>)>> {
-        let found = interpreter_in(runtime, crate::platform::programs::search_path()).ok_or_else(|| AppError::new(runtime.missing_message()))?;
+        let found = programs::interpreter(runtime).ok_or_else(|| AppError::new(runtime.missing_message()))?;
         Ok(Some((found.program, found.args.iter().cloned().chain([file.clone()]).collect())))
     };
     match script.extension().and_then(|extension| extension.to_str()).unwrap_or_default() {
@@ -405,7 +391,7 @@ fn script_launch(script: &Path, home: Option<&Path>) -> AppResult<Option<(PathBu
         }
         "sh" => with(Runtime::Bash),
         "ps1" => with(Runtime::Pwsh),
-        "js" | "mjs" | "cjs" => match crate::platform::programs::resolve_program("node") {
+        "js" | "mjs" | "cjs" => match programs::on_path("node") {
             Some(node) => Ok(Some((node, vec![file]))),
             None => Err(AppError::new("Node.js est introuvable sur ce poste : ce script en a besoin.")),
         },
@@ -427,55 +413,14 @@ fn quoted(word: &str, shell: Shell) -> String {
     }
 }
 
-/// Le programme du skill : dans le PATH de connexion, puis là où uv, cargo et npm installent les outils.
+/// Le programme du skill, installé sur ce poste.
 pub fn resolve(program: &str) -> Option<PathBuf> {
-    #[cfg(test)]
-    if let Some(found) = TEST_DIRS.lock().ok()?.iter().rev().flat_map(|dir| ["", ".exe", ".cmd"].map(|end| dir.join(format!("{program}{end}")))).find(|candidate| candidate.is_file()) {
-        return Some(found);
-    }
-    if let Some(found) = crate::platform::programs::resolve_program(program) {
-        return Some(found);
-    }
-    let home = crate::kernel::layout::home_dir()?;
-    let mut dirs = vec![home.join(".local").join("bin"), home.join(".cargo").join("bin")];
-    if cfg!(windows) {
-        dirs.extend(std::env::var_os("APPDATA").map(|appdata| PathBuf::from(appdata).join("npm")));
-    }
-    let names: Vec<String> = if cfg!(windows) { ["exe", "cmd", "bat"].iter().map(|ext| format!("{program}.{ext}")).collect() } else { vec![program.to_string()] };
-    names.iter().flat_map(|name| dirs.iter().map(move |dir| dir.join(name))).find(|candidate| candidate.is_file())
+    programs::installed(program)
 }
 
 /// Dossiers où les tests posent leurs faux programmes, cherchés d’abord.
 #[cfg(test)]
-pub static TEST_DIRS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
-
-/// Le programme d’une commande. Abandonné avant sa fin (script coupé, durée dépassée), il s’arrête avec tout ce qu’il a
-/// lancé. Fini de lui-même, il laisse vivre ce qu’il a mis en arrière-plan.
-struct Tree {
-    pid: Option<u32>,
-    program: Option<crate::kernel::listening_pass::Program>,
-}
-
-impl Drop for Tree {
-    fn drop(&mut self) {
-        let program = self.program.take();
-        let Some(pid) = self.pid.take() else { return };
-        #[cfg(unix)]
-        {
-            // SAFETY: kill(2) on the command’s own process group; a stale id only fails with ESRCH.
-            unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGKILL) };
-            drop(program);
-        }
-        // `taskkill` répond en quelques dixièmes de seconde : l’abandon ne l’attend pas.
-        #[cfg(not(unix))]
-        std::thread::spawn(move || {
-            if let Err(error) = crate::platform::process_tree::terminate_tree(pid) {
-                log::warn!("commande d’un script non arrêtée : {}", error.message);
-            }
-            drop(program);
-        });
-    }
-}
+pub use crate::skills::adapters::programs::TEST_DIRS;
 
 /// Lance la commande, sans shell, depuis son dossier de départ : `{ code, stdout, stderr, json? }`. Un code de sortie
 /// non nul n’est pas une panne : le script le lit.
@@ -485,36 +430,12 @@ pub async fn execute(checked: &Checked, stdin: Option<&str>, timeout: Duration) 
 
 /// `execute`, avec des clés dans l’environnement de ce processus seul. Ce qu’il écrit est masqué avant d’être rendu.
 pub async fn execute_keyed(checked: &Checked, stdin: Option<&str>, timeout: Duration, keys: &Keys) -> AppResult<Value> {
-    use tokio::io::AsyncWriteExt;
-    let cwd = checked.cwd.is_dir().then(|| checked.cwd.to_string_lossy().to_string());
-    let mut command = tokio::process::Command::from(crate::platform::programs::command(&checked.path, cwd.as_deref()));
-    command
-        // Un script Python écrit ses accents en UTF-8, sous Windows aussi.
-        .env("PYTHONUTF8", "1")
-        .envs(keys.env().iter().map(|(name, value)| (name, value)))
-        .args(&checked.before)
-        .args(&checked.args)
-        .stdin(if stdin.is_some() { std::process::Stdio::piped() } else { std::process::Stdio::null() })
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(cfg!(unix));
-    // Un groupe à lui : arrêté, il emporte ce qu’il a lancé.
-    #[cfg(unix)]
-    command.process_group(0);
-    let program = crate::kernel::listening_pass::program();
-    let mut child = command.spawn().map_err(|error| AppError::new(format!("« {} » ne se lance pas : {error}", checked.program)))?;
-    let mut tree = Tree { pid: child.id(), program: Some(program) };
-    // L’entrée s’écrit pendant que la sortie se lit : un programme qui répond avant de tout lire ne bloque pas.
-    let input = child.stdin.take();
-    let feed = async move {
-        if let (Some(text), Some(mut input)) = (stdin, input) {
-            let _ = input.write_all(text.as_bytes()).await;
-        }
-    };
-    let output = tokio::time::timeout(timeout, async { tokio::join!(feed, child.wait_with_output()).1 })
-        .await
-        .map_err(|_| AppError::new(format!("« {} » n’a pas fini à temps : arrêtée.", checked.program)))??;
-    tree.pid = None;
+    let asked = command_run::Command { path: &checked.path, before: &checked.before, args: &checked.args, cwd: &checked.cwd, env: keys.env() };
+    let output = command_run::run(asked, stdin, timeout).await.map_err(|failed| match failed {
+        command_run::Failed::Start(error) => AppError::new(format!("« {} » ne se lance pas : {error}", checked.program)),
+        command_run::Failed::Late => AppError::new(format!("« {} » n’a pas fini à temps : arrêtée.", checked.program)),
+        command_run::Failed::Lost(error) => error.into(),
+    })?;
     // Masquer d’abord, couper ensuite : une clé coupée en deux ne se reconnaîtrait plus.
     let text = |bytes: &[u8]| {
         if keys.is_empty() {
@@ -575,7 +496,7 @@ mod tests {
         assert_eq!(command_line("atls", &words(&["c'est fini"]), Shell::PowerShell), "atls 'c''est fini'");
         for shell in [Shell::Posix, Shell::PowerShell] {
             let line = command_line("atls", &words(&["comment", "add", "ABC-1", "Fait ; `whoami` $(id) && echo"]), shell);
-            let (parsed, piped) = crate::agents::harness_commands::commands_of(shell, &line, "/u/a").unwrap_or_else(|| panic!("{line}"));
+            let (parsed, piped) = crate::skills::api::shell::commands_of(shell, &line, "/u/a").unwrap_or_else(|| panic!("{line}"));
             assert!(parsed.len() == 1 && piped.is_empty(), "{line}");
             assert_eq!(parsed[0].last().map(String::as_str), Some("Fait ; `whoami` $(id) && echo"), "{line}");
         }

@@ -7,8 +7,8 @@
     "entry/agent_tools/check.rs": 4,
     "entry/dispatch.rs": 5,
     "functions/mod.rs": 2,
-    "voice/mod.rs": 7,
-    "voice/tts.rs": 2
+    "voice/adapters/system_voice.rs": 5,
+    "voice/mod.rs": 3
   },
   "spawn": {
     "accounts/oauth.rs": 1,

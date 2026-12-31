@@ -17,14 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
-use axum::http::{HeaderMap, Method, StatusCode};
-use axum::response::{IntoResponse, Response};
-use axum::routing::get;
-use axum::Json;
 use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, Timelike, Utc};
-use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -56,6 +49,7 @@ use self::cron::*;
 mod definition;
 use self::definition::*;
 
+use self::adapters::files;
 use self::adapters::store::*;
 pub use self::adapters::store::agent_automations;
 pub(crate) use self::adapters::store::slug;
@@ -68,7 +62,11 @@ use self::check::*;
 
 mod execution;
 use self::execution::*;
-pub use self::execution::{name_of, reviewed, running_ids};
+pub use self::execution::{name_of, running_ids};
+
+mod agent_turn;
+use self::agent_turn::*;
+pub use self::agent_turn::reviewed;
 
 mod clock;
 use self::clock::*;
@@ -76,9 +74,9 @@ pub use self::clock::{shutdown, start, state_changed, state_watchers};
 #[cfg(test)]
 pub use self::clock::{testing_reap, testing_tick};
 
-mod http;
-use self::http::*;
-pub use self::http::routes;
+mod incoming;
+use self::incoming::*;
+pub use self::adapters::http::routes;
 
 mod commands;
 use self::commands::*;

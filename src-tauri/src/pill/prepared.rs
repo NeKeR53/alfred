@@ -21,8 +21,7 @@ use serde_json::{json, Value};
 use super::adapters::shown_files;
 use super::questions::{Answer, Question, Show};
 use super::shown::{self, Seen};
-use crate::agents::api::Sessions;
-use crate::skills::api::SkillCommands;
+use crate::skills::api::{SessionGates, SkillCommands};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::state::AppState;
 
@@ -172,12 +171,11 @@ fn fit(commands: &dyn SkillCommands, gate: &crate::skills::api::Gate, prepared: 
 
 /// Les droits de l’agent : sa session si elle est ouverte, sinon sa fiche.
 fn gate(state: &AppState, conversation: &str, agent: &str) -> AppResult<crate::skills::api::Gate> {
-    let sessions = state.port::<dyn Sessions>();
-    let watched = match sessions.skill_watch(state, conversation) {
-        Some(watched) => watched,
-        None => sessions.agent_skill_watch(state, agent)?,
-    };
-    Ok(state.port::<dyn SkillCommands>().gate(watched))
+    let gates = state.port::<dyn SessionGates>();
+    match gates.of_conversation(state, conversation) {
+        Some(gate) => Ok(gate),
+        None => gates.of_agent(state, agent),
+    }
 }
 
 /// Une action qu’on ne pourra pas lancer se dit à la proposition, pas après l’accord.
@@ -392,7 +390,7 @@ async fn script(state: &Arc<AppState>, plan: &Plan, code: &str, prepared: &Prepa
     let mut input = if prepared.input.is_object() { prepared.input.clone() } else { json!({ "value": prepared.input }) };
     input["shown"] = json!(show);
     let begun = std::time::Instant::now();
-    let open = crate::kernel::blocking::run(|| state.port::<dyn Sessions>().skill_watch(state, &plan.conversation)).is_some();
+    let open = crate::kernel::blocking::run(|| state.port::<dyn SessionGates>().of_conversation(state, &plan.conversation)).is_some();
     let run = async {
         if open {
             state.port::<dyn crate::skills::api::CodeMode>().execute(state, &plan.conversation, code, input, false).await.0

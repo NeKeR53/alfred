@@ -12,3 +12,13 @@ pub const GENERATED: &[&str] = &["AGENTS.md", "CLAUDE.md", "docs/alfred/"];
 pub fn home_dir() -> Option<PathBuf> {
     super::adapters::user_env::home_dir()
 }
+
+/// Le dossier de Codex, quand l’utilisateur l’a mis ailleurs que dans son dossier personnel.
+pub fn codex_home() -> Option<PathBuf> {
+    super::adapters::user_env::codex_home()
+}
+
+/// Le dossier des réglages, quand l’utilisateur l’a mis ailleurs que dans `.config`.
+pub fn config_home() -> Option<PathBuf> {
+    super::adapters::user_env::config_home()
+}

@@ -24,14 +24,14 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Condvar, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::resample::Upsampler;
+use super::adapters::speaker::{Fault, Output};
+use super::adapters::worker_exit::quit;
 use super::tts::VoiceRef;
 
 /// Premier argument ; suivent le modèle, son codec, l'enregistrement, son texte, la langue, puis `gpu` ou `cpu`.
@@ -154,17 +154,6 @@ fn reply(message: Value) {
     }
 }
 
-/// Sort sans passer par les destructeurs globaux du moteur : un calcul peut encore être en cours.
-fn quit() -> ! {
-    #[cfg(unix)]
-    // SAFETY : termine le processus, sans rien d'autre.
-    unsafe {
-        libc::_exit(0)
-    }
-    #[cfg(not(unix))]
-    std::process::exit(0)
-}
-
 /// Le processus, jusqu'à la fin de son entrée.
 pub fn main(args: Vec<std::ffi::OsString>) -> i32 {
     let [talker, codec, reference, text, language, mode] = &args[..] else { return 2 };
@@ -195,17 +184,18 @@ impl Synthesis for Broken {
 
 #[cfg(any(target_os = "macos", all(windows, target_arch = "x86_64")))]
 fn load(talker: &Path, codec: &Path, reference: &Path, text: &str, language: String, cpu_only: bool) -> Result<Box<dyn Synthesis + Send>, String> {
+    use super::adapters::qwen_engine::{self, Engine, Voice};
     struct Qwen {
-        engine: qwentts_sys::Engine,
-        voice: qwentts_sys::Voice,
+        engine: Engine,
+        voice: Voice,
         language: String,
-        cloned: Mutex<Cloned<qwentts_sys::Voice>>,
+        cloned: Mutex<Cloned<Voice>>,
     }
     impl Synthesis for Qwen {
         fn speak(&self, sentence: &Sentence) -> Result<(), String> {
             let mut cloned = self.cloned.lock().map_err(|_| crate::kernel::i18n::fr("synthèse interrompue").to_string())?;
             let voice = cloned.voice_of(&self.voice, sentence, |wanted| {
-                let samples = super::resample::read_wav(&wanted.reference, qwentts_sys::RATE)?;
+                let samples = super::resample::read_wav(&wanted.reference, qwen_engine::RATE)?;
                 self.engine.clone_voice(&samples, &wanted.text)
             });
             self.engine
@@ -219,11 +209,10 @@ fn load(talker: &Path, codec: &Path, reference: &Path, text: &str, language: Str
                     },
                     || sentence.cancelled.load(Ordering::SeqCst),
                 )
-                .map(|_| ())
         }
     }
-    let samples = super::resample::read_wav(reference, qwentts_sys::RATE)?;
-    let engine = qwentts_sys::Engine::load(talker, codec, cpu_only)?;
+    let samples = super::resample::read_wav(reference, qwen_engine::RATE)?;
+    let engine = Engine::load(talker, codec, cpu_only)?;
     let voice = engine.clone_voice(&samples, text)?;
     let qwen = Qwen { engine, voice, language, cloned: Mutex::default() };
     // Préchauffage : la première génération compile le calcul de la carte graphique.
@@ -380,14 +369,6 @@ fn say(sentence: &Sentence, player: &mut dyn Player, whole: bool, cut: &dyn Fn()
 // Haut-parleur
 // ---------------------------------------------------------------------------------------------------------------
 
-#[derive(Default)]
-struct Queue {
-    samples: Mutex<VecDeque<f32>>,
-    empty: Condvar,
-    /// Périphérique perdu (casque débranché…) : la phrase suivante en rouvre un.
-    lost: AtomicBool,
-}
-
 /// La sortie par défaut du système, ouverte à la première phrase ; et la sortie ajoutée (micro de réunion, AP-13).
 #[derive(Default)]
 pub(super) struct Speakers {
@@ -398,18 +379,28 @@ pub(super) struct Speakers {
     also_error: Option<String>,
 }
 
-struct Output {
-    queue: Arc<Queue>,
-    upsampler: Upsampler,
-    /// Ferme le flux, qui vit dans son propre fil (il n'est pas `Send` partout).
-    _stop: mpsc::Sender<()>,
+/// Ouvre une sortie ; la panne est dite pour l’utilisateur.
+fn open(device: Option<&str>, from: u32) -> Result<Output, String> {
+    Output::open(device, from).map_err(said)
+}
+
+/// Pourquoi la sortie ne s’ouvre pas.
+fn said(fault: Fault) -> String {
+    match fault {
+        Fault::NoAnswer => crate::kernel::i18n::fr("le haut-parleur ne répond pas").to_string(),
+        Fault::NoDevice => crate::kernel::i18n::fr("aucun haut-parleur").into(),
+        Fault::Missing(name) => crate::kernel::i18n::fr(format!("la sortie « {name} » est introuvable")),
+        Fault::Driver(error) => format!("haut-parleur indisponible : {error}"),
+        Fault::Format(format) => crate::kernel::i18n::fr(format!("format de haut-parleur non géré : {format}")),
+    }
 }
 
 impl Speakers {
+    /// Périphérique perdu (casque débranché…) : la phrase suivante en rouvre un.
     fn output(&mut self) -> Result<&mut Output, String> {
-        if self.output.as_ref().is_none_or(|output| output.queue.lost.load(Ordering::SeqCst)) {
+        if self.output.as_ref().is_none_or(Output::lost) {
             self.output = None;
-            self.output = Some(Output::open(None, VOICE_RATE)?);
+            self.output = Some(open(None, VOICE_RATE)?);
         }
         self.output.as_mut().ok_or_else(|| crate::kernel::i18n::fr("aucun haut-parleur").into())
     }
@@ -420,13 +411,13 @@ impl Speakers {
             return None;
         }
         let (name, output) = self.also.as_mut()?;
-        if output.as_ref().is_some_and(|output| output.queue.lost.load(Ordering::SeqCst)) {
+        if output.as_ref().is_some_and(Output::lost) {
             *output = None;
             self.also_error = Some(crate::kernel::i18n::fr(format!("la sortie « {name} » s'est arrêtée")));
             return None;
         }
         if output.is_none() {
-            match Output::open(Some(name.as_str()), VOICE_RATE) {
+            match open(Some(name.as_str()), VOICE_RATE) {
                 Ok(opened) => *output = Some(opened),
                 Err(error) => {
                     self.also_error = Some(error);
@@ -438,62 +429,34 @@ impl Speakers {
     }
 }
 
-fn push(output: &mut Output, samples: &[f32]) {
-    let mut converted = Vec::new();
-    output.upsampler.process(samples, &mut converted);
-    if let Ok(mut queue) = output.queue.samples.lock() {
-        queue.extend(converted);
-    }
-}
-
-fn finish_output(output: &mut Output) {
-    let mut rest = Vec::new();
-    output.upsampler.finish(&mut rest);
-    if let Ok(mut queue) = output.queue.samples.lock() {
-        queue.extend(rest);
-    }
-}
-
-fn clear_output(output: &mut Output) {
-    output.upsampler.reset();
-    if let Ok(mut queue) = output.queue.samples.lock() {
-        queue.clear();
-    }
-}
-
 impl Player for Speakers {
     fn feed(&mut self, samples: &[f32]) -> Result<(), String> {
-        push(self.output()?, samples);
+        self.output()?.push(samples);
         if let Some(also) = self.also_output() {
-            push(also, samples);
+            also.push(samples);
         }
         Ok(())
     }
 
     fn finish(&mut self) {
         if let Some(output) = &mut self.output {
-            finish_output(output);
+            output.finish();
         }
         if let Some((_, Some(output))) = &mut self.also {
-            finish_output(output);
+            output.finish();
         }
     }
 
     fn drained(&self, timeout: Duration) -> bool {
-        let Some(output) = &self.output else { return true };
-        if output.queue.lost.load(Ordering::SeqCst) {
-            return true;
-        }
-        let Ok(queue) = output.queue.samples.lock() else { return true };
-        output.queue.empty.wait_timeout_while(queue, timeout, |queue| !queue.is_empty()).map_or(true, |(queue, _)| queue.is_empty())
+        self.output.as_ref().is_none_or(|output| output.drained(timeout))
     }
 
     fn clear(&mut self) {
         if let Some(output) = &mut self.output {
-            clear_output(output);
+            output.clear();
         }
         if let Some((_, Some(output))) = &mut self.also {
-            clear_output(output);
+            output.clear();
         }
     }
 
@@ -511,41 +474,18 @@ impl Player for Speakers {
     }
 }
 
-impl Output {
-    /// Ouvre la sortie par défaut (`None`) ou celle de ce nom, pour un son à `from` échantillons par seconde.
-    fn open(device: Option<&str>, from: u32) -> Result<Self, String> {
-        let device = device.map(str::to_string);
-        let queue = Arc::new(Queue::default());
-        let (stop, stopped) = mpsc::channel::<()>();
-        let (ready, opened) = mpsc::sync_channel(1);
-        let shared = Arc::clone(&queue);
-        std::thread::spawn(move || match open_stream(shared, device.as_deref()) {
-            Ok((stream, rate)) => {
-                let _ = ready.send(Ok(rate));
-                let _ = stopped.recv();
-                drop(stream);
-            }
-            Err(error) => {
-                let _ = ready.send(Err(error));
-            }
-        });
-        let rate = opened.recv_timeout(Duration::from_secs(10)).map_err(|_| crate::kernel::i18n::fr("le haut-parleur ne répond pas").to_string())??;
-        Ok(Self { queue, upsampler: Upsampler::new(from, rate), _stop: stop })
-    }
-}
-
 /// Taux de la voix d’Alfred.
 const VOICE_RATE: u32 = 24_000;
 
 /// Joue un court extrait sur la sortie par défaut et attend sa fin, ou `stop`.
 pub(super) fn play_clip(samples: &[f32], rate: u32, stop: &std::sync::atomic::AtomicBool) -> Result<(), String> {
-    let mut output = Output::open(None, rate)?;
-    push(&mut output, samples);
-    finish_output(&mut output);
+    let mut output = open(None, rate)?;
+    output.push(samples);
+    output.finish();
     let longest = Duration::from_millis(samples.len() as u64 * 1_000 / u64::from(rate.max(1)) + 3_000);
     let started = std::time::Instant::now();
-    while started.elapsed() < longest && !stop.load(Ordering::SeqCst) && !output.queue.lost.load(Ordering::SeqCst) {
-        if output.queue.samples.lock().map_or(true, |queue| queue.is_empty()) {
+    while started.elapsed() < longest && !stop.load(Ordering::SeqCst) && !output.lost() {
+        if output.empty() {
             // Ce que le système a déjà pris se fait encore entendre.
             std::thread::sleep(Duration::from_millis(150));
             break;
@@ -553,66 +493,6 @@ pub(super) fn play_clip(samples: &[f32], rate: u32, stop: &std::sync::atomic::At
         std::thread::sleep(Duration::from_millis(20));
     }
     Ok(())
-}
-
-/// Ouvre la sortie à son taux natif : la voix y est convertie ici, avec soin ; la conversion au vol du système laisse
-/// des aigus parasites, un grésillement.
-fn open_stream(queue: Arc<Queue>, name: Option<&str>) -> Result<(cpal::Stream, u32), String> {
-    use cpal::SampleFormat;
-    let failed = |error: cpal::Error| format!("haut-parleur indisponible : {error}");
-    let device = match name {
-        None => cpal::default_host().default_output_device().ok_or(crate::kernel::i18n::fr("aucun haut-parleur"))?,
-        Some(name) => super::meeting_mic::output_device(name)
-            .ok_or_else(|| crate::kernel::i18n::fr(format!("la sortie « {name} » est introuvable")))?,
-    };
-    let supported = device.default_output_config().map_err(failed)?;
-    let format = supported.sample_format();
-    let config: cpal::StreamConfig = supported.into();
-    let stream = match format {
-        SampleFormat::F32 => build::<f32>(&device, &config, queue),
-        SampleFormat::I16 => build::<i16>(&device, &config, queue),
-        SampleFormat::I32 => build::<i32>(&device, &config, queue),
-        SampleFormat::U16 => build::<u16>(&device, &config, queue),
-        other => return Err(crate::kernel::i18n::fr(format!("format de haut-parleur non géré : {other}"))),
-    }
-    .map_err(failed)?;
-    stream.play().map_err(failed)?;
-    Ok((stream, config.sample_rate))
-}
-
-fn build<T>(device: &cpal::Device, config: &cpal::StreamConfig, queue: Arc<Queue>) -> Result<cpal::Stream, cpal::Error>
-where
-    T: cpal::SizedSample + cpal::FromSample<f32>,
-{
-    let channels = usize::from(config.channels).max(1);
-    let errors = Arc::clone(&queue);
-    device.build_output_stream(
-        *config,
-        move |out: &mut [T], _: &cpal::OutputCallbackInfo| {
-            // Un verrou pris : du silence plutôt qu'un fil audio en attente. L'autre fil ne le tient qu'un instant.
-            let Ok(mut samples) = queue.samples.lock() else { return out.fill(T::from_sample(0.0)) };
-            for frame in out.chunks_mut(channels) {
-                frame.fill(T::from_sample(samples.pop_front().unwrap_or(0.0)));
-            }
-            if samples.is_empty() {
-                queue.empty.notify_all();
-            }
-        },
-        move |error| {
-            log::warn!("haut-parleur : {error}");
-            if closes_output(error.kind()) {
-                errors.lost.store(true, Ordering::SeqCst);
-            }
-        },
-        None,
-    )
-}
-
-/// Le flux est-il perdu ? Une surcharge passagère (fréquente pendant le calcul de la voix), un changement de
-/// périphérique suivi par le système ou une priorité refusée ne l'arrêtent pas : le fermer tronquerait la phrase.
-fn closes_output(kind: cpal::ErrorKind) -> bool {
-    use cpal::ErrorKind::{DeviceChanged, RealtimeDenied, Xrun};
-    !matches!(kind, DeviceChanged | RealtimeDenied | Xrun)
 }
 
 #[cfg(test)]
@@ -678,9 +558,12 @@ mod tests {
 
     #[test]
     fn a_passing_audio_glitch_keeps_the_output_open() {
+        use crate::voice::adapters::speaker::trouble;
+        use crate::voice::stream_trouble::stops_stream;
         use cpal::ErrorKind::*;
-        assert!([Xrun, DeviceChanged, RealtimeDenied].into_iter().all(|kind| !closes_output(kind)));
-        assert!([DeviceNotAvailable, StreamInvalidated, BackendError].into_iter().all(closes_output));
+        let closes = |kind| stops_stream(trouble(kind));
+        assert!([Xrun, DeviceChanged, RealtimeDenied].into_iter().all(|kind| !closes(kind)));
+        assert!([DeviceNotAvailable, StreamInvalidated, BackendError].into_iter().all(closes));
     }
 
     /// AP-13 : la sortie ajoutée suit `route` ; une sortie ajoutée en panne rend l'erreur de la phrase.
@@ -734,7 +617,7 @@ mod tests {
     #[test]
     fn the_engine_loads_with_the_application() {
         for cpu_only in [true, false] {
-            let error = qwentts_sys::Engine::load(Path::new("absent.gguf"), Path::new("absent.gguf"), cpu_only).err().unwrap();
+            let error = crate::voice::adapters::qwen_engine::Engine::load(Path::new("absent.gguf"), Path::new("absent.gguf"), cpu_only).err().unwrap();
             assert!(!error.contains("dll") && !error.contains("introuvable") && !error.contains("inattendue"), "{error}");
         }
     }
