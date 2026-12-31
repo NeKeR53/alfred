@@ -25,7 +25,8 @@ use super::event::{
     with_reason, ActionType, Activity, ActivityAction, ActivityKind, ActivityStatus, ApprovalOption, ApprovalRequest,
     AgentTask, DeliveryState, HarnessEvent, OptionKind, PlanStatus, PlanStep, SessionStatus, TaskKind, TaskStatus,
 };
-use super::process::{unavailable, LineProcess};
+use super::adapters::process::{unavailable, LineProcess};
+use super::adapters::{app_runtime, codex_files, folders};
 use super::session::{attached_list, message_text, Autonomy, InputFile, Launch, Model, Sink, StartOptions};
 use super::command;
 use crate::kernel::error::{arg, AppError, AppResult};
@@ -916,7 +917,7 @@ impl Inner {
                 inner.emit(HarnessEvent::status(SessionStatus::Idle));
             }
         };
-        drop(tauri::async_runtime::spawn(crate::kernel::blocking::off_workers(woken)));
+        app_runtime::spawn(crate::kernel::blocking::off_workers(woken));
     }
 
     /// Réveil différé après la réponse `rest`, si aucune autre n’a fini depuis.
@@ -932,7 +933,7 @@ impl Inner {
             }
             inner.wake(&rpc);
         };
-        drop(tauri::async_runtime::spawn(crate::kernel::blocking::off_workers(later)));
+        app_runtime::spawn(crate::kernel::blocking::off_workers(later));
     }
 
     /// Fin d’un tour ; `failure` porte le motif d’un échec (vide s’il n’est pas connu).
@@ -1255,7 +1256,7 @@ pub(in crate::agents) fn fence_profile(options: &StartOptions, windows: bool) ->
         Autonomy::Ask => {
             let mut roots = options.roots();
             roots.push("/tmp".into());
-            roots.push(std::env::temp_dir().to_string_lossy().to_string());
+            roots.push(folders::temp().to_string_lossy().to_string());
             roots
         }
     };
@@ -1306,7 +1307,7 @@ fn process_config(options: &StartOptions) -> Vec<String> {
     config.extend(crate::agents::agent_native_tools::codex_config(&options.removed).into_iter().flat_map(|value| ["-c".to_string(), value]));
     config.extend(fence_profile(options, cfg!(windows)).unwrap_or_default());
     if cfg!(windows) && policy(options.autonomy, &[], options.one_shot, true).1 == "workspace-write" {
-        config.extend(windows_sandbox(user_config().as_ref()));
+        config.extend(windows_sandbox(codex_files::user_config().as_ref()));
     }
     config
 }
@@ -1329,12 +1330,6 @@ fn windows_sandbox(user: Option<&toml::Value>) -> Vec<String> {
         Some(_) => &[],
     };
     values.iter().flat_map(|value| ["-c".to_string(), value.to_string()]).collect()
-}
-
-/// `config.toml` de l’utilisateur (`CODEX_HOME`, sinon `~/.codex`), lu seulement. `None` : absent ou illisible.
-fn user_config() -> Option<toml::Value> {
-    let home = std::env::var_os("CODEX_HOME").map(std::path::PathBuf::from).or_else(|| crate::kernel::layout::home_dir().map(|home| home.join(".codex")))?;
-    toml::from_str(&std::fs::read_to_string(home.join("config.toml")).ok()?).ok()
 }
 
 /// Poste géré : ses règles (`requirements.toml`, ou celles de l’entreprise) interdisent le mode demandé. Codex le dit en
@@ -1769,7 +1764,7 @@ pub(super) fn account_logged_in(result: &Value) -> Option<bool> {
 /// avec la même configuration et le même stockage des identifiants. `codex login status` ne lit que le fichier
 /// d’identifiants, et répond « Not logged in » pour un agent qui marche.
 pub async fn logged_in(program: &Path) -> AppResult<Option<bool>> {
-    let cwd = std::env::temp_dir();
+    let cwd = folders::temp();
     utility(program, &cwd.to_string_lossy(), async |rpc: &Rpc| {
         Ok(account_logged_in(&rpc.request("account/read", json!({ "refreshToken": false })).await?))
     })
@@ -1790,6 +1785,46 @@ pub async fn skills_command(args: &Value) -> AppResult<Value> {
 fn last_usage(params: &Value) -> Option<(u64, u64)> {
     let last = &params["tokenUsage"]["last"];
     Some((last["inputTokens"].as_u64()?, last["outputTokens"].as_u64()?))
+}
+
+// Ce que la session demande à ce harnais. `Codex::send` et non `self.send` : sur un `Arc`, la méthode du trait
+// passerait avant celle du harnais.
+impl super::session::Driver for Codex {
+    fn session_id(&self) -> Option<String> {
+        Codex::session_id(self)
+    }
+
+    fn send<'a>(self: Arc<Self>, text: &'a str, files: &'a [InputFile], client_id: Option<&'a str>) -> futures_util::future::BoxFuture<'a, AppResult<()>> {
+        Box::pin(async move { Codex::send(&self, text, files, client_id).await })
+    }
+
+    fn steer<'a>(self: Arc<Self>, text: &'a str, files: &'a [InputFile], client_id: Option<&'a str>) -> futures_util::future::BoxFuture<'a, AppResult<()>> {
+        Box::pin(async move { Codex::steer(&self, text, files, client_id).await })
+    }
+
+    fn answer<'a>(self: Arc<Self>, approval: &'a str, option: &'a str) -> futures_util::future::BoxFuture<'a, AppResult<()>> {
+        Box::pin(async move { Codex::answer(&self, approval, option) })
+    }
+
+    fn cancel(self: Arc<Self>) -> futures_util::future::BoxFuture<'static, AppResult<bool>> {
+        Box::pin(async move { Codex::cancel(&self).await })
+    }
+
+    fn set_aside(&self) {
+        Codex::set_aside(self);
+    }
+
+    fn stop_task<'a>(self: Arc<Self>, task: &'a str) -> futures_util::future::BoxFuture<'a, AppResult<()>> {
+        Box::pin(async move { Codex::stop_task(&self, task).await })
+    }
+
+    fn close(self: Arc<Self>) -> futures_util::future::BoxFuture<'static, Result<(), tokio::task::JoinError>> {
+        Box::pin(async move { tokio::task::spawn_blocking(move || Codex::close(&self)).await })
+    }
+
+    fn stop_now(&self) {
+        Codex::close(self);
+    }
 }
 
 #[cfg(test)]

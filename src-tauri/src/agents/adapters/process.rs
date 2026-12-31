@@ -82,7 +82,7 @@ impl LineProcess {
 
     /// Dernière ligne de la sortie d’erreur, expurgée.
     pub fn stderr_reason(&self) -> Option<String> {
-        self.stderr.lock().ok().and_then(|tail| super::event::last_line(&tail))
+        self.stderr.lock().ok().and_then(|tail| crate::agents::event::last_line(&tail))
     }
 
     /// Ferme l’entrée puis arrête tout l’arbre du processus. Une écriture en cours tient l’entrée tant que l’agent ne

@@ -12,7 +12,7 @@ use super::event::{
     with_reason, ActionType, Activity, ActivityAction, ActivityKind, ActivityStatus, ApprovalOption, ApprovalRequest,
     plan_from_todos, AgentTask, DeliveryState, HarnessEvent, OptionKind, SessionStatus, TaskKind, TaskStatus,
 };
-use super::process::{unavailable, LineProcess};
+use super::adapters::process::{unavailable, LineProcess};
 use super::session::{attached_list, message_text, write_prompt, write_settings, Autonomy, InputFile, Launch, Model, Sink, StartOptions};
 use super::{checked_dir, command, simple_value};
 use crate::kernel::error::{AppError, AppResult};
@@ -1372,6 +1372,43 @@ fn result_usage(message: &Value) -> Option<HarnessEvent> {
         + count("cache_creation_input_tokens").unwrap_or(0)
         + count("cache_read_input_tokens").unwrap_or(0);
     Some(HarnessEvent::Usage { input, output })
+}
+
+// Ce que la session demande à ce harnais. `Claude::send` et non `self.send` : sur un `Arc`, la méthode du trait
+// passerait avant celle du harnais.
+impl super::session::Driver for Claude {
+    fn send<'a>(self: Arc<Self>, text: &'a str, files: &'a [InputFile], client_id: Option<&'a str>) -> futures_util::future::BoxFuture<'a, AppResult<()>> {
+        Box::pin(async move { Claude::send(&self, text, files, client_id) })
+    }
+
+    /// Claude Code prend le message entre deux étapes et poursuit sa tâche (voir `Claude::steer`).
+    fn steer<'a>(self: Arc<Self>, text: &'a str, files: &'a [InputFile], client_id: Option<&'a str>) -> futures_util::future::BoxFuture<'a, AppResult<()>> {
+        Box::pin(async move { Claude::steer(&self, text, files, client_id) })
+    }
+
+    fn answer<'a>(self: Arc<Self>, approval: &'a str, option: &'a str) -> futures_util::future::BoxFuture<'a, AppResult<()>> {
+        Box::pin(async move { Claude::answer(&self, approval, option) })
+    }
+
+    fn cancel(self: Arc<Self>) -> futures_util::future::BoxFuture<'static, AppResult<bool>> {
+        Box::pin(async move { Claude::cancel(&self) })
+    }
+
+    fn stop_task<'a>(self: Arc<Self>, task: &'a str) -> futures_util::future::BoxFuture<'a, AppResult<()>> {
+        Box::pin(async move { Claude::stop_task(&self, task).await })
+    }
+
+    fn task_output(&self, task: &str) -> Option<std::path::PathBuf> {
+        Claude::task_output(self, task)
+    }
+
+    fn close(self: Arc<Self>) -> futures_util::future::BoxFuture<'static, Result<(), tokio::task::JoinError>> {
+        Box::pin(async move { tokio::task::spawn_blocking(move || Claude::close(&self)).await })
+    }
+
+    fn stop_now(&self) {
+        Claude::close(self);
+    }
 }
 
 #[cfg(test)]

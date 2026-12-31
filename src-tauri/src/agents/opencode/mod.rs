@@ -13,15 +13,10 @@
 
 #[rustfmt::skip]
 #[allow(clippy::all)]
-mod generated;
+pub(in crate::agents) mod generated;
 pub(crate) mod enclosure;
-#[cfg(windows)]
-pub(crate) mod enclosure_windows;
-#[cfg(any(windows, test))]
-mod program;
 mod mapping;
 mod pool;
-mod server;
 mod tasks;
 
 use std::collections::HashMap;
@@ -35,9 +30,12 @@ use generated::types;
 use mapping::{ExecutionEnd, LiveMapper, ServerEvent, SseDecoder, CLIENT_ID_METADATA};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
-use server::{unavailable, Server};
 use tokio::sync::{watch, Mutex};
 
+#[cfg(windows)]
+use super::adapters::{enclosure_windows, opencode_program as program};
+use super::adapters::opencode_server::{unavailable, Server};
+use super::adapters::{app_runtime, folders as disk, programs};
 use super::event::{DeliveryState, HarnessEvent, SessionStatus};
 use super::session::{message_text, Autonomy, InputFile, Launch, Model, Sink, StartOptions};
 use crate::agents::agent_skill_fence::AgentFolder;
@@ -315,7 +313,7 @@ impl OpenCode {
             self.finish(end);
         }
         if gap {
-            tauri::async_runtime::spawn(resync(self.clone()));
+            app_runtime::spawn(resync(self.clone()));
         }
     }
 
@@ -493,7 +491,7 @@ impl OpenCode {
                     self.log_permission(data, "refus");
                 }
                 let session = self.clone();
-                tauri::async_runtime::spawn(async move {
+                app_runtime::spawn(async move {
                     let _ = session.decide(&asker, &request.id, decision, reason).await;
                 });
             }
@@ -771,7 +769,7 @@ fn enclosed(launch: &Launch, server_dir: &Path) -> AppResult<Option<Enclosed>> {
     // Liens résolus sur le disque : le fil d’exécution est cédé aux autres tâches.
     crate::kernel::blocking::run(|| {
         // Créé avant d’être résolu : un chemin absent garde ses liens, et le bac à sable le fermerait au serveur.
-        std::fs::create_dir_all(server_dir)?;
+        disk::create_now(server_dir)?;
         let mut enclosure = Enclosure { agent: String::new(), cwd, folders: granted, denied: closed, open }.normalized();
         // Sans fiche, un nom par clôture : sous Windows, ouvrir une conversation dans un dossier retire à ce nom les accès
         // des autres dossiers.
@@ -787,7 +785,7 @@ fn enclosed(launch: &Launch, server_dir: &Path) -> AppResult<Option<Enclosed>> {
         let (program, programs) = {
             let target = program::target(&launch.program);
             let mut programs = program::folders(&launch.program, &target);
-            programs.extend(std::env::current_exe().ok().and_then(|exe| exe.parent().map(enclosure::real)).into_iter().chain(launch.state.port::<dyn crate::kernel::contracts::app::AlfredCli>().install(&launch.state).ok()));
+            programs.extend(programs::own_folder().into_iter().chain(launch.state.port::<dyn crate::kernel::contracts::app::AlfredCli>().install(&launch.state).ok()));
             programs.retain(|dir| !program::open_to_all(dir));
             (target, programs)
         };
@@ -798,7 +796,7 @@ fn enclosed(launch: &Launch, server_dir: &Path) -> AppResult<Option<Enclosed>> {
         #[cfg(windows)]
         if let Some(enclosure::Sandbox::Restricted { agent }) = &sandbox {
             for dir in runtime.writable.iter().chain([&runtime.temp]) {
-                std::fs::create_dir_all(dir)?;
+                disk::create_now(dir)?;
             }
             let noted = server_dir.join("enclos").join(format!("{}.json", enclosure::agent_sid(agent)));
             let given: Vec<PathBuf> = options.agent_folders.iter().map(|folder| enclosure::real(&folder.path)).filter(|dir| *dir != enclosure.cwd).collect();
@@ -808,15 +806,30 @@ fn enclosed(launch: &Launch, server_dir: &Path) -> AppResult<Option<Enclosed>> {
     })
 }
 
+/// Le serveur n’a pas démarré : ce qui s’est passé, et ce qu’OpenCode en a dit. `code` : `None` s’il tournait encore,
+/// `Some(None)` s’il a été tué.
+pub(in crate::agents) fn not_started(code: Option<Option<i64>>, said: &str) -> AppError {
+    let reason = match code {
+        None => crate::kernel::i18n::fr("aucune réponse en 30 secondes").to_string(),
+        Some(None) => crate::kernel::i18n::fr("arrêté par le système").to_string(),
+        // Codes NTSTATUS de Windows : lisibles en hexadécimal.
+        Some(Some(code)) => {
+            let code = if code > 0xFFFF { format!("0x{code:08X}") } else { code.to_string() };
+            crate::kernel::i18n::fr(format!("arrêté avec le code {code}"))
+        }
+    };
+    if said.is_empty() {
+        return AppError::new(format!("OpenCode n’a pas démarré son serveur local : {reason}."));
+    }
+    AppError::new(format!("OpenCode n’a pas démarré son serveur local : {reason}. OpenCode dit : {said}"))
+}
+
 /// Environnement des commandes d’une conversation : celui d’Alfred, avec la CLI `alfred` et son jeton. Il remplace
 /// celui du serveur, dont le mot de passe reste ainsi hors de portée des commandes de l’agent. Dans un bac à sable,
 /// `temp` remplace le dossier temporaire, seul où une commande écrit hors des dossiers accordés.
 fn session_environment(launch: &Launch, temp: Option<&Path>) -> AppResult<types::SessionEnvironmentBody> {
-    let mut variables: serde_json::Map<String, Value> = std::env::vars_os()
-        .filter_map(|(name, value)| Some((name.into_string().ok()?, Value::from(value.into_string().ok()?))))
-        // Windows garde des variables cachées (`=C:`) qu’un processus ne reçoit pas par son environnement.
-        .filter(|(name, _)| !name.is_empty() && !name.starts_with('='))
-        .collect();
+    let mut variables: serde_json::Map<String, Value> =
+        programs::environment().into_iter().map(|(name, value)| (name, Value::from(value))).collect();
     let mut set = |name: &str, value: String| {
         // Sous Windows, les noms ignorent la casse : `Path` et `PATH` sont la même variable.
         variables.retain(|known, _| if cfg!(windows) { !known.eq_ignore_ascii_case(name) } else { known != name });
@@ -1009,14 +1022,14 @@ async fn watch_events(session: Weak<OpenCode>, on_exit: impl FnOnce() + Send + '
         let session = session.upgrade().ok_or_else(unavailable)?;
         session.server.stream.event_subscribe().await.map_err(|_| unavailable())?
     };
-    tauri::async_runtime::spawn(async move {
+    app_runtime::spawn(async move {
         let mut response = Some(first);
         let mut reconnected = false;
         loop {
             if let Some(stream) = response.take() {
                 if reconnected {
                     if let Some(session) = session.upgrade() {
-                        tauri::async_runtime::spawn(resync(session));
+                        app_runtime::spawn(resync(session));
                     }
                 }
                 let mut stream = stream.into_inner().into_inner();
@@ -1218,6 +1231,54 @@ pub async fn models(program: &Path, cwd: &str) -> AppResult<Vec<Model>> {
             })
         })
         .collect())
+}
+
+// Ce que la session demande à ce harnais. `OpenCode::send` et non `self.send` : sur un `Arc`, la méthode du trait
+// passerait avant celle du harnais.
+impl super::session::Driver for OpenCode {
+    fn session_id(&self) -> Option<String> {
+        Some(OpenCode::session_id(self))
+    }
+
+    fn send<'a>(self: Arc<Self>, text: &'a str, files: &'a [InputFile], client_id: Option<&'a str>) -> futures_util::future::BoxFuture<'a, AppResult<()>> {
+        Box::pin(async move { OpenCode::send(&self, text, files, client_id).await })
+    }
+
+    /// OpenCode le donne au modèle entre deux étapes de l’exécution en cours (voir `OpenCode::steer`).
+    fn steer<'a>(self: Arc<Self>, text: &'a str, files: &'a [InputFile], client_id: Option<&'a str>) -> futures_util::future::BoxFuture<'a, AppResult<()>> {
+        Box::pin(async move { OpenCode::steer(&self, text, files, client_id).await })
+    }
+
+    fn answer<'a>(self: Arc<Self>, approval: &'a str, option: &'a str) -> futures_util::future::BoxFuture<'a, AppResult<()>> {
+        Box::pin(async move { OpenCode::answer(&self, approval, option).await })
+    }
+
+    fn cancel(self: Arc<Self>) -> futures_util::future::BoxFuture<'static, AppResult<bool>> {
+        Box::pin(async move { OpenCode::cancel(&self).await })
+    }
+
+    fn set_aside(&self) {
+        OpenCode::set_aside(self);
+    }
+
+    fn stop_task<'a>(self: Arc<Self>, task: &'a str) -> futures_util::future::BoxFuture<'a, AppResult<()>> {
+        Box::pin(async move { OpenCode::stop_task(&self, task).await })
+    }
+
+    fn task_output(&self, task: &str) -> Option<PathBuf> {
+        OpenCode::task_output(self, task)
+    }
+
+    fn close(self: Arc<Self>) -> futures_util::future::BoxFuture<'static, Result<(), tokio::task::JoinError>> {
+        Box::pin(async move {
+            OpenCode::close(&self).await;
+            Ok(())
+        })
+    }
+
+    fn stop_now(&self) {
+        OpenCode::stop_now(self);
+    }
 }
 
 #[cfg(test)]

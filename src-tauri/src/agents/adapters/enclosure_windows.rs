@@ -51,11 +51,10 @@ use windows_sys::Win32::System::Threading::{
     PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, STARTF_USESTDHANDLES, STARTUPINFOEXW,
 };
 
-use super::enclosure::Access;
+use crate::agents::opencode::enclosure::{self, Access, Posting, Refused};
 
 #[cfg(test)]
 const ERROR_ALREADY_EXISTS_HRESULT: i32 = 0x8007_00B7_u32 as i32;
-const ERROR_ACCESS_DENIED: u32 = 5;
 const SE_GROUP_ENABLED: u32 = 4;
 const FILE_GENERIC_READ: u32 = 0x0012_0089;
 const FILE_GENERIC_WRITE: u32 = 0x0012_0116;
@@ -83,7 +82,7 @@ fn last_error() -> u32 {
 /// Nom du profil AppContainer d’un agent : 64 caractères au plus, lettres, chiffres et points (essai).
 #[cfg(test)]
 pub fn profile_name(agent: &str) -> String {
-    format!("Alfred.Agent.{}", super::enclosure::agent_sid(agent).replace('-', "").chars().rev().take(24).collect::<String>())
+    format!("Alfred.Agent.{}", enclosure::agent_sid(agent).replace('-', "").chars().rev().take(24).collect::<String>())
 }
 
 /// Un SID en texte (`S-1-15-2-…`).
@@ -389,21 +388,7 @@ pub fn grant(path: &Path, sid: PSID, access: Access) -> Result<(), String> {
             return Ok(());
         }
     }
-    set_entries(path, sid, &[entry(sid, wanted.0, wanted.1)], access != Access::Traverse).map_err(|error| refusal(path, error))
-}
-
-fn refused(path: &Path, reason: &str) -> String {
-    let path = path.display();
-    crate::kernel::i18n::fr(format!("Ce dossier ne peut pas être accordé à un agent limité : {path} ({reason})."))
-}
-
-/// Pourquoi Windows refuse de changer les accès d’un dossier, dit à l’utilisateur.
-fn refusal(path: &Path, error: u32) -> String {
-    match error {
-        ERROR_ACCESS_DENIED => refused(path, crate::kernel::i18n::fr("vous ne pouvez pas changer ses autorisations : il appartient à un autre compte")),
-        2 | 3 => refused(path, crate::kernel::i18n::fr("introuvable")),
-        other => refused(path, &crate::kernel::i18n::fr(format!("erreur Windows {other}"))),
-    }
+    set_entries(path, sid, &[entry(sid, wanted.0, wanted.1)], access != Access::Traverse).map_err(|error| enclosure::refusal(path, error))
 }
 
 /// Retire les ACE du SID sur ce chemin.
@@ -420,9 +405,8 @@ pub fn granted(path: &Path, sid: PSID) -> Vec<(i32, u32)> {
 }
 
 /// Pose les accès du plan et retire ceux d’un plan précédent qui n’y sont plus (`noted` : liste tenue sur le disque,
-/// et à côté les listes d’origine des dossiers refusés). Un dossier refusé qu’on ne peut pas marquer n’arrête la session
-/// que s’il est sous un dossier accordé : ailleurs, le conteneur ne l’ouvre déjà pas. `given` : dossiers choisis par
-/// l’utilisateur ; celui d’un autre compte n’arrête rien, Windows décide de l’accès (AP-128).
+/// et à côté les listes d’origine des dossiers refusés). `enclosure::posting` dit quels accès se posent,
+/// `enclosure::when_refused` ce que vaut un refus de Windows ; `given` : dossiers choisis par l’utilisateur.
 pub fn reconcile(noted: &Path, sid: PSID, plan: &[(PathBuf, Access)], given: &[PathBuf]) -> Result<(), String> {
     let originals_file = noted.with_extension("refus.json");
     let previous: Vec<PathBuf> = std::fs::read(noted).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
@@ -452,43 +436,37 @@ pub fn reconcile(noted: &Path, sid: PSID, plan: &[(PathBuf, Access)], given: &[P
     let mut applied: Vec<PathBuf> = Vec::new();
     let mut failure = None;
     for (path, access) in plan.iter().filter(|(path, _)| path.exists()) {
+        match enclosure::posting(*access, || in_profile(path), || crate::kernel::reach::network(path)) {
+            Posting::Skip => continue,
+            Posting::LeftToShare => {
+                log::warn!("OpenCode, « Seulement dans son dossier » : aucun accès posé sur le partage {}.", path.display());
+                continue;
+            }
+            Posting::Post => {}
+        }
         let result = match access {
-            // Au-dessus du profil (`C:\Users`, un dossier du système) : rien, ni à poser ni à parcourir.
-            Access::Traverse if !in_profile(path) => continue,
             Access::Deny if originals.contains_key(path) && protected(path) => Ok(()),
             Access::Deny => match deny(path, &sid_text) {
                 Ok(original) => {
                     originals.entry(path.clone()).or_insert(original);
                     Ok(())
                 }
-                Err(error) => Err(refusal(path, error)),
+                Err(error) => Err(enclosure::refusal(path, error)),
             },
-            // Les autorisations d’un partage appartiennent à son serveur : Alfred n’y écrit rien, et Windows décide.
-            _ if crate::kernel::reach::network(path) => {
-                log::warn!("OpenCode, « Seulement dans son dossier » : aucun accès posé sur le partage {}.", path.display());
-                continue;
-            }
             _ => grant(path, sid, *access),
         };
         match result {
             Ok(()) if *access == Access::Deny => {}
             Ok(()) => applied.push(path.clone()),
-            // Un dossier au-dessus qu’on ne peut pas marquer (`C:\Users`, à l’administrateur) : OpenCode s’en passe
-            // souvent ; l’essai de la CI le dit.
-            Err(error) if *access == Access::Traverse => log::info!("{error}"),
-            Err(error) if *access != Access::Deny && given.contains(path) => log::warn!("{error}"),
-            Err(error) if *access == Access::Deny => {
-                let exposed = plan.iter().any(|(granted, access)| matches!(access, Access::Modify | Access::ReadExecute) && path.starts_with(granted));
-                if exposed {
+            Err(error) => match enclosure::when_refused(path, *access, plan, given) {
+                Refused::Noted => log::info!("{error}"),
+                Refused::Warned => log::warn!("{error}"),
+                Refused::Unreached => log::info!("{error} : hors des dossiers accordés, le conteneur ne l’ouvre pas"),
+                Refused::Stops => {
                     failure = Some(error);
                     break;
                 }
-                log::info!("{error} : hors des dossiers accordés, le conteneur ne l’ouvre pas");
-            }
-            Err(error) => {
-                failure = Some(error);
-                break;
-            }
+            },
         }
     }
     // Ce qui a été posé est noté, même après un échec : la session suivante le retirera s’il le faut.
@@ -512,9 +490,9 @@ fn in_profile(path: &Path) -> bool {
 /// Prépare la clôture d’un agent, avant son serveur : les accès du plan pour le SID de l’agent, et la station et le
 /// bureau de la session, sans lesquels un processus au jeton restreint ne s’initialise pas.
 pub fn prepare(noted: &Path, agent: &str, plan: &[(PathBuf, Access)], given: &[PathBuf]) -> Result<(), String> {
-    let sid = Sid::parse(&super::enclosure::agent_sid(agent))?;
+    let sid = Sid::parse(&enclosure::agent_sid(agent))?;
     reconcile(noted, sid.as_ptr(), plan, given)?;
-    open_desktop(&sid).map_err(|error| crate::kernel::i18n::fr(format!("Windows refuse d’ouvrir le bureau à l’agent ({error}).")))
+    open_desktop(&sid).map_err(|error| enclosure::desktop_refused(&error))
 }
 
 /// Ligne de commande Windows : chaque argument entre guillemets s’il le faut, barres obliques inverses doublées devant
@@ -655,7 +633,7 @@ pub fn spawn(launch: Launch) -> Result<Spawned, String> {
     unsafe { DeleteProcThreadAttributeList(list) };
     drop((write, input, errors));
     if created == 0 {
-        return Err(crate::kernel::i18n::fr(format!("Windows refuse de lancer le processus (erreur {error}).")));
+        return Err(enclosure::launch_refused(error));
     }
     unsafe { CloseHandle(process.hThread) };
     Ok(Spawned { pid: process.dwProcessId, stdout, process: unsafe { OwnedHandle::from_raw_handle(process.hProcess as _) } })
@@ -834,7 +812,7 @@ mod tests {
     #[test]
     fn a_standard_user_encloses_an_agent() {
         let exe = std::env::current_exe().unwrap();
-        let args = ["agents::opencode::enclosure_windows::tests::inside_a_standard_user", "--exact", "--ignored", "--nocapture", "--test-threads=1"]
+        let args = ["agents::adapters::enclosure_windows::tests::inside_a_standard_user", "--exact", "--ignored", "--nocapture", "--test-threads=1"]
             .map(String::from);
         let mut env: Vec<(String, String)> = std::env::vars().collect();
         env.push(("ALFRED_ESSAI_CONTENEUR".into(), "1".into()));
@@ -864,7 +842,7 @@ mod tests {
         println!("| Étape | Résultat |\n|---|---|\n| Processus sans droits d’administrateur | OK |");
 
         let dir = tempfile::tempdir().unwrap();
-        let root = super::super::enclosure::real(dir.path());
+        let root = crate::agents::opencode::enclosure::real(dir.path());
         let make = |relative: &str, file: &str, content: &str| {
             let folder = root.join(relative);
             std::fs::create_dir_all(&folder).unwrap();
@@ -882,12 +860,12 @@ mod tests {
         // programmes (OpenCode, et l’exécutable de l’essai qui joue le relais d’Alfred), dossiers au-dessus.
         let data = make("donnees", ".garde", "");
         let opencode = std::env::var_os("OPENCODE_EXE").map(PathBuf::from).filter(|exe| exe.is_file());
-        let mut programs = vec![super::super::enclosure::real(std::env::current_exe().unwrap().parent().unwrap())];
+        let mut programs = vec![crate::agents::opencode::enclosure::real(std::env::current_exe().unwrap().parent().unwrap())];
         programs.extend(opencode.iter().filter_map(|exe| exe.parent().and_then(Path::parent)).map(Path::to_path_buf));
         let xdg: Vec<(String, String)> = [("XDG_DATA_HOME", "d"), ("XDG_CONFIG_HOME", "c"), ("XDG_STATE_HOME", "s"), ("XDG_CACHE_HOME", "k")]
             .map(|(variable, sub)| (variable.to_string(), data.join(sub).to_string_lossy().into_owned()))
             .into();
-        let runtime = super::super::enclosure::Runtime {
+        let runtime = crate::agents::opencode::enclosure::Runtime {
             writable: xdg.iter().map(|(_, dir)| PathBuf::from(dir).join("opencode")).chain([data.join("serveur")]).collect(),
             programs,
             temp: data.join("tmp"),
@@ -895,7 +873,7 @@ mod tests {
         for dir in runtime.writable.iter().chain([&runtime.temp]) {
             std::fs::create_dir_all(dir).unwrap();
         }
-        let enclosure = super::super::enclosure::Enclosure {
+        let enclosure = crate::agents::opencode::enclosure::Enclosure {
             agent: "essai".into(),
             cwd: work.clone(),
             folders: vec![crate::agents::agent_skill_fence::AgentFolder { path: read_only.clone(), writable: false }],
@@ -999,7 +977,7 @@ mod tests {
 
         // Sonde dans le conteneur : un programme résout-il ses chemins (realpath, GetFinalPathNameByHandle) ?
         let exe = std::env::current_exe().unwrap();
-        let probe = ["agents::opencode::enclosure_windows::tests::probe_entry", "--exact", "--ignored", "--nocapture", "--test-threads=1"].map(String::from);
+        let probe = ["agents::adapters::enclosure_windows::tests::probe_entry", "--exact", "--ignored", "--nocapture", "--test-threads=1"].map(String::from);
         let mut probe_env = env.clone();
         let local = std::env::var("LOCALAPPDATA").unwrap_or_default();
         let paths = vec![work.display().to_string(), r"C:\Windows".to_string(), format!(r"{local}\Packages\{}\AC\Temp", name.to_ascii_lowercase())];
@@ -1035,7 +1013,7 @@ mod tests {
 
     /// Le repli : processus lancés avec le jeton restreint de l’agent (`restricted_token`), sans conteneur. Mêmes
     /// dossiers, mêmes accès, posés pour le SID de l’agent.
-    fn restricted_variant(root: &Path, opencode: Option<&Path>, xdg: &[(String, String)], runtime: &super::super::enclosure::Runtime, check: &mut dyn FnMut(&str, bool, String)) {
+    fn restricted_variant(root: &Path, opencode: Option<&Path>, xdg: &[(String, String)], runtime: &crate::agents::opencode::enclosure::Runtime, check: &mut dyn FnMut(&str, bool, String)) {
         let base = root.join("jeton");
         let make = |relative: &str, file: &str, content: &str| {
             let folder = base.join(relative);
@@ -1051,8 +1029,8 @@ mod tests {
         let outside = profile.join(format!("AlfredEssaiHors-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
         std::fs::create_dir_all(&outside).unwrap();
         std::fs::write(outside.join("d.txt"), "HORS").unwrap();
-        let agent = Sid::parse(&super::super::enclosure::agent_sid("essai-jeton")).unwrap();
-        let enclosure = super::super::enclosure::Enclosure {
+        let agent = Sid::parse(&crate::agents::opencode::enclosure::agent_sid("essai-jeton")).unwrap();
+        let enclosure = crate::agents::opencode::enclosure::Enclosure {
             agent: "essai-jeton".into(),
             cwd: work.clone(),
             folders: vec![crate::agents::agent_skill_fence::AgentFolder { path: read_only.clone(), writable: false }],

@@ -45,7 +45,6 @@ pub mod event;
 mod opencode;
 mod own_folders;
 mod pool;
-mod process;
 pub mod session;
 pub(crate) mod task_course;
 mod task_output;
@@ -89,8 +88,6 @@ mod tests_opencode;
 #[cfg(test)]
 mod tests_reel;
 
-use std::path::Path;
-use std::process::Stdio;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -105,7 +102,8 @@ impl Provider {
     }
 }
 
-pub(crate) use crate::platform::programs::{command, real, resolve_program, search_path};
+use adapters::programs::{command, real, resolve_program};
+pub(crate) use adapters::programs::search_path;
 
 pub(crate) fn missing(provider: Provider) -> AppError {
     AppError::new(format!(
@@ -115,7 +113,7 @@ pub(crate) fn missing(provider: Provider) -> AppError {
 }
 
 pub(crate) fn checked_dir(path: &str) -> AppResult<&str> {
-    if Path::new(path).is_dir() {
+    if adapters::folders::is_folder(path) {
         Ok(path)
     } else {
         Err(AppError::new(format!("Le dossier de travail de l’agent est introuvable : {path}")))
@@ -165,11 +163,8 @@ async fn probe(args: &Value) -> AppResult<Value> {
         return Ok(json!({ "installed": false }));
     };
     let codex_program = program.clone();
-    let run = move |arguments: &'static [&'static str]| {
-        let program = program.clone();
-        tokio::task::spawn_blocking(move || command(&program, None).args(arguments).stdin(Stdio::null()).output())
-    };
-    let version = run(&["--version"]).await.map_err(|_| process::unavailable())?;
+    let run = move |arguments: &'static [&'static str]| adapters::programs::answer_of(program.clone(), arguments);
+    let version = run(&["--version"]).await.map_err(|_| adapters::process::unavailable())?;
     let version = version
         .ok()
         .filter(|output| output.status.success())

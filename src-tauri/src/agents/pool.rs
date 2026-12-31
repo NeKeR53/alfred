@@ -161,7 +161,7 @@ impl<S: Pooled> Pool<S> {
     /// Arrête tous les serveurs, empruntés ou non, à la fermeture d’Alfred.
     pub fn shutdown(&self) {
         let servers = self.running().into_iter().map(|server| -> Box<dyn FnOnce() + Send> { Box::new(move || server.stop()) });
-        crate::platform::process_tree::all_at_once(servers.collect());
+        super::adapters::programs::all_at_once(servers.collect());
     }
 }
 

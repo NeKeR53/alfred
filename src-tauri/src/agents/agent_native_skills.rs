@@ -18,33 +18,22 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
+use super::adapters::{claude_files, folders, programs};
+
 /// Nom d’un skill pour Claude Code et Codex : celui de son en-tête, sinon celui de son dossier.
 fn names_of(dir: &Path) -> BTreeSet<String> {
-    let head = std::fs::read_to_string(dir.join("SKILL.md")).unwrap_or_default();
-    crate::agents::composer::header_name(&head).into_iter().chain(folder_name(dir)).collect()
+    crate::agents::composer::header_name(&folders::skill_head(dir)).into_iter().chain(folder_name(dir)).collect()
 }
 
 fn folder_name(dir: &Path) -> Option<String> {
     dir.file_name().map(|name| name.to_string_lossy().into_owned())
 }
 
-/// Dossiers de skills sous `root`, sur `depth` niveaux.
-fn skills_under(root: &Path, depth: usize, found: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(root) else { return };
-    for dir in entries.flatten().map(|entry| entry.path()).filter(|path| path.is_dir()) {
-        if dir.join("SKILL.md").is_file() {
-            found.push(dir);
-        } else if depth > 1 {
-            skills_under(&dir, depth - 1, found);
-        }
-    }
-}
-
 /// Skills que les harnais trouvent seuls pour `cwd` : projet, compte, et ceux que Claude Code synchronise.
 fn found_by_harness(cwd: &Path, home: &Option<PathBuf>) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for root in crate::agents::composer::skill_roots(cwd, home) {
-        skills_under(&root, 3, &mut found);
+        folders::skills_under(&root, 3, &mut found);
     }
     found
 }
@@ -54,35 +43,15 @@ fn found_by_harness(cwd: &Path, home: &Option<PathBuf>) -> Vec<PathBuf> {
 fn claude_plugins(cwd: &Path, home: &Option<PathBuf>) -> BTreeSet<String> {
     let mut plugins = BTreeSet::new();
     let settings = home.iter().map(PathBuf::as_path).chain(cwd.ancestors());
-    for file in settings.flat_map(|dir| ["settings.json", "settings.local.json"].map(|name| dir.join(".claude").join(name))) {
-        let Ok(text) = std::fs::read_to_string(&file) else { continue };
+    for text in claude_files::settings_texts(settings) {
         let Ok(value) = serde_json::from_str::<Value>(&text) else { continue };
         plugins.extend(value["enabledPlugins"].as_object().into_iter().flatten().map(|(name, _)| name.clone()));
     }
-    let Some(synced) = home.as_ref().map(|home| home.join(".claude/plugins/synced")) else { return plugins };
-    for account in std::fs::read_dir(synced).into_iter().flatten().flatten() {
-        for plugin in std::fs::read_dir(account.path()).into_iter().flatten().flatten() {
-            let manifest = std::fs::read_to_string(plugin.path().join(".claude-plugin/plugin.json")).unwrap_or_default();
-            let name = serde_json::from_str::<Value>(&manifest).ok().and_then(|value| value["name"].as_str().map(str::to_owned));
-            plugins.extend(name.map(|name| format!("{name}@synced")));
-        }
+    for manifest in home.iter().flat_map(|home| claude_files::synced_manifests(home)) {
+        let name = serde_json::from_str::<Value>(&manifest).ok().and_then(|value| value["name"].as_str().map(str::to_owned));
+        plugins.extend(name.map(|name| format!("{name}@synced")));
     }
     plugins
-}
-
-/// Commandes de l’utilisateur que Claude Code trouve sous `root`, par leur nom : `revue`, ou `projet:revue` dans un
-/// sous-dossier.
-fn commands_under(root: &Path, prefix: &str, depth: usize, found: &mut Vec<String>) {
-    let Ok(entries) = std::fs::read_dir(root) else { return };
-    for path in entries.flatten().map(|entry| entry.path()) {
-        if path.is_dir() {
-            if let (Some(folder), true) = (folder_name(&path), depth > 1) {
-                commands_under(&path, &format!("{prefix}{folder}:"), depth - 1, found);
-            }
-        } else if path.extension().is_some_and(|extension| extension == "md") {
-            found.extend(path.file_stem().map(|stem| format!("{prefix}{}", stem.to_string_lossy())));
-        }
-    }
 }
 
 /// Réglages de Claude Code qui ne laissent que les skills donnés par `--plugin-dir`. Un skill donné ainsi porte le nom de son
@@ -96,7 +65,8 @@ pub fn claude_settings(cwd: &Path, home: &Option<PathBuf>) -> Value {
     }
     let mut commands = vec!["doctor".to_string(), "plugin-authoring".to_string()];
     for root in crate::agents::composer::claude_command_roots(cwd, home) {
-        commands_under(&root, "", 6, &mut commands);
+        // `revue`, ou `projet:revue` dans un sous-dossier.
+        commands.extend(claude_files::markdown_files(&root, 6).iter().map(|parts| parts.join(":")));
     }
     off.extend(commands.into_iter().map(|name| (name, json!("off"))));
     let plugins: Map<String, Value> = claude_plugins(cwd, home).into_iter().map(|name| (name, json!(false))).collect();
@@ -108,7 +78,7 @@ pub fn claude_settings(cwd: &Path, home: &Option<PathBuf>) -> Value {
 pub fn codex_config(given: &[String], cwd: &Path, home: &Option<PathBuf>) -> Vec<String> {
     // Une chaîne JSON est une chaîne TOML.
     let entry = |key: &str, value: &str, enabled: bool| format!("{{{key}={},enabled={enabled}}}", json!(value));
-    let file = |dir: &Path| crate::agents::real(dir).join("SKILL.md").to_string_lossy().into_owned();
+    let file = |dir: &Path| programs::real(dir).join("SKILL.md").to_string_lossy().into_owned();
     let names: BTreeSet<String> = found_by_harness(cwd, home).iter().flat_map(|dir| names_of(dir)).collect();
     let mut entries: Vec<String> = names.iter().map(|name| entry("name", name, false)).collect();
     // Codex suit les liens d’un dossier, ou non : les deux chemins.

@@ -12,8 +12,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use super::adapters::programs::real;
+use super::adapters::{codex_files, folders};
 use crate::agents::agent_roster::{ALFRED, BUILDER};
-use crate::agents::real;
 use crate::kernel::error::AppResult;
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
@@ -53,14 +54,14 @@ pub struct SkillFence {
 
 /// Dossiers où l’espace et les harnais trouvent des skills, plugins compris. Seuls ceux qui existent.
 fn skill_roots(space: &Space, home: &Option<PathBuf>) -> Vec<PathBuf> {
-    let codex = std::env::var_os("CODEX_HOME").map(PathBuf::from).or_else(|| home.as_ref().map(|home| home.join(".codex")));
+    let codex = codex_files::codex_home(home.clone());
     let plugins = home.iter().map(|home| home.join(".claude")).chain(codex).map(|dir| dir.join("plugins"));
     let mut seen = BTreeSet::new();
     [space.root.join(crate::skills::api::SKILLS_DIR), crate::skills::api::apm_skills_root(&space.root)]
         .into_iter()
         .chain(crate::agents::composer::skill_roots(&space.root, home))
         .chain(plugins)
-        .filter(|root| root.is_dir() && seen.insert(root.clone()))
+        .filter(|root| folders::is_folder(root) && seen.insert(root.clone()))
         .collect()
 }
 
@@ -75,21 +76,14 @@ fn close(dir: &Path, given: &[PathBuf], depth: usize, closed: &mut Vec<PathBuf>)
         return false;
     }
     let holds_given = given.iter().any(|skill| skill.starts_with(&target));
-    if !holds_given && dir.join("SKILL.md").is_file() {
+    if !holds_given && folders::holds_skill(dir) {
         closed.push(dir.to_path_buf());
         return true;
     }
     if depth == 0 {
         return false;
     }
-    let Ok(entries) = std::fs::read_dir(dir) else { return false };
-    let mut children: Vec<PathBuf> = entries
-        .flatten()
-        .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
-        .map(|entry| entry.path())
-        .filter(|child| child.is_dir())
-        .collect();
-    children.sort();
+    let Some(children) = folders::visible_folders(dir) else { return false };
     let before = closed.len();
     let all = children.iter().fold(!children.is_empty(), |all, child| close(child, given, depth - 1, closed) && all);
     if all && !holds_given {

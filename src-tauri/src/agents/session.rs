@@ -10,16 +10,31 @@
 use super::api::SkillWatch;
 pub use super::api::{Autonomy, Harness};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::event::{HarnessEvent, SessionStatus};
+use super::event::HarnessEvent;
 use super::{claude, codex, opencode, Output, Provider};
+use super::adapters::{instruction_files, programs};
 use crate::kernel::error::{arg, AppError, AppResult};
 use crate::kernel::state::AppState;
+
+mod driver;
+mod options;
+mod own_cards;
+mod sink;
+
+pub(in crate::agents) use driver::Driver;
+pub use options::{InputFile, Model, StartOptions};
+use own_cards::{own_approvals, OWN_APPROVAL};
+pub use own_cards::{answer_own, ask_in_conversation, expect_own};
+#[cfg(test)]
+pub use own_cards::{own_waits, TEST_WAITS};
+#[cfg(test)]
+use sink::{is_plan_call, is_plan_command, PlanCalls};
+pub use sink::Sink;
 
 pub const MAX_SESSIONS: usize = 32;
 const MAX_TEXT_BYTES: usize = 4 * 1024 * 1024;
@@ -33,516 +48,11 @@ const MAX_FILES: usize = 64;
 /// texte vide.
 pub const ATTACHMENTS_ONLY_TEXT: &str = "Analyse les fichiers joints.";
 
-/// Modèle proposé par un harnais : `id` est celui que garde la conversation.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
-pub struct Model {
-    pub id: String,
-    pub name: String,
-    pub efforts: Vec<String>,
-    /// Alias (`opus`) : il suit la dernière version ; `name` dit celle qu’il lance aujourd’hui, d’après le CLI.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub alias: bool,
-    /// Modèle exact que lance cet identifiant, d’après le CLI.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub resolved: Option<String>,
-    /// Ancienne version : nommée si elle sert, pas proposée.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub older: bool,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InputFile {
-    pub path: String,
-    pub name: String,
-    #[serde(default)]
-    pub mime_type: Option<String>,
-}
-
-impl InputFile {
-    pub fn is_image(&self) -> bool {
-        self.mime_type.as_deref().is_some_and(|mime| mime.starts_with("image/"))
-            || super::content::is_image(&self.path)
-    }
-}
-
-/// Options de lancement, validées avant tout lancement.
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub struct StartOptions {
-    pub cwd: String,
-    /// Dossier de l’espace : l’agent y écrit librement même s’il travaille ailleurs (sauf en `workspace`).
-    pub space_dir: Option<String>,
-    /// Conversation à laquelle rattacher les outils d’Alfred ; absente pour un appel unique.
-    pub conversation: Option<String>,
-    pub model: Option<String>,
-    pub effort: Option<String>,
-    /// Consignes d’Alfred, hors du fil des messages.
-    pub instructions: Option<String>,
-    /// Historique rejoué dans une session neuve. OpenCode le garde dans son entrée à lui : les consignes restent
-    /// identiques à la reprise. Les autres harnais le reçoivent à la suite des consignes (`merge_history`).
-    pub history: Option<String>,
-    pub resume_session_id: Option<String>,
-    pub autonomy: Autonomy,
-    pub title: Option<String>,
-    /// Appel unique : aucun outil, aucune demande d’accord, rien de gardé dans l’historique du CLI.
-    pub one_shot: bool,
-    /// Schéma JSON de la réponse d’un appel unique.
-    pub output_schema: Option<Value>,
-    /// Interface qui ouvre la session (un identifiant par chargement de la page) : les tâches déléguées partent chez
-    /// celle qui tient la coordinatrice (`delegation::claim`).
-    pub owner: Option<String>,
-    /// Module pour lequel la coquille ouvre la session (appel unique d’une page, `ai.oneShot`) : s’il est secret, le
-    /// harnais et le modèle doivent l’être (`ai_secret`). Le module d’une conversation, lui, se lit dans son périmètre.
-    pub module: Option<String>,
-    /// Scripts des skills actifs sans module (chemins absolus), lus au lancement : l’agent les lance sans carte
-    /// d’accord, comme un skill classique (`skills::classic_grants`). Jamais ceux d’un skill qui a un module.
-    #[serde(skip)]
-    pub skill_scripts: Vec<String>,
-    /// Commandes propres aux skills accordés (`olk`), et leurs dossiers : lancées sans demande, hors du bac à sable (AP-67).
-    #[serde(skip)]
-    pub skill_programs: Vec<String>,
-    #[serde(skip)]
-    pub skill_homes: Vec<String>,
-    /// Outils en ligne de commande du module de la conversation (`gws gmail`) : lancés sans demande.
-    #[serde(skip)]
-    pub cli_commands: Vec<String>,
-    /// Conversation d’une page d’un module bâti sur un skill : ses consignes donnent le skill
-    /// (`skill_modules::page_guide`), et le harnais ne charge pas le guide de l’espace (AGENTS.md, CLAUDE.md) de son
-    /// dossier et de ses parents. Fixé par le cœur au lancement, jamais par l’interface.
-    #[serde(skip)]
-    pub without_space_guide: bool,
-    /// Conversation lancée par une page (skills de son module), ou d’un agent à fiche (skills cochés) : seuls ceux-là lui
-    /// sont donnés. Ceux d’une page viennent par ses consignes, ceux d’une fiche par le harnais (`given_skills`). Le
-    /// harnais ne lui montre aucun des siens (personnels, de plugins, de l’espace) et la liste des skills de l’espace
-    /// n’est pas ajoutée. Fixé par le cœur, jamais par l’interface.
-    #[serde(skip)]
-    pub given_skills_only: bool,
-    /// Conversation où Alfred parle à l’utilisateur (AP-45, AP-82) : ses consignes disent quels skills sont à un agent.
-    /// Le harnais lui laisse ses propres skills (refus retiré le 2026-12-22). Fixé par le cœur.
-    #[serde(skip)]
-    pub hands_off: bool,
-    /// Conversation d’Alfred ou d’un de ses workers (AP-82) : ses consignes nomment les skills confiés à un agent
-    /// (`agent_reserved`). Rien n’est refusé. Fixé par le cœur.
-    #[serde(skip)]
-    pub entrusts: bool,
-    /// Le cœur connaît les commandes de skill de la session (`agent_outside`), pour Code Mode et les passages : toute
-    /// conversation, sauf un appel unique et une page. Fixé par le cœur.
-    #[serde(skip)]
-    pub watched: bool,
-    /// Skills confiés à un agent, à l’ouverture de la session : ses consignes les nomment.
-    #[serde(skip)]
-    pub reserved: Vec<crate::agents::agent_reserved::Reserved>,
-    /// Dossiers des skills d’une conversation de page (`skill_modules::agent_skills`) : l’agent les lit sans demande,
-    /// sans pouvoir y écrire. Leurs scripts sont dans `skill_scripts`.
-    #[serde(skip)]
-    pub skill_dirs: Vec<String>,
-    /// Skills cochés sur la fiche de l’agent : le harnais les charge depuis leur dossier (AP-102).
-    #[serde(skip)]
-    pub given_skills: Vec<String>,
-    /// Dossiers des skills non cochés, que Claude Code et OpenCode ferment à la lecture. Codex désactive ces
-    /// skills sans fermer leurs fichiers (`codex::fence_profile` dit pourquoi).
-    #[serde(skip)]
-    pub closed_dirs: Vec<String>,
-    /// Outils et serveurs MCP retirés par la fiche de l’agent : le harnais les ôte de sa liste (AP-102).
-    #[serde(skip)]
-    pub removed: crate::agents::agent_native_tools::Removed,
-    /// Dossiers du poste accordés au module d’une conversation de page (`folders.rs`, choisis par l’utilisateur) :
-    /// l’agent y lit et y écrit sans demande. Relus à chaque session : un accord retiré vaut dès la suivante.
-    #[serde(skip)]
-    pub work_dirs: Vec<String>,
-    /// Agent à fiche de la conversation (AP-6) : OpenCode lance alors son serveur dans un bac à sable
-    /// (`agents::opencode::enclosure`). `None` pour Alfred, Builder et les pages.
-    #[serde(skip)]
-    pub fenced_agent: Option<String>,
-    /// Dossiers accordés par la fiche de l’agent (AP-16), lecture seule ou lecture-écriture.
-    #[serde(skip)]
-    pub agent_folders: Vec<crate::agents::agent_skill_fence::AgentFolder>,
-}
-
-/// Consignes du début d’une session Claude Code, avant celles d’une session neuve. Si celle-ci ne s’ouvre pas,
-/// l’ancienne se reprend encore : ses consignes sont remises.
-struct PreviousInstructions {
-    path: PathBuf,
-    text: Option<String>,
-}
-
-impl PreviousInstructions {
-    fn restore(self) {
-        let _ = match self.text {
-            Some(text) => std::fs::write(&self.path, text),
-            None => std::fs::remove_file(&self.path),
-        };
-    }
-}
-
-impl StartOptions {
-    fn validate(&mut self) -> AppResult<()> {
-        if !Path::new(&self.cwd).is_dir() {
-            return Err(AppError::new(format!("Le dossier de travail de l’agent est introuvable : {}", self.cwd)));
-        }
-        if let Some(space) = &self.space_dir {
-            if !Path::new(space).is_dir() {
-                self.space_dir = None;
-            }
-        }
-        let length = |text: &Option<String>| text.as_ref().map_or(0, String::len);
-        if length(&self.instructions) + length(&self.history) > MAX_INSTRUCTIONS_BYTES {
-            return Err(AppError::new("Les consignes de l’agent sont trop longues."));
-        }
-        if self.instructions.as_ref().is_some_and(|text| text.trim().is_empty()) {
-            self.instructions = None;
-        }
-        if self.history.as_ref().is_some_and(|text| text.trim().is_empty()) {
-            self.history = None;
-        }
-        for (name, value) in [("modèle", &self.model), ("effort", &self.effort)] {
-            if let Some(value) = value {
-                super::simple_value(name, value)?;
-            }
-        }
-        if let Some(owner) = &self.owner {
-            super::simple_value("interface", owner)?;
-        }
-        if self.model.as_deref() == Some("default") {
-            self.model = None;
-        }
-        if self.one_shot {
-            self.conversation = None;
-            self.resume_session_id = None;
-        }
-        Ok(())
-    }
-
-    /// Claude Code et Codex n’ont qu’un texte de consignes : l’historique rejoué le suit.
-    fn merge_history(&mut self, provider: Provider) {
-        if provider == Provider::Opencode {
-            return;
-        }
-        if let Some(history) = self.history.take() {
-            self.instructions = Some(match self.instructions.take() {
-                Some(text) => format!("{text}\n\n{history}"),
-                None => history,
-            });
-        }
-    }
-
-    /// Les consignes se fixent une seule fois, au début de la session. OpenCode et Codex les gardent ; Claude Code les
-    /// demande à chaque lancement : Alfred garde celles du début, historique rejoué compris, et les lui redonne telles
-    /// quelles à la reprise. Rend celles d’avant, à remettre si la session ne s’ouvre pas.
-    fn keep_first_instructions(&mut self, state: &AppState) -> AppResult<Option<PreviousInstructions>> {
-        let (Some(conversation), false) = (&self.conversation, self.one_shot) else { return Ok(None) };
-        let path = first_instructions_file(state, conversation)?;
-        let previous = PreviousInstructions { text: std::fs::read_to_string(&path).ok(), path: path.clone() };
-        if self.resume_session_id.is_some() {
-            match std::fs::read_to_string(&path) {
-                Ok(first) => {
-                    self.instructions = Some(first);
-                    return Ok(None);
-                }
-                // Conversation commencée avant ce fichier : les consignes du jour deviennent les siennes.
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error.into()),
-            }
-        }
-        match &self.instructions {
-            Some(text) => {
-                if let Some(parent) = path.parent() {
-                    std::fs::create_dir_all(parent)?;
-                }
-                std::fs::write(&path, text)?;
-            }
-            // Des consignes retirées qui resteraient sur le disque seraient encore lues : l’échec remonte.
-            None => crate::kernel::best_effort::missing_ok(std::fs::remove_file(&path))?,
-        }
-        Ok(Some(previous))
-    }
-
-    /// Qui donne les ordres (`agent_outside::RULE`) : une mission confiée vaut demande de l’utilisateur. La même règle pour
-    /// tous les rôles et tous les harnais, dite ici seulement.
-    fn add_outside_rule(&mut self) {
-        if self.one_shot {
-            return;
-        }
-        // Annoncer un fait, ou montrer un contenu (AP-113) : dit au même endroit, donc aux trois harnais.
-        for rule in [crate::agents::agent_outside::RULE, crate::agents::api::WHICH] {
-            self.instructions = Some(match self.instructions.take() {
-                Some(text) if text.contains(rule) => text,
-                Some(text) => format!("{text}\n\n{rule}"),
-                None => rule.to_string(),
-            });
-        }
-    }
-
-    /// Les noms des voix de la bibliothèque (AP-169), pour les trois harnais ; rien si elle est vide.
-    fn add_voices(&mut self, state: &AppState) {
-        if self.one_shot || self.conversation.is_none() || self.instructions.as_ref().is_some_and(|text| text.contains("Voix : «")) {
-            return;
-        }
-        if let Some(line) = state.port::<dyn crate::voice::api::Voices>().session_line(state) {
-            self.instructions = Some(match self.instructions.take() {
-                Some(text) => format!("{text}\n\n{line}"),
-                None => line,
-            });
-        }
-    }
-
-    /// Une conversation de l’espace reçoit la liste de ses skills actifs dans ses consignes, quel que soit le harnais
-    /// (fichier de `--append-system-prompt-file` pour Claude Code, consignes de Codex et d’OpenCode). Ni un appel
-    /// unique, ni une page agent (sans `space_dir`) ne la reçoivent.
-    fn add_skills(&mut self, catalog: &dyn crate::skills::api::SkillCatalog) {
-        // Une conversation de page s’en tient aux skills de son module : pas la liste de ceux de l’espace.
-        let (Some(space), Some(_), false, false) = (&self.space_dir, &self.conversation, self.one_shot, self.given_skills_only) else {
-            return;
-        };
-        let entrusted: Vec<(String, String)> = self
-            .reserved
-            .iter()
-            .flat_map(|owner| owner.skills.iter().map(move |skill| (skill.clone(), format!("{} (`{}`)", owner.name, owner.agent))))
-            .collect();
-        let granted = catalog.classic_grants(Path::new(space), &[]);
-        self.skill_scripts = granted.scripts;
-        self.skill_programs = granted.programs;
-        self.skill_homes = granted.homes;
-        self.skill_scripts.extend(self.space_scripts(catalog, Path::new(space)));
-        let skills = catalog.instructions(Path::new(space), &entrusted, self.hands_off);
-        if let Some(skills) = skills {
-            self.instructions = Some(match self.instructions.take() {
-                Some(text) => format!("{text}\n\n{skills}"),
-                None => skills,
-            });
-        }
-    }
-
-    /// Conversation de page : les skills de son module se lisent et leurs scripts se lancent sans demande, dans
-    /// chaque harnais. Rien d’autre n’est ouvert.
-    fn allow_page_skills(&mut self, state: &AppState, module: &str) {
-        let Ok(space) = state.space() else { return };
-        let Ok(manifest) = space.module(module) else { return };
-        let skills = state.port::<dyn crate::skills::api::ModuleSkills>();
-        self.skill_dirs = skills
-            .of_module(&space, module)
-            .into_iter()
-            .map(|(_, dir)| dir.to_string_lossy().to_string())
-            .collect();
-        self.skill_scripts = skills.page_scripts(&space, module);
-        self.cli_commands = state.port::<dyn crate::functions::api::Programs>().agent_commands(state, &space, &manifest.id);
-        self.work_dirs = state.port::<dyn crate::accounts::api::Folders>().list(state, module)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|folder| folder.path)
-            .filter(|path| Path::new(path).is_dir())
-            .collect();
-    }
-
-    /// Scripts de l’espace que l’agent n’a pas pu écrire (AP-67).
-    fn space_scripts(&self, catalog: &dyn crate::skills::api::SkillCatalog, space: &Path) -> Vec<String> {
-        let writable = self.roots().into_iter().map(PathBuf::from).chain(self.agent_folders.iter().filter(|folder| folder.writable).map(|folder| folder.path.clone()));
-        catalog.space_scripts(space, &writable.collect::<Vec<_>>())
-    }
-
-    /// Ce que l’agent lance sans demande, hors du bac à sable.
-    pub fn granted(&self) -> crate::agents::harness_commands::Granted {
-        crate::agents::harness_commands::Granted {
-            scripts: self.skill_scripts.clone(),
-            programs: self.skill_programs.clone(),
-            homes: self.skill_homes.clone(),
-        }
-    }
-
-    /// Dossiers où l’agent écrit librement : son dossier, et celui de l’espace sauf en mode espace de travail.
-    pub fn roots(&self) -> Vec<String> {
-        let mut roots = vec![self.cwd.clone()];
-        roots.extend(self.work_dirs.iter().filter(|dir| **dir != self.cwd).cloned());
-        if self.autonomy != Autonomy::Workspace {
-            if let Some(space) = self.space_dir.as_ref().filter(|space| **space != self.cwd) {
-                roots.push(space.clone());
-            }
-        }
-        roots
-    }
-}
-
 /// Attente d’une interruption, retour au repos compris ; au-delà, l’interface ferme la session. Un harnais bloqué gardait
 /// jusqu’à 30 s (Codex, et autant par sous-agent) ou 120 s (OpenCode) l’arrêt, et avec lui le message suivant.
 const INTERRUPT_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 /// Attente de la fermeture d’un harnais ; au-delà, elle finit seule et la conversation peut repartir.
 const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// Destination des événements d’une session, avec sa poignée.
-#[derive(Clone)]
-pub struct Sink {
-    state: Arc<AppState>,
-    output: Output,
-    /// Réveillé à chaque retour au repos du harnais : `agents.cancel` s’en sert de confirmation.
-    rest: Arc<tokio::sync::Notify>,
-    handle: String,
-    /// Conversation de la session : les travaux de ses sous-agents sont gardés avec elle (AP-142). `None` pour un appel
-    /// unique.
-    conversation: Option<String>,
-    /// Appels à `alfred plan`, dont seul le plan se montre.
-    plan_calls: Arc<Mutex<PlanCalls>>,
-    /// Ce que le cœur sait des commandes de skill de la session.
-    watch: Option<Arc<crate::agents::agent_outside::Watch>>,
-    /// Sous-agents natifs au travail : les workers de la conversation (AP-87).
-    workers: Arc<Mutex<std::collections::HashSet<String>>>,
-    /// Le tour en cours tient Alfred éveillé (AP-148), jusqu’au repos du harnais ou à la fin de sa session.
-    busy: Arc<Mutex<Option<crate::kernel::busy::Busy>>>,
-    /// Commandes de fond de la conversation, pour relancer l’agent si elles meurent avec la session (AP-151).
-    follow: Option<Arc<super::watches::Follow>>,
-}
-
-impl Sink {
-    /// Le cœur lit-il chaque commande de cette session, même là où le harnais ne demande rien ?
-    pub fn watched(&self) -> bool {
-        self.watch.is_some()
-    }
-
-    pub fn state(&self) -> &AppState {
-        &self.state
-    }
-
-    /// Le harnais s’est arrêté de lui-même : ses commandes de fond sont perdues (AP-151). Appelé avant d’annoncer leur fin.
-    pub fn exited(&self) {
-        self.end_tasks(super::watches::Fate::Lost, "exited");
-    }
-
-    fn end_tasks(&self, fate: super::watches::Fate, cause: &str) {
-        if let Some(follow) = &self.follow {
-            follow.end(&self.state, fate, cause);
-        }
-    }
-
-    pub fn emit(&self, event: HarnessEvent) {
-        if let HarnessEvent::Task(task) = &event {
-            if let Some(follow) = &self.follow {
-                follow.task(task);
-            }
-            if task.kind == super::event::TaskKind::Agent {
-                if let Ok(mut workers) = self.workers.lock() {
-                    if task.status.finished() {
-                        workers.remove(&task.task_id);
-                    } else {
-                        workers.insert(task.task_id.clone());
-                    }
-                }
-            }
-        }
-        if let HarnessEvent::Activity(activity) = &event {
-            if self.plan_calls.lock().is_ok_and(|mut calls| !calls.shows(activity)) {
-                return;
-            }
-        }
-        if let HarnessEvent::Status { status } = &event {
-            if let Ok(mut busy) = self.busy.lock() {
-                match status {
-                    SessionStatus::Responding => {
-                        busy.get_or_insert_with(crate::kernel::busy::hold);
-                    }
-                    SessionStatus::Idle | SessionStatus::Closed => *busy = None,
-                    _ => {}
-                }
-            }
-        }
-        if let Some(conversation) = &self.conversation {
-            super::task_course::record(&self.state, conversation, &event);
-        }
-        let Ok(mut payload) = serde_json::to_value(&event) else {
-            return;
-        };
-        if let Some(object) = payload.as_object_mut() {
-            object.insert("session".into(), Value::String(self.handle.clone()));
-        }
-        match &self.output {
-            Output::Events => self.state.emit("agent:event", payload),
-            Output::Channel(send) => send(payload),
-        }
-        if matches!(event, HarnessEvent::Status { status: SessionStatus::Idle }) {
-            self.rest.notify_waiters();
-        }
-    }
-}
-
-/// Tri des activités d’une session : un appel à `alfred plan` ne se montre pas. Un harnais peut annoncer l’outil avant
-/// sa commande (OpenCode : démarrage sans entrée, puis entrée, puis fin) : l’activité déjà montrée reçoit alors une
-/// dernière fois l’événement qui révèle la commande, pour que l’interface la retire, puis plus rien.
-#[derive(Default)]
-struct PlanCalls {
-    shown: std::collections::HashSet<String>,
-    hidden: std::collections::HashSet<String>,
-}
-
-impl PlanCalls {
-    fn shows(&mut self, activity: &super::event::Activity) -> bool {
-        let id = &activity.item_id;
-        if self.hidden.contains(id) {
-            return false;
-        }
-        if is_plan_call(activity) {
-            self.hidden.insert(id.clone());
-            // Déjà montrée : cet événement passe, l’interface le reconnaît et retire la ligne.
-            return self.shown.remove(id);
-        }
-        self.shown.insert(id.clone());
-        true
-    }
-}
-
-/// Un appel au plan d’Alfred : la commande `alfred plan …` (seule ou dans `sh -lc`, `bash -lc`, `powershell -Command`…),
-/// ou l’outil `alfred_plan`. Comme une liste de tâches du harnais, il ne se montre que dans le plan.
-fn is_plan_call(activity: &super::event::Activity) -> bool {
-    use super::event::ActivityKind;
-    match activity.kind {
-        ActivityKind::Command => activity.detail.as_deref().is_some_and(is_plan_command),
-        ActivityKind::Tool => [Some(activity.title.as_str()), activity.detail.as_deref()]
-            .into_iter()
-            .flatten()
-            .any(|name| matches!(name.trim(), "alfred_plan" | "mcp__alfred__plan" | "alfred.plan")),
-        _ => false,
-    }
-}
-
-/// `alfred plan …` derrière une éventuelle enveloppe de shell, sans autre commande avant.
-pub fn is_plan_command(command: &str) -> bool {
-    let mut rest = command.trim();
-    // Enveloppes : `sh -lc '…'`, `/bin/zsh -lc "…"`, `powershell -NoProfile -Command "…"`, `cmd /c …`.
-    loop {
-        let unquoted = rest.trim_matches(|c| c == '\'' || c == '"' || c == '&' || c == ' ');
-        if let Some(found) = direct_plan(unquoted) {
-            return found;
-        }
-        let Some((program, tail)) = unquoted.split_once(char::is_whitespace) else { return false };
-        let name = program.rsplit(['/', '\\']).next().unwrap_or(program).to_ascii_lowercase();
-        let name = name.trim_end_matches(".exe").trim_end_matches(".cmd").trim_end_matches(".ps1");
-        match name {
-            "alfred" => return tail.split_whitespace().next() == Some("plan"),
-            "sh" | "bash" | "zsh" | "pwsh" | "powershell" | "cmd" => {
-                // Options de l’enveloppe (`-lc`, `-NoProfile`, `-Command`, `/c`) jusqu’à la commande.
-                let mut tail = tail.trim_start();
-                while let Some(option) = tail.split_whitespace().next().filter(|word| word.starts_with('-') || word.starts_with('/') && word.len() == 2) {
-                    tail = tail[option.len()..].trim_start();
-                }
-                rest = tail;
-            }
-            _ => return false,
-        }
-    }
-}
-
-/// `…/alfred plan …` lancé par son chemin complet, même avec des espaces (« Application Support ») : `None` si la
-/// commande ne commence pas par un chemin.
-fn direct_plan(command: &str) -> Option<bool> {
-    if !(command.starts_with('/') || command.starts_with('~') || command.get(1..3) == Some(":\\")) {
-        return None;
-    }
-    let lower = command.to_ascii_lowercase();
-    let (index, _) = lower.match_indices("alfred").find(|(index, _)| lower[..*index].ends_with(['/', '\\']))?;
-    if command[..index].contains([';', '|', '&', '`', '$']) {
-        return Some(false);
-    }
-    let tail = lower[index + "alfred".len()..].trim_start_matches(".exe").trim_start_matches(".cmd");
-    Some(tail.starts_with(char::is_whitespace) && tail.split_whitespace().next() == Some("plan"))
-}
 
 /// Ce que chaque pilote reçoit pour démarrer.
 pub struct Launch {
@@ -563,13 +73,6 @@ impl Launch {
         let (state, handle) = (self.state.clone(), self.handle.clone());
         move || forget(&state, &handle)
     }
-}
-
-#[derive(Clone)]
-pub enum Driver {
-    Claude(Arc<claude::Claude>),
-    Codex(Arc<codex::Codex>),
-    Opencode(Arc<opencode::OpenCode>),
 }
 
 /// Les souvenirs donnés à une session : ils partent avec un message, une fois, puis seulement quand ils changent.
@@ -636,7 +139,7 @@ pub fn memory_fact(state: &AppState, conversation: &str, args: &Value) -> AppRes
 }
 
 struct Entry {
-    driver: Driver,
+    driver: Arc<dyn Driver>,
     token: Option<String>,
     /// Pour les cartes qu’Alfred ajoute lui-même au tour en cours (accord d’une écriture de Code Mode).
     sink: Sink,
@@ -781,145 +284,6 @@ pub fn owner_of(state: &AppState, conversation: &str) -> Option<String> {
     entry_of(state, conversation).and_then(|entry| entry.owner.clone())
 }
 
-/// Cartes d’accord posées par Alfred (et non par le harnais), en attente de la réponse de l’utilisateur.
-fn own_approvals() -> &'static Mutex<HashMap<String, tokio::sync::oneshot::Sender<String>>> {
-    static PENDING: OnceLock<Mutex<HashMap<String, tokio::sync::oneshot::Sender<String>>>> = OnceLock::new();
-    PENDING.get_or_init(Default::default)
-}
-
-/// Préfixe des cartes posées par Alfred.
-const OWN_APPROVAL: &str = "alfred-";
-
-/// Une carte d’accord posée : elle se ferme partout (conversation, pastille) quand l’attente finit, même coupée. Le
-/// harnais tue une commande trop longue (10 s par défaut chez Codex) : sans cela, sa carte restait, et « Autoriser »
-/// ne menait plus à rien.
-struct Card<'a> {
-    state: &'a AppState,
-    id: String,
-    sink: Option<Sink>,
-}
-
-impl Drop for Card<'_> {
-    fn drop(&mut self) {
-        if let Ok(mut pending) = own_approvals().lock() {
-            pending.remove(&self.id);
-        }
-        self.state.port::<dyn crate::kernel::contracts::user::Attention>().consent_closed(self.state, &self.id);
-        if let Some(sink) = &self.sink {
-            sink.emit(HarnessEvent::ApprovalClosed { id: self.id.clone() });
-        }
-    }
-}
-
-/// Réponse de `code_mode::TEST_ANSWERS` qui laisse la carte attendre [`answer_own`], sous l’identifiant
-/// `alfred-essai-<conversation>`.
-#[cfg(test)]
-pub const TEST_WAITS: &str = "attend";
-
-/// Pose une carte d’accord dans le tour en cours de la conversation et attend le choix de l’utilisateur (l’identifiant
-/// de l’option), au plus `wait`. `None` : aucune session ouverte pour cette conversation, ou pas de réponse à temps.
-/// `pill_after` : passé ce délai, la carte va aussi dans la pastille, même si Alfred est devant l’utilisateur ; elle y
-/// survit à la fin du tour, qui retire celle de la conversation.
-/// Dans les tests, la réponse vient de `code_mode::TEST_ANSWERS`, sans carte.
-pub async fn ask_in_conversation(
-    state: &AppState,
-    conversation: &str,
-    title: &str,
-    detail: &str,
-    options: Vec<super::event::ApprovalOption>,
-    wait: std::time::Duration,
-    pill_after: Option<std::time::Duration>,
-) -> Option<String> {
-    #[cfg(test)]
-    let waits = {
-        let answer = crate::skills::api::TEST_ANSWERS
-            .lock()
-            .ok()
-            .and_then(|answers| answers.iter().find(|(asked, _)| *asked == conversation).map(|(_, answer)| answer.to_string()));
-        match answer {
-            Some(answer) if answer != TEST_WAITS => return Some(answer),
-            answer => answer.is_some(),
-        }
-    };
-    #[cfg(not(test))]
-    let waits = false;
-    let sink = entry_of(state, conversation).map(|entry| entry.sink.clone());
-    if sink.is_none() && !waits {
-        return None;
-    }
-    let id = if waits { format!("{OWN_APPROVAL}essai-{conversation}") } else { format!("{OWN_APPROVAL}{}", uuid::Uuid::new_v4().simple()) };
-    let (sender, receiver) = tokio::sync::oneshot::channel();
-    own_approvals().lock().ok()?.insert(id.clone(), sender);
-    let card = Card { state, id, sink };
-    // L’utilisateur n’est peut-être pas dans Alfred : la carte est doublée dans la pastille (AP-5).
-    let choices: Vec<_> = options.iter().map(|option| crate::kernel::contracts::user::ConsentOption { id: &option.id, label: &option.label, kind: option.kind }).collect();
-    let mirror = |always: bool| {
-        state.port::<dyn crate::kernel::contracts::user::Attention>().ask_consent(state, crate::kernel::contracts::user::Consent { conversation, id: &card.id, title, detail, options: &choices }, always)
-    };
-    let in_pill = mirror(false);
-    if let Some(sink) = &card.sink {
-        sink.emit(HarnessEvent::Approval {
-            request: super::event::ApprovalRequest { id: card.id.clone(), title: title.into(), detail: Some(detail.into()), options: options.clone(), in_pill },
-        });
-    }
-    // Un script qui attend cette carte garde ses 60 s de calcul.
-    let _pause = state.port::<dyn crate::skills::api::CodeMode>().pause(wait);
-    let started = std::time::Instant::now();
-    let mut receiver = receiver;
-    if let Some(after) = pill_after.filter(|after| *after < wait) {
-        if let Ok(answer) = tokio::time::timeout(after, &mut receiver).await {
-            return answer.ok();
-        }
-        mirror(true);
-    }
-    tokio::time::timeout(wait.saturating_sub(started.elapsed()), receiver).await.ok().and_then(Result::ok)
-}
-
-/// Réponse attendue à une carte posée par Alfred hors d’une conversation (étape « Demander à l’utilisateur » d’une
-/// automatisation, A-30) ; même registre que les cartes d’accord, rempli par `answer_own`. Inscrite avant que la carte
-/// ne se montre, pour qu’une réponse rapide ne se perde pas ; retirée du registre quand elle tombe.
-pub struct OwnWait {
-    id: String,
-    receiver: Option<tokio::sync::oneshot::Receiver<String>>,
-}
-
-impl OwnWait {
-    /// La réponse, au plus `wait` ; rien au-delà.
-    pub async fn answer(mut self, wait: std::time::Duration) -> Option<String> {
-        let receiver = self.receiver.take()?;
-        tokio::time::timeout(wait, receiver).await.ok().and_then(Result::ok)
-    }
-}
-
-impl Drop for OwnWait {
-    fn drop(&mut self) {
-        if let Ok(mut pending) = own_approvals().lock() {
-            pending.remove(&self.id);
-        }
-    }
-}
-
-/// Inscrit l’attente de la réponse à la carte `id`.
-pub fn expect_own(id: &str) -> Option<OwnWait> {
-    let (sender, receiver) = tokio::sync::oneshot::channel();
-    own_approvals().lock().ok()?.insert(id.to_string(), sender);
-    Some(OwnWait { id: id.to_string(), receiver: Some(receiver) })
-}
-
-/// Répond à une carte d’accord d’Alfred depuis ailleurs que la conversation (la pastille, AP-5).
-pub fn answer_own(approval: &str, option: &str) {
-    let sender = own_approvals().lock().ok().and_then(|mut pending| pending.remove(approval));
-    if let Some(sender) = sender {
-        let _ = sender.send(option.to_string());
-    }
-}
-
-/// La carte `approval` attend-elle sa réponse ? Pour les essais.
-#[cfg(test)]
-pub fn own_waits(approval: &str) -> bool {
-    own_approvals().lock().is_ok_and(|pending| pending.contains_key(approval))
-}
-
 fn sessions() -> &'static Mutex<HashMap<String, Arc<Entry>>> {
     static SESSIONS: OnceLock<Mutex<HashMap<String, Arc<Entry>>>> = OnceLock::new();
     SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
@@ -973,20 +337,14 @@ pub fn forget_first_instructions(state: &AppState, conversation: &str) {
 
 pub fn write_prompt(state: &AppState, handle: &str, prompt: &str) -> AppResult<PathBuf> {
     let path = prompt_file(state, handle);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(&path, prompt)?;
+    instruction_files::keep(&path, prompt)?;
     Ok(path)
 }
 
 /// Réglages d’une session Claude Code (`--settings`), retirés avec elle.
 pub fn write_settings(state: &AppState, handle: &str, settings: &str) -> AppResult<PathBuf> {
     let path = prompt_file(state, handle).with_extension("settings.json");
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(&path, settings)?;
+    instruction_files::keep(&path, settings)?;
     Ok(path)
 }
 
@@ -1154,9 +512,9 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
         Harness { provider: Some(provider.id().into()), model: options.model.clone(), effort: options.effort.clone() };
     let launch = Launch { state: state.clone(), options, program, sink, token: token.clone(), port, handle: handle.clone() };
     let opened = match provider {
-        Provider::Claude => claude::Claude::start(launch).map(Driver::Claude),
-        Provider::Codex => codex::Codex::start(launch).await.map(Driver::Codex),
-        Provider::Opencode => opencode::OpenCode::start(launch).await.map(Driver::Opencode),
+        Provider::Claude => claude::Claude::start(launch).map(|claude| claude as Arc<dyn Driver>),
+        Provider::Codex => codex::Codex::start(launch).await.map(|codex| codex as Arc<dyn Driver>),
+        Provider::Opencode => opencode::OpenCode::start(launch).await.map(|opencode| opencode as Arc<dyn Driver>),
     };
     let driver = match opened {
         Ok(driver) => driver,
@@ -1171,11 +529,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
             return Err(error);
         }
     };
-    let session_id = match &driver {
-        Driver::Claude(_) => None,
-        Driver::Codex(codex) => codex.session_id(),
-        Driver::Opencode(opencode) => Some(opencode.session_id()),
-    };
+    let session_id = driver.session_id();
     sessions()
         .lock()
         .map_err(|_| gone())?
@@ -1230,16 +584,13 @@ async fn send(args: &Value, steer: bool) -> AppResult<Value> {
     // d’un autre agent ou d’une automatisation rappelle les questions en attente.
     let exchanges = entry.sink.state.port::<dyn crate::kernel::contracts::user::Exchanges>();
     let text = exchanges.outgoing(&entry.sink.state, entry.conversation().as_deref(), client_id.as_deref(), text);
-    match (&entry.driver, steer) {
-        (Driver::Claude(claude), false) => claude.send(&text, &files, client_id.as_deref()),
-        (Driver::Codex(codex), false) => codex.send(&text, &files, client_id.as_deref()).await,
-        (Driver::Codex(codex), true) => codex.steer(&text, &files, client_id.as_deref()).await,
-        // Claude Code prend le message entre deux étapes et poursuit sa tâche (voir `Claude::steer`).
-        (Driver::Claude(claude), true) => claude.steer(&text, &files, client_id.as_deref()),
-        (Driver::Opencode(opencode), false) => opencode.send(&text, &files, client_id.as_deref()).await,
-        // OpenCode le donne au modèle entre deux étapes de l’exécution en cours (voir `OpenCode::steer`).
-        (Driver::Opencode(opencode), true) => opencode.steer(&text, &files, client_id.as_deref()).await,
-    }?;
+    let driver = entry.driver.clone();
+    let client_id = client_id.as_deref();
+    if steer {
+        driver.steer(&text, &files, client_id).await?;
+    } else {
+        driver.send(&text, &files, client_id).await?;
+    }
     Ok(Value::Null)
 }
 
@@ -1256,11 +607,8 @@ async fn answer(state: &AppState, args: &Value) -> AppResult<Value> {
         }
         return Ok(Value::Null);
     }
-    match &entry(&handle)?.driver {
-        Driver::Claude(claude) => claude.answer(&approval, &option),
-        Driver::Codex(codex) => codex.answer(&approval, &option),
-        Driver::Opencode(opencode) => opencode.answer(&approval, &option).await,
-    }?;
+    let driver = entry(&handle)?.driver.clone();
+    driver.answer(&approval, &option).await?;
     Ok(Value::Null)
 }
 
@@ -1283,23 +631,13 @@ async fn cancel(args: &Value) -> AppResult<Value> {
     let limit = tokio::time::Instant::now() + INTERRUPT_WAIT;
     let driver = entry.driver.clone();
     // Sur sa tâche : la demande d’un harnais trop lent va au bout, elle arrête aussi ses commandes et ses sous-agents.
-    let asked = crate::kernel::blocking::spawn(async move {
-        match driver {
-            Driver::Claude(claude) => claude.cancel(),
-            Driver::Codex(codex) => codex.cancel().await,
-            Driver::Opencode(opencode) => opencode.cancel().await,
-        }
-    });
+    let asked = crate::kernel::blocking::spawn(async move { driver.cancel().await });
     let accepted = match tokio::time::timeout_at(limit, asked).await {
         Ok(answer) => answer.map_err(|_| gone())??,
         Err(_) => {
             log::warn!("Agent : arrêt non confirmé après {} s, sa session se ferme.", INTERRUPT_WAIT.as_secs());
             // Codex et OpenCode ont un serveur commun aux conversations : la suivante en lance un neuf.
-            match &entry.driver {
-                Driver::Claude(_) => {}
-                Driver::Codex(codex) => codex.set_aside(),
-                Driver::Opencode(opencode) => opencode.set_aside(),
-            }
+            entry.driver.set_aside();
             false
         }
     };
@@ -1313,11 +651,8 @@ async fn stop_task(args: &Value) -> AppResult<Value> {
     let handle: String = arg(args, "handle")?;
     let task: String = arg(args, "taskId")?;
     super::simple_value("tâche", &task)?;
-    match &entry(&handle)?.driver {
-        Driver::Claude(claude) => claude.stop_task(&task).await,
-        Driver::Codex(codex) => codex.stop_task(&task).await,
-        Driver::Opencode(opencode) => opencode.stop_task(&task).await,
-    }?;
+    let driver = entry(&handle)?.driver.clone();
+    driver.stop_task(&task).await?;
     Ok(Value::Null)
 }
 
@@ -1328,11 +663,7 @@ async fn task_output(args: &Value) -> AppResult<Value> {
     let handle: String = arg(args, "handle")?;
     let task: String = arg(args, "taskId")?;
     super::simple_value("tâche", &task)?;
-    let path = match &entry(&handle)?.driver {
-        Driver::Claude(claude) => claude.task_output(&task),
-        Driver::Opencode(opencode) => opencode.task_output(&task),
-        Driver::Codex(_) => None,
-    };
+    let path = entry(&handle)?.driver.task_output(&task);
     let path = path.ok_or_else(|| AppError::new("La sortie de cette tâche n’est pas lisible."))?;
     let known: Option<u64> = crate::kernel::error::opt_arg(args, "known")?;
     let (text, size) = super::task_output::changed(path, known)
@@ -1357,16 +688,7 @@ async fn close(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         super::delegation::closing(state, &conversation, &owner);
     }
     let driver = entry.driver.clone();
-    let closing = crate::kernel::blocking::spawn(async move {
-        match driver {
-            Driver::Claude(claude) => tokio::task::spawn_blocking(move || claude.close()).await,
-            Driver::Codex(codex) => tokio::task::spawn_blocking(move || codex.close()).await,
-            Driver::Opencode(opencode) => {
-                opencode.close().await;
-                Ok(())
-            }
-        }
-    });
+    let closing = crate::kernel::blocking::spawn(driver.close());
     match tokio::time::timeout(CLOSE_WAIT, closing).await {
         Ok(closed) => closed.map_err(|_| gone())?.map_err(|_| gone())?,
         Err(_) => log::warn!("Agent : fermeture non finie après {} s, elle continue seule.", CLOSE_WAIT.as_secs()),
@@ -1380,14 +702,10 @@ pub fn shutdown() {
     let running: Vec<Arc<Entry>> =
         sessions().lock().map(|sessions| sessions.values().cloned().collect()).unwrap_or_default();
     let sessions = running.into_iter().map(|entry| -> Box<dyn FnOnce() + Send> {
-        Box::new(move || match &entry.driver {
-            Driver::Claude(claude) => claude.close(),
-            Driver::Codex(codex) => codex.close(),
-            Driver::Opencode(opencode) => opencode.stop_now(),
-        })
+        Box::new(move || entry.driver.stop_now())
     });
-    crate::platform::process_tree::all_at_once(sessions.collect());
-    crate::platform::process_tree::all_at_once(vec![Box::new(opencode::shutdown), Box::new(codex::shutdown)]);
+    programs::all_at_once(sessions.collect());
+    programs::all_at_once(vec![Box::new(opencode::shutdown), Box::new(codex::shutdown)]);
 }
 
 /// Catalogue des modèles d’un harnais.
