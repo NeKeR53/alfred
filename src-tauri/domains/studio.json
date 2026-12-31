@@ -11,9 +11,7 @@
   "todo": {
     "rising": [
       "agents",
-      "entry",
-      "marketplace",
-      "pill"
+      "marketplace"
     ],
     "mixed": [
       "creator_access.rs",

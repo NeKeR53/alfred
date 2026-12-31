@@ -11,7 +11,8 @@ vi.mock("../lib/native", async (importOriginal) => ({
 
 import type { ResolvedPage, Snapshot } from "../lib/types";
 import { badgeText, sectionCount } from "./badges";
-import { type FrameIdentity, handleFrameRequest } from "./frameBridge";
+import { handleFrameRequest } from "./frameBridge";
+import type { FrameIdentity } from "./frameIdentity";
 import { useNotifications } from "./notifications";
 import { useShell } from "./store";
 

@@ -283,7 +283,7 @@ pub async fn name_said(state: &Arc<AppState>, id: &str, who: &str, called: &str,
     let (key, wanted) = (id.to_string(), called.to_string());
     let named = blocking(state, move |state| name(state, &key, &who, &wanted, remember)).await?;
     if asks {
-        crate::kernel::blocking::run(|| state.port::<dyn crate::pill::api::Showing>().offer_voice(state, id, called.trim()));
+        crate::kernel::blocking::run(|| state.port::<dyn crate::meetings::api::MeetingScreen>().offer_voice(state, id, called.trim()));
     }
     match named["speaker"].as_i64().filter(|_| remember) {
         Some(speaker) => {

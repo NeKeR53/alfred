@@ -253,7 +253,7 @@ async fn call_command(state: &Arc<AppState>, conversation: &str, argv: &[String]
     let function = resolve(&snapshot.functions, &json!({ "function": target }))?;
     let schema = crate::kernel::conversation_scope::without_fixed_fields(scope.as_ref(), &function.reference, function.input.clone());
     let tool = json!({ "name": "call", "inputSchema": schema });
-    let input = state.port::<dyn crate::entry::api::AlfredCli>().parse_args(&tool, &argv[1..], stdin, cwd)?;
+    let input = state.port::<dyn crate::kernel::contracts::app::AlfredCli>().parse_args(&tool, &argv[1..], stdin, cwd)?;
     let reference = function.reference.clone();
     let outcome = call_once(state, conversation, &reference, input).await;
     crate::skills::journal(
@@ -389,7 +389,7 @@ async fn run_command(
         Some(raw) => {
             // Sans ses guillemets, un objet arrive coupé à chaque espace, après le fichier : il se recolle.
             let rest = if raw.starts_with('{') && !raw.ends_with('}') { cut_input(argv, &raw) } else { raw };
-            Some(state.port::<dyn crate::entry::api::AlfredCli>().json_input(&rest, stdin, cwd)?)
+            Some(state.port::<dyn crate::kernel::contracts::app::AlfredCli>().json_input(&rest, stdin, cwd)?)
         }
         None => None,
     };

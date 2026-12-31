@@ -12,7 +12,7 @@
 
 import { create } from "zustand";
 import { errorMessage } from "../../lib/errors";
-import type { UpdatePolicy } from "../updates/api";
+import type { UpdatePolicy } from "../../shell/updatePolicy";
 import { core, coreEvents } from "./core";
 
 export type ApmHost = "github" | "gitlab" | "ado";

@@ -90,7 +90,7 @@ pub(super) async fn call_function(state: &Arc<AppState>, args: &Value) -> AppRes
         crate::skills::skill_keys::refuse_elsewhere(args.get("secrets"))?;
         let words: Vec<String> = opt_arg(args, "args")?.unwrap_or_default();
         active(args)?;
-        return Ok(state.port::<dyn crate::entry::api::AlfredCli>().as_process(call_alfred(state, args, words).await));
+        return Ok(state.port::<dyn crate::kernel::contracts::app::AlfredCli>().as_process(call_alfred(state, args, words).await));
     }
     let run = active(args)?;
     let snapshot = state.space()?.snapshot()?;
@@ -173,7 +173,7 @@ pub(super) async fn call_alfred(state: &Arc<AppState>, args: &Value, words: Vec<
     let command = words.first().cloned().unwrap_or_else(|| "help".to_string());
     count(&run, format!("{ALFRED_CALL}{command}"))?;
     let started = Instant::now();
-    let work = CALLER.scope(run.clone(), state.port::<dyn crate::entry::api::AlfredCli>().from_script(state, &run.thread, words, stdin, cwd));
+    let work = CALLER.scope(run.clone(), state.port::<dyn crate::kernel::contracts::app::AlfredCli>().from_script(state, &run.thread, words, stdin, cwd));
     tokio::pin!(work);
     let outcome = tokio::select! {
         outcome = &mut work => outcome,

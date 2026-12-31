@@ -2,8 +2,7 @@
 import { vi } from "vitest";
 import { invoke } from "../../lib/native";
 import type { AiProviders, FeatureStatus, LocalModels } from "../aiModels/core";
-import type { LiveSettings } from "../pill/core";
-import type { VoiceConfig, VoiceStatus } from "./core";
+import type { LiveSettings, VoiceConfig, VoiceStatus } from "./core";
 import type { VoiceDraft, VoiceList } from "./library";
 
 export const GO = 1000 ** 3;

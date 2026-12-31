@@ -58,8 +58,16 @@ pub(in crate::skills) fn taken(path: &Path) -> bool {
     path.exists()
 }
 
-pub(in crate::skills) fn is_empty_folder(dir: &Path) -> bool {
-    fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_none())
+/// Retire un dossier resté vide.
+pub(in crate::skills) fn remove_if_empty(dir: &Path) {
+    if fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_none()) {
+        crate::kernel::adapters::best_effort::remove_empty_dir(dir);
+    }
+}
+
+/// Le texte d’un fichier, `None` s’il n’existe pas.
+pub(in crate::skills) fn text_if_exists(file: &Path) -> AppResult<Option<String>> {
+    Ok(crate::kernel::adapters::best_effort::read_if_exists(file)?)
 }
 
 /// Le chemin réel, liens résolus, ou tel quel s’il n’existe pas.
@@ -164,7 +172,7 @@ pub(in crate::skills) fn install_copy(from: &Path, skills: &Path, target: &Path,
     let staging = skills.join(format!(".import-{}", uuid::Uuid::new_v4().simple()));
     let copied: Result<(), AppError> = copy(from, &staging, skipped, admit).and_then(|()| Ok(fs::rename(&staging, target)?));
     if copied.is_err() {
-        crate::kernel::best_effort::remove_dir_all(&staging);
+        crate::kernel::adapters::best_effort::remove_dir_all(&staging);
     }
     copied
 }

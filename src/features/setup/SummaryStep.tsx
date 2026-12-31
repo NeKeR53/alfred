@@ -14,7 +14,7 @@ import { Stack } from "../../kit";
 import type { Snapshot } from "../../lib/types";
 import { useShortcutLabel } from "../../shell/shortcuts";
 import type { ClientsOverview } from "../clients/api";
-import { stateText } from "../modules/api";
+import { stateText } from "../moduleStore/api";
 import { hostOf } from "./AccountWizard";
 import { describeAiStep } from "./AiNeedStep";
 import type { ModuleSetup, SetupGrant } from "./core";

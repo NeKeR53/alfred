@@ -7,8 +7,8 @@
 import { create } from "zustand";
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
+import type { Provider } from "../../lib/harnessTypes";
 import { AlfredError } from "../../lib/native";
-import type { Provider } from "../agent/api";
 import { core, coreEvents } from "./core";
 
 /** Tous les modèles d’un hôte ou d’un harnais. */

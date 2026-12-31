@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::kernel::app_db::AgentScope;
 use crate::kernel::error::{AppError, AppResult};
@@ -251,14 +251,6 @@ pub struct Harness {
     pub effort: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum OptionKind {
-    Allow,
-    AllowAlways,
-    Deny,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ApprovalOption {
     pub id: String,
@@ -402,6 +394,7 @@ pub fn parse(reference: &str) -> Option<(&str, &str)> {
 }
 
 pub use crate::space::api::AgentPageDecl;
+pub use crate::kernel::contracts::user::ConsentKind as OptionKind;
 
 /// Agent d’une page qu’une automatisation appelle : la page déclarée dans `module.json` (`agent`), ou une page qui
 /// place des conversations (`agents.create` du SDK), dont l’agent est celui de sa dernière conversation. Rend le titre
@@ -429,3 +422,27 @@ pub fn safe_name(name: &str) -> String {
     }
 }
 
+/// Laquelle prendre, partout où un agent apprend à parler à l’utilisateur : l’aide de `notify` et de `ask_user`, les
+/// chartes, un passage, la pastille.
+pub const WHICH: &str = "Annoncer un fait : `alfred notify \"<titre>\"`, une carte courte. Montrer un contenu (mail, ticket, document, image), ou répondre à « montre », « affiche », « ouvre », « lis-moi » : `alfred ask_user \"<titre>\" --show \"<le texte entier en Markdown, ou le chemin d’un fichier>\"`. S’il vient de demander à le voir, Alfred l’ouvre en grand tout de suite et la réponse dit `opened: true` ; sinon il l’annonce, et il l’ouvre quand il veut. Ne dis qu’il est ouvert que si `opened` est vrai. Une question s’affiche aussitôt devant lui : elle a toujours ses choix, ou finit par « ? ». Pas de question de politesse (« Autre chose ? », « Ça vous va ? ») : une réponse dont la dernière phrase finit par « ? » devient une question à laquelle il doit répondre. Il veut l’entendre (« raconte », « à voix haute ») : ajoute `--say \"<tes mots>\"`, ou, pour une phrase, marque-la `<say aloud>…</say>` dans ta réponse écrite.";
+
+/// La consigne, écrite une fois : la pastille et la charte d’un agent la donnent.
+pub const INSTRUCTION: &str = "Commence ta réponse finale par une ligne que l’utilisateur ne voit pas : `<!-- sujet : Icônes des agents | Vous avez demandé des icônes sans fond. -->`. Avant la barre, ce dont tu parles en 2 à 5 mots, sans verbe ni ponctuation finale ; après la barre, une phrase qui résume sa demande, en le vouvoyant ; le tout dans sa langue. Garde le même sujet pour la suite d’une même demande, et, au retour d’une mission, celui de la demande d’origine. Ne parle jamais de cette ligne ; elle ne compte pas dans la longueur de ta réponse.";
+
+/// Demande à la coquille : arrêter le tour de cette conversation, et dire s’il tournait.
+pub const STOP_REQUEST: &str = "pill:stop";
+
+/// Ce que `notify --failed` rend à un agent de fond.
+pub fn failure_answer() -> serde_json::Value {
+    json!({ "shown": true, "failed": true, "next": "Le passage est noté en échec avec cette cause. Termine ton tour, sans rien ajouter." })
+}
+
+/// Ce que `notify` rend à un agent de fond.
+pub fn told_answer(content: bool) -> serde_json::Value {
+    let next = if content {
+        "Alfred le montre à l’utilisateur ; « Ouvrir » lui montre le contenu en grand. Rien à attendre, ne le répète pas."
+    } else {
+        "Alfred le montre à l’utilisateur. Ne le répète pas."
+    };
+    json!({ "shown": true, "told": true, "next": next })
+}

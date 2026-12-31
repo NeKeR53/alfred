@@ -565,7 +565,7 @@ pub fn create_module(space: &Space, skill: &str) -> AppResult<String> {
     let head = skill_dirs::card(&dir)?;
     let description = crate::skills::api::skill_files::header_description(&head).unwrap_or_default();
     // Sans description du skill, ses scripts suffisent ; une description abîmée ferait oublier ses fonctions.
-    let declared: SkillManifest = match crate::kernel::best_effort::read_if_exists(&dir.join(SKILL_MANIFEST))? {
+    let declared: SkillManifest = match skill_dirs::text_if_exists(&dir.join(SKILL_MANIFEST))? {
         None => SkillManifest::default(),
         Some(text) => serde_json::from_str(&text)
             .map_err(|error| AppError::new(format!("Le fichier {SKILL_MANIFEST} du skill « {skill} » est abîmé : {error}")))?,
@@ -594,9 +594,7 @@ pub fn create_module(space: &Space, skill: &str) -> AppResult<String> {
     space.write_module(&manifest)?;
     // Un module sans page n’a pas de dossier `pages/` à garder.
     let pages = space.module_dir(&id).join("pages");
-    if skill_dirs::is_empty_folder(&pages) {
-        crate::kernel::best_effort::remove_empty_dir(&pages);
-    }
+    skill_dirs::remove_if_empty(&pages);
     Ok(id)
 }
 

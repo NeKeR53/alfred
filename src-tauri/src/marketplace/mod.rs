@@ -33,8 +33,8 @@ use crate::kernel::space::{self as types, Origin, Space, MODULE_FILE};
 use crate::kernel::state::AppState;
 use crate::{kernel::app_db, platform::git, platform::git_network};
 
-use crate::kernel::atomic::rename_dir;
-pub(crate) use crate::kernel::atomic::{remove_tree, remove_tree_or_log};
+use crate::kernel::adapters::atomic::rename_dir;
+pub(crate) use crate::kernel::adapters::atomic::{remove_tree, remove_tree_or_log};
 pub(crate) use crate::platform::git_network::{clone_into, commit_clone, explain_remote, fetch_and_align, remote_advanced, remote_branch, remote_git, stderr_of};
 use crate::platform::git_network::{align, align_repaired, fetch};
 
@@ -686,7 +686,7 @@ fn with_new_entry(previous: &str, version: &str, notes: &str) -> String {
 fn notes_since(module_dir: &Path, current: Option<&str>) -> String {
     // Notes affichées seulement : un historique absent n’en donne aucune, un historique illisible est noté au journal.
     let path = module_dir.join(CHANGELOG);
-    let text = crate::kernel::best_effort::read_if_exists(&path).unwrap_or_else(|error| {
+    let text = crate::kernel::adapters::best_effort::read_if_exists(&path).unwrap_or_else(|error| {
         log::warn!("historique des versions illisible ({}) : {error}", path.display());
         None
     });
@@ -964,7 +964,7 @@ fn replace_modules(
             remove_tree_or_log(dir);
         }
         if let Some(layout) = &layout_before {
-            crate::kernel::best_effort::write(&layout_file, layout);
+            crate::kernel::adapters::best_effort::write(&layout_file, layout);
         }
     };
 
@@ -1721,7 +1721,7 @@ fn rollback(state: &AppState, module_id: &str) -> AppResult<Value> {
         &mut |_| {},
     )?;
     remove_tree_or_log(&previous);
-    crate::kernel::best_effort::remove_file(&previous_origin_file(&space, module_id));
+    crate::kernel::adapters::best_effort::remove_file(&previous_origin_file(&space, module_id));
     update_policy::hold_after_rollback(&space, "modules", module_id, policy)?;
     let message = crate::kernel::i18n::fr(format!("Retour du module {} à la version d’avant : v{} → v{}", display_name(&manifest), current.version, saved.version));
     journal(state, &space, module_id, &message);
@@ -2332,7 +2332,7 @@ fn publish_into_clone(clone: &Path, release: &Release<'_>, before_push: &mut dyn
             }
         }
         // Sans historique local, la version part seule ; illisible, la publication s’arrête au lieu de le perdre.
-        let local_history = crate::kernel::best_effort::read_if_exists(&release.source.join(CHANGELOG))?.unwrap_or_default();
+        let local_history = crate::kernel::adapters::best_effort::read_if_exists(&release.source.join(CHANGELOG))?.unwrap_or_default();
         let changelog = release_changelog(fs::read_to_string(target.join(CHANGELOG)).ok(), &local_history, &version, release.notes);
         remove_tree(&target)?;
         copy_tree(release.source, &target)?;
@@ -2639,7 +2639,7 @@ mod tests {
     fn a_briefly_locked_folder_is_retried() {
         let sharing_violation = |error: &std::io::Error| error.raw_os_error() == Some(32);
         let mut calls = 0;
-        let result = crate::kernel::atomic::retrying(sharing_violation, || {
+        let result = crate::kernel::adapters::atomic::retrying(sharing_violation, || {
             calls += 1;
             if calls < 3 {
                 Err(std::io::Error::from_raw_os_error(32))
@@ -2649,7 +2649,7 @@ mod tests {
         });
         assert_eq!(result.unwrap(), 3);
         let mut calls = 0;
-        let result: std::io::Result<()> = crate::kernel::atomic::retrying(sharing_violation, || {
+        let result: std::io::Result<()> = crate::kernel::adapters::atomic::retrying(sharing_violation, || {
             calls += 1;
             Err(std::io::Error::from(std::io::ErrorKind::NotFound))
         });

@@ -125,7 +125,7 @@ describe("capture d’une page pour l’agent", () => {
     await vi.waitFor(() => expect(view.getByTestId("cadre-suivi/detail")).toBeTruthy());
     await chosen;
     expect(received).toContain("T-12");
-    const { frameContext } = await import("./frameBridge");
+    const { frameContext } = await import("./frameContext");
     const context = frameContext({
       kind: "panel",
       module: "suivi",

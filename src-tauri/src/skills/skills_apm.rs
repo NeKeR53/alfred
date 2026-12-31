@@ -191,7 +191,7 @@ fn set_path(state: &AppState, path: &str) -> AppResult<Value> {
     let path = path.trim().trim_matches('"');
     if path.is_empty() {
         // Un chemin resté sur le disque serait encore utilisé : l’échec remonte.
-        crate::kernel::best_effort::missing_ok(fs::remove_file(&file))?;
+        crate::kernel::adapters::best_effort::missing_ok(fs::remove_file(&file))?;
         forget_version(state);
         return Ok(json!({ "saved": false }));
     }
@@ -796,11 +796,11 @@ fn pin_to_latest_tag(state: &AppState, space: &Space, key: &str) -> AppResult<()
         carry_skills(&project_dir(space), &staged, key)?;
         // Une installation n’est pas une mise à jour : la version d’avant reste celle d’avant.
         swap_in(space, &staged, REPLACED)?;
-        crate::kernel::best_effort::remove_dir_all(&space.local_dir().join(REPLACED));
+        crate::kernel::adapters::best_effort::remove_dir_all(&space.local_dir().join(REPLACED));
         Ok(())
     });
     if staged.exists() {
-        crate::kernel::best_effort::remove_dir_all(&staged);
+        crate::kernel::adapters::best_effort::remove_dir_all(&staged);
     }
     pinned
 }
@@ -1270,7 +1270,7 @@ fn pending(state: &AppState, space: &Space) -> AppResult<Vec<Update>> {
     prepare(&project, &stage, None)?;
     let result = run(state, &stage, &["install", "--update", "--no-frozen"])?;
     if !result.ok {
-        crate::kernel::best_effort::remove_dir_all(&stage);
+        crate::kernel::adapters::best_effort::remove_dir_all(&stage);
         return Err(failure("Vérification des mises à jour impossible", &result));
     }
     let next: BTreeMap<String, Package> = packages(&stage)?.into_iter().map(|package| (package.key.clone(), package)).collect();
@@ -1323,8 +1323,8 @@ fn pending(state: &AppState, space: &Space) -> AppResult<Vec<Update>> {
             updates.push(describe(package, new, &latest_stage, true));
         }
     }
-    crate::kernel::best_effort::remove_dir_all(&stage);
-    crate::kernel::best_effort::remove_dir_all(&latest_stage);
+    crate::kernel::adapters::best_effort::remove_dir_all(&stage);
+    crate::kernel::adapters::best_effort::remove_dir_all(&latest_stage);
     Ok(updates)
 }
 
@@ -1355,7 +1355,7 @@ fn apply(state: &AppState, space: &Space, key: &str, major: Option<&str>) -> App
     }
     let result = install_locked(state, &staged, Some(key))?;
     if !result.ok {
-        crate::kernel::best_effort::remove_dir_all(&staged);
+        crate::kernel::adapters::best_effort::remove_dir_all(&staged);
         return Err(failure(&format!("Mise à jour de « {key} » impossible"), &result));
     }
     carry_skills(&project, &staged, key)?;
@@ -1389,8 +1389,8 @@ fn receipt_file(home: &Path, root: &str) -> PathBuf {
 /// Retire le reçu du projet s’il est d’un autre dossier (un échange fait par un Alfred d’avant). Rend celui qui reste.
 fn valid_receipt(home: &Path, dir: &Path) -> AppResult<Option<PathBuf>> {
     let file = receipt_file(home, &receipt_root(dir)?);
-    let Some(source) = crate::kernel::best_effort::read_if_exists(&file)? else { return Ok(None) };
-    let identity = crate::kernel::best_effort::read_if_exists(&dir.join(".apm-local").join("installation"))?;
+    let Some(source) = crate::kernel::adapters::best_effort::read_if_exists(&file)? else { return Ok(None) };
+    let identity = crate::kernel::adapters::best_effort::read_if_exists(&dir.join(".apm-local").join("installation"))?;
     let receipt: Value = serde_json::from_str(&source).unwrap_or_default();
     if identity.is_some_and(|identity| receipt["installation"] == identity.trim()) {
         return Ok(Some(file));
@@ -1411,7 +1411,7 @@ fn pack_receipt(home: &Path, dir: &Path) -> AppResult<()> {
 /// Remet le reçu d’un dossier déplacé, à son nouveau chemin.
 fn unpack_receipt(home: &Path, dir: &Path) -> AppResult<()> {
     let packed = dir.join(RECEIPT);
-    let Some(source) = crate::kernel::best_effort::read_if_exists(&packed)? else { return Ok(()) };
+    let Some(source) = crate::kernel::adapters::best_effort::read_if_exists(&packed)? else { return Ok(()) };
     let mut receipt: Value = serde_json::from_str(&source)?;
     let root = receipt_root(dir)?;
     let before = receipt["root"].as_str().unwrap_or_default().to_string();

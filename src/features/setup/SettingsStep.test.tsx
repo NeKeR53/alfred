@@ -6,8 +6,8 @@ vi.mock("../../lib/native");
 
 import { invoke } from "../../lib/native";
 import { useNotifications } from "../../shell/notifications";
+import { type ModuleCli, useModules } from "../moduleStore/store";
 import { renderWithSocle } from "../modules/settingsHarness";
-import { type ModuleCli, useModules } from "../modules/store";
 import { SettingsStep } from "./SettingsStep";
 
 /**

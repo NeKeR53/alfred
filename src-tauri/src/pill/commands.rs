@@ -56,7 +56,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
         "pill.icon" => {
             if home_life::pressed_twice() {
                 icon_left();
-                state.port::<dyn crate::entry::api::MainWindow>().open(crate::entry::api::Reason::DoubleClick);
+                state.port::<dyn crate::kernel::contracts::app::MainWindow>().open(crate::kernel::contracts::app::Reason::DoubleClick);
             } else {
                 icon_pressed();
             }
@@ -69,7 +69,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
         }
         // Clic droit sur son visage, dans la barre : le menu de son icône.
         "pill.menu" => {
-            state.port::<dyn crate::entry::api::TrayMenu>().show_menu(windows::PILL);
+            state.port::<dyn crate::kernel::contracts::app::TrayMenu>().show_menu(windows::PILL);
             return Ok(Value::Null);
         }
         // Clic sur la phrase : la pile s’ouvre sur sa carte. Une réponse courte, entière, reste.

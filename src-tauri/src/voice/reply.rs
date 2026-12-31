@@ -33,7 +33,7 @@ use super::api::stop_the_rest;
 use crate::agents::api::{Kind, Roster, Traces, ALFRED, USER};
 use crate::desk::api::Silence;
 use crate::meetings::api::Recording;
-use crate::pill::api::{Activity, Exchanges, Presence, TurnEnd, TurnOrigin, AGENT_TARGET};
+use crate::kernel::contracts::user::{Activity, Exchanges, Presence, TurnEnd, TurnOrigin, AGENT_TARGET};
 use crate::kernel::error::{arg, opt_arg, AppResult};
 use crate::kernel::state::AppState;
 

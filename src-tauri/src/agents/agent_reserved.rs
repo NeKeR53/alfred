@@ -23,7 +23,7 @@ pub fn applies(state: &AppState, conversation: &str) -> bool {
     let alfred = |conversation: &str| crate::agents::agent_roster::agent_of(state, conversation) == ALFRED;
     alfred(conversation)
         && crate::kernel::conversation_scope::scope_of(state, conversation).is_none()
-        && !state.port::<dyn crate::pill::api::Presence>().answering_in_meeting(conversation)
+        && !state.port::<dyn crate::kernel::contracts::user::Presence>().answering_in_meeting(conversation)
         && crate::agents::delegation::coordinator_of(state, conversation).is_none_or(|coordinator| {
             alfred(&coordinator) && crate::kernel::conversation_scope::scope_of(state, &coordinator).is_none()
         })

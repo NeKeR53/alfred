@@ -10,7 +10,7 @@ pub const LOCAL_DIR: &str = ".alfred";
 pub const GENERATED: &[&str] = &["AGENTS.md", "CLAUDE.md", "docs/alfred/"];
 
 pub fn home_dir() -> Option<PathBuf> {
-    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
+    super::adapters::user_env::home_dir()
 }
 
 /// Le dossier de Codex, quand l’utilisateur l’a mis ailleurs que dans son dossier personnel.

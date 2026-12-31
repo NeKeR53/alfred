@@ -2,9 +2,9 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { AppInfo, Snapshot } from "../../lib/types";
 import { useShell } from "../../shell/store";
+import { chooseHarness } from "../agentPanel/agentCard";
 import { createSession, type HarnessSession, type SessionOptions } from "./harness";
 import type { UserMessage } from "./model";
-import { chooseHarness } from "./panel/agentCard";
 import { useAgents } from "./store";
 import { ensureThread } from "./threadActions";
 

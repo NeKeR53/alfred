@@ -13,11 +13,13 @@ vi.mock("../lib/native", async (importOriginal) => ({
   inTauri: false,
 }));
 
-import { useSectionFrame } from "../app/AppShell";
+import { useSectionFrame } from "../app/SectionFrame";
 import type { ResolvedPage, Snapshot } from "../lib/types";
 import { views as sdkViews } from "../sdk";
 import type { FrameRequest } from "../sdk/protocol";
-import { type FrameIdentity, frameContext, handleFrameRequest } from "./frameBridge";
+import { handleFrameRequest } from "./frameBridge";
+import { frameContext } from "./frameContext";
+import type { FrameIdentity } from "./frameIdentity";
 import { resetOpenViews, startOpenViews, useOpenViews, VIEW_LIMIT, viewKey } from "./openViews";
 import { useShell } from "./store";
 

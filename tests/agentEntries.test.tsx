@@ -10,11 +10,11 @@ import { act, render, renderHook, screen, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
-import { agentEntries, useAgentZone } from "../src/features/agent/agentZone";
 import { useHarnesses } from "../src/features/agent/harness";
 import type { ConversationHeader } from "../src/features/agent/model";
 import { useAgents } from "../src/features/agent/store";
-import { resetModules } from "../src/features/modules/store";
+import { agentEntries, useAgentZone } from "../src/features/agentPanel/agentZone";
+import { resetModules } from "../src/features/moduleStore/store";
 import { usePalette } from "../src/features/palette/store";
 import { forgetDomainStores } from "../src/shell/domainStore";
 import { useShortcuts } from "../src/shell/shortcuts";
