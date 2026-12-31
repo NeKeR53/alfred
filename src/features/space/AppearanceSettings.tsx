@@ -14,13 +14,11 @@ import {
   type ColorScheme,
   isSocleLocale,
   List,
-  parseTheme,
   type SettingsSection,
   SOCLE_LOCALES,
   SOCLE_THEMES,
   type SocleTheme,
   Stack,
-  serializeTheme,
   socleMessages,
   TEXT_SCALE,
   Text,
@@ -31,8 +29,6 @@ import {
 import { type AlfredMessages, messages, useT } from "../../i18n";
 import { formatNumber } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
-import { slugify } from "../../lib/fold";
-import { pickFiles, pickSaveFile } from "../../lib/native";
 import { SECTION_COLORS, type SectionColor } from "../../lib/types";
 import { accentColor } from "../../runtime/accent";
 import { BASE_THEME, KEEP_MINUTES, useAppearanceStore } from "../../shell/appearance";
@@ -40,6 +36,7 @@ import { notify } from "../../shell/notifications";
 import { soclePlatform } from "../../shell/socle";
 import { useShell } from "../../shell/store";
 import { core } from "./core";
+import { themeCopy } from "./themeFiles";
 
 // L’éditeur de thème n’est chargé qu’à l’ouverture de sa fenêtre (AGENTS.md, « Montage »).
 const ThemeEditorModal = lazy(() => import("./ThemeEditorModal").then((m) => ({ default: m.ThemeEditorModal })));
@@ -50,11 +47,6 @@ const isHex = (value: string | null | undefined): value is string => Boolean(val
 export function accentLabel(t: AlfredMessages, accent: string): string {
   if (isHex(accent)) return t.appearance.accentCustomValue(accent);
   return t.appearance.accentColors[accent as SectionColor] ?? accent;
-}
-
-/** Thème de départ d’un nouveau thème : une copie du thème choisi, sous un autre nom. */
-export function themeCopy(theme: SocleTheme, label: string): SocleTheme {
-  return { ...structuredClone(theme), label, name: slugify(label) || "theme" };
 }
 
 /** Pastilles de l’accent : les huit d’Alfred, sous leur couleur. */
@@ -173,35 +165,6 @@ function AccentRow({ accent, isDisabled }: { accent: string; isDisabled: boolean
 }
 
 type Editing = { theme: SocleTheme; original: string | null; issues: string[] };
-
-/** Importe un thème : le fichier choisi est relu par `parseTheme`, puis ouvert dans l’éditeur avant d’être gardé. */
-export async function importTheme(): Promise<{ theme: SocleTheme; issues: string[] } | null> {
-  const t = messages();
-  const [path] = await pickFiles(t.appearance.importDialog, { extensions: ["json"] });
-  if (!path) return null;
-  try {
-    const text = await core.themesRead<string>({ path });
-    const parsed = parseTheme(text, socleMessages(useAppearanceStore.getState().locale));
-    if (!parsed.theme) throw new Error([t.appearance.importNotTheme, ...parsed.issues].join(" "));
-    return { theme: parsed.theme, issues: parsed.issues };
-  } catch (failure) {
-    notify({ title: t.appearance.importFailed, description: errorMessage(failure), tone: "error" });
-    return null;
-  }
-}
-
-/** Exporte un thème dans un fichier JSON choisi par l’utilisateur (format `socle-theme/1`). */
-export async function exportTheme(theme: SocleTheme): Promise<void> {
-  const t = messages();
-  const destination = await pickSaveFile(t.appearance.exportDialog, `${theme.name}.json`);
-  if (!destination) return;
-  try {
-    await core.themesExport({ destination, content: serializeTheme(theme) });
-    notify({ title: t.appearance.exported, description: destination, tone: "success" });
-  } catch (failure) {
-    notify({ title: t.appearance.notExported, description: errorMessage(failure), tone: "error" });
-  }
-}
 
 /** Section de la fenêtre d’un thème ouvert, à la fin de la rubrique. */
 export const THEME_WINDOW = "theme-window";

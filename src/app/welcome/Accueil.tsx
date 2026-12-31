@@ -19,7 +19,7 @@ import { useHarnesses } from "../../features/agent/harness/installed";
 import { PROVIDER_LABEL } from "../../features/agent/harness/types";
 import { describeMemory } from "../../features/memory/describe";
 import { useMemory } from "../../features/settings/MemorySettings";
-import { openOnboarding } from "../../features/setup/Onboarding";
+import { openOnboarding } from "../../features/setup/onboardingStore";
 import { accentLabel } from "../../features/space/AppearanceSettings";
 import { useT } from "../../i18n";
 import { formatList } from "../../i18n/format";

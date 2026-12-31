@@ -5,7 +5,7 @@ import { AppShell } from "./app/AppShell";
 import { CommandPalette } from "./app/CommandPalette";
 import { PageWindow, pageWindowReference } from "./app/PageWindow";
 import { usePerformanceMonitor } from "./app/PerformanceMonitorHost";
-import { ShellServices } from "./app/services";
+import { ShellServices, useSpaceCatchUp } from "./app/services";
 import { AgentPage, AgentTopBarActions, ConversationTracking, useAgentTitle } from "./features/agent/AgentPage";
 import { isAgentsWindow, serveAgentsWindow } from "./features/agent/agentsWindow";
 import { useAgentDetailOpen, useAgentDetailTabs } from "./features/agent/conversationViews";
@@ -52,6 +52,7 @@ export function App() {
   // Le démarrage est fini quand l’app a répondu (ou échoué) : avant, la liste des espaces récents est encore vide.
   const started = useShell((state) => state.info !== null || state.startupError !== null);
   const welcoming = useWelcome((state) => state.active);
+  useSpaceCatchUp();
   useEffect(() => {
     bindPageAi();
     // Les passages agentiques des automatisations partent des fenêtres qui font tourner les conversations : la

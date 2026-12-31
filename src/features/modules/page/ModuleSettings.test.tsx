@@ -18,7 +18,7 @@ import { useAgents } from "../../agent/store";
 import { type ModuleOverview, useModules } from "../../moduleStore/store";
 import { loadModulePage, settingsTabs } from "../../settings/tabs";
 import type { AiSetupStep } from "../../setup/core";
-import { useOnboarding } from "../../setup/Onboarding";
+import { useOnboarding } from "../../setup/onboardingStore";
 import { renderWithSocle } from "../settingsHarness";
 import ModulePage from "./creation/ModulePage";
 

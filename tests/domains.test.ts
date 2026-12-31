@@ -197,6 +197,38 @@ function inCycle(links: Map<string, Set<string>>) {
   return [...links.keys()].filter((name) => reach(name).has(name)).sort();
 }
 
+/** Les fichiers qui se citent en rond, un groupe par boucle : types, ré-exports et `import()` compris. */
+function fileLoops(files: { file: string; source: string }[]) {
+  const links = new Map(
+    files.map(({ file, source }) => [
+      file,
+      new Set(imports(file, source).flatMap(({ spec }) => resolve(file, spec) ?? [])),
+    ]),
+  );
+  const reach = new Map<string, Set<string>>();
+  for (const start of links.keys()) {
+    const seen = new Set<string>();
+    const todo = [start];
+    for (let next = todo.pop(); next; next = todo.pop())
+      for (const other of links.get(next) ?? [])
+        if (!seen.has(other)) {
+          seen.add(other);
+          todo.push(other);
+        }
+    reach.set(start, seen);
+  }
+  const loops = new Set<string>();
+  for (const [file, seen] of reach)
+    if (seen.has(file))
+      loops.add(
+        [...seen]
+          .filter((other) => reach.get(other)?.has(file))
+          .sort()
+          .join(" ↔ "),
+      );
+  return [...loops].sort();
+}
+
 const files = walk("src").map((file) => ({ file, source: read(file) }));
 
 describe("domaines de l’interface", () => {
@@ -223,6 +255,26 @@ describe("domaines de l’interface", () => {
   it("aucun fichier de plus de 1 000 lignes", () => {
     const long = files.filter(({ source }) => source.split("\n").length > 1001).map(({ file }) => file);
     expect(long, "Un fichier par sujet.").toEqual([]);
+  });
+
+  it("aucun fichier ne se cite en rond", () => {
+    expect(fileLoops(files), "Le mot partagé descend dans son fichier, ou le haut agit (AGENTS.md).").toEqual([]);
+  });
+
+  it("voit une boucle entre fichiers (contre-épreuve)", () => {
+    for (const back of [
+      'import { a } from "./a";',
+      'import type { A } from "./a";',
+      'export { a } from "./a";',
+      'const a = () => import("./a");',
+      'type A = import("./a").A;',
+    ]) {
+      const circle = [
+        { file: "src/shell/store.ts", source: 'import { a } from "./coreLag";' },
+        { file: "src/shell/coreLag.ts", source: back.replace("./a", "./store") },
+      ];
+      expect(fileLoops(circle), back).toEqual(["src/shell/coreLag.ts ↔ src/shell/store.ts"]);
+    }
   });
 
   it("refuse chaque écart (contre-épreuve)", () => {

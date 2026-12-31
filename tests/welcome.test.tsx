@@ -10,7 +10,7 @@ import { afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { App } from "../src/App";
 import { SUGGESTED_MARKETPLACE } from "../src/app/welcome/ModulesStep";
 import { useHarnesses } from "../src/features/agent/harness/installed";
-import { closeOnboarding } from "../src/features/setup/Onboarding";
+import { closeOnboarding } from "../src/features/setup/onboardingStore";
 import { renderWithSocle as render, selectButton } from "../src/features/space/sections.test-helper";
 import { useShell } from "../src/shell/store";
 import { closeWelcome } from "../src/shell/welcomeStore";

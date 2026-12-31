@@ -1,9 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { type AgentSlot, AgentSlots, SETTLE_MS, type SlotGeometry } from "./agentSlots";
+import { AgentSlots, SETTLE_MS } from "./agentSlots";
 import type { FrameIdentity } from "./frameIdentity";
 import { frameServices } from "./frameServices";
+import type { AgentSlot, SlotGeometry } from "./slotShapes";
 
 const identity: FrameIdentity = { kind: "page", module: "docs", reference: "docs/accueil" };
 const slot: AgentSlot = { slot: "e1", kind: "conversation", conversation: "c", fill: false, canCreate: false };

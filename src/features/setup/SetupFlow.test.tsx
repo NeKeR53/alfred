@@ -12,7 +12,8 @@ import type { ClientConfig, ClientInstanceItem, ClientItem } from "../clients/co
 import { renderSections, renderWithSocle } from "../modules/settingsHarness";
 import type { VaultEntry } from "../vault/core";
 import type { ModuleSetup, SetupStep } from "./core";
-import { OnboardingHost, useOnboarding } from "./Onboarding";
+import { OnboardingHost } from "./Onboarding";
+import { useOnboarding } from "./onboardingStore";
 import { reasonOf } from "./SetupFlow";
 import { pageNeeds, SetupGate } from "./SetupGate";
 

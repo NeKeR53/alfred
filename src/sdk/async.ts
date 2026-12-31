@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onShellEvent } from "./bridge";
+import { isChangeMessage } from "./peerChange";
 import { isRefreshLabel, pressRefresh } from "./refreshKey";
-import { isChangeMessage } from "./state";
 import { activateTopBarAction, declaredTopBarActions } from "./topBar";
 
 export interface AsyncState<Data> {

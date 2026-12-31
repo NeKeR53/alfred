@@ -21,7 +21,7 @@ import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { listClients, testClient } from "../clients/api";
 import type { SetupStep, SetupStepState } from "./core";
-import { openOnboarding } from "./Onboarding";
+import { openOnboarding } from "./onboardingStore";
 import { stepsOfPage, useModuleSetup } from "./useModuleSetup";
 
 /** Ce qu’il reste à faire pour un compte (`setup.gate.alone` à l’impératif, `setup.gate.listed` dans une liste). */

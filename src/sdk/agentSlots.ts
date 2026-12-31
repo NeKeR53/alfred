@@ -5,7 +5,7 @@
  */
 import { createElement, type RefObject, useEffect, useRef, useState } from "react";
 import { Stack } from "socle-ui";
-import { emitToShell, onShellEvent, request } from "./index";
+import { emitToShell, onShellEvent, request } from "./bridge";
 
 /** Agent d’une conversation : figé à sa création. Mêmes champs que `agent` d’une page dans `module.json`. */
 export interface AgentSpec {

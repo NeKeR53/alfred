@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hoverRow } from "../../../tests/support/rows";
 import type { Snapshot } from "../../lib/types";
 import { useAgentPageBars } from "../../shell/agentPageBar";
-import type { AgentSlot } from "../../shell/agentSlots";
 import type { FrameIdentity } from "../../shell/frameIdentity";
+import type { AgentSlot } from "../../shell/slotShapes";
 import { useShell } from "../../shell/store";
 import { AgentPage } from "./AgentPage";
 import {

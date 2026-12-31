@@ -26,7 +26,7 @@ const core = vi.hoisted(() => {
   return core;
 });
 
-import { ShellServices } from "../app/services";
+import { ShellServices, useSpaceCatchUp } from "../app/services";
 import type { ResolvedPage, Snapshot } from "../lib/types";
 import { createDomainStore, GROUP_MAX_WAIT, useRetain } from "./domainStore";
 import { stateHub } from "./functionHost";
@@ -56,6 +56,7 @@ const jobsStore = createDomainStore({
 
 function Screen() {
   useRetain(jobsStore);
+  useSpaceCatchUp();
   const shown = jobsStore.useStore((state) => state.data);
   const name = useShell((state) => state.snapshot?.name);
   return (

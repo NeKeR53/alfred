@@ -76,7 +76,7 @@ import {
   settingsDone,
 } from "./flow";
 import { useGiveSkill } from "./giveSkill";
-import type { OnboardingStart } from "./Onboarding";
+import type { OnboardingStart } from "./onboardingStore";
 import { defaultPlace, PagesStep, type Places } from "./PagesStep";
 import { SettingsStep } from "./SettingsStep";
 import { installSkills, SkillsStep, useSkillSources } from "./SkillsStep";

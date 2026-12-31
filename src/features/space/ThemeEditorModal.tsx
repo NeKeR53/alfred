@@ -24,8 +24,8 @@ import { errorMessage } from "../../lib/errors";
 import { useAppearanceStore } from "../../shell/appearance";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { exportTheme, importTheme, themeCopy } from "./AppearanceSettings";
 import { core } from "./core";
+import { exportTheme, importTheme, themeCopy } from "./themeFiles";
 
 const icon = (Icon: typeof Copy) => <Icon size={16} aria-hidden="true" />;
 

@@ -1,8 +1,8 @@
 /** Ce que d’autres parties de la coquille offrent aux cadres, et les cadres d’une même page entre eux. */
 
 import type { ReactNode } from "react";
-import type { AgentSlot } from "./agentSlots";
 import type { FrameIdentity, Params } from "./frameIdentity";
+import type { AgentSlot } from "./slotShapes";
 
 /** Appels que d’autres parties de la coquille fournissent (exécution des fonctions, agents). */
 /** Abonnement d’une page à un état partagé (`useAlfredState`) : voir `sharedStates.ts`. */

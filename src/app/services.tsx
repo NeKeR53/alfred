@@ -37,7 +37,7 @@ import {
   screenshotPage,
 } from "../shell/pageSnapshot";
 import { pageWindowReference } from "../shell/pageWindowMode";
-import { useShell } from "../shell/store";
+import { catchUpSpace, useShell } from "../shell/store";
 import { appCore } from "./core";
 
 interface PermissionRequest {
@@ -347,6 +347,11 @@ export function subjectLabel(request: Pick<PermissionRequest, "subject">): strin
  * Demande d’accord : la première fois qu’une page ou les fonctions d’un module utilisent un client ou une fonction
  * d’un autre module, l’utilisateur décide. La réponse est mémorisée par Alfred, hors de l’espace.
  */
+/** Événements du cœur perdus : l’espace affiché est relu, sur tous les écrans de la fenêtre. */
+export function useSpaceCatchUp() {
+  useEffect(() => onCoreCatchUp(catchUpSpace), []);
+}
+
 export function ShellServices() {
   const t = useT();
   const [queue, setQueue] = useState<PermissionRequest[]>([]);

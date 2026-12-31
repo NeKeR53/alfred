@@ -16,7 +16,7 @@ import { useShell } from "../../../shell/store";
 import { type UpdatePolicies, usePolicies } from "../../../shell/updatePolicy";
 import { useModules } from "../../moduleStore/store";
 import { InstallPanel, useInstall } from "../../setup/install";
-import { useOnboarding } from "../../setup/Onboarding";
+import { useOnboarding } from "../../setup/onboardingStore";
 import { renderSections } from "../../space/sections.test-helper";
 import { useDiscoverView, useInstalledView } from "./ModulesRubric";
 

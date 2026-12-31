@@ -5,7 +5,6 @@ import { localStore } from "../lib/localStore";
 import type { AppInfo, Snapshot } from "../lib/types";
 import { settingsCore } from "./core/settings";
 import { spaceCore } from "./core/space";
-import { onCoreCatchUp } from "./coreLag";
 import { type CreatorAccess, creationBlocked } from "./creatorAccess";
 import { isTabHidden } from "./navigationLayout";
 import { notify } from "./notifications";
@@ -625,65 +624,68 @@ export const useShell = create<ShellState>((set, get) => ({
 function listenToCore() {
   // Un second démarrage remplace les abonnements du premier : jamais deux relectures par événement.
   for (const stop of stopListening) stop?.();
-  const { getState: get, setState: set } = useShell;
   stopListening = [spaceCore.onSpaceChanged(scheduleRefresh), followMode()];
-  // Un autre espace ouvert (ou fermé) ailleurs, par le pont de développement par exemple : la fenêtre le suit,
-  // plutôt que de montrer encore l’ancien pendant que ses écritures vont dans le nouveau.
-  const switched = () => {
-    if (pageWindowReference()) return;
-    // Pendant le démarrage, `space.restore` rend lui-même l’espace ouvert.
-    if (get().snapshot === undefined || restoring) return;
-    const request = snapshotRequest();
-    void spaceCore.spaceSnapshot<Snapshot>().then(
-      (snapshot) => {
-        if (!snapshotArrives(request) || snapshot.path === get().snapshot?.path) return;
-        applyTheme(get().theme, snapshot.accent);
-        set((state) => ({ snapshot, revision: state.revision + 1, view: { kind: "agent" } }));
-      },
-      () => {
-        if (snapshotArrives(request)) set({ snapshot: null, view: { kind: "agent" } });
-      },
-    );
-  };
-  stopListening.push(spaceCore.onSpaceSwitched(switched));
+  stopListening.push(spaceCore.onSpaceSwitched(followSpaceSwitch));
   // Données d’exemple activées ou quittées ailleurs (fiche du module, autre fenêtre) : la vue est relue, et seules
   // les pages du module se rechargent (leur adresse change).
   stopListening.push(spaceCore.onExamplesChanged(rereadSnapshot));
   // Une instance ajoutée ou retirée change les sections par instance : le menu est relu, sans recharger les
   // pages ouvertes.
   stopListening.push(spaceCore.onClientsChanged(rereadSnapshot));
-  // Événements perdus : `space:changed` ou `space:switched` en était peut-être. L’espace est relu une fois ; la
-  // relecture complète (migrations, pages du module) ne part que si le code d’un module a changé.
-  const caughtUp = async () => {
-    const before = get().snapshot;
-    if (before === undefined || restoring) return;
-    const request = snapshotRequest();
-    let snapshot: Snapshot;
-    try {
-      snapshot = await spaceCore.spaceSnapshot<Snapshot>();
-    } catch (error) {
-      const message = errorMessage(error);
-      // Espace fermé ailleurs ; toute autre panne garde ce qui est affiché.
-      if (!NO_SPACE.test(message)) throw error;
-      if (before && !pageWindowReference() && snapshotArrives(request))
-        set({ snapshot: null, view: { kind: "agent" } });
-      return;
-    }
-    // Un autre espace : suivi comme à son ouverture (une fenêtre de page garde le sien).
-    if (snapshot.path !== get().snapshot?.path) {
-      switched();
-      return;
-    }
-    if (!snapshotArrives(request)) return;
-    const code = (from: Snapshot | null) => JSON.stringify(from?.modules.map((module) => [module.id, module.code]));
-    if (code(snapshot) !== code(get().snapshot ?? null)) scheduleRefresh();
-    else {
+  stopListening.push(
+    spaceCore.onCreatorAccess((access) => useShell.setState({ creatorAccess: access as CreatorAccess })),
+  );
+}
+
+// Un autre espace ouvert (ou fermé) ailleurs, par le pont de développement par exemple : la fenêtre le suit,
+// plutôt que de montrer encore l’ancien pendant que ses écritures vont dans le nouveau.
+function followSpaceSwitch() {
+  const { getState: get, setState: set } = useShell;
+  if (pageWindowReference()) return;
+  // Pendant le démarrage, `space.restore` rend lui-même l’espace ouvert.
+  if (get().snapshot === undefined || restoring) return;
+  const request = snapshotRequest();
+  void spaceCore.spaceSnapshot<Snapshot>().then(
+    (snapshot) => {
+      if (!snapshotArrives(request) || snapshot.path === get().snapshot?.path) return;
       applyTheme(get().theme, snapshot.accent);
-      set({ snapshot });
-    }
-  };
-  stopListening.push(onCoreCatchUp(caughtUp));
-  stopListening.push(spaceCore.onCreatorAccess((access) => set({ creatorAccess: access as CreatorAccess })));
+      set((state) => ({ snapshot, revision: state.revision + 1, view: { kind: "agent" } }));
+    },
+    () => {
+      if (snapshotArrives(request)) set({ snapshot: null, view: { kind: "agent" } });
+    },
+  );
+}
+
+// Événements perdus : `space:changed` ou `space:switched` en était peut-être. L’espace est relu une fois ; la
+// relecture complète (migrations, pages du module) ne part que si le code d’un module a changé.
+export async function catchUpSpace() {
+  const { getState: get, setState: set } = useShell;
+  const before = get().snapshot;
+  if (before === undefined || restoring) return;
+  const request = snapshotRequest();
+  let snapshot: Snapshot;
+  try {
+    snapshot = await spaceCore.spaceSnapshot<Snapshot>();
+  } catch (error) {
+    const message = errorMessage(error);
+    // Espace fermé ailleurs ; toute autre panne garde ce qui est affiché.
+    if (!NO_SPACE.test(message)) throw error;
+    if (before && !pageWindowReference() && snapshotArrives(request)) set({ snapshot: null, view: { kind: "agent" } });
+    return;
+  }
+  // Un autre espace : suivi comme à son ouverture (une fenêtre de page garde le sien).
+  if (snapshot.path !== get().snapshot?.path) {
+    followSpaceSwitch();
+    return;
+  }
+  if (!snapshotArrives(request)) return;
+  const code = (from: Snapshot | null) => JSON.stringify(from?.modules.map((module) => [module.id, module.code]));
+  if (code(snapshot) !== code(get().snapshot ?? null)) scheduleRefresh();
+  else {
+    applyTheme(get().theme, snapshot.accent);
+    set({ snapshot });
+  }
 }
 
 /** Place l’espace ouvert en tête des récents, avec son nom du moment. */

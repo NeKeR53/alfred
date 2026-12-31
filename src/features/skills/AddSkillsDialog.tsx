@@ -17,17 +17,11 @@ import { errorMessage } from "../../lib/errors";
 import { openExternal } from "../../lib/native";
 import { type ApmHost, type ApmInstalled, type ApmStatus, apmApi, startApm, useApm } from "./apm";
 import { openSkill } from "./model";
+import { failedOutcome, type Outcome } from "./outcome";
 
 const icon = { size: 16, "aria-hidden": true } as const;
 
 type Mode = "marketplace" | "repo";
-
-export interface Outcome {
-  tone: "success" | "danger" | "warning" | "info";
-  title: string;
-  text: string;
-  skill?: string;
-}
 
 /** Une ligne par skill proposé : `<plugin>@<marketplace>`, et le skill choisi. */
 interface Offer {
@@ -50,15 +44,6 @@ function installedOutcome(source: string, result: ApmInstalled): Outcome {
     text: t.installedText(result.skills.length, hidden),
     skill: result.skills[0],
   };
-}
-
-export function failedOutcome(error: unknown): Outcome {
-  const detail = (error as { detail?: { scan?: boolean; cancelled?: boolean } } | undefined)?.detail;
-  const t = messages().skills;
-  if (detail?.cancelled) return { tone: "info", title: t.cancelled, text: errorMessage(error) };
-  return detail?.scan
-    ? { tone: "danger", title: t.scanRefused, text: t.scanRefusedText(errorMessage(error)) }
-    : { tone: "danger", title: t.installFailed, text: errorMessage(error) };
 }
 
 /** Jeton d’un dépôt privé : testé auprès de l’hébergeur, puis rangé dans le coffre et donné à APM. */

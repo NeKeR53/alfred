@@ -7,7 +7,7 @@ import { errorMessage } from "../../lib/errors";
 import { pickFolder } from "../../lib/native";
 import { notify } from "../../shell/notifications";
 import { openModules } from "../../shell/openModules";
-import type { SkillOffer } from "./offers";
+import type { ApmMarketplace, ApmPlugin } from "./apm";
 import { type Skill, type SkillsList, skillsApi, useSkills } from "./store";
 
 /** État d’un skill : une clé stable, en français ; son libellé suit la langue en cours (`SKILL_STATUS`). */
@@ -29,6 +29,12 @@ export const SKILL_STATUS = {
   Importé: skillStatus("imported", "neutral"),
   Disponible: skillStatus("available", "info"),
 } as const;
+
+export interface SkillOffer {
+  skill: string;
+  market: ApmMarketplace;
+  plugin: ApmPlugin;
+}
 
 export interface SkillRow {
   /** `space:<nom>` pour un skill de l’espace, `local:<dossier>` pour un skill du poste. */
