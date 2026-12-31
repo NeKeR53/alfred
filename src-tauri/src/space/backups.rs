@@ -490,7 +490,10 @@ pub fn import_module(space: &Space, module: &str, data: &Value) -> AppResult<Bac
             if columns.is_empty() {
                 continue;
             }
-            store::insert_rows(&db, table, &columns, content.get("rows").and_then(Value::as_array).into_iter().flatten())?;
+            store::insert_rows(&db, table, &columns, content.get("rows").and_then(Value::as_array).into_iter().flatten()).map_err(|cause| match cause {
+                store::RowsRefused::Binary => AppError::new("Valeur binaire illisible dans le fichier."),
+                store::RowsRefused::Table(error) => AppError::new(format!("Table « {table} » : {error}")),
+            })?;
         }
         let violations = store::keys_broken(&db)?;
         if violations {

@@ -8,7 +8,7 @@ use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{params, Connection};
 use serde_json::Value;
 
-use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::error::AppResult;
 use crate::kernel::sql::quoted;
 
 pub(in crate::space) type Db = Connection;
@@ -141,7 +141,15 @@ pub(in crate::space) fn content(db: &Db, table: &str) -> AppResult<(Vec<String>,
     Ok((columns, rows))
 }
 
-fn json_to_value(value: &Value) -> AppResult<SqlValue> {
+/// Pourquoi des lignes d’un export ne s’ajoutent pas.
+pub(in crate::space) enum RowsRefused {
+    /// Une valeur `$blob` qui n’est pas du base64.
+    Binary,
+    /// Ce que SQLite en dit.
+    Table(String),
+}
+
+fn json_to_value(value: &Value) -> Result<SqlValue, RowsRefused> {
     Ok(match value {
         Value::Null => SqlValue::Null,
         Value::Bool(flag) => SqlValue::Integer(i64::from(*flag)),
@@ -154,7 +162,7 @@ fn json_to_value(value: &Value) -> AppResult<SqlValue> {
             SqlValue::Blob(
                 base64::engine::general_purpose::STANDARD
                     .decode(encoded)
-                    .map_err(|_| AppError::new("Valeur binaire illisible dans le fichier."))?,
+                    .map_err(|_| RowsRefused::Binary)?,
             )
         }
         other => SqlValue::Text(other.to_string()),
@@ -162,20 +170,20 @@ fn json_to_value(value: &Value) -> AppResult<SqlValue> {
 }
 
 /// Ajoute à `table` les lignes d’un export.
-pub(in crate::space) fn insert_rows<'a>(db: &Db, table: &str, columns: &[String], rows: impl Iterator<Item = &'a Value>) -> AppResult<()> {
+pub(in crate::space) fn insert_rows<'a>(db: &Db, table: &str, columns: &[String], rows: impl Iterator<Item = &'a Value>) -> Result<(), RowsRefused> {
     let sql = format!(
         "INSERT INTO {} ({}) VALUES ({})",
         quoted(table),
         columns.iter().map(|column| quoted(column)).collect::<Vec<_>>().join(", "),
         (1..=columns.len()).map(|index| format!("?{index}")).collect::<Vec<_>>().join(", ")
     );
-    let mut statement = db.prepare(&sql).map_err(|error| AppError::new(format!("Table « {table} » : {error}")))?;
+    let mut statement = db.prepare(&sql).map_err(|error| RowsRefused::Table(error.to_string()))?;
     for row in rows {
         let values: Vec<SqlValue> =
-            row.as_array().into_iter().flatten().map(json_to_value).collect::<AppResult<_>>()?;
+            row.as_array().into_iter().flatten().map(json_to_value).collect::<Result<_, _>>()?;
         statement
             .execute(rusqlite::params_from_iter(values.iter()))
-            .map_err(|error| AppError::new(format!("Table « {table} » : {error}")))?;
+            .map_err(|error| RowsRefused::Table(error.to_string()))?;
     }
     Ok(())
 }
