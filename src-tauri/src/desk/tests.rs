@@ -190,8 +190,8 @@ fn reads_the_real_computer() {
         let found = work();
         eprintln!("{name} : {found} ({:?})", started.elapsed());
     };
-    timed("volume", &|| format!("{:?}", real.sound().map_err(|error| error.message)));
-    timed("batterie", &|| format!("{:?}", real.battery().map_err(|error| error.message)));
+    timed("volume", &|| format!("{:?}", real.sound().map_err(|error| AppError::from(error).message)));
+    timed("batterie", &|| format!("{:?}", real.battery().map_err(|error| AppError::from(error).message)));
     timed("applications", &|| {
         let apps = real.apps().unwrap();
         let known = ["safari", "calculette", "calculator", "reglages systeme"].map(|said| match find(said, &apps) {
