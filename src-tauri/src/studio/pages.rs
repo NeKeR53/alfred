@@ -5,6 +5,7 @@
 use std::path::{Component, Path, PathBuf};
 
 use crate::kernel::state::AppState;
+use crate::studio::adapters::{page_sources, runtime};
 use crate::studio::transpile;
 
 pub struct PageResponse {
@@ -21,27 +22,6 @@ impl PageResponse {
 
     fn not_found() -> Self {
         Self::new(404, "text/plain; charset=utf-8", "Introuvable")
-    }
-}
-
-#[cfg(not(debug_assertions))]
-static RUNTIME: include_dir::Dir<'static> = include_dir::include_dir!("$CARGO_MANIFEST_DIR/runtime");
-
-// Sert seulement à la release : le développement relit le disque. Cargo ne sait pas limiter une dépendance à un profil,
-// et la signalerait comme inutilisée.
-#[cfg(debug_assertions)]
-use include_dir as _;
-
-/// En développement l’environnement d’exécution est relu sur le disque : le reconstruire ne demande pas de
-/// recompiler Rust.
-fn runtime_file(path: &str) -> Option<Vec<u8>> {
-    #[cfg(debug_assertions)]
-    {
-        std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime").join(path)).ok()
-    }
-    #[cfg(not(debug_assertions))]
-    {
-        RUNTIME.get_file(path).map(|file| file.contents().to_vec())
     }
 }
 
@@ -109,7 +89,7 @@ fn module_script(state: &AppState, module: &str, rest: &str) -> PageResponse {
         if !crate::studio::libraries::is_vendor_file(file) {
             return PageResponse::not_found();
         }
-        return match std::fs::read(root.join(crate::studio::libraries::DIR).join(file)) {
+        return match page_sources::bytes(&root.join(crate::studio::libraries::DIR).join(file)) {
             Ok(body) => PageResponse::new(200, "text/javascript; charset=utf-8", body),
             Err(_) => PageResponse::not_found(),
         };
@@ -122,14 +102,14 @@ fn module_script(state: &AppState, module: &str, rest: &str) -> PageResponse {
         base.join("index.tsx"),
         base.join("index.ts"),
     ];
-    let Some(file) = candidates.iter().find(|candidate| candidate.is_file()) else {
+    let Some(file) = candidates.iter().find(|candidate| page_sources::is_file(candidate)) else {
         return PageResponse::not_found();
     };
     let name = file.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
     if !(name.ends_with(".ts") || name.ends_with(".tsx")) {
         return PageResponse::not_found();
     }
-    let Ok(source) = std::fs::read_to_string(file) else { return PageResponse::not_found() };
+    let Some(source) = page_sources::text(file) else { return PageResponse::not_found() };
     let depth = rest.matches('/').count();
     let script = match transpile::transpile_in(&source, &name, depth, &crate::studio::libraries::entries(&root)) {
         Ok(code) => code,
@@ -150,7 +130,7 @@ pub fn respond(state: &AppState, path: &str, prefix: &str, origin: &str) -> Page
         if file.contains("..") {
             return PageResponse::not_found();
         }
-        return match runtime_file(file) {
+        return match runtime::file(file) {
             Some(body) => PageResponse::new(200, content_type(file), body),
             None => PageResponse::not_found(),
         };

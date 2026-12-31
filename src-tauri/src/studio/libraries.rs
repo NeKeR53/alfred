@@ -20,6 +20,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::kernel::error::{AppError, AppResult};
+use crate::studio::adapters::npm::{self, Failure, Registry};
+use crate::studio::adapters::{page_sources, vendor};
 
 pub use crate::studio::api::DIR;
 const LOCK: &str = "libraries.json";
@@ -52,7 +54,7 @@ pub struct Library {
 /// Le fichier des librairies d’un module : absent, aucune librairie ; illisible ou abîmé, l’erreur.
 fn read_lock(module_dir: &Path) -> Result<Lock, String> {
     let path = module_dir.join(DIR).join(LOCK);
-    match crate::kernel::adapters::best_effort::read_if_exists(&path) {
+    match vendor::read_if_exists(&path) {
         Ok(None) => Ok(Lock::default()),
         Ok(Some(text)) => serde_json::from_str(&text).map_err(|error| format!("{} : {error}", path.display())),
         Err(error) => Err(format!("{} : {error}", path.display())),
@@ -87,7 +89,7 @@ pub fn altered_files(module_dir: &Path) -> Vec<String> {
     lock.files
         .iter()
         .filter(|(file, digest)| {
-            std::fs::read(module_dir.join(DIR).join(file)).map_or(true, |bytes| &sha256(&bytes) != *digest)
+            page_sources::bytes(&module_dir.join(DIR).join(file)).map_or(true, |bytes| &sha256(&bytes) != *digest)
         })
         .map(|(file, _)| file.clone())
         .collect()
@@ -291,23 +293,19 @@ pub struct Report {
     pub warnings: Vec<String>,
 }
 
-async fn get(client: &reqwest::Client, url: &str) -> AppResult<String> {
-    let response = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|error| AppError::new(format!("Téléchargement impossible ({url}) : {error}")))?;
-    let status = response.status();
-    if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        let detail: String = body.chars().take(300).collect();
-        return Err(AppError::new(format!("{url} a répondu {status} : {}", detail.trim())));
-    }
-    response.text().await.map_err(|error| AppError::new(format!("Lecture impossible ({url}) : {error}")))
+async fn get(registry: &Registry, url: &str) -> AppResult<String> {
+    npm::get(registry, url).await.map_err(|failure| match failure {
+        Failure::Unreachable(error) => AppError::new(format!("Téléchargement impossible ({url}) : {error}")),
+        Failure::Refused { status, body } => {
+            let detail: String = body.chars().take(300).collect();
+            AppError::new(format!("{url} a répondu {status} : {}", detail.trim()))
+        }
+        Failure::Unreadable(error) => AppError::new(format!("Lecture impossible ({url}) : {error}")),
+    })
 }
 
-async fn latest(client: &reqwest::Client, package: &str) -> AppResult<String> {
-    let text = get(client, &format!("{REGISTRY}/{package}/latest")).await.map_err(|error| {
+async fn latest(registry: &Registry, package: &str) -> AppResult<String> {
+    let text = get(registry, &format!("{REGISTRY}/{package}/latest")).await.map_err(|error| {
         AppError::new(format!("Paquet « {package} » introuvable sur npm. {}", error.message))
     })?;
     let value: serde_json::Value =
@@ -321,10 +319,10 @@ async fn latest(client: &reqwest::Client, package: &str) -> AppResult<String> {
 
 /// Remplace les librairies d’un module par `wanted` : télécharge tout, puis remplace `vendor/` d’un coup. Une version
 /// absente reprend celle déjà installée, sinon la dernière publiée. Une liste vide retire `vendor/`.
-pub async fn install(client: &reqwest::Client, module_dir: &Path, wanted: &[Wanted]) -> AppResult<Report> {
-    let vendor = module_dir.join(DIR);
+pub async fn install(registry: &Registry, module_dir: &Path, wanted: &[Wanted]) -> AppResult<Report> {
+    let folder = module_dir.join(DIR);
     if wanted.is_empty() {
-        crate::kernel::blocking::run(|| crate::kernel::adapters::best_effort::missing_ok(std::fs::remove_dir_all(&vendor)))?;
+        crate::kernel::blocking::run(|| vendor::remove(&folder))?;
         return Ok(Report { libraries: BTreeMap::new(), files: 0, bytes: 0, warnings: Vec::new() });
     }
     let installed = crate::kernel::blocking::run(|| lock(module_dir));
@@ -365,7 +363,7 @@ pub async fn install(client: &reqwest::Client, module_dir: &Path, wanted: &[Want
     }
     for (_, package, _) in &requested {
         if !versions.contains_key(package) {
-            let version = latest(client, package).await?;
+            let version = latest(registry, package).await?;
             versions.insert(package.clone(), version);
         }
     }
@@ -387,7 +385,7 @@ pub async fn install(client: &reqwest::Client, module_dir: &Path, wanted: &[Want
         if files.len() >= MAX_FILES {
             return Err(AppError::new(format!("Plus de {MAX_FILES} fichiers : la librairie est trop lourde pour une page.")));
         }
-        let source = get(client, &format!("{SOURCE}{path}")).await?;
+        let source = get(registry, &format!("{SOURCE}{path}")).await?;
         bytes += source.len();
         if bytes > MAX_BYTES {
             return Err(AppError::new(format!(
@@ -446,24 +444,20 @@ pub async fn install(client: &reqwest::Client, module_dir: &Path, wanted: &[Want
     // Écriture à côté, puis échange : une installation ratée laisse l’ancienne en place. Hors du fil asynchrone.
     let staging = module_dir.join(".vendor-new");
     let written = crate::kernel::blocking::run(|| -> AppResult<Lock> {
-        crate::kernel::adapters::best_effort::missing_ok(std::fs::remove_dir_all(&staging))?;
-        std::fs::create_dir_all(&staging)?;
         let mut lock = Lock { source: SOURCE.to_string(), ..Lock::default() };
         for (name, content) in files.values() {
-            std::fs::write(staging.join(name), content)?;
             lock.files.insert(name.clone(), sha256(content.as_bytes()));
         }
         for ((name, path), (_, package, _)) in entry_paths.iter().zip(&requested) {
             lock.libraries.insert(name.clone(), Library { version: versions[package].clone(), entry: local_name(path) });
         }
-        std::fs::write(staging.join(LOCK), serde_json::to_string_pretty(&lock).unwrap_or_default())?;
-        if vendor.exists() {
-            std::fs::remove_dir_all(&vendor)?;
-        }
-        std::fs::rename(&staging, &vendor)?;
+        let text = serde_json::to_string_pretty(&lock).unwrap_or_default();
+        let contents = files.values().map(|(name, content)| (name.as_str(), content.as_str()));
+        vendor::write_fresh(&staging, contents.chain([(LOCK, text.as_str())]))?;
+        vendor::replace(&staging, &folder)?;
         Ok(lock)
     })
-    .inspect_err(|_| crate::kernel::blocking::run(|| crate::kernel::adapters::best_effort::remove_dir_all(&staging)));
+    .inspect_err(|_| crate::kernel::blocking::run(|| vendor::discard(&staging)));
     let lock = written?;
     Ok(Report { libraries: lock.libraries, files: files.len(), bytes, warnings })
 }
@@ -534,12 +528,12 @@ mod tests {
     #[ignore]
     async fn installs_a_rich_text_editor() {
         let dir = tempfile::tempdir().unwrap();
-        let client = reqwest::Client::new();
+        let registry = Registry::from(reqwest::Client::new());
         let wanted: Vec<Wanted> = ["@tiptap/react", "@tiptap/starter-kit", "@tiptap/extension-table"]
             .iter()
             .map(|name| Wanted { name: name.to_string(), version: None })
             .collect();
-        let report = install(&client, dir.path(), &wanted).await.unwrap();
+        let report = install(&registry, dir.path(), &wanted).await.unwrap();
         println!("{report:#?}");
         assert!(report.files > 5);
         assert!(altered_files(dir.path()).is_empty());

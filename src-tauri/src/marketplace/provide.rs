@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use super::api::*;
 use crate::skills::api::UpdatePolicies;
+use crate::studio::api::PublishedSources;
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
 use crate::kernel::space::{Origin, Publication, Space};
@@ -15,7 +16,7 @@ use crate::{marketplace::module_lock, marketplace::update_policy};
 
 struct Shared;
 
-impl SharedModules for Shared {
+impl PublishedSources for Shared {
     fn addresses(&self, state: &AppState) -> AppResult<Vec<(String, String)>> {
         super::addresses(state)
     }
@@ -81,7 +82,7 @@ impl UpdatePolicies for Policies {
 
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 pub fn register(ports: &Ports) {
-    ports.provide::<dyn SharedModules>(Arc::new(Shared));
+    ports.provide::<dyn PublishedSources>(Arc::new(Shared));
     ports.provide::<dyn ModuleOrigins>(Arc::new(Lockfile));
     plugs().provide::<dyn InstalledFrom>(Arc::new(Lockfile));
     ports.provide::<dyn UpdatePolicies>(Arc::new(Policies));

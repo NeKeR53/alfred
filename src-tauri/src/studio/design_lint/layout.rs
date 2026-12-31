@@ -27,6 +27,7 @@ use oxc::ast::ast::{
 use oxc::ast_visit::{walk, Visit};
 use oxc::span::GetSpan;
 
+use super::reading::{Reading, READING_PARAGRAPHS};
 use super::{attribute, attribute_name, components, element_name, Body, DefaultExport, Returns};
 
 /// Blocs l’un sous l’autre dans une `Page` à partir desquels la pile est longue. D-404 ne fixe pas de nombre (« le
@@ -61,11 +62,6 @@ const BLOCKS: [&str; 17] = [
     "EmptyState",
     "Code",
 ];
-/// Ce qui fait d’une page un texte à lire ou une conversation : la colonne de 760 px lui convient (D-214, D-404).
-const READING: [&str; 7] =
-    ["Markdown", "MarkdownEditor", "HtmlContent", "DocumentViewer", "ChatTranscript", "ChatComposer", "ChatPage"];
-/// Paragraphes (`<Text as="p">` de `@alfred/kit`) à partir desquels une page est un texte à lire.
-const READING_PARAGRAPHS: usize = 3;
 /// Gabarits et blocs dont `actions` reçoit des `Action` : leur `primary` est une action principale de l’écran.
 const ACTION_OWNERS: [&str; 5] = ["Page", "ListPage", "DetailPage", "PageSection", "ActionBar"];
 /// Noms qui désignent une liste d’exemples à montrer (questions types, idées, premiers pas).
@@ -115,7 +111,7 @@ fn is_handler(name: &str) -> bool {
 }
 
 /// Noms importés d’une entrée (local → exporté).
-fn imported(program: &Program, from: &str) -> BTreeMap<String, String> {
+pub(super) fn imported(program: &Program, from: &str) -> BTreeMap<String, String> {
     let mut names = BTreeMap::new();
     for statement in &program.body {
         let Statement::ImportDeclaration(import) = statement else { continue };
@@ -151,7 +147,7 @@ fn declarators<'b, 'a>(statements: &'b [Statement<'a>], found: &mut BTreeMap<Str
 }
 
 /// Une valeur d’attribut écrite en texte : `"text"` ou `{"text"}`.
-fn literal(value: Option<&JSXAttributeValue>) -> Option<String> {
+pub(super) fn literal(value: Option<&JSXAttributeValue>) -> Option<String> {
     match value? {
         JSXAttributeValue::StringLiteral(text) => Some(text.value.to_string()),
         JSXAttributeValue::ExpressionContainer(container) => match container.expression.as_expression()?.without_parentheses() {
@@ -950,43 +946,6 @@ impl<'a> Visit<'a> for Scan<'_, '_, 'a> {
         }
         walk::walk_call_expression(self, call);
     }
-}
-
-/// Paragraphes et composants de lecture rendus par le fichier.
-struct Reading<'l> {
-    socle: &'l BTreeMap<String, String>,
-    kit: &'l BTreeMap<String, String>,
-    paragraphs: usize,
-    reading: bool,
-}
-
-impl<'a> Visit<'a> for Reading<'_> {
-    fn visit_jsx_element(&mut self, element: &JSXElement<'a>) {
-        if let JSXElementName::IdentifierReference(reference) = &element.opening_element.name {
-            let local = reference.name.as_str();
-            if self.socle.get(local).is_some_and(|name| READING.contains(&name.as_str())) {
-                self.reading = true;
-            }
-            let paragraph = literal(attribute(&element.opening_element, "as").and_then(|value| value.value.as_ref()));
-            if self.kit.get(local).is_some_and(|name| name == "Text") && paragraph.as_deref() == Some("p") {
-                self.paragraphs += 1;
-            }
-        }
-        walk::walk_jsx_element(self, element);
-    }
-}
-
-/// La page est un texte à lire ou une conversation (`Markdown`, `HtmlContent`, `ChatPage`… ou trois paragraphes) :
-/// la colonne étroite lui convient, et sa hauteur ne se juge pas comme celle d’une page de travail.
-pub fn is_reading(program: &Program) -> bool {
-    let mut socle = BTreeMap::new();
-    for entry in super::SOCLE_ENTRIES {
-        socle.extend(imported(program, entry));
-    }
-    let kit = imported(program, "@alfred/kit");
-    let mut reading = Reading { socle: &socle, kit: &kit, paragraphs: 0, reading: false };
-    reading.visit_program(program);
-    reading.reading || reading.paragraphs >= READING_PARAGRAPHS
 }
 
 /// Avertissements de mise en page d’une page de la zone principale : (position, message).

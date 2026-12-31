@@ -15,9 +15,10 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use crate::kernel::error::{arg, AppResult};
-use crate::platform::git;
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
+use crate::studio::adapters::space_git;
+use crate::studio::api::PublishedSources;
 
 /// Conversation au nom de laquelle le tableau de bord lance `check` : sans périmètre, comme l’utilisateur.
 const CHECKER: &str = "tableau-createur";
@@ -41,7 +42,7 @@ pub fn status(state: &AppState) -> AppResult<Value> {
         .filter(|(_, manifest)| !manifest.read_only())
         .collect();
     let repository = space_git(&space);
-    let shared = state.port::<dyn crate::marketplace::api::SharedModules>();
+    let shared = state.port::<dyn PublishedSources>();
     let rows: Vec<Value> = modules
         .iter()
         .map(|(id, manifest)| {
@@ -98,8 +99,7 @@ fn module_of(path: &str, prefix: &str) -> Option<String> {
 fn space_git(space: &Space) -> Result<SpaceGit, String> {
     let root = &space.root;
     let prefix = modules_prefix(space);
-    let status = git::run(root, &["status", "--porcelain=v1", "--untracked-files=all", "--", &prefix])
-        .map_err(|error| error.message)?;
+    let status = space_git::status(root, &prefix)?;
     let mut uncommitted: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for line in status.lines() {
         // « XY chemin » ; un renommage écrit « ancien -> nouveau » : le nouveau compte.
@@ -109,13 +109,11 @@ fn space_git(space: &Space) -> Result<SpaceGit, String> {
             uncommitted.entry(id).or_default().insert(path.to_string());
         }
     }
-    let upstream = git::run(root, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"])
-        .ok()
+    let upstream = space_git::upstream(root)
         .filter(|name| !name.is_empty());
     let mut unpushed: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     if upstream.is_some() {
-        let log = git::run(root, &["log", "--format=%x1e%H", "--name-only", "@{upstream}..HEAD", "--", &prefix])
-            .map_err(|error| error.message)?;
+        let log = space_git::unpushed_log(root, &prefix)?;
         for commit in log.split('\u{1e}').filter(|chunk| !chunk.trim().is_empty()) {
             let mut lines = commit.lines();
             let Some(hash) = lines.next().map(str::trim) else { continue };
@@ -161,6 +159,7 @@ async fn check(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::platform::git;
     use crate::accounts::clients::testing::{invoke, test_state};
 
     fn module(space: &Space, id: &str) {

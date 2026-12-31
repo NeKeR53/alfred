@@ -10,9 +10,13 @@
 //! socle-ui et du SDK (`shapes`). Une action d’arrêt a une icône pleine, et une
 //! courbe (`Sparkline`) porte sa valeur (D-435, D-437). Chaque remarque dit quoi écrire à la place.
 
+mod catalog;
+mod element_rules;
 mod layout;
 mod loading;
 mod mount;
+mod reading;
+mod roots;
 mod rows;
 mod shapes;
 pub(crate) use rows::with_appended_extension;
@@ -24,161 +28,16 @@ pub use rows::is_warning;
 pub use shapes::check_source;
 
 use oxc::allocator::Allocator;
-use oxc::ast::ast::{
-    ArrowFunctionBody, ArrowFunctionExpression, Declaration, ExportDefaultDeclarationKind, Expression, Function, FunctionBody,
-    ImportDeclarationSpecifier, ReturnStatement, Statement, JSXAttribute, JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild,
-    JSXElement, JSXElementName, JSXExpression, JSXOpeningElement, ObjectExpression, StringLiteral, TemplateLiteral,
-};
-use oxc::ast_visit::{walk, Visit};
+use oxc::ast::ast::ImportDeclarationSpecifier;
+use oxc::ast_visit::Visit;
 use oxc::parser::Parser;
 use oxc::span::SourceType;
 
+use crate::studio::adapters::{page_sources, socle};
 use crate::studio::transpile::Diagnostic;
-
-/// Balises HTML admises dans une page : sans apparence propre (DESIGN.md, règle 5).
-const ALLOWED_TAGS: [&str; 3] = ["form", "option", "optgroup"];
-
-/// Entrées de socle-ui qu’une page importe.
-const SOCLE_ENTRIES: [&str; 3] = ["socle-ui", "socle-ui/markdown", "socle-ui/markdown-editor"];
-
-/// Ce que devient chaque nom de l’ancienne `@alfred/ui` (DESIGN.md, section 15).
-const UI_REPLACEMENTS: [(&str, &str); 44] = [
-    ("CollectionPage", "`ListPage` de `socle-ui` (`title`, `rows`, `columns` typées, `filters`, `actions`, `rowActions`, `empty`)"),
-    ("DetailPanel", "`Drawer` de `socle-ui`, forme déclarative (`header`, `sections`, `isLoading`, `hasError`)"),
-    ("SettingsPage", "`Page` et `PageSection` de `socle-ui`, avec des `Toggle`, `Select`, `TextInput` qui s’appliquent tout de suite"),
-    ("openForm", "`useOpenForm()` de `socle-ui` (`await openForm({ title, fields, submitLabel, onSubmit })`)"),
-    ("openModal", "`Modal` de `socle-ui` (`isOpen`, `onOpenChange`, `title`, `footer`)"),
-    ("openSubpage", "`DetailPage` de `socle-ui` avec `back`, rendue à la place de la liste"),
-    ("confirmAction", "`useConfirm()` de `socle-ui`, ou une `Action` `danger`"),
-    ("ConfirmDialog", "`useConfirm()` de `socle-ui`, ou une `Action` `danger`"),
-    ("Modal", "`Modal` de `socle-ui` (options différentes : lire sa spec)"),
-    ("usePageState", "`usePageState` de `@alfred/sdk`"),
-    ("Page", "`Page` et `PageSection` de `socle-ui` (tableau de bord), ou `DetailPage` (un élément ouvert)"),
-    ("Section", "`PageSection` de `socle-ui`"),
-    ("Stack", "`Stack` de `@alfred/kit`"),
-    ("Row", "`Row` de `@alfred/kit`"),
-    ("Text", "`Text` de `@alfred/kit`"),
-    ("Heading", "le `title` d’une `PageSection`"),
-    ("Surface", "une `PageSection` de `socle-ui`"),
-    ("Grid", "`PageGrid` de `socle-ui` (blocs côte à côte, `columns` de 2 à 4), ou des `PageSection` empilées"),
-    ("FeedbackBanner", "`Alert` de `socle-ui` (encart dans la zone), ou une notification"),
-    ("DataTable", "`Table` de `socle-ui`, ou `ListPage` pour une collection"),
-    ("DataGrid", "`Table` de `socle-ui` (`density=\"compact\"`, `groupBy`)"),
-    ("ListItem", "`List` de `socle-ui` (`items`)"),
-    ("KeyValueList", "`Drawer` déclaratif (`fields`), ou `PropertyRow`"),
-    ("Spinner", "`ProgressBar` sans `value`, ou l’état `loading` du gabarit"),
-    ("LoadingSkeleton", "`Skeleton`, ou l’état `loading` du gabarit"),
-    ("Pagination", "`pagination` de `ListPage`"),
-    ("TextInput", "`TextInput` de `socle-ui`"),
-    ("SelectControl", "`Select` de `socle-ui`"),
-    ("CheckboxControl", "`Checkbox` de `socle-ui`"),
-    ("SwitchControl", "`Toggle` de `socle-ui`"),
-    ("RadioControl", "`RadioButtonGroup` de `socle-ui`"),
-    ("FormField", "le `label` du champ Socle (`TextInput label=…`)"),
-    ("Combobox", "`ComboBox` de `socle-ui`"),
-    ("MultiSelectCombobox", "`ComboBox selectionMode=\"multiple\"` de `socle-ui`"),
-    ("ChoiceGroup", "`RadioButtonGroup orientation=\"horizontal\"` dans un formulaire, `SegmentedControl` pour un mode d’affichage, des onglets fixes pour des vues"),
-    ("MenuButton", "`DropdownMenu` de `socle-ui` (`trigger`, `items`)"),
-    ("OverflowMenu", "une `Action` sans icône : les gabarits la rangent dans « … »"),
-    ("RefreshButton", "une `Action` « Actualiser » avec l’icône `RefreshCw`"),
-    ("AnchoredPanel", "`Popover` de `socle-ui`"),
-    ("Markdown", "`Markdown` de `socle-ui/markdown`"),
-    ("MarkdownEditor", "`MarkdownEditor` de `socle-ui/markdown-editor`"),
-    ("PageToolbar", "`toolbar` et `actions` de `Page`, ou `ListPage`"),
-    ("ObjectHeader", "`header` de `Drawer`, ou `DetailPage`"),
-    ("copyText", "`navigator.clipboard.writeText`"),
-];
-
-/// Librairies que socle-ui couvre déjà : la page prend le composant au lieu de la déclarer.
-const COVERED_LIBRARIES: [(&str, &str); 44] = [
-    ("@xterm/xterm", "`<Terminal label engine={loadTerminal} connection={…} />` (xterm.js fourni par `loadTerminal` de `@alfred/sdk`)"),
-    ("xterm", "`<Terminal label engine={loadTerminal} connection={…} />`"),
-    ("@xterm/addon-fit", "`<Terminal>`, qui s’ajuste seul à sa place"),
-    ("ansi-to-html", "`<LogViewer label lines={…} />`, qui lit les couleurs ANSI"),
-    ("ansi_up", "`<LogViewer label lines={…} />`, qui lit les couleurs ANSI"),
-    ("anser", "`<LogViewer label lines={…} />`, qui lit les couleurs ANSI"),
-    ("react-window", "`<LogViewer>` pour un journal, `<Table>` ou `ListPage` pour des lignes"),
-    ("react-virtualized", "`<LogViewer>`, `<Table>` ou `<TreeView>`, qui tiennent de longues listes"),
-    ("diff", "`<DiffView label before={…} after={…} />` (ou `patch={git.diff(…).text}`)"),
-    ("diff2html", "`<DiffView label patch={…} />`"),
-    ("react-diff-viewer", "`<DiffView label before={…} after={…} />`"),
-    ("react-diff-viewer-continued", "`<DiffView label before={…} after={…} />`"),
-    ("@codemirror/merge", "`<DiffView label before={…} after={…} />`"),
-    ("@codemirror/lang-markdown", "`<MarkdownEditor label value onChange />` de `socle-ui/markdown-editor`"),
-    ("@uiw/react-md-editor", "`<MarkdownEditor label value onChange />` de `socle-ui/markdown-editor`"),
-    ("@uiw/react-markdown-editor", "`<MarkdownEditor label value onChange />` de `socle-ui/markdown-editor`"),
-    ("@mdxeditor/editor", "`<MarkdownEditor label value onChange />` de `socle-ui/markdown-editor`"),
-    ("easymde", "`<MarkdownEditor label value onChange />` de `socle-ui/markdown-editor`"),
-    ("react-simplemde-editor", "`<MarkdownEditor label value onChange />` de `socle-ui/markdown-editor`"),
-    ("react-markdown", "`<Markdown>{texte}</Markdown>` de `socle-ui/markdown`"),
-    ("marked", "`<Markdown>{texte}</Markdown>` de `socle-ui/markdown`"),
-    ("markdown-it", "`<Markdown>{texte}</Markdown>` de `socle-ui/markdown`"),
-    ("pdfjs-dist", "`<DocumentViewer label data={…} loadPdf={loadPdf} />` (pdf.js fourni par `loadPdf` de `@alfred/sdk`)"),
-    ("react-pdf", "`<DocumentViewer label data={…} loadPdf={loadPdf} />`"),
-    ("dompurify", "`<HtmlContent label html={…} />`, qui nettoie le HTML reçu"),
-    ("sanitize-html", "`<HtmlContent label html={…} />`, qui nettoie le HTML reçu"),
-    ("react-arborist", "`<TreeView aria-label nodes loadChildren />`"),
-    ("react-complex-tree", "`<TreeView aria-label nodes loadChildren />`"),
-    ("rc-tree", "`<TreeView aria-label nodes loadChildren />`"),
-    ("react-accessible-treeview", "`<TreeView aria-label nodes loadChildren />`"),
-    ("@mui/x-tree-view", "`<TreeView aria-label nodes loadChildren />`"),
-    ("@tanstack/react-table", "`ListPage` (colonnes typées, tri, filtres), ou `<Table>`"),
-    ("@tanstack/react-virtual", "`<Table>`, `<LogViewer>` ou `<TreeView>`, qui tiennent de longues listes"),
-    ("ag-grid-react", "`<Table density=\"compact\" groupBy={…} />`, ou `ListPage`"),
-    ("ag-grid-community", "`<Table density=\"compact\" />`, ou `ListPage`"),
-    ("react-data-grid", "`<Table density=\"compact\" />`, ou `ListPage`"),
-    ("@glideapps/glide-data-grid", "`<Table density=\"compact\" />`, ou `ListPage`"),
-    ("@mui/x-data-grid", "`<Table>`, ou `ListPage`"),
-    ("sonner", "`useNotify()` de `socle-ui` ou `shell.notify` : Alfred affiche la notification"),
-    ("react-hot-toast", "`useNotify()` de `socle-ui` ou `shell.notify`"),
-    ("react-toastify", "`useNotify()` de `socle-ui` ou `shell.notify`"),
-    ("react-select", "`<Select>` ou `<ComboBox>` de `socle-ui`"),
-    ("react-modal", "`<Modal>` de `socle-ui`"),
-    ("@tanstack/react-query", "`useAlfredState` de `@alfred/sdk` pour une donnée d’un service (état partagé), `useAsync` sinon, et les états `loading`/`error` des gabarits"),
-];
-
-/// Librairies de composants « sans style » : socle-ui les enveloppe déjà, une page ne les prend pas.
-const HEADLESS: [&str; 8] = [
-    "react-aria",
-    "react-aria-components",
-    "@react-aria",
-    "@radix-ui",
-    "radix-ui",
-    "@headlessui/react",
-    "@ariakit/react",
-    "@base-ui-components/react",
-];
-
-/// Ce que la coquille ou l’hôte du cadre posent : une page ne le rend jamais.
-const SHELL_PARTS: [(&str, &str); 5] = [
-    ("AppShell", "la coquille d’Alfred : la page rend seulement son gabarit"),
-    ("Sidebar", "le menu de gauche d’Alfred ; une page ajoute des entrées avec `menu.setEntries` de `@alfred/sdk`"),
-    ("NotificationCenter", "la cloche d’Alfred ; une page notifie avec `useNotify()` ou `shell.notify`"),
-    ("SocleProvider", "l’hôte du cadre, qui enveloppe déjà la page"),
-    ("SettingsPage", "la fenêtre des Réglages d’Alfred ; une page des Réglages est une `Page` avec des `PageSection` (DESIGN.md, section 7)"),
-];
-
-/// Gabarits et blocs dont `actions` reçoit une liste d’`Action`.
-const ACTION_OWNERS: [&str; 6] = ["ListPage", "Page", "PageSection", "DetailPage", "DocumentViewer", "ActionBar"];
-
-/// Composants Socle qui demandent un nom accessible : (composant, attribut, exemple).
-const NAMED: [(&str, &str, &str); 7] = [
-    ("LogViewer", "label", "« Journal du build n° 42 »"),
-    ("Terminal", "label", "« Console du conteneur web »"),
-    ("DiffView", "label", "« Modifications de README.md »"),
-    ("DocumentViewer", "label", "« Facture F-2026-114 »"),
-    ("HtmlContent", "label", "« Message de Paul »"),
-    ("MarkdownEditor", "label", "« Contenu de la note »"),
-    ("TreeView", "aria-label", "« Dossiers »"),
-];
-
-/// Noms de l’icône lucide du carré vide (`Square` et ses alias) : vide sans `fill`, il se lit comme une case à
-/// cocher (socle-ui D-437). `CircleStop` (alias `StopCircle`) est une icône d’arrêt admise.
-const EMPTY_SQUARES: [&str; 3] = ["Square", "SquareIcon", "LucideSquare"];
-
-/// Mots qui disent un arrêt, cherchés en minuscules dans l’action ou le bouton qui porte l’icône : son libellé,
-/// `aria-label`, `title`, son `id` et le nom de sa fonction (`onPress: arreter`, `stopRun`).
-const STOP_WORDS: [&str; 5] = ["arrêt", "arret", "stop", "interromp", "abort"];
+use catalog::*;
+use element_rules::{attribute, attribute_name, element_name, Lint};
+use roots::{components, expression_body, panel_root_problem, Body, DefaultExport, Returns};
 
 /// Où la page est placée : ses règles en dépendent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,505 +48,6 @@ pub enum Placement {
     Settings,
     /// Une page du panneau de droite d’une autre page (`placement: { kind: "panel" }`).
     Panel,
-}
-
-struct Lint<'s> {
-    source: &'s str,
-    /// La page importe une librairie npm : elle peut lui donner un conteneur (`<div ref>`), les balises HTML n’y
-    /// sont donc pas relevées.
-    uses_library: bool,
-    /// Noms locaux importés de socle-ui (nom local → nom exporté).
-    socle: BTreeMap<String, String>,
-    /// La page est placée dans les Réglages (`placement: { kind: "settings" }`).
-    settings: bool,
-    /// Où la page est placée (zone principale, Réglages, panneau de droite).
-    placement: Placement,
-    /// Éléments JSX qui entourent celui qu’on relit (nom Socle quand il vient de socle-ui).
-    stack: Vec<String>,
-    /// Profondeur des attributs où un `Button` est à sa place (pied de `Modal`, action d’`EmptyState`…).
-    button_allowed: u32,
-    /// Composants de socle-ui rendus par la page.
-    rendered: BTreeSet<String>,
-    /// Un gabarit de la page montre le cadre de dépôt (`isDraggingFiles`).
-    drop_frame: bool,
-    /// Noms locaux importés de `lucide-react` (nom local → nom exporté).
-    lucide: BTreeMap<String, String>,
-    /// `client` du SDK : son nom dans le fichier, où il est importé, ses usages permis et s’il en a un autre.
-    client: Option<(String, u32)>,
-    client_listed: BTreeSet<u32>,
-    client_called: bool,
-    /// Texte de chaque objet littéral et de chaque élément JSX qui entoure celui qu’on relit (pour un élément : sa
-    /// balise ouvrante et son texte direct). Le dernier est l’action ou le bouton qui porte une icône.
-    contexts: Vec<String>,
-    found: Vec<Diagnostic>,
-}
-
-/// Gabarits qui montrent le cadre de dépôt de toute la page (`isDraggingFiles` ; socle-ui D-382, D-416, D-418).
-const DROP_TEMPLATES: [&str; 3] = ["ListPage", "Page", "ChatPage"];
-
-/// Attributs où un `Button` de socle-ui est à sa place : (élément, attribut). Ailleurs, une `Action` passée au
-/// gabarit (DESIGN.md, règle 2 ; spec Button, Modal, EmptyState, Drawer).
-const BUTTON_SLOTS: [(&str, &str); 4] = [("Modal", "footer"), ("Dialog", "footer"), ("EmptyState", "action"), ("Section", "footer")];
-
-fn element_name(name: &JSXElementName) -> Option<(String, bool)> {
-    match name {
-        JSXElementName::Identifier(identifier) => Some((identifier.name.to_string(), true)),
-        JSXElementName::IdentifierReference(reference) => Some((reference.name.to_string(), false)),
-        JSXElementName::MemberExpression(member) => Some((member.property.name.to_string(), false)),
-        JSXElementName::NamespacedName(_) | JSXElementName::ThisExpression(_) => None,
-    }
-}
-
-fn attribute_name(attribute: &JSXAttribute) -> Option<String> {
-    match &attribute.name {
-        JSXAttributeName::Identifier(identifier) => Some(identifier.name.to_string()),
-        JSXAttributeName::NamespacedName(_) => None,
-    }
-}
-
-fn attribute<'b, 'a>(opening: &'b JSXOpeningElement<'a>, wanted: &str) -> Option<&'b JSXAttribute<'a>> {
-    opening.attributes.iter().find_map(|item| match item {
-        JSXAttributeItem::Attribute(attribute) if attribute_name(attribute).as_deref() == Some(wanted) => {
-            Some(&**attribute)
-        }
-        _ => None,
-    })
-}
-
-/// Texte écrit dans un élément JSX (ses enfants texte et ses chaînes), pour juger son libellé.
-fn element_text(source: &str, element: &JSXElement) -> String {
-    let mut text = String::new();
-    for child in &element.children {
-        match child {
-            JSXChild::Text(found) => text.push_str(found.value.as_str()),
-            JSXChild::ExpressionContainer(container) => {
-                let span = container.span;
-                text.push_str(source.get(span.start as usize..span.end as usize).unwrap_or_default().trim_matches(['{', '}', '"', '\'', '`', ' ']));
-            }
-            _ => {}
-        }
-    }
-    if let Some(label) = attribute(&element.opening_element, "label") {
-        if let Some(JSXAttributeValue::StringLiteral(value)) = &label.value {
-            text.push_str(value.value.as_str());
-        }
-    }
-    text
-}
-
-fn is_color(text: &str) -> bool {
-    let lower = text.to_ascii_lowercase();
-    if ["rgb(", "rgba(", "hsl(", "hsla(", "oklch(", "oklab(", "lab(", "lch(", "hwb("].iter().any(|f| lower.contains(f)) {
-        return true;
-    }
-    let bytes = lower.as_bytes();
-    let mut index = 0;
-    while let Some(offset) = lower[index..].find('#') {
-        let start = index + offset + 1;
-        let digits = bytes[start..].iter().take_while(|byte| byte.is_ascii_hexdigit()).count();
-        let after = bytes.get(start + digits).copied();
-        let ends = after.is_none_or(|byte| !(byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_'));
-        // Un fragment d’adresse (`#section`) n’est pas une couleur : seules 3, 4, 6 ou 8 chiffres hexadécimaux.
-        if ends && matches!(digits, 3 | 4 | 6 | 8) && (start < 2 || bytes[start - 2] != b'&') {
-            return true;
-        }
-        index = start;
-    }
-    false
-}
-
-impl Lint<'_> {
-    fn report(&mut self, offset: u32, message: String) {
-        let offset = (offset as usize).min(self.source.len());
-        let before = &self.source[..offset];
-        let line = before.bytes().filter(|byte| *byte == b'\n').count() as u32 + 1;
-        let column = before.rsplit('\n').next().map_or(0, |text| text.chars().count()) as u32 + 1;
-        // Une même remarque à la même ligne n’est dite qu’une fois.
-        if self.found.iter().any(|known| known.line == Some(line) && known.message == message) {
-            return;
-        }
-        self.found.push(Diagnostic { message, line: Some(line), column: Some(column) });
-    }
-
-    fn socle_name(&self, local: &str) -> Option<&str> {
-        self.socle.get(local).map(String::as_str)
-    }
-
-    fn check_element(&mut self, element: &JSXElement) {
-        let opening = &element.opening_element;
-        let Some((local, intrinsic)) = element_name(&opening.name) else { return };
-        let start = opening.span.start;
-        // Un composant Socle se reconnaît par son import, même renommé (`Button as B`).
-        let name = self.socle_name(&local).map(str::to_string).unwrap_or_else(|| local.clone());
-        let from_socle = self.socle.contains_key(&local);
-
-        // Jamais de cartes (`coquille.json`, « interdits ») : `Card`, `StatusTiles`, une `PageSection` encadrée.
-        if from_socle {
-            if let Some(item) = crate::space::api::coquille::forbidden_component(&name) {
-                self.report(
-                    start,
-                    format!(
-                        "Jamais de cartes : `<{local}>` refusé. {}. À la place : {} (docs/alfred/guides/regles-page.md, « Jamais de cartes »).",
-                        item.raison, item.a_la_place
-                    ),
-                );
-            }
-            for item in crate::space::api::coquille::get().interdits.options.iter().filter(|item| item.composant == name) {
-                if let Some(found) = attribute(opening, &item.option) {
-                    self.report(
-                        found.span.start,
-                        format!(
-                            "Jamais de cartes : `{}` sur `<{local}>` refusé. {}. À la place : {}.",
-                            item.option, item.raison, item.a_la_place
-                        ),
-                    );
-                }
-            }
-        }
-
-        for forbidden in ["style", "className"] {
-            if let Some(found) = attribute(opening, forbidden) {
-                let what = if from_socle { "un composant de socle-ui" } else { "une page" };
-                self.report(
-                    found.span.start,
-                    format!(
-                        "Style propre interdit : `{forbidden}` sur `<{local}>` ({what}). Régler les options du composant (`variant`, `size`, `tone`, `width`, `density`) ou composer avec `Stack` et `Row` de `@alfred/kit` (DESIGN.md, règle 5)."
-                    ),
-                );
-            }
-        }
-
-        if intrinsic && !self.uses_library && !ALLOWED_TAGS.contains(&name.as_str()) {
-            let instead = match name.as_str() {
-                "div" | "section" | "header" | "footer" | "main" | "aside" | "nav" => {
-                    "un gabarit (`Page` et `PageSection`, `ListPage`, `DetailPage`), ou `Stack` et `Row` de `@alfred/kit`"
-                }
-                "span" | "p" | "strong" | "em" | "small" | "b" | "i" | "label" => "`Text` de `@alfred/kit`",
-                "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => "le `title` d’une `PageSection` (le nom de la page est dans la barre du haut)",
-                "button" => "une `Action` passée au gabarit, ou `Button` / `IconButton` de `socle-ui`",
-                "a" => "`Link` de `socle-ui`",
-                "input" => "`TextInput`, `Checkbox`, `Toggle` ou `RadioButtonGroup` de `socle-ui`",
-                "select" => "`Select` de `socle-ui`",
-                "textarea" => "`TextArea` de `socle-ui`",
-                "table" | "thead" | "tbody" | "tr" | "td" | "th" => "`Table` de `socle-ui`, ou `ListPage`",
-                "ul" | "ol" | "li" => "`List` de `socle-ui`",
-                "dl" | "dt" | "dd" => "les `fields` d’un `Drawer`",
-                "hr" => "`Separator` de `socle-ui`",
-                "pre" | "code" => "`Code` de `socle-ui` (un journal : `LogViewer` ; une console : `Terminal`)",
-                "img" => "`DocumentViewer` de `socle-ui` (ou `Avatar` pour une personne)",
-                "style" => "les tokens de socle-ui : une page n’a pas de feuille de style",
-                _ => "un composant de `socle-ui`",
-            };
-            self.report(start, format!("Balise HTML `<{name}>` dans une page : utiliser {instead} (DESIGN.md, règle 5)."));
-        }
-
-        if !intrinsic {
-            if let Some((_, instead)) = SHELL_PARTS.iter().find(|(part, _)| *part == name) {
-                if from_socle {
-                    self.report(start, format!("`<{name}>` n’a pas sa place dans une page : c’est {instead}."));
-                }
-            }
-        }
-
-        for (component, wanted, example) in NAMED {
-            if name == component && from_socle && attribute(opening, wanted).is_none() {
-                self.report(
-                    start,
-                    format!(
-                        "`<{name}>` sans `{wanted}` : nommer ce qu’il montre ({example}), lu par les lecteurs d’écran (spec {name})."
-                    ),
-                );
-            }
-        }
-        if name == "Terminal" && from_socle && attribute(opening, "engine").is_none() {
-            self.report(
-                start,
-                "`<Terminal>` sans moteur : `engine={loadTerminal}` (de `@alfred/sdk`), puis `connection={{ send, subscribe }}` pour le brancher au programme (DESIGN.md, section 8).".to_string(),
-            );
-        }
-        if name == "DiffView"
-            && from_socle
-            && attribute(opening, "patch").is_none()
-            && (attribute(opening, "before").is_none() || attribute(opening, "after").is_none())
-        {
-            self.report(
-                start,
-                "`<DiffView>` sans contenu : `before` et `after` (deux textes) ou `patch` (le `text` de `git.diff`) (spec DiffView).".to_string(),
-            );
-        }
-        if name == "DocumentViewer" && from_socle && attribute(opening, "loadPdf").is_none() {
-            self.report(
-                start,
-                "`<DocumentViewer>` sans `loadPdf` : un PDF resterait en erreur. Passer `loadPdf={loadPdf}` (de `@alfred/sdk`) (DESIGN.md, section 8).".to_string(),
-            );
-        }
-
-        // Dans Alfred, le système capte le glisser-déposer : le cadre d’une page ne reçoit jamais `onDropFiles`.
-        if from_socle && DROP_TEMPLATES.contains(&name.as_str()) {
-            if attribute(opening, "onDropFiles").is_some() {
-                self.report(
-                    start,
-                    format!(
-                        "`onDropFiles` de `<{name}>` ne reçoit rien dans Alfred : le système capte le dépôt, le cadre d’une page ne le voit pas. Écrire `const depot = useFileDrop({{ accept, onFiles }})` (de `@alfred/sdk`) et `isDraggingFiles={{depot.isDraggingFiles}}` sur le gabarit (SDK.md, section 9)."
-                    ),
-                );
-            }
-            if attribute(opening, "isDraggingFiles").is_some() {
-                self.drop_frame = true;
-            }
-        }
-
-        if from_socle {
-            self.rendered.insert(name.clone());
-        }
-
-        // Une action d’arrêt a une icône pleine : le carré vide de lucide se lit comme une case à cocher (D-437).
-        // Heuristique : un `Square` sans `fill` (ou `fill="none"`) dont l’action ou le bouton qui le porte (objet
-        // littéral ou élément JSX le plus proche) parle d’arrêt. Un carré décoratif ou une case ne bloque pas.
-        let lucide = self.lucide.get(&local).map(String::as_str);
-        if lucide.is_some_and(|icon| EMPTY_SQUARES.contains(&icon)) {
-            let filled = attribute(opening, "fill").is_some_and(|fill| match &fill.value {
-                Some(JSXAttributeValue::StringLiteral(value)) => !matches!(value.value.as_str(), "none" | "transparent" | ""),
-                _ => true,
-            });
-            let stops = self.contexts.last().is_some_and(|around| {
-                let around = around.to_lowercase();
-                STOP_WORDS.iter().any(|word| around.contains(word))
-            });
-            if !filled && stops {
-                self.report(
-                    start,
-                    format!("Icône d’arrêt vide : refusée. `<{local}>` de lucide sans `fill` est un carré vide, qui se lit comme une case à cocher. Écrire `<{local} fill=\"currentColor\" />` ou prendre `CircleStop`, avec le libellé « Arrêter » en info-bulle et une confirmation (recette `TrackingBoard`, D-437)."),
-                );
-            }
-        }
-
-        // Une courbe porte sa dernière valeur et son unité, sinon elle décore sans informer (D-435).
-        if name == "Sparkline" && from_socle && attribute(opening, "formatValue").is_none() {
-            self.report(
-                start,
-                "`<Sparkline>` sans `formatValue` : refusée. Une courbe porte sa dernière valeur et son unité, sinon elle ne s’affiche pas. Passer `formatValue` (« 4 min », « 86 k€ »), et `fromZero` pour une durée, une taille ou un compte. Un chiffre clé avec sa courbe : `Card variant=\"metric\"` et `trend` (spec Chart, D-435).".to_string(),
-            );
-        }
-        if name == "Button"
-            && from_socle
-            && !self.stack.is_empty()
-            && self.button_allowed == 0
-            && !self.stack.iter().any(|around| around == "Popover")
-        {
-            self.report(
-                start,
-                "`<Button>` posé dans le contenu de la page : refusé. Un bouton n’a sa place qu’au pied d’une `Modal`, dans l’action d’un `EmptyState`, au pied d’une section de `Drawer` ou dans un `Popover`. Ailleurs, décrire une `Action` (`{ id, label, icon, onPress, primary }`) et la passer au gabarit de sa zone : `actions` de `ListPage`, `DetailPage`, `Page` ou `PageSection`, `rowActions`, `header.actions` du `Drawer` (PLACEMENT.md, section 6 ; DESIGN.md, règle 2).".to_string(),
-            );
-        }
-        if name == "Tabs" && from_socle {
-            self.report(
-                start,
-                "`<Tabs>` dans le contenu de la page : refusé. Les onglets sont ceux de la barre du haut, dessinés par Alfred (spec Tabs, « Exclus » : pas d’onglets dans le contenu). Une vue de la section est un onglet fixe (`place_page` avec `{ \"kind\": \"tab\" }`), un élément ouvert un onglet fermable (`views.open`) ; un mode d’affichage ou une période, un `SegmentedControl` dans la `toolbar` de `Page` (PLACEMENT.md, section 5).".to_string(),
-            );
-        }
-
-        // Zones strictes (PLACEMENT.md, section 2 ; layout-rules de socle-ui) : le contenu porte le gabarit, et rien
-        // d’autre. Le retour, le changement de page et les vues sont dans la barre du haut, l’élément choisi au panneau.
-        if from_socle
-            && matches!(name.as_str(), "Button" | "IconButton" | "Link")
-            && self.button_allowed == 0
-            && !self.stack.iter().any(|around| matches!(around.as_str(), "Popover" | "Modal" | "Dialog" | "DropdownMenu"))
-        {
-            let press = attribute(opening, "onPress")
-                .and_then(|found| self.source.get(found.span.start as usize..found.span.end as usize))
-                .unwrap_or_default();
-            let label = element_text(self.source, element);
-            let navigates = ["navigate(", "views.close(", "views.open(", "history.back", "openWindow("]
-                .iter()
-                .any(|call| press.contains(call));
-            let back = ["Retour", "Précédent", "Revenir", "←"].iter().any(|word| label.trim_start().starts_with(word));
-            if navigates || back {
-                self.report(
-                    start,
-                    format!(
-                        "Navigation dans le contenu : refusée (`<{name}>` qui {}). Le retour et le changement de page sont dans la barre du haut : `back` de `DetailPage`, les onglets de vues (`views.open`, onglets fixes), les entrées du menu. Un élément s’ouvre par `onOpen` du gabarit, une autre page par une action du gabarit (à droite de son bandeau) (PLACEMENT.md, section 5).",
-                        if back { "ramène en arrière" } else { "change de page ou de vue" }
-                    ),
-                );
-            }
-        }
-        if from_socle && self.placement == Placement::Page {
-            let inside = |names: &[&str]| self.stack.iter().any(|around| names.contains(&around.as_str()));
-            let in_overlay = inside(&["Drawer", "Modal", "Dialog", "Popover"]);
-            let in_block = inside(&["PageGrid", "PageSection", "Page"]);
-            if name == "PropertyRow" && !in_overlay {
-                self.report(
-                    start,
-                    "`<PropertyRow>` dans le contenu de la page : refusé. Les propriétés de l’élément choisi vont au panneau de droite (`Drawer`, `place_page` avec `{ \"kind\": \"panel\" }`), que la page nourrit par `shell.publish` (PLACEMENT.md, section 2 ; DESIGN.md, section 6).".to_string(),
-                );
-            }
-            if matches!(name.as_str(), "DetailPage" | "ListPage") && in_block {
-                self.report(
-                    start,
-                    format!(
-                        "`<{name}>` posée dans un bloc : refusé. Une liste et la fiche d’un élément ne vont pas côte à côte dans le contenu : la liste prend toute la page (`ListPage`), la fiche de l’élément choisi va au panneau de droite, l’élément ouvert en entier dans un onglet (`views.open` puis `DetailPage`) (recette `ListDetail`, PLACEMENT.md, section 2)."
-                    ),
-                );
-            }
-        }
-
-        if from_socle && matches!(name.as_str(), "Button" | "IconButton" | "Link") && attribute(opening, "onClick").is_some() {
-            self.report(
-                start,
-                format!("`onClick` n’existe pas sur `<{name}>` de socle-ui : écrire `onPress` (spec {name})."),
-            );
-        }
-
-        if ACTION_OWNERS.contains(&name.as_str()) || (PANEL_ROOTS.contains(&name.as_str()) && from_socle) {
-            if let Some(actions) = attribute(opening, "actions") {
-                let jsx = match &actions.value {
-                    Some(JSXAttributeValue::Element(_) | JSXAttributeValue::Fragment(_)) => true,
-                    Some(JSXAttributeValue::ExpressionContainer(container)) => matches!(
-                        container.expression,
-                        JSXExpression::JSXElement(_) | JSXExpression::JSXFragment(_)
-                    ),
-                    _ => false,
-                };
-                if jsx {
-                    self.report(
-                        actions.span.start,
-                        format!(
-                            "`actions` de `<{name}>` reçoit une liste d’`Action` (`{{ id, label, icon, onPress, primary, danger }}`), pas des boutons : le gabarit choisit icône, texte ou menu « … » (DESIGN.md, section 4)."
-                        ),
-                    );
-                }
-            }
-        }
-
-        if self.settings && from_socle {
-            if name == "Page" {
-                if let Some(width) = attribute(opening, "width") {
-                    self.report(
-                        width.span.start,
-                        "Une page des Réglages prend toute la largeur de la rubrique : retirer `width` de `<Page>` (DESIGN.md, section 7).".to_string(),
-                    );
-                }
-            }
-            if name == "FormPage" {
-                self.report(
-                    start,
-                    "Pas de `<FormPage>` dans les Réglages : un réglage s’applique tout de suite (`Toggle`, `Select`, `TextInput` qui enregistre à la sortie du champ) ; une saisie plus longue passe par `useOpenForm()` depuis un bouton (DESIGN.md, section 7).".to_string(),
-                );
-            }
-        }
-    }
-
-    /// Un panneau de droite n’attend rien et ne configure rien : le détail n’existe qu’avec un élément choisi, les
-    /// autres usages montrent leur contenu tout de suite.
-    fn check_panel_wait(&mut self, offset: u32, text: &str) {
-        if self.placement != Placement::Panel {
-            return;
-        }
-        let lower = text.to_lowercase();
-        if ["sélectionnez", "selectionnez", "aucun élément sélectionné", "configurer un compte", "cliquez sur"]
-            .iter()
-            .any(|wait| lower.contains(wait))
-        {
-            self.report(
-                offset,
-                format!("Texte d’attente dans le panneau de droite : refusé (« {} »). Un panneau de détail n’existe que quand un élément est choisi : Alfred ne l’affiche pas sans sélection. Un autre panneau (assistant, outils, aperçu, activité) montre son contenu tout de suite, ou l’état vide de son composant. La configuration d’un compte se fait dans la page (guides/page.md, « Le panneau de droite »).", text.trim()),
-            );
-        }
-    }
-
-    fn check_text(&mut self, offset: u32, text: &str) {
-        if is_color(text) {
-            self.report(
-                offset,
-                "Couleur en dur interdite : le sens passe par un ton (`tone` d’un `Badge`, statut d’une colonne), et une librairie reçoit les tokens Socle (`var(--fg)`, `var(--accent)`, `var(--line)`) (DESIGN.md, règle 5).".to_string(),
-            );
-        }
-    }
-}
-
-impl<'a> Visit<'a> for Lint<'_> {
-    fn visit_jsx_element(&mut self, element: &JSXElement<'a>) {
-        self.check_element(element);
-        let name = element_name(&element.opening_element.name)
-            .map(|(local, _)| self.socle_name(&local).map(str::to_string).unwrap_or(local))
-            .unwrap_or_default();
-        self.stack.push(name);
-        let opening = element.opening_element.span;
-        let mut around = self.source.get(opening.start as usize..opening.end as usize).unwrap_or_default().to_string();
-        around.push_str(&element_text(self.source, element));
-        self.contexts.push(around);
-        walk::walk_jsx_element(self, element);
-        self.contexts.pop();
-        self.stack.pop();
-    }
-
-    fn visit_object_expression(&mut self, object: &ObjectExpression<'a>) {
-        let span = object.span;
-        self.contexts.push(self.source.get(span.start as usize..span.end as usize).unwrap_or_default().to_string());
-        walk::walk_object_expression(self, object);
-        self.contexts.pop();
-    }
-
-    fn visit_jsx_attribute(&mut self, attribute: &JSXAttribute<'a>) {
-        let owner = self.stack.last().map(String::as_str).unwrap_or_default();
-        let slot = attribute_name(attribute)
-            .is_some_and(|name| BUTTON_SLOTS.iter().any(|(element, wanted)| *element == owner && *wanted == name));
-        if slot {
-            self.button_allowed += 1;
-        }
-        walk::walk_jsx_attribute(self, attribute);
-        if slot {
-            self.button_allowed -= 1;
-        }
-    }
-
-    fn visit_string_literal(&mut self, literal: &StringLiteral<'a>) {
-        self.check_text(literal.span.start, literal.value.as_str());
-        self.check_panel_wait(literal.span.start, literal.value.as_str());
-    }
-
-    fn visit_template_literal(&mut self, literal: &TemplateLiteral<'a>) {
-        for quasi in &literal.quasis {
-            self.check_text(quasi.span.start, quasi.value.raw.as_str());
-            self.check_panel_wait(quasi.span.start, quasi.value.raw.as_str());
-        }
-        walk::walk_template_literal(self, literal);
-    }
-
-    /// Tout usage du `client` du SDK autre que `client(id).instances()`.
-    fn visit_identifier_reference(&mut self, identifier: &oxc::ast::ast::IdentifierReference<'a>) {
-        let is_client = self.client.as_ref().is_some_and(|(name, _)| name == identifier.name.as_str());
-        if is_client && !self.client_listed.contains(&identifier.span.start) {
-            self.client_called = true;
-        }
-    }
-
-    /// Une valeur typée se formate par son `type` (colonne, champ, `FormattedValue`), pas par la page.
-    fn visit_static_member_expression(&mut self, member: &oxc::ast::ast::StaticMemberExpression<'a>) {
-        if let (Expression::CallExpression(call), "instances") = (&member.object, member.property.name.as_str()) {
-            if let Expression::Identifier(callee) = &call.callee {
-                if self.client.as_ref().is_some_and(|(name, _)| name == callee.name.as_str()) {
-                    self.client_listed.insert(callee.span.start);
-                }
-            }
-        }
-        let name = member.property.name.as_str();
-        if ["toLocaleDateString", "toLocaleTimeString", "toLocaleString", "DateTimeFormat", "NumberFormat", "RelativeTimeFormat"].contains(&name) {
-            self.report(
-                member.span.start,
-                format!("Avertissement : la page formate une valeur elle-même (`{name}`). Une date, une durée, un montant ou un nombre passe brut avec son `type` : colonne de `ListPage` ou de `Table`, champ de `Drawer`, `meta` typée, ou `<FormattedValue type=\"relative\" value={{…}} />` (DESIGN.md, section 11)."),
-            );
-        }
-        walk::walk_static_member_expression(self, member);
-    }
-
-    fn visit_jsx_child(&mut self, child: &JSXChild<'a>) {
-        if let JSXChild::Text(text) = child {
-            self.check_text(text.span.start, text.value.as_str());
-        }
-        walk::walk_jsx_child(self, child);
-    }
 }
 
 fn matches_library(source: &str, library: &str) -> bool {
@@ -706,9 +66,9 @@ pub fn lint(source: &str, placement: Placement) -> Vec<Diagnostic> {
 
 /// Remarques de design sur le fichier d’une page, en suivant les composants qu’elle importe du module (`./…`).
 pub fn lint_file(path: &Path, placement: Placement) -> Vec<Diagnostic> {
-    let Ok(source) = std::fs::read_to_string(path) else { return Vec::new() };
+    let Some(source) = page_sources::text(path) else { return Vec::new() };
     crate::studio::transpile::on_a_deep_stack(|| {
-        let read = |file: &Path| std::fs::read_to_string(file).ok();
+        let read = |file: &Path| page_sources::text(file);
         lint_with(&source, placement, path, &rows::Sources::new(&read))
     })
 }
@@ -716,18 +76,18 @@ pub fn lint_file(path: &Path, placement: Placement) -> Vec<Diagnostic> {
 /// Sources des fichiers du module que la page importe (`../lib/…`), de proche en proche.
 pub fn imported_sources(path: &Path) -> Vec<String> {
     crate::studio::transpile::on_a_deep_stack(|| {
-        let read = |file: &Path| std::fs::read_to_string(file).ok();
+        let read = |file: &Path| page_sources::text(file);
         mount::imported_sources(path, &read)
     })
 }
 
 /// La page est un texte à lire ou une conversation : l’examen de sa capture ne juge ni sa hauteur ni sa largeur.
 pub fn is_reading_file(path: &Path) -> bool {
-    let Ok(source) = std::fs::read_to_string(path) else { return false };
+    let Some(source) = page_sources::text(path) else { return false };
     crate::studio::transpile::on_a_deep_stack(|| {
         let allocator = Allocator::default();
         let parsed = Parser::new(&allocator, &source, SourceType::tsx()).parse();
-        !parsed.fatal_error && layout::is_reading(&parsed.program)
+        !parsed.fatal_error && reading::is_reading(&parsed.program)
     })
 }
 
@@ -775,14 +135,14 @@ fn lint_with(source: &str, placement: Placement, path: &Path, sources: &rows::So
             })
         };
         if SOCLE_ENTRIES.contains(&source_name) {
-            let exported = crate::platform::socle_ui::exports(source_name);
+            let exported = socle::exports(source_name);
             for (local, imported, offset) in named() {
-                if let Some(current) = crate::platform::socle_ui::replacement(&imported) {
+                if let Some(current) = socle::replacement(&imported) {
                     lint.report(
                         offset,
                         format!(
                             "Avertissement : `{imported}` est l’ancien nom de `{current}` (socle-ui {}) ; il disparaîtra en 2.0.0. Importer et écrire `{current}` (DESIGN.md, section 8 ; D-336).",
-                            crate::platform::socle_ui::VERSION
+                            socle::version()
                         ),
                     );
                 } else if !exported.is_empty() && !exported.contains(&imported.as_str()) {
@@ -790,7 +150,7 @@ fn lint_with(source: &str, placement: Placement, path: &Path, sources: &rows::So
                         offset,
                         format!(
                             "`{imported}` n’existe pas dans `{source_name}` (socle-ui {}) : la page échouerait. Prendre un composant du catalogue (DESIGN.md, section 8, et sa spec dans docs/alfred/socle/specs/) ; si aucun ne convient, demander à l’utilisateur avant de construire (PLACEMENT.md, section 9).",
-                            crate::platform::socle_ui::VERSION
+                            socle::version()
                         ),
                     );
                 }
@@ -921,215 +281,6 @@ fn lint_with(source: &str, placement: Placement, path: &Path, sources: &rows::So
 }
 
 /// Corps d’une fonction de composant du fichier : sa liste d’instructions, ou l’expression rendue d’une flèche.
-enum Body<'b, 'a> {
-    Statements(&'b FunctionBody<'a>),
-    Expression(&'b Expression<'a>),
-}
-
-fn function_body<'b, 'a>(function: &'b Function<'a>) -> Option<Body<'b, 'a>> {
-    function.body.as_deref().map(Body::Statements)
-}
-
-fn arrow_body<'b, 'a>(arrow: &'b ArrowFunctionExpression<'a>) -> Option<Body<'b, 'a>> {
-    match &arrow.body {
-        ArrowFunctionBody::FunctionBody(body) => Some(Body::Statements(body)),
-        other => other.as_expression().map(Body::Expression),
-    }
-}
-
-fn expression_body<'b, 'a>(expression: &'b Expression<'a>) -> Option<Body<'b, 'a>> {
-    match expression.without_parentheses() {
-        Expression::ArrowFunctionExpression(arrow) => arrow_body(arrow),
-        Expression::FunctionExpression(function) => function_body(function),
-        _ => None,
-    }
-}
-
-/// Expressions rendues par un corps, sans entrer dans les fonctions qu’il déclare.
-#[derive(Default)]
-struct Returns<'b, 'a> {
-    found: Vec<&'b Expression<'a>>,
-}
-
-impl<'b, 'a> Returns<'b, 'a> {
-    fn of(body: &Body<'b, 'a>) -> Vec<&'b Expression<'a>> {
-        match body {
-            Body::Expression(expression) => vec![*expression],
-            Body::Statements(body) => {
-                let mut returns = Returns::default();
-                for statement in &body.statements {
-                    returns.statement(statement);
-                }
-                returns.found
-            }
-        }
-    }
-
-    fn statement(&mut self, statement: &'b Statement<'a>) {
-        match statement {
-            Statement::ReturnStatement(ret) => self.ret(ret),
-            Statement::BlockStatement(block) => block.body.iter().for_each(|inner| self.statement(inner)),
-            Statement::IfStatement(branch) => {
-                self.statement(&branch.consequent);
-                if let Some(alternate) = &branch.alternate {
-                    self.statement(alternate);
-                }
-            }
-            Statement::TryStatement(attempt) => {
-                attempt.block.body.iter().for_each(|inner| self.statement(inner));
-                if let Some(handler) = &attempt.handler {
-                    handler.body.body.iter().for_each(|inner| self.statement(inner));
-                }
-                if let Some(finalizer) = &attempt.finalizer {
-                    finalizer.body.iter().for_each(|inner| self.statement(inner));
-                }
-            }
-            Statement::SwitchStatement(switch) => {
-                switch.cases.iter().flat_map(|case| &case.consequent).for_each(|inner| self.statement(inner));
-            }
-            _ => {}
-        }
-    }
-
-    fn ret(&mut self, ret: &'b ReturnStatement<'a>) {
-        if let Some(argument) = &ret.argument {
-            self.found.push(argument);
-        }
-    }
-}
-
-fn register<'b, 'a>(declaration: &'b Declaration<'a>, named: &mut BTreeMap<String, Body<'b, 'a>>) {
-    match declaration {
-        Declaration::FunctionDeclaration(function) => {
-            if let (Some(id), Some(body)) = (&function.id, function_body(function)) {
-                named.insert(id.name.to_string(), body);
-            }
-        }
-        Declaration::VariableDeclaration(variables) => {
-            for declarator in &variables.declarations {
-                let (Some(id), Some(init)) = (declarator.id.get_binding_identifier(), &declarator.init) else { continue };
-                if let Some(body) = expression_body(init) {
-                    named.insert(id.name.to_string(), body);
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-/// Composant exporté par défaut : son corps, ou le nom du composant du fichier qu’il désigne.
-enum DefaultExport<'b, 'a> {
-    Body(Body<'b, 'a>),
-    Named(String),
-}
-
-/// Composants déclarés au premier niveau du fichier (nom → corps), et le composant exporté par défaut.
-fn components<'b, 'a>(body: &'b [Statement<'a>]) -> (BTreeMap<String, Body<'b, 'a>>, Option<DefaultExport<'b, 'a>>) {
-    let mut named = BTreeMap::new();
-    let mut default = None;
-    for statement in body {
-        if let Some(declaration) = statement.as_declaration() {
-            register(declaration, &mut named);
-            continue;
-        }
-        match statement {
-            Statement::ExportDeclaration(export) => register(&export.declaration, &mut named),
-            Statement::ExportDefaultDeclaration(export) => {
-                default = match &export.declaration {
-                    ExportDefaultDeclarationKind::FunctionDeclaration(function) => {
-                        if let (Some(id), Some(body)) = (&function.id, function_body(function)) {
-                            named.insert(id.name.to_string(), body);
-                        }
-                        function_body(function).map(DefaultExport::Body)
-                    }
-                    ExportDefaultDeclarationKind::Identifier(reference) => Some(DefaultExport::Named(reference.name.to_string())),
-                    kind => kind.as_expression().and_then(expression_body).map(DefaultExport::Body),
-                };
-            }
-            _ => {}
-        }
-    }
-    (named, default)
-}
-
-const PANEL_ROOTS: [&str; 2] = ["Drawer", "DetailPanel"];
-
-/// Ce que rend une expression, à sa racine : un élément JSX nommé, autre chose, ou rien (`null`).
-fn root_problem<'b, 'a>(
-    expression: &'b Expression<'a>,
-    named: &BTreeMap<String, Body<'b, 'a>>,
-    socle: &BTreeMap<String, String>,
-    depth: usize,
-) -> Option<(u32, String)> {
-    let not_drawer = |offset: u32, what: String| {
-        Some((
-            offset,
-            format!(
-                "Une page placée en panneau (`placement: {{ kind: \"panel\" }}`) rend un `<Drawer>` de `socle-ui` à sa racine, pas {what} : un panneau de droite ne contient qu’un `Drawer` (sections, propriétés, actions) (DESIGN.md, section 6)."
-            ),
-        ))
-    };
-    match expression.without_parentheses() {
-        Expression::NullLiteral(_) => None,
-        Expression::ConditionalExpression(choice) => root_problem(&choice.consequent, named, socle, depth)
-            .or_else(|| root_problem(&choice.alternate, named, socle, depth)),
-        Expression::LogicalExpression(logical) => root_problem(&logical.right, named, socle, depth),
-        Expression::JSXElement(element) => {
-            let opening = &element.opening_element;
-            let Some((local, intrinsic)) = element_name(&opening.name) else {
-                return not_drawer(opening.span.start, "cet élément".to_string());
-            };
-            let member = matches!(opening.name, JSXElementName::MemberExpression(_));
-            if !member && socle.get(&local).is_some_and(|imported| PANEL_ROOTS.contains(&imported.as_str())) {
-                return None;
-            }
-            // Un composant du fichier qui rend lui-même le Drawer convient.
-            if !member && !intrinsic && depth < 4 {
-                if let Some(body) = named.get(&local) {
-                    return panel_body_problem(body, named, socle, depth + 1)
-                        .map(|(_, message)| (opening.span.start, message));
-                }
-            }
-            not_drawer(opening.span.start, format!("`<{local}>`"))
-        }
-        Expression::JSXFragment(fragment) => not_drawer(fragment.span.start, "un fragment `<>…</>`".to_string()),
-        other => not_drawer(oxc::span::GetSpan::span(other).start, "cette expression".to_string()),
-    }
-}
-
-fn panel_body_problem<'b, 'a>(
-    body: &Body<'b, 'a>,
-    named: &BTreeMap<String, Body<'b, 'a>>,
-    socle: &BTreeMap<String, String>,
-    depth: usize,
-) -> Option<(u32, String)> {
-    let returns = Returns::of(body);
-    // Un composant qui ne rend jamais que `null` n'a pas de Drawer.
-    if returns.iter().all(|expression| matches!(expression.without_parentheses(), Expression::NullLiteral(_))) {
-        return Some((
-            0,
-            "Une page placée en panneau rend un `<Drawer>` de `socle-ui` à sa racine (DESIGN.md, section 6).".to_string(),
-        ));
-    }
-    returns.into_iter().find_map(|expression| root_problem(expression, named, socle, depth))
-}
-
-/// Une page placée en panneau rend un `Drawer` (ou l’ancien nom `DetailPanel`) de socle-ui à sa racine.
-fn panel_root_problem(body: &[Statement], socle: &BTreeMap<String, String>) -> Option<(u32, String)> {
-    let (named, default) = components(body);
-    let default = match &default {
-        Some(DefaultExport::Body(body)) => Some(body),
-        Some(DefaultExport::Named(name)) => named.get(name),
-        None => None,
-    };
-    let Some(default) = default else {
-        return Some((
-            0,
-            "Une page placée en panneau exporte par défaut un composant qui rend un `<Drawer>` de `socle-ui` (DESIGN.md, section 6).".to_string(),
-        ));
-    };
-    panel_body_problem(default, &named, socle, 0)
-}
 
 #[cfg(test)]
 mod tests {

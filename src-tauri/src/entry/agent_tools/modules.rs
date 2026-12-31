@@ -192,7 +192,7 @@ async fn set_libraries(call: Call<'_>) -> AppResult<Value> {
         return Err(AppError::new(crate::space::imported_refusal(&manifest)));
     }
     let report =
-        crate::studio::libraries::install(&crate::accounts::clients::http()?, &space.module_dir(&manifest.id), &wanted).await?;
+        crate::studio::libraries::install(&crate::accounts::clients::http()?.into(), &space.module_dir(&manifest.id), &wanted).await?;
     state.emit("space:changed", Value::Null);
     Ok(json!({
         "libraries": report.libraries.iter().map(|(name, library)| json!({ "name": name, "version": library.version })).collect::<Vec<_>>(),

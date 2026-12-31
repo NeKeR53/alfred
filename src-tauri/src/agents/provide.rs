@@ -10,12 +10,13 @@ use serde_json::Value;
 
 use super::api::{
     Agent, Approvals, ApprovalOption, AutomationPage, Conversations, Delegations, Harness, Kind, PageCheck, PendingAnswer, Roster, Routable,
-    ModuleAgents, OptionKind, Running, Runs, Sessions, Traces, USER,
+    ModuleAgents, OptionKind, Running, Runs, Sessions, Traces, BUILDER, USER,
 };
 use crate::functions::api::EventFollowers;
 use crate::skills::api::{AgentDesk, Allow, Choice, Gate, SessionGates};
 use crate::kernel::app_db::AgentScope;
 use crate::marketplace::api::PageAgents;
+use crate::studio::api::Handover;
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
 use crate::kernel::space::Space;
@@ -197,6 +198,15 @@ impl EventFollowers for Tasks {
     }
 }
 
+impl Handover for Tasks {
+    fn handed_by(&self, state: &AppState, conversation: &str) -> Option<String> {
+        if Roster::agent_of(&Fiches, state, conversation) != BUILDER {
+            return None;
+        }
+        self.answering_coordinator(state, conversation)
+    }
+}
+
 struct Thread;
 
 impl Traces for Thread {
@@ -359,6 +369,7 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn Approvals>(Arc::new(Cards));
     ports.provide::<dyn Delegations>(Arc::new(Tasks));
     ports.provide::<dyn EventFollowers>(Arc::new(Tasks));
+    ports.provide::<dyn Handover>(Arc::new(Tasks));
     ports.provide::<dyn Traces>(Arc::new(Thread));
     ports.provide::<dyn Cast>(Arc::new(Thread));
     ports.provide::<dyn Runs>(Arc::new(Unattended));

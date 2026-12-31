@@ -9,6 +9,7 @@
 use serde_json::{json, Value};
 
 use crate::kernel::edit_distance::distance;
+use crate::studio::adapters::{page_sources, plans_store, socle};
 
 /// Une recette de la version installée.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,7 +24,7 @@ pub struct Recipe {
 
 /// Les recettes de la version installée de socle-ui, par ordre alphabétique de nom.
 pub fn catalog() -> Vec<Recipe> {
-    let mut recipes: Vec<Recipe> = crate::platform::socle_ui::DOCS
+    let mut recipes: Vec<Recipe> = socle::docs()
         .iter()
         .filter_map(|(path, text)| {
             let name = path.strip_prefix("recipes/")?.strip_suffix(".md")?;
@@ -199,7 +200,7 @@ fn alfred_components() -> Vec<&'static str> {
 pub fn components() -> Vec<&'static str> {
     let mut names: Vec<&'static str> = ["socle-ui", "socle-ui/markdown", "socle-ui/markdown-editor"]
         .iter()
-        .flat_map(|entry| crate::platform::socle_ui::exports(entry).iter().copied())
+        .flat_map(|entry| socle::exports(entry).iter().copied())
         .filter(|name| name.chars().next().is_some_and(char::is_uppercase))
         .filter(|name| !name.chars().all(|c| c.is_uppercase() || c == '_' || c.is_ascii_digit()))
         .collect();
@@ -370,28 +371,21 @@ struct StoredPlan {
 /// Note qu’une page vient d’être placée : sans plan, `check` le signale.
 pub fn mark_placed(space: &crate::kernel::space::Space, reference: &str, plan: Option<LayoutPlan>) {
     let file = plan_file(space, reference);
-    if let Some(parent) = file.parent() {
-        crate::kernel::adapters::best_effort::create_dir_all(parent);
-    }
-    if let Ok(text) = serde_json::to_string_pretty(&StoredPlan { plan }) {
-        crate::kernel::adapters::best_effort::write(&file, text);
-    }
+    plans_store::keep(&file, serde_json::to_string_pretty(&StoredPlan { plan }).ok());
 }
 
 /// Garde le plan d’une page.
 pub fn save_plan(space: &crate::kernel::space::Space, reference: &str, plan: &LayoutPlan) -> Result<(), String> {
     let file = plan_file(space, reference);
-    if let Some(parent) = file.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    }
+    plans_store::create_folder(&file).map_err(|error| error.to_string())?;
     let text = serde_json::to_string_pretty(&StoredPlan { plan: Some(plan.clone()) }).map_err(|error| error.to_string())?;
-    std::fs::write(file, text).map_err(|error| error.to_string())
+    plans_store::write(&file, text).map_err(|error| error.to_string())
 }
 
 /// Le plan d’une page : `None` si la page n’a jamais été suivie (placée avant les plans), `Some(None)` si elle a été
 /// placée sans plan.
 pub fn plan_of(space: &crate::kernel::space::Space, reference: &str) -> Option<Option<LayoutPlan>> {
-    let text = std::fs::read_to_string(plan_file(space, reference)).ok()?;
+    let text = page_sources::text(&plan_file(space, reference))?;
     Some(serde_json::from_str::<StoredPlan>(&text).ok()?.plan)
 }
 

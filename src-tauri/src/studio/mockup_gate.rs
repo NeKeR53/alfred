@@ -18,9 +18,9 @@ use serde_json::{json, Value};
 
 use super::adapters::mockup_gate_store as store;
 pub use super::adapters::mockup_gate_store::forget;
-use crate::agents::api::{Delegations, Roster, BUILDER};
 use crate::kernel::error::{arg, AppResult};
 use crate::kernel::state::AppState;
+use crate::studio::api::Handover;
 
 /// Les deux choix de la carte de validation (PLACEMENT.md, section 10).
 pub const APPROVE: &str = "Valider cette maquette";
@@ -60,11 +60,7 @@ fn with_gate<T>(state: &AppState, conversation: &str, change: impl FnOnce(&mut G
 
 /// Conversation où l’utilisateur juge la maquette : celle d’Alfred quand il a confié la page à Builder.
 fn judged_in(state: &AppState, conversation: &str) -> String {
-    if state.port::<dyn Roster>().agent_of(state, conversation) != BUILDER {
-        return conversation.to_string();
-    }
-    state.port::<dyn Delegations>().answering_coordinator(state, conversation)
-        .unwrap_or_else(|| conversation.to_string())
+    state.port::<dyn Handover>().handed_by(state, conversation).unwrap_or_else(|| conversation.to_string())
 }
 
 /// Où se note une maquette ou un mot de l’utilisateur : là où il la juge, et la conversation même. Builder mène la
