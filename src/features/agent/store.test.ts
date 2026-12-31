@@ -19,7 +19,6 @@ import {
   checkAgentSilence,
   flushAgentUpdates,
   isPlanCall,
-  noteMirrors,
   releaseIdleAgentSessions,
   resetAgentEngine,
   tidyAgentThreads,
@@ -27,6 +26,7 @@ import {
   waitForTurn,
 } from "./store";
 import { runningLabel } from "./Transcript";
+import { noteMirrors } from "./threadUpkeep";
 import { tracesStore } from "./traces";
 
 const native = vi.hoisted(() => {

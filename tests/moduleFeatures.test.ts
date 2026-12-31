@@ -39,32 +39,41 @@ const fix =
  * valeur reprise d’un autre fichier (`agents`, `loadPdf`), par son nom.
  */
 function sdkSurface(): { name: string; namespace?: string }[] {
-  const source = ts.createSourceFile("index.ts", read("src/sdk/index.ts"), ts.ScriptTarget.Latest, true);
+  const surface: { name: string; namespace?: string }[] = [];
+  const parse = (file: string) => ts.createSourceFile(file, read(`src/sdk/${file}.ts`), ts.ScriptTarget.Latest, true);
   const exported = (node: ts.Node) =>
     ts.canHaveModifiers(node) && (ts.getModifiers(node) ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
-  const surface: { name: string; namespace?: string }[] = [];
-  for (const statement of source.statements) {
-    if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && exported(statement)) {
-      if (statement.name) surface.push({ name: statement.name.text });
-    } else if (ts.isVariableStatement(statement) && exported(statement)) {
-      for (const declaration of statement.declarationList.declarations) {
-        let value = declaration.initializer;
-        while (value && (ts.isAsExpression(value) || ts.isSatisfiesExpression(value))) value = value.expression;
-        const namespace = declaration.name.getText(source);
-        if (value && ts.isObjectLiteralExpression(value)) {
-          for (const property of value.properties) {
-            if (property.name) surface.push({ name: property.name.getText(source), namespace });
-          }
-        } else surface.push({ name: namespace });
-      }
-    } else if (ts.isExportDeclaration(statement) && !statement.isTypeOnly && statement.exportClause) {
-      if (ts.isNamedExports(statement.exportClause)) {
-        for (const element of statement.exportClause.elements) {
-          if (!element.isTypeOnly) surface.push({ name: element.name.text });
+  /** Déclarations de `file` ; `wanted` limite aux noms que l’index en reprend. */
+  const collect = (file: string, wanted?: ReadonlySet<string>) => {
+    const source = parse(file);
+    const kept = (name: string) => !wanted || wanted.has(name);
+    for (const statement of source.statements) {
+      if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && exported(statement)) {
+        if (statement.name && kept(statement.name.text)) surface.push({ name: statement.name.text });
+      } else if (ts.isVariableStatement(statement) && exported(statement)) {
+        for (const declaration of statement.declarationList.declarations) {
+          let value = declaration.initializer;
+          while (value && (ts.isAsExpression(value) || ts.isSatisfiesExpression(value))) value = value.expression;
+          const namespace = declaration.name.getText(source);
+          if (!kept(namespace)) continue;
+          if (value && ts.isObjectLiteralExpression(value)) {
+            for (const property of value.properties) {
+              if (property.name) surface.push({ name: property.name.getText(source), namespace });
+            }
+          } else surface.push({ name: namespace });
         }
+      } else if (ts.isExportDeclaration(statement) && !statement.isTypeOnly && statement.exportClause) {
+        if (!ts.isNamedExports(statement.exportClause)) continue;
+        const names = statement.exportClause.elements.filter((element) => !element.isTypeOnly);
+        const from = (statement.moduleSpecifier as ts.StringLiteral | undefined)?.text.replace("./", "");
+        // Les sujets du SDK se lisent dans leur fichier ; les moteurs et les conversations comptent par leur nom.
+        if (file === "index" && from && from !== "engines" && from !== "agentSlots")
+          collect(from, new Set(names.map((element) => element.name.text)));
+        else for (const element of names) if (kept(element.name.text)) surface.push({ name: element.name.text });
       }
     }
-  }
+  };
+  collect("index");
   return [...new Map(surface.map((entry) => [`${entry.namespace ?? ""}.${entry.name}`, entry])).values()];
 }
 

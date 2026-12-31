@@ -20,7 +20,8 @@ import { useShell } from "../../shell/store";
 import { showAgentsWindow, showMainWindow, windowEvents, windowLabel } from "./core";
 import { type ComposerDraft, forwardComposerDrafts, useComposerDrafts } from "./drafts";
 import type { Conversation, Turn } from "./model";
-import { forwardTurnWaits, noteMirrors, useAgents, waitForTurn } from "./store";
+import { forwardTurnWaits, useAgents, waitForTurn } from "./store";
+import { noteMirrors } from "./threadUpkeep";
 
 const STATE_EVENT = "agents-window:state";
 const ACTION_EVENT = "agents-window:action";

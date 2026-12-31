@@ -7,236 +7,40 @@
 
 import { create } from "zustand";
 import { messages } from "../../i18n";
-import { intlLocale } from "../../i18n/format";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
-import { isSecondaryWindow } from "../../shell/pageWindowMode";
-import { recordMonitorEvent } from "../../shell/performance/performanceMonitor";
 import { useShell } from "../../shell/store";
-import { bindMainWindowClose } from "../../shell/windowClose";
-import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, type RosterAgent, rosterStore } from "../roster/api";
-import { hush, isSpokenRequest } from "../voice/api";
-import { currentLabel, isAgentConversation } from "./agentLabel";
-import { appliedAutonomy } from "./autonomy";
-import { backgroundWorkOf, splitContract, threadShowing } from "./backgroundWork";
-import { delegationLines, sessionInstructions } from "./briefing";
+import { ALFRED_AGENT, BUILDER_AGENT, rosterStore } from "../roster/api";
+import { hush } from "../voice/api";
+import { currentLabel } from "./agentLabel";
+import { threadShowing } from "./backgroundWork";
 import { followedCard } from "./cardSettings";
 import { createConversationLoading, idleRuntime, withoutTurns } from "./conversationLoading";
-import { createConversationSaving, withoutMoved } from "./conversationSaving";
-import { nextGeneration, tables } from "./conversationTables";
-import { core, coreEvents } from "./core";
-import {
-  type AgentTask,
-  type Autonomy,
-  createSession,
-  type HarnessSession,
-  PROVIDER_LABEL,
-  type Provider,
-  type TaskFate,
-  type TaskOutput,
-  usableProvider,
-} from "./harness";
+import { createConversationSaving } from "./conversationSaving";
+import { tables } from "./conversationTables";
+import { core } from "./core";
+import { createDelivery } from "./delivery";
+import { type AgentTask, usableProvider } from "./harness";
 import { createHarnessEvents, keepTasks } from "./harnessEvents";
-import { ahead, createMessageQueue, hasImmediate, nextWaiting, slideTurns, unsent } from "./messageQueue";
-import { MINUTE_MS, nextMinute } from "./minute";
-import {
-  type CardSettings,
-  type Conversation,
-  type ConversationHeader,
-  type ConversationRuntime,
-  cleanConversationTitle,
-  finalQuestion,
-  hasRunningWork,
-  isFollowUp,
-  lastAssistantText,
-  MAX_QUEUED_MESSAGES,
-  noticeItem,
-  plainText,
-  preparedMessage,
-  type QueuedMessage,
-  requestTurn,
-  type Turn,
-  type UserMessage,
-  validateHeaders,
-  WORKER_TURN,
-} from "./model";
+import { ahead, createMessageQueue, hasImmediate, nextWaiting } from "./messageQueue";
+import { type Conversation, cleanConversationTitle, MAX_QUEUED_MESSAGES, preparedMessage, type Turn } from "./model";
 import { listedConversations } from "./pageOrigin";
-import { useAgentPreferences } from "./panel/agentPreferences";
+import { CARD_WAIT_MS, cardOfThread, createSessionOpening } from "./sessionOpening";
 import { createSessionRelease } from "./sessionRelease";
 import { createSpaceLoading, DEFAULTS, rememberSelected } from "./spaceLoading";
-import { finishedPart, sameDisplay } from "./streamText";
-import { addToCourse, type CourseItem } from "./taskCourse";
-import {
-  lastExchange,
-  type SessionReason,
-  sessionDigest,
-  sessionHoursOf,
-  sessionRotation,
-  sessionTurns,
-  threadOf,
-} from "./thread";
-import { needsAutoTitle, type TitlingModel, watchConversationTitles } from "./titling";
-import { tracesStore } from "./traces";
+import type { AgentState } from "./storeTypes";
+import { threadOf } from "./thread";
+import { createThreadUpkeep, IDLE_SESSION_MS } from "./threadUpkeep";
+import { createThreadWriting } from "./threadWriting";
+import { needsAutoTitle } from "./titling";
 import { createTurnAnnouncements } from "./turnAnnouncements";
-import { endSnapshot, startBaseline } from "./turnPhoto";
-import { createTurnText, openedTurn, resumedHistory } from "./turnPreparation";
-import { createSilenceWatch, type WatchedTurn } from "./watchdog";
+import { createTurnEnd } from "./turnEnd";
 
 export { isPlanCall, MAX_KEPT_TASKS } from "./harnessEvents";
-
-export interface AgentDefaults {
-  provider: Provider;
-  autonomy: Autonomy;
-  /** Modèle et effort retenus pour chaque harnais. */
-  models: Partial<Record<Provider, { model?: string; effort?: string }>>;
-}
-
-export interface NewConversation {
-  /** Identifiant choisi d’avance : la fenêtre Agent détachée crée la conversation chez elle et dans la principale. */
-  id?: string;
-  provider?: Provider;
-  model?: string;
-  effort?: string;
-  cwd?: string;
-  autonomy?: Autonomy;
-  title?: string;
-  origin?: Conversation["origin"];
-  /** Module avec lequel l’utilisateur travaille (`Conversation.module`). */
-  module?: string;
-  /** Agent d’Alfred qui tient la conversation (`Conversation.agent`) ; absent ou `alfred` : Alfred. */
-  agent?: string;
-  /** Fil de son agent (AP-15, `thread.ts`). */
-  thread?: boolean;
-  /** Réglages de la fiche que ce fil vient de recevoir (AP-135). */
-  card?: CardSettings | undefined;
-}
-
-export interface SendOptions {
-  /**
-   * Pendant une réponse : `now` envoie tout de suite (glissé dans la réponse en cours si l’agent le permet, sinon
-   * après l’avoir interrompue) ; sans `now`, le message rejoint la file.
-   */
-  now?: boolean;
-  /**
-   * Avec `now` : la réponse en cours n’est jamais interrompue. Si l’agent ne sait pas y glisser le message, il attend
-   * dans la file et part à la fin de la réponse (précision d’une coordinatrice à son délégué).
-   */
-  keepReply?: boolean;
-  /** Identifiant du message : un message déjà dans le fil ou dans la file sous cet identifiant est ignoré. */
-  messageId?: string;
-}
-
-/** Point de départ de « Repartir d’ici » : le message de l’utilisateur du tour, ou la réponse qui le termine. */
-export type ForkPoint = "user" | "reply";
-
-export interface AgentState {
-  headers: ConversationHeader[];
-  loaded: Record<string, Conversation>;
-  runtime: Record<string, ConversationRuntime>;
-  activeId: string | null;
-  defaults: AgentDefaults;
-  /**
-   * Modèle qui nomme les conversations d’après leur premier message (réglage `agents.titling`, Réglages › Agent) ;
-   * absent, le modèle par défaut.
-   */
-  titling?: TitlingModel | null;
-  ready: boolean;
-  /** Chargement impossible : rien n’est enregistré tant qu’un nouvel essai (`retryLoad`) n’a pas réussi. */
-  loadError?: string;
-  /** Enregistrement impossible ; effacé au premier enregistrement réussi. */
-  saveError?: string;
-  /**
-   * Demandes de recoller le relevé en bas, par conversation : le compteur augmente à chaque envoi de l’utilisateur,
-   * le relevé le suit même si l’utilisateur était remonté, comme dans OneApp.
-   */
-  follow: Record<string, number>;
-  load: () => Promise<void>;
-  /** Nouvel essai après un chargement impossible. */
-  retryLoad: () => Promise<void>;
-  /** Nouvel essai des enregistrements en échec ; l’échec reste dans `saveError`. */
-  retrySave: () => Promise<void>;
-  /** Enregistre tout de suite ce qui attend de l’être ; rejette si un enregistrement échoue (fermeture de la fenêtre). */
-  flush: () => Promise<void>;
-  /** Écrit cette conversation tout de suite ; faux si le cœur refuse, ou si l’historique n’est pas lu. */
-  persist: (id: string) => Promise<boolean>;
-  setDefaults: (defaults: AgentDefaults) => Promise<void>;
-  open: (id: string | null) => Promise<void>;
-  /** Affiche une conversation sur la page Agent depuis l’extérieur : notification, lien, palette de commandes. */
-  show: (id: string) => Promise<void>;
-  /** Charge une conversation sans en faire la conversation ouverte de la page Agent. */
-  ensureLoaded: (id: string) => Promise<void>;
-  create: (options?: NewConversation) => Conversation;
-  update: (id: string, patch: Partial<ConversationHeader>) => void;
-  /** Nouveau titre ; vide, l’ancien est gardé. */
-  rename: (id: string, title: string) => Promise<void>;
-  /** Masque la conversation de la liste sans rien effacer ; une réponse en cours est arrêtée. */
-  archive: (id: string) => Promise<void>;
-  unarchive: (id: string) => Promise<void>;
-  markUnread: (id: string) => Promise<void>;
-  /**
-   * Envoie un message, comme dans OneApp. Un message vide est refusé (« Saisissez un message. ») ; seulement des pièces
-   * jointes, il part avec « Analyse les fichiers joints. ». Pendant une réponse, il rejoint la file (50 messages au
-   * plus) ou part tout de suite avec `now`.
-   */
-  send: (id: string, message: UserMessage, options?: SendOptions) => Promise<void>;
-  /**
-   * Garde dans le fil un échange fait sans l’agent : les mots `text`, et ce qui a eu lieu (`done`). Aucun modèle n’est
-   * appelé ; l’agent l’apprend avec le message suivant. Le même `messageId` ne s’inscrit qu’une fois.
-   */
-  record: (id: string, messageId: string, text: string, done: string) => Promise<void>;
-  /** Relance le dernier message après une erreur ou une interruption, comme « Relancer l’exécution » dans OneApp. */
-  retry: (id: string) => Promise<void>;
-  /** Donne au fil de `agent` les réglages de sa fiche, si elle a changé (AP-135). */
-  followCard: (agent: string) => Promise<void>;
-  /**
-   * Renvoie tel quel le message de l’utilisateur du tour `turnId`, pièces jointes et références comprises, à la suite
-   * du fil (« Relancer le message ») ; pendant une réponse, il rejoint la file.
-   */
-  resend: (id: string, turnId: string) => Promise<void>;
-  /**
-   * « Repartir d’ici » : nouvelle conversation « {titre} · reprise » qui reprend le fil jusqu’au tour `turnId`, sans
-   * lui depuis son message (`from: "user"`), avec lui depuis sa réponse (`from: "reply"`, par défaut). Elle est ouverte ; sa
-   * première session reçoit cet historique. Rend son identifiant et, depuis un message, ce message à remettre dans la
-   * saisie.
-   */
-  fork: (id: string, turnId: string, from?: ForkPoint) => Promise<{ id: string; draft?: UserMessage }>;
-  /** Applique l’ordre choisi (glisser-déposer) à la file ; une liste qui ne reprend pas toute la file est ignorée. */
-  reorderQueued: (id: string, queuedIds: readonly string[]) => void;
-  /** Avance (-1) ou recule (+1) un message d’un rang dans la file (flèches sur la poignée). */
-  moveQueued: (id: string, queuedId: string, offset: -1 | 1) => void;
-  /** Envoie tout de suite un message de la file, comme « Envoyer maintenant » dans OneApp. */
-  sendQueuedNow: (id: string, queuedId: string, options?: Pick<SendOptions, "keepReply">) => Promise<void>;
-  /** Retire un message de la file et le rend, pour le remettre dans la saisie. */
-  unqueue: (id: string, queuedId: string) => UserMessage | undefined;
-  /** Change le texte d’un message de la file, modifié en place dans le relevé ; vide, il est refusé. */
-  editQueued: (id: string, queuedId: string, text: string) => void;
-  /**
-   * Coupe la réponse en cours, et elle seule. Le bouton « Arrêter » appelle `stop`. `tasks` : le sort des commandes de
-   * fond ; `drop` sans précision.
-   */
-  cancel: (id: string, options?: { tasks?: TaskFate }) => Promise<void>;
-  /**
-   * « Arrêter » de l’utilisateur (AP-80) : la réponse, la voix, et tout ce que l’agent a confié pour elle. Rejette si
-   * une partie n’a pas pu s’arrêter ; la réponse, elle, est déjà coupée.
-   */
-  stop: (id: string) => Promise<void>;
-  /** Arrête une seule tâche de l’agent (commande de fond, sous-agent) ; rejette si le harnais ne sait pas le faire. */
-  stopTask: (id: string, taskId: string) => Promise<void>;
-  /** Ajoute aux tâches de la conversation les travaux de sous-agent gardés sur le disque (AP-142). */
-  loadTasks: (id: string) => Promise<void>;
-  /** Fin de la sortie d’une commande de fond, tant que la session de la conversation est ouverte. */
-  taskOutput: (id: string, taskId: string, known?: number) => Promise<TaskOutput>;
-  answerApproval: (id: string, approvalId: string, optionId: string) => Promise<void>;
-  remove: (id: string) => Promise<void>;
-  undoTurn: (id: string, turnId: string) => Promise<void>;
-  /** Annule une suite de tours enchaînés : leurs commits sont défaits du plus récent au plus ancien. */
-  undoTurns: (id: string, turnIds: readonly string[]) => Promise<void>;
-}
+export type { AgentDefaults, AgentState, ForkPoint, NewConversation, SendOptions } from "./storeTypes";
 
 const {
   sessions,
-  rotations,
-  generations,
   turnWaiters,
   saveTimers,
   movedTurns,
@@ -256,92 +60,16 @@ const {
   revived,
   doubtful,
   userStopped,
-  launchedIn,
   pendingStream,
   shownAt,
   taskLoads,
-  closings,
-  launches,
-  knownTeam,
 } = tables;
-
-/** Péremption des sessions du fil (Réglages › Agent) ; 6 h tant que les préférences ne sont pas lues. */
-function sessionHours(): number {
-  return sessionHoursOf(useAgentPreferences.getState().values.sessionHours);
-}
-
-/** Ce qui part dans les archives d’un fil (`conversations.tidy`). */
-interface ArchivedPart {
-  id: string;
-  turns: string[];
-  archivedUntil: number;
-  archives: unknown[];
-}
-
-/** Fenêtres secondaires qui recopient les conversations : elles peuvent montrer un fil que celle-ci ne montre pas. */
-let mirrors = 0;
-export function noteMirrors(count: number) {
-  mirrors = count;
-}
-
-/** Rien à faire dans la première minute, puis une fois par heure. */
-const TIDY_EVERY_MS = 60 * 60_000;
-let nextTidy = 0;
-
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-/** Refus qui disent que le harnais n’a rien reçu. Tout autre échec laisse le doute : l’accusé tranche. */
-const NOT_RECEIVED =
-  /ne prépare plus de réponse|est fermée|prépare déjà une réponse|not ?steerable|no active turn|expected (active )?turn/i;
-
-/** Durée de repos après laquelle la session CLI d’une conversation est fermée pour libérer son processus. */
-export const IDLE_SESSION_MS = 10 * 60_000;
-/** Après la fin d’un sous-agent natif, le temps où une réponse du harnais est la sienne (AP-87). */
-const WORKER_WAKE_MS = 2 * 60_000;
-/** Annonces regroupées pendant une réponse : au plus une mise à jour toutes les 120 ms (8 rendus par seconde). */
-const STREAM_INTERVAL_MS = 120;
 
 /** Titre d’une conversation neuve, dans la langue en cours ; celui des autres langues reste reconnu. */
 export const newConversationTitle = () => messages().agent.newConversation;
 
-/** États d’une activité close : une autre reste ouverte jusqu’à la fin du tour. */
-const SETTLED_ACTIVITY = new Set<string>(["completed", "failed", "cancelled", "stopped"]);
-
 const newId = (): string => crypto.randomUUID();
 const message = (error: unknown) => errorMessage(error);
-
-/** Mode réellement appliqué (AP-100), d’après la fiche de l’agent lue par la coquille. */
-const modeOf = (conversation: Conversation) =>
-  appliedAutonomy(conversation, knownAgents(rosterStore.useStore.getState().data));
-
-/**
- * Changements de la fiche de chaque agent qui règlent son harnais (dossiers, skills, outils) : la session ouverte ne les
- * a pas ; elle reprend avec eux au message suivant.
- */
-const cardChanges = new Map<string, number>();
-
-/** Borne de l’attente de la liste des agents avant un envoi : elle ne retient pas le message. */
-const CARD_WAIT_MS = 2_000;
-
-/** Fiche lue de l’agent d’un fil ; Alfred et Builder n’en ont pas de modifiable. */
-function cardOfThread(conversation: ConversationHeader) {
-  if (!conversation.thread) return undefined;
-  const agents = rosterStore.useStore.getState().data?.agents;
-  return agents?.find((card) => card.id === conversation.agent && !card.builtIn && !card.error);
-}
-
-function signature(conversation: Conversation) {
-  return [
-    conversation.provider,
-    conversation.model,
-    conversation.effort,
-    modeOf(conversation),
-    conversation.cwd,
-    conversation.module ?? "",
-    cardChanges.get(conversation.agent ?? ALFRED_AGENT) ?? 0,
-  ].join("|");
-}
-
-let backgroundStarted = false;
 
 /** Rouages internes du magasin. */
 interface Engine {
@@ -355,115 +83,9 @@ interface Engine {
   poke: (id: string) => void;
 }
 let engine: Engine;
-
-export const useAgents = create<AgentState>((set, get) => {
-  /*
-   * Annonces regroupées, reprises de OneApp : un changement isolé est annoncé tout de suite ; pendant un flux
-   * (fragments de réponse, activités), les suivants attendent au plus 120 ms. Sans cela, chaque fragment recopie le
-   * relevé et redessine la page, et la saisie de l’utilisateur ralentit dès qu’un agent travaille.
-   */
-  let streamTimer: ReturnType<typeof setTimeout> | undefined;
-
-  /** État le plus récent d’une conversation, annonces retenues comprises. */
-  const current = (id: string): Conversation | undefined => pendingStream.get(id) ?? get().loaded[id];
-
-  const commit = (conversations: Conversation[]) => {
-    if (!conversations.length) return;
-    const byId = new Map(conversations.map((conversation) => [conversation.id, conversation]));
-    set((state) => ({
-      loaded: { ...state.loaded, ...Object.fromEntries(byId) },
-      headers: state.headers.map((header) => {
-        const next = byId.get(header.id);
-        return next ? withoutTurns(next) : header;
-      }),
-    }));
-  };
-
-  const flushStream = () => {
-    if (!pendingStream.size) return;
-    const pending = [...pendingStream.values()];
-    pendingStream.clear();
-    commit(pending);
-  };
-
-  /** Déroulés reçus pas encore affichés, dans l’ordre : un texte qui arrive par morceaux se montre par lots. */
-  const courseParts: { id: string; taskId: string; item: CourseItem; append: boolean }[] = [];
-
-  const flushCourses = () => {
-    const parts = courseParts.splice(0);
-    for (const id of new Set(parts.map((part) => part.id)))
-      patchRuntime(id, (runtime) => {
-        const courses = { ...runtime.courses };
-        for (const part of parts)
-          if (part.id === id) courses[part.taskId] = addToCourse(courses[part.taskId], part.item, part.append);
-        return { ...runtime, courses };
-      });
-  };
-
-  const armStream = () => {
-    streamTimer = setTimeout(settleStream, STREAM_INTERVAL_MS);
-  };
-
-  const addCourse = (id: string, taskId: string, item: CourseItem, append = false) => {
-    courseParts.push({ id, taskId, item, append });
-    // Un morceau de texte attend le prochain lot du flux ; tout le reste se montre tout de suite.
-    if (append && !streamTimer) armStream();
-    if (!append) flushCourses();
-  };
-
-  const settleStream = () => {
-    streamTimer = undefined;
-    flushCourses();
-    if (!pendingStream.size) return;
-    const now = Date.now();
-    const changed: Conversation[] = [];
-    for (const [id, next] of pendingStream) {
-      const shown = get().loaded[id];
-      // Une phrase pas encore finie attend ici ; `current` la garde, et la suite du flux la complète.
-      const part = finishedPart(next, shown, now - (shownAt.get(id) ?? now), now - (lastEventAt.get(id) ?? 0));
-      if (part === next) pendingStream.delete(id);
-      if (sameDisplay(shown, part)) continue;
-      shownAt.set(id, now);
-      changed.push(part);
-    }
-    commit(changed);
-    armStream();
-  };
-
-  const patchConversation = (
-    id: string,
-    change: (conversation: Conversation) => Conversation,
-    options: { stream?: boolean } = {},
-  ) => {
-    const base = current(id);
-    if (!base) return;
-    const changed = change(base);
-    const next = { ...changed, lastStatus: changed.turns.at(-1)?.status };
-    if (options.stream && streamTimer) pendingStream.set(id, next);
-    else {
-      pendingStream.delete(id);
-      flushStream();
-      commit([next]);
-      if (options.stream) armStream();
-    }
-    scheduleSave(id);
-  };
-
-  const patchTurn = (id: string, change: (turn: Turn) => Turn, options: { stream?: boolean } = {}) =>
-    patchConversation(
-      id,
-      (conversation) => {
-        const turns = [...conversation.turns];
-        const last = turns.at(-1);
-        if (!last) return conversation;
-        turns[turns.length - 1] = change(last);
-        return { ...conversation, turns };
-      },
-      options,
-    );
-
-  const patchRuntime = (id: string, change: (runtime: ConversationRuntime) => ConversationRuntime) =>
-    set((state) => ({ runtime: { ...state.runtime, [id]: change(state.runtime[id] ?? idleRuntime) } }));
+export const useAgents = create<AgentState>((set, get, store) => {
+  const writing = createThreadWriting({ get, set, scheduleSave: (id) => scheduleSave(id) });
+  const { current, flushStream, addCourse, flushCourses, patchConversation, patchTurn, patchRuntime } = writing;
 
   const { save, scheduleSave } = createConversationSaving({
     current,
@@ -498,157 +120,6 @@ export const useAgents = create<AgentState>((set, get) => {
 
   const announcements = createTurnAnnouncements({ current, get });
   const { isViewed, announce, announceSystem } = announcements;
-
-  /** La suite d’un tour fini faute de suite est arrivée après le message suivant : sa fin se dit à sa place. */
-  const tellLate = (id: string, turnId: string) => {
-    const conversation = current(id);
-    const turn = conversation?.turns.find((item) => item.id === turnId);
-    if (!turn) return;
-    const viewed = isViewed(id);
-    const question = finalQuestion(lastAssistantText(turn));
-    patchConversation(id, (latest) => ({
-      ...latest,
-      turns: latest.turns.map((item) => (item.id === turnId ? { ...item, endedAt: Date.now() } : item)),
-      unread: latest.unread || !viewed,
-    }));
-    void save(id);
-    announcements.late(id, turn, question, viewed);
-  };
-
-  /** La suite arrive après la fin prise faute de suite : le même tour reprend (AP-137). */
-  const reopen = (id: string) => {
-    const held = unended.get(id);
-    const turn = current(id)?.turns.at(-1);
-    if (!held || current(id)?.archived || turn?.id !== held.turnId || turn.status === "running") return;
-    unended.delete(id);
-    revived.add(turn.id);
-    patchConversation(id, (latest) => ({
-      ...latest,
-      turns: latest.turns.map((item) => {
-        if (item.id !== held.turnId) return item;
-        const { endedAt: _endedAt, ...open } = item;
-        return { ...open, status: "running" as const, snapshot: held.snapshot };
-      }),
-      updatedAt: Date.now(),
-    }));
-    patchRuntime(id, (runtime) => ({ ...runtime, status: "responding" }));
-    lastEventAt.set(id, Date.now());
-    silenceWatch.start();
-  };
-
-  /** Rien n’a suivi la fin retenue : elle vaut, sans rien annoncer, et le tour reste à rouvrir. */
-  const giveUp = (id: string) => {
-    const turn = current(id)?.turns.at(-1);
-    if (turn?.status !== "running") return;
-    unended.set(id, { turnId: turn.id, snapshot: turn.snapshot });
-    void finishTurn(id, "done", true);
-  };
-
-  const finishTurn = async (id: string, status: Turn["status"], silent = false) => {
-    flushStream();
-    const conversation = current(id);
-    const turn = conversation?.turns.at(-1);
-    if (!conversation || !turn || turn.status !== "running") return;
-    resuming.delete(id);
-    lastEventAt.delete(id);
-    const viewed = isViewed(id);
-    const late = revived.delete(turn.id);
-    if (doubtful.delete(turn.id) && status === "done") unended.set(id, { turnId: turn.id, snapshot: turn.snapshot });
-    const waiters = turnWaiters.get(id) ?? [];
-    turnWaiters.delete(id);
-    awaited.delete(id);
-    heldEnds.delete(id);
-    heldIdle.delete(id);
-    // Après un arrêt ou une erreur, un message pas encore remis suit la règle de la file : visible, il attend.
-    if (status !== "done" && get().runtime[id]?.queued.some((item) => item.sending)) setQueue(id, unsent);
-    let question: string | undefined;
-    // Le tour est fini dès que le harnais le dit. La photo de l’espace vient après et le complète : pendant ce temps,
-    // un nouveau message commence son propre tour, au lieu de prendre celui-ci pour une réponse en cours.
-    // Comme `finishTurn` de OneApp : une activité restée ouverte est close, terminée pour une réflexion d’un tour
-    // mené à son terme, arrêtée sinon. Les CLI n’annoncent pas toujours cette fin eux-mêmes.
-    patchConversation(id, (latest) => {
-      const { delivery: _delivery, ...last } = latest.turns.at(-1) ?? turn;
-      const finished: Turn = {
-        ...last,
-        status,
-        endedAt: Date.now(),
-        items: last.items.map((item) =>
-          item.kind === "activity" && !SETTLED_ACTIVITY.has(item.status)
-            ? {
-                ...item,
-                status: status === "done" && item.activityKind === "analysis" ? "completed" : "cancelled",
-              }
-            : item,
-        ),
-      };
-      // Une réponse qui se termine par une question bloquante attend l’utilisateur, comme dans OneApp.
-      question = status === "done" ? finalQuestion(lastAssistantText(finished)) : undefined;
-      return {
-        ...latest,
-        turns: [...latest.turns.slice(0, -1), finished],
-        updatedAt: Date.now(),
-        unread: silent ? latest.unread : !viewed,
-        preview: plainText(splitContract(lastAssistantText(finished)).text).slice(0, 200) || latest.preview,
-        pendingQuestion: question,
-      };
-    });
-    patchRuntime(id, (runtime) => ({
-      ...runtime,
-      status: "idle",
-      approvals: [],
-    }));
-    // Photo de fin du tour, sans commit : avec celle du début, elle dit ce que l’agent a changé et permet de
-    // l’annuler. Le dépôt git de l’espace reste à l’utilisateur. Après un arrêt, elle attend que l’agent n’écrive plus.
-    // Le cœur la garde comme photo de départ du tour suivant ; les fichiers changés se calculent après.
-    const stopping = closings.get(id);
-    const before = turn.snapshot?.before;
-    const ending = before || photoless.delete(turn.id) ? await endSnapshot(id, turn.id, before, stopping) : {};
-    if (Object.keys(ending).length)
-      patchConversation(id, (latest) => ({
-        ...latest,
-        turns: latest.turns.map((item) => (item.id === turn.id ? { ...item, ...ending } : item)),
-      }));
-    await save(id);
-    const finished = get().loaded[id]?.turns.find((item) => item.id === turn.id);
-    if (finished) for (const resolve of waiters) resolve(finished);
-    // La suite d’une mission (retour d’un sous-agent ou d’une commande, suivi perdu) revient à Alfred (AP-151).
-    const followed = isFollowUp(turn.id) ? requestTurn(conversation.turns)?.user.mission : undefined;
-    // Un nouveau message est déjà parti : la suite (file, vérification, annonces) revient à la fin de son tour.
-    const replaced = current(id)?.turns.at(-1)?.id !== turn.id;
-    // Le message suivant de la file part aussitôt : seule la fin du dernier tour est annoncée. Comme OneApp, la file
-    // n’enchaîne qu’après un tour mené à son terme : après une erreur ou un arrêt, elle attend l’utilisateur.
-    // Un message déjà en train de partir (glissé dans la réponse) n’est pas renvoyé : il deviendra son propre tour.
-    // Les mots de l’utilisateur pas encore remis passent avant la file : ils partent maintenant (`poke`), la file
-    // reprend à la fin de leur tour.
-    const pendingNow = hasImmediate(get().runtime[id]?.queued);
-    const waiting = nextWaiting(get().runtime[id]?.queued);
-    const idle = (get().runtime[id]?.status ?? "idle") === "idle";
-    const next = !replaced && !pendingNow && status === "done" && idle ? waiting : undefined;
-    if (next) setQueue(id, (queued) => queued.filter((item) => item.id !== next.id));
-    // Ce qui s’est passé, rendu avant que le message suivant parte. La fin prise faute de suite n’annonce rien : la
-    // vraie, si elle vient, le fera.
-    if (!silent && finished)
-      announcements.ended({
-        id,
-        conversation,
-        turn: finished,
-        question,
-        late,
-        viewed,
-        followed: Boolean(followed),
-        last: !replaced && !next,
-      });
-    if (replaced) return;
-    if (next) {
-      void startTurn(id, next.message, next.id).catch(() => undefined);
-      return;
-    }
-    if (pendingNow) poke(id);
-    if (!silent && followed && finished && status !== "cancelled")
-      void import("./delegation")
-        .then(({ reportFollowUp }) => reportFollowUp(followed.task, finished))
-        .catch((error: unknown) => console.warn("Suite de la mission non rendue à Alfred :", error));
-  };
 
   /**
    * La session se ferme : ses tâches meurent avec le CLI, et ses derniers événements seront ignorés. Celles qui
@@ -700,192 +171,42 @@ export const useAgents = create<AgentState>((set, get) => {
   const { shut, stopSession, interruptSession, dropSession, closeAllSessions, releaseIdleSessions } =
     createSessionRelease({ current, runtime: (id) => get().runtime[id] ?? idleRuntime, settleTasks });
 
-  /** Arrêt d’un tour par la surveillance du silence : le CLI muet est fermé, le tour finit en erreur. */
-  const failSilent = (id: string, reason: string) => {
-    void dropSession(id);
-    patchTurn(id, (turn) => ({ ...turn, error: reason }));
-    void finishTurn(id, "error");
-  };
-
-  const silenceWatch = createSilenceWatch({
-    running: () =>
-      Object.values(get().loaded).flatMap((conversation): WatchedTurn[] => {
-        const latest = current(conversation.id) ?? conversation;
-        const turn = latest.turns.at(-1);
-        if (turn?.status !== "running") return [];
-        const runtime = get().runtime[latest.id];
-        return [
-          {
-            id: latest.id,
-            turn,
-            lastEventAt: lastEventAt.get(latest.id) ?? turn.startedAt,
-            // Comme OneApp, seul un tour qui répond est surveillé : ni le lancement du CLI, ni une demande d’accord,
-            // ni un message en train d’être glissé dans la réponse.
-            endHeld: heldEnds.get(latest.id) === turn.id,
-            waitingForUser: Boolean(
-              runtime?.approvals.length || runtime?.status === "connecting" || steering.has(latest.id),
-            ),
-            // Un tour qui a reçu un accusé, un élément, une carte ou une réponse a démarré : il garde tout son temps.
-            launching:
-              launches.has(turn.id) &&
-              turn.delivery === "sending" &&
-              !turn.items.length &&
-              !runtime?.approvals.length &&
-              runtime?.status !== "responding",
-          },
-        ];
-      }),
-    fail: failSilent,
-    end: (id) => giveUp(id),
-    unstarted: (id) => failUnstarted(id),
+  const turnEnd = createTurnEnd({
+    get,
+    writing,
+    save,
+    queue,
+    announcements,
+    dropSession,
+    startTurn: (id, userMessage, turnId) => delivery.startTurn(id, userMessage, turnId),
+    failUnstarted: (id) => delivery.failUnstarted(id),
   });
+  const { tellLate, reopen, finishTurn, silenceWatch } = turnEnd;
 
-  const withTeam = createTurnText({ current, headers: () => get().headers, patchConversation });
+  const opening = createSessionOpening({
+    get,
+    writing,
+    onEvent: (id, generation, launched) => onEvent(id, generation, launched),
+    shut,
+  });
+  const { applyCard } = opening;
 
-  /** Une reprise refusée par le CLI : la session est remplacée par une neuve qui rejoue l’historique. */
-  const restartFresh = async (id: string, refusal: string) => {
-    await dropSession(id);
-    const conversation = current(id);
-    const turn = conversation?.turns.at(-1);
-    if (!conversation || turn?.status !== "running") return;
-    // Le message repart dans une session neuve : il n’est plus reçu tant qu’elle n’en a pas accusé réception.
-    patchTurn(id, (latest) => ({ ...latest, delivery: "sending" }));
-    try {
-      const session = await ensureSession(conversation, turn.id, refusal);
-      await session.send(withTeam(id, turn.user), turn.user.attachments, turn.id);
-    } catch (error) {
-      failDelivery(id, turn.id, error);
-      await finishTurn(id, "error");
-    }
-  };
-
-  /** Le message du tour n’a pas pu être remis : la session est fermée et le tour finit en échec d’envoi. */
-  const failDelivery = (id: string, turnId: string, error: unknown) => {
-    // Comme `fail` de OneApp : le CLI qui n’a pas pu démarrer ou recevoir le message est fermé.
-    stopSession(id);
-    // Le message portait peut-être la règle de délégation : elle repart avec le suivant.
-    knownTeam.delete(id);
-    patchConversation(id, (conversation) => ({
-      ...conversation,
-      turns: conversation.turns.map((turn) =>
-        turn.id === turnId
-          ? { ...turn, error: message(error), ...(turn.delivery ? { undelivered: true, delivery: undefined } : {}) }
-          : turn,
-      ),
-    }));
-  };
-
-  /**
-   * Accusé du harnais pour le message `clientId` : il ne fait qu’avancer (envoi, reçu, traité). Un accusé arrivé
-   * avant son tour (message glissé dans la réponse) est gardé pour lui.
-   */
-  const acknowledge = (id: string, clientId: string, state: "received" | "processing") => {
-    const turn = current(id)?.turns.find((candidate) => candidate.id === clientId);
-    if (!turn) {
-      if (
-        get().runtime[id]?.queued.some((item) => item.id === clientId) &&
-        earlyDeliveries.get(clientId) !== "processing"
-      )
-        earlyDeliveries.set(clientId, state);
-      return;
-    }
-    const held = unended.get(id);
-    if (held && held.turnId !== clientId) {
-      // Une suite tardive en cours finit avant ce message : sa fin n’est pas la sienne.
-      if (held.fed) awaited.set(id, clientId);
-      else unended.delete(id);
-    }
-    // Lu par le modèle : la prochaine fin est la sienne (le tour est déjà ouvert).
-    if (state === "processing") {
-      if (awaited.get(id) === clientId) awaited.delete(id);
-      if (heldEnds.get(id) === clientId) heldEnds.delete(id);
-    }
-    if (turn.status !== "running" || !turn.delivery) return;
-    if (state === "received" && turn.delivery !== "sending") return;
-    patchConversation(id, (conversation) => ({
-      ...conversation,
-      turns: conversation.turns.map((candidate) =>
-        candidate.id === clientId
-          ? state === "processing"
-            ? (({ delivery: _delivery, ...rest }) => rest)(candidate)
-            : { ...candidate, delivery: "received" as const }
-          : candidate,
-      ),
-    }));
-  };
-
-  /**
-   * Change un élément du tour qui l’a commencé. Comme OneApp, rien n’est retenu hors d’un tour en cours : la fin
-   * d’une réponse déjà terminée ou interrompue n’a plus de place dans le fil.
-   */
-  const patchItem = (id: string, itemId: string, change: (turn: Turn) => Turn) => {
-    const last = current(id)?.turns.at(-1);
-    if (last?.status !== "running") return;
-    const turns = itemTurns.get(id) ?? new Map<string, string>();
-    itemTurns.set(id, turns);
-    // La suite d’un tour fini faute de suite arrive avant que Claude Code ait pris le message suivant.
-    const held = unended.get(id);
-    const before = held && held.turnId !== last.id && last.delivery === "sending" && !turns.has(itemId);
-    if (held && before) held.fed = true;
-    const turnId = turns.get(itemId) ?? (held && before ? held.turnId : last.id);
-    turns.set(itemId, turnId);
-    patchConversation(
-      id,
-      (conversation) => ({
-        ...conversation,
-        turns: conversation.turns.map((turn) => {
-          if (turn.id !== turnId) return turn;
-          // Le harnais répond : son message est traité, même s’il n’en a pas dit plus.
-          const { delivery: _delivery, ...changed } = change(turn);
-          return changed;
-        }),
-      }),
-      { stream: true },
-    );
-  };
-
-  /**
-   * Un sous-agent natif (AP-87) ou une commande de fond (AP-151) a fini après la réponse qui l’a lancé : Claude Code et
-   * OpenCode relancent la conversation d’eux-mêmes, et le cœur le fait pour Codex. Cette réponse a son tour, au lieu
-   * d’être perdue. Seulement si un sous-agent tourne ou vient de finir, ou une commande de fond vient de finir sans que
-   * l’utilisateur l’ait arrêtée, ou si le harnais annonce qu’il répond : un reste d’une réponse terminée n’ouvre rien.
-   */
-  const openWorkerTurn = (id: string) => {
-    const conversation = current(id);
-    if (!conversation || conversation.archived || conversation.turns.at(-1)?.status === "running") return;
-    const now = Date.now();
-    // Réveil après une longue réponse (AP-138) : le sous-agent a pu finir bien avant, le harnais l’annonce.
-    const announced = get().runtime[id]?.status === "responding";
-    const worker = Object.values(get().runtime[id]?.tasks ?? {})
-      .filter((task) => {
-        const recent = now - (task.endedAt ?? 0) < WORKER_WAKE_MS;
-        if (task.kind === "agent") return announced || task.status === "running" || recent;
-        const ended = task.background && task.status !== "running" && !userStopped.has(`${id}:${task.taskId}`);
-        return ended && recent;
-      })
-      .sort((a, b) => (b.endedAt ?? now) - (a.endedAt ?? now))[0];
-    if (!worker) return;
-    // Demandé à la voix, le résultat se dit ; demandé au clavier, il se lit (AP-134).
-    const spoken = isSpokenRequest(requestTurn(conversation.turns, worker.startedAt)?.user);
-    const turn: Turn = {
-      id: `${WORKER_TURN}${worker.taskId}:${now}`,
-      user: {
-        text: messages().agent.store[worker.kind === "agent" ? "workerDone" : "commandDone"](worker.title),
-        attachments: [],
-        contexts: [],
-        ...(spoken ? { spoken: true } : {}),
-      },
-      items: [],
-      status: "running",
-      startedAt: now,
-    };
-    itemTurns.set(id, new Map());
-    unended.delete(id);
-    const launcher = conversation.turns.filter((item) => item.startedAt <= worker.startedAt).at(-1);
-    if (launcher) launchedIn.set(turn.id, launcher.id);
-    patchConversation(id, (latest) => ({ ...latest, turns: [...latest.turns, turn], updatedAt: now }));
-    patchRuntime(id, (runtime) => ({ ...runtime, status: "responding" }));
-  };
+  const delivery = createDelivery({
+    get,
+    writing,
+    save,
+    queue,
+    opening,
+    stopSession,
+    dropSession,
+    finishTurn,
+    watchSilence: () => silenceWatch.start(),
+  });
+  const { restartFresh, acknowledge, patchItem, openWorkerTurn, startTurn } = delivery;
+  // La file est créée avant la remise : elle la prend ici.
+  function deliverNow(id: string, queuedId: string) {
+    return delivery.deliverNow(id, queuedId);
+  }
 
   const onEvent = createHarnessEvents({
     poke,
@@ -910,571 +231,18 @@ export const useAgents = create<AgentState>((set, get) => {
     isViewed,
   });
 
-  /**
-   * Le harnais a le message : la réponse en cours continue sous lui. `ended` : elle s’est finie pendant l’envoi.
-   * Déjà lu avant cette fin (Codex, ou accusé « traité »), il est couvert par la réponse, qui passe sous lui.
-   */
-  const slideIn = async (
-    id: string,
-    queued: QueuedMessage,
-    ack: "received" | "processing" | undefined,
-    ended: boolean,
-  ) => {
-    const conversation = current(id);
-    const previous = conversation?.turns.at(-1);
-    if (!conversation || !previous) return;
-    const running = previous.status === "running";
-    const covered = (ended || !running) && (conversation.provider === "codex" || ack === "processing");
-    const answer = covered && previous.items.at(-1)?.kind === "message" ? previous.items.slice(-1) : [];
-    const turn: Turn = {
-      id: queued.id,
-      user: queued.message,
-      items: answer,
-      status: "running",
-      startedAt: Date.now(),
-      ...(ack === "processing" || covered ? {} : { delivery: ack ?? "sending" }),
-    };
-    setQueue(id, (items) => items.filter((item) => item.id !== queued.id));
-    patchConversation(id, (latest) => ({ ...latest, turns: slideTurns(latest, turn, answer), updatedAt: Date.now() }));
-    if (covered) {
-      await finishTurn(id, "done");
-      return;
-    }
-    patchRuntime(id, (runtime) => ({ ...runtime, status: "responding" }));
-    heldEnds.delete(id);
-    // La fin déjà passée pendant l’envoi est mise de côté de la même façon.
-    if (ended) {
-      heldEnds.set(id, turn.id);
-      lastEventAt.set(id, Date.now());
-    } else if (running && ack !== "processing" && conversation.provider !== "codex") awaited.set(id, turn.id);
-    // Le harnais a le message : une fenêtre rechargée ne doit plus le trouver dans la file.
-    void save(id);
-  };
-
-  /**
-   * Remet un message de la file : au repos, dans son propre tour ; pendant une réponse, glissé dedans, sans jamais
-   * l’arrêter. Rend `false` s’il ne peut pas partir à cet instant : il attend l’occasion suivante.
-   */
-  const deliverNow = async (id: string, queuedId: string): Promise<boolean> => {
-    const queued = get().runtime[id]?.queued.find((item) => item.id === queuedId);
-    if (!queued) return true;
-    const waits = () => get().runtime[id]?.queued.some((item) => item.id === queuedId);
-    // Un message de l’utilisateur reste « en cours d’envoi » jusqu’à son départ ; un autre retourne dans la file.
-    const release = (unsure?: boolean) =>
-      setQueue(id, (items) =>
-        items.map((item) => {
-          if (item.id !== queuedId) return item;
-          const { sending: _sending, unsure: _unsure, ...rest } = item;
-          return item.immediate ? { ...rest, sending: true, ...(unsure ? { unsure } : {}) } : rest;
-        }),
-      );
-    // Envoi douteux dont l’accusé est arrivé : il n’est pas renvoyé.
-    const late = queued.unsure ? earlyDeliveries.get(queuedId) : undefined;
-    if (late) {
-      earlyDeliveries.delete(queuedId);
-      await slideIn(id, queued, late, false);
-      return true;
-    }
-    const running = current(id)?.turns.at(-1)?.status === "running";
-    const state = get().runtime[id];
-    if (!running && (state?.status ?? "idle") === "idle") {
-      setQueue(id, (items) => items.filter((item) => item.id !== queuedId));
-      await startTurn(id, queued.message, queued.id);
-      return true;
-    }
-    const live = sessions.get(id)?.session;
-    // Comme OneApp : tout message se glisse dans une réponse qui s’écrit. Ses collages et ses références partent dans
-    // son texte, ses pièces jointes à côté, comme dans un envoi, quel que soit le harnais.
-    if (
-      queued.unsure ||
-      !running ||
-      !live?.steer ||
-      state?.status !== "responding" ||
-      state.approvals.length ||
-      steering.has(id) ||
-      resuming.has(id) ||
-      interrupts.has(id)
-    )
-      return false;
-    steering.add(id);
-    // Le message quitte la file à l’accusé du harnais ; d’ici là, il se montre « en cours d’envoi ».
-    setQueue(id, (items) => items.map((item) => (item.id === queuedId ? { ...item, sending: true } : item)));
-    let failure: { error: unknown } | undefined;
-    try {
-      await live.steer(withTeam(id, queued.message), queued.message.attachments, queued.id);
-    } catch (error) {
-      failure = { error };
-    }
-    steering.delete(id);
-    const ended = heldIdle.delete(id);
-    const ack = earlyDeliveries.get(queuedId);
-    const settle = async () => {
-      if (ended) await finishTurn(id, "done");
-    };
-    if (!waits()) {
-      await settle();
-      return true;
-    }
-    if (sessions.get(id)?.session !== live) {
-      // La session s’est fermée pendant l’envoi (erreur, arrêt) : le message suit la règle de la file.
-      earlyDeliveries.delete(queuedId);
-      release();
-      return false;
-    }
-    if (failure && !ack) {
-      // Ni arrêt, ni session fermée. Refus net : il attend l’étape suivante. Doute : il attend l’accusé, sinon la fin
-      // du tour, pour ne pas partir deux fois.
-      console.warn("Message non pris par l’agent :", failure.error);
-      release(!NOT_RECEIVED.test(message(failure.error)));
-      await settle();
-      return false;
-    }
-    earlyDeliveries.delete(queuedId);
-    await slideIn(id, queued, ack, ended);
-    return true;
-  };
-
-  /** Inscrit un avis d’Alfred dans le tour `turnId`. */
-  const addNotice = (id: string, turnId: string | undefined, title: string, content: string) =>
-    patchConversation(id, (conversation) => ({
-      ...conversation,
-      turns: conversation.turns.map((turn) =>
-        turn.id === turnId ? { ...turn, items: [...turn.items, noticeItem(title, content)] } : turn,
-      ),
-    }));
-
-  /**
-   * Session vivante de la conversation. La session du harnais est reprise quand elle existe ; sinon, ou si le CLI
-   * refuse de la reprendre, une session neuve reçoit l’historique à côté de ses consignes, et le fil le dit. `refusal` :
-   * motif d’une reprise que le CLI vient de refuser (Claude Code, au premier message) ; elle n’est pas retentée.
-   */
-  const ensureSession = async (
-    requested: Conversation,
-    currentTurnId?: string,
-    refusal?: string,
-  ): Promise<HarnessSession> => {
-    await closings.get(requested.id);
-    // Fil d’un agent : une fiche changée juste avant l’envoi est relue d’abord (AP-135).
-    const reading = requested.thread ? rosterStore.pending(CARD_WAIT_MS) : undefined;
-    if (reading) {
-      const before = generations.get(requested.id);
-      await reading;
-      if (generations.get(requested.id) !== before) throw new Error(messages().agent.store.sendStopped);
-    }
-    applyCard(requested.id);
-    let conversation = current(requested.id) ?? requested;
-    const live = sessions.get(conversation.id);
-    let wanted = signature(conversation);
-    if (live && live.signature === wanted) return live.session;
-    const generation = nextGeneration(conversation.id);
-    if (live) {
-      sessions.delete(conversation.id);
-      await shut(live);
-    }
-    // Page agent : l’accord, le dossier et le périmètre sont revus par le cœur avant chaque session, quel que soit le
-    // harnais ou le modèle choisi ; sans eux, rien ne s’ouvre. Une reprise (« Repartir d’ici ») passe aussi par là.
-    let pageInstructions: string | undefined;
-    if (conversation.origin?.agent) {
-      const granted = await core.agentPagesAuthorize<{ cwd: string; instructions: string }>({
-        reference: conversation.origin.reference,
-        conversation: conversation.id,
-      });
-      if (generations.get(conversation.id) !== generation) throw new Error(messages().agent.store.sendStopped);
-      pageInstructions = granted.instructions;
-      // Le dossier prévu par la page suit sa déclaration ; celui qu’a choisi l’utilisateur reste le sien.
-      const { cwd, origin } = conversation;
-      const planned = !cwd || cwd === origin.cwd;
-      const next = { cwd: planned ? granted.cwd : cwd, origin: { ...origin, cwd: granted.cwd } };
-      if (next.cwd !== cwd || origin.cwd !== granted.cwd)
-        patchConversation(conversation.id, (latest) => ({ ...latest, ...next }));
-      conversation = { ...conversation, ...next };
-      wanted = signature(conversation);
-    } else if (conversation.module && !conversation.origin) {
-      // Conversation Alfred liée à un module : le cœur écrit son périmètre (skills, fonctions, vues du module) et
-      // rend ses consignes, avant chaque session. Un module retiré de l’espace refuse la session.
-      // Il rend aussi les réglages que la session prendra après ce qu’impose le module (harnais, modèle, effort ;
-      // autorisation plus large seulement avec l’accord de l’utilisateur) : la conversation les montre.
-      const bound = await core.agentModulesBind<{ instructions: string; agent?: BoundAgent | null }>({
-        conversation: conversation.id,
-        module: conversation.module,
-        provider: conversation.provider,
-        model: conversation.model,
-        effort: conversation.effort,
-        autonomy: conversation.autonomy,
-      });
-      if (generations.get(conversation.id) !== generation) throw new Error(messages().agent.store.sendStopped);
-      pageInstructions = bound.instructions;
-      const next = bound.agent ? boundChanges(conversation, bound.agent) : null;
-      if (next) {
-        patchConversation(conversation.id, (latest) => ({ ...latest, ...next }));
-        conversation = { ...conversation, ...next };
-        wanted = signature(conversation);
-      }
-    }
-    // Conversation d’un agent d’Alfred (AP-6) : le cœur vérifie qu’il peut travailler (validé, Builder pour le profil
-    // créateur), rattache la conversation, et rend ses consignes. Une page agent garde les siennes.
-    let agentInstructions: string | undefined;
-    let autonomy = modeOf(conversation);
-    if (conversation.agent && conversation.agent !== ALFRED_AGENT && !conversation.origin?.agent) {
-      const bound = await core.rosterBind<{ instructions: string; autonomy?: Autonomy | null }>({
-        conversation: conversation.id,
-        agent: conversation.agent,
-      });
-      if (generations.get(conversation.id) !== generation) throw new Error(messages().agent.store.sendStopped);
-      agentInstructions = bound.instructions;
-      // La fiche relue à l’instant : la liste de la coquille peut ne pas être lue, ou dater d’avant un changement.
-      const card = { id: conversation.agent, builtIn: false, autonomy: bound.autonomy } as RosterAgent;
-      autonomy = appliedAutonomy(conversation, [card]);
-    }
-    if (conversation.origin && !conversation.origin.agent) {
-      // Conversation lancée par une page : si son module est bâti sur un skill, le cœur donne ce skill et ses
-      // fonctions à la place des consignes de construction (et le harnais ne charge pas le guide de l’espace).
-      const guide = await core.agentPagesGuide<{ instructions: string | null } | null>({
-        conversation: conversation.id,
-        title: conversation.origin.title,
-      });
-      if (generations.get(conversation.id) !== generation) throw new Error(messages().agent.store.sendStopped);
-      pageInstructions = guide?.instructions ?? undefined;
-    }
-    const shell = useShell.getState();
-    const sessionText = sessionInstructions(conversation, pageInstructions, agentInstructions);
-    const opened = { fresh: false, team: delegationLines(true) };
-    const open = (resumeSessionId: string | undefined, history?: string) => {
-      opened.fresh = resumeSessionId === undefined;
-      return createSession({
-        provider: conversation.provider,
-        cwd: conversation.cwd,
-        // Une page agent n’ouvre pas tout l’espace à son harnais : seulement son dossier de travail.
-        spaceDir: conversation.origin?.agent ? undefined : shell.snapshot?.path,
-        conversation: conversation.id,
-        model: conversation.model,
-        effort: conversation.effort,
-        instructions: sessionText,
-        history: history || undefined,
-        resumeSessionId,
-        autonomy,
-        title: currentLabel(conversation, get().headers),
-        onEvent: onEvent(conversation.id, generation, { provider: conversation.provider, model: conversation.model }),
-      });
-    };
-    let session: HarnessSession | undefined;
-    let refused = refusal;
-    let shortened = false;
-    if (conversation.sessionId && refused === undefined) {
-      try {
-        session = await open(conversation.sessionId);
-        // Codex et OpenCode refusent une reprise dès l’ouverture ; Claude Code ne la refuse qu’au premier message.
-        if (conversation.provider === "claude") resuming.set(conversation.id, { errors: [] });
-      } catch (error) {
-        // Réglage refusé (modèle disparu) : une session neuve buterait sur le même refus.
-        if ((error as { detail?: { kind?: string } } | undefined)?.detail?.kind === "settings") throw error;
-        // Session du harnais introuvable ou refusée : une session neuve repart de l’historique.
-        refused = message(error);
-      }
-    }
-    if (!session) {
-      const resumed = await resumedHistory(conversation, currentTurnId, sessionText, generation);
-      shortened = resumed.shortened;
-      session = await open(undefined, resumed.history);
-    }
-    // Arrêtée ou remplacée pendant l’ouverture (« Arrêter », autre envoi) : ses événements seraient tous ignorés, et le
-    // message suivant la reprendrait sans jamais recevoir de réponse. Elle est fermée.
-    if (generations.get(conversation.id) !== generation) {
-      void session.close().catch(() => undefined);
-      throw new Error(messages().agent.store.sendStopped);
-    }
-    sessions.set(conversation.id, { session, signature: wanted });
-    // Une session neuve vient de recevoir la règle du jour ; une session reprise garde ce qu’elle savait.
-    if (opened.fresh) knownTeam.set(conversation.id, opened.team);
-    const t = messages().agent.store;
-    if (refused !== undefined) {
-      // L’ancienne session n’est oubliée qu’une fois la neuve ouverte ; un harnais a pu déjà donner le nouvel identifiant.
-      const old = conversation.sessionId;
-      patchConversation(conversation.id, (latest) =>
-        latest.sessionId === old ? { ...latest, sessionId: undefined } : latest,
-      );
-      addNotice(
-        conversation.id,
-        currentTurnId,
-        t.resumeFailedTitle,
-        t.resumeFailed(PROVIDER_LABEL[conversation.provider], refused),
-      );
-    }
-    if (shortened) addNotice(conversation.id, currentTurnId, t.historyShortenedTitle, t.historyShortened);
-    return session;
-  };
-
-  /** Commence un tour : le message rejoint le fil et part dans la session de la conversation. */
-  /**
-   * Session neuve dans le fil (AP-15) : la session vivante se ferme en arrière-plan, le fil garde un repère, et le
-   * relevé de la session fermée part dans le carnet de l’agent (sauf si l’agent l’a résumée lui-même). Rien de tout cela
-   * ne retient le message.
-   */
-  const rotate = (
-    id: string,
-    before: Conversation,
-    turnId: string,
-    rotation: { reason: SessionReason; topic?: string },
-  ) => {
-    const live = sessions.get(id);
-    sessions.delete(id);
-    resuming.delete(id);
-    // Les derniers événements de l’ancienne session (son « closed ») ne finissent pas le tour qui commence.
-    if (live) {
-      nextGeneration(id);
-      void shut(live);
-    }
-    rotations.set(id, rotation);
-    const closed = sessionTurns(before);
-    const now = Date.now();
-    patchConversation(id, (latest) => ({
-      ...latest,
-      sessionId: undefined,
-      freshStart: undefined,
-      session: {
-        turn: turnId,
-        startedAt: now,
-        reason: rotation.reason,
-        ...(rotation.topic ? { topic: rotation.topic } : {}),
-      },
-    }));
-    const t = messages().agent.thread;
-    const last = lastExchange(before);
-    const when =
-      last === undefined
-        ? undefined
-        : new Date(last).toLocaleString(intlLocale(), {
-            day: "numeric",
-            month: "short",
-            hour: "2-digit",
-            minute: "2-digit",
-          });
-    addNotice(id, turnId, t.newSession, t.newSessionDetail(rotation.reason, rotation.topic, when));
-    if (rotation.reason === "fresh" && before.freshStart?.summarized) return;
-    const digest = sessionDigest(closed);
-    if (!digest) return;
-    void core
-      .rosterSessionClose({
-        conversation: id,
-        reason: rotation.topic ?? t.closedReason(rotation.reason),
-        digest,
-      })
-      .catch((error: unknown) => console.warn("Relevé de session non écrit dans le carnet :", error));
-  };
-
-  /** Le fil d’un agent suit sa fiche (AP-135). Un tour en cours finit sur la session déjà ouverte. */
-  const applyCard = (id: string) => {
-    const conversation = current(id);
-    const card = conversation && cardOfThread(conversation);
-    if (!conversation || !card) return;
-    const next = followedCard(conversation, card, () => usableProvider(get().defaults.provider));
-    if (next) get().update(id, next);
-  };
-
-  const startTurn = async (id: string, userMessage: UserMessage, turnId = newId(), retryOf?: string) => {
-    const conversation = current(id);
-    if (!conversation) return;
-    // Fil d’un agent (AP-15) : session périmée, trop longue, ou sujet nouveau demandé par l’agent. Une relance garde
-    // la session de son tour.
-    const rotation = retryOf ? null : sessionRotation(conversation, Date.now(), sessionHours());
-    const previousTurn = conversation.turns.at(-1)?.id;
-    const turn: Turn = {
-      id: turnId,
-      user: userMessage,
-      items: [],
-      status: "running",
-      delivery: "sending",
-      startedAt: Date.now(),
-      ...(retryOf ? { retryOf } : {}),
-    };
-    itemTurns.set(id, new Map());
-    patchConversation(id, (latest) => openedTurn(latest, turn, get().headers));
-    if (rotation) rotate(id, conversation, turn.id, rotation);
-    const live = sessions.get(id);
-    const launching = live?.signature !== signature(current(id) ?? conversation);
-    // Seule la même session de Claude Code peut encore finir le tour d’avant : son accusé départage les deux.
-    if (launching || conversation.provider !== "claude") unended.delete(id);
-    else if (unended.has(id)) {
-      doubtful.add(turn.id);
-      if (!UUID.test(turn.id)) unended.delete(id);
-    }
-    patchRuntime(id, (runtime) => ({ ...runtime, status: "connecting", launching, planLive: false }));
-    lastEventAt.set(id, Date.now());
-    silenceWatch.start();
-    // Le message a quitté la file : c’est écrit avant qu’il parte. Une fenêtre rechargée relirait sinon l’ancienne
-    // file et l’enverrait une seconde fois. L’écriture locale se fait pendant l’ouverture de la session ; refusée, elle
-    // est dite (`saveError`) et le message part quand même.
-    const recorded = save(id);
-    // La session s’ouvre (ou reprend) pendant la photo de l’espace : lancer un harnais prend plusieurs secondes, et
-    // le message ne part qu’après la photo, avant que l’agent puisse écrire.
-    const opening = ensureSession(current(id) ?? conversation, turn.id);
-    opening.catch(() => undefined);
-    timeStep("session", opening);
-    // Photo de l’espace avant que l’agent n’écrive : c’est ce qui rend le tour annulable, sans commit. C’est la photo
-    // de fin du tour précédent quand elle existe, et elle a un budget : le message ne l’attend jamais plus de 5 s.
-    const baseline = timeStep("baseline", startBaseline(id, turn.id, previousTurn));
-    const start = await baseline;
-    if (current(id)?.turns.at(-1)?.id === turn.id) patchTurn(id, (latest) => ({ ...latest, ...start }));
-    launches.add(turn.id);
-    try {
-      const session = await opening;
-      await recorded;
-      // Arrêté pendant l’ouverture : le message ne part pas.
-      if (current(id)?.turns.at(-1)?.id !== turn.id || current(id)?.turns.at(-1)?.status !== "running") return;
-      await timeStep("send", session.send(withTeam(id, userMessage), userMessage.attachments, turn.id));
-    } catch (error) {
-      if (current(id)?.turns.at(-1)?.id !== turn.id || current(id)?.turns.at(-1)?.status !== "running") return;
-      failDelivery(id, turn.id, error);
-      await finishTurn(id, "error");
-    } finally {
-      launches.delete(turn.id);
-    }
-  };
-
-  /** AP-185 : un tour dont le lancement n’a pas répondu n’est plus « en cours ». */
-  const failUnstarted = (id: string) => {
-    const turnId = current(id)?.turns.at(-1)?.id;
-    if (!turnId) return;
-    launches.delete(turnId);
-    failDelivery(id, turnId, new Error(messages().agent.store.notStarted));
-    patchTurn(id, (turn) => ({ ...turn, notStarted: true }));
-    void finishTurn(id, "error");
-  };
-
-  /** Tâches de fond, lancées au premier chargement : libération des CLI au repos, nommage, fermeture de la fenêtre. */
-  const startBackground = () => {
-    if (backgroundStarted) return;
-    backgroundStarted = true;
-    // Une conversation qui a fini depuis longtemps libère son CLI ; son prochain message rouvre une session.
-    setInterval(() => {
-      nextMinute();
-      void releaseIdleSessions(IDLE_SESSION_MS).catch(() => undefined);
-      if (isSecondaryWindow() || Date.now() < nextTidy) return;
-      nextTidy = Date.now() + TIDY_EVERY_MS;
-      void tidyThreads().catch((error: unknown) => console.warn("Fils non rangés :", error));
-    }, MINUTE_MS);
-    // Péremption des sessions du fil (AP-15) : lue une fois, sans retenir le démarrage.
-    if (useAgentPreferences.getState().status === "idle") void useAgentPreferences.getState().load();
-    // Les fils des agents suivent leur fiche dès qu’elle est relue, page Agent ouverte ou non (AP-135).
-    if (!isSecondaryWindow()) {
-      const follow = () => {
-        for (const card of rosterStore.useStore.getState().data?.agents ?? [])
-          if (!card.builtIn)
-            void get()
-              .followCard(card.id)
-              .catch(() => undefined);
-      };
-      rosterStore.useStore.subscribe((state, previous) => {
-        if (state.updatedAt !== previous.updatedAt) follow();
-      });
-      follow();
-    }
-    coreEvents.rosterChanged((payload) => {
-      const { agent, harness } = (payload ?? {}) as { agent?: string; harness?: boolean };
-      if (agent && harness) cardChanges.set(agent, (cardChanges.get(agent) ?? 0) + 1);
-      // La liste est relue même sans écran qui la montre : le fil de l’agent suit sa fiche (AP-135).
-      if (!isSecondaryWindow()) rosterStore.outdate();
-    });
-    // `fresh_start` (AP-15) : l’agent veut une session neuve ; seule la fenêtre qui fait tourner sa session la note.
-    coreEvents.agentFreshStart((payload) => {
-      const { conversation, reason, summarized } = payload as {
-        conversation: string;
-        reason: string;
-        summarized?: boolean;
-      };
-      if (!sessions.has(conversation) || !current(conversation)?.thread) return;
-      patchConversation(conversation, (latest) => ({
-        ...latest,
-        freshStart: { reason, at: Date.now(), ...(summarized ? { summarized: true } : {}) },
-      }));
-    });
-    // Seule la fenêtre principale relance les suivis et lance les délégués : deux fenêtres relanceraient deux fois. Une
-    // fenêtre secondaire est un miroir (`agentsWindow.ts`), et ne passe pas ici.
-    if (!isSecondaryWindow()) {
-      // Résultats que les agents passent à Alfred : il les connaît même si son fil n’a jamais été ouvert (AP-56).
-      tracesStore.retain();
-      // Délégation : les tâches prêtes des coordinatrices partent dans leurs propres conversations.
-      void import("./delegation").then(({ bindDelegation }) => bindDelegation());
-      // Entre agents (AP-8) : les questions et informations partent dans la conversation de l’agent visé.
-      void import("./lateral").then(({ bindLateral }) => bindLateral());
-    }
-    watchConversationTitles(
-      {
-        candidates: () =>
-          Object.values(get().loaded)
-            .filter((conversation) => conversation.autoTitle && !isAgentConversation(conversation))
-            .map((conversation) => ({ id: conversation.id, firstMessage: conversation.turns[0]?.user.text })),
-        stillWanted: (id) => Boolean(current(id)?.autoTitle),
-        setTitle: async (id, title) => {
-          const next = cleanConversationTitle(title);
-          if (!next) return;
-          patchConversation(id, (conversation) => ({ ...conversation, title: next, autoTitle: undefined }));
-          await save(id);
-        },
-        model: () => titlingModel(get().defaults, get().titling),
-        subscribe: (listener) => useAgents.subscribe(listener),
-      },
-      async (prompt, model, timeoutMs) => (await import("./oneShot")).complete(prompt, model, timeoutMs),
-    );
-    void bindMainWindowClose({ save: () => get().flush(), stopSessions: closeAllSessions }).catch(() => undefined);
-  };
-
-  /** Un tour, une question, un message en attente ou un travail de fond : le fil ne se range pas maintenant (AP-122). */
-  const isBusy = (thread: ConversationHeader): boolean => {
-    const { headers, runtime } = get();
-    const works = (id: string) => {
-      const state = runtime[id];
-      return (
-        state !== undefined &&
-        (state.status !== "idle" || state.approvals.length + state.queued.length > 0 || hasRunningWork(state))
-      );
-    };
-    return (
-      Boolean(thread.pendingQuestion) ||
-      current(thread.id)?.turns.at(-1)?.status === "running" ||
-      works(thread.id) ||
-      backgroundWorkOf(headers, thread.agent ?? ALFRED_AGENT).some(({ id }) => works(id))
-    );
-  };
-
-  /** Retire de la mémoire les échanges rangés d’un fil que personne ne regarde, ici ou ailleurs : l’écran ne bouge pas. */
-  const dropMoved = (id: string) => {
-    if (!movedTurns.has(id) || !get().loaded[id] || mirrors > 0 || isViewed(id)) return;
-    flushStream();
-    const conversation = current(id);
-    if (conversation) commit([withoutMoved(conversation)]);
-    movedTurns.delete(id);
-  };
-
-  /**
-   * Range les vieux échanges des fils dans leurs archives (AP-122), en arrière-plan : le cœur choisit et écrit, d’un
-   * seul coup. Un fil occupé attend le passage suivant ; un service lent ou en panne ne change rien à l’écran.
-   */
-  const tidyThreads = async () => {
-    const space = spaceLoading.space();
-    if (!get().ready || get().loadError) return;
-    for (const id of [...movedTurns.keys()]) dropMoved(id);
-    const threads = get().headers.filter((header) => header.thread && !header.archived);
-    // Le cœur découpe ce qui est enregistré : une écriture en attente part d’abord.
-    await Promise.all(threads.filter(({ id }) => saveTimers.has(id)).map(({ id }) => save(id)));
-    const answer = await core.conversationsTidy<{ moved?: ArchivedPart[] } | null>({
-      busy: threads.filter(isBusy).map(({ id }) => id),
-    });
-    if (spaceLoading.space() !== space) return;
-    for (const { id, turns, archivedUntil, archives } of answer?.moved ?? []) {
-      movedTurns.set(id, new Set([...(movedTurns.get(id) ?? []), ...turns]));
-      const added = validateHeaders(archives);
-      const ids = new Set(added.map((header) => header.id));
-      set((state) => ({ headers: [...state.headers.filter((header) => !ids.has(header.id)), ...added] }));
-      // Réenregistré ensuite : un message arrivé pendant le rangement a pu écrire le fil d’avant.
-      if (current(id)) patchConversation(id, (conversation) => ({ ...conversation, archivedUntil }));
-      else
-        set((state) => ({
-          headers: state.headers.map((header) => (header.id === id ? { ...header, archivedUntil } : header)),
-        }));
-      dropMoved(id);
-    }
-  };
+  const upkeep = createThreadUpkeep({
+    get,
+    set,
+    subscribe: store.subscribe,
+    writing,
+    save,
+    isViewed,
+    releaseIdleSessions,
+    closeAllSessions,
+    space: () => spaceLoading.space(),
+  });
+  const { dropMoved, tidyThreads } = upkeep;
 
   const spaceLoading = createSpaceLoading({
     get,
@@ -1483,10 +251,9 @@ export const useAgents = create<AgentState>((set, get) => {
       flushStream();
       // Les CLI se ferment en arrière-plan : les conversations du nouvel espace ne les attendent pas.
       void closeAllSessions();
-      movedTurns.clear();
-      nextTidy = 0;
+      upkeep.forgetSpace();
     },
-    loaded: () => startBackground(),
+    loaded: () => upkeep.startBackground(),
   });
 
   engine = {
@@ -1511,8 +278,7 @@ export const useAgents = create<AgentState>((set, get) => {
       pendingStream.clear();
       shownAt.clear();
       movedTurns.clear();
-      clearTimeout(streamTimer);
-      streamTimer = undefined;
+      writing.stopStream();
       silenceWatch.stop();
       spaceLoading.forget();
     },
@@ -1960,13 +726,6 @@ export const useAgents = create<AgentState>((set, get) => {
   };
 });
 
-/** Modèle de nommage : celui des réglages, sinon le modèle par défaut. */
-function titlingModel(defaults: AgentDefaults, titling: TitlingModel | null | undefined): TitlingModel {
-  if (titling?.provider) return titling;
-  const provider = usableProvider(defaults.provider);
-  return { provider, ...(defaults.models[provider] ?? {}) };
-}
-
 /** Annonces retenues pendant une réponse, écrites tout de suite (tests, avant de lire le relevé). */
 export function flushAgentUpdates() {
   engine.flushStream();
@@ -2021,40 +780,4 @@ export function waitForTurn(id: string): Promise<Turn> {
 /** Un tour se défait par ses deux photos, ou par son commit s’il date d’avant les photos. */
 export function undoable(turn: Turn): boolean {
   return Boolean(turn.snapshot?.after || turn.commit);
-}
-
-/** Étapes de l’envoi d’un message, nommées comme dans OneApp. */
-type SendStep = "baseline" | "previousTurn" | "session" | "send";
-
-/**
- * Note dans le moniteur de performance (Ctrl+K, export JSON) la durée d’une étape de l’envoi d’un message, comme
- * OneApp : un événement `agentSend` dont le sujet est l’étape. Rend `work`, inchangé.
- */
-function timeStep<T>(step: SendStep, work: Promise<T>): Promise<T> {
-  const began = performance.now();
-  const done = () => recordMonitorEvent("agentSend", performance.now() - began, step);
-  work.then(done, done);
-  return work;
-}
-
-/** Réglages rendus par `agentModules.bind`. */
-interface BoundAgent {
-  provider: Provider;
-  model?: string | null;
-  effort?: string | null;
-  autonomy: Autonomy;
-}
-
-/** Ce qui change dans la conversation pour suivre ce qu’impose son module ; rien : `null`. */
-export function boundChanges(conversation: Conversation, agent: BoundAgent): Partial<Conversation> | null {
-  const next: Partial<Conversation> = {};
-  if (agent.provider !== conversation.provider) {
-    next.provider = agent.provider;
-    // Un autre harnais ne reprend pas la session : la suivante rejoue l’historique.
-    next.sessionId = undefined;
-  }
-  if ((agent.model ?? undefined) !== conversation.model) next.model = agent.model ?? undefined;
-  if ((agent.effort ?? undefined) !== conversation.effort) next.effort = agent.effort ?? undefined;
-  if (agent.autonomy !== conversation.autonomy) next.autonomy = agent.autonomy;
-  return Object.keys(next).length ? next : null;
 }
