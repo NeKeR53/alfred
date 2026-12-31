@@ -10,3 +10,6 @@ pub(in crate::accounts) mod repository;
 pub(in crate::accounts) mod downloads;
 pub(in crate::accounts) mod sockets;
 pub(in crate::accounts) mod vault_store;
+pub(crate) mod callback;
+pub(in crate::accounts) mod keychain;
+pub(in crate::accounts) mod websocket;

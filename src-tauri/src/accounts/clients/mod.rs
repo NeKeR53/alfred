@@ -104,6 +104,4 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 }
 
 /// Routes HTTP locales de ce module (retour des connexions SSO).
-pub fn routes() -> axum::Router<Arc<AppState>> {
-    axum::Router::new().route("/oauth/callback", axum::routing::get(oauth::callback))
-}
+pub use super::adapters::callback::routes;
