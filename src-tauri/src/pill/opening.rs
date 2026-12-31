@@ -4,6 +4,7 @@
 //! La page n’a rien pu montrer (`pill.undrawn`, silence, page arrêtée par le système) : la vue se ferme, le contenu attend
 //! dans la pile et Alfred dit pourquoi. Un fond flou vide ne reste jamais à l’écran.
 
+use super::adapters::journal;
 use super::kept::{Exit, Seen};
 use super::{contents, Phase, Pill, Question, Report};
 use crate::kernel::error::AppResult;
@@ -142,7 +143,7 @@ pub(super) fn seen(state: &AppState, content: &str) -> AppResult<()> {
 
 /// La page n’a rien montré. `cause` : des mots d’Alfred ; `place` : un lieu du code, dit par la page.
 pub(crate) fn failed(cause: &'static str, place: &str) {
-    crate::platform::journal_local::view_failed(cause, place);
+    journal::view_failed(cause, place);
     log::error!("Grande vue vide : {cause}");
     let (closed, phrase) = {
         let mut pill = super::pill();

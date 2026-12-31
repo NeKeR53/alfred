@@ -13,6 +13,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
+use super::adapters::shown_files;
 use super::consent::plain;
 use super::questions::{Question, Show};
 use crate::kernel::error::{AppError, AppResult};
@@ -206,7 +207,7 @@ fn file_name(path: &str) -> String {
 
 fn is_file(value: &str, cwd: Option<&Path>) -> bool {
     let path = value.trim_start_matches('@');
-    !path.is_empty() && cwd.map_or_else(|| Path::new(path).to_path_buf(), |cwd| crate::skills::api::absolute(path, cwd)).is_file()
+    !path.is_empty() && shown_files::is_file(&cwd.map_or_else(|| Path::new(path).to_path_buf(), |cwd| crate::skills::api::absolute(path, cwd)))
 }
 
 /// Le chemin, dans `word`, d’un fichier dont le contenu est le corps montré. Une pièce jointe montrée reste un fichier.
@@ -218,8 +219,8 @@ pub fn body_path<'w>(word: &'w str, show: &Show, cwd: &Path) -> Option<&'w str> 
     }
     let path = crate::skills::api::absolute(value, cwd);
     // Un gros fichier n’est pas un corps de message.
-    let small = std::fs::metadata(&path).is_ok_and(|meta| meta.len() <= 1_000_000);
-    let text = small.then(|| std::fs::read_to_string(&path).ok()).flatten()?;
+    let small = shown_files::facts(&path).is_ok_and(|facts| facts.len <= 1_000_000);
+    let text = small.then(|| shown_files::utf8(&path).ok()).flatten()?;
     (same_text(&text) == body).then_some(value)
 }
 

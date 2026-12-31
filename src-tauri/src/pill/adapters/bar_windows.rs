@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use tauri::AppHandle;
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -22,8 +21,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowThreadProcessId, IsWindowVisible, SetWindowPos, GW_HWNDPREV, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
 };
 
-use super::super::home::Button;
-use super::{Bar, Buttons, Glance, Rect, Side};
+use super::screen::Screen;
+use super::window::PillWindow;
+use crate::pill::home::Button;
+use crate::pill::stage::{Asked, Bar, Buttons, Glance, Rect, Side};
 
 /// La fenêtre de la pastille : la ronde la relit 25 fois par seconde sans passer par le fil principal.
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
@@ -238,7 +239,7 @@ fn system_panel() -> bool {
 
 /// Une autre application occupe tout l’écran du pointeur.
 #[cfg_attr(test, allow(dead_code))]
-pub fn full_screen(_app: &AppHandle) -> bool {
+pub fn full_screen(_screen: &Screen) -> bool {
     let mut at = POINT { x: 0, y: 0 };
     // SAFETY : chaque structure a sa taille, et ne sert que si l’appel a réussi.
     let screen = unsafe {
@@ -265,9 +266,9 @@ pub fn away() -> bool {
 }
 
 /// `fresh` : la pastille s’ouvre, la place libre se relit ; sinon la dernière connue suffit.
-pub fn read(_app: &AppHandle, fresh: bool) -> Option<Bar> {
+pub fn read(_screen: &Screen, fresh: bool, asked: Asked) -> Option<Bar> {
     // Chez lui dans la barre (AP-126), il y reste : sur l’écran principal, où que soit la souris.
-    let spot = crate::pill::home_life::spot();
+    let spot = asked.home;
     let at_home = spot.and_then(|_| main_bar());
     let mut at = POINT { x: 0, y: 0 };
     // SAFETY : lectures sans effet.
@@ -287,7 +288,7 @@ pub fn read(_app: &AppHandle, fresh: bool) -> Option<Bar> {
         }
         home = spot.filter(|_| main && thickness > 0.0);
         if main && thickness > 0.0 && home.is_none() {
-            icon = crate::kernel::state::AppState::running().and_then(|state| state.port::<dyn crate::kernel::contracts::app::TrayMenu>().icon_center()).filter(|_| super::super::promotion::visible());
+            icon = (asked.icon)();
         }
         if icon.is_some() {
             let known = BUTTONS.lock().ok().and_then(|known| *known);
@@ -349,9 +350,9 @@ fn automation(bar: HWND) -> windows::core::Result<Option<f64>> {
 }
 
 /// Pose et montre la fenêtre ; `None` : la cache.
-pub fn place(window: &tauri::WebviewWindow, frame: Option<Rect>) {
-    let placed = window.clone();
-    let _ = window.run_on_main_thread(move || {
+pub fn place(window: &PillWindow, frame: Option<Rect>) {
+    let placed = window.0.clone();
+    let _ = window.0.run_on_main_thread(move || {
         let Some(at) = frame else {
             let _ = placed.hide();
             return;
@@ -399,9 +400,9 @@ pub fn idle() -> Duration {
 
 /// Un clic sur la barre la met devant la pastille : elle repasse devant, sans prendre le clavier.
 /// WebView2 suit le survol sans le clavier.
-pub fn hover(_window: &tauri::WebviewWindow, _over: bool) {}
+pub fn hover(_window: &PillWindow, _over: bool) {}
 
-pub fn keep_in_front(_window: &tauri::WebviewWindow) {
+pub fn keep_in_front(_window: &PillWindow) {
     let ours = WINDOW.load(Ordering::Relaxed) as HWND;
     if ours.is_null() {
         return;

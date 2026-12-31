@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
+use super::adapters::shown_files;
 use super::viewer::{name_of, shown_as, Kind};
 
 use crate::kernel::error::{AppError, AppResult};
@@ -17,7 +18,7 @@ pub fn is_markdown(text: &str) -> bool {
 
 /// Le texte d’un fichier. PowerShell 5 écrit les siens en UTF-16.
 pub fn text_of(path: &Path) -> AppResult<String> {
-    let bytes = std::fs::read(path).map_err(|error| AppError::new(format!("Lecture de {} impossible : {error}", path.display())))?;
+    let bytes = shown_files::bytes(path).map_err(|error| AppError::new(format!("Lecture de {} impossible : {error}", path.display())))?;
     let text = match bytes.strip_prefix(&[0xff, 0xfe]) {
         Some(wide) => String::from_utf16_lossy(&wide.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect::<Vec<_>>()),
         None => String::from_utf8_lossy(&bytes).into_owned(),
@@ -56,7 +57,7 @@ fn open(show: &mut Value, cwd: Option<&Path>) {
         let path = at(&named);
         if is_markdown(&named) {
             read(show, &path, "file");
-        } else if path.exists() {
+        } else if shown_files::present(&path) {
             show["file"] = json!(path.to_string_lossy());
         }
         return;
@@ -65,7 +66,7 @@ fn open(show: &mut Value, cwd: Option<&Path>) {
     let named = raw.strip_prefix('@').unwrap_or(&raw);
     let has_at_sign = named.len() < raw.len();
     let path = at(named);
-    if named.is_empty() || named.contains('\n') || !path.is_file() {
+    if named.is_empty() || named.contains('\n') || !shown_files::is_file(&path) {
         return;
     }
     if show.is_string() && is_whole(named, has_at_sign) {

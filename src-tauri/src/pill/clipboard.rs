@@ -3,21 +3,22 @@
 
 use std::path::Path;
 
+use super::adapters::{clipboard, shown_files};
 use crate::kernel::error::{AppError, AppResult};
 
 pub fn copy_text(text: &str) -> AppResult<()> {
-    open()?.set_text(text).map_err(|error| AppError::new(format!("Copie impossible : {error}")))
+    clipboard::put_text(text).map_err(refused)
 }
 
 /// Ces fichiers se collent dans un dossier, un mail, une conversation.
 pub fn copy_files<P: AsRef<Path>>(paths: &[P]) -> AppResult<()> {
     // Un fichier parti depuis : le dire, au lieu de coller du vide.
-    if let Some(gone) = paths.iter().find(|path| !path.as_ref().exists()) {
+    if let Some(gone) = paths.iter().find(|path| !shown_files::present(path.as_ref())) {
         return Err(AppError::new(format!("Fichier introuvable : {}", gone.as_ref().display())));
     }
-    open()?.set().file_list(paths).map_err(|error| AppError::new(format!("Copie impossible : {error}")))
+    clipboard::put_files(paths).map_err(refused)
 }
 
-fn open() -> AppResult<arboard::Clipboard> {
-    arboard::Clipboard::new().map_err(|error| AppError::new(format!("Copie impossible : {error}")))
+fn refused(error: String) -> AppError {
+    AppError::new(format!("Copie impossible : {error}"))
 }
