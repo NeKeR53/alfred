@@ -5,5 +5,6 @@ pub(in crate::skills) mod kept_store;
 pub(in crate::skills) mod key_store;
 pub(in crate::skills) mod command_run;
 pub(in crate::skills) mod programs;
+pub(in crate::skills) mod script_files;
 pub(in crate::skills) mod skill_dirs;
 pub(in crate::skills) mod tree;
