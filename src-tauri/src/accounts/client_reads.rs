@@ -110,8 +110,8 @@ where
 }
 
 /// Lecture ou écriture selon la méthode : `GET` et `HEAD` lisent, le reste écrit.
-pub fn is_read(method: &reqwest::Method) -> bool {
-    matches!(*method, reqwest::Method::GET | reqwest::Method::HEAD)
+pub fn is_read(method: &axum::http::Method) -> bool {
+    matches!(*method, axum::http::Method::GET | axum::http::Method::HEAD)
 }
 
 #[cfg(test)]

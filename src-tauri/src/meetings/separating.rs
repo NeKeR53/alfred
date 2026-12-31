@@ -184,7 +184,7 @@ pub(super) type SplitPlan = Vec<(i64, Option<usize>, Vec<(u64, u64)>)>;
 pub(super) const TRACKS: [Option<usize>; 3] = [None, Some(diarize::MIC), Some(diarize::SYSTEM)];
 
 /// Les passages à couper, du dernier au premier (une coupe renumérote ceux qui suivent).
-pub(super) fn split_plan(db: &rusqlite::Connection, id: &str, diarization: &Diarization) -> AppResult<SplitPlan> {
+pub(super) fn split_plan(db: &crate::kernel::Base, id: &str, diarization: &Diarization) -> AppResult<SplitPlan> {
     let turns = TRACKS.map(|track| diarization.turns_on(track));
     let mut plan: SplitPlan = store::segment_spans(db, id)?
         .into_iter()
@@ -215,7 +215,7 @@ pub(super) fn heard_all(words: &[Word], heard: f64) -> bool {
 /// Coupe aux mots les passages dits par plusieurs voix, du dernier au premier (une coupe renumérote ceux qui suivent).
 /// Un passage pas entendu jusqu’au bout attend : une coupe ne se défait pas. Rend le nombre de passages coupés.
 /// En direct, c’est la seule coupe ; à la fin, les morceaux retranscrits ne laissent que les répliques courtes.
-pub(super) fn cut_at_words(db: &mut rusqlite::Connection, id: &str, turns: &[Vec<providers::Turn>; 3], heard: f64, finished: bool) -> AppResult<usize> {
+pub(super) fn cut_at_words(db: &mut crate::kernel::Base, id: &str, turns: &[Vec<providers::Turn>; 3], heard: f64, finished: bool) -> AppResult<usize> {
     let timed = store::segment_words(db, id)?;
     let mut cut = 0;
     for store::Span { idx, start, end, track } in store::segment_spans(db, id)?.into_iter().rev() {
@@ -390,7 +390,7 @@ pub(super) fn check_participants(count: Option<u32>) -> AppResult<()> {
 }
 
 /// Les personnes présentes : des voix enregistrées, chacune une fois. Une voix inconnue est refusée.
-pub(super) fn check_people(db: &rusqlite::Connection, people: Vec<String>) -> AppResult<Vec<String>> {
+pub(super) fn check_people(db: &crate::kernel::Base, people: Vec<String>) -> AppResult<Vec<String>> {
     let known: Vec<String> = store::voices(db)?.into_iter().map(|voice| voice.id).collect();
     let mut out: Vec<String> = Vec::new();
     for person in people {

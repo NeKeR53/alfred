@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
+use crate::agents::adapters::folders;
 use crate::agents::agent_skill_fence::AgentFolder;
 #[cfg(not(windows))]
 use crate::kernel::error::AppError;
@@ -52,14 +53,14 @@ pub struct Runtime {
     pub temp: PathBuf,
 }
 
-pub use crate::platform::programs::real;
+pub(in crate::agents) use crate::agents::adapters::programs::real;
 
 /// Dossiers d’OpenCode (XDG ou leurs valeurs par défaut sous le dossier personnel), suivis de `opencode`.
 pub fn opencode_dirs(home: &Option<PathBuf>) -> Vec<PathBuf> {
     [("XDG_DATA_HOME", ".local/share"), ("XDG_CONFIG_HOME", ".config"), ("XDG_STATE_HOME", ".local/state"), ("XDG_CACHE_HOME", ".cache")]
         .into_iter()
         .filter_map(|(variable, default)| {
-            std::env::var_os(variable).map(PathBuf::from).or_else(|| home.as_ref().map(|home| home.join(default)))
+            folders::named_by(variable).or_else(|| home.as_ref().map(|home| home.join(default)))
         })
         .map(|dir| dir.join("opencode"))
         .collect()
@@ -216,6 +217,94 @@ pub enum Access {
     Traverse,
 }
 
+/// Ce que Windows fait d’un accès du plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub enum Posting {
+    Post,
+    /// Au-dessus du profil (`C:\Users`, un dossier du système) : rien, ni à poser ni à parcourir.
+    Skip,
+    /// Les autorisations d’un partage appartiennent à son serveur : Alfred n’y écrit rien, et Windows décide.
+    LeftToShare,
+}
+
+/// `in_profile` et `on_share` ne sont lus que si la règle en dépend.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn posting(access: Access, in_profile: impl FnOnce() -> bool, on_share: impl FnOnce() -> bool) -> Posting {
+    match access {
+        Access::Traverse if !in_profile() => Posting::Skip,
+        Access::Deny => Posting::Post,
+        _ if on_share() => Posting::LeftToShare,
+        _ => Posting::Post,
+    }
+}
+
+/// Ce que vaut un accès que Windows refuse de poser.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub enum Refused {
+    /// Un dossier au-dessus qu’on ne peut pas marquer (`C:\Users`, à l’administrateur) : OpenCode s’en passe souvent ;
+    /// l’essai de la CI le dit.
+    Noted,
+    /// Un dossier choisi par l’utilisateur, à un autre compte : la session s’ouvre, Windows décide de l’accès (AP-128).
+    Warned,
+    /// Un refus hors des dossiers accordés : le conteneur ne l’ouvre déjà pas.
+    Unreached,
+    /// La session ne s’ouvre pas.
+    Stops,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn when_refused(path: &Path, access: Access, plan: &[(PathBuf, Access)], given: &[PathBuf]) -> Refused {
+    match access {
+        Access::Traverse => Refused::Noted,
+        Access::Deny => {
+            let exposed = plan.iter().any(|(granted, access)| matches!(access, Access::Modify | Access::ReadExecute) && path.starts_with(granted));
+            if exposed { Refused::Stops } else { Refused::Unreached }
+        }
+        _ if given.iter().any(|known| known == path) => Refused::Warned,
+        _ => Refused::Stops,
+    }
+}
+
+fn not_granted(path: &Path, reason: &str) -> String {
+    let path = path.display();
+    crate::kernel::i18n::fr(format!("Ce dossier ne peut pas être accordé à un agent limité : {path} ({reason})."))
+}
+
+/// Pourquoi Windows refuse de changer les accès d’un dossier, dit à l’utilisateur.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn refusal(path: &Path, error: u32) -> String {
+    const ACCESS_DENIED: u32 = 5;
+    match error {
+        ACCESS_DENIED => not_granted(path, crate::kernel::i18n::fr("vous ne pouvez pas changer ses autorisations : il appartient à un autre compte")),
+        2 | 3 => not_granted(path, crate::kernel::i18n::fr("introuvable")),
+        other => not_granted(path, &crate::kernel::i18n::fr(format!("erreur Windows {other}"))),
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn launch_refused(error: u32) -> String {
+    crate::kernel::i18n::fr(format!("Windows refuse de lancer le processus (erreur {error})."))
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn desktop_refused(error: &str) -> String {
+    crate::kernel::i18n::fr(format!("Windows refuse d’ouvrir le bureau à l’agent ({error})."))
+}
+
+#[cfg(windows)]
+impl From<crate::agents::adapters::enclosure_windows::Closed> for crate::kernel::error::AppError {
+    fn from(cause: crate::agents::adapters::enclosure_windows::Closed) -> Self {
+        use crate::agents::adapters::enclosure_windows::Closed;
+        Self::new(match cause {
+            Closed::Sid(error) => error,
+            Closed::Folder { path, error } => refusal(&path, error),
+            Closed::Desktop(error) => desktop_refused(&error),
+        })
+    }
+}
+
 /// Chaîne SBPL : guillemets et barres obliques inverses échappés.
 #[cfg_attr(windows, allow(dead_code))]
 fn sbpl_string(path: &Path) -> String {
@@ -310,7 +399,7 @@ pub fn home_rules(homes: &[PathBuf], cwd: &Path) -> Vec<Value> {
 
 /// Ce chemin est-il dans un de ces dossiers, liens suivis ? Pour une écriture, le dossier le plus précis doit la permettre.
 pub fn covers(folders: &[AgentFolder], path: &Path, write: bool) -> bool {
-    let target = resolved(path);
+    let target = folders::real_of_any(path);
     folders
         .iter()
         .map(|folder| (real(&folder.path), folder.writable))
@@ -318,17 +407,6 @@ pub fn covers(folders: &[AgentFolder], path: &Path, write: bool) -> bool {
         // À chemin égal, la lecture seule l’emporte, comme dans le bac à sable.
         .max_by_key(|(dir, writable)| (dir.components().count(), !writable))
         .is_some_and(|(_, writable)| writable || !write)
-}
-
-/// Vrai chemin d’un fichier, même à créer : celui du premier dossier qui existe au-dessus, puis le reste.
-fn resolved(path: &Path) -> PathBuf {
-    if path.exists() {
-        return real(path);
-    }
-    match (path.parent(), path.file_name()) {
-        (Some(parent), Some(name)) => resolved(parent).join(name),
-        _ => path.to_path_buf(),
-    }
 }
 
 /// Skills non cochés : `read` et `edit` refusés (chemin relatif et absolu), et la sortie vers eux (`external_directory`).
@@ -545,6 +623,23 @@ mod tests {
         assert_eq!(agent_sid("veille"), agent_sid("veille"));
         assert_ne!(agent_sid("veille"), agent_sid("autre"));
         assert!(agent_sid("veille").starts_with("S-1-9-1446-") && agent_sid("veille").split('-').count() == 8);
+    }
+
+    /// Un refus de Windows n’arrête que l’indispensable ; un partage ne reçoit aucune ACE.
+    #[test]
+    fn a_refused_access_stops_only_what_the_session_needs() {
+        let plan: Vec<(PathBuf, Access)> = vec![("/travail".into(), Access::Modify), ("/travail/skill".into(), Access::Deny)];
+        let given = [PathBuf::from("/donne")];
+        let judged = |path: &str, access| when_refused(Path::new(path), access, &plan, &given);
+        assert_eq!(judged("/Users", Access::Traverse), Refused::Noted);
+        assert_eq!(judged("/donne", Access::Modify), Refused::Warned);
+        assert_eq!(judged("/travail", Access::Modify), Refused::Stops);
+        assert_eq!(judged("/travail/skill", Access::Deny), Refused::Stops);
+        assert_eq!(judged("/ailleurs/skill", Access::Deny), Refused::Unreached);
+        assert_eq!(posting(Access::Traverse, || false, || true), Posting::Skip);
+        assert_eq!(posting(Access::Traverse, || true, || true), Posting::LeftToShare);
+        assert_eq!(posting(Access::Modify, || true, || false), Posting::Post);
+        assert_eq!(posting(Access::Deny, || true, || true), Posting::Post);
     }
 
     /// Un serveur par clôture : même clôture, même clé ; un skill refusé de plus, une autre clé.

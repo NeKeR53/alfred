@@ -4,7 +4,7 @@
 //! Une seule entrée : [`make`]. Elle ne retient jamais l’appelant plus de [`BUDGET`] : au-delà, le geste finit en
 //! arrière-plan et son résultat, ou sa panne, se montre près de l’heure. Rien ne tourne quand rien n’attend.
 //!
-//! Les appels au système passent par le trait [`Machine`] (`native/`) : les essais en prennent un faux.
+//! Les appels au système passent par le trait [`Machine`] (`adapters/native/`) : les essais en prennent un faux.
 
 mod adapters;
 pub mod api;
@@ -25,7 +25,6 @@ mod agenda;
 mod apps;
 mod clock;
 mod media;
-mod native;
 mod screen;
 pub mod silence;
 mod sound;
@@ -104,13 +103,13 @@ pub trait Machine: Send + Sync + 'static {
 
 #[cfg(not(test))]
 fn machine() -> Arc<dyn Machine> {
-    Arc::new(native::Native)
+    Arc::new(adapters::native::Native)
 }
 
 /// Les essais ne touchent jamais l’ordinateur.
 #[cfg(test)]
 fn machine() -> Arc<dyn Machine> {
-    Arc::new(fake::Fake::default())
+    Arc::new(adapters::fake::Fake::default())
 }
 
 /// Fait `order`. Au-delà de [`BUDGET`], rend la main : la suite se montre près de l’heure.
@@ -178,7 +177,5 @@ pub(crate) fn due(state: &Arc<AppState>, now: i64) {
     silence::end_due(state, now);
 }
 
-#[cfg(test)]
-pub(crate) mod fake;
 #[cfg(test)]
 mod tests;

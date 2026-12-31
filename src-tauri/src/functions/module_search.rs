@@ -5,9 +5,10 @@
 
 use std::sync::Arc;
 
-use rusqlite::{params, Connection};
+use crate::kernel::Base;
 use serde_json::{json, Value};
 
+use crate::functions::adapters::search_store::{self as store, MARK_END, MARK_START};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::functions::api::IndexProblem;
 use crate::accounts::api::Subject;
@@ -17,31 +18,14 @@ use crate::kernel::space::{owned_tables, table_prefix, MigrationProblem};
 use crate::kernel::state::AppState;
 
 const MAX_RESULTS: usize = 200;
-/// Repères d’un passage trouvé dans l’extrait, retirés avant de rendre le texte.
-const MARK_START: char = '\u{e000}';
-const MARK_END: char = '\u{e001}';
 
 /// Nom de la table FTS5 d’un index.
 pub fn fts_table(module: &str, index: &str) -> String {
     format!("_alfred_fts_{}{}", table_prefix(module), index.replace('-', "_"))
 }
 
-fn ensure_registry(db: &Connection) -> AppResult<()> {
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS _alfred_search (
-           module TEXT NOT NULL, id TEXT NOT NULL, definition TEXT NOT NULL, PRIMARY KEY (module, id));",
-    )?;
-    Ok(())
-}
-
-fn columns_of(db: &Connection, table: &str) -> AppResult<Vec<String>> {
-    let mut statement = db.prepare("SELECT name FROM pragma_table_info(?1)")?;
-    let columns = statement.query_map([table], |row| row.get(0))?.filter_map(Result::ok).collect();
-    Ok(columns)
-}
-
 /// Vérifie une déclaration contre la structure réelle.
-fn validate(db: &Connection, space: &Space, module: &str, index: &IndexDecl) -> Result<(), String> {
+fn validate(db: &Base, space: &Space, module: &str, index: &IndexDecl) -> Result<(), String> {
     if !valid_id(&index.id) {
         return Err(format!("Identifiant d’index invalide : « {} ».", index.id));
     }
@@ -52,15 +36,11 @@ fn validate(db: &Connection, space: &Space, module: &str, index: &IndexDecl) -> 
             table_prefix(module)
         ));
     }
-    let without_rowid = db
-        .query_row("SELECT sql FROM sqlite_master WHERE name = ?1", [&index.table], |row| row.get::<_, Option<String>>(0))
-        .ok()
-        .flatten()
-        .is_some_and(|sql| sql.to_ascii_uppercase().contains("WITHOUT ROWID"));
+    let without_rowid = store::table_sql(db, &index.table).is_some_and(|sql| sql.to_ascii_uppercase().contains("WITHOUT ROWID"));
     if without_rowid {
         return Err(format!("La table « {} » est WITHOUT ROWID : elle ne peut pas être indexée.", index.table));
     }
-    let existing = columns_of(db, &index.table).map_err(|error| error.message)?;
+    let existing = store::columns_of(db, &index.table).map_err(|error| error.message)?;
     if index.columns.is_empty() {
         return Err("Un index de recherche nomme au moins une colonne (`columns`).".into());
     }
@@ -75,149 +55,46 @@ fn validate(db: &Connection, space: &Space, module: &str, index: &IndexDecl) -> 
 /// Colonne de l’index qui reçoit le texte des fichiers cités (`files`).
 const FILES_COLUMN: &str = "_fichiers";
 
-fn drop_index(db: &Connection, module: &str, id: &str) -> AppResult<()> {
-    let table = fts_table(module, id);
-    for suffix in ["ai", "ad", "au"] {
-        db.execute_batch(&format!("DROP TRIGGER IF EXISTS {};", crate::kernel::sql::quoted(&format!("{table}_{suffix}"))))?;
-    }
-    db.execute_batch(&format!("DROP TABLE IF EXISTS {};", crate::kernel::sql::quoted(&table)))?;
-    db.execute("DELETE FROM _alfred_search WHERE module = ?1 AND id = ?2", params![module, id])?;
-    Ok(())
+fn drop_index(db: &Base, module: &str, id: &str) -> AppResult<()> {
+    store::drop_index(db, module, id, &fts_table(module, id))
 }
 
-/// Crée la table FTS5 et ses déclencheurs, puis l’alimente avec les lignes existantes.
-fn create_index(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<()> {
-    if !index.files.is_empty() {
-        return create_index_with_files(db, module, index);
-    }
+/// Crée l’index et l’alimente avec les lignes existantes. Un index qui cite des fichiers garde son propre contenu
+/// (colonnes, plus `_fichiers`) : le texte des fichiers n’est pas dans la table du module. Les fichiers cités partent
+/// en file ; leur texte arrive quand la boucle de `file_text.rs` les a lus (`refresh_rows`).
+fn create_index(db: &Base, module: &str, index: &IndexDecl) -> AppResult<()> {
     let table = fts_table(module, &index.id);
-    let content = crate::kernel::sql::quoted(&index.table);
-    let columns: Vec<String> = index.columns.iter().map(|column| crate::kernel::sql::quoted(column)).collect();
-    let list = columns.join(", ");
-    let new_values = index.columns.iter().map(|column| format!("new.{}", crate::kernel::sql::quoted(column))).collect::<Vec<_>>().join(", ");
-    let old_values = index.columns.iter().map(|column| format!("old.{}", crate::kernel::sql::quoted(column))).collect::<Vec<_>>().join(", ");
-    let fts = crate::kernel::sql::quoted(&table);
-    db.execute_batch(&format!(
-        "CREATE VIRTUAL TABLE {fts} USING fts5({list}, content={content}, content_rowid='rowid', tokenize='unicode61 remove_diacritics 2');
-         CREATE TRIGGER {ai} AFTER INSERT ON {content} BEGIN
-           INSERT INTO {fts} (rowid, {list}) VALUES (new.rowid, {new_values});
-         END;
-         CREATE TRIGGER {ad} AFTER DELETE ON {content} BEGIN
-           INSERT INTO {fts} ({fts}, rowid, {list}) VALUES ('delete', old.rowid, {old_values});
-         END;
-         CREATE TRIGGER {au} AFTER UPDATE ON {content} BEGIN
-           INSERT INTO {fts} ({fts}, rowid, {list}) VALUES ('delete', old.rowid, {old_values});
-           INSERT INTO {fts} (rowid, {list}) VALUES (new.rowid, {new_values});
-         END;
-         INSERT INTO {fts} ({fts}) VALUES ('rebuild');",
-        ai = crate::kernel::sql::quoted(&format!("{table}_ai")),
-        ad = crate::kernel::sql::quoted(&format!("{table}_ad")),
-        au = crate::kernel::sql::quoted(&format!("{table}_au")),
-    ))?;
-    Ok(())
-}
-
-/// Index qui cite des fichiers : le texte des fichiers n’est pas dans la table du module, l’index garde donc son
-/// propre contenu (colonnes, plus `_fichiers`). Les fichiers cités partent en file ; leur texte arrive quand la
-/// boucle de `file_text.rs` les a lus (`refresh_rows`).
-fn create_index_with_files(db: &Connection, module: &str, index: &IndexDecl) -> AppResult<()> {
+    if index.files.is_empty() {
+        return store::create_index(db, &table, index);
+    }
     crate::functions::file_text::ensure_table(db)?;
-    let table = fts_table(module, &index.id);
-    let fts = crate::kernel::sql::quoted(&table);
-    let content = crate::kernel::sql::quoted(&index.table);
-    let list = index.columns.iter().map(|column| crate::kernel::sql::quoted(column)).chain(std::iter::once(crate::kernel::sql::quoted(FILES_COLUMN))).collect::<Vec<_>>().join(", ");
-    let values = |row: &str| {
-        index
-            .columns
-            .iter()
-            .map(|column| format!("{row}{}", crate::kernel::sql::quoted(column)))
-            .chain(std::iter::once(crate::functions::file_text::text_sql(module, &index.files, row)))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
     let enqueue = crate::functions::file_text::enqueue_sql(module, &index.files);
-    db.execute_batch(&format!(
-        "CREATE VIRTUAL TABLE {fts} USING fts5({list}, tokenize='unicode61 remove_diacritics 2');
-         CREATE TRIGGER {ai} AFTER INSERT ON {content} BEGIN
-           {enqueue}
-           INSERT INTO {fts} (rowid, {list}) VALUES (new.rowid, {new_values});
-         END;
-         CREATE TRIGGER {ad} AFTER DELETE ON {content} BEGIN
-           DELETE FROM {fts} WHERE rowid = old.rowid;
-         END;
-         CREATE TRIGGER {au} AFTER UPDATE ON {content} BEGIN
-           {enqueue}
-           DELETE FROM {fts} WHERE rowid = old.rowid;
-           INSERT INTO {fts} (rowid, {list}) VALUES (new.rowid, {new_values});
-         END;
-         INSERT INTO {fts} (rowid, {list}) SELECT t.rowid, {t_values} FROM {content} AS t;",
-        ai = crate::kernel::sql::quoted(&format!("{table}_ai")),
-        ad = crate::kernel::sql::quoted(&format!("{table}_ad")),
-        au = crate::kernel::sql::quoted(&format!("{table}_au")),
-        new_values = values("new."),
-        t_values = values("t."),
-    ))?;
+    let files_of = |row: &str| crate::functions::file_text::text_sql(module, &index.files, row);
+    store::create_index_with_files(db, &table, index, FILES_COLUMN, &enqueue, &files_of)?;
     crate::functions::file_text::enqueue_existing(db, module, index)?;
     Ok(())
 }
 
 /// Récrit dans l’index les lignes de la table choisies par `filter` (`WHERE …` sur `t`, paramètre `?1`), avec le
 /// texte de leurs fichiers tel qu’il est lu maintenant.
-pub fn refresh_rows(db: &Connection, module: &str, index: &IndexDecl, filter: &str, param: &str) -> AppResult<()> {
-    let fts = crate::kernel::sql::quoted(&fts_table(module, &index.id));
-    let content = crate::kernel::sql::quoted(&index.table);
-    let list = index.columns.iter().map(|column| crate::kernel::sql::quoted(column)).chain(std::iter::once(crate::kernel::sql::quoted(FILES_COLUMN))).collect::<Vec<_>>().join(", ");
-    let values = index
-        .columns
-        .iter()
-        .map(|column| format!("t.{}", crate::kernel::sql::quoted(column)))
-        .chain(std::iter::once(crate::functions::file_text::text_sql(module, &index.files, "t.")))
-        .collect::<Vec<_>>()
-        .join(", ");
-    db.execute_batch("SAVEPOINT refresh_rows;")?;
-    let result = (|| -> AppResult<()> {
-        db.execute(&format!("DELETE FROM {fts} WHERE rowid IN (SELECT t.rowid FROM {content} AS t {filter})"), [param])?;
-        db.execute(&format!("INSERT INTO {fts} (rowid, {list}) SELECT t.rowid, {values} FROM {content} AS t {filter}"), [param])?;
-        Ok(())
-    })();
-    match result {
-        Ok(()) => db.execute_batch("RELEASE refresh_rows;")?,
-        Err(error) => {
-            let _ = db.execute_batch("ROLLBACK TO refresh_rows; RELEASE refresh_rows;");
-            return Err(error);
-        }
-    }
-    Ok(())
-}
-
-/// L’index existe-t-il en entier (table et trois déclencheurs) ? Une migration qui recrée la table, ou une
-/// restauration, emporte les déclencheurs.
-fn intact(db: &Connection, module: &str, id: &str) -> AppResult<bool> {
-    let table = fts_table(module, id);
-    let count: i64 = db.query_row(
-        "SELECT count(*) FROM sqlite_master WHERE name IN (?1, ?2, ?3, ?4)",
-        params![table, format!("{table}_ai"), format!("{table}_ad"), format!("{table}_au")],
-        |row| row.get(0),
-    )?;
-    Ok(count == 4)
+pub fn refresh_rows(db: &Base, module: &str, index: &IndexDecl, filter: &str, param: &str) -> AppResult<()> {
+    let files_of = |row: &str| crate::functions::file_text::text_sql(module, &index.files, row);
+    store::refresh_rows(db, &fts_table(module, &index.id), index, FILES_COLUMN, &files_of, filter, param)
 }
 
 /// Met les index d’un module en accord avec sa déclaration : crée, reconstruit ou supprime.
 pub fn sync(space: &Space, module: &str, problems: &mut Vec<MigrationProblem>) -> AppResult<()> {
     let Ok(manifest) = space.module(module) else { return Ok(()) };
     let db = space.open_database()?;
-    ensure_registry(&db)?;
-    let mut statement = db.prepare("SELECT id, definition FROM _alfred_search WHERE module = ?1")?;
-    let applied: Vec<(String, String)> =
-        statement.query_map([module], |row| Ok((row.get(0)?, row.get(1)?)))?.filter_map(Result::ok).collect();
-    drop(statement);
+    store::ensure_registry(&db)?;
+    let applied = store::applied(&db, module)?;
     for (id, _) in applied.iter().filter(|(id, _)| !manifest.search.iter().any(|index| &index.id == id)) {
         drop_index(&db, module, id)?;
     }
     for index in &manifest.search {
         let definition = serde_json::to_string(index)?;
         let current = applied.iter().find(|(id, _)| id == &index.id).map(|(_, definition)| definition.as_str());
-        if current == Some(definition.as_str()) && intact(&db, module, &index.id)? {
+        if current == Some(definition.as_str()) && store::intact(&db, &fts_table(module, &index.id))? {
             continue;
         }
         if let Err(message) = validate(&db, space, module, index) {
@@ -229,36 +106,22 @@ pub fn sync(space: &Space, module: &str, problems: &mut Vec<MigrationProblem>) -
             drop_index(&db, module, &index.id)?;
             continue;
         }
-        db.execute_batch("BEGIN;")?;
-        let result = drop_index(&db, module, &index.id).and_then(|()| create_index(&db, module, index)).and_then(|()| {
-            db.execute(
-                "INSERT INTO _alfred_search (module, id, definition) VALUES (?1, ?2, ?3)",
-                params![module, index.id, definition],
-            )?;
-            Ok(())
-        });
-        match result {
-            Ok(()) => db.execute_batch("COMMIT;")?,
-            Err(error) => {
-                let _ = db.execute_batch("ROLLBACK;");
-                problems.push(MigrationProblem {
-                    module: module.to_string(),
-                    file: format!("module.json (search « {} »)", index.id),
-                    message: error.message,
-                });
-            }
+        let create = || drop_index(&db, module, &index.id).and_then(|()| create_index(&db, module, index));
+        if let Err(error) = store::replace(&db, module, &index.id, &definition, create)? {
+            problems.push(MigrationProblem {
+                module: module.to_string(),
+                file: format!("module.json (search « {} »)", index.id),
+                message: error.message,
+            });
         }
     }
     Ok(())
 }
 
 /// Supprime tous les index d’un module (désinstallation).
-pub fn drop_module(db: &Connection, module: &str) -> AppResult<()> {
-    ensure_registry(db)?;
-    let mut statement = db.prepare("SELECT id FROM _alfred_search WHERE module = ?1")?;
-    let ids: Vec<String> = statement.query_map([module], |row| row.get(0))?.filter_map(Result::ok).collect();
-    drop(statement);
-    for id in ids {
+pub fn drop_module(db: &Base, module: &str) -> AppResult<()> {
+    store::ensure_registry(db)?;
+    for id in store::ids(db, module)? {
         drop_index(db, module, &id)?;
     }
     Ok(())
@@ -347,51 +210,18 @@ pub fn query(space: &Space, module: &str, request: &Query<'_>) -> AppResult<Valu
         return Ok(json!({ "total": 0, "results": [] }));
     }
     let db = space.open_database()?;
-    let fts = crate::kernel::sql::quoted(&fts_table(module, &index.id));
-    let syntax = |error: rusqlite::Error| {
-        let text = error.to_string();
+    let table = fts_table(module, &index.id);
+    let syntax = |store::Refused { text, error }: store::Refused| {
         if text.contains("fts5") || text.contains("syntax") || text.contains("unterminated") || text.contains("no such column") {
             AppError::new(format!("Recherche mal formée : {text}"))
         } else {
-            AppError::from(error)
+            error
         }
     };
-    let total: i64 = db
-        .query_row(&format!("SELECT count(*) FROM {fts} WHERE {fts} MATCH ?1"), [&expression], |row| row.get(0))
-        .map_err(syntax)?;
-    let sql = format!(
-        "SELECT t.{key}, bm25({fts}), snippet({fts}, -1, ?2, ?3, '…', 16)
-         FROM {fts} JOIN {table} AS t ON t.rowid = {fts}.rowid
-         WHERE {fts} MATCH ?1 ORDER BY bm25({fts}) LIMIT ?4 OFFSET ?5",
-        key = crate::kernel::sql::quoted(index.key()),
-        table = crate::kernel::sql::quoted(&index.table),
-    );
-    let mut statement = db.prepare(&sql).map_err(syntax)?;
-    let rows = statement
-        .query_map(
-            params![
-                expression,
-                MARK_START.to_string(),
-                MARK_END.to_string(),
-                request.limit.min(MAX_RESULTS) as i64,
-                request.offset as i64
-            ],
-            |row| {
-                let key = match row.get_ref(0)? {
-                    rusqlite::types::ValueRef::Integer(number) => json!(number),
-                    rusqlite::types::ValueRef::Real(number) => json!(number),
-                    rusqlite::types::ValueRef::Text(text) => json!(String::from_utf8_lossy(text)),
-                    _ => Value::Null,
-                };
-                let rank: f64 = row.get(1)?;
-                let snippet: Option<String> = row.get(2)?;
-                Ok((key, rank, snippet.unwrap_or_default()))
-            },
-        )
-        .map_err(syntax)?;
+    let total = store::count(&db, &table, &expression).map_err(syntax)?;
+    let rows = store::matches(&db, &table, index, &expression, request.limit.min(MAX_RESULTS), request.offset).map_err(syntax)?;
     let mut results = Vec::new();
-    for row in rows {
-        let (key, rank, snippet) = row.map_err(syntax)?;
+    for (key, rank, snippet) in rows {
         let (plain, parts) = snippet_parts(&snippet);
         // bm25 est négatif et plus petit pour un meilleur résultat : le score rendu est positif, plus grand = mieux.
         results.push(json!({ "key": key, "score": -rank, "snippet": plain, "parts": parts }));
@@ -427,7 +257,7 @@ mod tests {
     use super::*;
     use crate::space::ModuleManifest;
     use crate::space::space_db::{apply_migrations, run};
-    use rusqlite::types::Value as SqlValue;
+    use crate::space::api::SqlParam;
 
     fn setup() -> (tempfile::TempDir, Space) {
         let dir = tempfile::tempdir().unwrap();
@@ -452,7 +282,7 @@ mod tests {
     }
 
     fn insert(space: &Space, uid: &str, titre: &str, corps: &str) {
-        let values = [SqlValue::Text(uid.into()), SqlValue::Text(titre.into()), SqlValue::Text(corps.into())];
+        let values = [SqlParam::Text(uid.into()), SqlParam::Text(titre.into()), SqlParam::Text(corps.into())];
         run(space, "notes", "INSERT INTO notes_n (uid, titre, corps) VALUES (?1, ?2, ?3)", &values, true).unwrap();
     }
 

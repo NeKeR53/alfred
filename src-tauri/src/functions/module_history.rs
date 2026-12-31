@@ -5,10 +5,10 @@
 
 use std::sync::Arc;
 
-use rusqlite::types::Value as SqlValue;
-use rusqlite::{params, Connection, OptionalExtension};
+use crate::kernel::Base;
 use serde_json::{json, Map, Value};
 
+use crate::functions::adapters::history_store as store;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
 use crate::kernel::space::Space;
@@ -20,83 +20,12 @@ use crate::kernel::state::AppState;
 const KEEP_ROWS: i64 = 10_000;
 const KEEP_DAYS: i64 = 90;
 
-fn ensure_tables(db: &Connection) -> AppResult<()> {
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS _alfred_history (
-           id INTEGER PRIMARY KEY AUTOINCREMENT, module TEXT NOT NULL, tbl TEXT NOT NULL, row_key TEXT,
-           op TEXT NOT NULL, before TEXT, after TEXT, actor TEXT NOT NULL, at TEXT NOT NULL);
-         CREATE INDEX IF NOT EXISTS _alfred_history_row ON _alfred_history (module, tbl, row_key, id);
-         CREATE TABLE IF NOT EXISTS _alfred_history_tables (
-           module TEXT NOT NULL, tbl TEXT NOT NULL, definition TEXT NOT NULL, PRIMARY KEY (module, tbl));",
-    )?;
-    Ok(())
-}
-
-fn trigger_names(table: &str) -> [String; 3] {
-    ["ai", "au", "ad"].map(|suffix| format!("_alfred_hist_{table}_{suffix}"))
-}
-
 /// Colonnes d’une table et sa clé : la colonne de clé primaire si elle est seule, sinon `rowid`.
-fn structure(db: &Connection, table: &str) -> AppResult<(Vec<String>, String)> {
-    let mut statement = db.prepare("SELECT name, pk FROM pragma_table_info(?1) ORDER BY cid")?;
-    let rows: Vec<(String, i64)> =
-        statement.query_map([table], |row| Ok((row.get(0)?, row.get(1)?)))?.filter_map(Result::ok).collect();
+fn structure(db: &Base, table: &str) -> AppResult<(Vec<String>, String)> {
+    let rows = store::columns(db, table)?;
     let keys: Vec<&String> = rows.iter().filter(|(_, pk)| *pk > 0).map(|(name, _)| name).collect();
     let key = if keys.len() == 1 { keys[0].clone() } else { "rowid".to_string() };
     Ok((rows.into_iter().map(|(name, _)| name).collect(), key))
-}
-
-/// `json_object(...)` d’une ligne (`new` ou `old`) ; un BLOB devient `{ "$blob": "<hex>" }`.
-fn row_json(prefix: &str, columns: &[String]) -> String {
-    let fields: Vec<String> = columns
-        .iter()
-        .map(|column| {
-            let value = format!("{prefix}.{}", crate::kernel::sql::quoted(column));
-            format!(
-                "{}, CASE WHEN typeof({value}) = 'blob' THEN json_object('$blob', hex({value})) ELSE {value} END",
-                crate::kernel::sql::literal(column)
-            )
-        })
-        .collect();
-    format!("json_object({})", fields.join(", "))
-}
-
-fn drop_table_history(db: &Connection, module: &str, table: &str) -> AppResult<()> {
-    for name in trigger_names(table) {
-        db.execute_batch(&format!("DROP TRIGGER IF EXISTS {};", crate::kernel::sql::quoted(&name)))?;
-    }
-    db.execute("DELETE FROM _alfred_history_tables WHERE module = ?1 AND tbl = ?2", params![module, table])?;
-    Ok(())
-}
-
-fn create_triggers(db: &Connection, module: &str, table: &str, columns: &[String], key: &str) -> AppResult<()> {
-    let [ai, au, ad] = trigger_names(table).map(|name| crate::kernel::sql::quoted(&name));
-    let target = crate::kernel::sql::quoted(table);
-    let (module, table_literal) = (crate::kernel::sql::literal(module), crate::kernel::sql::literal(table));
-    let key_of = |prefix: &str| if key == "rowid" { format!("{prefix}.rowid") } else { format!("{prefix}.{}", crate::kernel::sql::quoted(key)) };
-    let insert = |op: &str, row_key: String, before: &str, after: &str| {
-        format!(
-            "INSERT INTO _alfred_history (module, tbl, row_key, op, before, after, actor, at)
-             VALUES ({module}, {table_literal}, CAST({row_key} AS TEXT), '{op}', {before}, {after}, alfred_actor(), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));"
-        )
-    };
-    let (new_row, old_row) = (row_json("new", columns), row_json("old", columns));
-    db.execute_batch(&format!(
-        "CREATE TRIGGER {ai} AFTER INSERT ON {target} BEGIN {} END;
-         CREATE TRIGGER {au} AFTER UPDATE ON {target} BEGIN {} END;
-         CREATE TRIGGER {ad} AFTER DELETE ON {target} BEGIN {} END;",
-        insert("insert", key_of("new"), "NULL", &new_row),
-        insert("update", key_of("new"), &old_row, &new_row),
-        insert("delete", key_of("old"), &old_row, "NULL"),
-    ))?;
-    Ok(())
-}
-
-fn intact(db: &Connection, table: &str) -> AppResult<bool> {
-    let [ai, au, ad] = trigger_names(table);
-    let count: i64 =
-        db.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN (?1, ?2, ?3)", params![ai, au, ad], |row| row.get(0))?;
-    Ok(count == 3)
 }
 
 /// Pose (ou repose) les déclencheurs des tables déclarées et retire ceux des tables qui ne le sont plus. Les
@@ -104,13 +33,10 @@ fn intact(db: &Connection, table: &str) -> AppResult<bool> {
 pub fn sync(space: &Space, module: &str, problems: &mut Vec<MigrationProblem>) -> AppResult<()> {
     let Ok(manifest) = space.module(module) else { return Ok(()) };
     let db = space.open_database()?;
-    ensure_tables(&db)?;
-    let mut statement = db.prepare("SELECT tbl, definition FROM _alfred_history_tables WHERE module = ?1")?;
-    let applied: Vec<(String, String)> =
-        statement.query_map([module], |row| Ok((row.get(0)?, row.get(1)?)))?.filter_map(Result::ok).collect();
-    drop(statement);
+    store::ensure_tables(&db)?;
+    let applied = store::applied(&db, module)?;
     for (table, _) in applied.iter().filter(|(table, _)| !manifest.history.contains(table)) {
-        drop_table_history(&db, module, table)?;
+        store::drop_table(&db, module, table)?;
     }
     let owned = owned_tables(&db, space, module)?;
     for table in &manifest.history {
@@ -128,73 +54,27 @@ pub fn sync(space: &Space, module: &str, problems: &mut Vec<MigrationProblem>) -
         let (columns, key) = structure(&db, table)?;
         let definition = json!({ "columns": columns, "key": key }).to_string();
         let current = applied.iter().find(|(name, _)| name == table).map(|(_, definition)| definition.as_str());
-        if current == Some(definition.as_str()) && intact(&db, table)? {
+        if current == Some(definition.as_str()) && store::intact(&db, table)? {
             continue;
         }
-        db.execute_batch("BEGIN;")?;
-        let result = drop_table_history(&db, module, table)
-            .and_then(|()| create_triggers(&db, module, table, &columns, &key))
-            .and_then(|()| {
-                db.execute(
-                    "INSERT INTO _alfred_history_tables (module, tbl, definition) VALUES (?1, ?2, ?3)",
-                    params![module, table, definition],
-                )?;
-                Ok(())
+        if let Err(error) = store::install(&db, module, table, &columns, &key, &definition)? {
+            problems.push(MigrationProblem {
+                module: module.to_string(),
+                file: format!("module.json (history « {table} »)"),
+                message: error.message,
             });
-        match result {
-            Ok(()) => db.execute_batch("COMMIT;")?,
-            Err(error) => {
-                let _ = db.execute_batch("ROLLBACK;");
-                problems.push(MigrationProblem {
-                    module: module.to_string(),
-                    file: format!("module.json (history « {table} »)"),
-                    message: error.message,
-                });
-            }
         }
     }
     Ok(())
 }
 
 /// Retire les déclencheurs et l’historique d’un module désinstallé.
-pub fn drop_module(db: &Connection, module: &str) -> AppResult<()> {
-    ensure_tables(db)?;
-    let mut statement = db.prepare("SELECT tbl FROM _alfred_history_tables WHERE module = ?1")?;
-    let tables: Vec<String> = statement.query_map([module], |row| row.get(0))?.filter_map(Result::ok).collect();
-    drop(statement);
-    for table in tables {
-        drop_table_history(db, module, &table)?;
+pub fn drop_module(db: &Base, module: &str) -> AppResult<()> {
+    store::ensure_tables(db)?;
+    for table in store::tables(db, module)? {
+        store::drop_table(db, module, &table)?;
     }
-    db.execute("DELETE FROM _alfred_history WHERE module = ?1", [module])?;
-    Ok(())
-}
-
-fn prune(db: &Connection, module: &str) -> AppResult<()> {
-    db.execute(
-        &format!("DELETE FROM _alfred_history WHERE module = ?1 AND at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-{KEEP_DAYS} days')"),
-        [module],
-    )?;
-    db.execute(
-        "DELETE FROM _alfred_history WHERE module = ?1 AND id IN (
-           SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY tbl ORDER BY id DESC) AS rang
-                           FROM _alfred_history WHERE module = ?1) WHERE rang > ?2)",
-        params![module, KEEP_ROWS],
-    )?;
-    Ok(())
-}
-
-fn change(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
-    let parse = |text: Option<String>| text.and_then(|text| serde_json::from_str::<Value>(&text).ok()).unwrap_or(Value::Null);
-    Ok(json!({
-        "id": row.get::<_, i64>(0)?,
-        "table": row.get::<_, String>(1)?,
-        "key": row.get::<_, Option<String>>(2)?,
-        "op": row.get::<_, String>(3)?,
-        "before": parse(row.get(4)?),
-        "after": parse(row.get(5)?),
-        "actor": row.get::<_, String>(6)?,
-        "at": row.get::<_, String>(7)?,
-    }))
+    store::delete_changes(db, module)
 }
 
 /// Changements d’une table (et d’une ligne si `key` est donné), les plus récents d’abord.
@@ -202,46 +82,29 @@ pub fn list(space: &Space, module: &str, table: Option<&str>, key: Option<&str>,
     let mut problems = Vec::new();
     sync(space, module, &mut problems)?;
     let db = space.open_database()?;
-    ensure_tables(&db)?;
-    prune(&db, module)?;
-    let mut statement = db.prepare(
-        "SELECT id, tbl, row_key, op, before, after, actor, at FROM _alfred_history
-         WHERE module = ?1 AND (?2 IS NULL OR tbl = ?2) AND (?3 IS NULL OR row_key = ?3)
-         ORDER BY id DESC LIMIT ?4",
-    )?;
-    let rows = statement.query_map(params![module, table, key, limit as i64], change)?.filter_map(Result::ok).collect();
-    Ok(rows)
+    store::ensure_tables(&db)?;
+    store::prune(&db, module, KEEP_DAYS, KEEP_ROWS)?;
+    store::changes(&db, module, table, key, limit)
 }
 
-fn to_sql(value: &Value) -> AppResult<SqlValue> {
+fn to_sql(value: &Value) -> AppResult<SqlParam> {
     Ok(match value {
-        Value::Null => SqlValue::Null,
-        Value::Bool(flag) => SqlValue::Integer(i64::from(*flag)),
+        Value::Null => SqlParam::Null,
+        Value::Bool(flag) => SqlParam::Integer(i64::from(*flag)),
         Value::Number(number) => {
-            number.as_i64().map(SqlValue::Integer).unwrap_or_else(|| SqlValue::Real(number.as_f64().unwrap_or_default()))
+            number.as_i64().map(SqlParam::Integer).unwrap_or_else(|| SqlParam::Real(number.as_f64().unwrap_or_default()))
         }
-        Value::String(text) => SqlValue::Text(text.clone()),
+        Value::String(text) => SqlParam::Text(text.clone()),
         Value::Object(object) if object.len() == 1 && object.contains_key("$blob") => {
             let hex = object["$blob"].as_str().unwrap_or_default();
             let bytes: Option<Vec<u8>> = (0..hex.len())
                 .step_by(2)
                 .map(|index| hex.get(index..index + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok()))
                 .collect();
-            SqlValue::Blob(bytes.ok_or_else(|| AppError::new("Valeur binaire illisible dans l’historique."))?)
+            SqlParam::Blob(bytes.ok_or_else(|| AppError::new("Valeur binaire illisible dans l’historique."))?)
         }
-        other => SqlValue::Text(other.to_string()),
+        other => SqlParam::Text(other.to_string()),
     })
-}
-
-/// La même valeur, dite au contrat de la base de l’espace.
-fn to_param(value: SqlValue) -> SqlParam {
-    match value {
-        SqlValue::Null => SqlParam::Null,
-        SqlValue::Integer(number) => SqlParam::Integer(number),
-        SqlValue::Real(number) => SqlParam::Real(number),
-        SqlValue::Text(text) => SqlParam::Text(text),
-        SqlValue::Blob(bytes) => SqlParam::Blob(bytes),
-    }
 }
 
 /// Remet la ligne d’un changement dans l’état d’avant ce changement : une insertion est retirée, une modification
@@ -249,14 +112,8 @@ fn to_param(value: SqlValue) -> SqlParam {
 /// annuler à son tour.
 pub fn revert(database: &dyn SpaceDatabase, space: &Space, module: &str, id: i64, actor: &str) -> AppResult<Value> {
     let db = space.open_database()?;
-    ensure_tables(&db)?;
-    let found = db
-        .query_row(
-            "SELECT id, tbl, row_key, op, before, after, actor, at FROM _alfred_history WHERE id = ?1 AND module = ?2",
-            params![id, module],
-            change,
-        )
-        .optional()?
+    store::ensure_tables(&db)?;
+    let found = store::find_change(&db, module, id)?
         .ok_or_else(|| AppError::new("Ce changement n’existe pas dans l’historique du module."))?;
     drop(db);
     let table = found["table"].as_str().unwrap_or_default().to_string();
@@ -264,17 +121,16 @@ pub fn revert(database: &dyn SpaceDatabase, space: &Space, module: &str, id: i64
     let (columns, key) = structure(&db, &table)?;
     drop(db);
     let key_value = found["key"].clone();
-    let where_key = if key == "rowid" { "rowid = ?1".to_string() } else { format!("{} = ?1", crate::kernel::sql::quoted(&key)) };
     let key_param = match (&key_value, key.as_str()) {
-        (Value::String(text), "rowid") => SqlValue::Integer(text.parse().unwrap_or_default()),
+        (Value::String(text), "rowid") => SqlParam::Integer(text.parse().unwrap_or_default()),
         (Value::String(text), _) => {
             // La clé est gardée en texte : on retrouve son type dans l’état de la ligne.
             let typed = found["after"].get(&key).or_else(|| found["before"].get(&key)).cloned().unwrap_or(Value::String(text.clone()));
             to_sql(&typed)?
         }
-        _ => SqlValue::Null,
+        _ => SqlParam::Null,
     };
-    let assignments = |row: &Map<String, Value>| -> AppResult<(Vec<String>, Vec<SqlValue>)> {
+    let assignments = |row: &Map<String, Value>| -> AppResult<(Vec<String>, Vec<SqlParam>)> {
         let mut names = Vec::new();
         let mut values = Vec::new();
         for column in columns.iter().filter(|column| row.contains_key(*column)) {
@@ -283,13 +139,12 @@ pub fn revert(database: &dyn SpaceDatabase, space: &Space, module: &str, id: i64
         }
         Ok((names, values))
     };
-    let run = |sql: &str, values: Vec<SqlValue>| {
-        database.run_as(space, module, actor, sql, &values.into_iter().map(to_param).collect::<Vec<_>>(), true)
+    let run = |sql: &str, values: Vec<SqlParam>| {
+        database.run_as(space, module, actor, sql, &values, true)
     };
-    let target = crate::kernel::sql::quoted(&table);
     match found["op"].as_str() {
         Some("insert") => {
-            run(&format!("DELETE FROM {target} WHERE {where_key}"), vec![key_param])?;
+            run(&store::delete_statement(&table, &key), vec![key_param])?;
         }
         Some("update" | "delete") => {
             let before = found["before"].as_object().cloned().unwrap_or_default();
@@ -297,32 +152,16 @@ pub fn revert(database: &dyn SpaceDatabase, space: &Space, module: &str, id: i64
             if names.is_empty() {
                 return Err(AppError::new("L’état d’avant ce changement est vide : rien à remettre."));
             }
-            let exists = database.run_as(
-                space,
-                module,
-                actor,
-                &format!("SELECT count(*) AS n FROM {target} WHERE {where_key}"),
-                &[to_param(key_param.clone())],
-                false,
-            )?[0]["n"]
+            let exists = database.run_as(space, module, actor, &store::count_statement(&table, &key), std::slice::from_ref(&key_param), false)?[0]["n"]
                 .as_i64()
                 .unwrap_or_default()
                 > 0;
             if exists {
-                let set: Vec<String> = names.iter().enumerate().map(|(index, name)| format!("{} = ?{}", crate::kernel::sql::quoted(name), index + 2)).collect();
                 let mut parameters = vec![key_param];
                 parameters.append(&mut values);
-                run(&format!("UPDATE {target} SET {} WHERE {where_key}", set.join(", ")), parameters)?;
+                run(&store::update_statement(&table, &key, &names), parameters)?;
             } else {
-                let placeholders: Vec<String> = (1..=names.len()).map(|index| format!("?{index}")).collect();
-                run(
-                    &format!(
-                        "INSERT INTO {target} ({}) VALUES ({})",
-                        names.iter().map(|name| crate::kernel::sql::quoted(name)).collect::<Vec<_>>().join(", "),
-                        placeholders.join(", ")
-                    ),
-                    values,
-                )?;
+                run(&store::insert_statement(&table, &names), values)?;
             }
         }
         _ => return Err(AppError::new("Changement inconnu.")),

@@ -17,14 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
-use axum::http::{HeaderMap, Method, StatusCode};
-use axum::response::{IntoResponse, Response};
-use axum::routing::get;
-use axum::Json;
 use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, Timelike, Utc};
-use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -82,9 +75,9 @@ pub use self::clock::{shutdown, start, state_changed, state_watchers};
 #[cfg(test)]
 pub use self::clock::{testing_reap, testing_tick};
 
-mod http;
-use self::http::*;
-pub use self::http::routes;
+mod incoming;
+use self::incoming::*;
+pub use self::adapters::http::routes;
 
 mod commands;
 use self::commands::*;

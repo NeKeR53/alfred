@@ -9,6 +9,7 @@ use base64::Engine;
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use crate::functions::adapters::module_file_store as store;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
 use crate::kernel::space::{valid_id, Space};
@@ -18,7 +19,6 @@ use crate::kernel::state::AppState;
 pub const MAX_SIZE: usize = 50 * 1024 * 1024;
 /// Au-delà, une image ne passe pas en adresse `data:`.
 const MAX_DATA_URL: u64 = 5 * 1024 * 1024;
-const META: &str = "meta.json";
 
 pub use crate::functions::api::{mime_for, FileInfo};
 
@@ -32,7 +32,7 @@ fn module_dir(space: &Space, module: &str) -> AppResult<PathBuf> {
 fn file_dir(space: &Space, module: &str, id: &str) -> AppResult<PathBuf> {
     let valid = id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit());
     let dir = module_dir(space, module)?.join(id);
-    if !valid || !dir.join(META).is_file() {
+    if !valid || !store::is_stored(&dir) {
         return Err(AppError::new(format!("Le fichier « {id} » n’existe pas dans ce module.")));
     }
     Ok(dir)
@@ -40,7 +40,7 @@ fn file_dir(space: &Space, module: &str, id: &str) -> AppResult<PathBuf> {
 
 pub fn info(space: &Space, module: &str, id: &str) -> AppResult<FileInfo> {
     let dir = file_dir(space, module, id)?;
-    Ok(serde_json::from_str(&std::fs::read_to_string(dir.join(META))?)?)
+    store::read_info(&dir)
 }
 
 /// Chemin du contenu d’un fichier du module.
@@ -62,10 +62,10 @@ pub fn save(space: &Space, module: &str, name: &str, mime: Option<&str>, bytes: 
             MAX_SIZE / 1024 / 1024
         )));
     }
-    let name = crate::agents::api::safe_name(name);
+    let name = crate::kernel::text::safe_name(name);
     let id = uuid::Uuid::new_v4().simple().to_string();
     let dir = module_dir(space, module)?.join(&id);
-    std::fs::create_dir_all(&dir)?;
+    store::make_folder(&dir)?;
     let info = FileInfo {
         id,
         mime: mime.filter(|mime| !mime.trim().is_empty() && mime.len() < 128).map(str::to_string).unwrap_or_else(|| mime_for(&name).to_string()),
@@ -74,10 +74,8 @@ pub fn save(space: &Space, module: &str, name: &str, mime: Option<&str>, bytes: 
         sha256: digest(bytes),
         created_at: crate::kernel::app_db::now(),
     };
-    let written = std::fs::write(dir.join(&info.name), bytes)
-        .and_then(|()| std::fs::write(dir.join(META), serde_json::to_vec_pretty(&info).unwrap_or_default()));
-    if let Err(error) = written {
-        crate::kernel::adapters::best_effort::remove_dir_all(&dir);
+    if let Err(error) = store::write(&dir, &info, bytes) {
+        store::discard_folder(&dir);
         return Err(error.into());
     }
     Ok(info)
@@ -97,10 +95,10 @@ pub struct Incoming {
 
 /// Réserve la place d’un fichier du module, à remplir en flux.
 pub fn begin(space: &Space, module: &str, name: &str, mime: Option<&str>) -> AppResult<Incoming> {
-    let name = crate::agents::api::safe_name(name);
+    let name = crate::kernel::text::safe_name(name);
     let id = uuid::Uuid::new_v4().simple().to_string();
     let dir = module_dir(space, module)?.join(&id);
-    std::fs::create_dir_all(&dir)?;
+    store::make_folder(&dir)?;
     let mime = mime
         .map(|mime| mime.split(';').next().unwrap_or_default().trim())
         .filter(|mime| !mime.is_empty() && mime.len() < 128 && *mime != "application/octet-stream")
@@ -120,7 +118,7 @@ impl Incoming {
             sha256,
             created_at: crate::kernel::app_db::now(),
         };
-        std::fs::write(self.dir.join(META), serde_json::to_vec_pretty(&info).unwrap_or_default())?;
+        store::write_info(&self.dir, &info)?;
         self.done = true;
         Ok(info)
     }
@@ -129,18 +127,15 @@ impl Incoming {
 impl Drop for Incoming {
     fn drop(&mut self) {
         if !self.done {
-            crate::kernel::adapters::best_effort::remove_dir_all(&self.dir);
+            store::discard_folder(&self.dir);
         }
     }
 }
 
 /// Fichiers du module, du plus récent au plus ancien ; `prefix` filtre sur le nom.
 pub fn list(space: &Space, module: &str, prefix: Option<&str>, limit: usize) -> AppResult<Vec<FileInfo>> {
-    let Ok(entries) = std::fs::read_dir(module_dir(space, module)?) else { return Ok(Vec::new()) };
-    let mut files: Vec<FileInfo> = entries
-        .flatten()
-        .filter_map(|entry| std::fs::read_to_string(entry.path().join(META)).ok())
-        .filter_map(|text| serde_json::from_str::<FileInfo>(&text).ok())
+    let mut files: Vec<FileInfo> = store::infos(&module_dir(space, module)?)
+        .into_iter()
         .filter(|info| prefix.is_none_or(|prefix| info.name.starts_with(prefix)))
         .collect();
     files.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| a.name.cmp(&b.name)));
@@ -150,12 +145,12 @@ pub fn list(space: &Space, module: &str, prefix: Option<&str>, limit: usize) -> 
 
 pub fn read(space: &Space, module: &str, id: &str) -> AppResult<(FileInfo, Vec<u8>)> {
     let info = info(space, module, id)?;
-    let bytes = std::fs::read(path_of(space, module, id)?)?;
+    let bytes = store::content(&path_of(space, module, id)?)?;
     Ok((info, bytes))
 }
 
 pub fn remove(space: &Space, module: &str, id: &str) -> AppResult<()> {
-    std::fs::remove_dir_all(file_dir(space, module, id)?)?;
+    store::delete(&file_dir(space, module, id)?)?;
     // Son texte quitte les index qui le citaient.
     crate::functions::file_text::forget(space, module, id)
 }
@@ -178,12 +173,12 @@ pub fn import_paths(space: &Space, module: &str, paths: &[String]) -> AppResult<
     let mut saved = Vec::new();
     for path in paths {
         let path = Path::new(path);
-        let size = std::fs::metadata(path).map_err(|error| AppError::new(format!("{} : {error}", path.display())))?.len();
+        let size = store::look_at(path).map_err(|error| AppError::new(format!("{} : {error}", path.display())))?.size;
         if size as usize > MAX_SIZE {
             return Err(AppError::new(format!("« {} » dépasse {} Mo.", path.display(), MAX_SIZE / 1024 / 1024)));
         }
         let name = path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
-        saved.push(save(space, module, &name, None, &std::fs::read(path)?)?);
+        saved.push(save(space, module, &name, None, &store::content(path)?)?);
     }
     Ok(saved)
 }
@@ -223,18 +218,18 @@ pub fn import_dropped(space: &Space, module: &str, paths: &[String], accept: Opt
         let path = Path::new(path);
         let name = path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| path.display().to_string());
         let refuse = |reason: String| Refused { name: name.clone(), reason: crate::kernel::i18n::translate(&reason) };
-        let metadata = match std::fs::metadata(path) {
-            Ok(metadata) => metadata,
+        let source = match store::look_at(path) {
+            Ok(source) => source,
             Err(_) => {
                 dropped.refused.push(refuse(crate::kernel::i18n::fr("introuvable sur le disque").into()));
                 continue;
             }
         };
-        if metadata.is_dir() {
+        if source.is_dir {
             dropped.refused.push(refuse(crate::kernel::i18n::fr("c’est un dossier : déposez les fichiers qu’il contient").into()));
             continue;
         }
-        if !metadata.is_file() {
+        if !source.is_file {
             dropped.refused.push(refuse(crate::kernel::i18n::fr("ce n’est pas un fichier").into()));
             continue;
         }
@@ -244,11 +239,11 @@ pub fn import_dropped(space: &Space, module: &str, paths: &[String], accept: Opt
             dropped.refused.push(refuse(crate::kernel::i18n::fr(format!("cette page n’accepte que les fichiers {}", names.join(", ")))));
             continue;
         }
-        if metadata.len() as usize > MAX_SIZE {
+        if source.size as usize > MAX_SIZE {
             dropped.refused.push(refuse(crate::kernel::i18n::fr(format!("plus de {} Mo", MAX_SIZE / 1024 / 1024))));
             continue;
         }
-        match std::fs::read(path).map_err(AppError::from).and_then(|bytes| save(space, module, &name, None, &bytes)) {
+        match store::content(path).map_err(AppError::from).and_then(|bytes| save(space, module, &name, None, &bytes)) {
             Ok(info) => dropped.files.push(info),
             Err(error) => dropped.refused.push(refuse(error.message)),
         }
@@ -312,7 +307,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             "frame.files.open" => {
                 interactive(&subject)?;
                 // Un fichier qui s’exécuterait est montré dans le Finder (ou l’Explorateur) au lieu d’être ouvert.
-                crate::platform::host_open::open_with_system(&path_of(&space, module, &arg::<String>(args, "id")?)?, false)?;
+                store::open_with_system(&path_of(&space, module, &arg::<String>(args, "id")?)?)?;
                 Value::Null
             }
             // Les trois suivantes ne viennent que de la coquille, jamais d’un cadre : après un sélecteur de fichiers montré
@@ -331,7 +326,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             "frame.files.exportTo" => {
                 interactive(&subject)?;
                 let target: String = arg(args, "path")?;
-                std::fs::copy(path_of(&space, module, &arg::<String>(args, "id")?)?, &target)?;
+                store::copy_out(&path_of(&space, module, &arg::<String>(args, "id")?)?, &target)?;
                 Value::Null
             }
             _ => return Err(AppError::new(format!("Commande inconnue : {command}"))),

@@ -10,9 +10,10 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Manager};
 
-use super::windows::OVERLAY;
+use super::adapters::veil as native;
+use super::adapters::window;
+use super::Screen;
 
 /// La durée du fondu des feuilles (`--dur-base` de socle-ui).
 const FADE: Duration = Duration::from_millis(200);
@@ -100,14 +101,14 @@ pub fn reset() {
 }
 
 /// La page a son contenu : le fond monte. Redit quand le mode clair ou sombre change.
-pub async fn drawn(app: &AppHandle, dark: bool) {
+pub async fn drawn(screen: &Screen, dark: bool) {
     DARK.store(dark, Ordering::Relaxed);
     mark("page dessinée");
     if LATE.swap(false, Ordering::Relaxed) {
-        let_through(app, false);
+        native::let_through(screen, false);
     }
-    if fade(app, 1.0).await {
-        mark(if plain() { "voile uni" } else { "flou en place" });
+    if fade(screen, 1.0).await {
+        mark(if native::plain() { "voile uni" } else { "flou en place" });
         end("ouverture");
     }
 }
@@ -123,35 +124,28 @@ pub fn cause(said: &str) -> &'static str {
 }
 
 /// Attend la page. Elle tarde : les clics passent au travers. Elle ne vient pas : la vue se ferme.
-pub async fn watch(app: &AppHandle) {
+pub async fn watch(screen: &Screen) {
     let run = RUN.load(Ordering::Relaxed);
-    let waits = || RUN.load(Ordering::Relaxed) == run && app.get_webview_window(OVERLAY).is_some();
+    let waits = || RUN.load(Ordering::Relaxed) == run && window::has_overlay(screen);
     tokio::time::sleep(PATIENCE).await;
     if !waits() {
         return;
     }
     log::warn!("Grande vue : la page n’a encore rien dessiné en {} ms", PATIENCE.as_millis());
     LATE.store(true, Ordering::Relaxed);
-    let_through(app, true);
+    native::let_through(screen, true);
     tokio::time::sleep(GIVE_UP - PATIENCE).await;
     if waits() {
         super::opening::failed("la page n’a rien dessiné en 5 s", "");
     }
 }
 
-fn let_through(app: &AppHandle, through: bool) {
-    let Some(window) = app.get_webview_window(OVERLAY) else { return };
-    if let Err(error) = window.set_ignore_cursor_events(through) {
-        log::warn!("Clics de la grande vue inchangés : {error}");
-    }
-}
-
 /// Mène le fond à cette hauteur. `false` : un autre fondu a pris la suite.
-pub async fn fade(app: &AppHandle, to: f32) -> bool {
+pub async fn fade(screen: &Screen, to: f32) -> bool {
     let run = RUN.fetch_add(1, Ordering::Relaxed) + 1;
     let from = f32::from_bits(LEVEL.load(Ordering::Relaxed));
     let still = (to - from).abs() < 0.001;
-    let plain = plain();
+    let plain = native::plain();
     let since = Instant::now();
     loop {
         let part = if still { 1.0 } else { since.elapsed().as_secs_f32() / FADE.as_secs_f32() };
@@ -160,56 +154,13 @@ pub async fn fade(app: &AppHandle, to: f32) -> bool {
             return false;
         }
         LEVEL.store(level.to_bits(), Ordering::Relaxed);
-        paint(app, veil(level, DARK.load(Ordering::Relaxed), plain));
+        native::paint(screen, veil(level, DARK.load(Ordering::Relaxed), plain));
         if part >= 1.0 {
             return true;
         }
         tokio::time::sleep(FRAME).await;
     }
 }
-
-#[cfg(target_os = "macos")]
-unsafe extern "C" {
-    fn alfred_veil(window: *mut std::ffi::c_void, blur: std::ffi::c_int, alpha: f64, white: f64);
-    fn alfred_reduces_transparency() -> bool;
-}
-
-#[cfg(target_os = "macos")]
-fn plain() -> bool {
-    unsafe { alfred_reduces_transparency() }
-}
-
-#[cfg(target_os = "macos")]
-fn paint(app: &AppHandle, veil: Veil) {
-    let Some(window) = app.get_webview_window(OVERLAY) else { return };
-    let held = window.clone();
-    let _ = window.run_on_main_thread(move || {
-        if let Some(handle) = held.ns_window().ok().filter(|handle| !handle.is_null()) {
-            unsafe { alfred_veil(handle, veil.blur.round() as i32, veil.alpha.into(), veil.white.into()) };
-        }
-    });
-}
-
-#[cfg(windows)]
-fn plain() -> bool {
-    super::veil_windows::plain()
-}
-
-#[cfg(windows)]
-fn paint(app: &AppHandle, veil: Veil) {
-    let Some(window) = app.get_webview_window(OVERLAY) else { return };
-    if let Ok(handle) = window.hwnd() {
-        super::veil_windows::paint(handle.0 as _, veil);
-    }
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-fn plain() -> bool {
-    true
-}
-
-#[cfg(not(any(target_os = "macos", windows)))]
-fn paint(_app: &AppHandle, _veil: Veil) {}
 
 #[cfg(test)]
 mod tests {

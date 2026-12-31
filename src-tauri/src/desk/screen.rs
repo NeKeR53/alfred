@@ -1,5 +1,6 @@
 //! L’écran : verrouillage, luminosité, capture.
 
+use super::adapters::files;
 use super::sound::STEP;
 use super::{Desk, Done, Machine};
 use crate::kernel::error::{AppError, AppResult};
@@ -35,12 +36,12 @@ pub(super) fn capture(machine: &dyn Machine) -> AppResult<Done> {
     let mut path = folder.join(format!("{name}.png"));
     // Deux captures dans la même seconde.
     let mut rank = 2;
-    while path.exists() {
+    while files::taken(&path) {
         path = folder.join(format!("{name} ({rank}).png"));
         rank += 1;
     }
     machine.capture(&path)?;
-    if !path.is_file() {
+    if !files::written(&path) {
         return Err(AppError::new("La capture d’écran n’a pas été écrite."));
     }
     let path = path.display().to_string();

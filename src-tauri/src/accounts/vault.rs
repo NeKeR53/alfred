@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 
 use crate::kernel::app_db;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
-use crate::skills::api::SkillKeys;
+use crate::accounts::api::ReservedKeys;
 use crate::kernel::space::{slug, valid_id};
 use crate::kernel::state::AppState;
 
@@ -339,7 +339,7 @@ struct FileStore {
 
 impl FileStore {
     fn read_all(&self) -> AppResult<Map<String, Value>> {
-        match std::fs::read_to_string(&self.path) {
+        match store::dev_file_text(&self.path) {
             Ok(text) => serde_json::from_str(&text)
                 .map_err(|_| AppError::new("Le coffre de développement est illisible : supprimer dev-secrets.json.")),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Map::new()),
@@ -349,7 +349,7 @@ impl FileStore {
 
     fn write_all(&self, entries: &Map<String, Value>) -> AppResult<()> {
         let fail = |error: std::io::Error| AppError::new(format!("Le coffre de développement n’a pas pu être écrit ({error})."));
-        crate::kernel::adapters::atomic::write(&self.path, Value::Object(entries.clone()).to_string().as_bytes(), true).map_err(fail)
+        store::write_private(&self.path, Value::Object(entries.clone()).to_string().as_bytes()).map_err(fail)
     }
 
     fn guard(&self) -> AppResult<std::sync::MutexGuard<'_, ()>> {
@@ -385,7 +385,7 @@ static DEV_FILE: OnceLock<std::path::PathBuf> = OnceLock::new();
 /// À appeler au démarrage, avant tout accès au coffre : un build de développement macOS range alors ses secrets
 /// dans `dev-secrets.json` plutôt que dans le trousseau. Sans effet dans un build publié.
 pub fn init(data_dir: &std::path::Path) {
-    let keychain_forced = std::env::var("ALFRED_DEV_KEYCHAIN").is_ok_and(|value| value == "1");
+    let keychain_forced = store::keychain_variable().is_some_and(|value| value == "1");
     if cfg!(all(debug_assertions, target_os = "macos")) && !keychain_forced {
         let _ = DEV_FILE.set(data_dir.join("dev-secrets.json"));
     }
@@ -524,8 +524,8 @@ fn describe(state: &AppState, entry: &Entry) -> Value {
             item["problem"] = json!(error.message);
         }
     }
-    match state.port::<dyn SkillKeys>().owner(state, &entry.id) {
-        Ok(Some(owner)) => item["owner"] = owner.shown(state.try_space().as_ref()),
+    match state.port::<dyn ReservedKeys>().shown_owner(state, &entry.id) {
+        Ok(Some(owner)) => item["owner"] = owner,
         Ok(None) => {}
         Err(error) => item["problem"] = json!(error.message),
     }
@@ -603,9 +603,8 @@ fn save(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         }
     };
 
-    let keys = state.port::<dyn SkillKeys>();
-    let change = keys.read_change(state, args)?;
-    keys.check_change(state, &change, &id, &kind)?;
+    let keys = state.port::<dyn ReservedKeys>();
+    let change = keys.check_change(state, args, &id, &kind)?;
     // Une ligne préparée par l’agent (`vault_store` avec un skill, sans valeur) : l’utilisateur y colle la clé ensuite.
     let waits = opt_arg::<bool>(args, "waits")?.unwrap_or(false);
 
@@ -667,7 +666,7 @@ fn save(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         let db = lock_db(state)?;
         store::save(&db, &saved)?;
     }
-    keys.apply_change(state, change, &saved.id)?;
+    change(state, &saved.id)?;
     state.emit("vault:changed", json!({ "id": saved.id }));
     Ok(describe(state, &saved))
 }
@@ -693,7 +692,7 @@ fn delete(state: &Arc<AppState>, args: &Value) -> AppResult<Value> {
         let db = lock_db(state)?;
         store::delete(&db, &id)?;
     }
-    state.port::<dyn SkillKeys>().forget(state, &id)?;
+    state.port::<dyn ReservedKeys>().forget(state, &id)?;
     state.emit("vault:changed", json!({ "id": id }));
     Ok(Value::Null)
 }

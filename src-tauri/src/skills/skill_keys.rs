@@ -17,9 +17,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
-use crate::accounts::api::{Secrets, ServiceSetup, Services, MASK};
+use crate::accounts::api::{Secrets, ServiceSetup, Services};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
@@ -291,14 +291,6 @@ fn value_of(entry: &Entry, secret: Option<&Value>, field: Option<&str>) -> AppRe
 const MIN_PIECE: usize = 16;
 
 impl Keys {
-    pub fn is_empty(&self) -> bool {
-        self.env.is_empty()
-    }
-
-    pub fn env(&self) -> &[(String, String)] {
-        &self.env
-    }
-
     fn mask(&mut self, value: &str) {
         let mut parts = vec![value.to_string(), value.trim().to_string()];
         // Une clé sur plusieurs lignes (PEM) ressort souvent ligne à ligne.
@@ -323,36 +315,6 @@ impl Keys {
         self.forms.dedup();
     }
 
-    pub fn redact(&self, text: &str) -> String {
-        let mut text = text.to_string();
-        for form in &self.forms {
-            if text.contains(form.as_str()) {
-                text = text.replace(form.as_str(), MASK);
-            }
-        }
-        text
-    }
-
-    /// Fin d’un texte coupé en tête : un bout de clé peut y rester, sans pouvoir être reconnu.
-    pub fn redact_tail(&self, text: &str) -> String {
-        let longest = self.forms.first().map_or(0, String::len);
-        let start = (longest.min(text.len())..=text.len()).find(|at| text.is_char_boundary(*at)).unwrap_or(text.len());
-        self.redact(&text[start..])
-    }
-
-    pub fn redact_value(&self, value: Value) -> Value {
-        if self.forms.is_empty() {
-            return value;
-        }
-        match value {
-            Value::String(text) => Value::String(self.redact(&text)),
-            Value::Array(items) => items.into_iter().map(|item| self.redact_value(item)).collect(),
-            Value::Object(fields) => Value::Object(fields.into_iter().map(|(name, field)| (self.redact(&name), self.redact_value(field))).collect::<Map<_, _>>()),
-            // Une clé faite de chiffres revient parfois en nombre.
-            Value::Number(number) if self.redact(&number.to_string()) != number.to_string() => json!(MASK),
-            other => other,
-        }
-    }
 }
 
 /// Écritures courantes d’une valeur : celles des services (`clients::written_forms`), puis JSON en ASCII, adresse en

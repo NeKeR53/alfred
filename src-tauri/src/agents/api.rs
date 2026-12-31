@@ -172,8 +172,6 @@ pub trait Delegations: Send + Sync {
     fn take_refusals(&self, conversation: &str) -> Option<String>;
     /// Ce message entre agents informe son destinataire ou lui rend une réponse.
     fn lateral_informs(&self, state: &AppState, message: &str) -> bool;
-    /// Un module a publié un événement : les suivis qui l’attendent partent.
-    fn event_published(&self, space: &Space, event: &str, payload: &Value);
 }
 
 /// Ce que le fil d’Alfred garde des échanges entre agents et avec l’utilisateur.
@@ -220,17 +218,7 @@ pub trait Runs: Send + Sync {
 /// L’attente d’une réponse déjà inscrite : appelée avec la durée, elle rend l’option choisie. Lâchée, elle se retire.
 pub type PendingAnswer = Box<dyn FnOnce(Duration) -> BoxFuture<'static, Option<String>> + Send>;
 
-/// Ce que la vérification d’une page agent lit de son module et d’elle.
-pub struct PageCheck<'a> {
-    pub module: &'a str,
-    /// Fonctions que le module déclare.
-    pub functions: Vec<&'a str>,
-    /// La page est dans une section du menu.
-    pub in_tab: bool,
-    /// La page suit les comptes d’un service.
-    pub per_instance: bool,
-    pub agent: &'a AgentPageDecl,
-}
+pub use crate::space::api::PageCheck;
 
 /// Une valeur d’option de harnais (modèle, effort) sans rien qui puisse sortir de son argument.
 pub fn simple_value(name: &str, value: &str) -> AppResult<()> {
@@ -461,21 +449,6 @@ pub struct AutomationPage {
     pub(crate) spec: Option<(String, String, String)>,
 }
 
-pub fn safe_name(name: &str) -> String {
-    let cleaned: String = name
-        .chars()
-        .map(|c| if c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') { c } else { '_' })
-        .collect();
-    let cleaned = cleaned.trim_matches(|c| c == '.' || c == ' ').to_string();
-    if cleaned.is_empty() {
-        "fichier".to_string()
-    } else if crate::kernel::space::windows_reserved(&cleaned) {
-        // `CON.txt`, `nul.png`… ne peuvent pas être créés sous Windows.
-        format!("_{}", cleaned.chars().take(119).collect::<String>())
-    } else {
-        cleaned.chars().take(120).collect()
-    }
-}
 
 /// Laquelle prendre, partout où un agent apprend à parler à l’utilisateur : l’aide de `notify` et de `ask_user`, les
 /// chartes, un passage, la pastille.

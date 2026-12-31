@@ -3,23 +3,11 @@
 //! Le contrat du domaine : ce que les autres peuvent lui demander, et les données échangées. Il ne cite que le noyau et
 //! d’autres contrats. Un appelant passe par `state.port::<dyn automations::api::…>()` (`docs/domaines.md`).
 
-use std::sync::Arc;
-
-use serde_json::Value;
-
 use crate::kernel::state::AppState;
 
 pub use crate::agents::api::{Dependency, Moved, Responsible};
 
-/// Les automatisations qu’un changement d’état déclenche.
-pub trait StateTriggers: Send + Sync {
-    /// Automatisations actives déclenchées par un état : `(identifiant, { name, params, instance })`.
-    fn watched_states(&self, state: &AppState) -> Vec<(String, Value)>;
-    /// Un état annoncé a changé : les automatisations qu’il déclenche partent.
-    fn state_changed(&self, state: &Arc<AppState>, payload: &Value);
-}
-
-/// Le nom d’une automatisation.
+/// Lire les automatisations de l’espace.
 pub trait AutomationDirectory: Send + Sync {
     fn name_of(&self, state: &AppState, id: &str) -> Option<String>;
 }

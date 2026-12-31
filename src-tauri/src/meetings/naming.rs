@@ -78,7 +78,7 @@ pub fn clock_ms(text: &str) -> Option<u64> {
 }
 
 /// Le moment dont parle « celui qui vient de parler » : le dernier passage avant que l’utilisateur s’adresse à Alfred.
-fn last_words(db: &rusqlite::Connection, id: &str) -> AppResult<Moment> {
+fn last_words(db: &crate::kernel::Base, id: &str) -> AppResult<Moment> {
     let heard = alfred::heard_until(id);
     let until = heard.map(|(now, asked)| asked.filter(|asked| now.saturating_sub(*asked) < 3 * RECENT_MS).unwrap_or(now));
     let spans: Vec<store::Span> = store::segment_spans(db, id)?.into_iter().filter(|span| until.is_none_or(|until| span.start < until)).collect();
@@ -93,7 +93,7 @@ fn last_words(db: &rusqlite::Connection, id: &str) -> AppResult<Moment> {
     }
 }
 
-fn moment(db: &rusqlite::Connection, id: &str, at: u64) -> AppResult<Moment> {
+fn moment(db: &crate::kernel::Base, id: &str, at: u64) -> AppResult<Moment> {
     let spans = store::segment_spans(db, id)?;
     let nearest = spans.iter().min_by_key(|span| if (span.start..=span.end).contains(&at) { 0 } else { span.start.abs_diff(at).min(span.end.abs_diff(at)) });
     let near = nearest.filter(|span| span.start <= at + 3_000 && span.end + 3_000 >= at);

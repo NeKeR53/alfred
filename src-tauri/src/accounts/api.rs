@@ -18,10 +18,12 @@ use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 
 mod cli;
+mod needs;
 
-pub use cli::{check_variable, problems, Account, AccountDecl, OptionsFile};
-#[allow(unused_imports)] // le type du champ `AccountDecl::file`
-pub use cli::FileDecl;
+pub use cli::{check_variable, problems, Account};
+#[allow(unused_imports)] // `FileDecl` : le type du champ `AccountDecl::file`
+pub use crate::space::api::{AccountDecl, FileDecl};
+pub use needs::*;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Services et leurs comptes
@@ -318,18 +320,7 @@ pub fn resolve(root: &Path, relative: &str) -> AppResult<PathBuf> {
         path.push(part);
     }
     // Le plus long préfixe existant, liens résolus, doit rester dans le dossier.
-    let mut existing = path.as_path();
-    loop {
-        if std::fs::symlink_metadata(existing).is_ok() {
-            break;
-        }
-        match existing.parent() {
-            Some(parent) => existing = parent,
-            None => break,
-        }
-    }
-    let real = existing.canonicalize().unwrap_or_else(|_| existing.to_path_buf());
-    if !real.starts_with(root) {
+    if !crate::kernel::reach::real_prefix(&path).starts_with(root) {
         return Err(AppError::new(format!("Chemin invalide : « {relative} » mène hors du dossier.")));
     }
     Ok(path)
@@ -339,34 +330,7 @@ pub fn resolve(root: &Path, relative: &str) -> AppResult<PathBuf> {
 // Demandeur d’un accès
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Demandeur d’un accès, tel que la coquille l’identifie : `{ kind, module, reference }`.
-#[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
-pub struct Subject {
-    /// `page`, `panel`, `function`.
-    pub kind: String,
-    pub module: String,
-    /// `module/page` ou `module/fonction`.
-    pub reference: String,
-    /// Instance d’un client que montre la page (section par instance). Les accords ne dépendent pas d’elle.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub instance: Option<String>,
-    /// Comptes de la page qui a appelé la fonction, par besoin (`jira` → `acme`) : `client("jira")` vise d’office le
-    /// sien. Les accords ne dépendent pas d’eux.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub accounts: std::collections::BTreeMap<String, String>,
-    /// Le demandeur montre des données d’exemple (page ou fonction appelée depuis une page en mode exemple) : la
-    /// coquille le fixe, jamais le cadre. Aucune requête ne part alors vers un service.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub examples: bool,
-}
-
-impl Subject {
-    /// Clé de mémorisation : un panneau partage les accords de sa page, une fonction a les siens.
-    pub fn key(&self) -> String {
-        let kind = if self.kind == "function" { "function" } else { "page" };
-        format!("{kind}:{}", self.reference)
-    }
-}
+pub use crate::space::api::Subject;
 
 /// Événement émis quand un accord est donné ou retiré : Réglages › Accès se relit seul.
 pub const GRANTS_CHANGED: &str = "grants:changed";

@@ -11,8 +11,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use tauri::AppHandle;
 
+use super::adapters::journal;
+use super::Screen;
 use super::home::{self, Away, Bar, Follower, Lives, Spot};
 use super::stage::{self, Glance};
 use crate::kernel::state::AppState;
@@ -66,12 +67,12 @@ pub fn pressed_twice() -> bool {
 }
 
 /// Le réglage a changé, ou Alfred démarre.
-pub fn start(app: &AppHandle) {
+pub fn start(screen: &Screen) {
     if !WANTED.load(Ordering::Relaxed) || RUNNING.swap(true, Ordering::Relaxed) {
         return;
     }
-    let app = app.clone();
-    super::background(async move { live(app).await });
+    let screen = screen.clone();
+    super::background(async move { live(screen).await });
 }
 
 /// Un tour de ronde.
@@ -91,7 +92,7 @@ fn is_due(changed: Duration, read: Option<Duration>, hesitates: bool, idle: Dura
     hesitates || changed < SETTLES || read.is_none_or(|read| read >= rest)
 }
 
-async fn live(app: AppHandle) {
+async fn live(screen: Screen) {
     let began = Instant::now();
     let (mut last, mut changed, mut read): (Option<(Option<Glance>, usize)>, Instant, Option<Instant>) = (None, began, None);
     let mut icon = Icon::default();
@@ -114,17 +115,17 @@ async fn live(app: AppHandle) {
                 (before, now, follower.log(bar.as_ref(), agents, &found))
             };
             if let Some(line) = line {
-                crate::platform::journal_local::bar_place(&line);
+                journal::bar_place(&line);
             }
-            settle(&app, now, before != now, &mut icon).await;
+            settle(&screen, now, before != now, &mut icon).await;
         }
         tokio::time::sleep(if idle < ALONE { TURN } else { 4 * TURN }).await;
     }
     *follower() = Follower::new();
-    settle(&app, Lives::Clock, true, &mut icon).await;
+    settle(&screen, Lives::Clock, true, &mut icon).await;
     RUNNING.store(false, Ordering::Relaxed);
     // Remis pendant que la ronde finissait.
-    start(&app);
+    start(&screen);
 }
 
 /// Lit la barre et cherche sa place. Tout ce qui échoue ici se dit, et ramène Alfred près de l’heure.
@@ -172,8 +173,8 @@ struct Icon {
 }
 
 /// Fait ce que la place demande : la fenêtre, puis l’icône. Jamais un instant sans Alfred.
-async fn settle(app: &AppHandle, lives: Lives, moved: bool, icon: &mut Icon) {
-    let app = app.clone();
+async fn settle(screen: &Screen, lives: Lives, moved: bool, icon: &mut Icon) {
+    let screen = screen.clone();
     let was_hidden = icon.is_hidden;
     let done = tokio::task::spawn_blocking(move || {
         let mut is_hidden = was_hidden;
@@ -187,9 +188,9 @@ async fn settle(app: &AppHandle, lives: Lives, moved: bool, icon: &mut Icon) {
         match lives {
             Lives::Bar(_) => {
                 if !stage::shown() {
-                    stage::show(&app);
+                    stage::show(&screen);
                 } else if moved {
-                    stage::refresh(&app);
+                    stage::refresh(&screen);
                 }
                 if stage::shown() {
                     show_icon(false);
@@ -200,7 +201,7 @@ async fn settle(app: &AppHandle, lives: Lives, moved: bool, icon: &mut Icon) {
                 show_icon(true);
                 super::rest();
                 if moved && stage::shown() {
-                    stage::refresh(&app);
+                    stage::refresh(&screen);
                 }
             }
         }

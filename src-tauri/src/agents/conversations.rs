@@ -2,7 +2,7 @@
 //! sa propre base ; le détail complet reste dans l’historique du harnais.
 
 use crate::agents::adapters::conversation_files as files;
-pub(crate) use crate::agents::api::safe_name;
+pub(crate) use crate::kernel::text::safe_name;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 

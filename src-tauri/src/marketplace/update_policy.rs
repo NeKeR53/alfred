@@ -11,8 +11,6 @@
 
 pub use crate::marketplace::api::Policy;
 use std::collections::BTreeMap;
-use std::fs;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -21,8 +19,7 @@ use serde_json::{json, Value};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
-
-const SPACE_FILE: &str = "update-policy.json";
+use crate::marketplace::adapters::policy_store;
 
 /// Politiques propres aux éléments d’un espace (modules : seulement manuelle ou automatique, « bloquée » étant le
 /// drapeau « figé »).
@@ -40,14 +37,10 @@ pub fn marketplace_key(kind: &str, id: &str) -> String {
     format!("{kind}:{id}")
 }
 
-fn space_path(space: &Space) -> PathBuf {
-    space.local_dir().join(SPACE_FILE)
-}
-
 /// Politiques de l’espace, pour les modifier : fichier absent, aucune ; fichier illisible, une erreur. Le relire vide
 /// effacerait toutes les politiques à l’écriture suivante.
 fn load_space(space: &Space) -> AppResult<SpacePolicies> {
-    match fs::read_to_string(space_path(space)) {
+    match policy_store::text(space) {
         Ok(text) => Ok(serde_json::from_str(&text)?),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(SpacePolicies::default()),
         Err(error) => Err(error.into()),
@@ -58,14 +51,13 @@ fn load_space(space: &Space) -> AppResult<SpacePolicies> {
 /// (« Manuelle » partout, rien ne s’applique seul).
 pub fn read_space(space: &Space) -> SpacePolicies {
     load_space(space).unwrap_or_else(|error| {
-        log::warn!("politiques de mise à jour illisibles ({}) : {}", space_path(space).display(), error.message);
+        log::warn!("politiques de mise à jour illisibles ({}) : {}", policy_store::path(space).display(), error.message);
         SpacePolicies::default()
     })
 }
 
 fn write_space(space: &Space, policies: &SpacePolicies) -> AppResult<()> {
-    fs::create_dir_all(space.local_dir())?;
-    fs::write(space_path(space), serde_json::to_string_pretty(policies)?)?;
+    policy_store::write(space, &serde_json::to_string_pretty(policies)?)?;
     Ok(())
 }
 
@@ -195,6 +187,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use crate::accounts::clients::testing::{invoke, test_state};
 
     #[tokio::test(flavor = "multi_thread")]
@@ -234,12 +227,12 @@ mod tests {
         let (state, _dir) = test_state();
         let space = state.space().unwrap();
         fs::create_dir_all(space.local_dir()).unwrap();
-        fs::write(space_path(&space), "{ abîmé").unwrap();
+        fs::write(policy_store::path(&space), "{ abîmé").unwrap();
         // La lecture garde la valeur sûre : rien ne s’applique seul.
         assert_eq!(of_skill(&space, "pdf", Some("anthropic")), Policy::Manual);
         // L’affichage et le changement disent l’erreur, sans réécrire le fichier.
         assert!(invoke(&state, "updatePolicy.get", json!({})).await.is_err());
         assert!(invoke(&state, "updatePolicy.set", json!({ "scope": "skill", "id": "pdf", "policy": "auto" })).await.is_err());
-        assert_eq!(fs::read_to_string(space_path(&space)).unwrap(), "{ abîmé");
+        assert_eq!(fs::read_to_string(policy_store::path(&space)).unwrap(), "{ abîmé");
     }
 }

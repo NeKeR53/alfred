@@ -44,7 +44,7 @@ pub(in crate::agents) fn move_folder(from: &Path, to: &Path) -> AppResult<()> {
         std::fs::create_dir_all(parent)?;
     }
     if to.exists() || std::fs::rename(from, to).is_err() {
-        crate::space::api::copy_dir(from, to)?;
+        crate::platform::files::copy_dir(from, to)?;
         std::fs::remove_dir_all(from)?;
     }
     Ok(())

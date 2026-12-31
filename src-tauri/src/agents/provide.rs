@@ -1,5 +1,6 @@
 //! Le contrat du domaine (`api`), tenu par son propre code.
 
+use crate::space::api::plugs::{plugs, AgentDeclarations, PageFollowers};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,8 +12,10 @@ use super::api::{
     Agent, Approvals, ApprovalOption, AutomationPage, Conversations, Delegations, Harness, Kind, PageCheck, PendingAnswer, Roster, Routable,
     ModuleAgents, OptionKind, Running, Runs, Sessions, Traces, USER,
 };
+use crate::functions::api::EventFollowers;
 use crate::skills::api::{AgentDesk, Allow, Choice, Gate, SessionGates};
 use crate::kernel::app_db::AgentScope;
+use crate::marketplace::api::PageAgents;
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
 use crate::kernel::space::Space;
@@ -189,6 +192,10 @@ impl Delegations for Tasks {
     fn lateral_informs(&self, state: &AppState, message: &str) -> bool {
         crate::agents::agent_roster::lateral_informs(state, message)
     }
+}
+
+/// Les suivis d’agent qui attendent un événement (`ai.watch`) partent.
+impl EventFollowers for Tasks {
     fn event_published(&self, space: &Space, event: &str, payload: &Value) {
         super::watches::published(space, event, payload)
     }
@@ -268,6 +275,22 @@ impl Runs for Unattended {
     }
 }
 
+struct MarketplacePages;
+
+impl PageAgents for MarketplacePages {
+    fn page_problems(&self, module: &crate::space::api::ModuleManifest, page: &crate::space::api::PageDecl, exists: &dyn Fn(&str, &str) -> bool) -> Vec<String> {
+        let Some(agent) = &page.agent else { return Vec::new() };
+        let check = PageCheck {
+            module: &module.id,
+            functions: module.functions.iter().map(|function| function.id.as_str()).collect(),
+            in_tab: matches!(page.placement, crate::space::api::Placement::Tab { .. }),
+            per_instance: page.per_instance.as_ref().is_some_and(|need| !need.trim().is_empty()),
+            agent,
+        };
+        crate::agents::agent_pages::declaration_problems(&check, exists)
+    }
+}
+
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
 struct PerModule;
 
@@ -280,18 +303,38 @@ impl ModuleAgents for PerModule {
     }
 }
 
+impl AgentDeclarations for PerModule {
+    fn page_problems(&self, page: &PageCheck<'_>, exists: &dyn Fn(&str, &str) -> bool) -> Vec<String> {
+        Runs::page_problems(&Unattended, page, exists)
+    }
+    fn agent_problems(&self, agent: &crate::space::api::ModuleAgent) -> Vec<String> {
+        ModuleAgents::agent_problems(self, agent)
+    }
+}
+
+impl PageFollowers for Unattended {
+    fn carry_page_conversations(&self, state: &AppState, space: &Space, rename: &dyn Fn(&str) -> Option<String>) -> AppResult<()> {
+        Runs::carry_page_conversations(self, state, space, rename)
+    }
+    fn module_merged(&self, state: &AppState, space: &Space, source: &str, target: &str) -> AppResult<()> {
+        Runs::module_merged(self, state, space, source, target)
+    }
+}
+
 pub fn register(ports: &Ports) {
     ports.provide::<dyn SessionGates>(Arc::new(Guards));
     ports.provide::<dyn AgentDesk>(Arc::new(Desk));
+    ports.provide::<dyn PageAgents>(Arc::new(MarketplacePages));
     ports.provide::<dyn Roster>(Arc::new(Fiches));
     ports.provide::<dyn Sessions>(Arc::new(Harnesses));
     ports.provide::<dyn Conversations>(Arc::new(Kept));
     ports.provide::<dyn Approvals>(Arc::new(Cards));
     ports.provide::<dyn Delegations>(Arc::new(Tasks));
+    ports.provide::<dyn EventFollowers>(Arc::new(Tasks));
     ports.provide::<dyn Traces>(Arc::new(Thread));
     ports.provide::<dyn Cast>(Arc::new(Thread));
     ports.provide::<dyn Runs>(Arc::new(Unattended));
-    crate::space::api::plugs::RUNS.plug(Arc::new(Unattended));
+    ports.provide::<dyn PageFollowers>(Arc::new(Unattended));
     ports.provide::<dyn ModuleAgents>(Arc::new(PerModule));
-    crate::space::api::plugs::MODULE_AGENTS.plug(Arc::new(PerModule));
+    plugs().provide::<dyn AgentDeclarations>(Arc::new(PerModule));
 }

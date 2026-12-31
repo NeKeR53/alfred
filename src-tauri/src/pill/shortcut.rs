@@ -20,9 +20,8 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Runtime};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
-
+use super::adapters::hotkeys::{self, Hotkey};
+use super::Screen;
 use crate::kernel::error::{AppError, AppResult};
 
 /// En deçà, un appui est court : le micro reste ouvert, la touche relâchée (AP-34, AP-41).
@@ -101,7 +100,7 @@ struct Registered {
     /// Le raccourci voulu (forme canonique), vide s’il est coupé.
     wanted: String,
     /// Celui que le système a accepté.
-    active: Option<Shortcut>,
+    active: Option<Hotkey>,
     /// Pourquoi le voulu n’a pas pu être pris.
     error: Option<String>,
 }
@@ -200,7 +199,7 @@ pub fn normalize(input: &str) -> AppResult<String> {
     let mut canonical: Vec<String> = names.iter().zip(flags).filter(|(_, on)| *on).map(|(name, _)| name.to_string()).collect();
     canonical.push(key);
     let text = canonical.join("+");
-    to_hotkey(&text).parse::<Shortcut>().map_err(|_| refused())?;
+    hotkeys::parse(&to_hotkey(&text)).map_err(|_| refused())?;
     Ok(text)
 }
 
@@ -258,9 +257,9 @@ pub fn statuses() -> Value {
 }
 
 /// L’emplacement du raccourci reçu.
-pub fn slot_of(shortcut: &Shortcut) -> Option<Slot> {
+pub fn slot_of(pressed: u32) -> Option<Slot> {
     let state = state();
-    Slot::ALL.into_iter().find(|slot| state[*slot as usize].active.is_some_and(|active| active.id() == shortcut.id()))
+    Slot::ALL.into_iter().find(|slot| state[*slot as usize].active.is_some_and(|active| active.id() == pressed))
 }
 
 /// Un autre emplacement veut-il déjà `wanted` ? Deux actions ne partagent pas une touche.
@@ -276,38 +275,38 @@ pub fn remember(slot: Slot, wanted: &str) {
 
 /// Prend au système les raccourcis voulus, à la place des précédents, et finit la pause. Un refus est gardé avec sa
 /// raison.
-pub fn apply<R: Runtime>(app: &AppHandle<R>) {
+pub fn apply(screen: &Screen) {
     let mut pause = applying();
     pause.current = None;
-    take_all(app);
+    take_all(screen);
 }
 
-fn take_all<R: Runtime>(app: &AppHandle<R>) {
+fn take_all(screen: &Screen) {
     // Tous rendus d’abord : une touche peut passer d’une action à l’autre.
-    release_all(app);
+    release_all(screen);
     for slot in Slot::ALL {
         let wanted = wanted(slot);
-        let (active, error) = if wanted.is_empty() { (None, None) } else { take(app, &wanted) };
+        let (active, error) = if wanted.is_empty() { (None, None) } else { take(screen, &wanted) };
         let mut state = state();
         state[slot as usize].active = active;
         state[slot as usize].error = error;
     }
 }
 
-fn release_all<R: Runtime>(app: &AppHandle<R>) {
-    let active: Vec<Shortcut> = state().iter_mut().filter_map(|registered| registered.active.take()).collect();
+fn release_all(screen: &Screen) {
+    let active: Vec<Hotkey> = state().iter_mut().filter_map(|registered| registered.active.take()).collect();
     for shortcut in active {
-        let _ = app.global_shortcut().unregister(shortcut);
+        hotkeys::unregister(screen, shortcut);
     }
     // Un raccourci rendu ne dira pas son relâchement : aucun appui ne reste en cours.
     *presses() = [Press::NONE; COUNT];
 }
 
-fn take<R: Runtime>(app: &AppHandle<R>, wanted: &str) -> (Option<Shortcut>, Option<String>) {
-    let Ok(shortcut) = to_hotkey(wanted).parse::<Shortcut>() else {
+fn take(screen: &Screen, wanted: &str) -> (Option<Hotkey>, Option<String>) {
+    let Ok(shortcut) = hotkeys::parse(&to_hotkey(wanted)) else {
         return (None, Some(crate::kernel::i18n::tr(&format!("Raccourci invalide : « {wanted} »."))));
     };
-    match app.global_shortcut().register(shortcut) {
+    match hotkeys::register(screen, shortcut) {
         Ok(()) => (Some(shortcut), None),
         Err(error) => (
             None,
@@ -320,22 +319,22 @@ fn take<R: Runtime>(app: &AppHandle<R>, wanted: &str) -> (Option<Shortcut>, Opti
 
 /// Pendant qu’on saisit des touches dans les Réglages, les raccourcis sont rendus au système : sinon la combinaison
 /// pressée lancerait son action au lieu d’être lue. Rend le numéro de la pause, à finir par [`resume`].
-pub fn pause<R: Runtime>(app: &AppHandle<R>) -> u64 {
+pub fn pause(screen: &Screen) -> u64 {
     let mut pause = applying();
     pause.last += 1;
     pause.current = Some(pause.last);
-    release_all(app);
+    release_all(screen);
     pause.last
 }
 
 /// Finit la pause (`only` : seulement si c’est encore celle-là). Sans pause en cours, rien ne change.
-pub fn resume<R: Runtime>(app: &AppHandle<R>, only: Option<u64>) {
+pub fn resume(screen: &Screen, only: Option<u64>) {
     let mut pause = applying();
     if pause.current.is_none() || (only.is_some() && pause.current != only) {
         return;
     }
     pause.current = None;
-    take_all(app);
+    take_all(screen);
 }
 
 /// Ce que le raccourci retient d’un appui à l’autre.
@@ -404,20 +403,20 @@ fn classify(press: &mut Press, pressed: bool, now: std::time::Instant) -> Gestur
 /// Échap global pendant la conversation vocale (AP-12), la réponse en réunion (AP-13) et la dictée mains libres
 /// (AP-34) : la pastille n’a pas le focus, Échap doit pourtant finir. Pris au début, rendu à la fin ; un refus du
 /// système est noté sans rien arrêter.
-static ESCAPE: Mutex<Option<Shortcut>> = Mutex::new(None);
+static ESCAPE: Mutex<Option<Hotkey>> = Mutex::new(None);
 
 pub fn escape(on: bool) {
-    let Some(app) = super::APP.get() else { return };
+    let Some(screen) = super::APP.get() else { return };
     let held = || ESCAPE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let previous = held().take();
     if let Some(previous) = previous {
-        let _ = app.global_shortcut().unregister(previous);
+        hotkeys::unregister(screen, previous);
     }
     if !on {
         return;
     }
-    match "Escape".parse::<Shortcut>() {
-        Ok(shortcut) => match app.global_shortcut().register(shortcut) {
+    match hotkeys::parse("Escape") {
+        Ok(shortcut) => match hotkeys::register(screen, shortcut) {
             Ok(()) => *held() = Some(shortcut),
             Err(error) => log::warn!("Échap de la pastille non pris : {error}"),
         },
@@ -426,8 +425,8 @@ pub fn escape(on: bool) {
 }
 
 /// Le raccourci reçu est-il l’Échap de la pastille ?
-pub fn is_escape(shortcut: &Shortcut) -> bool {
-    ESCAPE.lock().ok().and_then(|held| *held).is_some_and(|held| held.id() == shortcut.id())
+pub fn is_escape(pressed: u32) -> bool {
+    ESCAPE.lock().ok().and_then(|held| *held).is_some_and(|held| held.id() == pressed)
 }
 
 #[cfg(test)]

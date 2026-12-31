@@ -3,6 +3,7 @@
   "layer": "domain",
   "role": "Construire un module : recettes, relecture, maquettes, essais, librairies, droit de créer.",
   "uses": [
+    "accounts",
     "ai",
     "functions",
     "skills",

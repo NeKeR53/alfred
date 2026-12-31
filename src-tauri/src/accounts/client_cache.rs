@@ -4,9 +4,9 @@
 //! reçoit jamais une réponse obtenue par un autre. La clé comprend l’adresse, l’authentification et les en-têtes
 //! du client : un client modifié ne sert plus ses anciennes réponses.
 
-use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{Map, Value};
 
+use crate::accounts::adapters::client_cache_store as store;
 use crate::kernel::error::AppResult;
 use crate::kernel::space::Space;
 
@@ -14,17 +14,6 @@ use crate::kernel::space::Space;
 pub const MAX_TTL: u64 = 86_400;
 /// Une réponse plus grosse n’est pas gardée.
 const MAX_SIZE: usize = 2 * 1024 * 1024;
-
-fn open(space: &Space) -> AppResult<Connection> {
-    let db = space.open_database()?;
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS _alfred_client_cache (
-           key TEXT PRIMARY KEY, module TEXT NOT NULL, client TEXT NOT NULL,
-           stored_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, response TEXT NOT NULL);
-         CREATE INDEX IF NOT EXISTS _alfred_client_cache_owner ON _alfred_client_cache (module, client);",
-    )?;
-    Ok(db)
-}
 
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or_default()
@@ -54,14 +43,7 @@ pub fn key(
 
 /// Réponse gardée et encore valable, marquée `cached` avec son âge.
 pub fn get(space: &Space, key: &str) -> AppResult<Option<Value>> {
-    let db = open(space)?;
-    let row: Option<(String, i64)> = db
-        .query_row(
-            "SELECT response, stored_at FROM _alfred_client_cache WHERE key = ?1 AND expires_at > ?2",
-            params![key, now()],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
+    let row = store::read(space, key, now())?;
     Ok(row.and_then(|(text, stored_at)| {
         let mut response: Value = serde_json::from_str(&text).ok()?;
         if let Some(object) = response.as_object_mut() {
@@ -79,20 +61,14 @@ pub fn put(space: &Space, key: &str, module: &str, client: &str, ttl: u64, respo
     if !ok || ttl == 0 || text.len() > MAX_SIZE {
         return Ok(());
     }
-    let db = open(space)?;
     let stored = now();
-    db.execute(
-        "INSERT OR REPLACE INTO _alfred_client_cache (key, module, client, stored_at, expires_at, response)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![key, module, client, stored, stored + ttl.min(MAX_TTL) as i64, text],
-    )?;
-    db.execute("DELETE FROM _alfred_client_cache WHERE expires_at <= ?1", [stored])?;
-    Ok(())
+    let expires_at = stored + ttl.min(MAX_TTL) as i64;
+    store::save(space, &store::Row { key, module, client, stored_at: stored, expires_at, response: &text })
 }
 
 /// Oublie les réponses gardées d’un client pour un module.
 pub fn clear(space: &Space, module: &str, client: &str) -> AppResult<usize> {
-    Ok(open(space)?.execute("DELETE FROM _alfred_client_cache WHERE module = ?1 AND client = ?2", params![module, client])?)
+    store::delete(space, module, client)
 }
 
 #[cfg(test)]
@@ -122,13 +98,7 @@ mod tests {
         put(&space, &failed, "notes", "jira", 60, &json!({ "status": 500, "ok": false })).unwrap();
         assert!(get(&space, &failed).unwrap().is_none());
         let expired = key("notes", "jira@1", "GET", "/vieux", None, None);
-        open(&space)
-            .unwrap()
-            .execute(
-                "INSERT INTO _alfred_client_cache VALUES (?1, 'notes', 'jira', 0, 1, '{}')",
-                [&expired],
-            )
-            .unwrap();
+        store::save(&space, &store::Row { key: &expired, module: "notes", client: "jira", stored_at: 0, expires_at: 1, response: "{}" }).unwrap();
         assert!(get(&space, &expired).unwrap().is_none());
 
         assert_eq!(clear(&space, "suivi", "jira").unwrap(), 0);

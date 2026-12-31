@@ -342,7 +342,7 @@ pub(super) fn carry_skills(project: &Path, staged: &Path, key: &str) -> AppResul
         }
         let target = to.join(name);
         apm_files::clear(&target)?;
-        crate::space::api::copy_dir(&dir, &target)?;
+        apm_files::copy_tree(&dir, &target)?;
     }
     Ok(())
 }

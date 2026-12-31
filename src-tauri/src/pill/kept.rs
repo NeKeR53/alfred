@@ -335,7 +335,7 @@ impl Pill {
         json!(saved)
     }
 
-    fn restore_cards(&mut self, db: &rusqlite::Connection, saved: Vec<Saved>) -> AppResult<()> {
+    fn restore_cards(&mut self, db: &crate::kernel::Base, saved: Vec<Saved>) -> AppResult<()> {
         contents_store::release_cards(db)?;
         for one in saved {
             let opened = one.opened;
@@ -365,7 +365,7 @@ impl Pill {
 
 /// Au lancement : les cartes reviennent, sans rien faire surgir. Sans réglage (première ouverture après la mise à jour),
 /// ou illisible, la reprise d’avant : les contenus demandés et jamais ouverts.
-pub(super) fn restore(db: &rusqlite::Connection, pill: &mut Pill) -> AppResult<()> {
+pub(super) fn restore(db: &crate::kernel::Base, pill: &mut Pill) -> AppResult<()> {
     // Une suite peut arriver après le redémarrage (AP-182).
     let marks = crate::kernel::app_db::get_typed(db, super::settled::SETTING)?;
     pill.restore_settled(marks.unwrap_or_default());
@@ -384,7 +384,7 @@ pub(super) fn running(state: &AppState) -> AppResult<Vec<Running>> {
 
 /// Une panne pour chaque tour direct que l’arrêt a coupé : il était « en cours » dans la base. Ni un passage
 /// d’automatisation, ni un délégué, que sa coordinatrice reprend. Une seule fois.
-pub(super) fn cut_turns(db: &rusqlite::Connection, running: Vec<Running>) -> AppResult<Vec<Report>> {
+pub(super) fn cut_turns(db: &crate::kernel::Base, running: Vec<Running>) -> AppResult<Vec<Report>> {
     let mut told: Vec<String> = crate::kernel::app_db::get_typed(db, CUT_SETTING)?.unwrap_or_default();
     let before = told.len();
     let mut cards = Vec::new();

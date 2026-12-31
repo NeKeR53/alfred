@@ -14,8 +14,7 @@ use serde_json::{json, Value};
 
 use crate::kernel::app_db;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
-use crate::ai::api::Engines;
-use crate::skills::api::ModuleSkills;
+use crate::accounts::api::{ModuleEngines, RequiredSkills};
 use crate::space::api::ModuleManifest;
 use crate::kernel::space::{valid_id, ClientNeed};
 use crate::kernel::state::AppState;
@@ -94,13 +93,13 @@ pub fn status(state: &Arc<AppState>, only: Option<&str>) -> AppResult<Value> {
     let space = state.space()?;
     let overview = crate::accounts::clients::overview(state)?;
     let modules: Vec<ModuleManifest> = space.module_ids().iter().filter_map(|id| space.module(id).ok()).collect();
-    let (engines, module_skills) = (state.port::<dyn Engines>(), state.port::<dyn ModuleSkills>());
+    let (engines, module_skills) = (state.port::<dyn ModuleEngines>(), state.port::<dyn RequiredSkills>());
     let items = modules
         .iter()
         .filter(|module| only.is_none_or(|only| only == module.id))
         .map(|module| {
             let mut item = module_status(&modules, module, &overview);
-            let ai = engines.module_steps(state, module);
+            let ai = engines.setup_steps(state, module);
             if ai.iter().any(|step| step["optional"] != json!(true) && step["state"] != json!("ready")) {
                 item["ready"] = json!(false);
             }
@@ -111,7 +110,7 @@ pub fn status(state: &Arc<AppState>, only: Option<&str>) -> AppResult<Value> {
                 item["ready"] = json!(false);
             }
             item["skillSteps"] = json!(skills);
-            item["warnings"] = json!(engines.module_warnings(module));
+            item["warnings"] = json!(engines.setup_warnings(module));
             Ok(item)
         })
         .collect::<AppResult<Vec<Value>>>()?;
@@ -140,7 +139,7 @@ fn needs_of<'a>(
 
 /// Skills dont `module` et ses dépendances ont besoin (`skill`, puis `skills`), chacun une fois : `ready` s’il est
 /// dans l’espace, sinon `missing`. Alfred ne les installe jamais lui-même : l’utilisateur le fait (Plugins → Skills).
-fn skill_steps(skill_set: &dyn ModuleSkills, root: &std::path::Path, modules: &[ModuleManifest], module: &ModuleManifest) -> Vec<Value> {
+fn skill_steps(skill_set: &dyn RequiredSkills, root: &std::path::Path, modules: &[ModuleManifest], module: &ModuleManifest) -> Vec<Value> {
     let mut chain = Vec::new();
     let mut seen = BTreeSet::new();
     let mut queue = vec![module];

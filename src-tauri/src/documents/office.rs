@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::kernel::document_blocks::Block;
+use crate::documents::adapters::isolation;
 use crate::kernel::error::{AppError, AppResult};
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -232,7 +233,7 @@ pub struct SheetText {
 /// paniquer calamine, et la lecture des fichiers en arrière-plan fermait alors Alfred à chaque ouverture.
 #[cfg(not(test))]
 pub fn spreadsheet_sheets(bytes: &[u8]) -> AppResult<Vec<SheetText>> {
-    use crate::platform::isolated::{read, Failure};
+    use crate::documents::adapters::isolation::{read, Failure};
     let unreadable = || AppError::new("Ce classeur est illisible (xlsx, xls, xlsb ou ods attendu).");
     let reply = read(READ_SPREADSHEET_FLAG, bytes.to_vec(), SPREADSHEET_TIMEOUT).map_err(|failure| match failure {
         Failure::Crashed => unreadable(),
@@ -254,9 +255,7 @@ const SPREADSHEET_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 
 /// Point d’entrée du processus de lecture d’un classeur : rend le code de sortie.
 pub fn read_spreadsheet_from_stdin() -> i32 {
-    use crate::platform::isolated;
-    isolated::end_on_panic();
-    isolated::answer(isolated::request().and_then(|bytes| Ok(serde_json::to_vec(&spreadsheet_sheets_in_process(&bytes)?)?)))
+    isolation::serve(|bytes| Ok(serde_json::to_vec(&spreadsheet_sheets_in_process(&bytes)?)?))
 }
 
 fn spreadsheet_sheets_in_process(bytes: &[u8]) -> AppResult<Vec<SheetText>> {

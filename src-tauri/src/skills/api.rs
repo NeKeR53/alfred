@@ -158,9 +158,6 @@ pub trait CodeMode: Send + Sync {
 
     /// Code transpilé d’une exécution en cours.
     fn script(&self, run: &str) -> Option<String>;
-
-    /// Un script gardé ne tourne qu’accepté.
-    fn ensure_runnable(&self, state: &AppState, reference: &str, caller: &str) -> AppResult<()>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -395,25 +392,10 @@ pub enum Change {
 /// `secrets` d’un appel : variable → clé (`telegram`, ou `compte.username`). Vide : aucun.
 pub type Wanted = BTreeMap<String, String>;
 
-/// Valeurs d’un lancement. Pas de `Debug` : elles sont secrètes.
-#[derive(Default)]
-pub struct Keys {
-    pub(crate) env: Vec<(String, String)>,
-    /// Écritures à masquer, les plus longues d’abord.
-    pub(crate) forms: Vec<String>,
-}
+pub use crate::functions::api::Keys;
 
 /// Les clés du coffre reliées à un skill.
 pub trait SkillKeys: Send + Sync {
-    /// `secrets` d’un appel, vérifié.
-    fn wanted(&self, value: Option<&Value>) -> AppResult<Wanted>;
-
-    /// Dossier du skill à qui appartiennent toutes ces clés.
-    fn home_of(&self, state: &AppState, wanted: &Wanted, homes: &[PathBuf], free: bool, command: &str) -> AppResult<PathBuf>;
-
-    /// Lit les valeurs au coffre, après `home_of`.
-    fn open<'a>(&'a self, state: &'a Arc<AppState>, wanted: &'a Wanted) -> BoxFuture<'a, AppResult<Keys>>;
-
     fn owner(&self, state: &AppState, secret: &str) -> AppResult<Option<Owner>>;
 
     fn forget(&self, state: &AppState, secret: &str) -> AppResult<()>;

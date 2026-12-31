@@ -1,5 +1,6 @@
 //! Les commandes de la pastille (`pill.*`), reçues de ses fenêtres et de la fenêtre principale.
 
+use super::adapters::links;
 use super::*;
 
 /// « Copié » reste ce temps sur l’icône d’une carte.
@@ -69,7 +70,7 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
         }
         // Clic droit sur son visage, dans la barre : le menu de son icône.
         "pill.menu" => {
-            state.port::<dyn crate::kernel::contracts::app::TrayMenu>().show_menu(windows::PILL);
+            state.port::<dyn crate::kernel::contracts::app::TrayMenu>().show_menu(panels::PILL);
             return Ok(Value::Null);
         }
         // Clic sur la phrase : la pile s’ouvre sur sa carte. Une réponse courte, entière, reste.
@@ -136,8 +137,8 @@ pub(super) async fn command_result(state: &Arc<AppState>, command: &str, args: &
         // Un lien suivi depuis la pop-up ou la grande vue (AP-166) : ouvert, il prend la place de ce qui le montrait.
         "pill.link" => {
             let url: String = arg(args, "url")?;
-            let from = crate::platform::links::leaves(&url).then(|| pill().showing()).flatten();
-            let opened = crate::platform::links::open(&url).await;
+            let from = links::leaves(&url).then(|| pill().showing()).flatten();
+            let opened = links::open(&url).await;
             let mut pill = pill();
             match (opened, from) {
                 (Ok(()), Some(from)) => pill.leave_for_link(&from),
