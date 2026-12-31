@@ -4,7 +4,7 @@
 //! d’autres contrats. Un appelant passe par `state.port::<dyn ai::api::…>()` (`docs/domaines.md`).
 
 use std::collections::{BTreeSet, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;

@@ -41,14 +41,6 @@ pub trait Creation: Send + Sync {
     fn marketplaces_changed(&self, state: &Arc<AppState>, command: &str, args: &Value);
 }
 
-/// Essayer les fonctions d’un module : données d’exemple et tests.
-pub trait Trials: Send + Sync {
-    /// Le module est réglé en mode « données d’exemple ».
-    fn examples_on(&self, state: &AppState, module: &str) -> bool;
-    /// Lance un test sans accord ni cible : un test d’écriture est passé.
-    fn run_test<'a>(&'a self, state: &'a Arc<AppState>, reference: &'a str, test: &'a str) -> BoxFuture<'a, AppResult<Value>>;
-}
-
 /// Compiler le code d’un module avec ses librairies.
 pub trait Code: Send + Sync {
     /// TypeScript vers JavaScript. `depth` : dossiers entre le fichier et la racine du module.
