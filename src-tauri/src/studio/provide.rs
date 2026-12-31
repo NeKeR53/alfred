@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use super::api::{Code, Creation, Diagnostic, Mockups, Trials};
 use crate::functions::api::{Example, Examples};
+use crate::skills::api::{Flaw, Workshop};
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
 use crate::kernel::state::AppState;
@@ -71,6 +72,21 @@ impl Code for Compiling {
     }
 }
 
+impl Workshop for Compiling {
+    fn require_creation<'a>(&'a self, state: &'a Arc<AppState>) -> BoxFuture<'a, AppResult<()>> {
+        Creating.require(state)
+    }
+
+    fn compile(&self, source: &str, file_name: &str) -> Result<String, Vec<Flaw>> {
+        Code::compile(self, source, file_name, 0, &BTreeMap::new())
+            .map_err(|diagnostics| diagnostics.into_iter().map(|diagnostic| Flaw { message: diagnostic.message, line: diagnostic.line, column: diagnostic.column }).collect())
+    }
+
+    fn run_test<'a>(&'a self, state: &'a Arc<AppState>, reference: &'a str, test: &'a str) -> BoxFuture<'a, AppResult<Value>> {
+        Trying.run_test(state, reference, test)
+    }
+}
+
 struct Judging;
 
 impl Mockups for Judging {
@@ -96,4 +112,5 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn Code>(Arc::new(Compiling));
     crate::space::api::plugs::CODE.plug(Arc::new(Compiling));
     ports.provide::<dyn Mockups>(Arc::new(Judging));
+    ports.provide::<dyn Workshop>(Arc::new(Compiling));
 }

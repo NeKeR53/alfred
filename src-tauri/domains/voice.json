@@ -6,30 +6,5 @@
     "accounts",
     "ai",
     "functions"
-  ],
-  "todo": {
-    "rising": [
-      "agents",
-      "desk",
-      "meetings"
-    ],
-    "mixed": [
-      "api/audio.rs",
-      "capture.rs",
-      "config.rs",
-      "dictation.rs",
-      "elsewhere.rs",
-      "engine.rs",
-      "files.rs",
-      "graphics.rs",
-      "library.rs",
-      "meeting_mic.rs",
-      "mod.rs",
-      "output.rs",
-      "said.rs",
-      "speech_worker.rs",
-      "stt_worker.rs",
-      "tts.rs"
-    ]
-  }
+  ]
 }

@@ -17,8 +17,7 @@ use crate::kernel::state::AppState;
 /// Préférence du profil choisi (`user` ou `creator`), écrite par l’interface.
 pub const PROFILE_SETTING: &str = "shell.profile";
 
-/// Appelant d’une fonction lancée par ses tests.
-pub const CALLER: &str = "vérification";
+pub use crate::skills::api::CHECK_CALLER as CALLER;
 
 /// Dossier des librairies d’un module.
 pub const DIR: &str = "vendor";

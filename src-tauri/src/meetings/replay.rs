@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 
-use super::{alfred, db, speaker_clip, adapters::store, valid_id, voice_clip_path, SAMPLE_RATE};
+use super::{alfred, db, speaker_clip, adapters::{files, store}, valid_id, voice_clip_path, SAMPLE_RATE};
 use crate::voice::api::Speech;
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::state::AppState;
@@ -53,7 +53,7 @@ pub fn play(state: &Arc<AppState>, source: Source) -> AppResult<Value> {
         }
         Source::Known(voice) => {
             let missing = |_| AppError::new("Pas d’extrait de cette voix : nommez de nouveau cette personne dans une réunion pour en garder un.");
-            (std::fs::read(voice_clip_path(state, voice)?).map_err(missing)?, None)
+            (files::read_voice_clip(&voice_clip_path(state, voice)?).map_err(missing)?, None)
         }
     };
     let live = alfred::now();

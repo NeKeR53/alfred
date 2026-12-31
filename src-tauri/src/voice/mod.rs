@@ -5,11 +5,14 @@
 //! ouvert peut le fermer. Une page de l’espace doit avoir l’accord de l’utilisateur (« le micro »), demandé une fois.
 //! La lecture, elle, est une file unique : une nouvelle lecture coupe la précédente.
 
+pub(crate) mod adapters;
 pub mod api;
 pub mod provide;
+pub(crate) mod stream_trouble;
 
 pub(crate) use api::{audio, PILL_OWNER};
 pub use api::{missing_model_message, DictationChoice};
+use api::Gathering;
 
 pub(crate) mod capture;
 mod config;
@@ -47,11 +50,11 @@ pub use stt_worker::{main as stt_worker_main, WORKER_FLAG as STT_WORKER_FLAG};
 pub use engine::{VoiceEngine, VoiceEvent};
 pub use error::VoiceError;
 
+use adapters::{disk, system_voice};
 use crate::kernel::app_db;
 use crate::kernel::error::{arg, AppError, AppResult};
 use crate::accounts::api::{Consents, Subject};
 use crate::ai::api::{Capability, Engines, Inference, LocalModels};
-use crate::meetings::api::Recording;
 use crate::kernel::contracts::user::Attention;
 use crate::kernel::state::AppState;
 
@@ -82,7 +85,7 @@ fn voice() -> &'static Voice {
 
 #[track_caller]
 
-fn lock_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, rusqlite::Connection>> {
+fn lock_db(state: &AppState) -> AppResult<crate::kernel::held::Guard<'_, crate::kernel::Base>> {
     state
         .app_db()
 }
@@ -158,11 +161,8 @@ fn effective_config(state: &AppState) -> AppResult<VoiceConfig> {
     // L’échantillon repris dans la bibliothèque ne sert plus au démarrage : la voix principale part avec chaque phrase.
     if config.library_migrated || config.qwen_reference.is_none() {
         let path = voice_dir(state).join("alfred-majordome.wav");
-        let current =
-            std::fs::metadata(&path).map(|meta| meta.len() == ALFRED_REFERENCE.len() as u64);
-        if !matches!(current, Ok(true)) {
-            std::fs::create_dir_all(voice_dir(state))
-                .and_then(|_| std::fs::write(&path, ALFRED_REFERENCE))
+        if disk::size_of(&path) != Some(ALFRED_REFERENCE.len() as u64) {
+            disk::write_sample(&voice_dir(state), &path, ALFRED_REFERENCE)
                 .map_err(|error| {
                     AppError::new(format!("Écriture de la voix d’Alfred impossible : {error}"))
                 })?;
@@ -188,7 +188,7 @@ pub fn dictation_choice(state: &AppState) -> AppResult<DictationChoice> {
         ));
     }
     let label = file.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_else(|| file.display().to_string());
-    Ok(DictationChoice { id: None, label, path: file.is_file().then_some(file) })
+    Ok(DictationChoice { id: None, label, path: disk::installed(&file).then_some(file) })
 }
 
 /// La dictée locale est-elle prête (modèle choisi et présent) ? Sans écrire sur le disque.
@@ -388,7 +388,7 @@ fn owner() -> Option<String> {
 /// Qui tient le micro d’Alfred. Pendant une réunion, ce que l’utilisateur lui dit ne va pas dans la transcription.
 fn set_owner(state: &AppState, value: Option<String>) {
     let mut slot = voice().owner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    state.port::<dyn Recording>().dictation(value.is_some());
+    state.port::<dyn Gathering>().dictation(value.is_some());
     *slot = value;
 }
 
@@ -452,7 +452,7 @@ async fn open_microphone(state: &Arc<AppState>, who: &str, dictating: bool) -> A
                 )))
             }
             _ => {
-                state.port::<dyn Recording>().dictation(true);
+                state.port::<dyn Gathering>().dictation(true);
                 *slot = Some(who.to_string());
             }
         }
@@ -788,42 +788,31 @@ fn download_whisper_level(state: &Arc<AppState>, id: &str) -> AppResult<Value> {
 
 /// Voix du système, pour les choisir dans les Réglages : `{ id, label, language }`.
 async fn system_voices() -> AppResult<Value> {
-    #[cfg(target_os = "macos")]
-    {
-        let output = tokio::process::Command::new("say")
-            .args(["-v", "?"])
-            .output()
-            .await
-            .map_err(|error| AppError::new(format!("Liste des voix indisponible : {error}")))?;
-        let voices: Vec<Value> = String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .filter_map(parse_say_voice)
-            .collect();
-        Ok(Value::Array(voices))
+    let listed = system_voice::installed()
+        .await
+        .map_err(|error| AppError::new(format!("Liste des voix indisponible : {error}")))?;
+    Ok(voice_list(&listed))
+}
+
+#[cfg(target_os = "macos")]
+fn voice_list(listed: &[u8]) -> Value {
+    Value::Array(String::from_utf8_lossy(listed).lines().filter_map(parse_say_voice).collect())
+}
+
+/// Windows rend un objet seul quand il n’a qu’une voix.
+#[cfg(windows)]
+fn voice_list(listed: &[u8]) -> Value {
+    let value: Value = serde_json::from_slice(listed).unwrap_or(Value::Array(vec![]));
+    if value.is_object() {
+        Value::Array(vec![value])
+    } else {
+        value
     }
-    #[cfg(windows)]
-    {
-        const SCRIPT: &str = "Add-Type -AssemblyName System.Speech; \
-            (New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | \
-            ForEach-Object { $v = $_.VoiceInfo; [pscustomobject]@{ id = $v.Name; label = \"$($v.Name) ($($v.Gender), $($v.Age))\"; language = $v.Culture.Name } } | \
-            ConvertTo-Json -Compress";
-        let output = tokio::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
-            .creation_flags(0x0800_0000)
-            .output()
-            .await
-            .map_err(|error| AppError::new(format!("Liste des voix indisponible : {error}")))?;
-        let value: Value = serde_json::from_slice(&output.stdout).unwrap_or(Value::Array(vec![]));
-        Ok(if value.is_object() {
-            Value::Array(vec![value])
-        } else {
-            value
-        })
-    }
-    #[cfg(not(any(target_os = "macos", windows)))]
-    {
-        Ok(Value::Array(vec![]))
-    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn voice_list(_: &[u8]) -> Value {
+    Value::Array(vec![])
 }
 
 /// Une ligne de `say -v '?'` : « Grandpa (Français (France)) fr_FR    # Bonjour… ».

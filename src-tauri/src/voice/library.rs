@@ -13,12 +13,12 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use super::adapters::disk;
 use super::resample::read_wav;
 use super::tts::{VoiceRef, Voicing};
+use super::api::{Gathering, SoundReading};
 use super::{config, LibraryVoice, VoiceConfig};
-use super::api::audio::to_i16;
 use crate::ai::api::{Capability, LocalModels};
-use crate::meetings::api::Recording;
 use crate::kernel::contracts::user::Presence;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
@@ -193,16 +193,10 @@ pub fn best_passage(samples: &[f32]) -> std::ops::Range<usize> {
 }
 
 fn write_wav(path: &Path, samples: &[f32]) -> AppResult<()> {
-    let failed = |error: hound::Error| AppError::new(format!("La voix n’a pas été écrite : {error}."));
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
-    let mut writer = hound::WavWriter::create(path, spec).map_err(failed)?;
-    for sample in samples {
-        writer.write_sample(to_i16(*sample)).map_err(failed)?;
-    }
-    writer.finalize().map_err(failed)
+    disk::write_wav(path, RATE, samples).map_err(|fault| match fault {
+        disk::WriteFault::Folder(error) => error.into(),
+        disk::WriteFault::Wav(error) => AppError::new(format!("La voix n’a pas été écrite : {error}.")),
+    })
 }
 
 // --- Le texte et le nom ----------------------------------------------------------------------------------------------
@@ -262,9 +256,9 @@ pub fn wanted(state: &AppState, said: &str) -> Wanted {
         let name = &voice.name;
         if !config.enabled || !config.read_replies {
             Some(format!("La voix d’Alfred est coupée (Réglages › Voix) : le récit avec « {name} » se lira sans être dit."))
-        } else if super::speech_model::paths().is_none() || !qwentts_sys::available() {
+        } else if super::speech_model::paths().is_none() || !super::adapters::qwen_engine::available() {
             Some(format!("La voix « {name} » ne peut pas servir : le modèle de la voix d’Alfred n’est pas téléchargé (Réglages › Voix › Alfred parle). La voix habituelle parlera. Dis-le à l’utilisateur."))
-        } else if hound::WavReader::open(file_of(state, &voice.id)).is_err() {
+        } else if !disk::readable_sound(&file_of(state, &voice.id)) {
             Some(format!("La voix « {name} » ne peut pas servir : son enregistrement est absent ou illisible. Une autre voix parlera. Dis-le à l’utilisateur : il peut la refaire dans Réglages › Voix › Alfred parle."))
         } else if failed(&voice.id) {
             Some(format!("La voix « {name} » n’a pas pu servir la dernière fois : une autre voix a parlé. Dis-le à l’utilisateur : il peut la refaire dans Réglages › Voix › Alfred parle."))
@@ -312,7 +306,7 @@ pub fn voicing(state: &AppState, wanted: Option<&str>) -> Voicing {
     let cloned = |id: &str| {
         let voice = config.voices.iter().find(|voice| voice.id == id)?;
         let reference = file_of(state, &voice.id);
-        reference.is_file().then(|| Voicing::Clone(VoiceRef { reference, text: voice.text.clone(), made: voice.created_at }))
+        disk::installed(&reference).then(|| Voicing::Clone(VoiceRef { reference, text: voice.text.clone(), made: voice.created_at }))
     };
     let main = || {
         let qwen = config.main_voice.is_some() && super::backend_in_use(state, &config) == config::TTS_QWEN;
@@ -409,7 +403,7 @@ pub(super) fn migrate(state: &AppState, config: VoiceConfig) -> VoiceConfig {
             if let Err(error) = other {
                 log::warn!("Voix d’avant non reprise : {}", error.message);
             }
-            if source.is_file() {
+            if disk::installed(&source) {
                 unreadable.insert(source);
             }
             return config;
@@ -450,32 +444,23 @@ fn free_name(voices: &[LibraryVoice], wanted: &str, of: Option<&str>) -> String 
 fn draft_file(state: &AppState, draft: &str) -> AppResult<PathBuf> {
     let known = draft.len() == 32 && draft.bytes().all(|byte| byte.is_ascii_hexdigit());
     let path = dir(state).join(format!("{DRAFT}{draft}.wav"));
-    if !known || !path.is_file() {
+    if !known || !disk::installed(&path) {
         return Err(AppError::new("Cet enregistrement n’existe plus : recommencez."));
     }
     Ok(path)
 }
 
-/// Retire tous les brouillons.
-fn sweep(dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        if entry.file_name().to_string_lossy().starts_with(DRAFT) {
-            crate::kernel::adapters::best_effort::remove_file(&entry.path());
-        }
-    }
-}
-
 /// Au démarrage, une fois : les brouillons d’avant sont retirés.
 pub(super) fn startup(state: &AppState) {
     static ONCE: Once = Once::new();
-    ONCE.call_once(|| sweep(&dir(state)));
+    ONCE.call_once(|| disk::sweep(&dir(state), DRAFT));
 }
 
 /// Contrôle puis range le son `raw` (mono 24 kHz) dans le brouillon, seul de son espèce.
 fn keep_draft(dir: &Path, raw: &[f32]) -> AppResult<Value> {
     let checked = check(raw);
-    sweep(dir);
+    // Les brouillons d’avant s’en vont.
+    disk::sweep(dir, DRAFT);
     let id = uuid::Uuid::new_v4().simple().to_string();
     write_wav(&dir.join(format!("{DRAFT}{id}.wav")), &process(raw))?;
     Ok(json!({ "draft": id, "seconds": checked.seconds, "quality": checked.quality, "warnings": checked.warnings }))
@@ -486,29 +471,29 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send 
 }
 
 /// Un fichier audio de l’ordinateur, mono à 24 kHz.
-fn decoded(input: &Path, scratch_dir: &Path, meetings: &dyn Recording) -> AppResult<Vec<f32>> {
+fn decoded(input: &Path, scratch_dir: &Path, sounds: &dyn SoundReading) -> AppResult<Vec<f32>> {
     let unreadable = |error: String| AppError::new(format!("Fichier audio illisible : {error}."));
-    if !input.is_file() {
+    if !disk::installed(input) {
         return Err(AppError::new(format!("Fichier introuvable : {}.", input.display())));
     }
     // Un WAV garde son taux d’origine ; les autres formats passent par le décodeur des réunions.
     let small_wav = input.extension().is_some_and(|end| end.eq_ignore_ascii_case("wav"))
-        && std::fs::metadata(input).is_ok_and(|meta| meta.len() < 60_000_000);
+        && disk::size_of(input).is_some_and(|size| size < 60_000_000);
     if small_wav {
         if let Ok(samples) = read_wav(input, RATE) {
             return Ok(samples);
         }
     }
-    std::fs::create_dir_all(scratch_dir)?;
+    disk::make_folder(scratch_dir)?;
     let scratch = scratch_dir.join(format!("{DRAFT}decode-{}.wav", uuid::Uuid::new_v4().simple()));
     let mut heard = Vec::new();
     let mut full = false;
-    let done = meetings.read_sound(input, &scratch, RATE, &mut |samples| {
+    let done = sounds.read_sound(input, &scratch, RATE, &mut |samples| {
         heard.extend_from_slice(samples);
         full = heard.len() >= IMPORT_AT_MOST;
         !full
     });
-    crate::kernel::adapters::best_effort::remove_file(&scratch);
+    disk::discard(&scratch);
     if let Err(error) = done {
         if !full {
             return Err(unreadable(error));
@@ -517,8 +502,8 @@ fn decoded(input: &Path, scratch_dir: &Path, meetings: &dyn Recording) -> AppRes
     Ok(heard)
 }
 
-fn import(state_dir: &Path, input: &Path, meetings: &dyn Recording) -> AppResult<Value> {
-    let samples = decoded(input, state_dir, meetings)?;
+fn import(state_dir: &Path, input: &Path, sounds: &dyn SoundReading) -> AppResult<Value> {
+    let samples = decoded(input, state_dir, sounds)?;
     keep_draft(state_dir, &samples[best_passage(&samples)])
 }
 
@@ -535,7 +520,7 @@ fn finished() -> std::sync::MutexGuard<'static, Option<Value>> {
 
 async fn record_start(state: &Arc<AppState>) -> AppResult<Value> {
     let presence = state.port::<dyn Presence>();
-    if presence.in_meeting_reply() || presence.in_live_conversation() || state.port::<dyn Recording>().recording() {
+    if presence.in_meeting_reply() || presence.in_live_conversation() || state.port::<dyn Gathering>().recording() {
         return Err(AppError::new("Une réunion ou une conversation écoute déjà : enregistrez votre voix après."));
     }
     finished().take();
@@ -630,7 +615,7 @@ fn remove(state: &AppState, id: &str) -> AppResult<Value> {
         if config.main_voice.as_deref() == Some(voice.id.as_str()) {
             config.main_voice = None;
         }
-        crate::kernel::adapters::best_effort::remove_file(&file_of(state, &voice.id));
+        disk::discard(&file_of(state, &voice.id));
         Ok(())
     })?;
     list(state)
@@ -656,7 +641,7 @@ fn add(state: &AppState, draft: &str, name: &str, text: &str, id: Option<&str>) 
             return Err(AppError::new("Donnez un nom à cette voix."));
         }
         let name = free_name(&config.voices, name, Some(&id));
-        std::fs::rename(&source, file_of(state, &id))?;
+        disk::keep_as(&source, &file_of(state, &id))?;
         // Refaite : son dernier échec ne compte plus.
         told_with(&id, true);
         let voice = LibraryVoice { id, name, text, seconds, created_at: crate::kernel::clock::now_millis() };
@@ -755,8 +740,8 @@ pub(super) async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -
         "record.cancel" => record_cancel(state).await,
         "import" => {
             let (dir, path) = (dir(state), PathBuf::from(arg::<String>(args, "path")?));
-            let meetings = state.port::<dyn Recording>();
-            blocking(move || import(&dir, &path, meetings.as_ref())).await
+            let sounds = state.port::<dyn SoundReading>();
+            blocking(move || import(&dir, &path, sounds.as_ref())).await
         }
         "add" => {
             let (state, draft, name, text) = (state.clone(), draft()?, arg::<String>(args, "name")?, arg::<String>(args, "text")?);
@@ -769,7 +754,7 @@ pub(super) async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -
             stop_play();
             let dir = dir(state);
             blocking(move || {
-                sweep(&dir);
+                disk::sweep(&dir, DRAFT);
                 Ok(Value::Null)
             })
             .await

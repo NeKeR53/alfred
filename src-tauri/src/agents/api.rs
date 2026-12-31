@@ -17,10 +17,8 @@ use crate::kernel::space::{valid_id, Space};
 use crate::kernel::state::AppState;
 
 pub mod scripts;
-pub mod shell;
-pub mod skill_files;
 
-pub use shell::{Granted, Shell};
+pub use crate::skills::api::shell::{Granted, Shell};
 
 /// Les fiches des agents, et l’agent d’une conversation.
 pub trait Roster: Send + Sync {
@@ -58,10 +56,6 @@ pub trait Sessions: Send + Sync {
     fn harness_of(&self, state: &AppState, conversation: &str) -> Option<Harness>;
     fn turn_of(&self, state: &AppState, conversation: &str) -> Option<String>;
     fn cwd_of(&self, state: &AppState, conversation: &str) -> Option<String>;
-    /// Ce qu’il faut pour lancer une commande de skill comme la session ouverte ; `None` sans session surveillée.
-    fn skill_watch(&self, state: &AppState, conversation: &str) -> Option<SkillWatch>;
-    /// La même chose pour le script gardé d’un agent, sans session.
-    fn agent_skill_watch(&self, state: &AppState, agent: &str) -> AppResult<SkillWatch>;
     /// Chemin complet et taille d’un fichier cité par un agent.
     fn file_to_show(&self, reference: &str) -> AppResult<(PathBuf, u64)>;
     /// Chemin complet d’une image citée par un agent, si elle peut s’afficher.
@@ -134,9 +128,6 @@ pub trait Traces: Send + Sync {
     #[allow(clippy::too_many_arguments)]
     fn record_as(&self, state: &AppState, id: &str, kind: Kind, from: &str, to: &str, text: &str, source: Option<&str>);
     fn record_asked(&self, state: &AppState, from: &str, conversation: &str, text: &str, source: Option<&str>);
-    /// Les questions posées depuis `since` lisibles dans le fil d’Alfred : identifiant et texte.
-    fn asked_since(&self, state: &AppState, since: i64) -> AppResult<Vec<(String, String)>>;
-    fn mark_said(&self, state: &AppState, id: &str, say: &str) -> AppResult<()>;
 }
 
 /// Ce qu’un agent fait hors d’une conversation : ses scripts gardés, et les pages qui ont un agent.
@@ -168,15 +159,6 @@ pub trait Runs: Send + Sync {
 
 /// L’attente d’une réponse déjà inscrite : appelée avec la durée, elle rend l’option choisie. Lâchée, elle se retire.
 pub type PendingAnswer = Box<dyn FnOnce(Duration) -> BoxFuture<'static, Option<String>> + Send>;
-
-/// Les gardes du shell d’un agent : ce qu’une commande de skill lancée pour lui a le droit d’être.
-pub struct SkillWatch {
-    pub watch: Arc<Watch>,
-    /// Dossiers des skills de sa fiche.
-    pub homes: Vec<PathBuf>,
-    /// Il décide seul, sans demande.
-    pub free: bool,
-}
 
 /// Ce que la vérification d’une page agent lit de son module et d’elle.
 pub struct PageCheck<'a> {
@@ -211,7 +193,7 @@ pub enum Provider {
 }
 
 /// Les identifiants des harnais ([`Provider::id`]).
-pub(crate) const PROVIDERS: [&str; 3] = ["claude", "codex", "opencode"];
+pub(crate) use crate::skills::api::PROVIDERS;
 
 impl Provider {
     /// Identifiant du harnais, celui que gardent les conversations et les tâches déléguées.
@@ -419,8 +401,6 @@ pub struct AutomationPage {
     pub(crate) spec: Option<(String, String, String)>,
 }
 
-/// Raison notée pour une écriture sans carte, hors d’« Accord à chaque action ».
-pub const FREE_REASON: &str = "sans carte, l’autonomie de la conversation ne la demande pas";
 
 /// Laquelle prendre, partout où un agent apprend à parler à l’utilisateur : l’aide de `notify` et de `ask_user`, les
 /// chartes, un passage, la pastille.

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::kernel::error::{AppError, AppResult};
 use crate::functions::api::Runtime;
+use crate::skills::adapters::{programs, skill_dirs};
 
 /// Profondeur parcourue sous le dossier d’un skill, et dossiers lus au plus.
 const DEPTH: usize = 4;
@@ -17,9 +18,7 @@ fn dirs(home: &Path) -> Vec<PathBuf> {
     let mut waiting = VecDeque::from([(home.to_path_buf(), 0)]);
     while let Some((dir, depth)) = waiting.pop_front() {
         if depth < DEPTH && found.len() + waiting.len() < MAX_DIRS {
-            let mut children: Vec<PathBuf> = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
-            children.sort();
-            for child in children {
+            for child in programs::subfolders(&dir) {
                 let name = child.file_name().unwrap_or_default().to_string_lossy().to_string();
                 if !name.starts_with('.') && !matches!(name.as_str(), "node_modules" | "__pycache__" | "venv") {
                     waiting.push_back((child, depth + 1));
@@ -35,7 +34,7 @@ fn dirs(home: &Path) -> Vec<PathBuf> {
 pub fn runs_from(root: &Path, module: &str) -> bool {
     let named = !module.is_empty() && module.split('.').all(|part| !part.is_empty() && part.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-')));
     let path = module.split('.').fold(root.to_path_buf(), |path, part| path.join(part));
-    named && (path.join("__main__.py").is_file() || PathBuf::from(format!("{}.py", path.display())).is_file())
+    named && (skill_dirs::has_file(&path.join("__main__.py")) || skill_dirs::has_file(&PathBuf::from(format!("{}.py", path.display()))))
 }
 
 /// Le dossier d’où `python -m <module>` marche, dans ce skill (`src/` compris).
@@ -44,7 +43,7 @@ pub fn root_of(home: &Path, module: &str) -> Option<PathBuf> {
 }
 
 fn card(home: &Path) -> String {
-    std::fs::read_to_string(home.join("SKILL.md")).unwrap_or_default()
+    skill_dirs::card(home).unwrap_or_default()
 }
 
 /// Modules du skill : ceux que SKILL.md lance par `-m`, puis les paquets qui ont un `__main__.py`.
@@ -61,7 +60,7 @@ pub fn modules(home: &Path) -> Vec<String> {
             found.push(named.to_string());
         }
     }
-    let packages = dirs(home).into_iter().skip(1).filter(|dir| dir.join("__main__.py").is_file());
+    let packages = dirs(home).into_iter().skip(1).filter(|dir| skill_dirs::has_file(&dir.join("__main__.py")));
     found.extend(packages.filter_map(|dir| Some(dir.file_name()?.to_str()?.to_string())));
     let mut seen = std::collections::BTreeSet::new();
     found.retain(|name| seen.insert(name.clone()));
@@ -78,7 +77,7 @@ pub fn names(home: &Path) -> Vec<String> {
 
 /// `olk = "olk.cli:main"` de `[project.scripts]` : le module et sa fonction, sans installation.
 pub fn entry_point(home: &Path, command: &str) -> Option<(String, String)> {
-    let project = std::fs::read_to_string(home.join("pyproject.toml")).ok()?;
+    let project = skill_dirs::project(home).ok()?;
     let declared = project.lines().map(str::trim).skip_while(|line| *line != "[project.scripts]").skip(1).take_while(|line| !line.starts_with('['));
     let clean = |text: &str| text.trim().trim_matches(['"', '\'']).to_string();
     let target = declared.filter_map(|line| line.split('#').next()?.split_once('=')).find(|(name, _)| clean(name).eq_ignore_ascii_case(command)).map(|(_, target)| clean(target))?;
@@ -97,12 +96,12 @@ pub fn entry_args(command: &str, module: &str, function: &str) -> Vec<String> {
 /// Un fichier de paquet se lance en module : lancé en fichier, Python perd son paquet (« attempted relative import with no
 /// known parent package »). Rend le dossier de départ et le module ; `None` : un script ordinaire.
 pub fn module_of(home: &Path, script: &Path) -> Option<(PathBuf, String)> {
-    let text = std::fs::read_to_string(script).ok()?;
+    let text = skill_dirs::source(script).ok()?;
     let stem = script.file_stem()?.to_str()?;
     let package = script.parent()?;
     // Le paquet le plus haut : on remonte tant que le dossier parent en est un aussi.
     let mut top = package;
-    while top != home && top.parent().is_some_and(|parent| parent.join("__init__.py").is_file()) {
+    while top != home && top.parent().is_some_and(|parent| skill_dirs::has_file(&parent.join("__init__.py"))) {
         top = top.parent()?;
     }
     let name = top.file_name()?.to_str()?;
@@ -117,28 +116,27 @@ pub fn module_of(home: &Path, script: &Path) -> Option<(PathBuf, String)> {
     let parts: Vec<&str> = package.strip_prefix(root).ok()?.iter().filter_map(|part| part.to_str()).collect();
     let whole = parts.join(".");
     // Sans bloc `__main__`, ce fichier ne ferait rien : le paquet, lui, se lance.
-    let silent = !text.contains("__main__") && package.join("__main__.py").is_file();
+    let silent = !text.contains("__main__") && skill_dirs::has_file(&package.join("__main__.py"));
     Some((root.to_path_buf(), if silent || stem == "__main__" { whole } else { format!("{whole}.{stem}") }))
 }
 
 /// Nom d’un Python : `python`, `python3`, `python3.12`, `py`.
 pub fn is_python(word: &str) -> bool {
-    let name = crate::agents::api::shell::program_name(word);
+    let name = crate::skills::api::shell::program_name(word);
     name == "py" || name.strip_prefix("python").is_some_and(|version| version.chars().all(|c| c.is_ascii_digit() || c == '.'))
 }
 
 /// Le Python que `word` désigne dans le shell de l’agent, sinon celui du poste.
 pub fn host(word: &str) -> AppResult<(PathBuf, Vec<String>)> {
     let shop = |path: &Path| path.to_string_lossy().to_lowercase().contains("\\windowsapps\\");
-    if let Some(found) = crate::platform::programs::resolve_program(word).filter(|path| !shop(path)) {
+    if let Some(found) = programs::on_path(word).filter(|path| !shop(path)) {
         return Ok((found, Vec::new()));
     }
     if let Some(found) = crate::space::api::plugs::PROGRAMS.get().interpreter(Runtime::Python) {
         return Ok((found.program, found.args));
     }
-    // Python du Microsoft Store : un alias que Windows lance, mais que `is_file` ne voit pas.
     #[cfg(windows)]
-    if let Some(alias) = crate::platform::programs::search_path().split(';').map(|dir| Path::new(dir).join("python.exe")).find(|path| path.symlink_metadata().is_ok()) {
+    if let Some(alias) = programs::store_python() {
         return Ok((alias, Vec::new()));
     }
     Err(AppError::new(Runtime::Python.missing_message()))
@@ -149,7 +147,7 @@ pub fn of_skill(home: &Path, word: &str) -> AppResult<(PathBuf, Vec<String>)> {
     if let Some(found) = in_venv(home, "python") {
         return Ok((found, Vec::new()));
     }
-    if home.join("pyproject.toml").is_file() && card(home).contains("uv run") {
+    if skill_dirs::has_file(&home.join("pyproject.toml")) && card(home).contains("uv run") {
         if let Some(uv) = crate::skills::code_mode_skills::resolve("uv") {
             return Ok((uv, ["run", "--project", &home.to_string_lossy(), "python"].map(str::to_string).to_vec()));
         }
@@ -159,6 +157,5 @@ pub fn of_skill(home: &Path, word: &str) -> AppResult<(PathBuf, Vec<String>)> {
 
 /// Programme de l’environnement Python du skill.
 pub fn in_venv(home: &Path, program: &str) -> Option<PathBuf> {
-    let (bin, file) = if cfg!(windows) { ("Scripts", format!("{program}.exe")) } else { ("bin", program.to_string()) };
-    [".venv", "venv"].iter().map(|venv| home.join(venv).join(bin).join(&file)).find(|path| path.is_file())
+    programs::in_venv(home, program)
 }
