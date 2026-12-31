@@ -16,13 +16,13 @@ import type {
   Snapshot,
 } from "../../lib/types";
 import { type FullLayout, project } from "../../shell/navigationLayout";
+import { useModulesPage } from "../../shell/openModules";
 import { useShell } from "../../shell/store";
 import type { RubricView } from "../../shell/types";
 import type { ClientConfig, ClientInstanceConfig, ClientInstanceItem, ClientItem } from "../clients/core";
+import { useModules } from "../moduleStore/store";
 import { useDiscoverView, useInstalledView } from "../modules/page/ModulesRubric";
-import { useModulesPage } from "../modules/page/open";
 import { renderWithSocle } from "../modules/settingsHarness";
-import { useModules } from "../modules/store";
 import { useApm } from "../skills/apm";
 import { type SkillsList, useSkills } from "../skills/store";
 import type { VaultEntry } from "../vault/core";

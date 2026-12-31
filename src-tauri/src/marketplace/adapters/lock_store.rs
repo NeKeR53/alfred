@@ -5,7 +5,7 @@ use std::io;
 use std::path::Path;
 
 use crate::kernel::error::AppResult;
-use crate::kernel::kept_json::Kept;
+use crate::kernel::adapters::kept_json::Kept;
 use crate::kernel::space::LOCAL_DIR;
 use crate::marketplace::module_lock::{Lock, LOCK_FILE};
 use crate::platform::git;
@@ -39,8 +39,8 @@ pub(in crate::marketplace) fn text(root: &Path) -> io::Result<String> {
 pub(in crate::marketplace) fn write(root: &Path, text: &str) -> io::Result<()> {
     let staging = root.join(LOCAL_DIR).join("tmp");
     fs::create_dir_all(&staging)?;
-    let temporary = staging.join(crate::kernel::atomic::temporary_name(LOCK_FILE));
-    crate::kernel::atomic::write_through(&temporary, &root.join(LOCK_FILE), text.as_bytes(), false)
+    let temporary = staging.join(crate::kernel::adapters::atomic::temporary_name(LOCK_FILE));
+    crate::kernel::adapters::atomic::write_through(&temporary, &root.join(LOCK_FILE), text.as_bytes(), false)
 }
 
 pub(in crate::marketplace) fn commit(root: &Path, message: &str) -> AppResult<()> {

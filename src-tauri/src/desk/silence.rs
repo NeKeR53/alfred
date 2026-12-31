@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use super::{Desk, Done};
 use crate::kernel::error::AppResult;
 use crate::kernel::i18n::tr;
-use crate::pill::api::Activity;
+use crate::kernel::contracts::user::Activity;
 use crate::voice::api::Silencing;
 use crate::kernel::state::AppState;
 

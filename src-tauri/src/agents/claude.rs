@@ -1051,7 +1051,7 @@ impl Claude {
         let mut command = command(&launch.program, Some(&options.cwd));
         command.args(arguments);
         if let Some(token) = &launch.token {
-            command.envs(launch.state.port::<dyn crate::entry::api::AlfredCli>().harness_env(&launch.state, launch.port, token));
+            command.envs(launch.state.port::<dyn crate::kernel::contracts::app::AlfredCli>().harness_env(&launch.state, launch.port, token));
         }
         if !options.one_shot {
             // Claude Code 2.1 ne donne sa liste de tâches (`TodoWrite`) qu’aux anciens modèles : Alfred la demande pour

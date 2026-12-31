@@ -8,8 +8,10 @@ import { errorMessage } from "../lib/errors";
 import { AlfredError, frameBase, invoke } from "../lib/native";
 import { ALFRED_MESSAGE, type FrameMessage, isFrameMessage } from "../sdk/protocol";
 import { inExampleMode } from "./examples";
-import { type FrameIdentity, frameServices, handleFrameRequest } from "./frameBridge";
+import { handleFrameRequest } from "./frameBridge";
+import type { FrameIdentity } from "./frameIdentity";
 import { frameKey } from "./frameKeys";
+import { frameServices } from "./frameServices";
 import { createStateHub, RENEW_EVERY_MS, type StateRead } from "./sharedStates";
 import { useShell } from "./store";
 

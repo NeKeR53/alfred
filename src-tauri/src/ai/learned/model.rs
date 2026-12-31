@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 
 use super::model_store;
 use super::vega::{self, EngineAnswer, Question};
-use crate::pill::api::{Attention, News, Presence};
+use crate::kernel::contracts::user::{Attention, News, Presence};
 use crate::platform::compute_worker::{Failure, Worker};
 use crate::kernel::error::{AppError, AppResult};
 use crate::ai::model_files::{short_revision, unsupported, Installed, ModelSpec};

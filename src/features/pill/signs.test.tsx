@@ -35,8 +35,8 @@ vi.mock("../../lib/native", async (original) => ({
 
 import { newsOf, PLACE, reportOf, stacked } from "../../../tests/support/pillPlace";
 import { notifications } from "../../shell/socle";
-import { bindAgentNotify } from "../agent/agentNotify";
 import { NO_ACTIVITIES, useActivities } from "./activities";
+import { bindAgentNotify } from "./agentNotify";
 import { CLOSED_VIEW, type PillNotice, type PillPhase, type PillView } from "./core";
 import { PillWindow } from "./PillWindow";
 import { usePill } from "./store";

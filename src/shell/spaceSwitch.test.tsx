@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("../lib/native");
 
-import { userPages } from "../features/modules/menuApi";
+import { userPages } from "../features/moduleStore/menuApi";
 import { invoke, onNativeEvent } from "../lib/native";
 import type { Snapshot } from "../lib/types";
 import { useShell } from "./store";

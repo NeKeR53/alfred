@@ -68,8 +68,8 @@ const POLITE: &[&str] = &[
 ];
 
 #[cfg(test)]
-pub use super::api::vocabulary;
-pub(crate) use super::api::{close, plain};
+pub use crate::ai::api::vocabulary;
+pub(crate) use crate::kernel::text::{close, plain};
 /// Toute la phrase est faite de `meant` et de `around`, avec au moins une expression de `meant`.
 fn whole(text: &str, meant: &[&[&str]], around: &[&[&str]]) -> bool {
     // « Envoie ? » demande, il n’accorde pas.

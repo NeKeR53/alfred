@@ -21,16 +21,7 @@ import {
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
-import {
-  type AgentTrace,
-  knownAgents,
-  placeRouting,
-  placeTraces,
-  type Routing,
-  RoutingLine,
-  rosterStore,
-  TraceLine,
-} from "../roster/api";
+import { knownAgents, rosterStore } from "../roster/api";
 import { useHeard } from "../voice/api";
 import { Activities, type Activity, activityItems, hasActivityOutput, isRunning } from "./Activities";
 import { conversationLabel, useConversationLabel } from "./agentLabel";
@@ -57,9 +48,13 @@ import {
   type TurnItem,
   type UserMessage,
 } from "./model";
-import type { RunningPassage } from "./passages";
+import { RoutingLine } from "./RoutingLine";
+import { placeRouting, type Routing } from "./routing";
+import type { RunningPassage } from "./slots";
 import { stopPassage, stopWork } from "./stopWork";
 import { useAgents } from "./store";
+import { TraceLine } from "./TraceLine";
+import { type AgentTrace, placeTraces } from "./traces";
 import { AgentMarkdown } from "./transcript/AgentMarkdown";
 import { AgentQuestionCard } from "./transcript/AgentQuestionCard";
 import { AssistantEntry, Time } from "./transcript/AssistantEntry";

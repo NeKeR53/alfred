@@ -253,7 +253,7 @@ impl StartOptions {
                 std::fs::write(&path, text)?;
             }
             // Des consignes retirées qui resteraient sur le disque seraient encore lues : l’échec remonte.
-            None => crate::kernel::best_effort::missing_ok(std::fs::remove_file(&path))?,
+            None => crate::kernel::adapters::best_effort::missing_ok(std::fs::remove_file(&path))?,
         }
         Ok(Some(previous))
     }
@@ -265,7 +265,7 @@ impl StartOptions {
             return;
         }
         // Annoncer un fait, ou montrer un contenu (AP-113) : dit au même endroit, donc aux trois harnais.
-        for rule in [crate::agents::agent_outside::RULE, crate::pill::api::WHICH] {
+        for rule in [crate::agents::agent_outside::RULE, crate::agents::api::WHICH] {
             self.instructions = Some(match self.instructions.take() {
                 Some(text) if text.contains(rule) => text,
                 Some(text) => format!("{text}\n\n{rule}"),
@@ -804,7 +804,7 @@ impl Drop for Card<'_> {
         if let Ok(mut pending) = own_approvals().lock() {
             pending.remove(&self.id);
         }
-        self.state.port::<dyn crate::pill::api::Attention>().consent_closed(self.state, &self.id);
+        self.state.port::<dyn crate::kernel::contracts::user::Attention>().consent_closed(self.state, &self.id);
         if let Some(sink) = &self.sink {
             sink.emit(HarnessEvent::ApprovalClosed { id: self.id.clone() });
         }
@@ -852,9 +852,9 @@ pub async fn ask_in_conversation(
     own_approvals().lock().ok()?.insert(id.clone(), sender);
     let card = Card { state, id, sink };
     // L’utilisateur n’est peut-être pas dans Alfred : la carte est doublée dans la pastille (AP-5).
-    let choices: Vec<_> = options.iter().map(|option| crate::pill::api::ConsentOption { id: &option.id, label: &option.label, kind: option.kind }).collect();
+    let choices: Vec<_> = options.iter().map(|option| crate::kernel::contracts::user::ConsentOption { id: &option.id, label: &option.label, kind: option.kind }).collect();
     let mirror = |always: bool| {
-        state.port::<dyn crate::pill::api::Attention>().ask_consent(state, crate::pill::api::Consent { conversation, id: &card.id, title, detail, options: &choices }, always)
+        state.port::<dyn crate::kernel::contracts::user::Attention>().ask_consent(state, crate::kernel::contracts::user::Consent { conversation, id: &card.id, title, detail, options: &choices }, always)
     };
     let in_pill = mirror(false);
     if let Some(sink) = &card.sink {
@@ -967,7 +967,7 @@ fn first_instructions_file(state: &AppState, conversation: &str) -> AppResult<Pa
 /// La conversation est supprimée : ses consignes aussi.
 pub fn forget_first_instructions(state: &AppState, conversation: &str) {
     if let Ok(path) = first_instructions_file(state, conversation) {
-        crate::kernel::best_effort::remove_file(&path);
+        crate::kernel::adapters::best_effort::remove_file(&path);
     }
 }
 
@@ -991,8 +991,8 @@ pub fn write_settings(state: &AppState, handle: &str, settings: &str) -> AppResu
 }
 
 fn forget(state: &AppState, handle: &str) {
-    crate::kernel::best_effort::remove_file(&prompt_file(state, handle));
-    crate::kernel::best_effort::remove_file(&prompt_file(state, handle).with_extension("settings.json"));
+    crate::kernel::adapters::best_effort::remove_file(&prompt_file(state, handle));
+    crate::kernel::adapters::best_effort::remove_file(&prompt_file(state, handle).with_extension("settings.json"));
     let removed = sessions().lock().ok().and_then(|mut sessions| sessions.remove(handle));
     if let Some(entry) = &removed {
         entry.sink.end_tasks(super::watches::Fate::Lost, "closed");
@@ -1161,7 +1161,7 @@ pub async fn start(state: &Arc<AppState>, args: &Value, output: Output) -> AppRe
     let driver = match opened {
         Ok(driver) => driver,
         Err(error) => {
-            crate::kernel::best_effort::remove_file(&prompt_file(state, &handle));
+            crate::kernel::adapters::best_effort::remove_file(&prompt_file(state, &handle));
             if let Some(previous) = previous_instructions {
                 previous.restore();
             }
@@ -1228,7 +1228,7 @@ async fn send(args: &Value, steer: bool) -> AppResult<Value> {
     let text = if steer { text } else { FolderNews::with(&entry.folders, message_text(&text, &files)) };
     // Ce que ces mots font des questions de la pastille : pareil pour les trois harnais (AP-130). AP-158 : un message venu
     // d’un autre agent ou d’une automatisation rappelle les questions en attente.
-    let exchanges = entry.sink.state.port::<dyn crate::pill::api::Exchanges>();
+    let exchanges = entry.sink.state.port::<dyn crate::kernel::contracts::user::Exchanges>();
     let text = exchanges.outgoing(&entry.sink.state, entry.conversation().as_deref(), client_id.as_deref(), text);
     match (&entry.driver, steer) {
         (Driver::Claude(claude), false) => claude.send(&text, &files, client_id.as_deref()),
@@ -1248,7 +1248,7 @@ async fn answer(state: &AppState, args: &Value) -> AppResult<Value> {
     let approval: String = arg(args, "approvalId")?;
     let option: String = arg(args, "optionId")?;
     // La suite de ce tour ne sera pas à garder (AP-182).
-    state.port::<dyn crate::pill::api::Attention>().consent_answered(&approval);
+    state.port::<dyn crate::kernel::contracts::user::Attention>().consent_answered(&approval);
     if approval.starts_with(OWN_APPROVAL) {
         let sender = own_approvals().lock().map_err(|_| gone())?.remove(&approval);
         if let Some(sender) = sender {

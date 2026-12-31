@@ -57,7 +57,7 @@ fn create(database: &Path, now: DateTime<Utc>) -> AppResult<PathBuf> {
     std::fs::create_dir_all(&dir)?;
     // Écrite sous un autre nom puis renommée : une copie interrompue n’est jamais prise pour une vraie.
     let partial = dir.join("en-cours.sqlite");
-    crate::kernel::best_effort::missing_ok(std::fs::remove_file(&partial))?;
+    crate::kernel::adapters::best_effort::missing_ok(std::fs::remove_file(&partial))?;
     let copied = || -> AppResult<()> {
         // `VACUUM INTO` écrit une copie cohérente pendant qu’Alfred continue d’écrire.
         Connection::open(database)?.execute("VACUUM INTO ?1", params![partial.to_string_lossy()])?;
@@ -67,7 +67,7 @@ fn create(database: &Path, now: DateTime<Utc>) -> AppResult<PathBuf> {
         Ok(())
     };
     if let Err(error) = copied() {
-        crate::kernel::best_effort::remove_file(&partial);
+        crate::kernel::adapters::best_effort::remove_file(&partial);
         return Err(error);
     }
     let copy = dir.join(format!("{PREFIX}{}.sqlite", now.format(STAMP)));
@@ -84,7 +84,7 @@ fn prune(database: &Path, made: &Path) {
         total += size(&copy);
         let rank = index + 1;
         if rank >= KEEP || (rank >= KEEP_ALWAYS && total > MAX_BYTES) {
-            crate::kernel::best_effort::remove_file(&copy);
+            crate::kernel::adapters::best_effort::remove_file(&copy);
         }
     }
 }
@@ -106,7 +106,7 @@ pub fn restore(database: &Path) -> Option<DateTime<Utc>> {
         Ok(()) => Some(at),
         Err(error) => {
             log::error!("copie de la base d’Alfred non reprise : {error}");
-            crate::kernel::best_effort::remove_file(&partial);
+            crate::kernel::adapters::best_effort::remove_file(&partial);
             None
         }
     }

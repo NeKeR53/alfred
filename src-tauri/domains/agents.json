@@ -16,9 +16,7 @@
   ],
   "todo": {
     "rising": [
-      "automations",
-      "entry",
-      "pill"
+      "automations"
     ],
     "mixed": [
       "agent_capabilities.rs",

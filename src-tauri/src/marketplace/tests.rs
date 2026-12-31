@@ -34,7 +34,7 @@ const PAGE: &str = "import { Page, PageSection } from \"socle-ui\";\nexport defa
 fn a_briefly_locked_folder_is_retried() {
     let sharing_violation = |error: &std::io::Error| error.raw_os_error() == Some(32);
     let mut calls = 0;
-    let result = crate::kernel::atomic::retrying(sharing_violation, || {
+    let result = crate::kernel::adapters::atomic::retrying(sharing_violation, || {
         calls += 1;
         if calls < 3 {
             Err(std::io::Error::from_raw_os_error(32))
@@ -44,7 +44,7 @@ fn a_briefly_locked_folder_is_retried() {
     });
     assert_eq!(result.unwrap(), 3);
     let mut calls = 0;
-    let result: std::io::Result<()> = crate::kernel::atomic::retrying(sharing_violation, || {
+    let result: std::io::Result<()> = crate::kernel::adapters::atomic::retrying(sharing_violation, || {
         calls += 1;
         Err(std::io::Error::from(std::io::ErrorKind::NotFound))
     });

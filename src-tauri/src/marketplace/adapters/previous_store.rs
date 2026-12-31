@@ -36,5 +36,5 @@ pub(in crate::marketplace) fn origin(space: &Space, module_id: &str) -> Option<S
 }
 
 pub(in crate::marketplace) fn forget_origin(space: &Space, module_id: &str) {
-    crate::kernel::best_effort::remove_file(&origin_file(space, module_id));
+    crate::kernel::adapters::best_effort::remove_file(&origin_file(space, module_id));
 }

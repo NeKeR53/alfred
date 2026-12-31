@@ -547,12 +547,55 @@
   "socle-ui/markdown-editor": {},
   "@alfred/kit": {},
   "@alfred/sdk": {
-   "request": {
+   "ai.oneShot": {
     "a": [
-     37,
-     53
+     1707
     ],
     "r": 1
+   },
+   "ai.learnedDecisions": {
+    "a": [],
+    "r": 0
+   },
+   "ai.startAgent": {
+    "a": [
+     1709
+    ],
+    "r": 1
+   },
+   "ai.sendToAgent": {
+    "a": [
+     37,
+     37
+    ],
+    "r": 2
+   },
+   "ai.watch": {
+    "a": [
+     1716
+    ],
+    "r": 1
+   },
+   "ai.cancelWatch": {
+    "a": [
+     37
+    ],
+    "r": 1
+   },
+   "pressTopBarPrimary": {
+    "a": [],
+    "r": 0
+   },
+   "refreshPage": {
+    "a": [],
+    "r": 0
+   },
+   "useAsync": {
+    "a": [
+     1717,
+     1718
+    ],
+    "r": 2
    },
    "emitToShell": {
     "a": [
@@ -564,7 +607,7 @@
    "onShellEvent": {
     "a": [
      37,
-     1707
+     1719
     ],
     "r": 2,
     "rend": {
@@ -572,222 +615,137 @@
      "r": 0
     }
    },
-   "useFileDrop": {
-    "a": [
-     1708
-    ],
-    "r": 1
-   },
-   "playVoiceSample": {
-    "a": [
-     1710
-    ],
-    "r": 1
-   },
-   "useMeetingsLive": {
-    "a": [
-     1711
-    ],
-    "r": 1
-   },
-   "client": {
+   "request": {
     "a": [
      37,
-     1712
+     53
+    ],
+    "r": 1
+   },
+   "channels.read": {
+    "a": [
+     37,
+     1720
+    ],
+    "r": 1
+   },
+   "channels.write": {
+    "a": [
+     37,
+     1721
+    ],
+    "r": 2
+   },
+   "channels.close": {
+    "a": [
+     37
     ],
     "r": 1
    },
    "useChannel": {
     "a": [
      343,
-     1713
+     1722
     ],
     "r": 1
    },
-   "useTerminalConnection": {
-    "a": [
-     343
-    ],
-    "r": 1
-   },
-   "isPythonObjectLost": {
-    "a": [
-     53
-    ],
-    "r": 1
-   },
-   "usePythonObject": {
+   "client": {
     "a": [
      37,
-     53,
-     1714
-    ],
-    "r": 2
-   },
-   "usePythonChannel": {
-    "a": [
-     343,
-     1715
+     1723
     ],
     "r": 1
    },
-   "declareTopBarSearch": {
-    "a": [
-     1716,
-     1717,
-     1718
-    ],
-    "r": 2
-   },
-   "describeTopBarActions": {
-    "a": [
-     1719,
-     343
-    ],
-    "r": 1
-   },
-   "setFrameConfirm": {
-    "a": [
-     1725
-    ],
-    "r": 1
-   },
-   "notifyActionError": {
-    "a": [
-     1726,
-     53
-    ],
-    "r": 1
-   },
-   "runTopBarAction": {
-    "a": [
-     1720
-    ],
-    "r": 1
-   },
-   "declareTopBarActions": {
-    "a": [
-     1727,
-     1730
-    ],
-    "r": 2
-   },
-   "useTopBarActions": {
-    "a": [
-     1719,
-     1731
-    ],
-    "r": 1
-   },
-   "isExampleMode": {
-    "a": [],
-    "r": 0
-   },
-   "useTopBarSummary": {
-    "a": [
-     343
-    ],
-    "r": 1
-   },
-   "useTopBarSearch": {
-    "a": [
-     1716
-    ],
-    "r": 0
-   },
-   "useMenuEntryAction": {
-    "a": [
-     1733
-    ],
-    "r": 1
-   },
-   "usePeerMessage": {
-    "a": [
-     1734
-    ],
-    "r": 1
-   },
-   "usePageContext": {
-    "a": [],
-    "r": 0
-   },
-   "refreshPage": {
-    "a": [],
-    "r": 0
-   },
-   "pressTopBarPrimary": {
-    "a": [],
-    "r": 0
-   },
-   "useAsync": {
-    "a": [
-     1735,
-     1714
-    ],
-    "r": 2
-   },
-   "sameValue": {
-    "a": [
-     53,
-     53
-    ],
-    "r": 2
-   },
-   "useAlfredState": {
-    "a": [
-     343,
-     1736
-    ],
-    "r": 1
-   },
-   "announceChange": {
-    "a": [],
-    "r": 0
-   },
-   "useConversationView": {
-    "a": [],
-    "r": 0
-   },
-   "useSelection": {
-    "a": [],
-    "r": 0
-   },
-   "initPageState": {
-    "a": [
-     1740
-    ],
-    "r": 1
-   },
-   "usePageState": {
+   "commands.run": {
     "a": [
      37,
-     1741
+     829,
+     1724
     ],
-    "r": 2
+    "r": 1
    },
    "db.query": {
     "a": [
      37,
-     1742
+     1726
     ],
     "r": 1
    },
    "db.execute": {
     "a": [
      37,
+     1726
+    ],
+    "r": 1
+   },
+   "documents.pdf": {
+    "a": [
+     1728
+    ],
+    "r": 1
+   },
+   "documents.csv": {
+    "a": [
+     1741
+    ],
+    "r": 1
+   },
+   "documents.xlsx": {
+    "a": [
      1742
     ],
     "r": 1
    },
+   "documents.docx": {
+    "a": [
+     1745
+    ],
+    "r": 1
+   },
+   "documents.pptx": {
+    "a": [
+     1746
+    ],
+    "r": 1
+   },
+   "documents.extractText": {
+    "a": [
+     37
+    ],
+    "r": 1
+   },
+   "documents.ocr": {
+    "a": [
+     37
+    ],
+    "r": 1
+   },
+   "vision.describe": {
+    "a": [
+     37
+    ],
+    "r": 1
+   },
+   "vision.ask": {
+    "a": [
+     37,
+     37
+    ],
+    "r": 2
+   },
+   "vision.status": {
+    "a": [],
+    "r": 0
+   },
    "files.save": {
     "a": [
-     1744
+     1750
     ],
     "r": 1
    },
    "files.list": {
     "a": [
-     1745
+     1751
     ],
     "r": 0
    },
@@ -823,7 +781,7 @@
    },
    "files.pick": {
     "a": [
-     1746
+     1752
     ],
     "r": 0
    },
@@ -839,57 +797,15 @@
     ],
     "r": 1
    },
-   "history.list": {
+   "useFileDrop": {
     "a": [
-     1747
-    ],
-    "r": 0
-   },
-   "history.revert": {
-    "a": [
-     51
-    ],
-    "r": 1
-   },
-   "events.publish": {
-    "a": [
-     37,
-     53,
-     1748
-    ],
-    "r": 1
-   },
-   "memory.note": {
-    "a": [
-     1749
-    ],
-    "r": 1
-   },
-   "memory.addFile": {
-    "a": [
-     1750
-    ],
-    "r": 1
-   },
-   "search.query": {
-    "a": [
-     37,
-     37,
-     1751
-    ],
-    "r": 2
-   },
-   "commands.run": {
-    "a": [
-     37,
-     829,
-     1752
+     1753
     ],
     "r": 1
    },
    "folders.pick": {
     "a": [
-     1754
+     1755
     ],
     "r": 0
    },
@@ -913,7 +829,7 @@
     "a": [
      37,
      37,
-     1755
+     1756
     ],
     "r": 1
    },
@@ -995,16 +911,23 @@
     "a": [
      37,
      37,
-     1756
+     1757
     ],
     "r": 1
    },
    "folders.watch": {
     "a": [
      37,
-     1757
+     1758
     ],
     "r": 2
+   },
+   "functions.call": {
+    "a": [
+     37,
+     53
+    ],
+    "r": 1
    },
    "git.repositories": {
     "a": [
@@ -1015,42 +938,42 @@
    "git.status": {
     "a": [
      37,
-     1758
+     1759
     ],
     "r": 1
    },
    "git.branches": {
     "a": [
      37,
-     1758
+     1759
     ],
     "r": 1
    },
    "git.tags": {
     "a": [
      37,
-     1758
+     1759
     ],
     "r": 1
    },
    "git.log": {
     "a": [
      37,
-     1759
+     1760
     ],
     "r": 1
    },
    "git.compare": {
     "a": [
      37,
-     1760
+     1761
     ],
     "r": 2
    },
    "git.diff": {
     "a": [
      37,
-     1761
+     1762
     ],
     "r": 1
    },
@@ -1059,35 +982,35 @@
      37,
      37,
      37,
-     1758
+     1759
     ],
     "r": 3
    },
    "git.fetch": {
     "a": [
      37,
-     1762
+     1763
     ],
     "r": 1
    },
    "git.pull": {
     "a": [
      37,
-     1763
+     1764
     ],
     "r": 1
    },
    "git.push": {
     "a": [
      37,
-     1764
+     1765
     ],
     "r": 1
    },
    "git.commit": {
     "a": [
      37,
-     1765
+     1766
     ],
     "r": 2
    },
@@ -1095,14 +1018,14 @@
     "a": [
      37,
      37,
-     1766
+     1767
     ],
     "r": 2
    },
    "git.createTag": {
     "a": [
      37,
-     1767
+     1768
     ],
     "r": 2
    },
@@ -1114,17 +1037,30 @@
     ],
     "r": 3
    },
-   "semantic.search": {
+   "events.publish": {
     "a": [
      37,
-     37,
-     1768
+     53,
+     1769
     ],
-    "r": 2
+    "r": 1
    },
-   "semantic.status": {
+   "history.list": {
     "a": [
-     37
+     1770
+    ],
+    "r": 0
+   },
+   "history.revert": {
+    "a": [
+     51
+    ],
+    "r": 1
+   },
+   "automations.trigger": {
+    "a": [
+     37,
+     53
     ],
     "r": 1
    },
@@ -1132,7 +1068,7 @@
     "a": [
      37,
      53,
-     1769
+     1771
     ],
     "r": 1
    },
@@ -1144,7 +1080,7 @@
    },
    "jobs.list": {
     "a": [
-     1770
+     1772
     ],
     "r": 0
    },
@@ -1157,13 +1093,6 @@
    "jobs.resume": {
     "a": [
      37
-    ],
-    "r": 1
-   },
-   "automations.trigger": {
-    "a": [
-     37,
-     53
     ],
     "r": 1
    },
@@ -1300,14 +1229,14 @@
    "meetings.setSummary": {
     "a": [
      37,
-     1772
+     1774
     ],
     "r": 2
    },
    "meetings.export": {
     "a": [
      37,
-     1775
+     1777
     ],
     "r": 2
    },
@@ -1317,7 +1246,7 @@
    },
    "meetings.saveSettings": {
     "a": [
-     1776
+     1778
     ],
     "r": 1
    },
@@ -1338,107 +1267,202 @@
     ],
     "r": 1
    },
-   "documents.pdf": {
+   "playVoiceSample": {
     "a": [
-     1777
+     1779
     ],
     "r": 1
    },
-   "documents.csv": {
+   "useMeetingsLive": {
     "a": [
-     1790
+     1780
     ],
     "r": 1
    },
-   "documents.xlsx": {
+   "memory.note": {
     "a": [
-     1791
+     1781
     ],
     "r": 1
    },
-   "documents.docx": {
+   "memory.addFile": {
+    "a": [
+     1782
+    ],
+    "r": 1
+   },
+   "badge.set": {
+    "a": [
+     51,
+     1783
+    ],
+    "r": 1
+   },
+   "badge.increment": {
+    "a": [
+     51,
+     1783
+    ],
+    "r": 0
+   },
+   "badge.clear": {
+    "a": [
+     1783
+    ],
+    "r": 0
+   },
+   "menu.setZone": {
+    "a": [
+     1784,
+     1786
+    ],
+    "r": 1
+   },
+   "menu.setEntries": {
+    "a": [
+     1787,
+     1786
+    ],
+    "r": 1
+   },
+   "menu.updateEntry": {
+    "a": [
+     37,
+     1793,
+     1786
+    ],
+    "r": 2
+   },
+   "menu.removeEntry": {
+    "a": [
+     37,
+     1786
+    ],
+    "r": 1
+   },
+   "menu.clear": {
+    "a": [
+     1786
+    ],
+    "r": 0
+   },
+   "menu.addSection": {
     "a": [
      1794
     ],
     "r": 1
    },
-   "documents.pptx": {
+   "menu.removeSection": {
+    "a": [
+     37
+    ],
+    "r": 1
+   },
+   "menu.listSections": {
+    "a": [],
+    "r": 0
+   },
+   "useMenuEntryAction": {
     "a": [
      1795
     ],
     "r": 1
    },
-   "documents.extractText": {
+   "shell.notify": {
+    "a": [
+     1796
+    ],
+    "r": 1
+   },
+   "shell.navigate": {
     "a": [
      37
     ],
     "r": 1
    },
-   "documents.ocr": {
+   "shell.openWindow": {
     "a": [
-     37
+     1,
+     1802
     ],
-    "r": 1
-   },
-   "vision.describe": {
-    "a": [
-     37
-    ],
-    "r": 1
-   },
-   "vision.ask": {
-    "a": [
-     37,
-     37
-    ],
-    "r": 2
-   },
-   "vision.status": {
-    "a": [],
     "r": 0
    },
-   "secrets.isRef": {
+   "shell.setPanelVisible": {
+    "a": [
+     298
+    ],
+    "r": 1
+   },
+   "shell.publish": {
     "a": [
      53
     ],
     "r": 1
    },
-   "secrets.reveal": {
-    "a": [
-     37,
-     1799
-    ],
-    "r": 1
-   },
-   "secrets.writeEnvFile": {
-    "a": [
-     1800
-    ],
-    "r": 1
-   },
-   "channels.read": {
-    "a": [
-     37,
-     1804
-    ],
-    "r": 1
-   },
-   "channels.write": {
-    "a": [
-     37,
-     1805
-    ],
-    "r": 2
-   },
-   "channels.close": {
+   "shell.openExternal": {
     "a": [
      37
     ],
     "r": 1
    },
-   "functions.call": {
+   "shell.send": {
+    "a": [
+     53
+    ],
+    "r": 1
+   },
+   "usePageContext": {
+    "a": [],
+    "r": 0
+   },
+   "usePeerMessage": {
+    "a": [
+     1803
+    ],
+    "r": 1
+   },
+   "views.open": {
+    "a": [
+     1804
+    ],
+    "r": 1
+   },
+   "views.close": {
+    "a": [
+     1,
+     1805
+    ],
+    "r": 0
+   },
+   "conversation.send": {
+    "a": [
+     37
+    ],
+    "r": 1
+   },
+   "initPageState": {
+    "a": [
+     1708
+    ],
+    "r": 1
+   },
+   "useConversationView": {
+    "a": [],
+    "r": 0
+   },
+   "usePageState": {
     "a": [
      37,
+     1806
+    ],
+    "r": 2
+   },
+   "useSelection": {
+    "a": [],
+    "r": 0
+   },
+   "isPythonObjectLost": {
+    "a": [
      53
     ],
     "r": 1
@@ -1447,7 +1471,7 @@
     "a": [
      37,
      53,
-     1806
+     1807
     ],
     "r": 1
    },
@@ -1455,7 +1479,7 @@
     "a": [
      37,
      53,
-     1807
+     1808
     ],
     "r": 1
    },
@@ -1463,7 +1487,7 @@
     "a": [
      37,
      53,
-     1806
+     1807
     ],
     "r": 1
    },
@@ -1475,38 +1499,175 @@
     "a": [],
     "r": 0
    },
-   "ai.oneShot": {
+   "usePythonChannel": {
     "a": [
-     1808
-    ],
-    "r": 1
-   },
-   "ai.learnedDecisions": {
-    "a": [],
-    "r": 0
-   },
-   "ai.startAgent": {
-    "a": [
+     343,
      1809
     ],
     "r": 1
    },
-   "ai.sendToAgent": {
+   "usePythonObject": {
     "a": [
      37,
-     37
+     53,
+     1718
     ],
     "r": 2
    },
-   "ai.watch": {
+   "search.query": {
     "a": [
-     1816
+     37,
+     37,
+     1810
+    ],
+    "r": 2
+   },
+   "semantic.search": {
+    "a": [
+     37,
+     37,
+     1811
+    ],
+    "r": 2
+   },
+   "semantic.status": {
+    "a": [
+     37
     ],
     "r": 1
    },
-   "ai.cancelWatch": {
+   "secrets.isRef": {
+    "a": [
+     53
+    ],
+    "r": 1
+   },
+   "secrets.reveal": {
+    "a": [
+     37,
+     1812
+    ],
+    "r": 1
+   },
+   "secrets.writeEnvFile": {
+    "a": [
+     1813
+    ],
+    "r": 1
+   },
+   "announceChange": {
+    "a": [],
+    "r": 0
+   },
+   "sameValue": {
+    "a": [
+     53,
+     53
+    ],
+    "r": 2
+   },
+   "states.get": {
+    "a": [
+     37,
+     1817
+    ],
+    "r": 1
+   },
+   "states.subscribe": {
+    "a": [
+     37,
+     1818
+    ],
+    "r": 1
+   },
+   "states.unsubscribe": {
     "a": [
      37
+    ],
+    "r": 1
+   },
+   "states.publish": {
+    "a": [
+     37,
+     53,
+     1817
+    ],
+    "r": 2
+   },
+   "useAlfredState": {
+    "a": [
+     343,
+     1819
+    ],
+    "r": 1
+   },
+   "useTerminalConnection": {
+    "a": [
+     343
+    ],
+    "r": 1
+   },
+   "declareTopBarActions": {
+    "a": [
+     1823,
+     1826
+    ],
+    "r": 2
+   },
+   "declareTopBarSearch": {
+    "a": [
+     1827,
+     1828,
+     1829
+    ],
+    "r": 2
+   },
+   "describeTopBarActions": {
+    "a": [
+     1830,
+     343
+    ],
+    "r": 1
+   },
+   "isExampleMode": {
+    "a": [],
+    "r": 0
+   },
+   "notifyActionError": {
+    "a": [
+     1836,
+     53
+    ],
+    "r": 1
+   },
+   "runTopBarAction": {
+    "a": [
+     1831
+    ],
+    "r": 1
+   },
+   "setFrameConfirm": {
+    "a": [
+     1837
+    ],
+    "r": 1
+   },
+   "useTopBarActions": {
+    "a": [
+     1830,
+     1838
+    ],
+    "r": 1
+   },
+   "useTopBarSearch": {
+    "a": [
+     1827
+    ],
+    "r": 0
+   },
+   "useTopBarSummary": {
+    "a": [
+     343
     ],
     "r": 1
    },
@@ -1544,180 +1705,6 @@
     ],
     "r": 0
    },
-   "views.open": {
-    "a": [
-     1817
-    ],
-    "r": 1
-   },
-   "views.close": {
-    "a": [
-     1,
-     1818
-    ],
-    "r": 0
-   },
-   "shell.notify": {
-    "a": [
-     1819
-    ],
-    "r": 1
-   },
-   "shell.navigate": {
-    "a": [
-     37
-    ],
-    "r": 1
-   },
-   "shell.openWindow": {
-    "a": [
-     1,
-     1825
-    ],
-    "r": 0
-   },
-   "shell.setPanelVisible": {
-    "a": [
-     298
-    ],
-    "r": 1
-   },
-   "shell.publish": {
-    "a": [
-     53
-    ],
-    "r": 1
-   },
-   "shell.openExternal": {
-    "a": [
-     37
-    ],
-    "r": 1
-   },
-   "shell.send": {
-    "a": [
-     53
-    ],
-    "r": 1
-   },
-   "matchesSearch": {
-    "a": [
-     1826,
-     1714
-    ],
-    "r": 2
-   },
-   "searchTerms": {
-    "a": [
-     37
-    ],
-    "r": 1
-   },
-   "badge.set": {
-    "a": [
-     51,
-     1827
-    ],
-    "r": 1
-   },
-   "badge.increment": {
-    "a": [
-     51,
-     1827
-    ],
-    "r": 0
-   },
-   "badge.clear": {
-    "a": [
-     1827
-    ],
-    "r": 0
-   },
-   "menu.setZone": {
-    "a": [
-     1828,
-     1830
-    ],
-    "r": 1
-   },
-   "menu.setEntries": {
-    "a": [
-     1831,
-     1830
-    ],
-    "r": 1
-   },
-   "menu.updateEntry": {
-    "a": [
-     37,
-     1837,
-     1830
-    ],
-    "r": 2
-   },
-   "menu.removeEntry": {
-    "a": [
-     37,
-     1830
-    ],
-    "r": 1
-   },
-   "menu.clear": {
-    "a": [
-     1830
-    ],
-    "r": 0
-   },
-   "menu.addSection": {
-    "a": [
-     1838
-    ],
-    "r": 1
-   },
-   "menu.removeSection": {
-    "a": [
-     37
-    ],
-    "r": 1
-   },
-   "menu.listSections": {
-    "a": [],
-    "r": 0
-   },
-   "states.get": {
-    "a": [
-     37,
-     1839
-    ],
-    "r": 1
-   },
-   "states.subscribe": {
-    "a": [
-     37,
-     1840
-    ],
-    "r": 1
-   },
-   "states.unsubscribe": {
-    "a": [
-     37
-    ],
-    "r": 1
-   },
-   "states.publish": {
-    "a": [
-     37,
-     53,
-     1839
-    ],
-    "r": 2
-   },
-   "conversation.send": {
-    "a": [
-     37
-    ],
-    "r": 1
-   },
    "loadOffice": {
     "a": [],
     "r": 0
@@ -1729,6 +1716,19 @@
    "loadTerminal": {
     "a": [],
     "r": 0
+   },
+   "matchesSearch": {
+    "a": [
+     1840,
+     1718
+    ],
+    "r": 2
+   },
+   "searchTerms": {
+    "a": [
+     37
+    ],
+    "r": 1
    },
    "agents.create": {
     "a": [
@@ -1769,9 +1769,40 @@
   }
  },
  "objets": {
+  "ai": [
+   "oneShot",
+   "decide",
+   "learnedDecisions",
+   "startAgent",
+   "sendToAgent",
+   "watch",
+   "cancelWatch"
+  ],
+  "channels": [
+   "read",
+   "write",
+   "close"
+  ],
+  "commands": [
+   "run"
+  ],
   "db": [
    "query",
    "execute"
+  ],
+  "documents": [
+   "pdf",
+   "csv",
+   "xlsx",
+   "docx",
+   "pptx",
+   "extractText",
+   "ocr"
+  ],
+  "vision": [
+   "describe",
+   "ask",
+   "status"
   ],
   "files": [
    "save",
@@ -1784,23 +1815,6 @@
    "pick",
    "export",
    "dataUrl"
-  ],
-  "history": [
-   "list",
-   "revert"
-  ],
-  "events": [
-   "publish"
-  ],
-  "memory": [
-   "note",
-   "addFile"
-  ],
-  "search": [
-   "query"
-  ],
-  "commands": [
-   "run"
   ],
   "folders": [
    "pick",
@@ -1821,6 +1835,9 @@
    "open",
    "watch"
   ],
+  "functions": [
+   "call"
+  ],
   "git": [
    "repositories",
    "status",
@@ -1838,9 +1855,15 @@
    "createTag",
    "clone"
   ],
-  "semantic": [
-   "search",
-   "status"
+  "events": [
+   "publish"
+  ],
+  "history": [
+   "list",
+   "revert"
+  ],
+  "automations": [
+   "trigger"
   ],
   "jobs": [
    "start",
@@ -1848,9 +1871,6 @@
    "list",
    "cancel",
    "resume"
-  ],
-  "automations": [
-   "trigger"
   ],
   "meetings": [
    "list",
@@ -1882,70 +1902,9 @@
    "downloadDiarization",
    "watch"
   ],
-  "documents": [
-   "pdf",
-   "csv",
-   "xlsx",
-   "docx",
-   "pptx",
-   "extractText",
-   "ocr"
-  ],
-  "vision": [
-   "describe",
-   "ask",
-   "status"
-  ],
-  "secrets": [
-   "isRef",
-   "reveal",
-   "writeEnvFile"
-  ],
-  "channels": [
-   "read",
-   "write",
-   "close"
-  ],
-  "functions": [
-   "call"
-  ],
-  "python": [
-   "create",
-   "run",
-   "start",
-   "channel",
-   "status"
-  ],
-  "ai": [
-   "oneShot",
-   "decide",
-   "learnedDecisions",
-   "startAgent",
-   "sendToAgent",
-   "watch",
-   "cancelWatch"
-  ],
-  "voice": [
-   "speak",
-   "stopSpeaking",
-   "startListening",
-   "stopListening",
-   "cancelListening",
-   "transcribe",
-   "cancelTranscription"
-  ],
-  "views": [
-   "open",
-   "close"
-  ],
-  "shell": [
-   "notify",
-   "navigate",
-   "openWindow",
-   "setPanelVisible",
-   "publish",
-   "openExternal",
-   "send"
+  "memory": [
+   "note",
+   "addFile"
   ],
   "badge": [
    "set",
@@ -1962,14 +1921,55 @@
    "removeSection",
    "listSections"
   ],
+  "shell": [
+   "notify",
+   "navigate",
+   "openWindow",
+   "setPanelVisible",
+   "publish",
+   "openExternal",
+   "send"
+  ],
+  "views": [
+   "open",
+   "close"
+  ],
+  "conversation": [
+   "send"
+  ],
+  "python": [
+   "create",
+   "run",
+   "start",
+   "channel",
+   "status"
+  ],
+  "search": [
+   "query"
+  ],
+  "semantic": [
+   "search",
+   "status"
+  ],
+  "secrets": [
+   "isRef",
+   "reveal",
+   "writeEnvFile"
+  ],
   "states": [
    "get",
    "subscribe",
    "unsubscribe",
    "publish"
   ],
-  "conversation": [
-   "send"
+  "voice": [
+   "speak",
+   "stopSpeaking",
+   "startListening",
+   "stopListening",
+   "cancelListening",
+   "transcribe",
+   "cancelTranscription"
   ],
   "agents": [
    "create",
@@ -3686,53 +3686,54 @@
 {"v":["default","meta"]},
 {"o":[{"f":{"tone":1706,"title":1,"children":49,"action":49}}]},
 {"v":["danger","info","success","warning"]},
+{"o":[{"f":{"instruction":37,"context":53,"schema":1708},"r":["instruction","schema"]}]},
 {"x":1},
-{"o":[{"f":{"accept":499,"onFiles":1709,"enabled":5},"r":["onFiles"]}]},
+{"o":[{"f":{"instruction":37,"context":53,"title":1,"functions":1710,"folder":1712,"mode":1713,"provider":1714,"model":1,"effort":1,"coordinator":5,"resultSchema":1715},"r":["instruction"]}]},
+{"a":1711},
+{"p":"s","o":[{"f":{"name":37,"input":1708},"r":["name","input"]}]},
+{"o":[{"f":{"id":37,"path":1},"r":["id"]}]},
+{"v":["complet","espace-de-travail"]},
+{"v":["claude","codex","opencode"]},
 {"x":1},
-{"o":[{"f":{"startMs":51,"endMs":51,"sampleRate":51,"pcm":37},"r":["startMs","endMs","sampleRate","pcm"]}]},
+{"o":[{"f":{"conversationId":37,"event":37,"match":1715,"timeoutMinutes":12,"label":1},"r":["conversationId","event"]}]},
 {"x":1},
-{"o":[{"f":{"instance":1}}]},
-{"o":[{"f":{"keep":12}}]},
 {"a":53},
+{"x":1},
+{"o":[{"f":{"after":12,"wait":12}}]},
+{"p":"s","o":[{"f":{"data":37},"r":["data"]}]},
 {"o":[{"f":{"keep":12}}]},
-{"o":[{"f":{"label":1,"placeholder":1}}]},
-{"x":1},
-{"x":1},
-{"a":1720},
-{"o":[{"f":{"id":1,"label":37,"icon":53,"primary":5,"danger":5,"isDisabled":5,"isHidden":5,"group":1,"selected":5,"confirm":1721,"success":1,"kind":306,"copyValue":1722,"isRefreshing":5,"onPress":1723,"onClick":1724,"disabled":5,"hidden":5,"confirmMessage":1},"r":["label"]}]},
-{"p":"s","v":[false],"o":[{"f":{"title":37,"message":1,"confirmLabel":1},"r":["title"]}]},
-{"x":1},
-{"x":1},
-{"x":1},
-{"x":1},
-{"o":[{"f":{"label":37},"r":["label"]}]},
-{"a":1728},
-{"o":[{"f":{"id":37,"label":37,"icon":1,"primary":5,"danger":5,"disabled":5,"running":5,"group":1,"selected":5,"kind":1729},"r":["id","label"]}]},
-{"v":["openEditor","openFolder","refresh"]},
-{"x":1},
-{"o":[{"f":{"run":1732}}]},
-{"x":1},
-{"x":1},
-{"x":1},
-{"x":1},
-{"o":[{"f":{"params":1737,"key":1738,"instance":343,"select":1739}}]},
-{"x":1},
-{"p":"ns"},
-{"x":1},
-{"x":1},
-{"x":1},
-{"a":1743},
+{"o":[{"f":{"instance":1}}]},
+{"o":[{"f":{"input":1,"timeout":12,"cwd":1725}}]},
+{"o":[{"f":{"folder":37,"path":1},"r":["folder"]}]},
+{"a":1727},
 {"p":"bns"},
+{"o":[{"f":{"name":37,"title":1,"blocks":1729},"r":["name","blocks"]}]},
+{"a":1730},
+{"o":[{"f":{"type":1731,"text":37,"level":1732},"r":["type","text"]},{"f":{"type":1733,"text":37},"r":["type","text"]},{"f":{"type":1734,"items":829,"ordered":5},"r":["type","items"]},{"f":{"type":1735,"columns":829,"rows":1736,"widths":1739},"r":["type","columns","rows"]},{"f":{"type":1740},"r":["type"]}]},
+{"v":["heading"]},
+{"v":[1,2,3]},
+{"v":["paragraph"]},
+{"v":["list"]},
+{"v":["table"]},
+{"a":1737},
+{"a":1738},
+{"p":"bns"},
+{"a":51},
+{"v":["pageBreak"]},
+{"o":[{"f":{"name":37,"columns":499,"rows":1736,"separator":1},"r":["name","rows"]}]},
+{"o":[{"f":{"name":37,"sheets":1743},"r":["name","sheets"]}]},
+{"a":1744},
+{"o":[{"f":{"name":1,"columns":499,"rows":1736},"r":["rows"]}]},
+{"o":[{"f":{"name":37,"title":1,"blocks":1729},"r":["name","blocks"]}]},
+{"o":[{"f":{"name":37,"title":1,"slides":1747},"r":["name","slides"]}]},
+{"a":1748},
+{"o":[{"f":{"title":1,"text":1,"bullets":499,"table":1749,"notes":1}}]},
+{"o":[{"f":{"columns":499,"rows":1736},"r":["rows"]}]},
 {"o":[{"f":{"name":37,"data":1,"text":1,"mime":1},"r":["name"]}]},
 {"o":[{"f":{"prefix":1,"limit":12}}]},
 {"o":[{"f":{"accept":499,"multiple":5}}]},
-{"o":[{"f":{"table":1,"key":325,"limit":12}}]},
-{"o":[{"f":{"occurrence":1}}]},
-{"o":[{"f":{"title":1,"text":1,"kind":1,"people":499,"project":1,"raw":1}}]},
-{"o":[{"f":{"name":1,"text":1,"file":1,"title":1,"people":499,"project":1}}]},
-{"o":[{"f":{"limit":12,"offset":12,"prefix":5,"raw":5}}]},
-{"o":[{"f":{"input":1,"timeout":12,"cwd":1753}}]},
-{"o":[{"f":{"folder":37,"path":1},"r":["folder"]}]},
+{"o":[{"f":{"accept":499,"onFiles":1754,"enabled":5},"r":["onFiles"]}]},
+{"x":1},
 {"o":[{"f":{"title":1,"label":1}}]},
 {"o":[{"f":{"recursive":5,"glob":1}}]},
 {"v":["editor","explorer","terminal"]},
@@ -3747,83 +3748,82 @@
 {"o":[{"f":{"repo":1,"message":37,"paths":499},"r":["message"]}]},
 {"o":[{"f":{"repo":1,"create":5,"start":1}}]},
 {"o":[{"f":{"repo":1,"name":37,"ref":1,"message":1},"r":["name"]}]},
-{"o":[{"f":{"limit":12}}]},
+{"o":[{"f":{"occurrence":1}}]},
+{"o":[{"f":{"table":1,"key":325,"limit":12}}]},
 {"o":[{"f":{"title":1}}]},
-{"o":[{"f":{"status":1771,"limit":12}}]},
+{"o":[{"f":{"status":1773,"limit":12}}]},
 {"v":["cancelled","done","failed","queued","running"]},
-{"o":[{"f":{"summary":37,"decisions":829,"actions":1773},"r":["summary","decisions","actions"]}]},
-{"a":1774},
+{"o":[{"f":{"summary":37,"decisions":829,"actions":1775},"r":["summary","decisions","actions"]}]},
+{"a":1776},
 {"o":[{"f":{"owner":37,"task":37,"due":37},"r":["owner","task","due"]}]},
 {"v":["docx","md","pdf"]},
 {"o":[{"f":{"model":37,"language":37,"systemAudio":298},"r":["model","language","systemAudio"]}]},
-{"o":[{"f":{"name":37,"title":1,"blocks":1778},"r":["name","blocks"]}]},
-{"a":1779},
-{"o":[{"f":{"type":1780,"text":37,"level":1781},"r":["type","text"]},{"f":{"type":1782,"text":37},"r":["type","text"]},{"f":{"type":1783,"items":829,"ordered":5},"r":["type","items"]},{"f":{"type":1784,"columns":829,"rows":1785,"widths":1788},"r":["type","columns","rows"]},{"f":{"type":1789},"r":["type"]}]},
-{"v":["heading"]},
-{"v":[1,2,3]},
-{"v":["paragraph"]},
-{"v":["list"]},
-{"v":["table"]},
-{"a":1786},
-{"a":1787},
-{"p":"bns"},
-{"a":51},
-{"v":["pageBreak"]},
-{"o":[{"f":{"name":37,"columns":499,"rows":1785,"separator":1},"r":["name","rows"]}]},
-{"o":[{"f":{"name":37,"sheets":1792},"r":["name","sheets"]}]},
-{"a":1793},
-{"o":[{"f":{"name":1,"columns":499,"rows":1785},"r":["rows"]}]},
-{"o":[{"f":{"name":37,"title":1,"blocks":1778},"r":["name","blocks"]}]},
-{"o":[{"f":{"name":37,"title":1,"slides":1796},"r":["name","slides"]}]},
-{"a":1797},
-{"o":[{"f":{"title":1,"text":1,"bullets":499,"table":1798,"notes":1}}]},
-{"o":[{"f":{"columns":499,"rows":1785},"r":["rows"]}]},
-{"o":[{"f":{"label":1}}]},
-{"o":[{"f":{"name":1,"entries":1801},"r":["entries"]}]},
-{"a":1802},
-{"o":[{"f":{"name":37,"ref":37},"r":["name","ref"]},{"f":{"name":37,"value":1803},"r":["name","value"]}]},
-{"p":"bns"},
-{"o":[{"f":{"after":12,"wait":12}}]},
-{"p":"s","o":[{"f":{"data":37},"r":["data"]}]},
+{"o":[{"f":{"startMs":51,"endMs":51,"sampleRate":51,"pcm":37},"r":["startMs","endMs","sampleRate","pcm"]}]},
 {"x":1},
-{"o":[{"f":{"timeout":12,"channel":1}}]},
-{"o":[{"f":{"instruction":37,"context":53,"schema":1740},"r":["instruction","schema"]}]},
-{"o":[{"f":{"instruction":37,"context":53,"title":1,"functions":1810,"folder":1812,"mode":1813,"provider":1814,"model":1,"effort":1,"coordinator":5,"resultSchema":1815},"r":["instruction"]}]},
-{"a":1811},
-{"p":"s","o":[{"f":{"name":37,"input":1740},"r":["name","input"]}]},
-{"o":[{"f":{"id":37,"path":1},"r":["id"]}]},
-{"v":["complet","espace-de-travail"]},
-{"v":["claude","codex","opencode"]},
-{"x":1},
-{"o":[{"f":{"conversationId":37,"event":37,"match":1815,"timeoutMinutes":12,"label":1},"r":["conversationId","event"]}]},
-{"o":[{"f":{"id":37,"label":37,"params":1815,"page":1},"r":["id","label"]}]},
+{"o":[{"f":{"title":1,"text":1,"kind":1,"people":499,"project":1,"raw":1}}]},
+{"o":[{"f":{"name":1,"text":1,"file":1,"title":1,"people":499,"project":1}}]},
 {"o":[{"f":{"page":1}}]},
-{"o":[{"f":{"title":37,"description":1,"tone":1820,"persistent":5,"actions":1821},"r":["title"]}]},
-{"v":["error","info","success","warning"]},
-{"a":1822},
-{"o":[{"f":{"label":37,"navigate":1,"entry":1,"window":1823,"function":1824},"r":["label"]}]},
-{"o":[{"f":{"page":37,"params":1815,"key":1,"title":1},"r":["page"]}]},
-{"o":[{"f":{"id":37,"input":53},"r":["id"]}]},
-{"o":[{"f":{"params":1815,"key":1,"title":1}}]},
-{"p":"s","a":37},
-{"o":[{"f":{"page":1}}]},
-{"o":[{"f":{"title":1,"order":1829,"visible":12}}]},
+{"o":[{"f":{"title":1,"order":1785,"visible":12}}]},
 {"v":["page","user"]},
 {"o":[{"f":{"page":1,"section":1}}]},
-{"a":1832},
-{"o":[{"f":{"id":37,"label":37,"icon":1,"color":1833,"status":1834,"badge":12,"page":1,"actions":1835},"r":["id","label"]}]},
+{"a":1788},
+{"o":[{"f":{"id":37,"label":37,"icon":1,"color":1789,"status":1790,"badge":12,"page":1,"actions":1791},"r":["id","label"]}]},
 {"v":["blue","green","orange","pink","red","steel","teal","violet"]},
 {"v":["error","ok","running","waiting","warning"]},
-{"a":1836},
+{"a":1792},
 {"o":[{"f":{"id":37,"label":37,"icon":37,"function":1},"r":["id","label","icon"]}]},
 {"x":1},
 {"o":[{"f":{"id":37,"title":37,"page":1},"r":["id","title"]}]},
-{"o":[{"f":{"params":1815,"key":325,"instance":1}}]},
-{"o":[{"f":{"params":1815,"key":325,"instance":1,"seconds":12}}]},
+{"x":1},
+{"o":[{"f":{"title":37,"description":1,"tone":1797,"persistent":5,"actions":1798},"r":["title"]}]},
+{"v":["error","info","success","warning"]},
+{"a":1799},
+{"o":[{"f":{"label":37,"navigate":1,"entry":1,"window":1800,"function":1801},"r":["label"]}]},
+{"o":[{"f":{"page":37,"params":1715,"key":1,"title":1},"r":["page"]}]},
+{"o":[{"f":{"id":37,"input":53},"r":["id"]}]},
+{"o":[{"f":{"params":1715,"key":1,"title":1}}]},
+{"x":1},
+{"o":[{"f":{"id":37,"label":37,"params":1715,"page":1},"r":["id","label"]}]},
+{"o":[{"f":{"page":1}}]},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"timeout":12,"channel":1}}]},
+{"o":[{"f":{"keep":12}}]},
+{"o":[{"f":{"limit":12,"offset":12,"prefix":5,"raw":5}}]},
+{"o":[{"f":{"limit":12}}]},
+{"o":[{"f":{"label":1}}]},
+{"o":[{"f":{"name":1,"entries":1814},"r":["entries"]}]},
+{"a":1815},
+{"o":[{"f":{"name":37,"ref":37},"r":["name","ref"]},{"f":{"name":37,"value":1816},"r":["name","value"]}]},
+{"p":"bns"},
+{"o":[{"f":{"params":1715,"key":325,"instance":1}}]},
+{"o":[{"f":{"params":1715,"key":325,"instance":1,"seconds":12}}]},
+{"o":[{"f":{"params":1820,"key":1821,"instance":343,"select":1822}}]},
+{"x":1},
+{"p":"ns"},
+{"x":1},
+{"a":1824},
+{"o":[{"f":{"id":37,"label":37,"icon":1,"primary":5,"danger":5,"disabled":5,"running":5,"group":1,"selected":5,"kind":1825},"r":["id","label"]}]},
+{"v":["openEditor","openFolder","refresh"]},
+{"x":1},
+{"o":[{"f":{"label":1,"placeholder":1}}]},
+{"x":1},
+{"x":1},
+{"a":1831},
+{"o":[{"f":{"id":1,"label":37,"icon":53,"primary":5,"danger":5,"isDisabled":5,"isHidden":5,"group":1,"selected":5,"confirm":1832,"success":1,"kind":306,"copyValue":1833,"isRefreshing":5,"onPress":1834,"onClick":1835,"disabled":5,"hidden":5,"confirmMessage":1},"r":["label"]}]},
+{"p":"s","v":[false],"o":[{"f":{"title":37,"message":1,"confirmLabel":1},"r":["title"]}]},
+{"x":1},
+{"x":1},
+{"x":1},
+{"o":[{"f":{"label":37},"r":["label"]}]},
+{"x":1},
+{"o":[{"f":{"run":1839}}]},
+{"x":1},
+{"p":"s","a":37},
 {"o":[{"f":{"conversation":1,"agent":1842,"document":1847,"height":1848,"onOpen":1849,"onOpenDocument":1850}}]},
-{"o":[{"f":{"instruction":37,"functions":1843,"folder":1845,"provider":1814,"model":1,"effort":1,"mode":1846,"suggestions":499},"r":["instruction"]}]},
+{"o":[{"f":{"instruction":37,"functions":1843,"folder":1845,"provider":1714,"model":1,"effort":1,"mode":1846,"suggestions":499},"r":["instruction"]}]},
 {"a":1844},
-{"p":"s","o":[{"f":{"name":37,"input":1740},"r":["name","input"]}]},
+{"p":"s","o":[{"f":{"name":37,"input":1708},"r":["name","input"]}]},
 {"o":[{"f":{"id":37,"path":1},"r":["id"]}]},
 {"v":["accord","espace-de-travail"]},
 {"o":[{"f":{"id":37,"title":1},"r":["id"]}]},
@@ -3833,7 +3833,7 @@
 {"o":[{"f":{"selected":1,"height":1848,"document":1,"onOpen":1852,"onCreate":1853},"r":["onOpen"]}]},
 {"x":1},
 {"x":1},
-{"o":[{"f":{"instruction":37,"functions":1843,"folder":1845,"provider":1814,"model":1,"effort":1,"mode":1846,"suggestions":499},"r":["instruction"]}]},
+{"o":[{"f":{"instruction":37,"functions":1843,"folder":1845,"provider":1714,"model":1,"effort":1,"mode":1846,"suggestions":499},"r":["instruction"]}]},
 {"o":[{"f":{"document":1847}}]},
 {"o":[{"f":{"document":1}}]},
 {"x":1}

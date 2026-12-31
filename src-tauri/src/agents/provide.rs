@@ -12,6 +12,7 @@ use super::api::{
     ModuleAgents, Running, Runs, Sessions, SkillWatch, Traces,
 };
 use crate::kernel::app_db::AgentScope;
+use crate::marketplace::api::PageAgents;
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
 use crate::kernel::space::Space;
@@ -213,7 +214,7 @@ impl Runs for Unattended {
 
 struct MarketplacePages;
 
-impl crate::marketplace::api::PageAgents for MarketplacePages {
+impl PageAgents for MarketplacePages {
     fn page_problems(&self, module: &crate::space::api::ModuleManifest, page: &crate::space::api::PageDecl, exists: &dyn Fn(&str, &str) -> bool) -> Vec<String> {
         let Some(agent) = &page.agent else { return Vec::new() };
         let check = PageCheck {
@@ -240,7 +241,7 @@ impl ModuleAgents for PerModule {
 }
 
 pub fn register(ports: &Ports) {
-    ports.provide::<dyn crate::marketplace::api::PageAgents>(Arc::new(MarketplacePages));
+    ports.provide::<dyn PageAgents>(Arc::new(MarketplacePages));
     ports.provide::<dyn Roster>(Arc::new(Fiches));
     ports.provide::<dyn Sessions>(Arc::new(Harnesses));
     ports.provide::<dyn Conversations>(Arc::new(Kept));

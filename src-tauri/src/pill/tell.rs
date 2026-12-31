@@ -22,7 +22,8 @@ use crate::kernel::state::AppState;
 #[cfg(not(test))]
 use crate::voice::api::Speech;
 
-pub use super::api::{AGENT_TARGET, WHICH};
+pub use crate::kernel::contracts::user::AGENT_TARGET;
+pub use crate::agents::api::WHICH;
 /// Destination d’un compte rendu : une page d’Alfred.
 pub const PAGE_TARGET: &str = "page:";
 /// Destination d’une nouvelle : une réunion, en grand dans la pastille.

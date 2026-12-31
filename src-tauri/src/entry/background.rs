@@ -19,7 +19,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_autostart::ManagerExt;
 
-pub use crate::entry::api::{Reason, TRAY_ID};
+pub use crate::kernel::contracts::app::{Reason, TRAY_ID};
 use crate::kernel::error::{opt_arg, AppError, AppResult};
 use crate::kernel::i18n::tr;
 use crate::pill::home_life;

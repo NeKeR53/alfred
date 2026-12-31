@@ -9,18 +9,14 @@ import { AgentSlots, useAgentSlots } from "./agentSlots";
 import { appearanceQuery, useAppearanceStore } from "./appearance";
 import { useExampleMode } from "./examples";
 import { type DropFrameHandle, registerDropFrame } from "./fileDrop";
-import {
-  type FrameIdentity,
-  frameContext,
-  frameServices,
-  handleFrameRequest,
-  onSelectionChange,
-  registerPeer,
-  releaseFrame,
-} from "./frameBridge";
+import { handleFrameRequest, releaseFrame } from "./frameBridge";
+import { frameContext } from "./frameContext";
 import { frameErrors, sanitizeFrameError } from "./frameErrors";
+import type { FrameIdentity } from "./frameIdentity";
 import { frameKey } from "./frameKeys";
 import { addFrameConsole, addFrameErrorLog, addFrameLog } from "./frameLogs";
+import { onSelectionChange } from "./frameSelection";
+import { frameServices, registerPeer } from "./frameServices";
 import { registerEntryActions } from "./menuZones";
 import { notify } from "./notifications";
 import { registerSnapshotTarget } from "./pageSnapshot";

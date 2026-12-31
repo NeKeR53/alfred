@@ -44,7 +44,7 @@ pub(super) fn hovered(over: bool) {
     };
     if changed {
         // Alfred le dit lui-même : le nom de l’icône ne le recouvre pas.
-        state.port::<dyn crate::entry::api::TrayMenu>().show_tooltip(!says);
+        state.port::<dyn crate::kernel::contracts::app::TrayMenu>().show_tooltip(!says);
         publish(&state, false);
     }
     if over || !agents {

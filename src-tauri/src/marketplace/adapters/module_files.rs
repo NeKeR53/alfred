@@ -4,7 +4,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::kernel::atomic;
+use crate::kernel::adapters::atomic;
 use crate::kernel::error::AppResult;
 use crate::kernel::space::{Space, MODULE_FILE, SPACE_FILE};
 use crate::marketplace::api::SKIPPED;
@@ -53,7 +53,7 @@ pub(in crate::marketplace) fn write_manifest(dir: &Path, content: impl AsRef<[u8
 
 /// Journal des versions du module ; `None` s’il n’en a pas.
 pub(in crate::marketplace) fn changelog(dir: &Path) -> io::Result<Option<String>> {
-    crate::kernel::best_effort::read_if_exists(&dir.join(CHANGELOG))
+    crate::kernel::adapters::best_effort::read_if_exists(&dir.join(CHANGELOG))
 }
 
 pub(in crate::marketplace) fn write_changelog(dir: &Path, text: &str) -> io::Result<()> {
@@ -139,5 +139,5 @@ pub(in crate::marketplace) fn layout(space: &Space) -> Option<Vec<u8>> {
 }
 
 pub(in crate::marketplace) fn restore_layout(space: &Space, content: &[u8]) {
-    crate::kernel::best_effort::write(&space.root.join(SPACE_FILE), content);
+    crate::kernel::adapters::best_effort::write(&space.root.join(SPACE_FILE), content);
 }
