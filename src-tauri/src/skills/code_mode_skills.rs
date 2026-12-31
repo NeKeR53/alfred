@@ -392,10 +392,10 @@ fn skill_script(gate: &Gate, program: &str) -> AppResult<Option<Launch>> {
 
 /// L’interpréteur d’un script, puis son chemin. `None` : un programme ordinaire.
 fn script_launch(script: &Path, home: Option<&Path>) -> AppResult<Option<(PathBuf, Vec<String>)>> {
-    use crate::functions::api::{interpreter_in, Runtime};
+    use crate::functions::api::Runtime;
     let file = native(script).to_string_lossy().to_string();
     let with = |runtime: Runtime| -> AppResult<Option<(PathBuf, Vec<String>)>> {
-        let found = interpreter_in(runtime, crate::platform::programs::search_path()).ok_or_else(|| AppError::new(runtime.missing_message()))?;
+        let found = crate::space::api::plugs::PROGRAMS.get().interpreter(runtime).ok_or_else(|| AppError::new(runtime.missing_message()))?;
         Ok(Some((found.program, found.args.iter().cloned().chain([file.clone()]).collect())))
     };
     match script.extension().and_then(|extension| extension.to_str()).unwrap_or_default() {

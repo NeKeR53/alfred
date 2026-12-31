@@ -81,7 +81,7 @@ impl Functions for HeldFunctions {
 
     fn stop(&self, modules: &[String], dirs: &[PathBuf], reason: &str) {
         for dir in dirs {
-            scripts::stop_under(dir, Duration::from_secs(5));
+            crate::functions::adapters::script_process::stop_under(dir, Duration::from_secs(5));
             python::kernel::kernels().stop_under(dir, reason);
         }
         jobs::wait_idle(modules, Duration::from_secs(10));
@@ -97,6 +97,10 @@ impl Functions for HeldFunctions {
 }
 
 impl Programs for HeldPrograms {
+    fn interpreter(&self, runtime: Runtime) -> Option<Interpreter> {
+        scripts::interpreter(runtime)
+    }
+
     fn missing(&self, runtime: Runtime) -> Option<String> {
         scripts::availability(runtime)
     }

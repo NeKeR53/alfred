@@ -14,7 +14,6 @@
       "entry"
     ],
     "mixed": [
-      "api.rs",
       "commands.rs",
       "function_results.rs",
       "mod.rs",
@@ -27,7 +26,6 @@
       "python/env.rs",
       "python/kernel.rs",
       "python/objects.rs",
-      "scripts.rs",
       "states_disk.rs",
       "team_sync.rs"
     ],
