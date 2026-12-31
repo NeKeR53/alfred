@@ -5,7 +5,7 @@
 
 import { messages } from "../../../i18n";
 import { errorMessage } from "../../../lib/errors";
-import { inTauri } from "../../../lib/native";
+import { inTauri, pickSaveFile } from "../../../lib/native";
 import { notify } from "../../../shell/notifications";
 import { core } from "../core";
 import { followLink } from "../files";
@@ -43,11 +43,7 @@ function suggestedCopyName(reference: string): string {
  */
 async function saveConversationFile(cwd: string, reference: string): Promise<boolean> {
   requireDesktop();
-  const { save } = await import("@tauri-apps/plugin-dialog");
-  const destination = await save({
-    title: messages().agent.files.saveCopy,
-    defaultPath: suggestedCopyName(reference),
-  });
+  const destination = await pickSaveFile(messages().agent.files.saveCopy, suggestedCopyName(reference));
   if (!destination) return false;
   const inline = imageDataUrl(reference);
   await core.filesSaveCopy(

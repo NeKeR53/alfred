@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use crate::voice::api::marks::{untagged, Marked};
 
-pub use super::api::INSTRUCTION;
+pub use crate::agents::api::INSTRUCTION;
 /// Ce qui relie une réponse à sa demande, à l’écran.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Reminder {

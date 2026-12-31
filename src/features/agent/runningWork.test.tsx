@@ -10,11 +10,12 @@ vi.mock("../../lib/native", async (importOriginal) => ({
   onNativeEvent: vi.fn(() => () => undefined),
 }));
 
-import type { AgentTrace } from "../roster/traces";
+import "../../app/register";
+import { passagesOf } from "../agentPanel/passages";
 import type { Conversation, ConversationHeader, ConversationRuntime } from "./model";
-import { passagesOf } from "./passages";
 import { render } from "./socle.test-helper";
 import { Transcript } from "./Transcript";
+import type { AgentTrace } from "./traces";
 
 const idle: ConversationRuntime = { status: "idle", approvals: [], queued: [] };
 const base = {

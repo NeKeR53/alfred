@@ -10,7 +10,7 @@ import { useT } from "../../i18n";
 import { Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
 import type { ModuleSummary, ResolvedPage, Snapshot } from "../../lib/types";
-import { core } from "./core";
+import { core } from "../moduleStore/api";
 import { Bullets, Facts } from "./lists";
 
 const closeOn = (onClose: () => void) => (open: boolean) => {

@@ -19,7 +19,7 @@ use super::{config, LibraryVoice, VoiceConfig};
 use super::api::audio::to_i16;
 use crate::ai::api::{Capability, LocalModels};
 use crate::meetings::api::Recording;
-use crate::pill::api::Presence;
+use crate::kernel::contracts::user::Presence;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 

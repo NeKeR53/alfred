@@ -5,7 +5,8 @@ import { hoverRow } from "../../tests/support/rows";
 import { AppShell } from "../app/AppShell";
 import { invoke } from "../lib/native";
 import type { ResolvedPage, Snapshot } from "../lib/types";
-import { frameContext, handleFrameRequest } from "./frameBridge";
+import { handleFrameRequest } from "./frameBridge";
+import { frameContext } from "./frameContext";
 import { entryTarget, type MenuZone, moveEntry, orderedEntries, useMenuZones } from "./menuZones";
 import { useShell } from "./store";
 

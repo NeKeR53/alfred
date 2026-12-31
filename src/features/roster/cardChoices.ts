@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import type { Autonomy } from "../agent/api";
+import type { Autonomy } from "../../lib/harnessTypes";
 import type { Skill, SkillsList } from "../skills/api";
 import { core } from "./core";
 

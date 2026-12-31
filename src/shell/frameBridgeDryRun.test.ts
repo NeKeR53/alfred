@@ -8,7 +8,9 @@ vi.mock("../lib/native", async (importOriginal) => ({
   invoke: native.invoke,
 }));
 
-import { type FrameIdentity, handleFrameRequest, takeDryRunRecord } from "./frameBridge";
+import { handleFrameRequest } from "./frameBridge";
+import { takeDryRunRecord } from "./frameDryRun";
+import type { FrameIdentity } from "./frameIdentity";
 
 // `alfred verify` appuie l’action principale dans un cadre d’essai : rien ne doit changer chez l’utilisateur.
 const trial: FrameIdentity = { kind: "page", module: "notes", reference: "notes/liste", capture: true, dryRun: true };

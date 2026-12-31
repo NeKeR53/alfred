@@ -10,11 +10,11 @@ import { en } from "../../i18n/locales/en";
 import { invoke, onNativeEvent } from "../../lib/native";
 import type { ModuleSummary, ResolvedPage } from "../../lib/types";
 import { SETTINGS_SECTION } from "../../shell/navigationLayout";
+import { openModules, useModulesPage } from "../../shell/openModules";
+import { openModuleSettings, openSettings } from "../../shell/openSettings";
 import { useShell } from "../../shell/store";
 import type { BuiltInTab } from "../../shell/types";
-import { openModules, useModulesPage } from "../modules/page/open";
 import { pressRowAction } from "../space/sections.test-helper";
-import { openModuleSettings, openSettings } from "./open";
 import { useStartProgress } from "./startProgress";
 import { buildSettingsTabs, loadModulePage, settingsTabs } from "./tabs";
 

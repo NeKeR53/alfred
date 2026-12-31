@@ -13,7 +13,8 @@
 import { type ReactNode, type SyntheticEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { EmptyState, FrameView } from "socle-ui";
 import { useT } from "../i18n";
-import { type FrameIdentity, frameServices } from "./frameBridge";
+import type { FrameIdentity } from "./frameIdentity";
+import { frameServices } from "./frameServices";
 
 export interface SlotRect {
   x: number;

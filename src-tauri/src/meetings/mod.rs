@@ -17,6 +17,7 @@ pub mod provide;
 mod recognize;
 mod suite;
 
+use crate::meetings::api::MeetingScreen;
 use adapters::store;
 pub(crate) use adapters::store::migrate;
 #[cfg(test)]
@@ -54,7 +55,7 @@ use crate::accounts::api::{Consents, Subject};
 use crate::ai::api::{Capability, Engines, LocalModels, Provider};
 use crate::documents::api::{Block, Writing};
 use crate::functions::api::ModuleData;
-use crate::pill::api::{Activity as Signs, MeetingSign, Showing};
+use crate::kernel::contracts::user::{Activity as Signs, MeetingSign};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 use crate::voice::api::{missing_model_message, Dictation, DictationChoice, Transcribed, Transcriber, Word};
@@ -228,7 +229,7 @@ pub(crate) fn taken() -> Option<crate::kernel::held::Taken> {
 
 fn changed(state: &AppState, id: &str) {
     live::emit(state, CHANGED, json!({ "id": id }));
-    state.port::<dyn Showing>().meeting_changed(state, id);
+    state.port::<dyn MeetingScreen>().meeting_changed(state, id);
 }
 
 fn set_status(state: &AppState, id: &str, status: &str, error: Option<&str>) {
@@ -997,7 +998,7 @@ async fn diarize_live(state: Arc<AppState>, id: String, stop: Arc<AtomicBool>) -
                 match applied.await {
                     Ok(Ok(())) => {
                         live::emit(&state, CHANGED, json!({ "id": id, "speakers": true }));
-                        state.port::<dyn Showing>().meeting_changed(&state, &id);
+                        state.port::<dyn MeetingScreen>().meeting_changed(&state, &id);
                     }
                     Ok(Err(error)) => log::warn!("Réunion {id} : voix en direct non enregistrées ({})", error.message),
                     Err(_) => return None,
@@ -1281,7 +1282,7 @@ fn after_recording(
     alfred::ended(&id);
     keep_sound_until(&state, &id, chrono::Utc::now() + chrono::Duration::days(SOUND_KEPT_DAYS));
     // Dite tout de suite : l’analyse d’une heure peut durer.
-    state.port::<dyn Showing>().recording_kept(&state, &id);
+    state.port::<dyn MeetingScreen>().recording_kept(&state, &id);
     followup::mark_pending(&state, &id);
     state.port::<dyn Signs>().meeting(&state, &id, MeetingSign::Ended);
     set_status(&state, &id, "transcribing", None);
@@ -1691,7 +1692,7 @@ fn delete(state: &AppState, id: &str) -> AppResult<Value> {
     let memory = followup::load(&*db(state)?, id).ok().flatten().and_then(|followup| followup.memory);
     store::delete(&*db(state)?, id)?;
     followup::forget(state, memory);
-    state.port::<dyn Showing>().forget_meeting(state, id);
+    state.port::<dyn MeetingScreen>().forget_meeting(state, id);
     // Le son part à la corbeille du système, jamais définitivement.
     let folder = dir(state, id);
     if folder.exists() {

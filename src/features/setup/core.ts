@@ -1,5 +1,8 @@
 /** Commande `modules.setup` du backend (voir `src-tauri/src/accounts/setup.rs`) : ce qu’il reste à configurer par module. */
 import { invoke, onNativeEvent } from "../../lib/native";
+import type { AiSetupStep } from "../aiModels/api";
+
+export type { AiSetupStep };
 
 /**
  * Où en est un service dont le module a besoin :
@@ -26,44 +29,6 @@ export interface SetupStep {
   /** Service de l’espace qui répond au besoin, ou `null`. */
   client: string | null;
   state: SetupStepState;
-}
-
-/** Une capacité d’IA que le module déclare (`ai` de son `module.json`), et ce qui la fait tourner. */
-export interface AiSetupStep {
-  /** `module/ai:capacité`. */
-  key: string;
-  module: string;
-  capability: string;
-  label: string;
-  help: string;
-  optional: boolean;
-  state: "ready" | "missing";
-  /**
-   * Ce qui l’a décidé : `module` (le choix forcé pour ce module), `recommended` (le modèle recommandé par le
-   * module), `capability` (le réglage de la fonctionnalité), `default` (le réglage par défaut), `service` (le
-   * service IA d’Alfred), `local` (le modèle installé), `publisher` (le service par défaut du module), `none`.
-   */
-  via: "module" | "recommended" | "capability" | "default" | "service" | "local" | "publisher" | "secret" | "none";
-  /** Module secret : seuls les modèles secrets servent ; `via: "secret"` quand aucun ne convient. */
-  secret?: boolean;
-  /** Le fournisseur qui sert est-il secret ? */
-  providerSecret?: boolean | null;
-  provider: "local" | "remote" | "managed" | null;
-  model: string | null;
-  host: string | null;
-  /** Nom du service IA d’Alfred, s’il propose la capacité. */
-  service: string | null;
-  localReady: boolean;
-  /** Alfred sait télécharger son modèle local. */
-  localInstallable: boolean;
-  /** Service proposé par l’éditeur du module. */
-  publisher: { host: string; model: string } | null;
-  /** Modèle recommandé par le module (`ai[].recommended`) ; `usable` faux : il manque quelque chose (clé, modèle local). */
-  recommended: { mode: "remote" | "local"; host: string | null; model: string; usable: boolean } | null;
-  /** Ce que donnent le réglage de la fonctionnalité et le réglage par défaut. */
-  general: { provider: "local" | "remote" | "managed" | null; host: string | null; model: string | null };
-  /** Choix rangé pour ce module ; la clé n’est jamais renvoyée. */
-  choice: { mode: string; baseUrl: string; model: string; hasKey: boolean };
 }
 
 /**

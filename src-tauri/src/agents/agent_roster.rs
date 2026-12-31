@@ -780,9 +780,9 @@ pub fn bind(state: &AppState, conversation: &str, agent: &str) -> AppResult<Valu
     let delegate = crate::agents::delegation::is_delegate_conversation(state, conversation);
     let mut instructions = instructions_for(state.port::<dyn crate::skills::api::SkillCatalog>().as_ref(), &space, &found, delegate);
     // Le sujet de sa réponse (AP-143), pour ce que l’utilisateur lit : ni un délégué, ni un passage.
-    if !delegate && state.port::<dyn crate::pill::api::Activity>().passage_of(state, conversation).is_none() {
+    if !delegate && state.port::<dyn crate::kernel::contracts::user::Activity>().passage_of(state, conversation).is_none() {
         instructions.push('\n');
-        instructions.push_str(crate::pill::api::INSTRUCTION);
+        instructions.push_str(crate::agents::api::INSTRUCTION);
     }
     if !found.built_in {
         // Dossiers accordés (AP-16), propres au poste : lus dans la base d’Alfred, pas dans la fiche.
@@ -1385,7 +1385,7 @@ fn list_for_agent(state: &AppState) -> AppResult<Value> {
                 "status": if agent.error.is_none() { "valid" } else { "unreadable" },
             });
             // Ce qu’il fait en ce moment : Alfred y répond sans le déranger (AP-50).
-            let doing = state.port::<dyn crate::pill::api::Activity>().tasks_of(&definition.id);
+            let doing = state.port::<dyn crate::kernel::contracts::user::Activity>().tasks_of(&definition.id);
             if !doing.is_empty() {
                 entry["doing"] = json!(doing
                     .iter()

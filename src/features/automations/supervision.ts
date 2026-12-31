@@ -7,7 +7,7 @@
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
-import { openActivity } from "../activity/api";
+import { openActivity } from "../../shell/openActivity";
 import { ensureThread, formatDateTimeShort, openThread, setComposerDraft } from "../agent/api";
 import { core, coreEvents } from "./core";
 

@@ -26,7 +26,7 @@ import { forgetDomainStores } from "../../shell/domainStore";
 import type { Conversation, ConversationRuntime, Turn } from "../agent/model";
 import { render } from "../agent/socle.test-helper";
 import { Transcript } from "../agent/Transcript";
-import type { AgentTrace } from "../roster/traces";
+import type { AgentTrace } from "../agent/traces";
 import type { HeardPhrase } from "./core";
 import { placeHeard } from "./heard";
 import { useVoice } from "./store";

@@ -7,6 +7,7 @@ pub(crate) mod best_effort;
 pub(crate) mod blocking;
 pub(crate) mod busy;
 pub(crate) mod clock;
+pub(crate) mod contracts;
 pub(crate) mod conversation_scope;
 pub(crate) mod document_blocks;
 pub(crate) mod edit_distance;
