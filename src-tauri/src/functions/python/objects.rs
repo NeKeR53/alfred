@@ -406,7 +406,7 @@ def main(entree):
     /// Brique 4 : le noyau d’un module qui déclare des paquets tourne dans son environnement (uv), et les importe.
     #[tokio::test(flavor = "multi_thread")]
     async fn le_noyau_d_un_module_a_paquets_les_importe() {
-        if crate::functions::python::env::uv().is_none() {
+        if crate::platform::programs::uv().is_none() {
             eprintln!("uv absent : test sauté");
             return;
         }

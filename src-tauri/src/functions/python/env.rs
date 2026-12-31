@@ -17,7 +17,6 @@
 //!   règle déjà. Hors ligne, l’installation échoue avec un message clair ; un environnement prêt sert sans réseau.
 
 use std::collections::{BTreeSet, HashMap};
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -25,6 +24,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+use crate::functions::adapters::{host, python_env_files as files};
 use crate::kernel::error::{AppError, AppResult};
 use crate::functions::scripts::{self, Interpreter, Process, Runtime};
 use crate::space::api::{ModuleManifest, PythonDecl};
@@ -69,7 +69,7 @@ pub fn problems(module: &ModuleManifest) -> Vec<String> {
             ));
         }
     }
-    if decl.needs_env() && uv().is_none() {
+    if decl.needs_env() && host::uv().is_none() {
         problems.push(uv_missing_message());
     }
     problems
@@ -146,8 +146,6 @@ fn uv_missing_message() -> String {
     "Ce module déclare des paquets Python, qu’Alfred installe avec uv, introuvable sur cet ordinateur. Installer uv (`brew install uv` sur Mac, ou la méthode de https://docs.astral.sh/uv/getting-started/installation/), puis rouvrir Alfred.".to_string()
 }
 
-pub(crate) use crate::platform::programs::uv;
-
 /// Variables passées à uv en plus de l’environnement réduit des scripts : sa configuration, le réseau de
 /// l’entreprise (certificats, proxy, miroir), et des sorties sans couleur. `env` lit l’environnement d’Alfred.
 fn uv_env(env: impl Fn(&str) -> Option<String>) -> Vec<(String, String)> {
@@ -175,7 +173,7 @@ fn uv_env(env: impl Fn(&str) -> Option<String>) -> Vec<(String, String)> {
             vars.push((name.to_string(), value));
         }
     }
-    for (name, value) in std::env::vars().filter(|(name, _)| name.starts_with("UV_")) {
+    for (name, value) in host::inherited_starting("UV_") {
         if env(&name).is_some() {
             vars.push((name, value));
         }
@@ -196,7 +194,7 @@ fn uv_env(env: impl Fn(&str) -> Option<String>) -> Vec<(String, String)> {
         vars.push(("UV_SYSTEM_CERTS".to_string(), "1".to_string()));
     }
     // Proxy du système (Windows) quand aucune variable n’en donne.
-    if !crate::platform::git_network::env_proxy(|name| vars.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone())) {
+    if !host::names_proxy(|name| vars.iter().find(|(key, _)| key == name).map(|(_, value)| value.clone())) {
         let index = vars
             .iter()
             .find(|(key, _)| key == "UV_DEFAULT_INDEX" || key == "UV_INDEX_URL")
@@ -204,9 +202,7 @@ fn uv_env(env: impl Fn(&str) -> Option<String>) -> Vec<(String, String)> {
             .unwrap_or_else(|| "https://pypi.org/simple".to_string());
         let no_proxy =
             vars.iter().find(|(key, _)| key.eq_ignore_ascii_case("NO_PROXY")).map(|(_, value)| value.clone());
-        if let Some(proxy) =
-            crate::platform::git_network::proxy_for(&index, false, &crate::platform::git_network::system_proxy(), no_proxy.as_deref())
-        {
+        if let Some(proxy) = host::system_proxy_for(&index, no_proxy.as_deref()) {
             vars.push(("HTTPS_PROXY".to_string(), proxy.clone()));
             vars.push(("HTTP_PROXY".to_string(), proxy));
         }
@@ -252,14 +248,10 @@ fn env_python(env: &Path) -> PathBuf {
     }
 }
 
-fn read_json(path: &Path) -> Option<Value> {
-    serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
-}
-
 /// L’environnement porte-t-il cette empreinte, avec son interpréteur ?
 fn is_ready(paths: &Paths, print: &str) -> bool {
-    env_python(&paths.env).is_file()
-        && read_json(&paths.env.join(MARKER)).is_some_and(|marker| marker["fingerprint"] == print)
+    host::file_at(&env_python(&paths.env))
+        && files::marker(&paths.env.join(MARKER)).is_some_and(|marker| marker["fingerprint"] == print)
 }
 
 /// Un verrou par environnement.
@@ -328,7 +320,7 @@ fn run_uv(uv: &Path, args: Vec<String>, dir: &Path, log: &mut String) -> Result<
         program: uv.to_path_buf(),
         args,
         dir: dir.to_path_buf(),
-        env: uv_env(|name| std::env::var(name).ok()),
+        env: uv_env(host::session_var),
         input: Vec::new(),
         timeout: INSTALL_TIMEOUT,
         timeout_message: format!(
@@ -356,11 +348,9 @@ fn run_uv(uv: &Path, args: Vec<String>, dir: &Path, log: &mut String) -> Result<
 /// Crée l’environnement et installe les paquets. Appelé sous le verrou.
 fn install(uv: &Path, paths: &Paths, decl: &PythonDecl, base: Option<&Path>, print: &str) -> AppResult<()> {
     let root = paths.env.parent().unwrap_or(&paths.env);
-    fs::create_dir_all(root)?;
+    files::make_root(root)?;
     let mut log = format!("Installation du {}\n", now());
-    if paths.env.exists() {
-        fs::remove_dir_all(&paths.env)?;
-    }
+    files::remove(&paths.env)?;
     let mut venv = vec!["venv".to_string(), paths.env.to_string_lossy().to_string(), "--no-project".to_string()];
     match (&decl.version, base) {
         (Some(version), _) => venv.extend(["--python".to_string(), version.trim().to_string()]),
@@ -388,12 +378,12 @@ fn install(uv: &Path, paths: &Paths, decl: &PythonDecl, base: Option<&Path>, pri
                 "installedAt": now(),
                 "python": python,
                 "requirements": decl.requirements,
-                "distributions": site_packages(&paths.env).map(|site| distributions(&site)).unwrap_or_default(),
+                "distributions": files::site_packages(&paths.env).map(|site| files::distributions(&site)).unwrap_or_default(),
             });
             // Un paquet qui ne tient pas son propre inventaire ne vaut pas un dommage : ses fichiers ne se contrôlent
             // pas, sinon chaque échec referait l’environnement.
             marker["filesChecked"] = json!(!files_damaged(&paths.env, &marker));
-            fs::write(paths.env.join(MARKER), serde_json::to_string_pretty(&marker)?)?;
+            files::write_marker(&paths.env.join(MARKER), &serde_json::to_string_pretty(&marker)?)?;
             Ok(())
         }
         Err(output) => Err(AppError::new(failure_message(&output))),
@@ -401,8 +391,7 @@ fn install(uv: &Path, paths: &Paths, decl: &PythonDecl, base: Option<&Path>, pri
 }
 
 fn python_version(python: &Path) -> Option<String> {
-    let output = std::process::Command::new(python).arg("--version").output().ok()?;
-    let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    let text = files::version_output(python)?;
     text.trim().strip_prefix("Python ").map(str::to_string)
 }
 
@@ -435,7 +424,7 @@ pub fn interpreter(space: &Space, module: &ModuleManifest) -> AppResult<Interpre
     if !module.python.needs_env() {
         return base_interpreter().ok_or_else(|| AppError::new(Runtime::Python.missing_message()));
     }
-    let program = ensure(uv().as_deref(), space, module).map_err(|error| {
+    let program = ensure(host::uv().as_deref(), space, module).map_err(|error| {
         AppError::new(format!(
             "Environnement Python du module « {} » : {}",
             if module.name.is_empty() { &module.id } else { &module.name },
@@ -449,32 +438,6 @@ pub fn interpreter(space: &Space, module: &ModuleManifest) -> AppResult<Interpre
 // Réparation
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Dossier des paquets de l’environnement : `lib/python3.x/site-packages`, ou `Lib/site-packages` sous Windows.
-fn site_packages(env: &Path) -> Option<PathBuf> {
-    let direct = env.join("Lib").join("site-packages");
-    if cfg!(windows) {
-        return direct.is_dir().then_some(direct);
-    }
-    fs::read_dir(env.join("lib"))
-        .ok()?
-        .flatten()
-        .map(|entry| entry.path().join("site-packages"))
-        .find(|candidate| candidate.is_dir())
-}
-
-/// Paquets installés, par le nom de leur dossier `*.dist-info`, triés.
-fn distributions(site: &Path) -> Vec<String> {
-    let mut names: Vec<String> = fs::read_dir(site)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| name.ends_with(".dist-info"))
-        .collect();
-    names.sort();
-    names
-}
-
 /// Un fichier de l’inventaire d’un paquet (`RECORD` : chemin, somme, taille) manque-t-il, ou est-il tronqué ? Les
 /// chemins hors du dossier des paquets et les noms entre guillemets ne se contrôlent pas.
 fn record_damaged(site: &Path, record: &str) -> bool {
@@ -484,24 +447,24 @@ fn record_damaged(site: &Path, record: &str) -> bool {
         let Some(path) = path.filter(|path| !path.starts_with(['"', '/']) && !path.contains("..")) else {
             return false;
         };
-        let Ok(found) = fs::metadata(site.join(path)) else { return true };
-        size.and_then(|size| size.trim().parse::<u64>().ok()).is_some_and(|size| found.len() < size)
+        let Some(found) = files::size(&site.join(path)) else { return true };
+        size.and_then(|size| size.trim().parse::<u64>().ok()).is_some_and(|size| found < size)
     })
 }
 
 /// Un paquet noté à l’installation, ou un de ses fichiers, manque-t-il ?
 fn files_damaged(env: &Path, marker: &Value) -> bool {
     let wanted = marker["requirements"].as_array().is_some_and(|requirements| !requirements.is_empty());
-    let Some(site) = site_packages(env) else { return wanted };
-    let found = distributions(&site);
+    let Some(site) = files::site_packages(env) else { return wanted };
+    let found = files::distributions(&site);
     let lost = match marker["distributions"].as_array() {
         Some(noted) => noted.iter().filter_map(Value::as_str).any(|name| !found.iter().any(|other| other == name)),
         // Marqueur d’avant cet inventaire : au moins un paquet doit être là.
         None => wanted && found.is_empty(),
     };
-    lost || found.iter().any(|name| match fs::read_to_string(site.join(name).join("RECORD")) {
-        Ok(record) => record_damaged(&site, &record),
-        Err(_) => true,
+    lost || found.iter().any(|name| match files::record(&site, name) {
+        Some(record) => record_damaged(&site, &record),
+        None => true,
     })
 }
 
@@ -525,7 +488,7 @@ fn discard_if_damaged(space: &Space, module: &ModuleManifest) -> bool {
     let lock = lock_for(&paths.env);
     let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     // Sans marqueur, l’appel suivant l’installe déjà.
-    let Some(marker) = read_json(&paths.env.join(MARKER)) else { return false };
+    let Some(marker) = files::marker(&paths.env.join(MARKER)) else { return false };
     if !damaged(&paths.env, &marker) {
         return false;
     }
@@ -554,6 +517,7 @@ pub async fn explain_failure(space: &Space, module: &ModuleManifest, error: AppE
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn module(requirements: &[&str], version: Option<&str>) -> ModuleManifest {
         ModuleManifest {
@@ -754,7 +718,7 @@ mod tests {
     /// Vraie installation avec uv, s’il est présent et que le réseau répond : un petit paquet pur Python.
     #[test]
     fn vraie_installation_avec_uv() {
-        let Some(uv) = uv() else {
+        let Some(uv) = host::uv() else {
             eprintln!("uv absent : test sauté");
             return;
         };
@@ -798,7 +762,7 @@ mod tests {
             fs::create_dir_all(site.join("six-1.16.0.dist-info")).unwrap();
             fs::write(site.join("six.py"), "x = 1\n").unwrap();
             fs::write(site.join("six-1.16.0.dist-info/RECORD"), "six.py,sha256=a,6\n../../../bin/six,,\nsix-1.16.0.dist-info/RECORD,,\n").unwrap();
-            let mut marker = read_json(&env.join(MARKER)).unwrap();
+            let mut marker = files::marker(&env.join(MARKER)).unwrap();
             marker["distributions"] = json!(["six-1.16.0.dist-info"]);
             marker["filesChecked"] = json!(true);
             fs::write(env.join(MARKER), marker.to_string()).unwrap();
@@ -824,7 +788,7 @@ mod tests {
         }
         // L’interpréteur a changé de version : ses paquets ne se trouvent plus.
         fill();
-        let mut marker = read_json(&env.join(MARKER)).unwrap();
+        let mut marker = files::marker(&env.join(MARKER)).unwrap();
         marker["python"] = json!("3.1.0");
         fs::write(env.join(MARKER), marker.to_string()).unwrap();
         assert!(discard_if_damaged(&space, &module));

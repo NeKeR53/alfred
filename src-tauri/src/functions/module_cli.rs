@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 
 pub use crate::functions::api::{declaration_problems, requirement, Op};
 use crate::accounts::api::OptionsFile;
+use crate::functions::adapters::host;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
 use crate::kernel::space::Space;
@@ -101,9 +102,9 @@ fn chosen_path(state: &AppState, space: &Space, module: &str, name: &str) -> Opt
 /// Le programme d’un outil : celui choisi par l’utilisateur, sinon celui du PATH de connexion et des dossiers usuels.
 fn locate(state: &AppState, space: &Space, module: &str, name: &str, decl: &CliDecl) -> (Option<PathBuf>, bool) {
     if let Some(path) = chosen_path(state, space, module, name) {
-        return (path.is_file().then_some(path), true);
+        return (host::file_at(&path).then_some(path), true);
     }
-    (crate::platform::programs::resolve_program(&decl.program(name)), false)
+    (host::find_program(&decl.program(name)), false)
 }
 
 /// État d’un outil : trouvé ou non, sa version, l’attente, la commande d’installation de ce système.
@@ -174,22 +175,22 @@ fn install_with_scoop(state: &AppState, module: &str, name: &str) -> AppResult<V
     let Some(package) = scoop_package(name, decl) else {
         return Err(AppError::new(format!("« {} » n’est pas un nom de paquet Scoop.", decl.program(name))));
     };
-    let Some(scoop) = crate::platform::programs::resolve_program("scoop") else {
+    let Some(scoop) = host::find_program("scoop") else {
         return Err(AppError::new("Scoop est introuvable sur ce poste : l’installer (https://scoop.sh), puis réessayer."));
     };
     let started = Instant::now();
     let output = crate::functions::scripts::execute(&crate::functions::scripts::Process {
         program: scoop,
         args: vec!["install".to_string(), package.clone()],
-        dir: std::env::temp_dir(),
-        env: SCOOP_ENV.iter().filter_map(|key| std::env::var(key).ok().map(|value| (key.to_string(), value))).collect(),
+        dir: host::temp_dir(),
+        env: host::inherited(SCOOP_ENV),
         input: Vec::new(),
         timeout: SCOOP_TIMEOUT,
         timeout_message: format!("`scoop install {package}` n’a pas fini en {} min : il a été arrêté.", SCOOP_TIMEOUT.as_secs() / 60),
     })?;
     let duration = Some(started.elapsed().as_millis() as u64);
     // Scoop rend 0 même quand le paquet n’existe pas : seul le programme trouvé dit que c’est fait.
-    let found = output.success && crate::platform::programs::resolve_program(&decl.program(name)).is_some();
+    let found = output.success && host::find_program(&decl.program(name)).is_some();
     let summary = format!("scoop install {package}");
     crate::functions::journal(state, "cli", module, found, duration, &summary, None);
     if found {
@@ -216,7 +217,7 @@ fn probe_version(program: &Path) -> Option<String> {
     let output = crate::functions::scripts::execute(&crate::functions::scripts::Process {
         program: program.to_path_buf(),
         args: vec!["--version".to_string()],
-        dir: std::env::temp_dir(),
+        dir: host::temp_dir(),
         env: Vec::new(),
         input: Vec::new(),
         timeout: VERSION_TIMEOUT,
@@ -569,7 +570,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 return Err(AppError::new(format!("Le module « {module} » ne déclare pas l’outil « {name} ».")));
             }
             if let Some(path) = &path {
-                if !Path::new(path).is_file() {
+                if !host::file_at(Path::new(path)) {
                     return Err(AppError::new("Ce fichier n’existe pas."));
                 }
             }

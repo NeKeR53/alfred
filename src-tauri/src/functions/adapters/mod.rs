@@ -8,6 +8,8 @@ pub(in crate::functions) mod jobs_store;
 pub(in crate::functions) mod module_events_store;
 pub(in crate::functions) mod module_file_store;
 pub(in crate::functions) mod module_semantic_store;
+pub(in crate::functions) mod python_env_files;
+pub(in crate::functions) mod python_process;
 pub(in crate::functions) mod python_sdk;
 pub(in crate::functions) mod schedules_store;
 pub(in crate::functions) mod script_process;

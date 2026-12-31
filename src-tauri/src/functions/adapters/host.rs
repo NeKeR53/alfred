@@ -62,3 +62,8 @@ pub(in crate::functions) fn names_proxy(value: impl Fn(&str) -> Option<String>) 
 pub(in crate::functions) fn system_proxy_for(url: &str, no_proxy: Option<&str>) -> Option<String> {
     crate::platform::git_network::proxy_for(url, false, &crate::platform::git_network::system_proxy(), no_proxy)
 }
+
+/// La valeur d’une variable de la session d’Alfred.
+pub(in crate::functions) fn session_var(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
