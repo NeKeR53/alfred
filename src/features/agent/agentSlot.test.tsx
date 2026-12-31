@@ -5,7 +5,7 @@ import { hoverRow } from "../../../tests/support/rows";
 import type { Snapshot } from "../../lib/types";
 import { useAgentPageBars } from "../../shell/agentPageBar";
 import type { AgentSlot } from "../../shell/agentSlots";
-import type { FrameIdentity } from "../../shell/frameBridge";
+import type { FrameIdentity } from "../../shell/frameIdentity";
 import { useShell } from "../../shell/store";
 import { AgentPage } from "./AgentPage";
 import {

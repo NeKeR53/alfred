@@ -27,7 +27,6 @@
 //!   l’autre, et la ligne des agents.
 
 mod adapters;
-pub mod api;
 pub mod provide;
 
 mod answers;
@@ -1059,12 +1058,12 @@ fn run(state: &Arc<AppState>, effect: Effect) -> std::pin::Pin<Box<dyn std::futu
                     known => known,
                 };
                 state.emit(OPEN_EVENT, open_target(&conversation));
-                state.port::<dyn crate::entry::api::MainWindow>().open(crate::entry::api::Reason::Conversation);
+                state.port::<dyn crate::kernel::contracts::app::MainWindow>().open(crate::kernel::contracts::app::Reason::Conversation);
                 publish(state, false);
             }
             Effect::Reveal => {
                 publish(state, false);
-                state.port::<dyn crate::entry::api::MainWindow>().open(crate::entry::api::Reason::Voice);
+                state.port::<dyn crate::kernel::contracts::app::MainWindow>().open(crate::kernel::contracts::app::Reason::Voice);
             }
             Effect::Order(order) => {
                 publish(state, false);

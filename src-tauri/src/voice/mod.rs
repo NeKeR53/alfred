@@ -52,7 +52,7 @@ use crate::kernel::error::{arg, AppError, AppResult};
 use crate::accounts::api::{Consents, Subject};
 use crate::ai::api::{Capability, Engines, Inference, LocalModels};
 use crate::meetings::api::Recording;
-use crate::pill::api::Attention;
+use crate::kernel::contracts::user::Attention;
 use crate::kernel::state::AppState;
 
 /// Réglage de l’application qui garde la configuration vocale.

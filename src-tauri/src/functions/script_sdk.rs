@@ -223,7 +223,7 @@ pub async fn call(state: &Shared, subject: &Subject, method: &str, params: &Valu
     if method == "functions.call" {
         let name = params.get("function").and_then(Value::as_str).unwrap_or_default();
         let reference = if name.contains('/') { name.to_string() } else { format!("{}/{name}", subject.module) };
-        state.port::<dyn crate::entry::api::Commands>().command(
+        state.port::<dyn crate::kernel::contracts::app::Commands>().command(
             state,
             "frame.functions.authorize",
             json!({ "subject": subject, "function": reference }),
@@ -244,7 +244,7 @@ pub async fn call(state: &Shared, subject: &Subject, method: &str, params: &Valu
         }
     }
     args.insert("subject".into(), serde_json::to_value(subject)?);
-    state.port::<dyn crate::entry::api::Commands>().command(state, command, Value::Object(args)).await
+    state.port::<dyn crate::kernel::contracts::app::Commands>().command(state, command, Value::Object(args)).await
 }
 
 async fn serve(State(state): State<Shared>, headers: HeaderMap, Path(method): Path<String>, body: Option<Json<Value>>) -> Response {
@@ -253,7 +253,7 @@ async fn serve(State(state): State<Shared>, headers: HeaderMap, Path(method): Pa
         return (StatusCode::FORBIDDEN, Json(json!({ "error": { "message": "Pont réservé aux fonctions en script." } }))).into_response();
     }
     // La CLI `alfred` d’un agent : le jeton est celui de sa conversation.
-    if method == crate::entry::api::BRIDGE_METHOD {
+    if method == crate::kernel::contracts::app::BRIDGE_METHOD {
         let conversation = headers
             .get(header::AUTHORIZATION)
             .and_then(|value| value.to_str().ok())
@@ -263,7 +263,7 @@ async fn serve(State(state): State<Shared>, headers: HeaderMap, Path(method): Pa
             return (StatusCode::UNAUTHORIZED, Json(json!({ "error": { "message": "Jeton de conversation inconnu : la CLI `alfred` ne sert que dans une conversation d’Alfred ouverte." } }))).into_response();
         };
         let body = body.map(|Json(value)| value).unwrap_or(json!({}));
-        return match state.port::<dyn crate::entry::api::AlfredCli>().receive(&state, &conversation, &body).await {
+        return match state.port::<dyn crate::kernel::contracts::app::AlfredCli>().receive(&state, &conversation, &body).await {
             Ok(value) => Json(json!({ "ok": value })).into_response(),
             Err(error) => (StatusCode::BAD_REQUEST, Json(json!({ "error": error }))).into_response(),
         };

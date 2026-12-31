@@ -7,7 +7,7 @@ import { useEffect, useEffectEvent } from "react";
 import { formatShortcut, matchesShortcut, type ShortcutKeys, useSocle } from "socle-ui";
 import { create } from "zustand";
 import { messages } from "../i18n";
-import { invoke } from "../lib/native";
+import { settingsCore } from "./core/settings";
 import { useShell } from "./store";
 
 const KEY = "shell.shortcuts";
@@ -94,7 +94,7 @@ export const useShortcuts = create<ShortcutsState>((set, get) => ({
   loaded: false,
 
   async load() {
-    set({ custom: readCustom(await invoke<unknown>("settings.get", { key: KEY })), loaded: true });
+    set({ custom: readCustom(await settingsCore.settingsGet<unknown>({ key: KEY })), loaded: true });
   },
 
   /** Un refus rejette : la ligne des Réglages reprend l’ancienne valeur et le signale (D-204). */
@@ -108,7 +108,7 @@ export const useShortcuts = create<ShortcutsState>((set, get) => ({
     const previous = get().custom;
     set({ custom });
     try {
-      await invoke("settings.set", { key: KEY, value: Object.keys(custom).length ? custom : null });
+      await settingsCore.settingsSet({ key: KEY, value: Object.keys(custom).length ? custom : null });
     } catch (error) {
       set({ custom: previous });
       throw error;

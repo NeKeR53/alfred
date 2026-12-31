@@ -43,17 +43,19 @@ import { inTauri, pickFolder } from "../../lib/native";
 import { AlfredIcon } from "../../shell/AlfredIcon";
 import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
+import { moduleHue } from "../../shell/moduleTile";
 import { notify } from "../../shell/notifications";
+import { openSettings } from "../../shell/openSettings";
 import { useShell } from "../../shell/store";
 import type { RubricView } from "../../shell/types";
 import { ALL_PROVIDERS, checkHarnesses, useHarnesses } from "../agent/api";
 import { programCard } from "../agentSettings/api";
 import { type AiProviders, readProviders, setProvider } from "../aiModels/api";
-import { cannotInstall, moduleHue, useModules } from "../modules/api";
+import { useModules } from "../moduleStore/api";
+import { cannotInstall } from "../modules/api";
 import { installModule } from "../setup/api";
 import { useSpaceActions } from "../space/api";
 import { core } from "./core";
-import { openSettings } from "./open";
 import { rememberAnswer, rememberStart, useStartProgress } from "./startProgress";
 
 interface BackupSettings {

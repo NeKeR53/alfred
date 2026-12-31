@@ -518,15 +518,15 @@ async fn verify_snapshot(spec: &ModelSpec, cache: &Path, snapshot: &Path) -> Res
             let expected = hf_cache::resolved(&path).and_then(|blob| blob.file_name().and_then(|name| sha256_like(&name.to_string_lossy())));
             if expected.is_some_and(|expected| expected != digest) {
                 if let Some(blob) = hf_cache::resolved(&path) {
-                    crate::kernel::best_effort::remove_file(&blob);
+                    hf_cache::reject_file(&blob);
                 }
-                crate::kernel::best_effort::remove_file(&path);
+                crate::kernel::adapters::best_effort::remove_file(&path);
                 return Err(crate::kernel::i18n::fr(format!("le fichier {file} n’a pas l’empreinte que la source annonce : fichier écarté (téléchargement abîmé). Réessayez.")));
             }
             if cfg!(windows) {
                 let copy = blobs.join(&digest);
                 if hf_cache::has_file(&copy) && hf_cache::is_plain_file(&path) {
-                    crate::kernel::best_effort::remove_file(&copy);
+                    hf_cache::reject_file(&copy);
                 }
             }
         }

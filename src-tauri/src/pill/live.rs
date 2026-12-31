@@ -57,9 +57,12 @@ pub struct Settings {
     pub barge_in: bool,
 }
 
+/// Silence qui finit une phrase en conversation à voix haute, tant qu’il n’est pas réglé.
+pub const LIVE_END_SILENCE_MS: u32 = 700;
+
 impl Default for Settings {
     fn default() -> Self {
-        Self { end_silence_ms: super::api::LIVE_END_SILENCE_MS, idle_seconds: 0, barge_in: true }
+        Self { end_silence_ms: LIVE_END_SILENCE_MS, idle_seconds: 0, barge_in: true }
     }
 }
 

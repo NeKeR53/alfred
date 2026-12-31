@@ -15,8 +15,8 @@ use serde_json::{json, Value};
 use super::consent;
 use super::questions::{self, Browse, Question, SpokenPreview};
 use super::{contents, gestures, hearing, live, media_words, player, tell, Effect, Phase, Pill, Surface};
-pub(super) use super::api::{bare_words, POLITE};
-pub(crate) use super::api::{bare, names_music};
+pub(super) use crate::ai::api::{bare_words, COURTESIES};
+pub(crate) use crate::ai::api::{bare, names_music};
 use crate::kernel::error::{AppError, AppResult};
 use crate::desk::api::Desk;
 use super::ties::laya;
@@ -1087,7 +1087,7 @@ pub(super) fn carry_out(state: &Arc<AppState>, order: Order) {
         Order::ListenStart => {
             let state = state.clone();
             super::background(async move {
-                if let Err(error) = state.port::<dyn crate::entry::api::Commands>().command(&state, "meetings.record.start", json!({})).await {
+                if let Err(error) = state.port::<dyn crate::kernel::contracts::app::Commands>().command(&state, "meetings.record.start", json!({})).await {
                     hearing::failed(&state, tell::MEETING_TARGET, &crate::kernel::i18n::translate(&error.message));
                 }
             });
@@ -1142,7 +1142,7 @@ pub(super) fn carry_out(state: &Arc<AppState>, order: Order) {
 fn command(state: &Arc<AppState>, name: &'static str, args: Value) {
     let state = state.clone();
     super::background(async move {
-        if let Err(error) = state.port::<dyn crate::entry::api::Commands>().command(&state, name, args).await {
+        if let Err(error) = state.port::<dyn crate::kernel::contracts::app::Commands>().command(&state, name, args).await {
             tell::card(&state, &crate::kernel::i18n::translate(&error.message), true);
         }
     });
@@ -1264,7 +1264,7 @@ pub async fn agent_tool(state: &Arc<AppState>, conversation: &str, args: &Value)
         "show_stack" => Some(Order::ShowStack),
         "hush" => Some(Order::Hush),
         // Par le chemin de `meeting_start` : sa case « Accès au micro » et sa carte valent ici aussi.
-        "listen_start" => return state.port::<dyn crate::entry::api::Commands>().tool(state, conversation, "meeting_start", &json!({})).await,
+        "listen_start" => return state.port::<dyn crate::kernel::contracts::app::Commands>().tool(state, conversation, "meeting_start", &json!({})).await,
         "listen_stop" => Some(Order::ListenStop),
         "show_meeting" => Some(Order::ShowMeeting),
         "start_conversation" => Some(Order::StartConversation),

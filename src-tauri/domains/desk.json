@@ -6,9 +6,6 @@
     "voice"
   ],
   "todo": {
-    "rising": [
-      "pill"
-    ],
     "mixed": [
       "fake.rs",
       "native/mac.rs",

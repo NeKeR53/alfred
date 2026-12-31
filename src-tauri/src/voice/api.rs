@@ -21,6 +21,7 @@ use tokio::sync::oneshot;
 
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;
+pub use crate::kernel::contracts::user::TurnOrigin as Origin;
 
 /// Dire une phrase à voix haute.
 pub trait Speech: Send + Sync {
@@ -202,18 +203,6 @@ pub enum VoiceError {
     NotListening,
     #[error("moteur vocal arrêté")]
     Closed,
-}
-
-/// D’où vient la demande à laquelle un tour répond (AP-134).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Origin {
-    /// L’utilisateur a parlé : il attend sa réponse à voix haute.
-    Voice,
-    /// L’utilisateur a écrit : sa réponse se lit.
-    Typed,
-    /// Personne ne l’attend : automatisation, message d’un autre agent.
-    Background,
 }
 
 /// Qui parle, et d’où vient la phrase (AP-66).

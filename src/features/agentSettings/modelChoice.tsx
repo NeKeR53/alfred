@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Setting, SettingMenuSection, SettingSelectPart } from "socle-ui";
 import { type AlfredMessages, messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
+import type { Provider } from "../../lib/harnessTypes";
 import { useShell } from "../../shell/store";
 import {
   ALL_PROVIDERS,
@@ -17,7 +18,6 @@ import {
   type ModelChoice,
   modelOptionLabel,
   PROVIDER_LABEL,
-  type Provider,
   type ShownModels,
   shownModelsOf,
   useInstalledProviders,

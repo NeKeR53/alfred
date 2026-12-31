@@ -9,7 +9,7 @@ import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
 import type { RubricView } from "../../shell/types";
 import { useWorks } from "../aiModels/api";
-import { LIVE_DEFAULTS, useLiveSettings } from "../pill/api";
+import { LIVE_DEFAULTS, useLiveSettings } from "./liveSettings";
 import { useVoiceRubric } from "./rubric";
 import { useVoice } from "./store";
 

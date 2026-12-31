@@ -5,10 +5,10 @@
  */
 
 import { messages } from "../../../i18n";
-import { inTauri, toError } from "../../../lib/native";
+import { inTauri } from "../../../lib/native";
 import { windowOwned } from "../../../lib/windowOwned";
 import { isSecondaryWindow } from "../../../shell/pageWindowMode";
-import { core, coreEvents } from "../core";
+import { core, coreEvents, spawnAgentSession } from "../core";
 import type {
   Autonomy,
   HarnessEvent,
@@ -92,13 +92,10 @@ export function releaseOrphans(): Promise<void> {
  */
 async function startSession(args: Record<string, unknown>): Promise<{ handle: string; sessionId?: string | null }> {
   if (!inTauri) return core.agentsStart(args);
-  const { Channel, invoke: tauriInvoke } = await import("@tauri-apps/api/core");
-  const channel = new Channel<Incoming>();
-  channel.onmessage = deliver;
   try {
-    return await tauriInvoke("alfred_agent_spawn", { args, onEvent: channel });
+    return await spawnAgentSession<Incoming, { handle: string; sessionId?: string | null }>(args, deliver);
   } catch (error) {
-    throw toError(error);
+    throw core.toError(error);
   }
 }
 

@@ -19,7 +19,7 @@ use super::{config, LibraryVoice, VoiceConfig};
 use super::api::audio::to_i16;
 use crate::ai::api::{Capability, LocalModels};
 use crate::meetings::api::Recording;
-use crate::pill::api::Presence;
+use crate::kernel::contracts::user::Presence;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
@@ -461,7 +461,7 @@ fn sweep(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         if entry.file_name().to_string_lossy().starts_with(DRAFT) {
-            crate::kernel::best_effort::remove_file(&entry.path());
+            crate::kernel::adapters::best_effort::remove_file(&entry.path());
         }
     }
 }
@@ -508,7 +508,7 @@ fn decoded(input: &Path, scratch_dir: &Path, meetings: &dyn Recording) -> AppRes
         full = heard.len() >= IMPORT_AT_MOST;
         !full
     });
-    crate::kernel::best_effort::remove_file(&scratch);
+    crate::kernel::adapters::best_effort::remove_file(&scratch);
     if let Err(error) = done {
         if !full {
             return Err(unreadable(error));
@@ -630,7 +630,7 @@ fn remove(state: &AppState, id: &str) -> AppResult<Value> {
         if config.main_voice.as_deref() == Some(voice.id.as_str()) {
             config.main_voice = None;
         }
-        crate::kernel::best_effort::remove_file(&file_of(state, &voice.id));
+        crate::kernel::adapters::best_effort::remove_file(&file_of(state, &voice.id));
         Ok(())
     })?;
     list(state)

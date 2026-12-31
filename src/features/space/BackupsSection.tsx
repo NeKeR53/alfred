@@ -33,9 +33,9 @@ import type { Snapshot } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
+import { moduleTile } from "../../shell/moduleTile";
 import { notify } from "../../shell/notifications";
 import type { RubricView } from "../../shell/types";
-import { moduleTile } from "../modules/api";
 import { core, coreEvents } from "./core";
 import { LoadingRows } from "./SpaceSettings";
 

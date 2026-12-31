@@ -1,19 +1,5 @@
 {
   "name": "kernel",
   "layer": "kernel",
-  "role": "Ce que tout le monde peut citer : erreurs, textes, base du poste, état, événements, ports.",
-  "todo": {
-    "mixed": [
-      "app_db.rs",
-      "atomic.rs",
-      "best_effort.rs",
-      "blocking.rs",
-      "kept_json.rs",
-      "layout.rs",
-      "quiet.rs",
-      "reach.rs",
-      "space.rs",
-      "space/database.rs"
-    ]
-  }
+  "role": "Ce que tout le monde peut citer : erreurs, textes, base du poste, état, événements, ports."
 }

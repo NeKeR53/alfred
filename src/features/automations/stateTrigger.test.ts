@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { triggerLabel } from "./core";
+import { triggerLabel } from "./labels";
 
 it("dit en clair le déclencheur « un état change »", () => {
   expect(triggerLabel({ kind: "state", state: "jira/tickets-du-filtre", params: { jql: "assignee = moi" } })).toBe(

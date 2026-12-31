@@ -376,3 +376,23 @@ pub fn clock(ms: i64) -> String {
 }
 
 pub use crate::voice::api::{audio::to_i16, mic_help};
+
+/// L’écran d’une réunion : ce que la pastille en montre à mesure qu’elle avance.
+pub trait MeetingScreen: Send + Sync {
+    /// La réunion a changé, ou vient de se montrer : ses questions sur les voix se revoient.
+    fn meeting_changed(&self, state: &AppState, meeting: &str);
+    /// Propose de garder la voix qui vient d’être nommée.
+    fn offer_voice(&self, state: &Arc<AppState>, meeting: &str, name: &str);
+    /// Une réunion effacée ne reste pas à l’écran.
+    fn forget_meeting(&self, state: &AppState, meeting: &str);
+    /// L’enregistrement est fini : dit ce qui est gardé, avant toute analyse.
+    fn recording_kept(&self, state: &AppState, meeting: &str);
+    /// La suite de la réunion est préparée : un choix à faire, une panne, ou rien.
+    fn follow_up_ready(&self, state: &Arc<AppState>, meeting: &str, proposals: usize, failed: bool);
+    /// Au lancement : la suite encore à choisir revient, sans s’ouvrir.
+    fn restore_follow_up(&self, state: &AppState, meeting: &str);
+    /// Une phrase sur cette réunion ; un clic l’ouvre.
+    fn meeting_says(&self, state: &AppState, meeting: &str, phrase: &str);
+    /// Plus rien à choisir pour cette réunion.
+    fn withdraw_follow_up(&self, state: &AppState, meeting: &str);
+}

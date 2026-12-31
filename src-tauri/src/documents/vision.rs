@@ -523,8 +523,8 @@ fn describe_with(state: &AppState, backend: &VisionBackend, bytes: &[u8], sha256
     let reply = ask_with(state, backend, bytes, SYSTEM, DESCRIBE)?;
     if let Some(file) = file {
         // Un cache qui ne s’écrit pas ne fait pas échouer la description.
-        crate::kernel::best_effort::create_dir_all(&cache_dir(&state.data_dir));
-        crate::kernel::best_effort::write(&file, json!({ "text": reply.text, "model": reply.model }).to_string());
+        crate::kernel::adapters::best_effort::create_dir_all(&cache_dir(&state.data_dir));
+        crate::kernel::adapters::best_effort::write(&file, json!({ "text": reply.text, "model": reply.model }).to_string());
     }
     Ok((reply, false))
 }

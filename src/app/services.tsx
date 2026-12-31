@@ -13,7 +13,7 @@ import { SecretRevealHost } from "../features/vault/SecretReveal";
 import { watchMeetingMic } from "../features/voice/meetingMic";
 import { messages, useT } from "../i18n";
 import { errorMessage } from "../lib/errors";
-import { catchUpRequests, inTauri, invoke, noteRequest, notifySystem, onNativeEvent } from "../lib/native";
+import { inTauri } from "../lib/native";
 import { answerThemeRequest } from "../shell/agentThemes";
 import { onCoreCatchUp } from "../shell/coreLag";
 import { frameErrors } from "../shell/frameErrors";
@@ -38,6 +38,7 @@ import {
 } from "../shell/pageSnapshot";
 import { pageWindowReference } from "../shell/pageWindowMode";
 import { useShell } from "../shell/store";
+import { appCore } from "./core";
 
 interface PermissionRequest {
   requestId: string;
@@ -49,12 +50,11 @@ interface PermissionRequest {
 /** Relance Alfred sur sa nouvelle version (commande Tauri `alfred_restart`). */
 async function relaunch() {
   if (!inTauri) return;
-  const { invoke: tauriInvoke } = await import("@tauri-apps/api/core");
-  await tauriInvoke("alfred_restart").catch(() => undefined);
+  await appCore.restart().catch(() => undefined);
 }
 
 function resolve(requestId: string, result: unknown) {
-  return invoke("ui.resolve", { requestId, result }).catch(() => undefined);
+  return appCore.uiResolve({ requestId, result }).catch(() => undefined);
 }
 
 /** Élément choisi pour la capture d’un panneau : présent seulement si l’agent l’a donné (même `null`). */
@@ -63,7 +63,7 @@ function chosen(request: { selection?: unknown }): { value: unknown } | undefine
 }
 
 function reject(requestId: string, error: unknown) {
-  return invoke("ui.resolve", { requestId, error: errorMessage(error) }).catch(() => undefined);
+  return appCore.uiResolve({ requestId, error: errorMessage(error) }).catch(() => undefined);
 }
 
 /**
@@ -71,7 +71,7 @@ function reject(requestId: string, error: unknown) {
  * répond pas la laisse à une autre fenêtre (ou au délai du cœur), qui en rendra l’erreur.
  */
 function claim(requestId: string): Promise<boolean> {
-  return invoke<boolean>("ui.claim", { requestId }).catch(() => false);
+  return appCore.uiClaim<boolean>({ requestId }).catch(() => false);
 }
 
 /**
@@ -113,9 +113,9 @@ function bind() {
   if (bound) return;
   bound = true;
   // Événements perdus : les demandes qui attendent toujours arrivent quand même, et les états affichés se relisent.
-  onCoreCatchUp(catchUpRequests);
+  onCoreCatchUp(appCore.catchUpRequests);
   onCoreCatchUp(rereadStates);
-  onNativeEvent("function:call", async (payload) => {
+  appCore.onFunctionCall(async (payload) => {
     const call = payload as {
       requestId: string;
       function: string;
@@ -144,7 +144,7 @@ function bind() {
     );
   });
   // Code Mode (`alfred run`) : une seule interface exécute le code de l’agent, dans un cadre neuf.
-  onNativeEvent("agent:code", async (payload) => {
+  appCore.onAgentCode(async (payload) => {
     const request = payload as { requestId: string; run: string; key: string; input: unknown; timeoutMs: number };
     const claimed = await claim(request.requestId);
     if (!claimed) return;
@@ -153,11 +153,11 @@ function bind() {
       (error) => reject(request.requestId, error),
     );
   });
-  onNativeEvent("agent:codeCancel", cancelAgentCode);
-  onNativeEvent("function:cancel", cancelPassage);
+  appCore.onAgentCodeCancel(cancelAgentCode);
+  appCore.onFunctionCancel(cancelPassage);
   bindAgentApp();
   // Thèmes de l’agent : une seule interface lit, vérifie, enregistre ou active ; les autres fenêtres suivent.
-  onNativeEvent("agent:theme", async (payload) => {
+  appCore.onAgentTheme(async (payload) => {
     const request = payload as Parameters<typeof answerThemeRequest>[0] & { requestId: string };
     const claimed = await claim(request.requestId);
     if (!claimed) return;
@@ -168,7 +168,7 @@ function bind() {
   });
   // Vue de conversation ouverte par l’agent (`alfred view open`) : une seule interface l’enregistre avec la conversation.
   bindConversationViews();
-  onNativeEvent("agent:view", async (payload) => {
+  appCore.onAgentView(async (payload) => {
     const request = payload as ViewRequest & { requestId: string };
     const claimed = await claim(request.requestId);
     if (!claimed) return;
@@ -178,19 +178,19 @@ function bind() {
     );
   });
   // Un état ou une entité a changé dans le cœur : les pages abonnées qui en dépendent se relisent, sans requête.
-  onNativeEvent("states:changed", receiveStatesChanged);
-  onNativeEvent("agent:frameErrors", (payload) => {
+  appCore.onStatesChanged(receiveStatesChanged);
+  appCore.onAgentFrameErrors((payload) => {
     const request = payload as { requestId: string; module?: string | null };
     const errors = [...frameErrors.entries()]
       .filter(([reference]) => !request.module || reference.startsWith(`${request.module}/`))
       .map(([page, error]) => ({ page, ...error }));
     void resolve(request.requestId, errors);
   });
-  onNativeEvent("agent:pageLogs", (payload) => {
+  appCore.onAgentPageLogs((payload) => {
     const request = payload as FrameLogQuery & { requestId: string };
     void resolve(request.requestId, readFrameLogs(request));
   });
-  onNativeEvent("agent:pageSnapshot", async (payload) => {
+  appCore.onAgentPageSnapshot(async (payload) => {
     const request = payload as { requestId: string; page: string; examples?: boolean; selection?: unknown };
     // Une seule interface capture la page, même si plusieurs fenêtres sont ouvertes.
     if (!(await claimCapture(request.requestId))) return;
@@ -201,7 +201,7 @@ function bind() {
       (error) => reject(request.requestId, error),
     );
   });
-  onNativeEvent("agent:pageScreenshot", async (payload) => {
+  appCore.onAgentPageScreenshot(async (payload) => {
     const request = payload as {
       requestId: string;
       page: string;
@@ -230,7 +230,7 @@ function bind() {
     );
   });
   // Essai de l’action principale pour `verify` : la page, dans un cadre d’essai invisible, appuie son bouton plein.
-  onNativeEvent("agent:pagePress", async (payload) => {
+  appCore.onAgentPagePress(async (payload) => {
     const request = payload as { requestId: string; page: string; examples?: boolean; selection?: unknown };
     if (!(await claimCapture(request.requestId))) return;
     withinHidden(
@@ -241,7 +241,7 @@ function bind() {
     );
   });
   // Examen des pages pour `check` : chaque page mesurée dans des cadres invisibles, une page après l’autre.
-  onNativeEvent("agent:pageReview", async (payload) => {
+  appCore.onAgentPageReview(async (payload) => {
     const request = payload as {
       requestId: string;
       pages?: { page: string; examples?: boolean; panel?: boolean }[];
@@ -253,13 +253,13 @@ function bind() {
     );
   });
   // Réglages faits par l’agent (coffre, validation d’un client, accord d’accès) : l’utilisateur en est informé.
-  onNativeEvent("agent:notice", (payload) => {
+  appCore.onAgentNotice((payload) => {
     const notice = payload as { title: string; description?: string };
     notify({ title: notice.title, description: notice.description, tone: "info", source: messages().shell.agent });
   });
   // Nouvelle version d’Alfred déposée pendant qu’il tourne (socle-ui republié, redéploiement) : la fenêtre
   // principale propose de relancer ; la notification reste jusqu’au choix.
-  onNativeEvent("app:updated", () => {
+  appCore.onAppUpdated(() => {
     if (pageWindowReference() || isAgentsWindow()) return;
     const text = messages().shell.services;
     notify({
@@ -283,7 +283,7 @@ function bind() {
     if (isMain() || watched) notify({ ...notification, ...(watched ? {} : { quiet: true }) });
   };
   // Notification venue du code d’un module hors page (`alfred.notify` en Python, script) : comme `shell.notify`.
-  onNativeEvent("module:notify", (payload) => {
+  appCore.onModuleNotify((payload) => {
     const message = payload as {
       module: string;
       title: string;
@@ -293,10 +293,10 @@ function bind() {
     const module = useShell.getState().snapshot?.modules.find((candidate) => candidate.id === message.module)?.name;
     const description = message.description ?? undefined;
     tellOnce({ title: message.title, description, tone: message.tone ?? "info", source: module ?? message.module });
-    if (isMain()) void notifySystem(message.title, description).catch(() => false);
+    if (isMain()) void appCore.notifySystem(message.title, description).catch(() => false);
   });
   // Une tâche de fond se termine pendant que l’utilisateur fait autre chose : il en est prévenu.
-  onNativeEvent("jobs:finished", (payload) => {
+  appCore.onJobsFinished((payload) => {
     const job = payload as { title: string; status: "done" | "failed"; error?: string; module: string };
     const module = useShell.getState().snapshot?.modules.find((candidate) => candidate.id === job.module)?.name;
     const text = messages().shell.services;
@@ -307,7 +307,7 @@ function bind() {
       source: module ?? job.module,
     });
   });
-  onNativeEvent("permission:ask", (payload) => {
+  appCore.onPermissionAsk((payload) => {
     const request = payload as PermissionRequest;
     if (permissionListeners.size === 0) waitingPermissions.push(request);
     for (const listener of permissionListeners) listener(request);
@@ -358,10 +358,10 @@ export function ShellServices() {
     if (waitingPermissions.length) setQueue((current) => [...current, ...waitingPermissions.splice(0)]);
     // Une fenêtre ouverte pendant qu’une question attend (fenêtre de page) l’affiche aussi : la réponse donnée
     // ici ou ailleurs la retire partout.
-    void invoke<PermissionRequest[]>("ui.waiting", { name: "permission:ask" }).then(
+    void appCore.uiWaiting<PermissionRequest[]>({ name: "permission:ask" }).then(
       (answer) => {
         const waiting = Array.isArray(answer) ? answer : [];
-        for (const request of waiting) noteRequest(request.requestId);
+        for (const request of waiting) appCore.noteRequest(request.requestId);
         setQueue((current) => [
           ...current,
           ...waiting.filter((request) => !current.some((known) => known.requestId === request.requestId)),
@@ -370,7 +370,7 @@ export function ShellServices() {
       () => undefined,
     );
     // Tranchée ailleurs (une autre fenêtre, ou un délai dépassé) : la demande ne reste pas affichée ici.
-    const stopResolved = onNativeEvent("ui:resolved", (payload) => {
+    const stopResolved = appCore.onUiResolved((payload) => {
       const { requestId } = payload as { requestId: string };
       setQueue((current) => current.filter((item) => item.requestId !== requestId));
     });

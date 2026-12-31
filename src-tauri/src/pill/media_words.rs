@@ -5,7 +5,7 @@
 //! « précédente » n’en sont pas : elles changent de contenu. « La deux » n’est pas un instant : un instant a une unité.
 
 use super::consent;
-use super::orders::{Order, POLITE};
+use super::orders::{Order, COURTESIES};
 
 /// Le saut de « avance » et « recule » sans durée.
 pub(super) const STEP: i32 = 10;
@@ -144,7 +144,7 @@ fn words(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut at = 0;
     while at < words.len() {
-        let polite = POLITE.iter().find_map(|phrase| {
+        let polite = COURTESIES.iter().find_map(|phrase| {
             let length = phrase.split(' ').count();
             (words.len() >= at + length && phrase.split(' ').zip(&words[at..]).all(|(expected, word)| expected == word)).then_some(length)
         });

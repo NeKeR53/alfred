@@ -20,12 +20,13 @@ import { inTauri, pickFolder } from "../../lib/native";
 import { useRetain } from "../../shell/domainStore";
 import { dropIsWithin, pageTakesDrop } from "../../shell/fileDrop";
 import { notify } from "../../shell/notifications";
+import { openSettings } from "../../shell/openSettings";
 import { isCreator, useShell } from "../../shell/store";
 import { ALFRED_AGENT, BUILDER_AGENT, knownAgents, rosterStore, workingAgents } from "../roster/api";
-import { openSettings } from "../settings/api";
 import { DictationButton, spokenContext, useVoice } from "../voice/api";
 import { useConversationLabel } from "./agentLabel";
 import { appliedAutonomy, chosenAutonomy } from "./autonomy";
+import { currentWebview } from "./core";
 import { blankDraft, type ComposerDraft, hasDraft, useComposerDrafts, useComposerLocked } from "./drafts";
 import {
   attachmentsFromPaths,
@@ -58,12 +59,6 @@ const AUTONOMIES: Autonomy[] = ["ask", "auto", "strict", "workspace"];
 
 /** Actions du store des brouillons (stables), lues hors du composant : React Compiler y refuse `useComposerDrafts.getState()`. */
 const draftActions = () => useComposerDrafts.getState();
-
-/** Vue Tauri de la fenêtre, chargée à la demande : React Compiler 1.0 refuse `import()` dans un composant. */
-async function currentWebview() {
-  const { getCurrentWebview } = await import("@tauri-apps/api/webview");
-  return getCurrentWebview();
-}
 
 function failure(title: string, error: unknown) {
   notify({ title, description: errorMessage(error), tone: "error" });

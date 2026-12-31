@@ -17,5 +17,4 @@ pub(crate) mod verify;
 pub(crate) mod watchman;
 pub(crate) mod watchman_desktop;
 
-pub mod api;
 pub mod provide;

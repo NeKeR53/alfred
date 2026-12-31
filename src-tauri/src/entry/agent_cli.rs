@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
 
-pub use crate::entry::api::BRIDGE_METHOD;
+pub use crate::kernel::contracts::app::BRIDGE_METHOD;
 #[cfg(test)]
 use crate::agents::harness_commands::{is_alfred_line as is_alfred_command, is_alfred_powershell};
 use crate::kernel::error::{AppError, AppResult};

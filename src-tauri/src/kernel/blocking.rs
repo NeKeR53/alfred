@@ -41,9 +41,7 @@ where
 {
     match Handle::try_current() {
         Ok(handle) => handle.spawn(off_workers(future)),
-        Err(_) => tauri::async_runtime::handle()
-            .inner()
-            .spawn(off_workers(future)),
+        Err(_) => super::adapters::app_runtime::handle().spawn(off_workers(future)),
     }
 }
 

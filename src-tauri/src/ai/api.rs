@@ -14,6 +14,8 @@ use serde_json::{json, Value};
 use crate::kernel::error::{AppError, AppResult};
 use crate::space::api::ModuleManifest;
 use crate::kernel::state::AppState;
+use crate::kernel::text::plain;
+pub use crate::kernel::contracts::user::{Routed, Target};
 
 /// Où tourne une capacité d’IA, pour le cœur, un module ou la mémoire.
 pub trait Engines: Send + Sync {
@@ -492,23 +494,6 @@ pub enum Source {
     Depart,
 }
 
-/// Un agent choisi par l’aiguilleur.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Target {
-    pub id: String,
-    pub name: String,
-}
-
-/// Ce que l’aiguilleur a fait d’une demande : sa ligne dans le journal, et l’agent qui la reçoit seul (`None` : Alfred
-/// la traite).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Routed {
-    pub request: String,
-    pub target: Option<Target>,
-    /// La suite de l’échange en cours, sans aucun doute : il continue.
-    pub follows: bool,
-}
-
 /// Qui a confié une demande à un agent sans tour d’Alfred : l’aiguilleur, ou Alfred qui le corrige (`learned_correct`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum By {
@@ -782,4 +767,92 @@ pub enum Action {
     /// Alfred cherche ce qui aiderait.
     Help,
     Nothing,
+}
+
+/// Les mots des accords connus, pour `may_agree`.
+pub fn vocabulary<'a>(agreements: impl Iterator<Item = &'a str>) -> std::collections::HashSet<String> {
+    agreements.flat_map(plain).collect()
+}
+
+/// Politesses et tours qui ne changent pas l’ordre. Les plus longs d’abord.
+pub(crate) const COURTESIES: &[&str] = &[
+    "est ce que tu peux", "s il te plait", "s il vous plait", "tu veux bien", "vous pouvez", "tu peux", "vas y", "allez y", "du coup", "can you",
+    "por favor", "per favore", "please", "thanks", "thank you", "merci", "bitte", "danke", "gracias", "grazie", "stp", "svp", "alfred", "allez",
+    "okay", "ok", "juste", "alors", "donc", "maintenant", "bon", "now", "go fais le", "fais le", "fais ca", "let s",
+];
+
+/// Tours de plusieurs mots, lus comme un seul.
+const IDIOMS: &[(&str, &str)] = &[
+    ("ce que tu viens de fermer", "lastclosed"),
+    ("ce que je viens de fermer", "lastclosed"),
+    ("ce que j ai ferme", "lastclosed"),
+    ("ce que tu as ferme", "lastclosed"),
+    ("what i closed", "lastclosed"),
+    ("depuis le debut", "depuis"),
+    ("from the beginning", "depuis"),
+    ("conversation continue", "conversation continu"),
+    ("discussion continue", "conversation continu"),
+    ("continuous conversation", "conversation continu"),
+    ("conversacion continua", "conversacion continu"),
+    ("conversazione continua", "conversazione continu"),
+    ("en continu", "continu"),
+    ("de continu", "continu"),
+    ("de manera continua", "continu"),
+    ("in continuo", "continu"),
+    ("conversation vocale", "conversation"),
+    ("d apres", "suivante"),
+    ("d avant", "precedente"),
+    ("en arriere", "precedente"),
+    ("vuelve atras", "precedente"),
+    ("torna indietro", "precedente"),
+    ("go back", "precedente"),
+    ("en grand", "grand"),
+    ("full screen", "grand"),
+    ("en cours", "cours"),
+    ("tais toi", "tais"),
+    ("shut up", "tais"),
+    ("be quiet", "tais"),
+    ("sei still", "tais"),
+    ("stop talking", "tais"),
+    ("de parler", "parler"),
+    ("start over", "restart"),
+    ("mach weiter", "machweiter"),
+    ("hor auf", "arrete"),
+    ("deja de", "arrete"),
+    ("smetti di", "arrete"),
+    ("show me", "show"),
+];
+
+/// Les mots sans politesses, tours remplacés.
+pub(crate) fn bare_words(text: &str) -> Vec<String> {
+    let words = plain(text);
+    let mut out: Vec<String> = Vec::new();
+    let mut at = 0;
+    let starts = |at: usize, phrase: &str| {
+        let length = phrase.split(' ').count();
+        (words.len() >= at + length && phrase.split(' ').zip(&words[at..]).all(|(expected, word)| expected == word)).then_some(length)
+    };
+    while at < words.len() {
+        if let Some((length, token)) = IDIOMS.iter().find_map(|(phrase, token)| starts(at, phrase).map(|length| (length, *token))) {
+            out.extend(token.split(' ').map(str::to_string));
+            at += length;
+        } else if let Some(length) = COURTESIES.iter().find_map(|phrase| starts(at, phrase)) {
+            at += length;
+        } else {
+            out.push(words[at].clone());
+            at += 1;
+        }
+    }
+    out
+}
+
+/// Les mots sans politesses, pour relire un nom (« tu peux me montrer la photo de Boris »).
+pub fn bare(text: &str) -> String {
+    bare_words(text).join(" ")
+}
+
+/// La musique est-elle nommée ? « Pause », « suivante » seuls visent l’écran.
+pub fn names_music(said: &str) -> bool {
+    const MUSIC: &str = "musique chanson chansons morceau morceaux piste titre playlist album zik spotify podcast radio disque lecture son music song songs track tracks playback musik lied titel wiedergabe musica cancion tema pista reproduccion canzone brano pezzo riproduzione";
+    plain(said).iter().any(|word| MUSIC.split(' ').any(|known| known == word))
 }

@@ -1201,7 +1201,7 @@ fn heredoc_prefix(options: &StartOptions, windows: bool) -> Option<String> {
 
 /// Environnement du processus partagé : le `PATH` avec la CLI `alfred`, le même pour toutes les conversations.
 fn shared_env(launch: &Launch) -> Vec<(&'static str, String)> {
-    launch.state.port::<dyn crate::entry::api::AlfredCli>().harness_env(&launch.state, launch.port, "").into_iter().filter(|(name, _)| *name == "PATH").collect()
+    launch.state.port::<dyn crate::kernel::contracts::app::AlfredCli>().harness_env(&launch.state, launch.port, "").into_iter().filter(|(name, _)| *name == "PATH").collect()
 }
 
 fn base_config(options: &StartOptions) -> Value {
@@ -1393,7 +1393,7 @@ impl Codex {
         let env = launch
             .token
             .as_deref()
-            .map(|token| launch.state.port::<dyn crate::entry::api::AlfredCli>().harness_env(&launch.state, launch.port, token))
+            .map(|token| launch.state.port::<dyn crate::kernel::contracts::app::AlfredCli>().harness_env(&launch.state, launch.port, token))
             .unwrap_or_default();
         let config = session_config(options, &env);
         if config.as_object().is_some_and(|config| !config.is_empty()) {

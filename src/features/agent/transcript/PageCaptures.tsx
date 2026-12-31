@@ -14,7 +14,7 @@ export function PageCaptures({ captures }: { captures: readonly PageCapture[] })
   const { loadImage, files } = useConversationResources();
   const groups = captureGroups(captures);
   const byId = new Map(captures.map((capture) => [capture.id, capture]));
-  const { source, fetch } = useLoadedImages(
+  const { source, ask } = useLoadedImages(
     groups.flatMap((group) => group.shown.map((capture) => capture.image)),
     loadImage,
   );
@@ -36,7 +36,7 @@ export function PageCaptures({ captures }: { captures: readonly PageCapture[] })
       }))}
       onView={(image) => {
         const capture = byId.get(image.id);
-        if (capture) fetch(capture.image);
+        if (capture) ask(capture.image);
       }}
       onDownload={
         files

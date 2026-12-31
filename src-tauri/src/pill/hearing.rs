@@ -55,7 +55,7 @@ pub struct Big {
     pub view: Part,
 }
 
-pub use super::api::Part;
+pub use crate::kernel::contracts::user::Part;
 impl Pill {
     /// La réunion ou la conversation qui s’enregistre.
     pub(super) fn recording_meeting(&self) -> Option<String> {

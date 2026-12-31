@@ -8,8 +8,9 @@ vi.mock("../lib/native", async (importOriginal) => ({
 }));
 
 import { ActionBar } from "socle-ui";
-import { frameActions } from "../app/AppShell";
-import { type FrameIdentity, handleFrameRequest, releaseFrame } from "./frameBridge";
+import { frameActions } from "../app/SectionFrame";
+import { handleFrameRequest, releaseFrame } from "./frameBridge";
+import type { FrameIdentity } from "./frameIdentity";
 import { onTopBarAction, setTopBarActions, useTopBarActionStore } from "./topBarActions";
 
 const page: FrameIdentity = { kind: "page", module: "atom", reference: "atom/acces" };

@@ -151,13 +151,18 @@ impl Incoming {
 
     pub(in crate::ai) async fn discard(self) {
         drop(self.file);
-        crate::kernel::best_effort::remove_file_async(&self.path).await;
+        crate::kernel::adapters::best_effort::remove_file_async(&self.path).await;
     }
+}
+
+/// Retire un fichier écarté du cache, sans s’arrêter s’il résiste.
+pub(in crate::ai) fn reject_file(path: &Path) {
+    crate::kernel::adapters::best_effort::remove_file(path);
 }
 
 /// Retire un contenu reçu qui ne sera pas rangé.
 pub(in crate::ai) async fn reject(partial: &Path) {
-    crate::kernel::best_effort::remove_file_async(partial).await;
+    crate::kernel::adapters::best_effort::remove_file_async(partial).await;
 }
 
 /// Met un contenu reçu à sa place, et le fait désigner par `pointer`.
@@ -194,7 +199,7 @@ fn relative_blob(blob: &Path, pointer: &Path) -> PathBuf {
 /// `snapshots/<révision>/<fichier>` désigne `blobs/<etag>` par un lien relatif, comme la bibliothèque Python.
 /// Sous Windows, où un lien demande souvent des droits, le contenu est déplacé à la place.
 pub(in crate::ai) fn link(blob: &Path, pointer: &Path) -> std::io::Result<()> {
-    crate::kernel::best_effort::remove_file(pointer);
+    crate::kernel::adapters::best_effort::remove_file(pointer);
     let relative = relative_blob(blob, pointer);
     #[cfg(unix)]
     {
@@ -218,7 +223,7 @@ pub(in crate::ai) fn link_or_copy(blob: &Path, pointer: &Path) -> std::io::Resul
     }
     #[cfg(windows)]
     {
-        crate::kernel::best_effort::remove_file(pointer);
+        crate::kernel::adapters::best_effort::remove_file(pointer);
         let relative = relative_blob(blob, pointer);
         if std::os::windows::fs::symlink_file(&relative, pointer).is_ok() || std::fs::hard_link(blob, pointer).is_ok() {
             return Ok(());

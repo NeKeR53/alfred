@@ -5,8 +5,9 @@
  */
 import { type ReactNode, useEffect, useState } from "react";
 import { Alert, Button, Checkbox, CheckboxGroup, Code, PageSection, RadioButtonGroup, Separator } from "socle-ui";
-import { describeMemoryModel, markMemoryAnnounced } from "../../features/memory/core";
-import { useEditMemoryModel, useMemory } from "../../features/memory/MemorySettings";
+import { markMemoryAnnounced } from "../../features/memory/core";
+import { describeMemoryModel } from "../../features/memory/describe";
+import { useEditMemoryModel, useMemory } from "../../features/settings/MemorySettings";
 import { useT } from "../../i18n";
 import { Row, Stack, Text } from "../../kit";
 import { errorMessage } from "../../lib/errors";
