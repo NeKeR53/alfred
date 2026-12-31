@@ -8,10 +8,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde_json::{json, Value};
 
 use super::event::{AgentTask, HarnessEvent, TaskKind};
+use crate::agents::adapters::task_course_store as store;
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::state::AppState;
 
@@ -49,25 +50,12 @@ fn courses(state: &AppState) -> Arc<Courses> {
 }
 
 pub fn migrate(db: &Connection) -> AppResult<()> {
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS agent_tasks (
-           conversation TEXT NOT NULL, task_id TEXT NOT NULL, status TEXT NOT NULL,
-           started_at INTEGER NOT NULL, ended_at INTEGER, updated_at INTEGER NOT NULL,
-           task TEXT NOT NULL, items TEXT NOT NULL, cut INTEGER NOT NULL,
-           PRIMARY KEY (conversation, task_id));",
-    )?;
-    Ok(())
+    store::create_table(db)
 }
 
 /// À l’ouverture d’Alfred, un travail resté « en cours » est arrêté : son processus est parti avec l’instance d’avant.
 pub fn interrupt(db: &Connection) -> AppResult<()> {
-    db.execute(
-        "UPDATE agent_tasks SET status = 'stopped', ended_at = updated_at,
-           task = json_set(task, '$.status', 'stopped', '$.endedAt', updated_at, '$.stoppable', json('false'))
-         WHERE status = 'running'",
-        [],
-    )?;
-    Ok(())
+    store::stop_running(db)
 }
 
 /// Garde les derniers caractères d’un texte ; vrai si le début est parti.
@@ -219,17 +207,10 @@ fn unavailable() -> AppError {
 
 /// Faux : la conversation n’est pas enregistrée, rien n’est écrit.
 fn write(db: &Connection, conversation: &str, task_id: &str, waiting: &Waiting) -> AppResult<bool> {
-    let saved = db.prepare("SELECT 1 FROM conversations WHERE id = ?1")?.exists(params![conversation])?;
-    if !saved {
+    if !store::conversation_saved(db, conversation)? {
         return Ok(false);
     }
-    let known: Option<(String, String, bool)> = db
-        .query_row(
-            "SELECT task, items, cut FROM agent_tasks WHERE conversation = ?1 AND task_id = ?2",
-            params![conversation, task_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()?;
+    let known = store::known(db, conversation, task_id)?;
     let (task, mut items, mut cut) = match known {
         Some((task, items, cut)) => (serde_json::from_str::<Value>(&task).ok(), serde_json::from_str::<Vec<Value>>(&items)?, cut),
         None => (None, Vec::new(), false),
@@ -240,29 +221,22 @@ fn write(db: &Connection, conversation: &str, task_id: &str, waiting: &Waiting) 
         upsert(&mut items, &mut cut, item.clone());
     }
     let status = task["status"].as_str().unwrap_or("running").to_owned();
-    db.execute(
-        "INSERT INTO agent_tasks (conversation, task_id, status, started_at, ended_at, updated_at, task, items, cut)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-         ON CONFLICT (conversation, task_id) DO UPDATE SET status = excluded.status, started_at = excluded.started_at,
-           ended_at = excluded.ended_at, updated_at = excluded.updated_at, task = excluded.task, items = excluded.items, cut = excluded.cut",
-        params![
+    store::save(
+        db,
+        &store::Kept {
             conversation,
             task_id,
-            status,
-            task["startedAt"].as_i64().unwrap_or(0),
-            task["endedAt"].as_i64(),
-            super::event::now_ms() as i64,
-            task.to_string(),
-            serde_json::to_string(&items)?,
+            status: &status,
+            started_at: task["startedAt"].as_i64().unwrap_or(0),
+            ended_at: task["endedAt"].as_i64(),
+            updated_at: super::event::now_ms() as i64,
+            task: task.to_string(),
+            items: serde_json::to_string(&items)?,
             cut,
-        ],
+        },
     )?;
     if status != "running" {
-        db.execute(
-            "DELETE FROM agent_tasks WHERE conversation = ?1 AND status != 'running' AND task_id NOT IN (
-               SELECT task_id FROM agent_tasks WHERE conversation = ?1 AND status != 'running' ORDER BY ended_at DESC, rowid DESC LIMIT ?2)",
-            params![conversation, KEPT_FINISHED as i64],
-        )?;
+        store::prune_finished(db, conversation, KEPT_FINISHED as i64)?;
     }
     Ok(true)
 }
@@ -272,16 +246,14 @@ pub fn forget(state: &AppState, conversation: &str) -> AppResult<()> {
     let courses = courses(state);
     let _turn = courses.writing.lock().map_err(|_| unavailable())?;
     courses.waiting.lock().map_err(|_| unavailable())?.retain(|(owner, _), _| owner != conversation);
-    state.app_db.lock().map_err(|_| unavailable())?.execute("DELETE FROM agent_tasks WHERE conversation = ?1", params![conversation])?;
-    Ok(())
+    store::forget(&*state.app_db.lock().map_err(|_| unavailable())?, conversation)
 }
 
 /// Travaux d’une conversation, sans leur déroulé, du plus ancien au plus récent.
 pub fn list(state: &AppState, conversation: &str) -> AppResult<Value> {
     flush(state)?;
     let db = state.app_db.lock().map_err(|_| unavailable())?;
-    let mut statement = db.prepare("SELECT task FROM agent_tasks WHERE conversation = ?1 ORDER BY started_at, rowid")?;
-    let tasks = statement.query_map(params![conversation], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+    let tasks = store::tasks(&db, conversation)?;
     Ok(Value::Array(tasks.iter().filter_map(|task| serde_json::from_str(task).ok()).collect()))
 }
 
@@ -302,13 +274,7 @@ pub fn join(state: &AppState, conversation: &str, read: &mut Value) {
 pub fn course(state: &AppState, conversation: &str, task_id: &str) -> AppResult<Value> {
     flush(state)?;
     let db = state.app_db.lock().map_err(|_| unavailable())?;
-    let known: Option<(String, bool)> = db
-        .query_row(
-            "SELECT items, cut FROM agent_tasks WHERE conversation = ?1 AND task_id = ?2",
-            params![conversation, task_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
+    let known = store::items(&db, conversation, task_id)?;
     let (items, cut) = match known {
         // Illisible : une erreur, jamais un déroulé vide.
         Some((items, cut)) => (serde_json::from_str::<Vec<Value>>(&items)?, cut),
@@ -321,6 +287,7 @@ pub fn course(state: &AppState, conversation: &str, task_id: &str) -> AppResult<
 mod tests {
     use super::super::event::{Activity, ActivityKind, ActivityStatus, TaskStatus};
     use super::*;
+    use rusqlite::params;
 
     fn state(dir: &std::path::Path) -> Arc<AppState> {
         let state = AppState::new(dir).unwrap();

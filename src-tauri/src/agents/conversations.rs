@@ -1,6 +1,7 @@
 //! Conversations d’agents et fichiers échangés avec eux. Alfred garde un relevé compact de chaque conversation dans
 //! sa propre base ; le détail complet reste dans l’historique du harnais.
 
+use crate::agents::adapters::conversation_files as files;
 pub(crate) use crate::agents::api::safe_name;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -83,7 +84,7 @@ pub(crate) fn running(db: &rusqlite::Connection, space: &str) -> AppResult<Vec<R
 /// Dossier d’échange d’une conversation : collages longs, images collées, fichiers déposés sans chemin.
 pub(crate) fn exchange_dir(state: &AppState, conversation: &str) -> AppResult<PathBuf> {
     let dir = exchange_path(state, conversation)?;
-    std::fs::create_dir_all(&dir)?;
+    files::create_dir(&dir)?;
     Ok(dir)
 }
 
@@ -105,16 +106,13 @@ pub(crate) fn save_capture(state: &AppState, conversation: &str, encoded: &str) 
         return Err(AppError::new("Cette capture dépasse 20 Mo."));
     }
     let dir = exchange_dir(state, conversation)?.join("captures");
-    std::fs::create_dir_all(&dir)?;
+    files::create_dir(&dir)?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis())
         .unwrap_or_default();
-    let path = (0..)
-        .map(|index| dir.join(if index == 0 { format!("capture-{stamp}.png") } else { format!("capture-{stamp}-{index}.png") }))
-        .find(|candidate| !candidate.exists())
-        .unwrap_or_else(|| dir.join(format!("capture-{stamp}.png")));
-    std::fs::write(&path, bytes)?;
+    let path = files::free_path(|index| dir.join(if index == 0 { format!("capture-{stamp}.png") } else { format!("capture-{stamp}-{index}.png") }));
+    files::write(&path, &bytes)?;
     Ok(path)
 }
 
@@ -294,13 +292,8 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                 Some((stem, extension)) => (stem.to_string(), format!(".{extension}")),
                 None => (name.clone(), String::new()),
             };
-            let path = (0..)
-                .map(|index| {
-                    if index == 0 { dir.join(&name) } else { dir.join(format!("{stem}-{index}{extension}")) }
-                })
-                .find(|candidate| !candidate.exists())
-                .unwrap_or_else(|| dir.join(&name));
-            std::fs::write(&path, bytes)?;
+            let path = files::free_path(|index| if index == 0 { dir.join(&name) } else { dir.join(format!("{stem}-{index}{extension}")) });
+            files::write(&path, &bytes)?;
             Ok(json!({ "path": path.to_string_lossy(), "name": path.file_name().map(|n| n.to_string_lossy()) }))
         }),
         "files.stat" => crate::kernel::blocking::run(|| {
@@ -319,12 +312,12 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
         "files.open" | "files.reveal" => crate::kernel::blocking::run(|| {
             let reference: String = arg(args, "path")?;
             let base: Option<String> = opt_arg(args, "base")?;
-            crate::platform::host_open::open_with_system(&resolve_path(&reference, base.as_deref()), command == "files.reveal")?;
+            files::open_with_system(&resolve_path(&reference, base.as_deref()), command == "files.reveal")?;
             Ok(Value::Null)
         }),
         // Un lien d’un message (AP-166).
         "links.open" => match arg::<String>(args, "url") {
-            Ok(url) => crate::platform::links::open(&url).await.map(|()| Value::Null),
+            Ok(url) => files::open_link(&url).await.map(|()| Value::Null),
             Err(error) => Err(error),
         },
         "files.readImage" => crate::kernel::blocking::run(|| {
@@ -332,7 +325,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             let base: Option<String> = opt_arg(args, "base")?;
             let path = resolve_path(&reference, base.as_deref());
             let mime = shown_image(&path)?;
-            let encoded = base64::engine::general_purpose::STANDARD.encode(std::fs::read(&path)?);
+            let encoded = base64::engine::general_purpose::STANDARD.encode(files::contents(&path)?);
             Ok(json!({ "dataUrl": format!("data:{mime};base64,{encoded}") }))
         }),
         // Aperçu d’un document cité par l’agent (PDF) : contenu borné à 20 Mo.
@@ -369,8 +362,8 @@ fn shown_image(path: &Path) -> AppResult<&'static str> {
     if !mime.starts_with("image/") {
         return Err(AppError::new("Ce fichier n’est pas une image affichable."));
     }
-    let metadata = std::fs::metadata(path).map_err(|_| AppError::new(format!("Image introuvable : {}", path.display())))?;
-    if metadata.len() > 8 * 1024 * 1024 {
+    let found = files::found(path).ok_or_else(|| AppError::new(format!("Image introuvable : {}", path.display())))?;
+    if found.size > 8 * 1024 * 1024 {
         return Err(AppError::new("Cette image est trop volumineuse pour être affichée."));
     }
     Ok(mime)
@@ -392,24 +385,23 @@ pub(crate) fn file_to_show(reference: &str) -> AppResult<(PathBuf, u64)> {
     if !path.is_absolute() {
         return Err(AppError::new(format!("Fichier « {reference} » : donne son chemin complet.")));
     }
-    let metadata = std::fs::metadata(&path).map_err(|_| AppError::new(format!("Fichier introuvable : {}", path.display())))?;
-    if metadata.is_dir() {
+    let found = files::found(&path).ok_or_else(|| AppError::new(format!("Fichier introuvable : {}", path.display())))?;
+    if found.folder {
         return Err(AppError::new("Ce chemin est un dossier."));
     }
-    Ok((path, metadata.len()))
+    Ok((path, found.size))
 }
 
 /// Contenu d’un fichier cité, refusé au-delà de 20 Mo ou s’il s’agit d’un dossier.
 fn read_bounded(path: &Path) -> AppResult<Vec<u8>> {
-    let metadata =
-        std::fs::metadata(path).map_err(|_| AppError::new(format!("Fichier introuvable : {}", path.display())))?;
-    if metadata.is_dir() {
+    let found = files::found(path).ok_or_else(|| AppError::new(format!("Fichier introuvable : {}", path.display())))?;
+    if found.folder {
         return Err(AppError::new("Ce chemin est un dossier."));
     }
-    if metadata.len() > MAX_FILE_BYTES {
+    if found.size > MAX_FILE_BYTES {
         return Err(AppError::new("Ce fichier dépasse 20 Mo."));
     }
-    Ok(std::fs::read(path)?)
+    files::contents(path)
 }
 
 /// Écrit la copie choisie par l’utilisateur ; le dossier de destination doit exister.
@@ -417,22 +409,21 @@ fn save_copy(destination: &Path, bytes: &[u8]) -> AppResult<()> {
     if !destination.is_absolute() {
         return Err(AppError::new("Emplacement d’enregistrement invalide."));
     }
-    if destination.is_dir() {
+    if files::is_folder(destination) {
         return Err(AppError::new("Choisissez un nom de fichier, pas un dossier."));
     }
-    std::fs::write(destination, bytes)?;
-    Ok(())
+    files::write(destination, bytes)
 }
 
 /// Ce que l’interface sait d’un fichier avant de le joindre : existence, nature, taille, type.
 fn file_stat(path: &std::path::Path) -> Value {
-    let metadata = std::fs::metadata(path).ok();
+    let found = files::found(path);
     json!({
         "path": path.to_string_lossy(),
         "name": path.file_name().map(|name| name.to_string_lossy()),
-        "exists": metadata.is_some(),
-        "isDirectory": metadata.as_ref().is_some_and(|m| m.is_dir()),
-        "size": metadata.as_ref().map(|m| m.len()),
+        "exists": found.is_some(),
+        "isDirectory": found.as_ref().is_some_and(|found| found.folder),
+        "size": found.as_ref().map(|found| found.size),
         "mimeType": mime_of(path),
     })
 }

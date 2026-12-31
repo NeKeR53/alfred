@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
+use crate::agents::adapters::agent_notebook_files as notes;
 use crate::agents::adapters::agent_rules_store as store;
 use crate::agents::agent_roster::{agent_of, notebook_dir, ALFRED, BUILDER, CHANGED};
 use crate::kernel::error::{opt_arg, AppError, AppResult};
@@ -42,7 +43,7 @@ pub fn rules_path(space: &Space, agent: &str) -> PathBuf {
 
 /// Les règles de l’agent, telles qu’écrites ; vides s’il n’en a pas.
 pub fn read(space: &Space, agent: &str) -> String {
-    std::fs::read_to_string(rules_path(space, agent)).unwrap_or_default().trim().to_string()
+    notes::read_note(&rules_path(space, agent)).unwrap_or_default().trim().to_string()
 }
 
 // --------------------------------------------------------------------------------------------------------- La charte
@@ -72,15 +73,13 @@ pub fn charter_lines(space: &Space, agent: &str, delegate: bool) -> Vec<String> 
 
 /// Une ligne par script gardé : son chemin et sa première ligne de commentaire.
 fn script_index(notebook: &Path) -> Vec<String> {
-    let dir = notebook.join("scripts");
-    let Ok(entries) = std::fs::read_dir(&dir) else { return Vec::new() };
-    let mut found: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).filter(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "ts")).collect();
+    let mut found: Vec<PathBuf> = notes::files_in(&notebook.join("scripts")).into_iter().filter(|path| path.extension().is_some_and(|ext| ext == "ts")).collect();
     found.sort();
     found
         .into_iter()
         .take(MAX_INDEXED)
         .map(|path| {
-            let first = std::fs::read_to_string(&path).ok().and_then(|text| text.lines().next().map(str::to_string)).unwrap_or_default();
+            let first = notes::read_note(&path).ok().and_then(|text| text.lines().next().map(str::to_string)).unwrap_or_default();
             let about = first.trim().strip_prefix("//").map(str::trim).unwrap_or("(sans description)");
             let about = if about.chars().count() > ABOUT_MAX { about.chars().take(ABOUT_MAX).collect::<String>() + "…" } else { about.to_string() };
             format!("- {} : {about}", path.display())
@@ -199,17 +198,10 @@ fn run(state: &AppState, conversation: &str, args: &Value) -> AppResult<Value> {
 
 fn write(space: &Space, agent: &str, text: &str) -> AppResult<()> {
     let path = rules_path(space, agent);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
     if text.is_empty() {
-        return match std::fs::remove_file(&path) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
-            _ => Ok(()),
-        };
+        return notes::erase_note(&path);
     }
-    std::fs::write(&path, format!("{text}\n"))?;
-    Ok(())
+    notes::write_note(&path, &format!("{text}\n"))
 }
 
 /// Les règles d’avant, si elles n’ont pas changé depuis le dernier changement.

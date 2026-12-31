@@ -14,17 +14,19 @@ use sha2::{Digest, Sha256};
 
 use super::{
     agent_dir, all, approval, built_in_id, emit_changed, find, fingerprint, lock_db, notebook_dir, set_approval, undo, write_files, Agent, ALFRED,
-    BUILDER, CHANGED, FILE,
+    BUILDER, CHANGED,
 };
+use crate::agents::adapters::agent_cards as cards;
+use crate::agents::adapters::agent_notebook_files as notes;
+use crate::agents::adapters::agent_trash_files as disk;
 use crate::agents::adapters::agent_trash_store as store;
-use crate::automations::api::{Dependency, Handover, Moved};
 use crate::functions::api::{Functions, Line};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::layout::LOCAL_DIR;
 use crate::kernel::space::{valid_id, Space};
 use crate::kernel::state::AppState;
 use crate::kernel::contracts::user::{Activity, Attention, Gone};
-use crate::agents::api::STOP_REQUEST;
+use crate::agents::api::{Dependency, Handover, Moved, STOP_REQUEST};
 use crate::skills::api::SkillKeys;
 
 /// Durée de la corbeille.
@@ -61,7 +63,7 @@ pub(crate) fn successor(state: &AppState, id: &str) -> String {
             return Ok(None);
         }
         let space = state.space()?;
-        if agent_dir(&space, id).join(FILE).is_file() {
+        if cards::has_card(&agent_dir(&space, id)) {
             return Ok(None);
         }
         let db = lock_db(state)?;
@@ -78,17 +80,13 @@ fn bin(state: &AppState, space: &Space) -> PathBuf {
 
 /// Les retraits de l’espace encore récupérables, du plus récent au plus ancien ; les plus vieux sont effacés ici.
 fn entries(state: &AppState, space: &Space) -> Vec<(PathBuf, Manifest)> {
-    let Ok(found) = std::fs::read_dir(bin(state, space)) else { return Vec::new() };
-    let mut entries: Vec<(PathBuf, Manifest)> = found
-        .flatten()
-        .filter_map(|entry| {
-            let text = std::fs::read_to_string(entry.path().join(MANIFEST)).ok()?;
-            Some((entry.path(), serde_json::from_str::<Manifest>(&text).ok()?))
-        })
+    let mut entries: Vec<(PathBuf, Manifest)> = disk::kept(&bin(state, space), MANIFEST)
+        .into_iter()
+        .filter_map(|(path, text)| Some((path, serde_json::from_str::<Manifest>(&text).ok()?)))
         .filter(|(path, manifest)| {
             let kept = crate::kernel::clock::now_millis() - manifest.at < KEPT_DAYS * DAY_MS;
             if !kept {
-                let _ = std::fs::remove_dir_all(path);
+                disk::erase_expired(path);
             }
             kept
         })
@@ -97,46 +95,8 @@ fn entries(state: &AppState, space: &Space) -> Vec<(PathBuf, Manifest)> {
     entries
 }
 
-/// Déplace un dossier, aussi d’un disque à l’autre ; rien s’il n’existe pas.
-fn shift(from: &Path, to: &Path) -> AppResult<()> {
-    if !from.is_dir() {
-        return Ok(());
-    }
-    if let Some(parent) = to.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    if to.exists() || std::fs::rename(from, to).is_err() {
-        crate::space::api::copy_dir(from, to)?;
-        std::fs::remove_dir_all(from)?;
-    }
-    Ok(())
-}
-
 fn local_dir(space: &Space, id: &str) -> PathBuf {
     space.root.join(LOCAL_DIR).join(super::DIR).join(id)
-}
-
-/// Fichiers d’un carnet, en chemins relatifs avec `/`.
-fn files(root: &Path, dir: &Path, found: &mut Vec<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            files(root, &path, found);
-        } else if let Ok(relative) = path.strip_prefix(root) {
-            found.push(relative.to_string_lossy().replace('\\', "/"));
-        }
-    }
-    found.sort();
-}
-
-fn move_file(from: &Path, to: &Path) -> AppResult<()> {
-    if let Some(parent) = to.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::copy(from, to)?;
-    std::fs::remove_file(from)?;
-    Ok(())
 }
 
 /// Les notes et scripts du carnet retiré passent au repreneur ; ses règles et sa boîte restent dans la corbeille.
@@ -144,7 +104,7 @@ fn move_file(from: &Path, to: &Path) -> AppResult<()> {
 fn hand_notes(space: &Space, from: &Path, agent: &str, heir: &str, manifest: &mut Manifest) -> AppResult<(HashMap<String, String>, Vec<String>)> {
     let target = notebook_dir(space, heir);
     let mut found = Vec::new();
-    files(from, from, &mut found);
+    disk::files_under(from, from, &mut found);
     let mut renames = HashMap::new();
     let mut left = Vec::new();
     for relative in found {
@@ -154,8 +114,8 @@ fn hand_notes(space: &Space, from: &Path, agent: &str, heir: &str, manifest: &mu
         let script = relative.strip_prefix("scripts/");
         let source = from.join(&relative);
         let mut place = relative.clone();
-        let same = |place: &str| std::fs::read(target.join(place)).ok() == std::fs::read(&source).ok();
-        if target.join(&place).exists() && !same(&place) {
+        let same = |place: &str| disk::same_content(&target.join(place), &source);
+        if disk::is_taken(&target.join(&place)) && !same(&place) {
             match script {
                 Some(name) => place = format!("scripts/{agent}-{name}"),
                 None => {
@@ -167,8 +127,8 @@ fn hand_notes(space: &Space, from: &Path, agent: &str, heir: &str, manifest: &mu
         if script.is_some() {
             renames.insert(format!("{agent}/{relative}"), format!("{heir}/{place}"));
         }
-        if !target.join(&place).exists() {
-            move_file(&source, &target.join(&place))?;
+        if !disk::is_taken(&target.join(&place)) {
+            disk::move_file(&source, &target.join(&place))?;
             manifest.moved_notes.push((relative, place));
         }
     }
@@ -254,7 +214,7 @@ fn named_by(state: &AppState, space: &Space, agent: &Agent) -> AppResult<Vec<Val
 fn scripts_of(space: &Space, id: &str) -> Vec<String> {
     let notebook = notebook_dir(space, id);
     let mut found = Vec::new();
-    files(&notebook, &notebook.join("scripts"), &mut found);
+    disk::files_under(&notebook, &notebook.join("scripts"), &mut found);
     found
 }
 
@@ -293,7 +253,7 @@ pub(super) fn retire(state: &AppState, id: &str, heir: Option<&str>) -> AppResul
     let card = agent_dir(&space, id);
     let notebook = local_dir(&space, id);
     let mut report = json!({ "id": id, "paused": [] });
-    if card.is_dir() || notebook.is_dir() {
+    if disk::has_folder(&card) || disk::has_folder(&notebook) {
         let agent = find(state, id)?;
         let name = agent.as_ref().map_or_else(|| id.to_string(), |agent| agent.definition.name.clone());
         // Lu à part : le verrou de la base ne doit pas durer pendant la lecture des dossiers.
@@ -310,7 +270,7 @@ pub(super) fn retire(state: &AppState, id: &str, heir: Option<&str>) -> AppResul
         // Vieux retraits effacés au passage.
         let _ = entries(state, &space);
         let kept = bin(state, &space).join(format!("{id}-{}", manifest.at));
-        std::fs::create_dir_all(&kept)?;
+        disk::create(&kept)?;
         let triggers = agent.as_ref().map(|agent| agent.definition.triggers.clone()).unwrap_or_default();
         let depending: Vec<Dependency> = state.port::<dyn Handover>().dependencies(state, &space, id, &triggers)?;
         let secrets = match &agent {
@@ -318,10 +278,10 @@ pub(super) fn retire(state: &AppState, id: &str, heir: Option<&str>) -> AppResul
             None => Vec::new(),
         };
         // Écrit avant de rien déplacer : une panne au milieu laisse un agent que `restore_agent` retrouve.
-        let list = |manifest: &Manifest| -> AppResult<()> { Ok(std::fs::write(kept.join(MANIFEST), serde_json::to_string_pretty(manifest)?)?) };
+        let list = |manifest: &Manifest| -> AppResult<()> { disk::write_list(&kept.join(MANIFEST), &serde_json::to_string_pretty(manifest)?) };
         list(&manifest)?;
-        shift(&card, &kept.join("card"))?;
-        shift(&notebook, &kept.join("notebook"))?;
+        disk::move_folder(&card, &kept.join("card"))?;
+        disk::move_folder(&notebook, &kept.join("notebook"))?;
         let mut left = Vec::new();
         let mut renames = HashMap::new();
         if let Some(heir) = heir {
@@ -374,7 +334,7 @@ pub(super) fn retire(state: &AppState, id: &str, heir: Option<&str>) -> AppResul
             // Ses consignes et ses règles ne sont pas recopiées : le repreneur les reprend s’il le faut.
             if heir.is_some() {
                 report["instructions"] = json!(agent.instructions.trim_end());
-                report["rules"] = json!(std::fs::read_to_string(kept.join("notebook/carnet").join(crate::agents::agent_rules::FILE)).unwrap_or_default().trim());
+                report["rules"] = json!(notes::read_note(&kept.join("notebook/carnet").join(crate::agents::agent_rules::FILE)).unwrap_or_default().trim());
                 report["hint"] = json!("Ses consignes et ses règles ne sont pas recopiées : reprends ce qui reste utile (`alfred propose_agent`, `alfred agent_rules`).");
             }
         }
@@ -401,18 +361,18 @@ pub fn restore(state: &AppState, id: &str) -> AppResult<Value> {
         return Err(AppError::new(format!("Rien à restaurer pour « {id} » : la corbeille garde un agent {KEPT_DAYS} jours.")));
     };
     let card = agent_dir(&space, id);
-    if card.join(FILE).exists() {
+    if cards::card_taken(&card) {
         return Err(AppError::new(format!("Un agent « {id} » existe déjà.")));
     }
-    shift(&kept.join("card"), &card)?;
+    disk::move_folder(&kept.join("card"), &card)?;
     let notebook = local_dir(&space, id);
-    shift(&kept.join("notebook"), &notebook)?;
+    disk::move_folder(&kept.join("notebook"), &notebook)?;
     if let Some(heir) = &manifest.heir {
         // Ce que le repreneur a gardé à jour (un curseur d’écoute) revient dans sa dernière version.
         let theirs = notebook_dir(&space, heir);
         for (mine, place) in &manifest.moved_notes {
-            if theirs.join(place).is_file() {
-                move_file(&theirs.join(place), &notebook_dir(&space, id).join(mine))?;
+            if disk::is_file(&theirs.join(place)) {
+                disk::move_file(&theirs.join(place), &notebook_dir(&space, id).join(mine))?;
             }
         }
         take_equipment(state, &space, heir, &manifest)?;
@@ -430,7 +390,7 @@ pub fn restore(state: &AppState, id: &str) -> AppResult<Value> {
     // La restauration n’est pas une modification à annuler.
     undo::forget(&*lock_db(state)?, &space, id)?;
     let changed = state.port::<dyn Handover>().take_back(state, &space, &manifest.automations)?;
-    std::fs::remove_dir_all(&kept)?;
+    disk::erase(&kept)?;
     let title = crate::kernel::i18n::fr(format!("Agent « {} » restauré", manifest.name));
     state.port::<dyn Functions>().record(state, Line { kind: "agent", subject: &format!("agent:{id}"), ok: true, duration_ms: None, summary: &title, detail: None });
     state.emit(CHANGED, Value::Null);
