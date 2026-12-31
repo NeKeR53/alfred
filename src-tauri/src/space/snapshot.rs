@@ -1,7 +1,10 @@
 //! Calculer la vue de l’espace : modules, menu, pages, fonctions et problèmes.
 
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::kernel::error::AppResult;
+use crate::space::{account_key, module_key, valid_id, AccountPage, Diagnostic, InstancesAs, Layout, ModuleManifest, ModuleSummary, Override, PageCheck, Placement, Problem, ResolvedFunction, ResolvedPage, ResolvedSection, Snapshot, Space, SpaceManifest};
 use crate::space::api::plugs::{held, AgentDeclarations, ModuleCode, ModuleModels, ModulePrograms, ModuleServices};
-use super::*;
 use super::adapters::page_files as files;
 
 /// Empreinte du code d’un module : chemin, taille et date de chaque fichier, dossiers cachés exceptés. Un fichier

@@ -1,6 +1,11 @@
 //! Lire et écrire les manifestes de l’espace : ce que la fiche d’un module tient du fichier verrouillé et des skills.
 
-use super::*;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use crate::kernel::error::{AppError, AppResult};
+use crate::kernel::space::check_id;
+use crate::space::{imported_refusal, FunctionDecl, Layout, ModuleManifest, Space, SpaceManifest, CLIENTS_DIR, LOCAL_DIR, MODULES_DIR, MODULE_FILE, SPACE_FILE};
 use super::adapters::store::{self, Unread};
 use super::api::plugs::{held, InstalledFrom, ModuleAdditions};
 

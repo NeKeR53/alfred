@@ -23,8 +23,6 @@ use crate::kernel::Base;
 const MAX_ROWS: usize = 5_000;
 /// Opérations de SQLite entre deux contrôles d’une requête suivie : quelques dixièmes de milliseconde de calcul.
 const WATCH_EVERY: i32 = 10_000;
-/// Préfixe des tables et des déclencheurs qu’Alfred gère lui-même dans la base de l’espace.
-pub const ALFRED_PREFIX: &str = "_alfred_";
 
 pub(crate) fn open(space: &Space) -> AppResult<Base> {
     space.open_database()
@@ -248,7 +246,7 @@ fn apply_module_migrations(space: &Space, module: &str, kept: &mut Option<Base>,
                 });
                 return Ok(applied_any);
             }
-            None => crate::space::backups::before_migration(space, module, &file),
+            None => super::backup_copies::before_migration(space, module, &file),
         }
         // Sa propre connexion : rien (table temporaire, réglage) ne passe d’une migration à la suivante.
         let db = open(space)?;
@@ -326,7 +324,7 @@ pub fn drop_module(space: &Space, module: &str) -> AppResult<()> {
     store::forget_migrations(&db, module)?;
     held::<dyn ModuleIndexes>().forget(space, module)?;
     // Ses fichiers partent avec ses tables ; les sauvegardes les gardent.
-    let files = crate::space::backups::files_root(space).join(module);
+    let files = space.files_root().join(module);
     if valid_id(module) && store::is_folder(&files) {
         store::remove_module_files(&files)?;
     }

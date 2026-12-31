@@ -1,7 +1,9 @@
 //! Ce qu’un module a le droit de faire dans la base de l’espace : ses tables, et elles seules.
 
-use super::space_db::ALFRED_PREFIX;
 use super::table_prefix;
+
+/// Préfixe des tables et des déclencheurs qu’Alfred gère lui-même dans la base de l’espace.
+const ALFRED_PREFIX: &str = "_alfred_";
 
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::space) enum Scope {
