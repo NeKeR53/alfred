@@ -46,10 +46,6 @@ pub trait Choices: Send + Sync {
     /// L’interrupteur « noté » de cette source (sans tenir compte d’une pause).
     fn noted(&self, state: &AppState, source: &str) -> AppResult<bool>;
     fn set_noted(&self, state: &AppState, source: &str, noted: bool) -> AppResult<()>;
-    /// Les services en ligne peuvent-ils travailler pour la mémoire ?
-    fn uses_online(&self, state: &AppState) -> AppResult<bool>;
-    /// L’utilisateur vient de choisir le modèle qui range.
-    fn allow_online(&self, state: &AppState) -> AppResult<()>;
 }
 
 /// L’index de recherche de la mémoire.

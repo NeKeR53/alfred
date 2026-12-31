@@ -4,14 +4,5 @@
   "role": "Commandes de l’ordinateur sans agent : son, minuteurs, applications.",
   "uses": [
     "voice"
-  ],
-  "todo": {
-    "mixed": [
-      "fake.rs",
-      "native/mac.rs",
-      "native/mod.rs",
-      "native/windows.rs",
-      "screen.rs"
-    ]
-  }
+  ]
 }

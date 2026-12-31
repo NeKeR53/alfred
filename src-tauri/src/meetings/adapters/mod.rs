@@ -8,4 +8,5 @@ pub(in crate::meetings) mod microphone;
 pub(in crate::meetings) mod scrub_store;
 pub(in crate::meetings) mod store;
 pub(in crate::meetings) mod system_user;
+pub(in crate::meetings) mod voice_listener;
 pub(in crate::meetings) mod voice_models;

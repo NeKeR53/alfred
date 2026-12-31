@@ -24,14 +24,6 @@ pub struct Responsible {
     pub triggers: Vec<String>,
 }
 
-/// Les automatisations qu’un changement d’état déclenche.
-pub trait StateTriggers: Send + Sync {
-    /// Automatisations actives déclenchées par un état : `(identifiant, { name, params, instance })`.
-    fn watched_states(&self, state: &AppState) -> Vec<(String, Value)>;
-    /// Un état annoncé a changé : les automatisations qu’il déclenche partent.
-    fn state_changed(&self, state: &Arc<AppState>, payload: &Value);
-}
-
 /// Lire les automatisations de l’espace.
 pub trait AutomationDirectory: Send + Sync {
     /// `(id, nom)`.

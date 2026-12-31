@@ -18,6 +18,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::adapters::shown_files;
 use super::questions::{Answer, Question, Show};
 use super::shown::{self, Seen};
 use crate::skills::api::{SessionGates, SkillCommands};
@@ -184,7 +185,7 @@ fn checked(state: &AppState, question: &Question, conversation: &str, agent: &st
         let space = state.space()?;
         let reference = state.port::<dyn crate::agents::api::Runs>().qualify_script(&space, agent, script);
         let path = state.port::<dyn crate::agents::api::Runs>().script_file(&space, &reference)?;
-        let code = std::fs::read_to_string(&path).map_err(|error| problem(format!("Lecture de {} impossible : {error}", path.display())))?;
+        let code = shown_files::utf8(&path).map_err(|error| problem(format!("Lecture de {} impossible : {error}", path.display())))?;
         if show.is_some() && !code.contains("shown") {
             return Err(problem(format!("Le script « {script} » n’utilise pas `input.shown`, le contenu montré : ce qui part doit en venir.")));
         }
@@ -357,10 +358,7 @@ async fn command(state: &Arc<AppState>, plan: &Plan, question: &Question, key: &
     let file = names_body_file(prepared).then(|| state.data_dir.join("cache").join(format!("envoi-{}.txt", question.id)));
     let ready = crate::kernel::blocking::run(|| -> AppResult<_> {
         if let (Some(file), Some(show)) = (&file, show) {
-            if let Some(dir) = file.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-            std::fs::write(file, &show.body)?;
+            shown_files::write_body(file, &show.body)?;
         }
         let path = file.as_deref().map(|file| file.to_string_lossy().to_string()).unwrap_or_default();
         fit(&*state.port::<dyn SkillCommands>(), &gate(state, &plan.conversation, &plan.agent)?, prepared, &Seen::of(question, show, &button(question, key)), show, &path)
@@ -383,7 +381,7 @@ async fn command(state: &Arc<AppState>, plan: &Plan, question: &Question, key: &
         }
     };
     if let Some(file) = file {
-        crate::kernel::blocking::run(|| drop(std::fs::remove_file(file)));
+        crate::kernel::blocking::run(|| shown_files::forget(&file));
     }
     outcome
 }

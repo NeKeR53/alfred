@@ -119,11 +119,7 @@ fn plain(text: &str, windows: bool) -> String {
 fn under(path: &str, dir: &Path, windows: bool) -> bool {
     let known = |path: &Path| plain(&super::real(path).to_string_lossy(), windows).trim_end_matches('/').to_string();
     // Un fichier à créer n’existe pas encore : son dossier se compare, liens suivis.
-    let target = Path::new(path);
-    let target = match (target.exists(), target.parent(), target.file_name()) {
-        (false, Some(parent), Some(name)) => super::real(parent).join(name),
-        _ => target.to_path_buf(),
-    };
+    let target = super::adapters::folders::real_of_new(Path::new(path));
     let (path, dir) = (known(&target), known(dir));
     path == dir || path.starts_with(&format!("{dir}/"))
 }

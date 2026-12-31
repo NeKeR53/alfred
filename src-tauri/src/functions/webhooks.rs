@@ -8,12 +8,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
 use axum::http::{HeaderMap, Method, StatusCode};
-use axum::response::{IntoResponse, Response};
-use axum::routing::get;
-use axum::Json;
 use serde_json::{json, Map, Value};
 
 use crate::functions::adapters::webhooks_store as store;
@@ -23,7 +18,7 @@ use crate::space::api::{ModuleManifest, WebhookDecl};
 use crate::kernel::state::AppState;
 
 /// Taille maximale du corps d’un appel.
-const BODY_LIMIT: usize = 2 * 1024 * 1024;
+pub(in crate::functions) const BODY_LIMIT: usize = 2 * 1024 * 1024;
 
 /// Au-delà, l’émetteur reçoit 202 et la fonction continue : la plupart des services abandonnent après 30 secondes et
 /// renvoient alors l’appel, ce qui la déclencherait deux fois.
@@ -109,20 +104,10 @@ pub(crate) fn verified(secret: &str, headers: &HeaderMap, query: &[(String, Stri
 // Réception
 // ---------------------------------------------------------------------------------------------------------------
 
-/// Routes HTTP locales de ce module.
-pub fn routes() -> axum::Router<Arc<AppState>> {
-    axum::Router::new()
-        // GET est accepté pour les services qui vérifient l’adresse avant d’y envoyer leurs événements.
-        .route("/hooks/{module}/{id}", get(receive).post(receive))
-        .layer(DefaultBodyLimit::max(BODY_LIMIT))
-}
+pub use crate::functions::adapters::http::webhook_routes as routes;
 
-fn reply(status: StatusCode, body: Value) -> Response {
-    (status, Json(body)).into_response()
-}
-
-fn not_found() -> Response {
-    reply(StatusCode::NOT_FOUND, json!({ "error": "Webhook inconnu." }))
+fn not_found() -> (StatusCode, Value) {
+    (StatusCode::NOT_FOUND, json!({ "error": "Webhook inconnu." }))
 }
 
 pub(crate) fn input_of(method: &Method, headers: &HeaderMap, query: &[(String, String)], body: &[u8]) -> Value {
@@ -146,14 +131,16 @@ pub(crate) fn input_of(method: &Method, headers: &HeaderMap, query: &[(String, S
     json!({ "method": method.as_str(), "query": query, "headers": visible, "body": body })
 }
 
-async fn receive(
-    State(state): State<Arc<AppState>>,
-    Path((module, id)): Path<(String, String)>,
-    method: Method,
-    RawQuery(raw_query): RawQuery,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
+/// Un appel reçu : sa preuve est vérifiée, puis sa fonction tourne. Rend le statut et le corps de la réponse.
+pub(in crate::functions) async fn receive(
+    state: &Arc<AppState>,
+    module: String,
+    id: String,
+    method: &Method,
+    headers: &HeaderMap,
+    raw_query: Option<&str>,
+    body: &[u8],
+) -> (StatusCode, Value) {
     // Espace fermé, module ou webhook non déclaré : 404, sans distinguer les cas.
     let Some(space) = state.try_space() else { return not_found() };
     if !valid_id(&module) || !valid_id(&id) {
@@ -167,14 +154,13 @@ async fn receive(
     let key = space.key();
     let hook = format!("{module}/{id}");
     let query: Vec<(String, String)> = raw_query
-        .as_deref()
         .map(|raw| url::form_urlencoded::parse(raw.as_bytes()).into_owned().collect())
         .unwrap_or_default();
 
-    let secret = read_secret(&state, &key, &hook).ok().flatten();
-    if !secret.is_some_and(|secret| verified(&secret, &headers, &query, &body)) {
+    let secret = read_secret(state, &key, &hook).ok().flatten();
+    if !secret.is_some_and(|secret| verified(&secret, headers, &query, body)) {
         crate::functions::journal(
-            &state,
+            state,
             "webhook",
             &hook,
             false,
@@ -182,11 +168,11 @@ async fn receive(
             crate::kernel::i18n::fr("refusé : preuve du secret absente ou invalide"),
             None,
         );
-        return reply(StatusCode::UNAUTHORIZED, json!({ "error": "Non autorisé." }));
+        return (StatusCode::UNAUTHORIZED, json!({ "error": "Non autorisé." }));
     }
-    mark_received(&state, &key, &hook);
+    mark_received(state, &key, &hook);
 
-    let input = input_of(&method, &headers, &query, &body);
+    let input = input_of(method, headers, &query, body);
     let reference = format!("{module}/{}", declaration.function);
     let summary = crate::kernel::i18n::fr(format!("reçu → fonction {reference}"));
     let started = Instant::now();
@@ -215,11 +201,11 @@ async fn receive(
         }
     });
     match tokio::time::timeout(SYNC_WAIT, task).await {
-        Ok(Ok(Ok(output))) => reply(StatusCode::OK, output),
+        Ok(Ok(Ok(output))) => (StatusCode::OK, output),
         Ok(Ok(Err(_))) | Ok(Err(_)) => {
-            reply(StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "La fonction du webhook a échoué." }))
+            (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": "La fonction du webhook a échoué." }))
         }
-        Err(_) => reply(StatusCode::ACCEPTED, json!({ "accepted": true })),
+        Err(_) => (StatusCode::ACCEPTED, json!({ "accepted": true })),
     }
 }
 

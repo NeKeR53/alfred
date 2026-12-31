@@ -7,7 +7,7 @@
 //! l’entrée), les suivantes y ajoutent un suffixe (`module/page@recette`). L’état d’une page, ses compteurs et ses
 //! réglages d’affichage suivent cette référence ; la migration garde donc celles d’avant (`…@compte`).
 
-use crate::space::api::plugs::{SERVICES};
+use crate::space::api::plugs::{held, ModuleServices};
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
@@ -179,7 +179,7 @@ impl Space {
     /// références, leur compte et leur nom par défaut.
     fn legacy_menu(&self, legacy: &[ResolvedSection], declared: &[ResolvedSection]) -> Vec<MenuPage> {
         let label_of = |module: &str, need: &str, instance: &str| -> String {
-            SERVICES.get().find(self, module, need)
+            held::<dyn ModuleServices>().find(self, module, need)
                 .ok()
                 .and_then(|client| {
                     client.accounts.iter().find(|known| known.id == instance).map(|known| known.label.clone())
@@ -361,7 +361,7 @@ impl Space {
         let mut waiting = None;
         for need in needs_of(template) {
             let follows = template.per_instance.as_deref() == Some(need.as_str());
-            match SERVICES.get().find(self, &template.module, &need) {
+            match held::<dyn ModuleServices>().find(self, &template.module, &need) {
                 // Sans compte à lui, sauf si l’utilisateur a choisi celui d’un autre service du même type.
                 Ok(client) if client.accounts.is_empty() && !tab.accounts.get(&need).is_some_and(|value| value.contains('/')) => {
                     if follows && waiting.is_none() {
@@ -378,7 +378,7 @@ impl Space {
                         }
                         // Le compte d’un autre service du même type.
                         Some((value, (Some(other), instance)))
-                            if SERVICES.get().compatible(self, &template.module, &need).iter().any(|candidate| {
+                            if held::<dyn ModuleServices>().compatible(self, &template.module, &need).iter().any(|candidate| {
                                 candidate.id == other && candidate.accounts.iter().any(|known| known.id == instance)
                             }) =>
                         {
@@ -476,8 +476,8 @@ impl Space {
             }
             let (other, instance) = split_account(value);
             let client = match other {
-                None => SERVICES.get().find(self, &template.module, need)?,
-                Some(other) => SERVICES.get().compatible(self, &template.module, need)
+                None => held::<dyn ModuleServices>().find(self, &template.module, need)?,
+                Some(other) => held::<dyn ModuleServices>().compatible(self, &template.module, need)
                     .into_iter()
                     .find(|candidate| candidate.id == other)
                     .ok_or_else(|| {

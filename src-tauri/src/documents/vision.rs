@@ -687,7 +687,7 @@ fn remove(state: &AppState, level: &'static Level) -> AppResult<()> {
             current.damaged = None;
         }
     }
-    level.spec.remove_from_cache(&crate::ai::api::hub_cache()).map_err(model_error)?;
+    level.spec.discard().map_err(model_error)?;
     let next = LEVELS.iter().find(|other| installed_level(other, &state.data_dir, None).is_some());
     set_choice(state, next.map_or(Value::Null, |other| json!(other.id)))?;
     state.emit("vision:changed", Value::Null);

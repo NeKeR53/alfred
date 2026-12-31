@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use serde_json::{json, Value};
 
 use crate::kernel::error::{AppError, AppResult};
-use crate::ai::api::{hub_cache, short_revision, Installed, LocalModels, ModelSpec};
+use crate::ai::api::{short_revision, Installed, LocalModels, ModelSpec};
 use crate::kernel::state::AppState;
 
 const WHISPER: &str = "ggerganov/whisper.cpp";
@@ -91,12 +91,13 @@ impl Level {
         self.spec.files[0]
     }
 
+    #[cfg(test)]
     fn installed_in(&self, hub_cache: &std::path::Path) -> Option<Installed> {
         self.spec.installed_in_any_snapshot(hub_cache)
     }
 
     pub fn installed(&self) -> Option<Installed> {
-        self.installed_in(&hub_cache())
+        self.spec.downloaded()
     }
 
     /// Le fichier ggml du niveau, s’il est téléchargé.

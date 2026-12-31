@@ -13,15 +13,10 @@
 
 #[rustfmt::skip]
 #[allow(clippy::all)]
-mod generated;
+pub(in crate::agents) mod generated;
 pub(crate) mod enclosure;
-#[cfg(windows)]
-pub(crate) mod enclosure_windows;
-#[cfg(any(windows, test))]
-mod program;
 mod mapping;
 mod pool;
-mod server;
 mod tasks;
 
 use std::collections::HashMap;
@@ -35,9 +30,12 @@ use generated::types;
 use mapping::{ExecutionEnd, LiveMapper, ServerEvent, SseDecoder, CLIENT_ID_METADATA};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
-use server::{unavailable, Server};
 use tokio::sync::{watch, Mutex};
 
+#[cfg(windows)]
+use super::adapters::{enclosure_windows, opencode_program as program};
+use super::adapters::opencode_server::{Failed, Server};
+use super::adapters::{app_runtime, folders as disk, programs};
 use super::event::{DeliveryState, HarnessEvent, SessionStatus};
 use super::session::{message_text, Autonomy, InputFile, Launch, Model, Sink, StartOptions};
 use crate::agents::agent_skill_fence::AgentFolder;
@@ -45,6 +43,17 @@ use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::state::AppState;
 use enclosure::{Enclosure, Runtime};
 use pool::Enclosed;
+mod rules;
+use rules::{asked_paths, folders, homes, session_rules};
+#[cfg(test)]
+use rules::{exchange_rule, rule, skill_rules_of};
+#[cfg(test)]
+pub(super) use rules::{permissions, skill_rules};
+mod enclosed;
+use enclosed::{enclosed, give_environment, session_environment};
+mod catalog;
+use catalog::models_on;
+pub use catalog::{models, servers};
 
 /// Attente de la fin de l’exécution précédente avant d’envoyer une nouvelle demande.
 const PREVIOUS_RUN_WAIT: Duration = Duration::from_secs(20);
@@ -108,71 +117,12 @@ fn api_error<E>(error: generated::Error<E>) -> AppError {
 /// Réglage de la conversation refusé (modèle, niveau de raisonnement) : une session neuve n’y changerait rien. Le
 /// détail `{ "kind": "settings" }` dit à l’interface de ne pas retenter sans la reprise : le message est aussitôt
 /// « non envoyé », au lieu d’attendre deux fois le chargement des modèles (22 s).
+fn unavailable() -> AppError {
+    Failed::Silent.into()
+}
+
 fn settings_error(message: &str) -> AppError {
     AppError { message: message.into(), detail: Some(json!({ "kind": "settings" })) }
-}
-
-/// Lecture et écriture permises dans le dossier d’échange de la conversation.
-fn exchange_rule(dir: &str) -> Value {
-    json!({ "action": "external_directory", "resource": format!("{}/*", dir.trim_end_matches('/')), "effect": "allow" })
-}
-
-/// Dossiers d’une session, lecture seule ou lecture-écriture.
-fn folders(dirs: &[String], writable: bool) -> Vec<AgentFolder> {
-    dirs.iter().map(|dir| AgentFolder { path: PathBuf::from(dir), writable }).collect()
-}
-
-/// Conversation de page : aucun skill d’OpenCode (outil `skill`, tous les noms ; OpenCode le retire de la liste des
-/// outils), ceux du module arrivent par les consignes. Agent à fiche : l’outil ne montre et n’ouvre que les skills cochés
-/// (AP-102). Alfred garde les siens.
-fn skill_rules_of(options: &StartOptions) -> Vec<Value> {
-    if options.given_skills_only {
-        crate::agents::agent_native_skills::opencode_rules(&options.given_skills)
-    } else {
-        Vec::new()
-    }
-}
-
-fn rule(action: &str, effect: &str) -> Value {
-    json!({ "action": action, "resource": "*", "effect": effect })
-}
-
-/// Outils qui écrivent, lancent une commande ou sortent du dossier : refusés à un appel unique.
-const WRITING_TOOLS: &[&str] = &["edit", "write", "shell", "external_directory", "webfetch", "websearch", "subagent", "task"];
-
-/// Règles d’autorisation propres à la session. OpenCode applique la dernière règle qui correspond, après celles de
-/// son agent, qui autorisent tout par défaut. Jamais de refus global « * » : il couperait aussi l’accès au fournisseur
-/// du modèle.
-pub(super) fn permissions(autonomy: Autonomy, one_shot: bool, tools: bool) -> Vec<Value> {
-    let mut rules: Vec<Value> = if one_shot {
-        WRITING_TOOLS.iter().map(|action| rule(action, "deny")).collect()
-    } else {
-        match autonomy {
-            Autonomy::Auto => Vec::new(),
-            Autonomy::Strict => ["edit", "write", "shell", "external_directory"].iter().map(|action| rule(action, "ask")).collect(),
-            Autonomy::Ask => vec![rule("external_directory", "ask")],
-            // Dans son dossier, tout passe sans demande ; ce qui en sort est refusé.
-            Autonomy::Workspace => vec![rule("external_directory", "deny")],
-        }
-    };
-    if tools {
-        // La CLI `alfred` passe sans demande : chaque commande est vérifiée par le cœur.
-        for resource in ["alfred", "alfred *"] {
-            rules.push(json!({ "action": "shell", "resource": resource, "effect": "allow" }));
-        }
-    }
-    rules
-}
-
-
-/// Skills classiques (sans module) : leurs scripts se lancent sans demande, comme hors d’Alfred. Un skill avec module
-/// n’y est pas : l’agent passe par `alfred`.
-pub(super) fn skill_rules(commands: &dyn crate::skills::api::SkillCommands, scripts: &[String], cwd: &Path) -> Vec<Value> {
-    commands
-        .script_commands(scripts, cwd)
-        .into_iter()
-        .map(|command| json!({ "action": "shell", "resource": command, "effect": "allow" }))
-        .collect()
 }
 
 #[derive(Default)]
@@ -315,7 +265,7 @@ impl OpenCode {
             self.finish(end);
         }
         if gap {
-            tauri::async_runtime::spawn(resync(self.clone()));
+            app_runtime::spawn(resync(self.clone()));
         }
     }
 
@@ -493,7 +443,7 @@ impl OpenCode {
                     self.log_permission(data, "refus");
                 }
                 let session = self.clone();
-                tauri::async_runtime::spawn(async move {
+                app_runtime::spawn(async move {
                     let _ = session.decide(&asker, &request.id, decision, reason).await;
                 });
             }
@@ -744,105 +694,6 @@ pub fn shutdown() {
 #[cfg(test)]
 pub use pool::addresses;
 
-/// Clôture d’une conversation et bac à sable de son serveur. `None` sous Windows pour un agent sans mode limité : les
-/// règles de session bornent alors les outils d’OpenCode, pas ses commandes.
-fn enclosed(launch: &Launch, server_dir: &Path) -> AppResult<Option<Enclosed>> {
-    let options = &launch.options;
-    // « Seulement dans son dossier » : l’agent n’écrit que là où sa fiche le dit. « Toujours demander » : chaque écriture
-    // et chaque commande a sa carte (`permissions`) ; le bac à sable, posé au lancement, la rendrait sans effet. Hors du
-    // premier, il écrit comme Alfred, et le bac à sable ne garde que ses dossiers en lecture seule (AP-68) et les skills
-    // non cochés (AP-102). Le jeton restreint de Windows ne sait pas faire cela : les règles de session y restent seules.
-    let open = options.autonomy != Autonomy::Workspace;
-    if open && cfg!(windows) {
-        return Ok(None);
-    }
-    // Un skill coché peut écrire chez lui (son cache, son environnement) quand l’agent n’est pas borné.
-    let mut granted = if open { Vec::new() } else { folders(&options.skill_dirs, false) };
-    granted.extend(options.agent_folders.iter().cloned());
-    granted.extend(folders(&options.work_dirs, true));
-    // Sous Windows, le bac à sable ferme aussi la lecture hors de ses dossiers : sans fiche, Alfred garde celle de ses skills.
-    if cfg!(windows) && options.fenced_agent.is_none() {
-        granted.extend(folders(&options.skill_homes, false));
-    }
-    // Les dossiers d’échange des conversations : la capture d’écran d’une page y arrive, et l’agent la relit.
-    granted.push(AgentFolder { path: launch.state.data_dir.join("echanges"), writable: true });
-    let (agent, cwd) = (options.fenced_agent.clone(), PathBuf::from(&options.cwd));
-    let closed = options.closed_dirs.iter().map(PathBuf::from).collect();
-    // Liens résolus sur le disque : le fil d’exécution est cédé aux autres tâches.
-    crate::kernel::blocking::run(|| {
-        // Créé avant d’être résolu : un chemin absent garde ses liens, et le bac à sable le fermerait au serveur.
-        std::fs::create_dir_all(server_dir)?;
-        let mut enclosure = Enclosure { agent: String::new(), cwd, folders: granted, denied: closed, open }.normalized();
-        // Sans fiche, un nom par clôture : sous Windows, ouvrir une conversation dans un dossier retire à ce nom les accès
-        // des autres dossiers.
-        enclosure.agent = agent.unwrap_or_else(|| format!("alfred-{}", enclosure.key()));
-        let key = enclosure.key();
-        let mut writable = vec![enclosure::real(server_dir)];
-        writable.extend(enclosure::opencode_dirs(&crate::kernel::layout::home_dir()).iter().map(|dir| enclosure::real(dir)));
-        #[cfg(not(windows))]
-        let (program, programs) = (launch.program.clone(), launch.program.parent().map(enclosure::real).into_iter().collect());
-        // Windows : le vrai programme derrière le raccourci de l’installateur, et la CLI `alfred` (l’exécutable d’Alfred
-        // et son script), qui tourne aussi sous le jeton de l’agent.
-        #[cfg(windows)]
-        let (program, programs) = {
-            let target = program::target(&launch.program);
-            let mut programs = program::folders(&launch.program, &target);
-            programs.extend(std::env::current_exe().ok().and_then(|exe| exe.parent().map(enclosure::real)).into_iter().chain(launch.state.port::<dyn crate::kernel::contracts::app::AlfredCli>().install(&launch.state).ok()));
-            programs.retain(|dir| !program::open_to_all(dir));
-            (target, programs)
-        };
-        let runtime = Runtime { writable, programs, temp: enclosure::real(server_dir).join("tmp").join(&key) };
-        let sandbox = enclosure::sandbox(&enclosure, &runtime)?;
-        // Windows : les accès du SID de l’agent, posés avant le serveur ; un dossier indispensable qui ne peut pas être
-        // accordé arrête l’ouverture et le dit, un dossier de la fiche non.
-        #[cfg(windows)]
-        if let Some(enclosure::Sandbox::Restricted { agent }) = &sandbox {
-            for dir in runtime.writable.iter().chain([&runtime.temp]) {
-                std::fs::create_dir_all(dir)?;
-            }
-            let noted = server_dir.join("enclos").join(format!("{}.json", enclosure::agent_sid(agent)));
-            let given: Vec<PathBuf> = options.agent_folders.iter().map(|folder| enclosure::real(&folder.path)).filter(|dir| *dir != enclosure.cwd).collect();
-            enclosure_windows::prepare(&noted, agent, &enclosure.acl_plan(&runtime), &given).map_err(AppError::new)?;
-        }
-        Ok(sandbox.map(|sandbox| Enclosed { key, program, sandbox, runtime }))
-    })
-}
-
-/// Environnement des commandes d’une conversation : celui d’Alfred, avec la CLI `alfred` et son jeton. Il remplace
-/// celui du serveur, dont le mot de passe reste ainsi hors de portée des commandes de l’agent. Dans un bac à sable,
-/// `temp` remplace le dossier temporaire, seul où une commande écrit hors des dossiers accordés.
-fn session_environment(launch: &Launch, temp: Option<&Path>) -> AppResult<types::SessionEnvironmentBody> {
-    let mut variables: serde_json::Map<String, Value> = std::env::vars_os()
-        .filter_map(|(name, value)| Some((name.into_string().ok()?, Value::from(value.into_string().ok()?))))
-        // Windows garde des variables cachées (`=C:`) qu’un processus ne reçoit pas par son environnement.
-        .filter(|(name, _)| !name.is_empty() && !name.starts_with('='))
-        .collect();
-    let mut set = |name: &str, value: String| {
-        // Sous Windows, les noms ignorent la casse : `Path` et `PATH` sont la même variable.
-        variables.retain(|known, _| if cfg!(windows) { !known.eq_ignore_ascii_case(name) } else { known != name });
-        variables.insert(name.to_owned(), Value::from(value));
-    };
-    set("PATH", super::search_path().to_owned());
-    if let Some(temp) = temp {
-        for name in ["TMPDIR", "TEMP", "TMP"] {
-            set(name, temp.to_string_lossy().to_string());
-        }
-        // zsh écrit le texte d’un `<<'EOF'` à `TMPPREFIX` (`/tmp/zsh` d’office), sans regarder `TMPDIR`.
-        set("TMPPREFIX", temp.join("zsh").to_string_lossy().to_string());
-    }
-    if let Some(token) = &launch.token {
-        for (name, value) in launch.state.port::<dyn crate::kernel::contracts::app::AlfredCli>().harness_env(&launch.state, launch.port, token) {
-            set(name, value);
-        }
-    }
-    body(json!({ "variables": variables }))
-}
-
-async fn give_environment(server: &Server, session: &str, environment: &types::SessionEnvironmentBody) -> AppResult<()> {
-    server.api.session_environment(&typed(session)?, environment).await.map_err(api_error)?;
-    Ok(())
-}
-
 /// Sessions des sous-agents d’une conversation reprise, petits-enfants compris : le serveur ne garde leur
 /// environnement que pendant sa vie, et l’agent peut poursuivre l’un d’eux.
 async fn descendants(server: &Server, session: &str) -> Vec<String> {
@@ -859,70 +710,6 @@ async fn descendants(server: &Server, session: &str) -> Vec<String> {
         }
     }
     found
-}
-
-/// Règles d’autorisation d’une session, de la plus large à la plus précise : OpenCode applique la dernière qui correspond.
-fn session_rules(state: &AppState, options: &StartOptions, tools: bool) -> Vec<Value> {
-    let mut rules = permissions(options.autonomy, options.one_shot, tools);
-    if options.watched {
-        rules.insert(0, rule("shell", "ask"));
-    }
-    if tools && !options.one_shot {
-        let commands = state.port::<dyn crate::skills::api::SkillCommands>();
-        rules.extend(skill_rules(commands.as_ref(), &options.skill_scripts, Path::new(&options.cwd)));
-        rules.extend(
-            crate::skills::api::prefix_commands(&options.cli_commands)
-                .into_iter()
-                .chain(commands.program_commands(&options.skill_programs, &options.skill_homes))
-                .map(|command| json!({ "action": "shell", "resource": command, "effect": "allow" })),
-        );
-    }
-    let cwd = Path::new(&options.cwd);
-    // Le dossier principal et l’espace d’abord : un dossier plus précis en lecture seule garde sa règle.
-    if !options.one_shot {
-        rules.extend(enclosure::home_rules(&homes(options), cwd));
-    }
-    // Skills d’une conversation de page ou d’agent : leurs dossiers se lisent sans demande, sans y écrire ; les dossiers
-    // accordés au module ou par la fiche se lisent, et s’écrivent selon leur mode.
-    rules.extend(enclosure::folder_rules(&folders(&options.skill_dirs, false), cwd));
-    // Le chemin que l’utilisateur a donné (un lien, un lecteur monté) vaut le vrai dossier.
-    let mut granted = options.agent_folders.clone();
-    granted.extend(options.fenced_agent.iter().flat_map(|agent| crate::agents::agent_folders::as_given(state, agent)));
-    rules.extend(enclosure::folder_rules(&granted, cwd));
-    rules.extend(enclosure::folder_rules(&folders(&options.work_dirs, true), cwd));
-    // Le dossier d’échange de la conversation (le sien seul) : OpenCode relit ses captures (`alfred page_screenshot`)
-    // sans carte d’accord. Dernière règle : elle passe avant le refus du mode espace de travail.
-    if let (Some(conversation), false) = (&options.conversation, options.one_shot) {
-        if let Ok(dir) = crate::agents::conversations::exchange_dir(state, conversation) {
-            rules.push(exchange_rule(&dir.to_string_lossy()));
-        }
-    }
-    // Dernières règles : rien ne les rouvre.
-    rules.extend(enclosure::closed_rules(&options.closed_dirs.iter().map(PathBuf::from).collect::<Vec<_>>(), cwd));
-    rules.extend(skill_rules_of(options));
-    rules.extend(crate::agents::agent_native_tools::opencode_rules(&options.removed));
-    rules
-}
-
-/// Dossiers où la session est chez elle : son dossier principal, et l’espace, sauf en « Seulement dans son dossier ».
-fn homes(options: &StartOptions) -> Vec<PathBuf> {
-    let space = options.space_dir.as_ref().filter(|_| options.autonomy != Autonomy::Workspace);
-    std::iter::once(&options.cwd).chain(space).map(PathBuf::from).collect()
-}
-
-/// Chemins cités par une demande d’accord (`/chemin/*` pour un dossier) ; `None` : OpenCode ne dit pas lequel.
-fn asked_paths(data: &Value, cwd: &str) -> Option<Vec<PathBuf>> {
-    let resources = data["resources"].as_array().filter(|resources| !resources.is_empty())?;
-    resources
-        .iter()
-        .map(|resource| {
-            let text = resource.as_str().filter(|text| *text != "*")?;
-            let text = text.strip_suffix("/*").or(text.strip_suffix("\\*")).unwrap_or(text);
-            // La racine d’un disque garde sa barre : `C:` seul désigne un autre dossier.
-            let text = if text.is_empty() || text.ends_with(':') { format!("{text}/") } else { text.to_owned() };
-            Some(Path::new(cwd).join(text))
-        })
-        .collect()
 }
 
 /// Crée ou reprend la session OpenCode ; rend son identifiant.
@@ -1009,14 +796,14 @@ async fn watch_events(session: Weak<OpenCode>, on_exit: impl FnOnce() + Send + '
         let session = session.upgrade().ok_or_else(unavailable)?;
         session.server.stream.event_subscribe().await.map_err(|_| unavailable())?
     };
-    tauri::async_runtime::spawn(async move {
+    app_runtime::spawn(async move {
         let mut response = Some(first);
         let mut reconnected = false;
         loop {
             if let Some(stream) = response.take() {
                 if reconnected {
                     if let Some(session) = session.upgrade() {
-                        tauri::async_runtime::spawn(resync(session));
+                        app_runtime::spawn(resync(session));
                     }
                 }
                 let mut stream = stream.into_inner().into_inner();
@@ -1115,109 +902,52 @@ async fn resync(session: Arc<OpenCode>) {
     }
 }
 
-/// Attente des fournisseurs chargés par les plugins d’OpenCode, juste après le démarrage du serveur.
-const PLUGINS_WAIT: Duration = Duration::from_secs(10);
-const PLUGINS_POLL: Duration = Duration::from_millis(500);
-/// Un modèle cherché arrive en 0,1 à 0,6 s : l’ouverture de la conversation l’attend de près au début.
-const MODEL_POLL: Duration = Duration::from_millis(50);
-const MODEL_POLL_FOR: Duration = Duration::from_secs(2);
-
-/// `/api/model` lu en JSON brut : la forme d’un modèle évolue à chaque version d’OpenCode (`type`, `compatibility`,
-/// `cost` en liste…), et le type généré depuis l’OpenAPI vendu refusait toute la réponse ; la liste restait vide.
-/// Seuls l’identifiant, le fournisseur, le nom, l’état et les variantes sont lus.
-async fn read_models(server: &Server, cwd: &str) -> AppResult<Vec<Value>> {
-    read_list(server, "model", cwd).await
-}
-
-/// Liste `/api/<what>` d’un dossier, en JSON brut.
-async fn read_list(server: &Server, what: &str, cwd: &str) -> AppResult<Vec<Value>> {
-    use generated::ClientInfo as _;
-    let api = &server.api;
-    let response = api
-        .client()
-        .get(format!("{}/api/{what}", api.baseurl()))
-        .header("api-version", generated::Client::api_version())
-        .header("accept", "application/json")
-        .query(&[("location[directory]", cwd)])
-        .send()
-        .await
-        .map_err(|_| unavailable())?;
-    match response.status().as_u16() {
-        200 => {}
-        400 | 422 => return Err(AppError::new("OpenCode a refusé la demande d’Alfred.")),
-        _ => return Err(unavailable()),
+// Ce que la session demande à ce harnais. `OpenCode::send` et non `self.send` : sur un `Arc`, la méthode du trait
+// passerait avant celle du harnais.
+impl super::session::Driver for OpenCode {
+    fn session_id(&self) -> Option<String> {
+        Some(OpenCode::session_id(self))
     }
-    // Les modèles portent les réglages du fournisseur (clés d’API comprises) : ils ne sortent pas de ce module.
-    let body: Value = response.json().await.map_err(|_| unavailable())?;
-    Ok(body["data"].as_array().cloned().unwrap_or_default())
-}
 
-/// Modèles d’un serveur qui vient de démarrer. Depuis OpenCode 2.4, les plugins se chargent en arrière-plan : juste
-/// après le démarrage, la liste est vide ou partielle. On la relit jusqu’à trouver `wanted` (fournisseur, modèle), ou,
-/// sans modèle cherché, jusqu’à ce qu’elle ne change plus d’une lecture à l’autre ; au bout de `PLUGINS_WAIT`, on garde
-/// la dernière lecture. Le délai part de la première lecture de ce dossier par le serveur : un serveur qui tourne déjà
-/// répond tout de suite, même pour un modèle qui n’existe plus.
-async fn models_on(server: &Server, cwd: &str, wanted: Option<(&str, &str)>) -> AppResult<Vec<Value>> {
-    let opened = server.opened_at(cwd);
-    let mut models = read_models(server, cwd).await?;
-    loop {
-        let found = |models: &[Value]| {
-            wanted.is_some_and(|(provider, id)| {
-                models.iter().any(|candidate| candidate["providerID"] == provider && candidate["id"] == id)
-            })
-        };
-        if found(&models) || opened.elapsed() >= PLUGINS_WAIT {
-            return Ok(models);
-        }
-        tokio::time::sleep(if wanted.is_some() && opened.elapsed() < MODEL_POLL_FOR { MODEL_POLL } else { PLUGINS_POLL }).await;
-        let next = read_models(server, cwd).await?;
-        if wanted.is_none() && !next.is_empty() && next.len() == models.len() {
-            return Ok(next);
-        }
-        models = next;
+    fn send<'a>(self: Arc<Self>, text: &'a str, files: &'a [InputFile], client_id: Option<&'a str>) -> futures_util::future::BoxFuture<'a, AppResult<()>> {
+        Box::pin(async move { OpenCode::send(&self, text, files, client_id).await })
     }
-}
 
-/// Serveurs MCP d’OpenCode dans ce dossier. Il les charge après son démarrage : une liste vide se relit jusqu’à
-/// `PLUGINS_WAIT`.
-pub async fn servers(program: &Path, cwd: &str) -> AppResult<Vec<String>> {
-    let server = Server::start(program, cwd, Vec::new(), None).await?;
-    let started = std::time::Instant::now();
-    let listed = loop {
-        match read_list(&server, "mcp", cwd).await {
-            Ok(listed) if listed.is_empty() && started.elapsed() < PLUGINS_WAIT => tokio::time::sleep(PLUGINS_POLL).await,
-            listed => break listed,
-        }
-    };
-    server.stop();
-    let given = listed?.into_iter().filter(|server| server["status"]["status"] != "disabled");
-    Ok(given.filter_map(|server| server["name"].as_str().map(str::to_owned)).collect())
-}
+    /// OpenCode le donne au modèle entre deux étapes de l’exécution en cours (voir `OpenCode::steer`).
+    fn steer<'a>(self: Arc<Self>, text: &'a str, files: &'a [InputFile], client_id: Option<&'a str>) -> futures_util::future::BoxFuture<'a, AppResult<()>> {
+        Box::pin(async move { OpenCode::steer(&self, text, files, client_id).await })
+    }
 
-/// Catalogue des modèles, lu sur un serveur de service sans outils.
-pub async fn models(program: &Path, cwd: &str) -> AppResult<Vec<Model>> {
-    let server = Server::start(program, cwd, Vec::new(), None).await?;
-    let models = models_on(&server, cwd, None).await;
-    server.stop();
-    Ok(models?
-        .iter()
-        .filter(|model| model["enabled"] != false && model["status"] != "deprecated")
-        .filter_map(|model| {
-            let provider = model["providerID"].as_str()?;
-            let id = model["id"].as_str()?;
-            Some(Model {
-                id: format!("{provider}/{id}"),
-                name: model["name"].as_str().unwrap_or(id).to_owned(),
-                efforts: model["variants"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|variant| variant["id"].as_str().map(str::to_owned))
-                    .collect(),
-                ..Model::default()
-            })
+    fn answer<'a>(self: Arc<Self>, approval: &'a str, option: &'a str) -> futures_util::future::BoxFuture<'a, AppResult<()>> {
+        Box::pin(async move { OpenCode::answer(&self, approval, option).await })
+    }
+
+    fn cancel(self: Arc<Self>) -> futures_util::future::BoxFuture<'static, AppResult<bool>> {
+        Box::pin(async move { OpenCode::cancel(&self).await })
+    }
+
+    fn set_aside(&self) {
+        OpenCode::set_aside(self);
+    }
+
+    fn stop_task<'a>(self: Arc<Self>, task: &'a str) -> futures_util::future::BoxFuture<'a, AppResult<()>> {
+        Box::pin(async move { OpenCode::stop_task(&self, task).await })
+    }
+
+    fn task_output(&self, task: &str) -> Option<PathBuf> {
+        OpenCode::task_output(self, task)
+    }
+
+    fn close(self: Arc<Self>) -> futures_util::future::BoxFuture<'static, Result<(), tokio::task::JoinError>> {
+        Box::pin(async move {
+            OpenCode::close(&self).await;
+            Ok(())
         })
-        .collect())
+    }
+
+    fn stop_now(&self) {
+        OpenCode::stop_now(self);
+    }
 }
 
 #[cfg(test)]

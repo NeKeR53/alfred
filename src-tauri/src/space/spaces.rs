@@ -8,20 +8,16 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use crate::kernel::error::{arg, AppError, AppResult};
-use crate::space::{Space, SPACE_FILE};
+use crate::space::adapters::spaces_disk as disk;
+use crate::space::Space;
 use crate::kernel::state::AppState;
 
 /// Longueur maximale d’un nom d’espace, en caractères.
 const NAME_MAX: usize = 80;
 
-fn same_folder(left: &Path, right: &Path) -> bool {
-    let canonical = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    canonical(left) == canonical(right)
-}
-
 /// Le dossier doit être un espace d’Alfred : rien d’autre n’est renommé ni mis à la corbeille.
 fn existing_space(path: &Path) -> AppResult<Space> {
-    if !path.join(SPACE_FILE).is_file() {
+    if !disk::holds_space(path) {
         return Err(AppError::new(format!(
             "Le dossier {} n’est pas un espace de travail d’Alfred, ou il n’existe plus.",
             path.display()
@@ -52,11 +48,11 @@ pub fn rename(path: &Path, name: &str) -> AppResult<String> {
 /// Met le dossier d’un espace à la corbeille du système, d’où il se récupère. L’espace ouvert est refusé : on passe
 /// d’abord sur un autre.
 pub fn trash(path: &Path, open: Option<&Path>) -> AppResult<()> {
-    if open.is_some_and(|open| same_folder(open, path)) {
+    if open.is_some_and(|open| disk::same_folder(open, path)) {
         return Err(AppError::new("L’espace de travail ouvert ne peut pas être mis à la corbeille : ouvrez-en un autre d’abord."));
     }
     existing_space(path)?;
-    trash::delete(path).map_err(|error| {
+    disk::move_to_trash(path).map_err(|error| {
         AppError::new(format!("Le dossier {} n’a pas pu être mis à la corbeille : {error}", path.display()))
     })
 }
@@ -72,7 +68,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
             "spaces.rename" => {
                 let name = rename(&path, &arg::<String>(args, "name")?)?;
                 // L’espace ouvert renommé : le menu et les fenêtres relisent leur nom.
-                if open.as_deref().is_some_and(|open| same_folder(open, &path)) {
+                if open.as_deref().is_some_and(|open| disk::same_folder(open, &path)) {
                     state.emit("space:changed", Value::Null);
                 }
                 Ok(json!({ "name": name }))
@@ -90,6 +86,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::space::SPACE_FILE;
 
     fn space_in(dir: &Path, name: &str) -> PathBuf {
         let root = dir.join(name);

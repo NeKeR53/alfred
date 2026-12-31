@@ -1,5 +1,6 @@
 //! Le contrat du domaine (`api`), tenu par son propre code.
 
+use crate::space::api::plugs::{plugs, ModuleCode};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -7,8 +8,9 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 use serde_json::Value;
 
-use super::api::{Code, Creation, Diagnostic, Example, Mockups, Trials};
 use crate::accounts::api::ExampleData;
+use super::api::{Code, Creation, Diagnostic, Mockups, Trials};
+use crate::functions::api::{Example, Examples};
 use crate::skills::api::{Flaw, Workshop};
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
@@ -32,13 +34,19 @@ impl Creation for Creating {
 
 struct Trying;
 
-impl Trials for Trying {
+impl Examples for Trying {
     fn examples_on(&self, state: &AppState, module: &str) -> bool {
         crate::studio::examples::is_on(state, module)
     }
 
     fn answer_from_examples(&self, state: &AppState, reference: &str, examples: &[Example<'_>], input: &Value, caller: &str) -> AppResult<Value> {
         crate::studio::examples::respond_with(state, reference, examples, input, caller)
+    }
+}
+
+impl Trials for Trying {
+    fn examples_on(&self, state: &AppState, module: &str) -> bool {
+        crate::studio::examples::is_on(state, module)
     }
 
     fn run_test<'a>(&'a self, state: &'a Arc<AppState>, reference: &'a str, test: &'a str) -> BoxFuture<'a, AppResult<Value>> {
@@ -81,6 +89,16 @@ impl Workshop for Compiling {
     }
 }
 
+impl ModuleCode for Compiling {
+    fn errors(&self, source: &str, file_name: &str, depth: usize, libraries: &BTreeMap<String, String>) -> Vec<Diagnostic> {
+        Code::errors(self, source, file_name, depth, libraries)
+    }
+
+    fn libraries(&self, module_dir: &Path) -> BTreeMap<String, String> {
+        Code::libraries(self, module_dir)
+    }
+}
+
 struct Judging;
 
 impl Mockups for Judging {
@@ -112,8 +130,9 @@ impl ExampleData for Trying {
 pub fn register(ports: &Ports) {
     ports.provide::<dyn Creation>(Arc::new(Creating));
     ports.provide::<dyn Trials>(Arc::new(Trying));
+    ports.provide::<dyn Examples>(Arc::new(Trying));
     ports.provide::<dyn Code>(Arc::new(Compiling));
-    crate::space::api::plugs::CODE.plug(Arc::new(Compiling));
+    plugs().provide::<dyn ModuleCode>(Arc::new(Compiling));
     ports.provide::<dyn Mockups>(Arc::new(Judging));
     ports.provide::<dyn ExampleData>(Arc::new(Trying));
     ports.provide::<dyn Workshop>(Arc::new(Compiling));

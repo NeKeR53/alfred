@@ -238,7 +238,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
             _ => {}
         });
     builder.build(app)?;
-    crate::pill::icon::start(app);
+    crate::pill::icon::start(&crate::pill::Screen::new(app));
     Ok(())
 }
 
@@ -333,7 +333,7 @@ pub async fn handle(state: &AppState, command: &str, args: &Value) -> Option<App
 pub fn apply_home(value: Option<&Value>) {
     home_life::apply_setting(value);
     if let Some(app) = APP.get() {
-        home_life::start(app);
+        home_life::start(&crate::pill::Screen::new(app));
     }
 }
 
@@ -383,11 +383,11 @@ mod tests {
             ("lib.rs", "reveal_main(", 1, "second lancement"),
             ("pill/activities.rs", "MainWindow>().open(", 1, "une activité choisie"),
             ("pill/commands.rs", "MainWindow>().open(", 1, "le double clic sur Alfred dans la pastille"),
-            ("pill/mod.rs", "MainWindow>().open(", 2, "« Ouvrir la conversation » et « Ouvre Alfred »"),
+            ("pill/effects.rs", "MainWindow>().open(", 2, "« Ouvrir la conversation » et « Ouvre Alfred »"),
             ("agents/window.rs", "MainWindow>().open(", 1, "une conversation choisie dans la fenêtre Agent"),
             ("agents/window.rs", ".set_focus()", 1, "la fenêtre Agent, demandée"),
             ("entry/page_windows.rs", ".set_focus()", 1, "une fenêtre de page, demandée"),
-            ("pill/windows.rs", ".set_focus()", 2, "hors macOS : saisie dans la pastille et grande vue, jamais la grande fenêtre"),
+            ("pill/adapters/window.rs", ".set_focus()", 2, "hors macOS : saisie dans la pastille et grande vue, jamais la grande fenêtre"),
         ];
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let (mut found, mut folders) = (std::collections::BTreeMap::new(), vec![root.clone()]);

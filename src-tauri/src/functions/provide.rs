@@ -1,5 +1,6 @@
 //! Le contrat du domaine (`api`), tenu par son propre code.
 
+use crate::space::api::plugs::{plugs, BrokenIndex, ModuleIndexes, ModulePrograms, ScheduleFollowers};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,13 +14,14 @@ use tokio::sync::mpsc;
 use super::api::*;
 use crate::documents::api::TextWaiting;
 use crate::accounts::api::{GitJournal, Landing, ModuleFile, ModuleFiles, Outgoing as PageOutgoing, PageFeeds};
+use crate::ai::api::{Capability, LocalEngine};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::ports::Ports;
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 use crate::{
     functions::channels, functions::file_text, functions::function_results, functions::jobs, functions::module_cli, functions::module_files, functions::module_search,
-    functions::module_semantic, functions::python, functions::scripts, functions::states, functions::webhooks,
+    functions::module_semantic, functions::semantic_models, functions::python, functions::scripts, functions::states, functions::webhooks,
 };
 
 impl GitJournal for HeldFunctions {
@@ -87,14 +89,17 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn TextWaiting>(Arc::new(PendingText));
     ports.provide::<dyn Functions>(Arc::new(HeldFunctions));
     ports.provide::<dyn Programs>(Arc::new(HeldPrograms));
-    crate::space::api::plugs::PROGRAMS.plug(Arc::new(HeldPrograms));
+    plugs().provide::<dyn ModulePrograms>(Arc::new(HeldPrograms));
+    plugs().provide::<dyn Programs>(Arc::new(HeldPrograms));
     ports.provide::<dyn Live>(Arc::new(HeldLive));
     ports.provide::<dyn ModuleData>(Arc::new(HeldData));
-    crate::space::api::plugs::DATA.plug(Arc::new(HeldData));
+    plugs().provide::<dyn ModuleIndexes>(Arc::new(HeldData));
+    ports.provide::<dyn ScheduleFollowers>(Arc::new(HeldFunctions));
     ports.provide::<dyn Embeddings>(Arc::new(HeldEmbeddings));
     ports.provide::<dyn GitJournal>(Arc::new(HeldFunctions));
     ports.provide::<dyn PageFeeds>(Arc::new(HeldLive));
     ports.provide::<dyn ModuleFiles>(Arc::new(HeldData));
+    ports.join::<dyn LocalEngine>(Arc::new(HeldEmbeddings));
 }
 
 struct HeldFunctions;
@@ -147,7 +152,7 @@ impl Functions for HeldFunctions {
 
     fn stop(&self, modules: &[String], dirs: &[PathBuf], reason: &str) {
         for dir in dirs {
-            scripts::stop_under(dir, Duration::from_secs(5));
+            crate::functions::adapters::script_process::stop_under(dir, Duration::from_secs(5));
             python::kernel::kernels().stop_under(dir, reason);
         }
         jobs::wait_idle(modules, Duration::from_secs(10));
@@ -163,6 +168,10 @@ impl Functions for HeldFunctions {
 }
 
 impl Programs for HeldPrograms {
+    fn interpreter(&self, runtime: Runtime) -> Option<Interpreter> {
+        scripts::interpreter(runtime)
+    }
+
     fn missing(&self, runtime: Runtime) -> Option<String> {
         scripts::availability(runtime)
     }
@@ -177,6 +186,36 @@ impl Programs for HeldPrograms {
 
     fn cli_problems(&self, owner: &str, name: &str, decl: &crate::space::api::CliDecl, needs: &[crate::kernel::space::ClientNeed]) -> Vec<String> {
         crate::functions::module_cli::declaration_problems(owner, name, decl, needs)
+    }
+}
+
+impl ModulePrograms for HeldPrograms {
+    fn missing(&self, runtime: Runtime) -> Option<String> {
+        Programs::missing(self, runtime)
+    }
+
+    fn python_problems(&self, requirements: &[String], version: Option<&str>, unknown: &[String]) -> Vec<String> {
+        Programs::python_problems(self, requirements, version, unknown)
+    }
+
+    fn cli_problems(&self, owner: &str, name: &str, decl: &crate::space::api::CliDecl, needs: &[crate::kernel::space::ClientNeed]) -> Vec<String> {
+        Programs::cli_problems(self, owner, name, decl, needs)
+    }
+}
+
+impl ModuleIndexes for HeldData {
+    fn sync(&self, space: &Space, module: &str) -> Vec<BrokenIndex> {
+        ModuleData::sync_indexes(self, space, module).into_iter().map(|problem| BrokenIndex { file: problem.file, message: problem.message }).collect()
+    }
+
+    fn forget(&self, space: &Space, module: &str) -> AppResult<()> {
+        ModuleData::forget_indexes(self, space, module)
+    }
+}
+
+impl ScheduleFollowers for HeldFunctions {
+    fn schedules_renamed(&self, state: &AppState, space: &Space, renames: &[(String, String)]) -> AppResult<()> {
+        Functions::schedules_renamed(self, state, space, renames)
     }
 }
 
@@ -263,11 +302,11 @@ impl ModuleData for HeldData {
 
 impl Embeddings for HeldEmbeddings {
     fn embedder(&self, state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>> {
-        module_semantic::embedder(state)
+        semantic_models::embedder(state)
     }
 
     fn local(&self, state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>> {
-        module_semantic::local_embedder(state)
+        semantic_models::local_embedder(state)
     }
 
     fn missing_model(&self) -> AppError {
@@ -278,27 +317,37 @@ impl Embeddings for HeldEmbeddings {
         module_semantic::excluded(state)
     }
 
-    fn serving(&self, state: &AppState) -> bool {
-        module_semantic::serving(state)
-    }
-
-    fn status(&self, state: &AppState) -> Value {
-        module_semantic::model_status(state)
-    }
-
-    fn download<'a>(&'a self, state: &'a Arc<AppState>) -> BoxFuture<'a, Option<AppResult<Value>>> {
-        Box::pin(async move { module_semantic::handle(state, "semantic.download", &Value::Null).await })
-    }
-
-    fn remove_former(&self, state: &AppState, repo: &str) -> AppResult<()> {
-        module_semantic::remove_former(state, repo)
-    }
-
-    fn provider_changed(&self) {
-        module_semantic::provider_changed();
-    }
 
     fn warm(&self, state: &Arc<AppState>) {
-        module_semantic::warm(state);
+        semantic_models::warm(state);
+    }
+}
+
+impl LocalEngine for HeldEmbeddings {
+    fn capabilities(&self) -> &'static [Capability] {
+        &[Capability::Embeddings]
+    }
+    fn ready(&self, state: &AppState, _capability: Capability) -> bool {
+        semantic_models::serving(state)
+    }
+    fn status(&self, state: &AppState, _capability: Capability) -> Option<Value> {
+        Some(semantic_models::model_status(state))
+    }
+    fn offer<'a>(&'a self, state: &'a Arc<AppState>, _capability: Capability) -> BoxFuture<'a, AppResult<Value>> {
+        let state = state.clone();
+        Box::pin(async move { tokio::task::spawn_blocking(move || semantic_models::model_status(&state)).await.map_err(|_| AppError::new("L’état du modèle n’a pas pu être lu.")) })
+    }
+    fn download<'a>(&'a self, state: &'a Arc<AppState>, _capability: Capability, _model: &'a str) -> BoxFuture<'a, Option<AppResult<Value>>> {
+        Box::pin(async move { module_semantic::handle(state, "semantic.download", &Value::Null).await })
+    }
+    fn remove<'a>(&'a self, state: &'a Arc<AppState>, _capability: Capability, model: &'a str) -> BoxFuture<'a, Option<AppResult<Value>>> {
+        let (state, model) = (state.clone(), model.to_string());
+        Box::pin(async move { Some(crate::kernel::blocking::blocking(move || semantic_models::remove_former(&state, &model).map(|()| Value::Null)).await) })
+    }
+    fn provider_changed<'a>(&'a self, _state: &'a Arc<AppState>, _capability: Capability) -> BoxFuture<'a, ()> {
+        Box::pin(async { module_semantic::provider_changed() })
+    }
+    fn secrets_changed(&self) {
+        module_semantic::provider_changed()
     }
 }

@@ -48,7 +48,7 @@ pub(super) async fn import(state: &Arc<AppState>, path: PathBuf, title: Option<S
             if let Some(chunk) = chunker.finish() {
                 let _ = sender.send(chunk.into());
             }
-            result
+            result.map_err(why_not_decoded)
         })
         .await
         .unwrap_or_else(|_| Err("import interrompu".into()));
@@ -74,4 +74,22 @@ pub(super) async fn import(state: &Arc<AppState>, path: PathBuf, title: Option<S
     });
     changed(state, &id);
     store::get(&*db(state)?, &id)
+}
+
+/// Ce qu’on dit d’un son qui ne se décode pas.
+pub(super) fn why_not_decoded(cause: audio_file::Cause) -> String {
+    use audio_file::Cause;
+    match cause {
+        Cause::Unreadable(error) => format!("fichier illisible : {error}"),
+        Cause::UnknownFormat(error) => crate::kernel::i18n::fr(format!("format non reconnu ({error}) : wav, mp3, m4a, mp4, flac ou ogg")),
+        Cause::NoTrack => crate::kernel::i18n::fr("aucune piste audio dans ce fichier").into(),
+        Cause::Codec(error) => format!("codec non pris en charge : {error}"),
+        Cause::Writing(error) => crate::kernel::i18n::fr(format!("écriture du son impossible : {error}")),
+        Cause::Reading(error) => format!("lecture interrompue : {error}"),
+        Cause::Decoding(error) => crate::kernel::i18n::fr(format!("décodage impossible : {error}")),
+        Cause::Cancelled => crate::kernel::i18n::fr("import annulé").into(),
+        Cause::NoSound => crate::kernel::i18n::fr("le fichier ne contient pas de son").into(),
+        Cause::Damaged => crate::kernel::i18n::fr("ce fichier est abîmé").into(),
+        Cause::Other(error) => error,
+    }
 }

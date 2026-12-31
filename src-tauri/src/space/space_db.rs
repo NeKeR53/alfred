@@ -5,20 +5,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use base64::Engine;
-use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
-use rusqlite::types::{Value as SqlValue, ValueRef};
-use rusqlite::{params, Connection, OptionalExtension};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
+use super::adapters::space_db_rights as rights;
+use super::adapters::space_db_store as store;
+use super::db_rights::{Rights, Scope};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
-use crate::accounts::api::Subject;
-use crate::space::api::plugs::DATA;
+use crate::space::api::Subject;
+use crate::space::api::plugs::{held, ModuleIndexes};
 use crate::space::api::SqlParam;
 use crate::kernel::space::{valid_id, Space};
 pub(crate) use crate::kernel::space::{checksum, owned_tables, set_actor};
 pub use crate::kernel::space::{table_prefix, MigrationProblem};
 use crate::kernel::state::AppState;
+use crate::kernel::Base;
 
 const MAX_ROWS: usize = 5_000;
 /// Opérations de SQLite entre deux contrôles d’une requête suivie : quelques dixièmes de milliseconde de calcul.
@@ -26,150 +26,57 @@ const WATCH_EVERY: i32 = 10_000;
 /// Préfixe des tables et des déclencheurs qu’Alfred gère lui-même dans la base de l’espace.
 pub const ALFRED_PREFIX: &str = "_alfred_";
 
-pub(crate) fn open(space: &Space) -> AppResult<Connection> {
+pub(crate) fn open(space: &Space) -> AppResult<Base> {
     space.open_database()
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Scope {
-    /// Lecture et écriture des lignes : ce qu’une page ou une fonction fait.
-    Data,
-    /// Structure comprise : réservé aux migrations.
-    Schema,
+/// Limite la connexion aux tables du module.
+fn restrict(db: &Base, space: &Space, module: &str, scope: Scope) {
+    let prefixes = space.module_ids().iter().map(|id| table_prefix(id)).collect();
+    let granted = Rights::of(module, prefixes, scope);
+    rights::limit(db, move |accessor, action| granted.allows(accessor, action));
 }
 
-/// Limite la connexion aux tables du module. Un module d’ajouts (`x-ajouts`) lit aussi les tables du module `x`
-/// qu’il complète, sans pouvoir y écrire.
-fn restrict(db: &Connection, space: &Space, module: &str, scope: Scope) {
-    let own = table_prefix(module);
-    let base = module.strip_suffix("-ajouts").map(table_prefix);
-    // Une table appartient au module dont le préfixe est le plus long : « suivi » ne possède pas celles de
-    // « suivi-ajouts », dont le nom commence pourtant aussi par « suivi_ ».
-    let shortest = base.as_deref().map_or(own.len(), str::len);
-    let longer: Vec<String> =
-        space.module_ids().iter().map(|id| table_prefix(id)).filter(|prefix| prefix.len() > shortest).collect();
-    db.authorizer(Some(move |context: AuthContext<'_>| {
-        let claimed = |table: &str, prefix: &str| {
-            table.starts_with(prefix)
-                && !longer.iter().any(|other| other.len() > prefix.len() && other.starts_with(prefix) && table.starts_with(other.as_str()))
-        };
-        let owned = |table: &str| claimed(table, &own);
-        // Le module complété, et lui seul : pas les tables d’un autre module dont le nom prolonge le sien
-        // (« suivi-prive » pour « suivi-ajouts »).
-        let readable = |table: &str| owned(table) || base.as_deref().is_some_and(|prefix| claimed(table, prefix));
-        let catalog = |table: &str| {
-            // `sqlite_sequence` : renommer une table à AUTOINCREMENT y renomme son compteur.
-            matches!(table, "sqlite_master" | "sqlite_schema" | "sqlite_temp_master" | "sqlite_temp_schema" | "sqlite_sequence")
-        };
-        // Index de recherche d’une table du module : FTS5 lit et écrit ses tables internes par des requêtes
-        // compilées sur cette connexion. Ils ne contiennent que les données du module.
-        let own_index = |table: &str| table.strip_prefix("_alfred_fts_").is_some_and(&owned);
-        let schema = scope == Scope::Schema;
-        // Les déclencheurs posés par Alfred (index de recherche, historique) écrivent dans ses propres tables :
-        // ils agissent pour Alfred, pas pour le module, qui ne peut ni en créer ni en supprimer (plus bas).
-        if context.accessor.is_some_and(|trigger| trigger.starts_with(ALFRED_PREFIX)) {
-            return Authorization::Allow;
-        }
-        let allowed = match context.action {
-            AuthAction::Select | AuthAction::Recursive | AuthAction::Function { .. } => true,
-            AuthAction::Transaction { .. } => !schema,
-            AuthAction::Savepoint { .. } => true,
-            // Le catalogue décrit les tables de tous les modules : seule une migration le lit.
-            AuthAction::Read { table_name, .. } => {
-                readable(table_name) || own_index(table_name) || (schema && catalog(table_name))
-            }
-            AuthAction::Insert { table_name } | AuthAction::Delete { table_name } => {
-                owned(table_name) || own_index(table_name) || (schema && catalog(table_name))
-            }
-            AuthAction::Update { table_name, .. } => {
-                owned(table_name) || own_index(table_name) || (schema && catalog(table_name))
-            }
-            AuthAction::CreateTable { table_name }
-            | AuthAction::DropTable { table_name }
-            | AuthAction::AlterTable { table_name, .. } => schema && owned(table_name),
-            AuthAction::CreateIndex { table_name, .. } | AuthAction::DropIndex { table_name, .. } => {
-                schema && owned(table_name)
-            }
-            // Un module ne crée pas de déclencheur au nom d’Alfred : il échapperait à ce contrôle. Il peut en
-            // supprimer un avec sa table (une migration qui recrée la table) : Alfred le repose ensuite.
-            AuthAction::CreateTrigger { trigger_name, table_name } => {
-                schema && owned(table_name) && !trigger_name.starts_with(ALFRED_PREFIX)
-            }
-            AuthAction::DropTrigger { table_name, .. } => schema && owned(table_name),
-            AuthAction::Reindex { .. } | AuthAction::Analyze { .. } => schema,
-            // FTS5 lit ce compteur pour savoir si la base a changé ; il ne révèle rien d’un autre module.
-            AuthAction::Pragma { pragma_name: "data_version", pragma_value: None } => true,
-            // Pas de vue, de table virtuelle, de base attachée ni de PRAGMA : rien qui sorte du module.
-            _ => false,
-        };
-        if allowed {
-            Authorization::Allow
-        } else {
-            Authorization::Deny
-        }
-    }));
-}
-
-fn sql_error(error: rusqlite::Error, module: &str) -> AppError {
-    let text = error.to_string();
+fn sql_error(failure: store::Failure, module: &str) -> AppError {
+    let text = failure.text;
     if text.contains("not authorized") || text.contains("authorization denied") || text.contains("is prohibited") {
         AppError::new(format!(
             "Requête refusée : le module « {module} » n’accède qu’à ses propres tables, dont le nom commence par « {} ». La structure se modifie par un fichier de migration, pas depuis une page.",
             table_prefix(module)
         ))
-    } else if error.sqlite_error_code() == Some(rusqlite::ErrorCode::OperationInterrupted) {
+    } else if failure.interrupted {
         AppError::new("La requête durait trop longtemps : elle a été arrêtée, et rien n’a été modifié. Ajouter un filtre, une clause LIMIT ou un index.")
     } else {
         AppError::new(format!("Erreur SQL : {text}"))
     }
 }
 
-fn to_sql(value: &Value) -> SqlValue {
+fn to_param(value: &Value) -> SqlParam {
     match value {
-        Value::Null => SqlValue::Null,
-        Value::Bool(flag) => SqlValue::Integer(i64::from(*flag)),
+        Value::Null => SqlParam::Null,
+        Value::Bool(flag) => SqlParam::Integer(i64::from(*flag)),
         Value::Number(number) => number
             .as_i64()
-            .map(SqlValue::Integer)
-            .unwrap_or_else(|| SqlValue::Real(number.as_f64().unwrap_or_default())),
-        Value::String(text) => SqlValue::Text(text.clone()),
-        other => SqlValue::Text(other.to_string()),
+            .map(SqlParam::Integer)
+            .unwrap_or_else(|| SqlParam::Real(number.as_f64().unwrap_or_default())),
+        Value::String(text) => SqlParam::Text(text.clone()),
+        other => SqlParam::Text(other.to_string()),
     }
 }
 
-fn from_sql(value: ValueRef<'_>) -> Value {
-    match value {
-        ValueRef::Null => Value::Null,
-        ValueRef::Integer(number) => json!(number),
-        ValueRef::Real(number) => json!(number),
-        ValueRef::Text(text) => Value::String(String::from_utf8_lossy(text).to_string()),
-        ValueRef::Blob(bytes) => Value::String(base64::engine::general_purpose::STANDARD.encode(bytes)),
-    }
-}
-
-/// Une valeur du contrat, telle que SQLite la reçoit.
-pub(crate) fn param(value: &SqlParam) -> SqlValue {
-    match value {
-        SqlParam::Null => SqlValue::Null,
-        SqlParam::Integer(number) => SqlValue::Integer(*number),
-        SqlParam::Real(number) => SqlValue::Real(*number),
-        SqlParam::Text(text) => SqlValue::Text(text.clone()),
-        SqlParam::Blob(bytes) => SqlValue::Blob(bytes.clone()),
-    }
-}
-
-fn bind(args: &Value) -> Vec<SqlValue> {
-    args.get("params").and_then(Value::as_array).map(|values| values.iter().map(to_sql).collect()).unwrap_or_default()
+/// Les valeurs `params` d’un appel.
+pub(crate) fn bind(args: &Value) -> Vec<SqlParam> {
+    args.get("params").and_then(Value::as_array).map(|values| values.iter().map(to_param).collect()).unwrap_or_default()
 }
 
 /// Exécute une requête pour un module ; renvoie les lignes (lecture) ou le nombre de lignes touchées (écriture).
 #[cfg(test)]
-pub fn run(space: &Space, module: &str, sql: &str, parameters: &[SqlValue], write: bool) -> AppResult<Value> {
+pub fn run(space: &Space, module: &str, sql: &str, parameters: &[SqlParam], write: bool) -> AppResult<Value> {
     run_as(space, module, &format!("module:{module}"), sql, parameters, write)
 }
 
 /// Comme `run`, en nommant l’auteur des écritures pour l’historique (« page:module/page », « agent »…).
-pub fn run_as(space: &Space, module: &str, actor: &str, sql: &str, parameters: &[SqlValue], write: bool) -> AppResult<Value> {
+pub fn run_as(space: &Space, module: &str, actor: &str, sql: &str, parameters: &[SqlParam], write: bool) -> AppResult<Value> {
     execute(space, module, actor, sql, parameters, write, None)
 }
 
@@ -178,7 +85,7 @@ pub struct Request {
     pub module: String,
     pub actor: String,
     pub sql: String,
-    pub parameters: Vec<SqlValue>,
+    pub parameters: Vec<SqlParam>,
     pub write: bool,
     /// Durée au-delà de laquelle Alfred l’arrête. `None` : jamais, c’est à l’appelant d’abandonner.
     pub limit: Option<Duration>,
@@ -207,7 +114,7 @@ pub async fn run_watched(space: Space, request: Request) -> AppResult<Value> {
 /// Dit si la requête doit s’arrêter.
 type Watch = Box<dyn FnMut() -> bool + Send>;
 
-fn execute(space: &Space, module: &str, actor: &str, sql: &str, parameters: &[SqlValue], write: bool, watch: Option<Watch>) -> AppResult<Value> {
+fn execute(space: &Space, module: &str, actor: &str, sql: &str, parameters: &[SqlParam], write: bool, watch: Option<Watch>) -> AppResult<Value> {
     if !valid_id(module) {
         return Err(AppError::new("Module inconnu."));
     }
@@ -218,37 +125,28 @@ fn execute(space: &Space, module: &str, actor: &str, sql: &str, parameters: &[Sq
     let db = db.map_or_else(|| open(space), Ok)?;
     set_actor(&db, actor)?;
     restrict(&db, space, module, Scope::Data);
-    db.progress_handler(WATCH_EVERY, watch);
-    let mut statement = db.prepare(sql).map_err(|error| sql_error(error, module))?;
-    if statement.readonly() || statement.column_count() > 0 {
+    store::watch(&db, WATCH_EVERY, watch);
+    let mut statement = store::statement(&db, sql).map_err(|error| sql_error(error, module))?;
+    if statement.reads() {
         if !statement.readonly() && !write {
             return Err(AppError::new("Cette requête modifie des données : utiliser `db.execute`."));
         }
-        let names: Vec<String> = statement.column_names().iter().map(|name| name.to_string()).collect();
-        let mut rows = statement
-            .query(rusqlite::params_from_iter(parameters.iter()))
-            .map_err(|error| sql_error(error, module))?;
-        let mut result = Vec::new();
-        while let Some(row) = rows.next().map_err(|error| sql_error(error, module))? {
-            if result.len() >= MAX_ROWS {
-                return Err(AppError::new(format!(
-                    "La requête renvoie plus de {MAX_ROWS} lignes : ajouter un filtre ou une clause LIMIT."
-                )));
-            }
-            let mut object = Map::new();
-            for (index, name) in names.iter().enumerate() {
-                object.insert(name.clone(), from_sql(row.get_ref(index)?));
-            }
-            result.push(Value::Object(object));
-        }
-        return Ok(Value::Array(result));
+        let rows = statement.rows(parameters, MAX_ROWS).map_err(|error| match error {
+            store::RowsError::Query(failure) => sql_error(failure, module),
+            store::RowsError::Value(error) => error,
+        })?;
+        let Some(rows) = rows else {
+            return Err(AppError::new(format!(
+                "La requête renvoie plus de {MAX_ROWS} lignes : ajouter un filtre ou une clause LIMIT."
+            )));
+        };
+        return Ok(Value::Array(rows));
     }
     if !write {
         return Err(AppError::new("Cette requête modifie des données : utiliser `db.execute`."));
     }
-    let changes =
-        statement.execute(rusqlite::params_from_iter(parameters.iter())).map_err(|error| sql_error(error, module))?;
-    Ok(json!({ "changes": changes, "lastInsertId": db.last_insert_rowid() }))
+    let changes = statement.change(parameters).map_err(|error| sql_error(error, module))?;
+    Ok(json!({ "changes": changes, "lastInsertId": store::last_id(&db) }))
 }
 
 /// Applique, module par module, les migrations pas encore passées. Chaque fichier est une transaction : une erreur
@@ -270,30 +168,23 @@ pub fn has_pending_migrations(space: &Space) -> bool {
         .module_ids()
         .into_iter()
         .flat_map(|module| {
-            let names: Vec<String> = std::fs::read_dir(space.module_dir(&module).join("migrations"))
-                .map(|entries| entries.flatten().filter_map(|entry| entry.file_name().into_string().ok()).collect())
-                .unwrap_or_default();
+            let names = store::file_names(&space.module_dir(&module).join("migrations")).unwrap_or_default();
             names.into_iter().filter(|name| name.ends_with(".sql")).map(move |name| (module.clone(), name))
         })
         .collect();
     if files.is_empty() {
         return false;
     }
-    let applied = || -> AppResult<std::collections::HashSet<(String, String)>> {
-        let db = open(space)?;
-        let mut statement = db.prepare("SELECT module, name FROM _alfred_migrations")?;
-        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    };
+    let applied = || store::all_applied(&open(space)?);
     applied().map_or(true, |applied| files.iter().any(|file| !applied.contains(file)))
 }
 
 /// Migrations en attente d’un module et, pour un module d’ajouts, du module qu’il complète : appliquées avant chaque
 /// requête d’une page ou d’une fonction, pour qu’une table déclarée existe sans attendre un rafraîchissement de
 /// l’interface ni un `check` de l’agent. Une migration en échec reste signalée par `check`.
-fn apply_pending_for(space: &Space, module: &str, db: &mut Option<Connection>) -> AppResult<()> {
+fn apply_pending_for(space: &Space, module: &str, db: &mut Option<Base>) -> AppResult<()> {
     for target in std::iter::once(module).chain(module.strip_suffix("-ajouts")) {
-        if space.module_dir(target).is_dir() && apply_module_migrations(space, target, db, &mut Vec::new())? {
+        if store::is_folder(&space.module_dir(target)) && apply_module_migrations(space, target, db, &mut Vec::new())? {
             sync_managed(space, target, &mut Vec::new());
         }
     }
@@ -303,20 +194,19 @@ fn apply_pending_for(space: &Space, module: &str, db: &mut Option<Connection>) -
 /// Index de recherche et historique : ce qu’Alfred pose sur les tables d’un module suit leur structure (reconstruit
 /// si une migration a recréé une table).
 pub(crate) fn sync_managed(space: &Space, module: &str, problems: &mut Vec<MigrationProblem>) {
-    for problem in DATA.get().sync_indexes(space, module) {
+    for problem in held::<dyn ModuleIndexes>().sync(space, module) {
         problems.push(MigrationProblem { module: module.to_string(), file: problem.file, message: problem.message });
     }
 }
 
 /// Rend `true` si au moins une migration vient de passer. `kept` : la connexion d’Alfred qui sert à la vérification,
 /// ouverte ici seulement si le module a des migrations et que l’appelant n’en a pas.
-fn apply_module_migrations(space: &Space, module: &str, kept: &mut Option<Connection>, problems: &mut Vec<MigrationProblem>) -> AppResult<bool> {
+fn apply_module_migrations(space: &Space, module: &str, kept: &mut Option<Base>, problems: &mut Vec<MigrationProblem>) -> AppResult<bool> {
     let dir = space.module_dir(module).join("migrations");
-    let Ok(entries) = std::fs::read_dir(&dir) else { return Ok(false) };
+    let Some(names) = store::file_names(&dir) else { return Ok(false) };
     let mut applied_any = false;
-    let mut files: Vec<String> = entries
-        .flatten()
-        .filter_map(|entry| entry.file_name().into_string().ok())
+    let mut files: Vec<String> = names
+        .into_iter()
         .filter(|name| name.ends_with(".sql"))
         .collect();
     if files.is_empty() {
@@ -329,7 +219,7 @@ fn apply_module_migrations(space: &Space, module: &str, kept: &mut Option<Connec
         None => &*kept.insert(open(space)?),
     };
     for file in files {
-        let sql = match std::fs::read_to_string(dir.join(&file)) {
+        let sql = match store::migration_sql(&dir.join(&file)) {
             Ok(sql) => sql,
             Err(error) => {
                 problems.push(MigrationProblem { module: module.to_string(), file, message: error.to_string() });
@@ -337,21 +227,11 @@ fn apply_module_migrations(space: &Space, module: &str, kept: &mut Option<Connec
             }
         };
         let digest = checksum(&sql);
-        let applied: Option<Option<String>> = db
-            .query_row(
-                "SELECT checksum FROM _alfred_migrations WHERE module = ?1 AND name = ?2",
-                params![module, file],
-                |row| row.get(0),
-            )
-            // Une base occupée n’est pas une migration jamais passée : elle repasserait.
-            .optional()?;
+        let applied = store::recorded_checksum(db, module, &file)?;
         match applied {
             // Appliquée avant que les empreintes existent : celle du fichier actuel est adoptée.
             Some(None) => {
-                db.execute(
-                    "UPDATE _alfred_migrations SET checksum = ?3 WHERE module = ?1 AND name = ?2",
-                    params![module, file, digest],
-                )?;
+                store::adopt_checksum(db, module, &file, &digest)?;
                 continue;
             }
             Some(Some(recorded)) if recorded == digest => continue,
@@ -374,25 +254,21 @@ fn apply_module_migrations(space: &Space, module: &str, kept: &mut Option<Connec
         let db = open(space)?;
         // La transaction est ouverte et close par Alfred : la migration ne peut pas la terminer elle-même (son
         // autoriseur refuse `BEGIN`/`COMMIT`), si bien qu’un refus l’annule toujours en entier.
-        db.execute_batch("BEGIN;")?;
+        store::begin(&db)?;
         restrict(&db, space, module, Scope::Schema);
-        let result = db.execute_batch(&sql);
-        db.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+        let result = store::run_script(&db, &sql);
+        rights::lift(&db);
         let result = result.map_err(|error| sql_error(error, module)).and_then(|()| {
             foreign_references(&db, space, module)?;
-            db.execute(
-                "INSERT INTO _alfred_migrations (module, name, applied_at, checksum) VALUES (?1, ?2, ?3, ?4)",
-                params![module, file, crate::kernel::app_db::now(), digest],
-            )?;
-            Ok(())
+            store::record_applied(&db, module, &file, &digest)
         });
         match result {
             Ok(()) => {
-                db.execute_batch("COMMIT;")?;
+                store::commit(&db)?;
                 applied_any = true;
             }
             Err(error) => {
-                let _ = db.execute_batch("ROLLBACK;");
+                store::rollback(&db);
                 problems.push(MigrationProblem { module: module.to_string(), file, message: error.message });
                 return Ok(applied_any);
             }
@@ -404,11 +280,10 @@ fn apply_module_migrations(space: &Space, module: &str, kept: &mut Option<Connec
 /// Refuse une clé étrangère vers la table d’un autre module : elle ferait échouer ses suppressions (l’autoriseur de
 /// l’autre module refuse de lire la table qui la référence) ou les répercuterait dans des données qui ne sont pas
 /// les siennes.
-fn foreign_references(db: &Connection, space: &Space, module: &str) -> AppResult<()> {
+fn foreign_references(db: &Base, space: &Space, module: &str) -> AppResult<()> {
     let owned = owned_tables(db, space, module)?;
     for table in &owned {
-        let mut statement = db.prepare("SELECT \"table\" FROM pragma_foreign_key_list(?1)")?;
-        let parents: Vec<String> = statement.query_map([table], |row| row.get(0))?.filter_map(Result::ok).collect();
+        let parents = super::adapters::reorganize_store::referenced_by(db, table)?;
         if let Some(parent) = parents.iter().find(|parent| !owned.iter().any(|own| own.eq_ignore_ascii_case(parent))) {
             return Err(AppError::new(format!(
                 "Requête refusée : la table « {table} » référence « {parent} », qui n’appartient pas au module « {module} ». Une clé étrangère ne vise que les tables du module."
@@ -421,32 +296,15 @@ fn foreign_references(db: &Connection, space: &Space, module: &str) -> AppResult
 /// Tables de l’espace et leurs colonnes, limitées à un module si demandé.
 pub fn schema(space: &Space, module: Option<&str>) -> AppResult<Value> {
     let db = open(space)?;
-    let mut statement = db.prepare(
-        "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_alfred\\_%' ESCAPE '\\' ORDER BY name",
-    )?;
-    let tables: Vec<(String, Option<String>)> =
-        statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.filter_map(Result::ok).collect();
+    let tables = store::user_tables(&db)?;
     let prefix = module.map(table_prefix);
     let mut result = Vec::new();
     for (name, sql) in tables {
         if prefix.as_deref().is_some_and(|prefix| !name.starts_with(prefix)) {
             continue;
         }
-        let mut columns = db.prepare(&format!("PRAGMA table_info(\"{}\")", name.replace('"', "\"\"")))?;
-        let columns: Vec<Value> = columns
-            .query_map([], |row| {
-                Ok(json!({
-                    "name": row.get::<_, String>(1)?,
-                    "type": row.get::<_, String>(2)?,
-                    "notNull": row.get::<_, i64>(3)? != 0,
-                    "primaryKey": row.get::<_, i64>(5)? != 0,
-                }))
-            })?
-            .filter_map(Result::ok)
-            .collect();
-        let rows: i64 = db
-            .query_row(&format!("SELECT count(*) FROM \"{}\"", name.replace('"', "\"\"")), [], |row| row.get(0))
-            .unwrap_or_default();
+        let columns = store::columns(&db, &name)?;
+        let rows = store::row_count(&db, &name);
         result.push(json!({ "table": name, "columns": columns, "rows": rows, "sql": sql }));
     }
     Ok(Value::Array(result))
@@ -456,22 +314,21 @@ pub fn schema(space: &Space, module: Option<&str>) -> AppResult<Value> {
 pub fn drop_module(space: &Space, module: &str) -> AppResult<()> {
     let db = open(space)?;
     let prefix = table_prefix(module);
-    let mut statement = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'")?;
-    let tables: Vec<String> = statement.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
+    let tables = store::table_names(&db)?;
     let longer: Vec<String> =
         space.module_ids().iter().filter(|id| id.as_str() != module).map(|id| table_prefix(id)).filter(|other| other.starts_with(&prefix)).collect();
     for table in tables
         .iter()
         .filter(|table| table.starts_with(&prefix) && !longer.iter().any(|other| table.starts_with(other.as_str())))
     {
-        db.execute_batch(&format!("DROP TABLE IF EXISTS \"{}\";", table.replace('"', "\"\"")))?;
+        store::drop_table(&db, table)?;
     }
-    db.execute("DELETE FROM _alfred_migrations WHERE module = ?1", params![module])?;
-    DATA.get().forget_indexes(space, module)?;
+    store::forget_migrations(&db, module)?;
+    held::<dyn ModuleIndexes>().forget(space, module)?;
     // Ses fichiers partent avec ses tables ; les sauvegardes les gardent.
     let files = crate::space::backups::files_root(space).join(module);
-    if valid_id(module) && files.is_dir() {
-        std::fs::remove_dir_all(files)?;
+    if valid_id(module) && store::is_folder(&files) {
+        store::remove_module_files(&files)?;
     }
     Ok(())
 }
@@ -488,7 +345,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                     parameters: bind(args),
                     write: command == "frame.db.execute",
                     // Une page fermée n’abandonne pas ses appels. La durée est celle d’une fonction entière.
-                    limit: Some(crate::functions::api::TIMEOUT),
+                    limit: Some(crate::space::api::TIMEOUT),
                 };
                 Ok((state.space()?, request))
             };
@@ -624,7 +481,7 @@ mod tests {
         let rows = run(&space, "suivi", "SELECT id, titre FROM suivi_taches", &[], false).unwrap();
         assert_eq!(rows, json!([]));
         let inserted =
-            run(&space, "suivi", "INSERT INTO suivi_taches (titre) VALUES (?1)", &[SqlValue::Text("Une".into())], true)
+            run(&space, "suivi", "INSERT INTO suivi_taches (titre) VALUES (?1)", &[SqlParam::Text("Une".into())], true)
                 .unwrap();
         assert_eq!(inserted["changes"], 1);
 
@@ -671,7 +528,7 @@ mod tests {
             &space,
             "suivi",
             "INSERT INTO suivi_taches (titre) VALUES (?1)",
-            &[SqlValue::Text("Écrire la base".into())],
+            &[SqlParam::Text("Écrire la base".into())],
             true,
         )
         .unwrap();

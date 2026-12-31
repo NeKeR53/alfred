@@ -6,7 +6,7 @@ use super::*;
 ///
 /// Le dernier nommage fait foi : l’empreinte de la voix devient celle de ce locuteur, sans moyenne avec les précédentes.
 /// Nommer de nouveau dans une réunion récente corrige une empreinte abîmée.
-pub(super) fn remember_voice(state: &AppState, db: &rusqlite::Connection, id: &str, speaker: i64, name: &str, mut embedding: Vec<f32>) -> AppResult<String> {
+pub(super) fn remember_voice(state: &AppState, db: &crate::kernel::Base, id: &str, speaker: i64, name: &str, mut embedding: Vec<f32>) -> AppResult<String> {
     diarize::cluster::normalize(&mut embedding);
     let voice = match store::voices(db)?.into_iter().find(|voice| voice.name.to_lowercase() == name.to_lowercase()) {
         Some(mut voice) => {
@@ -63,7 +63,7 @@ pub(super) const CLEAR_MS: u64 = 1_500;
 
 /// L’extrait d’un locuteur : `(début, fin, PCM 16 bits)`, le milieu de son plus long passage, 6 s au plus. `start` : le
 /// passage qui commence là, s’il est à lui et assez long.
-pub(super) fn speaker_clip(state: &AppState, db: &rusqlite::Connection, id: &str, speaker: i64, start: Option<u64>) -> AppResult<(u64, u64, Vec<u8>)> {
+pub(super) fn speaker_clip(state: &AppState, db: &crate::kernel::Base, id: &str, speaker: i64, start: Option<u64>) -> AppResult<(u64, u64, Vec<u8>)> {
     if speaker == alfred::ALFRED_SPEAKER {
         return Err(AppError::new("La voix d’Alfred n’est pas enregistrée dans la réunion : seule sa réponse écrite est gardée."));
     }
@@ -106,7 +106,7 @@ pub(super) fn voice_clip_path(state: &AppState, voice: &str) -> AppResult<PathBu
 
 /// Garde l’extrait du locuteur d’où vient l’empreinte d’une voix, écrit à côté puis renommé. Sans extrait possible
 /// (aucun passage transcrit), l’ancien est retiré quand la voix change de source : il serait celui d’une autre prise.
-pub(super) fn keep_voice_clip(state: &AppState, db: &rusqlite::Connection, voice: &str, id: &str, speaker: i64, new_source: bool) -> AppResult<()> {
+pub(super) fn keep_voice_clip(state: &AppState, db: &crate::kernel::Base, voice: &str, id: &str, speaker: i64, new_source: bool) -> AppResult<()> {
     let path = voice_clip_path(state, voice)?;
     match speaker_clip(state, db, id, speaker, None) {
         Ok((_, _, bytes)) => {

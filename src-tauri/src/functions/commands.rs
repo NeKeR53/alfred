@@ -20,7 +20,7 @@ const MAX_TIMEOUT: u64 = 120;
 const MAX_ARGS: usize = 256;
 const MAX_INPUT: usize = 1024 * 1024;
 
-pub use crate::platform::programs::resolve;
+use crate::functions::adapters::host::{make_folder, resolve};
 
 pub struct Request {
     pub program: String,
@@ -40,7 +40,7 @@ pub fn run(module_dir: PathBuf, env: Vec<(String, String)>, request: &Request) -
     }
     let program = resolve(&request.program)?;
     let _slot = scripts::Slot::take()?;
-    std::fs::create_dir_all(&module_dir)?;
+    make_folder(&module_dir)?;
     let output = scripts::execute(&Process {
         program,
         args: request.args.clone(),

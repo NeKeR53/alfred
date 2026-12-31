@@ -17,7 +17,6 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant, SystemTime};
@@ -25,6 +24,8 @@ use std::time::{Duration, Instant, SystemTime};
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
 
+use crate::functions::adapters::python_env_files;
+use crate::functions::adapters::python_process::{self, PythonProcess};
 use crate::kernel::error::{AppError, AppResult};
 use crate::functions::scripts::{self, Interpreter};
 
@@ -116,8 +117,8 @@ pub struct Kernel {
     pub started: Instant,
     /// Fichier `.py` le plus récent au démarrage : un plus récent depuis demande un redémarrage.
     stamp: Option<SystemTime>,
-    stdin: Mutex<Option<ChildStdin>>,
-    child: Mutex<Option<Child>>,
+    stdin: Mutex<Option<Box<dyn Write + Send>>>,
+    child: Mutex<Option<PythonProcess>>,
     pending: Mutex<HashMap<u64, Waiter>>,
     next: AtomicU64,
     last_used: Mutex<Instant>,
@@ -140,26 +141,12 @@ impl Kernel {
         let mut args = launch.interpreter.args.clone();
         args.extend(["-X".to_string(), "utf8".to_string(), "-c".to_string(), SERVER.to_string()]);
         args.push(python_dir.to_string_lossy().to_string());
-        let mut command = Command::new(&launch.interpreter.program);
-        command
-            .args(&args)
-            .current_dir(&launch.module_dir)
-            .env_clear()
-            .envs(scripts::base_env())
-            .envs(launch.env.iter().cloned())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        // Un groupe de processus à lui : l’arrêt emporte aussi ce que le code du module a lancé.
-        #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut command, 0);
-        let (mut child, _owned) = crate::platform::process_tree::spawn(&mut command).map_err(|error| {
-            AppError::new(format!("Impossible de lancer Python ({}) : {error}", launch.interpreter.program.display()))
-        })?;
-        let stdin = child.stdin.take();
-        let stdout = child.stdout.take().ok_or_else(|| AppError::new("Sortie du noyau Python indisponible."))?;
-        let stderr = child.stderr.take().ok_or_else(|| AppError::new("Erreurs du noyau Python indisponibles."))?;
-        let pid = child.id();
+        let spawned = python_process::spawn(&launch.interpreter.program, &args, &launch.module_dir, scripts::base_env(), &launch.env)
+            .map_err(|error| AppError::new(format!("Impossible de lancer Python ({}) : {error}", launch.interpreter.program.display())))?;
+        let stdin = spawned.stdin;
+        let stdout = spawned.stdout.ok_or_else(|| AppError::new("Sortie du noyau Python indisponible."))?;
+        let stderr = spawned.stderr.ok_or_else(|| AppError::new("Erreurs du noyau Python indisponibles."))?;
+        let pid = spawned.pid;
 
         let kernel = Arc::new(Kernel {
             module: launch.module.clone(),
@@ -169,7 +156,7 @@ impl Kernel {
             started: Instant::now(),
             stamp: newest_python_file(&launch.module_dir),
             stdin: Mutex::new(stdin),
-            child: Mutex::new(Some(child)),
+            child: Mutex::new(Some(spawned.process)),
             pending: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
             last_used: Mutex::new(Instant::now()),
@@ -304,20 +291,7 @@ impl Kernel {
         locked(&self.objects).clear();
         let child = locked(&self.child).take();
         let pid = self.pid;
-        // Tout de suite, pas dans le fil : quand Alfred se ferme, le fil n’aurait pas le temps de partir.
-        #[cfg(unix)]
-        // SAFETY: kill(2) on the kernel's own process group; a stale id only fails with ESRCH.
-        unsafe {
-            libc::kill(-(pid as i32), libc::SIGKILL);
-        }
-        std::thread::spawn(move || {
-            #[cfg(windows)]
-            let _ = crate::platform::process_tree::terminate_tree(pid);
-            if let Some(mut child) = child {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-        });
+        python_process::end(pid, child);
         locked(&self.keep).clear();
     }
 
@@ -325,7 +299,7 @@ impl Kernel {
     fn ended(&self) {
         let reason = {
             let tail = self.tail_text();
-            let code = locked(&self.child).as_mut().and_then(|child| child.try_wait().ok().flatten()).and_then(|s| s.code());
+            let code = locked(&self.child).as_mut().and_then(PythonProcess::exit_code);
             let last = tail.lines().rev().find(|line| !line.trim().is_empty()).map(str::to_string);
             match (code, last) {
                 (_, Some(last)) => format!("Le noyau Python du module s’est arrêté : {last}"),
@@ -365,7 +339,7 @@ fn python_error(error: Value) -> AppError {
     AppError::with_detail(message, detail)
 }
 
-fn read_protocol(kernel: Weak<Kernel>, stdout: std::process::ChildStdout, ready: mpsc::Sender<Value>) {
+fn read_protocol(kernel: Weak<Kernel>, stdout: Box<dyn Read + Send>, ready: mpsc::Sender<Value>) {
     let mut reader = BufReader::new(stdout);
     let mut ready = Some(ready);
     let mut line = Vec::new();
@@ -398,7 +372,7 @@ fn read_protocol(kernel: Weak<Kernel>, stdout: std::process::ChildStdout, ready:
     }
 }
 
-fn read_errors(kernel: Weak<Kernel>, stderr: std::process::ChildStderr) {
+fn read_errors(kernel: Weak<Kernel>, stderr: Box<dyn Read + Send>) {
     let reader = BufReader::new(stderr);
     for line in reader.split(b'\n') {
         let Ok(line) = line else { break };
@@ -426,31 +400,7 @@ const SKIPPED: &[&str] = &[".venv", "venv", "__pycache__", "node_modules", ".git
 
 /// Date du fichier `.py` le plus récent du module (2 000 entrées au plus parcourues).
 pub fn newest_python_file(module_dir: &Path) -> Option<SystemTime> {
-    let mut newest: Option<SystemTime> = None;
-    let mut stack = vec![module_dir.to_path_buf()];
-    let mut seen = 0;
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
-        for entry in entries.flatten() {
-            seen += 1;
-            if seen > 2000 {
-                return newest;
-            }
-            let path = entry.path();
-            let Ok(kind) = entry.file_type() else { continue };
-            if kind.is_dir() {
-                let name = entry.file_name();
-                if !SKIPPED.iter().any(|skipped| name == *skipped) {
-                    stack.push(path);
-                }
-            } else if path.extension().is_some_and(|extension| extension == "py") {
-                if let Ok(modified) = entry.metadata().and_then(|metadata| metadata.modified()) {
-                    newest = Some(newest.map_or(modified, |newest| newest.max(modified)));
-                }
-            }
-        }
-    }
-    newest
+    python_env_files::newest(module_dir, "py", SKIPPED, 2000)
 }
 
 // --- Registre des noyaux ---------------------------------------------------------------------------------------

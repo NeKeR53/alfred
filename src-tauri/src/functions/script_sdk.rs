@@ -6,11 +6,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
-use axum::routing::post;
-use axum::{Json, Router};
 use serde_json::{json, Map, Value};
 
 use crate::kernel::error::{AppError, AppResult};
@@ -247,10 +243,13 @@ pub async fn call(state: &Shared, subject: &Subject, method: &str, params: &Valu
     state.port::<dyn crate::kernel::contracts::app::Commands>().command(state, command, Value::Object(args)).await
 }
 
-async fn serve(State(state): State<Shared>, headers: HeaderMap, Path(method): Path<String>, body: Option<Json<Value>>) -> Response {
+pub use crate::functions::adapters::http::sdk_routes as routes;
+
+/// Une requête du pont : l’appelant est reconnu à son jeton. Rend le statut et le corps de la réponse.
+pub(in crate::functions) async fn answer(state: &Shared, headers: &HeaderMap, method: &str, body: Option<Value>) -> (StatusCode, Value) {
     // Ni navigateur ni page web : un script local n’envoie pas d’origine.
     if headers.contains_key(header::ORIGIN) {
-        return (StatusCode::FORBIDDEN, Json(json!({ "error": { "message": "Pont réservé aux fonctions en script." } }))).into_response();
+        return (StatusCode::FORBIDDEN, json!({ "error": { "message": "Pont réservé aux fonctions en script." } }));
     }
     // La CLI `alfred` d’un agent : le jeton est celui de sa conversation.
     if method == crate::kernel::contracts::app::BRIDGE_METHOD {
@@ -260,40 +259,34 @@ async fn serve(State(state): State<Shared>, headers: HeaderMap, Path(method): Pa
             .and_then(|value| value.strip_prefix("Bearer "))
             .and_then(|token| state.agent_tokens.lock().ok()?.get(token.trim()).cloned());
         let Some(conversation) = conversation else {
-            return (StatusCode::UNAUTHORIZED, Json(json!({ "error": { "message": "Jeton de conversation inconnu : la CLI `alfred` ne sert que dans une conversation d’Alfred ouverte." } }))).into_response();
+            return (StatusCode::UNAUTHORIZED, json!({ "error": { "message": "Jeton de conversation inconnu : la CLI `alfred` ne sert que dans une conversation d’Alfred ouverte." } }));
         };
-        let body = body.map(|Json(value)| value).unwrap_or(json!({}));
-        return match state.port::<dyn crate::kernel::contracts::app::AlfredCli>().receive(&state, &conversation, &body).await {
-            Ok(value) => Json(json!({ "ok": value })).into_response(),
-            Err(error) => (StatusCode::BAD_REQUEST, Json(json!({ "error": error }))).into_response(),
+        let body = body.unwrap_or(json!({}));
+        return match state.port::<dyn crate::kernel::contracts::app::AlfredCli>().receive(state, &conversation, &body).await {
+            Ok(value) => (StatusCode::OK, json!({ "ok": value })),
+            Err(error) => (StatusCode::BAD_REQUEST, json!({ "error": error })),
         };
     }
     let Some((subject, pass)) = holder_of(&headers) else {
         return (
             StatusCode::UNAUTHORIZED,
-            Json(json!({ "error": { "message": "Jeton absent ou expiré : le pont ne sert que pendant l’appel du script." } })),
-        )
-            .into_response();
+            json!({ "error": { "message": "Jeton absent ou expiré : le pont ne sert que pendant l’appel du script." } }),
+        );
     };
     // Le SDK Python dit de quel module il croit venir : un jeton pris à un autre module est refusé.
     if let Some(claimed) = headers.get(MODULE_HEADER) {
         if claimed.to_str().ok() != Some(subject.module.as_str()) {
             return (
                 StatusCode::FORBIDDEN,
-                Json(json!({ "error": { "message": "Ce jeton appartient à un autre module : chaque module a le sien." } })),
-            )
-                .into_response();
+                json!({ "error": { "message": "Ce jeton appartient à un autre module : chaque module a le sien." } }),
+            );
         }
     }
-    let params = body.map(|Json(value)| value).unwrap_or(json!({}));
-    match crate::kernel::listening_pass::within(pass, call(&state, &subject, &method, &params)).await {
-        Ok(value) => Json(json!({ "ok": value })).into_response(),
-        Err(error) => (StatusCode::BAD_REQUEST, Json(json!({ "error": error }))).into_response(),
+    let params = body.unwrap_or(json!({}));
+    match crate::kernel::listening_pass::within(pass, call(state, &subject, method, &params)).await {
+        Ok(value) => (StatusCode::OK, json!({ "ok": value })),
+        Err(error) => (StatusCode::BAD_REQUEST, json!({ "error": error })),
     }
-}
-
-pub fn routes() -> Router<Shared> {
-    Router::new().route("/sdk/{method}", post(serve))
 }
 
 #[cfg(test)]

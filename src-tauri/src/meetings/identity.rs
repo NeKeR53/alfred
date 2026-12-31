@@ -17,7 +17,7 @@
 //! les moments où chacun parle ([`heirs_by_time`]) : le son n’a pas changé. Celles des réunions d’avant s’effacent une fois
 //! ([`erase_old_prints`]). Leurs octets quittent le fichier de la base au démarrage suivant ([`super::scrub`]).
 
-use rusqlite::Connection;
+use crate::kernel::Base;
 
 use super::providers::{Diarization, Turn};
 use super::adapters::identity_store::{self, absorb, rows, Row};
@@ -108,7 +108,7 @@ pub fn speaker_at(spans: &[(Span, Option<i64>)], at: Moment) -> Option<i64> {
 }
 
 /// Les passages d’une réunion et leur locuteur, sans ceux d’Alfred.
-pub fn spoken(db: &Connection, meeting: &str) -> AppResult<Vec<(Span, Option<i64>)>> {
+pub fn spoken(db: &Base, meeting: &str) -> AppResult<Vec<(Span, Option<i64>)>> {
     let speakers = identity_store::passage_speakers(db, meeting)?;
     Ok(store::segment_spans(db, meeting)?.into_iter().map(|span| { let speaker = speakers.get(&span.idx).copied(); (span, speaker) }).collect())
 }
@@ -223,7 +223,7 @@ pub fn heirs_by_time(before: &[(Span, Option<i64>)], names: &[(i64, Name)], turn
 }
 
 /// Les locuteurs nommés dont l’empreinte est effacée ou n’a jamais existé.
-pub fn without_print(db: &Connection, meeting: &str) -> AppResult<Vec<(i64, Name)>> {
+pub fn without_print(db: &Base, meeting: &str) -> AppResult<Vec<(i64, Name)>> {
     Ok(rows(db, meeting)?.into_iter().filter(|row| row.embedding.as_ref().is_none_or(Vec::is_empty)).filter_map(|row| Some((row.speaker, (row.name?, row.voice)))).collect())
 }
 
@@ -275,7 +275,7 @@ pub struct Before {
 }
 
 impl Before {
-    pub fn read(db: &Connection, meeting: &str) -> AppResult<Self> {
+    pub fn read(db: &Base, meeting: &str) -> AppResult<Self> {
         let passages = spoken(db, meeting)?.into_iter().map(|(span, speaker)| (span.idx, speaker)).collect();
         Ok(Self { meeting: meeting.to_string(), marks: marks(db, meeting)?, speakers: rows(db, meeting)?, passages })
     }
@@ -285,7 +285,7 @@ impl Before {
     }
 
     /// Rend l’état d’avant. Les passages arrivés depuis gardent leur locuteur jusqu’à la passe suivante.
-    pub fn restore(self, db: &mut Connection) -> AppResult<()> {
+    pub fn restore(self, db: &mut Base) -> AppResult<()> {
         let meeting = self.meeting.as_str();
         let tx = db.transaction()?;
         delete(&tx, meeting)?;
@@ -314,7 +314,7 @@ pub struct Named {
 }
 
 /// Donne `name` à la voix `speaker`. `voice` : sa voix enregistrée, si l’utilisateur l’a gardée.
-pub fn name_voice(db: &Connection, meeting: &str, speaker: i64, name: &str, voice: Option<&str>) -> AppResult<Named> {
+pub fn name_voice(db: &Base, meeting: &str, speaker: i64, name: &str, voice: Option<&str>) -> AppResult<Named> {
     let spans = spoken(db, meeting)?;
     let mut anchored = false;
     for mark in marks(db, meeting)? {
@@ -353,7 +353,7 @@ pub fn name_voice(db: &Connection, meeting: &str, speaker: i64, name: &str, voic
 
 /// Les voix `a` et `b` sont la même personne. Rend le locuteur qui reste. Un nom porté par l’une vaut pour les deux ; deux
 /// noms : celui de `b`.
-pub fn join(db: &Connection, meeting: &str, a: i64, b: i64) -> AppResult<i64> {
+pub fn join(db: &Base, meeting: &str, a: i64, b: i64) -> AppResult<i64> {
     let named = |speaker: i64| -> AppResult<Option<Name>> {
         let row = rows(db, meeting)?.into_iter().find(|row| row.speaker == speaker).ok_or_else(|| AppError::new("Ce locuteur n’existe pas dans la réunion."))?;
         Ok(row.name.map(|name| (name, row.voice)))
@@ -376,7 +376,7 @@ pub fn join(db: &Connection, meeting: &str, a: i64, b: i64) -> AppResult<i64> {
 }
 
 /// Retire le nom de la voix `speaker`. Une voix enregistrée qu’Alfred avait reconnue est refusée : elle ne revient pas.
-pub fn unname_voice(db: &Connection, meeting: &str, speaker: i64) -> AppResult<()> {
+pub fn unname_voice(db: &Base, meeting: &str, speaker: i64) -> AppResult<()> {
     let spans = spoken(db, meeting)?;
     for mark in marks(db, meeting)? {
         if mark.kind == Kind::Voice && speaker_at(&spans, mark.at) == Some(speaker) {
@@ -391,7 +391,7 @@ pub fn unname_voice(db: &Connection, meeting: &str, speaker: i64) -> AppResult<(
 }
 
 /// Donne `name` à la voix qui parle à ce moment. Pas encore séparée : le nom attend, et s’appliquera à elle.
-pub fn name_moment(db: &Connection, meeting: &str, at: Moment, name: &str, voice: Option<&str>, remember: bool) -> AppResult<Named> {
+pub fn name_moment(db: &Base, meeting: &str, at: Moment, name: &str, voice: Option<&str>, remember: bool) -> AppResult<Named> {
     if let Some(speaker) = speaker_at(&spoken(db, meeting)?, at) {
         return name_voice(db, meeting, speaker, name, voice);
     }
@@ -408,7 +408,7 @@ pub fn name_moment(db: &Connection, meeting: &str, at: Moment, name: &str, voice
 }
 
 /// La voix de ce moment sera gardée dès qu’elle est séparée des autres.
-pub fn remember_moment(db: &Connection, meeting: &str, at: Moment, name: &str) -> AppResult<()> {
+pub fn remember_moment(db: &Base, meeting: &str, at: Moment, name: &str) -> AppResult<()> {
     let known = marks(db, meeting)?.into_iter().rev().find(|mark| mark.kind == Kind::Voice && mark.name.as_deref() == Some(name));
     match known {
         Some(mark) => identity_store::remember_mark(db, mark.id)?,
@@ -418,7 +418,7 @@ pub fn remember_moment(db: &Connection, meeting: &str, at: Moment, name: &str) -
 }
 
 /// Ce seul passage est de `name`. Rend son locuteur.
-pub fn name_passage(db: &Connection, meeting: &str, idx: i64, name: &str) -> AppResult<i64> {
+pub fn name_passage(db: &Base, meeting: &str, idx: i64, name: &str) -> AppResult<i64> {
     let spans = spoken(db, meeting)?;
     let (span, before) = spans.iter().find(|(span, _)| span.idx == idx).ok_or_else(|| AppError::new("Ce passage n’existe plus."))?;
     let at = Moment::from(span);
@@ -432,7 +432,7 @@ pub fn name_passage(db: &Connection, meeting: &str, idx: i64, name: &str) -> App
 }
 
 /// Ce passage est de `speaker` : son temps de parole le suit.
-fn give(db: &Connection, meeting: &str, span: &Span, before: Option<i64>, speaker: i64) -> AppResult<()> {
+fn give(db: &Base, meeting: &str, span: &Span, before: Option<i64>, speaker: i64) -> AppResult<()> {
     let length = span.end.saturating_sub(span.start) as i64;
     identity_store::set_passage_speaker(db, meeting, span.idx, Some(speaker))?;
     identity_store::add_speech(db, meeting, speaker, length)?;
@@ -441,7 +441,7 @@ fn give(db: &Connection, meeting: &str, span: &Span, before: Option<i64>, speake
 }
 
 /// Le locuteur qui porte ce nom, créé au besoin.
-fn speaker_named(db: &Connection, meeting: &str, name: &str) -> AppResult<i64> {
+fn speaker_named(db: &Base, meeting: &str, name: &str) -> AppResult<i64> {
     let rows = rows(db, meeting)?;
     if let Some(row) = rows.iter().find(|row| row.name.as_ref().is_some_and(|known| known.to_lowercase() == name.to_lowercase())) {
         return Ok(row.speaker);
@@ -457,7 +457,7 @@ fn speaker_named(db: &Connection, meeting: &str, name: &str) -> AppResult<i64> {
 
 /// Efface d’un bloc, et marque le fichier de la base à nettoyer ([`scrub`]) : tout est écrit, ou rien. `secure_delete` met
 /// déjà des zéros sur la valeur effacée ; ses copies plus anciennes partent au démarrage suivant ([`scrub::at_start`]).
-pub fn erase<T>(db: &Connection, work: impl FnOnce(&Connection) -> AppResult<T>) -> AppResult<T> {
+pub fn erase<T>(db: &Base, work: impl FnOnce(&Base) -> AppResult<T>) -> AppResult<T> {
     let all = || {
         let tx = db.unchecked_transaction()?;
         let done = work(&tx)?;
@@ -473,7 +473,7 @@ pub fn erase<T>(db: &Connection, work: impl FnOnce(&Connection) -> AppResult<T>)
 
 /// Le traitement est fini : efface les empreintes de la réunion. Celles d’une réunion d’avant ne changent pas ici
 /// ([`erase_old_prints`]).
-pub fn drop_prints(db: &Connection, meeting: &str) -> AppResult<()> {
+pub fn drop_prints(db: &Base, meeting: &str) -> AppResult<()> {
     // Aucune voix séparée : rien à effacer, et rien à nettoyer au démarrage.
     if rows(db, meeting)?.is_empty() {
         return Ok(());
@@ -488,7 +488,7 @@ pub fn drop_prints(db: &Connection, meeting: &str) -> AppResult<()> {
 /// (`meeting_voices`), les textes, les noms et le son ne changent pas. Une copie de la base remise en place les rapporte :
 /// l’effacement repart alors avec elle. Rend le nombre d’empreintes effacées ; `None` : déjà fait, fichier compris. C’est
 /// le nettoyage du fichier qui le dit fait ([`scrub::OLD_DONE`]).
-pub fn erase_old_prints(db: &Connection) -> AppResult<Option<usize>> {
+pub fn erase_old_prints(db: &Base) -> AppResult<Option<usize>> {
     if crate::kernel::app_db::get_setting(db, scrub::OLD_DONE)?.is_some() {
         return Ok(None);
     }
@@ -502,7 +502,7 @@ pub fn erase_old_prints(db: &Connection) -> AppResult<Option<usize>> {
 
 /// « Oublier Paul » : ses empreintes partent aussi de toutes les réunions, reconnues par sa voix ou par son nom. Son nom
 /// reste écrit. À appeler dans [`erase`].
-pub fn forget_prints(db: &Connection, voice: &str, name: &str) -> AppResult<()> {
+pub fn forget_prints(db: &Base, voice: &str, name: &str) -> AppResult<()> {
     let theirs: Vec<(String, i64)> = identity_store::speakers_with_print(db)?
         .into_iter()
         .filter(|(_, _, known, called)| known.as_deref() == Some(voice) || called.as_ref().is_some_and(|called| called.trim().to_lowercase() == name.trim().to_lowercase()))
@@ -515,6 +515,6 @@ pub fn forget_prints(db: &Connection, voice: &str, name: &str) -> AppResult<()> 
 }
 
 /// Le nom d’un locuteur, s’il en a un.
-pub fn name_of(db: &Connection, meeting: &str, speaker: i64) -> AppResult<Option<String>> {
+pub fn name_of(db: &Base, meeting: &str, speaker: i64) -> AppResult<Option<String>> {
     identity_store::speaker_name(db, meeting, speaker)?.ok_or_else(|| AppError::new("Ce locuteur n’existe pas dans la réunion."))
 }

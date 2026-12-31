@@ -4,7 +4,7 @@ use std::time::Duration;
 use chrono::{Local, TimeZone};
 
 use super::apps::{find, Found};
-use super::fake::Fake;
+use super::adapters::fake::Fake;
 use super::*;
 use crate::accounts::clients::testing::test_state;
 
@@ -184,7 +184,7 @@ fn the_phrases_cover_every_command() {
 #[test]
 #[ignore = "lit le vrai volume, la batterie et la liste des applications"]
 fn reads_the_real_computer() {
-    let real = super::native::Native;
+    let real = super::adapters::native::Native;
     let timed = |name: &str, work: &dyn Fn() -> String| {
         let started = std::time::Instant::now();
         let found = work();

@@ -181,8 +181,8 @@ fn main() {
         println!("cargo:rustc-link-lib=framework=AppKit");
         println!("cargo:rustc-link-lib=framework=WebKit");
         // Les commandes de l’ordinateur (AP-175).
-        println!("cargo:rerun-if-changed=src/desk/native/mac.m");
-        cc::Build::new().file("src/desk/native/mac.m").flag("-fobjc-arc").compile("alfred_desk");
+        println!("cargo:rerun-if-changed=src/desk/adapters/native/mac.m");
+        cc::Build::new().file("src/desk/adapters/native/mac.m").flag("-fobjc-arc").compile("alfred_desk");
         for framework in ["CoreAudio", "CoreGraphics", "EventKit", "IOKit"] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }

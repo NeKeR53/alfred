@@ -1,5 +1,6 @@
 //! Capacités d’IA et décisions locales : services, modèles téléchargés, apprentissage.
 
+mod adapters;
 pub(crate) mod ai_local;
 pub(crate) mod ai_providers;
 pub(crate) mod ai_secret;

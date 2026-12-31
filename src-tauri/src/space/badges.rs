@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use serde_json::{json, Value};
 
 use crate::kernel::error::{arg, AppError, AppResult};
-use crate::accounts::api::Subject;
+use crate::space::api::Subject;
 use crate::kernel::state::AppState;
 
 /// Au-delà, la pastille n’apprend plus rien à personne.

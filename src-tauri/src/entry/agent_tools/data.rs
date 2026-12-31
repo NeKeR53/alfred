@@ -82,25 +82,7 @@ async fn db_query(call: Call<'_>) -> AppResult<Value> {
     let module: String = arg(args, "module")?;
     let sql: String = arg(args, "sql")?;
     space.module(&module)?;
-    let parameters: Vec<rusqlite::types::Value> = args
-        .get("params")
-        .and_then(Value::as_array)
-        .map(|values| {
-            values
-                .iter()
-                .map(|value| match value {
-                    Value::Null => rusqlite::types::Value::Null,
-                    Value::Bool(flag) => rusqlite::types::Value::Integer(i64::from(*flag)),
-                    Value::Number(number) => number
-                        .as_i64()
-                        .map(rusqlite::types::Value::Integer)
-                        .unwrap_or_else(|| rusqlite::types::Value::Real(number.as_f64().unwrap_or_default())),
-                    Value::String(text) => rusqlite::types::Value::Text(text.clone()),
-                    other => rusqlite::types::Value::Text(other.to_string()),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let parameters = space_db::bind(args);
     // Sans durée limite : le harnais décide. Sa commande abandonnée, la requête s’arrête avec elle.
     let request = space_db::Request { module, actor: "agent".into(), sql, parameters, write: true, limit: None };
     space_db::run_watched(space.clone(), request).await

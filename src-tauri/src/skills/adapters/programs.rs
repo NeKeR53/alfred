@@ -2,8 +2,6 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::functions::api::{interpreter_in, Interpreter, Runtime};
-
 /// Dossiers où les tests posent leurs faux programmes, cherchés d’abord.
 #[cfg(test)]
 pub static TEST_DIRS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
@@ -29,11 +27,6 @@ pub(in crate::skills) fn installed(program: &str) -> Option<PathBuf> {
     }
     let names: Vec<String> = if cfg!(windows) { ["exe", "cmd", "bat"].iter().map(|ext| format!("{program}.{ext}")).collect() } else { vec![program.to_string()] };
     names.iter().flat_map(|name| dirs.iter().map(move |dir| dir.join(name))).find(|candidate| candidate.is_file())
-}
-
-/// L’interpréteur de ce langage sur ce poste.
-pub(in crate::skills) fn interpreter(runtime: Runtime) -> Option<Interpreter> {
-    interpreter_in(runtime, crate::platform::programs::search_path())
 }
 
 /// Python du Microsoft Store : un alias que Windows lance, mais que `is_file` ne voit pas.

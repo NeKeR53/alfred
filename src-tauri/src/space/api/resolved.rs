@@ -7,7 +7,6 @@ use serde_json::Value;
 
 use super::*;
 use crate::kernel::space::{ClientNeed, Origin, Publication};
-use crate::studio::api::Diagnostic;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Vue calculée pour l’interface

@@ -8,8 +8,9 @@ use futures_util::future::BoxFuture;
 use serde_json::Value;
 use tokio::sync::oneshot;
 
-use super::api::{AlfredInMeeting, Followups, Match, Models, Moment, Proposal, Recent, Recording, Unknown, View, Voices};
+use super::api::{AlfredInMeeting, Followups, Match, Moment, Proposal, Recent, Recording, Unknown, View, Voices};
 use super::{alfred, asking, audio_file, chunker, capture, db, diarize, followup, naming, recognize, replay, adapters::store};
+use crate::ai::api::{Capability, LocalEngine};
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
 use crate::kernel::state::AppState;
@@ -56,7 +57,7 @@ impl Gathering for Listening {
 
 impl SoundReading for Listening {
     fn read_sound(&self, input: &Path, scratch: &Path, rate: u32, each: &mut dyn FnMut(&[f32]) -> bool) -> Result<u64, String> {
-        audio_file::import_at(input, scratch, rate, each)
+        audio_file::import_at(input, scratch, rate, each).map_err(super::why_not_decoded)
     }
 
     fn cutter(&self) -> Cutter {
@@ -177,18 +178,22 @@ impl Followups for Suites {
 
 struct Computing;
 
-impl Models for Computing {
-    fn diarization_status(&self, state: &AppState) -> Value {
-        diarize::model_status(state)
+impl LocalEngine for Computing {
+    fn capabilities(&self) -> &'static [Capability] {
+        &[Capability::Diarization]
     }
-
-    fn diarization_installed(&self, state: &AppState) -> bool {
+    fn ready(&self, state: &AppState, _capability: Capability) -> bool {
         diarize::installed(state)
     }
-
-    fn download_diarization(&self, state: &Arc<AppState>) -> Value {
-        diarize::download(state.clone());
-        diarize::model_status(state)
+    fn offer<'a>(&'a self, state: &'a Arc<AppState>, _capability: Capability) -> BoxFuture<'a, AppResult<Value>> {
+        let state = state.clone();
+        Box::pin(async move { tokio::task::spawn_blocking(move || diarize::model_status(&state)).await.map_err(|_| crate::kernel::error::AppError::new("L’état du modèle n’a pas pu être lu.")) })
+    }
+    fn download<'a>(&'a self, state: &'a Arc<AppState>, _capability: Capability, _model: &'a str) -> BoxFuture<'a, Option<AppResult<Value>>> {
+        Box::pin(async move {
+            diarize::download(state.clone());
+            Some(Ok(diarize::model_status(state)))
+        })
     }
 }
 
@@ -203,5 +208,5 @@ pub fn register(ports: &Ports) {
     ports.provide::<dyn AlfredInMeeting>(Arc::new(InMeeting));
     ports.provide::<dyn Voices>(Arc::new(Speakers));
     ports.provide::<dyn Followups>(Arc::new(Suites));
-    ports.provide::<dyn Models>(Arc::new(Computing));
+    ports.join::<dyn LocalEngine>(Arc::new(Computing));
 }

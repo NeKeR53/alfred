@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::kernel::error::AppResult;
 use crate::kernel::space::{client_path, clients_dir, Space};
-use crate::space::api::write_json;
+use crate::platform::files::write_json;
 
 pub(in crate::accounts) fn exists(space: &Space, id: &str) -> bool {
     client_path(space, id).is_file()
