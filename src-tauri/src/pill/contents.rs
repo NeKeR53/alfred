@@ -10,13 +10,13 @@
 use serde_json::{json, Value};
 
 use super::consent;
-use super::contents_store;
-pub use super::contents_store::migrate;
-pub(super) use super::contents_store::write;
+use super::adapters::contents_store;
+pub use super::adapters::contents_store::migrate;
+pub(super) use super::adapters::contents_store::write;
 #[cfg(test)]
-use super::contents_store::KEPT;
+use super::adapters::contents_store::KEPT;
 #[cfg(test)]
-pub(super) use super::contents_store::stored_in;
+pub(super) use super::adapters::contents_store::stored_in;
 use super::gestures::{self, Screen};
 use super::questions::{self, Item, Question, Show};
 use super::Pill;

@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
-use crate::functions::jobs_store as store;
+use crate::functions::adapters::jobs_store as store;
 use crate::kernel::quiet::Quiet;
 use crate::kernel::space::{valid_id, Space};
 use crate::kernel::state::AppState;

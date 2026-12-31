@@ -1,5 +1,20 @@
 {
   "name": "desk",
   "layer": "domain",
-  "role": "Commandes de l’ordinateur sans agent : son, minuteurs, applications."
+  "role": "Commandes de l’ordinateur sans agent : son, minuteurs, applications.",
+  "uses": [
+    "voice"
+  ],
+  "todo": {
+    "rising": [
+      "pill"
+    ],
+    "mixed": [
+      "fake.rs",
+      "native/mac.rs",
+      "native/mod.rs",
+      "native/windows.rs",
+      "screen.rs"
+    ]
+  }
 }

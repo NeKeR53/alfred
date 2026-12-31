@@ -1,5 +1,35 @@
 {
   "name": "skills",
   "layer": "domain",
-  "role": "Skills des agents et Code Mode : dossiers, commandes, clés, scripts gardés."
+  "role": "Skills des agents et Code Mode : dossiers, commandes, clés, scripts gardés.",
+  "uses": [
+    "accounts",
+    "ai",
+    "functions",
+    "space"
+  ],
+  "todo": {
+    "rising": [
+      "agents",
+      "entry",
+      "marketplace",
+      "studio"
+    ],
+    "mixed": [
+      "api.rs",
+      "code_mode.rs",
+      "code_mode_skills.rs",
+      "kept_scripts.rs",
+      "mod.rs",
+      "skill_keys.rs",
+      "skill_modules.rs",
+      "skill_python.rs",
+      "skills_apm.rs"
+    ],
+    "long": [
+      "code_mode.rs",
+      "kept_scripts.rs",
+      "skills_apm.rs"
+    ]
+  }
 }

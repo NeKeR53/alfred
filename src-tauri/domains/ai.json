@@ -1,5 +1,36 @@
 {
   "name": "ai",
   "layer": "domain",
-  "role": "Capacités d’IA et décisions locales : services, modèles téléchargés, apprentissage."
+  "role": "Capacités d’IA et décisions locales : services, modèles téléchargés, apprentissage.",
+  "uses": [
+    "accounts",
+    "space"
+  ],
+  "todo": {
+    "rising": [
+      "agents",
+      "documents",
+      "functions",
+      "meetings",
+      "memory",
+      "pill",
+      "skills",
+      "voice"
+    ],
+    "mixed": [
+      "ai_providers.rs",
+      "ai_providers/upgrade.rs",
+      "api.rs",
+      "decisions.rs",
+      "learned/model.rs",
+      "learned/model_store.rs",
+      "learned/store.rs",
+      "learned/vega.rs",
+      "model_files.rs"
+    ],
+    "long": [
+      "ai_providers.rs",
+      "decisions.rs"
+    ]
+  }
 }

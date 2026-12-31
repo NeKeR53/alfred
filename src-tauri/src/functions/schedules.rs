@@ -12,7 +12,7 @@ use chrono::{DateTime, Local, NaiveDateTime, NaiveTime};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-use crate::functions::schedules_store::{self as store, RunState};
+use crate::functions::adapters::schedules_store::{self as store, RunState};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 #[cfg(test)]
 use crate::space::api::ModuleManifest;

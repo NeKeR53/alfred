@@ -15,7 +15,7 @@ use crate::kernel::error::{arg, AppError, AppResult};
 use crate::space::api::{FunctionDecl, ModuleManifest, Snapshot};
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
-use crate::skills::kept_store as store;
+use crate::skills::adapters::kept_store as store;
 
 /// Durée de vie d’une exécution gardée.
 const KEEP_DAYS: i64 = 7;

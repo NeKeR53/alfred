@@ -1,7 +1,7 @@
 //! Reconnaître la voix de l’utilisateur parmi les voix gardées, et renommer une voix d’une réunion.
 
 use super::api::{cosine, is_user, user_name, KeptVoice, Moment, NOT_HIM};
-use super::{asking, audio_path, db, diarize, naming, store};
+use super::{asking, audio_path, db, diarize, naming, adapters::store};
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;
 

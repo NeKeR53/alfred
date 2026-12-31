@@ -29,7 +29,7 @@ use crate::meetings::alfred::{self, Item};
 use crate::meetings::chunker::{Chunker, Cutting};
 use crate::meetings::cutter::Cutter;
 use crate::meetings::providers::{Diarization, Turn};
-use crate::meetings::{self, audio_file, capture, store, Names};
+use crate::meetings::{self, audio_file, capture, adapters::store, Names};
 use crate::ai::model_files::ModelSpec;
 use crate::kernel::state::AppState;
 use crate::voice::stt::Transcriber;

@@ -16,7 +16,7 @@ use axum::routing::get;
 use axum::Json;
 use serde_json::{json, Map, Value};
 
-use crate::functions::webhooks_store as store;
+use crate::functions::adapters::webhooks_store as store;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::space::{local_function, valid_id, Space};
 use crate::space::api::{ModuleManifest, WebhookDecl};

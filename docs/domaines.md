@@ -6,7 +6,8 @@ aux autres.
 
 ## La carte
 
-Un dossier de `src-tauri/src` est un domaine. `src-tauri/domains/<domaine>.json` dit sa couche et son métier. Restent à la
+Un dossier de `src-tauri/src` est un domaine. `src-tauri/domains/<domaine>.json` dit sa couche, son métier et les
+domaines dont il se sert (`uses`). Restent à la
 racine : `lib.rs`, `main.rs` et les essais qui relisent tout le cœur.
 
 | Domaine | Son métier |
@@ -44,6 +45,13 @@ platform (git, processus, éditeur…) ──▶ kernel (erreurs, textes, état,
 
 - Un domaine ne cite jamais le code d’un autre domaine. Il cite son contrat, `<domaine>::api`.
 - Un contrat ne cite que le noyau et d’autres contrats.
+- Aucun cercle entre domaines. Du plus bas au plus haut : `space`, `accounts`, `ai`, `documents`, `memory`, `functions`,
+  `skills`, `studio`, `marketplace`, `voice`, `desk`, `agents`, `automations`, `meetings`, `pill`. Un domaine se sert de
+  ceux d’en dessous.
+- Un domaine a besoin d’un domaine d’au-dessus : il déclare ce besoin dans son propre `api.rs`, avec ses mots à lui, et
+  l’autre le tient dans son `provide.rs`. Exemple : une automatisation doit poser une question ; elle ne connaît pas la
+  pastille, elle connaît « quelqu’un qui demande à l’utilisateur ».
+- Un contrat que presque tous demandent (parler à l’utilisateur, lancer une commande) vit dans le noyau, sans code.
 
 ## Le contrat d’un domaine
 
@@ -53,11 +61,25 @@ platform (git, processus, éditeur…) ──▶ kernel (erreurs, textes, état,
 - `entry/assembly.rs` relie tous les domaines au démarrage.
 - L’appelant : `state.port::<dyn pill::api::Attention>().ask(state, …)`. Un essai enregistre un faux à la place.
 
-## La base
+## Le métier et la technique
 
-Une règle n’écrit pas de SQL : elle appelle une fonction de stockage de son domaine (`store::load(db, id)`). Ces fichiers
-sont listés dans `layering.rs` (`SQL`). La règle prend le verrou et la transaction ; le stockage ne décide rien.
-Une table est à un seul domaine : un autre domaine la lit ou la change par le contrat de celui-ci, jamais par une requête.
+```
+<domaine>/
+  api.rs, provide.rs   le contrat, et qui le tient
+  <sujet>.rs           le métier : règles, enchaînements
+  adapters/            la technique : base, disque, réseau, programmes, fenêtre, système
+```
+
+- Le métier décide. Il lit par un adaptateur, applique sa règle sur des données simples, puis écrit par un adaptateur.
+- Un adaptateur exécute. Il ne demande aucun contrat, n’annonce aucun événement et ne choisit aucun texte pour
+  l’utilisateur. Il peut connaître les types de son domaine.
+- Le métier appelle la fonction de l’adaptateur directement. Un trait ne se justifie que par deux façons de faire (Mac et
+  Windows, trois harnais, plusieurs services), ou par un faux dans un essai.
+- `platform` offre la technique commune (git, programmes, exécution isolée). Seuls les adaptateurs et `entry` la citent.
+
+La base : une règle n’écrit pas de SQL, elle appelle une fonction de stockage (`adapters/<sujet>_store.rs`). La règle
+prend le verrou et la transaction ; le stockage ne décide rien. Une table est à un seul domaine : un autre domaine la lit
+ou la change par le contrat de celui-ci, jamais par une requête.
 
 ## Une fonctionnalité a besoin d’un autre domaine
 
@@ -72,8 +94,9 @@ dossier, son fichier dans `domains/`, son `api.rs`, son `provide.rs` et sa ligne
 
 ## Ce qui le garde
 
-`src-tauri/src/layering.rs` refuse un fichier hors d’un domaine, tout lien direct entre deux domaines, un contrat impur ou
-jamais enregistré, du SQL hors du stockage et un fichier de plus qui cite Tauri. Aucune exception aux liens.
+`src-tauri/src/layering.rs` refuse un fichier hors d’un domaine ou de plus de 1 000 lignes, tout lien direct entre deux
+domaines, un cercle, un contrat impur ou jamais enregistré, la technique hors d’`adapters/` et un adaptateur qui décide.
+Aucune exception. `todo`, dans la fiche d’un domaine, liste ce qui reste d’avant la règle : il ne fait que baisser.
 
 ## L’interface
 

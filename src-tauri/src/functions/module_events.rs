@@ -14,7 +14,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::agents::api::Delegations;
-use crate::functions::module_events_store as store;
+use crate::functions::adapters::module_events_store as store;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
 use crate::kernel::quiet::Quiet;

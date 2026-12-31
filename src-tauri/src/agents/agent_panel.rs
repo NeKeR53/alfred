@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::agents::agent_panel_store as store;
+use crate::agents::adapters::agent_panel_store as store;
 use crate::agents::agent_roster::{ALFRED, BUILDER};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::space::Space;

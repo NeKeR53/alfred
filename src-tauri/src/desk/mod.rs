@@ -6,6 +6,7 @@
 //!
 //! Les appels au système passent par le trait [`Machine`] (`native/`) : les essais en prennent un faux.
 
+mod adapters;
 pub mod api;
 pub mod provide;
 
@@ -20,7 +21,6 @@ use crate::kernel::i18n::tr;
 use crate::kernel::state::AppState;
 
 pub mod alarms;
-mod alarms_store;
 mod agenda;
 mod apps;
 mod clock;

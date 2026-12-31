@@ -14,7 +14,7 @@ use rusqlite::TransactionBehavior;
 use serde_json::{json, Map, Value};
 
 use super::{header_of, save};
-use crate::agents::conversations_store::{self as store, data as read};
+use crate::agents::adapters::conversations_store::{self as store, data as read};
 use crate::kernel::error::{opt_arg, AppResult};
 use crate::kernel::state::AppState;
 

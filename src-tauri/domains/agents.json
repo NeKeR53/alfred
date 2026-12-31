@@ -1,5 +1,71 @@
 {
   "name": "agents",
   "layer": "domain",
-  "role": "Les agents : harnais, fiches, conversations, missions, délégués."
+  "role": "Les agents : harnais, fiches, conversations, missions, délégués.",
+  "uses": [
+    "accounts",
+    "ai",
+    "documents",
+    "functions",
+    "memory",
+    "skills",
+    "space",
+    "studio",
+    "voice"
+  ],
+  "todo": {
+    "rising": [
+      "automations",
+      "entry",
+      "pill"
+    ],
+    "mixed": [
+      "agent_capabilities.rs",
+      "agent_folders.rs",
+      "agent_look.rs",
+      "agent_native_skills.rs",
+      "agent_pages.rs",
+      "agent_panel.rs",
+      "agent_roster.rs",
+      "agent_rules.rs",
+      "agent_scripts.rs",
+      "agent_sessions.rs",
+      "agent_setup.rs",
+      "agent_skill_fence.rs",
+      "agent_traces.rs",
+      "agent_trash.rs",
+      "agent_undo.rs",
+      "agent_workspace.rs",
+      "api/scripts.rs",
+      "api/skill_files.rs",
+      "codex/mod.rs",
+      "codex/shared.rs",
+      "composer.rs",
+      "conversations.rs",
+      "delegation.rs",
+      "mod.rs",
+      "opencode/enclosure.rs",
+      "opencode/enclosure_windows.rs",
+      "opencode/mod.rs",
+      "opencode/pool.rs",
+      "opencode/program.rs",
+      "opencode/server.rs",
+      "pool.rs",
+      "process.rs",
+      "session.rs",
+      "task_course.rs",
+      "task_output.rs",
+      "unattended.rs",
+      "watches.rs",
+      "window.rs"
+    ],
+    "long": [
+      "agent_roster.rs",
+      "claude.rs",
+      "codex/mod.rs",
+      "delegation.rs",
+      "opencode/mod.rs",
+      "session.rs"
+    ]
+  }
 }

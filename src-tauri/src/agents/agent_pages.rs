@@ -6,7 +6,7 @@
 //! manifeste et les réglages (aucun accès au dossier surveillé, qui peut être sur un disque réseau) ; le dossier
 //! n’est vérifié qu’au premier message (`agentPages.authorize`), avec l’accord de l’utilisateur.
 
-use crate::agents::agent_pages_store as store;
+use crate::agents::adapters::agent_pages_store as store;
 use crate::agents::api::PageCheck;
 pub use crate::agents::api::{AgentPageDecl, AutomationPage};
 use std::collections::BTreeSet;

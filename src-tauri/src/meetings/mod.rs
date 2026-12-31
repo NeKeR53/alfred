@@ -11,11 +11,16 @@
 //! **Mémoire bornée** : le son va dans un WAV écrit au fil de l’eau ; le découpeur ne garde que des niveaux ; la
 //! transcription relit chaque morceau (25 s au plus) dans le fichier.
 
+mod adapters;
 pub mod api;
 pub mod provide;
 mod recognize;
 mod suite;
 
+use adapters::store;
+pub(crate) use adapters::store::migrate;
+#[cfg(test)]
+pub(crate) use adapters::store::voices as saved_voices;
 pub(crate) use api::clock;
 
 pub mod alfred;
@@ -28,15 +33,12 @@ pub mod diarize;
 pub mod echo;
 pub mod followup;
 pub mod identity;
-mod identity_store;
 pub mod live;
 pub mod naming;
 mod people;
 pub mod replay;
 pub mod providers;
 pub mod scrub;
-mod scrub_store;
-pub mod store;
 pub mod words;
 
 use std::path::{Path, PathBuf};

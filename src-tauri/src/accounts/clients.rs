@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION, CONTENT_TYPE, SET_COOKIE};
 use reqwest::Method;
-use super::clients_store as store;
+use super::adapters::clients_store as store;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use url::Url;

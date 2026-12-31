@@ -80,19 +80,37 @@ performance ». Il exporte un rapport JSON.
 
 ## Architecture hexagonale
 
-Règle d’Alexandre (2026-12-30) : elle s’applique sans demande à tout ajout et à toute correction. Détail et carte :
-`docs/domaines.md`.
+Règle d’Alexandre (2026-12-30, étendue le 2026-12-31 : « 100 % ») : elle s’applique sans demande à tout ajout et à
+toute correction. Détail et carte : `docs/domaines.md`.
 
-- Le cœur est découpé en domaines : un dossier de `src-tauri/src`, son métier dans `src-tauri/domains/`. Avant de coder, dire à quel domaine appartient le besoin.
+Entre les domaines :
+
+- Le cœur est découpé en domaines : un dossier de `src-tauri/src`, sa fiche dans `src-tauri/domains/`. Avant de coder,
+  dire à quel domaine appartient le besoin.
 - Un domaine ne cite jamais le code d’un autre. Il passe par son contrat : `state.port::<dyn <domaine>::api::X>()`.
 - Un contrat (`<domaine>/api.rs`) dit une intention avec des données simples : ni SQL, ni Tauri, ni HTTP. Il s’enregistre
   dans `<domaine>/provide.rs`.
+- Aucun cercle : un domaine ne se sert que des domaines de son `uses` (sa fiche), jamais de ceux qui se servent de lui.
+  Besoin inverse : il déclare le contrat dans son propre `api.rs`, et l’autre domaine le tient dans son `provide.rs`.
 - Un lien vers un autre domaine se règle dans cet ordre : déplacer le code au bon endroit, annoncer un fait, puis
   seulement ajouter une méthode au contrat.
-- Le métier n’appelle ni la fenêtre, ni la base, ni le réseau au milieu d’une règle : ces accès restent dans des fichiers
-  à part du domaine. Une requête SQL va dans un fichier de stockage (`store.rs`, `<sujet>_store.rs`).
-- Pas de trait pour un seul usage à l’intérieur d’un domaine : le contrat sépare les domaines, pas les fichiers.
-- `src-tauri/src/layering.rs` le contrôle. Ne jamais y ajouter une exception, ni monter un plafond.
+
+Dans un domaine :
+
+- Le métier décide, `<domaine>/adapters/` exécute. Base, disque, réseau, programme, fenêtre, micro, API du système et
+  variable d’environnement ne s’écrivent que dans `adapters/`.
+- Le métier appelle un adaptateur par une fonction qui dit l’intention (`cards::save(…)`), pas le moyen (`write_file`).
+- Un adaptateur ne décide rien : aucun contrat demandé, aucun événement annoncé, aucun texte choisi pour l’utilisateur.
+  Déplacer un fichier mêlé entier dans `adapters/` ne règle rien : la règle en sort d’abord.
+- Une règle se prouve sans disque ni réseau : une fonction qui reçoit des données et en rend.
+- Un trait seulement s’il y a deux façons de faire (Mac et Windows, trois harnais, plusieurs services) ou un faux pour un
+  essai. Pas de trait pour un seul usage.
+- Un fichier porte un sujet et reste sous 1 000 lignes, hors essais.
+
+L’interface suit les mêmes règles : `core.ts` est l’adaptateur d’une fonctionnalité, `api.ts` son contrat.
+
+`src-tauri/src/layering.rs` et `tests/domains.test.ts` le contrôlent. Ne jamais y ajouter une exception, ni monter un
+plafond, ni ajouter une ligne à `todo` : cette liste d’avant la règle ne fait que baisser.
 
 ## Fonctionnalités des modules
 

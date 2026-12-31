@@ -1,5 +1,36 @@
 {
   "name": "voice",
   "layer": "domain",
-  "role": "Micro, dictée, lecture à voix haute."
+  "role": "Micro, dictée, lecture à voix haute.",
+  "uses": [
+    "accounts",
+    "ai",
+    "functions"
+  ],
+  "todo": {
+    "rising": [
+      "agents",
+      "desk",
+      "meetings",
+      "pill"
+    ],
+    "mixed": [
+      "api/audio.rs",
+      "capture.rs",
+      "config.rs",
+      "dictation.rs",
+      "elsewhere.rs",
+      "engine.rs",
+      "files.rs",
+      "graphics.rs",
+      "library.rs",
+      "meeting_mic.rs",
+      "mod.rs",
+      "output.rs",
+      "said.rs",
+      "speech_worker.rs",
+      "stt_worker.rs",
+      "tts.rs"
+    ]
+  }
 }

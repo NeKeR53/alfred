@@ -1,5 +1,23 @@
 {
   "name": "memory",
   "layer": "domain",
-  "role": "Ce qu’Alfred retient."
+  "role": "Ce qu’Alfred retient.",
+  "uses": [
+    "accounts",
+    "ai"
+  ],
+  "todo": {
+    "rising": [
+      "agents",
+      "functions"
+    ],
+    "mixed": [
+      "consolidate.rs",
+      "facts.rs",
+      "files.rs",
+      "index.rs",
+      "mod.rs",
+      "settings.rs"
+    ]
+  }
 }

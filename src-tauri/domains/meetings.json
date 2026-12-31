@@ -1,5 +1,31 @@
 {
   "name": "meetings",
   "layer": "domain",
-  "role": "Enregistrer, transcrire et résumer une réunion."
+  "role": "Enregistrer, transcrire et résumer une réunion.",
+  "uses": [
+    "accounts",
+    "ai",
+    "documents",
+    "functions",
+    "memory",
+    "voice"
+  ],
+  "todo": {
+    "rising": [
+      "pill"
+    ],
+    "mixed": [
+      "api.rs",
+      "audio_file.rs",
+      "capture.rs",
+      "diarize/mod.rs",
+      "mod.rs",
+      "replay.rs",
+      "scrub.rs"
+    ],
+    "long": [
+      "diarize/mod.rs",
+      "mod.rs"
+    ]
+  }
 }

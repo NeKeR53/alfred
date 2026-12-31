@@ -22,10 +22,8 @@ use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 
-#[path = "timed_store.rs"]
-mod timed_store;
-pub(super) use timed_store::tables;
-use timed_store::*;
+pub(super) use super::adapters::timed_store::tables;
+use super::adapters::timed_store::*;
 
 /// Une source est relue à cet intervalle.
 const READ_EVERY: i64 = 5;
@@ -168,7 +166,7 @@ pub fn iso(at: DateTime<Utc>) -> String {
     at.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
-fn parsed(text: Option<String>) -> Option<DateTime<Utc>> {
+pub(super) fn parsed(text: Option<String>) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(&text?).ok().map(|date| date.with_timezone(&Utc))
 }
 
@@ -230,30 +228,30 @@ pub fn read_events(output: &Value) -> Result<Vec<Event>, String> {
 
 /// Une lecture réussie : les rendez-vous et la fenêtre qu’elle couvre.
 #[derive(Debug, Clone)]
-struct Seen {
-    events: Vec<Event>,
-    from: DateTime<Utc>,
-    to: DateTime<Utc>,
-    at: DateTime<Utc>,
+pub(super) struct Seen {
+    pub(super) events: Vec<Event>,
+    pub(super) from: DateTime<Utc>,
+    pub(super) to: DateTime<Utc>,
+    pub(super) at: DateTime<Utc>,
 }
 
-fn stored_events(text: &str) -> Vec<Event> {
+pub(super) fn stored_events(text: &str) -> Vec<Event> {
     serde_json::from_str::<Vec<Value>>(text).unwrap_or_default().iter().filter_map(|raw| Event::read(raw).ok()).collect()
 }
 
-fn raw_events(events: &[Event]) -> String {
+pub(super) fn raw_events(events: &[Event]) -> String {
     Value::Array(events.iter().map(|event| event.raw.clone()).collect()).to_string()
 }
 
 #[derive(Debug, Default, Clone)]
-struct SourceRow {
-    seen: Option<Seen>,
-    tried: Option<DateTime<Utc>>,
-    failing_since: Option<DateTime<Utc>>,
-    error: Option<String>,
-    told: bool,
+pub(super) struct SourceRow {
+    pub(super) seen: Option<Seen>,
+    pub(super) tried: Option<DateTime<Utc>>,
+    pub(super) failing_since: Option<DateTime<Utc>>,
+    pub(super) error: Option<String>,
+    pub(super) told: bool,
     /// Module secret lu par la source : ses données ne vont qu’à un modèle secret (A-24).
-    secret: Option<String>,
+    pub(super) secret: Option<String>,
 }
 
 /// L’automatisation part (ou repart) sous ce déclencheur : rien de ce qui attendait ne reste (A-40 compris). `armed` : l’instant à
@@ -426,7 +424,7 @@ fn misses(before: Option<&Seen>, events: &[Event], (from, to): (DateTime<Utc>, D
     })
 }
 
-type Departed = HashSet<(String, String)>;
+pub(super) type Departed = HashSet<(String, String)>;
 
 /// Rendez-vous dont le départ est atteint et pas encore écrit.
 fn reached<'a>(automation: &Automation, calendar: &'a Calendar, events: &'a [Event], done: &'a Departed, now: DateTime<Utc>) -> impl Iterator<Item = (&'a Event, DateTime<Utc>)> + 'a {

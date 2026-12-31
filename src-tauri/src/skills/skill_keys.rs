@@ -24,7 +24,7 @@ use crate::accounts::api::{Secrets, ServiceSetup, Services, MASK};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
-use crate::skills::key_store;
+use crate::skills::adapters::key_store;
 use crate::accounts::api::{self as accounts, SecretEntry as Entry};
 
 /// Seul type de propriétaire écrit aujourd’hui.

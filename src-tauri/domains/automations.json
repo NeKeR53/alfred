@@ -1,5 +1,25 @@
 {
   "name": "automations",
   "layer": "domain",
-  "role": "Déclencheurs, planning, passages."
+  "role": "Déclencheurs, planning, passages.",
+  "uses": [
+    "accounts",
+    "agents",
+    "ai",
+    "functions",
+    "space"
+  ],
+  "todo": {
+    "rising": [
+      "pill"
+    ],
+    "mixed": [
+      "commands.rs",
+      "definition.rs",
+      "execution.rs"
+    ],
+    "long": [
+      "execution.rs"
+    ]
+  }
 }

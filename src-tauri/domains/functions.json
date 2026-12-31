@@ -1,5 +1,42 @@
 {
   "name": "functions",
   "layer": "domain",
-  "role": "Faire tourner un module : fonctions, scripts, états, tâches, événements, fichiers, recherche."
+  "role": "Faire tourner un module : fonctions, scripts, états, tâches, événements, fichiers, recherche.",
+  "uses": [
+    "accounts",
+    "ai",
+    "documents",
+    "memory",
+    "space"
+  ],
+  "todo": {
+    "rising": [
+      "agents",
+      "automations",
+      "entry",
+      "skills",
+      "studio"
+    ],
+    "mixed": [
+      "api.rs",
+      "commands.rs",
+      "function_results.rs",
+      "mod.rs",
+      "module_cli.rs",
+      "module_files.rs",
+      "module_history.rs",
+      "module_search.rs",
+      "module_semantic.rs",
+      "python/bridge.rs",
+      "python/env.rs",
+      "python/kernel.rs",
+      "python/objects.rs",
+      "scripts.rs",
+      "states_disk.rs",
+      "team_sync.rs"
+    ],
+    "long": [
+      "module_semantic.rs"
+    ]
+  }
 }

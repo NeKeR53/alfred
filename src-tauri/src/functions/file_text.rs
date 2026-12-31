@@ -15,8 +15,8 @@ use std::time::Duration;
 #[cfg(test)]
 use serde_json::{json, Value};
 
-use crate::functions::file_text_store as store;
-pub use crate::functions::file_text_store::{ensure_table, text_sql, enqueue_sql, enqueue_existing, drop_module, forget, counts};
+use crate::functions::adapters::file_text_store as store;
+pub use crate::functions::adapters::file_text_store::{ensure_table, text_sql, enqueue_sql, enqueue_existing, drop_module, forget, counts};
 use crate::kernel::error::AppResult;
 use crate::documents::api::{Ocr, Reading, Source};
 #[cfg(test)]

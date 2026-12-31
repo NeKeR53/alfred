@@ -13,7 +13,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{alfred, changed, clock, db, providers::MODULE, store, valid_id};
+use super::{alfred, changed, clock, db, providers::MODULE, adapters::store, valid_id};
 use crate::pill::api::Showing;
 use crate::kernel::error::{AppError, AppResult};
 use crate::memory::api::{Entry, Keeping};
@@ -54,7 +54,7 @@ pub struct Followup {
     pub memory: Option<String>,
 }
 
-pub use super::store::set_titled;
+pub use super::adapters::store::set_titled;
 
 pub fn load(db: &Connection, id: &str) -> AppResult<Option<Followup>> {
     let text = store::followup_text(db, id)?;

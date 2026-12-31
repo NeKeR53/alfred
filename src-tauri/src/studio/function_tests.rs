@@ -9,7 +9,7 @@ use std::time::Instant;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use super::trials_store::{self, Kept};
+use super::adapters::trials_store::{self, Kept};
 use crate::kernel::app_db;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::functions::api::Functions;

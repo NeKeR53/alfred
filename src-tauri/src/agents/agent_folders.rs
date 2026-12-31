@@ -30,7 +30,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::agents::agent_folders_store as store;
+use crate::agents::adapters::agent_folders_store as store;
 use crate::agents::agent_roster::{ALFRED, BUILDER};
 use crate::agents::agent_skill_fence::AgentFolder;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};

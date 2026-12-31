@@ -14,7 +14,7 @@ use crate::kernel::state::AppState;
 /// Toutes les tables de la base du poste, dans cet ordre.
 pub fn migrate(db: &Connection) -> AppResult<()> {
     app_db::migrate(db)?;
-    crate::meetings::store::migrate(db)?;
+    crate::meetings::migrate(db)?;
     crate::pill::contents::migrate(db)?;
     crate::pill::launch::migrate(db)?;
     crate::desk::alarms::migrate(db)?;

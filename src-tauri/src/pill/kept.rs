@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::opening::{self, Opening};
-use super::{activities, contents, contents_store, now_ms, subject, triage, Phase, Pill, Report, NOT_ASKED};
+use super::{activities, contents, adapters::contents_store, now_ms, subject, triage, Phase, Pill, Report, NOT_ASKED};
 use crate::agents::api::{Conversations, Running};
 use crate::kernel::error::AppResult;
 use crate::kernel::state::AppState;

@@ -9,7 +9,7 @@ use base64::Engine;
 use serde_json::{json, Value};
 
 use crate::agents::api::Running;
-use crate::agents::conversations_store::{self as store, list, save};
+use crate::agents::adapters::conversations_store::{self as store, list, save};
 use crate::kernel::app_db;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;

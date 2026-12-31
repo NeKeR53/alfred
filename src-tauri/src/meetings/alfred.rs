@@ -242,12 +242,12 @@ fn clock(ms: u64) -> String {
 
 /// Les passages de la réunion qui finissent après `since_ms`.
 pub fn read_recent(db: &rusqlite::Connection, meeting: &str, since_ms: u64) -> AppResult<(String, usize)> {
-    let names: std::collections::HashMap<i64, String> = super::store::speakers(db, meeting)?
+    let names: std::collections::HashMap<i64, String> = super::adapters::store::speakers(db, meeting)?
         .into_iter()
         .filter(|speaker| speaker["named"].as_bool() == Some(true))
         .filter_map(|speaker| Some((speaker["speaker"].as_i64()?, speaker["name"].as_str()?.to_string())))
         .collect();
-    let lines: Vec<String> = super::store::segments(db, meeting)?
+    let lines: Vec<String> = super::adapters::store::segments(db, meeting)?
         .iter()
         .filter(|segment| segment["endMs"].as_u64().unwrap_or(0) >= since_ms)
         .map(|segment| {

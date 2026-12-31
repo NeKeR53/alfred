@@ -1,8 +1,8 @@
 //! L’espace : le dossier où vit l’application que l’utilisateur construit. Tout y est rangé par module ; la
 //! navigation affichée est calculée à partir des manifestes des modules et des réglages de l’espace.
 
+mod adapters;
 pub(crate) mod backups;
-mod backups_store;
 pub(crate) mod badges;
 pub(crate) mod composants;
 pub(crate) mod coquille;
@@ -11,7 +11,6 @@ pub(crate) mod menu;
 pub(crate) mod menu_sections;
 pub(crate) mod menu_zones;
 pub(crate) mod reorganize;
-mod reorganize_store;
 pub(crate) mod space_db;
 pub(crate) mod space_snapshots;
 pub(crate) mod spaces;
@@ -30,11 +29,10 @@ use crate::kernel::error::{AppError, AppResult};
 
 mod pages;
 mod snapshot;
-mod store;
 #[cfg(test)]
 mod tests;
 
 pub use api::*;
-pub use store::*;
+pub use adapters::store::*;
 pub use crate::kernel::space::*;
 use crate::kernel::space::check_id;

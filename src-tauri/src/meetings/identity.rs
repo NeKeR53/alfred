@@ -20,13 +20,13 @@
 use rusqlite::Connection;
 
 use super::providers::{Diarization, Turn};
-use super::identity_store::{self, absorb, rows, Row};
+use super::adapters::identity_store::{self, absorb, rows, Row};
 use super::scrub;
-use super::store::{self, Span};
+use super::adapters::store::{self, Span};
 use crate::kernel::error::{AppError, AppResult};
 pub use super::api::Moment;
-pub use super::identity_store::{add_mark, delete, kept_voice, marks};
-use super::identity_store::remove_mark;
+pub use super::adapters::identity_store::{add_mark, delete, kept_voice, marks};
+use super::adapters::identity_store::remove_mark;
 
 /// Les locuteurs créés pour un passage corrigé, quand la personne n’a pas d’autre voix dans la réunion. Loin des numéros
 /// de la séparation.

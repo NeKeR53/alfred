@@ -8,9 +8,7 @@ use chrono::Datelike;
 use super::*;
 use super::api::Responsible;
 
-#[path = "supervision_store.rs"]
-mod supervision_store;
-use supervision_store::*;
+use super::adapters::supervision_store::*;
 
 /// Comptes rendus gardés par automatisation.
 const REPORTS_KEPT: i64 = 200;

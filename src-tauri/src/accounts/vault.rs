@@ -3,7 +3,7 @@
 //! puisse ni le lire ni le réécrire en éditant un fichier. Aucune commande ne renvoie jamais une valeur secrète :
 //! l’interface ne reçoit que la présence d’un secret.
 
-use super::vault_store::{self as store, lock_db};
+use super::adapters::vault_store::{self as store, lock_db};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;

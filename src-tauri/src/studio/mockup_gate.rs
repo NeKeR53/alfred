@@ -16,8 +16,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::mockup_gate_store as store;
-pub use super::mockup_gate_store::forget;
+use super::adapters::mockup_gate_store as store;
+pub use super::adapters::mockup_gate_store::forget;
 use crate::agents::api::{Delegations, Roster, BUILDER};
 use crate::kernel::error::{arg, AppResult};
 use crate::kernel::state::AppState;

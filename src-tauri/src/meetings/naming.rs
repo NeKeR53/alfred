@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::identity::{self, Before, Moment};
-use super::{activity, alfred, blocking, changed, db, diarize, remember_voice, replay, store, valid_id, SAMPLE_RATE};
+use super::{activity, alfred, blocking, changed, db, diarize, remember_voice, replay, adapters::store, valid_id, SAMPLE_RATE};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 

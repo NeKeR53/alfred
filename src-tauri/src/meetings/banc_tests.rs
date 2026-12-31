@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use super::diarize::cluster::Source;
 use super::providers::{Diarization, Turn};
-use super::{apply_diarization, chunker, keep_people, store, Names};
+use super::{apply_diarization, chunker, keep_people, adapters::store, Names};
 use crate::kernel::state::AppState;
 
 fn floats(value: &Value) -> Vec<f32> {

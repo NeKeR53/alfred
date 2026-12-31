@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use crate::agents::agent_missions_store::{self as store, open, read, set_status};
+use crate::agents::adapters::agent_missions_store::{self as store, open, read, set_status};
 use crate::agents::agent_roster::ALFRED;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;

@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-use super::scrub_store;
+use super::adapters::scrub_store;
 use crate::kernel::app_db::{get_setting, now, set_setting};
 use crate::kernel::error::{AppError, AppResult};
 

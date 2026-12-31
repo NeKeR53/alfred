@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use crate::agents::agent_rules_store as store;
+use crate::agents::adapters::agent_rules_store as store;
 use crate::agents::agent_roster::{agent_of, notebook_dir, ALFRED, BUILDER, CHANGED};
 use crate::kernel::error::{opt_arg, AppError, AppResult};
 use crate::kernel::space::Space;

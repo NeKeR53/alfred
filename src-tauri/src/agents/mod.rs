@@ -3,25 +3,19 @@
 //! des commandes fermées (`session.rs`) et reçoit des événements normalisés (`event.rs`) ; elle ne choisit jamais le
 //! programme, ses arguments ni son environnement, et ne parle aucun protocole.
 
+mod adapters;
 pub(crate) mod agent_capabilities;
 pub(crate) mod agent_folders;
-mod agent_folders_store;
 pub(crate) mod agent_missions;
-mod agent_missions_store;
 pub(crate) mod agent_modules;
 pub(crate) mod agent_native_skills;
 pub(crate) mod agent_native_tools;
 pub(crate) mod agent_outside;
 pub(crate) mod agent_pages;
-mod agent_pages_store;
 pub(crate) mod agent_panel;
-mod agent_panel_store;
 pub(crate) mod agent_reserved;
 pub(crate) mod agent_roster;
-mod agent_roster_store;
-mod agent_trash_store;
 pub(crate) mod agent_rules;
-mod agent_rules_store;
 pub(crate) mod agent_scripts;
 pub(crate) mod agent_sessions;
 pub(crate) mod agent_setup;
@@ -32,7 +26,6 @@ pub(crate) mod composer;
 pub(crate) mod consents;
 pub(crate) mod conversation_views;
 pub(crate) mod conversations;
-mod conversations_store;
 pub(crate) mod harness_commands;
 pub(crate) mod module_agent;
 
@@ -48,7 +41,6 @@ mod claude;
 mod codex;
 mod content;
 pub mod delegation;
-mod delegation_store;
 pub mod event;
 mod opencode;
 mod own_folders;
@@ -59,7 +51,6 @@ pub(crate) mod task_course;
 mod task_output;
 pub mod unattended;
 pub mod watches;
-mod watches_store;
 pub mod window;
 #[cfg(test)]
 mod tests_banc_construction;

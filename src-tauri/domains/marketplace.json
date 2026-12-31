@@ -1,5 +1,25 @@
 {
   "name": "marketplace",
   "layer": "domain",
-  "role": "Partager et mettre à jour des modules."
+  "role": "Partager et mettre à jour des modules.",
+  "uses": [
+    "accounts",
+    "functions",
+    "skills",
+    "space",
+    "studio"
+  ],
+  "todo": {
+    "rising": [
+      "agents"
+    ],
+    "mixed": [
+      "mod.rs",
+      "module_lock.rs",
+      "update_policy.rs"
+    ],
+    "long": [
+      "mod.rs"
+    ]
+  }
 }

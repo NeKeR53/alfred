@@ -1,5 +1,33 @@
 {
   "name": "space",
   "layer": "domain",
-  "role": "L’espace de travail : ses modules, ses pages, son menu, sa base, ses photos et ses copies."
+  "role": "L’espace de travail : ses modules, ses pages, son menu, sa base, ses photos et ses copies.",
+  "uses": [],
+  "todo": {
+    "rising": [
+      "accounts",
+      "agents",
+      "ai",
+      "functions",
+      "marketplace",
+      "skills",
+      "studio"
+    ],
+    "mixed": [
+      "api.rs",
+      "backups.rs",
+      "docs.rs",
+      "pages.rs",
+      "reorganize.rs",
+      "snapshot.rs",
+      "space_db.rs",
+      "space_snapshots.rs",
+      "spaces.rs",
+      "user_themes.rs"
+    ],
+    "long": [
+      "api/manifest.rs",
+      "reorganize.rs"
+    ]
+  }
 }

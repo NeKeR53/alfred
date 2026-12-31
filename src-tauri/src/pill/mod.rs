@@ -26,6 +26,7 @@
 //! - **La pile** (AP-130, `stack.rs`) : l’icône porte le nombre de ce qui attend. Un clic montre les cartes, l’une sur
 //!   l’autre, et la ligne des agents.
 
+mod adapters;
 pub mod api;
 pub mod provide;
 
@@ -46,8 +47,6 @@ mod commands;
 mod dictation;
 pub(crate) mod consent;
 pub(crate) mod contents;
-mod contents_store;
-mod launch_store;
 mod exchange;
 mod face;
 pub mod files;

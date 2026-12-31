@@ -54,7 +54,7 @@ pub fn strict(state: &AppState, conversation: &str) -> bool {
 /// Autonomie enregistrée de la conversation, sinon celle par défaut : pour une conversation sans session ouverte.
 pub fn stored_autonomy(state: &AppState, conversation: &str) -> String {
     let header: Option<String> = state.app_db.lock().ok().and_then(|db| {
-        crate::agents::conversations_store::header(&db, conversation).ok().flatten()
+        crate::agents::adapters::conversations_store::header(&db, conversation).ok().flatten()
     });
     let header = header.and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
     header.and_then(|header| crate::agents::agent_roster::applied_autonomy(state, &header)).unwrap_or_else(|| crate::agents::agent_roster::default_autonomy(state))

@@ -15,8 +15,8 @@ use chrono::{DateTime, Local, NaiveDateTime, NaiveTime, TimeZone};
 use serde_json::{json, Value};
 
 use super::questions::Question;
-use super::{contents, launch_store, pill, tell};
-pub use super::launch_store::migrate;
+use super::{contents, adapters::launch_store, pill, tell};
+pub use super::adapters::launch_store::migrate;
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::state::AppState;
 

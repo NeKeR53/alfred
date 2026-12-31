@@ -20,7 +20,7 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 
 use super::event::{AgentTask, TaskKind};
-use super::watches_store::{self as store, open};
+use super::adapters::watches_store::{self as store, open};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::space::Space;
 use crate::kernel::state::AppState;

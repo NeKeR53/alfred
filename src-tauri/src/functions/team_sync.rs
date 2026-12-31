@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::functions::team_sync_store as store;
+use crate::functions::adapters::team_sync_store as store;
 use crate::kernel::error::{arg, AppError, AppResult};
 use crate::kernel::atomic::remove_tree;
 use crate::platform::git_network::{clone_into, commit_clone, explain_remote, fetch_and_align, remote_advanced, remote_branch, remote_git};

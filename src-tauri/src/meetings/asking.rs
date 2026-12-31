@@ -12,7 +12,7 @@ use std::sync::Arc;
 use rusqlite::Connection;
 
 use super::identity::{self, Kind, Moment};
-use super::{alfred, changed, db, diarize, naming, replay, store, valid_id, EXPECTED_VOICE_MATCH, VOICE_MATCH};
+use super::{alfred, changed, db, diarize, naming, replay, adapters::store, valid_id, EXPECTED_VOICE_MATCH, VOICE_MATCH};
 use crate::kernel::error::{AppError, AppResult};
 use crate::pill::api::{close, plain};
 use crate::kernel::state::AppState;

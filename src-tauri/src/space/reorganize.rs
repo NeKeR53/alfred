@@ -15,7 +15,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::reorganize_store as store;
+use super::adapters::reorganize_store as store;
 use serde::Serialize;
 use serde_json::{json, Value};
 

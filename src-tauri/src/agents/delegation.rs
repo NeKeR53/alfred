@@ -44,7 +44,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::delegation_store as store;
+use super::adapters::delegation_store as store;
 use super::session::Harness;
 use store::{actions_of, is_delegate, open, remember_harness, set_actions, tasks_of};
 use crate::kernel::app_db::{self, AgentScope};

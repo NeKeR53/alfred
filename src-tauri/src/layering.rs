@@ -1,13 +1,15 @@
 //! Architecture hexagonale du cœur (`docs/domaines.md`). Un dossier de `src/` est un domaine ; `domains/<domaine>.json`
-//! dit sa couche et son métier. L’essai relit les liens `crate::…` hors essais et refuse :
-//! - un fichier hors d’un domaine ;
+//! dit sa couche, son métier et les domaines dont il se sert (`uses`). L’essai relit le code hors essais et refuse :
+//! - un fichier hors d’un domaine, ou de plus de 1 000 lignes ;
 //! - un lien direct d’un domaine vers un autre : il passe par le contrat (`<domaine>::api`) ;
+//! - un domaine cité sans être dans `uses`, et un cercle entre domaines ;
 //! - un contrat qui cite autre chose que le noyau et d’autres contrats, ou que personne n’enregistre ;
-//! - une requête SQL hors des fichiers de stockage (`SQL`) ;
+//! - la technique (base, disque, réseau, programme, fenêtre, système) hors de `<domaine>/adapters/` ;
+//! - un adaptateur qui demande un contrat ou annonce un événement : il ne décide rien ;
 //! - une requête sur la table d’un autre domaine ;
-//! - un plus gros cycle plus grand qu’aujourd’hui, et un fichier de plus qui cite Tauri.
+//! - un plus gros cycle plus grand qu’aujourd’hui à l’intérieur d’un domaine.
 //!
-//! Aucune exception aux liens entre domaines. Le plafond du cycle, la liste de Tauri et celle du SQL ne font que baisser.
+//! Aucune exception. `todo` dit ce qui reste d’avant la règle (2026-12-31) : il ne fait que baisser.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -35,6 +37,25 @@ struct Domain {
     name: String,
     layer: Layer,
     role: String,
+    /// Les domaines dont il cite le contrat. Sans cercle : le premier appelé ne connaît pas ceux qui l’appellent.
+    #[serde(default)]
+    uses: BTreeSet<String>,
+    #[serde(default)]
+    todo: Todo,
+}
+
+/// Ce qui reste d’avant la règle. Une ligne en sort quand elle est réglée ; aucune n’y entre.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+struct Todo {
+    /// Domaines encore cités à contresens.
+    rising: BTreeSet<String>,
+    /// Fichiers qui mêlent métier et technique.
+    mixed: BTreeSet<String>,
+    /// Adaptateurs qui décident encore.
+    deciding: BTreeSet<String>,
+    /// Fichiers trop longs.
+    long: BTreeSet<String>,
 }
 
 /// Les fichiers de `src/` qui n’appartiennent à aucun domaine : le programme, et les essais qui relisent tout le cœur.
@@ -43,88 +64,15 @@ const OUTSIDE: [&str; 6] = ["layering.rs", "lib.rs", "loading_ratchet.baseline.j
 /// Modules du plus gros cycle, à l’intérieur d’un domaine.
 const LARGEST_CYCLE: usize = 15;
 
-/// Les seuls fichiers qui ont le droit de citer Tauri : la coquille, la pastille et `tauri::async_runtime`.
-const TAURI: &[&str] = &[
-    "agents/codex/mod.rs",
-    "agents/codex/shared.rs",
-    "agents/opencode/mod.rs",
-    "agents/watches.rs",
-    "agents/window.rs",
-    "entry/app_update.rs",
-    "entry/background.rs",
-    "entry/notify_command.rs",
-    "entry/page_windows.rs",
-    "entry/startup.rs",
-    "entry/verify.rs",
-    "entry/watchman_desktop.rs",
-    "kernel/blocking.rs",
-    "lib.rs",
-    "pill/contents.rs",
-    "pill/followup.rs",
-    "pill/home_life.rs",
-    "pill/icon.rs",
-    "pill/mod.rs",
-    "pill/publish.rs",
-    "pill/shortcut.rs",
-    "pill/stage.rs",
-    "pill/stage_mac.rs",
-    "pill/stage_windows.rs",
-    "pill/veil.rs",
-    "pill/viewer.rs",
-    "pill/windows.rs",
-    "platform/webview.rs",
-];
+/// Un fichier plus long porte plusieurs sujets : il se coupe. Hors essais et code généré.
+const LONGEST: usize = 1000;
 
-/// Les seuls fichiers qui parlent à une base. Une règle appelle leur fonction (`store::load(…)`), elle n’écrit pas de SQL.
-const SQL: &[&str] = &[
-    "accounts/client_cache.rs",
-    "accounts/clients_store.rs",
-    "accounts/vault_store.rs",
-    "agents/agent_folders_store.rs",
-    "agents/agent_missions_store.rs",
-    "agents/agent_pages_store.rs",
-    "agents/agent_panel_store.rs",
-    "agents/agent_roster_store.rs",
-    "agents/agent_rules_store.rs",
-    "agents/agent_traces.rs",
-    "agents/agent_trash_store.rs",
-    "agents/agent_undo.rs",
-    "agents/conversations_store.rs",
-    "agents/delegation_store.rs",
-    "agents/task_course.rs",
-    "agents/watches_store.rs",
-    "ai/learned/model_store.rs",
-    "automations/store.rs",
-    "automations/supervision_store.rs",
-    "automations/timed_store.rs",
-    "desk/alarms_store.rs",
-    "functions/file_text_store.rs",
-    "functions/jobs_store.rs",
-    "functions/module_events_store.rs",
-    "functions/module_history.rs",
-    "functions/module_search.rs",
-    "functions/module_semantic_store.rs",
-    "functions/schedules_store.rs",
-    "functions/states_disk.rs",
-    "functions/team_sync_store.rs",
-    "functions/webhooks_store.rs",
-    "kernel/app_db.rs",
-    "kernel/space/database.rs",
-    "meetings/identity_store.rs",
-    "meetings/scrub_store.rs",
-    "meetings/store.rs",
-    "pill/contents_store.rs",
-    "pill/launch_store.rs",
-    "platform/app_backups.rs",
-    "skills/grant_store.rs",
-    "skills/kept_store.rs",
-    "skills/key_store.rs",
-    "space/backups_store.rs",
-    "space/reorganize_store.rs",
-    "space/space_db.rs",
-    "studio/mockup_gate_store.rs",
-    "studio/trials_store.rs",
-    "voice/said.rs",
+/// Ce qui touche au monde. Un domaine ne l’écrit que dans `adapters/`.
+const TECHNIQUE: [&str; 33] = [
+    "fs::", "File::open(", "File::create(", "OpenOptions", ".exists()", ".is_file()", ".is_dir()", ".canonicalize()", ".metadata()", "env::var", "env::temp_dir", "env::home_dir",
+    "Command::new", "process::Command", "process::Child", "process::Stdio", "reqwest::", "TcpStream", "TcpListener",
+    "tauri::", "tauri_plugin_", "cpal::", "objc2", "windows::", "platform::", "kernel::adapters::",
+    ".execute(", ".execute_batch(", ".query_row(", ".query_map(", ".prepare(", ".prepare_cached(", "Connection::open",
 ];
 
 type Graph = BTreeMap<String, BTreeSet<String>>;
@@ -162,9 +110,20 @@ static SOURCES: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
         .iter()
         .map(|path| (path.strip_prefix(root()).unwrap().to_string_lossy().replace('\\', "/"), path))
         .filter(|(name, _)| name.ends_with(".rs") && !is_test(name) && (name.contains('/') || name == "lib.rs"))
-        .map(|(name, path)| (name, code(&std::fs::read_to_string(path).unwrap())))
+        .map(|(name, path)| (name, code(&only_shipped(&std::fs::read_to_string(path).unwrap()))))
         .collect()
 });
+
+/// `#[cfg(all(test, unix))]` est un essai comme un autre.
+fn only_shipped(source: &str) -> String {
+    let mut parts = source.split("#[cfg(all(test, ");
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        out.push_str("#[cfg(test)]");
+        out.push_str(part.split_once(")]").map_or("", |(_, rest)| rest));
+    }
+    out
+}
 
 /// `tests.rs`, `x_tests.rs`, `tests_x.rs`, dossier `tests/`. `function_tests.rs` est le service des tests de fonctions.
 fn is_test(file: &str) -> bool {
@@ -283,14 +242,14 @@ fn every_contract_is_registered() {
     assert!(missing.is_empty(), "contrats à enregistrer dans `provide.rs` (`ports.provide::<dyn X>(…)`) : {missing:?}");
 }
 
-/// Les modules d’un même domaine et leurs liens.
+/// Les modules d’un même domaine et leurs liens, sans les adaptateurs : le métier les appelle, ils ne décident rien.
 fn graph() -> Graph {
-    let known: BTreeSet<String> = SOURCES.keys().filter(|file| file.contains('/')).map(|file| place(file)).map(|(domain, module)| format!("{domain}::{module}")).collect();
+    let known: BTreeSet<String> = SOURCES.keys().filter(|file| file.contains('/') && !adapter(file)).map(|file| place(file)).map(|(domain, module)| format!("{domain}::{module}")).collect();
     let mut graph: Graph = known.iter().map(|module| (module.clone(), BTreeSet::new())).collect();
-    for (file, source) in SOURCES.iter().filter(|(file, _)| file.contains('/')) {
+    for (file, source) in SOURCES.iter().filter(|(file, _)| file.contains('/') && !adapter(file)) {
         let (domain, module) = place(file);
         let from = format!("{domain}::{module}");
-        for (target, inner) in cited(source).filter(|(target, _)| *target == domain) {
+        for (target, inner) in cited(source).filter(|(target, inner)| *target == domain && *inner != "adapters") {
             let to = format!("{target}::{inner}");
             let to = if known.contains(&to) { to } else { format!("{target}::") };
             if to != from {
@@ -322,24 +281,73 @@ fn the_largest_cycle_does_not_grow() {
     assert!(largest.len() < LARGEST_CYCLE, "le plus gros cycle compte {} modules, plafond {LARGEST_CYCLE} : ne pas le relever. {largest:?}", largest.len() + 1);
 }
 
-/// Le cœur s’éloigne de la fenêtre : un fichier qui ne cite plus Tauri sort de la liste, aucun n’y entre.
-#[test]
-fn only_the_listed_files_cite_tauri() {
-    let mut found: Vec<String> = SOURCES.iter().filter(|(_, source)| source.contains("tauri::") || source.contains("tauri_plugin_")).map(|(file, _)| file.clone()).collect();
-    found.sort();
-    assert_eq!(found, TAURI, "Tauri se cite dans la coquille seulement ; retirer de la liste ce qui n’en a plus besoin");
+fn adapter(file: &str) -> bool {
+    file.split('/').nth(1) == Some("adapters")
 }
 
-/// Le métier ne parle pas à la base au milieu d’une règle : un nouveau besoin va dans un fichier de stockage du domaine.
+fn generated(file: &str) -> bool {
+    file.ends_with("/generated.rs")
+}
+
+/// Une technique citée, avec un mot entier devant : `offs::` n’est pas `fs::`.
+fn touches(source: &str, call: &str) -> bool {
+    source.match_indices(call).any(|(at, _)| !call.starts_with(|c: char| c.is_ascii_alphabetic()) || !source[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+}
+
+/// Le métier et le noyau. `platform` et `entry` sont faits de technique.
+fn business() -> impl Iterator<Item = (&'static String, &'static String)> {
+    SOURCES.iter().filter(|(file, _)| file.contains('/') && matches!(DOMAINS[place(file).0].layer, Layer::Domain | Layer::Kernel) && !generated(file))
+}
+
+/// Compare ce qui est trouvé à ce qui reste (`todo`), domaine par domaine.
+fn only_what_remains(found: impl Iterator<Item = String>, remaining: fn(&Todo) -> &BTreeSet<String>, rule: &str) {
+    let found: BTreeSet<String> = found.collect();
+    let listed: BTreeSet<String> = DOMAINS.values().flat_map(|domain| remaining(&domain.todo).iter().map(|file| format!("{}/{file}", domain.name))).collect();
+    let (new, done): (Vec<_>, Vec<_>) = (found.difference(&listed).collect(), listed.difference(&found).collect());
+    assert!(new.is_empty(), "{rule} :\n{new:#?}");
+    assert!(done.is_empty(), "réglé, à retirer de `todo` (`src-tauri/domains/`) :\n{done:#?}");
+}
+
+/// Le métier ne touche pas au monde au milieu d’une règle : il appelle une fonction d’`adapters/`, nommée par l’intention.
 #[test]
-fn only_the_storage_files_speak_sql() {
-    const CALLS: [&str; 6] = [".execute(", ".execute_batch(", ".query_row(", ".query_map(", ".prepare(", ".prepare_cached("];
-    let found: Vec<&String> = SOURCES.iter().filter(|(_, source)| {
+fn the_technique_lives_in_the_adapters() {
+    let mixed = business().filter(|(file, _)| !adapter(file)).filter(|(_, source)| {
         // Un contrat a aussi son `execute` : `state.port::<dyn CodeMode>().execute(…)`.
         let source = source.replace(">().execute(", "").replace(">().prepare(", "");
-        CALLS.iter().any(|call| source.contains(call))
-    }).map(|(file, _)| file).collect();
-    assert_eq!(found, SQL, "SQL dans un fichier de stockage seulement ; retirer de la liste un fichier qui n’en a plus");
+        TECHNIQUE.iter().any(|call| touches(&source, call))
+    });
+    only_what_remains(mixed.map(|(file, _)| file.clone()), |todo| &todo.mixed, "la technique va dans `<domaine>/adapters/` (`docs/domaines.md`, « Le métier et la technique »)");
+}
+
+/// Un adaptateur exécute. Demander un autre domaine ou annoncer un fait est une décision : elle revient à qui l’appelle.
+#[test]
+fn an_adapter_decides_nothing() {
+    let deciding = business().filter(|(file, source)| adapter(file) && [".port::<", ".emit(", ".emit_to("].iter().any(|call| source.contains(call)));
+    only_what_remains(deciding.map(|(file, _)| file.clone()), |todo| &todo.deciding, "un adaptateur ne demande aucun contrat et n’annonce rien : l’appelant le fait");
+}
+
+#[test]
+fn no_file_is_too_long() {
+    let long = SOURCES.iter().filter(|(file, source)| file.contains('/') && !generated(file) && source.lines().count() > LONGEST);
+    only_what_remains(long.map(|(file, _)| file.clone()), |todo| &todo.long, "plus de 1 000 lignes : un fichier par sujet");
+}
+
+/// Un domaine se sert de ceux d’en dessous, jamais de ceux qui se servent de lui. Le besoin inverse est un contrat que le
+/// domaine déclare dans son propre `api.rs`, et que l’autre tient dans son `provide.rs`.
+#[test]
+fn no_circle_between_domains() {
+    let mut cited_by: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    for (file, source) in business() {
+        let from = place(file).0;
+        cited_by.entry(from).or_default().extend(cited(source).filter(|(to, _)| *to != from && matches!(DOMAINS[*to].layer, Layer::Domain | Layer::Entry)).map(|(to, _)| to.to_string()));
+    }
+    let uses: Graph = DOMAINS.values().map(|domain| (domain.name.clone(), domain.uses.clone())).collect();
+    for domain in DOMAINS.values().filter(|domain| domain.layer == Layer::Domain) {
+        assert!(!reached(&uses, &domain.name).contains(domain.name.as_str()), "cercle dans `uses` : {} se sert de lui-même par les autres", domain.name);
+        assert!(domain.uses.iter().all(|used| DOMAINS[used].layer == Layer::Domain), "`uses` de {} : un domaine métier seulement", domain.name);
+    }
+    let rising = cited_by.iter().flat_map(|(from, to)| to.iter().filter(|to| !DOMAINS[*from].uses.contains(*to)).map(move |to| format!("{from}/{to}")));
+    only_what_remains(rising, |todo| &todo.rising, "lien à contresens (absent de `uses`) : déclarer le besoin dans son propre `api.rs`, l’autre domaine le tient dans son `provide.rs`");
 }
 
 /// Les tables que le noyau crée pour un domaine. Les autres tables du noyau servent à tous.
@@ -356,7 +364,8 @@ fn queries(file: &str) -> String {
 #[test]
 fn a_domain_reads_only_its_own_tables() {
     let mut owners: BTreeMap<&str, &str> = KERNEL_MADE.into();
-    let texts: Vec<(&str, String)> = SQL.iter().map(|file| (*file, queries(file))).collect();
+    const CALLS: [&str; 6] = [".execute(", ".execute_batch(", ".query_row(", ".query_map(", ".prepare(", ".prepare_cached("];
+    let texts: Vec<(&str, String)> = SOURCES.iter().filter(|(file, source)| file.contains('/') && CALLS.iter().any(|call| source.contains(call))).map(|(file, _)| (file.as_str(), queries(file))).collect();
     for (file, text) in texts.iter().filter(|(file, _)| place(file).0 != "kernel") {
         for rest in text.split("CREATE TABLE IF NOT EXISTS ").skip(1) {
             owners.insert(word(rest), place(file).0);

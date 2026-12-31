@@ -16,7 +16,7 @@ use super::{
     agent_dir, all, approval, built_in_id, emit_changed, find, fingerprint, lock_db, notebook_dir, set_approval, undo, write_files, Agent, ALFRED,
     BUILDER, CHANGED, FILE,
 };
-use crate::agents::agent_trash_store as store;
+use crate::agents::adapters::agent_trash_store as store;
 use crate::automations::api::{Dependency, Handover, Moved};
 use crate::functions::api::{Functions, Line};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
@@ -382,7 +382,7 @@ pub(super) fn retire(state: &AppState, id: &str, heir: Option<&str>) -> AppResul
     }
     {
         let db = lock_db(state)?;
-        crate::agents::agent_roster_store::delete_approval(&db, &space, id)?;
+        crate::agents::adapters::agent_roster_store::delete_approval(&db, &space, id)?;
         undo::forget(&db, &space, id)?;
     }
     crate::agents::agent_folders::forget_agent(state, id)?;

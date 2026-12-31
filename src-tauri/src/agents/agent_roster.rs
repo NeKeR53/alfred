@@ -33,7 +33,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::agents::agent_roster_store::{self as store, approval, lateral_db, set_approval};
+use crate::agents::adapters::agent_roster_store::{self as store, approval, lateral_db, set_approval};
 use crate::agents::PROVIDERS;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::space::{valid_id, Space};

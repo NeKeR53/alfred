@@ -19,7 +19,7 @@ use std::time::Duration;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-use crate::functions::module_semantic_store as store;
+use crate::functions::adapters::module_semantic_store as store;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::accounts::api::Subject;
 use crate::kernel::space::{valid_id, Space};

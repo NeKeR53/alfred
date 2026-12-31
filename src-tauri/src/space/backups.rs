@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine;
-use super::backups_store as store;
+use super::adapters::backups_store as store;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 

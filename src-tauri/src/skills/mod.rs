@@ -8,12 +8,10 @@
 //! copie dans l’espace. Alfred ne modifie jamais un skill : un module en dépend (`skill`, `skills`), sans jamais le
 //! livrer ni l’écrire. Toutes les lectures et écritures passent hors des fils d’exécution (`spawn_blocking`).
 
+mod adapters;
 pub(crate) mod code_mode;
 pub(crate) mod code_mode_skills;
-mod grant_store;
 pub(crate) mod kept_scripts;
-mod kept_store;
-mod key_store;
 pub(crate) mod skill_keys;
 pub(crate) mod skill_modules;
 pub(crate) mod skill_python;

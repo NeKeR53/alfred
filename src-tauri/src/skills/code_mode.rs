@@ -25,7 +25,7 @@ use tokio::time::Instant;
 
 use serde_json::{json, Map, Value};
 
-use crate::skills::grant_store;
+use crate::skills::adapters::grant_store;
 use crate::agents::api::{ApprovalOption, Approvals, OptionKind, Roster, Runs};
 use crate::kernel::app_db::AgentScope;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};

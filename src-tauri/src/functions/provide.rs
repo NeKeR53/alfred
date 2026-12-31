@@ -59,7 +59,7 @@ impl Functions for HeldFunctions {
     }
 
     fn schedules_renamed(&self, state: &AppState, space: &Space, renames: &[(String, String)]) -> AppResult<()> {
-        super::schedules_store::rename(state, &space.key(), renames)
+        super::adapters::schedules_store::rename(state, &space.key(), renames)
     }
 
     fn remove<'a>(&'a self, state: &'a Arc<AppState>, reference: &'a str) -> BoxFuture<'a, AppResult<()>> {

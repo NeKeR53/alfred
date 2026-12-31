@@ -2,34 +2,28 @@
 //! agents, les webhooks et la planification appellent de la même façon. Elles s’exécutent dans un cadre invisible de
 //! la coquille, avec le même pont que les pages : Rust transmet l’appel et attend le résultat.
 
+mod adapters;
 pub(crate) mod channels;
 pub(crate) mod commands;
 pub(crate) mod file_text;
-pub(crate) mod file_text_store;
 pub(crate) mod function_results;
 pub(crate) mod jobs;
-pub(crate) mod jobs_store;
 pub(crate) mod module_cli;
 pub(crate) mod module_documents;
 pub(crate) mod module_events;
-pub(crate) mod module_events_store;
 pub(crate) mod module_files;
 pub(crate) mod module_history;
 pub(crate) mod module_search;
 pub(crate) mod module_semantic;
-pub(crate) mod module_semantic_store;
 pub(crate) mod python;
 pub(crate) mod schedules;
-pub(crate) mod schedules_store;
 pub(crate) mod script_sdk;
 pub(crate) mod scripts;
 pub(crate) mod state_refresh;
 pub(crate) mod states;
 pub(crate) mod states_disk;
 pub(crate) mod team_sync;
-pub(crate) mod team_sync_store;
 pub(crate) mod webhooks;
-pub(crate) mod webhooks_store;
 
 pub mod api;
 pub mod provide;

@@ -441,7 +441,7 @@ async fn banc_de_la_conversation() {
     let id = std::env::var("ALFRED_BANC_ID").expect("ALFRED_BANC_ID");
     let db = rusqlite::Connection::open_with_flags(root.join("reunions.sqlite"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
     let bench: Value = serde_json::from_str(&std::fs::read_to_string(out.join(format!("{id}.json"))).unwrap()).unwrap();
-    let saved = crate::meetings::store::voices(&db).unwrap();
+    let saved = crate::meetings::saved_voices(&db).unwrap();
     let me = std::env::var("ALFRED_BANC_MOI").expect("ALFRED_BANC_MOI");
     let user = saved.iter().find(|voice| voice.name == me).map(|voice| voice.embedding.clone());
     let others = saved.into_iter().filter(|voice| voice.name != me).map(|voice| (voice.name, voice.embedding)).collect();

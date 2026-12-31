@@ -9,6 +9,7 @@
 //! de suite, dans tout mode ; un script modifié ne la met pas en attente (validation retirée le 2026-12-22,
 //! `docs/garde-fous.md`). Rien ne tourne quand Alfred est fermé ; une heure passée en veille est rattrapée (A-40).
 
+mod adapters;
 pub mod api;
 pub mod provide;
 
@@ -55,10 +56,9 @@ use self::cron::*;
 mod definition;
 use self::definition::*;
 
-mod store;
-use self::store::*;
-pub use self::store::agent_automations;
-pub(crate) use self::store::slug;
+use self::adapters::store::*;
+pub use self::adapters::store::agent_automations;
+pub(crate) use self::adapters::store::slug;
 
 mod context;
 use self::context::*;
