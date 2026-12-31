@@ -10,13 +10,13 @@
 //! et des actions notées. Un fait contredit n’est jamais effacé : il est marqué « vrai jusqu’au … ».
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::Path;
 
 use chrono::{Datelike, Duration, NaiveDate};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::adapters::documents;
 use super::files::{self, Field, CACHE_DIR, JOURNAL_DIR, PEOPLE_DIR, PROJECTS_DIR, ROOT_INDEX, SYNTHESES_DIR};
 use super::settings::Settings;
 use crate::kernel::error::{AppError, AppResult};
@@ -64,16 +64,16 @@ pub struct State {
 /// qui ferait refaire toutes les journées puis écraserait le fichier.
 pub fn load_state(folder: &Path) -> AppResult<State> {
     let path = folder.join(CACHE_DIR).join(STATE);
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(State::default()),
+    let text = match documents::content_if_present(&path) {
+        Ok(Some(text)) => text,
+        Ok(None) => return Ok(State::default()),
         Err(error) => return Err(AppError::new(format!("L’état de la consolidation est illisible ({}) : {error}", path.display()))),
     };
     serde_json::from_str(&text).map_err(|error| AppError::new(format!("L’état de la consolidation est abîmé ({}) : {error}", path.display())))
 }
 
 fn save_state(folder: &Path, state: &State) -> AppResult<()> {
-    files::write_atomic(&folder.join(CACHE_DIR).join(STATE), &serde_json::to_string_pretty(state)?)
+    documents::save(&folder.join(CACHE_DIR).join(STATE), &serde_json::to_string_pretty(state)?)
 }
 
 /// Oublie l’état d’une journée : elle sera refaite (après un oubli d’un module, par exemple).
@@ -157,7 +157,7 @@ fn read_day(folder: &Path, date: NaiveDate, settings: &Settings) -> Day {
     for line in &lines {
         text.push_str(&format!("- {} [{}] {}\n", line.time, line.module, line.text));
         let Some(detail) = &line.detail else { continue };
-        let Ok(content) = fs::read_to_string(folder.join(detail)) else { continue };
+        let Ok(content) = documents::content(&folder.join(detail)) else { continue };
         let (fields, body) = files::parse(&content);
         for name in fields.get("personnes").map(Field::list).unwrap_or_default() {
             people.insert(name);
@@ -182,7 +182,7 @@ fn read_day(folder: &Path, date: NaiveDate, settings: &Settings) -> Day {
 /// La fiche d’une personne ou d’un projet : ses faits actuels.
 /// Sert seulement de contexte au modèle : une fiche absente n’a pas de faits, une fiche illisible est notée au journal.
 fn current_facts(path: &Path) -> Vec<String> {
-    crate::kernel::adapters::best_effort::read_if_exists(path)
+    documents::content_if_present(path)
         .inspect_err(|error| log::warn!("fiche illisible ({}) : {error}", path.display()))
         .ok()
         .flatten()
@@ -213,7 +213,7 @@ fn update_card(folder: &Path, dir: &str, kind: &str, name: &str, add: &[String],
     }
     let path = folder.join(dir).join(format!("{slug}.md"));
     let day = files::day_id(date);
-    let mut content = fs::read_to_string(&path).unwrap_or_else(|_| {
+    let mut content = documents::content(&path).unwrap_or_else(|_| {
         format!("{}# {name}\n\n## Faits\n\n", files::front_matter(&[("type", Field::Text(kind.into())), ("titre", Field::Text(name.into()))]))
     });
     for old in replace.iter().filter_map(|(old, _)| same_fact(old)) {
@@ -242,7 +242,7 @@ fn update_card(folder: &Path, dir: &str, kind: &str, name: &str, add: &[String],
         new_lines.insert(0, '\n');
     }
     content.insert_str(insert_at, &new_lines);
-    files::write_atomic(&path, &content)
+    documents::save(&path, &content)
 }
 
 fn day_synthesis(folder: &Path, day: &Day, writer: Option<&dyn Writer>) -> (String, Option<String>) {
@@ -382,7 +382,7 @@ fn period_synthesis(
     let mut source = String::new();
     let mut links = String::new();
     for date in days {
-        if let Ok(content) = fs::read_to_string(day_synthesis_path(folder, *date)) {
+        if let Ok(content) = documents::content(&day_synthesis_path(folder, *date)) {
             let (_, body) = files::parse(&content);
             source.push_str(&format!("\n### {}\n{}\n", files::long_date(*date), body.split("\n## Événements").next().unwrap_or(body).trim()));
             links.push_str(&format!("- [{}](../jours/{}.md) : {}\n", files::long_date(*date), files::day_id(*date), files::summary_of(body, 120)));
@@ -428,16 +428,13 @@ fn period_synthesis(
 // ---------------------------------------------------------------------------------------------------------------
 
 fn card_names(folder: &Path, dir: &str) -> Vec<(String, String)> {
-    let mut names: Vec<(String, String)> = fs::read_dir(folder.join(dir))
+    let mut names: Vec<(String, String)> = documents::entries(&folder.join(dir))
         .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name().to_string_lossy().to_string();
+        .filter_map(|(name, path)| {
             if !name.ends_with(".md") || name.starts_with('_') {
                 return None;
             }
-            let content = fs::read_to_string(entry.path()).ok()?;
+            let content = documents::content(&path).ok()?;
             let (fields, body) = files::parse(&content);
             let title = fields.get("titre").and_then(Field::text).map(str::to_string).or_else(|| files::title_of(body)).unwrap_or_else(|| name.trim_end_matches(".md").to_string());
             Some((title, name))
@@ -453,15 +450,13 @@ pub fn write_root_index(folder: &Path) -> AppResult<()> {
         "# Mémoire\n\n_Index tenu par Alfred : il se réécrit tout seul. Le journal du jour est dans `journal/`, le détail de chaque \
 événement dans `evenements/`, les fiches dans `personnes/` et `projets/`, les synthèses dans `syntheses/`._\n",
     );
-    if folder.join(super::facts::FILE).is_file() {
+    if documents::is_document(&folder.join(super::facts::FILE)) {
         text.push_str(&format!("\n- [Ce que je retiens de l’utilisateur]({}) : les faits durables qu’il a dits\n", super::facts::FILE));
     }
     let mut syntheses = |dir: &str, title: &str, count: usize| {
-        let mut found: Vec<String> = fs::read_dir(folder.join(SYNTHESES_DIR).join(dir))
+        let mut found: Vec<String> = documents::entries(&folder.join(SYNTHESES_DIR).join(dir))
             .into_iter()
-            .flatten()
-            .flatten()
-            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .map(|(name, _)| name)
             .filter(|name| name.ends_with(".md") && !name.starts_with('_'))
             .collect();
         found.sort();
@@ -472,7 +467,7 @@ pub fn write_root_index(folder: &Path) -> AppResult<()> {
         text.push_str(&format!("\n## {title}\n\n"));
         for name in found.into_iter().take(count) {
             let path = folder.join(SYNTHESES_DIR).join(dir).join(&name);
-            let (fields, body) = fs::read_to_string(&path).map(|content| {
+            let (fields, body) = documents::content(&path).map(|content| {
                 let (fields, body) = files::parse(&content);
                 (fields, body.to_string())
             }).unwrap_or_default();
@@ -499,8 +494,8 @@ pub fn write_root_index(folder: &Path) -> AppResult<()> {
         }
     }
     let path = folder.join(ROOT_INDEX);
-    if fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
-        files::write_atomic(&path, &text)?;
+    if documents::content(&path).ok().as_deref() != Some(text.as_str()) {
+        documents::save(&path, &text)?;
     }
     Ok(())
 }
@@ -513,7 +508,7 @@ pub fn write_root_index(folder: &Path) -> AppResult<()> {
 /// `today` : la journée en cours, jamais consolidée (elle n’est pas finie). `stop` : demandé entre deux journées.
 pub fn run(folder: &Path, settings: &Settings, writer: Option<&dyn Writer>, today: NaiveDate, stop: &dyn Fn() -> bool) -> AppResult<Report> {
     let mut report = Report::default();
-    if !folder.is_dir() {
+    if !documents::is_folder(folder) {
         return Ok(report);
     }
     let mut state = load_state(folder)?;
@@ -524,7 +519,7 @@ pub fn run(folder: &Path, settings: &Settings, writer: Option<&dyn Writer>, toda
         }
         let id = files::day_id(*date);
         // Une journée illisible n’est pas une journée vide : l’erreur arrête le rattrapage, la journée sera refaite.
-        let journal = fs::read_to_string(files::journal_path(folder, *date))?;
+        let journal = documents::content(&files::journal_path(folder, *date))?;
         let hash = digest(&journal);
         if state.days.get(&id) == Some(&hash) {
             continue;
@@ -533,13 +528,13 @@ pub fn run(folder: &Path, settings: &Settings, writer: Option<&dyn Writer>, toda
         let path = day_synthesis_path(folder, *date);
         if day.lines.is_empty() {
             // Une synthèse restée en place serait prise pour celle du jour : l’échec remonte avant de noter la journée.
-            crate::kernel::adapters::best_effort::missing_ok(fs::remove_file(&path))?;
+            documents::remove_if_present(&path)?;
             state.days.insert(id, hash);
             save_state(folder, &state)?;
             continue;
         }
         let (text, error) = day_synthesis(folder, &day, writer);
-        files::write_atomic(&path, &text)?;
+        documents::save(&path, &text)?;
         report.days += 1;
         match error {
             // Écrite sans rédaction ; refaite au prochain passage.
@@ -552,7 +547,7 @@ pub fn run(folder: &Path, settings: &Settings, writer: Option<&dyn Writer>, toda
     }
 
     // Semaines et mois terminés.
-    let consolidated: Vec<NaiveDate> = days.iter().copied().filter(|date| day_synthesis_path(folder, *date).is_file()).collect();
+    let consolidated: Vec<NaiveDate> = days.iter().copied().filter(|date| documents::is_document(&day_synthesis_path(folder, *date))).collect();
     let mut weeks: BTreeMap<String, Vec<NaiveDate>> = BTreeMap::new();
     let mut months: BTreeMap<String, Vec<NaiveDate>> = BTreeMap::new();
     for date in &consolidated {
@@ -580,14 +575,14 @@ pub fn run(folder: &Path, settings: &Settings, writer: Option<&dyn Writer>, toda
             let mut probe = String::new();
             for date in &dates {
                 // Une journée vide n’a pas de synthèse ; une synthèse illisible est une erreur.
-                probe.push_str(&crate::kernel::adapters::best_effort::read_if_exists(&day_synthesis_path(folder, *date))?.unwrap_or_default());
+                probe.push_str(&documents::content_if_present(&day_synthesis_path(folder, *date))?.unwrap_or_default());
             }
             let probe = digest(&probe);
             if state_map.get(&id) == Some(&probe) {
                 continue;
             }
             let (text, _, error) = period_synthesis(folder, &label, kind, &id, &dates, writer);
-            files::write_atomic(&folder.join(SYNTHESES_DIR).join(dir).join(format!("{id}.md")), &text)?;
+            documents::save(&folder.join(SYNTHESES_DIR).join(dir).join(format!("{id}.md")), &text)?;
             if kind == "semaine" {
                 report.weeks += 1;
             } else {
@@ -606,7 +601,7 @@ pub fn run(folder: &Path, settings: &Settings, writer: Option<&dyn Writer>, toda
             save_state(folder, &state)?;
         }
     }
-    if report.days + report.weeks + report.months > 0 || !folder.join(ROOT_INDEX).exists() {
+    if report.days + report.weeks + report.months > 0 || !documents::taken(&folder.join(ROOT_INDEX)) {
         write_root_index(folder)?;
     }
     state.consolidated_at = crate::kernel::app_db::now();
@@ -617,6 +612,7 @@ pub fn run(folder: &Path, settings: &Settings, writer: Option<&dyn Writer>, toda
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use crate::memory::files::{write_entry, Entry};
     use chrono::{Local, TimeZone};
     use serde_json::json;
