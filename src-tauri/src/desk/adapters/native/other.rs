@@ -2,56 +2,55 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::desk::{App, Battery, Event, Machine, Playback, Sound};
-use crate::kernel::error::{AppError, AppResult};
+use crate::desk::{App, Battery, Event, Fault, Machine, Playback, Sound};
 
 pub(crate) struct Native;
 
-fn no<T>() -> AppResult<T> {
-    Err(AppError::new("Cette commande n’existe que sur Mac et Windows."))
+fn no<T>() -> Result<T, Fault> {
+    Err(Fault::Unsupported)
 }
 
 impl Machine for Native {
-    fn sound(&self) -> AppResult<Sound> {
+    fn sound(&self) -> Result<Sound, Fault> {
         no()
     }
-    fn set_level(&self, _: u8) -> AppResult<()> {
+    fn set_level(&self, _: u8) -> Result<(), Fault> {
         no()
     }
-    fn set_muted(&self, _: bool) -> AppResult<()> {
+    fn set_muted(&self, _: bool) -> Result<(), Fault> {
         no()
     }
-    fn playback(&self, _: Playback) -> AppResult<()> {
+    fn playback(&self, _: Playback) -> Result<(), Fault> {
         no()
     }
-    fn apps(&self) -> AppResult<Vec<App>> {
+    fn apps(&self) -> Result<Vec<App>, Fault> {
         no()
     }
-    fn open(&self, _: &App) -> AppResult<()> {
+    fn open(&self, _: &App) -> Result<(), Fault> {
         no()
     }
-    fn lock(&self) -> AppResult<()> {
+    fn lock(&self) -> Result<(), Fault> {
         no()
     }
-    fn brightness(&self) -> AppResult<u8> {
+    fn brightness(&self) -> Result<u8, Fault> {
         no()
     }
-    fn set_brightness(&self, _: u8) -> AppResult<()> {
+    fn set_brightness(&self, _: u8) -> Result<(), Fault> {
         no()
     }
-    fn may_capture(&self) -> AppResult<()> {
+    fn may_capture(&self) -> Result<(), Fault> {
         no()
     }
-    fn capture_folder(&self) -> AppResult<PathBuf> {
+    fn capture_folder(&self) -> Result<PathBuf, Fault> {
         no()
     }
-    fn capture(&self, _: &Path) -> AppResult<()> {
+    fn capture(&self, _: &Path) -> Result<(), Fault> {
         no()
     }
-    fn battery(&self) -> AppResult<Option<Battery>> {
+    fn battery(&self) -> Result<Option<Battery>, Fault> {
         no()
     }
-    fn next_event(&self) -> AppResult<Option<Event>> {
+    fn next_event(&self) -> Result<Option<Event>, Fault> {
         no()
     }
     fn chime(&self) {}

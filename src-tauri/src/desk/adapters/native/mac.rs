@@ -8,8 +8,7 @@ use std::process::Command;
 
 use serde_json::Value;
 
-use crate::desk::{App, Battery, Event, Machine, Playback, Sound};
-use crate::kernel::error::{AppError, AppResult};
+use crate::desk::{App, Battery, Event, Fault, Machine, Playback, Sound};
 
 unsafe extern "C" {
     fn alfred_desk_free(text: *mut c_char);
@@ -42,24 +41,24 @@ fn taken(text: *mut c_char) -> Option<String> {
     }
 }
 
-fn json(text: *mut c_char) -> AppResult<Value> {
-    let text = taken(text).ok_or_else(|| AppError::new("macOS n’a pas répondu."))?;
-    Ok(serde_json::from_str(&text)?)
+fn json(text: *mut c_char) -> Result<Value, Fault> {
+    let text = taken(text).ok_or(Fault::MacSilent)?;
+    serde_json::from_str(&text).map_err(Fault::MacUnreadable)
 }
 
-fn sound_done(code: c_int) -> AppResult<()> {
+fn sound_done(code: c_int) -> Result<(), Fault> {
     match code {
         0 => Ok(()),
-        1 => Err(AppError::new("Aucune sortie son sur cet ordinateur.")),
-        _ => Err(AppError::new("Cette sortie son ne se règle pas d’ici : son volume se change sur l’appareil.")),
+        1 => Err(Fault::NoSoundOutput),
+        _ => Err(Fault::FixedSoundOutput),
     }
 }
 
-fn brightness_done(code: c_int) -> AppResult<()> {
+fn brightness_done(code: c_int) -> Result<(), Fault> {
     match code {
         0 => Ok(()),
-        1 => Err(AppError::new("Cette version de macOS ne donne pas la luminosité à Alfred : réglez-la au clavier.")),
-        _ => Err(AppError::new("La luminosité de cet écran ne se règle pas d’ici : utilisez ses boutons.")),
+        1 => Err(Fault::NoMacBrightness),
+        _ => Err(Fault::FixedBrightness),
     }
 }
 
@@ -70,24 +69,24 @@ fn percent(level: f32) -> u8 {
 pub(crate) struct Native;
 
 impl Machine for Native {
-    fn sound(&self) -> AppResult<Sound> {
+    fn sound(&self) -> Result<Sound, Fault> {
         let (mut level, mut muted) = (0.0, 0);
         // SAFETY : deux sorties valides pendant l’appel.
         sound_done(unsafe { alfred_desk_sound(&mut level, &mut muted) })?;
         Ok(Sound { level: percent(level), muted: muted != 0 })
     }
 
-    fn set_level(&self, level: u8) -> AppResult<()> {
+    fn set_level(&self, level: u8) -> Result<(), Fault> {
         // SAFETY : appel sans pointeur.
         sound_done(unsafe { alfred_desk_set_level(f32::from(level) / 100.0) })
     }
 
-    fn set_muted(&self, muted: bool) -> AppResult<()> {
+    fn set_muted(&self, muted: bool) -> Result<(), Fault> {
         // SAFETY : appel sans pointeur.
         sound_done(unsafe { alfred_desk_set_muted(c_int::from(muted)) })
     }
 
-    fn playback(&self, key: Playback) -> AppResult<()> {
+    fn playback(&self, key: Playback) -> Result<(), Fault> {
         let command = match key {
             Playback::Play => 0,
             Playback::Pause => 1,
@@ -97,12 +96,12 @@ impl Machine for Native {
         // SAFETY : appel sans pointeur.
         match unsafe { alfred_desk_media(command) } {
             0 => Ok(()),
-            1 => Err(AppError::new("Cette version de macOS ne laisse pas Alfred piloter la musique : utilisez les touches du clavier.")),
-            _ => Err(AppError::new("Aucune application ne joue de musique.")),
+            1 => Err(Fault::NoMacMedia),
+            _ => Err(Fault::NothingPlaying),
         }
     }
 
-    fn apps(&self) -> AppResult<Vec<App>> {
+    fn apps(&self) -> Result<Vec<App>, Fault> {
         // SAFETY : rend une chaîne C ou nul.
         let found = json(unsafe { alfred_desk_apps() })?;
         Ok(found
@@ -116,45 +115,45 @@ impl Machine for Native {
             .collect())
     }
 
-    fn open(&self, app: &App) -> AppResult<()> {
-        let path = CString::new(app.id.as_str()).map_err(|_| AppError::new("Chemin d’application illisible."))?;
+    fn open(&self, app: &App) -> Result<(), Fault> {
+        let path = CString::new(app.id.as_str()).map_err(|_| Fault::UnreadableAppPath)?;
         // SAFETY : chaîne C valide pendant l’appel ; rend nul ou la panne.
         match taken(unsafe { alfred_desk_open(path.as_ptr()) }) {
             None => Ok(()),
-            Some(error) => Err(AppError::new(format!("L’application ne s’est pas ouverte : {error}"))),
+            Some(error) => Err(Fault::AppNotOpened(error)),
         }
     }
 
-    fn lock(&self) -> AppResult<()> {
+    fn lock(&self) -> Result<(), Fault> {
         // SAFETY : appel sans pointeur.
         match unsafe { alfred_desk_lock() } {
             0 => Ok(()),
-            _ => Err(AppError::new("Cette version de macOS ne laisse pas Alfred verrouiller l’écran : faites Contrôle, Commande, Q.")),
+            _ => Err(Fault::MacNotLocked),
         }
     }
 
-    fn brightness(&self) -> AppResult<u8> {
+    fn brightness(&self) -> Result<u8, Fault> {
         let mut level = 0.0;
         // SAFETY : une sortie valide pendant l’appel.
         brightness_done(unsafe { alfred_desk_brightness(&mut level) })?;
         Ok(percent(level))
     }
 
-    fn set_brightness(&self, level: u8) -> AppResult<()> {
+    fn set_brightness(&self, level: u8) -> Result<(), Fault> {
         // SAFETY : appel sans pointeur.
         brightness_done(unsafe { alfred_desk_set_brightness(f32::from(level) / 100.0) })
     }
 
-    fn may_capture(&self) -> AppResult<()> {
+    fn may_capture(&self) -> Result<(), Fault> {
         // SAFETY : appel sans pointeur ; montre la fenêtre de macOS si l’autorisation manque.
         match unsafe { alfred_desk_capture_allowed() } {
-            0 => Err(AppError::new("Autorisez l’enregistrement de l’écran pour Alfred dans Réglages Système, puis redites-le.")),
+            0 => Err(Fault::CaptureForbidden),
             _ => Ok(()),
         }
     }
 
-    fn capture_folder(&self) -> AppResult<PathBuf> {
-        let home = std::env::var_os("HOME").map(PathBuf::from).ok_or_else(|| AppError::new("Dossier personnel introuvable."))?;
+    fn capture_folder(&self) -> Result<PathBuf, Fault> {
+        let home = std::env::var_os("HOME").map(PathBuf::from).ok_or(Fault::NoHome)?;
         // SAFETY : rend une chaîne C ou nul.
         let chosen = taken(unsafe { alfred_desk_capture_folder() }).filter(|folder| !folder.is_empty());
         let folder = match chosen {
@@ -164,28 +163,28 @@ impl Machine for Native {
         Ok(if folder.is_dir() { folder } else { home.join("Desktop") })
     }
 
-    fn capture(&self, to: &Path) -> AppResult<()> {
-        let done = Command::new("/usr/sbin/screencapture").arg("-x").arg(to).output().map_err(|error| AppError::new(format!("La capture d’écran a échoué : {error}")))?;
+    fn capture(&self, to: &Path) -> Result<(), Fault> {
+        let done = Command::new("/usr/sbin/screencapture").arg("-x").arg(to).output().map_err(|error| Fault::CaptureFailed(error.to_string()))?;
         if done.status.success() {
             Ok(())
         } else {
             let why = String::from_utf8_lossy(&done.stderr).trim().to_string();
-            Err(AppError::new(format!("La capture d’écran a échoué : {why}")))
+            Err(Fault::CaptureRefused(why))
         }
     }
 
-    fn battery(&self) -> AppResult<Option<Battery>> {
+    fn battery(&self) -> Result<Option<Battery>, Fault> {
         let (mut level, mut plugged, mut charging, mut minutes) = (0, 0, 0, -1);
         // SAFETY : quatre sorties valides pendant l’appel.
         let code = unsafe { alfred_desk_battery(&mut level, &mut plugged, &mut charging, &mut minutes) };
         Ok((code == 0).then(|| Battery { level: level.clamp(0, 100) as u8, plugged: plugged != 0, charging: charging != 0, minutes: u32::try_from(minutes).ok().filter(|minutes| *minutes > 0) }))
     }
 
-    fn next_event(&self) -> AppResult<Option<Event>> {
+    fn next_event(&self) -> Result<Option<Event>, Fault> {
         // SAFETY : rend une chaîne C ou nul.
         let found = json(unsafe { alfred_desk_next_event() })?;
         if found["access"] != "granted" {
-            return Err(AppError::new("Autorisez le calendrier pour Alfred dans Réglages Système, puis redites-le."));
+            return Err(Fault::CalendarForbidden);
         }
         let event = &found["event"];
         Ok(event["at"].as_i64().map(|at| Event {

@@ -7,17 +7,16 @@ use std::path::{Path, PathBuf};
 use windows::core::{w, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL};
 
-use crate::desk::{App, Battery, Event, Machine, Playback, Sound};
-use crate::kernel::error::{AppError, AppResult};
+use crate::desk::{App, Battery, Event, Fault, Machine, Playback, Sound};
 
 pub(crate) struct Native;
 
 /// COM ouvert pour la vie d’Alfred.
-fn com() -> AppResult<()> {
+fn com() -> Result<(), Fault> {
     if crate::platform::windows_env::keep_com_open() {
         Ok(())
     } else {
-        Err(AppError::new("COM de Windows est indisponible."))
+        Err(Fault::NoCom)
     }
 }
 
@@ -30,7 +29,7 @@ unsafe fn taken(text: PWSTR) -> String {
 
 // ---- Son ----
 
-fn endpoint() -> AppResult<windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume> {
+fn endpoint() -> Result<windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume, Fault> {
     use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
     com()?;
     // SAFETY : COM est ouvert ; chaque objet est rendu par sa portée.
@@ -41,14 +40,12 @@ fn endpoint() -> AppResult<windows::Win32::Media::Audio::Endpoints::IAudioEndpoi
     }
 }
 
-fn no_sound(error: windows::core::Error) -> AppError {
+fn no_sound(error: windows::core::Error) -> Fault {
     log::warn!("Sortie son de Windows indisponible : {error}");
-    AppError::new("Aucune sortie son sur cet ordinateur.")
+    Fault::NoSoundOutput
 }
 
 // ---- Luminosité ----
-
-const NO_BRIGHTNESS: &str = "La luminosité de cet écran ne se règle pas d’ici : utilisez ses boutons.";
 
 /// La luminosité de l’écran intégré, par WMI (`root\WMI`).
 mod wmi {
@@ -245,7 +242,7 @@ fn start_menu() -> windows::core::Result<Vec<App>> {
 }
 
 impl Machine for Native {
-    fn sound(&self) -> AppResult<Sound> {
+    fn sound(&self) -> Result<Sound, Fault> {
         let endpoint = endpoint()?;
         // SAFETY : objet vivant.
         unsafe {
@@ -255,19 +252,19 @@ impl Machine for Native {
         }
     }
 
-    fn set_level(&self, level: u8) -> AppResult<()> {
+    fn set_level(&self, level: u8) -> Result<(), Fault> {
         let endpoint = endpoint()?;
         // SAFETY : objet vivant ; aucun contexte d’événement.
         unsafe { endpoint.SetMasterVolumeLevelScalar(f32::from(level) / 100.0, std::ptr::null()).map_err(no_sound) }
     }
 
-    fn set_muted(&self, muted: bool) -> AppResult<()> {
+    fn set_muted(&self, muted: bool) -> Result<(), Fault> {
         let endpoint = endpoint()?;
         // SAFETY : objet vivant ; aucun contexte d’événement.
         unsafe { endpoint.SetMute(muted, std::ptr::null()).map_err(no_sound) }
     }
 
-    fn playback(&self, key: Playback) -> AppResult<()> {
+    fn playback(&self, key: Playback) -> Result<(), Fault> {
         use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager as Sessions;
         com()?;
         let pressed = (|| -> windows::core::Result<bool> {
@@ -282,16 +279,16 @@ impl Machine for Native {
         })();
         match pressed {
             Ok(true) => Ok(()),
-            _ => Err(AppError::new("Aucune application ne joue de musique.")),
+            _ => Err(Fault::NothingPlaying),
         }
     }
 
-    fn apps(&self) -> AppResult<Vec<App>> {
+    fn apps(&self) -> Result<Vec<App>, Fault> {
         com()?;
-        start_menu().map_err(|error| AppError::new(format!("La liste des applications n’a pas pu être lue : {error}")))
+        start_menu().map_err(|error| Fault::AppsUnread(error.to_string()))
     }
 
-    fn open(&self, app: &App) -> AppResult<()> {
+    fn open(&self, app: &App) -> Result<(), Fault> {
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
         com()?;
@@ -303,29 +300,29 @@ impl Machine for Native {
             Ok(())
         } else {
             let error = windows::core::Error::from_thread();
-            Err(AppError::new(format!("L’application ne s’est pas ouverte : {error}")))
+            Err(Fault::AppNotOpened(error.to_string()))
         }
     }
 
-    fn lock(&self) -> AppResult<()> {
+    fn lock(&self) -> Result<(), Fault> {
         // SAFETY : appel sans paramètre.
         if unsafe { windows_sys::Win32::System::Shutdown::LockWorkStation() } == 0 {
-            Err(AppError::new("Windows n’a pas verrouillé l’écran : faites Windows, L."))
+            Err(Fault::WindowsNotLocked)
         } else {
             Ok(())
         }
     }
 
-    fn brightness(&self) -> AppResult<u8> {
+    fn brightness(&self) -> Result<u8, Fault> {
         com()?;
         let own = wmi::read().unwrap_or_else(|error| {
             log::debug!("Luminosité WMI non lue : {error}");
             None
         });
-        own.or_else(|| ddc(None)).ok_or_else(|| AppError::new(NO_BRIGHTNESS))
+        own.or_else(|| ddc(None)).ok_or(Fault::FixedBrightness)
     }
 
-    fn set_brightness(&self, level: u8) -> AppResult<()> {
+    fn set_brightness(&self, level: u8) -> Result<(), Fault> {
         com()?;
         let own = wmi::write(level).unwrap_or_else(|error| {
             log::debug!("Luminosité WMI non posée : {error}");
@@ -334,34 +331,34 @@ impl Machine for Native {
         if own || ddc(Some(level)).is_some() {
             Ok(())
         } else {
-            Err(AppError::new(NO_BRIGHTNESS))
+            Err(Fault::FixedBrightness)
         }
     }
 
-    fn may_capture(&self) -> AppResult<()> {
+    fn may_capture(&self) -> Result<(), Fault> {
         Ok(())
     }
 
-    fn capture_folder(&self) -> AppResult<PathBuf> {
+    fn capture_folder(&self) -> Result<PathBuf, Fault> {
         use windows::Win32::UI::Shell::{FOLDERID_Screenshots, SHGetKnownFolderPath, KF_FLAG_CREATE};
         com()?;
         // SAFETY : la chaîne rendue est libérée.
         let folder = unsafe { SHGetKnownFolderPath(&FOLDERID_Screenshots, KF_FLAG_CREATE, None).map(|path| taken(path)) };
-        folder.map(PathBuf::from).map_err(|error| AppError::new(format!("Le dossier des captures est introuvable : {error}")))
+        folder.map(PathBuf::from).map_err(|error| Fault::NoCaptureFolder(error.to_string()))
     }
 
-    fn capture(&self, to: &Path) -> AppResult<()> {
-        let image = screen().ok_or_else(|| AppError::new("La capture d’écran n’a pas été écrite."))?;
-        image.save(to).map_err(|error| AppError::new(format!("La capture d’écran a échoué : {error}")))
+    fn capture(&self, to: &Path) -> Result<(), Fault> {
+        let image = screen().ok_or(Fault::CaptureNotWritten)?;
+        image.save(to).map_err(|error| Fault::CaptureFailed(error.to_string()))
     }
 
-    fn battery(&self) -> AppResult<Option<Battery>> {
+    fn battery(&self) -> Result<Option<Battery>, Fault> {
         use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
         // SAFETY : une sortie valide pendant l’appel.
         let status = unsafe {
             let mut status: SYSTEM_POWER_STATUS = std::mem::zeroed();
             if GetSystemPowerStatus(&mut status) == 0 {
-                return Err(AppError::new("Windows ne donne pas l’état de la batterie."));
+                return Err(Fault::NoBatteryState);
             }
             status
         };
@@ -378,11 +375,11 @@ impl Machine for Native {
         }))
     }
 
-    fn next_event(&self) -> AppResult<Option<Event>> {
+    fn next_event(&self) -> Result<Option<Event>, Fault> {
         com()?;
         appointments().map_err(|error| {
             log::warn!("Rendez-vous de Windows non lus : {error}");
-            AppError::new("Windows ne donne pas son calendrier à Alfred : demandez à Alfred de lire votre agenda en ligne.")
+            Fault::NoComputerCalendar
         })
     }
 
