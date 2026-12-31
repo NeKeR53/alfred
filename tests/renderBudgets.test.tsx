@@ -12,7 +12,7 @@ import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
 import { useHarnesses } from "../src/features/agent/harness";
-import { resetModules } from "../src/features/modules/store";
+import { resetModules } from "../src/features/moduleStore/store";
 import { useBadges } from "../src/shell/badges";
 import { resetOpenViews } from "../src/shell/openViews";
 import { clearPageMemory } from "../src/shell/pageMemory";

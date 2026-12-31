@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { panelWithoutSelection } from "../app/AppShell";
+import { panelWithoutSelection } from "../app/SectionFrame";
 
 describe("panneau de droite selon son usage", () => {
   it("cache un panneau de détail sans sélection, montre les autres usages tout de suite", () => {

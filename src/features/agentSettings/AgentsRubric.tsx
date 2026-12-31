@@ -6,12 +6,12 @@
 import { Bot, Folder, Globe } from "lucide-react";
 import { ChoiceDrawing } from "socle-ui";
 import { useT } from "../../i18n";
+import type { Autonomy } from "../../lib/harnessTypes";
 import type { RubricView } from "../../shell/types";
-import type { Autonomy } from "../agent/api";
 import { sessionHoursOf, useAgentPreferences, usePreferences } from "../agent/api";
-import { useRosterRubric } from "../roster/api";
 import { useArchivedSection } from "./ArchivedConversations";
 import { useAgentDefaults } from "./defaults";
+import { useRosterRubric } from "./RosterSettings";
 
 /** Pauses permises avant une session neuve (AP-15), en heures. */
 const SESSION_HOURS = [1, 3, 6, 12, 24];

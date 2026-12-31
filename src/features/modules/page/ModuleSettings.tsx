@@ -45,20 +45,21 @@ import type { ModuleSummary, ResolvedPage } from "../../../lib/types";
 import { inExampleMode, setExampleMode } from "../../../shell/examples";
 import { listIcon, NamedIcon } from "../../../shell/icons";
 import { notify } from "../../../shell/notifications";
+import { openModules } from "../../../shell/openModules";
+import { openSettings } from "../../../shell/openSettings";
 import { isCreator, useShell } from "../../../shell/store";
 import type { RubricView } from "../../../shell/types";
 import { useAccesses } from "../../access/api";
-import { useModuleAgentSection, useModuleFeaturesSection } from "../../aiModels/api";
+import { useModuleAgentSection } from "../../agentSettings/api";
+import { useModuleFeaturesSection } from "../../aiModels/api";
 import { useModuleMemory } from "../../memory/api";
-import { openSettings } from "../../settings/api";
+import { countPendingUpdates, moduleActions, useModules } from "../../moduleStore/api";
 import { openOnboarding, useModuleSetup } from "../../setup/api";
 import { exportModuleData, useImportModuleData } from "../../space/api";
 import { hasExampleMode } from "../exampleMode";
-import { countPendingUpdates, moduleActions, useModules } from "../store";
 import { setModulePolicy, useShareSection } from "./ModuleCreation";
 import { windowsSection } from "./ModulesRubric";
 import { openSectionOf, useModuleMenu } from "./moduleMenu";
-import { openModules } from "./open";
 
 const NO_PAGES: ResolvedPage[] = [];
 

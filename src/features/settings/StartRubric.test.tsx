@@ -10,7 +10,7 @@ import { SETTINGS_SECTION } from "../../shell/navigationLayout";
 import { useShell } from "../../shell/store";
 import { useHarnesses } from "../agent/harness/installed";
 import type { ProbeResult } from "../agent/harness/native";
-import { type CatalogEntry, useModules } from "../modules/store";
+import { type CatalogEntry, useModules } from "../moduleStore/store";
 import { useInstall } from "../setup/install";
 import { renderSections } from "../space/sections.test-helper";
 import { useStartRubric } from "./StartRubric";

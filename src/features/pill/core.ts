@@ -464,19 +464,6 @@ export const sendDictation = () => invoke<PillView>("pill.send");
 export const sayMeetingReply = () => invoke<{ active: boolean; sent: boolean }>("pill.meeting.say");
 export const cancelMeetingReply = () => invoke<{ active: boolean; stopped: boolean }>("pill.meeting.cancel");
 
-/** Réglages de la conversation vocale continue (AP-12, `src-tauri/src/pill/live.rs`). */
-export interface LiveSettings {
-  /** Silence qui finit une phrase, en millisecondes. */
-  endSilenceMs: number;
-  /** Silence qui finit la conversation, en secondes ; 0 : jamais. */
-  idleSeconds: number;
-  /** Parler pendant qu’Alfred parle coupe sa voix (au casque seulement). */
-  bargeIn: boolean;
-}
-
-export const readLiveSettings = () => invoke<LiveSettings>("pill.live.settings");
-export const saveLiveSettings = (patch: Partial<LiveSettings>) => invoke<LiveSettings>("pill.live.setSettings", patch);
-
 export const core = {
   pillActivitiesOpen: <Result = unknown>(...args: [Record<string, unknown>?]) =>
     invoke<Result>("pill.activities.open", ...args),

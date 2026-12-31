@@ -6,15 +6,15 @@ import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("../../../lib/native");
 
 import { invoke, onNativeEvent, openExternal } from "../../../lib/native";
+import { useModulesPage } from "../../../shell/openModules";
 import { useShell } from "../../../shell/store";
 import type { ClientInstanceItem, ClientItem } from "../../clients/core";
+import { type Accounts, useModules } from "../../moduleStore/store";
 import { useSkills } from "../../skills/store";
 import { renderSections } from "../../space/sections.test-helper";
 import type { VaultEntry } from "../../vault/core";
-import { type Accounts, useModules } from "../store";
 import { useAccountsRubric } from "./AccountsRubric";
 import { accountsToFix } from "./accountRows";
-import { useModulesPage } from "./open";
 
 // jsdom n’implémente pas les modales natives.
 HTMLDialogElement.prototype.showModal = function () {

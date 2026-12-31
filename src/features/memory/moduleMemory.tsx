@@ -14,7 +14,7 @@ import type { ModuleSummary } from "../../lib/types";
 import { onCoreCatchUp } from "../../shell/coreLag";
 import { listIcon } from "../../shell/icons";
 import { useLastKnown } from "../../shell/lastKnown";
-import { openSettings } from "../settings/api";
+import { openSettings } from "../../shell/openSettings";
 import { MEMORY_CHANGED, type MemoryOverview, onCoreEvent, readMemory, updateMemory } from "./core";
 
 export function useModuleMemory(module: ModuleSummary | undefined): { settings: Setting[]; error?: string } {

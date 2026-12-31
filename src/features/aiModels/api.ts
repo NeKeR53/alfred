@@ -3,6 +3,7 @@ export const loadSensesTab = () => import("./SensesTab");
 export { configureModule, describeRecommended } from "./configure";
 export {
   type AiProviders,
+  type AiSetupStep,
   downloadLocalModel,
   type LearnedModel,
   readLocalModels,
@@ -11,17 +12,18 @@ export {
   setModuleProvider,
   setProvider,
 } from "./core";
-export { useModuleAgentSection } from "./moduleAgentSection";
 export { useModuleFeaturesSection } from "./moduleFeatures";
 export {
   ANY_MODEL,
+  followSecrets,
   harnessSecret,
+  modelLabel,
   moduleSecret,
   type SecretListing,
   secretRefused,
   secrets,
+  setModuleSecret,
   setSecretModel,
   useSecrets,
 } from "./secret";
-export { useSecretModelsSection } from "./secretSettings";
 export { useWorks } from "./works";

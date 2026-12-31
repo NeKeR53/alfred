@@ -7,9 +7,9 @@ vi.mock("../../lib/native");
 import type { ModuleSummary, Snapshot } from "../../lib/types";
 import { GROUP_DELAY } from "../../shell/domainStore";
 import { useNotifications } from "../../shell/notifications";
+import { openActivity, useActivityView } from "../../shell/openActivity";
 import { useShell } from "../../shell/store";
 import { ActivityPage } from "./ActivityPage";
-import { openActivity, useActivityView } from "./open";
 import { automation, callsOf, core, emit, job, refresher, resetCore, schedule } from "./testCore";
 
 HTMLDialogElement.prototype.showModal = function () {

@@ -12,17 +12,17 @@ import { invoke, onNativeEvent } from "../../lib/native";
 import type { Snapshot } from "../../lib/types";
 import { useNotifications } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
-import { agentEntries } from "../agent/agentZone";
 import type { ConversationHeader } from "../agent/model";
 import { openThread } from "../agent/threadActions";
+import { agentEntries } from "../agentPanel/agentZone";
+import { AgentForm } from "../agentSettings/AgentForm";
+import { useRosterRubric } from "../agentSettings/RosterSettings";
 import { renderSections, renderWithSocle } from "../space/sections.test-helper";
-import { AgentForm } from "./AgentForm";
 import { AGENT_ICONS } from "./agentIcon";
 import choices from "./agentIcons.json";
 import { AgentLogoIcon } from "./agentLogo";
 import { guessIcon } from "./iconGuess";
 import { markHue } from "./markHue";
-import { useRosterRubric } from "./RosterSettings";
 import { agentOfConversation, builtInAgents, type RosterAgent, workingAgents } from "./store";
 
 const veille: RosterAgent = {
@@ -593,7 +593,7 @@ describe("Réglages › Agent : vos agents", () => {
 describe("messages entre agents", () => {
   it("une question part dans le fil de l’agent visé, créé avec le harnais du message", async () => {
     const { useAgents } = await import("../agent/store");
-    const { deliverPending } = await import("./lateral");
+    const { deliverPending } = await import("../agent/lateral");
     const calls: Array<{ command: string; args: unknown }> = [];
     vi.mocked(invoke).mockImplementation(async (command, args = {}) => {
       calls.push({ command, args });
@@ -649,7 +649,7 @@ describe("messages entre agents", () => {
     /** Chaque lecture rend le lot suivant ; le dépôt de A reste en cours jusqu’à `release`. */
     async function setup(batches: Array<string[] | Error>, failing: string[] = []) {
       const { useAgents } = await import("../agent/store");
-      const { deliverPending } = await import("./lateral");
+      const { deliverPending } = await import("../agent/lateral");
       let claims = 0;
       vi.mocked(invoke).mockImplementation(async (command) => {
         if (command === "roster.lateral.delivered") return null;

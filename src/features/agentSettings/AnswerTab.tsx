@@ -19,6 +19,7 @@ import {
 } from "socle-ui";
 import { messages, useT } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
+import type { Provider } from "../../lib/harnessTypes";
 import { notify } from "../../shell/notifications";
 import type { RubricView } from "../../shell/types";
 import {
@@ -28,17 +29,17 @@ import {
   type ModelChoice,
   modelOptionLabel,
   PROVIDER_LABEL,
-  type Provider,
   shownModelsOf,
   useAgentPreferences,
   useHarnesses,
   usePreferences,
 } from "../agent/api";
-import { ANY_MODEL, setSecretModel, useSecretModelsSection, useSecrets } from "../aiModels/api";
+import { ANY_MODEL, setSecretModel, useSecrets } from "../aiModels/api";
 import { useAgentDefaults } from "./defaults";
 import { choiceRowOf, effortPart, modelPart, useHarnessCatalog } from "./modelChoice";
 import { programCard } from "./programs";
 import { ShownModelsDialog } from "./ShownModelsDialog";
+import { useSecretModelsSection } from "./secretSettings";
 
 /** Au-delà, les modèles d’un harnais se choisissent dans une fenêtre avec recherche. */
 const MAX_TILES = 12;

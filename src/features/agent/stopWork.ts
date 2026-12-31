@@ -6,10 +6,10 @@
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
 import { notify } from "../../shell/notifications";
-import { stopTask } from "../pill/api";
 import { isAutomationRun } from "./backgroundWork";
 import { core } from "./core";
 import type { ConversationHeader } from "./model";
+import { slots } from "./slots";
 
 const AUTOMATION = "automation:";
 
@@ -32,7 +32,7 @@ export const stopWork = (header: Pick<ConversationHeader, "id" | "origin">) =>
       const passage = await core.automationsStop<{ stopped: boolean }>({ id, conversation: header.id });
       if (passage?.stopped) return passage;
     }
-    return stopTask(header.id);
+    return slots.stopTask(header.id);
   });
 
 /** Un passage sans conversation : ses étapes appellent des fonctions. Déjà fini, il n’y a plus rien à arrêter. */

@@ -33,8 +33,8 @@ import {
   shift,
 } from "../../shell/navigationLayout";
 import { notify } from "../../shell/notifications";
+import { openModuleSettings } from "../../shell/openSettings";
 import { holdSnapshot, useShell } from "../../shell/store";
-import { openModuleSettings } from "../settings/api";
 import { core } from "./core";
 import { PageHistoryDialog } from "./PageHistory";
 

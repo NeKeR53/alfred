@@ -5,17 +5,11 @@
  */
 
 import { createDomainStore, storeFamily } from "../../shell/domainStore";
+import type { JournalFilter } from "../../shell/openActivity";
 import { core } from "./core";
 import type { JournalEntry } from "./lines";
 
-export interface JournalFilter {
-  /** Source : `automation`, `schedule`, `job`, `sync`… ; absente, toutes. */
-  kind?: string;
-  /** Un élément précis : l’id d’une automatisation, « module/id » d’une planification. */
-  subject?: string;
-  /** Les sujets d’un module (« module/… »). */
-  module?: string;
-}
+export type { JournalFilter };
 
 /** Nombre d’exécutions lues pour l’Historique. */
 const JOURNAL_LIMIT = 500;
