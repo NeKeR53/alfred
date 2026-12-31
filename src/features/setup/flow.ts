@@ -5,10 +5,10 @@
  */
 import type { PageTemplate, ResolvedPage, ResolvedSection, SectionTemplate, Snapshot } from "../../lib/types";
 import { SETTINGS_SECTION } from "../../shell/navigationLayout";
+import type { AiSetupStep } from "../aiModels/api";
 import type { ClientInstanceItem, ClientItem, ClientsOverview } from "../clients/api";
-import type { ModuleCli } from "../modules/api";
-import { templateOfPage, templateOfSection, userPagesOf } from "../modules/api";
-import type { AiSetupStep, ModuleSetup, SetupStep, SkillSetupStep } from "./core";
+import { type ModuleCli, templateOfPage, templateOfSection, userPagesOf } from "../moduleStore/api";
+import type { ModuleSetup, SetupStep, SkillSetupStep } from "./core";
 
 /** Entrée des Réglages dans le menu : jamais une place où ranger une page. */
 const SETTINGS_ENTRY = SETTINGS_SECTION;

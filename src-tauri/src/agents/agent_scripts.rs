@@ -82,7 +82,7 @@ pub async fn run(state: &Arc<AppState>, space: &Space, reference: &str, scope: A
     let passage = Passage { state, thread: format!("{THREAD}{automation}-{agent}") };
     let (outcome, calls) = state.port::<dyn crate::skills::api::CodeMode>().execute_for_agent(state, &agent, scope, &passage.thread, &code, input).await;
     // `alfred notify --failed` : le script déclare que le travail n’a pas pu se faire (AP-63).
-    let declared = state.port::<dyn crate::pill::api::Activity>().take_failure(&passage.thread);
+    let declared = state.port::<dyn crate::kernel::contracts::user::Activity>().take_failure(&passage.thread);
     let outcome = outcome.and_then(|output| declared.map_or(Ok(output), |cause| Err(AppError::new(cause))));
     let modules = calls
         .iter()

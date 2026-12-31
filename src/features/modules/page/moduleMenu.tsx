@@ -10,15 +10,14 @@ import { errorMessage } from "../../../lib/errors";
 import type { ModuleSummary, Snapshot } from "../../../lib/types";
 import { canWriteTo } from "../../../shell/creatorAccess";
 import { notify } from "../../../shell/notifications";
+import { closeModule, openModules } from "../../../shell/openModules";
 import { useShell } from "../../../shell/store";
+import { type ModuleOverview, type ModuleUpdate, moduleActions, useModules } from "../../moduleStore/api";
 import { openOnboarding } from "../../setup/api";
 import { exportModuleData } from "../../space/api";
-import type { ModuleUpdate } from "../core";
 import { PublishDialog, UninstallDialog, UpdateAllDialog, UpdateDialog } from "../dialogs";
 import { MergeDialog, modulePages, SplitDialog } from "../reorganize";
-import { type ModuleOverview, moduleActions, useModules } from "../store";
 import { ShareLinkDialog } from "./dialogs";
-import { closeModule, openModules } from "./open";
 
 const NO_MODULES: ModuleSummary[] = [];
 

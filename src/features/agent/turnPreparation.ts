@@ -4,7 +4,7 @@
  */
 
 import { ALFRED_LOCALES, alfredMessages, messages } from "../../i18n";
-import { ALFRED_AGENT, tracesStore } from "../roster/api";
+import { ALFRED_AGENT } from "../roster/api";
 import { isAgentConversation } from "./agentLabel";
 import { backgroundNews } from "./backgroundWork";
 import { delegates, delegationLines } from "./briefing";
@@ -24,6 +24,7 @@ import {
 } from "./model";
 import { freshSessionText, lastExchange, recentHistory, type SessionBrief, sessionTurns } from "./thread";
 import { needsAutoTitle } from "./titling";
+import { tracesStore } from "./traces";
 
 const isNewConversationTitle = (title: string) =>
   ALFRED_LOCALES.some((locale) => alfredMessages(locale.id).agent.newConversation === title);

@@ -5,6 +5,7 @@
  */
 
 import { inTauri } from "../../lib/native";
+import { systemNotifications } from "./core";
 
 /** La fenêtre est-elle au premier plan ? Une fenêtre réduite ou derrière une autre ne l’est pas. */
 function windowInFront(): boolean {
@@ -13,12 +14,12 @@ function windowInFront(): boolean {
 
 let permission: Promise<boolean> | undefined;
 
-async function allowed(invoke: <T>(command: string, args?: Record<string, unknown>) => Promise<T>) {
+async function allowed(system: Awaited<ReturnType<typeof systemNotifications>>) {
   permission ??= (async () => {
-    const granted = await invoke<boolean | null>("plugin:notification|is_permission_granted");
+    const granted = await system.granted();
     if (granted) return true;
     if (granted === false) return false;
-    return (await invoke<string>("plugin:notification|request_permission")) === "granted";
+    return (await system.request()) === "granted";
   })().catch(() => false);
   return permission;
 }
@@ -27,9 +28,9 @@ async function allowed(invoke: <T>(command: string, args?: Record<string, unknow
 export async function notifySystem(title: string, body?: string): Promise<boolean> {
   if (!inTauri || windowInFront()) return false;
   try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    if (!(await allowed(invoke))) return false;
-    await invoke("plugin:notification|notify", { options: { title, ...(body ? { body: body.slice(0, 240) } : {}) } });
+    const system = await systemNotifications();
+    if (!(await allowed(system))) return false;
+    await system.notify({ title, ...(body ? { body: body.slice(0, 240) } : {}) });
     return true;
   } catch {
     // Une notification refusée ou indisponible ne gêne pas la conversation.

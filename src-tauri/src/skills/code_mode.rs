@@ -245,7 +245,7 @@ async fn call_command(state: &Arc<AppState>, conversation: &str, argv: &[String]
     let function = resolve(&snapshot.functions, &json!({ "function": target }))?;
     let schema = crate::kernel::conversation_scope::without_fixed_fields(scope.as_ref(), &function.reference, function.input.clone());
     let tool = json!({ "name": "call", "inputSchema": schema });
-    let input = state.port::<dyn crate::entry::api::AlfredCli>().parse_args(&tool, &argv[1..], stdin, cwd)?;
+    let input = state.port::<dyn crate::kernel::contracts::app::AlfredCli>().parse_args(&tool, &argv[1..], stdin, cwd)?;
     let reference = function.reference.clone();
     let outcome = call_once(state, conversation, &reference, input).await;
     crate::skills::journal(
@@ -805,7 +805,7 @@ async fn run_command(
         Some(raw) => {
             // Sans ses guillemets, un objet arrive coupé à chaque espace, après le fichier : il se recolle.
             let rest = if raw.starts_with('{') && !raw.ends_with('}') { cut_input(argv, &raw) } else { raw };
-            Some(state.port::<dyn crate::entry::api::AlfredCli>().json_input(&rest, stdin, cwd)?)
+            Some(state.port::<dyn crate::kernel::contracts::app::AlfredCli>().json_input(&rest, stdin, cwd)?)
         }
         None => None,
     };
@@ -1131,7 +1131,7 @@ async fn call_function(state: &Arc<AppState>, args: &Value) -> AppResult<Value> 
         crate::skills::skill_keys::refuse_elsewhere(args.get("secrets"))?;
         let words: Vec<String> = opt_arg(args, "args")?.unwrap_or_default();
         active(args)?;
-        return Ok(state.port::<dyn crate::entry::api::AlfredCli>().as_process(call_alfred(state, args, words).await));
+        return Ok(state.port::<dyn crate::kernel::contracts::app::AlfredCli>().as_process(call_alfred(state, args, words).await));
     }
     let run = active(args)?;
     let snapshot = state.space()?.snapshot()?;
@@ -1214,7 +1214,7 @@ async fn call_alfred(state: &Arc<AppState>, args: &Value, words: Vec<String>) ->
     let command = words.first().cloned().unwrap_or_else(|| "help".to_string());
     count(&run, format!("{ALFRED_CALL}{command}"))?;
     let started = Instant::now();
-    let work = CALLER.scope(run.clone(), state.port::<dyn crate::entry::api::AlfredCli>().from_script(state, &run.thread, words, stdin, cwd));
+    let work = CALLER.scope(run.clone(), state.port::<dyn crate::kernel::contracts::app::AlfredCli>().from_script(state, &run.thread, words, stdin, cwd));
     tokio::pin!(work);
     let outcome = tokio::select! {
         outcome = &mut work => outcome,

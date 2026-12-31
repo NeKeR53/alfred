@@ -8,7 +8,7 @@ use chrono::{DateTime, Local, TimeZone};
 pub use super::adapters::alarms_store::migrate;
 pub use super::api::Kind;
 use super::{adapters::alarms_store as store, clock, slots, Desk, Done, Machine};
-use crate::pill::api::{Activity, Attention};
+use crate::kernel::contracts::user::{Activity, Attention};
 use crate::kernel::error::{AppError, AppResult};
 use crate::kernel::i18n::tr;
 use crate::kernel::state::AppState;

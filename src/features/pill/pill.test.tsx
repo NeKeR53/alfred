@@ -31,6 +31,7 @@ vi.mock("../../lib/native", () => ({
 }));
 
 import { asked, newsOf, PLACE, reportOf, stacked } from "../../../tests/support/pillPlace";
+import { levelOf } from "../../lib/level";
 import { invoke } from "../../lib/native";
 import { CLOSED_VIEW, type PillFile, type PillQuestion, type PillTale, type PillView } from "./core";
 import { keepLocalLinks } from "./LongText";
@@ -38,7 +39,7 @@ import { OverlayWindow } from "./OverlayWindow";
 import { openLink } from "./openLink";
 import { PillWindow } from "./PillWindow";
 import { placeOf } from "./reading/veil";
-import { levelOf, usePill } from "./store";
+import { usePill } from "./store";
 
 let view: PillView;
 let calls: { command: string; args: unknown }[];

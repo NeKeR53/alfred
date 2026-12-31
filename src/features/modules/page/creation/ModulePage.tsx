@@ -25,13 +25,12 @@ import { useT } from "../../../../i18n";
 import { errorMessage } from "../../../../lib/errors";
 import type { ModuleSummary, ResolvedFunction } from "../../../../lib/types";
 import { notify } from "../../../../shell/notifications";
+import { useModulesPage } from "../../../../shell/openModules";
 import { useShell } from "../../../../shell/store";
 import { TryDialog, VerifyDialog } from "../../../functions/api";
-import { coreEvents } from "../../core";
-import { type ModuleOverview, moduleActions, useModules } from "../../store";
+import { coreEvents, type ModuleOverview, moduleActions, useModules } from "../../../moduleStore/api";
 import { launchCheck, readCreatorStatus, useCreatorStatus } from "../creatorStatus";
 import { useModuleMenu } from "../moduleMenu";
-import { useModulesPage } from "../open";
 import { FeaturesSection } from "./FeaturesSection";
 import { automationsOf, type FunctionFact, functionsOf, PUBLICATION_TONES, pagesOf, publicationState } from "./facts";
 

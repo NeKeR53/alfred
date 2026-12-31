@@ -4,7 +4,6 @@
  * autre.
  */
 
-import type { ReactNode } from "react";
 import { messages } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import {
@@ -17,17 +16,35 @@ import {
   pickFolder,
   pickSaveFile,
 } from "../lib/native";
-import type { AgentSlot } from "./agentSlots";
-import { useAppearanceStore } from "./appearance";
-import { isKnownPage } from "./badges";
 import { acceptFileDrops, refuseFileDrops } from "./fileDrop";
-import { SECTION_ZONE, sectionZone, takePendingEntryActions, useMenuZones } from "./menuZones";
+import { frameContext } from "./frameContext";
+import { DRY_RUN_READS, dryRunOf, readsOnly } from "./frameDryRun";
+import {
+  declaredReference,
+  type FrameIdentity,
+  type FramePush,
+  holderOf,
+  ownPageId,
+  type Params,
+} from "./frameIdentity";
+import { notificationActions } from "./frameNotifications";
+import { selectionListeners, selections } from "./frameSelection";
+import { frameServices, peers, type StateWatch } from "./frameServices";
+import {
+  badgeTarget,
+  badgeValue,
+  lastFixedTab,
+  MENU_TARGET,
+  pageTitle,
+  viewSection,
+  viewTarget,
+  windowOptions,
+} from "./frameTargets";
+import { sectionZone, takePendingEntryActions } from "./menuZones";
 import { answerMockup, MOCKUP_MODULE } from "./mockups";
-import { findPage, isTabHidden } from "./navigationLayout";
-import { type NotificationAction, notify } from "./notifications";
-import { cleanView, closeView, type OpenedView, openView, sectionOfPage, useOpenViews, viewKey } from "./openViews";
+import { notify } from "./notifications";
+import { cleanView, closeView, type OpenedView, openView, useOpenViews, viewKey } from "./openViews";
 import { openedPageMemory, rememberPageValue } from "./pageMemory";
-import { pageWindowParams, pageWindowReference } from "./pageWindowMode";
 import { slots } from "./slots";
 import { useShell } from "./store";
 import { setTopBarActions } from "./topBarActions";
@@ -35,272 +52,6 @@ import { declareTopBarSearch, removeTopBarSearch, setTopBarQuery, topBarQueryOf 
 
 /** Enregistrements qu’une page de réunions peut importer. */
 const MEETING_AUDIO = ["wav", "mp3", "m4a", "mp4", "aac", "flac", "ogg", "oga", "mov"];
-
-export interface FrameIdentity {
-  kind: "page" | "panel" | "function";
-  module: string;
-  /** `module/page` ou `module/fonction`. */
-  reference: string;
-  /** Pour un panneau : la page hôte. */
-  host?: string;
-  /** Compte que montre la page quand elle n’en a qu’un (ou celui qu’elle suit) : `usePageContext().instance`. */
-  instance?: string;
-  /**
-   * Comptes choisis pour la page, par besoin (`jira` → `acme`) ; pour un cadre de fonctions, ceux de la page qui l’a
-   * appelé. `client(besoin)` y vise d’office le compte choisi.
-   */
-  accounts?: Record<string, string>;
-  /**
-   * Le cadre montre des données d’exemple : ses fonctions de connecteur rendent leurs exemples et aucune requête ne
-   * part vers un service. La coquille le fixe, jamais le cadre.
-   */
-  examples?: boolean;
-  /** Écoute « En continu » qui a son propre cadre de fonctions (A-35) : le cœur y rattache les lignes du Journal. */
-  passage?: string;
-  /** Cadre invisible chargé pour une capture de l’agent : il lit la recherche de la page sans prendre la barre. */
-  capture?: boolean;
-  /**
-   * Cadre d’essai de l’agent (`alfred verify` appuie l’action principale) : ses lectures passent, ses écritures et ses
-   * gestes ne partent pas ; ils sont notés (`takeDryRunRecord`). La coquille le fixe, jamais le cadre.
-   */
-  dryRun?: boolean;
-  /**
-   * Panneau capturé par l’agent avec un élément choisi (`selection` de `page_screenshot`) : il le reçoit à la place
-   * de la sélection publiée par la page affichée.
-   */
-  selection?: { value: unknown };
-  /**
-   * Onglet ouvert sur un élément (`views.open`) que montre la page (ou la page d’un panneau), avec la section qui le
-   * porte : `usePageContext().view`.
-   */
-  view?: OpenedView & { section: string };
-  /**
-   * Vue de conversation (`placement: { kind: "conversation" }`) : la conversation Alfred à droite de laquelle elle
-   * s’affiche. Son hôte est `conversation:<id>` ; les données que l’agent lui passe arrivent comme sa sélection.
-   */
-  conversation?: string;
-  /**
-   * Numéro du cadre, fixé par la coquille : deux cadres de la même page (sa liste, un onglet ouvert sur un élément)
-   * gardent chacun leurs flux et leurs objets Python.
-   */
-  frame?: string;
-}
-
-/** Détenteur des flux et des objets Python d’un cadre : lui seul, copie de page et numéro de cadre compris. */
-const holderOf = (identity: FrameIdentity) =>
-  `${identity.kind}:${identity.reference}${identity.frame ? `#${identity.frame}` : ""}`;
-
-/** Référence déclarée de la page (son modèle), sans le suffixe de sa copie (`module/page@recette`). */
-export function declaredReference(identity: FrameIdentity): string {
-  return identity.reference.replace(/@[^@/]*$/, "");
-}
-
-/** Suffixe de la copie que montre le cadre (`recette` pour `module/page@recette`), s’il en a un. */
-function copySuffix(identity: FrameIdentity): string | undefined {
-  return /@([^@/]*)$/.exec(identity.host ?? identity.reference)?.[1];
-}
-
-const selections = new Map<string, unknown>();
-const selectionListeners = new Set<(page: string) => void>();
-
-export function selectionOf(page: string): unknown {
-  return selections.get(page) ?? null;
-}
-
-/** Sélection d’un hôte donnée par la coquille (données d’une vue de conversation) : ses panneaux la reçoivent. */
-export function publishSelection(page: string, selection: unknown) {
-  if (Object.is(selections.get(page), selection)) return;
-  selections.set(page, selection ?? null);
-  for (const listener of selectionListeners) listener(page);
-}
-
-export function onSelectionChange(listener: (page: string) => void): () => void {
-  selectionListeners.add(listener);
-  return () => {
-    selectionListeners.delete(listener);
-  };
-}
-
-/**
- * Entrée du menu ouverte dans la page (ou dans la page d’un panneau) : `usePageContext().entry`, avec la section créée
- * qui la porte (`menu.addSection`), s’il y a lieu.
- */
-function entryOf(identity: FrameIdentity): { id: string; label: string; section?: string } | null {
-  if (identity.kind === "function") return null;
-  const opened = useShell.getState().activeEntry[identity.host ?? identity.reference];
-  if (!opened) return null;
-  const section = opened.zone.startsWith(SECTION_ZONE) ? opened.zone.split("/").slice(1).join("/") : undefined;
-  return section ? { id: opened.id, label: opened.label, section } : { id: opened.id, label: opened.label };
-}
-
-/** Page d’un cadre, sans son module ni son suffixe de copie (« projet ») : la page par défaut d’une section créée. */
-function ownPageId(identity: FrameIdentity): string {
-  return (identity.host ?? identity.reference).replace(/@[^@/]*$/, "").slice(identity.module.length + 1);
-}
-
-/** Paramètres de la fenêtre ouverte sur un élément précis, pour sa page et son panneau ; ailleurs `null`. */
-function paramsOf(identity: FrameIdentity): Record<string, unknown> | null {
-  if (identity.kind === "function") return null;
-  const shown = pageWindowReference();
-  return shown && shown === (identity.host ?? identity.reference) ? pageWindowParams() : null;
-}
-
-/** Page de l’espace nommée par une page : « module/page », ou « page » de son propre module. */
-function namedPage(identity: FrameIdentity, page: unknown): string {
-  const name = String(page ?? "");
-  const reference = name.includes("/") ? name : `${identity.module}/${name}`;
-  if (!isKnownPage(useShell.getState().snapshot, reference))
-    throw new AlfredError({ message: `La page « ${reference} » n’existe pas dans l’espace de travail.` });
-  return reference;
-}
-
-/** Options d’une fenêtre ouverte sur un élément : `params` (objet), `key` et `title`, vérifiés. */
-function windowOptions(params: Params) {
-  const value = params.params;
-  if (value !== undefined && value !== null && (typeof value !== "object" || Array.isArray(value)))
-    throw new AlfredError({ message: "Les paramètres d’une fenêtre sont un objet : { params: { build: 42 } }." });
-  return {
-    ...(value ? { params: value as Record<string, unknown> } : {}),
-    ...(params.key !== undefined && params.key !== null ? { key: String(params.key) } : {}),
-    ...(params.title ? { title: String(params.title) } : {}),
-  };
-}
-
-const failed = (title: string) => (error: unknown) =>
-  notify({ title, description: errorMessage(error), tone: "error" });
-
-/**
- * Actions d’une notification (`shell.notify({ actions })`), deux au plus, vérifiées au moment de la notification :
- * ouvrir une page (avec une entrée de sa zone), ouvrir une fenêtre sur un élément, ou appeler une fonction du module.
- */
-function notificationActions(identity: FrameIdentity, raw: unknown): NotificationAction[] {
-  if (raw === undefined || raw === null) return [];
-  if (!Array.isArray(raw)) throw new AlfredError({ message: "Les actions d’une notification sont une liste." });
-  if (raw.length > 2) throw new AlfredError({ message: "Une notification porte au plus deux actions." });
-  return raw.map((item: Params) => {
-    const label = String(item?.label ?? "").trim();
-    if (!label) throw new AlfredError({ message: "Une action de notification a un libellé : « Journal »." });
-    if (item.navigate) {
-      const page = namedPage(identity, item.navigate);
-      const entry = item.entry === undefined || item.entry === null ? undefined : String(item.entry);
-      return {
-        label,
-        run: () => {
-          if (!entry) return useShell.getState().openPage(page);
-          // Le libellé de l’entrée est celui de la zone qui la porte, s’il est connu.
-          const zones = useMenuZones.getState().zones;
-          const zone = Object.keys(zones).find(
-            (candidate) =>
-              candidate.startsWith(`${identity.module}/`) &&
-              zones[candidate].entries.some((known) => known.id === entry),
-          );
-          const known = zone ? zones[zone].entries.find((candidate) => candidate.id === entry) : undefined;
-          useShell.getState().openEntry(page, { id: entry, label: known?.label ?? entry, zone: zone ?? page });
-        },
-      };
-    }
-    if (item.window && typeof item.window === "object") {
-      const target = item.window as Params;
-      const page = namedPage(identity, target.page);
-      const options = windowOptions(target);
-      return {
-        label,
-        run: () => void openPageWindow(page, options).catch(failed(messages().shell.windowNotOpened)),
-      };
-    }
-    if (item.function && typeof item.function === "object") {
-      const call = item.function as Params;
-      const name = String(call.id ?? "");
-      const reference = name.includes("/") ? name : `${identity.module}/${name}`;
-      if (reference.split("/")[0] !== identity.module)
-        throw new AlfredError({ message: "Une notification n’appelle qu’une fonction de son propre module." });
-      const input = call.input ?? {};
-      return {
-        label,
-        run: () => {
-          if (!frameServices.callFunction) return;
-          void frameServices
-            .callFunction(identity, reference, input)
-            .catch(failed(messages().shell.page.actionFailed(label)));
-        },
-      };
-    }
-    throw new AlfredError({
-      message: "Une action de notification ouvre une page (navigate), une fenêtre (window) ou appelle une fonction.",
-    });
-  });
-}
-
-export function frameContext(identity: FrameIdentity) {
-  const { theme, snapshot } = useShell.getState();
-  const appearance = useAppearanceStore.getState();
-  const reference = declaredReference(identity);
-  const [module, page] = reference.split("/");
-  return {
-    reference,
-    module,
-    page,
-    instance: identity.instance ?? null,
-    accounts: identity.accounts ?? {},
-    kind: identity.kind,
-    surface: snapshot?.settingsPages.some((page) => page.reference === identity.reference) ? "settings" : "section",
-    theme,
-    accent: snapshot?.accent ?? null,
-    // Thème, langue et taille du texte de l’utilisateur : le cadre les passe à son `SocleProvider` (pageHost.tsx).
-    locale: appearance.locale,
-    textScale: appearance.textScale,
-    socleTheme: appearance.theme ?? null,
-    selection: identity.selection ? identity.selection.value : identity.host ? selectionOf(identity.host) : null,
-    entry: entryOf(identity),
-    params: paramsOf(identity),
-    view:
-      identity.kind !== "function" && identity.view
-        ? { id: identity.view.id, label: identity.view.label, params: identity.view.params }
-        : null,
-    conversation: identity.conversation ? { id: identity.conversation } : null,
-  };
-}
-
-/**
- * Onglet demandé par `views.open` : la page du cadre (celle de son panneau), ou une autre page du module nommée par
- * `page` (depuis une copie, la copie de même suffixe si elle existe).
- */
-function viewTarget(identity: FrameIdentity, page: unknown): string {
-  const own = identity.view?.page ?? identity.host ?? identity.reference;
-  if (page === undefined || page === null || page === "") return own;
-  const name = String(page);
-  if (name.includes("/") && name.split("/")[0] !== identity.module)
-    throw new AlfredError({
-      message: 'Un onglet ouvre une page de son propre module : views.open({ page: "ticket" }).',
-    });
-  const named = name.includes("/") ? name : `${identity.module}/${name}`;
-  const suffix = copySuffix(identity);
-  const sibling = suffix && !named.includes("@") ? `${named}@${suffix}` : named;
-  const snapshot = useShell.getState().snapshot;
-  const found = snapshot ? (findPage(snapshot, sibling) ?? findPage(snapshot, named)) : undefined;
-  if (!found) throw new AlfredError({ message: `La page « ${named} » n’existe pas dans l’espace de travail.` });
-  return found.page.reference;
-}
-
-/** Section où le cadre ouvre ses onglets : celle de l’onglet qu’il montre, sinon celle de sa page. */
-function viewSection(identity: FrameIdentity): string {
-  const section = identity.view?.section ?? sectionOfPage(identity.host ?? identity.reference, pageWindowReference());
-  if (!section)
-    throw new AlfredError({
-      message: "Cette page n’est pas dans le menu (Réglages, capture) : elle n’ouvre pas d’onglet.",
-    });
-  return section;
-}
-
-type Params = Record<string, unknown>;
-
-/** Dernier onglet fixe d’une section : celui qui s’affiche quand on ferme le premier onglet d’élément actif. */
-function lastFixedTab(section: string): string | undefined {
-  const snapshot = useShell.getState().snapshot;
-  if (section.startsWith("fenêtre:")) return section.slice("fenêtre:".length);
-  const pages = snapshot?.sections.find((candidate) => candidate.id === section)?.pages ?? [];
-  return pages.filter((page) => !isTabHidden(snapshot, page)).at(-1)?.reference;
-}
 
 /** Champs d’un appel de compte, communs à la requête, au téléchargement et au flux. */
 const CLIENT_CALL = [
@@ -321,55 +72,6 @@ function pick(params: Params, names: readonly string[]): Params {
   const picked: Params = {};
   for (const name of names) if (Object.hasOwn(params, name)) picked[name] = params[name];
   return picked;
-}
-
-/** Appels que d’autres parties de la coquille fournissent (exécution des fonctions, agents). */
-/** Abonnement d’une page à un état partagé (`useAlfredState`) : voir `sharedStates.ts`. */
-export interface StateWatch {
-  unsubscribe: () => void;
-  refresh: () => Promise<unknown>;
-}
-
-export const frameServices: {
-  callFunction?: (identity: FrameIdentity, reference: string, input: unknown) => Promise<unknown>;
-  watchState?: (
-    identity: FrameIdentity,
-    request: { name: string; key?: string; params?: Record<string, unknown>; instance?: string },
-    listener: (state: unknown) => void,
-  ) => StateWatch;
-  /** La page revient à l’écran : ses états périmés (âge maximal dépassé) se relisent. */
-  revisitStates?: (identity: FrameIdentity) => void;
-  startAgent?: (identity: FrameIdentity, options: Params) => Promise<unknown>;
-  sendToAgent?: (identity: FrameIdentity, options: Params) => Promise<unknown>;
-  oneShot?: (identity: FrameIdentity, request: Params) => Promise<unknown>;
-  createAgentConversation?: (identity: FrameIdentity, params: Params) => Promise<unknown>;
-  /** Vue de conversation : message envoyé à l’agent au nom de l’utilisateur, sur son geste (`conversation.send`). */
-  sendFromView?: (identity: FrameIdentity, text: string) => Promise<unknown>;
-  listAgentConversations?: (identity: FrameIdentity, params: Params) => Promise<unknown>;
-  openAgentConversation?: (identity: FrameIdentity, params: Params) => Promise<unknown>;
-  watchAgentConversations?: (page: string, changed: () => void) => () => void;
-  /** Vue d’un emplacement de conversation (`agentSlots.tsx`). */
-  renderAgentSlot?: (
-    identity: FrameIdentity,
-    slot: AgentSlot,
-    shown: boolean,
-    onAction: (action: { open?: string; document?: string; create?: true }) => void,
-  ) => ReactNode;
-} = {};
-
-type PeerFrame = { kind: FrameIdentity["kind"]; deliver: (message: unknown) => void };
-const peers = new Map<string, Set<PeerFrame>>();
-
-/** Inscrit un cadre comme interlocuteur de sa page : la page et son panneau s’envoient des messages. */
-export function registerPeer(identity: FrameIdentity, deliver: (message: unknown) => void): () => void {
-  const key = identity.host ?? identity.reference;
-  const frame: PeerFrame = { kind: identity.kind, deliver };
-  const frames = peers.get(key) ?? new Set();
-  frames.add(frame);
-  peers.set(key, frames);
-  return () => {
-    frames.delete(frame);
-  };
 }
 
 /** Types qu’une page accepte au dépôt (`useFileDrop({ accept })`) : des extensions, sans point ; `null` : tous. */
@@ -394,9 +96,6 @@ function objectParams(value: unknown): { params?: Record<string, unknown> } {
 const watches = new WeakMap<FrameIdentity, Map<string, StateWatch>>();
 const MAX_WATCHES = 200;
 
-/** Événement poussé de la coquille vers le cadre qui a fait la demande. */
-export type FramePush = (name: string, payload: unknown) => void;
-
 /** Un cadre qui disparaît (changement d’onglet, fermeture) ne laisse pas le micro ouvert derrière lui. */
 export function releaseFrame(identity: FrameIdentity, presentation = true) {
   // Ses abonnements aux états partagés se ferment avec lui.
@@ -415,141 +114,6 @@ export function releaseFrame(identity: FrameIdentity, presentation = true) {
   if (identity.kind !== "function") void handleFrameRequest(identity, "channels.release", {}).catch(() => undefined);
   // Les objets Python que ce cadre a créés sont libérés avec lui.
   if (identity.kind !== "function") void handleFrameRequest(identity, "python.release", {}).catch(() => undefined);
-}
-
-const BADGE_TARGET = {
-  unnamed: 'Une fonction règle le compteur d’une page nommée : badge.set(3, { page: "boite" }).',
-  refused: "Compteur refusé",
-};
-const MENU_TARGET = {
-  unnamed: 'Une fonction règle la zone du menu d’une page nommée : menu.setEntries([…], { page: "produits" }).',
-  refused: "Menu refusé",
-};
-
-/**
- * Page dont un cadre règle le compteur : la sienne (un panneau, celle de sa page), ou une autre page de son module
- * nommée par `page` (« boite », ou « boite@instance »). Une fonction doit toujours nommer la page.
- */
-function badgeTarget(identity: FrameIdentity, page: unknown, what = BADGE_TARGET): string {
-  let reference: string;
-  if (typeof page === "string" && page) {
-    const named = `${identity.module}/${page}`;
-    // Depuis une copie (`…@recette`), une page sœur sans suffixe nommé est la copie de même suffixe, si elle existe.
-    const suffix = copySuffix(identity);
-    const sibling = suffix && !page.includes("@") ? `${named}@${suffix}` : named;
-    reference = isKnownPage(useShell.getState().snapshot, sibling) ? sibling : named;
-  } else if (identity.kind === "function") {
-    throw new AlfredError({ message: what.unnamed });
-  } else {
-    reference = identity.host ?? identity.reference;
-  }
-  if (!isKnownPage(useShell.getState().snapshot, reference))
-    throw new AlfredError({
-      message: `${what.refused} : la page « ${reference} » n’existe pas dans l’espace de travail.`,
-    });
-  return reference;
-}
-
-function badgeValue(value: unknown): number {
-  const number = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(number)) throw new AlfredError({ message: "Le compteur attend un nombre." });
-  return Math.trunc(number);
-}
-
-/** « La page « Titre » » de la page (ou de la page hôte d’un panneau), pour la boîte de révélation. */
-function pageTitle(identity: FrameIdentity): string {
-  const reference = declaredReference(identity);
-  const snapshot = useShell.getState().snapshot;
-  const pages = [
-    ...(snapshot?.sections.flatMap((section) =>
-      section.pages.flatMap((page) => [page, ...(page.panel ? [page.panel] : [])]),
-    ) ?? []),
-    ...(snapshot?.settingsPages ?? []),
-    ...(snapshot?.conversationViews ?? []),
-  ];
-  const title = pages.find((page) => page.reference === identity.reference || page.reference === reference)?.title;
-  return messages().shell.services.pageSubjectId(title ?? reference);
-}
-
-/** Demandes sans effet, permises telles quelles à un cadre d’essai (`dryRun`). */
-const DRY_RUN_READS = new Set([
-  "shell.context",
-  "shell.state.get",
-  "shell.search.declare",
-  "shell.search.set",
-  "shell.search.remove",
-  "shell.summary.set",
-  "shell.actions.set",
-  "menu.sections",
-  "menu.takeActions",
-  "states.watch",
-  "states.unwatch",
-  "states.get",
-  "states.subscribe",
-  "states.unsubscribe",
-  "db.query",
-  "agents.list",
-  "files.list",
-  "files.get",
-  "files.read",
-  "files.readText",
-  "files.dataUrl",
-  "folders.list",
-  "folders.get",
-  "folders.entries",
-  "folders.stat",
-  "folders.readText",
-  "folders.readFile",
-  "git.repositories",
-  "git.status",
-  "git.branches",
-  "git.tags",
-  "git.log",
-  "git.compare",
-  "git.diff",
-  "git.show",
-  "history.list",
-  "jobs.list",
-  "jobs.get",
-  "search.query",
-  "semantic.search",
-  "semantic.status",
-  "vision.status",
-  "clients.instances",
-  "clients.params",
-]);
-
-/** Ce qu’un cadre d’essai a demandé sans que rien ne parte : écritures et gestes, puis notifications d’erreur. */
-export interface DryRunRecord {
-  intercepted: string[];
-  errors: string[];
-}
-
-const dryRuns = new Map<string, DryRunRecord>();
-
-function dryRunOf(reference: string): DryRunRecord {
-  let record = dryRuns.get(reference);
-  if (!record) {
-    record = { intercepted: [], errors: [] };
-    dryRuns.set(reference, record);
-  }
-  return record;
-}
-
-/** Rend et oublie ce qu’a demandé le cadre d’essai de la page `reference`. */
-export function takeDryRunRecord(reference: string): DryRunRecord {
-  const record = dryRuns.get(reference) ?? { intercepted: [], errors: [] };
-  dryRuns.delete(reference);
-  return record;
-}
-
-/** Une lecture de fonction (`effect: "read"`) passe ; une écriture, ou une fonction sans effet déclaré, non. */
-function readsOnly(identity: FrameIdentity, params: Params): boolean {
-  const name = String(params.function ?? "");
-  const reference = name.includes("/") ? name : `${identity.module}/${name}`;
-  return (
-    useShell.getState().snapshot?.functions.find((declared) => declared.reference === reference)?.effect === "read"
-  );
 }
 
 export async function handleFrameRequest(

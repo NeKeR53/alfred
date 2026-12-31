@@ -7,10 +7,9 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use serde_json::{json, Value};
 
-use super::api::{
-    Activity, Announced, Announcement, Attention, Consent, ConsentKind, Content, Exchanges, Gone, MeetingSign, News, Part, Presence, Showing, Task, Teller,
-    TurnEnd,
-};
+use crate::agents::api::ApprovalOption;
+use crate::meetings::api::MeetingScreen;
+use crate::kernel::contracts::user::{Activity, Announced, Announcement, Attention, Consent, Content, Exchanges, Gone, MeetingSign, News, Part, Presence, Showing, Task, Teller, TurnEnd};
 use super::{activities, closing, hearing, questions::Question, tell};
 use crate::kernel::error::AppResult;
 use crate::kernel::ports::Ports;
@@ -27,6 +26,7 @@ pub fn register(ports: &Ports) {
     super::ties::keep(ports.get(), ports.get());
     ports.provide::<dyn Attention>(Arc::new(Notices));
     ports.provide::<dyn Showing>(Arc::new(Shows));
+    ports.provide::<dyn MeetingScreen>(Arc::new(Shows));
     ports.provide::<dyn Presence>(Arc::new(Busy));
     ports.provide::<dyn Activity>(Arc::new(Signs));
     ports.provide::<dyn Exchanges>(Arc::new(Talk));
@@ -80,19 +80,7 @@ impl Attention for Notices {
     }
 
     fn ask_consent(&self, state: &AppState, consent: Consent<'_>, always: bool) -> bool {
-        use crate::agents::api::{ApprovalOption, OptionKind};
-        let options: Vec<ApprovalOption> = consent
-            .options
-            .iter()
-            .map(|option| {
-                let kind = match option.kind {
-                    ConsentKind::Allow => OptionKind::Allow,
-                    ConsentKind::AllowAlways => OptionKind::AllowAlways,
-                    ConsentKind::Deny => OptionKind::Deny,
-                };
-                ApprovalOption::new(option.id, option.label, kind)
-            })
-            .collect();
+        let options: Vec<ApprovalOption> = consent.options.iter().map(|option| ApprovalOption::new(option.id, option.label, option.kind)).collect();
         super::mirror_approval(state, consent.conversation, consent.id, consent.title, consent.detail, &options, always)
     }
 
@@ -143,7 +131,9 @@ impl Showing for Shows {
     fn close_meeting(&self, state: &AppState) {
         hearing::enlarge(state, None, None);
     }
+}
 
+impl MeetingScreen for Shows {
     fn meeting_changed(&self, state: &AppState, meeting: &str) {
         super::voices::follow(state, meeting);
     }
@@ -232,8 +222,8 @@ impl Activity for Signs {
     fn stop_agent(&self, state: &Arc<AppState>, agent: &str) {
         let (state, agent) = (state.clone(), agent.to_string());
         super::background(async move {
-            let target = format!("{}{agent}", super::api::AGENT_TARGET);
-            if let Err(error) = state.ask_ui(super::api::STOP_REQUEST, json!({ "conversation": target }), Duration::from_secs(10)).await {
+            let target = format!("{}{agent}", crate::kernel::contracts::user::AGENT_TARGET);
+            if let Err(error) = state.ask_ui(crate::agents::api::STOP_REQUEST, json!({ "conversation": target }), Duration::from_secs(10)).await {
                 log::info!("Aiguilleur : tâche de {agent} non arrêtée : {}", error.message);
             }
         });

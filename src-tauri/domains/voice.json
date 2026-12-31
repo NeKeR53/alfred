@@ -11,8 +11,7 @@
     "rising": [
       "agents",
       "desk",
-      "meetings",
-      "pill"
+      "meetings"
     ],
     "mixed": [
       "api/audio.rs",

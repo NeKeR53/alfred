@@ -10,7 +10,7 @@
 import { messages } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { inTauri, invoke } from "../lib/native";
-import type { FrameIdentity, FramePush } from "./frameBridge";
+import type { FrameIdentity, FramePush } from "./frameIdentity";
 import { notify } from "./notifications";
 
 /** Position du pointeur donnée par Tauri : en pixels physiques, depuis le coin haut gauche de la webview. */

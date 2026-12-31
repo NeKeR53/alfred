@@ -33,7 +33,7 @@ pub async fn alfred_open_agents_window(app: AppHandle) -> Result<(), AppError> {
 /// Ramène la fenêtre principale au premier plan : une conversation y est ouverte depuis une fenêtre de page.
 #[tauri::command]
 pub async fn alfred_show_main_window(app: AppHandle) {
-    app.state::<std::sync::Arc<crate::kernel::state::AppState>>().port::<dyn crate::entry::api::MainWindow>().open(crate::entry::api::Reason::DetachedWindow);
+    app.state::<std::sync::Arc<crate::kernel::state::AppState>>().port::<dyn crate::kernel::contracts::app::MainWindow>().open(crate::kernel::contracts::app::Reason::DetachedWindow);
 }
 
 #[cfg(test)]

@@ -13,9 +13,10 @@ vi.mock("../lib/native", async (importOriginal) => ({
   inTauri: false,
 }));
 
-import { useSectionFrame } from "../app/AppShell";
+import { useSectionFrame } from "../app/SectionFrame";
 import type { ResolvedPage, Snapshot } from "../lib/types";
-import { type FrameIdentity, handleFrameRequest } from "./frameBridge";
+import { handleFrameRequest } from "./frameBridge";
+import type { FrameIdentity } from "./frameIdentity";
 import { useShell } from "./store";
 
 function page(id: string, title: string): ResolvedPage {

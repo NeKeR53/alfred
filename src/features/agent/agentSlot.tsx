@@ -8,7 +8,7 @@ import { errorMessage } from "../../lib/errors";
 import { AlfredError } from "../../lib/native";
 import { setAgentPageBar } from "../../shell/agentPageBar";
 import type { AgentSlot } from "../../shell/agentSlots";
-import { declaredReference, type FrameIdentity } from "../../shell/frameBridge";
+import { declaredReference, type FrameIdentity } from "../../shell/frameIdentity";
 import { notify } from "../../shell/notifications";
 import { useShortcut } from "../../shell/shortcuts";
 import { useShell } from "../../shell/store";

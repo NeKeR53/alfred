@@ -28,7 +28,8 @@ use crate::kernel::state::AppState;
 pub const EVENT: &str = "pill:activities";
 /// Demande à la coquille : prévenir le cœur à la fin du tour de cette conversation (`pill.activities.turnEnded`).
 pub const TURN_WATCH_EVENT: &str = "pill:turnWatch";
-pub use super::api::{Stage, Task, STOP_REQUEST};
+pub use crate::kernel::contracts::user::{Stage, Task};
+pub use crate::agents::api::STOP_REQUEST;
 /// Attente de la coquille pour « Arrêter ».
 const STOP_WAIT: Duration = Duration::from_secs(10);
 
@@ -660,7 +661,7 @@ fn changed(state: &AppState) {
         differs
     });
     if refresh.unwrap_or(true) {
-        state.port::<dyn crate::entry::api::TrayMenu>().refresh_menu();
+        state.port::<dyn crate::kernel::contracts::app::TrayMenu>().refresh_menu();
     }
 }
 
@@ -1135,7 +1136,7 @@ fn open(state: &AppState, id: &str) -> AppResult<Value> {
         Some(Open::Page(page)) => state.emit(super::OPEN_EVENT, json!({ "page": page })),
         None => {}
     }
-    state.port::<dyn crate::entry::api::MainWindow>().open(crate::entry::api::Reason::Activity);
+    state.port::<dyn crate::kernel::contracts::app::MainWindow>().open(crate::kernel::contracts::app::Reason::Activity);
     Ok(view_value())
 }
 

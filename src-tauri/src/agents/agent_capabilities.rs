@@ -175,7 +175,7 @@ fn own_tools() -> Vec<Value> {
         ),
         tool(
             "notify",
-            &format!("Prévient l’utilisateur d’un fait (une tâche finie, une alerte) par une carte courte, et par le système quand Alfred est caché. {} Une annonce qui a un contenu à lire le joint dans `show` : « Ouvrir » le montre en grand. Sans voix, sauf avec `say`. Une question passe par `ask_user`. Dans un script : `await api.alfred.notify({{ title, body, show }})`.", crate::pill::api::WHICH),
+            &format!("Prévient l’utilisateur d’un fait (une tâche finie, une alerte) par une carte courte, et par le système quand Alfred est caché. {} Une annonce qui a un contenu à lire le joint dans `show` : « Ouvrir » le montre en grand. Sans voix, sauf avec `say`. Une question passe par `ask_user`. Dans un script : `await api.alfred.notify({{ title, body, show }})`.", crate::agents::api::WHICH),
             json!({
                 "title": { "type": "string", "description": "Titre court (120 caractères au plus)." },
                 "body": { "type": "string", "description": "Détail en une ou deux phrases. Trop long pour une carte, il se lit en grand par « Ouvrir »." },
@@ -245,7 +245,7 @@ async fn core(state: &Shared, command: &str, args: Value) -> AppResult<Value> {
     if let Some(answer) = tests::fake_core(state, command, &args).await {
         return answer;
     }
-    state.port::<dyn crate::entry::api::Commands>().command(state, command, args).await
+    state.port::<dyn crate::kernel::contracts::app::Commands>().command(state, command, args).await
 }
 
 /// Ce qu’un agent lit d’une réunion, sans ses passages ni ses voix.
@@ -354,7 +354,7 @@ async fn listen(state: Shared, conversation: String, fields: Value, progress: wa
             core(&state, "meetings.record.start", fields).await.inspect(|started| {
                 // « Ouvrir » de l’activité « J’écoute la réunion » (créée par l’enregistreur) mène à cette conversation.
                 if let Some(id) = started["id"].as_str() {
-                    state.port::<dyn crate::pill::api::Activity>().meeting(&state, id, crate::pill::api::MeetingSign::Conversation(&conversation));
+                    state.port::<dyn crate::kernel::contracts::user::Activity>().meeting(&state, id, crate::kernel::contracts::user::MeetingSign::Conversation(&conversation));
                 }
             })
         }
@@ -378,7 +378,7 @@ async fn listen(state: Shared, conversation: String, fields: Value, progress: wa
         return;
     }
     log::warn!("Écoute non démarrée : {}", error.message);
-    state.port::<dyn crate::pill::api::Attention>().listening_refused(&state, &conversation, &crate::kernel::i18n::translate(&error.message));
+    state.port::<dyn crate::kernel::contracts::user::Attention>().listening_refused(&state, &conversation, &crate::kernel::i18n::translate(&error.message));
 }
 
 async fn meeting_start(state: &Shared, conversation: &str, args: &Value) -> AppResult<Value> {
@@ -665,23 +665,23 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
         whole
     };
     let shows = args.get("show").is_some_and(|show| !show.is_null());
-    let passage = state.port::<dyn crate::pill::api::Activity>().passage_of(state, conversation);
-    let target = if passage.is_some() { format!("{}{agent}", crate::pill::api::AGENT_TARGET) } else { conversation.to_string() };
+    let passage = state.port::<dyn crate::kernel::contracts::user::Activity>().passage_of(state, conversation);
+    let target = if passage.is_some() { format!("{}{agent}", crate::kernel::contracts::user::AGENT_TARGET) } else { conversation.to_string() };
     let voice = state.port::<dyn crate::voice::api::Voices>().wanted(state, &opt_arg::<String>(args, "voice")?.unwrap_or_default());
-    let teller = crate::pill::api::Teller { id: voice.id.as_deref(), name: voice.name.as_deref() };
-    let show = if shows { Some(state.port::<dyn crate::pill::api::Showing>().prepare(state, &target, &source, &title, args, Some(teller))?) } else { None };
+    let teller = crate::kernel::contracts::user::Teller { id: voice.id.as_deref(), name: voice.name.as_deref() };
+    let show = if shows { Some(state.port::<dyn crate::kernel::contracts::user::Showing>().prepare(state, &target, &source, &title, args, Some(teller))?) } else { None };
     let say = opt_arg::<String>(args, "say")?.map(|say| crate::voice::api::spoken::check(&say)).transpose()?;
     // Un travail de fond ne parle pas à l’utilisateur : Alfred vient le montrer (AP-51), et le dit s’il l’a demandé (AP-134).
     if let Some(passage) = passage {
         // Le travail n’a pas pu se faire : le passage échoue avec cette cause, et l’alerte d’échec la montre (AP-63).
         if failed {
             let cause = body.as_deref().map(str::trim).map_or_else(|| title.trim().to_string(), |body| format!("{}\n\n{body}", title.trim()));
-            state.port::<dyn crate::pill::api::Activity>().declare_failure(conversation, cause);
-            return Ok(crate::pill::api::failure_answer());
+            state.port::<dyn crate::kernel::contracts::user::Activity>().declare_failure(conversation, cause);
+            return Ok(crate::agents::api::failure_answer());
         }
-        let content = state.port::<dyn crate::pill::api::Attention>().tell(
+        let content = state.port::<dyn crate::kernel::contracts::user::Attention>().tell(
             state,
-            crate::pill::api::News {
+            crate::kernel::contracts::user::News {
                 agent: &agent,
                 title: title.trim(),
                 body: body.as_deref().map(str::trim),
@@ -694,7 +694,7 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
                 show,
             },
         );
-        let mut answer = crate::pill::api::told_answer(content.is_some());
+        let mut answer = crate::agents::api::told_answer(content.is_some());
         if let Some(hint) = voice.hint {
             answer["hint"] = json!(hint);
         }
@@ -708,10 +708,10 @@ async fn notify(state: &Shared, conversation: &str, args: &Value) -> AppResult<V
     // La suite d’une question répondue (AP-182) : dite comme avant, sans ligne dans la cloche. Il vient de demander à le
     // voir : il s’ouvre seul (AP-171).
     let announced = state
-        .port::<dyn crate::pill::api::Attention>()
-        .announce(state, crate::pill::api::Announcement { conversation, name: &source, title: &title, body: body.as_deref(), show, failed, open_now: args["openNow"] == true })
+        .port::<dyn crate::kernel::contracts::user::Attention>()
+        .announce(state, crate::kernel::contracts::user::Announcement { conversation, name: &source, title: &title, body: body.as_deref(), show, failed, open_now: args["openNow"] == true })
         .await;
-    let crate::pill::api::Announced { content, told, settled: over, opened } = announced;
+    let crate::kernel::contracts::user::Announced { content, told, settled: over, opened } = announced;
     // La coquille montre la notification (et l’envoie au système si Alfred est caché), comme `shell.notify`.
     let shown = state
         .ask_ui("agent:notify", json!({ "title": title.trim(), "body": body, "tone": tone, "source": source, "conversation": conversation, "content": content, "told": told, "settled": over }), NOTIFY_WAIT)

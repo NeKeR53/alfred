@@ -8,7 +8,8 @@ import { useShell } from "../../shell/store";
 import { ConversationTracking } from "./AgentPage";
 // Le suivi (`lazy()` dans AgentPage) déjà chargé : sur le runner Windows de la CI, sa première
 // transformation par Vitest dépassait l’attente de `findByRole`. Le panneau se monte toujours par son `Suspense`.
-import "./panel/AgentActivity";
+import "../../app/register";
+import "../agentPanel/AgentActivity";
 import { compareConversations } from "./ConversationList";
 import type { AgentTask } from "./harness";
 import type { Conversation, ConversationHeader } from "./model";

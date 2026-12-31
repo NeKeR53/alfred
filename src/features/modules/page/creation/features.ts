@@ -16,8 +16,8 @@ import type { AlfredMessages } from "../../../../i18n";
 import { errorMessage } from "../../../../lib/errors";
 import type { ModuleSummary } from "../../../../lib/types";
 import { setComposerDraft, useAgents } from "../../../agent/api";
+import { core } from "../../../moduleStore/api";
 import { BUILDER_AGENT } from "../../../roster/api";
-import { core } from "../../core";
 import catalog from "./features.json";
 
 export type FeatureGroup = "data" | "knowledge" | "ai" | "links" | "automation";

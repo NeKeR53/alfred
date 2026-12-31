@@ -498,9 +498,9 @@ pub(super) fn stopped_notice(state: &Arc<AppState>) -> AppResult<Value> {
             crate::kernel::i18n::fr(format!("Elles lançaient un agent directement : {listed}. Rien n’est effacé. Alfred peut les convertir en scripts.")),
         )
     };
-    state.port::<dyn crate::pill::api::Attention>().tell(
+    state.port::<dyn crate::kernel::contracts::user::Attention>().tell(
         state,
-        crate::pill::api::News {
+        crate::kernel::contracts::user::News {
             agent: crate::agents::api::ALFRED,
             title: &crate::kernel::i18n::translate(&title),
             body: Some(&crate::kernel::i18n::translate(&body)),
@@ -647,7 +647,7 @@ pub async fn handle(state: &Arc<AppState>, command: &str, args: &Value) -> Optio
                         delete_automation(&db, &key, &id)?;
                         timed::forget(&db, &key, &id)
                     })?;
-                    state.port::<dyn crate::pill::api::Attention>().withdraw(&state, crate::pill::api::Gone::Automation(&id));
+                    state.port::<dyn crate::kernel::contracts::user::Attention>().withdraw(&state, crate::kernel::contracts::user::Gone::Automation(&id));
                     state.listening.changed();
                     state.emit("automations:changed", Value::Null);
                     Ok(Value::Null)

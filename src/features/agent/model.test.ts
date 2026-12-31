@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { validateConversation, validateHeaders } from "./conversationValidation";
 import {
   boundedActivityContent,
   cleanConversationTitle,
@@ -11,8 +12,6 @@ import {
   replayedHistory,
   type Turn,
   utf8Length,
-  validateConversation,
-  validateHeaders,
 } from "./model";
 
 describe("passe moteur · textes de OneApp", () => {

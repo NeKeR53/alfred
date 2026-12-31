@@ -22,7 +22,8 @@ vi.mock("./store", () => ({
   waitForTurn: vi.fn(async () => ({ status: "done", items: [] })),
 }));
 
-import { type FrameIdentity, frameServices } from "../../shell/frameBridge";
+import type { FrameIdentity } from "../../shell/frameIdentity";
+import { frameServices } from "../../shell/frameServices";
 import { useHarnesses } from "./harness";
 import { bindPageAi } from "./pageAgent";
 import { useAgentPreferences } from "./panel/agentPreferences";

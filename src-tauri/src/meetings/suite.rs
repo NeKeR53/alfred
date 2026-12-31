@@ -1,22 +1,22 @@
 //! La suite d’une réunion finie : les actions cochées partent comme des demandes de l’utilisateur, et le compte rendu en
-//! mail (AP-147). La pastille les envoie (`pill::api::Exchanges`) et les montre (`pill::api::Showing`).
+//! mail (AP-147). La pastille les envoie (`contracts::user::Exchanges`) et les montre (`MeetingScreen`).
 
 use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use super::api::{report_context, Proposal};
+use super::api::{MeetingScreen, report_context, Proposal};
 use super::followup;
 use crate::ai::api::{Routed, Routing};
 use crate::kernel::error::{AppError, AppResult};
-use crate::pill::api::{Exchanges, Showing};
+use crate::kernel::contracts::user::Exchanges;
 use crate::kernel::state::AppState;
 
 /// Au-delà, la phrase ne nomme plus les actions : elle les compte.
 const MAX_NAMED: usize = 40;
 
 fn say(state: &AppState, id: &str, phrase: &str) {
-    state.port::<dyn Showing>().meeting_says(state, id, phrase);
+    state.port::<dyn MeetingScreen>().meeting_says(state, id, phrase);
 }
 
 /// « Envoyer à Camille » : un mail préparé par l’agent du métier, comme une demande de l’utilisateur.
@@ -63,7 +63,7 @@ pub(super) async fn accept(state: &Arc<AppState>, id: String, checked: Vec<Strin
         let (state, id) = (state.clone(), id.clone());
         tokio::task::spawn_blocking(move || followup::take(&state, &id, &checked)).await.map_err(|_| AppError::new("Réunions indisponibles."))??
     };
-    state.port::<dyn Showing>().withdraw_follow_up(state, &id);
+    state.port::<dyn MeetingScreen>().withdraw_follow_up(state, &id);
     let count = picked.len();
     if count > 0 {
         say(state, &id, &launched(&picked));

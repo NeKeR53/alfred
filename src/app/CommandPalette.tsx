@@ -32,11 +32,10 @@ import {
   themeDisplayName,
   useSocle,
 } from "socle-ui";
-import { openActivity } from "../features/activity/api";
 import { openThread } from "../features/agent/api";
 import { usePalette } from "../features/palette/store";
 import { knownAgents, rosterStore, workingAgents } from "../features/roster/api";
-import { openSettings, useStartProgress } from "../features/settings/api";
+import { useStartProgress } from "../features/settings/api";
 import { buildSettingsTabs, shownRubrics } from "../features/settings/tabs";
 import { messages, useT } from "../i18n";
 import { Row, Stack } from "../kit";
@@ -46,6 +45,8 @@ import type { ResolvedFunction } from "../lib/types";
 import { useAppearanceStore } from "../shell/appearance";
 import { NamedIcon, SectionIcon } from "../shell/icons";
 import { notify } from "../shell/notifications";
+import { openActivity } from "../shell/openActivity";
+import { openSettings } from "../shell/openSettings";
 import { useShortcut } from "../shell/shortcuts";
 import { isCreator, useShell } from "../shell/store";
 

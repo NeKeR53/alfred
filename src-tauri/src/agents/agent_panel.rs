@@ -251,7 +251,7 @@ pub fn panel(state: &AppState, agent: &str, now: i64) -> AppResult<Value> {
         "notebook": part(|| notebook(&space, agent)),
         "activity": part(|| activity(state, &space, agent, now)),
         // Activités en cours (AP-10), déjà en mémoire : le panneau les suit ensuite par `pill:activities`.
-        "activities": state.port::<dyn crate::pill::api::Activity>().view(),
+        "activities": state.port::<dyn crate::kernel::contracts::user::Activity>().view(),
     }))
 }
 

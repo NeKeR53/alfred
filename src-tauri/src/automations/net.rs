@@ -114,7 +114,7 @@ struct Told {
 impl Told {
     fn tell(&self, state: &Arc<AppState>) {
         let title = crate::kernel::i18n::translate(&self.title);
-        state.port::<dyn crate::pill::api::Attention>().tell(state, crate::pill::api::News { agent: &self.owner, title: &title, failed: true, ..Default::default() });
+        state.port::<dyn crate::kernel::contracts::user::Attention>().tell(state, crate::kernel::contracts::user::News { agent: &self.owner, title: &title, failed: true, ..Default::default() });
     }
 }
 
@@ -165,7 +165,7 @@ pub(super) fn reap(state: &Arc<AppState>, now: Duration) -> Vec<std::thread::Joi
 
 /// Comme [`reap`], pour les passages dont la clé est retenue (les essais partagent la table des passages).
 pub(super) fn reap_where(state: &Arc<AppState>, now: Duration, mine: impl Fn(&str) -> bool) -> Vec<std::thread::JoinHandle<()>> {
-    let activity = state.port::<dyn crate::pill::api::Activity>();
+    let activity = state.port::<dyn crate::kernel::contracts::user::Activity>();
     let dead: Vec<(String, Arc<Passage>, Duration)> = {
         let Ok(mut running) = running().lock() else { return Vec::new() };
         let late: Vec<String> = running.iter().filter(|(key, passage)| mine(key) && passage.due() <= now).map(|(key, _)| key.clone()).collect();
@@ -241,9 +241,9 @@ fn bury(state: &Arc<AppState>, key: &str, passage: &Arc<Passage>, silent: Durati
     if let Some(conversation) = &conversation {
         state.emit(STOP_EVENT, json!({ "automation": id, "conversation": conversation }));
         state.port::<dyn crate::agents::api::Delegations>().passage_ended(state, conversation);
-        state.port::<dyn crate::pill::api::Activity>().turn_ended(state, conversation);
+        state.port::<dyn crate::kernel::contracts::user::Activity>().turn_ended(state, conversation);
     }
-    state.port::<dyn crate::pill::api::Attention>().withdraw(state, crate::pill::api::Gone::Automation(id));
+    state.port::<dyn crate::kernel::contracts::user::Attention>().withdraw(state, crate::kernel::contracts::user::Gone::Automation(id));
     if let Some(told) = told {
         told.tell(state);
     }

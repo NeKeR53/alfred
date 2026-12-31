@@ -787,7 +787,7 @@ fn enclosed(launch: &Launch, server_dir: &Path) -> AppResult<Option<Enclosed>> {
         let (program, programs) = {
             let target = program::target(&launch.program);
             let mut programs = program::folders(&launch.program, &target);
-            programs.extend(std::env::current_exe().ok().and_then(|exe| exe.parent().map(enclosure::real)).into_iter().chain(launch.state.port::<dyn crate::entry::api::AlfredCli>().install(&launch.state).ok()));
+            programs.extend(std::env::current_exe().ok().and_then(|exe| exe.parent().map(enclosure::real)).into_iter().chain(launch.state.port::<dyn crate::kernel::contracts::app::AlfredCli>().install(&launch.state).ok()));
             programs.retain(|dir| !program::open_to_all(dir));
             (target, programs)
         };
@@ -831,7 +831,7 @@ fn session_environment(launch: &Launch, temp: Option<&Path>) -> AppResult<types:
         set("TMPPREFIX", temp.join("zsh").to_string_lossy().to_string());
     }
     if let Some(token) = &launch.token {
-        for (name, value) in launch.state.port::<dyn crate::entry::api::AlfredCli>().harness_env(&launch.state, launch.port, token) {
+        for (name, value) in launch.state.port::<dyn crate::kernel::contracts::app::AlfredCli>().harness_env(&launch.state, launch.port, token) {
             set(name, value);
         }
     }

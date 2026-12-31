@@ -13,7 +13,8 @@ vi.mock("./notifications", async (importOriginal) => ({
 }));
 
 import { handleNativeDrag, pageTakesDrop, refusedNotice, registerDropFrame } from "./fileDrop";
-import { type FrameIdentity, type FramePush, handleFrameRequest } from "./frameBridge";
+import { handleFrameRequest } from "./frameBridge";
+import type { FrameIdentity, FramePush } from "./frameIdentity";
 
 const page: FrameIdentity = { kind: "page", module: "docs", reference: "docs/documents" };
 const subject = { kind: "page", module: "docs", reference: "docs/documents" };
