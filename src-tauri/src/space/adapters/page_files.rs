@@ -41,3 +41,8 @@ pub(in crate::space) fn names_image(icon: &str) -> bool {
 pub(in crate::space) fn icon_data_url(module_dir: &Path, icon: &str) -> Result<String, String> {
     crate::platform::section_icons::data_url(module_dir, icon)
 }
+
+/// Efface un fichier au mieux ; un échec est noté au journal.
+pub(in crate::space) fn discard(path: &Path) {
+    crate::kernel::adapters::best_effort::remove_file(path);
+}

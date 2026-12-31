@@ -1,6 +1,6 @@
 /** Les appels de `agent` au cœur : la seule prise de la fonctionnalité sur lui. */
 
-import { invoke, onNativeEvent } from "../../lib/native";
+import { invoke, onNativeEvent, openLink, toError } from "../../lib/native";
 
 export const core = {
   agentModulesBind: <Result = unknown>(...args: [Record<string, unknown>?]) =>
@@ -125,6 +125,8 @@ export const core = {
   uiClaim: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.claim", ...args),
   uiResolve: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.resolve", ...args),
   uiWaiting: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.waiting", ...args),
+  toError: (...args: Parameters<typeof toError>) => toError(...args),
+  openLink: (...args: Parameters<typeof openLink>) => openLink(...args),
 };
 
 export const coreEvents = {

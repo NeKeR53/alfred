@@ -52,7 +52,7 @@ pub struct Library {
 /// Le fichier des librairies d’un module : absent, aucune librairie ; illisible ou abîmé, l’erreur.
 fn read_lock(module_dir: &Path) -> Result<Lock, String> {
     let path = module_dir.join(DIR).join(LOCK);
-    match crate::kernel::best_effort::read_if_exists(&path) {
+    match crate::kernel::adapters::best_effort::read_if_exists(&path) {
         Ok(None) => Ok(Lock::default()),
         Ok(Some(text)) => serde_json::from_str(&text).map_err(|error| format!("{} : {error}", path.display())),
         Err(error) => Err(format!("{} : {error}", path.display())),
@@ -324,7 +324,7 @@ async fn latest(client: &reqwest::Client, package: &str) -> AppResult<String> {
 pub async fn install(client: &reqwest::Client, module_dir: &Path, wanted: &[Wanted]) -> AppResult<Report> {
     let vendor = module_dir.join(DIR);
     if wanted.is_empty() {
-        crate::kernel::blocking::run(|| crate::kernel::best_effort::missing_ok(std::fs::remove_dir_all(&vendor)))?;
+        crate::kernel::blocking::run(|| crate::kernel::adapters::best_effort::missing_ok(std::fs::remove_dir_all(&vendor)))?;
         return Ok(Report { libraries: BTreeMap::new(), files: 0, bytes: 0, warnings: Vec::new() });
     }
     let installed = crate::kernel::blocking::run(|| lock(module_dir));
@@ -446,7 +446,7 @@ pub async fn install(client: &reqwest::Client, module_dir: &Path, wanted: &[Want
     // Écriture à côté, puis échange : une installation ratée laisse l’ancienne en place. Hors du fil asynchrone.
     let staging = module_dir.join(".vendor-new");
     let written = crate::kernel::blocking::run(|| -> AppResult<Lock> {
-        crate::kernel::best_effort::missing_ok(std::fs::remove_dir_all(&staging))?;
+        crate::kernel::adapters::best_effort::missing_ok(std::fs::remove_dir_all(&staging))?;
         std::fs::create_dir_all(&staging)?;
         let mut lock = Lock { source: SOURCE.to_string(), ..Lock::default() };
         for (name, content) in files.values() {
@@ -463,7 +463,7 @@ pub async fn install(client: &reqwest::Client, module_dir: &Path, wanted: &[Want
         std::fs::rename(&staging, &vendor)?;
         Ok(lock)
     })
-    .inspect_err(|_| crate::kernel::blocking::run(|| crate::kernel::best_effort::remove_dir_all(&staging)));
+    .inspect_err(|_| crate::kernel::blocking::run(|| crate::kernel::adapters::best_effort::remove_dir_all(&staging)));
     let lock = written?;
     Ok(Report { libraries: lock.libraries, files: files.len(), bytes, warnings })
 }

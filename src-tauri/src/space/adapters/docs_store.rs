@@ -29,11 +29,11 @@ fn prune_under(base: &Path, dir: &Path, keep: &[&str]) {
         let path = entry.path();
         if path.is_dir() {
             prune_under(base, &path, keep);
-            crate::kernel::best_effort::remove_empty_dir(&path);
+            crate::kernel::adapters::best_effort::remove_empty_dir(&path);
         } else if let Ok(relative) = path.strip_prefix(base) {
             let relative = relative.to_string_lossy().replace('\\', "/");
             if !keep.contains(&relative.as_str()) {
-                crate::kernel::best_effort::remove_file(&path);
+                crate::kernel::adapters::best_effort::remove_file(&path);
             }
         }
     }

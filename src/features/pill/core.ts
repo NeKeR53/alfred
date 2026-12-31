@@ -4,7 +4,7 @@
  * l’utilisateur. Le raccourci global et le micro sont tenus par le cœur : une fenêtre qui charge encore ne perd rien.
  */
 import type { CompanionArea, CompanionPlace, CompanionSheet } from "socle-ui";
-import { invoke, onNativeEvent } from "../../lib/native";
+import { invoke, notifySystem, onNativeEvent } from "../../lib/native";
 
 export interface PillStatus {
   label: string;
@@ -420,18 +420,13 @@ export const undoAction = (id: string) => invoke<PillView>("pill.undo", { id });
 export const openConversation = (conversation?: string) =>
   invoke<PillView>("pill.open", conversation ? { conversation } : {});
 
-/**
- * « Ouvrir » une annonce : son contenu, en grand (AP-113). Sans contenu, la conversation. Avec un contenu qui n’est plus
- * gardé : la conversation si elle est donnée (la cloche, dans l’application), sinon le texte de la carte (AP-149).
- */
-export const openAnnounced = (content: string | undefined, conversation?: string, item?: string) =>
-  content
-    ? invoke<PillView>("pill.open", {
-        content,
-        ...(conversation ? { conversation } : {}),
-        ...(item ? { item } : {}),
-      })
-    : openConversation(conversation);
+/** Un contenu montré en grand ; la conversation et l’élément quand ils sont connus. */
+export const openContent = (content: string, conversation?: string, item?: string) =>
+  invoke<PillView>("pill.open", {
+    content,
+    ...(conversation ? { conversation } : {}),
+    ...(item ? { item } : {}),
+  });
 
 /** Le texte entier d’une nouvelle, au centre : jamais la grande fenêtre (AP-155). */
 export const openNews = (news: string) => invoke<PillView>("pill.open", { news });
@@ -483,6 +478,7 @@ export const core = {
   uiClaim: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.claim", ...args),
   uiResolve: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.resolve", ...args),
   uiWaiting: <Result = unknown>(...args: [Record<string, unknown>?]) => invoke<Result>("ui.waiting", ...args),
+  notifySystem: (...args: Parameters<typeof notifySystem>) => notifySystem(...args),
 };
 
 export const coreEvents = {

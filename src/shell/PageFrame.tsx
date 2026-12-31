@@ -2,11 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { FrameView } from "socle-ui";
 import { messages } from "../i18n";
 import { errorMessage } from "../lib/errors";
-import { frameBase, onNativeEvent } from "../lib/native";
 import type { ResolvedPage } from "../lib/types";
 import { ALFRED_MESSAGE, type FrameMessage, isFrameMessage, parseFrameShortcut } from "../sdk/protocol";
 import { AgentSlots, useAgentSlots } from "./agentSlots";
 import { appearanceQuery, useAppearanceStore } from "./appearance";
+import { deskCore } from "./core/desk";
+import { pagesCore } from "./core/pages";
 import { useExampleMode } from "./examples";
 import { type DropFrameHandle, registerDropFrame } from "./fileDrop";
 import { handleFrameRequest, releaseFrame } from "./frameBridge";
@@ -365,7 +366,7 @@ export function PageFrame({
         : () => undefined;
     // Des données du module ont changé hors de la page (partage en équipe) : la page relit ce qu’elle affiche.
     // Un dossier du poste surveillé par le module a changé (`folders.watch`).
-    const stopFolders = onNativeEvent("folders:changed", (payload) => {
+    const stopFolders = pagesCore.onFoldersChanged((payload) => {
       const change = payload as { module?: string; folder?: string; paths?: string[] } | null;
       if (change?.module === identity.module)
         post({
@@ -375,7 +376,7 @@ export function PageFrame({
           payload: { folder: change.folder, paths: change.paths ?? [] },
         });
     });
-    const stopData = onNativeEvent("space:dataChanged", (payload) => {
+    const stopData = pagesCore.onSpaceDataChanged((payload) => {
       if ((payload as { module?: string } | null)?.module === identity.module)
         post({ alfred: ALFRED_MESSAGE, kind: "event", name: "dataChanged", payload: null });
     });
@@ -527,7 +528,7 @@ function frameSource({
   if (examples) query.set("examples", "1");
   // Une capture dessine ses actions dans sa propre barre : la barre du haut n’est pas sur l’image.
   if (capture) query.set("capture", "1");
-  return `${frameBase(info.pageBase)}/host/page?${query}`;
+  return `${deskCore.frameBase(info.pageBase)}/host/page?${query}`;
 }
 
 /** Résumé d’une requête d’une page, pour son journal : méthode et cible, sans le corps. */

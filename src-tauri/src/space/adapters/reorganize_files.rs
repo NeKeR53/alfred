@@ -76,3 +76,13 @@ pub(in crate::space) fn take_away(path: &Path) -> io::Result<()> {
 pub(in crate::space) fn remove_module(dir: &Path) -> io::Result<()> {
     fs::remove_dir_all(dir)
 }
+
+/// Un fichier facultatif : absent, `None` ; illisible, l’erreur.
+pub(in crate::space) fn text_if_present(path: &Path) -> io::Result<Option<String>> {
+    crate::kernel::adapters::best_effort::read_if_exists(path)
+}
+
+/// Efface un fichier au mieux ; un échec est noté au journal.
+pub(in crate::space) fn discard(path: &Path) {
+    crate::kernel::adapters::best_effort::remove_file(path);
+}

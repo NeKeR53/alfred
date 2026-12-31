@@ -226,7 +226,7 @@ pub fn merge(
     let applied = store::absorb_tables(&db, source, target, &renames, &written);
     if let Err(error) = applied {
         for (name, _) in &written {
-            crate::kernel::best_effort::remove_file(&target_dir.join("migrations").join(name));
+            files::discard(&target_dir.join("migrations").join(name));
         }
         return Err(AppError::new(format!(
             "Les tables n’ont pas pu être renommées : {}",

@@ -15,7 +15,7 @@ pub fn write_json<T: Serialize>(path: &Path, value: &T) -> AppResult<()> {
     text.push('\n');
     // Un lien symbolique reste un lien : c’est le fichier qu’il désigne qui est remplacé.
     let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    crate::kernel::atomic::write(&target, text.as_bytes(), false)?;
+    crate::kernel::adapters::atomic::write(&target, text.as_bytes(), false)?;
     Ok(())
 }
 

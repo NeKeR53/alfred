@@ -5,9 +5,8 @@ export {
   ID_PATTERN,
   listVault,
   saveVaultEntry,
-  VAULT_KINDS,
   type VaultEntry,
   type VaultKind,
   type VaultOwner,
-  vaultKindLabel,
 } from "./core";
+export { VAULT_KINDS, vaultKindLabel } from "./kinds";

@@ -6,16 +6,9 @@
 
 import { messages } from "../i18n";
 import { errorMessage } from "../lib/errors";
-import {
-  AlfredError,
-  invoke,
-  notifySystem,
-  openExternal,
-  openPageWindow,
-  pickFiles,
-  pickFolder,
-  pickSaveFile,
-} from "../lib/native";
+import { AlfredError, openExternal, pickFiles, pickFolder, pickSaveFile } from "../lib/native";
+import { deskCore } from "./core/desk";
+import { frameCore } from "./core/frame";
 import { acceptFileDrops, refuseFileDrops } from "./fileDrop";
 import { frameContext } from "./frameContext";
 import { DRY_RUN_READS, dryRunOf, readsOnly } from "./frameDryRun";
@@ -166,7 +159,7 @@ export async function handleFrameRequest(
         ...(params.persistent ? { persistent: true } : {}),
       });
       // Alfred en arrière-plan : la notification part aussi au système (Rust vérifie le focus des fenêtres).
-      await notifySystem(title, description).catch(() => false);
+      await deskCore.notifySystem(title, description).catch(() => false);
       return null;
     }
     // Recherche de la barre du haut (`useTopBarSearch`) : une par page affichée, jamais pour un panneau.
@@ -192,7 +185,7 @@ export async function handleFrameRequest(
       if (identity.kind === "page" && !identity.capture) removeTopBarSearch(identity.reference);
       return null;
     case "badge.update":
-      return invoke("frame.badges.update", {
+      return frameCore.badgesUpdate({
         subject,
         page: badgeTarget(identity, params.page),
         op: params.op === "increment" ? "increment" : "set",
@@ -200,7 +193,7 @@ export async function handleFrameRequest(
       });
     // Zone du menu de la page (`menu.*`) : Rust vérifie chaque entrée et la garde pour l’espace.
     case "menu.update":
-      return invoke("frame.menuZones.update", {
+      return frameCore.menuZonesUpdate({
         ...pick(params, ["op", "title", "order", "visible", "entries", "id", "patch"]),
         subject,
         // Les entrées d’une section créée par le module (`{ section }`) sont la zone de cette section.
@@ -218,7 +211,7 @@ export async function handleFrameRequest(
           : params.op === "add" && identity.kind !== "function"
             ? ownPageId(identity)
             : undefined;
-      return invoke("frame.menuSections.update", {
+      return frameCore.menuSectionsUpdate({
         ...pick(params, ["op", "id", "title"]),
         ...(page ? { page } : {}),
         subject,
@@ -269,7 +262,7 @@ export async function handleFrameRequest(
           ? named
           : `${identity.module}/${named}`
         : (identity.host ?? identity.reference);
-      await openPageWindow(reference, windowOptions(params));
+      await deskCore.openPageWindow(reference, windowOptions(params));
       return null;
     }
     case "shell.setPanelVisible":
@@ -294,7 +287,7 @@ export async function handleFrameRequest(
     }
     case "shell.openExternal": {
       // Une sortie vers le réseau : l’utilisateur accorde chaque hôte à la page, une fois (Rust pose la question).
-      const { url } = await invoke<{ url: string }>("frame.shell.openExternal", {
+      const { url } = await frameCore.shellOpenExternal<{ url: string }>({
         subject,
         url: String(params.url ?? ""),
       });
@@ -312,7 +305,7 @@ export async function handleFrameRequest(
       const name = String(params.function ?? "");
       const reference = name.includes("/") ? name : `${identity.module}/${name}`;
       // Une fonction d’un autre module demande l’accord de l’utilisateur, mémorisé ensuite.
-      await invoke("frame.functions.authorize", { subject, function: reference });
+      await frameCore.functionsAuthorize({ subject, function: reference });
       return frameServices.callFunction(identity, reference, params.input ?? {});
     }
     // État partagé (`useAlfredState`) : la page reçoit la valeur courante tout de suite, puis chaque changement.
@@ -354,24 +347,24 @@ export async function handleFrameRequest(
     }
     // Le cœur vérifie que l’état est celui du module ou d’une dépendance, et le compte du demandeur.
     case "states.get":
-      return invoke("frame.states.get", { ...pick(params, ["name", "key", "params", "instance"]), subject });
+      return frameCore.statesGet({ ...pick(params, ["name", "key", "params", "instance"]), subject });
     case "states.publish":
-      return invoke("frame.states.publish", {
+      return frameCore.statesPublish({
         ...pick(params, ["name", "key", "params", "instance", "value"]),
         subject,
       });
     // Abonnement au cœur : le fournisseur tient l’état à jour tant qu’il a un abonné (une page : renouvelé par la
     // coquille ; une fonction : pour `seconds` secondes).
     case "states.subscribe":
-      return invoke("frame.states.subscribe", {
+      return frameCore.statesSubscribe({
         ...pick(params, ["name", "key", "params", "instance", "seconds"]),
         subject,
       });
     case "states.unsubscribe":
-      return invoke("frame.states.unsubscribe", { ...pick(params, ["id"]) });
+      return frameCore.statesUnsubscribe({ ...pick(params, ["id"]) });
     // « Actualiser » : le fournisseur relit l’état maintenant.
     case "states.reload":
-      return invoke("frame.states.refresh", { ...pick(params, ["name", "key", "params", "instance"]), subject });
+      return frameCore.statesRefresh({ ...pick(params, ["name", "key", "params", "instance"]), subject });
     case "ai.oneShot":
       if (!frameServices.oneShot) throw new AlfredError({ message: "L’IA n’est pas prête." });
       return frameServices.oneShot(identity, params);
@@ -391,170 +384,170 @@ export async function handleFrameRequest(
       if (!frameServices.sendToAgent) throw new AlfredError({ message: "Les agents ne sont pas prêts." });
       return frameServices.sendToAgent(identity, params);
     case "ai.watch":
-      return invoke("frame.agents.watch", {
+      return frameCore.agentsWatch({
         ...pick(params, ["conversationId", "event", "match", "timeoutMinutes", "label"]),
         subject,
       });
     case "ai.cancelWatch":
-      return invoke("frame.agents.cancelWatch", { ...pick(params, ["id"]), subject });
+      return frameCore.agentsCancelWatch({ ...pick(params, ["id"]), subject });
     case "voice.speak":
-      return invoke("frame.voice.speak", { text: String(params.text ?? ""), subject });
+      return frameCore.voiceSpeak({ text: String(params.text ?? ""), subject });
     case "voice.stopSpeaking":
-      return invoke("frame.voice.speak.stop", { subject });
+      return frameCore.voiceSpeakStop({ subject });
     case "voice.startListening":
-      return invoke("frame.voice.listen.start", { subject });
+      return frameCore.voiceListenStart({ subject });
     case "voice.stopListening":
-      return invoke("frame.voice.listen.stop", { subject });
+      return frameCore.voiceListenStop({ subject });
     case "voice.cancelListening":
-      return invoke("frame.voice.listen.cancel", { subject });
+      return frameCore.voiceListenCancel({ subject });
     case "voice.transcribe":
-      return invoke("frame.voice.transcribe", { ...pick(params, ["id"]), holder: holderOf(identity), subject });
+      return frameCore.voiceTranscribe({ ...pick(params, ["id"]), holder: holderOf(identity), subject });
     case "voice.cancelTranscription":
-      return invoke("frame.voice.transcribe.cancel", { ...pick(params, ["id"]), holder: holderOf(identity), subject });
+      return frameCore.voiceTranscribeCancel({ ...pick(params, ["id"]), holder: holderOf(identity), subject });
     // Les arguments sont recopiés un par un : un champ du message (`subject` en particulier) ne doit jamais
     // pouvoir remplacer ce que la coquille a fixé.
     case "db.query":
     case "db.execute":
-      return invoke(`frame.${method}`, { ...pick(params, ["sql", "params"]), subject });
+      return frameCore.relay(method, { ...pick(params, ["sql", "params"]), subject });
     case "clients.request":
-      return invoke("frame.clients.request", {
+      return frameCore.clientsRequest({
         ...pick(params, [...CLIENT_CALL, "responseType", "cache", "sealed"]),
         subject,
       });
     case "clients.download":
-      return invoke("frame.clients.download", {
+      return frameCore.clientsDownload({
         ...pick(params, [...CLIENT_CALL, "name", "temporary", "maxSize"]),
         subject,
       });
     case "clients.stream":
-      return invoke("frame.clients.stream", { ...pick(params, [...CLIENT_CALL, "format"]), subject });
+      return frameCore.clientsStream({ ...pick(params, [...CLIENT_CALL, "format"]), subject });
     case "clients.socket":
-      return invoke("frame.clients.socket", {
+      return frameCore.clientsSocket({
         ...pick(params, ["client", "instance", "path", "query", "headers"]),
         subject,
       });
     // Canaux ouverts par une fonction du connecteur : la page du même module les lit et les écrit.
     // `holder` : le cadre lui-même (copie de page comprise), pour fermer ses canaux quand il disparaît.
     case "channels.read":
-      return invoke("frame.channels.read", {
+      return frameCore.channelsRead({
         ...pick(params, ["channel", "after", "wait"]),
         holder: holderOf(identity),
         subject,
       });
     case "channels.release":
-      return invoke("frame.channels.release", { holder: holderOf(identity), subject });
+      return frameCore.channelsRelease({ holder: holderOf(identity), subject });
     case "channels.write":
-      return invoke("frame.channels.write", { ...pick(params, ["channel", "text", "data"]), subject });
+      return frameCore.channelsWrite({ ...pick(params, ["channel", "text", "data"]), subject });
     case "channels.close":
-      return invoke("frame.channels.close", { ...pick(params, ["channel"]), subject });
+      return frameCore.channelsClose({ ...pick(params, ["channel"]), subject });
     // Outils en ligne de commande du module : sans shell, seulement ceux qu’il déclare (`module_cli`).
     case "cli.run":
-      return invoke("frame.cli.run", {
+      return frameCore.cliRun({
         ...pick(params, ["name", "args", "stdin", "json", "timeout", "stopAfter", "account", "skipEnv", "cwd"]),
         subject,
       });
     // Noyau Python du module : objets créés et appelés par la page, libérés quand son cadre se ferme (`holder`).
     case "python.create":
-      return invoke("frame.python.create", {
+      return frameCore.pythonCreate({
         ...pick(params, ["class", "args", "timeout"]),
         holder: holderOf(identity),
         subject,
       });
     case "python.call":
-      return invoke("frame.python.call", {
+      return frameCore.pythonCall({
         ...pick(params, ["handle", "method", "args", "timeout", "channel"]),
         subject,
       });
     case "python.run":
-      return invoke("frame.python.run", { ...pick(params, ["function", "args", "timeout", "channel"]), subject });
+      return frameCore.pythonRun({ ...pick(params, ["function", "args", "timeout", "channel"]), subject });
     case "python.dispose":
-      return invoke("frame.python.dispose", { ...pick(params, ["handle"]), subject });
+      return frameCore.pythonDispose({ ...pick(params, ["handle"]), subject });
     case "python.channel":
-      return invoke("frame.python.channel", { subject });
+      return frameCore.pythonChannel({ subject });
     case "python.status":
-      return invoke("frame.python.status", { subject });
+      return frameCore.pythonStatus({ subject });
     case "python.release":
-      return invoke("frame.python.release", { holder: holderOf(identity), subject });
+      return frameCore.pythonRelease({ holder: holderOf(identity), subject });
     case "files.save":
-      return invoke("frame.files.save", { ...pick(params, ["name", "data", "text", "mime"]), subject });
+      return frameCore.filesSave({ ...pick(params, ["name", "data", "text", "mime"]), subject });
     case "files.list":
-      return invoke("frame.files.list", { ...pick(params, ["prefix", "limit"]), subject });
+      return frameCore.filesList({ ...pick(params, ["prefix", "limit"]), subject });
     case "files.get":
     case "files.read":
     case "files.readText":
     case "files.remove":
     case "files.open":
     case "files.dataUrl":
-      return invoke(`frame.${method}`, { ...pick(params, ["id"]), subject });
+      return frameCore.relay(method, { ...pick(params, ["id"]), subject });
     case "history.list":
-      return invoke("frame.history.list", { ...pick(params, ["table", "key", "limit"]), subject });
+      return frameCore.historyList({ ...pick(params, ["table", "key", "limit"]), subject });
     case "history.revert":
-      return invoke("frame.history.revert", { ...pick(params, ["id"]), subject });
+      return frameCore.historyRevert({ ...pick(params, ["id"]), subject });
     case "events.publish":
-      return invoke("frame.events.publish", { ...pick(params, ["event", "payload", "occurrence"]), subject });
+      return frameCore.eventsPublish({ ...pick(params, ["event", "payload", "occurrence"]), subject });
     case "memory.note":
-      return invoke("frame.memory.note", {
+      return frameCore.memoryNote({
         ...pick(params, ["title", "text", "kind", "people", "project", "raw"]),
         subject,
       });
     case "memory.addFile":
-      return invoke("frame.memory.addFile", {
+      return frameCore.memoryAddFile({
         ...pick(params, ["name", "text", "file", "title", "people", "project"]),
         subject,
       });
     case "commands.run":
-      return invoke("frame.commands.run", { ...pick(params, ["program", "args", "input", "timeout", "cwd"]), subject });
+      return frameCore.commandsRun({ ...pick(params, ["program", "args", "input", "timeout", "cwd"]), subject });
     case "semantic.search":
-      return invoke("frame.semantic.search", { ...pick(params, ["index", "text", "limit"]), subject });
+      return frameCore.semanticSearch({ ...pick(params, ["index", "text", "limit"]), subject });
     case "semantic.status":
-      return invoke("frame.semantic.status", { ...pick(params, ["index"]), subject });
+      return frameCore.semanticStatus({ ...pick(params, ["index"]), subject });
     case "vision.describe":
-      return invoke("frame.vision.describe", { ...pick(params, ["id"]), subject });
+      return frameCore.visionDescribe({ ...pick(params, ["id"]), subject });
     case "vision.ask":
-      return invoke("frame.vision.ask", { ...pick(params, ["id", "question"]), subject });
+      return frameCore.visionAsk({ ...pick(params, ["id", "question"]), subject });
     case "vision.status":
-      return invoke("frame.vision.status", { subject });
+      return frameCore.visionStatus({ subject });
     case "ai.decide":
-      return invoke("frame.ai.decide", {
+      return frameCore.aiDecide({
         ...pick(params, ["text", "question", "type", "choices", "questions", "preset", "decision"]),
         subject,
       });
     case "ai.learnedDecisions":
-      return invoke("frame.ai.learnedDecisions", { subject });
+      return frameCore.aiLearnedDecisions({ subject });
     case "search.query":
-      return invoke("frame.search.query", {
+      return frameCore.searchQuery({
         ...pick(params, ["index", "text", "limit", "offset", "raw", "prefix"]),
         subject,
       });
     case "jobs.start":
-      return invoke("frame.jobs.start", { ...pick(params, ["function", "input", "title"]), subject });
+      return frameCore.jobsStart({ ...pick(params, ["function", "input", "title"]), subject });
     case "jobs.list":
-      return invoke("frame.jobs.list", { ...pick(params, ["status", "limit"]), subject });
+      return frameCore.jobsList({ ...pick(params, ["status", "limit"]), subject });
     case "jobs.get":
     case "jobs.cancel":
     case "jobs.resume":
-      return invoke(`frame.${method}`, { ...pick(params, ["id"]), subject });
+      return frameCore.relay(method, { ...pick(params, ["id"]), subject });
     case "automations.trigger":
-      return invoke("frame.automations.trigger", { ...pick(params, ["id", "event"]), subject });
+      return frameCore.automationsTrigger({ ...pick(params, ["id", "event"]), subject });
     case "meetings.list":
     case "meetings.recording":
     case "meetings.stop":
     case "meetings.voices":
     case "meetings.models":
     case "meetings.downloadDiarization":
-      return invoke(`frame.${method}`, { subject });
+      return frameCore.relay(method, { subject });
     case "meetings.get":
     case "meetings.remove":
     case "meetings.diarize":
-      return invoke(`frame.${method}`, { ...pick(params, ["id"]), subject });
+      return frameCore.relay(method, { ...pick(params, ["id"]), subject });
     case "meetings.search":
-      return invoke("frame.meetings.search", { ...pick(params, ["text", "limit"]), subject });
+      return frameCore.meetingsSearch({ ...pick(params, ["text", "limit"]), subject });
     case "meetings.start":
-      return invoke("frame.meetings.start", { ...pick(params, ["title", "participants", "people"]), subject });
+      return frameCore.meetingsStart({ ...pick(params, ["title", "participants", "people"]), subject });
     case "meetings.setParticipants":
-      return invoke("frame.meetings.setParticipants", { ...pick(params, ["id", "count"]), subject });
+      return frameCore.meetingsSetParticipants({ ...pick(params, ["id", "count"]), subject });
     case "meetings.setPeople":
-      return invoke("frame.meetings.setPeople", { ...pick(params, ["id", "people"]), subject });
+      return frameCore.meetingsSetPeople({ ...pick(params, ["id", "people"]), subject });
     case "meetings.pick": {
       // Le sélecteur est montré par la coquille : un enregistrement peut dépasser la taille d’un fichier du module.
       if (identity.kind === "function")
@@ -564,50 +557,50 @@ export async function handleFrameRequest(
         extensions: MEETING_AUDIO,
       });
       if (paths.length === 0) return [];
-      return invoke("frame.meetings.importPaths", { paths, subject });
+      return frameCore.meetingsImportPaths({ paths, subject });
     }
     case "meetings.import":
-      return invoke("frame.meetings.import", { ...pick(params, ["file", "title"]), subject });
+      return frameCore.meetingsImport({ ...pick(params, ["file", "title"]), subject });
     case "meetings.rename":
-      return invoke("frame.meetings.rename", { ...pick(params, ["id", "title"]), subject });
+      return frameCore.meetingsRename({ ...pick(params, ["id", "title"]), subject });
     case "meetings.nameSpeaker":
-      return invoke("frame.meetings.nameSpeaker", { ...pick(params, ["id", "speaker", "name", "remember"]), subject });
+      return frameCore.meetingsNameSpeaker({ ...pick(params, ["id", "speaker", "name", "remember"]), subject });
     case "meetings.audio":
-      return invoke("frame.meetings.audio", { ...pick(params, ["id", "startMs", "endMs"]), subject });
+      return frameCore.meetingsAudio({ ...pick(params, ["id", "startMs", "endMs"]), subject });
     case "meetings.voiceSample":
-      return invoke("frame.meetings.voiceSample", { ...pick(params, ["id", "speaker"]), subject });
+      return frameCore.meetingsVoiceSample({ ...pick(params, ["id", "speaker"]), subject });
     case "meetings.forgetVoice":
-      return invoke("frame.meetings.forgetVoice", { ...pick(params, ["voice"]), subject });
+      return frameCore.meetingsForgetVoice({ ...pick(params, ["voice"]), subject });
     case "meetings.knownVoiceSample":
-      return invoke("frame.meetings.knownVoiceSample", { ...pick(params, ["voice"]), subject });
+      return frameCore.meetingsKnownVoiceSample({ ...pick(params, ["voice"]), subject });
     case "meetings.renameVoice":
-      return invoke("frame.meetings.renameVoice", { ...pick(params, ["voice", "name"]), subject });
+      return frameCore.meetingsRenameVoice({ ...pick(params, ["voice", "name"]), subject });
     case "meetings.followup":
-      return invoke("frame.meetings.followup", { ...pick(params, ["id"]), subject });
+      return frameCore.meetingsFollowup({ ...pick(params, ["id"]), subject });
     case "meetings.setSummary":
-      return invoke("frame.meetings.setSummary", { ...pick(params, ["id", "summary"]), subject });
+      return frameCore.meetingsSetSummary({ ...pick(params, ["id", "summary"]), subject });
     case "meetings.export":
-      return invoke("frame.meetings.export", { ...pick(params, ["id", "format"]), subject });
+      return frameCore.meetingsExport({ ...pick(params, ["id", "format"]), subject });
     case "meetings.saveSettings":
-      return invoke("frame.meetings.saveSettings", { ...pick(params, ["settings"]), subject });
+      return frameCore.meetingsSaveSettings({ ...pick(params, ["settings"]), subject });
     case "meetings.downloadModel":
-      return invoke("frame.meetings.downloadModel", { ...pick(params, ["level"]), subject });
+      return frameCore.meetingsDownloadModel({ ...pick(params, ["level"]), subject });
     case "meetings.watch":
-      return invoke("frame.meetings.watch", { ...pick(params, ["after", "wait"]), subject });
+      return frameCore.meetingsWatch({ ...pick(params, ["after", "wait"]), subject });
     case "documents.pdf":
-      return invoke("frame.documents.pdf", { ...pick(params, ["name", "title", "blocks"]), subject });
+      return frameCore.documentsPdf({ ...pick(params, ["name", "title", "blocks"]), subject });
     case "documents.csv":
-      return invoke("frame.documents.csv", { ...pick(params, ["name", "columns", "rows", "separator"]), subject });
+      return frameCore.documentsCsv({ ...pick(params, ["name", "columns", "rows", "separator"]), subject });
     case "documents.xlsx":
-      return invoke("frame.documents.xlsx", { ...pick(params, ["name", "sheets"]), subject });
+      return frameCore.documentsXlsx({ ...pick(params, ["name", "sheets"]), subject });
     case "documents.docx":
-      return invoke("frame.documents.docx", { ...pick(params, ["name", "title", "blocks"]), subject });
+      return frameCore.documentsDocx({ ...pick(params, ["name", "title", "blocks"]), subject });
     case "documents.pptx":
-      return invoke("frame.documents.pptx", { ...pick(params, ["name", "title", "slides"]), subject });
+      return frameCore.documentsPptx({ ...pick(params, ["name", "title", "slides"]), subject });
     case "documents.extractText":
-      return invoke("frame.documents.extractText", { ...pick(params, ["id"]), subject });
+      return frameCore.documentsExtractText({ ...pick(params, ["id"]), subject });
     case "documents.ocr":
-      return invoke("frame.documents.ocr", { ...pick(params, ["id"]), subject });
+      return frameCore.documentsOcr({ ...pick(params, ["id"]), subject });
     // Fichiers déposés depuis le système sur la page (`useFileDrop`) : la page dit les types qu’elle accepte ; la
     // coquille lui signale le survol, copie les fichiers déposés dans ceux du module et les lui remet (`fileDrop.ts`).
     // Les chemins viennent du geste de l’utilisateur, jamais du cadre.
@@ -639,19 +632,19 @@ export async function handleFrameRequest(
         extensions,
       });
       if (paths.length === 0) return [];
-      return invoke("frame.files.importPaths", { paths, subject });
+      return frameCore.filesImportPaths({ paths, subject });
     }
     case "files.export": {
       if (identity.kind === "function")
         throw new AlfredError({ message: "Une fonction ne peut pas ouvrir de fenêtre : faites-le depuis une page." });
-      const info = await invoke<{ name: string }>("frame.files.get", { ...pick(params, ["id"]), subject });
+      const info = await frameCore.filesGet<{ name: string }>({ ...pick(params, ["id"]), subject });
       const path = await pickSaveFile(messages().shell.page.saveFile, info.name);
       if (!path) return false;
-      await invoke("frame.files.exportTo", { ...pick(params, ["id"]), path, subject });
+      await frameCore.filesExportTo({ ...pick(params, ["id"]), path, subject });
       return true;
     }
     case "clients.clearCache":
-      return invoke("frame.clients.clearCache", { ...pick(params, ["client"]), subject });
+      return frameCore.clientsClearCache({ ...pick(params, ["client"]), subject });
     case "folders.pick": {
       // Le sélecteur est montré par la coquille : choisir le dossier, c’est l’accorder au module.
       if (identity.kind === "function")
@@ -660,30 +653,30 @@ export async function handleFrameRequest(
         typeof params.title === "string" ? params.title : messages().shell.page.chooseFolder,
       );
       if (!path) return null;
-      return invoke("frame.folders.grantPicked", { path, ...pick(params, ["label"]), subject });
+      return frameCore.foldersGrantPicked({ path, ...pick(params, ["label"]), subject });
     }
     case "folders.list":
-      return invoke("frame.folders.list", { subject });
+      return frameCore.foldersList({ subject });
     case "folders.get":
     case "folders.forget":
     case "folders.watch":
-      return invoke(`frame.${method}`, { ...pick(params, ["folder"]), subject });
+      return frameCore.relay(method, { ...pick(params, ["folder"]), subject });
     case "folders.entries":
-      return invoke("frame.folders.entries", { ...pick(params, ["folder", "path", "recursive", "glob"]), subject });
+      return frameCore.foldersEntries({ ...pick(params, ["folder", "path", "recursive", "glob"]), subject });
     case "folders.stat":
     case "folders.readText":
     case "folders.readFile":
     case "folders.mkdir":
     case "folders.remove":
-      return invoke(`frame.${method}`, { ...pick(params, ["folder", "path"]), subject });
+      return frameCore.relay(method, { ...pick(params, ["folder", "path"]), subject });
     case "folders.writeText":
-      return invoke("frame.folders.writeText", { ...pick(params, ["folder", "path", "text"]), subject });
+      return frameCore.foldersWriteText({ ...pick(params, ["folder", "path", "text"]), subject });
     case "folders.writeFile":
-      return invoke("frame.folders.writeFile", { ...pick(params, ["folder", "path", "data"]), subject });
+      return frameCore.foldersWriteFile({ ...pick(params, ["folder", "path", "data"]), subject });
     case "folders.rename":
-      return invoke("frame.folders.rename", { ...pick(params, ["folder", "path", "to"]), subject });
+      return frameCore.foldersRename({ ...pick(params, ["folder", "path", "to"]), subject });
     case "folders.open":
-      return invoke("frame.folders.open", { ...pick(params, ["folder", "path", "app"]), subject });
+      return frameCore.foldersOpen({ ...pick(params, ["folder", "path", "app"]), subject });
     case "git.repositories":
     case "git.status":
     case "git.branches":
@@ -699,7 +692,7 @@ export async function handleFrameRequest(
     case "git.switch":
     case "git.createTag":
     case "git.clone":
-      return invoke(`frame.${method}`, {
+      return frameCore.relay(method, {
         ...pick(params, [
           "folder",
           "repo",
@@ -727,9 +720,9 @@ export async function handleFrameRequest(
         subject,
       });
     case "clients.instances":
-      return invoke("frame.clients.instances", { ...pick(params, ["client"]), subject });
+      return frameCore.clientsInstances({ ...pick(params, ["client"]), subject });
     case "clients.params":
-      return invoke("frame.clients.params", { ...pick(params, ["client", "instance"]), subject });
+      return frameCore.clientsParams({ ...pick(params, ["client", "instance"]), subject });
     // Valeurs scellées : la page ne reçoit jamais la valeur. La coquille l’affiche dans sa propre boîte, ou fait
     // choisir où écrire le `.env` ; une fonction n’a ni l’une ni l’autre.
     case "secrets.reveal": {
@@ -749,7 +742,7 @@ export async function handleFrameRequest(
       const name = typeof params.name === "string" && params.name ? params.name : ".env";
       const path = await pickSaveFile(messages().shell.page.saveEnvFile, name);
       if (!path) return { saved: false };
-      const result = await invoke<{ written: number }>("secrets.writeEnvFile", {
+      const result = await frameCore.secretsWriteEnvFile<{ written: number }>({
         subject,
         path,
         entries: params.entries,

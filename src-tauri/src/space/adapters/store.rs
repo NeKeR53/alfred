@@ -5,7 +5,7 @@ use crate::space::api::plugs::{held, InstalledFrom, ModuleAdditions};
 use crate::platform::files::write_json;
 
 /// Manifestes déjà lus, relus dès que leur fichier change.
-static MANIFESTS: crate::kernel::kept_json::Kept<ModuleManifest> = crate::kernel::kept_json::Kept::new();
+static MANIFESTS: crate::kernel::adapters::kept_json::Kept<ModuleManifest> = crate::kernel::adapters::kept_json::Kept::new();
 
 enum Unread {
     Missing,

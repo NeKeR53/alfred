@@ -75,7 +75,7 @@ impl<'a> Repo<'a> {
 
     /// Vide `index`.
     pub(in crate::space) fn empty_index(&self, index: &TemporaryIndex) -> AppResult<()> {
-        crate::kernel::best_effort::remove_file(&index.0);
+        crate::kernel::adapters::best_effort::remove_file(&index.0);
         self.git(&["read-tree", "--empty"], &index.env())?;
         Ok(())
     }
@@ -172,7 +172,7 @@ impl TemporaryIndex {
 
 impl Drop for TemporaryIndex {
     fn drop(&mut self) {
-        crate::kernel::best_effort::remove_file(&self.0);
-        crate::kernel::best_effort::remove_file(&self.0.with_extension("index.lock"));
+        crate::kernel::adapters::best_effort::remove_file(&self.0);
+        crate::kernel::adapters::best_effort::remove_file(&self.0.with_extension("index.lock"));
     }
 }

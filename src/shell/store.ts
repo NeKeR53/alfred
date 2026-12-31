@@ -1,8 +1,10 @@
 import { create } from "zustand";
 import { messages } from "../i18n";
 import { errorMessage } from "../lib/errors";
-import { holdUntilSpaceReopened, invoke, onNativeEvent } from "../lib/native";
+import { localStore } from "../lib/localStore";
 import type { AppInfo, Snapshot } from "../lib/types";
+import { settingsCore } from "./core/settings";
+import { spaceCore } from "./core/space";
 import { onCoreCatchUp } from "./coreLag";
 import { type CreatorAccess, creationBlocked } from "./creatorAccess";
 import { isTabHidden } from "./navigationLayout";
@@ -33,8 +35,8 @@ export const MODE_CACHE_KEY = "alfred.mode";
 
 function keepMode(theme: Theme | null) {
   try {
-    if (theme) localStorage.setItem(MODE_CACHE_KEY, theme);
-    else localStorage.removeItem(MODE_CACHE_KEY);
+    if (theme) localStore.write(MODE_CACHE_KEY, theme);
+    else localStore.remove(MODE_CACHE_KEY);
   } catch (error) {
     console.warn("Mode choisi non gardé pour les autres fenêtres :", error);
   }
@@ -69,7 +71,7 @@ function readStartCache(): StartCache | undefined {
   if (isSecondaryWindow()) return undefined;
   let text: string | null;
   try {
-    text = localStorage.getItem(START_CACHE_KEY);
+    text = localStore.read(START_CACHE_KEY);
   } catch (error) {
     console.warn("Dernier espace connu illisible :", error);
     return undefined;
@@ -81,14 +83,14 @@ function readStartCache(): StartCache | undefined {
   } catch (error) {
     console.warn("Dernier espace connu illisible, ignoré :", error);
   }
-  localStorage.removeItem(START_CACHE_KEY);
+  localStore.remove(START_CACHE_KEY);
   return undefined;
 }
 
 function keepStartCache(info: AppInfo | null, snapshot: Snapshot | null | undefined) {
   try {
-    if (snapshot && info) localStorage.setItem(START_CACHE_KEY, JSON.stringify({ info, snapshot }));
-    else if (snapshot === null) localStorage.removeItem(START_CACHE_KEY);
+    if (snapshot && info) localStore.write(START_CACHE_KEY, JSON.stringify({ info, snapshot }));
+    else if (snapshot === null) localStore.remove(START_CACHE_KEY);
   } catch (error) {
     // Vue web pleine ou fermée : le prochain lancement attendra le cœur, comme sans cache.
     console.warn("Dernier espace connu non gardé :", error);
@@ -102,7 +104,7 @@ const RECENT_LIMIT = 10;
 /** Préférence secondaire : sa lecture en échec ne retient ni ne remplace l’affichage (`undefined` : pas lue). */
 const preference = async <T>(key: string): Promise<T | null | undefined> => {
   try {
-    return await invoke<T | null>("settings.get", { key });
+    return await settingsCore.settingsGet<T | null>({ key });
   } catch (error) {
     console.warn(`Préférence « ${key} » non lue :`, error);
     return undefined;
@@ -112,7 +114,7 @@ const preference = async <T>(key: string): Promise<T | null | undefined> => {
 /** Préférences secondaires lues en un appel ; `undefined` : pas lues. */
 const preferences = async (keys: string[]): Promise<Record<string, unknown> | undefined> => {
   try {
-    return await invoke<Record<string, unknown>>("settings.getMany", { keys });
+    return await settingsCore.settingsGetMany<Record<string, unknown>>({ keys });
   } catch (error) {
     console.warn(`Préférences « ${keys.join(", ")} » non lues :`, error);
     return undefined;
@@ -138,7 +140,7 @@ export const isCreator = (state: Pick<ShellState, "profile" | "creatorAccess">):
 
 /** Enregistre une préférence déjà appliquée à l’écran ; un refus se signale. */
 const keepPreference = (key: string, value: unknown, title: string) =>
-  invoke("settings.set", { key, value }).catch((error: unknown) => {
+  settingsCore.settingsSet({ key, value }).catch((error: unknown) => {
     notify({
       title,
       description: errorMessage(error),
@@ -329,7 +331,7 @@ export function holdSnapshot(): () => void {
 function rereadSnapshot() {
   if (!useShell.getState().snapshot) return;
   const request = snapshotRequest();
-  void invoke<Snapshot>("space.snapshot").then(
+  void spaceCore.spaceSnapshot<Snapshot>().then(
     (snapshot) => {
       if (snapshotArrives(request)) useShell.setState({ snapshot });
     },
@@ -340,7 +342,7 @@ function rereadSnapshot() {
 /** Ce que le cœur sait déjà du droit de créer, sans attendre le réseau ; la suite arrive par `creator:access`. */
 async function readCreatorAccess() {
   const before = useShell.getState().creatorAccess;
-  const known = await invoke<CreatorAccess>("creator.access");
+  const known = await spaceCore.creatorAccess<CreatorAccess>();
   // Une annonce arrivée entre-temps est plus récente.
   if (useShell.getState().creatorAccess === before) useShell.setState({ creatorAccess: known });
 }
@@ -361,7 +363,7 @@ export const BACKEND_WAIT = { tries: 60, delayMs: 250 };
 async function backendInfo(): Promise<AppInfo> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await invoke<AppInfo>("app.info");
+      return await spaceCore.appInfo<AppInfo>();
     } catch (error) {
       const message = errorMessage(error);
       if (!NOT_READY.test(message) || attempt >= BACKEND_WAIT.tries) throw error;
@@ -396,7 +398,7 @@ export const useShell = create<ShellState>((set, get) => ({
     const cached = readStartCache();
     let reopened = () => {};
     if (cached) {
-      holdUntilSpaceReopened(new Promise<void>((resolve) => (reopened = resolve)));
+      spaceCore.holdUntilSpaceReopened(new Promise<void>((resolve) => (reopened = resolve)));
       applyTheme(get().theme, cached.snapshot.accent);
       set({ info: cached.info, snapshot: cached.snapshot });
     }
@@ -434,11 +436,11 @@ export const useShell = create<ShellState>((set, get) => ({
       // Une fenêtre de page relit l’espace que la fenêtre principale a ouvert, sans le rouvrir. Seul le refus « aucun
       // espace ouvert » vaut `null` ; toute autre panne part dans `startupError`, que la fenêtre affiche.
       const snapshot = isSecondaryWindow()
-        ? await invoke<Snapshot>("space.snapshot").catch((error: unknown) => {
+        ? await spaceCore.spaceSnapshot<Snapshot>().catch((error: unknown) => {
             if (NO_SPACE.test(errorMessage(error))) return null;
             throw error;
           })
-        : await invoke<Snapshot | null>("space.restore");
+        : await spaceCore.spaceRestore<Snapshot | null>();
       // Sans espace à rouvrir, l’accueil dépend des espaces récents (premier démarrage ou non) : il les attend.
       if (!snapshot) await recent;
       applyTheme(get().theme, snapshot?.accent);
@@ -462,8 +464,8 @@ export const useShell = create<ShellState>((set, get) => ({
     if (!get().snapshot) return;
     // Les migrations écrites par l’agent passent dès qu’elles apparaissent : la page qui en dépend peut s’afficher.
     const request = snapshotRequest();
-    await invoke("db.applyMigrations").catch((error: unknown) => console.warn("Migrations non appliquées :", error));
-    const snapshot = await invoke<Snapshot>("space.snapshot");
+    await spaceCore.dbApplyMigrations().catch((error: unknown) => console.warn("Migrations non appliquées :", error));
+    const snapshot = await spaceCore.spaceSnapshot<Snapshot>();
     if (!snapshotArrives(request)) return;
     applyTheme(get().theme, snapshot.accent);
     set((state) => ({ snapshot, revision: state.revision + 1 }));
@@ -473,8 +475,7 @@ export const useShell = create<ShellState>((set, get) => ({
   },
 
   async openSpace(path, name, options) {
-    const snapshot = await invoke<Snapshot>(
-      "space.open",
+    const snapshot = await spaceCore.spaceOpen<Snapshot>(
       options?.existing ? { path, name, existing: true } : { path, name },
     );
     snapshotReplaced();
@@ -492,7 +493,7 @@ export const useShell = create<ShellState>((set, get) => ({
   },
 
   async closeSpace() {
-    await invoke("space.close");
+    await spaceCore.spaceClose();
     snapshotReplaced();
     set({ snapshot: null, view: { kind: "agent" } });
   },
@@ -597,7 +598,7 @@ export const useShell = create<ShellState>((set, get) => ({
     if (previous === profile) return;
     set({ profile });
     // Le cœur refuse le profil créateur sans droit d’écrire dans un marketplace : le profil d’avant revient.
-    invoke("settings.set", { key: PROFILE_KEY, value: profile }).catch((error: unknown) => {
+    settingsCore.settingsSet({ key: PROFILE_KEY, value: profile }).catch((error: unknown) => {
       if (get().profile === profile) set({ profile: previous });
       notify({
         title: messages().shell.preferences.profileNotSaved,
@@ -608,7 +609,7 @@ export const useShell = create<ShellState>((set, get) => ({
   },
 
   async checkCreatorAccess() {
-    set({ creatorAccess: await invoke<CreatorAccess>("creator.check") });
+    set({ creatorAccess: await spaceCore.creatorCheck<CreatorAccess>() });
   },
 
   setTheme(theme) {
@@ -625,7 +626,7 @@ function listenToCore() {
   // Un second démarrage remplace les abonnements du premier : jamais deux relectures par événement.
   for (const stop of stopListening) stop?.();
   const { getState: get, setState: set } = useShell;
-  stopListening = [onNativeEvent("space:changed", scheduleRefresh), followMode()];
+  stopListening = [spaceCore.onSpaceChanged(scheduleRefresh), followMode()];
   // Un autre espace ouvert (ou fermé) ailleurs, par le pont de développement par exemple : la fenêtre le suit,
   // plutôt que de montrer encore l’ancien pendant que ses écritures vont dans le nouveau.
   const switched = () => {
@@ -633,7 +634,7 @@ function listenToCore() {
     // Pendant le démarrage, `space.restore` rend lui-même l’espace ouvert.
     if (get().snapshot === undefined || restoring) return;
     const request = snapshotRequest();
-    void invoke<Snapshot>("space.snapshot").then(
+    void spaceCore.spaceSnapshot<Snapshot>().then(
       (snapshot) => {
         if (!snapshotArrives(request) || snapshot.path === get().snapshot?.path) return;
         applyTheme(get().theme, snapshot.accent);
@@ -644,13 +645,13 @@ function listenToCore() {
       },
     );
   };
-  stopListening.push(onNativeEvent("space:switched", switched));
+  stopListening.push(spaceCore.onSpaceSwitched(switched));
   // Données d’exemple activées ou quittées ailleurs (fiche du module, autre fenêtre) : la vue est relue, et seules
   // les pages du module se rechargent (leur adresse change).
-  stopListening.push(onNativeEvent("examples:changed", rereadSnapshot));
+  stopListening.push(spaceCore.onExamplesChanged(rereadSnapshot));
   // Une instance ajoutée ou retirée change les sections par instance : le menu est relu, sans recharger les
   // pages ouvertes.
-  stopListening.push(onNativeEvent("clients:changed", rereadSnapshot));
+  stopListening.push(spaceCore.onClientsChanged(rereadSnapshot));
   // Événements perdus : `space:changed` ou `space:switched` en était peut-être. L’espace est relu une fois ; la
   // relecture complète (migrations, pages du module) ne part que si le code d’un module a changé.
   const caughtUp = async () => {
@@ -659,7 +660,7 @@ function listenToCore() {
     const request = snapshotRequest();
     let snapshot: Snapshot;
     try {
-      snapshot = await invoke<Snapshot>("space.snapshot");
+      snapshot = await spaceCore.spaceSnapshot<Snapshot>();
     } catch (error) {
       const message = errorMessage(error);
       // Espace fermé ailleurs ; toute autre panne garde ce qui est affiché.
@@ -682,7 +683,7 @@ function listenToCore() {
     }
   };
   stopListening.push(onCoreCatchUp(caughtUp));
-  stopListening.push(onNativeEvent("creator:access", (access) => set({ creatorAccess: access as CreatorAccess })));
+  stopListening.push(spaceCore.onCreatorAccess((access) => set({ creatorAccess: access as CreatorAccess })));
 }
 
 /** Place l’espace ouvert en tête des récents, avec son nom du moment. */

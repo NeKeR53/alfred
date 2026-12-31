@@ -110,7 +110,7 @@ pub fn files_root(space: &Space) -> PathBuf {
 /// élaguer des sauvegardes que l’utilisateur garde, puis écraseraient les siens.
 pub fn read_settings(space: &Space) -> AppResult<Settings> {
     let path = local(space).join(SETTINGS_FILE);
-    match crate::kernel::best_effort::read_if_exists(&path)? {
+    match disk::text_if_present(&path)? {
         None => Ok(Settings::default()),
         Some(text) => serde_json::from_str(&text)
             .map_err(|error| AppError::new(format!("Les réglages des sauvegardes sont abîmés ({}) : {error}", path.display()))),
@@ -210,7 +210,7 @@ pub fn create(space: &Space, reason: Reason, note: Option<&str>) -> AppResult<Ba
         Ok(info)
     })();
     if result.is_err() {
-        crate::kernel::best_effort::remove_dir_all(&dir);
+        disk::discard_folder(&dir);
     }
     result
 }
@@ -243,7 +243,7 @@ pub fn list(space: &Space) -> Vec<BackupInfo> {
 /// copies manuelles restent jusqu’à ce que l’utilisateur les supprime.
 fn prune(root: &Path, settings: &Settings) {
     for id in expired(&list_in(root), settings) {
-        crate::kernel::best_effort::remove_dir_all(&root.join(id));
+        disk::discard_folder(&root.join(id));
     }
 }
 

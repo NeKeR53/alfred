@@ -105,7 +105,7 @@ pub(super) fn is_source(path: &Path) -> bool {
 /// Le code d’un fichier ; absent (page agent sans TSX), vide. Illisible : une erreur, jamais un fichier vide qui serait
 /// réécrit ou analysé comme tel.
 pub(super) fn read_source(path: &Path) -> AppResult<String> {
-    Ok(crate::kernel::best_effort::read_if_exists(path)?.unwrap_or_default())
+    Ok(files::text_if_present(path)?.unwrap_or_default())
 }
 
 /// Réécrit un fichier source du module s’il change.

@@ -103,3 +103,13 @@ pub(in crate::space) fn write_export(path: &Path, bytes: &[u8]) -> io::Result<()
 pub(in crate::space) fn export_text(path: &Path) -> io::Result<String> {
     fs::read_to_string(path)
 }
+
+/// Un fichier facultatif : absent, `None` ; illisible, l’erreur.
+pub(in crate::space) fn text_if_present(path: &Path) -> io::Result<Option<String>> {
+    crate::kernel::adapters::best_effort::read_if_exists(path)
+}
+
+/// Efface un dossier au mieux ; un échec est noté au journal.
+pub(in crate::space) fn discard_folder(path: &Path) {
+    crate::kernel::adapters::best_effort::remove_dir_all(path);
+}

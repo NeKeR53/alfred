@@ -4,6 +4,8 @@
  * l’annonce ici, comme l’accent (`accent.ts`). Ni minuterie, ni lecture par le cœur.
  */
 
+import { localStore } from "../../lib/localStore";
+
 /** `MODE_CACHE_KEY` de `shell/store.ts`, recopiée pour ne pas charger la coquille ; `mode.test.ts` les compare. */
 export const MODE_KEY = "alfred.mode";
 
@@ -12,7 +14,7 @@ const DARK = "(prefers-color-scheme: dark)";
 /** Le choix gardé ; aucun choix ou stockage illisible : le système. */
 function chosen(): "light" | "dark" | undefined {
   try {
-    const kept = localStorage.getItem(MODE_KEY);
+    const kept = localStore.read(MODE_KEY);
     return kept === "light" || kept === "dark" ? kept : undefined;
   } catch (error) {
     console.warn("Mode choisi illisible, mode du système :", error);
