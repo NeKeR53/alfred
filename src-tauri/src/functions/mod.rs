@@ -19,6 +19,7 @@ pub(crate) mod python;
 pub(crate) mod schedules;
 pub(crate) mod script_sdk;
 pub(crate) mod scripts;
+pub(crate) mod semantic_models;
 pub(crate) mod state_refresh;
 pub(crate) mod states;
 pub(crate) mod states_disk;

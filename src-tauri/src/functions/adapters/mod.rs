@@ -1,5 +1,6 @@
 //! La technique du domaine `functions` : base, disque, réseau, programmes. Aucune décision (`docs/domaines.md`).
 
+pub(in crate::functions) mod embed_engines;
 pub(in crate::functions) mod file_text_store;
 pub(in crate::functions) mod function_sources;
 pub(in crate::functions) mod history_store;

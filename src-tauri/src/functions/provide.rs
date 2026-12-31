@@ -17,7 +17,7 @@ use crate::kernel::space::Space;
 use crate::kernel::state::AppState;
 use crate::{
     functions::channels, functions::file_text, functions::function_results, functions::jobs, functions::module_cli, functions::module_files, functions::module_search,
-    functions::module_semantic, functions::python, functions::scripts, functions::states, functions::webhooks,
+    functions::module_semantic, functions::semantic_models, functions::python, functions::scripts, functions::states, functions::webhooks,
 };
 
 /// Donne au reste d’Alfred ce que ce domaine sait faire.
@@ -205,11 +205,11 @@ impl ModuleData for HeldData {
 
 impl Embeddings for HeldEmbeddings {
     fn embedder(&self, state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>> {
-        module_semantic::embedder(state)
+        semantic_models::embedder(state)
     }
 
     fn local(&self, state: &AppState) -> AppResult<Option<Arc<dyn Embedder>>> {
-        module_semantic::local_embedder(state)
+        semantic_models::local_embedder(state)
     }
 
     fn missing_model(&self) -> AppError {
@@ -221,11 +221,11 @@ impl Embeddings for HeldEmbeddings {
     }
 
     fn serving(&self, state: &AppState) -> bool {
-        module_semantic::serving(state)
+        semantic_models::serving(state)
     }
 
     fn status(&self, state: &AppState) -> Value {
-        module_semantic::model_status(state)
+        semantic_models::model_status(state)
     }
 
     fn download<'a>(&'a self, state: &'a Arc<AppState>) -> BoxFuture<'a, Option<AppResult<Value>>> {
@@ -233,7 +233,7 @@ impl Embeddings for HeldEmbeddings {
     }
 
     fn remove_former(&self, state: &AppState, repo: &str) -> AppResult<()> {
-        module_semantic::remove_former(state, repo)
+        semantic_models::remove_former(state, repo)
     }
 
     fn provider_changed(&self) {
@@ -241,6 +241,6 @@ impl Embeddings for HeldEmbeddings {
     }
 
     fn warm(&self, state: &Arc<AppState>) {
-        module_semantic::warm(state);
+        semantic_models::warm(state);
     }
 }

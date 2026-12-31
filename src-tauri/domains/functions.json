@@ -8,13 +8,5 @@
     "documents",
     "memory",
     "space"
-  ],
-  "todo": {
-    "mixed": [
-      "module_semantic.rs"
-    ],
-    "long": [
-      "module_semantic.rs"
-    ]
-  }
+  ]
 }
