@@ -7,13 +7,8 @@ vi.mock("../../lib/native");
 import { invoke, onNativeEvent } from "../../lib/native";
 import { forgetLastKnown } from "../../shell/lastKnown";
 import { useNotifications } from "../../shell/notifications";
-import {
-  describeMemory,
-  MEMORY_CHANGED,
-  type MemoryModel,
-  type MemoryOverview,
-  type MemoryPatch,
-} from "../memory/core";
+import { MEMORY_CHANGED, type MemoryModel, type MemoryOverview, type MemoryPatch } from "../memory/core";
+import { describeMemory } from "../memory/describe";
 import { renderSections } from "../space/sections.test-helper";
 import { useMemoryRubric } from "./MemorySettings";
 

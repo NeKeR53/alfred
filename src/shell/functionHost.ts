@@ -5,8 +5,10 @@
  */
 import { messages } from "../i18n";
 import { errorMessage } from "../lib/errors";
-import { AlfredError, frameBase, invoke } from "../lib/native";
+import { AlfredError } from "../lib/native";
 import { ALFRED_MESSAGE, type FrameMessage, isFrameMessage } from "../sdk/protocol";
+import { deskCore } from "./core/desk";
+import { pagesCore } from "./core/pages";
 import { inExampleMode } from "./examples";
 import { handleFrameRequest } from "./frameBridge";
 import type { FrameIdentity } from "./frameIdentity";
@@ -66,7 +68,7 @@ function createHost(module: string, examples: boolean, accounts: Record<string, 
   frame.hidden = true;
   // Le cadre ne reçoit son adresse qu’avec la clé de son module : sans elle, il ne charge aucune fonction.
   const keyed = frameKey(module).then((key) => {
-    frame.src = `${frameBase(info.pageBase)}/host/functions?${new URLSearchParams({ module, key, theme, v: String(revision) })}`;
+    frame.src = `${deskCore.frameBase(info.pageBase)}/host/functions?${new URLSearchParams({ module, key, theme, v: String(revision) })}`;
   });
   const identity: FrameIdentity = {
     kind: "function",
@@ -191,10 +193,10 @@ export const stateHub = createStateHub<FrameIdentity>({
   get: (identity, request) => handleFrameRequest(identity, "states.get", { ...request }) as Promise<StateRead>,
   subscribe: async (identity, request) =>
     ((await handleFrameRequest(identity, "states.subscribe", { ...request })) as { id: string }).id,
-  unsubscribe: (id) => invoke("states.unsubscribe", { id }),
-  renew: (ids) => invoke("states.renew", { ids }),
+  unsubscribe: (id) => pagesCore.statesUnsubscribe({ id }),
+  renew: (ids) => pagesCore.statesRenew({ ids }),
   refresh: (identity, request) => handleFrameRequest(identity, "states.reload", { ...request }),
-  revisit: (ids) => invoke("states.revisit", { ids }),
+  revisit: (ids) => pagesCore.statesRevisit({ ids }),
 });
 
 // Les abonnements des pages ouvertes sont renouvelés : une coquille fermée laisse expirer les siens.
@@ -264,13 +266,15 @@ export async function callFunction(
       executeFunction(reference, input, caller, examples, accounts, options.passage, options.quiet),
     );
     if (declared && typescript && !options.fed && (declared.state || declared.entity))
-      await invoke("states.feed", {
-        function: reference,
-        input: input ?? {},
-        accounts,
-        examples: sample,
-        output,
-      }).catch((error: unknown) => console.warn(`États de « ${reference} » non mis à jour :`, error));
+      await pagesCore
+        .statesFeed({
+          function: reference,
+          input: input ?? {},
+          accounts,
+          examples: sample,
+          output,
+        })
+        .catch((error: unknown) => console.warn(`États de « ${reference} » non mis à jour :`, error));
     return output;
   };
   if (declared?.effect === "read") {
@@ -286,7 +290,7 @@ export async function callFunction(
   } finally {
     // Réussie ou non, l’écriture a pu changer le service : le fournisseur relit ses états suivis.
     if (declared && !declared.missing && !declared.entity && typescript)
-      void invoke("states.written", { module, function: reference.split("/")[1] ?? "" }).catch(() => undefined);
+      void pagesCore.statesWritten({ module, function: reference.split("/")[1] ?? "" }).catch(() => undefined);
   }
 }
 
@@ -321,14 +325,14 @@ async function executeFunction(
   const sample = examples || inExampleMode(snapshot, module);
   // Une fonction de connecteur en mode exemple n’est pas lancée : Alfred rend l’exemple le plus proche de l’entrée.
   if (sample && (declared.uses.clients ?? []).length > 0)
-    return invoke("functions.example", { function: reference, input, caller });
+    return pagesCore.functionsExample({ function: reference, input, caller });
   if (declared.missing) throw new AlfredError({ message: text.notWritten(reference) });
   // Un script gardé par l’agent ne tourne qu’accepté ; la vérification (`check`) le lance avant.
   if (declared.kept === "toValidate" && caller !== "vérification")
     throw new AlfredError({ message: text.toValidate(reference) });
   // Un script (bash, PowerShell, Python) est lancé par Alfred lui-même, qui le note au journal.
   if (declared.runtime && declared.runtime !== "ts")
-    return invoke("functions.call", {
+    return pagesCore.functionsCall({
       function: reference,
       input,
       caller,
@@ -393,17 +397,19 @@ frameServices.callFunction = (identity, reference, input) =>
 
 function record(reference: string, caller: string, started: number, ok: boolean, error?: unknown, passage?: string) {
   const message = error instanceof Error ? error.message : error ? String(error) : undefined;
-  return invoke("journal.record", {
-    kind: "function",
-    ...(passage ? { passage } : {}),
-    subject: reference,
-    ok,
-    durationMs: Math.round(performance.now() - started),
-    summary: ok
-      ? messages().shell.functions.calledBy(caller)
-      : messages().shell.functions.failedCalledBy(caller, String(message)),
-    detail: { caller, ...(message ? { error: message, diagnostics: (error as { detail?: unknown })?.detail } : {}) },
-  }).catch(() => undefined);
+  return pagesCore
+    .journalRecord({
+      kind: "function",
+      ...(passage ? { passage } : {}),
+      subject: reference,
+      ok,
+      durationMs: Math.round(performance.now() - started),
+      summary: ok
+        ? messages().shell.functions.calledBy(caller)
+        : messages().shell.functions.failedCalledBy(caller, String(message)),
+      detail: { caller, ...(message ? { error: message, diagnostics: (error as { detail?: unknown })?.detail } : {}) },
+    })
+    .catch(() => undefined);
 }
 
 /** Résultat d’une exécution de Code Mode, rendu au cœur tel quel. */
@@ -437,7 +443,7 @@ export function runAgentCode(request: { run: string; key: string; input: unknown
   frame.setAttribute("aria-hidden", "true");
   frame.tabIndex = -1;
   frame.hidden = true;
-  frame.src = `${frameBase(info.pageBase)}/host/functions?${new URLSearchParams({ code: request.key, theme })}`;
+  frame.src = `${deskCore.frameBase(info.pageBase)}/host/functions?${new URLSearchParams({ code: request.key, theme })}`;
   const post = (message: FrameMessage) => frame.contentWindow?.postMessage(message, "*");
   return new Promise<AgentCodeResult>((resolve) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -464,7 +470,10 @@ export function runAgentCode(request: { run: string; key: string; input: unknown
       }
       if (message.kind !== "request") return;
       const answer = AGENT_CODE_METHODS.has(message.method)
-        ? invoke(message.method, { ...((message.params ?? {}) as Record<string, unknown>), run: request.run })
+        ? pagesCore.hostCommand(message.method, {
+            ...((message.params ?? {}) as Record<string, unknown>),
+            run: request.run,
+          })
         : Promise.reject(new Error("Code Mode : seulement api.module.fonction(…), api.call(…) et api.states.get(…)."));
       answer.then(
         (result) => post({ alfred: ALFRED_MESSAGE, kind: "response", id: message.id, result }),

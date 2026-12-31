@@ -14,10 +14,10 @@
  */
 import { messages } from "../../i18n";
 import { errorMessage } from "../../lib/errors";
-import { inTauri, toError } from "../../lib/native";
+import { inTauri } from "../../lib/native";
 import { isSecondaryWindow, pageWindowReference } from "../../shell/pageWindowMode";
 import { useShell } from "../../shell/store";
-import { showAgentsWindow, showMainWindow, windowEvents, windowLabel } from "./core";
+import { core, showAgentsWindow, showMainWindow, windowEvents, windowLabel } from "./core";
 import { type ComposerDraft, forwardComposerDrafts, useComposerDrafts } from "./drafts";
 import type { Conversation, Turn } from "./model";
 import { forwardTurnWaits, useAgents, waitForTurn } from "./store";
@@ -451,7 +451,7 @@ export async function openAgentsWindow(): Promise<void> {
   try {
     await showAgentsWindow();
   } catch (error) {
-    throw toError(error);
+    throw core.toError(error);
   }
 }
 

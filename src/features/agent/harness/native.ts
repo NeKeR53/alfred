@@ -5,7 +5,7 @@
  */
 
 import { messages } from "../../../i18n";
-import { inTauri, toError } from "../../../lib/native";
+import { inTauri } from "../../../lib/native";
 import { windowOwned } from "../../../lib/windowOwned";
 import { isSecondaryWindow } from "../../../shell/pageWindowMode";
 import { core, coreEvents, spawnAgentSession } from "../core";
@@ -95,7 +95,7 @@ async function startSession(args: Record<string, unknown>): Promise<{ handle: st
   try {
     return await spawnAgentSession<Incoming, { handle: string; sessionId?: string | null }>(args, deliver);
   } catch (error) {
-    throw toError(error);
+    throw core.toError(error);
   }
 }
 

@@ -40,9 +40,9 @@ import { buildSettingsTabs, shownRubrics } from "../features/settings/tabs";
 import { messages, useT } from "../i18n";
 import { Row, Stack } from "../kit";
 import { errorMessage } from "../lib/errors";
-import { invoke } from "../lib/native";
 import type { ResolvedFunction } from "../lib/types";
 import { useAppearanceStore } from "../shell/appearance";
+import { pagesCore } from "../shell/core/pages";
 import { NamedIcon, SectionIcon } from "../shell/icons";
 import { notify } from "../shell/notifications";
 import { openActivity } from "../shell/openActivity";
@@ -92,7 +92,7 @@ function summarize(result: unknown): string {
 async function runFunction(fn: ResolvedFunction, input: unknown) {
   const t = messages().palette;
   try {
-    const result = await invoke("functions.call", { function: fn.reference, input });
+    const result = await pagesCore.functionsCall({ function: fn.reference, input });
     notify({
       tone: "success",
       title: t.functionDone(fn.reference),

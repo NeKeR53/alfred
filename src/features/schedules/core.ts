@@ -1,6 +1,4 @@
 /** Commandes `schedules.*` du backend (voir `src-tauri/src/functions/schedules.rs`). */
-import { messages } from "../../i18n";
-
 export interface ScheduleItem {
   module: string;
   id: string;
@@ -31,22 +29,3 @@ export interface Cadence {
 }
 
 export const scheduleKey = (item: Pick<ScheduleItem, "module" | "id">) => `${item.module}/${item.id}`;
-
-/** Heure dite comme on la dit : « 7 h », « 7 h 30 », « 18 h 05 ». */
-export function spokenTime(at: string): string {
-  const [hours, minutes] = at.split(":").map((part) => Number.parseInt(part, 10));
-  if (Number.isNaN(hours)) return at;
-  return messages().schedules.spokenTime(hours, minutes ?? 0);
-}
-
-/** Rythme lisible : « toutes les 15 minutes », « toutes les 10 secondes », « tous les jours à 8 h ». */
-export function cadence(item: Cadence): string {
-  const t = messages().schedules;
-  if (item.at) return t.dailyAt(spokenTime(item.at));
-  if (item.everySeconds) return t.everySeconds(item.everySeconds);
-  const minutes = item.everyMinutes ?? 0;
-  if (minutes === 1) return t.everyMinute;
-  if (minutes % 1440 === 0) return minutes === 1440 ? t.everyDay : t.everyDays(minutes / 1440);
-  if (minutes % 60 === 0) return minutes === 60 ? t.everyHour : t.everyHours(minutes / 60);
-  return t.everyMinutes(minutes);
-}

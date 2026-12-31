@@ -7,9 +7,12 @@
  * (`useFileDrop` du SDK, `files.acceptDrops`) reçoit des fichiers ; ailleurs, la conversation de l’agent garde le
  * dépôt (`Composer`). Le cadre ne nomme jamais un chemin : les chemins viennent du geste de l’utilisateur.
  */
+
 import { messages } from "../i18n";
 import { errorMessage } from "../lib/errors";
-import { inTauri, invoke } from "../lib/native";
+import { inTauri } from "../lib/native";
+import { frameCore } from "./core/frame";
+import { tauriCore } from "./core/tauri";
 import type { FrameIdentity, FramePush } from "./frameIdentity";
 import { notify } from "./notifications";
 
@@ -146,7 +149,7 @@ export function refusedNotice(refused: readonly Refused[]): { title: string; des
 async function deliver({ accept, push, subject, source }: DropAcceptance, paths: string[]) {
   push("fileDrag", { dragging: false, importing: true });
   try {
-    const { files, refused } = await invoke<{ files: unknown[]; refused: Refused[] }>("frame.files.importDropped", {
+    const { files, refused } = await frameCore.filesImportDropped<{ files: unknown[]; refused: Refused[] }>({
       paths,
       accept,
       subject,
@@ -178,10 +181,8 @@ export function handleNativeDrag(event: NativeDrag) {
 function listen() {
   if (listening || !inTauri) return;
   listening = true;
-  void import("@tauri-apps/api/webview")
-    .then(({ getCurrentWebview }) =>
-      getCurrentWebview().onDragDropEvent((event) => handleNativeDrag(event.payload as NativeDrag)),
-    )
+  void tauriCore
+    .onDragDrop((payload) => handleNativeDrag(payload as NativeDrag))
     .catch(() => {
       listening = false;
     });

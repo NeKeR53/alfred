@@ -1,5 +1,4 @@
 /** Commandes `vault.*` du backend (voir `src-tauri/src/accounts/vault.rs`). Aucune ne renvoie de valeur secrète. */
-import { messages } from "../../i18n";
 import { invoke } from "../../lib/native";
 
 export type VaultKind = "token" | "basic" | "oauth2" | "clientCredentials";
@@ -27,20 +26,6 @@ export interface VaultOwner {
   dir: string;
   /** Faux : le dossier du skill n’est plus là, ou un autre skill a pris sa place. */
   found: boolean;
-}
-
-/** Types d’entrées du coffre ; le libellé suit la langue en cours. */
-export const VAULT_KINDS: ReadonlyArray<{ kind: VaultKind; readonly label: string }> = (
-  ["token", "basic", "oauth2", "clientCredentials"] as const
-).map((kind) => ({
-  kind,
-  get label() {
-    return messages().vault.kinds[kind];
-  },
-}));
-
-export function vaultKindLabel(kind: VaultKind): string {
-  return VAULT_KINDS.find((item) => item.kind === kind)?.label ?? kind;
 }
 
 export interface VaultSaveInput {
