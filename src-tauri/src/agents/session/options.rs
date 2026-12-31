@@ -241,7 +241,7 @@ impl StartOptions {
             return;
         }
         // Annoncer un fait, ou montrer un contenu (AP-113) : dit au même endroit, donc aux trois harnais.
-        for rule in [crate::agents::agent_outside::RULE, crate::agents::api::WHICH] {
+        for rule in [crate::agents::outside_rule::RULE, crate::agents::api::WHICH] {
             self.instructions = Some(match self.instructions.take() {
                 Some(text) if text.contains(rule) => text,
                 Some(text) => format!("{text}\n\n{rule}"),

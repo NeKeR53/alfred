@@ -20,7 +20,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::agents::adapters::folders;
-use crate::agents::agent_skill_fence::AgentFolder;
+use crate::agents::folder_grants::AgentFolder;
+pub use crate::agents::folder_grants::covers;
 #[cfg(not(windows))]
 use crate::kernel::error::AppError;
 use crate::kernel::error::AppResult;
@@ -395,18 +396,6 @@ pub fn folder_rules(folders: &[AgentFolder], cwd: &Path) -> Vec<Value> {
 pub fn home_rules(homes: &[PathBuf], cwd: &Path) -> Vec<Value> {
     let homes = homes.iter().map(|path| AgentFolder { path: path.clone(), writable: true }).collect::<Vec<_>>();
     folder_rules(&homes, cwd).into_iter().filter(|rule| rule["action"] == "external_directory").collect()
-}
-
-/// Ce chemin est-il dans un de ces dossiers, liens suivis ? Pour une écriture, le dossier le plus précis doit la permettre.
-pub fn covers(folders: &[AgentFolder], path: &Path, write: bool) -> bool {
-    let target = folders::real_of_any(path);
-    folders
-        .iter()
-        .map(|folder| (real(&folder.path), folder.writable))
-        .filter(|(dir, _)| target.starts_with(dir))
-        // À chemin égal, la lecture seule l’emporte, comme dans le bac à sable.
-        .max_by_key(|(dir, writable)| (dir.components().count(), !writable))
-        .is_some_and(|(_, writable)| writable || !write)
 }
 
 /// Skills non cochés : `read` et `edit` refusés (chemin relatif et absolu), et la sortie vers eux (`external_directory`).

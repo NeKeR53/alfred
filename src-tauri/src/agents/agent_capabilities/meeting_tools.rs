@@ -3,7 +3,7 @@
 
 use serde_json::{json, Value};
 
-use super::{brief, core, tool, Shared};
+use super::tool_call::{core, tool, Shared};
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::contracts::user::Part;
 
@@ -266,4 +266,15 @@ async fn known(state: &Shared, name: &str) -> AppResult<String> {
         let names: Vec<&str> = voices.iter().map(|(_, known)| *known).collect();
         AppError::new(format!("Aucune voix gardée ne s’appelle « {name} » ({}).", if names.is_empty() { "aucune voix gardée".into() } else { names.join(", ") }))
     })
+}
+
+/// Ce qu’un agent lit d’une réunion, sans ses passages ni ses voix.
+pub(super) fn brief(meeting: &Value) -> Value {
+    let mut shown = serde_json::Map::new();
+    for key in ["id", "title", "status", "createdAt", "durationMs", "source", "progress", "notice", "error"] {
+        if let Some(value) = meeting.get(key).filter(|value| !value.is_null()) {
+            shown.insert(key.to_string(), value.clone());
+        }
+    }
+    Value::Object(shown)
 }

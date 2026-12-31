@@ -5,9 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
-use super::opencode::enclosure::{covers, real};
+use super::adapters::programs::real;
+use super::folder_grants::{covers, AgentFolder};
 use super::session::{Autonomy, StartOptions};
-use crate::agents::agent_skill_fence::AgentFolder;
 use crate::kernel::state::AppState;
 
 /// Au-delà, une commande n’est pas lue : la carte reste.
@@ -39,7 +39,7 @@ impl OwnFolders {
     }
 
     fn now(&self, state: &AppState) -> Vec<AgentFolder> {
-        let card = self.agent.iter().flat_map(|agent| crate::agents::agent_folders::fence_folders(state, agent));
+        let card = self.agent.iter().flat_map(|agent| crate::agents::folder_grants::fence_folders(state, agent));
         self.base.iter().cloned().chain(card).collect()
     }
 

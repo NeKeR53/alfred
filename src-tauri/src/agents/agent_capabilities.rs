@@ -17,7 +17,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -28,10 +28,7 @@ use crate::agents::agent_roster::ALFRED;
 use crate::kernel::error::{arg, opt_arg, AppError, AppResult};
 use crate::kernel::state::AppState;
 
-type Shared = Arc<AppState>;
-
 /// Groupe des outils dans l’aide courte de la CLI : une seule ligne.
-const GROUP: &str = "capacites";
 /// Outils écrits ici : tous cités par le catalogue (test).
 pub const TOOL_NAMES: [&str; 23] = [
     "meeting_start",
@@ -78,11 +75,6 @@ fn microphone_off(state: &AppState, conversation: &str) -> Option<AppError> {
 // ---------------------------------------------------------------------------------------------------------------
 // Outils
 // ---------------------------------------------------------------------------------------------------------------
-
-fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
-    json!({ "name": name, "description": description, "group": GROUP,
-            "inputSchema": { "type": "object", "properties": properties, "required": required, "additionalProperties": false } })
-}
 
 /// Définitions des outils, pour la CLI `alfred` (aide et lecture des options).
 pub fn tools() -> Vec<Value> {
@@ -238,26 +230,6 @@ pub async fn call(state: &Shared, conversation: &str, name: &str, args: &Value) 
         "jobs" => jobs(state, args).await,
         _ => core(state, "jobs.cancel", json!({ "id": arg::<String>(args, "id").unwrap_or_default() })).await,
     })
-}
-
-/// Une commande du cœur, celle que le SDK appelle déjà. Les tests remplacent l’enregistreur (micro et son du système).
-async fn core(state: &Shared, command: &str, args: Value) -> AppResult<Value> {
-    #[cfg(test)]
-    if let Some(answer) = tests::fake_core(state, command, &args).await {
-        return answer;
-    }
-    state.port::<dyn crate::kernel::contracts::app::Commands>().command(state, command, args).await
-}
-
-/// Ce qu’un agent lit d’une réunion, sans ses passages ni ses voix.
-fn brief(meeting: &Value) -> Value {
-    let mut shown = serde_json::Map::new();
-    for key in ["id", "title", "status", "createdAt", "durationMs", "source", "progress", "notice", "error"] {
-        if let Some(value) = meeting.get(key).filter(|value| !value.is_null()) {
-            shown.insert(key.to_string(), value.clone());
-        }
-    }
-    Value::Object(shown)
 }
 
 // --- Réunions ----------------------------------------------------------------------------------------------------
@@ -780,5 +752,8 @@ async fn jobs(state: &Shared, args: &Value) -> AppResult<Value> {
 }
 
 mod meeting_tools;
+mod tool_call;
+use meeting_tools::brief;
+use tool_call::{core, tool, Shared};
 #[cfg(test)]
 mod tests;

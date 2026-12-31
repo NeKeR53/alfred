@@ -30,7 +30,7 @@ pub fn autonomy(state: &AppState, conversation: &str) -> Option<Autonomy> {
     }
     crate::agents::session::autonomy_of(state, conversation).or_else(|| {
         // Un script d’automatisation n’a pas de session : le mode de son agent vaut, sans carte (AP-113).
-        crate::agents::agent_scripts::is_thread(conversation).then(|| {
+        crate::agents::kept_scripts::is_thread(conversation).then(|| {
             let agent = crate::agents::agent_roster::agent_of(state, conversation);
             if crate::agents::agent_roster::passage_is_free(state, &agent) { Autonomy::Auto } else { Autonomy::Ask }
         })
