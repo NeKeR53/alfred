@@ -114,7 +114,7 @@ export const useAgents = create<AgentState>((set, get, store) => {
     changed: (id) => {
       if (get().loaded[id]) scheduleSave(id);
     },
-    deliver: (id, queuedId) => deliverNow(id, queuedId),
+    deliver: (id, queuedId) => delivery.deliverNow(id, queuedId),
   });
   const { setQueue, inTurn, pump, poke } = queue;
 
@@ -203,10 +203,6 @@ export const useAgents = create<AgentState>((set, get, store) => {
     watchSilence: () => silenceWatch.start(),
   });
   const { restartFresh, acknowledge, patchItem, openWorkerTurn, startTurn } = delivery;
-  // La file est créée avant la remise : elle la prend ici.
-  function deliverNow(id: string, queuedId: string) {
-    return delivery.deliverNow(id, queuedId);
-  }
 
   const onEvent = createHarnessEvents({
     poke,

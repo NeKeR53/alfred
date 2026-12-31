@@ -10,7 +10,7 @@ import { OffscreenStage } from "socle-ui";
 import { errorMessage } from "../lib/errors";
 import type { ResolvedPage, Snapshot } from "../lib/types";
 import { ALFRED_MESSAGE, type FrameMessage } from "../sdk/protocol";
-import { takeDryRunRecord } from "./frameBridge";
+import { takeDryRunRecord } from "./frameDryRun";
 import { frameErrors } from "./frameErrors";
 import { type FrameLogEntry, frameLogs, readFrameLogs } from "./frameLogs";
 import { type MockupRequest, mockupPage, mockupReference } from "./mockups";

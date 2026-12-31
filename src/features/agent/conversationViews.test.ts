@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppInfo, Snapshot } from "../../lib/types";
-import { selectionOf } from "../../shell/frameBridge";
+import { selectionOf } from "../../shell/frameSelection";
 import { notify } from "../../shell/notifications";
 import { useShell } from "../../shell/store";
 import { validateConversation, validateHeaders } from "./conversationValidation";

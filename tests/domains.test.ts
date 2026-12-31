@@ -1,7 +1,7 @@
 // L’interface suit le découpage du cœur (docs/domaines.md, « L’interface »), sur le modèle de
 // `src-tauri/src/layering.rs`. `tests/domains.json` range chaque dossier de `src/` ; ce test relit les imports hors
-// essais : aucun écart, aucun cercle entre fonctionnalités, aucune citation d’un domaine d’au-dessus (`order`). Aucune
-// exception.
+// essais : aucun écart, aucun cercle entre fonctionnalités, aucune citation d’un domaine d’au-dessus (`order`), aucun
+// fichier de plus de 1 000 lignes. Aucune exception.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { posix } from "node:path";
 import ts from "typescript";
@@ -143,6 +143,11 @@ describe("domaines de l’interface", () => {
     const { found, cycles } = offences(files);
     expect(found, "Passe par `api.ts`, `core.ts` ou une prise (docs/domaines.md, « L’interface »).").toEqual([]);
     expect(cycles).toEqual([]);
+  });
+
+  it("aucun fichier de plus de 1 000 lignes", () => {
+    const long = files.filter(({ source }) => source.split("\n").length > 1001).map(({ file }) => file);
+    expect(long, "Un fichier par sujet.").toEqual([]);
   });
 
   it("refuse chaque écart (contre-épreuve)", () => {

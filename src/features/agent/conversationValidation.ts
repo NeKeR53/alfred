@@ -1,4 +1,4 @@
-/** Modèle d’une conversation d’agent, tel qu’Alfred l’affiche et l’enregistre. */
+/** Lecture d’une conversation enregistrée : ce qui est mal formé n’est pas ouvert. */
 
 import { messages } from "../../i18n";
 import {

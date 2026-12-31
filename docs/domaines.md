@@ -137,3 +137,5 @@ shell (états partagés, navigation)  ──▶  runtime, sdk, kit  ──▶  l
 - `shell` ne cite aucune fonctionnalité. Ce qu’il leur demande passe par `shell/slots.ts`, rempli par
   `app/register.ts`.
 - Aucune API de Tauri hors d’un `core.ts` ou de `lib/native.ts`.
+- Un fichier porte un sujet et reste sous 1 000 lignes, hors essais. `sdk/index.ts` ne fait que reprendre ce que ses
+  fichiers offrent.

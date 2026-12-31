@@ -8,7 +8,7 @@ import { cleanView, openView } from "../shell/openViews";
 import { pageWindowParams } from "../shell/pageWindowMode";
 import { useShell } from "../shell/store";
 import type { AgentPageRenderer, AgentPanelRenderer, PageToolsRenderer } from "../shell/types";
-import { useSectionFrame } from "./AppShell";
+import { useSectionFrame } from "./SectionFrame";
 
 export { pageWindowReference } from "../shell/pageWindowMode";
 
